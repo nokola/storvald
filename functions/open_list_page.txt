@@ -1,4 +1,4 @@
-# `open_list_page` at commit 4cda2c56ac1f024bb670ebd39b325dd8559d997d: instructions by function, 1821240 in all.
+# `open_list_page` at commit e33d4d9658b7e7479ae108c3564c2917e9ddefb8: instructions by function, 1821113 in all.
 # A function's own code only: what it calls is counted at the called function.
 248236 _int_malloc
 159222 <gogo_ui::runtime::Watchers>::extend
@@ -7,7 +7,7 @@
 106320 <gogo_ui::runtime::Runtime>::set_items::{closure#1}
 76650 <gogo_ui::runtime::Runtime>::grow_pool
 74074 <gogo_ui::page::Page>::clone_subtree
-74066 __memcmp_avx2_movbe
+73939 __memcmp_avx2_movbe
 62125 _int_free_merge_chunk
 49433 malloc
 43171 __libc_malloc2
@@ -96,7 +96,7 @@
 212 <gogo_ui::runtime::Runtime>::play_id
 198 gogo_ui::draw::hit
 175 <turbodot::pages::PageStack>::pointer_to
-174 0x0000000004d2f680
+174 0x0000000004d30680
 173 <gogo_ui::runtime::Runtime>::is_hook_playing_by_id
 165 <core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::page::NodeId>::from_index> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::traits::iterator::Iterator::find::check<gogo_ui::page::NodeId, &mut <gogo_ui::runtime::Runtime>::new::{closure#5}>::{closure#0}, core::ops::control_flow::ControlFlow<gogo_ui::page::NodeId>>
 161 <gogo_ui::runtime::Runtime>::play_action
@@ -184,8 +184,8 @@
 4 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, gogo_ui::page::Value)>>::retain::<<gogo_ui::runtime::Runtime>::set_visible_by_id::{closure#1}>
 4 <alloc::vec::Vec<gogo_ui::anim::Tween>>::retain::<<gogo_ui::runtime::Runtime>::play_id::{closure#8}>
 3 <<turbodot::program::Program<storvald_perf::AppState>>::open::{closure#5} as core::ops::function::FnOnce<(&mut dyn turbodot::page::PageObject<storvald_perf::AppState>, &mut turbodot::page::Host<storvald_perf::AppState>)>>::call_once
-2 0x0000000004d2f430
-2 0x0000000004d2f4c0
+2 0x0000000004d30430
+2 0x0000000004d304c0
 2 <gogo_ui::runtime::Runtime>::play_entrances
 2 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::built
 2 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::show

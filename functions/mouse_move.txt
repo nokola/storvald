@@ -1,4 +1,4 @@
-# `mouse_move` at commit 4cda2c56ac1f024bb670ebd39b325dd8559d997d: instructions by function, 113801 in all.
+# `mouse_move` at commit e33d4d9658b7e7479ae108c3564c2917e9ddefb8: instructions by function, 113819 in all.
 # A function's own code only: what it calls is counted at the called function.
 16096 gogo_ui::runtime::resolve_into
 15435 gogo_ui::draw::walk'2
@@ -26,7 +26,7 @@
 402 <gogo_ui::input::Input>::apply_hover
 402 gogo_ui::runtime::find_rule
 392 gogo_ui::runtime::kind_visual_default
-337 __memcmp_avx2_movbe
+355 __memcmp_avx2_movbe
 302 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::anim::Channel, f32)>>::retain::<gogo_ui::runtime::resolve_into::{closure#0}>
 288 <gogo_ui::runtime::Resolved>::color_by_id
 272 gogo_ui::draw::own_opacity
