@@ -3043,7 +3043,9 @@ impl Input {
                     // A Toggle is left out: its drag leaves its box on
                     // purpose and its release settles it wherever the
                     // finger is, so it stays held until the finger lifts.
-                    let inside = rects[p.node].contains(t.x, t.y);
+                    // Where the node is drawn, as the press took it
+                    // (GPAR50): moved and turned with the boxes it is in.
+                    let inside = crate::draw::drawn_contains(page, f, p.node, t.x, t.y);
                     rt.set_state(p.node, HELD, inside);
                 }
                 p.last = (t.x, t.y);
@@ -3109,8 +3111,9 @@ impl Input {
                     return events;
                 }
                 // Released inside = inside the pressed node's OWN rect (a dialog
-                // opening under the finger does not turn the tap into a miss).
-                let inside = rects[p.node].contains(t.x, t.y) && !(rt.disabled(page, p.node) || res.gone(page, p.node) || res.hidden(page, p.node));
+                // opening under the finger does not turn the tap into a miss),
+                // where it is drawn, as the press took it (GPAR50).
+                let inside = crate::draw::drawn_contains(page, f, p.node, t.x, t.y) && !(rt.disabled(page, p.node) || res.gone(page, p.node) || res.hidden(page, p.node));
                 // `tap_pulse=true`: the press feedback plays on the completed
                 // tap (the shipped `button.Pressed += Fx.TapPulse` hook —
                 // Godot's `pressed` fires on release, inside), a turnstile

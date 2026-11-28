@@ -2846,7 +2846,9 @@ responses (standing values held while a state holds). A `when` that holds
 a property and a `transition … anim=` of the same scope whose anim drives
 it are a build error (G4003); an anim that code plays over a standing
 `when` value wins while it plays. Hits follow the motion:
-a moved, scaled or rotated box takes touches where it is drawn. Because
+a moved, scaled or rotated box takes touches where it is drawn, and so
+does everything inside it. A button there fires on a lift where it is
+drawn, and a finger that slides off it as drawn lets go. Because
 motion works on any node — container children included — never
 restructure a tree to animate it.
 

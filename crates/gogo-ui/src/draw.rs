@@ -1467,6 +1467,125 @@ pub fn hit(page: &Page, f: Frame<'_>, x: f32, y: f32, any: bool) -> Option<NodeI
     })
 }
 
+/// One node's motion as `moved_rects` applies it to each rectangle of
+/// its subtree: the swing's projection first, then scale and translate
+/// about the pivot.
+#[derive(Clone, Copy)]
+struct SubtreeMotion {
+    /// The hinge's x, the door's middle x, the focal length, and the
+    /// swing's sine and cosine.
+    swing: Option<(f32, f32, f32, f32, f32)>,
+    /// The pivot's x and y, the scale and the translate.
+    scale_translate: Option<(f32, f32, [f32; 2], [f32; 2])>,
+}
+
+impl SubtreeMotion {
+    const NONE: SubtreeMotion = SubtreeMotion { swing: None, scale_translate: None };
+
+    fn apply(&self, r: Rect) -> Rect {
+        let mut r: Rect = r;
+        if let Some((hinge, cx, focal, sin, cos)) = self.swing {
+            let project = |x: f32| -> f32 {
+                let dx = x - hinge;
+                let ratio = ((focal + dx * sin) / focal).max(0.05);
+                cx + (hinge + dx * cos - cx) / ratio
+            };
+            let (l, rr) = (project(r.x), project(r.right()));
+            r = Rect::new(l.min(rr), r.y, (rr - l).abs(), r.h);
+        }
+        if let Some((px, py, scale, translate)) = self.scale_translate {
+            r = Rect::new(px + (r.x - px) * scale[0] + translate[0], py + (r.y - py) * scale[1] + translate[1], r.w * scale[0], r.h * scale[1]);
+        }
+        r
+    }
+}
+
+/// Most nodes from a node up to the root that `drawn_rect` keeps without
+/// allocating: a deeper node takes `moved_rects`, which allocates.
+const DRAWN_CHAIN_MAX: usize = 64;
+
+/// `node`'s rectangle as drawn: what `moved_rects` gives for this one
+/// node, from the motions of the node and of the nodes it is placed in.
+///
+/// Needed so a press can check one node against its drawn place on every
+/// move of the finger: `moved_rects` builds every node's rectangle, an
+/// allocation per call.
+///
+/// Mirrors `moved_rects` step for step: the movers in node-number order,
+/// each one's pivot read from its rectangle as the movers before it that
+/// it is placed in left it. Allocates nothing up to `DRAWN_CHAIN_MAX`
+/// nodes deep.
+fn drawn_rect(page: &Page, res: &Resolved, rects: &[Rect], node: NodeId) -> Rect {
+    // Each node from `node` up to the root, with its height in that walk:
+    // a higher one holds every lower one.
+    let mut chain: [(NodeId, usize); DRAWN_CHAIN_MAX] = [(NO_NODE, 0); DRAWN_CHAIN_MAX];
+    let mut len: usize = 0;
+    let mut at: NodeId = node;
+    while at != NO_NODE && at.index() < rects.len() {
+        if len == DRAWN_CHAIN_MAX {
+            return moved_rects(page, res, rects).map_or(rects[node.index()], |all| all[node.index()]);
+        }
+        chain[len] = (at, len);
+        len += 1;
+        at = res.tree.parent(at);
+    }
+    // `moved_rects` walks the movers by number: a node seated under
+    // another can have the lower number (B25), so a mover earlier by
+    // number may sit inside a later one and must not move its pivot.
+    chain[..len].sort_unstable_by_key(|(n, _)| n.index());
+    let mut motions: [SubtreeMotion; DRAWN_CHAIN_MAX] = [SubtreeMotion::NONE; DRAWN_CHAIN_MAX];
+    for k in 0..len {
+        let (mover, height) = chain[k];
+        let Some(m) = res.motion.get(mover.index()) else { continue };
+        let mut own: SubtreeMotion = SubtreeMotion::NONE;
+        let mut r: Rect = (0..k).filter(|j| chain[*j].1 > height).fold(rects[mover.index()], |r, j| motions[j].apply(r));
+        if m.swing != 0.0 {
+            let (sin, cos) = m.swing.to_radians().sin_cos();
+            own.swing = Some((r.x, r.x + r.w / 2.0, swing_focal(r.h), sin, cos));
+            r = own.apply(r);
+        }
+        if m.translate != [0.0, 0.0] || m.scale != [1.0, 1.0] {
+            let p = pivot_frac(page, res, mover);
+            own.scale_translate = Some((r.x + r.w * p.0, r.y + r.h * p.1, m.scale, m.translate));
+        }
+        motions[k] = own;
+    }
+    motions[..len].iter().fold(rects[node.index()], |r, motion| motion.apply(r))
+}
+
+/// Whether the page place (`x`, `y`) is inside `node` as frame `f` draws
+/// it: its rectangle moved by its own motion and that of the nodes it is
+/// placed in (`translate`, `scale`, `swing`), the place turned back about
+/// the nearest of them that turns (`rotate`). The test `hit` makes for
+/// one node, with no other node in the way.
+///
+/// Needed by a press that ends or slides off: a button inside a moved or
+/// turned box takes the press where it is drawn (GPAR50), so its lift
+/// there must fire it, and a slide off it as drawn must let go.
+///
+/// Allocates nothing up to `DRAWN_CHAIN_MAX` nodes deep.
+pub(crate) fn drawn_contains(page: &Page, f: Frame<'_>, node: NodeId, x: f32, y: f32) -> bool {
+    let (res, rects): (&Resolved, &[Rect]) = (f.look(), f.rects());
+    if node.index() >= rects.len() {
+        return false;
+    }
+    let mut turner: NodeId = node;
+    while turner != NO_NODE && res.motion.get(turner.index()).is_none_or(|m| m.rotate == 0.0) {
+        turner = res.tree.parent(turner);
+    }
+    let (px, py): (f32, f32) = if turner == NO_NODE {
+        (x, y)
+    } else {
+        let r: Rect = drawn_rect(page, res, rects, turner);
+        let pv = pivot_frac(page, res, turner);
+        let (cx, cy) = (r.x + r.w * pv.0, r.y + r.h * pv.1);
+        let (s, c) = (-res.motion[turner.index()].rotate).to_radians().sin_cos();
+        let (dx, dy) = (x - cx, y - cy);
+        (cx + dx * c - dy * s, cy + dx * s + dy * c)
+    };
+    drawn_rect(page, res, rects, node).contains(px, py)
+}
+
 thread_local! {
     /// Per-node list `hit` fills on a page with a rotating node: screen
     /// point each node's containment test reads.

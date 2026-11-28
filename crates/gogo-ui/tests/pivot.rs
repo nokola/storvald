@@ -195,3 +195,198 @@ fn pivot_fences() {
     assert!(!fails("View v { Panel p pivot=0x1 }"), "corners are legal");
     assert!(fails("anim a { p.pivot to=1, duration=1 }\nView v { Panel p }"), "not an anim lane");
 }
+
+/// Feeds finger 1 through `input` on a fresh layout of `page`, one sample
+/// per `(phase, x, y)`, and returns the kinds of the events, in order.
+fn press_kinds(page: &Page, rt: &mut Runtime, input: &mut gogo_ui::input::Input, samples: &[(gogo_ui::input::Phase, f32, f32)]) -> Vec<&'static str> {
+    use gogo_ui::input::{EventKind, Touch};
+    let mut kinds: Vec<&'static str> = Vec::new();
+    for (k, (phase, x, y)) in samples.iter().enumerate() {
+        let f = KeptFrame::fresh(page, resolve(page, rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+        for e in &input.touch(page, rt, f.frame(), &FixedAdvance, Touch { phase: *phase, x: *x, y: *y, t: k as f64 * 0.05, id: 1, ..Touch::PLAIN }) {
+            kinds.push(match e.kind {
+                EventKind::Activate => "activate",
+                EventKind::Press => "press",
+                EventKind::Release => "release",
+                _ => "other",
+            });
+        }
+    }
+    kinds
+}
+
+/// A button inside a box moved by `translate` takes the press where it is
+/// drawn, and a lift there fires it; a lift on the place it is laid out
+/// at, which it is no longer drawn on, is a slide-off: no tap. A finger
+/// that slides off it as drawn lets go, and back on holds it again.
+///
+/// Needed because the hit test goes by the drawn picture (GPAR50): the
+/// lift and the slide-off must agree with it, or a button on a moved box
+/// takes the press and never fires (the handles of the paint app's
+/// stickers, placed with `translate`).
+#[test]
+fn a_button_inside_a_moved_box_fires_on_a_lift_where_it_is_drawn() {
+    use gogo_ui::input::{Input, Phase};
+    use gogo_ui::runtime::HELD;
+    let c = compile("View v { Panel p width=100, height=50, halign=left, valign=top { Button b width=fill, height=fill, on:press=pressed, on:release=let_go } }", &|_| None);
+    assert!(!gogo_ui::has_errors(&c.diags), "{:#?}", c.diags);
+    let page: Page = c.page;
+    let (p, b): (NodeId, NodeId) = (page.find("p").unwrap(), page.find("b").unwrap());
+    let mut rt = Runtime::new(&page);
+    rt.set_prop(p, PropKey::TranslateX, Value::VNum(200.0));
+    rt.set_prop(p, PropKey::TranslateY, Value::VNum(300.0));
+    let mut input = Input::new();
+    // Drawn at 200..300 x 300..350; laid out at 0..100 x 0..50.
+    assert_eq!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, 250.0, 325.0), (Phase::Up, 252.0, 326.0)]), ["press", "release", "activate"], "a tap on the drawn button fires it");
+    assert_eq!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, 250.0, 325.0), (Phase::Up, 50.0, 25.0)]), ["press", "release"], "a lift where it is laid out, not drawn, fires nothing");
+    press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, 250.0, 325.0), (Phase::Move, 50.0, 25.0)]);
+    assert!(!rt.has(b, HELD), "slid off it as drawn: let go");
+    press_kinds(&page, &mut rt, &mut input, &[(Phase::Move, 260.0, 330.0)]);
+    assert!(rt.has(b, HELD), "back on it as drawn: held again");
+    assert_eq!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Up, 260.0, 330.0)]), ["release", "activate"]);
+}
+
+/// A button inside a turned box fires on a lift where the turned picture
+/// shows it, outside its laid-out rectangle; a slide to the laid-out
+/// corner the turned picture left lets go.
+#[test]
+fn a_button_inside_a_turned_box_fires_on_a_lift_where_it_is_drawn() {
+    use gogo_ui::input::{Input, Phase};
+    use gogo_ui::runtime::HELD;
+    let c = compile("View v { Panel p width=100, height=50, halign=left, valign=top { Button b text=\"x\", width=100, height=50 } }", &|_| None);
+    assert!(!gogo_ui::has_errors(&c.diags), "{:#?}", c.diags);
+    let page: Page = c.page;
+    let (p, b): (NodeId, NodeId) = (page.find("p").unwrap(), page.find("b").unwrap());
+    let mut rt = Runtime::new(&page);
+    rt.set_prop(p, PropKey::Rotate, Value::VNum(90.0));
+    let f = KeptFrame::fresh(&page, resolve(&page, &rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+    let (x, y): (f32, f32) = drawn_point_after_quarter_turn(&f, b, p);
+    let mut input = Input::new();
+    assert_eq!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, x, y), (Phase::Up, x, y)]), ["activate"], "a tap on the turned picture fires it");
+    press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, x, y), (Phase::Move, 95.0, 45.0)]);
+    assert!(!rt.has(b, HELD), "the laid-out corner the turned picture left: let go");
+    assert!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Up, 95.0, 45.0)]).is_empty(), "and its lift fires nothing");
+}
+
+/// A button scaled 2x about its top-left fires on a lift in the grown
+/// half the laid-out box never covered.
+#[test]
+fn a_scaled_button_fires_on_a_lift_in_its_grown_part() {
+    use gogo_ui::input::{Input, Phase};
+    let c = compile("View v { Button b text=\"x\", width=100, height=50, halign=left, valign=top, pivot=0x0 }", &|_| None);
+    assert!(!gogo_ui::has_errors(&c.diags), "{:#?}", c.diags);
+    let page: Page = c.page;
+    let b: NodeId = page.find("b").unwrap();
+    let mut rt = Runtime::new(&page);
+    rt.set_prop(b, PropKey::Scale, Value::VNum(2.0));
+    let mut input = Input::new();
+    assert_eq!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, 150.0, 75.0), (Phase::Up, 150.0, 75.0)]), ["activate"]);
+}
+
+/// A button in a turned box inside a moved box: the move and the turn
+/// both count.
+#[test]
+fn a_button_in_a_turned_box_inside_a_moved_box_fires_where_it_is_drawn() {
+    use gogo_ui::input::{Input, Phase};
+    let c = compile("View v { Panel outer width=300, height=300, halign=left, valign=top { Panel p width=100, height=50, halign=left, valign=top { Button b text=\"x\", width=100, height=50 } } }", &|_| None);
+    assert!(!gogo_ui::has_errors(&c.diags), "{:#?}", c.diags);
+    let page: Page = c.page;
+    let (outer, p, b): (NodeId, NodeId, NodeId) = (page.find("outer").unwrap(), page.find("p").unwrap(), page.find("b").unwrap());
+    let mut rt = Runtime::new(&page);
+    rt.set_prop(outer, PropKey::TranslateX, Value::VNum(150.0));
+    rt.set_prop(outer, PropKey::TranslateY, Value::VNum(200.0));
+    rt.set_prop(p, PropKey::Rotate, Value::VNum(90.0));
+    let f = KeptFrame::fresh(&page, resolve(&page, &rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+    let (x, y): (f32, f32) = drawn_point_after_quarter_turn(&f, b, p);
+    let (x, y): (f32, f32) = (x + 150.0, y + 200.0);
+    assert_eq!(hit(&page, f.frame(), x, y, false), Some(b), "the fixture: the hit test finds the drawn button there");
+    let mut input = Input::new();
+    assert_eq!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, x, y), (Phase::Up, x, y)]), ["activate"]);
+}
+
+/// A button turned about its top-left corner (`pivot=0x0`) fires on a
+/// lift where the turned picture shows it, across the corner, and not in
+/// the laid-out place the turn left.
+#[test]
+fn a_button_turned_about_its_corner_fires_on_a_lift_where_it_is_drawn() {
+    use gogo_ui::input::{Input, Phase};
+    let c = compile("View v { Button b text=\"x\", width=100, height=50, halign=left, valign=top, pivot=0x0 }", &|_| None);
+    assert!(!gogo_ui::has_errors(&c.diags), "{:#?}", c.diags);
+    let page: Page = c.page;
+    let b: NodeId = page.find("b").unwrap();
+    let mut rt = Runtime::new(&page);
+    rt.set_prop(b, PropKey::Rotate, Value::VNum(90.0));
+    let f = KeptFrame::fresh(&page, resolve(&page, &rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+    assert_eq!(hit(&page, f.frame(), -25.0, 50.0, false), Some(b), "the fixture: turned across the corner");
+    let mut input = Input::new();
+    assert_eq!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, -25.0, 50.0), (Phase::Up, -25.0, 50.0)]), ["activate"]);
+    assert!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, -25.0, 50.0), (Phase::Up, 60.0, 25.0)]).is_empty(), "the old footprint is a slide-off");
+}
+
+/// A button swung like a door (`swing`, here by an anim held at 60
+/// degrees) and grown 1.5x draws narrower: its far half is empty air, and
+/// a lift there is a slide-off; a lift on its near half fires it. The
+/// growth is about the middle of the SWUNG picture, as the hit test
+/// reads it: a lift just past the swung half fires it too.
+#[test]
+fn a_swung_button_fires_only_on_a_lift_where_it_is_drawn() {
+    use gogo_ui::anim::Finish;
+    use gogo_ui::input::{EventKind, Input, Phase, Touch};
+    use gogo_ui::runtime::resolve_animated;
+    let c = compile("anim open {
+ b.swing from=60, to=60, duration=10, easing=linear
+}
+View v { Button b text=\"x\", width=100, height=50, halign=left, valign=top }", &|_| None);
+    assert!(!gogo_ui::has_errors(&c.diags), "{:#?}", c.diags);
+    let mut page: Page = c.page;
+    let mut rt = Runtime::new(&page);
+    let open = page.intern_lookup("open");
+    rt.play_id(&page, open, Finish::Nothing);
+    rt.tick(&mut page, 0.5);
+    let b = page.find("b").unwrap();
+    rt.set_prop(b, PropKey::Scale, Value::VNum(1.5));
+    let f = KeptFrame::fresh(&page, resolve_animated(&page, &mut rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+    // Swung to x 0..50, then grown about (25, 25): x -12.5..62.5.
+    assert_eq!(hit(&page, f.frame(), 55.0, 25.0, false), Some(b), "the fixture: the hit test finds it at 55");
+    assert_eq!(hit(&page, f.frame(), 80.0, 25.0, false), None, "and not at 80");
+    let mut input = Input::new();
+    let kinds_of = |page: &Page, rt: &mut Runtime, input: &mut Input, samples: &[(Phase, f32, f32)]| -> Vec<bool> {
+        let mut activated: Vec<bool> = Vec::new();
+        for (k, (phase, x, y)) in samples.iter().enumerate() {
+            let f = KeptFrame::fresh(page, resolve_animated(page, rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+            let events = input.touch(page, rt, f.frame(), &FixedAdvance, Touch { phase: *phase, x: *x, y: *y, t: k as f64 * 0.05, id: 1, ..Touch::PLAIN });
+            activated.push(events.iter().any(|e| e.kind == EventKind::Activate));
+        }
+        activated
+    };
+    assert_eq!(kinds_of(&page, &mut rt, &mut input, &[(Phase::Down, 20.0, 25.0), (Phase::Up, 20.0, 25.0)]), [false, true], "the near half fires it");
+    assert_eq!(kinds_of(&page, &mut rt, &mut input, &[(Phase::Down, 20.0, 25.0), (Phase::Up, 80.0, 25.0)]), [false, false], "the far half is air: no tap");
+    assert_eq!(kinds_of(&page, &mut rt, &mut input, &[(Phase::Down, 20.0, 25.0), (Phase::Up, 55.0, 25.0)]), [false, true], "past the swung half, inside the growth");
+}
+
+/// A button seated under a scaled Panel, with a move of its own: the
+/// button has the lower number, so its move comes first and the Panel's
+/// scale grows it too (`moved_rects` walks the movers by number, and the
+/// hit test reads that). The lift agrees with the hit test.
+#[test]
+fn a_seated_button_with_a_move_under_a_scaled_box_fires_where_the_hit_test_finds_it() {
+    use gogo_ui::input::{Input, Phase};
+    let c = compile("arrangement moved
+when moved { b.seat = socket }
+View v { Button b text=\"x\", width=100, height=50, halign=right, valign=bottom
+ Panel p width=100, height=50, halign=left, valign=top, pivot=0x0 { seat socket } }", &|_| None);
+    assert!(!gogo_ui::has_errors(&c.diags), "{:#?}", c.diags);
+    let page: Page = c.page;
+    let (p, b): (NodeId, NodeId) = (page.find("p").unwrap(), page.find("b").unwrap());
+    let mut rt = Runtime::new(&page);
+    rt.go_instant_id(ArrangementId::new(0));
+    rt.set_prop(p, PropKey::Scale, Value::VNum(2.0));
+    rt.set_prop(b, PropKey::TranslateX, Value::VNum(40.0));
+    let f = KeptFrame::fresh(&page, resolve(&page, &rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+    // By number: the move, then the scale: drawn at x 80..280.
+    assert_eq!(hit(&page, f.frame(), 250.0, 50.0, false), Some(b), "the fixture: the hit test finds it at 250");
+    assert_eq!(hit(&page, f.frame(), 60.0, 50.0, false), None, "and not at 60");
+    let mut input = Input::new();
+    assert_eq!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, 100.0, 50.0), (Phase::Up, 250.0, 50.0)]), ["activate"]);
+    assert!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, 100.0, 50.0), (Phase::Up, 60.0, 50.0)]).is_empty(), "a lift at 60 is a slide-off");
+}
