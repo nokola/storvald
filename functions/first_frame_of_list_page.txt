@@ -1,9 +1,9 @@
-# `first_frame_of_list_page` at commit 459a4e2ecd8fae7f48a488f02fb10bb136742ae3: instructions by function, 21704041 in all.
+# `first_frame_of_list_page` at commit 4cda2c56ac1f024bb670ebd39b325dd8559d997d: instructions by function, 21704516 in all.
 # A function's own code only: what it calls is counted at the called function.
 1547203 <gogo_ui::page::Page>::kind_default::{closure#0}
 1280270 <gogo_ui::runtime::Resolved>::override_of_by_id
 1054173 <gogo_ui::page::Page>::prop_by_id
-999844 __memcpy_avx_unaligned_erms
+999980 __memcpy_avx_unaligned_erms
 897070 harfrust::hb::ot_shape::shape_internal
 874740 <gogo_ui::runtime::Resolved>::prop_by_id
 779318 <cosmic_text::attrs::AttrsList>::get_span
@@ -25,7 +25,7 @@
 210496 <char as unicode_script::UnicodeScript>::script
 200717 <read_fonts::table_ref::TableRef<read_fonts::tables::gpos::PairPosFormat2Marker> as harfrust::hb::ot_layout_gsubgpos::Apply>::apply_with_external_cache
 198468 <harfrust::hb::buffer::hb_buffer_t>::push_str
-187312 gogo_ui::runtime::resolve_into
+187315 gogo_ui::runtime::resolve_into
 170138 <cosmic_text::shape::ShapeLine>::layout_to_buffer
 169286 <hashbrown::map::HashMap<cosmic_text::attrs::FontMatchAttrs, alloc::sync::Arc<alloc::vec::Vec<cosmic_text::font::system::FontMatchKey>>, core::hash::BuildHasherDefault<rustc_hash::FxHasher>>>::rustc_entry
 169280 <unicode_bidi::BidiInfo>::new_with_data_source::<unicode_bidi::char_data::HardcodedBidiData>
@@ -55,7 +55,7 @@
 89728 <harfrust::hb::glyph_metrics::GlyphMetrics>::populate_advance_widths
 87014 <core::iter::adapters::map::Map<core::str::iter::CharIndices, unicode_linebreak::linebreaks::{closure#0}> as core::iter::traits::iterator::Iterator>::try_fold::<(), &mut <core::iter::adapters::scan::Scan<_, _, _> as core::iter::traits::iterator::Iterator>::try_fold::scan<(usize, u8), (u8, bool), (usize, bool, bool), (), core::ops::control_flow::ControlFlow<(usize, unicode_linebreak::BreakOpportunity)>, unicode_linebreak::linebreaks::{closure#1}, core::iter::traits::iterator::Iterator::find_map::check<(usize, bool, bool), (usize, unicode_linebreak::BreakOpportunity), &mut unicode_linebreak::linebreaks::{closure#2}>::{closure#0}>::{closure#0}, core::ops::control_flow::ControlFlow<core::ops::control_flow::ControlFlow<(usize, unicode_linebreak::BreakOpportunity)>>>
 86922 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
-85798 <gogo_text::TextEngine>::measure
+86006 <gogo_text::TextEngine>::measure
 85160 <cosmic_text::font::system::FontSystem>::get_font_matches
 83880 <harfrust::hb::buffer::GlyphInfo>::init_unicode_props
 80362 harfrust::hb::ot::lookup::pair_pos1_cached
@@ -88,7 +88,7 @@
 53823 _int_free_merge_chunk
 52444 <cosmic_text::line_ending::LineIter as core::iter::traits::iterator::Iterator>::next
 51980 roundf
-51721 __memcmp_avx2_movbe
+51693 __memcmp_avx2_movbe
 48480 <cosmic_text::buffer::LayoutRunIter as core::iter::traits::iterator::Iterator>::next
 44844 <unicode_segmentation::grapheme::GraphemeCursor>::grapheme_category
 43709 <gogo_ui::tree::PlacedTree>::build
@@ -145,7 +145,7 @@
 16872 <harfrust::hb::ot_shape_plan::ShapePlanKey>::instance
 16629 __rustc::__rust_alloc
 16405 gogo_ui::runtime::own_word
-15941 <hashbrown::map::HashMap<u64, gogo_text::KeptMeasure, std::hash::random::RandomState>>::insert
+16101 <hashbrown::map::HashMap<u64, gogo_text::KeptMeasure, std::hash::random::RandomState>>::insert
 15704 <read_fonts::table_ref::TableRef<read_fonts::tables::gsub::LigatureMarker>>::component_glyph_ids
 15352 <alloc::vec::Vec<cosmic_text::shape::ShapeSpan> as core::ops::drop::Drop>::drop
 14751 <read_fonts::tables::layout::CoverageTable as read_fonts::read::FontRead>::read
@@ -230,7 +230,7 @@
 741 <gogo_ui::layout::Lay>::place_stack
 728 <read_fonts::table_ref::TableRef<read_fonts::tables::cmap::Cmap4Marker>>::lookup_glyph_id
 720 <alloc::raw_vec::RawVec<char>>::grow_one
-466 0x0000000004d28680
+466 0x0000000004d2f680
 404 <std::time::Instant>::now
 384 <alloc::raw_vec::RawVec<(f32, f32)>>::grow_one
 384 <alloc::raw_vec::RawVec<gogo_ui::anim::Motion>>::grow_one
@@ -246,7 +246,7 @@
 240 harfrust::hb::ot::glyph_class
 206 gogo_ui::runtime::kind_visual_default
 196 <read_fonts::table_ref::TableRef<read_fonts::tables::cmap::Cmap4Marker>>::start_code
-186 <gogo_ui::draw::DrawCache>::remember
+188 <gogo_ui::draw::DrawCache>::remember
 183 <gogo_ui::layout::LayoutCache>::patch
 182 <read_fonts::table_ref::TableRef<read_fonts::tables::cmap::Cmap4Marker>>::end_code
 179 <gogo_ui::runtime::Resolved>::follow
@@ -264,9 +264,9 @@
 138 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 131 gogo_ui::layout::follow_table::<[f32; 2]>
 127 <gogo_ui::runtime::Runtime>::glide_in_place
-125 <gogo_ui::anim::Player>::apply_at
 123 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 123 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
+119 <gogo_ui::anim::Player>::apply_at
 118 <gogo_ui::layout::LookCopy>::diff
 118 <gogo_ui::runtime::Runtime>::compose_motion
 115 <gogo_ui::draw::DrawCache>::run
