@@ -92,12 +92,12 @@ fn find(page: &Page, name: &str) -> NodeId {
     page.find(name).unwrap_or_else(|| panic!("no node named {name:?} in {:?}", page.nodes.iter().map(|n| page.str(n.name)).collect::<Vec<_>>()))
 }
 
-const LABELED_SLIDER: &str = "widget LabeledSlider $label=\"\", $min=0, $max=100, $value=0 {\n Column spacing=4 {\n  Label text=$label\n  Slider signals, min=$min, max=$max, value=$value\n }\n}\n";
+const LABELED_SLIDER: &str = "widget LabeledSlider $label=\"\", $min=0, $max=100, $value=0 {\n signal changed(f64)\n Column spacing=4 {\n  Label text=$label\n  Slider min=$min, max=$max, value=$value, on:change=emit(changed)\n }\n}\n";
 
 const LOOKUP_WIDGETS: &str = "widget MiniSlider $caption=\"\" {\n Layers root interactive=true, touch_target=off, height=40 {\n  Label captionLabel text=$caption\n  Label valueLabel\n }\n}\nwidget Outer {\n Column o {\n  MiniSlider innerInst caption=\"in\"\n }\n}\n";
 
 /// The Godot suite's `FADER_SRC` verbatim (run_tests.gd 3383-3403).
-const FADER_SRC: &str = "control Fader $value=0, $min=0, $max=100, $step=0 {\n    behavior slider by $value in $min..$max, step=$step\n    state_builtin hovered, focused, disabled\n    state dragging\n    signal drag_started, drag_ended\n    transition duration=0.12, easing=cubic_out\n    anim releasePop {\n        slot.thumb.translate.y from=-3, to=0, duration=0.2\n    }\n    Layers {\n        slot track width=fill, height=24 {\n            slot progress automatic=length by $value in $min..$max { Rectangle color=#4488FFFF }\n            slot thumb automatic=position by $value in $min..$max { Circle 12x12, color=#FFFFFFFF }\n        }\n        slot label { Label text=$value }\n    }\n}\n";
+const FADER_SRC: &str = "widget Fader $value=0, $min=0, $max=100, $step=0 {\n    behavior slider by $value in $min..$max, step=$step\n    state_builtin hovered, focused, disabled\n    state dragging\n    signal drag_started, drag_ended\n    transition duration=0.12, easing=cubic_out\n    anim releasePop {\n        slot.thumb.translate.y from=-3, to=0, duration=0.2\n    }\n    Layers {\n        slot track width=fill, height=24 {\n            slot progress automatic=length by $value in $min..$max { Rectangle color=#4488FFFF }\n            slot thumb automatic=position by $value in $min..$max { Circle 12x12, color=#FFFFFFFF }\n        }\n        slot label { Label text=$value }\n    }\n}\n";
 
 /// `FADER_SRC` without the `slot.thumb` anim lane (GP32 owes the lane).
 fn fader_static() -> String {
@@ -174,9 +174,10 @@ fn widget_instance_params_passthrough_and_bare_slot() {
     assert_eq!(p.nodes[slider.index()].kind, Kind::Slider);
     assert_eq!(p.prop(slider, PropKey::Max), Some(Value::VNum(300.0)), "{:?}", p.node_props(slider));
     assert_eq!(p.prop(slider, PropKey::Value), Some(Value::VNum(80.0)), "{:?}", p.node_props(slider));
-    // The `signals` surface: an instance-line `on:change=` binds to the
-    // Slider inside, not to the Column root.
-    let c = ok(&format!("{LABELED_SLIDER}View v {{ LabeledSlider sizeSlider label=\"Size\", min=1, max=300, value=80, on:change=sizeChanged }}\n"));
+    // The placement wires the widget's signal, which the Slider's change
+    // raises: the Slider inside carries the page's `sizeChanged`, not the
+    // Column root.
+    let c = ok(&format!("{LABELED_SLIDER}View v {{ LabeledSlider sizeSlider label=\"Size\", min=1, max=300, value=80, on:changed=sizeChanged }}\n"));
     let p = &c.page;
     let slider = kids(p, find(p, "sizeSlider"))[1];
     let handlers = &p.handlers[p.nodes[slider.index()].handlers.0 as usize..(p.nodes[slider.index()].handlers.0 + p.nodes[slider.index()].handlers.1) as usize];
@@ -192,15 +193,13 @@ fn widget_instance_params_passthrough_and_bare_slot() {
     assert_eq!(children[1], find(p, "inner"), "an instance child keeps its own (unscoped) name");
 }
 
-/// `widget.autowire-signals-surface` 3080-3084: with no `on:` written the
-/// Godot host's `OnSizeSliderChange` still fires — the `signals` Slider's
-/// change auto-wires under the INSTANCE name. Rust's auto-wire is "the
-/// node's own name is the handler", and the Slider inside the body is
-/// unnamed (the instance name went to the Column root). GPAR95 (round
-/// 5): the surface's events now report `Action::Named(<instance>)` when
-/// no `on:` is written — the file's widget name IS the handler.
+/// `widget.autowire-signals-surface` 3080-3084, FLIP: the Godot host's
+/// `OnSizeSliderChange` fired under the INSTANCE name with no `on:`
+/// written. Here a page hears a widget through the signals its placement
+/// wires (`on:changed=`): with none written, the Slider's change names no
+/// handler, and the instance's name is none.
 #[test]
-fn signals_node_change_auto_wires_under_the_instance_name() {
+fn an_unwired_signal_of_a_widget_goes_nowhere() {
     let c = ok(&format!("{LABELED_SLIDER}View v {{ LabeledSlider sizeSlider label=\"Size\", min=1, max=300, value=80 }}\n"));
     let p = &c.page;
     let mut rt = Runtime::new(p);
@@ -212,8 +211,8 @@ fn signals_node_change_auto_wires_under_the_instance_name() {
     input.touch(p, &mut rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Down, x: s.x + s.w * 0.5, y: s.y + s.h * 0.5, t: 0.0, id: 1, ..Touch::PLAIN });
     let ev = input.touch(p, &mut rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Up, x: s.x + s.w * 0.5, y: s.y + s.h * 0.5, t: 0.1, id: 1, ..Touch::PLAIN });
     let change = ev.iter().find(|e| matches!(e.kind, gogo_ui::EventKind::Change(_))).unwrap_or_else(|| panic!("{ev:?}"));
-    let routable = change.action.is_some() || p.str(p.nodes[change.node.index()].name) == "sizeSlider";
-    assert!(routable, "the change must reach a handler named after the instance: {change:?}, node name {:?}", p.str(p.nodes[change.node.index()].name));
+    assert_eq!(change.action, None, "no `on:changed` on the placement: {change:?}");
+    assert!(!gogo_ui::emit::handler_names(p).iter().any(|n| n == "sizeSlider"), "the instance's name is no handler");
 }
 
 /// `widget.cycle` 3098-3102: two widgets that instance each other are a
@@ -381,13 +380,13 @@ fn content_prop_on_a_slot_line_is_refused() {
     assert!(text.contains("restyling content IS filling"), "{text}");
 }
 
-/// `slotn.automatic-needs-control` 3254-3257: `automatic=` belongs to a
-/// `control` body, not a plain `widget` — a widget has no value to drive
+/// `slotn.automatic-needs-control` 3254-3257: `automatic=` needs a widget
+/// that holds a value (`$value`) or has states — elsewhere nothing drives
 /// the geometry, so the coupling would read as working and do nothing.
 #[test]
-fn automatic_needs_a_control() {
+fn automatic_needs_a_value_or_states() {
     let text = err_text("widget W4 $v=1, $lo=0, $hi=2 { Column { slot p automatic=length by $v in $lo..$hi { Rectangle 10x10 } } }\nW4 w\n");
-    assert!(text.contains("needs a `control`"), "{text}");
+    assert!(text.contains("needs the widget's value or its states to drive it"), "{text}");
 }
 
 /// `slotn.pad-ok`, `slotn.pad-insets` 3260-3274: `padding=8` on a slot
@@ -607,7 +606,7 @@ fn instance_line_when_disabled_applies() {
 /// is gone from layout (nothing drawn for it).
 #[test]
 fn presence_slot_is_gone_while_its_state_is_off() {
-    let c = ok("control Marker $value=0, $min=0, $max=1 {\n state marked\n Layers {\n  slot track height=10 {\n   slot mark automatic=presence by marked { Circle 6x6, color=#FFFFFFFF }\n  }\n }\n}\nMarker m 100x10\n");
+    let c = ok("widget Marker $value=0, $min=0, $max=1 {\n state marked\n Layers {\n  slot track height=10 {\n   slot mark automatic=presence by marked { Circle 6x6, color=#FFFFFFFF }\n  }\n }\n}\nMarker m 100x10\n");
     let p = &c.page;
     let mark = find(p, "m/mark");
     assert_eq!(p.nodes[mark.index()].auto, Auto::Presence(false));
@@ -624,7 +623,7 @@ fn presence_slot_is_gone_while_its_state_is_off() {
 /// clearing it hides the mark again. Rust has no custom-state write.
 #[test]
 fn presence_follows_the_state() {
-    let c = ok("control Marker $value=0, $min=0, $max=1 {\n state marked\n Layers {\n  slot track height=10 {\n   slot mark automatic=presence by marked { Circle 6x6, color=#FFFFFFFF }\n  }\n }\n}\nMarker m 100x10\n");
+    let c = ok("widget Marker $value=0, $min=0, $max=1 {\n state marked\n Layers {\n  slot track height=10 {\n   slot mark automatic=presence by marked { Circle 6x6, color=#FFFFFFFF }\n  }\n }\n}\nMarker m 100x10\n");
     let p = &c.page;
     let m = find(p, "m");
     let mark = find(p, "m/mark");
@@ -709,7 +708,7 @@ fn stepped_fader_builds() {
 /// (GPAR95, round 5).
 #[test]
 fn fill_width_content_in_a_position_slot_is_refused() {
-    let src = "control BadThumb $value=0, $min=0, $max=1 {\n Layers {\n  slot track height=24 {\n   slot thumb automatic=position by $value in $min..$max { Circle width=fill, height=fill, color=#FFFFFFFF }\n  }\n }\n}\nBadThumb b 100x24\n";
+    let src = "widget BadThumb $value=0, $min=0, $max=1 {\n Layers {\n  slot track height=24 {\n   slot thumb automatic=position by $value in $min..$max { Circle width=fill, height=fill, color=#FFFFFFFF }\n  }\n }\n}\nBadThumb b 100x24\n";
     let text = err_text(src);
     assert!(text.contains("takes its width from its content"), "{text}; rects {:?}", rects_of(&compile(src, &|_| None).page));
 }
@@ -719,7 +718,7 @@ fn fill_width_content_in_a_position_slot_is_refused() {
 /// fills those 20.
 #[test]
 fn fill_width_content_is_fine_in_a_sized_position_slot() {
-    let c = ok("control OkThumb $value=0, $min=0, $max=1 {\n Layers {\n  slot track height=24 {\n   slot thumb width=20, automatic=position by $value in $min..$max { Circle width=fill, height=fill, color=#FFFFFFFF }\n  }\n }\n}\nOkThumb b 100x24\n");
+    let c = ok("widget OkThumb $value=0, $min=0, $max=1 {\n Layers {\n  slot track height=24 {\n   slot thumb width=20, automatic=position by $value in $min..$max { Circle width=fill, height=fill, color=#FFFFFFFF }\n  }\n }\n}\nOkThumb b 100x24\n");
     let p = &c.page;
     let rects = rects_of(p);
     let thumb = find(p, "b/thumb");
@@ -732,7 +731,7 @@ fn fill_width_content_is_fine_in_a_sized_position_slot() {
 /// the control's OWN words).
 #[test]
 fn builtin_name_under_state_is_refused() {
-    let text = err_text("control C1 $value=0 {\n state hover\n Layers { }\n}\nC1 c\n");
+    let text = err_text("widget C1 $value=0 {\n state hover\n Layers { }\n}\nC1 c\n");
     assert!(text.contains("state_builtin"), "{text}");
 }
 
@@ -795,7 +794,7 @@ fn unknown_call_in_text_is_refused() {
 /// untracked in GPAR62; Rust builds both silently.
 #[test]
 fn relayout_and_two_writer_fences() {
-    assert!(codes("control Bad $value=0, $min=0, $max=1 {\n Column {\n  slot p automatic=position by $value in $min..$max { Circle 6x6 }\n }\n}\nBad b\n").contains(&"G5105".to_string()));
+    assert!(codes("widget Bad $value=0, $min=0, $max=1 {\n Column {\n  slot p automatic=position by $value in $min..$max { Circle 6x6 }\n }\n}\nBad b\n").contains(&"G5105".to_string()));
     let text = err_text(&format!("{}Fader f 100x24\n", fader_static().replace("Label text=$value", "Label text=\"x\", opacity=$value { when hovered opacity=0.5 }")));
     assert!(text.contains("two writers"), "{text}");
 }
@@ -805,7 +804,7 @@ fn relayout_and_two_writer_fences() {
 /// (`any -> dragging`) is refused (G0034).
 #[test]
 fn default_feel_takes_no_endpoints() {
-    let text = err_text("control C2 $value=0 {\n transition any -> dragging duration=0.1\n Layers { }\n}\nC2 c\n");
+    let text = err_text("widget C2 $value=0 {\n transition any -> dragging duration=0.1\n Layers { }\n}\nC2 c\n");
     assert!(text.contains("default feel"), "{text}");
 }
 
@@ -817,9 +816,9 @@ fn default_feel_takes_no_endpoints() {
 /// refused (Rust: G5107 for each).
 #[test]
 fn automatic_kind_set_is_closed_and_the_coupling_is_spelled() {
-    assert!(codes("control C3 $value=0 {\n Layers { slot p automatic=wibble { } }\n}\nC3 c\n").contains(&"G5107".to_string()));
+    assert!(codes("widget C3 $value=0 {\n Layers { slot p automatic=wibble { } }\n}\nC3 c\n").contains(&"G5107".to_string()));
     assert!(codes(&format!("{}Fader f 100x24\n", fader_static().replace("automatic=length by $value in $min..$max", "automatic=phase by $value in $min..$max"))).contains(&"G5107".to_string()));
-    assert!(codes("control M2 $value=0, $min=0, $max=1 {\n state marked\n Layers { slot mark automatic=presence(marked) { Circle 6x6 } }\n}\nM2 m\n").contains(&"G5107".to_string()));
+    assert!(codes("widget M2 $value=0, $min=0, $max=1 {\n state marked\n Layers { slot mark automatic=presence(marked) { Circle 6x6 } }\n}\nM2 m\n").contains(&"G5107".to_string()));
     let by_missing = err_text(&format!("{}Fader f 100x24\n", fader_static().replace(" by $value in $min..$max", "")));
     assert!(by_missing.contains("G5107") && by_missing.contains("by $value in $min..$max"), "{by_missing}");
     let in_missing = err_text(&format!("{}Fader f 100x24\n", fader_static().replace(" in $min..$max", "")));
@@ -846,8 +845,8 @@ fn coupling_clauses_are_type_checked() {
     case(format!("{}Fader f 100x24\n", f.replace("automatic=length by $value", "automatic=length by $min")), "v1 drives from `$value`");
     case(format!("{}Fader f 100x24\n", f.replace("automatic=length by $value in $min..$max", "automatic=length by $value in $min..$step")), "normalizes over `$min..$max`");
     case(format!("{}Fader f 100x24\n", f.replace("automatic=length by $value in $min..$max", "automatic=length by $value in min..max")), "two `$params`");
-    case("control M3 $value=0, $min=0, $max=1 {\n state marked\n Layers { slot mark automatic=presence by marked in $min..$max { Circle 6x6 } }\n}\nM3 m\n".to_string(), "a bool has no range");
-    case("control M4 $value=0, $min=0, $max=1 {\n Layers { slot mark automatic=presence by $value { Circle 6x6 } }\n}\nM4 m\n".to_string(), "names one (no `$`)");
+    case("widget M3 $value=0, $min=0, $max=1 {\n state marked\n Layers { slot mark automatic=presence by marked in $min..$max { Circle 6x6 } }\n}\nM3 m\n".to_string(), "a bool has no range");
+    case("widget M4 $value=0, $min=0, $max=1 {\n Layers { slot mark automatic=presence by $value { Circle 6x6 } }\n}\nM4 m\n".to_string(), "names one (no `$`)");
     case(format!("{}Fader f 100x24\n", f.replace("slot label {", "slot label by $value {")), "this slot declares none");
 }
 
@@ -866,7 +865,7 @@ fn duplicate_call_argument_does_not_build() {
 /// (position, width 20).
 #[test]
 fn coupling_clauses_continue_after_a_trailing_comma() {
-    let c = ok("control CC $value=0, $min=0, $max=1 {\n Layers {\n  slot track height=24 {\n   slot p width=20, automatic=position,\n     by $value in $min..$max { Circle 6x6 }\n  }\n }\n}\nCC c 100x24\n");
+    let c = ok("widget CC $value=0, $min=0, $max=1 {\n Layers {\n  slot track height=24 {\n   slot p width=20, automatic=position,\n     by $value in $min..$max { Circle 6x6 }\n  }\n }\n}\nCC c 100x24\n");
     let p = &c.page;
     let slot = find(p, "c/p");
     assert_eq!(p.nodes[slot.index()].auto, Auto::Position(0.0));
@@ -920,7 +919,7 @@ fn shown_texts(page: &Page, rt: &mut Runtime) -> Vec<String> {
 /// A control with a number property and a rounded one that read its
 /// value (decided 2026-11-10, user: a bare `$value` follows on EVERY
 /// property, not on `text=` only).
-const DIMMER: &str = "control Dimmer $value=0.25, $min=0, $max=1 {\n    behavior slider by $value in $min..$max\n    state_builtin focused, held\n    Layers width=100, height=20 {\n        slot track width=fill, height=fill { Rectangle width=fill, height=fill, color=#333333FF }\n        Rectangle glow width=fill, height=fill, color=#FFFFFFFF, opacity=$value\n        Rectangle half width=fill, height=fill, color=#FFFFFFFF, opacity=round($value, 0.5)\n    }\n}\nView v { Dimmer d }\n";
+const DIMMER: &str = "widget Dimmer $value=0.25, $min=0, $max=1 {\n    behavior slider by $value in $min..$max\n    state_builtin focused, held\n    Layers width=100, height=20 {\n        slot track width=fill, height=fill { Rectangle width=fill, height=fill, color=#333333FF }\n        Rectangle glow width=fill, height=fill, color=#FFFFFFFF, opacity=$value\n        Rectangle half width=fill, height=fill, color=#FFFFFFFF, opacity=round($value, 0.5)\n    }\n}\nView v { Dimmer d }\n";
 
 /// `opacity=$value` in a control body starts at the control's value and
 /// follows every write of it; `round($value, 0.5)` follows in halves.
@@ -977,7 +976,7 @@ fn a_when_response_cannot_read_the_value() {
 /// the label reads is still the control's value.
 #[test]
 fn a_value_passed_to_a_widget_inside_the_control_follows() {
-    let src = "widget Readout $n=0 {\n Label out text=$n\n}\ncontrol Meter $value=5, $min=0, $max=10 {\n    behavior slider by $value in $min..$max\n    state_builtin focused, held\n    Layers width=100, height=20 {\n        slot track width=fill, height=fill { Rectangle width=fill, height=fill, color=#333333FF }\n        Readout r n=$value\n    }\n}\nView v { Meter m }\n";
+    let src = "widget Readout $n=0 {\n Label out text=$n\n}\nwidget Meter $value=5, $min=0, $max=10 {\n    behavior slider by $value in $min..$max\n    state_builtin focused, held\n    Layers width=100, height=20 {\n        slot track width=fill, height=fill { Rectangle width=fill, height=fill, color=#333333FF }\n        Readout r n=$value\n    }\n}\nView v { Meter m }\n";
     let c = ok(src);
     assert!(c.diags.is_empty(), "{:#?}", c.diags);
     assert_eq!(drawn_texts(&c.page), vec!["5".to_string()]);
@@ -996,7 +995,7 @@ fn a_value_passed_to_a_widget_inside_the_control_follows() {
 /// write.
 #[test]
 fn a_control_inside_a_control_follows_the_outer_value() {
-    let src = format!("{}control Pair $value=10, $min=0, $max=100 {{\n    behavior slider by $value in $min..$max\n    state_builtin focused, held\n    Layers width=200, height=24 {{\n        slot track width=fill, height=fill {{ Rectangle width=fill, height=fill, color=#333333FF }}\n        Fader inner 200x24, value=$value\n    }}\n}}\nView v {{ Pair p }}\n", fader_static());
+    let src = format!("{}widget Pair $value=10, $min=0, $max=100 {{\n    behavior slider by $value in $min..$max\n    state_builtin focused, held\n    Layers width=200, height=24 {{\n        slot track width=fill, height=fill {{ Rectangle width=fill, height=fill, color=#333333FF }}\n        Fader inner 200x24, value=$value\n    }}\n}}\nView v {{ Pair p }}\n", fader_static());
     let c = ok(&src);
     assert_eq!(drawn_texts(&c.page), vec!["10".to_string()], "the inner label starts at the outer value");
     let mut page = c.page;

@@ -211,14 +211,14 @@ fn for_comes_first_on_a_widget_line() {
     builds("widget W for=Button, $a=1 {\n Label text=\"x\"\n}\nView v { Button b { W } }");
 }
 
-const KNOB: &str = "control Knob $value=0, $min=0, $max=1 {\n behavior slider by $value in $min..$max\n Panel p 40x40 { slot track { slot dot automatic=position by $value in $min..$max { Circle 4x4 } } }\n}\n";
+const KNOB: &str = "widget Knob $value=0, $min=0, $max=1 {\n behavior slider by $value in $min..$max\n Panel p 40x40 { slot track { slot dot automatic=position by $value in $min..$max { Circle 4x4 } } }\n}\n";
 
 #[test]
 fn a_for_style_written_above_its_control_says_where_the_control_is() {
     builds(&format!("{KNOB}style S for=Knob, opacity=0.5\nView v {{ Knob k .S }}"));
     refused(&format!("style S for=Knob, opacity=0.5\n{KNOB}View v {{ Knob k .S }}"), "G3006", "declared below");
-    never_says(&format!("style S for=Knob, opacity=0.5\n{KNOB}View v {{ Knob k .S }}"), "unknown control");
-    refused("style S for=Nob, opacity=0.5\nView v { Rectangle r 10x10 }", "G3006", "unknown control");
+    never_says(&format!("style S for=Knob, opacity=0.5\n{KNOB}View v {{ Knob k .S }}"), "unknown kind");
+    refused("style S for=Nob, opacity=0.5\nView v { Rectangle r 10x10 }", "G3006", "unknown kind");
 }
 
 #[test]
@@ -305,7 +305,7 @@ const STATE_BODY: &str = " behavior slider by $value in $min..$max\n Panel p 40x
 
 #[test]
 fn a_misspelled_builtin_state_gets_the_spelling_that_builds() {
-    let with = |line: &str| format!("control K $value=0, $min=0, $max=1 {{\n {line}\n{STATE_BODY}");
+    let with = |line: &str| format!("widget K $value=0, $min=0, $max=1 {{\n {line}\n{STATE_BODY}");
     refused(&with("state hover"), "G0077", "`state_builtin hovered`");
     refused(&with("state pressed"), "G0077", "`state_builtin held`");
     refused(&with("state held"), "G0077", "`state_builtin held`");
@@ -464,7 +464,7 @@ fn a_text_word_on_a_box_with_no_text_names_its_takers() {
 /// is sent to the hosts that can hold it, and a shape is not one.
 #[test]
 fn a_slot_that_moves_is_sent_to_a_host_that_holds_it() {
-    let src = "control Bad $value=0, $min=0, $max=1 {\n Column {\n  slot p automatic=position by $value in $min..$max { Rectangle 6x6 }\n }\n}\nView v { Bad b }";
+    let src = "widget Bad $value=0, $min=0, $max=1 {\n Column {\n  slot p automatic=position by $value in $min..$max { Rectangle 6x6 }\n }\n}\nView v { Bad b }";
     refused(src, "G5105", "a named slot region or a Layers");
     never_says(src, "Circle");
 }

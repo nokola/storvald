@@ -14,7 +14,7 @@ use gogo_ui::layout::{FixedAdvance, Rect};
 use gogo_ui::page::{NodeId, Page};
 use gogo_ui::runtime::{FOCUSED, Runtime, resolve};
 
-const STEPPER: &str = "control Stepper $value=0 {\n    state_builtin focused, disabled\n    keys arrows, home_end\n    Layers { Rectangle r 10x10, color=#FF0000FF }\n}\n";
+const STEPPER: &str = "widget Stepper $value=0 {\n    state_builtin focused, disabled\n    keys arrows, home_end\n    Layers { Rectangle r 10x10, color=#FF0000FF }\n}\n";
 
 struct Fx {
     page: Page,
@@ -69,7 +69,7 @@ fn a_claimed_key_is_an_event_not_a_traversal() {
 /// instances. And Tab leaves a claiming control regardless.
 #[test]
 fn unclaimed_arrows_traverse_and_tab_always_leaves() {
-    let plain = "control Plain $value=0 {\n    state_builtin focused\n    Layers { Rectangle r 10x10, color=#FF0000FF }\n}\n";
+    let plain = "widget Plain $value=0 {\n    state_builtin focused\n    Layers { Rectangle r 10x10, color=#FF0000FF }\n}\n";
     let mut fx = Fx::new(&format!("{plain}View v {{ Row bar spacing=8 {{ Plain a\n Plain b }} }}"));
     let (a, b) = (fx.page.find("a").unwrap(), fx.page.find("b").unwrap());
     fx.key(Key::Tab);
@@ -98,13 +98,14 @@ fn a_disabled_instance_claims_nothing() {
     assert!(!ev.iter().any(|e| matches!(e.kind, EventKind::Key { .. })), "{ev:?}");
 }
 
-/// The fences: unknown group words, `keys tab`, an empty line, and
-/// `keys` on a `widget` (no script to answer) all refuse.
+/// The fences: unknown group words, `keys tab` and an empty line refuse.
+/// A `keys` line is one of the lines that make a widget take input: its
+/// root's `on:key` raises the widget's signal.
 #[test]
 fn keys_fences() {
     let fails = |src: &str| gogo_ui::has_errors(&compile(src, &|_| None).diags);
-    assert!(fails("control C $v=0 { keys frobnicate\n Layers { Rectangle r 10x10 } }\nView v { C c }"), "unknown group");
-    assert!(fails("control C $v=0 { keys tab\n Layers { Rectangle r 10x10 } }\nView v { C c }"), "tab is never claimable");
-    assert!(fails("control C $v=0 { keys\n Layers { Rectangle r 10x10 } }\nView v { C c }"), "an empty claim");
-    assert!(fails("widget W { keys arrows\n Layers { Rectangle r 10x10 } }\nView v { W w }"), "a widget has no script to answer keys");
+    assert!(fails("widget C $v=0 { keys frobnicate\n Layers { Rectangle r 10x10 } }\nView v { C c }"), "unknown group");
+    assert!(fails("widget C $v=0 { keys tab\n Layers { Rectangle r 10x10 } }\nView v { C c }"), "tab is never claimable");
+    assert!(fails("widget C $v=0 { keys\n Layers { Rectangle r 10x10 } }\nView v { C c }"), "an empty claim");
+    assert!(!fails("widget W { keys arrows\n signal stepped\n Layers on:key=emit(stepped) { Rectangle r 10x10 } }\nView v { W w on:stepped=Stepped }"), "a `keys` line makes a widget take input");
 }

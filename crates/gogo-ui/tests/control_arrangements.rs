@@ -446,7 +446,7 @@ View page { Column both halign=left, valign=top, spacing=0 { Dock d1; Dock d2 } 
 /// one.
 #[test]
 fn a_control_poses_its_body_on_its_own_arrangement() {
-    let src = "control Dock {
+    let src = "widget Dock {
     state busy
     arrangement parked
     when parked { car.seat = bay }
@@ -486,20 +486,21 @@ View page { Row both halign=left, valign=top { Lamp l1; Lamp l2 } }
 #[test]
 fn the_build_reads_a_name_where_it_is_written() {
     // The page and the widget both declare `open`. A line of the widget's
-    // body means the widget's; the instance's own line and what the page
-    // puts into the widget's slot are the page's lines and mean the
-    // page's.
+    // body means the widget's; the line that places it (`on:pressed=`)
+    // and what the page puts into the widget's slot are the page's lines
+    // and mean the page's.
     let src = "arrangement open
 widget Card {
     arrangement open
+    signal pressed
     when open { face.color = #00FF00FF }
-    Button box width=100, height=40, on:activate=toggle(open) {
+    Button box width=100, height=40, on:activate=toggle(open), on:press=emit(pressed) {
         Rectangle face width=fill, height=fill, color=#FF0000FF
         slot
     }
 }
 View page {
-    Card card halign=left, valign=top, on:press=go(open) {
+    Card card halign=left, valign=top, on:pressed=go(open) {
         Rectangle filling width=10, height=10, color=#FFFFFFFF { when open color=#0000FFFF }
     }
 }
@@ -510,7 +511,7 @@ View page {
     let card: NodeId = page.find("card").unwrap();
     let actions: Vec<Action> = page.handlers[page.nodes[card].handlers.0 as usize..(page.nodes[card].handlers.0 + page.nodes[card].handlers.1) as usize].iter().map(|h| h.action).collect();
     assert!(actions.contains(&Action::ToggleInControl(ArrangementId::new(0))), "the body's `toggle(open)` is the widget's: {actions:?}");
-    assert!(actions.contains(&Action::Go(ArrangementId::new(0))), "the instance line's `go(open)` is the page's: {actions:?}");
+    assert!(actions.contains(&Action::Go(ArrangementId::new(0))), "the placement's `go(open)` is the page's: {actions:?}");
     let when_of = |name: &str| {
         let node = &page.nodes[page.find(name).unwrap()];
         page.whens[node.whens.0 as usize]
@@ -604,7 +605,7 @@ fn the_build_refuses_what_could_mean_two_things() {
     assert!(errors(&format!("{}{page}", card("    arrangement open\n    arrangement open\n"))).contains("G0033"));
     assert!(errors(&format!("{}{page}", card("    arrangement held\n"))).contains("G0032"));
     assert!(errors(&format!("{}{page}", card("    arrangement base\n"))).contains("G0032"));
-    let e = errors(&format!("control Fader {{\n    state grabbed\n    arrangement grabbed\n    Panel box width=10, height=10\n}}\nView page {{ Fader f }}\n"));
+    let e = errors(&format!("widget Fader {{\n    state grabbed\n    arrangement grabbed\n    Panel box width=10, height=10\n}}\nView page {{ Fader f }}\n"));
     assert!(e.contains("G0032") && e.contains("a state and as an arrangement"), "{e}");
 
     // The rules.

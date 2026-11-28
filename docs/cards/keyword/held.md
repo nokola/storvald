@@ -1,4 +1,4 @@
-Holds while the pointer or finger is DOWN on the control — momentary input
+Holds while the pointer or finger is DOWN on the node — momentary input
 feedback (a quick tap is a brief flash). A look that should stick is
 `selected` or an arrangement. Time it with `transition` rules; motion words
 (`scale=`, `translate.x=`, `rotate=`) are legal standing responses.

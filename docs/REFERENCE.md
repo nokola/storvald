@@ -54,8 +54,8 @@ stylable, animatable); lowercase = structure**. Structure is never named,
 with four deliberate exceptions that need an address: `choice` (its name
 is the handler its `Change` event names), `repeat` (the `set_items`
 target), `slot` (the region a fill block names) and `seat` (where a `when`
-moves a node). A type word that is none of these, nor a `widget` or
-`control` the file declares, is a build error (G7011). A box the
+moves a node). A type word that is none of these, nor a `widget` the
+file declares, is a build error (G7011). A box the
 program's code draws is a `Surface`.
 Deliberately NOT types: Divider (`Rectangle` is honest), Switch/Card/Chip
 (**types name mechanisms, styles name looks, widgets name composites**),
@@ -109,7 +109,7 @@ WidgetType name .StyleName property=value, property=value { children }
 | ref    | `$name` | Widget parameter (innermost scope) or theme value. |
 | ident  | `space_only` | Enum member / handler / easing / anim name. Enum words ignore letter case (`halign=Center`). |
 | size   | `220x110`, `220x`, `x110` | Exact-size shorthand (components epx): `220x110` is `width=220, height=110`. An omitted component leaves that axis alone (the "at least" spelling is `min_size=WxH`). Valid bare (`Button b 44x36`) or as `size=`. `size=` also takes one sizing word for both sides: `size=hug` (an Image at its picture's size), `size=fill`, `size=48`. |
-| call   | `play(appear)`, `go(expanded)`, `toggle(expanded)`, `emit(SavePressed)`, `fill(2)` | Callees on `on:` keys: `play` = anim trigger, `go` = arrangement flip, `toggle` = flip between the pose and base, `emit` = report the event under a name you choose. On `width`/`height` and grid tracks: `fill(n)` weighted sizing (n may be fractional). |
+| call   | `play(appear)`, `go(expanded)`, `toggle(expanded)`, `emit(saved)`, `fill(2)` | Callees on `on:` keys: `play` = anim trigger, `go` = arrangement flip, `toggle` = flip between the pose and base, `emit` = raise a signal of the widget the node is in. On `width`/`height` and grid tracks: `fill(n)` weighted sizing (n may be fractional). |
 | list   | `[80, hug, fill(2)]` | Values in brackets; newlines free inside. Only Grid's `cols=`/`areas=`, Gradient's `stops=`, `border_dash=`, an Arc's `dash=` and an Image's `window=` take one (everything else is fenced, G0040). |
 | path   | `listBrush.translate.x` | **Attached** dots fuse into one token: anim line targets and dotted `when` keys. A dot after whitespace is style application (`.ToolButton`). |
 
@@ -121,7 +121,7 @@ WidgetType name .StyleName property=value, property=value { children }
 $accent = #E51400            // top level: a default token
 theme {                      // the DEFAULT theme block
     $chrome = #1F1F1F        //   $token entries — same as the top-level spelling
-    font = "res://fonts/Roboto Regular.ttf"   // control defaults — see below
+    font = "res://fonts/Roboto Regular.ttf"   // look defaults — see below
 }
 theme dark { $accent = #FF6B4A }   // variant overrides, active via Runtime::set_theme_variant
 theme fancy { font = "res://fonts/Fancy.ttf" }
@@ -154,7 +154,7 @@ included file's. Supported: `font`
 (a font path), `font_size` (epx), `font_color` (the page's text color;
 `color` here is refused, G3006) and
 `disabled_opacity` (0–1, default 0.3: how far a `disabled`
-control's subtree dims — spec "Default look", Disabled). Layout props like `width` can't go on a theme — that's what styles
+node's subtree dims — spec "Default look", Disabled). Layout props like `width` can't go on a theme — that's what styles
 are for.
 
 **Type defaults** (`Slider .ThinSlider` entries) default every instance of
@@ -271,8 +271,9 @@ parents are build errors.
 
 #### Checked styles: `for=`
 
-`for=<Control>` (first property, always) points a style at one control
-type's CONTRACT — its slots and states — and turns on write-time checking
+`for=<Kind>` (first property, always) points a style at one kind — a
+built-in kind, or a widget that takes input or declares `$value` — and
+its CONTRACT, its slots and states, and turns on write-time checking
 (customization spec §2, D109):
 
 ```kdl partial
@@ -283,17 +284,17 @@ style ThinFader for=Fader, slot.track.height=4, slot.thumb.size=8 {
 Fader vol .ThinFader value=50
 ```
 
-- **`slot.<name>.<prop>`** restyles the control's slot regions — placement,
+- **`slot.<name>.<prop>`** restyles the widget's slot regions — placement,
   the box family, `size=` (a bare number is a square). Everything is
   verified at the declaration: unknown slots list the real ones, driven
   properties are the driver's (`slot.thumb.halign` → G3002 "moves by itself"),
-  content props route to filling. Slot paths are also legal directly on a
-  contract-bearing **instance line** (`Fader f slot.track.height=2`) — a
-  one-off tweak needs no named style.
+  content props route to filling. Slot paths are also legal directly on
+  the **line that places** such a widget (`Fader f slot.track.height=2`) —
+  a one-off tweak needs no named style.
 - **`when` states are checked at write time** against the target: a
   built-in kind takes the universal states (`held`, `hovered`, `focused`,
-  `focus_within`, `selected`, `disabled`); a `control` takes only the
-  states its contract declares (its `state_builtin` and `state` lines).
+  `focus_within`, `selected`, `disabled`); a widget takes only the
+  states its `state_builtin` and `state` lines declare.
   Arrangement names and `screen.*` words pass on both. Any other state
   is an error (G0036) that lists the states the target has.
 - **When-responses on slots** take the motion vocabulary (`scale`,
@@ -302,7 +303,8 @@ Fader vol .ThinFader value=50
   goes on the style line); static motion stays an error (base looks
   declare no transform).
 - The target must be reachable **where the style is written** (`uses` the
-  declaring file); widgets are not targets (style their nodes by name).
+  declaring file); a widget that takes no input and declares no `$value`
+  is not a target (style its nodes by name).
 - **`extends=` compatibility**: same-target chains and `for=` over a plain
   base are fine; a plain style can't extend a `for=` base (it would inherit
   slot paths it can't check), and cross-target chains error.
@@ -311,26 +313,28 @@ Fader vol .ThinFader value=50
   `for=Button` checks the states the style names (a Button has no slots, so
   a slot path in one is an error), and `for=Slider` may also restyle the
   three slot words the built-in Slider takes (see "Restyling the built-in
-  Slider" under Controls).
+  Slider" below).
 - **Plain styles** may still name any state — contract states are checked
   where the style is *applied* (G0036: "'busy' isn't available on `Button`
   — …"). A plain style whose custom state lands cleanly on exactly one
-  control type draws the D2 advisory to add `for=`; landing on two distinct
+  widget draws the D2 advisory to add `for=`; landing on two distinct
   types reads as deliberately generic and the advisory stands down.
 
 ### Widgets
 
 ```kdl partial
 widget LabeledSlider $label="", $min=0, $max=100 {
+    signal changed(f64)
     anim nudge { handle.translate.x from=-2, to=0, duration=0.2 }  // widget-scoped
     style Row min_height=24                                        // widget-scoped
     Column spacing=4 {
         Label text=$label
-        Slider signals min=$min, max=$max
+        Slider min=$min, max=$max, on:change=emit(changed)
         slot
     }
 }
-LabeledSlider sizeSlider label="Size", min=1, max=300, min_width=240
+LabeledSlider sizeSlider label="Size", min=1, max=300, min_width=240,
+    on:changed=SizeChanged
 ```
 
 - `$param=default` on the declaration line declares a parameter (defaults
@@ -343,8 +347,11 @@ LabeledSlider sizeSlider label="Size", min=1, max=300, min_width=240
   reaches the body through the instance: a build generates one
   `<Widget>Names` struct per widget (`NAMES.size_slider.root`, and a field
   per named body node).
-- `signals` — flags the node whose events the instance reports: an `on:`
-  line written on an instance lands there.
+- `signal` — what the widget tells the page that places it (next
+  section).
+- Lines beside the root say what else the widget does: `behavior`,
+  `state_builtin`, `state` and `keys` (it takes input, "Widgets that take
+  input" below), `code` (a Rust struct of its own, "Widgets with code").
 - Non-parameter instance properties pass through to the root. Widget cycles
   are build errors (G5003).
 - A widget inside a widget may hand a param on under the SAME name
@@ -352,6 +359,60 @@ LabeledSlider sizeSlider label="Size", min=1, max=300, min_width=240
   instance line is read in the enclosing widget's scope, so the inner
   `$text` is the outer value (D112 — before, the build overflowed its stack
   with no message).
+
+#### Signals: what a widget tells the page
+
+A widget tells the page that places it what the user did through its
+**signals**. The `signal` line names them, a node inside raises one with
+`emit`, and the line that places the widget wires each one to a handler
+of the page:
+
+```kdl
+widget Toolbar {
+    signal saved, undone
+    Row spacing=8 {
+        Button save text="Save", on:activate=emit(saved)
+        Button undo text="Undo", on:activate=emit(undone)
+    }
+}
+View page {
+    Toolbar tools on:saved=Save, on:undone=Undo
+}
+```
+
+- **Every link is written.** The page hears `Save` because its line says
+  `on:saved=Save`, and the Toolbar raises `saved` because its Button says
+  `on:activate=emit(saved)`. A signal no placement wires goes nowhere. A
+  Button, Check, Toggle, Slider or Input inside a widget with no `on:`
+  line sends nothing, and the build warns (G5009): the page knows the
+  widget's signals, not the nodes inside it.
+- **A placement wires signals only** (G5005). `Toolbar tools
+  on:activate=Save` is refused: the tap is an event of a node inside,
+  which the widget's own file turns into a signal. `on:show`, `on:hide`
+  and `on:uncover` on a placement are the instance root's hooks.
+- **A signal may carry one value**, its type in parentheses:
+  `signal value_changed(f64)`. The page's handler carries it too:
+  `on:value_changed=VolumeChanged` gives `Handler::VolumeChanged(f64)`.
+  In a widget with no code, the value comes from the event that raises
+  the signal: a Slider's `change` and `edit` (and those of a `behavior`
+  root) carry a number (`f64` or `f32`), a Check's or a Toggle's `change`
+  on or off (`bool`); a Button's tap carries nothing (G5007). A value of
+  another type comes from a widget's code, its type by its full path
+  when it is not Rust's own:
+  `signal size_changed(crate::size_picker::Size)` (G5012).
+- **A widget inside a widget passes a signal on** with `emit`:
+  `Stepper stepper on:changed=emit(stepped)` raises the outer widget's
+  `stepped`, and the value keeps its type. A widget with no code costs
+  nothing while the page runs: the build follows every link, and the
+  Button carries the page's handler itself.
+- **In a widget's file, a handler name needs code** (G5008):
+  `on:activate=Save` in a widget with no `code` line is refused, since
+  the same widget placed on two pages would call a handler only one page
+  has. In a widget with code, it names a handler of that code
+  ("Widgets with code" below).
+- A signal's name says what happened, in the widget's words
+  (`value_changed`, `undo_pressed`); an event word (`signal change`) is
+  refused (G0077).
 
 #### Host widgets (`for=`, D276)
 
@@ -450,133 +511,152 @@ Card stats {
 
 #### Widgets with code
 
-A widget can have a Rust struct of its own that hears its taps and tells
-the page what the user did. Here is a number with a minus and a plus
-button:
+A widget can have a Rust struct of its own, which the `code` line names
+by its full path. Here is a number with a minus and a plus button:
 
 ```kdl
 widget Stepper {
-    signal changed
+    code crate::stepper::Stepper
+    signal changed(i32)
     Row spacing=8 {
-        Button minus text="-", width=40, height=40
+        Button minus text="-", width=40, height=40, on:activate=StepDown
         Label value text="", width=60
-        Button plus text="+", width=40, height=40
+        Button plus text="+", width=40, height=40, on:activate=StepUp
     }
 }
 View counterRoot {
-    Stepper count
+    Stepper count on:changed=CountChanged
 }
 ```
 
-- `signal <names>` lists everything the page that places the widget hears
-  from it. The file lists names only; the Rust struct says what each one
-  carries, and raises it (`cx.emit`).
-- A `control` (below) can have code too. Its `signal` line then lists
-  everything the page hears from it, its behavior's signals among them:
-  `signal value_changed, drag_started, drag_ended`. The behavior still
-  raises `drag_started` and `drag_ended`, but they reach the control's
-  struct first (an `EventKind::Signal` event, its name in `Action::Emit`),
-  and the struct passes them on with `cx.emit`. The page hears each
-  instance by its name, `Handler::Volume(FaderSignal::DragStarted)`, so
-  with two sliders it knows which one a drag began on. A control with no
-  code raises its behavior's signals to the page by their own names
-  (`Handler::DragStarted`).
-- The app's build script names the struct of each widget with code, once:
-  `turbodot::build::pages_with_widget_code("ui", &[("Stepper", "crate::stepper::Stepper")])`
-  (with gogo alone: `BuildOptions::widget_code`).
-- The struct implements `gogo_ui::Widget`: its signal enum, `new` over the
-  instance's names, `handle` for an event on its own nodes, and, when it
-  needs them, `loaded`, `frame` and `after_layout`. The build checks that
-  the signal enum has exactly the file's `signal` names: a variant the
-  file lacks, or a name the enum lacks, stops the build.
+- **In a widget with code, a handler name is the code's**:
+  `on:activate=StepUp` reaches the struct as `StepperHandler::StepUp`. An
+  `emit(<signal>)` on a node goes straight out to the placement, past the
+  code.
+- **The code raises the widget's signals**:
+  `cx.emit(StepperSignal::Changed(3))`. A signal of a widget with code may
+  carry any type: Rust's own bare (`i32`), another by its full path
+  (`crate::size_picker::Size`, G5012).
+- **The `code` line names the struct by its full path**
+  (`crate::stepper::Stepper`, G5011): the build writes the routing in its
+  own file, where the code's `use` lines do not reach. The build script
+  needs nothing more: `turbodot::build::pages("ui")` (with gogo alone,
+  `gogo_ui::build_pages`).
+- The build writes, per widget with code, what the struct uses:
+  `StepperSignal` (a variant per signal, with its value),
+  `StepperHandler` (a variant per handler name in its file) and
+  `StepperNames` (the instance's named nodes). The struct implements
+  `gogo_ui::Widget`: `new` over the instance's names, `handle` for a
+  handler of its file, and, when it needs them, `loaded`, `frame` and
+  `after_layout`.
 
 ```rust partial
-pub enum StepperSignal {
-    Changed(i32),
-}
+use crate::ui::{StepperHandler, StepperNames, StepperSignal};
 
 impl Widget for Stepper {
-    type Signal = StepperSignal;
     fn new(names: &StepperNames) -> Stepper { ... }
-    fn handle(&mut self, cx: &mut WidgetCx<'_, StepperSignal>, event: WidgetEvent<'_, NothingInside>) {
-        // On a tap of `plus`: step, show, then
+
+    fn handle(&mut self, cx: &mut WidgetCx<'_, StepperSignal>, event: WidgetEvent<StepperHandler>) {
+        let step: i32 = match event.handler {
+            StepperHandler::StepDown => -1,
+            StepperHandler::StepUp => 1,
+        };
+        self.value += step;
+        self.show(cx.page, cx.rt);
         cx.emit(StepperSignal::Changed(self.value));
     }
 }
 ```
 
+- `handle` gets the handler with the event's kind and node
+  (`event.kind`, `event.node`): an `edit` or a `change` carries its value
+  there.
 - Each page gets a `Widgets` struct with one field per instance with code
   (`widgets.count`), which the page keeps and calls directly
   (`self.widgets.count.set_value(...)`). A TurboDot page hands it over in
   `Page::widgets`; the engine then gives each event on an instance to its
-  struct first, and its signal to the page's `handle`, in the same call,
-  as a variant of the page's `Handler` that carries it:
-  `Handler::Count(StepperSignal::Changed(3))`. A page that forgets to hand
-  it over stops when it is made.
+  struct first, and each signal it raises to the page's `handle`, in the
+  same call, as the handler its placement names:
+  `Handler::CountChanged(3)`. A page that forgets to hand it over stops
+  when it is made.
 - A widget's signal means the user did something: the page's own call into
   a widget's struct raises none.
 - A widget with code needs no `signal` line: its struct may only keep what
-  the widget shows (a help line the page writes). Its signal enum is then
-  `NoSignal`, and the page's `Handler` gets no variant for it.
+  the widget shows (a help line the page writes). Its signal enum then
+  has no variants, and the page's `Handler` gets nothing from it.
 - A page busy over several frames (a save being drawn) says so in
   `Page::takes_input` (false while busy): no event then reaches its
   widgets' structs or its `handle`. A widget's struct hears an event
   before `handle` does, so an early return in `handle` would still let
   the widget act, a "cancel" hide its prompt.
-- A widget with code inside another one signals that one
-  (`WidgetEvent::Inside`), which keeps its inner widgets in a field named
-  `widgets` (`<Widget>Widgets`, made by the build). Inside a widget with no
-  code it signals the page, named by its path (`zoom.stepper` →
-  `Handler::ZoomStepper`).
+- A widget with code inside another widget with code belongs to that
+  one: its placement names a handler of the outer code
+  (`Stepper width on:changed=WidthChanged` in a SizePicker gives
+  `SizePickerHandler::WidthChanged(i32)`), and the outer struct keeps its
+  inner widgets in a field named `widgets` (`<Widget>Widgets`, made by
+  the build). Inside a widget with no code it belongs to the page, under
+  the path of its names (`zoom_stepper`), and its signal passes out as
+  the outer widget's (`on:changed=emit(stepped)`).
 - In a `repeat`'s rows, each row the repeat makes gets a struct, made and
   loaded with the row; a signal names the row by its place among the rows
-  made: `Handler::Lines(2, LinesInside::Amount(...))`.
+  made: `Handler::AmountChanged(2, 19)`.
 - Routing an event and its signal allocates nothing.
 - Refused at build: an instance with code that has no name, a row that is
   itself a widget with code (put it inside a node of the row), and a
   `repeat` inside a widget with code.
-- An instance with code takes no `on:` line (`Stepper count
-  on:activate=emit(Counted)`): the widget's struct hears every event on
-  it, so the page would never hear the line. The build and a hot reload
-  refuse it (G5005); the page matches the widget's signal instead.
+- A hot reload refuses a `code` line that is new, gone or names another
+  struct (G5011), a handler name the build does not have, and a signal
+  wired another way than the build's: the routing is written when the
+  program is built.
 
-### Controls
+### Widgets that take input
 
-A `control` is a widget plus an INPUT BEHAVIOR: a `behavior` line names
-the behavior that turns the finger and keys into `$value`, beside declared
-states and signals, and slots whose geometry the value drives
+A widget takes input by its own lines: a `behavior` line names the
+behavior that turns the finger and keys into `$value`, `state_builtin`
+and `state` lines declare its states, a `keys` line claims key groups,
+and slots whose geometry the value drives show the value
 (control-customization spec §5, D108):
 
 ```kdl
-control Fader $value=0, $min=0, $max=100, $step=0 {
+widget Fader $value=0, $min=0, $max=100, $step=0 {
     behavior slider by $value in $min..$max, step=$step   // the behavior
     // `held` IS the drag state (D181) — the runtime's gesture tracking
     // maintains it; a behavior never writes a state
     state_builtin hovered, focused, disabled, held
-    keys enter                                  // claimed key groups (the behavior owns arrows/Home/End)
-    signal drag_started, drag_ended             // the behavior's drag edges
+    signal value_changed(f64), drag_started, drag_ended
     transition duration=0.12, easing=cubic_out  // default FEEL (flips + fraction glide)
 
-    Layers {
+    // The behavior's events are the root's; they raise the signals.
+    Layers on:change=emit(value_changed), on:press=emit(drag_started),
+        on:release=emit(drag_ended) {
         slot track width=fill, height=24 {
             slot progress automatic=length by $value in $min..$max { Rectangle color=$accent }
         }
-        slot label { Label text=$value }  // follows the control's value
+        slot label { Label text=$value }  // follows the widget's value
         slot thumb automatic=position by $value in $min..$max { Circle width=20, height=fill, color=white }
     }
 }
 
-Fader gain value=25          // drag_started reaches code as a Signal event
+Fader gain value=25, on:value_changed=GainChanged
 ```
 
-A control whose struct is named in the build script (a control with code,
-"Widgets with code" above) hears its behavior's signals first, and its
-`signal` line lists everything the page hears from it.
+A behavior's events are the body root's: `press` as a drag begins,
+`edit` for each changed value, `change` once on the release when the
+value differs, and `release` after it, once per press, a cancelled drag
+included. `on:press=`, `on:edit=`, `on:change=`, `on:release=` and
+`on:key=` on the root raise the widget's signals (`emit`), or, in a
+widget with code, name its handlers.
+
+A widget that declares `$value` holds a live value even with no
+`behavior` line: the widget's code or the page's code moves it
+(`Runtime::set_value`), and its automatic slots and every property that
+reads it follow. A progress bar is one.
 
 `behavior <name> by $value in $min..$max[, step=$step][, key_unit=5%]`
-names the INPUT BEHAVIOR that answers every instance of the control. The
-line is optional: a control without one takes its input in code
-(`on:pointer=` on a node in its body + `keys`). The behaviors gogo ships:
+names the INPUT BEHAVIOR that answers every instance of the widget. The
+line is optional: a widget without one takes its input in code (a `code`
+line, `on:pointer=<Handler>` on a node in its body, and `keys`), or
+takes none. The behaviors gogo ships:
 
 | behavior | what a finger does | keys / wheel | reads |
 |---|---|---|---|
@@ -587,29 +667,29 @@ A host adds its own behaviors in Rust — see "Your own behavior" below.
 An unknown name refuses at build listing every behavior the build knows;
 a slot the behavior reads that the body lacks refuses too.
 
-`keys <groups>`: the key groups a focused instance takes for its
-code-behind — `arrows`, `home_end`, `enter`, `space` (semantic words,
-never raw key names, so a future remap layer leaves claims standing). A
-claimed key arrives as a `Key` event on the instance root and never
-moves focus; an unclaimed key traverses as
-always; Tab is never claimable — the way off a control; a disabled
-instance claims nothing. One owner per group: a behavior OWNS the groups
-its spec lists (`slider`: arrows, home_end; `toggle`: all four), and a
-`keys` claim on one of them refuses at build (G0082) — never a silent
-precedence. This is the built-ins' own law (a Slider claims its arrows
-unconditionally) extended to user controls.
+`keys <groups>`: the key groups a focused instance takes — `arrows`,
+`home_end`, `enter`, `space` (semantic words, never raw key names, so a
+future remap layer leaves claims standing). A claimed key arrives as a
+`key` event on the widget's root (`on:key=` there raises a signal, or
+names a handler of the widget's code) and never moves focus; an
+unclaimed key traverses as always; Tab is never claimable — the way off
+a widget; a disabled instance claims nothing. One owner per group: a
+behavior OWNS the groups its spec lists (`slider`: arrows, home_end;
+`toggle`: all four), and a `keys` claim on one of them refuses at build
+(G0082) — never a silent precedence. This is the built-ins' own law (a
+Slider claims its arrows unconditionally) extended to widgets.
 
-- **`$value` follows the control's value**: a property in the body
+- **`$value` follows the widget's value**: a property in the body
   that reads it (`Label text=$value`, `Rectangle opacity=$value`) starts
-  at the control's value and is written again on every write of it — a
+  at the widget's value and is written again on every write of it — a
   drag, a key step, or code. `Runtime::set_value(&mut page, root, 50.0)`
   writes those properties at once; after any other write of the value
   they follow at the next `tick`. The same holds when the value is
   passed along: `Readout r n=$value` to a widget whose label says
-  `text=$n`, or `value=$value` on a control placed in the body. Every
+  `text=$n`, or `value=$value` on a widget placed in the body. Every
   other `$param` is fixed when the page is built. Theme refs (`$accent`)
   stay static and legal.
-  The control is the WRITER of a property that reads `$value` — a `when`
+  The widget's value is the WRITER of a property that reads it — a `when`
   on the same node holding the same property is a two-writers error
   (G4003), and a `when` response cannot read `$value` at all (G0083: a
   response is one fixed value).
@@ -619,26 +699,26 @@ unconditionally) extended to user controls.
 - **The behavior's law** — what the runtime does around ANY behavior, so a
   behavior is only pointer math: a press anywhere on the instance is the
   behavior's (`held` on the root, focus parked there, a second finger
-  swallowed); the declared `drag_started` is raised before the press's
-  first write and `drag_ended` after the release's commit AND on a
-  cancelled or reclaimed gesture (a host arming UI on the start always
-  hears the end); every changed write mid-gesture streams `edit`, the
+  swallowed); the root's `press` comes before the press's first write
+  and its `release` after the release's commit AND on a cancelled or
+  reclaimed gesture (a page arming UI on the start always hears the end);
+  every changed write mid-gesture streams `edit`, the
   release commits `change` when the value differs from the one the finger
   found (a number for `slider`, `true`/`false` at the midpoint for
   `toggle`), and a cancel restores that value; `selected` derives from the
-  value live when the contract declares it (`state_builtin selected`);
+  value live when the widget declares it (`state_builtin selected`);
   a property that reads `$value` follows every write. Keys reach the behavior only
   through focus (declare `state_builtin focused`); the wheel reaches the
   instance under the pointer with no focus and parks focus there. A
   disabled instance answers nothing; disabling mid-drag cancels the
-  gesture. The FEEL: a write while the finger holds the control lands
+  gesture. The FEEL: a write while the finger holds the widget lands
   direct (the thumb stays under the finger); a tap's settle, a key step
-  and a code write glide by the control's `transition` rule.
+  and a code write glide by the widget's `transition` rule.
 - **Your own behavior** (Rust): implement `gogo_ui::Behavior` — `began(cx, x,
   y) -> Claim` (`Take` the gesture or `Pass` the press on), `moved`,
   `ended`, `canceled`, `key(cx, action) -> bool` (`Increment`,
   `Decrement`, `ToMin`, `ToMax`, `Activate`) — reading the value triad and
-  the slots as control-local rects from `Cx` (`cx.value()`,
+  the slots as widget-local rects from `Cx` (`cx.value()`,
   `cx.fraction()`, `cx.slot(0)`, `cx.key_step()`) and writing ONLY through
   `cx.set_value(v)` / `cx.set_fraction(f)` (snapped to `step=`, clamped).
   It never sees nodes — that is what keeps every checked style safe under
@@ -678,7 +758,7 @@ unconditionally) extended to user controls.
   A `length` or `position` slot must sit in a free host (a slot region or
   a `Layers`) — under a measuring container (Column, Row, Flow, Grid,
   Tiles, Scroll) it is build error G5105, given at the slot's line once
-  the control is used. A `position`
+  the widget is used. A `position`
   slot's width comes from its content: `width=fill` content is a build
   error unless the slot line sizes itself (`slot thumb width=20`).
 - **Radial kinds** (spec §4.6): `arc` clips the slot region to
@@ -694,7 +774,7 @@ unconditionally) extended to user controls.
   revealing. The `automatic` card builds a knob this way.
 - **States**: customs (`state <names>`) sit between `held` and `disabled`
   in priority; between two customs a `when` on the instance beats one a
-  style or the control's own body carries, and of two written in the same
+  style or the widget's own body carries, and of two written in the same
   place the later line wins; `disabled` beats everything. Instance
   and style whens respond to declared states like any built-in
   (`Fader f { when held opacity=0.85 }`); undeclared contract states
@@ -733,7 +813,7 @@ parts, whether it sits in a `slot thumb { }` or `slot label { }` block or
 bare. It is laid out over the Slider's whole box and drawn on top of the
 track, the fill and the thumb, and it does not move with the value.
 
-A slider or switch that needs more than this is a `control` built with
+A slider or switch that needs more than this is a widget built with
 the machinery above (`behavior slider` / `behavior toggle`): its slots
 are declared in the file, so every one of them is restylable and
 fillable.
@@ -741,7 +821,7 @@ fillable.
 ### Theme type defaults (`theme { Slider ... }`)
 
 Per-instance styles are right for one-offs and wrong as app policy. A
-**type-keyed theme entry** defaults every instance of a control type
+**type-keyed theme entry** defaults every instance of a kind
 (spec §5.8):
 
 ```kdl
@@ -763,14 +843,14 @@ Column {
 
 - **Shape: an instance-line prototype** — type, styles, props; no name, no
   children, no `on:` wiring (G3006: "a theme entry has no name"), no
-  placement (size/margins belong where the instance sits). Types must be
-  controls: the built-in kinds or your `control` declarations.
+  placement (size/margins belong where the instance sits). Types are the
+  built-in kinds and your widgets that take input or declare `$value`.
 - **Nearest scope wins**: an instance line beats the entry — two tiers, no
   third. The entry's style merges base-most (theme style → applied styles →
   node props → when overrides); entry props are a defaults tier instance
   props override individually (`theme { Slider step=25 }`).
 - **A variant entry** holds what can switch with the variant today: base
-  look props. Its `when` responses and restyles of your own controls do
+  look props. Its `when` responses and restyles of your own widgets do
   not switch with the variant yet.
 
 ### Animations
@@ -1602,10 +1682,11 @@ Rectangle shield interactive=true, color=#00000000         // the catcher idiom
   (a pinch) writes `on:pointer_multi=<name>` in its place: every finger
   that touches the box arrives, each with a press of its own, and the
   sample's finger id says which. Once two fingers are down on that box or
-  on nodes inside it, both are the box's: a control inside it (a handle
-  drawn on a photo) lets go of its finger, and the box gets a `Down` for
-  that finger at the place it is now, with `started_on_descendant` true.
-  A control written beside the box keeps its finger. A sample also says
+  on nodes inside it, both are the box's: a Button or Slider inside it (a
+  handle drawn on a photo) lets go of its finger, and the box gets a
+  `Down` for that finger at the place it is now, with
+  `started_on_descendant` true. A node written beside the box keeps its
+  finger. A sample also says
   where the finger is in the window (`x_window`, `y_window`), for code
   that moves or turns its own box under the finger. `on:hover=<name>`
   hears a mouse that moves over the box with no button down, and
@@ -2019,8 +2100,8 @@ choice size value=medium {
 - `value=<name>` pre-presses that Radio (optional — omit for none-selected).
 - **Wiring**: a named choice reports its pick as a `Change` event whose
   value is the picked Radio's name; the handler it names is the choice's
-  own name (`paintMode`), or the one written with `on:change=<handler>` /
-  `on:change=emit(Name)`. Items refuse
+  own name (`paintMode`), or the one written with `on:change=<handler>`.
+  Items refuse
   `on:change` (the value is "which one" and lives on the group; rows
   expose `when selected`).
 - **changed means CHANGED** (D142): one report per genuine transition, both
@@ -2118,8 +2199,8 @@ fn task(id: i64, title: &str, done: bool) -> Item {
   the row's key.
 - **Not supported**: a repeat inside another repeat's template. It is
   a build error (G9018): code fills a repeat by its one name, and every
-  outer row would hold one. A repeat inside a widget or
-  control body works: every instance has its own, found as
+  outer row would hold one. A repeat inside a widget
+  body works: every instance has its own, found as
   `<instance>/<repeat>` (`page.find("toolbar/marks")`). Selection,
   keyboard and activation belong to the `List` control (next section).
 
@@ -2280,7 +2361,7 @@ scope, and dotted names descend from that scope*:
 | app | `theme dark` variant | `Runtime::set_theme_variant` | `$values` |
 | app | `when screen.landscapeSmall` class | `Runtime::set_screen` (when the screen changes size) | props + placement — closed five-class set, composes with arrangements (equal rank: the later line wins) |
 | view | `arrangement expanded` | `Runtime::go` / `go()` / `toggle()` | props + placement — **exclusive**, one active |
-| control | built-in `held` `hovered` `focused` `focus_within` `selected` `disabled` | input | props — they **stack** |
+| node | built-in `held` `hovered` `focused` `focus_within` `selected` `disabled` | input | props — they **stack** |
 
 Timing is a separate concern: [`transition` rules](#transitions). A press
 highlight sits on top of whatever arrangement the screen is in.
@@ -2301,17 +2382,17 @@ Button dangerRow .GalleryItem { when held background=#B00020 }  // node-level ov
   `focus`/`checked` are answered with the new spelling, G0035).
   `hovered`/`focused`/`focus_within`/`disabled`/`selected` are
   **universal** — legal on any node, dormant until a provider flips them.
-  `disabled=true` on a node that takes input blocks it — a control, or a
-  box with `interactive=true` (the touch stops there and reports nothing);
+  `disabled=true` on a node that takes input blocks it — a Button, a
+  Slider, a widget that takes input, or a box with `interactive=true` (the touch stops there and reports nothing);
   on a node that takes none it's a styling flag (greys via
   `when disabled`). `selected` is "this
   one is chosen": a toggle-mode button holds its own, a `choice`'s Radios
   carry it, a `List` flips it on the chosen item's root. `held` needs a
   press surface — the Button family, a `List` row's `ListItem` (D121), a
-  `Slider` (the drag brackets it), or a `control` declaring
+  `Slider` (the drag brackets it), or a widget declaring
   `state_builtin held`. On any other node a `when held` builds and never
   fires (the Godot addon refused it; the Rust compiler only refuses it on
-  a `control` that does not declare it, G0036). From code,
+  a widget that does not declare it, G0036). From code,
   `rt.set_state(node, DISABLED, true)`
   and `rt.set_state(node, SELECTED, true)` flip a state at once and
   `rt.has(node, SELECTED)` reads one. A write of the file's word does the
@@ -2459,7 +2540,7 @@ smooth-slide recipe).
 
 A page's `arrangement` is one for the whole page. Put a switch with two
 poses on a page twice, write its poses as the page's arrangements, and a
-tap on one switch flips both. So a `widget` (or a `control`) declares
+tap on one switch flips both. So a `widget` declares
 arrangements of its own, beside its body, and each instance is in one of
 them:
 
@@ -2670,13 +2751,13 @@ transition any -> settings duration=0.25             // one-sided wildcard
   endpoints declared twice in one scope is a build error, not a silent
   pick. Going home (`X -> base`) with no rule of its own **mirrors the rule
   that brought you out** (timing only, never its anim). Untimed = snap.
-- **At control scope** (inside a style/node block) the endpoints are built-in
+- **At node scope** (inside a style/node block) the endpoints are built-in
   states, one side at a time (`transition any -> held
   duration=0.05` enters, `transition held -> any duration=0.2` leaves) —
   built-ins stack, so exact pairs between two of them have no single flip to
   time (G0034). `base` may stand for the rest side
   (`transition base -> held`), and a rule with no endpoints
-  (`transition duration=0.15`) times every state change of that control.
+  (`transition duration=0.15`) times every state change of that node.
 - **A node's share of a pose flip** (2026-08-16): a node block may carry an
   exact POSE pair (`base` counts as a pose) — it times THAT node's tween in
   the flip, overriding the view-level rule; `duration=0` snaps the node to
@@ -2910,7 +2991,7 @@ true)` and `rt.is_playing(Anim::Appear)`: a misspelled anim does not
 compile.
 
 **An anim of a widget** — an `anim` written beside the body of a
-`widget` or `control` is copied for every instance, and `play(x)` in the
+`widget` is copied for every instance, and `play(x)` in the
 body plays the copy of the instance the node is in:
 
 ```kdl
@@ -3057,17 +3138,17 @@ View settings {
 
 | event | fires | value |
 |---|---|---|
-| `activate` | the control's OWN trigger gesture completed — Button: a completed tap or Enter/Space; List: tap or Enter/Space on a row. Never fires disabled | — (List: the event's node is the row; `Runtime::item_key` gives its key) |
-| `press` / `release` | a finger landed on a press surface or a Slider, and that gesture ended — `release` fires exactly once per `press`, however the gesture ends (lift inside or out, cancel, a Scroll taking it, a second finger giving it to a box with `on:pointer_multi=` around it, the node disabling under the finger) | — |
+| `activate` | the node's OWN trigger gesture completed — Button: a completed tap or Enter/Space; List: tap or Enter/Space on a row. Never fires disabled | — (List: the event's node is the row; `Runtime::item_key` gives its key) |
+| `press` / `release` | a finger landed on a press surface, a Slider or the root of a widget with a `behavior` line, and that gesture ended — `release` fires exactly once per `press` (on a behavior root, after the `change`), however the gesture ends (lift inside or out, cancel, a Scroll taking it, a second finger giving it to a box with `on:pointer_multi=` around it, the node disabling under the finger) | — |
 | `change` | the committed value is now different — once per commit, genuine transitions only | Check/Toggle a bool, Slider a number, Input the text, `choice` the picked Radio's name; for a List read the keys with `Runtime::selected_keys` |
-| `edit` | a live, UNCOMMITTED value moved — Slider per drag tick, Input per keystroke that changes the text; discrete controls have no edit | the live value |
+| `edit` | a live, UNCOMMITTED value moved — Slider per drag tick, Input per keystroke that changes the text; a Button, Check or Toggle has no edit | the live value |
 | `show` / `hide` | the node was shown or hidden — takes `play(anim)` | — |
 | `pointer` | a press on a box the program's code handles itself, every sample from landing to lift (the node needs `interactive=true`, G0073). The pointer stays with the box until it lifts, wherever it moves. One finger at a time: a second finger on the box does nothing | the sample: its phase, the place inside the box (epx), the place in the window (epx, `x_window` and `y_window`), the move since the last sample, the finger's id, the tool (finger, mouse, pen, eraser), the buttons down, the pressure, a pen's lean, the time, the keys held |
-| `pointer_multi` | the same, for every finger that touches the box: each finger has a press of its own, from its touch to its lift. Once two fingers are down on the box or on nodes inside it, both are the box's: a control inside lets go of its finger, as when a Scroll takes a drag (an `on:pointer=` box gets `Cancel`, a Button no `activate`), and the box gets that finger from then on. A control beside the box keeps its finger. For a box whose code tells one finger from two (a drag from a pinch). A node writes `pointer` or `pointer_multi`, never both (G0086) | the same sample; its finger's id says which finger it is, and `started_on_descendant` is true for a finger that started on a node inside the box |
+| `pointer_multi` | the same, for every finger that touches the box: each finger has a press of its own, from its touch to its lift. Once two fingers are down on the box or on nodes inside it, both are the box's: a Button or Slider inside lets go of its finger, as when a Scroll takes a drag (an `on:pointer=` box gets `Cancel`, a Button no `activate`), and the box gets that finger from then on. A node beside the box keeps its finger. For a box whose code tells one finger from two (a drag from a pinch). A node writes `pointer` or `pointer_multi`, never both (G0086) | the same sample; its finger's id says which finger it is, and `started_on_descendant` is true for a finger that started on a node inside the box |
 | `hover` | a pointer over such a box with nothing pressed (a mouse with no button down, a pen above the screen), and once more when it is gone from the box. Needs `interactive=true` (G0073) | the same sample, and whether the pointer is over the box or left it (`Over`, `Left`) |
 | `wheel` | the mouse wheel turned over such a box. Needs `interactive=true` (G0073). The box takes the turn before a Scroll around it | the place inside the box, the notches (above 0: away from the user), the keys held |
 
-Per control: **Slider** — `edit` streams while dragging (`held`),
+Per kind: **Slider** — `edit` streams while dragging (`held`),
 `change` commits on release; a key step commits directly (`change`
 only, no `edit`). **Input** — `edit` per keystroke that changes the text; `change` on Enter or
 focus loss. **Toggle** — `change` on settle, only if the settled side
@@ -3086,17 +3167,23 @@ What `on:` takes:
   off the event; a build also generates an `enum Handler` per page with
   one variant per name (`Handler::HandleOk`), so code naming a handler
   the file no longer has does not compile.
-- **Nothing**: with no `on:` line for an event, the handler it names is
-  the node's own name (`saveButton`). One name serves all of a node's
-  events; the event's kind says which one happened. A node inside a
-  widget reports under the name of the instance (`Prompt ask` with two
-  buttons inside: `ask`, and `Handler::Ask` in a build), and the event's
-  node says which part it was (`NAMES.ask.keep`). `press`, `release`,
-  `pointer`, `pointer_multi`, `hover` and `wheel` are the exception: gogo
-  reports them only on a node whose line has that `on:`.
-- **`emit(Name)`**: the event is reported under `Name`. Use it to give
-  several controls one name (`emit(BackPressed)` on a button and on a
-  key).
+- **Nothing**: on a page, with no `on:` line for an event, the handler
+  it names is the node's own name (`saveButton`). One name serves all of
+  a node's events; the event's kind says which one happened. `press`,
+  `release`, `pointer`, `pointer_multi`, `hover` and `wheel` are the
+  exception: gogo reports them only on a node whose line has that `on:`.
+  A node inside a widget is heard only through its own `on:` line: the
+  page knows the widget's signals, not the nodes inside it (G5009 warns
+  of one that sends nothing).
+- **`emit(<signal>)`**, inside a widget: raises one of the widget's
+  signals, which the line that places the widget wires (Widgets §
+  Signals). On a page, several nodes name one handler by writing it on
+  each (`on:activate=Back` on two buttons).
+- **A signal, on a widget's placement**: `on:<signal>=` wires one of the
+  widget's signals, to the page's handler
+  (`Fader volume on:value_changed=VolumeChanged`) or, inside another
+  widget, on to its signal (`on:value_changed=emit(changed)`). An event
+  word is refused there (G5005).
 - **Anim triggers**: `on:<event>=play(animName)`.
 - **Arrangement triggers**: `on:<event>=go(arrangementName)` flips the
   view's arrangement declaratively — `go(base)` returns home. No host
@@ -3111,7 +3198,7 @@ What `on:` takes:
   other action or a handler name is a build error (G0084), since nothing
   would carry it out. The hide plays first and hides on finish
   (deferred hide), then restores the base look; showing during a hide cancels
-  it and plays the show anim from current values. A control that is
+  it and plays the show anim from current values. A node that is
   already visible when the page first shows plays its show anim once as an
   **entrance** — to a user, "appeared" and "was shown" are the same
   event; the host asks for it once per page (`Runtime::play_entrances`).
@@ -3259,7 +3346,7 @@ glide freezes mid-flight until the next input.
 | `rt.set_prop` / `set_prop_instant` / `clear_prop` | Write any property from code: sliding by its `transition`, at once, and taking the write back. |
 | `rt.set_visible`, `rt.show` | Show or hide a node. Both play its `on:show`/`on:hide` anims: `show` at once, `set_visible` on the next frame. |
 | `rt.set_state(node, DISABLED, on)`, `rt.has(node, SELECTED)` | Flip or read a state bit. |
-| `rt.set_value(&mut page, root, v)`, `rt.set_custom` / `custom` | A control's value; a control's own declared states. |
+| `rt.set_value(&mut page, root, v)`, `rt.set_custom` / `custom` | A widget's value (its `$value`); a widget's own declared states (`state`). |
 | `rt.set_items` / `items` / `item_key`, `rt.set_selected` / `selected_keys` | A repeat's rows and a List's selection (see Repeat, List). |
 | `rt.set_scroll` / `scroll_of` / `scroll_into_view` | A Scroll's position. |
 | `rt.play_entrances(&page)` | Plays each visible node's `on:show` once, when the page first shows. |
@@ -3268,7 +3355,7 @@ glide freezes mid-flight until the next input.
 | `gogo_ui::drawn_shift(&page, frame, node)` | How far anims moved a node together with the nodes it sits under, and how see-through they are together. For what a host draws in a node's rectangle: a picture, another page. |
 | `rt.is_root_posed_by_host = true`, `rt.root_pose()` | The host draws the root's `translate.x`, `translate.y` and `opacity` anim lanes itself: it reads them here and moves the page's finished picture. The page is then not laid out or drawn again while only they move (a page that slides in). While an anim has such a lane the look has it at rest, so the anim's value replaces what was written on the root, as on any node. A touch meanwhile lands where the page is laid out. |
 | `input.touch` / `key` / `wheel` / `hover` | Feed input; `touch`, `key` and `wheel` answer with the events they caused, `hover` only sets `hovered`. |
-| `input.register(behavior)`, `input.focused()`, `input.focus_on` | A host's own control behavior; who has keyboard focus; move it. |
+| `input.register(behavior)`, `input.focused()`, `input.focus_on` | A host's own input behavior; who has keyboard focus; move it. |
 | `gogo_ui::hit(&page, frame, x, y, any)` | The node under a point of the last frame. |
 | `rt.set_picture(surface, key)` | Shows a picture of the host's picture table in a `Surface draw=picture`. `NO_IMAGE` shows nothing. |
 | `rt.next_surface_to_draw()`, `page.write_surface(ask)` | After `frame_retained`, until the first returns `None`: takes a `Surface draw=commands` whose commands the code must write (it first shows, has a new size, or had `surface_changed`), and starts its commands anew to write: `out.width()`, `out.height()`, `out.draw(..)`, `out.text(..)`. |
@@ -3282,7 +3369,7 @@ glide freezes mid-flight until the next input.
 | `reload::Reloader` (`open`, `refresh`), `reload::Sources` | Hot reload (below). |
 
 Options the compiler takes from the host (`CompileOptions`): `behaviors`
-(its own control behaviors), `require_keys` (every displayed string needs
+(its own input behaviors), `require_keys` (every displayed string needs
 a translation key).
 
 **Hot reload.** With the cargo feature `hot-reload` on, a page follows
@@ -3353,15 +3440,18 @@ generates.)
   translation key, a picture or an `atlas` line the program was not
   built with (G8004, G2021, G2022), and another English text for a key
   it was built with (G8001); a row binding the items on screen cannot
-  fill (the message `set_items` gives); another `by` on a repeat.
-  Rebuild once and the page reloads again.
+  fill (the message `set_items` gives); another `by` on a repeat; a
+  handler name the build does not have, a signal wired another way than
+  the build's, and a `code` line that is not the build's (G5011), since
+  the routing to the page's handlers and to a widget's code is written at
+  build. Rebuild once and the page reloads again.
 
 A program with no build step, which compiles its page when it starts and
 finds its nodes by name (`page.find`), has no numbers fixed in its code.
 It makes the reloader with `Reloader::files` and hands its page over
 with `follow`; a reload may then change anything, and a page whose node
-list changed starts fresh. A program that compiles its pages with code
-controls or behaviors of its own makes the reloader with
+list changed starts fresh. A program that compiles its pages with
+behaviors of its own makes the reloader with
 `Reloader::files_with(sources, options)`, the options it compiles with,
 so a reload knows them too. The key table, the picture table and the
 asset reader of those options are lent for one compile and are not
@@ -3440,22 +3530,23 @@ ui/menu.gogo:3: error G2001: `anim=` is not a gogo word — timing belongs on a 
 
 ## Reserved words
 
-No widget and no control can be named one of gogo's own words (G5001).
-The parser and the compiler share one list of them:
+No widget can be named one of gogo's own words (G5001). The parser and
+the compiler share one list of them:
 
 - lines that are not nodes: `when`, `transition`, `anim`, `repeat`,
-  `uses`, `widget`, `control`, `style`, `theme`, `atlas`, `slice`,
-  `arrangement`, `allow`, `layout`, `choice`, `empty`, `key`;
-- lines of a widget or control body: `slot`, `seat`, `gap`, `row`,
-  `skip`, `script`, `behavior`, `keys`, `signal`, `state`,
-  `state_builtin`;
+  `uses`, `widget`, `control` (refused, G5006: write `widget`), `style`,
+  `theme`, `atlas`, `slice`, `arrangement`, `allow`, `layout`, `choice`,
+  `empty`, `key`;
+- lines of a widget body: `slot`, `seat`, `gap`, `row`, `skip`,
+  `script`, `behavior`, `keys`, `signal`, `state`, `state_builtin`,
+  `code`;
 - clause and step words: `as`, `by`, `in`, `and`, `then`, `play`,
   `each`, `group`, `delay`;
 - states, and the words that stand for one: `held`, `hovered`,
   `focused`, `focus_within`, `disabled`, `selected`, `base`, `any`,
   `screen`;
-- values and flags: `true`, `false`, `fill`, `hug`, `signals`,
-  `interactive`;
+- values and flags: `true`, `false`, `fill`, `hug`, `signals` (refused,
+  G5010), `interactive`;
 - actions: `go`, `toggle`, `emit`.
 
 The retired state words `pressed`, `hover`, `focus`, `checked` are
@@ -3492,7 +3583,7 @@ row into view by its node: `Runtime::scroll_into_view`).
 Gogo deliberately has no ControlTemplate feature, and there are **no plans
 until further discussed, as and if needed**. WPF templates work because its
 controls are lookless — behavior classes with zero intrinsic visuals; gogo's
-built-in controls draw themselves, and a `control` declares its own body,
+built-in controls draw themselves, and a widget declares its own body,
 so there is no hidden tree to replace. The useful parts of the
 template idea already exist under other names:
 
@@ -3501,7 +3592,7 @@ template idea already exist under other names:
 | ControlTemplate visual tree | `widget` body |
 | ContentPresenter | `slot` |
 | VisualStateManager driving named parts | `when` responses + child-target props (`when held flash.visibility=visible`) |
-| `PART_*` named-parts contract | per-instance widget names + `signals` surface |
+| `PART_*` named-parts contract | per-instance widget names + the `signal` line |
 | TemplateBinding | `$params` (build-time; mutate the named node from code for live changes) |
 | Control chrome (Background/Border) | box props (`background`, `corner_radius`, ...) |
 | Implicit styles (restyle a whole type) | theme type entries (`theme { Button .AppButton }`) |

@@ -71,7 +71,7 @@
     },
     "structure-keyword": {
       "comment": "Lowercase structure words that declare something (never named, erased at build). Includes gogo's lowercase kinds (gap, row, skip, choice, slot, seat, empty).",
-      "match": "(?:^|(?<=[{;]))\\s*(uses|widget|style|theme|slot|seat|atlas|slice|arrangement|key|keys|allow|layout|script|control|signal|signals|state|state_builtin|behavior|gap|row|skip|choice|empty)\\b",
+      "match": "(?:^|(?<=[{;]))\\s*(uses|widget|style|theme|slot|seat|atlas|slice|arrangement|key|keys|allow|layout|code|signal|state|state_builtin|behavior|gap|row|skip|choice|empty)\\b",
       "captures": {
         "1": { "name": "storage.type.gogo" }
       }
@@ -83,7 +83,7 @@
         "1": { "name": "variable.other.theme.gogo" },
         "2": { "name": "keyword.operator.assignment.gogo" }
       },
-      "end": "(?=\\s*[,{}\\]);]|\\s*$|\\s+(?:as|by|in|and|then|signals)\\b)",
+      "end": "(?=\\s*[,{}\\]);]|\\s*$|\\s+(?:as|by|in|and|then)\\b)",
       "patterns": [
         { "include": "#comment" },
         { "include": "#value" }
@@ -99,7 +99,7 @@
         "4": { "name": "entity.other.attribute-name.gogo" },
         "5": { "name": "keyword.operator.assignment.gogo" }
       },
-      "end": "(?=\\s*[,{}\\]);]|\\s*$|\\s+(?:as|by|in|and|then|signals)\\b)",
+      "end": "(?=\\s*[,{}\\]);]|\\s*$|\\s+(?:as|by|in|and|then)\\b)",
       "patterns": [
         { "include": "#comment" },
         { "include": "#value" }

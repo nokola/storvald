@@ -29,7 +29,7 @@ Layers stage width=220, height=160 {
 }
 ```
 
-Inside a `widget` or `control` body the word declares an arrangement of
+Inside a `widget` body the word declares an arrangement of
 that widget. Each instance is in its own: `when name` in the body
 answers it, `go(name)` in the body sets it for the instance the tapped
 node is in, and code sets it with `Runtime::go_in`. A tap on the left

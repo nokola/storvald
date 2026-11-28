@@ -420,7 +420,7 @@ fn epx_fixture_builds() {
 /// (a `$w` size param) and its own `min_height` final.
 #[test]
 fn widget_root_button_derives_from_instance_values() {
-    let c = ok("widget IconRow $w=40 {\n    Button signals {\n        Row {\n            Rectangle box size=$w\n        }\n    }\n}\nView v {\n  Column c {\n    Flow {\n      IconRow row1 w=60x24, min_height=44\n    }\n  }\n}\n");
+    let c = ok("widget IconRow $w=40 {\n    signal tapped\n    Button on:activate=emit(tapped) {\n        Row {\n            Rectangle box size=$w\n        }\n    }\n}\nView v {\n  Column c {\n    Flow {\n      IconRow row1 w=60x24, min_height=44\n    }\n  }\n}\n");
     let page = c.page;
     let f = lay(&page, &Runtime::new(&page), 600.0, 400.0);
     let (_, r) = (f.look(), f.rects());

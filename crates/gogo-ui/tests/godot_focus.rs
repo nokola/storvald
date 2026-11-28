@@ -225,7 +225,7 @@ fn the_button_family_ships_a_default_focus_ring() {
 /// blocker (the addon's §5.3 law; was misported with custom on top).
 #[test]
 fn disabled_beats_a_controls_own_state() {
-    let src = "control Chip $value=0 {\n state_builtin disabled\n state glowing\n Layers { Rectangle r width=40, height=20, color=white } }\nView v { Chip k { when glowing background=#112233FF\n when disabled background=#445566FF } }";
+    let src = "widget Chip $value=0 {\n state_builtin disabled\n state glowing\n Layers { Rectangle r width=40, height=20, color=white } }\nView v { Chip k { when glowing background=#112233FF\n when disabled background=#445566FF } }";
     let mut fx = Fx::new(src);
     let root = fx.id("k");
     fx.rt.set_custom(&fx.page, root, "glowing", true).unwrap();
@@ -413,7 +413,7 @@ fn a_mouse_press_captures_hover() {
 /// makes the instance root reachable, a contract without it is skipped.
 #[test]
 fn a_controls_contract_gates_the_keyboard() {
-    let src = "control Knob $value=0 {\n state_builtin focused\n Layers { Rectangle r width=30, height=30, color=white } }\ncontrol Dot $value=0 {\n Layers { Rectangle r2 width=30, height=30, color=white } }\nView v { Column c halign=left, valign=top { Knob k; Dot d; Button b text=\"B\", width=80, height=30 } }";
+    let src = "widget Knob $value=0 {\n state_builtin focused\n Layers { Rectangle r width=30, height=30, color=white } }\nwidget Dot $value=0 {\n Layers { Rectangle r2 width=30, height=30, color=white } }\nView v { Column c halign=left, valign=top { Knob k; Dot d; Button b text=\"B\", width=80, height=30 } }";
     let mut fx = Fx::new(src);
     fx.key(Key::Tab);
     assert_eq!(fx.input.focused(), Some(fx.id("k")), "the contract opts the root in");

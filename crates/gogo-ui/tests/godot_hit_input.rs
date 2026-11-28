@@ -178,12 +178,11 @@ Layers surface interactive=true, touch_target=off, height=40\n\
 /// instance children are transparent (the touch lands on the widget's
 /// Button), a Layers root declared `interactive=true` is the surface, and
 /// an instance-line `interactive=false` passes through to that root.
-/// Dialect: `Button signals 50x90` needs the comma Rust's parser wants
-/// after a flag (`Button signals, 50x90`); `Control` → `Layers`.
+/// Dialect: `Control` → `Layers`.
 #[test]
 fn hit_through_widget_bodies_and_instance_override() {
     let fx = Fx::new(
-        "widget IconBtn {\n    Button signals, 50x90 {\n        Layers spacer min_height=19\n        slot\n    }\n}\n\
+        "widget IconBtn {\n    signal tapped\n    Button 50x90, on:activate=emit(tapped) {\n        Layers spacer min_height=19\n        slot\n    }\n}\n\
 widget DragRow {\n    Layers root interactive=true, touch_target=off, height=40 {\n        Label lbl text=\"x\"\n    }\n}\n\
 View v { Column c {\nIconBtn one {\n    Layers slotPad 10x10\n}\nDragRow rowOn\nDragRow rowOff interactive=false\n} }\n",
         400.0,

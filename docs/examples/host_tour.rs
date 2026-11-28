@@ -98,10 +98,11 @@ impl Hosted {
 
 /// The handler name an event carries.
 ///
-/// An `on:<event>=Name` or `on:<event>=emit(Name)` line names it. With no
-/// such line the name is the node's own (a widget's inner node answers
-/// with the name of the instance around it). `go()` and `play()` actions
-/// are done by gogo itself and name nothing.
+/// An `on:<event>=Name` line names it. With no such line the name is the
+/// node's own, on a page: a node inside a widget names nothing, since the
+/// page hears a widget through the signals the line that places it wires
+/// (`on:<signal>=Name`). `go()` and `play()` actions are done by gogo
+/// itself and name nothing.
 pub fn handler_name<'a>(page: &'a Page, ev: &Event) -> Option<&'a str> {
     match ev.action {
         Some(Action::Named(id)) | Some(Action::Emit(id)) => Some(page.str(id)),
@@ -110,6 +111,11 @@ pub fn handler_name<'a>(page: &'a Page, ev: &Event) -> Option<&'a str> {
             let mut n: NodeId = ev.node;
             loop {
                 let node = &page.nodes[n.index()];
+                // A widget's root carries the placement's name: the walk
+                // never reports under it.
+                if node.widget != NO_STR {
+                    return None;
+                }
                 if node.name != NO_STR && !page.str(node.name).contains('/') {
                     return Some(page.str(node.name));
                 }
@@ -135,7 +141,7 @@ View menuPage {
     Column menu halign=center, valign=center, spacing=12 {
         Label title text="Paint"/appTitle, font_size=24, font_color=$ink
         Button startButton text="Start"/start, min_width=160, min_height=44
-        Button quitButton text="Quit"/quit, min_width=160, min_height=44, on:activate=emit(QuitPressed)
+        Button quitButton text="Quit"/quit, min_width=160, min_height=44, on:activate=QuitPressed
         Slider sizeSlider min=1, max=300, value=80, width=160
     }
     when expanded {
@@ -394,7 +400,7 @@ impl Behavior for VFader {
 }
 
 const VOLUME: &str = r#"
-control Vol $value=5, $min=0, $max=10, $step=0 {
+widget Vol $value=5, $min=0, $max=10, $step=0 {
     behavior vfader by $value in $min..$max, key_unit=10%
     state_builtin focused, held
     keys home_end
@@ -420,6 +426,10 @@ fn behavior_tour() {
     let change = events.iter().find_map(|ev| if let EventKind::Change(Value::VNum(v)) = ev.kind { Some((ev.node, v)) } else { None });
     // The track is 200 tall and y = 150 is a quarter of the way up: 2.5 of 0..10.
     assert_eq!(change, Some((volume, 2.5)), "{events:?}");
+    // The change is on the Vol's root, and the line that places it wires
+    // no signal: it names no handler of the page.
+    let ev: &Event = events.iter().find(|ev| matches!(ev.kind, EventKind::Change(_))).expect("a change");
+    assert_eq!(handler_name(&host.page, ev), None);
 }
 
 /// A page with two boxes the program's code draws: a photo it hands

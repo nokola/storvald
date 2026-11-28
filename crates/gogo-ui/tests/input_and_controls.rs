@@ -365,7 +365,7 @@ fn a_focused_control_switched_off_answers_no_key_and_tab_moves_on() {
 /// A dial 48 x 48 at the window's top left: a wedge that opens from 0 for
 /// a quarter turn, and a dot that goes once around.
 const DIAL: &str = r#"
-control Dial $value=0, $min=0, $max=1, $step=0, min_size=48x48 {
+widget Dial $value=0, $min=0, $max=1, $step=0, min_size=48x48 {
     state_builtin hovered, focused, disabled
     Layers {
         Circle color=#333333FF

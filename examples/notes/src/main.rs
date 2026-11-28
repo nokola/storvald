@@ -628,7 +628,7 @@ mod tests {
         type Handler = tags_page::Handler;
         fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<tags_page::Handler>) {
             match event.handler {
-                tags_page::Handler::Strip => {
+                tags_page::Handler::TagTapped => {
                     if let Some(ItemKey::Str(name)) = host.ui.row_key(event.node) {
                         self.tapped.push(name.clone());
                     }
@@ -637,8 +637,8 @@ mod tests {
         }
     }
 
-    /// A tap on a row of a list inside a widget reaches the page under
-    /// the name the page gives the widget, for rows made after the page
+    /// A tap on a row of a list inside a widget reaches the handler the
+    /// line that places the widget names, for rows made after the page
     /// was made, and again for rows made in place of those.
     ///
     /// Needed because a row's nodes are named when the row is made

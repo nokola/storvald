@@ -1,4 +1,4 @@
-Holds while the control has focus AND an indicator is warranted (D129):
+Holds while the node has focus AND an indicator is warranted (D129):
 focus arrived by keyboard, or a key was pressed while focused — a
 tap/click moves focus *without showing it*, so no ring or shade is left
 standing after every touch. Text fields are the exception: a clicked

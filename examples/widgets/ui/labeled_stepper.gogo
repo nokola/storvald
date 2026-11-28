@@ -1,10 +1,12 @@
 // A caption beside a Stepper: a widget with no code of its own. The
-// Stepper inside it signals the page that places this widget.
+// Stepper's `changed` passes out as this widget's `stepped`, with its
+// number; the page's line names the handler.
 uses "stepper.gogo"
 
 widget LabeledStepper $label="" {
+    signal stepped(i32)
     Row spacing=8 {
         Label text=$label, width=80
-        Stepper stepper
+        Stepper stepper on:changed=emit(stepped)
     }
 }

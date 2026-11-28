@@ -3,16 +3,9 @@
 
 use std::fmt::Write as _;
 
-use turbodot::gogo::{EventKind, NothingInside, Page, Runtime, Widget, WidgetCx, WidgetEvent};
+use turbodot::gogo::{Page, Runtime, Widget, WidgetCx, WidgetEvent};
 
-use crate::ui::StepperNames;
-
-/// What a Stepper tells the page that places it.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum StepperSignal {
-    /// The user stepped the number to this value.
-    Changed(i32),
-}
+use crate::ui::{StepperHandler, StepperNames, StepperSignal};
 
 /// One placed Stepper: its number, and the text the number shows as.
 pub struct Stepper {
@@ -43,8 +36,6 @@ impl Stepper {
 }
 
 impl Widget for Stepper {
-    type Signal = StepperSignal;
-
     fn new(names: &StepperNames) -> Stepper {
         Stepper { names: *names, value: 0, text: String::with_capacity(12) }
     }
@@ -55,20 +46,12 @@ impl Widget for Stepper {
         self.show(page, rt);
     }
 
-    fn handle(&mut self, cx: &mut WidgetCx<'_, StepperSignal>, event: WidgetEvent<'_, NothingInside>) {
-        let event = match event {
-            WidgetEvent::Own(event) => event,
-            WidgetEvent::Inside(nothing) => match nothing {},
-        };
-        if !matches!(event.kind, EventKind::Activate) {
-            return;
-        }
-        let step: i32 = if event.node == self.names.plus {
-            1
-        } else if event.node == self.names.minus {
-            -1
-        } else {
-            return;
+    /// A tap on minus or plus steps the number and tells the line that
+    /// places the Stepper.
+    fn handle(&mut self, cx: &mut WidgetCx<'_, StepperSignal>, event: WidgetEvent<StepperHandler>) {
+        let step: i32 = match event.handler {
+            StepperHandler::StepDown => -1,
+            StepperHandler::StepUp => 1,
         };
         self.value += step;
         self.show(cx.page, cx.rt);

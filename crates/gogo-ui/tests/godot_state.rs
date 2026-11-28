@@ -506,7 +506,7 @@ fn transition_endpoint_alone_plays_its_anim() {
 /// of the widget — a widget-scoped style is GP32, pinned below.
 #[test]
 fn widget_instances_are_named_and_body_names_scoped() {
-    let c = ok("style Root background=#1F1F1FFF {\n    when held background=#E51400FF\n}\nwidget FxButton $text=\"\" {\n    Button signals .Root {\n        Label caption text=$text\n    }\n}\nView v { Row r {\n    FxButton one text=\"Paint\"\n    FxButton two text=\"Undo\"\n} }");
+    let c = ok("style Root background=#1F1F1FFF {\n    when held background=#E51400FF\n}\nwidget FxButton $text=\"\" {\n    signal tapped\n    Button .Root on:activate=emit(tapped) {\n        Label caption text=$text\n    }\n}\nView v { Row r {\n    FxButton one text=\"Paint\"\n    FxButton two text=\"Undo\"\n} }");
     assert!(c.page.find("one").is_some() && c.page.find("two").is_some());
     assert!(c.page.find("caption").is_none(), "body names are scoped");
     assert!(c.page.find("one/caption").is_some() && c.page.find("two/caption").is_some());
@@ -515,10 +515,10 @@ fn widget_instances_are_named_and_body_names_scoped() {
 /// `_state_tests` 6187-6217 (`widget.fx-ok`, `-fx-states`,
 /// `-fx-transition-anim`, `-fx-scoped-anim-baked`, `-fx-scoped-named`): a
 /// widget's OWN `style` (with a `transition … anim=` naming the widget's
-/// own anim) builds and lands per instance on the `signals` Button.
+/// own anim) builds and lands per instance on the widget's Button.
 #[test]
 fn widget_scoped_style_and_transition_anim_land_per_instance() {
-    let c = ok("widget FxButton $text=\"\" {\n    anim pressFx {\n        caption.translate.x { key t=0, v=0; key t=0.1, v=3; key t=0.2, v=0 }\n    }\n    style Root background=#1F1F1FFF {\n        transition any -> held duration=0.05, anim=pressFx\n        when held background=#E51400FF\n    }\n    Button signals .Root {\n        Label caption text=$text\n    }\n}\nView v { Row r {\n    FxButton one text=\"Paint\"\n    FxButton two text=\"Undo\"\n} }");
+    let c = ok("widget FxButton $text=\"\" {\n    anim pressFx {\n        caption.translate.x { key t=0, v=0; key t=0.1, v=3; key t=0.2, v=0 }\n    }\n    style Root background=#1F1F1FFF {\n        transition any -> held duration=0.05, anim=pressFx\n        when held background=#E51400FF\n    }\n    signal tapped\n    Button .Root on:activate=emit(tapped) {\n        Label caption text=$text\n    }\n}\nView v { Row r {\n    FxButton one text=\"Paint\"\n    FxButton two text=\"Undo\"\n} }");
     let one = c.page.find("one").unwrap();
     let node = c.page.nodes[one.index()];
     assert!(node.whens.1 >= 1, "the style's when landed on the instance root");
@@ -551,7 +551,7 @@ fn held_response_drives_a_named_child() {
 /// The style is hoisted out of the widget (a widget-scoped style is GP32).
 #[test]
 fn each_widget_instance_flips_its_own_child() {
-    let mut fx = Fx::new("style L background=#00000000 { when held glow.visibility=visible }\nwidget FlashBtn $t=\"\" {\n    Button signals .L text=$t {\n        Rectangle glow color=#FFFFFF66, visibility=gone\n    }\n}\nView v { Row r {\n    FlashBtn one t=\"a\"\n    FlashBtn two t=\"b\"\n} }");
+    let mut fx = Fx::new("style L background=#00000000 { when held glow.visibility=visible }\nwidget FlashBtn $t=\"\" {\n    signal tapped\n    Button .L text=$t, on:activate=emit(tapped) {\n        Rectangle glow color=#FFFFFF66, visibility=gone\n    }\n}\nView v { Row r {\n    FlashBtn one t=\"a\"\n    FlashBtn two t=\"b\"\n} }");
     let one = fx.id("one");
     let glow1 = fx.id("one/glow");
     let glow2 = fx.id("two/glow");
@@ -637,9 +637,9 @@ fn touch_target_lint() {
     assert!(touch(APPLINK).is_empty());
 }
 
-const APPBAR: &str = "style TileLook background=#00000000 {\n    when held flash.visibility=visible\n}\nwidget Tile $label=\"\" {\n    Button signals .TileLook 50x90, keyboard_target=off {\n        Column spacing=0 {\n            gap 19\n        }\n        Label text=$label\n        Gradient flash fill=radial, stops=[#FFFFFF6B@0, #FFFFFF6B@0.94, #FFFFFF00@1],\n            visibility=gone, 35x35, halign=center, valign=top\n    }\n}\nView v { Row bar {\n    Tile one label=\"brush\"\n    Tile two label=\"undo\"\n} }";
+const APPBAR: &str = "style TileLook background=#00000000 {\n    when held flash.visibility=visible\n}\nwidget Tile $label=\"\" {\n    signal tapped\n    Button .TileLook 50x90, keyboard_target=off, on:activate=emit(tapped) {\n        Column spacing=0 {\n            gap 19\n        }\n        Label text=$label\n        Gradient flash fill=radial, stops=[#FFFFFF6B@0, #FFFFFF6B@0.94, #FFFFFF00@1],\n            visibility=gone, 35x35, halign=center, valign=top\n    }\n}\nView v { Row bar {\n    Tile one label=\"brush\"\n    Tile two label=\"undo\"\n} }";
 
-const APPLINK: &str = "style LinkLook background=#00000000 {\n    when held background=#FFFFFF3C\n}\nwidget LinkRow $label=\"\" {\n    Button signals .LinkLook keyboard_target=off {\n        Panel padding=6 {\n            Row spacing=6 {\n                Rectangle color=#FFFFFFFF, 32x32\n                Label text=$label, font_size=12, vertical_alignment=center\n            }\n        }\n    }\n}\nView v { Column links {\n    LinkRow email label=\"send email to Sunny\"\n    LinkRow rate  label=\"rate and review\"\n} }";
+const APPLINK: &str = "style LinkLook background=#00000000 {\n    when held background=#FFFFFF3C\n}\nwidget LinkRow $label=\"\" {\n    signal tapped\n    Button .LinkLook keyboard_target=off, on:activate=emit(tapped) {\n        Panel padding=6 {\n            Row spacing=6 {\n                Rectangle color=#FFFFFFFF, 32x32\n                Label text=$label, font_size=12, vertical_alignment=center\n            }\n        }\n    }\n}\nView v { Column links {\n    LinkRow email label=\"send email to Sunny\"\n    LinkRow rate  label=\"rate and review\"\n} }";
 
 /// `_touch_lint_tests` 6512-6516 (`lint.content-button-measured`, PORT):
 /// a content-sized widget-root Button (a padded Panel holding a 32-epx
@@ -811,7 +811,7 @@ fn transition_scope_and_duplicate_rules_are_fenced() {
     assert!(!fails("arrangement wide\nView v { Button b text=\"x\" { transition base -> wide duration=0.2 } }"));
     assert!(!fails("View v { Button b text=\"x\" { transition base -> held duration=0.2\n when held scale=0.9 } }"));
     // Node scope: two concrete states stack — timed one side at a time.
-    assert!(mentions("View v { Button b text=\"x\" { transition held -> selected duration=0.2 } }", "control states stack"));
+    assert!(mentions("View v { Button b text=\"x\" { transition held -> selected duration=0.2 } }", "states stack"));
     // Duplicates: two rules covering one pair, per scope.
     assert!(mentions("arrangement wide\ntransition base -> wide duration=0.2\ntransition base -> wide duration=0.4\nView v { Button b text=\"x\" }", "two transitions cover"));
     assert!(mentions("View v { Button b text=\"x\" { transition any -> held duration=0.2\n transition any -> held duration=0.4\n when held scale=0.9 } }", "two transitions cover"));

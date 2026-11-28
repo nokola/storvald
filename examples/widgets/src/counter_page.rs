@@ -46,15 +46,15 @@ impl Page for CounterPage {
         }
     }
 
-    /// The handlers name every instance that signals; a Note signals
-    /// nothing, so it has no handler.
+    /// The handlers the placements name, each with its signal's value; a
+    /// Note signals nothing, so it has no handler.
     fn handle(&mut self, host: &mut Host, event: PageEvent<Handler>) {
         match &event.handler {
             Handler::Reset => {
                 self.widgets.count.set_value(&mut host.ui.page, &mut host.ui.runtime, 0);
                 self.widgets.status.set_text(&mut host.ui.page, &mut host.ui.runtime, "Reset");
             }
-            Handler::Count(_) | Handler::Size(_) | Handler::ZoomStepper(_) | Handler::Volume(_) | Handler::Lines(..) => {}
+            Handler::CountChanged(_) | Handler::SizeChanged(_) | Handler::ZoomStepped(_) | Handler::VolumeChanged(_) | Handler::VolumeGrabbed | Handler::VolumeLetGo | Handler::AmountChanged(..) => {}
         }
         self.heard.push(event.handler);
     }

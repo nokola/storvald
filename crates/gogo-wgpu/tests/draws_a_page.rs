@@ -249,7 +249,7 @@ fn a_picture_uploaded_again_keeps_its_one_texture_slot() {
 /// quarter turn, and at `value=1` it is fully open over a green square
 /// that fills the dial.
 const DIAL: &str = r#"
-control Dial $value=0, $min=0, $max=1, $step=0, min_size=80x80 {
+widget Dial $value=0, $min=0, $max=1, $step=0, min_size=80x80 {
     state_builtin hovered, focused, disabled
     Layers body {
         slot track width=fill, height=fill {

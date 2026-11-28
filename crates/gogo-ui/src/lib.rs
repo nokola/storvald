@@ -51,7 +51,7 @@ pub use anim::{Easing, Finish, Motion};
 pub use runtime::{Resolved, Runtime, resolve, resolve_animated};
 pub use popup::{PopupAlign, PopupSide};
 pub use surface::{CommandSurface, GpuSurface, PictureSurface, SurfaceAsk, SurfaceCommands, SurfaceDraw};
-pub use widget::{NoSignal, NothingInside, Rows, Signals, Widget, WidgetCx, WidgetEvent, WidgetSet, WidgetShape};
+pub use widget::{Rows, Signals, Widget, WidgetCx, WidgetEvent, WidgetSet, WidgetShape};
 
 use std::path::{Path, PathBuf};
 
@@ -140,23 +140,13 @@ pub struct BuildOptions<'a> {
     /// crate hands gogo on under its own name (`engine::gogo`), and
     /// `gogo_ui::` alone names a crate the program does not have.
     pub gogo_path: &'a str,
-    /// (widget, path of its struct) for every widget with code:
-    /// `("BrushOptions", "crate::ui::code::brush_options::BrushOptions")`.
-    /// The struct implements `gogo_ui::Widget`; the build writes the rest
-    /// (`gogo_ui::widget`). Default: none.
-    ///
-    /// Needed so a page cannot forget to hand a widget its events: each
-    /// page gets a `Widgets` struct with a field per instance and the
-    /// routing to them, and its `Handler` a variant per instance that
-    /// raises signals.
-    pub widget_code: &'a [(&'a str, &'a str)],
 }
 
 impl<'a> BuildOptions<'a> {
     /// The defaults with `res_root` set: `.ignore` fence, no default
     /// font, no host options.
     pub fn new(res_root: &'a Path) -> Self {
-        BuildOptions { res_root, default_font: None, ignore_marker: Some(".ignore"), compile: CompileOptions::default(), runtime_keys: &[], code_images: &[], gogo_path: "::gogo_ui", widget_code: &[] }
+        BuildOptions { res_root, default_font: None, ignore_marker: Some(".ignore"), compile: CompileOptions::default(), runtime_keys: &[], code_images: &[], gogo_path: "::gogo_ui" }
     }
 }
 
@@ -209,10 +199,7 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
         }
         std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))
     };
-    // The widgets with code by name, for the compile's check of their
-    // placements (G5005) and for a hot reload's (`BUILD`).
-    let widgets_with_code: Vec<&str> = options.widget_code.iter().map(|(widget, _)| *widget).collect();
-    let compile_options: CompileOptions<'_> = CompileOptions { assets: options.compile.assets.or(Some(&read_asset)), widgets_with_code: &widgets_with_code, ..options.compile };
+    let compile_options: CompileOptions<'_> = CompileOptions { assets: options.compile.assets.or(Some(&read_asset)), ..options.compile };
     let used: Vec<PathBuf> = used_files(dir);
     let mut entries: Vec<PathBuf> = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().map(|x| x == "gogo").unwrap_or(false)).collect();
     entries.sort();
@@ -225,8 +212,8 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
     let mut fonts: Vec<String> = Vec::new();
     // Every compiled page, for the build-wide `<Widget>Names` structs.
     let mut compiled_pages: Vec<(String, Page)> = Vec::new();
-    // Every widget a compile declared, with its `signal` names.
-    let mut widget_signals: Vec<(String, Vec<String>)> = Vec::new();
+    // Every widget a compile declared, with its code and its signals.
+    let mut widgets: Vec<compile::WidgetInfo> = Vec::new();
     // (module, compiled page, path) to emit once every page compiled.
     let mut to_emit: Vec<(String, std::path::PathBuf)> = Vec::new();
     // Every page with its file, the files it `uses` and what they all say:
@@ -279,9 +266,13 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
             }
         }
         println!("cargo:rerun-if-changed={}", path.display());
-        for (widget, signals) in &compiled.widget_signals {
-            if !widget_signals.iter().any(|(w, _)| w == widget) {
-                widget_signals.push((widget.clone(), signals.clone()));
+        for info in &compiled.widgets {
+            match widgets.iter().find(|w| w.name == info.name) {
+                None => widgets.push(info.clone()),
+                // Two files declaring one name differently: one enum per
+                // widget could not stand for both.
+                Some(have) if have != info => errors.push_str(&format!("{}: widget `{}` is declared here unlike another file's `{}` (its `code` or `signal` line) — one name, one widget: rename one\n", path.display(), info.name, info.name)),
+                Some(_) => {}
             }
         }
         to_emit.push((module.clone(), path.clone()));
@@ -305,8 +296,9 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
         built.push(emit::BuiltPageRow { module: EDIT_BAR_MODULE.to_string(), file: String::new(), uses: Vec::new(), text: 0 });
         compiled_pages.push((EDIT_BAR_MODULE.to_string(), compiled.page));
     }
-    // Every page's code, now that every widget's signal names are known.
-    let code: emit::WidgetCode<'_> = emit::WidgetCode { structs: options.widget_code, signals: &widget_signals };
+    // Every page's code, now that every widget's code and signals are known.
+    widgets.sort_by(|a, b| a.name.cmp(&b.name));
+    let code: emit::WidgetCode<'_> = emit::WidgetCode { widgets: &widgets };
     for (module, page) in &compiled_pages {
         let shown: String = match to_emit.iter().find(|(m, _)| m == module) {
             Some((_, path)) => path.display().to_string(),
@@ -439,7 +431,7 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
             Ok(code) => source.push_str(&code),
             Err(e) => errors.push_str(&e),
         }
-        source.push_str(&emit::emit_build(&built, &images.atlases, options.compile.behaviors, options.compile.require_keys, &widgets_with_code));
+        source.push_str(&emit::emit_build(&built, &images.atlases, options.compile.behaviors, options.compile.require_keys, &widgets));
     }
     if !errors.is_empty() {
         return Err(errors);

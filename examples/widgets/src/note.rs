@@ -1,10 +1,10 @@
 //! The code of widget `Note` (`ui/note.gogo`): a line of text the page's
-//! code writes. Its file has no `signal` line, so its signal enum is
-//! `NoSignal` and the page gets no handler for it.
+//! code writes. Its file has no `signal` line and names no handler, so
+//! both its enums are empty and the page gets no handler for it.
 
-use turbodot::gogo::{NoSignal, NothingInside, Page, Runtime, Widget, WidgetCx, WidgetEvent};
+use turbodot::gogo::{Page, Runtime, Widget, WidgetCx, WidgetEvent};
 
-use crate::ui::NoteNames;
+use crate::ui::{NoteHandler, NoteNames, NoteSignal};
 
 /// One placed Note: the text it shows.
 pub struct Note {
@@ -26,8 +26,6 @@ impl Note {
 }
 
 impl Widget for Note {
-    type Signal = NoSignal;
-
     fn new(names: &NoteNames) -> Note {
         Note { names: *names, text: String::from("Ready") }
     }
@@ -37,6 +35,8 @@ impl Widget for Note {
         rt.set_text(page, self.names.root, &self.text);
     }
 
-    /// Nothing to do: a Note's label takes no taps.
-    fn handle(&mut self, _cx: &mut WidgetCx<'_, NoSignal>, _event: WidgetEvent<'_, NothingInside>) {}
+    /// Never called: its file names no handler.
+    fn handle(&mut self, _cx: &mut WidgetCx<'_, NoteSignal>, event: WidgetEvent<NoteHandler>) {
+        match event.handler {}
+    }
 }

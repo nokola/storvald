@@ -2,5 +2,6 @@
 // (`src/note.rs`) and no `signal` line. Its struct keeps the text, and the
 // page hears nothing from it. Its one Label is the instance's root.
 widget Note {
+    code crate::note::Note
     Label text=""
 }

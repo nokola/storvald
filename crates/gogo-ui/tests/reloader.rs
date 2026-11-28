@@ -319,7 +319,7 @@ fn a_saved_file_in_a_watched_folder_wakes_the_host() {
 }
 
 /// A page with a control whose behavior the host runs (`edge`).
-const HOSTED: &str = "control Handle $value=0, $min=0, $max=1 {\n    behavior edge by $value in $min..$max\n    state_builtin held\n    Layers width=90, height=30 {\n        slot track width=fill, height=fill { Rectangle width=fill, height=fill, color=#333333FF }\n    }\n}\nView root {\n    Column col {\n        Surface volume draw=commands, width=100, height=40\n        Handle grip\n        Label note text=\"Volume\"\n    }\n}\n";
+const HOSTED: &str = "widget Handle $value=0, $min=0, $max=1 {\n    behavior edge by $value in $min..$max\n    state_builtin held\n    Layers width=90, height=30 {\n        slot track width=fill, height=fill { Rectangle width=fill, height=fill, color=#333333FF }\n    }\n}\nView root {\n    Column col {\n        Surface volume draw=commands, width=100, height=40\n        Handle grip\n        Label note text=\"Volume\"\n    }\n}\n";
 
 static EDGE_SPEC: BehaviorSpec = BehaviorSpec { name: "edge", slots: &["track"], keys: 0, payload: Payload::Number };
 

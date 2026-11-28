@@ -1,18 +1,21 @@
-//! Widgets with code on TurboDot. A widget whose file lists `signal`
-//! lines has a struct of its own (`impl Widget`); the build script names
-//! it (`build.rs`), and the build writes the rest: each page's `Widgets`,
-//! a field per placed instance, and the routing that hands an event to
-//! the instance it happened in and its signal to the page.
+//! Widgets with code on TurboDot. A widget whose file has a `code` line
+//! (`code crate::stepper::Stepper`) has a struct of its own (`impl
+//! Widget`), and the build writes the rest: the widget's signal and
+//! handler enums, each page's `Widgets`, a field per placed instance, and
+//! the routing that hands an event to the instance it happened in and
+//! each signal to the handler its placement names (`on:changed=`).
 //!
 //! - `stepper`: a number with a minus and a plus button.
-//! - `size_picker`: a width and a height, each a Stepper inside it.
-//! - `fader`: a control with code. Its slider behavior moves the number
-//!   and raises the drag's two ends; its code hears them first and tells
-//!   the page.
+//! - `size_picker`: a width and a height, each a Stepper inside it; its
+//!   signal carries a type of its own (`Size`).
+//! - `fader`: a widget with code and a slider behavior. The behavior
+//!   moves the number, the code shows it and tells the page; the root's
+//!   press and release raise the drag's two ends straight out.
 //! - `note`: a widget with code and no `signal` line, a line of text the
 //!   page's code writes.
 //! - `counter_page`: places a Stepper, a SizePicker, a Stepper inside a
-//!   widget with no code (`LabeledStepper`), a Fader, and Notes.
+//!   widget with no code (`LabeledStepper`, which passes its signal on), a
+//!   Fader, and Notes.
 //!
 //! Run it with `cargo run -p turbodot-example-widgets`.
 
@@ -43,9 +46,7 @@ mod tests {
     use turbodot::prelude::*;
 
     use super::*;
-    use crate::fader::FaderSignal;
-    use crate::size_picker::SizePickerSignal;
-    use crate::stepper::StepperSignal;
+    use crate::size_picker::Size;
     use crate::ui::counter_page::{self, Handler};
 
     #[global_allocator]
@@ -74,6 +75,16 @@ mod tests {
         program.page::<CounterPage>().expect("the counter page is on screen").heard.clone()
     }
 
+    /// A tap's event on `node`, with the action its `on:activate` line
+    /// gives (`StepUp`), as the input makes it.
+    fn tap_event(program: &Program<()>, node: NodeId) -> Event {
+        let page = &program.ui().page;
+        let handlers = page.nodes[node.index()].handlers;
+        let action = page.handlers[handlers.0 as usize..(handlers.0 + handlers.1) as usize].iter().find(|h| page.str(h.event) == "activate").map(|h| h.action);
+        assert!(action.is_some(), "the button names a handler of its widget's code");
+        Event { node, kind: EventKind::Activate, action }
+    }
+
     /// The text a label shows.
     fn text(program: &Program<()>, node: NodeId) -> String {
         let ui = program.ui();
@@ -84,8 +95,8 @@ mod tests {
     }
 
     /// A tap on a Stepper's plus reaches the Stepper's code, which shows
-    /// the new number and raises a signal; the page hears it under the
-    /// instance's name, in the same call.
+    /// the new number and raises a signal; the page hears it as the
+    /// handler its placement names, in the same call.
     ///
     /// Needed because a widget's code that never hears its taps looks
     /// right and does nothing.
@@ -96,13 +107,13 @@ mod tests {
         program.tap(PAGE.count.plus, 1.0);
         program.tap(PAGE.count.plus, 2.0);
         program.tap(PAGE.count.minus, 3.0);
-        assert_eq!(heard(&program), [Handler::Count(StepperSignal::Changed(1)), Handler::Count(StepperSignal::Changed(2)), Handler::Count(StepperSignal::Changed(1))]);
+        assert_eq!(heard(&program), [Handler::CountChanged(1), Handler::CountChanged(2), Handler::CountChanged(1)]);
         program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
         assert_eq!(text(&program, PAGE.count.value), "1");
     }
 
-    /// A Stepper inside a widget with code signals that widget, and the
-    /// page hears that widget's signal: the size, with both numbers.
+    /// A Stepper inside a widget with code signals that widget's code, and
+    /// the page hears that widget's signal: the size, with both numbers.
     #[test]
     fn a_stepper_inside_a_widget_with_code_signals_through_that_widget() {
         let _one = ONE_TEST_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
@@ -110,27 +121,28 @@ mod tests {
         program.tap(PAGE.size.width_stepper.plus, 1.0);
         program.tap(PAGE.size.height_stepper.plus, 2.0);
         program.tap(PAGE.size.height_stepper.plus, 3.0);
-        assert_eq!(heard(&program), [Handler::Size(SizePickerSignal::SizeChanged { width: 2, height: 1 }), Handler::Size(SizePickerSignal::SizeChanged { width: 2, height: 2 }), Handler::Size(SizePickerSignal::SizeChanged { width: 2, height: 3 })]);
+        assert_eq!(heard(&program), [Handler::SizeChanged(Size { width: 2, height: 1 }), Handler::SizeChanged(Size { width: 2, height: 2 }), Handler::SizeChanged(Size { width: 2, height: 3 })]);
     }
 
-    /// A Stepper inside a widget with no code is the page's own to route:
-    /// the page hears it under the path of its names (`zoom.stepper`).
+    /// A Stepper inside a widget with no code is the page's own to route
+    /// (its field is `zoom_stepper`): its signal passes out as that
+    /// widget's `stepped`, with its number, to the handler the page's line
+    /// names.
     #[test]
     fn a_stepper_inside_a_widget_without_code_signals_the_page() {
         let _one = ONE_TEST_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let mut program: Program<()> = started();
         program.tap(PAGE.zoom.stepper.minus, 1.0);
-        assert_eq!(heard(&program), [Handler::ZoomStepper(StepperSignal::Changed(-1))]);
+        assert_eq!(heard(&program), [Handler::ZoomStepped(-1)]);
     }
 
-    /// A drag on a Fader, a control with code: its slider behavior moves
-    /// the number and raises the drag's two ends, the Fader's code hears
-    /// all of them first, and the page hears each under the instance's
-    /// name, in order.
+    /// A drag on a Fader, a widget with code and a slider behavior: the
+    /// behavior moves the number, the Fader's code shows it and tells the
+    /// page, and the root's press and release raise the drag's two ends;
+    /// the page hears each as the handler its placement names, in order.
     ///
     /// Needed because a page with two sliders must know which one a drag
-    /// began on (a host pauses a live preview between the two ends), and
-    /// a control's code that never heard them could not tell it.
+    /// began on (a host pauses a live preview between the two ends).
     #[test]
     fn a_drag_on_a_fader_reaches_its_code_and_the_page_hears_which_fader() {
         let _one = ONE_TEST_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
@@ -146,16 +158,16 @@ mod tests {
         program.touch(Phase::Up, track.x + track.w * 0.5, y, 1.2);
         program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
         let got: Vec<Handler> = heard(&program);
-        assert_eq!(got.first(), Some(&Handler::Volume(FaderSignal::DragStarted)), "{got:?}");
-        assert_eq!(got.last(), Some(&Handler::Volume(FaderSignal::DragEnded)), "{got:?}");
-        let values: Vec<f32> = got.iter().filter_map(|h| if let Handler::Volume(FaderSignal::ValueChanged(v)) = h { Some(*v) } else { None }).collect();
+        assert_eq!(got.first(), Some(&Handler::VolumeGrabbed), "{got:?}");
+        assert_eq!(got.last(), Some(&Handler::VolumeLetGo), "the end comes after the last value: {got:?}");
+        let values: Vec<f32> = got.iter().filter_map(|h| if let Handler::VolumeChanged(v) = h { Some(*v) } else { None }).collect();
         assert_eq!(values.len(), 2, "the press's jump and the move, each once: {got:?}");
         assert!((values[0] - 25.0).abs() < 1.0 && (values[1] - 50.0).abs() < 1.0, "{values:?}");
         assert_eq!(program.page::<CounterPage>().expect("on screen").widgets.volume.value(), values[1]);
         assert_eq!(text(&program, PAGE.volume.value), "50");
     }
 
-    /// A Stepper in a row the page made signals with the row's number; the
+    /// A Stepper in a row the page made signals with the row's place; the
     /// row's struct was made and loaded with the row, and the page wrote
     /// into it at once.
     ///
@@ -172,7 +184,7 @@ mod tests {
         program.tap(second.amount.plus, 1.0);
         let third: counter_page::LinesSlot = counter_page::LinesSlot::at(rows[2]);
         program.tap(third.amount.minus, 2.0);
-        assert_eq!(heard(&program), [Handler::Lines(1, counter_page::LinesInside::Amount(StepperSignal::Changed(11))), Handler::Lines(2, counter_page::LinesInside::Amount(StepperSignal::Changed(19)))]);
+        assert_eq!(heard(&program), [Handler::AmountChanged(1, 11), Handler::AmountChanged(2, 19)]);
         program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
         assert_eq!(text(&program, second.amount.value), "11");
     }
@@ -193,7 +205,7 @@ mod tests {
         assert_eq!(program.page::<CounterPage>().expect("on screen").widgets.lines.len(), crate::counter_page::LINES + 1);
         assert_eq!(text(&program, last.amount.value), "0", "loaded with its row");
         program.tap(last.amount.plus, 1.0);
-        assert_eq!(heard(&program), [Handler::Lines(crate::counter_page::LINES, counter_page::LinesInside::Amount(StepperSignal::Changed(1)))]);
+        assert_eq!(heard(&program), [Handler::AmountChanged(crate::counter_page::LINES, 1)]);
     }
 
     /// The page's own call into a widget raises no signal: Reset sets the
@@ -204,7 +216,7 @@ mod tests {
         let mut program: Program<()> = started();
         program.tap(PAGE.count.plus, 1.0);
         program.tap(PAGE.reset, 2.0);
-        assert_eq!(heard(&program), [Handler::Count(StepperSignal::Changed(1)), Handler::Reset]);
+        assert_eq!(heard(&program), [Handler::CountChanged(1), Handler::Reset]);
         program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
         assert_eq!(text(&program, PAGE.count.value), "0");
     }
@@ -216,8 +228,8 @@ mod tests {
     /// match with no catch-all arm shows).
     ///
     /// Needed for a widget whose code only keeps what it shows (a help
-    /// line under a settings row): the build's check of its signal enum
-    /// must take an enum with no variants.
+    /// line under a settings row): its signal and handler enums have no
+    /// variants.
     #[test]
     fn a_widget_with_code_and_no_signal_is_loaded_and_written_and_signals_nothing() {
         let _one = ONE_TEST_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
@@ -245,7 +257,7 @@ mod tests {
         assert_eq!(text(&program, PAGE.count.value), "0");
         assert_eq!(text(&program, PAGE.size.width_stepper.value), "1");
         assert_eq!(text(&program, PAGE.size.height_stepper.value), "1");
-        assert_eq!(program.page::<CounterPage>().expect("on screen").widgets.size.size(), (1, 1));
+        assert_eq!(program.page::<CounterPage>().expect("on screen").widgets.size.size(), Size { width: 1, height: 1 });
     }
 
     /// Routing an event to a widget two levels down, its signal up through
@@ -263,12 +275,12 @@ mod tests {
             let ui = program.ui_mut();
             widgets.load(&mut ui.page, &mut ui.runtime);
         }
-        let plus: Event = Event { node: PAGE.size.width_stepper.plus, kind: EventKind::Activate, action: None };
-        let minus: Event = Event { node: PAGE.size.width_stepper.minus, kind: EventKind::Activate, action: None };
+        let plus: Event = tap_event(&program, PAGE.size.width_stepper.plus);
+        let minus: Event = tap_event(&program, PAGE.size.width_stepper.minus);
         // And a Stepper in a row.
         let row: NodeId = program.ui().rows(PAGE.lines)[1];
-        let row_plus: Event = Event { node: counter_page::LinesSlot::at(row).amount.plus, kind: EventKind::Activate, action: None };
-        let row_minus: Event = Event { node: counter_page::LinesSlot::at(row).amount.minus, kind: EventKind::Activate, action: None };
+        let row_plus: Event = tap_event(&program, counter_page::LinesSlot::at(row).amount.plus);
+        let row_minus: Event = tap_event(&program, counter_page::LinesSlot::at(row).amount.minus);
         let mut signals: u32 = 0;
         let mut step_and_frame = |program: &mut Program<()>, signals: &mut u32| {
             for event in [&plus, &minus, &row_plus, &row_minus] {
@@ -393,7 +405,7 @@ mod tests {
         program.tap(PAGE.size.width_stepper.plus, 1.0);
         program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
         let cached: &CachedCounter = program.page::<CachedCounter>().expect("on screen");
-        assert_eq!(cached.heard, [Handler::Size(SizePickerSignal::SizeChanged { width: 2, height: 1 })]);
+        assert_eq!(cached.heard, [Handler::SizeChanged(Size { width: 2, height: 1 })]);
         assert_eq!((cached.widgets.loads, cached.widgets.frames), (1, 2));
         assert!(cached.widgets.after_layouts >= 1 && asked, "laid out, and the frame the widgets asked for: {asked}");
         assert_eq!(text(&program, PAGE.size.width_stepper.value), "2");
@@ -441,7 +453,7 @@ mod tests {
         assert!(program.tell::<BusyPage>(|page, _host| page.is_busy = false));
         program.tap(PAGE.count.plus, 4.0);
         program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
-        assert_eq!(program.page::<BusyPage>().expect("on screen").heard, [Handler::Count(StepperSignal::Changed(1))]);
+        assert_eq!(program.page::<BusyPage>().expect("on screen").heard, [Handler::CountChanged(1)]);
         assert_eq!(text(&program, PAGE.count.value), "1");
 
         let cached: CachedCounter = CachedCounter { widgets: CountedWidgets { widgets: counter_page::Widgets::new(), loads: 0, frames: 0, after_layouts: 0, frames_asked: 0 }, heard: Vec::new(), is_busy: true };

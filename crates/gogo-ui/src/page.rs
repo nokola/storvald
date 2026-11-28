@@ -622,15 +622,6 @@ pub struct Behavior {
     /// lands (the instance root carries no live Value prop until one
     /// does).
     pub rest: f32,
-    /// The contract's declared `drag_started` signal (`NO_STR` when
-    /// undeclared): raised as the gesture opens, before the first
-    /// `edit` — the addon's behaviors emitted, then applied.
-    pub drag_started: StrId,
-    /// The closing edge — raised after the release commit AND on a
-    /// cancelled or reclaimed gesture (a host arming UI on
-    /// `drag_started` must always hear the end). `NO_STR` when
-    /// undeclared.
-    pub drag_ended: StrId,
 }
 
 /// One property inside a control's body that reads the control's
@@ -1720,11 +1711,67 @@ pub enum Action {
     Emit(StrId),
 }
 
+impl Action {
+    /// The name the action carries as text (`Named`, `Emit`, `Play`), or
+    /// `None`: for comparing two pages' actions by what the file says.
+    pub fn name_in(self, page: &Page) -> Option<&str> {
+        match self {
+            Action::Named(id) | Action::Emit(id) | Action::Play(id) => Some(page.str(id)),
+            _ => None,
+        }
+    }
+}
+
 /// `on:<event>=<action>`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OnHandler {
     pub event: StrId,
     pub action: Action,
+    /// What the handler's variant carries, taken from the event: set when
+    /// the line wires a widget's signal that has a value
+    /// (`signal value_changed(f64)`), `NoValue` otherwise.
+    pub value: HandlerValue,
+}
+
+/// The value a handler's variant carries (`Handler::OpacityChanged(f64)`),
+/// from the event that raised it: a number from a slider's change, an
+/// on/off from a check's.
+///
+/// Needed by the build, which writes the variant with its type and turns
+/// the event's value into it. Nothing reads it while a page runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HandlerValue {
+    NoValue,
+    ValueF64,
+    ValueF32,
+    ValueBool,
+    /// The value of the signal a widget's code raises, of the type its
+    /// `signal` line gives: kept on an instance's root, where its
+    /// placement wires a signal of a widget with code.
+    OfSignal,
+}
+
+impl HandlerValue {
+    /// The Rust type of the variant's value (`f64`), or `None`.
+    pub fn rust_type(self) -> Option<&'static str> {
+        match self {
+            HandlerValue::NoValue | HandlerValue::OfSignal => None,
+            HandlerValue::ValueF64 => Some("f64"),
+            HandlerValue::ValueF32 => Some("f32"),
+            HandlerValue::ValueBool => Some("bool"),
+        }
+    }
+
+    /// The value for a signal's written type (`f64`), `None` for a type
+    /// an event never carries.
+    pub fn of_type(ty: &str) -> Option<HandlerValue> {
+        match ty {
+            "f64" => Some(HandlerValue::ValueF64),
+            "f32" => Some(HandlerValue::ValueF32),
+            "bool" => Some(HandlerValue::ValueBool),
+            _ => None,
+        }
+    }
 }
 
 /// One transition endpoint; `None` = `any`.

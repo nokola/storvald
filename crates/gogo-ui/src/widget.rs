@@ -2,51 +2,66 @@
 //! widget, and the generated sets that hand it its events.
 //!
 //! Needed so a widget with logic (a slider row, a switch, a color picker)
-//! is written once and wired by the build: a page that places it gets
-//! the widget's signals as variants of its own `Handler`, and cannot
-//! forget to hand the widget its events (todo-storvald.md/SV69 in
-//! FanRust, the app this came from).
+//! is written once, and every link from a tap to a page's handler is
+//! written in the `.gogo` files (todo-storvald.md/SV69 in FanRust, the app
+//! this came from).
 //!
 //! How the parts fit:
-//! - The widget's file lists the signals its code raises:
-//!   `signal size_changed`. A `control` can have code too: its `signal`
-//!   line then lists its behavior's signals beside its code's, and the
-//!   behavior's reach its code first (`WidgetEvent::Own`, an
-//!   `EventKind::Signal` event), which passes them on.
-//! - The app's build script names the struct of each widget with code
-//!   (`BuildOptions::widget_code`). The build then writes, per widget,
-//!   its `WidgetShape` (its names, the signals of the widgets inside it,
-//!   their routing), and per page a `Widgets` struct: one field per
-//!   instance with code, and a `WidgetSet` impl that routes events.
-//! - The app writes `impl Widget` for the struct: its signal enum, `new`,
-//!   `handle`, and what it does on load, per frame and after layout.
+//! - The widget's file names its struct (`code crate::ui::code::Lamp`),
+//!   declares its signals with their values' types (`signal
+//!   value_changed(f64), drag_started`), and names its code's handlers
+//!   on its nodes (`on:activate=NextPage`). A node raises a signal
+//!   straight out with `on:press=emit(drag_started)`.
+//! - The build writes, per widget with code, `<Widget>Signal` and
+//!   `<Widget>Handler` from those lines, and its `WidgetShape` (its
+//!   names, the widgets with code inside it, their routing); per page a
+//!   `Widgets` struct, one field per instance with code, and the routing
+//!   that turns each signal into the page's handler the placement names
+//!   (`on:value_changed=OpacityChanged`).
+//! - The app writes `impl Widget` for the struct: `new`, `handle`, and
+//!   what it does on load, per frame and after layout.
 //!
 //! A widget's signal means the user did something: a page's own call into
 //! a widget's struct raises none.
 
-use crate::input::Event;
+use crate::input::{Event, EventKind};
 use crate::layout::Rect;
-use crate::page::Page;
+use crate::page::{NodeId, Page};
 use crate::runtime::Runtime;
 
 /// The part of a widget's code the build writes (`build_pages`, from the
-/// widget's file and `BuildOptions::widget_code`).
+/// widget's file).
 ///
 /// Needed so the widget's author writes only what the widget does: the
-/// names it is built over and the widgets inside it come from the file.
+/// names it is built over, its signals, its handlers and the widgets
+/// inside it come from the file.
 pub trait WidgetShape {
     /// The instance's node ids (`<Widget>Names`).
     type Names: Copy;
-    /// The signals of the widgets with code inside this one
-    /// (`<Widget>Inside`), or `NothingInside` when it has none.
-    type InsideSignal;
+    /// What the widget tells the line that places it (`<Widget>Signal`,
+    /// from its `signal` line).
+    type Signal: Clone + std::fmt::Debug + PartialEq;
+    /// The handlers its file names (`<Widget>Handler`): its nodes' `on:`
+    /// lines, and the signals of the widgets inside it, as the lines that
+    /// place them wire them.
+    type Handler: Clone + std::fmt::Debug + PartialEq;
 
     /// Hands `event` to the widget with code inside this one that holds
-    /// its node, and that widget's signals to `heard`.
+    /// its node: that widget's signals go to `handlers` as this widget's
+    /// handlers, or to `signals` as this widget's own, as the lines that
+    /// place it wire them.
     ///
     /// Returns false when no widget inside holds the node: the event is
     /// this widget's own.
-    fn route_inside(&mut self, page: &mut Page, rt: &mut Runtime, event: &Event, heard: &mut dyn FnMut(Self::InsideSignal)) -> bool;
+    fn route_inside(&mut self, page: &mut Page, rt: &mut Runtime, event: &Event, handlers: &mut dyn FnMut(Self::Handler), signals: &mut dyn FnMut(Self::Signal)) -> bool;
+
+    /// The handler `event`, on one of the widget's own nodes, is for (the
+    /// node's `on:<event>=<Name>`), or `None`.
+    fn handler_of(page: &Page, event: &Event) -> Option<Self::Handler>;
+
+    /// The signal `event`, on one of the widget's own nodes, raises
+    /// straight out (`on:<event>=emit(<signal>)`), or `None`.
+    fn signal_of(page: &Page, event: &Event) -> Option<Self::Signal>;
 
     /// `Widget::load_all` of every widget with code inside this one.
     fn load_inside(&mut self, page: &mut Page, rt: &mut Runtime);
@@ -67,17 +82,12 @@ pub trait WidgetShape {
 /// generated `Widgets`), so the page's code calls it directly, with no
 /// lookup.
 pub trait Widget: WidgetShape + Sized {
-    /// What the widget tells the page. Its variants are exactly the
-    /// widget's `signal` names in the file, in Rust spelling: the build
-    /// checks it.
-    type Signal: Clone + std::fmt::Debug + PartialEq;
-
     /// The struct over one instance, before the page shows.
     fn new(names: &Self::Names) -> Self;
 
-    /// An event on the widget's own nodes, or a signal of a widget with
-    /// code inside it. Signals go out through `cx.emit`.
-    fn handle(&mut self, cx: &mut WidgetCx<'_, Self::Signal>, event: WidgetEvent<'_, Self::InsideSignal>);
+    /// One of the handlers the widget's file names. Signals go out
+    /// through `cx.emit`.
+    fn handle(&mut self, cx: &mut WidgetCx<'_, Self::Signal>, event: WidgetEvent<Self::Handler>);
 
     /// Writes what the widget keeps into its nodes, once the page is
     /// made. The widgets inside it have loaded first.
@@ -100,19 +110,27 @@ pub trait Widget: WidgetShape + Sized {
     }
 
     /// Hands `event`, an event on a node of this instance, to the widget
-    /// inside that holds it, or to this widget; its signals to `heard`.
+    /// inside that holds it, or to this widget's code as the handler its
+    /// file names; its signals to `heard`. An event its file names no
+    /// handler for goes nowhere.
     ///
     /// The generated sets call it; a page calls its set, not this.
     fn route(&mut self, page: &mut Page, rt: &mut Runtime, event: &Event, heard: &mut dyn FnMut(Self::Signal)) {
-        let mut inside_heard: Signals<Self::InsideSignal> = Signals::new();
-        let is_inside: bool = self.route_inside(page, rt, event, &mut |inside| inside_heard.push(inside));
+        let mut inside: Signals<Self::Handler> = Signals::new();
+        let is_inside: bool = self.route_inside(page, rt, event, &mut |handler| inside.push(handler), heard);
         let mut cx: WidgetCx<'_, Self::Signal> = WidgetCx { page, rt, heard };
-        if !is_inside {
-            self.handle(&mut cx, WidgetEvent::Own(event));
+        if is_inside {
+            for handler in inside.drain() {
+                self.handle(&mut cx, WidgetEvent { handler, kind: event.kind, node: event.node });
+            }
             return;
         }
-        for inside in inside_heard.drain() {
-            self.handle(&mut cx, WidgetEvent::Inside(inside));
+        if let Some(signal) = Self::signal_of(cx.page, event) {
+            cx.emit(signal);
+            return;
+        }
+        if let Some(handler) = Self::handler_of(cx.page, event) {
+            self.handle(&mut cx, WidgetEvent { handler, kind: event.kind, node: event.node });
         }
     }
 
@@ -137,14 +155,16 @@ pub trait Widget: WidgetShape + Sized {
     }
 }
 
-/// What `Widget::handle` gets.
-#[derive(Debug)]
-pub enum WidgetEvent<'a, I> {
-    /// An event on one of the widget's own nodes.
-    Own(&'a Event),
-    /// A signal of a widget with code inside this one, named by that
-    /// instance (`BrushOptionsInside::SliderSize(...)`).
-    Inside(I),
+/// What `Widget::handle` gets: the handler the widget's file names, what
+/// happened, and on which node — the fields a page's event has.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WidgetEvent<H> {
+    pub handler: H,
+    /// What happened, with its value: a slider's new value, a finger's
+    /// place. For a signal of a widget inside, the event that raised it.
+    pub kind: EventKind,
+    /// The node it happened on.
+    pub node: NodeId,
 }
 
 /// What a widget's `handle` works with: the page it sits on, that page's
@@ -171,11 +191,11 @@ impl<'a, S> WidgetCx<'a, S> {
     }
 }
 
-/// The routing of a page's (or a widget's) instances with code: the
-/// generated `Widgets` of a page, and `<Widget>Widgets` of a widget.
+/// The routing of a page's instances with code: the generated `Widgets` of
+/// a page, and `<Repeat>Widgets` of one row of a repeat.
 ///
-/// `H` is what a signal becomes on that level: the page's `Handler`, or
-/// the widget's `<Widget>Inside`.
+/// `H` is the page's `Handler`: each signal becomes the handler the line
+/// that places the widget names.
 pub trait WidgetSet<H> {
     /// Hands `event` to the instance with code that holds its node, and
     /// that instance's signals, as `H`, to `heard`.
@@ -213,17 +233,19 @@ impl<T> Rows<T> {
     }
 
     /// Makes the struct of every row `repeat` made since the last call,
-    /// with `make` from the row's root, and loads it with `load`.
+    /// with `make` from the row's place and root, and loads it with
+    /// `load`.
     ///
     /// The generated `Widgets` calls it when it loads, before it routes an
     /// event and after each layout; a page that made rows and wants their
     /// structs at once calls `Widgets::sync_rows`.
     ///
     /// Allocates only when a row was made.
-    pub fn sync(&mut self, page: &mut Page, rt: &mut Runtime, repeat: crate::page::NodeId, make: impl Fn(crate::page::NodeId) -> T, load: impl Fn(&mut T, &mut Page, &mut Runtime)) {
+    pub fn sync(&mut self, page: &mut Page, rt: &mut Runtime, repeat: NodeId, make: impl Fn(usize, NodeId) -> T, load: impl Fn(&mut T, &mut Page, &mut Runtime)) {
         while self.rows.len() < rt.row_slots(repeat).len() {
-            let root: crate::page::NodeId = rt.row_slots(repeat)[self.rows.len()];
-            let mut row: T = make(root);
+            let place: usize = self.rows.len();
+            let root: NodeId = rt.row_slots(repeat)[place];
+            let mut row: T = make(place, root);
             load(&mut row, page, rt);
             self.rows.push(row);
         }
@@ -249,15 +271,6 @@ impl<T> std::ops::DerefMut for Rows<T> {
         &mut self.rows
     }
 }
-
-/// The signals of a widget that has no widgets with code inside it: no
-/// value can be made.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NothingInside {}
-
-/// The signals of a widget that raises none (no `signal` line).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NoSignal {}
 
 /// Signals kept for a moment, until the struct that raised them is free
 /// again: on the stack for the first few, so routing allocates nothing.

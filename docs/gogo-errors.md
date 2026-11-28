@@ -13,7 +13,7 @@ code; a `Fix` example must compile.
 Codes are grouped in bands: G0xxx language and parsing, G1xxx placement,
 G2xxx properties and their values (unknown words, colors, gradients,
 pictures and atlases), G3xxx styles and theme shape, G4xxx animation,
-G5xxx widgets and controls, G6xxx theme values, G7xxx file structure,
+G5xxx widgets, G6xxx theme values, G7xxx file structure,
 G8xxx translation, G9xxx repeat and List. Retired numbers
 (`diag::RETIRED`) are never reused.
 
@@ -125,8 +125,7 @@ Both ends are state or arrangement words (`any` matches all).
 ## G0017 — missing `,` between names
 
 Two properties or names ran together without a comma. The message names
-the token where the list broke. (A reserved flag like `signals` is its
-own delimiter — a comma after it is legal but not required.)
+the token where the list broke.
 
 A node whose first word is `x` and a number (`Rectangle x0 10x10`) gets
 this error too, with a note: `x0` is the size shorthand for "0 tall", so
@@ -223,8 +222,8 @@ The same arrangement name on two lines; delete one.
 
 A view or node transition names its endpoints (`transition base -> held
 duration=0.1`); only the listed keys ride it (duration, easing and its
-parameters, anim). A `control` declaration's own `transition` line is
-its default feel and takes NO endpoints.
+parameters, anim). A widget's own `transition` line, beside its body,
+is its default feel and takes NO endpoints.
 
 Three more forms are refused, because each would build and time nothing:
 
@@ -244,7 +243,7 @@ A word gogo knows under another spelling (`pressed` → `held`, `max=` →
 ## G0036 — unknown screen word / state
 
 A `when` condition that is no built-in state, declared arrangement,
-`screen.` word, or (inside a control) declared custom state. The
+`screen.` word, or (on a widget) a state its `state` line declares. The
 message lists what IS in scope. On a widget instance the block is
 parked as a warning so copied files keep building.
 
@@ -304,12 +303,14 @@ A gap is a stack's spacer; in free parents position the box instead.
 
 `gap` alone says nothing — `gap 12` (epx) or `gap fill` (leftover).
 
-## G0049 — raw signals are gone
+## G0049 — an engine's event name — the events are gogo's
 
-`on:pressed=`, `on:value_changed=` and other engine signal names are
-not events. The events are `activate`, `press`, `release`, `change`,
+`on:pressed=`, `on:value_changed=` and other engines' names on a node
+are not events. The events are `activate`, `press`, `release`, `change`,
 `edit`, `show`, `hide`, `pointer`, `hover`, `wheel`; the message maps the
-old name.
+old name. On the line that places a widget, `on:` names one of the
+widget's signals instead (`Fader volume on:value_changed=VolumeChanged`,
+G5005).
 
 ## G0050 — action call form
 
@@ -406,7 +407,7 @@ look property (`box.background`, `box.corner_radius`, `box.font_size`)
 or a size, a margin or a padding (`box.width`, `box.margin_left`,
 `box.padding_top`).
 `slot.<name>.<channel>` lanes
-belong to a control's OWN scoped anims. And an anim holds journeys,
+belong to a widget's OWN scoped anims. And an anim holds journeys,
 never assignments: `box.opacity from=1, to=0, duration=0.2` — a bare
 `box.opacity = 0` would snap with no track to play.
 
@@ -497,10 +498,11 @@ names it is asked of end in `.png`, `.jpg`, `.jpeg`, `.svg`, `.ttf` or
 `activate`/`press`/`release` live on Button, Check, Toggle, Radio,
 ListItem. A List takes `on:activate` only (for the rows it owns); a
 Slider takes `on:press`/`on:release` (they bracket its drag) but not
-`on:activate`. `change` on a Radio belongs on the `choice` line.
-`on:pointer` goes on a passive box — on a control it would fight the
-control's own gestures. So do `on:hover` and `on:wheel`: a control has its
-own answer to the mouse.
+`on:activate`, and so does the root of a widget with a `behavior` line.
+`change` on a Radio belongs on the `choice` line. `on:pointer` goes on a
+passive box — on a Button or a Slider it would fight the node's own
+gestures. So do `on:hover` and `on:wheel`: a Button has its own answer to
+the mouse.
 
 ## G0073 — `on:pointer`, `on:pointer_multi`, `on:hover` and `on:wheel` need `interactive=true`
 
@@ -521,18 +523,26 @@ Write `opacity` — the gogo word for the same channel.
 `state`, `state_builtin` and `signal` lines declare comma-separated
 names; an empty head declares nothing.
 
-## G0077 — control-body lines in a widget body
+## G0077 — the rules of a widget's `signal`, `state`, `state_builtin` and `keys` lines
 
-`state`, `state_builtin`, `keys` and `behavior` lines say how a
-`control` behaves; a `widget` has no behavior, so its body refuses them
-(and the Godot addon's `script` line). A `signal` line is the one a
-widget keeps: there it lists the signals its code raises. A name listed
-twice on a `signal` line, a widget's or a control's, is refused under
-this code. Under `state`, a built-in's
-name is also refused — `state held` claims a built-in state; declare
-built-ins with `state_builtin`, your own words with `state`. Another
-dialect's word for a built-in (`hover`, `pressed`, `focus`, `checked`)
-is answered with the spelling that builds: `state_builtin hovered`.
+Each of these lines says something about the widget, and a slip in one
+is refused here, with the spelling that builds:
+
+- `signal` lists names, each with at most one type:
+  `signal value_changed(f64), drag_started`. A name listed twice is
+  refused. So is a signal named like an event (`signal change`,
+  `signal press`): `on:change=` on the line that places the widget could
+  not say whether it means the signal or the event. Name what happened
+  in the widget's own words: `value_changed`, `undo_pressed`.
+- `state_builtin` takes the built-in states only: `held`, `hovered`,
+  `focused`, `focus_within`, `selected`, `disabled`.
+- `state` declares the widget's own words. A built-in's name is refused
+  there: `state held` claims a built-in, so declare it
+  `state_builtin held`. Another dialect's word for a built-in (`hover`,
+  `pressed`, `focus`, `checked`) is answered with the spelling that
+  builds: `state_builtin hovered`.
+- `keys` claims key groups: `arrows`, `home_end`, `enter`, `space`. Tab
+  is never claimable: it is how focus leaves the widget.
 
 ## G0078 — a bool key / overlay rules
 
@@ -550,7 +560,7 @@ length (G0038) and lives on in `key_unit=5%` and in an anim's
 
 ## G0081 — `live()` and `bind()` are gone
 
-Both wrapped a control's value so that a label would follow it. A
+Both wrapped a widget's value so that a label would follow it. A
 `$value` follows by itself now, on any property: write
 `Label text=$value`, not `Label text=live($value)`. To pick how a shown
 number is rounded, write `text=round($value, 1)`. The message names the
@@ -559,36 +569,37 @@ spelling to write.
 ## G0082 — the `behavior` line
 
 `behavior <name> by $value in $min..$max, step=$step, key_unit=5%`
-names the input behavior that answers a `control` (GP52/GP53): gogo's
+names the input behavior that answers a widget (GP52/GP53): gogo's
 `slider` and `toggle`, or a behavior the host registered
 (`CompileOptions::behaviors` + `Input::register`) — an unknown name
 lists every behavior the build knows. The wiring is spelled in full;
 `step=` and `key_unit=` are positive (`key_unit` in value units or `%`
 of the range); every slot the behavior reads must be a `slot` in the
 body (`slider`: track; `toggle`: track and thumb); one `behavior` line
-per control; and the behavior OWNS the key groups its spec lists
+per widget; and the behavior OWNS the key groups its spec lists
 (`slider`: arrows, home_end; `toggle`: all four) — a `keys` claim on
 one is a second owner, refused. The Godot addon's `script "x.gd"` line
 is refused here too, naming `behavior` (a line dropped without a word
-would leave the control deaf to taps).
+would leave taps on the widget doing nothing).
 
-## G0083 — a `when` response reads the control's `$value`
+## G0083 — a `when` response reads the widget's `$value`
 
-Inside a `control`, `$value` moves while the page runs: a drag, a key
-or code writes it, and a property that reads it on a node line follows
+In a widget that declares `$value`, the value moves while the page runs:
+a drag, a key, the widget's code or the page's code writes it, and a
+property that reads it on a node line follows
 (`Rectangle opacity=$value`). A `when` response is different: it is one
 fixed value, held while its state is on, so it cannot follow.
-`when hovered opacity=$value` would keep the number the control started
+`when hovered opacity=$value` would keep the number the widget started
 with and look right until the value moved, so it is refused.
 
 Write the property on the node line and it follows. A `$param` that is
-not the control's value never changes after the build, and stays legal
+not the widget's value never changes after the build, and stays legal
 in a `when`.
 
 Wrong:
 
 ```kdl error=G0083
-control Dimmer $value=0.5, $min=0, $max=1 {
+widget Dimmer $value=0.5, $min=0, $max=1 {
     behavior slider by $value in $min..$max
     state_builtin focused, held
     Layers width=100, height=20 {
@@ -605,7 +616,7 @@ View v { Dimmer d }
 Right:
 
 ```kdl
-control Dimmer $value=0.5, $min=0, $max=1 {
+widget Dimmer $value=0.5, $min=0, $max=1 {
     behavior slider by $value in $min..$max
     state_builtin focused, held
     Layers width=100, height=20 {
@@ -858,8 +869,8 @@ Rectangle bar width=100, min_width=200
 
 Two forms build, because there the second word has a job. A `when` that
 writes that size on the node: the floor and the cap bound what the
-`when` asks for. And words from different lines: a style or a control's
-template that carries `min_size=48x48`, used on a line that writes
+`when` asks for. And words from different lines: a style or a widget's
+body that carries `min_size=48x48`, used on a line that writes
 `20x20` — the floor holds, in every parent.
 
 ```kdl
@@ -1162,13 +1173,13 @@ An Image whose file the code picks while the program runs writes
 
 ## G3002 — an automatic slot property assigned
 
-`automatic=` couples the slot to the control's value — the control
+`automatic=` couples the slot to the widget's value — the value
 drives that geometry; writing it by hand would fight the driver.
 
 Wrong:
 
 ```kdl error=G3002
-control Progress $value=0, $min=0, $max=100 {
+widget Progress $value=0, $min=0, $max=100 {
     Layers {
         slot track width=fill, height=8 {
             slot progress automatic=length by $value in $min..$max { Rectangle color=blue }
@@ -1203,7 +1214,8 @@ Label info text="rotate me"
 ## G3006 — style targeting / theme-entry shape
 
 The style/theme bookkeeping family: `for=` must come first and name a
-control kind, `extends=` names another style (never itself), a subtree
+built-in kind or a widget that takes input or declares `$value`,
+`extends=` names another style (never itself), a subtree
 `theme` line goes inside a node's body (top level uses a block), and a
 `theme { Kind … }` entry carries props only — no name, no `on:` wiring,
 no placement, no duplicates.
@@ -1213,7 +1225,7 @@ Two more, each a line that used to build and do nothing:
 - `color = …` in a `theme` block. The page's text color is
   `font_color = …`, the word text color has everywhere else; `color` is
   a shape's fill.
-- A style on a `widget` or `control` line (`widget Card .Big { … }`). The
+- A style on a `widget` line (`widget Card .Big { … }`). The
   line declares a name and its `$params`; it is not a node, so nothing
   on it can wear a style. Write `.Big` on the first node of the body
   (every instance wears it) or on an instance line (that one does).
@@ -1224,9 +1236,9 @@ And two more:
   defaults for EVERY node of its kind; nothing reads a child, a `when`
   or a `transition` written under it. A look that answers a state goes
   in a style the entry wears (`theme { Button .Look }`).
-- A `for=<control>` style written above the `control` it names. The
-  style reads the control's slots, so it goes after the declaration; the
-  message names the control's line.
+- A `for=<widget>` style written above the `widget` it names. The
+  style reads the widget's slots, so it goes after the declaration; the
+  message names the widget's line.
 
 ## G3007 — property transition shape
 
@@ -1246,7 +1258,7 @@ the property rule, or move its value out of the `when`.
 ## G4003 — two writers on one property
 
 A `when` holds a property while a `transition … anim=` (or the
-control's `$value`) drives the same one on the same node — they would fight on every flip
+widget's `$value`) drives the same one on the same node — they would fight on every flip
 and the loser flickers. The message names both writers; keep one. It
 holds for a motion word (`scale`) and for a look property (`background`)
 alike.
@@ -1283,12 +1295,12 @@ on a page cannot start the `pop` a widget declares.
 
 ## G5001 — widget naming / `for=` host contract
 
-A widget or control cannot wear a built-in kind's name
-(`control Slider` — the built-in would be shadowed) or a gogo keyword
-(`widget each`, `widget state`, `widget held`, `widget fill`): the name
-would be read as the keyword wherever an instance is written. A
-`for=Radio` widget dresses a Radio: used outside one, inside the wrong
-control, or with widget-scope `when`/`transition` and no `for=`, the
+A widget cannot wear a built-in kind's name (`widget Slider` — the
+built-in would be shadowed) or a gogo keyword (`widget each`,
+`widget state`, `widget held`, `widget fill`): the name would be read as
+the keyword wherever an instance is written. A `for=Radio` widget
+dresses a Radio: used outside one, inside the wrong kind, or with
+widget-scope `when`/`transition` and no `for=`, the
 contract breaks — the message names which way. On the `widget` line
 `for=` comes first, before the `$params`.
 
@@ -1360,35 +1372,47 @@ View page {
 }
 ```
 
-## G5005 — an `on:` line on a placement of a widget with code
+## G5005 — an `on:` word on a widget's placement that is not one of its signals
 
-A widget with code (REFERENCE "Widgets with code") has a Rust struct that
-hears every tap and change on the widget. An `on:` line where a page
-places such a widget would go to that struct too, so the page would never
-hear it, and nothing else would say so. The page hears the widget through
-its signals instead: `Handler::Count(StepperSignal::Changed(3))`.
+The line that places a widget wires the widget's signals, and nothing
+else: `Stepper count on:changed=CountChanged`. Any other `on:` word on
+that line would sit there and never run, so the build refuses it and
+lists the signals the widget has. Two slips are common:
 
-The build refuses the line when the app's build script names code for the
-widget (`BuildOptions::widget_code`); a hot reload refuses it the same
-way. Without a build script, the line is an ordinary handler, so the
-example below is checked for its grammar only.
+- An event word (`on:activate=`). The tap happens on a node inside the
+  widget, and the widget's own file raises a signal from it
+  (`on:activate=emit(changed)` there).
+- A misspelled signal (`on:chaged=`). The message suggests the nearest
+  one.
+
+A signal that a widget's code raises goes to a handler, or on to a
+signal of the widget around it. An action there (`on:changed=go(wide)`)
+is refused too.
+
+`on:show`, `on:hide` and `on:uncover` on a placement are the instance
+root's own: they play an anim when the instance shows, hides or is
+uncovered.
 
 Wrong:
 
-```kdl partial
+```kdl error=G5005
 widget Stepper {
     signal changed
-    Button plus text="+"
+    Row spacing=8 {
+        Button minus text="-", on:activate=emit(changed)
+        Button plus text="+", on:activate=emit(changed)
+    }
 }
 View page {
-    Stepper count on:activate=emit(Counted)
+    Stepper count on:activate=Counted
 }
 ```
 
 ```text
-error G5005: `on:activate` on `count`: widget `Stepper` has code, which
-hears the taps on it, so this line never reaches the page; take it out
-and match the widget's signal (`Handler::Count(..)`)
+error G5005 line 9: `on:activate` on `count`: widget `Stepper` has no
+signal `activate` — its signals: `changed`; `activate` is an event of a
+node inside it; the widget's file raises a signal from it
+(`on:activate=emit(<signal>)` there), and this line wires that signal
 ```
 
 Fix:
@@ -1396,15 +1420,258 @@ Fix:
 ```kdl
 widget Stepper {
     signal changed
-    Button plus text="+"
+    Row spacing=8 {
+        Button minus text="-", on:activate=emit(changed)
+        Button plus text="+", on:activate=emit(changed)
+    }
 }
 View page {
-    Stepper count
+    Stepper count on:changed=Counted
 }
 ```
 
-Inside another widget with code, the line would reach that widget's
-struct instead, and the message says so.
+## G5006 — `control` is gone
+
+gogo has one word for a part you write once and place many times:
+`widget`. What a widget can do is said by its own lines: a `behavior`
+line turns a finger into its value, `state_builtin` and `state` lines
+give it states, a `keys` line claims keys. Write `widget` where the file
+says `control`; the lines in its body stay as they are.
+
+Wrong:
+
+```kdl error=G5006
+control Switch $value=0, $min=0, $max=1 {
+    behavior toggle by $value in $min..$max
+    Layers {
+        slot track width=48, height=24 { Rectangle color=#333333FF }
+        slot thumb automatic=position by $value in $min..$max { Circle 20x20 }
+    }
+}
+View page { Switch wifi }
+```
+
+Fix:
+
+```kdl
+widget Switch $value=0, $min=0, $max=1 {
+    behavior toggle by $value in $min..$max
+    Layers {
+        slot track width=48, height=24 { Rectangle color=#333333FF }
+        slot thumb automatic=position by $value in $min..$max { Circle 20x20 }
+    }
+}
+View page { Switch wifi }
+```
+
+## G5007 — `emit(<signal>)` in a widget: a signal it does not declare, or a value the event does not carry
+
+Inside a widget, `on:<event>=emit(<signal>)` raises one of the widget's
+signals: the ones its `signal` line declares. Any other name is refused,
+with the list of the signals there are.
+
+A signal that carries a value takes it from the event that raises it:
+
+- A Slider's `change` carries a number, so it can raise an `f64` or
+  `f32` signal.
+- A Check's or a Toggle's `change` carries on or off, so it can raise a
+  `bool` signal.
+- A Button's `activate` carries nothing, so it raises a signal with no
+  value.
+
+A value of any other type (a whole number, a struct of the app) comes
+from the widget's code (`cx.emit`), so the widget needs a `code` line
+for it.
+
+The same holds when a widget passes on a signal of a widget inside it:
+`Stepper stepper on:changed=emit(stepped)` keeps the value's type, so
+`stepped` carries what `changed` carries.
+
+Wrong:
+
+```kdl error=G5007
+widget Volume {
+    signal changed(i32)
+    Slider level min=0, max=10, on:change=emit(changed)
+}
+View page { Volume vol on:changed=VolumeChanged }
+```
+
+Fix:
+
+```kdl
+widget Volume {
+    signal changed(f64)
+    Slider level min=0, max=10, on:change=emit(changed)
+}
+View page { Volume vol on:changed=VolumeChanged }
+```
+
+## G5008 — a handler name in a widget with no `code` line
+
+A widget with no code has no handlers of its own, and its file does not
+know the page that places it. So a node in it raises one of the
+widget's signals (`on:activate=emit(saved)`), and the line that places
+the widget names the page's handler (`Toolbar tools on:saved=Save`). A
+handler name written in the widget's file (`on:activate=Save`) is
+refused: the same widget placed on two pages would call a handler only
+one of them has.
+
+In a widget with a `code` line, `on:activate=Save` names a handler of
+the widget's own code (`ToolbarHandler::Save`), and builds.
+
+Wrong:
+
+```kdl error=G5008
+widget Toolbar {
+    signal saved
+    Row { Button save text="Save", on:activate=Save }
+}
+View page { Toolbar tools on:saved=Save }
+```
+
+Fix:
+
+```kdl
+widget Toolbar {
+    signal saved
+    Row { Button save text="Save", on:activate=emit(saved) }
+}
+View page { Toolbar tools on:saved=Save }
+```
+
+## G5009 — a button, check, slider or text box in a widget that sends nothing (warning)
+
+A Button, Check, Toggle, Slider or Input inside a widget with no `on:`
+line answers the finger and tells no one: the tap goes nowhere. On a
+page, such a node reports under its own name. Inside a widget it does
+not, because the page that places the widget does not know the nodes
+inside it.
+
+Give it an `on:` line. `on:activate=emit(<signal>)` raises a signal of
+the widget; in a widget with code, `on:activate=<Name>` names a handler
+of its code.
+
+```kdl warning=G5009
+widget Toolbar {
+    signal saved
+    Row {
+        Button save text="Save", on:activate=emit(saved)
+        Button undo text="Undo"
+    }
+}
+View page { Toolbar tools on:saved=Save }
+```
+
+## G5010 — the `signals` word is gone
+
+The `signals` word marked the node inside a widget that an instance's
+`on:` line went to. A widget says what it tells the page with its own
+`signal` line now; a node inside raises it with its own `on:` line, and
+the line that places the widget wires it.
+
+Wrong:
+
+```kdl error=G5010
+widget LabeledSlider $label="" {
+    Column spacing=4 {
+        Label text=$label
+        Slider signals min=0, max=100
+    }
+}
+View page { LabeledSlider size label="Size" }
+```
+
+Fix:
+
+```kdl
+widget LabeledSlider $label="" {
+    signal changed(f64)
+    Column spacing=4 {
+        Label text=$label
+        Slider min=0, max=100, on:change=emit(changed)
+    }
+}
+View page { LabeledSlider size label="Size", on:changed=SizeChanged }
+```
+
+## G5011 — the `code` line's rules — one per widget, the struct's full path
+
+A `code` line names the Rust struct that runs a widget's code:
+`code crate::stepper::Stepper`. The build writes each page's routing to
+that struct, so the line has three rules:
+
+- The path is a full path, as the crate reaches the struct
+  (`crate::stepper::Stepper`, not `Stepper`). The routing is written in
+  the build's own file, where the `use` lines of the widget's code do
+  not reach.
+- The line takes the path alone.
+- One `code` line per widget: a widget has one struct.
+
+A hot reload refuses a `code` line that is new, gone, or names another
+struct than the build's. The routing to a widget's code was written
+when the program was built, so that change needs a rebuild.
+
+Wrong:
+
+```kdl error=G5011
+widget Stepper {
+    code Stepper
+    signal changed(i32)
+    Row spacing=8 {
+        Button minus text="-", on:activate=StepDown
+        Button plus text="+", on:activate=StepUp
+    }
+}
+View page { Stepper count on:changed=CountChanged }
+```
+
+Fix:
+
+```kdl
+widget Stepper {
+    code crate::stepper::Stepper
+    signal changed(i32)
+    Row spacing=8 {
+        Button minus text="-", on:activate=StepDown
+        Button plus text="+", on:activate=StepUp
+    }
+}
+View page { Stepper count on:changed=CountChanged }
+```
+
+## G5012 — a `signal` line's types — one type each, a type not Rust's own by its full path
+
+A signal carries at most one value, and its type is written in
+parentheses after its name: `signal changed(i32)`. Two types
+(`moved(f32, f32)`) are refused; put both in one struct of the app.
+
+A type that is not Rust's own (`f64`, `i32`, `bool`, `String` and the
+other number types are) is written by its full path, for the same
+reason as the `code` line's: the build writes the signal enum in its own
+file.
+
+Wrong:
+
+```kdl error=G5012
+widget SizePicker {
+    code crate::size_picker::SizePicker
+    signal size_changed(Size)
+    Row { Button grow text="+", on:activate=Grow }
+}
+View page { SizePicker size on:size_changed=SizeChanged }
+```
+
+Fix:
+
+```kdl
+widget SizePicker {
+    code crate::size_picker::SizePicker
+    signal size_changed(crate::size_picker::Size)
+    Row { Button grow text="+", on:activate=Grow }
+}
+View page { SizePicker size on:size_changed=SizeChanged }
+```
 
 ## G5105 — an automatic slot in a host that measures children
 
@@ -1415,7 +1682,7 @@ in a free parent (Layers).
 Wrong:
 
 ```kdl error=G5105
-control Meter $value=0, $min=0, $max=100 {
+widget Meter $value=0, $min=0, $max=100 {
     Column { slot progress automatic=length by $value in $min..$max { Rectangle color=blue } }
 }
 Meter m 200x8
@@ -1424,7 +1691,7 @@ Meter m 200x8
 Fix:
 
 ```kdl
-control Meter $value=0, $min=0, $max=100 {
+widget Meter $value=0, $min=0, $max=100 {
     Layers { slot progress automatic=length by $value in $min..$max { Rectangle color=blue } }
 }
 Meter m 200x8
@@ -1439,7 +1706,7 @@ width=20`) or the content.
 Wrong:
 
 ```kdl error=G5106
-control Dot $value=0, $min=0, $max=100 {
+widget Dot $value=0, $min=0, $max=100 {
     Layers {
         slot track width=fill, height=8 {
             slot thumb automatic=position by $value in $min..$max { Rectangle width=fill, color=white }
@@ -1456,6 +1723,11 @@ The driver set is closed (`position`, `length`, `presence`, `arc`,
 `automatic=arc(from=-135, sweep=270)`); `by` couples it to a value or
 state and `in a..b` gives the value's range — each form's message names
 what is missing or extra.
+
+Something must move the slot, so `automatic=` needs a widget that holds
+a value or has states: `$value` on the `widget` line for the value
+kinds (`widget Gauge $value=0, $min=0, $max=1`), a `state` or
+`state_builtin` line for `presence`.
 
 ## G6001 — undefined `$ref`
 
@@ -1517,7 +1789,7 @@ View menuPage {
 
 ## G7011 — unknown node type
 
-No kind, widget or control wears this word. The message suggests the
+No kind or widget wears this word. The message suggests the
 nearest. A box the program's code draws is a `Surface`.
 
 ## G7012 — `View` is the screen root only
@@ -1687,7 +1959,7 @@ Popup menu side=top {
 }
 ```
 
-Fix: write it inside the control that opens it.
+Fix: write it inside the node that opens it.
 
 ```kdl
 View page {

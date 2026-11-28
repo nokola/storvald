@@ -6,6 +6,6 @@ uses "tag_strip.gogo"
 View tagsPage background=$back, padding=16 {
     Column spacing=10 {
         Label tagsTitle text="Tags", font_size=24, font_color=$ink
-        TagStrip strip
+        TagStrip strip on:tag_tapped=TagTapped
     }
 }

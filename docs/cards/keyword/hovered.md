@@ -1,4 +1,4 @@
-Holds while the mouse is OVER the control — desktop-only feedback: touch
+Holds while the mouse is OVER the node — desktop-only feedback: touch
 has no hover, so never hide functionality behind it; treat it as polish on
 top of a look that works without it.
 

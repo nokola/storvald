@@ -1,4 +1,4 @@
-# Automatic slots: restyle any part of a control without breaking it
+# Automatic slots: restyle any part of a widget without breaking it
 
 A slider is made of pieces:
 
@@ -12,7 +12,7 @@ In gogo, each piece is written with the `slot` keyword, and slots are the parts 
 style Chunky for=Fader, slot.thumb.width=32, slot.thumb.height=32
 ```
 
-(`Fader` is the control built just below.)
+(`Fader` is the widget built just below.)
 
 Size, background, corners — a style can set all of that. But there is one thing about the thumb no style may set: where it sits on the track.
 
@@ -24,14 +24,14 @@ Now imagine a style could write it. Someone ships a theme with `slot.thumb.halig
 
 Same with the progress part: its width *is* the value. Let a style set it, and you have a picture of a slider instead of a slider.
 
-So a control needs a way to say, for each part: styles can change anything about this part except this one thing — gogo will automatically update that one, from the control's value.
+So a widget needs a way to say, for each part: styles can change anything about this part except this one thing — gogo will automatically update that one, from the widget's value.
 
-## `automatic=` marks the property the control drives
+## `automatic=` marks the property the widget's value drives
 
-Here is a slider built from scratch — call it Fader. In the `control` declaration, the coupling goes on the slot line, fully spelled:
+Here is a slider built from scratch — call it Fader. In the widget's declaration, the coupling goes on the slot line, fully spelled:
 
 ```
-control Fader $value=0, $min=0, $max=100 {
+widget Fader $value=0, $min=0, $max=100 {
     behavior slider by $value in $min..$max
     state_builtin held
     transition duration=0.12, easing=cubic_out
@@ -52,7 +52,7 @@ Each coupling line reads complete: the kind after `automatic=` says what the par
 
 That line does two things for you.
 
-First, gogo now updates those parts by itself. Value at zero: the progress part has no width, the thumb sits at the start. Value at max: progress covers the track, thumb at the end. Drag with your finger and they follow instantly; set the value from code and they glide over smoothly, through the control's `transition` rule. You never write that movement code — `automatic=` is the movement code.
+First, gogo now updates those parts by itself. Value at zero: the progress part has no width, the thumb sits at the start. Value at max: progress covers the track, thumb at the end. Drag with your finger and they follow instantly; set the value from code and they glide over smoothly, through the widget's `transition` rule. You never write that movement code — `automatic=` is the movement code.
 
 Second, if a style sets one of those properties anyway, it doesn't build:
 
@@ -64,10 +64,10 @@ The theme author from before finds out the moment they build, with a message poi
 
 ## Build one: a progress bar
 
-A progress bar is the simplest control with an automatic slot — a track, and a progress part that grows with the value:
+A progress bar is the simplest widget with an automatic slot — a track, and a progress part that grows with the value:
 
 ```
-control Progress $value=0, $min=0, $max=100 {
+widget Progress $value=0, $min=0, $max=100 {
     transition duration=0.12, easing=cubic_out
     Layers {
         slot track width=fill, height=8, background=#33333366 {
@@ -80,7 +80,7 @@ control Progress $value=0, $min=0, $max=100 {
 Progress dl 200x8, value=30
 ```
 
-A progress bar takes no input, so it has no `behavior` line. And nowhere is there a "when the value changes, set the width" function — `automatic=length` is that code. Set the value from code (`Runtime::set_value`) and the fill glides over through the `transition` rule.
+A progress bar takes no input, so it has no `behavior` line. Its `$value` is still a live value: the page's code moves it (`Runtime::set_value`), and the fill glides over through the `transition` rule. And nowhere is there a "when the value changes, set the width" function — `automatic=length` is that code.
 
 Now style it. Everything except what the value drives is open:
 
@@ -109,7 +109,7 @@ Gogo caught it before it could break a single progress bar. That's the whole sys
 
 ## Why it says `length`, not `width`
 
-A kind names what the value *does* to the part, not a property. On a horizontal control, "grows with the value" means width; on a vertical one it would mean height. Because the declaration says `length`, one style serves both orientations without mentioning either — today's controls run horizontal, and the vocabulary is already right for vertical when it arrives. Same for `position`: it claims the whole "where it sits" family (alignment, margins) along the travel axis, not one property name.
+A kind names what the value *does* to the part, not a property. On a horizontal widget, "grows with the value" means width; on a vertical one it would mean height. Because the declaration says `length`, one style serves both orientations without mentioning either — today's widgets run horizontal, and the vocabulary is already right for vertical when it arrives. Same for `position`: it claims the whole "where it sits" family (alignment, margins) along the travel axis, not one property name.
 
 ## The five kinds, and the forms at a glance
 
@@ -128,7 +128,7 @@ Two grammar rules cover all five: parens after the kind carry the kind's own con
 - **`position`** — the part slides along with the value. That's the slider thumb.
   *Takes over:* placement along the travel axis (`halign`). Size stays yours — a bigger thumb is a style choice.
 - **`presence by selected`** — the part only exists while the named state is on. That's the checkmark in a checkbox: there when `selected`, gone when not. And the mark still plays its `on:show` and `on:hide` anims, so it can fade or pop instead of blinking.
-  *Takes over:* whether the part exists at all (`visibility`) — showing and hiding it is the control's job.
+  *Takes over:* whether the part exists at all (`visibility`) — showing and hiding it is the widget's job.
 - **`arc(from=…, sweep=…)`** — a pie-slice-shaped window opens wider as the value grows. This one's for round progress: you put a full ring inside the slot, and the window reveals more and more of it.
   *Takes over:* the window itself (`from`, `sweep`). The ring inside is fully yours (it's content — fill it).
 - **`angle(from=…, sweep=…)`** — the part moves around a circle's edge with the value. That's the little dot on a volume knob.
@@ -136,14 +136,14 @@ Two grammar rules cover all five: parens after the kind carry the kind's own con
 
 ## Loops are animations, not automatic
 
-There is no kind for a spinner going round or a caret blinking, on purpose. The rule that decides: **if the geometry displays data, it's `automatic=`; if it's presentational motion, it's an animation.** A spinner and a caret display nothing — no value you could read or drag — so they use the anim channel, which already loops: `anim spin repeat=forever { self.rotate …, duration=1.2 }` for the spinner, an opacity loop for the caret. An indeterminate progress bar is the same call: "still working" is a state, not an amount — a `when` shows the marquee part and a `repeat=forever` anim moves it. And when something loops *and* means something — a clock face's second hand — the meaning is a value, so it's data again: a Clock control with `$value=0, $min=0, $max=60` and `automatic=angle(from=0, sweep=360) by $value in $min..$max`, with your code writing the seconds into `value` on a timer.
+There is no kind for a spinner going round or a caret blinking, on purpose. The rule that decides: **if the geometry displays data, it's `automatic=`; if it's presentational motion, it's an animation.** A spinner and a caret display nothing — no value you could read or drag — so they use the anim channel, which already loops: `anim spin repeat=forever { self.rotate …, duration=1.2 }` for the spinner, an opacity loop for the caret. An indeterminate progress bar is the same call: "still working" is a state, not an amount — a `when` shows the marquee part and a `repeat=forever` anim moves it. And when something loops *and* means something — a clock face's second hand — the meaning is a value, so it's data again: a Clock widget with `$value=0, $min=0, $max=60` and `automatic=angle(from=0, sweep=360) by $value in $min..$max`, with your code writing the seconds into `value` on a timer.
 
 ## One more: a knob, to see `arc` and `angle`
 
 The round ones are more fun. A volume knob is a circle with a progress arc and a dot that moves around the rim:
 
 ```
-control Knob $value=0, $min=0, $max=1, min_size=48x48 {
+widget Knob $value=0, $min=0, $max=1, min_size=48x48 {
     transition duration=0.15, easing=cubic_out
     Layers {
         Circle color=#333333FF
@@ -180,20 +180,20 @@ You might want a sixth kind — some custom formula from value to property. Gogo
 ui/knob.gogo:4: error G5107: unknown automatic kind 'sparkle' — the set is closed: length, position, presence, arc, angle
 ```
 
-Because the list is fixed, gogo knows exactly which properties each kind owns, so when it reads a style it can say for certain: "this line touches a property the control drives — error, here's the line." If controls could claim any property through any formula, gogo couldn't tell what's claimed and what's free. Style mistakes would stop being build errors and become weird behavior you debug at runtime — and to know what's safe to style, you'd have to read the control's internals. If a new kind ever earns its place, that's a deliberate language change, made when a real consumer shows up to pin its design.
+Because the list is fixed, gogo knows exactly which properties each kind owns, so when it reads a style it can say for certain: "this line touches a property the widget's value drives — error, here's the line." If widgets could claim any property through any formula, gogo couldn't tell what's claimed and what's free. Style mistakes would stop being build errors and become weird behavior you debug at runtime — and to know what's safe to style, you'd have to read the widget's insides. If a new kind ever earns its place, that's a deliberate language change, made when a real consumer shows up to pin its design.
 
-## `automatic=` lives in control declarations only
+## `automatic=` needs a widget with a value or states
 
-A plain widget has no value, so there is nothing for the part to follow:
+A widget with no `$value` and no states has nothing for the part to follow:
 
 ```text
-ui/card.gogo:2: error G5107: `automatic=` is automatic geometry — it needs a `control` (a value to drive it); widgets have no value
+ui/card.gogo:2: error G5107: `automatic=` is automatic geometry — it needs the widget's value or its states to drive it: declare `$value` on the widget (`widget Gauge $value=0, $min=0, $max=1`), or a `state` line for `automatic=presence`
 ```
 
 ## Recap
 
-- Controls are built from `slot`s; styles restyle the regions (placement + the box family) and use sites fill the content.
-- A slot line can mark one aspect `automatic=` — gogo updates it from the driver, and a style that touches it gets error G3002 at build. That's how any style stays safe on any control.
+- Widgets are built from `slot`s; styles restyle the regions (placement + the box family) and use sites fill the content.
+- A slot line can mark one aspect `automatic=` — gogo updates it from the driver, and a style that touches it gets error G3002 at build. That's how any style stays safe on any widget.
 - Every coupling is fully spelled: the kind (config in its parens), `by` the driver, `in` the range — `automatic=length by $value in $min..$max`. The line reads complete with nothing remembered from a manual.
 - The kinds (`length`, `position`, `presence`, `arc`, `angle`) name what the value does, not a property — so one declaration serves both orientations. Loops that display no data are animations, not automatic.
 - You get movement, dragging, and gliding for free. `automatic=` is the behavior; you just declare it.

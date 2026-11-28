@@ -312,23 +312,26 @@ fn widget_instance_alignment_merges_over_the_body() {
 }
 
 /// `_placement_tests` 1628-1639 (`place.style-ok`): the Godot fixture's
-/// widget body line `Button signals text=$label` builds — the `signals`
-/// flag needs no comma before the next `key=`.
+/// widget body line `Button signals text=$label` is refused: the
+/// `signals` word is gone (G5010), and it is read with no comma before the
+/// next `key=`, so the refusal names the word and nothing else.
 #[test]
-fn signals_flag_needs_no_comma_before_a_key() {
+fn the_signals_word_is_refused_with_no_comma_before_a_key() {
     let src = "widget RowBtn $label=\"\" {\n Button signals text=$label\n}\nView v { RowBtn a label=\"x\" }";
-    assert!(!refused(src), "{}", messages(src));
+    assert!(refused(src), "{}", messages(src));
+    let diags = compile(src, &|_| None).diags;
+    let errors: Vec<&str> = diags.iter().filter(|d| d.severity == gogo_ui::Severity::Error).map(|d| d.code.as_str()).collect();
+    assert_eq!(errors, ["G5010"], "{}", messages(src));
 }
 
 /// `_placement_tests` 1640-1644 (`place.style-fill`, `place.node-
 /// overrides-style`, `place.fill-n-overrides`): a style carries placement
 /// onto a widget instance (`.Grow` → `width=fill`), the node's own word
 /// overrides the style (`width=hug`), and `width=fill(3)` on a styled
-/// Button keeps its weight. The body line is written `signals, text=`
-/// (the comma Rust's parser wants, see the test above).
+/// Button keeps its weight.
 #[test]
 fn styles_carry_placement_and_the_node_overrides() {
-    let b = build("style Grow width=fill\nwidget RowBtn $label=\"\" {\n Button signals, text=$label\n}\nView v {\n Column col {\n  RowBtn a .Grow\n  RowBtn b .Grow width=hug\n  Button c .Grow width=fill(3)\n }\n}\n", 400.0, 400.0);
+    let b = build("style Grow width=fill\nwidget RowBtn $label=\"\" {\n signal tapped\n Button text=$label, on:activate=emit(tapped)\n}\nView v {\n Column col {\n  RowBtn a .Grow\n  RowBtn b .Grow width=hug\n  Button c .Grow width=fill(3)\n }\n}\n", 400.0, 400.0);
     assert_eq!(b.placement("a").width, Len::Fill(1.0));
     assert_eq!(b.placement("b").width, Len::Hug(0.0));
     assert_eq!(b.placement("c").width, Len::Fill(3.0));

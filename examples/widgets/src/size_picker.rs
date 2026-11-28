@@ -3,14 +3,14 @@
 
 use turbodot::gogo::{Page, Runtime, Widget, WidgetCx, WidgetEvent};
 
-use crate::stepper::StepperSignal;
-use crate::ui::{SizePickerInside, SizePickerNames, SizePickerWidgets};
+use crate::ui::{SizePickerHandler, SizePickerNames, SizePickerSignal, SizePickerWidgets};
 
-/// What a SizePicker tells the page that places it.
+/// A width and a height: what a SizePicker tells the page that places it
+/// (`signal size_changed(crate::size_picker::Size)`).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum SizePickerSignal {
-    /// The user stepped the width or the height.
-    SizeChanged { width: i32, height: i32 },
+pub struct Size {
+    pub width: i32,
+    pub height: i32,
 }
 
 /// One placed SizePicker.
@@ -22,14 +22,12 @@ pub struct SizePicker {
 
 impl SizePicker {
     /// The width and the height as the Steppers show them.
-    pub fn size(&self) -> (i32, i32) {
-        (self.widgets.width_stepper.value(), self.widgets.height_stepper.value())
+    pub fn size(&self) -> Size {
+        Size { width: self.widgets.width_stepper.value(), height: self.widgets.height_stepper.value() }
     }
 }
 
 impl Widget for SizePicker {
-    type Signal = SizePickerSignal;
-
     fn new(names: &SizePickerNames) -> SizePicker {
         SizePicker { widgets: SizePickerWidgets::new(names) }
     }
@@ -40,14 +38,11 @@ impl Widget for SizePicker {
         self.widgets.height_stepper.set_value(page, rt, 1);
     }
 
-    fn handle(&mut self, cx: &mut WidgetCx<'_, SizePickerSignal>, event: WidgetEvent<'_, SizePickerInside>) {
-        match event {
-            WidgetEvent::Inside(SizePickerInside::WidthStepper(StepperSignal::Changed(_)) | SizePickerInside::HeightStepper(StepperSignal::Changed(_))) => {
-                let (width, height) = self.size();
-                cx.emit(SizePickerSignal::SizeChanged { width, height });
-            }
-            // The label "Size" takes no touch.
-            WidgetEvent::Own(_) => {}
+    /// Either Stepper changed (its placement wires `changed` here): the
+    /// page hears the whole size.
+    fn handle(&mut self, cx: &mut WidgetCx<'_, SizePickerSignal>, event: WidgetEvent<SizePickerHandler>) {
+        match event.handler {
+            SizePickerHandler::WidthChanged(_) | SizePickerHandler::HeightChanged(_) => cx.emit(SizePickerSignal::SizeChanged(self.size())),
         }
     }
 }

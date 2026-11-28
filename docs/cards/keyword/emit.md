@@ -1,13 +1,31 @@
-`on:<event>=emit(Name)` reports the event to the host program under the
-name you chose instead of the node's own: one name can then stand for
-"save was asked for" whichever control asked. The event still carries its
-kind and value.
+Inside a widget, `on:<event>=emit(<signal>)` raises one of the widget's
+signals (its `signal` line declares them). The line that places the
+widget wires the signal: to the page's handler (`on:saved=Save`), or on
+to a signal of the widget around it (`on:saved=emit(saved)`).
 
 ```
-Row spacing=8 {
-    Button saveButton text="Save", min_width=88, min_height=36,
-        on:activate=emit(SaveRequested)
-    Button undoButton text="Undo", min_width=88, min_height=36
-    // undoButton's tap names the handler `undoButton`
+widget Toolbar {
+    signal saved
+    Row spacing=8 {
+        Button save text="Save", min_width=88, min_height=36,
+            on:activate=emit(saved)
+    }
 }
+widget Editor {
+    signal saved
+    Column {
+        Toolbar tools on:saved=emit(saved)   // passed on as the Editor's own
+        Label text="Draft"
+    }
+}
+
+Editor editor on:saved=Save
 ```
+
+`emit` takes the signal's name alone. A signal with a value takes it
+from the event (the `signal` card says which). In a widget with a `code`
+line, a node's `emit` goes straight out to the placement, past the code;
+the code's handlers are the lines that name one (`on:activate=StepUp`).
+
+On a page there is no widget around a node: write the handler's name,
+`on:activate=Save`.

@@ -9,8 +9,8 @@ participles (`held`, `selected`), events are bare verbs (`activate`,
 
 | state | meaning | provided by |
 |---|---|---|
-| `hovered` | the pointer is over the control; a press CAPTURES it (slipping off mid-press keeps the look until release) | universal, dormant |
-| `held` | input is down on this control; IS the drag state on Slider and Toggle | press surfaces only: Button family, `ListItem` row, Slider, `state_builtin held` controls |
+| `hovered` | the pointer is over the node; a press CAPTURES it (slipping off mid-press keeps the look until release) | universal, dormant |
+| `held` | input is down on this node; IS the drag state on Slider and Toggle | press surfaces only: Button family, `ListItem` row, Slider, `state_builtin held` widgets |
 | `focused` | VISIBLE focus — the indicator is warranted (key-driven; a text field always indicates) | universal, dormant |
 | `focus_within` | the focus is on this node or any descendant | universal, dormant |
 | `selected` | "this one is chosen" — persists until the next flip | toggle-mode Button, Radio, Check, Toggle, List row root |
@@ -23,20 +23,20 @@ Priority when several hold (higher wins per property): arrangements <
 
 | event | fires | payload |
 |---|---|---|
-| `activate` | the control's own trigger gesture completed — a Button's tap or Enter/Space, a List row's tap | — (List: the event's node is the row; `Runtime::item_key` gives its key) |
-| `press` / `release` | a finger landed on a press surface or a Slider, and that gesture ended (exactly one `release` per `press`) | — |
+| `activate` | the node's own trigger gesture completed — a Button's tap or Enter/Space, a List row's tap | — (List: the event's node is the row; `Runtime::item_key` gives its key) |
+| `press` / `release` | a finger landed on a press surface, a Slider or the root of a widget with a `behavior` line, and that gesture ended (exactly one `release` per `press`, a cancelled drag included; on a behavior root it comes after the `change`) | — |
 | `change` | the COMMITTED value is now different — once per genuine transition a tap, a drag or a key makes; a write from code reports nothing | the new value |
 | `edit` | a live, uncommitted value moved — per drag tick, per keystroke that changes the text | the live value |
 | `show` / `hide` | visibility choreography — takes `play(anim)` | — |
 | `uncover` | the host says the page shows again after the page that covered it left — takes `play(anim)` | — |
 | `pointer` | a press on a box the program's code handles itself, every sample from landing to lift (needs `interactive=true`). One finger at a time | the sample: phase, place inside the box, place in the window, move since the last sample, finger, tool, buttons, pressure, a pen's lean, time, keys held |
-| `pointer_multi` | the same, for every finger that touches the box, each with a press of its own (a pinch). Two fingers down on the box or on nodes inside it are both the box's: a control inside lets go of its finger. A node writes `pointer` or `pointer_multi`, never both | the same sample; its finger's id says which finger, `started_on_descendant` whether it started on a node inside |
+| `pointer_multi` | the same, for every finger that touches the box, each with a press of its own (a pinch). Two fingers down on the box or on nodes inside it are both the box's: a Button or Slider inside lets go of its finger. A node writes `pointer` or `pointer_multi`, never both | the same sample; its finger's id says which finger, `started_on_descendant` whether it started on a node inside |
 | `hover` | a pointer over such a box with nothing pressed, and once more when it is gone (needs `interactive=true`) | the same sample, and whether the pointer is over the box or left it |
 | `wheel` | the mouse wheel turned over such a box (needs `interactive=true`) | place inside the box, notches, keys held |
 
-**Value-bearing controls**
+**Value-bearing kinds**
 
-| control | value state (`when`) | live (`on:`) | commit (`on:`) | notes |
+| kind | value state (`when`) | live (`on:`) | commit (`on:`) | notes |
 |---|---|---|---|---|
 | `Check` | `selected` | — | `change` | `bool`; every flip commits |
 | `Toggle` | `selected` (flips live mid-drag) | — | `change` | `bool`; on settle, only if the side differs from before the gesture |
@@ -46,11 +46,14 @@ Priority when several hold (higher wins per property): arrangements <
 | `List` | `selected` on the row's `ListItem` root | — | `change` | read the keys with `Runtime::selected_keys`; `activate` fires on every row tap |
 
 Values on an `on:` key: a handler name (`on:activate=SaveBrush`), or a
-call — `play(anim)`, `go(pose)`, `toggle(pose)`, `emit(Name)`; `on:show`,
-`on:hide` and `on:uncover` take `play(anim)` only (G0084).
-A named node needs no `on:` line to be heard: the handler an event names
-is then the node's own name (`saveButton`, `brushSize`). Any word after
-`on:` that is not one of the events above is build error G0049.
+call — `play(anim)`, `go(pose)`, `toggle(pose)`, and inside a widget
+`emit(<signal>)`; `on:show`, `on:hide` and `on:uncover` take
+`play(anim)` only (G0084). On a page, a named node needs no `on:` line
+to be heard: the handler an event names is then the node's own name
+(`saveButton`, `brushSize`). Inside a widget, only a node's `on:` line
+is heard. Any word after `on:` that is not one of the events above is
+build error G0049; on the line that places a widget, `on:` names one of
+the widget's signals instead (G5005).
 
 ```
 Column spacing=8 {

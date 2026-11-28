@@ -1,12 +1,13 @@
 // A whole number with a minus and a plus button: a widget with code
-// (`src/stepper.rs`). It tells the page that places it when the user
-// stepped the number.
+// (`src/stepper.rs`). Its buttons name its code's handlers; its code steps
+// the number and tells the line that places it.
 widget Stepper {
-    signal changed
+    code crate::stepper::Stepper
+    signal changed(i32)
     Row spacing=8 {
-        Button minus text="-", width=40, height=40
+        Button minus text="-", width=40, height=40, on:activate=StepDown
         // Empty until the code loads: it writes the number.
         Label value text="", width=60, horizontal_alignment=center
-        Button plus text="+", width=40, height=40
+        Button plus text="+", width=40, height=40, on:activate=StepUp
     }
 }

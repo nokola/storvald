@@ -39,6 +39,11 @@ pub fn handler_name<'a>(page: &'a Page, ev: &Event) -> Option<&'a str> {
             let mut n: NodeId = ev.node;
             loop {
                 let node = &page.nodes[n.index()];
+                // A widget's root carries the placement's name: the walk
+                // never reports under it.
+                if node.widget != NO_STR {
+                    return None;
+                }
                 if node.name != NO_STR && !page.str(node.name).contains('/') {
                     return Some(page.str(node.name));
                 }
@@ -52,11 +57,11 @@ pub fn handler_name<'a>(page: &'a Page, ev: &Event) -> Option<&'a str> {
 }
 ```
 
-- `on:activate=HandleOk` and `on:activate=emit(HandleOk)` both name
-  `HandleOk`.
+- `on:activate=HandleOk` names `HandleOk`.
 - With no `on:` line for the event, the name is the node's own
-  (`okButton`); a node inside a widget answers with the name of the
-  instance around it.
+  (`okButton`). A node inside a widget names nothing: the page hears a
+  widget through the signals the line that places it wires
+  (`on:saved=Save`, below).
 - `go(...)` and `play(...)` actions are carried out by gogo itself and name
   no handler.
 
@@ -67,7 +72,7 @@ stops compiling:
 
 ```rust partial
 // Generated for menu.gogo, which holds `Button startButton` and
-// `on:activate=emit(QuitPressed)`:
+// `on:activate=QuitPressed`:
 //     pub enum Handler { QuitPressed, StartButton }
 use ui::menu::Handler;
 
@@ -84,27 +89,28 @@ for ev in events {
 (The tests do not compile this last example: it needs the code a build
 generates.)
 
-A widget with buttons inside is heard the same way. Here `Prompt ask`
-puts two buttons on the page:
+A widget with buttons inside tells the page through its signals. Here
+`Prompt ask` puts two buttons on the page, and each raises a signal of
+the Prompt:
 
 ```kdl
 widget Prompt {
+    signal kept, dropped
     Column {
-        Button keep text="Keep"
-        Button drop text="Drop"
+        Button keep text="Keep", on:activate=emit(kept)
+        Button drop text="Drop", on:activate=emit(dropped)
     }
 }
 
-Prompt ask
+Prompt ask on:kept=KeepChanges, on:dropped=DropChanges
 ```
 
-A tap on either button is reported under `ask`, the name of the instance.
-The build writes `Handler::Ask`, and the event's node says which button it
-was:
+The line that places the Prompt names the page's handlers, and the build
+writes `Handler::KeepChanges` and `Handler::DropChanges`:
 
 ```rust partial
-(Handler::Ask, EventKind::Activate) if ev.node == NAMES.ask.keep => keep_changes(),
-(Handler::Ask, EventKind::Activate) if ev.node == NAMES.ask.drop => drop_changes(),
+(Handler::KeepChanges, EventKind::Activate) => keep_changes(),
+(Handler::DropChanges, EventKind::Activate) => drop_changes(),
 ```
 
 (Not compiled by the tests either, for the same reason.)
@@ -520,24 +526,30 @@ reference it inside the body:
 
 ```kdl
 widget LabeledSlider $label="", $min=0, $max=100, $value=0 {
+    signal changed(f64)
     Column spacing=4 {
         Label text=$label
-        Slider signals min=$min, max=$max, value=$value
+        Slider min=$min, max=$max, value=$value, on:change=emit(changed)
     }
 }
 ```
 
-Instantiate it like a built-in:
+Instantiate it like a built-in, and name the page's handler for its
+signal:
 
 ```kdl partial
-LabeledSlider sizeSlider     label="Size", min=1, max=300, value=80
-LabeledSlider hardnessSlider label="Hardness", value=30
+LabeledSlider sizeSlider     label="Size", min=1, max=300, value=80,
+    on:changed=SizeChanged
+LabeledSlider hardnessSlider label="Hardness", value=30,
+    on:changed=HardnessChanged
 ```
 
-`signals` marks which inner node's events the instance reports. A drag on
-`sizeSlider` arrives as `Edit` events while the finger moves and one
-`Change` when it lifts, each carrying the value, and the handler they name
-is `sizeSlider`.
+`signal changed(f64)` is what the widget tells the page, and the Slider
+inside raises it when the finger lifts (`on:change=emit(changed)`). A
+drag on `sizeSlider` reaches the page once, as
+`Handler::SizeChanged(80.0)`, carrying the value. To hear the value while
+the finger moves too, raise a second signal from `edit`:
+`signal changed(f64), changing(f64)` and `on:edit=emit(changing)`.
 
 ---
 
@@ -733,22 +745,24 @@ The data is handed over exactly as before (`set_items`). Then, with
 
 ---
 
-## How do I build a control (slider, knob)?
+## How do I build a slider or a knob of my own?
 
-When input must become a VALUE, declare a `control`: a widget plus an
-input behavior (`behavior`), declared states/signals, and slots the value
-drives. For a slider-shaped control the stock behavior does it all:
+When input must become a VALUE, give a widget a `behavior` line: the
+behavior turns the finger into `$value`, and slots the value drives show
+it. For a slider shape the stock behavior does it all:
 
 ```kdl
-control Fader $value=0, $min=0, $max=100, $step=0 {
+widget Fader $value=0, $min=0, $max=100, $step=0 {
     behavior slider by $value in $min..$max, step=$step   // the stock slider behavior
     // `held` IS the drag state — the runtime's gesture tracking maintains
     // it (D181); a behavior never writes a state
     state_builtin hovered, focused, disabled, held
-    signal drag_started, drag_ended             // raised at the drag's edges
+    signal value_changed(f64), drag_started, drag_ended
     transition duration=0.12, easing=cubic_out  // an unstyled Fader still glides
 
-    Layers {
+    // The behavior's events are the root's: they raise the signals.
+    Layers on:change=emit(value_changed), on:press=emit(drag_started),
+        on:release=emit(drag_ended) {
         slot track width=fill, height=24, background=$chrome {
             slot progress automatic=length by $value in $min..$max { Rectangle color=$accent }
         }
@@ -758,10 +772,19 @@ control Fader $value=0, $min=0, $max=100, $step=0 {
 }
 
 Column width=fill, spacing=10 {
-    Fader gain value=25, width=fill   // drag_started reaches code as a Signal event
-    Fader vol  value=50, width=fill { when held opacity=0.85 }
+    Fader gain value=25, width=fill, on:value_changed=GainChanged,
+        on:drag_started=GainGrabbed, on:drag_ended=GainLetGo
+    Fader vol  value=50, width=fill, on:value_changed=VolumeChanged {
+        when held opacity=0.85
+    }
 }
 ```
+
+The page hears a Fader through the signals its line wires:
+`Handler::GainChanged(f64)` once per release that changed the value,
+`GainGrabbed` as a drag begins, and `GainLetGo` after it ends, a
+cancelled drag included. A signal no line wires (the second Fader's drag
+ends) goes nowhere.
 
 Every automatic coupling is fully spelled — the kind (config in its
 parens for the radial kinds), the driver after `by`, the range after
@@ -781,9 +804,9 @@ the other end, a drag settles nearest, Enter/Space flip.
 
 A shape neither fits (a knob, a vertical fader) is a behavior of your own:
 a Rust type implementing `gogo_ui::Behavior` that only ever sees values —
-the value triad and the slots as control-local rects — and writes only
-the value. The runtime keeps everything else (`held`, `edit`/`change`,
-the drag edges, restore on cancel, the glide):
+the value triad and the slots as widget-local rects — and writes only
+the value. The runtime keeps everything else (`held`, `press`/`release`,
+`edit`/`change`, restore on cancel, the glide):
 
 ```rust
 /// A vertical fader: the value follows y over the track, bottom = min.
@@ -834,7 +857,7 @@ Two registrations, then the file names it:
 ```
 
 ```kdl partial
-control Vol $value=5, $min=0, $max=10, $step=0 {
+widget Vol $value=5, $min=0, $max=10, $step=0 {
     behavior vfader by $value in $min..$max, key_unit=10%
     state_builtin focused, held
     keys home_end                     // the behavior leaves Home/End: yours to claim
@@ -856,9 +879,9 @@ width (`width=20`), not `width=fill`.
 
 ---
 
-## How do I restyle a control's parts (slots)?
+## How do I restyle a widget's parts (slots)?
 
-Point a style at the control with `for=` (always the first property) — slot
+Point a style at the widget with `for=` (always the first property) — slot
 paths and state names are then checked as you type:
 
 ```kdl partial
@@ -873,14 +896,14 @@ Fader gain slot.track.corner_radius=3, value=25   // one-off: no style needed
 
 - Typos die at the declaration: `slot.thmb` lists the real slots,
   `when hovred` lists the real states, and a driven property
-  (`slot.thumb.halign`) errors — the control moves it, you style its look.
+  (`slot.thumb.halign`) errors — the value moves it, you style its look.
 - Slot responses in `when` take the motion words (`scale`, `translate.x`,
   `rotate`), `opacity`, `background` and `border_color`. The rest of the box
   family (`corner_radius`, `border_thickness`) is the region's base look: it
   goes on the style line, and in a `when` it is an error (G3002).
 - A plain style (no `for=`) may respond to `held` too — it's checked
   where you apply it, and works on any press surface (buttons, `ListItem`
-  rows, sliders, controls declaring `state_builtin held`).
+  rows, sliders, widgets declaring `state_builtin held`).
 
 ---
 
@@ -912,8 +935,8 @@ Slider plain value=1
 ```
 
 A slider that needs more (its own thumb, a label that follows the value,
-another shape) is a `control` with `behavior slider`: see "How do I build
-a control (slider, knob)?". Its slots are yours to draw and to restyle.
+another shape) is a widget with `behavior slider`: see "How do I build a
+slider or a knob of my own?". Its slots are yours to draw and to restyle.
 
 ---
 
@@ -1095,6 +1118,7 @@ the caption "shakes" on press:
 
 ```kdl
 widget FxButton $icon="", $text="" {
+    signal pressed
 
     anim pressFx {
         icon.scale {
@@ -1118,7 +1142,7 @@ widget FxButton $icon="", $text="" {
         when held background=$accent
     }
 
-    Button signals .Root {
+    Button .Root on:activate=emit(pressed) {
         Row spacing=6 {
             Image icon source=$icon
             Label caption text=$text
@@ -1130,8 +1154,8 @@ widget FxButton $icon="", $text="" {
 Every instance gets the behavior:
 
 ```kdl partial
-FxButton paintButton icon="res://icons/brush.png", text="Paint"
-FxButton undoButton  icon="res://icons/undo.png",  text="Undo"
+FxButton paintButton icon="res://icons/brush.png", text="Paint", on:pressed=Paint
+FxButton undoButton  icon="res://icons/undo.png",  text="Undo",  on:pressed=Undo
 ```
 
 Notes:
@@ -1340,24 +1364,25 @@ drawn, pivot and all.
 
 ---
 
-## How do I give my control arrow keys?
+## How do I give my widget arrow keys?
 
-Declare the claim in the contract — a
-list line like `state_builtin`:
+Declare the claim on the widget — a list line like `state_builtin`:
 
 ```kdl
-control Stepper $value=0, $min=0, $max=10 {
+widget Stepper $value=0, $min=0, $max=10 {
+    code crate::stepper::Stepper
     state_builtin focused, disabled
     keys arrows, home_end          // claimable: arrows, home_end, enter, space
-    Row { Label text=$value }
+    Row on:key=Stepped { Label text=$value }
 }
 ```
 
-With focus on a `Stepper`, arrows and Home/End arrive at your code-behind
-as `Key` events on the instance root — step `$value` there — and never
-move focus. Unclaimed keys traverse as always, and Tab ALWAYS leaves (the
-way off a control, never claimable). The file says which keys the control
-eats.
+With focus on a `Stepper`, arrows and Home/End arrive at the widget's
+root as `key` events, and `on:key=Stepped` hands them to its code
+(`StepperHandler::Stepped`, the key in `event.kind`): step `$value` there
+(`Runtime::set_value`). They never move focus. Unclaimed keys traverse as
+always, and Tab ALWAYS leaves (the way off a widget, never claimable).
+The file says which keys the widget takes.
 
 ---
 
@@ -1383,7 +1408,7 @@ Built-in states: `held`, `hovered`, `focused`, `focus_within`, `disabled`,
 each of them; on a node that takes no input it is a styling flag (the greyed
 Label beside its greyed Slider). `focused` holds only on a node the keyboard
 can reach (the Button family, a `ListItem` row, a Slider, an `Input`, a
-control declaring `state_builtin focused`), `hovered` on the input-taking
+widget declaring `state_builtin focused`), `hovered` on the input-taking
 node under the mouse and on every node that contains it. `held` needs a
 press surface (a
 button, a `ListItem` row, a slider); `selected` needs a provider (a
@@ -1928,13 +1953,14 @@ impl Fingers {
 }
 ```
 
-- One finger on a control inside the box (a Button on the ground) is the
-  control's. Once a second finger comes down on the box or inside it,
+- One finger on a Button or Slider inside the box (a Button on the
+  ground) is that node's. Once a second finger comes down on the box or
+  inside it,
   both are the box's: the Button lets go with no tap, and the box gets a
   `Down` for its finger at the place it is now, with the sample's
   `started_on_descendant` true. A photo with handles drawn on it needs
   that: one finger on a handle turns it, two fingers zoom the photo. A
-  control that must keep its finger while two others zoom (a slider in a
+  node that must keep its finger while two others zoom (a slider in a
   panel) goes beside the box in the file, not inside it.
 - A mouse is one pointer on either wire.
 - A node writes `on:pointer=` or `on:pointer_multi=`, never both (G0086).
@@ -2211,8 +2237,8 @@ resolution than the UI.
 
 ## How do I open a menu beside a button?
 
-Write a `Popup` inside the control that opens it, and show it while
-that control is checked:
+Write a `Popup` inside the node that opens it, and show it while
+that Check is checked:
 
 ```kdl
 View page {
@@ -3211,8 +3237,8 @@ Toggle wifi .DimWhenOff opacity=0.7
 
 Its drawn parts (the pill and the knob) take no restyle today: a
 `slot.` path on a Toggle is build error G3002. A switch with its own look
-is a `control` with `behavior toggle` over a `slot track` holding a
-`slot thumb` ("How do I build a control (slider, knob)?").
+is a widget with `behavior toggle` over a `slot track` holding a
+`slot thumb` ("How do I build a slider or a knob of my own?").
 
 For an independent checkbox look use `Check`; for one-of-N use `choice`
 with `Radio`s (below).
@@ -3248,7 +3274,7 @@ choice size value=medium {
 - A named choice reports its pick as a `Change` event whose value is the
   picked Radio's name. The handler it names is the choice's own name
   (`choice paintMode ...` names `paintMode`), or the one you write:
-  `on:change=Handler` / `on:change=emit(Handler)`. The event lives on the
+  `on:change=Handler`. The event lives on the
   GROUP — items refuse `on:change` (a Radio's rows expose `when selected`).
 - Radios need names — the name IS the reported value. An independent
   toggle (no group) is `Check`:

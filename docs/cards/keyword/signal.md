@@ -1,40 +1,36 @@
-Declares what a part tells the page that places it. Inside a `control`
-block: the signals the control's behavior raises — `drag_started` before
-a gesture's first write, `drag_ended` after the release's commit and on a
-cancelled gesture too. Inside a `widget` with code: the signals its Rust
-struct raises (`cx.emit(...)`), checked against its signal enum
-(REFERENCE "Widgets with code").
+Declares what a widget tells the line that places it:
+`signal <name>[(<type>)], …`. A node in the widget raises one with
+`emit`, and the placement wires it to a handler of the page with
+`on:<signal>=`.
 
 ```
-control Fader $value=0, $min=0, $max=100 {
-    behavior slider by $value in $min..$max
-    state_builtin held
-    signal drag_started, drag_ended
-    Layers {
-        slot track width=fill, height=24 {
-            slot thumb automatic=position by $value in $min..$max { Circle 12x12 }
-        }
+widget Toolbar {
+    signal saved, undone
+    Row spacing=8 {
+        Button save text="Save", on:activate=emit(saved)
+        Button undo text="Undo", on:activate=emit(undone)
     }
 }
 
-Fader gain value=25
+Toolbar tools on:saved=Save, on:undone=Undo
 ```
 
-A declared signal reaches code as a `Signal` event on the control's root
-(`gain`), and the handler that event names is the signal's own name
-(`drag_started`; a build writes `Handler::DragStarted` for a page that
-places the control). A contract without the `signal` line raises none.
-Signals are not wired with `on:` — `on:drag_ended=` on an instance is
-build error G0049. Value events are never declared here — gogo
-synthesizes `edit`/`change` for the control's value (D181); `signal` is
-for the behavior's OWN discrete moments.
+A signal carries at most one value, its type in parentheses:
+`signal value_changed(f64)`. In a widget with no code the value comes
+from the event that raises it, so the signal carries what the event
+does: a Slider's `change` and `edit` (and those of a `behavior` root) a
+number (`f64`, `f32`), a Check's or a Toggle's `change` on or off
+(`bool`). A Button's tap carries nothing. Any other type (`i32`, a
+struct of the app written by its full path, `crate::model::Pick`) comes
+from the widget's code (`cx.emit`), G5007.
 
-A control with code (its Rust struct named in the build script) lists
-everything the page hears from it, its code's names beside the
-behavior's: `signal value_changed, drag_started, drag_ended`. The
-behavior's signals then reach the struct first, and the struct passes
-them on; the page hears the instance by its name,
-`Handler::Gain(FaderSignal::DragStarted)`.
+The page hears each wired signal as a variant of its `Handler`, with the
+value: `Handler::VolumeChanged(0.5)`. A signal no placement wires goes
+nowhere. A widget inside a widget passes its signal on with `emit`:
+`Stepper stepper on:changed=emit(stepped)`, and the value keeps its
+type.
 
-(The widget-body `signals` FLAG — which node exposes signals — is a
-different word and unchanged.)
+A signal's name says what happened, in the widget's words
+(`value_changed`, `undo_pressed`). An event word (`change`, `press`) is
+refused (G0077): `on:change=` on a placement could not say which it
+means.

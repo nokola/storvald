@@ -74,8 +74,8 @@ impl Behavior for Edge {
     }
 }
 
-const FADER: &str = "control VFader $value=5, $min=0, $max=10, $step=0 {\n    behavior fader by $value in $min..$max, key_unit=10%\n    state_builtin focused, held\n    keys home_end\n    signal drag_started, drag_ended\n    Layers width=40, height=200 {\n        slot track width=fill, height=fill { Rectangle width=fill, height=fill, color=#333333FF }\n    }\n}\n";
-const EDGE: &str = "control Handle $value=0, $min=0, $max=1 {\n    behavior edge by $value in $min..$max\n    state_builtin held\n    Layers width=90, height=30 {\n        slot track width=fill, height=fill { Rectangle width=fill, height=fill, color=#333333FF }\n    }\n}\n";
+const FADER: &str = "widget VFader $value=5, $min=0, $max=10, $step=0 {\n    behavior fader by $value in $min..$max, key_unit=10%\n    state_builtin focused, held\n    keys home_end\n    signal drag_started, drag_ended\n    Layers width=40, height=200, on:press=emit(drag_started), on:release=emit(drag_ended) {\n        slot track width=fill, height=fill { Rectangle width=fill, height=fill, color=#333333FF }\n    }\n}\n";
+const EDGE: &str = "widget Handle $value=0, $min=0, $max=1 {\n    behavior edge by $value in $min..$max\n    state_builtin held\n    Layers width=90, height=30 {\n        slot track width=fill, height=fill { Rectangle width=fill, height=fill, color=#333333FF }\n    }\n}\n";
 
 struct Fx {
     page: Page,
@@ -122,8 +122,11 @@ fn changes(ev: &[Event]) -> Vec<f32> {
     ev.iter().filter_map(|e| if let EventKind::Change(Value::VNum(v)) = e.kind { Some(v) } else { None }).collect()
 }
 
+/// The page's handlers the drag's edges name: the `press` and `release`
+/// of the instance's root, which raise the widget's signals, wired by the
+/// placement.
 fn signals(page: &Page, ev: &[Event]) -> Vec<String> {
-    ev.iter().filter_map(|e| match (&e.kind, &e.action) { (EventKind::Signal, Some(gogo_ui::page::Action::Emit(id))) => Some(page.str(*id).to_string()), _ => None }).collect()
+    ev.iter().filter_map(|e| match (&e.kind, &e.action) { (EventKind::Press | EventKind::Release, Some(gogo_ui::page::Action::Named(id))) => Some(page.str(*id).to_string()), _ => None }).collect()
 }
 
 /// The host behavior's math drives the value; the runtime's law wraps
@@ -131,7 +134,7 @@ fn signals(page: &Page, ev: &[Event]) -> Vec<String> {
 /// restore on cancel.
 #[test]
 fn a_registered_machine_drives_the_value_under_the_runtimes_law() {
-    let mut fx = Fx::new(&format!("{FADER}View v {{ VFader f }}"));
+    let mut fx = Fx::new(&format!("{FADER}View v {{ VFader f on:drag_started=drag_started, on:drag_ended=drag_ended }}"));
     let f = fx.page.find("f").unwrap();
     // Track 0..200 tall; y=50 is 3/4 up -> 7.5.
     let ev = fx.touch(Phase::Down, 20.0, 50.0, 0.0);
@@ -156,7 +159,7 @@ fn a_registered_machine_drives_the_value_under_the_runtimes_law() {
 /// claim with `keys` and reaches the code-behind as a `Key` event.
 #[test]
 fn the_machine_answers_its_key_groups_and_leaves_the_rest() {
-    let mut fx = Fx::new(&format!("{FADER}View v {{ VFader f }}"));
+    let mut fx = Fx::new(&format!("{FADER}View v {{ VFader f on:drag_started=drag_started, on:drag_ended=drag_ended }}"));
     let f = fx.page.find("f").unwrap();
     fx.key(Key::Tab);
     let ev = fx.key(Key::Up);
@@ -190,11 +193,11 @@ fn a_passed_press_is_not_the_machines() {
 #[test]
 fn host_machine_fences() {
     let opts = CompileOptions { behaviors: &[FADER_SPEC, EDGE_SPEC], ..CompileOptions::default() };
-    let c = compile_with("control C $value=0, $min=0, $max=1 {\n    behavior knob by $value in $min..$max\n    Layers { slot track 10x10 { Rectangle 10x10 } }\n}\nView v { C c }", &|_| None, opts);
+    let c = compile_with("widget C $value=0, $min=0, $max=1 {\n    behavior knob by $value in $min..$max\n    Layers { slot track 10x10 { Rectangle 10x10 } }\n}\nView v { C c }", &|_| None, opts);
     let msg = c.diags.iter().find(|d| d.code == "G0082").map(|d| d.message.clone()).unwrap_or_default();
     assert!(msg.contains("`slider`") && msg.contains("`toggle`") && msg.contains("`fader`") && msg.contains("`edge`"), "{msg}");
-    let c = compile_with("control C $value=0, $min=0, $max=1 {\n    behavior fader by $value in $min..$max\n    Layers { Rectangle r 10x10 }\n}\nView v { C c }", &|_| None, opts);
+    let c = compile_with("widget C $value=0, $min=0, $max=1 {\n    behavior fader by $value in $min..$max\n    Layers { Rectangle r 10x10 }\n}\nView v { C c }", &|_| None, opts);
     assert!(c.diags.iter().any(|d| d.code == "G0082" && d.message.contains("`slot track`")), "{:#?}", c.diags);
-    let c = compile_with("control C $value=0, $min=0, $max=1 {\n    behavior fader by $value in $min..$max\n    keys arrows\n    Layers { slot track 10x10 { Rectangle 10x10 } }\n}\nView v { C c }", &|_| None, opts);
+    let c = compile_with("widget C $value=0, $min=0, $max=1 {\n    behavior fader by $value in $min..$max\n    keys arrows\n    Layers { slot track 10x10 { Rectangle 10x10 } }\n}\nView v { C c }", &|_| None, opts);
     assert!(c.diags.iter().any(|d| d.code == "G0082" && d.message.contains("`fader` behavior already owns arrows")), "{:#?}", c.diags);
 }

@@ -642,6 +642,9 @@ pub(crate) struct HandlerTable<H> {
 #[derive(Clone, Copy)]
 enum NameUse<H> {
     Handler(H),
+    /// A handler whose variant carries the event's value
+    /// (`Handler::OpacityChanged(f64)`): made at each event.
+    TakesValue,
     NoHandler,
     /// Name of a node inside a widget (`volume/thumb`): event's handler
     /// is named by a node above it.
@@ -658,6 +661,7 @@ impl<H: HandlerName> HandlerTable<H> {
         self.by_string_index.clear();
         self.by_string_index.extend(ui.page.strings.iter().map(|string| match H::from_name(string) {
             Some(handler) => NameUse::Handler(handler),
+            None if H::TAKES_VALUE.contains(&&**string) => NameUse::TakesValue,
             None if string.contains('/') => NameUse::InsideWidget,
             None => NameUse::NoHandler,
         }));
@@ -677,8 +681,8 @@ impl<H: HandlerName> HandlerTable<H> {
         })?;
         match self.by_string_index.get(name.index()) {
             Some(NameUse::Handler(handler)) => Some(handler.clone()),
+            Some(NameUse::TakesValue) | None => H::from_event(ui.page.str(name), &event.kind),
             Some(NameUse::NoHandler) | Some(NameUse::InsideWidget) => None,
-            None => H::from_name(ui.page.str(name)),
         }
     }
 }
@@ -1178,11 +1182,20 @@ mod tests {
         table.read(&saved);
         assert_eq!(handlers_of(&table, &saved), [Some(Handler::Save), Some(Handler::CloseNote), None]);
     }
-    /// Event on a node inside a widget is for handler named like the
-    /// widget's own node: walk passes names inside it (`save/track`).
+    /// The action the node `name` carries for `event` (`on:<event>=`), as
+    /// the input finds it when the event happens.
+    fn action_on(ui: &PageUi, name: &str, event: &str) -> Option<Action> {
+        let node = &ui.page.nodes[ui.page.find(name).expect("the node").index()];
+        ui.page.handlers[node.handlers.0 as usize..(node.handlers.0 + node.handlers.1) as usize].iter().find(|handler| ui.page.str(handler.event) == event).map(|handler| handler.action)
+    }
+
+    /// An event on a node inside a widget with no action names no handler
+    /// of the page: the walk stops at the widget's root, which carries the
+    /// placement's name. A page hears a widget through the signals its
+    /// placement wires.
     #[test]
-    fn an_event_inside_a_widget_is_for_the_widgets_own_name() {
-        const WIDGET: &str = "control Handle {\n    Layers width=90, height=30 {\n        slot track width=fill, height=fill { Rectangle width=fill, height=fill, color=#333333FF }\n    }\n}\nView root {\n    Column col {\n        Handle save\n    }\n}\n";
+    fn an_event_inside_a_widget_with_no_action_names_no_handler() {
+        const WIDGET: &str = "widget Handle {\n    Layers width=90, height=30 {\n        slot track width=fill, height=fill { Rectangle width=fill, height=fill, color=#333333FF }\n    }\n}\nView root {\n    Column col {\n        Handle save\n    }\n}\n";
         let compiled = gogo_ui::compile(WIDGET, &|_| None);
         assert!(!gogo_ui::has_errors(&compiled.diags), "{:?}", compiled.diags);
         let ui: PageUi = PageUi::new(compiled.page);
@@ -1190,31 +1203,33 @@ mod tests {
         let mut table: HandlerTable<Handler> = HandlerTable::new();
         table.read(&ui);
         let event: Event = Event { node: NodeId::from_index(inside), kind: EventKind::Activate, action: None };
-        assert_eq!(table.handler_of(&ui, &event), Some(Handler::Save), "node `{}`", ui.page.str(ui.page.nodes[inside].name));
-        assert_eq!(ui.handler_name(&event), Some("save"));
+        assert_eq!(table.handler_of(&ui, &event), None, "node `{}`", ui.page.str(ui.page.nodes[inside].name));
+        assert_eq!(ui.handler_name(&event), None);
+        let root: Event = Event { node: ui.page.find("save").expect("the instance's root"), kind: EventKind::Activate, action: None };
+        assert_eq!(ui.handler_name(&root), None, "the instance's name is no handler");
     }
 
     /// Every name an event inside a widget is for is a name the build
-    /// writes a `Handler` variant for: a button inside a widget with a
-    /// plain root, the value of a control with a `behavior` line, and a
-    /// signal that control declares.
+    /// writes a `Handler` variant for: a button that raises the widget's
+    /// signal, and the change, the press and the release of a widget with
+    /// a `behavior` line, each wired by its placement.
     ///
     /// Needed because the two are written in two crates: with a name
     /// missing from the build's list, a page's `handle` is never called
     /// for that event.
     #[test]
     fn a_name_an_event_inside_a_widget_is_for_is_one_the_build_writes() {
-        const PAGE: &str = "widget Prompt {\n    Column {\n        Button keep text=\"Keep\"\n    }\n}\ncontrol Fader $value=0, $min=0, $max=100 {\n    behavior slider by $value in $min..$max\n    signal drag_started, drag_ended\n    Layers {\n        slot track width=fill, height=24 {\n            slot thumb automatic=position by $value in $min..$max { Circle 12x12 }\n        }\n    }\n}\nView root {\n    Column col {\n        Prompt save\n        Fader gain value=25\n    }\n}\n";
+        const PAGE: &str = "widget Prompt {\n    signal kept\n    Column {\n        Button keep text=\"Keep\", on:activate=emit(kept)\n    }\n}\nwidget Fader $value=0, $min=0, $max=100 {\n    behavior slider by $value in $min..$max\n    signal value_changed(f64), drag_started, drag_ended\n    Layers on:change=emit(value_changed), on:press=emit(drag_started), on:release=emit(drag_ended) {\n        slot track width=fill, height=24 {\n            slot thumb automatic=position by $value in $min..$max { Circle 12x12 }\n        }\n    }\n}\nView root {\n    Column col {\n        Prompt ask on:kept=save\n        Fader gain value=25, on:value_changed=gainChanged, on:drag_started=gainGrabbed, on:drag_ended=gainLetGo\n    }\n}\n";
         let compiled = gogo_ui::compile(PAGE, &|_| None);
         assert!(!gogo_ui::has_errors(&compiled.diags), "{:?}", compiled.diags);
         let ui: PageUi = PageUi::new(compiled.page);
         let written: Vec<String> = gogo_ui::emit::handler_names(&ui.page);
-        let fader = ui.page.behaviors[0];
+        let fader: NodeId = ui.page.behaviors[0].root;
         let events: [(Event, &str); 4] = [
-            (Event { node: ui.page.find("save/keep").expect("the button"), kind: EventKind::Activate, action: None }, "save"),
-            (Event { node: fader.root, kind: EventKind::Edit(gogo_ui::Value::VNum(30.0)), action: None }, "gain"),
-            (Event { node: fader.root, kind: EventKind::Signal, action: Some(Action::Emit(fader.drag_started)) }, "drag_started"),
-            (Event { node: fader.root, kind: EventKind::Signal, action: Some(Action::Emit(fader.drag_ended)) }, "drag_ended"),
+            (Event { node: ui.page.find("ask/keep").expect("the button"), kind: EventKind::Activate, action: action_on(&ui, "ask/keep", "activate") }, "save"),
+            (Event { node: fader, kind: EventKind::Change(gogo_ui::Value::VNum(30.0)), action: action_on(&ui, "gain", "change") }, "gainChanged"),
+            (Event { node: fader, kind: EventKind::Press, action: action_on(&ui, "gain", "press") }, "gainGrabbed"),
+            (Event { node: fader, kind: EventKind::Release, action: action_on(&ui, "gain", "release") }, "gainLetGo"),
         ];
         for (event, name) in events {
             assert_eq!(ui.handler_name(&event), Some(name));

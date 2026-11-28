@@ -347,7 +347,7 @@ fn a_floor_or_a_cap_beside_an_exact_size_is_refused() {
 /// the floor holds in a stack as in a free parent.
 #[test]
 fn a_floor_from_another_line_or_under_a_posed_size_builds_and_holds() {
-    let knob = "control Knob $value=0, min_size=48x48 {\n Circle color=#333333FF\n}\n";
+    let knob = "widget Knob $value=0, min_size=48x48 {\n Circle color=#333333FF\n}\n";
     for (parent, at) in [("Row r halign=left, valign=top", "20x20"), ("Layers r", "20x20, halign=left, valign=top")] {
         let src = format!("{knob}View v {{\n {parent} {{\n Knob k {at}\n }}\n}}");
         assert_eq!(codes(&src), Vec::<String>::new(), "{parent}: {}", messages(&src));

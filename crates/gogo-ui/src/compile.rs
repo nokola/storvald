@@ -61,14 +61,15 @@ pub struct CompileOptions<'a> {
     /// say what the build's line said (G2022). Off at build time, where
     /// the tables grow as pages name things.
     pub refuse_new_keys_and_pictures: bool,
-    /// The widgets that have code, by name (`BuildOptions::widget_code`;
-    /// a hot reload's `BuildTables::widgets_with_code`). A placement of
-    /// one takes no `on:` line (G5005).
+    /// The widgets with code of the build a RUNNING binary was made from,
+    /// as (widget, its struct's path), for a hot reload
+    /// (`reload::recompile`): a widget whose `code` line is not the
+    /// build's is an error at its line (G5011).
     ///
-    /// Needed because such a widget's code hears every event on it: the
-    /// page would never hear the line. Empty (a compile with no app code
-    /// around it): nothing is checked.
-    pub widgets_with_code: &'a [&'a str],
+    /// Needed because the routing to a widget's code is written at build:
+    /// a `code` line added, taken out or changed would do nothing until a
+    /// rebuild. `None` at build time.
+    pub built_widget_code: Option<&'a [(&'a str, &'a str)]>,
 }
 
 /// The gogo events; anything else on `on:` is a raw signal — gone (§7).
@@ -83,8 +84,15 @@ pub struct CompileOptions<'a> {
 /// writes one of the two (G0086).
 /// `show`, `hide` and `uncover` are hooks: each plays an anim and sends
 /// no event. `uncover` plays when host says page shows again from under
-/// what covered it (`Runtime::play_uncovers`).
-const EVENTS: &[&str] = &["activate", "press", "release", "change", "edit", "show", "hide", "uncover", "pointer", "pointer_multi", "hover", "wheel"];
+/// what covered it (`Runtime::play_uncovers`). `key` is a key the root of
+/// a widget with a `keys` line claimed.
+const EVENTS: &[&str] = &["activate", "press", "release", "change", "edit", "show", "hide", "uncover", "pointer", "pointer_multi", "hover", "wheel", "key"];
+
+/// Is `word` an event of a node (`on:<word>=`)? Not a widget's signal:
+/// a signal never takes an event's name.
+pub(crate) fn is_event_word(word: &str) -> bool {
+    EVENTS.contains(&word)
+}
 
 /// Events of a pointer as the device reports it, for a box the program's
 /// code handles itself. Each needs `interactive=true` on the same node
@@ -167,19 +175,34 @@ struct WidgetDef {
     /// The `behavior <name>` line (GP52/GP53) and the behavior's spec —
     /// baked per instance at stamp time (the param scope is live there).
     behavior: Option<(AstNode, BehaviorSpec)>,
-    /// A `control`'s `signal` lines: the names GP52's behavior may raise
-    /// (`drag_started`/`drag_ended` when declared).
-    signals: Vec<String>,
-    /// The `signal` lines of a `widget` or a `control`: what its code tells
-    /// the page that places it, when it has code (`signal size_changed,
-    /// opacity_changed`; a control's include its behavior's, which reach
-    /// its code first). The build checks them against the code's signal
-    /// enum (`emit_widget_code`).
-    code_signals: Vec<String>,
-    /// A `control` declaration (vs a `widget`): its own scoped anims may
-    /// drive `slot.<name>.<motion word>` lanes.
-    control: bool,
+    /// The `signal` lines: what the widget tells the line that places it
+    /// (`signal value_changed(f64), drag_started`). Its file raises one
+    /// with `emit(<signal>)`, its code with `cx.emit`.
+    signals: Vec<SignalDecl>,
+    /// The `code` line's struct path (`crate::ui::code::Lamp`).
+    code: Option<String>,
+    /// The widget takes input: it has a `behavior`, `state`,
+    /// `state_builtin` or `keys` line, so it has states a `when` may name,
+    /// and keys and focus.
+    takes_input: bool,
+    /// The widget declares `$value`: a value that lives while the page
+    /// runs, moved by its behavior, its code or the page's code.
+    holds_value: bool,
     line: u32,
+}
+
+impl WidgetDef {
+    /// Whether the widget takes input or holds a value: its slots are
+    /// parts a placement or a `for=` style restyles and its own anims
+    /// move, its `$value` readers and `automatic=` slots follow the value,
+    /// and its `transition` is its default feel.
+    ///
+    /// Needed because these were a `control`'s alone: a widget whose
+    /// value only code moves (a gauge, a switch the page flips) keeps them
+    /// with no input line (the user's call, 2026-11-28).
+    fn has_contract(&self) -> bool {
+        self.takes_input || self.holds_value
+    }
 }
 
 /// The arrangements of the widget whose body is being built: the names
@@ -436,15 +459,96 @@ struct PendingBehavior {
     step: f32,
     key_unit: f32,
     rest: f32,
-    drag_started: StrId,
-    drag_ended: StrId,
     line: u32,
 }
 
-/// Does a widget body flag a `signals` node anywhere?
-fn has_signals_node(n: &AstNode) -> bool {
-    n.flags.iter().any(|f| f == "signals") || n.children.iter().any(|c| matches!(c, AstItem::Node(k) if has_signals_node(k)))
+/// One entry of a widget's `signal` line: `value_changed(f64)`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SignalDecl {
+    /// As the file writes it: `value_changed`.
+    pub name: String,
+    /// The value's Rust type as the file writes it (`f64`,
+    /// `crate::model::Pick`), or `None` for a signal with no value.
+    pub ty: Option<String>,
 }
+
+/// What a build needs of one declared widget: its code, if it has some,
+/// and its signals (`Compiled::widgets`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WidgetInfo {
+    pub name: String,
+    /// The path of the struct its `code` line names
+    /// (`crate::ui::code::Lamp`), or `None` for a widget with no code.
+    pub code: Option<String>,
+    pub signals: Vec<SignalDecl>,
+}
+
+/// The placement of the widget instance whose body is being built, as
+/// its `on:<signal>=` words wire it.
+///
+/// Needed so `emit(<signal>)` inside the body becomes what the line that
+/// placed the widget says: the body is built once per placement, so each
+/// instance's button carries its own page's handler, with no routing
+/// while the page runs.
+#[derive(Clone)]
+struct Wiring {
+    widget: String,
+    signals: Vec<SignalDecl>,
+    has_code: bool,
+    /// (signal, the placement's `on:` word with the action as written).
+    wired: Vec<(String, AstProp)>,
+}
+
+/// Does the widget declaration `n` take input: a `behavior`, `state`,
+/// `state_builtin` or `keys` line in its body?
+fn widget_takes_input(n: &AstNode) -> bool {
+    n.children.iter().any(|i| matches!(i, AstItem::Node(b) if matches!(b.type_word.as_str(), "behavior" | "state" | "state_builtin" | "keys")))
+}
+
+/// Does the widget declaration `n` hold a value: a `$value` parameter?
+fn widget_holds_value(n: &AstNode) -> bool {
+    n.params.iter().any(|p| p.key == "value")
+}
+
+/// What an event on a node gives with it, for the value of a signal it
+/// raises (`emit(value_changed)`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EventCarries {
+    /// A tap, a press, a pointer sample: no value a signal takes.
+    Nothing,
+    /// A slider's or a slider behavior's change.
+    Number,
+    /// A check's, a toggle's or a toggle behavior's change.
+    OnOff,
+    /// A text box's text, a choice's pick.
+    Other,
+}
+
+/// What `event` gives on a node of kind `kind`; `behavior`: the payload
+/// of the behavior whose root the node is, if it is one.
+fn event_carries(event: &str, kind: Kind, behavior: Option<Payload>) -> EventCarries {
+    if !matches!(event, "change" | "edit") {
+        return EventCarries::Nothing;
+    }
+    match behavior {
+        Some(Payload::Number) => EventCarries::Number,
+        Some(Payload::Bool) => EventCarries::OnOff,
+        None => match kind {
+            Kind::Slider => EventCarries::Number,
+            Kind::Check | Kind::Toggle | Kind::Button => EventCarries::OnOff,
+            _ => EventCarries::Other,
+        },
+    }
+}
+
+/// Rust's own types, written bare on a `signal` line; any other type is
+/// written by its full path (`crate::model::Pick`), as the `code` line
+/// names the struct.
+const RUST_OWN_TYPES: &[&str] = &["f64", "f32", "bool", "i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize", "char", "String"];
+
+/// The events a widget's placement takes for itself: a hook on the
+/// instance's root, never one of the widget's signals.
+const PLACEMENT_HOOKS: &[&str] = &["show", "hide", "uncover"];
 
 /// `face.background` → (`face`, `background`); a motion key like
 /// `translate.x` stays whole, and `dot.translate.x` splits once.
@@ -686,7 +790,7 @@ fn wrong_kind(key: PropKey, kind: Kind) -> String {
         PropKey::Source | PropKey::Fit | PropKey::Loading | PropKey::Release => format!("`{word}=` is an Image word — a {name} shows no picture"),
         PropKey::TextFit | PropKey::TextFlip => format!("`{word}=` stretches a Label's one glyph over its box — a {name} has no glyph to stretch"),
         PropKey::Stops | PropKey::GradientFill | PropKey::Angle | PropKey::GradientRepeat => format!("`{word}=` is a Gradient word — a {name}'s one color is `background=`"),
-        PropKey::From | PropKey::Sweep if kind == Kind::Slot => format!("`{word}=` is a radial kind's config — it goes inside the kind: `automatic=arc(from=-135, sweep=270) by $value in $min..$max`, in a `control`"),
+        PropKey::From | PropKey::Sweep if kind == Kind::Slot => format!("`{word}=` is a radial kind's config — it goes inside the kind: `automatic=arc(from=-135, sweep=270) by $value in $min..$max`, in a widget"),
         PropKey::From | PropKey::To => format!("`{word}=` aims a Gradient (0..1 box points) or an Arc (degrees) — a {name} takes neither"),
         PropKey::Sweep | PropKey::Thickness => format!("`{word}=` is an Arc word — a {name} sweeps nothing"),
         PropKey::Dash => format!("`dash=` dashes an Arc's stroke — a {name}'s ring or border dashes with `border_dash=`"),
@@ -859,9 +963,10 @@ pub struct Compiler<'a> {
     /// arena lookups — `Page::value_follows`.
     pending_follows: Vec<(NodeId, PropKey, String, f32)>,
     fills: Vec<Fills>,
-    /// Per widget instance being expanded: the instance's `on:` props still
-    /// waiting for the body's `signals` node (`None` = the root took them).
-    instance_on: Vec<Option<Vec<AstProp>>>,
+    /// Per widget instance being expanded, the innermost last: what its
+    /// placement's `on:<signal>=` words wire (`Wiring`). Set aside with
+    /// the instance's scope for a line written one file out (`outer`).
+    wirings: Vec<Wiring>,
     /// Per widget instance being expanded: `slot.<name>.<prop>=` writes
     /// (already checked at their declaration) waiting for their slot
     /// node to build — style writes first, instance-line writes after,
@@ -986,13 +1091,12 @@ pub struct Compiled {
     /// was not found is listed too. A hot reload watches these beside the
     /// page's own file.
     pub uses: Vec<String>,
-    /// Every widget and control this compile declared, by name, with the
-    /// names of its `signal` lines, sorted by widget name.
+    /// Every widget this compile declared, with its code and its signals,
+    /// sorted by widget name.
     ///
-    /// Needed by the build that gives a widget its code
-    /// (`BuildOptions::widget_code`): it checks the code's signal enum
-    /// against these names.
-    pub widget_signals: Vec<(String, Vec<String>)>,
+    /// Needed by the build: it writes each widget's signal enum, and the
+    /// routing of every instance of a widget with code.
+    pub widgets: Vec<WidgetInfo>,
 }
 
 /// `compile` with no host options.
@@ -1092,7 +1196,7 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         pending_follows: Vec::new(),
         choice_depth: 0,
         fills: Vec::new(),
-        instance_on: Vec::new(),
+        wirings: Vec::new(),
         slot_writes: Vec::new(),
         pending_style_states: Vec::new(),
         d2_lands: Vec::new(),
@@ -1158,9 +1262,9 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
     };
     c.page.slices = std::borrow::Cow::Owned(slices);
     c.page.file_nodes = c.page.nodes.len() as u32;
-    let mut widget_signals: Vec<(String, Vec<String>)> = c.widgets.iter().map(|(name, def)| (name.clone(), def.code_signals.clone())).collect();
-    widget_signals.sort();
-    Compiled { page: c.page, diags: c.diags, keys: c.local_keys, images: c.local_images, uses: c.uses_read, widget_signals }
+    let mut widgets: Vec<WidgetInfo> = c.widgets.iter().map(|(name, def)| WidgetInfo { name: name.clone(), code: def.code.clone(), signals: def.signals.clone() }).collect();
+    widgets.sort_by(|a, b| a.name.cmp(&b.name));
+    Compiled { page: c.page, diags: c.diags, keys: c.local_keys, images: c.local_images, uses: c.uses_read, widgets }
 }
 
 /// A number for what an `atlas` line says: its name, its words and the
@@ -1890,11 +1994,11 @@ impl<'a> Compiler<'a> {
                 }
             }
         }
-        // The widgets and controls this file declares: (name, is it a
-        // control, its line). A `for=` style written above its control
-        // is told where the control is.
+        // The widgets this file declares: (name, does it take input or
+        // hold a value, its line). A `for=` style written above its widget
+        // is told where the widget is.
         let declared: Vec<(String, bool, u32)> = doc.items.iter().filter_map(|i| match i {
-            AstItem::Node(n) if matches!(n.type_word.as_str(), "widget" | "control") => n.name.clone().map(|name| (name, n.type_word == "control", n.line)),
+            AstItem::Node(n) if matches!(n.type_word.as_str(), "widget" | "control") => n.name.clone().map(|name| (name, widget_takes_input(n) || widget_holds_value(n), n.line)),
             _ => None,
         }).collect();
         let declared_outside: Vec<(String, bool, u32)> = std::mem::replace(&mut self.declared_here, declared);
@@ -2206,14 +2310,15 @@ impl<'a> Compiler<'a> {
                 }
                 AstItem::Node(kn) => {
                     // Kind defaults: `Button background=..., font_size=...`.
-                    // A declared `control` is a legal entry too (GP40
-                    // step 3, user 2026-09-02) — its contract makes the
-                    // entry checkable like a built-in's. A plain widget
-                    // has no contract: style its nodes by name.
+                    // A declared widget that takes input or holds a value
+                    // is a legal entry too (GP40 step 3, user 2026-09-02):
+                    // its slots and states make the entry checkable like a
+                    // built-in's. A widget with neither has nothing to
+                    // check: style its nodes by name.
                     let kind = Kind::from_word(&kn.type_word);
-                    let user_control = kind.is_none() && self.widgets.get(&kn.type_word).map_or(false, |d| d.control);
+                    let user_control = kind.is_none() && self.widgets.get(&kn.type_word).map_or(false, |d| d.has_contract());
                     if kind.is_none() && !user_control {
-                        self.error("G3006", kn.line, format!("`{}` is not a control kind", kn.type_word));
+                        self.error("G3006", kn.line, format!("`{}` takes no theme entry — an entry defaults a built-in kind (`Slider`, `Button`) or a widget that takes input or declares `$value`", kn.type_word));
                         continue;
                     }
                     // A theme entry is the prototype for EVERY node of
@@ -2275,7 +2380,7 @@ impl<'a> Compiler<'a> {
                         // defaults are its `$param=` line — an entry
                         // prop would silently shadow the param scope.
                         if let Some(p) = kn.props.first() {
-                            self.error("G3006", p.line, format!("a `{}` entry takes a style (`theme {{ {} .X }}`) — prop defaults live on the control's `$param=` line", kn.type_word, kn.type_word));
+                            self.error("G3006", p.line, format!("a `{}` entry takes a style (`theme {{ {} .X }}`) — prop defaults live on the widget's `$param=` line", kn.type_word, kn.type_word));
                         }
                         if variant != NO_STR {
                             // A user control's style writes bake per
@@ -2371,18 +2476,18 @@ impl<'a> Compiler<'a> {
                 Some(word) if Kind::from_word(word).is_some() => for_target = Some(word.to_string()),
                 // A declared `control` is a legal `for=` target — its
                 // contract is checkable, unlike a plain widget's body.
-                Some(word) if self.widgets.get(word).map_or(false, |d| d.control) => {
+                Some(word) if self.widgets.get(word).map_or(false, |d| d.has_contract()) => {
                     for_target = Some(word.to_string());
                 }
                 Some(word) if self.widgets.contains_key(word) => {
-                    self.error("G3006", fp.line, format!("`{word}` is a widget — widgets are styled through their own body's nodes, not `for=`"));
+                    self.error("G3006", fp.line, format!("`{word}` is a widget that takes no input and holds no value (no `behavior`, `state`, `state_builtin` or `keys` line, no `$value`) — such a widget is styled through its own body's nodes, not `for=`"));
                 }
                 Some(word) => match self.declared_here.iter().find(|(name, _, _)| name == word).cloned() {
-                    Some((_, true, at)) => self.error("G3006", fp.line, format!("`{word}` is declared below, on line {at} — a `for=` style reads its control's slots, so it goes after the `control {word}` declaration")),
-                    Some((_, false, _)) => self.error("G3006", fp.line, format!("`{word}` is a widget — widgets are styled through their own body's nodes, not `for=`")),
-                    None => self.error("G3006", fp.line, format!("unknown control `{word}` — `for=` names a control kind (`for=Button`)")),
+                    Some((_, true, at)) => self.error("G3006", fp.line, format!("`{word}` is declared below, on line {at} — a `for=` style reads its widget's slots, so it goes after the `widget {word}` declaration")),
+                    Some((_, false, _)) => self.error("G3006", fp.line, format!("`{word}` is a widget that takes no input and holds no value (no `behavior`, `state`, `state_builtin` or `keys` line, no `$value`) — such a widget is styled through its own body's nodes, not `for=`")),
+                    None => self.error("G3006", fp.line, format!("unknown kind `{word}` — `for=` names a built-in kind (`for=Button`) or a widget the file declares or `uses`")),
                 },
-                None => self.error("G3006", fp.line, format!("`for=` names a control kind (`for=Button`), not `{}`", spell(&fp.value))),
+                None => self.error("G3006", fp.line, format!("`for=` names a kind (`for=Button`), not `{}`", spell(&fp.value))),
             }
         }
         // `extends=Base`: the parent's props and whens come first, this
@@ -2419,7 +2524,7 @@ impl<'a> Compiler<'a> {
         if has_paths || when_paths {
             slot_target = match &for_target {
                 None => {
-                    self.error("G3002", n.line, format!("a slot path needs a contract to check against — name the control: `style {name} for=<Control>, slot.…`"));
+                    self.error("G3002", n.line, format!("a slot path needs a widget's slots to check against — name the widget: `style {name} for=<Widget>, slot.…`"));
                     None
                 }
                 Some(t) => Some(self.slot_target_of(t)),
@@ -2649,7 +2754,7 @@ impl<'a> Compiler<'a> {
                     return None;
                 }
                 (Some(a), Some(b)) if a != b => {
-                    self.error("G3006", def.line, format!("`{name}` is for {a} but extends `{parent_name}`, which is for {b} — another control's words"));
+                    self.error("G3006", def.line, format!("`{name}` is for {a} but extends `{parent_name}`, which is for {b} — another kind's words"));
                     return None;
                 }
                 _ => {}
@@ -3160,6 +3265,12 @@ impl<'a> Compiler<'a> {
     }
 
     fn widget(&mut self, n: &AstNode) {
+        // One word for a widget: what it can do is said by its own lines.
+        // Compiled on as a widget, so the file's other errors still show.
+        if n.type_word == "control" {
+            let shown: &str = n.name.as_deref().unwrap_or("Name");
+            self.error("G5006", n.line, format!("`control` is gone — write `widget {shown}`; a widget takes input by its own lines (`behavior`, `state`, `state_builtin`, `keys`)"));
+        }
         let Some(name) = n.name.clone() else {
             // `any`, `base`, `true` and `false` are values wherever they
             // stand and `signals` is a flag, so the parser never reads one
@@ -3195,31 +3306,76 @@ impl<'a> Compiler<'a> {
         if let Some(AstItem::Node(b)) = n.children.iter().find(|i| matches!(i, AstItem::Node(b) if b.type_word == "View")) {
             self.error("G7012", b.line, "a widget body is a fragment — `View` is the screen root; use `Layers` (free placement) or `Panel` (a styled box)");
         }
-        // A `control` body holds its behavior lines (`script`, `state`,
-        // `state_builtin`, `signal`, a default `transition`) beside the root;
-        // with no code-behind here they carry nothing for the picture. A
-        // `widget` has no behavior to raise or read them, so there they are
-        // refused, not skipped, except `signal`: a widget's code raises its
-        // signals. `state_builtin` names must be built-ins.
+        // A widget's body holds its lines (`behavior`, `state`,
+        // `state_builtin`, `keys`, `signal`, `code`, a default
+        // `transition`) beside the root; they carry nothing for the
+        // picture. `state_builtin` names must be built-ins.
         let mut keys_mask = 0u8;
         let mut behavior: Option<(AstNode, BehaviorSpec)> = None;
+        let mut signals: Vec<SignalDecl> = Vec::new();
+        let mut code: Option<String> = None;
         for b in n.children.iter().filter_map(|i| if let AstItem::Node(b) = i { Some(b) } else { None }) {
             match b.type_word.as_str() {
-                "script" | "state" | "state_builtin" | "keys" | "behavior" if n.type_word == "widget" => {
-                    self.error("G0077", b.line, format!("`{}` lines belong to a `control` body (they describe its behavior) — a `widget` has none", b.type_word));
-                }
-                // Everything the page that places the widget or control
-                // hears from it: names only, the types are the code's
-                // signal enum. Named twice, the code's enum could not match
-                // the line.
+                // Everything the line that places the widget hears from
+                // it, each with its value's type: the build writes the
+                // widget's signal enum from it.
                 "signal" => {
-                    let mut seen: Vec<&str> = Vec::new();
-                    for word in b.args.iter().filter_map(|a| a.as_ident()) {
-                        if seen.contains(&word) {
-                            self.error("G0077", b.line, format!("`signal {word}` is listed twice — each signal is named once"));
+                    for entry in &b.args {
+                        let decl: SignalDecl = match entry {
+                            AstValue::Ident { word, .. } => SignalDecl { name: word.clone(), ty: None },
+                            AstValue::Call { name: word, args } => match args.as_slice() {
+                                [AstValue::Ident { word: ty, .. }] => SignalDecl { name: word.clone(), ty: Some(ty.clone()) },
+                                _ => {
+                                    self.error("G5012", b.line, format!("`signal {word}(…)` names one type — `{word}(f64)`, or `{word}(crate::model::Pick)`"));
+                                    continue;
+                                }
+                            },
+                            other => {
+                                self.error("G0077", b.line, format!("`signal` lists names — `signal value_changed(f64), drag_started` (got `{}`)", spell(other)));
+                                continue;
+                            }
+                        };
+                        // Named twice, the enum would have two variants of
+                        // one name.
+                        if signals.iter().any(|s| s.name == decl.name) {
+                            self.error("G0077", b.line, format!("`signal {}` is listed twice — each signal is named once", decl.name));
+                            continue;
                         }
-                        seen.push(word);
+                        // A placement's `on:activate` would not say whether
+                        // it means the event or the signal.
+                        if EVENTS.contains(&decl.name.as_str()) || decl.name == "key" {
+                            self.error("G0077", b.line, format!("`signal {}`: `{}` is an event word, so `on:{}` on a placement could not say which it means — name what happened in the widget's words: `undo_pressed`, `value_changed`", decl.name, decl.name, decl.name));
+                            continue;
+                        }
+                        // The enum is written in the build's file, where the
+                        // `use` lines of the widget's code do not reach.
+                        if let Some(ty) = &decl.ty {
+                            if !RUST_OWN_TYPES.contains(&ty.as_str()) && !ty.contains("::") {
+                                self.error("G5012", b.line, format!("`signal {}({ty})`: a type that is not Rust's own is written by its full path, as the `code` line names the struct — `{}(crate::model::{ty})`", decl.name, decl.name));
+                            }
+                        }
+                        signals.push(decl);
                     }
+                }
+                // The struct that drives each instance, by its full path:
+                // the build writes the widget's routing to it.
+                "code" => {
+                    let Some(path) = b.name.as_deref() else {
+                        self.error("G5011", b.line, "`code` names the widget's struct by its full path — `code crate::ui::code::Lamp`");
+                        continue;
+                    };
+                    if !path.contains("::") {
+                        self.error("G5011", b.line, format!("`code {path}`: the struct is named by its full path, as the crate reaches it — `code crate::ui::code::{path}`"));
+                        continue;
+                    }
+                    if !b.args.is_empty() || !b.props.is_empty() || !b.children.is_empty() || !b.styles.is_empty() {
+                        self.error("G5011", b.line, format!("`code {path}` takes the path alone"));
+                    }
+                    if code.is_some() {
+                        self.error("G5011", b.line, "one `code` line per widget — a widget has one struct");
+                        continue;
+                    }
+                    code = Some(path.to_string());
                 }
                 // The Godot addon's word: a script file was the control's
                 // behavior there. Here the behavior is Rust the file names
@@ -3227,7 +3383,7 @@ impl<'a> Compiler<'a> {
                 // a dropped `script` line left the effect page's switch
                 // deaf to taps).
                 "script" => {
-                    self.error("G0082", b.line, format!("`script` is the Godot addon's word — a control names its input behavior here: `behavior <name> by $value in $min..$max` ({}); code-behind input is `on:pointer=` + `keys`", self.behavior_names()));
+                    self.error("G0082", b.line, format!("`script` is the Godot addon's word — a widget names its input behavior here: `behavior <name> by $value in $min..$max` ({}); code-behind input is `on:pointer=` + `keys`", self.behavior_names()));
                 }
                 // GP52/GP53: `behavior <name> by $value in $min..$max,
                 // step=$step, key_unit=5%` — the contract names the INPUT
@@ -3248,7 +3404,7 @@ impl<'a> Compiler<'a> {
                         continue;
                     }
                     if behavior.is_some() {
-                        self.error("G0082", b.line, "one `behavior` line per control — a behavior is already declared");
+                        self.error("G0082", b.line, "one `behavior` line per widget — a behavior is already declared");
                         continue;
                     }
                     behavior = Some((b.clone(), spec));
@@ -3270,7 +3426,7 @@ impl<'a> Compiler<'a> {
                             "enter" => KEYS_ENTER,
                             "space" => KEYS_SPACE,
                             "tab" => {
-                                self.error("G0077", b.line, "`keys tab` — Tab is the way OFF a control (the router's law), never claimable");
+                                self.error("G0077", b.line, "`keys tab` — Tab is the way OFF a widget (the router's law), never claimable");
                                 0
                             }
                             _ => {
@@ -3304,8 +3460,8 @@ impl<'a> Compiler<'a> {
                             _ => None,
                         };
                         match builtin {
-                            Some(b_word) if b_word == word => self.error("G0077", b.line, format!("`state {word}` names a built-in — declare it `state_builtin {word}`; `state` declares the control's own words")),
-                            Some(b_word) => self.error("G0077", b.line, format!("`state {word}` — the built-in is spelled `{b_word}` and is declared `state_builtin {b_word}`; `state` declares the control's own words")),
+                            Some(b_word) if b_word == word => self.error("G0077", b.line, format!("`state {word}` names a built-in — declare it `state_builtin {word}`; `state` declares the widget's own words")),
+                            Some(b_word) => self.error("G0077", b.line, format!("`state {word}` — the built-in is spelled `{b_word}` and is declared `state_builtin {b_word}`; `state` declares the widget's own words")),
                             None => {}
                         }
                     }
@@ -3313,7 +3469,7 @@ impl<'a> Compiler<'a> {
                 _ => {}
             }
         }
-        let bodies: Vec<&AstNode> = n.children.iter().filter_map(|i| if let AstItem::Node(b) = i { Some(b) } else { None }).filter(|b| !matches!(b.type_word.as_str(), "script" | "state" | "state_builtin" | "signal" | "keys" | "behavior" | "transition" | "when" | "anim" | "style" | "arrangement")).collect();
+        let bodies: Vec<&AstNode> = n.children.iter().filter_map(|i| if let AstItem::Node(b) = i { Some(b) } else { None }).filter(|b| !matches!(b.type_word.as_str(), "script" | "state" | "state_builtin" | "signal" | "keys" | "behavior" | "code" | "transition" | "when" | "anim" | "style" | "arrangement")).collect();
         if bodies.len() != 1 {
             self.error("G0028", n.line, format!("widget `{name}` needs exactly one root node in its body"));
             return;
@@ -3367,9 +3523,12 @@ impl<'a> Compiler<'a> {
             }
             arrangements.push(arrangement);
         }
-        // The no-host fence is the WIDGET's: a `control` body legitimately
-        // carries a default `transition` line for its own states.
-        if host.is_none() && n.type_word == "widget" {
+        // The no-host fence is a widget's that takes no input and holds
+        // no value: one that does legitimately carries a default
+        // `transition` line for its own states and its value's slots.
+        let takes_input: bool = widget_takes_input(n);
+        let holds_value: bool = widget_holds_value(n);
+        if host.is_none() && !takes_input && !holds_value {
             for w in n.children.iter().filter_map(|i| if let AstItem::Node(b) = i { Some(b) } else { None }).filter(|b| b.type_word == "when" || b.type_word == "transition") {
                 // A hostless widget may pose ITS OWN body on the screen
                 // class (`when screen.landscapeSmall { card.width = 420 }`,
@@ -3393,22 +3552,21 @@ impl<'a> Compiler<'a> {
         }
         let states: Vec<String> = n.children.iter().filter_map(|i| if let AstItem::Node(b) = i { Some(b) } else { None }).filter(|b| b.type_word == "state").flat_map(|b| b.args.iter().filter_map(|a| a.as_ident()).map(str::to_string)).collect();
         let state_builtins: Vec<String> = n.children.iter().filter_map(|i| if let AstItem::Node(b) = i { Some(b) } else { None }).filter(|b| b.type_word == "state_builtin").flat_map(|b| b.args.iter().filter_map(|a| a.as_ident()).map(str::to_string)).collect();
-        // One list, two raisers: a control's behavior raises the names it
-        // knows (`drag_started`), and a widget's or control's code raises
-        // every name on the list. A control with code hears its behavior's
-        // first and passes them on; which one has code, the build knows
-        // (`BuildOptions::widget_code`). The compile is told it only to
-        // refuse an `on:` line on a placement (G5005), so the lists here
-        // are the same either way.
-        let is_control: bool = n.type_word == "control";
-        let mut signals: Vec<String> = Vec::new();
-        let mut code_signals: Vec<String> = Vec::new();
-        for word in n.children.iter().filter_map(|i| if let AstItem::Node(b) = i { Some(b) } else { None }).filter(|b| b.type_word == "signal").flat_map(|b| b.args.iter().filter_map(|a| a.as_ident())) {
-            if is_control {
-                signals.push(word.to_string());
-            }
-            if !code_signals.iter().any(|s| s == word) {
-                code_signals.push(word.to_string());
+        // A running binary has the routing its build wrote, and no other.
+        if let Some(built) = self.options.built_widget_code {
+            let built_path: Option<&str> = built.iter().find(|(w, _)| *w == name).map(|(_, path)| *path);
+            if built_path != code.as_deref() {
+                let line: u32 = n.children.iter().find_map(|i| match i {
+                    AstItem::Node(b) if b.type_word == "code" => Some(b.line),
+                    _ => None,
+                }).unwrap_or(n.line);
+                let what: String = match (built_path, code.as_deref()) {
+                    (None, Some(path)) => format!("`code {path}` is new"),
+                    (Some(path), None) => format!("the build's `code {path}` is gone"),
+                    (Some(old), Some(path)) => format!("`code {path}` names another struct than the build's `code {old}`"),
+                    (None, None) => unreachable!("the two differ"),
+                };
+                self.error("G5011", line, format!("widget `{name}`: {what} — the program's routing to a widget's code is written at build, so this needs a rebuild"));
             }
         }
         // One word, one meaning: `when <word>` in the body could not say
@@ -3425,7 +3583,7 @@ impl<'a> Compiler<'a> {
                 keys_mask &= !spec.keys;
             }
         }
-        self.widgets.insert(name, WidgetDef { params: n.params.clone(), body: bodies[0].clone(), anims, host, props, whens, transitions, styles, states, state_builtins, arrangements, signals, code_signals, keys: keys_mask, behavior, control: is_control, line: n.line });
+        self.widgets.insert(name, WidgetDef { params: n.params.clone(), body: bodies[0].clone(), anims, host, props, whens, transitions, styles, states, state_builtins, arrangements, signals, code, takes_input, holds_value, keys: keys_mask, behavior, line: n.line });
     }
 
     /// `easing=name` plus its parameter words on the same line
@@ -3973,7 +4131,7 @@ impl<'a> Compiler<'a> {
                     // rule), so the lane is refused there.
                     let slot_lane: Option<(String, String)> = if let Some(rest) = path.strip_prefix("slot.") {
                         if !self.control_scopes.contains(scope) {
-                            self.error("G0063", step.line, "`slot.` anim targets work only in a control's OWN scoped anims — from outside, a control's internals stay invisible (the widget rule)");
+                            self.error("G0063", step.line, "`slot.` anim targets work only in a widget's OWN scoped anims — from outside, a widget's insides stay hidden");
                             continue;
                         }
                         match rest.split_once('.') {
@@ -3989,7 +4147,7 @@ impl<'a> Compiler<'a> {
                                 let full = format!("{scope}/{sname}");
                                 if self.page.find(&full).map(|id| self.page.nodes[id].kind) != Some(Kind::Slot) {
                                     let slots: Vec<String> = self.page.nodes.iter().filter(|nd| nd.kind == Kind::Slot && nd.name != NO_STR).map(|nd| self.page.str(nd.name).to_string()).filter(|nm| nm.starts_with(&format!("{scope}/"))).map(|nm| nm.rsplit('/').next().unwrap_or_default().to_string()).collect();
-                                    self.error("G0060", step.line, format!("`{path}`: no slot named `{sname}` in this control{}", if slots.is_empty() { String::new() } else { format!(" — its slots: {}", slots.join(", ")) }));
+                                    self.error("G0060", step.line, format!("`{path}`: no slot named `{sname}` in this widget{}", if slots.is_empty() { String::new() } else { format!(" — its slots: {}", slots.join(", ")) }));
                                     continue;
                                 }
                                 Some((full, ch.to_string()))
@@ -4880,7 +5038,7 @@ impl<'a> Compiler<'a> {
                 // Retired wrappers: a `$value` follows the control's value
                 // with no word around it. The inner value still compiles,
                 // so the rest of the file is checked in the same build.
-                self.error("G0081", line, format!("`{name}()` is gone — a `$value` follows the control's value by itself: write `{}`", spell(&args[0])));
+                self.error("G0081", line, format!("`{name}()` is gone — a `$value` follows the widget's value by itself: write `{}`", spell(&args[0])));
                 self.value(&args[0], line, key)
             }
             AstValue::Call { name, args } if name == "round" && !args.is_empty() => {
@@ -4926,7 +5084,7 @@ impl<'a> Compiler<'a> {
                     "fill" | "hug" => self.error("G0085", line, format!("`{name}(…)` is a size — it is written where a size goes (`width=fill(2)`, `cols=[fill(2), 80]`, `row_height=fill(2)`)")),
                     "arc" | "angle" if key == Some(PropKey::Automatic) => {}
                     "round" => self.error("G0058", line, "`round()` rounds a number — `round($value, 0.5)`; it was given none"),
-                    "live" | "bind" => self.error("G0081", line, format!("`{name}()` is gone — a `$value` follows the control's value by itself")),
+                    "live" | "bind" => self.error("G0081", line, format!("`{name}()` is gone — a `$value` follows the widget's value by itself")),
                     _ => self.error("G0085", line, format!("`{name}(…)` is not a call gogo has — a number takes `round(number, step)`, a size takes `fill(n)` or `hug(n)`, `automatic=` takes `arc(…)` or `angle(…)`, and an `on:` word takes an action (`play`, `go`, `toggle`, `emit`)")),
                 }
                 let compiled: Vec<Value> = args.iter().map(|a| self.value(a, line, None)).collect();
@@ -5196,7 +5354,7 @@ impl<'a> Compiler<'a> {
                 // A `when` response is one fixed value, held while the
                 // state is on: it cannot follow, and the starting number
                 // would stand there looking right until the value moves.
-                self.error("G0083", p.line, format!("`{}` reads the control's `$value`, which moves while the page runs — a `when` response is one fixed value; write the property on the node line (`{}={}`) and it follows", p.key, p.key, spell(&p.value)));
+                self.error("G0083", p.line, format!("`{}` reads the widget's `$value`, which moves while the page runs — a `when` response is one fixed value; write the property on the node line (`{}={}`) and it follows", p.key, p.key, spell(&p.value)));
                 return None;
             }
             let step: f32 = round_step.unwrap_or(if key == PropKey::Text { 0.1 } else { 0.0 });
@@ -5427,9 +5585,7 @@ impl<'a> Compiler<'a> {
                     self.error("G5001", n.line, format!("`{}` is `for={:?}` — it fills a {:?}'s body; instantiate it as the direct body: `{:?} name {{ {} … }}`", n.type_word, host, host, host, n.type_word));
                 }
             }
-            if self.options.widgets_with_code.contains(&n.type_word.as_str()) {
-                self.refuse_on_words_on_code(n, &def);
-            }
+            let wired: Vec<(String, AstProp)> = self.placement_wiring(n, &def);
             let mut scope = HashMap::new();
             for p in &def.params {
                 scope.insert(p.key.clone(), p.value.clone());
@@ -5443,7 +5599,7 @@ impl<'a> Compiler<'a> {
             // `value=$value`: its own value follows the outer one. Asked
             // before this instance's scope goes on, where the instance
             // line was written.
-            let value_from: Option<String> = if def.control { n.props.iter().find(|p| p.key == "value").and_then(|p| self.control_value_read_by(&p.value)) } else { None };
+            let value_from: Option<String> = if def.has_contract() { n.props.iter().find(|p| p.key == "value").and_then(|p| self.control_value_read_by(&p.value)) } else { None };
             self.scopes.push(scope);
             // Filled in below for a control, once its path is known.
             self.scope_roots.push(None);
@@ -5493,7 +5649,7 @@ impl<'a> Compiler<'a> {
             // An instance-line `when` may answer with `slot.` paths —
             // rewritten onto their real addresses with the same check a
             // `for=` style gets at its declaration.
-            if def.control && inst_states.iter().any(|k| k.type_word == "when" && when_has_slot_path(k)) {
+            if def.has_contract() && inst_states.iter().any(|k| k.type_word == "when" && when_has_slot_path(k)) {
                 let target = SlotTarget::Control(n.type_word.clone(), slot_contract(&def.body, &self.widgets));
                 for k in &mut inst_states {
                     if k.type_word == "when" {
@@ -5513,14 +5669,14 @@ impl<'a> Compiler<'a> {
             self.style_scopes.push(def.styles.clone());
             self.widget_stack.push(n.type_word.clone());
             self.slot_writes.push(HashMap::new());
-            if def.control {
+            if def.has_contract() {
                 let root: String = self.prefix.join("/");
                 if let Some(slot) = self.scope_roots.last_mut() {
                     *slot = Some(root.clone());
                 }
                 self.control_scopes.insert(root);
             }
-            self.custom_state_stack.push(if def.control { def.states.clone() } else { Vec::new() });
+            self.custom_state_stack.push(if def.has_contract() { def.states.clone() } else { Vec::new() });
             // The widget's own arrangements: a word in a `when`,
             // `transition` or `go(…)` of its body names one of these.
             let (first, names): (u32, Vec<String>) = self.control_arrangement_run(&n.type_word, &def.arrangements);
@@ -5539,10 +5695,8 @@ impl<'a> Compiler<'a> {
                 self.anim(a);
             }
             let animated: (u32, u32) = self.control_anim_run(&n.type_word, &def.anims);
-            // `signals` inside the body: the instance's `on:` wiring binds
-            // to that node, not the root (the Slider inside LabeledSlider).
-            let on_props: Vec<AstProp> = n.props.iter().filter(|p| p.key.starts_with("on:")).cloned().collect();
-            self.instance_on.push(if has_signals_node(&def.body) { Some(on_props) } else { None });
+            // What the placement wires, for `emit(<signal>)` in the body.
+            self.wirings.push(Wiring { widget: n.type_word.clone(), signals: def.signals.clone(), has_code: def.code.is_some(), wired: wired.clone() });
             // Widget-line props bake onto the body root, under its own
             // (`widget X for=Radio, min_height=44` — dropping them would
             // lose the 44 silently).
@@ -5568,7 +5722,7 @@ impl<'a> Compiler<'a> {
             for w in &mut t.whens {
                 w.styled = true;
             }
-            self.instance_on.pop();
+            self.wirings.pop();
             self.style_scopes.pop();
             self.widget_stack.pop();
             self.slot_writes.pop();
@@ -5585,7 +5739,7 @@ impl<'a> Compiler<'a> {
                     // raises `held` would wait forever; refused naming
                     // what IS available (the shipped
                     // err-undeclared-contract-state).
-                    if def.control {
+                    if def.has_contract() {
                         let mut bad = false;
                         for word in k.name.iter().map(String::as_str).chain(k.args.iter().filter_map(|a| a.as_ident())) {
                             let control_word = matches!(word, "held" | "hovered" | "focused" | "focus_within" | "selected" | "disabled");
@@ -5618,7 +5772,7 @@ impl<'a> Compiler<'a> {
                         // (GP37) — parked as a warning, never a silent
                         // drop, so copied files keep building.
                         self.diags.truncate(before);
-                        self.warning("G0036", k.line, "an instance `when` names no declared state of this control (`state a, b` in its body would declare it) — the block is parked");
+                        self.warning("G0036", k.line, "an instance `when` names no declared state of this widget (`state a, b` in its body would declare it) — the block is parked");
                     }
                 } else {
                     let tr = self.transition(k, PENDING_NODE);
@@ -5650,7 +5804,7 @@ impl<'a> Compiler<'a> {
                     }
                 };
                 for w in &def.whens {
-                    let poses_own_body: bool = (def.host.is_none() && !def.control) || w.name.as_deref().is_some_and(|word| def.arrangements.iter().any(|a| a == word));
+                    let poses_own_body: bool = (def.host.is_none() && !def.has_contract()) || w.name.as_deref().is_some_and(|word| def.arrangements.iter().any(|a| a == word));
                     if !poses_own_body {
                         // A `for=` widget's scope responses answer the
                         // hosting control.
@@ -5683,7 +5837,7 @@ impl<'a> Compiler<'a> {
                 // it sits on the instance's root, and `base` in it is the
                 // instance with no arrangement on.
                 let names_own: bool = tr.args.iter().filter_map(|a| a.as_ident()).chain(tr.arrows.iter().map(String::as_str)).any(|word| def.arrangements.iter().any(|a| a == word));
-                if names_own || (def.host.is_none() && !def.control && !def.arrangements.is_empty()) {
+                if names_own || (def.host.is_none() && !def.has_contract() && !def.arrangements.is_empty()) {
                     let mut t2 = self.transition(tr, PENDING_NODE);
                     for end in [&mut t2.from, &mut t2.to] {
                         if *end == Some(State::Arrangement(BASE)) {
@@ -5693,9 +5847,9 @@ impl<'a> Compiler<'a> {
                     t.transitions.push(t2);
                     continue;
                 }
-                if def.control {
+                if def.has_contract() {
                     if !tr.args.is_empty() || !tr.arrows.is_empty() {
-                        self.error("G0034", tr.line, "a control declaration's transition is its default feel — no endpoints (`transition duration=0.15, easing=cubic_out`); state pairs go on styles or instances");
+                        self.error("G0034", tr.line, "the transition of a widget that takes input is its default feel — no endpoints (`transition duration=0.15, easing=cubic_out`); state pairs go on styles or instances");
                         continue;
                     }
                     let t2 = self.transition(tr, PENDING_NODE);
@@ -5709,22 +5863,31 @@ impl<'a> Compiler<'a> {
             self.arrangement_scopes.pop();
             t.arrangements = arranged;
             t.anims = animated;
-            if def.control && !def.states.is_empty() {
+            if def.has_contract() && !def.states.is_empty() {
                 t.custom_states = def.states.iter().map(|w| self.intern(w)).collect();
             }
-            if def.control {
+            if def.takes_input {
                 t.key_claim = def.keys;
                 if let Some((b, spec)) = def.behavior.clone() {
-                    let drag_started = if def.signals.iter().any(|s| s == "drag_started") { self.intern("drag_started") } else { NO_STR };
-                    let drag_ended = if def.signals.iter().any(|s| s == "drag_ended") { self.intern("drag_ended") } else { NO_STR };
                     let selected = def.state_builtins.iter().any(|w| w == "selected");
-                    self.behavior_line(&b, spec, drag_started, drag_ended, selected);
+                    self.behavior_line(&b, spec, selected);
+                }
+            }
+            // A widget with code: its signals leave through its generated
+            // routing, so the placement's wiring stays on the instance's
+            // root, under each signal's name (no event has one, so input
+            // never fires it): the build reads it from there.
+            if def.code.is_some() {
+                for (signal, wire) in &wired {
+                    if let Some(h) = self.code_signal_wire(&n.type_word, signal, wire, &def) {
+                        t.handlers.push(h);
+                    }
                 }
             }
             // The contract's `state_builtin focused` line is the opt-in
             // that makes the instance root keyboard-reachable (GP26);
             // push_slot folds in the `keyboard_target=off` opt-out.
-            if def.control && def.state_builtins.iter().any(|w| w == "focused") {
+            if def.takes_input && def.state_builtins.iter().any(|w| w == "focused") {
                 t.node.focusable = true;
             }
             // The root remembers its widget: the page build emits one
@@ -5975,7 +6138,7 @@ impl<'a> Compiler<'a> {
                     // also feeds the D2 advisory.
                     if def.for_target.is_none() && !def.whens.is_empty() {
                         let wearer: Option<(String, Option<(Vec<String>, Vec<String>)>)> = if *from_instance {
-                            self.widget_stack.last().and_then(|w| self.widgets.get(w)).filter(|d| d.control).map(|d| (self.widget_stack.last().cloned().unwrap_or_default(), Some((d.states.clone(), d.state_builtins.clone()))))
+                            self.widget_stack.last().and_then(|w| self.widgets.get(w)).filter(|d| d.has_contract()).map(|d| (self.widget_stack.last().cloned().unwrap_or_default(), Some((d.states.clone(), d.state_builtins.clone()))))
                         } else if kind.is_press_surface() || matches!(kind, Kind::Slider | Kind::Input) {
                             Some((n.type_word.clone(), None))
                         } else {
@@ -6058,24 +6221,24 @@ impl<'a> Compiler<'a> {
         }
         // Which `on:` words of `all_props` came from an instance's line,
         // by their place among the `on:` words: the first `own_on` are
-        // the node's own lines', the ones up to `instance_on_end` the
-        // line's of the instance this node is the root of, and the rest
-        // (`signals_bodies` widget bodies out) the line's of the instance
-        // whose body marks this node `signals`.
+        // the node's own lines', the rest the hooks (`on:show=play(…)`)
+        // of the instance this node is the root of. The instance's other
+        // `on:` words wire the widget's signals (`placement_wiring`) and
+        // never land here.
         //
-        // Needed because such a handler is a line of the file that places
-        // the instance: `go(x)` in it names that file's arrangement, not
-        // one of the widget's own. Counted, so no word is copied: nothing
-        // between here and the loop that reads them adds, drops or
-        // reorders an `on:` word.
+        // Needed because a hook is a line of the file that places the
+        // instance: `play(x)` in it names that file's anim, not one of the
+        // widget's own. Counted, so no word is copied: nothing between
+        // here and the loop that reads them adds, drops or reorders an
+        // `on:` word.
         let own_on: usize = all_props.iter().filter(|p| p.key.starts_with("on:")).count();
         if let Some(i) = instance {
             let params: Vec<String> = self.scopes.last().map(|s| s.keys().cloned().collect()).unwrap_or_default();
-            let root_takes_on = matches!(self.instance_on.last(), None | Some(None));
-            all_props.extend(i.props.iter().filter(|p| !params.contains(&p.key) && (root_takes_on || !p.key.starts_with("on:"))).cloned());
+            all_props.extend(i.props.iter().filter(|p| !params.contains(&p.key) && p.key.strip_prefix("on:").is_none_or(|word| PLACEMENT_HOOKS.contains(&word))).cloned());
         }
-        let instance_on_end: usize = if instance.is_some() { all_props.iter().filter(|p| p.key.starts_with("on:")).count() } else { own_on };
-        let signals_bodies: usize = if instance.is_some() { 2 } else { 1 };
+        // A body root that is a behavior's: its change carries the
+        // behavior's value, and it takes `press` and `release`.
+        let behavior_payload: Option<Payload> = if instance.is_some() { self.widget_stack.last().and_then(|w| self.widgets.get(w)).and_then(|d| d.behavior.as_ref().map(|(_, spec)| spec.payload)) } else { None };
         // `slot.<name>.<prop>=` written on a line (a control instance,
         // or a built-in with parts): checked against the contract
         // standing here, then delivered to the slot node / the node word
@@ -6087,7 +6250,7 @@ impl<'a> Compiler<'a> {
                 Some(SlotTarget::Builtin(kind, n.type_word.clone()))
             } else if instance.is_some() {
                 match self.widget_stack.last().and_then(|w| self.widgets.get(w)) {
-                    Some(d) if d.control => Some(SlotTarget::Control(shown.clone(), slot_contract(&d.body, &self.widgets))),
+                    Some(d) if d.has_contract() => Some(SlotTarget::Control(shown.clone(), slot_contract(&d.body, &self.widgets))),
                     _ => None,
                 }
             } else {
@@ -6100,7 +6263,7 @@ impl<'a> Compiler<'a> {
                     continue;
                 }
                 match &target {
-                    None => self.error("G3002", p.line, format!("`{}`: a {shown} has no slots to restyle — slot paths ride a control's contract (a `for=` style, or a control instance line)", p.key)),
+                    None => self.error("G3002", p.line, format!("`{}`: a {shown} has no slots to restyle — slot paths restyle a widget's slots (a `for=` style, or the line that places the widget)", p.key)),
                     Some(t) => {
                         if let Some((slot, ap)) = self.slot_path(&p, t, false) {
                             if slot.is_empty() {
@@ -6115,11 +6278,7 @@ impl<'a> Compiler<'a> {
             all_props = kept;
         }
         if signals {
-            if let Some(slot) = self.instance_on.last_mut() {
-                if let Some(props) = slot.take() {
-                    all_props.extend(props);
-                }
-            }
+            self.error("G5010", n.line, format!("the `signals` word is gone — a node in a widget raises the widget's signal by its own line (`on:activate=emit(<signal>)`, the signal on the widget's `signal` line), and the line that places the widget wires it (`on:<signal>=<Handler>`)"));
         }
         // Positional size arg: `Button 44x44`.
         for a in n.args.iter().chain(instance.iter().flat_map(|i| i.args.iter())) {
@@ -6188,14 +6347,23 @@ impl<'a> Compiler<'a> {
                 continue;
             }
             if let Some(action) = p.key.strip_prefix("on:") {
-                let bodies: usize = if on_seen < own_on { 0 } else if on_seen < instance_on_end { 1 } else { signals_bodies };
+                let is_own: bool = on_seen < own_on;
                 on_seen += 1;
-                let kept: usize = self.arrangement_scopes.len().saturating_sub(bodies);
-                let set_aside: Vec<ArrangementScope> = self.arrangement_scopes.split_off(kept);
-                let handler: Option<OnHandler> = self.handler(action, p);
-                self.arrangement_scopes.extend(set_aside);
+                let handler: Option<OnHandler> = if is_own {
+                    let carries: EventCarries = event_carries(action, kind, behavior_payload);
+                    self.on_word(action, p, kind, carries)
+                } else {
+                    // The instance's hook, one file out.
+                    let kept: usize = self.arrangement_scopes.len().saturating_sub(1);
+                    let set_aside: Vec<ArrangementScope> = self.arrangement_scopes.split_off(kept);
+                    let h: Option<OnHandler> = self.handler(action, p);
+                    self.arrangement_scopes.extend(set_aside);
+                    h
+                };
+                // Checked even when the word is wired nowhere: the line is
+                // still written on this node.
+                self.check_event_kind(action, kind, behavior_payload.is_some(), p.line);
                 if let Some(h) = handler {
-                    self.check_event_kind(action, kind, p.line);
                     tmp.handlers.push(h);
                 }
                 continue;
@@ -6210,7 +6378,7 @@ impl<'a> Compiler<'a> {
                     _ => false,
                 });
                 if fights {
-                    self.error("G4003", p.line, format!("'{}' follows the control's `$value` AND is held by a `when` on this node — two writers would fight on every flip", p.key));
+                    self.error("G4003", p.line, format!("'{}' follows the widget's `$value` AND is held by a `when` on this node — two writers would fight on every flip", p.key));
                 }
                 tmp.follows.push((prop.key, root, step));
             }
@@ -6239,21 +6407,13 @@ impl<'a> Compiler<'a> {
         }
         self.stops_ctx = None;
         tmp.props.extend(subtree_defaults);
-        if signals {
-            // Auto-wiring (the addon's On<Instance><Event> contract): with
-            // no `on:` written, the surface's events report under the
-            // INSTANCE name — the name the file gave the widget IS the
-            // handler; an explicit `on:` on the instance line wins.
-            let inst = self.prefix.join("/");
-            if !inst.is_empty() {
-                let action = Action::Named(self.intern(&inst));
-                for ev in ["activate", "press", "release", "change", "edit"] {
-                    let id = self.intern(ev);
-                    if !tmp.handlers.iter().any(|h| h.event == id) {
-                        tmp.handlers.push(OnHandler { event: id, action });
-                    }
-                }
-            }
+        // A control in a widget's body with no `on:` line sends nothing: a
+        // page hears a widget only through its signals.
+        if own_on == 0 && !self.wirings.is_empty() && matches!(kind, Kind::Button | Kind::Check | Kind::Toggle | Kind::Slider | Kind::Input) {
+            let widget: String = self.wirings.last().map(|w| w.widget.clone()).unwrap_or_default();
+            let shown: String = n.name.clone().map_or(format!("a {kind:?}"), |name| format!("`{} {name}`", n.type_word));
+            let event: &str = if matches!(kind, Kind::Slider | Kind::Input) { "change" } else { "activate" };
+            self.warning("G5009", n.line, format!("{shown} in widget `{widget}` sends nothing: it has no `on:` line — raise a signal of the widget (`on:{event}=emit(<signal>)`), or in a widget with code name its handler (`on:{event}=<Name>`)"));
         }
         tmp.node.placement = self.placement(&placement_props, n.line);
         let mut padding_written: [bool; 4] = [false; 4];
@@ -6655,7 +6815,7 @@ impl<'a> Compiler<'a> {
     /// The root and the slots the behavior reads resolve to arena ids at
     /// the end of the build, when the subtree exists
     /// (`pending_behaviors`).
-    fn behavior_line(&mut self, b: &AstNode, spec: BehaviorSpec, drag_started: StrId, drag_ended: StrId, selected: bool) {
+    fn behavior_line(&mut self, b: &AstNode, spec: BehaviorSpec, selected: bool) {
         let name = spec.name;
         let by = b.clauses.iter().find(|(k, _)| k == "by").map(|(_, v)| v.clone());
         let range = b.clauses.iter().find(|(k, _)| k == "in").map(|(_, v)| v.clone());
@@ -6713,7 +6873,7 @@ impl<'a> Compiler<'a> {
         }
         let path = self.prefix.join("/");
         let id: StrId = self.intern(name);
-        self.pending_behaviors.push(PendingBehavior { path, name: id, spec, selected, min, max, step, key_unit, rest, drag_started, drag_ended, line: b.line });
+        self.pending_behaviors.push(PendingBehavior { path, name: id, spec, selected, min, max, step, key_unit, rest, line: b.line });
     }
 
     /// `automatic=<kind> by $value in $min..$max` on a slot line (D134,
@@ -6731,12 +6891,12 @@ impl<'a> Compiler<'a> {
             }
             return Auto::NoAuto;
         };
-        // Only a `control` has a value to drive the geometry (the shipped
-        // needs-a-control fence): in a plain widget the coupling would
+        // Only a widget with a value or states can drive the geometry (the
+        // shipped needs-a-control fence): elsewhere the coupling would
         // read as working and drive nothing.
         if let Some(w) = self.widget_stack.last() {
-            if self.widgets.get(w).map_or(false, |d| !d.control) {
-                self.error("G5107", kind_prop.line, "`automatic=` is automatic geometry — it needs a `control` (a value to drive it); widgets have no value");
+            if self.widgets.get(w).map_or(false, |d| !d.has_contract()) {
+                self.error("G5107", kind_prop.line, "`automatic=` is automatic geometry — it needs the widget's value or its states to drive it: declare `$value` on the widget (`widget Gauge $value=0, $min=0, $max=1`), or a `state` line for `automatic=presence`");
                 return Auto::NoAuto;
             }
         }
@@ -6986,39 +7146,146 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    /// G5005 for each `on:` word on `n`, a placement of a widget with code.
+    /// The `on:` words of `n`, a placement of the widget `def`, that wire
+    /// its signals: (signal, word). A hook (`on:show=play(…)`) is the
+    /// instance root's own and stays out.
     ///
-    /// Needed because the widget's code hears every event on its nodes:
-    /// the line would never reach the page (or the widget with code around
-    /// it), and nothing would say so; a page whose `handle` has a catch-all
-    /// arm still compiles without the handler.
-    ///
-    /// The message names the variant the widget's signal reaches the page
-    /// by when the instance sits on the page itself, outside any repeat;
-    /// deeper, it names none.
-    fn refuse_on_words_on_code(&mut self, n: &AstNode, def: &WidgetDef) {
-        let on_words: Vec<&AstProp> = n.props.iter().filter(|p| p.key.starts_with("on:")).collect();
-        if on_words.is_empty() {
-            return;
-        }
-        let around: Option<&String> = self.widget_stack.iter().rev().find(|w| self.options.widgets_with_code.contains(&w.as_str()));
-        let hearer: String = around.map_or("the page".to_string(), |w| format!("`{w}`'s code"));
+    /// Needed because a placement hears its widget through the widget's
+    /// signals alone: any other word would sit on the line and never run,
+    /// so it is refused (G5005), naming the signals there are.
+    fn placement_wiring(&mut self, n: &AstNode, def: &WidgetDef) -> Vec<(String, AstProp)> {
+        let mut wired: Vec<(String, AstProp)> = Vec::new();
         let name: &str = n.name.as_deref().unwrap_or("(no name)");
-        let hint: String = if def.code_signals.is_empty() {
-            format!("take it out: `{}` raises no signal", n.type_word)
-        } else if self.prefix.is_empty() && n.name.is_some() {
-            format!("take it out and match the widget's signal (`Handler::{}(..)`)", crate::emit::pascal_case(&crate::emit::snake_case(name)))
-        } else {
-            "take it out and match the widget's signal".to_string()
-        };
-        for p in on_words {
-            let event: &str = p.key.trim_start_matches("on:");
-            let heard: &str = if matches!(event, "activate" | "press" | "release") { "the taps on it" } else { "the events on it" };
+        for p in n.props.iter().filter(|p| p.key.starts_with("on:")) {
+            let word: &str = &p.key["on:".len()..];
+            if PLACEMENT_HOOKS.contains(&word) {
+                continue;
+            }
             // Named with the file the word is written in: a widget's body
-            // root that places another widget is a line of that widget's file.
+            // root that places another widget is a line of that file.
             let outer: u16 = self.enter_origin(p.origin);
-            self.error("G5005", p.line, format!("`{}` on `{name}`: widget `{}` has code, which hears {heard}, so this line never reaches {hearer}; {hint}", p.key, n.type_word));
+            if def.signals.iter().any(|s| s.name == word) {
+                let is_handler_or_emit: bool = matches!(&p.value, AstValue::Ident { .. }) || matches!(&p.value, AstValue::Call { name, .. } if name == "emit");
+                if def.code.is_some() && !is_handler_or_emit {
+                    self.error("G5005", p.line, format!("`on:{word}={}` on `{name}`: widget `{}` has code, which raises `{word}` itself, so the signal reaches a handler — name one (`on:{word}=<Name>`), or raise a signal of the widget around it (`on:{word}=emit(<signal>)`)", spell(&p.value), n.type_word));
+                } else if self.wire_fits_level(word, p, def) {
+                    wired.push((word.to_string(), p.clone()));
+                }
+            } else {
+                let list: String = if def.signals.is_empty() { format!("`{}` raises none", n.type_word) } else { format!("its signals: {}", def.signals.iter().map(|s| format!("`{}`", s.name)).collect::<Vec<_>>().join(", ")) };
+                let hint: String = if EVENTS.contains(&word) || word == "key" {
+                    format!("`{word}` is an event of a node inside it; the widget's file raises a signal from it (`on:{word}=emit(<signal>)` there), and this line wires that signal")
+                } else {
+                    match nearest_word(word, &def.signals.iter().map(|s| s.name.as_str()).collect::<Vec<&str>>()) {
+                        Some(near) => format!("did you mean `on:{near}`?"),
+                        None => "a placement wires the signals its widget's `signal` line declares".to_string(),
+                    }
+                };
+                self.error("G5005", p.line, format!("`on:{word}` on `{name}`: widget `{}` has no signal `{word}` — {list}; {hint}", n.type_word));
+            }
             self.origin = outer;
+        }
+        wired
+    }
+
+    /// Whether `p`, a placement's `on:<signal>=` word for `signal` of the
+    /// widget `def`, fits the level the line is written on: inside a
+    /// widget with no code it raises a signal of that widget, never names
+    /// a handler (G5008); `emit(<outer>)` inside a widget names one of
+    /// that widget's signals, carrying the same type or none (G5007).
+    ///
+    /// Needed so a wrong word is refused once, at its own line and in its
+    /// own words: a word that passes is followed from every node that
+    /// raises the signal (`emit_in_widget`, `code_signal_wire`).
+    fn wire_fits_level(&mut self, signal: &str, p: &AstProp, def: &WidgetDef) -> bool {
+        let Some(level) = self.wirings.last().cloned() else { return true };
+        match &p.value {
+            AstValue::Ident { word, .. } if !level.has_code => {
+                self.error("G5008", p.line, format!("`on:{signal}={word}` in widget `{}`, which has no `code` line: a widget's file names no handler of the page — raise one of its signals (`on:{signal}=emit(<signal>)`); the line that places `{}` names the page's handler", level.widget, level.widget));
+                false
+            }
+            AstValue::Call { name, args } if name == "emit" => {
+                let Some(outer) = args.first().and_then(AstValue::as_ident) else {
+                    self.error("G0052", p.line, "`emit()` names what it raises — `emit(saved)`");
+                    return false;
+                };
+                let Some(decl) = level.signals.iter().find(|s| s.name == outer) else {
+                    let list: String = if level.signals.is_empty() { "it declares none".to_string() } else { format!("its signals: {}", level.signals.iter().map(|s| format!("`{}`", s.name)).collect::<Vec<_>>().join(", ")) };
+                    self.error("G5007", p.line, format!("`emit({outer})`: widget `{}` has no signal `{outer}` — {list}; a widget raises the signals its `signal` line declares", level.widget));
+                    return false;
+                };
+                let inner_ty: Option<&str> = def.signals.iter().find(|s| s.name == signal).and_then(|s| s.ty.as_deref());
+                if let Some(outer_ty) = decl.ty.as_deref() {
+                    if inner_ty != Some(outer_ty) {
+                        let inner_shown: String = inner_ty.map_or("no value".to_string(), |t| format!("`{t}`"));
+                        self.error("G5007", p.line, format!("`on:{signal}=emit({outer})`: `{outer}` carries `{outer_ty}`, and `{signal}` carries {inner_shown} — a signal passed on keeps its value's type"));
+                        return false;
+                    }
+                }
+                true
+            }
+            _ => true,
+        }
+    }
+
+    /// Where `signal`, raised by the code of the instance of `widget` just
+    /// built, goes: `wire` is its placement's word, the levels around it are
+    /// `self.wirings`. The handler names the signal's name as its event,
+    /// for the build to read off the instance's root.
+    ///
+    /// Needed because the code raises the signal while the page runs: the
+    /// build writes the routing that hands it on, and a word of a widget
+    /// with no code around it is followed out here, to the level that
+    /// names a handler or has code of its own. Each word on the way was
+    /// checked on its own line (`wire_fits_level`).
+    ///
+    /// Returns `None` for a widget around it that does not wire the
+    /// signal it passes on to (that signal goes nowhere), and for a word
+    /// out there that is an action (G5005): the routing hands a signal of
+    /// code to a handler, and carries out no `go`, `toggle` or `play`.
+    fn code_signal_wire(&mut self, widget: &str, signal: &str, wire: &AstProp, def: &WidgetDef) -> Option<OnHandler> {
+        let event: StrId = self.intern(signal);
+        let has_value: bool = def.signals.iter().any(|s| s.name == signal && s.ty.is_some());
+        // The value is the code's own while the signal is wired straight
+        // to a handler; a level with no code passes on its own signal's.
+        let mut value: HandlerValue = if has_value { HandlerValue::OfSignal } else { HandlerValue::NoValue };
+        let mut wire: AstProp = wire.clone();
+        let mut depth: usize = self.wirings.len();
+        loop {
+            let level: Option<Wiring> = depth.checked_sub(1).map(|d| self.wirings[d].clone());
+            match &wire.value {
+                AstValue::Ident { word, .. } => return Some(OnHandler { event, action: Action::Named(self.intern(word)), value }),
+                AstValue::Call { name, args } if name == "emit" => {
+                    let outer_signal: String = args.first().and_then(AstValue::as_ident)?.to_string();
+                    // On a page, `emit(X)` names the page's handler, as `X` does.
+                    let Some(level) = level else {
+                        return Some(OnHandler { event, action: Action::Emit(self.intern(&outer_signal)), value });
+                    };
+                    let decl: SignalDecl = level.signals.iter().find(|s| s.name == outer_signal)?.clone();
+                    if decl.ty.is_none() {
+                        value = HandlerValue::NoValue;
+                    }
+                    if level.has_code {
+                        return Some(OnHandler { event, action: Action::Emit(self.intern(&outer_signal)), value });
+                    }
+                    let (_, next) = level.wired.iter().find(|(s, _)| *s == outer_signal)?.clone();
+                    // Past a widget with no code, the value is that
+                    // widget's signal's: one an event could carry too, or
+                    // the code's own value, of a type no event carries.
+                    if let Some(t) = &decl.ty {
+                        value = HandlerValue::of_type(t).unwrap_or(HandlerValue::OfSignal);
+                    }
+                    wire = next;
+                    depth -= 1;
+                }
+                other => {
+                    let outer: u16 = self.enter_origin(wire.origin);
+                    let word: &str = &wire.key["on:".len()..];
+                    self.error("G5005", wire.line, format!("`{}={}`: `{word}` is raised by the code of widget `{}` inside, so it reaches a handler — name one (`{}=<Name>`), or raise a signal of the widget around it (`{}=emit(<signal>)`)", wire.key, spell(other), widget, wire.key, wire.key));
+                    self.origin = outer;
+                    return None;
+                }
+            }
         }
     }
 
@@ -7032,7 +7299,9 @@ impl<'a> Compiler<'a> {
         let styles = self.style_scopes.pop();
         let widget = self.widget_stack.pop();
         let arrangements = self.arrangement_scopes.pop();
+        let wiring = self.wirings.pop();
         let r = f(self);
+        self.wirings.extend(wiring);
         self.arrangement_scopes.extend(arrangements);
         if let Some(s) = scope {
             self.scopes.push(s);
@@ -7282,11 +7551,12 @@ impl<'a> Compiler<'a> {
     /// `pointer`, a passive box refuses `press`/`release`/`activate` —
     /// otherwise the pointer wire would win the finger and the others
     /// would sit dead without a word.
-    fn check_event_kind(&mut self, event: &str, kind: Kind, line: u32) {
+    fn check_event_kind(&mut self, event: &str, kind: Kind, is_behavior_root: bool, line: u32) {
         match event {
-            // A Slider brackets its drag with press/release (no activate).
-            "press" | "release" if !kind.is_press_surface() && kind != Kind::Slider => {
-                self.error("G0072", line, format!("`on:{event}` fires only on a press surface (Button, Check, Toggle, Radio, ListItem) or a Slider — a {kind:?} never emits it"));
+            // A Slider brackets its drag with press/release (no activate),
+            // and so does the root of a widget with a behavior.
+            "press" | "release" if !kind.is_press_surface() && kind != Kind::Slider && !is_behavior_root => {
+                self.error("G0072", line, format!("`on:{event}` fires only on a press surface (Button, Check, Toggle, Radio, ListItem), a Slider, or the root of a widget with a `behavior` line — a {kind:?} never emits it"));
             }
             "change" if kind == Kind::Radio => {
                 self.error("G0072", line, "`change` lives on the `choice` group — the value is \"which one\"; wire `on:change=` on the choice line (a Radio exposes `when selected`)");
@@ -7323,7 +7593,7 @@ impl<'a> Compiler<'a> {
                 _ => "",
             };
             if hint.is_empty() {
-                self.error("G0049", p.line, format!("`on:{event}` — raw signals are gone (§7); the events are activate, press, release, change, edit, show, hide, pointer, hover, wheel"));
+                self.error("G0049", p.line, format!("`on:{event}` is no event (§7) — the events are activate, press, release, change, edit, show, hide, pointer, hover, wheel; a widget's signals are wired on the line that places it"));
             } else {
                 self.error("G0049", p.line, format!("`on:{event}` is spelled `on:{hint}`"));
             }
@@ -7397,7 +7667,99 @@ impl<'a> Compiler<'a> {
             return None;
         }
         let event_id = self.intern(event);
-        Some(OnHandler { event: event_id, action })
+        Some(OnHandler { event: event_id, action, value: HandlerValue::NoValue })
+    }
+
+    /// One `on:<event>=` word written in a file, on a node of kind `kind`
+    /// (`carries`: what the node's event gives, `EventCarries`), as the
+    /// node's handler, at the level the word is written on.
+    ///
+    /// Needed because the word means a different thing on each level: on
+    /// a page a name is the page's handler; inside a widget with code it
+    /// is that code's handler; inside a widget with no code only the
+    /// widget's own signals and actions (`emit`, `go`, `play`) may stand.
+    ///
+    /// Returns `None` for a refused word, and for `emit` of a signal the
+    /// placement does not wire: that event goes nowhere.
+    fn on_word(&mut self, event: &str, p: &AstProp, kind: Kind, carries: EventCarries) -> Option<OnHandler> {
+        let Some(level) = self.wirings.last() else { return self.handler(event, p) };
+        match &p.value {
+            AstValue::Call { name, args } if name == "emit" => {
+                let Some(signal) = args.first().and_then(AstValue::as_ident).map(str::to_string) else { return self.handler(event, p) };
+                if args.len() > 1 {
+                    return self.handler(event, p);
+                }
+                self.emit_in_widget(event, &signal, p, kind, carries)
+            }
+            AstValue::Ident { word, .. } if !level.has_code => {
+                let widget: String = level.widget.clone();
+                let hint: String = match level.signals.first() {
+                    Some(s) => format!("raise one of its signals: `on:{event}=emit({})`", s.name),
+                    None => format!("declare a signal (`signal {}`) and raise it: `on:{event}=emit({})`", crate::emit::snake_case(word), crate::emit::snake_case(word)),
+                };
+                let outer: u16 = self.enter_origin(p.origin);
+                self.error("G5008", p.line, format!("`on:{event}={word}` in widget `{widget}`, which has no `code` line: a widget's file names no handler of the page — {hint}; the line that places the widget names the page's handler (`on:<signal>={word}`)"));
+                self.origin = outer;
+                None
+            }
+            _ => self.handler(event, p),
+        }
+    }
+
+    /// `emit(<signal>)` on a node inside the body of the innermost widget
+    /// being built: the widget's signal, raised by `event`.
+    ///
+    /// Needed so a widget with no code costs nothing while the page runs:
+    /// the line that placed this instance (`on:<signal>=<Name>`) becomes
+    /// the node's own handler here. A widget with code keeps the signal
+    /// (`Action::Emit`): its generated routing raises it, past its code.
+    ///
+    /// Returns `None` for a signal the widget lacks (an error) and for one
+    /// its placement does not wire: that event goes nowhere.
+    fn emit_in_widget(&mut self, event: &str, signal: &str, p: &AstProp, kind: Kind, carries: EventCarries) -> Option<OnHandler> {
+        let level: Wiring = self.wirings.last().cloned().expect("inside a widget");
+        let outer_origin: u16 = self.enter_origin(p.origin);
+        let Some(decl) = level.signals.iter().find(|s| s.name == signal).cloned() else {
+            let list: String = if level.signals.is_empty() { "it declares none".to_string() } else { format!("its signals: {}", level.signals.iter().map(|s| format!("`{}`", s.name)).collect::<Vec<_>>().join(", ")) };
+            self.error("G5007", p.line, format!("`emit({signal})`: widget `{}` has no signal `{signal}` — {list}; a widget raises the signals its `signal` line declares", level.widget));
+            self.origin = outer_origin;
+            return None;
+        };
+        // The value the variant carries comes from the event: it must
+        // carry one of the signal's type.
+        let value: HandlerValue = match &decl.ty {
+            None => HandlerValue::NoValue,
+            Some(ty) => match (HandlerValue::of_type(ty), carries) {
+                (Some(v @ (HandlerValue::ValueF64 | HandlerValue::ValueF32)), EventCarries::Number) => v,
+                (Some(HandlerValue::ValueBool), EventCarries::OnOff) => HandlerValue::ValueBool,
+                _ => {
+                    let what: &str = match carries {
+                        EventCarries::Nothing => "no value",
+                        EventCarries::Number => "a number (`f64`, `f32`)",
+                        EventCarries::OnOff => "an on/off (`bool`)",
+                        EventCarries::Other => "a value no signal type takes (text, a pick)",
+                    };
+                    self.error("G5007", p.line, format!("`on:{event}=emit({signal})`: `{signal}` carries `{ty}`, and `{event}` on a {kind:?} carries {what} — raise a signal with no value here, or with the type the event carries; a value of another type comes from the widget's code (`cx.emit`)"));
+                    self.origin = outer_origin;
+                    return None;
+                }
+            },
+        };
+        self.origin = outer_origin;
+        let signal_id: StrId = self.intern(signal);
+        if level.has_code {
+            return Some(OnHandler { event: self.intern(event), action: Action::Emit(signal_id), value });
+        }
+        let (_, wire) = level.wired.iter().find(|(s, _)| s == signal)?.clone();
+        // The placement's word names the handler of its own level: the
+        // value is this signal's when it names a handler there, the next
+        // signal's when it raises one in turn.
+        let names_a_handler: bool = matches!(wire.value, AstValue::Ident { .. });
+        let mut h: OnHandler = self.outer(|c| c.on_word(event, &wire, kind, carries))?;
+        if names_a_handler {
+            h.value = value;
+        }
+        Some(h)
     }
 
     /// The shipped seat-move fences (GPAR73): the value names a declared
@@ -7506,7 +7868,7 @@ impl<'a> Compiler<'a> {
                         }
                     }
                 } else {
-                    self.error("G3002", p.line, format!("`{}`: slot paths ride a control's contract — nothing here declares slots", p.key));
+                    self.error("G3002", p.line, format!("`{}`: slot paths restyle a widget's slots — nothing here declares slots", p.key));
                 }
                 continue;
             }
@@ -8569,7 +8931,7 @@ impl<'a> Compiler<'a> {
                 match found {
                     Some(n) => slots[i] = n,
                     None => {
-                        self.error("G0082", pb.line, format!("`behavior {}` reads `slot {want}` — the control body declares none", pb.spec.name));
+                        self.error("G0082", pb.line, format!("`behavior {}` reads `slot {want}` — the widget's body declares none", pb.spec.name));
                         missing = true;
                     }
                 }
@@ -8577,7 +8939,7 @@ impl<'a> Compiler<'a> {
             if missing {
                 continue;
             }
-            self.page.behaviors.push(Behavior { root: rid, name: pb.name, slots, payload: pb.spec.payload, selected: pb.selected, min: pb.min, max: pb.max, step: pb.step, key_unit: pb.key_unit, rest: pb.rest, drag_started: pb.drag_started, drag_ended: pb.drag_ended });
+            self.page.behaviors.push(Behavior { root: rid, name: pb.name, slots, payload: pb.spec.payload, selected: pb.selected, min: pb.min, max: pb.max, step: pb.step, key_unit: pb.key_unit, rest: pb.rest });
         }
         self.prop_transitions();
         self.transition_scope_guard();
@@ -8823,14 +9185,14 @@ impl<'a> Compiler<'a> {
             if t.node == NO_NODE || live_node {
                 for e in [t.from, t.to].into_iter().flatten() {
                     if is_screen(&e) {
-                        errs.push((t.line, format!("`{}` cannot end a transition rule — a screen change lands at once; rules time arrangement and control-state changes", state_word(&self.page, e))));
+                        errs.push((t.line, format!("`{}` cannot end a transition rule — a screen change lands at once; rules time arrangement and state changes", state_word(&self.page, e))));
                     }
                 }
             }
             if t.node == NO_NODE {
                 for e in [t.from, t.to].into_iter().flatten() {
                     if is_state(&e) {
-                        errs.push((t.line, format!("'{}' is a control state — its transitions live inside the style/node block", state_word(&self.page, e))));
+                        errs.push((t.line, format!("'{}' is a state of a node — its transitions live inside the style/node block", state_word(&self.page, e))));
                     }
                 }
             } else if live_node {
@@ -8846,7 +9208,7 @@ impl<'a> Compiler<'a> {
                         }
                     }
                     (Some(a), Some(b)) if is_state(&a) && is_state(&b) => {
-                        errs.push((t.line, format!("control states stack — time them one side at a time (`any -> {}` enters, `{}` -> any` leaves)", state_word(&self.page, b), state_word(&self.page, a))));
+                        errs.push((t.line, format!("states stack — time them one side at a time (`any -> {}` enters, `{}` -> any` leaves)", state_word(&self.page, b), state_word(&self.page, a))));
                     }
                     (a, b) => {
                         let one_arr = a.map(|x| is_named_arr(&x)).unwrap_or(false) != b.map(|x| is_named_arr(&x)).unwrap_or(false);

@@ -362,18 +362,60 @@ fn an_atlas_line_that_is_not_the_builds_is_refused_at_its_line() {
     assert!(errs[0].message.contains("`extra`") && errs[0].message.contains("not in this build"), "{}", errs[0]);
 }
 
-/// A reload refuses an `on:` line on a placement of a widget with code, as
-/// the build does: the line would never reach the page, and the running
-/// page would take it without a word.
+/// A Stepper with code whose button raises `changed`, placed once with the
+/// signal wired to `CountChanged` (line 7).
+const STEPPER_PAGE: &str = "widget Stepper {\n    code crate::Stepper\n    signal changed\n    Button plus text=\"+\"/_, on:activate=emit(changed)\n}\nView page {\n    Stepper count on:changed=CountChanged\n}\n";
+
+/// A reload refuses an `on:` word on a placement that is no signal of the
+/// widget, as the build does (G5005): the word would never run, and the
+/// running page would take it without a word.
 #[test]
-fn a_reload_refuses_an_on_line_on_a_placement_of_a_widget_with_code() {
-    let page: &str = "widget Stepper {\n    signal changed\n    Button plus text=\"+\"/_\n}\nView page {\n    Stepper count\n}\n";
-    let kit: Kit = reload_kit::build_with_widget_code(&[("page.gogo", page)], &[], &[], &["Stepper"]);
-    assert_eq!(kit.tables.widgets_with_code, ["Stepper"]);
-    kit.edit("page.gogo", "Stepper count", "Stepper count on:activate=emit(Counted)");
+fn a_reload_refuses_an_on_word_that_is_no_signal_of_the_widget() {
+    let kit: Kit = reload_kit::build(&[("page.gogo", STEPPER_PAGE)], &[], &[]);
+    kit.recompile("page.gogo").unwrap();
+    kit.edit("page.gogo", "on:changed=CountChanged", "on:changed=CountChanged, on:activate=emit(Counted)");
     let errs = kit.recompile("page.gogo").unwrap_err();
     assert_eq!(errs.len(), 1, "{errs:#?}");
-    assert_eq!((errs[0].code.as_str(), errs[0].line), ("G5005", 6), "{}", errs[0]);
+    assert_eq!((errs[0].code.as_str(), errs[0].line), ("G5005", 7), "{}", errs[0]);
+}
+
+/// A `code` line added, taken out or changed is refused at its line
+/// (G5011): the program has the routing its build wrote for each widget's
+/// code, and no other.
+#[test]
+fn a_reload_refuses_a_code_line_that_is_not_the_build_s() {
+    let kit: Kit = reload_kit::build(&[("page.gogo", STEPPER_PAGE)], &[], &[]);
+    assert_eq!(kit.tables.widgets_with_code, [("Stepper", "crate::Stepper")], "the build writes down its widgets with code");
+    for (what, text, line, message) in [
+        ("changed", STEPPER_PAGE.replace("code crate::Stepper", "code crate::Counter"), 2, "widget `Stepper`: `code crate::Counter` names another struct than the build's `code crate::Stepper`"),
+        ("taken out", STEPPER_PAGE.replace("    code crate::Stepper\n", ""), 1, "widget `Stepper`: the build's `code crate::Stepper` is gone"),
+        ("added", format!("widget Lamp {{\n    code crate::Lamp\n    Panel face width=10, height=10\n}}\n{STEPPER_PAGE}"), 2, "widget `Lamp`: `code crate::Lamp` is new"),
+    ] {
+        kit.save("page.gogo", &text);
+        let errs = kit.recompile("page.gogo").unwrap_err();
+        assert_eq!(errs.len(), 1, "{what}: {errs:#?}");
+        assert_eq!((errs[0].code.as_str(), errs[0].line), ("G5011", line), "{what}: {}", errs[0]);
+        assert!(errs[0].message.starts_with(message) && errs[0].message.ends_with("so this needs a rebuild"), "{what}: {}", errs[0].message);
+    }
+}
+
+/// A placement that wires a signal to a handler the build did not have,
+/// or stops wiring it, compiles, and the swap refuses it: the program's
+/// code matches the `Handler` it was built with, and its routing hands the
+/// signal on as the build's line said.
+#[test]
+fn a_swap_refuses_a_signal_wired_another_way() {
+    let kit: Kit = reload_kit::build(&[("page.gogo", STEPPER_PAGE)], &[], &[]);
+    let built: Page = kit.page("page.gogo");
+    assert_eq!(gogo_ui::reload::same_handlers(&built, &kit.recompile("page.gogo").unwrap()), Ok(()), "the file as built");
+    for (what, old, new, why) in [
+        ("a new handler", "on:changed=CountChanged", "on:changed=Counted", "handler `Counted` is new"),
+        ("no wiring", " on:changed=CountChanged", "", "the signals of `count` are wired another way"),
+    ] {
+        kit.save("page.gogo", &STEPPER_PAGE.replace(old, new));
+        let fresh: Page = kit.recompile("page.gogo").unwrap();
+        assert_eq!(gogo_ui::reload::same_handlers(&built, &fresh), Err(gogo_ui::reload::ShapeChange::Handler { what: why.to_string() }), "{what}");
+    }
 }
 
 // ----- what a build writes down ---------------------------------------------

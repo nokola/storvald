@@ -212,15 +212,21 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    /// A word with attached `.path` segments and `:` (prop keys like
-    /// `on:activate`), and a closing `.{a, b}` group — the property list
-    /// of a `transition` target (`commandBar.{margin, opacity}`), kept in
-    /// the word as `commandBar.{margin,opacity}` for the compiler to split.
+    /// A word with attached `.path` segments, `:` (prop keys like
+    /// `on:activate`) and `::` (a Rust path: `code crate::ui::Lamp`,
+    /// `signal picked(crate::model::Pick)`), and a closing `.{a, b}`
+    /// group — the property list of a `transition` target
+    /// (`commandBar.{margin, opacity}`), kept in the word as
+    /// `commandBar.{margin,opacity}` for the compiler to split.
     fn dotted_word(&mut self) -> String {
         let mut word = self.word();
         loop {
             let c = self.peek();
-            if (c == '.' || c == ':') && is_ident_start(self.peek_at(1)) {
+            if c == ':' && self.peek_at(1) == ':' && is_ident_start(self.peek_at(2)) {
+                self.pos += 2;
+                word.push_str("::");
+                word.push_str(&self.word());
+            } else if (c == '.' || c == ':') && is_ident_start(self.peek_at(1)) {
                 self.pos += 1;
                 word.push(c);
                 word.push_str(&self.word());

@@ -196,12 +196,12 @@ fn a_host_widgets_transition_times_the_hosts_flip() {
     );
 }
 
-/// GP32 (control transition): a `control` declaration's `transition` is
-/// its default feel — endpoint-less, the weakest rule on each instance's
+/// GP32 (control transition): the `transition` of a widget that takes
+/// input is its default feel — endpoint-less, the weakest rule on each instance's
 /// root; endpoints there refuse.
 #[test]
 fn a_controls_transition_is_its_default_feel() {
-    let src = "control Pad {\n Layers body { Rectangle r 4x4 }\n transition duration=0.15\n}\nView v {\n Pad p\n}\n";
+    let src = "widget Pad {\n state_builtin held\n Layers body { Rectangle r 4x4 }\n transition duration=0.15\n}\nView v {\n Pad p\n}\n";
     let c = ok(src);
     let p = c.page.find("p").expect("p");
     assert!(
@@ -209,7 +209,7 @@ fn a_controls_transition_is_its_default_feel() {
         "{:?}",
         c.page.transitions
     );
-    let endpoints = dcodes("control Pad {\n Layers body { Rectangle r 4x4 }\n transition base -> held duration=0.1\n}\nView v { Pad p }\n");
+    let endpoints = dcodes("widget Pad {\n state_builtin held\n Layers body { Rectangle r 4x4 }\n transition base -> held duration=0.1\n}\nView v { Pad p }\n");
     assert!(endpoints.contains(&"G0034".to_string()), "{endpoints:?}");
 }
 
@@ -217,7 +217,7 @@ fn a_controls_transition_is_its_default_feel() {
 /// motion channel — `slot.thumb.translate.y` moves the region.
 #[test]
 fn slot_lanes_move_the_region_in_a_controls_own_anim() {
-    let src = "control Fader {\n Layers body { slot thumb { Rectangle tt 4x4 } }\n anim pop { slot.thumb.translate.y from=-3, to=0, duration=1 }\n}\nView v {\n Fader f\n}\n";
+    let src = "widget Fader {\n state_builtin held\n Layers body { slot thumb { Rectangle tt 4x4 } }\n anim pop { slot.thumb.translate.y from=-3, to=0, duration=1 }\n}\nView v {\n Fader f\n}\n";
     let c = ok(src);
     let mut page = c.page;
     let thumb = (page.find("f/thumb").expect("f/thumb")).index();
@@ -238,8 +238,8 @@ fn slot_lanes_refuse_outside_and_non_motion() {
     assert!(page_scope.contains(&"G0063".to_string()), "{page_scope:?}");
     let widget_scope = dcodes("widget W {\n Layers body { slot s { Rectangle r 4x4 } }\n anim pop { slot.s.opacity to=0, duration=1 }\n}\nView v { W w }\n");
     assert!(widget_scope.contains(&"G0063".to_string()), "{widget_scope:?}");
-    let non_motion = dcodes("control Fader {\n Layers body { slot thumb { Rectangle tt 4x4 } }\n anim pop { slot.thumb.width to=0, duration=1 }\n}\nView v { Fader f }\n");
+    let non_motion = dcodes("widget Fader {\n state_builtin held\n Layers body { slot thumb { Rectangle tt 4x4 } }\n anim pop { slot.thumb.width to=0, duration=1 }\n}\nView v { Fader f }\n");
     assert!(non_motion.contains(&"G0063".to_string()), "{non_motion:?}");
-    let missing = dcodes("control Fader {\n Layers body { slot thumb { Rectangle tt 4x4 } }\n anim pop { slot.nope.opacity to=0, duration=1 }\n}\nView v { Fader f }\n");
+    let missing = dcodes("widget Fader {\n state_builtin held\n Layers body { slot thumb { Rectangle tt 4x4 } }\n anim pop { slot.nope.opacity to=0, duration=1 }\n}\nView v { Fader f }\n");
     assert!(missing.contains(&"G0060".to_string()), "{missing:?}");
 }

@@ -419,7 +419,7 @@ fn going_home_does_not_play_the_entering_anim_again() {
 /// anim plays, then it is gone.
 #[test]
 fn a_presence_slot_plays_its_hide_before_it_goes() {
-    let mut fx = Fx::new("control Marker $value=0, $min=0, $max=1 {\n state marked\n anim out { slot.mark.opacity to=0, duration=0.5, easing=linear }\n Layers {\n  slot track height=10 {\n   slot mark automatic=presence by marked, on:hide=play(out) { Circle 6x6, color=#FFFFFFFF }\n  }\n }\n}\nMarker m 100x10\n");
+    let mut fx = Fx::new("widget Marker $value=0, $min=0, $max=1 {\n state marked\n anim out { slot.mark.opacity to=0, duration=0.5, easing=linear }\n Layers {\n  slot track height=10 {\n   slot mark automatic=presence by marked, on:hide=play(out) { Circle 6x6, color=#FFFFFFFF }\n  }\n }\n}\nMarker m 100x10\n");
     let (m, mark) = (fx.node("m"), fx.node("m/mark"));
     let out = fx.anim("m/out");
     fx.look();

@@ -28,6 +28,12 @@
 //! What a reload cannot change, each refused with its line:
 //! - the node list of a built page (a node added, removed or renamed):
 //!   the host's code names nodes by numbers fixed at build (`NAMES`);
+//! - a handler name the page did not have, or one whose value changed,
+//!   and the wiring of a widget with code's signals: the host's code
+//!   matches the `Handler` it was built with, and the routing to a
+//!   widget's code is written at build;
+//! - a widget's `code` line added, taken out or changed: the program has
+//!   the routing its build wrote for each widget's code, and no other;
 //! - a `/key`, a `res://` picture or an `atlas` line the app was not built
 //!   with: the program has no string, no pixels and no slice for it.
 //!
@@ -65,10 +71,9 @@ pub struct BuildTables<'a> {
     pub behaviors: &'a [BehaviorSpec],
     /// The build's `CompileOptions::require_keys`.
     pub require_keys: bool,
-    /// The build's widgets with code, by name
-    /// (`CompileOptions::widgets_with_code`): a reload refuses an `on:`
-    /// line on a placement of one, as the build does (G5005).
-    pub widgets_with_code: &'a [&'a str],
+    /// The build's widgets with code, as (widget, its struct's path)
+    /// (`CompileOptions::built_widget_code`).
+    pub widgets_with_code: &'a [(&'a str, &'a str)],
     /// Every page of the build with the file it came from.
     pub pages: &'a [BuiltPage<'a>],
 }
@@ -188,7 +193,7 @@ fn compile_against(source: &str, source_name: &str, loader: Loader<'_>, baked: &
         })
         .collect();
     let images = RefCell::new(images);
-    let options = CompileOptions { behaviors: baked.behaviors, keys: Some(&keys), images: Some(&images), require_keys: baked.require_keys, source_name, refuse_new_keys_and_pictures: true, widgets_with_code: baked.widgets_with_code, ..CompileOptions::default() };
+    let options = CompileOptions { behaviors: baked.behaviors, keys: Some(&keys), images: Some(&images), require_keys: baked.require_keys, source_name, refuse_new_keys_and_pictures: true, built_widget_code: Some(baked.widgets_with_code), ..CompileOptions::default() };
     // Built page of this file: its strings and arrangements keep their
     // numbers, which program's code holds (`Anim`, `Theme`,
     // `Arrangement`, `<Widget>Arrangement`, `<Widget>Anim`).
@@ -236,6 +241,14 @@ pub enum ShapeChange {
     /// `repeat` keys its rows another way than the rows on screen were
     /// keyed (another `by` field, or `by` added or removed).
     RowKey { repeat: String },
+    /// The file names a handler the built page did not have, or one that
+    /// carries another value, or wires a signal of a widget with code
+    /// another way (`what` says which).
+    ///
+    /// Needed because the program's code matches the `Handler` it was
+    /// built with, and the routing that hands a widget's code its signals
+    /// was written at build: the line would do nothing.
+    Handler { what: String },
 }
 
 impl std::fmt::Display for ShapeChange {
@@ -249,6 +262,7 @@ impl std::fmt::Display for ShapeChange {
             ShapeChange::Depth { name } => write!(f, "Surface `{name}` changed its `depth=`: whether the program has a depth buffer is fixed when it is built, so this needs a rebuild"),
             ShapeChange::Row { repeat } => write!(f, "the row of repeat `{repeat}` holds other nodes than the rows on screen: a changed node list needs a rebuild"),
             ShapeChange::RowKey { repeat } => write!(f, "repeat `{repeat}` keys its rows another way than the rows on screen: a changed `by` needs a rebuild"),
+            ShapeChange::Handler { what } => write!(f, "{what}: the program's code matches the handlers it was built with, so this needs a rebuild"),
         }
     }
 }
@@ -296,6 +310,47 @@ pub fn same_shape(old: &Page, new: &Page) -> Result<(), ShapeChange> {
         Some(change) => Err(change),
         None => Ok(()),
     }
+}
+
+/// Do two pages name the same handlers? Every handler name of `new`
+/// (with the value its variant carries) is one `old` has, and the wiring
+/// of each widget with code's signals (a handler under a signal's name,
+/// on the instance's root) is the same.
+///
+/// Returns `Err` naming the first handler that differs.
+pub fn same_handlers(old: &Page, new: &Page) -> Result<(), ShapeChange> {
+    let named = |page: &Page| -> Vec<(String, crate::page::HandlerValue)> {
+        page.handlers
+            .iter()
+            .filter_map(|h| match h.action {
+                crate::page::Action::Named(id) | crate::page::Action::Emit(id) => Some((page.str(id).to_string(), h.value)),
+                _ => None,
+            })
+            .collect()
+    };
+    let old_named = named(old);
+    for (name, value) in named(new) {
+        if !old_named.iter().any(|(n, v)| *n == name && *v == value) {
+            let what: String = if old_named.iter().any(|(n, _)| *n == name) { format!("handler `{name}` carries another value") } else { format!("handler `{name}` is new") };
+            return Err(ShapeChange::Handler { what });
+        }
+    }
+    // The wiring on the roots of widgets with code: a handler whose event
+    // is no input's (a signal's name).
+    let wiring = |page: &Page, index: usize| -> Vec<String> {
+        let node = &page.nodes[index];
+        page.handlers[node.handlers.0 as usize..(node.handlers.0 + node.handlers.1) as usize]
+            .iter()
+            .filter(|h| node.widget != crate::page::NO_STR && !crate::compile::is_event_word(page.str(h.event)))
+            .map(|h| format!("{} {:?} {:?}", page.str(h.event), h.action.name_in(page), h.value))
+            .collect()
+    };
+    for index in 0..old.file_node_count().min(new.file_node_count()) {
+        if wiring(old, index) != wiring(new, index) {
+            return Err(ShapeChange::Handler { what: format!("the signals of `{}` are wired another way", old.str(old.nodes[index].name)) });
+        }
+    }
+    Ok(())
 }
 
 /// Why a saved file is not on screen.
@@ -349,6 +404,7 @@ impl std::fmt::Display for Refused {
 /// On `Err` nothing changed: `page` and `runtime` are as they were.
 pub fn swap(page: &mut Page, runtime: &mut Runtime, mut fresh: Page) -> Result<(), Why> {
     same_shape(page, &fresh).map_err(Why::Shape)?;
+    same_handlers(page, &fresh).map_err(Why::Shape)?;
     let carried: Runtime = runtime.carried_to(page, &mut fresh)?;
     *runtime = carried;
     *page = fresh;

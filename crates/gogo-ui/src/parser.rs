@@ -16,8 +16,8 @@ use crate::lexer::{Tok, Token, lex};
 pub(crate) const KEYWORDS: &[&str] = &[
     // Lines that are not nodes.
     "when", "transition", "anim", "repeat", "uses", "widget", "control", "style", "theme", "atlas", "slice", "arrangement", "allow", "layout", "choice", "empty", "key",
-    // Lines of a widget or control body.
-    "slot", "seat", "gap", "row", "skip", "script", "behavior", "keys", "signal", "state", "state_builtin",
+    // Lines of a widget body.
+    "slot", "seat", "gap", "row", "skip", "script", "behavior", "keys", "signal", "state", "state_builtin", "code",
     // Clause and step words.
     "as", "by", "in", "and", "then", "play", "each", "group", "delay",
     // States, and the two words that stand for one.
@@ -249,13 +249,19 @@ impl<'a> Parser<'a> {
                         need_comma = false;
                         continue;
                     }
-                    // `state_builtin hovered, focused`: every bare word is an entry.
+                    // `state_builtin hovered, focused`: every bare word is an
+                    // entry; on a `signal` line an entry may carry its
+                    // value's type (`value_changed(f64)`), a call here.
                     if LIST_HEADS.contains(&node.type_word.as_str()) && !next_is_eq {
                         if need_comma {
                             self.error("G0017", format!("missing `,` before `{word}` — names are comma-separated"));
                         }
                         self.pos += 1;
-                        node.args.push(AstValue::Ident { word, opacity, pos });
+                        if *self.peek() == Tok::LParen {
+                            node.args.push(self.call(word));
+                        } else {
+                            node.args.push(AstValue::Ident { word, opacity, pos });
+                        }
                         need_comma = true;
                         continue;
                     }

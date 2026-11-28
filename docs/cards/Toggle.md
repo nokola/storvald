@@ -36,5 +36,5 @@ Toggle slowSwitch text="Slow" {
 Its text takes `wrap=true`, in the width the pill leaves.
 
 The pill and the knob take no restyle today: a `slot.` path on a Toggle is
-build error G3002. A switch with its own look is a `control` with
+build error G3002. A switch with its own look is a widget with
 `behavior toggle` over a `slot track` holding a `slot thumb`.

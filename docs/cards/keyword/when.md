@@ -1,5 +1,5 @@
 Standing values for as long as a condition applies. In a style or node
-block the condition is a control state (`held`/`hovered`/`focused`/
+block the condition is a state of the node (`held`/`hovered`/`focused`/
 `disabled`/`selected`); at the top level it's a declared arrangement (a
 view pose — margin overlays there need free `Layers` children; size keys
 pose any child and behave exactly as if declared, D249), a screen size

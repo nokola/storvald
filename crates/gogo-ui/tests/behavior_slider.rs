@@ -19,7 +19,7 @@ use gogo_ui::layout::{FixedAdvance, Rect};
 use gogo_ui::page::{NodeId, Page, PropKey, Value};
 use gogo_ui::runtime::{DISABLED, Resolved, Runtime, resolve};
 
-const SLIDER_PHONE: &str = "control SliderPhone $value=3, $min=0, $max=10, $step=0 {\n    behavior slider by $value in $min..$max, step=$step, key_unit=5%\n    state_builtin hovered, focused, disabled, held\n    signal drag_started, drag_ended\n    Layers width=fill, height=60 {\n        slot track height=11, valign=bottom, margin_left=18, margin_right=18, margin_bottom=16 {\n            Rectangle width=fill, height=fill, color=#FFFFFF33\n            slot progress automatic=length by $value in $min..$max { Rectangle width=fill, height=fill, color=#1BA1E2FF }\n        }\n        Label lab text=$value\n    }\n}\n";
+const SLIDER_PHONE: &str = "widget SliderPhone $value=3, $min=0, $max=10, $step=0 {\n    behavior slider by $value in $min..$max, step=$step, key_unit=5%\n    state_builtin hovered, focused, disabled, held\n    signal drag_started, drag_ended\n    Layers width=fill, height=60, on:press=emit(drag_started), on:release=emit(drag_ended) {\n        slot track height=11, valign=bottom, margin_left=18, margin_right=18, margin_bottom=16 {\n            Rectangle width=fill, height=fill, color=#FFFFFF33\n            slot progress automatic=length by $value in $min..$max { Rectangle width=fill, height=fill, color=#1BA1E2FF }\n        }\n        Label lab text=$value\n    }\n}\n";
 
 struct Fx {
     page: Page,
@@ -67,8 +67,11 @@ fn changes(ev: &[Event]) -> Vec<f32> {
     ev.iter().filter_map(|e| if let EventKind::Change(Value::VNum(v)) = e.kind { Some(v) } else { None }).collect()
 }
 
+/// The page's handlers the drag's edges name: the `press` and `release`
+/// of the instance's root, which raise the widget's signals, wired by the
+/// placement.
 fn signals(page: &Page, ev: &[Event]) -> Vec<String> {
-    ev.iter().filter_map(|e| match (&e.kind, &e.action) { (EventKind::Signal, Some(gogo_ui::page::Action::Emit(id))) => Some(page.str(*id).to_string()), _ => None }).collect()
+    ev.iter().filter_map(|e| match (&e.kind, &e.action) { (EventKind::Press | EventKind::Release, Some(gogo_ui::page::Action::Named(id))) => Some(page.str(*id).to_string()), _ => None }).collect()
 }
 
 /// The whole 60-epx row is the gesture surface (shipped rootGrid
@@ -77,13 +80,13 @@ fn signals(page: &Page, ev: &[Event]) -> Vec<String> {
 /// dragging, and the release commits one `change`.
 #[test]
 fn a_press_anywhere_jumps_streams_edits_and_commits_change() {
-    let mut fx = Fx::new(&format!("{SLIDER_PHONE}View v {{ SliderPhone s value=2 }}"));
+    let mut fx = Fx::new(&format!("{SLIDER_PHONE}View v {{ SliderPhone s value=2, on:drag_started=drag_started, on:drag_ended=drag_ended }}"));
     let s = fx.page.find("s").unwrap();
     // Track: x 18..382 (width 364). x=200 is the exact middle -> 5.0.
     let ev = fx.touch(Phase::Down, 200.0, 30.0, 0.0);
     assert_eq!(edits(&ev), vec![5.0], "{ev:?}");
     assert_eq!(signals(&fx.page, &ev), vec!["drag_started"], "the opening edge rides the press: {ev:?}");
-    assert!(matches!(ev[0].kind, EventKind::Signal), "started BEFORE the first edit (emit, then apply): {ev:?}");
+    assert!(matches!(ev[0].kind, EventKind::Press), "started BEFORE the first edit (the press, then the jump): {ev:?}");
     assert_eq!(ev[0].node, s, "the event lands on the instance root");
     // Left of the track clamps to min; right of it to max.
     let ev = fx.touch(Phase::Move, 5.0, 30.0, 0.1);
@@ -93,7 +96,7 @@ fn a_press_anywhere_jumps_streams_edits_and_commits_change() {
     let ev = fx.touch(Phase::Up, 395.0, 30.0, 0.3);
     assert_eq!(changes(&ev), vec![10.0], "{ev:?}");
     assert_eq!(signals(&fx.page, &ev), vec!["drag_ended"], "{ev:?}");
-    assert!(matches!(ev.last().unwrap().kind, EventKind::Signal), "the commit lands before the closing edge: {ev:?}");
+    assert!(matches!(ev.last().unwrap().kind, EventKind::Release), "the commit lands before the closing edge: {ev:?}");
     assert_eq!(fx.value(s), 10.0);
 }
 
@@ -101,7 +104,7 @@ fn a_press_anywhere_jumps_streams_edits_and_commits_change() {
 /// law: never leave a half-drag behind).
 #[test]
 fn a_cancel_restores_the_grabbed_value() {
-    let mut fx = Fx::new(&format!("{SLIDER_PHONE}View v {{ SliderPhone s value=2 }}"));
+    let mut fx = Fx::new(&format!("{SLIDER_PHONE}View v {{ SliderPhone s value=2, on:drag_started=drag_started, on:drag_ended=drag_ended }}"));
     let s = fx.page.find("s").unwrap();
     fx.touch(Phase::Down, 200.0, 30.0, 0.0);
     assert_eq!(fx.value(s), 5.0);
@@ -136,11 +139,11 @@ fn arrows_step_by_the_key_unit_and_step_wins() {
 }
 
 /// The drag signals belong to the FINGER: keys and wheel step without
-/// them (the addon's key_action emitted none), and a contract that
-/// declares no `signal` line gets no signal events at all.
+/// them (the addon's key_action emitted none), and a widget whose root
+/// raises no signal on its press and release names no handler there.
 #[test]
-fn drag_signals_are_the_fingers_and_only_when_declared() {
-    let mut fx = Fx::new(&format!("{SLIDER_PHONE}View v {{ SliderPhone s value=2 }}"));
+fn drag_signals_are_the_fingers_and_only_when_raised() {
+    let mut fx = Fx::new(&format!("{SLIDER_PHONE}View v {{ SliderPhone s value=2, on:drag_started=drag_started, on:drag_ended=drag_ended }}"));
     fx.key(Key::Tab);
     let ev = fx.key(Key::Right);
     assert!(signals(&fx.page, &ev).is_empty(), "{ev:?}");
@@ -148,10 +151,10 @@ fn drag_signals_are_the_fingers_and_only_when_declared() {
     let ev = fx.input.wheel(&fx.page, &mut fx.rt, fx.kept.frame(), 200.0, 10.0, 1.0, gogo_ui::Mods::NONE);
     assert!(signals(&fx.page, &ev).is_empty(), "{ev:?}");
 
-    let plain = "control Plain $value=0, $min=0, $max=10, $step=0 {\n    behavior slider by $value in $min..$max\n    state_builtin focused\n    Layers width=fill, height=60 { slot track width=fill, height=10 { Rectangle width=fill, height=fill, color=#FF0000FF } }\n}\n";
+    let plain = "widget Plain $value=0, $min=0, $max=10, $step=0 {\n    behavior slider by $value in $min..$max\n    state_builtin focused\n    Layers width=fill, height=60 { slot track width=fill, height=10 { Rectangle width=fill, height=fill, color=#FF0000FF } }\n}\n";
     let mut fx = Fx::new(&format!("{plain}View v {{ Plain p value=2 }}"));
     let ev = fx.touch(Phase::Down, 200.0, 30.0, 0.0);
-    assert!(signals(&fx.page, &ev).is_empty(), "undeclared signals never raise: {ev:?}");
+    assert!(signals(&fx.page, &ev).is_empty(), "a press that raises nothing names nothing: {ev:?}");
     let ev = fx.touch(Phase::Up, 200.0, 30.0, 0.1);
     assert!(signals(&fx.page, &ev).is_empty(), "{ev:?}");
 }
@@ -211,11 +214,11 @@ fn a_disabled_instance_answers_nothing() {
 fn behavior_fences() {
     let fails = |src: &str| gogo_ui::has_errors(&compile(src, &|_| None).diags);
     let body = "state_builtin focused\n    Layers { slot track width=fill, height=10 { Rectangle width=fill, height=fill, color=#FF0000FF } }";
-    assert!(fails(&format!("control C $value=0, $min=0, $max=10, $step=0 {{\n    behavior slider by $value in $min..$max\n    keys arrows\n    {body}\n}}\nView v {{ C c }}")), "keys on the behavior's groups");
-    assert!(!fails(&format!("control C $value=0, $min=0, $max=10, $step=0 {{\n    behavior slider by $value in $min..$max\n    keys enter\n    {body}\n}}\nView v {{ C c }}")), "enter stays claimable");
-    assert!(fails(&format!("control C $value=0, $min=0, $max=10, $step=0 {{\n    behavior knob by $value in $min..$max\n    {body}\n}}\nView v {{ C c }}")), "the vocabulary is closed");
+    assert!(fails(&format!("widget C $value=0, $min=0, $max=10, $step=0 {{\n    behavior slider by $value in $min..$max\n    keys arrows\n    {body}\n}}\nView v {{ C c }}")), "keys on the behavior's groups");
+    assert!(!fails(&format!("widget C $value=0, $min=0, $max=10, $step=0 {{\n    behavior slider by $value in $min..$max\n    keys enter\n    {body}\n}}\nView v {{ C c }}")), "enter stays claimable");
+    assert!(fails(&format!("widget C $value=0, $min=0, $max=10, $step=0 {{\n    behavior knob by $value in $min..$max\n    {body}\n}}\nView v {{ C c }}")), "the vocabulary is closed");
     assert!(fails("widget W {\n    behavior slider by $value in $min..$max\n    Layers { Rectangle r 10x10 }\n}\nView v { W w }"), "a widget has no contract");
-    assert!(fails("control C $value=0, $min=0, $max=10 {\n    behavior slider by $value in $min..$max\n    state_builtin focused\n    Layers { Rectangle r 10x10 }\n}\nView v { C c }"), "no track slot");
-    assert!(fails(&format!("control C $value=0, $min=0, $max=10 {{\n    behavior slider by $value in $min..$max\n    behavior slider by $value in $min..$max\n    {body}\n}}\nView v {{ C c }}")), "one behavior line");
-    assert!(fails(&format!("control C $value=0, $min=0, $max=10 {{\n    behavior slider\n    {body}\n}}\nView v {{ C c }}")), "the wiring is spelled");
+    assert!(fails("widget C $value=0, $min=0, $max=10 {\n    behavior slider by $value in $min..$max\n    state_builtin focused\n    Layers { Rectangle r 10x10 }\n}\nView v { C c }"), "no track slot");
+    assert!(fails(&format!("widget C $value=0, $min=0, $max=10 {{\n    behavior slider by $value in $min..$max\n    behavior slider by $value in $min..$max\n    {body}\n}}\nView v {{ C c }}")), "one behavior line");
+    assert!(fails(&format!("widget C $value=0, $min=0, $max=10 {{\n    behavior slider\n    {body}\n}}\nView v {{ C c }}")), "the wiring is spelled");
 }

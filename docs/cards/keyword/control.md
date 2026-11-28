@@ -1,16 +1,16 @@
-A widget plus an INPUT BEHAVIOR: a `behavior` line names the behavior that
-turns the finger and keys into `$value`, beside declared states and
-signals, and slots with automatic geometry the value drives. Styled,
-filled and wired exactly like a built-in.
+RETIRED — `control` is gone (G5006). gogo has one word, `widget`, and a
+widget takes input by its own lines: `behavior`, `state_builtin`,
+`state`, `keys`.
 
 ```
-control Fader $value=0, $min=0, $max=100, $step=0 {
+widget Fader $value=0, $min=0, $max=100, $step=0 {
     behavior slider by $value in $min..$max, step=$step
     state_builtin hovered, focused, disabled, held   // held: the drag IS a press
-    signal drag_started, drag_ended
-    transition duration=0.12, easing=cubic_out   // default feel
+    signal value_changed(f64), drag_started, drag_ended
+    transition duration=0.12, easing=cubic_out       // default feel
 
-    Layers {
+    Layers on:change=emit(value_changed), on:press=emit(drag_started),
+        on:release=emit(drag_ended) {
         slot track width=fill, height=24 {
             slot progress automatic=length by $value in $min..$max { Rectangle color=$accent }
             slot thumb automatic=position by $value in $min..$max { Circle 12x12 }
@@ -19,9 +19,12 @@ control Fader $value=0, $min=0, $max=100, $step=0 {
     }
 }
 
-Fader gain value=25   // drag_started reaches code as a Signal event
+Fader gain value=25, on:value_changed=GainChanged
 ```
 
-Use `control` when input must become a value/state machine; pure
-composition stays a `widget`. A control without a `behavior` line takes
-its input in code (`on:pointer=` + `keys`).
+The behavior takes the finger on the whole body and moves `$value`. Its
+events are the body root's: `press` when a drag begins, `edit` for each
+changed value, `change` once on the release when the value differs, and
+`release` last, once per press, a cancelled drag included. A widget can
+take its input in code instead: a `code` line, `on:pointer=<Handler>` on
+a node in its body, and `keys`.

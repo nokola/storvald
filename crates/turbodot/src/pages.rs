@@ -775,8 +775,9 @@ impl PageUi {
     /// node that the page's file names.
     ///
     /// Returns `None` for an action gogo carried out itself (a change of
-    /// arrangement, an anim), and for an event with no named node above
-    /// it.
+    /// arrangement, an anim), for an event with no named node above it,
+    /// and for one with no action inside a widget: a page hears a widget
+    /// only through the signals its placement wires.
     pub fn handler_name(&self, event: &Event) -> Option<&str> {
         self.handler_name_id(event).map(|id| self.page.str(id))
     }
@@ -801,6 +802,11 @@ impl PageUi {
                 let mut at: NodeId = event.node;
                 loop {
                     let node = &self.page.nodes[at.index()];
+                    // A widget's root carries the placement's name: the
+                    // walk never reports under it.
+                    if node.widget != NO_STR {
+                        return None;
+                    }
                     if node.name != NO_STR && !is_inside_widget(node.name) {
                         return Some(node.name);
                     }

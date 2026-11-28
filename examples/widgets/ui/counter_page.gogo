@@ -1,5 +1,5 @@
-// The page that places the widgets: each one's signals reach the
-// page's `handle` as a variant of its `Handler` (`src/counter_page.rs`).
+// The page that places the widgets: each placement wires its widget's
+// signals to the page's handlers (`src/counter_page.rs`).
 uses "look.gogo"
 uses "stepper.gogo"
 uses "size_picker.gogo"
@@ -9,18 +9,19 @@ uses "note.gogo"
 
 View counterRoot {
     Column halign=left, valign=top, spacing=16, padding=16 {
-        Stepper count
-        SizePicker size
-        LabeledStepper zoom label="Zoom"
-        Fader volume
+        Stepper count on:changed=CountChanged
+        SizePicker size on:size_changed=SizeChanged
+        LabeledStepper zoom label="Zoom", on:stepped=ZoomStepped
+        Fader volume on:value_changed=VolumeChanged, on:drag_started=VolumeGrabbed,
+            on:drag_ended=VolumeLetGo
         Note status
-        // Rows the page makes when it loads: each row's Stepper signals
-        // with the row's number; its Note signals nothing.
+        // Rows the page makes when it loads: each row's Stepper tells the
+        // page with the row's place; its Note tells nothing.
         Column lineList spacing=8 {
             repeat lines {
                 Row line spacing=8 {
                     Label text="Line", width=80
-                    Stepper amount
+                    Stepper amount on:changed=AmountChanged
                     Note hint
                 }
             }

@@ -46,7 +46,7 @@ use gogo_ui::{Compiled, Diagnostic, Page, compile};
 
 /// The Godot suite's `FADER_SRC` (run_tests.gd:3385) in the Rust dialect,
 /// minus the `anim releasePop` block (see the module doc).
-const FADER_SRC: &str = "control Fader $value=0, $min=0, $max=100, $step=0 {
+const FADER_SRC: &str = "widget Fader $value=0, $min=0, $max=100, $step=0 {
     behavior slider by $value in $min..$max, step=$step
     state_builtin hovered, focused, disabled
     state dragging
@@ -142,7 +142,6 @@ fn trace(events: &[Event]) -> Vec<String> {
             EventKind::Hover(phase, _) => format!("hover:{phase:?}"),
             EventKind::Wheel { notches, .. } => format!("wheel:{notches}"),
             EventKind::Key { key, .. } => format!("key:{key:?}"),
-            EventKind::Signal => "signal".to_string(),
         })
         .collect()
 }
@@ -388,7 +387,7 @@ fn render_theme_entry_style_applies() {
 /// expands the widget silently — `Slider s` becomes the widget's Layers.
 #[test]
 fn render_shadowing_a_builtin_kind_is_refused() {
-    let c = build("control Slider $value=0 {\n Layers { slot track { } }\n}\nView v { Slider s value=1 }");
+    let c = build("widget Slider $value=0 {\n Layers { slot track { } }\n}\nView v { Slider s value=1 }");
     assert!(gogo_ui::has_errors(&c.diags), "shadowing a built-in is an error; got kind {:?}", c.page.nodes[(c.page.find("s").unwrap()).index()].kind);
 }
 
@@ -438,8 +437,8 @@ fn render_theme_variant_entry_look() {
 
 /// `_render_tests` 4383-4391 (`render.entry-user-control`): a user
 /// control takes theme entries too — `theme { Fader .Chunky }` rounds its
-/// track to 5. Rust refuses a theme entry on any non-built-in kind with
-/// G3006 ("not a control kind").
+/// track to 5. Rust refuses a theme entry on a widget that takes no
+/// input and holds no value with G3006 ("takes no theme entry").
 #[test]
 fn render_theme_entry_defaults_a_user_control() {
     let src = format!("{FADER_SRC}style Chunky for=Fader, slot.track.corner_radius=5\ntheme {{ Fader .Chunky }}\nView v {{ Fader f 100x24 }}");
@@ -451,7 +450,7 @@ fn render_theme_entry_defaults_a_user_control() {
 /// `render.err-entry-widget`, `render.err-entry-user-native`): a theme
 /// entry names a control kind — an unknown `Fancy` and a `widget Card`
 /// refuse with G3006 (a widget has no contract; style its nodes by
-/// name). A declared `control` is LEGAL since GP40 step 3 — see
+/// name). A widget that takes input is LEGAL since GP40 step 3 — see
 /// `render_theme_entry_defaults_a_user_control`.
 #[test]
 fn render_theme_entry_needs_a_control_kind() {
@@ -747,20 +746,21 @@ fn wiring_unknown_event_is_refused() {
 
 /// `_wiring_tests` 4757-4781 (`wire.emit-ok`, `wire.emit-relays`,
 /// `wire.emit-widget`, `wire.emit-args-dropped`): `on:<event>=emit(Name)`
-/// is a pure relay — a Button tap, a widget instance's tap (the wire binds
-/// to its `signals` node) and a Slider `change` all report `Emit(relayed)`;
-/// the emit carries the name alone, so the Slider's value never reaches
-/// the host signal.
+/// is a pure relay — a Button tap, a widget instance's tap (its button
+/// raises the widget's signal, and the placement wires it to
+/// `emit(relayed)`) and a Slider `change` all report `Emit(relayed)`; the
+/// emit carries the name alone, so the Slider's value never reaches the
+/// host signal.
 #[test]
 fn wiring_emit_relays_from_button_widget_and_slider() {
-    let mut fx = Fx::new("widget RelayRow $label=\"\" {\n    Button signals, text=$label\n}\nView v { Column c {\n    Button direct text=\"d\", on:activate=emit(relayed)\n    RelayRow row label=\"r\", on:activate=emit(relayed)\n    Slider amount min=0, max=10, on:change=emit(relayed)\n} }");
+    let mut fx = Fx::new("widget RelayRow $label=\"\" {\n    signal tapped\n    Button text=$label, on:activate=emit(tapped)\n}\nView v { Column c {\n    Button direct text=\"d\", on:activate=emit(relayed)\n    RelayRow row label=\"r\", on:tapped=emit(relayed)\n    Slider amount min=0, max=10, on:change=emit(relayed)\n} }");
     let relayed = fx.page.intern("relayed");
     let is_relay = |e: &Event| e.action == Some(Action::Emit(relayed));
     let d = fx.rect("direct");
     let ev = fx.tap(d.x + 5.0, d.y + 5.0, 0.0);
     assert_eq!(ev.iter().filter(|e| is_relay(e)).count(), 1, "{ev:?}");
     let r = fx.rect("row");
-    assert_eq!(fx.page.nodes[(fx.node("row")).index()].kind, Kind::Button, "the instance name lands on the signals node");
+    assert_eq!(fx.page.nodes[(fx.node("row")).index()].kind, Kind::Button, "the instance's name lands on its body's root, the button");
     let ev = fx.tap(r.x + 5.0, r.y + 5.0, 1.0);
     assert_eq!(ev.iter().filter(|e| is_relay(e)).count(), 1, "{ev:?}");
     let a = fx.rect("amount");
@@ -791,16 +791,19 @@ fn wiring_emit_takes_exactly_one_name() {
     assert!(gogo_ui::has_errors(&diags("View v { Button b on:activate=emit(relayed, 2) }")));
 }
 
-/// `wire.emit-ok` (run_tests.gd:4759): `Button signals text=$label` — a
-/// reserved flag is its own delimiter, so no comma before the next member
-/// (the rule the name and repeat's `as`/`by` clauses follow; GPAR98). A
-/// comma after the flag stays legal.
+/// `wire.emit-ok` (run_tests.gd:4759): `Button signals text=$label` — the
+/// `signals` word is gone (G5010): a widget's button raises the widget's
+/// signal by its own `on:` line. Written with a comma after it or with
+/// none, the refusal names the word alone (it is still read as its own
+/// delimiter, the rule the name and repeat's `as`/`by` clauses follow;
+/// GPAR98).
 #[test]
-fn signals_flag_before_a_key_member_needs_no_comma() {
-    let d = diags("widget RelayRow $label=\"\" {\n    Button signals text=$label\n}\nView v { RelayRow row label=\"r\" }");
-    assert!(!gogo_ui::has_errors(&d), "{d:#?}");
-    let d = diags("widget RelayRow $label=\"\" {\n    Button signals, text=$label\n}\nView v { RelayRow row label=\"r\" }");
-    assert!(!gogo_ui::has_errors(&d), "the comma stays legal: {d:#?}");
+fn the_signals_word_is_refused_written_either_way() {
+    for line in ["Button signals text=$label", "Button signals, text=$label"] {
+        let d = diags(&format!("widget RelayRow $label=\"\" {{\n    {line}\n}}\nView v {{ RelayRow row label=\"r\" }}"));
+        let errors: Vec<&str> = d.iter().filter(|d| d.severity == gogo_ui::Severity::Error).map(|d| d.code.as_str()).collect();
+        assert_eq!(errors, ["G5010"], "{line}: {d:#?}");
+    }
 }
 
 // ----------------------------------------------------------------- _error_tests
@@ -1025,7 +1028,7 @@ fn diag_source_and_registry_match_both_ways() {
 /// and `when <name>` outside the control stays G0036.
 #[test]
 fn a_declared_state_raises_through_the_control_seam() {
-    let src = r#"control Spinner {
+    let src = r#"widget Spinner {
     state busy, broken
     Panel body width=100, height=40, background=#333333 {
         when busy opacity=0.5

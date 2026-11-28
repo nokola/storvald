@@ -384,7 +384,7 @@ fn show_and_hide_wires_on_a_panel_build_and_run() {
 }
 
 /// `_anim_tests` 5367-5368 (anim.err-on-visible): `on:visible=` is not a
-/// gogo event — refused (Rust G0049: raw signals are gone; the events
+/// gogo event — refused (Rust G0049: an engine's event name; the events
 /// are show/hide).
 #[test]
 fn on_visible_is_refused() {

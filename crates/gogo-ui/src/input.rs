@@ -359,13 +359,10 @@ pub enum EventKind {
     /// Mouse wheel turned over an `on:wheel=` node. Place in node's own
     /// space, epx. `notches` above 0: away from user.
     Wheel { x: f32, y: f32, notches: f32, mods: Mods },
-    /// A key a focused `control` instance claimed (GP26 `keys` line):
-    /// the code-behind steps its model — traversal never saw the key.
+    /// A key the root of a focused widget with a `keys` line claimed
+    /// (`on:key=`): its code steps its model — traversal never saw the
+    /// key.
     Key { key: Key, mods: Mods },
-    /// A signal a control's behavior raised (GP52: `behavior slider`'s
-    /// declared `drag_started`/`drag_ended`): the name rides the
-    /// event's `Action::Emit`, like every `emit()`.
-    Signal,
 }
 
 /// What happened, on which node, and the `on:` action the file names for
@@ -1597,7 +1594,7 @@ impl Input {
                 // (A press a Scroll took has ended this way already, when
                 // the Scroll took it.)
                 self.release(page, rt, events, &mut p);
-                self.restore_press(page, rt, events, &p);
+                self.restore_press(page, rt, events, &mut p);
             }
             self.push_event(page, rt, events, multi_box, EventKind::Pointer(Phase::Down, PointerSample { started_on_descendant: true, ..PointerSample::of(&at, rects[multi_box], 0.0, 0.0) }), Some(action));
             self.presses.put(Press { node: multi_box, kind: page.nodes[multi_box].kind, id: p.id, start: p.last, scroll: None, panning: false, last: p.last, last_t: now, samples: Samples::EMPTY, caught_fling: false, accum: [0.0; 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw: Some(action), started_on_descendant: true });
@@ -1722,7 +1719,26 @@ impl Input {
     /// host always sees its stop: every end path (lift, cancel, scroll
     /// steal, disable/hide under the finger) comes through here, and the
     /// owed flag keeps it to exactly one per press.
+    ///
+    /// A press on the root of a widget with a behavior releases later,
+    /// after the behavior's last change (`release_after_behavior`).
     fn release(&self, page: &Page, rt: &mut Runtime, events: &mut EventList, p: &mut Press) {
+        if !p.release_owed || p.behavior.is_some() {
+            return;
+        }
+        p.release_owed = false;
+        if let Some(action) = event_action(page, p.node, "release") {
+            self.push_event(page, rt, events, p.node, EventKind::Release, Some(action));
+        }
+    }
+
+    /// The `release` of a press on the root of a widget with a behavior,
+    /// once the behavior has committed its value or put it back.
+    ///
+    /// Needed so the widget's code, or a signal its file raises from the
+    /// release, sees the drag's last value first: a page that ends a live
+    /// preview when the drag ends must not end it a value early.
+    fn release_after_behavior(&self, page: &Page, rt: &mut Runtime, events: &mut EventList, p: &mut Press) {
         if !p.release_owed {
             return;
         }
@@ -1734,12 +1750,13 @@ impl Input {
 
     /// A gesture ends without a release: the press and any half-done value
     /// go back to where the finger found them.
-    fn restore_press(&mut self, page: &Page, rt: &mut Runtime, events: &mut EventList, p: &Press) {
+    fn restore_press(&mut self, page: &Page, rt: &mut Runtime, events: &mut EventList, p: &mut Press) {
         rt.set_state(p.node, HELD, false);
         // GP52/GP53: a reclaimed behavior drag restores the grabbed value
         // (the labels follow at the next tick; never leave a half-drag
-        // behind) — and the gesture still gets its closing edge: a host
-        // arming UI on `drag_started` must always hear `drag_ended`.
+        // behind) — and the gesture still gets its closing edge: code that
+        // starts something on the root's `press` must always see its
+        // `release`.
         if let Some(bi) = p.behavior {
             self.registry.get(p.registered).canceled();
             let b = page.behaviors[bi as usize];
@@ -1747,9 +1764,7 @@ impl Input {
             if b.selected {
                 rt.set_state(b.root, SELECTED, p.value_from >= (b.min + b.max) / 2.0);
             }
-            if b.drag_ended != NO_STR {
-                self.push_event(page, rt, events, b.root, EventKind::Signal, Some(Action::Emit(b.drag_ended)));
-            }
+            self.release_after_behavior(page, rt, events, p);
         }
         match p.kind {
             Kind::Slider => rt.set_prop(p.node, PropKey::Value, Value::VNum(p.value_from)),
@@ -1778,7 +1793,7 @@ impl Input {
         // Every pointer's press: page's rects are gone for all of them.
         while let Some(mut p) = self.presses.take_any() {
             self.release(page, rt, &mut events, &mut p);
-            self.restore_press(page, rt, &mut events, &p);
+            self.restore_press(page, rt, &mut events, &mut p);
         }
         events
     }
@@ -2858,13 +2873,10 @@ impl Input {
                 }
                 if let (Some(bi), Some(cx)) = (behavior, began) {
                     let b = live_behavior(page, res, bi);
-                    // The gesture's opening edge first, when declared —
-                    // the addon's behaviors emitted, then applied; then
-                    // whatever the behavior wrote on the press (a slider
-                    // jumps under the finger, a toggle writes nothing).
-                    if b.drag_started != NO_STR {
-                        self.push_event(page, rt, &mut events, b.root, EventKind::Signal, Some(Action::Emit(b.drag_started)));
-                    }
+                    // After the gesture's opening edge (the root's `press`,
+                    // above): whatever the behavior wrote on the press (a
+                    // slider jumps under the finger, a toggle writes
+                    // nothing).
                     self.land_behavior_write(page, rt, &mut events, &b, value_from, &cx, true);
                 }
                 if kind == Kind::Slider && !caught {
@@ -2905,7 +2917,7 @@ impl Input {
                         self.push_event(page, rt, &mut events, p.node, EventKind::Pointer(Phase::Cancel, PointerSample::of_press(&t, rects[p.node], &p)), Some(action));
                     }
                     self.release(page, rt, &mut events, &mut p);
-                    self.restore_press(page, rt, &mut events, &p);
+                    self.restore_press(page, rt, &mut events, &mut p);
                     *press = None;
                     return events;
                 }
@@ -2940,7 +2952,7 @@ impl Input {
                                 p.scroll = Some(scroll);
                                 p.panning = true;
                                 self.release(page, rt, &mut events, &mut p);
-                                self.restore_press(page, rt, &mut events, &p);
+                                self.restore_press(page, rt, &mut events, &mut p);
                                 // B36 (user-seen: repeating press-hold-swipe-lift
                                 // on the preset strip, every swipe after the
                                 // first opened with the strip snapping part-way
@@ -3104,7 +3116,7 @@ impl Input {
                     return events;
                 }
                 if t.phase == Phase::Cancel {
-                    self.restore_press(page, rt, &mut events, &p);
+                    self.restore_press(page, rt, &mut events, &mut p);
                     return events;
                 }
                 if p.caught_fling {
@@ -3138,9 +3150,7 @@ impl Input {
                     }
                     // The closing edge, after the commit (the
                     // change-then-activate order's cousin).
-                    if b.drag_ended != NO_STR {
-                        self.push_event(page, rt, &mut events, b.root, EventKind::Signal, Some(Action::Emit(b.drag_ended)));
-                    }
+                    self.release_after_behavior(page, rt, &mut events, &mut p);
                 }
                 match p.kind {
                     Kind::Slider => {
@@ -3500,7 +3510,7 @@ mod tests {
     /// swinging button leaves its neighbour's hit rect alone.
     #[test]
     fn a_control_root_does_not_own_its_later_siblings() {
-        let src = "control S $value=0, $min=0, $max=10 {\n behavior slider by $value in $min..$max\n Layers width=fill, height=20 { slot track width=fill, height=fill { Rectangle width=fill, height=fill } }\n}\nView v {\n Column {\n  S a width=fill\n  Layers b interactive=true, width=fill, height=40, on:pointer=raw\n  Button c tap_pulse=true, width=fill, height=30\n  Button d width=fill, height=30\n }\n}\n";
+        let src = "widget S $value=0, $min=0, $max=10 {\n behavior slider by $value in $min..$max\n Layers width=fill, height=20 { slot track width=fill, height=fill { Rectangle width=fill, height=fill } }\n}\nView v {\n Column {\n  S a width=fill\n  Layers b interactive=true, width=fill, height=40, on:pointer=raw\n  Button c tap_pulse=true, width=fill, height=30\n  Button d width=fill, height=30\n }\n}\n";
         let mut fx = Fx::new(src);
         let (a, b, c, d) = (fx.page.find("a").unwrap(), fx.page.find("b").unwrap(), fx.page.find("c").unwrap(), fx.page.find("d").unwrap());
         assert!(fx.page.descendants(a).any(|n| n > b), "the precondition: a's body sits past b in the arena (children-first)");

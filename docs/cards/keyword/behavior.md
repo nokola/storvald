@@ -1,13 +1,13 @@
-Inside a `control` block: names the INPUT BEHAVIOR that answers every
-instance — the runtime routes the finger, the keys and the wheel to it and
-takes back one value write per event.
+In a widget: names the INPUT BEHAVIOR that answers every instance — the
+runtime routes the finger, the keys and the wheel to it and takes back
+one value write per event.
 
 ```kdl partial
-control Switch $value=0, $min=0, $max=1 {
+widget Switch $value=0, $min=0, $max=1 {
     behavior toggle by $value in $min..$max
     ...
 }
-control Vol $value=5, $min=0, $max=10, $step=0 {
+widget Vol $value=5, $min=0, $max=10, $step=0 {
     behavior slider by $value in $min..$max, step=$step, key_unit=5%
     ...
 }
@@ -24,10 +24,13 @@ name, the slots it reads, the key groups it owns), named to the compiler
 (`CompileOptions::behaviors`) and seated on the page's `Input`
 (`input.register`).
 
-The runtime owns the law around any behavior — `held`, `edit` per changed
-write, `change` on a changed release, restore on cancel, the declared
-`drag_started`/`drag_ended` edges, `selected` derived from the value when
+The runtime owns the law around any behavior — `held`, `press` before
+the first write, `edit` per changed write, `change` on a changed release,
+restore on cancel, `release` after the commit (once per press, a
+cancelled drag included), `selected` derived from the value when
 declared, direct writes while held and a glide by the `transition` rule
-otherwise — so a behavior is only pointer math and never sees nodes. One
-`behavior` line per control; an unknown name lists the behaviors the build
-knows; a `keys` claim on a group the behavior owns refuses (G0082).
+otherwise — so a behavior is only pointer math and never sees nodes.
+Those events are the body root's: `on:change=emit(value_changed)` there
+raises a signal of the widget. One `behavior` line per widget; an unknown
+name lists the behaviors the build knows; a `keys` claim on a group the
+behavior owns refuses (G0082).

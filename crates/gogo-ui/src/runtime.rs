@@ -253,17 +253,34 @@ pub trait AnimName: Copy {
 /// handler gone from file does not compile, new one with no arm stops
 /// build.
 pub trait HandlerName: Clone {
-    /// True when the page's file places a widget with code
-    /// (`BuildOptions::widget_code`): its events go to that code first,
-    /// through the page's generated `Widgets`.
+    /// True when the page's file places a widget with code (a `code`
+    /// line): its events go to that code first, through the page's
+    /// generated `Widgets`.
     ///
     /// Needed so an engine can stop a page that forgot to hand over its
     /// `Widgets`: its widgets would look right and do nothing.
     const HAS_WIDGET_CODE: bool = false;
 
-    /// Variant for handler name as file writes it. `None`: file has no
-    /// such name.
+    /// The handler names whose variant carries a value taken from the
+    /// event (`Handler::OpacityChanged(f64)`): `from_name` makes none of
+    /// them, `from_event` does.
+    ///
+    /// Needed so an engine that keeps the variants by name knows which
+    /// ones to make at each event.
+    const TAKES_VALUE: &'static [&'static str] = &[];
+
+    /// Variant for handler name as file writes it, for a variant that
+    /// carries no value. `None`: file has no such name, or its variant
+    /// carries a value.
     fn from_name(name: &str) -> Option<Self>;
+
+    /// Variant for handler name as file writes it, with the value `kind`
+    /// carries when the variant takes one. `None`: file has no such name,
+    /// or the event carries no value of the variant's type.
+    fn from_event(name: &str, kind: &crate::input::EventKind) -> Option<Self> {
+        let _ = kind;
+        Self::from_name(name)
+    }
 }
 
 /// One field value a repeat item carries — the leaf types the shipped

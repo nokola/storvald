@@ -1,11 +1,14 @@
-// A number the user drags from 0 to 100: a control with code
-// (`src/fader.rs`). Its slider behavior moves the value and raises the
-// drag's two ends; its code hears all of them first and tells the page.
-// The `signal` line lists everything the page hears from a Fader.
-control Fader $value=0, $min=0, $max=100 {
+// A number the user drags from 0 to 100: a widget with code
+// (`src/fader.rs`) and a slider behavior. The behavior moves the value;
+// each sample and the drag's end reach the code (`Moved`), which shows the
+// number and tells the page. The root's own press and release raise the
+// drag's two ends straight to the page.
+widget Fader $value=0, $min=0, $max=100 {
+    code crate::fader::Fader
     behavior slider by $value in $min..$max
-    signal value_changed, drag_started, drag_ended
-    Layers width=240, height=40 {
+    signal value_changed(f32), drag_started, drag_ended
+    Layers width=240, height=40, on:edit=Moved, on:change=Moved,
+        on:press=emit(drag_started), on:release=emit(drag_ended) {
         // Empty until the code loads: it writes the number.
         Label value text="", halign=right, valign=top
         slot track height=8, valign=bottom, margin_bottom=6 {

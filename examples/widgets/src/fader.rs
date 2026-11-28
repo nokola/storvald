@@ -1,24 +1,13 @@
-//! The code of control `Fader` (`ui/fader.gogo`): a number the user drags
-//! with the control's slider behavior. The behavior's drag signals reach
-//! this code first, and it passes them on to the page.
+//! The code of widget `Fader` (`ui/fader.gogo`): a number the user drags
+//! with the widget's slider behavior. Each drag sample and the drag's end
+//! reach this code (`Moved`); the drag's two ends go to the page straight
+//! from the root's press and release.
 
 use std::fmt::Write as _;
 
-use turbodot::gogo::page::Action;
-use turbodot::gogo::{EventKind, NothingInside, Page, Runtime, Value, Widget, WidgetCx, WidgetEvent};
+use turbodot::gogo::{EventKind, Page, Runtime, Value, Widget, WidgetCx, WidgetEvent};
 
-use crate::ui::FaderNames;
-
-/// What a Fader tells the page that places it.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum FaderSignal {
-    /// The user moved the number to this value.
-    ValueChanged(f32),
-    /// A finger took the Fader (the behavior's `drag_started`).
-    DragStarted,
-    /// The finger let go, or the drag was called off (`drag_ended`).
-    DragEnded,
-}
+use crate::ui::{FaderHandler, FaderNames, FaderSignal};
 
 /// One placed Fader: its number, and the text the number shows as.
 pub struct Fader {
@@ -41,7 +30,7 @@ impl Fader {
         self.show(page, rt);
     }
 
-    /// Writes the number into the control's label.
+    /// Writes the number into the widget's label.
     fn show(&mut self, page: &mut Page, rt: &mut Runtime) {
         self.text.clear();
         let _ = write!(self.text, "{:.0}", self.value);
@@ -50,8 +39,6 @@ impl Fader {
 }
 
 impl Widget for Fader {
-    type Signal = FaderSignal;
-
     fn new(names: &FaderNames) -> Fader {
         Fader { names: *names, value: 0.0, text: String::with_capacity(12) }
     }
@@ -60,17 +47,14 @@ impl Widget for Fader {
         self.show(page, rt);
     }
 
-    /// A drag sample or its end moves the number; the behavior's drag
-    /// signals go on to the page as they are.
-    fn handle(&mut self, cx: &mut WidgetCx<'_, FaderSignal>, event: WidgetEvent<'_, NothingInside>) {
-        let event = match event {
-            WidgetEvent::Own(event) => event,
-            WidgetEvent::Inside(nothing) => match nothing {},
-        };
-        match event.kind {
-            // A drag's samples come as `Edit`, its end as `Change`: the
-            // end repeats the last sample's value, and says nothing new.
-            EventKind::Edit(Value::VNum(value)) | EventKind::Change(Value::VNum(value)) => {
+    /// A drag sample (`edit`) or its end (`change`) moves the number: the
+    /// code shows it and tells the page.
+    fn handle(&mut self, cx: &mut WidgetCx<'_, FaderSignal>, event: WidgetEvent<FaderHandler>) {
+        match event.handler {
+            FaderHandler::Moved => {
+                // The end repeats the last sample's value, and says
+                // nothing new.
+                let (EventKind::Edit(Value::VNum(value)) | EventKind::Change(Value::VNum(value))) = event.kind else { return };
                 if value == self.value {
                     return;
                 }
@@ -78,15 +62,6 @@ impl Widget for Fader {
                 self.show(cx.page, cx.rt);
                 cx.emit(FaderSignal::ValueChanged(value));
             }
-            EventKind::Signal => {
-                let Some(Action::Emit(name)) = event.action else { return };
-                match cx.page.str(name) {
-                    "drag_started" => cx.emit(FaderSignal::DragStarted),
-                    "drag_ended" => cx.emit(FaderSignal::DragEnded),
-                    _ => {}
-                }
-            }
-            _ => {}
         }
     }
 }

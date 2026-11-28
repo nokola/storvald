@@ -17,7 +17,7 @@ use gogo_ui::runtime::{Resolved, Runtime, SELECTED, resolve, resolve_animated};
 
 /// The shipped HorizontalSwitch's shape: a 120x60 surface, the plate a
 /// 60-wide thumb riding the full-width track, a 0.3 s feel.
-const SWITCH: &str = "control Switch $value=0, $min=0, $max=1 {\n    behavior toggle by $value in $min..$max\n    state_builtin hovered, focused, disabled, selected, held\n    signal drag_started, drag_ended\n    transition duration=0.3, easing=cubic_out\n    Layers width=120, height=60 {\n        slot track width=fill, height=fill {\n            slot thumb automatic=position by $value in $min..$max, height=fill { Rectangle width=60, height=fill, color=#1BA1E2FF }\n        }\n    }\n}\n";
+const SWITCH: &str = "widget Switch $value=0, $min=0, $max=1 {\n    behavior toggle by $value in $min..$max\n    state_builtin hovered, focused, disabled, selected, held\n    signal drag_started, drag_ended\n    transition duration=0.3, easing=cubic_out\n    Layers width=120, height=60, on:press=emit(drag_started), on:release=emit(drag_ended) {\n        slot track width=fill, height=fill {\n            slot thumb automatic=position by $value in $min..$max, height=fill { Rectangle width=60, height=fill, color=#1BA1E2FF }\n        }\n    }\n}\n";
 
 struct Fx {
     page: Page,
@@ -73,8 +73,11 @@ fn changes(ev: &[Event]) -> Vec<bool> {
     ev.iter().filter_map(|e| if let EventKind::Change(Value::VBool(v)) = e.kind { Some(v) } else { None }).collect()
 }
 
+/// The page's handlers the drag's edges name: the `press` and `release`
+/// of the instance's root, which raise the widget's signals, wired by the
+/// placement.
 fn signals(page: &Page, ev: &[Event]) -> Vec<String> {
-    ev.iter().filter_map(|e| match (&e.kind, &e.action) { (EventKind::Signal, Some(gogo_ui::page::Action::Emit(id))) => Some(page.str(*id).to_string()), _ => None }).collect()
+    ev.iter().filter_map(|e| match (&e.kind, &e.action) { (EventKind::Press | EventKind::Release, Some(gogo_ui::page::Action::Named(id))) => Some(page.str(*id).to_string()), _ => None }).collect()
 }
 
 /// A tap anywhere on the switch flips it to the other end (shipped
@@ -83,7 +86,7 @@ fn signals(page: &Page, ev: &[Event]) -> Vec<String> {
 /// the press, ended after the commit.
 #[test]
 fn a_tap_flips_to_the_other_end_and_reports_the_side() {
-    let mut fx = Fx::new(&format!("{SWITCH}View v {{ Switch s }}"));
+    let mut fx = Fx::new(&format!("{SWITCH}View v {{ Switch s on:drag_started=drag_started, on:drag_ended=drag_ended }}"));
     let s = fx.page.find("s").unwrap();
     let ev = fx.touch(Phase::Down, 30.0, 30.0, 0.0);
     assert_eq!(signals(&fx.page, &ev), vec!["drag_started"], "{ev:?}");
@@ -91,7 +94,7 @@ fn a_tap_flips_to_the_other_end_and_reports_the_side() {
     let ev = fx.touch(Phase::Up, 30.0, 30.0, 0.1);
     assert_eq!(changes(&ev), vec![true], "{ev:?}");
     assert_eq!(signals(&fx.page, &ev), vec!["drag_ended"], "{ev:?}");
-    assert!(matches!(ev.last().unwrap().kind, EventKind::Signal), "the commit lands before the closing edge: {ev:?}");
+    assert!(matches!(ev.last().unwrap().kind, EventKind::Release), "the commit lands before the closing edge: {ev:?}");
     assert_eq!(fx.value(s), 1.0);
     assert!(fx.rt.has(s, SELECTED), "`selected` derives from the value");
     // Tapping the RIGHT half flips back — the half tapped never matters.
@@ -108,7 +111,7 @@ fn a_tap_flips_to_the_other_end_and_reports_the_side() {
 /// as it crosses the middle, and the release settles to the nearer end.
 #[test]
 fn a_drag_follows_the_finger_and_settles_nearest() {
-    let mut fx = Fx::new(&format!("{SWITCH}View v {{ Switch s }}"));
+    let mut fx = Fx::new(&format!("{SWITCH}View v {{ Switch s on:drag_started=drag_started, on:drag_ended=drag_ended }}"));
     let s = fx.page.find("s").unwrap();
     fx.touch(Phase::Down, 30.0, 30.0, 0.0);
     let ev = fx.touch(Phase::Move, 33.0, 30.0, 0.05);
@@ -137,7 +140,7 @@ fn a_drag_follows_the_finger_and_settles_nearest() {
 /// behind) and still closes with `drag_ended`.
 #[test]
 fn a_cancel_restores_the_grabbed_side() {
-    let mut fx = Fx::new(&format!("{SWITCH}View v {{ Switch s }}"));
+    let mut fx = Fx::new(&format!("{SWITCH}View v {{ Switch s on:drag_started=drag_started, on:drag_ended=drag_ended }}"));
     let s = fx.page.find("s").unwrap();
     fx.touch(Phase::Down, 30.0, 30.0, 0.0);
     fx.touch(Phase::Move, 90.0, 30.0, 0.1);
@@ -155,7 +158,7 @@ fn a_cancel_restores_the_grabbed_side() {
 /// commits `change` directly when the side changed.
 #[test]
 fn keys_and_wheel_pick_sides() {
-    let mut fx = Fx::new(&format!("{SWITCH}View v {{ Switch s }}"));
+    let mut fx = Fx::new(&format!("{SWITCH}View v {{ Switch s on:drag_started=drag_started, on:drag_ended=drag_ended }}"));
     let s = fx.page.find("s").unwrap();
     fx.key(Key::Tab);
     let ev = fx.key(Key::Enter);
@@ -183,7 +186,7 @@ fn keys_and_wheel_pick_sides() {
 /// the control's `transition` — the shipped 0.3 s CubicOut slide.
 #[test]
 fn a_held_write_lands_direct_and_the_settle_glides() {
-    let mut fx = Fx::new(&format!("{SWITCH}View v {{ Switch s }}"));
+    let mut fx = Fx::new(&format!("{SWITCH}View v {{ Switch s on:drag_started=drag_started, on:drag_ended=drag_ended }}"));
     assert_eq!(fx.thumb_shown(), 0.0);
     fx.touch(Phase::Down, 30.0, 30.0, 0.0);
     fx.touch(Phase::Move, 75.0, 30.0, 0.1);
@@ -209,17 +212,17 @@ fn a_held_write_lands_direct_and_the_settle_glides() {
 #[test]
 fn toggle_fences_and_the_script_refusal() {
     let fails = |src: &str| gogo_ui::has_errors(&compile(src, &|_| None).diags);
-    let no_thumb = "control C $value=0, $min=0, $max=1 {\n    behavior toggle by $value in $min..$max\n    state_builtin focused\n    Layers width=120, height=60 { slot track width=fill, height=fill { Rectangle width=60, height=fill, color=#FF0000FF } }\n}\nView v { C c }";
+    let no_thumb = "widget C $value=0, $min=0, $max=1 {\n    behavior toggle by $value in $min..$max\n    state_builtin focused\n    Layers width=120, height=60 { slot track width=fill, height=fill { Rectangle width=60, height=fill, color=#FF0000FF } }\n}\nView v { C c }";
     assert!(fails(no_thumb), "no thumb slot");
     let keys = format!("{}", SWITCH.replace("state_builtin", "keys enter\n    state_builtin"));
-    assert!(fails(&format!("{keys}View v {{ Switch s }}")), "the toggle behavior owns enter");
+    assert!(fails(&format!("{keys}View v {{ Switch s on:drag_started=drag_started, on:drag_ended=drag_ended }}")), "the toggle behavior owns enter");
     let script = SWITCH.replace("behavior toggle by $value in $min..$max", "script \"res://addons/gogo/controls/toggle_behavior.gd\"");
-    let c = compile(&format!("{script}View v {{ Switch s }}"), &|_| None);
+    let c = compile(&format!("{script}View v {{ Switch s on:drag_started=drag_started, on:drag_ended=drag_ended }}"), &|_| None);
     assert!(gogo_ui::has_errors(&c.diags), "`script` is the addon's word — refused, not dropped");
     assert!(c.diags.iter().any(|d| d.code == "G0082" && d.message.contains("`behavior <name>")), "{:#?}", c.diags);
     // No `selected` in the contract: the value flips, no state does.
     let plain = SWITCH.replace("state_builtin hovered, focused, disabled, selected, held", "state_builtin focused");
-    let mut fx = Fx::new(&format!("{plain}View v {{ Switch s }}"));
+    let mut fx = Fx::new(&format!("{plain}View v {{ Switch s on:drag_started=drag_started, on:drag_ended=drag_ended }}"));
     let s = fx.page.find("s").unwrap();
     fx.touch(Phase::Down, 30.0, 30.0, 0.0);
     fx.touch(Phase::Up, 30.0, 30.0, 0.1);

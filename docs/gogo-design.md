@@ -385,6 +385,8 @@ Removed — engine-born, no reason left:
   without sizing it: touch-slop plates, badges, the held tip), not an
   engine fence; `signals` names which node inside a widget body the
   instance's `on:` wiring binds to (the Slider inside LabeledSlider).
+  (Gone 2026-11-28, user call: a widget's `signal` line and `emit` say
+  what it tells the page, G5010 — "Changed 2026-11-28" below.)
 - The raw register: raw class names (`TextureRect`, `Control`), raw signals
   (`on:mouse_entered`), engine enum values (`autowrap_mode=word_smart`). One
   vocabulary, all gogo words. Added 2026-08-29: the gogo event `press`
@@ -467,7 +469,8 @@ first drag); and `by $value in $min..$max` already followed with no
 word around it. A property that follows costs one row in a list that is
 visited only when that control's value is written
 (`Page::value_follows`). A `when` response is one fixed value, so
-reading `$value` there is refused (G0083).
+reading `$value` there is refused (G0083). (2026-11-28: any widget that
+declares `$value` holds such a value — "Changed 2026-11-28" below.)
 
 Actions and anims (decided 2026-11-11). A file wires three actions by
 itself, with no code in the host: `go(x)`, `toggle(x)` and `play(x)`; a
@@ -1336,6 +1339,50 @@ emulator-verified):
   `line_align=` word — centring each line also centres the short last row,
   and WP's look needed a second word. Pin: `godot_placement.rs`
   `a_hugging_flow_is_as_wide_as_its_widest_packed_row`.
+
+### Changed 2026-11-28 (user): one word `widget`, every link written
+
+The widget redesign (tracked in FanRust's `docs/todo-storvald.md`, SV69).
+Where this record says `control` above, read a widget that takes input:
+the word is gone.
+
+- **One word, `widget`.** `control` is refused (G5006). A widget takes
+  input by its own lines: `behavior`, `state_builtin`, `state`, `keys`.
+- **A `code` line names the widget's Rust struct** by its full path
+  (`code crate::stepper::Stepper`, G5011). The build script names no
+  widget any more: `turbodot::build::pages("ui")`. A hot reload refuses a
+  `code` line that is not the build's.
+- **Typed `signal` lines:** `signal value_changed(f64), drag_started`. A
+  type that is not Rust's own is written by its full path (G5012). The
+  build writes `<Widget>Signal` from the line.
+- **Every link is written.** Inside a widget a node raises a signal with
+  `on:<event>=emit(<signal>)` (G5007); the line that places the widget
+  wires it with `on:<signal>=<Handler>` (the page's handler) or
+  `on:<signal>=emit(<outer>)` (passed on), and takes no other `on:` word
+  (G5005). An unwired signal goes nowhere. A page's own named node with
+  no `on:` line still reports under its name; a node inside a widget
+  never does, and a Button, Check, Toggle, Slider or Input there with no
+  `on:` line draws warning G5009. The `signals` flag is gone (G5010).
+- **In a widget with code**, `on:<event>=<Name>` names
+  `<Widget>Handler::Name`, and the struct's `handle(&mut self, cx, event:
+  WidgetEvent<H>)` matches it (`WidgetEvent { handler, kind, node }`). In
+  a widget with no code a handler name is refused (G5008): the widget's
+  file does not know the page that places it.
+- **A behavior's events are the root's:** `on:press=`, `on:edit=`,
+  `on:change=`, `on:release=`, `on:key=` on the body root. The declared
+  `drag_started`/`drag_ended` the behavior raised are gone; the root's
+  `press` and `release` (after the commit, once per press, a cancelled
+  drag included) take their place.
+- **A widget that declares `$value` holds a live value** (user, "A, go
+  ahead"): a behavior, the widget's code or the page's code moves it. What
+  the old `control` alone had — `automatic=`, `value=$value` following,
+  slots as restylable parts and `slot.` anim lanes, the default feel,
+  `for=` styles — needs a widget that takes input or declares `$value`;
+  keys, focus and states need their own lines.
+- **Cost while the page runs:** none for a widget with no code. The build
+  follows every link and puts the page's handler on the node that raises
+  the signal. A widget with code keeps the signal (`Action::Emit`); its
+  generated routing raises it, allocating nothing.
 
 ## 8. Property words per kind (E8, 2026-08-31)
 

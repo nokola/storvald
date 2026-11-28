@@ -1,310 +1,459 @@
-//! What the build writes for widgets with code (`BuildOptions::widget_code`,
-//! `gogo_ui::widget`): a widget's `signal` names, the page's `Handler`
-//! variants and `Widgets`, each widget's part of the trait, and the
-//! mistakes it refuses. The written code itself is compiled and run by
-//! the example `examples/widgets`.
+//! What the build makes of widgets (`gogo_ui::widget`): a widget's `code`
+//! and `signal` lines, the wiring the line that places a widget writes
+//! (`on:<signal>=`), and the mistakes it refuses. A widget with no code is
+//! wired while the page is built; for a widget with code the build writes
+//! its enums, its `WidgetShape` and the page's `Widgets` with the routing.
+//! The written code itself is compiled and run by the example
+//! `examples/widgets`.
 
-use gogo_ui::emit::{WidgetCode, emit_rust_with, emit_widget_code, handler_names_with};
-use gogo_ui::{compile, has_errors};
+use gogo_ui::emit::{WidgetCode, emit_rust_with, emit_widget_code, handler_names};
+use gogo_ui::page::{Action, HandlerValue};
+use gogo_ui::{Compiled, Diagnostic, Page, Severity, compile, has_errors};
 
-/// A page with a Stepper (code, signals), a Picker (code, two Steppers
-/// inside), a Row widget with no code holding a Stepper, and a button.
-const PAGE: &str = "widget Stepper {
-    signal changed
-    Row {
-        Button minus text=\"-\"
-        Label value text=\"0\"
-        Button plus text=\"+\"
-    }
+/// `source` compiled with no `uses` files, checked free of errors.
+fn compiled(source: &str) -> Compiled {
+    let c: Compiled = compile(source, &|_| None);
+    assert!(!has_errors(&c.diags), "{:#?}", c.diags);
+    c
 }
-widget Picker {
-    signal size_changed
-    Column {
-        Stepper across
-        Stepper down
-    }
+
+/// The errors of `source`, compiled with `files` as its `uses` files.
+fn errors_with(source: &str, files: &[(&str, &str)]) -> Vec<Diagnostic> {
+    let loader = |rel: &str| files.iter().find(|(name, _)| *name == rel).map(|(_, text)| text.to_string());
+    gogo_ui::compile_with(source, &loader, gogo_ui::CompileOptions::default()).diags.into_iter().filter(|d| d.severity == Severity::Error).collect()
 }
-widget Labeled $label=\"\" {
-    Row {
-        Label text=$label
-        Stepper stepper
-    }
+
+/// The one error of `source`: (code, line, message).
+fn one_error(source: &str) -> (String, u32, String) {
+    let errors: Vec<Diagnostic> = errors_with(source, &[]);
+    assert_eq!(errors.len(), 1, "{errors:#?}");
+    (errors[0].code.clone(), errors[0].line, errors[0].message.clone())
+}
+
+/// The handlers on the node `name`, as `event=Name` or
+/// `event=emit(signal)`, with the value the variant carries when it
+/// carries one.
+fn handlers_on(page: &Page, name: &str) -> Vec<String> {
+    let node = &page.nodes[page.find(name).unwrap_or_else(|| panic!("no node `{name}`")).index()];
+    page.handlers[node.handlers.0 as usize..(node.handlers.0 + node.handlers.1) as usize]
+        .iter()
+        .map(|h| {
+            let action: String = match h.action {
+                Action::Named(id) => page.str(id).to_string(),
+                Action::Emit(id) => format!("emit({})", page.str(id)),
+                other => format!("{other:?}"),
+            };
+            let value: String = if h.value == HandlerValue::NoValue { String::new() } else { format!(" {:?}", h.value) };
+            format!("{}={action}{value}", page.str(h.event))
+        })
+        .collect()
+}
+
+/// The page's code as the build writes it.
+fn page_code(c: &Compiled) -> String {
+    emit_rust_with(&c.page, "m", &WidgetCode { widgets: &c.widgets }).unwrap()
+}
+
+/// The code of every widget with code, as the build writes it.
+fn widget_code(c: &Compiled) -> String {
+    emit_widget_code(&[("m", &c.page)], &WidgetCode { widgets: &c.widgets }).unwrap()
+}
+
+// ----- a widget's lines -----------------------------------------------------
+
+/// A widget's lines as a build reads them: the struct its `code` line
+/// names, and its signals with the types of their values.
+#[test]
+fn a_compile_hands_out_each_widget_s_code_and_signals() {
+    let c = compiled("widget Stepper {
+    code crate::ui::Stepper
+    signal changed, value_changed(f64), picked(crate::model::Pick)
+    Button plus text=\"+\", on:activate=StepUp
+}
+widget Labeled {
+    signal tapped
+    Button face text=\"t\", on:activate=emit(tapped)
 }
 View page {
     Column {
         Stepper count
-        Picker size
-        Labeled zoom label=\"Zoom\"
-        Button reset text=\"Reset\"
+        Labeled plain
+    }
+}
+");
+    let names: Vec<&str> = c.widgets.iter().map(|w| w.name.as_str()).collect();
+    assert_eq!(names, ["Labeled", "Stepper"], "every widget the file declares, by name");
+    assert_eq!(c.widgets[0].code, None, "a widget with no `code` line has none");
+    assert_eq!(c.widgets[1].code.as_deref(), Some("crate::ui::Stepper"));
+    let signals: Vec<(&str, Option<&str>)> = c.widgets[1].signals.iter().map(|s| (s.name.as_str(), s.ty.as_deref())).collect();
+    assert_eq!(signals, [("changed", None), ("value_changed", Some("f64")), ("picked", Some("crate::model::Pick"))]);
+}
+
+#[test]
+fn a_signal_line_s_mistakes_are_refused_at_their_line() {
+    let widget = |lines: &str| format!("widget Stepper {{\n    code crate::Stepper\n{lines}    Panel box width=10, height=10\n}}\nView page {{ Stepper s }}\n");
+    for (lines, code, message) in [
+        ("    signal changed, changed\n", "G0077", "`signal changed` is listed twice — each signal is named once"),
+        ("    signal activate\n", "G0077", "`signal activate`: `activate` is an event word, so `on:activate` on a placement could not say which it means — name what happened in the widget's words: `undo_pressed`, `value_changed`"),
+        ("    signal picked(Pick)\n", "G5012", "`signal picked(Pick)`: a type that is not Rust's own is written by its full path, as the `code` line names the struct — `picked(crate::model::Pick)`"),
+        ("    signal moved(f64, f32)\n", "G5012", "`signal moved(…)` names one type — `moved(f64)`, or `moved(crate::model::Pick)`"),
+    ] {
+        assert_eq!(one_error(&widget(lines)), (code.to_string(), 3, message.to_string()), "{lines}");
+    }
+    assert!(has_errors(&compile(&widget("    signal\n"), &|_| None).diags), "`signal` with no name");
+    // Rust's own types need no path.
+    compiled(&widget("    signal a(f64), b(f32), c(bool), d(u32), e(String)\n"));
+}
+
+/// A widget with no code raises a signal from an event only with a value
+/// the event carries, a number or an on/off (G5007); a signal of another
+/// type passes on a signal of code inside it, and the page's handler
+/// carries the code's value.
+#[test]
+fn a_widget_with_no_code_raises_only_a_value_an_event_carries() {
+    let (code, line, message) = one_error("widget Swatch {\n    signal picked(crate::model::Pick)\n    Check pick on:change=emit(picked)\n}\nView page { Swatch s }\n");
+    assert_eq!((code.as_str(), line), ("G5007", 3));
+    assert!(message.starts_with("`on:change=emit(picked)`: `picked` carries `crate::model::Pick`, and `change` on a Check carries an on/off (`bool`)"), "{message}");
+    let c = compiled("widget Chooser {\n    code crate::Chooser\n    signal chose(crate::model::Pick)\n    Button pick text=\"p\", on:activate=Pick\n}\nwidget Swatch {\n    signal picked(crate::model::Pick)\n    Row {\n        Chooser chooser on:chose=emit(picked)\n    }\n}\nView page { Swatch s on:picked=Picked }\n");
+    assert_eq!(handlers_on(&c.page, "s/chooser"), ["activate=Pick", "chose=Picked OfSignal"], "the root is the Chooser's button: its own line, then the wiring");
+    let rust: String = page_code(&c);
+    assert!(rust.contains("    pub enum Handler {\n        Picked(crate::model::Pick),\n    }"), "{rust}");
+    assert!(rust.contains("super::ChooserSignal::Chose(value) => heard(Handler::Picked(value)),"), "{rust}");
+}
+
+#[test]
+fn a_code_line_s_mistakes_are_refused_at_their_line() {
+    let widget = |lines: &str| format!("widget Lamp {{\n{lines}    Panel face width=10, height=10\n}}\nView page {{ Lamp l }}\n");
+    for (lines, line, message) in [
+        ("    code Lamp\n", 2, "`code Lamp`: the struct is named by its full path, as the crate reaches it — `code crate::ui::code::Lamp`"),
+        ("    code crate::Lamp\n    code crate::Other\n", 3, "one `code` line per widget — a widget has one struct"),
+        ("    code crate::Lamp width=10\n", 2, "`code crate::Lamp` takes the path alone"),
+    ] {
+        assert_eq!(one_error(&widget(lines)), ("G5011".to_string(), line, message.to_string()), "{lines}");
+    }
+    assert!(has_errors(&compile(&widget("    code\n"), &|_| None).diags), "`code` with no path");
+}
+
+/// `control`, the `signals` word and `report` are no words of the
+/// language: a widget says what it does by its own lines.
+#[test]
+fn control_signals_and_report_are_refused() {
+    let (code, line, message) = one_error("control Knob {\n    keys enter\n    Panel face width=10, height=10\n}\nView page { Knob k }\n");
+    assert_eq!((code.as_str(), line), ("G5006", 1));
+    assert_eq!(message, "`control` is gone — write `widget Knob`; a widget takes input by its own lines (`behavior`, `state`, `state_builtin`, `keys`)");
+    let (code, line, _) = one_error("widget Stepper {\n    signal changed\n    Button plus signals, text=\"+\", on:activate=emit(changed)\n}\nView page { Stepper s }\n");
+    assert_eq!((code.as_str(), line), ("G5010", 3));
+    assert!(has_errors(&compile("widget Stepper {\n    report changed\n    Panel box width=10, height=10\n}\nView page { Stepper s }\n", &|_| None).diags), "`report`");
+}
+
+/// A widget that declares `$value` holds a live value, with no input line
+/// and no code: the page's code sets it, and its `automatic=` slots and
+/// the properties that read it follow. A widget with neither a value nor
+/// states drives no `automatic=` slot (G5107).
+#[test]
+fn a_widget_that_declares_value_holds_a_live_value() {
+    let gauge: &str = "widget Gauge $value=0, $min=0, $max=1 {
+    Layers width=100, height=8 {
+        slot fill automatic=length by $value in $min..$max { Rectangle width=fill, height=fill }
+        Label shown text=$value
+    }
+}
+";
+    let c = compiled(&format!("{gauge}View page {{ Gauge battery }}\n"));
+    let shown = c.page.find("battery/shown").unwrap();
+    assert_eq!(c.page.value_follows.iter().filter(|f| f.node == shown).count(), 1, "the label follows the value");
+    let mut page: Page = c.page;
+    let root = page.find("battery").unwrap();
+    let mut rt = gogo_ui::Runtime::new(&page);
+    rt.set_value(&mut page, root, 1.0);
+    let text = match gogo_ui::resolve(&page, &rt).prop(&page, shown, gogo_ui::PropKey::Text) {
+        Some(gogo_ui::Value::VText { text, .. }) => page.str(text).to_string(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(text, "1", "set by the page's code, shown by the widget");
+    let no_value: String = gauge.replace("$value=0, $min=0, $max=1", "$n=0, $min=0, $max=1").replace("by $value", "by $n").replace("Label shown text=$value", "Label shown text=$n");
+    let (code, line, message) = one_error(&format!("{no_value}View page {{ Gauge battery }}\n"));
+    assert_eq!((code.as_str(), line), ("G5107", 3));
+    assert!(message.starts_with("`automatic=` is automatic geometry — it needs the widget's value or its states to drive it"), "{message}");
+}
+
+// ----- a widget with no code: wired while the page is built --------------
+
+/// A Stepper with no code whose two buttons raise `changed` (7 lines).
+const STEPPER: &str = "widget Stepper {
+    signal changed
+    Row {
+        Button minus text=\"-\", on:activate=emit(changed)
+        Button plus text=\"+\", on:activate=emit(changed)
     }
 }
 ";
 
-/// The two widgets with code of `PAGE`, as a build script names them.
-const STRUCTS: &[(&str, &str)] = &[("Stepper", "crate::Stepper"), ("Picker", "crate::Picker")];
+/// With no code, `emit(<signal>)` becomes what the line that places the
+/// widget wires: each instance's buttons carry their own page's handler,
+/// and nothing routes while the page runs. An unwired signal goes nowhere.
+#[test]
+fn emit_in_a_widget_with_no_code_becomes_the_handler_its_placement_names() {
+    let c = compiled(&format!("{STEPPER}View page {{\n    Column {{\n        Stepper count on:changed=CountChanged\n        Stepper size on:changed=emit(SizeChanged)\n        Stepper idle\n    }}\n}}\n"));
+    assert_eq!(handlers_on(&c.page, "count/minus"), ["activate=CountChanged"]);
+    assert_eq!(handlers_on(&c.page, "count/plus"), ["activate=CountChanged"]);
+    assert_eq!(handlers_on(&c.page, "size/plus"), ["activate=emit(SizeChanged)"], "on a page, `emit(X)` names the page's handler, as `X` does");
+    assert_eq!(handlers_on(&c.page, "idle/plus"), [""; 0], "an unwired signal goes nowhere");
+    assert_eq!(handlers_on(&c.page, "count"), [""; 0], "the instance's root keeps no wiring");
+    let mut names: Vec<String> = handler_names(&c.page);
+    names.sort();
+    assert_eq!(names, ["CountChanged", "SizeChanged"], "an instance's name is no handler");
+    let rust: String = page_code(&c);
+    assert!(rust.contains("    #[derive(Clone, Copy, Debug, PartialEq, Eq)]\n    pub enum Handler {\n        CountChanged,\n        SizeChanged,\n    }"), "{rust}");
+    assert!(!rust.contains("pub struct Widgets") && !rust.contains("HAS_WIDGET_CODE"), "nothing routes: {rust}");
+}
 
-/// Widgets with code whose events are raised in every way a page could
-/// hear one: a root that is itself a button (`Go`), a button with an
-/// `on:` line inside (`Bump`), and a control with a slider behavior, its
-/// drag signals and a key claim inside (`Dial`).
-const RAISERS: &str = "widget Go {
-    signal pressed
-    Button face text=\"Go\"
-}
-widget Bump {
-    signal bumped
-    Row {
-        Button up text=\"+\", on:activate=stepUp
-    }
-}
-control Knob $value=0, $min=0, $max=10 {
+/// A Fader with no code whose behavior's events raise its signals, the
+/// value with the event's number.
+const FADER: &str = "widget Fader $value=0, $min=0, $max=100 {
     behavior slider by $value in $min..$max
-    signal drag_started, drag_ended
-    keys enter
-    Layers width=100, height=20 {
-        slot track width=fill, height=10 {
-            Rectangle width=fill, height=fill
+    signal value_changed(f64), drag_started, drag_ended
+    Layers on:change=emit(value_changed), on:press=emit(drag_started), on:release=emit(drag_ended) {
+        slot track width=fill, height=24 {
+            slot thumb automatic=position by $value in $min..$max { Circle 12x12 }
         }
     }
 }
-widget Dial {
-    signal turned
+";
+
+/// The handler a signal with a value is wired to carries the event's
+/// value: `Handler::OpacityChanged(f64)`, made from the slider's change.
+#[test]
+fn a_signal_with_a_value_carries_the_event_s_value_to_the_page_s_handler() {
+    let c = compiled(&format!("{FADER}View page {{\n    Column {{\n        Fader opacity on:value_changed=OpacityChanged, on:drag_started=OpacityGrabbed\n    }}\n}}\n"));
+    assert_eq!(handlers_on(&c.page, "opacity"), ["change=OpacityChanged ValueF64", "press=OpacityGrabbed"], "`drag_ended` is not wired: the release goes nowhere");
+    let rust: String = page_code(&c);
+    assert!(rust.contains("    #[derive(Clone, Debug, PartialEq)]\n    pub enum Handler {\n        OpacityChanged(f64),\n        OpacityGrabbed,\n    }"), "{rust}");
+    assert!(rust.contains("\"OpacityChanged\" => match kind {\n                    gogo_ui::EventKind::Change(gogo_ui::page::Value::VNum(v)) | gogo_ui::EventKind::Edit(gogo_ui::page::Value::VNum(v)) => Some(Handler::OpacityChanged(*v as f64)),"), "{rust}");
+    assert!(rust.contains("        const TAKES_VALUE: &'static [&'static str] = &[\"OpacityChanged\"];"), "{rust}");
+    assert!(rust.contains("\"OpacityGrabbed\" => Some(Handler::OpacityGrabbed),"), "a variant with no value is made from its name alone: {rust}");
+}
+
+/// A signal passes out through widgets with no code: `emit(<outer>)` on
+/// the placement inside a widget raises that widget's signal, and the
+/// page's line names the handler.
+#[test]
+fn a_signal_passes_out_through_widgets_with_no_code() {
+    let c = compiled(&format!("{STEPPER}widget Labeled $label=\"\" {{\n    signal stepped\n    Row {{\n        Label text=$label\n        Stepper inner on:changed=emit(stepped)\n    }}\n}}\nView page {{\n    Column {{\n        Labeled zoom label=\"Zoom\", on:stepped=ZoomStepped\n        Labeled quiet label=\"Quiet\"\n    }}\n}}\n"));
+    assert_eq!(handlers_on(&c.page, "zoom/inner/plus"), ["activate=ZoomStepped"]);
+    assert_eq!(handlers_on(&c.page, "quiet/inner/plus"), [""; 0], "the outer placement wires nothing");
+    // A value passes out with its type, or is dropped by a signal with none.
+    let level = |outer: &str| format!("{FADER}widget Strip {{\n    signal {outer}\n    Row {{\n        Fader fader on:value_changed=emit(level)\n    }}\n}}\nView page {{ Strip strip on:level=LevelChanged }}\n");
+    assert_eq!(handlers_on(&compiled(&level("level(f64)")).page, "strip/fader"), ["change=LevelChanged ValueF64"]);
+    assert_eq!(handlers_on(&compiled(&level("level")).page, "strip/fader"), ["change=LevelChanged"]);
+}
+
+/// A widget with no code names no handler of the page (G5008): the line
+/// that places it does. Each word is refused once, at its own line.
+#[test]
+fn a_widget_with_no_code_names_no_handler() {
+    let (code, line, message) = one_error("widget Prompt {\n    signal kept\n    Button keep text=\"Keep\", on:activate=Keep\n}\nView page { Prompt ask }\n");
+    assert_eq!((code.as_str(), line), ("G5008", 3));
+    assert_eq!(message, "`on:activate=Keep` in widget `Prompt`, which has no `code` line: a widget's file names no handler of the page — raise one of its signals: `on:activate=emit(kept)`; the line that places the widget names the page's handler (`on:<signal>=Keep`)");
+    // A placement inside it: refused once, though two buttons raise the signal.
+    let (code, line, message) = one_error(&format!("{STEPPER}widget Labeled {{\n    signal stepped\n    Row {{\n        Stepper inner on:changed=InnerChanged\n    }}\n}}\nView page {{ Labeled zoom }}\n"));
+    assert_eq!((code.as_str(), line), ("G5008", 11));
+    assert_eq!(message, "`on:changed=InnerChanged` in widget `Labeled`, which has no `code` line: a widget's file names no handler of the page — raise one of its signals (`on:changed=emit(<signal>)`); the line that places `Labeled` names the page's handler");
+}
+
+/// `emit(<signal>)` names a signal of its widget (G5007), carrying the
+/// value the event gives; a signal passed on keeps its value's type.
+#[test]
+fn emit_s_mistakes_are_refused_at_their_line() {
+    let (code, line, message) = one_error("widget Prompt {\n    signal kept\n    Button keep text=\"Keep\", on:activate=emit(kep)\n}\nView page { Prompt ask }\n");
+    assert_eq!((code.as_str(), line), ("G5007", 3));
+    assert_eq!(message, "`emit(kep)`: widget `Prompt` has no signal `kep` — its signals: `kept`; a widget raises the signals its `signal` line declares");
+    let (code, line, message) = one_error("widget Prompt {\n    signal kept(f64)\n    Button keep text=\"Keep\", on:activate=emit(kept)\n}\nView page { Prompt ask }\n");
+    assert_eq!((code.as_str(), line), ("G5007", 3));
+    assert!(message.starts_with("`on:activate=emit(kept)`: `kept` carries `f64`, and `activate` on a Button carries no value"), "{message}");
+    // Passed on: the outer signal names one of the widget around it.
+    let pass = |outer: &str, word: &str| format!("{STEPPER}widget Labeled {{\n    signal {outer}\n    Row {{\n        Stepper inner on:changed={word}\n    }}\n}}\nView page {{ Labeled zoom }}\n");
+    let (code, line, message) = one_error(&pass("stepped", "emit(steped)"));
+    assert_eq!((code.as_str(), line), ("G5007", 11));
+    assert_eq!(message, "`emit(steped)`: widget `Labeled` has no signal `steped` — its signals: `stepped`; a widget raises the signals its `signal` line declares");
+    let (code, line, message) = one_error(&pass("stepped(f64)", "emit(stepped)"));
+    assert_eq!((code.as_str(), line), ("G5007", 11));
+    assert_eq!(message, "`on:changed=emit(stepped)`: `stepped` carries `f64`, and `changed` carries no value — a signal passed on keeps its value's type");
+}
+
+/// A placement's `on:` words wire the widget's signals; any other word
+/// would never run (G5005). A hook plays an anim of the placing file.
+#[test]
+fn a_placement_wires_its_widget_s_signals_alone() {
+    let page = |words: &str| format!("{STEPPER}View page {{\n    Stepper count {words}\n}}\nanim pop {{ count.opacity from=0, to=1, duration=0.1 }}\n");
+    let (code, line, message) = one_error(&page("on:activate=Tapped"));
+    assert_eq!((code.as_str(), line), ("G5005", 9));
+    assert_eq!(message, "`on:activate` on `count`: widget `Stepper` has no signal `activate` — its signals: `changed`; `activate` is an event of a node inside it; the widget's file raises a signal from it (`on:activate=emit(<signal>)` there), and this line wires that signal");
+    let (_, _, message) = one_error(&page("on:chnged=Tapped"));
+    assert!(message.ends_with("its signals: `changed`; did you mean `on:changed`?"), "{message}");
+    compiled(&page("on:changed=Changed, on:show=play(pop)"));
+}
+
+/// A button inside a widget with no `on:` line sends nothing: a warning
+/// (G5009), since a tap on it would be lost. A page's own named button
+/// still reports under its name.
+#[test]
+fn a_button_that_sends_nothing_is_a_warning() {
+    let c = compile("widget Prompt {\n    signal kept\n    Row {\n        Button keep text=\"Keep\", on:activate=emit(kept)\n        Button drop text=\"Drop\"\n    }\n}\nView page {\n    Column {\n        Prompt ask on:kept=Kept\n        Button save text=\"Save\"\n    }\n}\n", &|_| None);
+    assert!(!has_errors(&c.diags), "{:#?}", c.diags);
+    let warnings: Vec<(&str, u32, &str)> = c.diags.iter().filter(|d| d.severity == Severity::Warning).map(|d| (d.code.as_str(), d.line, d.message.as_str())).collect();
+    assert_eq!(warnings, [("G5009", 5, "`Button drop` in widget `Prompt` sends nothing: it has no `on:` line — raise a signal of the widget (`on:activate=emit(<signal>)`), or in a widget with code name its handler (`on:activate=<Name>`)")]);
+    let mut names: Vec<String> = handler_names(&c.page);
+    names.sort();
+    assert_eq!(names, ["Kept", "save"]);
+}
+
+// ----- a widget with code ------------------------------------------------
+
+/// A Stepper with code: its buttons name its code's handlers, and its
+/// code raises two signals, one with a value (8 lines).
+const CODE_STEPPER: &str = "widget Stepper {
+    code crate::Stepper
+    signal changed, value_changed(f64)
     Row {
-        Knob knob
-    }
-}
-View page {
-    Column {
-        Go go
-        Bump bump
-        Dial dial
-        Button reset text=\"Reset\"
+        Button minus text=\"-\", on:activate=StepDown
+        Button plus text=\"+\", on:activate=StepUp
     }
 }
 ";
 
-/// Every way an event inside an instance with code could reach the page
-/// by a name of its own is closed: the page hears the instance's signal
-/// alone.
+/// The placement of a widget with code wires its signals to the page's
+/// handlers: the page's `Handler` gets the variants, and its `Widgets`
+/// the routing from each signal to one. A node inside the instance is its
+/// code's, never the page's.
 #[test]
-fn no_name_raised_inside_an_instance_with_code_is_the_page_s() {
-    let c = compile(RAISERS, &|_| None);
-    assert!(!has_errors(&c.diags), "{:#?}", c.diags);
-    let plain: Vec<String> = handler_names_with(&c.page, &WidgetCode::default());
-    for name in ["go", "stepUp", "drag_started", "drag_ended", "dial", "reset"] {
-        assert!(plain.iter().any(|n| n == name), "with no code, `{name}` is the page's: {plain:?}");
-    }
-    let structs: &[(&str, &str)] = &[("Go", "crate::Go"), ("Bump", "crate::Bump"), ("Dial", "crate::Dial")];
-    let code: WidgetCode<'_> = WidgetCode { structs, signals: &c.widget_signals };
-    assert_eq!(handler_names_with(&c.page, &code), ["reset"]);
-    let rust: String = emit_rust_with(&c.page, "m", &code).unwrap();
-    for variant in ["Go(<crate::Go", "Bump(<crate::Bump", "Dial(<crate::Dial"] {
-        assert!(rust.contains(variant), "{variant}: {rust}");
-    }
-}
-
-#[test]
-fn a_widget_lists_its_signals_and_the_compile_hands_them_out() {
-    let c = compile(PAGE, &|_| None);
-    assert!(!has_errors(&c.diags), "{:#?}", c.diags);
-    let signals_of = |widget: &str| c.widget_signals.iter().find(|(w, _)| w == widget).map(|(_, r)| r.clone());
-    assert_eq!(signals_of("Stepper"), Some(vec!["changed".to_string()]));
-    assert_eq!(signals_of("Picker"), Some(vec!["size_changed".to_string()]));
-    assert_eq!(signals_of("Labeled"), Some(Vec::new()), "a widget with no `signal` line raises none");
-}
-
-#[test]
-fn a_signal_named_twice_is_refused() {
-    let c = compile("widget Stepper {\n    signal changed, changed\n    Panel box width=10, height=10\n}\nView page { Stepper s }\n", &|_| None);
-    assert!(c.diags.iter().any(|d| d.message.contains("`signal changed` is listed twice")), "{:#?}", c.diags);
-}
-
-#[test]
-fn an_empty_signal_line_is_refused() {
-    let c = compile("widget Stepper {\n    signal\n    Panel box width=10, height=10\n}\nView page { Stepper s }\n", &|_| None);
-    assert!(has_errors(&c.diags), "`signal` with no name: {:#?}", c.diags);
-}
-
-/// One list, two raisers: a control's `signal` line is the list its code
-/// would raise, and with no code its behavior's names are heard by their
-/// own names; a widget's are its code's, heard only through the instance.
-///
-/// Needed so a widget's signal never turns into a handler of the page by
-/// itself, and a control with no code keeps its drag signals where pages
-/// hear them now.
-#[test]
-fn a_control_with_no_code_is_heard_by_its_behavior_s_names_and_a_widget_through_its_code() {
-    let c = compile(RAISERS, &|_| None);
-    assert!(!has_errors(&c.diags), "{:#?}", c.diags);
-    let signals_of = |widget: &str| c.widget_signals.iter().find(|(w, _)| w == widget).map(|(_, s)| s.clone());
-    assert_eq!(signals_of("Knob"), Some(vec!["drag_started".to_string(), "drag_ended".to_string()]), "the list its code would raise");
-    assert_eq!(signals_of("Dial"), Some(vec!["turned".to_string()]));
-    let plain: Vec<String> = handler_names_with(&c.page, &WidgetCode::default());
-    assert!(plain.iter().any(|n| n == "drag_started"), "a control's signal is heard by its own name: {plain:?}");
-    for name in ["pressed", "bumped", "turned"] {
-        assert!(!plain.iter().any(|n| n == name), "a widget's signal `{name}` is never a handler of its own: {plain:?}");
-    }
-}
-
-/// Two instances of a control with a slider behavior, and a button.
-const FADERS: &str = "control Fader $value=0, $min=0, $max=10 {
-    behavior slider by $value in $min..$max
-    signal value_changed, drag_started, drag_ended
-    Layers width=100, height=20 {
-        slot track width=fill, height=10 {
-            Rectangle width=fill, height=fill
-        }
-    }
-}
-View page {
-    Column {
-        Fader volume
-        Fader balance
-        Button reset text=\"Reset\"
-    }
-}
-";
-
-/// A control with code: its `signal` line lists everything the page hears
-/// from it, its behavior's drag signals among them. The behavior still
-/// raises those (for the code), and the page hears each instance by its
-/// name alone: no bare `drag_started` that could not say which one.
-///
-/// Needed so a page with two sliders knows which one the finger is on.
-#[test]
-fn a_control_with_code_is_heard_through_its_code_alone() {
-    let c = compile(FADERS, &|_| None);
-    assert!(!has_errors(&c.diags), "{:#?}", c.diags);
-    let signals_of = |widget: &str| c.widget_signals.iter().find(|(w, _)| w == widget).map(|(_, s)| s.clone());
-    assert_eq!(signals_of("Fader"), Some(vec!["value_changed".to_string(), "drag_started".to_string(), "drag_ended".to_string()]));
-    assert_eq!(c.page.behaviors.len(), 2);
-    assert!(c.page.behaviors.iter().all(|b| b.drag_started != gogo_ui::NO_STR && b.drag_ended != gogo_ui::NO_STR), "the behavior still raises the drag signals the line lists");
-    let plain: Vec<String> = handler_names_with(&c.page, &WidgetCode::default());
-    for name in ["volume", "balance", "drag_started", "drag_ended", "reset"] {
-        assert!(plain.iter().any(|n| n == name), "with no code, `{name}` is the page's: {plain:?}");
-    }
-    let code: WidgetCode<'_> = WidgetCode { structs: &[("Fader", "crate::Fader")], signals: &c.widget_signals };
-    assert_eq!(handler_names_with(&c.page, &code), ["reset"]);
-    let rust: String = emit_rust_with(&c.page, "m", &code).unwrap();
-    assert!(rust.contains("    pub enum Handler {\n        Reset,\n        Volume(<crate::Fader as gogo_ui::Widget>::Signal),\n        Balance(<crate::Fader as gogo_ui::Widget>::Signal),\n    }"), "{rust}");
-    let shape: String = emit_widget_code(&[("m", &c.page)], &code).unwrap();
-    assert!(shape.contains("const _: fn(&FaderSignalOfFile) = |signal| match *signal {\n    FaderSignalOfFile::ValueChanged { .. } => {}\n    FaderSignalOfFile::DragStarted { .. } => {}\n    FaderSignalOfFile::DragEnded { .. } => {}\n};"), "the code's enum is checked against the whole line: {shape}");
-}
-
-#[test]
-fn a_control_s_signal_named_twice_is_refused() {
-    let c = compile("control Knob $value=0, $min=0, $max=10 {\n    behavior slider by $value in $min..$max\n    signal drag_started, drag_started\n    Panel box width=10, height=10\n}\nView page { Knob k }\n", &|_| None);
-    assert!(c.diags.iter().any(|d| d.message.contains("`signal drag_started` is listed twice")), "{:#?}", c.diags);
-}
-
-/// `report` is no word of the language: a widget's signals are `signal`
-/// lines, and a file that says `report` does not compile.
-#[test]
-fn a_report_line_is_refused() {
-    let c = compile("widget Stepper {\n    report changed\n    Panel box width=10, height=10\n}\nView page { Stepper s }\n", &|_| None);
-    assert!(has_errors(&c.diags), "{:#?}", c.diags);
-}
-
-#[test]
-fn the_page_hears_an_instance_with_code_by_its_signal_and_nothing_inside_it() {
-    let c = compile(PAGE, &|_| None);
-    assert!(!has_errors(&c.diags), "{:#?}", c.diags);
-    // With no code, every instance hears its own buttons by its name.
-    let plain: Vec<String> = handler_names_with(&c.page, &WidgetCode::default());
-    for name in ["count", "size", "zoom", "reset"] {
-        assert!(plain.iter().any(|n| n == name), "{name} in {plain:?}");
-    }
-    // With code, the buttons inside an instance are its code's.
-    let code: WidgetCode<'_> = WidgetCode { structs: STRUCTS, signals: &c.widget_signals };
-    let names: Vec<String> = handler_names_with(&c.page, &code);
-    assert_eq!(names, ["reset"], "only the page's own button is a name of the page");
-
-    let rust: String = emit_rust_with(&c.page, "m", &code).unwrap();
-    assert!(rust.contains("    #[derive(Clone, Debug, PartialEq)]\n    pub enum Handler {\n        Reset,\n        Count(<crate::Stepper as gogo_ui::Widget>::Signal),\n        Size(<crate::Picker as gogo_ui::Widget>::Signal),\n        ZoomStepper(<crate::Stepper as gogo_ui::Widget>::Signal),\n    }"), "{rust}");
+fn a_placement_wires_a_widget_with_code_s_signals_to_the_page_s_handlers() {
+    let c = compiled(&format!("{CODE_STEPPER}View page {{\n    Column {{\n        Stepper count on:changed=CountChanged, on:value_changed=CountValue\n        Stepper quiet\n        Button reset text=\"Reset\"\n    }}\n}}\n"));
+    assert_eq!(handlers_on(&c.page, "count"), ["changed=CountChanged", "value_changed=CountValue OfSignal"], "the wiring stays on the instance's root, under each signal's name");
+    assert_eq!(handlers_on(&c.page, "count/plus"), ["activate=StepUp"]);
+    let rust: String = page_code(&c);
+    assert!(rust.contains("    #[derive(Clone, Debug, PartialEq)]\n    pub enum Handler {\n        Reset,\n        CountChanged,\n        CountValue(f64),\n    }"), "the code's handlers are no handlers of the page: {rust}");
+    assert!(!rust.contains("\"CountValue\" =>"), "a value only the code raises is made by the routing, never from an event: {rust}");
     assert!(rust.contains("        const HAS_WIDGET_CODE: bool = true;"), "{rust}");
-    assert!(rust.contains("    pub struct Widgets {\n        pub count: crate::Stepper,\n        pub size: crate::Picker,\n        pub zoom_stepper: crate::Stepper,\n    }"), "{rust}");
-    assert!(rust.contains("zoom_stepper: <crate::Stepper as gogo_ui::Widget>::new(&NAMES.zoom.stepper),"), "the instance inside a widget with no code is reached through it: {rust}");
-    assert!(rust.contains("heard(Handler::ZoomStepper(signal))"), "{rust}");
-    // No repeat: nothing in the routing would be unused, or the app's
-    // build warns about the generated code.
-    assert!(rust.contains("        pub fn sync_rows(&mut self, _page: &mut gogo_ui::Page, _rt: &mut gogo_ui::Runtime) {\n        }"), "{rust}");
-    assert!(!rust.contains("let mut row"), "no row to pick: {rust}");
-
-    // A page with no widget with code keeps its old `Handler`.
-    let plain_rust: String = emit_rust_with(&c.page, "m", &WidgetCode::default()).unwrap();
-    assert!(plain_rust.contains("    #[derive(Clone, Copy, Debug, PartialEq, Eq)]\n    pub enum Handler {"), "{plain_rust}");
-    assert!(!plain_rust.contains("pub struct Widgets") && !plain_rust.contains("HAS_WIDGET_CODE"), "{plain_rust}");
+    assert!(rust.contains("    pub struct Widgets {\n        pub count: crate::Stepper,\n        pub quiet: crate::Stepper,\n    }"), "{rust}");
+    assert!(rust.contains("gogo_ui::Widget::route(&mut self.count, page, rt, event, &mut |signal| match signal {\n                        super::StepperSignal::Changed => heard(Handler::CountChanged),\n                        super::StepperSignal::ValueChanged(value) => heard(Handler::CountValue(value)),\n                    });"), "{rust}");
+    assert!(rust.contains("gogo_ui::Widget::route(&mut self.quiet, page, rt, event, &mut |signal| match signal {\n                        _ => {}\n                    });"), "an unwired signal goes nowhere: {rust}");
+    assert!(rust.contains("        pub fn sync_rows(&mut self, _page: &mut gogo_ui::Page, _rt: &mut gogo_ui::Runtime) {\n        }"), "no repeat, no row to make: {rust}");
 }
 
+/// Each widget with code gets its signal enum, its handler enum and its
+/// `WidgetShape`: the code matches its handlers, the routing hands it
+/// them, and `emit(<signal>)` on its own node raises the signal straight
+/// out, with the event's value.
 #[test]
-fn an_instance_with_code_that_raises_no_signal_has_no_variant() {
-    let c = compile("widget Badge {\n    Label text=\"!\"\n}\nView page {\n    Badge badge\n}\n", &|_| None);
-    assert!(!has_errors(&c.diags), "{:#?}", c.diags);
-    let code: WidgetCode<'_> = WidgetCode { structs: &[("Badge", "crate::Badge")], signals: &c.widget_signals };
-    let rust: String = emit_rust_with(&c.page, "m", &code).unwrap();
-    assert!(rust.contains("    #[derive(Clone, Copy, Debug, PartialEq, Eq)]\n    pub enum Handler {\n    }"), "{rust}");
-    assert!(rust.contains("pub badge: crate::Badge,") && rust.contains("match signal {}"), "routed, and its signals, of which there are none, go nowhere: {rust}");
-    // The check of its signal enum matches the enum, not a reference to
-    // it: Rust refuses a match with no arms on a reference
-    // (`examples/widgets`' Note compiles it).
-    let shape: String = emit_widget_code(&[("m", &c.page)], &code).unwrap();
-    assert!(shape.contains("const _: fn(&BadgeSignalOfFile) = |signal| match *signal {\n};"), "{shape}");
+fn a_widget_with_code_gets_its_enums_and_its_shape() {
+    let c = compiled("widget Dial $value=0, $min=0, $max=10 {
+    code crate::Dial
+    behavior slider by $value in $min..$max
+    signal turned(f64), grabbed, picked(crate::model::Pick)
+    Layers on:change=emit(turned), on:press=emit(grabbed), on:release=Released {
+        slot track width=fill, height=10 {
+            Button reset text=\"0\", on:activate=Reset
+        }
+    }
+}
+View page { Dial dial on:turned=Turned }
+");
+    let rust: String = widget_code(&c);
+    assert!(rust.contains("pub enum DialSignal {\n    Turned(f64),\n    Grabbed,\n    Picked(crate::model::Pick),\n}"), "{rust}");
+    assert!(rust.contains("pub enum DialHandler {\n    Released,\n    Reset,\n}"), "{rust}");
+    assert!(rust.contains("fn dial_signal_of(name: &str, kind: &gogo_ui::EventKind) -> Option<DialSignal> {\n    match name {\n        \"turned\" => match kind {\n            gogo_ui::EventKind::Change(gogo_ui::page::Value::VNum(v)) | gogo_ui::EventKind::Edit(gogo_ui::page::Value::VNum(v)) => Some(DialSignal::Turned(*v as f64)),\n            _ => None,\n        },\n        \"grabbed\" => Some(DialSignal::Grabbed),\n        _ => None,\n    }\n}"), "a value of the code's own type comes from `cx.emit` alone: {rust}");
+    assert!(rust.contains("impl gogo_ui::WidgetShape for crate::Dial {\n    type Names = DialNames;\n    type Signal = DialSignal;\n    type Handler = DialHandler;\n"), "{rust}");
+    assert!(rust.contains("Some(gogo_ui::page::Action::Named(id)) => DialHandler::from_event(page.str(id), &event.kind),"), "{rust}");
+    assert!(rust.contains("Some(gogo_ui::page::Action::Emit(id)) => dial_signal_of(page.str(id), &event.kind),"), "{rust}");
+    assert!(rust.contains("    fn route_inside(&mut self, _page: &mut gogo_ui::Page, _rt: &mut gogo_ui::Runtime, _event: &gogo_ui::Event, _handlers: &mut dyn FnMut(Self::Handler), _signals: &mut dyn FnMut(Self::Signal)) -> bool {\n        false\n    }"), "nothing inside: {rust}");
 }
 
+/// A widget with code inside another: its signals go to the outer
+/// widget's code as handlers it names, or out as the outer widget's own
+/// signals (`emit(<signal>)`).
 #[test]
-fn each_widget_with_code_gets_its_shape_and_the_check_of_its_signals() {
-    let c = compile(PAGE, &|_| None);
-    assert!(!has_errors(&c.diags), "{:#?}", c.diags);
-    let code: WidgetCode<'_> = WidgetCode { structs: STRUCTS, signals: &c.widget_signals };
-    let rust: String = emit_widget_code(&[("m", &c.page)], &code).unwrap();
-    // A widget with nothing inside.
-    assert!(rust.contains("impl gogo_ui::WidgetShape for crate::Stepper {\n    type Names = StepperNames;\n    type InsideSignal = gogo_ui::NothingInside;"), "{rust}");
-    assert!(rust.contains("const _: fn(&StepperSignalOfFile) = |signal| match *signal {\n    StepperSignalOfFile::Changed { .. } => {}\n};"), "{rust}");
-    // A widget with two widgets with code inside.
-    assert!(rust.contains("pub enum PickerInside {\n    Across(<crate::Stepper as gogo_ui::Widget>::Signal),\n    Down(<crate::Stepper as gogo_ui::Widget>::Signal),\n}"), "{rust}");
+fn a_widget_with_code_inside_another_hands_its_signals_to_the_outer_code_or_out() {
+    let c = compiled(&format!("{CODE_STEPPER}widget Picker {{\n    code crate::Picker\n    signal size_changed(f64)\n    Column {{\n        Stepper across on:changed=AcrossChanged\n        Stepper down on:value_changed=emit(size_changed)\n    }}\n}}\nView page {{ Picker size on:size_changed=SizeChanged }}\n"));
+    let rust: String = widget_code(&c);
+    assert!(rust.contains("pub enum PickerHandler {\n    AcrossChanged,\n}"), "{rust}");
     assert!(rust.contains("pub struct PickerWidgets {\n    names: PickerNames,\n    pub across: crate::Stepper,\n    pub down: crate::Stepper,\n}"), "{rust}");
+    assert!(rust.contains("gogo_ui::Widget::route(&mut self.across, page, rt, event, &mut |signal| match signal {\n                    StepperSignal::Changed => handlers(PickerHandler::AcrossChanged),\n                    _ => {}\n                });"), "{rust}");
+    assert!(rust.contains("gogo_ui::Widget::route(&mut self.down, page, rt, event, &mut |signal| match signal {\n                    StepperSignal::ValueChanged(value) => signals(PickerSignal::SizeChanged(value)),\n                    _ => {}\n                });"), "{rust}");
     assert!(rust.contains("            if at == self.names.root {\n                break;\n            }"), "the walk stops at the widget's own root: {rust}");
-    assert!(rust.contains("gogo_ui::WidgetSet::route(&mut self.widgets, page, rt, event, heard)"), "{rust}");
-    assert!(rust.contains("    PickerSignalOfFile::SizeChanged { .. } => {}"), "{rust}");
+    let page: String = page_code(&c);
+    assert!(page.contains("    pub enum Handler {\n        SizeChanged(f64),\n    }"), "the page names the outer widget's signal alone: {page}");
+    assert!(page.contains("    pub struct Widgets {\n        pub size: crate::Picker,\n    }"), "{page}");
 }
 
+/// A widget with code inside one with no code: the page reaches it
+/// through the outer instance's names, and its signal passes out through
+/// the outer widget's signal to the page's handler, with its value.
 #[test]
-fn a_widget_with_code_no_file_declares_is_refused() {
-    let c = compile(PAGE, &|_| None);
-    let code: WidgetCode<'_> = WidgetCode { structs: &[("Stepper", "crate::Stepper"), ("Slider9", "crate::Slider9")], signals: &c.widget_signals };
-    let why: String = emit_widget_code(&[("m", &c.page)], &code).unwrap_err();
-    assert!(why.contains("`widget_code` names widget `Slider9` (crate::Slider9), and no page or `uses` file declares it"), "{why}");
+fn a_signal_of_code_passes_out_through_a_widget_with_no_code() {
+    let c = compiled(&format!("{CODE_STEPPER}widget Labeled $label=\"\" {{\n    signal stepped(f64)\n    Row {{\n        Label text=$label\n        Stepper stepper on:value_changed=emit(stepped)\n    }}\n}}\nView page {{ Labeled zoom label=\"Zoom\", on:stepped=ZoomStepped }}\n"));
+    let rust: String = page_code(&c);
+    assert!(rust.contains("    pub enum Handler {\n        ZoomStepped(f64),\n    }"), "{rust}");
+    assert!(rust.contains("    pub struct Widgets {\n        pub zoom_stepper: crate::Stepper,\n    }"), "{rust}");
+    assert!(rust.contains("zoom_stepper: <crate::Stepper as gogo_ui::Widget>::new(&NAMES.zoom.stepper),"), "{rust}");
+    assert!(rust.contains("super::StepperSignal::ValueChanged(value) => heard(Handler::ZoomStepped(value)),"), "{rust}");
 }
 
-/// A repeat whose rows hold a widget with code: one struct per row, a
-/// `Handler` variant with the row's number, and the routing through the
-/// row's root.
+/// The signal of a widget with code reaches a handler: a `go`, `toggle`
+/// or `play` on the way out would never run, as no routing carries one
+/// out (G5005), on the placement's line or past a widget with no code.
 #[test]
-fn rows_with_widgets_with_code_get_a_struct_each_and_signal_with_their_number() {
-    let c = compile("widget Stepper {\n    signal changed\n    Button plus text=\"+\"\n}\nView page {\n    Column list {\n        repeat lines {\n            Row line {\n                Label text=\"Line\"\n                Stepper amount\n            }\n        }\n    }\n}\n", &|_| None);
-    assert!(!has_errors(&c.diags), "{:#?}", c.diags);
-    let code: WidgetCode<'_> = WidgetCode { structs: &[("Stepper", "crate::Stepper")], signals: &c.widget_signals };
-    let rust: String = emit_rust_with(&c.page, "m", &code).unwrap();
-    assert!(rust.contains("        Lines(usize, LinesInside),\n    }"), "{rust}");
-    assert!(rust.contains("    pub enum LinesInside {\n        Amount(<crate::Stepper as gogo_ui::Widget>::Signal),\n    }"), "{rust}");
-    assert!(rust.contains("    pub struct LinesWidgets {\n        pub names: LinesSlot,\n        pub amount: crate::Stepper,\n    }"), "{rust}");
+fn a_signal_of_code_is_wired_to_a_handler_or_passed_on() {
+    let (code, line, message) = one_error(&format!("{CODE_STEPPER}View page {{\n    Stepper count on:changed=go(wide)\n}}\narrangement wide\n"));
+    assert_eq!((code.as_str(), line), ("G5005", 10));
+    assert_eq!(message, "`on:changed=go(wide)` on `count`: widget `Stepper` has code, which raises `changed` itself, so the signal reaches a handler — name one (`on:changed=<Name>`), or raise a signal of the widget around it (`on:changed=emit(<signal>)`)");
+    let (code, line, message) = one_error(&format!("{CODE_STEPPER}widget Labeled {{\n    signal stepped\n    Stepper stepper on:changed=emit(stepped)\n}}\nView page {{\n    Labeled zoom on:stepped=go(wide)\n}}\narrangement wide\n"));
+    assert_eq!((code.as_str(), line), ("G5005", 14));
+    assert_eq!(message, "`on:stepped=go(wide)`: `stepped` is raised by the code of widget `Stepper` inside, so it reaches a handler — name one (`on:stepped=<Name>`), or raise a signal of the widget around it (`on:stepped=emit(<signal>)`)");
+}
+
+/// One name, one variant: a handler that carries a value in one place and
+/// none in another is refused, naming both.
+#[test]
+fn a_handler_name_with_two_values_is_refused() {
+    let c = compiled(&format!("{CODE_STEPPER}View page {{\n    Column {{\n        Stepper count on:value_changed=Count\n        Button again text=\"x\", on:activate=Count\n    }}\n}}\n"));
+    let why: String = emit_rust_with(&c.page, "m", &WidgetCode { widgets: &c.widgets }).unwrap_err();
+    assert!(why.contains("handler `Count` carries no value in one place and `f64` in another — one name, one variant: give one of them another name"), "{why}");
+}
+
+/// A repeat whose rows hold a widget with code: one struct per row, and
+/// the row's place first in the handler (`Handler::Picked(row, value)`).
+#[test]
+fn rows_with_widgets_with_code_get_a_struct_each_and_their_place() {
+    let c = compiled(&format!("{CODE_STEPPER}View page {{\n    Column list {{\n        repeat lines {{\n            Row line {{\n                Label text=\"Line\"\n                Stepper amount on:value_changed=AmountChanged\n            }}\n        }}\n    }}\n}}\n"));
+    let rust: String = page_code(&c);
+    assert!(rust.contains("    pub enum Handler {\n        AmountChanged(usize, f64),\n    }"), "{rust}");
+    assert!(rust.contains("    pub struct LinesWidgets {\n        pub names: LinesSlot,\n        /// The row's place among the rows `repeat lines` made.\n        pub row: usize,\n        pub amount: crate::Stepper,\n    }"), "{rust}");
     assert!(rust.contains("        pub lines: gogo_ui::Rows<LinesWidgets>,"), "{rust}");
-    assert!(rust.contains("pub fn sync_rows(&mut self, page: &mut gogo_ui::Page, rt: &mut gogo_ui::Runtime) {") && rust.contains("let mut row: usize = 0;"), "{rust}");
-    assert!(rust.contains("self.lines.sync(page, rt, NAMES.lines, |root| LinesWidgets::new(&LinesSlot::at(root)), |row, page, rt| gogo_ui::WidgetSet::load(row, page, rt));"), "{rust}");
-    assert!(rust.contains("if let Some(found) = self.lines.iter().position(|one| one.names.root == at) {"), "{rust}");
-    assert!(rust.contains("gogo_ui::WidgetSet::route(&mut self.lines[row], page, rt, event, &mut |inside| heard(Handler::Lines(row, inside)))"), "{rust}");
+    assert!(rust.contains("self.lines.sync(page, rt, NAMES.lines, |row, root| LinesWidgets::new(row, &LinesSlot::at(root)), |row, page, rt| gogo_ui::WidgetSet::load(row, page, rt));"), "{rust}");
+    assert!(rust.contains("super::StepperSignal::ValueChanged(value) => heard(Handler::AmountChanged(row, value)),"), "{rust}");
     assert!(rust.contains("                if at == self.names.root {\n                    break;\n                }"), "a row's walk stops at its root: {rust}");
 }
 
+/// A widget with code in a repeat's row with no node around it: a row's
+/// names start below its root, so no routing reaches it.
 #[test]
 fn an_instance_with_code_no_routing_reaches_is_refused() {
-    // A Stepper that IS a repeat's row: a row's names start below its
-    // root, so no name reaches it.
-    let c = compile("widget Stepper {\n    signal changed\n    Button plus text=\"+\"\n}\nView page {\n    Column list {\n        repeat items {\n            Stepper step\n        }\n    }\n}\n", &|_| None);
-    assert!(!has_errors(&c.diags), "{:#?}", c.diags);
-    let code: WidgetCode<'_> = WidgetCode { structs: &[("Stepper", "crate::Stepper")], signals: &c.widget_signals };
-    let why: String = emit_rust_with(&c.page, "m", &code).unwrap_err();
+    let c = compiled(&format!("{CODE_STEPPER}View page {{\n    Column list {{\n        repeat items {{\n            Stepper step\n        }}\n    }}\n}}\n"));
+    let why: String = emit_rust_with(&c.page, "m", &WidgetCode { widgets: &c.widgets }).unwrap_err();
     assert!(why.contains("of widget `Stepper` has code, and no routing reaches it"), "{why}");
+}
+
+/// A widget with code that raises no signal: routed, and its signals, of
+/// which there are none, go nowhere.
+#[test]
+fn a_widget_with_code_and_no_signal_is_routed() {
+    let c = compiled("widget Badge {\n    code crate::Badge\n    Button face text=\"!\", on:activate=Tapped\n}\nView page { Badge badge }\n");
+    let rust: String = page_code(&c);
+    assert!(rust.contains("    #[derive(Clone, Copy, Debug, PartialEq, Eq)]\n    pub enum Handler {\n    }"), "{rust}");
+    assert!(rust.contains("pub badge: crate::Badge,") && rust.contains("match signal {}"), "{rust}");
+    let shape: String = widget_code(&c);
+    assert!(shape.contains("pub enum BadgeSignal {\n}"), "{shape}");
 }
 
 /// The signals one event raises come out in the order they were made, past
@@ -326,144 +475,58 @@ fn signals_come_out_in_order_past_the_stack_too() {
     assert!(signals.is_empty() && signals.drain().next().is_none());
 }
 
+// ----- `uses` files and the build ------------------------------------------
+
+/// A line in a `uses` file is named with that file.
 #[test]
-fn a_signal_variant_that_takes_a_handler_s_name_is_refused() {
-    let c = compile("widget Stepper {\n    signal changed\n    Button plus text=\"+\"\n}\nView page {\n    Column {\n        Stepper count\n        Button countButton text=\"x\", on:activate=count\n    }\n}\n", &|_| None);
-    assert!(!has_errors(&c.diags), "{:#?}", c.diags);
-    let code: WidgetCode<'_> = WidgetCode { structs: &[("Stepper", "crate::Stepper")], signals: &c.widget_signals };
-    let why: String = emit_rust_with(&c.page, "m", &code).unwrap_err();
-    assert!(why.contains("reach the page as `Handler::Count`, and a handler of the file has that name too"), "{why}");
-}
-
-/// `source` compiled with `widgets_with_code` named: its errors.
-fn errors_with_code(source: &str, widgets_with_code: &[&str], files: &[(&str, &str)]) -> Vec<gogo_ui::Diagnostic> {
-    let loader = |rel: &str| files.iter().find(|(name, _)| *name == rel).map(|(_, text)| text.to_string());
-    let c = gogo_ui::compile_with(source, &loader, gogo_ui::CompileOptions { widgets_with_code, ..gogo_ui::CompileOptions::default() });
-    c.diags.into_iter().filter(|d| d.severity == gogo_ui::Severity::Error).collect()
-}
-
-/// A Stepper whose root is a button, a Labeled widget with no code, and a
-/// page that wires both placements with an `on:` line (line 10, line 11).
-const WIRED: &str = "widget Stepper {
-    signal changed
-    Button plus text=\"+\"
-}
-widget Labeled {
-    Button tap text=\"t\"
-}
-View page {
-    Column {
-        Stepper count on:activate=emit(Counted)
-        Labeled plain on:activate=emit(Plain)
-    }
-}
-";
-
-/// An `on:` line on a placement of a widget with code is refused at its
-/// line: the widget's code hears the tap, so the page never would. With no
-/// code named, or on a widget with no code, the line is the page's.
-#[test]
-fn an_on_line_on_a_placement_of_a_widget_with_code_is_refused_at_its_line() {
-    assert!(errors_with_code(WIRED, &[], &[]).is_empty(), "with no code named the lines are the page's");
-    let errors = errors_with_code(WIRED, &["Stepper"], &[]);
-    assert_eq!(errors.len(), 1, "{errors:#?}");
-    assert_eq!((errors[0].code.as_str(), errors[0].line, errors[0].file.as_str()), ("G5005", 10, ""), "{}", errors[0]);
-    assert_eq!(errors[0].message, "`on:activate` on `count`: widget `Stepper` has code, which hears the taps on it, so this line never reaches the page; take it out and match the widget's signal (`Handler::Count(..)`)");
-    // Two `on:` words on the line: each is named.
-    let both = errors_with_code(&WIRED.replace("on:activate=emit(Counted)", "on:press=emit(Down), on:release=emit(Up)"), &["Stepper"], &[]);
-    let words: Vec<&str> = both.iter().map(|e| e.message.split(' ').next().unwrap()).collect();
-    assert_eq!(words, ["`on:press`", "`on:release`"], "{both:#?}");
-    // With no name there is no variant to name (and no routing either).
-    let unnamed = errors_with_code(&WIRED.replace("Stepper count on:", "Stepper on:"), &["Stepper"], &[]);
-    assert_eq!(unnamed.len(), 1, "{unnamed:#?}");
-    assert_eq!(unnamed[0].message, "`on:activate` on `(no name)`: widget `Stepper` has code, which hears the taps on it, so this line never reaches the page; take it out and match the widget's signal");
-}
-
-/// Inside a widget with code, the line would reach that widget's code; a
-/// line in a `uses` file is named with that file.
-#[test]
-fn an_on_line_inside_a_widget_names_who_would_hear_it_and_its_file() {
+fn a_wrong_word_in_a_uses_file_is_named_with_its_file() {
     let parts: &str = "widget Stepper {
+    code crate::Stepper
     signal changed
-    Button plus text=\"+\"
+    Button plus text=\"+\", on:activate=emit(changed)
 }
 widget Picker {
+    code crate::Picker
     signal size_changed
     Column {
-        Stepper across on:press=emit(Grab)
+        Stepper across on:press=Grab
     }
 }
 ";
-    let page: &str = "uses \"parts.gogo\"\nView page {\n    Picker size\n}\n";
-    assert!(errors_with_code(page, &[], &[("parts.gogo", parts)]).is_empty());
-    let errors = errors_with_code(page, &["Stepper", "Picker"], &[("parts.gogo", parts)]);
+    let errors: Vec<Diagnostic> = errors_with("uses \"parts.gogo\"\nView page {\n    Picker size\n}\n", &[("parts.gogo", parts)]);
     assert_eq!(errors.len(), 1, "{errors:#?}");
-    assert_eq!((errors[0].code.as_str(), errors[0].line, errors[0].file.as_str()), ("G5005", 8, "parts.gogo"), "{}", errors[0]);
-    assert_eq!(errors[0].message, "`on:press` on `across`: widget `Stepper` has code, which hears the taps on it, so this line never reaches `Picker`'s code; take it out and match the widget's signal");
-    // Picker with no code: the Stepper's signal reaches the page, by a
-    // path the message does not spell.
-    let errors = errors_with_code(page, &["Stepper"], &[("parts.gogo", parts)]);
-    assert_eq!(errors.len(), 1, "{errors:#?}");
-    assert!(errors[0].message.ends_with("so this line never reaches the page; take it out and match the widget's signal"), "{}", errors[0]);
+    assert_eq!((errors[0].code.as_str(), errors[0].line, errors[0].file.as_str()), ("G5005", 10, "parts.gogo"), "{}", errors[0]);
     // A widget whose root is itself a placement: the line is still the
     // widget's file's, though the root is built as a line of the page.
-    let wrap: String = format!("{parts}widget Wrap {{\n    Stepper inner on:activate=emit(Tap)\n}}\n");
-    let errors = errors_with_code("uses \"parts.gogo\"\nView page {\n    Wrap wrapped\n}\n", &["Stepper"], &[("parts.gogo", &wrap)]);
+    let wrap: String = format!("{parts}widget Wrap {{\n    Stepper inner on:activate=Tap\n}}\n").replace("on:press=Grab", "on:changed=Grabbed");
+    let errors: Vec<Diagnostic> = errors_with("uses \"parts.gogo\"\nView page {\n    Wrap wrapped\n}\n", &[("parts.gogo", &wrap)]);
     assert_eq!(errors.len(), 1, "{errors:#?}");
-    assert_eq!((errors[0].code.as_str(), errors[0].line, errors[0].file.as_str()), ("G5005", 12, "parts.gogo"), "{}", errors[0]);
+    assert_eq!((errors[0].code.as_str(), errors[0].line, errors[0].file.as_str()), ("G5005", 14, "parts.gogo"), "{}", errors[0]);
 }
 
-/// A widget with code and no signal says so; a control's value line is an
-/// event, not a tap.
+/// `build_pages` reads the widgets' code from their files: a wrong word
+/// stops the build at its file and line, two files declaring one widget
+/// two ways stop it too, and `BUILD` carries the widgets with code for a
+/// hot reload.
 #[test]
-fn an_on_line_on_a_widget_with_no_signal_or_on_a_control_is_refused_too() {
-    let source: &str = "widget Note {
-    Button face text=\"i\"
-}
-control Fader $value=0, $min=0, $max=10 {
-    behavior slider by $value in $min..$max
-    signal moved
-    Layers width=100, height=20 {
-        slot track width=fill, height=10 {
-            Rectangle width=fill, height=fill
-        }
-    }
-}
-View page {
-    Column {
-        Note help on:activate=emit(Help)
-        Fader volume on:change=emit(Moved)
-    }
-}
-";
-    assert!(errors_with_code(source, &[], &[]).is_empty(), "{:#?}", errors_with_code(source, &[], &[]));
-    let errors = errors_with_code(source, &["Note", "Fader"], &[]);
-    let lines: Vec<(u32, &str)> = errors.iter().map(|e| (e.line, e.message.as_str())).collect();
-    assert_eq!(lines, [
-        (15, "`on:activate` on `help`: widget `Note` has code, which hears the taps on it, so this line never reaches the page; take it out: `Note` raises no signal"),
-        (16, "`on:change` on `volume`: widget `Fader` has code, which hears the events on it, so this line never reaches the page; take it out and match the widget's signal (`Handler::Volume(..)`)"),
-    ]);
-}
-
-/// `build_pages` hands the compile the widgets it names code for: a line
-/// that would be lost stops the build at its file and line, and `BUILD`
-/// carries the list for a hot reload.
-#[test]
-fn a_build_refuses_the_line_and_writes_the_widgets_with_code_down() {
-    let dir = std::env::temp_dir().join(format!("gogo_widget_code_on_{}", std::process::id()));
+fn a_build_reads_the_widgets_code_from_their_files() {
+    let dir = std::env::temp_dir().join(format!("gogo_widget_code_build_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let ui = dir.join("ui");
     std::fs::create_dir_all(&ui).unwrap();
     let out = dir.join("pages.rs");
-    fn options(dir: &std::path::Path) -> gogo_ui::BuildOptions<'_> {
-        gogo_ui::BuildOptions { widget_code: &[("Stepper", "crate::Stepper")], ..gogo_ui::BuildOptions::new(dir) }
-    }
-    std::fs::write(ui.join("page.gogo"), WIRED).unwrap();
-    let why: String = gogo_ui::build_pages(&ui, &out, options(&dir)).unwrap_err();
+    let page: String = format!("{CODE_STEPPER}View page {{\n    Stepper count on:changed=Counted\n}}\n");
+    std::fs::write(ui.join("page.gogo"), page.replace("on:changed=", "on:activate=")).unwrap();
+    let why: String = gogo_ui::build_pages(&ui, &out, gogo_ui::BuildOptions::new(&dir)).unwrap_err();
     assert!(why.contains("page.gogo:10: error G5005: `on:activate` on `count`"), "{why}");
-    std::fs::write(ui.join("page.gogo"), WIRED.replace(" on:activate=emit(Counted)", "")).unwrap();
-    gogo_ui::build_pages(&ui, &out, options(&dir)).unwrap();
+    std::fs::write(ui.join("page.gogo"), &page).unwrap();
+    std::fs::write(ui.join("other.gogo"), format!("{CODE_STEPPER}View other {{\n    Stepper count\n}}\n").replace("crate::Stepper", "crate::Counter")).unwrap();
+    let why: String = gogo_ui::build_pages(&ui, &out, gogo_ui::BuildOptions::new(&dir)).unwrap_err();
+    assert!(why.contains("widget `Stepper` is declared here unlike another file's `Stepper` (its `code` or `signal` line) — one name, one widget: rename one"), "{why}");
+    std::fs::remove_file(ui.join("other.gogo")).unwrap();
+    gogo_ui::build_pages(&ui, &out, gogo_ui::BuildOptions::new(&dir)).unwrap();
     let source: String = std::fs::read_to_string(&out).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
-    assert!(source.contains("    widgets_with_code: &[\"Stepper\"],\n"), "{source}");
+    assert!(source.contains("    widgets_with_code: &[(\"Stepper\", \"crate::Stepper\")],\n"), "{source}");
+    assert!(source.contains("pub enum StepperSignal {"), "{source}");
 }

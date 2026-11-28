@@ -76,7 +76,6 @@ fn kinds(events: &EventList) -> Vec<String> {
             EventKind::Hover(phase, _) => format!("hover:{phase:?}"),
             EventKind::Wheel { notches, .. } => format!("wheel:{notches}"),
             EventKind::Key { .. } => "key".to_string(),
-            EventKind::Signal => "signal".to_string(),
         })
         .collect()
 }
@@ -452,18 +451,20 @@ fn a_disabled_pointer_multi_box_gets_no_finger_from_inside() {
     assert!(kinds(&moved) == ["pointer:Move"] && moved[0].node == inner, "the inner box still has its finger: {moved:?}");
 }
 
-const SLIDER_PHONE: &str = "control SliderPhone $value=3, $min=0, $max=10, $step=0 {\n    behavior slider by $value in $min..$max, step=$step, key_unit=5%\n    state_builtin hovered, focused, disabled, held\n    signal drag_started, drag_ended\n    Layers width=fill, height=60 {\n        slot track height=11, valign=bottom, margin_left=18, margin_right=18, margin_bottom=16 {\n            Rectangle width=fill, height=fill, color=#FFFFFF33\n            slot progress automatic=length by $value in $min..$max { Rectangle width=fill, height=fill, color=#1BA1E2FF }\n        }\n    }\n}\n";
+const SLIDER_PHONE: &str = "widget SliderPhone $value=3, $min=0, $max=10, $step=0 {\n    behavior slider by $value in $min..$max, step=$step, key_unit=5%\n    state_builtin hovered, focused, disabled, held\n    signal drag_started, drag_ended\n    Layers width=fill, height=60, on:press=emit(drag_started), on:release=emit(drag_ended) {\n        slot track height=11, valign=bottom, margin_left=18, margin_right=18, margin_bottom=16 {\n            Rectangle width=fill, height=fill, color=#FFFFFF33\n            slot progress automatic=length by $value in $min..$max { Rectangle width=fill, height=fill, color=#1BA1E2FF }\n        }\n    }\n}\n";
 
-/// Names of the signals among `events`.
+/// The page's handlers the drag's edges among `events` name: the `press`
+/// and `release` of the instance's root, which raise the widget's
+/// signals, wired by the placement.
 fn signals(page: &Page, events: &EventList) -> Vec<String> {
-    events.iter().filter_map(|e| match (&e.kind, &e.action) { (EventKind::Signal, Some(gogo_ui::page::Action::Emit(id))) => Some(page.str(*id).to_string()), _ => None }).collect()
+    events.iter().filter_map(|e| match (&e.kind, &e.action) { (EventKind::Press | EventKind::Release, Some(gogo_ui::page::Action::Named(id))) => Some(page.str(*id).to_string()), _ => None }).collect()
 }
 
 /// A control with a `behavior` inside the box: its drag ends with its
 /// `drag_ended`, once, and its value goes back.
 #[test]
 fn a_second_finger_ends_a_behavior_s_drag_inside_the_box_once() {
-    let mut fx = Fx::new(&format!("{SLIDER_PHONE}View v {{ Panel ground width=400, height=600, halign=left, valign=top, interactive=true, on:pointer_multi=fingers {{ SliderPhone s value=2, valign=top }} }}"));
+    let mut fx = Fx::new(&format!("{SLIDER_PHONE}View v {{ Panel ground width=400, height=600, halign=left, valign=top, interactive=true, on:pointer_multi=fingers {{ SliderPhone s value=2, valign=top, on:drag_started=drag_started, on:drag_ended=drag_ended }} }}"));
     let s: NodeId = fx.id("s");
     let value = |fx: &Fx| resolve(&fx.page, &fx.rt).num(&fx.page, s, gogo_ui::page::PropKey::Value).unwrap();
     let down = fx.finger(Phase::Down, 200.0, 30.0, 0.0, 1);
@@ -471,7 +472,7 @@ fn a_second_finger_ends_a_behavior_s_drag_inside_the_box_once() {
     assert_eq!(value(&fx), 5.0);
     let second = fx.finger(Phase::Down, 200.0, 400.0, 0.1, 2);
     assert_eq!(signals(&fx.page, &second), ["drag_ended"], "{second:?}");
-    assert_eq!(kinds(&second), ["signal", "pointer:Down", "pointer:Down"]);
+    assert_eq!(kinds(&second), ["release", "pointer:Down", "pointer:Down"], "the drag ends with the root's release");
     fx.tick(0.016);
     assert_eq!(value(&fx), 2.0, "back where the finger found it");
 }
@@ -483,7 +484,7 @@ fn a_second_finger_ends_a_behavior_s_drag_inside_the_box_once() {
 #[test]
 fn a_second_finger_stops_a_pan_inside_the_box() {
     let rows = "Button width=400, height=100; Button width=400, height=100; Button width=400, height=100";
-    let mut fx = Fx::new(&format!("{SLIDER_PHONE}View v {{ Panel ground width=400, height=600, halign=left, valign=top, interactive=true, on:pointer_multi=fingers {{ Scroll list width=400, height=200, halign=left, valign=top {{ Column c {{ SliderPhone s value=2; {rows} }} }} }} }}"));
+    let mut fx = Fx::new(&format!("{SLIDER_PHONE}View v {{ Panel ground width=400, height=600, halign=left, valign=top, interactive=true, on:pointer_multi=fingers {{ Scroll list width=400, height=200, halign=left, valign=top {{ Column c {{ SliderPhone s value=2, on:drag_started=drag_started, on:drag_ended=drag_ended; {rows} }} }} }} }}"));
     let (ground, list) = (fx.id("ground"), fx.id("list"));
     fx.finger(Phase::Down, 200.0, 30.0, 0.0, 1);
     let taken = fx.finger(Phase::Move, 200.0, 0.0, 0.05, 1);
