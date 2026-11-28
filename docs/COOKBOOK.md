@@ -1928,8 +1928,14 @@ impl Fingers {
 }
 ```
 
-- A control inside the box (a Button on the ground) still takes its own
-  finger; the box gets the fingers that land on the box itself.
+- One finger on a control inside the box (a Button on the ground) is the
+  control's. Once a second finger comes down on the box or inside it,
+  both are the box's: the Button lets go with no tap, and the box gets a
+  `Down` for its finger at the place it is now, with the sample's
+  `started_on_descendant` true. A photo with handles drawn on it needs
+  that: one finger on a handle turns it, two fingers zoom the photo. A
+  control that must keep its finger while two others zoom (a slider in a
+  panel) goes beside the box in the file, not inside it.
 - A mouse is one pointer on either wire.
 - A node writes `on:pointer=` or `on:pointer_multi=`, never both (G0086).
 - A `Surface` follows the same rule: `on:pointer_multi=` for a painting

@@ -330,7 +330,13 @@ impl Input { pub fn touch(&mut self, page: &Page, rt: &mut Runtime, f: Frame<'_>
   `on:pointer=` takes one finger at a time; `on:pointer_multi=name`
   (2026-11-25, user) takes every finger that lands on the node, each
   with a press of its own, on a Surface as on any box. A node writes one
-  of the two (G0086).
+  of the two (G0086). Two fingers down on such a box or on nodes inside
+  it are both the box's (2026-11-28, user: "no new word"): a pinch on a
+  photo works with a finger on a handle drawn on it, and where the file
+  writes a control, inside the box or beside it, says whether it gives
+  way. The sample says where a finger is in the window (`x_window`,
+  `y_window`) and whether it started on a node inside the box
+  (`started_on_descendant`).
 - `tap_pulse=true` on a press surface (decided 2026-09-05, user: the
   word stays, the motion is a TURNSTILE): a completed tap swings the box
   like a door about its left edge — out to 25° in 0.05 s (quad out), back

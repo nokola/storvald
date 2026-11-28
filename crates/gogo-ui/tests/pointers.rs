@@ -2,8 +2,9 @@
 //!
 //! Each finger has its own press. A node holds one finger at a time: a
 //! second finger on a held node does nothing, and a Scroll a finger pans
-//! is held by that finger. A node with `on:pointer_multi=` takes every
-//! finger that lands on it. Focus and the text caret stay single. A mouse
+//! is held by that finger. A node with `on:pointer_multi=` gets every
+//! finger that touches it, and both fingers once two are down on it or on
+//! nodes inside it. Focus and the text caret stay single. A mouse
 //! is one pointer with a set of buttons. `on:pointer=` hears a press
 //! with the whole sample; `on:hover=` hears a pointer that presses
 //! nothing; `on:wheel=` hears the wheel.
@@ -11,7 +12,7 @@ use gogo_ui::KeptFrame;
 use gogo_ui::input::{Buttons, EventKind, EventList, HoverPhase, Input, Mods, Phase, PointerSample, Tool, Touch};
 use gogo_ui::layout::{FixedAdvance, Rect};
 use gogo_ui::page::{NodeId, Value};
-use gogo_ui::runtime::{HELD, HOVERED, Runtime, resolve};
+use gogo_ui::runtime::{DISABLED, HELD, HOVERED, Runtime, resolve};
 use gogo_ui::{MOUSE_ID, Page, compile};
 
 struct Fx {
@@ -191,10 +192,12 @@ fn a_pointer_sample_carries_what_the_device_said() {
     let (phase, down) = pointer_of(&fx.sample(pen));
     assert_eq!((phase, down.x, down.y, down.dx, down.dy), (Phase::Down, 50.0, 60.0, 0.0, 0.0), "place in the box's own space");
     assert_eq!((down.finger, down.tool, down.pressure, down.tilt, down.tilt_toward, down.time), (7, Tool::Pen, 0.25, 30.0, 135.0, 2.5));
+    assert_eq!((down.x_window, down.y_window, down.started_on_descendant), (70.0, 90.0, false), "the place the host gave, and a touch on the box itself");
     assert!(down.buttons.has(Buttons::SECONDARY) && down.buttons.has(Buttons::PRIMARY) && !down.buttons.has(Buttons::MIDDLE));
     assert_eq!(down.mods, Mods::SHIFT);
     let (phase, moved) = pointer_of(&fx.sample(Touch { phase: Phase::Move, x: 75.0, y: 88.0, t: 2.6, pressure: 0.5, ..pen }));
     assert_eq!((phase, moved.dx, moved.dy, moved.pressure, moved.time), (Phase::Move, 5.0, -2.0, 0.5, 2.6));
+    assert_eq!((moved.x_window, moved.y_window), (75.0, 88.0));
     let (phase, lifted) = pointer_of(&fx.sample(Touch { phase: Phase::Up, x: 300.0, y: 500.0, t: 2.7, ..pen }));
     assert_eq!((phase, lifted.x, lifted.y), (Phase::Up, 280.0, 470.0), "the pointer stays with the box wherever it lifts");
 }
@@ -246,18 +249,255 @@ fn every_finger_on_a_pointer_multi_box_has_a_press_of_its_own() {
     assert!(!fx.input.is_pressed());
 }
 
-/// A control inside a box with `on:pointer_multi=` takes its own finger:
-/// the box gets the fingers that land on the box itself.
+/// One finger on a control inside a box with `on:pointer_multi=` is the
+/// control's: the box gets nothing.
 #[test]
-fn a_control_inside_a_pointer_multi_box_takes_its_own_finger() {
+fn one_finger_on_a_control_inside_a_pointer_multi_box_is_the_control_s() {
     let mut fx = Fx::new(GROUND);
     let inside: NodeId = fx.id("inside");
     let button: Rect = fx.rect("inside");
-    assert_eq!(kinds(&fx.finger(Phase::Down, 70.0, 90.0, 0.0, 1)), ["pointer:Down"]);
-    assert!(fx.finger(Phase::Down, button.x + 10.0, button.y + 10.0, 0.1, 2).iter().all(|e| !matches!(e.kind, EventKind::Pointer(..))), "the finger on the button is no pointer of the box");
+    assert!(fx.finger(Phase::Down, button.x + 10.0, button.y + 10.0, 0.0, 1).is_empty());
     assert!(fx.rt.has(inside, HELD));
+    assert_eq!(kinds(&fx.finger(Phase::Up, button.x + 10.0, button.y + 10.0, 0.1, 1)), ["activate"]);
+}
+
+/// A finger is down on the box; a second one touches a control inside
+/// it. The box gets the second finger too, marked as started on a node
+/// inside, and the control gets nothing.
+#[test]
+fn a_second_finger_on_a_control_inside_a_pointer_multi_box_goes_to_the_box() {
+    let mut fx = Fx::new(GROUND);
+    let (ground, inside) = (fx.id("ground"), fx.id("inside"));
+    let button: Rect = fx.rect("inside");
+    assert_eq!(kinds(&fx.finger(Phase::Down, 70.0, 90.0, 0.0, 1)), ["pointer:Down"]);
+    let second = fx.finger(Phase::Down, button.x + 10.0, button.y + 10.0, 0.1, 2);
+    assert_eq!(kinds(&second), ["pointer:Down"]);
+    assert_eq!(second[0].node, ground);
+    let (_, down) = pointer_of(&second);
+    assert_eq!((down.finger, down.started_on_descendant), (2, true));
+    assert_eq!((down.x, down.y, down.x_window, down.y_window), (button.x + 10.0 - 20.0, button.y + 10.0 - 30.0, button.x + 10.0, button.y + 10.0), "its place in the box, and in the window");
+    assert!(!fx.rt.has(inside, HELD), "the button was never pressed");
+    let (phase, moved) = pointer_of(&fx.finger(Phase::Move, button.x + 20.0, button.y + 10.0, 0.2, 2));
+    assert_eq!((phase, moved.started_on_descendant, moved.dx), (Phase::Move, true, 10.0), "every sample of that finger says where it started");
+    let lifted = fx.finger(Phase::Up, button.x + 20.0, button.y + 10.0, 0.3, 2);
+    assert_eq!(kinds(&lifted), ["pointer:Up"], "no activate");
+    assert!(pointer_of(&lifted).1.started_on_descendant);
+    let (_, first) = pointer_of(&fx.finger(Phase::Up, 70.0, 90.0, 0.4, 1));
+    assert!(!first.started_on_descendant, "the first finger touched the box itself");
+    assert!(!fx.input.is_pressed());
+}
+
+/// A control beside a box with `on:pointer_multi=` keeps its finger,
+/// whichever finger came first: the rule is for what is inside the box.
+#[test]
+fn a_control_beside_a_pointer_multi_box_keeps_its_finger() {
+    let mut fx = Fx::new(GROUND);
+    let b: NodeId = fx.id("b");
+    let button: Rect = fx.rect("b");
+    assert_eq!(kinds(&fx.finger(Phase::Down, 70.0, 90.0, 0.0, 1)), ["pointer:Down"]);
+    assert!(fx.finger(Phase::Down, button.x + 10.0, button.y + 10.0, 0.1, 2).is_empty());
+    assert!(fx.rt.has(b, HELD));
     assert_eq!(kinds(&fx.finger(Phase::Up, button.x + 10.0, button.y + 10.0, 0.2, 2)), ["activate"]);
     assert_eq!(kinds(&fx.finger(Phase::Up, 70.0, 90.0, 0.3, 1)), ["pointer:Up"]);
+    // The button first, then the box.
+    fx.finger(Phase::Down, button.x + 10.0, button.y + 10.0, 1.0, 1);
+    let on_box = fx.finger(Phase::Down, 70.0, 90.0, 1.1, 2);
+    assert_eq!(kinds(&on_box), ["pointer:Down"], "one finger for the box: {on_box:?}");
+    assert!(fx.rt.has(b, HELD), "the button beside the box is still pressed");
+    assert_eq!(kinds(&fx.finger(Phase::Up, button.x + 10.0, button.y + 10.0, 1.2, 1)), ["activate"]);
+}
+
+/// A box with `on:pointer_multi=` and three controls inside it: a Button
+/// with `on:press=` and `on:release=`, a Slider, and a box with
+/// `on:pointer=`.
+const HANDLES: &str = "View v { Panel ground width=300, height=300, halign=left, valign=top, margin_left=20, margin_top=30, interactive=true, on:pointer_multi=fingers { Button inside width=80, height=40, halign=right, valign=bottom, on:press=pressed, on:release=let_go; Slider s width=200, height=40, halign=left, valign=top, min=0, max=100, value=20; Panel thumb width=40, height=40, halign=left, valign=bottom, interactive=true, on:pointer=thumb_touch } }";
+
+/// A finger presses a Button inside the box; a second one touches the
+/// box. The Button lets go with its `release` and no `activate`; the box
+/// gets a `Down` for the first finger at the place it is now, then the
+/// second finger's, and every later sample of both.
+#[test]
+fn a_second_finger_ends_the_press_of_a_button_inside_the_box() {
+    let mut fx = Fx::new(HANDLES);
+    let (ground, inside, thumb) = (fx.id("ground"), fx.id("inside"), fx.id("thumb"));
+    let button: Rect = fx.rect("inside");
+    let (bx, by) = (button.x + 10.0, button.y + 10.0);
+    assert_eq!(kinds(&fx.finger(Phase::Down, bx, by, 0.0, 1)), ["press"]);
+    assert!(fx.rt.has(inside, HELD));
+    let second = fx.finger(Phase::Down, 70.0, 90.0, 0.1, 2);
+    assert_eq!(kinds(&second), ["release", "pointer:Down", "pointer:Down"], "{second:?}");
+    assert_eq!([second[0].node, second[1].node, second[2].node], [inside, ground, ground]);
+    assert!(!fx.rt.has(inside, HELD), "the button let go");
+    let EventKind::Pointer(_, first_down) = second[1].kind else { panic!() };
+    assert_eq!((first_down.finger, first_down.started_on_descendant, first_down.x, first_down.y, first_down.x_window, first_down.y_window, first_down.time), (1, true, bx - 20.0, by - 30.0, bx, by, 0.1), "the first finger, where it is now, at the second finger's time");
+    let EventKind::Pointer(_, second_down) = second[2].kind else { panic!() };
+    assert_eq!((second_down.finger, second_down.started_on_descendant, second_down.x, second_down.y), (2, false, 50.0, 60.0));
+    let moved = fx.finger(Phase::Move, bx - 30.0, by, 0.2, 1);
+    assert_eq!(kinds(&moved), ["pointer:Move"]);
+    assert_eq!(moved[0].node, ground, "the first finger is the box's now");
+    let (_, sample) = pointer_of(&moved);
+    assert_eq!((sample.finger, sample.started_on_descendant, sample.dx, sample.dy), (1, true, -30.0, 0.0), "a move since the place it had when the box got it");
+    // A third finger, on the `on:pointer=` box inside: the box's too.
+    let third = fx.finger(Phase::Down, fx.rect("thumb").x + 5.0, fx.rect("thumb").y + 5.0, 0.3, 3);
+    assert_eq!(kinds(&third), ["pointer:Down"]);
+    assert!(third[0].node == ground && third[0].node != thumb && pointer_of(&third).1.started_on_descendant);
+    let lifted = fx.finger(Phase::Up, bx, by, 0.4, 1);
+    assert_eq!(kinds(&lifted), ["pointer:Up"], "no activate, though it lifted on the button: {lifted:?}");
+    assert_eq!(kinds(&fx.finger(Phase::Up, 70.0, 90.0, 0.5, 2)), ["pointer:Up"]);
+    assert_eq!(kinds(&fx.finger(Phase::Up, 30.0, 300.0, 0.6, 3)), ["pointer:Up"]);
+    assert!(!fx.input.is_pressed());
+}
+
+/// A box with `on:pointer=` inside gets `Cancel` for its finger when the
+/// second one comes down, on the box or on another control inside it.
+#[test]
+fn a_second_finger_cancels_an_on_pointer_box_inside() {
+    for second_on_control in [false, true] {
+        let mut fx = Fx::new(HANDLES);
+        let (ground, thumb, inside) = (fx.id("ground"), fx.id("thumb"), fx.id("inside"));
+        let (pad, button): (Rect, Rect) = (fx.rect("thumb"), fx.rect("inside"));
+        let down = fx.finger(Phase::Down, pad.x + 5.0, pad.y + 6.0, 0.0, 1);
+        assert!(kinds(&down) == ["pointer:Down"] && down[0].node == thumb, "one finger on it is its own: {down:?}");
+        fx.finger(Phase::Move, pad.x + 15.0, pad.y + 6.0, 0.1, 1);
+        let (x, y) = if second_on_control { (button.x + 10.0, button.y + 10.0) } else { (70.0, 90.0) };
+        let second = fx.finger(Phase::Down, x, y, 0.2, 2);
+        assert_eq!(kinds(&second), ["pointer:Cancel", "pointer:Down", "pointer:Down"], "{second:?}");
+        assert_eq!([second[0].node, second[1].node, second[2].node], [thumb, ground, ground]);
+        let EventKind::Pointer(_, cancel) = second[0].kind else { panic!() };
+        assert_eq!((cancel.finger, cancel.x, cancel.y, cancel.dx, cancel.dy), (1, 15.0, 6.0, 0.0, 0.0), "at the place the finger had");
+        let EventKind::Pointer(_, new_down) = second[2].kind else { panic!() };
+        assert_eq!(new_down.started_on_descendant, second_on_control);
+        assert!(!fx.rt.has(inside, HELD));
+        let moved = fx.finger(Phase::Move, pad.x + 25.0, pad.y + 6.0, 0.3, 1);
+        assert!(kinds(&moved) == ["pointer:Move"] && moved[0].node == ground, "{moved:?}");
+    }
+}
+
+/// A Slider inside goes back to the value the finger found, and reports
+/// no change.
+#[test]
+fn a_second_finger_puts_a_slider_inside_back_where_the_finger_found_it() {
+    let mut fx = Fx::new(HANDLES);
+    let s: NodeId = fx.id("s");
+    let slider: Rect = fx.rect("s");
+    let value = |fx: &Fx| resolve(&fx.page, &fx.rt).num(&fx.page, s, gogo_ui::page::PropKey::Value).unwrap();
+    let y: f32 = slider.y + 20.0;
+    fx.finger(Phase::Down, slider.x + 40.0, y, 0.0, 1);
+    fx.finger(Phase::Move, slider.x + 150.0, y, 0.1, 1);
+    assert!(value(&fx) > 60.0, "the drag moved it: {}", value(&fx));
+    let second = fx.finger(Phase::Down, 70.0, 200.0, 0.2, 2);
+    assert_eq!(kinds(&second), ["pointer:Down", "pointer:Down"], "no change and no edit: {second:?}");
+    assert_eq!(value(&fx), 20.0, "back where the finger found it");
+    assert!(!fx.rt.has(s, HELD));
+    assert_eq!(kinds(&fx.finger(Phase::Up, slider.x + 150.0, y, 0.3, 1)), ["pointer:Up"], "its lift is the box's: no change");
+}
+
+/// The mouse's press on a control inside moves to the box like a
+/// finger's, and its samples still say they are the mouse's.
+#[test]
+fn a_finger_beside_the_mouse_gives_the_box_the_mouse_s_press() {
+    let mut fx = Fx::new(HANDLES);
+    let (ground, thumb) = (fx.id("ground"), fx.id("thumb"));
+    let pad: Rect = fx.rect("thumb");
+    fx.mouse(Phase::Down, pad.x + 5.0, pad.y + 5.0, 0.0, Buttons::PRIMARY);
+    let second = fx.finger(Phase::Down, 70.0, 90.0, 0.1, 2);
+    assert_eq!(kinds(&second), ["pointer:Cancel", "pointer:Down", "pointer:Down"]);
+    let EventKind::Pointer(_, cancel) = second[0].kind else { panic!() };
+    let EventKind::Pointer(_, moved_down) = second[1].kind else { panic!() };
+    assert_eq!((second[0].node, cancel.finger, cancel.tool), (thumb, MOUSE_ID, Tool::Mouse));
+    assert_eq!((second[1].node, moved_down.finger, moved_down.tool, moved_down.started_on_descendant), (ground, MOUSE_ID, Tool::Mouse, true));
+}
+
+/// A box with `on:pointer_multi=` inside another one, and a Button in
+/// the inner box.
+const NESTED: &str = "View v { Panel outer width=300, height=300, halign=left, valign=top, interactive=true, on:pointer_multi=outer_touch { Panel inner width=100, height=100, halign=left, valign=top, interactive=true, on:pointer_multi=inner_touch { Button deep width=40, height=40, halign=left, valign=top } } }";
+
+/// With one such box inside another, the innermost box that has both
+/// fingers gets them.
+#[test]
+fn the_innermost_pointer_multi_box_with_both_fingers_gets_them() {
+    // Both in the inner box: the inner box, and the outer one gets nothing.
+    let mut fx = Fx::new(NESTED);
+    let (outer, inner, deep) = (fx.id("outer"), fx.id("inner"), fx.id("deep"));
+    fx.finger(Phase::Down, 80.0, 80.0, 0.0, 1);
+    let second = fx.finger(Phase::Down, 10.0, 10.0, 0.1, 2);
+    assert!(kinds(&second) == ["pointer:Down"] && second[0].node == inner && pointer_of(&second).1.started_on_descendant, "{second:?}");
+    assert!(!fx.rt.has(deep, HELD));
+    // One on the outer box, one on the Button in the inner box: the outer box.
+    let mut fx = Fx::new(NESTED);
+    fx.finger(Phase::Down, 200.0, 200.0, 0.0, 1);
+    let second = fx.finger(Phase::Down, 10.0, 10.0, 0.1, 2);
+    assert!(kinds(&second) == ["pointer:Down"] && second[0].node == outer && pointer_of(&second).1.started_on_descendant, "{second:?}");
+    // One on the inner box, then one on the outer box: the outer box gets
+    // both, and the inner box hears its finger was cancelled.
+    let mut fx = Fx::new(NESTED);
+    fx.finger(Phase::Down, 80.0, 80.0, 0.0, 1);
+    let second = fx.finger(Phase::Down, 200.0, 200.0, 0.1, 2);
+    assert_eq!(kinds(&second), ["pointer:Cancel", "pointer:Down", "pointer:Down"]);
+    assert_eq!([second[0].node, second[1].node, second[2].node], [inner, outer, outer]);
+}
+
+/// A disabled box gets no finger by the rule: the control inside keeps
+/// the press it has.
+#[test]
+fn a_disabled_pointer_multi_box_gets_no_finger_from_inside() {
+    let mut fx = Fx::new(NESTED);
+    let (outer, inner) = (fx.id("outer"), fx.id("inner"));
+    fx.finger(Phase::Down, 80.0, 80.0, 0.0, 1);
+    fx.rt.set_state(outer, DISABLED, true);
+    let second = fx.finger(Phase::Down, 200.0, 200.0, 0.1, 2);
+    assert!(second.is_empty(), "{second:?}");
+    fx.rt.set_state(outer, DISABLED, false);
+    let moved = fx.finger(Phase::Move, 85.0, 80.0, 0.2, 1);
+    assert!(kinds(&moved) == ["pointer:Move"] && moved[0].node == inner, "the inner box still has its finger: {moved:?}");
+}
+
+const SLIDER_PHONE: &str = "control SliderPhone $value=3, $min=0, $max=10, $step=0 {\n    behavior slider by $value in $min..$max, step=$step, key_unit=5%\n    state_builtin hovered, focused, disabled, held\n    signal drag_started, drag_ended\n    Layers width=fill, height=60 {\n        slot track height=11, valign=bottom, margin_left=18, margin_right=18, margin_bottom=16 {\n            Rectangle width=fill, height=fill, color=#FFFFFF33\n            slot progress automatic=length by $value in $min..$max { Rectangle width=fill, height=fill, color=#1BA1E2FF }\n        }\n    }\n}\n";
+
+/// Names of the signals among `events`.
+fn signals(page: &Page, events: &EventList) -> Vec<String> {
+    events.iter().filter_map(|e| match (&e.kind, &e.action) { (EventKind::Signal, Some(gogo_ui::page::Action::Emit(id))) => Some(page.str(*id).to_string()), _ => None }).collect()
+}
+
+/// A control with a `behavior` inside the box: its drag ends with its
+/// `drag_ended`, once, and its value goes back.
+#[test]
+fn a_second_finger_ends_a_behavior_s_drag_inside_the_box_once() {
+    let mut fx = Fx::new(&format!("{SLIDER_PHONE}View v {{ Panel ground width=400, height=600, halign=left, valign=top, interactive=true, on:pointer_multi=fingers {{ SliderPhone s value=2, valign=top }} }}"));
+    let s: NodeId = fx.id("s");
+    let value = |fx: &Fx| resolve(&fx.page, &fx.rt).num(&fx.page, s, gogo_ui::page::PropKey::Value).unwrap();
+    let down = fx.finger(Phase::Down, 200.0, 30.0, 0.0, 1);
+    assert_eq!(signals(&fx.page, &down), ["drag_started"]);
+    assert_eq!(value(&fx), 5.0);
+    let second = fx.finger(Phase::Down, 200.0, 400.0, 0.1, 2);
+    assert_eq!(signals(&fx.page, &second), ["drag_ended"], "{second:?}");
+    assert_eq!(kinds(&second), ["signal", "pointer:Down", "pointer:Down"]);
+    fx.tick(0.016);
+    assert_eq!(value(&fx), 2.0, "back where the finger found it");
+}
+
+/// A finger pans a Scroll inside the box, having started on a control
+/// with a `behavior` in it (the Scroll took the drag, and the control's
+/// drag ended then). A second finger: the pan stops, the box gets both
+/// fingers, and the control's drag does not end a second time.
+#[test]
+fn a_second_finger_stops_a_pan_inside_the_box() {
+    let rows = "Button width=400, height=100; Button width=400, height=100; Button width=400, height=100";
+    let mut fx = Fx::new(&format!("{SLIDER_PHONE}View v {{ Panel ground width=400, height=600, halign=left, valign=top, interactive=true, on:pointer_multi=fingers {{ Scroll list width=400, height=200, halign=left, valign=top {{ Column c {{ SliderPhone s value=2; {rows} }} }} }} }}"));
+    let (ground, list) = (fx.id("ground"), fx.id("list"));
+    fx.finger(Phase::Down, 200.0, 30.0, 0.0, 1);
+    let taken = fx.finger(Phase::Move, 200.0, 0.0, 0.05, 1);
+    assert_eq!(signals(&fx.page, &taken), ["drag_ended"], "the Scroll took the drag: {taken:?}");
+    fx.finger(Phase::Move, 200.0, -20.0, 0.1, 1);
+    let panned: f32 = fx.rt.scroll[list][1];
+    assert!(panned > 0.0, "the finger pans the Scroll");
+    let second = fx.finger(Phase::Down, 200.0, 400.0, 0.2, 2);
+    assert_eq!(kinds(&second), ["pointer:Down", "pointer:Down"], "no second end of the control's drag: {second:?}");
+    let moved = fx.finger(Phase::Move, 200.0, -60.0, 0.3, 1);
+    assert!(kinds(&moved) == ["pointer:Move"] && moved[0].node == ground);
+    assert_eq!(fx.rt.scroll[list][1], panned, "the pan stopped");
+    fx.finger(Phase::Up, 200.0, -60.0, 0.4, 1);
+    assert!(!fx.tick(0.016) && fx.rt.scroll[list][1] == panned, "and its lift starts no glide");
 }
 
 /// The mouse on a box with `on:pointer_multi=` is one pointer, as on

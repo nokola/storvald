@@ -220,21 +220,43 @@ pub struct PointerSample {
     /// Seconds: when platform took the sample, not when page got it.
     pub time: f64,
     pub mods: Mods,
+    /// Place in the window, epx: the numbers the host gave in `Touch`.
+    ///
+    /// Needed by code that moves or turns its own box under the finger
+    /// (a turn handle): `x` and `y` are measured from the box, so they
+    /// change when the box does; these do not.
+    pub x_window: f32,
+    pub y_window: f32,
+    /// True when this finger's touch started on a node inside the box,
+    /// not on the box itself: a box with `on:pointer_multi=` gets such a
+    /// finger once two fingers are down on it or inside it. True on every
+    /// sample of that finger, to its lift.
+    ///
+    /// Needed so the box's code can tell it from a new touch on the box:
+    /// the place of its `Down` is where the finger is now.
+    pub started_on_descendant: bool,
 }
 
 impl PointerSample {
     /// A finger's sample at (`x`, `y`) of a box that says nothing else:
-    /// primary button, pressure 1, upright, time 0, no key held.
+    /// primary button, pressure 1, upright, time 0, no key held, the box
+    /// at the window's top left corner.
     ///
     /// Needed by a test that hands a page a pointer event it made by
     /// hand.
     pub const fn at(x: f32, y: f32) -> PointerSample {
-        PointerSample { x, y, dx: 0.0, dy: 0.0, finger: 0, tool: Tool::Finger, buttons: Buttons::PRIMARY, pressure: 1.0, tilt: 0.0, tilt_toward: 0.0, time: 0.0, mods: Mods::NONE }
+        PointerSample { x, y, dx: 0.0, dy: 0.0, finger: 0, tool: Tool::Finger, buttons: Buttons::PRIMARY, pressure: 1.0, tilt: 0.0, tilt_toward: 0.0, time: 0.0, mods: Mods::NONE, x_window: x, y_window: y, started_on_descendant: false }
     }
 
     /// `t` as box `r` sees it, `(dx, dy)` since pointer's last sample.
     fn of(t: &Touch, r: Rect, dx: f32, dy: f32) -> PointerSample {
-        PointerSample { x: t.x - r.x, y: t.y - r.y, dx, dy, finger: t.id, tool: t.tool, buttons: t.buttons, pressure: t.pressure, tilt: t.tilt, tilt_toward: t.tilt_toward, time: t.t, mods: t.mods }
+        PointerSample { x: t.x - r.x, y: t.y - r.y, dx, dy, finger: t.id, tool: t.tool, buttons: t.buttons, pressure: t.pressure, tilt: t.tilt, tilt_toward: t.tilt_toward, time: t.t, mods: t.mods, x_window: t.x, y_window: t.y, started_on_descendant: false }
+    }
+
+    /// `t` as the box of press `p` sees it: `of`, the move since the
+    /// press's last sample, and where the press started.
+    fn of_press(t: &Touch, r: Rect, p: &Press) -> PointerSample {
+        PointerSample { started_on_descendant: p.started_on_descendant, ..PointerSample::of(t, r, t.x - p.last.0, t.y - p.last.1) }
     }
 }
 
@@ -581,6 +603,9 @@ struct Press {
     release_owed: bool,
     /// An `on:pointer=` node owns the finger raw: no held, no scroll steal.
     raw: Option<Action>,
+    /// The finger's touch started on a node inside `node`, and `node`
+    /// got it by the two-finger rule of `on:pointer_multi=`.
+    started_on_descendant: bool,
 }
 
 /// A glide (and/or a spring back from the edge) on one Scroll.
@@ -830,6 +855,25 @@ fn say_once_a_finger_was_dropped(page: &Page, node: NodeId) {
     }
     #[cfg(not(debug_assertions))]
     let _ = (page, node);
+}
+
+/// Says once, in a debug build, that the press on `held` ended because a
+/// second finger came down on `multi_box` or inside it.
+///
+/// Needed because nothing on screen says why a control let go: the file
+/// has the control inside a box with `on:pointer_multi=`.
+///
+/// Prints nothing in a release build, and nothing after the first time.
+fn say_once_a_press_ended_for_two_fingers(page: &Page, multi_box: NodeId, held: NodeId) {
+    #[cfg(debug_assertions)]
+    {
+        static WAS_SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if !WAS_SAID.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            eprintln!("gogo: the press on `{}` ended: a second finger came down on `{}` or inside it, and `on:pointer_multi=` gives that box both fingers. A control that must keep its finger goes beside the box in the file, not inside it.", page.str(page.nodes[held].name), page.str(page.nodes[multi_box].name));
+        }
+    }
+    #[cfg(not(debug_assertions))]
+    let _ = (page, multi_box, held);
 }
 
 /// The action the file wires to `event` on `node`.
@@ -1501,6 +1545,63 @@ impl Input {
     /// the call, so it never counts against itself.
     fn is_held(&self, node: NodeId) -> bool {
         self.presses.iter().any(|p| p.node == node || (p.panning && p.scroll == Some(node)))
+    }
+
+    /// The box that gets a finger touching `touched` by the two-finger
+    /// rule: the nearest node from `touched` up, `touched` itself too,
+    /// that has `on:pointer_multi=` and another finger down on it or on
+    /// a node inside it.
+    ///
+    /// Needed so two fingers on a photo are the photo's pinch when one of
+    /// them is on a control drawn on the photo. A control written beside
+    /// the box, not inside it, keeps its finger.
+    ///
+    /// Costs one walk up from `touched` per touch that starts, and
+    /// nothing on a page with no finger down.
+    ///
+    /// Returns `None` when no such box is there: the finger goes to the
+    /// node it touched.
+    fn box_with_another_finger(&self, page: &Page, rt: &Runtime, res: &Resolved, touched: NodeId) -> Option<NodeId> {
+        if self.presses.is_empty() {
+            return None;
+        }
+        let mut node: NodeId = touched;
+        while node != NO_NODE {
+            if matches!(pointer_wire(page, node), Some((_, true))) && !rt.disabled(page, node) && self.presses.iter().any(|p| within(page, res, p.node, node)) {
+                return Some(node);
+            }
+            node = res.placed_parent(page, node);
+        }
+        None
+    }
+
+    /// Moves every finger that is down on a node inside `multi_box` to
+    /// `multi_box`: the press it had ends, and `multi_box` gets a `Down`
+    /// for it at the place it is now, marked `started_on_descendant`.
+    ///
+    /// A press ends as it does when a Scroll takes a drag: a node with
+    /// `on:pointer=` gets `Cancel`; a button lets go with its `release`
+    /// and no `activate`; a Slider, a Toggle or a behavior goes back to
+    /// the value the finger found. A Scroll that finger pans stops.
+    ///
+    /// `now`: the time of the touch that brought the second finger.
+    #[allow(clippy::too_many_arguments)]
+    fn give_fingers_inside_to(&mut self, page: &Page, rt: &mut Runtime, res: &Resolved, rects: &[Rect], multi_box: NodeId, now: f64, events: &mut EventList) {
+        let Some((action, _)) = pointer_wire(page, multi_box) else { return };
+        while let Some(mut p) = self.presses.take(|p| p.node != multi_box && within(page, res, p.node, multi_box)) {
+            let at: Touch = if p.id == MOUSE_ID { Touch::mouse(Phase::Cancel, p.last.0, p.last.1, now, Buttons::PRIMARY) } else { Touch { phase: Phase::Cancel, x: p.last.0, y: p.last.1, t: now, id: p.id, ..Touch::PLAIN } };
+            say_once_a_press_ended_for_two_fingers(page, multi_box, p.node);
+            if let Some(held_action) = p.raw {
+                self.push_event(page, rt, events, p.node, EventKind::Pointer(Phase::Cancel, PointerSample::of_press(&at, rects[p.node], &p)), Some(held_action));
+            } else if !p.panning {
+                // (A press a Scroll took has ended this way already, when
+                // the Scroll took it.)
+                self.release(page, rt, events, &mut p);
+                self.restore_press(page, rt, events, &p);
+            }
+            self.push_event(page, rt, events, multi_box, EventKind::Pointer(Phase::Down, PointerSample { started_on_descendant: true, ..PointerSample::of(&at, rects[multi_box], 0.0, 0.0) }), Some(action));
+            self.presses.put(Press { node: multi_box, kind: page.nodes[multi_box].kind, id: p.id, start: p.last, scroll: None, panning: false, last: p.last, last_t: now, samples: Samples::EMPTY, caught_fling: false, accum: [0.0; 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw: Some(action), started_on_descendant: true });
+        }
     }
 
     /// Adds a host behavior (GP53): a `behavior <name>` line whose name
@@ -2589,7 +2690,7 @@ impl Input {
                         return events;
                     }
                     self.drag_handle = Some(hi_end);
-                    *press = Some(Press { node: f, kind: Kind::Input, id: t.id, start: (t.x, t.y), scroll: None, panning: false, last: (t.x, t.y), last_t: t.t, samples: Samples::EMPTY, caught_fling: false, accum: [0.0; 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw: None });
+                    *press = Some(Press { node: f, kind: Kind::Input, id: t.id, start: (t.x, t.y), scroll: None, panning: false, last: (t.x, t.y), last_t: t.t, samples: Samples::EMPTY, caught_fling: false, accum: [0.0; 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw: None, started_on_descendant: false });
                     return events;
                 }
                 // A glide is stopped only by a touch that lands ON the
@@ -2602,6 +2703,18 @@ impl Input {
                 // construction, and any such press dismisses it (the
                 // press then runs its normal course).
                 let hit_node = hit(page, f, t.x, t.y, false);
+                // Two fingers on a box with `on:pointer_multi=`, or on
+                // nodes inside it, are both that box's: a pinch on a
+                // photo works with a finger on a handle drawn on it. The
+                // fingers already down inside go to the box first, then
+                // this one as a touch on the box.
+                let (hit_node, started_on_descendant): (Option<NodeId>, bool) = match hit_node.and_then(|touched| self.box_with_another_finger(page, rt, res, touched)) {
+                    Some(multi_box) => {
+                        self.give_fingers_inside_to(page, rt, res, rects, multi_box, t.t, &mut events);
+                        (Some(multi_box), hit_node != Some(multi_box))
+                    }
+                    None => (hit_node, false),
+                };
                 // One pointer per node: a second finger on a node that is
                 // held does nothing, from its landing to its lift. It gets
                 // no press, so its moves and its lift find none; and it
@@ -2728,8 +2841,8 @@ impl Input {
                     self.publish(rt, node);
                 }
                 if let Some(action) = raw {
-                    self.push_event(page, rt, &mut events, node, EventKind::Pointer(Phase::Down, PointerSample::of(&t, rects[node], 0.0, 0.0)), Some(action));
-                    *press = Some(Press { node, kind, id: t.id, start: (t.x, t.y), scroll: None, panning: false, last: (t.x, t.y), last_t: t.t, samples: Samples::EMPTY, caught_fling: caught, accum: [0.0; 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw });
+                    self.push_event(page, rt, &mut events, node, EventKind::Pointer(Phase::Down, PointerSample { started_on_descendant, ..PointerSample::of(&t, rects[node], 0.0, 0.0) }), Some(action));
+                    *press = Some(Press { node, kind, id: t.id, start: (t.x, t.y), scroll: None, panning: false, last: (t.x, t.y), last_t: t.t, samples: Samples::EMPTY, caught_fling: caught, accum: [0.0; 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw, started_on_descendant });
                     return events;
                 }
                 let scroll = if matches!(kind, Kind::Scroll | Kind::List) { Some(node) } else { scroll_ancestor(page, res, node) };
@@ -2772,7 +2885,7 @@ impl Input {
                     (Some(s), _) => rt.scroll[s],
                     (None, _) => [0.0; 2],
                 };
-                *press = Some(Press { node, kind, id: t.id, start: (t.x, t.y), scroll, panning: false, last: (t.x, t.y), last_t: t.t, samples: Samples::EMPTY, caught_fling: caught, accum, caught_raw: caught_accum, value_from, behavior, registered, toggle_moved: false, release_owed: pressed, raw: None });
+                *press = Some(Press { node, kind, id: t.id, start: (t.x, t.y), scroll, panning: false, last: (t.x, t.y), last_t: t.t, samples: Samples::EMPTY, caught_fling: caught, accum, caught_raw: caught_accum, value_from, behavior, registered, toggle_moved: false, release_owed: pressed, raw: None, started_on_descendant: false });
             }
             Phase::Move => {
                 let Some(mut p) = *press else { return events };
@@ -2789,7 +2902,7 @@ impl Input {
                     // here, and a raw owner hears the cancel (it would
                     // otherwise keep its grab until the next touch).
                     if let Some(action) = p.raw {
-                        self.push_event(page, rt, &mut events, p.node, EventKind::Pointer(Phase::Cancel, PointerSample::of(&t, rects[p.node], t.x - p.last.0, t.y - p.last.1)), Some(action));
+                        self.push_event(page, rt, &mut events, p.node, EventKind::Pointer(Phase::Cancel, PointerSample::of_press(&t, rects[p.node], &p)), Some(action));
                     }
                     self.release(page, rt, &mut events, &mut p);
                     self.restore_press(page, rt, &mut events, &p);
@@ -2797,7 +2910,7 @@ impl Input {
                     return events;
                 }
                 if let Some(action) = p.raw {
-                    self.push_event(page, rt, &mut events, p.node, EventKind::Pointer(Phase::Move, PointerSample::of(&t, rects[p.node], t.x - p.last.0, t.y - p.last.1)), Some(action));
+                    self.push_event(page, rt, &mut events, p.node, EventKind::Pointer(Phase::Move, PointerSample::of_press(&t, rects[p.node], &p)), Some(action));
                     p.last = (t.x, t.y);
                     p.last_t = t.t;
                     *press = Some(p);
@@ -2957,7 +3070,7 @@ impl Input {
                 }
                 let Some(mut p) = press.take() else { return events };
                 if let Some(action) = p.raw {
-                    self.push_event(page, rt, &mut events, p.node, EventKind::Pointer(t.phase, PointerSample::of(&t, rects[p.node], t.x - p.last.0, t.y - p.last.1)), Some(action));
+                    self.push_event(page, rt, &mut events, p.node, EventKind::Pointer(t.phase, PointerSample::of_press(&t, rects[p.node], &p)), Some(action));
                     return events;
                 }
                 rt.set_state(p.node, HELD, false);

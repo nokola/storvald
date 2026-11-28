@@ -1600,8 +1600,14 @@ Rectangle shield interactive=true, color=#00000000         // the catcher idiom
   the same node (G0073: the wire alone claims nothing). `on:pointer=`
   takes one finger at a time. A box whose code tells one finger from two
   (a pinch) writes `on:pointer_multi=<name>` in its place: every finger
-  that lands on the box arrives, each with a press of its own, and the
-  sample's finger id says which. `on:hover=<name>`
+  that touches the box arrives, each with a press of its own, and the
+  sample's finger id says which. Once two fingers are down on that box or
+  on nodes inside it, both are the box's: a control inside it (a handle
+  drawn on a photo) lets go of its finger, and the box gets a `Down` for
+  that finger at the place it is now, with `started_on_descendant` true.
+  A control written beside the box keeps its finger. A sample also says
+  where the finger is in the window (`x_window`, `y_window`), for code
+  that moves or turns its own box under the finger. `on:hover=<name>`
   hears a mouse that moves over the box with no button down, and
   `on:wheel=<name>` its wheel; both need `interactive=true` too.
 
@@ -3050,12 +3056,12 @@ View settings {
 | event | fires | value |
 |---|---|---|
 | `activate` | the control's OWN trigger gesture completed — Button: a completed tap or Enter/Space; List: tap or Enter/Space on a row. Never fires disabled | — (List: the event's node is the row; `Runtime::item_key` gives its key) |
-| `press` / `release` | a finger landed on a press surface or a Slider, and that gesture ended — `release` fires exactly once per `press`, however the gesture ends (lift inside or out, cancel, a Scroll taking it, the node disabling under the finger) | — |
+| `press` / `release` | a finger landed on a press surface or a Slider, and that gesture ended — `release` fires exactly once per `press`, however the gesture ends (lift inside or out, cancel, a Scroll taking it, a second finger giving it to a box with `on:pointer_multi=` around it, the node disabling under the finger) | — |
 | `change` | the committed value is now different — once per commit, genuine transitions only | Check/Toggle a bool, Slider a number, Input the text, `choice` the picked Radio's name; for a List read the keys with `Runtime::selected_keys` |
 | `edit` | a live, UNCOMMITTED value moved — Slider per drag tick, Input per keystroke that changes the text; discrete controls have no edit | the live value |
 | `show` / `hide` | the node was shown or hidden — takes `play(anim)` | — |
-| `pointer` | a press on a box the program's code handles itself, every sample from landing to lift (the node needs `interactive=true`, G0073). The pointer stays with the box until it lifts, wherever it moves. One finger at a time: a second finger on the box does nothing | the sample: its phase, the place inside the box (epx), the move since the last sample, the finger's id, the tool (finger, mouse, pen, eraser), the buttons down, the pressure, a pen's lean, the time, the keys held |
-| `pointer_multi` | the same, for every finger that lands on the box: each finger has a press of its own, from its landing to its lift. For a box whose code tells one finger from two (a drag from a pinch). A node writes `pointer` or `pointer_multi`, never both (G0086) | the same sample; its finger's id says which finger it is |
+| `pointer` | a press on a box the program's code handles itself, every sample from landing to lift (the node needs `interactive=true`, G0073). The pointer stays with the box until it lifts, wherever it moves. One finger at a time: a second finger on the box does nothing | the sample: its phase, the place inside the box (epx), the place in the window (epx, `x_window` and `y_window`), the move since the last sample, the finger's id, the tool (finger, mouse, pen, eraser), the buttons down, the pressure, a pen's lean, the time, the keys held |
+| `pointer_multi` | the same, for every finger that touches the box: each finger has a press of its own, from its touch to its lift. Once two fingers are down on the box or on nodes inside it, both are the box's: a control inside lets go of its finger, as when a Scroll takes a drag (an `on:pointer=` box gets `Cancel`, a Button no `activate`), and the box gets that finger from then on. A control beside the box keeps its finger. For a box whose code tells one finger from two (a drag from a pinch). A node writes `pointer` or `pointer_multi`, never both (G0086) | the same sample; its finger's id says which finger it is, and `started_on_descendant` is true for a finger that started on a node inside the box |
 | `hover` | a pointer over such a box with nothing pressed (a mouse with no button down, a pen above the screen), and once more when it is gone from the box. Needs `interactive=true` (G0073) | the same sample, and whether the pointer is over the box or left it (`Over`, `Left`) |
 | `wheel` | the mouse wheel turned over such a box. Needs `interactive=true` (G0073). The box takes the turn before a Scroll around it | the place inside the box, the notches (above 0: away from the user), the keys held |
 
