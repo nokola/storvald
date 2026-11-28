@@ -1,4 +1,4 @@
-# `start_program` at commit e33d4d9658b7e7479ae108c3564c2917e9ddefb8: instructions by function, 1062003 in all.
+# `start_program` at commit a53ac9fb09bce5ffefcd477225c27744443ad65e: instructions by function, 1062003 in all.
 # A function's own code only: what it calls is counted at the called function.
 368535 __memcpy_avx_unaligned_erms
 32186 _int_malloc
