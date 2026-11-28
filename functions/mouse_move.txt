@@ -1,4 +1,4 @@
-# `mouse_move` at commit 96bb52b6b01572c2ec886ec951647a4a38753fd6: instructions by function, 113723 in all.
+# `mouse_move` at commit dde35db7ddf8c96b4ccda9a1d303610c69bbe803: instructions by function, 113734 in all.
 # A function's own code only: what it calls is counted at the called function.
 16093 gogo_ui::runtime::resolve_into
 15435 gogo_ui::draw::walk'2
@@ -25,7 +25,7 @@
 402 <gogo_ui::input::Input>::apply_hover
 402 gogo_ui::runtime::find_rule
 392 gogo_ui::runtime::kind_visual_default
-338 __memcmp_avx2_movbe
+341 __memcmp_avx2_movbe
 302 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::anim::Channel, f32)>>::retain::<gogo_ui::runtime::resolve_into::{closure#0}>
 288 <gogo_ui::runtime::Resolved>::color_by_id
 272 gogo_ui::draw::own_opacity
@@ -55,9 +55,9 @@
 91 <turbodot::pages::PageStack>::hover
 84 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 83 gogo_ui::runtime::compose_anim
+81 <gogo_ui::input::Input>::hover_sample
 80 <gogo_ui::runtime::Resolved>::slider_value
 74 <gogo_ui::draw::DrawCache>::run
-74 <gogo_ui::input::Input>::hover_sample
 74 gogo_ui::runtime::compose_anim::{closure#0}
 72 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 69 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
@@ -79,7 +79,7 @@
 42 gogo_ui::layout::diff_pairs::<bool>
 40 <alloc::vec::Vec<gogo_ui::anim::Player> as core::ops::drop::Drop>::drop
 39 <gogo_ui::input::Input>::unhover
-38 <turbodot::program::Program<storvald_perf::AppState>>::hand_hover_events
+39 <turbodot::program::Program<storvald_perf::AppState>>::hand_hover_events
 33 <turbodot::pages::PageStack>::get
 33 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 33 storvald_perf::counts::counted::<storvald_perf::scenarios::mouse_move::{closure#0}>::{closure#0}

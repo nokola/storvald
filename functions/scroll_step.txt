@@ -1,4 +1,4 @@
-# `scroll_step` at commit 96bb52b6b01572c2ec886ec951647a4a38753fd6: instructions by function, 3347730 in all.
+# `scroll_step` at commit dde35db7ddf8c96b4ccda9a1d303610c69bbe803: instructions by function, 3347674 in all.
 # A function's own code only: what it calls is counted at the called function.
 662840 gogo_ui::draw::walk'2
 636741 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -7,7 +7,7 @@
 383587 <gogo_ui::runtime::Resolved>::prop_by_id
 97152 <gogo_ui::runtime::Resolved>::written_from
 77768 <gogo_ui::layout::LookCopy>::diff
-63437 __memcpy_avx_unaligned_erms
+63531 __memcpy_avx_unaligned_erms
 52910 gogo_ui::runtime::deref
 42482 gogo_ui::runtime::resolve_into
 39626 gogo_ui::draw::clips
@@ -40,15 +40,15 @@
 3305 gogo_ui::layout::follow_table::<[f32; 2]>
 3216 <gogo_ui::runtime::Resolved>::ident_by_id
 2629 <gogo_ui::runtime::Resolved>::font_size
-2174 __memcmp_avx2_movbe
+2186 __memcmp_avx2_movbe
 1608 <(gogo_ui::page::NodeId, gogo_ui::page::Prop) as core::slice::cmp::SlicePartialEq<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>>::equal_same_length
 1605 gogo_ui::draw::walk
 1413 gogo_ui::runtime::settle_seats
 1412 core::slice::sort::unstable::ipnsort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 1080 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::StrId, <gogo_ui::page::StrId as core::cmp::PartialOrd>::lt>'2
 650 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::StrId, <gogo_ui::page::StrId as core::cmp::PartialOrd>::lt>
-507 <gogo_ui::input::Input>::touch
 438 <gogo_ui::layout::LayoutCache>::patch
+267 <gogo_ui::input::Input>::touch_press
 258 <gogo_ui::runtime::Runtime>::tick
 216 <gogo_ui::draw::DrawCache>::emit
 184 <turbodot::pages::PageUi>::frame
@@ -67,6 +67,7 @@
 86 __memset_avx2_unaligned_erms
 84 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 83 gogo_ui::runtime::compose_anim
+78 <gogo_ui::input::Input>::touch
 75 gogo_ui::layout::scroll_axes_of
 74 <gogo_ui::draw::DrawCache>::run
 74 gogo_ui::runtime::compose_anim::{closure#0}
