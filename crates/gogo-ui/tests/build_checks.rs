@@ -197,7 +197,7 @@ fn a_number_word_given_a_value_that_is_no_number_is_refused() {
 #[test]
 fn emit_names_what_it_raises() {
     refused("View v { Button b text=\"x\", on:activate=emit() }", "G0052", "`emit(saved)`");
-    builds("View v { Button b text=\"x\", on:activate=emit(saved) }");
+    builds("widget W {\n    signal saved\n    Button b text=\"x\", on:activate=emit(saved)\n}\nView v { W w on:saved=Saved }");
 }
 
 #[test]

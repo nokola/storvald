@@ -6665,15 +6665,22 @@ impl<'a> Compiler<'a> {
                 // `choice { Radio … }` has no node of its own: its children
                 // parent flat here, and every Radio inside (however deep
                 // through Rows/Columns) joins ONE group — the group is what
-                // reports the pick, to `on:change=` or a handler named
-                // after the choice.
+                // reports the pick, to `on:change=` or, on a page, a
+                // handler named after the choice. Inside a widget its
+                // `on:change=` is read as a node's word there is (an
+                // `emit`, or a handler of the widget's code), and with none
+                // the pick goes nowhere.
                 AstItem::Node(c) if c.type_word == "choice" => {
                     let start: Option<String> = c.props.iter().find(|p| p.key == "value").and_then(|p| p.value.as_ident().map(str::to_string));
                     let mut action: Option<Action> = None;
+                    let mut has_line: bool = false;
                     for p in &c.props {
                         match p.key.as_str() {
                             "value" => {}
-                            "on:change" => action = self.handler("change", p).map(|h| h.action),
+                            "on:change" => {
+                                has_line = true;
+                                action = self.on_word("change", p, Kind::Radio, EventCarries::Other).map(|h| h.action);
+                            }
                             "on:changed" => self.error("G0070", p.line, "`on:changed` is spelled `on:change` — changed means CHANGED: one report per genuine transition"),
                             other => self.error("G0070", p.line, format!("`{other}` does not belong on a choice line — `choice <name> value=<radioName> on:change=… {{ … }}`; looks and sizes go on the Radios")),
                         }
@@ -6682,7 +6689,13 @@ impl<'a> Compiler<'a> {
                         Some(n) => self.intern(n),
                         None => NO_STR,
                     };
-                    if action.is_none() && name != NO_STR {
+                    if let Some(level) = self.wirings.last() {
+                        if !has_line {
+                            let widget: String = level.widget.clone();
+                            let shown: String = c.name.clone().map_or("a choice".to_string(), |n| format!("`choice {n}`"));
+                            self.warning("G5009", c.line, format!("{shown} in widget `{widget}` sends nothing: it has no `on:change=` line — raise a signal of the widget (`on:change=emit(<signal>)`), or in a widget with code name its handler (`on:change=<Name>`)"));
+                        }
+                    } else if action.is_none() && name != NO_STR && !has_line {
                         action = Some(Action::Named(name));
                     }
                     let index = self.page.choices.len() as u32;
@@ -7198,7 +7211,7 @@ impl<'a> Compiler<'a> {
     /// own words: a word that passes is followed from every node that
     /// raises the signal (`emit_in_widget`, `code_signal_wire`).
     fn wire_fits_level(&mut self, signal: &str, p: &AstProp, def: &WidgetDef) -> bool {
-        let Some(level) = self.wirings.last().cloned() else { return true };
+        let Some(level) = self.wirings.last().cloned() else { return !self.refuses_emit_on_a_page(signal, p) };
         match &p.value {
             AstValue::Ident { word, .. } if !level.has_code => {
                 self.error("G5008", p.line, format!("`on:{signal}={word}` in widget `{}`, which has no `code` line: a widget's file names no handler of the page — raise one of its signals (`on:{signal}=emit(<signal>)`); the line that places `{}` names the page's handler", level.widget, level.widget));
@@ -7670,6 +7683,26 @@ impl<'a> Compiler<'a> {
         Some(OnHandler { event: event_id, action, value: HandlerValue::NoValue })
     }
 
+    /// Whether `p`, an `on:<word>=` line written on a page (no widget
+    /// around it), is `emit(<name>)`, which is refused there (G5014).
+    ///
+    /// Needed so one thing has one spelling: `emit` raises a signal of the
+    /// widget a node is in, and on a page `on:activate=emit(Save)` would
+    /// build what `on:activate=Save` builds. A malformed `emit` is left to
+    /// `handler`, which says what is wrong with it.
+    fn refuses_emit_on_a_page(&mut self, word: &str, p: &AstProp) -> bool {
+        // A hook takes `play(…)` only, and G0084 says so.
+        if PLACEMENT_HOOKS.contains(&word) {
+            return false;
+        }
+        let AstValue::Call { name, args } = &p.value else { return false };
+        let Some(target) = args.first().and_then(AstValue::as_ident).filter(|_| name == "emit" && args.len() == 1) else { return false };
+        let outer: u16 = self.enter_origin(p.origin);
+        self.error("G5014", p.line, format!("`on:{word}=emit({target})` on a page: `emit` raises a signal of the widget a node is in, and a page has none — write the handler's name: `on:{word}={target}`"));
+        self.origin = outer;
+        true
+    }
+
     /// One `on:<event>=` word written in a file, on a node of kind `kind`
     /// (`carries`: what the node's event gives, `EventCarries`), as the
     /// node's handler, at the level the word is written on.
@@ -7682,7 +7715,12 @@ impl<'a> Compiler<'a> {
     /// Returns `None` for a refused word, and for `emit` of a signal the
     /// placement does not wire: that event goes nowhere.
     fn on_word(&mut self, event: &str, p: &AstProp, kind: Kind, carries: EventCarries) -> Option<OnHandler> {
-        let Some(level) = self.wirings.last() else { return self.handler(event, p) };
+        let Some(level) = self.wirings.last() else {
+            if self.refuses_emit_on_a_page(event, p) {
+                return None;
+            }
+            return self.handler(event, p);
+        };
         match &p.value {
             AstValue::Call { name, args } if name == "emit" => {
                 let Some(signal) = args.first().and_then(AstValue::as_ident).map(str::to_string) else { return self.handler(event, p) };

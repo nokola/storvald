@@ -203,8 +203,12 @@ fn page_handlers(page: &Page, code: &WidgetCode<'_>) -> Result<Vec<HandlerVarian
             }
         }
     }
-    // A named `choice` reports its pick to a handler of its own name.
-    for c in &page.choices {
+    // A named `choice` reports its pick to a handler of its own name; one
+    // inside a widget with code reports to that widget's code.
+    for (index, c) in page.choices.iter().enumerate() {
+        if choice_radio(page, index).is_some_and(|radio| inside[radio.index()]) {
+            continue;
+        }
         if let Some(Action::Named(id) | Action::Emit(id)) = c.action {
             add_variant(&mut list, HandlerVariant { name: page.str(id).to_string(), ty: None, from_event: true, in_row: false }, "the page")?;
         }
@@ -1497,7 +1501,21 @@ fn widget_handlers(page: &Page, root: NodeId, slots: &[CodeSlot], code: &WidgetC
             }
         }
     }
+    // A choice of this widget's own body names a handler of its code.
+    for (index, c) in page.choices.iter().enumerate() {
+        let Some(radio) = choice_radio(page, index) else { continue };
+        let is_own: bool = page.is_under(radio, root) && !inner_roots.iter().any(|inner| page.is_under(radio, *inner));
+        if let (true, Some(Action::Named(id))) = (is_own, c.action) {
+            add_variant(&mut list, HandlerVariant { name: page.str(id).to_string(), ty: None, from_event: true, in_row: false }, &level)?;
+        }
+    }
     Ok(list)
+}
+
+/// A Radio of the `choice` group at `index` in `Page::choices`, the
+/// group's place in the page: a group has no node of its own.
+fn choice_radio(page: &Page, index: usize) -> Option<NodeId> {
+    page.nodes.iter().position(|n| n.choice == index as u32).map(NodeId::from_index)
 }
 
 /// The Rust source of one widget's signal enum: `<Widget>Signal`, from

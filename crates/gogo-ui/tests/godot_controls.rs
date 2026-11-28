@@ -745,17 +745,16 @@ fn wiring_unknown_event_is_refused() {
 }
 
 /// `_wiring_tests` 4757-4781 (`wire.emit-ok`, `wire.emit-relays`,
-/// `wire.emit-widget`, `wire.emit-args-dropped`): `on:<event>=emit(Name)`
-/// is a pure relay — a Button tap, a widget instance's tap (its button
-/// raises the widget's signal, and the placement wires it to
-/// `emit(relayed)`) and a Slider `change` all report `Emit(relayed)`; the
-/// emit carries the name alone, so the Slider's value never reaches the
-/// host signal.
+/// `wire.emit-widget`, `wire.emit-args-dropped`): one handler named from
+/// three places — a Button tap, a widget instance's tap (its button
+/// raises the widget's signal, and the placement wires it to `relayed`)
+/// and a Slider `change` all report `Named(relayed)`. The addon wrote
+/// `emit(relayed)`; on a page that is refused now (G5014).
 #[test]
-fn wiring_emit_relays_from_button_widget_and_slider() {
-    let mut fx = Fx::new("widget RelayRow $label=\"\" {\n    signal tapped\n    Button text=$label, on:activate=emit(tapped)\n}\nView v { Column c {\n    Button direct text=\"d\", on:activate=emit(relayed)\n    RelayRow row label=\"r\", on:tapped=emit(relayed)\n    Slider amount min=0, max=10, on:change=emit(relayed)\n} }");
+fn one_handler_from_a_button_a_widget_and_a_slider() {
+    let mut fx = Fx::new("widget RelayRow $label=\"\" {\n    signal tapped\n    Button text=$label, on:activate=emit(tapped)\n}\nView v { Column c {\n    Button direct text=\"d\", on:activate=relayed\n    RelayRow row label=\"r\", on:tapped=relayed\n    Slider amount min=0, max=10, on:change=relayed\n} }");
     let relayed = fx.page.intern("relayed");
-    let is_relay = |e: &Event| e.action == Some(Action::Emit(relayed));
+    let is_relay = |e: &Event| e.action == Some(Action::Named(relayed));
     let d = fx.rect("direct");
     let ev = fx.tap(d.x + 5.0, d.y + 5.0, 0.0);
     assert_eq!(ev.iter().filter(|e| is_relay(e)).count(), 1, "{ev:?}");
@@ -769,18 +768,19 @@ fn wiring_emit_relays_from_button_widget_and_slider() {
     let ev = fx.touch(Phase::Up, a.x + a.w / 2.0, a.y + a.h / 2.0, 2.2);
     let change = ev.iter().find(|e| matches!(e.kind, EventKind::Change(_))).unwrap_or_else(|| panic!("{ev:?}"));
     assert!(is_relay(change), "{change:?}");
-    assert!(matches!(change.action, Some(Action::Emit(_))), "the emit names the signal and nothing else: {change:?}");
+    assert!(matches!(change.action, Some(Action::Named(_))), "the handler is named and nothing else: {change:?}");
 }
 
 /// `_wiring_tests` 4782-4783 (`wire.emit-missing-signal`): Godot refuses
 /// `emit(relayd)` when the host has no such signal, with a suggestion.
-/// FLIP: names become code (gogo-design.md §7) — `Emit` names join the
-/// generated `Handler` enum and the host's `match` catches the typo.
+/// FLIP: names become code (gogo-design.md §7) — a handler's name joins
+/// the generated `Handler` enum and the host's `match` catches the typo.
+/// (On a page the name is written bare: `emit` there is G5014.)
 #[test]
-fn wiring_unknown_emit_name_is_the_hosts_rustc_error() {
-    let c = build("View v { Button b on:activate=emit(relayd) }");
+fn an_unknown_handler_name_is_the_hosts_rustc_error() {
+    let c = build("View v { Button b on:activate=relayd }");
     assert!(!gogo_ui::has_errors(&c.diags), "{:#?}", c.diags);
-    assert!(matches!(c.page.handlers[0].action, Action::Emit(id) if c.page.str(id) == "relayd"));
+    assert!(matches!(c.page.handlers[0].action, Action::Named(id) if c.page.str(id) == "relayd"));
 }
 
 /// `_wiring_tests` 4784-4785 (`wire.emit-form`): `emit(relayed, 2)` is

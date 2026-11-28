@@ -203,10 +203,11 @@ pub const REGISTRY: &[(&str, &str)] = &[
     ("G5006", "`control` is gone — a widget takes input by its own lines"),
     ("G5007", "`emit(<signal>)` in a widget: a signal it does not declare, or a value the event does not carry"),
     ("G5008", "a handler name in a widget with no `code` line"),
-    ("G5009", "a button, check, slider or text box in a widget that sends nothing (warning)"),
+    ("G5009", "a button, check, slider, text box or choice in a widget that sends nothing (warning)"),
     ("G5010", "the `signals` word is gone"),
     ("G5011", "the `code` line's rules — one per widget, the struct's full path"),
     ("G5012", "a `signal` line's types — one type each, a type not Rust's own by its full path"),
+    ("G5014", "`emit` on a page — a page has no widget to raise a signal of; write the handler's name"),
     ("G5105", "an automatic slot in a host that measures children — driven layout must stay relayout-local"),
     ("G5106", "an `automatic=position` slot takes its width from its content"),
     ("G5107", "`automatic=` driver coupling"),
@@ -268,5 +269,7 @@ pub const SHARED_WITH_ADDON: &[&str] = &[
 /// parser knows one flag, `signals`, and reads any other bare word as a
 /// name or reports it as G0046. G7013 ("a code-drawn control — an empty
 /// box") went with code controls: a box the program's code draws is a
-/// `Surface`.
-pub const RETIRED: &[&str] = &["G0010", "G0042", "G0043", "G0053", "G0080", "G1007", "G1008", "G1012", "G5104", "G7013"];
+/// `Surface`. G5013 ("a `$value` that nothing moves") lived only while
+/// the widget redesign was being built (2026-11-28) and is cited in its
+/// notes with that meaning.
+pub const RETIRED: &[&str] = &["G0010", "G0042", "G0043", "G0053", "G0080", "G1007", "G1008", "G1012", "G5013", "G5104", "G7013"];

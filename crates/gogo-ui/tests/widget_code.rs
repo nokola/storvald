@@ -194,10 +194,10 @@ const STEPPER: &str = "widget Stepper {
 /// and nothing routes while the page runs. An unwired signal goes nowhere.
 #[test]
 fn emit_in_a_widget_with_no_code_becomes_the_handler_its_placement_names() {
-    let c = compiled(&format!("{STEPPER}View page {{\n    Column {{\n        Stepper count on:changed=CountChanged\n        Stepper size on:changed=emit(SizeChanged)\n        Stepper idle\n    }}\n}}\n"));
+    let c = compiled(&format!("{STEPPER}View page {{\n    Column {{\n        Stepper count on:changed=CountChanged\n        Stepper size on:changed=SizeChanged\n        Stepper idle\n    }}\n}}\n"));
     assert_eq!(handlers_on(&c.page, "count/minus"), ["activate=CountChanged"]);
     assert_eq!(handlers_on(&c.page, "count/plus"), ["activate=CountChanged"]);
-    assert_eq!(handlers_on(&c.page, "size/plus"), ["activate=emit(SizeChanged)"], "on a page, `emit(X)` names the page's handler, as `X` does");
+    assert_eq!(handlers_on(&c.page, "size/plus"), ["activate=SizeChanged"]);
     assert_eq!(handlers_on(&c.page, "idle/plus"), [""; 0], "an unwired signal goes nowhere");
     assert_eq!(handlers_on(&c.page, "count"), [""; 0], "the instance's root keeps no wiring");
     let mut names: Vec<String> = handler_names(&c.page);
@@ -306,6 +306,53 @@ fn a_button_that_sends_nothing_is_a_warning() {
     let mut names: Vec<String> = handler_names(&c.page);
     names.sort();
     assert_eq!(names, ["Kept", "save"]);
+}
+
+/// `emit` on a page is refused at its own line (G5014): on a node, on a
+/// placement's wiring and on a `choice`. It raises a signal of the
+/// widget a node is in, and a page has none, so it would be a second
+/// spelling of the handler's name; the name itself builds.
+#[test]
+fn emit_on_a_page_is_refused() {
+    let source = "widget Toolbar {\n    signal saved\n    Button save text=\"Save\", on:activate=emit(saved)\n}\nView page {\n    Column {\n        Button ok text=\"OK\", on:activate=emit(Confirmed)\n        Toolbar tools on:saved=emit(Saved)\n        choice mode on:change=emit(ModePicked) {\n            Radio a text=\"A\"\n            Radio b text=\"B\"\n        }\n    }\n}\n";
+    let mut errors: Vec<(String, u32, String)> = errors_with(source, &[]).into_iter().map(|d| (d.code, d.line, d.message)).collect();
+    errors.sort_by_key(|e| e.1);
+    let refused = |line: u32, word: &str, name: &str| ("G5014".to_string(), line, format!("`on:{word}=emit({name})` on a page: `emit` raises a signal of the widget a node is in, and a page has none — write the handler's name: `on:{word}={name}`"));
+    assert_eq!(errors, [refused(7, "activate", "Confirmed"), refused(8, "saved", "Saved"), refused(9, "change", "ModePicked")]);
+    let fixed: Compiled = compiled(&source.replace("emit(Confirmed)", "Confirmed").replace("emit(Saved)", "Saved").replace("emit(ModePicked)", "ModePicked"));
+    let mut names: Vec<String> = handler_names(&fixed.page);
+    names.sort();
+    assert_eq!(names, ["Confirmed", "ModePicked", "Saved", "a", "b"], "the Radios of a page report under their names too");
+}
+
+/// A `choice` inside a widget is heard through its own `on:change=`
+/// line, as a node there is: in a widget with no code it raises a signal
+/// (`emit`) its placement wires to the page's handler; in a widget with
+/// code it names a handler of that code, and the page gets none; with no
+/// line the pick goes nowhere and the build warns (G5009).
+///
+/// Needed because a choice has no node of its own: its line was read as
+/// a page's, so a choice inside a widget named a page handler after the
+/// choice, and one in a widget with code never reached its code.
+#[test]
+fn a_choice_inside_a_widget_is_heard_through_its_own_line() {
+    let modes = |lines: &str, choice_line: &str| format!("widget Modes {{\n{lines}    Column {{\n        choice mode{choice_line} {{\n            Radio a text=\"A\"\n            Radio b text=\"B\"\n        }}\n    }}\n}}\nView page {{ Modes modes on:mode_picked=ModePicked }}\n");
+    let plain: Compiled = compiled(&modes("    signal mode_picked\n", " on:change=emit(mode_picked)"));
+    assert_eq!(handler_names(&plain.page), ["ModePicked"]);
+
+    let coded: Compiled = compiled(&modes("    code crate::Modes\n    signal mode_picked\n", " on:change=Pick"));
+    let code: String = widget_code(&coded);
+    let at: usize = code.find("pub enum ModesHandler").unwrap_or_else(|| panic!("{code}"));
+    let body: &str = &code[at..at + code[at..].find('}').unwrap()];
+    assert!(body.contains("Pick"), "the pick is a handler of the widget's code: {code}");
+    let page: String = page_code(&coded);
+    assert!(page.contains("    pub enum Handler {\n        ModePicked,\n    }"), "the page gets the widget's signal alone: {page}");
+
+    let silent: Compiled = compile("widget Modes {\n    Column {\n        choice mode {\n            Radio a text=\"A\"\n            Radio b text=\"B\"\n        }\n    }\n}\nView page { Modes modes }\n", &|_| None);
+    assert!(!has_errors(&silent.diags), "{:#?}", silent.diags);
+    let warnings: Vec<(&str, u32, &str)> = silent.diags.iter().filter(|d| d.severity == Severity::Warning).map(|d| (d.code.as_str(), d.line, d.message.as_str())).collect();
+    assert_eq!(warnings, [("G5009", 3, "`choice mode` in widget `Modes` sends nothing: it has no `on:change=` line — raise a signal of the widget (`on:change=emit(<signal>)`), or in a widget with code name its handler (`on:change=<Name>`)")]);
+    assert!(handler_names(&silent.page).is_empty(), "the choice's name is no handler of the page: {:?}", handler_names(&silent.page));
 }
 
 // ----- a widget with code ------------------------------------------------

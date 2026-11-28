@@ -1379,6 +1379,11 @@ the word is gone.
   slots as restylable parts and `slot.` anim lanes, the default feel,
   `for=` styles — needs a widget that takes input or declares `$value`;
   keys, focus and states need their own lines.
+- **`emit` on a page is refused** (G5014, user call: "Refuse emit on a
+  page"): it would be a second spelling of the handler's name. A
+  `choice` inside a widget is heard only through its own `on:change=`
+  line, as a node there is (it used to name a page handler after the
+  choice).
 - **Cost while the page runs:** none for a widget with no code. The build
   follows every link and puts the page's handler on the node that raises
   the signal. A widget with code keeps the signal (`Action::Emit`); its

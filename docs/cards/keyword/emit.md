@@ -28,4 +28,4 @@ line, a node's `emit` goes straight out to the placement, past the code;
 the code's handlers are the lines that name one (`on:activate=StepUp`).
 
 On a page there is no widget around a node: write the handler's name,
-`on:activate=Save`.
+`on:activate=Save`. `emit` there is refused (G5014).

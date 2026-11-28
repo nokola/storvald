@@ -165,15 +165,16 @@ fn gap_inside_choice_spaces_like_any_stack_child() {
     assert_eq!(kids, vec![Kind::Radio, Kind::Gap, Kind::Radio], "{kids:?}");
 }
 
-/// `_choice_tests` 13554-13569 (emit-ok, emit-arg): `on:change=emit(picked)`
-/// on the choice line relays the tapped radio's NAME.
+/// `_choice_tests` 13554-13569 (emit-ok, emit-arg): `on:change=picked`
+/// on the choice line relays the tapped radio's NAME (the addon wrote
+/// `emit(picked)`; on a page that is refused now, G5014).
 #[test]
 fn choice_on_change_relays_the_radio_name() {
-    let mut fx = Fx::new("View v {\n Column {\n  choice value=b, on:change=emit(picked) {\n   Radio a text=\"A\"\n   Radio b text=\"B\"\n  }\n }\n}\n");
+    let mut fx = Fx::new("View v {\n Column {\n  choice value=b, on:change=picked {\n   Radio a text=\"A\"\n   Radio b text=\"B\"\n  }\n }\n}\n");
     let ev = fx.tap("a", 0.0);
     let reports = changes(&fx.page, &ev);
     assert_eq!(reports.len(), 1, "{ev:?}");
-    assert!(matches!(reports[0].0, Some(Action::Emit(id)) if fx.page.str(id) == "picked"), "{ev:?}");
+    assert!(matches!(reports[0].0, Some(Action::Named(id)) if fx.page.str(id) == "picked"), "{ev:?}");
     assert_eq!(reports[0].1, "a");
 }
 

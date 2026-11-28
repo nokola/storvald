@@ -428,7 +428,8 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
   `edit`, `show`, `hide`, `uncover`, `pointer`, `hover`, `wheel` (see Input
   vocabulary); any
   other word after `on:` is refused (G0049). Also takes `play(animName)`,
-  `go(name)`, `toggle(name)`, and inside a widget `emit(<signal>)`;
+  `go(name)`, `toggle(name)`, and inside a widget `emit(<signal>)` (on
+  a page `emit` is refused, G5014: write the handler's name);
   `on:show`/`on:hide` are the visibility pair and `on:uncover` is the hook
   a host plays, and the three take `play(animName)` only (G0084; see
   Animations). On the line that places a widget, `on:<signal>=` wires one
@@ -1822,7 +1823,8 @@ to the goals rather than to muscle memory from WPF or an engine (`Label`,
   the selection visual, and `text=` errors (letters live in the body's
   Labels). `value=` pre-presses by name; a named choice reports its pick
   as a `Change` event naming the choice (`on:change=` names another
-  handler) — and changed means CHANGED: one report per genuine
+  handler; inside a widget only its `on:change=` line is heard, as a
+  node's there) — and changed means CHANGED: one report per genuine
   transition (re-tap of the current pick repairs, never re-reports).
   Radios need names (the name IS the reported value);
   duplicates

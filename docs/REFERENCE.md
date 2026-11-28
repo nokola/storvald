@@ -2101,7 +2101,9 @@ choice size value=medium {
 - **Wiring**: a named choice reports its pick as a `Change` event whose
   value is the picked Radio's name; the handler it names is the choice's
   own name (`paintMode`), or the one written with `on:change=<handler>`.
-  Items refuse
+  Inside a widget a choice is heard only through its `on:change=` line,
+  as a node there is: `emit(<signal>)`, or in a widget with code a
+  handler of that code (G5009 warns of a choice with none). Items refuse
   `on:change` (the value is "which one" and lives on the group; rows
   expose `when selected`).
 - **changed means CHANGED** (D142): one report per genuine transition, both
@@ -3177,8 +3179,9 @@ What `on:` takes:
   of one that sends nothing).
 - **`emit(<signal>)`**, inside a widget: raises one of the widget's
   signals, which the line that places the widget wires (Widgets §
-  Signals). On a page, several nodes name one handler by writing it on
-  each (`on:activate=Back` on two buttons).
+  Signals). On a page it is refused (G5014): write the handler's name,
+  and several nodes name one handler by writing it on each
+  (`on:activate=Back` on two buttons).
 - **A signal, on a widget's placement**: `on:<signal>=` wires one of the
   widget's signals, to the page's handler
   (`Fader volume on:value_changed=VolumeChanged`) or, inside another

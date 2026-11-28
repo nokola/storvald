@@ -3933,7 +3933,7 @@ mod tests {
     /// `on:change`, and a re-tap of the pick reports nothing.
     #[test]
     fn choice_scope_handler_and_retap() {
-        let mut fx = Fx::new("View v { Column c { choice mode value=a, on:change=emit(ModePicked) { Row r { Radio a width=40, height=40; Radio b width=40, height=40 }; Radio d width=40, height=40 } } }");
+        let mut fx = Fx::new("View v { Column c { choice mode value=a, on:change=ModePicked { Row r { Radio a width=40, height=40; Radio b width=40, height=40 }; Radio d width=40, height=40 } } }");
         let a = fx.page.find("a").unwrap();
         let b = fx.page.find("b").unwrap();
         let d = fx.page.find("d").unwrap();
@@ -3945,7 +3945,7 @@ mod tests {
         let ev = fx.touch(Phase::Up, rd.x + 5.0, rd.y + 5.0, 0.1);
         assert!(fx.rt.has(d, SELECTED) && !fx.rt.has(a, SELECTED), "the cousin in the Row cleared");
         let change = ev.iter().find(|e| matches!(e.kind, EventKind::Change(_))).expect("reports");
-        assert!(matches!(change.action, Some(Action::Emit(id)) if fx.page.str(id) == "ModePicked"));
+        assert!(matches!(change.action, Some(Action::Named(id)) if fx.page.str(id) == "ModePicked"));
         assert!(matches!(change.kind, EventKind::Change(Value::VIdent(id)) if fx.page.str(id) == "d"));
         // Re-tap: still pressed, no report.
         fx.touch(Phase::Down, rd.x + 5.0, rd.y + 5.0, 1.0);

@@ -46,7 +46,7 @@ View whatsNewRoot visibility=gone, on:show=play(pageIn), on:hide=play(pageOut) {
                         text="Let me know what works or doesn't - thank you!\nI read all reviews from the last 3 years."
                     gap 20
                     Button okButton .WhatsNewOkLook width=130, height=60, halign=center,
-                            on:activate=emit(OkPressed) {
+                            on:activate=OkPressed {
                         theme font=$fontFamilyNormal
                         Panel face margin=8, background=#00000000,
                                 border_color=#FFFFFFFF, border_thickness=1.5 {

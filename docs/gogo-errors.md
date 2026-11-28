@@ -1540,10 +1540,11 @@ widget Toolbar {
 View page { Toolbar tools on:saved=Save }
 ```
 
-## G5009 — a button, check, slider or text box in a widget that sends nothing (warning)
+## G5009 — a button, check, slider, text box or choice in a widget that sends nothing (warning)
 
 A Button, Check, Toggle, Slider or Input inside a widget with no `on:`
-line answers the finger and tells no one: the tap goes nowhere. On a
+line answers the finger and tells no one: the tap goes nowhere. So does
+a `choice` with no `on:change=` line: its pick goes nowhere. On a
 page, such a node reports under its own name. Inside a widget it does
 not, because the page that places the widget does not know the nodes
 inside it.
@@ -1671,6 +1672,31 @@ widget SizePicker {
     Row { Button grow text="+", on:activate=Grow }
 }
 View page { SizePicker size on:size_changed=SizeChanged }
+```
+
+## G5014 — `emit` on a page
+
+`emit(<signal>)` raises a signal of the widget a node is in. A page has
+no widget around its nodes, so on a page `on:activate=emit(Save)` would
+only be a second spelling of `on:activate=Save`. The build refuses it
+and names the spelling to write. The same holds on a `choice` line and
+on the line that places a widget on a page:
+`Toolbar tools on:saved=Save`.
+
+Wrong:
+
+```kdl error=G5014
+View page {
+    Button ok text="OK", on:activate=emit(Confirmed)
+}
+```
+
+Fix:
+
+```kdl
+View page {
+    Button ok text="OK", on:activate=Confirmed
+}
 ```
 
 ## G5105 — an automatic slot in a host that measures children
