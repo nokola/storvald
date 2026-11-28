@@ -75,16 +75,6 @@ mod tests {
         program.page::<CounterPage>().expect("the counter page is on screen").heard.clone()
     }
 
-    /// A tap's event on `node`, with the action its `on:activate` line
-    /// gives (`StepUp`), as the input makes it.
-    fn tap_event(program: &Program<()>, node: NodeId) -> Event {
-        let page = &program.ui().page;
-        let handlers = page.nodes[node.index()].handlers;
-        let action = page.handlers[handlers.0 as usize..(handlers.0 + handlers.1) as usize].iter().find(|h| page.str(h.event) == "activate").map(|h| h.action);
-        assert!(action.is_some(), "the button names a handler of its widget's code");
-        Event { node, kind: EventKind::Activate, action }
-    }
-
     /// The text a label shows.
     fn text(program: &Program<()>, node: NodeId) -> String {
         let ui = program.ui();
@@ -275,12 +265,13 @@ mod tests {
             let ui = program.ui_mut();
             widgets.load(&mut ui.page, &mut ui.runtime);
         }
-        let plus: Event = tap_event(&program, PAGE.size.width_stepper.plus);
-        let minus: Event = tap_event(&program, PAGE.size.width_stepper.minus);
+        let page = &program.ui().page;
+        let plus: Event = Event::on(page, PAGE.size.width_stepper.plus, EventKind::Activate);
+        let minus: Event = Event::on(page, PAGE.size.width_stepper.minus, EventKind::Activate);
         // And a Stepper in a row.
         let row: NodeId = program.ui().rows(PAGE.lines)[1];
-        let row_plus: Event = tap_event(&program, counter_page::LinesSlot::at(row).amount.plus);
-        let row_minus: Event = tap_event(&program, counter_page::LinesSlot::at(row).amount.minus);
+        let row_plus: Event = Event::on(page, counter_page::LinesSlot::at(row).amount.plus, EventKind::Activate);
+        let row_minus: Event = Event::on(page, counter_page::LinesSlot::at(row).amount.minus, EventKind::Activate);
         let mut signals: u32 = 0;
         let mut step_and_frame = |program: &mut Program<()>, signals: &mut u32| {
             for event in [&plus, &minus, &row_plus, &row_minus] {

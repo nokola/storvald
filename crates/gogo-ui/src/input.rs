@@ -374,6 +374,33 @@ pub struct Event {
     pub action: Option<Action>,
 }
 
+impl Event {
+    /// The event `kind` on `node`, with the action the file wires to it,
+    /// as the input makes it: the node's `on:` line for that event (a List
+    /// row with none takes its List's), a Radio's `change` its choice's.
+    ///
+    /// Needed by code that makes an event itself (a test that taps a node,
+    /// a host that hands one on): a widget's routing reads the action off
+    /// the event, so an event made with no action raises none of the
+    /// widget's signals and reaches none of its code's handlers.
+    pub fn on(page: &Page, node: NodeId, kind: EventKind) -> Event {
+        let choice: u32 = page.nodes[node].choice;
+        let action: Option<Action> = match kind {
+            EventKind::Change(_) if choice != NO_CHOICE => page.choices[choice as usize].action,
+            EventKind::Change(_) => event_action(page, node, "change"),
+            EventKind::Press => event_action(page, node, "press"),
+            EventKind::Release => event_action(page, node, "release"),
+            EventKind::Activate => event_action(page, node, "activate"),
+            EventKind::Edit(_) => event_action(page, node, "edit"),
+            EventKind::Pointer(..) => event_action(page, node, "pointer").or_else(|| event_action(page, node, "pointer_multi")),
+            EventKind::Hover(..) => event_action(page, node, "hover"),
+            EventKind::Wheel { .. } => event_action(page, node, "wheel"),
+            EventKind::Key { .. } => event_action(page, node, "key"),
+        };
+        Event { node, kind, action }
+    }
+}
+
 /// Events one input call caused, in order (`Input::touch`, `key`,
 /// `wheel` and the rest return one).
 ///

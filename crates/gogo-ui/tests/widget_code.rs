@@ -8,6 +8,8 @@
 
 use gogo_ui::emit::{WidgetCode, emit_rust_with, emit_widget_code, handler_names};
 use gogo_ui::page::{Action, HandlerValue};
+use gogo_ui::input::{Event, EventKind};
+use gogo_ui::page::Value;
 use gogo_ui::{Compiled, Diagnostic, Page, Severity, compile, has_errors};
 
 /// `source` compiled with no `uses` files, checked free of errors.
@@ -323,6 +325,34 @@ fn emit_on_a_page_is_refused() {
     let mut names: Vec<String> = handler_names(&fixed.page);
     names.sort();
     assert_eq!(names, ["Confirmed", "ModePicked", "Saved", "a", "b"], "the Radios of a page report under their names too");
+}
+
+/// An event made in code (`Event::on`) carries the action the input
+/// would give it: a page node's own line, a choice's line on its Radio's
+/// change, the page's handler on a node inside a widget with no code
+/// (its placement's wiring), and a handler of a widget's code.
+///
+/// Needed because a widget's routing reads the action off the event: a
+/// test or a host that made an event with no action lost the widget's
+/// signals.
+#[test]
+fn an_event_made_in_code_carries_the_action_the_input_gives() {
+    let c: Compiled = compiled(&format!("{CODE_STEPPER}widget Toolbar {{\n    signal saved\n    Button save text=\"Save\", on:activate=emit(saved)\n}}\nView page {{\n    Column {{\n        Button ok text=\"OK\", on:activate=Confirmed\n        Button plain text=\"P\"\n        Toolbar tools on:saved=Saved\n        Stepper count on:changed=CountChanged\n        choice mode on:change=ModePicked {{\n            Radio a text=\"A\"\n            Radio b text=\"B\"\n        }}\n    }}\n}}\n"));
+    let page: &Page = &c.page;
+    let action = |name: &str, kind: EventKind| -> Option<String> {
+        Event::on(page, page.find(name).unwrap_or_else(|| panic!("no node `{name}`")), kind).action.map(|a| match a {
+            Action::Named(id) => page.str(id).to_string(),
+            Action::Emit(id) => format!("emit({})", page.str(id)),
+            other => format!("{other:?}"),
+        })
+    };
+    assert_eq!(action("ok", EventKind::Activate).as_deref(), Some("Confirmed"));
+    assert_eq!(action("ok", EventKind::Press), None, "the node writes no `on:press`");
+    assert_eq!(action("plain", EventKind::Activate), None, "a named node with no line: its name is the handler");
+    assert_eq!(action("tools", EventKind::Activate).as_deref(), Some("Saved"), "the page's handler, put on the button (the body's root) by the placement");
+    assert_eq!(action("count/plus", EventKind::Activate).as_deref(), Some("StepUp"), "a handler of the widget's code");
+    let b: gogo_ui::NodeId = page.find("b").unwrap();
+    assert_eq!(action("b", EventKind::Change(Value::VIdent(page.nodes[b.index()].name))).as_deref(), Some("ModePicked"), "a Radio's change: its choice's line");
 }
 
 /// A `choice` inside a widget is heard through its own `on:change=`
