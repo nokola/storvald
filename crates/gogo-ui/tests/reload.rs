@@ -418,6 +418,26 @@ fn a_swap_refuses_a_signal_wired_another_way() {
     }
 }
 
+/// A signal wired to an action takes another action at a swap: the
+/// routing reads the action from the page when the code raises the
+/// signal. An action in a handler's place is refused: the routing the
+/// build wrote hands that signal to the handler.
+#[test]
+fn a_swap_takes_another_action_for_a_signal_and_no_action_for_a_handler() {
+    let with_handler: String = STEPPER_PAGE.replace("View page {", "arrangement wide\nanim flash { count.opacity from=0.5, to=1, duration=0.1 }\nView page {");
+    let with_action: String = with_handler.replace("on:changed=CountChanged", "on:changed=go(wide)");
+    let kit: Kit = reload_kit::build(&[("page.gogo", with_action.as_str())], &[], &[]);
+    let built: Page = kit.page("page.gogo");
+    for other in ["toggle(wide)", "play(flash)"] {
+        kit.save("page.gogo", &with_action.replace("go(wide)", other));
+        assert_eq!(gogo_ui::reload::same_handlers(&built, &kit.recompile("page.gogo").unwrap()), Ok(()), "`{other}` for `go(wide)`");
+    }
+    let kit: Kit = reload_kit::build(&[("page.gogo", with_handler.as_str())], &[], &[]);
+    let built: Page = kit.page("page.gogo");
+    kit.save("page.gogo", &with_action);
+    assert_eq!(gogo_ui::reload::same_handlers(&built, &kit.recompile("page.gogo").unwrap()), Err(gogo_ui::reload::ShapeChange::Handler { what: "the signals of `count` are wired another way".to_string() }), "an action in a handler's place");
+}
+
 // ----- what a build writes down ---------------------------------------------
 
 /// `build_pages` writes `BUILD`: every page with its file, the files it

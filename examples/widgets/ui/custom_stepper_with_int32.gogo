@@ -1,8 +1,8 @@
 // A whole number with a minus and a plus button: a widget with code
 // (`src/stepper.rs`). Its buttons name its code's handlers; its code steps
 // the number and tells the line that places it.
-widget Stepper {
-    code crate::stepper::Stepper
+widget CustomStepperWithInt32 {
+    code crate::custom_stepper_with_int32::CustomStepperWithInt32
     signal changed(i32)
     Row spacing=8 {
         Button minus text="-", width=40, height=40, on:activate=StepDown

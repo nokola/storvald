@@ -56,8 +56,9 @@ pub trait WidgetShape {
     fn route_inside(&mut self, page: &mut Page, rt: &mut Runtime, event: &Event, handlers: &mut dyn FnMut(Self::Handler), signals: &mut dyn FnMut(Self::Signal)) -> bool;
 
     /// The handler `event`, on one of the widget's own nodes, is for (the
-    /// node's `on:<event>=<Name>`), or `None`.
-    fn handler_of(page: &Page, event: &Event) -> Option<Self::Handler>;
+    /// node's `on:<event>=<Name>`), or `None`. A node in a row of the
+    /// widget's own repeat gives the row first (`rt.row_of`).
+    fn handler_of(page: &Page, rt: &Runtime, event: &Event) -> Option<Self::Handler>;
 
     /// The signal `event`, on one of the widget's own nodes, raises
     /// straight out (`on:<event>=emit(<signal>)`), or `None`.
@@ -129,7 +130,7 @@ pub trait Widget: WidgetShape + Sized {
             cx.emit(signal);
             return;
         }
-        if let Some(handler) = Self::handler_of(cx.page, event) {
+        if let Some(handler) = Self::handler_of(cx.page, cx.rt, event) {
             self.handle(&mut cx, WidgetEvent { handler, kind: event.kind, node: event.node });
         }
     }

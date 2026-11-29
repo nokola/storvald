@@ -645,6 +645,10 @@ enum NameUse<H> {
     /// A handler whose variant carries the event's value
     /// (`Handler::OpacityChanged(f64)`): made at each event.
     TakesValue,
+    /// A handler written in a repeat's row, whose variant carries the row
+    /// first (`Handler::CellPicked(usize)`): made at each event, with the
+    /// row the event's node is in.
+    TakesRow,
     NoHandler,
     /// Name of a node inside a widget (`volume/thumb`): event's handler
     /// is named by a node above it.
@@ -662,6 +666,7 @@ impl<H: HandlerName> HandlerTable<H> {
         self.by_string_index.extend(ui.page.strings.iter().map(|string| match H::from_name(string) {
             Some(handler) => NameUse::Handler(handler),
             None if H::TAKES_VALUE.contains(&&**string) => NameUse::TakesValue,
+            None if H::TAKES_ROW.contains(&&**string) => NameUse::TakesRow,
             None if string.contains('/') => NameUse::InsideWidget,
             None => NameUse::NoHandler,
         }));
@@ -681,6 +686,7 @@ impl<H: HandlerName> HandlerTable<H> {
         })?;
         match self.by_string_index.get(name.index()) {
             Some(NameUse::Handler(handler)) => Some(handler.clone()),
+            Some(NameUse::TakesRow) => ui.runtime.row_of(&ui.page, event.node).and_then(|row| H::from_row_event(ui.page.str(name), &event.kind, row)),
             Some(NameUse::TakesValue) | None => H::from_event(ui.page.str(name), &event.kind),
             Some(NameUse::NoHandler) | Some(NameUse::InsideWidget) => None,
         }
@@ -1159,6 +1165,51 @@ mod tests {
 
     fn handlers_of(table: &HandlerTable<Handler>, ui: &PageUi) -> [Option<Handler>; 3] {
         [table.handler_of(ui, &tap_on(ui, "save", false)), table.handler_of(ui, &tap_on(ui, "x", true)), table.handler_of(ui, &tap_on(ui, "other", false))]
+    }
+
+    /// A page's `Handler` with a handler written in a repeat's row, as the
+    /// build writes it.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum RowHandler {
+        CellPicked(usize),
+    }
+
+    impl HandlerName for RowHandler {
+        const TAKES_ROW: &'static [&'static str] = &["cellPicked"];
+
+        fn from_name(_name: &str) -> Option<RowHandler> {
+            None
+        }
+
+        fn from_row_event(name: &str, _kind: &EventKind, row: usize) -> Option<RowHandler> {
+            match name {
+                "cellPicked" => Some(RowHandler::CellPicked(row)),
+                _ => None,
+            }
+        }
+    }
+
+    /// A tap on a node in a repeat's row finds its handler with the row
+    /// first: the table makes it at each event, from the row the event's
+    /// node is in.
+    ///
+    /// Needed so a page reads which row was tapped from its handler, not
+    /// by looking the event's node up among its rows.
+    #[test]
+    fn an_event_in_a_row_finds_its_handler_with_its_row() {
+        let compiled = gogo_ui::compile("View root {\n    Column col {\n        repeat cells {\n            Button cell text=\"x\", on:activate=cellPicked\n        }\n    }\n}\n", &|_| None);
+        assert!(!gogo_ui::has_errors(&compiled.diags), "{:?}", compiled.diags);
+        let mut ui: PageUi = PageUi::new(compiled.page);
+        let cells: NodeId = ui.page.find("cells").expect("the repeat");
+        ui.runtime.set_count(&mut ui.page, cells, 3);
+        let rows: Vec<NodeId> = ui.runtime.row_slots(cells).to_vec();
+        assert_eq!(rows.len(), 3);
+        let mut table: HandlerTable<RowHandler> = HandlerTable::new();
+        table.read(&ui);
+        for (place, row) in rows.iter().enumerate() {
+            let event: Event = Event::on(&ui.page, *row, EventKind::Activate);
+            assert_eq!(table.handler_of(&ui, &event), Some(RowHandler::CellPicked(place)), "row {place}");
+        }
     }
 
     #[test]

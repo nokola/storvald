@@ -1,21 +1,24 @@
 //! Widgets with code on TurboDot. A widget whose file has a `code` line
-//! (`code crate::stepper::Stepper`) has a struct of its own (`impl
-//! Widget`), and the build writes the rest: the widget's signal and
-//! handler enums, each page's `Widgets`, a field per placed instance, and
-//! the routing that hands an event to the instance it happened in and
-//! each signal to the handler its placement names (`on:changed=`).
+//! (`code crate::custom_stepper_with_int32::CustomStepperWithInt32`) has a
+//! struct of its own (`impl Widget`), and the build writes the rest: the
+//! widget's signal and handler enums, each page's `Widgets`, a field per
+//! placed instance, and the routing that hands an event to the instance it
+//! happened in and each signal to the handler its placement names
+//! (`on:changed=`).
 //!
-//! - `stepper`: a number with a minus and a plus button.
-//! - `size_picker`: a width and a height, each a Stepper inside it; its
-//!   signal carries a type of its own (`Size`).
+//! - `custom_stepper_with_int32`: a whole number with a minus and a
+//!   plus button.
+//! - `size_picker`: a width and a height, each a CustomStepperWithInt32
+//!   inside it; its signal carries a type of its own (`Size`).
 //! - `fader`: a widget with code and a slider behavior. The behavior
 //!   moves the number, the code shows it and tells the page; the root's
 //!   press and release raise the drag's two ends straight out.
 //! - `note`: a widget with code and no `signal` line, a line of text the
 //!   page's code writes.
-//! - `counter_page`: places a Stepper, a SizePicker, a Stepper inside a
-//!   widget with no code (`LabeledStepper`, which passes its signal on), a
-//!   Fader, and Notes.
+//! - `counter_page`: places a CustomStepperWithInt32, a SizePicker, a
+//!   CustomStepperWithInt32 inside a widget with no code (`LabeledStepper`,
+//!   which passes its signal on), a Fader, Notes, and a
+//!   CustomStepperWithInt32 whose signal plays an anim (`play(flash)`).
 //!
 //! Run it with `cargo run -p turbodot-example-widgets`.
 
@@ -23,7 +26,7 @@ mod counter_page;
 mod fader;
 mod note;
 mod size_picker;
-mod stepper;
+mod custom_stepper_with_int32;
 
 turbodot::built_pages!();
 
@@ -84,9 +87,10 @@ mod tests {
         }
     }
 
-    /// A tap on a Stepper's plus reaches the Stepper's code, which shows
-    /// the new number and raises a signal; the page hears it as the
-    /// handler its placement names, in the same call.
+    /// A tap on a CustomStepperWithInt32's plus reaches the
+    /// CustomStepperWithInt32's code, which shows the new number and raises a
+    /// signal; the page hears it as the handler its placement names, in the
+    /// same call.
     ///
     /// Needed because a widget's code that never hears its taps looks
     /// right and does nothing.
@@ -102,8 +106,9 @@ mod tests {
         assert_eq!(text(&program, PAGE.count.value), "1");
     }
 
-    /// A Stepper inside a widget with code signals that widget's code, and
-    /// the page hears that widget's signal: the size, with both numbers.
+    /// A CustomStepperWithInt32 inside a widget with code signals that
+    /// widget's code, and the page hears that widget's signal: the size, with
+    /// both numbers.
     #[test]
     fn a_stepper_inside_a_widget_with_code_signals_through_that_widget() {
         let _one = ONE_TEST_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
@@ -114,10 +119,10 @@ mod tests {
         assert_eq!(heard(&program), [Handler::SizeChanged(Size { width: 2, height: 1 }), Handler::SizeChanged(Size { width: 2, height: 2 }), Handler::SizeChanged(Size { width: 2, height: 3 })]);
     }
 
-    /// A Stepper inside a widget with no code is the page's own to route
-    /// (its field is `zoom_stepper`): its signal passes out as that
-    /// widget's `stepped`, with its number, to the handler the page's line
-    /// names.
+    /// A CustomStepperWithInt32 inside a widget with no code is the page's
+    /// own to route (its field is `zoom_stepper`): its signal passes out as
+    /// that widget's `stepped`, with its number, to the handler the page's
+    /// line names.
     #[test]
     fn a_stepper_inside_a_widget_without_code_signals_the_page() {
         let _one = ONE_TEST_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
@@ -157,9 +162,9 @@ mod tests {
         assert_eq!(text(&program, PAGE.volume.value), "50");
     }
 
-    /// A Stepper in a row the page made signals with the row's place; the
-    /// row's struct was made and loaded with the row, and the page wrote
-    /// into it at once.
+    /// A CustomStepperWithInt32 in a row the page made signals with the row's
+    /// place; the row's struct was made and loaded with the row, and the page
+    /// wrote into it at once.
     ///
     /// Needed for rows a page makes while it runs (a list of settings,
     /// one row per setting): their widgets would hear nothing otherwise.
@@ -170,7 +175,7 @@ mod tests {
         let rows: Vec<NodeId> = program.ui().rows(PAGE.lines);
         assert_eq!(rows.len(), crate::counter_page::LINES);
         let second: counter_page::LinesSlot = counter_page::LinesSlot::at(rows[1]);
-        assert_eq!(text(&program, second.amount.value), "10", "the page wrote into the row's Stepper at load");
+        assert_eq!(text(&program, second.amount.value), "10", "the page wrote into the row's CustomStepperWithInt32 at load");
         program.tap(second.amount.plus, 1.0);
         let third: counter_page::LinesSlot = counter_page::LinesSlot::at(rows[2]);
         program.tap(third.amount.minus, 2.0);
@@ -180,7 +185,8 @@ mod tests {
     }
 
     /// A row made after the page loaded gets its struct at the next frame,
-    /// loaded, without the page asking: its Stepper shows 0 and signals.
+    /// loaded, without the page asking: its CustomStepperWithInt32 shows 0
+    /// and signals.
     #[test]
     fn a_row_made_later_gets_its_widgets_at_the_next_frame() {
         let _one = ONE_TEST_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
@@ -198,8 +204,52 @@ mod tests {
         assert_eq!(heard(&program), [Handler::AmountChanged(crate::counter_page::LINES, 1)]);
     }
 
+    /// A signal of a widget with code wired to an action (`on:changed=
+    /// play(flash)`): the routing carries the action out once the widget's
+    /// code returns, the page hears nothing, and the widget's code still
+    /// runs (its number shows). Routing it allocates nothing once warm.
+    ///
+    /// Needed because the placement of a widget with code takes the same
+    /// words as any other: a page writer need not know which has code.
+    #[test]
+    fn a_signal_of_code_wired_to_an_action_runs_it_with_no_page_code() {
+        let _one = ONE_TEST_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let mut program: Program<()> = started();
+        let flash = program.ui().page.intern_lookup("flash");
+        assert!(!program.ui().runtime.is_playing_id(flash));
+        program.tap(PAGE.blink.plus, 1.0);
+        assert!(program.ui().runtime.is_playing_id(flash), "`play(flash)` ran");
+        assert!(heard(&program).is_empty(), "the page heard nothing: {:?}", heard(&program));
+        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
+        assert_eq!(text(&program, PAGE.blink.value), "1", "the widget's code ran too");
+        let mut widgets: counter_page::Widgets = counter_page::Widgets::new();
+        {
+            let ui = program.ui_mut();
+            widgets.load(&mut ui.page, &mut ui.runtime);
+        }
+        // A step up and one down: the number shows the same two texts.
+        let plus: Event = Event::on(&program.ui().page, PAGE.blink.plus, EventKind::Activate);
+        let minus: Event = Event::on(&program.ui().page, PAGE.blink.minus, EventKind::Activate);
+        let mut step_and_frame = |program: &mut Program<()>| {
+            for event in [&plus, &minus] {
+                let ui = program.ui_mut();
+                assert!(widgets.route(&mut ui.page, &mut ui.runtime, event, &mut |handler| panic!("no handler: {handler:?}")), "the event is a widget's");
+            }
+            program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.3);
+        };
+        for _ in 0..10 {
+            step_and_frame(&mut program);
+        }
+        let before: u64 = alloc_count::allocations();
+        for _ in 0..50 {
+            step_and_frame(&mut program);
+        }
+        let made: u64 = alloc_count::allocations() - before;
+        assert_eq!(made, 0, "100 routed events with their action and 50 frames allocated {made} times");
+    }
+
     /// The page's own call into a widget raises no signal: Reset sets the
-    /// Stepper to 0 and the page hears only the Reset button.
+    /// CustomStepperWithInt32 to 0 and the page hears only the Reset button.
     #[test]
     fn a_page_s_own_call_into_a_widget_raises_no_signal() {
         let _one = ONE_TEST_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
@@ -238,7 +288,7 @@ mod tests {
     }
 
     /// The widgets load when the page is made, a widget's inner widgets
-    /// before it: the SizePicker's Steppers show 1, the value it set after
+    /// before it: the SizePicker's steppers show 1, the value it set after
     /// they showed 0.
     #[test]
     fn widgets_load_before_the_page_shows_inner_ones_first() {
@@ -268,7 +318,7 @@ mod tests {
         let page = &program.ui().page;
         let plus: Event = Event::on(page, PAGE.size.width_stepper.plus, EventKind::Activate);
         let minus: Event = Event::on(page, PAGE.size.width_stepper.minus, EventKind::Activate);
-        // And a Stepper in a row.
+        // And a CustomStepperWithInt32 in a row.
         let row: NodeId = program.ui().rows(PAGE.lines)[1];
         let row_plus: Event = Event::on(page, counter_page::LinesSlot::at(row).amount.plus, EventKind::Activate);
         let row_minus: Event = Event::on(page, counter_page::LinesSlot::at(row).amount.minus, EventKind::Activate);
@@ -422,9 +472,9 @@ mod tests {
         }
     }
 
-    /// While a page takes no input, a tap on a Stepper reaches neither the
-    /// Stepper's code nor the page, a plain page or a cached one; once the
-    /// page takes input again, a tap reaches both.
+    /// While a page takes no input, a tap on a CustomStepperWithInt32 reaches
+    /// neither the CustomStepperWithInt32's code nor the page, a plain page
+    /// or a cached one; once the page takes input again, a tap reaches both.
     ///
     /// Needed for a page busy over several frames (a save being drawn): a
     /// widget's code hears a tap before the page's `handle` could drop it.
@@ -439,7 +489,7 @@ mod tests {
         program.tap(PAGE.reset, 3.0);
         program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
         assert!(program.page::<BusyPage>().expect("on screen").heard.is_empty(), "the page heard nothing while busy");
-        assert_eq!(text(&program, PAGE.count.value), "0", "the Stepper's code heard no tap");
+        assert_eq!(text(&program, PAGE.count.value), "0", "the CustomStepperWithInt32's code heard no tap");
         assert_eq!(text(&program, PAGE.size.width_stepper.value), "1", "nor the one inside the SizePicker");
         assert!(program.tell::<BusyPage>(|page, _host| page.is_busy = false));
         program.tap(PAGE.count.plus, 4.0);
@@ -453,7 +503,7 @@ mod tests {
         program.tap(PAGE.count.plus, 1.0);
         program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
         assert!(program.page::<CachedCounter>().expect("on screen").heard.is_empty(), "the cached page heard nothing while busy");
-        assert_eq!(text(&program, PAGE.count.value), "0", "its Stepper's code heard no tap");
+        assert_eq!(text(&program, PAGE.count.value), "0", "its CustomStepperWithInt32's code heard no tap");
     }
 
     /// The counter page's file, with a struct that does not hand over its

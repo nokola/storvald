@@ -322,7 +322,9 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
     from the widget's code). The placement wires it: `on:<signal>=<Handler>` names
     the page's handler (`Handler::<Handler>`, with the value), and inside another
     widget `on:<signal>=emit(<outer>)` passes it on as that widget's signal (the
-    same type). An unwired signal goes nowhere; a placement's `on:` word that is no
+    same type); `go(…)`, `toggle(…)` or `play(…)` there runs the action, with no
+    handler, for a widget with code as for one without. An unwired signal goes
+    nowhere; a placement's `on:` word that is no
     signal of the widget is refused (G5005). A type that is not Rust's own is
     written by its full path (G5012). A name listed twice, or an event word as a
     name, is G0077. In a widget with no `code` line a handler name is refused
@@ -331,13 +333,14 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
     page runs: the build follows every link and puts the page's handler on the
     node that raises the signal.
   - **`code <full path>`** — beside the body: the widget's Rust struct
-    (`code crate::stepper::Stepper`; one line, the path alone, a full path —
-    G5011). In its file `on:<event>=<Name>` names a handler of that code
-    (`StepperHandler::Name`); the code raises the widget's signals with
-    `cx.emit`, of any type. Each instance's events reach its struct first, and
-    each signal it raises reaches the handler its placement names, in the same
-    call (REFERENCE "Widgets with code"). A hot reload refuses a `code` line that
-    is not the build's.
+    (`code crate::custom_stepper_with_int32::CustomStepperWithInt32`; one
+    line, the path alone, a full path — G5011). In its file
+    `on:<event>=<Name>` names a handler of that code
+    (`CustomStepperWithInt32Handler::Name`); the code raises the widget's
+    signals with `cx.emit`, of any type. Each instance's events reach its
+    struct first, and each signal it raises reaches the handler its
+    placement names, in the same call (REFERENCE "Widgets with code"). A
+    hot reload refuses a `code` line that is not the build's.
   - The `signals` flag is gone (G5010), and so is the `control` keyword (G5006):
     a widget takes input by its own lines (below).
   - Widgets may use other widgets; cycles are a build error (cycle path printed).
@@ -782,8 +785,10 @@ no `on:change`; every named `choice` with no `on:change`; and every name
 a placement wires a widget's signal to (`Toolbar tools on:saved=Save`
 gives `Handler::Save`). The variant of a signal with a value carries it
 (`on:value_changed=VolumeChanged` gives `Handler::VolumeChanged(f64)`);
-a signal of a widget with code in a `repeat`'s rows carries the row's
-place first (`Handler::AmountChanged(2, 19)`).
+a handler written in a `repeat`'s row carries the row's place first, a
+node's line and a wired signal alike (`Handler::CellPicked(2)`,
+`Handler::AmountChanged(2, 19)`; `Runtime::row_of` gives the place from a
+node).
 
 **The page hears a widget through its signals** (decided 2026-11-28). A
 node inside a widget names no handler of the page: it raises one of the
@@ -1217,7 +1222,7 @@ pair already conformed):
 | `activate` | the node's OWN trigger gesture completed — Button: a completed tap (slide-off clears, slide-back re-arms) or Enter/Space; List: tap or Enter/Space on a row. Never "fires on release" as a universal law; never fires disabled | — (List: the event's node is the row; `Runtime::item_key` gives its key) |
 | `change` | the committed value is now different — once per commit, genuine transitions only ("changed means CHANGED": re-pick repairs, never re-reports). Events come from input: a write from code reports nothing | the new value: Check/Toggle a bool, Slider a number, Input the text, `choice` the picked Radio's name; for a List read the keys with `Runtime::selected_keys` |
 | `edit` | a live, UNCOMMITTED value moved — Slider per drag tick, Input per keystroke that changes the text; a Button, Check or Toggle has no edit | the live value |
-| `press` / `release` | the finger landed on a press surface, and that gesture ended — `release` fires exactly once however it ends (lift inside or out, cancel, a Scroll steal, a second finger giving it to a box with `on:pointer_multi=` around it, disable/hide under the finger). A Slider brackets its drag with the same pair: `press` on down, `release` on up or cancel, one each. `activate` stays a press surface's completed tap; a Slider never fires it | — |
+| `press` / `release` | the finger landed on a press surface, and that gesture ended — `release` fires exactly once however it ends (lift inside or out, cancel, a Scroll steal, a second finger giving it to a box with `on:pointer_multi=` around it, disable/hide under the finger). A Slider brackets its drag with the same pair: `press` on down, `release` on up or cancel, one each. `release` is a press's last event, after its `change` and `activate`. `activate` stays a press surface's completed tap; a Slider never fires it | — |
 | `show` / `hide` | visibility choreography (unchanged) | — |
 | `uncover` | the host says the page shows again after the page that covered it left (`Runtime::play_uncovers`); takes `play(anim)` | — |
 | `pointer` | a press on a box the program's code handles itself, every sample from landing to lift (the node needs `interactive=true`, G0073). The pointer stays with the box until it lifts, wherever it moves. One finger at a time: a second finger on the box does nothing | the sample: its phase, the place inside the box (epx), the place in the window (epx, `x_window` and `y_window`), the move since the last sample, the finger's id, the tool (finger, mouse, pen, eraser), the buttons down, the pressure, a pen's lean, the time, the keys held |

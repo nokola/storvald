@@ -661,8 +661,10 @@ fn task(id: i64, title: &str, done: bool) -> Item {
   `repeat` it sits in the repeat's body, and the compiler does not ask for
   one; a `List` must have exactly one, beside its repeat (G9016). Truly
   nothing to show? A literal `empty { }` says so explicitly.
-- Buttons inside the template know their row: for an event from inside a
-  row, `Runtime::item_key(&page, ev.node)` is the key of that row.
+- Buttons inside the template know their row: a handler written there
+  carries the row's place first (`Handler::CellPicked(row)`), and for an
+  event from inside a row `Runtime::item_key(&page, ev.node)` is the key
+  of that row.
 - Bad data — a duplicate `id` above all — refuses the WHOLE assignment:
   `set_items` returns an error that says why (G9101 to G9103), and the
   list keeps showing the last good items. Fix the data, assign again.

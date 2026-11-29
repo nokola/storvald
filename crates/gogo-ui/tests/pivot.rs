@@ -237,13 +237,13 @@ fn a_button_inside_a_moved_box_fires_on_a_lift_where_it_is_drawn() {
     rt.set_prop(p, PropKey::TranslateY, Value::VNum(300.0));
     let mut input = Input::new();
     // Drawn at 200..300 x 300..350; laid out at 0..100 x 0..50.
-    assert_eq!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, 250.0, 325.0), (Phase::Up, 252.0, 326.0)]), ["press", "release", "activate"], "a tap on the drawn button fires it");
+    assert_eq!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, 250.0, 325.0), (Phase::Up, 252.0, 326.0)]), ["press", "activate", "release"], "a tap on the drawn button fires it");
     assert_eq!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, 250.0, 325.0), (Phase::Up, 50.0, 25.0)]), ["press", "release"], "a lift where it is laid out, not drawn, fires nothing");
     press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, 250.0, 325.0), (Phase::Move, 50.0, 25.0)]);
     assert!(!rt.has(b, HELD), "slid off it as drawn: let go");
     press_kinds(&page, &mut rt, &mut input, &[(Phase::Move, 260.0, 330.0)]);
     assert!(rt.has(b, HELD), "back on it as drawn: held again");
-    assert_eq!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Up, 260.0, 330.0)]), ["release", "activate"]);
+    assert_eq!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Up, 260.0, 330.0)]), ["activate", "release"]);
 }
 
 /// A button inside a turned box fires on a lift where the turned picture

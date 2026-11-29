@@ -1385,9 +1385,9 @@ lists the signals the widget has. Two slips are common:
 - A misspelled signal (`on:chaged=`). The message suggests the nearest
   one.
 
-A signal that a widget's code raises goes to a handler, or on to a
-signal of the widget around it. An action there (`on:changed=go(wide)`)
-is refused too.
+A signal takes the same words whether the widget has code or not: a
+handler's name, `emit(<signal>)` inside another widget, or an action
+(`on:changed=go(wide)`, `toggle(wide)`, `play(flash)`).
 
 `on:show`, `on:hide` and `on:uncover` on a placement are the instance
 root's own: they play an anim when the instance shows, hides or is
@@ -1484,8 +1484,8 @@ from the widget's code (`cx.emit`), so the widget needs a `code` line
 for it.
 
 The same holds when a widget passes on a signal of a widget inside it:
-`Stepper stepper on:changed=emit(stepped)` keeps the value's type, so
-`stepped` carries what `changed` carries.
+`CustomStepperWithInt32 stepper on:changed=emit(stepped)` keeps the
+value's type, so `stepped` carries what `changed` carries.
 
 Wrong:
 
@@ -1599,13 +1599,13 @@ View page { LabeledSlider size label="Size", on:changed=SizeChanged }
 ## G5011 — the `code` line's rules — one per widget, the struct's full path
 
 A `code` line names the Rust struct that runs a widget's code:
-`code crate::stepper::Stepper`. The build writes each page's routing to
-that struct, so the line has three rules:
+`code crate::custom_stepper_with_int32::CustomStepperWithInt32`. The build
+writes each page's routing to that struct, so the line has three rules:
 
 - The path is a full path, as the crate reaches the struct
-  (`crate::stepper::Stepper`, not `Stepper`). The routing is written in
-  the build's own file, where the `use` lines of the widget's code do
-  not reach.
+  (`crate::custom_stepper_with_int32::CustomStepperWithInt32`, not
+  `CustomStepperWithInt32`). The routing is written in the build's own
+  file, where the `use` lines of the widget's code do not reach.
 - The line takes the path alone.
 - One `code` line per widget: a widget has one struct.
 
@@ -1616,29 +1616,29 @@ when the program was built, so that change needs a rebuild.
 Wrong:
 
 ```kdl error=G5011
-widget Stepper {
-    code Stepper
+widget CustomStepperWithInt32 {
+    code CustomStepperWithInt32
     signal changed(i32)
     Row spacing=8 {
         Button minus text="-", on:activate=StepDown
         Button plus text="+", on:activate=StepUp
     }
 }
-View page { Stepper count on:changed=CountChanged }
+View page { CustomStepperWithInt32 count on:changed=CountChanged }
 ```
 
 Fix:
 
 ```kdl
-widget Stepper {
-    code crate::stepper::Stepper
+widget CustomStepperWithInt32 {
+    code crate::custom_stepper_with_int32::CustomStepperWithInt32
     signal changed(i32)
     Row spacing=8 {
         Button minus text="-", on:activate=StepDown
         Button plus text="+", on:activate=StepUp
     }
 }
-View page { Stepper count on:changed=CountChanged }
+View page { CustomStepperWithInt32 count on:changed=CountChanged }
 ```
 
 ## G5012 — a `signal` line's types — one type each, a type not Rust's own by its full path

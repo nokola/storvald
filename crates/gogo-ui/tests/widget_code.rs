@@ -476,17 +476,65 @@ fn a_signal_of_code_passes_out_through_a_widget_with_no_code() {
     assert!(rust.contains("super::StepperSignal::ValueChanged(value) => heard(Handler::ZoomStepped(value)),"), "{rust}");
 }
 
-/// The signal of a widget with code reaches a handler: a `go`, `toggle`
-/// or `play` on the way out would never run, as no routing carries one
-/// out (G5005), on the placement's line or past a widget with no code.
+/// A signal of a widget with code wired to `go`, `toggle` or `play`, as a
+/// widget with no code may be: the wiring keeps the action on the
+/// instance's root, the routing keeps the signal while the code runs and
+/// carries the action out on that root once the code returns, and the
+/// page's `Handler` gets nothing from it.
+///
+/// Needed so a page writer need not know whether a widget has code to
+/// know what its placement may say.
 #[test]
-fn a_signal_of_code_is_wired_to_a_handler_or_passed_on() {
-    let (code, line, message) = one_error(&format!("{CODE_STEPPER}View page {{\n    Stepper count on:changed=go(wide)\n}}\narrangement wide\n"));
-    assert_eq!((code.as_str(), line), ("G5005", 10));
-    assert_eq!(message, "`on:changed=go(wide)` on `count`: widget `Stepper` has code, which raises `changed` itself, so the signal reaches a handler — name one (`on:changed=<Name>`), or raise a signal of the widget around it (`on:changed=emit(<signal>)`)");
-    let (code, line, message) = one_error(&format!("{CODE_STEPPER}widget Labeled {{\n    signal stepped\n    Stepper stepper on:changed=emit(stepped)\n}}\nView page {{\n    Labeled zoom on:stepped=go(wide)\n}}\narrangement wide\n"));
-    assert_eq!((code.as_str(), line), ("G5005", 14));
-    assert_eq!(message, "`on:stepped=go(wide)`: `stepped` is raised by the code of widget `Stepper` inside, so it reaches a handler — name one (`on:stepped=<Name>`), or raise a signal of the widget around it (`on:stepped=emit(<signal>)`)");
+fn a_signal_of_code_wired_to_an_action_is_carried_out_by_the_routing() {
+    let c = compiled(&format!("{CODE_STEPPER}arrangement wide\nanim flash {{ count.opacity to=0.5, duration=0.1 }}\nView page {{\n    Column {{\n        Stepper count on:changed=go(wide), on:value_changed=play(flash)\n        Button reset text=\"Reset\"\n    }}\n}}\n"));
+    let wiring: Vec<String> = handlers_on(&c.page, "count");
+    assert_eq!(wiring[0], "changed=Go(ArrangementId::new(0))", "{wiring:?}");
+    assert!(wiring[1].starts_with("value_changed=Play("), "{wiring:?}");
+    let rust: String = page_code(&c);
+    assert!(rust.contains("    pub enum Handler {\n        Reset,\n    }"), "an action is no handler of the page: {rust}");
+    assert!(rust.contains("let mut signals_with_actions: gogo_ui::Signals<&'static str> = gogo_ui::Signals::new();"), "{rust}");
+    assert!(rust.contains("super::StepperSignal::Changed => signals_with_actions.push(\"changed\"),"), "{rust}");
+    assert!(rust.contains("super::StepperSignal::ValueChanged(_) => signals_with_actions.push(\"value_changed\"),"), "{rust}");
+    let routed: usize = rust.find("gogo_ui::Widget::route(&mut self.count,").expect("the routing to `count`");
+    let carried: usize = rust.find("rt.carry_out_signal_action(page, NAMES.count.root, signal);").expect("the actions, on the instance's root");
+    assert!(routed < carried && rust[routed..carried].contains("for signal in signals_with_actions.drain() {"), "after the code returns: {rust}");
+    // What the written routing calls, on the compiled page.
+    let page: &Page = &c.page;
+    let count = page.find("count").unwrap();
+    let mut rt = gogo_ui::Runtime::new(page);
+    rt.carry_out_signal_action(page, count, "changed");
+    assert_eq!(rt.arrangement, gogo_ui::ArrangementId::new(0), "`go(wide)`");
+    let flash = page.intern_lookup("flash");
+    assert!(!rt.is_playing_id(flash));
+    rt.carry_out_signal_action(page, count, "value_changed");
+    assert!(rt.is_playing_id(flash), "`play(flash)`");
+    rt.carry_out_signal_action(page, count, "no_such_signal");
+    assert_eq!(rt.arrangement, gogo_ui::ArrangementId::new(0), "a signal the placement does not wire does nothing");
+}
+
+/// The action is compiled at the line that writes it: past a widget with
+/// no code, `go(wide)` on the page's line is the page's arrangement, and
+/// `go(open)` in the body of a widget that declares `open` is that
+/// instance's own. A wrong action is refused once, at its own line.
+#[test]
+fn a_signal_of_code_reaches_the_action_of_the_line_that_writes_it() {
+    let c = compiled(&format!("{CODE_STEPPER}widget Labeled {{\n    arrangement open\n    signal stepped\n    Column {{\n        Stepper inner on:changed=go(open)\n        Stepper outer on:changed=emit(stepped)\n    }}\n}}\narrangement wide\nView page {{\n    Column {{\n        Labeled first on:stepped=go(wide)\n        Labeled second on:stepped=toggle(wide)\n    }}\n}}\n"));
+    assert_eq!(handlers_on(&c.page, "first/outer"), ["changed=Go(ArrangementId::new(0))"], "the page's `wide`");
+    assert_eq!(handlers_on(&c.page, "second/outer"), ["changed=ToggleArrangement(ArrangementId::new(0))"]);
+    assert!(handlers_on(&c.page, "first/inner")[0].starts_with("changed=GoInControl("), "the widget's own `open`: {:?}", handlers_on(&c.page, "first/inner"));
+    let page: &Page = &c.page;
+    let (first, second) = (page.find("first").unwrap(), page.find("second").unwrap());
+    let mut rt = gogo_ui::Runtime::new(page);
+    rt.carry_out_signal_action(page, page.find("second/inner").unwrap(), "changed");
+    assert_eq!((rt.arrangement_in_id(first), rt.arrangement_in_id(second)), (gogo_ui::BASE, gogo_ui::ArrangementId::new(0)), "the instance the signal came from, and no other");
+    assert_eq!(rt.arrangement, gogo_ui::BASE, "the page stays");
+    rt.carry_out_signal_action(page, page.find("second/outer").unwrap(), "changed");
+    assert_eq!(rt.arrangement, gogo_ui::ArrangementId::new(0), "`toggle(wide)` from base");
+    let (code, line, message) = one_error(&format!("{CODE_STEPPER}widget Labeled {{\n    signal stepped\n    Column {{\n        Stepper a on:changed=emit(stepped)\n        Stepper b on:changed=emit(stepped)\n    }}\n}}\nView page {{\n    Labeled zoom on:stepped=go(nowhere)\n}}\n"));
+    assert_eq!((code.as_str(), line), ("G0051", 17), "once, at the line that writes it, though two Steppers raise it");
+    assert_eq!(message, "`go(nowhere)`: unknown arrangement");
+    let (code, line, _) = one_error("widget Bar {\n    signal tapped\n    Row {\n        Button a text=\"a\", on:activate=emit(tapped)\n        Button b text=\"b\", on:activate=emit(tapped)\n    }\n}\nView page {\n    Bar bar on:tapped=go(nowhere)\n}\n");
+    assert_eq!((code.as_str(), line), ("G0051", 9), "with no code too, though two Buttons raise it");
 }
 
 /// One name, one variant: a handler that carries a value in one place and

@@ -336,13 +336,21 @@ pub fn same_handlers(old: &Page, new: &Page) -> Result<(), ShapeChange> {
         }
     }
     // The wiring on the roots of widgets with code: a handler whose event
-    // is no input's (a signal's name).
+    // is no input's (a signal's name). A signal wired to an action (`go`,
+    // `toggle`, `play`) is read from the page when it is raised, so any
+    // action may take another's place; a handler name may not.
     let wiring = |page: &Page, index: usize| -> Vec<String> {
         let node = &page.nodes[index];
         page.handlers[node.handlers.0 as usize..(node.handlers.0 + node.handlers.1) as usize]
             .iter()
             .filter(|h| node.widget != crate::page::NO_STR && !crate::compile::is_event_word(page.str(h.event)))
-            .map(|h| format!("{} {:?} {:?}", page.str(h.event), h.action.name_in(page), h.value))
+            .map(|h| {
+                let target: Option<&str> = match h.action {
+                    crate::page::Action::Named(id) | crate::page::Action::Emit(id) => Some(page.str(id)),
+                    _ => None,
+                };
+                format!("{} {:?} {:?}", page.str(h.event), target, h.value)
+            })
             .collect()
     };
     for index in 0..old.file_node_count().min(new.file_node_count()) {

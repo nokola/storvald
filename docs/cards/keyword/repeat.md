@@ -49,7 +49,9 @@ fn task(id: i64, title: &str, done: bool) -> Item {
 ```
 
 An event from inside a row carries the node it happened on, and
-`Runtime::item_key(&page, ev.node)` is the key of the row around it.
+`Runtime::item_key(&page, ev.node)` is the key of the row around it. A
+handler written in the row carries the row's place first:
+`on:activate=CellPicked` gives `Handler::CellPicked(row)`.
 
 `by` makes the repeat keyed — String or int keys; a duplicate key refuses
 the whole assignment and the last good items stay live. A repeat with no

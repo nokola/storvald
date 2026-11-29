@@ -1349,9 +1349,10 @@ the word is gone.
 - **One word, `widget`.** `control` is refused (G5006). A widget takes
   input by its own lines: `behavior`, `state_builtin`, `state`, `keys`.
 - **A `code` line names the widget's Rust struct** by its full path
-  (`code crate::stepper::Stepper`, G5011). The build script names no
-  widget any more: `turbodot::build::pages("ui")`. A hot reload refuses a
-  `code` line that is not the build's.
+  (`code crate::custom_stepper_with_int32::CustomStepperWithInt32`,
+  G5011). The build script names no widget any more:
+  `turbodot::build::pages("ui")`. A hot reload refuses a `code` line that
+  is not the build's.
 - **Typed `signal` lines:** `signal value_changed(f64), drag_started`. A
   type that is not Rust's own is written by its full path (G5012). The
   build writes `<Widget>Signal` from the line.
@@ -1388,6 +1389,33 @@ the word is gone.
   follows every link and puts the page's handler on the node that raises
   the signal. A widget with code keeps the signal (`Action::Emit`); its
   generated routing raises it, allocating nothing.
+
+### Changed 2026-11-28 (user): one rule each for release, actions and rows
+
+Three places where one thing behaved two ways that a reader of the files
+could not see (FanRust's `docs/todo-storvald.md`, SV69, choices 1, 3, 6).
+
+- **`release` is a press's last event** (user: "Release always last"). A
+  lift sends the press's result first (a Slider's or a behavior's last
+  `change`, a tap's `change` and `activate`), then `release`; a cancel
+  puts the value back first. A built-in used to send `release` first, a
+  behavior root last: a page that ends a live preview on `release` got
+  the last value after the end from one and before it from the other.
+- **A signal of a widget with code may run an action** (user: "go with
+  your pick and add step"): `on:changed=go(wide)`, `toggle(…)`,
+  `play(…)` at the placement, as for a widget with no code. The action is
+  compiled at the line that writes it (so a name a widget declares is that
+  widget's own); the generated routing keeps the signal while the code
+  runs and carries the action out once it returns, before the page's
+  handlers. G5005 no longer refuses it. A hot reload takes another action
+  in an action's place, not in a handler's.
+- **Every handler written in a repeat's row carries the row first**
+  (user: "6: ok"): a Button's, a Slider's, a choice's and a signal a
+  widget with no code raises, as a widget with code's signal already did
+  (`Handler::CellPicked(row)`). The build writes `from_row_event` and
+  `HandlerName::TAKES_ROW`; an engine makes the variant at each event
+  with `Runtime::row_of`. The page reads which row was tapped from the
+  handler, not by looking the event's node up among its rows.
 
 ## 8. Property words per kind (E8, 2026-08-31)
 

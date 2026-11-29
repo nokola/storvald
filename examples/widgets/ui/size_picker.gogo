@@ -1,14 +1,15 @@
-// A width and a height, each a Stepper: a widget with code that holds two
-// widgets with code (`src/size_picker.rs`). Each Stepper's change reaches
-// the SizePicker's code, which tells the page the whole size.
-uses "stepper.gogo"
+// A width and a height, each a CustomStepperWithInt32: a widget with code
+// that holds two widgets with code (`src/size_picker.rs`). Each
+// CustomStepperWithInt32's change reaches the SizePicker's code, which tells
+// the page the whole size.
+uses "custom_stepper_with_int32.gogo"
 
 widget SizePicker {
     code crate::size_picker::SizePicker
     signal size_changed(crate::size_picker::Size)
     Column spacing=8 {
         Label text="Size"
-        Stepper widthStepper on:changed=WidthChanged
-        Stepper heightStepper on:changed=HeightChanged
+        CustomStepperWithInt32 widthStepper on:changed=WidthChanged
+        CustomStepperWithInt32 heightStepper on:changed=HeightChanged
     }
 }

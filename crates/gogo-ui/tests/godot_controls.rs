@@ -242,7 +242,7 @@ fn render_compat_signals_are_change_press_release() {
     assert_eq!(t.first().map(String::as_str), Some("press"), "{t:?}");
     assert!(t.contains(&"release".to_string()), "{t:?}");
     assert!(t.iter().any(|w| w.starts_with("change:")), "{t:?}");
-    assert!(t.iter().position(|w| w == "release") < t.iter().position(|w| w.starts_with("change:")), "release before the change: {t:?}");
+    assert_eq!(t.last().map(String::as_str), Some("release"), "the release after the change, as the drag's last event: {t:?}");
 }
 
 /// `_render_tests` 4159, 4176 (`render.param-defaults`,

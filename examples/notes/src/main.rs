@@ -619,18 +619,20 @@ mod tests {
     }
 
     /// `tags_page.gogo` as a page that notes each tap on a tag of its
-    /// strip, with the tag's name.
+    /// strip, with the tag's name and the row's place.
     struct TagsPage {
-        tapped: Vec<String>,
+        tapped: Vec<(String, usize)>,
     }
     impl Page<AppState> for TagsPage {
         const PAGE: &'static BuiltPage = &tags_page::PAGE;
         type Handler = tags_page::Handler;
         fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<tags_page::Handler>) {
             match event.handler {
-                tags_page::Handler::TagTapped => {
+                // A keyed repeat: the row's key names the tag; the row's
+                // place says which row the repeat made.
+                tags_page::Handler::TagTapped(row) => {
                     if let Some(ItemKey::Str(name)) = host.ui.row_key(event.node) {
-                        self.tapped.push(name.clone());
+                        self.tapped.push((name.clone(), row));
                     }
                 }
             }
@@ -638,8 +640,9 @@ mod tests {
     }
 
     /// A tap on a row of a list inside a widget reaches the handler the
-    /// line that places the widget names, for rows made after the page
-    /// was made, and again for rows made in place of those.
+    /// line that places the widget names, with the row's place, for rows
+    /// made after the page was made, and again for rows made in place of
+    /// those.
     ///
     /// Needed because a row's nodes are named when the row is made
     /// (`strip/tags/1/tag`): a handler lookup that knows only the names
@@ -657,13 +660,15 @@ mod tests {
         let rows: Vec<NodeId> = program.ui().rows(strip.tags);
         assert_eq!(rows.len(), 3);
         program.tap(rows[1], 2.0);
-        assert_eq!(program.page::<TagsPage>().expect("the tags page is on screen").tapped, ["green"]);
-        // Rows made in place of the first ones: new names again.
+        assert_eq!(program.page::<TagsPage>().expect("the tags page is on screen").tapped, [("green".to_string(), 1)]);
+        // Rows made in place of the first ones: new names again, in rows
+        // the repeat had made.
         program.ui_mut().set_items(strip.tags, &tags(&["cyan", "magenta"])).expect("two names, each once");
         frame(&mut program, 0.016);
         let rows: Vec<NodeId> = program.ui().rows(strip.tags);
+        let place: usize = program.ui().runtime.row_slots(strip.tags).iter().position(|slot| *slot == rows[0]).expect("a row the repeat made");
         program.tap(rows[0], 3.0);
-        assert_eq!(program.page::<TagsPage>().expect("the tags page is on screen").tapped, ["green", "cyan"]);
+        assert_eq!(program.page::<TagsPage>().expect("the tags page is on screen").tapped, [("green".to_string(), 1), ("cyan".to_string(), place)]);
     }
 
     /// Key `PickingPage` names its title's font by.

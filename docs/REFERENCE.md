@@ -390,6 +390,9 @@ View page {
   on:activate=Save` is refused: the tap is an event of a node inside,
   which the widget's own file turns into a signal. `on:show`, `on:hide`
   and `on:uncover` on a placement are the instance root's hooks.
+- **A signal may run an action instead of a handler**: `Toolbar tools
+  on:saved=play(flash)`, or `go(wide)`, `toggle(wide)`, with no page code.
+  The same words work whether the widget has code or not.
 - **A signal may carry one value**, its type in parentheses:
   `signal value_changed(f64)`. The page's handler carries it too:
   `on:value_changed=VolumeChanged` gives `Handler::VolumeChanged(f64)`.
@@ -401,10 +404,10 @@ View page {
   when it is not Rust's own:
   `signal size_changed(crate::size_picker::Size)` (G5012).
 - **A widget inside a widget passes a signal on** with `emit`:
-  `Stepper stepper on:changed=emit(stepped)` raises the outer widget's
-  `stepped`, and the value keeps its type. A widget with no code costs
-  nothing while the page runs: the build follows every link, and the
-  Button carries the page's handler itself.
+  `CustomStepperWithInt32 stepper on:changed=emit(stepped)` raises the
+  outer widget's `stepped`, and the value keeps its type. A widget with no
+  code costs nothing while the page runs: the build follows every link,
+  and the Button carries the page's handler itself.
 - **In a widget's file, a handler name needs code** (G5008):
   `on:activate=Save` in a widget with no `code` line is refused, since
   the same widget placed on two pages would call a handler only one page
@@ -512,11 +515,11 @@ Card stats {
 #### Widgets with code
 
 A widget can have a Rust struct of its own, which the `code` line names
-by its full path. Here is a number with a minus and a plus button:
+by its full path. Here is a whole number with a minus and a plus button:
 
 ```kdl
-widget Stepper {
-    code crate::stepper::Stepper
+widget CustomStepperWithInt32 {
+    code crate::custom_stepper_with_int32::CustomStepperWithInt32
     signal changed(i32)
     Row spacing=8 {
         Button minus text="-", width=40, height=40, on:activate=StepDown
@@ -525,45 +528,49 @@ widget Stepper {
     }
 }
 View counterRoot {
-    Stepper count on:changed=CountChanged
+    CustomStepperWithInt32 count on:changed=CountChanged
 }
 ```
 
 - **In a widget with code, a handler name is the code's**:
-  `on:activate=StepUp` reaches the struct as `StepperHandler::StepUp`. An
-  `emit(<signal>)` on a node goes straight out to the placement, past the
-  code.
+  `on:activate=StepUp` reaches the struct as
+  `CustomStepperWithInt32Handler::StepUp`. An `emit(<signal>)` on a node
+  goes straight out to the placement, past the code.
 - **The code raises the widget's signals**:
-  `cx.emit(StepperSignal::Changed(3))`. A signal of a widget with code may
-  carry any type: Rust's own bare (`i32`), another by its full path
-  (`crate::size_picker::Size`, G5012).
+  `cx.emit(CustomStepperWithInt32Signal::Changed(3))`. A signal of a
+  widget with code may carry any type: Rust's own bare (`i32`), another by
+  its full path (`crate::size_picker::Size`, G5012).
 - **The `code` line names the struct by its full path**
-  (`crate::stepper::Stepper`, G5011): the build writes the routing in its
-  own file, where the code's `use` lines do not reach. The build script
-  needs nothing more: `turbodot::build::pages("ui")` (with gogo alone,
+  (`crate::custom_stepper_with_int32::CustomStepperWithInt32`, G5011): the
+  build writes the routing in its own file, where the code's `use` lines
+  do not reach. The build script needs nothing more:
+  `turbodot::build::pages("ui")` (with gogo alone,
   `gogo_ui::build_pages`).
 - The build writes, per widget with code, what the struct uses:
-  `StepperSignal` (a variant per signal, with its value),
-  `StepperHandler` (a variant per handler name in its file) and
-  `StepperNames` (the instance's named nodes). The struct implements
-  `gogo_ui::Widget`: `new` over the instance's names, `handle` for a
-  handler of its file, and, when it needs them, `loaded`, `frame` and
-  `after_layout`.
+  `CustomStepperWithInt32Signal` (a variant per signal, with its value),
+  `CustomStepperWithInt32Handler` (a variant per handler name in its file)
+  and `CustomStepperWithInt32Names` (the instance's named nodes). The
+  struct implements `gogo_ui::Widget`: `new` over the instance's names,
+  `handle` for a handler of its file, and, when it needs them, `loaded`,
+  `frame` and `after_layout`.
 
 ```rust partial
-use crate::ui::{StepperHandler, StepperNames, StepperSignal};
+use crate::ui::{
+    CustomStepperWithInt32Handler, CustomStepperWithInt32Names,
+    CustomStepperWithInt32Signal,
+};
 
-impl Widget for Stepper {
-    fn new(names: &StepperNames) -> Stepper { ... }
+impl Widget for CustomStepperWithInt32 {
+    fn new(names: &CustomStepperWithInt32Names) -> CustomStepperWithInt32 { ... }
 
-    fn handle(&mut self, cx: &mut WidgetCx<'_, StepperSignal>, event: WidgetEvent<StepperHandler>) {
+    fn handle(&mut self, cx: &mut WidgetCx<'_, CustomStepperWithInt32Signal>, event: WidgetEvent<CustomStepperWithInt32Handler>) {
         let step: i32 = match event.handler {
-            StepperHandler::StepDown => -1,
-            StepperHandler::StepUp => 1,
+            CustomStepperWithInt32Handler::StepDown => -1,
+            CustomStepperWithInt32Handler::StepUp => 1,
         };
         self.value += step;
         self.show(cx.page, cx.rt);
-        cx.emit(StepperSignal::Changed(self.value));
+        cx.emit(CustomStepperWithInt32Signal::Changed(self.value));
     }
 }
 ```
@@ -581,6 +588,11 @@ impl Widget for Stepper {
   when it is made.
 - A widget's signal means the user did something: the page's own call into
   a widget's struct raises none.
+- A placement may wire a signal to `go`, `toggle` or `play` instead of a
+  handler (`CustomStepperWithInt32 blink on:changed=play(flash)`): the page's
+  `Handler` gets nothing from it, and the routing carries the action out
+  on the instance once its code returns, before the page's handlers
+  (`Runtime::carry_out_signal_action`).
 - A widget with code needs no `signal` line: its struct may only keep what
   the widget shows (a help line the page writes). Its signal enum then
   has no variants, and the page's `Handler` gets nothing from it.
@@ -591,7 +603,7 @@ impl Widget for Stepper {
   the widget act, a "cancel" hide its prompt.
 - A widget with code inside another widget with code belongs to that
   one: its placement names a handler of the outer code
-  (`Stepper width on:changed=WidthChanged` in a SizePicker gives
+  (`CustomStepperWithInt32 width on:changed=WidthChanged` in a SizePicker gives
   `SizePickerHandler::WidthChanged(i32)`), and the outer struct keeps its
   inner widgets in a field named `widgets` (`<Widget>Widgets`, made by
   the build). Inside a widget with no code it belongs to the page, under
@@ -599,7 +611,8 @@ impl Widget for Stepper {
   the outer widget's (`on:changed=emit(stepped)`).
 - In a `repeat`'s rows, each row the repeat makes gets a struct, made and
   loaded with the row; a signal names the row by its place among the rows
-  made: `Handler::AmountChanged(2, 19)`.
+  made: `Handler::AmountChanged(2, 19)`, as every handler written in a row
+  does (Repeat, "Inside the body").
 - Routing an event and its signal allocates nothing.
 - Refused at build: an instance with code that has no name, a row that is
   itself a widget with code (put it inside a node of the row), and a
@@ -2199,6 +2212,13 @@ fn task(id: i64, title: &str, done: bool) -> Item {
 - **Inside the body**: names are per-row local. An event from inside a
   row carries that row's node, and `Runtime::item_key(&page, ev.node)` is
   the row's key.
+- **A handler written in a row carries the row first**: its place among
+  the rows the repeat made, in the order they were made (a reused row
+  keeps its place). `Button pick on:activate=CellPicked` in the row gives
+  `Handler::CellPicked(row)`; a signal with a value raised there gives
+  `Handler::Dimmed(row, on)`. `Runtime::row_of(&page, node)` gives the
+  place from a node. A name written in a row and outside one is refused
+  where the build writes the page's code (one name, one variant).
 - **Not supported**: a repeat inside another repeat's template. It is
   a build error (G9018): code fills a repeat by its one name, and every
   outer row would hold one. A repeat inside a widget
@@ -3141,7 +3161,7 @@ View settings {
 | event | fires | value |
 |---|---|---|
 | `activate` | the node's OWN trigger gesture completed — Button: a completed tap or Enter/Space; List: tap or Enter/Space on a row. Never fires disabled | — (List: the event's node is the row; `Runtime::item_key` gives its key) |
-| `press` / `release` | a finger landed on a press surface, a Slider or the root of a widget with a `behavior` line, and that gesture ended — `release` fires exactly once per `press` (on a behavior root, after the `change`), however the gesture ends (lift inside or out, cancel, a Scroll taking it, a second finger giving it to a box with `on:pointer_multi=` around it, the node disabling under the finger) | — |
+| `press` / `release` | a finger landed on a press surface, a Slider or the root of a widget with a `behavior` line, and that gesture ended — `release` fires exactly once per `press`, as its last event (after the press's `change` and `activate`), however the gesture ends (lift inside or out, cancel, a Scroll taking it, a second finger giving it to a box with `on:pointer_multi=` around it, the node disabling under the finger) | — |
 | `change` | the committed value is now different — once per commit, genuine transitions only | Check/Toggle a bool, Slider a number, Input the text, `choice` the picked Radio's name; for a List read the keys with `Runtime::selected_keys` |
 | `edit` | a live, UNCOMMITTED value moved — Slider per drag tick, Input per keystroke that changes the text; a Button, Check or Toggle has no edit | the live value |
 | `show` / `hide` | the node was shown or hidden — takes `play(anim)` | — |
@@ -3350,7 +3370,7 @@ glide freezes mid-flight until the next input.
 | `rt.set_visible`, `rt.show` | Show or hide a node. Both play its `on:show`/`on:hide` anims: `show` at once, `set_visible` on the next frame. |
 | `rt.set_state(node, DISABLED, on)`, `rt.has(node, SELECTED)` | Flip or read a state bit. |
 | `rt.set_value(&mut page, root, v)`, `rt.set_custom` / `custom` | A widget's value (its `$value`); a widget's own declared states (`state`). |
-| `rt.set_items` / `items` / `item_key`, `rt.set_selected` / `selected_keys` | A repeat's rows and a List's selection (see Repeat, List). |
+| `rt.set_items` / `items` / `item_key` / `row_of`, `rt.set_selected` / `selected_keys` | A repeat's rows, the row a node is in, and a List's selection (see Repeat, List). |
 | `rt.set_scroll` / `scroll_of` / `scroll_into_view` | A Scroll's position. |
 | `rt.play_entrances(&page)` | Plays each visible node's `on:show` once, when the page first shows. |
 | `rt.play_uncovers(&page)` | Plays each visible node's `on:uncover`: the host calls it when the page that covered this one leaves. |

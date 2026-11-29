@@ -1,5 +1,5 @@
-//! The page that places a Stepper, a SizePicker, a LabeledStepper, a
-//! Fader and Notes (`ui/counter_page.gogo`).
+//! The page that places a CustomStepperWithInt32, a SizePicker, a
+//! LabeledStepper, a Fader and Notes (`ui/counter_page.gogo`).
 
 use turbodot::prelude::*;
 
@@ -33,9 +33,9 @@ impl Page for CounterPage {
         Some(&mut self.widgets)
     }
 
-    /// Three lines, each with a Stepper and a Note. Their structs are made
-    /// with the rows; `sync_rows` makes them now, so this call can write
-    /// into them.
+    /// Three lines, each with a CustomStepperWithInt32 and a Note. Their
+    /// structs are made with the rows; `sync_rows` makes them now, so this
+    /// call can write into them.
     fn loaded(&mut self, host: &mut Host) {
         let ui: &mut PageUi = &mut *host.ui;
         ui.runtime.set_count(&mut ui.page, counter_page::NAMES.lines, LINES);

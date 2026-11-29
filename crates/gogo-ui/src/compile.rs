@@ -495,8 +495,24 @@ struct Wiring {
     widget: String,
     signals: Vec<SignalDecl>,
     has_code: bool,
-    /// (signal, the placement's `on:` word with the action as written).
-    wired: Vec<(String, AstProp)>,
+    /// The placement's `on:<signal>=` words.
+    wired: Vec<Wire>,
+}
+
+/// One `on:<signal>=` word of a widget's placement.
+#[derive(Clone)]
+struct Wire {
+    signal: String,
+    /// The word as written: a handler name, `emit(…)`, or an action.
+    word: AstProp,
+    /// `go(…)`, `toggle(…)` or `play(…)`, compiled at the placement's own
+    /// line.
+    ///
+    /// Needed because a signal raised by code deeper in reaches this word
+    /// from inside other widgets (`code_signal_wire`), where `open` in
+    /// `go(open)` or `fade` in `play(fade)` would name another widget's
+    /// arrangement or anim.
+    action: Option<Action>,
 }
 
 /// Does the widget declaration `n` take input: a `behavior`, `state`,
@@ -5585,7 +5601,7 @@ impl<'a> Compiler<'a> {
                     self.error("G5001", n.line, format!("`{}` is `for={:?}` — it fills a {:?}'s body; instantiate it as the direct body: `{:?} name {{ {} … }}`", n.type_word, host, host, host, n.type_word));
                 }
             }
-            let wired: Vec<(String, AstProp)> = self.placement_wiring(n, &def);
+            let wired: Vec<Wire> = self.placement_wiring(n, &def);
             let mut scope = HashMap::new();
             for p in &def.params {
                 scope.insert(p.key.clone(), p.value.clone());
@@ -5878,8 +5894,8 @@ impl<'a> Compiler<'a> {
             // root, under each signal's name (no event has one, so input
             // never fires it): the build reads it from there.
             if def.code.is_some() {
-                for (signal, wire) in &wired {
-                    if let Some(h) = self.code_signal_wire(&n.type_word, signal, wire, &def) {
+                for wire in &wired {
+                    if let Some(h) = self.code_signal_wire(wire, &def) {
                         t.handlers.push(h);
                     }
                 }
@@ -7166,8 +7182,8 @@ impl<'a> Compiler<'a> {
     /// Needed because a placement hears its widget through the widget's
     /// signals alone: any other word would sit on the line and never run,
     /// so it is refused (G5005), naming the signals there are.
-    fn placement_wiring(&mut self, n: &AstNode, def: &WidgetDef) -> Vec<(String, AstProp)> {
-        let mut wired: Vec<(String, AstProp)> = Vec::new();
+    fn placement_wiring(&mut self, n: &AstNode, def: &WidgetDef) -> Vec<Wire> {
+        let mut wired: Vec<Wire> = Vec::new();
         let name: &str = n.name.as_deref().unwrap_or("(no name)");
         for p in n.props.iter().filter(|p| p.key.starts_with("on:")) {
             let word: &str = &p.key["on:".len()..];
@@ -7179,10 +7195,13 @@ impl<'a> Compiler<'a> {
             let outer: u16 = self.enter_origin(p.origin);
             if def.signals.iter().any(|s| s.name == word) {
                 let is_handler_or_emit: bool = matches!(&p.value, AstValue::Ident { .. }) || matches!(&p.value, AstValue::Call { name, .. } if name == "emit");
-                if def.code.is_some() && !is_handler_or_emit {
-                    self.error("G5005", p.line, format!("`on:{word}={}` on `{name}`: widget `{}` has code, which raises `{word}` itself, so the signal reaches a handler — name one (`on:{word}=<Name>`), or raise a signal of the widget around it (`on:{word}=emit(<signal>)`)", spell(&p.value), n.type_word));
-                } else if self.wire_fits_level(word, p, def) {
-                    wired.push((word.to_string(), p.clone()));
+                if self.wire_fits_level(word, p, def) {
+                    // A refused action is said once, here, and wires
+                    // nothing.
+                    let action: Option<Action> = if is_handler_or_emit { None } else { self.action_of(word, p) };
+                    if is_handler_or_emit || action.is_some() {
+                        wired.push(Wire { signal: word.to_string(), word: p.clone(), action });
+                    }
                 }
             } else {
                 let list: String = if def.signals.is_empty() { format!("`{}` raises none", n.type_word) } else { format!("its signals: {}", def.signals.iter().map(|s| format!("`{}`", s.name)).collect::<Vec<_>>().join(", ")) };
@@ -7252,21 +7271,27 @@ impl<'a> Compiler<'a> {
     /// names a handler or has code of its own. Each word on the way was
     /// checked on its own line (`wire_fits_level`).
     ///
+    /// A word out there that is an action (`go`, `toggle`, `play`) was
+    /// compiled at its own line; the routing carries it out when the code
+    /// raises the signal (`Runtime::carry_out_signal_action`).
+    ///
     /// Returns `None` for a widget around it that does not wire the
-    /// signal it passes on to (that signal goes nowhere), and for a word
-    /// out there that is an action (G5005): the routing hands a signal of
-    /// code to a handler, and carries out no `go`, `toggle` or `play`.
-    fn code_signal_wire(&mut self, widget: &str, signal: &str, wire: &AstProp, def: &WidgetDef) -> Option<OnHandler> {
+    /// signal it passes on to: that signal goes nowhere.
+    fn code_signal_wire(&mut self, wire: &Wire, def: &WidgetDef) -> Option<OnHandler> {
+        let signal: &str = &wire.signal;
         let event: StrId = self.intern(signal);
         let has_value: bool = def.signals.iter().any(|s| s.name == signal && s.ty.is_some());
         // The value is the code's own while the signal is wired straight
         // to a handler; a level with no code passes on its own signal's.
         let mut value: HandlerValue = if has_value { HandlerValue::OfSignal } else { HandlerValue::NoValue };
-        let mut wire: AstProp = wire.clone();
+        let mut wire: Wire = wire.clone();
         let mut depth: usize = self.wirings.len();
         loop {
             let level: Option<Wiring> = depth.checked_sub(1).map(|d| self.wirings[d].clone());
-            match &wire.value {
+            if let Some(action) = wire.action {
+                return Some(OnHandler { event, action, value: HandlerValue::NoValue });
+            }
+            match &wire.word.value {
                 AstValue::Ident { word, .. } => return Some(OnHandler { event, action: Action::Named(self.intern(word)), value }),
                 AstValue::Call { name, args } if name == "emit" => {
                     let outer_signal: String = args.first().and_then(AstValue::as_ident)?.to_string();
@@ -7281,7 +7306,7 @@ impl<'a> Compiler<'a> {
                     if level.has_code {
                         return Some(OnHandler { event, action: Action::Emit(self.intern(&outer_signal)), value });
                     }
-                    let (_, next) = level.wired.iter().find(|(s, _)| *s == outer_signal)?.clone();
+                    let next: Wire = level.wired.iter().find(|w| w.signal == outer_signal)?.clone();
                     // Past a widget with no code, the value is that
                     // widget's signal's: one an event could carry too, or
                     // the code's own value, of a type no event carries.
@@ -7291,13 +7316,9 @@ impl<'a> Compiler<'a> {
                     wire = next;
                     depth -= 1;
                 }
-                other => {
-                    let outer: u16 = self.enter_origin(wire.origin);
-                    let word: &str = &wire.key["on:".len()..];
-                    self.error("G5005", wire.line, format!("`{}={}`: `{word}` is raised by the code of widget `{}` inside, so it reaches a handler — name one (`{}=<Name>`), or raise a signal of the widget around it (`{}=emit(<signal>)`)", wire.key, spell(other), widget, wire.key, wire.key));
-                    self.origin = outer;
-                    return None;
-                }
+                // Refused at its own line (`placement_wiring`): never
+                // wired.
+                _ => return None,
             }
         }
     }
@@ -7612,6 +7633,28 @@ impl<'a> Compiler<'a> {
             }
             return None;
         }
+        let action: Action = self.action_of(event, p)?;
+        // `on:show`, `on:hide` and `on:uncover` play an anim and nothing
+        // else. A node shows or hides inside the runtime (a `when`,
+        // `Runtime::show`), and host says when a page is uncovered
+        // (`Runtime::play_uncovers`): no event leaves for a host and
+        // nothing flips an arrangement, so any other action would sit
+        // there and never run.
+        if matches!(event, "show" | "hide" | "uncover") && !matches!(action, Action::Play(_)) {
+            let why: &str = if event == "uncover" { "a page that is uncovered sends no event" } else { "a node that shows or hides sends no event" };
+            self.error("G0084", p.line, format!("`on:{event}` takes `play(<anim>)` only — {why}, so `{}` would never run", spell(&p.value)));
+            return None;
+        }
+        let event_id = self.intern(event);
+        Some(OnHandler { event: event_id, action, value: HandlerValue::NoValue })
+    }
+
+    /// The action `p`, an `on:<word>=` line, names: a handler name, `go`,
+    /// `toggle`, `play` or `emit`, compiled at the level the compiler is
+    /// on (a name a widget declares is that widget's own in its body).
+    ///
+    /// Returns `None` after an error.
+    fn action_of(&mut self, word: &str, p: &AstProp) -> Option<Action> {
         let action = match &p.value {
             AstValue::Ident { word, .. } => Action::Named(self.intern(word)),
             AstValue::Call { name, args } => {
@@ -7664,23 +7707,11 @@ impl<'a> Compiler<'a> {
                 }
             }
             other => {
-                self.error("G0052", p.line, format!("`on:{event}` needs a handler name or an action, not `{}`", spell(other)));
+                self.error("G0052", p.line, format!("`on:{word}` needs a handler name or an action, not `{}`", spell(other)));
                 return None;
             }
         };
-        // `on:show`, `on:hide` and `on:uncover` play an anim and nothing
-        // else. A node shows or hides inside the runtime (a `when`,
-        // `Runtime::show`), and host says when a page is uncovered
-        // (`Runtime::play_uncovers`): no event leaves for a host and
-        // nothing flips an arrangement, so any other action would sit
-        // there and never run.
-        if matches!(event, "show" | "hide" | "uncover") && !matches!(action, Action::Play(_)) {
-            let why: &str = if event == "uncover" { "a page that is uncovered sends no event" } else { "a node that shows or hides sends no event" };
-            self.error("G0084", p.line, format!("`on:{event}` takes `play(<anim>)` only — {why}, so `{}` would never run", spell(&p.value)));
-            return None;
-        }
-        let event_id = self.intern(event);
-        Some(OnHandler { event: event_id, action, value: HandlerValue::NoValue })
+        Some(action)
     }
 
     /// Whether `p`, an `on:<word>=` line written on a page (no widget
@@ -7788,12 +7819,15 @@ impl<'a> Compiler<'a> {
         if level.has_code {
             return Some(OnHandler { event: self.intern(event), action: Action::Emit(signal_id), value });
         }
-        let (_, wire) = level.wired.iter().find(|(s, _)| s == signal)?.clone();
+        let wire: Wire = level.wired.iter().find(|w| w.signal == signal)?.clone();
+        if let Some(action) = wire.action {
+            return Some(OnHandler { event: self.intern(event), action, value: HandlerValue::NoValue });
+        }
         // The placement's word names the handler of its own level: the
         // value is this signal's when it names a handler there, the next
         // signal's when it raises one in turn.
-        let names_a_handler: bool = matches!(wire.value, AstValue::Ident { .. });
-        let mut h: OnHandler = self.outer(|c| c.on_word(event, &wire, kind, carries))?;
+        let names_a_handler: bool = matches!(wire.word.value, AstValue::Ident { .. });
+        let mut h: OnHandler = self.outer(|c| c.on_word(event, &wire.word, kind, carries))?;
         if names_a_handler {
             h.value = value;
         }

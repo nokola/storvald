@@ -24,7 +24,7 @@ Priority when several hold (higher wins per property): arrangements <
 | event | fires | payload |
 |---|---|---|
 | `activate` | the node's own trigger gesture completed — a Button's tap or Enter/Space, a List row's tap | — (List: the event's node is the row; `Runtime::item_key` gives its key) |
-| `press` / `release` | a finger landed on a press surface, a Slider or the root of a widget with a `behavior` line, and that gesture ended (exactly one `release` per `press`, a cancelled drag included; on a behavior root it comes after the `change`) | — |
+| `press` / `release` | a finger landed on a press surface, a Slider or the root of a widget with a `behavior` line, and that gesture ended (exactly one `release` per `press`, a cancelled drag included; it is the press's last event, after its `change` and `activate`) | — |
 | `change` | the COMMITTED value is now different — once per genuine transition a tap, a drag or a key makes; a write from code reports nothing | the new value |
 | `edit` | a live, uncommitted value moved — per drag tick, per keystroke that changes the text | the live value |
 | `show` / `hide` | visibility choreography — takes `play(anim)` | — |

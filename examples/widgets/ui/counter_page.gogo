@@ -1,27 +1,35 @@
 // The page that places the widgets: each placement wires its widget's
 // signals to the page's handlers (`src/counter_page.rs`).
 uses "look.gogo"
-uses "stepper.gogo"
+uses "custom_stepper_with_int32.gogo"
 uses "size_picker.gogo"
 uses "labeled_stepper.gogo"
 uses "fader.gogo"
 uses "note.gogo"
 
+// The status line lights up again from dim.
+anim flash { status.opacity from=0.4, to=1, duration=0.2 }
+
 View counterRoot {
     Column halign=left, valign=top, spacing=16, padding=16 {
-        Stepper count on:changed=CountChanged
+        CustomStepperWithInt32 count on:changed=CountChanged
         SizePicker size on:size_changed=SizeChanged
         LabeledStepper zoom label="Zoom", on:stepped=ZoomStepped
         Fader volume on:value_changed=VolumeChanged, on:drag_started=VolumeGrabbed,
             on:drag_ended=VolumeLetGo
         Note status
-        // Rows the page makes when it loads: each row's Stepper tells the
-        // page with the row's place; its Note tells nothing.
+        // Each step of this one plays `flash`, with no page code: a
+        // placement wires a signal of a widget with code to `go`, `toggle`
+        // or `play` as it wires any other.
+        CustomStepperWithInt32 blink on:changed=play(flash)
+        // Rows the page makes when it loads: each row's
+        // CustomStepperWithInt32 tells the page with the row's place; its
+        // Note tells nothing.
         Column lineList spacing=8 {
             repeat lines {
                 Row line spacing=8 {
                     Label text="Line", width=80
-                    Stepper amount on:changed=AmountChanged
+                    CustomStepperWithInt32 amount on:changed=AmountChanged
                     Note hint
                 }
             }

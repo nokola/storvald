@@ -281,6 +281,25 @@ pub trait HandlerName: Clone {
         let _ = kind;
         Self::from_name(name)
     }
+
+    /// The handler names written on nodes in a repeat's row: their
+    /// variant carries the row first (`Handler::CellPicked(usize)`), so
+    /// `from_name` and `from_event` make none of them, `from_row_event`
+    /// does.
+    ///
+    /// Needed so an engine that keeps the variants by name knows which
+    /// ones to make at each event, with the row the event's node is in
+    /// (`Runtime::row_of`).
+    const TAKES_ROW: &'static [&'static str] = &[];
+
+    /// Variant for a handler name written in a repeat's row, with `row`
+    /// first and the value `kind` carries when the variant takes one.
+    /// `None`: no such name in a row, or the event carries no value of the
+    /// variant's type.
+    fn from_row_event(name: &str, kind: &crate::input::EventKind, row: usize) -> Option<Self> {
+        let _ = (name, kind, row);
+        None
+    }
 }
 
 /// One field value a repeat item carries — the leaf types the shipped
@@ -1704,6 +1723,29 @@ impl Runtime {
     pub fn items(&self, page: &Page, repeat: NodeId) -> Vec<NodeId> {
         let _ = page;
         self.pools.iter().find(|p| p.repeat == repeat).map(|p| p.live.iter().map(|s| p.slots[*s as usize]).collect()).unwrap_or_default()
+    }
+
+    /// The place among its repeat's rows of the innermost row `node` sits
+    /// in, counted in the order the rows were made (a reused row keeps its
+    /// place; `row_slots` lists them in that order). `None` outside every
+    /// row.
+    ///
+    /// Needed to make the handler of an event on a node in a row, which
+    /// carries the row first (`Handler::CellPicked(row)`,
+    /// `HandlerName::from_row_event`).
+    pub fn row_of(&self, page: &Page, node: NodeId) -> Option<usize> {
+        let mut at: NodeId = node;
+        while at != NO_NODE && at.index() < page.nodes.len() {
+            // A row's root is copied onto the end of the arena: each
+            // pool's slots rise.
+            for pool in &self.pools {
+                if let Ok(place) = pool.slots.binary_search(&at) {
+                    return Some(place);
+                }
+            }
+            at = page.declared_parent(at);
+        }
+        None
     }
 
     /// The keyed-repeat row `node` sits in, if any — the key the shipped
@@ -3328,6 +3370,41 @@ impl Runtime {
         let Ok(at) = self.control_poses.binary_search_by_key(&root, |p| p.root) else { return BASE };
         let pose: ControlPose = self.control_poses[at];
         if pose.arrangement == BASE { BASE } else { ArrangementId::from_index(pose.arrangement.index() - pose.first as usize) }
+    }
+
+    /// Carries out `action` when it is one a file wires by itself, raised
+    /// on `node`: `go(x)` and `toggle(x)` flip the view's arrangement
+    /// (written in a widget's body, the arrangement of the instance `node`
+    /// is in), `play(x)` starts the anim. A handler name or `emit(X)` is
+    /// the host's to answer, and does nothing here.
+    pub(crate) fn carry_out(&mut self, page: &Page, node: NodeId, action: Action) {
+        match action {
+            Action::Go(a) => self.go_id(a),
+            Action::ToggleArrangement(a) => self.toggle_id(a),
+            Action::GoInControl(place) => self.act_in_control(page, node, place, false),
+            Action::ToggleInControl(place) => self.act_in_control(page, node, place, true),
+            Action::Play(anim) => self.play_id(page, anim, Finish::Nothing),
+            Action::Named(_) | Action::Emit(_) => {}
+        }
+    }
+
+    /// Carries out the action the line that places a widget wires to one
+    /// of its signals (`on:changed=go(wide)`), once the widget's code has
+    /// raised `signal`; `root` is that instance's root.
+    ///
+    /// Needed so a placement wires a signal of a widget with code to the
+    /// same actions as one of a widget with no code: the page's file says
+    /// what happens, with no page code. The routing the build writes calls
+    /// it after the widget's code returns, before the page's handlers.
+    ///
+    /// Reads the action from the page, so a hot reload that changes it
+    /// takes effect. A signal wired to a handler does nothing here.
+    pub fn carry_out_signal_action(&mut self, page: &Page, root: NodeId, signal: &str) {
+        let (first, count) = page.nodes[root].handlers;
+        let wired: Option<Action> = page.handlers[first as usize..(first + count) as usize].iter().find(|h| page.str(h.event) == signal).map(|h| h.action);
+        if let Some(action) = wired {
+            self.carry_out(page, root, action);
+        }
     }
 
     /// Carries out `go(<name>)` or `toggle(<name>)` written in a widget's

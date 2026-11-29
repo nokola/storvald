@@ -26,9 +26,10 @@ from the widget's code (`cx.emit`), G5007.
 
 The page hears each wired signal as a variant of its `Handler`, with the
 value: `Handler::VolumeChanged(0.5)`. A signal no placement wires goes
-nowhere. A widget inside a widget passes its signal on with `emit`:
-`Stepper stepper on:changed=emit(stepped)`, and the value keeps its
-type.
+nowhere; one wired to `go(…)`, `toggle(…)` or `play(…)` runs the action
+with no handler. A widget inside a widget passes its signal on with `emit`:
+`CustomStepperWithInt32 stepper on:changed=emit(stepped)`, and the value keeps
+its type.
 
 A signal's name says what happened, in the widget's words
 (`value_changed`, `undo_pressed`). An event word (`change`, `press`) is
