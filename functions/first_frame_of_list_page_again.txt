@@ -1,4 +1,4 @@
-# `first_frame_of_list_page_again` at commit ffc088ae47fde704db5f7e36deaf2e1184bb2fe4: instructions by function, 8260020 in all.
+# `first_frame_of_list_page_again` at commit 30c9f4f5c057d56d5598db3134807f5964c61816: instructions by function, 8260936 in all.
 # A function's own code only: what it calls is counted at the called function.
 1547302 <gogo_ui::page::Page>::kind_default::{closure#0}
 1280313 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -25,13 +25,13 @@
 55717 <gogo_ui::layout::Lay>::place_children'2
 43709 <gogo_ui::tree::PlacedTree>::build
 41210 <gogo_ui::layout::Lay>::text_extent
+40438 gogo_ui::draw::clips
 39675 gogo_ui::runtime::ladder_node
-39626 gogo_ui::draw::clips
 36736 <gogo_ui::layout::Lay>::bare_image_in_column
 34744 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&u64>
 33694 gogo_ui::runtime::ladder_motion_and_seat
 28858 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
-27562 <gogo_text::TextEngine>::measure
+27666 <gogo_text::TextEngine>::measure
 25888 <gogo_ui::layout::Lay>::seat
 24770 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
 24635 gogo_ui::runtime::resolve_into::{closure#46}
@@ -76,7 +76,7 @@
 2760 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
 2629 <gogo_ui::runtime::Resolved>::font_size
 2424 _int_free_maybe_trim
-2218 __memcmp_avx2_movbe
+2220 __memcmp_avx2_movbe
 1717 _int_free_chunk
 1605 gogo_ui::draw::walk
 1604 <gogo_ui::draw::DrawCache>::emit
@@ -99,7 +99,7 @@
 242 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 206 gogo_ui::runtime::kind_visual_default
 199 gogo_ui::runtime::compose_anim
-188 <gogo_ui::draw::DrawCache>::remember
+186 <gogo_ui::draw::DrawCache>::remember
 183 <gogo_ui::layout::LayoutCache>::patch
 179 <gogo_ui::runtime::Resolved>::follow
 176 0x0000000004d32680

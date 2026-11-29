@@ -1,4 +1,4 @@
-# `open_controls_page` at commit ffc088ae47fde704db5f7e36deaf2e1184bb2fe4: instructions by function, 125445 in all.
+# `open_controls_page` at commit 30c9f4f5c057d56d5598db3134807f5964c61816: instructions by function, 125439 in all.
 # A function's own code only: what it calls is counted at the called function.
 27025 __memcpy_avx_unaligned_erms
 11818 <gogo_ui::tree::PlacedTree>::build
@@ -24,7 +24,7 @@
 1258 <gogo_ui::page::Page>::from_static
 1140 gogo_ui::input::event_action
 868 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
-766 __memcmp_avx2_movbe
+752 __memcmp_avx2_movbe
 612 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
 599 <gogo_ui::anim::Player>::new
 590 gogo_ui::draw::hit_laid_at
@@ -33,7 +33,7 @@
 507 <gogo_ui::input::Input>::touch_press
 438 gogo_ui::runtime::settle_seats
 438 realloc
-372 gogo_ui::draw::clips
+380 gogo_ui::draw::clips
 338 gogo_ui::draw::moved_rects
 336 <alloc::raw_vec::RawVec<char>>::grow_one
 336 _int_realloc

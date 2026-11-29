@@ -1,4 +1,4 @@
-# `scroll_step` at commit ffc088ae47fde704db5f7e36deaf2e1184bb2fe4: instructions by function, 3347723 in all.
+# `scroll_step` at commit 30c9f4f5c057d56d5598db3134807f5964c61816: instructions by function, 3348532 in all.
 # A function's own code only: what it calls is counted at the called function.
 662840 gogo_ui::draw::walk'2
 636741 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -10,7 +10,7 @@
 63575 __memcpy_avx_unaligned_erms
 52910 gogo_ui::runtime::deref
 42482 gogo_ui::runtime::resolve_into
-39626 gogo_ui::draw::clips
+40438 gogo_ui::draw::clips
 28850 <gogo_ui::runtime::Resolved>::inherited
 28575 <gogo_ui::layout::Lay>::show_under
 25326 gogo_ui::runtime::resolve_into::{closure#46}
@@ -40,7 +40,7 @@
 3305 gogo_ui::layout::follow_table::<[f32; 2]>
 3216 <gogo_ui::runtime::Resolved>::ident_by_id
 2629 <gogo_ui::runtime::Resolved>::font_size
-2182 __memcmp_avx2_movbe
+2181 __memcmp_avx2_movbe
 1608 <(gogo_ui::page::NodeId, gogo_ui::page::Prop) as core::slice::cmp::SlicePartialEq<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>>::equal_same_length
 1605 gogo_ui::draw::walk
 1413 gogo_ui::runtime::settle_seats
@@ -55,7 +55,7 @@
 172 <gogo_ui::runtime::Runtime>::frame_retained
 167 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 162 <turbodot::program::Program<storvald_perf::AppState>>::frame
-153 <gogo_ui::draw::DrawCache>::remember
+151 <gogo_ui::draw::DrawCache>::remember
 125 <gogo_ui::input::Input>::tick
 125 <gogo_ui::layout::LayoutCache>::run
 123 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages

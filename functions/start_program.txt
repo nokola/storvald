@@ -1,4 +1,4 @@
-# `start_program` at commit ffc088ae47fde704db5f7e36deaf2e1184bb2fe4: instructions by function, 1061996 in all.
+# `start_program` at commit 30c9f4f5c057d56d5598db3134807f5964c61816: instructions by function, 1061997 in all.
 # A function's own code only: what it calls is counted at the called function.
 368535 __memcpy_avx_unaligned_erms
 32186 _int_malloc
@@ -100,7 +100,7 @@
 1558 <harfrust::hb::ot_shape_plan::ShapePlanKey>::matches
 1547 <read_fonts::table_ref::TableRef<read_fonts::tables::layout::CoverageFormat2Marker>>::range_records
 1506 <harfrust::hb::ot_shape::hb_ot_shape_planner_t>::compile
-1479 __memcmp_avx2_movbe
+1465 __memcmp_avx2_movbe
 1444 <read_fonts::table_ref::TableRef<read_fonts::tables::gsub::LigatureSubstFormat1Marker>>::ligature_sets
 1440 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 1403 <harfrust::hb::buffer::hb_buffer_t>::sync
@@ -157,10 +157,10 @@
 607 _int_free_chunk
 596 <cosmic_text::font::fallback::FontFallbackIter>::check_missing
 590 gogo_ui::draw::walk
+588 gogo_ui::draw::clips
 586 <read_fonts::FileRef>::new
 584 <cosmic_text::buffer_line::BufferLine>::shape
 576 <alloc::collections::btree::map::BTreeMap<cosmic_text::font::fallback::MonospaceFallbackInfo, alloc::collections::btree::set_val::SetValZST> as core::ops::drop::Drop>::drop
-576 gogo_ui::draw::clips
 559 <read_fonts::table_ref::TableRef<read_fonts::tables::gpos::PairPosFormat1Marker>>::pair_set_offsets
 552 <gogo_text::TextEngine>::buffer_wrapped
 552 gogo_ui::runtime::ladder_node
@@ -206,8 +206,8 @@
 339 gogo_ui::runtime::resolve_into::{closure#46}
 338 <read_fonts::table_ref::TableRef<read_fonts::tables::cmap::Cmap4Marker>>::end_code
 336 gogo_ui::layout::free_axis
+329 <hashbrown::map::HashMap<u64, gogo_text::KeptMeasure, std::hash::random::RandomState>>::insert
 328 <skrifa::metrics::Metrics>::new::<&skrifa::instance::Location>
-324 <hashbrown::map::HashMap<u64, gogo_text::KeptMeasure, std::hash::random::RandomState>>::insert
 311 <core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<bool, <alloc::vec::Vec<bool>>::extend_trusted<core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>::{closure#0}>::{closure#0}>
 304 <alloc::vec::Vec<cosmic_text::shape::ShapeSpan> as core::ops::drop::Drop>::drop
 300 <gogo_ui::layout::Lay>::reveal
@@ -254,7 +254,7 @@
 190 <harfrust::hb::ot_shape::hb_ot_shape_planner_t>::new
 189 <read_fonts::table_ref::TableRef<read_fonts::tables::layout::ChainedSequenceContextFormat3Marker>>::input_coverages
 189 gogo_ui::layout::star_split
-188 <gogo_ui::draw::DrawCache>::remember
+186 <gogo_ui::draw::DrawCache>::remember
 185 alloc_perturb
 180 <std::sync::once_lock::OnceLock<core::option::Option<alloc::boxed::Box<harfrust::hb::ot::lookup::LookupInfo>>>>::initialize::<<std::sync::once_lock::OnceLock<core::option::Option<alloc::boxed::Box<harfrust::hb::ot::lookup::LookupInfo>>>>::get_or_init<<harfrust::hb::ot::lookup::cache::LookupCache>::get<read_fonts::table_ref::TableRef<read_fonts::tables::gsub::GsubMarker>>::{closure#0}>::{closure#0}, !>
 178 <read_fonts::tables::cmap::CmapSubtable as read_fonts::read::FontRead>::read
