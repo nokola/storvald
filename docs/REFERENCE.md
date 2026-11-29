@@ -495,7 +495,13 @@ Card stats {
   no content at all. Content props (`font_size`, `text`, …) belong to
   content: **restyling content IS filling** — bring the node
   (`slot label { Label font_size=12 }`); the error routes there.
-- Region content is clipped to the region; bare content **fills** it (D71);
+- A region clips its content where it reaches past the region's edge: a
+  box laid out past it (at any depth), a box moved, scaled, turned or
+  swung, text (its letters may hang out of their box), a text box (its
+  selection handles hang below it), a `Surface`.
+  Content that stays inside draws with no clip (a clip is a draw call
+  more); `clip_contents=true` asks for one anyway. Bare content **fills**
+  the region (D71);
   `padding` insets every child's frame (centered children shift with
   asymmetric padding, like a padded box's true center). A region reports its
   content's minimum plus padding, so it never collapses in a Column/Panel.

@@ -486,8 +486,9 @@ fn authored_disabled_opacity(page: &Page, id: NodeId) -> bool {
 }
 
 /// Does this box cut its subtree at its own rectangle? Scroll viewports
-/// and slot regions clip; so does `clip_contents=true`, and a Label with
-/// `clip_text=true` cuts its own text. A WRITTEN size is hard too: a box
+/// clip; so does `clip_contents=true`, and a Label with `clip_text=true`
+/// cuts its own text. A slot region clips when something inside it
+/// reaches past its edge (`slot_content_leaves`). A WRITTEN size is hard too: a box
 /// with an exact `width=`/`height=` or a `max_*` cap cuts whatever pokes
 /// past it on that axis — the human wrote the number, so the box is
 /// neither enlarged nor spilled. Two children are left alone: one hanging
@@ -523,7 +524,32 @@ pub(crate) fn clips(page: &Page, res: &Resolved, rects: &[Rect], id: NodeId) -> 
                 px || py
             })
         });
-    matches!(node.kind, Kind::Scroll | Kind::List | Kind::Slot) || res.bool(page, id, PropKey::ClipContents).unwrap_or(false) || (node.kind == Kind::Label && res.bool(page, id, PropKey::ClipText).unwrap_or(false)) || written_overflow || shows_a_part(page, res, id)
+    matches!(node.kind, Kind::Scroll | Kind::List) || (node.kind == Kind::Slot && slot_content_leaves(page, res, rects, rects[id], id)) || res.bool(page, id, PropKey::ClipContents).unwrap_or(false) || (node.kind == Kind::Label && res.bool(page, id, PropKey::ClipText).unwrap_or(false)) || written_overflow || shows_a_part(page, res, id)
+}
+
+/// Does anything inside the slot region `region` (rect `own`) reach past
+/// its edge: a box laid out past it, a box that moves, scales, turns or
+/// swings (it may draw past where it is laid out), text (its letters may
+/// hang out of their box), a text box (its selection handles hang below
+/// it) or a Surface (code draws it)?
+///
+/// Needed so a region whose content stays inside draws with no clip: each
+/// clip is a scissor change and a draw call more, and a slider's two
+/// regions (`track`, `progress`) cost five sliders on one page ten of
+/// them, 0.8 ms a frame on an old phone's GL driver.
+///
+/// A gone box and what it holds count for nothing: they draw nothing.
+fn slot_content_leaves(page: &Page, res: &Resolved, rects: &[Rect], own: Rect, region: NodeId) -> bool {
+    res.children(page, region).any(|c| {
+        if res.gone(page, c) {
+            return false;
+        }
+        let r: Rect = rects[c];
+        let m = &res.motion[c.index()];
+        let moves: bool = m.translate != [0.0, 0.0] || m.scale != [1.0, 1.0] || m.rotate != 0.0 || m.swing != 0.0;
+        let past: bool = r.x < own.x - 0.01 || r.y < own.y - 0.01 || r.x + r.w > own.x + own.w + 0.01 || r.y + r.h > own.y + own.h + 0.01;
+        moves || past || res.prop(page, c, PropKey::Text).is_some() || matches!(page.nodes[c].kind, Kind::Input | Kind::Surface) || slot_content_leaves(page, res, rects, own, c)
+    })
 }
 
 /// Does this box show only a part of itself (`reveal_x` or `reveal_y`

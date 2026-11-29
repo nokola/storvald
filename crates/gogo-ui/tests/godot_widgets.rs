@@ -1005,3 +1005,47 @@ fn a_control_inside_a_control_follows_the_outer_value() {
     assert_eq!(lay(&page, &rt).look().num(&page, inner, PropKey::Value), Some(40.0), "the inner control's value");
     assert_eq!(shown_texts(&page, &mut rt), vec!["40".to_string()], "and the inner control's label");
 }
+
+/// A slot region clips only when something in it reaches past its edge
+/// (2026-11-29, the user: "clip only overflow"): a box laid out past it,
+/// one deeper inside, a box moved from where it is laid out, or text (its
+/// letters may hang out of their box). Content that stays inside draws
+/// with no clip, as a slider's track and fill do.
+///
+/// Needed because a clip is a scissor change and a draw call more: a
+/// slider's two regions cost five sliders on one page ten of them.
+#[test]
+fn a_slot_region_clips_only_what_reaches_past_it() {
+    let card = |inside: &str| format!("widget Card {{\n Layers width=100, height=40 {{\n  slot well width=60, height=20, halign=left, valign=top {{\n   {inside}\n  }}\n }}\n}}\nView visibility=visible {{\n Card c halign=left, valign=top\n}}\n");
+    // Whether the region clips, after `then` writes to the page's runtime.
+    let clips_well = |inside: &str, then: &dyn Fn(&Page, &mut Runtime)| -> bool {
+        let c = ok(&card(inside));
+        let p = &c.page;
+        let mut rt = Runtime::new(p);
+        then(p, &mut rt);
+        let f = lay(p, &rt);
+        let well = f.rects()[find(p, "c/well").index()];
+        draw(p, f.frame()).iter().any(|d| matches!(d, Draw::ClipPush(r) if *r == well))
+    };
+    let nothing = |_: &Page, _: &mut Runtime| {};
+    assert!(!clips_well("Rectangle width=fill, height=fill, color=#FF0000FF", &nothing), "content that fills the region: no clip");
+    assert!(!clips_well("Rectangle width=fill, height=fill, color=#FF0000FF\n   Rectangle 10x10, halign=left, valign=top, color=#00FF00FF", &nothing), "two boxes inside: no clip");
+    assert!(clips_well("Rectangle width=80, height=10, halign=left, valign=top, color=#FF0000FF", &nothing), "a box laid out past the edge");
+    // An overlay sizes nothing and its 10x10 parent leaves it be: it
+    // reaches past the region one level deeper.
+    assert!(clips_well("Layers 10x10, halign=left, valign=top {\n    Rectangle width=80, height=5, overlay=true, halign=left, valign=top, color=#FF0000FF\n   }", &nothing), "a box past the edge one level deeper");
+    assert!(clips_well("Label text=\"hi\"", &nothing), "text");
+    assert!(clips_well("Input box width=fill, height=fill", &nothing), "a text box: its selection handles hang below it");
+    let moved = |p: &Page, rt: &mut Runtime| rt.set_prop(find(p, "c/mark"), PropKey::TranslateX, Value::VNum(55.0));
+    assert!(clips_well("Rectangle mark 10x10, halign=left, valign=top, color=#FF0000FF", &moved), "a box moved from where it is laid out");
+    assert!(!clips_well("Rectangle mark 10x10, halign=left, valign=top, color=#FF0000FF", &nothing), "the same box at rest: no clip");
+
+    // The slider shape (the track and the fill the value drives): no clip
+    // anywhere in the instance.
+    let c = ok("widget Fader $value=3, $min=0, $max=10 {\n behavior slider by $value in $min..$max\n Layers width=fill, height=40 {\n  slot track height=8, valign=bottom, margin_left=16, margin_right=16 {\n   Rectangle width=fill, height=fill, color=#FFFFFF33\n   slot progress automatic=length by $value in $min..$max { Rectangle width=fill, height=fill, color=#1BA1E2FF }\n  }\n }\n}\nView visibility=visible {\n Fader f\n}\n");
+    let p = &c.page;
+    let rt = Runtime::new(p);
+    let f = lay(p, &rt);
+    let list = draw(p, f.frame());
+    assert!(!list.iter().any(|d| matches!(d, Draw::ClipPush(_))), "{list:#?}");
+}

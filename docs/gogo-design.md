@@ -1443,6 +1443,28 @@ SV69 step 11).
   the effect page's wheel goes side by side; the page's file would not
   say the bar stands up.
 
+### Changed 2026-11-29 (user): a slot region clips only what reaches past it
+
+A `slot` region clipped its content always. A slider made of a track
+region and a fill region drew two clips a row: on FanRust's brush dialog
+five sliders added ten clips, ten more draw calls with a scissor change
+each, and 0.8 ms a frame on the OnePlus's GL driver (FanRust's
+`docs/todo-storvald.md`, SV69 step 11).
+
+- **A region clips when something in it reaches past its edge** (user:
+  "clip only overflow"): a box laid out past it, at any depth; a box
+  moved, scaled, turned or swung (it may draw past where it is laid
+  out); text (its letters may hang out of their box); a text box (its
+  selection handles hang below it); a `Surface` (code draws it).
+  Otherwise it draws with no clip. `clip_contents=true` asks
+  for a clip as before.
+- The picture does not change: what draws inside a region with no clip
+  is what the clip would have kept. Hits agree, as before: draw and hit
+  read one answer (`clips`).
+- The other ways, asked: FanRust's slider fill back to a box its code
+  reveals (one clip a row left, the track region the slider behavior
+  reads), or keep the cost.
+
 ## 8. Property words per kind (E8, 2026-08-31)
 
 One table in `page.rs` (`kind_row`) says which words each kind takes. The
