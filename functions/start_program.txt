@@ -1,4 +1,4 @@
-# `start_program` at commit ab6cd02bc799e9fabb6d33d834379e4346d30c6b: instructions by function, 1061984 in all.
+# `start_program` at commit c7f0ce39517fd32c26c1aba24ead2b08368ee922: instructions by function, 1061973 in all.
 # A function's own code only: what it calls is counted at the called function.
 368535 __memcpy_avx_unaligned_erms
 32186 _int_malloc
@@ -100,7 +100,7 @@
 1558 <harfrust::hb::ot_shape_plan::ShapePlanKey>::matches
 1547 <read_fonts::table_ref::TableRef<read_fonts::tables::layout::CoverageFormat2Marker>>::range_records
 1506 <harfrust::hb::ot_shape::hb_ot_shape_planner_t>::compile
-1465 __memcmp_avx2_movbe
+1449 __memcmp_avx2_movbe
 1444 <read_fonts::table_ref::TableRef<read_fonts::tables::gsub::LigatureSubstFormat1Marker>>::ligature_sets
 1440 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 1403 <harfrust::hb::buffer::hb_buffer_t>::sync
@@ -129,8 +129,8 @@
 902 <gogo_ui::layout::Lay>::size_at_flag
 893 <gogo_ui::tree::PlacedTree>::build
 890 turbodot::pictures::image_table
+889 <gogo_ui::page::Page>::from_static
 888 <unicode_segmentation::grapheme::GraphemeCursor>::grapheme_category
-884 <gogo_ui::page::Page>::from_static
 861 __rustc::__rust_alloc
 860 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&u64>
 842 <harfrust::hb::ot_shape::hb_ot_shape_planner_t>::collect_features

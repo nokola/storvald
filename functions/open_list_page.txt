@@ -1,13 +1,13 @@
-# `open_list_page` at commit ab6cd02bc799e9fabb6d33d834379e4346d30c6b: instructions by function, 1818098 in all.
+# `open_list_page` at commit c7f0ce39517fd32c26c1aba24ead2b08368ee922: instructions by function, 1824616 in all.
 # A function's own code only: what it calls is counted at the called function.
 246343 _int_malloc
 159222 <gogo_ui::runtime::Watchers>::extend
 130262 __memcpy_avx_unaligned_erms
 116221 <gogo_ui::runtime::Runtime>::set_prop_by_id
 106320 <gogo_ui::runtime::Runtime>::set_items_by_id::{closure#1}
-77255 <gogo_ui::runtime::Runtime>::grow_pool
+83250 <gogo_ui::runtime::Runtime>::grow_pool
 74074 <gogo_ui::page::Page>::clone_subtree
-72326 __memcmp_avx2_movbe
+72844 __memcmp_avx2_movbe
 62121 _int_free_merge_chunk
 49425 malloc
 43194 __libc_malloc2
@@ -78,7 +78,7 @@
 1000 <gogo_ui::page::PropKey>::closed_words
 1000 <str as core::fmt::Display>::fmt
 990 __rustc::__rust_realloc
-974 <gogo_ui::page::Page>::from_static
+979 <gogo_ui::page::Page>::from_static
 770 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
 641 <storvald_perf::pages::ListPage as turbodot::page::Page<storvald_perf::AppState>>::show
 599 <gogo_ui::anim::Player>::new
