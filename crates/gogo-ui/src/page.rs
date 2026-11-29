@@ -61,9 +61,9 @@ macro_rules! id_newtype {
             /// This id's twin under another root: the same place in a
             /// subtree cloned from `from` to `to` (`Page::clone_subtree`
             /// keeps the layout, so a repeat slot's node is the template's
-            /// node moved by the roots' distance). The build's
-            /// `<Repeat>Slot::at` uses it, so code names a slot's parts
-            /// as typed fields, never by string path.
+            /// node moved by the roots' distance). `RepeatNames::at`
+            /// uses it, so code names a row's parts as typed fields, never
+            /// by string path.
             pub const fn rebase(self, from: $name, to: $name) -> $name {
                 $name(self.0 - from.0 + to.0)
             }
@@ -152,9 +152,10 @@ pub const NO_NODE: NodeId = NodeId(u32::MAX);
 /// with no `.node()` after it: `runtime.set_prop(NAMES.picture,
 /// PropKey::Width, ...)` beside `runtime.set_prop(NAMES.plate, ...)`.
 ///
-/// A call that needs one kind of node (the rows of a `repeat`, the text
-/// of a Label, the value of a Slider) takes a `NodeId`: a Surface is
-/// never one, and the build says so.
+/// A call that needs one kind of node (the text of a Label, the value of
+/// a Slider) takes a `NodeId`: a Surface is never one, and the build says
+/// so. The calls on a `repeat`'s rows take the repeat's own typed name
+/// (`RepeatName`).
 ///
 /// A call that takes a name only hands the id to `<its name>_by_id`,
 /// which holds its code. So that code is compiled once, in its own
@@ -2395,8 +2396,8 @@ impl Page {
     /// so no id ever re-means.
     ///
     /// The copy is the range `src..subtree_end` moved whole, so every
-    /// node keeps its offset from the root (the generated `<Repeat>Slot::at`
-    /// and the bind sites rely on that). That range is exactly the
+    /// node keeps its offset from the root (`RepeatNames::at` and the bind
+    /// sites rely on that). That range is exactly the
     /// template's subtree because the compiler places a repeat's template
     /// last among its children and lays its body out before the empties'
     /// (`place_children`) — checked here in debug builds.

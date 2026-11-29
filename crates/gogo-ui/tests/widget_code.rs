@@ -555,7 +555,7 @@ fn rows_with_widgets_with_code_get_a_struct_each_and_their_place() {
     assert!(rust.contains("    pub enum Handler {\n        AmountChanged(usize, f64),\n    }"), "{rust}");
     assert!(rust.contains("    pub struct LinesWidgets {\n        pub names: LinesSlot,\n        /// The row's place among the rows `repeat lines` made.\n        pub row: usize,\n        pub amount: crate::Stepper,\n    }"), "{rust}");
     assert!(rust.contains("        pub lines: gogo_ui::Rows<LinesWidgets>,"), "{rust}");
-    assert!(rust.contains("self.lines.sync(page, rt, NAMES.lines, |row, root| LinesWidgets::new(row, &LinesSlot::at(root)), |row, page, rt| gogo_ui::WidgetSet::load(row, page, rt));"), "{rust}");
+    assert!(rust.contains("self.lines.sync(page, rt, NAMES.lines, |row, root| LinesWidgets::new(row, &NAMES.lines.at(root)), |row, page, rt| gogo_ui::WidgetSet::load(row, page, rt));"), "{rust}");
     assert!(rust.contains("super::StepperSignal::ValueChanged(value) => heard(Handler::AmountChanged(row, value)),"), "{rust}");
     assert!(rust.contains("                if at == self.names.root {\n                    break;\n                }"), "a row's walk stops at its root: {rust}");
 }

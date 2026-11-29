@@ -254,10 +254,10 @@ fn the_build_writes_a_surface_s_name_with_its_type() {
     let board: NodeId = c.page.find("board").unwrap();
     assert!(code.contains("pub board: gogo_ui::CommandSurface,"), "{code}");
     assert!(code.contains(&format!("board: gogo_ui::CommandSurface::from_build(gogo_ui::{board:?}),")), "{code}");
-    // A row that is a Surface: `root` has the type, and `at` takes the
-    // row's node as `Runtime::items` hands it out.
+    // A row that is a Surface: `root` has the type, and the repeat's
+    // `at` reaches the row's node through it (`RowNames::row_root`).
     assert!(code.contains("pub struct TilesSlot {\n        pub root: gogo_ui::PictureSurface,\n    }"), "{code}");
-    assert!(code.contains("pub const fn at(slot_root: NodeId) -> TilesSlot {\n            TilesSlot::TEMPLATE.rebase(TilesSlot::TEMPLATE.root.node(), slot_root)"), "{code}");
+    assert!(code.contains("impl gogo_ui::RowNames for TilesSlot {\n        fn row_root(&self) -> NodeId {\n            self.root.node()\n        }"), "{code}");
     // A Surface inside a row.
     assert!(code.contains("pub struct RowsSlot {\n        pub root: NodeId,\n        pub thumb: gogo_ui::PictureSurface,\n    }"), "{code}");
     // A Surface inside a widget: the widget's names, and its `bind`

@@ -174,10 +174,10 @@ mod tests {
         let mut program: Program<()> = started();
         let rows: Vec<NodeId> = program.ui().rows(PAGE.lines);
         assert_eq!(rows.len(), crate::counter_page::LINES);
-        let second: counter_page::LinesSlot = counter_page::LinesSlot::at(rows[1]);
+        let second: counter_page::LinesSlot = PAGE.lines.at(rows[1]);
         assert_eq!(text(&program, second.amount.value), "10", "the page wrote into the row's CustomStepperWithInt32 at load");
         program.tap(second.amount.plus, 1.0);
-        let third: counter_page::LinesSlot = counter_page::LinesSlot::at(rows[2]);
+        let third: counter_page::LinesSlot = PAGE.lines.at(rows[2]);
         program.tap(third.amount.minus, 2.0);
         assert_eq!(heard(&program), [Handler::AmountChanged(1, 11), Handler::AmountChanged(2, 19)]);
         program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
@@ -197,7 +197,7 @@ mod tests {
         }
         program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
         let rows: Vec<NodeId> = program.ui().rows(PAGE.lines);
-        let last: counter_page::LinesSlot = counter_page::LinesSlot::at(rows[crate::counter_page::LINES]);
+        let last: counter_page::LinesSlot = PAGE.lines.at(rows[crate::counter_page::LINES]);
         assert_eq!(program.page::<CounterPage>().expect("on screen").widgets.lines.len(), crate::counter_page::LINES + 1);
         assert_eq!(text(&program, last.amount.value), "0", "loaded with its row");
         program.tap(last.amount.plus, 1.0);
@@ -277,7 +277,7 @@ mod tests {
         assert_eq!(text(&program, PAGE.status.root), "Ready", "loaded with the page");
         let rows: Vec<NodeId> = program.ui().rows(PAGE.lines);
         for (line, row) in rows.iter().enumerate() {
-            assert_eq!(text(&program, counter_page::LinesSlot::at(*row).hint.root), crate::counter_page::HINTS[line], "the page wrote into row {line}'s Note");
+            assert_eq!(text(&program, PAGE.lines.at(*row).hint.root), crate::counter_page::HINTS[line], "the page wrote into row {line}'s Note");
         }
         program.tap(PAGE.status.root, 1.0);
         program.tap(PAGE.reset, 2.0);
@@ -320,8 +320,8 @@ mod tests {
         let minus: Event = Event::on(page, PAGE.size.width_stepper.minus, EventKind::Activate);
         // And a CustomStepperWithInt32 in a row.
         let row: NodeId = program.ui().rows(PAGE.lines)[1];
-        let row_plus: Event = Event::on(page, counter_page::LinesSlot::at(row).amount.plus, EventKind::Activate);
-        let row_minus: Event = Event::on(page, counter_page::LinesSlot::at(row).amount.minus, EventKind::Activate);
+        let row_plus: Event = Event::on(page, PAGE.lines.at(row).amount.plus, EventKind::Activate);
+        let row_minus: Event = Event::on(page, PAGE.lines.at(row).amount.minus, EventKind::Activate);
         let mut signals: u32 = 0;
         let mut step_and_frame = |program: &mut Program<()>, signals: &mut u32| {
             for event in [&plus, &minus, &row_plus, &row_minus] {

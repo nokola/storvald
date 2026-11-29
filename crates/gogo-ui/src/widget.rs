@@ -27,6 +27,7 @@
 use crate::input::{Event, EventKind};
 use crate::layout::Rect;
 use crate::page::{NodeId, Page};
+use crate::repeat::RepeatName;
 use crate::runtime::Runtime;
 
 /// The part of a widget's code the build writes (`build_pages`, from the
@@ -242,7 +243,8 @@ impl<T> Rows<T> {
     /// structs at once calls `Widgets::sync_rows`.
     ///
     /// Allocates only when a row was made.
-    pub fn sync(&mut self, page: &mut Page, rt: &mut Runtime, repeat: NodeId, make: impl Fn(usize, NodeId) -> T, load: impl Fn(&mut T, &mut Page, &mut Runtime)) {
+    pub fn sync(&mut self, page: &mut Page, rt: &mut Runtime, repeat: impl RepeatName, make: impl Fn(usize, NodeId) -> T, load: impl Fn(&mut T, &mut Page, &mut Runtime)) {
+        let repeat: NodeId = repeat.repeat_node();
         while self.rows.len() < rt.row_slots(repeat).len() {
             let place: usize = self.rows.len();
             let root: NodeId = rt.row_slots(repeat)[place];

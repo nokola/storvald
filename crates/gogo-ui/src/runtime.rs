@@ -11,6 +11,7 @@ use crate::layout::{LayoutCache, LayoutStats, Rect, TextMeasure};
 use crate::locale::{KeyName, Locale};
 use crate::page::*;
 use crate::reload::{ShapeChange, Why, first_changed_node};
+use crate::repeat::RepeatName;
 use crate::tree::{Children, PlacedTree};
 
 /// What the last resolve tells the retained layout, the retained draw
@@ -1713,14 +1714,26 @@ impl Runtime {
     ///
     /// Needed by the build's `Rows`: one struct per row, kept as long as
     /// the row, found by its place here. Nothing allocated.
-    pub fn row_slots(&self, repeat: NodeId) -> &[NodeId] {
+    #[inline]
+    pub fn row_slots(&self, repeat: impl RepeatName) -> &[NodeId] {
+        self.row_slots_by_id(repeat.repeat_node())
+    }
+
+    /// What `row_slots` does, by the id of the repeat.
+    fn row_slots_by_id(&self, repeat: NodeId) -> &[NodeId] {
         self.pools.iter().find(|p| p.repeat == repeat).map(|p| p.slots.as_slice()).unwrap_or(&[])
     }
 
     /// A repeat's live rows, in display order (its `empty { }` child is
     /// not one). Rows exist once `set_count`/`set_items`/`reserve` built
     /// them — slots cloned from the hidden template, reused ever after.
-    pub fn items(&self, page: &Page, repeat: NodeId) -> Vec<NodeId> {
+    #[inline]
+    pub fn items(&self, page: &Page, repeat: impl RepeatName) -> Vec<NodeId> {
+        self.items_by_id(page, repeat.repeat_node())
+    }
+
+    /// What `items` does, by the id of the repeat.
+    fn items_by_id(&self, page: &Page, repeat: NodeId) -> Vec<NodeId> {
         let _ = page;
         self.pools.iter().find(|p| p.repeat == repeat).map(|p| p.live.iter().map(|s| p.slots[*s as usize]).collect()).unwrap_or_default()
     }
@@ -1822,7 +1835,13 @@ impl Runtime {
     /// shown rows do not change. The `empty { }` content shows exactly
     /// at zero rows. A steady call allocates nothing; the pool grows
     /// past `capacity=` only when the data does.
-    pub fn set_items(&mut self, page: &mut Page, repeat: NodeId, items: &[Item]) -> Result<(), String> {
+    #[inline]
+    pub fn set_items(&mut self, page: &mut Page, repeat: impl RepeatName, items: &[Item]) -> Result<(), String> {
+        self.set_items_by_id(page, repeat.repeat_node(), items)
+    }
+
+    /// What `set_items` does, by the id of the repeat.
+    fn set_items_by_id(&mut self, page: &mut Page, repeat: NodeId, items: &[Item]) -> Result<(), String> {
         let Some(info) = page.repeats.iter().find(|r| r.node == repeat).copied() else {
             return Err(format!("G9101: `{}` is not a repeat with a template", page.str(page.nodes[repeat].name)));
         };
@@ -2216,7 +2235,13 @@ impl Runtime {
     /// them); its `empty { }` content shows exactly at zero. The first
     /// call clones slots out to `capacity=` (or `n`, whichever is more)
     /// — never a ceiling: a bigger `n` grows the pool.
-    pub fn set_count(&mut self, page: &mut Page, repeat: NodeId, n: usize) {
+    #[inline]
+    pub fn set_count(&mut self, page: &mut Page, repeat: impl RepeatName, n: usize) {
+        self.set_count_by_id(page, repeat.repeat_node(), n)
+    }
+
+    /// What `set_count` does, by the id of the repeat.
+    fn set_count_by_id(&mut self, page: &mut Page, repeat: NodeId, n: usize) {
         let Some(info) = page.repeats.iter().find(|r| r.node == repeat).copied() else { return };
         let pi = self.pool_of(page, repeat);
         let target = n.max(info.capacity as usize);
@@ -2232,7 +2257,13 @@ impl Runtime {
     /// Builds a counted repeat out to its `capacity=` and shows every
     /// slot — for a host that drives the rows itself (GradientEdit hides
     /// and places marks per stop). Returns the slot count.
-    pub fn reserve(&mut self, page: &mut Page, repeat: NodeId) -> usize {
+    #[inline]
+    pub fn reserve(&mut self, page: &mut Page, repeat: impl RepeatName) -> usize {
+        self.reserve_by_id(page, repeat.repeat_node())
+    }
+
+    /// What `reserve` does, by the id of the repeat.
+    fn reserve_by_id(&mut self, page: &mut Page, repeat: NodeId) -> usize {
         let cap = page.repeats.iter().find(|r| r.node == repeat).map(|r| r.capacity as usize).unwrap_or(0);
         self.set_count(page, repeat, cap);
         cap

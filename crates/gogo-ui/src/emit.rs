@@ -4,7 +4,8 @@
 //! `on:` names and auto-wired Buttons, `enum Arrangement` and `enum Anim`
 //! (typed handles for `Runtime::go` / `play`), and a `Names` struct of
 //! node ids — a widget instance is a nested `<Widget>Names` entry
-//! (`NAMES.slider_size.track`). Build-wide: `emit_keys` (the translation
+//! (`NAMES.slider_size.track`), a repeat a `RepeatNames` with its row's
+//! names (`NAMES.rows.at(root).note`). Build-wide: `emit_keys` (the translation
 //! keys as `KEYS` + `enum Key`) and `emit_widget_names` (one
 //! `<Widget>Names` struct per widget the build's pages instance, and one
 //! `enum <Widget>Arrangement` per widget that declares arrangements).
@@ -423,6 +424,25 @@ pub enum NameEntry {
     /// `PictureSurface`, and the name of a `draw=commands` one is none.
     Surface(NodeId, SurfaceDraw),
     Instance { root: NodeId, widget: String, body: Vec<(String, NameEntry)> },
+    /// A `repeat`, typed `gogo_ui::RepeatNames<Row>`.
+    ///
+    /// Needed so code names a row's parts by field
+    /// (`NAMES.rows.at(root).note`), on a page and in a widget's own
+    /// code alike: the repeat carries its hidden template's names.
+    Repeat { node: NodeId, row: Box<RowShape> },
+}
+
+/// The names of one row of a `repeat`, read from its hidden template.
+#[derive(Clone, Debug, PartialEq)]
+pub enum RowShape {
+    /// A row that is a widget: that widget's names (an `Instance`).
+    Widget(NameEntry),
+    /// Any other row: the build's `<Repeat>Slot` struct, its root and its
+    /// named parts. `ty` is the struct as a page's module writes it:
+    /// `RowsSlot` beside the page's names, `super::FontListPreviewsSlot`
+    /// for a repeat in a widget's body (one struct for the build, beside
+    /// `<Widget>Names`).
+    Slot { ty: String, root: NameEntry, parts: Vec<(String, NameEntry)> },
 }
 
 /// The entry of a plain node: a `Surface` by its `draw=`, any other
@@ -540,9 +560,10 @@ fn widget_anims(widget: &str, names: &[String]) -> Result<String, String> {
 /// page level; `"inst"` = the body of widget instance `inst`): every named
 /// node whose name is `prefix/x` with no further `/`, snake_cased; a
 /// widget instance root becomes an `Instance` entry with its body
-/// resolved the same way. Unnamed instances (`#1/…`) and repeat rows
-/// (`list/item/…`, no widget root) have no entry — nothing in code can
-/// address them stably.
+/// resolved the same way, and a repeat a `Repeat` entry with its row's
+/// names. Unnamed instances (`#1/…`) have no entry: nothing in code can
+/// address them stably. A repeat's rows (`list/item/…`) are no entries
+/// of their own: the repeat's entry names them.
 fn name_entries(page: &Page, prefix: &str) -> Result<Vec<(String, NameEntry)>, String> {
     let mut out: Vec<(String, NameEntry)> = Vec::new();
     for (i, n) in page.nodes.iter().enumerate() {
@@ -562,14 +583,13 @@ fn name_entries(page: &Page, prefix: &str) -> Result<Vec<(String, NameEntry)>, S
             continue;
         }
         let field = field_name(local);
+        let id: NodeId = NodeId::from_index(i);
         let entry = if n.widget != NO_STR {
-            let body = name_entries(page, full)?;
-            if body.iter().any(|(f, _)| f == "root") {
-                return Err(format!("widget `{}`: a body node named `root` clashes with the instance's `root` field — rename it\n", page.str(n.widget)));
-            }
-            NameEntry::Instance { root: NodeId::from_index(i), widget: page.str(n.widget).to_string(), body }
+            instance_entry(page, id)?
+        } else if page.repeats.iter().any(|r| r.node == id) {
+            NameEntry::Repeat { node: id, row: Box::new(row_shape(page, id)?) }
         } else {
-            node_entry(page, NodeId::from_index(i))
+            node_entry(page, id)
         };
         if let Some((f, other)) = out.iter().find(|(f, _)| *f == field) {
             if *other != entry {
@@ -582,12 +602,78 @@ fn name_entries(page: &Page, prefix: &str) -> Result<Vec<(String, NameEntry)>, S
     Ok(out)
 }
 
+/// The entry of widget instance `root`: its body's names under its own.
+fn instance_entry(page: &Page, root: NodeId) -> Result<NameEntry, String> {
+    let node: &Node = &page.nodes[root];
+    let body = name_entries(page, page.str(node.name))?;
+    if body.iter().any(|(f, _)| f == "root") {
+        return Err(format!("widget `{}`: a body node named `root` clashes with the instance's `root` field — rename it\n", page.str(node.widget)));
+    }
+    Ok(NameEntry::Instance { root, widget: page.str(node.widget).to_string(), body })
+}
+
+/// The hidden template `repeat`'s rows are cloned from.
+fn template_of(page: &Page, repeat: NodeId) -> NodeId {
+    page.repeats.iter().find(|r| r.node == repeat).map(|r| r.template).expect("a repeat has a template")
+}
+
+/// The names of one row of `repeat`, read from its hidden template: the
+/// row widget's names, or the parts of the build's `<Repeat>Slot`.
+fn row_shape(page: &Page, repeat: NodeId) -> Result<RowShape, String> {
+    let template: NodeId = template_of(page, repeat);
+    if page.nodes[template].widget != NO_STR {
+        return Ok(RowShape::Widget(instance_entry(page, template)?));
+    }
+    let name: &str = page.str(page.nodes[repeat].name);
+    let parts: Vec<(String, NameEntry)> = row_entries(page, repeat, &format!("{name}/item"))?;
+    if parts.iter().any(|(f, _)| f == "root") {
+        return Err(format!("repeat `{name}`: a template node named `root` clashes with the slot's `root` field — rename it\n"));
+    }
+    Ok(RowShape::Slot { ty: slot_type(page, name), root: node_entry(page, template), parts })
+}
+
+/// The type of a plain row's names, as a page's module writes it:
+/// `<Repeat>Slot` beside the page's names (`ZoomListSlot` for `repeat
+/// zoom/list`), `super::<Widget><Repeat>Slot` for a repeat in a widget's
+/// body: one struct for the build, as `<Widget>Names` is.
+fn slot_type(page: &Page, repeat_name: &str) -> String {
+    match repeat_owner(page, repeat_name) {
+        None => format!("{}Slot", pascal_case(&repeat_name.replace('/', "_"))),
+        Some((widget, instance)) => format!("super::{}{}Slot", pascal_case(widget), pascal_case(&repeat_name[instance.len() + 1..].replace('/', "_"))),
+    }
+}
+
+/// The innermost widget instance whose body holds the node named `name`:
+/// the widget and the instance's full name. `None` at a page's own level.
+fn repeat_owner<'p>(page: &'p Page, name: &str) -> Option<(&'p str, &'p str)> {
+    let mut end: usize = name.len();
+    while let Some(cut) = name[..end].rfind('/') {
+        if let Some(id) = page.find(&name[..cut]) {
+            let node: &Node = &page.nodes[id];
+            if node.widget != NO_STR {
+                return Some((page.str(node.widget), page.str(node.name)));
+            }
+        }
+        end = cut;
+    }
+    None
+}
+
+/// The type of a row's names, as a page's module writes it.
+fn row_type(row: &RowShape) -> String {
+    match row {
+        RowShape::Widget(e) => entry_type(e),
+        RowShape::Slot { ty, .. } => ty.clone(),
+    }
+}
+
 /// The type a `Names` field has.
 fn entry_type(e: &NameEntry) -> String {
     match e {
         NameEntry::Node(_) => "NodeId".to_string(),
         NameEntry::Surface(_, draw) => surface_type(*draw).to_string(),
         NameEntry::Instance { widget, .. } => format!("super::{}", widget_struct(widget)),
+        NameEntry::Repeat { row, .. } => format!("gogo_ui::RepeatNames<{}>", row_type(row)),
     }
 }
 
@@ -605,20 +691,46 @@ fn entry_value(e: &NameEntry, indent: usize) -> String {
             s.push_str(&format!("{pad}}}"));
             s
         }
+        NameEntry::Repeat { node, row } => {
+            let pad = " ".repeat(indent);
+            let row_value: String = match &**row {
+                RowShape::Widget(e) => entry_value(e, indent + 4),
+                RowShape::Slot { ty, root, parts } => {
+                    let mut s = format!("{ty} {{\n{pad}        root: {},\n", entry_value(root, indent + 8));
+                    for (f, e) in parts {
+                        s.push_str(&format!("{pad}        {f}: {},\n", entry_value(e, indent + 8)));
+                    }
+                    s.push_str(&format!("{pad}    }}"));
+                    s
+                }
+            };
+            format!("gogo_ui::RepeatNames::from_build(\n{pad}    {node:?},\n{pad}    {row_value},\n{pad})")
+        }
     }
 }
 
-/// One field of a `<Widget>Names` struct.
+/// The node an entry names: a Surface's node, an instance's root, a
+/// repeat's node.
+fn entry_node(e: &NameEntry) -> NodeId {
+    match e {
+        NameEntry::Node(id) | NameEntry::Surface(id, _) => *id,
+        NameEntry::Instance { root, .. } => *root,
+        NameEntry::Repeat { node, .. } => *node,
+    }
+}
+
+/// One field of a `<Widget>Names` struct, or of a row's `<Repeat>Slot`.
 #[derive(Clone, Debug, PartialEq)]
 struct WidgetRow {
     /// The Rust field (`root_check`).
     field: String,
-    /// `NodeId`, a Surface's type (`gogo_ui::PictureSurface`), or
-    /// `super::<Widget>Names` for a nested instance.
+    /// `NodeId`, a Surface's type (`gogo_ui::PictureSurface`),
+    /// `super::<Widget>Names` for a nested instance, or
+    /// `gogo_ui::RepeatNames<…>` for a repeat.
     ty: String,
-    /// The body node's own name in the page (`rootCheck`), the last
-    /// segment of its full name — what `bind` looks the node up by.
-    local: String,
+    /// What `bind` writes for the field: a lookup by the node's own name
+    /// under the instance's (or the row's) name.
+    bind: String,
 }
 
 /// The last segment of a node's full name (`control/rootCheck` → `rootCheck`).
@@ -627,21 +739,80 @@ fn local_name(page: &Page, id: NodeId) -> String {
     full.rsplit('/').next().unwrap_or(full).to_string()
 }
 
-/// The widget structs a page's instances need: widget → field rows, every
-/// instance of one widget agreeing on the rows (they stamp one body).
-fn collect_widget_shapes(page: &Page, entries: &[(String, NameEntry)], shapes: &mut Vec<(String, Vec<WidgetRow>)>, arranged: &mut Vec<(String, Vec<String>)>, animated: &mut Vec<(String, Vec<String>)>, where_: &str) -> Result<(), String> {
+/// The field `field` of a `<Widget>Names` (`base` = `instance`) or of a
+/// `<Repeat>Slot` (`base` = `prefix`) for `entry`.
+fn widget_row(page: &Page, field: &str, entry: &NameEntry, base: &str) -> WidgetRow {
+    WidgetRow { field: field.to_string(), ty: entry_type(entry), bind: bind_expr(entry, &local_name(page, entry_node(entry)), base) }
+}
+
+/// The `root` field of a `<Repeat>Slot`: the row itself, a Surface by
+/// its `draw=`.
+fn slot_root_row(root: &NameEntry) -> WidgetRow {
+    let bind: String = match root {
+        NameEntry::Surface(_, draw) => format!("{}::of(page, root)?", surface_type(*draw)),
+        _ => "root".to_string(),
+    };
+    WidgetRow { field: "root".to_string(), ty: entry_type(root), bind }
+}
+
+/// What `bind` writes for `entry`, named `local` under the name held in
+/// the variable `base`: the node found by its name, a Surface by its name
+/// and `draw=`, an instance by its own `bind`, a repeat with its row's.
+fn bind_expr(entry: &NameEntry, local: &str, base: &str) -> String {
+    let path: String = format!("&format!(\"{{{base}}}/{local}\")");
+    match entry {
+        NameEntry::Node(_) => format!("page.find({path})?"),
+        NameEntry::Surface(_, draw) => format!("{}::find(page, {path})?", surface_type(*draw)),
+        NameEntry::Instance { widget, .. } => format!("{}::bind(page, {path})?", widget_struct(widget)),
+        NameEntry::Repeat { row, .. } => {
+            let row_bind: String = match &**row {
+                RowShape::Widget(e) => format!("{}::bind(page, page.str(page.nodes[template].name))", plain_type(&entry_type(e))),
+                RowShape::Slot { ty, .. } => format!("{}::bind(page, template, &format!(\"{{{base}}}/{local}/item\"))", plain_type(ty)),
+            };
+            format!("gogo_ui::RepeatNames::bind(page, {path}, |page, template| {row_bind})?")
+        }
+    }
+}
+
+/// What `emit_widget_names` writes, gathered from every page.
+#[derive(Default)]
+struct Shapes {
+    /// Widget → the fields of its `<Widget>Names`.
+    widgets: Vec<(String, Vec<WidgetRow>)>,
+    /// Widget → the arrangements it declares.
+    arranged: Vec<(String, Vec<String>)>,
+    /// Widget → the anims it declares.
+    animated: Vec<(String, Vec<String>)>,
+    /// The `<Widget><Repeat>Slot` of each repeat in a widget's body whose
+    /// row is no widget: the struct, its doc line, its fields (`root`
+    /// first).
+    slots: Vec<(String, String, Vec<WidgetRow>)>,
+}
+
+/// The widget structs a page's instances need, and the row structs of
+/// the repeats in their bodies: every instance of one widget agreeing on
+/// them (they stamp one body).
+fn collect_widget_shapes(page: &Page, entries: &[(String, NameEntry)], shapes: &mut Shapes, where_: &str) -> Result<(), String> {
     for (_, e) in entries {
-        if let NameEntry::Instance { root, widget, body } = e {
+        collect_entry_shapes(page, e, shapes, where_)?;
+    }
+    Ok(())
+}
+
+/// `collect_widget_shapes` of one entry.
+fn collect_entry_shapes(page: &Page, e: &NameEntry, shapes: &mut Shapes, where_: &str) -> Result<(), String> {
+    match e {
+        NameEntry::Instance { root, widget, body } => {
             // The arrangements the widget declares, read from this
             // instance: every instance of one widget names the same ones.
             if let Some(entry) = page.control_arrangements_of(*root) {
                 let names: Vec<String> = page.control_arrangement_names[entry.first as usize..(entry.first + entry.count) as usize].iter().map(|n| page.str(*n).to_string()).collect();
-                match arranged.iter().find(|(w, _)| w == widget) {
+                match shapes.arranged.iter().find(|(w, _)| w == widget) {
                     Some((_, have)) if *have != names => {
                         return Err(format!("widget `{widget}`: its instances do not declare the same arrangements (see {where_}) — `{}` cannot be one enum\n", widget_arrangement_enum(widget)));
                     }
                     Some(_) => {}
-                    None => arranged.push((widget.clone(), names)),
+                    None => shapes.arranged.push((widget.clone(), names)),
                 }
             }
             // The anims the widget declares, read from this instance's
@@ -655,33 +826,47 @@ fn collect_widget_shapes(page: &Page, entries: &[(String, NameEntry)], shapes: &
                         full.rsplit('/').next().unwrap_or(full).to_string()
                     })
                     .collect();
-                match animated.iter().find(|(w, _)| w == widget) {
+                match shapes.animated.iter().find(|(w, _)| w == widget) {
                     Some((_, have)) if *have != names => {
                         return Err(format!("widget `{widget}`: its instances do not declare the same anims (see {where_}) — `{}` cannot be one enum\n", widget_anim_enum(widget)));
                     }
                     Some(_) => {}
-                    None => animated.push((widget.clone(), names)),
+                    None => shapes.animated.push((widget.clone(), names)),
                 }
             }
-            let mut rows: Vec<WidgetRow> = vec![WidgetRow { field: "root".to_string(), ty: "NodeId".to_string(), local: String::new() }];
+            let mut rows: Vec<WidgetRow> = vec![WidgetRow { field: "root".to_string(), ty: "NodeId".to_string(), bind: "page.find(instance)?".to_string() }];
             for (f, be) in body {
-                let id = match be {
-                    NameEntry::Node(id) | NameEntry::Surface(id, _) => *id,
-                    NameEntry::Instance { root, .. } => *root,
-                };
-                rows.push(WidgetRow { field: f.clone(), ty: entry_type(be), local: local_name(page, id) });
+                rows.push(widget_row(page, f, be, "instance"));
             }
-            match shapes.iter().find(|(w, _)| w == widget) {
+            match shapes.widgets.iter().find(|(w, _)| w == widget) {
                 Some((_, have)) if *have != rows => {
                     return Err(format!("widget `{widget}`: its instances do not stamp one body (see {where_}) — `{}Names` cannot be one struct\n", pascal_case(widget)));
                 }
                 Some(_) => {}
-                None => shapes.push((widget.clone(), rows)),
+                None => shapes.widgets.push((widget.clone(), rows)),
             }
-            collect_widget_shapes(page, body, shapes, arranged, animated, where_)?;
+            collect_widget_shapes(page, body, shapes, where_)
         }
+        NameEntry::Repeat { node, row } => match &**row {
+            RowShape::Widget(inner) => collect_entry_shapes(page, inner, shapes, where_),
+            RowShape::Slot { ty, root, parts } => {
+                let repeat_name: &str = page.str(page.nodes[*node].name);
+                if let (Some(plain), Some((widget, instance))) = (ty.strip_prefix("super::"), repeat_owner(page, repeat_name)) {
+                    let mut rows: Vec<WidgetRow> = vec![slot_root_row(root)];
+                    rows.extend(parts.iter().map(|(f, pe)| widget_row(page, f, pe, "prefix")));
+                    match shapes.slots.iter().find(|(name, ..)| name == plain) {
+                        Some((_, _, have)) if *have != rows => {
+                            return Err(format!("widget `{widget}`: the rows of its `repeat {}` differ between instances (see {where_}) — `{plain}` cannot be one struct\n", &repeat_name[instance.len() + 1..]));
+                        }
+                        Some(_) => {}
+                        None => shapes.slots.push((plain.to_string(), format!("One row of `repeat {}` in a `{widget}`", &repeat_name[instance.len() + 1..]), rows)),
+                    }
+                }
+                collect_widget_shapes(page, parts, shapes, where_)
+            }
+        },
+        NameEntry::Node(_) | NameEntry::Surface(..) => Ok(()),
     }
-    Ok(())
 }
 
 /// The build-wide `<Widget>Names` structs: one per widget any page in
@@ -689,23 +874,23 @@ fn collect_widget_shapes(page: &Page, entries: &[(String, NameEntry)], shapes: &
 /// pairs). One struct per widget means a widget's code-behind takes
 /// `&SliderPhoneNames` whichever page the instance sits on. Each struct
 /// also gets `bind` (the same names over a page compiled at run time —
-/// a test's host page) and `rebase` (a repeat slot's copy).
+/// a test's host page) and `rebase` (a repeat slot's copy). Beside them,
+/// one `<Widget><Repeat>Slot` per repeat in a widget's body whose row is
+/// no widget: the row type of its `RepeatNames`.
 pub fn emit_widget_names(pages: &[(&str, &Page)]) -> Result<String, String> {
-    let mut shapes: Vec<(String, Vec<WidgetRow>)> = Vec::new();
-    let mut arranged: Vec<(String, Vec<String>)> = Vec::new();
-    let mut animated: Vec<(String, Vec<String>)> = Vec::new();
+    let mut shapes: Shapes = Shapes::default();
     for (module, page) in pages {
         let entries = name_entries(page, "").map_err(|e| format!("{module}: {e}"))?;
-        collect_widget_shapes(page, &entries, &mut shapes, &mut arranged, &mut animated, module)?;
+        collect_widget_shapes(page, &entries, &mut shapes, module)?;
         // A widget placed only inside a repeat's template still needs its
-        // struct: the slots are typed through it (`<Repeat>Slot::at`).
+        // struct: the row is typed through it (`RepeatNames::at`).
         for (_, template) in repeat_templates(page) {
             let entries = name_entries(page, &template).map_err(|e| format!("{module}: {e}"))?;
-            collect_widget_shapes(page, &entries, &mut shapes, &mut arranged, &mut animated, module)?;
+            collect_widget_shapes(page, &entries, &mut shapes, module)?;
         }
     }
     let mut out = String::new();
-    for (widget, rows) in &shapes {
+    for (widget, rows) in &shapes.widgets {
         out.push_str(&format!("/// The body of one `{widget}` instance, by node id (`root` = the instance itself).\n"));
         out.push_str(&format!("#[allow(dead_code)]\n#[derive(Clone, Copy, Debug)]\npub struct {} {{\n", widget_struct(widget)));
         for r in rows {
@@ -713,65 +898,88 @@ pub fn emit_widget_names(pages: &[(&str, &Page)]) -> Result<String, String> {
         }
         out.push_str("}\n\n");
         out.push_str(&names_impl(&widget_struct(widget), rows, ""));
-        if let Some((_, names)) = arranged.iter().find(|(w, _)| w == widget) {
+        if let Some((_, names)) = shapes.arranged.iter().find(|(w, _)| w == widget) {
             out.push_str(&widget_arrangements(widget, names)?);
         }
-        if let Some((_, names)) = animated.iter().find(|(w, _)| w == widget) {
+        if let Some((_, names)) = shapes.animated.iter().find(|(w, _)| w == widget) {
             out.push_str(&widget_anims(widget, names)?);
         }
     }
-    if !shapes.is_empty() {
+    for (name, doc, rows) in &shapes.slots {
+        out.push_str(&slot_code(name, doc, rows, ""));
+    }
+    if !shapes.widgets.is_empty() {
         out = format!("use gogo_ui::NodeId;\n\n{out}");
     }
     Ok(out)
 }
 
-/// A row's type as written beside the struct it names (same module).
-fn plain_type(ty: &str) -> &str {
-    ty.strip_prefix("super::").unwrap_or(ty)
+/// A type as written at the build's top level, beside the structs it
+/// names (`super::BarNames` → `BarNames`).
+fn plain_type(ty: &str) -> String {
+    ty.replace("super::", "")
 }
 
-/// `impl <Struct>` with `bind` and `rebase`. `bind(page, instance)` builds
-/// the struct over a page compiled at run time (a test's host page: `uses`
-/// the widget, places one instance, no build step) — the instance by its
-/// name, every body node by its name under it, a nested instance by its
-/// own `bind`; `None` when a node is missing (no such instance, or a body
-/// that differs from this build's). `rebase(from, to)` moves every field
-/// to a cloned subtree (a repeat slot) — a node field by `NodeId::rebase`,
-/// an instance field by its own `rebase`. `indent` is the module nesting.
+/// `impl <Struct>` with `bind`, `rebase` and `RowNames`.
+/// `bind(page, instance)` builds the struct over a page compiled at run
+/// time (a test's host page: `uses` the widget, places one instance, no
+/// build step): the instance by its name, every body node by its name
+/// under it, a nested instance by its own `bind`, a repeat with its row's;
+/// `None` when a node is missing (no such instance, or a body that
+/// differs from this build's). `indent` is the module nesting.
 fn names_impl(struct_name: &str, rows: &[WidgetRow], indent: &str) -> String {
     let mut s = format!("{indent}impl {struct_name} {{\n{indent}    /// The same names over the instance `instance` of a page compiled at run time (a test's host page); `None` when a body node is missing.\n{indent}    pub fn bind(page: &gogo_ui::Page, instance: &str) -> Option<{struct_name}> {{\n{indent}        Some({struct_name} {{\n");
     for r in rows {
-        if r.field == "root" {
-            s.push_str(&format!("{indent}            root: page.find(instance)?,\n"));
-        } else if r.ty == "NodeId" {
-            s.push_str(&format!("{indent}            {}: page.find(&format!(\"{{instance}}/{}\"))?,\n", r.field, r.local));
-        } else if r.ty.starts_with("gogo_ui::") {
-            // A Surface: found by name AND by its `draw=`, so a body
-            // that fills it another way binds nothing.
-            s.push_str(&format!("{indent}            {}: {}::find(page, &format!(\"{{instance}}/{}\"))?,\n", r.field, r.ty, r.local));
-        } else {
-            s.push_str(&format!("{indent}            {}: {}::bind(page, &format!(\"{{instance}}/{}\"))?,\n", r.field, plain_type(&r.ty), r.local));
-        }
+        s.push_str(&format!("{indent}            {}: {},\n", r.field, r.bind));
     }
     s.push_str(&format!("{indent}        }})\n{indent}    }}\n{indent}}}\n\n"));
-    let fields: Vec<(String, String)> = rows.iter().map(|r| (r.field.clone(), r.ty.clone())).collect();
-    s.push_str(&rebase_impl(struct_name, &fields, indent));
+    s.push_str(&rebase_impl(struct_name, rows, indent));
+    s.push_str(&row_names_impl(struct_name, "self.root", indent));
+    s
+}
+
+/// One `<Repeat>Slot` struct (`doc` says whose row), its `rebase` and its
+/// `RowNames`; at the build's top level (`indent` empty) also its
+/// `bind(page, root, prefix)`, which a widget's `bind` calls.
+fn slot_code(struct_name: &str, doc: &str, rows: &[WidgetRow], indent: &str) -> String {
+    let is_top: bool = indent.is_empty();
+    let mut s = format!("{indent}/// {doc}: the template's named parts by id (`root` = the row itself). The repeat's names give each row's (`RepeatNames::at`).\n{indent}#[allow(dead_code)]\n{indent}#[derive(Clone, Copy, Debug)]\n{indent}pub struct {struct_name} {{\n");
+    for r in rows {
+        let ty: String = if is_top { plain_type(&r.ty) } else { r.ty.clone() };
+        s.push_str(&format!("{indent}    pub {}: {ty},\n", r.field));
+    }
+    s.push_str(&format!("{indent}}}\n\n"));
+    if is_top {
+        // A row with no named parts reads neither `page` nor `prefix`.
+        s.push_str(&format!("impl {struct_name} {{\n    /// The same names over the row `root` of a page compiled at run time, its parts named under `prefix` (`<repeat>/item`); `None` when a part is missing.\n    #[allow(unused_variables)]\n    pub fn bind(page: &gogo_ui::Page, root: NodeId, prefix: &str) -> Option<{struct_name}> {{\n        Some({struct_name} {{\n"));
+        for r in rows {
+            s.push_str(&format!("            {}: {},\n", r.field, r.bind));
+        }
+        s.push_str("        })\n    }\n}\n\n");
+    }
+    s.push_str(&rebase_impl(struct_name, rows, indent));
+    let root: &str = if rows[0].ty == "NodeId" { "self.root" } else { "self.root.node()" };
+    s.push_str(&row_names_impl(struct_name, root, indent));
     s
 }
 
 /// `impl <Struct> { pub fn rebase(self, from, to) -> Self }` moving every
-/// field to a cloned subtree (a repeat slot) — a node field by
-/// `NodeId::rebase`, an instance field by its own `rebase`. `indent` is
-/// the module nesting.
-fn rebase_impl(struct_name: &str, rows: &[(String, String)], indent: &str) -> String {
-    let mut s = format!("{indent}impl {struct_name} {{\n{indent}    /// The same names under a subtree cloned from `from` to `to` (a repeat slot).\n{indent}    pub const fn rebase(self, from: NodeId, to: NodeId) -> {struct_name} {{\n{indent}        {struct_name} {{\n");
-    for (f, t) in rows {
-        s.push_str(&format!("{indent}            {f}: self.{f}.rebase(from, to),\n"));
-        let _ = t;
+/// field to a cloned subtree (a repeat's row): a node field by
+/// `NodeId::rebase`, an instance or a repeat by its own `rebase`.
+/// `indent` is the module nesting.
+fn rebase_impl(struct_name: &str, rows: &[WidgetRow], indent: &str) -> String {
+    let mut s = format!("{indent}impl {struct_name} {{\n{indent}    /// The same names under a subtree cloned from `from` to `to` (a repeat's row).\n{indent}    pub fn rebase(self, from: NodeId, to: NodeId) -> {struct_name} {{\n{indent}        {struct_name} {{\n");
+    for r in rows {
+        s.push_str(&format!("{indent}            {f}: self.{f}.rebase(from, to),\n", f = r.field));
     }
     s.push_str(&format!("{indent}        }}\n{indent}    }}\n{indent}}}\n\n"));
     s
+}
+
+/// `impl gogo_ui::RowNames for <Struct>`: the struct can be a repeat's
+/// row (`RepeatNames<Struct>`); `root` is how it reaches the row's node.
+fn row_names_impl(struct_name: &str, root: &str, indent: &str) -> String {
+    format!("{indent}impl gogo_ui::RowNames for {struct_name} {{\n{indent}    fn row_root(&self) -> NodeId {{\n{indent}        {root}\n{indent}    }}\n\n{indent}    fn rebase(self, from: NodeId, to: NodeId) -> {struct_name} {{\n{indent}        {struct_name}::rebase(self, from, to)\n{indent}    }}\n{indent}}}\n\n")
 }
 
 /// Every repeat on the page with its template's name prefix
@@ -902,42 +1110,25 @@ pub fn emit_rust_with(page: &Page, module: &str, code: &WidgetCode<'_>) -> Resul
     Ok(out)
 }
 
-/// One `<Repeat>Slot` struct per repeat: the template's named parts
-/// (`root` = the slot itself) as typed fields, `TEMPLATE` for the hidden
-/// template, and `at(slot_root)` for a live row (`Runtime::items`). Needed
-/// so a code-behind over a pooled row binds its widgets by field
-/// (`BigRowsSlot::at(root).slider`) instead of formatting name paths.
+/// One `<Repeat>Slot` struct per repeat of the page's own level (in no
+/// widget's body) whose row is no widget: the template's named parts as
+/// typed fields (`root` = the row itself), `rebase`, and `RowNames`.
+/// Needed so the page's names carry each repeat's row
+/// (`NAMES.big_rows.at(root).slider`) and code over a pooled row binds
+/// its widgets by field, never by formatting name paths. A row that is a
+/// widget has that widget's names; a repeat in a widget's body has its
+/// struct at the build's top level (`emit_widget_names`).
 fn emit_slots(page: &Page, out: &mut String) -> Result<(), String> {
-    for (repeat, prefix) in repeat_templates(page) {
-        let name = page.str(page.nodes[repeat].name);
-        let template: NodeId = page.repeats.iter().find(|r| r.node == repeat).map(|r| r.template).expect("a repeat has a template");
-        // The template root carries the prefix too (`rows/item/row`): it IS
-        // the slot, so it is the `root` field, not a part.
-        let is_root = |e: &NameEntry| matches!(e, NameEntry::Node(n) | NameEntry::Surface(n, _) if *n == template) || matches!(e, NameEntry::Instance { root, .. } if *root == template);
-        // The row itself, typed like any other name: a row that is a
-        // Surface is filled through `root`.
-        let root_entry: NameEntry = node_entry(page, template);
-        let root_node: &str = if matches!(root_entry, NameEntry::Surface(..)) { ".node()" } else { "" };
-        let entries: Vec<(String, NameEntry)> = name_entries(page, &prefix)?.into_iter().filter(|(_, e)| !is_root(e)).collect();
-        if entries.iter().any(|(f, _)| f == "root") {
-            return Err(format!("repeat `{name}`: a template node named `root` clashes with the slot's `root` field — rename it\n"));
+    for (repeat, _) in repeat_templates(page) {
+        let name: &str = page.str(page.nodes[repeat].name);
+        if repeat_owner(page, name).is_some() {
+            continue;
         }
-        // A repeat inside a widget instance is `inst/marks`: the path
-        // joins into one name (`InstMarksSlot`).
-        let struct_name = format!("{}Slot", pascal_case(&name.replace('/', "_")));
-        out.push_str(&format!("\n    /// One row of `repeat {name}`: the template's named parts by id (`root` = the row itself).\n    #[allow(dead_code)]\n    #[derive(Clone, Copy, Debug)]\n    pub struct {struct_name} {{\n        pub root: {},\n", entry_type(&root_entry)));
-        for (f, e) in &entries {
-            out.push_str(&format!("        pub {f}: {},\n", entry_type(e)));
-        }
-        out.push_str("    }\n\n");
-        out.push_str(&format!("    impl {struct_name} {{\n        /// The hidden template the rows are cloned from.\n        pub const TEMPLATE: {struct_name} = {struct_name} {{\n            root: {},\n", entry_value(&root_entry, 12)));
-        for (f, e) in &entries {
-            out.push_str(&format!("            {f}: {},\n", entry_value(e, 12)));
-        }
-        out.push_str(&format!("        }};\n\n        /// The row whose root is `slot_root` (one of `Runtime::items`).\n        pub const fn at(slot_root: NodeId) -> {struct_name} {{\n            {struct_name}::TEMPLATE.rebase({struct_name}::TEMPLATE.root{root_node}, slot_root)\n        }}\n    }}\n\n"));
-        let mut rows: Vec<(String, String)> = vec![("root".to_string(), entry_type(&root_entry))];
-        rows.extend(entries.iter().map(|(f, e)| (f.clone(), entry_type(e))));
-        out.push_str(&rebase_impl(&struct_name, &rows, "    "));
+        let RowShape::Slot { ty, root, parts } = row_shape(page, repeat)? else { continue };
+        let mut rows: Vec<WidgetRow> = vec![slot_root_row(&root)];
+        rows.extend(parts.iter().map(|(f, e)| widget_row(page, f, e, "prefix")));
+        out.push('\n');
+        out.push_str(&slot_code(&ty, &format!("One row of `repeat {name}`"), &rows, "    "));
     }
     Ok(())
 }
@@ -1399,7 +1590,7 @@ fn emit_page_widgets(page: &Page, slots: &[CodeSlot], rows: &[CodeRows], code: &
         s.push_str("        pub fn sync_rows(&mut self, page: &mut gogo_ui::Page, rt: &mut gogo_ui::Runtime) {\n");
     }
     for row in rows {
-        s.push_str(&format!("            self.{}.sync(page, rt, NAMES.{}, |row, root| {}::new(row, &{}::at(root)), |row, page, rt| gogo_ui::WidgetSet::load(row, page, rt));\n", row.field, row.repeat_names, row.row_struct, row.slot_struct));
+        s.push_str(&format!("            self.{}.sync(page, rt, NAMES.{}, |row, root| {}::new(row, &NAMES.{}.at(root)), |row, page, rt| gogo_ui::WidgetSet::load(row, page, rt));\n", row.field, row.repeat_names, row.row_struct, row.repeat_names));
     }
     s.push_str("        }\n    }\n\n    impl Default for Widgets {\n        fn default() -> Widgets {\n            Widgets::new()\n        }\n    }\n\n");
     s.push_str("    impl gogo_ui::WidgetSet<Handler> for Widgets {\n        fn route(&mut self, page: &mut gogo_ui::Page, rt: &mut gogo_ui::Runtime, event: &gogo_ui::Event, heard: &mut dyn FnMut(Handler)) -> bool {\n");
@@ -1421,7 +1612,8 @@ struct CodeRows {
     field: String,
     /// How the page's names reach the repeat node (`big_rows`, `zoom.list`).
     repeat_names: String,
-    /// The build's struct of one row's names (`BigRowsSlot`).
+    /// The type of one row's names, as the page's module writes it
+    /// (`BigRowsSlot`, `super::ZoomListSlot`).
     slot_struct: String,
     /// One row's widgets with code (`BigRowsWidgets`).
     row_struct: String,
@@ -1463,7 +1655,8 @@ fn code_rows(page: &Page, code: &WidgetCode<'_>) -> Result<Vec<CodeRows>, String
         let joined: String = name.replace('/', "_");
         let pascal: String = pascal_case(&joined);
         let root_suffix: String = if matches!(node_entry(page, template), NameEntry::Surface(..)) { ".node()".to_string() } else { String::new() };
-        out.push(CodeRows { field: snake_case(&joined), repeat_names: name.split('/').map(field_name).collect::<Vec<String>>().join("."), slot_struct: format!("{pascal}Slot"), row_struct: format!("{pascal}Widgets"), root_suffix, repeat_name: name, slots });
+        let slot_struct: String = row_type(&row_shape(page, repeat)?);
+        out.push(CodeRows { field: snake_case(&joined), repeat_names: name.split('/').map(field_name).collect::<Vec<String>>().join("."), slot_struct, row_struct: format!("{pascal}Widgets"), root_suffix, repeat_name: name, slots });
     }
     Ok(out)
 }
@@ -1868,33 +2061,74 @@ mod tests {
         assert!(!emit_rust(&compile("View v { Panel p width=10 }", &|_| None).page, "t").unwrap().contains("enum Anim"), "no anims, no enum");
     }
 
-    /// A repeat's template becomes `<Repeat>Slot`: the hidden template's
-    /// parts as typed fields with `TEMPLATE` and `at(slot_root)`, so a
-    /// code-behind over a pooled row never formats a name path; a widget
-    /// placed only inside the template still gets its build-wide struct.
+    /// A repeat's name carries its row: `NAMES.rows` is
+    /// `RepeatNames<RowsSlot>` holding the hidden template's parts, so code
+    /// over a pooled row names them by field (`NAMES.rows.at(root).note`),
+    /// never by a name path; a widget placed only inside the template
+    /// still gets its build-wide struct.
     #[test]
-    fn repeat_templates_emit_slot_names() {
+    fn a_repeat_s_name_carries_its_row_s_names() {
         let src = "widget Bar { Column { Label caption text=\"c\"; Rectangle track width=fill, height=4 } }\nView v { Column c { repeat rows capacity=2 { Layers row { Bar vol; Label note text=\"n\" } } } }";
         let c = compile(src, &|_| None);
         assert!(!crate::has_errors(&c.diags), "{:#?}", c.diags);
         let code = emit_rust(&c.page, "t").unwrap();
-        assert!(code.contains("pub struct RowsSlot {\n        pub root: NodeId,\n        pub vol: super::BarNames,\n        pub note: NodeId,\n    }"), "{code}");
+        let repeat = c.page.find("rows").unwrap();
         let template = c.page.repeats[0].template;
         assert_eq!(c.page.str(c.page.nodes[template].name), "rows/item/row", "the template root carries the prefix");
-        assert!(code.contains(&format!("pub const TEMPLATE: RowsSlot = RowsSlot {{\n            root: {template:?},")), "{code}");
-        assert!(code.contains("pub const fn at(slot_root: NodeId) -> RowsSlot"), "{code}");
-        assert!(code.contains("impl RowsSlot {\n        /// The same names under a subtree cloned"), "{code}");
+        assert!(code.contains("pub rows: gogo_ui::RepeatNames<RowsSlot>,"), "{code}");
+        assert!(code.contains(&format!("rows: gogo_ui::RepeatNames::from_build(\n            {repeat:?},\n            RowsSlot {{\n                root: {template:?},\n                vol: super::BarNames {{")), "{code}");
+        assert!(code.contains("pub struct RowsSlot {\n        pub root: NodeId,\n        pub vol: super::BarNames,\n        pub note: NodeId,\n    }"), "{code}");
+        assert!(code.contains("impl gogo_ui::RowNames for RowsSlot {\n        fn row_root(&self) -> NodeId {\n            self.root\n        }"), "{code}");
+        assert!(!code.contains("TEMPLATE") && !code.contains("fn at("), "the repeat's names hold the template: {code}");
         let structs = emit_widget_names(&[("t", &c.page)]).unwrap();
         assert!(structs.contains("pub struct BarNames"), "a template-only widget still gets its struct: {structs}");
-        assert!(structs.contains("impl BarNames {\n    /// The same names under a subtree cloned"), "{structs}");
-        // The rebase arithmetic the generated `at` runs: a cloned slot's
+        assert!(structs.contains("impl gogo_ui::RowNames for BarNames"), "{structs}");
+        // The rebase arithmetic `RepeatNames::at` runs: a cloned row's
         // node is the template's node moved by the roots' distance.
         let mut page = c.page.clone();
         let mut rt = crate::Runtime::new(&page);
-        rt.set_count(&mut page, c.page.find("rows").unwrap(), 2);
-        let slots = rt.items(&page, c.page.find("rows").unwrap());
+        rt.set_count(&mut page, repeat, 2);
+        let slots = rt.items(&page, repeat);
         let track = c.page.find("rows/item/vol/track").unwrap();
         assert_eq!(track.rebase(template, slots[1]), page.find("rows/1/vol/track").unwrap());
+    }
+
+    /// A repeat in a widget's body is a field of `<Widget>Names` with its
+    /// row's names: a row that is a widget gives that widget's names, any
+    /// other row the build-wide `<Widget><Repeat>Slot`, and `bind` reaches
+    /// both on a page compiled at run time. The page writes no row struct
+    /// of its own for them, and a page's row that is a widget gives that
+    /// widget's names too.
+    ///
+    /// Needed so a widget's code names the parts of its own rows
+    /// (`self.names.marks.at(root).knob`) as a page names its own.
+    #[test]
+    fn a_widget_s_own_repeat_carries_its_row_s_names() {
+        const SRC: &str = "widget Mark {\n    Layers {\n        Rectangle knob width=4, height=4\n    }\n}\nwidget Strip {\n    Column {\n        repeat marks capacity=2 {\n            Mark\n        }\n        repeat tags {\n            Layers tag {\n                Label word text=\"w\"\n            }\n        }\n        repeat thumbs {\n            Surface thumb draw=picture, width=4, height=4\n        }\n    }\n}\nView v {\n    Column c {\n        Strip strip\n        repeat cards {\n            Mark\n        }\n    }\n}\n";
+        let c = compile(SRC, &|_| None);
+        assert!(!crate::has_errors(&c.diags), "{:#?}", c.diags);
+        let structs = emit_widget_names(&[("t", &c.page)]).unwrap();
+        assert!(structs.contains("pub struct StripNames {\n    pub root: NodeId,\n    pub marks: gogo_ui::RepeatNames<MarkNames>,\n    pub tags: gogo_ui::RepeatNames<StripTagsSlot>,\n    pub thumbs: gogo_ui::RepeatNames<StripThumbsSlot>,\n}"), "{structs}");
+        // A row that is a Surface: found by its `draw=`, its node through
+        // `RowNames::row_root`.
+        assert!(structs.contains("pub struct StripThumbsSlot {\n    pub root: gogo_ui::PictureSurface,\n}"), "{structs}");
+        assert!(structs.contains("            root: gogo_ui::PictureSurface::of(page, root)?,\n"), "{structs}");
+        assert!(structs.contains("impl gogo_ui::RowNames for StripThumbsSlot {\n    fn row_root(&self) -> NodeId {\n        self.root.node()\n    }"), "{structs}");
+        assert!(structs.contains("pub struct StripTagsSlot {\n    pub root: NodeId,\n    pub word: NodeId,\n}"), "{structs}");
+        assert!(structs.contains("marks: gogo_ui::RepeatNames::bind(page, &format!(\"{instance}/marks\"), |page, template| MarkNames::bind(page, page.str(page.nodes[template].name)))?,"), "{structs}");
+        assert!(structs.contains("tags: gogo_ui::RepeatNames::bind(page, &format!(\"{instance}/tags\"), |page, template| StripTagsSlot::bind(page, template, &format!(\"{instance}/tags/item\")))?,"), "{structs}");
+        assert!(structs.contains("word: page.find(&format!(\"{prefix}/word\"))?,"), "{structs}");
+        assert_eq!(structs.matches("pub struct StripTagsSlot").count(), 1, "{structs}");
+        let code = emit_rust(&c.page, "t").unwrap();
+        assert!(code.contains("pub strip: super::StripNames,"), "{code}");
+        assert!(code.contains("pub cards: gogo_ui::RepeatNames<super::MarkNames>,"), "a page's row that is a widget: {code}");
+        let marks = c.page.find("strip/marks").unwrap();
+        let mark = template_of(&c.page, marks);
+        assert!(code.contains(&format!("marks: gogo_ui::RepeatNames::from_build(\n                {marks:?},\n                super::MarkNames {{\n                    root: {mark:?},")), "{code}");
+        // The page's one struct is its `Names`: no row struct of a widget's
+        // repeat, none for a row that is a widget.
+        assert_eq!(code.matches("pub struct ").count(), 1, "{code}");
+        assert!(code.contains("pub struct Names {"), "{code}");
     }
 
     /// A widget instance is a nested names struct: `NAMES.vol.track` is the

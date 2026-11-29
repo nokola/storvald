@@ -33,6 +33,7 @@ pub mod parser;
 pub mod popup;
 mod placement;
 pub mod reload;
+pub mod repeat;
 pub mod runtime;
 pub mod surface;
 pub mod tree;
@@ -50,6 +51,7 @@ pub use page::{ArrangementId, BASE, BEHAVIOR_SLOTS, ControlArrangements, BUILTIN
 pub use anim::{Easing, Finish, Motion};
 pub use runtime::{Resolved, Runtime, resolve, resolve_animated};
 pub use popup::{PopupAlign, PopupSide};
+pub use repeat::{RepeatName, RepeatNames, RowNames};
 pub use surface::{CommandSurface, GpuSurface, PictureSurface, SurfaceAsk, SurfaceCommands, SurfaceDraw};
 pub use widget::{Rows, Signals, Widget, WidgetCx, WidgetEvent, WidgetSet, WidgetShape};
 

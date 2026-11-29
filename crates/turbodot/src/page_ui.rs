@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 
 use gogo_ui::runtime::{Item, ItemKey, Resolved};
-use gogo_ui::{CommandSurface, EventList, Kind, Mods, NO_NODE, NO_STR, NodeId, NodeName, PictureSurface, Rect};
+use gogo_ui::{CommandSurface, EventList, Kind, Mods, NO_NODE, NO_STR, NodeId, NodeName, PictureSurface, Rect, RepeatName};
 
 use crate::pages::{CodePicture, PageUi};
 
@@ -261,12 +261,12 @@ impl PageUi {
     ///
     /// Returns gogo's refusal, with its code, when an item does not fit
     /// the file's rows. Rows on screen then stay as they were.
-    pub fn set_items(&mut self, repeat: NodeId, items: &[Item]) -> Result<(), String> {
+    pub fn set_items(&mut self, repeat: impl RepeatName, items: &[Item]) -> Result<(), String> {
         self.runtime.set_items(&mut self.page, repeat, items)
     }
 
     /// Rows of a `repeat`, in the order they show.
-    pub fn rows(&self, repeat: NodeId) -> Vec<NodeId> {
+    pub fn rows(&self, repeat: impl RepeatName) -> Vec<NodeId> {
         self.runtime.items(&self.page, repeat)
     }
 

@@ -72,10 +72,12 @@ pub struct Node {
   `VRef { name, opacity }`, `VIdent(StrId)`, `VSize`, `VCall`, `VList`, `VStop`, `VItem`.
 - Styles (`.Style`) and `uses` are merged at build time — the runtime never
   sees a style. `$theme` refs stay refs: variants switch at runtime.
-- A `repeat`'s template is a typed slot: the build emits `<Repeat>Slot`
-  (`TEMPLATE`, `at(slot_root)` over `NodeId::rebase`), so a code-behind
-  over a pooled row binds its widgets by field; a widget placed only inside
-  a template still gets its `<Widget>Names` (D14).
+- A `repeat`'s name is typed with its row: `RepeatNames<Row>` holds the
+  hidden template's names, the row widget's `<Widget>Names` or the
+  build's `<Repeat>Slot` (`<Widget><Repeat>Slot` in a widget's body), and
+  `at(root)` moves them to a row over `NodeId::rebase`. Code over a pooled
+  row, a page's or a widget's own, names its parts by field; a widget
+  placed only inside a template still gets its `<Widget>Names` (D14).
 - A hostless widget may carry `when screen.<class> { node.prop = value }`
   blocks posing its OWN body — one copy per instance, ranked as a default
   under any page pose on the same instance (D14). Any other state word at

@@ -616,7 +616,8 @@ impl Widget for CustomStepperWithInt32 {
 - Routing an event and its signal allocates nothing.
 - A widget with code may hold a `repeat` of its own: a handler written in
   its rows reaches the code with the row first
-  (`PickerHandler::OptionPicked(2)`).
+  (`PickerHandler::OptionPicked(2)`), and the widget's names carry the
+  repeat with its row (`self.names.options.at(root)`, Repeat).
 - Refused at build: an instance with code that has no name, a row that is
   itself a widget with code (put it inside a node of the row), and a
   widget with code in a row of a `repeat` that sits inside another widget
@@ -1982,9 +1983,10 @@ View main {
   else, so code that fills a Surface another way than its file says does
   not compile. A call that takes any node takes the Surface's name as
   it is (`set_prop`, `set_visible`, its rectangle): no `.node()`. A call
-  that needs one kind of node (the rows of a `repeat`, a Label's text,
-  a Slider's value) takes a node's id alone. `.node()` gives the id, for
-  a list of nodes or a field that holds one. `draw=` is therefore
+  that needs one kind of node (a Label's text, a Slider's value) takes a
+  node's id alone, and a repeat's calls take the repeat's own typed name
+  (Repeat, "A repeat's name knows its rows"). `.node()` gives the id,
+  for a list of nodes or a field that holds one. `draw=` is therefore
   written on the Surface's own line only, never in a `when`.
 - The words of another `draw=` are refused (G7016): `fit=`, `window=`
   and `sampling=` are a `draw=picture` Surface's, `clip_contents=` a
@@ -2223,11 +2225,26 @@ fn task(id: i64, title: &str, done: bool) -> Item {
   `Handler::Dimmed(row, on)`. `Runtime::row_of(&page, node)` gives the
   place from a node. A name written in a row and outside one is refused
   where the build writes the page's code (one name, one variant).
+- **A repeat's name knows its rows.** The build writes `NAMES.tasks` as a
+  `RepeatNames` that holds the names of one row: a row that is a widget
+  gives that widget's names (`RepeatNames<TaskRowNames>`), any other row
+  a struct the build writes with the row's named parts as fields (`repeat
+  bigRows` gives `BigRowsSlot`). `NAMES.big_rows.at(root)` gives the names
+  of the row whose node is `root` (one of `Runtime::items`), so code reads
+  `NAMES.big_rows.at(root).caption` and never writes a name path for a
+  row's part. The repeat's calls (`set_count`, `set_items`, `items`,
+  `row_slots`, `reserve`) take the name as it is; on a page compiled at
+  run time they take the repeat's node (`page.find("tasks")`). A repeat
+  in a widget's body is a field of the widget's names, with its row:
+  `self.names.marks.at(root).knob` in the widget's code. Its plain row's
+  struct is named with the widget first (`StripTagsSlot` for `repeat
+  tags` in a `Strip`).
 - **Not supported**: a repeat inside another repeat's template. It is
   a build error (G9018): code fills a repeat by its one name, and every
   outer row would hold one. A repeat inside a widget
-  body works: every instance has its own, found as
-  `<instance>/<repeat>` (`page.find("toolbar/marks")`). Selection,
+  body works: every instance has its own, `NAMES.toolbar.marks`, found
+  on a page compiled at run time as `<instance>/<repeat>`
+  (`page.find("toolbar/marks")`). Selection,
   keyboard and activation belong to the `List` control (next section).
 
 ## List (selection over items)
