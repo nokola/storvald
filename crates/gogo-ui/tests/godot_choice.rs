@@ -3,7 +3,9 @@
 //!
 //! - `_choice_tests` 13498-13604 (25 checks): `choice` is erased into its
 //!   parent, every Radio inside joins ONE group, `value=` picks the start,
-//!   the pick reports the radio NAME, and the build-error battery.
+//!   the pick reports the picked radio (the addon: its NAME; here its
+//!   place, `Value::VPick`, on the radio's own event), and the
+//!   build-error battery.
 //! - `_radio_body_tests` 13604-13752 (16): a Radio with a body is a blank
 //!   toggle surface in the group; `when selected` drives the body's look.
 //! - `_check_body_tests` 13752-13827 (12): the same for a Check, no group.
@@ -67,7 +69,7 @@ impl Fx {
     fn selected(&self, name: &str) -> bool {
         self.rt.has(self.id(name), SELECTED)
     }
-    fn choice_of(&self, name: &str) -> u32 {
+    fn choice_of(&self, name: &str) -> u16 {
         self.page.nodes[(self.id(name)).index()].choice
     }
     /// A finger down and up at the node's center (Godot's `_conf_press` pair).
@@ -97,11 +99,15 @@ impl Fx {
     }
 }
 
-/// The `change` events in a batch as (handler action, radio name).
+/// The `change` events in a batch as (handler action, what it reports):
+/// a choice's pick as the picked radio's name, a Check's as its bool.
 fn changes(page: &Page, ev: &[Event]) -> Vec<(Option<Action>, String)> {
     ev.iter()
         .filter_map(|e| match e.kind {
-            EventKind::Change(Value::VIdent(id)) => Some((e.action, page.str(id).to_string())),
+            EventKind::Change(Value::VPick(place)) => {
+                assert_eq!(page.nodes[e.node].choice_place, place, "a pick carries its own radio's place: {e:?}");
+                Some((e.action, page.str(page.nodes[e.node].name).to_string()))
+            }
             EventKind::Change(Value::VBool(b)) => Some((e.action, b.to_string())),
             _ => None,
         })
@@ -124,8 +130,8 @@ fn count<F: Fn(&Draw) -> bool>(list: &[Draw], f: F) -> usize {
 /// `_choice_tests` 13498-13525 (choice.ok, erased-flat, one-group,
 /// value-initial, exclusive, onchanged-wired): a `choice` has no node of its
 /// own — its Radios sit flat under the Column, all in one group; `value=`
-/// picks the start; a tap moves the pick and reports the radio's name to a
-/// handler named after the choice.
+/// picks the start; a tap moves the pick and reports the radio (its
+/// place, on its own event) to a handler named after the choice.
 #[test]
 fn choice_is_erased_flat_into_one_group() {
     let mut fx = Fx::new("View v {\n Column menu {\n  choice paintMode value=medium {\n   Radio small text=\"Small\"\n   Radio medium text=\"Medium\"\n   Radio large text=\"Large\"\n  }\n }\n}\n");
@@ -140,7 +146,8 @@ fn choice_is_erased_flat_into_one_group() {
     let reports = changes(&fx.page, &ev);
     assert_eq!(reports.len(), 1, "{ev:?}");
     assert_eq!(named(&fx.page, reports[0].0), "paintMode", "a named choice reports to a handler of its own name: {ev:?}");
-    assert_eq!(reports[0].1, "large", "the report carries the radio name");
+    assert_eq!(reports[0].1, "large", "the report is the picked radio's");
+    assert!(ev.iter().any(|e| e.kind == EventKind::Change(Value::VPick(2))), "large is the third radio: {ev:?}");
 }
 
 /// `_choice_tests` 13527-13545 (nested-ok, nested-one-group, nested-value,
@@ -166,11 +173,13 @@ fn gap_inside_choice_spaces_like_any_stack_child() {
 }
 
 /// `_choice_tests` 13554-13569 (emit-ok, emit-arg): `on:change=picked`
-/// on the choice line relays the tapped radio's NAME (the addon wrote
-/// `emit(picked)`; on a page that is refused now, G5014).
+/// on the choice line relays the tapped radio (the addon wrote
+/// `emit(picked)`; on a page that is refused now, G5014). The addon's
+/// choice had no name; one that reports to a handler needs one now: the
+/// name names the enum its pick comes as.
 #[test]
-fn choice_on_change_relays_the_radio_name() {
-    let mut fx = Fx::new("View v {\n Column {\n  choice value=b, on:change=picked {\n   Radio a text=\"A\"\n   Radio b text=\"B\"\n  }\n }\n}\n");
+fn choice_on_change_relays_the_radio() {
+    let mut fx = Fx::new("View v {\n Column {\n  choice letter value=b, on:change=picked {\n   Radio a text=\"A\"\n   Radio b text=\"B\"\n  }\n }\n}\n");
     let ev = fx.tap("a", 0.0);
     let reports = changes(&fx.page, &ev);
     assert_eq!(reports.len(), 1, "{ev:?}");

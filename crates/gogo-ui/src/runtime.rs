@@ -6,6 +6,7 @@
 use std::sync::Arc;
 
 use crate::anim::{Channel, Easing, Finish, Motion, Player, Tween, get_pval, lerp_value, prop_lane};
+use crate::choice::{Choice, PickName};
 use crate::draw::{Draw, DrawCache, DrawStats};
 use crate::layout::{LayoutCache, LayoutStats, Rect, TextMeasure};
 use crate::locale::{KeyName, Locale};
@@ -777,7 +778,7 @@ pub struct Runtime {
     auto_glides: Vec<AutoGlide>,
     /// Per node: a Radio's `choice` group (`NO_CHOICE` elsewhere) — a
     /// code write of `selected` clears the group like a tap (GP37).
-    radio_choice: Vec<u32>,
+    radio_choice: Vec<u16>,
     /// Per node: is it a Toggle — its `selected` and value derive from
     /// each other on code writes (GP37).
     toggle: Vec<bool>,
@@ -3022,8 +3023,34 @@ impl Runtime {
         self.set_state_by_id(node.node(), bit, on)
     }
 
+    /// Picks `pick` in `choice`: its Radio turns on, the choice's other
+    /// radios off. Reports nothing: a pick code writes is no tap.
+    ///
+    /// Needed so code writes a pick by the choice's own enum
+    /// (`rt.pick(self.names.mode, PaintModeRowMode::Rainbow)`), never by
+    /// a Radio's node.
+    ///
+    /// Touches the choice's own radios only: in a repeat's row, that
+    /// row's.
+    pub fn pick<P: PickName, const N: usize>(&mut self, choice: Choice<P, N>, pick: P) {
+        let picked: NodeId = choice.radio(pick);
+        for radio in choice.radios() {
+            if *radio != picked {
+                self.write_state(*radio, SELECTED, false, false);
+            }
+        }
+        self.write_state(picked, SELECTED, true, false);
+    }
+
     /// What `set_state` does, by the id of the node.
     fn set_state_by_id(&mut self, node: NodeId, bit: u8, on: bool) {
+        self.write_state(node, bit, on, true);
+    }
+
+    /// Writes state `bit` of `node`. `clears_group`: a Radio turned on
+    /// turns off every other Radio of its choice (what `set_state` does);
+    /// `pick` turns off the choice's radios itself.
+    fn write_state(&mut self, node: NodeId, bit: u8, on: bool, clears_group: bool) {
         let s = &mut self.states[node];
         let before = *s;
         if on {
@@ -3037,7 +3064,7 @@ impl Runtime {
                 // GP37: a Radio picked from code behaves like a tap — the
                 // old pick clears, silently (this pick's flip is the one
                 // genuine transition, the shipped code-write-reports read).
-                if on {
+                if on && clears_group {
                     let choice = self.radio_choice.get(node.index()).copied().unwrap_or(NO_CHOICE);
                     if choice != NO_CHOICE {
                         for i in 0..self.states.len() {

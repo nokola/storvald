@@ -93,6 +93,9 @@ struct HandlerVariant {
     /// The variant comes from a widget with code in a repeat's row: it
     /// carries the row's place first (`Handler::Picked(row, value)`).
     in_row: bool,
+    /// The variant is a choice's: `ty` is the choice's pick enum, made
+    /// from the `Value::VPick` its change carries.
+    is_pick: bool,
 }
 
 impl HandlerVariant {
@@ -138,7 +141,7 @@ fn add_variant(list: &mut Vec<HandlerVariant>, h: HandlerVariant, level: &str) -
 /// row first.
 fn node_variant(page: &Page, h: &OnHandler, in_row: bool) -> Option<HandlerVariant> {
     match h.action {
-        Action::Named(id) | Action::Emit(id) => Some(HandlerVariant { name: page.str(id).to_string(), ty: h.value.rust_type().map(str::to_string), from_event: true, in_row }),
+        Action::Named(id) | Action::Emit(id) => Some(HandlerVariant { name: page.str(id).to_string(), ty: h.value.rust_type().map(str::to_string), from_event: true, in_row, is_pick: false }),
         _ => None,
     }
 }
@@ -173,7 +176,7 @@ fn wired_variant(page: &Page, wire: &OnHandler, signal: &SignalDecl, in_row: boo
         HandlerValue::OfSignal => (signal.ty.clone(), false),
         other => (other.rust_type().map(str::to_string), true),
     };
-    Some(HandlerVariant { name, ty, from_event: from_event && !in_row, in_row })
+    Some(HandlerVariant { name, ty, from_event: from_event && !in_row, in_row, is_pick: false })
 }
 
 /// Every handler on `node`: its own lines, and on a widget's root the
@@ -224,15 +227,19 @@ fn page_handlers(page: &Page, code: &WidgetCode<'_>) -> Result<Vec<HandlerVarian
             }
         }
     }
-    // A named `choice` reports its pick to a handler of its own name; one
-    // inside a widget with code reports to that widget's code.
+    // A named `choice` reports its pick to a handler of its own name, with
+    // the pick as the choice's enum; one inside a widget with code reports
+    // to that widget's code.
     for (index, c) in page.choices.iter().enumerate() {
         if choice_radio(page, index).is_some_and(|radio| inside[radio.index()]) {
             continue;
         }
         let in_row: bool = choice_radio(page, index).is_some_and(|radio| in_repeat_row(page, radio, NO_NODE));
+        // A change that raises a widget's signal carries what the signal
+        // line says (`ChoiceGroup::reports_pick`).
+        let pick: Option<String> = if c.reports_pick { pick_type(page, index) } else { None };
         if let Some(Action::Named(id) | Action::Emit(id)) = c.action {
-            add_variant(&mut list, HandlerVariant { name: page.str(id).to_string(), ty: None, from_event: true, in_row }, "the page")?;
+            add_variant(&mut list, HandlerVariant { name: page.str(id).to_string(), is_pick: pick.is_some(), ty: pick, from_event: true, in_row }, "the page")?;
         }
     }
     let activate = page.intern_lookup("activate");
@@ -246,7 +253,7 @@ fn page_handlers(page: &Page, code: &WidgetCode<'_>) -> Result<Vec<HandlerVarian
             let wired = if value_control { change } else { activate };
             let has_line = page.handlers[node.handlers.0 as usize..(node.handlers.0 + node.handlers.1) as usize].iter().any(|h| h.event == wired);
             if !has_line {
-                add_variant(&mut list, HandlerVariant { name: page.str(node.name).to_string(), ty: None, from_event: true, in_row: false }, "the page")?;
+                add_variant(&mut list, HandlerVariant { name: page.str(node.name).to_string(), ty: None, from_event: true, in_row: false, is_pick: false }, "the page")?;
             }
         }
     }
@@ -285,12 +292,26 @@ fn value_from_event(ty: &str) -> Option<(&'static str, &'static str)> {
     }
 }
 
+/// The Rust pattern of a choice's change, binding the picked Radio's
+/// place as `place`.
+const PICK_PATTERN: &str = "gogo_ui::EventKind::Change(gogo_ui::page::Value::VPick(place))";
+
+/// Whether variant `h` is made from the value an event carries: a
+/// number, a bool, or a choice's pick (`TAKES_VALUE`).
+fn takes_value(h: &HandlerVariant) -> bool {
+    h.from_event && !h.in_row && (h.is_pick || h.ty.as_deref().is_some_and(|t| value_from_event(t).is_some()))
+}
+
 /// The arms of `from_event` for the variants of `list` that carry a
 /// value an event gives: `"name" => match kind { … }`.
 fn from_event_arms(list: &[HandlerVariant], enum_name: &str, indent: &str) -> String {
     let mut s = String::new();
     for h in list.iter().filter(|h| h.from_event && !h.in_row) {
         let Some(ty) = &h.ty else { continue };
+        if h.is_pick {
+            s.push_str(&format!("{indent}{:?} => match kind {{\n{indent}    {PICK_PATTERN} => <{ty} as gogo_ui::PickName>::from_place(*place).map({enum_name}::{}),\n{indent}    _ => None,\n{indent}}},\n", h.name, h.variant()));
+            continue;
+        }
         let Some((pattern, made)) = value_from_event(ty) else { continue };
         s.push_str(&format!("{indent}{:?} => match kind {{
 {indent}    {pattern} => Some({enum_name}::{}({made})),
@@ -309,6 +330,9 @@ fn from_row_event_arms(list: &[HandlerVariant], enum_name: &str, indent: &str) -
     for h in list.iter().filter(|h| h.from_event && h.in_row) {
         match &h.ty {
             None => s.push_str(&format!("{indent}{:?} => Some({enum_name}::{}(row)),\n", h.name, h.variant())),
+            Some(ty) if h.is_pick => {
+                s.push_str(&format!("{indent}{:?} => match kind {{\n{indent}    {PICK_PATTERN} => <{ty} as gogo_ui::PickName>::from_place(*place).map(|pick| {enum_name}::{}(row, pick)),\n{indent}    _ => None,\n{indent}}},\n", h.name, h.variant()));
+            }
             Some(ty) => {
                 let Some((pattern, made)) = value_from_event(ty) else { continue };
                 s.push_str(&format!("{indent}{:?} => match kind {{\n{indent}    {pattern} => Some({enum_name}::{}(row, {made})),\n{indent}    _ => None,\n{indent}}},\n", h.name, h.variant()));
@@ -430,6 +454,32 @@ pub enum NameEntry {
     /// (`NAMES.rows.at(root).note`), on a page and in a widget's own
     /// code alike: the repeat carries its hidden template's names.
     Repeat { node: NodeId, row: Box<RowShape> },
+    /// A named `choice`, typed `gogo_ui::Choice<Pick, N>`: its radios in
+    /// the order the file writes them.
+    ///
+    /// Needed so code writes a pick by the choice's enum
+    /// (`rt.pick(self.names.mode, PaintModeRowMode::Rainbow)`), and the
+    /// build writes that enum once per widget.
+    Choice(Box<ChoiceShape>),
+}
+
+/// What a named `choice` gives its level's names.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChoiceShape {
+    /// The pick enum as a page's module writes it
+    /// (`super::PaintModeRowMode`, `Size`): `pick_type`.
+    pub pick: String,
+    /// The widget whose body holds the choice; empty on a page.
+    pub owner: String,
+    /// The choice's name as the file writes it (`mode`).
+    pub name: String,
+    /// The radios, by place.
+    pub radios: Vec<NodeId>,
+    /// Each Radio's name under the level (`color`), by place: what
+    /// `bind` finds it by.
+    pub locals: Vec<String>,
+    /// Each Radio's variant (`Color`), by place.
+    pub variants: Vec<String>,
 }
 
 /// The names of one row of a `repeat`, read from its hidden template.
@@ -599,7 +649,112 @@ fn name_entries(page: &Page, prefix: &str) -> Result<Vec<(String, NameEntry)>, S
         }
         out.push((field, entry));
     }
+    // A named choice of this level: its radios, under the choice's name.
+    for index in 0..page.choices.len() {
+        let path: StrId = page.choices[index].path;
+        if path == NO_STR {
+            continue;
+        }
+        let full: &str = page.str(path);
+        let local: &str = if prefix.is_empty() {
+            full
+        } else {
+            match full.strip_prefix(prefix).and_then(|r| r.strip_prefix('/')) {
+                Some(r) => r,
+                None => continue,
+            }
+        };
+        if local.contains('/') || local.is_empty() {
+            continue;
+        }
+        let field: String = field_name(local);
+        if out.iter().any(|(f, _)| *f == field) {
+            return Err(format!("choice `{full}` and a node under `{prefix}` both become `NAMES.{field}` — rename one\n"));
+        }
+        out.push((field, NameEntry::Choice(Box::new(choice_shape(page, index, prefix)?))));
+    }
     Ok(out)
+}
+
+/// The names of the named choice at `index` in `Page::choices`, its
+/// radios named under `prefix` (the level that holds it).
+///
+/// Returns `Err` when two radios spell one variant (`fadeIn` /
+/// `fade_in`).
+fn choice_shape(page: &Page, index: usize, prefix: &str) -> Result<ChoiceShape, String> {
+    let c: &crate::page::ChoiceGroup = &page.choices[index];
+    let pick: String = pick_type(page, index).expect("a named choice");
+    let mut by_place: Vec<(u16, NodeId)> = page.nodes.iter().enumerate().filter(|(_, n)| n.kind == Kind::Radio && usize::from(n.choice) == index).map(|(i, n)| (n.choice_place, NodeId::from_index(i))).collect();
+    by_place.sort_by_key(|(place, _)| *place);
+    let mut shape = ChoiceShape { owner: repeat_owner(page, page.str(c.path)).map(|(w, _)| w.to_string()).unwrap_or_default(), name: page.str(c.name).to_string(), pick, radios: Vec::new(), locals: Vec::new(), variants: Vec::new() };
+    for (_, radio) in by_place {
+        let full: &str = page.str(page.nodes[radio].name);
+        let local: &str = if prefix.is_empty() { full } else { full.strip_prefix(prefix).and_then(|r| r.strip_prefix('/')).unwrap_or(full) };
+        let variant: String = key_variant(full.rsplit('/').next().unwrap_or(full));
+        if let Some(at) = shape.variants.iter().position(|v| *v == variant) {
+            return Err(format!("choice `{}`: Radios `{}` and `{local}` both become `{}::{variant}` — rename one\n", page.str(c.path), shape.locals[at], plain_type(&shape.pick)));
+        }
+        shape.radios.push(radio);
+        shape.locals.push(local.to_string());
+        shape.variants.push(variant);
+    }
+    Ok(shape)
+}
+
+/// A choice's pick enum: one variant per Radio, `#[repr(u16)]` = its
+/// place, and its `PickName` impl. `doc` says whose choice it is;
+/// `indent` is the module nesting.
+///
+/// Needed so a pick is read (the handler its change reaches) and written
+/// (`Runtime::pick`) as a variant the Rust compiler checks: a radio the
+/// code does not name, or a name the file lost, stops the build.
+fn pick_enum(enum_name: &str, doc: &str, variants: &[String], indent: &str) -> String {
+    let mut s = format!("{indent}/// The picks of {doc}: one per Radio, in the order the file writes them.\n{indent}#[allow(clippy::enum_variant_names, non_camel_case_types, dead_code)]\n{indent}#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]\n{indent}#[repr(u16)]\n{indent}pub enum {enum_name} {{\n");
+    for (place, variant) in variants.iter().enumerate() {
+        s.push_str(&format!("{indent}    {variant} = {place},\n"));
+    }
+    s.push_str(&format!("{indent}}}\n\n{indent}impl gogo_ui::PickName for {enum_name} {{\n{indent}    fn place(self) -> u16 {{\n{indent}        self as u16\n{indent}    }}\n\n{indent}    fn from_place(place: u16) -> Option<{enum_name}> {{\n{indent}        match place {{\n"));
+    for (place, variant) in variants.iter().enumerate() {
+        s.push_str(&format!("{indent}            {place} => Some({enum_name}::{variant}),\n"));
+    }
+    s.push_str(&format!("{indent}            _ => None,\n{indent}        }}\n{indent}    }}\n{indent}}}\n\n"));
+    s
+}
+
+/// The type names a page's module writes or uses beside its own pick
+/// enums: a choice whose enum is one of them cannot be.
+const PAGE_TYPE_NAMES: &[&str] = &["Handler", "Names", "Arrangement", "Anim", "Theme", "Widgets", "NodeId"];
+
+/// The suffixes of the types a build writes per widget
+/// (`PaintModeRowNames`): a choice named one of them cannot be.
+const WIDGET_TYPE_SUFFIXES: &[&str] = &["Names", "Signal", "Handler", "Arrangement", "Anim", "Widgets"];
+
+/// The pick enums of a page's own choices (not in a widget's body):
+/// the page level's, and those of its repeats' rows.
+///
+/// Returns `Err` when two choices make one enum, or a choice's enum is
+/// the name of another type the page's module holds.
+fn page_picks(entries: &[(String, NameEntry)], slot_types: &[String], out: &mut Vec<(String, String, Vec<String>)>) -> Result<(), String> {
+    for (_, entry) in entries {
+        match entry {
+            NameEntry::Choice(shape) if shape.owner.is_empty() => {
+                if PAGE_TYPE_NAMES.contains(&shape.pick.as_str()) || slot_types.contains(&shape.pick) {
+                    return Err(format!("choice `{}`: its picks would be `{}`, a name the page's module already gives another type — rename the choice\n", shape.name, shape.pick));
+                }
+                if out.iter().any(|(name, ..)| *name == shape.pick) {
+                    return Err(format!("two choices on the page make the enum `{}` (one is `choice {}`) — rename one\n", shape.pick, shape.name));
+                }
+                out.push((shape.pick.clone(), shape.name.clone(), shape.variants.clone()));
+            }
+            NameEntry::Repeat { row, .. } => {
+                if let RowShape::Slot { parts, .. } = &**row {
+                    page_picks(parts, slot_types, out)?;
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 /// The entry of widget instance `root`: its body's names under its own.
@@ -674,6 +829,7 @@ fn entry_type(e: &NameEntry) -> String {
         NameEntry::Surface(_, draw) => surface_type(*draw).to_string(),
         NameEntry::Instance { widget, .. } => format!("super::{}", widget_struct(widget)),
         NameEntry::Repeat { row, .. } => format!("gogo_ui::RepeatNames<{}>", row_type(row)),
+        NameEntry::Choice(shape) => format!("gogo_ui::Choice<{}, {}>", shape.pick, shape.radios.len()),
     }
 }
 
@@ -706,16 +862,21 @@ fn entry_value(e: &NameEntry, indent: usize) -> String {
             };
             format!("gogo_ui::RepeatNames::from_build(\n{pad}    {node:?},\n{pad}    {row_value},\n{pad})")
         }
+        NameEntry::Choice(shape) => {
+            let radios: Vec<String> = shape.radios.iter().map(|r| format!("{r:?}")).collect();
+            format!("gogo_ui::Choice::from_build([{}])", radios.join(", "))
+        }
     }
 }
 
 /// The node an entry names: a Surface's node, an instance's root, a
-/// repeat's node.
+/// repeat's node, a choice's first Radio.
 fn entry_node(e: &NameEntry) -> NodeId {
     match e {
         NameEntry::Node(id) | NameEntry::Surface(id, _) => *id,
         NameEntry::Instance { root, .. } => *root,
         NameEntry::Repeat { node, .. } => *node,
+        NameEntry::Choice(shape) => shape.radios[0],
     }
 }
 
@@ -771,6 +932,11 @@ fn bind_expr(entry: &NameEntry, local: &str, base: &str) -> String {
             };
             format!("gogo_ui::RepeatNames::bind(page, {path}, |page, template| {row_bind})?")
         }
+        // Each Radio by its own name under the level, not the choice's.
+        NameEntry::Choice(shape) => {
+            let radios: Vec<String> = shape.locals.iter().map(|radio| format!("format!(\"{{{base}}}/{radio}\").as_str()")).collect();
+            format!("gogo_ui::Choice::bind(page, [{}])?", radios.join(", "))
+        }
     }
 }
 
@@ -787,6 +953,9 @@ struct Shapes {
     /// row is no widget: the struct, its doc line, its fields (`root`
     /// first).
     slots: Vec<(String, String, Vec<WidgetRow>)>,
+    /// The `<Widget><Choice>` enum of each named choice in a widget's
+    /// body: the enum, the widget, the choice's name, its variants.
+    picks: Vec<(String, String, String, Vec<String>)>,
 }
 
 /// The widget structs a page's instances need, and the row structs of
@@ -865,6 +1034,25 @@ fn collect_entry_shapes(page: &Page, e: &NameEntry, shapes: &mut Shapes, where_:
                 collect_widget_shapes(page, parts, shapes, where_)
             }
         },
+        // A choice in a widget's body: one enum for the build, every
+        // instance listing the same radios.
+        NameEntry::Choice(shape) => {
+            let Some(plain) = shape.pick.strip_prefix("super::") else { return Ok(()) };
+            if WIDGET_TYPE_SUFFIXES.iter().any(|suffix| plain == format!("{}{suffix}", pascal_case(&shape.owner))) {
+                return Err(format!("widget `{}`: its `choice {}` would make the enum `{plain}`, the name of another type the build writes for the widget — rename the choice\n", shape.owner, shape.name));
+            }
+            match shapes.picks.iter().find(|(name, ..)| name == plain) {
+                Some((_, widget, choice, _)) if *widget != shape.owner || *choice != shape.name => {
+                    Err(format!("widget `{}`'s `choice {}` and widget `{widget}`'s `choice {choice}` both make the enum `{plain}` — rename one\n", shape.owner, shape.name))
+                }
+                Some((.., variants)) if *variants != shape.variants => Err(format!("widget `{}`: its instances do not list the same radios in `choice {}` (see {where_}) — `{plain}` cannot be one enum\n", shape.owner, shape.name)),
+                Some(_) => Ok(()),
+                None => {
+                    shapes.picks.push((plain.to_string(), shape.owner.clone(), shape.name.clone(), shape.variants.clone()));
+                    Ok(())
+                }
+            }
+        }
         NameEntry::Node(_) | NameEntry::Surface(..) => Ok(()),
     }
 }
@@ -907,6 +1095,12 @@ pub fn emit_widget_names(pages: &[(&str, &Page)]) -> Result<String, String> {
     }
     for (name, doc, rows) in &shapes.slots {
         out.push_str(&slot_code(name, doc, rows, ""));
+    }
+    for (name, widget, choice, variants) in &shapes.picks {
+        if shapes.widgets.iter().any(|(w, _)| widget_struct(w) == *name) || shapes.slots.iter().any(|(slot, ..)| slot == name) {
+            return Err(format!("widget `{widget}`: its `choice {choice}` would make the enum `{name}`, the name of another type the build writes — rename the choice\n"));
+        }
+        out.push_str(&pick_enum(name, &format!("`choice {choice}` in widget `{widget}`"), variants, ""));
     }
     if !shapes.widgets.is_empty() {
         out = format!("use gogo_ui::NodeId;\n\n{out}");
@@ -1001,42 +1195,46 @@ pub fn emit_rust(page: &Page, module: &str) -> Result<String, String> {
 pub fn emit_rust_with(page: &Page, module: &str, code: &WidgetCode<'_>) -> Result<String, String> {
     let mut out = String::new();
     out.push_str(&format!("#[allow(unused_imports, clippy::all)]\npub mod {module} {{\n"));
-    out.push_str("    use super::gogo_ui;\n    use gogo_ui::page::*;\n    use gogo_ui::page::{Kind::*, Len::*, Align::*, PropKey::*, Value::*, State::*, Action::*, Auto::*, Payload::*, HandlerValue::*};\n\n");
+    out.push_str("    use super::gogo_ui;\n    use gogo_ui::page::*;\n\n");
     emit_arrangements(page, &mut out);
     emit_theme(page, &mut out);
     emit_anims(page, &mut out).map_err(|e| format!("{module}: {e}"))?;
-    out.push_str("    pub static PAGE: StaticPage = StaticPage {\n");
-    out.push_str(&format!("        nodes: {},\n", slice(&page.nodes)));
-    out.push_str(&format!("        strings: {},\n", slice(&page.strings.iter().map(|s| &**s).collect::<Vec<_>>())));
-    out.push_str(&format!("        props: {},\n", slice(&page.props)));
-    out.push_str(&format!("        values: {},\n", slice(&page.values)));
-    out.push_str(&format!("        whens: {},\n", slice(&page.whens)));
-    out.push_str(&format!("        handlers: {},\n", slice(&page.handlers)));
-    out.push_str(&format!("        theme: {},\n", slice(&page.theme)));
-    out.push_str(&format!("        kind_defaults: {},\n", slice(&page.kind_defaults)));
-    out.push_str(&format!("        arrangements: {},\n", slice(&page.arrangements)));
-    out.push_str(&format!("        control_arrangement_names: {},\n", slice(&page.control_arrangement_names)));
-    out.push_str(&format!("        control_arrangements: {},\n", slice(&page.control_arrangements)));
-    out.push_str(&format!("        control_anim_names: {},\n", slice(&page.control_anim_names)));
-    out.push_str(&format!("        control_anims: {},\n", slice(&page.control_anims)));
-    out.push_str(&format!("        custom_states: {},\n", slice(&page.custom_states)));
-    out.push_str(&format!("        key_claims: {},\n", slice(&page.key_claims)));
-    out.push_str(&format!("        popups: {},\n", slice(&page.popups)));
-    out.push_str(&format!("        behaviors: {},\n", slice(&page.behaviors)));
-    out.push_str(&format!("        transitions: {},\n", slice(&page.transitions)));
-    out.push_str(&format!("        prop_transitions: {},\n", slice(&page.prop_transitions)));
-    out.push_str(&format!("        anims: {},\n", slice(&page.anims)));
-    out.push_str(&format!("        anim_heads: {},\n", slice(&page.anim_heads)));
-    out.push_str(&format!("        choices: {},\n", slice(&page.choices)));
-    out.push_str(&format!("        repeats: {},\n", slice(&page.repeats)));
-    out.push_str(&format!("        bind_sites: {},\n", slice(&page.bind_sites)));
-    out.push_str(&format!("        drivers: {},\n", slice(&page.drivers)));
-    out.push_str(&format!("        value_follows: {},\n", slice(&page.value_follows)));
+    // The page's data in a module of its own, with the words its
+    // literal writes bare (`Radio`, `Size`, `VNum`): a type of the
+    // page's module (a choice's enum `Size`) never stands in for one.
+    out.push_str("    mod built {\n        use super::gogo_ui;\n        use gogo_ui::page::*;\n        use gogo_ui::page::{Kind::*, Len::*, Align::*, PropKey::*, Value::*, State::*, Action::*, Auto::*, Payload::*, HandlerValue::*};\n\n");
+    out.push_str("        pub static PAGE: StaticPage = StaticPage {\n");
+    out.push_str(&format!("            nodes: {},\n", slice(&page.nodes)));
+    out.push_str(&format!("            strings: {},\n", slice(&page.strings.iter().map(|s| &**s).collect::<Vec<_>>())));
+    out.push_str(&format!("            props: {},\n", slice(&page.props)));
+    out.push_str(&format!("            values: {},\n", slice(&page.values)));
+    out.push_str(&format!("            whens: {},\n", slice(&page.whens)));
+    out.push_str(&format!("            handlers: {},\n", slice(&page.handlers)));
+    out.push_str(&format!("            theme: {},\n", slice(&page.theme)));
+    out.push_str(&format!("            kind_defaults: {},\n", slice(&page.kind_defaults)));
+    out.push_str(&format!("            arrangements: {},\n", slice(&page.arrangements)));
+    out.push_str(&format!("            control_arrangement_names: {},\n", slice(&page.control_arrangement_names)));
+    out.push_str(&format!("            control_arrangements: {},\n", slice(&page.control_arrangements)));
+    out.push_str(&format!("            control_anim_names: {},\n", slice(&page.control_anim_names)));
+    out.push_str(&format!("            control_anims: {},\n", slice(&page.control_anims)));
+    out.push_str(&format!("            custom_states: {},\n", slice(&page.custom_states)));
+    out.push_str(&format!("            key_claims: {},\n", slice(&page.key_claims)));
+    out.push_str(&format!("            popups: {},\n", slice(&page.popups)));
+    out.push_str(&format!("            behaviors: {},\n", slice(&page.behaviors)));
+    out.push_str(&format!("            transitions: {},\n", slice(&page.transitions)));
+    out.push_str(&format!("            prop_transitions: {},\n", slice(&page.prop_transitions)));
+    out.push_str(&format!("            anims: {},\n", slice(&page.anims)));
+    out.push_str(&format!("            anim_heads: {},\n", slice(&page.anim_heads)));
+    out.push_str(&format!("            choices: {},\n", slice(&page.choices)));
+    out.push_str(&format!("            repeats: {},\n", slice(&page.repeats)));
+    out.push_str(&format!("            bind_sites: {},\n", slice(&page.bind_sites)));
+    out.push_str(&format!("            drivers: {},\n", slice(&page.drivers)));
+    out.push_str(&format!("            value_follows: {},\n", slice(&page.value_follows)));
     // The build's one slice table (`build_pages` emits it beside
     // `IMAGES`): every page points at it, so a slice id code sets draws
     // on any page and no page copies it.
-    out.push_str("        slices: &super::SLICES,\n");
-    out.push_str("    };\n\n");
+    out.push_str("            slices: &super::super::SLICES,\n");
+    out.push_str("        };\n    }\n\n    pub use built::PAGE;\n\n");
 
     // Names struct entries, read first: the instances with code among
     // them give the Handler enum the variants their signals are wired to.
@@ -1077,7 +1275,7 @@ pub fn emit_rust_with(page: &Page, module: &str, code: &WidgetCode<'_>) -> Resul
     if !slots.is_empty() || !rows.is_empty() {
         out.push_str("        const HAS_WIDGET_CODE: bool = true;\n\n");
     }
-    let valued: Vec<&HandlerVariant> = handlers.iter().filter(|h| h.from_event && !h.in_row && h.ty.as_deref().is_some_and(|t| value_from_event(t).is_some())).collect();
+    let valued: Vec<&HandlerVariant> = handlers.iter().filter(|h| takes_value(h)).collect();
     if !valued.is_empty() {
         out.push_str(&format!("        const TAKES_VALUE: &'static [&'static str] = &[{}];\n\n", valued.iter().map(|h| format!("{:?}", h.name)).collect::<Vec<_>>().join(", ")));
     }
@@ -1102,6 +1300,23 @@ pub fn emit_rust_with(page: &Page, module: &str, code: &WidgetCode<'_>) -> Resul
         out.push_str(&format!("        {f}: {},\n", entry_value(e, 8)));
     }
     out.push_str("    };\n");
+    // The pick enums of the page's own choices, beside its names.
+    {
+        let mut slot_types: Vec<String> = Vec::new();
+        for (repeat, _) in repeat_templates(page) {
+            if repeat_owner(page, page.str(page.nodes[repeat].name)).is_none() {
+                if let Ok(RowShape::Slot { ty, .. }) = row_shape(page, repeat) {
+                    slot_types.push(ty);
+                }
+            }
+        }
+        let mut picks: Vec<(String, String, Vec<String>)> = Vec::new();
+        page_picks(&entries, &slot_types, &mut picks).map_err(|e| format!("{module}: {e}"))?;
+        for (name, choice, variants) in &picks {
+            out.push('\n');
+            out.push_str(&pick_enum(name, &format!("the page's `choice {choice}`"), variants, "    "));
+        }
+    }
     if !slots.is_empty() || !rows.is_empty() {
         out.push_str(&emit_page_widgets(page, &slots, &rows, code));
     }
@@ -1784,21 +1999,42 @@ fn widget_handlers(page: &Page, root: NodeId, slots: &[CodeSlot], code: &WidgetC
             }
         }
     }
-    // A choice of this widget's own body names a handler of its code.
+    // A choice of this widget's own body names a handler of its code,
+    // which carries the pick as the choice's enum.
     for (index, c) in page.choices.iter().enumerate() {
         let Some(radio) = choice_radio(page, index) else { continue };
         let is_own: bool = page.is_under(radio, root) && !inner_roots.iter().any(|inner| page.is_under(radio, *inner));
         if let (true, Some(Action::Named(id))) = (is_own, c.action) {
-            add_variant(&mut list, HandlerVariant { name: page.str(id).to_string(), ty: None, from_event: true, in_row: in_repeat_row(page, radio, root) }, &level)?;
+            let pick: Option<String> = if c.reports_pick { pick_type(page, index).map(|t| plain_type(&t)) } else { None };
+            add_variant(&mut list, HandlerVariant { name: page.str(id).to_string(), is_pick: pick.is_some(), ty: pick, from_event: true, in_row: in_repeat_row(page, radio, root) }, &level)?;
         }
     }
     Ok(list)
 }
 
+/// The enum a named choice's pick comes as, as a page's module writes
+/// it: `<Widget><Choice>` for a choice in a widget's body
+/// (`super::PaintModeRowMode`), the choice's name alone on a page
+/// (`Size`).
+///
+/// Returns `None` for a choice with no name.
+fn pick_type(page: &Page, index: usize) -> Option<String> {
+    let c: &crate::page::ChoiceGroup = page.choices.get(index)?;
+    if c.path == NO_STR {
+        return None;
+    }
+    let name: String = pascal_case(page.str(c.name));
+    Some(match repeat_owner(page, page.str(c.path)) {
+        Some((widget, _)) => format!("super::{}{name}", pascal_case(widget)),
+        None => name,
+    })
+}
+
+
 /// A Radio of the `choice` group at `index` in `Page::choices`, the
 /// group's place in the page: a group has no node of its own.
 fn choice_radio(page: &Page, index: usize) -> Option<NodeId> {
-    page.nodes.iter().position(|n| n.choice == index as u32).map(NodeId::from_index)
+    page.nodes.iter().position(|n| n.choice != NO_CHOICE && usize::from(n.choice) == index).map(NodeId::from_index)
 }
 
 /// The Rust source of one widget's signal enum: `<Widget>Signal`, from

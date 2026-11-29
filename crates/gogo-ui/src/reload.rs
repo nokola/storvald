@@ -236,6 +236,13 @@ pub enum ShapeChange {
     /// when the program was built: a Surface that starts to say
     /// `depth=true` would draw into a pass that has none.
     Depth { name: String },
+    /// The Radio `radio` sits in another choice, at another place among
+    /// its radios, or in a choice that has another name.
+    ///
+    /// Needed because the program's code reads and writes a pick as the
+    /// choice's enum, written when the program was built from the places
+    /// of its radios: a tap would come as another radio's variant.
+    Choice { radio: String },
     /// The row of `repeat` holds other nodes than the rows on screen.
     Row { repeat: String },
     /// `repeat` keys its rows another way than the rows on screen were
@@ -260,6 +267,7 @@ impl std::fmt::Display for ShapeChange {
             }
             ShapeChange::Draw { name, old, new } => write!(f, "Surface `{name}` changed its `draw=` ({} -> {}): the program's code names it with a type by its `draw=`, so this needs a rebuild", old.word(), new.word()),
             ShapeChange::Depth { name } => write!(f, "Surface `{name}` changed its `depth=`: whether the program has a depth buffer is fixed when it is built, so this needs a rebuild"),
+            ShapeChange::Choice { radio } => write!(f, "Radio `{radio}` moved to another choice or place, or its choice was renamed: the program's code reads a pick as the enum it was built with, so this needs a rebuild"),
             ShapeChange::Row { repeat } => write!(f, "the row of repeat `{repeat}` holds other nodes than the rows on screen: a changed node list needs a rebuild"),
             ShapeChange::RowKey { repeat } => write!(f, "repeat `{repeat}` keys its rows another way than the rows on screen: a changed `by` needs a rebuild"),
             ShapeChange::Handler { what } => write!(f, "{what}: the program's code matches the handlers it was built with, so this needs a rebuild"),
@@ -275,6 +283,12 @@ pub(crate) fn first_changed_node(old: &Page, new: &Page, from: usize, to: usize)
         let (old_name, new_name) = (old.str(a.name), new.str(b.name));
         if a.kind != b.kind || old_name != new_name {
             return Some(ShapeChange::Node { index, old_kind: a.kind, old_name: old_name.to_string(), new_kind: b.kind, new_name: new_name.to_string() });
+        }
+        if a.kind == Kind::Radio {
+            let path_of = |page: &Page, node: &crate::page::Node| -> Option<String> { page.choices.get(usize::from(node.choice)).map(|c| page.str(c.path).to_string()) };
+            if a.choice != b.choice || a.choice_place != b.choice_place || path_of(old, a) != path_of(new, b) {
+                return Some(ShapeChange::Choice { radio: old_name.to_string() });
+            }
         }
         if a.kind == Kind::Surface {
             let node: NodeId = NodeId::from_index(index);

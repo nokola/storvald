@@ -1496,6 +1496,15 @@ pub enum Value {
     /// `Runtime::set_items` replaces it with the item's value on each
     /// clone, so no later pass ever meets one on a live node (GPAR108).
     VItem(StrId),
+    /// What a `choice`'s change carries: the picked Radio's place among
+    /// the choice's radios, from 0 in the order the file writes them
+    /// (`Node::choice_place`). Never a property's value.
+    ///
+    /// Needed so a pick reaches code as the choice's typed enum
+    /// (`PaintModeRowMode::Rainbow`, made by `PickName::from_place`)
+    /// through the path a slider's number takes: no name is compared, and
+    /// an engine makes the handler with no call of its own.
+    VPick(u16),
 }
 
 impl Value {
@@ -1976,7 +1985,16 @@ pub struct Node {
     /// `runtime::DISABLED`. The Runtime starts every node from these.
     pub initial_states: u8,
     /// A Radio's `choice` group (index into `Page::choices`); `NO_CHOICE` = none.
-    pub choice: u32,
+    /// Two bytes, beside `choice_place`: a node is as big as before a
+    /// Radio had a place.
+    pub choice: u16,
+    /// A Radio's place among its choice's radios, from 0 in the order the
+    /// file writes them; 0 on every other node. A repeat's row copies it
+    /// with the node.
+    ///
+    /// Needed so a pick reports `Value::VPick(place)`, the variant of the
+    /// choice's enum, in a repeat's row as on the template.
+    pub choice_place: u16,
     /// Keyboard-reachable (GP26), baked at compile: a press surface,
     /// Slider or Input, or a control root whose contract declares
     /// `state_builtin focused`; `keyboard_target=off` opts out.
@@ -1985,7 +2003,7 @@ pub struct Node {
     pub line: u32,
 }
 
-pub const NO_CHOICE: u32 = u32::MAX;
+pub const NO_CHOICE: u16 = u16::MAX;
 
 /// A keyed `repeat` (the `by`-form, no `max=`): where its rows come
 /// from and how an item's key is read. Needed because the rows exist
@@ -2030,8 +2048,23 @@ pub struct BindSite {
 /// own name as the handler).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ChoiceGroup {
+    /// The name as the file writes it (`mode`); `NO_STR` for a choice
+    /// with none. A page-level choice with no `on:change=` reports to the
+    /// handler of this name.
     pub name: StrId,
+    /// The full name, as a node's is (`paintModeRow/mode`,
+    /// `rows/item/mode`); `NO_STR` for a choice with no name.
+    ///
+    /// Needed so the build finds a choice under the widget or the row
+    /// that holds it, as it finds a node: its entry in `<Widget>Names`
+    /// and its enum `<Widget><Choice>`.
+    pub path: StrId,
     pub action: Option<Action>,
+    /// The change reaches a handler that carries the pick as the choice's
+    /// enum: the page's, or one of a widget's code. False for a change
+    /// that raises a widget's signal (`emit(…)`), which carries what the
+    /// signal line says, and for none.
+    pub reports_pick: bool,
 }
 
 impl Node {
@@ -2058,6 +2091,7 @@ impl Node {
         auto: Auto::NoAuto,
         initial_states: 0,
         choice: NO_CHOICE,
+        choice_place: 0,
         focusable: false,
         line: 0,
     };

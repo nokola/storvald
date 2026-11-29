@@ -15,16 +15,21 @@
 //!   press and release raise the drag's two ends straight out.
 //! - `note`: a widget with code and no `signal` line, a line of text the
 //!   page's code writes.
+//! - `shape_picker`: a widget with code and a `choice`; the pick reaches
+//!   its code as the choice's own enum (`ShapePickerShape`), and its code
+//!   writes a pick with it (`rt.pick`).
 //! - `counter_page`: places a CustomStepperWithInt32, a SizePicker, a
 //!   CustomStepperWithInt32 inside a widget with no code (`LabeledStepper`,
-//!   which passes its signal on), a Fader, Notes, and a
-//!   CustomStepperWithInt32 whose signal plays an anim (`play(flash)`).
+//!   which passes its signal on), a Fader, Notes, a CustomStepperWithInt32
+//!   whose signal plays an anim (`play(flash)`), a ShapePicker, and a
+//!   `choice` of its own, heard as its enum (`counter_page::Speed`).
 //!
 //! Run it with `cargo run -p turbodot-example-widgets`.
 
 mod counter_page;
 mod fader;
 mod note;
+mod shape_picker;
 mod size_picker;
 mod custom_stepper_with_int32;
 
@@ -340,6 +345,76 @@ mod tests {
         let made: u64 = alloc_count::allocations() - before;
         assert_eq!(signals, 240, "each event reached the page as one signal");
         assert_eq!(made, 0, "200 routed events and their 50 frames allocated {made} times");
+    }
+
+    /// A window tall enough for every row of the counter page, in epx: the
+    /// ShapePicker and the page's choice sit under the Reset button.
+    const TALL_EPX: f32 = 1200.0;
+
+    /// A tap on a radio of a choice in a widget with code reaches that
+    /// code as the choice's enum, and the page hears the widget's signal;
+    /// a tap on a radio of the page's own choice reaches the page as that
+    /// choice's enum, by the handler of the choice's name (and the radio's
+    /// own tap its own handler); a re-tap reports no pick. Picks the page's
+    /// code writes (`rt.pick`, on Reset) turn the radios on and report
+    /// nothing. Routing a pick and writing one allocate nothing once warm.
+    ///
+    /// Needed because a pick read by a name or a number goes wrong without
+    /// a word: inside a widget a radio's name is a path, and a radio added
+    /// to the file is picked by no code.
+    #[test]
+    fn a_pick_reaches_code_as_its_choice_s_enum() {
+        let _one = ONE_TEST_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let mut program: Program<()> = started();
+        program.frame(SIZE_EPX.0, TALL_EPX, 0.016);
+        let is_on = |program: &Program<()>, radio: NodeId| program.ui().runtime.has(radio, turbodot::gogo::runtime::SELECTED);
+        assert!(is_on(&program, PAGE.shape.circle) && is_on(&program, PAGE.slow), "each `value=` starts its choice, in a widget's body and on the page");
+        program.tap(PAGE.shape.star, 1.0);
+        program.tap(PAGE.fast, 2.0);
+        program.tap(PAGE.fast, 3.0);
+        assert_eq!(heard(&program), [Handler::ShapeChanged(crate::ui::ShapePickerShape::Star), Handler::Speed(counter_page::Speed::Fast), Handler::Fast, Handler::Fast]);
+        assert_eq!(program.page::<CounterPage>().expect("on screen").widgets.shape.shape(), crate::ui::ShapePickerShape::Star);
+        program.tap(PAGE.reset, 4.0);
+        program.frame(SIZE_EPX.0, TALL_EPX, 0.016);
+        assert_eq!(heard(&program).len(), 5, "Reset alone: {:?}", heard(&program));
+        assert!(is_on(&program, PAGE.shape.circle) && !is_on(&program, PAGE.shape.star), "the code's pick turned its radio on and the others off");
+        assert!(is_on(&program, PAGE.slow) && !is_on(&program, PAGE.fast));
+        program.ui_mut().runtime.pick(PAGE.speed, counter_page::Speed::Fast);
+        assert!(program.tell::<CounterPage>(|page, host| page.widgets.shape.set_shape(&mut host.ui.runtime, crate::ui::ShapePickerShape::Square)));
+        assert!(is_on(&program, PAGE.fast) && !is_on(&program, PAGE.slow), "a pick from code turns its radio on");
+        assert!(is_on(&program, PAGE.shape.square) && !is_on(&program, PAGE.shape.circle));
+
+        let mut widgets: counter_page::Widgets = counter_page::Widgets::new();
+        {
+            let ui = program.ui_mut();
+            widgets.load(&mut ui.page, &mut ui.runtime);
+        }
+        let page = &program.ui().page;
+        let square: Event = Event::on(page, PAGE.shape.square, EventKind::Change(Value::VPick(1)));
+        let star: Event = Event::on(page, PAGE.shape.star, EventKind::Change(Value::VPick(2)));
+        let mut shapes: Vec<Handler> = Vec::with_capacity(256);
+        let mut pick_and_frame = |program: &mut Program<()>, shapes: &mut Vec<Handler>| {
+            for event in [&square, &star] {
+                let ui = program.ui_mut();
+                assert!(widgets.route(&mut ui.page, &mut ui.runtime, event, &mut |handler| shapes.push(handler)), "the event is a widget's");
+            }
+            let ui = program.ui_mut();
+            ui.runtime.pick(PAGE.speed, counter_page::Speed::Fast);
+            ui.runtime.pick(PAGE.speed, counter_page::Speed::Slow);
+            program.frame(SIZE_EPX.0, TALL_EPX, 0.016);
+        };
+        for _ in 0..10 {
+            pick_and_frame(&mut program, &mut shapes);
+        }
+        assert_eq!(shapes[..2], [Handler::ShapeChanged(crate::ui::ShapePickerShape::Square), Handler::ShapeChanged(crate::ui::ShapePickerShape::Star)]);
+        shapes.clear();
+        let before: u64 = alloc_count::allocations();
+        for _ in 0..50 {
+            pick_and_frame(&mut program, &mut shapes);
+        }
+        let made: u64 = alloc_count::allocations() - before;
+        assert_eq!(shapes.len(), 100, "each routed pick reached the page as one signal");
+        assert_eq!(made, 0, "100 routed picks, 100 written and their 50 frames allocated {made} times");
     }
 
     /// The counter page's `Widgets`, counting what the engine calls.

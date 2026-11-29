@@ -1,0 +1,15 @@
+// Three shapes, one picked: a widget with code (`src/shape_picker.rs`)
+// whose `choice` reports its pick as the choice's own enum,
+// `ShapePickerShape`. The code tells the page which shape; the page's code
+// picks one with `rt.pick`.
+widget ShapePicker {
+    code crate::shape_picker::ShapePicker
+    signal shape_changed(crate::ui::ShapePickerShape)
+    Row spacing=8 {
+        choice shape value=circle, on:change=Picked {
+            Radio circle text="Circle"
+            Radio square text="Square"
+            Radio star text="Star"
+        }
+    }
+}

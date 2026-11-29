@@ -2094,8 +2094,8 @@ choice size value=medium {
 }
 ```
 
-- Every `Radio` in the scope joins one exclusive group. Radios NEED names — the
-  name is the value the choice reports. `Check` is the independent on/off
+- Every `Radio` in the scope joins one exclusive group. Radios NEED names — each
+  name is a variant of the choice's enum (below). `Check` is the independent on/off
   and never joins a group (inside a choice it errors, routing to Radio).
 - **Templated radios** (D142): a Radio with a BODY draws none of the default
   radio visuals — the body is the whole look, on a blank plate
@@ -2122,10 +2122,14 @@ choice size value=medium {
   A repeated look factors into a **host widget** (`widget RadioLook
   for=Radio` — see Widgets § Host widgets, D276): the widget is the whole
   body, and its widget-scope `when selected` binds to the hosting Radio.
-- `value=<name>` pre-presses that Radio (optional — omit for none-selected).
+- `value=<name>` pre-presses that Radio (optional — omit for none-selected),
+  named as the file writes it, in a widget's body too.
 - **Wiring**: a named choice reports its pick as a `Change` event whose
-  value is the picked Radio's name; the handler it names is the choice's
-  own name (`paintMode`), or the one written with `on:change=<handler>`.
+  value is the picked Radio's place (`Value::VPick(1)`: the second Radio
+  the file writes); the handler it names is the choice's own name
+  (`paintMode`), or the one written with `on:change=<handler>`, and it
+  carries the pick as the choice's enum. A choice that reports to a
+  handler needs a name (G0069): the name names the enum.
   Inside a widget a choice is heard only through its `on:change=` line,
   as a node there is: `emit(<signal>)`, or in a widget with code a
   handler of that code (G5009 warns of a choice with none). Items refuse
@@ -2134,6 +2138,21 @@ choice size value=medium {
 - **changed means CHANGED** (D142): one report per genuine transition, both
   radio kinds. Re-tapping the current pick keeps it pressed and does NOT
   re-report.
+- **The pick in code**: the build writes an enum per named choice, one
+  variant per Radio in the file's order — `<Widget><Choice>` for a
+  choice in a widget's body (`choice mode` in `PaintModeRow` gives
+  `PaintModeRowMode`), the choice's name on a page (`choice size` gives
+  `Size` in the page's module). The handler carries the variant
+  (`Handler::Size(Size::Large)`, `PaintModeRowHandler::Picked(PaintModeRowMode::Rainbow)`;
+  in a repeat's row the row first). The names hold the choice
+  (`NAMES.size: gogo_ui::Choice<Size, 3>`), and code writes a pick with
+  it: `rt.pick(NAMES.size, Size::Large)` turns that Radio on and the
+  choice's others off, and reports nothing. A `match` on the enum says
+  what each Radio means, so a Radio added to the file stops the build
+  there. A choice whose change raises a widget's signal
+  (`on:change=emit(picked)`) passes on what the signal line says. A hot
+  reload refuses an edit that moves a Radio into another choice or
+  renames its choice.
 - Exclusivity has a **lexical home**: radios in disjoint subtrees can't
   share a group — if two far-apart controls must be exclusive, restructure
   so one `choice` encloses both (a feature: the reader sees the whole set).

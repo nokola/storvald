@@ -383,7 +383,7 @@ impl Event {
     /// the event, so an event made with no action raises none of the
     /// widget's signals and reaches none of its code's handlers.
     pub fn on(page: &Page, node: NodeId, kind: EventKind) -> Event {
-        let choice: u32 = page.nodes[node].choice;
+        let choice: u16 = page.nodes[node].choice;
         let action: Option<Action> = match kind {
             EventKind::Change(_) if choice != NO_CHOICE => page.choices[choice as usize].action,
             EventKind::Change(_) => event_action(page, node, "change"),
@@ -2246,7 +2246,7 @@ impl Input {
                     change_action = page.choices[choice as usize].action;
                 }
                 if !already {
-                    self.push_event(page, rt, events, f, EventKind::Change(Value::VIdent(page.nodes[f].name)), change_action);
+                    self.push_event(page, rt, events, f, EventKind::Change(Value::VPick(page.nodes[f].choice_place)), change_action);
                 }
                 self.push_event(page, rt, events, f, EventKind::Activate, event_action(page, f, "activate"));
             }
@@ -3230,7 +3230,7 @@ impl Input {
                             change_action = page.choices[choice as usize].action;
                         }
                         if !already {
-                            self.push_event(page, rt, &mut events, p.node, EventKind::Change(Value::VIdent(page.nodes[p.node].name)), change_action);
+                            self.push_event(page, rt, &mut events, p.node, EventKind::Change(Value::VPick(page.nodes[p.node].choice_place)), change_action);
                         }
                         self.push_event(page, rt, &mut events, p.node, EventKind::Activate, event_action(page, p.node, "activate"));
                     }
@@ -3979,7 +3979,9 @@ mod tests {
         assert!(fx.rt.has(d, SELECTED) && !fx.rt.has(a, SELECTED), "the cousin in the Row cleared");
         let change = ev.iter().find(|e| matches!(e.kind, EventKind::Change(_))).expect("reports");
         assert!(matches!(change.action, Some(Action::Named(id)) if fx.page.str(id) == "ModePicked"));
-        assert!(matches!(change.kind, EventKind::Change(Value::VIdent(id)) if fx.page.str(id) == "d"));
+        // `d` is the third Radio the file writes, past the Row's two.
+        assert_eq!(change.kind, EventKind::Change(Value::VPick(2)), "the pick's place");
+        assert_eq!(change.node, d, "the picked Radio");
         // Re-tap: still pressed, no report.
         fx.touch(Phase::Down, rd.x + 5.0, rd.y + 5.0, 1.0);
         let ev = fx.touch(Phase::Up, rd.x + 5.0, rd.y + 5.0, 1.1);

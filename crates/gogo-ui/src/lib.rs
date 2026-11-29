@@ -17,6 +17,7 @@
 pub mod anim;
 pub mod ast;
 pub mod atlas;
+pub mod choice;
 pub mod color;
 pub mod compile;
 pub mod diag;
@@ -39,6 +40,7 @@ pub mod surface;
 pub mod tree;
 pub mod widget;
 
+pub use choice::{Choice, PickName};
 pub use compile::{CompileOptions, Compiled, compile, compile_with};
 pub use diag::{Diagnostic, Severity, has_errors};
 pub use draw::{Draw, DrawnShift, Fit, GradientKind, Sampling, TextAlign, draw, drawn_shift, hit};

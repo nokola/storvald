@@ -6735,11 +6735,17 @@ impl<'a> Compiler<'a> {
                     let start: Option<String> = c.props.iter().find(|p| p.key == "value").and_then(|p| p.value.as_ident().map(str::to_string));
                     let mut action: Option<Action> = None;
                     let mut has_line: bool = false;
+                    // `emit(<signal>)` in a widget's body raises the
+                    // widget's signal, which carries what its line says; a
+                    // widget with no code turns it into its placement's
+                    // handler here, so the action alone cannot tell.
+                    let mut raises_signal: bool = false;
                     for p in &c.props {
                         match p.key.as_str() {
                             "value" => {}
                             "on:change" => {
                                 has_line = true;
+                                raises_signal = !self.wirings.is_empty() && matches!(&p.value, AstValue::Call { name, .. } if name == "emit");
                                 action = self.on_word("change", p, Kind::Radio, EventCarries::Other).map(|h| h.action);
                             }
                             "on:changed" => self.error("G0070", p.line, "`on:changed` is spelled `on:change` — changed means CHANGED: one report per genuine transition"),
@@ -6748,6 +6754,13 @@ impl<'a> Compiler<'a> {
                     }
                     let name = match &c.name {
                         Some(n) => self.intern(n),
+                        None => NO_STR,
+                    };
+                    let path: StrId = match &c.name {
+                        Some(n) => {
+                            let full: String = self.scoped_name(n, false);
+                            self.intern(&full)
+                        }
                         None => NO_STR,
                     };
                     if let Some(level) = self.wirings.last() {
@@ -6759,11 +6772,31 @@ impl<'a> Compiler<'a> {
                     } else if action.is_none() && name != NO_STR && !has_line {
                         action = Some(Action::Named(name));
                     }
-                    let index = self.page.choices.len() as u32;
-                    self.page.choices.push(ChoiceGroup { name, action });
+                    // A handler a choice reports to carries the pick, typed
+                    // by an enum the choice's name names.
+                    let reports_pick: bool = matches!(action, Some(Action::Named(_) | Action::Emit(_))) && !raises_signal;
+                    if c.name.is_none() && reports_pick {
+                        self.error("G0069", c.line, "a choice that reports to a handler needs a name: the name names the enum its pick comes as (`choice size on:change=SizePicked { … }` gives `Size`)");
+                    }
+                    // `NO_CHOICE` is the last number a choice could take.
+                    let index: u16 = match u16::try_from(self.page.choices.len()) {
+                        Ok(at) if at != NO_CHOICE => at,
+                        _ => {
+                            self.error("G0069", c.line, format!("a page holds at most {NO_CHOICE} choices — this one is past them"));
+                            NO_CHOICE - 1
+                        }
+                    };
+                    self.page.choices.push(ChoiceGroup { name, path, action, reports_pick });
                     let mut found = start.is_none();
+                    // `value=` names a Radio as the file writes it; in a
+                    // widget's body the Radio's node name is its full name
+                    // (`paintModeRow/color`), so the word is scoped the
+                    // same way.
                     let start_id = match &start {
-                        Some(name) => self.intern(name),
+                        Some(name) => {
+                            let full: String = self.scoped_name(name, false);
+                            self.intern(&full)
+                        }
                         None => NO_STR,
                     };
                     let mut radios = 0u32;
@@ -6785,6 +6818,9 @@ impl<'a> Compiler<'a> {
                     self.choice_depth -= 1;
                     if radios == 0 {
                         self.error("G0069", c.line, "choice holds no Radio — nothing to be exclusive about (nested `Row`/`Column` layout is fine)");
+                    }
+                    if radios > u32::from(u16::MAX) + 1 {
+                        self.error("G0069", c.line, format!("choice holds {radios} Radios — a choice holds at most {}, the places its pick can carry", u32::from(u16::MAX) + 1));
                     }
                     if !found {
                         self.error("G0069", c.line, format!("`choice value={}`: no Radio of that name in the group", start.unwrap_or_default()));
@@ -7923,9 +7959,12 @@ impl<'a> Compiler<'a> {
 
     /// Every Radio in a choice's subtree joins its group (however deep
     /// through Rows/Columns); the one named by `value=` starts selected.
-    fn join_choice(t: &mut TmpNode, index: u32, start: StrId, radios: &mut u32, found: &mut bool) {
+    fn join_choice(t: &mut TmpNode, index: u16, start: StrId, radios: &mut u32, found: &mut bool) {
         if t.node.kind == Kind::Radio {
             t.node.choice = index;
+            // Past the last place a pick carries the build refuses the
+            // choice (G0069); the number kept is never read.
+            t.node.choice_place = u16::try_from(*radios).unwrap_or(u16::MAX);
             *radios += 1;
             if start != NO_STR && t.node.name == start {
                 t.node.initial_states |= SELECTED;

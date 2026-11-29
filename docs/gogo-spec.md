@@ -788,7 +788,8 @@ gives `Handler::Save`). The variant of a signal with a value carries it
 a handler written in a `repeat`'s row carries the row's place first, a
 node's line and a wired signal alike (`Handler::CellPicked(2)`,
 `Handler::AmountChanged(2, 19)`; `Runtime::row_of` gives the place from a
-node).
+node). A choice's handler carries its pick as the choice's own enum
+(`Handler::Size(Size::Large)`; `choice` below).
 
 **The page hears a widget through its signals** (decided 2026-11-28). A
 node inside a widget names no handler of the page: it raises one of the
@@ -1228,7 +1229,7 @@ pair already conformed):
 | event | fires | payload |
 |---|---|---|
 | `activate` | the node's OWN trigger gesture completed — Button: a completed tap (slide-off clears, slide-back re-arms) or Enter/Space; List: tap or Enter/Space on a row. Never "fires on release" as a universal law; never fires disabled | — (List: the event's node is the row; `Runtime::item_key` gives its key) |
-| `change` | the committed value is now different — once per commit, genuine transitions only ("changed means CHANGED": re-pick repairs, never re-reports). Events come from input: a write from code reports nothing | the new value: Check/Toggle a bool, Slider a number, Input the text, `choice` the picked Radio's name; for a List read the keys with `Runtime::selected_keys` |
+| `change` | the committed value is now different — once per commit, genuine transitions only ("changed means CHANGED": re-pick repairs, never re-reports). Events come from input: a write from code reports nothing | the new value: Check/Toggle a bool, Slider a number, Input the text, `choice` the picked Radio's place (`Value::VPick`), which its handler carries as the choice's enum; for a List read the keys with `Runtime::selected_keys` |
 | `edit` | a live, UNCOMMITTED value moved — Slider per drag tick, Input per keystroke that changes the text; a Button, Check or Toggle has no edit | the live value |
 | `press` / `release` | the finger landed on a press surface, and that gesture ended — `release` fires exactly once however it ends (lift inside or out, cancel, a Scroll steal, a second finger giving it to a box with `on:pointer_multi=` around it, disable/hide under the finger). A Slider brackets its drag with the same pair: `press` on down, `release` on up or cancel, one each. `release` is a press's last event, after its `change` and `activate`. `activate` stays a press surface's completed tap; a Slider never fires it | — |
 | `show` / `hide` | visibility choreography (unchanged) | — |
@@ -1249,7 +1250,8 @@ loss. **Toggle**:
 presentation); `change` fires on settle, only when the settled
 side differs from the pre-gesture side — wiggling across the middle is
 zero changes. **choice**: `change` lives on the GROUP (the value is the
-picked Radio's name; items refuse `on:change`). **List**:
+picked Radio's place, which the handler carries as the choice's enum;
+items refuse `on:change`). **List**:
 `change` on the List, then `activate` on the row; under `select=off`
 there is no selection to change, activation still fires.
 
@@ -1834,12 +1836,22 @@ to the goals rather than to muscle memory from WPF or an engine (`Label`,
   Radio with a BODY is the TEMPLATED form (D142): the body is the whole
   look on a blank plate (the focus ring kept), `selected` + whens carry
   the selection visual, and `text=` errors (letters live in the body's
-  Labels). `value=` pre-presses by name; a named choice reports its pick
-  as a `Change` event naming the choice (`on:change=` names another
-  handler; inside a widget only its `on:change=` line is heard, as a
-  node's there) — and changed means CHANGED: one report per genuine
-  transition (re-tap of the current pick repairs, never re-reports).
-  Radios need names (the name IS the reported value);
+  Labels). `value=` pre-presses by name, the name as the file writes it
+  (in a widget's body too); a named choice reports its pick as a
+  `Change` event naming the choice (`on:change=` names another handler;
+  inside a widget only its `on:change=` line is heard, as a node's
+  there) — and changed means CHANGED: one report per genuine transition
+  (re-tap of the current pick repairs, never re-reports). The pick is
+  typed: the build writes an enum per named choice, one variant per
+  Radio in the file's order — `<Widget><Choice>` in a widget's body
+  (`choice mode` in `PaintModeRow` gives `PaintModeRowMode`), the
+  choice's name on a page (`Size`). The change carries the picked
+  Radio's place (`Value::VPick`), the handler it reaches carries the
+  variant, and code writes a pick with it
+  (`Runtime::pick(NAMES.size, Size::Large)`, through the names' entry
+  `gogo_ui::Choice<Size, 3>`), so a Radio no code gives a meaning stops
+  the build at the code's `match`. A choice whose change reaches a
+  handler needs a name (G0069). Radios need names (each names a variant);
   duplicates
   error; scopes don't nest; disjoint subtrees can't share a group — by
   design. `Check` is the independent toggle and never joins a group; it

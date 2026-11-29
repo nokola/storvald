@@ -1,6 +1,7 @@
 The one-of-N scope: erased at build (children parent flat), every `Radio`
 inside joins one exclusive group — nesting layout works. `value=` picks
-the initial Radio by name; the group reports the chosen NAME.
+the initial Radio by name; the group reports the chosen Radio, as the
+choice's enum in code (`Size::Large`).
 
 ```
 Column pickHost spacing=4 {
@@ -11,7 +12,7 @@ Column pickHost spacing=4 {
         }
     }
 }
-// a Change event carries the picked Radio's name; the handler is `size`,
-// or on:change=Handler / emit(Handler)
+// a Change event carries the picked Radio's place; the handler is `size`
+// (or on:change=Handler) and carries the pick: Handler::Size(Size::Large)
 // on:change lives on the GROUP — a Radio inside refuses it
 ```

@@ -3273,13 +3273,20 @@ choice size value=medium {
 ```
 
 - `value=` pre-presses one Radio by name; omit it for none-selected.
-- A named choice reports its pick as a `Change` event whose value is the
-  picked Radio's name. The handler it names is the choice's own name
-  (`choice paintMode ...` names `paintMode`), or the one you write:
-  `on:change=Handler`. The event lives on the
-  GROUP — items refuse `on:change` (a Radio's rows expose `when selected`).
-- Radios need names — the name IS the reported value. An independent
-  toggle (no group) is `Check`:
+- A named choice reports its pick to a handler: the choice's own name
+  (`choice size ...` names `size`), or the one you write:
+  `on:change=Handler`. The handler carries the pick as the choice's
+  enum, one variant per Radio in the file's order: `Handler::Size(Size::Large)`
+  on a page; in a widget the enum is the widget's name and the choice's
+  (`choice mode` in `PaintModeRow` gives `PaintModeRowMode`). The event
+  lives on the GROUP — items refuse `on:change` (a Radio's rows expose
+  `when selected`).
+- In code, write a pick with the enum: `rt.pick(NAMES.size, Size::Large)`
+  (it reports nothing). Say what each Radio means with a `match` on the
+  enum: a Radio added to the file then stops the build until the code
+  says what it means.
+- Radios need names — each is a variant of the choice's enum. An
+  independent toggle (no group) is `Check`:
 
 ```kdl
 Check newStroke text="new stroke", on:change=OnNewStrokeChange

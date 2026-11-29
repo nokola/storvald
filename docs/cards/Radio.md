@@ -1,5 +1,6 @@
 One-of-N inside a `choice { }` scope — every Radio in the scope joins one
-exclusive group and renders radio visuals. The NAME is the reported value;
+exclusive group and renders radio visuals. The NAME is a variant of the
+choice's enum (`Size::Large`), the pick its handler carries;
 the picked Radio holds `selected`. `on:change` lives on the GROUP — a
 Radio refuses it (the value is "which one", not on/off).
 
@@ -12,5 +13,5 @@ Column sizePick spacing=4 {
     }
 }
 // the Change event comes from the picked Radio, names the handler `size`
-// and carries that Radio's name (large)
+// and carries that Radio's place: Handler::Size(Size::Large)
 ```

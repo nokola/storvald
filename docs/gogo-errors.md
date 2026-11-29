@@ -479,7 +479,11 @@ be two labels.
 
 Every Radio in a `choice` has a name (the value is "which one"), a
 Radio outside any `choice` has nothing to be exclusive with, and
-`value=` on the choice line names one of its Radios.
+`value=` on the choice line names one of its Radios, as the file writes
+it (in a widget's body too). A choice whose change reaches a handler has
+a name: the name names the enum its pick comes as (`choice size
+on:change=SizePicked` gives `Size`). A choice holds at most 65,536
+Radios and a page at most 65,535 choices: the places a pick carries.
 
 ## G0070 — retired event spellings / nested `choice`
 

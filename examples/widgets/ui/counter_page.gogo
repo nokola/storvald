@@ -6,6 +6,7 @@ uses "size_picker.gogo"
 uses "labeled_stepper.gogo"
 uses "fader.gogo"
 uses "note.gogo"
+uses "shape_picker.gogo"
 
 // The status line lights up again from dim.
 anim flash { status.opacity from=0.4, to=1, duration=0.2 }
@@ -35,5 +36,15 @@ View counterRoot {
             }
         }
         Button reset text="Reset", width=120, height=40
+        ShapePicker shape on:shape_changed=ShapeChanged
+        // A choice of the page's own: its pick reaches the page as the
+        // choice's enum (`counter_page::Speed`), by the handler of the
+        // choice's name.
+        Row spacing=8 {
+            choice speed value=slow {
+                Radio slow text="Slow"
+                Radio fast text="Fast"
+            }
+        }
     }
 }

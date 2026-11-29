@@ -1,9 +1,11 @@
 //! The page that places a CustomStepperWithInt32, a SizePicker, a
-//! LabeledStepper, a Fader and Notes (`ui/counter_page.gogo`).
+//! LabeledStepper, a Fader, Notes, a ShapePicker and a choice of its own
+//! (`ui/counter_page.gogo`).
 
 use turbodot::prelude::*;
 
-use crate::ui::counter_page::{self, Handler};
+use crate::ui::ShapePickerShape;
+use crate::ui::counter_page::{self, Handler, Speed};
 
 /// How many lines the page makes.
 pub const LINES: usize = 3;
@@ -46,15 +48,21 @@ impl Page for CounterPage {
         }
     }
 
-    /// The handlers the placements name, each with its signal's value; a
-    /// Note signals nothing, so it has no handler.
+    /// The handlers the placements name, each with its signal's value, and
+    /// the page's choice by its name with the pick; each of its radios'
+    /// taps reaches the radio's own handler too (`Slow`, `Fast`), as any
+    /// named button's does. A Note signals nothing, so it has no handler.
+    /// Reset puts the shape and the speed back as picks from code, which
+    /// report nothing.
     fn handle(&mut self, host: &mut Host, event: PageEvent<Handler>) {
         match &event.handler {
             Handler::Reset => {
                 self.widgets.count.set_value(&mut host.ui.page, &mut host.ui.runtime, 0);
                 self.widgets.status.set_text(&mut host.ui.page, &mut host.ui.runtime, "Reset");
+                self.widgets.shape.set_shape(&mut host.ui.runtime, ShapePickerShape::Circle);
+                host.ui.runtime.pick(counter_page::NAMES.speed, Speed::Slow);
             }
-            Handler::CountChanged(_) | Handler::SizeChanged(_) | Handler::ZoomStepped(_) | Handler::VolumeChanged(_) | Handler::VolumeGrabbed | Handler::VolumeLetGo | Handler::AmountChanged(..) => {}
+            Handler::CountChanged(_) | Handler::SizeChanged(_) | Handler::ZoomStepped(_) | Handler::VolumeChanged(_) | Handler::VolumeGrabbed | Handler::VolumeLetGo | Handler::AmountChanged(..) | Handler::ShapeChanged(_) | Handler::Speed(_) | Handler::Slow | Handler::Fast => {}
         }
         self.heard.push(event.handler);
     }

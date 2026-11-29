@@ -1465,6 +1465,47 @@ each, and 0.8 ms a frame on the OnePlus's GL driver (FanRust's
   reveals (one clip a row left, the track region the slider behavior
   reads), or keep the cost.
 
+### Changed 2026-11-29 (user): a choice's pick is typed
+
+A choice reported its pick as the picked Radio's name, and code read it
+by comparing names or nodes. Inside a widget a Radio's name is its full
+name (`paintModeRow/color`): `value=color` found no Radio and the build
+refused it, and code that compared the bare word picked nothing. Each
+of FanRust's choices kept a hand-written table from radio to value, and
+a Radio added to a file had no meaning and no error (FanRust's
+`docs/todo-storvald.md`, SV69 step 11).
+
+- **An enum per named choice** (user: "Yes, continue" to the typed
+  pick): one variant per Radio, in the file's order; `<Widget><Choice>`
+  in a widget's body (`PaintModeRowMode`), the choice's name on a page
+  (`Size`, user: "The choice's name"). The handler the change reaches
+  carries the variant; code writes a pick with `Runtime::pick` and the
+  names' entry `gogo_ui::Choice<P, N>`; the enums implement
+  `PickName`. A `match` on the enum is where code says what each Radio
+  means, and the Rust compiler stops the build at a Radio it misses.
+- **The change carries the Radio's place** (`Value::VPick`; user, asked:
+  "Which is better for avoiding mistakes long term?", then "Yes,
+  continue" to the place): the typed pick is made from the event's value
+  as a slider's number is, so an engine makes it with no call of its
+  own, and a choice in a repeat's row reports `Picked(row, pick)` as any
+  handler in a row does. A Radio's place is set at build
+  (`Node::choice_place`) and a row copies it.
+- **`value=` names a Radio as the file writes it**, in a widget's body
+  too.
+- **A choice that reports to a handler needs a name** (G0069): the name
+  names the enum. One that raises a widget's signal passes on what the
+  signal line says.
+- **A hot reload refuses** an edit that moves a Radio into another
+  choice or renames its choice: the built code reads a pick as the enum
+  it was built with.
+- **`Runtime::pick` touches its choice's radios only**; `set_state` on a
+  Radio still turns off every Radio of its choice number, which a
+  repeat's rows share (found, not decided: FanRust's tracker).
+- A page's built data sits in a module of its own (`mod built`, with
+  the words its literal writes bare), so a page's own types, a choice's
+  enum among them, never stand in for one. `Node::choice` is two bytes
+  beside the place: a node is as big as before.
+
 ## 8. Property words per kind (E8, 2026-08-31)
 
 One table in `page.rs` (`kind_row`) says which words each kind takes. The
