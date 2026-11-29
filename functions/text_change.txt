@@ -1,4 +1,4 @@
-# `text_change` at commit 422693d98447288fa272ac4280b60f5de06a98a1: instructions by function, 68982 in all.
+# `text_change` at commit 4df62f3533c23a589feb3d0174d1a323933d3129: instructions by function, 68982 in all.
 # A function's own code only: what it calls is counted at the called function.
 14178 gogo_ui::draw::walk'2
 8150 <gogo_ui::page::Page>::kind_default::{closure#0}
