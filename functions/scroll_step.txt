@@ -1,4 +1,4 @@
-# `scroll_step` at commit a53ac9fb09bce5ffefcd477225c27744443ad65e: instructions by function, 3347703 in all.
+# `scroll_step` at commit 422693d98447288fa272ac4280b60f5de06a98a1: instructions by function, 3347707 in all.
 # A function's own code only: what it calls is counted at the called function.
 662840 gogo_ui::draw::walk'2
 636741 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -40,7 +40,7 @@
 3305 gogo_ui::layout::follow_table::<[f32; 2]>
 3216 <gogo_ui::runtime::Resolved>::ident_by_id
 2629 <gogo_ui::runtime::Resolved>::font_size
-2163 __memcmp_avx2_movbe
+2166 __memcmp_avx2_movbe
 1608 <(gogo_ui::page::NodeId, gogo_ui::page::Prop) as core::slice::cmp::SlicePartialEq<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>>::equal_same_length
 1605 gogo_ui::draw::walk
 1413 gogo_ui::runtime::settle_seats
@@ -48,7 +48,7 @@
 1080 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::StrId, <gogo_ui::page::StrId as core::cmp::PartialOrd>::lt>'2
 650 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::StrId, <gogo_ui::page::StrId as core::cmp::PartialOrd>::lt>
 438 <gogo_ui::layout::LayoutCache>::patch
-273 <gogo_ui::input::Input>::touch_press
+274 <gogo_ui::input::Input>::touch_press
 258 <gogo_ui::runtime::Runtime>::tick
 216 <gogo_ui::draw::DrawCache>::emit
 184 <turbodot::pages::PageUi>::frame

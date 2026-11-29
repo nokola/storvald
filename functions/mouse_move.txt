@@ -1,4 +1,4 @@
-# `mouse_move` at commit a53ac9fb09bce5ffefcd477225c27744443ad65e: instructions by function, 113819 in all.
+# `mouse_move` at commit 422693d98447288fa272ac4280b60f5de06a98a1: instructions by function, 113799 in all.
 # A function's own code only: what it calls is counted at the called function.
 16096 gogo_ui::runtime::resolve_into
 15435 gogo_ui::draw::walk'2
@@ -26,7 +26,7 @@
 402 <gogo_ui::input::Input>::apply_hover
 402 gogo_ui::runtime::find_rule
 392 gogo_ui::runtime::kind_visual_default
-355 __memcmp_avx2_movbe
+340 __memcmp_avx2_movbe
 302 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::anim::Channel, f32)>>::retain::<gogo_ui::runtime::resolve_into::{closure#0}>
 288 <gogo_ui::runtime::Resolved>::color_by_id
 272 gogo_ui::draw::own_opacity
@@ -56,8 +56,8 @@
 91 <turbodot::pages::PageStack>::hover
 84 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 83 gogo_ui::runtime::compose_anim
-81 <gogo_ui::input::Input>::hover_sample
 80 <gogo_ui::runtime::Resolved>::slider_value
+76 <gogo_ui::input::Input>::hover_sample
 74 <gogo_ui::draw::DrawCache>::run
 74 gogo_ui::runtime::compose_anim::{closure#0}
 72 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
