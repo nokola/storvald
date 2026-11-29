@@ -6763,6 +6763,12 @@ impl<'a> Compiler<'a> {
                         }
                         None => NO_STR,
                     };
+                    let scope: StrId = if self.prefix.is_empty() {
+                        NO_STR
+                    } else {
+                        let level: String = self.prefix.join("/");
+                        self.intern(&level)
+                    };
                     if let Some(level) = self.wirings.last() {
                         if !has_line {
                             let widget: String = level.widget.clone();
@@ -6786,7 +6792,7 @@ impl<'a> Compiler<'a> {
                             NO_CHOICE - 1
                         }
                     };
-                    self.page.choices.push(ChoiceGroup { name, path, action, reports_pick });
+                    self.page.choices.push(ChoiceGroup { name, path, scope, action, reports_pick });
                     let mut found = start.is_none();
                     // `value=` names a Radio as the file writes it; in a
                     // widget's body the Radio's node name is its full name

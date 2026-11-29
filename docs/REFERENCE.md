@@ -2156,7 +2156,9 @@ choice size value=medium {
 - Exclusivity has a **lexical home**: radios in disjoint subtrees can't
   share a group — if two far-apart controls must be exclusive, restructure
   so one `choice` encloses both (a feature: the reader sees the whole set).
-  Scopes don't nest.
+  Scopes don't nest. In a `repeat`, a choice inside the row is each row's
+  own (a pick in one row leaves the others as they are); a choice around
+  the repeat is one group across its rows.
 
 ## Repeat (lists from data)
 

@@ -284,6 +284,9 @@ pub(crate) fn first_changed_node(old: &Page, new: &Page, from: usize, to: usize)
         if a.kind != b.kind || old_name != new_name {
             return Some(ShapeChange::Node { index, old_kind: a.kind, old_name: old_name.to_string(), new_kind: b.kind, new_name: new_name.to_string() });
         }
+        // A row's choice compares by its number too: a reload makes the
+        // rows again in the order they were first made (`remake_rows`), and
+        // each takes the number it had.
         if a.kind == Kind::Radio {
             let path_of = |page: &Page, node: &crate::page::Node| -> Option<String> { page.choices.get(usize::from(node.choice)).map(|c| page.str(c.path).to_string()) };
             if a.choice != b.choice || a.choice_place != b.choice_place || path_of(old, a) != path_of(new, b) {

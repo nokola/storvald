@@ -287,6 +287,62 @@ fn a_pick_from_code_turns_on_its_radio_and_off_only_its_choice_s_others() {
     assert_eq!(rt.changes.len(), changes + 2, "the same pick again flips nothing");
 }
 
+/// A repeat whose rows each hold a choice: `low` or `high`.
+const LEVEL_ROWS: &str = "View v {\n    Column {\n        repeat rows {\n            Row line {\n                choice level value=low, on:change=LevelPicked {\n                    Radio low text=\"low\"\n                    Radio high text=\"high\"\n                }\n            }\n        }\n    }\n}\n";
+
+/// Each row a repeat makes holds its own copy of a choice the row holds:
+/// a tap in one row, or a code write with `set_state`, turns off no other
+/// row's radio, and the tap reaches the choice's handler. A row made
+/// later holds its own too.
+///
+/// Needed because a row kept its template's choice: a pick in one row
+/// left every other row with nothing picked.
+#[test]
+fn each_row_s_choice_is_its_own() {
+    let c: Compiled = compiled(LEVEL_ROWS);
+    let mut page: Page = c.page;
+    let mut rt: Runtime = Runtime::new(&page);
+    let mut input: Input = Input::new();
+    let rows: NodeId = page.find("rows").unwrap();
+    rt.set_count(&mut page, rows, 2);
+    let id = |page: &Page, name: &str| page.find(name).unwrap_or_else(|| panic!("no {name}"));
+    let (low0, low1, high1) = (id(&page, "rows/0/low"), id(&page, "rows/1/low"), id(&page, "rows/1/high"));
+    let events = tap(&page, &mut rt, &mut input, high1, 0.0);
+    assert!(rt.has(high1, SELECTED) && !rt.has(low1, SELECTED), "row 1 moved to high");
+    assert!(rt.has(low0, SELECTED), "row 0 keeps its low");
+    let action = events.iter().find(|e| matches!(e.kind, EventKind::Change(_))).and_then(|e| e.action);
+    assert!(matches!(action, Some(gogo_ui::page::Action::Named(name)) if page.str(name) == "LevelPicked"), "{events:?}");
+    rt.set_state(low1, SELECTED, true);
+    assert!(rt.has(low0, SELECTED) && !rt.has(high1, SELECTED), "a code write in row 1 leaves row 0");
+    rt.set_count(&mut page, rows, 3);
+    let (high0, high2) = (id(&page, "rows/0/high"), id(&page, "rows/2/high"));
+    tap(&page, &mut rt, &mut input, high2, 1.0);
+    assert!(rt.has(high2, SELECTED) && rt.has(low0, SELECTED) && rt.has(low1, SELECTED) && !rt.has(high0, SELECTED), "a row made later holds its own");
+
+    // A hot reload makes the rows again, each with its choice: it goes
+    // through, the picks stay, and a row's pick still leaves the others.
+    gogo_ui::reload::swap(&mut page, &mut rt, compiled(LEVEL_ROWS).page).expect("the same file reloads, rows and all");
+    assert!(rt.has(high2, SELECTED) && rt.has(low0, SELECTED), "the picks carry over");
+    tap(&page, &mut rt, &mut input, high0, 2.0);
+    assert!(rt.has(high0, SELECTED) && rt.has(high2, SELECTED) && rt.has(low1, SELECTED), "after the reload too");
+}
+
+/// A choice around a repeat keeps every row's radios in one group: a tap
+/// in one row turns off the radio picked in another.
+#[test]
+fn a_choice_around_a_repeat_is_one_group_across_its_rows() {
+    let c: Compiled = compiled("View v {\n    Column {\n        choice size {\n            Column {\n                repeat options {\n                    Radio opt text=\"o\"\n                }\n            }\n        }\n    }\n}\n");
+    let mut page: Page = c.page;
+    let mut rt: Runtime = Runtime::new(&page);
+    let mut input: Input = Input::new();
+    let options: NodeId = page.find("options").unwrap();
+    rt.set_count(&mut page, options, 3);
+    let (opt0, opt2) = (page.find("options/0/opt").unwrap(), page.find("options/2/opt").unwrap());
+    tap(&page, &mut rt, &mut input, opt0, 0.0);
+    tap(&page, &mut rt, &mut input, opt2, 1.0);
+    assert!(rt.has(opt2, SELECTED) && !rt.has(opt0, SELECTED), "one group across the rows");
+}
+
 // ----- hot reload -----------------------------------------------------------
 
 /// A hot reload refuses an edit that moves a Radio into another choice or

@@ -1498,9 +1498,15 @@ a Radio added to a file had no meaning and no error (FanRust's
 - **A hot reload refuses** an edit that moves a Radio into another
   choice or renames its choice: the built code reads a pick as the enum
   it was built with.
-- **`Runtime::pick` touches its choice's radios only**; `set_state` on a
-  Radio still turns off every Radio of its choice number, which a
-  repeat's rows share (found, not decided: FanRust's tracker).
+- **`Runtime::pick` touches its choice's radios only.**
+- **Each row a repeat makes owns the choices inside it** (user: "fix"):
+  the row's radios move to a copy of the choice, so a pick in one row
+  (a tap, `set_state`) leaves the other rows' picks.
+  Rows kept their template's choice before: one pick turned off every
+  other row's radio. A choice around the repeat stays one group across
+  its rows. A choice records the level it sits in (`ChoiceGroup::scope`)
+  for this. A hot reload makes the rows again in the order they were
+  first made, so each row's choice keeps its number.
 - A page's built data sits in a module of its own (`mod built`, with
   the words its literal writes bare), so a page's own types, a choice's
   enum among them, never stand in for one. `Node::choice` is two bytes

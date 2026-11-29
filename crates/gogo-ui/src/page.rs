@@ -2059,6 +2059,16 @@ pub struct ChoiceGroup {
     /// that holds it, as it finds a node: its entry in `<Widget>Names`
     /// and its enum `<Widget><Choice>`.
     pub path: StrId,
+    /// The name of the level the choice sits in, as its nodes' names
+    /// start (`rows/item` in a repeat's row, `paintModeRow` in a widget's
+    /// body); `NO_STR` at a page's own level. Every choice has one, named
+    /// or not.
+    ///
+    /// Needed so each row a repeat makes gets its own copy of a choice
+    /// the row holds (`Runtime`'s row cloning): a pick in one row then
+    /// turns off no other row's radio. A choice around the repeat keeps
+    /// every row's radios in it. A row's copy keeps the template's names.
+    pub scope: StrId,
     pub action: Option<Action>,
     /// The change reaches a handler that carries the pick as the choice's
     /// enum: the page's, or one of a widget's code. False for a change

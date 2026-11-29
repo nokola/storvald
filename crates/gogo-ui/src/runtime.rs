@@ -2373,6 +2373,45 @@ impl Runtime {
                 page.control_anims.push(ControlAnims { root: entry.root.offset(delta), first, count: entry.count });
             }
         }
+        // A choice the row holds is the row's own: its radios move to a
+        // copy of it. Needed so a pick in one row turns off no other row's
+        // radio (a tap, `set_state`). A choice around the repeat (its level
+        // is no row's) keeps every row's radios in it. The copy keeps the
+        // template's names: no row is cloned from a copy, since a repeat
+        // inside a repeat's row is refused (G9018).
+        {
+            let in_row = |page: &Page, scope: StrId| -> bool {
+                let s: &str = page.str(scope);
+                s == from || (s.len() > from.len() && s.starts_with(&from) && s.as_bytes()[from.len()] == b'/')
+            };
+            // (the template's choice, the row's). Empty, it allocates
+            // nothing: a row with no Radio pays one pass over its nodes.
+            let mut copies: Vec<(u16, u16)> = Vec::new();
+            for ni in cloned.ids() {
+                let template_choice: u16 = page.nodes[ni].choice;
+                if template_choice == NO_CHOICE {
+                    continue;
+                }
+                let row_choice: u16 = match copies.iter().find(|(t, _)| *t == template_choice) {
+                    Some((_, row)) => *row,
+                    None => {
+                        let group: ChoiceGroup = page.choices[usize::from(template_choice)];
+                        // A page holds at most `NO_CHOICE` choices: past
+                        // them a row's radios stay in the template's.
+                        let row: u16 = match u16::try_from(page.choices.len()) {
+                            Ok(at) if at != NO_CHOICE && in_row(page, group.scope) => {
+                                page.choices.push(group);
+                                at
+                            }
+                            _ => template_choice,
+                        };
+                        copies.push((template_choice, row));
+                        row
+                    }
+                };
+                page.nodes[ni].choice = row_choice;
+            }
+        }
         self.grow(page);
         self.pools[pi].slots.push(root);
         self.pools[pi].keyed.push(None);
