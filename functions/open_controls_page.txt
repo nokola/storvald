@@ -1,4 +1,4 @@
-# `open_controls_page` at commit 4df62f3533c23a589feb3d0174d1a323933d3129: instructions by function, 125423 in all.
+# `open_controls_page` at commit 70ef58c24501ff21842a62aec43bfc02be02a6da: instructions by function, 125424 in all.
 # A function's own code only: what it calls is counted at the called function.
 27025 __memcpy_avx_unaligned_erms
 11818 <gogo_ui::tree::PlacedTree>::build
@@ -24,7 +24,7 @@
 1253 <gogo_ui::page::Page>::from_static
 1140 gogo_ui::input::event_action
 868 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
-716 __memcmp_avx2_movbe
+743 __memcmp_avx2_movbe
 612 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
 599 <gogo_ui::anim::Player>::new
 590 gogo_ui::draw::hit_laid_at
@@ -68,7 +68,6 @@
 72 <turbodot::program::Program<storvald_perf::AppState>>::open
 72 _int_free_maybe_trim
 68 __rustc::__rust_dealloc
-66 core::slice::memchr::memchr_aligned
 63 <gogo_ui::runtime::Runtime>::disabled::<gogo_ui::page::NodeId>
 63 <turbodot::program::Program<storvald_perf::AppState>>::page_that_takes
 62 <turbodot::program::Program<storvald_perf::AppState>>::call_with_placed
@@ -89,6 +88,7 @@
 48 __cxa_thread_atexit_impl
 48 __rustc::__rust_alloc_zeroed
 40 <turbodot::page::Plain<storvald_perf::pages::FirstPage, storvald_perf::ui::first_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::handle
+40 core::slice::memchr::memchr_aligned
 38 <gogo_ui::runtime::Resolved>::hidden_by_id
 38 pthread_mutex_lock@@GLIBC_2.2.5
 37 <turbodot::page::Nav<storvald_perf::AppState>>::go::<storvald_perf::pages::ControlsPage, turbodot::page::AsPage>

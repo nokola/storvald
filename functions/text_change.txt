@@ -1,4 +1,4 @@
-# `text_change` at commit 4df62f3533c23a589feb3d0174d1a323933d3129: instructions by function, 68982 in all.
+# `text_change` at commit 70ef58c24501ff21842a62aec43bfc02be02a6da: instructions by function, 68981 in all.
 # A function's own code only: what it calls is counted at the called function.
 14178 gogo_ui::draw::walk'2
 8150 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -22,7 +22,7 @@
 438 gogo_ui::runtime::settle_seats
 379 <gogo_ui::runtime::Resolved>::inherited
 360 _int_malloc
-336 __memcmp_avx2_movbe
+335 __memcmp_avx2_movbe
 314 gogo_text::cache_key
 283 <gogo_ui::layout::Lay>::size_at_flag
 258 <gogo_ui::runtime::Runtime>::tick
