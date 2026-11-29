@@ -614,9 +614,13 @@ impl Widget for CustomStepperWithInt32 {
   made: `Handler::AmountChanged(2, 19)`, as every handler written in a row
   does (Repeat, "Inside the body").
 - Routing an event and its signal allocates nothing.
+- A widget with code may hold a `repeat` of its own: a handler written in
+  its rows reaches the code with the row first
+  (`PickerHandler::OptionPicked(2)`).
 - Refused at build: an instance with code that has no name, a row that is
   itself a widget with code (put it inside a node of the row), and a
-  `repeat` inside a widget with code.
+  widget with code in a row of a `repeat` that sits inside another widget
+  with code.
 - A hot reload refuses a `code` line that is new, gone or names another
   struct (G5011), a handler name the build does not have, and a signal
   wired another way than the build's: the routing is written when the
