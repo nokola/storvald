@@ -1419,6 +1419,30 @@ could not see (FanRust's `docs/todo-storvald.md`, SV69, choices 1, 3, 6).
   with `Runtime::row_of`. The page reads which row was tapped from the
   handler, not by looking the event's node up among its rows.
 
+### Changed 2026-11-29 (user): a placement line says where its instance starts
+
+The line that places a widget could hand the widget only params, and a
+param reaches only the props its widget's body writes it into. FanRust's
+brush dialog places SmallColorPicker standing up on its right rail, the
+widget that lies across the effect page's rows: which way one instance
+stands is its placement's to say (FanRust's `docs/todo-storvald.md`,
+SV69 step 11).
+
+- **`arrangement=<name>` on a placement line** (user: "Page line says
+  it"): the instance starts in that arrangement of its widget's
+  (`SmallColorPicker colorPickerVert arrangement=upright`). The page's
+  first frame shows it, and no `transition` times it. The name is one
+  the widget declares, or `base`; any other is G5015. For every other
+  line the rule stands: the page's own lines name no widget arrangement
+  (`go`, `toggle`, `when`, G0036).
+- A row a `repeat` makes starts where its template's line starts it,
+  not where code moved another row (a new row was in none).
+- A hot reload keeps an instance that code or a tap moved where it is;
+  one still at its old start takes the edited line's start.
+- The other way, asked: the page's code moves the instance at load, as
+  the effect page's wheel goes side by side; the page's file would not
+  say the bar stands up.
+
 ## 8. Property words per kind (E8, 2026-08-31)
 
 One table in `page.rs` (`kind_row`) says which words each kind takes. The

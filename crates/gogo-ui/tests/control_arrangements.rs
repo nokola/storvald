@@ -630,7 +630,7 @@ fn the_build_writes_one_enum_per_widget_and_ties_it_to_the_widgets_names() {
     assert!(names.contains("impl gogo_ui::HasArrangements for SwitchNames {\n    type Arrangement = SwitchArrangement;"), "{names}");
     let code: String = gogo_ui::emit::emit_rust(&c.page, "m").unwrap();
     let (a, b): (NodeId, NodeId) = (c.page.find("a").unwrap(), c.page.find("b").unwrap());
-    assert!(code.contains(&format!("control_arrangements: &[ControlArrangements {{ root: {a:?}, first: 0, count: 2 }}, ControlArrangements {{ root: {b:?}, first: 0, count: 2 }}],")), "{code}");
+    assert!(code.contains(&format!("control_arrangements: &[ControlArrangements {{ root: {a:?}, first: 0, count: 2, start: {BASE:?} }}, ControlArrangements {{ root: {b:?}, first: 0, count: 2, start: {BASE:?} }}],")), "{code}");
     assert!(code.contains("control_arrangement_names: &["), "{code}");
     // Two names that spell one variant, and a name that spells `Base`.
     let clash = |lines: &str| {
@@ -665,4 +665,94 @@ fn a_reload_keeps_each_instance_in_its_arrangement() {
     let (a, b): (NodeId, NodeId) = (fx.id("a"), fx.id("b"));
     assert_eq!((fx.rt.arrangement_in_id(a), fx.rt.arrangement_in_id(b)), (BASE, fx.arrangement(b, "wide")));
     assert_eq!(fx.rect("b/extra").w, 50.0, "`b` shows the new file in the arrangement it was in");
+}
+
+/// Two switches whose lines say where each starts: `a` in `on`, `b` with
+/// no word, in none.
+fn a_starts_on() -> String {
+    two_switches().replace("        Switch a\n", "        Switch a arrangement=on\n")
+}
+
+#[test]
+fn a_placement_line_starts_its_instance_in_an_arrangement_of_its_widget() {
+    let mut fx = Fx::new(&a_starts_on());
+    let (a, b): (NodeId, NodeId) = (fx.id("a"), fx.id("b"));
+    assert_eq!((fx.rt.arrangement_in_id(a), fx.rt.arrangement_in_id(b)), (fx.arrangement(a, "on"), BASE));
+    // The first frame shows it: the knob at the well's right end. The
+    // widget's rule times flips (`any -> on`, a second), and a start is no
+    // flip.
+    assert_eq!((fx.rect("a/knob").x, fx.rect("b/knob").x), (40.0, 60.0), "`a` starts on, `b` at rest");
+    assert!(!fx.rt.animating(), "a start glides nothing");
+    // Code and taps move it as any other instance: the knob goes back to
+    // no arrangement.
+    let knob: NodeId = fx.id("a/knob");
+    fx.tap_at(knob, 5.0, 5.0);
+    assert_eq!(fx.rt.arrangement_in_id(a), BASE);
+    // The word is the placement's: it never lands on the instance's root.
+    let c = compile(&a_starts_on(), &|_| None);
+    let code: String = gogo_ui::emit::emit_rust(&c.page, "m").unwrap();
+    // `on` is the first of the page's widget arrangement names.
+    assert!(code.contains(&format!("ControlArrangements {{ root: {a:?}, first: 0, count: 2, start: {:?} }}", ArrangementId::new(0))), "{code}");
+    assert!(!c.diags.iter().any(|d| d.message.contains("arrangement")), "{:#?}", c.diags);
+    // `base` names the rest pose, as in a `go(base)`.
+    let fx = Fx::new(&two_switches().replace("        Switch a\n", "        Switch a arrangement=base\n"));
+    assert_eq!(fx.rt.arrangement_in_id(fx.id("a")), BASE);
+}
+
+#[test]
+fn the_build_refuses_a_start_its_widget_does_not_declare() {
+    let place = |line: &str| two_switches().replace("        Switch a\n", &format!("        {line}\n"));
+    let e = errors(&place("Switch a arrangement=wid"));
+    assert!(e.contains("G5015 `arrangement=wid` names no arrangement of `Switch` — did you mean `wide`?"), "{e}");
+    let e = errors(&place("Switch a arrangement=sideways"));
+    assert!(e.contains("G5015 `arrangement=sideways` names no arrangement of `Switch` — its arrangements: `on`, `wide`"), "{e}");
+    let e = errors(&place("Switch a arrangement=3"));
+    assert!(e.contains("G5015 `arrangement=` names one of `Switch`'s own arrangements by its bare name (got `3`)"), "{e}");
+    // A widget with none, and the page's own arrangement: neither is the
+    // widget's to start in.
+    let e = errors("arrangement wide\nwidget Plain { Panel box width=10, height=10 }\nView page { Plain p arrangement=wide }\n");
+    assert!(e.contains("G5015 `arrangement=wide`: `Plain` declares no arrangement — the word starts an instance in one of its widget's own (`arrangement <name>` beside the widget's body)"), "{e}");
+    // On a node that is no widget's instance, it is no word of that node.
+    let e = errors("View page { Panel p width=10, height=10, arrangement=wide }\n");
+    assert!(e.contains("G2001") && e.contains("arrangement"), "{e}");
+}
+
+#[test]
+fn a_row_starts_where_its_templates_line_starts_it() {
+    let src = format!("{SWITCH}View page {{\n    Column list halign=left, valign=top, spacing=0 {{\n        repeat rows capacity=2 {{ Switch arrangement=on }}\n    }}\n}}\n");
+    let mut fx = Fx::new(&src);
+    let repeat: NodeId = fx.id("rows");
+    fx.rt.set_count(&mut fx.page, repeat, 2);
+    fx.frame(0.0);
+    let rows: Vec<NodeId> = fx.rt.items(&fx.page, repeat);
+    let on: ArrangementId = fx.arrangement(rows[0], "on");
+    assert_eq!(rows.iter().map(|row| fx.rt.arrangement_in_id(*row)).collect::<Vec<ArrangementId>>(), [on, on]);
+    // A row code moved stays moved, and a row made later starts on, not
+    // where code moved another.
+    fx.rt.go_in_instant_id(rows[0], BASE);
+    fx.rt.set_count(&mut fx.page, repeat, 3);
+    fx.frame(0.0);
+    let rows: Vec<NodeId> = fx.rt.items(&fx.page, repeat);
+    assert_eq!(rows.iter().map(|row| fx.rt.arrangement_in_id(*row)).collect::<Vec<ArrangementId>>(), [BASE, on, on]);
+    assert!(!fx.rt.animating(), "a row's start glides nothing");
+}
+
+#[test]
+fn a_reload_takes_an_edited_start_and_keeps_an_instance_code_moved() {
+    let mut fx = Fx::new(&a_starts_on());
+    fx.set("b", "wide");
+    // `a` still where its line started it; `b` moved by code. The new
+    // file starts `a` in `wide` and `b` in `on`.
+    let edited: String = a_starts_on().replace("Switch a arrangement=on", "Switch a arrangement=wide").replace("        Switch b\n", "        Switch b arrangement=on\n");
+    let c = compile(&edited, &|_| None);
+    assert!(!has_errors(&c.diags), "{:#?}", c.diags);
+    let mut new_page: Page = c.page;
+    let carried: Runtime = fx.rt.carried_to(&fx.page, &mut new_page).unwrap_or_else(|why| panic!("{why:?}"));
+    fx.page = new_page;
+    fx.rt = carried;
+    fx.kept = KeptFrame::default();
+    fx.frame(0.0);
+    let (a, b): (NodeId, NodeId) = (fx.id("a"), fx.id("b"));
+    assert_eq!(fx.rt.arrangement_in_id(a), fx.arrangement(a, "wide"), "`a` shows the edited line at once");
+    assert_eq!(fx.rt.arrangement_in_id(b), fx.arrangement(b, "wide"), "`b` stays where code moved it");
 }

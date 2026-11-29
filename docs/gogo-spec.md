@@ -1059,15 +1059,23 @@ flip one at a time, and neither follows the page's arrangement.
   instance's own line, the blocks under it and what the page puts into
   a slot are the page's lines: a name there is the page's. A page reads
   an instance's arrangement from code only.
+- One word on the instance's own line is the exception:
+  `arrangement=<name>` says the arrangement the instance starts in
+  (`SmallColorPicker bar arrangement=upright`). The name is one the
+  widget declares, or `base` (G5015). The page's first frame shows it,
+  and no `transition` times it: a start is no flip. Code and taps move
+  the instance from there as from `base`.
 - In a `repeat` row each row is in an arrangement of its own; a new row
-  is in none.
+  starts where its template's line starts it.
 - From code: `Runtime::go_in(&NAMES.<instance>,
   <Widget>Arrangement::<Name>)`, `toggle_in`, `go_in_instant` and
   `arrangement_in`. A build writes `enum <Widget>Arrangement` for every
   such widget, tied to the widget's `<Widget>Names`, so one widget's
   arrangement handed to another widget's instance does not compile.
   `Runtime::go` sets the page's arrangement and takes no widget's.
-- A hot reload keeps each instance in its arrangement.
+- A hot reload keeps an instance that code or a tap moved in its
+  arrangement; one still where its line started it takes the edited
+  line's start.
 - A name cannot also be a `state` of the same widget (G0032), and the
   names reserved for a page's arrangements are reserved here.
 

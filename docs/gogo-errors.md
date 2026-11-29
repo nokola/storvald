@@ -1699,6 +1699,40 @@ View page {
 }
 ```
 
+## G5015 — `arrangement=` names no arrangement of the widget
+
+`arrangement=<name>` on the line that places a widget says which of the
+widget's own arrangements the instance starts in. The name must be one
+the widget declares beside its body (`arrangement <name>`), or `base`.
+A page's arrangement is the page's, and a widget that declares none has
+nothing to start in.
+
+Wrong:
+
+```kdl error=G5015
+widget Bar {
+    arrangement upright
+    when upright { strip.width = 40 }
+    Panel strip width=244, height=40
+}
+View page {
+    Bar tall arrangement=upwards
+}
+```
+
+Fix:
+
+```kdl
+widget Bar {
+    arrangement upright
+    when upright { strip.width = 40 }
+    Panel strip width=244, height=40
+}
+View page {
+    Bar tall arrangement=upright
+}
+```
+
 ## G5105 — an automatic slot in a host that measures children
 
 A driven slot inside a Column/Row would re-lay out the whole stack on

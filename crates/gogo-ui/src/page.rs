@@ -1823,6 +1823,12 @@ pub struct ControlArrangements {
     pub first: u32,
     /// How many arrangements the widget declares.
     pub count: u32,
+    /// The arrangement the instance is in when the page is made: the one
+    /// its placement line names (`SmallColorPicker bar
+    /// arrangement=upright`), as a place in
+    /// `Page::control_arrangement_names`, or `BASE`. A row a repeat makes
+    /// starts where its template's line does.
+    pub start: ArrangementId,
 }
 
 /// One instance of a `widget` or `control` that declares anims (`anim`

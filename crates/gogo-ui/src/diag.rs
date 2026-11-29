@@ -208,6 +208,7 @@ pub const REGISTRY: &[(&str, &str)] = &[
     ("G5011", "the `code` line's rules — one per widget, the struct's full path"),
     ("G5012", "a `signal` line's types — one type each, a type not Rust's own by its full path"),
     ("G5014", "`emit` on a page — a page has no widget to raise a signal of; write the handler's name"),
+    ("G5015", "`arrangement=` on a placement line names one of its widget's own arrangements"),
     ("G5105", "an automatic slot in a host that measures children — driven layout must stay relayout-local"),
     ("G5106", "an `automatic=position` slot takes its width from its content"),
     ("G5107", "`automatic=` driver coupling"),

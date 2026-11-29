@@ -258,9 +258,11 @@ struct TmpNode {
     custom_states: Vec<StrId>,
     /// An instance root whose widget declares arrangements: where the
     /// names sit in `Page::control_arrangement_names`, as (first place,
-    /// count) — recorded into `Page::control_arrangements` once the
-    /// arena id exists. A count of 0 on every other node.
-    arrangements: (u32, u32),
+    /// count), and the arrangement its placement line starts it in
+    /// (`BASE` when the line names none) — recorded into
+    /// `Page::control_arrangements` once the arena id exists. A count of
+    /// 0 on every other node.
+    arrangements: (u32, u32, ArrangementId),
     /// An instance root whose widget declares anims: where the names of
     /// the instance's own copies sit in `Page::control_anim_names`, as
     /// (first place, count) — recorded into `Page::control_anims` once
@@ -565,6 +567,12 @@ const RUST_OWN_TYPES: &[&str] = &["f64", "f32", "bool", "i8", "i16", "i32", "i64
 /// The events a widget's placement takes for itself: a hook on the
 /// instance's root, never one of the widget's signals.
 const PLACEMENT_HOOKS: &[&str] = &["show", "hide", "uncover"];
+
+/// The word on a placement line that names the arrangement of its
+/// widget's the instance starts in (`SmallColorPicker bar
+/// arrangement=upright`, `Compiler::placement_start`). It is the
+/// placement's own, so it never lands on the body root.
+const PLACEMENT_START: &str = "arrangement";
 
 /// `face.background` → (`face`, `background`); a motion key like
 /// `translate.x` stays whole, and `dot.translate.x` splits once.
@@ -4480,6 +4488,42 @@ impl<'a> Compiler<'a> {
         if scope.names.is_empty() { None } else { Some(ArrangementId::from_index(scope.first as usize + scope.names.len())) }
     }
 
+    /// The arrangement the instance `n` starts in: the one its placement
+    /// line names with `arrangement=`, which must be one its widget
+    /// declares (G5015); `BASE` when the line names none, or `base`.
+    /// `first` and `names` are the widget's run
+    /// (`control_arrangement_run`).
+    ///
+    /// Needed so the file that places a widget says how that instance
+    /// stands when the page is made (`SmallColorPicker bar
+    /// arrangement=upright`): no other line of that file names a widget's
+    /// arrangement.
+    fn placement_start(&mut self, n: &AstNode, first: u32, names: &[String]) -> ArrangementId {
+        let Some(p) = n.props.iter().find(|p| p.key == PLACEMENT_START) else { return BASE };
+        let Some(word) = p.value.as_ident() else {
+            self.error("G5015", p.line, format!("`arrangement=` names one of `{}`'s own arrangements by its bare name (got `{}`)", n.type_word, spell(&p.value)));
+            return BASE;
+        };
+        if word == "base" {
+            return BASE;
+        }
+        if let Some(at) = names.iter().position(|name| name == word) {
+            return ArrangementId::from_index(first as usize + at);
+        }
+        let declared: Vec<&str> = names.iter().map(String::as_str).filter(|name| !name.is_empty()).collect();
+        let message: String = if declared.is_empty() {
+            format!("`arrangement={word}`: `{}` declares no arrangement — the word starts an instance in one of its widget's own (`arrangement <name>` beside the widget's body)", n.type_word)
+        } else {
+            let hint: String = match nearest_word(word, &declared) {
+                Some(near) => format!("did you mean `{near}`?"),
+                None => format!("its arrangements: {}", declared.iter().map(|d| format!("`{d}`")).collect::<Vec<String>>().join(", ")),
+            };
+            format!("`arrangement={word}` names no arrangement of `{}` — {hint}", n.type_word)
+        };
+        self.error("G5015", p.line, message);
+        BASE
+    }
+
     /// Where `widget`'s arrangement names sit in
     /// `Page::control_arrangement_names`: the first place, and the names
     /// in the order they sit there. They are written there the first
@@ -5592,7 +5636,7 @@ impl<'a> Compiler<'a> {
             if self.widget_stack.iter().any(|w| w == &n.type_word) {
                 let path = self.widget_stack.join(" -> ");
                 self.error("G5003", n.line, format!("widget cycle: {path} -> {} — a widget cannot contain itself", n.type_word));
-                return TmpNode { node: Node::fresh(Kind::Layers, n.line), props: Vec::new(), handlers: Vec::new(), whens: Vec::new(), transitions: Vec::new(), children: Vec::new(), custom_states: Vec::new(), arrangements: (0, 0), anims: (0, 0), key_claim: 0, wearing: Vec::new(), driver: None, follows: Vec::new(), origin: self.origin };
+                return TmpNode { node: Node::fresh(Kind::Layers, n.line), props: Vec::new(), handlers: Vec::new(), whens: Vec::new(), transitions: Vec::new(), children: Vec::new(), custom_states: Vec::new(), arrangements: (0, 0, BASE), anims: (0, 0), key_claim: 0, wearing: Vec::new(), driver: None, follows: Vec::new(), origin: self.origin };
             }
             // A `for=` widget fills its host's body and nothing else —
             // anywhere else its `when` lines would answer the wrong node.
@@ -5696,7 +5740,8 @@ impl<'a> Compiler<'a> {
             // The widget's own arrangements: a word in a `when`,
             // `transition` or `go(…)` of its body names one of these.
             let (first, names): (u32, Vec<String>) = self.control_arrangement_run(&n.type_word, &def.arrangements);
-            let arranged: (u32, u32) = (first, names.len() as u32);
+            let start: ArrangementId = self.placement_start(n, first, &names);
+            let arranged: (u32, u32, ArrangementId) = (first, names.len() as u32, start);
             self.arrangement_scopes.push(ArrangementScope { first, names });
             // The body root's own name stays addressable (`a/root` IS the
             // instance `a` — the addon's lookup.root-self): an alias, so
@@ -6042,7 +6087,7 @@ impl<'a> Compiler<'a> {
             self.names.insert(name.clone());
             node.name = self.intern(name);
         }
-        let mut tmp = TmpNode { node, props: Vec::new(), handlers: Vec::new(), whens: Vec::new(), transitions: Vec::new(), children: Vec::new(), custom_states: Vec::new(), arrangements: (0, 0), anims: (0, 0), key_claim: 0, wearing: n.styles.iter().cloned().chain(instance.iter().flat_map(|i| i.styles.iter().cloned())).collect(), driver: None, follows: Vec::new(), origin: self.origin };
+        let mut tmp = TmpNode { node, props: Vec::new(), handlers: Vec::new(), whens: Vec::new(), transitions: Vec::new(), children: Vec::new(), custom_states: Vec::new(), arrangements: (0, 0, BASE), anims: (0, 0), key_claim: 0, wearing: n.styles.iter().cloned().chain(instance.iter().flat_map(|i| i.styles.iter().cloned())).collect(), driver: None, follows: Vec::new(), origin: self.origin };
 
         if kind == Kind::Gap {
             self.gap(&mut tmp.node, n, parent_kind);
@@ -6250,7 +6295,7 @@ impl<'a> Compiler<'a> {
         let own_on: usize = all_props.iter().filter(|p| p.key.starts_with("on:")).count();
         if let Some(i) = instance {
             let params: Vec<String> = self.scopes.last().map(|s| s.keys().cloned().collect()).unwrap_or_default();
-            all_props.extend(i.props.iter().filter(|p| !params.contains(&p.key) && p.key.strip_prefix("on:").is_none_or(|word| PLACEMENT_HOOKS.contains(&word))).cloned());
+            all_props.extend(i.props.iter().filter(|p| !params.contains(&p.key) && p.key != PLACEMENT_START && p.key.strip_prefix("on:").is_none_or(|word| PLACEMENT_HOOKS.contains(&word))).cloned());
         }
         // A body root that is a behavior's: its change carries the
         // behavior's value, and it takes `press` and `release`.
@@ -7467,7 +7512,7 @@ impl<'a> Compiler<'a> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn push_slot(&mut self, mut node: Node, props: Vec<Prop>, handlers: Vec<OnHandler>, whens: Vec<WhenTmp>, transitions: Vec<Transition>, custom_states: Vec<StrId>, arrangements: (u32, u32), anims: (u32, u32), key_claim: u8, wearing: Vec<String>, driver: Option<(String, f32, f32, String)>, follows: Vec<(PropKey, String, f32)>, parent: NodeId) -> NodeId {
+    fn push_slot(&mut self, mut node: Node, props: Vec<Prop>, handlers: Vec<OnHandler>, whens: Vec<WhenTmp>, transitions: Vec<Transition>, custom_states: Vec<StrId>, arrangements: (u32, u32, ArrangementId), anims: (u32, u32), key_claim: u8, wearing: Vec<String>, driver: Option<(String, f32, f32, String)>, follows: Vec<(PropKey, String, f32)>, parent: NodeId) -> NodeId {
         // Keyboard reach bakes here (GP26): the kinds that answer a tap
         // answer the keyboard — plus a control root whose contract said
         // so (above); `keyboard_target=off` is the deliberate opt-out
@@ -7487,7 +7532,7 @@ impl<'a> Compiler<'a> {
         // Ids are handed out in rising order, so the list is written
         // lowest root first, as `Page::control_arrangements_of` reads it.
         if arrangements.1 != 0 {
-            self.page.control_arrangements.push(ControlArrangements { root: id, first: arrangements.0, count: arrangements.1 });
+            self.page.control_arrangements.push(ControlArrangements { root: id, first: arrangements.0, count: arrangements.1, start: arrangements.2 });
         }
         // Lowest root first too, as `Page::control_anims_of` reads it.
         if anims.1 != 0 {

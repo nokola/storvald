@@ -2629,6 +2629,13 @@ where it is.
   a build error which says whose the name is. The instance's own line,
   the blocks under it and what the page puts into a slot are the page's
   lines: `OptionSwitch s on:press=go(expanded)` flips the page.
+- **The instance's line says where it starts**: `OptionSwitch
+  adjustSwitch arrangement=second` shows `adjustSwitch` in `second` from
+  the page's first frame, with no motion. The name is one the widget
+  declares, or `base` (G5015). Code and taps move the instance from
+  there. A row a `repeat` makes starts where its template's line starts
+  it; a hot reload moves an instance still at its start to the edited
+  line's start, and keeps one that code or a tap moved.
 - **Timing.** A `transition` beside the body times the flips of one
   instance; a node of the body times its own share with an exact pair
   (`duration=0`: that node jumps). The boxes of the instance glide to

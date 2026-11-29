@@ -897,7 +897,7 @@ impl Runtime {
             pending_settle: None,
             // No allocation on a page with no such control: an empty
             // list collects into an empty `Vec`.
-            control_poses: page.control_arrangements.iter().map(|c| ControlPose { root: c.root, arrangement: BASE, first: c.first, count: c.count }).collect(),
+            control_poses: page.control_arrangements.iter().map(|c| ControlPose { root: c.root, arrangement: c.start, first: c.first, count: c.count }).collect(),
             instant_control_flips: Vec::new(),
             glide_control_rules: Vec::new(),
             dirty: true,
@@ -1091,12 +1091,15 @@ impl Runtime {
         if arrangement.index() < new_page.arrangements.len() {
             rt.go_instant_id(*arrangement);
         }
-        // A control keeps its arrangement by its place among the ones
-        // its widget declares; `go_in_instant_id` refuses a place the
-        // new file no longer has.
+        // A control code or a tap moved keeps its arrangement, by its
+        // place among the ones its widget declares; `go_in_instant_id`
+        // refuses a place the new file no longer has. One still where its
+        // placement line started it takes the new line's start (`new` put
+        // it there), so an edited `arrangement=` shows at once.
         for pose in control_poses {
-            if pose.arrangement != BASE {
-                rt.go_in_instant_id(pose.root, ArrangementId::from_index(pose.arrangement.index() - pose.first as usize));
+            let old_start: ArrangementId = old_page.control_arrangements_of(pose.root).map_or(BASE, |c| c.start);
+            if pose.arrangement != old_start {
+                rt.go_in_instant_id(pose.root, self.arrangement_in_id(pose.root));
             }
         }
         // What the items wrote on the old rows: `refill_rows` wrote it
@@ -1815,10 +1818,11 @@ impl Runtime {
             self.static_node.extend(static_nodes(page, from));
         }
         self.written.resize(n, false);
-        // A cloned control is in none of its arrangements. The page lists
-        // the clones after the entries it had, lowest root first.
+        // A cloned control starts where its template's line starts it,
+        // not where code moved the template. The page lists the clones
+        // after the entries it had, lowest root first.
         for c in &page.control_arrangements[self.control_poses.len()..] {
-            self.control_poses.push(ControlPose { root: c.root, arrangement: BASE, first: c.first, count: c.count });
+            self.control_poses.push(ControlPose { root: c.root, arrangement: c.start, first: c.first, count: c.count });
         }
         // The new rows' `when`s join the reverse table; the row count
         // change itself makes the next resolve a full rebuild
