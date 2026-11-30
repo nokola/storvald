@@ -1,4 +1,4 @@
-# `text_change` at commit ae3ad2b009d62148561b54e0a23e23f8ef31d93d: instructions by function, 69049 in all.
+# `text_change` at commit 9605eb75eb3f0f3bd7e0a6289251a7a00a53978b: instructions by function, 69186 in all.
 # A function's own code only: what it calls is counted at the called function.
 14178 gogo_ui::draw::walk'2
 8150 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -22,7 +22,7 @@
 438 gogo_ui::runtime::settle_seats
 379 <gogo_ui::runtime::Resolved>::inherited
 360 _int_malloc
-335 __memcmp_avx2_movbe
+336 __memcmp_avx2_movbe
 314 gogo_text::cache_key
 283 <gogo_ui::layout::Lay>::size_at_flag
 258 <gogo_ui::runtime::Resolved>::follow
@@ -36,7 +36,7 @@
 184 <turbodot::pages::PageUi>::frame
 172 <gogo_ui::runtime::Runtime>::frame_retained
 172 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&u64>
-162 <turbodot::program::Program<storvald_perf::AppState>>::frame
+168 <turbodot::program::Program<storvald_perf::AppState>>::frame
 160 <gogo_ui::runtime::Resolved>::color_by_id
 140 roundf
 136 <gogo_text::TextEngine>::measure
@@ -63,8 +63,10 @@
 66 <gogo_ui::runtime::Runtime>::compose_motion
 66 malloc
 64 <gogo_ui::layout::Lay>::text_of
+64 <turbodot::pages::PageStack>::next_settled_arrangements
 63 gogo_ui::layout::diff_pairs::<f32>
 60 <gogo_ui::runtime::Runtime>::set_prop_by_id
+60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
 58 <gogo_ui::runtime::Resolved>::push_override
 55 <turbodot::pages::PageStack>::get_mut
 53 <gogo_ui::runtime::Runtime>::glide_in_place
@@ -99,6 +101,7 @@
 9 __rustc::__rust_alloc
 8 <(gogo_ui::page::NodeId, gogo_ui::page::Prop) as core::slice::cmp::SlicePartialEq<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>>::equal_same_length
 7 <turbodot::pages::PageUi>::set_text
+6 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop
 3 __rustc::__rust_no_alloc_shim_is_unstable_v2
 2 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::frame
 1 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::left

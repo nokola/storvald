@@ -1,4 +1,4 @@
-# `open_controls_page` at commit ae3ad2b009d62148561b54e0a23e23f8ef31d93d: instructions by function, 125666 in all.
+# `open_controls_page` at commit 9605eb75eb3f0f3bd7e0a6289251a7a00a53978b: instructions by function, 126255 in all.
 # A function's own code only: what it calls is counted at the called function.
 27053 __memcpy_avx_unaligned_erms
 11818 <gogo_ui::tree::PlacedTree>::build
@@ -9,8 +9,8 @@
 6890 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
 4998 <core::iter::adapters::map::Map<core::slice::iter::Iter<alloc::borrow::Cow<str>>, <turbodot::page::HandlerTable<storvald_perf::ui::controls_page::Handler>>::read::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<turbodot::page::NameUse<storvald_perf::ui::controls_page::Handler>, <alloc::vec::Vec<turbodot::page::NameUse<storvald_perf::ui::controls_page::Handler>>>::extend_trusted<core::iter::adapters::map::Map<core::slice::iter::Iter<alloc::borrow::Cow<str>>, <turbodot::page::HandlerTable<storvald_perf::ui::controls_page::Handler>>::read::{closure#0}>>::{closure#0}>::{closure#0}>
 3802 __memset_avx2_unaligned_erms
+3795 <gogo_ui::runtime::Runtime>::new
 3550 <gogo_ui::runtime::Watchers>::extend
-3207 <gogo_ui::runtime::Runtime>::new
 2917 <gogo_ui::page::Page>::kind_default::{closure#0}
 2304 <gogo_ui::runtime::Runtime>::play_hook_on_drawn_nodes
 1792 <gogo_ui::runtime::Resolved>::prop_by_id
@@ -24,7 +24,7 @@
 1263 <gogo_ui::runtime::Runtime>::set_screen
 1140 gogo_ui::input::event_action
 868 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
-736 __memcmp_avx2_movbe
+737 __memcmp_avx2_movbe
 612 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
 599 <gogo_ui::anim::Player>::new
 590 gogo_ui::draw::hit_laid_at
@@ -129,9 +129,9 @@
 6 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::kind
 4 <alloc::vec::Vec<gogo_ui::anim::Tween>>::retain::<<gogo_ui::runtime::Runtime>::play_id::{closure#8}>
 3 <<turbodot::program::Program<storvald_perf::AppState>>::open::{closure#5} as core::ops::function::FnOnce<(&mut dyn turbodot::page::PageObject<storvald_perf::AppState>, &mut turbodot::page::Host<storvald_perf::AppState>)>>::call_once
-2 0x0000000004d34430
-2 0x0000000004d344c0
-2 0x0000000004d34680
+2 0x0000000004d36430
+2 0x0000000004d364c0
+2 0x0000000004d36680
 2 <gogo_ui::runtime::Runtime>::play_entrances
 2 <turbodot::page::Plain<storvald_perf::pages::ControlsPage, storvald_perf::ui::controls_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::built
 2 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::left
