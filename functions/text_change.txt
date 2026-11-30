@@ -1,4 +1,4 @@
-# `text_change` at commit 1e0f789b4ba278bf5eb9636a1808930bb813fcb5: instructions by function, 68995 in all.
+# `text_change` at commit ae3ad2b009d62148561b54e0a23e23f8ef31d93d: instructions by function, 69049 in all.
 # A function's own code only: what it calls is counted at the called function.
 14178 gogo_ui::draw::walk'2
 8150 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -7,7 +7,7 @@
 5535 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
 5267 <gogo_ui::runtime::Resolved>::prop_by_id
 2985 __memcpy_avx_unaligned_erms
-2057 gogo_ui::runtime::resolve_into
+2059 gogo_ui::runtime::resolve_into
 1758 gogo_ui::layout::follow_table::<gogo_ui::layout::Rect>
 1668 <gogo_ui::runtime::Runtime>::set_screen
 1315 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
@@ -22,17 +22,17 @@
 438 gogo_ui::runtime::settle_seats
 379 <gogo_ui::runtime::Resolved>::inherited
 360 _int_malloc
-342 __memcmp_avx2_movbe
+335 __memcmp_avx2_movbe
 314 gogo_text::cache_key
 283 <gogo_ui::layout::Lay>::size_at_flag
+258 <gogo_ui::runtime::Resolved>::follow
 258 <gogo_ui::runtime::Runtime>::tick
-256 <gogo_ui::runtime::Resolved>::follow
-248 <gogo_ui::layout::Lay>::content_min
+246 <gogo_ui::runtime::Resolved>::gone_by_id
+242 <gogo_ui::layout::Lay>::content_min
 208 <gogo_ui::layout::Lay>::text_extent
 204 gogo_ui::draw::own_opacity
 192 <gogo_ui::layout::LookCopy>::follow
 187 <gogo_ui::draw::DrawCache>::emit
-186 <gogo_ui::runtime::Resolved>::gone_by_id
 184 <turbodot::pages::PageUi>::frame
 172 <gogo_ui::runtime::Runtime>::frame_retained
 172 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&u64>
@@ -40,8 +40,8 @@
 160 <gogo_ui::runtime::Resolved>::color_by_id
 140 roundf
 136 <gogo_text::TextEngine>::measure
+128 <gogo_ui::layout::LayoutCache>::run
 126 gogo_ui::runtime::resolve_into::{closure#46}
-125 <gogo_ui::layout::LayoutCache>::run
 123 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 120 <alloc::raw_vec::RawVecInner>::finish_grow
