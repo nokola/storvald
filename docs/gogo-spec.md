@@ -1823,6 +1823,17 @@ to the goals rather than to muscle memory from WPF or an engine (`Label`,
   one first (`Input::hide_top_popup`). It is no part of its parent's
   look: a Check with only a Popup in it keeps its native mark. Not the
   file's root (G7019).
+- **`AdBanner`** — the box an ad banner sits on. The banner is a view
+  the platform draws over the window, so gogo draws none of it: the host
+  says how big a banner is for a width (`TextMeasure::ad_banner_size`)
+  and the box takes that. `width=fill` or a number asks for a banner
+  that wide; no width is the standard banner. A written height is G7022.
+  While the host shows no ads (`Runtime::set_shows_ads`, false until the
+  host says so) the box is gone: no room, nothing drawn. Its children
+  place freely, as in a Panel, and size nothing. It has one state of its
+  own, `ad_loaded`, raised by the host (`Runtime::set_ad_loaded`): `when
+  ad_loaded plate.visibility = gone` in its block hides what the file
+  shows until an ad is there.
 - **`Surface`** — a box the program's code draws (design:
   `docs/design/2026-11-24-surface.md`). `draw=` is REQUIRED and has no
   default (G7015): `picture` (the code hands over one picture, drawn as

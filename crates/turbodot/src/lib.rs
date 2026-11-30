@@ -72,10 +72,14 @@
 //!
 //! Cargo features: `window` (the default) adds `start`; `gpu` adds `Gpu`;
 //! `ui` is `Program` and the pages alone, with no window and no GPU crate.
+//! `ads` gives an `AdBanner` box of a page the banner of the app's ad
+//! service (`AdService`).
 //! A build script takes `turbodot` with `default-features = false`, which
 //! builds gogo's language and nothing else. With `hot-reload`, the pages
 //! of a debug build follow their `.gogo` files while the program runs.
 
+#[cfg(feature = "ads")]
+mod ads;
 pub mod alloc_count;
 pub mod build;
 #[cfg(feature = "gpu")]
@@ -117,6 +121,8 @@ pub use gogo_wgpu::SurfacePlace;
 #[cfg(feature = "gpu")]
 pub use wgpu;
 
+#[cfg(feature = "ads")]
+pub use ads::{AdBannerPlace, AdService};
 #[cfg(feature = "gpu")]
 pub use gpu::{Buf_Straight_Srgb_4xU8_RGBA, DEPTH_FORMAT, Gpu, Picture};
 #[cfg(feature = "ui")]

@@ -296,6 +296,9 @@ pub struct UiAssets {
     /// either, and costs one read for both. In a `Cell` because layout
     /// has a shared reference.
     layout_news: std::cell::Cell<u8>,
+    /// Program's ad service, which layout asks for a banner's size.
+    #[cfg(feature = "ads")]
+    pub(crate) ads: crate::ads::Ads,
 }
 
 /// `UiAssets::layout_news`: a page has a `Surface draw=commands` to write.
@@ -309,7 +312,14 @@ pub(crate) const LAYOUT_RAN: u8 = 4;
 
 impl UiAssets {
     pub fn new(text: TextEngine, images: ImageTable) -> UiAssets {
-        UiAssets { text: RefCell::new(text), images, locale: None, layout_news: std::cell::Cell::new(0) }
+        UiAssets {
+            text: RefCell::new(text),
+            images,
+            locale: None,
+            layout_news: std::cell::Cell::new(0),
+            #[cfg(feature = "ads")]
+            ads: crate::ads::Ads::new(),
+        }
     }
 
     /// Takes what layouts since the last call left a frame to do:
@@ -356,6 +366,57 @@ impl UiAssets {
     pub fn measure(&self, epx: f32) -> EpxMeasure<'_> {
         EpxMeasure { engine: &self.text, epx, font: None, images: self.images.sizes() }
     }
+
+    /// What a page of these assets is laid out with: `measure`, and with
+    /// the cargo feature `ads` the ad service's banner sizes.
+    #[cfg(not(feature = "ads"))]
+    pub(crate) fn page_measure(&self, epx: f32) -> EpxMeasure<'_> {
+        self.measure(epx)
+    }
+
+    /// What a page of these assets is laid out with: `measure`, and the
+    /// ad service's banner sizes.
+    #[cfg(feature = "ads")]
+    pub(crate) fn page_measure(&self, epx: f32) -> PageMeasure<'_> {
+        PageMeasure { text: self.measure(epx), ads: &self.ads }
+    }
+}
+
+/// `EpxMeasure` that also answers an `AdBanner` box's size, from the
+/// program's ad service.
+#[cfg(feature = "ads")]
+pub(crate) struct PageMeasure<'a> {
+    text: EpxMeasure<'a>,
+    ads: &'a crate::ads::Ads,
+}
+
+#[cfg(feature = "ads")]
+impl gogo_ui::layout::TextMeasure for PageMeasure<'_> {
+    #[inline]
+    fn measure(&self, text: &str, font_size: f32, max_width: Option<f32>, font: Option<&str>) -> (f32, f32) {
+        self.text.measure(text, font_size, max_width, font)
+    }
+
+    #[inline]
+    fn narrowest_wrap(&self, text: &str, font_size: f32, font: Option<&str>) -> f32 {
+        self.text.narrowest_wrap(text, font_size, font)
+    }
+
+    #[inline]
+    fn image_size(&self, key: ImageKey) -> Option<(f32, f32)> {
+        self.text.image_size(key)
+    }
+
+    fn ad_banner_size(&self, width: Option<f32>) -> Option<(f32, f32)> {
+        self.ads.banner_size(width, self.text.epx)
+    }
+
+    /// Changes too when another ad service answers: its banners may be
+    /// another size.
+    #[inline]
+    fn identity(&self) -> u64 {
+        self.text.identity() ^ self.ads.generation().wrapping_mul(0x9E37_79B9_7F4A_7C15)
+    }
 }
 
 /// The three things a page reads from the screen it is on: the safe insets
@@ -374,11 +435,22 @@ pub struct PagePlatform {
     pub class: ScreenClass,
     /// The language table; `None` = the texts as the files have them.
     pub locale: Option<Arc<Locale>>,
+    /// Whether program shows ads now: an `AdBanner` box takes its
+    /// banner's room, or none.
+    #[cfg(feature = "ads")]
+    pub(crate) shows_ads: bool,
 }
 
 impl PagePlatform {
     pub fn new(safe: [f32; 4], orientation: Orientation, class: ScreenClass, locale: Option<Arc<Locale>>) -> PagePlatform {
-        PagePlatform { safe, orientation, class, locale }
+        PagePlatform {
+            safe,
+            orientation,
+            class,
+            locale,
+            #[cfg(feature = "ads")]
+            shows_ads: false,
+        }
     }
 
     /// Replaces the insets, the orientation and the size class. The
@@ -403,6 +475,8 @@ impl PagePlatform {
         if !is_same_locale(&runtime.locale, &self.locale) {
             runtime.set_locale(self.locale.clone());
         }
+        #[cfg(feature = "ads")]
+        runtime.set_shows_ads(self.shows_ads);
     }
 
     /// The platform for a child page laid out at `rect` inside `window`,
@@ -419,8 +493,21 @@ impl PagePlatform {
             (right - (window.right() - rect.right())).max(0.0),
             (bottom - (window.bottom() - rect.bottom())).max(0.0),
         ];
-        PagePlatform { safe, orientation: self.orientation, class: self.class, locale: self.locale.clone() }
+        PagePlatform {
+            safe,
+            orientation: self.orientation,
+            class: self.class,
+            locale: self.locale.clone(),
+            #[cfg(feature = "ads")]
+            shows_ads: self.shows_ads,
+        }
     }
+}
+
+/// Every `AdBanner` box of `page`.
+#[cfg(feature = "ads")]
+fn ad_banners_of(page: &Page) -> Vec<NodeId> {
+    page.node_ids().filter(|node| page.nodes[*node].kind == Kind::AdBanner).collect()
 }
 
 /// Whether `a` and `b` are the same language table, or both none. A
@@ -480,6 +567,10 @@ const COVER_SLACK_EPX: f32 = 0.01;
 /// One gogo page: its state, its input and its last frame. It is laid out
 /// again only when a state, the window's size or the scale changed.
 pub struct PageUi {
+    /// The page's `AdBanner` boxes, as the file wrote them. Empty for
+    /// most pages. A box inside a `repeat` row is not among them.
+    #[cfg(feature = "ads")]
+    pub(crate) ad_banners: Vec<NodeId>,
     pub page: Page,
     pub runtime: Runtime,
     pub input: Input,
@@ -581,6 +672,8 @@ impl PageUi {
     pub fn new(page: Page) -> PageUi {
         let runtime: Runtime = Runtime::new(&page);
         PageUi {
+            #[cfg(feature = "ads")]
+            ad_banners: ad_banners_of(&page),
             page,
             runtime,
             input: Input::new(),
@@ -627,6 +720,10 @@ impl PageUi {
         let is_in_step: bool = reload.refresh(&mut self.page, &mut self.runtime)?;
         if is_in_step {
             self.laid_out_for = ((0, 0), 0.0, None);
+            #[cfg(feature = "ads")]
+            {
+                self.ad_banners = ad_banners_of(&self.page);
+            }
         }
         Ok(is_in_step)
     }
@@ -645,7 +742,7 @@ impl PageUi {
             return;
         }
         let viewport: Rect = self.viewport.unwrap_or(Rect::new(0.0, 0.0, size.0 as f32 / epx, size.1 as f32 / epx));
-        let measure: EpxMeasure<'_> = assets.measure(epx);
+        let measure = assets.page_measure(epx);
         self.kept.frame_retained(&mut self.runtime, &self.page, viewport, &measure, &mut self.draws, self.above_children.map(|top| (top, &mut self.top_draws)));
         self.is_layout_new = true;
         let surface_asks: u8 = if self.runtime.has_surface_to_draw() { SURFACE_ASKS } else { 0 };
@@ -1238,7 +1335,7 @@ impl PageStack {
             self.touched.retain(|(other, _)| *other != finger);
             self.touched.push((finger, id));
         }
-        let measure: EpxMeasure<'_> = assets.measure(epx);
+        let measure = assets.page_measure(epx);
         let page: &mut PageUi = self.get_mut(id);
         let events: EventList = page.input.touch(&page.page, &mut page.runtime, page.kept.frame(), &measure, touch);
         if matches!(touch.phase, Phase::Up | Phase::Cancel) {

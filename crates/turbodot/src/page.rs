@@ -965,6 +965,9 @@ pub(crate) enum Request<A> {
     KeepOffScreen { keeper: PageId, handle: OffScreenPage, page: Box<dyn PageObject<A>>, width: f32, height: f32 },
     /// Call for the live page whose struct is of type `page_type`.
     Tell { page_type: TypeId, call: TellCall<A> },
+    /// Ads on or off for the whole program.
+    #[cfg(feature = "ads")]
+    AdsEnabled(bool),
 }
 
 /// What `Nav::tell` keeps until program carries it out: caller's
@@ -1118,6 +1121,18 @@ impl<A: 'static> Nav<A> {
     /// its Popups first.
     pub fn back(&mut self) {
         self.requests.push(Request::Back);
+    }
+
+    /// Turns ads on or off for the whole program, as
+    /// `Program::set_ads_enabled` does, once the running function
+    /// returns.
+    ///
+    /// For a page whose button ends the ads (user bought the ad-free
+    /// version). A page that shows no ad for a while hides its own
+    /// `AdBanner` box.
+    #[cfg(feature = "ads")]
+    pub fn set_ads_enabled(&mut self, is_enabled: bool) {
+        self.requests.push(Request::AdsEnabled(is_enabled));
     }
 
     /// Turns page cache on or off for this device. Program calls it once,

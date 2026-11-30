@@ -106,7 +106,7 @@ struct CapturedBy {
 pub struct Program<A = ()> {
     app: A,
     pub(crate) assets: UiAssets,
-    platform: PagePlatform,
+    pub(crate) platform: PagePlatform,
     /// Every live page with its frame, in draw order.
     pub(crate) stack: PageStack,
     /// Every live page's struct, by its id in `stack`.
@@ -154,7 +154,7 @@ pub struct Program<A = ()> {
     /// or a back until no page is on its way.
     arrived: Option<PageId>,
     /// Layers above every page, in the order added (`Nav::add_layer`).
-    layers: Vec<PageId>,
+    pub(crate) layers: Vec<PageId>,
     /// Backdrop page (`Nav::set_backdrop`): drawn at the bottom while a
     /// drawn page's file says `backdrop`. Not on the back stack.
     backdrop: Option<PageId>,
@@ -162,7 +162,7 @@ pub struct Program<A = ()> {
     /// node (`Nav::place`). `None`: page of the back stack, or cached.
     /// For page kept off screen: its keeping page and `NO_NODE`, so
     /// `frame_pages` lays it out neither for the window nor in a node.
-    placed_in: Vec<Option<(PageId, NodeId)>>,
+    pub(crate) placed_in: Vec<Option<(PageId, NodeId)>>,
     /// Placed pages in the order placed: page placed inside a placed
     /// page comes after it.
     placed_order: Vec<PageId>,
@@ -578,6 +578,8 @@ impl<A: 'static> Program<A> {
         }
         self.carry_out_requests();
         self.place_code_pictures();
+        #[cfg(feature = "ads")]
+        self.tell_ad_boxes_whether_loaded();
         let size_px: (u32, u32) = (((width * self.epx).round() as u32).max(1), ((height * self.epx).round() as u32).max(1));
         let mut is_moving: bool = self.frame_pages(dt, size_px);
         // Ways that ended in this frame: `left`, then `arrived` of page
@@ -594,6 +596,10 @@ impl<A: 'static> Program<A> {
         if news != 0 {
             is_moving |= self.do_what_layouts_left(news, size_px);
         }
+        // After every layout of this frame: the banner sits on the
+        // box as it is drawn now.
+        #[cfg(feature = "ads")]
+        self.place_ad_banner();
         #[cfg(debug_assertions)]
         self.check_page_kinds();
         is_moving | is_page_asking_for_frames
@@ -1616,7 +1622,7 @@ impl<A: 'static> Program<A> {
     }
 
     /// Page on screen: last one of back stack.
-    fn top(&self) -> PageId {
+    pub(crate) fn top(&self) -> PageId {
         *self.back_stack.last().expect("a program has a first page")
     }
 
@@ -1678,6 +1684,8 @@ impl<A: 'static> Program<A> {
                     Request::Preload(page) => self.preload(page),
                     Request::Layer(page) => self.add_layer_object(page),
                     Request::Backdrop(page) => self.set_backdrop_object(page),
+                    #[cfg(feature = "ads")]
+                    Request::AdsEnabled(is_enabled) => self.set_ads_enabled(is_enabled),
                     Request::Place { parent, node, page } => self.place(parent, node, page),
                     Request::KeepOffScreen { keeper, handle, page, width, height } => self.keep_off_screen(keeper, handle, page, width, height),
                     Request::Tell { page_type, call } => {

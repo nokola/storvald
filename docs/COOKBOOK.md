@@ -1491,9 +1491,10 @@ short the text runs, and the floor beats the cap (WPF clamp order).
 
 ## How do I make a box my code sizes (an ad strip, a seated card)?
 
-Some boxes get their size from code: an ad strip sized to the banner the
-ad network returned, a card the code drags. There are two ways, by what
-the box is.
+Some boxes get their size from code: a card the code drags, a strip as
+wide as a number the code worked out. There are two ways, by what the
+box is. (An ad banner's box needs neither: see "How do I show an ad
+banner?".)
 
 **The box is a node on a page.** Write its size from code. A code write
 wins over the file until the code takes it back:
@@ -1524,6 +1525,72 @@ itself). The host lays that page out in the rectangle it chose: the
 G0055). They existed because content could push a code-sized box bigger
 there; in the Rust crate layout is one pass that writes nothing back, so
 there is nothing to guard.
+
+---
+
+## How do I show an ad banner?
+
+Write an `AdBanner` box where the banner goes, with what you show while
+no ad is loaded inside it:
+
+```kdl
+View home {
+    Column width=fill, valign=top {
+        AdBanner adRow width=fill {
+            Row plate width=fill, height=fill, background=#3A3320 {
+                Label text="Free version, with ads.", width=fill, padding=8
+                Button buyAdFree text="Buy ad-free"
+            }
+            when ad_loaded plate.visibility = gone
+        }
+        Label title text="Notes", font_size=24
+    }
+}
+```
+
+The box is as wide as you say and as tall as the ad service's banner for
+that width, from the first frame. With ads off it takes no room, so the
+title is at the top and no code moves anything.
+
+In the program, turn on TurboDot's cargo feature `ads`, write the five
+functions of `AdService` over your ad SDK, and hand the service over
+once:
+
+```rust partial
+struct MyAds { /* your ad SDK */ }
+
+impl turbodot::AdService for MyAds {
+    fn standard_banner_width_px(&self) -> u32 { /* 320 dp in px */ }
+    fn banner_height_px(&self, width_px: u32) -> u32 { /* ask the SDK */ }
+    fn show_banner(&mut self, place: turbodot::AdBannerPlace) { /* move and show its view */ }
+    fn hide_banner(&mut self) { /* hide its view */ }
+    fn is_banner_loaded(&self) -> bool { /* an ad is in the view */ }
+}
+
+program.set_ad_service(MyAds::new());
+```
+
+What TurboDot does with it:
+
+- It asks for a banner's height when a page with an `AdBanner` box is
+  laid out, once per width.
+- After each frame's layout it tells the service where the box is
+  (`show_banner`), or that none shows (`hide_banner`). It calls when the
+  place changes, not every frame.
+- The banner is a view over the window: it does not slide or fade. So it
+  is hidden while a page is on its way in or out, and while another page
+  is open above the box's page. It is back in the frame the box's page
+  is at rest on top.
+- `host.nav.set_ads_enabled(false)` from a page (the purchase went
+  through), or `program.set_ads_enabled(false)`, ends the ads: every
+  box gives its room back.
+- A page that shows no ad for a while hides its own box
+  (`visibility=space_only` keeps the room, `gone` gives it back).
+
+Consent, loading an ad and full-screen ads are your SDK's and stay in
+your code. Without the feature `ads` the same pages build, and every
+`AdBanner` box takes no room. `examples/ads` is a small program with a
+pretend ad service and tests.
 
 ---
 

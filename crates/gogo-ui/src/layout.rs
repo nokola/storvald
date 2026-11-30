@@ -108,6 +108,17 @@ pub trait TextMeasure {
     fn image_size(&self, _key: ImageKey) -> Option<(f32, f32)> {
         None
     }
+    /// Size in epx (width, height) of the ad banner an `AdBanner` box
+    /// holds when the box's content is `width` wide; `None` asks for the
+    /// standard banner, the one a box that hugs takes. Answers `None`
+    /// when host has no ad service.
+    ///
+    /// Needed because only an ad service knows how tall its banner is
+    /// for a width, and it knows before any ad loads: the box keeps that
+    /// room from its first layout.
+    fn ad_banner_size(&self, _width: Option<f32>) -> Option<(f32, f32)> {
+        None
+    }
     /// A number that changes whenever this measure would answer the same
     /// question differently (another epx, another default font, an image
     /// whose size the host learned since). Needed because the retained
@@ -118,6 +129,24 @@ pub trait TextMeasure {
     fn identity(&self) -> u64 {
         0
     }
+}
+
+/// Rectangle of the banner in the `AdBanner` box `node`, laid out at
+/// `rect`: the box less its padding and its border.
+///
+/// Needed by a host that shows the banner: it sits where layout measured
+/// it (`TextMeasure::ad_banner_size` is the size of this rectangle).
+pub fn ad_banner_rect(page: &Page, res: &Resolved, node: NodeId, rect: Rect) -> Rect {
+    let placement: &Placement = &res.placement[node];
+    let border: f32 = res.num(page, node, PropKey::BorderThickness).unwrap_or(0.0);
+    let mut inset: [f32; 4] = placement.padding;
+    for edge in 0..4 {
+        if placement.padding_safe[edge] {
+            inset[edge] += res.safe[edge];
+        }
+        inset[edge] += border;
+    }
+    rect.inset(inset[0], inset[1], inset[2], inset[3])
 }
 
 /// A fixed-advance fake for tests and headless layout: 0.55 em per char,
@@ -1054,6 +1083,7 @@ impl<'a> Lay<'a> {
             Kind::GridRow => (0.0, 0.0),
             Kind::Gap | Kind::Skip => (0.0, 0.0),
             Kind::Image => self.image_min(id, avail_w),
+            Kind::AdBanner => self.ad_banner_min(id, inner_w),
             // A Surface has no size of its own: gogo does not know what
             // code draws, so the file's words size it.
             Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Gradient | Kind::Surface => (0.0, 0.0),
@@ -1192,6 +1222,27 @@ impl<'a> Lay<'a> {
                 Some(w) => (0.0, w / ratio),
                 None => (0.0, 0.0),
             },
+        }
+    }
+
+    /// An ad's box is as big as the banner it holds: the banner as wide
+    /// as the box's content (`width=fill`, a written width), or the
+    /// standard banner for a box that hugs. Content is laid out in that
+    /// room and sizes nothing.
+    fn ad_banner_min(&self, id: NodeId, inner_w: Option<f32>) -> (f32, f32) {
+        let inset = self.inner_inset(id);
+        let (banner_w, is_hug): (Option<f32>, bool) = match self.placement(id).width {
+            Len::Exact(w) => (Some((w - inset[0] - inset[2]).max(0.0)), false),
+            Len::Fill(_) => match inner_w {
+                Some(w) => (Some(w), false),
+                // Asked how wide it wants to be: as wide as it is given.
+                None => return (0.0, 0.0),
+            },
+            Len::Hug(_) | Len::Unset => (None, true),
+        };
+        match self.text.ad_banner_size(banner_w) {
+            Some((w, h)) => (if is_hug { w } else { 0.0 }, h),
+            None => (0.0, 0.0),
         }
     }
 
@@ -2653,6 +2704,7 @@ pub struct LayoutCache {
     variant: StrId,
     locale: Option<Arc<Locale>>,
     safe: [f32; 4],
+    shows_ads: bool,
     scroll: Vec<[f32; 2]>,
     hiding: Vec<NodeId>,
     presence: Vec<(NodeId, bool)>,
@@ -2703,6 +2755,7 @@ impl Default for LayoutCache {
             variant: NO_STR,
             locale: None,
             safe: [0.0; 4],
+            shows_ads: false,
             scroll: Vec::new(),
             hiding: Vec::new(),
             presence: Vec::new(),
@@ -2767,6 +2820,7 @@ impl LayoutCache {
             || res.variant != self.variant
             || !same_locale
             || res.safe != self.safe
+            || res.shows_ads != self.shows_ads
             || (is_next_resolve && (changes.has_moved_seat || changes.has_changed_rows));
         if full {
             self.full(page, res, changes, viewport, text);
@@ -2807,6 +2861,7 @@ impl LayoutCache {
         self.variant = res.variant;
         self.locale.clone_from(&res.locale);
         self.safe = res.safe;
+        self.shows_ads = res.shows_ads;
         self.scroll.clone_from(&res.scroll);
         self.hiding.clone_from(&res.hiding);
         self.presence.clone_from(&res.presence);

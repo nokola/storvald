@@ -1,0 +1,10 @@
+// Overlay page: a dialog. It shows the home page under it; the banner is
+// hidden while it is open, or it would show over the dialog.
+uses "look.gogo"
+
+View helpPage background=black/0.6 {
+    Column box halign=center, valign=center, spacing=12, padding=16, background=$back, corner_radius=8 {
+        Label title text="The top row is an ad", font_color=$ink
+        Button ok .Plain text="OK", halign=center
+    }
+}

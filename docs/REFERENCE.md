@@ -1875,6 +1875,51 @@ View page {
 - Not built: a gap between it and its parent, a flip to the other side
   when there is no room, closing on a finger beside it.
 
+### AdBanner
+
+`AdBanner` is the box an ad banner sits on. An ad banner is a view the
+platform draws over the window, so gogo draws none of it: the box keeps
+the banner's room, and the host puts the banner on it.
+
+```kdl
+View home {
+    Column width=fill, valign=top {
+        AdBanner adRow width=fill {
+            Row plate width=fill, height=fill, background=#3A3320 {
+                Label text="Free version, with ads.", width=fill, padding=8
+                Button buyAdFree text="Buy ad-free"
+            }
+            when ad_loaded plate.visibility = gone
+        }
+        Label title text="Notes", font_size=24
+    }
+}
+```
+
+- **Its size.** The width is the file's: `width=fill` or a number asks
+  for a banner that wide, and no width (or `width=hug`) is the standard
+  banner. The height is the ad's: the host says how tall a banner is for
+  that width (`TextMeasure::ad_banner_size`), before any ad loads, so
+  the box has its room from the first layout. A written height
+  (`height=`, `min_height=`, `max_height=`, a size pair) is G7022.
+  Padding is around the banner.
+- **No ads, no room.** While the host shows no ads the box is gone: no
+  room, nothing drawn, as with `visibility=gone`. A page shows none
+  until its host says so (`Runtime::set_shows_ads(true)`): a host with
+  no ad service never does, and one build of the files serves a program
+  with ads and one without.
+- **What it holds.** Children place freely, as in a Panel, and do not
+  size the box. They are what the page shows while no ad is loaded: a
+  plate, a line that says why the row is there.
+- **`ad_loaded`.** The box has one state of its own, raised by the host
+  while an ad is loaded (`Runtime::set_ad_loaded`). A `when ad_loaded`
+  line in the box's block, or in a block inside it, reads it. No other
+  node has it.
+- **`visibility=space_only`** keeps the box's room and draws nothing in
+  it, for a page that waits before it shows an ad.
+- On TurboDot (cargo feature `ads`) the program does the host's part:
+  see COOKBOOK, "How do I show an ad banner?".
+
 ### Surface
 
 `Surface` is a box that the program's code draws: a painting, a chart, a
@@ -3425,6 +3470,8 @@ glide freezes mid-flight until the next input.
 | `rt.go_in` / `toggle_in` / `go_in_instant` / `arrangement_in` (and the `_id` forms) | The arrangement of one widget instance (`<Widget>Arrangement::Base` = none on). |
 | `rt.set_screen(&page, orientation, class)` | Names the screen's orientation and size class; every `when screen.*` re-poses at once. |
 | `rt.safe = [l, t, r, b]` (then `rt.dirty = true`) | Safe-area insets in epx; every `safe` padding and margin follows. |
+| `rt.set_shows_ads(true)` | The program shows ads now: every `AdBanner` box takes its banner's room. False (what a page starts with): each is gone. |
+| `rt.set_ad_loaded(&page, ad_banner, true)` | An ad is loaded in that `AdBanner` box: its `ad_loaded` state, which `when ad_loaded` in its block reads. |
 | `rt.set_theme_variant(&page, name)`, `rt.theme_color`, `rt.theme_number` | Switch the theme variant; read a theme value from code. |
 | `rt.set_locale`, `rt.translate`, `rt.set_key`, `rt.set_text`, `rt.text_of` | Languages and texts (see Translations). |
 | `rt.set_prop` / `set_prop_instant` / `clear_prop` | Write any property from code: sliding by its `transition`, at once, and taking the write back. |

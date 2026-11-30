@@ -5681,7 +5681,19 @@ impl<'a> Compiler<'a> {
     /// file (`prop_checked`).
     fn node(&mut self, n: &AstNode, parent_kind: Option<Kind>, instance: Option<&AstNode>) -> TmpNode {
         let outer: u16 = self.enter_origin(instance.map_or(n.origin, |i| i.origin));
-        let t: TmpNode = self.node_inner(n, parent_kind, instance);
+        // An ad's box has one state of its own, `ad_loaded`: a `when
+        // ad_loaded` line in its block, or in a block inside it, names
+        // it, and host raises it (`Runtime::set_ad_loaded`).
+        let is_ad_banner: bool = Kind::from_word(&n.type_word) == Some(Kind::AdBanner) && !self.widgets.contains_key(&n.type_word);
+        if is_ad_banner {
+            self.custom_state_stack.push(vec![crate::runtime::AD_LOADED.to_string()]);
+        }
+        let mut t: TmpNode = self.node_inner(n, parent_kind, instance);
+        if is_ad_banner {
+            self.custom_state_stack.pop();
+            let ad_loaded: StrId = self.intern(crate::runtime::AD_LOADED);
+            t.custom_states.push(ad_loaded);
+        }
         self.origin = outer;
         t
     }
@@ -6646,6 +6658,17 @@ impl<'a> Compiler<'a> {
                         self.error("G7016", n.line, format!("`{}=` belongs to a `draw={}` Surface — this one says `draw={}`", key.word(), of.word(), draw.word()));
                     }
                 }
+            }
+        }
+        // An ad's box is as tall as its banner: the ad service says how
+        // tall for the box's width, so no line and no style writes it.
+        if kind == Kind::AdBanner {
+            // Every placement word of the line and of its styles, a size
+            // pair included (`320x50` is `size=`).
+            let word: Option<&'static str> = placement_props.iter().find(|pr| matches!(pr.key, PropKey::Height | PropKey::MinHeight | PropKey::MaxHeight | PropKey::Size | PropKey::MinSize)).map(|pr| pr.key.word());
+            if let Some(word) = word {
+                let written: String = if word == "size" && !n.props.iter().any(|p| p.key == "size") { "a size pair".to_string() } else { format!("`{word}=`") };
+                self.error("G7022", n.line, format!("an AdBanner is as tall as its ad — the ad service says how tall a banner is for the box's width, so {written} has nothing to say here; write the width alone (`width=fill`, a number, or no width for the standard banner)"));
             }
         }
         // A Popup says the side it opens on. It sits on the page's root
@@ -8688,8 +8711,11 @@ impl<'a> Compiler<'a> {
                 me.page.nodes[id].kind.is_press_surface()
                     || (me.page.nodes[id].name != NO_STR && me.control_scopes.contains(me.page.str(me.page.nodes[id].name)))
             };
+            // An ad's box stops the climb for a state of its own
+            // (`ad_loaded`): host raises it on the box.
+            let is_declared_state: bool = matches!(w.state, State::Custom(_));
             let mut of_node = NodeId::from_index(owner);
-            while of_node != NO_NODE && !is_watchable(self, of_node) && self.page.nodes[of_node].parent != NO_NODE {
+            while of_node != NO_NODE && !is_watchable(self, of_node) && !(is_declared_state && self.page.nodes[of_node].kind == Kind::AdBanner) && self.page.nodes[of_node].parent != NO_NODE {
                 of_node = self.page.nodes[of_node].parent;
             }
             let host = w.host;

@@ -27,6 +27,10 @@ window = ["gpu", "dep:winit"]
 webp = ["dep:image", "image/webp"]
 # Pages may name `.bmp` pictures.
 bmp = ["dep:image", "image/bmp"]
+# `AdBanner` boxes hold the banner of the app's ad service
+# (`AdService`). Without the feature those boxes take no room. Takes `ui`
+# with it.
+ads = ["ui"]
 # A page that comes from a file follows that file while the program runs.
 # A program you ship leaves the feature off; the same code then reloads
 # nothing.

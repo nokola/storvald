@@ -1,0 +1,29 @@
+// First page: an ad on top, the app under it.
+uses "look.gogo"
+
+View homePage background=$back {
+    Column top width=fill, valign=top {
+        // Where the banner goes. The ad service says how tall a banner
+        // is for this width, so the box has that room before any ad
+        // loads. With ads off it takes no room, and the title is at the
+        // top.
+        AdBanner adRow width=fill {
+            // The app's own plate, shown while no ad is loaded.
+            Row plate width=fill, height=fill, background=$adPlate {
+                Label free text="Free version, with ads.", font_color=$ink, width=fill, padding=8
+                Button buyAdFree .Plain text="Buy ad-free"
+            }
+            when ad_loaded plate.visibility = gone
+        }
+        Column padding=16, spacing=8 {
+            Label title text="Notes", font_size=24, font_color=$ink
+            Button more .Plain text="More"
+            Button help .Plain text="Help"
+            // While checked, the ad's box keeps its room and shows
+            // nothing: what a page does that waits before it shows an ad.
+            Check pause text="No ad for now", font_color=$ink {
+                when selected adRow.visibility = space_only
+            }
+        }
+    }
+}

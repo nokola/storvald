@@ -1,0 +1,20 @@
+[package]
+name = "turbodot-example-ads"
+description = "An ad banner on TurboDot: an `AdBanner` box in a page's file holds the banner of the app's ad service."
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# `ads`: an `AdBanner` box takes the room of the ad service's banner.
+# Without the feature the same pages build, and the box takes no room.
+# `hot-reload`: a debug build follows the pages' files in `ui/` while its
+# window is open.
+[dependencies]
+turbodot = { path = "../../crates/turbodot", features = ["ads", "hot-reload"] }
+
+# The build script compiles the pages in `ui/`. With no feature on,
+# TurboDot builds gogo's language alone.
+[build-dependencies]
+turbodot = { path = "../../crates/turbodot", default-features = false }

@@ -348,6 +348,16 @@ fn row_names(list: &[HandlerVariant]) -> Vec<String> {
     list.iter().filter(|h| h.from_event && h.in_row).map(|h| format!("{:?}", h.name)).collect()
 }
 
+/// `slice` for a table whose rows hold a `State`: a state a node
+/// declares is written with its type's name.
+///
+/// Needed because the built module names `State::Custom` and
+/// `Kind::Custom` both by the bare word, and the bare word then names
+/// neither.
+fn slice_with_states<T: std::fmt::Debug>(items: &[T]) -> String {
+    slice(items).replace("Custom(StrId::new(", "State::Custom(StrId::new(")
+}
+
 fn slice<T: std::fmt::Debug>(items: &[T]) -> String {
     let mut s = String::from("&[");
     for (i, it) in items.iter().enumerate() {
@@ -1208,7 +1218,7 @@ pub fn emit_rust_with(page: &Page, module: &str, code: &WidgetCode<'_>) -> Resul
     out.push_str(&format!("            strings: {},\n", slice(&page.strings.iter().map(|s| &**s).collect::<Vec<_>>())));
     out.push_str(&format!("            props: {},\n", slice(&page.props)));
     out.push_str(&format!("            values: {},\n", slice(&page.values)));
-    out.push_str(&format!("            whens: {},\n", slice(&page.whens)));
+    out.push_str(&format!("            whens: {},\n", slice_with_states(&page.whens)));
     out.push_str(&format!("            handlers: {},\n", slice(&page.handlers)));
     out.push_str(&format!("            theme: {},\n", slice(&page.theme)));
     out.push_str(&format!("            kind_defaults: {},\n", slice(&page.kind_defaults)));
@@ -1222,8 +1232,8 @@ pub fn emit_rust_with(page: &Page, module: &str, code: &WidgetCode<'_>) -> Resul
     out.push_str(&format!("            popups: {},\n", slice(&page.popups)));
     out.push_str(&format!("            has_backdrop: {},\n", page.has_backdrop));
     out.push_str(&format!("            behaviors: {},\n", slice(&page.behaviors)));
-    out.push_str(&format!("            transitions: {},\n", slice(&page.transitions)));
-    out.push_str(&format!("            prop_transitions: {},\n", slice(&page.prop_transitions)));
+    out.push_str(&format!("            transitions: {},\n", slice_with_states(&page.transitions)));
+    out.push_str(&format!("            prop_transitions: {},\n", slice_with_states(&page.prop_transitions)));
     out.push_str(&format!("            anims: {},\n", slice(&page.anims)));
     out.push_str(&format!("            anim_heads: {},\n", slice(&page.anim_heads)));
     out.push_str(&format!("            choices: {},\n", slice(&page.choices)));

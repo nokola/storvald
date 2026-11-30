@@ -127,6 +127,10 @@ pub const FOCUSED: u8 = 4;
 pub const FOCUS_WITHIN: u8 = 8;
 pub const SELECTED: u8 = 16;
 pub const DISABLED: u8 = 32;
+/// State of an `AdBanner` box while an ad is loaded in it: the word a
+/// `when ad_loaded` line in the box's block names
+/// (`Runtime::set_ad_loaded`).
+pub const AD_LOADED: &str = "ad_loaded";
 
 /// `base` — no arrangement active.
 pub use crate::page::{ArrangementId, BASE};
@@ -627,6 +631,9 @@ pub struct Runtime {
     pub locale: Option<Arc<Locale>>,
     /// Safe-area insets in epx (left, top, right, bottom) for `padding=safe`.
     pub safe: [f32; 4],
+    /// Whether program shows ads now (`set_shows_ads`). False: every
+    /// `AdBanner` box is gone.
+    pub(crate) shows_ads: bool,
     /// Props written from code (`set_prop`); win over everything.
     pub writes: Vec<(NodeId, Prop)>,
     /// State changes since the last `resolve_animated`: (node or NO_NODE
@@ -905,6 +912,7 @@ impl Runtime {
             is_root_posed_by_host: false,
             locale: None,
             safe: [0.0; 4],
+            shows_ads: false,
             writes: Vec::new(),
             changes: Vec::new(),
             pending_change_dt: 0.0,
@@ -1000,6 +1008,7 @@ impl Runtime {
             scroll,
             locale,
             safe,
+            shows_ads,
             is_root_posed_by_host,
             writes,
             customs,
@@ -1081,6 +1090,7 @@ impl Runtime {
         rt.remake_rows(old_page, new_page, pools)?;
         rt.set_locale(locale.clone());
         rt.safe = *safe;
+        rt.shows_ads = *shows_ads;
         rt.is_root_posed_by_host = *is_root_posed_by_host;
         rt.scroll = scroll.clone();
         rt.states = states.clone();
@@ -2957,6 +2967,30 @@ impl Runtime {
         self.set_prop(node, PropKey::Visibility, Value::VIdent(word));
     }
 
+    /// Says whether program shows ads now. While it does not, every
+    /// `AdBanner` box is gone: no room, nothing of it drawn.
+    ///
+    /// Needed because only the host knows: user bought the ad-free
+    /// version, platform has no ad service, program was built without
+    /// ads. A page run with no such host shows none.
+    pub fn set_shows_ads(&mut self, shows_ads: bool) {
+        if self.shows_ads != shows_ads {
+            self.shows_ads = shows_ads;
+            self.dirty = true;
+        }
+    }
+
+    /// Says whether an ad is loaded in `ad_banner`'s box: its `ad_loaded`
+    /// state, which a `when ad_loaded` line in the box's block reads.
+    ///
+    /// Needed so the file can hide what it shows in the box while no ad
+    /// is there (a plate that says the app is free with ads).
+    pub fn set_ad_loaded(&mut self, page: &Page, ad_banner: impl NodeName, is_loaded: bool) {
+        let node: NodeId = ad_banner.node();
+        debug_assert!(page.nodes[node].kind == Kind::AdBanner, "`set_ad_loaded` takes an AdBanner box");
+        let _ = self.set_custom(page, node, AD_LOADED, is_loaded);
+    }
+
     /// Raises or clears one of a control's declared states (`state a, b`
     /// in its body) — the code seam the addon's control scripts use
     /// (gogo_control_root.declared_states / set_state). `when <name>`
@@ -4409,6 +4443,8 @@ pub struct Resolved {
     /// Per node: the Scroll offset (copied from the Runtime).
     pub scroll: Vec<[f32; 2]>,
     pub safe: [f32; 4],
+    /// Copied from the Runtime (`Runtime::set_shows_ads`).
+    pub(crate) shows_ads: bool,
     /// Per node: the motion channels the draw walk applies.
     pub motion: Vec<Motion>,
     /// Per node: the `seat` socket it sits in (`NO_NODE` = its declared home).
@@ -4474,6 +4510,7 @@ impl Clone for Resolved {
         self.variant = from.variant;
         self.scroll.clone_from(&from.scroll);
         self.safe = from.safe;
+        self.shows_ads = from.shows_ads;
         self.motion.clone_from(&from.motion);
         self.seat.clone_from(&from.seat);
         self.states.clone_from(&from.states);
@@ -4531,6 +4568,7 @@ impl Resolved {
             self.scroll[id.index()] = from.scroll[id.index()];
         }
         self.safe = from.safe;
+        self.shows_ads = from.shows_ads;
         if changes.has_moved_seat {
             self.seat.clone_from(&from.seat);
         }
@@ -4586,6 +4624,7 @@ impl Resolved {
             && self.variant == from.variant
             && self.scroll == from.scroll
             && self.safe == from.safe
+            && self.shows_ads == from.shows_ads
             && self.motion == from.motion
             && self.seat == from.seat
             && self.states == from.states
@@ -4873,6 +4912,10 @@ impl Resolved {
         if page.repeats.iter().any(|r| r.template == node) {
             return true;
         }
+        // An ad's box takes no room while program shows no ads.
+        if !self.shows_ads && page.nodes[node].kind == Kind::AdBanner {
+            return true;
+        }
         // Mid deferred hide (GP19): the `when` or the presence state
         // already says gone but the `on:hide` anim still plays — the node
         // stays until it finishes. Asked BEFORE the presence state, so a
@@ -5139,7 +5182,7 @@ impl Resolved {
 }
 
 fn resolve_ladder(page: &Page, rt: &Runtime) -> Resolved {
-    let mut r = Resolved { anim_owned: vec![0; page.nodes.len()], anim_owned_props: Vec::new(), placement: Vec::with_capacity(page.nodes.len()), overrides: Vec::new(), override_span: Vec::with_capacity(page.nodes.len()), override_tail: 0, tail_newest: Vec::new(), tail_older: Vec::new(), variant: rt.variant, scroll: rt.scroll.clone(), safe: rt.safe, motion: vec![Motion::IDENTITY; page.nodes.len()], seat: vec![NO_NODE; page.nodes.len()], states: rt.states.clone(), raised: rt.raised.clone(), locale: rt.locale.clone(), repeat_rows: rt.pools.iter().map(|p| (p.repeat, p.live.iter().map(|s| p.slots[*s as usize]).collect())).collect(), tree: PlacedTree::default(), hiding: rt.players.iter().filter(|p| !p.stopped).filter_map(|p| match p.finish { Finish::HideWhen(n) => Some(n), _ => None }).collect(), auto: Vec::new(), presence: Vec::new(), knob: Vec::new(), caret: rt.caret, selection: rt.selection, sel_handles: rt.sel_handles };
+    let mut r = Resolved { anim_owned: vec![0; page.nodes.len()], anim_owned_props: Vec::new(), placement: Vec::with_capacity(page.nodes.len()), overrides: Vec::new(), override_span: Vec::with_capacity(page.nodes.len()), override_tail: 0, tail_newest: Vec::new(), tail_older: Vec::new(), variant: rt.variant, scroll: rt.scroll.clone(), safe: rt.safe, shows_ads: rt.shows_ads, motion: vec![Motion::IDENTITY; page.nodes.len()], seat: vec![NO_NODE; page.nodes.len()], states: rt.states.clone(), raised: rt.raised.clone(), locale: rt.locale.clone(), repeat_rows: rt.pools.iter().map(|p| (p.repeat, p.live.iter().map(|s| p.slots[*s as usize]).collect())).collect(), tree: PlacedTree::default(), hiding: rt.players.iter().filter(|p| !p.stopped).filter_map(|p| match p.finish { Finish::HideWhen(n) => Some(n), _ => None }).collect(), auto: Vec::new(), presence: Vec::new(), knob: Vec::new(), caret: rt.caret, selection: rt.selection, sel_handles: rt.sel_handles };
     for i in 0..page.nodes.len() {
         let id = NodeId::from_index(i);
         let span_start: u32 = r.overrides.len() as u32;
@@ -5882,6 +5925,7 @@ fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
         crate::layout::follow_table(&mut r.scroll, &rt.scroll, &mut rt.resolve_changes.scrolled);
     }
     r.safe = rt.safe;
+    r.shows_ads = rt.shows_ads;
     if full || r.states.len() != rt.states.len() {
         r.states.clone_from(&rt.states);
     } else {

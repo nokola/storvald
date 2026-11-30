@@ -229,6 +229,7 @@ pub const REGISTRY: &[(&str, &str)] = &[
     ("G7019", "a Popup that is the file's root — a Popup is written inside the node it opens beside"),
     ("G7020", "a Popup with no `side=`, or a `side=` or `align=` that names none — `side=top|bottom|left|right`, `align=start|center|end`"),
     ("G7021", "a `page` block or a `backdrop` line out of shape — `page { backdrop  View root { … } }`: `backdrop` first, then the one root"),
+    ("G7022", "an AdBanner with a height written — the ad service says how tall its banner is for the box's width"),
     ("G8001", "a translation key carries different English"),
     ("G8002", "displayed text with no translation key (`CompileOptions::require_keys`)"),
     ("G8003", "`allow` takes one word: `allow untranslated`"),

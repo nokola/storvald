@@ -1,0 +1,11 @@
+// Fullscreen page with no ad: it slides in over the home page, and the
+// banner is hidden from its first frame.
+uses "look.gogo"
+uses "sliding_page.gogo"
+
+View morePage .SlidingPage background=$back {
+    Column halign=left, valign=top, padding=16, spacing=8 {
+        Label title text="More", font_size=24, font_color=$ink
+        Button done .Plain text="Done"
+    }
+}

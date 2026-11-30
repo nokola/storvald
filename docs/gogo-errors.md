@@ -2103,6 +2103,30 @@ page {
 }
 ```
 
+## G7022 — an AdBanner with a height written
+
+An `AdBanner` is the box an ad banner sits on. Its height is the ad's:
+the ad service says how tall a banner is for the box's width, and the
+box takes that. So `height=`, `min_height=`, `max_height=` and a size
+pair have nothing to say on it, on its line or through a style.
+
+Wrong:
+
+```kdl error=G7022
+View home {
+    AdBanner adRow width=fill, height=50
+}
+```
+
+Fix: write the width alone. `width=fill` or a number asks for a banner
+that wide; with no width the box is the standard banner.
+
+```kdl
+View home {
+    AdBanner adRow width=fill
+}
+```
+
 ## G8001 — a translation key carries different English
 
 One key, one English string, across the whole build — the message

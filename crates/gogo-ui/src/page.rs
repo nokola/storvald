@@ -445,6 +445,11 @@ pub enum Kind {
     /// `Surface`: a box the program's code draws. `draw=` says how
     /// (`SurfaceDraw`). A leaf with no size of its own.
     Surface,
+    /// `AdBanner`: the box an ad banner sits on. Host says its size
+    /// (`TextMeasure::ad_banner_size`) and whether program shows ads
+    /// (`Runtime::set_shows_ads`); with none it takes no room. What the
+    /// file writes inside shows while no ad is loaded (`AD_LOADED`).
+    AdBanner,
     /// `Popup`: what a control opens beside itself, a menu or a strip
     /// of choices. Written inside the node it belongs to; drawn above
     /// the whole page, sized by what it holds, placed against that
@@ -671,6 +676,7 @@ pub const KIND_WORDS: &[(&str, Kind)] = &[
     ("Gradient", Kind::Gradient),
     ("Surface", Kind::Surface),
     ("Popup", Kind::Popup),
+    ("AdBanner", Kind::AdBanner),
     ("Slider", Kind::Slider),
     ("Input", Kind::Input),
     ("Check", Kind::Check),
@@ -706,7 +712,7 @@ impl Kind {
 
     /// Children place freely (halign/valign + margins).
     pub fn is_free(self) -> bool {
-        matches!(self, Kind::View | Kind::Layers | Kind::Panel | Kind::Button | Kind::ListItem | Kind::Slot | Kind::Seat | Kind::Empty | Kind::Popup)
+        matches!(self, Kind::View | Kind::Layers | Kind::Panel | Kind::Button | Kind::ListItem | Kind::Slot | Kind::Seat | Kind::Empty | Kind::Popup | Kind::AdBanner)
     }
 
     /// A press surface: `held` / `activate` live here.
@@ -1363,6 +1369,9 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         // A Popup has no look of its own: what it holds has. Its size
         // words cap or fix the box its content sits in.
         Kind::Popup => &[BOX, &[PropKey::Side, PropKey::Align]],
+        // A plate behind the ad, and padding around it. `height=` is
+        // refused where the line is read: the ad says it.
+        Kind::AdBanner => SHARED,
         // Structure words: their line takes clauses or one size word, no
         // properties (`gap 8`, `repeat … as $item`, `skip`, `empty { }`).
         Kind::Repeat | Kind::Gap | Kind::Skip | Kind::Empty => &[],
