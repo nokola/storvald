@@ -1,0 +1,10 @@
+// Overlay page: a dialog. It shows the page that opened it (the pen
+// page, and the board under that one).
+uses "look.gogo"
+
+View helpPage background=black/0.6 {
+    Column box halign=center, valign=center, spacing=12, padding=16, background=$back, corner_radius=8 {
+        Label title text="Draw on the board with the pen", font_color=$ink
+        Button ok .Plain text="OK", halign=center
+    }
+}

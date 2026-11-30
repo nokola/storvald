@@ -1,0 +1,45 @@
+//! A board behind the pages, on TurboDot: one backdrop page, which a page
+//! says it is drawn on with `backdrop` in its own file.
+//!
+//! - `board_page`: the backdrop page. It is outside the back stack. The
+//!   program draws it once, still, under a page whose file says
+//!   `backdrop`.
+//! - `home_page`: first page, on the board (`page { backdrop  View … }`).
+//! - `tools_page`: fullscreen list. It covers the board.
+//! - `pen_page`: opened from the list, on the board again. The list is
+//!   not drawn under it, and comes back when it leaves.
+//! - `help_page`: overlay page. It shows the page that opened it.
+//!
+//! The back stack is only what the user walks: home, tools, pen.
+//!
+//! Run it with `cargo run -p turbodot-example-backdrop`.
+
+mod board_page;
+mod help_page;
+mod home_page;
+mod pen_page;
+mod tools_page;
+
+#[cfg(test)]
+mod tests;
+
+turbodot::built_pages!();
+
+use home_page::HomePage;
+use turbodot::{Program, WindowOptions};
+
+/// Program-wide state. A page reaches it as `host.app`.
+#[derive(Default)]
+pub struct AppState {
+    /// Count of presses of the board's own button.
+    pub mark_presses: u32,
+}
+
+/// Opens window on the home page, stays until window is closed. Debug
+/// build: the pages follow their `.gogo` files.
+///
+/// Returns why page or window could not show.
+fn main() -> Result<(), String> {
+    let program: Program<AppState> = Program::following_page_files(&ui::BUILT, AppState::default(), HomePage)?;
+    turbodot::start(WindowOptions { title: "Backdrop", width: 640.0, height: 400.0 }, program)
+}

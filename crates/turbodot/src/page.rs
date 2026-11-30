@@ -29,6 +29,10 @@ pub enum Back {
 pub enum PageKind {
     /// Page covers whole screen. Once it is in place, pages under it
     /// are not drawn.
+    ///
+    /// A fullscreen page whose file says `backdrop` is drawn on the
+    /// program's backdrop page (`Nav::set_backdrop`): pages under it
+    /// are not drawn from its first frame, backdrop page is.
     Fullscreen,
     /// Page lets page under it show: a dialog, a translucent sheet. Pages
     /// under it stay drawn.
@@ -953,6 +957,8 @@ pub(crate) enum Request<A> {
     Preload(Box<dyn PageObject<A>>),
     /// Page to add as a layer above every page.
     Layer(Box<dyn PageObject<A>>),
+    /// Page to make the program's backdrop page.
+    Backdrop(Box<dyn PageObject<A>>),
     /// Page to place inside node `node` of page `parent`.
     Place { parent: PageId, node: NodeId, page: Box<dyn PageObject<A>> },
     /// Page for page `keeper` to keep off screen, `width` x `height` epx.
@@ -1014,6 +1020,22 @@ impl<A: 'static> Nav<A> {
     /// Another page reaches it with `tell`.
     pub fn add_layer<P: IntoPage<A, Kind>, Kind>(&mut self, page: P) {
         self.requests.push(Request::Layer(page.into_page_object().0));
+    }
+
+    /// Makes `page` the program's backdrop page: what is behind every
+    /// page (a painting, a game's world). It is outside the back stack,
+    /// and lives as long as the program.
+    ///
+    /// A page whose file says `backdrop` (`page { backdrop  View root
+    /// { … } }`) is drawn on it: program draws backdrop page once,
+    /// still, at the bottom, and no page between the two. Backdrop page
+    /// is not drawn while no drawn page says `backdrop`. A touch that
+    /// such a page's nodes do not take goes to backdrop page.
+    ///
+    /// Back is not asked of it. Another page reaches it with `tell`. A
+    /// second call frees the backdrop page before and takes `page`.
+    pub fn set_backdrop<P: IntoPage<A, Kind>, Kind>(&mut self, page: P) {
+        self.requests.push(Request::Backdrop(page.into_page_object().0));
     }
 
     /// Places `page` inside `node` of the page that asks. `page` is laid

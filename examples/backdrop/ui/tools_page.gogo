@@ -1,0 +1,11 @@
+// Fullscreen list of tools. No `backdrop` line: once it is in place it
+// covers the board, and the board is not drawn.
+uses "look.gogo"
+uses "sliding_page.gogo"
+
+View toolsPage .SlidingPage background=$back {
+    Column halign=left, valign=top, padding=16, spacing=8 {
+        Label title text="Tools", font_size=24, font_color=$ink
+        Button pen .Plain text="Pen"
+    }
+}

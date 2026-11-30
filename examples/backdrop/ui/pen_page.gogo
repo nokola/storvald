@@ -1,0 +1,16 @@
+// Opened from the list of tools, drawn on the board again. From its
+// first frame the list under it is not drawn: the page lies straight on
+// the board. Only the View slides; the board stays still. When the page
+// leaves, the list comes back.
+uses "look.gogo"
+uses "sliding_page.gogo"
+
+page {
+    backdrop
+    View penPage .SlidingPage {
+        Row halign=center, valign=bottom, padding=16, spacing=8 {
+            Button help .Plain text="Help"
+            Button done .Plain text="Done"
+        }
+    }
+}

@@ -2071,6 +2071,38 @@ View page {
 }
 ```
 
+## G7021 — a `page` block or a `backdrop` line out of shape
+
+A `page` block says what a page is made of, bottom first: `backdrop`,
+then the page's one root. `backdrop` says the page is drawn on the host
+program's backdrop page (a painting, a game's world). It is one word on
+a line of its own, the first line of the block, written once. It is
+outside the root on purpose: a root that slides does not move the
+backdrop, and a line inside the root would read as if it did.
+
+`page` takes no name and no properties, and a file has one `page` block.
+A file with a bare root needs no block.
+
+Wrong:
+
+```kdl error=G7021
+View tools {
+    backdrop
+    Button pen text="Pen"
+}
+```
+
+Fix: put the root in a `page` block, with `backdrop` above it.
+
+```kdl
+page {
+    backdrop
+    View tools {
+        Button pen text="Pen"
+    }
+}
+```
+
 ## G8001 — a translation key carries different English
 
 One key, one English string, across the whole build — the message

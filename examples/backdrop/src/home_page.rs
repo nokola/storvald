@@ -1,0 +1,28 @@
+//! First page, drawn on the board. Picture: `ui/home_page.gogo`.
+
+use turbodot::prelude::*;
+
+use crate::AppState;
+use crate::board_page::BoardPage;
+use crate::tools_page::ToolsPage;
+use crate::ui::home_page::{Handler, PAGE};
+
+#[derive(Default)]
+pub struct HomePage;
+
+impl Page<AppState> for HomePage {
+    const PAGE: &'static BuiltPage = &PAGE;
+    type Handler = Handler;
+
+    /// Says which page the backdrop is, once: the first page is made
+    /// before any page that says `backdrop` is drawn.
+    fn loaded(&mut self, host: &mut Host<AppState>) {
+        host.nav.set_backdrop(BoardPage);
+    }
+
+    fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
+        match event.handler {
+            Handler::Tools => host.nav.go(ToolsPage),
+        }
+    }
+}

@@ -170,7 +170,7 @@ fn as_file(example: &str) -> String {
     }
     if nodes.len() == 1 {
         let root: &str = first_word(nodes[0]);
-        if root == "View" || root == "Panel" || declared_controls.contains(&root) {
+        if root == "View" || root == "Panel" || root == "page" || declared_controls.contains(&root) {
             return example.to_string();
         }
     }

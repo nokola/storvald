@@ -155,6 +155,9 @@ pub struct Program<A = ()> {
     arrived: Option<PageId>,
     /// Layers above every page, in the order added (`Nav::add_layer`).
     layers: Vec<PageId>,
+    /// Backdrop page (`Nav::set_backdrop`): drawn at the bottom while a
+    /// drawn page's file says `backdrop`. Not on the back stack.
+    backdrop: Option<PageId>,
     /// By page's id in `stack`: page it is placed in and that page's
     /// node (`Nav::place`). `None`: page of the back stack, or cached.
     /// For page kept off screen: its keeping page and `NO_NODE`, so
@@ -254,6 +257,7 @@ impl<A: 'static> Program<A> {
             code_pictures_to_release: Vec::new(),
             arrived: None,
             layers: Vec::new(),
+            backdrop: None,
             placed_in: Vec::new(),
             placed_order: Vec::new(),
             #[cfg(feature = "gpu")]
@@ -358,6 +362,28 @@ impl<A: 'static> Program<A> {
         self.layers.iter().copied().find(|id| self.page_type(*id) == Some(TypeId::of::<P>()))
     }
 
+    /// Makes `page` the program's backdrop page, as `Nav::set_backdrop`
+    /// from a page does.
+    pub fn set_backdrop<P: IntoPage<A, Kind>, Kind>(&mut self, page: P) {
+        self.set_backdrop_object(page.into_page_object().0);
+        self.carry_out_requests();
+    }
+
+    /// Backdrop page when its struct is a `P`: its nodes, texts,
+    /// rectangles.
+    pub fn backdrop_ui<P: 'static>(&self) -> Option<&PageUi> {
+        self.backdrop_of::<P>().map(|id| self.stack.get(id))
+    }
+
+    /// Struct of the backdrop page when it is a `P`.
+    pub fn backdrop<P: 'static>(&self) -> Option<&P> {
+        self.objects[self.backdrop_of::<P>()?.index()].as_ref()?.page().downcast_ref::<P>()
+    }
+
+    fn backdrop_of<P: 'static>(&self) -> Option<PageId> {
+        self.backdrop.filter(|id| self.page_type(*id) == Some(TypeId::of::<P>()))
+    }
+
     /// Page placed in `node` of page on screen (`Nav::place`): its
     /// nodes, texts, rectangles. `None`: nothing is placed there.
     pub fn placed_ui(&self, node: impl NodeName) -> Option<&PageUi> {
@@ -410,9 +436,9 @@ impl<A: 'static> Program<A> {
 
     /// Count of pages drawn: page on screen, plus a page on its way out
     /// or the page under one on its way. Page placed in another counts
-    /// with it, not on its own. Layers do not count.
+    /// with it, not on its own. Layers and backdrop page do not count.
     pub fn drawn_page_count(&self) -> usize {
-        self.stack.order.iter().filter(|id| self.placed_in[id.index()].is_none() && !self.layers.contains(id)).count()
+        self.stack.order.iter().filter(|id| self.placed_in[id.index()].is_none() && !self.layers.contains(id) && self.backdrop != Some(**id)).count()
     }
 
     /// True while a page is on its way in or out: its root plays its
@@ -430,8 +456,13 @@ impl<A: 'static> Program<A> {
     ///
     /// First page counts by its `KIND` like any page: see-through
     /// first page says `PageKind::Overlay`.
+    ///
+    /// False too while a page drawn on the backdrop (its file says
+    /// `backdrop`) is above that fullscreen page: backdrop shows, and
+    /// so does what a host draws under the program.
     pub fn covers_screen(&self) -> bool {
-        self.back_stack.iter().any(|id| self.page_covers_screen(*id))
+        let topmost_covering: Option<usize> = self.topmost_covering();
+        topmost_covering.is_some() && topmost_covering > self.topmost_on_backdrop()
     }
 
     /// Frees every cached page. Next open makes it again.
@@ -1082,6 +1113,18 @@ impl<A: 'static> Program<A> {
         is_moving
     }
 
+    /// Makes `page` the backdrop page, in place of one set before.
+    fn set_backdrop_object(&mut self, page: Box<dyn PageObject<A>>) {
+        if let Some(before) = self.backdrop.take() {
+            self.order_remove_with_placed(before);
+            self.free(before);
+        }
+        let id: PageId = self.make(page, true);
+        self.backdrop = Some(id);
+        self.order_drawn_pages();
+        self.call(id, |page, host| page.show(host));
+    }
+
     /// Makes `page` a layer above every page.
     fn add_layer_object(&mut self, page: Box<dyn PageObject<A>>) {
         let id: PageId = self.make(page, true);
@@ -1634,6 +1677,7 @@ impl<A: 'static> Program<A> {
                     }
                     Request::Preload(page) => self.preload(page),
                     Request::Layer(page) => self.add_layer_object(page),
+                    Request::Backdrop(page) => self.set_backdrop_object(page),
                     Request::Place { parent, node, page } => self.place(parent, node, page),
                     Request::KeepOffScreen { keeper, handle, page, width, height } => self.keep_off_screen(keeper, handle, page, width, height),
                     Request::Tell { page_type, call } => {
@@ -1678,7 +1722,9 @@ impl<A: 'static> Program<A> {
         if is_shown_now {
             page_ui.runtime.play_entrances(&page_ui.page);
         }
-        page_ui.is_modal = page.takes_every_touch();
+        // Page drawn on the backdrop keeps no touch beside its nodes:
+        // that touch is backdrop page's (a stroke on a painting).
+        page_ui.is_modal = page.takes_every_touch() && !page_ui.page.has_backdrop;
         // Screen's facts and language, before page's `loaded`: what
         // page's code writes there is in that language.
         self.platform.apply(&page_ui.page, &mut page_ui.runtime);
@@ -1933,21 +1979,61 @@ impl<A: 'static> Program<A> {
     /// True when page `id` hides everything under it: fullscreen page, in
     /// place. A page still on its way is moved or see-through, so what
     /// is under it shows.
+    ///
+    /// A page drawn on the backdrop counts too: it hides the pages under
+    /// it, and `topmost_on_backdrop` says the backdrop page still shows.
     fn page_covers_screen(&self, id: PageId) -> bool {
         let is_fullscreen: bool = self.objects[id.index()].as_ref().is_some_and(|object| object.kind() == PageKind::Fullscreen);
         is_fullscreen && !self.on_their_way.iter().any(|moving| moving.page == id)
     }
 
-    /// Puts into draw order what shows: back stack pages from topmost
-    /// covering page up, then pages on their way out.
+    /// True when page's file says `backdrop`.
+    fn is_on_backdrop(&self, id: PageId) -> bool {
+        self.stack.get(id).page.has_backdrop
+    }
+
+    /// Place on back stack of topmost page that covers the screen.
+    fn topmost_covering(&self) -> Option<usize> {
+        (0..self.back_stack.len()).rev().find(|i| self.page_covers_screen(self.back_stack[*i]))
+    }
+
+    /// Place on back stack of topmost page drawn on the backdrop, in
+    /// place or on its way in.
     ///
-    /// Needed so a page under a fullscreen page costs no drawing, and a
-    /// page under an overlay keeps showing.
+    /// Needed because such a page is drawn straight on backdrop page:
+    /// pages under it would lie between the two, so from its first
+    /// frame they are not drawn.
+    fn topmost_on_backdrop(&self) -> Option<usize> {
+        (0..self.back_stack.len()).rev().find(|i| self.is_on_backdrop(self.back_stack[*i]))
+    }
+
+    /// Puts into draw order what shows: backdrop page while a drawn page
+    /// is on it, back stack pages from topmost covering page or topmost
+    /// page on the backdrop up, then pages on their way out, then
+    /// layers.
+    ///
+    /// Needed so a page under a fullscreen page costs no drawing, a
+    /// page under an overlay keeps showing, and backdrop page is drawn
+    /// once, under everything, only while a page shows it.
     fn order_drawn_pages(&mut self) {
         // A page that comes into draw order may have been laid out while
         // it was not drawn: next frame looks for its `after_layout`.
         self.assets.note_layout_ran();
-        let lowest_drawn: usize = (0..self.back_stack.len()).rev().find(|i| self.page_covers_screen(self.back_stack[*i])).unwrap_or(0);
+        let topmost_covering: Option<usize> = self.topmost_covering();
+        let topmost_on_backdrop: Option<usize> = self.topmost_on_backdrop();
+        let lowest_drawn: usize = topmost_covering.max(topmost_on_backdrop).unwrap_or(0);
+        if let Some(backdrop) = self.backdrop {
+            // A page on the backdrop that leaves keeps it drawn until
+            // it is off screen: page that comes back shows over it.
+            let is_page_on_backdrop_leaving: bool = self.on_their_way.iter().any(|moving| moving.way == Way::Leaves && self.is_on_backdrop(moving.page));
+            let is_backdrop_covered: bool = topmost_covering > topmost_on_backdrop;
+            if !is_backdrop_covered && (topmost_on_backdrop.is_some() || is_page_on_backdrop_leaving) {
+                // First of this pass: every page ordered after it lands above.
+                self.order_top_with_placed(backdrop);
+            } else {
+                self.order_remove_with_placed(backdrop);
+            }
+        }
         for i in 0..self.back_stack.len() {
             let id: PageId = self.back_stack[i];
             if i < lowest_drawn {
@@ -1977,11 +2063,15 @@ impl<A: 'static> Program<A> {
     ///
     /// WARNING: panics for fullscreen page whose root does not cover the
     /// window, unless a `Surface` of the page covers it: the program's
-    /// code draws there, and gogo cannot see what. First page is not
-    /// checked: nothing is under it.
+    /// code draws there, and gogo cannot see what. First page's `KIND`
+    /// is not checked: nothing is under it.
+    ///
+    /// WARNING: panics too for page whose file says `backdrop` while
+    /// the program has no backdrop page (nothing would be drawn under
+    /// it), and for such a page that says `PageKind::Overlay`.
     #[cfg(debug_assertions)]
     fn check_page_kinds(&mut self) {
-        for i in 1..self.back_stack.len() {
+        for i in 0..self.back_stack.len() {
             let id: PageId = self.back_stack[i];
             let page: &PageUi = self.stack.get(id);
             let is_still: bool = page.kept.is_laid_out() && page.pose.is_none() && !page.runtime.is_moving();
@@ -1993,6 +2083,21 @@ impl<A: 'static> Program<A> {
             let has_surface_over_window: bool = page.has_surface_over_viewport();
             let root = &page.page.nodes[0];
             let name: &str = if root.name == gogo_ui::NO_STR { "(no name)" } else { page.page.str(root.name) };
+            let is_on_backdrop: bool = page.page.has_backdrop;
+            if is_on_backdrop && self.backdrop.is_none() {
+                panic!("page `{name}` says `backdrop` in its file, but the program has no backdrop page: nothing is drawn under it. Call `host.nav.set_backdrop(..)` in the first page's `loaded`, or `Program::set_backdrop(..)` before the first frame");
+            }
+            if is_on_backdrop && kind == PageKind::Overlay {
+                panic!("page `{name}` says `backdrop` in its file and `PageKind::Overlay` in its code: an overlay shows the page under it, a page on the backdrop shows the backdrop page and no page between. Take `const KIND` out of the page");
+            }
+            if is_on_backdrop && page.covers_viewport() {
+                eprintln!("page `{name}` says `backdrop` in its file, but its root covers the window with an opaque background: the backdrop page is drawn and never seen. Take the `backdrop` line out of the file");
+            }
+            // What is under first page, and under page on the backdrop,
+            // is no page of the back stack: nothing to compare.
+            if i == 0 || is_on_backdrop {
+                continue;
+            }
             match (kind, page.covers_viewport()) {
                 (PageKind::Fullscreen, false) if !has_surface_over_window => panic!("page `{name}` is `PageKind::Fullscreen`, but its root does not cover the window with an opaque `background=`: the page under it is not drawn, so a hole shows. Give the root an opaque background, or write `const KIND: PageKind = PageKind::Overlay;` in the page. A page whose own code draws all of it has a `Surface` that covers the window"),
                 (PageKind::Overlay, true) => eprintln!("page `{name}` is `PageKind::Overlay`, but its root covers the window with an opaque background: the page under it is drawn and never seen. Take `const KIND` out of the page"),

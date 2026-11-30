@@ -857,7 +857,7 @@ fn app_pages_resolve_the_same_with_the_mask_on_and_off() {
     };
     let mut paths: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().is_some_and(|x| x == "gogo")).collect();
     paths.sort();
-    let is_page = |source: &str| source.lines().any(|l| l.starts_with("View ") || l.starts_with("View{") || l == "View" || l.starts_with("Panel ") || l.starts_with("Panel{") || l == "Panel");
+    let is_page = |source: &str| source.lines().any(|l| ["View", "Panel", "page"].iter().any(|word| l == *word || l.strip_prefix(word).is_some_and(|rest| rest.starts_with(' ') || rest.starts_with('{'))));
     // `res://` read from the host's root, as `build_pages` does: an
     // `atlas … cell=` needs its picture's size (the stickers page).
     let res_root: PathBuf = res_root(&dir);

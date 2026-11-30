@@ -15,7 +15,7 @@ use crate::lexer::{Tok, Token, lex};
 /// lists below are parts of it (`the_parsers_words_are_keywords`).
 pub(crate) const KEYWORDS: &[&str] = &[
     // Lines that are not nodes.
-    "when", "transition", "anim", "repeat", "uses", "widget", "control", "style", "theme", "atlas", "slice", "arrangement", "allow", "layout", "choice", "empty", "key",
+    "when", "transition", "anim", "repeat", "uses", "widget", "control", "style", "theme", "atlas", "slice", "arrangement", "allow", "layout", "choice", "empty", "key", "page", "backdrop",
     // Lines of a widget body.
     "slot", "seat", "gap", "row", "skip", "script", "behavior", "keys", "signal", "state", "state_builtin", "code",
     // Clause and step words.

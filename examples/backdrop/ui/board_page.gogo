@@ -1,0 +1,12 @@
+// The board: the program's backdrop page (`main.rs` says so with
+// `Nav::set_backdrop`). It is behind every page whose file says
+// `backdrop`, drawn once, and it never slides with a page.
+//
+// A touch that such a page's nodes do not take comes here: `mark` counts
+// its presses.
+uses "look.gogo"
+
+View boardPage background=$board {
+    Button mark text="Mark", background=$mark, font_color=$back, padding=10, corner_radius=6,
+        halign=center, valign=center
+}

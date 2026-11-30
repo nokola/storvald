@@ -2210,6 +2210,8 @@ pub struct StaticPage {
     pub key_claims: &'static [(NodeId, u8)],
     /// Every `Popup` of the file, in the file's order.
     pub popups: &'static [NodeId],
+    /// See `Page::has_backdrop`.
+    pub has_backdrop: bool,
     pub drivers: &'static [AutoDriver],
     /// See `Behavior` (GP52/GP53).
     pub behaviors: &'static [Behavior],
@@ -2280,6 +2282,12 @@ pub struct Page {
     /// where a frame seats them (`crate::popup`), and no walk of its
     /// nodes.
     pub popups: Vec<NodeId>,
+    /// True when file says `backdrop` in its `page` block: page is drawn
+    /// on the program's backdrop page (a painting, a game's world).
+    ///
+    /// Needed by the host program: it draws the backdrop under this
+    /// page and no page between. gogo itself draws nothing for it.
+    pub has_backdrop: bool,
     pub drivers: Vec<AutoDriver>,
     /// See `Behavior` (GP52/GP53).
     pub behaviors: Vec<Behavior>,
@@ -2407,6 +2415,7 @@ impl Page {
             custom_states: s.custom_states.to_vec(),
             key_claims: s.key_claims.to_vec(),
             popups: s.popups.to_vec(),
+            has_backdrop: s.has_backdrop,
             drivers: s.drivers.to_vec(),
             behaviors: s.behaviors.to_vec(),
             value_follows: s.value_follows.to_vec(),

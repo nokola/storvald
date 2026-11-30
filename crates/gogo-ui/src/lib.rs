@@ -101,8 +101,10 @@ fn used_files(dir: &Path) -> Vec<PathBuf> {
     used
 }
 
+/// True when a file is a page: a root (`View`, `Panel`) or a `page` block
+/// starts one of its lines.
 fn is_page(source: &str) -> bool {
-    source.lines().any(|l| l.starts_with("View ") || l.starts_with("View{") || l == "View" || l.starts_with("Panel ") || l.starts_with("Panel{") || l == "Panel")
+    source.lines().any(|l| ["View", "Panel", "page"].iter().any(|word| l == *word || l.strip_prefix(word).is_some_and(|rest| rest.starts_with(' ') || rest.starts_with('{'))))
 }
 
 /// What `build_pages` needs from the host beyond the folders.

@@ -256,6 +256,13 @@ pub enum ShapeChange {
     /// built with, and the routing that hands a widget's code its signals
     /// was written at build: the line would do nothing.
     Handler { what: String },
+    /// The file gained or lost its `backdrop` line (`has_now`: it has
+    /// one now).
+    ///
+    /// Needed because the host program orders its pages by that line
+    /// when a page opens or leaves: the page on screen would keep the
+    /// order it was opened with.
+    Backdrop { has_now: bool },
 }
 
 impl std::fmt::Display for ShapeChange {
@@ -271,6 +278,8 @@ impl std::fmt::Display for ShapeChange {
             ShapeChange::Row { repeat } => write!(f, "the row of repeat `{repeat}` holds other nodes than the rows on screen: a changed node list needs a rebuild"),
             ShapeChange::RowKey { repeat } => write!(f, "repeat `{repeat}` keys its rows another way than the rows on screen: a changed `by` needs a rebuild"),
             ShapeChange::Handler { what } => write!(f, "{what}: the program's code matches the handlers it was built with, so this needs a rebuild"),
+            ShapeChange::Backdrop { has_now: true } => write!(f, "the file gained a `backdrop` line: the program orders its pages by it when a page opens, so this needs a rebuild"),
+            ShapeChange::Backdrop { has_now: false } => write!(f, "the file lost its `backdrop` line: the program orders its pages by it when a page opens, so this needs a rebuild"),
         }
     }
 }
@@ -319,6 +328,9 @@ pub(crate) fn first_changed_node(old: &Page, new: &Page, from: usize, to: usize)
 ///
 /// Returns `Err` naming the first node that differs.
 pub fn same_shape(old: &Page, new: &Page) -> Result<(), ShapeChange> {
+    if old.has_backdrop != new.has_backdrop {
+        return Err(ShapeChange::Backdrop { has_now: new.has_backdrop });
+    }
     let (old_count, new_count) = (old.file_node_count(), new.file_node_count());
     if old_count != new_count {
         return Err(ShapeChange::Count { old: old_count, new: new_count });

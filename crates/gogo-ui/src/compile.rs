@@ -1995,6 +1995,8 @@ impl<'a> Compiler<'a> {
     /// `is_main`: the file whose root becomes the page (a `uses` file only
     /// contributes directives).
     fn document(&mut self, doc: &Document, is_main: bool) {
+        let without_page_block: Option<Document> = self.page_block_taken_out(doc, is_main);
+        let doc: &Document = without_page_block.as_ref().unwrap_or(doc);
         collect_posed_sizes(&doc.items, None, &mut self.posed_sizes);
         // Pass 0: arrangements, so a `transition a -> b` may sit above its
         // `arrangement` lines (files written that way exist). The file's
@@ -2110,6 +2112,64 @@ impl<'a> Compiler<'a> {
                 self.flatten(tmp);
             }
         }
+    }
+
+    /// Reads a file's `page { backdrop  View root { … } }` block: notes
+    /// `backdrop` (`Page::has_backdrop`) and puts block's root where
+    /// the block stood.
+    ///
+    /// Needed so every later pass meets the root as it meets a bare one:
+    /// a file with a bare root means `page { root }`.
+    ///
+    /// Returns the file without its block, or None for a file with
+    /// neither `page` nor a stray `backdrop` at its top (nothing copied).
+    fn page_block_taken_out(&mut self, doc: &Document, is_main: bool) -> Option<Document> {
+        let is_page_word = |item: &AstItem| matches!(item, AstItem::Node(n) if n.type_word == "page" || n.type_word == "backdrop");
+        if !doc.items.iter().any(is_page_word) {
+            return None;
+        }
+        let mut items: Vec<AstItem> = Vec::with_capacity(doc.items.len());
+        let mut has_page_block: bool = false;
+        for item in &doc.items {
+            let AstItem::Node(n) = item else {
+                items.push(item.clone());
+                continue;
+            };
+            match n.type_word.as_str() {
+                "backdrop" => self.error("G7021", n.line, "`backdrop` is the first line inside a `page` block — write `page { backdrop  View root { … } }`"),
+                "page" if has_page_block => self.error("G7021", n.line, "a file has one `page` block"),
+                "page" => {
+                    has_page_block = true;
+                    if n.name.is_some() || !n.args.is_empty() || !n.props.is_empty() || !n.styles.is_empty() || !n.flags.is_empty() || !n.params.is_empty() {
+                        self.error("G7021", n.line, "`page` takes no name and no properties — write `page { … }` and put them on the root inside it");
+                    }
+                    let mut has_root: bool = false;
+                    for (place, child) in n.children.iter().enumerate() {
+                        match child {
+                            AstItem::Node(c) if c.type_word == "backdrop" => {
+                                if c.name.is_some() || !c.args.is_empty() || !c.props.is_empty() || !c.styles.is_empty() || !c.flags.is_empty() || !c.children.is_empty() {
+                                    self.error("G7021", c.line, "`backdrop` is one word on a line of its own — the program's code says which page the backdrop is");
+                                } else if place != 0 {
+                                    self.error("G7021", c.line, "`backdrop` is the first line of its `page` block, once — the backdrop is drawn under the page's root, so it is written above it");
+                                } else if is_main {
+                                    self.page.has_backdrop = true;
+                                }
+                            }
+                            AstItem::Node(_) => {
+                                has_root = true;
+                                items.push(child.clone());
+                            }
+                            AstItem::Assign { line, .. } => self.error("G7021", *line, "a `page` block holds `backdrop` and the page's root — a `$value` line goes at the top of the file"),
+                        }
+                    }
+                    if !has_root {
+                        self.error("G7021", n.line, "a `page` block holds the page's root — write `page { backdrop  View root { … } }`");
+                    }
+                }
+                _ => items.push(item.clone()),
+            }
+        }
+        Some(Document { items })
     }
 
     fn uses(&mut self, n: &AstNode) {
@@ -5995,6 +6055,10 @@ impl<'a> Compiler<'a> {
             Some(k) => k,
             None if n.type_word == "allow" => {
                 self.error("G8003", n.line, "`allow untranslated` covers a whole file — it goes at the top of the file, not inside a node");
+                Kind::Custom
+            }
+            None if n.type_word == "backdrop" || n.type_word == "page" => {
+                self.error("G7021", n.line, format!("`{}` is not a node — write `page {{ backdrop  View root {{ … }} }}` at the top of the file: `backdrop` first, then the root", n.type_word));
                 Kind::Custom
             }
             None if n.type_word == "atlas" || n.type_word == "slice" => {

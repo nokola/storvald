@@ -1282,6 +1282,12 @@ View settingsSheet {
 - **One position**: `View` inside the tree errors (inner free placement is
   `Layers`, a styled box is `Panel`); a root that is neither `View` nor
   `Panel` errors (G7003, naming both doors).
+- **The `page` block**: `page { backdrop  View root { … } }` says what
+  the page is made of, bottom first. `backdrop` (a keyword, alone on the
+  block's first line) says the page is drawn on the host program's
+  backdrop page; gogo notes it in `Page::has_backdrop` and draws nothing
+  for it. It stays still while the root slides. A bare root means
+  `page { root }`. Out of shape: G7021.
 - NOT hidden by default: `visibility=gone` is state the file declares, never
   an identity default.
 

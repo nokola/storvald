@@ -1220,6 +1220,7 @@ pub fn emit_rust_with(page: &Page, module: &str, code: &WidgetCode<'_>) -> Resul
     out.push_str(&format!("            custom_states: {},\n", slice(&page.custom_states)));
     out.push_str(&format!("            key_claims: {},\n", slice(&page.key_claims)));
     out.push_str(&format!("            popups: {},\n", slice(&page.popups)));
+    out.push_str(&format!("            has_backdrop: {},\n", page.has_backdrop));
     out.push_str(&format!("            behaviors: {},\n", slice(&page.behaviors)));
     out.push_str(&format!("            transitions: {},\n", slice(&page.transitions)));
     out.push_str(&format!("            prop_transitions: {},\n", slice(&page.prop_transitions)));

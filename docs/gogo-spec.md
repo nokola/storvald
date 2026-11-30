@@ -64,6 +64,25 @@ painting) is in REFERENCE.md, "Host API".
   file declares or imports, which `compile` accepts (`build_pages` takes
   only files whose root line starts with `View` or `Panel`). Fragment files meant only for `uses`
   (themes/styles/widgets) have no root and aren't built standalone.
+- **The `page` block** says what a page is made of, bottom first:
+  `page { backdrop  View root { … } }`. `backdrop` is a keyword on a
+  line of its own, the first line of the block: the page is drawn on the
+  host program's backdrop page (a painting, a game's world), which the
+  program's code names. gogo only notes the line (`Page::has_backdrop`)
+  and draws nothing for it: the host program draws its backdrop page
+  under this page, and no page between the two. The line is outside the
+  root, so a root that slides (`on:show=play(…)`) does not move the
+  backdrop. A file with a bare root means `page { root }`. A `page`
+  block or a `backdrop` line out of that shape is a build error (G7021):
+
+  ```kdl
+  page {
+      backdrop
+      View tools {
+          Button pen text="Pen"
+      }
+  }
+  ```
 - `uses "relative/path.gogo"` imports another file's theme values, styles, and widgets.
 - Comments: `//` to end of line. No block comments in v1.
 - Whitespace between tokens: space, tab, CR — and NBSP (U+00A0), so text

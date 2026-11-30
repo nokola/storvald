@@ -1,0 +1,14 @@
+// First page, drawn on the board. The `page` block says what the page is
+// made of, bottom first: the backdrop, then this View. The View has no
+// background, so the board shows around its nodes.
+uses "look.gogo"
+
+page {
+    backdrop
+    View homePage {
+        Column halign=left, valign=top, padding=16, spacing=8 {
+            Label title text="Board", font_size=24, font_color=$ink
+            Button tools .Plain text="Tools"
+        }
+    }
+}

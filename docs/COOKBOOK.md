@@ -1793,6 +1793,48 @@ would lay the children out in a line instead of letting them stack.
 
 ---
 
+## How do I show one painting or world behind several pages (a backdrop)?
+
+Make it a page of its own, the **backdrop page**, and tell TurboDot once
+(`host.nav.set_backdrop(BoardPage)` in the first page's `loaded`). It is
+outside the back stack and lives as long as the program.
+
+A page that shows it says so in its own file, in a `page` block:
+`backdrop` first, then the page's root.
+
+```kdl
+page {
+    backdrop
+    View penPage {
+        Row halign=center, valign=bottom, padding=16, spacing=8 {
+            Button help text="Help"
+            Button done text="Done"
+        }
+    }
+}
+```
+
+What TurboDot does with that line:
+
+- It draws the backdrop page once, at the bottom, and never moves or
+  fades it: a root that slides in moves only itself.
+- The page is drawn straight on the backdrop. Pages under it on the back
+  stack are not drawn from its first frame, and the page under it comes
+  back (its `on:uncover`) when it leaves. So a menu can open a page on
+  the backdrop: the menu is hidden, the backdrop shows, and Back returns
+  to the menu.
+- While no drawn page says `backdrop`, the backdrop page is not drawn.
+- A touch that the page's nodes do not take goes to the backdrop page (a
+  stroke on the painting, a drag in the world).
+
+A page on the backdrop writes no `const KIND`: it is a fullscreen page.
+A dialog over it stays `PageKind::Overlay` and shows the page that
+opened it. Another page reaches the backdrop page with `tell`.
+
+`examples/backdrop` in the repository is a whole program in this shape:
+a board, a home page on it, a list that covers it, a page opened from
+the list that is on the board again, and a dialog.
+
 ## How do I build a full-screen dialog?
 
 Root children place freely (`View` is the root keyword — no wrapper, ever),

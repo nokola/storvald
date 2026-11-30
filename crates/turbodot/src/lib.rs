@@ -38,6 +38,11 @@
 //!   `host.fonts` (add a font no page's file names: one the user picks).
 //!   A page that lets the page under it show, such as a dialog, says
 //!   `const KIND: PageKind = PageKind::Overlay;`.
+//! - One page behind several others (a painting, a game's world) is the
+//!   backdrop page: `host.nav.set_backdrop(..)` says which. A page drawn
+//!   on it says `backdrop` in its file (`page { backdrop  View root
+//!   { … } }`). The engine draws the backdrop page once, still, under
+//!   that page and no page between. `examples/backdrop` shows it.
 //! - A page with a part its own code draws (a painting, a game's world)
 //!   has a `Surface` there in its file. `Surface draw=picture` shows a
 //!   texture the page draws in `before_draw`, in the pass that draws
