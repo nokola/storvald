@@ -1152,6 +1152,27 @@ impl PageStack {
         self.pages.iter_mut().enumerate().filter_map(|(i, slot)| slot.as_mut().map(|page| (PageId(i), page)))
     }
 
+    /// The first page at or after place `from` with a flip of an
+    /// arrangement that has landed, and the events its
+    /// `on:arrangement_settled=` lines hear
+    /// (`Runtime::take_settled_arrangements`).
+    ///
+    /// Needed by a host that calls a page's code with the events: it
+    /// asks page by page, because that code may free a page.
+    ///
+    /// Returns `None` when no page from there on has one. Allocates
+    /// nothing then.
+    pub fn next_settled_arrangements(&mut self, from: usize) -> Option<(PageId, EventList)> {
+        for at in from..self.pages.len() {
+            let Some(page) = self.pages[at].as_mut() else { continue };
+            let events: EventList = page.runtime.take_settled_arrangements(&page.page);
+            if !events.is_empty() {
+                return Some((PageId(at), events));
+            }
+        }
+        None
+    }
+
     /// Lays out again every page that code wrote into since this frame's
     /// `frame`.
     ///

@@ -96,6 +96,11 @@ struct HandlerVariant {
     /// The variant is a choice's: `ty` is the choice's pick enum, made
     /// from the `Value::VPick` its change carries.
     is_pick: bool,
+    /// The variant is an `on:arrangement_settled=` handler's: `ty` is
+    /// the level's arrangement enum, made from the id the event carries
+    /// by this trait's `from_id` (`gogo_ui::ArrangementName` for a
+    /// page's, `gogo_ui::ControlArrangementName` for a widget's).
+    arrangement_trait: Option<&'static str>,
 }
 
 impl HandlerVariant {
@@ -121,7 +126,7 @@ fn add_variant(list: &mut Vec<HandlerVariant>, h: HandlerVariant, level: &str) -
             list.push(h);
             Ok(())
         }
-        Some(have) if have.ty == h.ty && have.in_row == h.in_row => {
+        Some(have) if have.ty == h.ty && have.in_row == h.in_row && have.arrangement_trait == h.arrangement_trait => {
             have.from_event |= h.from_event;
             Ok(())
         }
@@ -138,13 +143,20 @@ fn add_variant(list: &mut Vec<HandlerVariant>, h: HandlerVariant, level: &str) -
 
 /// The variant a handler on a node makes, when its action names one;
 /// `in_row`: the node sits in a repeat's row, so the variant carries the
-/// row first.
-fn node_variant(page: &Page, h: &OnHandler, in_row: bool) -> Option<HandlerVariant> {
+/// row first. `arrangements`: the arrangement enum of the level the
+/// handler is on and the trait that makes it from an id, for an
+/// `on:arrangement_settled=` handler.
+fn node_variant(page: &Page, h: &OnHandler, in_row: bool, arrangements: (&str, &'static str)) -> Option<HandlerVariant> {
+    let is_arrangement: bool = h.value == HandlerValue::ValueArrangement;
+    let ty: Option<String> = if is_arrangement { Some(arrangements.0.to_string()) } else { h.value.rust_type().map(str::to_string) };
     match h.action {
-        Action::Named(id) | Action::Emit(id) => Some(HandlerVariant { name: page.str(id).to_string(), ty: h.value.rust_type().map(str::to_string), from_event: true, in_row, is_pick: false }),
+        Action::Named(id) | Action::Emit(id) => Some(HandlerVariant { name: page.str(id).to_string(), ty, from_event: true, in_row, is_pick: false, arrangement_trait: is_arrangement.then_some(arrangements.1) }),
         _ => None,
     }
 }
+
+/// `node_variant`'s `arrangements` for a page: its own `Arrangement`.
+const PAGE_ARRANGEMENTS: (&str, &str) = ("Arrangement", "gogo_ui::ArrangementName");
 
 /// Whether `node` sits in a row of a `repeat` below `stop` (a widget's
 /// root, or `NO_NODE` for the page): it is a repeat's template, or a node
@@ -176,7 +188,7 @@ fn wired_variant(page: &Page, wire: &OnHandler, signal: &SignalDecl, in_row: boo
         HandlerValue::OfSignal => (signal.ty.clone(), false),
         other => (other.rust_type().map(str::to_string), true),
     };
-    Some(HandlerVariant { name, ty, from_event: from_event && !in_row, in_row, is_pick: false })
+    Some(HandlerVariant { name, ty, from_event: from_event && !in_row, in_row, is_pick: false, arrangement_trait: None })
 }
 
 /// Every handler on `node`: its own lines, and on a widget's root the
@@ -222,7 +234,7 @@ fn page_handlers(page: &Page, code: &WidgetCode<'_>) -> Result<Vec<HandlerVarian
             if is_wiring(page, NodeId::from_index(index), h, code) {
                 continue;
             }
-            if let Some(v) = node_variant(page, h, in_repeat_row(page, NodeId::from_index(index), NO_NODE)) {
+            if let Some(v) = node_variant(page, h, in_repeat_row(page, NodeId::from_index(index), NO_NODE), PAGE_ARRANGEMENTS) {
                 add_variant(&mut list, v, "the page")?;
             }
         }
@@ -239,7 +251,7 @@ fn page_handlers(page: &Page, code: &WidgetCode<'_>) -> Result<Vec<HandlerVarian
         // line says (`ChoiceGroup::reports_pick`).
         let pick: Option<String> = if c.reports_pick { pick_type(page, index) } else { None };
         if let Some(Action::Named(id) | Action::Emit(id)) = c.action {
-            add_variant(&mut list, HandlerVariant { name: page.str(id).to_string(), is_pick: pick.is_some(), ty: pick, from_event: true, in_row }, "the page")?;
+            add_variant(&mut list, HandlerVariant { name: page.str(id).to_string(), is_pick: pick.is_some(), ty: pick, from_event: true, in_row, arrangement_trait: None }, "the page")?;
         }
     }
     let activate = page.intern_lookup("activate");
@@ -253,7 +265,7 @@ fn page_handlers(page: &Page, code: &WidgetCode<'_>) -> Result<Vec<HandlerVarian
             let wired = if value_control { change } else { activate };
             let has_line = page.handlers[node.handlers.0 as usize..(node.handlers.0 + node.handlers.1) as usize].iter().any(|h| h.event == wired);
             if !has_line {
-                add_variant(&mut list, HandlerVariant { name: page.str(node.name).to_string(), ty: None, from_event: true, in_row: false, is_pick: false }, "the page")?;
+                add_variant(&mut list, HandlerVariant { name: page.str(node.name).to_string(), ty: None, from_event: true, in_row: false, is_pick: false, arrangement_trait: None }, "the page")?;
             }
         }
     }
@@ -297,10 +309,15 @@ fn value_from_event(ty: &str) -> Option<(&'static str, &'static str)> {
 const PICK_PATTERN: &str = "gogo_ui::EventKind::Change(gogo_ui::page::Value::VPick(place))";
 
 /// Whether variant `h` is made from the value an event carries: a
-/// number, a bool, or a choice's pick (`TAKES_VALUE`).
+/// number, a bool, a choice's pick, or the arrangement a flip landed in
+/// (`TAKES_VALUE`).
 fn takes_value(h: &HandlerVariant) -> bool {
-    h.from_event && !h.in_row && (h.is_pick || h.ty.as_deref().is_some_and(|t| value_from_event(t).is_some()))
+    h.from_event && !h.in_row && (h.is_pick || h.arrangement_trait.is_some() || h.ty.as_deref().is_some_and(|t| value_from_event(t).is_some()))
 }
+
+/// The Rust pattern of a flip that has landed, binding the arrangement's
+/// id as `id`.
+const ARRANGEMENT_PATTERN: &str = "gogo_ui::EventKind::ArrangementSettled(id)";
 
 /// The arms of `from_event` for the variants of `list` that carry a
 /// value an event gives: `"name" => match kind { … }`.
@@ -310,6 +327,10 @@ fn from_event_arms(list: &[HandlerVariant], enum_name: &str, indent: &str) -> St
         let Some(ty) = &h.ty else { continue };
         if h.is_pick {
             s.push_str(&format!("{indent}{:?} => match kind {{\n{indent}    {PICK_PATTERN} => <{ty} as gogo_ui::PickName>::from_place(*place).map({enum_name}::{}),\n{indent}    _ => None,\n{indent}}},\n", h.name, h.variant()));
+            continue;
+        }
+        if let Some(from_id) = h.arrangement_trait {
+            s.push_str(&format!("{indent}{:?} => match kind {{\n{indent}    {ARRANGEMENT_PATTERN} => Some({enum_name}::{}(<{ty} as {from_id}>::from_id(*id))),\n{indent}    _ => None,\n{indent}}},\n", h.name, h.variant()));
             continue;
         }
         let Some((pattern, made)) = value_from_event(ty) else { continue };
@@ -408,7 +429,11 @@ fn emit_arrangements(page: &Page, out: &mut String) {
     }
     out.push_str(&format!("        Base = {},\n", u32::MAX));
     out.push_str("    }\n\n");
-    out.push_str("    impl gogo_ui::ArrangementName for Arrangement {\n        fn id(self) -> gogo_ui::ArrangementId {\n            gogo_ui::ArrangementId::new(self as u32)\n        }\n    }\n\n");
+    out.push_str("    impl gogo_ui::ArrangementName for Arrangement {\n        fn id(self) -> gogo_ui::ArrangementId {\n            gogo_ui::ArrangementId::new(self as u32)\n        }\n\n        fn from_id(id: gogo_ui::ArrangementId) -> Arrangement {\n            match id.index() {\n");
+    for (i, a) in page.arrangements.iter().enumerate() {
+        out.push_str(&format!("                {i} => Arrangement::{},\n", key_variant(page.str(*a))));
+    }
+    out.push_str("                _ => Arrangement::Base,\n            }\n        }\n    }\n\n");
 }
 
 /// The page's own anims as code: `enum Anim` (one variant per `anim` the
@@ -2008,7 +2033,7 @@ fn widget_handlers(page: &Page, root: NodeId, slots: &[CodeSlot], code: &WidgetC
             if id == root && is_wiring(page, id, h, code) {
                 continue;
             }
-            if let (Action::Named(_), Some(v)) = (h.action, node_variant(page, h, in_repeat_row(page, id, root))) {
+            if let (Action::Named(_), Some(v)) = (h.action, node_variant(page, h, in_repeat_row(page, id, root), (&widget_arrangement_enum(widget), "gogo_ui::ControlArrangementName"))) {
                 add_variant(&mut list, v, &level)?;
             }
         }
@@ -2029,7 +2054,7 @@ fn widget_handlers(page: &Page, root: NodeId, slots: &[CodeSlot], code: &WidgetC
         let is_own: bool = page.is_under(radio, root) && !inner_roots.iter().any(|inner| page.is_under(radio, *inner));
         if let (true, Some(Action::Named(id))) = (is_own, c.action) {
             let pick: Option<String> = if c.reports_pick { pick_type(page, index).map(|t| plain_type(&t)) } else { None };
-            add_variant(&mut list, HandlerVariant { name: page.str(id).to_string(), is_pick: pick.is_some(), ty: pick, from_event: true, in_row: in_repeat_row(page, radio, root) }, &level)?;
+            add_variant(&mut list, HandlerVariant { name: page.str(id).to_string(), is_pick: pick.is_some(), ty: pick, from_event: true, in_row: in_repeat_row(page, radio, root), arrangement_trait: None }, &level)?;
         }
     }
     Ok(list)

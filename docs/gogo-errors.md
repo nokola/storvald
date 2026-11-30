@@ -721,6 +721,41 @@ View page {
 }
 ```
 
+## G0087 — `on:arrangement_settled=` off a root line, or where no arrangement is declared
+
+`on:arrangement_settled=` says a flip of an arrangement has landed. An
+arrangement belongs to a widget or to a page, and to no node inside: the
+root line of a widget's body hears that widget's own arrangement, a
+page's root line hears the page's. On any other line the event would
+never come. The same holds on a root whose widget or file declares no
+arrangement: nothing there ever flips.
+
+Wrong (the box is no root):
+
+```kdl error=G0087
+arrangement wide
+when wide { box.width = 200 }
+View page {
+    Rectangle box width=100, height=10, color=#FFFFFF,
+        on:arrangement_settled=BoxSettled
+}
+```
+
+Fix (the page's root hears the page's arrangement):
+
+```kdl
+arrangement wide
+when wide { box.width = 200 }
+View page on:arrangement_settled=PageSettled {
+    Rectangle box width=100, height=10, color=#FFFFFF
+}
+```
+
+A page that wants to know when a widget's flip has landed does not write
+the word on the line that places the widget (G5005): the widget's root
+raises a signal (`on:arrangement_settled=emit(landed)`), and that line
+wires it (`on:landed=SwitchLanded`).
+
 ## G1002 — grid track bookkeeping
 
 The row form must square with `cols=`: a `row { }` covers no more

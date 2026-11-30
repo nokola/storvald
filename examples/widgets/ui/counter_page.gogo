@@ -7,6 +7,7 @@ uses "labeled_stepper.gogo"
 uses "fader.gogo"
 uses "note.gogo"
 uses "shape_picker.gogo"
+uses "drawer.gogo"
 
 // The status line lights up again from dim.
 anim flash { status.opacity from=0.4, to=1, duration=0.2 }
@@ -46,5 +47,11 @@ View counterRoot {
                 Radio fast text="Fast"
             }
         }
+        // Its code hears the strip land (`on:arrangement_settled=` in the
+        // widget's file) and tells the page once the strip has closed.
+        Drawer drawer on:closed=DrawerClosed
+        // The page's code opens this one, with no slide, when the first
+        // has closed: both landings come in one frame.
+        Drawer echo on:opened=EchoOpened
     }
 }

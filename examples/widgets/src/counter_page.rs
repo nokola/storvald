@@ -1,5 +1,6 @@
 //! The page that places a CustomStepperWithInt32, a SizePicker, a
-//! LabeledStepper, a Fader, Notes, a ShapePicker and a choice of its own
+//! LabeledStepper, a Fader, Notes, a ShapePicker, a Drawer and a choice of
+//! its own
 //! (`ui/counter_page.gogo`).
 
 use turbodot::prelude::*;
@@ -62,7 +63,10 @@ impl Page for CounterPage {
                 self.widgets.shape.set_shape(&mut host.ui.runtime, ShapePickerShape::Circle);
                 host.ui.runtime.pick(counter_page::NAMES.speed, Speed::Slow);
             }
-            Handler::CountChanged(_) | Handler::SizeChanged(_) | Handler::ZoomStepped(_) | Handler::VolumeChanged(_) | Handler::VolumeGrabbed | Handler::VolumeLetGo | Handler::AmountChanged(..) | Handler::ShapeChanged(_) | Handler::Speed(_) | Handler::Slow | Handler::Fast => {}
+            // The second drawer opens with no slide: its landing is heard
+            // in this same frame, after this call returns.
+            Handler::DrawerClosed => self.widgets.echo.open_at_once(&mut host.ui.runtime),
+            Handler::CountChanged(_) | Handler::SizeChanged(_) | Handler::ZoomStepped(_) | Handler::VolumeChanged(_) | Handler::VolumeGrabbed | Handler::VolumeLetGo | Handler::AmountChanged(..) | Handler::ShapeChanged(_) | Handler::Speed(_) | Handler::Slow | Handler::Fast | Handler::EchoOpened => {}
         }
         self.heard.push(event.handler);
     }

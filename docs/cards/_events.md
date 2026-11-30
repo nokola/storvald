@@ -33,6 +33,7 @@ Priority when several hold (higher wins per property): arrangements <
 | `pointer_multi` | the same, for every finger that touches the box, each with a press of its own (a pinch). Two fingers down on the box or on nodes inside it are both the box's: a Button or Slider inside lets go of its finger. A node writes `pointer` or `pointer_multi`, never both | the same sample; its finger's id says which finger, `started_on_descendant` whether it started on a node inside |
 | `hover` | a pointer over such a box with nothing pressed, and once more when it is gone (needs `interactive=true`) | the same sample, and whether the pointer is over the box or left it |
 | `wheel` | the mouse wheel turned over such a box (needs `interactive=true`) | place inside the box, notches, keys held |
+| `arrangement_settled` | a flip of an arrangement has landed: every box that moved for it is at rest. On the root line of a widget's body it is the widget's own arrangement, on a page's root line the page's. Comes in the frame the flip lands | the arrangement landed in, as the widget's or the page's enum |
 
 **Value-bearing kinds**
 

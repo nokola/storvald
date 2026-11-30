@@ -18,6 +18,9 @@
 //! - `shape_picker`: a widget with code and a `choice`; the pick reaches
 //!   its code as the choice's own enum (`ShapePickerShape`), and its code
 //!   writes a pick with it (`rt.pick`).
+//! - `drawer`: a widget with code and an arrangement of its own; its
+//!   code hears a flip land (`on:arrangement_settled=`) and tells the
+//!   page once the strip has closed.
 //! - `counter_page`: places a CustomStepperWithInt32, a SizePicker, a
 //!   CustomStepperWithInt32 inside a widget with no code (`LabeledStepper`,
 //!   which passes its signal on), a Fader, Notes, a CustomStepperWithInt32
@@ -27,6 +30,7 @@
 //! Run it with `cargo run -p turbodot-example-widgets`.
 
 mod counter_page;
+mod drawer;
 mod fader;
 mod note;
 mod shape_picker;
@@ -579,6 +583,64 @@ mod tests {
         program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
         assert!(program.page::<CachedCounter>().expect("on screen").heard.is_empty(), "the cached page heard nothing while busy");
         assert_eq!(text(&program, PAGE.count.value), "0", "its CustomStepperWithInt32's code heard no tap");
+    }
+
+    /// A Drawer's strip closes over 0.2 s. Its code hears the flip land
+    /// (`on:arrangement_settled=PoseSettled` in its file) in the frame the
+    /// strip reaches its closed height; the note it hides then is hidden
+    /// in that frame's layout, and the page hears `closed` in that frame.
+    /// The opening's landing reaches the code too, with `Open`; the page's
+    /// line wires no handler to it, so the page hears nothing.
+    ///
+    /// The page's code then opens a second Drawer with no slide. That
+    /// flip lands in the same frame: its code hears it and the page hears
+    /// `opened` before the frame ends.
+    ///
+    /// Needed because code that learns of a landing one frame later
+    /// leaves a frame on screen with the strip closed and the note still
+    /// in it.
+    #[test]
+    fn a_widget_s_code_hears_its_flip_land_in_the_frame_it_lands() {
+        let _one = ONE_TEST_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let mut program: Program<()> = started();
+        let strip_height = |program: &Program<()>| -> f32 { program.ui().rect(PAGE.drawer.strip).h };
+        let is_note_gone = |program: &Program<()>| -> bool {
+            let ui = program.ui();
+            ui.kept.look().gone(&ui.page, PAGE.drawer.note)
+        };
+        assert!(strip_height(&program) == 20.0 && is_note_gone(&program), "closed at rest");
+        program.tap(PAGE.drawer.flip, 1.0);
+        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
+        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
+        let opening: f32 = strip_height(&program);
+        assert!(opening > 20.0 && opening < 80.0 && !is_note_gone(&program), "the strip grows with its note in it: {opening}");
+        for _ in 0..20 {
+            program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
+        }
+        assert!(strip_height(&program) == 80.0 && !is_note_gone(&program) && heard(&program).is_empty(), "open: the page heard nothing");
+        program.tap(PAGE.drawer.flip, 2.0);
+        let mut frames: u32 = 0;
+        loop {
+            program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
+            frames += 1;
+            let height: f32 = strip_height(&program);
+            if !heard(&program).is_empty() {
+                assert_eq!(height, 20.0, "the strip has landed");
+                assert!(is_note_gone(&program), "the note is hidden in the frame the strip lands");
+                assert_eq!(heard(&program), [Handler::DrawerClosed, Handler::EchoOpened], "the second drawer's flip, made with no motion at the first one's landing, lands in the same frame");
+                let ui = program.ui();
+                assert!(ui.rect(PAGE.echo.strip).h == 80.0 && !ui.kept.look().gone(&ui.page, PAGE.echo.note), "the second drawer shows open, with its note, in that frame");
+                break;
+            }
+            assert!(height > 20.0 && !is_note_gone(&program), "frame {frames}: the strip is closed at {height} and its code has not heard");
+            assert!(frames < 40, "the strip never landed");
+        }
+        assert!(frames >= 12, "0.2 s is 13 frames of 16 ms, the page heard after {frames}");
+        // One landing, one call.
+        for _ in 0..5 {
+            program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
+        }
+        assert_eq!(heard(&program), [Handler::DrawerClosed, Handler::EchoOpened]);
     }
 
     /// The counter page's file, with a struct that does not hand over its

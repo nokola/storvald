@@ -85,8 +85,10 @@ pub struct CompileOptions<'a> {
 /// `show`, `hide` and `uncover` are hooks: each plays an anim and sends
 /// no event. `uncover` plays when host says page shows again from under
 /// what covered it (`Runtime::play_uncovers`). `key` is a key the root of
-/// a widget with a `keys` line claimed.
-const EVENTS: &[&str] = &["activate", "press", "release", "change", "edit", "show", "hide", "uncover", "pointer", "pointer_multi", "hover", "wheel", "key"];
+/// a widget with a `keys` line claimed. `arrangement_settled` is a flip
+/// of an arrangement that has landed: on the root of a widget's body the
+/// widget's own, on the page's root the page's (G0087).
+const EVENTS: &[&str] = &["activate", "press", "release", "change", "edit", "show", "hide", "uncover", "pointer", "pointer_multi", "hover", "wheel", "key", "arrangement_settled"];
 
 /// Is `word` an event of a node (`on:<word>=`)? Not a widget's signal:
 /// a signal never takes an event's name.
@@ -6486,6 +6488,9 @@ impl<'a> Compiler<'a> {
             if let Some(action) = p.key.strip_prefix("on:") {
                 let is_own: bool = on_seen < own_on;
                 on_seen += 1;
+                if action == "arrangement_settled" && !self.check_arrangement_settled_place(instance.is_some(), parent_kind.is_none(), p.line) {
+                    continue;
+                }
                 let handler: Option<OnHandler> = if is_own {
                     let carries: EventCarries = event_carries(action, kind, behavior_payload);
                     self.on_word(action, p, kind, carries)
@@ -6500,7 +6505,13 @@ impl<'a> Compiler<'a> {
                 // Checked even when the word is wired nowhere: the line is
                 // still written on this node.
                 self.check_event_kind(action, kind, behavior_payload.is_some(), p.line);
-                if let Some(h) = handler {
+                if let Some(mut h) = handler {
+                    // A handler the line names itself carries the
+                    // arrangement landed in, as its level's enum. A
+                    // signal raised here carries nothing.
+                    if action == "arrangement_settled" && matches!(p.value, AstValue::Ident { .. }) && matches!(h.action, Action::Named(_)) {
+                        h.value = HandlerValue::ValueArrangement;
+                    }
                     tmp.handlers.push(h);
                 }
                 continue;
@@ -7379,7 +7390,9 @@ impl<'a> Compiler<'a> {
                 }
             } else {
                 let list: String = if def.signals.is_empty() { format!("`{}` raises none", n.type_word) } else { format!("its signals: {}", def.signals.iter().map(|s| format!("`{}`", s.name)).collect::<Vec<_>>().join(", ")) };
-                let hint: String = if EVENTS.contains(&word) || word == "key" {
+                let hint: String = if word == "arrangement_settled" {
+                    "a widget's arrangement is its own, and a page hears a widget through its signals: the root line of the widget's body hears the flip land (`on:arrangement_settled=emit(<signal>)` there, or a handler of the widget's code that raises one), and this line wires that signal".to_string()
+                } else if EVENTS.contains(&word) || word == "key" {
                     format!("`{word}` is an event of a node inside it; the widget's file raises a signal from it (`on:{word}=emit(<signal>)` there), and this line wires that signal")
                 } else {
                     match nearest_word(word, &def.signals.iter().map(|s| s.name.as_str()).collect::<Vec<&str>>()) {
@@ -7782,6 +7795,34 @@ impl<'a> Compiler<'a> {
         }
     }
 
+    /// Whether an `on:arrangement_settled=` line sits where a flip is
+    /// heard; an error when it does not (G0087).
+    ///
+    /// Needed because an arrangement belongs to a widget or to the page,
+    /// and to no node inside: the root of a widget's body hears that
+    /// widget's own flips, the page's root hears the page's. On any
+    /// other line the event would never come. (The line that places a
+    /// widget takes the widget's signals only: G5005.)
+    fn check_arrangement_settled_place(&mut self, is_widget_root: bool, is_file_root: bool, line: u32) -> bool {
+        if is_widget_root {
+            let declares_one: bool = self.arrangement_scopes.last().is_some_and(|scope| scope.names.iter().any(|name| !name.is_empty()));
+            if !declares_one {
+                let widget: String = self.widget_stack.last().cloned().unwrap_or_default();
+                self.error("G0087", line, format!("`on:arrangement_settled=` in widget `{widget}`, which declares no arrangement — the event says a flip of the widget's own arrangement has landed: declare one beside the body (`arrangement <name>`), or drop the line"));
+            }
+            return declares_one;
+        }
+        if is_file_root && self.widget_stack.is_empty() {
+            let declares_one: bool = self.page.arrangements.iter().any(|a| *a != NO_STR);
+            if !declares_one {
+                self.error("G0087", line, "`on:arrangement_settled=` in a file that declares no arrangement — the event says a flip of the page's arrangement has landed: declare one (`arrangement <name>`), or drop the line");
+            }
+            return declares_one;
+        }
+        self.error("G0087", line, "`on:arrangement_settled=` goes on a root line — the root of a widget's body hears that widget's arrangement land, the page's root hears the page's; a node inside hears neither");
+        false
+    }
+
     fn handler(&mut self, event: &str, p: &AstProp) -> Option<OnHandler> {
         let outer: u16 = self.enter_origin(p.origin);
         let handler: Option<OnHandler> = self.handler_inner(event, p);
@@ -7801,7 +7842,7 @@ impl<'a> Compiler<'a> {
                 _ => "",
             };
             if hint.is_empty() {
-                self.error("G0049", p.line, format!("`on:{event}` is no event (§7) — the events are activate, press, release, change, edit, show, hide, pointer, hover, wheel; a widget's signals are wired on the line that places it"));
+                self.error("G0049", p.line, format!("`on:{event}` is no event (§7) — the events are activate, press, release, change, edit, show, hide, pointer, hover, wheel, arrangement_settled; a widget's signals are wired on the line that places it"));
             } else {
                 self.error("G0049", p.line, format!("`on:{event}` is spelled `on:{hint}`"));
             }

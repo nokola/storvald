@@ -1902,7 +1902,10 @@ View home {
   that width (`TextMeasure::ad_banner_size`), before any ad loads, so
   the box has its room from the first layout. A written height
   (`height=`, `min_height=`, `max_height=`, a size pair) is G7022.
-  Padding is around the banner.
+  Padding is around the banner. The box is never taller than that,
+  wherever it sits: in a seat or a Row that would stretch it, it keeps
+  the banner's height at the top of that room, and with no width
+  written it is never wider than the standard banner.
 - **No ads, no room.** While the host shows no ads the box is gone: no
   room, nothing drawn, as with `visibility=gone`. A page shows none
   until its host says so (`Runtime::set_shows_ads(true)`): a host with
@@ -2739,6 +2742,50 @@ compile. `rt.go_in_instant` flips with no motion. On a page compiled
 while the program runs, `page.control_arrangement(root, "second")` finds
 the arrangement by its name and `rt.go_in_id(root, …)` sets it.
 
+**When a flip has landed.** Code that waits for a flip to end (labels
+hidden once a bar has closed) writes `on:arrangement_settled=` on the
+root line of the widget's body:
+
+```kdl
+widget Drawer {
+    code crate::drawer::Drawer
+    signal closed
+    arrangement open
+    transition duration=0.2
+    when open { strip.height = 80 }
+
+    Column drawerRoot on:arrangement_settled=PoseSettled {
+        Button flip text="Drawer", width=120, height=40, on:activate=FlipTapped
+        Panel strip width=120, height=20, background=#404040 {
+            Label note text="Inside", visibility=gone
+        }
+    }
+}
+
+View page {
+    Drawer drawer on:closed=DrawerClosed
+}
+```
+
+- gogo calls the widget's code in the frame the last box of that
+  instance comes to rest, with the arrangement landed in
+  (`DrawerHandler::PoseSettled(DrawerArrangement::Base)`). What the code
+  writes then is laid out in that frame.
+- The page hears a signal the widget raises (`on:closed=`), never the
+  widget's arrangement: the word on the line that places a widget is
+  G5005.
+- A widget with no code raises a signal straight out
+  (`on:arrangement_settled=emit(landed)`); it carries no value. `play`,
+  `go` and `toggle` work there too.
+- On a page's root line the event is for the page's own arrangement,
+  and the handler carries the page's `Arrangement`. A page's flip has
+  landed when nothing on the page moves.
+- A flip with no motion lands in the frame it was asked. A flip to the
+  arrangement already in force is no flip. An instance flipped again
+  before it landed is told once, where it ended.
+- On a line that is no root, or where no arrangement is declared, the
+  word is G0087.
+
 ### Screen classes and orientation (`when screen.*`)
 
 ```kdl partial
@@ -3275,6 +3322,7 @@ View settings {
 | `pointer_multi` | the same, for every finger that touches the box: each finger has a press of its own, from its touch to its lift. Once two fingers are down on the box or on nodes inside it, both are the box's: a Button or Slider inside lets go of its finger, as when a Scroll takes a drag (an `on:pointer=` box gets `Cancel`, a Button no `activate`), and the box gets that finger from then on. A node beside the box keeps its finger. For a box whose code tells one finger from two (a drag from a pinch). A node writes `pointer` or `pointer_multi`, never both (G0086) | the same sample; its finger's id says which finger it is, and `started_on_descendant` is true for a finger that started on a node inside the box |
 | `hover` | a pointer over such a box with nothing pressed (a mouse with no button down, a pen above the screen), and once more when it is gone from the box. Needs `interactive=true` (G0073) | the same sample, and whether the pointer is over the box or left it (`Over`, `Left`) |
 | `wheel` | the mouse wheel turned over such a box. Needs `interactive=true` (G0073). The box takes the turn before a Scroll around it | the place inside the box, the notches (above 0: away from the user), the keys held |
+| `arrangement_settled` | a flip of an arrangement has landed: every box that moved for it is at rest. On the root line of a widget's body it is that widget's own arrangement, on a page's root line the page's (a page's flip has landed when nothing on the page moves); on any other line it is G0087. gogo raises it in the frame the flip lands, and what the code writes then is laid out in that frame. A flip with no motion lands in the frame it was asked. A flip to the arrangement already in force is no flip. An instance flipped again before it landed is told once, where it ended | the arrangement landed in, as the enum of the handler's level (`<Widget>Arrangement`, a page's `Arrangement`); a signal raised from it (`emit`) carries nothing |
 
 Per kind: **Slider** — `edit` streams while dragging (`held`),
 `change` commits on release; a key step commits directly (`change`
@@ -3468,6 +3516,7 @@ glide freezes mid-flight until the next input.
 | `rt.play_in` / `stop_in` / `is_playing_in`, `page.anim_in` | An anim of one widget instance (`<Widget>Anim`); each instance plays its own copy. |
 | `rt.go` / `toggle` / `go_instant` / `arrangement_is` / `arrangement_settled` | Arrangements — flip the standing pose (`Arrangement::Base` = the declarations). |
 | `rt.go_in` / `toggle_in` / `go_in_instant` / `arrangement_in` (and the `_id` forms) | The arrangement of one widget instance (`<Widget>Arrangement::Base` = none on). |
+| `rt.take_settled_arrangements(&page)` | The flips that have landed since the last call, as the events `on:arrangement_settled=` lines hear. For a host with no `turbodot::Program` (a `Program` asks for its pages): once a frame, after the layout. |
 | `rt.set_screen(&page, orientation, class)` | Names the screen's orientation and size class; every `when screen.*` re-poses at once. |
 | `rt.safe = [l, t, r, b]` (then `rt.dirty = true`) | Safe-area insets in epx; every `safe` padding and margin follows. |
 | `rt.set_shows_ads(true)` | The program shows ads now: every `AdBanner` box takes its banner's room. False (what a page starts with): each is gone. |

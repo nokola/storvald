@@ -472,6 +472,36 @@ impl<'a> Lay<'a> {
         self.is_placed[id.index()] = true;
     }
 
+    /// `put` of a box into `room`, the rectangle its parent gives it: an
+    /// `AdBanner` box takes its banner's size of it, any other box all
+    /// of it.
+    ///
+    /// Needed because an ad's box is as big as its banner wherever it
+    /// sits. A seat gives its occupant its whole rectangle, and a Row
+    /// stretches a child with no `valign` to its own height: the box
+    /// would be taller than its banner there, and host, which shows the
+    /// banner on the box, would tell the ad service a place taller than
+    /// the banner.
+    ///
+    /// The box keeps `room`'s top left corner. It is never taller than
+    /// its banner; it is narrower than `room` only with no width written
+    /// (the standard banner).
+    ///
+    /// Returns the rectangle the box got.
+    fn put_fitted(&mut self, id: NodeId, room: Rect) -> Rect {
+        let mut rect: Rect = room;
+        if self.node(id).kind == Kind::AdBanner {
+            let hugs_width: bool = matches!(self.placement(id).width, Len::Hug(_) | Len::Unset);
+            let (banner_w, banner_h): (f32, f32) = self.size_at(id, if hugs_width { None } else { Some(room.w) });
+            rect.h = rect.h.min(banner_h);
+            if hugs_width {
+                rect.w = rect.w.min(banner_w);
+            }
+        }
+        self.put(id, rect);
+        rect
+    }
+
     /// The rect `id` shows on screen: `part`, the part of its placed
     /// rect it reveals (`reveal`), moved left and up by `pan`, what the
     /// Scrolls and Lists above it pan by together.
@@ -1422,8 +1452,7 @@ impl<'a> Lay<'a> {
             }
             None => (x, y, w, h),
         };
-        let rect = Rect::new(x, y, w, h);
-        self.put(id, rect);
+        let rect: Rect = self.put_fitted(id, Rect::new(x, y, w, h));
         // What this box hands its own children: a written size or cap is
         // the author's number; a box that merely fills passes on what it
         // was given; a hug box is sized by content, not by a number.
@@ -1471,8 +1500,8 @@ impl<'a> Lay<'a> {
         if self.node(id).kind == Kind::Seat {
             // The occupant takes the socket's whole rect: its own alignment
             // and margins never bind here.
-            self.put(c, inner);
-            self.place_children(c, inner);
+            let rect: Rect = self.put_fitted(c, inner);
+            self.place_children(c, rect);
         } else {
             let written = self.written[id];
             self.place(c, inner, written);
@@ -1553,7 +1582,7 @@ impl<'a> Lay<'a> {
                 let (y, h) = free_axis(inner.y, inner.h, p.height, p.valign, None, None, min_h, p.min_height, p.max_height, p.max_height_fill, self.written[id][1]);
                 Rect::new(main_pos, y, main_size, h)
             };
-            self.put(*c, rect);
+            let rect: Rect = self.put_fitted(*c, rect);
             self.place_children(*c, rect);
             cursor += size + spacing;
         }
@@ -1592,7 +1621,7 @@ impl<'a> Lay<'a> {
                     };
                     let (cx, cw) = free_axis(x, col.height, p.width, p.halign, None, None, w, p.min_width, p.max_width, false, false);
                     let rect = Rect::new(cx, y, cw, h);
-                    self.put(c, rect);
+                    let rect: Rect = self.put_fitted(c, rect);
                     self.place_children(c, rect);
                     y += h + spacing;
                 }
@@ -1628,7 +1657,7 @@ impl<'a> Lay<'a> {
                 };
                 let (cy, ch) = free_axis(y, row.height, p.height, p.valign, None, None, h, p.min_height, p.max_height, false, false);
                 let rect = Rect::new(x, cy, w, ch);
-                self.put(c, rect);
+                let rect: Rect = self.put_fitted(c, rect);
                 self.place_children(c, rect);
                 x += w + spacing;
             }
@@ -1729,7 +1758,7 @@ impl<'a> Lay<'a> {
             // cell to the row.
             let h = own_h;
             let rect = Rect::new(inner.x + r.x, inner.y + r.y, r.w, h);
-            self.put(c, rect);
+            let rect: Rect = self.put_fitted(c, rect);
             self.place_children(c, rect);
         }
     }

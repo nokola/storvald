@@ -141,6 +141,10 @@ pub use crate::page::{ArrangementId, BASE};
 /// `Key`/`KeyName` is the translation-key half).
 pub trait ArrangementName: Copy {
     fn id(self) -> ArrangementId;
+
+    /// The arrangement with that id; `Base` for `BASE` and for an id the
+    /// page does not declare.
+    fn from_id(id: ArrangementId) -> Self;
 }
 
 /// A typed arrangement of one widget (`enum <Widget>Arrangement` of the
@@ -810,6 +814,14 @@ pub struct Runtime {
     /// nodes of that instance, each with the timing its box glides by.
     /// A box outside the instance is not listed and does not glide.
     glide_control_rules: Vec<(NodeId, f32, Easing)>,
+    /// True when a line of the page hears a flip land
+    /// (`on:arrangement_settled=`). False on most pages: a flip there
+    /// keeps nothing for `take_settled_arrangements`.
+    hears_settled_arrangements: bool,
+    /// Flips whose `arrangement_settled` event is not handed out yet:
+    /// the instance's root, or `NO_NODE` for the page's own arrangement.
+    /// One entry per root, however often it flipped.
+    settles_owed: Vec<NodeId>,
     /// Per node: the string slot a code `set_text` owns (`NO_STR` = none
     /// yet). Needed so a label that changes every few frames (a stats
     /// line) rewrites ONE string in place instead of interning a new one
@@ -908,6 +920,8 @@ impl Runtime {
             control_poses: page.control_arrangements.iter().map(|c| ControlPose { root: c.root, arrangement: c.start, first: c.first, count: c.count }).collect(),
             instant_control_flips: Vec::new(),
             glide_control_rules: Vec::new(),
+            hears_settled_arrangements: page.intern_lookup("arrangement_settled") != NO_STR,
+            settles_owed: Vec::new(),
             dirty: true,
             is_root_posed_by_host: false,
             locale: None,
@@ -1072,6 +1086,8 @@ impl Runtime {
             instant_flips: _,
             instant_control_flips: _,
             glide_control_rules: _,
+            hears_settled_arrangements: _,
+            settles_owed: _,
             pending_settle: _,
             scroll_clamp_pending: _,
             focus_reset_pending: _,
@@ -3372,7 +3388,74 @@ impl Runtime {
             self.changes.push((NO_NODE, Some(State::Arrangement(from)), Some(State::Arrangement(arrangement))));
             // The awaitable for hosts sequencing work after a pose change.
             self.pending_settle = Some(arrangement);
+            self.owe_settle(NO_NODE);
         }
+    }
+
+    /// Keeps the flip of `root`'s arrangement (`NO_NODE`: the page's) for
+    /// `take_settled_arrangements`, when a line of the page hears one.
+    fn owe_settle(&mut self, root: NodeId) {
+        if self.hears_settled_arrangements && !self.settles_owed.contains(&root) {
+            self.settles_owed.push(root);
+        }
+    }
+
+    /// The flips of arrangements that have landed since the last call,
+    /// each as the event its `on:arrangement_settled=` line hears: on the
+    /// root of a widget's instance for that instance's arrangement, on
+    /// the page's root for the page's.
+    ///
+    /// Needed because no finger and no key ends a flip: the tweens and
+    /// glides of its `transition` do, so no input call can hand this
+    /// event out. A host asks once a frame, after the frame's layout:
+    /// code that waits for a flip then runs in the frame the flip lands,
+    /// and what it writes is laid out again before the frame is drawn.
+    /// `turbodot::Program` does that for its pages.
+    ///
+    /// A widget's flip has landed when no node of that instance still
+    /// moves for it: no tween, no glide of a box, no anim its
+    /// `transition` rule plays. The page's own flip has landed when
+    /// nothing on the page moves. A flip with no motion (no `transition`
+    /// rule, `go_in_instant`) lands in the frame it was asked. A flip to
+    /// the arrangement already in force is no flip. An instance flipped
+    /// again before it landed gives one event, for where it ended.
+    ///
+    /// Carries out the line's own action first (`go`, `toggle`, `play`),
+    /// as an input call does.
+    ///
+    /// Returns no event, and allocates nothing, while no flip is owed or
+    /// the page waits for its next layout.
+    pub fn take_settled_arrangements(&mut self, page: &Page) -> crate::input::EventList {
+        let mut events: crate::input::EventList = crate::input::EventList::new();
+        if self.settles_owed.is_empty() || self.dirty || !self.changes.is_empty() || self.glide_start.is_some() || !self.glide_control_rules.is_empty() {
+            return events;
+        }
+        let mut at: usize = 0;
+        while at < self.settles_owed.len() {
+            let owed: NodeId = self.settles_owed[at];
+            if self.is_flip_still_moving(page, owed) {
+                at += 1;
+                continue;
+            }
+            self.settles_owed.remove(at);
+            let (node, arrangement): (NodeId, ArrangementId) = if owed == NO_NODE { (NodeId::new(0), self.arrangement) } else { (owed, self.arrangement_in_id(owed)) };
+            // A root with no such line: only another instance hears.
+            let Some(action) = crate::input::event_action(page, node, "arrangement_settled") else { continue };
+            self.carry_out(page, node, action);
+            events.push(crate::input::Event { node, kind: crate::input::EventKind::ArrangementSettled(arrangement), action: Some(action) });
+        }
+        events
+    }
+
+    /// Whether the flip owed for `root` (`NO_NODE`: the page's own) still
+    /// moves something.
+    fn is_flip_still_moving(&self, page: &Page, root: NodeId) -> bool {
+        if root == NO_NODE {
+            return self.animating();
+        }
+        self.tweens.iter().any(|t| page.is_under(t.node, root)) // declared on purpose: the instance's own nodes, as its widget's body wrote them
+            || self.rect_tweens.iter().any(|t| page.is_under(t.0, root)) // declared on purpose: as above, a seat elsewhere changes nothing
+            || self.state_anims.iter().any(|s| s.0 == root && self.is_playing_id(s.2))
     }
 
     /// Selects the active theme variant (the shipped
@@ -3479,6 +3562,7 @@ impl Runtime {
             self.control_poses[at].arrangement = to;
             self.dirty = true;
             self.changes.push((root, Some(State::ControlArrangement(pose.arrangement)), Some(State::ControlArrangement(to))));
+            self.owe_settle(root);
         }
     }
 

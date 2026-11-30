@@ -1,0 +1,20 @@
+// A strip that a button opens and closes: a widget with code
+// (`src/drawer.rs`) and an arrangement of its own. The strip grows over
+// 0.2 s. Its note shows from the start of the opening, and the widget's
+// code hides it once the strip has closed again: the root's
+// `on:arrangement_settled=` line tells the code when a flip has landed.
+// The page hears `closed` and `opened` at those landings.
+widget Drawer {
+    code crate::drawer::Drawer
+    signal closed, opened
+    arrangement open
+    transition duration=0.2
+    when open { strip.height = 80 }
+
+    Column drawerRoot spacing=4, on:arrangement_settled=PoseSettled {
+        Button flip text="Drawer", width=120, height=40, on:activate=FlipTapped
+        Panel strip width=120, height=20, background=#404040FF {
+            Label note text="Inside", visibility=gone
+        }
+    }
+}

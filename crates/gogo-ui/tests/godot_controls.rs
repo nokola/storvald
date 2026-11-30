@@ -142,6 +142,7 @@ fn trace(events: &[Event]) -> Vec<String> {
             EventKind::Hover(phase, _) => format!("hover:{phase:?}"),
             EventKind::Wheel { notches, .. } => format!("wheel:{notches}"),
             EventKind::Key { key, .. } => format!("key:{key:?}"),
+            EventKind::ArrangementSettled(arrangement) => format!("arrangement_settled:{arrangement:?}"),
         })
         .collect()
 }

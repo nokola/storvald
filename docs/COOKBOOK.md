@@ -1366,6 +1366,72 @@ drawn, pivot and all.
 
 ---
 
+## How do I do something when a flip has landed?
+
+A drawer closes over 0.2 s. Its note stays in it while it closes and
+goes once it is closed. Code that hides the note at the tap hides it too
+early. Code that waits 0.2 s repeats the file's timing and drifts from
+it at the next edit.
+
+Write `on:arrangement_settled=` on the root line of the widget's body.
+gogo raises it in the frame the last box of the flip comes to rest:
+
+```kdl
+widget Drawer {
+    code crate::drawer::Drawer
+    signal closed
+    arrangement open
+    transition duration=0.2
+    when open { strip.height = 80 }
+
+    Column drawerRoot spacing=4, on:arrangement_settled=PoseSettled {
+        Button flip text="Drawer", width=120, height=40, on:activate=FlipTapped
+        Panel strip width=120, height=20, background=#404040 {
+            Label note text="Inside", visibility=gone
+        }
+    }
+}
+
+View page {
+    Drawer drawer on:closed=DrawerClosed
+}
+```
+
+The handler carries the arrangement the flip landed in, as the widget's
+own enum (nothing checks this example: the names are the ones a build
+writes):
+
+```rust partial
+fn handle(&mut self, cx: &mut WidgetCx<'_, DrawerSignal>, event: WidgetEvent<DrawerHandler>) {
+    match event.handler {
+        DrawerHandler::FlipTapped => {
+            if cx.rt.arrangement_in(&self.names) == DrawerArrangement::Base {
+                cx.rt.set_visible(cx.page, self.names.note, true);
+            }
+            cx.rt.toggle_in(&self.names, DrawerArrangement::Open);
+        }
+        DrawerHandler::PoseSettled(DrawerArrangement::Base) => {
+            cx.rt.set_visible(cx.page, self.names.note, false);
+            cx.emit(DrawerSignal::Closed);
+        }
+        DrawerHandler::PoseSettled(DrawerArrangement::Open) => {}
+    }
+}
+```
+
+- What the code writes there is laid out in the same frame: no frame
+  shows the closed drawer with its note still in it.
+- The page hears the widget's signal (`on:closed=`), not the widget's
+  arrangement. `on:arrangement_settled=` on the line that places a
+  widget is an error (G5005).
+- A widget with no code raises a signal straight out:
+  `on:arrangement_settled=emit(landed)`. It carries no value.
+- Another widget or the page still moving does not hold the event back.
+- On a page's root line the event is for the page's own arrangement,
+  and the handler carries the page's `Arrangement`.
+- `examples/widgets` has a drawer like this one, with its code and a
+  test.
+
 ## How do I give my widget arrow keys?
 
 Declare the claim on the widget — a list line like `state_builtin`:

@@ -76,6 +76,7 @@ fn kinds(events: &EventList) -> Vec<String> {
             EventKind::Hover(phase, _) => format!("hover:{phase:?}"),
             EventKind::Wheel { notches, .. } => format!("wheel:{notches}"),
             EventKind::Key { .. } => "key".to_string(),
+            EventKind::ArrangementSettled(_) => "arrangement_settled".to_string(),
         })
         .collect()
 }

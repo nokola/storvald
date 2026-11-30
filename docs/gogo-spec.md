@@ -1093,6 +1093,18 @@ flip one at a time, and neither follows the page's arrangement.
   such widget, tied to the widget's `<Widget>Names`, so one widget's
   arrangement handed to another widget's instance does not compile.
   `Runtime::go` sets the page's arrangement and takes no widget's.
+- A widget hears its own flip land: `on:arrangement_settled=<Handler>`
+  on the root line of its body calls its code with the arrangement
+  landed in (`<Widget>Handler::<Handler>(<Widget>Arrangement::Base)`),
+  and `on:arrangement_settled=emit(<signal>)` raises a signal with no
+  value. The line that places the widget cannot write the word (G5005):
+  a page hears a widget through the signals the widget raises. The
+  event comes in the frame the last node of the instance comes to rest
+  (a tween, a glide of a box, an anim the `transition` rule plays), and
+  another instance or the page still moving does not hold it back.
+  `turbodot::Program` hands it to the page's code after the frame's
+  layout and lays out again what that code wrote; a host with no
+  `Program` asks `Runtime::take_settled_arrangements` there.
 - A hot reload keeps an instance that code or a tap moved in its
   arrangement; one still where its line started it takes the edited
   line's start.
@@ -1257,6 +1269,7 @@ pair already conformed):
 | `pointer_multi` | the same, for every finger that touches the box: each finger has a press of its own, from its touch to its lift. Once two fingers are down on the box or on nodes inside it, both are the box's: a Button or Slider inside lets go of its finger, as when a Scroll takes a drag (an `on:pointer=` box gets `Cancel`, a Button no `activate`), and the box gets that finger from then on. A node beside the box keeps its finger. For a box whose code tells one finger from two (a drag from a pinch). A node writes `pointer` or `pointer_multi`, never both (G0086) | the same sample; its finger's id says which finger it is, and `started_on_descendant` is true for a finger that started on a node inside the box |
 | `hover` | a pointer over such a box with nothing pressed (a mouse with no button down, a pen above the screen), and once more when it is gone from the box. Needs `interactive=true` (G0073) | the same sample, and whether the pointer is over the box or left it (`Over`, `Left`) |
 | `wheel` | the mouse wheel turned over such a box. Needs `interactive=true` (G0073). The box takes the turn before a Scroll around it | the place inside the box, the notches (above 0: away from the user), the keys held |
+| `arrangement_settled` | a flip of an arrangement has landed: every box that moved for it is at rest. On the root line of a widget's body it is that widget's own arrangement, on a page's root line the page's (a page's flip has landed when nothing on the page moves); on any other line it is G0087. gogo raises it in the frame the flip lands, and what the code writes then is laid out in that frame. A flip with no motion lands in the frame it was asked. A flip to the arrangement already in force is no flip. An instance flipped again before it landed is told once, where it ended | the arrangement landed in, as the enum of the handler's level (`<Widget>Arrangement`, a page's `Arrangement`); a signal raised from it (`emit`) carries nothing |
 
 Per kind: **Slider** brackets its drag with `press`/`release`
 (exactly one each, cancel included), streams `edit` while dragging
@@ -1828,6 +1841,9 @@ to the goals rather than to muscle memory from WPF or an engine (`Label`,
   says how big a banner is for a width (`TextMeasure::ad_banner_size`)
   and the box takes that. `width=fill` or a number asks for a banner
   that wide; no width is the standard banner. A written height is G7022.
+  The box is never taller than its banner, wherever it sits: in a seat
+  or a Row that would stretch it, it keeps the banner's height at the
+  top of that room. With no width written it is never wider either.
   While the host shows no ads (`Runtime::set_shows_ads`, false until the
   host says so) the box is gone: no room, nothing drawn. Its children
   place freely, as in a Panel, and size nothing. It has one state of its

@@ -195,3 +195,46 @@ fn what_the_compiler_refuses() {
     assert!(codes("View v { AdBanner ad width=fill }").is_empty());
     assert!(!codes("View v { Panel p { Panel plate\n when ad_loaded plate.visibility = gone } }").is_empty(), "`ad_loaded` outside an AdBanner names no state");
 }
+
+/// The box is as big as its banner wherever it sits: in a seat that a
+/// taller neighbour stretches, in a Row beside a taller box, and alone
+/// in a box that would let it fill. What is inside it gets the banner's
+/// room and no more.
+///
+/// Needed because a host shows the banner on the box: a box taller than
+/// its banner told the ad service a place taller than the banner.
+#[test]
+fn the_box_keeps_its_banners_size_in_a_seat_and_beside_a_taller_box() {
+    // A seat in a Row is as tall as the Row; its occupant gets all of it.
+    let mut in_seat = Fx::new(
+        "when screen.landscape { ad.seat = side }\nView v {\n    Row strip halign=left, valign=top, spacing=0 {\n        seat side\n        Rectangle band width=100, height=80, color=#202020FF\n    }\n    AdBanner ad {\n        Rectangle plate color=#404040FF\n    }\n}\n",
+    );
+    in_seat.rt.set_shows_ads(true);
+    in_seat.rt.set_screen(&in_seat.page, gogo_ui::Orientation::Landscape, gogo_ui::ScreenClass::LandscapeSmall);
+    in_seat.frame(800.0, 300.0);
+    assert_eq!(in_seat.rect("side"), Rect::new(0.0, 0.0, 320.0, 80.0), "the seat is as tall as the band beside it");
+    assert_eq!(in_seat.rect("ad"), Rect::new(0.0, 0.0, 320.0, 50.0), "the box is the standard banner, at the seat's top");
+    assert_eq!(in_seat.rect("plate"), Rect::new(0.0, 0.0, 320.0, 50.0), "what is inside gets the banner's room");
+    // A Row stretches a child with no `valign` to its own height.
+    let mut in_row = Fx::new("View v {\n    Row strip halign=left, valign=top, spacing=0 {\n        AdBanner ad\n        Rectangle band width=100, height=80, color=#202020FF\n    }\n}\n");
+    in_row.rt.set_shows_ads(true);
+    in_row.frame(800.0, 300.0);
+    assert_eq!(in_row.rect("ad"), Rect::new(0.0, 0.0, 320.0, 50.0));
+    assert_eq!(in_row.rect("band"), Rect::new(320.0, 0.0, 100.0, 80.0), "the band keeps its place");
+    // Alone in a box, with nothing that aligns it: the top, not the whole box.
+    let mut alone = Fx::new("View v {\n    AdBanner ad width=fill\n}\n");
+    alone.rt.set_shows_ads(true);
+    alone.frame(360.0, 600.0);
+    assert_eq!(alone.rect("ad"), Rect::new(0.0, 0.0, 360.0, 50.0));
+    // A Column stretches a child with no `halign` to its own width: with
+    // no width written the box stays the standard banner.
+    let mut in_column = Fx::new("View v {
+    Column strip width=fill, valign=top {
+        AdBanner ad
+    }
+}
+");
+    in_column.rt.set_shows_ads(true);
+    in_column.frame(800.0, 300.0);
+    assert_eq!(in_column.rect("ad"), Rect::new(0.0, 0.0, 320.0, 50.0));
+}

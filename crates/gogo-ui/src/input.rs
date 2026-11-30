@@ -362,6 +362,15 @@ pub enum EventKind {
     /// (`on:key=`): its code steps its model — traversal never saw the
     /// key.
     Key { key: Key, mods: Mods },
+    /// A flip of an arrangement has landed (`on:arrangement_settled=`):
+    /// on the root of a widget's instance, that instance's own
+    /// arrangement; on the page's root, the page's. Holds the
+    /// arrangement landed in: its place among the ones the widget
+    /// declares, or the page's own id; `BASE` for base.
+    ///
+    /// No finger and no key makes it: `Runtime::take_settled_arrangements`
+    /// hands it out.
+    ArrangementSettled(ArrangementId),
 }
 
 /// What happened, on which node, and the `on:` action the file names for
@@ -395,6 +404,7 @@ impl Event {
             EventKind::Hover(..) => event_action(page, node, "hover"),
             EventKind::Wheel { .. } => event_action(page, node, "wheel"),
             EventKind::Key { .. } => event_action(page, node, "key"),
+            EventKind::ArrangementSettled(_) => event_action(page, node, "arrangement_settled"),
         };
         Event { node, kind, action }
     }
@@ -904,7 +914,7 @@ fn say_once_a_press_ended_for_two_fingers(page: &Page, multi_box: NodeId, held: 
 /// A List's row with no handler of its own answers with the handler its
 /// List names (`List picker on:activate=pick`): one line on the List
 /// serves every row, and the event still names the row.
-fn event_action(page: &Page, node: NodeId, event: &str) -> Option<Action> {
+pub(crate) fn event_action(page: &Page, node: NodeId, event: &str) -> Option<Action> {
     let id = page.intern_lookup(event);
     let wired = |n: NodeId| -> Option<Action> {
         let (first, count) = page.nodes[n].handlers;

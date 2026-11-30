@@ -1764,6 +1764,10 @@ pub enum HandlerValue {
     ValueF64,
     ValueF32,
     ValueBool,
+    /// The arrangement an `on:arrangement_settled=` event landed in, as
+    /// the enum of the level the handler is on: a widget's
+    /// `<Widget>Arrangement`, a page's `Arrangement`.
+    ValueArrangement,
     /// The value of the signal a widget's code raises, of the type its
     /// `signal` line gives: kept on an instance's root, where its
     /// placement wires a signal of a widget with code.
@@ -1774,7 +1778,8 @@ impl HandlerValue {
     /// The Rust type of the variant's value (`f64`), or `None`.
     pub fn rust_type(self) -> Option<&'static str> {
         match self {
-            HandlerValue::NoValue | HandlerValue::OfSignal => None,
+            // An arrangement's type is its level's: the build names it.
+            HandlerValue::NoValue | HandlerValue::OfSignal | HandlerValue::ValueArrangement => None,
             HandlerValue::ValueF64 => Some("f64"),
             HandlerValue::ValueF32 => Some("f32"),
             HandlerValue::ValueBool => Some("bool"),

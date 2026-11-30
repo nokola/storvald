@@ -77,6 +77,15 @@ const OFF_SCREEN_PX_PER_EPX: f32 = 1.0;
 /// `after_layout` at every call would never end a frame.
 const AFTER_LAYOUT_ROUNDS: u32 = 4;
 
+/// How often in one frame a program asks its pages for flips of
+/// arrangements that landed (`Program::tell_settled_arrangements`).
+///
+/// Needed because code that hears one may flip again with no motion,
+/// and that flip lands in the same frame: each round lays pages out
+/// again. Code that flips at every landing would never end the frame;
+/// past this many rounds the next frame asks.
+const SETTLED_ARRANGEMENT_ROUNDS: u32 = 4;
+
 /// One page on its way in or out, for as long as its root's anim for
 /// that way plays.
 #[derive(Clone, Copy, Debug)]
@@ -582,6 +591,19 @@ impl<A: 'static> Program<A> {
         self.tell_ad_boxes_whether_loaded();
         let size_px: (u32, u32) = (((width * self.epx).round() as u32).max(1), ((height * self.epx).round() as u32).max(1));
         let mut is_moving: bool = self.frame_pages(dt, size_px);
+        // Flips of arrangements that landed in this frame: code that
+        // waits for one (`on:arrangement_settled=`) runs now, and what
+        // it writes is laid out in this frame. A flip that code makes
+        // with no motion lands in the next round.
+        for round in 0..SETTLED_ARRANGEMENT_ROUNDS {
+            if !self.tell_settled_arrangements() {
+                break;
+            }
+            self.place_code_pictures();
+            is_moving |= self.frame_pages(0.0, size_px);
+            // Rounds used up: next frame asks again.
+            is_moving |= round + 1 == SETTLED_ARRANGEMENT_ROUNDS;
+        }
         // Ways that ended in this frame: `left`, then `arrived` of page
         // on screen. What those calls write is laid out in this frame.
         if self.end_ways() {
@@ -1638,6 +1660,26 @@ impl<A: 'static> Program<A> {
     }
 
     /// Hands a page its events, then does what page asked for.
+    /// Hands each page the flips of its arrangements that have landed
+    /// since it was last asked, as events of its
+    /// `on:arrangement_settled=` lines.
+    ///
+    /// Needed once a frame, after pages are laid out: only then is it
+    /// known whether a flip asked in this frame moves anything.
+    ///
+    /// Returns true when a page heard one: its code may have written
+    /// into a page.
+    fn tell_settled_arrangements(&mut self) -> bool {
+        let mut did_tell: bool = false;
+        let mut from: usize = 0;
+        while let Some((id, events)) = self.stack.next_settled_arrangements(from) {
+            self.hand_events(id, &events);
+            did_tell = true;
+            from = id.index() + 1;
+        }
+        did_tell
+    }
+
     fn hand_events(&mut self, id: PageId, events: &[Event]) {
         for event in events {
             self.call(id, |page, host| page.handle(host, event));
