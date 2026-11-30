@@ -1,4 +1,4 @@
-# `open_controls_page` at commit 7decb82066c30af42df83573c3ba76c8b76c8f7f: instructions by function, 125590 in all.
+# `open_controls_page` at commit 1e0f789b4ba278bf5eb9636a1808930bb813fcb5: instructions by function, 125584 in all.
 # A function's own code only: what it calls is counted at the called function.
 27029 __memcpy_avx_unaligned_erms
 11818 <gogo_ui::tree::PlacedTree>::build
@@ -40,7 +40,7 @@
 261 <gogo_ui::runtime::Runtime>::write_state
 248 <gogo_ui::runtime::Resolved>::gone_by_id
 224 <gogo_ui::runtime::Runtime>::state_active_by_id
-221 <turbodot::program::Program<storvald_perf::AppState>>::make
+215 <turbodot::program::Program<storvald_perf::AppState>>::make
 212 <gogo_ui::runtime::Runtime>::play_id
 204 _int_free_merge_chunk
 198 gogo_ui::draw::hit

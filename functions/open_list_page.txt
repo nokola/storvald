@@ -1,4 +1,4 @@
-# `open_list_page` at commit 7decb82066c30af42df83573c3ba76c8b76c8f7f: instructions by function, 1823644 in all.
+# `open_list_page` at commit 1e0f789b4ba278bf5eb9636a1808930bb813fcb5: instructions by function, 1823638 in all.
 # A function's own code only: what it calls is counted at the called function.
 246343 _int_malloc
 159222 <gogo_ui::runtime::Watchers>::extend
@@ -92,7 +92,7 @@
 336 <alloc::raw_vec::RawVec<gogo_ui::page::When>>::grow_one
 261 <gogo_ui::runtime::Runtime>::write_state
 248 <gogo_ui::runtime::Resolved>::gone_by_id
-221 <turbodot::program::Program<storvald_perf::AppState>>::make
+215 <turbodot::program::Program<storvald_perf::AppState>>::make
 212 <gogo_ui::runtime::Runtime>::play_id
 198 gogo_ui::draw::hit
 188 <turbodot::program::Program<storvald_perf::AppState>>::order_drawn_pages

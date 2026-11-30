@@ -1,4 +1,4 @@
-# `open_list_page_again` at commit 7decb82066c30af42df83573c3ba76c8b76c8f7f: instructions by function, 1835088 in all.
+# `open_list_page_again` at commit 1e0f789b4ba278bf5eb9636a1808930bb813fcb5: instructions by function, 1835082 in all.
 # A function's own code only: what it calls is counted at the called function.
 253699 _int_malloc
 159222 <gogo_ui::runtime::Watchers>::extend
@@ -101,8 +101,8 @@
 161 <gogo_ui::runtime::Runtime>::play_action
 161 <turbodot::pages::PageStack>::pointer_to
 144 <alloc::raw_vec::RawVec<gogo_ui::lexer::Token>>::grow_one
-140 <turbodot::program::Program<storvald_perf::AppState>>::make
 136 <gogo_ui::input::Input>::touch
+134 <turbodot::program::Program<storvald_perf::AppState>>::make
 133 <gogo_ui::runtime::Runtime>::pool_of
 131 core::slice::sort::unstable::ipnsort::<u32, <[u32]>::sort_unstable_by<<gogo_ui::runtime::Runtime>::set_items_by_id::{closure#4}>::{closure#0}>
 129 core::slice::sort::shared::pivot::median3_rec::<u32, <[u32]>::sort_unstable_by<<gogo_ui::runtime::Runtime>::set_items_by_id::{closure#4}>::{closure#0}>'2

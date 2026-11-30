@@ -1,4 +1,4 @@
-# `start_program` at commit 7decb82066c30af42df83573c3ba76c8b76c8f7f: instructions by function, 1062086 in all.
+# `start_program` at commit 1e0f789b4ba278bf5eb9636a1808930bb813fcb5: instructions by function, 1062085 in all.
 # A function's own code only: what it calls is counted at the called function.
 368541 __memcpy_avx_unaligned_erms
 32186 _int_malloc
@@ -206,8 +206,8 @@
 339 gogo_ui::runtime::resolve_into::{closure#46}
 338 <read_fonts::table_ref::TableRef<read_fonts::tables::cmap::Cmap4Marker>>::end_code
 336 gogo_ui::layout::free_axis
+329 <hashbrown::map::HashMap<u64, gogo_text::KeptMeasure, std::hash::random::RandomState>>::insert
 328 <skrifa::metrics::Metrics>::new::<&skrifa::instance::Location>
-324 <hashbrown::map::HashMap<u64, gogo_text::KeptMeasure, std::hash::random::RandomState>>::insert
 311 <core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<bool, <alloc::vec::Vec<bool>>::extend_trusted<core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>::{closure#0}>::{closure#0}>
 304 <alloc::vec::Vec<cosmic_text::shape::ShapeSpan> as core::ops::drop::Drop>::drop
 300 <gogo_ui::layout::Lay>::reveal
@@ -228,7 +228,7 @@
 252 <read_fonts::tables::layout::ChainedSequenceContext as read_fonts::read::FontRead>::read
 248 core::ptr::drop_glue::<cosmic_text::attrs::AttrsList>
 247 <read_fonts::table_ref::TableRef<read_fonts::TableDirectoryMarker>>::table_records
-247 <turbodot::program::Program<storvald_perf::AppState>>::make
+241 <turbodot::program::Program<storvald_perf::AppState>>::make
 229 <gogo_ui::runtime::Runtime>::frame_retained
 225 core::slice::memchr::memchr_aligned
 224 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
