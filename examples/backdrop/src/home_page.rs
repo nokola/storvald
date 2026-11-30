@@ -13,6 +13,8 @@ pub struct HomePage;
 impl Page<AppState> for HomePage {
     const PAGE: &'static BuiltPage = &PAGE;
     type Handler = Handler;
+    /// A touch beside this page's nodes is the board's.
+    const TAKES_EVERY_TOUCH: bool = false;
 
     /// Says which page the backdrop is, once: the first page is made
     /// before any page that says `backdrop` is drawn.

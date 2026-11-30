@@ -1722,9 +1722,7 @@ impl<A: 'static> Program<A> {
         if is_shown_now {
             page_ui.runtime.play_entrances(&page_ui.page);
         }
-        // Page drawn on the backdrop keeps no touch beside its nodes:
-        // that touch is backdrop page's (a stroke on a painting).
-        page_ui.is_modal = page.takes_every_touch() && !page_ui.page.has_backdrop;
+        page_ui.is_modal = page.takes_every_touch();
         // Screen's facts and language, before page's `loaded`: what
         // page's code writes there is in that language.
         self.platform.apply(&page_ui.page, &mut page_ui.runtime);

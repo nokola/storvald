@@ -15,6 +15,8 @@ pub struct PenPage;
 impl Page<AppState> for PenPage {
     const PAGE: &'static BuiltPage = &PAGE;
     type Handler = Handler;
+    /// A touch beside this page's nodes is the board's.
+    const TAKES_EVERY_TOUCH: bool = false;
 
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
         match event.handler {

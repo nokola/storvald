@@ -1029,8 +1029,9 @@ impl<A: 'static> Nav<A> {
     /// A page whose file says `backdrop` (`page { backdrop  View root
     /// { … } }`) is drawn on it: program draws backdrop page once,
     /// still, at the bottom, and no page between the two. Backdrop page
-    /// is not drawn while no drawn page says `backdrop`. A touch that
-    /// such a page's nodes do not take goes to backdrop page.
+    /// is not drawn while no drawn page says `backdrop`. A touch reaches
+    /// backdrop page through a page on it that says `TAKES_EVERY_TOUCH
+    /// = false`, where that page's nodes do not take it.
     ///
     /// Back is not asked of it. Another page reaches it with `tell`. A
     /// second call frees the backdrop page before and takes `page`.

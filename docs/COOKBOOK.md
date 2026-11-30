@@ -1824,8 +1824,10 @@ What TurboDot does with that line:
   the backdrop: the menu is hidden, the backdrop shows, and Back returns
   to the menu.
 - While no drawn page says `backdrop`, the backdrop page is not drawn.
-- A touch that the page's nodes do not take goes to the backdrop page (a
-  stroke on the painting, a drag in the world).
+- A touch goes to the page first. A page that says `const
+  TAKES_EVERY_TOUCH: bool = false;` lets a touch its nodes do not take go
+  on to the backdrop page (a stroke on the painting, a drag in the
+  world). A page that does not say so keeps every touch.
 
 A page on the backdrop writes no `const KIND`: it is a fullscreen page.
 A dialog over it stays `PageKind::Overlay` and shows the page that

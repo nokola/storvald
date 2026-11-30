@@ -2,8 +2,9 @@
 // `Nav::set_backdrop`). It is behind every page whose file says
 // `backdrop`, drawn once, and it never slides with a page.
 //
-// A touch that such a page's nodes do not take comes here: `mark` counts
-// its presses.
+// A touch comes here through a page that says `TAKES_EVERY_TOUCH =
+// false`, where that page's nodes do not take it: `mark` counts its
+// presses.
 uses "look.gogo"
 
 View boardPage background=$board {

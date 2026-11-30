@@ -221,6 +221,28 @@ fn a_second_backdrop_page_takes_the_place_of_the_first() {
     assert_eq!(program.app().mark_presses, 1);
 }
 
+/// The pen page's file, with a struct that keeps every touch (the
+/// default): a page that shows the board and works on it itself.
+#[derive(Default)]
+struct KeepsEveryTouch;
+
+impl Page<AppState> for KeepsEveryTouch {
+    const PAGE: &'static BuiltPage = &crate::ui::pen_page::PAGE;
+    type Handler = crate::ui::pen_page::Handler;
+
+    fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<Self::Handler>) {}
+}
+
+#[test]
+fn a_page_on_the_board_that_keeps_every_touch_hands_the_board_none() {
+    let mut program: Program<AppState> = started();
+    program.go(KeepsEveryTouch);
+    let_the_slides_end(&mut program);
+    assert!(program.is_drawn::<BoardPage>(), "the board shows under it");
+    assert!(tap_the_boards_mark(&mut program, 1.0), "the page took the press");
+    assert_eq!(program.app().mark_presses, 0, "and the board did not get it");
+}
+
 /// A page whose file says `backdrop`, in a program that never said which
 /// page the backdrop is: nothing would be drawn under it.
 #[test]
