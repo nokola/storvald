@@ -1,10 +1,10 @@
-# `leave_and_come_back` at commit 049f30bf94286764816966f32644973a02b902c4: instructions by function, 118823 in all.
+# `leave_and_come_back` at commit 7decb82066c30af42df83573c3ba76c8b76c8f7f: instructions by function, 118931 in all.
 # A function's own code only: what it calls is counted at the called function.
 22314 <gogo_ui::runtime::Runtime>::set_screen
 10849 _int_free_merge_chunk
 7799 free
 6478 <gogo_ui::runtime::Runtime>::tick
-5792 __memcmp_avx2_movbe
+5779 __memcmp_avx2_movbe
 4909 <gogo_ui::runtime::Runtime>::is_hook_playing_by_id
 4504 gogo_ui::runtime::resolve_into
 3761 <turbodot::program::Program<storvald_perf::AppState>>::frame
@@ -43,15 +43,16 @@
 440 <turbodot::pages::PageStack>::get_mut
 424 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 422 <gogo_ui::runtime::Runtime>::play_hook_on_drawn_nodes
+385 <turbodot::pages::PageStack>::get
 375 <gogo_ui::layout::LayoutCache>::run
 363 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
-363 <turbodot::pages::PageStack>::get
 354 <gogo_ui::layout::LookCopy>::diff
 327 <gogo_ui::runtime::Runtime>::play_action
 324 <gogo_ui::layout::LookCopy>::follow
 297 <gogo_ui::page::Page>::kind_default::{closure#0}
 295 core::ptr::drop_glue::<gogo_ui::runtime::Runtime>
 294 gogo_ui::runtime::compose_anim
+255 <turbodot::program::Program<storvald_perf::AppState>>::order_drawn_pages
 238 <gogo_ui::anim::Easing>::parse
 222 <gogo_ui::draw::DrawCache>::run
 213 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
@@ -64,7 +65,6 @@
 170 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, bool)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, bool), core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::page::AnimTrack>, <gogo_ui::runtime::Runtime>::play_id::{closure#1}>, <gogo_ui::runtime::Runtime>::play_id::{closure#2}>>>::from_iter
 162 <turbodot::program::Program<storvald_perf::AppState>>::back_once
 156 <gogo_ui::layout::LayoutCache>::remember_part
-156 <turbodot::program::Program<storvald_perf::AppState>>::order_drawn_pages
 148 gogo_ui::runtime::compose_anim::{closure#0}
 138 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 135 storvald_perf::scenarios::close
