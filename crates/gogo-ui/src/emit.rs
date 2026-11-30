@@ -1808,10 +1808,15 @@ fn emit_page_widgets(page: &Page, slots: &[CodeSlot], rows: &[CodeRows], code: &
         s.push_str(&format!("            self.{}.sync(page, rt, NAMES.{}, |row, root| {}::new(row, &NAMES.{}.at(root)), |row, page, rt| gogo_ui::WidgetSet::load(row, page, rt));\n", row.field, row.repeat_names, row.row_struct, row.repeat_names));
     }
     s.push_str("        }\n    }\n\n    impl Default for Widgets {\n        fn default() -> Widgets {\n            Widgets::new()\n        }\n    }\n\n");
-    s.push_str("    impl gogo_ui::WidgetSet<Handler> for Widgets {\n        fn route(&mut self, page: &mut gogo_ui::Page, rt: &mut gogo_ui::Runtime, event: &gogo_ui::Event, heard: &mut dyn FnMut(Handler)) -> bool {\n");
-    s.push_str("            self.sync_rows(page, rt);\n");
     let arms = |slot: &CodeSlot| signal_arms(page, slot, code, &|name, _is_emit, value| Some(page_call(name, value, None)), "super::", "                    ");
-    s.push_str(&route_body_with_rows(slots, rows, &arms, "            "));
+    let body: String = route_body_with_rows(slots, rows, &arms, "            ");
+    // No signal reaches the page (a widget that raises none, a placement
+    // that wires none): `heard` stays unused, said so, or it is a warning
+    // in the app's build.
+    let heard: &str = if body.contains("heard") { "heard" } else { "_heard" };
+    s.push_str(&format!("    impl gogo_ui::WidgetSet<Handler> for Widgets {{\n        fn route(&mut self, page: &mut gogo_ui::Page, rt: &mut gogo_ui::Runtime, event: &gogo_ui::Event, {heard}: &mut dyn FnMut(Handler)) -> bool {{\n"));
+    s.push_str("            self.sync_rows(page, rt);\n");
+    s.push_str(&body);
     s.push_str("        }\n\n");
     s.push_str(&set_forwards_with_rows(slots, rows, "        "));
     s.push_str("    }\n");
@@ -1890,10 +1895,17 @@ fn emit_row_widgets(page: &Page, row: &CodeRows, code: &WidgetCode<'_>) -> Strin
         s.push_str(&format!("                {}: <{} as gogo_ui::Widget>::new(&names.{}),\n", slot.field, slot.path, slot.names));
     }
     s.push_str("            }\n        }\n    }\n\n");
-    s.push_str(&format!("    impl gogo_ui::WidgetSet<Handler> for {} {{\n        fn route(&mut self, page: &mut gogo_ui::Page, rt: &mut gogo_ui::Runtime, event: &gogo_ui::Event, heard: &mut dyn FnMut(Handler)) -> bool {{\n            let row: usize = self.row;\n", row.row_struct));
     let arms = |slot: &CodeSlot| signal_arms(page, slot, code, &|name, _is_emit, value| Some(page_call(name, value, Some("row"))), "super::", "                    ");
     let stop: String = format!("self.names.root{}", row.root_suffix);
-    s.push_str(&route_body(&row.slots, "self.names", Some(&stop), &arms, "            "));
+    let body: String = route_body(&row.slots, "self.names", Some(&stop), &arms, "            ");
+    // The row's place goes only into what reaches the page: with no signal
+    // that does, `heard` and the place stay unused (see `emit_page_widgets`).
+    if body.contains("heard") {
+        s.push_str(&format!("    impl gogo_ui::WidgetSet<Handler> for {} {{\n        fn route(&mut self, page: &mut gogo_ui::Page, rt: &mut gogo_ui::Runtime, event: &gogo_ui::Event, heard: &mut dyn FnMut(Handler)) -> bool {{\n            let row: usize = self.row;\n", row.row_struct));
+    } else {
+        s.push_str(&format!("    impl gogo_ui::WidgetSet<Handler> for {} {{\n        fn route(&mut self, page: &mut gogo_ui::Page, rt: &mut gogo_ui::Runtime, event: &gogo_ui::Event, _heard: &mut dyn FnMut(Handler)) -> bool {{\n", row.row_struct));
+    }
+    s.push_str(&body);
     s.push_str("        }\n\n");
     s.push_str(&set_forwards(&row.slots, "        "));
     s.push_str("    }\n");

@@ -577,8 +577,13 @@ fn a_widget_with_code_and_no_signal_is_routed() {
     let rust: String = page_code(&c);
     assert!(rust.contains("    #[derive(Clone, Copy, Debug, PartialEq, Eq)]\n    pub enum Handler {\n    }"), "{rust}");
     assert!(rust.contains("pub badge: crate::Badge,") && rust.contains("match signal {}"), "{rust}");
+    assert!(rust.contains("event: &gogo_ui::Event, _heard: &mut dyn FnMut(Handler)) -> bool {"), "no signal reaches the page, so `heard` says it is unused: {rust}");
     let shape: String = widget_code(&c);
     assert!(shape.contains("pub enum BadgeSignal {\n}"), "{shape}");
+    // The same in a repeat's rows: no `heard`, and no row's place to hand.
+    let c = compiled("widget Badge {\n    code crate::Badge\n    Button face text=\"!\", on:activate=Tapped\n}\nView page {\n    Column list {\n        repeat lines {\n            Row line {\n                Badge badge\n            }\n        }\n    }\n}\n");
+    let rust: String = page_code(&c);
+    assert!(rust.contains("    impl gogo_ui::WidgetSet<Handler> for LinesWidgets {\n        fn route(&mut self, page: &mut gogo_ui::Page, rt: &mut gogo_ui::Runtime, event: &gogo_ui::Event, _heard: &mut dyn FnMut(Handler)) -> bool {\n            let mut at"), "{rust}");
 }
 
 /// The signals one event raises come out in the order they were made, past
