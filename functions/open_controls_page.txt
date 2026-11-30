@@ -1,4 +1,4 @@
-# `open_controls_page` at commit c7f0ce39517fd32c26c1aba24ead2b08368ee922: instructions by function, 125437 in all.
+# `open_controls_page` at commit 5100a04efaaec721fecfaeb8d2d2bb353be12057: instructions by function, 125545 in all.
 # A function's own code only: what it calls is counted at the called function.
 27013 __memcpy_avx_unaligned_erms
 11818 <gogo_ui::tree::PlacedTree>::build
@@ -24,7 +24,7 @@
 1263 <gogo_ui::runtime::Runtime>::set_screen
 1140 gogo_ui::input::event_action
 868 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
-728 __memcmp_avx2_movbe
+779 __memcmp_avx2_movbe
 612 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
 599 <gogo_ui::anim::Player>::new
 590 gogo_ui::draw::hit_laid_at
@@ -82,17 +82,18 @@
 57 <turbodot::program::Program<storvald_perf::AppState>>::tap::<gogo_ui::page::NodeId>
 55 <turbodot::pages::PageStack>::get
 55 gogo_ui::input::scroll_ancestor
+52 _dl_addr_inside_object
 51 _int_free_chunk
 49 <turbodot::pages::PageUi>::covers
 48 <alloc::vec::Vec<bool> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<bool, core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>>::from_iter
 48 <turbodot::pages::PageUi>::handler_name_id_with::<<turbodot::page::HandlerTable<storvald_perf::ui::first_page::Handler>>::handler_of::{closure#0}>
 48 __cxa_thread_atexit_impl
 48 __rustc::__rust_alloc_zeroed
+42 _dl_find_dso_for_object
 40 <turbodot::page::Plain<storvald_perf::pages::FirstPage, storvald_perf::ui::first_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::handle
 38 <gogo_ui::runtime::Resolved>::hidden_by_id
 38 pthread_mutex_lock@@GLIBC_2.2.5
 37 <turbodot::page::Nav<storvald_perf::AppState>>::go::<storvald_perf::pages::ControlsPage, turbodot::page::AsPage>
-37 _dl_find_dso_for_object
 36 <turbodot::page::Plain<storvald_perf::pages::ControlsPage, storvald_perf::ui::controls_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::read_handler_names
 36 <turbodot::program::Program<storvald_perf::AppState>>::order_top_with_placed
 35 <turbodot::pages::PagePlatform>::apply
