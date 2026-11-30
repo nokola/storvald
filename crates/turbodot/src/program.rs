@@ -444,6 +444,25 @@ impl<A: 'static> Program<A> {
         }
     }
 
+    /// Frees cached page whose struct is a `P`. Other cached pages stay.
+    /// Next open of a `P` makes it again.
+    ///
+    /// Needed for page too big to keep cached on every device: phone
+    /// with little memory frees it after each leave, any phone when OS
+    /// says memory is short, while small pages stay cached everywhere.
+    ///
+    /// Page on back stack, or still on its way out, is not freed: only
+    /// once its `left` ran and it is cached.
+    ///
+    /// Returns true when a page was freed.
+    pub fn free_cached_page<P: 'static>(&mut self) -> bool {
+        let page_type: TypeId = TypeId::of::<P>();
+        let Some(at) = self.cached.iter().position(|id| self.page_type(*id) == Some(page_type)) else { return false };
+        let id: PageId = self.cached.remove(at);
+        self.free(id);
+        true
+    }
+
     /// Adds font file for characters no page font has.
     ///
     /// Needed because such a character draws as empty box: Roboto has no

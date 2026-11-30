@@ -349,6 +349,39 @@ mod tests {
         assert!(program.ui().text_of(SETTINGS.body_text).is_some_and(|text| text.starts_with("Line 1 ")), "`loaded` ran for the new page");
     }
 
+    /// `free_cached_page` frees cached page of one type. Other cached
+    /// pages stay; page on back stack is not freed.
+    #[test]
+    fn free_cached_page_frees_the_cached_page_of_that_type_alone() {
+        /// `edit_page.gogo` as a second cached page.
+        struct CachedEdit;
+        impl CachedPage<AppState> for CachedEdit {
+            const PAGE: &'static BuiltPage = &edit_page::PAGE;
+            type Handler = edit_page::Handler;
+            fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<edit_page::Handler>) {}
+            fn reopened(&mut self, _fresh: CachedEdit) {}
+        }
+        let mut program: Program<AppState> = started(AppState::default());
+        open_settings(&mut program, 1.0);
+        assert!(!program.free_cached_page::<SettingsPage>(), "page on back stack is not freed");
+        program.ui_mut().set_scroll(SETTINGS.body, [0.0, 200.0]);
+        frame(&mut program, 0.016);
+        assert!(program.back());
+        let_the_slides_end(&mut program);
+        program.go(CachedEdit);
+        let_the_slides_end(&mut program);
+        assert!(program.back());
+        let_the_slides_end(&mut program);
+        assert_eq!(program.cached_page_count(), 2, "both pages cached");
+
+        assert!(program.free_cached_page::<CachedEdit>());
+        assert_eq!(program.cached_page_count(), 1, "the settings page stays cached");
+        assert!(!program.free_cached_page::<CachedEdit>(), "no page of that type is left");
+
+        open_settings(&mut program, 2.0);
+        assert_eq!(program.ui().scroll_of(SETTINGS.body), [0.0, 200.0], "the same settings page");
+    }
+
     /// Cached page opened again while still sliding out is the same page:
     /// slide stops, page is neither cached nor made a second time.
     #[test]
