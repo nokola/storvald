@@ -1,4 +1,4 @@
-# `text_change` at commit a659253246cb29c51fb3328c1f5cc38aaaf889d3: instructions by function, 69269 in all.
+# `text_change` at commit 5efb569f8801ed4e4dd2017ec69e83166e1ad2fd: instructions by function, 69278 in all.
 # A function's own code only: what it calls is counted at the called function.
 14178 gogo_ui::draw::walk'2
 8150 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -6,7 +6,7 @@
 5585 <gogo_ui::page::Page>::prop_by_id
 5535 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
 5267 <gogo_ui::runtime::Resolved>::prop_by_id
-2987 __memcpy_avx_unaligned_erms
+2985 __memcpy_avx_unaligned_erms
 2059 gogo_ui::runtime::resolve_into
 1758 gogo_ui::layout::follow_table::<gogo_ui::layout::Rect>
 1668 <gogo_ui::runtime::Runtime>::set_screen
@@ -22,7 +22,7 @@
 438 gogo_ui::runtime::settle_seats
 379 <gogo_ui::runtime::Resolved>::inherited
 360 _int_malloc
-334 __memcmp_avx2_movbe
+335 __memcmp_avx2_movbe
 314 gogo_text::cache_key
 283 <gogo_ui::layout::Lay>::size_at_flag
 258 <gogo_ui::runtime::Resolved>::follow
@@ -32,8 +32,8 @@
 208 <gogo_ui::layout::Lay>::text_extent
 204 gogo_ui::draw::own_opacity
 192 <gogo_ui::layout::LookCopy>::follow
+188 <turbodot::program::Program<storvald_perf::AppState>>::frame
 187 <gogo_ui::draw::DrawCache>::emit
-186 <turbodot::program::Program<storvald_perf::AppState>>::frame
 184 <turbodot::pages::PageUi>::frame
 173 <gogo_ui::runtime::Runtime>::frame_retained
 172 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&u64>
@@ -41,17 +41,17 @@
 140 roundf
 136 <gogo_text::TextEngine>::measure
 128 <gogo_ui::layout::LayoutCache>::run
+126 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 126 gogo_ui::runtime::resolve_into::{closure#46}
-123 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 120 <alloc::raw_vec::RawVecInner>::finish_grow
 118 <gogo_ui::input::Input>::tick
-113 <turbodot::pages::PageUi>::relayout
+114 <turbodot::pages::PageUi>::relayout
 112 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
 93 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::layout::Memo)>>::extend_trusted::<core::iter::adapters::map::Map<alloc::vec::drain::Drain<gogo_ui::layout::Memo>, <gogo_ui::layout::LayoutCache>::patch::{closure#3}>>
 93 <gogo_ui::runtime::Runtime>::root_pose
-89 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
-85 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
+91 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
+87 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 83 gogo_ui::runtime::compose_anim
 81 <gogo_ui::runtime::Runtime>::set_text
 76 __memset_avx2_unaligned_erms
