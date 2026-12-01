@@ -1,4 +1,4 @@
-# `first_frame_of_controls_page` at commit 9605eb75eb3f0f3bd7e0a6289251a7a00a53978b: instructions by function, 4949753 in all.
+# `first_frame_of_controls_page` at commit ee91a83830fb052f1b253d9389a609df45e8f3fc: instructions by function, 4949733 in all.
 # A function's own code only: what it calls is counted at the called function.
 403474 <gogo_ui::page::Page>::kind_default::{closure#0}
 315542 <gogo_ui::page::Page>::prop_by_id
@@ -44,7 +44,7 @@
 26266 <hashbrown::map::HashMap<cosmic_text::attrs::FontMatchAttrs, alloc::sync::Arc<alloc::vec::Vec<cosmic_text::font::system::FontMatchKey>>, core::hash::BuildHasherDefault<rustc_hash::FxHasher>>>::rustc_entry
 25330 <cosmic_text::shape::ShapeLine>::layout_spans
 25026 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&u64>
-24457 <gogo_text::TextEngine>::measure
+24434 <gogo_text::TextEngine>::measure
 23822 <gogo_ui::runtime::Resolved>::inherited
 23175 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
 22908 <read_fonts::table_ref::TableRef<read_fonts::tables::gsub::LigatureSubstFormat1Marker> as harfrust::hb::ot_layout_gsubgpos::Apply>::apply_with_external_cache
@@ -92,7 +92,7 @@
 10930 <harfrust::hb::ot_shape_plan::ShapePlanKey>::matches
 10656 <smol_str::Repr>::new
 10513 gogo_ui::draw::clips
-10270 __memcmp_avx2_movbe
+10263 __memcmp_avx2_movbe
 9920 gogo_ui::font_style::split_style
 9683 <harfrust::hb::buffer::hb_buffer_t>::sync
 9424 <cosmic_text::buffer_line::BufferLine>::layout
@@ -136,7 +136,7 @@
 5075 <hashbrown::raw::RawTable<(u64, gogo_text::KeptMeasure)>>::reserve_rehash::<hashbrown::map::make_hasher<u64, gogo_text::KeptMeasure, std::hash::random::RandomState>::{closure#0}>
 5052 <core::iter::adapters::chain::Chain<core::iter::adapters::map::Map<core::str::iter::CharIndices, unicode_linebreak::linebreaks::{closure#0}>, core::iter::sources::once::Once<(usize, u8)>> as core::iter::traits::iterator::Iterator>::try_fold::<(), <core::iter::adapters::scan::Scan<_, _, _> as core::iter::traits::iterator::Iterator>::try_fold::scan<(usize, u8), (u8, bool), (usize, bool, bool), (), core::ops::control_flow::ControlFlow<(usize, unicode_linebreak::BreakOpportunity)>, unicode_linebreak::linebreaks::{closure#1}, core::iter::traits::iterator::Iterator::find_map::check<(usize, bool, bool), (usize, unicode_linebreak::BreakOpportunity), &mut unicode_linebreak::linebreaks::{closure#2}>::{closure#0}>::{closure#0}, core::ops::control_flow::ControlFlow<core::ops::control_flow::ControlFlow<(usize, unicode_linebreak::BreakOpportunity)>>>
 4978 <read_fonts::table_ref::TableRef<read_fonts::tables::gsub::LigatureMarker> as read_fonts::read::FontRead>::read
-4939 <hashbrown::map::HashMap<u64, gogo_text::KeptMeasure, std::hash::random::RandomState>>::insert
+4945 <hashbrown::map::HashMap<u64, gogo_text::KeptMeasure, std::hash::random::RandomState>>::insert
 4712 <alloc::vec::Vec<cosmic_text::shape::ShapeSpan> as core::ops::drop::Drop>::drop
 4620 __rustc::__rust_alloc
 4606 _int_free_maybe_trim
@@ -202,7 +202,7 @@
 1277 <gogo_ui::layout::LayoutCache>::full
 1260 <read_fonts::table_ref::TableRef<read_fonts::tables::gpos::PairPosFormat1Marker>>::coverage
 1207 <read_fonts::table_ref::TableRef<read_fonts::tables::layout::ClassDefFormat2Marker>>::class_range_records
-1164 <gogo_ui::runtime::Runtime>::frame_retained
+1167 <gogo_ui::runtime::Runtime>::frame_retained
 960 <gogo_ui::runtime::Resolved>::slider_value
 942 <read_fonts::table_ref::TableRef<read_fonts::tables::gpos::PairPosFormat2Marker>>::class2_count
 925 <read_fonts::table_ref::TableRef<read_fonts::tables::gpos::PairPosFormat1Marker>>::value_format1
@@ -304,8 +304,8 @@
 34 core::ptr::drop_glue::<gogo_ui::layout::Tables>
 34 gogo_ui::anim::ease_in
 32 <gogo_ui::anim::Player>::resolve_pending_percent
+28 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 28 gogo_ui::runtime::copy_repeat_rows
-27 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 26 core::ptr::drop_glue::<alloc::vec::drain::Drain<(gogo_ui::page::NodeId, gogo_ui::page::State, gogo_ui::page::StrId, alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::anim::Channel, f32, bool)>, alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, gogo_ui::page::Value, bool)>)>>
 25 <alloc::vec::Vec<&gogo_ui::page::Transition> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<&gogo_ui::page::Transition, core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::page::Transition>, gogo_ui::runtime::find_rule::{closure#3}>>>::from_iter
 25 sbrk

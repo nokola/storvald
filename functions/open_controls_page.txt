@@ -1,4 +1,4 @@
-# `open_controls_page` at commit 9605eb75eb3f0f3bd7e0a6289251a7a00a53978b: instructions by function, 126255 in all.
+# `open_controls_page` at commit ee91a83830fb052f1b253d9389a609df45e8f3fc: instructions by function, 126213 in all.
 # A function's own code only: what it calls is counted at the called function.
 27053 __memcpy_avx_unaligned_erms
 11818 <gogo_ui::tree::PlacedTree>::build
@@ -24,7 +24,7 @@
 1263 <gogo_ui::runtime::Runtime>::set_screen
 1140 gogo_ui::input::event_action
 868 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
-737 __memcmp_avx2_movbe
+716 __memcmp_avx2_movbe
 612 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
 599 <gogo_ui::anim::Player>::new
 590 gogo_ui::draw::hit_laid_at
@@ -68,11 +68,10 @@
 72 <gogo_ui::input::Input>::push_event
 72 <turbodot::program::Program<storvald_perf::AppState>>::open
 72 _int_free_maybe_trim
+68 <turbodot::program::Program<storvald_perf::AppState>>::page_that_takes
 68 __rustc::__rust_dealloc
-66 core::slice::memchr::memchr_aligned
 63 <gogo_ui::runtime::Runtime>::disabled::<gogo_ui::page::NodeId>
-63 <turbodot::program::Program<storvald_perf::AppState>>::page_that_takes
-62 <turbodot::program::Program<storvald_perf::AppState>>::call_with_placed
+62 <turbodot::program::Program<storvald_perf::AppState>>::call_with_children
 62 __libc_calloc2
 62 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 62 gogo_ui::runtime::compose_anim
@@ -89,12 +88,13 @@
 48 __cxa_thread_atexit_impl
 48 __rustc::__rust_alloc_zeroed
 40 <turbodot::page::Plain<storvald_perf::pages::FirstPage, storvald_perf::ui::first_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::handle
+40 core::slice::memchr::memchr_aligned
 38 <gogo_ui::runtime::Resolved>::hidden_by_id
 38 pthread_mutex_lock@@GLIBC_2.2.5
 37 <turbodot::page::Nav<storvald_perf::AppState>>::go::<storvald_perf::pages::ControlsPage, turbodot::page::AsPage>
 37 _dl_find_dso_for_object
 36 <turbodot::page::Plain<storvald_perf::pages::ControlsPage, storvald_perf::ui::controls_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::read_handler_names
-36 <turbodot::program::Program<storvald_perf::AppState>>::order_top_with_placed
+36 <turbodot::program::Program<storvald_perf::AppState>>::order_top_with_children
 35 <turbodot::pages::PagePlatform>::apply
 34 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop
 33 <turbodot::pages::PageStack>::get_mut

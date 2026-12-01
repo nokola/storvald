@@ -1,4 +1,4 @@
-# `first_frame_of_list_page_again` at commit 9605eb75eb3f0f3bd7e0a6289251a7a00a53978b: instructions by function, 8311854 in all.
+# `first_frame_of_list_page_again` at commit ee91a83830fb052f1b253d9389a609df45e8f3fc: instructions by function, 8311795 in all.
 # A function's own code only: what it calls is counted at the called function.
 1547302 <gogo_ui::page::Page>::kind_default::{closure#0}
 1280313 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -31,7 +31,7 @@
 34744 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&u64>
 33694 gogo_ui::runtime::ladder_motion_and_seat
 28916 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
-27852 <gogo_text::TextEngine>::measure
+27800 <gogo_text::TextEngine>::measure
 25276 <gogo_ui::layout::Lay>::seat
 24770 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
 24635 gogo_ui::runtime::resolve_into::{closure#46}
@@ -71,13 +71,13 @@
 3894 <gogo_ui::runtime::Runtime>::set_screen
 3500 <gogo_ui::layout::Lay>::place_alone'2
 3463 <gogo_ui::layout::LayoutCache>::full
-3250 <gogo_ui::runtime::Runtime>::frame_retained
+3253 <gogo_ui::runtime::Runtime>::frame_retained
 3216 <gogo_ui::runtime::Resolved>::ident_by_id
 2844 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
 2760 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
 2629 <gogo_ui::runtime::Resolved>::font_size
 2424 _int_free_maybe_trim
-2221 __memcmp_avx2_movbe
+2210 __memcmp_avx2_movbe
 1717 _int_free_chunk
 1605 gogo_ui::draw::walk
 1604 <gogo_ui::draw::DrawCache>::emit
@@ -154,7 +154,7 @@
 34 core::ptr::drop_glue::<gogo_ui::layout::Tables>
 34 gogo_ui::anim::ease_in
 32 <gogo_ui::anim::Player>::resolve_pending_percent
-27 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
+28 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 26 core::ptr::drop_glue::<alloc::vec::drain::Drain<(gogo_ui::page::NodeId, gogo_ui::page::State, gogo_ui::page::StrId, alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::anim::Channel, f32, bool)>, alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, gogo_ui::page::Value, bool)>)>>
 25 <alloc::vec::Vec<&gogo_ui::page::Transition> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<&gogo_ui::page::Transition, core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::page::Transition>, gogo_ui::runtime::find_rule::{closure#3}>>>::from_iter
 24 <alloc::raw_vec::RawVec<gogo_ui::layout::StackLists>>::grow_one

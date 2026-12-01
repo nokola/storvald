@@ -9,26 +9,26 @@ What gogo and TurboDot cost in the measured program (`perf/` on `main`), counted
 
 ## Last run
 
-2026-11-30T23:02:28Z, commit [9605eb7](https://github.com/nokola/storvald/commit/9605eb75eb3f0f3bd7e0a6289251a7a00a53978b), rustc 1.100.1, machine `github-ubuntu26`. 76 runs so far.
+2026-12-01T06:51:33Z, commit [ee91a83](https://github.com/nokola/storvald/commit/ee91a83830fb052f1b253d9389a609df45e8f3fc), rustc 1.100.1, machine `github-ubuntu26`. 77 runs so far.
 
 | Scenario | What is counted | Instructions | Against run before | Allocations | Nodes placed | Nodes measured |
 |---|---|---:|---:|---:|---:|---:|
-| `compile_controls_page` | gogo compiles the controls page's file | 3,203,145 | +0.1 % | 3,517 | 0 | 0 |
-| `start_program` | program is made and runs its first frame | 1,062,793 | +0.0 % | 341 | 6 | 8 |
-| `open_controls_page` | tap that opens the controls page: page is made | 126,255 | +0.5 % | 67 | 0 | 0 |
-| `first_frame_of_controls_page` | first frame of the controls page: its first layout | 4,949,753 | +0.1 % | 1,664 | 115 | 229 |
-| `open_list_page` | tap that opens the list page: page and its 100 rows are made | 1,824,797 | -0.1 % | 2,561 | 0 | 0 |
-| `first_frame_of_list_page` | first frame of the list page: its first layout | 21,741,677 | +0.0 % | 6,047 | 413 | 910 |
-| `open_list_page_again` | same tap, at page's second open | 1,838,774 | +0.0 % | 2,556 | 0 | 0 |
-| `first_frame_of_list_page_again` | first frame of the list page at its second open | 8,311,854 | +0.3 % | 599 | 413 | 910 |
+| `compile_controls_page` | gogo compiles the controls page's file | 3,205,600 | +0.1 % | 3,517 | 0 | 0 |
+| `start_program` | program is made and runs its first frame | 1,062,743 | -0.0 % | 341 | 6 | 8 |
+| `open_controls_page` | tap that opens the controls page: page is made | 126,213 | -0.0 % | 67 | 0 | 0 |
+| `first_frame_of_controls_page` | first frame of the controls page: its first layout | 4,949,733 | -0.0 % | 1,664 | 115 | 229 |
+| `open_list_page` | tap that opens the list page: page and its 100 rows are made | 1,824,153 | -0.0 % | 2,561 | 0 | 0 |
+| `first_frame_of_list_page` | first frame of the list page: its first layout | 21,741,355 | -0.0 % | 6,047 | 413 | 910 |
+| `open_list_page_again` | same tap, at page's second open | 1,837,899 | -0.0 % | 2,556 | 0 | 0 |
+| `first_frame_of_list_page_again` | first frame of the list page at its second open | 8,311,795 | -0.0 % | 599 | 413 | 910 |
 | `draw_list_of_list_page` | draw list of the list page, walked whole | 2,706,929 | +0.0 % | 7 | 0 | 0 |
-| `still_frame` | frame of the controls page while nothing changes | 3,308 | +4.3 % | 0 | 0 | 0 |
-| `mouse_move` | mouse moves onto another row of the controls page, and the frame after | 114,193 | +0.1 % | 0 | 0 | 0 |
-| `scroll_step` | finger pans the list one step, and the frame after | 3,352,716 | +0.0 % | 0 | 0 | 0 |
-| `slider_drag_step` | finger drags a slider one step, and the frame after | 63,103 | +0.2 % | 0 | 0 | 0 |
-| `text_change` | code writes a new text to one label, and the frame after | 69,186 | +0.2 % | 3 | 0 | 2 |
-| `slide_frame` | frame while the controls page slides in | 3,952 | +3.5 % | 0 | 0 | 0 |
-| `leave_and_come_back` | controls page leaves and first page comes back, to the end of both anims | 120,765 | +1.5 % | 0 | 0 | 0 |
+| `still_frame` | frame of the controls page while nothing changes | 3,309 | +0.0 % | 0 | 0 | 0 |
+| `mouse_move` | mouse moves onto another row of the controls page, and the frame after | 114,200 | +0.0 % | 0 | 0 | 0 |
+| `scroll_step` | finger pans the list one step, and the frame after | 3,352,715 | -0.0 % | 0 | 0 | 0 |
+| `slider_drag_step` | finger drags a slider one step, and the frame after | 63,092 | -0.0 % | 0 | 0 | 0 |
+| `text_change` | code writes a new text to one label, and the frame after | 69,194 | +0.0 % | 3 | 0 | 2 |
+| `slide_frame` | frame while the controls page slides in | 3,946 | -0.2 % | 0 | 0 | 0 |
+| `leave_and_come_back` | controls page leaves and first page comes back, to the end of both anims | 120,679 | -0.1 % | 0 | 0 | 0 |
 
 ## Numbers that moved
 
