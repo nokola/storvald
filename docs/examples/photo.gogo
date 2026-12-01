@@ -1,0 +1,5 @@
+// The docs' sample child page for a split screen: the photo a clone
+// tool copies from, beside the painting it copies onto.
+View photoRoot background=#202020 {
+    Surface photo draw=picture, fit=contain, width=fill, height=fill
+}

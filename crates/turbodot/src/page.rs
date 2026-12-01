@@ -97,6 +97,8 @@ pub(crate) struct OtherLivePages<'a, A> {
     /// By page's id: signals of its child pages, kept until page hears
     /// them. `None`: page's file wires no signal of a child page.
     pub(crate) child_page_signals: &'a mut [Option<ChildPageSignals>],
+    /// Program's backdrop page (`Nav::set_backdrop`).
+    pub(crate) backdrop: Option<PageId>,
 }
 
 impl<A> OtherLivePages<'_, A> {
@@ -154,7 +156,7 @@ impl<A: 'static> Host<'_, A> {
     /// under it.
     ///
     /// Of several live pages of that type, the one on the back stack is
-    /// called, topmost first.
+    /// called, topmost first. The backdrop page alone: `with_backdrop`.
     ///
     /// WARNING: a page whose function is running is not reached: the
     /// page that calls, and a page that called into it. In
@@ -178,6 +180,23 @@ impl<A: 'static> Host<'_, A> {
     /// page, one that is not a `P`, or one whose function is running.
     pub fn with_child_page<P: 'static>(&mut self, node: impl gogo_ui::NodeName, call: impl FnOnce(&mut P, &mut Host<'_, A>)) -> bool {
         let Some(id) = self.others.child_at(self.others.own, node.node()) else { return false };
+        self.call_other_page(id, call)
+    }
+
+    /// Calls `call` now with the program's backdrop page
+    /// (`Nav::set_backdrop`), when its struct is a `P`. Allocates
+    /// nothing.
+    ///
+    /// Needed apart from `with_page`: a program may show the type of
+    /// its backdrop page a second time (a child page with another
+    /// picture), and `with_page` reaches one page of a type, by where
+    /// the pages sit.
+    ///
+    /// Returns false when `call` did not run: the program has no
+    /// backdrop page, one that is not a `P`, or one whose function is
+    /// running.
+    pub fn with_backdrop<P: 'static>(&mut self, call: impl FnOnce(&mut P, &mut Host<'_, A>)) -> bool {
+        let Some(id) = self.others.backdrop else { return false };
         self.call_other_page(id, call)
     }
 
@@ -233,6 +252,7 @@ impl<A: 'static> Host<'_, A> {
                         parent_of: self.others.parent_of,
                         back_stack: self.others.back_stack,
                         child_page_signals: &mut *self.others.child_page_signals,
+                        backdrop: self.others.backdrop,
                     },
                 };
                 call(page, &mut host);
@@ -533,7 +553,8 @@ pub trait Page<A = ()>: Sized + 'static {
     /// What page writes here is laid out once more before the draw, and
     /// that layout makes no second call. A child page of this
     /// page is laid out again too, in that node's new rectangle, before
-    /// its own call.
+    /// its own call; so is the backdrop page, when this page's file
+    /// names the box it shows in (`backdrop in=`) and that box moved.
     ///
     /// WARNING: page that writes here at every call is laid out twice
     /// in every frame that lays it out. Write only what changed.

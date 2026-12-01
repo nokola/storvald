@@ -2113,7 +2113,9 @@ then the page's one root. `backdrop` says the page is drawn on the host
 program's backdrop page (a painting, a game's world). It is one word on
 a line of its own, the first line of the block, written once. It is
 outside the root on purpose: a root that slides does not move the
-backdrop, and a line inside the root would read as if it did.
+backdrop, and a line inside the root would read as if it did. The one
+word it takes is `in=<box>`, the box of the page the backdrop shows in
+(G7025).
 
 `page` takes no name and no properties, and a file has one `page` block.
 A file with a bare root needs no block.
@@ -2220,6 +2222,38 @@ Fix: a signal `welcome.gogo` declares.
 ```kdl
 View home {
     ChildPage welcome page="welcome.gogo", on:start_pressed=StartPressed
+}
+```
+
+## G7025 — `backdrop in=` that names no box of the page's own file
+
+`backdrop in=<box>` shows the host program's backdrop page in one box
+of the page, not the whole window. The program lays its backdrop page
+out in that box's rectangle, so the box is one rectangle the page's own
+file writes: a named box anywhere under the page's root.
+
+A part of a widget is written in the widget's file, so it is not found
+here. A node of a `repeat`'s row is not one box: every row has it.
+
+Wrong:
+
+```kdl error=G7025
+page {
+    backdrop in=picture
+    View editor {
+        Layers canvas width=fill, height=fill
+    }
+}
+```
+
+Fix: the name of the box, as the file writes it.
+
+```kdl
+page {
+    backdrop in=canvas
+    View editor {
+        Layers canvas width=fill, height=fill
+    }
 }
 ```
 

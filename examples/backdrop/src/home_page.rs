@@ -19,7 +19,7 @@ impl Page<AppState> for HomePage {
     /// Says which page the backdrop is, once: the first page is made
     /// before any page that says `backdrop` is drawn.
     fn loaded(&mut self, host: &mut Host<AppState>) {
-        host.nav.set_backdrop(BoardPage);
+        host.nav.set_backdrop(BoardPage::default());
     }
 
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {

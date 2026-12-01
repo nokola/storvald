@@ -4,6 +4,7 @@ use turbodot::prelude::*;
 
 use crate::AppState;
 use crate::pen_page::PenPage;
+use crate::split_page::SplitPage;
 use crate::ui::tools_page::{Handler, PAGE};
 
 #[derive(Default)]
@@ -16,6 +17,7 @@ impl Page<AppState> for ToolsPage {
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
         match event.handler {
             Handler::Pen => host.nav.go(PenPage),
+            Handler::Split => host.nav.go(SplitPage),
         }
     }
 }

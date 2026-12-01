@@ -585,6 +585,27 @@ fn is_property_transition(n: &AstNode) -> bool {
     n.arrows.is_empty() && n.args.iter().any(|a| a.as_ident().is_some_and(|w| w.contains('.') && !w.starts_with("screen.")))
 }
 
+/// Looks for the node named `name` under `at`, as the file writes it.
+/// `is_in_row`: `at` sits in a `repeat`'s row.
+///
+/// Needed for `backdrop in=<box>`: the box is one written in the page's
+/// own root. A part of a widget is written in the widget's file and is
+/// not found here; a node of a `repeat`'s row is found and said to be
+/// one.
+///
+/// Returns whether the node sits in a `repeat`'s row. `None`: the file
+/// writes no such node under `at`.
+fn written_box(at: &AstNode, name: &str, is_in_row: bool) -> Option<bool> {
+    if at.name.as_deref() == Some(name) {
+        return Some(is_in_row);
+    }
+    let is_in_row: bool = is_in_row || at.type_word == "repeat";
+    at.children.iter().find_map(|child| match child {
+        AstItem::Node(child) => written_box(child, name, is_in_row),
+        AstItem::Assign { .. } => None,
+    })
+}
+
 fn split_target(key: &str) -> Option<(&str, &str)> {
     if PropKey::from_word(key).is_some() {
         return None;
@@ -1013,6 +1034,10 @@ pub struct Compiler<'a> {
     /// The signals the file's `page` block declares
     /// (`Compiled::page_signals`).
     page_signals: Vec<SignalDecl>,
+    /// Box `backdrop in=<name>` names, until `finish` finds its node:
+    /// the name, the line, and where the page's root writes it
+    /// (`written_box`).
+    backdrop_in: Option<(String, u32, Option<bool>)>,
     /// Depth of `choice { }` scopes around the node being compiled — the
     /// Check/unnamed-Radio fences fire anywhere inside one.
     choice_depth: u32,
@@ -1270,6 +1295,7 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         used: std::collections::HashSet::new(),
         uses_read: Vec::new(),
         page_signals: Vec::new(),
+        backdrop_in: None,
         prefix: Vec::new(),
         unnamed_instances: 0,
         widget_stack: Vec::new(),
@@ -2174,8 +2200,8 @@ impl<'a> Compiler<'a> {
     }
 
     /// Reads a file's `page { backdrop  View root { … } }` block: notes
-    /// `backdrop` (`Page::has_backdrop`) and puts block's root where
-    /// the block stood.
+    /// `backdrop` (`Page::has_backdrop`) and the box an `in=` on it
+    /// names, and puts block's root where the block stood.
     ///
     /// Needed so every later pass meets the root as it meets a bare one:
     /// a file with a bare root means `page { root }`.
@@ -2203,15 +2229,23 @@ impl<'a> Compiler<'a> {
                         self.error("G7021", n.line, "`page` takes no name and no properties — write `page { … }` and put them on the root inside it");
                     }
                     let mut has_root: bool = false;
+                    // `in=<box>` of the block's `backdrop` line: name and line.
+                    let mut named_box: Option<(String, u32)> = None;
                     for (place, child) in n.children.iter().enumerate() {
                         match child {
                             AstItem::Node(c) if c.type_word == "backdrop" => {
-                                if c.name.is_some() || !c.args.is_empty() || !c.props.is_empty() || !c.styles.is_empty() || !c.flags.is_empty() || !c.children.is_empty() {
-                                    self.error("G7021", c.line, "`backdrop` is one word on a line of its own — the program's code says which page the backdrop is");
+                                // The one word it takes: `in=<box>`.
+                                let in_box: Option<(String, u32)> = match c.props.as_slice() {
+                                    [AstProp { key, value: AstValue::Ident { word, opacity: None, .. }, line, .. }] if key == "in" => Some((word.clone(), *line)),
+                                    _ => None,
+                                };
+                                if c.name.is_some() || !c.args.is_empty() || (!c.props.is_empty() && in_box.is_none()) || !c.styles.is_empty() || !c.flags.is_empty() || !c.children.is_empty() {
+                                    self.error("G7021", c.line, "`backdrop` is one word on a line of its own, or `backdrop in=<box>` with the name of a box of this page — the program's code says which page the backdrop is");
                                 } else if place != 0 {
                                     self.error("G7021", c.line, "`backdrop` is the first line of its `page` block, once — the backdrop is drawn under the page's root, so it is written above it");
                                 } else if is_main {
                                     self.page.has_backdrop = true;
+                                    named_box = in_box;
                                 }
                             }
                             // What the page tells the page it is a child
@@ -2234,6 +2268,15 @@ impl<'a> Compiler<'a> {
                     }
                     if !has_root {
                         self.error("G7021", n.line, "a `page` block holds the page's root — write `page { backdrop  View root { … } }`");
+                    }
+                    if let Some((name, line)) = named_box {
+                        // Looked for in the root as this file writes it:
+                        // a widget's parts are written in the widget's file.
+                        let written: Option<bool> = n.children.iter().find_map(|child| match child {
+                            AstItem::Node(c) if !matches!(c.type_word.as_str(), "backdrop" | "signal") => written_box(c, &name, false),
+                            _ => None,
+                        });
+                        self.backdrop_in = Some((name, line, written));
                     }
                 }
                 _ => items.push(item.clone()),
@@ -8643,6 +8686,18 @@ impl<'a> Compiler<'a> {
                 }
                 let count = self.page.bind_sites.len() as u32 - first;
                 self.page.repeats.push(RepeatInfo { node, binding, by, template, capacity, keyed, sites: (first, count) });
+            }
+        }
+        // `backdrop in=<box>`: the box's node, now that every node has
+        // its place and the repeats their rows.
+        if let Some((name, line, written)) = self.backdrop_in.take() {
+            // A widget's part is named after its instance (`frame/inner`),
+            // so the one node of that name is the page's own.
+            let node: Option<NodeId> = self.page.node_ids().find(|node| self.page.nodes[*node].name != NO_STR && self.page.str(self.page.nodes[*node].name) == name);
+            match (written, node) {
+                (Some(false), Some(node)) => self.page.backdrop_in = Some(node),
+                (Some(true), _) => self.error("G7025", line, format!("`backdrop in={name}`: `{name}` is in a `repeat`'s row, and every row is that box — name a box written outside the repeat")),
+                _ => self.error("G7025", line, format!("`backdrop in={name}`: no box named `{name}` in this page's file — `in=` names a box written in the page's own root (a part of a widget is written in the widget's file)")),
             }
         }
         // The D103 input model: everything passive is transparent, always —

@@ -42,7 +42,13 @@
 //!   backdrop page: `host.nav.set_backdrop(..)` says which. A page drawn
 //!   on it says `backdrop` in its file (`page { backdrop  View root
 //!   { … } }`). The engine draws the backdrop page once, still, under
-//!   that page and no page between. `examples/backdrop` shows it.
+//!   that page and no page between. A page that shows it in one of its
+//!   boxes only says which (`backdrop in=picture`): the engine lays the
+//!   backdrop page out in that box, on whole device pixels.
+//!   `host.with_backdrop` calls into it. `examples/backdrop` shows it.
+//! - A host that has a touch's place in the screen's own pixels hands it
+//!   with [`Program::pointer_px`]: a box gets those numbers unchanged
+//!   (`PointerSample::window_px`), beside its place in epx.
 //! - A page with a part its own code draws (a painting, a game's world)
 //!   has a `Surface` there in its file. `Surface draw=picture` shows a
 //!   texture the page draws in `before_draw`, in the pass that draws
@@ -142,6 +148,6 @@ pub mod prelude {
     pub use crate::pages::{PageUi, TexturePlacement};
     pub use crate::{Back, BuiltPage, CachedPage, Fonts, Host, OffScreenPage, Page, PageEvent, PageGpu, PageKind};
     pub use gogo_ui::runtime::{Item, ItemKey, ItemValue};
-    pub use gogo_ui::{Buttons, CommandSurface, EventKind, GpuSurface, HoverPhase, Mods, NodeId, Phase, PictureSurface, PointerSample, SurfaceCommands, Tool};
+    pub use gogo_ui::{Buttons, CommandSurface, EventKind, GpuSurface, HoverPhase, Mods, NodeId, Phase, PictureSurface, PointerSample, PxPoint, SurfaceCommands, Tool};
     pub use gogo_ui::{Widget, WidgetCx, WidgetEvent, WidgetSet, WidgetShape};
 }

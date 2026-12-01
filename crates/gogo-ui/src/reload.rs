@@ -263,6 +263,13 @@ pub enum ShapeChange {
     /// when a page opens or leaves: the page on screen would keep the
     /// order it was opened with.
     Backdrop { has_now: bool },
+    /// The file's `backdrop` line names another box than the built page
+    /// did (`in=`), or gained or lost the word.
+    ///
+    /// Needed because the host program finds the box when a page opens
+    /// or leaves: the page on screen would keep its backdrop where it
+    /// was.
+    BackdropBox,
 }
 
 impl std::fmt::Display for ShapeChange {
@@ -280,6 +287,7 @@ impl std::fmt::Display for ShapeChange {
             ShapeChange::Handler { what } => write!(f, "{what}: the program's code matches the handlers it was built with, so this needs a rebuild"),
             ShapeChange::Backdrop { has_now: true } => write!(f, "the file gained a `backdrop` line: the program orders its pages by it when a page opens, so this needs a rebuild"),
             ShapeChange::Backdrop { has_now: false } => write!(f, "the file lost its `backdrop` line: the program orders its pages by it when a page opens, so this needs a rebuild"),
+            ShapeChange::BackdropBox => write!(f, "the file's `backdrop` line names another box (`in=`): the program finds the backdrop's box when a page opens, so this needs a rebuild"),
         }
     }
 }
@@ -330,6 +338,9 @@ pub(crate) fn first_changed_node(old: &Page, new: &Page, from: usize, to: usize)
 pub fn same_shape(old: &Page, new: &Page) -> Result<(), ShapeChange> {
     if old.has_backdrop != new.has_backdrop {
         return Err(ShapeChange::Backdrop { has_now: new.has_backdrop });
+    }
+    if old.backdrop_in != new.backdrop_in {
+        return Err(ShapeChange::BackdropBox);
     }
     let (old_count, new_count) = (old.file_node_count(), new.file_node_count());
     if old_count != new_count {

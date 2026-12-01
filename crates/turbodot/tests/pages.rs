@@ -10,7 +10,7 @@
 #![cfg(feature = "ui")]
 
 use gogo_text::TextEngine;
-use gogo_ui::{Buttons, Event, EventKind, EventList, HoverPhase, ImageKey, Images, MOUSE_ID, Mods, NodeId, Orientation, Page, Phase, PointerSample, Rect, ScreenClass, Tool, Touch, compile, has_errors};
+use gogo_ui::{Buttons, Event, EventKind, EventList, HoverPhase, ImageKey, Images, MOUSE_ID, Mods, NodeId, Orientation, Page, Phase, PointerSample, PxPoint, Rect, ScreenClass, Tool, Touch, compile, has_errors};
 use turbodot::pages::{PageUi, ImageTable, PageId, PagePlatform, PageStack, UiAssets};
 
 /// A page with one wide button at its top left.
@@ -220,13 +220,43 @@ fn pad_under_a_button() -> (PageStack, UiAssets, PageId, PageId) {
 #[test]
 fn the_whole_sample_reaches_the_box_under_a_pen() {
     let (mut stack, assets, below, _above) = pad_under_a_button();
-    let pen = Touch { phase: Phase::Down, x: 40.0, y: 30.0, t: 4.0, id: 9, tool: Tool::Pen, buttons: Buttons::PRIMARY.with(Buttons::SECONDARY), pressure: 0.4, tilt: 20.0, tilt_toward: 90.0, mods: Mods::CTRL };
+    let pen = Touch { phase: Phase::Down, x: 40.0, y: 30.0, t: 4.0, id: 9, tool: Tool::Pen, buttons: Buttons::PRIMARY.with(Buttons::SECONDARY), pressure: 0.4, tilt: 20.0, tilt_toward: 90.0, mods: Mods::CTRL, window_px: None };
     let (id, events) = stack.pointer(pen, EPX, &assets).expect("the page with the pad takes it");
     assert_eq!(id, below);
     let EventKind::Pointer(phase, sample) = events[0].kind else { panic!("{events:?}") };
     assert_eq!(stack.get(id).handler_name(&events[0]), Some("drawn"));
     assert_eq!((phase, sample.x, sample.y, sample.finger, sample.tool, sample.pressure, sample.tilt, sample.tilt_toward, sample.time, sample.mods), (Phase::Down, 40.0, 30.0, 9, Tool::Pen, 0.4, 20.0, 90.0, 4.0, Mods::CTRL));
     assert!(sample.buttons.has(Buttons::SECONDARY));
+}
+
+/// A page laid out at 2.5 device pixels an epx hands a box its sample's
+/// place in pixels at that scale, with no word from the host: a press,
+/// and a mouse that presses nothing. A place the host gave in pixels is
+/// handed on as it is.
+#[test]
+fn a_sample_carries_its_place_in_pixels_at_the_scale_the_page_is_laid_out_for() {
+    const DENSE: f32 = 2.5;
+    let assets: UiAssets = assets();
+    let mut stack: PageStack = PageStack::new();
+    let id: PageId = stack.add(PageUi::new(page(PAD)));
+    stack.frame(0.0, (1000, 750), DENSE, &platform(), &assets);
+    let (_, events) = stack.touch(Phase::Down, 40.0, 30.0, 1.0, 1, DENSE, &assets).expect("the pad takes it");
+    let EventKind::Pointer(_, sample) = events[0].kind else { panic!("{events:?}") };
+    assert_eq!((sample.x_window, sample.y_window, sample.window_px), (40.0, 30.0, PxPoint { x: 100.0, y: 75.0 }));
+    let given = PxPoint { x: 101.13, y: 76.4 };
+    let (_, events) = stack.pointer(Touch { phase: Phase::Move, x: given.x / DENSE, y: given.y / DENSE, t: 1.1, id: 1, window_px: Some(given), ..Touch::PLAIN }, DENSE, &assets).expect("the same page");
+    let EventKind::Pointer(_, sample) = events[0].kind else { panic!("{events:?}") };
+    assert_eq!(sample.window_px, given, "the host's own numbers");
+    stack.touch(Phase::Up, 40.0, 30.0, 1.2, 1, DENSE, &assets);
+    let mut heard: Vec<(PageId, Event)> = Vec::new();
+    stack.hover(Some(id), Touch::mouse(Phase::Move, 60.0, 20.0, 0.0, Buttons::NONE), &mut heard);
+    let EventKind::Hover(_, over) = heard[0].1.kind else { panic!("{heard:?}") };
+    assert_eq!(over.window_px, PxPoint { x: 150.0, y: 50.0 });
+    // Laid out for another scale: the next sample is at that one.
+    stack.frame(0.0, (400, 300), 1.0, &platform(), &assets);
+    let (_, events) = stack.touch(Phase::Down, 40.0, 30.0, 2.0, 1, 1.0, &assets).expect("the pad takes it");
+    let EventKind::Pointer(_, sample) = events[0].kind else { panic!("{events:?}") };
+    assert_eq!(sample.window_px, PxPoint { x: 40.0, y: 30.0 });
 }
 
 /// The mouse is one pointer: a second button that goes down while a page

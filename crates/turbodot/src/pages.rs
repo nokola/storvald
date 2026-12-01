@@ -603,7 +603,8 @@ pub struct PageUi {
     /// Where the page is drawn this frame; `None` = in place, not faded.
     pub pose: Option<PagePose>,
     /// The rectangle the page lays out in, in epx; `None` = the whole
-    /// window.
+    /// window. The program sets it for a child page and for a backdrop
+    /// page shown in a box, on whole device pixels.
     pub viewport: Option<Rect>,
     /// Surface of the page that asked for the mouse at its last layout
     /// (`Runtime::mouse_capture`). Kept so a layout tells the program
@@ -742,6 +743,9 @@ impl PageUi {
             return;
         }
         let viewport: Rect = self.viewport.unwrap_or(Rect::new(0.0, 0.0, size.0 as f32 / epx, size.1 as f32 / epx));
+        // Here and not at every frame: no touch reaches a page before
+        // its first layout, and a new scale lays every page out again.
+        self.input.set_px_per_epx(epx);
         let measure = assets.page_measure(epx);
         self.kept.frame_retained(&mut self.runtime, &self.page, viewport, &measure, &mut self.draws, self.above_children.map(|top| (top, &mut self.top_draws)));
         self.is_layout_new = true;
@@ -1526,6 +1530,22 @@ impl PageStack {
         }
         has_any
     }
+}
+
+/// `rect`, in epx, with each edge moved to the nearest whole device
+/// pixel at `epx` device pixels per epx.
+///
+/// Needed for the rectangle a page is laid out in when it is not the
+/// whole window (a child page's box, the box of `backdrop in=`): a page
+/// that shows a picture pixel for pixel is blurred at a fraction of a
+/// pixel. Edges are moved, not sizes: two boxes that share an edge
+/// still share it, with no gap and no overlap.
+pub(crate) fn whole_px(rect: Rect, epx: f32) -> Rect {
+    let left: f32 = (rect.x * epx).round() / epx;
+    let top: f32 = (rect.y * epx).round() / epx;
+    let right: f32 = ((rect.x + rect.w) * epx).round() / epx;
+    let bottom: f32 = ((rect.y + rect.h) * epx).round() / epx;
+    Rect::new(left, top, right - left, bottom - top)
 }
 
 /// A sample that says no more than a plain touch screen does: a finger,

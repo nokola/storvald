@@ -1964,11 +1964,67 @@ What TurboDot does with that line:
 
 A page on the backdrop writes no `const KIND`: it is a fullscreen page.
 A dialog over it stays `PageKind::Overlay` and shows the page that
-opened it. Another page reaches the backdrop page with `tell`.
+opened it. Another page reaches the backdrop page with
+`host.with_backdrop(|board: &mut BoardPage, host| …)`. `with_page`
+reaches it too while no other live page is a `BoardPage`.
 
 `examples/backdrop` in the repository is a whole program in this shape:
 a board, a home page on it, a list that covers it, a page opened from
-the list that is on the board again, and a dialog.
+the list that is on the board again, a dialog, and the split page of
+the next recipe.
+
+---
+
+## How do I show the backdrop in one box of a page, not the whole window?
+
+Say a photo editor has a clone tool: the photo you copy from on the
+left, the painting you copy onto on the right. The painting is the
+backdrop page, and the pages around it say `backdrop`. On this page it
+has to fit the right pane only. Laid out over the whole window, its
+left part sits under the photo, and a finger on the photo lands on the
+painting.
+
+Name the pane on the `backdrop` line:
+
+```kdl
+page {
+    backdrop in=paintingPane
+    View clonePage {
+        Row width=fill, height=fill {
+            ChildPage photoPane page="photo.gogo", width=fill(2), height=fill
+            Layers paintingPane width=fill(3), height=fill
+        }
+    }
+}
+```
+
+That one word does three things for you:
+
+- TurboDot lays the backdrop page out in `paintingPane`'s rectangle,
+  on whole device pixels, so its picture is sharp. A box beside it (a
+  child page here) meets it on the same pixel, with no gap.
+- A finger outside `paintingPane` does not reach the backdrop page.
+  Inside it, the backdrop page's box gets the place measured from its
+  own corner (`x`, `y`) and from the window's (`x_window`, `window_px`).
+- When the box moves, the backdrop moves in the same frame: a `when`
+  that seats the box elsewhere as the screen turns, or code that writes
+  its size in a handler or in `after_layout`.
+
+While the box is gone or hidden, the backdrop page is not drawn and
+takes no touch. It stays still while the page's root slides in: the
+box at rest counts. A page with bare `backdrop` over this one has the
+backdrop in the whole window again.
+
+A name that is not a box of the page's own file is a build error:
+
+```text
+error[G7025]: `backdrop in=painting`: no box named `painting` in this page's file — `in=` names a box written in the page's own root (a part of a widget is written in the widget's file)
+```
+
+A page that shows the backdrop's type a second time, in a child page
+(the left pane of the split page in `examples/backdrop`), has two live
+pages of one type: `host.with_backdrop` reaches the backdrop page,
+`host.with_child_page` the other.
 
 ---
 

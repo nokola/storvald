@@ -4,10 +4,11 @@
 //
 // A touch comes here through a page that says `TAKES_EVERY_TOUCH =
 // false`, where that page's nodes do not take it: `mark` counts its
-// presses.
+// presses, and the board notes where a finger last touched it
+// (`boardTouched`).
 uses "look.gogo"
 
-View boardPage background=$board {
+View boardPage background=$board, interactive=true, on:pointer=boardTouched {
     Button mark text="Mark", background=$mark, font_color=$back, padding=10, corner_radius=6,
         halign=center, valign=center
 }

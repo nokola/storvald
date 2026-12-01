@@ -150,6 +150,28 @@ impl std::fmt::Debug for Buttons {
     }
 }
 
+/// A place in the window, in the screen's own pixels: (0, 0) is the
+/// window's top left corner.
+///
+/// Needed as a type of its own: every place a box or a control takes is
+/// in epx, as plain numbers. A pixel place handed to one by mistake does
+/// not compile.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PxPoint {
+    pub x: f32,
+    pub y: f32,
+}
+
+/// Device pixels per epx an `Input` works with: 1 until a host says.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct PxPerEpx(f32);
+
+impl Default for PxPerEpx {
+    fn default() -> PxPerEpx {
+        PxPerEpx(1.0)
+    }
+}
+
 /// One sample of one pointer, as a host hands it to `Input::touch`:
 /// place in page's space.
 ///
@@ -180,13 +202,23 @@ pub struct Touch {
     pub tilt_toward: f32,
     /// Keys held at this sample.
     pub mods: Mods,
+    /// Place in the window in device pixels, when host has it from the
+    /// platform: `PointerSample::window_px` is these numbers, unchanged.
+    ///
+    /// Needed by a box that works in pixels (a painting): a place a host
+    /// divided into epx and the box multiplied back can differ from the
+    /// platform's in its last digit.
+    ///
+    /// `None`: host has the place in epx only. `PointerSample::window_px`
+    /// is then `x`, `y` times the scale (`Input::set_px_per_epx`).
+    pub window_px: Option<PxPoint>,
 }
 
 impl Touch {
     /// What a plain touch screen reports beyond place and time: a finger,
     /// pressure 1, upright, no key held. Base for a literal:
     /// `Touch { phase, x, y, t, id, ..Touch::PLAIN }`.
-    pub const PLAIN: Touch = Touch { phase: Phase::Cancel, x: 0.0, y: 0.0, t: 0.0, id: 0, tool: Tool::Finger, buttons: Buttons::PRIMARY, pressure: 1.0, tilt: 0.0, tilt_toward: 0.0, mods: Mods::NONE };
+    pub const PLAIN: Touch = Touch { phase: Phase::Cancel, x: 0.0, y: 0.0, t: 0.0, id: 0, tool: Tool::Finger, buttons: Buttons::PRIMARY, pressure: 1.0, tilt: 0.0, tilt_toward: 0.0, mods: Mods::NONE, window_px: None };
 
     /// Sample of the mouse with `buttons` down.
     pub const fn mouse(phase: Phase, x: f32, y: f32, t: f64, buttons: Buttons) -> Touch {
@@ -226,6 +258,14 @@ pub struct PointerSample {
     /// change when the box does; these do not.
     pub x_window: f32,
     pub y_window: f32,
+    /// Place in the window, device pixels: the numbers the platform gave
+    /// when host handed them on (`Touch::window_px`), else `x_window`,
+    /// `y_window` times the scale.
+    ///
+    /// Needed by a box that works in pixels (a painting, a game's view):
+    /// it reads the pixel place here and multiplies nothing. A type of
+    /// its own, so it is not handed to a control, which takes epx.
+    pub window_px: PxPoint,
     /// True when this finger's touch started on a node inside the box,
     /// not on the box itself: a box with `on:pointer_multi=` gets such a
     /// finger once two fingers are down on it or inside it. True on every
@@ -239,23 +279,25 @@ pub struct PointerSample {
 impl PointerSample {
     /// A finger's sample at (`x`, `y`) of a box that says nothing else:
     /// primary button, pressure 1, upright, time 0, no key held, the box
-    /// at the window's top left corner.
+    /// at the window's top left corner, one device pixel per epx.
     ///
     /// Needed by a test that hands a page a pointer event it made by
     /// hand.
     pub const fn at(x: f32, y: f32) -> PointerSample {
-        PointerSample { x, y, dx: 0.0, dy: 0.0, finger: 0, tool: Tool::Finger, buttons: Buttons::PRIMARY, pressure: 1.0, tilt: 0.0, tilt_toward: 0.0, time: 0.0, mods: Mods::NONE, x_window: x, y_window: y, started_on_descendant: false }
+        PointerSample { x, y, dx: 0.0, dy: 0.0, finger: 0, tool: Tool::Finger, buttons: Buttons::PRIMARY, pressure: 1.0, tilt: 0.0, tilt_toward: 0.0, time: 0.0, mods: Mods::NONE, x_window: x, y_window: y, window_px: PxPoint { x, y }, started_on_descendant: false }
     }
 
     /// `t` as box `r` sees it, `(dx, dy)` since pointer's last sample.
-    fn of(t: &Touch, r: Rect, dx: f32, dy: f32) -> PointerSample {
-        PointerSample { x: t.x - r.x, y: t.y - r.y, dx, dy, finger: t.id, tool: t.tool, buttons: t.buttons, pressure: t.pressure, tilt: t.tilt, tilt_toward: t.tilt_toward, time: t.t, mods: t.mods, x_window: t.x, y_window: t.y, started_on_descendant: false }
+    /// `scale`: device pixels per epx, for a `t` with no pixel place.
+    fn of(t: &Touch, scale: PxPerEpx, r: Rect, dx: f32, dy: f32) -> PointerSample {
+        let window_px: PxPoint = t.window_px.unwrap_or(PxPoint { x: t.x * scale.0, y: t.y * scale.0 });
+        PointerSample { x: t.x - r.x, y: t.y - r.y, dx, dy, finger: t.id, tool: t.tool, buttons: t.buttons, pressure: t.pressure, tilt: t.tilt, tilt_toward: t.tilt_toward, time: t.t, mods: t.mods, x_window: t.x, y_window: t.y, window_px, started_on_descendant: false }
     }
 
     /// `t` as the box of press `p` sees it: `of`, the move since the
     /// press's last sample, and where the press started.
-    fn of_press(t: &Touch, r: Rect, p: &Press) -> PointerSample {
-        PointerSample { started_on_descendant: p.started_on_descendant, ..PointerSample::of(t, r, t.x - p.last.0, t.y - p.last.1) }
+    fn of_press(t: &Touch, scale: PxPerEpx, r: Rect, p: &Press) -> PointerSample {
+        PointerSample { started_on_descendant: p.started_on_descendant, ..PointerSample::of(t, scale, r, t.x - p.last.0, t.y - p.last.1) }
     }
 }
 
@@ -607,6 +649,10 @@ struct Press {
     scroll: Option<NodeId>,
     panning: bool,
     last: (f32, f32),
+    /// Pixel place host gave with the sample at `last`
+    /// (`Touch::window_px`). Kept so a sample made later from `last`
+    /// (two-finger hand-over) carries the same pixels.
+    last_px: Option<PxPoint>,
     last_t: f64,
     samples: Samples,
     /// A Scroll that was gliding fast when the finger landed: stopped, and
@@ -830,6 +876,8 @@ pub struct Input {
     hover_action: Option<Action>,
     /// Where pointer was at its last hover sample, page's space.
     hover_last: (f32, f32),
+    /// Device pixels per epx (`set_px_per_epx`).
+    px_per_epx: PxPerEpx,
     /// The caret, in CHARS into the field's text.
     caret: usize,
     /// The selection's FIXED end, in chars — `None` = nothing selected.
@@ -1564,6 +1612,16 @@ impl Input {
         Input::default()
     }
 
+    /// Says how many device pixels one epx is on the surface the page is
+    /// laid out for. 1 until said.
+    ///
+    /// Needed for `PointerSample::window_px` of a sample whose host gave
+    /// no pixel place (`Touch::window_px` is `None`): place in epx times
+    /// this. A host says it when it lays the page out.
+    pub fn set_px_per_epx(&mut self, px_per_epx: f32) {
+        self.px_per_epx = PxPerEpx(px_per_epx);
+    }
+
     /// True while any pointer presses on this page.
     pub fn is_pressed(&self) -> bool {
         !self.presses.is_empty()
@@ -1623,17 +1681,19 @@ impl Input {
         let Some((action, _)) = pointer_wire(page, multi_box) else { return };
         while let Some(mut p) = self.presses.take(|p| p.node != multi_box && within(page, res, p.node, multi_box)) {
             let at: Touch = if p.id == MOUSE_ID { Touch::mouse(Phase::Cancel, p.last.0, p.last.1, now, Buttons::PRIMARY) } else { Touch { phase: Phase::Cancel, x: p.last.0, y: p.last.1, t: now, id: p.id, ..Touch::PLAIN } };
+            // Pixel place of that last sample goes with it.
+            let at: Touch = Touch { window_px: p.last_px, ..at };
             say_once_a_press_ended_for_two_fingers(page, multi_box, p.node);
             if let Some(held_action) = p.raw {
-                self.push_event(page, rt, events, p.node, EventKind::Pointer(Phase::Cancel, PointerSample::of_press(&at, rects[p.node], &p)), Some(held_action));
+                self.push_event(page, rt, events, p.node, EventKind::Pointer(Phase::Cancel, PointerSample::of_press(&at, self.px_per_epx, rects[p.node], &p)), Some(held_action));
             } else if !p.panning {
                 // (A press a Scroll took has ended this way already, when
                 // the Scroll took it.)
                 self.restore_press(page, rt, &mut p);
                 self.release(page, rt, events, &mut p);
             }
-            self.push_event(page, rt, events, multi_box, EventKind::Pointer(Phase::Down, PointerSample { started_on_descendant: true, ..PointerSample::of(&at, rects[multi_box], 0.0, 0.0) }), Some(action));
-            self.presses.put(Press { node: multi_box, kind: page.nodes[multi_box].kind, id: p.id, start: p.last, scroll: None, panning: false, last: p.last, last_t: now, samples: Samples::EMPTY, caught_fling: false, accum: [0.0; 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw: Some(action), started_on_descendant: true });
+            self.push_event(page, rt, events, multi_box, EventKind::Pointer(Phase::Down, PointerSample { started_on_descendant: true, ..PointerSample::of(&at, self.px_per_epx, rects[multi_box], 0.0, 0.0) }), Some(action));
+            self.presses.put(Press { node: multi_box, kind: page.nodes[multi_box].kind, id: p.id, start: p.last, scroll: None, panning: false, last: p.last, last_px: p.last_px, last_t: now, samples: Samples::EMPTY, caught_fling: false, accum: [0.0; 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw: Some(action), started_on_descendant: true });
         }
     }
 
@@ -2488,7 +2548,7 @@ impl Input {
         if rt.disabled(page, surface) {
             return events;
         }
-        let sample = |dx: f32, dy: f32| PointerSample::of(&Touch { mods, ..Touch::mouse(Phase::Move, at.0, at.1, t, buttons) }, rect, dx, dy);
+        let sample = |dx: f32, dy: f32| PointerSample::of(&Touch { mods, ..Touch::mouse(Phase::Move, at.0, at.1, t, buttons) }, self.px_per_epx, rect, dx, dy);
         let pointer_action = || pointer_wire(page, surface).map(|(action, _)| action);
         let (action, kind): (Option<Action>, EventKind) = match what {
             CapturedMouse::Move { dx, dy } if buttons.is_none() => (event_action(page, surface, "hover"), EventKind::Hover(HoverPhase::Over, sample(dx, dy))),
@@ -2535,7 +2595,7 @@ impl Input {
         self.apply_hover(page, rt, new, rects, &t, &mut events);
         if let (Some(node), Some(action)) = (new, self.hover_action) {
             let (dx, dy) = if is_same_box { (t.x - self.hover_last.0, t.y - self.hover_last.1) } else { (0.0, 0.0) };
-            self.push_event(page, rt, &mut events, node, EventKind::Hover(HoverPhase::Over, PointerSample::of(&t, rects[node], dx, dy)), Some(action));
+            self.push_event(page, rt, &mut events, node, EventKind::Hover(HoverPhase::Over, PointerSample::of(&t, self.px_per_epx, rects[node], dx, dy)), Some(action));
         }
         self.hover_last = (t.x, t.y);
         events
@@ -2561,7 +2621,7 @@ impl Input {
             set_chain(page, rt, old, HOVERED, false);
             if let Some(action) = self.hover_action {
                 let r: Rect = rects.get(old.index()).copied().unwrap_or(Rect::new(t.x, t.y, 0.0, 0.0));
-                self.push_event(page, rt, events, old, EventKind::Hover(HoverPhase::Left, PointerSample::of(t, r, 0.0, 0.0)), Some(action));
+                self.push_event(page, rt, events, old, EventKind::Hover(HoverPhase::Left, PointerSample::of(t, self.px_per_epx, r, 0.0, 0.0)), Some(action));
             }
         }
         if let Some(n) = new {
@@ -2720,7 +2780,7 @@ impl Input {
                         return events;
                     }
                     self.drag_handle = Some(hi_end);
-                    *press = Some(Press { node: f, kind: Kind::Input, id: t.id, start: (t.x, t.y), scroll: None, panning: false, last: (t.x, t.y), last_t: t.t, samples: Samples::EMPTY, caught_fling: false, accum: [0.0; 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw: None, started_on_descendant: false });
+                    *press = Some(Press { node: f, kind: Kind::Input, id: t.id, start: (t.x, t.y), scroll: None, panning: false, last: (t.x, t.y), last_px: t.window_px, last_t: t.t, samples: Samples::EMPTY, caught_fling: false, accum: [0.0; 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw: None, started_on_descendant: false });
                     return events;
                 }
                 // A glide is stopped only by a touch that lands ON the
@@ -2871,8 +2931,8 @@ impl Input {
                     self.publish(rt, node);
                 }
                 if let Some(action) = raw {
-                    self.push_event(page, rt, &mut events, node, EventKind::Pointer(Phase::Down, PointerSample { started_on_descendant, ..PointerSample::of(&t, rects[node], 0.0, 0.0) }), Some(action));
-                    *press = Some(Press { node, kind, id: t.id, start: (t.x, t.y), scroll: None, panning: false, last: (t.x, t.y), last_t: t.t, samples: Samples::EMPTY, caught_fling: caught, accum: [0.0; 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw, started_on_descendant });
+                    self.push_event(page, rt, &mut events, node, EventKind::Pointer(Phase::Down, PointerSample { started_on_descendant, ..PointerSample::of(&t, self.px_per_epx, rects[node], 0.0, 0.0) }), Some(action));
+                    *press = Some(Press { node, kind, id: t.id, start: (t.x, t.y), scroll: None, panning: false, last: (t.x, t.y), last_px: t.window_px, last_t: t.t, samples: Samples::EMPTY, caught_fling: caught, accum: [0.0; 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw, started_on_descendant });
                     return events;
                 }
                 let scroll = if matches!(kind, Kind::Scroll | Kind::List) { Some(node) } else { scroll_ancestor(page, res, node) };
@@ -2912,7 +2972,7 @@ impl Input {
                     (Some(s), _) => rt.scroll[s],
                     (None, _) => [0.0; 2],
                 };
-                *press = Some(Press { node, kind, id: t.id, start: (t.x, t.y), scroll, panning: false, last: (t.x, t.y), last_t: t.t, samples: Samples::EMPTY, caught_fling: caught, accum, caught_raw: caught_accum, value_from, behavior, registered, toggle_moved: false, release_owed: pressed, raw: None, started_on_descendant: false });
+                *press = Some(Press { node, kind, id: t.id, start: (t.x, t.y), scroll, panning: false, last: (t.x, t.y), last_px: t.window_px, last_t: t.t, samples: Samples::EMPTY, caught_fling: caught, accum, caught_raw: caught_accum, value_from, behavior, registered, toggle_moved: false, release_owed: pressed, raw: None, started_on_descendant: false });
             }
             Phase::Move => {
                 let Some(mut p) = *press else { return events };
@@ -2929,7 +2989,7 @@ impl Input {
                     // here, and a raw owner hears the cancel (it would
                     // otherwise keep its grab until the next touch).
                     if let Some(action) = p.raw {
-                        self.push_event(page, rt, &mut events, p.node, EventKind::Pointer(Phase::Cancel, PointerSample::of_press(&t, rects[p.node], &p)), Some(action));
+                        self.push_event(page, rt, &mut events, p.node, EventKind::Pointer(Phase::Cancel, PointerSample::of_press(&t, self.px_per_epx, rects[p.node], &p)), Some(action));
                     }
                     self.restore_press(page, rt, &mut p);
                     self.release(page, rt, &mut events, &mut p);
@@ -2937,8 +2997,9 @@ impl Input {
                     return events;
                 }
                 if let Some(action) = p.raw {
-                    self.push_event(page, rt, &mut events, p.node, EventKind::Pointer(Phase::Move, PointerSample::of_press(&t, rects[p.node], &p)), Some(action));
+                    self.push_event(page, rt, &mut events, p.node, EventKind::Pointer(Phase::Move, PointerSample::of_press(&t, self.px_per_epx, rects[p.node], &p)), Some(action));
                     p.last = (t.x, t.y);
+                    p.last_px = t.window_px;
                     p.last_t = t.t;
                     *press = Some(p);
                     return events;
@@ -3076,6 +3137,7 @@ impl Input {
                     rt.set_state(p.node, HELD, inside);
                 }
                 p.last = (t.x, t.y);
+                p.last_px = t.window_px;
                 p.last_t = t.t;
                 *press = Some(p);
             }
@@ -3099,7 +3161,7 @@ impl Input {
                 }
                 let Some(mut p) = press.take() else { return events };
                 if let Some(action) = p.raw {
-                    self.push_event(page, rt, &mut events, p.node, EventKind::Pointer(t.phase, PointerSample::of_press(&t, rects[p.node], &p)), Some(action));
+                    self.push_event(page, rt, &mut events, p.node, EventKind::Pointer(t.phase, PointerSample::of_press(&t, self.px_per_epx, rects[p.node], &p)), Some(action));
                     return events;
                 }
                 rt.set_state(p.node, HELD, false);

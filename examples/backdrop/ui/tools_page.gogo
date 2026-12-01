@@ -7,5 +7,6 @@ View toolsPage .SlidingPage background=$back {
     Column halign=left, valign=top, padding=16, spacing=8 {
         Label title text="Tools", font_size=24, font_color=$ink
         Button pen .Plain text="Pen"
+        Button split .Plain text="Split"
     }
 }

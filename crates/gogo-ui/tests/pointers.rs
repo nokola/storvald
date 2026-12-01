@@ -9,7 +9,7 @@
 //! with the whole sample; `on:hover=` hears a pointer that presses
 //! nothing; `on:wheel=` hears the wheel.
 use gogo_ui::KeptFrame;
-use gogo_ui::input::{Buttons, EventKind, EventList, HoverPhase, Input, Mods, Phase, PointerSample, Tool, Touch};
+use gogo_ui::input::{Buttons, EventKind, EventList, HoverPhase, Input, Mods, Phase, PointerSample, PxPoint, Tool, Touch};
 use gogo_ui::layout::{FixedAdvance, Rect};
 use gogo_ui::page::{NodeId, Value};
 use gogo_ui::runtime::{DISABLED, HELD, HOVERED, Runtime, resolve};
@@ -188,7 +188,7 @@ fn hover_of(events: &EventList) -> (HoverPhase, PointerSample) {
 #[test]
 fn a_pointer_sample_carries_what_the_device_said() {
     let mut fx = Fx::new(PAD);
-    let pen = Touch { phase: Phase::Down, x: 70.0, y: 90.0, t: 2.5, id: 7, tool: Tool::Pen, buttons: Buttons::PRIMARY.with(Buttons::SECONDARY), pressure: 0.25, tilt: 30.0, tilt_toward: 135.0, mods: Mods::SHIFT };
+    let pen = Touch { phase: Phase::Down, x: 70.0, y: 90.0, t: 2.5, id: 7, tool: Tool::Pen, buttons: Buttons::PRIMARY.with(Buttons::SECONDARY), pressure: 0.25, tilt: 30.0, tilt_toward: 135.0, mods: Mods::SHIFT, window_px: None };
     let (phase, down) = pointer_of(&fx.sample(pen));
     assert_eq!((phase, down.x, down.y, down.dx, down.dy), (Phase::Down, 50.0, 60.0, 0.0, 0.0), "place in the box's own space");
     assert_eq!((down.finger, down.tool, down.pressure, down.tilt, down.tilt_toward, down.time), (7, Tool::Pen, 0.25, 30.0, 135.0, 2.5));
@@ -200,6 +200,44 @@ fn a_pointer_sample_carries_what_the_device_said() {
     assert_eq!((moved.x_window, moved.y_window), (75.0, 88.0));
     let (phase, lifted) = pointer_of(&fx.sample(Touch { phase: Phase::Up, x: 300.0, y: 500.0, t: 2.7, ..pen }));
     assert_eq!((phase, lifted.x, lifted.y), (Phase::Up, 280.0, 470.0), "the pointer stays with the box wherever it lifts");
+}
+
+/// A pixel place whose way into epx and back, at 2.625 pixels an epx,
+/// ends a last digit off: (100.33 / 2.625) * 2.625 is 100.33001.
+const PX_PLACE: PxPoint = PxPoint { x: 100.33, y: 100.63 };
+const PX_PER_EPX: f32 = 2.625;
+
+/// A sample carries its place in the window in device pixels: the
+/// numbers the host gave, bit for bit, or the place in epx times the
+/// scale the host said when it gave none. One pixel an epx until said.
+#[test]
+fn a_pointer_sample_carries_its_place_in_pixels() {
+    let mut fx = Fx::new(PAD);
+    let (_, plain) = pointer_of(&fx.finger(Phase::Down, 70.0, 90.0, 0.0, 1));
+    assert_eq!(plain.window_px, PxPoint { x: 70.0, y: 90.0 }, "one pixel an epx until the host says");
+    fx.finger(Phase::Up, 70.0, 90.0, 0.1, 1);
+    fx.input.set_px_per_epx(PX_PER_EPX);
+    let (_, scaled) = pointer_of(&fx.finger(Phase::Down, 70.0, 90.0, 1.0, 1));
+    assert_eq!(scaled.window_px, PxPoint { x: 70.0 * PX_PER_EPX, y: 90.0 * PX_PER_EPX }, "no pixel place from the host: epx times the scale");
+    fx.finger(Phase::Up, 70.0, 90.0, 1.1, 1);
+    // The host's own pixels: handed on, not made again from epx.
+    let (x, y) = (PX_PLACE.x / PX_PER_EPX, PX_PLACE.y / PX_PER_EPX);
+    assert_ne!(PxPoint { x: x * PX_PER_EPX, y: y * PX_PER_EPX }, PX_PLACE, "the test's place must not survive the way into epx and back");
+    let given = Touch { phase: Phase::Down, x, y, t: 2.0, id: 1, window_px: Some(PX_PLACE), ..Touch::PLAIN };
+    let (_, down) = pointer_of(&fx.sample(given));
+    assert_eq!(down.window_px, PX_PLACE, "bit for bit");
+    assert_eq!((down.x_window, down.y_window), (x, y), "epx as before");
+    let moved_to = PxPoint { x: 101.13, y: 101.23 };
+    let (_, moved) = pointer_of(&fx.sample(Touch { phase: Phase::Move, x: moved_to.x / PX_PER_EPX, y: moved_to.y / PX_PER_EPX, t: 2.1, window_px: Some(moved_to), ..given }));
+    assert_eq!(moved.window_px, moved_to);
+    let (_, lifted) = pointer_of(&fx.sample(Touch { phase: Phase::Up, t: 2.2, window_px: None, ..given }));
+    assert_eq!(lifted.window_px, PxPoint { x: x * PX_PER_EPX, y: y * PX_PER_EPX }, "a sample with none again: epx times the scale");
+    // A mouse that presses nothing.
+    let (_, over) = hover_of(&fx.hover(70.0, 90.0));
+    assert_eq!(over.window_px, PxPoint { x: 70.0 * PX_PER_EPX, y: 90.0 * PX_PER_EPX });
+    let f = fx.lay();
+    let (_, over_given) = hover_of(&fx.input.hover_sample(&fx.page, &mut fx.rt, f.frame(), Touch { window_px: Some(PX_PLACE), ..Touch::mouse(Phase::Move, x, y, 3.0, Buttons::NONE) }));
+    assert_eq!(over_given.window_px, PX_PLACE);
 }
 
 /// A second finger on an `on:pointer=` box that is held does nothing.
@@ -311,6 +349,33 @@ fn a_control_beside_a_pointer_multi_box_keeps_its_finger() {
 /// with `on:press=` and `on:release=`, a Slider, and a box with
 /// `on:pointer=`.
 const HANDLES: &str = "View v { Panel ground width=300, height=300, halign=left, valign=top, margin_left=20, margin_top=30, interactive=true, on:pointer_multi=fingers { Button inside width=80, height=40, halign=right, valign=bottom, on:press=pressed, on:release=let_go; Slider s width=200, height=40, halign=left, valign=top, min=0, max=100, value=20; Panel thumb width=40, height=40, halign=left, valign=bottom, interactive=true, on:pointer=thumb_touch } }";
+
+/// The `Down` a `on:pointer_multi=` box gets for a finger that was on a
+/// control inside it carries the pixel place of that finger's last
+/// sample: the host's numbers when it gave them, else epx times the
+/// scale.
+#[test]
+fn a_finger_handed_to_the_box_keeps_its_place_in_pixels() {
+    let mut fx = Fx::new(HANDLES);
+    fx.input.set_px_per_epx(PX_PER_EPX);
+    let button: Rect = fx.rect("inside");
+    let (bx, by) = (button.x + 10.0, button.y + 10.0);
+    // A place in pixels that is not `bx`, `by` times the scale.
+    let given = PxPoint { x: bx * PX_PER_EPX + 0.25, y: by * PX_PER_EPX - 0.25 };
+    fx.sample(Touch { phase: Phase::Down, x: bx, y: by, t: 0.0, id: 1, window_px: Some(given), ..Touch::PLAIN });
+    let second = fx.finger(Phase::Down, 70.0, 90.0, 0.1, 2);
+    let EventKind::Pointer(Phase::Down, first_down) = second[1].kind else { panic!("{second:?}") };
+    assert_eq!((first_down.finger, first_down.window_px), (1, given), "the pixels of the first finger's last sample");
+    let EventKind::Pointer(Phase::Down, second_down) = second[2].kind else { panic!("{second:?}") };
+    assert_eq!(second_down.window_px, PxPoint { x: 70.0 * PX_PER_EPX, y: 90.0 * PX_PER_EPX });
+    fx.finger(Phase::Up, 70.0, 90.0, 0.2, 2);
+    fx.finger(Phase::Up, bx, by, 0.3, 1);
+    // A first finger whose host gave no pixels.
+    fx.finger(Phase::Down, bx, by, 1.0, 1);
+    let second = fx.finger(Phase::Down, 70.0, 90.0, 1.1, 2);
+    let EventKind::Pointer(Phase::Down, first_down) = second[1].kind else { panic!("{second:?}") };
+    assert_eq!(first_down.window_px, PxPoint { x: bx * PX_PER_EPX, y: by * PX_PER_EPX });
+}
 
 /// A finger presses a Button inside the box; a second one touches the
 /// box. The Button lets go with its `release` and no `activate`; the box

@@ -9,6 +9,9 @@
 //! - `pen_page`: opened from the list, on the board again. The list is
 //!   not drawn under it, and comes back when it leaves.
 //! - `help_page`: overlay page. It shows the page that opened it.
+//! - `split_page`: opened from the list, on the board, which shows in
+//!   one box of the page only (`backdrop in=boardBox`). A second board,
+//!   a child page, fills the other box.
 //!
 //! The back stack is only what the user walks: home, tools, pen.
 //!
@@ -18,6 +21,7 @@ mod board_page;
 mod help_page;
 mod home_page;
 mod pen_page;
+mod split_page;
 mod tools_page;
 
 #[cfg(test)]

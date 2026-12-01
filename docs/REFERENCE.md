@@ -1288,6 +1288,13 @@ View settingsSheet {
   backdrop page; gogo notes it in `Page::has_backdrop` and draws nothing
   for it. It stays still while the root slides. A bare root means
   `page { root }`. Out of shape: G7021.
+- **`backdrop in=<box>`**: the backdrop shows in that box of the page,
+  not the whole window (`Page::backdrop_in`). The box is a named box the
+  page's own file writes; a widget's part or a node of a `repeat`'s row
+  is G7025. The host program lays its backdrop page out in the box's
+  rectangle at rest, on whole device pixels, and draws none of it while
+  the box is not drawn. A saved file that names another box needs a
+  rebuild.
 - **A page's signals**: `signal` lines in the `page` block, above the
   root, say what the page tells the page it is a child page of
   (`page { signal start_pressed  View root { … } }`), in the words of a
@@ -1723,7 +1730,12 @@ Rectangle shield interactive=true, color=#00000000         // the catcher idiom
   `started_on_descendant` true. A node written beside the box keeps its
   finger. A sample also says
   where the finger is in the window (`x_window`, `y_window`), for code
-  that moves or turns its own box under the finger. `on:hover=<name>`
+  that moves or turns its own box under the finger, and in the screen's
+  own pixels (`window_px`, a `PxPoint`), for code that works in pixels
+  (a painting). `window_px` holds the numbers the platform gave when the
+  host handed them on (`Program::pointer_px`), else `x_window`,
+  `y_window` times the screen's scale. Its own type keeps it from being
+  handed to a box, which takes epx. `on:hover=<name>`
   hears a mouse that moves over the box with no button down, and
   `on:wheel=<name>` its wheel; both need `interactive=true` too.
 
@@ -3369,7 +3381,7 @@ View settings {
 | `change` | the committed value is now different — once per commit, genuine transitions only | Check/Toggle a bool, Slider a number, Input the text, `choice` the picked Radio's name; for a List read the keys with `Runtime::selected_keys` |
 | `edit` | a live, UNCOMMITTED value moved — Slider per drag tick, Input per keystroke that changes the text; a Button, Check or Toggle has no edit | the live value |
 | `show` / `hide` | the node was shown or hidden — takes `play(anim)` | — |
-| `pointer` | a press on a box the program's code handles itself, every sample from landing to lift (the node needs `interactive=true`, G0073). The pointer stays with the box until it lifts, wherever it moves. One finger at a time: a second finger on the box does nothing | the sample: its phase, the place inside the box (epx), the place in the window (epx, `x_window` and `y_window`), the move since the last sample, the finger's id, the tool (finger, mouse, pen, eraser), the buttons down, the pressure, a pen's lean, the time, the keys held |
+| `pointer` | a press on a box the program's code handles itself, every sample from landing to lift (the node needs `interactive=true`, G0073). The pointer stays with the box until it lifts, wherever it moves. One finger at a time: a second finger on the box does nothing | the sample: its phase, the place inside the box (epx), the place in the window (epx, `x_window` and `y_window`; device pixels, `window_px`), the move since the last sample, the finger's id, the tool (finger, mouse, pen, eraser), the buttons down, the pressure, a pen's lean, the time, the keys held |
 | `pointer_multi` | the same, for every finger that touches the box: each finger has a press of its own, from its touch to its lift. Once two fingers are down on the box or on nodes inside it, both are the box's: a Button or Slider inside lets go of its finger, as when a Scroll takes a drag (an `on:pointer=` box gets `Cancel`, a Button no `activate`), and the box gets that finger from then on. A node beside the box keeps its finger. For a box whose code tells one finger from two (a drag from a pinch). A node writes `pointer` or `pointer_multi`, never both (G0086) | the same sample; its finger's id says which finger it is, and `started_on_descendant` is true for a finger that started on a node inside the box |
 | `hover` | a pointer over such a box with nothing pressed (a mouse with no button down, a pen above the screen), and once more when it is gone from the box. Needs `interactive=true` (G0073) | the same sample, and whether the pointer is over the box or left it (`Over`, `Left`) |
 | `wheel` | the mouse wheel turned over such a box. Needs `interactive=true` (G0073). The box takes the turn before a Scroll around it | the place inside the box, the notches (above 0: away from the user), the keys held |

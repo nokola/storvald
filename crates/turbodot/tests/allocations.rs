@@ -225,7 +225,8 @@ fn a_pointer_sample_a_hover_and_a_wheel_turn_allocate_nothing() {
         shown.frame();
     }
     let (left, right): (Rect, Rect) = (shown.page().rect(shown.page().node("left")), shown.page().rect(shown.page().node("right")));
-    let pen = |phase: Phase, x: f32, y: f32, t: f64, id: u64| Touch { phase, x, y, t, id, tool: gogo_ui::Tool::Pen, pressure: 0.3, tilt: 25.0, tilt_toward: 40.0, ..Touch::PLAIN };
+    // With the place in device pixels, as a host with a platform's sample hands it.
+    let pen = |phase: Phase, x: f32, y: f32, t: f64, id: u64| Touch { phase, x, y, t, id, tool: gogo_ui::Tool::Pen, pressure: 0.3, tilt: 25.0, tilt_toward: 40.0, window_px: Some(gogo_ui::PxPoint { x: x * EPX, y: y * EPX }), ..Touch::PLAIN };
 
     // Mouse over the box that hears it. First moves make the lists they
     // need, once.

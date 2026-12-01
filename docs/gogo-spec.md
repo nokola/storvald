@@ -83,6 +83,31 @@ painting) is in REFERENCE.md, "Host API".
       }
   }
   ```
+- **`backdrop in=<box>`** shows the backdrop in one box of the page, not
+  in the whole window: a picture beside a panel, the near half of a
+  split screen. `<box>` is a named box the page's own file writes, not a
+  part of a widget (written in the widget's file) and not a node of a
+  `repeat`'s row (every row would be that box); anything else is a
+  build error (G7025). The host program lays its backdrop page out in
+  that box's rectangle as this page lays the box out, on whole device
+  pixels, in the same frame; it draws none of it, and hands it no touch,
+  while the box is not drawn. The box at rest counts: the root's slide
+  does not move the backdrop. A `when` that moves the box (a `seat`)
+  moves the backdrop with it.
+
+  ```kdl
+  page {
+      backdrop in=picture
+      View editor {
+          Row width=fill, height=fill {
+              Column tools width=fill(2), height=fill {
+                  Button pen text="Pen"
+              }
+              Layers picture width=fill(3), height=fill
+          }
+      }
+  }
+  ```
 - **A page's signals.** A `page` block may hold `signal` lines above its
   root: what the page tells the page it is a child page of, each with
   its value's type as on a widget's `signal` line
@@ -1286,7 +1311,7 @@ pair already conformed):
 | `press` / `release` | the finger landed on a press surface, and that gesture ended — `release` fires exactly once however it ends (lift inside or out, cancel, a Scroll steal, a second finger giving it to a box with `on:pointer_multi=` around it, disable/hide under the finger). A Slider brackets its drag with the same pair: `press` on down, `release` on up or cancel, one each. `release` is a press's last event, after its `change` and `activate`. `activate` stays a press surface's completed tap; a Slider never fires it | — |
 | `show` / `hide` | visibility choreography (unchanged) | — |
 | `uncover` | the host says the page shows again after the page that covered it left (`Runtime::play_uncovers`); takes `play(anim)` | — |
-| `pointer` | a press on a box the program's code handles itself, every sample from landing to lift (the node needs `interactive=true`, G0073). The pointer stays with the box until it lifts, wherever it moves. One finger at a time: a second finger on the box does nothing | the sample: its phase, the place inside the box (epx), the place in the window (epx, `x_window` and `y_window`), the move since the last sample, the finger's id, the tool (finger, mouse, pen, eraser), the buttons down, the pressure, a pen's lean, the time, the keys held |
+| `pointer` | a press on a box the program's code handles itself, every sample from landing to lift (the node needs `interactive=true`, G0073). The pointer stays with the box until it lifts, wherever it moves. One finger at a time: a second finger on the box does nothing | the sample: its phase, the place inside the box (epx), the place in the window (epx, `x_window` and `y_window`; device pixels, `window_px`), the move since the last sample, the finger's id, the tool (finger, mouse, pen, eraser), the buttons down, the pressure, a pen's lean, the time, the keys held |
 | `pointer_multi` | the same, for every finger that touches the box: each finger has a press of its own, from its touch to its lift. Once two fingers are down on the box or on nodes inside it, both are the box's: a Button or Slider inside lets go of its finger, as when a Scroll takes a drag (an `on:pointer=` box gets `Cancel`, a Button no `activate`), and the box gets that finger from then on. A node beside the box keeps its finger. For a box whose code tells one finger from two (a drag from a pinch). A node writes `pointer` or `pointer_multi`, never both (G0086) | the same sample; its finger's id says which finger it is, and `started_on_descendant` is true for a finger that started on a node inside the box |
 | `hover` | a pointer over such a box with nothing pressed (a mouse with no button down, a pen above the screen), and once more when it is gone from the box. Needs `interactive=true` (G0073) | the same sample, and whether the pointer is over the box or left it (`Over`, `Left`) |
 | `wheel` | the mouse wheel turned over such a box. Needs `interactive=true` (G0073). The box takes the turn before a Scroll around it | the place inside the box, the notches (above 0: away from the user), the keys held |

@@ -1,0 +1,30 @@
+// Opened from the list of tools, on the board, which shows in one box of
+// the page only: `backdrop in=boardBox`. The other box holds a second
+// board, a child page of this one. Wide: the two side by side; upright:
+// one above the other, moved by the `when` below.
+//
+// The page slides in and out; the small board, a child page, slides with
+// it. The board in `boardBox` stays still: it is the backdrop page, laid
+// out where `boardBox` is laid out.
+uses "look.gogo"
+uses "sliding_page.gogo"
+
+when screen.portrait {
+    miniBoard.seat = miniUpright
+    boardBox.seat = boardUpright
+}
+
+page {
+    backdrop in=boardBox
+    View splitPage .SlidingPage {
+        Row panes width=fill, height=fill {
+            ChildPage miniBoard page="board_page.gogo", width=fill(2), height=fill
+            Layers boardBox width=fill(3), height=fill
+        }
+        Column upright width=fill, height=fill {
+            seat miniUpright width=fill, height=fill(2)
+            seat boardUpright width=fill, height=fill(3)
+        }
+        Button done .Plain text="Done", halign=right, valign=bottom, margin_right=16, margin_bottom=16
+    }
+}

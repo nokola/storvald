@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use gogo_text::TextEngine;
 use gogo_ui::reload::{BuildTables, Reloader, Sources};
-use gogo_ui::{Buttons, CapturedMouse, Draw, Event, EventList, Hook, ImageKey, Key, Locale, MOUSE_ID, Mods, NO_NODE, NodeId, NodeName, Orientation, Phase, PropKey, Rect, ScreenClass, Touch, Value};
+use gogo_ui::{Buttons, CapturedMouse, Draw, Event, EventList, Hook, ImageKey, Key, Locale, MOUSE_ID, Mods, NO_NODE, NodeId, NodeName, Orientation, Phase, PropKey, PxPoint, Rect, ScreenClass, Touch, Value};
 
 #[cfg(feature = "gpu")]
 use crate::page::PageGpu;
@@ -167,6 +167,15 @@ pub struct Program<A = ()> {
     /// Backdrop page (`Nav::set_backdrop`): drawn at the bottom while a
     /// drawn page's file says `backdrop`. Not on the back stack.
     backdrop: Option<PageId>,
+    /// Page whose file says `backdrop in=<box>`, and that box, while
+    /// that page says where backdrop page shows: topmost page on the
+    /// backdrop that is not leaving (`order_drawn_pages`). `None`:
+    /// backdrop page shows in the whole window.
+    backdrop_box: Option<(PageId, NodeId)>,
+    /// True while a drawn page is on backdrop page and none covers it:
+    /// backdrop page is drawn, when the box it shows in is
+    /// (`frame_backdrop_in_its_box`).
+    is_backdrop_shown: bool,
     /// By page's id in `stack`: page it is a child page of and that page's
     /// node (`Nav::set_child_page`). `None`: page of the back stack, or cached.
     /// For page kept off screen: its keeping page and `NO_NODE`, so
@@ -271,6 +280,8 @@ impl<A: 'static> Program<A> {
             arrived: None,
             layers: Vec::new(),
             backdrop: None,
+            backdrop_box: None,
+            is_backdrop_shown: false,
             parent_of: Vec::new(),
             child_order: Vec::new(),
             #[cfg(feature = "gpu")]
@@ -350,7 +361,8 @@ impl<A: 'static> Program<A> {
     /// file has a layer say so.
     ///
     /// Of several live pages of that type, the one on the back stack is
-    /// called, topmost first (`page_of_type`).
+    /// called, topmost first (`page_of_type`). The backdrop page alone:
+    /// `with_backdrop`.
     ///
     /// Returns false when no such page is alive: `call` did not run.
     pub fn with_page<P: 'static>(&mut self, call: impl FnOnce(&mut P, &mut Host<'_, A>)) -> bool {
@@ -366,6 +378,21 @@ impl<A: 'static> Program<A> {
     /// page, or one that is not a `P`.
     pub fn with_child_page<P: 'static>(&mut self, node: impl NodeName, call: impl FnOnce(&mut P, &mut Host<'_, A>)) -> bool {
         let Some(id) = self.child_at(self.top(), node.node()) else { return false };
+        self.call_page_as(id, call)
+    }
+
+    /// Calls `call` now with the backdrop page (`set_backdrop`), when
+    /// its struct is a `P`, as `Host::with_backdrop` from a page does.
+    /// Allocates nothing.
+    ///
+    /// Needed apart from `with_page`: a program may show the type of
+    /// its backdrop page a second time (a child page with another
+    /// picture), and `with_page` reaches one page of a type.
+    ///
+    /// Returns false when `call` did not run: the program has no
+    /// backdrop page, or one that is not a `P`.
+    pub fn with_backdrop<P: 'static>(&mut self, call: impl FnOnce(&mut P, &mut Host<'_, A>)) -> bool {
+        let Some(id) = self.backdrop else { return false };
         self.call_page_as(id, call)
     }
 
@@ -796,9 +823,10 @@ impl<A: 'static> Program<A> {
     /// gets the program's state, which layout holds while it runs.
     ///
     /// A page laid out by what another page asked for there
-    /// (`Host::with_page`, `Nav::go`) is called in the same frame, for
-    /// `AFTER_LAYOUT_ROUNDS` rounds; one still owed its call then gets
-    /// it next frame.
+    /// (`Host::with_page`, `Nav::go`), and backdrop page whose box
+    /// (`backdrop in=`) the page on it moved there, is called in the
+    /// same frame, for `AFTER_LAYOUT_ROUNDS` rounds; one still owed its
+    /// call then gets it next frame.
     ///
     /// Returns whether what a page wrote there moves, and whether a
     /// page is still owed its call.
@@ -806,6 +834,11 @@ impl<A: 'static> Program<A> {
         let mut is_moving: bool = false;
         for _ in 0..AFTER_LAYOUT_ROUNDS {
             let mut was_a_page_told: bool = false;
+            // The page `backdrop in=` names a box of wrote there, and that
+            // box sits elsewhere now, or shows or hides: backdrop page is
+            // laid out again in the next round, then told. Not here: it
+            // is under that page, so this loop has passed it.
+            let mut has_backdrop_box_moved: bool = false;
             for i in 0..self.stack.order.len() {
                 let id: PageId = self.stack.order[i];
                 if !self.stack.get(id).is_layout_new {
@@ -815,6 +848,7 @@ impl<A: 'static> Program<A> {
                 if self.tell_page_laid_out(id, size_px, self.epx) {
                     is_moving |= self.stack.get(id).runtime.is_moving();
                     is_moving |= self.frame_child_pages_of(id, size_px);
+                    has_backdrop_box_moved |= self.backdrop_box.is_some_and(|(on_it, _)| on_it == id) && self.has_backdrop_box_moved();
                 }
             }
             for i in 0..self.kept_off_screen.len() {
@@ -827,9 +861,10 @@ impl<A: 'static> Program<A> {
                     is_moving |= self.stack.get(kept.page).runtime.is_moving();
                 }
             }
-            // Only what a call asked of `Nav` lays out a page this
-            // round has passed: with nothing asked, no page is owed.
-            if !was_a_page_told || !self.nav.has_asked() {
+            // Only what a call asked of `Nav`, or a backdrop box that
+            // moved, lays out a page this round has passed: with neither,
+            // no page is owed.
+            if !was_a_page_told || !(self.nav.has_asked() || has_backdrop_box_moved) {
                 return (is_moving, false);
             }
             self.carry_out_requests();
@@ -837,6 +872,37 @@ impl<A: 'static> Program<A> {
             is_moving |= self.frame_pages(0.0, size_px);
         }
         (is_moving, true)
+    }
+
+    /// True when backdrop page is not where its box (`backdrop_box`) is
+    /// now: the box moved or changed size, or showed or hid, since
+    /// backdrop page was laid out in it.
+    ///
+    /// Needed after the page that box is of wrote in its `after_layout`:
+    /// only then is a frame laid out once more for the backdrop's sake.
+    #[cold]
+    #[inline(never)]
+    fn has_backdrop_box_moved(&self) -> bool {
+        let Some(backdrop) = self.backdrop else { return false };
+        let in_box: Option<Rect> = self.backdrop_box_rect();
+        let is_wanted_drawn: bool = self.is_backdrop_shown && in_box.is_some();
+        is_wanted_drawn != self.stack.is_ordered(backdrop) || in_box.is_some_and(|rect| self.stack.get(backdrop).viewport != Some(rect))
+    }
+
+    /// Rectangle backdrop page shows in, on whole device pixels: the box
+    /// `backdrop_box` names, as its page has it laid out now.
+    ///
+    /// Returns `None` while no page names a box, and while the box is not
+    /// drawn: gone, hidden, or under such a box, or its page not laid out
+    /// yet.
+    fn backdrop_box_rect(&self) -> Option<Rect> {
+        let (on_it, node) = self.backdrop_box?;
+        if !self.stack.contains(on_it) {
+            return None;
+        }
+        let on_it_ui: &PageUi = self.stack.get(on_it);
+        let is_drawn: bool = on_it_ui.kept.is_laid_out() && on_it_ui.runtime.draw_run(&on_it_ui.page, node).is_some();
+        is_drawn.then(|| crate::pages::whole_px(on_it_ui.rect(node), self.epx))
     }
 
     /// Lays out again each child page of page `parent`, in
@@ -858,7 +924,7 @@ impl<A: 'static> Program<A> {
                 continue;
             }
             let parent_ui: &PageUi = self.stack.get(parent);
-            let rect: Rect = parent_ui.rect(node);
+            let rect: Rect = crate::pages::whole_px(parent_ui.rect(node), self.epx);
             let node_pose: Option<PagePose> = parent_ui.drawn_pose(node);
             let page: &mut PageUi = self.stack.get_mut(id);
             page.viewport = Some(rect);
@@ -1086,6 +1152,21 @@ impl<A: 'static> Program<A> {
         true
     }
 
+    /// `pointer` for a host that has the sample's place from the
+    /// platform in device pixels: `window_px`, from the window's top
+    /// left corner. `touch.x` and `touch.y` are not read.
+    ///
+    /// Needed so the divide by the screen's scale is made once, here,
+    /// and a box that works in pixels (a painting) gets the platform's
+    /// numbers untouched: `PointerSample::window_px` is `window_px`,
+    /// bit for bit. A box gets its place in epx as from `pointer`.
+    ///
+    /// Returns false when no page took the sample. A sample allocates
+    /// nothing.
+    pub fn pointer_px(&mut self, window_px: PxPoint, touch: Touch) -> bool {
+        self.pointer(Touch { x: window_px.x / self.epx, y: window_px.y / self.epx, window_px: Some(window_px), ..touch })
+    }
+
     /// Mouse moved to (`x`, `y`), with `mods` held, at time `t`.
     ///
     /// Needed so a host with a window has one call per mouse event: a
@@ -1153,20 +1234,25 @@ impl<A: 'static> Program<A> {
     ///
     /// Returns true while something still moves.
     fn frame_pages(&mut self, dt: f32, size_px: (u32, u32)) -> bool {
-        let Program { stack, assets, platform, parent_of, child_order, epx, size, .. } = self;
         let mut is_moving: bool = false;
-        for (id, page) in stack.iter_mut() {
-            if parent_of[id.index()].is_none() {
-                is_moving |= page.frame(dt, size_px, *epx, platform, assets);
-                page.pose = page.root_pose();
+        if self.backdrop_box.is_some() {
+            is_moving = self.frame_pages_around_backdrop_box(dt, size_px);
+        } else {
+            let Program { stack, assets, platform, parent_of, epx, .. } = self;
+            for (id, page) in stack.iter_mut() {
+                if parent_of[id.index()].is_none() {
+                    is_moving |= page.frame(dt, size_px, *epx, platform, assets);
+                    page.pose = page.root_pose();
+                }
             }
         }
+        let Program { stack, assets, platform, parent_of, child_order, epx, size, .. } = self;
         let window: Rect = Rect::new(0.0, 0.0, size.0, size.1);
         for i in 0..child_order.len() {
             let id: PageId = child_order[i];
             let Some((parent, node)) = parent_of[id.index()] else { continue };
             let parent_ui: &PageUi = stack.get(parent);
-            let rect: Rect = if parent_ui.kept.is_laid_out() { parent_ui.rect(node) } else { Rect::new(0.0, 0.0, 0.0, 0.0) };
+            let rect: Rect = if parent_ui.kept.is_laid_out() { crate::pages::whole_px(parent_ui.rect(node), *epx) } else { Rect::new(0.0, 0.0, 0.0, 0.0) };
             let node_pose: Option<PagePose> = parent_ui.drawn_pose(node);
             let page: &mut PageUi = stack.get_mut(id);
             page.viewport = Some(rect);
@@ -1174,6 +1260,87 @@ impl<A: 'static> Program<A> {
             page.pose = PagePose::both(node_pose, page.root_pose());
         }
         is_moving
+    }
+
+    /// One frame of every live page that is no child page, while a page
+    /// says which of its boxes backdrop page shows in (`backdrop_box`):
+    /// every other page first, then backdrop page in that box.
+    ///
+    /// Needed apart from `frame_pages`' own loop: backdrop page's
+    /// rectangle comes from the layout of the page on it, in this same
+    /// frame, so it is laid out after that page and not in slot order.
+    /// Out of line: a program with no such page pays one compare a
+    /// frame.
+    ///
+    /// Returns true while something of those pages moves.
+    #[cold]
+    #[inline(never)]
+    fn frame_pages_around_backdrop_box(&mut self, dt: f32, size_px: (u32, u32)) -> bool {
+        let backdrop: Option<PageId> = self.backdrop;
+        let Program { stack, assets, platform, parent_of, epx, .. } = self;
+        let mut is_moving: bool = false;
+        for (id, page) in stack.iter_mut() {
+            if parent_of[id.index()].is_none() && Some(id) != backdrop {
+                is_moving |= page.frame(dt, size_px, *epx, platform, assets);
+                page.pose = page.root_pose();
+            }
+        }
+        is_moving | self.frame_backdrop_in_its_box(dt, size_px)
+    }
+
+    /// One frame of backdrop page in the box `backdrop_box` names: laid
+    /// out in that box's rectangle as its page has it now, on whole
+    /// device pixels, with what is left of the safe insets there. The
+    /// rectangle is where layout puts the box: backdrop page does not
+    /// move or fade with the page on it.
+    ///
+    /// While the box is not drawn (gone, hidden, or under such a box)
+    /// backdrop page is out of draw order: not drawn, no touch, as a
+    /// child page in such a box.
+    ///
+    /// Returns true while something of backdrop page moves.
+    fn frame_backdrop_in_its_box(&mut self, dt: f32, size_px: (u32, u32)) -> bool {
+        let Some(backdrop) = self.backdrop else { return false };
+        let box_rect: Option<Rect> = self.backdrop_box_rect();
+        let is_wanted_drawn: bool = self.is_backdrop_shown && box_rect.is_some();
+        if is_wanted_drawn != self.stack.is_ordered(backdrop) {
+            if is_wanted_drawn {
+                self.order_bottom_with_children(backdrop);
+            } else {
+                self.order_remove_with_children(backdrop);
+            }
+            // A page that comes into draw order is owed its
+            // `after_layout`, and who has the mouse may differ.
+            self.assets.note_layout_ran();
+        }
+        let Some(rect) = box_rect else { return false };
+        let window: Rect = Rect::new(0.0, 0.0, self.size.0, self.size.1);
+        let page: &mut PageUi = self.stack.get_mut(backdrop);
+        page.viewport = Some(rect);
+        let is_moving: bool = page.frame(dt, size_px, self.epx, &self.platform.residual(window, rect), &self.assets);
+        page.pose = page.root_pose();
+        is_moving
+    }
+
+    /// Puts `id` at the bottom of draw order, then its child pages, in
+    /// the order set.
+    fn order_bottom_with_children(&mut self, id: PageId) {
+        let mut at: usize = 0;
+        self.order_at_with_children(id, &mut at);
+    }
+
+    /// Puts `id` at place `at` of draw order and its child pages after
+    /// it; `at` ends one past the last of them.
+    fn order_at_with_children(&mut self, id: PageId, at: &mut usize) {
+        self.stack.order.retain(|other| *other != id);
+        self.stack.order.insert((*at).min(self.stack.order.len()), id);
+        *at += 1;
+        for i in 0..self.child_order.len() {
+            let child: PageId = self.child_order[i];
+            if self.parent_of[child.index()].is_some_and(|(parent, _)| parent == id) {
+                self.order_at_with_children(child, at);
+            }
+        }
     }
 
     /// Makes `page` the backdrop page, in place of one set before.
@@ -1666,7 +1833,7 @@ impl<A: 'static> Program<A> {
                 page_ui.depth_format = renderer.depth_format();
                 // No other page to call into: the pages are lent to
                 // `page_gpu`, which draws them.
-                let no_others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut [], before: &mut [], after: &mut [], split_at: id.index(), own: id, parent_of: &self.parent_of, back_stack: &self.back_stack, child_page_signals: &mut self.child_page_signals };
+                let no_others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut [], before: &mut [], after: &mut [], split_at: id.index(), own: id, parent_of: &self.parent_of, back_stack: &self.back_stack, child_page_signals: &mut self.child_page_signals, backdrop: None };
                 let mut host: Host<'_, A> = Host { app: &mut self.app, ui: page_ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text }, others: no_others };
                 let mut page_gpu: PageGpu<'_> = PageGpu { device: &gpu.device, queue: &gpu.queue, renderer: &mut *renderer, assets: &self.assets, others, kept: &self.kept_off_screen };
                 object.before_draw(&mut host, &mut page_gpu);
@@ -1730,7 +1897,7 @@ impl<A: 'static> Program<A> {
         let mut object: Box<dyn PageObject<A>> = self.objects[id.index()].take().expect("a live page has its struct");
         self.nav.caller = Some(id);
         let (ui, before, after) = self.stack.one_and_other_slots(id);
-        let others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut self.objects, before, after, split_at: id.index(), own: id, parent_of: &self.parent_of, back_stack: &self.back_stack, child_page_signals: &mut self.child_page_signals };
+        let others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut self.objects, before, after, split_at: id.index(), own: id, parent_of: &self.parent_of, back_stack: &self.back_stack, child_page_signals: &mut self.child_page_signals, backdrop: self.backdrop };
         let mut host: Host<'_, A> = Host { app: &mut self.app, ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text }, others };
         let result: R = f(object.as_mut(), &mut host);
         self.nav.caller = None;
@@ -2203,12 +2370,24 @@ impl<A: 'static> Program<A> {
             // it is off screen: page that comes back shows over it.
             let is_page_on_backdrop_leaving: bool = self.on_their_way.iter().any(|moving| moving.way == Way::Leaves && self.is_on_backdrop(moving.page));
             let is_backdrop_covered: bool = topmost_covering > topmost_on_backdrop;
-            if !is_backdrop_covered && (topmost_on_backdrop.is_some() || is_page_on_backdrop_leaving) {
+            self.is_backdrop_shown = !is_backdrop_covered && (topmost_on_backdrop.is_some() || is_page_on_backdrop_leaving);
+            if self.is_backdrop_shown {
                 // First of this pass: every page ordered after it lands above.
                 self.order_top_with_children(backdrop);
             } else {
                 self.order_remove_with_children(backdrop);
             }
+            // Where it shows: the box the topmost page on it names
+            // (`backdrop in=<box>`), else the whole window. A page that
+            // leaves is off the back stack, so it no longer says.
+            let in_box: Option<(PageId, NodeId)> = topmost_on_backdrop.and_then(|place| {
+                let on_it: PageId = self.back_stack[place];
+                self.stack.get(on_it).page.backdrop_in.map(|node| (on_it, node))
+            });
+            if in_box.is_none() && self.backdrop_box.is_some() {
+                self.stack.get_mut(backdrop).viewport = None;
+            }
+            self.backdrop_box = in_box;
         }
         for i in 0..self.back_stack.len() {
             let id: PageId = self.back_stack[i];
