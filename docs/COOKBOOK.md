@@ -1972,6 +1972,41 @@ the list that is on the board again, and a dialog.
 
 ---
 
+## Should a part be a page or a widget?
+
+A part of a screen with its own file and its own code can be written
+two ways: as a **widget** the page's file places, or as a **page** of
+its own that sits in a box of another page (a child page, next recipe).
+
+Write a widget unless one of these holds:
+
+1. **The user goes to it and leaves it.** It slides in, the back key
+   leaves it, it is on the back stack. That is a page.
+2. **Making it is heavy, or nothing of it may stay in memory.** A dialog
+   with pictures and GPU work made a moment after the program starts; a
+   splash only the first run shows. A widget is made with its page, at
+   every start. A page is made when the code says, and freed whole.
+3. **Its code needs the program.** A widget's code reaches its own
+   nodes. A page's code reaches the program's state, opens pages, hears
+   the back key and draws with the GPU.
+
+What each is:
+
+| | Widget | Page |
+|---|---|---|
+| Written | `widget Toolbar { … }`, placed by a line of a page's file | its own file and struct, set by code |
+| Made | with its page | when code says; freed when it leaves |
+| Nodes | in its page's tree: one layout, one draw list | its own tree, layout and draw list |
+| Tells its parent | `signal`, wired on the line that places it | `signal`, wired on its `ChildPage` line |
+| Its parent tells it | a call on its struct (`self.widgets.toolbar`) | `host.with_child_page(…)` |
+| Its code reaches | its own nodes | the program (`Host`) |
+| Size | takes part in its page's layout | fills its box |
+
+A widget that is hidden costs little: with `visibility=gone` gogo lays
+out and draws nothing of it. Its nodes are still made with the page. So
+"it is not always shown" is no reason for a page; "making it is heavy"
+is.
+
 ## How do I show a page inside another page (a child page)?
 
 Some parts of a screen are pages in their own right: a tool strip two
@@ -1980,16 +2015,30 @@ splash only the first run shows. Each has its own `.gogo` file, its own
 struct and its own handlers. Written as a widget, such a part is made
 with its page at every start, whether it shows or not.
 
-Make it a **child page**. The parent page's file leaves an empty box
-where the part goes:
+Make it a **child page**. The parent page's file has a `ChildPage` box
+where the part goes. The box names the child page's file, and wires
+what the parent wants to hear from it:
 
 ```kdl
 View homePage {
     // Empty: the page's code sets the splash in it on a first run.
-    Panel splashBox width=fill, height=fill
+    ChildPage welcome page="welcome.gogo", width=fill, height=fill,
+        on:start_pressed=StartPressed
     Row bar valign=bottom, padding=16, spacing=8 {
         Button paint text="Paint"
         Button open text="Open"
+    }
+}
+```
+
+The child page's file says what it tells its parent, in its `page`
+block:
+
+```kdl
+page {
+    signal start_pressed
+    View welcomeRoot {
+        Button start text="Start"
     }
 }
 ```
@@ -1999,9 +2048,15 @@ it (in `loaded`, in a handler, when a timer runs out), and takes it out
 when it is done with it:
 
 ```rust partial
-host.nav.set_child_page(NAMES.splash_box, SplashPage);
-// ... later, at the splash's tap:
-host.nav.remove_child_page(NAMES.splash_box);
+host.nav.set_child_page(NAMES.welcome, WelcomePage);
+// ... later, in `handle`, at the splash's signal:
+Handler::StartPressed => host.nav.remove_child_page(NAMES.welcome),
+```
+
+The child page's code raises its signal. It names no page it sits in:
+
+```rust partial
+Handler::Start => host.emit(Signal::StartPressed),
 ```
 
 What TurboDot does:
@@ -2017,16 +2072,35 @@ What TurboDot does:
 - `remove_child_page` calls the child page's `left`, then frees it. A page
   set in a box that holds one takes its place the same way. A child
   page nobody takes out lives as long as its parent page.
-- Only the parent page sets and removes. A child page that wants to go
-  tells its parent:
-  `host.nav.tell::<HomePage>(|_, host| host.nav.remove_child_page(NAMES.splash_box))`.
 - A run that sets no child page makes nothing of it: no nodes, no
   struct, no picture.
+
+The two pages talk three ways:
+
+- **The child page tells its parent** with a signal (`host.emit`). The
+  parent's `handle` gets the handler its `ChildPage` line wires, once
+  the child page's function has returned and before pages are laid out.
+  A signal carries a value when its line says so:
+  `signal picked(i32)` reaches the parent as `Handler::Picked(7)`. A
+  signal the line does not wire goes nowhere.
+- **The parent calls its child page** at once:
+  `host.with_child_page(NAMES.welcome, |page: &mut WelcomePage, host| page.greet(host, "Hello"))`.
+  It allocates nothing: a parent may do it every frame.
+- **Any page calls any other** at once, by its struct:
+  `host.with_page::<ToastPage>(|toast, host| toast.say(host, "Saved"))`.
+  A page whose own function is running is not reached: the call returns
+  false.
+
+`page=` types the box by its file: code that sets the page of another
+file into it does not build. A `ChildPage` with no `page=` takes any
+page, and so does any other node (`Panel splashBox`); such a box wires
+no signal.
 
 Two boxes with nothing drawn between them have one place in the paint
 order: the child page set first is under the one set later.
 
-In `examples/notes` the footer is a child page of two pages.
+In `examples/notes` the footer is a child page of two pages: the home
+page wires its `sample_added` signal, the edit page wires none.
 
 ## How do I build a full-screen dialog?
 
@@ -2358,7 +2432,7 @@ fn before_draw(&mut self, host: &mut Host<'_, AppState>, gpu: &mut PageGpu<'_>) 
   `frame`, the program's language. It is laid out for the size named,
   at one pixel per epx: the window's size and scale do not reach it.
 - It lives with the page that keeps it. Another page writes into it
-  with `host.nav.tell`.
+  with `host.with_page`.
 - It is laid out at the frame after it was kept. Drawn before that, it
   draws nothing (`None`).
 
@@ -2507,7 +2581,7 @@ View page {
 ```rust partial
 Handler::About => {
     host.ui.set_checked(NAMES.more, false);
-    host.nav.tell::<ToastPage>(|toast, host| toast.say(host, "Notes, a TurboDot example"));
+    host.with_page::<ToastPage>(|toast, host| toast.say(host, "Notes, a TurboDot example"));
 }
 ```
 

@@ -21,7 +21,7 @@ impl Page<AppState> for PausePage {
             // this page is gone, the world has the mouse again.
             Handler::Resume => host.nav.back(),
             Handler::StopLooking => {
-                host.nav.tell::<WorldPage>(|world, host| world.set_looking(host, false));
+                host.with_page::<WorldPage>(|world, host| world.set_looking(host, false));
                 host.nav.back();
             }
         }

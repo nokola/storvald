@@ -310,6 +310,23 @@ pub trait HandlerName: Clone {
         let _ = (name, kind, row);
         None
     }
+
+    /// True when the page's file wires a signal of a child page to a
+    /// handler (`ChildPage welcome page="welcome.gogo",
+    /// on:start_pressed=StartPressed`).
+    ///
+    /// Needed so an engine keeps room for those signals only for a page
+    /// that hears some.
+    const HEARS_CHILD_PAGES: bool = false;
+
+    /// Variant the page's file wires `signal` to, for the child page in
+    /// box `node`. `signal`: a value of that child page's `Signal` enum.
+    /// `None`: the box's line wires no handler to it, or `signal` is of
+    /// another page's enum.
+    fn from_child_page_signal(node: NodeId, signal: &dyn std::any::Any) -> Option<Self> {
+        let _ = (node, signal);
+        None
+    }
 }
 
 /// One field value a repeat item carries — the leaf types the shipped
@@ -2965,12 +2982,22 @@ impl Runtime {
 
     #[inline]
     pub fn set_visible(&mut self, page: &mut Page, node: impl NodeName, visible: bool) {
-        self.set_visible_by_id(page, node.node(), visible)
+        self.set_visibility_by_id(page, node.node(), if visible { Visibility::Visible } else { Visibility::Gone })
     }
 
-    /// What `set_visible` does, by the id of the node.
-    fn set_visible_by_id(&mut self, page: &mut Page, node: NodeId, visible: bool) {
-        if !visible {
+    /// Writes `node`'s `visibility=`: shown, its room kept with nothing
+    /// drawn (`Visibility::SpaceOnly`), or gone. At once, with no
+    /// `on:show` or `on:hide` anim (`show` plays those).
+    ///
+    /// Needed for the third word: `set_visible` says shown or gone.
+    #[inline]
+    pub fn set_visibility(&mut self, page: &mut Page, node: impl NodeName, visibility: Visibility) {
+        self.set_visibility_by_id(page, node.node(), visibility)
+    }
+
+    /// What `set_visibility` does, by the id of the node.
+    fn set_visibility_by_id(&mut self, page: &mut Page, node: NodeId, visibility: Visibility) {
+        if visibility != Visibility::Visible {
             // A hidden node's standing anim values mean nothing: on the
             // next show the ladder shows. Its DESCENDANTS' too — a pooled
             // item hidden after its delete anim came back with the anim's
@@ -2979,7 +3006,7 @@ impl Runtime {
             self.held.retain(|h| !placed_under_in(seat, page, h.0, node));
             self.held_props.retain(|h| !placed_under_in(seat, page, h.0, node));
         }
-        let word = page.intern(if visible { "visible" } else { "gone" });
+        let word = page.intern(visibility.word());
         self.set_prop(node, PropKey::Visibility, Value::VIdent(word));
     }
 

@@ -49,7 +49,7 @@ pub use input::{Behavior, Buttons, CapturedMouse, Claim, Cx, Event, EventKind, E
 pub use layout::{FixedAdvance, LayoutBuffers, Rect, TextMeasure, layout, layout_into};
 pub use locale::{KeyName, Keys, Locale};
 pub use runtime::{AnimName, ArrangementName, ControlAnimName, ControlArrangementName, HandlerName, HasAnims, HasArrangements, Hook, ThemeName};
-pub use page::{ArrangementId, BASE, BEHAVIOR_SLOTS, ControlArrangements, BUILTIN_BEHAVIORS, BehaviorSpec, ImageKey, ImageSlice, Images, Kind, KeyId, KEYS_ARROWS, KEYS_ENTER, KEYS_HOME_END, KEYS_SPACE, NO_IMAGE, NO_KEY, NO_NODE, NO_STR, NodeId, NodeName, Orientation, Page, Payload, PropKey, Color_Straight_Srgb_4xU8_RGBA, ScreenClass, StaticPage, StrId, Value};
+pub use page::{ArrangementId, BASE, BEHAVIOR_SLOTS, ChildPageBox, ChildPageName, ControlArrangements, BUILTIN_BEHAVIORS, BehaviorSpec, ImageKey, ImageSlice, Images, Kind, KeyId, KEYS_ARROWS, KEYS_ENTER, KEYS_HOME_END, KEYS_SPACE, NO_IMAGE, NO_KEY, NO_NODE, NO_STR, NodeId, NodeName, Orientation, Page, Payload, PropKey, Color_Straight_Srgb_4xU8_RGBA, ScreenClass, StaticPage, StrId, Value, Visibility};
 pub use anim::{Easing, Finish, Motion};
 pub use runtime::{Resolved, Runtime, resolve, resolve_animated};
 pub use popup::{PopupAlign, PopupSide};
@@ -218,6 +218,8 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
     let mut fonts: Vec<String> = Vec::new();
     // Every compiled page, for the build-wide `<Widget>Names` structs.
     let mut compiled_pages: Vec<(String, Page)> = Vec::new();
+    // Each page's module with the signals its `page` block declares.
+    let mut page_signals: Vec<(String, Vec<compile::SignalDecl>)> = Vec::new();
     // Every widget a compile declared, with its code and its signals.
     let mut widgets: Vec<compile::WidgetInfo> = Vec::new();
     // (module, compiled page, path) to emit once every page compiled.
@@ -282,6 +284,7 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
             }
         }
         to_emit.push((module.clone(), path.clone()));
+        page_signals.push((module.clone(), compiled.page_signals));
         compiled_pages.push((module, compiled.page));
     }
     // The built-in edit bar page, compiled with the app's key table so
@@ -310,7 +313,7 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
             Some((_, path)) => path.display().to_string(),
             None => "edit_bar.gogo (built-in)".to_string(),
         };
-        match emit::emit_rust_with(page, module, &code) {
+        match emit::emit_rust_among(page, module, &code, &page_signals) {
             Ok(text) => source.push_str(&text),
             Err(e) => errors.push_str(&format!("{shown}: {e}")),
         }

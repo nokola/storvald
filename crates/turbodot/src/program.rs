@@ -12,7 +12,7 @@ use gogo_ui::{Buttons, CapturedMouse, Draw, Event, EventList, Hook, ImageKey, Ke
 
 #[cfg(feature = "gpu")]
 use crate::page::PageGpu;
-use crate::page::{Back, Fonts, Host, IntoPage, KeptOffScreen, Nav, OffScreenPage, PageKind, PageObject, Request};
+use crate::page::{Back, ChildPageSignals, Fonts, Host, IntoPage, KeptOffScreen, Nav, OffScreenPage, OtherLivePages, PageKind, PageObject, Request};
 use crate::pages::{PageUi, PageId, PagePlatform, PagePose, PageStack, UiAssets};
 
 /// Root of a page: first node of its file.
@@ -198,6 +198,10 @@ pub struct Program<A = ()> {
     /// Pages kept off screen, in the order kept (`Nav::keep_off_screen`).
     /// None of them is in draw order or on the back stack.
     kept_off_screen: Vec<KeptOffScreen>,
+    /// By page's id in `stack`: signals of its child pages, kept until
+    /// page hears them (`Host::emit`). `None`, or past the end: page's
+    /// file wires no signal of a child page.
+    child_page_signals: Vec<Option<ChildPageSignals>>,
 }
 
 /// Takes off `renderer` the pictures `page_ui`'s code took off their
@@ -275,6 +279,7 @@ impl<A: 'static> Program<A> {
             has_depth_surface: built.has_depth_surface,
             posed: RefCell::new(Vec::new()),
             kept_off_screen: Vec::new(),
+            child_page_signals: Vec::new(),
         };
         program.open(first.into_page_object().0);
         program.carry_out_requests();
@@ -330,24 +335,45 @@ impl<A: 'static> Program<A> {
     }
 
     /// Calls `call` now with the live page whose struct is a `P`, as
-    /// `Nav::tell` from a page does. Allocates nothing.
+    /// `Host::with_page` from a page does. Allocates nothing.
     ///
     /// Needed for what comes from outside the pages: a host that got a
-    /// file tells a layer to say so.
+    /// file has a layer say so.
     ///
     /// Of several live pages of that type, the one on the back stack is
-    /// told, topmost first (`page_to_tell`).
+    /// called, topmost first (`page_of_type`).
     ///
     /// Returns false when no such page is alive: `call` did not run.
-    pub fn tell<P: 'static>(&mut self, call: impl FnOnce(&mut P, &mut Host<'_, A>)) -> bool {
-        let Some(id) = self.page_to_tell(TypeId::of::<P>()) else { return false };
-        self.call(id, |page, host| {
-            if let Some(page) = page.page_mut().downcast_mut::<P>() {
+    pub fn with_page<P: 'static>(&mut self, call: impl FnOnce(&mut P, &mut Host<'_, A>)) -> bool {
+        let Some(id) = self.page_of_type(TypeId::of::<P>()) else { return false };
+        self.call_page_as(id, call)
+    }
+
+    /// Calls `call` now with child page in box `node` of page on screen,
+    /// when its struct is a `P`, as `Host::with_child_page` from a page
+    /// does. Allocates nothing.
+    ///
+    /// Returns false when `call` did not run: the box holds no child
+    /// page, or one that is not a `P`.
+    pub fn with_child_page<P: 'static>(&mut self, node: impl NodeName, call: impl FnOnce(&mut P, &mut Host<'_, A>)) -> bool {
+        let Some(id) = self.child_at(self.top(), node.node()) else { return false };
+        self.call_page_as(id, call)
+    }
+
+    /// Calls `call` with page `id` when its struct is a `P`, then does
+    /// what that page asked for.
+    ///
+    /// Returns false when page's struct is no `P`: `call` did not run.
+    fn call_page_as<P: 'static>(&mut self, id: PageId, call: impl FnOnce(&mut P, &mut Host<'_, A>)) -> bool {
+        let did_run: bool = self.call(id, |page, host| match page.page_mut().downcast_mut::<P>() {
+            Some(page) => {
                 call(page, host);
+                true
             }
+            None => false,
         });
         self.carry_out_requests();
-        true
+        did_run
     }
 
     /// Adds `page` as a layer above every page, as `Nav::add_layer` from
@@ -760,8 +786,8 @@ impl<A: 'static> Program<A> {
     /// Needed after `frame_pages` and not inside it: page's function
     /// gets the program's state, which layout holds while it runs.
     ///
-    /// A page laid out by what another page asked for there (`Nav::tell`,
-    /// `Nav::go`) is called in the same frame, for
+    /// A page laid out by what another page asked for there
+    /// (`Host::with_page`, `Nav::go`) is called in the same frame, for
     /// `AFTER_LAYOUT_ROUNDS` rounds; one still owed its call then gets
     /// it next frame.
     ///
@@ -794,7 +820,7 @@ impl<A: 'static> Program<A> {
             }
             // Only what a call asked of `Nav` lays out a page this
             // round has passed: with nothing asked, no page is owed.
-            if !was_a_page_told || self.nav.requests.is_empty() {
+            if !was_a_page_told || !self.nav.has_asked() {
                 return (is_moving, false);
             }
             self.carry_out_requests();
@@ -1629,7 +1655,10 @@ impl<A: 'static> Program<A> {
                 let (page_ui, others) = self.stack.one_and_others(id);
                 page_ui.target_format = Some(renderer.target_format());
                 page_ui.depth_format = renderer.depth_format();
-                let mut host: Host<'_, A> = Host { app: &mut self.app, ui: page_ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text } };
+                // No other page to call into: the pages are lent to
+                // `page_gpu`, which draws them.
+                let no_others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut [], before: &mut [], after: &mut [], split_at: id.index(), own: id, parent_of: &self.parent_of, back_stack: &self.back_stack, child_page_signals: &mut self.child_page_signals };
+                let mut host: Host<'_, A> = Host { app: &mut self.app, ui: page_ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text }, others: no_others };
                 let mut page_gpu: PageGpu<'_> = PageGpu { device: &gpu.device, queue: &gpu.queue, renderer: &mut *renderer, assets: &self.assets, others, kept: &self.kept_off_screen };
                 object.before_draw(&mut host, &mut page_gpu);
             }
@@ -1691,7 +1720,9 @@ impl<A: 'static> Program<A> {
     fn call<R>(&mut self, id: PageId, f: impl FnOnce(&mut dyn PageObject<A>, &mut Host<'_, A>) -> R) -> R {
         let mut object: Box<dyn PageObject<A>> = self.objects[id.index()].take().expect("a live page has its struct");
         self.nav.caller = Some(id);
-        let mut host: Host<'_, A> = Host { app: &mut self.app, ui: self.stack.get_mut(id), nav: &mut self.nav, fonts: Fonts { text: &self.assets.text } };
+        let (ui, before, after) = self.stack.one_and_other_slots(id);
+        let others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut self.objects, before, after, split_at: id.index(), own: id, parent_of: &self.parent_of, back_stack: &self.back_stack, child_page_signals: &mut self.child_page_signals };
+        let mut host: Host<'_, A> = Host { app: &mut self.app, ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text }, others };
         let result: R = f(object.as_mut(), &mut host);
         self.nav.caller = None;
         self.objects[id.index()] = Some(object);
@@ -1754,7 +1785,11 @@ impl<A: 'static> Program<A> {
     }
 
     fn carry_out_asked(&mut self) {
-        while !self.nav.requests.is_empty() {
+        self.nav.did_page_call_another = false;
+        while !self.nav.requests.is_empty() || self.nav.has_child_page_signals {
+            if self.nav.has_child_page_signals {
+                self.hand_child_page_signals();
+            }
             for request in std::mem::take(&mut self.nav.requests) {
                 match request {
                     Request::Go(page) => self.open(page),
@@ -1770,25 +1805,57 @@ impl<A: 'static> Program<A> {
                     Request::SetChildPage { parent, node, page } => self.set_child_page(parent, node, page),
                     Request::RemoveChildPage { parent, node } => self.remove_child_page(parent, node),
                     Request::KeepOffScreen { keeper, handle, page, width, height } => self.keep_off_screen(keeper, handle, page, width, height),
-                    Request::Tell { page_type, call } => {
-                        if let Some(id) = self.page_to_tell(page_type) {
-                            self.call(id, |page, host| call(page.page_mut(), host));
-                        }
-                    }
                 }
             }
         }
     }
 
-    /// Live page a `tell` for `page_type` reaches: one on the back
-    /// stack, topmost first; else any other live page of that type (a
-    /// layer, a child page, a cached one, one on its way out).
+    /// Hands each page the signals its child pages raised since it was
+    /// last asked (`Host::emit`), as the handlers its file wires them
+    /// to.
+    ///
+    /// Needed here, among what pages asked of `Nav`: a parent page hears
+    /// its child page once the function that raised the signal has
+    /// returned, and before pages are laid out.
+    ///
+    /// Out of line: a program with no child page signal pays one
+    /// compare where requests are carried out.
+    #[cold]
+    #[inline(never)]
+    fn hand_child_page_signals(&mut self) {
+        self.nav.has_child_page_signals = false;
+        for index in 0..self.child_page_signals.len() {
+            if !self.child_page_signals[index].as_ref().is_some_and(|signals| signals.has_kept) {
+                continue;
+            }
+            let Some(signals) = self.child_page_signals[index].as_mut() else { continue };
+            // The signals to hear leave `kept`, which stays in place
+            // and empty: a child page that raises one while this page
+            // answers (its parent called into it) has room to keep it,
+            // and it is heard in the next round.
+            signals.has_kept = false;
+            std::mem::swap(&mut signals.kept, &mut signals.hearing);
+            // A box of nothing allocates nothing.
+            let mut hearing: Box<dyn std::any::Any> = std::mem::replace(&mut signals.hearing, Box::new(()));
+            let id: PageId = PageId::from_index(index);
+            if self.stack.contains(id) && self.objects[index].is_some() {
+                self.call(id, |page, host| page.hear_child_page_signals(host, hearing.as_mut()));
+            }
+            if let Some(signals) = self.child_page_signals[index].as_mut() {
+                signals.hearing = hearing;
+            }
+        }
+    }
+
+    /// Live page a call for `page_type` reaches (`with_page`): one on
+    /// the back stack, topmost first; else any other live page of that
+    /// type (a layer, a child page, a cached one, one on its way out).
     ///
     /// Needed because a page closed and opened again within its slide
     /// out is alive twice, the one sliding out and the new one. Found
     /// by order of making, a host wrote its data into the page that
     /// was leaving, and the page on screen showed none.
-    fn page_to_tell(&self, page_type: TypeId) -> Option<PageId> {
+    fn page_of_type(&self, page_type: TypeId) -> Option<PageId> {
         let is_that_type = |id: &PageId| self.page_type(*id) == Some(page_type);
         self.back_stack.iter().rev().copied().find(is_that_type).or_else(|| self.stack.iter().map(|(id, _)| id).find(is_that_type))
     }
@@ -1824,6 +1891,15 @@ impl<A: 'static> Program<A> {
             self.parent_of.resize(id.index() + 1, None);
         }
         self.parent_of[id.index()] = None;
+        // The list grows for the first page that hears a child page: a
+        // program with none never allocates it.
+        let signals: Option<ChildPageSignals> = page.new_child_page_signals();
+        if signals.is_some() && self.child_page_signals.len() <= id.index() {
+            self.child_page_signals.resize_with(id.index() + 1, || None);
+        }
+        if let Some(slot) = self.child_page_signals.get_mut(id.index()) {
+            *slot = signals;
+        }
         self.objects[id.index()] = Some(page);
         self.is_kind_checked[id.index()] = false;
         self.has_played_entrances[id.index()] = is_shown_now;
@@ -1856,6 +1932,9 @@ impl<A: 'static> Program<A> {
         }
         self.stack.remove(id);
         self.objects[id.index()] = None;
+        if let Some(slot) = self.child_page_signals.get_mut(id.index()) {
+            *slot = None;
+        }
         self.has_freed_a_page = true;
     }
 

@@ -75,7 +75,7 @@ pub fn pascal_case(name: &str) -> String {
 /// auto-wired: a page hears a widget through its signals, by the lines
 /// that place it.
 pub fn handler_names(page: &Page) -> Vec<String> {
-    page_handlers(page, &WidgetCode::default()).map(|list| list.into_iter().map(|h| h.name).collect()).unwrap_or_default()
+    page_handlers(page, &WidgetCode::default(), &[]).map(|list| list.into_iter().map(|h| h.name).collect()).unwrap_or_default()
 }
 
 /// One variant of a level's handler enum: a page's `Handler`, or a
@@ -223,15 +223,27 @@ fn wiring_of<'p>(page: &'p Page, root: NodeId, code: &WidgetCode<'_>) -> Vec<(Si
 /// The page's handler enum: `page_handlers` lists its variants.
 ///
 /// Returns `Err` when one name carries two kinds of value.
-fn page_handlers(page: &Page, code: &WidgetCode<'_>) -> Result<Vec<HandlerVariant>, String> {
+fn page_handlers(page: &Page, code: &WidgetCode<'_>, pages: &[(String, Vec<SignalDecl>)]) -> Result<Vec<HandlerVariant>, String> {
     let inside: Vec<bool> = inside_code(page, code);
     let mut list: Vec<HandlerVariant> = Vec::new();
+    // The signals of the page's child pages, as their `ChildPage` lines
+    // wire them: each carries what the child page's `signal` line says.
+    let child_wires: Vec<(NodeId, String, Vec<(SignalDecl, String)>)> = child_page_wires(page, pages);
+    for (_, _, wires) in &child_wires {
+        for (decl, handler) in wires {
+            add_variant(&mut list, HandlerVariant { name: handler.clone(), ty: decl.ty.clone(), from_event: false, in_row: false, is_pick: false, arrangement_trait: None }, "the page")?;
+        }
+    }
     for (index, node) in page.nodes.iter().enumerate() {
         if inside[index] {
             continue;
         }
         for h in &page.handlers[node.handlers.0 as usize..(node.handlers.0 + node.handlers.1) as usize] {
             if is_wiring(page, NodeId::from_index(index), h, code) {
+                continue;
+            }
+            // A child page's signal: listed above, with its value's type.
+            if child_wires.iter().any(|(box_node, _, wires)| *box_node == NodeId::from_index(index) && wires.iter().any(|(decl, _)| decl.name == page.str(h.event))) {
                 continue;
             }
             if let Some(v) = node_variant(page, h, in_repeat_row(page, NodeId::from_index(index), NO_NODE), PAGE_ARRANGEMENTS) {
@@ -489,6 +501,13 @@ pub enum NameEntry {
     /// (`NAMES.rows.at(root).note`), on a page and in a widget's own
     /// code alike: the repeat carries its hidden template's names.
     Repeat { node: NodeId, row: Box<RowShape> },
+    /// A `ChildPage` box of a page's own file whose line names its
+    /// page's file, with that file's module: typed
+    /// `gogo_ui::ChildPageBox<super::<module>::Handler>`.
+    ///
+    /// Needed so code that sets a page of another file into the box
+    /// does not compile.
+    ChildPage(NodeId, String),
     /// A named `choice`, typed `gogo_ui::Choice<Pick, N>`: its radios in
     /// the order the file writes them.
     ///
@@ -537,6 +556,80 @@ fn node_entry(page: &Page, id: NodeId) -> NameEntry {
         Some(draw) => NameEntry::Surface(id, draw),
         None => NameEntry::Node(id),
     }
+}
+
+/// The module of the page a `ChildPage` box takes: its `page=` file's
+/// name with no ending, as `build_pages` names a page's module. `None`
+/// for any other node, and for a box that names no file.
+fn child_page_module(page: &Page, id: NodeId) -> Option<String> {
+    if page.nodes[id.index()].kind != Kind::ChildPage {
+        return None;
+    }
+    match page.prop(id, PropKey::PageFile)? {
+        Value::VText { text, .. } => Some(page.str(text).strip_suffix(".gogo")?.replace('-', "_")),
+        _ => None,
+    }
+}
+
+/// The signals of the page in module `module`, as `pages` lists them.
+fn page_signals_in<'a>(pages: &'a [(String, Vec<SignalDecl>)], module: &str) -> &'a [SignalDecl] {
+    pages.iter().find(|(m, _)| m == module).map(|(_, signals)| signals.as_slice()).unwrap_or(&[])
+}
+
+/// The Rust source of a page's signal enum: `Signal`, from the `signal`
+/// lines of its `page` block.
+fn page_signal_enum(signals: &[SignalDecl]) -> String {
+    let mut s = String::from("    /// What the page tells the page it is a child page of, as the `signal` lines of its `page` block declare: the page's code raises one with `host.emit(Signal::…)`, and `on:<signal>=` on the `ChildPage` line that names this file wires it.\n    #[allow(dead_code)]\n    #[derive(Clone, Debug, PartialEq)]\n    pub enum Signal {\n");
+    for decl in signals {
+        match &decl.ty {
+            None => s.push_str(&format!("        {},\n", key_variant(&decl.name))),
+            Some(ty) => s.push_str(&format!("        {}({ty}),\n", key_variant(&decl.name))),
+        }
+    }
+    s.push_str("    }\n\n");
+    s
+}
+
+/// The wiring of a `ChildPage` box's signals, on a page: per box that
+/// names its page's file and wires a signal of it, the box, that page's
+/// module, and (signal, handler) for each wired signal.
+fn child_page_wires(page: &Page, pages: &[(String, Vec<SignalDecl>)]) -> Vec<(NodeId, String, Vec<(SignalDecl, String)>)> {
+    let mut out: Vec<(NodeId, String, Vec<(SignalDecl, String)>)> = Vec::new();
+    for index in 0..page.nodes.len() {
+        let id: NodeId = NodeId::from_index(index);
+        let Some(module) = child_page_module(page, id) else { continue };
+        let signals: &[SignalDecl] = page_signals_in(pages, &module);
+        let mut wires: Vec<(SignalDecl, String)> = Vec::new();
+        for h in handlers_on(page, id) {
+            let Some(decl) = signals.iter().find(|s| s.name == page.str(h.event)) else { continue };
+            if let Action::Named(name) = h.action {
+                wires.push((decl.clone(), page.str(name).to_string()));
+            }
+        }
+        if !wires.is_empty() {
+            out.push((id, module, wires));
+        }
+    }
+    out
+}
+
+/// The Rust source of `HandlerName::from_child_page_signal` for a page
+/// whose `ChildPage` lines wire `wires`.
+fn from_child_page_signal_fn(wires: &[(NodeId, String, Vec<(SignalDecl, String)>)]) -> String {
+    let mut s = String::from("\n        const HEARS_CHILD_PAGES: bool = true;\n\n        fn from_child_page_signal(node: gogo_ui::NodeId, signal: &dyn core::any::Any) -> Option<Handler> {\n");
+    for (node, module, signals) in wires {
+        s.push_str(&format!("            if node == gogo_ui::{node:?} {{\n                return match signal.downcast_ref::<super::{module}::Signal>()? {{\n"));
+        for (decl, handler) in signals {
+            let variant: String = pascal_case(handler);
+            match decl.ty {
+                None => s.push_str(&format!("                    super::{module}::Signal::{} => Some(Handler::{variant}),\n", key_variant(&decl.name))),
+                Some(_) => s.push_str(&format!("                    super::{module}::Signal::{}(value) => Some(Handler::{variant}(value.clone())),\n", key_variant(&decl.name))),
+            }
+        }
+        s.push_str("                    #[allow(unreachable_patterns)]\n                    _ => None,\n                };\n            }\n");
+    }
+    s.push_str("            None\n        }\n");
+    s
 }
 
 /// The Rust type of a Surface's name, as written in a build's code.
@@ -673,6 +766,8 @@ fn name_entries(page: &Page, prefix: &str) -> Result<Vec<(String, NameEntry)>, S
             instance_entry(page, id)?
         } else if page.repeats.iter().any(|r| r.node == id) {
             NameEntry::Repeat { node: id, row: Box::new(row_shape(page, id)?) }
+        } else if let (true, Some(module)) = (prefix.is_empty(), child_page_module(page, id)) {
+            NameEntry::ChildPage(id, module)
         } else {
             node_entry(page, id)
         };
@@ -758,7 +853,7 @@ fn pick_enum(enum_name: &str, doc: &str, variants: &[String], indent: &str) -> S
 
 /// The type names a page's module writes or uses beside its own pick
 /// enums: a choice whose enum is one of them cannot be.
-const PAGE_TYPE_NAMES: &[&str] = &["Handler", "Names", "Arrangement", "Anim", "Theme", "Widgets", "NodeId"];
+const PAGE_TYPE_NAMES: &[&str] = &["Handler", "Names", "Arrangement", "Anim", "Theme", "Widgets", "NodeId", "Signal"];
 
 /// The suffixes of the types a build writes per widget
 /// (`PaintModeRowNames`): a choice named one of them cannot be.
@@ -862,6 +957,7 @@ fn entry_type(e: &NameEntry) -> String {
     match e {
         NameEntry::Node(_) => "NodeId".to_string(),
         NameEntry::Surface(_, draw) => surface_type(*draw).to_string(),
+        NameEntry::ChildPage(_, module) => format!("gogo_ui::ChildPageBox<super::{module}::Handler>"),
         NameEntry::Instance { widget, .. } => format!("super::{}", widget_struct(widget)),
         NameEntry::Repeat { row, .. } => format!("gogo_ui::RepeatNames<{}>", row_type(row)),
         NameEntry::Choice(shape) => format!("gogo_ui::Choice<{}, {}>", shape.pick, shape.radios.len()),
@@ -873,6 +969,7 @@ fn entry_value(e: &NameEntry, indent: usize) -> String {
     match e {
         NameEntry::Node(id) => format!("{id:?}"),
         NameEntry::Surface(id, draw) => format!("{}::from_build(gogo_ui::{id:?})", surface_type(*draw)),
+        NameEntry::ChildPage(id, _) => format!("gogo_ui::ChildPageBox::from_build(gogo_ui::{id:?})"),
         NameEntry::Instance { root, widget, body } => {
             let pad = " ".repeat(indent);
             let mut s = format!("super::{} {{\n{pad}    root: {root:?},\n", widget_struct(widget));
@@ -908,7 +1005,7 @@ fn entry_value(e: &NameEntry, indent: usize) -> String {
 /// repeat's node, a choice's first Radio.
 fn entry_node(e: &NameEntry) -> NodeId {
     match e {
-        NameEntry::Node(id) | NameEntry::Surface(id, _) => *id,
+        NameEntry::Node(id) | NameEntry::Surface(id, _) | NameEntry::ChildPage(id, _) => *id,
         NameEntry::Instance { root, .. } => *root,
         NameEntry::Repeat { node, .. } => *node,
         NameEntry::Choice(shape) => shape.radios[0],
@@ -957,7 +1054,9 @@ fn slot_root_row(root: &NameEntry) -> WidgetRow {
 fn bind_expr(entry: &NameEntry, local: &str, base: &str) -> String {
     let path: String = format!("&format!(\"{{{base}}}/{local}\")");
     match entry {
-        NameEntry::Node(_) => format!("page.find({path})?"),
+        // A typed box is a name of a page's own file: no widget and no
+        // row binds one.
+        NameEntry::Node(_) | NameEntry::ChildPage(..) => format!("page.find({path})?"),
         NameEntry::Surface(_, draw) => format!("{}::find(page, {path})?", surface_type(*draw)),
         NameEntry::Instance { widget, .. } => format!("{}::bind(page, {path})?", widget_struct(widget)),
         NameEntry::Repeat { row, .. } => {
@@ -1088,7 +1187,7 @@ fn collect_entry_shapes(page: &Page, e: &NameEntry, shapes: &mut Shapes, where_:
                 }
             }
         }
-        NameEntry::Node(_) | NameEntry::Surface(..) => Ok(()),
+        NameEntry::Node(_) | NameEntry::Surface(..) | NameEntry::ChildPage(..) => Ok(()),
     }
 }
 
@@ -1228,6 +1327,25 @@ pub fn emit_rust(page: &Page, module: &str) -> Result<String, String> {
 /// page's `Handler` gets a variant per instance with code that has signals,
 /// and the page gets its `Widgets` struct with the routing to them.
 pub fn emit_rust_with(page: &Page, module: &str, code: &WidgetCode<'_>) -> Result<String, String> {
+    emit_rust_among(page, module, code, &[])
+}
+
+/// `emit_rust_with` for a page of a build with child pages. `pages`:
+/// each page's module with the signals its `page` block declares
+/// (`Compiled::page_signals`), this page's among them.
+///
+/// Needed so the page gets its `Signal` enum, and its `Handler` a
+/// variant per signal a `ChildPage` line wires, with the value's type
+/// the child page's file gives it.
+pub fn emit_rust_among(page: &Page, module: &str, code: &WidgetCode<'_>, pages: &[(String, Vec<SignalDecl>)]) -> Result<String, String> {
+    // A row's box is made when the row is: the build has no one node to
+    // type, and no one node a signal could come from.
+    for index in 0..page.nodes.len() {
+        let id: NodeId = NodeId::from_index(index);
+        if child_page_module(page, id).is_some() && in_repeat_row(page, id, NO_NODE) {
+            return Err(format!("{module}: `ChildPage {}` names its page (`page=`) in a row of a `repeat` — a row's box takes any page: write it with no `page=`, and no `on:` signal\n", page.str(page.nodes[index].name)));
+        }
+    }
     let mut out = String::new();
     out.push_str(&format!("#[allow(unused_imports, clippy::all)]\npub mod {module} {{\n"));
     out.push_str("    use super::gogo_ui;\n    use gogo_ui::page::*;\n\n");
@@ -1281,7 +1399,8 @@ pub fn emit_rust_with(page: &Page, module: &str, code: &WidgetCode<'_>) -> Resul
     check_code_reached(page, &entries, code).map_err(|e| format!("{module}: {e}"))?;
 
     // Handler enum.
-    let handlers: Vec<HandlerVariant> = page_handlers(page, code).map_err(|e| format!("{module}: {e}"))?;
+    let handlers: Vec<HandlerVariant> = page_handlers(page, code, pages).map_err(|e| format!("{module}: {e}"))?;
+    let child_wires: Vec<(NodeId, String, Vec<(SignalDecl, String)>)> = child_page_wires(page, pages);
     out.push_str("    /// The file's handler names; the app matches on these. A handler a widget's signal is wired to carries the signal's value; in a repeat's row, the row's place first.\n");
     if handlers.iter().all(|h| h.ty.is_none() && !h.in_row) {
         out.push_str("    #[derive(Clone, Copy, Debug, PartialEq, Eq)]\n    pub enum Handler {\n");
@@ -1323,7 +1442,14 @@ pub fn emit_rust_with(page: &Page, module: &str, code: &WidgetCode<'_>) -> Resul
     if !in_row.is_empty() {
         out.push_str("\n        fn from_row_event(name: &str, kind: &gogo_ui::EventKind, row: usize) -> Option<Handler> {\n            Handler::from_row_event(name, kind, row)\n        }\n");
     }
+    if !child_wires.is_empty() {
+        out.push_str(&from_child_page_signal_fn(&child_wires));
+    }
     out.push_str("    }\n\n");
+    let own_signals: &[SignalDecl] = page_signals_in(pages, module);
+    if !own_signals.is_empty() {
+        out.push_str(&page_signal_enum(own_signals));
+    }
 
     // Names struct: plain nodes by id; a widget instance as its
     // `<Widget>Names` (root + body), nested for a widget inside a widget.

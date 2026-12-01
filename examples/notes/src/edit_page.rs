@@ -62,7 +62,7 @@ impl Page<AppState> for EditPage {
                 let typed: String = host.ui.text_of(NAMES.note_text).unwrap_or("").to_string();
                 host.app.notes.push(if typed.is_empty() { self.title() } else { typed });
                 self.is_saved = true;
-                host.nav.tell::<ToastPage>(|toast, host| toast.say(host, "Saved"));
+                host.with_page::<ToastPage>(|toast, host| toast.say(host, "Saved"));
                 host.nav.back();
             }
         }

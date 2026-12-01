@@ -977,6 +977,11 @@ impl PageId {
     pub fn index(self) -> usize {
         self.0
     }
+
+    /// Id of the page in slot `index` of its stack.
+    pub(crate) fn from_index(index: usize) -> PageId {
+        PageId(index)
+    }
 }
 
 /// The pages of one window, drawn in `order`, bottom first, and touched
@@ -1114,6 +1119,19 @@ impl PageStack {
         let (before, rest) = self.pages.split_at_mut(id.0);
         let (one, after) = rest.split_first_mut().expect("a live page");
         (one.as_mut().expect("a live page"), OtherPages { before, after })
+    }
+
+    /// Page `id` to write into, and the slots of every other page: the
+    /// ones with an id under it, then the ones over it.
+    ///
+    /// Needed for a call that hands a page its own `PageUi` and lets it
+    /// call into another page (`Host::with_page`).
+    ///
+    /// WARNING: panics for a page that was removed.
+    pub(crate) fn one_and_other_slots(&mut self, id: PageId) -> (&mut PageUi, &mut [Option<PageUi>], &mut [Option<PageUi>]) {
+        let (before, rest) = self.pages.split_at_mut(id.0);
+        let (one, after) = rest.split_first_mut().expect("a live page");
+        (one.as_mut().expect("a live page"), before, after)
     }
 
     /// Adds to `out` the key of every picture page `id` shows this

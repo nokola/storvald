@@ -59,8 +59,11 @@ impl Page<AppState> for HomePage {
             // menu by unchecking the Check that shows it.
             Handler::AboutNotes => {
                 host.ui.set_checked(NAMES.more, false);
-                host.nav.tell::<ToastPage>(|toast, host| toast.say(host, "Notes, a TurboDot example"));
+                host.with_page::<ToastPage>(|toast, host| toast.say(host, "Notes, a TurboDot example"));
             }
+            // The footer, this page's child page, added a note: the
+            // list is written again.
+            Handler::SampleAdded => self.show(host),
         }
     }
 }

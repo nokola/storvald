@@ -384,7 +384,7 @@ mod tests {
         assert!(is_on(&program, PAGE.shape.circle) && !is_on(&program, PAGE.shape.star), "the code's pick turned its radio on and the others off");
         assert!(is_on(&program, PAGE.slow) && !is_on(&program, PAGE.fast));
         program.ui_mut().runtime.pick(PAGE.speed, counter_page::Speed::Fast);
-        assert!(program.tell::<CounterPage>(|page, host| page.widgets.shape.set_shape(&mut host.ui.runtime, crate::ui::ShapePickerShape::Square)));
+        assert!(program.with_page::<CounterPage>(|page, host| page.widgets.shape.set_shape(&mut host.ui.runtime, crate::ui::ShapePickerShape::Square)));
         assert!(is_on(&program, PAGE.fast) && !is_on(&program, PAGE.slow), "a pick from code turns its radio on");
         assert!(is_on(&program, PAGE.shape.square) && !is_on(&program, PAGE.shape.circle));
 
@@ -570,7 +570,7 @@ mod tests {
         assert!(program.page::<BusyPage>().expect("on screen").heard.is_empty(), "the page heard nothing while busy");
         assert_eq!(text(&program, PAGE.count.value), "0", "the CustomStepperWithInt32's code heard no tap");
         assert_eq!(text(&program, PAGE.size.width_stepper.value), "1", "nor the one inside the SizePicker");
-        assert!(program.tell::<BusyPage>(|page, _host| page.is_busy = false));
+        assert!(program.with_page::<BusyPage>(|page, _host| page.is_busy = false));
         program.tap(PAGE.count.plus, 4.0);
         program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
         assert_eq!(program.page::<BusyPage>().expect("on screen").heard, [Handler::CountChanged(1)]);

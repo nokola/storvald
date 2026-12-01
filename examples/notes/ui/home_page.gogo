@@ -42,7 +42,9 @@ View homePage background=$back, padding=16, on:uncover=play(homeBack) {
                 when selected moreMenu.visibility = visible
             }
         }
-        // Empty place: `home_page.rs` sets the footer page in it as a child page.
-        Panel footer width=fill, height=40
+        // Empty place: `home_page.rs` sets the footer page in it as a
+        // child page. The footer says when it added a note.
+        ChildPage footer page="footer_page.gogo", width=fill, height=40,
+            on:sample_added=SampleAdded
     }
 }

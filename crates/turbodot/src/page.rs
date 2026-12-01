@@ -4,7 +4,7 @@ use std::any::{Any, TypeId};
 use std::cell::RefCell;
 
 use gogo_text::TextEngine;
-use gogo_ui::{CommandSurface, Event, EventKind, HandlerName, NodeId, Signals, StaticPage, StrId, SurfaceCommands, WidgetSet};
+use gogo_ui::{ChildPageName, CommandSurface, Event, EventKind, HandlerName, NodeId, Signals, StaticPage, StrId, SurfaceCommands, WidgetSet};
 
 use crate::pages::{PageId, PageUi};
 #[cfg(feature = "gpu")]
@@ -67,6 +67,188 @@ pub struct Host<'a, A = ()> {
     pub nav: &'a mut Nav<A>,
     /// Program's fonts: adds one no page's file names.
     pub fonts: Fonts<'a>,
+    /// Every other live page, for a call into one (`with_page`,
+    /// `with_child_page`) and for a signal to parent page (`emit`).
+    pub(crate) others: OtherLivePages<'a, A>,
+}
+
+/// Every live page but the ones whose function is running, as a running
+/// page reaches them (`Host::with_page`).
+///
+/// Needed so a page calls into another page at once, with no allocation:
+/// a page whose function is running has its struct taken out of
+/// `objects`, so no call reaches it a second time.
+pub(crate) struct OtherLivePages<'a, A> {
+    /// Each live page's struct, by page's id. `None`: no such page, or
+    /// its function is running.
+    pub(crate) objects: &'a mut [Option<Box<dyn PageObject<A>>>],
+    /// Slots of pages with an id under `split_at`.
+    pub(crate) before: &'a mut [Option<PageUi>],
+    /// Slots of pages with an id over `split_at`.
+    pub(crate) after: &'a mut [Option<PageUi>],
+    /// Id of the page the engine called: its slot is in neither slice.
+    pub(crate) split_at: usize,
+    /// Page whose function is running: page `host.ui` is of.
+    pub(crate) own: PageId,
+    /// By page's id: page it is a child page of, and that page's box.
+    pub(crate) parent_of: &'a [Option<(PageId, NodeId)>],
+    /// Pages user went through, oldest first.
+    pub(crate) back_stack: &'a [PageId],
+    /// By page's id: signals of its child pages, kept until page hears
+    /// them. `None`: page's file wires no signal of a child page.
+    pub(crate) child_page_signals: &'a mut [Option<ChildPageSignals>],
+}
+
+impl<A> OtherLivePages<'_, A> {
+    /// Slot of page `id`. `None` for the page the engine called.
+    fn slot(&mut self, id: PageId) -> Option<&mut Option<PageUi>> {
+        let index: usize = id.index();
+        if index < self.split_at {
+            return self.before.get_mut(index);
+        }
+        self.after.get_mut(index.checked_sub(self.split_at + 1)?)
+    }
+
+    /// Live page whose struct is of type `page_type` and whose function
+    /// is not running: one on the back stack, topmost first, else any
+    /// other (`Program::page_of_type`).
+    fn page_of_type(&self, page_type: TypeId) -> Option<PageId> {
+        let is_that_type = |index: usize| self.objects.get(index).and_then(|object| object.as_ref()).is_some_and(|object| object.page_type() == page_type);
+        self.back_stack.iter().rev().copied().find(|id| is_that_type(id.index())).or_else(|| (0..self.objects.len()).find(|index| is_that_type(*index)).map(PageId::from_index))
+    }
+
+    /// Child page in box `node` of page `parent`.
+    fn child_at(&self, parent: PageId, node: NodeId) -> Option<PageId> {
+        self.parent_of.iter().position(|slot| *slot == Some((parent, node))).map(PageId::from_index)
+    }
+}
+
+/// Signals a page's child pages raised, as page's own handlers, kept
+/// until page hears them (`PageObject::hear_child_page_signals`).
+///
+/// Needed apart from page's struct: a child page may raise a signal
+/// while its parent page's function runs, and that struct is then out
+/// of reach.
+pub(crate) struct ChildPageSignals {
+    /// `Vec<(NodeId, H)>` of parent page's `Handler` type `H`: box and
+    /// handler of each signal, in the order raised. Keeps its room
+    /// between signals, so a signal allocates nothing once it has grown.
+    pub(crate) kept: Box<dyn Any>,
+    /// A second list of that type, empty between calls: the signals
+    /// page is hearing now are here, so a signal raised meanwhile has
+    /// `kept` to wait in.
+    pub(crate) hearing: Box<dyn Any>,
+    /// Adds to `kept` the handler parent page's file wires `signal` of
+    /// the child page in box `node` to. Returns false when it wires none.
+    pub(crate) keep: fn(&mut dyn Any, NodeId, &dyn Any) -> bool,
+    /// True while `kept` holds a signal.
+    pub(crate) has_kept: bool,
+}
+
+impl<A: 'static> Host<'_, A> {
+    /// Calls `call` now with the live page whose struct is a `P`.
+    /// Allocates nothing.
+    ///
+    /// Needed for one page to say something to another, or to read it: a
+    /// page to a layer that shows a toast, a pause page to the world
+    /// under it.
+    ///
+    /// Of several live pages of that type, the one on the back stack is
+    /// called, topmost first.
+    ///
+    /// WARNING: a page whose function is running is not reached: the
+    /// page that calls, and a page that called into it. In
+    /// `Page::before_draw` no other page is reached: the pages are being
+    /// drawn. `call` then does not run.
+    ///
+    /// Returns false when `call` did not run: no such page is alive, or
+    /// its function is running.
+    pub fn with_page<P: 'static>(&mut self, call: impl FnOnce(&mut P, &mut Host<'_, A>)) -> bool {
+        let Some(id) = self.others.page_of_type(TypeId::of::<P>()) else { return false };
+        self.call_other_page(id, call)
+    }
+
+    /// Calls `call` now with child page in box `node` of this page, when
+    /// its struct is a `P`. Allocates nothing.
+    ///
+    /// Needed for a parent page to write into its child page, every
+    /// frame when it wants: a board that hands its side panel the score.
+    ///
+    /// Returns false when `call` did not run: the box holds no child
+    /// page, one that is not a `P`, or one whose function is running.
+    pub fn with_child_page<P: 'static>(&mut self, node: impl gogo_ui::NodeName, call: impl FnOnce(&mut P, &mut Host<'_, A>)) -> bool {
+        let Some(id) = self.others.child_at(self.others.own, node.node()) else { return false };
+        self.call_other_page(id, call)
+    }
+
+    /// Tells parent page that `signal` happened: one of this page's
+    /// `Signal` enum (`ui::<file>::Signal`, from the `signal` lines of
+    /// its `page` block). Parent page's `handle` gets the handler its
+    /// `ChildPage` line wires the signal to (`on:start_pressed=StartPressed`),
+    /// once the running function returns and before pages are laid out.
+    /// Allocates nothing.
+    ///
+    /// Needed so a child page says what the user did on it without
+    /// naming its parent page: same child page sits in any page.
+    ///
+    /// A signal goes nowhere when this page is no child page, or parent
+    /// page's file wires no handler to it.
+    pub fn emit<S: 'static>(&mut self, signal: S) {
+        let Some((parent, node)) = self.others.parent_of.get(self.others.own.index()).copied().flatten() else { return };
+        let Some(signals) = self.others.child_page_signals.get_mut(parent.index()).and_then(|slot| slot.as_mut()) else { return };
+        if (signals.keep)(signals.kept.as_mut(), node, &signal) {
+            signals.has_kept = true;
+            self.nav.has_child_page_signals = true;
+        }
+    }
+
+    /// Calls `call` with page `id`, whose struct is a `P`, and what that
+    /// page gets with every call.
+    ///
+    /// Page's `PageUi` is taken out of its slot for the call, and its
+    /// struct out of `objects`: `call` reaches neither a second time.
+    ///
+    /// Returns false when `call` did not run.
+    fn call_other_page<P: 'static>(&mut self, id: PageId, call: impl FnOnce(&mut P, &mut Host<'_, A>)) -> bool {
+        let Some(mut object) = self.others.objects.get_mut(id.index()).and_then(|slot| slot.take()) else { return false };
+        let Some(mut ui) = self.others.slot(id).and_then(|slot| slot.take()) else {
+            self.others.objects[id.index()] = Some(object);
+            return false;
+        };
+        let own: PageId = self.others.own;
+        let did_run: bool = match object.page_mut().downcast_mut::<P>() {
+            Some(page) => {
+                self.nav.caller = Some(id);
+                let mut host: Host<'_, A> = Host {
+                    app: &mut *self.app,
+                    ui: &mut ui,
+                    nav: &mut *self.nav,
+                    fonts: Fonts { text: self.fonts.text },
+                    others: OtherLivePages {
+                        objects: &mut *self.others.objects,
+                        before: &mut *self.others.before,
+                        after: &mut *self.others.after,
+                        split_at: self.others.split_at,
+                        own: id,
+                        parent_of: self.others.parent_of,
+                        back_stack: self.others.back_stack,
+                        child_page_signals: &mut *self.others.child_page_signals,
+                    },
+                };
+                call(page, &mut host);
+                self.nav.caller = Some(own);
+                // What `call` wrote into that page is laid out in this
+                // frame, also after pages were laid out
+                // (`Program::tell_pages_laid_out`).
+                self.nav.did_page_call_another = true;
+                true
+            }
+            None => false,
+        };
+        *self.others.slot(id).expect("slot the page was taken from") = Some(ui);
+        self.others.objects[id.index()] = Some(object);
+        did_run
+    }
 }
 
 /// Program's fonts as a page reaches them: `host.fonts`.
@@ -623,8 +805,50 @@ pub(crate) trait PageObject<A> {
     fn into_page(self: Box<Self>) -> Box<dyn Any>;
     /// Client's struct, for a test to read.
     fn page(&self) -> &dyn Any;
-    /// Client's struct, to write into (`Nav::tell`).
+    /// Client's struct, to write into (`Host::with_page`).
     fn page_mut(&mut self) -> &mut dyn Any;
+    /// Where signals of page's child pages are kept until page hears
+    /// them. `None`: page's file wires no signal of a child page.
+    fn new_child_page_signals(&self) -> Option<ChildPageSignals>;
+    /// Hands page each signal `kept` holds, as the handler page's file
+    /// wires it to, and empties `kept` (`ChildPageSignals::kept`). None
+    /// reaches a page that takes no input (`Page::takes_input`).
+    fn hear_child_page_signals(&mut self, host: &mut Host<'_, A>, kept: &mut dyn Any);
+}
+
+/// `ChildPageSignals` of a page whose handlers are `H`, when its file
+/// wires a signal of a child page.
+fn new_child_page_signals_of<H: HandlerName + 'static>() -> Option<ChildPageSignals> {
+    if !H::HEARS_CHILD_PAGES {
+        return None;
+    }
+    let kept: Vec<(NodeId, H)> = Vec::new();
+    let hearing: Vec<(NodeId, H)> = Vec::new();
+    Some(ChildPageSignals { kept: Box::new(kept), hearing: Box::new(hearing), keep: keep_child_page_signal::<H>, has_kept: false })
+}
+
+/// Adds to `kept` (a `Vec<(NodeId, H)>`) the handler `H` wires `signal`
+/// of the child page in box `node` to.
+///
+/// Returns false when `H` wires none: the signal goes nowhere.
+fn keep_child_page_signal<H: HandlerName + 'static>(kept: &mut dyn Any, node: NodeId, signal: &dyn Any) -> bool {
+    let Some(handler) = H::from_child_page_signal(node, signal) else { return false };
+    let kept: &mut Vec<(NodeId, H)> = kept.downcast_mut().expect("the list this page's signals are kept in");
+    kept.push((node, handler));
+    true
+}
+
+/// Hands `page` each signal of its child pages that `kept` holds, then
+/// empties `kept`.
+///
+/// A signal comes as `EventKind::Activate` on the child page's box.
+fn hear_child_page_signals_of<H: HandlerName + 'static>(kept: &mut dyn Any, takes_input: bool, mut handle: impl FnMut(PageEvent<H>)) {
+    let kept: &mut Vec<(NodeId, H)> = kept.downcast_mut().expect("the list this page's signals are kept in");
+    for (node, handler) in kept.drain(..) {
+        if takes_input {
+            handle(PageEvent { handler, kind: EventKind::Activate, node });
+        }
+    }
 }
 
 /// Page's handlers by id of their names in page's strings.
@@ -780,6 +1004,13 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
     fn page_mut(&mut self) -> &mut dyn Any {
         &mut self.0
     }
+    fn new_child_page_signals(&self) -> Option<ChildPageSignals> {
+        new_child_page_signals_of::<P::Handler>()
+    }
+    fn hear_child_page_signals(&mut self, host: &mut Host<'_, A>, kept: &mut dyn Any) {
+        let takes_input: bool = self.0.takes_input();
+        hear_child_page_signals_of(kept, takes_input, |event| self.0.handle(host, event));
+    }
 }
 
 pub(crate) struct Cached<P, H>(pub P, pub HandlerTable<H>);
@@ -869,6 +1100,13 @@ impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
     fn page_mut(&mut self) -> &mut dyn Any {
         &mut self.0
     }
+    fn new_child_page_signals(&self) -> Option<ChildPageSignals> {
+        new_child_page_signals_of::<P::Handler>()
+    }
+    fn hear_child_page_signals(&mut self, host: &mut Host<'_, A>, kept: &mut dyn Any) {
+        let takes_input: bool = self.0.takes_input();
+        hear_child_page_signals_of(kept, takes_input, |event| self.0.handle(host, event));
+    }
 }
 
 /// Hands `event` to the page's widgets with code (`Page::widgets`), and
@@ -926,6 +1164,10 @@ pub struct AsCachedPage;
 /// Needed so opener writes same `go` for both. `Kind` tells compiler which
 /// of the two; caller never names it.
 pub trait IntoPage<A, Kind> {
+    /// Handler names of page's file (`Page::Handler`): the type that
+    /// stands for the file, which a `ChildPage` box's name carries
+    /// (`gogo_ui::ChildPageBox`).
+    type Handler;
     #[doc(hidden)]
     fn into_page_object(self) -> PageBox<A>;
 }
@@ -935,12 +1177,14 @@ pub trait IntoPage<A, Kind> {
 pub struct PageBox<A>(pub(crate) Box<dyn PageObject<A>>);
 
 impl<A: 'static, P: Page<A>> IntoPage<A, AsPage> for P {
+    type Handler = P::Handler;
     fn into_page_object(self) -> PageBox<A> {
         PageBox(Box::new(Plain::<P, P::Handler>(self, HandlerTable::new())))
     }
 }
 
 impl<A: 'static, P: CachedPage<A>> IntoPage<A, AsCachedPage> for P {
+    type Handler = P::Handler;
     fn into_page_object(self) -> PageBox<A> {
         PageBox(Box::new(Cached::<P, P::Handler>(self, HandlerTable::new())))
     }
@@ -965,16 +1209,10 @@ pub(crate) enum Request<A> {
     RemoveChildPage { parent: PageId, node: NodeId },
     /// Page for page `keeper` to keep off screen, `width` x `height` epx.
     KeepOffScreen { keeper: PageId, handle: OffScreenPage, page: Box<dyn PageObject<A>>, width: f32, height: f32 },
-    /// Call for the live page whose struct is of type `page_type`.
-    Tell { page_type: TypeId, call: TellCall<A> },
     /// Ads on or off for the whole program.
     #[cfg(feature = "ads")]
     AdsEnabled(bool),
 }
-
-/// What `Nav::tell` keeps until program carries it out: caller's
-/// function, taking the told page's struct as `Any`.
-pub(crate) type TellCall<A> = Box<dyn FnOnce(&mut dyn Any, &mut Host<'_, A>)>;
 
 /// Opens another page, asks for back.
 pub struct Nav<A = ()> {
@@ -984,11 +1222,24 @@ pub struct Nav<A = ()> {
     pub(crate) caller: Option<PageId>,
     /// Handle the next page kept off screen gets.
     next_off_screen_page: u32,
+    /// True from a page's call into another page (`Host::with_page`)
+    /// until program has laid out what that call wrote.
+    pub(crate) did_page_call_another: bool,
+    /// True while a signal of a child page waits for its parent page
+    /// (`Host::emit`).
+    pub(crate) has_child_page_signals: bool,
 }
 
 impl<A: 'static> Nav<A> {
+    /// True when a page's function left something for program to do
+    /// before pages are laid out: a request, a call into another page,
+    /// a signal of a child page.
+    pub(crate) fn has_asked(&self) -> bool {
+        !self.requests.is_empty() || self.did_page_call_another || self.has_child_page_signals
+    }
+
     pub(crate) fn new() -> Nav<A> {
-        Nav { requests: Vec::new(), is_page_cache_enabled: true, caller: None, next_off_screen_page: 0 }
+        Nav { requests: Vec::new(), is_page_cache_enabled: true, caller: None, next_off_screen_page: 0, did_page_call_another: false, has_child_page_signals: false }
     }
 
     /// Opens `page` over page on screen. Back returns to page that asked.
@@ -1022,7 +1273,7 @@ impl<A: 'static> Nav<A> {
     /// Layer takes a touch on its own nodes only: a touch beside them
     /// goes to the page under it, whatever layer's `TAKES_EVERY_TOUCH`
     /// says. Back is not asked of it. It lives as long as the program.
-    /// Another page reaches it with `tell`.
+    /// Another page reaches it with `Host::with_page`.
     pub fn add_layer<P: IntoPage<A, Kind>, Kind>(&mut self, page: P) {
         self.requests.push(Request::Layer(page.into_page_object().0));
     }
@@ -1038,7 +1289,7 @@ impl<A: 'static> Nav<A> {
     /// backdrop page through a page on it that says `TAKES_EVERY_TOUCH
     /// = false`, where that page's nodes do not take it.
     ///
-    /// Back is not asked of it. Another page reaches it with `tell`. A
+    /// Back is not asked of it. Another page reaches it with `Host::with_page`. A
     /// second call frees the backdrop page before and takes `page`.
     pub fn set_backdrop<P: IntoPage<A, Kind>, Kind>(&mut self, page: P) {
         self.requests.push(Request::Backdrop(page.into_page_object().0));
@@ -1068,11 +1319,16 @@ impl<A: 'static> Nav<A> {
     /// turns what it holds clips and turns child page too; its own box's
     /// clip and turn do not reach it.
     ///
+    /// A `ChildPage` box whose line names its page's file
+    /// (`ChildPage welcome page="welcome.gogo"`) takes only a page of
+    /// that file: any other does not compile. A box that names none,
+    /// and any other node, takes any page.
+    ///
     /// WARNING: panics when no page's function is running: only a page
     /// has child pages.
-    pub fn set_child_page<P: IntoPage<A, Kind>, Kind>(&mut self, node: NodeId, page: P) {
+    pub fn set_child_page<P: IntoPage<A, Kind>, Kind>(&mut self, node: impl ChildPageName<P::Handler>, page: P) {
         let parent: PageId = self.caller.expect("`Nav::set_child_page` is for a page's own function (`loaded`, `show`, `handle`): no page is running now");
-        self.requests.push(Request::SetChildPage { parent, node, page: page.into_page_object().0 });
+        self.requests.push(Request::SetChildPage { parent, node: node.child_page_box(), page: page.into_page_object().0 });
     }
 
     /// Takes the child page out of box `node` of the page that asks, and
@@ -1085,9 +1341,9 @@ impl<A: 'static> Nav<A> {
     ///
     /// WARNING: panics when no page's function is running: only a page
     /// has child pages.
-    pub fn remove_child_page(&mut self, node: NodeId) {
+    pub fn remove_child_page(&mut self, node: impl gogo_ui::NodeName) {
         let parent: PageId = self.caller.expect("`Nav::remove_child_page` is for a page's own function (`loaded`, `show`, `handle`): no page is running now");
-        self.requests.push(Request::RemoveChildPage { parent, node });
+        self.requests.push(Request::RemoveChildPage { parent, node: node.node() });
     }
 
     /// Keeps `page` off screen for the page that asks. `page` is a page
@@ -1103,7 +1359,7 @@ impl<A: 'static> Nav<A> {
     ///
     /// Kept page lives until the asking page is freed. Its `frame` is
     /// called, and it is laid out, in the frames in which the asking
-    /// page is drawn. Another page writes into it with `tell`. Its
+    /// page is drawn. Another page writes into it with `Host::with_page`. Its
     /// `before_draw` is not called, and a child page of it is not
     /// drawn with it.
     ///
@@ -1119,24 +1375,6 @@ impl<A: 'static> Nav<A> {
         self.next_off_screen_page += 1;
         self.requests.push(Request::KeepOffScreen { keeper, handle, page: page.into_page_object().0, width, height });
         handle
-    }
-
-    /// Calls `call` with the live page whose struct is a `P`, once the
-    /// running function returns. Does nothing when no such page is
-    /// alive.
-    ///
-    /// Needed for one page to say something to another: a child page
-    /// to the page it sits in, a page to its tool strip.
-    ///
-    /// Allocates once per call: for what a user's action causes, not
-    /// for every frame.
-    pub fn tell<P: 'static>(&mut self, call: impl FnOnce(&mut P, &mut Host<'_, A>) + 'static) {
-        let call: TellCall<A> = Box::new(move |page: &mut dyn Any, host: &mut Host<'_, A>| {
-            if let Some(page) = page.downcast_mut::<P>() {
-                call(page, host);
-            }
-        });
-        self.requests.push(Request::Tell { page_type: TypeId::of::<P>(), call });
     }
 
     /// Asks for back, as back key does: page on screen answers first

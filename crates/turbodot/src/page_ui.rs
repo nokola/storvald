@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 
 use gogo_ui::runtime::{Item, ItemKey, Resolved};
-use gogo_ui::{CommandSurface, EventList, Kind, Mods, NO_NODE, NO_STR, NodeId, NodeName, PictureSurface, Rect, RepeatName};
+use gogo_ui::{CommandSurface, EventList, Kind, Mods, NO_NODE, NO_STR, NodeId, NodeName, PictureSurface, Rect, RepeatName, Visibility};
 
 use crate::pages::{CodePicture, PageUi};
 
@@ -235,6 +235,37 @@ impl PageUi {
     /// What `set_visible` does, by the id of the node.
     fn set_visible_by_id(&mut self, node: NodeId, is_visible: bool) {
         self.runtime.set_visible(&mut self.page, node, is_visible);
+    }
+
+    /// Writes `node`'s `visibility=`: shown, its room kept with nothing
+    /// drawn (`Visibility::SpaceOnly`), or gone.
+    ///
+    /// Needed for the third word: `set_visible` says shown or gone. An
+    /// ad row keeps its room while its banner waits.
+    #[inline]
+    pub fn set_visibility(&mut self, node: impl NodeName, visibility: Visibility) {
+        self.set_visibility_by_id(node.node(), visibility)
+    }
+
+    /// What `set_visibility` does, by the id of the node.
+    fn set_visibility_by_id(&mut self, node: NodeId, visibility: Visibility) {
+        self.runtime.set_visibility(&mut self.page, node, visibility);
+    }
+
+    /// Shows or hides `node` with its `on:show` or `on:hide` anim: a
+    /// hide plays first and the node goes when it ends. A node with
+    /// neither anim shows or goes at once.
+    ///
+    /// Needed beside `set_visible`, which plays none: a dialog that
+    /// fades in.
+    #[inline]
+    pub fn show(&mut self, node: impl NodeName, is_visible: bool) {
+        self.show_by_id(node.node(), is_visible)
+    }
+
+    /// What `show` does, by the id of the node.
+    fn show_by_id(&mut self, node: NodeId, is_visible: bool) {
+        self.runtime.show(&mut self.page, node, is_visible);
     }
 
     /// Checks or unchecks a Check, a Toggle or a Radio, as a tap would

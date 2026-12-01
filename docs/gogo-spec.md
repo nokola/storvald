@@ -83,6 +83,27 @@ painting) is in REFERENCE.md, "Host API".
       }
   }
   ```
+- **A page's signals.** A `page` block may hold `signal` lines above its
+  root: what the page tells the page it is a child page of, each with
+  its value's type as on a widget's `signal` line
+  (`signal start_pressed, picked(i32)`). The build writes the page's
+  `Signal` enum from them, and the page's code raises one.
+- **`ChildPage`** is an empty box a page's code sets another page into,
+  a child page: `ChildPage welcome page="welcome.gogo",
+  on:start_pressed=StartPressed`. `page=` names that page's file, a
+  page of the same folder; `on:<signal>=<Handler>` wires one of that
+  page's signals to a handler of this page. The box holds no nodes.
+  With `page=` the build types the box's name by the file, so code sets
+  only that page into it; a box with no `page=` takes any page. Only a
+  page's own file names a page: not a widget, not a row of a `repeat`
+  (G7023, G7024).
+
+  ```kdl
+  View home {
+      ChildPage welcome page="welcome.gogo", on:start_pressed=StartPressed
+      Button paint text="Paint", valign=bottom
+  }
+  ```
 - `uses "relative/path.gogo"` imports another file's theme values, styles, and widgets.
 - Comments: `//` to end of line. No block comments in v1.
 - Whitespace between tokens: space, tab, CR — and NBSP (U+00A0), so text

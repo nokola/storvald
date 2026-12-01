@@ -318,7 +318,7 @@ mod tests {
         let mut program: Program<AppState> = started_still();
         program.mouse_button(Buttons::PRIMARY, true, ON_THE_WORLD.0, ON_THE_WORLD.1, 1.0, Mods::NONE);
         assert!(program.app().is_mouse_down);
-        assert!(program.tell::<WorldPage>(|world, host| world.set_looking(host, true)));
+        assert!(program.with_page::<WorldPage>(|world, host| world.set_looking(host, true)));
         frame(&mut program);
         assert!(program.is_mouse_captured());
         assert!(!program.app().is_mouse_down, "the press the free mouse held was cancelled");

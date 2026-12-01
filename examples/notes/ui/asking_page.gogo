@@ -1,0 +1,17 @@
+// Fixture of the tests: a page that hears its child page and writes
+// into it. The child page (`answer_part.gogo`) says what was tapped on
+// it; this page's line wires three of its four signals.
+uses "look.gogo"
+
+View askingPage background=$back {
+    Column width=fill, valign=top, spacing=8, padding=16 {
+        Row spacing=4 {
+            Label heard text="nothing yet"
+            // Sits right of what was heard: a test reads where.
+            Label tail text="."
+        }
+        ChildPage answer page="answer_part.gogo", width=fill, height=120,
+            on:picked=AnswerPicked, on:closed=AnswerClosed,
+            on:counted=AnswerCounted
+    }
+}

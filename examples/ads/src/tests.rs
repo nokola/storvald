@@ -115,16 +115,16 @@ fn the_banner_hides_under_an_overlay_page() {
 #[test]
 fn a_hidden_box_hides_the_banner() {
     let (mut program, ads) = started();
-    program.tell::<HomePage>(|_, host| host.ui.set_visible(HOME.ad_row, false));
+    program.with_page::<HomePage>(|_, host| host.ui.set_visible(HOME.ad_row, false));
     frame(&mut program);
     assert_eq!(ads.0.borrow().place, None);
     assert_eq!(program.ui().rect(HOME.title).y, 16.0, "a box that is gone gives its room back");
-    program.tell::<HomePage>(|_, host| host.ui.set_visible(HOME.ad_row, true));
+    program.with_page::<HomePage>(|_, host| host.ui.set_visible(HOME.ad_row, true));
     frame(&mut program);
     assert_eq!(ads.0.borrow().place, Some(BANNER));
 
     // A box the ad's box sits in is hidden: the ad's box goes with it.
-    program.tell::<HomePage>(|_, host| host.ui.set_visible(HOME.top, false));
+    program.with_page::<HomePage>(|_, host| host.ui.set_visible(HOME.top, false));
     frame(&mut program);
     assert_eq!(ads.0.borrow().place, None);
 }

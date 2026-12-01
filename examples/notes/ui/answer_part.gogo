@@ -1,0 +1,17 @@
+// Fixture of the tests: a child page that tells its parent page what was
+// tapped on it, through the signals of its `page` block.
+uses "look.gogo"
+
+page {
+    // `picked` carries a number. `unheard` is one the parent page's line
+    // does not wire.
+    signal picked(i32), closed, counted, unheard
+    View answerPart background=$back {
+        Row spacing=8 {
+            Label question text="?"
+            Button yes .Plain text="Yes"
+            Button close .Plain text="Close"
+            Button quiet .Plain text="Quiet"
+        }
+    }
+}

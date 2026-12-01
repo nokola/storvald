@@ -58,7 +58,7 @@ fn main() -> Result<(), String> {
 mod tests {
     use turbodot::Program;
     use turbodot::prelude::*;
-    use turbodot::gogo::{Phase, PropKey, Rect, Value};
+    use turbodot::gogo::{Phase, PropKey, Rect, Value, Visibility};
 
     use super::*;
     use crate::clear_page::ClearPage;
@@ -68,7 +68,7 @@ mod tests {
     use crate::toast_page::{TOAST_SEC, ToastPage};
     use crate::paper_page::{LINE, LINE_EVERY_TEXELS, PAPER, PAPER_SIDE_TEXELS, PaperPage};
     use crate::settings_page::{MADE_PICTURE_COLOR, MADE_PICTURE_SIDE_PX, SettingsPage};
-    use crate::ui::{clear_page, dropped_page, edit_page, footer_page, home_page, settings_page, stacked_page, tags_page, toast_page};
+    use crate::ui::{answer_part, asking_page, clear_page, dropped_page, edit_page, footer_page, home_page, settings_page, stacked_page, tags_page, toast_page};
 
     const HOME: home_page::Names = home_page::NAMES;
     const CLEAR: clear_page::Names = clear_page::NAMES;
@@ -78,6 +78,13 @@ mod tests {
     const FOOTER: footer_page::Names = footer_page::NAMES;
     const TOAST: toast_page::Names = toast_page::NAMES;
     const STACKED: stacked_page::Names = stacked_page::NAMES;
+    const ASKING: asking_page::Names = asking_page::NAMES;
+    const ANSWER: answer_part::Names = answer_part::NAMES;
+
+    /// Counts the test binary's heap allocations
+    /// (`a_signal_and_a_call_into_a_child_page_allocate_nothing`).
+    #[global_allocator]
+    static ALLOC: turbodot::alloc_count::CountingAlloc = turbodot::alloc_count::CountingAlloc;
 
     /// Size tests lay pages out for, in epx.
     const SIZE_EPX: (f32, f32) = (480.0, 640.0);
@@ -201,7 +208,8 @@ mod tests {
             const PAGE: &'static BuiltPage = &edit_page::PAGE;
             type Handler = edit_page::Handler;
             fn loaded(&mut self, host: &mut Host<AppState>) {
-                host.nav.set_child_page(EDIT.footer, MenuPart);
+                // By its plain node: the box's own name takes the footer page only.
+                host.nav.set_child_page(EDIT.footer.node(), MenuPart);
             }
             fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<edit_page::Handler>) {}
             fn back(&mut self, host: &mut Host<AppState>) -> Back {
@@ -752,7 +760,7 @@ mod tests {
             program.tap(SETTINGS.go_back, 2.0);
             frame(&mut program, 0.016);
             let mut has_face: bool = false;
-            assert!(program.tell::<PickingPage>(|_, host| has_face = host.fonts.has_face(PICKED_FONT_KEY)));
+            assert!(program.with_page::<PickingPage>(|_, host| has_face = host.fonts.has_face(PICKED_FONT_KEY)));
             (before, program.ui().rect(SETTINGS.title).w, has_face)
         }
         let (regular, named_only, has_face) = title_widths(false);
@@ -773,7 +781,7 @@ mod tests {
     fn a_page_adds_a_font_of_the_device() {
         const DEVICE_FONT_KEY: &str = "device://first";
         let mut program: Program<AppState> = started(AppState::default());
-        assert!(program.tell::<HomePage>(|_, host| {
+        assert!(program.with_page::<HomePage>(|_, host| {
             assert!(host.fonts.system_families().is_empty(), "nothing is read before a page asks");
             assert!(!host.fonts.add_system_face(DEVICE_FONT_KEY, "no such family 0x1234"));
             let family_count: usize = host.fonts.load_system_fonts();
@@ -826,7 +834,7 @@ mod tests {
 
         // A taller title: the footer follows in the frame that lays the
         // title out.
-        assert!(program.tell::<FittingPage>(|_, host| host.ui.runtime.set_prop(EDIT.title, PropKey::FontSize, Value::VNum(48.0))));
+        assert!(program.with_page::<FittingPage>(|_, host| host.ui.runtime.set_prop(EDIT.title, PropKey::FontSize, Value::VNum(48.0))));
         frame(&mut program, 0.016);
         let taller: Rect = program.ui().rect(EDIT.title);
         assert!(taller.h > title.h * 1.5, "{} then {}", title.h, taller.h);
@@ -900,7 +908,7 @@ mod tests {
             fn after_layout(&mut self, host: &mut Host<AppState>) {
                 host.app.page_log.push("ping");
                 let calls: usize = host.app.page_log.len();
-                host.nav.tell::<PongPage>(move |_, part| part.ui.set_text(FOOTER.note_count, &"n".repeat(calls)));
+                host.with_page::<PongPage>(move |_, part| part.ui.set_text(FOOTER.note_count, &"n".repeat(calls)));
             }
         }
         /// `footer_page.gogo` as a part that answers each of its layouts
@@ -913,7 +921,7 @@ mod tests {
             fn after_layout(&mut self, host: &mut Host<AppState>) {
                 host.app.page_log.push("pong");
                 let calls: usize = host.app.page_log.len();
-                host.nav.tell::<PingPage>(move |_, page| page.ui.set_text(EDIT.title, &"t".repeat(calls)));
+                host.with_page::<PingPage>(move |_, page| page.ui.set_text(EDIT.title, &"t".repeat(calls)));
             }
         }
         let mut program: Program<AppState> = Program::new(&crate::ui::BUILT, AppState::default(), PingPage).expect("the pages can be shown");
@@ -954,7 +962,7 @@ mod tests {
         assert!(!program.is_drawn::<FittingPage>(), "covered");
         let calls_before: usize = program.app().page_log.len();
 
-        assert!(program.tell::<FittingPage>(|_, host| host.ui.runtime.set_prop(EDIT.title, PropKey::FontSize, Value::VNum(48.0))));
+        assert!(program.with_page::<FittingPage>(|_, host| host.ui.runtime.set_prop(EDIT.title, PropKey::FontSize, Value::VNum(48.0))));
         frame(&mut program, 0.016);
         frame(&mut program, 0.016);
         assert_eq!(program.app().page_log.len(), calls_before, "not told while it is not drawn");
@@ -1051,7 +1059,7 @@ mod tests {
         program.set_epx(1.0);
 
         // What another page tells it is laid out at next frame.
-        assert!(program.tell::<ArtPage>(|_, host| host.ui.set_text(FOOTER.note_count, "a much longer line than before")));
+        assert!(program.with_page::<ArtPage>(|_, host| host.ui.set_text(FOOTER.note_count, "a much longer line than before")));
         frame(&mut program, 0.016);
         assert!(program.off_screen_ui(art).expect("kept").rect(FOOTER.add_sample).x > button.x + 50.0, "the longer text pushed the button right");
 
@@ -1173,7 +1181,7 @@ mod tests {
         // first, so the button is drawn where the longer text put it.
         let art: OffScreenPage = program.page::<DrawingPage>().expect("on screen").art.expect("kept");
         let button_before: Rect = program.off_screen_ui(art).expect("kept").rect(FOOTER.add_sample);
-        assert!(program.tell::<ArtPage>(|_, host| host.ui.set_text(FOOTER.note_count, "a much longer line than before")));
+        assert!(program.with_page::<ArtPage>(|_, host| host.ui.set_text(FOOTER.note_count, "a much longer line than before")));
         let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
         gpu.draw_program(&mut program).expect("the pages are drawn");
         let page: &DrawingPage = program.page::<DrawingPage>().expect("on screen");
@@ -1215,7 +1223,8 @@ mod tests {
             const PAGE: &'static BuiltPage = &home_page::PAGE;
             type Handler = home_page::Handler;
             fn loaded(&mut self, host: &mut Host<AppState>) {
-                host.nav.set_child_page(HOME.footer, ClearPage);
+                // By its plain node: the box's own name takes the footer page only.
+                host.nav.set_child_page(HOME.footer.node(), ClearPage);
             }
             fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<home_page::Handler>) {}
         }
@@ -2076,10 +2085,10 @@ mod tests {
     #[test]
     fn a_host_tells_a_page_something() {
         let mut program: Program<AppState> = started(AppState::default());
-        assert!(program.tell::<ToastPage>(|toast, host| toast.say(host, "From the host")));
+        assert!(program.with_page::<ToastPage>(|toast, host| toast.say(host, "From the host")));
         frame(&mut program, 0.016);
         assert_eq!(program.layer_ui::<ToastPage>().expect("the toast layer").text_of(TOAST.message), Some("From the host"));
-        assert!(!program.tell::<EditPage>(|_, _| panic!("no edit page is alive")), "no such page: the host hears it");
+        assert!(!program.with_page::<EditPage>(|_, _| panic!("no edit page is alive")), "no such page: the host hears it");
     }
 
     /// Page closed and opened again within its slide out is alive
@@ -2094,7 +2103,7 @@ mod tests {
         assert!(program.is_page_arriving_or_leaving() && program.is_drawn::<ClearPage>(), "the clear page slides out");
         program.go(ClearPage);
         assert_eq!(program.live_page_count(), live_at_home + 2, "two clear pages are alive: one leaving, one new");
-        assert!(program.tell::<ClearPage>(|_, host| host.ui.set_text(CLEAR.clear_all, "told")));
+        assert!(program.with_page::<ClearPage>(|_, host| host.ui.set_text(CLEAR.clear_all, "told")));
         assert_eq!(program.ui().text_of(CLEAR.clear_all), Some("told"), "the page on screen was told");
         let_the_slides_end(&mut program);
         assert_eq!(program.live_page_count(), live_at_home + 1, "the one that left is freed");
@@ -2462,7 +2471,7 @@ mod tests {
         let button: Rect = program.child_page_ui(STACKED.child_box).expect("the child page").rect(dropped_page::NAMES.got_it);
         let (x, y): (f32, f32) = (button.x + button.w / 2.0, button.y + button.h / 2.0);
 
-        assert!(program.tell::<StackedPage>(|_, host| host.nav.remove_child_page(STACKED.child_box)));
+        assert!(program.with_page::<StackedPage>(|_, host| host.nav.remove_child_page(STACKED.child_box)));
         frame(&mut program, 0.016);
         assert_eq!(program.app().page_log, ["part left"], "the child page heard `left`");
         assert_eq!(program.live_page_count(), live_before - 1, "and is freed");
@@ -2472,11 +2481,11 @@ mod tests {
         assert!(program.touch_finger(Phase::Up, x, y, 1.05, 1));
         assert_eq!(program.app().page_log, ["part left"], "no child page heard it");
 
-        program.tell::<StackedPage>(|_, host| host.nav.remove_child_page(STACKED.child_box));
+        program.with_page::<StackedPage>(|_, host| host.nav.remove_child_page(STACKED.child_box));
         assert_eq!(program.live_page_count(), live_before - 1, "an empty box: nothing to take out");
 
-        program.tell::<StackedPage>(|_, host| host.nav.set_child_page(STACKED.child_box, SheetPart));
-        program.tell::<StackedPage>(|_, host| host.nav.set_child_page(STACKED.child_box, SheetPart));
+        program.with_page::<StackedPage>(|_, host| host.nav.set_child_page(STACKED.child_box, SheetPart));
+        program.with_page::<StackedPage>(|_, host| host.nav.set_child_page(STACKED.child_box, SheetPart));
         assert_eq!(program.live_page_count(), live_before, "one child page in the box, not two");
         assert_eq!(program.app().page_log, ["part left", "part left"], "the one set first heard `left` when the second took its box");
     }
@@ -2489,7 +2498,7 @@ mod tests {
         use gogo_wgpu::DrawLists;
         let mut program: Program<AppState> = stacked();
         // The second box's child page is set after the first box's.
-        program.tell::<StackedPage>(|_, host| host.nav.set_child_page(STACKED.second_box, FooterPage));
+        program.with_page::<StackedPage>(|_, host| host.nav.set_child_page(STACKED.second_box, FooterPage));
         frame(&mut program, 0.016);
         let page_of = |ui: Option<&PageUi>| -> *const turbodot::gogo::Page { &ui.expect("a child page").page };
         let (parent, first, second): (*const turbodot::gogo::Page, *const turbodot::gogo::Page, *const turbodot::gogo::Page) = (&program.ui().page, page_of(program.child_page_ui(STACKED.child_box)), page_of(program.child_page_ui(STACKED.second_box)));
@@ -2518,14 +2527,14 @@ mod tests {
         let button: Rect = program.child_page_ui(STACKED.child_box).expect("the child page").rect(dropped_page::NAMES.got_it);
         let (x, y): (f32, f32) = (button.x + button.w / 2.0, button.y + button.h / 2.0);
 
-        program.tell::<StackedPage>(|_, host| host.ui.set_visible(STACKED.child_box, false));
+        program.with_page::<StackedPage>(|_, host| host.ui.set_visible(STACKED.child_box, false));
         frame(&mut program, 0.016);
         assert_eq!(stacked_lists(&program).iter().map(|(name, _)| *name).collect::<Vec<_>>(), ["parent"], "the child page of a box that is gone is not drawn");
         assert!(program.touch_finger(Phase::Down, x, y, 1.0, 1));
         assert!(program.touch_finger(Phase::Up, x, y, 1.05, 1));
         assert!(program.app().page_log.is_empty(), "and its button takes no press: {:?}", program.app().page_log);
 
-        program.tell::<StackedPage>(|_, host| host.ui.set_visible(STACKED.child_box, true));
+        program.with_page::<StackedPage>(|_, host| host.ui.set_visible(STACKED.child_box, true));
         frame(&mut program, 0.016);
         assert_eq!(stacked_lists(&program).iter().map(|(name, _)| *name).collect::<Vec<_>>(), ["parent", "child", "parent"], "back with its box");
         assert!(program.touch_finger(Phase::Down, x, y, 2.0, 1));
@@ -2535,14 +2544,246 @@ mod tests {
         // A box that keeps its room and shows nothing (`space_only`):
         // its child page is laid out there, not drawn, and takes no
         // press.
-        program.tell::<StackedPage>(|_, host| {
-            let PageUi { page, runtime, .. } = &mut *host.ui;
-            runtime.set_prop(STACKED.child_box, PropKey::Visibility, Value::VIdent(page.intern("space_only")));
-        });
+        program.with_page::<StackedPage>(|_, host| host.ui.set_visibility(STACKED.child_box, Visibility::SpaceOnly));
         frame(&mut program, 0.016);
         assert_eq!(stacked_lists(&program).iter().map(|(name, _)| *name).collect::<Vec<_>>(), ["parent"], "the child page of a box that shows nothing is not drawn");
         assert!(program.touch_finger(Phase::Down, x, y, 3.0, 1));
         assert!(program.touch_finger(Phase::Up, x, y, 3.05, 1));
         assert_eq!(program.app().page_log, ["part pressed"], "and its button takes no press");
+    }
+
+    /// `asking_page.gogo`: hears its child page (`AnswerPart`) through
+    /// the signals its `ChildPage answer` line wires, and writes into it.
+    #[derive(Default)]
+    struct AskingPage {
+        /// How many `counted` signals it heard.
+        counted: u32,
+    }
+    impl Page<AppState> for AskingPage {
+        const PAGE: &'static BuiltPage = &asking_page::PAGE;
+        type Handler = asking_page::Handler;
+        fn loaded(&mut self, host: &mut Host<AppState>) {
+            host.nav.set_child_page(ASKING.answer, AnswerPart::default());
+        }
+        fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<asking_page::Handler>) {
+            match event.handler {
+                asking_page::Handler::AnswerPicked(number) => {
+                    host.ui.set_text(ASKING.heard, &format!("picked {number}"));
+                    host.app.page_log.push("asking: picked");
+                    // The child page is free again: its parent writes into
+                    // it before this handler returns.
+                    let did_run: bool = host.with_child_page(ASKING.answer, |part: &mut AnswerPart, host| {
+                        host.app.page_log.push("answer: asked again");
+                        part.ask(host, "again?");
+                        // Raised while its parent page answers `picked`.
+                        host.emit(answer_part::Signal::Counted);
+                        // The parent page's function is running: no call
+                        // reaches it a second time.
+                        if !host.with_page::<AskingPage>(|_, _| panic!("the asking page is called while its handler runs")) {
+                            host.app.page_log.push("answer: its parent is busy");
+                        }
+                    });
+                    host.app.page_log.push(if did_run { "asking: back from its child" } else { "asking: no child" });
+                }
+                asking_page::Handler::AnswerClosed => {
+                    // A call into the child page first: what this page
+                    // asks of `nav` after it is still this page's.
+                    host.with_child_page(ASKING.answer, |part: &mut AnswerPart, _| part.told += 1);
+                    host.nav.remove_child_page(ASKING.answer);
+                }
+                asking_page::Handler::AnswerCounted => {
+                    self.counted += 1;
+                    host.with_child_page(ASKING.answer, |part: &mut AnswerPart, _| part.told += 1);
+                }
+            }
+        }
+    }
+
+    /// `answer_part.gogo`: says what was tapped on it. It names no page
+    /// it sits in.
+    #[derive(Default)]
+    struct AnswerPart {
+        /// How many times its parent page called into it for `counted`.
+        told: u32,
+        /// `Some(number)`: its next `after_layout` raises `picked` with it.
+        pick_after_layout: Option<i32>,
+    }
+    impl AnswerPart {
+        fn ask(&mut self, host: &mut Host<AppState>, question: &str) {
+            host.ui.set_text(ANSWER.question, question);
+        }
+    }
+    impl Page<AppState> for AnswerPart {
+        const PAGE: &'static BuiltPage = &answer_part::PAGE;
+        type Handler = answer_part::Handler;
+        fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<answer_part::Handler>) {
+            match event.handler {
+                answer_part::Handler::Yes => {
+                    // Its own function is running: no call reaches it.
+                    if !host.with_page::<AnswerPart>(|_, _| panic!("the answer part is called while its handler runs")) {
+                        host.app.page_log.push("answer: it is busy itself");
+                    }
+                    host.emit(answer_part::Signal::Picked(7));
+                    host.app.page_log.push("answer: raised picked");
+                }
+                answer_part::Handler::Close => host.emit(answer_part::Signal::Closed),
+                answer_part::Handler::Quiet => host.emit(answer_part::Signal::Unheard),
+            }
+        }
+        fn after_layout(&mut self, host: &mut Host<AppState>) {
+            if let Some(number) = self.pick_after_layout.take() {
+                host.emit(answer_part::Signal::Picked(number));
+            }
+        }
+        fn left(&mut self, host: &mut Host<AppState>) {
+            host.app.page_log.push("answer: left");
+        }
+    }
+
+    /// Program with `AskingPage` on screen, in place, its child page set.
+    fn asking() -> Program<AppState> {
+        let mut program: Program<AppState> = started(AppState::default());
+        program.go(AskingPage::default());
+        let_the_slides_end(&mut program);
+        frame(&mut program, 0.016);
+        program.app_mut().page_log.clear();
+        program
+    }
+
+    /// Taps the middle of `button`, a node of the asking page's child
+    /// page, at time `t`.
+    fn tap_answer(program: &mut Program<AppState>, button: NodeId, t: f64) {
+        let rect: Rect = program.child_page_ui(ASKING.answer).expect("the answer part is set").rect(button);
+        let (x, y): (f32, f32) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+        assert!(program.touch_finger(Phase::Down, x, y, t, 1), "the child page takes the finger");
+        assert!(program.touch_finger(Phase::Up, x, y, t + 0.05, 1));
+    }
+
+    /// A child page tells its parent page what the user did with a
+    /// signal: the parent's `ChildPage` line wires it to a handler, and
+    /// the parent hears it once the child page's handler has returned,
+    /// with the signal's value, before any frame. The parent then writes
+    /// into its child page at once (`Host::with_child_page`).
+    ///
+    /// Needed so a child page names no page it sits in: the same part
+    /// sits in any page, and each wires what it wants to hear.
+    #[test]
+    fn a_child_page_s_signal_reaches_the_handler_its_parent_s_line_wires() {
+        let mut program: Program<AppState> = asking();
+        tap_answer(&mut program, ANSWER.yes, 1.0);
+        assert_eq!(program.ui().text_of(ASKING.heard), Some("picked 7"), "heard with its value, with no frame in between");
+        assert_eq!(program.child_page_ui(ASKING.answer).expect("the answer part").text_of(ANSWER.question), Some("again?"), "and its parent wrote into it in that same handler");
+        assert_eq!(
+            program.app().page_log,
+            ["answer: it is busy itself", "answer: raised picked", "asking: picked", "answer: asked again", "answer: its parent is busy", "asking: back from its child"],
+            "the parent hears the signal after the child page's handler returned, and its call into the child page runs at once"
+        );
+        assert_eq!(program.page::<AskingPage>().expect("the asking page").counted, 1, "a signal the child page raised while its parent answered another is heard too");
+    }
+
+    /// A signal the parent page's line does not wire goes nowhere, and
+    /// so does one of a page that is no child page.
+    ///
+    /// Needed so a part raises all it has to say and each page wires
+    /// only what it uses, as with a widget's signals.
+    #[test]
+    fn a_signal_no_line_wires_goes_nowhere() {
+        let mut program: Program<AppState> = asking();
+        tap_answer(&mut program, ANSWER.quiet, 1.0);
+        assert!(program.app().page_log.is_empty(), "{:?}", program.app().page_log);
+        assert_eq!(program.ui().text_of(ASKING.heard), Some("nothing yet"));
+
+        // The same page opened on its own: no parent page to hear it.
+        let mut program: Program<AppState> = started(AppState::default());
+        program.go(AnswerPart::default());
+        let_the_slides_end(&mut program);
+        program.tap(ANSWER.yes, 1.0);
+        assert_eq!(program.app().page_log.iter().filter(|line| line.starts_with("asking")).count(), 0, "{:?}", program.app().page_log);
+        assert!(program.app().page_log.contains(&"answer: raised picked"), "its own handler ran");
+    }
+
+    /// A parent page takes its child page out at that page's own signal:
+    /// the child page hears `left` and is freed.
+    ///
+    /// Needed for a splash or a prompt that says "done": only the parent
+    /// sets and removes, and the child page asks with a signal.
+    #[test]
+    fn a_parent_page_takes_its_child_page_out_at_its_signal() {
+        let mut program: Program<AppState> = asking();
+        let live_before: usize = program.live_page_count();
+        tap_answer(&mut program, ANSWER.close, 1.0);
+        assert_eq!(program.app().page_log, ["answer: left"]);
+        assert!(program.child_page_ui(ASKING.answer).is_none(), "the box is empty again");
+        assert_eq!(program.live_page_count(), live_before - 1, "and the child page is freed");
+    }
+
+    /// What a parent page writes at a signal its child page raised in
+    /// `after_layout` is laid out in that same frame.
+    ///
+    /// Needed so no frame shows the parent a step behind its child page:
+    /// a part that reports its size, and the page around it makes room.
+    #[test]
+    fn a_signal_raised_after_layout_is_heard_and_laid_out_in_that_frame() {
+        let mut program: Program<AppState> = asking();
+        let before: Rect = program.ui().rect(ASKING.tail);
+        assert!(program.with_child_page(ASKING.answer, |part: &mut AnswerPart, host| {
+            part.pick_after_layout = Some(123456);
+            // A write, so the child page is laid out and told this frame.
+            part.ask(host, "a longer question than before");
+        }));
+        frame(&mut program, 0.016);
+        assert_eq!(program.ui().text_of(ASKING.heard), Some("picked 123456"), "heard in the frame it was raised in");
+        let in_that_frame: Rect = program.ui().rect(ASKING.tail);
+        assert!(in_that_frame.x > before.x, "and the longer line is laid out in it: what stands right of it is at {} against {}", in_that_frame.x, before.x);
+        frame(&mut program, 0.016);
+        assert_eq!(program.ui().rect(ASKING.tail), in_that_frame, "the next frame has nothing left to lay out");
+    }
+
+    /// `Program::with_child_page` reaches the child page in a box of the
+    /// page on screen, and says when it reached none.
+    #[test]
+    fn a_host_calls_into_a_child_page_by_its_box() {
+        let mut program: Program<AppState> = asking();
+        assert!(program.with_child_page(ASKING.answer, |part: &mut AnswerPart, host| part.ask(host, "from the host")));
+        assert_eq!(program.child_page_ui(ASKING.answer).expect("the answer part").text_of(ANSWER.question), Some("from the host"));
+        assert!(!program.with_child_page(ASKING.answer, |_: &mut FooterPage, _| panic!("the box holds no footer page")), "a page of another type");
+        assert!(!program.with_child_page(ASKING.heard, |_: &mut AnswerPart, _| panic!("a label holds no child page")), "a node with no child page");
+    }
+
+    /// A signal, the parent's handler for it and the parent's call into
+    /// its child page allocate nothing.
+    ///
+    /// Needed for a part and its page that talk every frame: a game's
+    /// board and its side panel.
+    ///
+    /// The count is of the whole process, and the other tests of this
+    /// file run meanwhile, which only adds to it. So the test looks for
+    /// one run that counts none, for as long as three seconds: code that
+    /// allocates has no such run.
+    #[test]
+    fn a_signal_and_a_call_into_a_child_page_allocate_nothing() {
+        const ROUNDS_A_RUN: u32 = 10;
+        let mut program: Program<AppState> = asking();
+        let round = |program: &mut Program<AppState>| {
+            assert!(program.with_child_page(ASKING.answer, |_: &mut AnswerPart, host| host.emit(answer_part::Signal::Counted)));
+        };
+        // The first signals grow the room they wait in.
+        for _ in 0..4 {
+            round(&mut program);
+        }
+        let mut rounds: u32 = 4;
+        let mut fewest: u64 = u64::MAX;
+        let started: std::time::Instant = std::time::Instant::now();
+        while fewest > 0 && started.elapsed().as_secs_f32() < 3.0 {
+            let before: u64 = turbodot::alloc_count::allocations();
+            for _ in 0..ROUNDS_A_RUN {
+                round(&mut program);
+            }
+            fewest = fewest.min(turbodot::alloc_count::allocations() - before);
+            rounds += ROUNDS_A_RUN;
+        }
+        assert_eq!(fewest, 0, "ten signals, each with its handler and a call into the child page");
+        assert_eq!(program.page::<AskingPage>().expect("the asking page").counted, rounds, "each signal was heard once");
+        assert_eq!(program.child_page::<AnswerPart>(ASKING.answer).expect("the answer part").told, rounds, "and each call into the child page ran");
     }
 }

@@ -47,7 +47,7 @@ this frame (`host.ui.rect(node)`).
 - **While the page is drawn.** A page laid out while a fullscreen page
   covers it, or while it is cached, gets the call in the first frame it
   is drawn again.
-- **A page it asks something of** (`Nav::tell`, `Nav::go`) and that is
+- **A page it asks something of** (`Host::with_page`, `Nav::go`) and that is
   laid out for it is called in the same frame, four rounds at most. Two
   pages that tell each other something at every call would never end a
   frame; the one still owed its call gets it next frame.
@@ -139,7 +139,7 @@ is the sibling of `Nav::place`, which puts a page into a node.
   the name draws the page, or one node of it:
   `gpu.draw_to_texture(name, node, place)`, and reads where its nodes
   sit: `gpu.off_screen_ui(name)`.
-- **Another page writes into it** with `Nav::tell`. What was told in
+- **Another page writes into it** with `Host::with_page`. What was told in
   this frame is laid out before the draw.
 - **Made when the call that kept it returns, laid out at the next
   frame.** Drawn before that, it draws nothing (`None`).

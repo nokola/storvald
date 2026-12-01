@@ -2118,6 +2118,10 @@ backdrop, and a line inside the root would read as if it did.
 `page` takes no name and no properties, and a file has one `page` block.
 A file with a bare root needs no block.
 
+A page that sits in another page as a child page says what it tells
+that page with `signal` lines, above its root:
+`page { signal start_pressed  View root { … } }`.
+
 Wrong:
 
 ```kdl error=G7021
@@ -2159,6 +2163,63 @@ that wide; with no width the box is the standard banner.
 ```kdl
 View home {
     AdBanner adRow width=fill
+}
+```
+
+## G7023 — a `ChildPage` line out of shape
+
+A `ChildPage` is an empty box. The program's code sets another page
+into it, a child page, and that page fills the box. So the box holds no
+nodes of its own.
+
+`page=` names the file of the page the box takes, in quotes: a page's
+file in the same folder as this one. The build then lets the code set
+only that page into the box. For that the box has a name, and is
+written in a page's own file. A widget is placed on many pages and a
+row of a `repeat` is made many times: a box there takes no `page=`, and
+takes any page.
+
+Wrong:
+
+```kdl error=G7023
+View home {
+    ChildPage welcome page=welcome
+}
+```
+
+Fix: the file's name, in quotes.
+
+```kdl
+View home {
+    ChildPage welcome page="welcome.gogo"
+}
+```
+
+## G7024 — an `on:` word on a `ChildPage` that wires no signal
+
+A child page tells its parent page what the user did through its
+signals. Its file declares them in its `page` block
+(`signal start_pressed`), and the `ChildPage` line that names the file
+wires each one to a handler of the parent page:
+`on:start_pressed=StartPressed`.
+
+So the word after `on:` is a signal the named page declares, the line
+names that page with `page=`, and the signal goes to a handler's name.
+An action (`play(…)`, `go(…)`) and `emit(…)` do not stand there.
+
+Wrong:
+
+```kdl error=G7024
+View home {
+    ChildPage welcome page="welcome.gogo", on:closed=WelcomeClosed
+}
+```
+
+Fix: a signal `welcome.gogo` declares.
+
+```kdl
+View home {
+    ChildPage welcome page="welcome.gogo", on:start_pressed=StartPressed
 }
 ```
 

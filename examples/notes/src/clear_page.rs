@@ -23,7 +23,7 @@ impl Page<AppState> for ClearPage {
                 host.app.notes.clear();
                 // Home page shows under this page: it writes its list
                 // again now, not when it comes back on top.
-                host.nav.tell::<HomePage>(|home, host| home.show(host));
+                host.with_page::<HomePage>(|home, host| home.show(host));
                 // Next dialog takes this one's place: back from it
                 // returns to home page.
                 host.nav.replace(DroppedPage);

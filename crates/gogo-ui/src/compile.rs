@@ -669,6 +669,52 @@ fn places_its_children(kind: Kind) -> bool {
     matches!(kind, Kind::Column | Kind::Row | Kind::Choice | Kind::List | Kind::Flow | Kind::Grid | Kind::GridRow | Kind::Tiles)
 }
 
+/// The signals a page's file declares in its `page` block, read with no
+/// complaint: the file's own compile says what is wrong with them.
+///
+/// Returns `None` for a file that is no page: no `page` block and no
+/// root.
+fn page_signals_of(doc: &Document) -> Option<Vec<SignalDecl>> {
+    let mut signals: Vec<SignalDecl> = Vec::new();
+    let mut is_page: bool = false;
+    for item in &doc.items {
+        let AstItem::Node(n) = item else { continue };
+        match n.type_word.as_str() {
+            "page" => {
+                is_page = true;
+                for child in &n.children {
+                    let AstItem::Node(line) = child else { continue };
+                    if line.type_word != "signal" {
+                        continue;
+                    }
+                    for entry in &line.args {
+                        let decl: SignalDecl = match entry {
+                            AstValue::Ident { word, .. } => SignalDecl { name: word.clone(), ty: None },
+                            AstValue::Call { name, args } => match args.as_slice() {
+                                [AstValue::Ident { word: ty, .. }] => SignalDecl { name: name.clone(), ty: Some(ty.clone()) },
+                                _ => continue,
+                            },
+                            _ => continue,
+                        };
+                        if !signals.iter().any(|s| s.name == decl.name) {
+                            signals.push(decl);
+                        }
+                    }
+                }
+            }
+            "View" | "Panel" => is_page = true,
+            _ => {}
+        }
+    }
+    is_page.then_some(signals)
+}
+
+/// A handler name to offer for `signal`: `start_pressed` gives
+/// `StartPressed`.
+fn pascal_handler(signal: &str) -> String {
+    signal.split('_').filter(|part| !part.is_empty()).map(|part| part[..1].to_uppercase() + &part[1..]).collect()
+}
+
 /// "did you mean 'X'? (or: …)" over ranked candidates, or an
 /// "options:" list when nothing is close — gogo-design §7 promises
 /// every unknown word a suggestion (GPAR87, the shipped ranking).
@@ -964,6 +1010,9 @@ pub struct Compiler<'a> {
     used: std::collections::HashSet<String>,
     /// The same paths in the order met (`Compiled::uses`).
     uses_read: Vec<String>,
+    /// The signals the file's `page` block declares
+    /// (`Compiled::page_signals`).
+    page_signals: Vec<SignalDecl>,
     /// Depth of `choice { }` scopes around the node being compiled — the
     /// Check/unnamed-Radio fences fire anywhere inside one.
     choice_depth: u32,
@@ -1123,6 +1172,13 @@ pub struct Compiled {
     /// Needed by the build: it writes each widget's signal enum, and the
     /// routing of every instance of a widget with code.
     pub widgets: Vec<WidgetInfo>,
+    /// What the page tells the page it is a child page of: the `signal`
+    /// lines of its `page` block, in the order written.
+    ///
+    /// Needed by the build: it writes the page's `Signal` enum, and for
+    /// each `ChildPage` box that names this file, the handler each
+    /// signal goes to.
+    pub page_signals: Vec<SignalDecl>,
 }
 
 /// `compile` with no host options.
@@ -1213,6 +1269,7 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         names: std::collections::HashSet::new(),
         used: std::collections::HashSet::new(),
         uses_read: Vec::new(),
+        page_signals: Vec::new(),
         prefix: Vec::new(),
         unnamed_instances: 0,
         widget_stack: Vec::new(),
@@ -1290,7 +1347,7 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
     c.page.file_nodes = c.page.nodes.len() as u32;
     let mut widgets: Vec<WidgetInfo> = c.widgets.iter().map(|(name, def)| WidgetInfo { name: name.clone(), code: def.code.clone(), signals: def.signals.clone() }).collect();
     widgets.sort_by(|a, b| a.name.cmp(&b.name));
-    Compiled { page: c.page, diags: c.diags, keys: c.local_keys, images: c.local_images, uses: c.uses_read, widgets }
+    Compiled { page: c.page, diags: c.diags, keys: c.local_keys, images: c.local_images, uses: c.uses_read, widgets, page_signals: c.page_signals }
 }
 
 /// A number for what an `atlas` line says: its name, its words and the
@@ -1347,7 +1404,7 @@ fn untranslated_in_item(item: &AstItem, found: &mut Vec<(u32, String)>) {
                 untranslated_in_value(a, found);
             }
             for p in n.props.iter().chain(&n.params) {
-                if !matches!(p.key.as_str(), "source" | "font" | "areas") {
+                if !matches!(p.key.as_str(), "source" | "font" | "areas" | "page") {
                     untranslated_in_value(&p.value, found);
                 }
             }
@@ -2157,11 +2214,22 @@ impl<'a> Compiler<'a> {
                                     self.page.has_backdrop = true;
                                 }
                             }
+                            // What the page tells the page it is a child
+                            // page of: the build writes its signal enum.
+                            AstItem::Node(c) if c.type_word == "signal" => {
+                                if has_root {
+                                    self.error("G7021", c.line, "a page's `signal` line is written above its root — `page { signal start_pressed  View root { … } }`");
+                                } else if is_main {
+                                    let mut signals: Vec<SignalDecl> = std::mem::take(&mut self.page_signals);
+                                    self.signal_line(c, &mut signals, "page");
+                                    self.page_signals = signals;
+                                }
+                            }
                             AstItem::Node(_) => {
                                 has_root = true;
                                 items.push(child.clone());
                             }
-                            AstItem::Assign { line, .. } => self.error("G7021", *line, "a `page` block holds `backdrop` and the page's root — a `$value` line goes at the top of the file"),
+                            AstItem::Assign { line, .. } => self.error("G7021", *line, "a `page` block holds `backdrop`, `signal` lines and the page's root — a `$value` line goes at the top of the file"),
                         }
                     }
                     if !has_root {
@@ -2172,6 +2240,128 @@ impl<'a> Compiler<'a> {
             }
         }
         Some(Document { items })
+    }
+
+    /// Reads one `signal` line into `signals`: each entry a name, with
+    /// its value's type in parentheses when it carries one. `whose`: what
+    /// declares it, `widget` or `page`, for the messages.
+    ///
+    /// Needed once for both: a widget and a page declare what they tell
+    /// the line that places them in the same words, and the build writes
+    /// a signal enum from either.
+    fn signal_line(&mut self, b: &AstNode, signals: &mut Vec<SignalDecl>, whose: &str) {
+        for entry in &b.args {
+            let decl: SignalDecl = match entry {
+                AstValue::Ident { word, .. } => SignalDecl { name: word.clone(), ty: None },
+                AstValue::Call { name: word, args } => match args.as_slice() {
+                    [AstValue::Ident { word: ty, .. }] => SignalDecl { name: word.clone(), ty: Some(ty.clone()) },
+                    _ => {
+                        self.error("G5012", b.line, format!("`signal {word}(…)` names one type — `{word}(f64)`, or `{word}(crate::model::Pick)`"));
+                        continue;
+                    }
+                },
+                other => {
+                    self.error("G0077", b.line, format!("`signal` lists names — `signal value_changed(f64), drag_started` (got `{}`)", spell(other)));
+                    continue;
+                }
+            };
+            // Named twice, the enum would have two variants of one name.
+            if signals.iter().any(|s| s.name == decl.name) {
+                self.error("G0077", b.line, format!("`signal {}` is listed twice — each signal is named once", decl.name));
+                continue;
+            }
+            // A placement's `on:activate` would not say whether it means
+            // the event or the signal.
+            if EVENTS.contains(&decl.name.as_str()) || decl.name == "key" {
+                self.error("G0077", b.line, format!("`signal {}`: `{}` is an event word, so `on:{}` on a placement could not say which it means — name what happened in the {whose}'s words: `undo_pressed`, `value_changed`", decl.name, decl.name, decl.name));
+                continue;
+            }
+            // The enum is written in the build's file, where the `use`
+            // lines of the app's code do not reach.
+            if let Some(ty) = &decl.ty {
+                if !RUST_OWN_TYPES.contains(&ty.as_str()) && !ty.contains("::") {
+                    // A widget's `code` line is written the same way.
+                    let like: &str = if whose == "widget" { ", as the `code` line names the struct" } else { "" };
+                    self.error("G5012", b.line, format!("`signal {}({ty})`: a type that is not Rust's own is written by its full path{like} — `{}(crate::model::{ty})`", decl.name, decl.name));
+                }
+            }
+            signals.push(decl);
+        }
+    }
+
+    /// What a `ChildPage` line says of the page it takes: checks the
+    /// line, and reads the signals of the page its `page=` names.
+    ///
+    /// Needed where the line is read: the page's own file says which
+    /// signals it has, and an `on:` word of the line must be one of them.
+    ///
+    /// Returns the named page's signals, or `None` when the line names
+    /// no page, or one the line cannot take (said with G7023).
+    fn child_page_line(&mut self, n: &AstNode) -> Option<Vec<SignalDecl>> {
+        let child: Option<&AstNode> = n.children.iter().find_map(|c| match c {
+            AstItem::Node(c) if !matches!(c.type_word.as_str(), "when" | "transition" | "theme") => Some(c),
+            _ => None,
+        });
+        if let Some(c) = child {
+            self.error("G7023", c.line, format!("a `ChildPage` holds no nodes — the page the program's code sets into it fills it; write `{}` beside the box in a `Layers` (after the box to draw it over the child page, before it to draw it under)", c.type_word));
+        }
+        let p: &AstProp = n.props.iter().find(|p| p.key == "page")?;
+        let file: &str = match &p.value {
+            AstValue::Str { text, key: None, .. } if text.ends_with(".gogo") && !text.contains('/') && !text.contains('\\') && text.len() > ".gogo".len() => text,
+            other => {
+                self.error("G7023", p.line, format!("`page={}`: `page=` names the child page's file in the pages' folder, in quotes — `page=\"welcome.gogo\"`", spell(other)));
+                return None;
+            }
+        };
+        if !self.wirings.is_empty() {
+            self.error("G7023", p.line, format!("`page=\"{file}\"` inside a widget: a widget is placed on many pages, and the build types a box by its page only in a page's own file — write `ChildPage` with no `page=` here (it takes any page), or place the box in the page's file"));
+            return None;
+        }
+        if n.name.is_none() {
+            self.error("G7023", n.line, format!("a `ChildPage` that names its page needs a name — the page's code sets the child page by it: `ChildPage welcome page=\"{file}\"`"));
+            return None;
+        }
+        let Some(text) = (self.loader)(file) else {
+            self.error("G7023", p.line, format!("`page=\"{file}\"`: no such file in the pages' folder — `page=` names a page's file beside this one"));
+            return None;
+        };
+        let mut diags: Vec<Diagnostic> = Vec::new();
+        let doc: Document = parse(&text, &mut diags);
+        let Some(signals) = page_signals_of(&doc) else {
+            self.error("G7023", p.line, format!("`page=\"{file}\"`: that file is no page — it has no root (`View`, `Panel`) and no `page` block, so the build writes no page for it"));
+            return None;
+        };
+        Some(signals)
+    }
+
+    /// One `on:<signal>=<Handler>` word of a `ChildPage` line, as a
+    /// handler on the box under the signal's name. `signals`: what
+    /// `child_page_line` read for the line.
+    ///
+    /// Returns `None` for a refused word (G7024).
+    fn child_page_wire(&mut self, n: &AstNode, signal: &str, p: &AstProp, signals: Option<&Vec<SignalDecl>>) -> Option<OnHandler> {
+        let Some(signals) = signals else {
+            // A `page=` the line cannot take is already said.
+            if !n.props.iter().any(|p| p.key == "page") {
+                self.error("G7024", p.line, format!("`on:{signal}` on a `ChildPage` wires a signal of the page the box takes, and this line names none — name the page's file: `page=\"welcome.gogo\"`"));
+            }
+            return None;
+        };
+        let file: &str = n.props.iter().find(|p| p.key == "page").and_then(|p| p.value.as_str()).unwrap_or_default();
+        let Some(decl) = signals.iter().find(|s| s.name == signal) else {
+            let list: String = match signals.is_empty() {
+                true => format!("`{file}` declares no signal — its `page` block says what it tells its parent page: `page {{ signal {signal}  View root {{ … }} }}`"),
+                false => format!("`{file}` declares {}", signals.iter().map(|s| format!("`{}`", s.name)).collect::<Vec<_>>().join(", ")),
+            };
+            self.error("G7024", p.line, format!("`on:{signal}`: the page this box takes has no signal `{signal}` — {list}"));
+            return None;
+        };
+        let Some(handler) = p.value.as_ident() else {
+            self.error("G7024", p.line, format!("`on:{signal}={}`: a child page's signal goes to a handler of this page — write its name: `on:{signal}={}`", spell(&p.value), pascal_handler(signal)));
+            return None;
+        };
+        let value: HandlerValue = if decl.ty.is_some() { HandlerValue::OfSignal } else { HandlerValue::NoValue };
+        Some(OnHandler { event: self.intern(signal), action: Action::Named(self.intern(handler)), value })
     }
 
     fn uses(&mut self, n: &AstNode) {
@@ -3405,44 +3595,7 @@ impl<'a> Compiler<'a> {
                 // Everything the line that places the widget hears from
                 // it, each with its value's type: the build writes the
                 // widget's signal enum from it.
-                "signal" => {
-                    for entry in &b.args {
-                        let decl: SignalDecl = match entry {
-                            AstValue::Ident { word, .. } => SignalDecl { name: word.clone(), ty: None },
-                            AstValue::Call { name: word, args } => match args.as_slice() {
-                                [AstValue::Ident { word: ty, .. }] => SignalDecl { name: word.clone(), ty: Some(ty.clone()) },
-                                _ => {
-                                    self.error("G5012", b.line, format!("`signal {word}(…)` names one type — `{word}(f64)`, or `{word}(crate::model::Pick)`"));
-                                    continue;
-                                }
-                            },
-                            other => {
-                                self.error("G0077", b.line, format!("`signal` lists names — `signal value_changed(f64), drag_started` (got `{}`)", spell(other)));
-                                continue;
-                            }
-                        };
-                        // Named twice, the enum would have two variants of
-                        // one name.
-                        if signals.iter().any(|s| s.name == decl.name) {
-                            self.error("G0077", b.line, format!("`signal {}` is listed twice — each signal is named once", decl.name));
-                            continue;
-                        }
-                        // A placement's `on:activate` would not say whether
-                        // it means the event or the signal.
-                        if EVENTS.contains(&decl.name.as_str()) || decl.name == "key" {
-                            self.error("G0077", b.line, format!("`signal {}`: `{}` is an event word, so `on:{}` on a placement could not say which it means — name what happened in the widget's words: `undo_pressed`, `value_changed`", decl.name, decl.name, decl.name));
-                            continue;
-                        }
-                        // The enum is written in the build's file, where the
-                        // `use` lines of the widget's code do not reach.
-                        if let Some(ty) = &decl.ty {
-                            if !RUST_OWN_TYPES.contains(&ty.as_str()) && !ty.contains("::") {
-                                self.error("G5012", b.line, format!("`signal {}({ty})`: a type that is not Rust's own is written by its full path, as the `code` line names the struct — `{}(crate::model::{ty})`", decl.name, decl.name));
-                            }
-                        }
-                        signals.push(decl);
-                    }
-                }
+                "signal" => self.signal_line(b, &mut signals, "widget"),
                 // The struct that drives each instance, by its full path:
                 // the build writes the widget's routing to it.
                 "code" => {
@@ -6466,6 +6619,8 @@ impl<'a> Compiler<'a> {
             self.stops_ctx = Some((n.name.clone().unwrap_or_default(), extras));
         }
 
+        // The page a `ChildPage` box takes, with that page's signals.
+        let child_page_signals: Option<Vec<SignalDecl>> = if kind == Kind::ChildPage { self.child_page_line(n) } else { None };
         let mut placement_props: Vec<Prop> = Vec::new();
         let mut on_seen: usize = 0;
         for p in &all_props {
@@ -6484,6 +6639,17 @@ impl<'a> Compiler<'a> {
                 // what it is (user design 2026-08-31).
                 self.error("G0035", p.line, "`max=` is spelled `capacity=` — a reservation the rows grow past, never a ceiling");
                 continue;
+            }
+            // A signal of the child page, wired to a handler of this page:
+            // no event of the box itself.
+            if kind == Kind::ChildPage {
+                if let Some(signal) = p.key.strip_prefix("on:").filter(|word| !EVENTS.contains(word)) {
+                    on_seen += 1;
+                    if let Some(handler) = self.child_page_wire(n, signal, p, child_page_signals.as_ref()) {
+                        tmp.handlers.push(handler);
+                    }
+                    continue;
+                }
             }
             if let Some(action) = p.key.strip_prefix("on:") {
                 let is_own: bool = on_seen < own_on;

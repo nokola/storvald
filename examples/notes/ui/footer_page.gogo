@@ -1,11 +1,16 @@
 // Part with its own file and code, a child page of other pages: the home
-// page and the edit page each place one in their `footer` node
-// (`host.nav.set_child_page`).
+// page and the edit page each have a `ChildPage footer` box for it, and
+// their code sets it there (`host.nav.set_child_page`).
 uses "look.gogo"
 
-View footerPage {
-    Row spacing=8, width=fill {
-        Label noteCount text="", font_color=$dim
-        Button addSample .Plain text="Add sample"
+page {
+    // Raised once the footer added a note: a page that shows the notes
+    // wires it and writes its list again.
+    signal sample_added
+    View footerPage {
+        Row spacing=8, width=fill {
+            Label noteCount text="", font_color=$dim
+            Button addSample .Plain text="Add sample"
+        }
     }
 }

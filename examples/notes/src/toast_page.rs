@@ -16,7 +16,7 @@ pub struct ToastPage {
 }
 
 impl ToastPage {
-    /// Shows `text` for `TOAST_SEC`. Any page: `host.nav.tell::<ToastPage>(|toast, host| toast.say(host, "Saved"))`.
+    /// Shows `text` for `TOAST_SEC`. Any page: `host.with_page::<ToastPage>(|toast, host| toast.say(host, "Saved"))`.
     pub fn say(&mut self, host: &mut Host<AppState>, text: &str) {
         host.ui.set_text(NAMES.message, text);
         host.ui.set_visible(NAMES.plate, true);

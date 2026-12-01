@@ -174,6 +174,106 @@ impl NodeName for NodeId {
         self
     }
 }
+/// Name of a `ChildPage` box whose line names its page's file
+/// (`ChildPage welcome page="welcome.gogo"`). `H`: that page's `Handler`
+/// enum, which stands for the file.
+///
+/// Needed so code that sets another file's page into the box does not
+/// compile: an engine's call takes the box and the page together
+/// (`ChildPageName`).
+pub struct ChildPageBox<H> {
+    node: NodeId,
+    /// A box holds no `H`: the type only says which file.
+    page: std::marker::PhantomData<fn() -> H>,
+}
+
+impl<H> ChildPageBox<H> {
+    /// The name of the box at `node`: what a build writes.
+    pub const fn from_build(node: NodeId) -> ChildPageBox<H> {
+        ChildPageBox { node, page: std::marker::PhantomData }
+    }
+
+    /// The box's plain node, which takes any page.
+    ///
+    /// Needed by code that sets a page of another file into the box on
+    /// purpose: a test that puts a stand-in there.
+    pub const fn node(self) -> NodeId {
+        self.node
+    }
+}
+
+impl<H> Clone for ChildPageBox<H> {
+    fn clone(&self) -> ChildPageBox<H> {
+        *self
+    }
+}
+
+impl<H> Copy for ChildPageBox<H> {}
+
+impl<H> std::fmt::Debug for ChildPageBox<H> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "ChildPageBox({:?})", self.node)
+    }
+}
+
+impl<H> NodeName for ChildPageBox<H> {
+    #[inline]
+    fn node(self) -> NodeId {
+        self.node
+    }
+}
+
+/// A box that takes a page whose `Handler` enum is `H`: a `ChildPage`
+/// box that names that page's file, or a plain node, which takes any
+/// page.
+///
+/// Needed by an engine's call that sets a child page: the box and the
+/// page are checked against each other when the program is built. A
+/// page of another file is a type mismatch that names both files'
+/// `Handler`. `ChildPageBox::node` gives a typed box's plain node.
+///
+/// A box takes the page of its file, and a plain node any page:
+///
+/// ```
+/// use gogo_ui::{ChildPageBox, ChildPageName, NodeId};
+/// struct WelcomeHandler;
+/// struct OtherHandler;
+/// fn set_page_of<H>(_page: H, _into: impl ChildPageName<H>) {}
+/// let welcome: ChildPageBox<WelcomeHandler> = ChildPageBox::from_build(NodeId::new(1));
+/// set_page_of(WelcomeHandler, welcome);
+/// set_page_of(OtherHandler, NodeId::new(1));
+/// set_page_of(OtherHandler, welcome.node());
+/// ```
+///
+/// The page of another file does not build:
+///
+/// ```compile_fail,E0271
+/// use gogo_ui::{ChildPageBox, ChildPageName, NodeId};
+/// struct WelcomeHandler;
+/// struct OtherHandler;
+/// fn set_page_of<H>(_page: H, _into: impl ChildPageName<H>) {}
+/// let welcome: ChildPageBox<WelcomeHandler> = ChildPageBox::from_build(NodeId::new(1));
+/// set_page_of(OtherHandler, welcome);
+/// ```
+pub trait ChildPageName<H>: Copy {
+    /// The box's node.
+    fn child_page_box(self) -> NodeId;
+}
+
+impl<H> ChildPageName<H> for NodeId {
+    #[inline]
+    fn child_page_box(self) -> NodeId {
+        self
+    }
+}
+
+impl<H> ChildPageName<H> for ChildPageBox<H> {
+    #[inline]
+    fn child_page_box(self) -> NodeId {
+        self.node
+    }
+}
+
 /// Content of a `disabled` control dims to this unless the theme or a
 /// `when disabled` says otherwise (`Page::disabled_opacity`).
 pub const DISABLED_OPACITY: f32 = 0.3;
@@ -450,6 +550,12 @@ pub enum Kind {
     /// (`Runtime::set_shows_ads`); with none it takes no room. What the
     /// file writes inside shows while no ad is loaded (`AD_LOADED`).
     AdBanner,
+    /// `ChildPage`: an empty box a page's code sets another page into
+    /// (a child page), and takes it out of. Engine lays the child page
+    /// out in the box's rectangle and draws it at the box's place in
+    /// the file. `page=` names the child page's file. Holds no node of
+    /// its own.
+    ChildPage,
     /// `Popup`: what a control opens beside itself, a menu or a strip
     /// of choices. Written inside the node it belongs to; drawn above
     /// the whole page, sized by what it holds, placed against that
@@ -677,6 +783,7 @@ pub const KIND_WORDS: &[(&str, Kind)] = &[
     ("Surface", Kind::Surface),
     ("Popup", Kind::Popup),
     ("AdBanner", Kind::AdBanner),
+    ("ChildPage", Kind::ChildPage),
     ("Slider", Kind::Slider),
     ("Input", Kind::Input),
     ("Check", Kind::Check),
@@ -1007,6 +1114,9 @@ pub enum PropKey {
     /// `align=start|center|end` on a Popup: where it sits along that
     /// side. Unwritten: centered.
     Align,
+    /// `page="welcome.gogo"` on a ChildPage: the file of the page the
+    /// box takes, in the pages' folder.
+    PageFile,
     Other(StrId),
 }
 
@@ -1047,6 +1157,7 @@ pub const WORDS: &[(&str, PropKey)] = &[
     ("cols", PropKey::Cols),
     ("cells", PropKey::Cells),
     ("areas", PropKey::Areas),
+    ("page", PropKey::PageFile),
     ("row_height", PropKey::RowHeight),
     ("col_span", PropKey::ColSpan),
     ("row_span", PropKey::RowSpan),
@@ -1372,6 +1483,8 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         // A plate behind the ad, and padding around it. `height=` is
         // refused where the line is read: the ad says it.
         Kind::AdBanner => SHARED,
+        // The child page has the look: the box says where it goes.
+        Kind::ChildPage => &[BOX, &[PropKey::PageFile]],
         // Structure words: their line takes clauses or one size word, no
         // properties (`gap 8`, `repeat … as $item`, `skip`, `empty { }`).
         Kind::Repeat | Kind::Gap | Kind::Skip | Kind::Empty => &[],
@@ -1624,6 +1737,33 @@ impl ScreenClass {
             return ScreenClass::PortraitLarge;
         }
         ScreenClass::LotsOfSpace
+    }
+}
+
+/// What `visibility=` says of a node: the word a file writes, as code
+/// writes it (`Runtime::set_visibility`).
+///
+/// Needed so code names one of the three words with no string: a
+/// misspelt word would compile and show the node.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Visibility {
+    /// Drawn, takes its room and its touch.
+    Visible,
+    /// Keeps its room in the layout; nothing of it is drawn and it
+    /// takes no touch.
+    SpaceOnly,
+    /// No room, nothing drawn, no touch.
+    Gone,
+}
+
+impl Visibility {
+    /// The word a file writes: `space_only`.
+    pub fn word(self) -> &'static str {
+        match self {
+            Visibility::Visible => "visible",
+            Visibility::SpaceOnly => "space_only",
+            Visibility::Gone => "gone",
+        }
     }
 }
 
@@ -2186,6 +2326,7 @@ pub const UNREAD_BY_DESIGN: &[(PropKey, &str)] = &[
     (PropKey::Automatic, "read at compile into `Node.auto`, not as a prop"),
     (PropKey::SeatOf, "read at resolve through `Resolved.seat`, not as a prop"),
     (PropKey::Areas, "read at compile: `Compiler::grid_areas` expands it into `row { }` structure before the node builds"),
+    (PropKey::PageFile, "read at build: `emit` types the box's name by the file (`ChildPageBox`) and wires that page's signals; the engine sets the child page"),
 ];
 
 /// The build-time shape: the same pools as `&'static` slices.

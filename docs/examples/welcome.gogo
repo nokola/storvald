@@ -1,0 +1,11 @@
+// The docs' sample child page: a splash a first run shows. Its `page`
+// block says what it tells the page it sits in.
+page {
+    signal start_pressed
+    View welcomeRoot {
+        Column halign=center, valign=center, spacing=12 {
+            Label title text="Welcome", font_size=24
+            Button start text="Start"
+        }
+    }
+}

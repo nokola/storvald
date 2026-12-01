@@ -202,7 +202,7 @@ fn a_touch_beside_the_pages_nodes_goes_to_the_board() {
 fn another_page_tells_the_board() {
     let mut program: Program<AppState> = at_the_tools();
     let mut was_told: bool = false;
-    assert!(program.tell::<BoardPage>(|_, host| {
+    assert!(program.with_page::<BoardPage>(|_, host| {
         host.app.mark_presses += 10;
         was_told = true;
     }));

@@ -1288,6 +1288,11 @@ View settingsSheet {
   backdrop page; gogo notes it in `Page::has_backdrop` and draws nothing
   for it. It stays still while the root slides. A bare root means
   `page { root }`. Out of shape: G7021.
+- **A page's signals**: `signal` lines in the `page` block, above the
+  root, say what the page tells the page it is a child page of
+  (`page { signal start_pressed  View root { … } }`), in the words of a
+  widget's `signal` line. The `ChildPage` line that names the file wires
+  them (ChildPage, below).
 - NOT hidden by default: `visibility=gone` is state the file declares, never
   an identity default.
 
@@ -1922,6 +1927,52 @@ View home {
   it, for a page that waits before it shows an ad.
 - On TurboDot (cargo feature `ads`) the program does the host's part:
   see COOKBOOK, "How do I show an ad banner?".
+
+### ChildPage
+
+`ChildPage` is an empty box the program's code sets another page into:
+a **child page**. gogo draws nothing for it. The box says where the
+child page goes, which page it is, and what the parent page hears from
+it.
+
+```kdl
+View home {
+    ChildPage welcome page="welcome.gogo", width=fill, height=fill,
+        on:start_pressed=StartPressed
+    Row bar valign=bottom, padding=16, spacing=8 {
+        Button paint text="Paint"
+        Button open text="Open"
+    }
+}
+```
+
+- **Where.** The engine lays the child page out in the box's rectangle
+  and draws it at the box's place in the file: over what the file
+  writes before the box, under what it writes after. Here the bar stays
+  on top. The box takes the placement words every box takes, and
+  `visibility=`: a box that is gone or `space_only` shows no child
+  page.
+- **Which page.** `page=` names the child page's file, a page of the
+  same folder. The box's name then has a type of its own
+  (`gogo_ui::ChildPageBox`), and code that sets a page of another file
+  into it does not compile. Without `page=` the box takes any page, as
+  any other node does.
+- **What the parent hears.** The child page's file declares its
+  signals in its `page` block (`signal start_pressed`), and its code
+  raises them. `on:<signal>=<Handler>` on the box's line wires one to a
+  handler of this page, which gets it as a variant of its `Handler`,
+  with the signal's value when it carries one
+  (`signal picked(i32)` gives `Handler::Picked(7)`). A signal the line
+  does not wire goes nowhere.
+- **Empty.** The box holds no nodes (G7023). While no child page is set
+  it draws nothing and takes no touch.
+- Only a page's own file names a page: a `ChildPage` in a widget or in
+  a row of a `repeat` takes no `page=` and no `on:` signal (G7023).
+- An `on:` word that is none of the named page's signals, a signal on
+  a line with no `page=`, or one wired to an action: G7024.
+- On TurboDot the page's code sets and removes the child page
+  (`Nav::set_child_page`, `Nav::remove_child_page`): see COOKBOOK, "How
+  do I show a page inside another page (a child page)?".
 
 ### Surface
 
@@ -3524,6 +3575,7 @@ glide freezes mid-flight until the next input.
 | `rt.set_theme_variant(&page, name)`, `rt.theme_color`, `rt.theme_number` | Switch the theme variant; read a theme value from code. |
 | `rt.set_locale`, `rt.translate`, `rt.set_key`, `rt.set_text`, `rt.text_of` | Languages and texts (see Translations). |
 | `rt.set_prop` / `set_prop_instant` / `clear_prop` | Write any property from code: sliding by its `transition`, at once, and taking the write back. |
+| `rt.set_visibility` | Write one of the three `visibility=` words: `Visibility::Visible`, `SpaceOnly` (the room kept, nothing drawn), `Gone`. |
 | `rt.set_visible`, `rt.show` | Show or hide a node. Both play its `on:show`/`on:hide` anims: `show` at once, `set_visible` on the next frame. |
 | `rt.set_state(node, DISABLED, on)`, `rt.has(node, SELECTED)` | Flip or read a state bit. |
 | `rt.set_value(&mut page, root, v)`, `rt.set_custom` / `custom` | A widget's value (its `$value`); a widget's own declared states (`state`). |

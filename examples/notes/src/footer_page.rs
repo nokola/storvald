@@ -4,8 +4,7 @@
 use turbodot::prelude::*;
 
 use crate::AppState;
-use crate::home_page::HomePage;
-use crate::ui::footer_page::{Handler, NAMES, PAGE};
+use crate::ui::footer_page::{Handler, NAMES, PAGE, Signal};
 
 pub struct FooterPage;
 
@@ -29,8 +28,9 @@ impl Page<AppState> for FooterPage {
             Handler::AddSample => {
                 host.app.notes.push(format!("Sample {}", host.app.notes.len() + 1));
                 self.show(host);
-                // Home page shows the notes: it writes its list again.
-                host.nav.tell::<HomePage>(|home, host| home.show(host));
+                // Page the footer sits in hears it, when its file wires
+                // the signal: the home page writes its list again.
+                host.emit(Signal::SampleAdded);
             }
         }
     }
