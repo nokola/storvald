@@ -1,4 +1,4 @@
-# `leave_and_come_back` at commit ee91a83830fb052f1b253d9389a609df45e8f3fc: instructions by function, 120679 in all.
+# `leave_and_come_back` at commit 6a1a1b0fb9d4b29d76384a4bbdc97918da6b76e3: instructions by function, 120679 in all.
 # A function's own code only: what it calls is counted at the called function.
 22314 <gogo_ui::runtime::Runtime>::set_screen
 10773 _int_free_merge_chunk
@@ -102,7 +102,7 @@
 7 core::ptr::drop_glue::<alloc::string::String>
 6 storvald_perf::counts::counted::<storvald_perf::scenarios::leave_and_come_back::{closure#0}>::{closure#0}
 3 <<turbodot::program::Program<storvald_perf::AppState>>::open::{closure#5} as core::ops::function::FnOnce<(&mut dyn turbodot::page::PageObject<storvald_perf::AppState>, &mut turbodot::page::Host<storvald_perf::AppState>)>>::call_once
-3 <<turbodot::program::Program<storvald_perf::AppState>>::remove_child::{closure#0} as core::ops::function::FnOnce<(&mut dyn turbodot::page::PageObject<storvald_perf::AppState>, &mut turbodot::page::Host<storvald_perf::AppState>)>>::call_once
+3 <<turbodot::program::Program<storvald_perf::AppState>>::remove_child_page::{closure#0} as core::ops::function::FnOnce<(&mut dyn turbodot::page::PageObject<storvald_perf::AppState>, &mut turbodot::page::Host<storvald_perf::AppState>)>>::call_once
 3 <<turbodot::program::Program<storvald_perf::AppState>>::tell_arrival::{closure#0} as core::ops::function::FnOnce<(&mut dyn turbodot::page::PageObject<storvald_perf::AppState>, &mut turbodot::page::Host<storvald_perf::AppState>)>>::call_once
 3 <turbodot::page::Plain<storvald_perf::pages::FirstPage, storvald_perf::ui::first_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::left
 2 <gogo_ui::runtime::Runtime>::play_uncovers
