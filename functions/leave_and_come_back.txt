@@ -1,4 +1,4 @@
-# `leave_and_come_back` at commit 3ef4f7718acd85c484265390ff668379b43f8618: instructions by function, 121932 in all.
+# `leave_and_come_back` at commit a659253246cb29c51fb3328c1f5cc38aaaf889d3: instructions by function, 121932 in all.
 # A function's own code only: what it calls is counted at the called function.
 22314 <gogo_ui::runtime::Runtime>::set_screen
 10773 _int_free_merge_chunk
