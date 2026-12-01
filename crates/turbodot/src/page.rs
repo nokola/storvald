@@ -349,7 +349,7 @@ pub trait Page<A = ()>: Sized + 'static {
     /// fullscreen page) is called in first frame it is drawn again.
     ///
     /// What page writes here is laid out once more before the draw, and
-    /// that layout makes no second call. A page placed in a node of this
+    /// that layout makes no second call. A child page of this
     /// page is laid out again too, in that node's new rectangle, before
     /// its own call.
     ///
@@ -396,7 +396,7 @@ pub trait Page<A = ()>: Sized + 'static {
     }
 
     /// Called when a back request closed a Popup, in place of `back`: a
-    /// Popup of this page, or of a page placed in it.
+    /// Popup of this page, or of a child page of it.
     ///
     /// Needed for what a page does at every back request, whoever
     /// answers it: a hint "back works here" that goes away at first
@@ -405,7 +405,7 @@ pub trait Page<A = ()>: Sized + 'static {
     ///
     /// Page cannot stop the close. Which Popup closed is not said: a
     /// Check that showed it raised its `on:change=` before this call
-    /// (`handle`). Page placed in another is not called: page on screen
+    /// (`handle`). Child page is not called: page on screen
     /// is.
     ///
     /// WARNING: page's own `Nav::back` goes the same road. With a Popup
@@ -959,8 +959,10 @@ pub(crate) enum Request<A> {
     Layer(Box<dyn PageObject<A>>),
     /// Page to make the program's backdrop page.
     Backdrop(Box<dyn PageObject<A>>),
-    /// Page to place inside node `node` of page `parent`.
-    Place { parent: PageId, node: NodeId, page: Box<dyn PageObject<A>> },
+    /// Page to make a child page of page `parent`, in its box `node`.
+    SetChild { parent: PageId, node: NodeId, page: Box<dyn PageObject<A>> },
+    /// Child page to take out of box `node` of page `parent`.
+    RemoveChild { parent: PageId, node: NodeId },
     /// Page for page `keeper` to keep off screen, `width` x `height` epx.
     KeepOffScreen { keeper: PageId, handle: OffScreenPage, page: Box<dyn PageObject<A>>, width: f32, height: f32 },
     /// Call for the live page whose struct is of type `page_type`.
@@ -1042,23 +1044,50 @@ impl<A: 'static> Nav<A> {
         self.requests.push(Request::Backdrop(page.into_page_object().0));
     }
 
-    /// Places `page` inside `node` of the page that asks. `page` is laid
-    /// out in that node's rectangle, drawn over it, and takes touches
-    /// there. It is a page like any other: its own file, its own struct,
-    /// its own handlers.
+    /// Makes `page` a child page of the page that asks, in its box
+    /// `node`. Child page is laid out in that box's rectangle. It is a
+    /// page like any other: its own file, its own struct, its own
+    /// handlers.
     ///
-    /// Needed for a part several pages share (a tool strip), and for a
-    /// part one page shows several of.
+    /// Child page is drawn at its box's place in parent page's file:
+    /// over the box and over what the file writes before it, under what
+    /// the file writes after it. A touch follows the same order: a
+    /// button written after the box takes a press on it, child page
+    /// takes a press beside that button.
     ///
-    /// Placed page lives until the asking page is freed, or until
-    /// another page is placed in same node. It shows and hides with the
-    /// asking page, and moves and fades with the node it is placed in.
+    /// Needed for a part several pages share (a tool strip), for a part
+    /// one page shows several of, and for a part made later than its
+    /// page, or not at every run (a dialog made once the program is
+    /// idle, a splash of the first run).
+    ///
+    /// Child page lives until its parent page is freed, until another
+    /// page is set in same box, or until `remove_child`. It shows and
+    /// hides with its parent page and with its box: a box that is gone
+    /// or hidden draws no child page, and that page takes no touch. It
+    /// moves and fades with its box. A box above its box that clips or
+    /// turns what it holds clips and turns child page too; its own box's
+    /// clip and turn do not reach it.
     ///
     /// WARNING: panics when no page's function is running: only a page
-    /// places a page.
-    pub fn place<P: IntoPage<A, Kind>, Kind>(&mut self, node: NodeId, page: P) {
-        let parent: PageId = self.caller.expect("`Nav::place` is for a page's own function (`loaded`, `show`, `handle`): no page is running now");
-        self.requests.push(Request::Place { parent, node, page: page.into_page_object().0 });
+    /// has child pages.
+    pub fn set_child<P: IntoPage<A, Kind>, Kind>(&mut self, node: NodeId, page: P) {
+        let parent: PageId = self.caller.expect("`Nav::set_child` is for a page's own function (`loaded`, `show`, `handle`): no page is running now");
+        self.requests.push(Request::SetChild { parent, node, page: page.into_page_object().0 });
+    }
+
+    /// Takes the child page out of box `node` of the page that asks, and
+    /// frees it, with its own child pages. Child page's `left` is called
+    /// first. Does nothing when the box holds no child page.
+    ///
+    /// Needed for a part a page shows once and never again: a splash of
+    /// the first run costs nothing after its tap, and nothing at a run
+    /// that does not show it.
+    ///
+    /// WARNING: panics when no page's function is running: only a page
+    /// has child pages.
+    pub fn remove_child(&mut self, node: NodeId) {
+        let parent: PageId = self.caller.expect("`Nav::remove_child` is for a page's own function (`loaded`, `show`, `handle`): no page is running now");
+        self.requests.push(Request::RemoveChild { parent, node });
     }
 
     /// Keeps `page` off screen for the page that asks. `page` is a page
@@ -1075,7 +1104,7 @@ impl<A: 'static> Nav<A> {
     /// Kept page lives until the asking page is freed. Its `frame` is
     /// called, and it is laid out, in the frames in which the asking
     /// page is drawn. Another page writes into it with `tell`. Its
-    /// `before_draw` is not called, and a page placed in it is not
+    /// `before_draw` is not called, and a child page of it is not
     /// drawn with it.
     ///
     /// WARNING: panics when no page's function is running: only a page
@@ -1096,7 +1125,7 @@ impl<A: 'static> Nav<A> {
     /// running function returns. Does nothing when no such page is
     /// alive.
     ///
-    /// Needed for one page to say something to another: a placed page
+    /// Needed for one page to say something to another: a child page
     /// to the page it sits in, a page to its tool strip.
     ///
     /// Allocates once per call: for what a user's action causes, not

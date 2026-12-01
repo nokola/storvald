@@ -524,7 +524,7 @@ fn is_same_locale(a: &Option<Arc<Locale>>, b: &Option<Arc<Locale>>) -> bool {
 /// Where a page is drawn this frame against where it is laid out:
 /// moved by the offset, in epx, and faded to `alpha`. A host's own
 /// slide sets it. A program sets it from the anim on page's root
-/// (`on:show`, `on:hide`, `on:uncover`), and for a page placed in a
+/// (`on:show`, `on:hide`, `on:uncover`), and for a child page in a
 /// node that an anim moves.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PagePose {
@@ -778,7 +778,7 @@ impl PageUi {
     /// frame yet.
     ///
     /// Needed for what is drawn in a node's rectangle and is not the
-    /// page's own node: a page placed there.
+    /// page's own node: a child page set there.
     #[inline]
     pub fn drawn_pose(&self, node: impl NodeName) -> Option<PagePose> {
         self.drawn_pose_by_id(node.node())

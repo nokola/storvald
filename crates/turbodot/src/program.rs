@@ -167,14 +167,14 @@ pub struct Program<A = ()> {
     /// Backdrop page (`Nav::set_backdrop`): drawn at the bottom while a
     /// drawn page's file says `backdrop`. Not on the back stack.
     backdrop: Option<PageId>,
-    /// By page's id in `stack`: page it is placed in and that page's
-    /// node (`Nav::place`). `None`: page of the back stack, or cached.
+    /// By page's id in `stack`: page it is a child page of and that page's
+    /// node (`Nav::set_child`). `None`: page of the back stack, or cached.
     /// For page kept off screen: its keeping page and `NO_NODE`, so
     /// `frame_pages` lays it out neither for the window nor in a node.
-    pub(crate) placed_in: Vec<Option<(PageId, NodeId)>>,
-    /// Placed pages in the order placed: page placed inside a placed
+    pub(crate) parent_of: Vec<Option<(PageId, NodeId)>>,
+    /// Child pages in the order set: child page of a child
     /// page comes after it.
-    placed_order: Vec<PageId>,
+    child_order: Vec<PageId>,
     /// Keys of freed pages' code-made pictures: renderer lets go of
     /// their textures at next GPU frame.
     #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
@@ -189,8 +189,8 @@ pub struct Program<A = ()> {
     /// `Built::has_depth_surface` of the build program started from.
     #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
     has_depth_surface: bool,
-    /// Draw commands of what is drawn off its laid-out place (a page
-    /// placed in a node that moves, a page's own pictures under a root
+    /// Draw commands of what is drawn off its laid-out place (a child
+    /// page in a box that moves, a page's own pictures under a root
     /// that moves), moved to where they are now. Filled and read within
     /// one `for_each_list` call.
     #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
@@ -267,8 +267,8 @@ impl<A: 'static> Program<A> {
             arrived: None,
             layers: Vec::new(),
             backdrop: None,
-            placed_in: Vec::new(),
-            placed_order: Vec::new(),
+            parent_of: Vec::new(),
+            child_order: Vec::new(),
             #[cfg(feature = "gpu")]
             pictures: crate::pictures::PictureLoader::default(),
             has_freed_a_page: false,
@@ -393,18 +393,18 @@ impl<A: 'static> Program<A> {
         self.backdrop.filter(|id| self.page_type(*id) == Some(TypeId::of::<P>()))
     }
 
-    /// Page placed in `node` of page on screen (`Nav::place`): its
-    /// nodes, texts, rectangles. `None`: nothing is placed there.
-    pub fn placed_ui(&self, node: impl NodeName) -> Option<&PageUi> {
+    /// Child page in box `node` of page on screen (`Nav::set_child`): its
+    /// nodes, texts, rectangles. `None`: the box holds no child page.
+    pub fn child_ui(&self, node: impl NodeName) -> Option<&PageUi> {
         let node: NodeId = node.node();
-        self.placed_at(self.top(), node).map(|id| self.stack.get(id))
+        self.child_at(self.top(), node).map(|id| self.stack.get(id))
     }
 
-    /// Struct of page placed in `node` of page on screen. `None`:
-    /// nothing is placed there, or what is placed is not a `P`.
-    pub fn placed<P: 'static>(&self, node: impl NodeName) -> Option<&P> {
+    /// Struct of child page in box `node` of page on screen. `None`:
+    /// the box holds no child page, or one that is not a `P`.
+    pub fn child<P: 'static>(&self, node: impl NodeName) -> Option<&P> {
         let node: NodeId = node.node();
-        let id: PageId = self.placed_at(self.top(), node)?;
+        let id: PageId = self.child_at(self.top(), node)?;
         self.objects[id.index()].as_ref()?.page().downcast_ref::<P>()
     }
 
@@ -417,10 +417,10 @@ impl<A: 'static> Program<A> {
         self.stack.order.iter().any(|id| self.page_type(*id) == Some(TypeId::of::<P>()))
     }
 
-    /// Count of live pages: on the back stack, placed in a page, kept
+    /// Count of live pages: on the back stack, child pages, kept
     /// off screen, cached, layers.
     ///
-    /// Needed by a check that a page was freed, with what was placed in
+    /// Needed by a check that a page was freed, with the child pages of
     /// it.
     pub fn live_page_count(&self) -> usize {
         self.stack.iter().count()
@@ -444,10 +444,10 @@ impl<A: 'static> Program<A> {
     }
 
     /// Count of pages drawn: page on screen, plus a page on its way out
-    /// or the page under one on its way. Page placed in another counts
+    /// or the page under one on its way. Child page counts
     /// with it, not on its own. Layers and backdrop page do not count.
     pub fn drawn_page_count(&self) -> usize {
-        self.stack.order.iter().filter(|id| self.placed_in[id.index()].is_none() && !self.layers.contains(id) && self.backdrop != Some(**id)).count()
+        self.stack.order.iter().filter(|id| self.parent_of[id.index()].is_none() && !self.layers.contains(id) && self.backdrop != Some(**id)).count()
     }
 
     /// True while a page is on its way in or out: its root plays its
@@ -719,7 +719,7 @@ impl<A: 'static> Program<A> {
         }
         let id: PageId = self.make(page, true);
         self.stack.order_remove(id);
-        self.placed_in[id.index()] = Some((keeper, NO_NODE));
+        self.parent_of[id.index()] = Some((keeper, NO_NODE));
         self.kept_off_screen.push(KeptOffScreen { handle, page: id, keeper, width, height });
         self.call(id, |page, host| page.show(host));
     }
@@ -754,7 +754,7 @@ impl<A: 'static> Program<A> {
 
     /// Calls `Page::after_layout` of each drawn page laid out since its
     /// last such call, then lays out again what the page wrote there,
-    /// and pages placed in it. A page kept off screen is called while
+    /// and its child pages. A page kept off screen is called while
     /// its keeping page is drawn.
     ///
     /// Needed after `frame_pages` and not inside it: page's function
@@ -779,7 +779,7 @@ impl<A: 'static> Program<A> {
                 was_a_page_told = true;
                 if self.tell_page_laid_out(id, size_px, self.epx) {
                     is_moving |= self.stack.get(id).runtime.is_moving();
-                    is_moving |= self.frame_pages_placed_in(id, size_px);
+                    is_moving |= self.frame_child_pages_of(id, size_px);
                 }
             }
             for i in 0..self.kept_off_screen.len() {
@@ -804,21 +804,21 @@ impl<A: 'static> Program<A> {
         (is_moving, true)
     }
 
-    /// Lays out again each page placed in a node of page `parent`, in
-    /// that node's rectangle as `parent` has it now, then pages placed
-    /// in those. As `frame_pages` lays a placed page out, with no time
+    /// Lays out again each child page of page `parent`, in
+    /// that node's rectangle as `parent` has it now, then child pages
+    /// of those. As `frame_pages` lays a child page out, with no time
     /// passed.
     ///
     /// Needed after `parent` was laid out a second time in one frame
     /// (`tell_pages_laid_out`): its node may sit elsewhere now.
     ///
     /// Returns true while something of those pages moves.
-    fn frame_pages_placed_in(&mut self, parent: PageId, size_px: (u32, u32)) -> bool {
+    fn frame_child_pages_of(&mut self, parent: PageId, size_px: (u32, u32)) -> bool {
         let window: Rect = Rect::new(0.0, 0.0, self.size.0, self.size.1);
         let mut is_moving: bool = false;
-        for i in 0..self.placed_order.len() {
-            let id: PageId = self.placed_order[i];
-            let Some((in_page, node)) = self.placed_in[id.index()] else { continue };
+        for i in 0..self.child_order.len() {
+            let id: PageId = self.child_order[i];
+            let Some((in_page, node)) = self.parent_of[id.index()] else { continue };
             if in_page != parent {
                 continue;
             }
@@ -829,7 +829,7 @@ impl<A: 'static> Program<A> {
             page.viewport = Some(rect);
             is_moving |= page.frame(0.0, size_px, self.epx, &self.platform.residual(window, rect), &self.assets);
             page.pose = PagePose::both(node_pose, page.root_pose());
-            is_moving |= self.frame_pages_placed_in(id, size_px);
+            is_moving |= self.frame_child_pages_of(id, size_px);
         }
         is_moving
     }
@@ -1097,39 +1097,39 @@ impl<A: 'static> Program<A> {
         self.pointer(Touch { mods, ..Touch::mouse(phase, x, y, t, self.mouse_buttons) })
     }
 
-    /// True for page on its way out, and for page placed in one.
+    /// True for page on its way out, and for a child page of one.
     fn is_leaving(&self, id: PageId) -> bool {
         let mut page: PageId = id;
         loop {
             if self.on_their_way.iter().any(|moving| moving.page == page && moving.way == Way::Leaves) {
                 return true;
             }
-            match self.placed_in[page.index()] {
+            match self.parent_of[page.index()] {
                 Some((parent, _)) => page = parent,
                 None => return false,
             }
         }
     }
 
-    /// One frame of every live page. Page placed in another comes after
+    /// One frame of every live page. Child page comes after
     /// it: it is laid out in its node's rectangle as that page has it
     /// this frame, with what is left of the safe insets there, and is
     /// drawn where an anim has that node now, as see-through as it.
     ///
     /// Returns true while something still moves.
     fn frame_pages(&mut self, dt: f32, size_px: (u32, u32)) -> bool {
-        let Program { stack, assets, platform, placed_in, placed_order, epx, size, .. } = self;
+        let Program { stack, assets, platform, parent_of, child_order, epx, size, .. } = self;
         let mut is_moving: bool = false;
         for (id, page) in stack.iter_mut() {
-            if placed_in[id.index()].is_none() {
+            if parent_of[id.index()].is_none() {
                 is_moving |= page.frame(dt, size_px, *epx, platform, assets);
                 page.pose = page.root_pose();
             }
         }
         let window: Rect = Rect::new(0.0, 0.0, size.0, size.1);
-        for i in 0..placed_order.len() {
-            let id: PageId = placed_order[i];
-            let Some((parent, node)) = placed_in[id.index()] else { continue };
+        for i in 0..child_order.len() {
+            let id: PageId = child_order[i];
+            let Some((parent, node)) = parent_of[id.index()] else { continue };
             let parent_ui: &PageUi = stack.get(parent);
             let rect: Rect = if parent_ui.kept.is_laid_out() { parent_ui.rect(node) } else { Rect::new(0.0, 0.0, 0.0, 0.0) };
             let node_pose: Option<PagePose> = parent_ui.drawn_pose(node);
@@ -1144,7 +1144,7 @@ impl<A: 'static> Program<A> {
     /// Makes `page` the backdrop page, in place of one set before.
     fn set_backdrop_object(&mut self, page: Box<dyn PageObject<A>>) {
         if let Some(before) = self.backdrop.take() {
-            self.order_remove_with_placed(before);
+            self.order_remove_with_children(before);
             self.free(before);
         }
         let id: PageId = self.make(page, true);
@@ -1164,18 +1164,16 @@ impl<A: 'static> Program<A> {
         self.call(id, |page, host| page.show(host));
     }
 
-    /// Places `page` inside `node` of page `parent`, in place of a page
-    /// placed there before.
-    fn place(&mut self, parent: PageId, node: NodeId, page: Box<dyn PageObject<A>>) {
+    /// Makes `page` a child page of page `parent` in its box `node`, in
+    /// place of a child page set there before.
+    fn set_child(&mut self, parent: PageId, node: NodeId, page: Box<dyn PageObject<A>>) {
         if !self.stack.contains(parent) {
             return; // asking page was freed before its request's turn
         }
-        if let Some(old) = self.placed_at(parent, node) {
-            self.free(old);
-        }
+        self.remove_child(parent, node);
         let id: PageId = self.make(page, true);
-        self.placed_in[id.index()] = Some((parent, node));
-        self.placed_order.push(id);
+        self.parent_of[id.index()] = Some((parent, node));
+        self.child_order.push(id);
         if self.stack.is_ordered(parent) {
             self.order_drawn_pages();
         } else {
@@ -1184,41 +1182,82 @@ impl<A: 'static> Program<A> {
         self.call(id, |page, host| page.show(host));
     }
 
-    /// Page placed in `node` of page `parent`.
-    fn placed_at(&self, parent: PageId, node: NodeId) -> Option<PageId> {
-        self.placed_order.iter().copied().find(|id| self.placed_in[id.index()] == Some((parent, node)))
+    /// Takes the child page out of box `node` of page `parent` and frees
+    /// it, with its own child pages. Each hears `left` first.
+    ///
+    /// Needed with the `left` call: it is a page's last call with
+    /// `host`, where it gives back what it took in program's state.
+    fn remove_child(&mut self, parent: PageId, node: NodeId) {
+        if !self.stack.contains(parent) {
+            return; // asking page was freed before its request's turn
+        }
+        let Some(child) = self.child_at(parent, node) else { return };
+        self.call_with_children(child, |page, host| page.left(host));
+        self.free(child);
     }
 
-    /// Puts `id` on top of draw order, then pages placed in it, in the
-    /// order placed.
-    fn order_top_with_placed(&mut self, id: PageId) {
+    /// True when a press at (`x`, `y`) cannot reach child page `id`: a
+    /// node of its parent page that takes input there is painted over
+    /// the box `id` is in, or that box is not drawn. Asked of each
+    /// parent up to the page on the back stack.
+    ///
+    /// Needed because a child page is drawn at its box's place in the
+    /// parent's file: a button the file writes after the box shows over
+    /// the child page, so a press on it is the button's.
+    fn is_child_covered_at(&self, id: PageId, x: f32, y: f32) -> bool {
+        let mut page: PageId = id;
+        while let Some((parent, node)) = self.parent_of[page.index()] {
+            if node == NO_NODE {
+                return false; // kept off screen: no finger reaches it anyway
+            }
+            let parent_ui: &PageUi = self.stack.get(parent);
+            let Some(box_run) = parent_ui.runtime.draw_run(&parent_ui.page, node) else { return true };
+            if parent_ui.covers(x, y) {
+                let hit_run: Option<std::ops::Range<usize>> = parent_ui.hit(x, y).and_then(|hit| parent_ui.runtime.draw_run(&parent_ui.page, hit));
+                if hit_run.is_some_and(|hit_run| hit_run.start >= box_run.end) {
+                    return true;
+                }
+            }
+            page = parent;
+        }
+        false
+    }
+
+    /// Child page in box `node` of page `parent`.
+    fn child_at(&self, parent: PageId, node: NodeId) -> Option<PageId> {
+        self.child_order.iter().copied().find(|id| self.parent_of[id.index()] == Some((parent, node)))
+    }
+
+    /// Puts `id` on top of draw order, then its child pages, in the
+    /// order set.
+    fn order_top_with_children(&mut self, id: PageId) {
         self.stack.order_top(id);
-        for i in 0..self.placed_order.len() {
-            let placed: PageId = self.placed_order[i];
-            if self.placed_in[placed.index()].is_some_and(|(parent, _)| parent == id) {
-                self.order_top_with_placed(placed);
+        for i in 0..self.child_order.len() {
+            let child: PageId = self.child_order[i];
+            if self.parent_of[child.index()].is_some_and(|(parent, _)| parent == id) {
+                self.order_top_with_children(child);
             }
         }
     }
 
-    /// Takes `id` out of draw order, with pages placed in it.
-    fn order_remove_with_placed(&mut self, id: PageId) {
+    /// Takes `id` out of draw order, with its child pages.
+    fn order_remove_with_children(&mut self, id: PageId) {
         self.stack.order_remove(id);
-        for i in 0..self.placed_order.len() {
-            let placed: PageId = self.placed_order[i];
-            if self.placed_in[placed.index()].is_some_and(|(parent, _)| parent == id) {
-                self.order_remove_with_placed(placed);
+        for i in 0..self.child_order.len() {
+            let child: PageId = self.child_order[i];
+            if self.parent_of[child.index()].is_some_and(|(parent, _)| parent == id) {
+                self.order_remove_with_children(child);
             }
         }
     }
 
-    /// Calls `f` with page `id`, then with pages placed in it.
-    fn call_with_placed(&mut self, id: PageId, f: fn(&mut dyn PageObject<A>, &mut Host<'_, A>)) {
+    /// Calls `f` with page `id`, then with its child pages.
+    fn call_with_children(&mut self, id: PageId, f: fn(&mut dyn PageObject<A>, &mut Host<'_, A>)) {
         self.call(id, f);
-        for i in 0..self.placed_order.len() {
-            let placed: PageId = self.placed_order[i];
-            if self.placed_in[placed.index()].is_some_and(|(parent, _)| parent == id) {
-                self.call_with_placed(placed, f);
+        for i in 0..self.child_order.len() {
+            let child: PageId = self.child_order[i];
+            if self.parent_of[child.index()].is_some_and(|(parent, _)| parent == id) {
+                self.call_with_children(child, f);
             }
         }
     }
@@ -1230,7 +1269,7 @@ impl<A: 'static> Program<A> {
                 return false;
             }
             let page: &PageUi = self.stack.get(*id);
-            page.covers(x, y) && (page.hit(x, y).is_some() || page.is_modal)
+            page.covers(x, y) && (page.hit(x, y).is_some() || page.is_modal) && !(self.parent_of[id.index()].is_some() && self.is_child_covered_at(*id, x, y))
         })
     }
 
@@ -1321,7 +1360,7 @@ impl<A: 'static> Program<A> {
         }
         for i in (0..self.stack.order.len()).rev() {
             let id: PageId = self.stack.order[i];
-            if self.is_leaving(id) || !self.stack.get(id).covers(x, y) {
+            if self.is_leaving(id) || !self.stack.get(id).covers(x, y) || (self.parent_of[id.index()].is_some() && self.is_child_covered_at(id, x, y)) {
                 continue;
             }
             let page_ui: &mut PageUi = self.stack.get_mut(id);
@@ -1699,7 +1738,7 @@ impl<A: 'static> Program<A> {
         }
     }
 
-    /// Calls `arrived` of page on screen (and of pages placed in it),
+    /// Calls `arrived` of page on screen (and of its child pages),
     /// once per arrival: no page is on its way, and that page has not
     /// had the call since it came on top.
     ///
@@ -1710,7 +1749,7 @@ impl<A: 'static> Program<A> {
             return false;
         }
         self.arrived = Some(top);
-        self.call_with_placed(top, |page, host| page.arrived(host));
+        self.call_with_children(top, |page, host| page.arrived(host));
         true
     }
 
@@ -1728,7 +1767,8 @@ impl<A: 'static> Program<A> {
                     Request::Backdrop(page) => self.set_backdrop_object(page),
                     #[cfg(feature = "ads")]
                     Request::AdsEnabled(is_enabled) => self.set_ads_enabled(is_enabled),
-                    Request::Place { parent, node, page } => self.place(parent, node, page),
+                    Request::SetChild { parent, node, page } => self.set_child(parent, node, page),
+                    Request::RemoveChild { parent, node } => self.remove_child(parent, node),
                     Request::KeepOffScreen { keeper, handle, page, width, height } => self.keep_off_screen(keeper, handle, page, width, height),
                     Request::Tell { page_type, call } => {
                         if let Some(id) = self.page_to_tell(page_type) {
@@ -1742,7 +1782,7 @@ impl<A: 'static> Program<A> {
 
     /// Live page a `tell` for `page_type` reaches: one on the back
     /// stack, topmost first; else any other live page of that type (a
-    /// layer, a placed page, a cached one, one on its way out).
+    /// layer, a child page, a cached one, one on its way out).
     ///
     /// Needed because a page closed and opened again within its slide
     /// out is alive twice, the one sliding out and the new one. Found
@@ -1781,9 +1821,9 @@ impl<A: 'static> Program<A> {
             self.objects.resize_with(id.index() + 1, || None);
             self.is_kind_checked.resize(id.index() + 1, false);
             self.has_played_entrances.resize(id.index() + 1, false);
-            self.placed_in.resize(id.index() + 1, None);
+            self.parent_of.resize(id.index() + 1, None);
         }
-        self.placed_in[id.index()] = None;
+        self.parent_of[id.index()] = None;
         self.objects[id.index()] = Some(page);
         self.is_kind_checked[id.index()] = false;
         self.has_played_entrances[id.index()] = is_shown_now;
@@ -1793,12 +1833,12 @@ impl<A: 'static> Program<A> {
 
     /// Frees a page for good.
     fn free(&mut self, id: PageId) {
-        // Pages placed in it go with it.
-        while let Some(placed) = self.placed_order.iter().copied().find(|placed| self.placed_in[placed.index()].is_some_and(|(parent, _)| parent == id)) {
-            self.free(placed);
+        // Its child pages go with it.
+        while let Some(child) = self.child_order.iter().copied().find(|child| self.parent_of[child.index()].is_some_and(|(parent, _)| parent == id)) {
+            self.free(child);
         }
-        self.placed_order.retain(|other| *other != id);
-        self.placed_in[id.index()] = None;
+        self.child_order.retain(|other| *other != id);
+        self.parent_of[id.index()] = None;
         // Pages it keeps off screen go with it too.
         while let Some(kept) = self.kept_off_screen.iter().find(|kept| kept.keeper == id).map(|kept| kept.page) {
             self.free(kept);
@@ -1865,10 +1905,10 @@ impl<A: 'static> Program<A> {
     /// Page `id` is off screen for good: its `left`, then cached page
     /// is cached, any other page freed.
     fn end_leave(&mut self, id: PageId) {
-        self.call_with_placed(id, |page, host| page.left(host));
+        self.call_with_children(id, |page, host| page.left(host));
         let is_cached_page: bool = self.objects[id.index()].as_ref().is_some_and(|object| object.is_cached_page());
         if is_cached_page && self.nav.is_page_cache_enabled {
-            self.order_remove_with_placed(id);
+            self.order_remove_with_children(id);
             self.cached.push(id);
         } else {
             self.free(id);
@@ -1910,7 +1950,7 @@ impl<A: 'static> Program<A> {
         self.arrived = None;
         self.note_way(id, Way::ComesIn);
         self.order_drawn_pages();
-        self.call_with_placed(id, |page, host| page.show(host));
+        self.call_with_children(id, |page, host| page.show(host));
     }
 
     /// Makes a cached page ahead of its first open. Its nodes play
@@ -1922,13 +1962,13 @@ impl<A: 'static> Program<A> {
             return;
         }
         let id: PageId = self.make(page, false);
-        self.order_remove_with_placed(id);
+        self.order_remove_with_children(id);
         self.cached.push(id);
     }
 
     /// One back request, without what the asked page asks for in turn.
     ///
-    /// A Popup that shows on page on screen, or on a page placed in it,
+    /// A Popup that shows on page on screen, or on a child page of it,
     /// takes the request first: the topmost one is hidden
     /// (`Input::hide_top_popup`), and page on screen is told in place of
     /// asked (`Page::back_closed_popup`).
@@ -1944,8 +1984,8 @@ impl<A: 'static> Program<A> {
         }
     }
 
-    /// Hides the topmost Popup that shows on `top` or on a page placed
-    /// in it, the page placed last first, and hands that page what
+    /// Hides the topmost Popup that shows on `top` or on a child page
+    /// of it, the child page set last first, and hands that page what
     /// hiding it raised (a Check's `on:change=`).
     ///
     /// Needed so back closes a menu before it leaves the page, on every
@@ -1953,17 +1993,17 @@ impl<A: 'static> Program<A> {
     ///
     /// Returns true when it hid one.
     fn hide_top_popup(&mut self, top: PageId) -> bool {
-        let placed_count: usize = self.placed_order.len();
-        for at in (0..=placed_count).rev() {
-            let id: PageId = if at == placed_count {
-                // Asked last: `top` itself, under the pages placed in it.
+        let child_count: usize = self.child_order.len();
+        for at in (0..=child_count).rev() {
+            let id: PageId = if at == child_count {
+                // Asked last: `top` itself, under its child pages.
                 top
             } else {
-                let placed: PageId = self.placed_order[at];
-                if !self.placed_in[placed.index()].is_some_and(|(parent, _)| parent == top) {
+                let child: PageId = self.child_order[at];
+                if !self.parent_of[child.index()].is_some_and(|(parent, _)| parent == top) {
                     continue;
                 }
-                placed
+                child
             };
             let PageUi { page, runtime, input, .. } = self.stack.get_mut(id);
             if page.popups.is_empty() {
@@ -2000,7 +2040,7 @@ impl<A: 'static> Program<A> {
             self.note_way(revealed, Way::ComesBack);
         }
         self.order_drawn_pages();
-        self.call_with_placed(revealed, |page, host| page.show(host));
+        self.call_with_children(revealed, |page, host| page.show(host));
         true
     }
 
@@ -2077,28 +2117,28 @@ impl<A: 'static> Program<A> {
             let is_backdrop_covered: bool = topmost_covering > topmost_on_backdrop;
             if !is_backdrop_covered && (topmost_on_backdrop.is_some() || is_page_on_backdrop_leaving) {
                 // First of this pass: every page ordered after it lands above.
-                self.order_top_with_placed(backdrop);
+                self.order_top_with_children(backdrop);
             } else {
-                self.order_remove_with_placed(backdrop);
+                self.order_remove_with_children(backdrop);
             }
         }
         for i in 0..self.back_stack.len() {
             let id: PageId = self.back_stack[i];
             if i < lowest_drawn {
-                self.order_remove_with_placed(id);
+                self.order_remove_with_children(id);
             } else {
-                self.order_top_with_placed(id);
+                self.order_top_with_children(id);
             }
         }
         for i in 0..self.on_their_way.len() {
             if self.on_their_way[i].way == Way::Leaves {
                 let leaving: PageId = self.on_their_way[i].page;
-                self.order_top_with_placed(leaving);
+                self.order_top_with_children(leaving);
             }
         }
         for i in 0..self.layers.len() {
             let layer: PageId = self.layers[i];
-            self.order_top_with_placed(layer);
+            self.order_top_with_children(layer);
         }
     }
 
@@ -2155,25 +2195,79 @@ impl<A: 'static> Program<A> {
     }
 }
 
+#[cfg(feature = "gpu")]
+impl<A> Program<A> {
+    /// Hands `f` the draw commands of page `id` with those of its child
+    /// pages, each child page's at the place of its box in the list: after
+    /// the box's own commands and those of what the box holds, before
+    /// what the file writes after the box. Child pages of one place come
+    /// in the order they were set.
+    ///
+    /// Needed so the file's order says what is on top: a toolbar written
+    /// after a dialog's box is drawn over the dialog. Drawn after its
+    /// whole parent, a child page covered the toolbar where they overlap.
+    ///
+    /// A child page whose box is not drawn (gone, hidden, or under such
+    /// a box) is not drawn. Allocates nothing.
+    fn list_page_with_children<'a>(&'a self, id: PageId, f: &mut dyn FnMut(&[Draw], &'a gogo_ui::Page)) {
+        let page: &'a PageUi = self.stack.get(id);
+        let mut listed_to: usize = 0;
+        // Where the child page listed last sits: end of its box's
+        // commands, then its place in `child_order`.
+        let mut last: Option<(usize, usize)> = None;
+        loop {
+            let next: Option<((usize, usize), PageId)> = self
+                .child_order
+                .iter()
+                .enumerate()
+                .filter_map(|(set_at, child)| {
+                    let (parent, node): (PageId, NodeId) = self.parent_of[child.index()]?;
+                    if parent != id || node == NO_NODE {
+                        return None;
+                    }
+                    let box_end: usize = page.runtime.draw_run(&page.page, node)?.end.min(page.draws.len());
+                    Some(((box_end, set_at), *child))
+                })
+                .filter(|(place, _)| last.is_none_or(|last| *place > last))
+                .min_by_key(|(place, _)| *place);
+            let Some((place, child)) = next else { break };
+            self.list_part(page, listed_to..place.0, f);
+            listed_to = place.0;
+            self.list_page_with_children(child, f);
+            last = Some(place);
+        }
+        self.list_part(page, listed_to..page.draws.len(), f);
+    }
+
+    /// Hands `f` commands `part` of `page`'s list, moved and faded as
+    /// page's pose says.
+    fn list_part<'a>(&'a self, page: &'a PageUi, part: std::ops::Range<usize>, f: &mut dyn FnMut(&[Draw], &'a gogo_ui::Page)) {
+        let draws: &[Draw] = &page.draws[part];
+        match page.pose {
+            _ if draws.is_empty() => {}
+            None => f(draws, &page.page),
+            Some(pose) => {
+                let mut posed = self.posed.borrow_mut();
+                posed.clear();
+                posed.extend(draws.iter().map(|draw| draw.posed(pose.offset_x, pose.offset_y, pose.alpha)));
+                f(posed.as_slice(), &page.page);
+            }
+        }
+    }
+}
+
 /// Pages as renderer draws them: bottom first, each moved and faded as
-/// page's root's anim says, a page placed in a node moved and faded with
-/// that node. A page's Surfaces move and fade with it: their marks are
-/// commands of the page's list.
+/// page's root's anim says, a child page moved and faded with its box
+/// and drawn at that box's place in its parent page's list
+/// (`list_page_with_children`). A page's Surfaces move and fade with it:
+/// their marks are commands of the page's list.
 #[cfg(feature = "gpu")]
 impl<A> gogo_wgpu::DrawLists for Program<A> {
     fn for_each_list<'a>(&'a self, f: &mut dyn FnMut(&[Draw], &'a gogo_ui::Page)) {
         for id in &self.stack.order {
-            let page: &'a PageUi = self.stack.get(*id);
-            let draws: &[Draw] = page.draws.as_slice();
-            match page.pose {
-                _ if draws.is_empty() => {}
-                None => f(draws, &page.page),
-                Some(pose) => {
-                    let mut posed = self.posed.borrow_mut();
-                    posed.clear();
-                    posed.extend(draws.iter().map(|draw| draw.posed(pose.offset_x, pose.offset_y, pose.alpha)));
-                    f(posed.as_slice(), &page.page);
-                }
+            // A child page is listed with its parent page.
+            if self.parent_of[id.index()].is_none() {
+                self.list_page_with_children(*id, f);
             }
         }
     }

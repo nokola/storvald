@@ -3768,6 +3768,28 @@ impl Runtime {
         self.retained_draw.run(page, &self.resolved, &self.resolve_changes, rects, out);
     }
 
+    /// Where `node`'s commands sit in the draw list of the last frame
+    /// (`frame_retained`, `draw_retained`): its own and those of
+    /// everything inside it, as a range of that list.
+    ///
+    /// Needed by a host that draws something of its own at a node's
+    /// place in the paint order: what the list holds before the range's
+    /// end is under it, what comes after is over it. A box that draws
+    /// nothing has an empty range at its place.
+    ///
+    /// A clip or a turn the node itself makes ends inside the range. One
+    /// that a box above the node makes is still open at the range's end.
+    ///
+    /// Returns `None` for a node that is not drawn: it, or a box above
+    /// it, is gone or hidden. Also `None` before the first frame, and
+    /// after a frame drawn with the `above_children` split.
+    pub fn draw_run(&self, page: &Page, node: NodeId) -> Option<std::ops::Range<usize>> {
+        if self.resolved.gone(page, node) || self.resolved.hidden(page, node) {
+            return None;
+        }
+        self.retained_draw.run_of(node)
+    }
+
     /// Stamps the anim layer's motion channels — translate, scale, rotate,
     /// swing: the held end poses, the live players, the tap pulses — onto
     /// the kept look's `motion`, after the glide. The resolve stamped them
@@ -3837,6 +3859,7 @@ impl Runtime {
                 let f = crate::frame::Frame::new(&self.resolved, rects);
                 crate::draw::draw_except_into(page, f, top, draws);
                 crate::draw::draw_subtree_into(page, f, top, above);
+                self.retained_draw.forget();
             }
             None => self.retained_draw.run(page, &self.resolved, &self.resolve_changes, rects, draws),
         }

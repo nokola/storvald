@@ -1,0 +1,26 @@
+// Page for the checks of a child page's place: a box a child page is set
+// in, one plate the file writes before that box and two controls it
+// writes after it. All three overlap the box.
+uses "look.gogo"
+
+View stackedPage background=$back {
+    // Under the child page: the file writes it before the box.
+    Panel under width=fill, height=fill, background=$warn
+    // Empty: a test's page sets a child page in it.
+    Panel childBox width=fill, height=fill
+    // Empty too, and nothing is drawn between the two boxes: child pages
+    // of both have one place in the paint order.
+    Panel secondBox width=fill, height=fill
+    // Over the child page: the file writes them after the box.
+    Button over .Plain text="Over", halign=right, valign=bottom, width=160, height=60
+    Scroll list halign=left, valign=bottom, width=160, height=100 {
+        Column spacing=4 {
+            Button one .Plain text="One"
+            Button two .Plain text="Two"
+            Button three .Plain text="Three"
+            Button four .Plain text="Four"
+            Button five .Plain text="Five"
+            Button six .Plain text="Six"
+        }
+    }
+}

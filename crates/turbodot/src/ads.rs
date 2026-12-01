@@ -191,7 +191,7 @@ impl<A: 'static> Program<A> {
     }
 
     /// Where the banner shows: on the topmost `AdBanner` box that is
-    /// drawn, in the page on screen (or a page placed in it, or a layer),
+    /// drawn, in the page on screen (or a child page of it, or a layer),
     /// while no page is on its way in or out. `None` when no box is.
     ///
     /// Needed because the banner is a view over the window: it does not
@@ -208,9 +208,9 @@ impl<A: 'static> Program<A> {
             if page_ui.ad_banners.is_empty() || page_ui.pose.is_some() || !page_ui.kept.is_laid_out() {
                 continue;
             }
-            // Page the back stack knows: the one this page is placed in.
+            // Page the back stack knows: the one this page is a child page of.
             let mut holder: PageId = id;
-            while let Some((parent, _)) = self.placed_in[holder.index()] {
+            while let Some((parent, _)) = self.parent_of[holder.index()] {
                 holder = parent;
             }
             if holder != top && !self.layers.contains(&holder) {

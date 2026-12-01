@@ -1270,7 +1270,7 @@ View settingsPage .SlidingPage background=#17181C {
   alone, with an anim that names its root:
   `homePage.translate.x from=-30, to=0, duration=0.2`.
 - What the host draws in the page with its own code (a GPU picture, a
-  page placed in a node) moves and fades with the page.
+  child page) moves and fades with the page.
 
 ---
 
@@ -1969,6 +1969,64 @@ opened it. Another page reaches the backdrop page with `tell`.
 `examples/backdrop` in the repository is a whole program in this shape:
 a board, a home page on it, a list that covers it, a page opened from
 the list that is on the board again, and a dialog.
+
+---
+
+## How do I show a page inside another page (a child page)?
+
+Some parts of a screen are pages in their own right: a tool strip two
+screens share, a dialog the program makes a moment after it starts, a
+splash only the first run shows. Each has its own `.gogo` file, its own
+struct and its own handlers. Written as a widget, such a part is made
+with its page at every start, whether it shows or not.
+
+Make it a **child page**. The parent page's file leaves an empty box
+where the part goes:
+
+```kdl
+View homePage {
+    // Empty: the page's code sets the splash in it on a first run.
+    Panel splashBox width=fill, height=fill
+    Row bar valign=bottom, padding=16, spacing=8 {
+        Button paint text="Paint"
+        Button open text="Open"
+    }
+}
+```
+
+The parent page's code sets the child page into the box when it wants
+it (in `loaded`, in a handler, when a timer runs out), and takes it out
+when it is done with it:
+
+```rust partial
+host.nav.set_child(NAMES.splash_box, SplashPage);
+// ... later, at the splash's tap:
+host.nav.remove_child(NAMES.splash_box);
+```
+
+What TurboDot does:
+
+- It lays the child page out in the box's rectangle and draws it at the
+  box's place in the file: over what the file writes before the box,
+  under what it writes after. Here the bar's two buttons stay on top of
+  the splash. A press on one of them is the button's; a press beside
+  them is the child page's.
+- The child page shows and hides with its box, and moves and fades with
+  it. A box that is gone or hidden draws no child page, and that page
+  takes no touch.
+- `remove_child` calls the child page's `left`, then frees it. A page
+  set in a box that holds one takes its place the same way. A child
+  page nobody takes out lives as long as its parent page.
+- Only the parent page sets and removes. A child page that wants to go
+  tells its parent:
+  `host.nav.tell::<HomePage>(|_, host| host.nav.remove_child(NAMES.splash_box))`.
+- A run that sets no child page makes nothing of it: no nodes, no
+  struct, no picture.
+
+Two boxes with nothing drawn between them have one place in the paint
+order: the child page set first is under the one set later.
+
+In `examples/notes` the footer is a child page of two pages.
 
 ## How do I build a full-screen dialog?
 

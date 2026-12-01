@@ -1,4 +1,4 @@
-//! Part placed inside other pages: count of notes, and a button that
+//! Child page of other pages: count of notes, and a button that
 //! adds one. Picture: `ui/footer_page.gogo`.
 
 use turbodot::prelude::*;

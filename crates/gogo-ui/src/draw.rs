@@ -1832,6 +1832,30 @@ impl DrawCache {
         self.stats
     }
 
+    /// Where `node`'s run sits in the list this cache built last: its
+    /// own commands and those of everything inside it, pops included.
+    ///
+    /// Needed by a host that draws something of its own at a node's
+    /// place in the paint order (`Runtime::draw_run`).
+    ///
+    /// Returns `None` when the last walk did not reach `node` (a box
+    /// above it is gone or hidden), and when this cache built no list
+    /// yet or the last list was built without it.
+    pub(crate) fn run_of(&self, node: NodeId) -> Option<std::ops::Range<usize>> {
+        let i: usize = node.index();
+        if !self.valid || i >= self.span.len() || self.ctx[i].2 != self.frame {
+            return None;
+        }
+        let (start, end): (u32, u32) = self.span[i];
+        Some(start as usize..end as usize)
+    }
+
+    /// Says the list last handed out was built without this cache: the
+    /// next run walks everything, and `run_of` answers `None` until then.
+    pub(crate) fn forget(&mut self) {
+        self.valid = false;
+    }
+
     /// Brings `out` — the list this cache handed out last time (or any
     /// list; one it did not build is walked whole) — up to date with
     /// `res` and the shown `rects`: the same list `draw` gives.
