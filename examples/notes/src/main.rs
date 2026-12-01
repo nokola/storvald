@@ -201,7 +201,7 @@ mod tests {
             const PAGE: &'static BuiltPage = &edit_page::PAGE;
             type Handler = edit_page::Handler;
             fn loaded(&mut self, host: &mut Host<AppState>) {
-                host.nav.set_child(EDIT.footer, MenuPart);
+                host.nav.set_child_page(EDIT.footer, MenuPart);
             }
             fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<edit_page::Handler>) {}
             fn back(&mut self, host: &mut Host<AppState>) -> Back {
@@ -213,7 +213,7 @@ mod tests {
             }
         }
         let is_menu_open = |program: &Program<AppState>| -> bool {
-            let part: &PageUi = program.child_ui(EDIT.footer).expect("the part is set");
+            let part: &PageUi = program.child_page_ui(EDIT.footer).expect("the part is set");
             !part.kept.look().gone(&part.page, HOME.more_menu)
         };
         let mut program: Program<AppState> = Program::new(&crate::ui::BUILT, AppState::default(), OuterPage).expect("the pages can be shown");
@@ -848,7 +848,7 @@ mod tests {
             const PAGE: &'static BuiltPage = &edit_page::PAGE;
             type Handler = edit_page::Handler;
             fn loaded(&mut self, host: &mut Host<AppState>) {
-                host.nav.set_child(EDIT.footer, PartPage);
+                host.nav.set_child_page(EDIT.footer, PartPage);
             }
             fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<edit_page::Handler>) {}
             fn after_layout(&mut self, host: &mut Host<AppState>) {
@@ -872,7 +872,7 @@ mod tests {
         frame(&mut program, 0.0);
         assert_eq!(program.app().page_log, ["outer", "part, 90 tall"]);
         let place: Rect = program.ui().rect(EDIT.footer);
-        let part: Rect = program.child_ui(EDIT.footer).expect("the part is set").rect(FOOTER.footer_page);
+        let part: Rect = program.child_page_ui(EDIT.footer).expect("the part is set").rect(FOOTER.footer_page);
         assert_eq!((place.h, part.h, part.y), (90.0, 90.0, place.y), "the part fills its place as the first frame draws it");
     }
 
@@ -894,7 +894,7 @@ mod tests {
             const PAGE: &'static BuiltPage = &edit_page::PAGE;
             type Handler = edit_page::Handler;
             fn loaded(&mut self, host: &mut Host<AppState>) {
-                host.nav.set_child(EDIT.footer, PongPage);
+                host.nav.set_child_page(EDIT.footer, PongPage);
             }
             fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<edit_page::Handler>) {}
             fn after_layout(&mut self, host: &mut Host<AppState>) {
@@ -921,7 +921,7 @@ mod tests {
         let log: Vec<&'static str> = program.app().page_log.clone();
         assert_eq!(&log[..4], ["ping", "pong", "ping", "pong"], "each was told again in the first frame, for what the other handed it");
         assert!(log.len() <= 8, "and the frame ended: {} calls", log.len());
-        let told: &str = program.child_ui(EDIT.footer).expect("the part").text_of(FOOTER.note_count).expect("a text");
+        let told: &str = program.child_page_ui(EDIT.footer).expect("the part").text_of(FOOTER.note_count).expect("a text");
         assert!(told.len() >= 3, "the part shows what a later round handed it: `{told}`");
         frame(&mut program, 0.016);
         assert!(program.app().page_log.len() > log.len(), "the calls owed go on at next frame");
@@ -1192,15 +1192,15 @@ mod tests {
     #[test]
     fn a_child_page_moves_and_fades_with_its_box() {
         let mut program: Program<AppState> = started(AppState::default());
-        assert_eq!(program.child_ui(HOME.footer).expect("the home page's footer").pose, None, "in place while nothing moves");
+        assert_eq!(program.child_page_ui(HOME.footer).expect("the home page's footer").pose, None, "in place while nothing moves");
         program.tap(HOME.add_note, 1.0);
         frame(&mut program, 0.016);
         frame(&mut program, 0.016);
         let page: turbodot::pages::PagePose = program.ui().drawn_pose(EDIT.edit_page).expect("the edit page is on its way in");
-        assert_eq!(program.child_ui(EDIT.footer).expect("the edit page's footer").pose, Some(page), "the footer is where its page is");
+        assert_eq!(program.child_page_ui(EDIT.footer).expect("the edit page's footer").pose, Some(page), "the footer is where its page is");
         let_the_slides_end(&mut program);
         frame(&mut program, 0.016);
-        assert_eq!(program.child_ui(EDIT.footer).expect("the edit page's footer").pose, None, "and in place with it");
+        assert_eq!(program.child_page_ui(EDIT.footer).expect("the edit page's footer").pose, None, "and in place with it");
     }
 
     /// Child page whose own root names an anim plays it where it
@@ -1215,19 +1215,19 @@ mod tests {
             const PAGE: &'static BuiltPage = &home_page::PAGE;
             type Handler = home_page::Handler;
             fn loaded(&mut self, host: &mut Host<AppState>) {
-                host.nav.set_child(HOME.footer, ClearPage);
+                host.nav.set_child_page(HOME.footer, ClearPage);
             }
             fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<home_page::Handler>) {}
         }
         let mut program: Program<AppState> = Program::new(&crate::ui::BUILT, AppState::default(), HolderPage).expect("the pages can be shown");
         frame(&mut program, 0.0);
         frame(&mut program, 0.016);
-        let coming: turbodot::pages::PagePose = program.child_ui(HOME.footer).expect("the child page").pose.expect("its root's `on:show` plays");
+        let coming: turbodot::pages::PagePose = program.child_page_ui(HOME.footer).expect("the child page").pose.expect("its root's `on:show` plays");
         assert!(coming.offset_x > 40.0 && coming.alpha < 0.2, "from the right, still clear: {coming:?}");
         for _ in 0..25 {
             frame(&mut program, 0.016);
         }
-        assert_eq!(program.child_ui(HOME.footer).expect("the child page").pose, None, "in place, solid");
+        assert_eq!(program.child_page_ui(HOME.footer).expect("the child page").pose, None, "in place, solid");
     }
 
     /// Page under a leaving overlay stays where it is: it never left the
@@ -1771,8 +1771,8 @@ mod tests {
         let mut program: Program<AppState> = started(AppState::default());
         frame(&mut program, 0.016);
         let place: Rect = program.ui().rect(HOME.footer);
-        let footer: &PageUi = program.child_ui(HOME.footer).expect("the footer page is set");
-        assert!(program.child::<FooterPage>(HOME.footer).is_some());
+        let footer: &PageUi = program.child_page_ui(HOME.footer).expect("the footer page is set");
+        assert!(program.child_page::<FooterPage>(HOME.footer).is_some());
         assert!(program.is_drawn::<FooterPage>());
         let button: Rect = footer.rect(FOOTER.add_sample);
         assert!(place.w > 0.0 && place.contains(button.x, button.y) && place.contains(button.x + button.w - 0.5, button.y + button.h - 0.5), "its button {button:?} sits inside the place {place:?}");
@@ -1783,7 +1783,7 @@ mod tests {
         assert!(program.touch_finger(Phase::Up, x, y, 1.05, 1));
         frame(&mut program, 0.016);
         assert_eq!(program.app().notes.len(), 1, "its handler ran");
-        assert_eq!(program.child_ui(HOME.footer).expect("the footer page").text_of(FOOTER.note_count), Some("1 notes"));
+        assert_eq!(program.child_page_ui(HOME.footer).expect("the footer page").text_of(FOOTER.note_count), Some("1 notes"));
         assert_eq!(program.ui().rows(HOME.notes).len(), 1, "the page it sits in was told");
 
         // Settings page covers the home page: its child page is not
@@ -1802,13 +1802,13 @@ mod tests {
         frame(&mut program, 0.016);
         assert_eq!(program.live_page_count(), live_before + 2);
         let place: Rect = program.ui().rect(EDIT.footer);
-        let button: Rect = program.child_ui(EDIT.footer).expect("the edit page's footer").rect(FOOTER.add_sample);
+        let button: Rect = program.child_page_ui(EDIT.footer).expect("the edit page's footer").rect(FOOTER.add_sample);
         assert!(place.contains(button.x, button.y), "{button:?} in {place:?}");
         program.back();
         program.back();
         let_the_slides_end(&mut program);
         assert_eq!(program.live_page_count(), live_before, "the child page was freed with its page");
-        assert!(program.child_ui(HOME.footer).is_some(), "the home page's own footer stays");
+        assert!(program.child_page_ui(HOME.footer).is_some(), "the home page's own footer stays");
     }
 
     /// Child page is drawn over the box it was set
@@ -1822,7 +1822,7 @@ mod tests {
         let mut program: Program<AppState> = started(AppState::default());
         frame(&mut program, 0.016);
         let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
-        let button: Rect = program.child_ui(HOME.footer).expect("the footer page").rect(FOOTER.add_sample);
+        let button: Rect = program.child_page_ui(HOME.footer).expect("the footer page").rect(FOOTER.add_sample);
         let (x, y): (u32, u32) = ((button.x + 3.0) as u32, (button.y + button.h / 2.0) as u32);
         let picture: turbodot::Picture = gpu.draw_program(&mut program).expect("the pages are drawn");
         assert_eq!(picture.at(x, y), PLATE, "the child page's button, left of its text");
@@ -2320,7 +2320,7 @@ mod tests {
         const PAGE: &'static BuiltPage = &stacked_page::PAGE;
         type Handler = stacked_page::Handler;
         fn loaded(&mut self, host: &mut Host<AppState>) {
-            host.nav.set_child(STACKED.child_box, SheetPart);
+            host.nav.set_child_page(STACKED.child_box, SheetPart);
         }
         fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<stacked_page::Handler>) {
             if event.handler == stacked_page::Handler::Over {
@@ -2359,7 +2359,7 @@ mod tests {
     fn stacked_lists(program: &Program<AppState>) -> Vec<(&'static str, Vec<Rect>)> {
         use gogo_wgpu::DrawLists;
         let parent: *const turbodot::gogo::Page = &program.ui().page;
-        let child: Option<*const turbodot::gogo::Page> = program.child_ui(STACKED.child_box).map(|ui| &ui.page as *const turbodot::gogo::Page);
+        let child: Option<*const turbodot::gogo::Page> = program.child_page_ui(STACKED.child_box).map(|ui| &ui.page as *const turbodot::gogo::Page);
         let mut lists: Vec<(&'static str, Vec<Rect>)> = Vec::new();
         program.for_each_list(&mut |draws, page| {
             let of: *const turbodot::gogo::Page = page;
@@ -2425,7 +2425,7 @@ mod tests {
         program.tap(STACKED.over, 1.0);
         assert_eq!(program.app().page_log, ["over pressed"], "the button over the child page took its own press");
 
-        let button: Rect = program.child_ui(STACKED.child_box).expect("the child page").rect(dropped_page::NAMES.got_it);
+        let button: Rect = program.child_page_ui(STACKED.child_box).expect("the child page").rect(dropped_page::NAMES.got_it);
         let (x, y): (f32, f32) = (button.x + button.w / 2.0, button.y + button.h / 2.0);
         assert!(program.touch_finger(Phase::Down, x, y, 2.0, 1));
         assert!(program.touch_finger(Phase::Up, x, y, 2.05, 1));
@@ -2447,7 +2447,7 @@ mod tests {
         assert!(program.ui().scroll_of(STACKED.list)[1] > 0.0, "the list over the child page moved");
     }
 
-    /// `Nav::remove_child` takes a child page out of its box and frees
+    /// `Nav::remove_child_page` takes a child page out of its box and frees
     /// it: the page hears `left`, is no longer alive or drawn, and a
     /// press where it was is its parent page's. A box with no child page:
     /// nothing happens. A page set in a box that holds one takes its
@@ -2459,24 +2459,24 @@ mod tests {
     fn a_child_page_taken_out_of_its_box_is_freed() {
         let mut program: Program<AppState> = stacked();
         let live_before: usize = program.live_page_count();
-        let button: Rect = program.child_ui(STACKED.child_box).expect("the child page").rect(dropped_page::NAMES.got_it);
+        let button: Rect = program.child_page_ui(STACKED.child_box).expect("the child page").rect(dropped_page::NAMES.got_it);
         let (x, y): (f32, f32) = (button.x + button.w / 2.0, button.y + button.h / 2.0);
 
-        assert!(program.tell::<StackedPage>(|_, host| host.nav.remove_child(STACKED.child_box)));
+        assert!(program.tell::<StackedPage>(|_, host| host.nav.remove_child_page(STACKED.child_box)));
         frame(&mut program, 0.016);
         assert_eq!(program.app().page_log, ["part left"], "the child page heard `left`");
         assert_eq!(program.live_page_count(), live_before - 1, "and is freed");
-        assert!(program.child_ui(STACKED.child_box).is_none() && program.child::<SheetPart>(STACKED.child_box).is_none());
+        assert!(program.child_page_ui(STACKED.child_box).is_none() && program.child_page::<SheetPart>(STACKED.child_box).is_none());
         assert_eq!(stacked_lists(&program).iter().map(|(name, _)| *name).collect::<Vec<_>>(), ["parent"], "nothing of it is drawn");
         assert!(program.touch_finger(Phase::Down, x, y, 1.0, 1), "the parent page takes the press now");
         assert!(program.touch_finger(Phase::Up, x, y, 1.05, 1));
         assert_eq!(program.app().page_log, ["part left"], "no child page heard it");
 
-        program.tell::<StackedPage>(|_, host| host.nav.remove_child(STACKED.child_box));
+        program.tell::<StackedPage>(|_, host| host.nav.remove_child_page(STACKED.child_box));
         assert_eq!(program.live_page_count(), live_before - 1, "an empty box: nothing to take out");
 
-        program.tell::<StackedPage>(|_, host| host.nav.set_child(STACKED.child_box, SheetPart));
-        program.tell::<StackedPage>(|_, host| host.nav.set_child(STACKED.child_box, SheetPart));
+        program.tell::<StackedPage>(|_, host| host.nav.set_child_page(STACKED.child_box, SheetPart));
+        program.tell::<StackedPage>(|_, host| host.nav.set_child_page(STACKED.child_box, SheetPart));
         assert_eq!(program.live_page_count(), live_before, "one child page in the box, not two");
         assert_eq!(program.app().page_log, ["part left", "part left"], "the one set first heard `left` when the second took its box");
     }
@@ -2489,10 +2489,10 @@ mod tests {
         use gogo_wgpu::DrawLists;
         let mut program: Program<AppState> = stacked();
         // The second box's child page is set after the first box's.
-        program.tell::<StackedPage>(|_, host| host.nav.set_child(STACKED.second_box, FooterPage));
+        program.tell::<StackedPage>(|_, host| host.nav.set_child_page(STACKED.second_box, FooterPage));
         frame(&mut program, 0.016);
         let page_of = |ui: Option<&PageUi>| -> *const turbodot::gogo::Page { &ui.expect("a child page").page };
-        let (parent, first, second): (*const turbodot::gogo::Page, *const turbodot::gogo::Page, *const turbodot::gogo::Page) = (&program.ui().page, page_of(program.child_ui(STACKED.child_box)), page_of(program.child_ui(STACKED.second_box)));
+        let (parent, first, second): (*const turbodot::gogo::Page, *const turbodot::gogo::Page, *const turbodot::gogo::Page) = (&program.ui().page, page_of(program.child_page_ui(STACKED.child_box)), page_of(program.child_page_ui(STACKED.second_box)));
         let mut order: Vec<&'static str> = Vec::new();
         program.for_each_list(&mut |_, page| {
             let of: *const turbodot::gogo::Page = page;
@@ -2515,7 +2515,7 @@ mod tests {
     #[test]
     fn a_child_page_shows_and_hides_with_its_box() {
         let mut program: Program<AppState> = stacked();
-        let button: Rect = program.child_ui(STACKED.child_box).expect("the child page").rect(dropped_page::NAMES.got_it);
+        let button: Rect = program.child_page_ui(STACKED.child_box).expect("the child page").rect(dropped_page::NAMES.got_it);
         let (x, y): (f32, f32) = (button.x + button.w / 2.0, button.y + button.h / 2.0);
 
         program.tell::<StackedPage>(|_, host| host.ui.set_visible(STACKED.child_box, false));

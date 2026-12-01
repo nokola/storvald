@@ -960,9 +960,9 @@ pub(crate) enum Request<A> {
     /// Page to make the program's backdrop page.
     Backdrop(Box<dyn PageObject<A>>),
     /// Page to make a child page of page `parent`, in its box `node`.
-    SetChild { parent: PageId, node: NodeId, page: Box<dyn PageObject<A>> },
+    SetChildPage { parent: PageId, node: NodeId, page: Box<dyn PageObject<A>> },
     /// Child page to take out of box `node` of page `parent`.
-    RemoveChild { parent: PageId, node: NodeId },
+    RemoveChildPage { parent: PageId, node: NodeId },
     /// Page for page `keeper` to keep off screen, `width` x `height` epx.
     KeepOffScreen { keeper: PageId, handle: OffScreenPage, page: Box<dyn PageObject<A>>, width: f32, height: f32 },
     /// Call for the live page whose struct is of type `page_type`.
@@ -1061,7 +1061,7 @@ impl<A: 'static> Nav<A> {
     /// idle, a splash of the first run).
     ///
     /// Child page lives until its parent page is freed, until another
-    /// page is set in same box, or until `remove_child`. It shows and
+    /// page is set in same box, or until `remove_child_page`. It shows and
     /// hides with its parent page and with its box: a box that is gone
     /// or hidden draws no child page, and that page takes no touch. It
     /// moves and fades with its box. A box above its box that clips or
@@ -1070,9 +1070,9 @@ impl<A: 'static> Nav<A> {
     ///
     /// WARNING: panics when no page's function is running: only a page
     /// has child pages.
-    pub fn set_child<P: IntoPage<A, Kind>, Kind>(&mut self, node: NodeId, page: P) {
-        let parent: PageId = self.caller.expect("`Nav::set_child` is for a page's own function (`loaded`, `show`, `handle`): no page is running now");
-        self.requests.push(Request::SetChild { parent, node, page: page.into_page_object().0 });
+    pub fn set_child_page<P: IntoPage<A, Kind>, Kind>(&mut self, node: NodeId, page: P) {
+        let parent: PageId = self.caller.expect("`Nav::set_child_page` is for a page's own function (`loaded`, `show`, `handle`): no page is running now");
+        self.requests.push(Request::SetChildPage { parent, node, page: page.into_page_object().0 });
     }
 
     /// Takes the child page out of box `node` of the page that asks, and
@@ -1085,9 +1085,9 @@ impl<A: 'static> Nav<A> {
     ///
     /// WARNING: panics when no page's function is running: only a page
     /// has child pages.
-    pub fn remove_child(&mut self, node: NodeId) {
-        let parent: PageId = self.caller.expect("`Nav::remove_child` is for a page's own function (`loaded`, `show`, `handle`): no page is running now");
-        self.requests.push(Request::RemoveChild { parent, node });
+    pub fn remove_child_page(&mut self, node: NodeId) {
+        let parent: PageId = self.caller.expect("`Nav::remove_child_page` is for a page's own function (`loaded`, `show`, `handle`): no page is running now");
+        self.requests.push(Request::RemoveChildPage { parent, node });
     }
 
     /// Keeps `page` off screen for the page that asks. `page` is a page

@@ -168,7 +168,7 @@ pub struct Program<A = ()> {
     /// drawn page's file says `backdrop`. Not on the back stack.
     backdrop: Option<PageId>,
     /// By page's id in `stack`: page it is a child page of and that page's
-    /// node (`Nav::set_child`). `None`: page of the back stack, or cached.
+    /// node (`Nav::set_child_page`). `None`: page of the back stack, or cached.
     /// For page kept off screen: its keeping page and `NO_NODE`, so
     /// `frame_pages` lays it out neither for the window nor in a node.
     pub(crate) parent_of: Vec<Option<(PageId, NodeId)>>,
@@ -393,16 +393,16 @@ impl<A: 'static> Program<A> {
         self.backdrop.filter(|id| self.page_type(*id) == Some(TypeId::of::<P>()))
     }
 
-    /// Child page in box `node` of page on screen (`Nav::set_child`): its
+    /// Child page in box `node` of page on screen (`Nav::set_child_page`): its
     /// nodes, texts, rectangles. `None`: the box holds no child page.
-    pub fn child_ui(&self, node: impl NodeName) -> Option<&PageUi> {
+    pub fn child_page_ui(&self, node: impl NodeName) -> Option<&PageUi> {
         let node: NodeId = node.node();
         self.child_at(self.top(), node).map(|id| self.stack.get(id))
     }
 
     /// Struct of child page in box `node` of page on screen. `None`:
     /// the box holds no child page, or one that is not a `P`.
-    pub fn child<P: 'static>(&self, node: impl NodeName) -> Option<&P> {
+    pub fn child_page<P: 'static>(&self, node: impl NodeName) -> Option<&P> {
         let node: NodeId = node.node();
         let id: PageId = self.child_at(self.top(), node)?;
         self.objects[id.index()].as_ref()?.page().downcast_ref::<P>()
@@ -1166,11 +1166,11 @@ impl<A: 'static> Program<A> {
 
     /// Makes `page` a child page of page `parent` in its box `node`, in
     /// place of a child page set there before.
-    fn set_child(&mut self, parent: PageId, node: NodeId, page: Box<dyn PageObject<A>>) {
+    fn set_child_page(&mut self, parent: PageId, node: NodeId, page: Box<dyn PageObject<A>>) {
         if !self.stack.contains(parent) {
             return; // asking page was freed before its request's turn
         }
-        self.remove_child(parent, node);
+        self.remove_child_page(parent, node);
         let id: PageId = self.make(page, true);
         self.parent_of[id.index()] = Some((parent, node));
         self.child_order.push(id);
@@ -1187,7 +1187,7 @@ impl<A: 'static> Program<A> {
     ///
     /// Needed with the `left` call: it is a page's last call with
     /// `host`, where it gives back what it took in program's state.
-    fn remove_child(&mut self, parent: PageId, node: NodeId) {
+    fn remove_child_page(&mut self, parent: PageId, node: NodeId) {
         if !self.stack.contains(parent) {
             return; // asking page was freed before its request's turn
         }
@@ -1767,8 +1767,8 @@ impl<A: 'static> Program<A> {
                     Request::Backdrop(page) => self.set_backdrop_object(page),
                     #[cfg(feature = "ads")]
                     Request::AdsEnabled(is_enabled) => self.set_ads_enabled(is_enabled),
-                    Request::SetChild { parent, node, page } => self.set_child(parent, node, page),
-                    Request::RemoveChild { parent, node } => self.remove_child(parent, node),
+                    Request::SetChildPage { parent, node, page } => self.set_child_page(parent, node, page),
+                    Request::RemoveChildPage { parent, node } => self.remove_child_page(parent, node),
                     Request::KeepOffScreen { keeper, handle, page, width, height } => self.keep_off_screen(keeper, handle, page, width, height),
                     Request::Tell { page_type, call } => {
                         if let Some(id) = self.page_to_tell(page_type) {

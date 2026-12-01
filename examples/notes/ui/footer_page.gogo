@@ -1,6 +1,6 @@
 // Part with its own file and code, a child page of other pages: the home
 // page and the edit page each place one in their `footer` node
-// (`host.nav.set_child`).
+// (`host.nav.set_child_page`).
 uses "look.gogo"
 
 View footerPage {

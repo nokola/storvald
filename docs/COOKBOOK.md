@@ -1999,9 +1999,9 @@ it (in `loaded`, in a handler, when a timer runs out), and takes it out
 when it is done with it:
 
 ```rust partial
-host.nav.set_child(NAMES.splash_box, SplashPage);
+host.nav.set_child_page(NAMES.splash_box, SplashPage);
 // ... later, at the splash's tap:
-host.nav.remove_child(NAMES.splash_box);
+host.nav.remove_child_page(NAMES.splash_box);
 ```
 
 What TurboDot does:
@@ -2014,12 +2014,12 @@ What TurboDot does:
 - The child page shows and hides with its box, and moves and fades with
   it. A box that is gone or hidden draws no child page, and that page
   takes no touch.
-- `remove_child` calls the child page's `left`, then frees it. A page
+- `remove_child_page` calls the child page's `left`, then frees it. A page
   set in a box that holds one takes its place the same way. A child
   page nobody takes out lives as long as its parent page.
 - Only the parent page sets and removes. A child page that wants to go
   tells its parent:
-  `host.nav.tell::<HomePage>(|_, host| host.nav.remove_child(NAMES.splash_box))`.
+  `host.nav.tell::<HomePage>(|_, host| host.nav.remove_child_page(NAMES.splash_box))`.
 - A run that sets no child page makes nothing of it: no nodes, no
   struct, no picture.
 

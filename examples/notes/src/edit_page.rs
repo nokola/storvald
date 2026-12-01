@@ -34,7 +34,7 @@ impl Page<AppState> for EditPage {
     /// Same footer page the home page has, one of its own: freed with
     /// this page.
     fn loaded(&mut self, host: &mut Host<AppState>) {
-        host.nav.set_child(NAMES.footer, FooterPage);
+        host.nav.set_child_page(NAMES.footer, FooterPage);
     }
 
     fn show(&mut self, host: &mut Host<AppState>) {
