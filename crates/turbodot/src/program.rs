@@ -311,6 +311,15 @@ impl<A: 'static> Program<A> {
         &mut self.assets
     }
 
+    /// Program-wide state and `assets_mut`, both in one call.
+    ///
+    /// Needed by host code that names or uploads a picture from something
+    /// program-wide state holds: `app_mut` and `assets_mut` each borrow
+    /// whole program, so one call cannot use both.
+    pub fn app_and_assets_mut(&mut self) -> (&mut A, &mut UiAssets) {
+        (&mut self.app, &mut self.assets)
+    }
+
     /// Format of the depth buffer every frame of program has: `Some` for
     /// a program with a `Surface draw=gpu, depth=true` in any page,
     /// `None` for every other program, which makes no depth buffer.

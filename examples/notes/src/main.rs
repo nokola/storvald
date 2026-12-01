@@ -2200,6 +2200,24 @@ mod tests {
         assert_eq!(program.assets().images.name(key), "host://its-own-picture");
     }
 
+    /// Host changes program-wide state and adds a picture's key in one
+    /// call, each through the half `app_and_assets_mut` hands out.
+    ///
+    /// Needed by host code that names a picture from something the
+    /// state holds: `app_mut` and `assets_mut` each borrow the whole
+    /// program.
+    #[test]
+    fn a_host_reaches_state_and_picture_table_at_once() {
+        let mut program: Program<AppState> = started(AppState::default());
+        let before: usize = program.assets().images.len();
+        let (app, assets) = program.app_and_assets_mut();
+        app.notes.push(String::from("a note"));
+        let key = assets.images.intern(&format!("host://note/{}", app.notes.len()));
+        assert_eq!(program.app().notes.len(), 1, "the state's half");
+        assert_eq!(program.assets().images.len(), before + 1, "the picture table's half");
+        assert_eq!(program.assets().images.name(key), "host://note/1");
+    }
+
     /// Picture loads late only when every line that names it says
     /// `loading=lazy`: the jpeg does, the png is also named by a line
     /// without the mark.
