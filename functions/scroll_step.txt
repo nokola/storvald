@@ -1,4 +1,4 @@
-# `scroll_step` at commit 96a12a552d2bb4dbcbc5ef217f8a3566315079de: instructions by function, 3352976 in all.
+# `scroll_step` at commit 4bba373c62e12b2aae0dd174b6711989404e8b52: instructions by function, 3353979 in all.
 # A function's own code only: what it calls is counted at the called function.
 662840 gogo_ui::draw::walk'2
 636741 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -7,7 +7,7 @@
 383587 <gogo_ui::runtime::Resolved>::prop_by_id
 97152 <gogo_ui::runtime::Resolved>::written_from
 77768 <gogo_ui::layout::LookCopy>::diff
-63666 __memcpy_avx_unaligned_erms
+63616 __memcpy_avx_unaligned_erms
 52910 gogo_ui::runtime::deref
 42484 gogo_ui::runtime::resolve_into
 40438 gogo_ui::draw::clips
@@ -40,11 +40,12 @@
 3305 gogo_ui::layout::follow_table::<[f32; 2]>
 3216 <gogo_ui::runtime::Resolved>::ident_by_id
 2629 <gogo_ui::runtime::Resolved>::font_size
-2183 __memcmp_avx2_movbe
+2187 __memcmp_avx2_movbe
 1608 <(gogo_ui::page::NodeId, gogo_ui::page::Prop) as core::slice::cmp::SlicePartialEq<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>>::equal_same_length
 1605 gogo_ui::draw::walk
 1413 gogo_ui::runtime::settle_seats
 1412 core::slice::sort::unstable::ipnsort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
+1160 <turbodot::pages::PageUi>::relayout
 1080 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::StrId, <gogo_ui::page::StrId as core::cmp::PartialOrd>::lt>'2
 650 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::StrId, <gogo_ui::page::StrId as core::cmp::PartialOrd>::lt>
 438 <gogo_ui::layout::LayoutCache>::patch
@@ -61,11 +62,10 @@
 125 <gogo_ui::input::Input>::tick
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 117 gogo_ui::layout::list_is_row
-114 <turbodot::pages::PageUi>::relayout
 108 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 100 gogo_ui::draw::walk::{closure#2}
+94 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 93 <gogo_ui::runtime::Runtime>::root_pose
-91 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 87 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 86 __memset_avx2_unaligned_erms
 83 gogo_ui::runtime::compose_anim

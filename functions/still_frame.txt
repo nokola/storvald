@@ -1,15 +1,15 @@
-# `still_frame` at commit 96a12a552d2bb4dbcbc5ef217f8a3566315079de: instructions by function, 3363 in all.
+# `still_frame` at commit 4bba373c62e12b2aae0dd174b6711989404e8b52: instructions by function, 3374 in all.
 # A function's own code only: what it calls is counted at the called function.
 1656 <gogo_ui::runtime::Runtime>::set_screen
-285 __memcmp_avx2_movbe
+286 __memcmp_avx2_movbe
 258 <gogo_ui::runtime::Runtime>::tick
 184 <turbodot::pages::PageUi>::frame
 181 <turbodot::program::Program<storvald_perf::AppState>>::frame
 126 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 118 <gogo_ui::input::Input>::tick
 93 <gogo_ui::runtime::Runtime>::root_pose
+72 <turbodot::pages::PageUi>::relayout
 64 <turbodot::pages::PageStack>::next_settled_arrangements
-62 <turbodot::pages::PageUi>::relayout
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
 54 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 52 <turbodot::pages::PageUi>::root_pose
