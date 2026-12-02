@@ -987,8 +987,9 @@ View v {
   keeps it, the way one eager line makes a picture eager everywhere. An
   Image showing a slice declares nothing (put the word on the atlas
   line). Hiding or scrolling never frees a picture: the app frees only
-  after a page closes, or when a page's code swaps its pictures and asks
-  (a category switch); a hidden or parked page still names its pictures.
+  after a page closes, or after a page's code writes another picture
+  over one it wrote (a category switch), with no ask from the code; a
+  hidden or parked page still names its pictures.
 - **Leave space between slices** (packers call it padding or extrude): a
   scaled, smoothed slice samples one pixel past its edge. A grid whose
   squares carry their own margin (a contact sheet) needs nothing.

@@ -1833,8 +1833,10 @@ Rules:
   often must never decode twice (user call). A picture is freed only
   when EVERY line declaring it says `release=unused` (the lazy/eager
   rule mirrored); an Image showing a slice declares nothing. Hiding or
-  scrolling never frees: the host sweeps only after a page is freed or
-  when page code asks after swapping its pictures. G2020 for any other
+  scrolling never frees: the host sweeps only after a page is freed, and
+  after page code wrote another picture over a `release=unused` one it
+  had written (TurboDot sees both itself; page code asks nothing,
+  2026-12-02). G2020 for any other
   value, or a slice's Image. The build emits
   `RELEASE_UNUSED: &[ImageKey]`.
 

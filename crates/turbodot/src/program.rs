@@ -192,7 +192,9 @@ pub struct Program<A = ()> {
     #[cfg(feature = "gpu")]
     pictures: crate::pictures::PictureLoader,
     /// True from a page's free until next GPU frame, which then frees
-    /// the `release=unused` pictures no live page names.
+    /// the `release=unused` pictures no live page names. A layout after
+    /// which a page's code no longer writes such a picture sets it too
+    /// (`PICTURE_LET_GO`).
     #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
     has_freed_a_page: bool,
     /// `Built::has_depth_surface` of the build program started from.
@@ -691,8 +693,8 @@ impl<A: 'static> Program<A> {
 
     /// What layouts left this frame to do (`UiAssets::take_layout_news`):
     /// tells each page laid out (`Page::after_layout`), writes the
-    /// Surfaces that need their draw commands, and finds who has the
-    /// mouse.
+    /// Surfaces that need their draw commands, finds who has the mouse,
+    /// and owes the next GPU frame a look for pictures to free.
     ///
     /// Needed out of line, never folded into `frame`: most frames have
     /// none of it, and folded in it made every frame's own code longer.
@@ -720,6 +722,9 @@ impl<A: 'static> Program<A> {
         }
         if news & crate::pages::MOUSE_CAPTURE_NEWS != 0 {
             self.update_mouse_capture();
+        }
+        if news & crate::pages::PICTURE_LET_GO != 0 {
+            self.has_freed_a_page = true;
         }
         is_moving
     }

@@ -172,6 +172,13 @@ impl ImageTable {
             }
         }
     }
+
+    /// Whether the pages declared the picture `release=unused`: a picture
+    /// `release_unmarked` may free. `key` is a whole picture's, never a
+    /// slice's (`Page::picture_of`).
+    pub(crate) fn can_release(&self, key: ImageKey) -> bool {
+        self.can_release.get(key.index()).copied().unwrap_or(false)
+    }
 }
 
 #[cfg(feature = "gpu")]
@@ -289,7 +296,9 @@ pub struct UiAssets {
     /// What layouts left a frame to do, as bits: `LAYOUT_RAN` from any
     /// layout, `SURFACE_ASKS` from one that left a page with a `Surface
     /// draw=commands` to write, `MOUSE_CAPTURE_NEWS` from one after which
-    /// another Surface of its page asks for the mouse, or none does.
+    /// another Surface of its page asks for the mouse, or none does,
+    /// `PICTURE_LET_GO` from one after which a page's code no longer
+    /// writes a `release=unused` picture it wrote before.
     ///
     /// Needed here, in what every page lays out against, and as one
     /// number: a frame in which no page is laid out asks no page for
@@ -309,6 +318,12 @@ pub(crate) const MOUSE_CAPTURE_NEWS: u8 = 2;
 /// draw order: one may be owed its `Page::after_layout`
 /// (`PageUi::is_layout_new`).
 pub(crate) const LAYOUT_RAN: u8 = 4;
+/// `UiAssets::layout_news`: a page's code no longer writes a
+/// `release=unused` picture it wrote at the page's layout before (a sticker
+/// sheet that another category's sheet replaced). No page may show it any
+/// more, so the program frees what no page shows before its next draw, as
+/// after a page is freed.
+pub(crate) const PICTURE_LET_GO: u8 = 8;
 
 impl UiAssets {
     pub fn new(text: TextEngine, images: ImageTable) -> UiAssets {
@@ -323,8 +338,8 @@ impl UiAssets {
     }
 
     /// Takes what layouts since the last call left a frame to do:
-    /// `LAYOUT_RAN`, `SURFACE_ASKS`, `MOUSE_CAPTURE_NEWS`, or 0 when no
-    /// page was laid out.
+    /// `LAYOUT_RAN`, `SURFACE_ASKS`, `MOUSE_CAPTURE_NEWS`,
+    /// `PICTURE_LET_GO`, or 0 when no page was laid out.
     pub(crate) fn take_layout_news(&self) -> u8 {
         self.layout_news.replace(0)
     }
@@ -615,6 +630,17 @@ pub struct PageUi {
     pub(crate) is_layout_new: bool,
     /// Pictures page's code made (`set_picture`), one per Surface.
     pub(crate) code_pictures: Vec<CodePicture>,
+    /// The `release=unused` pictures page's code wrote as an Image's
+    /// `source=`, each once, as of page's last layout.
+    ///
+    /// Needed to see one go: a picture page's code wrote over (a sticker
+    /// sheet another category's sheet replaced) may be shown by no page
+    /// any more, and then the program frees it (`PICTURE_LET_GO`). The
+    /// page's code asks nothing.
+    written_releasable: Vec<ImageKey>,
+    /// `written_releasable` of the layout being made, swapped in at its
+    /// end: kept, so a layout allocates nothing.
+    written_releasable_next: Vec<ImageKey>,
     /// Textures page's code handed over (`set_picture_texture`), one per
     /// Surface.
     #[cfg(feature = "gpu")]
@@ -708,6 +734,8 @@ impl PageUi {
             mouse_capture_seen: None,
             is_layout_new: false,
             code_pictures: Vec::new(),
+            written_releasable: Vec::new(),
+            written_releasable_next: Vec::new(),
             #[cfg(feature = "gpu")]
             picture_textures: Vec::new(),
             #[cfg(feature = "gpu")]
@@ -776,7 +804,39 @@ impl PageUi {
             self.mouse_capture_seen = self.runtime.mouse_capture();
             assets.note_mouse_capture_news();
         }
+        self.note_written_releasable(assets);
         self.laid_out_for = (size, epx, self.viewport);
+    }
+
+    /// Reads which `release=unused` pictures page's code writes now, and
+    /// says `PICTURE_LET_GO` when one it wrote at its layout before is no
+    /// longer among them.
+    ///
+    /// Needed so a picture code swapped out is freed with no ask from the
+    /// code (a sticker sheet after a switch of category): only the
+    /// program can free it, after it checked that no page shows it.
+    ///
+    /// Reads what page's code wrote, once a layout; a picture that is not
+    /// `release=unused` (a sprite swapped every frame) is passed over, so
+    /// it never makes the program look for pictures to free.
+    fn note_written_releasable(&mut self, assets: &UiAssets) {
+        let next: &mut Vec<ImageKey> = &mut self.written_releasable_next;
+        next.clear();
+        for (_, prop) in &self.runtime.writes {
+            if prop.key != PropKey::Source {
+                continue;
+            }
+            if let Value::VImage(key) = gogo_ui::runtime::deref(&self.page, self.runtime.variant, prop.value) {
+                let picture: ImageKey = self.page.picture_of(key);
+                if assets.images.can_release(picture) && !next.contains(&picture) {
+                    next.push(picture);
+                }
+            }
+        }
+        if self.written_releasable.iter().any(|picture| !next.contains(picture)) {
+            assets.layout_news.set(assets.layout_news.get() | PICTURE_LET_GO);
+        }
+        std::mem::swap(&mut self.written_releasable, &mut self.written_releasable_next);
     }
 
     /// One frame of this page, `dt` seconds after the last: page takes
@@ -1573,4 +1633,52 @@ pub(crate) fn whole_px(rect: Rect, epx: f32) -> Rect {
 /// or the mouse with its primary button (`finger` is `MOUSE_ID`).
 pub(crate) fn plain_touch(phase: Phase, x: f32, y: f32, t: f64, finger: u64) -> Touch {
     if finger == MOUSE_ID { Touch::mouse(phase, x, y, t, Buttons::PRIMARY) } else { Touch { phase, x, y, t, id: finger, ..Touch::PLAIN } }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A page with two Images whose pictures its code writes.
+    const TWO_IMAGES: &str = "View root {\n    Image first width=10, height=10\n    Image second width=10, height=10\n}\n";
+
+    /// A page's layout says `PICTURE_LET_GO` when its code no longer
+    /// writes a `release=unused` picture it wrote at its layout before,
+    /// and only then: not for a first write, not for a picture another
+    /// Image of the page still shows, never for a picture without
+    /// `release=unused` (a sprite swapped at every frame).
+    ///
+    /// Needed because a sticker sheet left on the GPU after a switch of
+    /// category stays there for the whole run, and a look for pictures
+    /// to free at every sprite swap reads every live page's pictures.
+    #[test]
+    fn a_layout_says_when_a_pages_code_no_longer_writes_a_releasable_picture() {
+        let keys: Images = Images::from_names(["res://sheet_a.png", "res://sheet_b.png", "res://sprite_1.png", "res://sprite_2.png"]);
+        let [sheet_a, sheet_b, sprite_1, sprite_2]: [ImageKey; 4] = [0, 1, 2, 3].map(ImageKey::from_index);
+        let mut table: ImageTable = ImageTable::from_keys(keys);
+        table.set_release_unused(&[sheet_a, sheet_b]);
+        let assets: UiAssets = UiAssets::new(TextEngine::new(&[]), table);
+        let compiled = gogo_ui::compile(TWO_IMAGES, &|_| None);
+        assert!(!gogo_ui::has_errors(&compiled.diags), "{:?}", compiled.diags);
+        let mut page: PageUi = PageUi::new(compiled.page);
+        let (first, second): (NodeId, NodeId) = (page.page.find("first").expect("first"), page.page.find("second").expect("second"));
+        let write_then_lay_out = |page: &mut PageUi, node: NodeId, picture: ImageKey| -> bool {
+            page.runtime.set_prop(node, PropKey::Source, Value::VImage(picture));
+            page.relayout((100, 100), 1.0, &assets);
+            assets.take_layout_news() & PICTURE_LET_GO != 0
+        };
+
+        assert!(!write_then_lay_out(&mut page, first, sheet_a), "a first write lets nothing go");
+        assert!(!write_then_lay_out(&mut page, second, sheet_a), "a second Image showing the same sheet");
+        assert!(!write_then_lay_out(&mut page, first, sheet_b), "the second Image still shows sheet A");
+        assert!(write_then_lay_out(&mut page, second, sheet_b), "sheet A is written nowhere any more");
+        assert!(!write_then_lay_out(&mut page, first, sheet_b), "the same picture again");
+        assert!(!write_then_lay_out(&mut page, first, sprite_1), "the second Image still shows sheet B");
+        assert!(write_then_lay_out(&mut page, second, sprite_1), "sheet B goes when the last Image showing it changes");
+        for _ in 0..3 {
+            assert!(!write_then_lay_out(&mut page, first, sprite_2) && !write_then_lay_out(&mut page, first, sprite_1), "a sprite swap lets nothing go");
+        }
+        page.relayout((200, 100), 1.0, &assets);
+        assert_eq!(assets.take_layout_news() & PICTURE_LET_GO, 0, "a layout for a new size with nothing written lets nothing go");
+    }
 }
