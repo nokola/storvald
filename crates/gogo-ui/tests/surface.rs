@@ -215,6 +215,40 @@ fn a_picture_surface_with_aspect_natural_takes_its_picture_s_shape() {
     assert_eq!((fx.rect("wide").w, fx.rect("wide").h), (300.0, 200.0));
 }
 
+/// `window=` shows one rectangle of the picture, and that rectangle is
+/// what lays out: `aspect=natural` takes its shape and `size=hug` its
+/// size, as an atlas slice does. A window code writes counts the same:
+/// that is how a TurboDot page shows a slice of a texture.
+#[test]
+fn a_window_gives_its_shape_to_aspect_natural_and_hug() {
+    let src = "View v { Column c width=300, height=fill {\n Row r width=fill, height=50 {\n  Surface tile draw=picture, height=fill, aspect=natural, halign=left, window=[0, 0, 50, 100]\n  Surface coded draw=picture, height=fill, aspect=natural, halign=left\n }\n Image file source=\"\", size=hug, halign=left, window=[10, 20, 50, 100]\n} }";
+    let mut fx = Fx::new(src);
+    let (tile, coded): (PictureSurface, PictureSurface) = (PictureSurface::find(&fx.page, "tile").unwrap(), PictureSurface::find(&fx.page, "coded").unwrap());
+    // The picture is 300 x 200, so its own shape would make a 50-high
+    // box 75 wide and a hugging one 300 x 200.
+    fx.rt.set_picture(tile, ImageKey::new(7));
+    fx.rt.set_picture(coded, ImageKey::new(7));
+    let file: NodeId = fx.id("file");
+    fx.rt.set_prop(file, PropKey::Source, Value::VImage(ImageKey::new(7)));
+    let first: u32 = fx.page.values.len() as u32;
+    fx.page.values.extend([Value::VNum(0.0), Value::VNum(0.0), Value::VNum(150.0), Value::VNum(50.0)]);
+    fx.rt.set_prop(coded, PropKey::Window, Value::VList(first, 4));
+    fx.rt.tick(&mut fx.page, 0.0);
+    fx.kept.frame_retained(&mut fx.rt, &fx.page, Rect::new(0.0, 0.0, 400.0, 800.0), &KnowsOnePicture, &mut fx.draws, None);
+    assert_eq!((fx.rect("tile").w, fx.rect("tile").h), (25.0, 50.0), "a 50 x 100 window, 50 high");
+    assert_eq!((fx.rect("coded").w, fx.rect("coded").h), (150.0, 50.0), "a 150 x 50 window code wrote");
+    assert_eq!((fx.rect("file").w, fx.rect("file").h), (50.0, 100.0), "an Image hugs its window");
+
+    // Another window, written after the layout was kept: the next frame
+    // lays the Surface out again.
+    let second: u32 = fx.page.values.len() as u32;
+    fx.page.values.extend([Value::VNum(0.0), Value::VNum(0.0), Value::VNum(100.0), Value::VNum(100.0)]);
+    fx.rt.set_prop(coded, PropKey::Window, Value::VList(second, 4));
+    fx.rt.tick(&mut fx.page, 0.0);
+    fx.kept.frame_retained(&mut fx.rt, &fx.page, Rect::new(0.0, 0.0, 400.0, 800.0), &KnowsOnePicture, &mut fx.draws, None);
+    assert_eq!((fx.rect("coded").w, fx.rect("coded").h), (50.0, 50.0), "a 100 x 100 window, 50 high");
+}
+
 // ---------------------------------------------------------------- draw=picture
 
 /// A `draw=picture` Surface shows the picture code handed it as an Image

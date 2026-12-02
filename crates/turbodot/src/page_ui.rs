@@ -2,6 +2,8 @@
 
 use std::fmt::Write as _;
 
+#[cfg(feature = "gpu")]
+use gogo_ui::page::{PropKey, Value};
 use gogo_ui::runtime::{Item, ItemKey, Resolved};
 use gogo_ui::{CommandSurface, EventList, Kind, Mods, NO_NODE, NO_STR, NodeId, NodeName, PictureSurface, Rect, RepeatName, Visibility};
 
@@ -74,32 +76,77 @@ impl PageUi {
     }
 
     /// Shows a texture of page's own in `surface`, a `Surface
-    /// draw=picture` of page's file: the renderer samples it where the
-    /// Surface is, in the pass that draws every page. No copy, no pass
-    /// of its own.
+    /// draw=picture` of page's file: the whole texture, or one rectangle
+    /// of it (`texture.slice([left, top, width, height])`). The renderer
+    /// samples it where the Surface is, in the pass that draws every
+    /// page. No copy, no pass of its own.
     ///
     /// Needed for a picture page draws on the GPU: a painting, a game's
-    /// world drawn into a texture. Called from `Page::before_draw`, once
-    /// or every frame: the same texture again costs one compare, and
-    /// another texture (page draws into two in turn) takes its place.
+    /// world drawn into a texture, thumbnails drawn into one texture in
+    /// one pass. Callable anywhere: `before_draw` once or every frame, a
+    /// handler, `frame`. The same texture and rectangle again cost a
+    /// compare; another texture (page draws into two in turn) takes its
+    /// place.
     ///
-    /// A Surface whose file says `aspect=natural` takes the texture's
-    /// shape, in the frame drawn with it.
+    /// A slice is the Surface's `window=`, written by this call over the
+    /// file's: its rectangle fills the Surface by the Surface's `fit=`,
+    /// and `aspect=natural` takes the rectangle's shape at the next
+    /// layout. A whole texture after a slice takes that `window=` back.
+    /// A Surface whose file says `aspect=natural` takes a whole texture's
+    /// shape in the frame drawn with it.
     ///
     /// Page keeps a handle to the texture while it lives, so a renderer
     /// made new gets it again.
     #[cfg(feature = "gpu")]
-    pub fn set_picture_texture(&mut self, surface: PictureSurface, texture: gogo_wgpu::Tex_Image_Straight_Srgb_4xU8_RGBA<'_>) {
+    pub fn set_picture_texture<'a>(&mut self, surface: PictureSurface, picture: impl Into<gogo_wgpu::Tex_ImageSlice_Straight_Srgb_4xU8_RGBA<'a>>) {
+        let picture: gogo_wgpu::Tex_ImageSlice_Straight_Srgb_4xU8_RGBA<'a> = picture.into();
         let node: NodeId = surface.node();
-        match self.picture_textures.iter_mut().find(|picture| picture.node == node) {
-            Some(picture) => {
-                if picture.texture != *texture.RGBA {
-                    picture.texture = texture.RGBA.clone();
-                    picture.is_new = true;
+        match self.picture_textures.iter_mut().find(|shown| shown.node == node) {
+            Some(shown) => {
+                if shown.texture != *picture.RGBA {
+                    shown.texture = picture.RGBA.clone();
+                    shown.is_new = true;
                 }
             }
-            None => self.picture_textures.push(crate::pages::PictureTexture { node, key: None, texture: texture.RGBA.clone(), is_new: true }),
+            None => self.picture_textures.push(crate::pages::PictureTexture { node, key: None, texture: picture.RGBA.clone(), is_new: true }),
         }
+        self.write_window(node, picture.window());
+    }
+
+    /// Writes `window` as `node`'s `window=`, or takes back the one this
+    /// page wrote (`None`). A write equal to the last one does nothing.
+    ///
+    /// Needed so a slice is the Surface's `window=` with no allocation
+    /// after a node's first: each node keeps two spans of four numbers in
+    /// the page's value table and writes the free one, so the write is a
+    /// new value and the layout sees it.
+    #[cfg(feature = "gpu")]
+    fn write_window(&mut self, node: NodeId, window: Option<[u32; 4]>) {
+        let at: usize = match self.windows.iter().position(|written| written.node == node) {
+            Some(at) => at,
+            None if window.is_none() => return,
+            None => {
+                let first: u32 = self.page.values.len() as u32;
+                self.page.values.extend([Value::VNum(0.0); 8]);
+                self.windows.push(crate::pages::WindowWrite { node, first, span: 0, window: None });
+                self.windows.len() - 1
+            }
+        };
+        let written: &mut crate::pages::WindowWrite = &mut self.windows[at];
+        if written.window == window {
+            return;
+        }
+        written.window = window;
+        let Some(window) = window else {
+            self.runtime.clear_prop(node, PropKey::Window);
+            return;
+        };
+        written.span = 1 - written.span;
+        let first: u32 = written.first + 4 * written.span;
+        for (i, n) in window.into_iter().enumerate() {
+            self.page.values[first as usize + i] = Value::VNum(n as f32);
+        }
+        self.runtime.set_prop(node, PropKey::Window, Value::VList(first, 4));
     }
 
     /// Takes the picture off `surface`, a `Surface draw=picture` of
@@ -107,8 +154,8 @@ impl PageUi {
     /// (`set_picture_texture`). The Surface shows nothing from the next
     /// frame on, and keeps the size its file gives it (with
     /// `aspect=natural` it has no shape to take: 0 on the side that
-    /// follows the picture). A picture set after shows as a first one
-    /// does.
+    /// follows the picture). A slice's `window=` goes with it. A picture
+    /// set after shows as a first one does.
     ///
     /// Needed for a picture that must not live as long as its page: a
     /// photo of tens of megabytes, let go of when the page starts to
@@ -136,6 +183,7 @@ impl PageUi {
         if let Some(at) = self.picture_textures.iter().position(|picture| picture.node == node) {
             let cleared: crate::pages::PictureTexture = self.picture_textures.swap_remove(at);
             self.cleared_pictures.1.extend(cleared.key);
+            self.write_window(node, None);
             was_shown = true;
         }
         if was_shown {

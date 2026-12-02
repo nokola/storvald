@@ -1034,22 +1034,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[Rect], id: NodeId, opacity: f32, s
                     // node's own `window=` does not apply).
                     Some(slice) => push_slice(out, rect, slice, tint, fit, sampling),
                     None => {
-                        let window: Option<[f32; 4]> = res.prop(page, id, PropKey::Window).and_then(|v| {
-                            // Four numbers into a fixed array: this runs
-                            // for every shown Image every frame, so no
-                            // heap list.
-                            let mut nums: [f32; 4] = [0.0; 4];
-                            let mut count: usize = 0;
-                            for x in page.list(v) {
-                                if let Value::VNum(n) = x {
-                                    if count < 4 {
-                                        nums[count] = *n;
-                                    }
-                                    count += 1;
-                                }
-                            }
-                            (count == 4).then_some(nums)
-                        });
+                        let window: Option<[f32; 4]> = res.window(page, id);
                         push_shown(out, Draw::Image { rect, image: src, tint, fit, window, sampling });
                     }
                 }

@@ -38,6 +38,52 @@ impl<'a> Tex_Image_Straight_Srgb_4xU8_RGBA<'a> {
         debug_assert!(!RGBA.format().is_srgb(), "a Tex_Image_Straight_Srgb_4xU8_RGBA's format must not decode sRGB: {:?}", RGBA.format());
         Tex_Image_Straight_Srgb_4xU8_RGBA { RGBA }
     }
+
+    /// One rectangle of this texture, `[left, top, width, height]` in its
+    /// pixels, as a file's `window=` spells it.
+    ///
+    /// Needed for many small pictures in one texture (thumbnails a host
+    /// draws in one pass, a sprite sheet): each Surface shows its own
+    /// rectangle, and nothing is copied out.
+    ///
+    /// Gotcha: a smoothed picture drawn bigger or between pixels reads one
+    /// pixel past its rectangle's edge. Leave a gap between rectangles, or
+    /// repeat each one's edge pixels into it.
+    ///
+    /// WARNING: panics when the rectangle is empty or reaches past the
+    /// texture.
+    pub fn slice(self, rect: [u32; 4]) -> Tex_ImageSlice_Straight_Srgb_4xU8_RGBA<'a> {
+        let [left, top, width, height] = rect;
+        let size: (u32, u32) = (self.RGBA.width(), self.RGBA.height());
+        assert!(width > 0 && height > 0 && left.saturating_add(width) <= size.0 && top.saturating_add(height) <= size.1, "slice: [{left}, {top}, {width}, {height}] is not a rectangle inside the texture's {} x {} pixels", size.0, size.1);
+        Tex_ImageSlice_Straight_Srgb_4xU8_RGBA { RGBA: self.RGBA, window: Some(rect) }
+    }
+}
+
+/// A host's picture texture, or one rectangle of it, for the UI to show
+/// in one box: what `Tex_Image_Straight_Srgb_4xU8_RGBA::slice` makes, and
+/// what a whole texture turns into (`From`).
+///
+/// The texels are the whole texture's kind: sRGB-ENCODED, alpha STRAIGHT.
+#[derive(Clone, Copy, Debug)]
+pub struct Tex_ImageSlice_Straight_Srgb_4xU8_RGBA<'a> {
+    pub RGBA: &'a wgpu::Texture,
+    window: Option<[u32; 4]>,
+}
+
+impl Tex_ImageSlice_Straight_Srgb_4xU8_RGBA<'_> {
+    /// The rectangle shown, `[left, top, width, height]` in the texture's
+    /// pixels. `None` for a whole texture.
+    pub fn window(&self) -> Option<[u32; 4]> {
+        self.window
+    }
+}
+
+impl<'a> From<Tex_Image_Straight_Srgb_4xU8_RGBA<'a>> for Tex_ImageSlice_Straight_Srgb_4xU8_RGBA<'a> {
+    /// The whole texture.
+    fn from(texture: Tex_Image_Straight_Srgb_4xU8_RGBA<'a>) -> Tex_ImageSlice_Straight_Srgb_4xU8_RGBA<'a> {
+        Tex_ImageSlice_Straight_Srgb_4xU8_RGBA { RGBA: texture.RGBA, window: None }
+    }
 }
 
 /// The texture `UiRenderer::render_to_texture` makes: 8 bits per channel,

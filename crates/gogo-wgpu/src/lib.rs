@@ -20,7 +20,8 @@
 //! - pictures the host uploads by `ImageKey` (`write_image_texture_only`);
 //! - textures the host owns and the UI shows
 //!   ([`Tex_Image_Straight_Srgb_4xU8_RGBA`], `external_image` /
-//!   `set_external_image`);
+//!   `set_external_image`), and one rectangle of such a texture
+//!   ([`Tex_ImageSlice_Straight_Srgb_4xU8_RGBA`], for a box's `window=`);
 //! - the host's own draw calls inside the UI's pass, where a page has a
 //!   `Surface draw=gpu` (`render_with`, [`SurfacePlace`]);
 //! - a page drawn into a texture of its own
@@ -32,6 +33,6 @@ mod textures;
 mod timings;
 mod ui;
 
-pub use textures::{Tex_Image_Straight_Srgb_4xU8_RGBA, Tex_Tile_Premul_Srgb_4xU8_RGBA};
+pub use textures::{Tex_ImageSlice_Straight_Srgb_4xU8_RGBA, Tex_Image_Straight_Srgb_4xU8_RGBA, Tex_Tile_Premul_Srgb_4xU8_RGBA};
 pub use timings::{PrepareStage, PrepareTimings};
 pub use ui::{DrawLists, ExternalImage, GradientTable, SurfacePlace, UiRenderer, STRETCH_RASTER_MAX_PX};

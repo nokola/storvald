@@ -4899,6 +4899,32 @@ impl Resolved {
         Some(c)
     }
 
+    /// The rectangle of its picture an Image or a `Surface draw=picture`
+    /// shows, from its file's `window=[left, top, width, height]` or a code
+    /// write, in the picture's pixels.
+    ///
+    /// Needed by the draw and the layout, which must agree: the draw maps
+    /// this rectangle onto the box, and the layout gives `aspect=natural`
+    /// and `hug` its shape.
+    ///
+    /// Returns `None` for the whole picture.
+    pub fn window(&self, page: &Page, node: impl NodeName) -> Option<[f32; 4]> {
+        let v: Value = self.prop(page, node, PropKey::Window)?;
+        // Four numbers into a fixed array: the draw reads this for every
+        // shown Image every frame, so no heap list.
+        let mut nums: [f32; 4] = [0.0; 4];
+        let mut count: usize = 0;
+        for x in page.list(v) {
+            if let Value::VNum(n) = x {
+                if count < 4 {
+                    nums[count] = *n;
+                }
+                count += 1;
+            }
+        }
+        (count == 4).then_some(nums)
+    }
+
     /// A Slider value the way the control shows it: snapped to `step`
     /// from `min` and clamped. One quantizer for every writer — the file's
     /// `value=`, a code write and the finger all land on a step.

@@ -439,6 +439,7 @@ pub(crate) fn layout_reads(key: PropKey) -> bool {
                 | PropKey::Orientation
                 | PropKey::Aspect
                 | PropKey::Source
+                | PropKey::Window
                 | PropKey::Visibility
                 | PropKey::ColSpan
                 | PropKey::RowSpan
@@ -1143,19 +1144,24 @@ impl<'a> Lay<'a> {
     }
 
     /// The size of the picture an Image or a `Surface draw=picture` shows,
-    /// one picture pixel per layout unit. `None` = no picture yet, or one
-    /// the host has not measured (a `loading=lazy` bitmap still decoding,
-    /// a runtime key not uploaded).
+    /// one picture pixel per layout unit: of the rectangle `window=` shows
+    /// when it has one. `None` = no picture yet, or one the host has not
+    /// measured (a `loading=lazy` bitmap still decoding, a runtime key not
+    /// uploaded) and no `window=`.
     fn picture_size(&self, id: NodeId) -> Option<(f32, f32)> {
         let key: Option<ImageKey> = match self.res.prop(self.page, id, PropKey::Source) {
             Some(Value::VImage(key)) if key != NO_IMAGE => Some(key),
             _ => None,
         };
-        // An atlas slice knows its own size from the build; only a whole
-        // picture asks the host.
+        // An atlas slice knows its own size from the build, and a window
+        // is the part shown, as a slice is; only a whole picture asks the
+        // host.
         key.and_then(|k| match self.page.atlas_slice(k) {
             Some(slice) => Some(slice.natural_size()),
-            None => self.text.image_size(k),
+            None => match self.res.window(self.page, id) {
+                Some([_, _, width, height]) => Some((width, height)),
+                None => self.text.image_size(k),
+            },
         })
     }
 
@@ -3147,7 +3153,7 @@ mod tests {
 
     /// A page that sends the layout pass down each of its roads: every
     /// container kind, text that wraps and text that is cut, a ratio, a
-    /// revealed box, a seat, cells with spans.
+    /// revealed box, a seat, cells with spans, a picture's window.
     const EVERY_ROAD: &str = "View v {
  Column col spacing=4, border_thickness=1 {
   Label title text=\"Brushes and colors\", wrap=true, font_size=20
@@ -3159,6 +3165,7 @@ mod tests {
   Scroll scroll allow=vertical, bars=reserve, height=40 { Column body { Label s1 text=\"x\" } }
   List list height=60, bars=never { empty { Label none text=\"none\" }; repeat rows by $item.id { ListItem { Label r text=$item.title } } }
   Panel part reveal_y=0.5 { Rectangle shape aspect=2, width=30; Rectangle over overlay=true, width=fill, height=fill }
+  Image pic source=\"res://p.png\", size=hug, window=[0, 0, 8, 4]
   Layers free { seat spot; Check c text=\"c\"; Toggle t; Slider s; Input i; Rectangle hid visibility=gone }
  }
 }
@@ -3182,7 +3189,7 @@ mod tests {
         });
         let unwatched: Vec<PropKey> = read.iter().copied().filter(|k| !layout_reads(*k)).collect();
         assert!(unwatched.is_empty(), "the layout pass reads {unwatched:?}, which `layout_reads` does not name");
-        for key in [PropKey::Cells, PropKey::Cols, PropKey::Span, PropKey::FullRow, PropKey::ColSpan, PropKey::RowSpan, PropKey::RowHeight, PropKey::Spacing, PropKey::Wrap, PropKey::ClipText, PropKey::Text, PropKey::FontSize, PropKey::Font, PropKey::Aspect, PropKey::RevealX, PropKey::RevealY, PropKey::Overlay, PropKey::Orientation, PropKey::Bars, PropKey::Allow, PropKey::BorderThickness, PropKey::Visibility] {
+        for key in [PropKey::Cells, PropKey::Cols, PropKey::Span, PropKey::FullRow, PropKey::ColSpan, PropKey::RowSpan, PropKey::RowHeight, PropKey::Spacing, PropKey::Wrap, PropKey::ClipText, PropKey::Text, PropKey::FontSize, PropKey::Font, PropKey::Aspect, PropKey::RevealX, PropKey::RevealY, PropKey::Overlay, PropKey::Orientation, PropKey::Bars, PropKey::Allow, PropKey::BorderThickness, PropKey::Visibility, PropKey::Window] {
             assert!(read.contains(&key), "the page must send the layout down the road that reads {key:?}");
         }
         // The keys the layout file itself names, for the roads the page

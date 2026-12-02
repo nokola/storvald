@@ -2393,6 +2393,15 @@ Surface shows nothing, and the page and the renderer let go of it. A
 Surface holds its picture until then, or until its page is freed, so a
 page with a big photo calls it when it starts to leave.
 
+Many small pictures can share one texture: a page draws ten thumbnails
+into one texture in one pass, and hands each Surface its own rectangle
+(`host.ui.set_picture_texture(NAMES.thumb, texture.slice([0, 64, 80, 45]))`,
+left, top, width and height in the texture's pixels). The rectangle is
+the Surface's `window=`, so `aspect=natural` takes its shape. A smoothed
+picture drawn bigger, or between two pixels, reads one pixel past its
+rectangle: leave a gap between rectangles, or repeat each rectangle's
+edge pixels into it.
+
 An `Image` names a picture file and nothing else: `source="preview://brush"`
 on an Image is an error (G2023) that names the Surface to write.
 

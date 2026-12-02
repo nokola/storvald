@@ -114,6 +114,10 @@ pub use gogo_ui as gogo;
 /// to say what its texels hold.
 #[cfg(feature = "gpu")]
 pub use gogo_wgpu::Tex_Image_Straight_Srgb_4xU8_RGBA;
+/// One rectangle of such a texture (`Tex_Image_Straight_Srgb_4xU8_RGBA::slice`),
+/// for `PageUi::set_picture_texture` too.
+#[cfg(feature = "gpu")]
+pub use gogo_wgpu::Tex_ImageSlice_Straight_Srgb_4xU8_RGBA;
 /// Texture `PageUi::draw_to_texture` returns: nodes drawn over nothing,
 /// wrapped to say that its colors are multiplied by alpha.
 #[cfg(feature = "gpu")]

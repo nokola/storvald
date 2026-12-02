@@ -1996,6 +1996,84 @@ mod tests {
         assert_eq!((shaped.w, shaped.h), (36.0, 12.0), "a 36 x 12 texture, in the frame drawn with it");
     }
 
+    /// Surface handed one rectangle of a texture shows that rectangle:
+    /// the draw shows the texture through it, and `aspect=natural` takes
+    /// its shape. A whole texture after it takes the rectangle back.
+    ///
+    /// Needed for many small pictures a page draws into one texture in
+    /// one pass (thumbnails), each shown by a Surface of its own.
+    ///
+    /// Ignored unless asked for: needs a GPU adapter.
+    #[test]
+    #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+    fn a_surface_shows_a_slice_of_a_texture() {
+        use turbodot::wgpu;
+        let mut program: Program<AppState> = started(AppState::default());
+        let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
+        let mut renderer: gogo_wgpu::UiRenderer = gogo_wgpu::UiRenderer::new(&gpu.device, wgpu::TextureFormat::Rgba8Unorm, None);
+        open_settings(&mut program, 1.0);
+        let size: wgpu::Extent3d = wgpu::Extent3d { width: 36, height: 12, depth_or_array_layers: 1 };
+        let texture: wgpu::Texture = gpu.device.create_texture(&wgpu::TextureDescriptor { label: Some("sheet"), size, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba8Unorm, usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, view_formats: &[] });
+        let whole: turbodot::Tex_Image_Straight_Srgb_4xU8_RGBA = turbodot::Tex_Image_Straight_Srgb_4xU8_RGBA::new(&texture);
+        // The window the Surface's picture is drawn through, if it draws one.
+        let drawn_window = |program: &Program<AppState>| -> Option<Option<[f32; 4]>> {
+            let rect: Rect = program.ui().rect(SETTINGS.made_shaped);
+            program.ui().draws.iter().find_map(|draw| match draw {
+                turbodot::gogo::Draw::Image { rect: drawn, window, .. } if *drawn == rect => Some(*window),
+                _ => None,
+            })
+        };
+
+        program.ui_mut().set_picture_texture(SETTINGS.made_shaped, whole.slice([30, 0, 6, 12]));
+        program.gpu_draw(&mut renderer, &gpu);
+        let shaped: Rect = program.ui().rect(SETTINGS.made_shaped);
+        assert_eq!((shaped.w, shaped.h), (6.0, 12.0), "the slice's 6 x 12, not the texture's 36 x 12");
+        assert_eq!(drawn_window(&program), Some(Some([30.0, 0.0, 6.0, 12.0])));
+        let values_after_first: usize = program.ui().page.values.len();
+
+        program.ui_mut().set_picture_texture(SETTINGS.made_shaped, whole.slice([0, 0, 12, 12]));
+        program.gpu_draw(&mut renderer, &gpu);
+        let shaped: Rect = program.ui().rect(SETTINGS.made_shaped);
+        assert_eq!((shaped.w, shaped.h), (12.0, 12.0), "another slice of the same texture");
+        assert_eq!(drawn_window(&program), Some(Some([0.0, 0.0, 12.0, 12.0])));
+
+        program.ui_mut().set_picture_texture(SETTINGS.made_shaped, whole);
+        program.gpu_draw(&mut renderer, &gpu);
+        let shaped: Rect = program.ui().rect(SETTINGS.made_shaped);
+        assert_eq!((shaped.w, shaped.h), (36.0, 12.0), "the whole texture again");
+        assert_eq!(drawn_window(&program), Some(None), "no window left behind");
+
+        program.ui_mut().set_picture_texture(SETTINGS.made_shaped, whole.slice([30, 0, 6, 12]));
+        program.gpu_draw(&mut renderer, &gpu);
+        assert_eq!(drawn_window(&program), Some(Some([30.0, 0.0, 6.0, 12.0])));
+        assert_eq!(program.ui().page.values.len(), values_after_first, "later slices reuse the Surface's numbers");
+
+        // A slice taken off takes its rectangle along: pixels set after
+        // show whole.
+        program.ui_mut().clear_picture(SETTINGS.made_shaped);
+        program.ui_mut().set_picture(SETTINGS.made_shaped, 4, 12, vec![0xFF; 4 * 12 * 4]);
+        frame(&mut program, 0.016);
+        program.gpu_draw(&mut renderer, &gpu);
+        let shaped: Rect = program.ui().rect(SETTINGS.made_shaped);
+        assert_eq!((shaped.w, shaped.h), (4.0, 12.0), "the 4 x 12 pixels' shape");
+        assert_eq!(drawn_window(&program), Some(None), "no window left behind");
+    }
+
+    /// A slice outside its texture is a mistake in the page's code, and
+    /// says which rectangle and which texture.
+    ///
+    /// Ignored unless asked for: needs a GPU adapter.
+    #[test]
+    #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+    #[should_panic(expected = "slice: [30, 0, 7, 12] is not a rectangle inside the texture's 36 x 12 pixels")]
+    fn a_slice_past_its_texture_panics() {
+        use turbodot::wgpu;
+        let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
+        let size: wgpu::Extent3d = wgpu::Extent3d { width: 36, height: 12, depth_or_array_layers: 1 };
+        let texture: wgpu::Texture = gpu.device.create_texture(&wgpu::TextureDescriptor { label: Some("sheet"), size, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba8Unorm, usage: wgpu::TextureUsages::TEXTURE_BINDING, view_formats: &[] });
+        let _ = turbodot::Tex_Image_Straight_Srgb_4xU8_RGBA::new(&texture).slice([30, 0, 7, 12]);
+    }
+
     /// Texture and pixels taken off their Surfaces leave the renderer at
     /// the next GPU frame, and the texture is freed once the page's code
     /// holds it no more; a texture set after shows again. A page freed

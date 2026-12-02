@@ -4,7 +4,9 @@ it. `draw=` is required, and there is no default:
 
 - `draw=picture` — the code hands over one picture
   (`Runtime::set_picture`). The Surface draws it as an Image draws a
-  file: `fit=`, `window=` and `sampling=` mean the same.
+  file: `fit=`, `window=` and `sampling=` mean the same. A TurboDot page
+  can hand one rectangle of a texture (`texture.slice(...)`), which is
+  then the Surface's `window=`.
 - `draw=commands` — the code writes gogo draw commands (rectangles,
   circles, arcs, text) in the Surface's own space, where (0, 0) is its
   top left corner. gogo keeps them and asks again only when the Surface's

@@ -1823,7 +1823,8 @@ The rules, per axis:
   decodes once for every slice.
 - `window=[left, top, width, height]` shows only that
   rectangle of the picture, in its pixels; the fit maps the rectangle,
-  not the whole picture. For pieces the file names more than once,
+  not the whole picture, and `aspect=natural` and `hug` take the
+  rectangle's shape and size. For pieces the file names more than once,
   prefer an atlas — `window=` on an Image showing a slice is an error
   (G2018). `sampling=pixel` draws the picture unsmoothed (hard pixels
   when scaled up); the default is `smooth`.
@@ -2028,7 +2029,10 @@ View main {
   a plate under it is a `Rectangle` before it in the `Layers`.
 - **`draw=picture`** shows the picture the code handed over, as an `Image`
   shows a file: `fit=` (default `contain`), `window=` and `sampling=`
-  mean the same. Until the code hands one over it shows nothing.
+  mean the same. Until the code hands one over it shows nothing. A
+  TurboDot page can hand one rectangle of a texture
+  (`texture.slice([left, top, width, height])`): that is the Surface's
+  `window=`, written over the file's.
 - **`draw=commands`** shows draw commands the code writes in the
   Surface's own space: (0, 0) is its top left corner, in epx. gogo keeps
   them and draws them every frame, moved to where the Surface is and

@@ -619,6 +619,10 @@ pub struct PageUi {
     /// Surface.
     #[cfg(feature = "gpu")]
     pub(crate) picture_textures: Vec<PictureTexture>,
+    /// The `window=` each Surface shown a slice of a texture got, one per
+    /// Surface that ever was (`PageUi::write_window`).
+    #[cfg(feature = "gpu")]
+    pub(crate) windows: Vec<WindowWrite>,
     /// Keys of pictures page's code took off their Surfaces
     /// (`clear_picture`) since the last GPU frame: pixels' keys first,
     /// textures' keys second. The next GPU frame takes them off the
@@ -669,6 +673,21 @@ pub(crate) struct PictureTexture {
     pub(crate) is_new: bool,
 }
 
+/// The `window=` a page wrote on one Surface for a slice of a texture
+/// (`PageUi::set_picture_texture`).
+#[cfg(feature = "gpu")]
+pub(crate) struct WindowWrite {
+    pub(crate) node: NodeId,
+    /// Where the node's two spans of four numbers start in the page's
+    /// value table.
+    pub(crate) first: u32,
+    /// The span the last write used, 0 or 1: the next write takes the
+    /// other, so the written value always differs from the one before.
+    pub(crate) span: u32,
+    /// The rectangle written, `None` once taken back.
+    pub(crate) window: Option<[u32; 4]>,
+}
+
 impl PageUi {
     pub fn new(page: Page) -> PageUi {
         let runtime: Runtime = Runtime::new(&page);
@@ -691,6 +710,8 @@ impl PageUi {
             code_pictures: Vec::new(),
             #[cfg(feature = "gpu")]
             picture_textures: Vec::new(),
+            #[cfg(feature = "gpu")]
+            windows: Vec::new(),
             #[cfg(feature = "gpu")]
             cleared_pictures: (Vec::new(), Vec::new()),
             #[cfg(feature = "gpu")]
