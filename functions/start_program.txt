@@ -1,4 +1,4 @@
-# `start_program` at commit 83c0f21b59f3109be0646a8227dc377e5e57e95b: instructions by function, 1063063 in all.
+# `start_program` at commit 7249fc2e72ec26a938628961e50c29a82328faa5: instructions by function, 1063035 in all.
 # A function's own code only: what it calls is counted at the called function.
 368627 __memcpy_avx_unaligned_erms
 32186 _int_malloc
@@ -100,7 +100,7 @@
 1558 <harfrust::hb::ot_shape_plan::ShapePlanKey>::matches
 1547 <read_fonts::table_ref::TableRef<read_fonts::tables::layout::CoverageFormat2Marker>>::range_records
 1506 <harfrust::hb::ot_shape::hb_ot_shape_planner_t>::compile
-1463 __memcmp_avx2_movbe
+1465 __memcmp_avx2_movbe
 1444 <read_fonts::table_ref::TableRef<read_fonts::tables::gsub::LigatureSubstFormat1Marker>>::ligature_sets
 1440 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 1403 <harfrust::hb::buffer::hb_buffer_t>::sync
@@ -146,12 +146,12 @@
 697 <read_fonts::table_ref::TableRef<read_fonts::tables::layout::ClassDefFormat2Marker>>::class_range_records
 690 <fontdb::Database>::face
 680 <read_fonts::table_ref::TableRef<read_fonts::tables::gpos::PairPosFormat2Marker>>::coverage
-659 <gogo_ui::layout::Lay>::content_min'2
+654 <gogo_ui::layout::Lay>::content_min'2
 644 core::ptr::drop_glue::<cosmic_text::shape::ShapeLine>
-640 gogo_ui::font_style::split_style
 631 <gogo_ui::layout::Lay>::place_children'2
 628 gogo_text::cache_key
 621 <std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<core::option::Option<alloc::boxed::Box<harfrust::hb::ot::lookup::LookupInfo>>>>::initialize<<std::sync::once_lock::OnceLock<core::option::Option<alloc::boxed::Box<harfrust::hb::ot::lookup::LookupInfo>>>>::get_or_init<<harfrust::hb::ot::lookup::cache::LookupCache>::get<read_fonts::table_ref::TableRef<read_fonts::tables::gsub::GsubMarker>>::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}
+620 gogo_ui::font_style::split_style
 608 <cosmic_text::buffer_line::BufferLine>::layout
 608 <harfrust::hb::buffer::hb_buffer_t>::clear
 607 _int_free_chunk
@@ -165,8 +165,8 @@
 552 <gogo_text::TextEngine>::buffer_wrapped
 552 gogo_ui::runtime::ladder_node
 544 harfrust::hb::ot_layout_gpos_table::GPOS::position_finish_offsets
-541 <gogo_ui::layout::Lay>::content_min
 540 <alloc::collections::btree::map::IntoIter<rangemap::range_wrapper::RangeStartWrapper<usize>, cosmic_text::attrs::AttrsOwned>>::dying_next
+538 <gogo_ui::layout::Lay>::content_min
 533 <core::iter::adapters::map::Map<alloc::vec::drain::Drain<cosmic_text::shape::VisualLine>, <cosmic_text::shape::ShapeLine>::layout_to_buffer::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<cosmic_text::shape::VisualLine, <alloc::vec::Vec<cosmic_text::shape::VisualLine>>::extend_trusted<core::iter::adapters::map::Map<alloc::vec::drain::Drain<cosmic_text::shape::VisualLine>, <cosmic_text::shape::ShapeLine>::layout_to_buffer::{closure#0}>>::{closure#0}>::{closure#0}>
 532 <read_fonts::table_ref::TableRef<read_fonts::tables::gsub::GsubMarker>>::lookup_list
 520 <read_fonts::table_ref::TableRef<read_fonts::tables::gsub::LigatureSubstFormat1Marker>>::coverage
@@ -256,7 +256,7 @@
 190 <harfrust::hb::ot_shape::hb_ot_shape_planner_t>::new
 189 <read_fonts::table_ref::TableRef<read_fonts::tables::layout::ChainedSequenceContextFormat3Marker>>::input_coverages
 189 gogo_ui::layout::star_split
-188 <gogo_ui::draw::DrawCache>::remember
+186 <gogo_ui::draw::DrawCache>::remember
 185 alloc_perturb
 180 <std::sync::once_lock::OnceLock<core::option::Option<alloc::boxed::Box<harfrust::hb::ot::lookup::LookupInfo>>>>::initialize::<<std::sync::once_lock::OnceLock<core::option::Option<alloc::boxed::Box<harfrust::hb::ot::lookup::LookupInfo>>>>::get_or_init<<harfrust::hb::ot::lookup::cache::LookupCache>::get<read_fonts::table_ref::TableRef<read_fonts::tables::gsub::GsubMarker>>::{closure#0}>::{closure#0}, !>
 178 <read_fonts::tables::cmap::CmapSubtable as read_fonts::read::FontRead>::read

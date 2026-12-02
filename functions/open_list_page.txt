@@ -1,4 +1,4 @@
-# `open_list_page` at commit 83c0f21b59f3109be0646a8227dc377e5e57e95b: instructions by function, 1823207 in all.
+# `open_list_page` at commit 7249fc2e72ec26a938628961e50c29a82328faa5: instructions by function, 1824350 in all.
 # A function's own code only: what it calls is counted at the called function.
 246285 _int_malloc
 159222 <gogo_ui::runtime::Watchers>::extend
@@ -7,7 +7,7 @@
 106320 <gogo_ui::runtime::Runtime>::set_items_by_id::{closure#1}
 83250 <gogo_ui::runtime::Runtime>::grow_pool
 74074 <gogo_ui::page::Page>::clone_subtree
-70598 __memcmp_avx2_movbe
+71735 __memcmp_avx2_movbe
 62206 _int_free_merge_chunk
 49433 malloc
 43171 __libc_malloc2
@@ -20,7 +20,7 @@
 27623 <core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<bool, <alloc::vec::Vec<bool>>::extend_trusted<core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>::{closure#0}>::{closure#0}>
 27087 <gogo_ui::runtime::Runtime>::set_items_by_id
 27000 <alloc::string::String as core::fmt::Write>::write_str
-24877 <[u32]>::sort_unstable_by::<<gogo_ui::runtime::Runtime>::set_items_by_id::{closure#4}>::{closure#0}
+24889 <[u32]>::sort_unstable_by::<<gogo_ui::runtime::Runtime>::set_items_by_id::{closure#4}>::{closure#0}
 23100 <alloc::string::String as core::clone::Clone>::clone
 18658 <alloc::raw_vec::RawVecInner>::finish_grow
 18144 _int_free_maybe_trim
@@ -107,9 +107,9 @@
 133 <gogo_ui::input::Input>::grant
 133 <gogo_ui::runtime::Runtime>::pool_of
 131 core::slice::sort::unstable::ipnsort::<u32, <[u32]>::sort_unstable_by<<gogo_ui::runtime::Runtime>::set_items_by_id::{closure#4}>::{closure#0}>
-129 core::slice::sort::shared::pivot::median3_rec::<u32, <[u32]>::sort_unstable_by<<gogo_ui::runtime::Runtime>::set_items_by_id::{closure#4}>::{closure#0}>'2
 125 <alloc::raw_vec::RawVec<u8>>::grow_one
 125 <turbodot::program::Program<storvald_perf::AppState>>::pointer
+123 core::slice::sort::shared::pivot::median3_rec::<u32, <[u32]>::sort_unstable_by<<gogo_ui::runtime::Runtime>::set_items_by_id::{closure#4}>::{closure#0}>'2
 120 <alloc::raw_vec::RawVec<gogo_ui::page::Node>>::grow_one
 118 <gogo_ui::anim::Easing>::parse
 117 <turbodot::pages::PageUi>::new
