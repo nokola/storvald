@@ -4908,7 +4908,7 @@ impl Resolved {
     /// and `hug` its shape.
     ///
     /// Returns `None` for the whole picture.
-    pub fn window(&self, page: &Page, node: impl NodeName) -> Option<[f32; 4]> {
+    pub(crate) fn window(&self, page: &Page, node: impl NodeName) -> Option<[f32; 4]> {
         let v: Value = self.prop(page, node, PropKey::Window)?;
         // Four numbers into a fixed array: the draw reads this for every
         // shown Image every frame, so no heap list.
