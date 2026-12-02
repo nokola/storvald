@@ -1861,6 +1861,13 @@ impl<A: 'static> Program<A> {
                 // Written at every new texture: the Surface may have
                 // shown pixels in between (`set_picture`).
                 page_ui.runtime.set_prop(node, PropKey::Source, Value::VImage(key));
+                // The texture's size, for a Surface that takes its
+                // picture's shape (`aspect=natural`): laid out again
+                // below, in this frame.
+                let (width, height): (u32, u32) = (page_ui.picture_textures[k].texture.width(), page_ui.picture_textures[k].texture.height());
+                if self.assets.images.set_size(key, width, height) {
+                    page_ui.runtime.dirty = true;
+                }
                 let external: gogo_wgpu::ExternalImage = renderer.external_image(key);
                 renderer.set_external_image(&gpu.device, external, gogo_wgpu::Tex_Image_Straight_Srgb_4xU8_RGBA::new(&page_ui.picture_textures[k].texture));
             }

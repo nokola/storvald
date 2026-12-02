@@ -1179,8 +1179,9 @@ Layers screen {
   changes nothing (with `halign=center` it is refused, G1011).
 - **`aspect=`** (D133): the shape of the node's OWN rectangle (the space
   layout gives the node itself, not its parent) as a ratio — a number
-  (width/height: `aspect=1` square, `aspect=1.78` 16:9) or `natural` (an
-  `Image` bitmap's own). The axis you spelled drives, the axis you didn't
+  (width/height: `aspect=1` square, `aspect=1.78` 16:9) or `natural` (the
+  shape of the picture an `Image` or a `Surface draw=picture` shows). The
+  axis you spelled drives, the axis you didn't
   is derived; both `fill` + aspect = the largest ratio rectangle that fits
   the space the parent offers, centered (WPF Uniform). Both spelled is an
   error; `hug`/`max_*=` don't combine (v1). Numbers solve under free
@@ -2016,7 +2017,11 @@ View main {
 
 - **No size of its own.** gogo does not know what the code draws, so the
   Surface's line writes its size, or `fill`. With no size word it is 0 by
-  0 in a parent that asks its children for their size.
+  0 in a parent that asks its children for their size. A `draw=picture`
+  Surface can take the shape of the picture the code hands it, as an
+  `Image` takes its file's: `height=fill, aspect=natural` in a Row is as
+  wide as the picture's shape makes it. Until the code hands one over it
+  has no shape, and the side that follows is 0.
 - **No child, no plate.** What goes over a Surface is a node after it in
   the same `Layers` (the toolbar above); a child in its block is an error
   (G7014). gogo draws nothing of a Surface, so it takes no `background=`:

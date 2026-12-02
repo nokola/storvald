@@ -6931,17 +6931,20 @@ impl<'a> Compiler<'a> {
         if let Some(av) = tmp.props.iter().rev().find(|pr| pr.key == PropKey::Aspect).map(|pr| pr.value) {
             let pl = tmp.node.placement;
             let natural = matches!(av, Value::VIdent(w) if self.page.str(w) == "natural");
+            // A picture has a shape: an Image's file, or the one code
+            // hands a `Surface draw=picture`.
+            let is_picture_surface: bool = kind == Kind::Surface && tmp.props.iter().rev().find(|pr| pr.key == PropKey::Draw).is_some_and(|pr| matches!(pr.value, Value::VIdent(word) if self.page.str(word) == "picture"));
             match av {
                 Value::VNum(x) if x <= 0.0 => {
                     self.error("G1017", n.line, "`aspect=` wants a positive ratio (width/height)");
                 }
                 Value::VNum(_) | Value::VRef { .. } => {}
-                Value::VIdent(_) if natural && kind == Kind::Image => {}
+                Value::VIdent(_) if natural && (kind == Kind::Image || is_picture_surface) => {}
                 Value::VIdent(_) if natural => {
-                    self.error("G1017", n.line, "`aspect=natural` reads a bitmap's own ratio — only an Image has one");
+                    self.error("G1017", n.line, "`aspect=natural` follows the shape of a picture — only an Image or a `Surface draw=picture` shows one");
                 }
                 _ => {
-                    self.error("G1017", n.line, "`aspect=` wants a positive ratio (width/height) or, on an Image, `natural`");
+                    self.error("G1017", n.line, "`aspect=` wants a positive ratio (width/height) or, on an Image or a `Surface draw=picture`, `natural`");
                 }
             }
             if !natural && !matches!(av, Value::VRef { .. }) {

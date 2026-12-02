@@ -660,15 +660,15 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
     - **`aspect=` — the ratio relation** (D133): the shape of the node's
       OWN rectangle — the space layout gives the node itself, not the
       Panel/Column holding it — as one number, width/height (`aspect=1`
-      square, `aspect=1.78` 16:9), or `natural` — an `Image` bitmap's own
-      ratio. One rule: **the axis you spelled drives, the axis you didn't
+      square, `aspect=1.78` 16:9), or `natural` — the shape of the
+      picture an `Image` or a `Surface draw=picture` shows. One rule: **the axis you spelled drives, the axis you didn't
       is derived** (`width=fill, aspect=1.78` — height follows the live
       width). Both axes `fill` + aspect = the largest ratio rectangle
       that fits the space the parent offers, centered (WPF Uniform — the
       color-wheel shape). Both axes spelled is an error; `hug` and
       `max_*=` don't combine with it (v1). Numbers solve under free
-      parents; `natural` follows the picture — the Image's MINIMUM
-      follows the bitmap from the driving axis (the WPF UniformToFill
+      parents; `natural` follows the picture — the Image's (or picture
+      Surface's) MINIMUM follows the bitmap from the driving axis (the WPF UniformToFill
       measure), under any parent, lazy pictures included.
       Nothing spelled: width drives. An `Image` with no size word and
       no `aspect=` fills what its parent gives it and fits the picture

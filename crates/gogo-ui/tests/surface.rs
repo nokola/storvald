@@ -171,6 +171,50 @@ fn a_surface_does_not_take_its_picture_s_size() {
     assert_eq!((fx.rect("made").w, fx.rect("made").h), (0.0, 0.0), "the Surface has no size of its own");
 }
 
+/// `aspect=natural` goes on a `draw=picture` Surface: a picture code
+/// hands over has a shape. A Surface the code draws another way has
+/// none, and an error says where the word goes.
+#[test]
+fn aspect_natural_goes_on_a_picture_surface() {
+    assert!(codes("View v { Layers l width=fill, height=fill {\n Surface s draw=picture, width=40, aspect=natural\n} }").is_empty());
+    for draw in ["commands", "gpu"] {
+        let src: String = format!("View v {{ Layers l width=fill, height=fill {{\n Surface s draw={draw}, width=40, aspect=natural\n}} }}");
+        assert_eq!(codes(&src), ["G1017"], "{src}");
+        let said: String = message(&src, "G1017");
+        assert!(said.contains("an Image or a `Surface draw=picture`"), "{said}");
+    }
+    let said: String = message("View v { Layers l width=fill, height=fill {\n Rectangle r width=40, aspect=natural\n} }", "G1017");
+    assert!(said.contains("an Image or a `Surface draw=picture`"), "{said}");
+}
+
+/// A `draw=picture` Surface with `aspect=natural` takes the shape of the
+/// picture code handed it, as an Image takes its file's: the side its
+/// words give drives, the other side follows the picture. Before code
+/// hands a picture over, the side that follows is 0.
+#[test]
+fn a_picture_surface_with_aspect_natural_takes_its_picture_s_shape() {
+    // In a Row the height fills it and the width follows (the effect
+    // page's mask tiles); in a Column the width it offers drives.
+    let src = "View v { Column c width=300, height=fill {\n Row r width=fill, height=50 {\n  Surface tile draw=picture, height=fill, aspect=natural, halign=left\n  Image file source=\"\", height=fill, aspect=natural, halign=left\n }\n Surface wide draw=picture, aspect=natural\n} }";
+    let mut fx = Fx::new(src);
+    let (tile, wide): (PictureSurface, PictureSurface) = (PictureSurface::find(&fx.page, "tile").unwrap(), PictureSurface::find(&fx.page, "wide").unwrap());
+    fx.rt.tick(&mut fx.page, 0.0);
+    fx.kept.frame_retained(&mut fx.rt, &fx.page, Rect::new(0.0, 0.0, 400.0, 800.0), &KnowsOnePicture, &mut fx.draws, None);
+    assert_eq!(fx.rect("tile").w, 0.0, "no picture yet: no shape to follow");
+    assert_eq!(fx.rect("wide").h, 0.0, "no picture yet: no shape to follow");
+
+    // The picture is 300 x 200.
+    fx.rt.set_picture(tile, ImageKey::new(7));
+    fx.rt.set_picture(wide, ImageKey::new(7));
+    let file: NodeId = fx.id("file");
+    fx.rt.set_prop(file, PropKey::Source, Value::VImage(ImageKey::new(7)));
+    fx.rt.tick(&mut fx.page, 0.0);
+    fx.kept.frame_retained(&mut fx.rt, &fx.page, Rect::new(0.0, 0.0, 400.0, 800.0), &KnowsOnePicture, &mut fx.draws, None);
+    assert_eq!((fx.rect("tile").w, fx.rect("tile").h), (75.0, 50.0));
+    assert_eq!((fx.rect("file").w, fx.rect("file").h), (75.0, 50.0), "the same as an Image with that picture");
+    assert_eq!((fx.rect("wide").w, fx.rect("wide").h), (300.0, 200.0));
+}
+
 // ---------------------------------------------------------------- draw=picture
 
 /// A `draw=picture` Surface shows the picture code handed it as an Image

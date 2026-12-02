@@ -1954,6 +1954,48 @@ mod tests {
         assert!(shows_a_picture(&program), "a picture set after shows again");
     }
 
+    /// Surface with `aspect=natural` takes the shape of the picture
+    /// page's code hands it: as tall as its file says, as wide as the
+    /// picture's shape makes it. A picture of another shape changes the
+    /// width in the frame after. No GPU needed.
+    ///
+    /// Needed for a picture whose shape only code knows: a thumbnail of
+    /// a user's photo.
+    #[test]
+    fn a_surface_takes_the_shape_of_a_picture_made_in_code() {
+        let mut program: Program<AppState> = started(AppState::default());
+        open_settings(&mut program, 1.0);
+        let shaped: Rect = program.ui().rect(SETTINGS.made_shaped);
+        assert_eq!((shaped.w, shaped.h), (24.0, 12.0), "a 24 x 12 picture in a Surface 12 tall");
+        program.ui_mut().set_picture(SETTINGS.made_shaped, 6, 12, vec![0xFF; 6 * 12 * 4]);
+        frame(&mut program, 0.016);
+        let shaped: Rect = program.ui().rect(SETTINGS.made_shaped);
+        assert_eq!((shaped.w, shaped.h), (6.0, 12.0), "a 6 x 12 picture");
+    }
+
+    /// Surface with `aspect=natural` takes the shape of a texture page's
+    /// code hands it, in the frame drawn with it.
+    ///
+    /// Needed for a picture page draws on the GPU whose shape only code
+    /// knows.
+    ///
+    /// Ignored unless asked for: needs a GPU adapter.
+    #[test]
+    #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+    fn a_surface_takes_the_shape_of_a_texture_made_in_code() {
+        use turbodot::wgpu;
+        let mut program: Program<AppState> = started(AppState::default());
+        let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
+        let mut renderer: gogo_wgpu::UiRenderer = gogo_wgpu::UiRenderer::new(&gpu.device, wgpu::TextureFormat::Rgba8Unorm, None);
+        open_settings(&mut program, 1.0);
+        let size: wgpu::Extent3d = wgpu::Extent3d { width: 36, height: 12, depth_or_array_layers: 1 };
+        let texture: wgpu::Texture = gpu.device.create_texture(&wgpu::TextureDescriptor { label: Some("shaped"), size, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba8Unorm, usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, view_formats: &[] });
+        program.ui_mut().set_picture_texture(SETTINGS.made_shaped, turbodot::Tex_Image_Straight_Srgb_4xU8_RGBA::new(&texture));
+        program.gpu_draw(&mut renderer, &gpu);
+        let shaped: Rect = program.ui().rect(SETTINGS.made_shaped);
+        assert_eq!((shaped.w, shaped.h), (36.0, 12.0), "a 36 x 12 texture, in the frame drawn with it");
+    }
+
     /// Texture and pixels taken off their Surfaces leave the renderer at
     /// the next GPU frame, and the texture is freed once the page's code
     /// holds it no more; a texture set after shows again. A page freed

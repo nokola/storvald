@@ -1113,6 +1113,10 @@ impl<'a> Lay<'a> {
             Kind::GridRow => (0.0, 0.0),
             Kind::Gap | Kind::Skip => (0.0, 0.0),
             Kind::Image => self.image_min(id, avail_w),
+            // A `Surface draw=picture` with `aspect=natural` takes the
+            // shape of the picture code handed it, as an Image takes its
+            // file's (the compiler allows the word there alone).
+            Kind::Surface if matches!(self.res.prop(self.page, id, PropKey::Aspect), Some(Value::VIdent(_))) => self.image_min(id, avail_w),
             Kind::AdBanner => self.ad_banner_min(id, inner_w),
             // A Surface has no size of its own: gogo does not know what
             // code draws, so the file's words size it.
@@ -1138,10 +1142,10 @@ impl<'a> Lay<'a> {
         }
     }
 
-    /// The size of the picture an Image shows, one picture pixel per
-    /// layout unit. `None` = no picture yet, or one the host has not
-    /// measured (a `loading=lazy` bitmap still decoding, a runtime key not
-    /// uploaded).
+    /// The size of the picture an Image or a `Surface draw=picture` shows,
+    /// one picture pixel per layout unit. `None` = no picture yet, or one
+    /// the host has not measured (a `loading=lazy` bitmap still decoding,
+    /// a runtime key not uploaded).
     fn picture_size(&self, id: NodeId) -> Option<(f32, f32)> {
         let key: Option<ImageKey> = match self.res.prop(self.page, id, PropKey::Source) {
             Some(Value::VImage(key)) if key != NO_IMAGE => Some(key),
@@ -1155,8 +1159,8 @@ impl<'a> Lay<'a> {
         })
     }
 
-    /// The ratio (width / height) of the picture an Image shows (`None`
-    /// as `picture_size`).
+    /// The ratio (width / height) of the picture an Image or a `Surface
+    /// draw=picture` shows (`None` as `picture_size`).
     fn picture_ratio(&self, id: NodeId) -> Option<f32> {
         self.picture_size(id).filter(|(_, h)| *h > 0.0).map(|(w, h)| w / h)
     }

@@ -883,7 +883,8 @@ ratio, and a stack/grid parent owns both axes (aspect needs a free
 parent — Layers, View, Panel). A floor on the side the ratio works out
 (`width=100, aspect=2, min_height=80`) is never read: put it on the side
 that drives the ratio. The ratio is positive width/height;
-`aspect=natural` reads a bitmap's own ratio and lives on Image only.
+`aspect=natural` follows the shape of a picture, so it goes on an Image
+or a `Surface draw=picture` only.
 
 ## G1018 — a List's cap rides its hug
 

@@ -40,8 +40,9 @@ impl PageUi {
     /// no GPU, so a page that calls it runs in a test.
     ///
     /// The Surface keeps the size its file gives it: the picture is
-    /// fitted into it by the Surface's `fit=`. Pixels reach the screen
-    /// at the next frame drawn on a GPU.
+    /// fitted into it by the Surface's `fit=`. A Surface whose file says
+    /// `aspect=natural` takes the picture's shape instead, from the next
+    /// frame. Pixels reach the screen at the next frame drawn on a GPU.
     ///
     /// Page takes `rgba` over, with no copy, and keeps it while it
     /// lives: a renderer made new gets the pixels again. Picture that
@@ -82,6 +83,9 @@ impl PageUi {
     /// or every frame: the same texture again costs one compare, and
     /// another texture (page draws into two in turn) takes its place.
     ///
+    /// A Surface whose file says `aspect=natural` takes the texture's
+    /// shape, in the frame drawn with it.
+    ///
     /// Page keeps a handle to the texture while it lives, so a renderer
     /// made new gets it again.
     #[cfg(feature = "gpu")]
@@ -101,8 +105,10 @@ impl PageUi {
     /// Takes the picture off `surface`, a `Surface draw=picture` of
     /// page's file: pixels (`set_picture`) or a texture
     /// (`set_picture_texture`). The Surface shows nothing from the next
-    /// frame on, and keeps the size its file gives it. A picture set
-    /// after shows as a first one does.
+    /// frame on, and keeps the size its file gives it (with
+    /// `aspect=natural` it has no shape to take: 0 on the side that
+    /// follows the picture). A picture set after shows as a first one
+    /// does.
     ///
     /// Needed for a picture that must not live as long as its page: a
     /// photo of tens of megabytes, let go of when the page starts to
