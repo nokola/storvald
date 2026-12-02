@@ -1,4 +1,4 @@
-# `first_frame_of_controls_page` at commit 5efb569f8801ed4e4dd2017ec69e83166e1ad2fd: instructions by function, 4948837 in all.
+# `first_frame_of_controls_page` at commit 83c0f21b59f3109be0646a8227dc377e5e57e95b: instructions by function, 4949080 in all.
 # A function's own code only: what it calls is counted at the called function.
 403474 <gogo_ui::page::Page>::kind_default::{closure#0}
 315542 <gogo_ui::page::Page>::prop_by_id
@@ -44,7 +44,7 @@
 26266 <hashbrown::map::HashMap<cosmic_text::attrs::FontMatchAttrs, alloc::sync::Arc<alloc::vec::Vec<cosmic_text::font::system::FontMatchKey>>, core::hash::BuildHasherDefault<rustc_hash::FxHasher>>>::rustc_entry
 25330 <cosmic_text::shape::ShapeLine>::layout_spans
 25026 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&u64>
-24401 <gogo_text::TextEngine>::measure
+24408 <gogo_text::TextEngine>::measure
 23822 <gogo_ui::runtime::Resolved>::inherited
 23175 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
 22908 <read_fonts::table_ref::TableRef<read_fonts::tables::gsub::LigatureSubstFormat1Marker> as harfrust::hb::ot_layout_gsubgpos::Apply>::apply_with_external_cache
@@ -61,7 +61,7 @@
 19468 gogo_text::cache_key
 19440 <harfrust::hb::buffer::GlyphInfo>::init_unicode_props
 18352 <gogo_text::TextEngine>::face
-17655 <gogo_ui::layout::Lay>::content_min'2
+17805 <gogo_ui::layout::Lay>::content_min'2
 17460 <harfrust::hb::face::hb_font_t>::shape_with_plan
 17112 <cosmic_text::buffer::Buffer>::set_text
 17100 <harfrust::hb::ot_layout_gsubgpos::skipping_iterator_t<for<'a> fn(&'a mut harfrust::hb::buffer::GlyphInfo, u16) -> bool>>::match_at
@@ -100,9 +100,9 @@
 9251 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
 9052 <cosmic_text::buffer_line::BufferLine>::shape
 8996 realloc
+8993 <gogo_ui::layout::Lay>::content_min
 8965 harfrust::hb::ot::gpos::apply_value
 8928 <core::iter::adapters::map::Map<alloc::vec::drain::Drain<cosmic_text::shape::VisualLine>, <cosmic_text::shape::ShapeLine>::layout_to_buffer::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<cosmic_text::shape::VisualLine, <alloc::vec::Vec<cosmic_text::shape::VisualLine>>::extend_trusted<core::iter::adapters::map::Map<alloc::vec::drain::Drain<cosmic_text::shape::VisualLine>, <cosmic_text::shape::ShapeLine>::layout_to_buffer::{closure#0}>>::{closure#0}>::{closure#0}>
-8914 <gogo_ui::layout::Lay>::content_min
 8908 <read_fonts::table_ref::TableRef<read_fonts::tables::gsub::LigatureMarker> as harfrust::hb::ot_layout_gsubgpos::Apply>::apply
 8560 gogo_ui::runtime::ladder_node
 8556 <gogo_text::TextEngine>::buffer_wrapped
@@ -136,7 +136,7 @@
 5075 <hashbrown::raw::RawTable<(u64, gogo_text::KeptMeasure)>>::reserve_rehash::<hashbrown::map::make_hasher<u64, gogo_text::KeptMeasure, std::hash::random::RandomState>::{closure#0}>
 5052 <core::iter::adapters::chain::Chain<core::iter::adapters::map::Map<core::str::iter::CharIndices, unicode_linebreak::linebreaks::{closure#0}>, core::iter::sources::once::Once<(usize, u8)>> as core::iter::traits::iterator::Iterator>::try_fold::<(), <core::iter::adapters::scan::Scan<_, _, _> as core::iter::traits::iterator::Iterator>::try_fold::scan<(usize, u8), (u8, bool), (usize, bool, bool), (), core::ops::control_flow::ControlFlow<(usize, unicode_linebreak::BreakOpportunity)>, unicode_linebreak::linebreaks::{closure#1}, core::iter::traits::iterator::Iterator::find_map::check<(usize, bool, bool), (usize, unicode_linebreak::BreakOpportunity), &mut unicode_linebreak::linebreaks::{closure#2}>::{closure#0}>::{closure#0}, core::ops::control_flow::ControlFlow<core::ops::control_flow::ControlFlow<(usize, unicode_linebreak::BreakOpportunity)>>>
 4978 <read_fonts::table_ref::TableRef<read_fonts::tables::gsub::LigatureMarker> as read_fonts::read::FontRead>::read
-4910 <hashbrown::map::HashMap<u64, gogo_text::KeptMeasure, std::hash::random::RandomState>>::insert
+4917 <hashbrown::map::HashMap<u64, gogo_text::KeptMeasure, std::hash::random::RandomState>>::insert
 4712 <alloc::vec::Vec<cosmic_text::shape::ShapeSpan> as core::ops::drop::Drop>::drop
 4620 __rustc::__rust_alloc
 4598 _int_free_maybe_trim
