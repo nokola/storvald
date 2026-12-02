@@ -1,6 +1,6 @@
-# `start_program` at commit 5efb569f8801ed4e4dd2017ec69e83166e1ad2fd: instructions by function, 1063055 in all.
+# `start_program` at commit 5efb569f8801ed4e4dd2017ec69e83166e1ad2fd: instructions by function, 1063139 in all.
 # A function's own code only: what it calls is counted at the called function.
-368627 __memcpy_avx_unaligned_erms
+368711 __memcpy_avx_unaligned_erms
 32186 _int_malloc
 25534 harfrust::hb::ot_shape::shape_internal
 22228 <cosmic_text::attrs::AttrsList>::get_span
