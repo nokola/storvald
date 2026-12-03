@@ -12,8 +12,8 @@
 //! written one whatever the frames.
 use gogo_ui::input::{EventKind, Input, Phase, Touch};
 use gogo_ui::layout::{FixedAdvance, Rect};
-use gogo_ui::page::Action;
-use gogo_ui::runtime::resolve_animated;
+use gogo_ui::page::{Action, NodeId};
+use gogo_ui::runtime::{DISABLED, resolve_animated};
 use gogo_ui::{KeptFrame, Page, Runtime, Severity, compile, has_errors};
 
 const VIEW: Rect = Rect { x: 0.0, y: 0.0, w: 400.0, h: 800.0 };
@@ -148,6 +148,26 @@ fn the_lift_stops_the_repeats() {
     fx.finger(Phase::Up);
     let (count, is_moving) = fx.frame(1.0);
     assert!(count == 0 && !is_moving, "no repeat after the lift, and no frame asked for: {count} {is_moving}");
+}
+
+/// The repeats stop when the Button turns disabled, gone or hidden under
+/// a finger held still (no samples come): an undo button that turns
+/// disabled at the history's start.
+#[test]
+fn a_button_turned_off_under_a_still_finger_stops_repeating() {
+    let src: String = button("autorepeat_after_sec=0.2, autorepeat_per_sec=10, on:autorepeat=Step");
+    for (way, turn_off) in [
+        ("disabled", (|fx: &mut Fx, step| fx.rt.set_state(step, DISABLED, true)) as fn(&mut Fx, NodeId)),
+        ("gone", |fx: &mut Fx, step| fx.rt.set_visible(&mut fx.page, step, false)),
+    ] {
+        let mut fx = Fx::new(&src);
+        let step: NodeId = fx.page.find("step").unwrap();
+        fx.finger(Phase::Down);
+        assert_eq!(fx.run(0.35, 1.0 / 60.0), 2, "{way}: due at 0.2 and 0.3 s");
+        turn_off(&mut fx, step);
+        let (count, is_moving) = fx.frame(1.0);
+        assert!(count == 0 && !is_moving, "{way}: no repeat once the Button is {way}, and no frame asked for: {count} {is_moving}");
+    }
 }
 
 /// The build refuses an autorepeat written in part, out of range, in a

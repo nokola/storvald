@@ -3404,13 +3404,19 @@ impl Input {
     /// Counts the repeats of the Buttons held down: one `autorepeat`
     /// event for each that fell due in the `dt` seconds just past (a
     /// frame that came late counts every repeat it missed). A Button
-    /// whose press ended (lift, cancel, disabled or hidden under the
-    /// finger) stops before it counts.
+    /// whose press ended (lift, cancel) stops before it counts, and so
+    /// does one that turned disabled, gone or hidden under the finger.
+    ///
+    /// The second check is needed because a still finger sends no
+    /// samples: the press itself ends only at the finger's next sample,
+    /// and an undo button that turns disabled at the history's start
+    /// would repeat on until then.
     ///
     /// Returns true while a Button repeats: the frames must keep coming.
-    fn tick_autorepeats(&mut self, page: &Page, rt: &mut Runtime, dt: f32) -> bool {
+    fn tick_autorepeats(&mut self, page: &Page, res: &Resolved, rt: &mut Runtime, dt: f32) -> bool {
         let presses: &Held<Press> = &self.presses;
-        self.autorepeats.retain(|a| presses.iter().any(|p| p.id == a.finger && p.node == a.node && p.release_owed));
+        let is_dead = |n: NodeId| rt.disabled(page, n) || res.gone(page, n) || res.hidden(page, n);
+        self.autorepeats.retain(|a| !is_dead(a.node) && presses.iter().any(|p| p.id == a.finger && p.node == a.node && p.release_owed));
         for i in 0..self.autorepeats.len() {
             let mut a: Autorepeat = self.autorepeats[i];
             a.due_in_sec -= dt;
@@ -3430,8 +3436,8 @@ impl Input {
     /// something still moves. A scroll offset code moved since the last
     /// write is adopted: the glide stands down rather than fight it.
     pub fn tick(&mut self, page: &Page, rt: &mut Runtime, f: Frame<'_>, dt: f32) -> bool {
-        let is_repeating: bool = !self.autorepeats.is_empty() && self.tick_autorepeats(page, rt, dt);
         let (res, rects): (&Resolved, &[Rect]) = (f.look(), f.rects());
+        let is_repeating: bool = !self.autorepeats.is_empty() && self.tick_autorepeats(page, res, rt, dt);
         // The long-press door — a FINGER only (the mouse has drag-select
         // and Ctrl): a field press held still for LONG_PRESS_S selects
         // the word it landed on and raises the edit bar.
