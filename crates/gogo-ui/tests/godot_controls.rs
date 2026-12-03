@@ -132,6 +132,7 @@ fn trace(events: &[Event]) -> Vec<String> {
         .map(|e| match e.kind {
             EventKind::Press => "press".to_string(),
             EventKind::Release => "release".to_string(),
+            EventKind::Autorepeat => "autorepeat".to_string(),
             EventKind::Activate => "activate".to_string(),
             EventKind::Change(Value::VNum(v)) => format!("change:{v}"),
             EventKind::Change(Value::VBool(b)) => format!("change:{b}"),

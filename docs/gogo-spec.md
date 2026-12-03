@@ -492,7 +492,7 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
   beats the entry); the entry's style seats base-most.
 - **`uses "path.gogo"`** — import (relative to the current file).
 - **`on:<event>=HandlerName`** — wiring property. The events are a closed
-  set of bare stems (D181): `activate`, `press`, `release`, `change`,
+  set of bare stems (D181): `activate`, `press`, `release`, `autorepeat`, `change`,
   `edit`, `show`, `hide`, `uncover`, `pointer`, `hover`, `wheel` (see Input
   vocabulary); any
   other word after `on:` is refused (G0049). Also takes `play(animName)`,
@@ -1309,6 +1309,7 @@ pair already conformed):
 | `change` | the committed value is now different — once per commit, genuine transitions only ("changed means CHANGED": re-pick repairs, never re-reports). Events come from input: a write from code reports nothing | the new value: Check/Toggle a bool, Slider a number, Input the text, `choice` the picked Radio's place (`Value::VPick`), which its handler carries as the choice's enum; for a List read the keys with `Runtime::selected_keys` |
 | `edit` | a live, UNCOMMITTED value moved — Slider per drag tick, Input per keystroke that changes the text; a Button, Check or Toggle has no edit | the live value |
 | `press` / `release` | the finger landed on a press surface, and that gesture ended — `release` fires exactly once however it ends (lift inside or out, cancel, a Scroll steal, a second finger giving it to a box with `on:pointer_multi=` around it, disable/hide under the finger). A Slider brackets its drag with the same pair: `press` on down, `release` on up or cancel, one each. `release` is a press's last event, after its `change` and `activate`. `activate` stays a press surface's completed tap; a Slider never fires it | — |
+| `autorepeat` | a Button held down that repeats while held (`autorepeat_after_sec=`, `autorepeat_per_sec=`; for a pace that speeds up, `autorepeat_speed_up_sec=`): one event for each repeat that fell due since the frame before. Each wait counts from the time the repeat before it was due, so a frame that comes late sends every repeat it missed, and the count a second is the written one at any frame rate. None comes after the press's `release`. Only a Button raises it (G0072); the words are read when the finger lands, so a `when` cannot change them (G2024) | — |
 | `show` / `hide` | visibility choreography (unchanged) | — |
 | `uncover` | the host says the page shows again after the page that covered it left (`Runtime::play_uncovers`); takes `play(anim)` | — |
 | `pointer` | a press on a box the program's code handles itself, every sample from landing to lift (the node needs `interactive=true`, G0073). The pointer stays with the box until it lifts, wherever it moves. One finger at a time: a second finger on the box does nothing | the sample: its phase, the place inside the box (epx), the place in the window (epx, `x_window` and `y_window`; device pixels, `window_px`), the move since the last sample, the finger's id, the tool (finger, mouse, pen, eraser), the buttons down, the pressure, a pen's lean, the time, the keys held |

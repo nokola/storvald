@@ -387,6 +387,14 @@ pub enum EventKind {
     /// a Scroll taking the gesture, the node disabling/hiding under the
     /// finger.
     Release,
+    /// One more repeat of a Button held down (`on:autorepeat=`), at the
+    /// pace its autorepeat words set, one event for each repeat that fell
+    /// due since the frame before. The press's `press` comes first; none
+    /// comes after its `release`.
+    ///
+    /// No finger makes it: `Input::tick` counts the repeats, and
+    /// `Input::take_autorepeats` hands them out.
+    Autorepeat,
     Activate,
     Change(Value),
     Edit(Value),
@@ -440,6 +448,7 @@ impl Event {
             EventKind::Change(_) => event_action(page, node, "change"),
             EventKind::Press => event_action(page, node, "press"),
             EventKind::Release => event_action(page, node, "release"),
+            EventKind::Autorepeat => event_action(page, node, "autorepeat"),
             EventKind::Activate => event_action(page, node, "activate"),
             EventKind::Edit(_) => event_action(page, node, "edit"),
             EventKind::Pointer(..) => event_action(page, node, "pointer").or_else(|| event_action(page, node, "pointer_multi")),
@@ -687,6 +696,51 @@ struct Press {
     started_on_descendant: bool,
 }
 
+/// A Button held down that repeats while held: when its next repeat is
+/// due, and the waits after it.
+///
+/// Every wait is counted from the time the repeat before it was due, not
+/// from the frame that sent it: the count a second is the one the file
+/// writes at any frame rate.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Autorepeat {
+    node: NodeId,
+    /// The finger whose press repeats.
+    finger: u64,
+    /// The node's `on:autorepeat=` action.
+    action: Action,
+    /// Seconds until the next repeat is due; at or under 0, it is due.
+    due_in_sec: f32,
+    /// The wait after the next repeat.
+    next_wait_sec: f32,
+    /// How much shorter each wait is than the one before, while the pace
+    /// speeds up.
+    shorter_by_sec: f32,
+    /// The shortest wait: the pace's top.
+    shortest_wait_sec: f32,
+}
+
+impl Autorepeat {
+    /// The repeat of a press on `node` by `finger`: the first after
+    /// `after_sec`, then `from_per_sec` repeats a second, the waits
+    /// shorter by the same step each time until `to_per_sec` a second,
+    /// over `speed_up_sec` seconds.
+    ///
+    /// The waits while speeding up are a whole number, the one nearest
+    /// to what fits in `speed_up_sec`: the speed-up ends within one wait
+    /// of the written time.
+    fn new(node: NodeId, finger: u64, action: Action, after_sec: f32, from_per_sec: f32, to_per_sec: f32, speed_up_sec: f32) -> Autorepeat {
+        let (first_wait_sec, shortest_wait_sec) = (1.0 / from_per_sec, 1.0 / to_per_sec);
+        let shorter_by_sec: f32 = if to_per_sec > from_per_sec && speed_up_sec > 0.0 {
+            let waits: f32 = (2.0 * speed_up_sec / (first_wait_sec + shortest_wait_sec)).round().max(1.0);
+            (first_wait_sec - shortest_wait_sec) / (waits - 1.0).max(1.0)
+        } else {
+            0.0
+        };
+        Autorepeat { node, finger, action, due_in_sec: after_sec, next_wait_sec: first_wait_sec, shorter_by_sec, shortest_wait_sec: shortest_wait_sec.min(first_wait_sec) }
+    }
+}
+
 /// A glide (and/or a spring back from the edge) on one Scroll.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Fling {
@@ -859,6 +913,11 @@ pub struct Input {
     presses: Held<Press>,
     /// One glide per Scroll that glides.
     flings: Held<Fling>,
+    /// One per Button held down that repeats while held.
+    autorepeats: Vec<Autorepeat>,
+    /// The `autorepeat` events counted by `tick`, until the host takes
+    /// them (`take_autorepeats`).
+    autorepeat_events: EventList,
     /// The keyboard focus owner — any reachable box (GP26); keystrokes
     /// edit it when it's an Input, and a tap off every reachable box is
     /// the focus-loss commit door (GPAR112).
@@ -1885,6 +1944,7 @@ impl Input {
         while let Some(p) = self.presses.take_any() {
             rt.set_state(p.node, HELD, false);
         }
+        self.autorepeats.clear();
         while self.flings.take_any().is_some() {}
         // Focus is forgotten WITHOUT a commit: the page left the screen,
         // reporting now would land on nobody.
@@ -2942,6 +3002,9 @@ impl Input {
                     if let Some(action) = event_action(page, node, "press") {
                         self.push_event(page, rt, &mut events, node, EventKind::Press, Some(action));
                     }
+                    if kind == Kind::Button {
+                        self.start_autorepeat(page, res, node, t.id);
+                    }
                 }
                 if kind == Kind::Toggle {
                     value_from = if rt.writes.iter().any(|(n, w)| *n == node && w.key == PropKey::Value) { value_of(rt, res, page, node) } else if rt.has(node, SELECTED) { 1.0 } else { 0.0 };
@@ -3316,10 +3379,58 @@ impl Input {
         events
     }
 
-    /// Advances a fling / edge spring by `dt` seconds; true while something
-    /// still moves. A scroll offset code moved since the last write is
-    /// adopted: the glide stands down rather than fight it.
+    /// A Button pressed by `finger` starts repeating, when its file says
+    /// so (`on:autorepeat=` with its words; the build refuses one without
+    /// the other).
+    fn start_autorepeat(&mut self, page: &Page, res: &Resolved, node: NodeId, finger: u64) {
+        let Some(action) = event_action(page, node, "autorepeat") else { return };
+        let (Some(after_sec), Some(per)) = (res.num(page, node, PropKey::AutorepeatAfterSec), res.prop(page, node, PropKey::AutorepeatPerSec)) else { return };
+        let (from_per_sec, to_per_sec): (f32, f32) = match (per, page.list(per)) {
+            (Value::VNum(n), _) => (n, n),
+            (_, [Value::VNum(from), Value::VNum(to)]) => (*from, *to),
+            _ => return,
+        };
+        let speed_up_sec: f32 = res.num(page, node, PropKey::AutorepeatSpeedUpSec).unwrap_or(0.0);
+        self.autorepeats.retain(|a| a.finger != finger);
+        self.autorepeats.push(Autorepeat::new(node, finger, action, after_sec, from_per_sec, to_per_sec, speed_up_sec));
+    }
+
+    /// The `autorepeat` events counted since the last call, oldest first:
+    /// the host hands them to the page's code as it hands a finger's.
+    pub fn take_autorepeats(&mut self) -> EventList {
+        std::mem::take(&mut self.autorepeat_events)
+    }
+
+    /// Counts the repeats of the Buttons held down: one `autorepeat`
+    /// event for each that fell due in the `dt` seconds just past (a
+    /// frame that came late counts every repeat it missed). A Button
+    /// whose press ended (lift, cancel, disabled or hidden under the
+    /// finger) stops before it counts.
+    ///
+    /// Returns true while a Button repeats: the frames must keep coming.
+    fn tick_autorepeats(&mut self, page: &Page, rt: &mut Runtime, dt: f32) -> bool {
+        let presses: &Held<Press> = &self.presses;
+        self.autorepeats.retain(|a| presses.iter().any(|p| p.id == a.finger && p.node == a.node && p.release_owed));
+        for i in 0..self.autorepeats.len() {
+            let mut a: Autorepeat = self.autorepeats[i];
+            a.due_in_sec -= dt;
+            while a.due_in_sec <= 0.0 {
+                rt.carry_out(page, a.node, a.action);
+                self.autorepeat_events.push(Event { node: a.node, kind: EventKind::Autorepeat, action: Some(a.action) });
+                a.due_in_sec += a.next_wait_sec;
+                a.next_wait_sec = (a.next_wait_sec - a.shorter_by_sec).max(a.shortest_wait_sec);
+            }
+            self.autorepeats[i] = a;
+        }
+        !self.autorepeats.is_empty()
+    }
+
+    /// Advances a fling / edge spring by `dt` seconds, and counts the
+    /// repeats of the Buttons held down (`tick_autorepeats`); true while
+    /// something still moves. A scroll offset code moved since the last
+    /// write is adopted: the glide stands down rather than fight it.
     pub fn tick(&mut self, page: &Page, rt: &mut Runtime, f: Frame<'_>, dt: f32) -> bool {
+        let is_repeating: bool = !self.autorepeats.is_empty() && self.tick_autorepeats(page, rt, dt);
         let (res, rects): (&Resolved, &[Rect]) = (f.look(), f.rects());
         // The long-press door — a FINGER only (the mouse has drag-select
         // and Ctrl): a field press held still for LONG_PRESS_S selects
@@ -3403,7 +3514,7 @@ impl Input {
                 self.flings.more.swap_remove(i);
             }
         }
-        is_moving
+        is_moving || is_repeating
     }
 
     /// Advances one glide by `dt` seconds.

@@ -1265,6 +1265,19 @@ impl PageStack {
     ///
     /// Returns `None` when no page from there on has one. Allocates
     /// nothing then.
+    /// The first page from slot `from` on with `autorepeat` events of
+    /// its Buttons held down, and those events (`Input::take_autorepeats`).
+    pub fn next_autorepeats(&mut self, from: usize) -> Option<(PageId, EventList)> {
+        for at in from..self.pages.len() {
+            let Some(page) = self.pages[at].as_mut() else { continue };
+            let events: EventList = page.input.take_autorepeats();
+            if !events.is_empty() {
+                return Some((PageId(at), events));
+            }
+        }
+        None
+    }
+
     pub fn next_settled_arrangements(&mut self, from: usize) -> Option<(PageId, EventList)> {
         for at in from..self.pages.len() {
             let Some(page) = self.pages[at].as_mut() else { continue };

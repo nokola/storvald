@@ -412,3 +412,36 @@ fn an_upload_lands_its_size_and_only_an_unmarked_releasable_picture_is_freed() {
     table.release_unmarked(&mut renderer, &gpu.device, &live, &mut freed);
     assert!(freed.is_empty(), "a freed picture is not freed twice");
 }
+
+/// A Button that repeats while held: after the frames of 0.35 s, the
+/// page's `autorepeat` events of the repeats due at 0.2 s and 0.3 s are
+/// there to take, named by their handler; after the lift, none comes.
+///
+/// Needed because the program hands a page these events from its frame,
+/// where no finger is: a page that holds them back would never be heard.
+#[test]
+fn a_held_button_repeats_through_the_page_stack() {
+    let assets: UiAssets = assets();
+    let mut stack: PageStack = PageStack::new();
+    let id: PageId = stack.add(PageUi::new(page("View held {\n    Button step text=\"+\", width=100, height=100, halign=left, valign=top, on:press=Step, autorepeat_after_sec=0.2, autorepeat_per_sec=10, on:autorepeat=Step\n}\n")));
+    stack.frame(0.0, SIZE, EPX, &platform(), &assets);
+    let (pressed, events) = stack.touch(Phase::Down, 50.0, 50.0, 1.0, 1, EPX, &assets).expect("the page takes the press");
+    assert!(pressed == id && events.iter().any(|event| event.kind == EventKind::Press), "{events:?}");
+    let mut heard: Vec<String> = Vec::new();
+    let mut repeats: usize = 0;
+    for _ in 0..21 {
+        assert!(stack.frame(1.0 / 60.0, SIZE, EPX, &platform(), &assets), "a held repeat asks for the next frame");
+        while let Some((at, events)) = stack.next_autorepeats(0) {
+            assert_eq!(at, id);
+            for event in &events {
+                assert_eq!(event.kind, EventKind::Autorepeat);
+                heard.push(stack.get(id).handler_name(event).expect("a handler").to_string());
+                repeats += 1;
+            }
+        }
+    }
+    assert!(repeats == 2 && heard.iter().all(|name| name == "Step"), "due at 0.2 s and 0.3 s, both to `Step`: {heard:?}");
+    let _ = stack.touch(Phase::Up, 50.0, 50.0, 1.4, 1, EPX, &assets);
+    stack.frame(1.0, SIZE, EPX, &platform(), &assets);
+    assert!(stack.next_autorepeats(0).is_none(), "no repeat after the lift");
+}

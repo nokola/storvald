@@ -1034,6 +1034,16 @@ pub enum PropKey {
     Release,
     TouchTarget,
     TapPulse,
+    /// `autorepeat_after_sec=` on a Button: seconds from the finger's
+    /// landing to the first `autorepeat` event.
+    AutorepeatAfterSec,
+    /// `autorepeat_per_sec=` on a Button: `autorepeat` events a second
+    /// after the first one. One number keeps the pace even; `[from, to]`
+    /// speeds it up from the first number to the second.
+    AutorepeatPerSec,
+    /// `autorepeat_speed_up_sec=` on a Button: seconds the pace of
+    /// `autorepeat_per_sec=[from, to]` takes to go from `from` to `to`.
+    AutorepeatSpeedUpSec,
     AccessibilityName,
     KeyboardTarget,
     Select,
@@ -1190,6 +1200,9 @@ pub const WORDS: &[(&str, PropKey)] = &[
     ("release", PropKey::Release),
     ("touch_target", PropKey::TouchTarget),
     ("tap_pulse", PropKey::TapPulse),
+    ("autorepeat_after_sec", PropKey::AutorepeatAfterSec),
+    ("autorepeat_per_sec", PropKey::AutorepeatPerSec),
+    ("autorepeat_speed_up_sec", PropKey::AutorepeatSpeedUpSec),
     ("accessibility_name", PropKey::AccessibilityName),
     ("keyboard_target", PropKey::KeyboardTarget),
     ("select", PropKey::Select),
@@ -1453,7 +1466,7 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         // `text_fit`/`text_flip`: a Label alone stretches a glyph over
         // its box (a Button's text stays text).
         Kind::Label => &[BOX, PLATE, PADDING, TEXT, &[PropKey::TextFit, PropKey::TextFlip]],
-        Kind::Button => &[BOX, PLATE, PADDING, TEXT, PRESS, &[PropKey::ToggleMode, PropKey::SelectedProp]],
+        Kind::Button => &[BOX, PLATE, PADDING, TEXT, PRESS, &[PropKey::ToggleMode, PropKey::SelectedProp, PropKey::AutorepeatAfterSec, PropKey::AutorepeatPerSec, PropKey::AutorepeatSpeedUpSec]],
         Kind::Image => &[BOX, PLATE, &[PropKey::Source, PropKey::Fit, PropKey::Loading, PropKey::Release, PropKey::Window, PropKey::Sampling]],
         // The three picture words are a `draw=picture` Surface's alone,
         // `clip_contents=` a `draw=commands` one's: the compiler refuses

@@ -70,6 +70,7 @@ fn kinds(events: &EventList) -> Vec<String> {
             EventKind::Activate => "activate".to_string(),
             EventKind::Press => "press".to_string(),
             EventKind::Release => "release".to_string(),
+            EventKind::Autorepeat => "autorepeat".to_string(),
             EventKind::Change(_) => "change".to_string(),
             EventKind::Edit(_) => "edit".to_string(),
             EventKind::Pointer(phase, _) => format!("pointer:{phase:?}"),

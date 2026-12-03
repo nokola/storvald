@@ -88,7 +88,7 @@ pub struct CompileOptions<'a> {
 /// a widget with a `keys` line claimed. `arrangement_settled` is a flip
 /// of an arrangement that has landed: on the root of a widget's body the
 /// widget's own, on the page's root the page's (G0087).
-const EVENTS: &[&str] = &["activate", "press", "release", "change", "edit", "show", "hide", "uncover", "pointer", "pointer_multi", "hover", "wheel", "key", "arrangement_settled"];
+const EVENTS: &[&str] = &["activate", "press", "release", "change", "edit", "show", "hide", "uncover", "pointer", "pointer_multi", "hover", "wheel", "key", "arrangement_settled", "autorepeat"];
 
 /// Is `word` an event of a node (`on:<word>=`)? Not a widget's signal:
 /// a signal never takes an event's name.
@@ -891,6 +891,7 @@ fn wrong_kind(key: PropKey, kind: Kind) -> String {
         PropKey::ToggleMode if is_press => format!("`toggle=` is a Button's word (a Button that stays down until the next tap) — a {name} keeps its state from tap to tap already"),
         PropKey::ToggleMode => format!("`toggle=` is a Button's word (a Button that stays down until the next tap) — a {name} takes no taps"),
         PropKey::SelectedProp | PropKey::TapPulse => format!("`{word}=` belongs to a press surface (Button, Check, Toggle, Radio, ListItem) — a {name} is not pressed"),
+        PropKey::AutorepeatAfterSec | PropKey::AutorepeatPerSec | PropKey::AutorepeatSpeedUpSec => format!("`{word}=` is a Button's word (a Button that repeats while held) — a {name} does not repeat"),
         PropKey::Select => format!("`select=` is a List word — a {name} selects nothing"),
         PropKey::Automatic => format!("`automatic=` is a slot word — a {name} is not a slot"),
         PropKey::DisabledOpacity => "`disabled_opacity=` is page-wide — write it in the top `theme { }` block".to_string(),
@@ -5530,6 +5531,12 @@ impl<'a> Compiler<'a> {
                 return None;
             }
         }
+        // A Button's autorepeat is read when the finger lands, once: a
+        // `when` response would change nothing of a repeat under way.
+        if self.in_when > 0 && matches!(key, PropKey::AutorepeatAfterSec | PropKey::AutorepeatPerSec | PropKey::AutorepeatSpeedUpSec) {
+            self.error("G2024", p.line, format!("`{}=` is read when the finger lands — a `when` response cannot change it; write it on the Button's line", p.key));
+            return None;
+        }
         // `color.a` is the LIVE half of a fill's alpha, as `stop_<n>_color`
         // is of a Gradient's stops. Needed because nothing reads it from a
         // line: the fill draws at the alpha of `color=`.
@@ -5541,9 +5548,9 @@ impl<'a> Compiler<'a> {
         // `stops=` and nothing else — no prop becomes list-accepting by
         // accident (the spec's Values table).
         if let AstValue::List(_) = p.value {
-            let takes_list = matches!(key, PropKey::Cols | PropKey::Areas | PropKey::Stops | PropKey::BorderDash | PropKey::Dash | PropKey::Window);
+            let takes_list = matches!(key, PropKey::Cols | PropKey::Areas | PropKey::Stops | PropKey::BorderDash | PropKey::Dash | PropKey::Window | PropKey::AutorepeatPerSec);
             if !takes_list {
-                self.error("G0040", p.line, format!("`{}=` doesn't take a list — only Grid's `cols=`/`areas=`, Gradient's `stops=`, `border_dash=`, an Arc's `dash=` and an Image's `window=` do", p.key));
+                self.error("G0040", p.line, format!("`{}=` doesn't take a list — only Grid's `cols=`/`areas=`, Gradient's `stops=`, `border_dash=`, an Arc's `dash=`, an Image's `window=` and a Button's `autorepeat_per_sec=` do", p.key));
                 return None;
             }
         }
@@ -6818,6 +6825,9 @@ impl<'a> Compiler<'a> {
                 }
             }
         }
+        if kind == Kind::Button {
+            self.check_autorepeat(&tmp, n.line);
+        }
         // An Image showing an atlas slice: the slice already IS a part of
         // its picture, and a 9-slice always fills its rectangle.
         if kind == Kind::Image {
@@ -7984,6 +7994,59 @@ impl<'a> Compiler<'a> {
     /// `pointer`, a passive box refuses `press`/`release`/`activate` —
     /// otherwise the pointer wire would win the finger and the others
     /// would sit dead without a word.
+    /// Checks a Button's autorepeat words against each other and its
+    /// `on:autorepeat=` line (G2024): the wait and the pace written
+    /// together; a pace of one number above 0, or two that speed up
+    /// (`[from, to]`, `to` the higher); `autorepeat_speed_up_sec=` with two
+    /// numbers, and only then; a line that hears the repeats.
+    ///
+    /// Needed because a half-written autorepeat would build clean and
+    /// never repeat, or repeat with nobody hearing it.
+    fn check_autorepeat(&mut self, tmp: &TmpNode, line: u32) {
+        let find = |key: PropKey| tmp.props.iter().rev().find(|p| p.key == key).map(|p| p.value);
+        let (after, per, speed_up) = (find(PropKey::AutorepeatAfterSec), find(PropKey::AutorepeatPerSec), find(PropKey::AutorepeatSpeedUpSec));
+        // Looked up, never added: a page whose file has no such line keeps
+        // its string table as it was.
+        let event: StrId = self.page.intern_lookup("autorepeat");
+        let is_heard: bool = event != NO_STR && tmp.handlers.iter().any(|h| h.event == event);
+        if after.is_none() && per.is_none() && speed_up.is_none() {
+            if is_heard {
+                self.error("G2024", line, "`on:autorepeat=` needs `autorepeat_after_sec=` and `autorepeat_per_sec=` — the wait before the first repeat and how many come a second (`autorepeat_after_sec=0.5, autorepeat_per_sec=10`)");
+            }
+            return;
+        }
+        if !is_heard {
+            self.error("G2024", line, "this Button repeats while held, and no line hears it — add `on:autorepeat=<Handler>` (often the same handler as `on:press=`)");
+        }
+        match after {
+            Some(Value::VNum(sec)) if sec > 0.0 => {}
+            Some(_) => self.error("G2024", line, "`autorepeat_after_sec=` is the wait in seconds from the finger's landing to the first repeat — a number above 0 (`autorepeat_after_sec=0.5`)"),
+            None => self.error("G2024", line, "a Button that repeats needs `autorepeat_after_sec=` — the wait in seconds before the first repeat"),
+        }
+        let is_speeding_up: Option<bool> = match per {
+            Some(Value::VNum(n)) if n > 0.0 => Some(false),
+            Some(list @ Value::VList(..)) => match self.page.list(list) {
+                [Value::VNum(from), Value::VNum(to)] if *from > 0.0 && to > from => Some(true),
+                _ => None,
+            },
+            _ => None,
+        };
+        match (per, is_speeding_up) {
+            (None, _) => self.error("G2024", line, "a Button that repeats needs `autorepeat_per_sec=` — how many repeats a second (`autorepeat_per_sec=10`), or `[from, to]` for a pace that speeds up"),
+            (Some(_), None) => self.error("G2024", line, "`autorepeat_per_sec=` is repeats a second: one number above 0 keeps the pace even (`autorepeat_per_sec=10`), `[from, to]` speeds it up, the second number higher (`autorepeat_per_sec=[5, 30]`)"),
+            (Some(_), Some(true)) => match speed_up {
+                Some(Value::VNum(sec)) if sec > 0.0 => {}
+                Some(_) => self.error("G2024", line, "`autorepeat_speed_up_sec=` is how many seconds the pace takes to go from the first `autorepeat_per_sec=` number to the second — a number above 0"),
+                None => self.error("G2024", line, "`autorepeat_per_sec=[from, to]` speeds up — say in how many seconds with `autorepeat_speed_up_sec=` (`autorepeat_speed_up_sec=0.9`)"),
+            },
+            (Some(_), Some(false)) => {
+                if speed_up.is_some() {
+                    self.error("G2024", line, "one `autorepeat_per_sec=` number keeps the pace even, so nothing speeds up — drop `autorepeat_speed_up_sec=`, or write `autorepeat_per_sec=[from, to]`");
+                }
+            }
+        }
+    }
+
     fn check_event_kind(&mut self, event: &str, kind: Kind, is_behavior_root: bool, line: u32) {
         match event {
             // A Slider brackets its drag with press/release (no activate),
@@ -7999,6 +8062,9 @@ impl<'a> Compiler<'a> {
             }
             "pointer" | "pointer_multi" if kind.is_press_surface() || matches!(kind, Kind::Scroll | Kind::Slider | Kind::Input) => {
                 self.error("G0072", line, format!("`on:{event}` takes the raw finger, so a {kind:?}'s own gestures would never fire — put the pointer surface on a passive box (Layers, Panel)"));
+            }
+            "autorepeat" if kind != Kind::Button => {
+                self.error("G0072", line, format!("`on:autorepeat` fires only on a Button that repeats while held (`autorepeat_after_sec=`, `autorepeat_per_sec=`) — a {kind:?} never emits it"));
             }
             "hover" | "wheel" if kind.is_press_surface() || matches!(kind, Kind::Scroll | Kind::List | Kind::Slider | Kind::Input) => {
                 self.error("G0072", line, format!("`on:{event}` is for a box the program's code handles itself, and a {kind:?} has its own answer to the mouse — put it on a passive box (Layers, Panel)"));

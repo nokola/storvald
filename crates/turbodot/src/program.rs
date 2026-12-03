@@ -655,6 +655,13 @@ impl<A: 'static> Program<A> {
         self.tell_ad_boxes_whether_loaded();
         let size_px: (u32, u32) = (((width * self.epx).round() as u32).max(1), ((height * self.epx).round() as u32).max(1));
         let mut is_moving: bool = self.frame_pages(dt, size_px);
+        // Repeats of Buttons held down that fell due in this frame: their
+        // code runs now, and what it writes is laid out in this frame.
+        if self.tell_autorepeats() {
+            self.carry_out_requests();
+            self.place_code_pictures();
+            is_moving |= self.frame_pages(0.0, size_px);
+        }
         // Flips of arrangements that landed in this frame: code that
         // waits for one (`on:arrangement_settled=`) runs now, and what
         // it writes is laid out in this frame. A flip that code makes
@@ -1927,6 +1934,22 @@ impl<A: 'static> Program<A> {
     ///
     /// Returns true when a page heard one: its code may have written
     /// into a page.
+    /// Hands each page the `autorepeat` events its Buttons held down
+    /// counted in this frame's `Input::tick`, in the order they fell due.
+    ///
+    /// Returns true when a page was told: what its code wrote needs a
+    /// layout.
+    fn tell_autorepeats(&mut self) -> bool {
+        let mut did_tell: bool = false;
+        let mut from: usize = 0;
+        while let Some((id, events)) = self.stack.next_autorepeats(from) {
+            self.hand_events(id, &events);
+            did_tell = true;
+            from = id.index() + 1;
+        }
+        did_tell
+    }
+
     fn tell_settled_arrangements(&mut self) -> bool {
         let mut did_tell: bool = false;
         let mut from: usize = 0;

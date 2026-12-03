@@ -117,6 +117,59 @@ writes `Handler::KeepChanges` and `Handler::DropChanges`:
 
 ---
 
+## How do I make a button repeat while it's held? (undo, a stepper, a scroll arrow)
+
+Hold an undo button down and you expect it to keep undoing: one step at
+once, then more, faster and faster. Without help, your code would keep a
+clock of its own, ask every frame whether the button is still held, and
+count the waits itself.
+
+Write the pace on the Button instead, and hear each repeat with
+`on:autorepeat=`:
+
+```gogo
+View page {
+    Button undo text="Undo", on:press=Step, on:autorepeat=Step,
+        autorepeat_after_sec=0.225, autorepeat_per_sec=[5, 30],
+        autorepeat_speed_up_sec=0.9
+}
+```
+
+Read it as a sentence: the finger lands, `Step` runs once (`press`);
+0.225 seconds later the repeats start, 5 a second, speeding up to 30 a
+second within 0.9 seconds, until the finger lifts.
+
+- `autorepeat_after_sec=` is the wait before the first repeat.
+- `autorepeat_per_sec=` is how many repeats come a second. One number keeps
+  the pace even. Two, `[from, to]`, speed it up: each wait is shorter than
+  the one before by the same step.
+- `autorepeat_speed_up_sec=` says how long the speed-up takes. It goes with
+  two numbers, and only with two.
+
+A scroll arrow that repeats evenly needs two words:
+
+```gogo
+View page {
+    Button down text="Down", on:press=ScrollDown, on:autorepeat=ScrollDown,
+        autorepeat_after_sec=0.5, autorepeat_per_sec=10
+}
+```
+
+The repeats are counted on the clock, not by frames: each wait starts when
+the repeat before it was due. A frame that comes late sends every repeat it
+missed, in order, so 30 a second is 30 a second at any frame rate. None
+comes after the press's `release`, and the program keeps asking for frames
+while a button repeats.
+
+A half-written repeat does not build:
+
+```text
+error[G2024]: `autorepeat_per_sec=[from, to]` speeds up — say in how many seconds with `autorepeat_speed_up_sec=` (`autorepeat_speed_up_sec=0.9`)
+```
+
+You can now build an undo button that speeds up, a number stepper, or a
+scroll arrow, with no clock in your code.
+
 ## How do I choose a parent (Column, Row, Layers, Panel)?
 
 Four answers cover ~every layout:

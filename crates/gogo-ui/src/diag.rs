@@ -189,6 +189,7 @@ pub const REGISTRY: &[(&str, &str)] = &[
     ("G2021", "a picture not in this build (hot reload, `CompileOptions::refuse_new_keys_and_pictures`)"),
     ("G2022", "an `atlas` line that is not the build's (hot reload)"),
     ("G2023", "an Image's `source=` names no picture file — a picture from code goes in a `Surface draw=picture`"),
+    ("G2024", "a Button's autorepeat written in part, or out of range — `autorepeat_after_sec=` and `autorepeat_per_sec=` (one number, or `[from, to]` with `autorepeat_speed_up_sec=`), heard by `on:autorepeat=`, on the Button's line"),
     ("G3002", "an automatic (value-driven) slot property assigned — the control drives it"),
     ("G3005", "one target posed from both screen vocabularies — a class and an orientation can hold at once; compose or pick one"),
     ("G3006", "style targeting / theme-entry shape — `for=`/`extends=` misuse, `theme` in a node, a named/wired/placed/duplicate entry"),

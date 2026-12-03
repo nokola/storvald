@@ -1211,6 +1211,38 @@ View page {
 An Image whose file the code picks while the program runs writes
 `source=""` (no picture yet), and the code writes the file's key.
 
+## G2024 — a Button's autorepeat written in part
+
+A Button that repeats while held needs its whole pace on its line: the
+wait before the first repeat (`autorepeat_after_sec=`), how many repeats
+come a second (`autorepeat_per_sec=`), and, when that pace speeds up
+(`[from, to]`), how long the speed-up takes (`autorepeat_speed_up_sec=`).
+An `on:autorepeat=` line hears the repeats. A part missing would build a
+Button that never repeats, or repeats with nobody hearing it. The words are
+read when the finger lands, so a `when` response cannot change them.
+
+Wrong:
+
+```kdl error=G2024
+View page {
+    Button undo text="Undo", on:press=Step, on:autorepeat=Step,
+        autorepeat_after_sec=0.225, autorepeat_per_sec=[5, 30]
+}
+```
+
+Fix:
+
+```kdl
+View page {
+    Button undo text="Undo", on:press=Step, on:autorepeat=Step,
+        autorepeat_after_sec=0.225, autorepeat_per_sec=[5, 30],
+        autorepeat_speed_up_sec=0.9
+}
+```
+
+One `autorepeat_per_sec=` number keeps the pace even and takes no
+`autorepeat_speed_up_sec=`.
+
 ## G3002 — an automatic slot property assigned
 
 `automatic=` couples the slot to the widget's value — the value
