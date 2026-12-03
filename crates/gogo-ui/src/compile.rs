@@ -8084,8 +8084,13 @@ impl<'a> Compiler<'a> {
     ///
     /// Needed because a half-written autorepeat would build clean and
     /// never repeat, or repeat with nobody hearing it.
+    ///
+    /// A theme value (`autorepeat_after_sec=$wait`) is checked as the
+    /// value it names; a widget's own `$param` is known only where the
+    /// widget is used, so it passes here.
     fn check_autorepeat(&mut self, tmp: &TmpNode, line: u32) {
-        let find = |key: PropKey| tmp.props.iter().rev().find(|p| p.key == key).map(|p| p.value);
+        let page: &Page = &self.page;
+        let find = |key: PropKey| tmp.props.iter().rev().find(|p| p.key == key).map(|p| crate::runtime::deref(page, NO_STR, p.value));
         let (after, per, speed_up) = (find(PropKey::AutorepeatAfterSec), find(PropKey::AutorepeatPerSec), find(PropKey::AutorepeatSpeedUpSec));
         // Looked up, never added: a page whose file has no such line keeps
         // its string table as it was.
@@ -8102,8 +8107,12 @@ impl<'a> Compiler<'a> {
         }
         match after {
             Some(Value::VNum(sec)) if sec > 0.0 => {}
+            Some(Value::VRef { .. }) => {}
             Some(_) => self.error("G2024", line, "`autorepeat_after_sec=` is the wait in seconds from the finger's landing to the first repeat — a number above 0 (`autorepeat_after_sec=0.5`)"),
             None => self.error("G2024", line, "a Button that repeats needs `autorepeat_after_sec=` — the wait in seconds before the first repeat"),
+        }
+        if matches!(per, Some(Value::VRef { .. })) {
+            return;
         }
         let is_speeding_up: Option<bool> = match per {
             Some(Value::VNum(n)) if n > 0.0 => Some(false),
@@ -8118,6 +8127,7 @@ impl<'a> Compiler<'a> {
             (Some(_), None) => self.error("G2024", line, "`autorepeat_per_sec=` is repeats a second: one number above 0 keeps the pace even (`autorepeat_per_sec=10`), `[from, to]` speeds it up, the second number higher (`autorepeat_per_sec=[5, 30]`)"),
             (Some(_), Some(true)) => match speed_up {
                 Some(Value::VNum(sec)) if sec > 0.0 => {}
+                Some(Value::VRef { .. }) => {}
                 Some(_) => self.error("G2024", line, "`autorepeat_speed_up_sec=` is how many seconds the pace takes to go from the first `autorepeat_per_sec=` number to the second — a number above 0"),
                 None => self.error("G2024", line, "`autorepeat_per_sec=[from, to]` speeds up — say in how many seconds with `autorepeat_speed_up_sec=` (`autorepeat_speed_up_sec=0.9`)"),
             },

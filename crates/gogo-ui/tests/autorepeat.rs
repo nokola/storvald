@@ -170,6 +170,26 @@ fn a_button_turned_off_under_a_still_finger_stops_repeating() {
     }
 }
 
+/// The words take theme values (`$name`), as any number word does: one
+/// pace written once for every undo button of an app. A theme value that
+/// is no number is refused as the number written in place would be.
+#[test]
+fn the_words_take_theme_values() {
+    let words: &str = "autorepeat_after_sec=$wait, autorepeat_per_sec=$pace, autorepeat_speed_up_sec=$speedUp, on:autorepeat=Step";
+    let mut fx = Fx::new(&format!("$wait = 0.2
+$pace = [5, 30]
+$speedUp = 0.9
+{}", button(words)));
+    fx.finger(Phase::Down);
+    assert_eq!(fx.run(0.25, 1.0 / 60.0), 1, "the first repeat after the theme's 0.2 s");
+    assert_eq!(fx.run(0.2, 1.0 / 60.0), 1, "then the theme's 5 a second");
+    let refused: String = error_text(&format!("$wait = 0
+$pace = [5, 30]
+$speedUp = 0.9
+{}", button(words)));
+    assert!(refused.contains("`autorepeat_after_sec=` is the wait"), "a theme wait of 0 is refused: {refused}");
+}
+
 /// The build refuses an autorepeat written in part, out of range, in a
 /// `when`, or on a box that is no Button.
 #[test]
