@@ -1,10 +1,12 @@
 // First page, drawn on the board. The `page` block says what the page is
 // made of, bottom first: the backdrop, then this View. The View has no
-// background, so the board shows around its nodes.
+// background, so the board shows around its nodes. The page hears the
+// board's `marked` while it is on top of the board: the program's code
+// says which page the backdrop is, so the line names its file.
 uses "look.gogo"
 
 page {
-    backdrop
+    backdrop page="board_page.gogo", on:marked=boardMarked
     View homePage {
         Column halign=left, valign=top, padding=16, spacing=8 {
             Label title text="Board", font_size=24, font_color=$ink

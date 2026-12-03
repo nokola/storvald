@@ -25,6 +25,7 @@ impl Page<AppState> for HomePage {
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
         match event.handler {
             Handler::Tools => host.nav.go(ToolsPage),
+            Handler::BoardMarked => host.app.heard_marks.push("home"),
         }
     }
 }

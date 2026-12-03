@@ -2146,9 +2146,12 @@ then the page's one root. `backdrop` says the page is drawn on the host
 program's backdrop page (a painting, a game's world). It is one word on
 a line of its own, the first line of the block, written once. It is
 outside the root on purpose: a root that slides does not move the
-backdrop, and a line inside the root would read as if it did. The one
-word it takes is `in=<box>`, the box of the page the backdrop shows in
-(G7025).
+backdrop, and a line inside the root would read as if it did. It
+takes `in=<box>`, the box of the page the backdrop shows in (G7025),
+and `page="<file>"` with `on:<signal>=<Handler>` words, the backdrop
+page's signals this page hears (G7024). `page=` names a page's file in
+the same folder, in quotes, and is written only with an `on:` word:
+with none, nothing reads it.
 
 `page` takes no name and no properties, and a file has one `page` block.
 A file with a bare root needs no block.
@@ -2230,7 +2233,7 @@ View home {
 }
 ```
 
-## G7024 — an `on:` word on a `ChildPage` that wires no signal
+## G7024 — an `on:` word on a `ChildPage` or a `backdrop` line that wires no signal
 
 A child page tells its parent page what the user did through its
 signals. Its file declares them in its `page` block
@@ -2255,6 +2258,32 @@ Fix: a signal `welcome.gogo` declares.
 ```kdl
 View home {
     ChildPage welcome page="welcome.gogo", on:start_pressed=StartPressed
+}
+```
+
+A `backdrop` line hears the backdrop page's signals the same way. The
+program's code picks the backdrop page, so the line names its file with
+`page=`: an `on:` word with no `page=` is this error too.
+
+Wrong:
+
+```kdl error=G7024
+page {
+    backdrop on:marked=BoardMarked
+    View home {
+        Button tools text="Tools"
+    }
+}
+```
+
+Fix: name the backdrop page's file.
+
+```kdl
+page {
+    backdrop page="board_page.gogo", on:marked=BoardMarked
+    View home {
+        Button tools text="Tools"
+    }
 }
 ```
 

@@ -68,7 +68,8 @@ pub struct Host<'a, A = ()> {
     /// Program's fonts: adds one no page's file names.
     pub fonts: Fonts<'a>,
     /// Every other live page, for a call into one (`with_page`,
-    /// `with_child_page`) and for a signal to parent page (`emit`).
+    /// `with_child_page`) and for a signal to the page that hears it
+    /// (`emit`).
     pub(crate) others: OtherLivePages<'a, A>,
 }
 
@@ -94,11 +95,14 @@ pub(crate) struct OtherLivePages<'a, A> {
     pub(crate) parent_of: &'a [Option<(PageId, NodeId)>],
     /// Pages user went through, oldest first.
     pub(crate) back_stack: &'a [PageId],
-    /// By page's id: signals of its child pages, kept until page hears
-    /// them. `None`: page's file wires no signal of a child page.
-    pub(crate) child_page_signals: &'a mut [Option<ChildPageSignals>],
+    /// By page's id: signals of other pages, kept until page hears
+    /// them. `None`: page's file wires no signal of another page.
+    pub(crate) signals_to_hear: &'a mut [Option<SignalsToHear>],
     /// Program's backdrop page (`Nav::set_backdrop`).
     pub(crate) backdrop: Option<PageId>,
+    /// Page on top of the backdrop, and its root: it gets the backdrop
+    /// page's signals (`Program::backdrop_hearer`).
+    pub(crate) backdrop_hearer: Option<(PageId, NodeId)>,
 }
 
 impl<A> OtherLivePages<'_, A> {
@@ -125,14 +129,16 @@ impl<A> OtherLivePages<'_, A> {
     }
 }
 
-/// Signals a page's child pages raised, as page's own handlers, kept
-/// until page hears them (`PageObject::hear_child_page_signals`).
+/// Signals other pages raised for a page, as page's own handlers, kept
+/// until page hears them (`PageObject::hear_signals`): its child pages'
+/// (`ChildPage … on:<signal>=`), and the backdrop page's while page is
+/// on top of the backdrop (`backdrop page=… on:<signal>=`).
 ///
-/// Needed apart from page's struct: a child page may raise a signal
-/// while its parent page's function runs, and that struct is then out
-/// of reach.
-pub(crate) struct ChildPageSignals {
-    /// `Vec<(NodeId, H)>` of parent page's `Handler` type `H`: box and
+/// Needed apart from page's struct: a page may raise a signal while
+/// the hearing page's function runs (that page called into it), and
+/// that struct is then out of reach.
+pub(crate) struct SignalsToHear {
+    /// `Vec<(NodeId, H)>` of hearing page's `Handler` type `H`: node and
     /// handler of each signal, in the order raised. Keeps its room
     /// between signals, so a signal allocates nothing once it has grown.
     pub(crate) kept: Box<dyn Any>,
@@ -140,9 +146,13 @@ pub(crate) struct ChildPageSignals {
     /// page is hearing now are here, so a signal raised meanwhile has
     /// `kept` to wait in.
     pub(crate) hearing: Box<dyn Any>,
-    /// Adds to `kept` the handler parent page's file wires `signal` of
-    /// the child page in box `node` to. Returns false when it wires none.
-    pub(crate) keep: fn(&mut dyn Any, NodeId, &dyn Any) -> bool,
+    /// Adds to `kept` the handler page's file wires `signal` of the
+    /// child page in box `node` to. Returns false when it wires none.
+    pub(crate) keep_child_page_signal: fn(&mut dyn Any, NodeId, &dyn Any) -> bool,
+    /// Adds to `kept` the handler page's `backdrop` line wires `signal`
+    /// of the backdrop page to, on node `root`, the page's root. Returns
+    /// false when it wires none.
+    pub(crate) keep_backdrop_signal: fn(&mut dyn Any, NodeId, &dyn Any) -> bool,
     /// True while `kept` holds a signal.
     pub(crate) has_kept: bool,
 }
@@ -200,24 +210,41 @@ impl<A: 'static> Host<'_, A> {
         self.call_other_page(id, call)
     }
 
-    /// Tells parent page that `signal` happened: one of this page's
-    /// `Signal` enum (`ui::<file>::Signal`, from the `signal` lines of
-    /// its `page` block). Parent page's `handle` gets the handler its
-    /// `ChildPage` line wires the signal to (`on:start_pressed=StartPressed`),
-    /// once the running function returns and before pages are laid out.
-    /// Allocates nothing.
+    /// Tells the page that shows this page that `signal` happened: one
+    /// of this page's `Signal` enum (`ui::<file>::Signal`, from the
+    /// `signal` lines of its `page` block). That page's `handle` gets the
+    /// handler its file wires the signal to, once the running function
+    /// returns and before pages are laid out. Allocates nothing.
     ///
-    /// Needed so a child page says what the user did on it without
-    /// naming its parent page: same child page sits in any page.
+    /// Needed so a page says what the user did on it without naming the
+    /// page that shows it: the same page sits in any page.
     ///
-    /// A signal goes nowhere when this page is no child page, or parent
-    /// page's file wires no handler to it.
+    /// Who gets it:
+    /// - A child page's signal: its parent page, by the `ChildPage` line
+    ///   of the box it is in (`on:start_pressed=StartPressed`).
+    /// - The backdrop page's signal: the page on top of the backdrop, by
+    ///   its `backdrop` line (`backdrop page="board_page.gogo",
+    ///   on:tapped=BoardTapped`). Close it, and the page under it gets
+    ///   the signal at once, even while the closed page is still sliding
+    ///   away. A page under the page on top never gets it.
+    ///
+    /// A signal goes nowhere when this page is neither, or the page that
+    /// would get it wires no handler to it.
     pub fn emit<S: 'static>(&mut self, signal: S) {
-        let Some((parent, node)) = self.others.parent_of.get(self.others.own.index()).copied().flatten() else { return };
-        let Some(signals) = self.others.child_page_signals.get_mut(parent.index()).and_then(|slot| slot.as_mut()) else { return };
-        if (signals.keep)(signals.kept.as_mut(), node, &signal) {
+        let own: PageId = self.others.own;
+        let (hearer, node, is_backdrop): (PageId, NodeId, bool) = match self.others.parent_of.get(own.index()).copied().flatten() {
+            Some((parent, node)) => (parent, node, false),
+            None if self.others.backdrop == Some(own) => {
+                let Some((on_top, root)) = self.others.backdrop_hearer else { return };
+                (on_top, root, true)
+            }
+            None => return,
+        };
+        let Some(signals) = self.others.signals_to_hear.get_mut(hearer.index()).and_then(|slot| slot.as_mut()) else { return };
+        let keep: fn(&mut dyn Any, NodeId, &dyn Any) -> bool = if is_backdrop { signals.keep_backdrop_signal } else { signals.keep_child_page_signal };
+        if keep(signals.kept.as_mut(), node, &signal) {
             signals.has_kept = true;
-            self.nav.has_child_page_signals = true;
+            self.nav.has_signals_to_hear = true;
         }
     }
 
@@ -251,8 +278,9 @@ impl<A: 'static> Host<'_, A> {
                         own: id,
                         parent_of: self.others.parent_of,
                         back_stack: self.others.back_stack,
-                        child_page_signals: &mut *self.others.child_page_signals,
+                        signals_to_hear: &mut *self.others.signals_to_hear,
                         backdrop: self.others.backdrop,
+                        backdrop_hearer: self.others.backdrop_hearer,
                     },
                 };
                 call(page, &mut host);
@@ -828,24 +856,25 @@ pub(crate) trait PageObject<A> {
     fn page(&self) -> &dyn Any;
     /// Client's struct, to write into (`Host::with_page`).
     fn page_mut(&mut self) -> &mut dyn Any;
-    /// Where signals of page's child pages are kept until page hears
-    /// them. `None`: page's file wires no signal of a child page.
-    fn new_child_page_signals(&self) -> Option<ChildPageSignals>;
+    /// Where signals of other pages are kept until page hears them: its
+    /// child pages', the backdrop page's. `None`: page's file wires no
+    /// signal of another page.
+    fn new_signals_to_hear(&self) -> Option<SignalsToHear>;
     /// Hands page each signal `kept` holds, as the handler page's file
-    /// wires it to, and empties `kept` (`ChildPageSignals::kept`). None
+    /// wires it to, and empties `kept` (`SignalsToHear::kept`). None
     /// reaches a page that takes no input (`Page::takes_input`).
-    fn hear_child_page_signals(&mut self, host: &mut Host<'_, A>, kept: &mut dyn Any);
+    fn hear_signals(&mut self, host: &mut Host<'_, A>, kept: &mut dyn Any);
 }
 
-/// `ChildPageSignals` of a page whose handlers are `H`, when its file
-/// wires a signal of a child page.
-fn new_child_page_signals_of<H: HandlerName + 'static>() -> Option<ChildPageSignals> {
-    if !H::HEARS_CHILD_PAGES {
+/// `SignalsToHear` of a page whose handlers are `H`, when its file
+/// wires a signal of a child page or of the backdrop page.
+fn new_signals_to_hear_of<H: HandlerName + 'static>() -> Option<SignalsToHear> {
+    if !H::HEARS_CHILD_PAGES && !H::HEARS_BACKDROP {
         return None;
     }
     let kept: Vec<(NodeId, H)> = Vec::new();
     let hearing: Vec<(NodeId, H)> = Vec::new();
-    Some(ChildPageSignals { kept: Box::new(kept), hearing: Box::new(hearing), keep: keep_child_page_signal::<H>, has_kept: false })
+    Some(SignalsToHear { kept: Box::new(kept), hearing: Box::new(hearing), keep_child_page_signal: keep_child_page_signal::<H>, keep_backdrop_signal: keep_backdrop_signal::<H>, has_kept: false })
 }
 
 /// Adds to `kept` (a `Vec<(NodeId, H)>`) the handler `H` wires `signal`
@@ -859,11 +888,23 @@ fn keep_child_page_signal<H: HandlerName + 'static>(kept: &mut dyn Any, node: No
     true
 }
 
-/// Hands `page` each signal of its child pages that `kept` holds, then
+/// Adds to `kept` (a `Vec<(NodeId, H)>`) the handler `H` wires `signal`
+/// of the backdrop page to, on `root`, the hearing page's root.
+///
+/// Returns false when `H` wires none: the signal goes nowhere.
+fn keep_backdrop_signal<H: HandlerName + 'static>(kept: &mut dyn Any, root: NodeId, signal: &dyn Any) -> bool {
+    let Some(handler) = H::from_backdrop_signal(signal) else { return false };
+    let kept: &mut Vec<(NodeId, H)> = kept.downcast_mut().expect("the list this page's signals are kept in");
+    kept.push((root, handler));
+    true
+}
+
+/// Hands `page` each signal of other pages that `kept` holds, then
 /// empties `kept`.
 ///
-/// A signal comes as `EventKind::Activate` on the child page's box.
-fn hear_child_page_signals_of<H: HandlerName + 'static>(kept: &mut dyn Any, takes_input: bool, mut handle: impl FnMut(PageEvent<H>)) {
+/// A signal comes as `EventKind::Activate`: a child page's on the box it
+/// is in, the backdrop page's on the page's root.
+fn hear_signals_of<H: HandlerName + 'static>(kept: &mut dyn Any, takes_input: bool, mut handle: impl FnMut(PageEvent<H>)) {
     let kept: &mut Vec<(NodeId, H)> = kept.downcast_mut().expect("the list this page's signals are kept in");
     for (node, handler) in kept.drain(..) {
         if takes_input {
@@ -1025,12 +1066,12 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
     fn page_mut(&mut self) -> &mut dyn Any {
         &mut self.0
     }
-    fn new_child_page_signals(&self) -> Option<ChildPageSignals> {
-        new_child_page_signals_of::<P::Handler>()
+    fn new_signals_to_hear(&self) -> Option<SignalsToHear> {
+        new_signals_to_hear_of::<P::Handler>()
     }
-    fn hear_child_page_signals(&mut self, host: &mut Host<'_, A>, kept: &mut dyn Any) {
+    fn hear_signals(&mut self, host: &mut Host<'_, A>, kept: &mut dyn Any) {
         let takes_input: bool = self.0.takes_input();
-        hear_child_page_signals_of(kept, takes_input, |event| self.0.handle(host, event));
+        hear_signals_of(kept, takes_input, |event| self.0.handle(host, event));
     }
 }
 
@@ -1121,12 +1162,12 @@ impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
     fn page_mut(&mut self) -> &mut dyn Any {
         &mut self.0
     }
-    fn new_child_page_signals(&self) -> Option<ChildPageSignals> {
-        new_child_page_signals_of::<P::Handler>()
+    fn new_signals_to_hear(&self) -> Option<SignalsToHear> {
+        new_signals_to_hear_of::<P::Handler>()
     }
-    fn hear_child_page_signals(&mut self, host: &mut Host<'_, A>, kept: &mut dyn Any) {
+    fn hear_signals(&mut self, host: &mut Host<'_, A>, kept: &mut dyn Any) {
         let takes_input: bool = self.0.takes_input();
-        hear_child_page_signals_of(kept, takes_input, |event| self.0.handle(host, event));
+        hear_signals_of(kept, takes_input, |event| self.0.handle(host, event));
     }
 }
 
@@ -1246,21 +1287,21 @@ pub struct Nav<A = ()> {
     /// True from a page's call into another page (`Host::with_page`)
     /// until program has laid out what that call wrote.
     pub(crate) did_page_call_another: bool,
-    /// True while a signal of a child page waits for its parent page
+    /// True while a signal of a page waits for the page that gets it
     /// (`Host::emit`).
-    pub(crate) has_child_page_signals: bool,
+    pub(crate) has_signals_to_hear: bool,
 }
 
 impl<A: 'static> Nav<A> {
     /// True when a page's function left something for program to do
     /// before pages are laid out: a request, a call into another page,
-    /// a signal of a child page.
+    /// a signal for another page.
     pub(crate) fn has_asked(&self) -> bool {
-        !self.requests.is_empty() || self.did_page_call_another || self.has_child_page_signals
+        !self.requests.is_empty() || self.did_page_call_another || self.has_signals_to_hear
     }
 
     pub(crate) fn new() -> Nav<A> {
-        Nav { requests: Vec::new(), is_page_cache_enabled: true, caller: None, next_off_screen_page: 0, did_page_call_another: false, has_child_page_signals: false }
+        Nav { requests: Vec::new(), is_page_cache_enabled: true, caller: None, next_off_screen_page: 0, did_page_call_another: false, has_signals_to_hear: false }
     }
 
     /// Opens `page` over page on screen. Back returns to page that asked.

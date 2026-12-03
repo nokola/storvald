@@ -2081,6 +2081,66 @@ pages of one type: `host.with_backdrop` reaches the backdrop page,
 
 ---
 
+## How does the page on top hear the backdrop page?
+
+Say the backdrop page is a painting with an eyedropper. On the main
+screen, a color picked from the painting is the brush's color. On an
+effect page opened over the main screen, the same pick is the effect's
+color, and the brush must not change. The painting does not know which
+page shows it.
+
+The backdrop page says what it tells, in its `page` block:
+
+```kdl
+page {
+    signal marked
+    View boardPage {
+        Button mark text="Mark", halign=center, valign=center
+    }
+}
+```
+
+Its code raises the signal: `host.emit(Signal::Marked)`.
+
+A page that wants to hear it says so on its `backdrop` line, with the
+backdrop page's file and a handler:
+
+```kdl
+page {
+    backdrop page="board_page.gogo", on:marked=BoardMarked
+    View home {
+        Button tools text="Tools"
+    }
+}
+```
+
+The page's `handle` gets `Handler::BoardMarked`, on the page's root.
+A signal that carries a value (`signal picked(u32)`) brings it along,
+typed (`Handler::BoardPicked(7)`).
+
+Here is who gets it, with the pages of `examples/backdrop`:
+
+- On the home page alone, the home page gets the board's signal.
+- Open the pen page over it (its file says `backdrop` too): now only
+  the pen page gets it. The home page under it gets nothing.
+- Close the pen page: the home page gets it again at once, while the
+  pen page is still sliding away.
+
+The rule: the page on top gets it. A page on top whose `backdrop` line
+wires no signal (the split page) hands it to nobody, not to the page
+under it either.
+
+`page=` is there because the program's code picks the backdrop page
+(`host.nav.set_backdrop`), so the build could not tell otherwise which
+signals it has. With the file named, a misspelled signal does not
+build:
+
+```text
+error[G7024]: `on:markd`: the backdrop page has no signal `markd` — `board_page.gogo` declares `marked`
+```
+
+---
+
 ## Should a part be a page or a widget?
 
 A part of a screen with its own file and its own code can be written

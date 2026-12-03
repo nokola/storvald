@@ -2382,6 +2382,8 @@ pub struct StaticPage {
     pub has_backdrop: bool,
     /// See `Page::backdrop_in`.
     pub backdrop_in: Option<NodeId>,
+    /// See `Page::backdrop_page`.
+    pub backdrop_page: StrId,
     pub drivers: &'static [AutoDriver],
     /// See `Behavior` (GP52/GP53).
     pub behaviors: &'static [Behavior],
@@ -2466,6 +2468,13 @@ pub struct Page {
     /// box's rectangle, as this page's layout has it each frame. gogo
     /// itself only checks the name.
     pub backdrop_in: Option<NodeId>,
+    /// File the `backdrop` line's `page=` names (`"board_page.gogo"`):
+    /// the page whose signals that line's `on:<signal>=` words wire, on
+    /// the root. `NO_STR`: the line wires none.
+    ///
+    /// Needed by the build: the page's `Handler` gets the signals of
+    /// that file's `Signal` enum (`HandlerName::from_backdrop_signal`).
+    pub backdrop_page: StrId,
     pub drivers: Vec<AutoDriver>,
     /// See `Behavior` (GP52/GP53).
     pub behaviors: Vec<Behavior>,
@@ -2595,6 +2604,7 @@ impl Page {
             popups: s.popups.to_vec(),
             has_backdrop: s.has_backdrop,
             backdrop_in: s.backdrop_in,
+            backdrop_page: s.backdrop_page,
             drivers: s.drivers.to_vec(),
             behaviors: s.behaviors.to_vec(),
             value_follows: s.value_follows.to_vec(),

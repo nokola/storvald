@@ -730,6 +730,20 @@ fn page_signals_of(doc: &Document) -> Option<Vec<SignalDecl>> {
     is_page.then_some(signals)
 }
 
+/// The file a `page=` word names: a page's file of the pages' folder, in
+/// quotes, with no folder in it (`"welcome.gogo"`). `None` for anything
+/// else.
+///
+/// Needed by both lines that name a page's file: a `ChildPage` line
+/// (the page it takes) and a `backdrop` line (the page whose signals it
+/// hears).
+fn page_file_name(value: &AstValue) -> Option<&str> {
+    match value {
+        AstValue::Str { text, key: None, .. } if text.ends_with(".gogo") && !text.contains('/') && !text.contains('\\') && text.len() > ".gogo".len() => Some(text),
+        _ => None,
+    }
+}
+
 /// A handler name to offer for `signal`: `start_pressed` gives
 /// `StartPressed`.
 fn pascal_handler(signal: &str) -> String {
@@ -1039,6 +1053,10 @@ pub struct Compiler<'a> {
     /// the name, the line, and where the page's root writes it
     /// (`written_box`).
     backdrop_in: Option<(String, u32, Option<bool>)>,
+    /// The handlers the `backdrop` line's `on:<signal>=` words wire,
+    /// until the root is compiled: the backdrop page's signals come on
+    /// the root, as a child page's come on its box.
+    backdrop_wires: Vec<OnHandler>,
     /// Depth of `choice { }` scopes around the node being compiled — the
     /// Check/unnamed-Radio fences fire anywhere inside one.
     choice_depth: u32,
@@ -1297,6 +1315,7 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         uses_read: Vec::new(),
         page_signals: Vec::new(),
         backdrop_in: None,
+        backdrop_wires: Vec::new(),
         prefix: Vec::new(),
         unnamed_instances: 0,
         widget_stack: Vec::new(),
@@ -2194,7 +2213,9 @@ impl<'a> Compiler<'a> {
                 if !matches!(n.type_word.as_str(), "View" | "Panel") && !self.widgets.contains_key(&n.type_word) {
                     self.error("G7003", n.line, format!("the root must be `View` (a screen) or `Panel` (a component), not `{}`", n.type_word));
                 }
-                let tmp = self.node(n, None, None);
+                let mut tmp = self.node(n, None, None);
+                // The backdrop page's signals come on the root.
+                tmp.handlers.append(&mut self.backdrop_wires);
                 self.flatten(tmp);
             }
         }
@@ -2235,18 +2256,25 @@ impl<'a> Compiler<'a> {
                     for (place, child) in n.children.iter().enumerate() {
                         match child {
                             AstItem::Node(c) if c.type_word == "backdrop" => {
-                                // The one word it takes: `in=<box>`.
-                                let in_box: Option<(String, u32)> = match c.props.as_slice() {
-                                    [AstProp { key, value: AstValue::Ident { word, opacity: None, .. }, line, .. }] if key == "in" => Some((word.clone(), *line)),
+                                // Its words: `in=<box>`, and `page=` with
+                                // `on:<signal>=` (`backdrop_signal_words`).
+                                let in_box: Option<(String, u32)> = c.props.iter().find_map(|p| match p {
+                                    AstProp { key, value: AstValue::Ident { word, opacity: None, .. }, line, .. } if key == "in" => Some((word.clone(), *line)),
                                     _ => None,
+                                });
+                                let is_its_word = |p: &AstProp| match p.key.as_str() {
+                                    "in" => matches!(p.value, AstValue::Ident { opacity: None, .. }),
+                                    "page" => true,
+                                    key => key.starts_with("on:"),
                                 };
-                                if c.name.is_some() || !c.args.is_empty() || (!c.props.is_empty() && in_box.is_none()) || !c.styles.is_empty() || !c.flags.is_empty() || !c.children.is_empty() {
-                                    self.error("G7021", c.line, "`backdrop` is one word on a line of its own, or `backdrop in=<box>` with the name of a box of this page — the program's code says which page the backdrop is");
+                                if c.name.is_some() || !c.args.is_empty() || !c.props.iter().all(is_its_word) || !c.styles.is_empty() || !c.flags.is_empty() || !c.children.is_empty() {
+                                    self.error("G7021", c.line, "`backdrop` is one word on a line of its own; it may name a box of this page it shows in (`in=<box>`), and the backdrop page's signals this page hears (`page=\"<file>\", on:<signal>=<Handler>`) — the program's code says which page the backdrop is");
                                 } else if place != 0 {
                                     self.error("G7021", c.line, "`backdrop` is the first line of its `page` block, once — the backdrop is drawn under the page's root, so it is written above it");
                                 } else if is_main {
                                     self.page.has_backdrop = true;
                                     named_box = in_box;
+                                    self.backdrop_signal_words(c);
                                 }
                             }
                             // What the page tells the page it is a child
@@ -2350,12 +2378,9 @@ impl<'a> Compiler<'a> {
             self.error("G7023", c.line, format!("a `ChildPage` holds no nodes — the page the program's code sets into it fills it; write `{}` beside the box in a `Layers` (after the box to draw it over the child page, before it to draw it under)", c.type_word));
         }
         let p: &AstProp = n.props.iter().find(|p| p.key == "page")?;
-        let file: &str = match &p.value {
-            AstValue::Str { text, key: None, .. } if text.ends_with(".gogo") && !text.contains('/') && !text.contains('\\') && text.len() > ".gogo".len() => text,
-            other => {
-                self.error("G7023", p.line, format!("`page={}`: `page=` names the child page's file in the pages' folder, in quotes — `page=\"welcome.gogo\"`", spell(other)));
-                return None;
-            }
+        let Some(file) = page_file_name(&p.value) else {
+            self.error("G7023", p.line, format!("`page={}`: `page=` names the child page's file in the pages' folder, in quotes — `page=\"welcome.gogo\"`", spell(&p.value)));
+            return None;
         };
         if !self.wirings.is_empty() {
             self.error("G7023", p.line, format!("`page=\"{file}\"` inside a widget: a widget is placed on many pages, and the build types a box by its page only in a page's own file — write `ChildPage` with no `page=` here (it takes any page), or place the box in the page's file"));
@@ -2406,6 +2431,63 @@ impl<'a> Compiler<'a> {
         };
         let value: HandlerValue = if decl.ty.is_some() { HandlerValue::OfSignal } else { HandlerValue::NoValue };
         Some(OnHandler { event: self.intern(signal), action: Action::Named(self.intern(handler)), value })
+    }
+
+    /// The `page=` and `on:<signal>=<Handler>` words of a `backdrop`
+    /// line: the backdrop page's signals this page hears. Notes the file
+    /// (`Page::backdrop_page`), and keeps each handler for the root
+    /// (`backdrop_wires`).
+    ///
+    /// Needed where the line is read: the program's code picks the
+    /// backdrop page, so the line names its file, and each `on:` word
+    /// must be a signal that file declares.
+    fn backdrop_signal_words(&mut self, c: &AstNode) {
+        let wires: Vec<&AstProp> = c.props.iter().filter(|p| p.key.starts_with("on:")).collect();
+        let Some(p) = c.props.iter().find(|p| p.key == "page") else {
+            if let Some(w) = wires.first() {
+                let signal: &str = &w.key["on:".len()..];
+                self.error("G7024", w.line, format!("`on:{signal}` on a `backdrop` line wires a signal of the backdrop page, and this line names no page — the program's code picks the backdrop page, so name its file: `backdrop page=\"board_page.gogo\", on:{signal}=…`"));
+            }
+            return;
+        };
+        let Some(file) = page_file_name(&p.value) else {
+            self.error("G7021", p.line, format!("`page={}`: `page=` names the backdrop page's file in the pages' folder, in quotes — `backdrop page=\"board_page.gogo\", on:tapped=BoardTapped`", spell(&p.value)));
+            return;
+        };
+        // With no `on:` word, `page=` would say something nothing reads.
+        if wires.is_empty() {
+            self.error("G7021", p.line, format!("`page=\"{file}\"` on a `backdrop` line names the page whose signals its `on:` words wire, and this line wires none — wire one (`on:<signal>=<Handler>`), or drop `page=`"));
+            return;
+        }
+        let Some(text) = (self.loader)(file) else {
+            self.error("G7021", p.line, format!("`page=\"{file}\"`: no such file in the pages' folder — `page=` names the backdrop page's file beside this one"));
+            return;
+        };
+        let mut diags: Vec<Diagnostic> = Vec::new();
+        let doc: Document = parse(&text, &mut diags);
+        let Some(signals) = page_signals_of(&doc) else {
+            self.error("G7021", p.line, format!("`page=\"{file}\"`: that file is no page — it has no root (`View`, `Panel`) and no `page` block, so the build writes no page for it"));
+            return;
+        };
+        for w in wires {
+            let signal: &str = &w.key["on:".len()..];
+            let Some(decl) = signals.iter().find(|s| s.name == signal) else {
+                let list: String = match signals.is_empty() {
+                    true => format!("`{file}` declares no signal — its `page` block says what it tells the page that shows it: `page {{ signal {signal}  View root {{ … }} }}`"),
+                    false => format!("`{file}` declares {}", signals.iter().map(|s| format!("`{}`", s.name)).collect::<Vec<_>>().join(", ")),
+                };
+                self.error("G7024", w.line, format!("`on:{signal}`: the backdrop page has no signal `{signal}` — {list}"));
+                continue;
+            };
+            let Some(handler) = w.value.as_ident() else {
+                self.error("G7024", w.line, format!("`on:{signal}={}`: the backdrop page's signal goes to a handler of this page — write its name: `on:{signal}={}`", spell(&w.value), pascal_handler(signal)));
+                continue;
+            };
+            let value: HandlerValue = if decl.ty.is_some() { HandlerValue::OfSignal } else { HandlerValue::NoValue };
+            let wire: OnHandler = OnHandler { event: self.intern(signal), action: Action::Named(self.intern(handler)), value };
+            self.backdrop_wires.push(wire);
+        }
+        self.page.backdrop_page = self.intern(file);
     }
 
     fn uses(&mut self, n: &AstNode) {

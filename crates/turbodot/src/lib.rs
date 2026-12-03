@@ -45,7 +45,9 @@
 //!   that page and no page between. A page that shows it in one of its
 //!   boxes only says which (`backdrop in=picture`): the engine lays the
 //!   backdrop page out in that box, on whole device pixels.
-//!   `host.with_backdrop` calls into it. `examples/backdrop` shows it.
+//!   `host.with_backdrop` calls into it. The page on top hears its
+//!   signals when its line says so (`backdrop page="board_page.gogo",
+//!   on:marked=BoardMarked`). `examples/backdrop` shows it.
 //! - A host that has a touch's place in the screen's own pixels hands it
 //!   with [`Program::pointer_px`]: a box gets those numbers unchanged
 //!   (`PointerSample::window_px`), beside its place in epx.

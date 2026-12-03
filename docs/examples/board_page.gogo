@@ -1,0 +1,8 @@
+// The docs' sample backdrop page: a board behind the pages that say
+// `backdrop`. Its `page` block says what it tells the page on top of it.
+page {
+    signal marked
+    View boardPage {
+        Button mark text="Mark", halign=center, valign=center
+    }
+}

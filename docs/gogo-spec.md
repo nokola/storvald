@@ -108,9 +108,29 @@ painting) is in REFERENCE.md, "Host API".
       }
   }
   ```
+- **`backdrop page="<file>", on:<signal>=<Handler>`** hears the
+  backdrop page's signals. The program's code picks the backdrop page,
+  so `page=` names its file, a page of the same folder; each `on:` word
+  wires one of that page's signals to a handler of this page, as on a
+  `ChildPage` line. The signal comes on the page's root. The page on
+  top gets the backdrop's signal. Close it, and the page under it gets
+  the signal at once, even while the closed page is still sliding away.
+  If the page on top doesn't wire the signal, nobody gets it. An `on:`
+  word with no `page=`, or a signal the file does not declare, is a
+  build error (G7024); `page=` with no `on:` word too (G7021).
+
+  ```kdl
+  page {
+      backdrop page="board_page.gogo", on:marked=BoardMarked
+      View home {
+          Button tools text="Tools"
+      }
+  }
+  ```
 - **A page's signals.** A `page` block may hold `signal` lines above its
-  root: what the page tells the page it is a child page of, each with
-  its value's type as on a widget's `signal` line
+  root: what the page tells the page that shows it (the page it is a
+  child page of, or, for the backdrop page, the page on top of it), each
+  with its value's type as on a widget's `signal` line
   (`signal start_pressed, picked(i32)`). The build writes the page's
   `Signal` enum from them, and the page's code raises one.
 - **`ChildPage`** is an empty box a page's code sets another page into,

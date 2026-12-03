@@ -234,6 +234,11 @@ fn page_handlers(page: &Page, code: &WidgetCode<'_>, pages: &[(String, Vec<Signa
             add_variant(&mut list, HandlerVariant { name: handler.clone(), ty: decl.ty.clone(), from_event: false, in_row: false, is_pick: false, arrangement_trait: None }, "the page")?;
         }
     }
+    // The signals of the backdrop page, as the `backdrop` line wires them.
+    let backdrop: Option<(String, Vec<(SignalDecl, String)>)> = backdrop_wires(page, pages);
+    for (decl, handler) in backdrop.iter().flat_map(|(_, wires)| wires) {
+        add_variant(&mut list, HandlerVariant { name: handler.clone(), ty: decl.ty.clone(), from_event: false, in_row: false, is_pick: false, arrangement_trait: None }, "the page")?;
+    }
     for (index, node) in page.nodes.iter().enumerate() {
         if inside[index] {
             continue;
@@ -244,6 +249,10 @@ fn page_handlers(page: &Page, code: &WidgetCode<'_>, pages: &[(String, Vec<Signa
             }
             // A child page's signal: listed above, with its value's type.
             if child_wires.iter().any(|(box_node, _, wires)| *box_node == NodeId::from_index(index) && wires.iter().any(|(decl, _)| decl.name == page.str(h.event))) {
+                continue;
+            }
+            // The backdrop page's signal, on the root: listed above too.
+            if index == 0 && backdrop.as_ref().is_some_and(|(_, wires)| wires.iter().any(|(decl, _)| decl.name == page.str(h.event))) {
                 continue;
             }
             if let Some(v) = node_variant(page, h, in_repeat_row(page, NodeId::from_index(index), NO_NODE), PAGE_ARRANGEMENTS) {
@@ -611,6 +620,43 @@ fn child_page_wires(page: &Page, pages: &[(String, Vec<SignalDecl>)]) -> Vec<(No
         }
     }
     out
+}
+
+/// The wiring of the backdrop page's signals, on a page whose `backdrop`
+/// line names that page's file (`Page::backdrop_page`): its module, and
+/// (signal, handler) for each signal the line wires. The handlers sit on
+/// the root (`compile::backdrop_signal_words`).
+///
+/// Returns `None` when the line wires none.
+fn backdrop_wires(page: &Page, pages: &[(String, Vec<SignalDecl>)]) -> Option<(String, Vec<(SignalDecl, String)>)> {
+    if page.backdrop_page == NO_STR || page.nodes.is_empty() {
+        return None;
+    }
+    let module: String = page.str(page.backdrop_page).strip_suffix(".gogo")?.replace('-', "_");
+    let signals: &[SignalDecl] = page_signals_in(pages, &module);
+    let mut wires: Vec<(SignalDecl, String)> = Vec::new();
+    for h in handlers_on(page, NodeId::new(0)) {
+        let Some(decl) = signals.iter().find(|s| s.name == page.str(h.event)) else { continue };
+        if let Action::Named(name) = h.action {
+            wires.push((decl.clone(), page.str(name).to_string()));
+        }
+    }
+    (!wires.is_empty()).then_some((module, wires))
+}
+
+/// The Rust source of `HandlerName::from_backdrop_signal` for a page
+/// whose `backdrop` line wires `wires` of the page in `module`.
+fn from_backdrop_signal_fn(module: &str, wires: &[(SignalDecl, String)]) -> String {
+    let mut s = format!("\n        const HEARS_BACKDROP: bool = true;\n\n        fn from_backdrop_signal(signal: &dyn core::any::Any) -> Option<Handler> {{\n            match signal.downcast_ref::<super::{module}::Signal>()? {{\n");
+    for (decl, handler) in wires {
+        let variant: String = pascal_case(handler);
+        match decl.ty {
+            None => s.push_str(&format!("                super::{module}::Signal::{} => Some(Handler::{variant}),\n", key_variant(&decl.name))),
+            Some(_) => s.push_str(&format!("                super::{module}::Signal::{}(value) => Some(Handler::{variant}(value.clone())),\n", key_variant(&decl.name))),
+        }
+    }
+    s.push_str("                #[allow(unreachable_patterns)]\n                _ => None,\n            }\n        }\n");
+    s
 }
 
 /// The Rust source of `HandlerName::from_child_page_signal` for a page
@@ -1375,6 +1421,7 @@ pub fn emit_rust_among(page: &Page, module: &str, code: &WidgetCode<'_>, pages: 
     out.push_str(&format!("            popups: {},\n", slice(&page.popups)));
     out.push_str(&format!("            has_backdrop: {},\n", page.has_backdrop));
     out.push_str(&format!("            backdrop_in: {:?},\n", page.backdrop_in));
+    out.push_str(&format!("            backdrop_page: {:?},\n", page.backdrop_page));
     out.push_str(&format!("            behaviors: {},\n", slice(&page.behaviors)));
     out.push_str(&format!("            transitions: {},\n", slice_with_states(&page.transitions)));
     out.push_str(&format!("            prop_transitions: {},\n", slice_with_states(&page.prop_transitions)));
@@ -1445,6 +1492,9 @@ pub fn emit_rust_among(page: &Page, module: &str, code: &WidgetCode<'_>, pages: 
     }
     if !child_wires.is_empty() {
         out.push_str(&from_child_page_signal_fn(&child_wires));
+    }
+    if let Some((backdrop_module, wires)) = backdrop_wires(page, pages) {
+        out.push_str(&from_backdrop_signal_fn(&backdrop_module, &wires));
     }
     out.push_str("    }\n\n");
     let own_signals: &[SignalDecl] = page_signals_in(pages, module);

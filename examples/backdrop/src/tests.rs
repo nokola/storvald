@@ -778,3 +778,48 @@ fn a_saved_file_keeps_the_board_in_its_box_and_one_naming_another_box_is_refused
     assert_eq!(program.ui().page.backdrop_in, Some(SPLIT.board_box.node()), "the page keeps the box it was opened with");
     assert_eq!(board_viewport(&program), Some(board_box));
 }
+
+/// Presses the board's own button from outside the pages, as a page that
+/// calls into the board does: the board then tells the page on top of it.
+fn mark_the_board(program: &mut Program<AppState>) {
+    assert!(program.with_backdrop::<BoardPage>(|board, host| board.mark(host)), "the board is the backdrop page");
+}
+
+/// The page on top of the board gets the board's signal, in the call
+/// that raised it; a page under it never does.
+#[test]
+fn the_page_on_top_gets_the_boards_signal() {
+    let mut program: Program<AppState> = started();
+    assert!(tap_the_boards_mark(&mut program, 1.0));
+    assert_eq!(program.app().heard_marks, ["home"], "the home page is on top of the board");
+
+    program.tap(HOME.tools, 2.0);
+    let_the_slides_end(&mut program);
+    program.tap(TOOLS.pen, 3.0);
+    let_the_slides_end(&mut program);
+    assert!(tap_the_boards_mark(&mut program, 4.0));
+    assert_eq!(program.app().heard_marks, ["home", "pen"], "the pen page is on top now, and the home page under it hears nothing");
+    assert_eq!(program.app().mark_presses, 2);
+}
+
+/// Close the page on top, and the page under it gets the signal at once,
+/// even while the closed page is still sliding away.
+#[test]
+fn closing_the_page_on_top_hands_the_signal_to_the_page_under_it_at_once() {
+    let mut program: Program<AppState> = at_the_pen();
+    program.tap(PEN.done, 1.0);
+    frame(&mut program);
+    assert!(program.is_page_arriving_or_leaving() && program.is_drawn::<PenPage>(), "the pen page is still sliding away");
+    mark_the_board(&mut program);
+    assert_eq!(program.app().heard_marks, ["home"], "the home page is the page on top of the board again");
+}
+
+/// A page on top of the board whose `backdrop` line wires no signal
+/// hands it to nobody: not to the home page under it.
+#[test]
+fn a_page_on_top_that_wires_no_signal_hands_it_to_nobody() {
+    let mut program: Program<AppState> = at_the_split();
+    mark_the_board(&mut program);
+    assert_eq!(program.app().mark_presses, 1, "the board heard the press");
+    assert!(program.app().heard_marks.is_empty(), "the split page is on top and its line wires none");
+}

@@ -59,6 +59,7 @@ pub fn as_built(page: &Page, slices: &'static [ImageSlice]) -> &'static StaticPa
         popups: leak(&page.popups),
         has_backdrop: page.has_backdrop,
         backdrop_in: page.backdrop_in,
+        backdrop_page: page.backdrop_page,
         drivers: leak(&page.drivers),
         behaviors: leak(&page.behaviors),
         value_follows: leak(&page.value_follows),

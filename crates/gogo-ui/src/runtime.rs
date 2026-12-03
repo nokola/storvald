@@ -327,6 +327,22 @@ pub trait HandlerName: Clone {
         let _ = (node, signal);
         None
     }
+
+    /// True when the page's file wires a signal of the backdrop page to
+    /// a handler (`backdrop page="board_page.gogo", on:tapped=BoardTapped`).
+    ///
+    /// Needed so an engine keeps room for those signals only for a page
+    /// that hears some.
+    const HEARS_BACKDROP: bool = false;
+
+    /// Variant the page's `backdrop` line wires `signal` to. `signal`: a
+    /// value of the backdrop page's `Signal` enum. `None`: the line wires
+    /// no handler to it, or `signal` is of another page's enum (the
+    /// program's backdrop page is not a page of the file `page=` names).
+    fn from_backdrop_signal(signal: &dyn std::any::Any) -> Option<Self> {
+        let _ = signal;
+        None
+    }
 }
 
 /// One field value a repeat item carries — the leaf types the shipped

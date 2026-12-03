@@ -12,7 +12,7 @@ use gogo_ui::{Buttons, CapturedMouse, Draw, Event, EventList, Hook, ImageKey, Ke
 
 #[cfg(feature = "gpu")]
 use crate::page::PageGpu;
-use crate::page::{Back, ChildPageSignals, Fonts, Host, IntoPage, KeptOffScreen, Nav, OffScreenPage, OtherLivePages, PageKind, PageObject, Request};
+use crate::page::{Back, Fonts, Host, IntoPage, KeptOffScreen, Nav, OffScreenPage, OtherLivePages, PageKind, PageObject, Request, SignalsToHear};
 use crate::pages::{PageUi, PageId, PagePlatform, PagePose, PageStack, UiAssets};
 
 /// Root of a page: first node of its file.
@@ -172,6 +172,12 @@ pub struct Program<A = ()> {
     /// backdrop that is not leaving (`order_drawn_pages`). `None`:
     /// backdrop page shows in the whole window.
     backdrop_box: Option<(PageId, NodeId)>,
+    /// Page on top of the backdrop, and its root: last page of the back
+    /// stack whose file says `backdrop` (`order_drawn_pages`). It gets
+    /// the backdrop page's signals (`Host::emit`). A closed page is off
+    /// the back stack while it slides away, so the page under it gets
+    /// them at once. `None`: no page on the back stack says `backdrop`.
+    backdrop_hearer: Option<(PageId, NodeId)>,
     /// True while a drawn page is on backdrop page and none covers it:
     /// backdrop page is drawn, when the box it shows in is
     /// (`frame_backdrop_in_its_box`).
@@ -209,10 +215,11 @@ pub struct Program<A = ()> {
     /// Pages kept off screen, in the order kept (`Nav::keep_off_screen`).
     /// None of them is in draw order or on the back stack.
     kept_off_screen: Vec<KeptOffScreen>,
-    /// By page's id in `stack`: signals of its child pages, kept until
-    /// page hears them (`Host::emit`). `None`, or past the end: page's
-    /// file wires no signal of a child page.
-    child_page_signals: Vec<Option<ChildPageSignals>>,
+    /// By page's id in `stack`: signals of other pages, kept until page
+    /// hears them (`Host::emit`): its child pages', and the backdrop
+    /// page's while it is on top of the backdrop. `None`, or past the
+    /// end: page's file wires no signal of another page.
+    signals_to_hear: Vec<Option<SignalsToHear>>,
 }
 
 /// Takes off `renderer` the pictures `page_ui`'s code took off their
@@ -283,6 +290,7 @@ impl<A: 'static> Program<A> {
             layers: Vec::new(),
             backdrop: None,
             backdrop_box: None,
+            backdrop_hearer: None,
             is_backdrop_shown: false,
             parent_of: Vec::new(),
             child_order: Vec::new(),
@@ -292,7 +300,7 @@ impl<A: 'static> Program<A> {
             has_depth_surface: built.has_depth_surface,
             posed: RefCell::new(Vec::new()),
             kept_off_screen: Vec::new(),
-            child_page_signals: Vec::new(),
+            signals_to_hear: Vec::new(),
         };
         program.open(first.into_page_object().0);
         program.carry_out_requests();
@@ -1845,7 +1853,7 @@ impl<A: 'static> Program<A> {
                 page_ui.depth_format = renderer.depth_format();
                 // No other page to call into: the pages are lent to
                 // `page_gpu`, which draws them.
-                let no_others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut [], before: &mut [], after: &mut [], split_at: id.index(), own: id, parent_of: &self.parent_of, back_stack: &self.back_stack, child_page_signals: &mut self.child_page_signals, backdrop: None };
+                let no_others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut [], before: &mut [], after: &mut [], split_at: id.index(), own: id, parent_of: &self.parent_of, back_stack: &self.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: None, backdrop_hearer: None };
                 let mut host: Host<'_, A> = Host { app: &mut self.app, ui: page_ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text }, others: no_others };
                 let mut page_gpu: PageGpu<'_> = PageGpu { device: &gpu.device, queue: &gpu.queue, renderer: &mut *renderer, assets: &self.assets, others, kept: &self.kept_off_screen };
                 object.before_draw(&mut host, &mut page_gpu);
@@ -1916,7 +1924,7 @@ impl<A: 'static> Program<A> {
         let mut object: Box<dyn PageObject<A>> = self.objects[id.index()].take().expect("a live page has its struct");
         self.nav.caller = Some(id);
         let (ui, before, after) = self.stack.one_and_other_slots(id);
-        let others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut self.objects, before, after, split_at: id.index(), own: id, parent_of: &self.parent_of, back_stack: &self.back_stack, child_page_signals: &mut self.child_page_signals, backdrop: self.backdrop };
+        let others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut self.objects, before, after, split_at: id.index(), own: id, parent_of: &self.parent_of, back_stack: &self.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: self.backdrop, backdrop_hearer: self.backdrop_hearer };
         let mut host: Host<'_, A> = Host { app: &mut self.app, ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text }, others };
         let result: R = f(object.as_mut(), &mut host);
         self.nav.caller = None;
@@ -1924,16 +1932,6 @@ impl<A: 'static> Program<A> {
         result
     }
 
-    /// Hands a page its events, then does what page asked for.
-    /// Hands each page the flips of its arrangements that have landed
-    /// since it was last asked, as events of its
-    /// `on:arrangement_settled=` lines.
-    ///
-    /// Needed once a frame, after pages are laid out: only then is it
-    /// known whether a flip asked in this frame moves anything.
-    ///
-    /// Returns true when a page heard one: its code may have written
-    /// into a page.
     /// Hands each page the `autorepeat` events its Buttons held down
     /// counted in this frame's `Input::tick`, in the order they fell due.
     ///
@@ -1950,6 +1948,15 @@ impl<A: 'static> Program<A> {
         did_tell
     }
 
+    /// Hands each page the flips of its arrangements that have landed
+    /// since it was last asked, as events of its
+    /// `on:arrangement_settled=` lines.
+    ///
+    /// Needed once a frame, after pages are laid out: only then is it
+    /// known whether a flip asked in this frame moves anything.
+    ///
+    /// Returns true when a page heard one: its code may have written
+    /// into a page.
     fn tell_settled_arrangements(&mut self) -> bool {
         let mut did_tell: bool = false;
         let mut from: usize = 0;
@@ -1961,6 +1968,7 @@ impl<A: 'static> Program<A> {
         did_tell
     }
 
+    /// Hands a page its events, then does what page asked for.
     fn hand_events(&mut self, id: PageId, events: &[Event]) {
         for event in events {
             self.call(id, |page, host| page.handle(host, event));
@@ -1997,9 +2005,9 @@ impl<A: 'static> Program<A> {
 
     fn carry_out_asked(&mut self) {
         self.nav.did_page_call_another = false;
-        while !self.nav.requests.is_empty() || self.nav.has_child_page_signals {
-            if self.nav.has_child_page_signals {
-                self.hand_child_page_signals();
+        while !self.nav.requests.is_empty() || self.nav.has_signals_to_hear {
+            if self.nav.has_signals_to_hear {
+                self.hand_signals_to_hear();
             }
             for request in std::mem::take(&mut self.nav.requests) {
                 match request {
@@ -2021,38 +2029,39 @@ impl<A: 'static> Program<A> {
         }
     }
 
-    /// Hands each page the signals its child pages raised since it was
-    /// last asked (`Host::emit`), as the handlers its file wires them
-    /// to.
+    /// Hands each page the signals other pages raised for it since it was
+    /// last asked (`Host::emit`): its child pages', and the backdrop
+    /// page's while it is on top of the backdrop, as the handlers its
+    /// file wires them to.
     ///
-    /// Needed here, among what pages asked of `Nav`: a parent page hears
-    /// its child page once the function that raised the signal has
-    /// returned, and before pages are laid out.
+    /// Needed here, among what pages asked of `Nav`: a page hears another
+    /// page once the function that raised the signal has returned, and
+    /// before pages are laid out.
     ///
-    /// Out of line: a program with no child page signal pays one
-    /// compare where requests are carried out.
+    /// Out of line: a program with no such signal pays one compare where
+    /// requests are carried out.
     #[cold]
     #[inline(never)]
-    fn hand_child_page_signals(&mut self) {
-        self.nav.has_child_page_signals = false;
-        for index in 0..self.child_page_signals.len() {
-            if !self.child_page_signals[index].as_ref().is_some_and(|signals| signals.has_kept) {
+    fn hand_signals_to_hear(&mut self) {
+        self.nav.has_signals_to_hear = false;
+        for index in 0..self.signals_to_hear.len() {
+            if !self.signals_to_hear[index].as_ref().is_some_and(|signals| signals.has_kept) {
                 continue;
             }
-            let Some(signals) = self.child_page_signals[index].as_mut() else { continue };
+            let Some(signals) = self.signals_to_hear[index].as_mut() else { continue };
             // The signals to hear leave `kept`, which stays in place
-            // and empty: a child page that raises one while this page
-            // answers (its parent called into it) has room to keep it,
-            // and it is heard in the next round.
+            // and empty: a page that raises one while this page answers
+            // (this page called into it) has room to keep it, and it is
+            // heard in the next round.
             signals.has_kept = false;
             std::mem::swap(&mut signals.kept, &mut signals.hearing);
             // A box of nothing allocates nothing.
             let mut hearing: Box<dyn std::any::Any> = std::mem::replace(&mut signals.hearing, Box::new(()));
             let id: PageId = PageId::from_index(index);
             if self.stack.contains(id) && self.objects[index].is_some() {
-                self.call(id, |page, host| page.hear_child_page_signals(host, hearing.as_mut()));
+                self.call(id, |page, host| page.hear_signals(host, hearing.as_mut()));
             }
-            if let Some(signals) = self.child_page_signals[index].as_mut() {
+            if let Some(signals) = self.signals_to_hear[index].as_mut() {
                 signals.hearing = hearing;
             }
         }
@@ -2102,13 +2111,13 @@ impl<A: 'static> Program<A> {
             self.parent_of.resize(id.index() + 1, None);
         }
         self.parent_of[id.index()] = None;
-        // The list grows for the first page that hears a child page: a
+        // The list grows for the first page that hears another page: a
         // program with none never allocates it.
-        let signals: Option<ChildPageSignals> = page.new_child_page_signals();
-        if signals.is_some() && self.child_page_signals.len() <= id.index() {
-            self.child_page_signals.resize_with(id.index() + 1, || None);
+        let signals: Option<SignalsToHear> = page.new_signals_to_hear();
+        if signals.is_some() && self.signals_to_hear.len() <= id.index() {
+            self.signals_to_hear.resize_with(id.index() + 1, || None);
         }
-        if let Some(slot) = self.child_page_signals.get_mut(id.index()) {
+        if let Some(slot) = self.signals_to_hear.get_mut(id.index()) {
             *slot = signals;
         }
         self.objects[id.index()] = Some(page);
@@ -2143,7 +2152,7 @@ impl<A: 'static> Program<A> {
         }
         self.stack.remove(id);
         self.objects[id.index()] = None;
-        if let Some(slot) = self.child_page_signals.get_mut(id.index()) {
+        if let Some(slot) = self.signals_to_hear.get_mut(id.index()) {
             *slot = None;
         }
         self.has_freed_a_page = true;
@@ -2400,6 +2409,7 @@ impl<A: 'static> Program<A> {
         let topmost_covering: Option<usize> = self.topmost_covering();
         let topmost_on_backdrop: Option<usize> = self.topmost_on_backdrop();
         let lowest_drawn: usize = topmost_covering.max(topmost_on_backdrop).unwrap_or(0);
+        self.backdrop_hearer = topmost_on_backdrop.map(|place| (self.back_stack[place], ROOT));
         if let Some(backdrop) = self.backdrop {
             // A page on the backdrop that leaves keeps it drawn until
             // it is off screen: page that comes back shows over it.

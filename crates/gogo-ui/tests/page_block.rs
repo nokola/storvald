@@ -224,11 +224,12 @@ page {
     }
 }
 
-/// `in=` is the one word a `backdrop` line takes, and it takes a name.
+/// A `backdrop` line takes `in=` with a name, and `page=` with `on:`
+/// words (tests/backdrop_signals.rs), and no other word.
 #[test]
 fn backdrop_takes_in_and_no_other_word() {
     let number: String = BACKDROP_IN_A_BOX.replace("in=picture", "in=3");
-    assert!(message(&number, "G7021").contains("`backdrop in=<box>`"), "{}", message(&number, "G7021"));
+    assert!(message(&number, "G7021").contains("(`in=<box>`)"), "{}", message(&number, "G7021"));
     let two_words: String = BACKDROP_IN_A_BOX.replace("in=picture", "in=picture, opacity=0.5");
     assert!(codes(&two_words).contains(&"G7021".to_string()), "{:?}", codes(&two_words));
     let other_word: String = BACKDROP_IN_A_BOX.replace("in=picture", "box=picture");

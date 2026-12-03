@@ -1300,11 +1300,25 @@ View settingsSheet {
   rectangle at rest, on whole device pixels, and draws none of it while
   the box is not drawn. A saved file that names another box needs a
   rebuild.
+- **`backdrop page="<file>", on:<signal>=<Handler>`**: the page hears
+  the backdrop page's signals (`backdrop page="board_page.gogo",
+  on:marked=BoardMarked`). The program's code picks the backdrop page,
+  so `page=` names its file (`Page::backdrop_page`); each `on:` word
+  wires one of its signals to a handler of this page, as on a
+  `ChildPage` line, and the signal comes on the page's root. The page
+  on top gets the backdrop's signal. Close it, and the page under it
+  gets the signal at once, even while the closed page is still sliding
+  away. If the page on top doesn't wire the signal, nobody gets it. An
+  `on:` word with no `page=`, a signal the file does not declare, or
+  one wired to an action: G7024. `page=` with no `on:` word, or one
+  that names no page: G7021. A saved file that names another page
+  needs a rebuild.
 - **A page's signals**: `signal` lines in the `page` block, above the
-  root, say what the page tells the page it is a child page of
+  root, say what the page tells the page that shows it
   (`page { signal start_pressed  View root { … } }`), in the words of a
   widget's `signal` line. The `ChildPage` line that names the file wires
-  them (ChildPage, below).
+  them (ChildPage, below); for the backdrop page, the `backdrop` line of
+  the page on top of it.
 - NOT hidden by default: `visibility=gone` is state the file declares, never
   an identity default.
 

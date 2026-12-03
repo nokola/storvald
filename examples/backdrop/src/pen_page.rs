@@ -22,6 +22,7 @@ impl Page<AppState> for PenPage {
         match event.handler {
             Handler::Help => host.nav.go(HelpPage),
             Handler::Done => host.nav.back(),
+            Handler::BoardMarked => host.app.heard_marks.push("pen"),
         }
     }
 }

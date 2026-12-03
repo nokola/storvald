@@ -5,6 +5,8 @@
 //!   program draws it once, still, under a page whose file says
 //!   `backdrop`.
 //! - `home_page`: first page, on the board (`page { backdrop  View … }`).
+//!   It hears the board's signal while it is on top of the board
+//!   (`backdrop page="board_page.gogo", on:marked=boardMarked`).
 //! - `tools_page`: fullscreen list. It covers the board.
 //! - `pen_page`: opened from the list, on the board again. The list is
 //!   not drawn under it, and comes back when it leaves.
@@ -37,6 +39,9 @@ use turbodot::{Program, WindowOptions};
 pub struct AppState {
     /// Count of presses of the board's own button.
     pub mark_presses: u32,
+    /// The page that heard each press of the board's button, in order:
+    /// `"home"`, `"pen"`.
+    pub heard_marks: Vec<&'static str>,
 }
 
 /// Opens window on the home page, stays until window is closed. Debug
