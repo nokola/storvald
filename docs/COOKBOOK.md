@@ -1324,6 +1324,11 @@ View settingsPage .SlidingPage background=#17181C {
   `homePage.translate.x from=-30, to=0, duration=0.2`.
 - What the host draws in the page with its own code (a GPU picture, a
   child page) moves and fades with the page.
+- On TurboDot the page under hears each step in its code: `covered` as
+  a page opens over it, `show` as that page starts to leave, `arrived`
+  once it is off screen. A main screen hides its bars in `covered`,
+  shows them again in `show`, and shows its ad banner in `arrived`, when
+  nothing slides over it any more.
 
 ---
 

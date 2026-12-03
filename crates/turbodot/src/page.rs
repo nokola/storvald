@@ -509,6 +509,19 @@ pub trait Page<A = ()>: Sized + 'static {
         let _ = host;
     }
 
+    /// Called when a page opens over this one, see-through or not. This
+    /// page hears `show` when that page has left. A page that
+    /// `Nav::replace` puts over it in place of another is no new call:
+    /// this page is still covered.
+    ///
+    /// Needed for what belongs to this page alone and must not show
+    /// under a page over it: a main screen's bars, its ad banner.
+    ///
+    /// Its child pages hear it too, as they hear `show`.
+    fn covered(&mut self, host: &mut Host<'_, A>) {
+        let _ = host;
+    }
+
     /// The page's generated `Widgets` (`ui::<file>::Widgets`), which the
     /// page keeps as a field: `Some(&mut self.widgets)`. Leave it out when
     /// the page's file places no widget with code.
@@ -728,6 +741,11 @@ pub trait CachedPage<A = ()>: Sized + 'static {
         let _ = host;
     }
 
+    /// As `Page::covered`.
+    fn covered(&mut self, host: &mut Host<'_, A>) {
+        let _ = host;
+    }
+
     /// As `Page::widgets`.
     fn widgets(&mut self) -> Option<&mut dyn WidgetSet<Self::Handler>> {
         None
@@ -833,6 +851,7 @@ pub(crate) trait PageObject<A> {
     #[cfg(feature = "gpu")]
     fn draw_surface_gpu(&self, app: &A, surface: gogo_ui::GpuSurface, pass: &mut wgpu::RenderPass<'_>, place: &gogo_wgpu::SurfacePlace);
     fn show(&mut self, host: &mut Host<'_, A>);
+    fn covered(&mut self, host: &mut Host<'_, A>);
     /// Reads page's handler names from `ui` (`HandlerTable`). Called when
     /// page is made and when a saved file replaced its strings.
     fn read_handler_names(&mut self, ui: &PageUi);
@@ -1014,6 +1033,9 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
     fn show(&mut self, host: &mut Host<'_, A>) {
         self.0.show(host);
     }
+    fn covered(&mut self, host: &mut Host<'_, A>) {
+        self.0.covered(host);
+    }
     fn read_handler_names(&mut self, ui: &PageUi) {
         self.1.read(ui);
     }
@@ -1105,6 +1127,9 @@ impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
     }
     fn show(&mut self, host: &mut Host<'_, A>) {
         self.0.show(host);
+    }
+    fn covered(&mut self, host: &mut Host<'_, A>) {
+        self.0.covered(host);
     }
     fn read_handler_names(&mut self, ui: &PageUi) {
         self.1.read(ui);

@@ -1604,7 +1604,7 @@ impl<A: 'static> Program<A> {
     /// Needed for what opens a page from outside a page: a host that got
     /// a file to show, a test.
     pub fn go<P: IntoPage<A, Kind>, Kind>(&mut self, page: P) {
-        self.open(page.into_page_object().0);
+        self.open_over_top(page.into_page_object().0);
         self.carry_out_requests();
     }
 
@@ -2011,7 +2011,7 @@ impl<A: 'static> Program<A> {
             }
             for request in std::mem::take(&mut self.nav.requests) {
                 match request {
-                    Request::Go(page) => self.open(page),
+                    Request::Go(page) => self.open_over_top(page),
                     Request::Replace(page) => self.replace(page),
                     Request::Back => {
                         self.back_once();
@@ -2212,6 +2212,19 @@ impl<A: 'static> Program<A> {
         } else {
             self.free(id);
         }
+    }
+
+    /// Opens `fresh` over page on screen, which hears `covered` first,
+    /// with its child pages (`Page::covered`).
+    ///
+    /// Needed for `Nav::go` and `Program::go` only: `Nav::replace` opens
+    /// a page in place of the one on screen, and the page under that one
+    /// is still covered.
+    fn open_over_top(&mut self, fresh: Box<dyn PageObject<A>>) {
+        if let Some(&under) = self.back_stack.last() {
+            self.call_with_children(under, |page, host| page.covered(host));
+        }
+        self.open(fresh);
     }
 
     /// Opens `fresh` over page on screen. Cached page of that type, or one

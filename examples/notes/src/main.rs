@@ -504,6 +504,108 @@ mod tests {
         assert_eq!(program.cached_page_count(), 1);
     }
 
+    /// Page on screen hears `covered` when a page opens over it, with its
+    /// child pages, whoever opens it (`Nav::go`, `Program::go`); `show`
+    /// when that page starts to leave; `arrived` once it is off screen. A
+    /// page put in place of the one over it (`Nav::replace`) is no new
+    /// cover. Cached page too.
+    ///
+    /// Needed for what belongs to a page alone and must not show under a
+    /// page over it: a main screen's bars, its ad banner.
+    #[test]
+    fn a_page_hears_when_a_page_opens_over_it() {
+        /// `home_page.gogo` with the part in its footer, telling its calls.
+        /// Its "add note" opens the edit page.
+        struct UnderPage;
+        impl Page<AppState> for UnderPage {
+            const PAGE: &'static BuiltPage = &home_page::PAGE;
+            type Handler = home_page::Handler;
+            fn loaded(&mut self, host: &mut Host<AppState>) {
+                // By its plain node: the box's own name takes the footer page only.
+                host.nav.set_child_page(HOME.footer.node(), PartPage);
+            }
+            fn show(&mut self, host: &mut Host<AppState>) {
+                host.app.page_log.push("under shown");
+            }
+            fn covered(&mut self, host: &mut Host<AppState>) {
+                host.app.page_log.push("under covered");
+            }
+            fn arrived(&mut self, host: &mut Host<AppState>) {
+                host.app.page_log.push("under arrived");
+            }
+            fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<home_page::Handler>) {
+                if matches!(event.handler, home_page::Handler::AddNote) {
+                    host.nav.go(EditPage::new(0));
+                }
+            }
+        }
+        /// `footer_page.gogo` as the under page's child page, telling its
+        /// calls.
+        struct PartPage;
+        impl Page<AppState> for PartPage {
+            const PAGE: &'static BuiltPage = &footer_page::PAGE;
+            type Handler = footer_page::Handler;
+            fn show(&mut self, host: &mut Host<AppState>) {
+                host.app.page_log.push("part shown");
+            }
+            fn covered(&mut self, host: &mut Host<AppState>) {
+                host.app.page_log.push("part covered");
+            }
+            fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<footer_page::Handler>) {}
+        }
+        /// `settings_page.gogo` as a cached page, telling when it is
+        /// covered.
+        struct CachedUnderPage;
+        impl CachedPage<AppState> for CachedUnderPage {
+            const PAGE: &'static BuiltPage = &settings_page::PAGE;
+            type Handler = settings_page::Handler;
+            fn covered(&mut self, host: &mut Host<AppState>) {
+                host.app.page_log.push("cached covered");
+            }
+            fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<settings_page::Handler>) {}
+            fn reopened(&mut self, _fresh: CachedUnderPage) {}
+        }
+        let mut program: Program<AppState> = Program::new(&crate::ui::BUILT, AppState::default(), UnderPage).expect("the pages can be shown");
+        frame(&mut program, 0.0);
+        program.app_mut().page_log.clear();
+
+        program.tap(HOME.add_note, 1.0);
+        assert!(program.page::<EditPage>().is_some(), "the page's own tap opened the edit page");
+        assert_eq!(program.app().page_log, ["under covered", "part covered"], "as the page opens, before it is in place");
+        let_the_slides_end(&mut program);
+        assert_eq!(program.app().page_log, ["under covered", "part covered", "edit arrived", "footer arrived"], "once, then the edit page arrives");
+        program.back();
+        program.back();
+        let_the_slides_end(&mut program);
+
+        program.app_mut().page_log.clear();
+        program.go(ClearPage);
+        assert_eq!(program.app().page_log, ["under covered", "part covered"], "the host's open too");
+        let_the_slides_end(&mut program);
+
+        program.app_mut().page_log.clear();
+        assert!(program.back());
+        assert_eq!(program.app().page_log, ["under shown", "part shown"], "as the page over it starts to leave");
+        let_the_slides_end(&mut program);
+        assert_eq!(program.app().page_log, ["under shown", "part shown", "clear left", "under arrived"], "then once it is off screen");
+
+        program.go(ClearPage);
+        let_the_slides_end(&mut program);
+        program.app_mut().page_log.clear();
+        program.tap(CLEAR.clear_all, 2.0);
+        assert!(program.page::<DroppedPage>().is_some(), "a page in place of the clear page");
+        let_the_slides_end(&mut program);
+        assert_eq!(program.app().page_log, ["clear left"], "still covered: no new call");
+        program.back();
+        let_the_slides_end(&mut program);
+
+        program.go(CachedUnderPage);
+        let_the_slides_end(&mut program);
+        program.app_mut().page_log.clear();
+        program.go(ClearPage);
+        assert_eq!(program.app().page_log, ["cached covered"], "a cached page hears it too");
+    }
+
     /// Program follows its pages' files in a folder its host names: a
     /// save there shows in the open page.
     ///
