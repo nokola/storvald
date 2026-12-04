@@ -1,6 +1,6 @@
-# `start_program` at commit 2b865237f9eda07fcff06dba60d34997d951c049: instructions by function, 1063381 in all.
+# `start_program` at commit 994057370b7fa1717b804fb25d829d4d63c5ba21: instructions by function, 1063413 in all.
 # A function's own code only: what it calls is counted at the called function.
-368787 __memcpy_avx_unaligned_erms
+368813 __memcpy_avx_unaligned_erms
 32186 _int_malloc
 25534 harfrust::hb::ot_shape::shape_internal
 22228 <cosmic_text::attrs::AttrsList>::get_span
@@ -100,7 +100,7 @@
 1558 <harfrust::hb::ot_shape_plan::ShapePlanKey>::matches
 1547 <read_fonts::table_ref::TableRef<read_fonts::tables::layout::CoverageFormat2Marker>>::range_records
 1506 <harfrust::hb::ot_shape::hb_ot_shape_planner_t>::compile
-1449 __memcmp_avx2_movbe
+1451 __memcmp_avx2_movbe
 1444 <read_fonts::table_ref::TableRef<read_fonts::tables::gsub::LigatureSubstFormat1Marker>>::ligature_sets
 1440 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 1403 <harfrust::hb::buffer::hb_buffer_t>::sync
@@ -262,10 +262,10 @@
 178 <read_fonts::tables::cmap::CmapSubtable as read_fonts::read::FontRead>::read
 175 <alloc::vec::Vec<std::sync::once_lock::OnceLock<core::option::Option<alloc::boxed::Box<harfrust::hb::ot::lookup::LookupInfo>>>>>::resize_with::<<std::sync::once_lock::OnceLock<core::option::Option<alloc::boxed::Box<harfrust::hb::ot::lookup::LookupInfo>>> as core::default::Default>::default>
 174 <turbodot::program::Program<storvald_perf::AppState>>::call_with_children
+173 <turbodot::program::Program<storvald_perf::AppState>>::with_reloader::<storvald_perf::pages::FirstPage, turbodot::page::AsPage>
 172 <cosmic_text::font::system::FontMatchKey>::new
 171 gogo_ui::runtime::own_word
 169 <hashbrown::raw::RawTableInner>::fallible_with_capacity::<alloc::alloc::Global>
-169 <turbodot::program::Program<storvald_perf::AppState>>::with_reloader::<storvald_perf::pages::FirstPage, turbodot::page::AsPage>
 168 <alloc::raw_vec::RawVec<cosmic_text::shape::ShapeWord>>::grow_one
 168 <alloc::raw_vec::RawVec<harfrust::hb::ot_map::lookup_map_t>>::grow_one
 168 <unicode_bidi::char_data::HardcodedBidiData as unicode_bidi::data_source::BidiDataSource>::bidi_class
