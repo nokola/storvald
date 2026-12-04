@@ -84,7 +84,7 @@ impl Gfx {
         if !takes_a_software_adapter && adapter.get_info().device_type == wgpu::DeviceType::Cpu {
             return Err("only a software adapter".to_string());
         }
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).map_err(|e| format!("no GPU device: {e}"))?;
+        let (device, queue) = pollster::block_on(adapter.request_device(&crate::gpu_start::device_descriptor(&adapter, wgpu::Features::empty()))).map_err(|e| format!("no GPU device: {e}"))?;
         let caps = surface.get_capabilities(&adapter);
         if caps.formats.is_empty() {
             return Err("the GPU adapter cannot draw into the window".to_string());

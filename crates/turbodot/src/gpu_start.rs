@@ -6,6 +6,8 @@
 //! every launch. Such a phone draws right on OpenGL.
 //!
 //! - [`instance`]: wgpu instance on named backends.
+//! - [`device_descriptor`]: device to ask a GPU for. [`check_formats`]:
+//!   whether a GPU can draw with program's own texture formats.
 //! - [`GpuDriver`], [`known_bad_driver`]: Vulkan drivers known bad, told
 //!   before the Vulkan device exists.
 //! - [`remembered`], [`remember`]: answer of a driver check, kept between
@@ -98,6 +100,80 @@ pub fn backend_name(backend: wgpu::Backend) -> &'static str {
 pub fn adapter_line(adapter: &wgpu::Adapter) -> String {
     let info = adapter.get_info();
     format!("{} / {} / {:?} / driver {} {}", info.name, info.vendor, info.backend, info.driver, info.driver_info.lines().next().unwrap_or(""))
+}
+
+/// Device request a program makes of `adapter`: adapter's own limits, GPU
+/// memory in small blocks, and the `features` program's own drawing needs
+/// (`Features::empty()` for pages alone).
+///
+/// Needed because wgpu's default request asks for more than an OpenGL ES
+/// 3.0 GPU has (8 storage buffers a shader stage, where such a GPU reports
+/// 0), so that phone gets no device and shows nothing; and its default
+/// memory hint reserves big blocks (192 MB on an RTX 4070 for 3.6 MB of
+/// textures; on a phone, the "Graphics" line of its memory list).
+///
+/// A feature `adapter` lacks refuses the device at the request, named,
+/// not at a first pipeline.
+pub fn device_descriptor(adapter: &wgpu::Adapter, features: wgpu::Features) -> wgpu::DeviceDescriptor<'static> {
+    wgpu::DeviceDescriptor { label: Some("turbodot"), required_features: features, required_limits: adapter.limits(), memory_hints: wgpu::MemoryHints::MemoryUsage, ..Default::default() }
+}
+
+/// A texture format program draws with, and what it needs a GPU to do
+/// with it: `usages` (`RENDER_ATTACHMENT` to draw into it) and `flags`
+/// (`BLENDABLE`, `FILTERABLE`).
+#[derive(Clone, Copy, Debug)]
+pub struct FormatNeed {
+    /// What program calls it, for the line that refuses a GPU: "canvas".
+    pub what: &'static str,
+    pub format: wgpu::TextureFormat,
+    pub usages: wgpu::TextureUsages,
+    pub flags: wgpu::TextureFormatFeatureFlags,
+}
+
+/// Checks that `adapter` can do with each format what `needs` asks.
+///
+/// Needed so a GPU that cannot is refused at start, in one line naming
+/// what is missing, and not shown as a black picture where program's own
+/// texture should be. On OpenGL ES 3.0, drawing into a 16-bit float
+/// format is an extension (`EXT_color_buffer_half_float`) a driver may
+/// lack.
+///
+/// Returns the first format with something missing, in words, with
+/// [`adapter_line`].
+pub fn check_formats(adapter: &wgpu::Adapter, needs: &[FormatNeed]) -> Result<(), String> {
+    for need in needs {
+        let missing: Vec<String> = missing_words(adapter.get_texture_format_features(need.format), need);
+        if !missing.is_empty() {
+            return Err(format!("the {} format {:?} cannot be used on this GPU: missing {} ({})", need.what, need.format, missing.join(", "), adapter_line(adapter)));
+        }
+    }
+    Ok(())
+}
+
+/// What `features` lacks of `need`, in words.
+fn missing_words(features: wgpu::TextureFormatFeatures, need: &FormatNeed) -> Vec<String> {
+    let mut words: Vec<String> = Vec::new();
+    let usages: wgpu::TextureUsages = need.usages - features.allowed_usages;
+    if usages.contains(wgpu::TextureUsages::RENDER_ATTACHMENT) {
+        let half_float: bool = matches!(need.format, wgpu::TextureFormat::R16Float | wgpu::TextureFormat::Rg16Float | wgpu::TextureFormat::Rgba16Float);
+        words.push(if half_float { "drawing into it (OpenGL ES: EXT_color_buffer_half_float)" } else { "drawing into it" }.to_string());
+    }
+    let other_usages: wgpu::TextureUsages = usages - wgpu::TextureUsages::RENDER_ATTACHMENT;
+    if !other_usages.is_empty() {
+        words.push(format!("{other_usages:?}"));
+    }
+    let flags: wgpu::TextureFormatFeatureFlags = need.flags - features.flags;
+    if flags.contains(wgpu::TextureFormatFeatureFlags::BLENDABLE) {
+        words.push("blending".to_string());
+    }
+    if flags.contains(wgpu::TextureFormatFeatureFlags::FILTERABLE) {
+        words.push("linear filtering".to_string());
+    }
+    let other_flags: wgpu::TextureFormatFeatureFlags = flags - (wgpu::TextureFormatFeatureFlags::BLENDABLE | wgpu::TextureFormatFeatureFlags::FILTERABLE);
+    if !other_flags.is_empty() {
+        words.push(format!("{other_flags:?}"));
+    }
+    words
 }
 
 /// What a rule may ask of a GPU: what its driver says about itself, and

@@ -72,8 +72,9 @@
 //!   program's pages to a [`Picture`] with the renderer a window uses, to
 //!   check pixels or to save a PNG and look at it.
 //! - [`gpu_start`] holds what a GPU start decides by: the backends to ask
-//!   for, the Vulkan drivers known to be bad, and the file a phone keeps
-//!   its backend in. [`gpu_wait`] waits for the GPU's work the same way
+//!   for, the device to ask for, whether a GPU can draw with a program's
+//!   own texture formats, the Vulkan drivers known to be bad, and the file
+//!   a phone keeps its backend in. [`gpu_wait`] waits for the GPU's work the same way
 //!   on every driver; [`build_threads`] counts the threads that build
 //!   pipelines, so a GL frame knows when not to hold the context.
 //! - [`pictures`] holds how a program's pictures get their sizes and

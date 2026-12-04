@@ -133,7 +133,7 @@ impl Gpu {
         }
         let instance = wgpu::Instance::new(desc);
         let adapter: wgpu::Adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).ok()?;
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()?;
+        let (device, queue) = pollster::block_on(adapter.request_device(&crate::gpu_start::device_descriptor(&adapter, wgpu::Features::empty()))).ok()?;
         Some(Gpu { instance, adapter, device, queue })
     }
 
