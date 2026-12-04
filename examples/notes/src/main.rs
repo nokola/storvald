@@ -3098,6 +3098,33 @@ mod tests {
         assert_eq!(program.cached_page_count(), 0, "the page made ahead is the one on screen");
     }
 
+    /// A cached page that came back with no page made ahead does not
+    /// play its nodes' `on:show` at a later open: the user saw it, as
+    /// after a first open.
+    #[test]
+    fn a_cached_page_that_came_back_plays_no_entrances_at_a_later_open() {
+        use turbodot::gogo::Hook;
+        let mut program: Program<AppState> = started_with_pages_that_come_back(AppState::default());
+        open_settings(&mut program, 1.0);
+        let saved: turbodot::SavedPages = program.save_pages();
+        drop(program);
+
+        let mut program: Program<AppState> = Program::new(&crate::ui::BUILT, AppState::default(), HomePage).expect("the pages can be shown");
+        program.restorable::<EditPage, _>();
+        program.restorable::<SettingsPage, _>();
+        assert!(program.free_cached_page::<SettingsPage>(), "the fixture: no settings page made ahead");
+        assert_eq!(program.restore_pages(&saved), 1);
+        frame(&mut program, 0.0);
+        assert!(program.back());
+        let_the_slides_end(&mut program);
+        assert_eq!(program.cached_page_count(), 1, "the page that came back is kept");
+
+        program.tap(HOME.open_settings, 2.0);
+        frame(&mut program, 0.016);
+        let is_count_coming_in: bool = program.ui().runtime.is_hook_playing(&program.ui().page, SETTINGS.note_count, Hook::Show);
+        assert!(program.is_page_arriving_or_leaving() && !is_count_coming_in, "the page slides in, the count is as it was");
+    }
+
     /// A page that is not listed does not come back, nor do the pages
     /// over it: the user comes back to the pages under it.
     #[test]

@@ -2443,9 +2443,11 @@ impl<A: 'static> Program<A> {
             }
             None => {
                 let id: PageId = self.make(fresh, arrival == Arrival::Plays);
-                // Its nodes never play their `on:show`: the page was on
-                // screen when the user left the program.
-                self.has_played_entrances[id.index()] = true;
+                if arrival == Arrival::InPlace {
+                    // Its nodes never play their `on:show`: the page was
+                    // on screen when the user left the program.
+                    self.has_played_entrances[id.index()] = true;
+                }
                 id
             }
         };
