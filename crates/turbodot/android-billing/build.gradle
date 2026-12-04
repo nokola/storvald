@@ -1,0 +1,28 @@
+// TurboDot's billing part: one-time purchases in Google Play, over Play
+// Billing. An app's Android project holds this library only when the app
+// turns TurboDot's `billing` feature on, so an app without purchases ships
+// no billing library.
+//
+// Needs TurboDot's own library as the project `:turbodot` (the parts call
+// its PlatformServices).
+plugins { id 'com.android.library' }
+
+android {
+    namespace 'com.nokola.turbodot.billing'
+    compileSdk 36
+
+    defaultConfig {
+        minSdk 24
+        consumerProguardFiles 'consumer-rules.pro'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation project(':turbodot')
+    // Play rejects uploads on billing 7 or older from 2026-08-31.
+    implementation 'com.android.billingclient:billing:9.0.0'
+}

@@ -1,6 +1,7 @@
 //! The engine's side of Android: what Java sends (`PlatformEvent`), the
-//! calls into Java (`Android`, built on Android only), the touch log
-//! reader and the key table.
+//! calls into Java (`Android`, built on Android only), the parts an app
+//! turns on (`Ads` with the feature `ads`, `Billing` with `billing`), the
+//! touch log reader and the key table.
 //!
 //! Everything but the JNI calls is plain data in and out, so a test on a
 //! PC covers it without a phone.
@@ -13,6 +14,15 @@ mod jni;
 
 #[cfg(target_os = "android")]
 pub use jni::{Android, JavaArg};
+
+#[cfg(all(target_os = "android", feature = "ads"))]
+mod ads;
+#[cfg(all(target_os = "android", feature = "ads"))]
+pub use ads::Ads;
+#[cfg(all(target_os = "android", feature = "billing"))]
+mod billing;
+#[cfg(all(target_os = "android", feature = "billing"))]
+pub use billing::Billing;
 pub use touch_log::PlatformTouch;
 
 /// One insets pass from the OS (TurboDotActivity.onApplyWindowInsets),

@@ -1,9 +1,13 @@
-//! Every call the engine makes into TurboDot's Java (`src/android/jni.rs`)
-//! names a method TurboDot's Java has (`android/src/main/java`).
+//! Every call the engine makes into TurboDot's Java (`src/android/jni.rs`,
+//! and each part's file beside it) names a method that Java has
+//! (`android/`, and each part's library: `android-ads/`,
+//! `android-billing/`). Every signal a part's Java sends is one its Rust
+//! reads (`AdEvent::parse`, `PurchaseEvent::parse`).
 //!
-//! Needed because a call into Java is found by its name while the app
-//! runs: a method renamed or gone on one side builds on both, and fails
-//! only on a phone, when the call is made.
+//! Needed because a call into Java and a signal back are found by their
+//! names while the app runs: a name changed on one side builds on both,
+//! and fails only on a phone, when the call is made or the answer is
+//! dropped.
 
 use std::path::Path;
 
@@ -52,17 +56,46 @@ fn java_sources(dir: &Path, out: &mut String) {
     }
 }
 
+/// Each Rust file of calls into Java, the library folder whose Java it
+/// calls, and the fewest names it calls (fewer means the reading missed
+/// them).
+const CALLERS: [(&str, &str, usize); 3] = [("src/android/jni.rs", "android", 30), ("src/android/ads.rs", "android-ads", 14), ("src/android/billing.rs", "android-billing", 3)];
+
 #[test]
 fn every_call_into_java_names_a_method_the_java_has() {
     let root: &Path = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let rust: String = std::fs::read_to_string(root.join("src/android/jni.rs")).expect("jni.rs");
-    let mut java: String = String::new();
-    java_sources(&root.join("android/src/main/java"), &mut java);
-    let names: Vec<String> = called_names(&rust);
-    // `jni.rs` calls about forty methods: fewer means the reading missed them.
-    assert!(names.len() >= 30, "found {} names", names.len());
-    let missing: Vec<&String> = names.iter().filter(|name| !ANDROID_METHODS.contains(&name.as_str()) && !declares(&java, name)).collect();
-    assert!(missing.is_empty(), "jni.rs calls methods TurboDot's Java does not have: {missing:?}");
+    for (rust_file, java_folder, fewest) in CALLERS {
+        let rust: String = std::fs::read_to_string(root.join(rust_file)).expect("a Rust file of calls");
+        let mut java: String = String::new();
+        java_sources(&root.join(java_folder).join("src/main/java"), &mut java);
+        let names: Vec<String> = called_names(&rust);
+        assert!(names.len() >= fewest, "{rust_file}: found {} names", names.len());
+        let missing: Vec<&String> = names.iter().filter(|name| !ANDROID_METHODS.contains(&name.as_str()) && !declares(&java, name)).collect();
+        assert!(missing.is_empty(), "{rust_file} calls methods {java_folder}'s Java does not have: {missing:?}");
+    }
+}
+
+/// The names in `emitSignal("..")` of `java`, also with the name on the
+/// next line: the signals it sends.
+fn sent_signals(java: &str) -> Vec<String> {
+    let mut names: Vec<String> = java.split("emitSignal(").skip(1).filter_map(|rest| rest.trim_start().strip_prefix('"')).map(|rest| rest.split('"').next().unwrap_or("").to_string()).collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+#[test]
+fn every_signal_a_part_sends_is_one_its_rust_reads() {
+    let root: &Path = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for (java_folder, rust_file, fewest) in [("android-ads", "src/ads.rs", 8), ("android-billing", "src/billing.rs", 2)] {
+        let mut java: String = String::new();
+        java_sources(&root.join(java_folder).join("src/main/java"), &mut java);
+        let rust: String = std::fs::read_to_string(root.join(rust_file)).expect("a part's Rust");
+        let names: Vec<String> = sent_signals(&java);
+        assert!(names.len() >= fewest, "{java_folder}: found {} signals", names.len());
+        let unread: Vec<&String> = names.iter().filter(|name| !rust.contains(&format!("\"{name}\" =>"))).collect();
+        assert!(unread.is_empty(), "{java_folder}'s Java sends signals {rust_file} does not read: {unread:?}");
+    }
 }
 
 #[test]
@@ -75,4 +108,5 @@ fn the_reading_finds_kotlin_and_java_methods_and_skips_calls() {
     assert!(declares("    @JvmStatic var plugin: PlatformServices? = null", "getPlugin"));
     assert!(!declares("    @JvmStatic var plugin: PlatformServices? = null", "getPlug"));
     assert_eq!(called_names(r#"jni_str!("mailLog"), &jni_sig!("()V"), jni_str!("(Ljava/lang/String;)V")"#), ["mailLog"]);
+    assert_eq!(sent_signals("emitSignal(\"a\", 1)\nemitSignal(\n    \"b\",\n)\nfun emitSignal(name: String)"), ["a", "b"]);
 }

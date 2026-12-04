@@ -9,8 +9,9 @@
 //! loaded (`when ad_loaded` in the box's block hides it).
 //!
 //! The app implements [`AdService`] over its ad SDK and hands it to the
-//! program once ([`Program::set_ad_service`]). Consent, loading and
-//! full-screen ads stay the app's own.
+//! program once ([`Program::set_ad_service`]). On Android the SDK is
+//! TurboDot's (`android::Ads`): Google's consent form, the banner and the
+//! full-screen ad, with their answers as [`AdEvent`]s.
 //!
 //! Cargo feature `ads`. Without it this module is not built, and every
 //! `AdBanner` box takes no room: the same pages build with and without
@@ -245,4 +246,125 @@ fn is_node_shown(page_ui: &PageUi, node: NodeId) -> bool {
         at = look.placed_parent(&page_ui.page, at);
     }
     true
+}
+
+/// Which region's consent form a test device sees, whatever its place:
+/// `android::Ads::gather_consent`.
+///
+/// Needed to test the form where the law wants one (the EEA, some US
+/// states) from a phone that is elsewhere. Any value but `Disabled` also
+/// forgets the stored consent, so the form shows at every start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConsentDebugGeography {
+    /// The device's real place: what users get.
+    Disabled,
+    /// The European Economic Area.
+    Eea,
+    /// A US state with its own privacy law.
+    RegulatedUsState,
+    /// A place with no consent law.
+    Other,
+}
+
+impl ConsentDebugGeography {
+    /// The word the ads part's Java reads (`Ads.gatherConsent`).
+    pub fn java_word(self) -> &'static str {
+        match self {
+            ConsentDebugGeography::Disabled => "Disabled",
+            ConsentDebugGeography::Eea => "Eea",
+            ConsentDebugGeography::RegulatedUsState => "RegulatedUsState",
+            ConsentDebugGeography::Other => "Other",
+        }
+    }
+}
+
+/// An answer of the ads SDK (`android::Ads`): consent gathered, a banner
+/// or a full-screen ad loaded or not, a full-screen ad closed, and so on.
+///
+/// The app hears each one once, at a frame (the loop's hooks).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AdEvent {
+    /// Consent is gathered: the form showed and closed, or none was
+    /// needed. `error` is the SDK's reason when it could not ask (empty
+    /// when it could); `can_request_ads` may still be true then, from an
+    /// earlier start's stored consent.
+    ConsentGathered {
+        /// True when ads may be asked for now.
+        can_request_ads: bool,
+        /// True when the user must be able to change their consent later
+        /// (`android::Ads::show_privacy_options_form`, a settings row).
+        is_privacy_options_required: bool,
+        /// The SDK's reason when it could not ask; empty when it could.
+        error: String,
+    },
+    /// The form where the user changes their consent closed.
+    PrivacyOptionsClosed {
+        /// The SDK's reason when the form failed; empty when it did not.
+        error: String,
+    },
+    /// The SDK started (`android::Ads::initialize`): ads may load now.
+    SdkInitialized,
+    /// A banner loaded: it shows where the app placed it.
+    BannerLoaded,
+    /// A banner did not load.
+    BannerLoadFailed {
+        /// The SDK's reason.
+        error: String,
+    },
+    /// A full-screen ad loaded: it can show now.
+    FullScreenAdLoaded,
+    /// A full-screen ad did not load.
+    FullScreenAdLoadFailed {
+        /// The SDK's reason.
+        error: String,
+    },
+    /// A full-screen ad is gone: the user closed it, or it failed to
+    /// show. What waits for it goes on either way.
+    FullScreenAdClosed,
+}
+
+#[cfg(feature = "window")]
+impl AdEvent {
+    /// The ads part's signal `name` (`Ads.kt`), its args re-typed.
+    ///
+    /// Returns `None` for a name the ads part does not send, or args not
+    /// in its shape.
+    pub fn parse(name: &str, args: &[String]) -> Option<AdEvent> {
+        let a = crate::android::SignalArgs(args);
+        Some(match name {
+            "ads_consent_gathered" => AdEvent::ConsentGathered { can_request_ads: a.boolean(0)?, is_privacy_options_required: a.boolean(1)?, error: a.string(2)? },
+            "ads_privacy_options_closed" => AdEvent::PrivacyOptionsClosed { error: a.string(0)? },
+            "ads_sdk_initialized" => AdEvent::SdkInitialized,
+            "ads_banner_loaded" => AdEvent::BannerLoaded,
+            "ads_banner_load_failed" => AdEvent::BannerLoadFailed { error: a.string(0)? },
+            "ads_full_screen_ad_loaded" => AdEvent::FullScreenAdLoaded,
+            "ads_full_screen_ad_load_failed" => AdEvent::FullScreenAdLoadFailed { error: a.string(0)? },
+            "ads_full_screen_ad_closed" => AdEvent::FullScreenAdClosed,
+            _ => return None,
+        })
+    }
+}
+
+#[cfg(all(test, feature = "window"))]
+mod tests {
+    use super::*;
+
+    fn ad(name: &str, args: &[&str]) -> Option<AdEvent> {
+        AdEvent::parse(name, &args.iter().map(|a| a.to_string()).collect::<Vec<String>>())
+    }
+
+    #[test]
+    fn each_signal_of_the_ads_part_parses_and_a_bad_one_is_none() {
+        assert_eq!(ad("ads_consent_gathered", &["true", "false", ""]), Some(AdEvent::ConsentGathered { can_request_ads: true, is_privacy_options_required: false, error: String::new() }));
+        assert_eq!(ad("ads_privacy_options_closed", &["e"]), Some(AdEvent::PrivacyOptionsClosed { error: "e".to_string() }));
+        assert_eq!(ad("ads_sdk_initialized", &[]), Some(AdEvent::SdkInitialized));
+        assert_eq!(ad("ads_banner_loaded", &[]), Some(AdEvent::BannerLoaded));
+        assert_eq!(ad("ads_banner_load_failed", &["no fill"]), Some(AdEvent::BannerLoadFailed { error: "no fill".to_string() }));
+        assert_eq!(ad("ads_full_screen_ad_loaded", &[]), Some(AdEvent::FullScreenAdLoaded));
+        assert_eq!(ad("ads_full_screen_ad_load_failed", &["x"]), Some(AdEvent::FullScreenAdLoadFailed { error: "x".to_string() }));
+        assert_eq!(ad("ads_full_screen_ad_closed", &[]), Some(AdEvent::FullScreenAdClosed));
+        assert_eq!(ad("ads_consent_gathered", &["yes", "false", ""]), None, "a flag that is no yes or no");
+        assert_eq!(ad("ads_banner_load_failed", &[]), None, "a missing arg");
+        assert_eq!(ad("billing_purchased", &["no_ads"]), None, "billing's name is not an ad's");
+    }
 }

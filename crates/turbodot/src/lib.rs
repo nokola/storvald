@@ -106,7 +106,9 @@
 //! Cargo features: `window` (the default) adds `start`; `gpu` adds `Gpu`;
 //! `ui` is `Program` and the pages alone, with no window and no GPU crate.
 //! `ads` gives an `AdBanner` box of a page the banner of the app's ad
-//! service (`AdService`).
+//! service (`AdService`), and on Android the ads part (`android::Ads`);
+//! `billing` the billing part (`android::Billing`), whose answers
+//! (`PurchaseEvent`) are built without it too.
 //! A build script takes `turbodot` with `default-features = false`, which
 //! builds gogo's language and nothing else. With `hot-reload`, the pages
 //! of a debug build follow their `.gogo` files while the program runs.
@@ -116,6 +118,7 @@ mod ads;
 pub mod alloc_count;
 #[cfg(feature = "window")]
 pub mod android;
+mod billing;
 pub mod build;
 #[cfg(feature = "gpu")]
 pub mod build_threads;
@@ -173,7 +176,8 @@ pub use gogo_wgpu::SurfacePlace;
 pub use wgpu;
 
 #[cfg(feature = "ads")]
-pub use ads::{AdBannerPlace, AdService};
+pub use ads::{AdBannerPlace, AdEvent, AdService, ConsentDebugGeography};
+pub use billing::PurchaseEvent;
 #[cfg(feature = "gpu")]
 pub use gpu::{Buf_Straight_Srgb_4xU8_RGBA, DEPTH_FORMAT, Gpu, Picture};
 #[cfg(feature = "ui")]

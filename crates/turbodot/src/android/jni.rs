@@ -83,6 +83,10 @@ struct Jni {
     /// sets it right after super.onCreate, which is what STARTS this
     /// thread — the first frames can run before it exists.
     plugin: Mutex<Option<Global<JObject<'static>>>>,
+    /// The parts' Java objects (`PlatformServices.part`) by class name,
+    /// asked for at a part's first call. `None`: the app's Android project
+    /// has no such library.
+    parts: Mutex<Vec<(&'static str, Option<Global<JObject<'static>>>)>>,
 }
 
 impl Android {
@@ -130,7 +134,7 @@ impl Jni {
             })
             .map_err(|e: jni::errors::Error| e.to_string())?;
         log::info!("TURBODOT_JNI bridge registered");
-        Ok(Jni { vm, bridge_class, plugin: Mutex::new(None) })
+        Ok(Jni { vm, bridge_class, plugin: Mutex::new(None), parts: Mutex::new(Vec::new()) })
     }
 
     /// One static bridge call taking a string (clipboardSet): attach,
@@ -227,6 +231,39 @@ impl Jni {
             }
         });
         caught.ok().flatten()
+    }
+
+    /// Runs `f` on the Java object of the part `part` (a class name,
+    /// `com.nokola.turbodot.ads.Ads`), asked of the plugin at its first
+    /// call.
+    ///
+    /// Returns `None` before the plugin exists, when the app's Android
+    /// project has no such part (logged once), or when the call failed
+    /// (logged).
+    fn with_part<T>(&self, part: &'static str, what: &'static JNIStr, f: impl FnOnce(&mut Env, &JObject) -> jni::errors::Result<T>) -> Option<T> {
+        self.with_plugin(what, |env, plugin| {
+            let mut parts = self.parts.lock().unwrap();
+            let at: usize = match parts.iter().position(|(name, _)| *name == part) {
+                Some(at) => at,
+                None => {
+                    let class_name = env.new_string(part)?;
+                    let object = env.call_method(plugin, jni_str!("part"), jni_sig!("(Ljava/lang/String;)Ljava/lang/Object;"), &[JValue::Object(&class_name)])?.l()?;
+                    let object: Option<Global<JObject<'static>>> = if object.is_null() {
+                        log::warn!("TURBODOT_JNI no part {part} in this app: its Android library is not in the app's project");
+                        None
+                    } else {
+                        Some(env.new_global_ref(&object)?)
+                    };
+                    parts.push((part, object));
+                    parts.len() - 1
+                }
+            };
+            match &parts[at].1 {
+                Some(object) => f(env, object.as_obj()).map(Some),
+                None => Ok(None),
+            }
+        })
+        .flatten()
     }
 }
 
@@ -339,6 +376,33 @@ impl Android {
             let s = env.cast_local::<JString>(obj)?;
             Ok(String::from(s.mutf8_chars(env)?))
         })
+    }
+
+    /// Calls the method `name` that returns nothing on the Java object of
+    /// the part `part` (its class name, `com.nokola.turbodot.ads.Ads`).
+    ///
+    /// Needed by a part an app turns on (ads, billing): its Java is a
+    /// library of its own, and the plugin makes its object
+    /// (`PlatformServices.part`). Nothing happens when the app's Android
+    /// project has no such library (logged once).
+    pub fn call_part_void(&self, part: &'static str, name: &'static JNIStr, sig: &MethodSignature, args: &[JavaArg]) {
+        self.jni.as_ref().and_then(|j| {
+            j.with_part(part, name, |env, object| {
+                call_raw(env, object, name, sig, args)?;
+                Ok(())
+            })
+        });
+    }
+
+    /// As [`Android::call_part_void`], for a method that returns a boolean;
+    /// `None` when no call was made or it failed (logged).
+    pub fn call_part_bool(&self, part: &'static str, name: &'static JNIStr, sig: &MethodSignature, args: &[JavaArg]) -> Option<bool> {
+        self.jni.as_ref()?.with_part(part, name, |env, object| call_raw(env, object, name, sig, args)?.z())
+    }
+
+    /// As [`Android::call_part_bool`], for a float.
+    pub fn call_part_float(&self, part: &'static str, name: &'static JNIStr, sig: &MethodSignature, args: &[JavaArg]) -> Option<f32> {
+        self.jni.as_ref()?.with_part(part, name, |env, object| call_raw(env, object, name, sig, args)?.f())
     }
 
     /// As [`Android::call_bool`], for a byte array; Java's null is empty.

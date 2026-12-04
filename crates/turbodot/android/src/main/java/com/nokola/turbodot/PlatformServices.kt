@@ -13,6 +13,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.Log
 import android.view.WindowManager
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -34,7 +35,8 @@ import java.nio.ByteOrder
  * canceled/failed.
  *
  * Open, so an app can add calls of its own in a subclass
- * (TurboDotActivity.createPlatformServices).
+ * (TurboDotActivity.createPlatformServices). A part an app turns on (ads,
+ * billing) is a library of its own, reached through [part].
  */
 open class PlatformServices(private val activity: Activity) {
 
@@ -75,15 +77,44 @@ open class PlatformServices(private val activity: Activity) {
         // old image stay after pressing OK. Written before the camera starts,
         // read back and deleted when its result arrives.
         private const val CAMERA_PATH_FILE = "turbodot_camera_path.txt"
+
+        private const val TAG = "TurboDot"
     }
 
     private var pendingCameraPath: String? = null
 
     // The signal names and argument shapes live in the Rust parser
-    // (`PlatformEvent::parse`) — that enum is the authoritative list; args
-    // are stringified here and re-typed there.
-    protected fun emitSignal(name: String, vararg args: Any) =
+    // (`PlatformEvent::parse`, a part's own parse) — the authoritative
+    // list; args are stringified here and re-typed there. Public for the
+    // parts' libraries ([part]).
+    fun emitSignal(name: String, vararg args: Any) =
         RustBridge.emit(name, args.map { it.toString() }.toTypedArray())
+
+    /** The parts' objects ([part]) by class name; null for a class the app does not have. */
+    private val parts = HashMap<String, Any?>()
+
+    /**
+     * A part's object: the class [className] (`com.nokola.turbodot.ads.Ads`)
+     * of a TurboDot library an app turns on, made at its first call with
+     * these services.
+     *
+     * Needed so the engine reaches a part's Java with no line of the app's:
+     * the part's library is in the app's Android project only when the app
+     * turns the part on, and Rust calls the part's methods by name on the
+     * object this returns.
+     *
+     * Returns null when the app's Android project does not have the part's
+     * library (logged once).
+     */
+    @Synchronized
+    fun part(className: String): Any? = parts.getOrPut(className) {
+        try {
+            Class.forName(className).getConstructor(PlatformServices::class.java).newInstance(this)
+        } catch (e: ReflectiveOperationException) {
+            Log.w(TAG, "no part $className in this app: $e")
+            null
+        }
+    }
 
     private fun fileProviderUri(file: File): Uri {
         val activity = requireActivity()
@@ -92,8 +123,8 @@ open class PlatformServices(private val activity: Activity) {
     }
 
     // The activity the services act on (TurboDotActivity makes them in
-    // onCreate); never null.
-    protected fun requireActivity(): Activity = activity
+    // onCreate); never null. Public for the parts' libraries ([part]).
+    fun requireActivity(): Activity = activity
 
     // ---- System ---------------------------------------------------------------
 

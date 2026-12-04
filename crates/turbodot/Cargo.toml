@@ -29,9 +29,13 @@ webp = ["dep:image", "image/webp"]
 # Pages may name `.bmp` pictures.
 bmp = ["dep:image", "image/bmp"]
 # `AdBanner` boxes hold the banner of the app's ad service
-# (`AdService`). Without the feature those boxes take no room. Takes `ui`
-# with it.
+# (`AdService`), and on Android the ads part (`android::Ads`: the consent
+# form, the banner, the full-screen ad). Without the feature those boxes
+# take no room. Takes `ui` with it.
 ads = ["ui"]
+# One-time purchases: on Android the billing part (`android::Billing`,
+# Google Play). Its answers (`PurchaseEvent`) are built without it too.
+billing = []
 # A page that comes from a file follows that file while the program runs.
 # A program you ship leaves the feature off; the same code then reloads
 # nothing.
