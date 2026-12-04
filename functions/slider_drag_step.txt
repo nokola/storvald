@@ -1,4 +1,4 @@
-# `slider_drag_step` at commit 950af6a75c81c489f1a6ada20e77438ab2b4c654: instructions by function, 63554 in all.
+# `slider_drag_step` at commit 50250e9ee219284191dbebb18e808cf0c424cefc: instructions by function, 63599 in all.
 # A function's own code only: what it calls is counted at the called function.
 14228 gogo_ui::draw::walk'2
 5988 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -17,15 +17,15 @@
 680 gogo_ui::runtime::deref
 628 gogo_ui::draw::clips
 605 gogo_ui::draw::walk
-543 __memcmp_avx2_movbe
+568 __memcmp_avx2_movbe
 438 gogo_ui::runtime::settle_seats
 342 <gogo_ui::runtime::Runtime>::tick
 311 <gogo_ui::input::Input>::touch_press
 287 <gogo_ui::runtime::Resolved>::gone_by_id
 258 <gogo_ui::runtime::Resolved>::follow
 240 <gogo_ui::runtime::Resolved>::snap_slider
+208 <turbodot::program::Program<storvald_perf::AppState>>::frame
 204 gogo_ui::draw::own_opacity
-203 <turbodot::program::Program<storvald_perf::AppState>>::frame
 200 roundf
 192 <gogo_ui::layout::LookCopy>::follow
 192 <gogo_ui::runtime::Resolved>::color_by_id
@@ -40,15 +40,15 @@
 128 <gogo_ui::layout::LayoutCache>::run
 126 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
+120 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 118 gogo_ui::runtime::ladder_motion_and_seat
-112 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 108 gogo_ui::draw::push_shown
 105 <gogo_ui::page::Value as core::cmp::PartialEq>::eq
-101 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
+105 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 94 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
+94 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 94 gogo_ui::layout::mark_differing
 93 <gogo_ui::runtime::Runtime>::root_pose
-91 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 85 <gogo_ui::runtime::Runtime>::set_prop_by_id
 83 gogo_ui::runtime::compose_anim
 82 gogo_ui::runtime::ladder_node

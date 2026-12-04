@@ -1,6 +1,6 @@
-# `start_program` at commit 950af6a75c81c489f1a6ada20e77438ab2b4c654: instructions by function, 1063373 in all.
+# `start_program` at commit 50250e9ee219284191dbebb18e808cf0c424cefc: instructions by function, 1063384 in all.
 # A function's own code only: what it calls is counted at the called function.
-368830 __memcpy_avx_unaligned_erms
+368787 __memcpy_avx_unaligned_erms
 32186 _int_malloc
 25534 harfrust::hb::ot_shape::shape_internal
 22228 <cosmic_text::attrs::AttrsList>::get_span
@@ -100,7 +100,7 @@
 1558 <harfrust::hb::ot_shape_plan::ShapePlanKey>::matches
 1547 <read_fonts::table_ref::TableRef<read_fonts::tables::layout::CoverageFormat2Marker>>::range_records
 1506 <harfrust::hb::ot_shape::hb_ot_shape_planner_t>::compile
-1449 __memcmp_avx2_movbe
+1465 __memcmp_avx2_movbe
 1444 <read_fonts::table_ref::TableRef<read_fonts::tables::gsub::LigatureSubstFormat1Marker>>::ligature_sets
 1440 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 1403 <harfrust::hb::buffer::hb_buffer_t>::sync
@@ -216,7 +216,7 @@
 291 <gogo_ui::runtime::Runtime>::play_hook_on_drawn_nodes
 284 <cosmic_text::attrs::AttrsList>::reset
 280 <read_fonts::table_ref::TableRef<read_fonts::tables::gpos::PairPosFormat2Marker>>::class_def1
-277 <turbodot::program::Program<storvald_perf::AppState>>::make
+280 <turbodot::program::Program<storvald_perf::AppState>>::make
 272 <cosmic_text::buffer::Buffer>::new
 270 <&str as core::str::pattern::Pattern>::is_contained_in
 269 <gogo_ui::runtime::Runtime>::is_hook_playing_by_id
@@ -232,10 +232,10 @@
 231 <gogo_ui::runtime::Runtime>::frame_retained
 225 core::slice::memchr::memchr_aligned
 224 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
+223 <turbodot::program::Program<storvald_perf::AppState>>::frame
 221 <read_fonts::table_ref::TableRef<read_fonts::tables::layout::ClassDefFormat1Marker>>::class_value_array
 220 <read_fonts::table_ref::TableRef<read_fonts::tables::gpos::PairPosFormat2Marker>>::value_format1
 220 <read_fonts::table_ref::TableRef<read_fonts::tables::gpos::PairPosFormat2Marker>>::value_format2
-218 <turbodot::program::Program<storvald_perf::AppState>>::frame
 216 <std::sys::pal::unix::time::Timespec>::sub_timespec
 216 core::ptr::drop_glue::<cosmic_text::cached::Cached<cosmic_text::shape::ShapeLine>>
 215 <read_fonts::table_ref::TableRef<read_fonts::tables::gpos::PairPosFormat1Marker>>::value_format1
@@ -261,12 +261,13 @@
 180 <std::sync::once_lock::OnceLock<core::option::Option<alloc::boxed::Box<harfrust::hb::ot::lookup::LookupInfo>>>>::initialize::<<std::sync::once_lock::OnceLock<core::option::Option<alloc::boxed::Box<harfrust::hb::ot::lookup::LookupInfo>>>>::get_or_init<<harfrust::hb::ot::lookup::cache::LookupCache>::get<read_fonts::table_ref::TableRef<read_fonts::tables::gsub::GsubMarker>>::{closure#0}>::{closure#0}, !>
 178 <read_fonts::tables::cmap::CmapSubtable as read_fonts::read::FontRead>::read
 175 <alloc::vec::Vec<std::sync::once_lock::OnceLock<core::option::Option<alloc::boxed::Box<harfrust::hb::ot::lookup::LookupInfo>>>>>::resize_with::<<std::sync::once_lock::OnceLock<core::option::Option<alloc::boxed::Box<harfrust::hb::ot::lookup::LookupInfo>>> as core::default::Default>::default>
+174 <turbodot::program::Program<storvald_perf::AppState>>::call_with_children
 172 <cosmic_text::font::system::FontMatchKey>::new
 171 gogo_ui::runtime::own_word
 169 <hashbrown::raw::RawTableInner>::fallible_with_capacity::<alloc::alloc::Global>
+169 <turbodot::program::Program<storvald_perf::AppState>>::with_reloader::<storvald_perf::pages::FirstPage, turbodot::page::AsPage>
 168 <alloc::raw_vec::RawVec<cosmic_text::shape::ShapeWord>>::grow_one
 168 <alloc::raw_vec::RawVec<harfrust::hb::ot_map::lookup_map_t>>::grow_one
-168 <turbodot::program::Program<storvald_perf::AppState>>::call_with_children
 168 <unicode_bidi::char_data::HardcodedBidiData as unicode_bidi::data_source::BidiDataSource>::bidi_class
 168 compiler_builtins::math::libm_math::arch::x86::fma::fmaf_with_fma
 168 core::ptr::drop_glue::<cosmic_text::cached::Cached<alloc::vec::Vec<cosmic_text::layout::LayoutLine>>>
@@ -276,7 +277,6 @@
 165 harfrust::hb::tag::tags_from_script_and_language
 164 <harfrust::hb::glyph_metrics::GlyphMetrics>::new
 163 <gogo_ui::layout::Lay>::place_children
-163 <turbodot::program::Program<storvald_perf::AppState>>::with_reloader::<storvald_perf::pages::FirstPage, turbodot::page::AsPage>
 161 <harfrust::hb::face::ShaperBuilder>::build
 160 <alloc::vec::Vec<&fontdb::FaceInfo> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<&fontdb::FaceInfo, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<slotmap::basic::Iter<fontdb::InnerId, fontdb::FaceInfo>, <fontdb::Database>::query::{closure#0}>, <fontdb::Database>::query::{closure#1}>>>::from_iter
 160 <gogo_ui::tree::PlacedTree as core::clone::Clone>::clone_from
@@ -287,6 +287,7 @@
 156 gogo_ui::draw::walk::{closure#2}
 148 <harfrust::hb::ot::LayoutTable>::langsys_index
 147 <cosmic_text::font::system::FontSystem>::new_with_locale_and_db_and_fallback::<cosmic_text::font::fallback::platform::PlatformFallback>
+145 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 145 gogo_ui::draw::push_shown
 144 <alloc::raw_vec::RawVec<char>>::grow_one
 144 <alloc::raw_vec::RawVec<gogo_ui::layout::Memo>>::grow_one
@@ -295,7 +296,6 @@
 141 <cosmic_text::font::fallback::Fallbacks>::new
 139 <read_fonts::table_ref::TableRef<read_fonts::tables::layout::ScriptMarker>>::lang_sys_index_for_tag
 136 fontdb::find_best_match
-135 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 133 <read_fonts::offset_array::ArrayOfOffsets<read_fonts::tables::layout::CoverageTable>>::get
 132 clock_gettime@@GLIBC_2.17
 129 <gogo_ui::runtime::Runtime>::tick
@@ -329,12 +329,12 @@
 96 <alloc::raw_vec::RawVec<unicode_bidi::ParagraphInfoFlags>>::grow_one
 96 <gogo_ui::runtime::Resolved>::color_by_id
 94 <fontdb::Database>::new
+94 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 93 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&alloc::string::String>
 92 gogo_ui::runtime::settle_seats
 91 <alloc::vec::Vec<(&str, alloc::vec::Vec<u8>)> as alloc::vec::spec_from_iter::SpecFromIter<(&str, alloc::vec::Vec<u8>), core::iter::adapters::map::Map<core::slice::iter::Iter<(&str, &[u8])>, <turbodot::program::Program<storvald_perf::AppState>>::with_reloader<storvald_perf::pages::FirstPage, turbodot::page::AsPage>::{closure#0}>>>::from_iter
 91 <read_fonts::table_ref::TableRef<read_fonts::tables::cmap::CmapMarker>>::encoding_records
 91 <read_fonts::tables::gpos::PairPos as read_fonts::read::FontRead>::read
-91 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 90 <smallvec::SmallVec<[harfrust::hb::common::Feature; 4]> as core::iter::traits::collect::Extend<harfrust::hb::common::Feature>>::extend::<core::iter::adapters::cloned::Cloned<core::slice::iter::Iter<harfrust::hb::common::Feature>>>
 88 <core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::page::NodeId>::from_index> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::traits::iterator::Iterator::find::check<gogo_ui::page::NodeId, &mut <gogo_ui::runtime::Runtime>::new::{closure#5}>::{closure#0}, core::ops::control_flow::ControlFlow<gogo_ui::page::NodeId>>
 88 <gogo_ui::runtime::Resolved>::font
@@ -362,13 +362,13 @@
 63 <slotmap::basic::SlotMap<fontdb::InnerId, fontdb::FaceInfo>>::try_insert_with_key::<<slotmap::basic::SlotMap<fontdb::InnerId, fontdb::FaceInfo>>::insert_with_key<<fontdb::Database>::push_face_info::{closure#0}>::{closure#0}, slotmap::util::Never>
 63 <turbodot::pages::ImageTable>::new
 62 gogo_ui::runtime::compose_anim
+61 <turbodot::program::Program<storvald_perf::AppState>>::open
 60 <gogo_ui::page::Images>::from_names::<core::iter::adapters::map::Map<core::slice::iter::Iter<(&str, core::option::Option<&[u8]>)>, turbodot::pictures::image_table::{closure#0}>>
 59 <gogo_ui::runtime::Runtime>::glide_in_place
 57 <fontdb::Database>::make_shared_face_data
 57 <hashbrown::raw::RawTable<(cosmic_text::attrs::FontMatchAttrs, alloc::sync::Arc<alloc::vec::Vec<cosmic_text::font::system::FontMatchKey>>)>>::reserve_rehash::<hashbrown::map::make_hasher<cosmic_text::attrs::FontMatchAttrs, alloc::sync::Arc<alloc::vec::Vec<cosmic_text::font::system::FontMatchKey>>, core::hash::BuildHasherDefault<rustc_hash::FxHasher>>::{closure#0}>
 56 <cosmic_text::buffer_line::BufferLine>::set_align
 56 <hashbrown::raw::RawTable<((fontdb::ID, fontdb::Weight), core::option::Option<alloc::sync::Arc<cosmic_text::font::Font>>)>>::reserve_rehash::<hashbrown::map::make_hasher<(fontdb::ID, fontdb::Weight), core::option::Option<alloc::sync::Arc<cosmic_text::font::Font>>, core::hash::BuildHasherDefault<rustc_hash::FxHasher>>::{closure#0}>
-56 <turbodot::program::Program<storvald_perf::AppState>>::open
 56 floorf
 55 <fontdb::Database>::load_font_source
 55 <gogo_ui::runtime::Resolved>::font_size
@@ -421,7 +421,7 @@
 32 <read_fonts::table_ref::TableRef<read_fonts::tables::cmap::CmapMarker> as read_fonts::read::FontRead>::read
 31 <harfrust::hb::buffer::UnicodeBuffer as core::default::Default>::default
 31 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
-30 0x0000000004d44680
+30 0x0000000004d45680
 30 <core::iter::adapters::map::Map<std::collections::hash::map::IntoIter<[u8; 4], alloc::collections::btree::set::BTreeSet<fontdb::ID>>, <cosmic_text::font::system::FontSystem>::new_with_locale_and_db_and_fallback<cosmic_text::font::fallback::platform::PlatformFallback>::{closure#3}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<([u8; 4], alloc::vec::Vec<fontdb::ID>), <hashbrown::map::HashMap<[u8; 4], alloc::vec::Vec<fontdb::ID>, core::hash::BuildHasherDefault<rustc_hash::FxHasher>> as core::iter::traits::collect::Extend<([u8; 4], alloc::vec::Vec<fontdb::ID>)>>::extend<core::iter::adapters::map::Map<std::collections::hash::map::IntoIter<[u8; 4], alloc::collections::btree::set::BTreeSet<fontdb::ID>>, <cosmic_text::font::system::FontSystem>::new_with_locale_and_db_and_fallback<cosmic_text::font::fallback::platform::PlatformFallback>::{closure#3}>>::{closure#0}>::{closure#0}>
 30 <gogo_ui::runtime::Runtime>::take_settled_arrangements
 30 <ttf_parser::RawFace>::parse
@@ -516,7 +516,7 @@
 3 <cosmic_text::font::fallback::platform::PlatformFallback as cosmic_text::font::fallback::Fallback>::forbidden_fallback
 3 <turbodot::page::Plain<storvald_perf::pages::FirstPage, storvald_perf::ui::first_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::new_signals_to_hear
 3 getrandom
-2 0x0000000004d446f0
+2 0x0000000004d456f0
 2 <gogo_ui::runtime::Runtime>::play_entrances
 2 <turbodot::page::Plain<storvald_perf::pages::FirstPage, storvald_perf::ui::first_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::built
 2 <turbodot::page::Plain<storvald_perf::pages::FirstPage, storvald_perf::ui::first_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::frame

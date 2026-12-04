@@ -1,4 +1,4 @@
-# `mouse_move` at commit 950af6a75c81c489f1a6ada20e77438ab2b4c654: instructions by function, 114420 in all.
+# `mouse_move` at commit 50250e9ee219284191dbebb18e808cf0c424cefc: instructions by function, 114436 in all.
 # A function's own code only: what it calls is counted at the called function.
 16095 gogo_ui::runtime::resolve_into
 15435 gogo_ui::draw::walk'2
@@ -26,7 +26,7 @@
 415 <gogo_ui::input::Input>::apply_hover
 402 gogo_ui::runtime::find_rule
 392 gogo_ui::runtime::kind_visual_default
-335 __memcmp_avx2_movbe
+339 __memcmp_avx2_movbe
 302 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::anim::Channel, f32)>>::retain::<gogo_ui::runtime::resolve_into::{closure#0}>
 288 <gogo_ui::runtime::Resolved>::color_by_id
 272 gogo_ui::draw::own_opacity
@@ -35,7 +35,7 @@
 240 roundf
 235 <gogo_ui::runtime::Resolved>::follow
 216 gogo_ui::draw::push_shown
-203 <turbodot::program::Program<storvald_perf::AppState>>::frame
+208 <turbodot::program::Program<storvald_perf::AppState>>::frame
 187 <gogo_ui::draw::DrawCache>::emit
 184 <turbodot::pages::PageUi>::frame
 183 <gogo_ui::layout::LayoutCache>::patch
@@ -53,9 +53,9 @@
 111 gogo_ui::input::event_action
 108 <gogo_ui::layout::LookCopy>::follow
 94 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
+94 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 93 <gogo_ui::runtime::Runtime>::root_pose
 93 <turbodot::pages::PageStack>::hover
-91 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 83 gogo_ui::runtime::compose_anim
 80 <gogo_ui::runtime::Resolved>::slider_value
 76 <gogo_ui::input::Input>::hover_sample
@@ -69,8 +69,8 @@
 64 <turbodot::pages::PageStack>::next_settled_arrangements
 63 gogo_ui::layout::diff_pairs::<f32>
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
+60 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 57 __memset_avx2_unaligned_erms
-56 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 53 <gogo_ui::runtime::Runtime>::glide_in_place
 52 <gogo_ui::layout::LayoutCache>::remember_part
 52 <turbodot::pages::PageUi>::root_pose
