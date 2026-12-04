@@ -386,6 +386,18 @@ impl<A: 'static> Program<A> {
         self.stack.get_mut(top)
     }
 
+    /// Switches every page of the program that declares the arrangement
+    /// `name` to it, layers included.
+    ///
+    /// Needed for a flip asked from outside the pages by the
+    /// arrangement's name: a dev run's picture of a page in one of its
+    /// arrangements, where no code of the page runs.
+    ///
+    /// Returns whether any page declares it.
+    pub fn go_arrangement(&mut self, name: &str) -> bool {
+        self.stack.go(name)
+    }
+
     /// Calls `call` now with the live page whose struct is a `P`, as
     /// `Host::with_page` from a page does. Allocates nothing.
     ///
