@@ -1,4 +1,4 @@
-# `start_program` at commit a0f02f453cf8461e0f7cae3776ac7f52ae897b20: instructions by function, 1063389 in all.
+# `start_program` at commit 1db10c58750b57d4e29eda469f76bb79eac37fa6: instructions by function, 1063381 in all.
 # A function's own code only: what it calls is counted at the called function.
 368789 __memcpy_avx_unaligned_erms
 32186 _int_malloc
@@ -100,7 +100,7 @@
 1558 <harfrust::hb::ot_shape_plan::ShapePlanKey>::matches
 1547 <read_fonts::table_ref::TableRef<read_fonts::tables::layout::CoverageFormat2Marker>>::range_records
 1506 <harfrust::hb::ot_shape::hb_ot_shape_planner_t>::compile
-1479 __memcmp_avx2_movbe
+1465 __memcmp_avx2_movbe
 1444 <read_fonts::table_ref::TableRef<read_fonts::tables::gsub::LigatureSubstFormat1Marker>>::ligature_sets
 1440 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 1403 <harfrust::hb::buffer::hb_buffer_t>::sync
@@ -230,12 +230,12 @@
 248 core::ptr::drop_glue::<cosmic_text::attrs::AttrsList>
 247 <read_fonts::table_ref::TableRef<read_fonts::TableDirectoryMarker>>::table_records
 231 <gogo_ui::runtime::Runtime>::frame_retained
+225 core::slice::memchr::memchr_aligned
 224 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
 223 <turbodot::program::Program<storvald_perf::AppState>>::frame
 221 <read_fonts::table_ref::TableRef<read_fonts::tables::layout::ClassDefFormat1Marker>>::class_value_array
 220 <read_fonts::table_ref::TableRef<read_fonts::tables::gpos::PairPosFormat2Marker>>::value_format1
 220 <read_fonts::table_ref::TableRef<read_fonts::tables::gpos::PairPosFormat2Marker>>::value_format2
-219 core::slice::memchr::memchr_aligned
 216 <std::sys::pal::unix::time::Timespec>::sub_timespec
 216 core::ptr::drop_glue::<cosmic_text::cached::Cached<cosmic_text::shape::ShapeLine>>
 215 <read_fonts::table_ref::TableRef<read_fonts::tables::gpos::PairPosFormat1Marker>>::value_format1
