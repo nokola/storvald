@@ -7,6 +7,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use gogo_text::TextEngine;
+use gogo_ui::page::StaticPage;
 use gogo_ui::reload::{BuildTables, Reloader, Sources};
 use gogo_ui::{Buttons, CapturedMouse, Draw, Event, EventList, Hook, ImageKey, Key, Locale, MOUSE_ID, Mods, NO_NODE, NodeId, NodeName, Orientation, Phase, PropKey, PxPoint, Rect, ScreenClass, Touch, Value};
 
@@ -38,6 +39,26 @@ pub struct Built {
     /// depth=true` (the build's `HAS_DEPTH_SURFACE`): every frame of the
     /// program then has a depth buffer. False: none is ever made.
     pub has_depth_surface: bool,
+    /// gogo's edit bar as the build compiled it (module `gogo_edit_bar`).
+    pub edit_bar: EditBarPage,
+}
+
+/// gogo's edit bar (Cut, Copy, Paste, All) as one build compiled it: its
+/// page and the nodes a host drives.
+///
+/// Needed because gogo compiles the bar into every build against that
+/// build's translation keys (`gogo_ui::build_pages`), so its labels follow
+/// the program's language. A host that shows the bar over a field's
+/// long-press raise finds it here, whatever the app.
+#[derive(Clone, Copy)]
+pub struct EditBarPage {
+    pub page: &'static StaticPage,
+    /// Row holding the buttons: docked against the field.
+    pub bar: NodeId,
+    pub cut: NodeId,
+    pub copy: NodeId,
+    pub paste: NodeId,
+    pub all: NodeId,
 }
 
 /// What a page on its way does.
@@ -220,6 +241,8 @@ pub struct Program<A = ()> {
     /// `Built::has_depth_surface` of the build program started from.
     #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
     has_depth_surface: bool,
+    /// `Built::edit_bar` of the build program started from.
+    edit_bar_page: EditBarPage,
     /// Draw commands of what is drawn off its laid-out place (a child
     /// page in a box that moves, a page's own pictures under a root
     /// that moves), moved to where they are now. Filled and read within
@@ -318,6 +341,7 @@ impl<A: 'static> Program<A> {
             pictures: crate::pictures::PictureLoader::default(),
             has_freed_a_page: false,
             has_depth_surface: built.has_depth_surface,
+            edit_bar_page: built.edit_bar,
             posed: RefCell::new(Vec::new()),
             kept_off_screen: Vec::new(),
             signals_to_hear: Vec::new(),
@@ -373,6 +397,15 @@ impl<A: 'static> Program<A> {
     #[cfg(feature = "gpu")]
     pub fn depth_format(&self) -> Option<wgpu::TextureFormat> {
         self.has_depth_surface.then_some(crate::gpu::DEPTH_FORMAT)
+    }
+
+    /// gogo's edit bar as program's build compiled it.
+    ///
+    /// Needed by a host that shows the bar over a field's long-press raise
+    /// (`edit_bar_raised`): the bar's labels then follow program's
+    /// language.
+    pub fn edit_bar_page(&self) -> EditBarPage {
+        self.edit_bar_page
     }
 
     /// Page on screen: its nodes, texts, rows, rectangles.

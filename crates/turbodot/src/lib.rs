@@ -174,7 +174,7 @@ pub use pages::TexturePlacement;
 #[cfg(feature = "ui")]
 pub use platform::{PickedImage, Platform, PlatformAsk};
 #[cfg(feature = "ui")]
-pub use program::{Built, Program};
+pub use program::{Built, EditBarPage, Program};
 #[cfg(feature = "ui")]
 pub use restore::{Restorable, SavedPages};
 #[cfg(feature = "window")]

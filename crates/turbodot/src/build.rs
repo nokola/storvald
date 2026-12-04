@@ -43,8 +43,9 @@ fn write_pages(folder: &str) -> Result<(), String> {
     println!("cargo:rerun-if-changed={}", dir.display());
     gogo_ui::build_pages(&dir, &out, BuildOptions { gogo_path: "turbodot::gogo", ..BuildOptions::new(&crate_dir) })?;
     let mut source: String = std::fs::read_to_string(&out).map_err(|e| format!("{}: {e}", out.display()))?;
+    let bar: &str = gogo_ui::EDIT_BAR_MODULE;
     let folder_as_text: String = dir.display().to_string().replace('\\', "/");
-    let _ = write!(source, "/// What `turbodot::Program` starts from: this build's fonts and tables, and the folder its pages came from.\npub static BUILT: turbodot::Built = turbodot::Built {{ fonts: FONTS, tables: &BUILD, release_unused: RELEASE_UNUSED, folder: {folder_as_text:?}, has_depth_surface: HAS_DEPTH_SURFACE }};\n");
+    let _ = write!(source, "/// What `turbodot::Program` starts from: this build's fonts and tables, the folder its pages came from, and gogo's edit bar as this build compiled it.\npub static BUILT: turbodot::Built = turbodot::Built {{ fonts: FONTS, tables: &BUILD, release_unused: RELEASE_UNUSED, folder: {folder_as_text:?}, has_depth_surface: HAS_DEPTH_SURFACE, edit_bar: turbodot::EditBarPage {{ page: &{bar}::PAGE, bar: {bar}::NAMES.bar, cut: {bar}::NAMES.cut, copy: {bar}::NAMES.copy, paste: {bar}::NAMES.paste, all: {bar}::NAMES.all }} }};\n");
     std::fs::write(&out, source).map_err(|e| format!("{}: {e}", out.display()))
 }
 

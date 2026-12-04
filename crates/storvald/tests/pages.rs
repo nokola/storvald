@@ -4,11 +4,11 @@
 use storvald::about_page::AboutPage;
 use storvald::skills::{self, Skill};
 use storvald::skills_page::SkillsPage;
-use storvald::ui::{about_page, skills_page};
+use storvald::ui::{about_page, gogo_edit_bar, skills_page};
 use storvald::{AppState, WINDOW_SIZE_EPX};
 use turbodot::gogo::runtime::ItemKey;
 use turbodot::gogo::{NodeId, Rect};
-use turbodot::{Gpu, Picture, Program};
+use turbodot::{EditBarPage, Gpu, Picture, Program};
 
 /// Nodes of skills page.
 const SKILLS: skills_page::Names = skills_page::NAMES;
@@ -260,4 +260,15 @@ fn the_pages_are_drawn_as_their_files_say() {
         let ink: usize = ink_in(&picture, r);
         assert!(ink > least, "`{name}` draws its letters: {ink} text-colored pixels in {r:?}");
     }
+}
+
+/// Program holds gogo's edit bar as Storvald's build compiled it: page and
+/// every node a host drives, so a raised field shows the bar with the
+/// build's own labels.
+#[test]
+fn the_program_has_the_edit_bar_its_build_compiled() {
+    let bar: EditBarPage = shown().edit_bar_page();
+    let names: gogo_edit_bar::Names = gogo_edit_bar::NAMES;
+    assert!(std::ptr::eq(bar.page, &gogo_edit_bar::PAGE), "the build's own page");
+    assert_eq!([bar.bar, bar.cut, bar.copy, bar.paste, bar.all], [names.bar, names.cut, names.copy, names.paste, names.all]);
 }
