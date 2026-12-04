@@ -1,7 +1,7 @@
 //! The backdrop page, driven with no window: what is drawn, in which
 //! order, and where a touch goes.
 
-use turbodot::Program;
+use turbodot::{FileOnlyPage, Program};
 use turbodot::gogo::page::{PropKey, Value, Visibility};
 use turbodot::gogo::{NodeName, Orientation, Phase, Rect, ScreenClass, Touch};
 use turbodot::pages::PageUi;
@@ -822,4 +822,48 @@ fn a_page_on_top_that_wires_no_signal_hands_it_to_nobody() {
     mark_the_board(&mut program);
     assert_eq!(program.app().mark_presses, 1, "the board heard the press");
     assert!(program.app().heard_marks.is_empty(), "the split page is on top and its line wires none");
+}
+
+/// A page made from a file alone is drawn as its picture says: a dialog's
+/// file shows the pages under it. Its buttons reach no code.
+#[test]
+fn a_page_of_a_file_alone_over_a_page_shows_that_page_and_its_buttons_do_nothing() {
+    let mut program: Program<AppState> = at_the_pen();
+    program.go(FileOnlyPage::new(&crate::ui::help_page::PAGE));
+    let_the_slides_end(&mut program);
+    assert!(program.page::<FileOnlyPage>().is_some());
+    assert!(program.is_drawn::<FileOnlyPage>() && program.is_drawn::<PenPage>() && program.is_drawn::<BoardPage>(), "an overlay: the dialog's root lets the pen page and its board show");
+    assert!(!program.covers_screen());
+    program.tap(HELP.ok, 4.0);
+    let_the_slides_end(&mut program);
+    assert!(program.page::<FileOnlyPage>().is_some(), "its button reaches no code: the page stays");
+    assert!(program.back());
+    let_the_slides_end(&mut program);
+    assert!(program.page::<PenPage>().is_some(), "Back closes it");
+}
+
+/// A page made from a file alone keeps a touch beside its nodes, where
+/// the page of the same file with code lets it go on to the board.
+#[test]
+fn a_page_of_a_file_alone_keeps_a_touch_beside_its_nodes() {
+    let mut program: Program<AppState> = started();
+    program.go(FileOnlyPage::new(&crate::ui::home_page::PAGE));
+    let_the_slides_end(&mut program);
+    assert!(tap_the_boards_mark(&mut program, 1.0), "the page took it");
+    assert_eq!(program.app().mark_presses, 0, "the board under it never heard it");
+}
+
+/// A page made from a file alone covers the screen when its root does,
+/// and a file that says `backdrop` is drawn on the board.
+#[test]
+fn a_page_of_a_file_alone_is_fullscreen_when_its_root_covers_the_window_or_it_says_backdrop() {
+    let mut program: Program<AppState> = started();
+    program.go(FileOnlyPage::new(&crate::ui::tools_page::PAGE));
+    let_the_slides_end(&mut program);
+    assert!(program.covers_screen(), "the list's root is an opaque plate over the window");
+    assert!(!program.is_drawn::<HomePage>() && !program.is_drawn::<BoardPage>());
+    program.go(FileOnlyPage::new(&crate::ui::pen_page::PAGE));
+    let_the_slides_end(&mut program);
+    assert!(program.is_drawn::<BoardPage>(), "the pen page's file says `backdrop`");
+    assert_eq!(program.drawn_page_count(), 1, "the list under it is not drawn");
 }

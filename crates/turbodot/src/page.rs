@@ -873,7 +873,10 @@ pub(crate) trait PageObject<A> {
     fn page_type_name(&self) -> &'static str;
     /// True when page cached on back (`CachedPage`).
     fn is_cached_page(&self) -> bool;
-    fn kind(&self) -> PageKind;
+    /// How much of the screen page covers, with page's picture `ui`: a
+    /// page whose kind follows its picture reads it there
+    /// (`FileOnlyPage`).
+    fn kind(&self, ui: &PageUi) -> PageKind;
     /// True for page that takes a touch on none of its nodes.
     fn takes_every_touch(&self) -> bool;
     #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
@@ -1049,7 +1052,7 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
     fn is_cached_page(&self) -> bool {
         false
     }
-    fn kind(&self) -> PageKind {
+    fn kind(&self, _ui: &PageUi) -> PageKind {
         P::KIND
     }
     fn takes_every_touch(&self) -> bool {
@@ -1150,7 +1153,7 @@ impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
     fn is_cached_page(&self) -> bool {
         true
     }
-    fn kind(&self) -> PageKind {
+    fn kind(&self, _ui: &PageUi) -> PageKind {
         P::KIND
     }
     fn takes_every_touch(&self) -> bool {
@@ -1319,6 +1322,104 @@ impl<A: 'static, P: CachedPage<A>> IntoPage<A, AsCachedPage> for P {
     fn into_page_object(self) -> PageBox<A> {
         PageBox(Box::new(Cached::<P, P::Handler>(self, HandlerTable::new())))
     }
+}
+
+/// Marks `IntoPage` of a `FileOnlyPage`.
+#[doc(hidden)]
+pub struct AsFileOnlyPage;
+
+/// A page made from a page file alone, with no code of its own:
+/// `host.nav.go(FileOnlyPage::new(&ui::help_page::PAGE))`.
+///
+/// Needed by a tool that opens any page of an app by its name, picked
+/// from a list while the app runs, as a gallery of pages does: a `Page`
+/// names its file in its type (`Page::PAGE`), so a file picked at run
+/// time has no type to write.
+///
+/// It shows its root when it loads, even when its file opens the root
+/// hidden (a dialog's file does, and its code shows it): with no code,
+/// nothing else would. It takes every touch. It is fullscreen when its
+/// file says `backdrop` or its root covers the window with an opaque
+/// background, else an overlay: its kind follows its picture, where a
+/// `Page` says it with `const KIND`.
+///
+/// Gotchas: its handler names reach no code, and a widget with code in
+/// its file looks right and does nothing.
+pub struct FileOnlyPage {
+    built: &'static BuiltPage,
+}
+
+impl FileOnlyPage {
+    /// The page of file `built`, the `PAGE` of the file's module in `ui`.
+    pub fn new(built: &'static BuiltPage) -> FileOnlyPage {
+        FileOnlyPage { built }
+    }
+}
+
+impl<A: 'static> IntoPage<A, AsFileOnlyPage> for FileOnlyPage {
+    /// No file's type: the file is picked at run time.
+    type Handler = ();
+    fn into_page_object(self) -> PageBox<A> {
+        PageBox(Box::new(self))
+    }
+}
+
+impl<A: 'static> PageObject<A> for FileOnlyPage {
+    fn built(&self) -> &'static BuiltPage {
+        self.built
+    }
+    fn page_type(&self) -> TypeId {
+        TypeId::of::<FileOnlyPage>()
+    }
+    fn page_type_name(&self) -> &'static str {
+        std::any::type_name::<FileOnlyPage>()
+    }
+    fn is_cached_page(&self) -> bool {
+        false
+    }
+    fn kind(&self, ui: &PageUi) -> PageKind {
+        if ui.page.has_backdrop || ui.covers_viewport() { PageKind::Fullscreen } else { PageKind::Overlay }
+    }
+    fn takes_every_touch(&self) -> bool {
+        true
+    }
+    fn before_draw(&mut self, _host: &mut Host<'_, A>, _gpu: &mut PageGpu<'_>) {}
+    fn draw_surface(&self, _app: &A, _surface: CommandSurface, _out: &mut SurfaceCommands<'_>) {}
+    #[cfg(feature = "gpu")]
+    fn draw_surface_gpu(&self, _app: &A, _surface: gogo_ui::GpuSurface, _pass: &mut wgpu::RenderPass<'_>, _place: &gogo_wgpu::SurfacePlace) {}
+    fn show(&mut self, _host: &mut Host<'_, A>) {}
+    fn covered(&mut self, _host: &mut Host<'_, A>) {}
+    fn read_handler_names(&mut self, _ui: &PageUi) {}
+    fn handle(&mut self, _host: &mut Host<'_, A>, _event: &Event) {}
+    fn loaded(&mut self, host: &mut Host<'_, A>) {
+        let ui: &mut PageUi = &mut *host.ui;
+        ui.runtime.set_visible(&mut ui.page, NodeId::new(0), true);
+    }
+    fn frame(&mut self, _host: &mut Host<'_, A>, _dt_sec: f32) -> bool {
+        false
+    }
+    fn after_layout(&mut self, _host: &mut Host<'_, A>) {}
+    fn arrived(&mut self, _host: &mut Host<'_, A>) {}
+    fn left(&mut self, _host: &mut Host<'_, A>) {}
+    fn back(&mut self, _host: &mut Host<'_, A>) -> Back {
+        Back::Leave
+    }
+    fn back_closed_popup(&mut self, _host: &mut Host<'_, A>) {}
+    fn image_picked(&mut self, _host: &mut Host<'_, A>, _image: Option<PickedImage>) {}
+    fn reopened(&mut self, _fresh: Box<dyn Any>) {}
+    fn into_page(self: Box<Self>) -> Box<dyn Any> {
+        self
+    }
+    fn page(&self) -> &dyn Any {
+        self
+    }
+    fn page_mut(&mut self) -> &mut dyn Any {
+        self
+    }
+    fn new_signals_to_hear(&self) -> Option<SignalsToHear> {
+        None
+    }
+    fn hear_signals(&mut self, _host: &mut Host<'_, A>, _kept: &mut dyn Any) {}
 }
 
 /// What a page asked for during a call. Program carries it out when call

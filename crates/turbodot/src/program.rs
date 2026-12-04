@@ -2537,7 +2537,7 @@ impl<A: 'static> Program<A> {
         let leaving: PageId = self.back_stack.pop().expect("two pages");
         self.assets.note_mouse_capture_news();
         let revealed: PageId = self.top();
-        let is_fullscreen: bool = self.objects[leaving.index()].as_ref().is_some_and(|object| object.kind() == PageKind::Fullscreen);
+        let is_fullscreen: bool = self.objects[leaving.index()].as_ref().is_some_and(|object| object.kind(self.stack.get(leaving)) == PageKind::Fullscreen);
         let is_on_its_way_out: bool = self.start_leave(leaving);
         // Page under a fullscreen page that takes time to leave comes
         // back with it. Under an overlay it never left the screen, and
@@ -2579,7 +2579,7 @@ impl<A: 'static> Program<A> {
     /// A page drawn on the backdrop counts too: it hides the pages under
     /// it, and `topmost_on_backdrop` says the backdrop page still shows.
     fn page_covers_screen(&self, id: PageId) -> bool {
-        let is_fullscreen: bool = self.objects[id.index()].as_ref().is_some_and(|object| object.kind() == PageKind::Fullscreen);
+        let is_fullscreen: bool = self.objects[id.index()].as_ref().is_some_and(|object| object.kind(self.stack.get(id)) == PageKind::Fullscreen);
         is_fullscreen && !self.on_their_way.iter().any(|moving| moving.page == id)
     }
 
@@ -2688,7 +2688,7 @@ impl<A: 'static> Program<A> {
                 continue;
             }
             self.is_kind_checked[id.index()] = true;
-            let Some(kind) = self.objects[id.index()].as_ref().map(|object| object.kind()) else { continue };
+            let Some(kind) = self.objects[id.index()].as_ref().map(|object| object.kind(page)) else { continue };
             let has_surface_over_window: bool = page.has_surface_over_viewport();
             let root = &page.page.nodes[0];
             let name: &str = if root.name == gogo_ui::NO_STR { "(no name)" } else { page.page.str(root.name) };
