@@ -8,7 +8,7 @@ readme = "../../README.md"
 # repository, which a crates.io package does not carry, so they stay out
 # of the package (`scripts/test-packages.sh` checks that `cargo test`
 # passes on it).
-exclude = ["tests/pages.rs", "tests/allocations.rs"]
+exclude = ["tests/pages.rs", "tests/allocations.rs", "tests/script_fonts.rs"]
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -21,8 +21,9 @@ ui = ["dep:gogo-text", "dep:serde", "dep:serde_json"]
 # A GPU device with no window (`Gpu`), and pages drawn to a `Picture`.
 # Takes `ui` with it.
 gpu = ["ui", "dep:gogo-wgpu", "dep:image", "dep:log", "dep:png", "dep:pollster", "dep:wgpu"]
-# Pages in a window (`start`). Takes `gpu` with it.
-window = ["gpu", "dep:winit"]
+# Pages in a window (`start`), and on a phone the engine's Android side
+# (`android`, `panic`, `script_fonts`). Takes `gpu` with it.
+window = ["gpu", "dep:winit", "dep:jni"]
 # Pages may name `.webp` pictures. png and jpeg need no feature.
 webp = ["dep:image", "image/webp"]
 # Pages may name `.bmp` pictures.
@@ -59,3 +60,9 @@ serde_json = { version = "1.0.154", optional = true }
 # The engine is the one that picks wgpu's backends: the default set here.
 wgpu = { version = "30.0.1", optional = true }
 winit = { version = "0.30.13", optional = true }
+
+# On Android: the calls into TurboDot's Java (`android`), and winit's
+# window over Android's GameActivity, which `android/` extends.
+[target.'cfg(target_os = "android")'.dependencies]
+jni = { version = "0.22.4", optional = true }
+winit = { version = "0.30.13", features = ["android-game-activity"], optional = true }

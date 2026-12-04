@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Serves the camera's photo and share attachments to other apps.
+             A subclass of androidx's FileProvider, so this entry never
+             collides with another library's provider. -->
+        <provider
+            android:name="com.nokola.turbodot.TurboDotFileProvider"
+            android:authorities="${applicationId}.turbodot.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/turbodot_file_paths" />
+        </provider>
+    </application>
+</manifest>

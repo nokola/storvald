@@ -1,0 +1,36 @@
+// TurboDot's Android library: the activity, the bridge to Rust, the touch
+// log, the idle wait and the platform services, for any app that runs on
+// TurboDot. AGP 9 compiles its Kotlin itself (no Kotlin plugin).
+plugins { id 'com.android.library' }
+
+android {
+    namespace 'com.nokola.turbodot'
+    compileSdk 36
+
+    defaultConfig {
+        // GameActivity's native glue aborts at boot below API 24: it looks
+        // up Configuration.getLocales, an API 24 call (ZTE Z956, Android
+        // 6.0, 2026-09-02).
+        minSdk 24
+        consumerProguardFiles 'consumer-rules.pro'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    // JVM pins (src/test): `gradlew :turbodot:testDebugUnitTest`. The android
+    // stubs answer zero instead of throwing, so IdleWait's
+    // SystemClock reads run on the JVM.
+    testOptions { unitTests.returnDefaultValues = true }
+}
+
+dependencies {
+    // Must match the GameActivity version bundled in android-activity 0.6.1.
+    // `api`: an app's own activity extends TurboDotActivity, a GameActivity.
+    api 'androidx.games:games-activity:4.4.0'
+    // GameActivity 4.x extends AppCompatActivity.
+    api 'androidx.appcompat:appcompat:1.7.0'
+    // FileProvider (the plugin's camera capture and share attachments).
+    implementation 'androidx.core:core:1.13.1'
+    testImplementation 'junit:junit:4.13.2'
+}

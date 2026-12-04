@@ -87,6 +87,11 @@
 //!   after the OS ended the program meanwhile. The host carries the ask
 //!   out ([`Program::take_platform_ask`]) and hands the answer back
 //!   ([`Program::image_picked`]).
+//! - [`android`] is the engine's side of an Android phone: the calls into
+//!   TurboDot's Java (`android/` beside this crate's `src/`), what the
+//!   Java sends back, the touch log's reader and the key table.
+//!   [`panic`] holds the one sanctioned catch and the panic hook;
+//!   [`script_fonts`] the font a language's script needs.
 //!
 //! Cargo features: `window` (the default) adds `start`; `gpu` adds `Gpu`;
 //! `ui` is `Program` and the pages alone, with no window and no GPU crate.
@@ -99,6 +104,8 @@
 #[cfg(feature = "ads")]
 mod ads;
 pub mod alloc_count;
+#[cfg(feature = "window")]
+pub mod android;
 pub mod build;
 #[cfg(feature = "gpu")]
 mod gpu;
@@ -110,6 +117,8 @@ mod page;
 mod page_ui;
 #[cfg(feature = "ui")]
 pub mod pages;
+#[cfg(feature = "window")]
+pub mod panic;
 #[cfg(feature = "ui")]
 pub mod pictures;
 #[cfg(feature = "ui")]
@@ -118,6 +127,8 @@ mod platform;
 mod program;
 #[cfg(feature = "ui")]
 mod restore;
+#[cfg(feature = "window")]
+pub mod script_fonts;
 #[cfg(feature = "window")]
 mod start;
 #[cfg(feature = "window")]

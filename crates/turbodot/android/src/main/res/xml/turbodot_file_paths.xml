@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Roots TurboDotFileProvider may expose: the app cache (camera capture,
+     picked-image copies), the internal files dir (Save As staging), and the
+     EXTERNAL files dir, where an app's own files live (Rust's data_dir),
+     the saved images a share attaches among them. -->
+<paths>
+    <cache-path name="turbodot_cache" path="." />
+    <files-path name="turbodot_files" path="." />
+    <external-files-path name="turbodot_external_files" path="." />
+</paths>

@@ -59,6 +59,7 @@ dependencies = [
  "ndk-context",
  "ndk-sys",
  "num_enum",
+ "simd_cesu8",
  "thiserror 2.0.21",
 ]
 
@@ -2146,6 +2147,7 @@ dependencies = [
  "gogo-ui",
  "gogo-wgpu",
  "image",
+ "jni",
  "log",
  "png",
  "pollster",
