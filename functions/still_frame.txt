@@ -1,4 +1,4 @@
-# `still_frame` at commit df6945a559744a14fc4afcba48e3ad7920974c0f: instructions by function, 3480 in all.
+# `still_frame` at commit aff19edeb093a5f6221c3f22628a5803cd4a52c6: instructions by function, 3480 in all.
 # A function's own code only: what it calls is counted at the called function.
 1656 <gogo_ui::runtime::Runtime>::set_screen
 285 __memcmp_avx2_movbe
