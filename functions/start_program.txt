@@ -1,4 +1,4 @@
-# `start_program` at commit 75a690f86dbaa7a70963f01d2cabc0543c78d5bf: instructions by function, 1063363 in all.
+# `start_program` at commit e2b2679b8604d0fe6fc172d9fbc53ef070d44942: instructions by function, 1063381 in all.
 # A function's own code only: what it calls is counted at the called function.
 368787 __memcpy_avx_unaligned_erms
 32186 _int_malloc
@@ -316,11 +316,11 @@
 109 <hashbrown::raw::RawTable<(alloc::string::String, gogo_text::Face)>>::reserve_rehash::<hashbrown::map::make_hasher<alloc::string::String, gogo_text::Face, std::hash::random::RandomState>::{closure#0}>
 108 <core::iter::adapters::rev::Rev<alloc::vec::drain::Drain<cosmic_text::shape::ShapeWord>> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<cosmic_text::shape::ShapeWord, <alloc::vec::Vec<cosmic_text::shape::ShapeWord>>::extend_trusted<core::iter::adapters::rev::Rev<alloc::vec::drain::Drain<cosmic_text::shape::ShapeWord>>>::{closure#0}>::{closure#0}>
 107 <turbodot::pages::PageUi>::relayout
+106 <turbodot::program::Program<storvald_perf::AppState>>::order_drawn_pages
 104 <alloc::vec::Vec<cosmic_text::shape::ShapeWord>>::extend_trusted::<core::iter::adapters::rev::Rev<alloc::vec::drain::Drain<cosmic_text::shape::ShapeWord>>>
 102 <gogo_ui::layout::Lay>::aspect_drive
 102 <read_fonts::table_ref::TableRef<read_fonts::tables::layout::ClassDefFormat1Marker>>::start_glyph_id
 100 <harfrust::hb::ot::LayoutTable>::get_required_language_feature
-99 <turbodot::program::Program<storvald_perf::AppState>>::order_drawn_pages
 96 <alloc::raw_vec::RawVec<cosmic_text::buffer_line::BufferLine>>::grow_one
 96 <alloc::raw_vec::RawVec<gogo_ui::anim::Motion>>::grow_one
 96 <alloc::raw_vec::RawVec<gogo_ui::page::Placement>>::grow_one
@@ -372,6 +372,7 @@
 56 floorf
 55 <fontdb::Database>::load_font_source
 55 <gogo_ui::runtime::Resolved>::font_size
+55 <turbodot::pages::PageStack>::get
 54 <read_fonts::table_ref::TableRef<read_fonts::tables::gsub::GsubMarker>>::lookup_list_offset
 53 harfrust::hb::ot_shaper::hb_ot_shape_complex_categorize
 52 mmap
@@ -388,7 +389,6 @@
 46 <read_fonts::table_ref::TableRef<read_fonts::tables::layout::ChainedSequenceContextFormat3Marker>>::lookahead_coverages
 46 gogo_text::metrics_of
 44 <alloc::vec::Vec<fontdb::ID> as alloc::vec::spec_from_iter::SpecFromIter<fontdb::ID, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<slotmap::basic::Iter<fontdb::InnerId, fontdb::FaceInfo>, <fontdb::Database>::faces::{closure#0}>, <cosmic_text::font::system::FontSystem>::new_with_locale_and_db_and_fallback<cosmic_text::font::fallback::platform::PlatformFallback>::{closure#0}>, <cosmic_text::font::system::FontSystem>::new_with_locale_and_db_and_fallback<cosmic_text::font::fallback::platform::PlatformFallback>::{closure#1}>>>::from_iter
-44 <turbodot::pages::PageStack>::get
 42 <harfrust::hb::face::ShaperData>::new
 42 getrandom_vdso
 42 harfrust::hb::ot::lookup::chained_context3
@@ -509,7 +509,6 @@
 5 core::core_arch::x86::xsave::_xgetbv
 4 <skrifa::variation::AxisCollection>::len
 4 <turbodot::page::Plain<storvald_perf::pages::FirstPage, storvald_perf::ui::first_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::left
-4 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::kind
 3 <<turbodot::program::Program<storvald_perf::AppState>>::open::{closure#5} as core::ops::function::FnOnce<(&mut dyn turbodot::page::PageObject<storvald_perf::AppState>, &mut turbodot::page::Host<storvald_perf::AppState>)>>::call_once
 3 <<turbodot::program::Program<storvald_perf::AppState>>::tell_arrival::{closure#0} as core::ops::function::FnOnce<(&mut dyn turbodot::page::PageObject<storvald_perf::AppState>, &mut turbodot::page::Host<storvald_perf::AppState>)>>::call_once
 3 <cosmic_text::font::fallback::platform::PlatformFallback as cosmic_text::font::fallback::Fallback>::common_fallback
@@ -520,5 +519,7 @@
 2 <gogo_ui::runtime::Runtime>::play_entrances
 2 <turbodot::page::Plain<storvald_perf::pages::FirstPage, storvald_perf::ui::first_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::built
 2 <turbodot::page::Plain<storvald_perf::pages::FirstPage, storvald_perf::ui::first_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::frame
+2 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::is_cached_page
+2 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::kind
 2 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::takes_every_touch
 1 storvald_perf_measured

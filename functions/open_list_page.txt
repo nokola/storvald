@@ -1,4 +1,4 @@
-# `open_list_page` at commit 75a690f86dbaa7a70963f01d2cabc0543c78d5bf: instructions by function, 1828919 in all.
+# `open_list_page` at commit e2b2679b8604d0fe6fc172d9fbc53ef070d44942: instructions by function, 1828954 in all.
 # A function's own code only: what it calls is counted at the called function.
 246334 _int_malloc
 159222 <gogo_ui::runtime::Watchers>::extend
@@ -95,8 +95,8 @@
 254 <turbodot::program::Program<storvald_perf::AppState>>::make
 212 <gogo_ui::runtime::Runtime>::play_id
 198 gogo_ui::draw::hit
+189 <turbodot::program::Program<storvald_perf::AppState>>::order_drawn_pages
 187 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
-176 <turbodot::program::Program<storvald_perf::AppState>>::order_drawn_pages
 175 <turbodot::pages::PageStack>::pointer_to
 174 0x0000000004d45680
 174 <turbodot::program::Program<storvald_perf::AppState>>::call_with_children
@@ -119,12 +119,12 @@
 104 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 100 <turbodot::pages::PageStack>::order_top
 99 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, bool)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, bool), core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::page::AnimTrack>, <gogo_ui::runtime::Runtime>::play_id::{closure#1}>, <gogo_ui::runtime::Runtime>::play_id::{closure#2}>>>::from_iter
+99 <turbodot::pages::PageStack>::get
 96 gogo_ui::draw::drawn_contains
 94 <gogo_ui::anim::Channel>::parse
 88 <turbodot::pages::PageStack>::one_and_other_slots
 79 <gogo_ui::runtime::Runtime>::show_empties
 79 <gogo_ui::runtime::Runtime>::state_active_by_id
-77 <turbodot::pages::PageStack>::get
 74 <gogo_ui::input::Input>::push_event
 72 <alloc::raw_vec::RawVec<(u32, usize, usize)>>::grow_one
 72 <turbodot::program::Program<storvald_perf::AppState>>::open
@@ -181,10 +181,10 @@
 13 core::ptr::drop_glue::<core::option::Option<turbodot::page::SignalsToHear>>
 12 <turbodot::pages::PageUi>::hit
 8 storvald_perf::counts::counted::<storvald_perf::scenarios::open_list_page::{closure#0}>::{closure#0}
-6 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::kind
 4 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::anim::Channel, f32)>>::retain::<<gogo_ui::runtime::Runtime>::set_visibility_by_id::{closure#0}>
 4 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, gogo_ui::page::Value)>>::retain::<<gogo_ui::runtime::Runtime>::set_visibility_by_id::{closure#1}>
 4 <alloc::vec::Vec<gogo_ui::anim::Tween>>::retain::<<gogo_ui::runtime::Runtime>::play_id::{closure#8}>
+4 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::kind
 3 <<turbodot::program::Program<storvald_perf::AppState>>::open::{closure#5} as core::ops::function::FnOnce<(&mut dyn turbodot::page::PageObject<storvald_perf::AppState>, &mut turbodot::page::Host<storvald_perf::AppState>)>>::call_once
 3 <<turbodot::program::Program<storvald_perf::AppState>>::open_over_top::{closure#0} as core::ops::function::FnOnce<(&mut dyn turbodot::page::PageObject<storvald_perf::AppState>, &mut turbodot::page::Host<storvald_perf::AppState>)>>::call_once
 3 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::new_signals_to_hear
@@ -192,6 +192,7 @@
 2 0x0000000004d454c0
 2 <gogo_ui::runtime::Runtime>::play_entrances
 2 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::built
+2 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::is_cached_page
 2 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::show
 2 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::takes_every_touch
 1 <turbodot::page::Plain<storvald_perf::pages::FirstPage, storvald_perf::ui::first_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::left
