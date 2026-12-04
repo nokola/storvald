@@ -1,5 +1,5 @@
-//! GPU start: which wgpu backends to ask for, which Vulkan drivers not to
-//! trust, and the file a phone keeps its answer in.
+//! GPU start: which wgpu backends to ask for, and which Vulkan drivers not
+//! to trust.
 //!
 //! Needed because a bad Vulkan driver reports no error: program draws a
 //! full frame and phone shows random pixels, or driver crashes program at
@@ -10,12 +10,8 @@
 //!   whether a GPU can draw with program's own texture formats.
 //! - [`GpuDriver`], [`known_bad_driver`]: Vulkan drivers known bad, told
 //!   before the Vulkan device exists.
-//! - [`remembered`], [`remember`]: answer of a driver check, kept between
-//!   launches.
 //! - [`adapter_line`], [`capability_line`], [`backend_name`]: GPU in
 //!   words, for a log and for a user.
-
-use std::path::{Path, PathBuf};
 
 /// Whether wgpu's GL backend makes its debug calls: names of passes,
 /// buffers, textures and shaders handed to the driver.
@@ -95,8 +91,11 @@ pub fn backend_name(backend: wgpu::Backend) -> &'static str {
     }
 }
 
-/// One line naming GPU, backend and driver. [`remembered`] compares it:
-/// a driver update gives another line.
+/// One line naming GPU, backend and driver, e.g. "PowerVR Rogue GE8320 /
+/// 4112 / Vulkan / driver PowerVR Rogue Vulkan Driver 1.11@5425693".
+///
+/// Needed so a log line and a program's own report name the GPU and its
+/// driver version alike.
 pub fn adapter_line(adapter: &wgpu::Adapter) -> String {
     let info = adapter.get_info();
     format!("{} / {} / {:?} / driver {} {}", info.name, info.vendor, info.backend, info.driver, info.driver_info.lines().next().unwrap_or(""))
@@ -377,164 +376,4 @@ fn powervr_has_good_vulkan(name: &str) -> bool {
 /// name decides too. Vulkan has no EGL: false there.
 pub fn dequeues_inside_make_current(gpu: &GpuDriver) -> bool {
     gpu.backend == wgpu::Backend::Gl && (Vendor::from_pci_id(gpu.vendor) == Vendor::ImgTec || gpu.name.contains("PowerVR"))
-}
-
-/// Backend a phone draws with, as [`remember`] writes it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Backend {
-    Vulkan,
-    Gl,
-}
-
-impl Backend {
-    fn word(self) -> &'static str {
-        match self {
-            Backend::Vulkan => "vulkan",
-            Backend::Gl => "gl",
-        }
-    }
-}
-
-/// Name of the file [`remember`] writes, in program's data folder.
-pub const BACKEND_FILE: &str = "gpu_backend.txt";
-
-/// How a build that forces a failed driver check spells its reason in the
-/// file.
-///
-/// Needed so a test build's forced failure never leaves the phone on GL
-/// for the normal build installed next: such an answer is ignored, and
-/// the check runs again.
-pub const FORCED_PREFIX: &str = "--driver-probe-fail";
-
-/// Path of [`BACKEND_FILE`] in `data_dir`.
-pub fn backend_file(data_dir: &Path) -> PathBuf {
-    data_dir.join(BACKEND_FILE)
-}
-
-/// Answer an earlier launch left for THIS driver and THIS program
-/// version.
-///
-/// Needed because a driver check costs a GPU read, and a phone that
-/// failed it must not pay a whole Vulkan start again at every launch:
-/// answer is read before the Vulkan device exists.
-///
-/// `accept_forced`: whether an answer starting with [`FORCED_PREFIX`]
-/// counts. Only a forced build says yes.
-///
-/// Returns `None` when there is no usable answer: no file, file not in
-/// this shape, another adapter line (driver update, backup restored from
-/// another phone), answer written by another program version, or forced
-/// answer this build does not accept. Caller then checks again: the safe
-/// way to be wrong.
-pub fn remembered(file: &Path, adapter_line: &str, app_version: &str, accept_forced: bool) -> Option<Backend> {
-    let r: Remembered = parse(&std::fs::read_to_string(file).ok()?)?;
-    let usable: bool = r.adapter == adapter_line && r.app_version == app_version && (accept_forced || !r.why.starts_with(FORCED_PREFIX));
-    usable.then_some(r.backend)
-}
-
-/// One answer as the file holds it.
-#[derive(Clone, Debug)]
-pub struct Remembered {
-    pub backend: Backend,
-    /// Adapter line ([`adapter_line`]) the answer was made for.
-    pub adapter: String,
-    /// Program version that wrote it, e.g. "42.0.0".
-    pub app_version: String,
-    /// Why: a comment for whoever reads the file on a phone.
-    pub why: String,
-}
-
-/// Version line's word, e.g. `app 42.0.0`.
-const APP_WORD: &str = "app";
-
-/// Writes `backend` as the answer for this driver (`adapter`) and this
-/// program version, with `why`. File that cannot be written: one log
-/// line, and next launch checks again.
-pub fn remember(file: &Path, backend: Backend, adapter: &str, app_version: &str, why: &str) {
-    let text: String = format!("{}\n{}\n{APP_WORD} {app_version}\n{}\n", backend.word(), adapter.replace('\n', " "), why.replace('\n', " "));
-    if let Err(e) = std::fs::write(file, text) {
-        log::warn!("TURBODOT_GPU could not remember the GPU backend: {e}");
-    }
-}
-
-/// Line 1: backend. Line 2: adapter it was decided for. Line 3: program
-/// version that wrote it (`app <version>`). Line 4: reason. File without
-/// the version line is outdated: no answer.
-pub fn parse(text: &str) -> Option<Remembered> {
-    let mut lines = text.lines();
-    let backend: Backend = match lines.next()?.trim() {
-        "vulkan" => Backend::Vulkan,
-        "gl" => Backend::Gl,
-        _ => return None,
-    };
-    let adapter: String = lines.next().unwrap_or("").trim().to_string();
-    if adapter.is_empty() {
-        return None;
-    }
-    let app_version: String = lines.next()?.trim().strip_prefix(APP_WORD)?.trim().to_string();
-    if app_version.is_empty() {
-        return None;
-    }
-    let why: String = lines.next().unwrap_or("").trim().to_string();
-    Some(Remembered { backend, adapter, app_version, why })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const ADAPTER: &str = "PowerVR Rogue GE8320 / 4112 / Vulkan / driver PowerVR Rogue Vulkan Driver 1.11@5425693";
-    const APP_VERSION: &str = "42.0.0";
-
-    /// A fresh file per call: tests run in parallel, so two files must
-    /// never share a name.
-    fn file_with(text: &str) -> PathBuf {
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let dir: PathBuf = std::env::temp_dir().join(format!("turbodot_gpu_backend_{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("temp dir");
-        let file: PathBuf = dir.join(format!("{}.txt", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-        std::fs::write(&file, text).expect("write");
-        file
-    }
-
-    #[test]
-    fn what_was_written_reads_back() {
-        let file: PathBuf = file_with("");
-        remember(&file, Backend::Gl, ADAPTER, APP_VERSION, "sampled_texture: pixel (5, 3) read #FFFFFF");
-        assert_eq!(remembered(&file, ADAPTER, APP_VERSION, false), Some(Backend::Gl));
-        let text: String = std::fs::read_to_string(&file).expect("read");
-        assert!(text.contains(&format!("\napp {APP_VERSION}\n")), "the file names the program version that wrote it: {text}");
-    }
-
-    #[test]
-    fn another_driver_is_no_answer() {
-        let file: PathBuf = file_with(&format!("gl\n{ADAPTER}\napp {APP_VERSION}\nthe probe failed\n"));
-        assert_eq!(remembered(&file, "PowerVR Rogue GE8320 / 4112 / Vulkan / driver PowerVR Rogue Vulkan Driver 1.13@5776728", APP_VERSION, false), None, "a driver update checks again");
-    }
-
-    #[test]
-    fn an_answer_from_another_program_version_is_no_answer() {
-        // A file of three lines, with no version line.
-        let no_version: PathBuf = file_with(&format!("vulkan\n{ADAPTER}\nthe driver probe passed\n"));
-        assert_eq!(remembered(&no_version, ADAPTER, APP_VERSION, false), None, "an answer with no version is outdated: check again");
-        let other: PathBuf = file_with(&format!("vulkan\n{ADAPTER}\napp 41.0.0\nthe driver probe passed\n"));
-        assert_eq!(remembered(&other, ADAPTER, APP_VERSION, false), None, "another version's answer is outdated: check again");
-    }
-
-    #[test]
-    fn a_forced_failure_counts_only_for_a_forced_build() {
-        let file: PathBuf = file_with(&format!("gl\n{ADAPTER}\napp {APP_VERSION}\n{FORCED_PREFIX}: pretending this driver is broken\n"));
-        assert_eq!(remembered(&file, ADAPTER, APP_VERSION, false), None, "a normal build installed next checks again");
-        assert_eq!(remembered(&file, ADAPTER, APP_VERSION, true), Some(Backend::Gl), "the forced build itself shows the remembered switch");
-    }
-
-    #[test]
-    fn a_file_in_another_shape_is_no_answer() {
-        assert!(parse("").is_none());
-        assert!(parse("maybe\nadapter\napp 42.0.0\n").is_none(), "an unknown backend word is no answer");
-        assert!(parse("gl\n").is_none(), "a backend with no adapter is no answer: check again");
-        assert!(parse("gl\n   \n").is_none());
-        assert!(parse("gl\nadapter\napp \n").is_none(), "an empty version is no answer");
-        assert_eq!(remembered(Path::new("does/not/exist.txt"), ADAPTER, APP_VERSION, false), None);
-    }
 }
