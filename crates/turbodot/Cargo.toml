@@ -17,7 +17,7 @@ repository.workspace = true
 [features]
 default = ["window"]
 # Pages that run with no window and no GPU: `Program`, `Page`.
-ui = ["dep:gogo-text"]
+ui = ["dep:gogo-text", "dep:serde", "dep:serde_json"]
 # A GPU device with no window (`Gpu`), and pages drawn to a `Picture`.
 # Takes `ui` with it.
 gpu = ["ui", "dep:gogo-wgpu", "dep:image", "dep:log", "dep:png", "dep:pollster", "dep:wgpu"]
@@ -52,6 +52,10 @@ log = { version = "0.4.34", optional = true }
 # Writes a page's picture as a PNG file.
 png = { version = "0.18.1", optional = true }
 pollster = { version = "1.0.1", optional = true }
+# What a page keeps to come back after the OS ended the program
+# (`Restorable`), written as JSON a person can read (`SavedPages`).
+serde = { version = "1.0.229", features = ["derive"], optional = true }
+serde_json = { version = "1.0.154", optional = true }
 # The engine is the one that picks wgpu's backends: the default set here.
 wgpu = { version = "30.0.1", optional = true }
 winit = { version = "0.30.13", optional = true }

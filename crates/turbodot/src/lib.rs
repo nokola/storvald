@@ -77,6 +77,16 @@
 //!   frame allocates nothing".
 //! - [`pages`] holds the page stack a `Program` is built on, for a host
 //!   that lays out and draws its pages its own way.
+//! - A page that comes back after a phone's OS ended the program writes
+//!   [`Restorable`]: what it keeps, and how it is made again from that.
+//!   The host saves the pages when the program is sent away
+//!   ([`Program::save_pages`]) and makes them again at the next start
+//!   ([`Program::restore_pages`]).
+//! - A page asks the device for a photo with `host.platform`
+//!   ([`Platform`]) and hears the answer in `Page::image_picked`, also
+//!   after the OS ended the program meanwhile. The host carries the ask
+//!   out ([`Program::take_platform_ask`]) and hands the answer back
+//!   ([`Program::image_picked`]).
 //!
 //! Cargo features: `window` (the default) adds `start`; `gpu` adds `Gpu`;
 //! `ui` is `Program` and the pages alone, with no window and no GPU crate.
@@ -103,7 +113,11 @@ pub mod pages;
 #[cfg(feature = "ui")]
 pub mod pictures;
 #[cfg(feature = "ui")]
+mod platform;
+#[cfg(feature = "ui")]
 mod program;
+#[cfg(feature = "ui")]
+mod restore;
 #[cfg(feature = "window")]
 mod start;
 #[cfg(feature = "window")]
@@ -142,7 +156,11 @@ pub use page::{AsCachedPage, AsPage, Back, BuiltPage, CachedPage, Fonts, Host, I
 #[cfg(feature = "ui")]
 pub use pages::TexturePlacement;
 #[cfg(feature = "ui")]
+pub use platform::{PickedImage, Platform, PlatformAsk};
+#[cfg(feature = "ui")]
 pub use program::{Built, Program};
+#[cfg(feature = "ui")]
+pub use restore::{Restorable, SavedPages};
 #[cfg(feature = "window")]
 pub use start::start;
 #[cfg(feature = "window")]
@@ -152,7 +170,7 @@ pub use window::WindowOptions;
 #[cfg(feature = "ui")]
 pub mod prelude {
     pub use crate::pages::{PageUi, TexturePlacement};
-    pub use crate::{Back, BuiltPage, CachedPage, Fonts, Host, OffScreenPage, Page, PageEvent, PageGpu, PageKind};
+    pub use crate::{Back, BuiltPage, CachedPage, Fonts, Host, OffScreenPage, Page, PageEvent, PageGpu, PageKind, PickedImage, Restorable};
     pub use gogo_ui::runtime::{Item, ItemKey, ItemValue};
     pub use gogo_ui::{Buttons, CommandSurface, EventKind, GpuSurface, HoverPhase, Mods, NodeId, Phase, PictureSurface, PointerSample, PxPoint, SurfaceCommands, Tool};
     pub use gogo_ui::{Widget, WidgetCx, WidgetEvent, WidgetSet, WidgetShape};

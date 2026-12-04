@@ -13,7 +13,12 @@ View editPage .SlidingPage background=$back, padding=16 {
         Label unsaved text="Not saved. Back again drops this note.", font_color=$warn, visibility=gone
         Row spacing=8 {
             Button saveNote .Plain text="Save"
+            // Opens the device's gallery: the page hears the photo in
+            // `image_picked`, also when the device ended the program
+            // meanwhile.
+            Button addPhoto .Plain text="Add a photo"
         }
+        Label photoPath text="", font_color=$dim
         // Empty place: `edit_page.rs` sets the footer page in it as a
         // child page. This page shows no notes: it wires no signal.
         ChildPage footer page="footer_page.gogo", width=fill, height=40

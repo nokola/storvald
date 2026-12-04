@@ -11,6 +11,9 @@ repository.workspace = true
 # pages' files in `ui/` while its window is open.
 [dependencies]
 turbodot = { path = "../../crates/turbodot", features = ["hot-reload"] }
+# What the edit page keeps to come back after the device ended the
+# program (`turbodot::Restorable`).
+serde = { version = "1.0.229", features = ["derive"] }
 
 # The build script compiles the pages in `ui/`. With no feature on,
 # TurboDot builds gogo's language alone.

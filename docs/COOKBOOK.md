@@ -1718,6 +1718,126 @@ pretend ad service and tests.
 
 ---
 
+## How do I bring the user back to the pages they left, after the phone ended the program?
+
+Someone is writing a note in your program. They switch to their
+messages for an hour. The phone needs memory and ends your program in
+the background: on Android that is normal, and it happens without a
+call to your code. They come back, and see your first page. The note
+is gone.
+
+Android expects the program to come back as the user left it. In
+TurboDot a page that should come back writes `Restorable`: what it
+keeps, and how it is made again from that.
+
+```rust partial
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize)]
+pub struct EditSaved {
+    index: usize,
+    typed: String,
+}
+
+impl Restorable<AppState> for EditPage {
+    type Saved = EditSaved;
+
+    fn save(&self, _app: &AppState, ui: &PageUi) -> EditSaved {
+        EditSaved { index: self.index, typed: ui.text_of(NAMES.note_text).unwrap_or("").to_string() }
+    }
+
+    fn restore(saved: EditSaved, app: &mut AppState) -> Option<EditPage> {
+        // `None`: the page cannot come back, and the pages over it neither.
+        (saved.index == app.notes.len()).then(|| EditPage::restored(saved))
+    }
+}
+```
+
+(Nothing checks this example as written: it is cut down from the notes
+example's edit page, whose tests run it.)
+
+`save` gets the page's nodes, for what the user typed or moved there.
+`restore` makes the struct, as `new` does; the page's `loaded` and
+`show` follow as at an open, and write the kept text back into its
+nodes. `Saved` is small: what the page shows and where. A photo or a
+picture the user drew stays in a file, and `Saved` names the file. A
+page with nothing to keep says `type Saved = ();`.
+
+The program lists those pages once, and its host saves and restores:
+
+```rust partial
+// At start, once per page that comes back:
+program.restorable::<EditPage, _>();
+
+// When the phone sends the program away (home key, another app):
+program.save_pages().write(&files_dir.join("pages.json"))?;
+
+// At a start after the phone ended the program, before the first frame:
+let saved = SavedPages::read(&files_dir.join("pages.json"))?;
+program.restore_pages(&saved);
+```
+
+What you get:
+
+- The pages are on screen at the first frame, in place, with no slide.
+  The first page is made as at every start; the pages over it come back
+  bottom first.
+- The saved file is JSON. `cat` it to see what the user will come back
+  to.
+- A page that is not listed does not come back, and the pages over it
+  stay away too (a debug build names it in its log). The same holds for
+  a page whose `restore` returns `None`.
+- Saving costs a few KB at a pause, never a frame. A start reads the
+  file only after the phone ended the program: Android says so, and
+  after a swipe from the recent apps, or an update, the program starts
+  fresh.
+
+---
+
+## How does a page get a photo from the gallery or the camera?
+
+The page asks, and the same page hears the answer:
+
+```rust partial
+fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
+    match event.handler {
+        Handler::AddPhoto => host.platform.select_image(), // or capture_camera()
+    }
+}
+
+fn image_picked(&mut self, host: &mut Host<AppState>, image: Option<PickedImage>) {
+    let Some(image) = image else { return }; // the user picked none
+    self.photo = Some(image.path);
+}
+```
+
+(Nothing checks this example as written: it is the notes example's edit
+page, whose tests run it.)
+
+`PickedImage` is the program's own copy of the photo (`path`) and how
+far it is turned in its file (`rotation_degrees`).
+
+While the gallery is open, the phone may end your program. The page
+that asked then comes back (previous recipe), still waiting, and hears
+the answer in `image_picked` like any other time. There is no second
+way to write for that case. That is why a debug build stops a page that
+asks and would not come back: in a program that lists pages that come
+back, list the asking page too.
+
+The host carries the ask out and hands the answer back. A test does the
+same with no phone:
+
+```rust partial
+program.tap(EDIT.add_photo, 2.0);
+assert_eq!(program.take_platform_ask(), Some(PlatformAsk::SelectImage));
+program.image_picked(Some(PickedImage { path: "pick.jpg".into(), rotation_degrees: 0 }));
+```
+
+You now know enough to make every page of a phone program come back
+where the user left it, with the photo they were picking.
+
+---
+
 ## How do I make a column fill a phone but stop at a maximum on wide screens?
 
 The web's centered-column shape (`width:100%; max-width:N; margin:auto`),

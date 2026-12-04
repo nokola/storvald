@@ -7,6 +7,7 @@ use gogo_text::TextEngine;
 use gogo_ui::{ChildPageName, CommandSurface, Event, EventKind, HandlerName, NodeId, Signals, StaticPage, StrId, SurfaceCommands, WidgetSet};
 
 use crate::pages::{PageId, PageUi};
+use crate::platform::{PickedImage, Platform};
 #[cfg(feature = "gpu")]
 use crate::pages::{OtherPages, TexturePlacement, UiAssets};
 
@@ -67,6 +68,9 @@ pub struct Host<'a, A = ()> {
     pub nav: &'a mut Nav<A>,
     /// Program's fonts: adds one no page's file names.
     pub fonts: Fonts<'a>,
+    /// Asks the device for a photo, from its gallery or its camera:
+    /// `Page::image_picked` hears the answer.
+    pub platform: Platform<'a>,
     /// Every other live page, for a call into one (`with_page`,
     /// `with_child_page`) and for a signal to the page that hears it
     /// (`emit`).
@@ -270,6 +274,7 @@ impl<A: 'static> Host<'_, A> {
                     ui: &mut ui,
                     nav: &mut *self.nav,
                     fonts: Fonts { text: self.fonts.text },
+                    platform: Platform { asks: &mut *self.platform.asks, caller: id },
                     others: OtherLivePages {
                         objects: &mut *self.others.objects,
                         before: &mut *self.others.before,
@@ -658,6 +663,23 @@ pub trait Page<A = ()>: Sized + 'static {
         let _ = host;
     }
 
+    /// The photo the user picked in the device's gallery or took with
+    /// its camera, after this page asked (`host.platform.select_image()`,
+    /// `host.platform.capture_camera()`). `None`: the user picked none, or
+    /// the device could not give it.
+    ///
+    /// Needed so the page that asks is the page that hears the answer.
+    /// The OS may end the program while its gallery is open: the page
+    /// that comes back (`Restorable`) hears the answer here too, in the
+    /// same way.
+    ///
+    /// WARNING: a page that asks and leaves this out stops a debug build
+    /// when the answer comes: the answer would be lost.
+    fn image_picked(&mut self, host: &mut Host<'_, A>, image: Option<PickedImage>) {
+        let _ = (host, image);
+        debug_assert!(false, "page `{}` asked for a photo (`host.platform`) and has no `Page::image_picked`: the answer is lost", std::any::type_name::<Self>());
+    }
+
     /// Page's own GPU work, each frame before the pages are drawn: draws
     /// into its own textures (strokes of a painting, a game's world),
     /// hands a `Surface draw=picture` its texture
@@ -815,6 +837,12 @@ pub trait CachedPage<A = ()>: Sized + 'static {
         let _ = host;
     }
 
+    /// As `Page::image_picked`.
+    fn image_picked(&mut self, host: &mut Host<'_, A>, image: Option<PickedImage>) {
+        let _ = (host, image);
+        debug_assert!(false, "page `{}` asked for a photo (`host.platform`) and has no `CachedPage::image_picked`: the answer is lost", std::any::type_name::<Self>());
+    }
+
     /// As `Page::before_draw`.
     fn before_draw(&mut self, host: &mut Host<'_, A>, gpu: &mut PageGpu<'_>) {
         let _ = (host, gpu);
@@ -840,6 +868,9 @@ pub(crate) trait PageObject<A> {
     fn built(&self) -> &'static BuiltPage;
     /// Type of client's struct.
     fn page_type(&self) -> TypeId;
+    /// Name of client's struct's type (`std::any::type_name`), for a
+    /// message about the page.
+    fn page_type_name(&self) -> &'static str;
     /// True when page cached on back (`CachedPage`).
     fn is_cached_page(&self) -> bool;
     fn kind(&self) -> PageKind;
@@ -866,6 +897,7 @@ pub(crate) trait PageObject<A> {
     fn left(&mut self, host: &mut Host<'_, A>);
     fn back(&mut self, host: &mut Host<'_, A>) -> Back;
     fn back_closed_popup(&mut self, host: &mut Host<'_, A>);
+    fn image_picked(&mut self, host: &mut Host<'_, A>, image: Option<PickedImage>);
     /// `CachedPage::reopened` with `fresh`: struct of this page's own
     /// type.
     fn reopened(&mut self, fresh: Box<dyn Any>);
@@ -1011,6 +1043,9 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
     fn page_type(&self) -> TypeId {
         TypeId::of::<P>()
     }
+    fn page_type_name(&self) -> &'static str {
+        std::any::type_name::<P>()
+    }
     fn is_cached_page(&self) -> bool {
         false
     }
@@ -1078,6 +1113,9 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
     fn back_closed_popup(&mut self, host: &mut Host<'_, A>) {
         self.0.back_closed_popup(host);
     }
+    fn image_picked(&mut self, host: &mut Host<'_, A>, image: Option<PickedImage>) {
+        self.0.image_picked(host, image);
+    }
     fn reopened(&mut self, _fresh: Box<dyn Any>) {}
     fn into_page(self: Box<Self>) -> Box<dyn Any> {
         Box::new(self.0)
@@ -1105,6 +1143,9 @@ impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
     }
     fn page_type(&self) -> TypeId {
         TypeId::of::<P>()
+    }
+    fn page_type_name(&self) -> &'static str {
+        std::any::type_name::<P>()
     }
     fn is_cached_page(&self) -> bool {
         true
@@ -1172,6 +1213,9 @@ impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
     }
     fn back_closed_popup(&mut self, host: &mut Host<'_, A>) {
         self.0.back_closed_popup(host);
+    }
+    fn image_picked(&mut self, host: &mut Host<'_, A>, image: Option<PickedImage>) {
+        self.0.image_picked(host, image);
     }
     fn reopened(&mut self, fresh: Box<dyn Any>) {
         if let Ok(fresh) = fresh.downcast::<P>() {

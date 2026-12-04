@@ -50,7 +50,10 @@ pub struct AppState {
 ///
 /// Returns why pages or window could not show.
 fn main() -> Result<(), String> {
-    let program: Program<AppState> = Program::following_page_files(&ui::BUILT, AppState::default(), HomePage)?;
+    let mut program: Program<AppState> = Program::following_page_files(&ui::BUILT, AppState::default(), HomePage)?;
+    // Pages that come back after a phone's OS ended the program.
+    program.restorable::<edit_page::EditPage, _>();
+    program.restorable::<settings_page::SettingsPage, _>();
     turbodot::start(WindowOptions { title: "Notes", width: 960.0, height: 640.0 }, program)
 }
 
@@ -3025,5 +3028,232 @@ mod tests {
         assert_eq!(fewest, 0, "ten signals, each with its handler and a call into the child page");
         assert_eq!(program.page::<AskingPage>().expect("the asking page").counted, rounds, "each signal was heard once");
         assert_eq!(program.child_page::<AnswerPart>(ASKING.answer).expect("the answer part").told, rounds, "and each call into the child page ran");
+    }
+
+    /// Program as a start makes it on a phone: the pages that come back
+    /// after the device ended it are listed (`Program::restorable`).
+    fn started_with_pages_that_come_back(app: AppState) -> Program<AppState> {
+        let mut program: Program<AppState> = started(app);
+        program.restorable::<EditPage, _>();
+        program.restorable::<SettingsPage, _>();
+        program
+    }
+
+    /// Program made again at a start after the device ended it: the
+    /// pages `saved` holds come back before its first frame.
+    ///
+    /// Returns the program after that frame, and the count of pages that
+    /// came back.
+    fn restored(app: AppState, saved: &turbodot::SavedPages) -> (Program<AppState>, usize) {
+        let mut program: Program<AppState> = Program::new(&crate::ui::BUILT, app, HomePage).expect("the pages can be shown");
+        program.restorable::<EditPage, _>();
+        program.restorable::<SettingsPage, _>();
+        let count: usize = program.restore_pages(saved);
+        frame(&mut program, 0.0);
+        (program, count)
+    }
+
+    /// The edit page comes back after the device ended the program: on
+    /// screen at the first frame, in place with no slide, with what the
+    /// user typed and the warning back had shown.
+    ///
+    /// Needed because a phone's OS ends a program it does not show, and
+    /// the user expects the screen they left.
+    #[test]
+    fn a_page_comes_back_in_place_after_the_program_ended() {
+        let mut program: Program<AppState> = started_with_pages_that_come_back(AppState::default());
+        program.tap(HOME.add_note, 1.0);
+        let_the_slides_end(&mut program);
+        program.tap(EDIT.note_text, 2.0);
+        program.ime_replace("milk", 4, 4);
+        assert!(program.back(), "the first back warns and stays");
+        let saved: turbodot::SavedPages = program.save_pages();
+        assert!(saved.as_json().contains(r#""typed":"milk""#), "a person can read what comes back: {}", saved.as_json());
+        drop(program);
+
+        let (mut program, count) = restored(AppState::default(), &saved);
+        assert_eq!((count, program.depth()), (1, 2), "the home page, and the edit page over it");
+        assert!(program.page::<EditPage>().is_some(), "the edit page is on screen");
+        assert!(!program.is_page_arriving_or_leaving(), "in place at once: nothing slides");
+        assert!(!program.is_drawn::<HomePage>(), "the home page under it is covered from the first frame");
+        assert!(program.app().page_log.contains(&"edit arrived"), "the page on screen arrived: {:?}", program.app().page_log);
+        assert_eq!(program.ui().text_of(EDIT.note_text), Some("milk"));
+        assert!(program.back(), "the warning came back too: this back drops the note");
+        let_the_slides_end(&mut program);
+        assert_eq!(program.depth(), 1);
+    }
+
+    /// A cached page comes back in the page the program made ahead of
+    /// its first open: no second one is made.
+    #[test]
+    fn a_cached_page_comes_back_in_the_page_made_ahead() {
+        let app = || AppState { notes: vec!["bread".to_string()], ..AppState::default() };
+        let mut program: Program<AppState> = started_with_pages_that_come_back(app());
+        open_settings(&mut program, 1.0);
+        let saved: turbodot::SavedPages = program.save_pages();
+
+        let (program, count) = restored(app(), &saved);
+        assert_eq!(count, 1);
+        assert_eq!(program.page::<SettingsPage>().map(|page| page.note_count()), Some(1));
+        assert_eq!(program.cached_page_count(), 0, "the page made ahead is the one on screen");
+    }
+
+    /// A page that is not listed does not come back, nor do the pages
+    /// over it: the user comes back to the pages under it.
+    #[test]
+    fn a_page_not_listed_does_not_come_back_nor_the_pages_over_it() {
+        let mut program: Program<AppState> = started_with_pages_that_come_back(AppState::default());
+        program.tap(HOME.open_paper, 1.0);
+        let_the_slides_end(&mut program);
+        program.go(EditPage::new(0));
+        let_the_slides_end(&mut program);
+        assert_eq!(program.depth(), 3);
+        let saved: turbodot::SavedPages = program.save_pages();
+
+        let (program, count) = restored(AppState::default(), &saved);
+        assert_eq!((count, program.depth()), (0, 1), "the paper page is not listed: the edit page over it stays away too");
+    }
+
+    /// A page whose `restore` says it cannot come back stops the pages
+    /// over it.
+    #[test]
+    fn a_page_that_cannot_come_back_stops_the_pages_over_it() {
+        let mut program: Program<AppState> = started_with_pages_that_come_back(AppState::default());
+        program.tap(HOME.add_note, 1.0);
+        let_the_slides_end(&mut program);
+        program.go(SettingsPage::new(0));
+        let_the_slides_end(&mut program);
+        let saved: turbodot::SavedPages = program.save_pages();
+
+        let (program, count) = restored(AppState { notes: vec!["added meanwhile".to_string()], ..AppState::default() }, &saved);
+        assert_eq!((count, program.depth()), (0, 1), "the edit page's note number is taken: it stays away, and the settings page over it too");
+        let (program, count) = restored(AppState::default(), &saved);
+        assert_eq!((count, program.depth()), (2, 3), "with the notes as they were, both come back");
+        assert!(program.page::<SettingsPage>().is_some());
+    }
+
+    /// The saved pages go to a file and come back from it, written whole:
+    /// no file beside it stays.
+    #[test]
+    fn saved_pages_go_to_a_file_and_come_back_from_it() {
+        let mut program: Program<AppState> = started_with_pages_that_come_back(AppState::default());
+        program.tap(HOME.add_note, 1.0);
+        let_the_slides_end(&mut program);
+        let saved: turbodot::SavedPages = program.save_pages();
+        let path: std::path::PathBuf = std::env::temp_dir().join(format!("turbodot_notes_pages_{}.json", std::process::id()));
+        saved.write(&path).expect("the file is written");
+        let read: turbodot::SavedPages = turbodot::SavedPages::read(&path).expect("the file is read");
+        assert!(!path.with_extension("tmp").exists(), "the file beside it took its place");
+        std::fs::remove_file(&path).expect("the test's file goes");
+        assert_eq!(read, saved);
+        assert_eq!(restored(AppState::default(), &read).1, 1);
+    }
+
+    /// The page that asks the device for a photo is the page that hears
+    /// the answer; the host takes the ask once, and an answer no page
+    /// waits for is dropped.
+    #[test]
+    fn a_photo_reaches_the_page_that_asked_for_it() {
+        use turbodot::{PickedImage, PlatformAsk};
+        let mut program: Program<AppState> = started_with_pages_that_come_back(AppState::default());
+        program.tap(HOME.add_note, 1.0);
+        let_the_slides_end(&mut program);
+        assert_eq!(program.take_platform_ask(), None, "nothing asked yet");
+        program.tap(EDIT.add_photo, 2.0);
+        assert_eq!(program.take_platform_ask(), Some(PlatformAsk::SelectImage));
+        assert_eq!(program.take_platform_ask(), None, "one ask, taken once");
+        assert!(program.is_waiting_for_image());
+
+        assert!(program.image_picked(Some(PickedImage { path: "pick_1.jpg".into(), rotation_degrees: 90 })));
+        assert_eq!(program.page::<EditPage>().and_then(|page| page.photo()), Some(std::path::Path::new("pick_1.jpg")));
+        assert_eq!(program.ui().text_of(EDIT.photo_path), Some("pick_1.jpg"));
+        assert!(!program.is_waiting_for_image());
+        assert!(!program.image_picked(None), "no page waits: the answer is dropped");
+    }
+
+    /// The device ends the program while its gallery is open: the page
+    /// that asked comes back and hears the answer in the same way.
+    ///
+    /// Needed because a phone does this when memory is short (a big
+    /// painting, a camera app): the answer then comes to a fresh program.
+    #[test]
+    fn a_photo_reaches_the_page_that_asked_after_the_program_ended() {
+        use turbodot::PickedImage;
+        let mut program: Program<AppState> = started_with_pages_that_come_back(AppState::default());
+        program.tap(HOME.add_note, 1.0);
+        let_the_slides_end(&mut program);
+        program.tap(EDIT.add_photo, 2.0);
+        assert!(program.take_platform_ask().is_some());
+        let saved: turbodot::SavedPages = program.save_pages();
+        drop(program);
+
+        let (mut program, count) = restored(AppState::default(), &saved);
+        assert_eq!(count, 1);
+        assert!(program.is_waiting_for_image(), "the page that came back waits for the photo again");
+        assert!(program.image_picked(Some(PickedImage { path: "pick_2.jpg".into(), rotation_degrees: 0 })));
+        assert_eq!(program.page::<EditPage>().and_then(|page| page.photo()), Some(std::path::Path::new("pick_2.jpg")));
+    }
+
+    /// The page that asked left before the answer came: the answer is
+    /// dropped, and never reaches a page opened later in its place.
+    #[test]
+    fn a_photo_for_a_page_that_left_reaches_no_other_page() {
+        use turbodot::PickedImage;
+        let mut program: Program<AppState> = started_with_pages_that_come_back(AppState::default());
+        program.tap(HOME.add_note, 1.0);
+        let_the_slides_end(&mut program);
+        program.tap(EDIT.add_photo, 2.0);
+        program.tap(EDIT.save_note, 3.0);
+        let_the_slides_end(&mut program);
+        program.tap(HOME.add_note, 4.0);
+        let_the_slides_end(&mut program);
+        assert!(program.page::<EditPage>().is_some(), "a new edit page");
+        assert!(!program.image_picked(Some(PickedImage { path: "pick_3.jpg".into(), rotation_degrees: 0 })), "the page that asked is gone");
+        assert_eq!(program.page::<EditPage>().and_then(|page| page.photo()), None, "the new page asked for nothing");
+    }
+
+    /// `edit_page.gogo` as a page that asks for a photo as it loads, and
+    /// hears the answer.
+    struct AskingAtLoad;
+
+    impl Page<AppState> for AskingAtLoad {
+        const PAGE: &'static BuiltPage = &edit_page::PAGE;
+        type Handler = edit_page::Handler;
+        fn loaded(&mut self, host: &mut Host<AppState>) {
+            host.platform.select_image();
+        }
+        fn image_picked(&mut self, _host: &mut Host<AppState>, _image: Option<turbodot::PickedImage>) {}
+        fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<edit_page::Handler>) {}
+    }
+
+    /// Debug build: a page that asks for a photo and would not come back
+    /// after the device ended the program stops it, in a program that
+    /// lists pages that come back: that answer would be lost.
+    #[cfg(debug_assertions)]
+    #[test]
+    #[should_panic(expected = "list it among the pages that come back")]
+    fn a_page_that_asks_and_would_not_come_back_stops_a_debug_build() {
+        let mut program: Program<AppState> = started_with_pages_that_come_back(AppState::default());
+        program.go(AskingAtLoad);
+    }
+
+    /// Debug build: a page that asks for a photo and has no
+    /// `image_picked` stops it when the answer comes.
+    #[cfg(debug_assertions)]
+    #[test]
+    #[should_panic(expected = "has no `Page::image_picked`")]
+    fn a_page_that_asks_and_hears_no_answer_stops_a_debug_build() {
+        struct AskingWithNoEar;
+        impl Page<AppState> for AskingWithNoEar {
+            const PAGE: &'static BuiltPage = &edit_page::PAGE;
+            type Handler = edit_page::Handler;
+            fn loaded(&mut self, host: &mut Host<AppState>) {
+                host.platform.select_image();
+            }
+            fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<edit_page::Handler>) {}
+        }
+        let mut program: Program<AppState> = started(AppState::default());
+        program.go(AskingWithNoEar);
+        program.image_picked(None);
     }
 }

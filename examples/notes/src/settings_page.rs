@@ -74,3 +74,17 @@ impl CachedPage<AppState> for SettingsPage {
         host.app.page_log.push("settings left");
     }
 }
+
+/// Comes back after the device ended the program, with the count it
+/// showed.
+impl Restorable<AppState> for SettingsPage {
+    type Saved = usize;
+
+    fn save(&self, _app: &AppState, _ui: &PageUi) -> usize {
+        self.note_count
+    }
+
+    fn restore(note_count: usize, _app: &mut AppState) -> Option<SettingsPage> {
+        Some(SettingsPage::new(note_count))
+    }
+}

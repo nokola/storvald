@@ -14,6 +14,8 @@ use gogo_ui::{Buttons, CapturedMouse, Draw, Event, EventList, Hook, ImageKey, Ke
 use crate::page::PageGpu;
 use crate::page::{Back, Fonts, Host, IntoPage, KeptOffScreen, Nav, OffScreenPage, OtherLivePages, PageKind, PageObject, Request, SignalsToHear};
 use crate::pages::{PageUi, PageId, PagePlatform, PagePose, PageStack, UiAssets};
+use crate::platform::{PickedImage, Platform, PlatformAsk, PlatformAsks};
+use crate::restore::{Restorable, Restorer, SavedFile, SavedPage, SavedPages, WaitingAsk};
 
 /// Root of a page: first node of its file.
 const ROOT: NodeId = NodeId::new(0);
@@ -85,6 +87,18 @@ const AFTER_LAYOUT_ROUNDS: u32 = 4;
 /// again. Code that flips at every landing would never end the frame;
 /// past this many rounds the next frame asks.
 const SETTLED_ARRANGEMENT_ROUNDS: u32 = 4;
+
+/// How an opened page comes on screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Arrival {
+    /// Its root's `on:show` plays, and each visible node's at its first
+    /// open: `Nav::go`.
+    Plays,
+    /// In place at once, nothing plays: a page that comes back
+    /// (`Program::restore_pages`). The user left the program with it on
+    /// screen.
+    InPlace,
+}
 
 /// One page on its way in or out, for as long as its root's anim for
 /// that way plays.
@@ -220,6 +234,12 @@ pub struct Program<A = ()> {
     /// page's while it is on top of the backdrop. `None`, or past the
     /// end: page's file wires no signal of another page.
     signals_to_hear: Vec<Option<SignalsToHear>>,
+    /// Types of page that come back after the OS ended the program
+    /// (`restorable`), in the order listed.
+    restorers: Vec<Restorer<A>>,
+    /// Pages' asks of the device, and the page that waits for a photo
+    /// (`Host::platform`).
+    platform_asks: PlatformAsks,
 }
 
 /// Takes off `renderer` the pictures `page_ui`'s code took off their
@@ -301,8 +321,10 @@ impl<A: 'static> Program<A> {
             posed: RefCell::new(Vec::new()),
             kept_off_screen: Vec::new(),
             signals_to_hear: Vec::new(),
+            restorers: Vec::new(),
+            platform_asks: PlatformAsks::default(),
         };
-        program.open(first.into_page_object().0);
+        program.open(first.into_page_object().0, Arrival::Plays);
         program.carry_out_requests();
         Ok(program)
     }
@@ -1604,8 +1626,138 @@ impl<A: 'static> Program<A> {
     /// Needed for what opens a page from outside a page: a host that got
     /// a file to show, a test.
     pub fn go<P: IntoPage<A, Kind>, Kind>(&mut self, page: P) {
-        self.open_over_top(page.into_page_object().0);
+        self.open_over_top(page.into_page_object().0, Arrival::Plays);
         self.carry_out_requests();
+    }
+
+    /// Lists `P` among the pages that come back after the OS ended the
+    /// program (`Restorable`): `program.restorable::<EditPage, _>()`.
+    /// Call it once per such page, at start, before `restore_pages`.
+    ///
+    /// Needed because Rust cannot find every type that writes a trait.
+    /// A page not listed does not come back, and the pages over it do
+    /// not either; a debug build says so in its log when it saves them.
+    pub fn restorable<P: Restorable<A> + IntoPage<A, Kind>, Kind>(&mut self) {
+        if !self.restorers.iter().any(|restorer| restorer.page_type == TypeId::of::<P>()) {
+            self.restorers.push(Restorer::of::<P, Kind>());
+        }
+    }
+
+    /// What the back stack's pages keep (`Restorable::save`), from the
+    /// one over the first page up, and which page waits for a photo:
+    /// for `restore_pages` at a start after the OS ended the program.
+    ///
+    /// Needed when the OS sends the program away (a phone's home key, the
+    /// gallery opening): from then on it may end the program at any
+    /// time, with no call before.
+    ///
+    /// The first page is not saved: it is made at every start. The
+    /// saved pages end under the first page that is not listed
+    /// (`restorable`); pages on their way out, child pages, layers and
+    /// the backdrop page are not saved.
+    ///
+    /// WARNING: allocates the JSON: call it when the program is sent
+    /// away, never each frame.
+    pub fn save_pages(&self) -> SavedPages {
+        let mut pages: Vec<SavedPage> = Vec::new();
+        for &id in self.back_stack.iter().skip(1) {
+            let Some(object) = self.objects[id.index()].as_ref() else { break };
+            let page_type: TypeId = object.page_type();
+            let Some(restorer) = self.restorers.iter().find(|restorer| restorer.page_type == page_type) else {
+                #[cfg(debug_assertions)]
+                eprintln!("page `{}` does not come back after the OS ends the program, nor do the pages over it: it is not listed (`Program::restorable`)", object.page_type_name());
+                break;
+            };
+            let Some(saved) = (restorer.save)(object.page(), &self.app, self.stack.get(id)) else {
+                #[cfg(debug_assertions)]
+                eprintln!("page `{}` does not come back after the OS ends the program, nor do the pages over it: what it keeps (`Restorable::Saved`) cannot be written as JSON", object.page_type_name());
+                break;
+            };
+            pages.push(SavedPage { page: restorer.name.to_string(), saved });
+        }
+        let waiting: Option<WaitingAsk> = self.platform_asks.waiting.and_then(|(id, ask)| {
+            let place: usize = self.back_stack.iter().position(|on_stack| *on_stack == id)?;
+            (place <= pages.len()).then_some(WaitingAsk { place, ask })
+        });
+        SavedPages(serde_json::to_string(&SavedFile { pages, waiting }).expect("saved pages are JSON values already"))
+    }
+
+    /// Makes again the pages `saved` holds (`save_pages`), over the page
+    /// on screen, bottom first: each is in place at once, with no slide,
+    /// and the top one is on screen. A page that waited for a photo
+    /// waits again: `image_picked` hands it the answer.
+    ///
+    /// Needed at a start after the OS ended the program: the user comes
+    /// back to the pages they left. Call it before the first frame, with
+    /// the first page alone on the back stack, once `app` holds what the
+    /// pages need to be made.
+    ///
+    /// Stops at a page that is not listed (`restorable`), whose JSON does
+    /// not fit its `Saved`, or that cannot come back (`Restorable::restore`
+    /// returns `None`): the pages over it do not come back.
+    ///
+    /// Returns count of pages made again. 0 for a file that is no saved
+    /// pages.
+    pub fn restore_pages(&mut self, saved: &SavedPages) -> usize {
+        let Ok(file) = serde_json::from_str::<SavedFile>(saved.as_json()) else { return 0 };
+        let first_place: usize = self.back_stack.len() - 1;
+        let mut count: usize = 0;
+        for page in file.pages {
+            let Some(restore) = self.restorers.iter().find(|restorer| restorer.name == page.page).map(|restorer| restorer.restore) else { break };
+            let Some(object) = restore(page.saved, &mut self.app) else { break };
+            self.open_over_top(object, Arrival::InPlace);
+            // What its `loaded` and `show` asked (a child page, a
+            // backdrop) is done before the next page comes over it. The
+            // page does not arrive: only the top one does.
+            self.carry_out_asked();
+            count += 1;
+        }
+        if let Some(waiting) = file.waiting.filter(|waiting| waiting.place <= count) {
+            let place: usize = if waiting.place == 0 { 0 } else { first_place + waiting.place };
+            self.platform_asks.waiting = Some((self.back_stack[place], waiting.ask));
+        }
+        self.carry_out_requests();
+        count
+    }
+
+    /// The oldest ask of a page that the host has not taken yet
+    /// (`Host::platform`): open the gallery, open the camera. `None`: no
+    /// ask is left. The host carries it out, and hands the answer to
+    /// `image_picked`.
+    ///
+    /// Needed by the host that runs the program: a page reaches no
+    /// device. A test answers asks in the same way, with no device.
+    pub fn take_platform_ask(&mut self) -> Option<PlatformAsk> {
+        if self.platform_asks.to_take.is_empty() {
+            return None;
+        }
+        Some(self.platform_asks.to_take.remove(0))
+    }
+
+    /// Hands the page that asked for a photo (`Host::platform`) the
+    /// user's answer: its `Page::image_picked`. `None`: the user picked
+    /// none, or the device could not give it.
+    ///
+    /// Also after the OS ended the program while the gallery was open:
+    /// the page came back (`restore_pages`) and waits again.
+    ///
+    /// Returns false when no page waits for a photo: none asked, or the
+    /// page that asked is gone. The answer is then dropped.
+    pub fn image_picked(&mut self, image: Option<PickedImage>) -> bool {
+        let Some((id, _)) = self.platform_asks.waiting.take() else { return false };
+        if self.objects.get(id.index()).is_none_or(|object| object.is_none()) {
+            return false;
+        }
+        self.call(id, |page, host| page.image_picked(host, image));
+        self.carry_out_requests();
+        true
+    }
+
+    /// True while a page waits for a photo (`Host::platform`): the
+    /// device's gallery or camera is open, or it was when the OS ended
+    /// the program.
+    pub fn is_waiting_for_image(&self) -> bool {
+        self.platform_asks.waiting.is_some()
     }
 
     /// Page and field that hold the text caret: where an on-screen
@@ -1854,7 +2006,7 @@ impl<A: 'static> Program<A> {
                 // No other page to call into: the pages are lent to
                 // `page_gpu`, which draws them.
                 let no_others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut [], before: &mut [], after: &mut [], split_at: id.index(), own: id, parent_of: &self.parent_of, back_stack: &self.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: None, backdrop_hearer: None };
-                let mut host: Host<'_, A> = Host { app: &mut self.app, ui: page_ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text }, others: no_others };
+                let mut host: Host<'_, A> = Host { app: &mut self.app, ui: page_ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text }, platform: Platform { asks: &mut self.platform_asks, caller: id }, others: no_others };
                 let mut page_gpu: PageGpu<'_> = PageGpu { device: &gpu.device, queue: &gpu.queue, renderer: &mut *renderer, assets: &self.assets, others, kept: &self.kept_off_screen };
                 object.before_draw(&mut host, &mut page_gpu);
             }
@@ -1925,7 +2077,7 @@ impl<A: 'static> Program<A> {
         self.nav.caller = Some(id);
         let (ui, before, after) = self.stack.one_and_other_slots(id);
         let others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut self.objects, before, after, split_at: id.index(), own: id, parent_of: &self.parent_of, back_stack: &self.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: self.backdrop, backdrop_hearer: self.backdrop_hearer };
-        let mut host: Host<'_, A> = Host { app: &mut self.app, ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text }, others };
+        let mut host: Host<'_, A> = Host { app: &mut self.app, ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text }, platform: Platform { asks: &mut self.platform_asks, caller: id }, others };
         let result: R = f(object.as_mut(), &mut host);
         self.nav.caller = None;
         self.objects[id.index()] = Some(object);
@@ -2003,7 +2155,33 @@ impl<A: 'static> Program<A> {
         true
     }
 
+    /// Debug build: stops the program when the page that just asked the
+    /// device for a photo could not hear the answer after the OS ended
+    /// the program: a program that lists pages that come back
+    /// (`restorable`), and an asking page that is not among them, nor the
+    /// first page.
+    ///
+    /// Needed because that answer comes in a fresh program, rarely, and
+    /// is lost there with nothing to say so.
+    fn check_asking_page(&mut self) {
+        self.platform_asks.is_unchecked = false;
+        #[cfg(debug_assertions)]
+        if let Some((id, _)) = self.platform_asks.waiting
+            && !self.restorers.is_empty()
+            && self.back_stack.first() != Some(&id)
+            && let Some(object) = self.objects[id.index()].as_ref()
+        {
+            let page_type: TypeId = object.page_type();
+            let is_on_stack: bool = self.back_stack.contains(&id);
+            let is_listed: bool = self.restorers.iter().any(|restorer| restorer.page_type == page_type);
+            assert!(is_on_stack && is_listed, "page `{}` asked for a photo, and would not hear the answer after the OS ends the program meanwhile: {}", object.page_type_name(), if is_on_stack { "list it among the pages that come back (`Program::restorable`)" } else { "only a page of the back stack comes back; ask from it" });
+        }
+    }
+
     fn carry_out_asked(&mut self) {
+        if self.platform_asks.is_unchecked {
+            self.check_asking_page();
+        }
         self.nav.did_page_call_another = false;
         while !self.nav.requests.is_empty() || self.nav.has_signals_to_hear {
             if self.nav.has_signals_to_hear {
@@ -2011,7 +2189,7 @@ impl<A: 'static> Program<A> {
             }
             for request in std::mem::take(&mut self.nav.requests) {
                 match request {
-                    Request::Go(page) => self.open_over_top(page),
+                    Request::Go(page) => self.open_over_top(page, Arrival::Plays),
                     Request::Replace(page) => self.replace(page),
                     Request::Back => {
                         self.back_once();
@@ -2152,6 +2330,11 @@ impl<A: 'static> Program<A> {
         }
         self.stack.remove(id);
         self.objects[id.index()] = None;
+        // A page made later may take its id: an answer for this page
+        // must not reach that one.
+        if self.platform_asks.waiting.is_some_and(|(waiting, _)| waiting == id) {
+            self.platform_asks.waiting = None;
+        }
         if let Some(slot) = self.signals_to_hear.get_mut(id.index()) {
             *slot = None;
         }
@@ -2163,7 +2346,7 @@ impl<A: 'static> Program<A> {
         let leaving: PageId = self.back_stack.pop().expect("a program has a first page");
         self.assets.note_mouse_capture_news();
         self.start_leave(leaving);
-        self.open(fresh);
+        self.open(fresh, Arrival::Plays);
     }
 
     /// True while root of page `id` plays its anim for `way`.
@@ -2220,17 +2403,18 @@ impl<A: 'static> Program<A> {
     /// Needed for `Nav::go` and `Program::go` only: `Nav::replace` opens
     /// a page in place of the one on screen, and the page under that one
     /// is still covered.
-    fn open_over_top(&mut self, fresh: Box<dyn PageObject<A>>) {
+    fn open_over_top(&mut self, fresh: Box<dyn PageObject<A>>, arrival: Arrival) {
         if let Some(&under) = self.back_stack.last() {
             self.call_with_children(under, |page, host| page.covered(host));
         }
-        self.open(fresh);
+        self.open(fresh, arrival);
     }
 
     /// Opens `fresh` over page on screen. Cached page of that type, or one
     /// still on its way out, shows again and takes `fresh` over. Its
-    /// root's `on:show` plays, as a new page's does.
-    fn open(&mut self, fresh: Box<dyn PageObject<A>>) {
+    /// root's `on:show` plays, as a new page's does, unless `arrival` says
+    /// it is in place at once.
+    fn open(&mut self, fresh: Box<dyn PageObject<A>>, arrival: Arrival) {
         let cached: Option<PageId> = if fresh.is_cached_page() {
             let page_type: TypeId = fresh.page_type();
             let leaving = self.on_their_way.iter().filter(|moving| moving.way == Way::Leaves).map(|moving| moving.page);
@@ -2248,19 +2432,29 @@ impl<A: 'static> Program<A> {
                 // Page that was on its way out stops there, and comes
                 // in anew: gogo stops root's `on:hide` as it plays its
                 // `on:show`.
-                if has_played_entrances {
-                    page_ui.runtime.play_hook(&page_ui.page, ROOT, Hook::Show);
-                } else {
-                    page_ui.runtime.play_entrances(&page_ui.page);
+                match arrival {
+                    Arrival::Plays if has_played_entrances => {
+                        page_ui.runtime.play_hook(&page_ui.page, ROOT, Hook::Show);
+                    }
+                    Arrival::Plays => page_ui.runtime.play_entrances(&page_ui.page),
+                    Arrival::InPlace => {}
                 }
                 id
             }
-            None => self.make(fresh, true),
+            None => {
+                let id: PageId = self.make(fresh, arrival == Arrival::Plays);
+                // Its nodes never play their `on:show`: the page was on
+                // screen when the user left the program.
+                self.has_played_entrances[id.index()] = true;
+                id
+            }
         };
         self.back_stack.push(id);
         self.assets.note_mouse_capture_news();
         self.arrived = None;
-        self.note_way(id, Way::ComesIn);
+        if arrival == Arrival::Plays {
+            self.note_way(id, Way::ComesIn);
+        }
         self.order_drawn_pages();
         self.call_with_children(id, |page, host| page.show(host));
     }
