@@ -1,4 +1,4 @@
-# `start_program` at commit 50250e9ee219284191dbebb18e808cf0c424cefc: instructions by function, 1063384 in all.
+# `start_program` at commit 6aa05588051f057a7abad0b8c61626bb01f32227: instructions by function, 1063363 in all.
 # A function's own code only: what it calls is counted at the called function.
 368787 __memcpy_avx_unaligned_erms
 32186 _int_malloc
@@ -100,7 +100,7 @@
 1558 <harfrust::hb::ot_shape_plan::ShapePlanKey>::matches
 1547 <read_fonts::table_ref::TableRef<read_fonts::tables::layout::CoverageFormat2Marker>>::range_records
 1506 <harfrust::hb::ot_shape::hb_ot_shape_planner_t>::compile
-1465 __memcmp_avx2_movbe
+1449 __memcmp_avx2_movbe
 1444 <read_fonts::table_ref::TableRef<read_fonts::tables::gsub::LigatureSubstFormat1Marker>>::ligature_sets
 1440 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 1403 <harfrust::hb::buffer::hb_buffer_t>::sync
@@ -362,13 +362,13 @@
 63 <slotmap::basic::SlotMap<fontdb::InnerId, fontdb::FaceInfo>>::try_insert_with_key::<<slotmap::basic::SlotMap<fontdb::InnerId, fontdb::FaceInfo>>::insert_with_key<<fontdb::Database>::push_face_info::{closure#0}>::{closure#0}, slotmap::util::Never>
 63 <turbodot::pages::ImageTable>::new
 62 gogo_ui::runtime::compose_anim
-61 <turbodot::program::Program<storvald_perf::AppState>>::open
 60 <gogo_ui::page::Images>::from_names::<core::iter::adapters::map::Map<core::slice::iter::Iter<(&str, core::option::Option<&[u8]>)>, turbodot::pictures::image_table::{closure#0}>>
 59 <gogo_ui::runtime::Runtime>::glide_in_place
 57 <fontdb::Database>::make_shared_face_data
 57 <hashbrown::raw::RawTable<(cosmic_text::attrs::FontMatchAttrs, alloc::sync::Arc<alloc::vec::Vec<cosmic_text::font::system::FontMatchKey>>)>>::reserve_rehash::<hashbrown::map::make_hasher<cosmic_text::attrs::FontMatchAttrs, alloc::sync::Arc<alloc::vec::Vec<cosmic_text::font::system::FontMatchKey>>, core::hash::BuildHasherDefault<rustc_hash::FxHasher>>::{closure#0}>
 56 <cosmic_text::buffer_line::BufferLine>::set_align
 56 <hashbrown::raw::RawTable<((fontdb::ID, fontdb::Weight), core::option::Option<alloc::sync::Arc<cosmic_text::font::Font>>)>>::reserve_rehash::<hashbrown::map::make_hasher<(fontdb::ID, fontdb::Weight), core::option::Option<alloc::sync::Arc<cosmic_text::font::Font>>, core::hash::BuildHasherDefault<rustc_hash::FxHasher>>::{closure#0}>
+56 <turbodot::program::Program<storvald_perf::AppState>>::open
 56 floorf
 55 <fontdb::Database>::load_font_source
 55 <gogo_ui::runtime::Resolved>::font_size

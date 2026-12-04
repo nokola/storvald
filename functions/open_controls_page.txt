@@ -1,4 +1,4 @@
-# `open_controls_page` at commit 50250e9ee219284191dbebb18e808cf0c424cefc: instructions by function, 126928 in all.
+# `open_controls_page` at commit 6aa05588051f057a7abad0b8c61626bb01f32227: instructions by function, 126900 in all.
 # A function's own code only: what it calls is counted at the called function.
 27252 __memcpy_avx_unaligned_erms
 11818 <gogo_ui::tree::PlacedTree>::build
@@ -24,7 +24,7 @@
 1263 <gogo_ui::runtime::Runtime>::set_screen
 1242 __libc_malloc2
 868 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
-736 __memcmp_avx2_movbe
+713 __memcmp_avx2_movbe
 612 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
 599 <gogo_ui::anim::Player>::new
 590 gogo_ui::draw::hit_laid_at
@@ -67,8 +67,8 @@
 94 <gogo_ui::anim::Channel>::parse
 88 <turbodot::pages::PageStack>::one_and_other_slots
 77 <turbodot::pages::PageStack>::get
-77 <turbodot::program::Program<storvald_perf::AppState>>::open
 74 <gogo_ui::input::Input>::push_event
+72 <turbodot::program::Program<storvald_perf::AppState>>::open
 72 _int_free_maybe_trim
 68 <turbodot::program::Program<storvald_perf::AppState>>::page_that_takes
 68 __rustc::__rust_dealloc
