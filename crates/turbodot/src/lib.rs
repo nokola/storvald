@@ -73,7 +73,9 @@
 //!   check pixels or to save a PNG and look at it.
 //! - [`gpu_start`] holds what a GPU start decides by: the backends to ask
 //!   for, the Vulkan drivers known to be bad, and the file a phone keeps
-//!   its backend in.
+//!   its backend in. [`gpu_wait`] waits for the GPU's work the same way
+//!   on every driver; [`build_threads`] counts the threads that build
+//!   pipelines, so a GL frame knows when not to hold the context.
 //! - [`pictures`] holds how a program's pictures get their sizes and
 //!   their pixels. A `Program` does it by itself: a page names
 //!   `res://assets/x.png` and the picture shows.
@@ -113,9 +115,13 @@ pub mod alloc_count;
 pub mod android;
 pub mod build;
 #[cfg(feature = "gpu")]
+pub mod build_threads;
+#[cfg(feature = "gpu")]
 mod gpu;
 #[cfg(feature = "gpu")]
 pub mod gpu_start;
+#[cfg(feature = "gpu")]
+pub mod gpu_wait;
 #[cfg(feature = "ui")]
 mod page;
 #[cfg(feature = "ui")]
