@@ -122,7 +122,7 @@ open class PlatformServices(private val activity: Activity) {
      * one, so the live variant cannot be named). SCREEN_ORIENTATION_LOCKED
      * locks whatever rotation is live with no variant named at all.
      */
-    fun setOrientationLock(isLocked: Boolean) {
+    fun lockOrientation(isLocked: Boolean) {
         // The idle block's rotation listener is pointless while locked (the
         // screen cannot rotate), and off it saves power.
         IdleWait.orientationLocked = isLocked
@@ -163,13 +163,13 @@ open class PlatformServices(private val activity: Activity) {
      * every pixel where it was, and the OS's rotating animation would
      * visibly swing a picture that never moves), restoring the saved
      * animation on re-enable. Window attributes only change on the UI thread
-     * (the view-owner rule), same as setOrientationLock above.
+     * (the view-owner rule), same as lockOrientation above.
      */
-    fun setOrientationAnimationIfPossible(isEnabled: Boolean) {
+    fun setRotationCrossfade(isOn: Boolean) {
         val activity = requireActivity()
         activity.runOnUiThread {
-            disableRotationAnimation = !isEnabled
-            if (isEnabled) {
+            disableRotationAnimation = isOn
+            if (!isOn) {
                 if (savedRotationAnimation != -1) {
                     applyRotationAnimation(savedRotationAnimation)
                     savedRotationAnimation = -1
@@ -254,7 +254,7 @@ open class PlatformServices(private val activity: Activity) {
      * lands in a fresh process whose in-memory byte[] is gone — the staged file is
      * what gets written in that case.
      */
-    fun saveImageToCustomLocation(displayName: String, mimeType: String, bytes: ByteArray) {
+    fun saveImageToChosenPlace(displayName: String, mimeType: String, bytes: ByteArray) {
         val activity = requireActivity()
         try {
             File(activity.filesDir, SAVE_AS_DATA_FILE).writeBytes(bytes)
@@ -504,18 +504,25 @@ open class PlatformServices(private val activity: Activity) {
     }
 
     /**
-     * Problem-report mail with a fresh logcat dump attached. An app may read
-     * its OWN logcat lines without READ_LOGS — ours are exactly what the
-     * report needs. The ACTION_SENDTO mailto: selector opens the mail app
-     * directly; if nothing resolves it, the plain chooser fallback still
-     * offers the share sheet. Runs the intent on the UI thread like every
-     * share here; the logcat exec is fire-and-forget (the file grows while
-     * the user picks the mail app).
+     * Problem-report mail to [to] with a fresh logcat dump attached, its
+     * file named after the app's version. An app may read its OWN logcat
+     * lines without READ_LOGS — ours are exactly what the report needs. The
+     * ACTION_SENDTO mailto: selector opens the mail app directly; if
+     * nothing resolves it, the plain chooser fallback still offers the
+     * share sheet. Runs the intent on the UI thread like every share here;
+     * the logcat exec is fire-and-forget (the file grows while the user
+     * picks the mail app).
+     *
+     * Returns false when the log could not even be started.
      */
-    fun shareLog(buildVersion: String, defaultRecipient: String, subject: String,
-                 body: String, mimeType: String): Boolean {
+    fun mailLog(to: String, subject: String, body: String): Boolean {
         val activity = requireActivity()
-        val logFile = File(activity.cacheDir, "turbodot_log_build$buildVersion.txt")
+        val version = try {
+            activity.packageManager.getPackageInfo(activity.packageName, 0).versionName ?: ""
+        } catch (e: Exception) {
+            ""
+        }
+        val logFile = File(activity.cacheDir, "turbodot_log_build$version.txt")
         logFile.delete()
         try {
             Runtime.getRuntime().exec("logcat -v threadtime -f " + logFile.absolutePath)
@@ -527,7 +534,7 @@ open class PlatformServices(private val activity: Activity) {
         activity.runOnUiThread {
             try {
                 val intent = Intent(Intent.ACTION_SEND).apply {
-                    putExtra(Intent.EXTRA_EMAIL, arrayOf(defaultRecipient))
+                    putExtra(Intent.EXTRA_EMAIL, arrayOf(to))
                     putExtra(Intent.EXTRA_SUBJECT, subject)
                     putExtra(Intent.EXTRA_TEXT, body)
                     putExtra(Intent.EXTRA_STREAM, fileProviderUri(logFile))
@@ -538,7 +545,7 @@ open class PlatformServices(private val activity: Activity) {
                     activity.startActivity(intent) // straight into the default mail app
                 } else {
                     intent.selector = null
-                    intent.type = mimeType // filter share apps by mime instead
+                    intent.type = "message/rfc822" // filter share apps by a mail's type instead
                     activity.startActivity(Intent.createChooser(intent, "Share via"))
                 }
             } catch (ignored: Exception) {
@@ -547,38 +554,23 @@ open class PlatformServices(private val activity: Activity) {
         return true
     }
 
-    fun shareText(subject: String, body: String) {
-        val activity = requireActivity()
-        activity.runOnUiThread {
-            try {
-                val intent = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_SUBJECT, subject)
-                    putExtra(Intent.EXTRA_TEXT, body)
-                }
-                activity.startActivity(Intent.createChooser(intent, subject))
-            } catch (ignored: Exception) {
-            }
-        }
-    }
-
     /**
-     * Play listing id for [packageName]; "" means this app's own package.
-     * Needed because an app's "rate" asks with "" — a
-     * `market://details?id=` with nothing after the `=` made Play show
-     * "item not found" (seen on a store build, 2026-08-25).
+     * Play listing id for [appId]; "" means this app's own package.
+     * Needed because a `market://details?id=` with nothing after the `=`
+     * made Play show "item not found" (seen on a store build, 2026-08-25).
      */
-    private fun marketPackageFor(packageName: String): String =
-        packageName.ifEmpty { requireActivity().packageName }
+    private fun storeIdFor(appId: String): String =
+        appId.ifEmpty { requireActivity().packageName }
 
-    /** The exact store URI viewAppInMarket would open — for the plugin
-     *  selftest, which must not launch Play. */
-    fun debugMarketUri(packageName: String): String =
-        "market://details?id=" + marketPackageFor(packageName)
+    /** The exact store URI openStorePage would open — for a device test,
+     *  which must not launch Play. */
+    fun debugStorePageUri(appId: String): String =
+        "market://details?id=" + storeIdFor(appId)
 
-    fun viewAppInMarket(packageName: String) {
+    /** Opens the app's page in Play's app, else on Play's web site. */
+    fun openStorePage(appId: String) {
         val activity = requireActivity()
-        val id = marketPackageFor(packageName)
+        val id = storeIdFor(appId)
         activity.runOnUiThread {
             try {
                 activity.startActivity(Intent(Intent.ACTION_VIEW,
@@ -590,7 +582,7 @@ open class PlatformServices(private val activity: Activity) {
         }
     }
 
-    fun minimizeApp() {
+    fun moveToBackground() {
         val activity = requireActivity()
         activity.runOnUiThread { activity.moveTaskToBack(true) }
     }

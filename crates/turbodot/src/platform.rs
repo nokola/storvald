@@ -1,28 +1,100 @@
-//! What a page asks of the device it runs on: a photo from the gallery,
-//! a photo from the camera. The host carries an ask out
-//! (`Program::take_platform_ask`) and hands the answer back
-//! (`Program::image_picked`), to the page that asked.
+//! What a page asks of the device it runs on: a photo from the gallery or
+//! the camera, a picture saved or shared, a mail, a link, the store page,
+//! the app sent to the background, the screen's turning. The host carries
+//! an ask out (`Program::take_platform_ask`) and hands an answer back
+//! (`Program::image_picked`, `Program::image_saved`) to the page that
+//! asked.
 //!
 //! Needed so the page that asks is the page that gets the answer, with
 //! no list of purposes in the program: on a phone the gallery covers
 //! the program, which the OS may end meanwhile, and the answer then
-//! reaches the page as it came back (`Program::restore_pages`).
+//! reaches the page as it came back (`Program::restore_pages`). And so a
+//! page reaches no OS itself: a test answers its asks with no device.
 
 use std::path::PathBuf;
-
-use serde::{Deserialize, Serialize};
 
 use crate::pages::PageId;
 
 /// One thing a page asked of the device, for the host to carry out:
 /// what `Program::take_platform_ask` returns.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PlatformAsk {
     /// Open the device's gallery: the user picks one photo, or none.
+    /// Answered by `Program::image_picked`.
     SelectImage,
     /// Open the device's camera: the user takes one photo, or none.
+    /// Answered by `Program::image_picked`.
     CaptureCamera,
+    /// Save a picture's file. Answered by `Program::image_saved`.
+    SaveImage {
+        /// The file's name with its extension (`FP_2026-12-04-3.jpg`):
+        /// the extension says the picture's type.
+        file_name: String,
+        /// The file's bytes, encoded.
+        bytes: Vec<u8>,
+        /// Where the file goes.
+        place: SavePlace,
+    },
+    /// Open the device's share sheet for a picture's file.
+    ShareImage {
+        /// The file: a path, or a `content://` address a save answered.
+        path: String,
+        /// The share's subject, where the app shared to has one (a mail).
+        subject: String,
+        /// The share's text.
+        body: String,
+    },
+    /// Open a mail to `to` with the app's log attached; where the device
+    /// cannot attach a log, a plain mail.
+    MailLog {
+        /// Address the mail goes to.
+        to: String,
+        /// The mail's subject.
+        subject: String,
+        /// The mail's text.
+        body: String,
+    },
+    /// Open `url` in what the device opens it with: a browser for
+    /// `https:`, the mail app for `mailto:`.
+    OpenUrl {
+        /// The address.
+        url: String,
+    },
+    /// Open an app's page in the device's store: on Android, Google Play's
+    /// page of the app whose id is `app_id`, in the store's app where
+    /// there is one, else on the web.
+    OpenStorePage {
+        /// The app's id in the store (`com.example.game`).
+        app_id: String,
+    },
+    /// Send the app to the background, as the device's home key does.
+    MoveToBackground,
+    /// Hold the screen in the rotation it shows now (`is_locked`), or let
+    /// it turn with the device again.
+    LockOrientation {
+        /// True holds the screen; false lets it turn.
+        is_locked: bool,
+    },
+    /// Turn the screen with a crossfade in place of the device's turning
+    /// animation (`is_on`), or with the device's own again.
+    SetRotationCrossfade {
+        /// True crossfades; false is the device's own animation.
+        is_on: bool,
+    },
+}
+
+/// Where a saved picture goes: `Platform::save_image`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SavePlace {
+    /// The device's gallery, in the album `album` (Android: the folder
+    /// `Pictures/<album>`).
+    Gallery {
+        /// The album's name, as the gallery shows it.
+        album: String,
+    },
+    /// A place the user picks in the device's own picker (Android: the
+    /// document picker; a PC stand-in picks a folder of its own).
+    UserChooses,
 }
 
 /// A photo the user picked or took: what `Page::image_picked` gets.
@@ -37,11 +109,61 @@ pub struct PickedImage {
     pub rotation_degrees: u32,
 }
 
+/// A saved picture: what `Page::image_saved` gets when the save worked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SavedImage {
+    /// Where the file is: a path, or on Android a `content://` address
+    /// (the gallery and the document picker give no path). A share takes
+    /// it as it is (`Platform::share_image`).
+    pub path: String,
+}
+
+/// Why a picture was not saved: what `Page::image_saved` gets when the
+/// save did not work.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SaveFailure {
+    /// The user closed the device's picker of a place (`SavePlace::UserChooses`)
+    /// without picking one.
+    Canceled,
+    /// The user did not let the app save to the gallery (Android 9 and
+    /// older ask for it).
+    NoPermission,
+    /// The device could not write the file: `error` is its reason, in its
+    /// own words.
+    Failed {
+        /// The device's reason.
+        error: String,
+    },
+}
+
+/// A photo another app shared into this one ("share", "open with"): what
+/// the app's start hears, since no page asked for it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SharedImage {
+    /// The program's own copy of the photo.
+    Ready(PickedImage),
+    /// The app that shared it did not let this one read it.
+    Unreadable,
+}
+
+/// The type a file's name says it holds, by its extension: what a save
+/// and a share tell the device. PNG for any other name.
+pub fn mime_type_of(file_name: &str) -> &'static str {
+    let extension: String = file_name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    match extension.as_str() {
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        _ => "image/png",
+    }
+}
+
 /// What a page asks of the device: `host.platform`.
 ///
-/// The page that asks gets the answer in `Page::image_picked`, also
-/// when the OS ended the program while the gallery or the camera was
-/// open and the page came back (`Program::restore_pages`).
+/// The page that asks for a photo or a save gets the answer in
+/// `Page::image_picked` or `Page::image_saved`, also when the OS ended
+/// the program while the gallery, the camera or the device's picker was
+/// open and the page came back (`Program::restore_pages`). The other asks
+/// have no answer.
 pub struct Platform<'a> {
     pub(crate) asks: &'a mut PlatformAsks,
     /// Page whose function is running: the page that asks.
@@ -57,7 +179,8 @@ impl Platform<'_> {
     /// lists pages that come back) it does not come back after the OS
     /// ended the program (`Program::restorable`).
     pub fn select_image(&mut self) {
-        self.asks.ask(self.caller, PlatformAsk::SelectImage);
+        self.asks.ask(PlatformAsk::SelectImage);
+        self.asks.waiting_photo = Some(self.caller);
     }
 
     /// Opens the device's camera. The user takes one photo, or none:
@@ -65,30 +188,119 @@ impl Platform<'_> {
     ///
     /// WARNING: as `select_image`.
     pub fn capture_camera(&mut self) {
-        self.asks.ask(self.caller, PlatformAsk::CaptureCamera);
+        self.asks.ask(PlatformAsk::CaptureCamera);
+        self.asks.waiting_photo = Some(self.caller);
+    }
+
+    /// Saves a picture's file (`bytes`, encoded) as `file_name` in
+    /// `place`: the page hears how it went in `Page::image_saved`.
+    ///
+    /// Needed by a page that saves the user's picture. Where the device
+    /// wants the user's yes to save (Android 9 and older, the gallery),
+    /// the save asks for it itself: the page hears one answer either way
+    /// (`SaveFailure::NoPermission`).
+    ///
+    /// WARNING: as `select_image`, with `Page::image_saved`.
+    pub fn save_image(&mut self, file_name: &str, bytes: Vec<u8>, place: SavePlace) {
+        self.asks.ask(PlatformAsk::SaveImage { file_name: file_name.to_string(), bytes, place });
+        self.asks.waiting_save = Some(self.caller);
+    }
+
+    /// Opens the device's share sheet for a picture's file (`path`, as a
+    /// save answered it, or a file's path), with a subject and a text.
+    /// No answer: the device cannot tell when the sheet closes.
+    pub fn share_image(&mut self, path: &str, subject: &str, body: &str) {
+        self.asks.ask(PlatformAsk::ShareImage { path: path.to_string(), subject: subject.to_string(), body: body.to_string() });
+    }
+
+    /// Opens a mail to `to` with the app's log attached, for a problem
+    /// report; where the device cannot attach a log, a plain mail.
+    pub fn mail_log(&mut self, to: &str, subject: &str, body: &str) {
+        self.asks.ask(PlatformAsk::MailLog { to: to.to_string(), subject: subject.to_string(), body: body.to_string() });
+    }
+
+    /// Opens `url` in what the device opens it with: a browser for
+    /// `https:`, the mail app for `mailto:`.
+    pub fn open_url(&mut self, url: &str) {
+        self.asks.ask(PlatformAsk::OpenUrl { url: url.to_string() });
+    }
+
+    /// Opens the store's page of the app whose id is `app_id`: where the
+    /// user rates it.
+    pub fn open_store_page(&mut self, app_id: &str) {
+        self.asks.ask(PlatformAsk::OpenStorePage { app_id: app_id.to_string() });
+    }
+
+    /// Sends the app to the background, as the device's home key does.
+    pub fn move_to_background(&mut self) {
+        self.asks.ask(PlatformAsk::MoveToBackground);
+    }
+
+    /// Holds the screen in the rotation it shows now (`is_locked`), or
+    /// lets it turn with the device again.
+    ///
+    /// Needed while a finger works on something that must not turn under
+    /// it (a stroke, a pinch).
+    pub fn lock_orientation(&mut self, is_locked: bool) {
+        self.asks.ask(PlatformAsk::LockOrientation { is_locked });
+    }
+
+    /// Turns the screen with a crossfade (`is_on`) in place of the
+    /// device's turning animation, or with the device's own again.
+    ///
+    /// Needed when the picture stays put on the device as it turns: the
+    /// device's animation would swing it round.
+    pub fn set_rotation_crossfade(&mut self, is_on: bool) {
+        self.asks.ask(PlatformAsk::SetRotationCrossfade { is_on });
     }
 }
 
 /// The program's asks of the device: the ones the host has not taken
-/// yet, and the page that waits for a photo.
+/// yet, and the pages that wait for an answer.
 #[derive(Default)]
 pub(crate) struct PlatformAsks {
     /// Asks the host has not taken yet, oldest first. Grows at the first
     /// ask: a program that never asks allocates nothing.
     pub(crate) to_take: Vec<PlatformAsk>,
-    /// Page that waits for a photo, and what it asked. A second ask
-    /// takes the place of the first: the device shows one gallery or
-    /// camera at a time.
-    pub(crate) waiting: Option<(PageId, PlatformAsk)>,
+    /// Page that waits for a photo. A second ask takes the place of the
+    /// first: the device shows one gallery or camera at a time.
+    pub(crate) waiting_photo: Option<PageId>,
+    /// Page that waits for a save's answer. A second save takes the place
+    /// of the first.
+    pub(crate) waiting_save: Option<PageId>,
     /// True from an ask until the program checked that the asking page
     /// can hear its answer (`Program::check_asking_page`).
     pub(crate) is_unchecked: bool,
 }
 
 impl PlatformAsks {
-    fn ask(&mut self, page: PageId, ask: PlatformAsk) {
+    fn ask(&mut self, ask: PlatformAsk) {
         self.to_take.push(ask);
-        self.waiting = Some((page, ask));
         self.is_unchecked = true;
+    }
+
+    /// Forgets a page that is gone: an answer for it must not reach a
+    /// page made later with its id.
+    pub(crate) fn forget(&mut self, page: PageId) {
+        if self.waiting_photo == Some(page) {
+            self.waiting_photo = None;
+        }
+        if self.waiting_save == Some(page) {
+            self.waiting_save = None;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_names_its_type_by_its_extension() {
+        assert_eq!(mime_type_of("FP_2026-12-04-3.jpg"), "image/jpeg");
+        assert_eq!(mime_type_of("a.JPEG"), "image/jpeg");
+        assert_eq!(mime_type_of("a.webp"), "image/webp");
+        assert_eq!(mime_type_of("a.png"), "image/png");
+        assert_eq!(mime_type_of("no extension"), "image/png");
     }
 }

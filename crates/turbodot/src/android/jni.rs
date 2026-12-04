@@ -30,8 +30,9 @@ use winit::platform::android::activity::AndroidApp;
 use winit::platform::android::activity::input::{ImeOptions, InputType, TextInputAction, TextInputState, TextSpan};
 
 use super::touch_log::{read_touch_log, SAMPLE_BYTES};
-use super::{DecodedImage, PlatformEvent, PlatformTouch, SharedImage};
+use super::{DecodedImage, PlatformEvent, PlatformTouch};
 use crate::panic::catch_panic;
+use crate::platform::{PickedImage, SharedImage};
 
 /// Signals queued by `native_emit` (any thread) until the frame drain.
 static EVENTS: Mutex<Vec<PlatformEvent>> = Mutex::new(Vec::new());
@@ -502,16 +503,16 @@ impl Android {
         self.call_void(jni_str!("requestPermission"), &jni_sig!("(Ljava/lang/String;)V"), &[JavaArg::Str(permission)]);
     }
 
-    /// Keeps the screen in the rotation it shows now, or lets it turn
-    /// again.
-    pub fn set_orientation_lock(&self, locked: bool) {
-        self.call_void(jni_str!("setOrientationLock"), &jni_sig!("(Z)V"), &[JavaArg::Bool(locked)]);
+    /// Keeps the screen in the rotation it shows now (`is_locked`), or lets
+    /// it turn again.
+    pub fn lock_orientation(&self, is_locked: bool) {
+        self.call_void(jni_str!("lockOrientation"), &jni_sig!("(Z)V"), &[JavaArg::Bool(is_locked)]);
     }
 
-    /// `false` swaps Android's rotate animation for a crossfade; `true`
+    /// `true` swaps Android's rotate animation for a crossfade; `false`
     /// gives the default back.
-    pub fn set_orientation_animation_if_possible(&self, enabled: bool) {
-        self.call_void(jni_str!("setOrientationAnimationIfPossible"), &jni_sig!("(Z)V"), &[JavaArg::Bool(enabled)]);
+    pub fn set_rotation_crossfade(&self, is_on: bool) {
+        self.call_void(jni_str!("setRotationCrossfade"), &jni_sig!("(Z)V"), &[JavaArg::Bool(is_on)]);
     }
 
     /// Saves `bytes` into the gallery, under Pictures/`album_name`; the
@@ -537,9 +538,9 @@ impl Android {
 
     /// Opens Android's "save as" screen for `bytes`; the answer comes as
     /// `PlatformEvent::SaveImageCompleted`, the place's URI as its path.
-    pub fn save_image_to_custom_location(&self, display_name: &str, mime_type: &str, bytes: &[u8]) {
+    pub fn save_image_to_chosen_place(&self, display_name: &str, mime_type: &str, bytes: &[u8]) {
         self.call_void(
-            jni_str!("saveImageToCustomLocation"),
+            jni_str!("saveImageToChosenPlace"),
             &jni_sig!("(Ljava/lang/String;Ljava/lang/String;[B)V"),
             &[JavaArg::Str(display_name), JavaArg::Str(mime_type), JavaArg::Bytes(bytes)],
         );
@@ -585,36 +586,34 @@ impl Android {
         );
     }
 
-    /// Opens a mail to `default_recipient` with a fresh device log
-    /// attached; false when the log could not even be started.
-    pub fn share_log(&self, build_version: &str, default_recipient: &str, subject: &str, body: &str, mime_type: &str) -> bool {
+    /// Opens a mail to `to` with a fresh device log attached, its file
+    /// named after the app's version.
+    ///
+    /// Returns false when the log could not even be started.
+    pub fn mail_log(&self, to: &str, subject: &str, body: &str) -> bool {
         self.call_bool(
-            jni_str!("shareLog"),
-            &jni_sig!("(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z"),
-            &[JavaArg::Str(build_version), JavaArg::Str(default_recipient), JavaArg::Str(subject), JavaArg::Str(body), JavaArg::Str(mime_type)],
+            jni_str!("mailLog"),
+            &jni_sig!("(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z"),
+            &[JavaArg::Str(to), JavaArg::Str(subject), JavaArg::Str(body)],
         )
         .unwrap_or(false)
     }
 
-    /// Opens Android's share sheet with a text.
-    pub fn share_text(&self, subject: &str, body: &str) {
-        self.call_void(jni_str!("shareText"), &jni_sig!("(Ljava/lang/String;Ljava/lang/String;)V"), &[JavaArg::Str(subject), JavaArg::Str(body)]);
+    /// The store link `open_store_page` would open, for a test that must
+    /// not open the store; "" `app_id` is this app.
+    pub fn debug_store_page_uri(&self, app_id: &str) -> String {
+        self.call_string(jni_str!("debugStorePageUri"), &jni_sig!("(Ljava/lang/String;)Ljava/lang/String;"), &[JavaArg::Str(app_id)]).unwrap_or_default()
     }
 
-    /// The store link `view_app_in_market` would open, for a test that
-    /// must not open the store; "" `package_name` is this app.
-    pub fn debug_market_uri(&self, package_name: &str) -> String {
-        self.call_string(jni_str!("debugMarketUri"), &jni_sig!("(Ljava/lang/String;)Ljava/lang/String;"), &[JavaArg::Str(package_name)]).unwrap_or_default()
-    }
-
-    /// Opens the app's page in the store app.
-    pub fn view_app_in_market(&self, package_name: &str) {
-        self.call_void(jni_str!("viewAppInMarket"), &jni_sig!("(Ljava/lang/String;)V"), &[JavaArg::Str(package_name)]);
+    /// Opens the page of the app whose id is `app_id` in Play's app, else
+    /// on Play's web site.
+    pub fn open_store_page(&self, app_id: &str) {
+        self.call_void(jni_str!("openStorePage"), &jni_sig!("(Ljava/lang/String;)V"), &[JavaArg::Str(app_id)]);
     }
 
     /// Sends the app to the background, as the home key does.
-    pub fn minimize_app(&self) {
-        self.call_void(jni_str!("minimizeApp"), &jni_sig!("()V"), &[]);
+    pub fn move_to_background(&self) {
+        self.call_void(jni_str!("moveToBackground"), &jni_sig!("()V"), &[]);
     }
 
     /// The picture another app shared or opened into this one, once per
@@ -627,7 +626,7 @@ impl Android {
             return Some(SharedImage::Unreadable);
         }
         let (path, exif) = packed.split_once('\n')?;
-        Some(SharedImage::Ready { path: path.to_string(), exif_degrees: exif.trim().parse().unwrap_or(0) })
+        Some(SharedImage::Ready(PickedImage { path: PathBuf::from(path), rotation_degrees: exif.trim().parse().unwrap_or(0) }))
     }
 
     /// Decodes the picture at `path` on Android's side, its long side at
@@ -648,7 +647,9 @@ impl Android {
             log::warn!("TURBODOT_ANDROID decode {path}: {width}x{height} but {pixel_bytes} pixel bytes");
             return None;
         }
-        Some(DecodedImage { width, height, exif_degrees, rgba: packed[..pixel_bytes].to_vec() })
+        let mut rgba: Vec<u8> = packed;
+        rgba.truncate(pixel_bytes);
+        Some(DecodedImage { width, height, exif_degrees, rgba })
     }
 
     /// Takes every touch sample the screen took since the last call into

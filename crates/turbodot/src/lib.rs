@@ -90,11 +90,13 @@
 //!   The host saves the pages when the program is sent away
 //!   ([`Program::save_pages`]) and makes them again at the next start
 //!   ([`Program::restore_pages`]).
-//! - A page asks the device for a photo with `host.platform`
-//!   ([`Platform`]) and hears the answer in `Page::image_picked`, also
-//!   after the OS ended the program meanwhile. The host carries the ask
-//!   out ([`Program::take_platform_ask`]) and hands the answer back
-//!   ([`Program::image_picked`]).
+//! - A page asks the device for a photo, to save or share a picture, to
+//!   open a link, and so on, with `host.platform` ([`Platform`]); it hears
+//!   a photo in `Page::image_picked` and a save's answer in
+//!   `Page::image_saved`, also after the OS ended the program meanwhile.
+//!   The host carries the ask out ([`Program::take_platform_ask`]) and
+//!   hands the answer back ([`Program::image_picked`],
+//!   [`Program::image_saved`]).
 //! - [`android`] is the engine's side of an Android phone: the calls into
 //!   TurboDot's Java (`android/` beside this crate's `src/`), what the
 //!   Java sends back, the touch log's reader and the key table.
@@ -179,7 +181,7 @@ pub use page::{AsCachedPage, AsFileOnlyPage, AsPage, Back, BuiltPage, CachedPage
 #[cfg(feature = "ui")]
 pub use pages::TexturePlacement;
 #[cfg(feature = "ui")]
-pub use platform::{PickedImage, Platform, PlatformAsk};
+pub use platform::{mime_type_of, PickedImage, Platform, PlatformAsk, SaveFailure, SavePlace, SavedImage, SharedImage};
 #[cfg(feature = "ui")]
 pub use program::{Built, EditBarPage, Program};
 #[cfg(feature = "ui")]
@@ -193,7 +195,7 @@ pub use window::WindowOptions;
 #[cfg(feature = "ui")]
 pub mod prelude {
     pub use crate::pages::{PageUi, TexturePlacement};
-    pub use crate::{Back, BuiltPage, CachedPage, Fonts, Host, OffScreenPage, Page, PageEvent, PageGpu, PageKind, PickedImage, Restorable};
+    pub use crate::{Back, BuiltPage, CachedPage, Fonts, Host, OffScreenPage, Page, PageEvent, PageGpu, PageKind, PickedImage, Restorable, SaveFailure, SavePlace, SavedImage};
     pub use gogo_ui::runtime::{Item, ItemKey, ItemValue};
     pub use gogo_ui::{Buttons, CommandSurface, EventKind, GpuSurface, HoverPhase, Mods, NodeId, Phase, PictureSurface, PointerSample, PxPoint, SurfaceCommands, Tool};
     pub use gogo_ui::{Widget, WidgetCx, WidgetEvent, WidgetSet, WidgetShape};

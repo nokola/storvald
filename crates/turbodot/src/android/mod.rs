@@ -251,15 +251,3 @@ pub struct DecodedImage {
     pub exif_degrees: u32,
     pub rgba: Vec<u8>,
 }
-
-/// What a SEND/VIEW/EDIT intent delivered (`shared_image_if_any`).
-#[derive(Clone, Debug, PartialEq)]
-pub enum SharedImage {
-    /// The image, copied into the app's cache, and the EXIF rotation the
-    /// caller still has to apply.
-    Ready { path: String, exif_degrees: u32 },
-    /// The sender handed over a content URI it never granted this app, so
-    /// the copy failed. The user tapped "open with" and gets told;
-    /// "nothing shared" would open the app as if from its icon.
-    Unreadable,
-}

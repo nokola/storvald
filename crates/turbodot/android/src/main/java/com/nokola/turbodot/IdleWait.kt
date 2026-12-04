@@ -17,7 +17,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * can change, it calls waitForUserActivity and the ENGINE THREAD blocks here
  * until something a user can notice happens: touch, key,
  * focus/pause/resume, configuration change (all noted by TurboDotActivity's
- * overrides on the UI thread, which stays alive during the block).
+ * overrides on the UI thread, which stays alive during the block), or a
+ * signal for Rust such as a save's answer ([noteSignalQueued]).
  *
  * The block WAITS ON A LOCK, it does not poll. Needed because a polling
  * loop (SystemClock.sleep(1) until a flag turns) is not free: on a
@@ -47,7 +48,7 @@ object IdleWait {
     private var glueCallsInFlight = 0
     @Volatile private var expectedOrientationChangeAtMs = 0L
 
-    // Written by the plugin's setOrientationLock: a locked orientation cannot
+    // Written by the plugin's lockOrientation: a locked orientation cannot
     // rotate, so listening would only wake the block for nothing (power).
     @Volatile var orientationLocked = false
 
@@ -66,6 +67,19 @@ object IdleWait {
 
     @JvmStatic
     fun noteUserAction() {
+        wake()
+    }
+
+    /**
+     * A signal for Rust was queued ([RustBridge.emit]): a save's answer, a
+     * pick's, an insets pass.
+     *
+     * Needed because a parked engine reads its queue only when it wakes: an
+     * answer that comes with no touch (a gallery save that ends on its own
+     * thread) would wait for the user's next touch.
+     */
+    @JvmStatic
+    fun noteSignalQueued() {
         wake()
     }
 

@@ -15,7 +15,7 @@ use gogo_ui::{Buttons, CapturedMouse, Draw, Event, EventList, Hook, ImageKey, Ke
 use crate::page::PageGpu;
 use crate::page::{Back, Fonts, Host, IntoPage, KeptOffScreen, Nav, OffScreenPage, OtherLivePages, PageKind, PageObject, Request, SignalsToHear};
 use crate::pages::{PageUi, PageId, PagePlatform, PagePose, PageStack, UiAssets};
-use crate::platform::{PickedImage, Platform, PlatformAsk, PlatformAsks};
+use crate::platform::{PickedImage, Platform, PlatformAsk, PlatformAsks, SaveFailure, SavedImage};
 use crate::restore::{Restorable, Restorer, SavedFile, SavedPage, SavedPages, WaitingAsk};
 
 /// Root of a page: first node of its file.
@@ -1720,11 +1720,12 @@ impl<A: 'static> Program<A> {
             };
             pages.push(SavedPage { page: restorer.name.to_string(), saved });
         }
-        let waiting: Option<WaitingAsk> = self.platform_asks.waiting.and_then(|(id, ask)| {
-            let place: usize = self.back_stack.iter().position(|on_stack| *on_stack == id)?;
-            (place <= pages.len()).then_some(WaitingAsk { place, ask })
-        });
-        SavedPages(serde_json::to_string(&SavedFile { pages, waiting }).expect("saved pages are JSON values already"))
+        let waiting_at = |waiting: Option<PageId>| -> Option<WaitingAsk> {
+            let place: usize = self.back_stack.iter().position(|on_stack| Some(*on_stack) == waiting)?;
+            (place <= pages.len()).then_some(WaitingAsk { place })
+        };
+        let (waiting, waiting_save) = (waiting_at(self.platform_asks.waiting_photo), waiting_at(self.platform_asks.waiting_save));
+        SavedPages(serde_json::to_string(&SavedFile { pages, waiting, waiting_save }).expect("saved pages are JSON values already"))
     }
 
     /// Makes again the pages `saved` holds (`save_pages`), over the page
@@ -1733,7 +1734,9 @@ impl<A: 'static> Program<A> {
     /// waits again: `image_picked` hands it the answer.
     ///
     /// Needed at a start after the OS ended the program: the user comes
-    /// back to the pages they left. Call it before the first frame, with
+    /// back to the pages they left. A page that waited for a save's answer
+    /// waits again: `image_saved` hands it the answer. Call it before the
+    /// first frame, with
     /// the first page alone on the back stack, once `app` holds what the
     /// pages need to be made.
     ///
@@ -1757,18 +1760,22 @@ impl<A: 'static> Program<A> {
             self.carry_out_asked();
             count += 1;
         }
-        if let Some(waiting) = file.waiting.filter(|waiting| waiting.place <= count) {
-            let place: usize = if waiting.place == 0 { 0 } else { first_place + waiting.place };
-            self.platform_asks.waiting = Some((self.back_stack[place], waiting.ask));
-        }
+        let page_at = |waiting: Option<WaitingAsk>| -> Option<PageId> {
+            let waiting: WaitingAsk = waiting.filter(|waiting| waiting.place <= count)?;
+            Some(self.back_stack[if waiting.place == 0 { 0 } else { first_place + waiting.place }])
+        };
+        let (photo, save) = (page_at(file.waiting), page_at(file.waiting_save));
+        self.platform_asks.waiting_photo = photo.or(self.platform_asks.waiting_photo);
+        self.platform_asks.waiting_save = save.or(self.platform_asks.waiting_save);
         self.carry_out_requests();
         count
     }
 
     /// The oldest ask of a page that the host has not taken yet
-    /// (`Host::platform`): open the gallery, open the camera. `None`: no
-    /// ask is left. The host carries it out, and hands the answer to
-    /// `image_picked`.
+    /// (`Host::platform`): open the gallery, save a picture, open a link,
+    /// and so on. `None`: no ask is left. The host carries it out, and
+    /// hands a photo to `image_picked` and a save's answer to
+    /// `image_saved`.
     ///
     /// Needed by the host that runs the program: a page reaches no
     /// device. A test answers asks in the same way, with no device.
@@ -1789,7 +1796,7 @@ impl<A: 'static> Program<A> {
     /// Returns false when no page waits for a photo: none asked, or the
     /// page that asked is gone. The answer is then dropped.
     pub fn image_picked(&mut self, image: Option<PickedImage>) -> bool {
-        let Some((id, _)) = self.platform_asks.waiting.take() else { return false };
+        let Some(id) = self.platform_asks.waiting_photo.take() else { return false };
         if self.objects.get(id.index()).is_none_or(|object| object.is_none()) {
             return false;
         }
@@ -1798,11 +1805,40 @@ impl<A: 'static> Program<A> {
         true
     }
 
+    /// Hands the page that asked to save a picture (`Host::platform`) how
+    /// it went: its `Page::image_saved`.
+    ///
+    /// Also after the OS ended the program while the device's picker of a
+    /// place was open: the page came back (`restore_pages`) and waits
+    /// again.
+    ///
+    /// Returns false when no page waits for a save's answer: none asked,
+    /// or the page that asked is gone. The answer is then dropped.
+    pub fn image_saved(&mut self, saved: Result<SavedImage, SaveFailure>) -> bool {
+        let Some(id) = self.platform_asks.waiting_save.take() else { return false };
+        if self.objects.get(id.index()).is_none_or(|object| object.is_none()) {
+            return false;
+        }
+        self.call(id, |page, host| page.image_saved(host, saved));
+        self.carry_out_requests();
+        true
+    }
+
     /// True while a page waits for a photo (`Host::platform`): the
     /// device's gallery or camera is open, or it was when the OS ended
     /// the program.
     pub fn is_waiting_for_image(&self) -> bool {
-        self.platform_asks.waiting.is_some()
+        self.platform_asks.waiting_photo.is_some()
+    }
+
+    /// True while a page waits for any answer of the device: a photo, or
+    /// how a save went.
+    ///
+    /// Needed by a host that sleeps until the user acts: an answer is not
+    /// the user acting, so a host that waits for one must keep checking
+    /// for it.
+    pub fn is_waiting_for_answer(&self) -> bool {
+        self.platform_asks.waiting_photo.is_some() || self.platform_asks.waiting_save.is_some()
     }
 
     /// Page and field that hold the text caret: where an on-screen
@@ -2211,15 +2247,17 @@ impl<A: 'static> Program<A> {
     fn check_asking_page(&mut self) {
         self.platform_asks.is_unchecked = false;
         #[cfg(debug_assertions)]
-        if let Some((id, _)) = self.platform_asks.waiting
-            && !self.restorers.is_empty()
-            && self.back_stack.first() != Some(&id)
-            && let Some(object) = self.objects[id.index()].as_ref()
-        {
-            let page_type: TypeId = object.page_type();
-            let is_on_stack: bool = self.back_stack.contains(&id);
-            let is_listed: bool = self.restorers.iter().any(|restorer| restorer.page_type == page_type);
-            assert!(is_on_stack && is_listed, "page `{}` asked for a photo, and would not hear the answer after the OS ends the program meanwhile: {}", object.page_type_name(), if is_on_stack { "list it among the pages that come back (`Program::restorable`)" } else { "only a page of the back stack comes back; ask from it" });
+        for (waiting, asked) in [(self.platform_asks.waiting_photo, "asked for a photo"), (self.platform_asks.waiting_save, "asked to save a picture")] {
+            if let Some(id) = waiting
+                && !self.restorers.is_empty()
+                && self.back_stack.first() != Some(&id)
+                && let Some(object) = self.objects[id.index()].as_ref()
+            {
+                let page_type: TypeId = object.page_type();
+                let is_on_stack: bool = self.back_stack.contains(&id);
+                let is_listed: bool = self.restorers.iter().any(|restorer| restorer.page_type == page_type);
+                assert!(is_on_stack && is_listed, "page `{}` {asked}, and would not hear the answer after the OS ends the program meanwhile: {}", object.page_type_name(), if is_on_stack { "list it among the pages that come back (`Program::restorable`)" } else { "only a page of the back stack comes back; ask from it" });
+            }
         }
     }
 
@@ -2377,9 +2415,7 @@ impl<A: 'static> Program<A> {
         self.objects[id.index()] = None;
         // A page made later may take its id: an answer for this page
         // must not reach that one.
-        if self.platform_asks.waiting.is_some_and(|(waiting, _)| waiting == id) {
-            self.platform_asks.waiting = None;
-        }
+        self.platform_asks.forget(id);
         if let Some(slot) = self.signals_to_hear.get_mut(id.index()) {
             *slot = None;
         }

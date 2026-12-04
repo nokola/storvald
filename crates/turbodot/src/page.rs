@@ -7,7 +7,7 @@ use gogo_text::TextEngine;
 use gogo_ui::{ChildPageName, CommandSurface, Event, EventKind, HandlerName, NodeId, Signals, StaticPage, StrId, SurfaceCommands, WidgetSet};
 
 use crate::pages::{PageId, PageUi};
-use crate::platform::{PickedImage, Platform};
+use crate::platform::{PickedImage, Platform, SaveFailure, SavedImage};
 #[cfg(feature = "gpu")]
 use crate::pages::{OtherPages, TexturePlacement, UiAssets};
 
@@ -68,8 +68,9 @@ pub struct Host<'a, A = ()> {
     pub nav: &'a mut Nav<A>,
     /// Program's fonts: adds one no page's file names.
     pub fonts: Fonts<'a>,
-    /// Asks the device for a photo, from its gallery or its camera:
-    /// `Page::image_picked` hears the answer.
+    /// Asks the device for a photo (`Page::image_picked` hears the
+    /// answer), to save a picture (`Page::image_saved`), to share one, to
+    /// open a link, and so on.
     pub platform: Platform<'a>,
     /// Every other live page, for a call into one (`with_page`,
     /// `with_child_page`) and for a signal to the page that hears it
@@ -680,6 +681,21 @@ pub trait Page<A = ()>: Sized + 'static {
         debug_assert!(false, "page `{}` asked for a photo (`host.platform`) and has no `Page::image_picked`: the answer is lost", std::any::type_name::<Self>());
     }
 
+    /// How a save went, after this page asked
+    /// (`host.platform.save_image(..)`): where the file is, or why it was
+    /// not saved.
+    ///
+    /// Needed so the page that saves is the page that hears how it went.
+    /// The OS may end the program while its picker of a place is open:
+    /// the page that comes back (`Restorable`) hears the answer here too.
+    ///
+    /// WARNING: a page that asks and leaves this out stops a debug build
+    /// when the answer comes: the answer would be lost.
+    fn image_saved(&mut self, host: &mut Host<'_, A>, saved: Result<SavedImage, SaveFailure>) {
+        let _ = (host, saved);
+        debug_assert!(false, "page `{}` asked to save a picture (`host.platform`) and has no `Page::image_saved`: the answer is lost", std::any::type_name::<Self>());
+    }
+
     /// Page's own GPU work, each frame before the pages are drawn: draws
     /// into its own textures (strokes of a painting, a game's world),
     /// hands a `Surface draw=picture` its texture
@@ -843,6 +859,12 @@ pub trait CachedPage<A = ()>: Sized + 'static {
         debug_assert!(false, "page `{}` asked for a photo (`host.platform`) and has no `CachedPage::image_picked`: the answer is lost", std::any::type_name::<Self>());
     }
 
+    /// As `Page::image_saved`.
+    fn image_saved(&mut self, host: &mut Host<'_, A>, saved: Result<SavedImage, SaveFailure>) {
+        let _ = (host, saved);
+        debug_assert!(false, "page `{}` asked to save a picture (`host.platform`) and has no `CachedPage::image_saved`: the answer is lost", std::any::type_name::<Self>());
+    }
+
     /// As `Page::before_draw`.
     fn before_draw(&mut self, host: &mut Host<'_, A>, gpu: &mut PageGpu<'_>) {
         let _ = (host, gpu);
@@ -901,6 +923,7 @@ pub(crate) trait PageObject<A> {
     fn back(&mut self, host: &mut Host<'_, A>) -> Back;
     fn back_closed_popup(&mut self, host: &mut Host<'_, A>);
     fn image_picked(&mut self, host: &mut Host<'_, A>, image: Option<PickedImage>);
+    fn image_saved(&mut self, host: &mut Host<'_, A>, saved: Result<SavedImage, SaveFailure>);
     /// `CachedPage::reopened` with `fresh`: struct of this page's own
     /// type.
     fn reopened(&mut self, fresh: Box<dyn Any>);
@@ -1119,6 +1142,9 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
     fn image_picked(&mut self, host: &mut Host<'_, A>, image: Option<PickedImage>) {
         self.0.image_picked(host, image);
     }
+    fn image_saved(&mut self, host: &mut Host<'_, A>, saved: Result<SavedImage, SaveFailure>) {
+        self.0.image_saved(host, saved);
+    }
     fn reopened(&mut self, _fresh: Box<dyn Any>) {}
     fn into_page(self: Box<Self>) -> Box<dyn Any> {
         Box::new(self.0)
@@ -1219,6 +1245,9 @@ impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
     }
     fn image_picked(&mut self, host: &mut Host<'_, A>, image: Option<PickedImage>) {
         self.0.image_picked(host, image);
+    }
+    fn image_saved(&mut self, host: &mut Host<'_, A>, saved: Result<SavedImage, SaveFailure>) {
+        self.0.image_saved(host, saved);
     }
     fn reopened(&mut self, fresh: Box<dyn Any>) {
         if let Ok(fresh) = fresh.downcast::<P>() {
@@ -1406,6 +1435,7 @@ impl<A: 'static> PageObject<A> for FileOnlyPage {
     }
     fn back_closed_popup(&mut self, _host: &mut Host<'_, A>) {}
     fn image_picked(&mut self, _host: &mut Host<'_, A>, _image: Option<PickedImage>) {}
+    fn image_saved(&mut self, _host: &mut Host<'_, A>, _saved: Result<SavedImage, SaveFailure>) {}
     fn reopened(&mut self, _fresh: Box<dyn Any>) {}
     fn into_page(self: Box<Self>) -> Box<dyn Any> {
         self

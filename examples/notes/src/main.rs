@@ -3239,6 +3239,108 @@ mod tests {
         assert_eq!(program.page::<EditPage>().and_then(|page| page.photo()), None, "the new page asked for nothing");
     }
 
+    /// `edit_page.gogo` as a page whose "add photo" saves a picture and asks
+    /// for a photo, and keeps the answers it hears.
+    #[derive(Default)]
+    struct SavingPage {
+        saved: Option<Result<turbodot::SavedImage, turbodot::SaveFailure>>,
+        photo: Option<Option<turbodot::PickedImage>>,
+    }
+
+    impl Page<AppState> for SavingPage {
+        const PAGE: &'static BuiltPage = &edit_page::PAGE;
+        type Handler = edit_page::Handler;
+        fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<edit_page::Handler>) {
+            if matches!(event.handler, edit_page::Handler::AddPhoto) {
+                host.platform.save_image("note.png", vec![1, 2, 3], turbodot::SavePlace::Gallery { album: "Notes".to_string() });
+                host.platform.select_image();
+            }
+        }
+        fn image_saved(&mut self, _host: &mut Host<AppState>, saved: Result<turbodot::SavedImage, turbodot::SaveFailure>) {
+            self.saved = Some(saved);
+        }
+        fn image_picked(&mut self, _host: &mut Host<AppState>, image: Option<turbodot::PickedImage>) {
+            self.photo = Some(image);
+        }
+    }
+
+    impl turbodot::Restorable<AppState> for SavingPage {
+        type Saved = ();
+        fn save(&self, _app: &AppState, _ui: &PageUi) {}
+        fn restore(_saved: (), _app: &mut AppState) -> Option<SavingPage> {
+            Some(SavingPage::default())
+        }
+    }
+
+    /// The page that saves a picture hears how it went, apart from a photo
+    /// it asked for meanwhile: each answer reaches it once, and the host
+    /// takes the save with its file's name, bytes and place.
+    #[test]
+    fn a_save_s_answer_reaches_the_page_that_asked_apart_from_a_photo() {
+        use turbodot::{PlatformAsk, SaveFailure, SavePlace, SavedImage};
+        let mut program: Program<AppState> = started(AppState::default());
+        program.go(SavingPage::default());
+        let_the_slides_end(&mut program);
+        assert!(!program.is_waiting_for_answer());
+        program.tap(EDIT.add_photo, 2.0);
+        assert_eq!(program.take_platform_ask(), Some(PlatformAsk::SaveImage { file_name: "note.png".to_string(), bytes: vec![1, 2, 3], place: SavePlace::Gallery { album: "Notes".to_string() } }));
+        assert_eq!(program.take_platform_ask(), Some(PlatformAsk::SelectImage));
+        assert_eq!(program.take_platform_ask(), None);
+        assert!(program.is_waiting_for_answer() && program.is_waiting_for_image());
+
+        assert!(program.image_picked(None), "the photo's answer");
+        assert!(program.is_waiting_for_answer(), "the save's answer has not come");
+        assert!(program.image_saved(Ok(SavedImage { path: "content://media/1".to_string() })));
+        assert!(!program.is_waiting_for_answer());
+        let page: &SavingPage = program.page::<SavingPage>().expect("on screen");
+        assert_eq!(page.saved, Some(Ok(SavedImage { path: "content://media/1".to_string() })));
+        assert_eq!(page.photo, Some(None));
+        assert!(!program.image_saved(Err(SaveFailure::Canceled)), "no page waits: the answer is dropped");
+    }
+
+    /// The device ends the program while its picker of a place is open:
+    /// the page that saved comes back and hears how the save went.
+    ///
+    /// Needed because the answer then comes to a fresh program, and the
+    /// user's file was written (or not) all the same.
+    #[test]
+    fn a_save_s_answer_reaches_the_page_that_asked_after_the_program_ended() {
+        use turbodot::SaveFailure;
+        let mut program: Program<AppState> = started_with_pages_that_come_back(AppState::default());
+        program.restorable::<SavingPage, _>();
+        program.go(SavingPage::default());
+        let_the_slides_end(&mut program);
+        program.tap(EDIT.add_photo, 2.0);
+        while program.take_platform_ask().is_some() {}
+        assert!(program.image_picked(None), "the photo came before the end");
+        let saved: turbodot::SavedPages = program.save_pages();
+        drop(program);
+
+        let mut program: Program<AppState> = Program::new(&crate::ui::BUILT, AppState::default(), HomePage).expect("the pages can be shown");
+        program.restorable::<SavingPage, _>();
+        assert_eq!(program.restore_pages(&saved), 1);
+        frame(&mut program, 0.0);
+        assert!(program.is_waiting_for_answer() && !program.is_waiting_for_image(), "the page waits for the save's answer again, and for no photo");
+        assert!(program.image_saved(Err(SaveFailure::Failed { error: "disk full".to_string() })));
+        assert_eq!(program.page::<SavingPage>().and_then(|page| page.saved.clone()), Some(Err(SaveFailure::Failed { error: "disk full".to_string() })));
+    }
+
+    /// A saved file written before saves had answers (its waiting page
+    /// also names what it asked) still brings back the page that waits
+    /// for a photo.
+    #[test]
+    fn a_file_from_before_saves_had_answers_brings_back_the_waiting_page() {
+        let mut program: Program<AppState> = started_with_pages_that_come_back(AppState::default());
+        program.tap(HOME.add_note, 1.0);
+        let_the_slides_end(&mut program);
+        program.tap(EDIT.add_photo, 2.0);
+        let json: String = program.save_pages().as_json().replace(r#""waiting":{"place":1}"#, r#""waiting":{"place":1,"ask":"select_image"}"#);
+        assert!(json.contains(r#""ask":"select_image""#), "the file as an older build wrote it: {json}");
+        let (program, count) = restored(AppState::default(), &turbodot::SavedPages::from_json(json));
+        assert_eq!(count, 1);
+        assert!(program.is_waiting_for_image());
+    }
+
     /// `edit_page.gogo` as a page that asks for a photo as it loads, and
     /// hears the answer.
     struct AskingAtLoad;

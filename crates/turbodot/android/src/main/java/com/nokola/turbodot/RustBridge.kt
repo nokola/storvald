@@ -96,6 +96,7 @@ object RustBridge {
             }
         }
         nativeEmit(name, args)
+        IdleWait.noteSignalQueued()
     }
 
     /** Called FROM Rust (over JNI) right after it registers [nativeEmit]:

@@ -16,7 +16,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::page::{IntoPage, PageObject};
 use crate::pages::PageUi;
-use crate::platform::PlatformAsk;
 
 /// A page that comes back after the OS ended the program: it says what
 /// it keeps, and how it is made again from that.
@@ -145,12 +144,17 @@ fn restore_page<A: 'static, P: Restorable<A> + IntoPage<A, Kind>, Kind>(saved: s
 }
 
 /// The saved file: the pages over the program's first page, bottom
-/// first, and the page that waits for a photo.
+/// first, the page that waits for a photo and the page that waits for a
+/// save's answer.
 #[derive(Serialize, Deserialize)]
 pub(crate) struct SavedFile {
     pub(crate) pages: Vec<SavedPage>,
+    /// The page that waits for a photo (the name a file written before
+    /// saves had answers holds it under).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) waiting: Option<WaitingAsk>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) waiting_save: Option<WaitingAsk>,
 }
 
 /// One saved page: its type's name (`Restorer::name`) and what it kept.
@@ -160,10 +164,10 @@ pub(crate) struct SavedPage {
     pub(crate) saved: serde_json::Value,
 }
 
-/// The page that waits for a photo: its place on the back stack (0: the
-/// program's first page), and what it asked.
+/// A page that waits for an answer: its place on the back stack (0: the
+/// program's first page). A file written before saves had answers also
+/// holds what the page asked (`ask`), which is not read.
 #[derive(Serialize, Deserialize)]
 pub(crate) struct WaitingAsk {
     pub(crate) place: usize,
-    pub(crate) ask: PlatformAsk,
 }
