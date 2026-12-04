@@ -1,6 +1,6 @@
-# `start_program` at commit aff19edeb093a5f6221c3f22628a5803cd4a52c6: instructions by function, 1063413 in all.
+# `start_program` at commit a0f02f453cf8461e0f7cae3776ac7f52ae897b20: instructions by function, 1063389 in all.
 # A function's own code only: what it calls is counted at the called function.
-368813 __memcpy_avx_unaligned_erms
+368789 __memcpy_avx_unaligned_erms
 32186 _int_malloc
 25534 harfrust::hb::ot_shape::shape_internal
 22228 <cosmic_text::attrs::AttrsList>::get_span
@@ -100,7 +100,7 @@
 1558 <harfrust::hb::ot_shape_plan::ShapePlanKey>::matches
 1547 <read_fonts::table_ref::TableRef<read_fonts::tables::layout::CoverageFormat2Marker>>::range_records
 1506 <harfrust::hb::ot_shape::hb_ot_shape_planner_t>::compile
-1451 __memcmp_avx2_movbe
+1479 __memcmp_avx2_movbe
 1444 <read_fonts::table_ref::TableRef<read_fonts::tables::gsub::LigatureSubstFormat1Marker>>::ligature_sets
 1440 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 1403 <harfrust::hb::buffer::hb_buffer_t>::sync
@@ -127,13 +127,13 @@
 906 _int_free_maybe_trim
 902 <gogo_ui::layout::Lay>::size_at_flag
 901 <gogo_ui::page::Page>::from_static
+896 turbodot::pictures::image_table
 893 <gogo_ui::tree::PlacedTree>::build
 888 <unicode_segmentation::grapheme::GraphemeCursor>::grapheme_category
 886 <gogo_ui::layout::Lay>::stack_min
 861 <gogo_ui::runtime::Resolved>::gone_by_id
 861 __rustc::__rust_alloc
 860 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&u64>
-860 turbodot::pictures::image_table
 842 <harfrust::hb::ot_shape::hb_ot_shape_planner_t>::collect_features
 840 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::dealloc
 816 <alloc::string::String>::from_utf16
@@ -230,12 +230,12 @@
 248 core::ptr::drop_glue::<cosmic_text::attrs::AttrsList>
 247 <read_fonts::table_ref::TableRef<read_fonts::TableDirectoryMarker>>::table_records
 231 <gogo_ui::runtime::Runtime>::frame_retained
-225 core::slice::memchr::memchr_aligned
 224 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
 223 <turbodot::program::Program<storvald_perf::AppState>>::frame
 221 <read_fonts::table_ref::TableRef<read_fonts::tables::layout::ClassDefFormat1Marker>>::class_value_array
 220 <read_fonts::table_ref::TableRef<read_fonts::tables::gpos::PairPosFormat2Marker>>::value_format1
 220 <read_fonts::table_ref::TableRef<read_fonts::tables::gpos::PairPosFormat2Marker>>::value_format2
+219 core::slice::memchr::memchr_aligned
 216 <std::sys::pal::unix::time::Timespec>::sub_timespec
 216 core::ptr::drop_glue::<cosmic_text::cached::Cached<cosmic_text::shape::ShapeLine>>
 215 <read_fonts::table_ref::TableRef<read_fonts::tables::gpos::PairPosFormat1Marker>>::value_format1
@@ -261,8 +261,8 @@
 180 <std::sync::once_lock::OnceLock<core::option::Option<alloc::boxed::Box<harfrust::hb::ot::lookup::LookupInfo>>>>::initialize::<<std::sync::once_lock::OnceLock<core::option::Option<alloc::boxed::Box<harfrust::hb::ot::lookup::LookupInfo>>>>::get_or_init<<harfrust::hb::ot::lookup::cache::LookupCache>::get<read_fonts::table_ref::TableRef<read_fonts::tables::gsub::GsubMarker>>::{closure#0}>::{closure#0}, !>
 178 <read_fonts::tables::cmap::CmapSubtable as read_fonts::read::FontRead>::read
 175 <alloc::vec::Vec<std::sync::once_lock::OnceLock<core::option::Option<alloc::boxed::Box<harfrust::hb::ot::lookup::LookupInfo>>>>>::resize_with::<<std::sync::once_lock::OnceLock<core::option::Option<alloc::boxed::Box<harfrust::hb::ot::lookup::LookupInfo>>> as core::default::Default>::default>
+175 <turbodot::program::Program<storvald_perf::AppState>>::with_reloader::<storvald_perf::pages::FirstPage, turbodot::page::AsPage>
 174 <turbodot::program::Program<storvald_perf::AppState>>::call_with_children
-173 <turbodot::program::Program<storvald_perf::AppState>>::with_reloader::<storvald_perf::pages::FirstPage, turbodot::page::AsPage>
 172 <cosmic_text::font::system::FontMatchKey>::new
 171 gogo_ui::runtime::own_word
 169 <hashbrown::raw::RawTableInner>::fallible_with_capacity::<alloc::alloc::Global>
@@ -362,7 +362,6 @@
 63 <slotmap::basic::SlotMap<fontdb::InnerId, fontdb::FaceInfo>>::try_insert_with_key::<<slotmap::basic::SlotMap<fontdb::InnerId, fontdb::FaceInfo>>::insert_with_key<<fontdb::Database>::push_face_info::{closure#0}>::{closure#0}, slotmap::util::Never>
 63 <turbodot::pages::ImageTable>::new
 62 gogo_ui::runtime::compose_anim
-60 <gogo_ui::page::Images>::from_names::<core::iter::adapters::map::Map<core::slice::iter::Iter<(&str, core::option::Option<&[u8]>)>, turbodot::pictures::image_table::{closure#0}>>
 59 <gogo_ui::runtime::Runtime>::glide_in_place
 57 <fontdb::Database>::make_shared_face_data
 57 <hashbrown::raw::RawTable<(cosmic_text::attrs::FontMatchAttrs, alloc::sync::Arc<alloc::vec::Vec<cosmic_text::font::system::FontMatchKey>>)>>::reserve_rehash::<hashbrown::map::make_hasher<cosmic_text::attrs::FontMatchAttrs, alloc::sync::Arc<alloc::vec::Vec<cosmic_text::font::system::FontMatchKey>>, core::hash::BuildHasherDefault<rustc_hash::FxHasher>>::{closure#0}>
