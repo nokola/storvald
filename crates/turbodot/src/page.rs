@@ -892,6 +892,9 @@ pub(crate) trait PageObject<A> {
     fn page_type(&self) -> TypeId;
     /// Name of client's struct's type (`std::any::type_name`), for a
     /// message about the page.
+    ///
+    /// Debug builds only: only debug checks print it.
+    #[cfg(debug_assertions)]
     fn page_type_name(&self) -> &'static str;
     /// True when page cached on back (`CachedPage`).
     fn is_cached_page(&self) -> bool;
@@ -1069,6 +1072,7 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
     fn page_type(&self) -> TypeId {
         TypeId::of::<P>()
     }
+    #[cfg(debug_assertions)]
     fn page_type_name(&self) -> &'static str {
         std::any::type_name::<P>()
     }
@@ -1173,6 +1177,7 @@ impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
     fn page_type(&self) -> TypeId {
         TypeId::of::<P>()
     }
+    #[cfg(debug_assertions)]
     fn page_type_name(&self) -> &'static str {
         std::any::type_name::<P>()
     }
@@ -1400,6 +1405,7 @@ impl<A: 'static> PageObject<A> for FileOnlyPage {
     fn page_type(&self) -> TypeId {
         TypeId::of::<FileOnlyPage>()
     }
+    #[cfg(debug_assertions)]
     fn page_type_name(&self) -> &'static str {
         std::any::type_name::<FileOnlyPage>()
     }
