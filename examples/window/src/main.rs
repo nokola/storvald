@@ -255,7 +255,7 @@ impl ApplicationHandler for App {
         // A format that stores colors as written: the UI renderer writes
         // sRGB-encoded values, and an `*Srgb` format would encode them a
         // second time (everything too bright).
-        let format: wgpu::TextureFormat = caps.formats.iter().copied().find(|f| !f.is_srgb()).unwrap_or(caps.formats[0]);
+        let format: wgpu::TextureFormat = caps.formats.iter().copied().find(|f| !f.has_srgb_suffix()).unwrap_or(caps.formats[0]);
         let size = window.inner_size();
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,

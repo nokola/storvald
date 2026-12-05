@@ -32,6 +32,7 @@ pub fn depth_buffer(device: &wgpu::Device, format: wgpu::TextureFormat, width: u
         format,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     texture.create_view(&Default::default())
 }
@@ -199,6 +200,7 @@ impl Gpu {
             format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let view = texture.create_view(&Default::default());
         let depth: Option<wgpu::TextureView> = depth_format.map(|depth_format| depth_buffer(&self.device, depth_format, size.0, size.1));

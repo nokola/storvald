@@ -3,7 +3,7 @@
 //!
 //! Needed because one waiting poll is not one wait on every driver:
 //! - wgpu's GL backend waits about 2.1 s at most, then returns
-//!   `PollError::Timeout` (wgpu-hal 30.0.1 `gles/fence.rs` clamps the wait
+//!   `PollError::Timeout` (wgpu-hal 31.0.1 `gles/fence.rs` clamps the wait
 //!   to `i32::MAX` ns for `glClientWaitSync`; Vulkan really waits). Code
 //!   that `.expect()`s that poll closes program on a slow GL phone: user
 //!   finishes a stroke, program freezes for 2 s and is gone.

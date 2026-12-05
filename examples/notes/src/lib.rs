@@ -2105,7 +2105,7 @@ mod tests {
         let mut renderer: gogo_wgpu::UiRenderer = gogo_wgpu::UiRenderer::new(&gpu.device, wgpu::TextureFormat::Rgba8Unorm, None);
         open_settings(&mut program, 1.0);
         let size: wgpu::Extent3d = wgpu::Extent3d { width: 36, height: 12, depth_or_array_layers: 1 };
-        let texture: wgpu::Texture = gpu.device.create_texture(&wgpu::TextureDescriptor { label: Some("shaped"), size, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba8Unorm, usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, view_formats: &[] });
+        let texture: wgpu::Texture = gpu.device.create_texture(&wgpu::TextureDescriptor { label: Some("shaped"), size, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba8Unorm, usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, view_formats: &[], texture_binding_view_dimension: None });
         program.ui_mut().set_picture_texture(SETTINGS.made_shaped, turbodot::Tex_Image_Straight_Srgb_4xU8_RGBA::new(&texture));
         program.gpu_draw(&mut renderer, &gpu);
         let shaped: Rect = program.ui().rect(SETTINGS.made_shaped);
@@ -2129,7 +2129,7 @@ mod tests {
         let mut renderer: gogo_wgpu::UiRenderer = gogo_wgpu::UiRenderer::new(&gpu.device, wgpu::TextureFormat::Rgba8Unorm, None);
         open_settings(&mut program, 1.0);
         let size: wgpu::Extent3d = wgpu::Extent3d { width: 36, height: 12, depth_or_array_layers: 1 };
-        let texture: wgpu::Texture = gpu.device.create_texture(&wgpu::TextureDescriptor { label: Some("sheet"), size, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba8Unorm, usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, view_formats: &[] });
+        let texture: wgpu::Texture = gpu.device.create_texture(&wgpu::TextureDescriptor { label: Some("sheet"), size, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba8Unorm, usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, view_formats: &[], texture_binding_view_dimension: None });
         let whole: turbodot::Tex_Image_Straight_Srgb_4xU8_RGBA = turbodot::Tex_Image_Straight_Srgb_4xU8_RGBA::new(&texture);
         // The window the Surface's picture is drawn through, if it draws one.
         let drawn_window = |program: &Program<AppState>| -> Option<Option<[f32; 4]>> {
@@ -2186,7 +2186,7 @@ mod tests {
         use turbodot::wgpu;
         let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
         let size: wgpu::Extent3d = wgpu::Extent3d { width: 36, height: 12, depth_or_array_layers: 1 };
-        let texture: wgpu::Texture = gpu.device.create_texture(&wgpu::TextureDescriptor { label: Some("sheet"), size, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba8Unorm, usage: wgpu::TextureUsages::TEXTURE_BINDING, view_formats: &[] });
+        let texture: wgpu::Texture = gpu.device.create_texture(&wgpu::TextureDescriptor { label: Some("sheet"), size, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba8Unorm, usage: wgpu::TextureUsages::TEXTURE_BINDING, view_formats: &[], texture_binding_view_dimension: None });
         let _ = turbodot::Tex_Image_Straight_Srgb_4xU8_RGBA::new(&texture).slice([30, 0, 7, 12]);
     }
 
@@ -2254,7 +2254,7 @@ mod tests {
 
         // A texture set after shows again, under the Surface's own key.
         let size: wgpu::Extent3d = wgpu::Extent3d { width: 2, height: 2, depth_or_array_layers: 1 };
-        let second: wgpu::Texture = gpu.device.create_texture(&wgpu::TextureDescriptor { label: Some("second paper"), size, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba8Unorm, usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, view_formats: &[] });
+        let second: wgpu::Texture = gpu.device.create_texture(&wgpu::TextureDescriptor { label: Some("second paper"), size, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba8Unorm, usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, view_formats: &[], texture_binding_view_dimension: None });
         program.ui_mut().set_picture_texture(paper_surface, turbodot::Tex_Image_Straight_Srgb_4xU8_RGBA::new(&second));
         program.gpu_draw(&mut renderer, &gpu);
         frame(&mut program, 0.016);

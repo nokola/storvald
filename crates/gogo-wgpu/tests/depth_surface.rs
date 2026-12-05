@@ -108,9 +108,9 @@ fn draw_with_depth(device: &wgpu::Device, queue: &wgpu::Queue, draws: &[Draw], p
     let mut text: TextEngine = TextEngine::new(&[]);
     ui.prepare_pages(device, queue, &[(draws, page)], EPX, TARGET, &mut text, None);
     let size = wgpu::Extent3d { width: TARGET.0, height: TARGET.1, depth_or_array_layers: 1 };
-    let texture = device.create_texture(&wgpu::TextureDescriptor { label: Some("target"), size, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: FORMAT, usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC, view_formats: &[] });
+    let texture = device.create_texture(&wgpu::TextureDescriptor { label: Some("target"), size, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: FORMAT, usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC, view_formats: &[], texture_binding_view_dimension: None });
     let view = texture.create_view(&Default::default());
-    let depth = device.create_texture(&wgpu::TextureDescriptor { label: Some("depth"), size, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: DEPTH_FORMAT, usage: wgpu::TextureUsages::RENDER_ATTACHMENT, view_formats: &[] });
+    let depth = device.create_texture(&wgpu::TextureDescriptor { label: Some("depth"), size, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: DEPTH_FORMAT, usage: wgpu::TextureUsages::RENDER_ATTACHMENT, view_formats: &[], texture_binding_view_dimension: None });
     let depth_view = depth.create_view(&Default::default());
     let mut encoder = device.create_command_encoder(&Default::default());
     let mut places: Vec<SurfacePlace> = Vec::new();
@@ -301,7 +301,7 @@ fn places_without_depth(device: &wgpu::Device, queue: &wgpu::Queue, draws: &[Dra
     let mut ui: UiRenderer = UiRenderer::new(device, FORMAT, None);
     let mut text: TextEngine = TextEngine::new(&[]);
     ui.prepare_pages(device, queue, &[(draws, page)], EPX, TARGET, &mut text, None);
-    let texture = device.create_texture(&wgpu::TextureDescriptor { label: Some("target"), size: wgpu::Extent3d { width: TARGET.0, height: TARGET.1, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: FORMAT, usage: wgpu::TextureUsages::RENDER_ATTACHMENT, view_formats: &[] });
+    let texture = device.create_texture(&wgpu::TextureDescriptor { label: Some("target"), size: wgpu::Extent3d { width: TARGET.0, height: TARGET.1, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: FORMAT, usage: wgpu::TextureUsages::RENDER_ATTACHMENT, view_formats: &[], texture_binding_view_dimension: None });
     let view = texture.create_view(&Default::default());
     let mut encoder = device.create_command_encoder(&Default::default());
     let mut places: Vec<(Option<wgpu::TextureFormat>, bool)> = Vec::new();

@@ -1001,7 +1001,7 @@ impl<A: 'static, H: Hooks<A>> App<A, H> {
         // and the surface must store it as is, not encode it twice. With no
         // answer, Rgba8Unorm: every Android surface offers it (wgpu's GL
         // lists it first for any window; Android's Vulkan swapchains must).
-        let format: wgpu::TextureFormat = caps.as_ref().map_or(wgpu::TextureFormat::Rgba8Unorm, |c| c.formats.iter().copied().find(|f| !f.is_srgb()).unwrap_or(c.formats[0]));
+        let format: wgpu::TextureFormat = caps.as_ref().map_or(wgpu::TextureFormat::Rgba8Unorm, |c| c.formats.iter().copied().find(|f| !f.has_srgb_suffix()).unwrap_or(c.formats[0]));
         let alpha_mode: wgpu::CompositeAlphaMode = caps.as_ref().and_then(|c| c.alpha_modes.first().copied()).unwrap_or(wgpu::CompositeAlphaMode::Auto);
         // A `--shot` run copies the presented frame out (COPY_SRC).
         let usage = if opts.shot { wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC } else { wgpu::TextureUsages::RENDER_ATTACHMENT };

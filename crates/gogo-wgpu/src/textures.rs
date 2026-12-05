@@ -35,7 +35,7 @@ impl<'a> Tex_Image_Straight_Srgb_4xU8_RGBA<'a> {
     /// as written (`Rgba8Unorm`). An `*Srgb` format decodes them on the
     /// way and the picture shows too dark; a debug build stops on it.
     pub fn new(RGBA: &'a wgpu::Texture) -> Tex_Image_Straight_Srgb_4xU8_RGBA<'a> {
-        debug_assert!(!RGBA.format().is_srgb(), "a Tex_Image_Straight_Srgb_4xU8_RGBA's format must not decode sRGB: {:?}", RGBA.format());
+        debug_assert!(!RGBA.format().has_srgb_suffix(), "a Tex_Image_Straight_Srgb_4xU8_RGBA's format must not decode sRGB: {:?}", RGBA.format());
         Tex_Image_Straight_Srgb_4xU8_RGBA { RGBA }
     }
 

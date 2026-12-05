@@ -85,7 +85,7 @@ impl Page<AppState> for PaperPage {
         }
         let texels: Vec<u8> = (0..PAPER_SIDE_TEXELS).flat_map(|y| (0..PAPER_SIDE_TEXELS).flat_map(move |_| if y % LINE_EVERY_TEXELS == LINE_EVERY_TEXELS - 1 { LINE } else { PAPER })).collect();
         let size: wgpu::Extent3d = wgpu::Extent3d { width: PAPER_SIDE_TEXELS, height: PAPER_SIDE_TEXELS, depth_or_array_layers: 1 };
-        let paper: wgpu::Texture = gpu.device.create_texture(&wgpu::TextureDescriptor { label: Some("paper"), size, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba8Unorm, usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, view_formats: &[] });
+        let paper: wgpu::Texture = gpu.device.create_texture(&wgpu::TextureDescriptor { label: Some("paper"), size, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba8Unorm, usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, view_formats: &[], texture_binding_view_dimension: None });
         gpu.queue.write_texture(wgpu::TexelCopyTextureInfo { texture: &paper, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All }, &texels, wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(PAPER_SIDE_TEXELS * 4), rows_per_image: Some(PAPER_SIDE_TEXELS) }, size);
         host.ui.set_picture_texture(NAMES.paper, Tex_Image_Straight_Srgb_4xU8_RGBA::new(&paper));
         self.paper = Some(paper);
