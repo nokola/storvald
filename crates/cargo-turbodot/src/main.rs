@@ -189,7 +189,7 @@ fn main() -> ExitCode {
 fn run(options: &Options) -> Result<(), String> {
     let first_triple: &str = steps::triple_of(&options.abis[0])?;
     let metadata: serde_json::Value = steps::cargo_metadata(options.manifest_path.as_deref(), first_triple)?;
-    let app: App = App::from_metadata(&metadata, options.package.as_deref())?;
+    let app: App = App::from_metadata(&metadata, options.package.as_deref(), |package| steps::turbodot_features(options.manifest_path.as_deref(), package, first_triple, &options.cargo_args))?;
     let tool_version: &str = env!("CARGO_PKG_VERSION");
     if app.turbodot_version != tool_version {
         return Err(format!(

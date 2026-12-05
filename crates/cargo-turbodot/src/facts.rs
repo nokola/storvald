@@ -212,11 +212,18 @@ const RESERVED_VARIANT_NAMES: &[&str] = &["main", "test", "androidTest", "testFi
 impl App {
     /// Reads the app from what `cargo metadata` printed: `package` when
     /// given, else the one workspace package with
-    /// `[package.metadata.turbodot.android]`.
+    /// `[package.metadata.turbodot.android]`. `turbodot_features` answers
+    /// which of TurboDot's features the app's own build turns on, given the
+    /// package's name (`steps::turbodot_features`).
+    ///
+    /// Needs the app's own features because `cargo metadata` gives each
+    /// crate the features of the whole workspace: beside an app that builds
+    /// TurboDot's `ads`, an app without it would get the ads library, and
+    /// the ads SDK, in its APK.
     ///
     /// Returns the app, or a message naming the missing or wrong fact
     /// and its file.
-    pub fn from_metadata(metadata: &Value, package: Option<&str>) -> Result<App, String> {
+    pub fn from_metadata(metadata: &Value, package: Option<&str>, turbodot_features: impl FnOnce(&str) -> Result<Vec<String>, String>) -> Result<App, String> {
         let packages: &Vec<Value> = metadata["packages"].as_array().ok_or("cargo metadata printed no packages")?;
         let members: Vec<&str> = metadata["workspace_members"].as_array().map(|ids| ids.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
         let in_workspace: Vec<&Value> = packages.iter().filter(|p| p["id"].as_str().is_some_and(|id| members.contains(&id))).collect();
@@ -254,14 +261,9 @@ impl App {
         };
         let turbodot_dir: PathBuf = Path::new(turbodot["manifest_path"].as_str().unwrap_or_default()).parent().map(Path::to_path_buf).unwrap_or_default();
         let turbodot_version: String = turbodot["version"].as_str().unwrap_or_default().to_string();
-        let turbodot_features: Vec<&str> = metadata["resolve"]["nodes"]
-            .as_array()
-            .and_then(|nodes| nodes.iter().find(|node| node["id"] == turbodot["id"]))
-            .and_then(|node| node["features"].as_array())
-            .map(|features| features.iter().filter_map(Value::as_str).collect())
-            .unwrap_or_default();
-        let has_ads: bool = turbodot_features.contains(&"ads");
-        let has_billing: bool = turbodot_features.contains(&"billing");
+        let features: Vec<String> = turbodot_features(&name)?;
+        let has_ads: bool = features.iter().any(|f| f == "ads");
+        let has_billing: bool = features.iter().any(|f| f == "billing");
 
         let turbodot_table = Table::at(&chosen["metadata"]["turbodot"], "[package.metadata.turbodot]", &file)?
             .ok_or_else(|| format!("{file}: `{name}` has no [package.metadata.turbodot.android]"))?;
@@ -479,9 +481,9 @@ pub(crate) mod tests {
     use super::*;
     use serde_json::json;
 
-    /// What `cargo metadata` prints for an app `notes` with `facts`, which
-    /// builds TurboDot with `features`.
-    pub(crate) fn metadata(facts: Value, features: &[&str]) -> Value {
+    /// What `cargo metadata` prints for an app `notes` with `facts`, in a
+    /// workspace whose crates turn on TurboDot's `ads` between them.
+    pub(crate) fn metadata(facts: Value) -> Value {
         json!({
             "packages": [
                 {
@@ -503,8 +505,14 @@ pub(crate) mod tests {
             ],
             "workspace_members": ["path+file:///work/notes#0.5.0"],
             "target_directory": "/work/target",
-            "resolve": { "nodes": [ { "id": "path+file:///engine/crates/turbodot#0.5.0", "features": features } ] }
+            "resolve": { "nodes": [ { "id": "path+file:///engine/crates/turbodot#0.5.0", "features": ["ads", "default", "window"] } ] }
         })
+    }
+
+    /// The app `meta` describes, `package` or the one with facts, whose
+    /// own build turns on TurboDot's `features`.
+    pub(crate) fn read(meta: &Value, package: Option<&str>, features: &[&str]) -> Result<App, String> {
+        App::from_metadata(meta, package, |_| Ok(features.iter().map(|f| f.to_string()).collect()))
     }
 
     pub(crate) fn notes_facts() -> Value {
@@ -528,12 +536,12 @@ pub(crate) mod tests {
     }
 
     fn error_of(facts: Value, features: &[&str]) -> String {
-        App::from_metadata(&metadata(facts, features), None).unwrap_err()
+        read(&metadata(facts), None, features).unwrap_err()
     }
 
     #[test]
     fn an_app_reads_from_its_facts_and_from_cargo() {
-        let app: App = App::from_metadata(&metadata(notes_facts(), &["ads", "window"]), None).unwrap();
+        let app: App = read(&metadata(notes_facts()), None, &["ads", "window"]).unwrap();
         assert_eq!(app.package, "notes");
         assert_eq!(app.lib_name, "notes_app", "the library's file name has no dash");
         assert_eq!(app.version, Version { major: 1, minor: 2, patch: 3 });
@@ -609,14 +617,31 @@ pub(crate) mod tests {
 
     #[test]
     fn an_app_is_one_package_of_the_workspace() {
-        let mut meta: Value = metadata(notes_facts(), &["ads"]);
+        let mut meta: Value = metadata(notes_facts());
         meta["packages"][0]["metadata"] = Value::Null;
-        assert!(App::from_metadata(&meta, None).unwrap_err().contains("no package of the workspace"));
-        assert!(App::from_metadata(&metadata(notes_facts(), &["ads"]), Some("other")).unwrap_err().contains("no package `other`"));
+        assert!(read(&meta, None, &["ads"]).unwrap_err().contains("no package of the workspace"));
+        assert!(read(&metadata(notes_facts()), Some("other"), &["ads"]).unwrap_err().contains("no package `other`"));
 
-        let mut meta: Value = metadata(notes_facts(), &["ads"]);
+        let mut meta: Value = metadata(notes_facts());
         meta["packages"][0]["targets"] = json!([{ "name": "notes", "crate_types": ["bin"] }]);
-        assert!(App::from_metadata(&meta, None).unwrap_err().contains("cdylib"));
+        assert!(read(&meta, None, &["ads"]).unwrap_err().contains("cdylib"));
+    }
+
+    /// An app without ads, in a workspace where another crate turns on
+    /// TurboDot's `ads`, builds no ads part and needs no ad ids.
+    #[test]
+    fn the_parts_are_the_app_s_own_build_s_not_the_workspace_s() {
+        let mut facts: Value = notes_facts();
+        facts.as_object_mut().unwrap().remove("ads");
+        facts["variants"]["store"].as_object_mut().unwrap().remove("ads");
+        let mut asked: Vec<String> = Vec::new();
+        let app: App = App::from_metadata(&metadata(facts), None, |package| {
+            asked.push(package.to_string());
+            Ok(vec!["default".to_string(), "window".to_string()])
+        })
+        .unwrap();
+        assert!(!app.has_ads && !app.has_billing, "the workspace's `ads` is not the app's");
+        assert_eq!(asked, ["notes"], "asked once, for the app's package");
     }
 
     #[test]

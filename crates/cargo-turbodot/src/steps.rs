@@ -49,6 +49,61 @@ pub fn cargo_metadata(manifest_path: Option<&Path>, triple: &str) -> Result<serd
     serde_json::from_slice(&output.stdout).map_err(|e| format!("reading cargo metadata's answer: {e}"))
 }
 
+/// TurboDot's features in the app's own build for `triple`: the ones
+/// `cargo build -p <package>` turns on, with the feature flags among
+/// `cargo_args`.
+///
+/// Needed because `cargo metadata` gives each crate the features of the
+/// whole workspace; the parts an app's project carries must be the ones
+/// its Rust has.
+///
+/// Returns the features' names, or what cargo said when it could not
+/// tell.
+pub fn turbodot_features(manifest_path: Option<&Path>, package: &str, triple: &str, cargo_args: &[String]) -> Result<Vec<String>, String> {
+    let mut command: Command = cargo();
+    // TurboDot as the tree's root (`-i`), alone (`--depth 0`), printed as
+    // its features (`{f}`), for the app's own build: no build or dev
+    // dependencies (`-e normal`).
+    command.args(["tree", "-p", package, "--target", triple, "-e", "normal", "-i", "turbodot", "--depth", "0", "--prefix", "none", "-f", "{f}"]);
+    if let Some(path) = manifest_path {
+        command.arg("--manifest-path").arg(path);
+    }
+    command.args(feature_args(cargo_args));
+    let output = command.output().map_err(|e| format!("running cargo tree: {e}"))?;
+    if !output.status.success() {
+        return Err(format!("cargo tree could not say which TurboDot features `{package}` builds:\n{}", String::from_utf8_lossy(&output.stderr)));
+    }
+    let mut features: Vec<String> = Vec::new();
+    for feature in String::from_utf8_lossy(&output.stdout).lines().flat_map(|line| line.split(',')) {
+        let feature: &str = feature.trim();
+        if !feature.is_empty() && !features.iter().any(|f| f == feature) {
+            features.push(feature.to_string());
+        }
+    }
+    Ok(features)
+}
+
+/// The flags among `cargo_args` that choose features (`--features`, `-F`,
+/// `--no-default-features`, `--all-features`), with their values.
+fn feature_args(cargo_args: &[String]) -> Vec<String> {
+    let mut picked: Vec<String> = Vec::new();
+    let mut args = cargo_args.iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--no-default-features" | "--all-features" => picked.push(arg.clone()),
+            "--features" | "-F" => {
+                picked.push(arg.clone());
+                if let Some(value) = args.next() {
+                    picked.push(value.clone());
+                }
+            }
+            _ if arg.starts_with("--features=") || (arg.starts_with("-F") && arg.len() > 2) => picked.push(arg.clone()),
+            _ => {}
+        }
+    }
+    picked
+}
+
 /// The version of the NDK in `ANDROID_NDK_HOME` (its `source.properties`).
 pub fn ndk_version() -> Result<String, String> {
     let home: PathBuf = std::env::var_os("ANDROID_NDK_HOME").map(PathBuf::from).ok_or("ANDROID_NDK_HOME is not set: the NDK folder cargo-ndk builds with, e.g. <sdk>/ndk/30.0.14904198")?;
@@ -184,6 +239,12 @@ mod tests {
     fn a_variant_names_its_gradle_task() {
         assert_eq!(task_of("dev", false), "assembleDevRelease");
         assert_eq!(task_of("store", true), "bundleStoreRelease");
+    }
+
+    #[test]
+    fn the_feature_flags_go_to_cargo_tree() {
+        let args: Vec<String> = ["--profile", "release-dev", "--no-default-features", "--features", "turbodot/ads", "-F", "x", "--features=y", "-Fz", "--locked"].iter().map(|a| a.to_string()).collect();
+        assert_eq!(feature_args(&args), ["--no-default-features", "--features", "turbodot/ads", "-F", "x", "--features=y", "-Fz"]);
     }
 
     #[test]

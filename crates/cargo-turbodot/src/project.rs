@@ -455,7 +455,7 @@ fn data_extraction_rules(app: &App) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::facts::tests::{metadata, notes_facts};
+    use crate::facts::tests::{metadata, notes_facts, read};
     use serde_json::{Value, json};
 
     const SETTINGS: Settings = Settings { version_code: 10203, version_name: "1.2.3", ndk_version: "30.0.14904198", is_test_ads: false };
@@ -467,7 +467,7 @@ mod tests {
         for name in ["legacy", "back", "front", "mono"] {
             fs::write(dir.join(format!("icon/{name}.png")), name).unwrap();
         }
-        let mut meta: Value = metadata(Value::Null, features);
+        let mut meta: Value = metadata(Value::Null);
         meta["packages"][0]["manifest_path"] = json!(dir.join("Cargo.toml").display().to_string());
         meta["target_directory"] = json!(dir.join("target").display().to_string());
         if !features.contains(&"ads") {
@@ -475,7 +475,7 @@ mod tests {
             facts["variants"]["store"].as_object_mut().unwrap().remove("ads");
         }
         meta["packages"][0]["metadata"]["turbodot"]["android"] = facts;
-        App::from_metadata(&meta, None).unwrap()
+        read(&meta, None, features).unwrap()
     }
 
     fn file<'a>(files: &'a [File], path: &str) -> &'a str {
