@@ -2125,7 +2125,7 @@ fn control_flow_between_frames(on_android: bool, idle_wait: bool, retry_at: Opti
 
 /// Keeps wgpu's GL context current on this thread from a frame's acquire
 /// until the guard drops after present: wgpu-hal's `hold_current`, which
-/// only turbogpu (wgpu with TurboDot's GL changes) has.
+/// only turbodot-wgpu (wgpu with TurboDot's GL changes) has.
 ///
 /// Needed because wgpu's GL backend makes the context current and releases
 /// it around every call, EGL flushes at every release, and on the OnePlus

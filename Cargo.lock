@@ -274,7 +274,7 @@ dependencies = [
 
 [[package]]
 name = "cargo-turbodot"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "serde_json",
 ]
@@ -707,7 +707,7 @@ dependencies = [
 
 [[package]]
 name = "gogo-example-window"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "gogo-text",
  "gogo-ui",
@@ -719,7 +719,7 @@ dependencies = [
 
 [[package]]
 name = "gogo-text"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "cosmic-text",
  "fontdb",
@@ -728,11 +728,11 @@ dependencies = [
 
 [[package]]
 name = "gogo-ui"
-version = "0.5.0"
+version = "0.6.0"
 
 [[package]]
 name = "gogo-wgpu"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "bytemuck",
  "gogo-text",
@@ -2136,14 +2136,14 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "storvald"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "turbodot",
 ]
 
 [[package]]
 name = "storvald-perf"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "turbodot",
 ]
@@ -2356,7 +2356,7 @@ dependencies = [
 
 [[package]]
 name = "turbodot"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "android_logger",
  "arboard",
@@ -2377,21 +2377,21 @@ dependencies = [
 
 [[package]]
 name = "turbodot-example-ads"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "turbodot",
 ]
 
 [[package]]
 name = "turbodot-example-backdrop"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "turbodot",
 ]
 
 [[package]]
 name = "turbodot-example-notes"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "gogo-wgpu",
  "png",
@@ -2401,14 +2401,14 @@ dependencies = [
 
 [[package]]
 name = "turbodot-example-widgets"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "turbodot",
 ]
 
 [[package]]
 name = "turbodot-example-world"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "turbodot",
 ]

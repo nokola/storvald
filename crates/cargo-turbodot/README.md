@@ -5,7 +5,7 @@ Builds a TurboDot app for Android. You write a few facts about the app in its `C
 ## Install it at your TurboDot's version
 
 ```text
-cargo install cargo-turbodot --version 0.5.0
+cargo install cargo-turbodot --version 0.6.0
 cargo install cargo-ndk
 ```
 

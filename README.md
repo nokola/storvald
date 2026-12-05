@@ -10,8 +10,8 @@
 | **TurboDot** | App and game engine where AI can prove that its changes work. Headless, deterministic, high-performance, powered by 80s simplicity. Built for agents. |
 | **[Gogo UI](#gogo)** | Declarative UI with immediate-mode performance. Ready on crates.io: `gogo-ui`, `gogo-text` and `gogo-wgpu`, and shipping in production apps.|
 
-Gogo UI is published and in production use. TurboDot and Storvald are in development, and nothing of them is
-released yet.
+Gogo UI is published and in production use. TurboDot and Storvald are in development: their crates.io versions work,
+and their APIs change between versions.
 
 Storvald aims to be a capable AI-first creative environment for unslop games and apps.
 
