@@ -1,6 +1,9 @@
 package com.nokola.turbodot.ads
 
 import android.app.Activity
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
@@ -42,9 +45,44 @@ import com.nokola.turbodot.PlatformServices
 class Ads(private val services: PlatformServices) {
     companion object {
         private const val TAG = "TurboDotAds"
+
+        // The manifest's names of the app's ad ids (the library's manifest
+        // holds them). The app id's name is Google's: its consent form
+        // reads it too.
+        private const val APP_ID_KEY = "com.google.android.gms.ads.APPLICATION_ID"
+        private const val BANNER_UNIT_KEY = "com.nokola.turbodot.ads.BANNER_UNIT"
+        private const val FULL_SCREEN_UNIT_KEY = "com.nokola.turbodot.ads.FULL_SCREEN_UNIT"
     }
 
     private fun activity(): Activity = services.requireActivity()
+
+    /**
+     * The app's manifest entries, read once: each read is a call into
+     * Android's package manager, and a banner loads again at every new
+     * width.
+     */
+    private val manifestEntries: Bundle by lazy {
+        val activity = activity()
+        val packageManager = activity.packageManager
+        val info = if (Build.VERSION.SDK_INT >= 33) {
+            packageManager.getApplicationInfo(activity.packageName,
+                PackageManager.ApplicationInfoFlags.of(PackageManager.GET_META_DATA.toLong()))
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.getApplicationInfo(activity.packageName, PackageManager.GET_META_DATA)
+        }
+        info.metaData ?: Bundle.EMPTY
+    }
+
+    /**
+     * The ad id named `key` in the app's manifest, "" when it has none.
+     *
+     * Needed because the ids belong to a variant of the app (a store
+     * build's are its own), and one native library serves every variant:
+     * the manifest is the variant's. The app's build writes them there
+     * from its facts (cargo-turbodot, [package.metadata.turbodot.android.ads]).
+     */
+    private fun manifestId(key: String): String = manifestEntries.getString(key) ?: ""
 
     // ---- Consent (UMP) --------------------------------------------------------
 
@@ -121,8 +159,9 @@ class Ads(private val services: PlatformServices) {
     // ---- SDK ------------------------------------------------------------------
 
     /** Starts the ads SDK with the app's AdMob id. Answers `ads_sdk_initialized`. */
-    fun initializeSdk(appId: String, testDeviceIdsCsv: String, isMuted: Boolean) {
+    fun initializeSdk(testDeviceIdsCsv: String, isMuted: Boolean) {
         val activity = activity()
+        val appId = manifestId(APP_ID_KEY)
         Thread {
             MobileAds.initialize(activity, InitializationConfig.Builder(appId).build()) {
                 services.emitSignal("ads_sdk_initialized")
@@ -161,9 +200,18 @@ class Ads(private val services: PlatformServices) {
         return adSize.height.toFloat()
     }
 
-    /** Loads a banner `widthDp` wide. Answers `ads_banner_loaded` or `ads_banner_load_failed`. */
-    fun loadBanner(adUnitId: String, widthDp: Float) {
+    /**
+     * Loads a banner `widthDp` wide from the app's banner unit. Answers
+     * `ads_banner_loaded` or `ads_banner_load_failed`.
+     */
+    fun loadBanner(widthDp: Float) {
         val activity = activity()
+        val adUnitId = manifestId(BANNER_UNIT_KEY)
+        if (adUnitId.isEmpty()) {
+            Log.w(TAG, "no banner unit in the app's manifest ($BANNER_UNIT_KEY)")
+            services.emitSignal("ads_banner_load_failed", "no banner unit in the app's manifest ($BANNER_UNIT_KEY)")
+            return
+        }
         activity.runOnUiThread {
             destroyBannerOnUiThread() // an adaptive size is per request: a new width needs a new view
 
@@ -270,8 +318,17 @@ class Ads(private val services: PlatformServices) {
 
     @Volatile private var fullScreenAd: InterstitialAd? = null
 
-    /** Loads a full-screen ad. Answers `ads_full_screen_ad_loaded` or `ads_full_screen_ad_load_failed`. */
-    fun loadFullScreenAd(adUnitId: String) {
+    /**
+     * Loads a full-screen ad from the app's full-screen unit. Answers
+     * `ads_full_screen_ad_loaded` or `ads_full_screen_ad_load_failed`.
+     */
+    fun loadFullScreenAd() {
+        val adUnitId = manifestId(FULL_SCREEN_UNIT_KEY)
+        if (adUnitId.isEmpty()) {
+            Log.w(TAG, "no full-screen unit in the app's manifest ($FULL_SCREEN_UNIT_KEY)")
+            services.emitSignal("ads_full_screen_ad_load_failed", "no full-screen unit in the app's manifest ($FULL_SCREEN_UNIT_KEY)")
+            return
+        }
         InterstitialAd.load(
             AdRequest.Builder(adUnitId).build(),
             object : AdLoadCallback<InterstitialAd> {

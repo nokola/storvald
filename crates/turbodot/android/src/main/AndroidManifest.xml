@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- WARNING: No permission to write storage here, though the gallery
+         save needs it on Android 9 and older: a library names no target
+         Android, so the manifest merger would add READ_EXTERNAL_STORAGE
+         for every Android. The manifest cargo-turbodot writes asks for it. -->
+
+    <!-- TurboDot draws with Vulkan, or with GLES 3.0 where Vulkan is
+         missing or known bad: the store gives the app only to phones with
+         GLES 3.0 or later. -->
+    <uses-feature
+        android:glEsVersion="0x00030000"
+        android:required="true" />
+
     <application>
         <!-- Serves the camera's photo and share attachments to other apps.
              A subclass of androidx's FileProvider, so this entry never

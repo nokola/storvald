@@ -17,6 +17,11 @@ const PART: &str = "com.nokola.turbodot.ads.Ads";
 /// Needed by an app that shows ads: the SDK is Java, and its views lie over
 /// the app's window. Sizes and places are in dp, as the SDK counts.
 ///
+/// The ad ids (the AdMob app id, the banner's and the full-screen ad's
+/// units) come from the app's manifest, where its build writes them from
+/// its facts (cargo-turbodot, `[package.metadata.turbodot.android.ads]`):
+/// each variant of the app has its own.
+///
 /// Gotcha: when the app's Android project has no ads library, every call
 /// does nothing and answers nothing (logged once).
 pub struct Ads {
@@ -53,12 +58,12 @@ impl Ads {
         self.android.call_part_void(PART, jni_str!("showPrivacyOptionsForm"), &jni_sig!("()V"), &[]);
     }
 
-    /// Starts the SDK with the app's AdMob id `app_id`. Answers
+    /// Starts the SDK with the app's AdMob id. Answers
     /// `AdEvent::SdkInitialized`. `test_device_ids` get test ads;
     /// `is_muted` tells the SDK the app plays no sound.
-    pub fn initialize(&self, app_id: &str, test_device_ids: &[&str], is_muted: bool) {
+    pub fn initialize(&self, test_device_ids: &[&str], is_muted: bool) {
         let ids: String = test_device_ids.join(",");
-        self.android.call_part_void(PART, jni_str!("initializeSdk"), &jni_sig!("(Ljava/lang/String;Ljava/lang/String;Z)V"), &[JavaArg::Str(app_id), JavaArg::Str(&ids), JavaArg::Bool(is_muted)]);
+        self.android.call_part_void(PART, jni_str!("initializeSdk"), &jni_sig!("(Ljava/lang/String;Z)V"), &[JavaArg::Str(&ids), JavaArg::Bool(is_muted)]);
     }
 
     /// Height in dp of an anchored banner `width_dp` wide, in the screen's
@@ -67,11 +72,11 @@ impl Ads {
         self.android.call_part_float(PART, jni_str!("bannerHeightDp"), &jni_sig!("(F)F"), &[JavaArg::Float(width_dp)]).unwrap_or(0.0)
     }
 
-    /// Loads a banner `width_dp` wide from the ad unit `ad_unit_id`, in
-    /// place of the one before. Answers `AdEvent::BannerLoaded` or
+    /// Loads a banner `width_dp` wide from the app's banner unit, in place
+    /// of the one before. Answers `AdEvent::BannerLoaded` or
     /// `AdEvent::BannerLoadFailed`.
-    pub fn load_banner(&self, ad_unit_id: &str, width_dp: f32) {
-        self.android.call_part_void(PART, jni_str!("loadBanner"), &jni_sig!("(Ljava/lang/String;F)V"), &[JavaArg::Str(ad_unit_id), JavaArg::Float(width_dp)]);
+    pub fn load_banner(&self, width_dp: f32) {
+        self.android.call_part_void(PART, jni_str!("loadBanner"), &jni_sig!("(F)V"), &[JavaArg::Float(width_dp)]);
     }
 
     /// Draws the banner in software (`is_software`), for a GPU driver
@@ -102,10 +107,10 @@ impl Ads {
         self.android.call_part_void(PART, jni_str!("destroyBanner"), &jni_sig!("()V"), &[]);
     }
 
-    /// Loads a full-screen ad from the ad unit `ad_unit_id`. Answers
+    /// Loads a full-screen ad from the app's full-screen unit. Answers
     /// `AdEvent::FullScreenAdLoaded` or `AdEvent::FullScreenAdLoadFailed`.
-    pub fn load_full_screen_ad(&self, ad_unit_id: &str) {
-        self.android.call_part_void(PART, jni_str!("loadFullScreenAd"), &jni_sig!("(Ljava/lang/String;)V"), &[JavaArg::Str(ad_unit_id)]);
+    pub fn load_full_screen_ad(&self) {
+        self.android.call_part_void(PART, jni_str!("loadFullScreenAd"), &jni_sig!("()V"), &[]);
     }
 
     /// True while a loaded full-screen ad waits to show.

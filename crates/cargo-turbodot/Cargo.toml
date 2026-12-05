@@ -1,0 +1,12 @@
+[package]
+name = "cargo-turbodot"
+description = "Builds a TurboDot app for Android: makes its Android project from the facts in its Cargo.toml, builds its Rust with cargo-ndk, then runs Gradle."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# Reads what `cargo metadata` prints: the app's facts, its library's name,
+# the TurboDot crate it builds and that crate's features.
+[dependencies]
+serde_json = "1.0.154"

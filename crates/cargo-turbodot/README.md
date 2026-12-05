@@ -1,0 +1,99 @@
+# cargo-turbodot
+
+Builds a TurboDot app for Android. You write a few facts about the app in its `Cargo.toml`: its launcher activity's name, its icon, its ids. The tool writes the Android project from them, builds the Rust with cargo-ndk, then runs Gradle. The app's repository holds no Android project and no Java.
+
+## Install it at your TurboDot's version
+
+```text
+cargo install cargo-turbodot --version 0.5.0
+cargo install cargo-ndk
+```
+
+Install the version of TurboDot your app builds. The tool refuses any other: the project it writes must fit the Java and Rust of that TurboDot. It also needs `ANDROID_HOME` (the Android SDK), `ANDROID_NDK_HOME` (an NDK) and a JDK for Gradle.
+
+## Build a first APK
+
+Put the facts in the `Cargo.toml` of the crate that builds the app's native library (the `cdylib`):
+
+```toml
+[lib]
+crate-type = ["cdylib"]
+
+[package.metadata.turbodot.android]
+activity = "com.example.notes.MainActivity"
+
+[package.metadata.turbodot.android.icon]
+legacy = "icon/ic_launcher.png"
+background = "icon/ic_launcher_background.png"
+foreground = "icon/ic_launcher_foreground.png"
+
+[package.metadata.turbodot.android.variants.dev]
+id = "com.example.notes.dev"
+name = "Notes dev"
+signing = "debug"
+```
+
+Then build:
+
+```text
+cargo turbodot android apk --variant dev
+```
+
+That makes `target/turbodot/notes/out/dev.apk`, ready for `adb install`. The tool writes the `MainActivity` class itself.
+
+A fact the tool doesn't know stops it, so a misspelled fact never builds an app without it:
+
+```text
+cargo-turbodot: error: .../notes/Cargo.toml: [package.metadata.turbodot.android] has no fact `actvity`; its facts are: activity, category, orientation, ...
+```
+
+## The commands
+
+- `cargo turbodot android apk --variant <name>...` builds an APK per variant: `out/<variant>.apk`.
+- `cargo turbodot android bundle --variant <name>...` builds an app bundle per variant, for the store: `out/<variant>.aab`.
+- `cargo turbodot android project` writes the Android project only, to look at.
+
+Their options:
+
+- `-t <abi>`: `arm64-v8a` (the default), `armeabi-v7a`, `x86_64`, `x86`; repeat it for more.
+- `-p <package>`: the app's crate, when the workspace has more than one with facts.
+- `--version-code <n>` and `--version-name <text>`: the store's numbers. The code is `major*10000 + minor*100 + patch` of the crate's version unless given.
+- `--test-ads`: Google's test ad units in place of the app's.
+- Everything after `--` goes to `cargo build`, e.g. `-- --release --no-default-features`.
+
+## Every fact
+
+In `[package.metadata.turbodot.android]`:
+
+- `activity` (needed): the launcher activity's class with its package. Android ties the home-screen icon to this name, so keep it once the app ships.
+- `category`: one of Android's app categories (`accessibility`, `audio`, `game`, `image`, `maps`, `news`, `productivity`, `social`, `video`). Android's settings group the app's storage and battery under it.
+- `orientation`: Android's `screenOrientation`. The default, `fullUser`, turns with the phone only while the user's auto-rotate is on.
+- `window_background`: the window's color before the first frame, `"#RRGGBB"` or `"#AARRGGBB"`. Black by default.
+- `optional_features`: hardware the app can do without, so the store still offers it where that hardware is missing, e.g. `"android.hardware.touchscreen"`.
+- `permissions`: the app's own permissions, e.g. `"android.permission.CAMERA"`.
+- `share_in`: the file types other apps can share, open or edit in the app, e.g. `"image/png"`.
+- `backup_files`: the files in the app's folder that Android's backup keeps, e.g. `"settings.json"`. With none, the app has no backup.
+
+The table `icon`: `legacy` (Android 7 and older), `background` and `foreground` (the adaptive icon), and `monochrome` if the app has one. Each is a PNG path from the crate's folder.
+
+The table `ads`, needed exactly when the app turns TurboDot's feature `ads` on: `app_id`, `banner` and `full_screen`, the ids the ad service gave the app.
+
+A table per variant under `variants`, e.g. `variants.dev`:
+
+- `id` (needed): the application id, e.g. `"com.example.notes"`.
+- `name` (needed): the name under the icon.
+- `signing` (needed): `"debug"`, or a store key held in environment variables:
+  `{ keystore_env = "NOTES_KEYSTORE", password_env = "NOTES_PASSWORD", alias_env = "NOTES_KEY_ALIAS" }`. The key's password is the keystore's unless `key_password_env` names another.
+- `ads`: the variant's own ad ids, when they differ from the app's.
+
+## What every app gets without a fact
+
+- TurboDot's Android library, and the ads and billing libraries when the app turns those TurboDot features on. An app without `ads` ships no ads SDK.
+- The back key reaching the app as a key, one activity that keeps running across rotations and size changes, and the keyboard shrinking the window.
+- The permission to save to the gallery on Android 9 and older, and the store's GLES 3.0 floor.
+- A GNU build id in every native library, and the native symbols inside an app bundle, so the store can read a crash's stack.
+- R8 shrinking of the Java.
+
+## Where the project goes
+
+The tool writes the project under `target/turbodot/<crate>/` at every run, and writes only the files whose bytes changed, so Gradle still skips what it built before. Don't edit it: a change goes in the facts.

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Ads come over the network. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <application>
+        <!-- The app's ad ids, which each variant of the app gives as its
+             build's placeholders (cargo-turbodot writes them from the
+             app's facts, [package.metadata.turbodot.android.ads]); a build
+             without them stops at the manifest merge. Ads.kt reads the
+             units; Google's SDK and its consent form read the app id. -->
+        <meta-data
+            android:name="com.google.android.gms.ads.APPLICATION_ID"
+            android:value="${turbodotAdsAppId}" />
+        <meta-data
+            android:name="com.nokola.turbodot.ads.BANNER_UNIT"
+            android:value="${turbodotAdsBannerUnit}" />
+        <meta-data
+            android:name="com.nokola.turbodot.ads.FULL_SCREEN_UNIT"
+            android:value="${turbodotAdsFullScreenUnit}" />
+    </application>
+</manifest>
