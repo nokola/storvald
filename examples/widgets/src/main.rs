@@ -40,14 +40,14 @@ mod custom_stepper_with_int32;
 turbodot::built_pages!();
 
 use counter_page::CounterPage;
-use turbodot::{Program, WindowOptions};
+use turbodot::{Program, StartOptions};
 
 /// Opens a window on the counter page, stays until it is closed.
 ///
 /// Returns why the page or the window could not show.
 fn main() -> Result<(), String> {
     let program: Program<()> = Program::new(&ui::BUILT, (), CounterPage::new())?;
-    turbodot::start(WindowOptions { title: "Widgets", width: 480.0, height: 640.0 }, program)
+    turbodot::start(StartOptions::window("Widgets", 480.0, 640.0), program)
 }
 
 #[cfg(test)]

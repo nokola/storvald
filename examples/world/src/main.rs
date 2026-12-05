@@ -17,7 +17,7 @@ mod world_page;
 
 turbodot::built_pages!();
 
-use turbodot::{Program, WindowOptions};
+use turbodot::{Program, StartOptions};
 use world_page::WorldPage;
 
 /// Cube's tip toward the camera when the program starts.
@@ -52,7 +52,7 @@ impl Default for AppState {
 /// Returns why page or window could not show.
 fn main() -> Result<(), String> {
     let program: Program<AppState> = Program::following_page_files(&ui::BUILT, AppState::default(), WorldPage::default())?;
-    turbodot::start(WindowOptions { title: "World", width: 960.0, height: 640.0 }, program)
+    turbodot::start(StartOptions::window("World", 960.0, 640.0), program)
 }
 
 #[cfg(test)]

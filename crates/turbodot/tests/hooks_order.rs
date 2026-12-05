@@ -1,0 +1,167 @@
+//! The loop calls an app's hooks at their moments in a frame
+//! (`turbodot::hooks::Hooks`): `started` once, when the program is made;
+//! each touch sample to the hooks before the pages get it, then the
+//! finger to the program and the program's input answered; then the OS's
+//! events; then the loop's sleep gates. No window and no GPU: the frame
+//! takes its input and draws nothing.
+//!
+//! Needed because the hooks are an app's only door to the loop: a hook
+//! called later in the frame than its moment would answer a page's ask
+//! before the input that made it, or a fixture would see a sample after
+//! the page acted on it.
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use turbodot::android::{PlatformEvent, PlatformTouch};
+use turbodot::device::Device;
+use turbodot::gogo::{Phase, Tool};
+use turbodot::hooks::{Cx, GpuStartCx, GpuStartHooks, Hooks};
+use turbodot::start_options::StartOptions;
+use turbodot::{App, FileOnlyPage, Program};
+
+/// The loop's own test page (`tests/loop_page/`), built and checked in.
+#[allow(dead_code, unused_imports, clippy::all)]
+mod ui {
+    include!("loop_page/built.rs");
+}
+
+/// A program that shows the loop's test page, with no app state.
+fn test_program() -> Program<()> {
+    Program::new(&ui::BUILT, (), FileOnlyPage::new(&ui::loop_test_page::PAGE)).expect("the test page can be shown")
+}
+
+/// A phone with a touch log: the loop takes the samples a test sets at a
+/// frame's start, as it takes an Android phone's.
+#[derive(Default)]
+struct Phone {
+    touch_samples: Mutex<Vec<PlatformTouch>>,
+}
+
+impl Device for Phone {
+    fn name(&self) -> &'static str {
+        "test phone"
+    }
+
+    fn data_dir(&self) -> PathBuf {
+        std::env::temp_dir()
+    }
+
+    fn select_image(&self) {}
+
+    fn capture_camera(&self) {}
+
+    fn save_image_to_gallery(&self, _file_name: &str, _mime_type: &str, _album: &str, _bytes: &[u8]) {}
+
+    fn save_image_to_chosen_place(&self, _file_name: &str, _mime_type: &str, _bytes: &[u8]) {}
+
+    fn has_touch_log(&self) -> bool {
+        true
+    }
+
+    fn take_touch_samples(&self, into: &mut Vec<PlatformTouch>) {
+        into.append(&mut self.touch_samples.lock().unwrap());
+    }
+}
+
+/// A GPU start that builds nothing: this test starts no GPU.
+struct NoGpuParts;
+
+impl GpuStartHooks for NoGpuParts {
+    type Parts = ();
+
+    fn build_parts(&mut self, _gpu: &GpuStartCx<'_>) {}
+}
+
+/// Hooks that write down each call, in order, into a list the test
+/// keeps (the loop owns the hooks).
+struct Recording(Arc<Mutex<Vec<String>>>);
+
+impl Recording {
+    fn note(&self, call: String) {
+        self.0.lock().unwrap().push(call);
+    }
+}
+
+impl Hooks<()> for Recording {
+    type GpuStart = NoGpuParts;
+
+    fn gpu_start(&mut self) -> NoGpuParts {
+        self.note("gpu_start".to_string());
+        NoGpuParts
+    }
+
+    fn started(&mut self, _cx: &mut Cx<'_, ()>) {
+        self.note("started".to_string());
+    }
+
+    fn platform_events(&mut self, _cx: &mut Cx<'_, ()>, events: &[PlatformEvent]) {
+        self.note(format!("platform_events {}", events.len()));
+    }
+
+    fn touch_sample(&mut self, sample: &PlatformTouch) {
+        self.note(format!("touch_sample {:?}", sample.phase));
+    }
+
+    fn finger_to_program(&mut self, _cx: &mut Cx<'_, ()>, phase: Phase, _finger: u64) {
+        self.note(format!("finger_to_program {phase:?}"));
+    }
+
+    fn after_program_input(&mut self, _cx: &mut Cx<'_, ()>) {
+        self.note("after_program_input".to_string());
+    }
+
+    fn needs_frames(&self, _program: &Program<()>) -> bool {
+        self.note("needs_frames".to_string());
+        false
+    }
+
+    fn may_wait(&self, _program: &Program<()>, _now_secs: f64, _keyboard_shown: bool) -> bool {
+        self.note("may_wait".to_string());
+        false
+    }
+}
+
+#[test]
+fn a_frame_calls_the_hooks_at_their_moments() {
+    let phone: Arc<Phone> = Arc::new(Phone::default());
+    let calls: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    // No earlier run to hear: the loop would not ask `may_wait` before
+    // its second frame (the test below), and this test draws none.
+    let options: StartOptions = StartOptions { hears_earlier_runs: false, ..StartOptions::default() };
+    let mut app: App<(), Recording> = App::new(phone.clone(), options, test_program(), Recording(calls.clone()));
+    assert_eq!(*calls.lock().unwrap(), ["started"], "made: the program is there, nothing else ran");
+
+    let sample = |phase: Phase, time_secs: f64| PlatformTouch { phase, finger: 0, x_px: 100.0, y_px: 300.0, time_secs, pressure: 0.5, tool: Tool::Finger };
+    *phone.touch_samples.lock().unwrap() = vec![sample(Phase::Down, 9.000), sample(Phase::Up, 9.004)];
+    calls.lock().unwrap().clear();
+    app.debug_redraw();
+    // Off Android the loop never parks, so `park` is not called; with no
+    // GPU, neither are the frame's own hooks.
+    let expected: [&str; 9] = [
+        "touch_sample Down",
+        "finger_to_program Down",
+        "after_program_input",
+        "touch_sample Up",
+        "finger_to_program Up",
+        "after_program_input",
+        "platform_events 0",
+        "needs_frames",
+        "may_wait",
+    ];
+    assert_eq!(*calls.lock().unwrap(), expected);
+}
+
+/// The loop does not ask to wait before its second frame while it hears
+/// earlier runs: an answer an earlier run left (a save that ended after
+/// Android closed the app) and a shared photo are handed then.
+///
+/// Needed because a loop that waits first would hand them only at the
+/// user's next touch.
+#[test]
+fn the_loop_waits_only_after_it_handed_an_earlier_runs_answers() {
+    let calls: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let mut app: App<(), Recording> = App::new(Arc::new(Phone::default()), StartOptions::default(), test_program(), Recording(calls.clone()));
+    app.debug_redraw();
+    assert!(!calls.lock().unwrap().iter().any(|call| call == "may_wait"), "no frame drawn yet: the loop must not wait");
+}

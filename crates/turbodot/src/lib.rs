@@ -14,7 +14,7 @@
 //! turbodot::built_pages!();               // the module `ui`
 //! fn main() -> Result<(), String> {
 //!     let program: Program<AppState> = Program::following_page_files(&ui::BUILT, AppState::default(), HomePage)?;
-//!     turbodot::start(WindowOptions { title: "Notes", width: 960.0, height: 640.0 }, program)
+//!     turbodot::start(StartOptions::window("Notes", 960.0, 640.0), program)
 //! }
 //!
 //! // home_page.rs; its picture is ui/home_page.gogo
@@ -67,7 +67,12 @@
 //! - [`Program`] runs the pages with no window and no GPU: a touch goes in
 //!   as numbers, and what the pages show is read back. A test and an AI
 //!   agent drive a program exactly as a user would.
-//! - [`start()`] shows a `Program` in a window. Esc is the back request.
+//! - [`start()`] shows a `Program` in a window on a PC. Esc and a mouse's
+//!   back button are the back request. [`App`] is that same loop with an
+//!   app's own work beside its pages ([`hooks::Hooks`]) and the device it
+//!   runs on ([`device::Device`]), on a PC and on Android.
+//!   [`start_options::StartOptions`] is what a start asks: the window's
+//!   title and size, the GPU's backends, a frame saved to a PNG.
 //! - [`Gpu`] is a device with no window. [`Gpu::draw_program`] draws a
 //!   program's pages to a [`Picture`] with the renderer a window uses, to
 //!   check pixels or to save a PNG and look at it.
@@ -103,7 +108,8 @@
 //!   [`panic`] holds the one sanctioned catch and the panic hook;
 //!   [`script_fonts`] the font a language's script needs.
 //!
-//! Cargo features: `window` (the default) adds `start`; `gpu` adds `Gpu`;
+//! Cargo features: `window` (the default) adds `start` and `App`; `gpu`
+//! adds `Gpu`;
 //! `ui` is `Program` and the pages alone, with no window and no GPU crate.
 //! `ads` gives an `AdBanner` box of a page the banner of the app's ad
 //! service (`AdService`), and on Android the ads part (`android::Ads`);
@@ -112,6 +118,13 @@
 //! A build script takes `turbodot` with `default-features = false`, which
 //! builds gogo's language and nothing else. With `hot-reload`, the pages
 //! of a debug build follow their `.gogo` files while the program runs.
+
+// This crate under its own name, as a client names it.
+//
+// Needed for built pages included inside this crate (the loop's test page,
+// `tests/loop_page/`): their code names `turbodot::Built` and
+// `turbodot::gogo`.
+extern crate self as turbodot;
 
 #[cfg(feature = "ads")]
 mod ads;
@@ -122,12 +135,22 @@ mod billing;
 pub mod build;
 #[cfg(feature = "gpu")]
 pub mod build_threads;
+#[cfg(feature = "window")]
+pub mod device;
+#[cfg(feature = "window")]
+mod device_asks;
+#[cfg(feature = "window")]
+pub mod four_finger;
 #[cfg(feature = "gpu")]
 mod gpu;
 #[cfg(feature = "gpu")]
 pub mod gpu_start;
 #[cfg(feature = "gpu")]
 pub mod gpu_wait;
+#[cfg(feature = "window")]
+pub mod hooks;
+#[cfg(feature = "window")]
+pub mod orientation;
 #[cfg(feature = "ui")]
 mod page;
 #[cfg(feature = "ui")]
@@ -138,6 +161,8 @@ pub mod pages;
 pub mod panic;
 #[cfg(feature = "ui")]
 pub mod pictures;
+#[cfg(all(feature = "window", not(target_os = "android")))]
+mod plain_start;
 #[cfg(feature = "ui")]
 mod platform;
 #[cfg(feature = "ui")]
@@ -145,11 +170,13 @@ mod program;
 #[cfg(feature = "ui")]
 mod restore;
 #[cfg(feature = "window")]
+pub mod screen;
+#[cfg(feature = "window")]
 pub mod script_fonts;
 #[cfg(feature = "window")]
 mod start;
 #[cfg(feature = "window")]
-mod window;
+pub mod start_options;
 
 /// gogo, the UI language pages are written in, under TurboDot's own name:
 /// client has one dependency line and names no gogo crate.
@@ -190,10 +217,12 @@ pub use platform::{mime_type_of, PickedImage, Platform, PlatformAsk, SaveFailure
 pub use program::{Built, EditBarPage, Program};
 #[cfg(feature = "ui")]
 pub use restore::{Restorable, SavedPages};
+#[cfg(all(feature = "window", not(target_os = "android")))]
+pub use plain_start::{start, NoHooks};
 #[cfg(feature = "window")]
-pub use start::start;
+pub use start::App;
 #[cfg(feature = "window")]
-pub use window::WindowOptions;
+pub use start_options::StartOptions;
 
 /// What a file with a page needs: `use turbodot::prelude::*;`.
 #[cfg(feature = "ui")]

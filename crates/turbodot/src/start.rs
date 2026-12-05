@@ -1,185 +1,2419 @@
-//! A `Program` in a window.
+//! The loop (`App`): the window, the GPU, the input, the screen's
+//! metrics and the pages.
+//!
+//! Start: the app theme's `windowBackground` stays up while the GPU
+//! starts on a thread. One renderer, no CPU canvas.
+//!
+//! The loop reaches the OS only through a device (`device::Device`), and
+//! the app's own work beside its program only through hooks
+//! (`hooks::Hooks`). Idle: on a PC the loop WAITS for an OS event while
+//! the hooks say nothing on screen can change; Android parks in the
+//! device's wait instead (`Device::wait_for_user_activity`).
 
+use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use gogo_ui::{Buttons, Key, Mods};
+use gogo_ui::page::{NO_STR, PropKey, Value};
+use gogo_ui::ImageKey;
+use gogo_ui::{Buttons, Draw, Event, EventKind, MOUSE_ID, Mods, Page, Phase, PxPoint, Rect, Tool, Touch};
+use gogo_text::TextPx;
+use gogo_wgpu::UiRenderer;
 use winit::application::ApplicationHandler;
-use winit::dpi::LogicalSize;
-use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent};
-use winit::event_loop::{ActiveEventLoop, EventLoop};
-use winit::keyboard::{Key as WinitKey, NamedKey};
+use winit::dpi::{LogicalSize, PhysicalSize};
+use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, StartCause, TouchPhase, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{CursorGrabMode, Window, WindowId};
 
-use crate::program::Program;
-use crate::window::{Gfx, TOUCHPAD_PIXELS_PER_NOTCH, WindowOptions, key_from_winit};
+// The pages' platform bundle (insets, screen, locale).
+use crate::pages::PagePlatform;
+use crate::pages::{PageUi, PageId, PageStack, UiAssets};
+use crate::{EditBarPage, Program};
+use crate::alloc_count;
+use crate::android::{self, InsetsReading, PlatformEvent, PlatformTouch};
+use crate::device::Device;
+use crate::device_asks::DeviceAsks;
+use crate::four_finger;
+use crate::gpu_start::{self, GpuDriver};
+use crate::hooks::{Cx, CxGpu, CxParts, FrameFacts, FrameNumbers, FramePart, GpuStartCx, GpuStartHooks, Hooks};
+use crate::orientation::{SetOrientation, SizePx};
+use crate::panic::{self, catch_panic};
+use crate::screen::{EdgesEpx, Screen, ScreenReadings, ScreenService, SizeEpx};
+use crate::script_fonts;
+use crate::start_options::{Shot, StartOptions};
 
-/// Window's side of a running program.
-struct ProgramWindow<'a, A> {
-    options: WindowOptions<'a>,
-    program: Program<A>,
-    gfx: Option<Gfx>,
-    /// The mouse, in device pixels.
-    cursor: (f32, f32),
-    mods: Mods,
-    started: Instant,
-    last_frame: Instant,
-    /// Why window could not start, for `start` to return.
-    failed: Option<String>,
-    /// True while window holds the cursor for a Surface that has the
-    /// mouse (`Program::is_mouse_captured`).
-    is_cursor_held: bool,
+/// How many device pixels of a touchpad's scroll count as one notch of a
+/// mouse wheel, at one device pixel per epx.
+///
+/// Needed because a touchpad reports its scroll in pixels and a wheel in
+/// notches, and a page reads notches: a two-finger scroll the length of a
+/// wheel's notch moves it as far as that notch.
+const TOUCHPAD_PIXELS_PER_NOTCH: f32 = 48.0;
+
+/// The notches of one turn of the wheel: a wheel's lines as they are, a
+/// touchpad's pixels at `epx` device pixels per epx divided into notches.
+/// Above 0: away from the user.
+fn wheel_notches(delta: MouseScrollDelta, epx: f32) -> f32 {
+    match delta {
+        MouseScrollDelta::LineDelta(_, lines) => lines,
+        MouseScrollDelta::PixelDelta(by) => by.y as f32 / (TOUCHPAD_PIXELS_PER_NOTCH * epx),
+    }
 }
 
-impl<A: 'static> ProgramWindow<'_, A> {
-    fn redraw(&self) {
-        if let Some(gfx) = &self.gfx {
-            gfx.window.request_redraw();
+/// When the next try at a window the app cannot draw to is due: no
+/// surface yet, a refused configure, a failed acquire.
+///
+/// Needed because nothing else paces those frames: no present waits for
+/// the screen and the idle park needs a drawable surface, so the loop
+/// spun a CPU core; and five failed acquires in a row dropped the GPU for
+/// the rest of the session, the picture frozen. Tries start `FIRST`
+/// apart and double up to `MAX`; the loop
+/// sleeps in between (`control_flow_between_frames`), and a drawn frame
+/// starts the count over. Nothing ever gives up while the app is in front.
+struct DrawRetry {
+    delay: Duration,
+    at: Option<Instant>,
+}
+
+impl DrawRetry {
+    const FIRST: Duration = Duration::from_millis(50);
+    const MAX: Duration = Duration::from_secs(2);
+
+    fn new() -> DrawRetry {
+        DrawRetry { delay: DrawRetry::FIRST, at: None }
+    }
+
+    /// Schedules the next try one delay from `now`, and doubles the delay
+    /// for the one after.
+    fn back_off(&mut self, now: Instant) {
+        self.at = Some(now + self.delay);
+        self.delay = (self.delay * 2).min(DrawRetry::MAX);
+    }
+
+    /// A frame drew, or the window went away: no try pending, and the next
+    /// failure starts from `FIRST` again.
+    fn reset(&mut self) {
+        *self = DrawRetry::new();
+    }
+
+    fn is_waiting(&self, now: Instant) -> bool {
+        self.at.is_some_and(|at| now < at)
+    }
+}
+
+/// What the GPU thread hands back.
+struct GfxCore {
+    instance: wgpu::Instance,
+    /// Kept to read a new surface's formats at adopt and resume.
+    adapter: wgpu::Adapter,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    /// The window's surface; None until the main thread makes one, and
+    /// while the app is in the background.
+    ///
+    /// None when the GPU thread started without one (the switch to GL:
+    /// that thread never touches the window), when the window it was made
+    /// for is gone, and from `suspended` to `resumed`: dropped there so its
+    /// swapchain's full-screen buffers go with the window. Made and
+    /// configured on the main thread only
+    /// (`Gfx::attach_surface`): a GL surface keeps the bare Android window,
+    /// and a GPU thread that configured it after Android had freed that
+    /// window crashed inside libEGL.
+    surface: Option<wgpu::Surface<'static>>,
+    config: wgpu::SurfaceConfiguration,
+    ui_renderer: UiRenderer,
+    /// The instance, adapter, device and queue above as the one value
+    /// `Program::gpu_draw_beside` takes. wgpu's handles are counted
+    /// references: this shares the device, it makes no second one.
+    program_gpu: crate::Gpu,
+    /// Which backend the adapter is on — GL on a phone with no Vulkan, or
+    /// on a Vulkan driver the known-bad list names; an app's settings page
+    /// can show it.
+    backend: wgpu::Backend,
+}
+
+struct Gfx {
+    core: GfxCore,
+    /// The surface's last `configure_surface` was refused (or never ran):
+    /// the next frame configures again before it acquires, and draws
+    /// nothing until one takes.
+    needs_configure: bool,
+    /// When a frame that could not draw is tried again.
+    retry: DrawRetry,
+    /// The depth buffer of a program whose pages ask for one
+    /// (`Program::depth_format`), and the surface size it was made for;
+    /// None for every other program, and while the app is in the
+    /// background.
+    depth: Option<(wgpu::TextureView, (u32, u32))>,
+}
+
+/// Configures `surface` for `config` and says whether that took, instead
+/// of letting wgpu report the refusal to the uncaptured-error log.
+///
+/// Needed because a refused `configure` is not the end of it: wgpu arms a
+/// surface's error reporting only when `configure` succeeds, so the next
+/// acquire on a never-configured surface panics ("Surface is not
+/// configured for presentation") and closes the app. A refused reconfigure
+/// (rotate, fold) left the old size on screen while the pages laid out for
+/// the new one. The phone refuses when the window is already gone or in
+/// use, when it is out of memory, or when the GPU wait inside `configure`
+/// gives up (about 2.1 s on GL).
+///
+/// The error scopes are this thread's; the GPU start thread and the main
+/// thread may both call it.
+pub(crate) fn configure_surface(device: &wgpu::Device, surface: &wgpu::Surface<'static>, config: &wgpu::SurfaceConfiguration) -> bool {
+    let scopes = [wgpu::ErrorFilter::Validation, wgpu::ErrorFilter::OutOfMemory, wgpu::ErrorFilter::Internal].map(|filter| device.push_error_scope(filter));
+    surface.configure(device, config);
+    let mut took: bool = true;
+    // Innermost first: scopes pop in the reverse of their push order.
+    for scope in scopes.into_iter().rev() {
+        if let Some(e) = pollster::block_on(scope.pop()) {
+            log::warn!("TURBODOT_SURFACE configure {}x{} refused: {e}", config.width, config.height);
+            took = false;
+        }
+    }
+    took
+}
+
+impl Gfx {
+    fn new(core: GfxCore) -> Gfx {
+        Gfx { core, needs_configure: true, retry: DrawRetry::new(), depth: None }
+    }
+
+    /// Makes the depth buffer for this frame's pass when the program's
+    /// pages ask for one and the surface has no buffer of its size yet.
+    ///
+    /// Needed at every road to a new size (the GPU's adopt, a resize, a
+    /// resume) and made here, at the frame, so each road is one: a
+    /// `depth=true` Surface draws against a buffer of the pass's size.
+    fn ready_depth(&mut self) {
+        let Some(format) = self.core.ui_renderer.depth_format() else { return };
+        let size: (u32, u32) = (self.core.config.width, self.core.config.height);
+        if self.depth.as_ref().is_some_and(|(_, made_for)| *made_for == size) {
+            return;
+        }
+        self.depth = Some((crate::depth_buffer(&self.core.device, format, size.0, size.1), size));
+    }
+
+    /// Whether the next frame can draw without trying anything first: a
+    /// configured surface and no try pending. The Android idle park waits
+    /// only then; a park would hold back a pending try until the next
+    /// touch.
+    fn can_draw(&self) -> bool {
+        self.core.surface.is_some() && !self.needs_configure && self.retry.at.is_none()
+    }
+
+    /// Readies the window's surface to draw, on the main thread: makes one
+    /// on `window` when there is none, then configures it. A refused
+    /// surface leaves `surface` None and a refused configure sets
+    /// `needs_configure`; the frame tries again on `retry`.
+    fn attach_surface(&mut self, window: Arc<Window>) {
+        if self.core.surface.is_none() {
+            // wgpu-hal panics (not Err) when Android refuses the window, as
+            // in `start_gpu`.
+            match catch_panic(|| self.core.instance.create_surface(window)) {
+                Ok(Ok(surface)) => self.core.surface = Some(surface),
+                Ok(Err(e)) => {
+                    log::warn!("TURBODOT_SURFACE new surface refused: {e}");
+                    return;
+                }
+                Err(_) => {
+                    log::warn!("TURBODOT_SURFACE new surface panicked");
+                    return;
+                }
+            }
+        }
+        let surface: &wgpu::Surface<'static> = self.core.surface.as_ref().expect("made above");
+        // The UI renderer was built for `config.format` before any surface
+        // existed on the GL road. Every Android surface offers Rgba8Unorm;
+        // one that does not is named here, and its configure is refused
+        // (drawing stays stopped) instead of the app closing.
+        let caps: wgpu::SurfaceCapabilities = surface.get_capabilities(&self.core.adapter);
+        if !caps.formats.is_empty() && !caps.formats.contains(&self.core.config.format) {
+            log::error!("TURBODOT_SURFACE the window offers {:?}, not the UI's {:?}", caps.formats, self.core.config.format);
+        }
+        self.needs_configure = !configure_surface(&self.core.device, surface, &self.core.config);
+        log::info!("TURBODOT_SURFACE {}x{} {:?} configured: {}", self.core.config.width, self.core.config.height, self.core.config.format, !self.needs_configure);
+    }
+
+    /// An acquire found the surface lost (or its state broken): dropped
+    /// now, and a new one attached at the next try (wgpu: a lost surface
+    /// is made anew, then configured). `why` names it in the log.
+    fn drop_lost_surface(&mut self, now: Instant, why: &str) {
+        log::warn!("TURBODOT_SURFACE acquire: surface {why}, making a new one in {:?}", self.retry.delay);
+        self.core.surface = None;
+        self.retry.back_off(now);
+    }
+
+    /// Drops the current surface, whose window Android destroyed, and
+    /// attaches one on `window`; the device and the app's GPU work stay.
+    fn replace_surface(&mut self, window: Arc<Window>) {
+        self.core.surface = None;
+        self.attach_surface(window);
+    }
+}
+
+/// What one GPU bring-up attempt ended as; `P` the app's GPU parts
+/// (`GpuStartHooks::Parts`).
+enum GpuStart<P> {
+    Ready(Box<GfxCore>, P),
+    /// This phone's Vulkan driver is on the known-bad list: start again
+    /// on GL.
+    UseGl,
+    /// Windows, Direct3D 12 asked for alone: it offers only a software
+    /// adapter, or the test switch refused it. The GPU starts again
+    /// with every backend.
+    UseEveryBackend,
+    /// No usable GPU at all — the window keeps its theme background.
+    Refused,
+}
+
+/// What the GPU thread sends the main thread when it is done.
+enum GpuThreadEnd<P> {
+    /// A device and the app's GPU parts, or None when no GPU could be
+    /// started.
+    Core(Option<(GfxCore, P)>),
+    /// Direct3D 12 alone gave no GPU: the main thread starts the GPU
+    /// again with every backend.
+    ///
+    /// Needed because that second start makes an instance and a surface
+    /// of its own, and on Windows only the main thread reaches the
+    /// window.
+    StartAgainWithEveryBackend,
+}
+
+/// What a GPU bring-up needs besides the window, instance, surface and
+/// the app's hooks: the start options it reads, the test switches.
+struct GpuBoot {
+    shot: bool,
+    /// `StartTests::known_bad_driver`.
+    known_bad_driver_test: bool,
+    /// `StartOptions::gl_debug_calls`, for the start on GL.
+    gl_debug_calls: gpu_start::GlDebugCalls,
+    /// `StartOptions::gpu_features`.
+    gpu_features: wgpu::Features,
+    /// This start asked for Direct3D 12 alone (`starts_on_dx12_alone`).
+    is_dx12_alone: bool,
+    /// `StartTests::dx12_refused`.
+    dx12_refuse_test: bool,
+    /// `Program::depth_format`: the UI renderer is made for it.
+    depth_format: Option<wgpu::TextureFormat>,
+}
+
+/// Whether the GPU start asks wgpu for Direct3D 12 alone.
+///
+/// Needed because wgpu's own choice on Windows starts Direct3D 12, Vulkan
+/// and OpenGL before it draws with one of them: on the dev PC the first
+/// frame takes 906 ms that way and 508 ms with Direct3D 12 alone.
+///
+/// A backend named by the build or the command line (`asked`) or by the
+/// `WGPU_BACKEND` variable (`from_env`) is used as named. A `--shot` run
+/// keeps wgpu's own choice, so its pictures stay the ones the parity
+/// checks compare. After a start on Direct3D 12 alone gave no GPU
+/// (`has_failed`), the next start asks for every backend.
+fn starts_on_dx12_alone(is_windows: bool, asked: Option<wgpu::Backends>, from_env: Option<wgpu::Backends>, is_shot: bool, has_failed: bool) -> bool {
+    is_windows && asked.is_none() && from_env.is_none() && !is_shot && !has_failed
+}
+
+/// The frame's draw lists for the UI renderer: the program's pages, the
+/// loop's own (the edit bar) on top (`DrawLists`).
+struct FrameLists<'a, A: 'static> {
+    ui: &'a Ui<A>,
+}
+
+impl<A: 'static> gogo_wgpu::DrawLists for FrameLists<'_, A> {
+    fn for_each_list<'a>(&'a self, f: &mut dyn FnMut(&[Draw], &'a Page)) {
+        gogo_wgpu::DrawLists::for_each_list(&self.ui.program, f);
+        self.ui.for_each_draws(f);
+    }
+}
+
+/// The loop's own pages, for the program's picture loader: the pictures
+/// they draw this frame, and the ones their live pages name
+/// (`turbodot::pages::HostPages`).
+struct OwnPages<'a> {
+    stack: &'a PageStack,
+}
+
+impl crate::pages::HostPages for OwnPages<'_> {
+    fn wanted_images(&self, wanted: &mut Vec<ImageKey>) {
+        self.stack.wanted_images(wanted);
+    }
+
+    fn mark_pictures(&self, live: &mut [bool]) {
+        self.stack.mark_pictures(live);
+    }
+}
+
+pub(crate) struct Ui<A: 'static> {
+    pub(crate) stack: PageStack,
+    /// The app's program: its pages, drawn under the loop's own. It owns
+    /// the text engine and the picture table every page uses, and loads
+    /// every picture.
+    pub(crate) program: Program<A>,
+    /// True when the program's last frame said one of its pages still
+    /// moves (a tip that slides or fades).
+    is_program_moving: bool,
+    /// The built-in Input edit bar (`edit_bar.gogo`), the one page of the
+    /// loop's own stack, over every page of the program: the loop shows
+    /// and docks it while a field's long-press raise stands and answers
+    /// its taps itself — no app handlers.
+    edit_bar: PageId,
+    /// The bar's page as the program's build compiled it, and the nodes
+    /// the loop drives (`Program::edit_bar_page`).
+    edit_bar_page: EditBarPage,
+    last_tick: Instant,
+    /// The scripts that already have a face in the text engine.
+    pub(crate) script_fonts: script_fonts::ScriptFonts,
+}
+
+impl<A: 'static> Ui<A> {
+    fn new(program: Program<A>) -> Ui<A> {
+        // The edit bar floats over every page of the program, an app's
+        // debug overlay included; its see-through root never claims a touch,
+        // only its buttons do.
+        let mut stack: PageStack = PageStack::new();
+        let edit_bar_page: EditBarPage = program.edit_bar_page();
+        let edit_bar: PageId = stack.add(PageUi::from_static(edit_bar_page.page));
+        Ui { stack, program, is_program_moving: false, edit_bar, edit_bar_page, last_tick: Instant::now(), script_fonts: script_fonts::ScriptFonts::default() }
+    }
+
+    /// The frame's picture work, by the program's loader, which is the
+    /// one loader of the renderer. It decodes and uploads every picture
+    /// the pages' current draw commands name that the renderer has not
+    /// got yet: the loop's own pages' and the program's. The renderer draws nothing for a missing key, so this
+    /// runs before `prepare_pages`. A `loading=lazy` picture goes to
+    /// TurboDot's decode thread and uploads in a later frame; until then
+    /// its box draws empty.
+    ///
+    /// `was_page_freed`: a page of the loop's own was freed since the last
+    /// call. The loader then frees the GPU copy of every `release=unused`
+    /// picture no live page names.
+    /// Never on an ordinary frame: that walk reads every live page's
+    /// pictures.
+    ///
+    /// Returns how many pictures it uploaded.
+    fn load_pictures_for_draws(&mut self, gpu: &crate::Gpu, renderer: &mut UiRenderer, was_page_freed: bool) -> usize {
+        let Ui { program, stack, .. } = self;
+        if was_page_freed {
+            program.host_freed_a_page();
+        }
+        let to_decode_before: usize = program.assets().images.pending_count();
+        program.gpu_draw_beside(renderer, gpu, &OwnPages { stack: &*stack });
+        // A freed picture counts as "to decode" again: no upload then.
+        to_decode_before.saturating_sub(program.assets().images.pending_count())
+    }
+
+    /// In-flight lazy image loads, for a test that waits until they are
+    /// done before it reads a picture.
+    #[allow(dead_code)]
+    pub fn lazy_pending(&self) -> usize {
+        self.stack.lazy_pending(self.program.assets())
+    }
+
+    /// Lays every page out now (the boot warm, the pins).
+    fn relayout_all(&mut self, size: (u32, u32), epx: f32) {
+        let Ui { stack, program, .. } = self;
+        let assets: &UiAssets = program.assets();
+        for (_, p) in stack.iter_mut() {
+            p.relayout(size, epx, assets);
         }
     }
 
-    /// Device pixels per epx: the screen's own scale, so a size written
-    /// in a `.gogo` file is the same finger-sized thing on every screen.
+    /// Advances tweens/anims/flings, then lays out every page that changed
+    /// against `screen` (`safe`: its safe edges plus the IME lift); the
+    /// platform every page reads is built from them and the assets'
+    /// language: the screen class and turn from the view's size.
+    fn frame(&mut self, dt: f32, size: (u32, u32), screen: &Screen, safe: EdgesEpx) -> bool {
+        let view: SizeEpx = screen.view_epx;
+        let platform: PagePlatform = PagePlatform::new(safe.to_array(), gogo_ui::Orientation::from_view(view.w, view.h), gogo_ui::ScreenClass::from_view(view.w, view.h), self.program.assets().locale.clone());
+        // The program's pages: the same screen facts, then their frame.
+        let epx: f32 = screen.px_per_epx;
+        self.program.set_epx(epx);
+        self.program.set_screen_and_insets(platform.safe, platform.orientation, platform.class);
+        self.is_program_moving = self.program.frame(size.0 as f32 / epx, size.1 as f32 / epx, dt);
+        let is_stack_moving: bool = self.stack.frame(dt, size, epx, &platform, self.program.assets());
+        is_stack_moving | self.is_program_moving
+    }
+
+    /// True while the program still needs frames with nobody touching
+    /// the screen: a page of it moves, or a `loading=lazy` picture is
+    /// still on the decode thread. The app's hooks can ask for frames too
+    /// (`Hooks::needs_frames`).
+    ///
+    /// Needed by the loop's sleep (the park on Android, the idle wait on
+    /// a PC): asleep, a tip would stop half shown, and a late picture
+    /// would show only at the next touch.
+    fn is_program_busy(&self) -> bool {
+        self.is_program_moving || self.program.is_loading_pictures()
+    }
+
+    /// The frame's dt the way `frame` measures it (the hooks' frame shares
+    /// it).
+    fn frame_dt(&mut self) -> f32 {
+        let now = Instant::now();
+        let dt = now.duration_since(self.last_tick).as_secs_f32().min(0.1);
+        self.last_tick = now;
+        dt
+    }
+
+    /// Drives the built-in edit-bar page (`edit_bar.gogo`, topmost):
+    /// shown while a field's long-press raise (`Runtime::edit_bar`)
+    /// stands on a field of any page, hidden otherwise.
+    /// Cut/Copy need a selection and All needs text (absent buttons pack
+    /// away); the `bar` row docks against the field through
+    /// `edit_bar_anchor`. Runs every frame — a same-value write is free,
+    /// so a standing bar costs nothing.
+    fn sync_edit_bar(&mut self, size: (u32, u32), epx: f32) {
+        let bi: PageId = self.edit_bar;
+        let names: EditBarPage = self.edit_bar_page;
+        // The loop's own pages first, then the program's: the order they are
+        // drawn in from the top.
+        let raised: Option<(&PageUi, gogo_ui::NodeId)> = match self.stack.edit_bar_raised().filter(|(id, _)| *id != bi) {
+            Some((pi, field)) => Some((self.stack.get(pi), field)),
+            None => self.program.edit_bar_raised().and_then(|(pi, field)| self.program.page_ui(pi).map(|p| (p, field))),
+        };
+        let Some((p, field)) = raised else {
+            let b = self.stack.get_mut(bi);
+            b.runtime.set_visible(&mut b.page, gogo_ui::NodeId::new(0), false);
+            b.relayout(size, epx, self.program.assets());
+            return;
+        };
+        let (has_sel, has_text, field_rect) = {
+            let has_sel = p.runtime.selection.is_some_and(|(n, _, _)| n == field);
+            let has_text = matches!(p.kept.look().prop(&p.page, field, PropKey::Text), Some(Value::VText { text, key }) if !(p.page.str(text).is_empty() && key == gogo_ui::page::NO_KEY));
+            (has_sel, has_text, p.kept.rects()[field.index()])
+        };
+        let b = self.stack.get_mut(bi);
+        b.runtime.set_visible(&mut b.page, gogo_ui::NodeId::new(0), true);
+        b.runtime.set_visible(&mut b.page, names.cut, has_sel);
+        b.runtime.set_visible(&mut b.page, names.copy, has_sel);
+        b.runtime.set_visible(&mut b.page, names.all, has_text);
+        b.relayout(size, epx, self.program.assets());
+        let bar = b.kept.rects()[names.bar.index()];
+        let (x, y) = gogo_ui::input::edit_bar_anchor(field_rect, bar.w, bar.h, size.0 as f32 / epx);
+        b.runtime.set_prop(names.bar, PropKey::MarginLeft, Value::VNum(x));
+        b.runtime.set_prop(names.bar, PropKey::MarginTop, Value::VNum(y));
+        b.relayout(size, epx, self.program.assets());
+    }
+
+    /// Drops the edit bar wherever a page raised it (a bar button was
+    /// answered, or code closes it).
+    fn dismiss_edit_bar(&mut self) {
+        self.stack.dismiss_edit_bar();
+        self.program.dismiss_edit_bar();
+    }
+
+    /// Select-all on the page holding focus — the edit bar's All.
+    fn select_all_focused(&mut self) {
+        self.stack.select_all_focused();
+        self.program.select_all();
+    }
+
+    /// The loop's own pages' draw lists in draw order, a page mid-slide
+    /// as a posed copy (a slide's frames allocate that copy; a still
+    /// frame allocates nothing).
+    fn for_each_draws<'a>(&'a self, f: &mut dyn FnMut(&[Draw], &'a Page)) {
+        self.stack.for_each_draws(&mut |draws, page, pose| match pose {
+            Some(p) => {
+                let copy: Vec<Draw> = draws.iter().map(|d| d.posed(p.offset_x, p.offset_y, p.alpha)).collect();
+                f(&copy, page);
+            }
+            None => f(draws, page),
+        });
+    }
+
+    /// Flips every page that declares the arrangement `name` to it, the
+    /// program's and the loop's own: a shot's `--go`.
+    ///
+    /// Needed so a shot pictures a page in one of its arrangements with
+    /// no code of the page running; a `--page` shot's page stands on the
+    /// program's layer. A miss prints a TURBODOT_SHOT line, because a
+    /// silent miss would shoot the page's first arrangement and read as
+    /// a mystery diff.
+    ///
+    /// Returns whether any page declares it.
+    fn go(&mut self, name: &str) -> bool {
+        let is_on_program: bool = self.program.go_arrangement(name);
+        let is_on_own_pages: bool = self.stack.go(name);
+        let has_any: bool = is_on_program || is_on_own_pages;
+        if !has_any {
+            println!("TURBODOT_SHOT go: no page declares arrangement `{name}`");
+        }
+        has_any
+    }
+
+    /// Keyboard events go to the page holding focus; with focus nowhere,
+    /// Tab enters the topmost page that has a reachable box and other
+    /// keys land on no one.
+    fn key(&mut self, k: gogo_ui::Key, mods: Mods) -> Vec<(PageId, Event)> {
+        self.stack.key(k, mods)
+    }
+
+    /// Mouse motion: the topmost page under the cursor hovers, every
+    /// other page un-hovers. Mouse ONLY — touch never reaches this, so a
+    /// finger leaves no sticky hover look.
+    ///
+    /// A page of the program hovers when no page of the loop's own is
+    /// under the cursor.
+    fn hover(&mut self, x: f32, y: f32, t: f64, mods: Mods) {
+        let top = self.stack.top_under(x, y);
+        let sample: Touch = Touch { mods, ..Touch::mouse(Phase::Move, x, y, t, Buttons::NONE) };
+        // No page of the loop's own has `on:hover=`: nothing is heard.
+        let mut heard: Vec<(PageId, Event)> = Vec::new();
+        self.stack.hover(top, sample, &mut heard);
+        if top.is_some() {
+            self.program.unhover();
+        } else {
+            self.program.hover_sample(sample);
+        }
+    }
+
+    /// The mouse left the window: nothing hovers anywhere.
+    fn unhover(&mut self) {
+        let mut heard: Vec<(PageId, Event)> = Vec::new();
+        self.stack.unhover(&mut heard);
+        self.program.unhover();
+    }
+
+    /// A turn of the wheel by `notches` goes to the topmost page under
+    /// the pointer — it steps the steppable control there; never a pan.
+    fn wheel(&mut self, x: f32, y: f32, notches: f32, mods: Mods) -> Vec<(PageId, Event)> {
+        let Some(i) = self.stack.top_under(x, y) else { return Vec::new() };
+        self.stack.wheel_to(i, x, y, notches, mods).into_iter().map(|ev| (i, ev)).collect()
+    }
+
+    /// Routes a pointer's sample (epx) to the top-most page under it,
+    /// with its buttons and keys held; returns the events plus whether a
+    /// page took it (an untaken sample goes on to the program's pages).
+    fn pointer(&mut self, touch: Touch, epx: f32) -> (Vec<(PageId, Event)>, bool) {
+        if touch.phase == Phase::Down {
+            if let Some(i) = self.stack.pick(touch.x, touch.y).or_else(|| self.stack.focused()) {
+                log::info!("TURBODOT_INPUT down page {i:?} at ({:.0}, {:.0}) node {:?}", touch.x, touch.y, self.stack.get(i).hit(touch.x, touch.y));
+            }
+        }
+        let Some((i, events)) = self.stack.pointer(touch, epx, self.program.assets()) else { return (Vec::new(), false) };
+        (events.into_iter().map(|e| (i, e)).collect(), true)
+    }
+
+}
+
+/// Whose page a field belongs to: the loop's own pages (the edit bar) or
+/// a page of the app's program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Owner {
+    OwnPages,
+    /// A page of the app's program (the save screen's name box). The
+    /// program keeps its pages to itself: the keyboard's text, the
+    /// clipboard and a key go through its own functions.
+    Program,
+}
+
+
+/// The app's GPU parts, as its hooks build them on the GPU thread.
+type PartsOf<A, H> = <<H as Hooks<A>>::GpuStart as GpuStartHooks>::Parts;
+
+/// The loop: the window, the GPU, the input, the screen's metrics and the
+/// pages, with the app's own work beside its program reached through its
+/// hooks `H`.
+pub struct App<A: 'static, H: Hooks<A>> {
+    hooks: H,
+    /// The OS's calls the loop makes itself; an app's own services stay
+    /// in its hooks.
+    device: Arc<dyn Device>,
+    options: StartOptions,
+    boot: Instant,
+    window: Option<Arc<Window>>,
+    gfx_rx: Option<Receiver<GpuThreadEnd<PartsOf<A, H>>>>,
+    gfx: Option<Gfx>,
+    gpu_refused: bool,
+    /// Windows: a start on Direct3D 12 alone gave no GPU, so the next
+    /// start asks for every backend.
+    has_dx12_alone_failed: bool,
+    /// Between `suspended` and the next `resumed`: Android has taken the
+    /// window away, and nothing may draw to its surface.
+    is_suspended: bool,
+    /// A suspend came while the GPU thread was still starting, so the
+    /// surface that thread was handed belongs to a destroyed window.
+    /// Needed because `suspended` can only mark a surface dead on a `Gfx`,
+    /// and there is none yet: without this the first frames went to the
+    /// dead window, the swap failed, and on GL the blit pipelines thread
+    /// then crashed (Redmi Note 13, v55). Read once, at `adopt_gpu_if_ready`.
+    is_gpu_surface_stale: bool,
+    /// Frames drawn so far.
+    frames_drawn: u64,
+    /// Pointer samples (touch or mouse) that went on to the pages since
+    /// the last drawn frame (`FrameNumbers::touch_samples`).
+    touch_samples: u64,
+    /// The mouse's buttons down now: its press runs from the first one
+    /// down to the last one up (`mouse_button_at`).
+    mouse_buttons: Buttons,
+    /// The keys held now (Shift, Ctrl, Alt). winit reports them in
+    /// `ModifiersChanged`, not on the key event: Shift-Tab, Ctrl+A and
+    /// the clipboard's shortcuts read them at the key, a pointer's sample
+    /// and a wheel's turn carry them.
+    mods: Mods,
+    /// The cursor is held for a Surface that has the mouse
+    /// (`hold_or_free_the_cursor`).
+    is_cursor_held: bool,
+    /// Whether the soft keyboard is up, as last asked or as the OS
+    /// reported (`ImeVisibility` keeps it honest after a Back dismiss).
+    keyboard_shown: bool,
+    /// Measures the screen every page lays out against; fed the window's
+    /// readings each frame in `redraw_gpu`.
+    screen_service: ScreenService,
+    /// The window readings of the last drawn frame: a pretend notch the
+    /// hooks ask for in that frame is resolved against them
+    /// (`Cx::simulate_notch`).
+    last_readings: Option<ScreenReadings>,
+    /// The last insets pass TurboDotActivity forwarded (Android; None on the
+    /// desktop and before the first pass): the safe area the screen's
+    /// measure resolves the notch from, plus the IME bottom that lifts
+    /// bottom-anchored boxes above a risen keyboard.
+    insets: Option<InsetsReading>,
+    /// The OS's SET orientation, read ONCE when the device first answers
+    /// (never the live rotation, which Android does not report).
+    set_orientation: Option<SetOrientation>,
+    /// The (stack, page, node) whose field the IME was last seeded from —
+    /// a focus move between fields re-seeds, so typing never lands in the
+    /// previous field's text.
+    ime_field: Option<(Owner, PageId, gogo_ui::NodeId)>,
+    /// The (text, span) the IME last saw — seeded by us or pushed by it.
+    /// A LOCAL change (long-press select, the bar's All, a commit) must
+    /// re-seed, or the IME's next state push reverts it.
+    ime_seeded: (String, usize, usize),
+    /// Up after focus moves into a field: IME pushes are DROPPED until
+    /// the IME echoes the seed we just sent. Needed because pushes born
+    /// against the PREVIOUS field cross our seed in flight and would
+    /// land the old field's text in the new one — including states no
+    /// equality check can spot (S24, 2026-09-02: Samsung processed a
+    /// hardware Tab as text too, pushing the old text + a tab char).
+    /// `ime_barrier_drops` is the safety valve for an IME that never
+    /// echoes: a handful of drops, then the barrier lifts itself.
+    ime_barrier: bool,
+    ime_barrier_drops: u32,
+    cursor: (f64, f64),
+    ui: Ui<A>,
+    /// Clock for the time of a pointer sample from winit
+    /// (`touch_from_winit`).
+    touch_clock: Instant,
+    /// True when the device logs every touch sample
+    /// (`Device::has_touch_log`): the loop takes the samples from the
+    /// device at a frame's start and reads no touch from winit.
+    takes_touch_from_device: bool,
+    /// The samples of one take (`hand_device_touch_samples`): kept so a
+    /// frame allocates no list.
+    device_touch_samples: Vec<PlatformTouch>,
+    /// Counts the samples from a first finger's down to the last one's
+    /// lift, for the log.
+    touch_run: TouchRun,
+    /// Frames presented so far in a `--shot` run.
+    shot_frames: u32,
+    exit_requested: bool,
+    /// Desktop idle: the loop waits for an OS event
+    /// while the hooks' gate says nothing on screen can change.
+    idle_wait: bool,
+    /// The event loop's proxy, set by `App::run`: an app's wake from
+    /// another thread (`Cx::waker`) ends an idle wait.
+    wake: Option<winit::event_loop::EventLoopProxy<()>>,
+    /// The four-finger tap, one door of the developer's switch
+    /// (`Hooks::debug_switch`).
+    four_finger: four_finger::FourFingerTap,
+    /// The pages' asks on their way to the device, and its answers on
+    /// their way back.
+    device_asks: DeviceAsks,
+    /// Until the second frame is drawn: an answer an earlier run left and
+    /// a shared photo wait for it (`StartOptions::hears_earlier_runs`).
+    ///
+    /// Needed so the first layout settles before an answer opens a page,
+    /// and so the loop does not park before it hands them.
+    is_earlier_run_pending: bool,
+}
+
+impl<A: 'static, H: Hooks<A>> App<A, H> {
+    /// Makes the loop that shows `program`, with `hooks` for the app's
+    /// own work beside it; `App::run` shows it.
+    pub fn new(device: Arc<dyn Device>, options: StartOptions, program: Program<A>, hooks: H) -> App<A, H> {
+        let ui: Ui<A> = Ui::new(program);
+        let takes_touch_from_device: bool = device.has_touch_log();
+        {
+            // Emoji: the OS's emoji font joins the
+            // engine as a fallback face so an emoji SHAPES against it
+            // (mapped, not copied — a header read), and the OS paints
+            // each one through the device.
+            let mut text = ui.program.assets().text.borrow_mut();
+            for path in device.emoji_font_files() {
+                let loaded: bool = text.add_fallback_font_file(&path);
+                log::info!("TURBODOT_BOOT emoji font {}: {}", path.display(), if loaded { "loaded" } else { "NOT loaded" });
+            }
+            let painter: Arc<dyn Device> = device.clone();
+            text.set_host_color_glyph_painter(Some(Box::new(move |cluster: &str, px: f32| painter.render_color_glyph(cluster, px))));
+        }
+        let mut screen_service = ScreenService::new(device.is_touch_device(), options.ui_scale);
+        let hears_earlier_runs: bool = options.hears_earlier_runs;
+        if let Some(shot) = &options.shot {
+            // A shot's `--epx` is its px per epx and `--safe` its insets
+            // (view epx): the desktop density override and the four-edge
+            // pretend notch, measured once at the shot's size so the first
+            // frame already lays out against them.
+            screen_service.set_desktop_density_override(Some(shot.px_per_epx));
+            let edges: Option<EdgesEpx> = (shot.safe != EdgesEpx::default()).then_some(shot.safe);
+            let readings = ScreenReadings { size_px: shot.size, density: shot.px_per_epx, set_orientation: SetOrientation::Sensor, insets: None };
+            screen_service.set_notch_simulation(None, edges, &readings);
+        }
+        let mut app = App {
+            hooks,
+            device,
+            options,
+            boot: Instant::now(),
+            window: None,
+            gfx_rx: None,
+            gfx: None,
+            gpu_refused: false,
+            has_dx12_alone_failed: false,
+            is_suspended: false,
+            is_gpu_surface_stale: false,
+            frames_drawn: 0,
+            touch_samples: 0,
+            mouse_buttons: Buttons::NONE,
+            mods: Mods::NONE,
+            is_cursor_held: false,
+            keyboard_shown: false,
+            screen_service,
+            last_readings: None,
+            insets: None,
+            set_orientation: None,
+            ime_field: None,
+            ime_seeded: (String::new(), 0, 0),
+            ime_barrier: false,
+            ime_barrier_drops: 0,
+            cursor: (0.0, 0.0),
+            ui,
+            touch_clock: Instant::now(),
+            takes_touch_from_device,
+            device_touch_samples: Vec::with_capacity(64),
+            touch_run: TouchRun::default(),
+            shot_frames: 0,
+            exit_requested: false,
+            idle_wait: false,
+            wake: None,
+            four_finger: four_finger::FourFingerTap::default(),
+            device_asks: DeviceAsks::default(),
+            is_earlier_run_pending: hears_earlier_runs,
+        };
+        app.with_hooks(|h, cx| h.started(cx));
+        // Read now, before the device sends the same answer as an event
+        // (`DeviceAsks::hand_answers` drops that copy); handed at the
+        // second frame. The pages that wait for it came back in `started`.
+        if hears_earlier_runs {
+            app.device_asks.read_kept_answer(&*app.device);
+        }
+        app.carry_out_asks();
+        app
+    }
+
+    /// Test instrument: one frame with no window and no GPU, so its input
+    /// and the device's events are taken and nothing is drawn.
+    pub fn debug_redraw(&mut self) {
+        self.redraw();
+    }
+
+    /// Test instrument: how many pointer samples went on to the pages
+    /// since the last drawn frame.
+    pub fn debug_touch_sample_count(&self) -> u64 {
+        self.touch_samples
+    }
+
+    /// Shows the program until the loop ends: the window is closed, or
+    /// the app asks (`Cx::exit`).
+    ///
+    /// Needed as the one door to `event_loop`: the loop's wake from
+    /// another thread is made from it. A saved page file wakes the loop
+    /// (`Program::on_page_file_saved`), and so does an app's
+    /// `Cx::waker`.
+    pub fn run(mut self, event_loop: EventLoop<()>) {
+        self.wake = Some(event_loop.create_proxy());
+        let proxy = event_loop.create_proxy();
+        self.ui.program.on_page_file_saved(move || {
+            let _ = proxy.send_event(());
+        });
+        event_loop.run_app(&mut self).expect("event loop");
+    }
+
+    /// Lends the hooks the program, the GPU once it is adopted, and the
+    /// loop's own services, for one call.
+    fn with_hooks<R>(&mut self, f: impl FnOnce(&mut H, &mut Cx<'_, A>) -> R) -> R {
+        let App { hooks, gfx, ui, screen_service, last_readings, insets, window, wake, boot, exit_requested, .. } = self;
+        let gpu: Option<CxGpu<'_>> = gfx.as_mut().map(|g| CxGpu { gpu: &g.core.program_gpu, renderer: &mut g.core.ui_renderer, backend: g.core.backend, size_px: (g.core.config.width, g.core.config.height) });
+        let mut cx = Cx::new(ui, gpu, CxParts { screen: screen_service, readings: last_readings.as_ref(), insets: *insets, window: window.as_ref(), wake: wake.as_ref(), started: *boot, exit_requested });
+        f(hooks, &mut cx)
+    }
+
+    /// The field holding the caret, whoever's page it is on (the IME's
+    /// seat): the loop's own pages first, then the program's, the order
+    /// they are drawn in from the top.
+    fn caret_holder_any(&self) -> Option<(Owner, PageId, gogo_ui::NodeId)> {
+        if let Some((p, n)) = self.ui.stack.caret_holder() {
+            return Some((Owner::OwnPages, p, n));
+        }
+        if let Some((p, n)) = self.ui.program.caret_holder() {
+            return Some((Owner::Program, p, n));
+        }
+        None
+    }
+
+    /// The loop's own stack. `None` for the program: it has no stack to
+    /// hand out, a caller goes through its functions.
+    fn stack_of(&mut self, owner: Owner) -> Option<&mut PageStack> {
+        match owner {
+            Owner::OwnPages => Some(&mut self.ui.stack),
+            Owner::Program => None,
+        }
+    }
+
+    /// The text of the field holding the caret on page `i` of `owner`,
+    /// with its selection (character counts): what the on-screen
+    /// keyboard is seeded with.
+    fn ime_seed_of(&mut self, owner: Owner, i: PageId) -> Option<(String, usize, usize)> {
+        match self.stack_of(owner) {
+            Some(stack) => {
+                let p = stack.get(i);
+                p.input.ime_seed(&p.page, &p.runtime)
+            }
+            None => self.ui.program.ime_text(),
+        }
+    }
+
+    /// Whose page holds keyboard focus, if any: the loop's own first, then
+    /// the program's (the order they are drawn in from the top).
+    fn focused_owner(&self) -> Option<Owner> {
+        if self.ui.stack.focused().is_some() {
+            return Some(Owner::OwnPages);
+        }
+        if self.ui.program.has_focus() {
+            return Some(Owner::Program);
+        }
+        None
+    }
+
+    /// Page events of the loop's own pages to their answerer. The program
+    /// hands its own pages their events, so for it the hooks only hear
+    /// that an input came (`Hooks::after_program_input`).
+    fn dispatch_owned(&mut self, owner: Owner, events: Vec<(PageId, Event)>) {
+        match owner {
+            Owner::OwnPages => self.dispatch(events),
+            Owner::Program => self.after_program_input(),
+        }
+    }
+
+    /// The GPU start, off the main thread: adapter, device, the app's GPU
+    /// parts. `size` is the window's, read on the main thread.
+    ///
+    /// Never touches the window: `surface` (made on the main thread, None on
+    /// the switch to GL) is only asked for its formats here, and the main
+    /// thread configures it at adopt (`Gfx::attach_surface`). Needed
+    /// because the user may leave the app during this start, and Android
+    /// frees the window then; a configure here crashed inside libEGL on the
+    /// OnePlus A0001, and a GL surface made here failed for good. The one
+    /// exception is an app's GPU bench (`GpuStartCx::configured_surface`),
+    /// which presents from here.
+    ///
+    /// Returns the core, `UseGl` when this phone's Vulkan driver cannot be
+    /// trusted with pixels, or `Refused` when a step failed.
+    fn create_gfx_core<G: GpuStartHooks>(instance: wgpu::Instance, surface: Option<wgpu::Surface<'static>>, size: PhysicalSize<u32>, opts: &GpuBoot, boot: Instant, hooks: &mut G) -> GpuStart<G::Parts> {
+        let request = |compatible_surface: Option<&wgpu::Surface<'static>>| pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions { compatible_surface, ..Default::default() }));
+        // A surface whose window Android already freed can match no adapter;
+        // the phone's one GPU is then asked for without it.
+        let adapter = match request(surface.as_ref()).or_else(|e| if surface.is_some() { log::warn!("TURBODOT_BOOT adapter for the window: {e}; asking without it"); request(None) } else { Err(e) }) {
+            Ok(a) => a,
+            Err(e) => {
+                log::warn!("TURBODOT_BOOT gpu refused: adapter: {e}");
+                return GpuStart::Refused;
+            }
+        };
+        let adapter_line = gpu_start::adapter_line(&adapter);
+        log::info!("TURBODOT_GPU {adapter_line} (adapter at {} ms)", boot.elapsed().as_millis());
+        // Once per start: what this GPU class lacks, by name.
+        log::info!("TURBODOT_GPU caps: {}", gpu_start::capability_line(&adapter));
+        let info: wgpu::AdapterInfo = adapter.get_info();
+        let gpu: GpuDriver = GpuDriver::from_adapter(&adapter, &info);
+        // Direct3D 12 asked for alone: a PC whose GPU has no Direct3D 12
+        // driver offers only Windows' software adapter there, and may
+        // still have its GPU on Vulkan or OpenGL. With every backend
+        // asked, wgpu ranks a GPU before a software adapter, so that PC
+        // starts again that way.
+        if opts.is_dx12_alone && info.backend == wgpu::Backend::Dx12 && (info.device_type == wgpu::DeviceType::Cpu || opts.dx12_refuse_test) {
+            let why: &str = if opts.dx12_refuse_test { "refused by --dx12-refuse-test" } else { "it offers only a software adapter" };
+            log::warn!("TURBODOT_BOOT gpu backend: Direct3D 12 alone not used ({why}) — starting again with every backend");
+            return GpuStart::UseEveryBackend;
+        }
+        // A known-bad Vulkan driver starts on GL here, before the Vulkan
+        // device and swapchain exist. Needed because such a driver reports
+        // no error: it draws noise on screen only (the Nokia 3.1 Plus) or
+        // crashes on the first submit that draws (the Nokia C32).
+        // `--known-bad-driver-test` counts any
+        // Vulkan driver as known bad, so this switch can be tried on a
+        // phone whose driver is fine.
+        //
+        // WARNING: Vulkan only, the test switch too: the start on GL comes
+        // back here, and GL sent to GL is a GPU refused.
+        let known_bad: Option<&str> = match gpu_start::known_bad_driver(&gpu) {
+            Some(bad) => Some(bad.why()),
+            None if opts.known_bad_driver_test && gpu.backend == wgpu::Backend::Vulkan => Some("--known-bad-driver-test"),
+            None => None,
+        };
+        if let Some(why) = known_bad {
+            log::warn!("TURBODOT_BOOT gpu backend: GL — this Vulkan driver is known bad ({why}), Vulkan not started");
+            return GpuStart::UseGl;
+        }
+        // An adapter the app cannot run on refuses HERE, named.
+        if let Err(why) = hooks.check_adapter(&adapter) {
+            log::error!("TURBODOT_BOOT gpu refused: {why}");
+            return GpuStart::Refused;
+        }
+        let descriptor: wgpu::DeviceDescriptor<'static> = gpu_start::device_descriptor(&adapter, opts.gpu_features);
+        let (device, queue) = match pollster::block_on(adapter.request_device(&descriptor)) {
+            Ok(d) => d,
+            Err(e) => {
+                log::warn!("TURBODOT_BOOT gpu refused: device: {e}");
+                return GpuStart::Refused;
+            }
+        };
+        log::info!("TURBODOT_BOOT gpu device at {} ms", boot.elapsed().as_millis());
+        // Errors (a swapchain the window refuses, for one) must reach the
+        // log, not panic the process.
+        device.on_uncaptured_error(Arc::new(|e: wgpu::Error| log::warn!("TURBODOT_GPU error: {e:?}")));
+        // A driver reset is named, not recovered (user 2026-09-30: log it
+        // and see how often Play shows it first): the line, and the flag the
+        // panic hook puts into the crash's abort message.
+        device.set_device_lost_callback(|reason: wgpu::DeviceLostReason, message: String| {
+            log::error!("TURBODOT_GPU device lost ({reason:?}): {message}");
+            if reason == wgpu::DeviceLostReason::Unknown {
+                panic::note_gpu_device_lost();
+            }
+        });
+        hooks.device_made(&device, &adapter_line);
+
+        // The surface's own answer when there is one to ask: none on the
+        // switch to GL, and a surface whose window is gone may list nothing.
+        let caps: Option<wgpu::SurfaceCapabilities> = surface.as_ref().map(|s| s.get_capabilities(&adapter)).filter(|c| !c.formats.is_empty());
+        // A non-sRGB surface view: the UI renderer writes sRGB-encoded color
+        // and the surface must store it as is, not encode it twice. With no
+        // answer, Rgba8Unorm: every Android surface offers it (wgpu's GL
+        // lists it first for any window; Android's Vulkan swapchains must).
+        let format: wgpu::TextureFormat = caps.as_ref().map_or(wgpu::TextureFormat::Rgba8Unorm, |c| c.formats.iter().copied().find(|f| !f.is_srgb()).unwrap_or(c.formats[0]));
+        let alpha_mode: wgpu::CompositeAlphaMode = caps.as_ref().and_then(|c| c.alpha_modes.first().copied()).unwrap_or(wgpu::CompositeAlphaMode::Auto);
+        // A `--shot` run copies the presented frame out (COPY_SRC).
+        let usage = if opts.shot { wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC } else { wgpu::TextureUsages::RENDER_ATTACHMENT };
+        let config = wgpu::SurfaceConfiguration {
+            usage,
+            format,
+            width: size.width.max(1),
+            height: size.height.max(1),
+            present_mode: wgpu::PresentMode::Fifo,
+            alpha_mode,
+            view_formats: vec![],
+            desired_maximum_frame_latency: 2,
+            color_space: Default::default(),
+        };
+        log::info!("TURBODOT_SURFACE format {format:?} chosen {} a surface, at {} ms", if caps.is_some() { "from" } else { "without" }, boot.elapsed().as_millis());
+
+        let mut ui_renderer = UiRenderer::new(&device, format, opts.depth_format);
+        hooks.renderer_made(&mut ui_renderer);
+        let parts: G::Parts = hooks.build_parts(&GpuStartCx { device: &device, queue: &queue, driver: &gpu, started: boot, surface: surface.as_ref(), config: &config });
+        let program_gpu: crate::Gpu = crate::Gpu { instance: instance.clone(), adapter: adapter.clone(), device: device.clone(), queue: queue.clone() };
+        GpuStart::Ready(Box::new(GfxCore { instance, adapter, device, queue, surface, config, ui_renderer, program_gpu, backend: gpu.backend }), parts)
+    }
+
+    /// The second attempt after [`GpuStart::UseGl`]: a GL instance and
+    /// device with no surface; the main thread makes the GL surface at
+    /// adopt, when the window is there (`Gfx::attach_surface`).
+    ///
+    /// Needed because the Vulkan surface must be gone before EGL takes the
+    /// window — it is dropped by the caller with the failed attempt — and
+    /// because this thread never touches the window: a GL surface made
+    /// here after the user left the app refused the GPU for the whole
+    /// session.
+    ///
+    /// Returns None when GL is refused too (the window then keeps its
+    /// theme background, as with any refused GPU).
+    fn start_on_gl<G: GpuStartHooks>(size: PhysicalSize<u32>, opts: &GpuBoot, boot: Instant, hooks: &mut G) -> Option<(GfxCore, G::Parts)> {
+        let instance = gpu_start::instance(Some(wgpu::Backends::GL), opts.gl_debug_calls);
+        match Self::create_gfx_core(instance, None, size, opts, boot, hooks) {
+            GpuStart::Ready(core, parts) => Some((*core, parts)),
+            // GL is never sent back for another backend: no check applies to it.
+            GpuStart::UseGl | GpuStart::Refused | GpuStart::UseEveryBackend => None,
+        }
+    }
+
+    /// Instance and surface on the main thread (the window handle is only
+    /// reachable there on Windows), the slow rest on a thread.
+    ///
+    /// On Windows with no backend named, the instance is Direct3D 12
+    /// alone; when that gives no GPU, `adopt_gpu_if_ready` calls this
+    /// once more and the instance holds every backend.
+    fn start_gpu(&mut self, window: Arc<Window>) {
+        let backends: Option<wgpu::Backends> = self.options.start_backends();
+        let is_dx12_alone: bool = starts_on_dx12_alone(cfg!(target_os = "windows"), backends, wgpu::Backends::from_env(), self.options.shot.is_some(), self.has_dx12_alone_failed);
+        let mut instance = gpu_start::instance(if is_dx12_alone { Some(wgpu::Backends::DX12) } else { backends }, self.options.gl_debug_calls);
+        // Old Android without Vulkan (GLES-only GPUs, ~API 23): the
+        // Vulkan-only default finds no adapter and the app would show
+        // nothing. The probe is a cheap enumerate on the already-built
+        // instance, so modern phones keep the Vulkan-only fast boot (no
+        // EGL init) and only a Vulkan-less device pays for the GL retry.
+        if cfg!(target_os = "android") && backends == Some(wgpu::Backends::VULKAN) && pollster::block_on(instance.enumerate_adapters(wgpu::Backends::VULKAN)).is_empty() {
+            log::warn!("TURBODOT_BOOT no Vulkan adapter — falling back to GL");
+            instance = gpu_start::instance(Some(wgpu::Backends::GL), self.options.gl_debug_calls);
+        }
+        log::info!("TURBODOT_BOOT gpu instance at {} ms", self.boot.elapsed().as_millis());
+        // wgpu-hal panics (not Err) when Android refuses the window; a
+        // refusal must be logged, not end the activity.
+        let created = catch_panic(|| instance.create_surface(window.clone()));
+        let surface = match created {
+            Ok(Ok(s)) => s,
+            Ok(Err(e)) => {
+                log::warn!("TURBODOT_BOOT gpu refused: surface: {e}");
+                self.gpu_refused = true;
+                return;
+            }
+            Err(_) => {
+                log::warn!("TURBODOT_BOOT gpu refused: surface creation panicked (window in use by the CPU API?)");
+                self.gpu_refused = true;
+                return;
+            }
+        };
+        log::info!("TURBODOT_BOOT gpu surface at {} ms", self.boot.elapsed().as_millis());
+        let (tx, rx) = mpsc::channel();
+        self.gfx_rx = Some(rx);
+        let mut gpu_hooks: H::GpuStart = self.hooks.gpu_start();
+        let opts = GpuBoot {
+            shot: self.options.shot.is_some(),
+            known_bad_driver_test: self.options.tests.known_bad_driver,
+            gl_debug_calls: self.options.gl_debug_calls,
+            gpu_features: self.options.gpu_features,
+            is_dx12_alone,
+            dx12_refuse_test: self.options.tests.dx12_refused,
+            depth_format: self.ui.program.depth_format(),
+        };
+        let boot = self.boot;
+        // Read here: the thread never touches the window (`create_gfx_core`).
+        let size: PhysicalSize<u32> = window.inner_size();
+        std::thread::Builder::new()
+            .name("turbodot-gpu".into())
+            .spawn(move || {
+                gpu_hooks.thread_started();
+                let end: GpuThreadEnd<PartsOf<A, H>> = match Self::create_gfx_core(instance, Some(surface), size, &opts, boot, &mut gpu_hooks) {
+                    GpuStart::Ready(core, parts) => GpuThreadEnd::Core(Some((*core, parts))),
+                    // Direct3D 12 alone gave no GPU: every backend is
+                    // tried before the window is left without one. The
+                    // attempt above is dropped HERE, with its surface.
+                    GpuStart::UseEveryBackend => GpuThreadEnd::StartAgainWithEveryBackend,
+                    GpuStart::Refused if opts.is_dx12_alone => {
+                        log::warn!("TURBODOT_BOOT gpu backend: Direct3D 12 alone did not start — starting again with every backend");
+                        GpuThreadEnd::StartAgainWithEveryBackend
+                    }
+                    GpuStart::Refused => GpuThreadEnd::Core(None),
+                    // The Vulkan attempt above is dropped HERE, with its
+                    // surface, before EGL takes the window.
+                    GpuStart::UseGl => GpuThreadEnd::Core(Self::start_on_gl(size, &opts, boot, &mut gpu_hooks)),
+                };
+                let _ = tx.send(end);
+            })
+            .expect("gpu thread");
+    }
+
+    /// Adopts the GPU when its thread is done.
+    fn adopt_gpu_if_ready(&mut self) {
+        let Some(rx) = &self.gfx_rx else { return };
+        let Ok(end) = rx.try_recv() else { return };
+        self.gfx_rx = None;
+        let started: Option<(GfxCore, PartsOf<A, H>)> = match end {
+            GpuThreadEnd::Core(started) => started,
+            GpuThreadEnd::StartAgainWithEveryBackend => {
+                self.has_dx12_alone_failed = true;
+                if let Some(window) = self.window.clone() {
+                    self.start_gpu(window);
+                }
+                return;
+            }
+        };
+        let Some((core, parts)) = started else {
+            self.gpu_refused = true;
+            return;
+        };
+        log::info!("TURBODOT_BOOT gpu adopted at {} ms", self.boot.elapsed().as_millis());
+        let mut core = core;
+        // The window changed while the GPU started: the surface it came
+        // with names a window Android freed (never configure it).
+        if std::mem::take(&mut self.is_gpu_surface_stale) {
+            log::info!("TURBODOT_SURFACE the window changed while the GPU started: its surface dropped");
+            core.surface = None;
+        }
+        // The size the thread was given may be old: a `Resized` with no
+        // `gfx` yet went nowhere. Away: the next `resumed` brings its own.
+        if !self.is_suspended {
+            if let Some(window) = self.window.as_ref() {
+                let size: PhysicalSize<u32> = window.inner_size();
+                core.config.width = size.width.max(1);
+                core.config.height = size.height.max(1);
+            }
+        }
+        let mut gfx = Gfx::new(core);
+        // First, before the boot below: GL's configure waits for the GPU,
+        // and the boot queues uploads it would wait for too. Away: the next
+        // `resumed` attaches it (`gfx` exists by then).
+        if !self.is_suspended {
+            if let Some(window) = self.window.clone() {
+                gfx.attach_surface(window);
+            }
+        }
+        let core: &mut GfxCore = &mut gfx.core;
+        let start = Instant::now();
+        // The real screen before anything reads it: the warm below and the
+        // hooks' `gpu_ready` (a canvas set up at a default scale of 1
+        // showed its picture about 3x zoomed on the S24 until a gesture
+        // posed it again).
+        self.recalc_screen((core.config.width, core.config.height));
+        // Warm the boot page's images: lay the pages out at the real size
+        // once and decode what their draw lists name (not `loading=lazy`),
+        // so the first frame decodes nothing.
+        {
+            let screen = (core.config.width, core.config.height);
+            let epx = self.epx();
+            self.ui.relayout_all(screen, epx);
+            let warmed = self.ui.load_pictures_for_draws(&core.program_gpu, &mut core.ui_renderer, false);
+            log::info!("TURBODOT_BOOT {warmed} images warmed for the first frame");
+        }
+        // Warm the glyphs the pages use so the first frame that shows text shapes nothing new.
+        {
+            let mut text = self.ui.program.assets().text.borrow_mut();
+            let epx = self.epx();
+            for size in [15.0f32, 18.0, 14.29, 16.19, 22.86] {
+                text.warm("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,:;!?'-•()", TextPx::from_epx(size, epx).font_size, None);
+            }
+        }
+        // A shot pictures the rest pose: no entrance anims.
+        if self.options.shot.is_none() {
+            for (_, p) in self.ui.stack.iter_mut() {
+                p.runtime.play_entrances(&p.page);
+            }
+        }
+        log::info!("TURBODOT_BOOT ui ready (images + glyph warm) in {} ms, at {} ms", start.elapsed().as_millis(), self.boot.elapsed().as_millis());
+        self.gfx = Some(gfx);
+        self.with_hooks(move |h, cx| h.gpu_ready(cx, parts));
+    }
+
+    /// Device px per view epx, as the screen was last measured (a shot's
+    /// `--epx` reaches it through the desktop density override).
     fn epx(&self) -> f32 {
-        self.gfx.as_ref().map_or(1.0, |g| g.window.scale_factor() as f32)
+        self.screen_service.screen().px_per_epx
     }
 
-    /// The mouse in epx.
-    fn cursor_epx(&self) -> (f32, f32) {
-        let epx: f32 = self.epx();
-        (self.cursor.0 / epx, self.cursor.1 / epx)
+    /// One keyboard event: the stack holding focus takes it (the loop's
+    /// own first; typing streams `edit`, Enter or blur commit `change`);
+    /// with focus nowhere the hooks get it (`Hooks::key`), and a Tab
+    /// nobody took enters the topmost reachable box of the loop's own.
+    fn key(&mut self, k: gogo_ui::Key, mods: Mods) {
+        // A control of a program page has the keyboard (a tap gave it).
+        if self.ui.stack.focused().is_none() && self.ui.program.has_focus() {
+            self.ui.program.key(k, mods);
+            self.after_program_input();
+            return;
+        }
+        match self.focused_owner() {
+            Some(Owner::OwnPages) => {
+                let events = self.ui.key(k, mods);
+                self.dispatch(events);
+            }
+            Some(Owner::Program) => {
+                self.ui.program.key(k, mods);
+                self.after_program_input();
+            }
+            None => {
+                let taken: bool = self.with_hooks(|h, cx| h.key(cx, k, mods));
+                if !taken && matches!(k, gogo_ui::Key::Tab | gogo_ui::Key::TabBack) {
+                    let events = self.ui.key(k, mods);
+                    self.dispatch(events);
+                }
+            }
+        }
     }
 
-    /// Seconds since program started: time of an input sample.
-    fn now(&self) -> f64 {
-        self.started.elapsed().as_secs_f64()
+    /// Tells the hooks that the program just got input: a touch, a key,
+    /// back, a wheel turn, the clipboard or the keyboard's text. What a
+    /// page asked of the app with it is answered there.
+    fn after_program_input(&mut self) {
+        self.with_hooks(|h, cx| h.after_program_input(cx));
+        self.carry_out_asks();
+    }
+
+    /// Carries out what the program's pages asked of the device
+    /// (`turbodot::PlatformAsk`) since the last call.
+    fn carry_out_asks(&mut self) {
+        self.device_asks.carry_out(&*self.device, &mut self.ui.program);
+    }
+
+    /// Hands a photo another app shared into this one to the hooks
+    /// (`Hooks::image_shared_in`), if one came.
+    fn hand_shared_image(&mut self) {
+        let Some(image) = self.device.shared_image() else { return };
+        log::info!("TURBODOT_PLATFORM shared image: {image:?}");
+        self.with_hooks(|h, cx| h.image_shared_in(cx, image));
+        self.carry_out_asks();
+    }
+
+    /// The desktop Escape / the Android back key: the program's first,
+    /// then the hooks'.
+    fn back_key(&mut self) {
+        // A page of the program answers first.
+        // On its first page the program says the request is not used.
+        if self.ui.program.back() {
+            self.after_program_input();
+            return;
+        }
+        self.with_hooks(|h, cx| h.back(cx));
+    }
+
+    /// Ctrl+C/X/V (and the edit bar's taps) on the stack holding focus:
+    /// gogo hands the selected text out and takes pasted text in — the
+    /// clipboard IO is the device's (gogo stays clipboard-free).
+    fn clipboard(&mut self, ch: char) {
+        let Some(owner) = self.focused_owner() else { return };
+        let device = self.device.clone();
+        let Some(stack) = self.stack_of(owner) else {
+            // A field of a page of the program: the program writes the
+            // field and hands its page the change.
+            match ch {
+                'c' => {
+                    if let Some(t) = self.ui.program.selected_text() {
+                        device.clipboard_set(&t);
+                    }
+                }
+                'x' => {
+                    if let Some(t) = self.ui.program.cut_selected_text() {
+                        device.clipboard_set(&t);
+                    }
+                }
+                'v' => {
+                    if let Some(t) = device.clipboard_get() {
+                        self.ui.program.paste(&t);
+                    }
+                }
+                _ => {}
+            }
+            self.after_program_input();
+            return;
+        };
+        let events: Vec<(PageId, Event)> = {
+            match ch {
+                'c' => {
+                    if let Some(t) = stack.selected_text() {
+                        device.clipboard_set(&t);
+                    }
+                    Vec::new()
+                }
+                'x' => match stack.selected_text() {
+                    Some(t) => {
+                        device.clipboard_set(&t);
+                        stack.delete_selection()
+                    }
+                    None => Vec::new(),
+                },
+                'v' => match device.clipboard_get() {
+                    Some(t) => stack.paste(&t),
+                    None => Vec::new(),
+                },
+                _ => Vec::new(),
+            }
+        };
+        self.dispatch_owned(owner, events);
+    }
+
+    /// Events of the loop's own page (the edit bar) from a key, the
+    /// keyboard's text or a wheel turn: the bar names no handler, so they
+    /// go to the log alone. The bar's taps are answered in `forward_touch`.
+    fn dispatch(&mut self, events: Vec<(PageId, Event)>) {
+        for (_, ev) in events {
+            log::info!("TURBODOT_INPUT {:?} on node {:?} -> None", ev.kind, ev.node);
+        }
+    }
+
+    /// winit's key → the gogo vocabulary; Escape and the Android back key
+    /// go back (`back_key`); unmapped keys drop.
+    fn key_raw(&mut self, k: winit::keyboard::Key) {
+        use winit::keyboard::{Key as W, NamedKey};
+        let mods: Mods = self.mods;
+        match k {
+            W::Named(NamedKey::Escape) | W::Named(NamedKey::GoBack) | W::Named(NamedKey::BrowserBack) => self.back_key(),
+            W::Named(NamedKey::Backspace) => self.key(gogo_ui::Key::Backspace, mods),
+            W::Named(NamedKey::Delete) => self.key(gogo_ui::Key::Delete, mods),
+            W::Named(NamedKey::ArrowLeft) => self.key(gogo_ui::Key::Left, mods),
+            W::Named(NamedKey::ArrowRight) => self.key(gogo_ui::Key::Right, mods),
+            W::Named(NamedKey::Home) => self.key(gogo_ui::Key::Home, mods),
+            W::Named(NamedKey::End) => self.key(gogo_ui::Key::End, mods),
+            W::Named(NamedKey::Enter) => self.key(gogo_ui::Key::Enter, mods),
+            W::Named(NamedKey::Space) => self.key(gogo_ui::Key::Char(' '), mods),
+            W::Named(NamedKey::ArrowUp) => self.key(gogo_ui::Key::Up, mods),
+            W::Named(NamedKey::ArrowDown) => self.key(gogo_ui::Key::Down, mods),
+            W::Named(NamedKey::Tab) => self.key(if mods.shift { gogo_ui::Key::TabBack } else { gogo_ui::Key::Tab }, mods),
+            // The desktop's door of the developer's switch (the phone's
+            // is the four-finger tap).
+            W::Named(NamedKey::F12) => self.with_hooks(|h, cx| h.debug_switch(cx)),
+            W::Character(s) => {
+                for ch in s.chars() {
+                    // Ctrl held: Windows delivers the CONTROL character
+                    // (Ctrl+C = \u{3}); fold it back to the letter so
+                    // one match handles both spellings.
+                    let ch = if mods.ctrl && (1..=26).contains(&(ch as u32)) { char::from(b'a' + ch as u8 - 1) } else { ch };
+                    if mods.ctrl && matches!(ch, 'c' | 'x' | 'v') {
+                        self.clipboard(ch);
+                    } else {
+                        self.key(gogo_ui::Key::Char(ch), mods);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// A pointer sample. The four-finger switch reads it first
+    /// (`four_finger.rs`): while the hooks say the gesture is on
+    /// (`Hooks::is_four_finger_tap_on`), the fourth finger down flips the
+    /// developer's switch (`Hooks::debug_switch`) and that whole touch is
+    /// swallowed until
+    /// every finger lifts — the fingers already forwarded get a Cancel, so
+    /// a pinch two of them began is undone, not finished. Everything else
+    /// goes to `forward_touch`.
+    fn touch(&mut self, sample: PlatformTouch) {
+        self.touch_run.note(&sample);
+        let id: u64 = sample.finger;
+        let swallowing: bool = self.four_finger.swallowing();
+        let fired: bool = match sample.phase {
+            Phase::Down => self.four_finger.down(id, self.hooks.is_four_finger_tap_on(&self.ui.program)),
+            Phase::Up | Phase::Cancel => {
+                self.four_finger.up(id);
+                false
+            }
+            Phase::Move => false,
+        };
+        if fired {
+            let others: Vec<u64> = self.four_finger.fingers().iter().copied().filter(|f| *f != id).collect();
+            for f in others {
+                self.forward_touch(PlatformTouch { phase: Phase::Cancel, finger: f, ..sample });
+            }
+            self.with_hooks(|h, cx| h.debug_switch(cx));
+            return;
+        }
+        if swallowing {
+            return;
+        }
+        self.forward_touch(sample);
+    }
+
+    /// A sample of the mouse, or of a finger winit reports: at (`x`, `y`)
+    /// in window px, taken now.
+    ///
+    /// Needed on a desktop, where winit is the one source of pointer
+    /// input and gives no time of the OS's: the time is when the
+    /// app got the event.
+    fn touch_from_winit(&mut self, phase: Phase, x: f64, y: f64, id: u64) {
+        let tool: Tool = if id == MOUSE_ID { Tool::Mouse } else { Tool::Finger };
+        self.touch(PlatformTouch { phase, finger: id, x_px: x as f32, y_px: y as f32, time_secs: self.touch_clock.elapsed().as_secs_f64(), pressure: 1.0, tool });
+    }
+
+    /// One button of the mouse went down or lifted, at (`x`, `y`) in
+    /// window px.
+    ///
+    /// Needed because the mouse is one pointer with a set of buttons: its
+    /// press starts with the first button down and ends with the last one
+    /// up, and a button in between is a move with another set
+    /// (`Phase::of_mouse_buttons`). Every button goes to the page under
+    /// the mouse that way; the page reads which are down.
+    ///
+    /// While a Surface has the mouse (`Program::is_mouse_captured`) the
+    /// button goes to that Surface, wherever the cursor was.
+    fn mouse_button_at(&mut self, button: Buttons, is_down: bool, x: f64, y: f64) {
+        let before: Buttons = self.mouse_buttons;
+        self.mouse_buttons = if is_down { before.with(button) } else { before.without(button) };
+        // A lift with nothing down: a button that went down outside the
+        // window.
+        let Some(phase) = Phase::of_mouse_buttons(before, self.mouse_buttons) else { return };
+        if self.ui.program.is_mouse_captured() {
+            let epx: f32 = self.epx();
+            let t: f64 = self.touch_clock.elapsed().as_secs_f64();
+            self.ui.program.mouse_button(button, is_down, x as f32 / epx, y as f32 / epx, t, self.mods);
+            self.with_hooks(|h, cx| h.finger_to_program(cx, phase, MOUSE_ID));
+            self.after_program_input();
+            return;
+        }
+        self.touch_from_winit(phase, x, y, MOUSE_ID);
     }
 
     /// Holds the cursor or frees it, as the program says after a frame:
-    /// a Surface has the mouse, or none has.
+    /// a Surface has the mouse (`Program::is_mouse_captured`), or none
+    /// has.
     ///
-    /// Held: hidden and kept in place, or kept inside the window where
-    /// the system cannot keep it in place. The mouse's moves then come
-    /// as the device reports them (`device_event`).
+    /// Held: hidden and kept in place, or kept inside the window where the
+    /// system cannot keep it in place. The mouse's moves then come as the
+    /// device reports them (`device_event`).
     fn hold_or_free_the_cursor(&mut self) {
-        let Some(gfx) = self.gfx.as_ref() else { return };
-        let is_wanted: bool = self.program.is_mouse_captured();
+        let is_wanted: bool = self.ui.program.is_mouse_captured();
         if is_wanted == self.is_cursor_held {
             return;
         }
+        let Some(window) = self.window.as_ref() else { return };
         if is_wanted {
-            if gfx.window.set_cursor_grab(CursorGrabMode::Locked).or_else(|_| gfx.window.set_cursor_grab(CursorGrabMode::Confined)).is_err() {
-                // A system that can do neither: the cursor stays free,
-                // and the Surface still gets the mouse's moves.
-            }
-            gfx.window.set_cursor_visible(false);
+            // A system that can do neither: the cursor stays free, and the
+            // Surface still gets the mouse's moves.
+            let _ = window.set_cursor_grab(CursorGrabMode::Locked).or_else(|_| window.set_cursor_grab(CursorGrabMode::Confined));
+            window.set_cursor_visible(false);
         } else {
-            let _ = gfx.window.set_cursor_grab(CursorGrabMode::None);
-            gfx.window.set_cursor_visible(true);
+            let _ = window.set_cursor_grab(CursorGrabMode::None);
+            window.set_cursor_visible(true);
         }
         self.is_cursor_held = is_wanted;
     }
 
-    /// One frame: advance, lay out, draw.
-    fn frame(&mut self) {
-        self.frame_and_draw();
-        self.hold_or_free_the_cursor();
+    /// Takes every touch sample the device logged since the last call
+    /// and hands each one on, oldest first, as `touch` does.
+    ///
+    /// Needed on Android, where winit hands on one place per touch event
+    /// and no time: here a page gets every sample the screen took, with
+    /// the time the screen took it. Called at a frame's start, so one
+    /// frame sees all the input before it; and before a key from winit,
+    /// so a tap and a key that follows it keep their order.
+    ///
+    /// Allocates nothing: the list is kept and filled again.
+    fn hand_device_touch_samples(&mut self) {
+        if !self.takes_touch_from_device {
+            return;
+        }
+        let mut samples: Vec<PlatformTouch> = std::mem::take(&mut self.device_touch_samples);
+        self.device.take_touch_samples(&mut samples);
+        for sample in samples.drain(..) {
+            if sample.phase == Phase::Down {
+                log::info!("TURBODOT_INPUT touch down at ({:.1}, {:.1}) gfx={}", sample.x_px, sample.y_px, self.gfx.is_some());
+            }
+            self.hooks.touch_sample(&sample);
+            self.touch(sample);
+        }
+        self.device_touch_samples = samples;
     }
 
-    /// `frame` without the cursor's part.
-    fn frame_and_draw(&mut self) {
-        let Some(gfx) = self.gfx.as_mut() else { return };
-        let now: Instant = Instant::now();
-        // A window that was hidden for a minute does not play a minute
-        // of animation in one step.
-        let dt: f32 = now.duration_since(self.last_frame).as_secs_f32().min(0.1);
-        self.last_frame = now;
-        let epx: f32 = gfx.window.scale_factor() as f32;
-        let size: (u32, u32) = (gfx.config.width, gfx.config.height);
-        self.program.set_epx(epx);
-        let is_animating: bool = self.program.frame(size.0 as f32 / epx, size.1 as f32 / epx, dt);
+    /// A pointer sample to the pages: the loop's own page (the edit bar)
+    /// picks first; what it leaves goes to the program's pages, the top
+    /// one first (a canvas page at the bottom gets a finger no page over
+    /// it took).
+    fn forward_touch(&mut self, sample: PlatformTouch) {
+        let PlatformTouch { phase, finger: id, x_px: x, y_px: y, time_secs: t, pressure, tool } = sample;
+        let epx = self.epx();
+        self.touch_samples += 1;
+        // The mouse goes as the mouse with the buttons down now; a finger
+        // or a pen as the device gave it. Both with the keys held.
+        let touch: Touch = if id == MOUSE_ID {
+            Touch { mods: self.mods, ..Touch::mouse(phase, x / epx, y / epx, t, self.mouse_buttons) }
+        } else {
+            Touch { phase, x: x / epx, y: y / epx, t, id, tool, pressure, mods: self.mods, ..Touch::PLAIN }
+        };
+        let (events, taken) = self.ui.pointer(touch, epx);
+        if !taken {
+            // Then the program's pages: they get all the sample says, and
+            // its place in the window's pixels as the device gave it, so
+            // a page that works in pixels (a canvas) reads them as they
+            // are.
+            self.ui.program.pointer_px(PxPoint { x, y }, touch);
+            // Counted whether a page of the program took it or none did
+            // (a lift whose press no page holds any more), so a finger
+            // never stays "down" for the hooks. Before the program's asks
+            // are answered.
+            self.with_hooks(|h, cx| h.finger_to_program(cx, phase, id));
+        }
+        self.after_program_input();
+        if phase == Phase::Up && self.caret_holder_any().is_some() {
+            // A tap landing on the focused field re-raises a keyboard the
+            // user dismissed with Back — the edge sync in redraw stays
+            // quiet because the caret never moved (Android ignores the
+            // call when the keyboard is already up).
+            self.keyboard_shown = true;
+            self.device.show_soft_keyboard(true);
+        }
+        // A tap on the edit bar, the one page of the loop's own stack: the
+        // loop answers it here, through the SAME doors as Ctrl+C/X/V (the
+        // clipboard IO and the &mut text write both live here) — gogo
+        // never touches a clipboard. All keeps the bar up (Copy is the
+        // natural next tap); the other three drop it.
+        for (page, ev) in events {
+            if page != self.ui.edit_bar || ev.kind != EventKind::Activate {
+                continue;
+            }
+            let names: EditBarPage = self.ui.edit_bar_page;
+            let ch = if ev.node == names.cut { Some('x') } else if ev.node == names.copy { Some('c') } else if ev.node == names.paste { Some('v') } else { None };
+            if let Some(ch) = ch {
+                self.clipboard(ch);
+                self.ui.dismiss_edit_bar();
+            } else if ev.node == names.all {
+                self.ui.select_all_focused();
+            }
+        }
+    }
 
-        self.program.gpu_draw(&mut gfx.renderer, &gfx.gpu);
-        let is_animating: bool = is_animating || self.program.is_loading_pictures();
-        gfx.renderer.prepare_pages(&gfx.gpu.device, &gfx.gpu.queue, &self.program, epx, size, &mut self.program.assets.text.borrow_mut(), None);
-        let frame = match gfx.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(frame) | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
-            // A window that is hidden, being resized or lost its surface:
-            // configure again and try on the next frame.
-            _ => {
-                gfx.surface.configure(&gfx.gpu.device, &gfx.config);
-                gfx.window.request_redraw();
+    /// Measures the screen from this moment's readings, the math only when
+    /// one changed. Runs once BEFORE the app's `gpu_ready` too
+    /// (`adopt_gpu_if_ready`).
+    ///
+    /// Needed because the image warm and the app's boot lay out against
+    /// the screen, and the start's stand-in (a 1152 x 648 window at 1 px
+    /// per epx) is not the phone's.
+    ///
+    /// Returns whether the screen changed.
+    fn recalc_screen(&mut self, screen: (u32, u32)) -> bool {
+        let Some(window) = self.window.clone() else { return false };
+        let readings: ScreenReadings = self.screen_readings(screen, &window);
+        self.screen_service.recalculate_if_needed(&readings)
+    }
+
+    /// This moment's window readings (px size, density, the set
+    /// orientation, insets): what the screen's measure and a pretend
+    /// notch read.
+    fn screen_readings(&mut self, screen: (u32, u32), window: &Window) -> ScreenReadings {
+        if self.set_orientation.is_none() && self.device.is_touch_device() {
+            self.set_orientation = self.device.set_orientation();
+        }
+        ScreenReadings {
+            size_px: SizePx { w: screen.0 as i32, h: screen.1 as i32 },
+            density: self.device.dp_scale().unwrap_or(window.scale_factor() as f32),
+            set_orientation: self.set_orientation.unwrap_or(SetOrientation::Sensor),
+            insets: self.insets,
+        }
+    }
+
+    fn redraw_gpu(&mut self) {
+        let Some(window) = self.window.clone() else { return };
+        let frame_start = Instant::now();
+        let Some(gfx) = self.gfx.as_mut() else { return };
+        // In the background there is no surface to draw to; `resumed`
+        // attaches one.
+        if self.is_suspended {
+            return;
+        }
+        let now: Instant = Instant::now();
+        if gfx.retry.is_waiting(now) {
+            return;
+        }
+        // The app is in front with no surface: the one made at adopt or
+        // resume was refused, or an acquire found it lost. Made again.
+        if gfx.core.surface.is_none() {
+            gfx.attach_surface(window.clone());
+        }
+        let Some(surface) = gfx.core.surface.as_ref() else {
+            gfx.retry.back_off(now);
+            return;
+        };
+        if gfx.needs_configure {
+            if !configure_surface(&gfx.core.device, surface, &gfx.core.config) {
+                gfx.retry.back_off(now);
+                return;
+            }
+            gfx.needs_configure = false;
+        }
+        let acquire_start = Instant::now();
+        let frame = match surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(f) | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
+            // What each failure needs before the next try. A Timeout
+            // already waited (a second on Vulkan): the next frame simply
+            // tries again. None of them gives up: dropping the GPU would
+            // take the picture on screen with it.
+            wgpu::CurrentSurfaceTexture::Timeout => {
+                log::warn!("TURBODOT_SURFACE acquire timed out");
+                return;
+            }
+            wgpu::CurrentSurfaceTexture::Occluded => {
+                log::warn!("TURBODOT_SURFACE acquire: window occluded, next try in {:?}", gfx.retry.delay);
+                gfx.retry.back_off(now);
+                return;
+            }
+            wgpu::CurrentSurfaceTexture::Outdated => {
+                log::warn!("TURBODOT_SURFACE acquire: surface outdated, configuring again");
+                gfx.needs_configure = !configure_surface(&gfx.core.device, surface, &gfx.core.config);
+                if gfx.needs_configure {
+                    gfx.retry.back_off(now);
+                }
+                return;
+            }
+            // wgpu: a lost surface is made anew, then configured. A
+            // Validation error means the surface's state is broken the same
+            // way (a configure that failed after wgpu took the old
+            // swapchain). The next try attaches a new one.
+            wgpu::CurrentSurfaceTexture::Lost => {
+                gfx.drop_lost_surface(now, "lost");
+                return;
+            }
+            wgpu::CurrentSurfaceTexture::Validation => {
+                gfx.drop_lost_surface(now, "refused (validation)");
                 return;
             }
         };
+        if self.options.tests.surface_lost && self.frames_drawn == 300 {
+            // Once: a skipped frame does not count, so the 300th would
+            // come again at every try.
+            self.options.tests.surface_lost = false;
+            // The frame is given back unpresented before its surface goes.
+            drop(frame);
+            gfx.drop_lost_surface(now, "lost (--surface-lost-test)");
+            return;
+        }
+        gfx.retry.reset();
+        let _gl_hold = GlFrameHold::begin(&gfx.core.device);
+        let acquire_ms = acquire_start.elapsed().as_secs_f32() * 1000.0;
         let view = frame.texture.create_view(&Default::default());
-        let mut encoder = gfx.gpu.device.create_command_encoder(&Default::default());
+
+        let shot: Option<Shot> = self.options.shot.clone();
+        let screen = (gfx.core.config.width, gfx.core.config.height);
+        let ui_start = Instant::now();
+        let ui_allocs_at: u64 = alloc_count::allocations();
+        let readings: ScreenReadings = self.screen_readings(screen, &window);
+        self.last_readings = Some(readings);
+        let screen_changed: bool = self.screen_service.recalculate_if_needed(&readings);
+        if screen_changed {
+            // Every page lays out again against the new screen.
+            for (_, p) in self.ui.stack.iter_mut() {
+                p.runtime.dirty = true;
+            }
+        }
+        let epx: f32 = self.screen_service.screen().px_per_epx;
+        let safe: EdgesEpx = self.screen_service.screen().safe_with_ime_lift(self.insets);
+        let dt: f32 = self.ui.frame_dt();
+        // The hooks' frame before the pages': the
+        // clock, the screen, the insets, the keyboard state. The screen is
+        // copied out for the call (the hooks borrow the loop).
+        let screen_now: Screen = *self.screen_service.screen();
+        let now_secs: f64 = self.boot.elapsed().as_secs_f64();
+        let keyboard_shown: bool = self.keyboard_shown;
+        let app_start = Instant::now();
+        let app_allocs_at: u64 = alloc_count::allocations();
+        let facts = FrameFacts { dt, now_secs, size_px: screen, screen: &screen_now, screen_changed, safe, keyboard_shown };
+        self.with_hooks(|h, cx| h.before_pages(cx, &facts));
+        let app: FramePart = part_since(app_start, app_allocs_at);
+        let pages_frame_start = Instant::now();
+        let pages_frame_allocs_at: u64 = alloc_count::allocations();
+        let is_animating: bool = self.ui.frame(dt, screen, self.screen_service.screen(), safe);
+        self.with_hooks(|h, cx| h.after_pages(cx));
+        self.ui.sync_edit_bar(screen, epx);
+        let pages_frame: FramePart = part_since(pages_frame_start, pages_frame_allocs_at);
+        let Some(gfx) = self.gfx.as_mut() else { return };
+        let pictures_start = Instant::now();
+        let pictures_allocs_at: u64 = alloc_count::allocations();
+        let was_page_freed: bool = self.ui.stack.take_freed();
+        self.ui.load_pictures_for_draws(&gfx.core.program_gpu, &mut gfx.core.ui_renderer, was_page_freed);
+        let pictures: FramePart = part_since(pictures_start, pictures_allocs_at);
+        let prepare_start = Instant::now();
+        let prepare_allocs_at: u64 = alloc_count::allocations();
+        // The program's pages under the loop's own; strings live per page —
+        // the renderer resolves them through the page that owns each
+        // command.
+        let lists = FrameLists { ui: &self.ui };
+        gfx.core.ui_renderer.prepare_pages(&gfx.core.device, &gfx.core.queue, &lists, epx, screen, &mut self.ui.program.assets().text.borrow_mut(), self.ui.program.assets().locale.as_deref());
+        let prepare: FramePart = part_since(prepare_start, prepare_allocs_at);
+        let app_and_pages: FramePart = part_since(ui_start, ui_allocs_at);
+        let pages = FramePart { ms: app_and_pages.ms - app.ms, allocations: app_and_pages.allocations - app.allocations };
+
+        let submit_start = Instant::now();
+        let submit_allocs_at: u64 = alloc_count::allocations();
+        gfx.ready_depth();
+        let mut encoder = gfx.core.device.create_command_encoder(&Default::default());
         {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("the window"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store } })],
-                depth_stencil_attachment: gfx.depth.as_ref().map(crate::gpu::depth_attachment),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            let program = &self.program;
-            gfx.renderer.render_with(&mut pass, &mut |place, pass| {
+            let mut pass = encoder
+                .begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("present"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(self.options.background), store: wgpu::StoreOp::Store },
+                    })],
+                    depth_stencil_attachment: gfx.depth.as_ref().map(|(depth, _)| crate::depth_attachment(depth)),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                })
+                .forget_lifetime();
+            // A `draw=gpu` Surface is of a page of the program (the
+            // stickers page's layer): the program has that page draw it.
+            let program = &self.ui.program;
+            gfx.core.ui_renderer.render_with(&mut pass, &mut |place, pass| {
                 program.draw_gpu_surface(place, pass);
             });
         }
-        gfx.gpu.queue.submit([encoder.finish()]);
-        gfx.gpu.queue.present(frame);
-        if is_animating {
-            gfx.window.request_redraw();
+        // The picture lands when the hooks say the app shows what the
+        // shot is for; by default after the shot's frames.
+        let is_shot_now: bool = shot.as_ref().is_some_and(|s| self.hooks.is_ready_for_shot(self.shot_frames + 1, s));
+        if is_shot_now {
+            // Copy the finished frame out before it goes to the screen.
+            let staging = copy_frame_to_buffer(&gfx.core.device, &mut encoder, &frame.texture, gfx.core.config.width, gfx.core.config.height);
+            gfx.core.queue.submit([encoder.finish()]);
+            let shot: &Shot = shot.as_ref().expect("a shot run");
+            save_frame(&gfx.core.device, &staging, gfx.core.config.width, gfx.core.config.height, gfx.core.config.format, &shot.out);
+            // Off-screen nodes next to the shot (`<stem>.offscreen.txt`):
+            // the parity run counts them per page — a grown box shoves its
+            // anchored children past the edge while a dark page's pixel
+            // mean barely moves.
+            let viewport = Rect::new(0.0, 0.0, gfx.core.config.width as f32 / shot.px_per_epx, gfx.core.config.height as f32 / shot.px_per_epx);
+            let mut lines = String::new();
+            for (_, p) in self.ui.stack.iter() {
+                for id in gogo_ui::layout::offscreen(&p.page, p.kept.frame(), viewport) {
+                    let r = p.kept.rects()[id.index()];
+                    let name = p.page.str(p.page.nodes[id.index()].name);
+                    lines.push_str(&format!("{} {} {} {} {}\n", if name.is_empty() { "(unnamed)" } else { name }, r.x, r.y, r.w, r.h));
+                }
+            }
+            let sidecar = shot.out.with_extension("offscreen.txt");
+            if let Err(e) = std::fs::write(&sidecar, &lines) {
+                log::warn!("offscreen sidecar {}: {e}", sidecar.display());
+            }
+            println!("TURBODOT_OFFSCREEN {}", lines.lines().count());
+            if shot.rects {
+                for (_, p) in self.ui.stack.iter() {
+                    for (i, node) in p.page.nodes.iter().enumerate() {
+                        if node.name != NO_STR && i < p.kept.rects().len() {
+                            let r = p.kept.rects()[i];
+                            println!("TURBODOT_RECT {} {} {} {} {}", p.page.str(node.name), r.x, r.y, r.w, r.h);
+                        }
+                    }
+                }
+            }
+            self.exit_requested = true;
+        } else {
+            gfx.core.queue.submit([encoder.finish()]);
+        }
+        let submit: FramePart = part_since(submit_start, submit_allocs_at);
+        let present_start = Instant::now();
+        gfx.core.queue.present(frame);
+        let present_ms = present_start.elapsed().as_secs_f32() * 1000.0;
+        if self.frames_drawn == 0 {
+            log::info!("TURBODOT_BOOT first gpu frame at {} ms", self.boot.elapsed().as_millis());
+            self.with_hooks(|h, cx| h.first_frame_drawn(cx));
+            if self.options.tests.panic {
+                panic!("--panic-test: deliberate panic on the first GPU frame");
+            }
+        }
+        self.frames_drawn += 1;
+        let numbers = FrameNumbers {
+            frame_ms: frame_start.elapsed().as_secs_f32() * 1000.0,
+            wait_ms: acquire_ms + present_ms,
+            app,
+            pages,
+            pages_frame,
+            pictures,
+            prepare,
+            submit,
+            touch_samples: std::mem::take(&mut self.touch_samples),
+            is_animating,
+        };
+        self.with_hooks(|h, cx| h.frame_drawn(cx, &numbers));
+        if let Some(shot) = shot {
+            self.shot_frames += 1;
+            let epx: f32 = shot.px_per_epx;
+            // The gesture lands after the first laid-out frame; a hold stays
+            // down through the shot, a tap lifts on the next frame.
+            if self.shot_frames == 2 {
+                if let Some(name) = shot.arrangement.as_deref() {
+                    self.ui.go(name);
+                }
+                if let Some(at) = shot.hold.or(shot.tap) {
+                    self.mouse_button_at(Buttons::PRIMARY, true, (at.x * epx) as f64, (at.y * epx) as f64);
+                }
+            }
+            if self.shot_frames == 3 {
+                if let Some(at) = shot.tap {
+                    self.mouse_button_at(Buttons::PRIMARY, false, (at.x * epx) as f64, (at.y * epx) as f64);
+                }
+            }
+        }
+    }
+
+    /// The soft keyboard follows the caret's EDGES: show when a field
+    /// takes the caret, hide when it goes away, whatever moved it — tap,
+    /// Tab, wheel, blur, page
+    /// reset. Edges, NOT the level: syncing the level re-raised a
+    /// keyboard the user had dismissed with Back (the caret was still
+    /// set — found on device 2026-09-02); after a Back dismiss the
+    /// keyboard now stays down until the field is tapped again (the
+    /// re-raise in `touch`). Runs every redraw AND right after a
+    /// hardware key in the pump — a Tab moves the caret MID-BATCH, and
+    /// the barrier must be up before the next queued IME push lands in
+    /// the new field (S24, 2026-09-02).
+    fn sync_ime_focus(&mut self) {
+        let holder = self.caret_holder_any();
+        if holder != self.ime_field {
+            self.ime_field = holder;
+            self.ime_seeded = (String::new(), 0, 0);
+            self.ime_barrier = holder.is_some();
+            self.ime_barrier_drops = 0;
+            self.keyboard_shown = holder.is_some();
+            self.device.show_soft_keyboard(holder.is_some());
+            // The IME edits a WHOLE text state, not keys (GameActivity's
+            // GameTextInput): seed it from the field taking the caret so
+            // backspace and autocorrect act on the real text.
+            if let Some((owner, i, _)) = holder {
+                if let Some((text, lo, hi)) = self.ime_seed_of(owner, i) {
+                    self.ime_seeded = (text.clone(), lo, hi);
+                    self.device.ime_seed(&text, lo, hi);
+                }
+            }
+        } else if let Some((owner, i, _)) = holder {
+            // A LOCAL change moved the field under the IME (a long-press
+            // select, the bar's All, a paste): re-seed, or the IME's next
+            // state push reverts it. Ordinary typing never lands here —
+            // each push updates `ime_seeded` in the pump, so composing
+            // (autocorrect spans) is never restarted.
+            if let Some((text, lo, hi)) = self.ime_seed_of(owner, i) {
+                if self.ime_seeded != (text.clone(), lo, hi) {
+                    self.ime_seeded = (text.clone(), lo, hi);
+                    self.device.ime_seed(&text, lo, hi);
+                }
+            }
+        }
+    }
+
+    fn redraw(&mut self) {
+        // First in the frame: every touch since the last frame, before
+        // anything of this frame reads what a touch changed.
+        self.hand_device_touch_samples();
+        self.sync_ime_focus();
+        // The OS's answers and notices (a gallery save, a pick, the
+        // keyboard, the insets) queued since the last frame, each in the
+        // log.
+        let platform_events = self.device.drain_events();
+        for e in &platform_events {
+            log::info!("TURBODOT_PLATFORM {e:?}");
+        }
+        // The hooks take them first (an app's own services answer there).
+        self.with_hooks(|h, cx| h.platform_events(cx, &platform_events));
+        // The parts' answers (ads, billing) to their own hooks.
+        #[cfg(any(feature = "ads", feature = "billing"))]
+        for e in &platform_events {
+            let PlatformEvent::App { name, args } = e else { continue };
+            #[cfg(feature = "ads")]
+            if let Some(event) = crate::AdEvent::parse(name, args) {
+                self.with_hooks(|h, cx| h.ad_event(cx, &event));
+                continue;
+            }
+            #[cfg(feature = "billing")]
+            if let Some(event) = crate::PurchaseEvent::parse(name, args) {
+                self.with_hooks(|h, cx| h.purchase_event(cx, &event));
+            }
+        }
+        // The device's answers to the pages that asked.
+        self.device_asks.hand_answers(&*self.device, &mut self.ui.program, &platform_events);
+        if self.is_earlier_run_pending && self.frames_drawn >= 2 {
+            self.is_earlier_run_pending = false;
+            self.device_asks.hand_kept_answer(&*self.device, &mut self.ui.program);
+            self.hand_shared_image();
+        }
+        // The IME pump: every IME edit arrives as a whole text
+        // state (TurboDotActivity's stateChanged forward), Done commits like
+        // Enter, and a Back-dismiss keeps the flip state honest.
+        for e in &platform_events {
+            match e {
+                PlatformEvent::ImeState { text, start, end, .. } => {
+                    if let Some((owner, i, _)) = self.ime_field {
+                        // Java's span is UTF-16 code units; gogo takes
+                        // chars (the device is the unit boundary).
+                        let (start, end) = (android::chars_from_utf16(text, *start), android::chars_from_utf16(text, *end));
+                        // The cross-field barrier: a push in flight from
+                        // the field focus LEFT must not land in this one.
+                        // The seed's echo (or the valve) lifts it.
+                        if self.ime_barrier {
+                            if self.ime_seeded == (text.clone(), start, end) {
+                                self.ime_barrier = false;
+                            } else {
+                                self.ime_barrier_drops += 1;
+                                if self.ime_barrier_drops <= 32 {
+                                    log::info!("TURBODOT_INPUT ime push dropped at the focus-move barrier");
+                                    if self.ime_barrier_drops % 8 == 0 {
+                                        // Still no echo: drive the IME to
+                                        // the seed again.
+                                        let (t, lo, hi) = self.ime_seeded.clone();
+                                        self.device.ime_seed(&t, lo, hi);
+                                    }
+                                    continue;
+                                }
+                                self.ime_barrier = false;
+                            }
+                        }
+                        let events = match self.stack_of(owner) {
+                            Some(stack) => {
+                                let p = stack.get_mut(i);
+                                p.input.ime_replace(&mut p.page, &mut p.runtime, text, start, end)
+                            }
+                            // The program writes its page's field and
+                            // hands that page the change itself.
+                            None => {
+                                self.ui.program.ime_replace(text, start, end);
+                                Default::default()
+                            }
+                        };
+                        // The push is now what the IME saw — remember the
+                        // field's RESULTING state (max_length may trim), so
+                        // the local-change re-seed stays quiet through
+                        // ordinary typing.
+                        if let Some(seed) = self.ime_seed_of(owner, i) {
+                            self.ime_seeded = seed;
+                        }
+                        let events: Vec<(PageId, Event)> = events.into_iter().map(|ev| (i, ev)).collect();
+                        self.dispatch_owned(owner, events);
+                    }
+                }
+                // EditorInfo's IME_ACTION_DONE — the soft keyboard's
+                // Enter: the field commits through the one Enter door.
+                PlatformEvent::ImeAction { action: 6 } => self.key(gogo_ui::Key::Enter, Mods::NONE),
+                PlatformEvent::ImeVisibility { visible } => self.keyboard_shown = *visible,
+                // Breadcrumb only: the device holds the value (`dp_scale`)
+                // and the next frame's readings recalculate from it.
+                PlatformEvent::DensityChanged { dpi } => log::info!("DENSITY-PASS {dpi} dpi"),
+                // What can be made again is ballast, but only at the
+                // level that matters while the app is in front: a
+                // background level would be answered on the resume after
+                // the squeeze, freeing for nothing.
+                PlatformEvent::TrimMemory { level } => {
+                    if android::is_memory_pressure(*level) {
+                        self.with_hooks(|h, cx| h.memory_low(cx));
+                    }
+                }
+                PlatformEvent::Insets(reading) => {
+                    // Device breadcrumb: every pass, whole. Needed because
+                    // EPX-RECALC prints the cutout only — the bars and IME
+                    // bottom that lift the safe edge were invisible in
+                    // logcat, and a hidden nav bar reported as 144 px went
+                    // undiagnosed for a week (OnePlus, 2026-09-13). Passes
+                    // are rare (rotation, keyboard), so the log stays quiet.
+                    log::info!("INSETS-PASS {:?}", reading);
+                    self.insets = Some(*reading);
+                }
+                PlatformEvent::HardwareKey { code, meta, unicode } => {
+                    if let Some((k, mods)) = android::keys::key_from_key_event(*code, *meta, *unicode) {
+                        self.key(k, mods);
+                        // A Tab just moved the caret MID-BATCH: arm the
+                        // focus-move barrier NOW, or the IME pushes queued
+                        // behind this key land in the new field.
+                        self.sync_ime_focus();
+                    }
+                }
+                _ => {}
+            }
+        }
+        if self.gfx.is_none() && !self.gpu_refused {
+            self.adopt_gpu_if_ready();
+        }
+        if self.gfx.is_some() {
+            self.redraw_gpu();
+        }
+        // Idle at the frame's end: Android parks in the device's wait
+        // until user activity; the desktop WAITS for an OS event instead
+        // of pumping — the hooks' gate decides both. Scripted runs (shots, a hook's
+        // fixture) keep the always-pumping loop.
+        let now_secs: f64 = self.boot.elapsed().as_secs_f64();
+        // A caret in a field of a page of the program counts as text
+        // entry too: the hooks take the word from here, and the loop must
+        // not park while the keyboard rises over a page's field.
+        let keyboard_shown: bool = self.keyboard_shown || self.ui.program.caret_holder().is_some();
+        // The Android park runs ONLY while a window surface is alive.
+        //
+        // Needed because the OS hands a new surface over on the UI thread
+        // and blocks it, with no timeout, until THIS loop adopts the window
+        // (the glue's android_app_set_window): an engine parked between the
+        // resume and that handover never polls, the UI thread never
+        // returns, and the user sees a frozen screen, then "app isn't
+        // responding". TurboDotActivity.surfaceCreated wakes the park too; this
+        // gate covers every road to a surface, named there or not.
+        //
+        // A surface that cannot draw yet (a refused configure, a failed
+        // acquire, none made) waits out `DrawRetry` instead: the loop sleeps
+        // to its time (`control_flow_between_frames`), where a park would
+        // hold the try back until the next touch. A paused activity gets no
+        // redraw at all and its loop sleeps.
+        let can_draw: bool = self.gfx.as_ref().is_some_and(|g| g.can_draw());
+        // A page of the program still moves, lazy pictures are still on
+        // the decode thread, or the hooks need frames: parked, they would
+        // show only at the next touch.
+        self.carry_out_asks();
+        // A page waits for the device's answer on a PC: the stand-in
+        // answers inside the ask, and no OS event comes to wake a waiting
+        // loop for it. Android's answer wakes the park itself
+        // (`IdleWait.noteSignalQueued`).
+        let is_answer_due: bool = !cfg!(target_os = "android") && self.ui.program.is_waiting_for_answer();
+        let is_program_busy: bool = self.ui.is_program_busy() || self.hooks.needs_frames(&self.ui.program) || self.is_earlier_run_pending || is_answer_due;
+        if cfg!(target_os = "android") && can_draw && !is_program_busy {
+            let boot: Instant = self.boot;
+            self.with_hooks(|h, cx| h.park(cx, keyboard_shown, &mut || boot.elapsed().as_secs_f64()));
+        }
+        self.idle_wait = !cfg!(target_os = "android") && !is_program_busy && self.options.shot.is_none() && self.hooks.may_wait(&self.ui.program, now_secs, keyboard_shown);
+        if let Some(window) = &self.window {
+            if !self.idle_wait && self.draw_retry_at().is_none() {
+                window.request_redraw();
+            }
+        }
+    }
+
+    /// When a frame that could not draw is tried again, if one is pending:
+    /// the loop sleeps until then instead of redrawing at once.
+    fn draw_retry_at(&self) -> Option<Instant> {
+        self.gfx.as_ref().and_then(|g| g.retry.at)
+    }
+}
+
+/// The samples from a first finger's down until every finger is up.
+///
+/// Needed for one log line a run (`TURBODOT_INPUT touch run`): how many
+/// samples the pages got and how long the run took by the samples' own
+/// times. On a phone it shows whether every sample the screen took came
+/// through (a fast swipe has far more samples than frames) and whether
+/// the times are the screen's.
+#[derive(Default)]
+struct TouchRun {
+    fingers_down: u32,
+    sample_count: u32,
+    first_time_secs: f64,
+}
+
+impl TouchRun {
+    fn note(&mut self, sample: &PlatformTouch) {
+        if self.fingers_down == 0 && sample.phase != Phase::Down {
+            return; // a sample of no run: its down came before the app took touches
+        }
+        if self.fingers_down == 0 {
+            self.sample_count = 0;
+            self.first_time_secs = sample.time_secs;
+        }
+        self.sample_count += 1;
+        match sample.phase {
+            Phase::Down => self.fingers_down += 1,
+            Phase::Up | Phase::Cancel => self.fingers_down -= 1,
+            Phase::Move => {}
+        }
+        if self.fingers_down == 0 {
+            log::info!("TURBODOT_INPUT touch run: {} samples in {:.1} ms", self.sample_count, (sample.time_secs - self.first_time_secs) * 1000.0);
         }
     }
 }
 
-impl<A: 'static> ApplicationHandler for ProgramWindow<'_, A> {
-    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.gfx.is_some() {
+/// Picks the event loop's control flow for the time between two frames.
+///
+/// Needed because winit's Android loop delivers no redraw while the
+/// activity is paused, and under `ControlFlow::Poll` it then polls with a
+/// zero timeout for as long as the app stays in the background: the main
+/// thread kept a CPU core 100 % busy with the app off screen — a warm
+/// phone and a draining battery (OnePlus A0001, 499 of 500 CPU ticks in
+/// 5 s). Under `Wait` the loop sleeps until
+/// Android sends a lifecycle or window command, a new surface included.
+///
+/// `Wait` does NOT slow an Android frame: every `App::redraw` ends in
+/// `request_redraw`, and winit polls without waiting while a redraw is
+/// pending and the activity runs.
+///
+/// `retry_at`: a frame that could not draw is tried again then
+/// (`DrawRetry`); `App::redraw` skips its `request_redraw` and the loop
+/// sleeps to that time, where `new_events` asks for the redraw.
+///
+/// Returns `WaitUntil` for a pending try, `Wait` on Android and for a
+/// desktop idle wait, `Poll` otherwise.
+fn control_flow_between_frames(on_android: bool, idle_wait: bool, retry_at: Option<Instant>) -> ControlFlow {
+    if let Some(at) = retry_at {
+        ControlFlow::WaitUntil(at)
+    } else if on_android || idle_wait {
+        ControlFlow::Wait
+    } else {
+        ControlFlow::Poll
+    }
+}
+
+/// Keeps wgpu's GL context current on this thread from a frame's acquire
+/// until the guard drops after present: wgpu-hal's `hold_current`, which
+/// only turbogpu (wgpu with TurboDot's GL changes) has.
+///
+/// Needed because wgpu's GL backend makes the context current and releases
+/// it around every call, EGL flushes at every release, and on the OnePlus
+/// A0001 that was two GPU jobs a call, about 7 calls a frame.
+///
+/// Holds nothing on Vulkan, and nothing while any pipeline build thread
+/// runs (`crate::build_threads`): such a thread needs the context for
+/// every pipeline, and a frame waiting for it would wait forever. A thread
+/// started inside a held frame is covered by its waiter letting go first.
+struct GlFrameHold {
+    device: wgpu::Device,
+    held: bool,
+}
+
+impl GlFrameHold {
+    fn begin(device: &wgpu::Device) -> GlFrameHold {
+        let held: bool = !crate::build_threads::any_running()
+            // SAFETY: only the hal device's context is read; nothing is
+            // created or destroyed through it.
+            && unsafe { device.as_hal::<wgpu::hal::api::Gles>() }.is_some_and(|hal| hal.context().hold_current());
+        GlFrameHold { device: device.clone(), held }
+    }
+}
+
+impl Drop for GlFrameHold {
+    fn drop(&mut self) {
+        if !self.held {
             return;
         }
-        let attributes = Window::default_attributes().with_title(self.options.title).with_inner_size(LogicalSize::new(self.options.width as f64, self.options.height as f64));
-        let started: Result<Gfx, String> = event_loop.create_window(attributes).map_err(|e| format!("no window: {e}")).and_then(|window| Gfx::new(Arc::new(window), self.program.depth_format()));
-        match started {
-            Ok(gfx) => {
-                gfx.window.request_redraw();
-                self.gfx = Some(gfx);
+        // SAFETY: as in `begin`.
+        if let Some(hal) = unsafe { self.device.as_hal::<wgpu::hal::api::Gles>() } {
+            hal.context().release_current();
+        }
+    }
+}
+
+/// Copies the presented frame into a mapped-readable buffer (rows padded
+/// to wgpu's alignment).
+fn copy_frame_to_buffer(device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, texture: &wgpu::Texture, width: u32, height: u32) -> wgpu::Buffer {
+    let bytes_per_row = (width * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+    let staging = device.create_buffer(&wgpu::BufferDescriptor { label: Some("shot"), size: (bytes_per_row * height) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
+    encoder.copy_texture_to_buffer(
+        wgpu::TexelCopyTextureInfo { texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+        wgpu::TexelCopyBufferInfo { buffer: &staging, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(bytes_per_row), rows_per_image: None } },
+        wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+    );
+    staging
+}
+
+/// Waits for the copy and writes the frame as an RGBA PNG (BGRA surfaces
+/// are swapped on the way).
+fn save_frame(device: &wgpu::Device, staging: &wgpu::Buffer, width: u32, height: u32, format: wgpu::TextureFormat, out: &std::path::Path) {
+    let bytes_per_row = (width * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+    let slice = staging.slice(..);
+    let (tx, rx) = mpsc::channel();
+    slice.map_async(wgpu::MapMode::Read, move |r| {
+        let _ = tx.send(r);
+    });
+    crate::gpu_wait::wait_for_gpu(device, "save_frame");
+    rx.recv().expect("map callback").expect("map");
+    let data = slice.get_mapped_range().expect("mapped range");
+    let bgra = matches!(format, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb);
+    let mut pixels: Vec<u8> = Vec::with_capacity((width * height * 4) as usize);
+    // One copy per row out of the mapped buffer (lint crates/lint/tests/mapped_buffer_reads.rs).
+    let mut row: Vec<u8> = vec![0; (width * 4) as usize];
+    for y in 0..height {
+        row.copy_from_slice(&data[(y * bytes_per_row) as usize..(y * bytes_per_row + width * 4) as usize]);
+        for px in row.chunks_exact(4) {
+            if bgra {
+                pixels.extend_from_slice(&[px[2], px[1], px[0], 255]);
+            } else {
+                pixels.extend_from_slice(&[px[0], px[1], px[2], 255]);
             }
-            Err(why) => {
-                self.failed = Some(why);
-                event_loop.exit();
+        }
+    }
+    drop(data);
+    staging.unmap();
+    if let Some(dir) = out.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    match image::save_buffer(out, &pixels, width, height, image::ColorType::Rgba8) {
+        Ok(()) => log::info!("TURBODOT_SHOT {} {}x{}", out.display(), width, height),
+        Err(e) => log::error!("TURBODOT_SHOT {}: {e}", out.display()),
+    }
+}
+
+impl<A: 'static, H: Hooks<A>> ApplicationHandler for App<A, H> {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        let first = self.window.is_none();
+        if first {
+            let mut attrs = Window::default_attributes().with_title(self.options.title.as_str());
+            if let Some(shot) = &self.options.shot {
+                attrs = attrs.with_inner_size(PhysicalSize::new(shot.size.w as u32, shot.size.h as u32)).with_resizable(false);
+            } else if let Some(size) = self.options.window_size {
+                attrs = attrs.with_inner_size(LogicalSize::new(size.w as f64, size.h as f64));
+            }
+            let window = Arc::new(event_loop.create_window(attrs).expect("window"));
+            // Dead keys / IME composition reach the pages as commits.
+            window.set_ime_allowed(true);
+            log::info!("TURBODOT_BOOT window at {} ms", self.boot.elapsed().as_millis());
+            self.window = Some(window);
+        }
+        let window = self.window.clone().expect("window");
+        event_loop.set_control_flow(control_flow_between_frames(cfg!(target_os = "android"), false, None));
+        self.is_suspended = false;
+
+        if first {
+            self.start_gpu(window.clone());
+        } else if let Some(gfx) = self.gfx.as_mut() {
+            // Android resume after suspend: the surface is new, the device
+            // and the app's GPU work stay.
+            gfx.replace_surface(window.clone());
+        }
+        if !first {
+            self.with_hooks(|h, cx| h.resumed(cx));
+            // A photo shared while the app was in the background; the
+            // start's own waits for the second frame.
+            if self.options.hears_earlier_runs && !self.is_earlier_run_pending {
+                self.hand_shared_image();
+            }
+        }
+        log::info!("TURBODOT_BOOT resumed at {} ms", self.boot.elapsed().as_millis());
+        window.request_redraw();
+    }
+
+    fn suspended(&mut self, event_loop: &ActiveEventLoop) {
+        // What must survive is saved before the OS may end the process.
+        self.with_hooks(|h, cx| h.paused(cx));
+        self.is_suspended = true;
+        match self.gfx.as_mut() {
+            Some(gfx) => {
+                // The window is gone: its surface goes with it, and so do
+                // the swapchain's full-screen buffers (36–54 MB on an
+                // S24-class screen) that made the background app a likelier
+                // kill, and a depth buffer of the same size. `resumed`
+                // attaches a new surface; the next frame makes the depth.
+                gfx.core.surface = None;
+                gfx.depth = None;
+                gfx.retry.reset();
+            }
+            None => self.is_gpu_surface_stale = true,
+        }
+        // A try that was pending would keep waking the loop in the
+        // background, where no redraw comes to use it.
+        event_loop.set_control_flow(control_flow_between_frames(cfg!(target_os = "android"), false, None));
+        log::info!("TURBODOT_BOOT suspended");
+    }
+
+    /// A wake from another thread (`Cx::waker`): one frame, in which the
+    /// hooks take what woke them (a saved page file, say).
+    fn user_event(&mut self, _event_loop: &ActiveEventLoop, _event: ()) {
+        if let Some(window) = &self.window {
+            window.request_redraw();
+        }
+    }
+
+    fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: StartCause) {
+        // A `DrawRetry`'s time came: the frame tries again. The loop falls
+        // back to its plain control flow first, so a redraw Android does not
+        // deliver cannot leave it waking at a time already past.
+        if matches!(cause, StartCause::ResumeTimeReached { .. }) {
+            event_loop.set_control_flow(control_flow_between_frames(cfg!(target_os = "android"), self.idle_wait, None));
+            if let Some(window) = &self.window {
+                window.request_redraw();
             }
         }
     }
 
+    fn memory_warning(&mut self, _event_loop: &ActiveEventLoop) {
+        // Ignored on purpose. The Android glue turns EVERY
+        // onTrimMemory level into this one event, including the "UI
+        // hidden" notice of every stop, so answering it freed the parked
+        // effects catalog on each background trip. TurboDotActivity forwards
+        // the level itself (`PlatformEvent::TrimMemory`, in `redraw`'s
+        // pump) and that arm is the only one that frees anything.
+    }
+
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        // Nothing sits between winit and the pages; every event reaches
+        // `touch`.
+        let consumed: bool = false;
+        if let WindowEvent::Touch(t) = &event {
+            if t.phase == TouchPhase::Started && !self.takes_touch_from_device {
+                log::info!("TURBODOT_INPUT touch down at {:?} consumed={consumed} gfx={}", t.location, self.gfx.is_some());
+            }
+        }
+        // A key after a tap: the tap's samples first.
+        if matches!(event, WindowEvent::KeyboardInput { .. } | WindowEvent::Ime(_)) {
+            self.hand_device_touch_samples();
+        }
+        // An OS event while the loop waits (desktop idle): the next frame
+        // draws it.
+        if self.idle_wait && !matches!(event, WindowEvent::RedrawRequested) {
+            if let Some(window) = &self.window {
+                window.request_redraw();
+            }
+        }
         match event {
-            WindowEvent::CloseRequested => event_loop.exit(),
-            WindowEvent::Resized(size) => {
-                if let Some(gfx) = self.gfx.as_mut() {
-                    gfx.resize(size.width, size.height);
-                    gfx.window.request_redraw();
+            WindowEvent::CloseRequested => {
+                self.with_hooks(|h, cx| h.quitting(cx));
+                event_loop.exit();
+            }
+            WindowEvent::Focused(is_focused) => {
+                // A window without the keyboard frees a captured mouse,
+                // and has it again with the keyboard.
+                self.ui.program.set_window_focused(is_focused);
+                if !is_focused {
+                    self.with_hooks(|h, cx| h.focus_lost(cx));
                 }
             }
-            WindowEvent::ScaleFactorChanged { .. } => self.redraw(),
-            WindowEvent::Focused(is_focused) => {
-                self.program.set_window_focused(is_focused);
-                self.redraw();
+            WindowEvent::Resized(size) => {
+                if let Some(gfx) = self.gfx.as_mut() {
+                    gfx.core.config.width = size.width.max(1);
+                    gfx.core.config.height = size.height.max(1);
+                    if let Some(surface) = gfx.core.surface.as_ref() {
+                        gfx.needs_configure = !configure_surface(&gfx.core.device, surface, &gfx.core.config);
+                    }
+                }
             }
-            // A held cursor has no place: its moves come from the device.
+            WindowEvent::RedrawRequested => {
+                self.redraw();
+                self.hold_or_free_the_cursor();
+                if self.exit_requested {
+                    event_loop.exit();
+                }
+                event_loop.set_control_flow(control_flow_between_frames(cfg!(target_os = "android"), self.idle_wait, self.draw_retry_at()));
+            }
+            WindowEvent::KeyboardInput { event, .. } if !consumed && event.state == ElementState::Pressed => {
+                self.key_raw(event.logical_key.clone());
+            }
+            WindowEvent::ModifiersChanged(m) => {
+                self.mods = Mods { shift: m.state().shift_key(), ctrl: m.state().control_key(), alt: m.state().alt_key() };
+            }
+            WindowEvent::Ime(winit::event::Ime::Commit(commit)) => {
+                for ch in commit.chars() {
+                    self.key(gogo_ui::Key::Char(ch), Mods::NONE);
+                }
+            }
+            // On Android the device's log has every sample of this
+            // event and more (`hand_device_touch_samples`): winit's one
+            // place per event is not read, or a page would get it twice.
+            WindowEvent::Touch(_) if self.takes_touch_from_device => {}
+            WindowEvent::Touch(touch) if !consumed => match touch.phase {
+                TouchPhase::Started => self.touch_from_winit(Phase::Down, touch.location.x, touch.location.y, touch.id),
+                TouchPhase::Moved => self.touch_from_winit(Phase::Move, touch.location.x, touch.location.y, touch.id),
+                TouchPhase::Ended => self.touch_from_winit(Phase::Up, touch.location.x, touch.location.y, touch.id),
+                TouchPhase::Cancelled => self.touch_from_winit(Phase::Cancel, touch.location.x, touch.location.y, touch.id),
+            },
+            // A held cursor has no place: its moves come from the device
+            // (`device_event`).
             WindowEvent::CursorMoved { .. } if self.is_cursor_held => {}
             WindowEvent::CursorMoved { position, .. } => {
-                self.cursor = (position.x as f32, position.y as f32);
-                let (x, y) = self.cursor_epx();
-                self.program.mouse_moved(x, y, self.now(), self.mods);
-                self.redraw();
+                self.cursor = (position.x, position.y);
+                if !self.mouse_buttons.is_none() && !consumed {
+                    self.touch_from_winit(Phase::Move, position.x, position.y, MOUSE_ID);
+                }
+                if !consumed {
+                    // Hover rides every mouse move — a press freezes it
+                    // inside the input machine (the capture bracket).
+                    let epx = self.epx();
+                    let t: f64 = self.touch_clock.elapsed().as_secs_f64();
+                    self.ui.hover(position.x as f32 / epx, position.y as f32 / epx, t, self.mods);
+                }
             }
             WindowEvent::CursorLeft { .. } => {
-                self.program.unhover();
-                self.redraw();
+                self.ui.unhover();
+            }
+            WindowEvent::MouseWheel { delta, .. } if !consumed => {
+                let epx = self.epx();
+                let notches: f32 = wheel_notches(delta, epx);
+                if notches != 0.0 {
+                    let (x, y) = (self.cursor.0 as f32 / epx, self.cursor.1 as f32 / epx);
+                    if !self.ui.program.is_mouse_captured() && self.ui.stack.top_under(x, y).is_some() {
+                        // The edit bar is under the pointer: the turn is
+                        // its own, and the program's pages never see it.
+                        let events = self.ui.wheel(x, y, notches, self.mods);
+                        self.dispatch(events);
+                    } else if self.ui.program.wheel(x, y, notches, self.mods) {
+                        // A page of the program is under the pointer, or a
+                        // Surface has the mouse: it got the turn.
+                        self.with_hooks(|h, cx| h.wheel_to_program(cx));
+                        self.after_program_input();
+                    }
+                }
             }
             WindowEvent::MouseInput { state, button: button @ (MouseButton::Left | MouseButton::Right | MouseButton::Middle), .. } => {
                 let button: Buttons = match button {
@@ -187,86 +2421,308 @@ impl<A: 'static> ApplicationHandler for ProgramWindow<'_, A> {
                     MouseButton::Middle => Buttons::MIDDLE,
                     _ => Buttons::PRIMARY,
                 };
-                let (x, y) = self.cursor_epx();
-                self.program.mouse_button(button, state == ElementState::Pressed, x, y, self.now(), self.mods);
-                self.redraw();
+                self.mouse_button_at(button, state == ElementState::Pressed, self.cursor.0, self.cursor.1);
             }
-            // Mouse's own back button: back request, as Esc is.
-            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Back, .. } => {
-                self.program.back();
-                self.redraw();
-            }
-            WindowEvent::MouseWheel { delta, .. } => {
-                let notches: f32 = match delta {
-                    MouseScrollDelta::LineDelta(_, lines) => lines,
-                    MouseScrollDelta::PixelDelta(by) => by.y as f32 / (TOUCHPAD_PIXELS_PER_NOTCH * self.epx()),
-                };
-                let (x, y) = self.cursor_epx();
-                self.program.wheel(x, y, notches, self.mods);
-                self.redraw();
-            }
-            WindowEvent::ModifiersChanged(mods) => {
-                self.mods = Mods { shift: mods.state().shift_key(), ctrl: mods.state().control_key(), alt: mods.state().alt_key() };
-            }
-            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
-                if event.logical_key == WinitKey::Named(NamedKey::Escape) {
-                    // PC has no back key: Esc is the back request. Does
-                    // nothing on first page.
-                    self.program.back();
-                } else if let Some(key) = key_from_winit(&event.logical_key, self.mods.shift) {
-                    self.program.key(key, self.mods);
-                } else if let Some(text) = &event.text {
-                    for ch in text.chars().filter(|ch| !ch.is_control()) {
-                        self.program.key(Key::Char(ch), self.mods);
-                    }
-                }
-                self.redraw();
-            }
-            WindowEvent::RedrawRequested => self.frame(),
+            // The mouse's own back button: the back request, as Escape is.
+            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Back, .. } => self.back_key(),
             _ => {}
         }
     }
 
-    /// What the mouse itself reported: its move in its own counts,
-    /// before the system speeds a cursor up. Read only while the cursor
-    /// is held; a free mouse comes as `CursorMoved`.
+    /// What the mouse itself reported: its move in its own counts, before
+    /// the system speeds a cursor up. Read only while the cursor is held
+    /// for a Surface that has the mouse; a free mouse comes as
+    /// `CursorMoved`.
     fn device_event(&mut self, _event_loop: &ActiveEventLoop, _id: DeviceId, event: DeviceEvent) {
-        if let (true, DeviceEvent::MouseMotion { delta }) = (self.is_cursor_held, event) {
-            let now: f64 = self.now();
-            self.program.captured_mouse_moved(delta.0 as f32, delta.1 as f32, now, self.mods);
-            self.redraw();
+        let (true, DeviceEvent::MouseMotion { delta }) = (self.is_cursor_held, event) else { return };
+        let t: f64 = self.touch_clock.elapsed().as_secs_f64();
+        if self.ui.program.captured_mouse_moved(delta.0 as f32, delta.1 as f32, t, self.mods) {
+            self.after_program_input();
         }
-    }
-
-    /// Page's file was saved (`Program::on_page_file_saved`). Loop sleeps
-    /// between events, so still pages draw nothing and use no CPU: this
-    /// brings it back. Next frame shows the save.
-    fn user_event(&mut self, _event_loop: &ActiveEventLoop, _event: ()) {
-        self.redraw();
+        // A move while the loop waits (desktop idle): the next frame draws it.
+        if self.idle_wait {
+            if let Some(window) = &self.window {
+                window.request_redraw();
+            }
+        }
     }
 }
 
-/// Shows `program` in a window until window is closed. Esc and mouse's
-/// back button are back requests.
-///
-/// On Windows the GPU starts on Direct3D 12 alone, which is the fastest
-/// start there, and on every backend when that finds no GPU. The
-/// `WGPU_BACKEND` variable names one backend to use instead.
-///
-/// WARNING: call it on the program's main thread; it does not return
-/// before the window is closed.
-///
-/// Returns why no window or no GPU device could be had.
-pub fn start<A: 'static>(options: WindowOptions<'_>, mut program: Program<A>) -> Result<(), String> {
-    let event_loop = EventLoop::new().map_err(|e| format!("no event loop: {e}"))?;
-    let proxy = event_loop.create_proxy();
-    program.on_page_file_saved(move || {
-        let _ = proxy.send_event(());
-    });
-    let mut window = ProgramWindow { options, program, gfx: None, cursor: (0.0, 0.0), mods: Mods::NONE, started: Instant::now(), last_frame: Instant::now(), failed: None, is_cursor_held: false };
-    event_loop.run_app(&mut window).map_err(|e| format!("the event loop stopped: {e}"))?;
-    match window.failed {
-        Some(why) => Err(why),
-        None => Ok(()),
+/// The time and heap allocations since `start`, when the allocation
+/// counter read `allocations_at`: one part of a frame (`FramePart`).
+fn part_since(start: Instant, allocations_at: u64) -> FramePart {
+    FramePart { ms: start.elapsed().as_secs_f32() * 1000.0, allocations: alloc_count::allocations() - allocations_at }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::screen::UiScale;
+
+    /// The loop's test page (`tests/loop_page/loop_test_page.gogo`): a
+    /// field, a lazy picture and an arrangement.
+    ///
+    /// Built into a checked-in file because the crate has no build script;
+    /// `tests/loop_page.rs` fails when that file is out of date.
+    #[allow(dead_code, unused_imports, clippy::all)]
+    pub mod ui {
+        include!("../tests/loop_page/built.rs");
+    }
+
+    /// Window size of the tests that frame a program, px.
+    const SIZE_PX: (u32, u32) = (720, 1600);
+
+    /// A program that shows the loop's test page, with no app state.
+    pub(crate) fn test_program() -> Program<()> {
+        Program::new(&ui::BUILT, (), crate::FileOnlyPage::new(&ui::loop_test_page::PAGE)).expect("the test page can be shown")
+    }
+
+    /// A GPU start that builds no parts of an app's own.
+    struct NoParts;
+
+    impl GpuStartHooks for NoParts {
+        type Parts = ();
+
+        fn build_parts(&mut self, _gpu: &GpuStartCx<'_>) -> Self::Parts {}
+    }
+
+    /// An app with no work beside its program.
+    struct NoHooks;
+
+    impl Hooks<()> for NoHooks {
+        type GpuStart = NoParts;
+
+        fn gpu_start(&mut self) -> NoParts {
+            NoParts
+        }
+    }
+
+    /// `--known-bad-driver-test` sends a good Vulkan GPU to GL before its
+    /// device exists, as a driver on the known-bad list is, and the start
+    /// on GL that follows keeps GL; without the switch that GPU starts on
+    /// Vulkan.
+    #[test]
+    fn the_known_bad_driver_test_sends_a_good_vulkan_gpu_to_gl() {
+        let opts = |known_bad_driver_test: bool| GpuBoot { shot: false, known_bad_driver_test, gl_debug_calls: gpu_start::GlDebugCalls::On, gpu_features: wgpu::Features::empty(), is_dx12_alone: false, dx12_refuse_test: false, depth_format: None };
+        let on_vulkan = |opts: &GpuBoot| App::<(), NoHooks>::create_gfx_core(gpu_start::instance(Some(wgpu::Backends::VULKAN), gpu_start::GlDebugCalls::On), None, PhysicalSize::new(64, 64), opts, Instant::now(), &mut NoParts);
+        if !matches!(on_vulkan(&opts(false)), GpuStart::Ready(..)) {
+            eprintln!("SKIP: no Vulkan GPU off the known-bad list — the known-bad test pin did not run");
+            return;
+        }
+        assert!(matches!(on_vulkan(&opts(true)), GpuStart::UseGl), "the switch counts a good Vulkan driver as known bad");
+        let on_gl = |opts: &GpuBoot| App::<(), NoHooks>::start_on_gl(PhysicalSize::new(64, 64), opts, Instant::now(), &mut NoParts).is_some();
+        if !on_gl(&opts(false)) {
+            eprintln!("SKIP: no GL GPU — the start on GL with the switch did not run");
+            return;
+        }
+        assert!(on_gl(&opts(true)), "the start on GL keeps GL with the switch on");
+    }
+
+    /// The GPU start asks for the adapter's own limits and the app's
+    /// features (`StartOptions::gpu_features`, here the one every backend
+    /// has), so an OpenGL ES 3.0 phone gets a device and an app's
+    /// pipelines get theirs.
+    #[test]
+    fn the_gpu_start_asks_for_the_adapter_s_limits_and_the_app_s_features() {
+        let features: wgpu::Features = wgpu::Features::IMMEDIATES;
+        let opts: GpuBoot = GpuBoot { shot: false, known_bad_driver_test: false, gl_debug_calls: gpu_start::GlDebugCalls::On, gpu_features: features, is_dx12_alone: false, dx12_refuse_test: false, depth_format: None };
+        let instance: wgpu::Instance = gpu_start::instance(None, gpu_start::GlDebugCalls::On);
+        let core: GfxCore = match App::<(), NoHooks>::create_gfx_core(instance, None, PhysicalSize::new(64, 64), &opts, Instant::now(), &mut NoParts) {
+            GpuStart::Ready(core, ()) => *core,
+            _ => {
+                eprintln!("SKIP: no usable GPU adapter — the device request pin did not run");
+                return;
+            }
+        };
+        assert_eq!(core.device.limits(), core.adapter.limits(), "the adapter's own limits");
+        assert!(core.device.features().contains(features), "the app's features");
+    }
+
+    /// A PC window of `size_px` at 2 px per epx, as measured.
+    fn test_screen(size_px: (u32, u32)) -> Screen {
+        let mut screens: ScreenService = ScreenService::new(false, UiScale::Density);
+        screens.recalculate_if_needed(&ScreenReadings { size_px: SizePx { w: size_px.0 as i32, h: size_px.1 as i32 }, density: 2.0, set_orientation: SetOrientation::Sensor, insets: None });
+        *screens.screen()
+    }
+
+    /// Windows starts on Direct3D 12 alone only when nobody named a
+    /// backend, the run takes no picture, and that start has not
+    /// already failed; no other system does.
+    #[test]
+    fn windows_starts_on_dx12_alone_unless_a_backend_is_named() {
+        let vulkan: Option<wgpu::Backends> = Some(wgpu::Backends::VULKAN);
+        assert!(starts_on_dx12_alone(true, None, None, false, false));
+        assert!(!starts_on_dx12_alone(false, None, None, false, false), "another system keeps its own start");
+        assert!(!starts_on_dx12_alone(true, vulkan, None, false, false), "`--backend vulkan` is used as named");
+        assert!(!starts_on_dx12_alone(true, Some(wgpu::Backends::DX12), None, false, false), "a named Direct3D 12 is a plain start, with no second one");
+        assert!(!starts_on_dx12_alone(true, None, vulkan, false, false), "`WGPU_BACKEND` is used as named");
+        assert!(!starts_on_dx12_alone(true, None, None, true, false), "a `--shot` run keeps wgpu's own choice");
+        assert!(!starts_on_dx12_alone(true, None, None, false, true), "a failed start is not tried again");
+    }
+
+    /// Android's loop never polls: in the background a polling loop keeps a
+    /// CPU core 100 % busy. The desktop
+    /// polls between frames and waits only for its idle wait.
+    #[test]
+    fn the_android_loop_waits_between_frames_and_the_desktop_polls_unless_idle() {
+        assert_eq!(control_flow_between_frames(true, false, None), ControlFlow::Wait);
+        assert_eq!(control_flow_between_frames(true, true, None), ControlFlow::Wait);
+        assert_eq!(control_flow_between_frames(false, true, None), ControlFlow::Wait);
+        assert_eq!(control_flow_between_frames(false, false, None), ControlFlow::Poll);
+    }
+
+    /// A wheel's notch is one notch, at any screen scale; a touchpad's
+    /// 48 epx of travel are one notch, so on a 2x screen 24 pixels are a
+    /// quarter of one.
+    #[test]
+    fn a_touchpad_turns_by_parts_of_a_notch() {
+        assert_eq!(wheel_notches(MouseScrollDelta::LineDelta(0.0, -2.0), 2.0), -2.0);
+        assert_eq!(wheel_notches(MouseScrollDelta::PixelDelta(winit::dpi::PhysicalPosition::new(0.0, 24.0)), 2.0), 0.25);
+        assert_eq!(wheel_notches(MouseScrollDelta::PixelDelta(winit::dpi::PhysicalPosition::new(0.0, 48.0)), 1.0), 1.0);
+    }
+
+    /// A frame that could not draw sleeps to its next try on every road,
+    /// never polls: the unpaced loop spun a core.
+    #[test]
+    fn a_pending_draw_retry_sleeps_the_loop_to_its_time() {
+        let at: Instant = Instant::now() + Duration::from_millis(50);
+        for (on_android, idle_wait) in [(true, false), (false, false), (false, true)] {
+            assert_eq!(control_flow_between_frames(on_android, idle_wait, Some(at)), ControlFlow::WaitUntil(at));
+        }
+    }
+
+    /// Tries back off from 50 ms, doubling to a 2 s cap, and a drawn frame
+    /// starts over — a window that stays undrawable costs one try every
+    /// 2 s, and one that recovers is tried again quickly next time.
+    #[test]
+    fn draw_retries_double_to_two_seconds_and_a_drawn_frame_starts_over() {
+        let now: Instant = Instant::now();
+        let mut retry: DrawRetry = DrawRetry::new();
+        assert!(!retry.is_waiting(now));
+        let mut gaps: Vec<u128> = Vec::new();
+        for _ in 0..8 {
+            retry.back_off(now);
+            gaps.push((retry.at.expect("scheduled") - now).as_millis());
+        }
+        assert_eq!(gaps, [50, 100, 200, 400, 800, 1600, 2000, 2000]);
+        assert!(retry.is_waiting(now));
+        assert!(!retry.is_waiting(now + Duration::from_secs(3)));
+        retry.reset();
+        assert_eq!(retry.at, None);
+        retry.back_off(now);
+        assert_eq!((retry.at.expect("scheduled") - now).as_millis(), 50);
+    }
+
+    /// The `lazy_pending()` contract: a lazy image counts from the
+    /// frame a draw names it until its pixels are uploaded; nothing else
+    /// counts.
+    #[test]
+    fn lazy_pending_counts_named_lazy_images_until_uploaded() {
+        let mut ui = Ui::new(test_program());
+        assert_eq!(ui.lazy_pending(), 0, "no draw lists yet — nothing in flight");
+        let Some(image) = (0..ui.program.assets().images.len()).map(ImageKey::from_index).find(|k| ui.program.assets().images.is_lazy(*k)) else { panic!("the test page's picture is lazy") };
+        assert!(ui.program.assets().images.pending_bytes(image).is_some(), "every lazy image starts as file bytes");
+        // A draw naming it puts it in flight …
+        let white = gogo_ui::Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 255]);
+        let bar: PageId = ui.edit_bar;
+        ui.stack.get_mut(bar).draws.push(Draw::Image { rect: gogo_ui::Rect::new(0.0, 0.0, 10.0, 10.0), image, tint: white, fit: gogo_ui::Fit::Contain, window: None, sampling: gogo_ui::Sampling::Smooth });
+        assert_eq!(ui.lazy_pending(), 1);
+        // … and its upload takes it out (the renderer holds the pixels).
+        let _ = ui.program.assets_mut().images.take_pending(image);
+        assert_eq!(ui.lazy_pending(), 0);
+    }
+
+    /// The edit bar is the built-in `edit_bar.gogo` page, composed
+    /// topmost. A matured field long-press makes `sync` show
+    /// it docked against the field with every button up (a selection
+    /// stands, text stands); dropping the raise hides it again. The
+    /// field is the loop's test page's, put on the loop's own stack under
+    /// the bar for this test.
+    #[test]
+    fn the_edit_bar_page_shows_docks_and_hides() {
+        let mut ui = Ui::new(test_program());
+        let size = (1080u32, 2340u32);
+        let epx = 3.0f32;
+        let bi: PageId = ui.edit_bar;
+        let field_page: PageId = ui.stack.add(PageUi::from_static(&ui::loop_test_page::PAGE));
+        ui.stack.order_below(field_page, bi);
+        ui.relayout_all(size, epx);
+        assert!(ui.stack.get(bi).kept.look().gone(&ui.stack.get(bi).page, gogo_ui::NodeId::new(0)), "the bar boots hidden");
+        let field = ui.stack.get(field_page).page.find("field").unwrap();
+        let fr = ui.stack.get(field_page).kept.rects()[field.index()];
+        let (cx, cy) = (fr.x + 4.0, fr.y + fr.h / 2.0);
+        ui.pointer(Touch::mouse(Phase::Down, cx, cy, 0.0, Buttons::PRIMARY), epx);
+        ui.pointer(Touch::mouse(Phase::Up, cx, cy, 0.1, Buttons::NONE), epx);
+        for c in "hello world".chars() {
+            ui.key(gogo_ui::Key::Char(c), Mods::NONE);
+        }
+        ui.relayout_all(size, epx);
+        // The long-press door, matured by hand (finger id 7; the
+        // machine's own pins cover the timing).
+        ui.pointer(Touch { phase: Phase::Down, x: cx, y: cy, t: 1.0, id: 7, ..Touch::PLAIN }, epx);
+        {
+            let p = ui.stack.get_mut(field_page);
+            p.input.tick(&p.page, &mut p.runtime, p.kept.frame(), 0.6);
+        }
+        ui.pointer(Touch { phase: Phase::Up, x: cx, y: cy, t: 1.7, id: 7, ..Touch::PLAIN }, epx);
+        assert_eq!(ui.stack.get(field_page).runtime.edit_bar, Some(field));
+        ui.relayout_all(size, epx);
+        ui.sync_edit_bar(size, epx);
+        let b = ui.stack.get(bi);
+        assert!(!b.kept.look().gone(&b.page, gogo_ui::NodeId::new(0)), "the raise shows the bar page");
+        let names: EditBarPage = ui.edit_bar_page;
+        for n in [names.cut, names.copy, names.paste, names.all] {
+            assert!(!b.kept.look().gone(&b.page, n), "selection + text = every button up");
+        }
+        let bar = b.kept.rects()[names.bar.index()];
+        assert!((bar.y + bar.h + gogo_ui::input::EDIT_BAR_GAP_EPX - fr.y).abs() < 0.5, "docked just above the field: bar {bar:?} field {fr:?}");
+        assert!((bar.x - fr.x).abs() < 0.5, "left edges aligned");
+        // The raise drops (a press elsewhere, blur, an answered button):
+        // the bar page hides again.
+        ui.dismiss_edit_bar();
+        ui.sync_edit_bar(size, epx);
+        let b = ui.stack.get(bi);
+        assert!(b.kept.look().gone(&b.page, gogo_ui::NodeId::new(0)), "no raise, no bar");
+    }
+
+    /// A shot's `--go` flips a page of the program to the arrangement it
+    /// names, and a name no page declares is a miss.
+    ///
+    /// Needed because a `--page` shot's page stands on the program's
+    /// layer: a flip that reached the loop's own pages alone would
+    /// picture the page's first arrangement.
+    #[test]
+    fn go_flips_a_page_of_the_program() {
+        use ui::loop_test_page::Arrangement;
+        let screen: Screen = test_screen(SIZE_PX);
+        let mut ui = Ui::new(test_program());
+        ui.frame(0.016, SIZE_PX, &screen, EdgesEpx::default());
+        let is_wide = |ui: &Ui<()>| ui.program.ui().runtime.arrangement_is(Arrangement::Wide);
+        assert!(!is_wide(&ui), "the page starts in its first arrangement");
+        assert!(ui.go("wide"), "the test page declares it");
+        assert!(is_wide(&ui), "and is flipped to it");
+        assert!(!ui.go("noSuchArrangement"), "a name no page declares is a miss");
+    }
+
+    /// A page of the program that moves keeps the program busy until it
+    /// stands still, and a still program is not busy.
+    ///
+    /// Needed because the loop sleeps while nothing is busy: asleep, a
+    /// page's slide or a tip would stop half way until the next touch.
+    #[test]
+    fn a_moving_page_keeps_the_program_busy_until_it_stands_still() {
+        let screen: Screen = test_screen(SIZE_PX);
+        let mut ui = Ui::new(test_program());
+        for _ in 0..3 {
+            ui.frame(0.016, SIZE_PX, &screen, EdgesEpx::default());
+        }
+        assert!(!ui.is_program_busy(), "a still page: the loop may sleep");
+        assert!(ui.go("wide"));
+        ui.frame(0.016, SIZE_PX, &screen, EdgesEpx::default());
+        assert!(ui.is_program_busy(), "the field widens over 0.2 s");
+        for _ in 0..(0.5_f32 / 0.016) as usize {
+            ui.frame(0.016, SIZE_PX, &screen, EdgesEpx::default());
+        }
+        assert!(!ui.is_program_busy(), "the flip landed: the loop may sleep again");
     }
 }

@@ -32,7 +32,7 @@ mod tests;
 turbodot::built_pages!();
 
 use home_page::HomePage;
-use turbodot::{Program, WindowOptions};
+use turbodot::{Program, StartOptions};
 
 /// Program-wide state. A page reaches it as `host.app`.
 #[derive(Default)]
@@ -50,5 +50,5 @@ pub struct AppState {
 /// Returns why page or window could not show.
 fn main() -> Result<(), String> {
     let program: Program<AppState> = Program::following_page_files(&ui::BUILT, AppState::default(), HomePage)?;
-    turbodot::start(WindowOptions { title: "Backdrop", width: 640.0, height: 400.0 }, program)
+    turbodot::start(StartOptions::window("Backdrop", 640.0, 400.0), program)
 }

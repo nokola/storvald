@@ -25,7 +25,7 @@ mod toast_page;
 turbodot::built_pages!();
 
 use home_page::HomePage;
-use turbodot::{Program, WindowOptions};
+use turbodot::{Program, StartOptions};
 
 /// Program-wide state. Every page reaches it as `host.app`.
 #[derive(Default)]
@@ -54,7 +54,7 @@ fn main() -> Result<(), String> {
     // Pages that come back after a phone's OS ended the program.
     program.restorable::<edit_page::EditPage, _>();
     program.restorable::<settings_page::SettingsPage, _>();
-    turbodot::start(WindowOptions { title: "Notes", width: 960.0, height: 640.0 }, program)
+    turbodot::start(StartOptions::window("Notes", 960.0, 640.0), program)
 }
 
 #[cfg(test)]

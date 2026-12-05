@@ -4,11 +4,12 @@ description = "TurboDot: the app and game engine where AI can prove that its cha
 keywords = ["gamedev", "game-engine", "ai", "agent", "headless"]
 categories = ["game-engines", "game-development"]
 readme = "../../README.md"
-# These tests draw text with a font from `assets/Fonts` at the top of the
-# repository, which a crates.io package does not carry, so they stay out
-# of the package (`scripts/test-packages.sh` checks that `cargo test`
-# passes on it).
-exclude = ["tests/pages.rs", "tests/allocations.rs", "tests/script_fonts.rs"]
+# These tests read files outside this crate's folder, which a crates.io
+# package does not carry, so they stay out of the package
+# (`scripts/test-packages.sh` checks that `cargo test` passes on it): the
+# first three draw text with a font from `assets/Fonts` at the top of the
+# repository, the last reads every crate's folder.
+exclude = ["tests/pages.rs", "tests/allocations.rs", "tests/script_fonts.rs", "tests/no_build_scripts.rs"]
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -21,9 +22,10 @@ ui = ["dep:gogo-text", "dep:serde", "dep:serde_json"]
 # A GPU device with no window (`Gpu`), and pages drawn to a `Picture`.
 # Takes `ui` with it.
 gpu = ["ui", "dep:gogo-wgpu", "dep:image", "dep:log", "dep:png", "dep:pollster", "dep:wgpu"]
-# Pages in a window (`start`), and on a phone the engine's Android side
-# (`android`, `panic`, `script_fonts`). Takes `gpu` with it.
-window = ["gpu", "dep:winit", "dep:jni"]
+# Pages in a window: the loop (`App`) and `start`; on a phone the
+# engine's Android side (`android`, `panic`, `script_fonts`). Takes `gpu`
+# with it.
+window = ["gpu", "dep:winit", "dep:jni", "dep:jiff", "dep:arboard"]
 # Pages may name `.webp` pictures. png and jpeg need no feature.
 webp = ["dep:image", "image/webp"]
 # Pages may name `.bmp` pictures.
@@ -52,6 +54,9 @@ gogo-wgpu = { path = "../gogo-wgpu", version = "0.5.0", optional = true }
 # Decodes the pictures pages name (`pictures`): png and jpeg, more by
 # feature.
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"], optional = true }
+# The device's local date (`Device::local_date`): the OS's time zone,
+# Windows' through the registry, Android's through its tzdata.
+jiff = { version = "0.2.35", optional = true }
 # Says why a GPU start changed course (`gpu_start`).
 log = { version = "0.4.34", optional = true }
 # Writes a page's picture as a PNG file.
@@ -67,6 +72,11 @@ serde_json = { version = "1.0.154", optional = true }
 # Every crate of a program must name this same wgpu, or their types differ.
 wgpu = { package = "turbodot-wgpu", version = "30.0.1", optional = true }
 winit = { version = "0.30.13", optional = true }
+
+# The desktop clipboard (`device::DesktopDevice`); Android's goes through
+# the calls into TurboDot's Java.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+arboard = { version = "3.7.0", optional = true }
 
 # On Android: the calls into TurboDot's Java (`android`), and winit's
 # window over Android's GameActivity, which `android/` extends.

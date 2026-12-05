@@ -30,7 +30,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use home_page::HomePage;
-use turbodot::{AdBannerPlace, AdService, Program, WindowOptions};
+use turbodot::{AdBannerPlace, AdService, Program, StartOptions};
 
 /// Program-wide state. A page reaches it as `host.app`.
 #[derive(Default)]
@@ -91,5 +91,5 @@ impl AdService for PretendAds {
 fn main() -> Result<(), String> {
     let mut program: Program<AppState> = Program::following_page_files(&ui::BUILT, AppState, HomePage)?;
     program.set_ad_service(PretendAds::default());
-    turbodot::start(WindowOptions { title: "Ads", width: 360.0, height: 640.0 }, program)
+    turbodot::start(StartOptions::window("Ads", 360.0, 640.0), program)
 }

@@ -1,0 +1,27 @@
+// The loop's own tests (`src/start.rs`) show this page: a field the edit
+// bar docks above, a picture decoded on a thread, and an arrangement a
+// shot's `--go` flips.
+
+// Google's Roboto, beside this page so the crate's package carries it: a
+// field lays its text out with it.
+theme {
+    font = "res://tests/loop_page/Roboto Regular.ttf"
+}
+
+arrangement wide
+
+transition duration=0.2
+
+when wide {
+    field.width = 340
+}
+
+View loopTestPage {
+    Column spacing=8, padding=8 {
+        // Room above the field: the edit bar docks above a field when it
+        // fits there.
+        gap 120
+        Input field width=320, height=40
+        Image lazyPicture source="res://tests/loop_page/lazy.png", size=hug, loading=lazy
+    }
+}

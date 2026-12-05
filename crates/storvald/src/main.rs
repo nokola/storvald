@@ -7,7 +7,7 @@
 use std::process::ExitCode;
 
 use storvald::call::Call;
-use turbodot::WindowOptions;
+use turbodot::StartOptions;
 
 /// What the command says when asked for help or for its version.
 const NOTE: &str = concat!("storvald ", env!("CARGO_PKG_VERSION"), ": in development. A bare `storvald` opens a window that lists the system skills it carries.\nhttps://github.com/nokola/storvald");
@@ -17,7 +17,7 @@ const NOTE: &str = concat!("storvald ", env!("CARGO_PKG_VERSION"), ": in develop
 /// Returns why pages or window could not show.
 fn window() -> Result<(), String> {
     let (width, height): (f32, f32) = storvald::WINDOW_SIZE_EPX;
-    turbodot::start(WindowOptions { title: "Storvald", width, height }, storvald::program(true)?)
+    turbodot::start(StartOptions::window("Storvald", width, height), storvald::program(true)?)
 }
 
 fn main() -> ExitCode {

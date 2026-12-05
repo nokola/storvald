@@ -1,0 +1,797 @@
+//! The OS calls the loop makes (`Device`): the touch log, the OS's
+//! events, the keyboard and its text, the clipboard, the screen's
+//! readings, emoji, the park's waits, and what pages ask of the device
+//! (`turbodot::PlatformAsk`: a photo, a save, a share, a link). Android's
+//! are TurboDot's `Android`; the PC has a stand-in (`DesktopDevice`).
+//!
+//! Needed so the loop reaches the OS through the engine's calls alone,
+//! while an app's own services (its calls into its own Java, say) stay
+//! the app's.
+//!
+//! Rule: the calls speak the OS's own units (physical pixels, the OS's
+//! folders); the loop converts.
+
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::Instant;
+
+use gogo_ui::{Phase, Tool};
+use crate::SharedImage;
+use crate::orientation::SetOrientation;
+
+use crate::android::{DecodedImage, PlatformEvent, PlatformTouch, SaveResult};
+
+/// A day of the calendar (`Device::local_date`): `month` 1 to 12, `day` 1
+/// to 31.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LocalDate {
+    pub year: i16,
+    pub month: i8,
+    pub day: i8,
+}
+
+/// The file a device keeps an answer in until the app takes it
+/// (`Device::pending_completion`): Android's Java keeps the same name.
+const PENDING_COMPLETION_FILE: &str = "turbodot_pending_completion.txt";
+
+/// Android's permission a gallery save needs on Android 9 and older.
+#[cfg(target_os = "android")]
+const WRITE_EXTERNAL_STORAGE: &str = "android.permission.WRITE_EXTERNAL_STORAGE";
+
+/// MotionEvent's actions, as `debug_dispatch_touch` takes them.
+const ACTION_DOWN: i32 = 0;
+const ACTION_UP: i32 = 1;
+const ACTION_MOVE: i32 = 2;
+const ACTION_CANCEL: i32 = 3;
+
+pub trait Device: Send + Sync {
+    /// "android" / "windows": for log lines.
+    fn name(&self) -> &'static str;
+
+    /// The folder the engine keeps its files in: a GPU driver's verdict,
+    /// a crash's note, a dev build's page files. Android: the external
+    /// files folder; the PC: the folder its maker named.
+    fn data_dir(&self) -> PathBuf;
+
+    // ---- The screen's readings ----------------------------------------------
+
+    /// Raw px per epx as the OS defines it: Android dp = dpi / 160.
+    ///
+    /// Returns `None` when the OS has no such notion (the PC lays out at
+    /// the window's OS scale).
+    fn dp_scale(&self) -> Option<f32> {
+        None
+    }
+
+    /// The orientation the app ASKED the OS for (Android
+    /// `requestedOrientation`), never the live rotation, which Android
+    /// does not report there; the screen's measure reads it once.
+    ///
+    /// Returns `None` when it cannot be answered yet (Java's side is not
+    /// up), or the OS has no such notion (the PC).
+    fn set_orientation(&self) -> Option<SetOrientation> {
+        None
+    }
+
+    /// Whether the screen takes fingers: finger input, dp-based epx, the
+    /// orientation read each frame.
+    fn is_touch_device(&self) -> bool {
+        false
+    }
+
+    // ---- The OS's events ----------------------------------------------------
+
+    /// Everything the OS finished since the last frame. The loop drains it
+    /// once a frame and hands it to the hooks; producers may queue from
+    /// any thread.
+    fn drain_events(&self) -> Vec<PlatformEvent> {
+        Vec::new()
+    }
+
+    // ---- What a page asks (`turbodot::PlatformAsk`) -------------------------
+
+    /// Opens the device's gallery. The answer comes as
+    /// `PlatformEvent::SelectImageCompleted`, an empty path when the user
+    /// picked none.
+    ///
+    /// Needed by every device, so none is left out: a page that asked
+    /// waits for the answer.
+    fn select_image(&self);
+
+    /// Opens the device's camera. The answer comes as
+    /// `PlatformEvent::CaptureCameraCompleted`, an empty path when the user
+    /// took none.
+    ///
+    /// Needed by every device: as `select_image`.
+    fn capture_camera(&self);
+
+    /// The permission a gallery save needs the user's yes to now (Android
+    /// 9 and older), by its OS name.
+    ///
+    /// Returns `None` when a save needs none.
+    fn save_permission(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// Asks the user for `permission`, by its OS name. The answer comes as
+    /// `PlatformEvent::PermissionResult`.
+    fn request_permission(&self, _permission: &str) {}
+
+    /// Saves `bytes` as `file_name` in the gallery's album `album`. The
+    /// answer comes as `PlatformEvent::SaveImageCompleted`.
+    ///
+    /// Needed by every device: as `select_image`.
+    fn save_image_to_gallery(&self, file_name: &str, mime_type: &str, album: &str, bytes: &[u8]);
+
+    /// Saves `bytes` as `file_name` in a place the user picks in the
+    /// device's own picker. The answer comes as
+    /// `PlatformEvent::SaveImageCompleted`.
+    ///
+    /// Needed by every device: as `select_image`.
+    fn save_image_to_chosen_place(&self, file_name: &str, mime_type: &str, bytes: &[u8]);
+
+    /// Opens the share sheet for the picture at `path` (a file's path, or
+    /// a save's `content://` address).
+    fn share_image(&self, _path: &str, _mime_type: &str, _subject: &str, _body: &str) {}
+
+    /// Opens a mail to `to` with the app's log attached; where the device
+    /// cannot attach a log, a plain mail.
+    fn mail_log(&self, _to: &str, _subject: &str, _body: &str) {}
+
+    /// Opens `url` in what the OS opens it with: a browser, the mail app.
+    fn open_url(&self, _url: &str) {}
+
+    /// Opens the store's page of the app whose id is `app_id`.
+    fn open_store_page(&self, _app_id: &str) {}
+
+    /// Sends the app to the background, as the home key does.
+    fn move_to_background(&self) {}
+
+    /// Holds the screen in the rotation it shows now, or lets it turn.
+    fn lock_orientation(&self, _is_locked: bool) {}
+
+    /// Turns the screen with a crossfade in place of the OS's animation,
+    /// or with the OS's own again.
+    fn set_rotation_crossfade(&self, _is_on: bool) {}
+
+    // ---- What came while the app was not running ----------------------------
+
+    /// The answer of a save, a pick or a shot the app has not taken yet,
+    /// as its kind and fields on lines (`SAVE`, result, path, error;
+    /// `SELECT` or `CAMERA`, path, rotation). "" when there is none.
+    ///
+    /// Needed because the OS may end the app while its gallery, camera or
+    /// picker of a place is open: the answer then comes to a new run of
+    /// the app, before the loop listens.
+    fn pending_completion(&self) -> String {
+        String::new()
+    }
+
+    /// Forgets the answer `pending_completion` gave: the app took it.
+    fn acknowledge_completion(&self) {}
+
+    /// True when the OS made the app again after it ended it in the
+    /// background: the app brings back the pages the user left.
+    fn was_recreated(&self) -> bool {
+        false
+    }
+
+    /// The photo another app shared into this one ("share", "open with"),
+    /// once per share.
+    ///
+    /// Returns `None` when nothing was shared since the last call.
+    fn shared_image(&self) -> Option<SharedImage> {
+        None
+    }
+
+    // ---- Facts and helpers ---------------------------------------------------
+
+    /// Today's date where the device is (its time zone).
+    ///
+    /// Needed on the device so a check can fix the day: a name made from
+    /// the date (a save's suggested name) is then the same every run.
+    fn local_date(&self) -> LocalDate {
+        let now: jiff::Zoned = jiff::Zoned::now();
+        LocalDate { year: now.year(), month: now.month(), day: now.day() }
+    }
+
+    /// The device's memory in MB.
+    ///
+    /// Returns `None` when the OS does not say.
+    fn system_memory_mb(&self) -> Option<u32> {
+        None
+    }
+
+    /// The device's language as a lowercase id (`de`, `pt-br`).
+    ///
+    /// Returns `None` for English, and on the PC on purpose: a PC run and
+    /// its shots look the same whatever the machine's language.
+    fn system_language(&self) -> Option<String> {
+        None
+    }
+
+    /// Reads the picture at `path`, its long side at most
+    /// `dimension_limit` (0: any), with no full-size copy in memory
+    /// (Android's own decoder).
+    ///
+    /// Returns `None` when the device has no such reader or it failed: the
+    /// app reads the file itself then.
+    fn decode_image_downscaled(&self, _path: &str, _dimension_limit: u32) -> Option<DecodedImage> {
+        None
+    }
+
+    // ---- The touch log ------------------------------------------------------
+
+    /// Whether the OS logs every touch sample the screen takes (Android
+    /// packs several into one MotionEvent): the loop then takes them with
+    /// `take_touch_samples` and reads no touch from winit.
+    fn has_touch_log(&self) -> bool {
+        false
+    }
+
+    /// Takes every touch sample the screen took since the last call into
+    /// `into`, oldest first. The loop calls it at a frame's start.
+    ///
+    /// Needed because winit hands on one place per Android touch event and
+    /// no time: a slider or a pan got a part of the finger's samples, each
+    /// stamped when the app got to it. Here a page gets every sample with
+    /// the time the screen took it.
+    fn take_touch_samples(&self, _into: &mut Vec<PlatformTouch>) {}
+
+    /// Test instrument: one synthetic touch through the entry real fingers
+    /// take (Android: the activity's dispatchTouchEvent), so a fixture
+    /// checks the whole log without a finger.
+    fn debug_dispatch_touch(&self, _action: i32, _x: f32, _y: f32) {}
+
+    // ---- The soft keyboard and the clipboard -------------------------------
+
+    /// Raises or dismisses the soft keyboard. The loop calls it when a
+    /// field gains or loses the caret.
+    ///
+    /// Needed because a phone has no other way to type into a field. The
+    /// PC: a hardware keyboard, nothing to do.
+    fn show_soft_keyboard(&self, _is_shown: bool) {}
+
+    /// Seeds the IME's text from the focused field (text and selection; a
+    /// collapsed selection is the caret) when the field takes the caret,
+    /// so backspace and autocorrect act on the real text. The PC: no IME,
+    /// nothing to do.
+    fn ime_seed(&self, _text: &str, _start: usize, _end: usize) {}
+
+    /// Puts `text` on the system clipboard (a field's Ctrl+C or Ctrl+X).
+    fn clipboard_set(&self, _text: &str) {}
+
+    /// The system clipboard's text.
+    ///
+    /// Gotcha: Android 10 and later let only the focused app read it; a
+    /// paste is the user's act in the focused app, so that always holds
+    /// here.
+    ///
+    /// Returns `None` when the clipboard is empty, holds no text, or
+    /// cannot be read.
+    fn clipboard_get(&self) -> Option<String> {
+        None
+    }
+
+    // ---- Emoji --------------------------------------------------------------
+
+    /// The OS's own emoji font files, in the order to try them: the text
+    /// engine shapes emoji against the first that loads, so a box measures
+    /// the way the OS paints it. The PC: none (the OS scan or swash's own
+    /// fallback serves).
+    fn emoji_font_files(&self) -> Vec<PathBuf> {
+        Vec::new()
+    }
+
+    /// Paints one emoji cluster (`text`) at `px` device pixels with the
+    /// OS's own text stack: the keyboard's emoji, on every Android version
+    /// and phone maker.
+    ///
+    /// Returns `None` when there is no painter (the PC: swash paints
+    /// COLRv0 and bitmap emoji itself) or nothing was drawn.
+    fn render_color_glyph(&self, _text: &str, _px: f32) -> Option<gogo_text::HostColorGlyph> {
+        None
+    }
+
+    // ---- The park's waits ---------------------------------------------------
+
+    /// Whether the loop's thread may block until the user acts (the idle
+    /// park). The PC idles through its event loop instead.
+    fn can_wait_for_user_activity(&self) -> bool {
+        false
+    }
+
+    /// Blocks the CALLING thread until the user acts, for as long as it
+    /// takes (the park's cold stage). The PC: returns at once.
+    fn wait_for_user_activity(&self) {}
+
+    /// Blocks the CALLING thread until the user acts or `timeout_ms` ends
+    /// (-1 = no end).
+    ///
+    /// Returns whether the user acted; the PC returns true at once.
+    fn wait_for_user_activity_or_timeout(&self, _timeout_ms: i32) -> bool {
+        true
+    }
+
+    /// The app handled the rotation the sensor listener predicted: the
+    /// park may block again.
+    fn confirm_handled_orientation_change(&self) {}
+
+    /// Test instrument: a synthetic DOWN and CANCEL touch after `delay_ms`,
+    /// through the OS, alive while the loop is parked.
+    fn debug_wake_after_ms(&self, _delay_ms: i32) {}
+}
+
+/// The PC's stand-in: the clipboard through the OS, links through the OS,
+/// saves as files under its folder, and a touch log that only
+/// `debug_dispatch_touch` writes. winit is the PC's source of touch
+/// (`has_touch_log` is false), so the loop never reads that log; a
+/// fixture does.
+///
+/// What a PC has no shape for (the gallery, the camera, a share sheet, a
+/// store) logs, and a gallery or a camera answers that the user picked
+/// none.
+pub struct DesktopDevice {
+    data_dir: PathBuf,
+    /// Samples `debug_dispatch_touch` logged, until `take_touch_samples`.
+    touch_samples: Mutex<Vec<PlatformTouch>>,
+    /// Answers the stand-in made, until `drain_events`.
+    events: Mutex<Vec<PlatformEvent>>,
+    /// What `was_recreated` says (`as_recreated`).
+    is_recreated: bool,
+    start: Instant,
+}
+
+impl DesktopDevice {
+    /// A stand-in whose files live in `data_dir`, which its maker makes:
+    /// the engine's, and the saves (`Pictures/<album>`, `SaveAs`).
+    pub fn new(data_dir: PathBuf) -> DesktopDevice {
+        DesktopDevice { data_dir, touch_samples: Mutex::new(Vec::new()), events: Mutex::new(Vec::new()), is_recreated: false, start: Instant::now() }
+    }
+
+    /// The stand-in, as Android's device after the OS ended the app in
+    /// the background: `was_recreated` says yes.
+    ///
+    /// Needed to try on a PC the pages that come back, where no OS ends
+    /// the app.
+    pub fn as_recreated(self) -> DesktopDevice {
+        DesktopDevice { is_recreated: true, ..self }
+    }
+
+    fn emit(&self, event: PlatformEvent) {
+        self.events.lock().unwrap().push(event);
+    }
+
+    /// Writes `bytes` as `folder/file_name`, keeps the answer as Android's
+    /// Java does (`pending_completion`), then answers.
+    fn save_into(&self, folder: &Path, file_name: &str, bytes: &[u8]) {
+        let path: PathBuf = folder.join(file_name);
+        let (result, path, error): (SaveResult, String, String) = match std::fs::create_dir_all(folder).and_then(|_| std::fs::write(&path, bytes)) {
+            Ok(()) => (SaveResult::Ok, path.to_string_lossy().into_owned(), String::new()),
+            Err(e) => (SaveResult::Failed, String::new(), e.to_string()),
+        };
+        let kept: String = format!("SAVE\n{}\n{}\n{}", result as i32, path.replace('\n', " "), error.replace('\n', " "));
+        let _ = std::fs::write(self.data_dir.join(PENDING_COMPLETION_FILE), kept);
+        self.emit(PlatformEvent::SaveImageCompleted { result, path, error });
+    }
+}
+
+/// `text` as it goes into an address: every byte but letters, digits and
+/// `-_.~` as `%XX`.
+fn escape_for_url(text: &str) -> String {
+    let mut out: String = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+/// A mail to `to` as an address the OS opens in its mail app.
+fn mailto_url(to: &str, subject: &str, body: &str) -> String {
+    format!("mailto:{to}?subject={}&body={}", escape_for_url(subject), escape_for_url(body))
+}
+
+/// Google Play's page of the app whose id is `app_id`, on the web: a
+/// PC's store page.
+#[cfg(not(target_os = "android"))]
+fn store_page_url(app_id: &str) -> String {
+    format!("https://play.google.com/store/apps/details?id={app_id}")
+}
+
+/// Hands `url` to what the OS opens it with. Windows' `rundll32 url.dll`
+/// takes the address as one argument, so `&` in a `mailto:` needs no
+/// quoting, and it ends as soon as the handler starts.
+#[cfg(not(target_os = "android"))]
+fn open_url_with_os(url: &str) {
+    let opener: Option<(&str, &[&str])> = if cfg!(windows) {
+        Some(("rundll32", &["url.dll,FileProtocolHandler"]))
+    } else if cfg!(target_os = "macos") {
+        Some(("open", &[]))
+    } else if cfg!(target_os = "linux") {
+        Some(("xdg-open", &[]))
+    } else {
+        None
+    };
+    let Some((program, first)) = opener else {
+        log::info!("TURBODOT_PLATFORM open_url (no opener here): {url}");
+        return;
+    };
+    match std::process::Command::new(program).args(first).arg(url).status() {
+        Ok(_) => log::info!("TURBODOT_PLATFORM open_url: {url}"),
+        Err(e) => log::warn!("TURBODOT_PLATFORM open_url {url}: {e}"),
+    }
+}
+
+/// The machine's memory in MB, from Windows.
+///
+/// Returns `None` when the call fails, and off Windows.
+#[cfg(windows)]
+fn physical_memory_mb() -> Option<u32> {
+    #[repr(C)]
+    struct MemoryStatusEx {
+        length: u32,
+        memory_load: u32,
+        total_phys: u64,
+        avail_phys: u64,
+        total_page_file: u64,
+        avail_page_file: u64,
+        total_virtual: u64,
+        avail_virtual: u64,
+        avail_extended_virtual: u64,
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GlobalMemoryStatusEx(buffer: *mut MemoryStatusEx) -> i32;
+    }
+    let mut status = MemoryStatusEx { length: std::mem::size_of::<MemoryStatusEx>() as u32, memory_load: 0, total_phys: 0, avail_phys: 0, total_page_file: 0, avail_page_file: 0, total_virtual: 0, avail_virtual: 0, avail_extended_virtual: 0 };
+    // SAFETY: the struct is the documented MEMORYSTATUSEX layout with its
+    // length set; the call writes only inside it.
+    let is_ok: bool = unsafe { GlobalMemoryStatusEx(&mut status) } != 0;
+    is_ok.then(|| u32::try_from(status.total_phys / (1024 * 1024)).unwrap_or(u32::MAX))
+}
+
+#[cfg(not(windows))]
+fn physical_memory_mb() -> Option<u32> {
+    None
+}
+
+/// `MemTotal:` of Linux's `/proc/meminfo` in MB: Android's memory.
+///
+/// Returns `None` when the file cannot be read.
+#[cfg(target_os = "android")]
+fn proc_mem_total_mb() -> Option<u32> {
+    let text: String = std::fs::read_to_string("/proc/meminfo").map_err(|e| log::warn!("TURBODOT_PLATFORM MemTotal read failed: {e}")).ok()?;
+    // "MemTotal: 7283376 kB"
+    let line: &str = text.lines().find(|line| line.starts_with("MemTotal:"))?;
+    let kb: u64 = line.split_ascii_whitespace().nth(1)?.parse().ok()?;
+    u32::try_from(kb / 1024).ok()
+}
+
+impl Device for DesktopDevice {
+    fn name(&self) -> &'static str {
+        "windows"
+    }
+
+    fn data_dir(&self) -> PathBuf {
+        self.data_dir.clone()
+    }
+
+    fn drain_events(&self) -> Vec<PlatformEvent> {
+        std::mem::take(&mut *self.events.lock().unwrap())
+    }
+
+    fn select_image(&self) {
+        log::info!("TURBODOT_PLATFORM select_image: no gallery on a PC, answering none picked");
+        self.emit(PlatformEvent::SelectImageCompleted { path: String::new(), exif_degrees: 0 });
+    }
+
+    fn capture_camera(&self) {
+        log::info!("TURBODOT_PLATFORM capture_camera: no camera on a PC, answering none taken");
+        self.emit(PlatformEvent::CaptureCameraCompleted { path: String::new(), exif_degrees: 0 });
+    }
+
+    fn save_image_to_gallery(&self, file_name: &str, _mime_type: &str, album: &str, bytes: &[u8]) {
+        self.save_into(&self.data_dir.join("Pictures").join(album), file_name, bytes);
+    }
+
+    fn save_image_to_chosen_place(&self, file_name: &str, _mime_type: &str, bytes: &[u8]) {
+        // No picker of a place: `SaveAs` is the place chosen.
+        self.save_into(&self.data_dir.join("SaveAs"), file_name, bytes);
+    }
+
+    fn share_image(&self, path: &str, mime_type: &str, subject: &str, _body: &str) {
+        log::info!("TURBODOT_PLATFORM share_image (no share sheet on a PC): {path} {mime_type} \"{subject}\"");
+    }
+
+    #[cfg(not(target_os = "android"))]
+    fn mail_log(&self, to: &str, subject: &str, body: &str) {
+        // No log to attach on a PC: a plain mail.
+        open_url_with_os(&mailto_url(to, subject, body));
+    }
+
+    #[cfg(not(target_os = "android"))]
+    fn open_url(&self, url: &str) {
+        open_url_with_os(url);
+    }
+
+    #[cfg(not(target_os = "android"))]
+    fn open_store_page(&self, app_id: &str) {
+        if app_id.is_empty() {
+            log::warn!("TURBODOT_PLATFORM open_store_page: no app id, no page to open");
+            return;
+        }
+        open_url_with_os(&store_page_url(app_id));
+    }
+
+    fn move_to_background(&self) {
+        log::info!("TURBODOT_PLATFORM move_to_background: nothing to do on a PC");
+    }
+
+    fn pending_completion(&self) -> String {
+        std::fs::read_to_string(self.data_dir.join(PENDING_COMPLETION_FILE)).unwrap_or_default()
+    }
+
+    fn acknowledge_completion(&self) {
+        let _ = std::fs::remove_file(self.data_dir.join(PENDING_COMPLETION_FILE));
+    }
+
+    fn was_recreated(&self) -> bool {
+        self.is_recreated
+    }
+
+    fn system_memory_mb(&self) -> Option<u32> {
+        physical_memory_mb()
+    }
+
+    fn take_touch_samples(&self, into: &mut Vec<PlatformTouch>) {
+        into.append(&mut self.touch_samples.lock().unwrap());
+    }
+
+    fn debug_dispatch_touch(&self, action: i32, x: f32, y: f32) {
+        // One sample as Android's touch log would log it: finger 0, the
+        // time since start, a finger's pressure.
+        let phase: Phase = match action {
+            ACTION_DOWN => Phase::Down,
+            ACTION_MOVE => Phase::Move,
+            ACTION_UP => Phase::Up,
+            ACTION_CANCEL => Phase::Cancel,
+            _ => return,
+        };
+        let time_secs: f64 = self.start.elapsed().as_secs_f64();
+        self.touch_samples.lock().unwrap().push(PlatformTouch { phase, finger: 0, x_px: x, y_px: y, time_secs, pressure: 1.0, tool: Tool::Finger });
+    }
+
+    #[cfg(not(target_os = "android"))]
+    fn clipboard_set(&self, text: &str) {
+        // A fresh arboard handle per call: the calls are user keystrokes,
+        // never per frame, and a kept handle would hold the OS clipboard
+        // open for the app's whole life.
+        match arboard::Clipboard::new().and_then(|mut c| c.set_text(text.to_string())) {
+            Ok(()) => {}
+            Err(e) => log::warn!("TURBODOT_CLIPBOARD set: {e}"),
+        }
+    }
+
+    #[cfg(not(target_os = "android"))]
+    fn clipboard_get(&self) -> Option<String> {
+        match arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
+            Ok(t) if !t.is_empty() => Some(t),
+            Ok(_) => None,
+            Err(e) => {
+                log::warn!("TURBODOT_CLIPBOARD get: {e}");
+                None
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "android")]
+impl Device for crate::android::Android {
+    fn name(&self) -> &'static str {
+        "android"
+    }
+
+    fn data_dir(&self) -> PathBuf {
+        crate::android::Android::data_dir(self)
+    }
+
+    fn dp_scale(&self) -> Option<f32> {
+        crate::android::Android::dp_scale(self)
+    }
+
+    fn set_orientation(&self) -> Option<SetOrientation> {
+        // ActivityInfo.SCREEN_ORIENTATION_* → the words the orientation
+        // resolver speaks; anything else behaves as Sensor.
+        let code: i32 = self.requested_orientation()?;
+        Some(match code {
+            0 => SetOrientation::Landscape,
+            1 => SetOrientation::Portrait,
+            6 => SetOrientation::SensorLandscape,
+            7 => SetOrientation::SensorPortrait,
+            8 => SetOrientation::ReverseLandscape,
+            9 => SetOrientation::ReversePortrait,
+            _ => SetOrientation::Sensor,
+        })
+    }
+
+    fn is_touch_device(&self) -> bool {
+        true
+    }
+
+    fn drain_events(&self) -> Vec<PlatformEvent> {
+        crate::android::Android::drain_events(self)
+    }
+
+    fn select_image(&self) {
+        crate::android::Android::select_image(self);
+    }
+
+    fn capture_camera(&self) {
+        crate::android::Android::capture_camera(self);
+    }
+
+    fn save_permission(&self) -> Option<&'static str> {
+        // Android 10 (API 29) and later save to the gallery with no
+        // permission.
+        let is_needed: bool = self.sdk_int() < 29 && !self.has_permission(WRITE_EXTERNAL_STORAGE);
+        is_needed.then_some(WRITE_EXTERNAL_STORAGE)
+    }
+
+    fn request_permission(&self, permission: &str) {
+        crate::android::Android::request_permission(self, permission);
+    }
+
+    fn save_image_to_gallery(&self, file_name: &str, mime_type: &str, album: &str, bytes: &[u8]) {
+        crate::android::Android::save_image_to_gallery(self, file_name, mime_type, album, bytes);
+    }
+
+    fn save_image_to_chosen_place(&self, file_name: &str, mime_type: &str, bytes: &[u8]) {
+        crate::android::Android::save_image_to_chosen_place(self, file_name, mime_type, bytes);
+    }
+
+    fn share_image(&self, path: &str, mime_type: &str, subject: &str, body: &str) {
+        crate::android::Android::share_image(self, path, mime_type, subject, body);
+    }
+
+    fn mail_log(&self, to: &str, subject: &str, body: &str) {
+        if !crate::android::Android::mail_log(self, to, subject, body) {
+            // The log could not be started: a plain mail.
+            crate::android::Android::open_url(self, &mailto_url(to, subject, body));
+        }
+    }
+
+    fn open_url(&self, url: &str) {
+        crate::android::Android::open_url(self, url);
+    }
+
+    fn open_store_page(&self, app_id: &str) {
+        crate::android::Android::open_store_page(self, app_id);
+    }
+
+    fn move_to_background(&self) {
+        crate::android::Android::move_to_background(self);
+    }
+
+    fn lock_orientation(&self, is_locked: bool) {
+        crate::android::Android::lock_orientation(self, is_locked);
+    }
+
+    fn set_rotation_crossfade(&self, is_on: bool) {
+        crate::android::Android::set_rotation_crossfade(self, is_on);
+    }
+
+    fn pending_completion(&self) -> String {
+        crate::android::Android::pending_completion_if_any(self)
+    }
+
+    fn acknowledge_completion(&self) {
+        crate::android::Android::acknowledge_completion(self);
+    }
+
+    fn was_recreated(&self) -> bool {
+        crate::android::Android::was_recreated(self)
+    }
+
+    fn shared_image(&self) -> Option<SharedImage> {
+        crate::android::Android::shared_image_if_any(self)
+    }
+
+    fn system_memory_mb(&self) -> Option<u32> {
+        proc_mem_total_mb()
+    }
+
+    fn system_language(&self) -> Option<String> {
+        crate::android::Android::lang(self)
+    }
+
+    fn decode_image_downscaled(&self, path: &str, dimension_limit: u32) -> Option<DecodedImage> {
+        crate::android::Android::decode_image_downscaled(self, path, dimension_limit)
+    }
+
+    fn has_touch_log(&self) -> bool {
+        true
+    }
+
+    fn take_touch_samples(&self, into: &mut Vec<PlatformTouch>) {
+        crate::android::Android::take_touch_samples(self, into);
+    }
+
+    fn debug_dispatch_touch(&self, action: i32, x: f32, y: f32) {
+        crate::android::Android::debug_dispatch_touch(self, action, x, y);
+    }
+
+    fn show_soft_keyboard(&self, is_shown: bool) {
+        crate::android::Android::show_soft_keyboard(self, is_shown);
+    }
+
+    fn ime_seed(&self, text: &str, start: usize, end: usize) {
+        crate::android::Android::ime_seed(self, text, start, end);
+    }
+
+    fn clipboard_set(&self, text: &str) {
+        crate::android::Android::clipboard_set(self, text);
+    }
+
+    fn clipboard_get(&self) -> Option<String> {
+        crate::android::Android::clipboard_get(self)
+    }
+
+    fn emoji_font_files(&self) -> Vec<PathBuf> {
+        crate::android::Android::emoji_font_files(self)
+    }
+
+    fn render_color_glyph(&self, text: &str, px: f32) -> Option<gogo_text::HostColorGlyph> {
+        crate::android::Android::render_color_glyph(self, text, px)
+    }
+
+    fn can_wait_for_user_activity(&self) -> bool {
+        true
+    }
+
+    fn wait_for_user_activity(&self) {
+        crate::android::Android::wait_for_user_activity(self);
+    }
+
+    fn wait_for_user_activity_or_timeout(&self, timeout_ms: i32) -> bool {
+        crate::android::Android::wait_for_user_activity_or_timeout(self, timeout_ms)
+    }
+
+    fn confirm_handled_orientation_change(&self) {
+        crate::android::Android::confirm_handled_orientation_change(self);
+    }
+
+    fn debug_wake_after_ms(&self, delay_ms: i32) {
+        crate::android::Android::debug_wake_after_ms(self, delay_ms);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mail_s_address_escapes_all_but_plain_letters() {
+        assert_eq!(mailto_url("help@example.com", "Save failed: 60.0", "a&b=c\nd"), "mailto:help@example.com?subject=Save%20failed%3A%2060.0&body=a%26b%3Dc%0Ad");
+        assert_eq!(escape_for_url("é"), "%C3%A9");
+    }
+
+    /// A PC save writes its file, keeps the answer as Android's Java does,
+    /// and answers with the file's path.
+    #[test]
+    fn a_pc_save_writes_the_file_keeps_the_answer_and_answers() {
+        let dir: PathBuf = std::env::temp_dir().join(format!("turbodot_device_save_{}", std::process::id()));
+        let device: DesktopDevice = DesktopDevice::new(dir.clone());
+        device.save_image_to_gallery("a.jpg", "image/jpeg", "Album", &[1, 2, 3]);
+        let path: PathBuf = dir.join("Pictures").join("Album").join("a.jpg");
+        assert_eq!(std::fs::read(&path).unwrap(), [1, 2, 3]);
+        assert_eq!(device.pending_completion(), format!("SAVE\n0\n{}\n", path.to_string_lossy()));
+        assert_eq!(device.drain_events(), [PlatformEvent::SaveImageCompleted { result: SaveResult::Ok, path: path.to_string_lossy().into_owned(), error: String::new() }]);
+        device.acknowledge_completion();
+        assert_eq!(device.pending_completion(), "");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
