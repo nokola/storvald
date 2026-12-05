@@ -1345,20 +1345,14 @@ impl<A: 'static, H: Hooks<A>> App<A, H> {
         let mods: Mods = self.mods;
         match k {
             W::Named(NamedKey::Escape) | W::Named(NamedKey::GoBack) | W::Named(NamedKey::BrowserBack) => self.back_key(),
-            W::Named(NamedKey::Backspace) => self.key(gogo_ui::Key::Backspace, mods),
-            W::Named(NamedKey::Delete) => self.key(gogo_ui::Key::Delete, mods),
-            W::Named(NamedKey::ArrowLeft) => self.key(gogo_ui::Key::Left, mods),
-            W::Named(NamedKey::ArrowRight) => self.key(gogo_ui::Key::Right, mods),
-            W::Named(NamedKey::Home) => self.key(gogo_ui::Key::Home, mods),
-            W::Named(NamedKey::End) => self.key(gogo_ui::Key::End, mods),
-            W::Named(NamedKey::Enter) => self.key(gogo_ui::Key::Enter, mods),
-            W::Named(NamedKey::Space) => self.key(gogo_ui::Key::Char(' '), mods),
-            W::Named(NamedKey::ArrowUp) => self.key(gogo_ui::Key::Up, mods),
-            W::Named(NamedKey::ArrowDown) => self.key(gogo_ui::Key::Down, mods),
-            W::Named(NamedKey::Tab) => self.key(if mods.shift { gogo_ui::Key::TabBack } else { gogo_ui::Key::Tab }, mods),
             // The desktop's door of the developer's switch (the phone's
             // is the four-finger tap).
             W::Named(NamedKey::F12) => self.with_hooks(|h, cx| h.debug_switch(cx)),
+            W::Named(named) => {
+                if let Some(key) = gogo_key(named, mods) {
+                    self.key(key, mods);
+                }
+            }
             W::Character(s) => {
                 for ch in s.chars() {
                     // Ctrl held: Windows delivers the CONTROL character
@@ -2448,6 +2442,32 @@ impl<A: 'static, H: Hooks<A>> ApplicationHandler for App<A, H> {
     }
 }
 
+/// gogo's word for one of winit's named keys a page's field reads: the
+/// arrows, Home and End, Enter, Backspace, Delete, Space as a character,
+/// and Tab, which Shift turns into its way back.
+///
+/// Needed so every key a page hears is in gogo's words; the loop takes the
+/// keys gogo has no word for itself (Escape and the back keys go back).
+///
+/// Returns None for a key gogo has no word for.
+fn gogo_key(key: winit::keyboard::NamedKey, mods: Mods) -> Option<gogo_ui::Key> {
+    use winit::keyboard::NamedKey;
+    match key {
+        NamedKey::Backspace => Some(gogo_ui::Key::Backspace),
+        NamedKey::Delete => Some(gogo_ui::Key::Delete),
+        NamedKey::ArrowLeft => Some(gogo_ui::Key::Left),
+        NamedKey::ArrowRight => Some(gogo_ui::Key::Right),
+        NamedKey::Home => Some(gogo_ui::Key::Home),
+        NamedKey::End => Some(gogo_ui::Key::End),
+        NamedKey::Enter => Some(gogo_ui::Key::Enter),
+        NamedKey::Space => Some(gogo_ui::Key::Char(' ')),
+        NamedKey::ArrowUp => Some(gogo_ui::Key::Up),
+        NamedKey::ArrowDown => Some(gogo_ui::Key::Down),
+        NamedKey::Tab => Some(if mods.shift { gogo_ui::Key::TabBack } else { gogo_ui::Key::Tab }),
+        _ => None,
+    }
+}
+
 /// The time and heap allocations since `start`, when the allocation
 /// counter read `allocations_at`: one part of a frame (`FramePart`).
 fn part_since(start: Instant, allocations_at: u64) -> FramePart {
@@ -2543,6 +2563,19 @@ pub(crate) mod tests {
         let mut screens: ScreenService = ScreenService::new(false, UiScale::Density);
         screens.recalculate_if_needed(&ScreenReadings { size_px: SizePx { w: size_px.0 as i32, h: size_px.1 as i32 }, density: 2.0, set_orientation: SetOrientation::Sensor, insets: None });
         *screens.screen()
+    }
+
+    /// winit's named keys map to gogo's words; Shift turns Tab back; a
+    /// key gogo has no word for maps to none.
+    #[test]
+    fn keys_map_to_gogos_words() {
+        use winit::keyboard::NamedKey;
+        assert_eq!(gogo_key(NamedKey::Tab, Mods::NONE), Some(gogo_ui::Key::Tab));
+        assert_eq!(gogo_key(NamedKey::Tab, Mods::SHIFT), Some(gogo_ui::Key::TabBack));
+        assert_eq!(gogo_key(NamedKey::ArrowDown, Mods::NONE), Some(gogo_ui::Key::Down));
+        assert_eq!(gogo_key(NamedKey::Space, Mods::NONE), Some(gogo_ui::Key::Char(' ')));
+        assert_eq!(gogo_key(NamedKey::F5, Mods::NONE), None);
+        assert_eq!(gogo_key(NamedKey::Escape, Mods::NONE), None, "Escape goes back: the loop's, not a page's");
     }
 
     /// Windows starts on Direct3D 12 alone only when nobody named a

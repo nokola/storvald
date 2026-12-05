@@ -5,6 +5,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+# Reads TurboDot's Android libraries beside this crate, which a crates.io
+# package does not carry, so it stays out of the package
+# (`scripts/test-packages.sh` checks that `cargo test` passes on it).
+exclude = ["tests/turbodot_library.rs"]
 
 # Reads what `cargo metadata` prints: the app's facts, its library's name,
 # the TurboDot crate it builds and that crate's features.

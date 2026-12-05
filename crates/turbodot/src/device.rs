@@ -191,7 +191,7 @@ pub trait Device: Send + Sync {
     /// Needed on the device so a check can fix the day: a name made from
     /// the date (a save's suggested name) is then the same every run.
     fn local_date(&self) -> LocalDate {
-        let now: jiff::Zoned = jiff::Zoned::now();
+        let now: jiff::ZonedDateTime = jiff::ZonedDateTime::now();
         LocalDate { year: now.year(), month: now.month(), day: now.day() }
     }
 

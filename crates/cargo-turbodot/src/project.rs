@@ -15,12 +15,14 @@ use crate::facts::{AdIds, App, Signing, Variant};
 pub const JNI_LIBS: &str = "app/src/main/jniLibs";
 
 /// The Android API the app compiles against and targets: TurboDot's
-/// library compiles against the same one (a test compares them).
+/// library compiles against the same one (`tests/turbodot_library.rs`
+/// compares them).
 const COMPILE_SDK: u32 = 36;
 const TARGET_SDK: u32 = 36;
 
 /// The oldest Android the app runs on: GameActivity's native glue aborts
 /// at start below API 24 (it looks up `Configuration.getLocales`).
+/// TurboDot's library says the same (`tests/turbodot_library.rs`).
 const MIN_SDK: u32 = 24;
 
 /// The Android Gradle plugin; the Gradle it needs is in
@@ -594,34 +596,5 @@ mod tests {
         assert!(bat.bytes.windows(2).any(|w| w == b"\r\n") && !bat.bytes.windows(2).any(|w| w[1] == b'\n' && w[0] != b'\r'));
         assert!(!sh.bytes.contains(&b'\r') && sh.is_executable);
         assert!(file(&files, "gradle/wrapper/gradle-wrapper.properties").contains("distributionUrl"));
-    }
-
-    /// The tool's SDK numbers are TurboDot's library's: an app compiled
-    /// against an older Android than its library would not build.
-    #[test]
-    fn the_sdk_numbers_are_turbodots_librarys() {
-        let library: String = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../turbodot/android/build.gradle")).unwrap();
-        assert!(library.contains(&format!("compileSdk {COMPILE_SDK}")), "TurboDot's library compiles against another Android");
-        assert!(library.contains(&format!("minSdk {MIN_SDK}")), "TurboDot's library runs on another oldest Android");
-    }
-
-    /// Needed because the manifest merger adds READ_EXTERNAL_STORAGE for
-    /// every Android to an app whose library asks to write storage: a
-    /// library names no target Android, so it counts as a very old app.
-    #[test]
-    fn turbodots_libraries_ask_for_no_storage() {
-        let crate_dir: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).join("../turbodot");
-        let mut read: Vec<String> = Vec::new();
-        for entry in fs::read_dir(&crate_dir).unwrap() {
-            let library: String = entry.unwrap().file_name().to_string_lossy().into_owned();
-            let path: PathBuf = crate_dir.join(&library).join("src/main/AndroidManifest.xml");
-            if !library.starts_with("android") || !path.exists() {
-                continue;
-            }
-            let manifest: String = fs::read_to_string(&path).unwrap();
-            assert!(!manifest.contains("WRITE_EXTERNAL_STORAGE"), "{}: the app's manifest asks for it (project.rs `manifest`)", path.display());
-            read.push(library);
-        }
-        assert!(read.contains(&"android".to_string()) && read.contains(&"android-ads".to_string()), "read only {read:?}");
     }
 }
