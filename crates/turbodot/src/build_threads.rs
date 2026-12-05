@@ -11,8 +11,9 @@
 //! Two rules keep them apart:
 //! - a frame takes no hold while [`any_running`] (the build thread would
 //!   wait for whole frames);
-//! - a frame about to wait for a build thread lets go of its hold first,
-//!   for a thread started inside that frame, after its hold began.
+//! - a frame about to wait for a build thread lets go of its hold first
+//!   ([`let_go_of_frame_hold`]), for a thread started inside that frame,
+//!   after its hold began.
 //!
 //! Nothing here matters on Vulkan: there is no context to hold, and the
 //! calls cost an atomic add.
@@ -48,3 +49,24 @@ impl Drop for BuildThread {
 pub fn any_running() -> bool {
     RUNNING.load(Ordering::SeqCst) > 0
 }
+
+/// Ends this thread's GL frame hold, if it has one, so a build thread can
+/// take the context. Call before waiting for a build thread.
+///
+/// The rest of the frame runs without the hold: correct, only slower on
+/// phones where each context release costs GPU work (the OnePlus A0001,
+/// Adreno 330). The frame's own release after present then finds nothing
+/// to release. Does nothing on Vulkan, when nothing is held, or where wgpu
+/// has no GL backend (Apple, the web).
+#[cfg(any(windows, target_os = "android", target_os = "linux"))]
+pub fn let_go_of_frame_hold(device: &wgpu::Device) {
+    // SAFETY: only the hal device's context is read; nothing is created or
+    // destroyed through it.
+    if let Some(hal) = unsafe { device.as_hal::<wgpu::hal::api::Gles>() } {
+        hal.context().release_current();
+    }
+}
+
+/// Does nothing: wgpu has no GL backend here, so no frame holds a context.
+#[cfg(not(any(windows, target_os = "android", target_os = "linux")))]
+pub fn let_go_of_frame_hold(_device: &wgpu::Device) {}

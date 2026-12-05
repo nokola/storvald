@@ -62,7 +62,10 @@ pollster = { version = "1.0.1", optional = true }
 serde = { version = "1.0.229", features = ["derive"], optional = true }
 serde_json = { version = "1.0.154", optional = true }
 # The engine is the one that picks wgpu's backends: the default set here.
-wgpu = { version = "30.0.1", optional = true }
+# turbodot-wgpu is wgpu 30.0.1 with changes to its GL backend (fewer GPU
+# jobs a frame, two crashes fixed); its library keeps the name `wgpu`.
+# Every crate of a program must name this same wgpu, or their types differ.
+wgpu = { package = "turbodot-wgpu", version = "30.0.1", optional = true }
 winit = { version = "0.30.13", optional = true }
 
 # On Android: the calls into TurboDot's Java (`android`), and winit's

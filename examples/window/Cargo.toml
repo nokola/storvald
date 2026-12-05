@@ -15,5 +15,6 @@ gogo-ui = { path = "../../crates/gogo-ui", features = ["hot-reload"] }
 gogo-wgpu = { path = "../../crates/gogo-wgpu" }
 pollster = "1.0.1"
 # The app is the one that picks wgpu's backends: the default set here.
-wgpu = { version = "30.0.1" }
+# turbodot-wgpu, the wgpu gogo-wgpu draws with (its library is `wgpu`).
+wgpu = { package = "turbodot-wgpu", version = "30.0.1" }
 winit = "0.30.13"
