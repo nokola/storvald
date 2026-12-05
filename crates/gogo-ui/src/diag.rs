@@ -151,6 +151,7 @@ pub const REGISTRY: &[(&str, &str)] = &[
     ("G0085", "a call gogo does not have, or a size call (`fill(n)`, `hug(n)`) where no size is written"),
     ("G0086", "`on:pointer=` and `on:pointer_multi=` on one node"),
     ("G0087", "`on:arrangement_settled=` off a root line, or where no arrangement is declared"),
+    ("G0088", "`mouse_buttons=` on a node with no `on:pointer=` or `on:pointer_multi=`"),
     ("G1002", "grid track bookkeeping — arity, spans and the skip they owe"),
     ("G1003", "areas-form rules — rectangles, one name per child, tracks per line"),
     ("G1004", "`wrap=true` with no width to wrap at (lint)"),

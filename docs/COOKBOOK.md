@@ -2567,7 +2567,9 @@ impl Fingers {
   that: one finger on a handle turns it, two fingers zoom the photo. A
   node that must keep its finger while two others zoom (a slider in a
   panel) goes beside the box in the file, not inside it.
-- A mouse is one pointer on either wire.
+- A mouse is one pointer on either wire. The box hears its primary
+  button alone; `mouse_buttons=any` lets the right and the middle button
+  in too (a painting that pans with the middle one).
 - A node writes `on:pointer=` or `on:pointer_multi=`, never both (G0086).
 - A `Surface` follows the same rule: `on:pointer_multi=` for a painting
   that zooms with two fingers.

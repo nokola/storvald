@@ -176,10 +176,10 @@ pub struct Program<A = ()> {
     is_screen_from_host: bool,
     /// Device pixels per epx.
     epx: f32,
-    /// Mouse buttons down, as `mouse_button` was told.
+    /// Mouse buttons down, as the last sample of the mouse said
+    /// (`mouse_button`, or one a host handed to `pointer`).
     mouse_buttons: Buttons,
-    /// Where the mouse is, as `mouse_moved` and `mouse_button` were
-    /// told, in epx.
+    /// Where the mouse is, as its last sample said, in epx.
     mouse_at: (f32, f32),
     /// Surface that has the mouse (`is_mouse_captured`).
     captured: Option<CapturedBy>,
@@ -1226,6 +1226,14 @@ impl<A: 'static> Program<A> {
     ///
     /// Returns false when no page took the sample.
     pub fn pointer(&mut self, touch: Touch) -> bool {
+        // The mouse's buttons and place follow every sample of it, also
+        // one a host that keeps the buttons itself hands on here: a
+        // captured mouse reads them (`mouse_button` after a press that
+        // began uncaptured, the `Cancel` when a Surface takes the mouse).
+        if touch.id == MOUSE_ID {
+            self.mouse_buttons = if touch.phase == Phase::Up { Buttons::NONE } else { touch.buttons };
+            self.mouse_at = (touch.x, touch.y);
+        }
         if !self.stack.get(self.top()).kept.is_laid_out() {
             return false;
         }
@@ -1284,14 +1292,7 @@ impl<A: 'static> Program<A> {
     pub fn mouse_button(&mut self, button: Buttons, is_down: bool, x: f32, y: f32, t: f64, mods: Mods) -> bool {
         let before: Buttons = self.mouse_buttons;
         self.mouse_buttons = if is_down { before.with(button) } else { before.without(button) };
-        let phase: Phase = match (before.is_none(), self.mouse_buttons.is_none()) {
-            (true, false) => Phase::Down,
-            (false, true) => Phase::Up,
-            (false, false) => Phase::Move,
-            // A lift with nothing down: a button that went down outside
-            // the window.
-            (true, true) => return false,
-        };
+        let Some(phase) = Phase::of_mouse_buttons(before, self.mouse_buttons) else { return false };
         if self.captured.is_some() {
             self.to_captured(CapturedMouse::Press(phase), t, mods);
             return true;
@@ -1590,6 +1591,9 @@ impl<A: 'static> Program<A> {
     ///
     /// Returns false when no page is under the pointer.
     pub fn hover_sample(&mut self, sample: Touch) -> bool {
+        if sample.id == MOUSE_ID {
+            self.mouse_at = (sample.x, sample.y);
+        }
         if !self.stack.get(self.top()).kept.is_laid_out() {
             return false;
         }

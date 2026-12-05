@@ -172,7 +172,7 @@ fn two_scrolls_glide_at_once() {
     assert!(fx.rt.scroll[right][1] > other, "the other still glides");
 }
 
-const PAD: &str = "View v { Layers l { Panel pad width=200, height=200, halign=left, valign=top, margin_left=20, margin_top=30, interactive=true, on:pointer=track, on:hover=over, on:wheel=turned; Button b width=100, height=40, halign=right, valign=bottom } }";
+const PAD: &str = "View v { Layers l { Panel pad width=200, height=200, halign=left, valign=top, margin_left=20, margin_top=30, interactive=true, on:pointer=track, on:hover=over, on:wheel=turned, mouse_buttons=any; Button b width=100, height=40, halign=right, valign=bottom } }";
 
 /// Phase and sample of the first `Pointer` event.
 fn pointer_of(events: &EventList) -> (Phase, PointerSample) {
@@ -619,6 +619,38 @@ fn a_mouse_is_one_pointer_with_buttons() {
     assert!(!one.buttons.has(Buttons::MIDDLE) && one.buttons.has(Buttons::PRIMARY), "the middle button lifted");
     assert_eq!(kinds(&fx.mouse(Phase::Up, 74.0, 90.0, 1.3, Buttons::NONE)), ["pointer:Up"]);
     assert!(!fx.input.is_pressed());
+}
+
+/// An `on:pointer=` box hears the mouse's primary button alone, as a
+/// control does, unless it says `mouse_buttons=any`. A press of another
+/// button is dropped whole: its moves and its lift reach no code either.
+#[test]
+fn a_pointer_box_hears_other_buttons_only_when_it_says_so() {
+    let plain: String = PAD.replace(", mouse_buttons=any", "");
+    for buttons in [Buttons::MIDDLE, Buttons::SECONDARY] {
+        let mut fx = Fx::new(&plain);
+        assert!(fx.mouse(Phase::Down, 70.0, 90.0, 0.0, buttons).is_empty(), "{buttons:?} presses nothing");
+        assert!(fx.mouse(Phase::Move, 75.0, 90.0, 0.1, buttons).is_empty(), "its move reaches no code");
+        assert!(fx.mouse(Phase::Up, 75.0, 90.0, 0.2, Buttons::NONE).is_empty(), "nor its lift");
+        assert!(!fx.input.is_pressed());
+        // The primary button still reaches the box.
+        let (phase, _) = pointer_of(&fx.mouse(Phase::Down, 70.0, 90.0, 1.0, Buttons::PRIMARY));
+        assert_eq!(phase, Phase::Down);
+    }
+    let mut fx = Fx::new(PAD);
+    let (phase, down) = pointer_of(&fx.mouse(Phase::Down, 70.0, 90.0, 0.0, Buttons::SECONDARY));
+    assert!(phase == Phase::Down && down.buttons.has(Buttons::SECONDARY), "`mouse_buttons=any` hears the right button");
+}
+
+/// `mouse_buttons=` takes `primary` or `any`, and only beside a pointer
+/// wire: anywhere else nothing would hear the buttons it lets in (G0088).
+#[test]
+fn mouse_buttons_goes_beside_a_pointer_wire() {
+    assert!(codes("View v { Layers l interactive=true, on:pointer=x, mouse_buttons=any }").is_empty());
+    assert!(codes("View v { Layers l interactive=true, on:pointer_multi=x, mouse_buttons=primary }").is_empty());
+    assert_eq!(codes("View v { Layers l interactive=true, mouse_buttons=any }"), ["G0088"]);
+    assert_eq!(codes("View v { Button b mouse_buttons=any }"), ["G0088"]);
+    assert!(codes("View v { Layers l interactive=true, on:pointer=x, mouse_buttons=all }").contains(&"G0057".to_string()), "a closed set of words");
 }
 
 /// `on:hover=` hears the mouse over its box with no button down, with the

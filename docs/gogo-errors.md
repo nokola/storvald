@@ -756,6 +756,31 @@ the word on the line that places the widget (G5005): the widget's root
 raises a signal (`on:arrangement_settled=emit(landed)`), and that line
 wires it (`on:landed=SwitchLanded`).
 
+## G0088 — `mouse_buttons=` with no `on:pointer=` on the node
+
+`mouse_buttons=any` lets the right and the middle button of the mouse
+into a box's `on:pointer=` (or `on:pointer_multi=`) code. A control takes
+the primary button alone whatever it says, so on a node with no such
+wire the word would do nothing.
+
+Wrong:
+
+```kdl error=G0088
+View page {
+    Panel ground width=200, height=200, interactive=true,
+        mouse_buttons=any
+}
+```
+
+Fix (the box's code hears every button, and reads which are down):
+
+```kdl
+View page {
+    Panel ground width=200, height=200, interactive=true,
+        on:pointer=ground_pressed, mouse_buttons=any
+}
+```
+
 ## G1002 — grid track bookkeeping
 
 The row form must square with `cols=`: a `row { }` covers no more

@@ -179,7 +179,7 @@ pub use wgpu;
 pub use ads::{AdBannerPlace, AdEvent, AdService, ConsentDebugGeography};
 pub use billing::PurchaseEvent;
 #[cfg(feature = "gpu")]
-pub use gpu::{Buf_Straight_Srgb_4xU8_RGBA, DEPTH_FORMAT, Gpu, Picture};
+pub use gpu::{Buf_Straight_Srgb_4xU8_RGBA, DEPTH_FORMAT, Gpu, Picture, depth_attachment, depth_buffer};
 #[cfg(feature = "ui")]
 pub use page::{AsCachedPage, AsFileOnlyPage, AsPage, Back, BuiltPage, CachedPage, FileOnlyPage, Fonts, Host, IntoPage, Nav, OffScreenPage, Page, PageBox, PageEvent, PageGpu, PageKind};
 #[cfg(feature = "ui")]

@@ -72,6 +72,27 @@ pub enum Phase {
     Cancel,
 }
 
+impl Phase {
+    /// The phase of the mouse's press when its buttons go from `before`
+    /// to `now`: `Down` when the first one goes down, `Up` when the last
+    /// one lifts, `Move` when one changes in between.
+    ///
+    /// Needed because a mouse is one pointer: its press runs from its
+    /// first button to its last, and every host that keeps the buttons
+    /// sends the same phases.
+    ///
+    /// Returns `None` when no button was down and none is: a lift of a
+    /// button that went down outside the window.
+    pub const fn of_mouse_buttons(before: Buttons, now: Buttons) -> Option<Phase> {
+        match (before.is_none(), now.is_none()) {
+            (true, false) => Some(Phase::Down),
+            (false, true) => Some(Phase::Up),
+            (false, false) => Some(Phase::Move),
+            (true, true) => None,
+        }
+    }
+}
+
 /// What `on:hover=` tells its box.
 ///
 /// Needed as a type of its own so a handler of `on:pointer=` matches a
@@ -2932,11 +2953,14 @@ impl Input {
                     }
                     None => (node, kind),
                 };
-                // Only `on:pointer=` hears a press that lacks the primary
-                // button (a mouse's middle or right one): every other node
-                // reacts to the primary button alone.
+                // A press without the primary button (a mouse's middle or
+                // right one) reaches only a box with `on:pointer=` that
+                // says `mouse_buttons=any`: every other node reacts to the
+                // primary button alone. Dropped here, the press gets no
+                // `Press`, so its moves and its lift reach no code either.
                 let raw: Option<Action> = pointer_wire(page, node).map(|(action, _)| action);
-                if raw.is_none() && !t.buttons.has(Buttons::PRIMARY) {
+                let takes_any_button: bool = raw.is_some() && res.ident(page, node, PropKey::MouseButtons) == Some("any");
+                if !t.buttons.has(Buttons::PRIMARY) && !takes_any_button {
                     return events;
                 }
                 let mut registered: u16 = 0;

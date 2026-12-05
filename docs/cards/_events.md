@@ -29,7 +29,7 @@ Priority when several hold (higher wins per property): arrangements <
 | `edit` | a live, uncommitted value moved — per drag tick, per keystroke that changes the text | the live value |
 | `show` / `hide` | visibility choreography — takes `play(anim)` | — |
 | `uncover` | the host says the page shows again after the page that covered it left — takes `play(anim)` | — |
-| `pointer` | a press on a box the program's code handles itself, every sample from landing to lift (needs `interactive=true`). One finger at a time | the sample: phase, place inside the box, place in the window, move since the last sample, finger, tool, buttons, pressure, a pen's lean, time, keys held |
+| `pointer` | a press on a box the program's code handles itself, every sample from landing to lift (needs `interactive=true`). One finger at a time. The mouse's primary button alone, unless the box says `mouse_buttons=any` | the sample: phase, place inside the box, place in the window, move since the last sample, finger, tool, buttons, pressure, a pen's lean, time, keys held |
 | `pointer_multi` | the same, for every finger that touches the box, each with a press of its own (a pinch). Two fingers down on the box or on nodes inside it are both the box's: a Button or Slider inside lets go of its finger. A node writes `pointer` or `pointer_multi`, never both | the same sample; its finger's id says which finger, `started_on_descendant` whether it started on a node inside |
 | `hover` | a pointer over such a box with nothing pressed, and once more when it is gone (needs `interactive=true`) | the same sample, and whether the pointer is over the box or left it |
 | `wheel` | the mouse wheel turned over such a box (needs `interactive=true`) | place inside the box, notches, keys held |

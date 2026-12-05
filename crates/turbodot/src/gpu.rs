@@ -18,7 +18,11 @@ use crate::program::Program;
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 /// A depth buffer of `width` x `height` device pixels for one pass.
-pub(crate) fn depth_buffer(device: &wgpu::Device, format: wgpu::TextureFormat, width: u32, height: u32) -> wgpu::TextureView {
+///
+/// Needed by a host that draws a program in a window of its own, when
+/// the program says a depth format (`Program::depth_format`): its pass
+/// takes one of the window's size, made again at each new size.
+pub fn depth_buffer(device: &wgpu::Device, format: wgpu::TextureFormat, width: u32, height: u32) -> wgpu::TextureView {
     let texture: wgpu::Texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("depth"),
         size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
@@ -37,7 +41,7 @@ pub(crate) fn depth_buffer(device: &wgpu::Device, format: wgpu::TextureFormat, w
 ///
 /// Needed thrown away because nothing reads depth after the pass: a
 /// phone's GPU then never writes it out of its tile memory.
-pub(crate) fn depth_attachment(view: &wgpu::TextureView) -> wgpu::RenderPassDepthStencilAttachment<'_> {
+pub fn depth_attachment(view: &wgpu::TextureView) -> wgpu::RenderPassDepthStencilAttachment<'_> {
     wgpu::RenderPassDepthStencilAttachment { view, depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }), stencil_ops: None }
 }
 

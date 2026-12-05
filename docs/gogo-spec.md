@@ -1332,7 +1332,7 @@ pair already conformed):
 | `autorepeat` | a Button held down that repeats while held (`autorepeat_after_sec=`, `autorepeat_per_sec=`; for a pace that speeds up, `autorepeat_speed_up_sec=`): one event for each repeat that fell due since the frame before. Each wait counts from the time the repeat before it was due, so a frame that comes late sends every repeat it missed, and the count a second is the written one at any frame rate. None comes after the press's `release`. Only a Button raises it (G0072); the words are read when the finger lands, so a `when` cannot change them (G2024) | — |
 | `show` / `hide` | visibility choreography (unchanged) | — |
 | `uncover` | the host says the page shows again after the page that covered it left (`Runtime::play_uncovers`); takes `play(anim)` | — |
-| `pointer` | a press on a box the program's code handles itself, every sample from landing to lift (the node needs `interactive=true`, G0073). The pointer stays with the box until it lifts, wherever it moves. One finger at a time: a second finger on the box does nothing | the sample: its phase, the place inside the box (epx), the place in the window (epx, `x_window` and `y_window`; device pixels, `window_px`), the move since the last sample, the finger's id, the tool (finger, mouse, pen, eraser), the buttons down, the pressure, a pen's lean, the time, the keys held |
+| `pointer` | a press on a box the program's code handles itself, every sample from landing to lift (the node needs `interactive=true`, G0073). The pointer stays with the box until it lifts, wherever it moves. One finger at a time: a second finger on the box does nothing. The mouse's primary button alone, unless the box says `mouse_buttons=any` | the sample: its phase, the place inside the box (epx), the place in the window (epx, `x_window` and `y_window`; device pixels, `window_px`), the move since the last sample, the finger's id, the tool (finger, mouse, pen, eraser), the buttons down, the pressure, a pen's lean, the time, the keys held |
 | `pointer_multi` | the same, for every finger that touches the box: each finger has a press of its own, from its touch to its lift. Once two fingers are down on the box or on nodes inside it, both are the box's: a Button or Slider inside lets go of its finger, as when a Scroll takes a drag (an `on:pointer=` box gets `Cancel`, a Button no `activate`), and the box gets that finger from then on. A node beside the box keeps its finger. For a box whose code tells one finger from two (a drag from a pinch). A node writes `pointer` or `pointer_multi`, never both (G0086) | the same sample; its finger's id says which finger it is, and `started_on_descendant` is true for a finger that started on a node inside the box |
 | `hover` | a pointer over such a box with nothing pressed (a mouse with no button down, a pen above the screen), and once more when it is gone from the box. Needs `interactive=true` (G0073) | the same sample, and whether the pointer is over the box or left it (`Over`, `Left`) |
 | `wheel` | the mouse wheel turned over such a box. Needs `interactive=true` (G0073). The box takes the turn before a Scroll around it | the place inside the box, the notches (above 0: away from the user), the keys held |
@@ -1373,9 +1373,14 @@ Scroll. Keyboard focus and the text caret stay single.
 **A mouse is one pointer with a set of buttons** (`primary`, `secondary`,
 `middle`). Its press starts when its first button goes down and ends when
 its last one lifts; a button that changes in between arrives as a move
-with another set. Controls react to the primary button alone. A box with
-`on:pointer=` hears a press of any button, and reads which are down from
-the sample.
+with another set. Controls react to the primary button alone, and so
+does a box with `on:pointer=` (or `on:pointer_multi=`) unless it says
+`mouse_buttons=any`: then it hears a press of any button, and reads which
+are down from the sample (user, 2026-12-05: a box whose code knows the
+primary button alone needs no code for the others). A press of another
+button is dropped where it lands, so its moves and its lift reach no
+code either. `mouse_buttons=` goes beside such a wire alone (G0088). A
+Surface that has the mouse (`capture_mouse=`) hears every button.
 
 **The set is closed.** Any word after `on:` that is not one of the events
 above is refused (G0049), with the list; a few old spellings are answered

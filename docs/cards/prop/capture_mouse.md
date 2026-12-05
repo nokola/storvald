@@ -17,7 +17,8 @@ Surface world draw=gpu, depth=true, width=fill, height=fill,
   Surface has the mouse again.
 - While in effect, everything the mouse does goes to this Surface: a
   move with no button down to `on:hover=`, a move with one down and each
-  button to `on:pointer=`, the wheel to `on:wheel=`.
+  button to `on:pointer=` (every button: `mouse_buttons=` is not read),
+  the wheel to `on:wheel=`.
 - A sample's `dx` and `dy` are then the mouse's own counts, before the
   system speeds a cursor up: multiply them by your own sensitivity. Every
   move the mouse reports is one event.

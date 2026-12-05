@@ -8904,6 +8904,22 @@ impl<'a> Compiler<'a> {
                 }
             }
         }
+        // `mouse_buttons=` lets a mouse's other buttons into a box's
+        // `on:pointer=` code. On a node with no such wire nothing hears
+        // them, and the word would read as if it worked.
+        for i in 0..self.page.nodes.len() {
+            if self.page.prop(NodeId::from_index(i), PropKey::MouseButtons).is_none() {
+                continue;
+            }
+            let node = &self.page.nodes[i];
+            let (first, count) = node.handlers;
+            let wires = &self.page.handlers[first as usize..(first + count) as usize];
+            let has_pointer_wire: bool = wires.iter().any(|h| (one_finger != NO_STR && h.event == one_finger) || (every_finger != NO_STR && h.event == every_finger));
+            if !has_pointer_wire {
+                let line: u32 = node.line;
+                self.error_at(i, "G0088", line, "`mouse_buttons=` with no `on:pointer=` on the node — the word lets a mouse's other buttons into a box's `on:pointer=` (or `on:pointer_multi=`) code; a control takes the primary button alone".to_string());
+            }
+        }
         // A Radio outside any `choice` has nothing to be exclusive with:
         // refused, as the addon does (Rust used to invent sibling
         // exclusivity and report through the parent, GPAR22).

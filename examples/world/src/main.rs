@@ -323,4 +323,21 @@ mod tests {
         assert!(program.is_mouse_captured());
         assert!(!program.app().is_mouse_down, "the press the free mouse held was cancelled");
     }
+
+    /// A host that keeps the mouse's buttons itself hands the free
+    /// mouse's samples to `pointer`, and a captured mouse's buttons to
+    /// `mouse_button`. Both roads know the same buttons: the lift of a
+    /// press `pointer` began ends a press of the captured mouse too.
+    #[test]
+    fn a_press_handed_to_pointer_lifts_on_the_captured_road() {
+        use turbodot::gogo::Touch;
+        let mut program: Program<AppState> = started_still();
+        let (x, y) = ON_THE_WORLD;
+        assert!(program.pointer(Touch::mouse(Phase::Down, x, y, 1.0, Buttons::PRIMARY)));
+        assert!(program.app().is_mouse_down);
+        assert!(program.with_page::<WorldPage>(|world, host| world.set_looking(host, true)));
+        frame(&mut program);
+        assert!(program.is_mouse_captured() && !program.app().is_mouse_down, "the free mouse's press was cancelled");
+        assert!(program.mouse_button(Buttons::PRIMARY, false, x, y, 1.1, Mods::NONE), "a lift of the button `pointer` was told of, not of one that went down outside the window");
+    }
 }

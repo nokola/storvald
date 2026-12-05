@@ -193,7 +193,7 @@ fn an_event_names_its_handler() {
 /// A page with a box its code handles itself at its top left.
 const PAD: &str = r#"
 View below background=#101010 {
-    Panel pad width=300, height=200, halign=left, valign=top, interactive=true, on:pointer=drawn, on:hover=over
+    Panel pad width=300, height=200, halign=left, valign=top, interactive=true, on:pointer=drawn, on:hover=over, mouse_buttons=any
 }
 "#;
 

@@ -1127,6 +1127,15 @@ pub enum PropKey {
     /// `page="welcome.gogo"` on a ChildPage: the file of the page the
     /// box takes, in the pages' folder.
     PageFile,
+    /// `mouse_buttons=any` on a box with `on:pointer=` (or
+    /// `on:pointer_multi=`): a press of any button of the mouse reaches
+    /// its code. Unwritten, or `primary`: the primary button alone, as
+    /// every control takes it.
+    ///
+    /// Needed so a box that pans with the middle button gets that button,
+    /// while every other such box keeps the right and the middle button
+    /// out of code that knows only the primary one.
+    MouseButtons,
     Other(StrId),
 }
 
@@ -1242,6 +1251,7 @@ pub const WORDS: &[(&str, PropKey)] = &[
     ("draw", PropKey::Draw),
     ("depth", PropKey::Depth),
     ("capture_mouse", PropKey::CaptureMouse),
+    ("mouse_buttons", PropKey::MouseButtons),
     ("side", PropKey::Side),
     ("align", PropKey::Align),
 ];
@@ -1309,6 +1319,7 @@ impl PropKey {
             PropKey::Release => Some(&["unused"]),
             PropKey::Sampling => Some(&["smooth", "pixel"]),
             PropKey::Draw => Some(&["picture", "commands", "gpu"]),
+            PropKey::MouseButtons => Some(&["primary", "any"]),
             _ => None,
         }
     }
@@ -1433,6 +1444,7 @@ const BOX: &[PropKey] = &[
     PropKey::RevealY,
     PropKey::AccessibilityName,
     PropKey::KeyboardTarget,
+    PropKey::MouseButtons,
 ];
 /// The plate behind a box's content. Any box has one (E8): a Label with
 /// `background=` gets a plate under its text, padding included, the same

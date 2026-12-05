@@ -338,7 +338,12 @@ impl Input { pub fn touch(&mut self, page: &Page, rt: &mut Runtime, f: Frame<'_>
   writes a control, inside the box or beside it, says whether it gives
   way. The sample says where a finger is in the window (`x_window`,
   `y_window`) and whether it started on a node inside the box
-  (`started_on_descendant`).
+  (`started_on_descendant`). Either wire hears the mouse's primary
+  button alone, as a control does, unless the node says
+  `mouse_buttons=any` (2026-12-05, user: an app's color pickers,
+  stickers and handles know the left button alone, and each such box
+  would have kept a flag of its own to drop the others, since a lift
+  says no button). Beside no wire the word is G0088.
 - `tap_pulse=true` on a press surface (decided 2026-09-05, user: the
   word stays, the motion is a TURNSTILE): a completed tap swings the box
   like a door about its left edge — out to 25° in 0.05 s (quad out), back
@@ -1538,7 +1543,7 @@ The block between the markers is generated from the table by the
 paste.
 
 <!-- kind-words:start -->
-Every box takes: `width`, `height`, `min_width`, `min_height`, `max_width`, `max_height`, `size`, `min_size`, `halign`, `valign`, `margin`, `margin_left`, `margin_top`, `margin_right`, `margin_bottom`, `aspect`, `opacity`, `visibility`, `overlay`, `interactive`, `font`, `scale`, `scale.x`, `scale.y`, `translate.x`, `translate.y`, `rotate`, `pivot`, `seat`, `disabled`, `touch_target`, `reveal_x`, `reveal_y`, `accessibility_name`, `keyboard_target`.
+Every box takes: `width`, `height`, `min_width`, `min_height`, `max_width`, `max_height`, `size`, `min_size`, `halign`, `valign`, `margin`, `margin_left`, `margin_top`, `margin_right`, `margin_bottom`, `aspect`, `opacity`, `visibility`, `overlay`, `interactive`, `font`, `scale`, `scale.x`, `scale.y`, `translate.x`, `translate.y`, `rotate`, `pivot`, `seat`, `disabled`, `touch_target`, `reveal_x`, `reveal_y`, `accessibility_name`, `keyboard_target`, `mouse_buttons`.
 A Grid cell adds `col_span`, `row_span`; a Tiles cell adds `span`, `full_row`.
 A `ListItem` takes these less `valign`, `aspect`, `overlay`.
 
