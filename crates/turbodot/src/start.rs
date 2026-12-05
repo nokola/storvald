@@ -1272,6 +1272,8 @@ impl<A: 'static, H: Hooks<A>> App<A, H> {
             return;
         }
         self.with_hooks(|h, cx| h.back(cx));
+        // The hook may have asked the device (the app to the background).
+        self.carry_out_asks();
     }
 
     /// Ctrl+C/X/V (and the edit bar's taps) on the stack holding focus:
@@ -2563,6 +2565,46 @@ pub(crate) mod tests {
         let mut screens: ScreenService = ScreenService::new(false, UiScale::Density);
         screens.recalculate_if_needed(&ScreenReadings { size_px: SizePx { w: size_px.0 as i32, h: size_px.1 as i32 }, density: 2.0, set_orientation: SetOrientation::Sensor, insets: None });
         *screens.screen()
+    }
+
+    /// A device that counts the times it sent the app to the background.
+    #[derive(Default)]
+    struct CountsBackground {
+        times: std::sync::atomic::AtomicU32,
+    }
+
+    impl Device for CountsBackground {
+        fn name(&self) -> &'static str {
+            "test device"
+        }
+
+        fn data_dir(&self) -> std::path::PathBuf {
+            std::env::temp_dir()
+        }
+
+        fn select_image(&self) {}
+
+        fn capture_camera(&self) {}
+
+        fn save_image_to_gallery(&self, _file_name: &str, _mime_type: &str, _album: &str, _bytes: &[u8]) {}
+
+        fn save_image_to_chosen_place(&self, _file_name: &str, _mime_type: &str, _bytes: &[u8]) {}
+
+        fn move_to_background(&self) {
+            self.times.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    /// Back on the program's first page, with hooks that write no `back`
+    /// of their own, sends the app to the background at once, once.
+    #[test]
+    fn back_on_the_first_page_sends_the_app_to_the_background() {
+        let device: Arc<CountsBackground> = Arc::new(CountsBackground::default());
+        let options: StartOptions = StartOptions { hears_earlier_runs: false, ..StartOptions::default() };
+        let mut app: App<(), NoHooks> = App::new(device.clone(), options, test_program(), NoHooks);
+        assert_eq!(device.times.load(std::sync::atomic::Ordering::Relaxed), 0, "made: nothing sent yet");
+        app.back_key();
+        assert_eq!(device.times.load(std::sync::atomic::Ordering::Relaxed), 1, "the back went to the device with no frame between");
     }
 
     /// winit's named keys map to gogo's words; Shift turns Tab back; a

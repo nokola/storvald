@@ -274,7 +274,7 @@ pub(crate) struct PlatformAsks {
 }
 
 impl PlatformAsks {
-    fn ask(&mut self, ask: PlatformAsk) {
+    pub(crate) fn ask(&mut self, ask: PlatformAsk) {
         self.to_take.push(ask);
         self.is_unchecked = true;
     }

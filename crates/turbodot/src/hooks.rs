@@ -170,8 +170,15 @@ pub trait Hooks<A: 'static>: 'static {
 
     /// Back (Escape on a PC, the back key or gesture on Android) that the
     /// program did not use: its first page is showing.
+    ///
+    /// Unless an app writes its own, the app goes to the background, as
+    /// Android does with an app's first screen; a PC's device does nothing
+    /// (`Device::move_to_background`).
+    ///
+    /// Needed so back on an app's first page is never a key that does
+    /// nothing on a phone.
     fn back(&mut self, cx: &mut Cx<'_, A>) {
-        let _ = cx;
+        cx.program.ask_device(crate::PlatformAsk::MoveToBackground);
     }
 
     /// A finger (or the mouse) no page over the program took went to the

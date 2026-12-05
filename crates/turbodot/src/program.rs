@@ -1790,6 +1790,15 @@ impl<A: 'static> Program<A> {
         Some(self.platform_asks.to_take.remove(0))
     }
 
+    /// Queues `ask` for the device, as a page's ask through
+    /// `Host::platform` is queued.
+    ///
+    /// Needed by the loop's own answer to a back no page used
+    /// (`Hooks::back`), which comes from no page.
+    pub(crate) fn ask_device(&mut self, ask: PlatformAsk) {
+        self.platform_asks.ask(ask);
+    }
+
     /// Hands the page that asked for a photo (`Host::platform`) the
     /// user's answer: its `Page::image_picked`. `None`: the user picked
     /// none, or the device could not give it.
