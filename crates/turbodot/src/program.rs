@@ -1795,6 +1795,7 @@ impl<A: 'static> Program<A> {
     ///
     /// Needed by the loop's own answer to a back no page used
     /// (`Hooks::back`), which comes from no page.
+    #[cfg(feature = "window")]
     pub(crate) fn ask_device(&mut self, ask: PlatformAsk) {
         self.platform_asks.ask(ask);
     }
