@@ -14,6 +14,10 @@ mod jni;
 
 #[cfg(target_os = "android")]
 pub use jni::{Android, JavaArg};
+/// What Android hands an app's `android_main`: the app's activity and its
+/// events. `turbodot::start_on_android` takes it.
+#[cfg(target_os = "android")]
+pub use winit::platform::android::activity::AndroidApp;
 
 #[cfg(all(target_os = "android", feature = "ads"))]
 mod ads;

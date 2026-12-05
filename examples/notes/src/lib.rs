@@ -1,6 +1,8 @@
 //! Small notes program on TurboDot, in the shape every client has: one
-//! line builds pages (`build.rs`), one declares them, `main` starts the
-//! program, plus a struct and a `.gogo` file per page.
+//! line builds pages (`build.rs`), one declares them, `program` makes the
+//! program, plus a struct and a `.gogo` file per page. `main.rs` shows it
+//! in a window on a PC; `android_main` makes it an Android app
+//! (`cargo turbodot android apk --variant dev -p turbodot-example-notes`).
 //!
 //! - `home_page`: the notes. Opens the other two pages.
 //! - `edit_page`: a new note. Asks once before back drops it.
@@ -25,7 +27,7 @@ mod toast_page;
 turbodot::built_pages!();
 
 use home_page::HomePage;
-use turbodot::{Program, StartOptions};
+use turbodot::Program;
 
 /// Program-wide state. Every page reaches it as `host.app`.
 #[derive(Default)]
@@ -45,16 +47,25 @@ pub struct AppState {
     pub page_log: Vec<&'static str>,
 }
 
-/// Opens window on home page, stays until window is closed. Debug build:
-/// pages follow their `.gogo` files.
+/// The notes program on its home page. Debug build: pages follow their
+/// `.gogo` files.
 ///
-/// Returns why pages or window could not show.
-fn main() -> Result<(), String> {
+/// Returns why the pages could not show.
+pub fn program() -> Result<Program<AppState>, String> {
     let mut program: Program<AppState> = Program::following_page_files(&ui::BUILT, AppState::default(), HomePage)?;
     // Pages that come back after a phone's OS ended the program.
     program.restorable::<edit_page::EditPage, _>();
     program.restorable::<settings_page::SettingsPage, _>();
-    turbodot::start(StartOptions::window("Notes", 960.0, 640.0), program)
+    Ok(program)
+}
+
+/// Opens the program as an Android app, from TurboDot's activity.
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+fn android_main(app: turbodot::android::AndroidApp) {
+    // The title tags the program's lines in the phone's log.
+    let options: turbodot::StartOptions = turbodot::StartOptions { title: "Notes".to_string(), ..turbodot::StartOptions::default() };
+    turbodot::start_on_android(app, options, program().expect("the pages can be shown"));
 }
 
 #[cfg(test)]

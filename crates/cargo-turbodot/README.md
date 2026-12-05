@@ -33,6 +33,19 @@ name = "Notes dev"
 signing = "debug"
 ```
 
+Android starts the app by calling the library's `android_main`, which hands the app's program to TurboDot:
+
+```rust
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+fn android_main(app: turbodot::android::AndroidApp) {
+    let options = turbodot::StartOptions { title: "Notes".to_string(), ..turbodot::StartOptions::default() };
+    turbodot::start_on_android(app, options, program().expect("the pages can be shown"));
+}
+```
+
+`program()` makes the app's `turbodot::Program`, the same one a PC's `main` hands `turbodot::start`. Storvald's `examples/notes` is a whole app built this way (`cargo turbodot android apk --variant dev -p turbodot-example-notes`).
+
 Then build:
 
 ```text

@@ -68,7 +68,8 @@
 //!   as numbers, and what the pages show is read back. A test and an AI
 //!   agent drive a program exactly as a user would.
 //! - [`start()`] shows a `Program` in a window on a PC. Esc and a mouse's
-//!   back button are the back request. [`App`] is that same loop with an
+//!   back button are the back request. On Android an app's `android_main`
+//!   calls `start_on_android` instead. [`App`] is that same loop with an
 //!   app's own work beside its pages ([`hooks::Hooks`]) and the device it
 //!   runs on ([`device::Device`]), on a PC and on Android.
 //!   [`start_options::StartOptions`] is what a start asks: the window's
@@ -161,7 +162,7 @@ pub mod pages;
 pub mod panic;
 #[cfg(feature = "ui")]
 pub mod pictures;
-#[cfg(all(feature = "window", not(target_os = "android")))]
+#[cfg(feature = "window")]
 mod plain_start;
 #[cfg(feature = "ui")]
 mod platform;
@@ -217,8 +218,10 @@ pub use platform::{mime_type_of, PickedImage, Platform, PlatformAsk, SaveFailure
 pub use program::{Built, EditBarPage, Program};
 #[cfg(feature = "ui")]
 pub use restore::{Restorable, SavedPages};
-#[cfg(all(feature = "window", not(target_os = "android")))]
+#[cfg(feature = "window")]
 pub use plain_start::{start, NoHooks};
+#[cfg(all(feature = "window", target_os = "android"))]
+pub use plain_start::start_on_android;
 #[cfg(feature = "window")]
 pub use start::App;
 #[cfg(feature = "window")]

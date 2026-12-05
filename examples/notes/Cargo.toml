@@ -7,6 +7,11 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
+# A library the PC's `main.rs` and Android's `android_main` both start;
+# Android loads it as a native library.
+[lib]
+crate-type = ["lib", "cdylib"]
+
 # The one line a client writes. `hot-reload`: a debug build follows the
 # pages' files in `ui/` while its window is open.
 [dependencies]
@@ -26,3 +31,20 @@ turbodot = { path = "../../crates/turbodot", default-features = false }
 gogo-wgpu = { path = "../../crates/gogo-wgpu" }
 # Reads a saved picture back, to check the file against the pixels.
 png = "0.18.1"
+
+# The Android app `cargo turbodot android apk --variant dev -p
+# turbodot-example-notes` makes. It builds no ads part (TurboDot's feature
+# `ads` is off), so the app carries no ad SDK.
+[package.metadata.turbodot.android]
+activity = "com.example.notes.MainActivity"
+category = "productivity"
+
+[package.metadata.turbodot.android.icon]
+legacy = "icon/legacy.png"
+background = "icon/background.png"
+foreground = "icon/foreground.png"
+
+[package.metadata.turbodot.android.variants.dev]
+id = "com.example.notes"
+name = "Notes"
+signing = "debug"

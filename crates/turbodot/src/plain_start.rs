@@ -1,11 +1,12 @@
-//! `start`: a program that is its pages alone, in a window on a PC.
+//! `start` and `start_on_android`: a program that is its pages alone, in
+//! a window on a PC or as an Android app.
 
+#[cfg(not(target_os = "android"))]
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use winit::event_loop::EventLoop;
 
-use crate::device::DesktopDevice;
 use crate::hooks::{GpuStartCx, GpuStartHooks, Hooks};
 use crate::screen::SizeEpx;
 use crate::start_options::StartOptions;
@@ -26,8 +27,9 @@ impl StartOptions {
 /// (`App`) with no work of an app's own beside its pages (`NoHooks`).
 ///
 /// Needed so a program that is its pages alone starts with one call, with
-/// no device and no hooks to make. A program with work of its own, or one
-/// on Android, makes an `App` with its own hooks instead.
+/// no device and no hooks to make. A program with work of its own makes an
+/// `App` with its own hooks instead. On Android an app starts from its
+/// `android_main`, with `start_on_android`.
 ///
 /// The loop keeps its files (a save's answer, a picture a page saves) in
 /// the user's folder for app data, in a folder named `options.title`:
@@ -37,17 +39,62 @@ impl StartOptions {
 /// before the window is closed. A PC with no GPU the engine can draw with
 /// keeps the window on `options.background`.
 ///
-/// Returns why no event loop could be had.
+/// Returns why no event loop could be had; on Android, at once, that an
+/// app starts from `android_main` there.
 pub fn start<A: 'static>(options: StartOptions, program: Program<A>) -> Result<(), String> {
-    let event_loop: EventLoop<()> = EventLoop::new().map_err(|e| format!("no event loop: {e}"))?;
-    let data_dir: PathBuf = app_data_dir(&options.title);
-    let _ = std::fs::create_dir_all(&data_dir);
-    App::new(Arc::new(DesktopDevice::new(data_dir)), options, program, NoHooks).run(event_loop);
+    if cfg!(target_os = "android") {
+        let _ = (options, program);
+        return Err("on Android an app starts from its `android_main`, with `turbodot::start_on_android`".to_string());
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let event_loop: EventLoop<()> = EventLoop::new().map_err(|e| format!("no event loop: {e}"))?;
+        let data_dir: PathBuf = app_data_dir(&options.title);
+        let _ = std::fs::create_dir_all(&data_dir);
+        App::new(Arc::new(crate::device::DesktopDevice::new(data_dir)), options, program, NoHooks).run(event_loop);
+    }
     Ok(())
 }
 
+/// Runs `program` as an Android app until the app ends: the loop (`App`)
+/// with no work of an app's own beside its pages (`NoHooks`), on the
+/// activity Android handed `android_main`.
+///
+/// Needed so a program that is its pages alone is an Android app with one
+/// call; `cargo turbodot android apk` makes the rest of the app from the
+/// facts in its `Cargo.toml`:
+///
+/// ```text
+/// #[cfg(target_os = "android")]
+/// #[unsafe(no_mangle)]
+/// fn android_main(app: turbodot::android::AndroidApp) {
+///     let options: StartOptions = StartOptions { title: "Notes".to_string(), ..StartOptions::default() };
+///     turbodot::start_on_android(app, options, program().expect("the pages can be shown"));
+/// }
+/// ```
+///
+/// The engine's log lines (`TURBODOT_BOOT` and the rest) go to the phone's
+/// log at info, tagged `options.title`, unless the app set a logger of its
+/// own first. A panic writes its note to `crash.txt` in the app's files
+/// folder (`panic::install_panic_hook`).
+///
+/// WARNING: ends the process when the loop returns. Android keeps a
+/// process alive after `android_main` returns, and the next tap on the
+/// app's icon would attach a new activity to it with no loop: the app
+/// stuck on its first screen.
+#[cfg(target_os = "android")]
+pub fn start_on_android<A: 'static>(app: crate::android::AndroidApp, options: StartOptions, program: Program<A>) -> ! {
+    use winit::platform::android::EventLoopBuilderExtAndroid;
+    android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag(options.title.clone()));
+    let event_loop: EventLoop<()> = EventLoop::builder().with_android_app(app.clone()).build().expect("Android hands an app one event loop");
+    let phone: Arc<crate::android::Android> = Arc::new(crate::android::Android::new(app));
+    crate::panic::install_panic_hook(phone.data_dir().join("crash.txt"));
+    App::new(phone, options, program, NoHooks).run(event_loop);
+    std::process::exit(0)
+}
+
 /// Hooks of a program that is its pages alone: every hook does nothing,
-/// and the GPU start builds nothing (`start`).
+/// and the GPU start builds nothing (`start`, `start_on_android`).
 ///
 /// Needed because the loop (`App`) always takes an app's hooks; a program
 /// with no work of its own hands it this.
@@ -77,6 +124,7 @@ impl GpuStartHooks for NoHooks {
 /// the place the OS keeps app data.
 ///
 /// Returns the folder; the caller makes it.
+#[cfg(not(target_os = "android"))]
 fn app_data_dir(title: &str) -> PathBuf {
     // A title may hold letters a file name cannot ("Notes: today").
     let name: String = title.chars().map(|c| if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') { '_' } else { c }).collect();
