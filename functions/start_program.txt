@@ -1,4 +1,4 @@
-# `start_program` at commit 0baf431f825e1ef2ac13c70eaa6e287731c23386: instructions by function, 1063367 in all.
+# `start_program` at commit f59b311dfe02808994c3cd0d2eea70bc63ec9be5: instructions by function, 1063407 in all.
 # A function's own code only: what it calls is counted at the called function.
 368789 __memcpy_avx_unaligned_erms
 32186 _int_malloc
@@ -100,7 +100,7 @@
 1558 <harfrust::hb::ot_shape_plan::ShapePlanKey>::matches
 1547 <read_fonts::table_ref::TableRef<read_fonts::tables::layout::CoverageFormat2Marker>>::range_records
 1506 <harfrust::hb::ot_shape::hb_ot_shape_planner_t>::compile
-1451 __memcmp_avx2_movbe
+1491 __memcmp_avx2_movbe
 1444 <read_fonts::table_ref::TableRef<read_fonts::tables::gsub::LigatureSubstFormat1Marker>>::ligature_sets
 1440 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 1403 <harfrust::hb::buffer::hb_buffer_t>::sync
