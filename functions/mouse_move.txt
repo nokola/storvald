@@ -1,4 +1,4 @@
-# `mouse_move` at commit 4d4f38ffe6d8582a381f4b3e389630151bddcf6b: instructions by function, 114438 in all.
+# `mouse_move` at commit 0baf431f825e1ef2ac13c70eaa6e287731c23386: instructions by function, 114442 in all.
 # A function's own code only: what it calls is counted at the called function.
 16095 gogo_ui::runtime::resolve_into
 15435 gogo_ui::draw::walk'2
@@ -71,10 +71,10 @@
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
 60 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 57 __memset_avx2_unaligned_erms
+54 <turbodot::program::Program<storvald_perf::AppState>>::hover_sample
 53 <gogo_ui::runtime::Runtime>::glide_in_place
 52 <gogo_ui::layout::LayoutCache>::remember_part
 52 <turbodot::pages::PageUi>::root_pose
-50 <turbodot::program::Program<storvald_perf::AppState>>::hover_sample
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
 50 gogo_ui::draw::walk::{closure#2}
 49 <turbodot::pages::PageUi>::covers

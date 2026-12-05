@@ -1,4 +1,4 @@
-# `open_controls_page` at commit 4d4f38ffe6d8582a381f4b3e389630151bddcf6b: instructions by function, 126962 in all.
+# `open_controls_page` at commit 0baf431f825e1ef2ac13c70eaa6e287731c23386: instructions by function, 126959 in all.
 # A function's own code only: what it calls is counted at the called function.
 27254 __memcpy_avx_unaligned_erms
 11818 <gogo_ui::tree::PlacedTree>::build
@@ -24,13 +24,13 @@
 1263 <gogo_ui::runtime::Runtime>::set_screen
 1242 __libc_malloc2
 868 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
-738 __memcmp_avx2_movbe
+717 __memcmp_avx2_movbe
 612 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
 599 <gogo_ui::anim::Player>::new
 590 gogo_ui::draw::hit_laid_at
 589 gogo_ui::draw::drawn_rect
 568 free
-526 <gogo_ui::input::Input>::touch_press
+524 <gogo_ui::input::Input>::touch_press
 438 gogo_ui::runtime::settle_seats
 438 realloc
 380 gogo_ui::draw::clips
@@ -52,11 +52,11 @@
 161 <gogo_ui::runtime::Runtime>::play_action
 160 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
 159 __rustc::__rust_alloc
+145 <turbodot::program::Program<storvald_perf::AppState>>::pointer
 140 <gogo_ui::input::Input>::touch
 133 <gogo_ui::input::Input>::grant
 130 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::dealloc
 127 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
-125 <turbodot::program::Program<storvald_perf::AppState>>::pointer
 121 <turbodot::pages::PageUi>::new
 118 <gogo_ui::anim::Easing>::parse
 105 gogo_ui::runtime::static_nodes

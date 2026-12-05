@@ -1,4 +1,4 @@
-# `open_list_page_again` at commit 4d4f38ffe6d8582a381f4b3e389630151bddcf6b: instructions by function, 1840174 in all.
+# `open_list_page_again` at commit 0baf431f825e1ef2ac13c70eaa6e287731c23386: instructions by function, 1841378 in all.
 # A function's own code only: what it calls is counted at the called function.
 256405 _int_malloc
 159222 <gogo_ui::runtime::Watchers>::extend
@@ -7,7 +7,7 @@
 106320 <gogo_ui::runtime::Runtime>::set_items_by_id::{closure#1}
 83250 <gogo_ui::runtime::Runtime>::grow_pool
 74074 <gogo_ui::page::Page>::clone_subtree
-71552 __memcmp_avx2_movbe
+72739 __memcmp_avx2_movbe
 63863 _int_free_merge_chunk
 49841 malloc
 42253 free
@@ -86,7 +86,7 @@
 570 <gogo_ui::runtime::Runtime>::play_hook_on_drawn_nodes
 552 gogo_ui::draw::hit_laid_at
 549 <gogo_ui::runtime::Runtime>::set_screen
-534 <gogo_ui::input::Input>::touch_press
+531 <gogo_ui::input::Input>::touch_press
 380 gogo_ui::draw::clips
 338 gogo_ui::draw::moved_rects
 328 <gogo_ui::runtime::Resolved>::gone_by_id
@@ -103,6 +103,7 @@
 165 <core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::page::NodeId>::from_index> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::traits::iterator::Iterator::find::check<gogo_ui::page::NodeId, &mut <gogo_ui::runtime::Runtime>::new::{closure#5}>::{closure#0}, core::ops::control_flow::ControlFlow<gogo_ui::page::NodeId>>
 161 <gogo_ui::runtime::Runtime>::play_action
 161 <turbodot::pages::PageStack>::pointer_to
+145 <turbodot::program::Program<storvald_perf::AppState>>::pointer
 144 <alloc::raw_vec::RawVec<gogo_ui::lexer::Token>>::grow_one
 140 <gogo_ui::input::Input>::touch
 133 <gogo_ui::runtime::Runtime>::pool_of
@@ -110,7 +111,6 @@
 127 <gogo_ui::input::Input>::grant
 127 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 125 <alloc::raw_vec::RawVec<u8>>::grow_one
-125 <turbodot::program::Program<storvald_perf::AppState>>::pointer
 123 core::slice::sort::shared::pivot::median3_rec::<u32, <[u32]>::sort_unstable_by<<gogo_ui::runtime::Runtime>::set_items_by_id::{closure#4}>::{closure#0}>'2
 121 <turbodot::pages::PageUi>::new
 120 <alloc::raw_vec::RawVec<gogo_ui::page::Node>>::grow_one
