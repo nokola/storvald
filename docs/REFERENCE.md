@@ -3538,7 +3538,12 @@ declares arrangements, anims or theme values; for the whole build,
 `KEYS` with `enum Key`, the embedded `IMAGES` and `FONTS`, and the
 atlases. `IMAGES` and `FONTS` are statics: a program holds each file's
 bytes once, however many of its crates name the tables. A page with an
-error fails the build. While a program runs
+error fails the build. The file names each font and picture by its full
+path on the PC that built it. A file that is checked in sets
+`embed_paths: EmbedPaths::FromCrate`: each path then starts at the folder
+of the crate that includes the file (`CARGO_MANIFEST_DIR`), so the file
+reads the same on every PC. TurboDot's `turbodot::build::pages_to_check_in`
+writes such a file for a crate with no build script. While a program runs
 (tests, tools, hot reload) `compile` does the same from text:
 
 ```rust

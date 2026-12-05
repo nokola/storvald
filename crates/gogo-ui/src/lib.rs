@@ -146,14 +146,32 @@ pub struct BuildOptions<'a> {
     /// crate hands gogo on under its own name (`engine::gogo`), and
     /// `gogo_ui::` alone names a crate the program does not have.
     pub gogo_path: &'a str,
+    /// How the built file names each file it embeds. Default
+    /// `EmbedPaths::Absolute`.
+    pub embed_paths: EmbedPaths,
 }
 
 impl<'a> BuildOptions<'a> {
     /// The defaults with `res_root` set: `.ignore` fence, no default
-    /// font, no host options.
+    /// font, no host options, files named by their full paths.
     pub fn new(res_root: &'a Path) -> Self {
-        BuildOptions { res_root, default_font: None, ignore_marker: Some(".ignore"), compile: CompileOptions::default(), runtime_keys: &[], code_images: &[], gogo_path: "::gogo_ui" }
+        BuildOptions { res_root, default_font: None, ignore_marker: Some(".ignore"), compile: CompileOptions::default(), runtime_keys: &[], code_images: &[], gogo_path: "::gogo_ui", embed_paths: EmbedPaths::Absolute }
     }
+}
+
+/// How a built file names the files it embeds (`BuildOptions::embed_paths`):
+/// each font and picture a page names goes in through `include_bytes!`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EmbedPaths {
+    /// Each file's full path on the PC that built it: for a file a build
+    /// script writes again at every build.
+    Absolute,
+    /// Each file's path from the folder of the crate that includes the
+    /// built file (`CARGO_MANIFEST_DIR`), which must be `res_root`.
+    ///
+    /// Needed for a built file that is checked in: it reads the same on
+    /// every PC, and in the crate's package.
+    FromCrate,
 }
 
 /// `compile_file` with the host's options.
@@ -354,7 +372,8 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
         }
     }
     // An asset's file: the `res://` path resolved against `res_root` and
-    // checked, as the absolute path `include_bytes!` takes.
+    // checked, as the path `include_bytes!` takes
+    // (`BuildOptions::embed_paths`).
     let asset_file = |key: &str| -> Result<String, String> {
         let rel = key.strip_prefix("res://").unwrap_or(key);
         let file = res_root.join(rel);
@@ -370,7 +389,10 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
                 return Err(format!("asset `{key}` sits under {} — delete the marker to ship that folder\n", ignore.display()));
             }
         }
-        Ok(file.canonicalize().unwrap_or(file).display().to_string().trim_start_matches("\\\\?\\").to_string())
+        Ok(match options.embed_paths {
+            EmbedPaths::Absolute => format!("{:?}", file.canonicalize().unwrap_or(file).display().to_string().trim_start_matches("\\\\?\\")),
+            EmbedPaths::FromCrate => format!("concat!(env!(\"CARGO_MANIFEST_DIR\"), {:?})", format!("/{rel}")),
+        })
     };
     // The font table: the key is the path as the file wrote it; the
     // default face first (the first entry is what text falls back to).
@@ -385,7 +407,7 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
     source.push_str("/// (key, TTF bytes) for every font a page names; the first is the default face. A `static`: the program holds each font's bytes once, however many crates name this.\npub static FONTS: &[(&str, &[u8])] = &[\n");
     for key in &fonts {
         match asset_file(key) {
-            Ok(abs) => source.push_str(&format!("    ({key:?}, include_bytes!({abs:?})),\n")),
+            Ok(path) => source.push_str(&format!("    ({key:?}, include_bytes!({path})),\n")),
             Err(e) => errors.push_str(&e),
         }
     }
@@ -413,7 +435,7 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
                 continue;
             }
             match asset_file(key) {
-                Ok(abs) => source.push_str(&format!("    ({key:?}, Some(include_bytes!({abs:?}))),\n")),
+                Ok(path) => source.push_str(&format!("    ({key:?}, Some(include_bytes!({path}))),\n")),
                 Err(e) => errors.push_str(&e),
             }
         }
