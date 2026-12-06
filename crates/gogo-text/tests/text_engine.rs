@@ -118,8 +118,8 @@ fn past_the_kept_pages_the_page_used_longest_ago_is_emptied() {
 /// A right-to-left line in a wide box starts at the box's left edge
 /// like a Latin one, and `halign` still moves it: centre and end land
 /// where they would for Latin text, not twice as far. Red when
-/// cosmic-text's default stands: the Arabic word sits against the
-/// right edge of the wrap width. Ignored unless asked for: it needs an
+/// the layout library's default stands: the Arabic word sits against
+/// the right edge of the wrap width. Ignored unless asked for: it needs an
 /// OS font with Arabic letters, which a bare test machine may not
 /// have (see `engine_with_emoji`).
 #[test]
@@ -1147,7 +1147,6 @@ fn a_big_emoji_is_kept_by_itself_in_color() {
 }
 
 /// On `parley` a tab is laid out as one space: `parley` has no tab stops.
-#[cfg(feature = "parley")]
 #[test]
 fn a_tab_is_one_space_wide() {
     let mut e = engine();

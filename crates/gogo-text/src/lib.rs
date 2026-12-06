@@ -1,5 +1,5 @@
 //! `gogo-text` shapes text and rasterizes glyphs for gogo, in pure Rust
-//! (`cosmic-text` + `swash`): no GPU, no window.
+//! (`parley` + `swash`): no GPU, no window.
 //!
 //! Needed as its own crate so that `gogo-ui` stays free of a text engine
 //! (it measures through `TextMeasure`) and a renderer only uploads what
@@ -43,28 +43,12 @@ use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::num::NonZeroU32;
 use std::ops::Range;
-#[cfg(not(feature = "parley"))]
-use std::path::Path;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-#[cfg(not(feature = "parley"))]
-use std::time::Instant;
 
-#[cfg(not(feature = "parley"))]
-use cosmic_text::fontdb;
-#[cfg(not(feature = "parley"))]
-use cosmic_text::{Align, Attrs, Buffer, CacheKey, CacheKeyFlags, Family, FontSystem, Metrics, Shaping, SwashCache, SwashContent, Weight, Wrap};
 use gogo_ui::layout::TextMeasure;
 use gogo_ui::ImageKey;
 
-#[cfg(feature = "parley")]
 mod on_parley;
-// The `parley` trial builds without them; named so cargo does not report
-// two unused dependencies.
-#[cfg(feature = "parley")]
-use cosmic_text as _;
-#[cfg(feature = "parley")]
-use fontdb as _;
-#[cfg(feature = "parley")]
 use on_parley::Face;
 
 /// The gap between two lines of a label, in epx: none above the first
@@ -715,19 +699,6 @@ impl Atlas {
     }
 }
 
-#[cfg(not(feature = "parley"))]
-/// A loaded font file: which family/weight `Attrs` asks for, and its
-/// vertical metrics.
-#[derive(Clone, Debug)]
-struct Face {
-    /// The face in the font database: a glyph the shaper took from
-    /// another face carries another id (`is_settled`).
-    id: fontdb::ID,
-    family: String,
-    weight: Weight,
-    metrics: FaceMetrics,
-}
-
 /// A text's measured size as the engine keeps it.
 #[derive(Clone, Copy, Debug)]
 struct KeptMeasure {
@@ -806,41 +777,23 @@ pub struct TextWork {
 }
 
 pub struct TextEngine {
-    #[cfg(not(feature = "parley"))]
-    fs: FontSystem,
-    #[cfg(not(feature = "parley"))]
-    cache: SwashCache,
     /// The fonts, the line layout and the letter drawing on `parley`.
-    #[cfg(feature = "parley")]
     parley: on_parley::ParleyParts,
     /// (glyph, faux bold) → its coverage-atlas slot; a bold glyph is its
     /// own raster.
-    #[cfg(feature = "parley")]
     slots: HashMap<(on_parley::GlyphKey, bool), Option<Slot>>,
     /// A swash-painted color glyph → its color-atlas slot.
-    #[cfg(feature = "parley")]
     color_slots: HashMap<on_parley::GlyphKey, Option<Slot>>,
     /// path key (as written in the .gogo) → face.
     faces: HashMap<String, Face>,
     default_face: Option<Face>,
     /// The letters' atlas: 8-bit coverage.
     letters: Atlas,
-    #[cfg(not(feature = "parley"))]
-    /// (glyph, faux bold) → its coverage-atlas slot; a bold glyph is its
-    /// own raster.
-    slots: HashMap<(CacheKey, bool), Option<Slot>>,
     /// The emoji atlas: straight RGBA.
     emoji: Atlas,
-    #[cfg(not(feature = "parley"))]
-    /// A swash-painted color glyph → its color-atlas slot.
-    color_slots: HashMap<CacheKey, Option<Slot>>,
     /// A host-painted cluster (its text, the size's bits) → its
     /// color-atlas slot.
     host_slots: HashMap<(String, u32), Option<Slot>>,
-    #[cfg(not(feature = "parley"))]
-    /// Whether a face is a color face (palettes or color strikes), by id —
-    /// read from the file once.
-    color_faces: HashMap<fontdb::ID, bool>,
     /// The host's emoji painter, when it has one (Android).
     host_color_glyph_painter: Option<HostColorGlyphPainter>,
     /// The OS font scan ran (once per engine).
@@ -892,58 +845,6 @@ fn cache_key(text: &str, size: TextPx, max_width: Option<f32>, font: Option<&str
 }
 
 impl TextEngine {
-    #[cfg(not(feature = "parley"))]
-    /// `fonts`: (key as the .gogo names it, file bytes). The first is the
-    /// default face.
-    pub fn new(fonts: &[(&str, Vec<u8>)]) -> TextEngine {
-        let mut db = cosmic_text::fontdb::Database::new();
-        let mut loaded: Vec<(String, cosmic_text::fontdb::ID, String, Weight)> = Vec::new();
-        for (key, bytes) in fonts {
-            let before: Vec<_> = db.faces().map(|f| f.id).collect();
-            db.load_font_data(bytes.clone());
-            if let Some(face) = db.faces().find(|f| !before.contains(&f.id)) {
-                let family = face.families.first().map(|(n, _)| n.clone()).unwrap_or_default();
-                loaded.push((key.to_string(), face.id, family, face.weight));
-            }
-        }
-        // Only the fonts handed in. The system-font scan costs hundreds of
-        // milliseconds on a phone, so it runs when a host asks for it
-        // (`load_system_fonts`), never here.
-        let mut fs = FontSystem::new_with_locale_and_db("en-US".to_string(), db);
-        let mut faces = HashMap::new();
-        let mut default_face = None;
-        for (key, id, family, weight) in loaded {
-            let metrics = metrics_of(&mut fs, id, weight);
-            let f = Face { id, family, weight, metrics };
-            if default_face.is_none() {
-                default_face = Some(f.clone());
-            }
-            faces.insert(key, f);
-        }
-        TextEngine {
-            fs,
-            cache: SwashCache::new(),
-            faces,
-            default_face,
-            letters: Atlas::new(ATLAS_PAGE_SIDE, 1),
-            slots: HashMap::new(),
-            emoji: Atlas::new(COLOR_ATLAS_PAGE_SIDE, 4),
-            color_slots: HashMap::new(),
-            host_slots: HashMap::new(),
-            color_faces: HashMap::new(),
-            host_color_glyph_painter: None,
-            system_loaded: false,
-            system_families: Vec::new(),
-            frame: 0,
-            measure_cache: HashMap::new(),
-            shape_cache: HashMap::new(),
-            big_glyphs: HashMap::new(),
-            big_glyph_bytes: 0,
-            big_glyph_clock: 0,
-            big_glyphs_checked_at: 0,
-            work: TextWork::default(),
-        }
-    }
 
     /// Returns what the engine's costly steps did since the last call,
     /// and starts counting anew.
@@ -954,124 +855,14 @@ impl TextEngine {
         std::mem::take(&mut self.work)
     }
 
-    #[cfg(not(feature = "parley"))]
-    /// Adds a face that `font=` or a draw can name by `key`; `bytes` is a
-    /// TTF/OTF file. An existing key keeps its face.
-    ///
-    /// Needed for fonts that are not page fonts: the ones a user picks
-    /// from a list, or a file fetched after start.
-    ///
-    /// WARNING: parses the file now. Call it when the key is first
-    /// needed, not at start: parsing 28 font files took about a second on
-    /// a phone.
-    ///
-    /// Returns false when the bytes hold no face.
-    pub fn add_face(&mut self, key: &str, bytes: Vec<u8>) -> bool {
-        if self.faces.contains_key(key) {
-            return true;
-        }
-        let db = self.fs.db_mut();
-        let before: usize = db.faces().count();
-        db.load_font_data(bytes);
-        let Some((id, family, weight)) = db.faces().nth(before).map(|f| (f.id, f.families.first().map(|(n, _)| n.clone()).unwrap_or_default(), f.weight)) else {
-            return false;
-        };
-        let metrics = metrics_of(&mut self.fs, id, weight);
-        self.faces.insert(key.to_string(), Face { id, family, weight, metrics });
-        true
-    }
-
     /// Whether `key` (style suffix ignored) names a registered face.
     pub fn has_face(&self, key: &str) -> bool {
         self.faces.contains_key(split_style(key).0)
     }
 
-    #[cfg(not(feature = "parley"))]
-    /// The one OS font scan: every face under the system font folders
-    /// joins the database (mapped, not copied), and their family names
-    /// become `system_families`. A second call does nothing.
-    ///
-    /// Needed for a font picker that lists the device's fonts, and for
-    /// script fallback: a glyph no page font has is then looked up across
-    /// the OS faces instead of drawing as a box.
-    ///
-    /// WARNING: hundreds of milliseconds on a phone. Call it when such a
-    /// picker first opens, never at start. A host that needs the letters
-    /// of one script adds that one file instead
-    /// (`add_fallback_font_file`), and scans only when the file is
-    /// missing.
-    ///
-    /// Returns the family count.
-    pub fn load_system_fonts(&mut self) -> usize {
-        if self.system_loaded {
-            return self.system_families.len();
-        }
-        self.system_loaded = true;
-        let db = self.fs.db_mut();
-        let before: usize = db.faces().count();
-        #[cfg(target_os = "android")]
-        {
-            // fontdb scans no Android folder itself; these are where every
-            // Android build keeps its fonts.
-            for dir in ["/system/fonts", "/system/font", "/data/fonts", "/product/fonts"] {
-                db.load_fonts_dir(dir);
-            }
-        }
-        #[cfg(not(target_os = "android"))]
-        {
-            db.load_system_fonts();
-        }
-        let mut names: Vec<String> = db.faces().skip(before).filter_map(|f| f.families.first().map(|(n, _)| n.clone())).collect();
-        names.sort();
-        names.dedup();
-        self.system_families = names;
-        self.forget_unsettled_texts();
-        self.system_families.len()
-    }
-
     /// The family names `load_system_fonts` found (empty before it ran).
     pub fn system_families(&self) -> &[String] {
         &self.system_families
-    }
-
-    #[cfg(not(feature = "parley"))]
-    /// One font FILE joins the database as a fallback face: a glyph no
-    /// page font has is then looked up in it. Mapped, not copied (a .ttc
-    /// adds every face it holds).
-    ///
-    /// Needed so that a language in another script costs ONE file, not
-    /// the whole OS scan: Roboto has no Arabic letters, so an Arabic page
-    /// draws every label as a row of boxes until the phone's Arabic font
-    /// (Noto Naskh Arabic) is added here.
-    ///
-    /// The face gets no key, so `font=` cannot name it. The kept measure
-    /// and shape of a label measured as boxes are dropped, because they
-    /// are wrong now (`forget_unsettled_texts`); the atlas and its
-    /// glyphs stay.
-    ///
-    /// Returns false when the file is missing, unreadable, or holds no
-    /// face.
-    pub fn add_fallback_font_file(&mut self, path: &Path) -> bool {
-        let db = self.fs.db_mut();
-        let before: usize = db.faces().count();
-        if db.load_font_file(path).is_err() || db.faces().count() == before {
-            return false;
-        }
-        self.forget_unsettled_texts();
-        true
-    }
-
-    #[cfg(not(feature = "parley"))]
-    /// Whether `buffer`, a text laid out in the face `font` names, is
-    /// settled: every glyph of it is a glyph of that face.
-    ///
-    /// Needed when a font is added later. The shaper asks the text's own
-    /// face first, so a text that face drew whole comes out the same
-    /// with any number of fonts added. A glyph from another face, or the
-    /// box of a letter no face had, may come out of the new font.
-    fn is_settled(&self, buffer: &Buffer, font: Option<&str>) -> bool {
-        let Some(face) = self.face(font) else { return false };
-        buffer.layout_runs().all(|run| run.glyphs.iter().all(|glyph| glyph.font_id == face.id && glyph.glyph_id != 0))
     }
 
     /// Drops the kept measure and shape of every text that is not
@@ -1084,40 +875,6 @@ impl TextEngine {
     fn forget_unsettled_texts(&mut self) {
         self.measure_cache.retain(|_, kept| kept.is_settled);
         self.shape_cache.retain(|_, kept| kept.is_settled);
-    }
-
-    #[cfg(not(feature = "parley"))]
-    /// Whether any loaded face (page fonts, fallback files, the OS scan)
-    /// has a glyph for `ch`. Parses every face on the way: a load-time
-    /// or test answer, never per frame.
-    pub fn has_glyph(&mut self, ch: char) -> bool {
-        let ids: Vec<fontdb::ID> = self.fs.db_mut().faces().map(|f| f.id).collect();
-        // The cmap, not `unicode_codepoints` (empty without cosmic's
-        // monospace_fallback feature); glyph 0 is .notdef, the box.
-        ids.into_iter().any(|id| self.fs.get_font(id, Weight::NORMAL).is_some_and(|f| f.as_swash().charmap().map(ch) != 0))
-    }
-
-    #[cfg(not(feature = "parley"))]
-    /// A face `key` names from the OS family `family` (one of
-    /// `system_families`): its regular member when it has one. Returns
-    /// false for an unknown family.
-    pub fn add_system_face(&mut self, key: &str, family: &str) -> bool {
-        if self.faces.contains_key(key) {
-            return true;
-        }
-        let found = self
-            .fs
-            .db()
-            .faces()
-            .filter(|f| f.families.iter().any(|(n, _)| n == family))
-            .min_by_key(|f| (f.style != fontdb::Style::Normal, (f.weight.0 as i32 - Weight::NORMAL.0 as i32).abs()))
-            .map(|f| (f.id, f.weight));
-        let Some((id, weight)) = found else {
-            return false;
-        };
-        let metrics = metrics_of(&mut self.fs, id, weight);
-        self.faces.insert(key.to_string(), Face { id, family: family.to_string(), weight, metrics });
-        true
     }
 
     /// The one glyph of `ch` at `font_size` px with the pen at the origin:
@@ -1209,44 +966,6 @@ impl TextEngine {
         self.shape_cache.retain(|_, kept| !kept.has_big_glyph || kept.quads.iter().all(|quad| quad.big_glyph.is_none_or(|id| big_glyphs.contains_key(&id))));
     }
 
-    #[cfg(not(feature = "parley"))]
-    /// Whether the face `id` carries color glyphs: color palettes (COLR,
-    /// any version) or color bitmap strikes (CBDT, sbix).
-    ///
-    /// Needed to tell an emoji from a letter: an emoji goes to the host
-    /// painter, a letter never does. Read once per face; a face that
-    /// cannot be opened is not one.
-    fn is_color_face(&mut self, id: fontdb::ID) -> bool {
-        if let Some(c) = self.color_faces.get(&id) {
-            return *c;
-        }
-        let is_color: bool = self.fs.get_font(id, Weight::NORMAL).is_some_and(|f| {
-            let s = f.as_swash();
-            s.color_palettes().len() > 0 || s.color_strikes().len() > 0
-        });
-        self.color_faces.insert(id, is_color);
-        is_color
-    }
-
-    #[cfg(not(feature = "parley"))]
-    /// The language text is shaped for (a BCP-47 tag: `de`, `bn-IN`). Line
-    /// breaking and script fallback follow it, so this moves with the
-    /// string table (`gogo_ui::Locale`) — translated strings alone would break
-    /// mid-glyph in a script the old tag never expected. Rebuilds the
-    /// font system on the SAME font database (no file re-read) and drops
-    /// the measure/shape caches; the atlas and its glyphs stay. A load-time
-    /// call, not per frame.
-    pub fn set_locale(&mut self, bcp47: &str) {
-        if self.fs.locale() == bcp47 {
-            return;
-        }
-        let placeholder = FontSystem::new_with_locale_and_db(String::new(), fontdb::Database::new());
-        let (_, db) = std::mem::replace(&mut self.fs, placeholder).into_locale_and_db();
-        self.fs = FontSystem::new_with_locale_and_db(bcp47.to_string(), db);
-        self.measure_cache.clear();
-        self.shape_cache.clear();
-    }
-
     /// The face `font` names (its style suffix ignored), else the default.
     fn face(&self, font: Option<&str>) -> Option<&Face> {
         font.and_then(|f| self.faces.get(split_style(f).0)).or(self.default_face.as_ref())
@@ -1260,118 +979,10 @@ impl TextEngine {
         })
     }
 
-    #[cfg(not(feature = "parley"))]
-    fn attrs<'a>(&'a self, font: Option<&str>) -> Attrs<'a> {
-        // Faux italic is the shaper's own 14° skew; faux bold is ours, at
-        // raster time (`rasterize`).
-        let (_, italic) = Self::style(font);
-        let flags = if italic { CacheKeyFlags::FAKE_ITALIC } else { CacheKeyFlags::empty() };
-        match self.face(font) {
-            Some(f) => Attrs::new().family(Family::Name(&f.family)).weight(f.weight).cache_key_flags(flags),
-            None => Attrs::new().cache_key_flags(flags),
-        }
-    }
-
     /// The metrics of the face `font` names, else the default face's, else
     /// `FaceMetrics::FALLBACK`.
     pub fn metrics(&self, font: Option<&str>) -> FaceMetrics {
         self.face(font).map_or(FaceMetrics::FALLBACK, |f| f.metrics)
-    }
-
-    #[cfg(not(feature = "parley"))]
-    fn buffer(&mut self, text: &str, size: TextPx, max_width: Option<f32>, font: Option<&str>) -> Buffer {
-        self.buffer_wrapped(text, size, max_width, font, if max_width.is_some() { Wrap::WordOrGlyph } else { Wrap::None })
-    }
-
-    #[cfg(not(feature = "parley"))]
-    /// `text` shaped into lines no wider than `max_width`, broken the way
-    /// `wrap` says.
-    fn buffer_wrapped(&mut self, text: &str, size: TextPx, max_width: Option<f32>, font: Option<&str>, wrap: Wrap) -> Buffer {
-        let line_height = self.metrics(font).line_height(size);
-        let mut buffer = Buffer::new(&mut self.fs, Metrics::new(size.font_size, line_height));
-        buffer.set_wrap(wrap);
-        buffer.set_size(max_width, None);
-        let attrs = self.attrs(font);
-        buffer.set_text(text, &attrs, Shaping::Advanced, None);
-        // Every line starts at the box's left edge; `halign` then shifts it
-        // (`shape_pass`). Needed because cosmic-text's default puts a
-        // right-to-left line (Arabic, Urdu, Hebrew) against the RIGHT edge
-        // of the wrap width: a left-aligned label as wide as its row would
-        // show عربي at the far right of the row. The letters still run
-        // right to left inside the line; only where the line sits changes.
-        for line in buffer.lines.iter_mut() {
-            line.set_align(Some(Align::Left));
-        }
-        buffer.shape_until_scroll(&mut self.fs, false);
-        buffer
-    }
-
-    #[cfg(not(feature = "parley"))]
-    /// Width and height in device pixels.
-    pub fn measure(&mut self, text: &str, size: TextPx, max_width: Option<f32>, font: Option<&str>) -> (f32, f32) {
-        let key = cache_key(text, size, max_width, font, 0.0, 0);
-        if let Some(kept) = self.measure_cache.get(&key) {
-            return kept.size;
-        }
-        let started: Instant = Instant::now();
-        let buffer = self.buffer(text, size, max_width, font);
-        self.work.shapes_to_measure += 1;
-        self.work.seconds_shaping_to_measure += started.elapsed().as_secs_f32();
-        let mut w: f32 = 0.0;
-        let mut lines: f32 = 0.0;
-        for run in buffer.layout_runs() {
-            w = w.max(run.line_w);
-            lines += 1.0;
-        }
-        let h = self.metrics(font).block_height(size, lines);
-        let v = (w.ceil(), h);
-        if self.measure_cache.len() >= CACHE_CAP {
-            self.measure_cache.clear();
-        }
-        let is_settled: bool = self.is_settled(&buffer, font);
-        self.measure_cache.insert(key, KeptMeasure { size: v, is_settled });
-        v
-    }
-
-    #[cfg(not(feature = "parley"))]
-    /// The narrowest `text` folds to, in device pixels: the width of its
-    /// longest word, with lines ending only where a word ends.
-    ///
-    /// Needed because `measure` at a wrap width of 0 breaks between
-    /// letters and answers one letter's width; a wrapping label sized by
-    /// that wraps one letter per line.
-    pub fn narrowest_wrap(&mut self, text: &str, size: TextPx, font: Option<&str>) -> f32 {
-        // The answer shares the measure cache under a key of its own: a
-        // text alignment no `measure` asks with (it asks with 0).
-        let key = cache_key(text, size, None, font, 0.0, NARROWEST_WRAP_KEY);
-        if let Some(kept) = self.measure_cache.get(&key) {
-            return kept.size.0;
-        }
-        let started: Instant = Instant::now();
-        let buffer = self.buffer_wrapped(text, size, Some(0.0), font, Wrap::Word);
-        self.work.shapes_to_measure += 1;
-        self.work.seconds_shaping_to_measure += started.elapsed().as_secs_f32();
-        let mut w: f32 = 0.0;
-        for run in buffer.layout_runs() {
-            // The ink of the line: from its first letter to its last, so
-            // the space a line ends on does not widen the word.
-            //
-            // WARNING: a glyph's `start..end` are bytes of ITS line
-            // (`run.text`), not of `text`: they agree only on a text's
-            // first line.
-            let from: f32 = run.glyphs.iter().filter(|g| !run.text[g.start..g.end].trim().is_empty()).map(|g| g.x).fold(f32::MAX, f32::min);
-            let to: f32 = run.glyphs.iter().filter(|g| !run.text[g.start..g.end].trim().is_empty()).map(|g| g.x + g.w).fold(0.0, f32::max);
-            if to > from {
-                w = w.max(to - from);
-            }
-        }
-        let w: f32 = w.ceil();
-        if self.measure_cache.len() >= CACHE_CAP {
-            self.measure_cache.clear();
-        }
-        let is_settled: bool = self.is_settled(&buffer, font);
-        self.measure_cache.insert(key, KeptMeasure { size: (w, 0.0), is_settled });
-        w
     }
 
     /// Shapes `text` into glyph quads with the pen at (x, y) = the top-left
@@ -1429,94 +1040,6 @@ impl TextEngine {
         KeptShape { quads: out, is_settled, has_big_glyph, letter_pages, emoji_pages }
     }
 
-    #[cfg(not(feature = "parley"))]
-    /// One shaping pass into `out`.
-    ///
-    /// Returns whether the text is settled (`is_settled`).
-    fn shape_pass(&mut self, text: &str, size: TextPx, max_width: Option<f32>, font: Option<&str>, box_w: f32, halign: u8, out: &mut Vec<GlyphQuad>) -> bool {
-        let (x, y) = (0.0f32, 0.0f32);
-        let (bold, _) = Self::style(font);
-        let started: Instant = Instant::now();
-        let buffer = self.buffer(text, size, max_width, font);
-        self.work.shapes_to_draw += 1;
-        self.work.seconds_shaping_to_draw += started.elapsed().as_secs_f32();
-        let is_settled: bool = self.is_settled(&buffer, font);
-        // Per glyph: its raster key, its face, and the bytes of its line it
-        // covers (the cluster an emoji painter is asked for).
-        let lines: Vec<&str> = buffer.lines.iter().map(|l| l.text()).collect();
-        let runs: Vec<(f32, f32, Vec<(cosmic_text::PhysicalGlyph, fontdb::ID, &str)>)> = buffer
-            .layout_runs()
-            .map(|run| (run.line_w, run.line_y, run.glyphs.iter().map(|g| (g.physical((0.0, 0.0), 1.0), g.font_id, &lines[run.line_i][g.start..g.end])).collect()))
-            .collect();
-        for (line_w, line_y, glyphs) in runs {
-            let shift = match halign {
-                1 => ((box_w - line_w) / 2.0).max(0.0),
-                2 => (box_w - line_w).max(0.0),
-                _ => 0.0,
-            };
-            for (g, font_id, cluster) in glyphs {
-                let Some(slot) = self.slot(g.cache_key, bold, font_id, cluster) else { continue };
-                if slot.width == 0 || slot.height == 0 {
-                    continue;
-                }
-                // Before the next glyph is packed: a glyph that empties a
-                // page for itself never takes this one's.
-                if slot.big_glyph.is_none() {
-                    let atlas: &mut Atlas = if slot.color { &mut self.emoji } else { &mut self.letters };
-                    atlas.note_used(page_bit(slot.page), self.frame);
-                }
-                out.push(GlyphQuad {
-                    x: (x + shift).round() + g.x as f32 + slot.left as f32,
-                    // cosmic-text puts half of the line gap above each
-                    // line; `block_height` counts none above the first, so
-                    // every row moves up by half a gap.
-                    y: y.round() + (line_y - size.line_gap / 2.0).round() + g.y as f32 - slot.top as f32,
-                    w: slot.width as f32,
-                    h: slot.height as f32,
-                    uv: [slot.u0, slot.v0, slot.u1, slot.v1],
-                    color: slot.color,
-                    page: slot.page,
-                    big_glyph: slot.big_glyph,
-                });
-            }
-        }
-        is_settled
-    }
-
-    #[cfg(not(feature = "parley"))]
-    /// The slot of one glyph, rasterizing it on first sight. An emoji (a
-    /// glyph of a color face) goes to the host painter when there is one,
-    /// else to swash; a letter to swash.
-    fn slot(&mut self, key: CacheKey, bold: bool, font_id: fontdb::ID, cluster: &str) -> Option<Slot> {
-        if self.host_color_glyph_painter.is_some() && self.is_color_face(font_id) {
-            let host_key = (cluster.to_string(), key.font_size_bits);
-            if let Some(s) = self.host_slots.get(&host_key) {
-                return *s;
-            }
-            if let Some(slot) = self.host_slot(cluster, key.font_size_bits) {
-                self.host_slots.insert(host_key, slot);
-                return slot;
-            }
-            // The host drew nothing for it: swash's turn, below.
-        }
-        if let Some(s) = self.slots.get(&(key, bold)) {
-            return *s;
-        }
-        if let Some(s) = self.color_slots.get(&key) {
-            return *s;
-        }
-        let started: Instant = Instant::now();
-        let slot = self.rasterize(key, bold);
-        self.work.letters_drawn += 1;
-        self.work.seconds_drawing_letters += started.elapsed().as_secs_f32();
-        if slot.is_some_and(|s| s.color) {
-            self.color_slots.insert(key, slot);
-        } else {
-            self.slots.insert((key, bold), slot);
-        }
-        slot
-    }
-
     /// The host's raster of `cluster` packed into the color atlas; `None`
     /// = the host drew nothing (the caller falls back to swash).
     fn host_slot(&mut self, cluster: &str, font_size_bits: u32) -> Option<Option<Slot>> {
@@ -1528,61 +1051,6 @@ impl TextEngine {
             return Some(Some(self.keep_big_glyph(&painted.rgba, painted.width, painted.height, painted.left, painted.top, true)));
         }
         Some(Some(self.pack_color(&painted.rgba, painted.width, painted.height, painted.left, painted.top, false)))
-    }
-
-    #[cfg(not(feature = "parley"))]
-    fn rasterize(&mut self, key: CacheKey, bold: bool) -> Option<Slot> {
-        let image = self.cache.get_image(&mut self.fs, key).clone();
-        let slot = image.and_then(|img| {
-            let (mut w, mut h) = (img.placement.width, img.placement.height);
-            let (mut left, mut top) = (img.placement.left, img.placement.top);
-            if img.content == SwashContent::Color {
-                // A color bitmap or COLRv0 layers (swash hands RGBA rows):
-                // the color atlas, never emboldened.
-                if w == 0 || h == 0 {
-                    return Some(Slot::without_ink(true));
-                }
-                if w.max(h) > ATLAS_GLYPH_MAX_PX {
-                    let mut straight: Vec<u8> = img.data;
-                    straight_from_premultiplied(&mut straight);
-                    self.cache.image_cache.remove(&key);
-                    return Some(self.keep_big_glyph(&straight, w, h, left, top, true));
-                }
-                return Some(self.pack_color(&img.data, w, h, left, top, true));
-            }
-            if img.content != SwashContent::Mask {
-                return None;
-            }
-            if w == 0 || h == 0 {
-                return Some(Slot::without_ink(false));
-            }
-            let mut data: std::borrow::Cow<[u8]> = std::borrow::Cow::Borrowed(&img.data);
-            if bold {
-                let grow: u32 = (f32::from_bits(key.font_size_bits) * BOLD_GROW_PER_PX).round().max(1.0) as u32;
-                data = std::borrow::Cow::Owned(embolden(&img.data, w, h, grow));
-                w += 2 * grow;
-                h += 2 * grow;
-                left -= grow as i32;
-                top += grow as i32;
-            }
-            if w.max(h) > ATLAS_GLYPH_MAX_PX {
-                // The shaper's own copy of the raster goes: the engine
-                // keeps the one of the big glyph.
-                self.cache.image_cache.remove(&key);
-                return Some(self.keep_big_glyph(&data, w, h, left, top, false));
-            }
-            let (page, px, py): (usize, u32, u32) = self.pack(false, w + 1, h + 1);
-            let side: u32 = self.letters.side;
-            let texels: &mut [u8] = &mut self.letters.pages[page].texels;
-            for row in 0..h {
-                let src = &data[(row * w) as usize..((row + 1) * w) as usize];
-                let dst = ((py + row) * side + px) as usize;
-                texels[dst..dst + w as usize].copy_from_slice(src);
-            }
-            let [u0, v0, u1, v1]: [f32; 4] = self.letters.sheet_uv(page, px, py, w, h);
-            Some(Slot { u0, v0, u1, v1, left, top, width: w, height: h, color: false, page: page as u32, big_glyph: None })
-        });
-        slot
     }
 
     /// Keeps `texels`, the `w` x `h` raster of a glyph too big for an
@@ -1671,22 +1139,6 @@ impl TextEngine {
     pub fn warm(&mut self, chars: &str, font_size: f32, font: Option<&str>) {
         let _ = self.shape(chars, TextPx::one_line(font_size), None, font, 0.0, 0.0, 0.0, 0);
     }
-}
-
-#[cfg(not(feature = "parley"))]
-/// A face's vertical metrics as its file carries them, or
-/// `FaceMetrics::FALLBACK` when the file has none.
-///
-/// Needed because the line height comes from them, not from a constant
-/// fitted to one size.
-fn metrics_of(fs: &mut FontSystem, id: fontdb::ID, weight: Weight) -> FaceMetrics {
-    fs.get_font(id, weight)
-        .map(|font| {
-            let m = font.as_swash().metrics(&[]);
-            FaceMetrics { ascent: m.ascent, descent: m.descent, units_per_em: m.units_per_em as f32 }
-        })
-        .filter(|m| m.units_per_em > 0.0 && m.ascent > 0.0)
-        .unwrap_or(FaceMetrics::FALLBACK)
 }
 
 /// Faux bold: the coverage mask grown by `grow` pixels on every side (a

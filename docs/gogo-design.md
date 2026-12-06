@@ -193,7 +193,7 @@ pub fn layout(page: &Page, res: &Resolved, viewport: Rect, text: &dyn TextMeasur
 - Text measure asks a `TextMeasure` trait (`fn measure(&self, text, font_size,
   max_width, font) -> (f32, f32)`) supplied by the caller; the crate ships a
   fixed-advance fake for tests (`FixedAdvance`) and `crates/gogo-text` plugs
-  `cosmic-text` in (`EpxMeasure` over a `TextEngine`), which caches each
+  `parley` in (`EpxMeasure` over a `TextEngine`), which caches each
   measure by (text, font, size, width) so a warm frame does no shaping.
 - Cost target: ~500 nodes in tens of µs (est.). `Runtime::dirty` is set by
   anything that changes what layout or draw would give (a resolved value,
@@ -285,7 +285,7 @@ pub fn draw(page: &Page, f: Frame<'_>) -> Vec<Draw>   // a Frame = one frame's l
   a clip and a texture; clip = scissor. `gogo-ui` never sees a device
   pixel: the renderer multiplies every rect by `epx` as it builds the quads.
 - A `Draw::Text` carries the string's id, the font and the size; the
-  renderer shapes it through `crates/gogo-text` (`cosmic-text`), whose
+  renderer shapes it through `crates/gogo-text` (`parley`), whose
   `TextEngine` keeps the shaped runs in a cache. A glyph is rasterized
   into the atlas the first time it is shaped; a host that wants none of
   that in its first frame calls `TextEngine::warm` at start.

@@ -1,6 +1,6 @@
 [package]
 name = "gogo-text"
-description = "Text for gogo UIs: shapes and measures text and rasterizes glyphs into two atlases (cosmic-text + swash). No GPU, no window."
+description = "Text for gogo UIs: shapes and measures text and rasterizes glyphs into two atlases (parley + swash). No GPU, no window."
 keywords = ["ui", "gui", "text", "font", "glyph"]
 categories = ["gui", "text-processing"]
 readme = "../../README.md"
@@ -14,22 +14,11 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
-[features]
-# The trial of `parley` in place of `cosmic-text`: the same `TextEngine`
-# calls on `parley` and `fontique` (`src/on_parley.rs`), so a program or
-# a test runs on either and the two are compared. Off by default.
-parley = ["dep:parley", "dep:swash", "dep:memmap2"]
-
 [dependencies]
-cosmic-text = { version = "0.19.0", default-features = false, features = ["std", "swash"] }
-# The system font scan (`TextEngine::load_system_fonts`): cosmic-text's own
-# fontdb pin, with the file-system features it leaves off: `fs` reads the
-# OS font folders, `memmap` maps the files instead of copying a phone's
-# whole /system/fonts into memory.
-fontdb = { version = "0.23.0", default-features = false, features = ["std", "fs", "memmap"] }
 gogo-ui = { path = "../gogo-ui", version = "0.6.0" }
-# The `parley` trial's own: the layout, the letter drawing (the `swash`
-# `cosmic-text` draws with), and a fallback font file mapped, not copied.
-parley = { version = "0.14.0", optional = true }
-swash = { version = "0.2.10", optional = true }
-memmap2 = { version = "0.9.12", optional = true }
+# The line layout and the font lookup.
+parley = "0.14.0"
+# Draws the letters.
+swash = "0.2.10"
+# A fallback font file is mapped, not copied into memory.
+memmap2 = "0.9.12"

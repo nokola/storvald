@@ -64,7 +64,7 @@ fn forbidden(deps: &[String]) -> Vec<&String> {
 fn gogo_text_names_no_os_or_gpu_crate() {
     let manifest: String = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml")).expect("Cargo.toml");
     let deps: Vec<String> = dependency_names(&manifest);
-    assert!(deps.contains(&"cosmic-text".to_string()), "the scan reads this crate's dependencies: {deps:?}");
+    assert!(deps.contains(&"parley".to_string()), "the scan reads this crate's dependencies: {deps:?}");
     let bad: Vec<&String> = forbidden(&deps);
     assert!(bad.is_empty(), "gogo-text must stay GPU- and window-free, but its Cargo.toml lists {bad:?}");
 }

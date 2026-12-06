@@ -1,15 +1,10 @@
-//! `TextEngine`'s fonts, line layout and letter drawing on `parley` and
-//! `fontique`, in place of the `cosmic-text` ones in `lib.rs`.
+//! `TextEngine`'s fonts, line layout and letter drawing: `parley` lays a
+//! text out, `fontique` finds its fonts, `swash` draws its letters.
 //!
-//! Needed for the trial of `parley` (the crate's `parley` feature): both
-//! libraries sit behind the same `TextEngine` calls, so a program or a
-//! test runs on either and the two are compared for speed, size and the
-//! scripts they draw.
-//!
-//! A line's baseline and a letter's quarter-pixel place are worked out
-//! the way `cosmic-text` works them out, and letters are drawn by the
-//! same `swash` calls. So where the two engines differ on screen, the
-//! shaping or the line breaking differs, not this file's arithmetic.
+//! A line's baseline and a letter's quarter-pixel place are this file's
+//! own arithmetic, not `parley`'s. Needed so a text keeps its pixels:
+//! the rules are the ones of `cosmic-text` 0.19, the library the engine
+//! was on before, and an app's pictures made then still match.
 //!
 //! A letter the text's own face lacks is looked up in four places, in
 //! order: the engine's default face, the files of
@@ -784,7 +779,8 @@ impl TextEngine {
             };
             let start: f32 = line_start(&line, layout.is_rtl());
             // The baseline: the line's tallest font centered in the line
-            // height, as `cosmic-text` places it.
+            // height (`cosmic-text` 0.19's place for it, see the top of
+            // this file).
             let (mut max_ascent, mut max_descent): (f32, f32) = (0.0, 0.0);
             for item in line.items() {
                 let PositionedLayoutItem::GlyphRun(glyph_run) = item else { continue };
@@ -869,9 +865,8 @@ impl TextEngine {
         slot
     }
 
-    /// Draws one glyph with swash, as `cosmic-text` draws it: a color
-    /// outline, else a color bitmap, else the hinted outline, at the
-    /// key's quarter pixel.
+    /// Draws one glyph with swash: a color outline, else a color
+    /// bitmap, else the hinted outline, at the key's quarter pixel.
     fn swash_image(&mut self, key: GlyphKey, placed: &PlacedGlyph<'_, '_>) -> Option<Image> {
         let font: &FontData = placed.run.font();
         let face: SwashFace = self.parley.swash_face(font)?;
