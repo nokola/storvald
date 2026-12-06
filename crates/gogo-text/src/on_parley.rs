@@ -1,0 +1,987 @@
+//! `TextEngine`'s fonts, line layout and letter drawing on `parley` and
+//! `fontique`, in place of the `cosmic-text` ones in `lib.rs`.
+//!
+//! Needed for the trial of `parley` (the crate's `parley` feature): both
+//! libraries sit behind the same `TextEngine` calls, so a program or a
+//! test runs on either and the two are compared for speed, size and the
+//! scripts they draw.
+//!
+//! A line's baseline and a letter's quarter-pixel place are worked out
+//! the way `cosmic-text` works them out, and letters are drawn by the
+//! same `swash` calls. So where the two engines differ on screen, the
+//! shaping or the line breaking differs, not this file's arithmetic.
+//!
+//! A letter the text's own face lacks is looked up in three places, in
+//! order: the files of `add_fallback_font_file`, the OS's own fallback
+//! for the letter's script (`fontique`'s, where it has one), and the
+//! families `load_system_fonts` read (`ParleyParts::device_families`).
+
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::fs::File;
+use std::hash::{Hash, Hasher};
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Instant;
+
+use parley::fontique::{Blob, Collection, CollectionOptions, FamilyId, FamilyInfo, FontInfo, FontInfoOverride, FontStyle, FontWeight, FontWidth, Language, SourceCache};
+use parley::{Alignment, AlignmentOptions, BreakReason, FontContext, FontData, FontFamily, FontFamilyName, Glyph, Layout, LayoutContext, Line, LineHeight, OverflowWrap, PositionedLayoutItem, Run, StyleProperty};
+use swash::scale::image::{Content, Image};
+use swash::scale::{Render, ScaleContext, Source, StrikeWith};
+use swash::zeno::{Angle, Format, Transform, Vector};
+use swash::FontRef;
+
+use super::{cache_key, embolden, page_bit, split_style, straight_from_premultiplied, Atlas, FaceMetrics, GlyphQuad, KeptMeasure, Slot, TextEngine, TextPx, TextWork, ATLAS_GLYPH_MAX_PX, ATLAS_PAGE_SIDE, BOLD_GROW_PER_PX, CACHE_CAP, COLOR_ATLAS_PAGE_SIDE, NARROWEST_WRAP_KEY};
+
+/// Names one font: a font file's bytes as the engine holds them, and the
+/// font's number in that file (0 unless the file is a collection).
+///
+/// Needed to tell whether a glyph came from the text's own face
+/// (`ParleyParts::is_settled`), and to key what is kept per font.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct FaceId {
+    /// `Blob::id` of the file's bytes.
+    blob: u64,
+    index: u32,
+}
+
+impl FaceId {
+    fn of(font: &FontData) -> FaceId {
+        FaceId { blob: font.data.id(), index: font.index }
+    }
+}
+
+/// A font a key names: the family and weight a layout asks `fontique`
+/// for, and its vertical metrics.
+#[derive(Clone, Debug)]
+pub(crate) struct Face {
+    /// A glyph the shaper took from another font carries another id
+    /// (`ParleyParts::is_settled`).
+    id: FaceId,
+    family: String,
+    weight: f32,
+    pub(crate) metrics: FaceMetrics,
+}
+
+/// Names one raster of a glyph: the same glyph at another size, quarter
+/// pixel or slant is another raster.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct GlyphKey {
+    face: FaceId,
+    glyph: u16,
+    pub(crate) font_size_bits: u32,
+    /// Which quarter of a pixel the glyph starts at: 0 to 3.
+    x_quarter: u8,
+    /// Skewed 14 degrees: the `#italic` of a font key.
+    is_italic: bool,
+    /// A hash of the font's variation coordinates (a variable font drawn
+    /// at two weights is two rasters); 0 for a font with none.
+    coords: u64,
+}
+
+/// What `swash` needs to draw from a font, kept so every glyph of the
+/// font is drawn under one `swash` key.
+///
+/// Needed because `swash` keeps a font's hinting state by that key: a
+/// font opened anew for every glyph gets a new key each time, and its
+/// hinting program runs again for each glyph.
+#[derive(Clone, Copy, Debug)]
+struct SwashFace {
+    /// Where the font starts in its file.
+    offset: u32,
+    key: swash::CacheKey,
+    /// The font has color palettes or color bitmap strikes: an emoji
+    /// font.
+    is_color: bool,
+}
+
+/// How a text's lines end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Wrap {
+    /// One line per paragraph.
+    None,
+    /// Where a word ends; a word wider than the width stays whole.
+    Word,
+    /// Where a word ends, and inside a word wider than the width.
+    WordOrLetter,
+}
+
+/// `TextEngine`'s `parley` state: the fonts, and what a layout reuses.
+pub(crate) struct ParleyParts {
+    fonts: FontContext,
+    layouts: LayoutContext<()>,
+    /// The layout every measure and shape builds into: built again for
+    /// each text, so its buffers are allocated once.
+    layout: Layout<()>,
+    scaler: ScaleContext,
+    swash_faces: HashMap<FaceId, SwashFace>,
+    /// The BCP-47 tag of `TextEngine::set_locale`.
+    locale: String,
+    /// `locale` as `parley` takes it; `None` when the tag does not parse.
+    language: Option<Language>,
+    /// How many faces were registered: each gets a family name of its
+    /// own (`register`).
+    registered: u32,
+    /// The families of the files `add_fallback_font_file` added, in the
+    /// order added. Every layout names them after the text's own family.
+    fallback_families: Vec<String>,
+    /// The families `load_system_fonts` read: by file path on Android,
+    /// by name elsewhere. A text with a letter no font before them has
+    /// is laid out again with the first of these that has the letter
+    /// (`lay_out`).
+    device_families: Vec<String>,
+    /// A letter → the first of `device_families` that has it (its index),
+    /// or `None` when none has: looked up once per letter.
+    device_family_of: HashMap<char, Option<u32>>,
+}
+
+impl ParleyParts {
+    fn new() -> ParleyParts {
+        ParleyParts {
+            // Only the fonts handed in. The system fonts are read when a
+            // host asks for them (`TextEngine::load_system_fonts`).
+            fonts: FontContext { collection: Collection::new(CollectionOptions { shared: false, system_fonts: false }), source_cache: SourceCache::default() },
+            layouts: LayoutContext::new(),
+            layout: Layout::new(),
+            scaler: ScaleContext::new(),
+            swash_faces: HashMap::new(),
+            locale: "en-US".to_string(),
+            language: Language::parse("en-US").ok(),
+            registered: 0,
+            fallback_families: Vec::new(),
+            device_families: Vec::new(),
+            device_family_of: HashMap::new(),
+        }
+    }
+
+    /// Registers a font file's bytes as a face a key can name.
+    ///
+    /// The face gets a family name no font file carries. Needed because
+    /// `fontique` joins fonts of one family name into one family: a page
+    /// font named Roboto would share a family with the phone's Roboto
+    /// once the device's fonts are read, and a layout that asks for the
+    /// page font could get the phone's.
+    ///
+    /// Returns `None` when the bytes hold no font.
+    fn register(&mut self, bytes: Vec<u8>) -> Option<Face> {
+        let blob: Blob<u8> = Blob::from(bytes);
+        let family: String = format!("gogo face {}", self.registered);
+        self.registered += 1;
+        let registered: Vec<(FamilyId, Vec<FontInfo>)> = self.fonts.collection.register_fonts(blob.clone(), Some(FontInfoOverride { family_name: Some(&family), ..Default::default() }));
+        // The file's first font, for a collection.
+        let info: &FontInfo = registered.iter().flat_map(|(_, fonts)| fonts.iter()).min_by_key(|font| font.index())?;
+        Some(Face { id: FaceId { blob: blob.id(), index: info.index() }, family, weight: info.weight().value(), metrics: face_metrics(blob.data(), info.index()) })
+    }
+
+    /// The face of the OS family `family` nearest to regular.
+    fn system_face(&mut self, family: &str) -> Option<Face> {
+        let found: FamilyInfo = self.fonts.collection.family_by_name(family)?;
+        let info: &FontInfo = found.match_font(FontWidth::NORMAL, FontStyle::Normal, FontWeight::NORMAL, false)?;
+        let blob: Blob<u8> = info.load(Some(&mut self.fonts.source_cache))?;
+        Some(Face { id: FaceId { blob: blob.id(), index: info.index() }, family: found.name().to_string(), weight: info.weight().value(), metrics: face_metrics(blob.data(), info.index()) })
+    }
+
+    /// Reads the OS's fonts, and keeps their families as
+    /// `device_families`.
+    ///
+    /// On Android the engine reads the font folders itself, because
+    /// `fontique`'s own Android reader looks in `/system/fonts` alone
+    /// and takes its fallback order from a `fonts.xml` only Android 12
+    /// and later write that way.
+    ///
+    /// Returns the family names found, sorted, each once.
+    fn load_system_fonts(&mut self) -> Vec<String> {
+        #[cfg(target_os = "android")]
+        let mut names: Vec<String> = {
+            // Where every Android build keeps its fonts.
+            self.scan_folders(&["/system/fonts", "/system/font", "/data/fonts", "/product/fonts"]);
+            self.device_families.clone()
+        };
+        #[cfg(not(target_os = "android"))]
+        let mut names: Vec<String> = {
+            let before: std::collections::HashSet<String> = self.fonts.collection.family_names().map(str::to_string).collect();
+            self.fonts.collection.load_system_fonts();
+            self.fonts.collection.family_names().filter(|name| !before.contains(*name)).map(str::to_string).collect()
+        };
+        names.sort();
+        names.dedup();
+        #[cfg(not(target_os = "android"))]
+        {
+            self.device_families = names.clone();
+        }
+        names
+    }
+
+    /// The first of `device_families` whose regular font has a glyph for
+    /// `ch`: its index. Opens font files until one has the letter, the
+    /// first time a letter is asked for.
+    fn device_family_with(&mut self, ch: char) -> Option<u32> {
+        if let Some(found) = self.device_family_of.get(&ch) {
+            return *found;
+        }
+        let mut found: Option<u32> = None;
+        for (index, name) in self.device_families.iter().enumerate() {
+            let Some(family) = self.fonts.collection.family_by_name(name) else { continue };
+            let Some(font) = family.match_font(FontWidth::NORMAL, FontStyle::Normal, FontWeight::NORMAL, false).or(family.default_font()) else { continue };
+            let Some(blob) = font.load(Some(&mut self.fonts.source_cache)) else { continue };
+            // Glyph 0 is .notdef, the box.
+            if font.charmap_index().charmap(blob.data()).and_then(|charmap| charmap.map(ch)).is_some_and(|glyph| glyph != 0) {
+                found = Some(index as u32);
+                break;
+            }
+        }
+        self.device_family_of.insert(ch, found);
+        found
+    }
+
+    /// The device families (`device_family_with`) that have the letters
+    /// `self.layout` drew as boxes, each once, in the text's order.
+    fn families_of_missing_letters(&mut self, text: &str) -> Vec<u32> {
+        let mut letters: Vec<char> = Vec::new();
+        for line in self.layout.lines() {
+            for_each_glyph(&line, |placed| {
+                if placed.glyph.id == 0 {
+                    letters.extend(text[placed.cluster.clone()].chars());
+                }
+            });
+        }
+        let mut families: Vec<u32> = Vec::new();
+        for ch in letters {
+            if let Some(family) = self.device_family_with(ch) {
+                if !families.contains(&family) {
+                    families.push(family);
+                }
+            }
+        }
+        families
+    }
+
+    /// Reads every font file under `folders`, and keeps their families
+    /// as `device_families`, ordered by file path and then by a font's
+    /// number in its file.
+    ///
+    /// Needed in that order because `fontique` lists families in no
+    /// order, and the order decides which font draws a letter several
+    /// fonts have: without one it would change from launch to launch.
+    #[cfg(any(target_os = "android", test))]
+    fn scan_folders(&mut self, folders: &[&str]) {
+        use parley::fontique::SourceKind;
+        let collection: &mut Collection = &mut self.fonts.collection;
+        collection.load_fonts_from_paths(folders);
+        let ids: Vec<FamilyId> = collection.family_ids().collect();
+        let mut found: Vec<(Arc<Path>, u32, String)> = Vec::new();
+        for id in ids {
+            let Some(family) = collection.family(id) else { continue };
+            // A face a host handed in is bytes, not a path: skipped.
+            let first: Option<(Arc<Path>, u32)> = family
+                .fonts()
+                .iter()
+                .filter_map(|font| match &font.source().kind {
+                    SourceKind::Path(path) => Some((path.clone(), font.index())),
+                    SourceKind::Memory(_) => None,
+                })
+                .min();
+            if let Some((path, index)) = first {
+                found.push((path, index, family.name().to_string()));
+            }
+        }
+        found.sort();
+        self.device_families = found.into_iter().map(|(_, _, name)| name).collect();
+    }
+
+    /// Maps the font file at `path` and registers its fonts as fallback
+    /// families. Returns false when the file is missing, unreadable, or
+    /// holds no font.
+    fn add_fallback_font_file(&mut self, path: &Path) -> bool {
+        let Ok(file) = File::open(path) else { return false };
+        // SAFETY: the map is read-only, and a font file under the OS's
+        // font folder is not rewritten while a program runs.
+        let Ok(map) = (unsafe { memmap2::Mmap::map(&file) }) else { return false };
+        let mut registered: Vec<(FamilyId, Vec<FontInfo>)> = self.fonts.collection.register_fonts(Blob::new(Arc::new(map)), None);
+        if registered.is_empty() {
+            return false;
+        }
+        // A collection's families in the order of its fonts.
+        registered.sort_by_key(|(_, fonts)| fonts.iter().map(|font| font.index()).min());
+        for (id, _) in registered {
+            let Some(name) = self.fonts.collection.family_name(id) else { continue };
+            if !self.fallback_families.iter().any(|kept| kept == name) {
+                self.fallback_families.push(name.to_string());
+            }
+        }
+        true
+    }
+
+    /// Whether any font the engine knows has a glyph for `ch`. Opens
+    /// every font file on the way.
+    fn has_glyph(&mut self, ch: char) -> bool {
+        let ids: Vec<FamilyId> = self.fonts.collection.family_ids().collect();
+        for id in ids {
+            let Some(family) = self.fonts.collection.family(id) else { continue };
+            for font in family.fonts() {
+                let Some(blob) = font.load(Some(&mut self.fonts.source_cache)) else { continue };
+                // Glyph 0 is .notdef, the box.
+                if font.charmap_index().charmap(blob.data()).and_then(|charmap| charmap.map(ch)).is_some_and(|glyph| glyph != 0) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// What `swash` draws `font` with, read from the file the first time
+    /// the font is asked for. `None` for bytes that are no font.
+    fn swash_face(&mut self, font: &FontData) -> Option<SwashFace> {
+        let id: FaceId = FaceId::of(font);
+        if let Some(face) = self.swash_faces.get(&id) {
+            return Some(*face);
+        }
+        let font_ref: FontRef = FontRef::from_index(font.data.data(), font.index as usize)?;
+        let face: SwashFace = SwashFace { offset: font_ref.offset, key: font_ref.key, is_color: font_ref.color_palettes().len() > 0 || font_ref.color_strikes().len() > 0 };
+        self.swash_faces.insert(id, face);
+        Some(face)
+    }
+
+    /// Lays `text` out into `self.layout`, in `face` and the fallback
+    /// families after it.
+    ///
+    /// A text with a letter none of those has (and that the OS's own
+    /// fallback did not find) is laid out a second time, with the device
+    /// families that have its missing letters named too. Needed as a
+    /// second pass because `parley` looks a letter up only in the
+    /// families a layout names and in the OS's fallback for the letter's
+    /// script; naming a phone's 170 families costs every layout, and
+    /// almost every text is drawn whole by its own face.
+    ///
+    /// Returns whether the text is settled (`is_settled`).
+    fn lay_out(&mut self, text: &str, font_size: f32, line_height: f32, max_width: Option<f32>, face: Option<&Face>, wrap: Wrap) -> bool {
+        self.build(text, font_size, line_height, max_width, face, wrap, &[]);
+        let (is_settled, is_glyph_missing): (bool, bool) = self.is_settled(face);
+        if is_glyph_missing && !self.device_families.is_empty() {
+            let families: Vec<u32> = self.families_of_missing_letters(text);
+            if !families.is_empty() {
+                self.build(text, font_size, line_height, max_width, face, wrap, &families);
+            }
+        }
+        is_settled
+    }
+
+    /// One `parley` layout of `text` into `self.layout`, naming `face`,
+    /// the fallback files' families, and the device families
+    /// `device_families` names by index.
+    ///
+    /// A tab is laid out as one space: `parley` has no tab stops, and
+    /// draws a tab as the box of a missing letter.
+    #[allow(clippy::too_many_arguments)]
+    fn build(&mut self, text: &str, font_size: f32, line_height: f32, max_width: Option<f32>, face: Option<&Face>, wrap: Wrap, device_families: &[u32]) {
+        let without_tabs: String;
+        let text: &str = if text.contains('\t') {
+            without_tabs = text.replace('\t', " ");
+            &without_tabs
+        } else {
+            text
+        };
+        let names: Vec<FontFamilyName<'_>>;
+        let family: FontFamily<'_> = match face {
+            Some(face) if self.fallback_families.is_empty() && device_families.is_empty() => FontFamily::named(&face.family),
+            _ => {
+                let device = device_families.iter().map(|index| self.device_families[*index as usize].as_str());
+                names = face.map(|face| face.family.as_str()).into_iter().chain(self.fallback_families.iter().map(String::as_str)).chain(device).map(FontFamilyName::named).collect();
+                FontFamily::List(Cow::Borrowed(&names))
+            }
+        };
+        let mut builder = self.layouts.ranged_builder(&mut self.fonts, text, 1.0, false);
+        builder.push_default(StyleProperty::FontFamily(family));
+        builder.push_default(StyleProperty::FontSize(font_size));
+        builder.push_default(StyleProperty::LineHeight(LineHeight::Absolute(line_height)));
+        if let Some(face) = face {
+            // The face's own weight, so no bold is made up for it.
+            builder.push_default(StyleProperty::FontWeight(FontWeight::new(face.weight)));
+        }
+        builder.push_default(StyleProperty::Locale(self.language));
+        builder.push_default(StyleProperty::OverflowWrap(if wrap == Wrap::WordOrLetter { OverflowWrap::Anywhere } else { OverflowWrap::Normal }));
+        builder.build_into(&mut self.layout, text);
+        // Every line starts at the box's left edge; `halign` then shifts
+        // it (`shape_pass`). A right-to-left line (Arabic, Urdu, Hebrew)
+        // otherwise sits against the right edge of the wrap width.
+        self.layout.set_alignment(Alignment::Left, AlignmentOptions::default());
+        self.layout.break_all_lines(if wrap == Wrap::None { None } else { max_width });
+    }
+
+    /// Whether the text in `self.layout` is settled: every glyph of it
+    /// is a glyph of `face`. And whether a glyph is missing: a letter no
+    /// font of the layout had, drawn as a box.
+    ///
+    /// Needed when a font is added later. The shaper asks the text's own
+    /// face first, so a text that face drew whole comes out the same
+    /// with any number of fonts added. A glyph from another face, or the
+    /// box of a letter no face had, may come out of the new font.
+    fn is_settled(&self, face: Option<&Face>) -> (bool, bool) {
+        let (mut is_settled, mut is_glyph_missing): (bool, bool) = (face.is_some(), false);
+        for line in self.layout.lines() {
+            for item in line.items() {
+                let PositionedLayoutItem::GlyphRun(glyph_run) = item else { continue };
+                let is_missing: bool = glyph_run.glyphs().any(|glyph| glyph.id == 0);
+                is_glyph_missing |= is_missing;
+                if is_missing || face.is_none_or(|face| FaceId::of(glyph_run.run().font()) != face.id) {
+                    is_settled = false;
+                }
+            }
+        }
+        (is_settled, is_glyph_missing)
+    }
+}
+
+/// A font's vertical metrics as its file carries them, or
+/// `FaceMetrics::FALLBACK` when the file has none.
+///
+/// Needed because the line height comes from them, not from a constant
+/// fitted to one size.
+fn face_metrics(data: &[u8], index: u32) -> FaceMetrics {
+    FontRef::from_index(data, index as usize)
+        .map(|font| {
+            let m = font.metrics(&[]);
+            FaceMetrics { ascent: m.ascent, descent: m.descent, units_per_em: m.units_per_em as f32 }
+        })
+        .filter(|m| m.units_per_em > 0.0 && m.ascent > 0.0)
+        .unwrap_or(FaceMetrics::FALLBACK)
+}
+
+/// The width of `line` as a label counts it: without the space a
+/// wrapped line ends on, with the spaces a paragraph ends on.
+fn line_width(line: &Line<'_, ()>) -> f32 {
+    let metrics = line.metrics();
+    match line.break_reason() {
+        BreakReason::Regular | BreakReason::Emergency => metrics.advance - metrics.hanging_advance,
+        BreakReason::None | BreakReason::Explicit => metrics.advance,
+    }
+}
+
+/// Where the first letter of `line` starts, in the layout's coordinates;
+/// `is_rtl`: the paragraph runs right to left.
+///
+/// In such a paragraph the space a wrapped line ends on hangs off the
+/// line's LEFT end, so the line's letters start that space further
+/// right: the hanging space is left out of the start as it is out of
+/// `line_width`.
+fn line_start(line: &Line<'_, ()>, is_rtl: bool) -> f32 {
+    let metrics = line.metrics();
+    let hanging: f32 = if is_rtl { metrics.advance - line_width(line) } else { 0.0 };
+    metrics.offset + metrics.inline_min_coord + hanging
+}
+
+/// The whole pixel and the quarter of a pixel (0 to 3) a glyph at
+/// `position` is drawn at: the nearest quarter.
+///
+/// Needed so a glyph is rasterized at 4 places across a pixel, not at
+/// every fraction a line of text puts it at.
+fn quarter_pixel(position: f32) -> (i32, u8) {
+    let whole: i32 = position as i32;
+    let part: f32 = position - whole as f32;
+    if position.is_sign_negative() {
+        if part > -0.125 {
+            (whole, 0)
+        } else if part > -0.375 {
+            (whole - 1, 3)
+        } else if part > -0.625 {
+            (whole - 1, 2)
+        } else if part > -0.875 {
+            (whole - 1, 1)
+        } else {
+            (whole - 1, 0)
+        }
+    } else if part < 0.125 {
+        (whole, 0)
+    } else if part < 0.375 {
+        (whole, 1)
+    } else if part < 0.625 {
+        (whole, 2)
+    } else if part < 0.875 {
+        (whole, 3)
+    } else {
+        (whole + 1, 0)
+    }
+}
+
+/// One glyph of a laid-out line, as `shape_pass` draws it.
+struct PlacedGlyph<'r, 'a> {
+    glyph: Glyph,
+    /// The run the glyph is of: its font, and that font's variation
+    /// coordinates.
+    run: &'r Run<'a, ()>,
+    /// The bytes of the text the glyph stands for: the cluster an emoji
+    /// painter is asked for.
+    cluster: std::ops::Range<usize>,
+    /// The y of the run's baseline in the layout.
+    baseline: f32,
+}
+
+/// Calls `each` with every glyph of `line`, left to right, at its place
+/// in the layout.
+fn for_each_glyph<'a>(line: &Line<'a, ()>, mut each: impl FnMut(PlacedGlyph<'_, 'a>)) {
+    for item in line.items() {
+        let PositionedLayoutItem::GlyphRun(glyph_run) = item else { continue };
+        let run: &Run<'a, ()> = glyph_run.run();
+        let mut placed = glyph_run.positioned_glyphs();
+        // The run's clusters hold the same glyphs in the same order:
+        // they tell which text each glyph stands for.
+        for cluster in run.visual_clusters() {
+            let range: std::ops::Range<usize> = cluster.text_range();
+            for _ in cluster.glyphs() {
+                let Some(glyph) = placed.next() else { return };
+                each(PlacedGlyph { glyph, run, cluster: range.clone(), baseline: glyph_run.baseline() });
+            }
+        }
+    }
+}
+
+impl TextEngine {
+    /// `fonts`: (key as the .gogo names it, file bytes). The first is the
+    /// default face.
+    pub fn new(fonts: &[(&str, Vec<u8>)]) -> TextEngine {
+        let mut parley: ParleyParts = ParleyParts::new();
+        let mut faces: HashMap<String, Face> = HashMap::new();
+        let mut default_face: Option<Face> = None;
+        for (key, bytes) in fonts {
+            let Some(face) = parley.register(bytes.clone()) else { continue };
+            if default_face.is_none() {
+                default_face = Some(face.clone());
+            }
+            faces.insert(key.to_string(), face);
+        }
+        TextEngine {
+            parley,
+            faces,
+            default_face,
+            letters: Atlas::new(ATLAS_PAGE_SIDE, 1),
+            slots: HashMap::new(),
+            emoji: Atlas::new(COLOR_ATLAS_PAGE_SIDE, 4),
+            color_slots: HashMap::new(),
+            host_slots: HashMap::new(),
+            host_color_glyph_painter: None,
+            system_loaded: false,
+            system_families: Vec::new(),
+            frame: 0,
+            measure_cache: HashMap::new(),
+            shape_cache: HashMap::new(),
+            big_glyphs: HashMap::new(),
+            big_glyph_bytes: 0,
+            big_glyph_clock: 0,
+            big_glyphs_checked_at: 0,
+            work: TextWork::default(),
+        }
+    }
+
+    /// Adds a face that `font=` or a draw can name by `key`; `bytes` is a
+    /// TTF/OTF file. An existing key keeps its face.
+    ///
+    /// Needed for fonts that are not page fonts: the ones a user picks
+    /// from a list, or a file fetched after start.
+    ///
+    /// WARNING: parses the file now. Call it when the key is first
+    /// needed, not at start.
+    ///
+    /// Returns false when the bytes hold no face.
+    pub fn add_face(&mut self, key: &str, bytes: Vec<u8>) -> bool {
+        if self.faces.contains_key(key) {
+            return true;
+        }
+        let Some(face) = self.parley.register(bytes) else { return false };
+        self.faces.insert(key.to_string(), face);
+        true
+    }
+
+    /// The one OS font scan: the OS's fonts join the engine's, and their
+    /// family names become `system_families`. A second call does
+    /// nothing.
+    ///
+    /// Needed for a font picker that lists the device's fonts, and for
+    /// script fallback: a glyph no page font has is then looked up
+    /// across the OS's fonts instead of drawing as a box.
+    ///
+    /// WARNING: hundreds of milliseconds on a phone. Call it when such a
+    /// picker first opens, never at start. A host that needs the letters
+    /// of one script adds that one file instead
+    /// (`add_fallback_font_file`), and scans only when the file is
+    /// missing.
+    ///
+    /// Returns the family count.
+    pub fn load_system_fonts(&mut self) -> usize {
+        if self.system_loaded {
+            return self.system_families.len();
+        }
+        self.system_loaded = true;
+        self.system_families = self.parley.load_system_fonts();
+        self.forget_unsettled_texts();
+        self.system_families.len()
+    }
+
+    /// One font FILE joins the engine as a fallback: a glyph no page
+    /// font has is then looked up in it. Mapped, not copied (a .ttc adds
+    /// every font it holds).
+    ///
+    /// Needed so that a language in another script costs ONE file, not
+    /// the whole OS scan: Roboto has no Arabic letters, so an Arabic page
+    /// draws every label as a row of boxes until the phone's Arabic font
+    /// (Noto Naskh Arabic) is added here.
+    ///
+    /// The file's fonts get no key, so `font=` cannot name them. The
+    /// kept measure and shape of a label measured as boxes are dropped,
+    /// because they are wrong now (`forget_unsettled_texts`); the atlas
+    /// and its glyphs stay.
+    ///
+    /// Returns false when the file is missing, unreadable, or holds no
+    /// font.
+    pub fn add_fallback_font_file(&mut self, path: &Path) -> bool {
+        if !self.parley.add_fallback_font_file(path) {
+            return false;
+        }
+        self.forget_unsettled_texts();
+        true
+    }
+
+    /// Whether any loaded font (page fonts, fallback files, the OS scan)
+    /// has a glyph for `ch`. Opens every font file on the way: a
+    /// load-time or test answer, never per frame.
+    pub fn has_glyph(&mut self, ch: char) -> bool {
+        self.parley.has_glyph(ch)
+    }
+
+    /// A face `key` names from the OS family `family` (one of
+    /// `system_families`): its regular member when it has one. Returns
+    /// false for an unknown family.
+    pub fn add_system_face(&mut self, key: &str, family: &str) -> bool {
+        if self.faces.contains_key(key) {
+            return true;
+        }
+        let Some(face) = self.parley.system_face(family) else { return false };
+        self.faces.insert(key.to_string(), face);
+        true
+    }
+
+    /// The language text is shaped for (a BCP-47 tag: `de`, `bn-IN`).
+    /// Line breaking and script fallback follow it, so this moves with
+    /// the string table (`gogo_ui::Locale`). Drops the measure and shape
+    /// caches; the atlas and its glyphs stay. A load-time call, not per
+    /// frame.
+    pub fn set_locale(&mut self, bcp47: &str) {
+        if self.parley.locale == bcp47 {
+            return;
+        }
+        self.parley.locale = bcp47.to_string();
+        self.parley.language = Language::parse(bcp47).ok();
+        self.measure_cache.clear();
+        self.shape_cache.clear();
+    }
+
+    /// Lays `text` out into `self.parley.layout`.
+    ///
+    /// Returns whether the text is settled (`ParleyParts::is_settled`).
+    fn lay_out(&mut self, text: &str, size: TextPx, max_width: Option<f32>, font: Option<&str>, wrap: Wrap) -> bool {
+        let line_height: f32 = self.metrics(font).line_height(size);
+        // Not `self.face`: the face is read while `self.parley` is
+        // written.
+        let face: Option<&Face> = font.and_then(|f| self.faces.get(split_style(f).0)).or(self.default_face.as_ref());
+        self.parley.lay_out(text, size.font_size, line_height, max_width, face, wrap)
+    }
+
+    /// Width and height in device pixels.
+    pub fn measure(&mut self, text: &str, size: TextPx, max_width: Option<f32>, font: Option<&str>) -> (f32, f32) {
+        let key = cache_key(text, size, max_width, font, 0.0, 0);
+        if let Some(kept) = self.measure_cache.get(&key) {
+            return kept.size;
+        }
+        let started: Instant = Instant::now();
+        let is_settled: bool = self.lay_out(text, size, max_width, font, if max_width.is_some() { Wrap::WordOrLetter } else { Wrap::None });
+        self.work.shapes_to_measure += 1;
+        self.work.seconds_shaping_to_measure += started.elapsed().as_secs_f32();
+        let mut w: f32 = 0.0;
+        let mut lines: f32 = 0.0;
+        for line in self.parley.layout.lines() {
+            w = w.max(line_width(&line));
+            lines += 1.0;
+        }
+        let h = self.metrics(font).block_height(size, lines);
+        let v = (w.ceil(), h);
+        if self.measure_cache.len() >= CACHE_CAP {
+            self.measure_cache.clear();
+        }
+        self.measure_cache.insert(key, KeptMeasure { size: v, is_settled });
+        v
+    }
+
+    /// The narrowest `text` folds to, in device pixels: the width of its
+    /// longest word, with lines ending only where a word ends.
+    ///
+    /// Needed because `measure` at a wrap width of 0 breaks between
+    /// letters and answers one letter's width; a wrapping label sized by
+    /// that wraps one letter per line.
+    pub fn narrowest_wrap(&mut self, text: &str, size: TextPx, font: Option<&str>) -> f32 {
+        // The answer shares the measure cache under a key of its own: a
+        // text alignment no `measure` asks with (it asks with 0).
+        let key = cache_key(text, size, None, font, 0.0, NARROWEST_WRAP_KEY);
+        if let Some(kept) = self.measure_cache.get(&key) {
+            return kept.size.0;
+        }
+        let started: Instant = Instant::now();
+        let is_settled: bool = self.lay_out(text, size, Some(0.0), font, Wrap::Word);
+        self.work.shapes_to_measure += 1;
+        self.work.seconds_shaping_to_measure += started.elapsed().as_secs_f32();
+        let mut w: f32 = 0.0;
+        for line in self.parley.layout.lines() {
+            // The ink of the line: from its first letter to its last, so
+            // the space a line ends on does not widen the word.
+            let (mut from, mut to): (f32, f32) = (f32::MAX, 0.0);
+            for_each_glyph(&line, |placed| {
+                if !text[placed.cluster.clone()].trim().is_empty() {
+                    from = from.min(placed.glyph.x);
+                    to = to.max(placed.glyph.x + placed.glyph.advance);
+                }
+            });
+            if to > from {
+                w = w.max(to - from);
+            }
+        }
+        let w: f32 = w.ceil();
+        if self.measure_cache.len() >= CACHE_CAP {
+            self.measure_cache.clear();
+        }
+        self.measure_cache.insert(key, KeptMeasure { size: (w, 0.0), is_settled });
+        w
+    }
+
+    /// One shaping pass into `out`.
+    ///
+    /// Returns whether the text is settled (`ParleyParts::is_settled`).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn shape_pass(&mut self, text: &str, size: TextPx, max_width: Option<f32>, font: Option<&str>, box_w: f32, halign: u8, out: &mut Vec<GlyphQuad>) -> bool {
+        let (bold, is_italic) = Self::style(font);
+        let line_height: f32 = self.metrics(font).line_height(size);
+        let started: Instant = Instant::now();
+        let is_settled: bool = self.lay_out(text, size, max_width, font, if max_width.is_some() { Wrap::WordOrLetter } else { Wrap::None });
+        self.work.shapes_to_draw += 1;
+        self.work.seconds_shaping_to_draw += started.elapsed().as_secs_f32();
+        // Out of the engine while its glyphs are drawn: drawing one
+        // writes the engine's atlases.
+        let layout: Layout<()> = std::mem::replace(&mut self.parley.layout, Layout::new());
+        for (line_index, line) in layout.lines().enumerate() {
+            let line_w: f32 = line_width(&line);
+            let shift = match halign {
+                1 => ((box_w - line_w) / 2.0).max(0.0),
+                2 => (box_w - line_w).max(0.0),
+                _ => 0.0,
+            };
+            let start: f32 = line_start(&line, layout.is_rtl());
+            // The baseline: the line's tallest font centered in the line
+            // height, as `cosmic-text` places it.
+            let (mut max_ascent, mut max_descent): (f32, f32) = (0.0, 0.0);
+            for item in line.items() {
+                let PositionedLayoutItem::GlyphRun(glyph_run) = item else { continue };
+                let metrics = glyph_run.run().font_metrics();
+                max_ascent = max_ascent.max(metrics.ascent);
+                max_descent = max_descent.max(metrics.descent);
+            }
+            let line_top: f32 = line_index as f32 * line_height;
+            let line_y: f32 = line_top + (line_height - (max_ascent + max_descent)) / 2.0 + max_ascent;
+            for_each_glyph(&line, |placed| {
+                let (glyph_x, x_quarter): (i32, u8) = quarter_pixel(placed.glyph.x - start);
+                let glyph_y: i32 = (placed.glyph.y - placed.baseline) as i32;
+                let coords: u64 = if placed.run.normalized_coords().is_empty() {
+                    0
+                } else {
+                    let mut h = std::collections::hash_map::DefaultHasher::new();
+                    for coord in placed.run.normalized_coords() {
+                        coord.to_bits().hash(&mut h);
+                    }
+                    h.finish()
+                };
+                let key: GlyphKey = GlyphKey { face: FaceId::of(placed.run.font()), glyph: placed.glyph.id as u16, font_size_bits: size.font_size.to_bits(), x_quarter, is_italic, coords };
+                let Some(slot) = self.slot(key, bold, &placed, &text[placed.cluster.clone()]) else { return };
+                if slot.width == 0 || slot.height == 0 {
+                    return;
+                }
+                // Before the next glyph is packed: a glyph that empties a
+                // page for itself never takes this one's.
+                if slot.big_glyph.is_none() {
+                    let atlas: &mut Atlas = if slot.color { &mut self.emoji } else { &mut self.letters };
+                    atlas.note_used(page_bit(slot.page), self.frame);
+                }
+                out.push(GlyphQuad {
+                    x: shift.round() + glyph_x as f32 + slot.left as f32,
+                    // Half of the line gap sits above each line;
+                    // `block_height` counts none above the first, so
+                    // every row moves up by half a gap.
+                    y: (line_y - size.line_gap / 2.0).round() + glyph_y as f32 - slot.top as f32,
+                    w: slot.width as f32,
+                    h: slot.height as f32,
+                    uv: [slot.u0, slot.v0, slot.u1, slot.v1],
+                    color: slot.color,
+                    page: slot.page,
+                    big_glyph: slot.big_glyph,
+                });
+            });
+        }
+        self.parley.layout = layout;
+        is_settled
+    }
+
+    /// The slot of one glyph, rasterizing it on first sight. An emoji (a
+    /// glyph of a color font) goes to the host painter when there is
+    /// one, else to swash; a letter to swash.
+    fn slot(&mut self, key: GlyphKey, bold: bool, placed: &PlacedGlyph<'_, '_>, cluster: &str) -> Option<Slot> {
+        if self.host_color_glyph_painter.is_some() && self.parley.swash_face(placed.run.font()).is_some_and(|face| face.is_color) {
+            let host_key = (cluster.to_string(), key.font_size_bits);
+            if let Some(s) = self.host_slots.get(&host_key) {
+                return *s;
+            }
+            if let Some(slot) = self.host_slot(cluster, key.font_size_bits) {
+                self.host_slots.insert(host_key, slot);
+                return slot;
+            }
+            // The host drew nothing for it: swash's turn, below.
+        }
+        if let Some(s) = self.slots.get(&(key, bold)) {
+            return *s;
+        }
+        if let Some(s) = self.color_slots.get(&key) {
+            return *s;
+        }
+        let started: Instant = Instant::now();
+        let slot = self.rasterize(key, bold, placed);
+        self.work.letters_drawn += 1;
+        self.work.seconds_drawing_letters += started.elapsed().as_secs_f32();
+        if slot.is_some_and(|s| s.color) {
+            self.color_slots.insert(key, slot);
+        } else {
+            self.slots.insert((key, bold), slot);
+        }
+        slot
+    }
+
+    /// Draws one glyph with swash, as `cosmic-text` draws it: a color
+    /// outline, else a color bitmap, else the hinted outline, at the
+    /// key's quarter pixel.
+    fn swash_image(&mut self, key: GlyphKey, placed: &PlacedGlyph<'_, '_>) -> Option<Image> {
+        let font: &FontData = placed.run.font();
+        let face: SwashFace = self.parley.swash_face(font)?;
+        let font_ref: FontRef = FontRef { data: font.data.data(), offset: face.offset, key: face.key };
+        let mut scaler = self.parley.scaler.builder(font_ref).size(f32::from_bits(key.font_size_bits)).hint(true).normalized_coords(placed.run.normalized_coords().iter().map(|coord| coord.to_bits())).build();
+        Render::new(&[Source::ColorOutline(0), Source::ColorBitmap(StrikeWith::BestFit), Source::Outline])
+            .format(Format::Alpha)
+            .offset(Vector::new(f32::from(key.x_quarter) * 0.25, 0.0))
+            .transform(if key.is_italic { Some(Transform::skew(Angle::from_degrees(14.0), Angle::from_degrees(0.0))) } else { None })
+            .render(&mut scaler, key.glyph)
+    }
+
+    fn rasterize(&mut self, key: GlyphKey, bold: bool, placed: &PlacedGlyph<'_, '_>) -> Option<Slot> {
+        let img: Image = self.swash_image(key, placed)?;
+        let (mut w, mut h) = (img.placement.width, img.placement.height);
+        let (mut left, mut top) = (img.placement.left, img.placement.top);
+        if img.content == Content::Color {
+            // A color bitmap or COLRv0 layers (swash hands RGBA rows):
+            // the color atlas, never emboldened.
+            if w == 0 || h == 0 {
+                return Some(Slot::without_ink(true));
+            }
+            if w.max(h) > ATLAS_GLYPH_MAX_PX {
+                let mut straight: Vec<u8> = img.data;
+                straight_from_premultiplied(&mut straight);
+                return Some(self.keep_big_glyph(&straight, w, h, left, top, true));
+            }
+            return Some(self.pack_color(&img.data, w, h, left, top, true));
+        }
+        if img.content != Content::Mask {
+            return None;
+        }
+        if w == 0 || h == 0 {
+            return Some(Slot::without_ink(false));
+        }
+        let mut data: Cow<[u8]> = Cow::Borrowed(&img.data);
+        if bold {
+            let grow: u32 = (f32::from_bits(key.font_size_bits) * BOLD_GROW_PER_PX).round().max(1.0) as u32;
+            data = Cow::Owned(embolden(&img.data, w, h, grow));
+            w += 2 * grow;
+            h += 2 * grow;
+            left -= grow as i32;
+            top += grow as i32;
+        }
+        if w.max(h) > ATLAS_GLYPH_MAX_PX {
+            return Some(self.keep_big_glyph(&data, w, h, left, top, false));
+        }
+        let (page, px, py): (usize, u32, u32) = self.pack(false, w + 1, h + 1);
+        let side: u32 = self.letters.side;
+        let texels: &mut [u8] = &mut self.letters.pages[page].texels;
+        for row in 0..h {
+            let src = &data[(row * w) as usize..((row + 1) * w) as usize];
+            let dst = ((py + row) * side + px) as usize;
+            texels[dst..dst + w as usize].copy_from_slice(src);
+        }
+        let [u0, v0, u1, v1]: [f32; 4] = self.letters.sheet_uv(page, px, py, w, h);
+        Some(Slot { u0, v0, u1, v1, left, top, width: w, height: h, color: false, page: page as u32, big_glyph: None })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A glyph is drawn at the quarter of a pixel nearest to where its
+    /// line puts it, left of zero as right of it.
+    #[test]
+    fn a_glyph_is_drawn_at_the_nearest_quarter_pixel() {
+        let rows: [(f32, i32, u8); 16] = [
+            // position -> whole pixel, quarter
+            (0.0, 0, 0),
+            (0.12, 0, 0),
+            (0.13, 0, 1),
+            (0.37, 0, 1),
+            (0.38, 0, 2),
+            (0.62, 0, 2),
+            (0.63, 0, 3),
+            (0.87, 0, 3),
+            (0.88, 1, 0),
+            (5.5, 5, 2),
+            (-0.12, 0, 0),
+            (-0.13, -1, 3),
+            (-0.5, -1, 2),
+            (-0.7, -1, 1),
+            (-0.88, -1, 0),
+            (-5.25, -6, 3),
+        ];
+        for (position, whole, quarter) in rows {
+            assert_eq!(quarter_pixel(position), (whole, quarter), "a glyph at {position}");
+        }
+    }
+
+    /// The font folders' road, which Android takes, on a PC: a letter the
+    /// page font lacks is drawn by the first scanned family that has it,
+    /// and a text the page font draws whole names no other family.
+    #[test]
+    #[ignore = "needs Windows' fonts: run with --include-ignored on Windows"]
+    fn a_letter_no_page_font_has_is_drawn_by_a_family_of_the_scanned_folders() {
+        let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/Fonts/Roboto Regular.ttf")).expect("font");
+        let mut e: TextEngine = TextEngine::new(&[("regular", bytes)]);
+        let face: Option<Face> = e.default_face.clone();
+        let arabic: &str = "\u{639}\u{631}\u{628}\u{64a}";
+
+        e.parley.lay_out(arabic, 24.0, 30.0, None, face.as_ref(), Wrap::None);
+        assert!(e.parley.is_settled(face.as_ref()).1, "Roboto has no Arabic letter: boxes");
+
+        e.parley.scan_folders(&["C:/Windows/Fonts"]);
+        assert!(e.parley.device_families.len() > 10, "{} families", e.parley.device_families.len());
+        let first_scan: Vec<String> = e.parley.device_families.clone();
+
+        assert!(!e.parley.lay_out(arabic, 24.0, 30.0, None, face.as_ref(), Wrap::None), "another font's glyphs: not settled");
+        assert!(!e.parley.is_settled(face.as_ref()).1, "a letter is still a box");
+        assert_eq!(e.parley.device_family_of.len(), 4, "each missing letter was looked up once");
+
+        assert!(e.parley.lay_out("Latin", 24.0, 30.0, None, face.as_ref(), Wrap::None), "Roboto draws it whole");
+        assert_eq!(e.parley.device_family_of.len(), 4, "no letter of it was looked up");
+
+        // The families come in one order, whatever order `fontique` lists
+        // them in.
+        let mut again: TextEngine = TextEngine::new(&[]);
+        again.parley.scan_folders(&["C:/Windows/Fonts"]);
+        assert_eq!(again.parley.device_families, first_scan);
+    }
+}

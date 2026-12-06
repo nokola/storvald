@@ -1145,3 +1145,14 @@ fn a_big_emoji_is_kept_by_itself_in_color() {
     e.set_host_color_glyph_painter(None);
     assert!(e.big_glyph(id).is_none(), "the old painter's big glyph went with it");
 }
+
+/// On `parley` a tab is laid out as one space: `parley` has no tab stops.
+#[cfg(feature = "parley")]
+#[test]
+fn a_tab_is_one_space_wide() {
+    let mut e = engine();
+    let size: TextPx = TextPx { font_size: 24.0, line_gap: 2.0 };
+    assert_eq!(e.measure("a\tb", size, None, None), e.measure("a b", size, None, None));
+    let with_tab: Vec<GlyphQuad> = e.shape("a\tb", size, None, None, 0.0, 0.0, 0.0, 0);
+    assert_eq!(with_tab.len(), 2, "the tab draws nothing: {with_tab:?}");
+}

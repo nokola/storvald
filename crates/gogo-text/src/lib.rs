@@ -43,14 +43,29 @@ use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::num::NonZeroU32;
 use std::ops::Range;
+#[cfg(not(feature = "parley"))]
 use std::path::Path;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+#[cfg(not(feature = "parley"))]
 use std::time::Instant;
 
+#[cfg(not(feature = "parley"))]
 use cosmic_text::fontdb;
+#[cfg(not(feature = "parley"))]
 use cosmic_text::{Align, Attrs, Buffer, CacheKey, CacheKeyFlags, Family, FontSystem, Metrics, Shaping, SwashCache, SwashContent, Weight, Wrap};
 use gogo_ui::layout::TextMeasure;
 use gogo_ui::ImageKey;
+
+#[cfg(feature = "parley")]
+mod on_parley;
+// The `parley` trial builds without them; named so cargo does not report
+// two unused dependencies.
+#[cfg(feature = "parley")]
+use cosmic_text as _;
+#[cfg(feature = "parley")]
+use fontdb as _;
+#[cfg(feature = "parley")]
+use on_parley::Face;
 
 /// The gap between two lines of a label, in epx: none above the first
 /// line, none below the last.
@@ -700,6 +715,7 @@ impl Atlas {
     }
 }
 
+#[cfg(not(feature = "parley"))]
 /// A loaded font file: which family/weight `Attrs` asks for, and its
 /// vertical metrics.
 #[derive(Clone, Debug)]
@@ -790,23 +806,38 @@ pub struct TextWork {
 }
 
 pub struct TextEngine {
+    #[cfg(not(feature = "parley"))]
     fs: FontSystem,
+    #[cfg(not(feature = "parley"))]
     cache: SwashCache,
+    /// The fonts, the line layout and the letter drawing on `parley`.
+    #[cfg(feature = "parley")]
+    parley: on_parley::ParleyParts,
+    /// (glyph, faux bold) → its coverage-atlas slot; a bold glyph is its
+    /// own raster.
+    #[cfg(feature = "parley")]
+    slots: HashMap<(on_parley::GlyphKey, bool), Option<Slot>>,
+    /// A swash-painted color glyph → its color-atlas slot.
+    #[cfg(feature = "parley")]
+    color_slots: HashMap<on_parley::GlyphKey, Option<Slot>>,
     /// path key (as written in the .gogo) → face.
     faces: HashMap<String, Face>,
     default_face: Option<Face>,
     /// The letters' atlas: 8-bit coverage.
     letters: Atlas,
+    #[cfg(not(feature = "parley"))]
     /// (glyph, faux bold) → its coverage-atlas slot; a bold glyph is its
     /// own raster.
     slots: HashMap<(CacheKey, bool), Option<Slot>>,
     /// The emoji atlas: straight RGBA.
     emoji: Atlas,
+    #[cfg(not(feature = "parley"))]
     /// A swash-painted color glyph → its color-atlas slot.
     color_slots: HashMap<CacheKey, Option<Slot>>,
     /// A host-painted cluster (its text, the size's bits) → its
     /// color-atlas slot.
     host_slots: HashMap<(String, u32), Option<Slot>>,
+    #[cfg(not(feature = "parley"))]
     /// Whether a face is a color face (palettes or color strikes), by id —
     /// read from the file once.
     color_faces: HashMap<fontdb::ID, bool>,
@@ -861,6 +892,7 @@ fn cache_key(text: &str, size: TextPx, max_width: Option<f32>, font: Option<&str
 }
 
 impl TextEngine {
+    #[cfg(not(feature = "parley"))]
     /// `fonts`: (key as the .gogo names it, file bytes). The first is the
     /// default face.
     pub fn new(fonts: &[(&str, Vec<u8>)]) -> TextEngine {
@@ -922,6 +954,7 @@ impl TextEngine {
         std::mem::take(&mut self.work)
     }
 
+    #[cfg(not(feature = "parley"))]
     /// Adds a face that `font=` or a draw can name by `key`; `bytes` is a
     /// TTF/OTF file. An existing key keeps its face.
     ///
@@ -953,6 +986,7 @@ impl TextEngine {
         self.faces.contains_key(split_style(key).0)
     }
 
+    #[cfg(not(feature = "parley"))]
     /// The one OS font scan: every face under the system font folders
     /// joins the database (mapped, not copied), and their family names
     /// become `system_families`. A second call does nothing.
@@ -1000,6 +1034,7 @@ impl TextEngine {
         &self.system_families
     }
 
+    #[cfg(not(feature = "parley"))]
     /// One font FILE joins the database as a fallback face: a glyph no
     /// page font has is then looked up in it. Mapped, not copied (a .ttc
     /// adds every face it holds).
@@ -1026,6 +1061,7 @@ impl TextEngine {
         true
     }
 
+    #[cfg(not(feature = "parley"))]
     /// Whether `buffer`, a text laid out in the face `font` names, is
     /// settled: every glyph of it is a glyph of that face.
     ///
@@ -1050,6 +1086,7 @@ impl TextEngine {
         self.shape_cache.retain(|_, kept| kept.is_settled);
     }
 
+    #[cfg(not(feature = "parley"))]
     /// Whether any loaded face (page fonts, fallback files, the OS scan)
     /// has a glyph for `ch`. Parses every face on the way: a load-time
     /// or test answer, never per frame.
@@ -1060,6 +1097,7 @@ impl TextEngine {
         ids.into_iter().any(|id| self.fs.get_font(id, Weight::NORMAL).is_some_and(|f| f.as_swash().charmap().map(ch) != 0))
     }
 
+    #[cfg(not(feature = "parley"))]
     /// A face `key` names from the OS family `family` (one of
     /// `system_families`): its regular member when it has one. Returns
     /// false for an unknown family.
@@ -1171,6 +1209,7 @@ impl TextEngine {
         self.shape_cache.retain(|_, kept| !kept.has_big_glyph || kept.quads.iter().all(|quad| quad.big_glyph.is_none_or(|id| big_glyphs.contains_key(&id))));
     }
 
+    #[cfg(not(feature = "parley"))]
     /// Whether the face `id` carries color glyphs: color palettes (COLR,
     /// any version) or color bitmap strikes (CBDT, sbix).
     ///
@@ -1189,6 +1228,7 @@ impl TextEngine {
         is_color
     }
 
+    #[cfg(not(feature = "parley"))]
     /// The language text is shaped for (a BCP-47 tag: `de`, `bn-IN`). Line
     /// breaking and script fallback follow it, so this moves with the
     /// string table (`gogo_ui::Locale`) — translated strings alone would break
@@ -1220,6 +1260,7 @@ impl TextEngine {
         })
     }
 
+    #[cfg(not(feature = "parley"))]
     fn attrs<'a>(&'a self, font: Option<&str>) -> Attrs<'a> {
         // Faux italic is the shaper's own 14° skew; faux bold is ours, at
         // raster time (`rasterize`).
@@ -1237,10 +1278,12 @@ impl TextEngine {
         self.face(font).map_or(FaceMetrics::FALLBACK, |f| f.metrics)
     }
 
+    #[cfg(not(feature = "parley"))]
     fn buffer(&mut self, text: &str, size: TextPx, max_width: Option<f32>, font: Option<&str>) -> Buffer {
         self.buffer_wrapped(text, size, max_width, font, if max_width.is_some() { Wrap::WordOrGlyph } else { Wrap::None })
     }
 
+    #[cfg(not(feature = "parley"))]
     /// `text` shaped into lines no wider than `max_width`, broken the way
     /// `wrap` says.
     fn buffer_wrapped(&mut self, text: &str, size: TextPx, max_width: Option<f32>, font: Option<&str>, wrap: Wrap) -> Buffer {
@@ -1263,6 +1306,7 @@ impl TextEngine {
         buffer
     }
 
+    #[cfg(not(feature = "parley"))]
     /// Width and height in device pixels.
     pub fn measure(&mut self, text: &str, size: TextPx, max_width: Option<f32>, font: Option<&str>) -> (f32, f32) {
         let key = cache_key(text, size, max_width, font, 0.0, 0);
@@ -1289,6 +1333,7 @@ impl TextEngine {
         v
     }
 
+    #[cfg(not(feature = "parley"))]
     /// The narrowest `text` folds to, in device pixels: the width of its
     /// longest word, with lines ending only where a word ends.
     ///
@@ -1384,6 +1429,7 @@ impl TextEngine {
         KeptShape { quads: out, is_settled, has_big_glyph, letter_pages, emoji_pages }
     }
 
+    #[cfg(not(feature = "parley"))]
     /// One shaping pass into `out`.
     ///
     /// Returns whether the text is settled (`is_settled`).
@@ -1437,6 +1483,7 @@ impl TextEngine {
         is_settled
     }
 
+    #[cfg(not(feature = "parley"))]
     /// The slot of one glyph, rasterizing it on first sight. An emoji (a
     /// glyph of a color face) goes to the host painter when there is one,
     /// else to swash; a letter to swash.
@@ -1483,6 +1530,7 @@ impl TextEngine {
         Some(Some(self.pack_color(&painted.rgba, painted.width, painted.height, painted.left, painted.top, false)))
     }
 
+    #[cfg(not(feature = "parley"))]
     fn rasterize(&mut self, key: CacheKey, bold: bool) -> Option<Slot> {
         let image = self.cache.get_image(&mut self.fs, key).clone();
         let slot = image.and_then(|img| {
@@ -1625,6 +1673,7 @@ impl TextEngine {
     }
 }
 
+#[cfg(not(feature = "parley"))]
 /// A face's vertical metrics as its file carries them, or
 /// `FaceMetrics::FALLBACK` when the file has none.
 ///
