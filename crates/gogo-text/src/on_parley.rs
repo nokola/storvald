@@ -11,10 +11,11 @@
 //! same `swash` calls. So where the two engines differ on screen, the
 //! shaping or the line breaking differs, not this file's arithmetic.
 //!
-//! A letter the text's own face lacks is looked up in three places, in
-//! order: the files of `add_fallback_font_file`, the OS's own fallback
-//! for the letter's script (`fontique`'s, where it has one), and the
-//! families `load_system_fonts` read (`ParleyParts::device_families`).
+//! A letter the text's own face lacks is looked up in four places, in
+//! order: the engine's default face, the files of
+//! `add_fallback_font_file`, the OS's own fallback for the letter's
+//! script (`fontique`'s, where it has one), and the families
+//! `load_system_fonts` read (`ParleyParts::device_families`).
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -122,6 +123,12 @@ pub(crate) struct ParleyParts {
     /// How many faces were registered: each gets a family name of its
     /// own (`register`).
     registered: u32,
+    /// The family of the engine's default face. Every layout in another
+    /// face names it second. Needed so a letter a picked font lacks
+    /// reads in the app's own font: a device font with digits alone
+    /// (a clock font) shows its name in the app's font, not in
+    /// whichever device font has the letters and comes first.
+    default_family: Option<String>,
     /// The families of the files `add_fallback_font_file` added, in the
     /// order added. Every layout names them after the text's own family.
     fallback_families: Vec<String>,
@@ -148,6 +155,7 @@ impl ParleyParts {
             locale: "en-US".to_string(),
             language: Language::parse("en-US").ok(),
             registered: 0,
+            default_family: None,
             fallback_families: Vec::new(),
             device_families: Vec::new(),
             device_family_of: HashMap::new(),
@@ -342,8 +350,8 @@ impl ParleyParts {
         Some(face)
     }
 
-    /// Lays `text` out into `self.layout`, in `face` and the fallback
-    /// families after it.
+    /// Lays `text` out into `self.layout`, in `face`, then the default
+    /// face and the fallback families after it.
     ///
     /// A text with a letter none of those has (and that the OS's own
     /// fallback did not find) is laid out a second time, with the device
@@ -367,8 +375,8 @@ impl ParleyParts {
     }
 
     /// One `parley` layout of `text` into `self.layout`, naming `face`,
-    /// the fallback files' families, and the device families
-    /// `device_families` names by index.
+    /// the default face, the fallback files' families, and the device
+    /// families `device_families` names by index.
     ///
     /// A tab is laid out as one space: `parley` has no tab stops, and
     /// draws a tab as the box of a missing letter.
@@ -382,11 +390,13 @@ impl ParleyParts {
             text
         };
         let names: Vec<FontFamilyName<'_>>;
+        // The default face's family, when the text is in another face.
+        let default: Option<&str> = self.default_family.as_deref().filter(|default| face.is_some_and(|face| face.family != *default));
         let family: FontFamily<'_> = match face {
-            Some(face) if self.fallback_families.is_empty() && device_families.is_empty() => FontFamily::named(&face.family),
+            Some(face) if default.is_none() && self.fallback_families.is_empty() && device_families.is_empty() => FontFamily::named(&face.family),
             _ => {
                 let device = device_families.iter().map(|index| self.device_families[*index as usize].as_str());
-                names = face.map(|face| face.family.as_str()).into_iter().chain(self.fallback_families.iter().map(String::as_str)).chain(device).map(FontFamilyName::named).collect();
+                names = face.map(|face| face.family.as_str()).into_iter().chain(default).chain(self.fallback_families.iter().map(String::as_str)).chain(device).map(FontFamilyName::named).collect();
                 FontFamily::List(Cow::Borrowed(&names))
             }
         };
@@ -545,6 +555,7 @@ impl TextEngine {
         for (key, bytes) in fonts {
             let Some(face) = parley.register(bytes.clone()) else { continue };
             if default_face.is_none() {
+                parley.default_family = Some(face.family.clone());
                 default_face = Some(face.clone());
             }
             faces.insert(key.to_string(), face);
@@ -983,5 +994,28 @@ mod tests {
         let mut again: TextEngine = TextEngine::new(&[]);
         again.parley.scan_folders(&["C:/Windows/Fonts"]);
         assert_eq!(again.parley.device_families, first_scan);
+    }
+
+    /// A text in a font that lacks its letters (an icon font here, a
+    /// clock font on a phone) is drawn by the engine's default face,
+    /// ahead of every scanned family.
+    #[test]
+    #[ignore = "needs Windows' fonts: run with --include-ignored on Windows"]
+    fn a_letter_the_texts_face_lacks_is_drawn_by_the_default_face() {
+        let roboto = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/Fonts/Roboto Regular.ttf")).expect("font");
+        let icons = std::fs::read("C:/Windows/Fonts/segmdl2.ttf").expect("Segoe MDL2 Assets");
+        let mut e: TextEngine = TextEngine::new(&[("regular", roboto)]);
+        assert!(e.add_face("icons", icons));
+        e.parley.scan_folders(&["C:/Windows/Fonts"]);
+        let default: Face = e.default_face.clone().expect("the default face");
+        let icon_face: Option<Face> = e.faces.get("icons").cloned();
+
+        e.parley.lay_out("Clock", 24.0, 30.0, None, icon_face.as_ref(), Wrap::None);
+        let mut drawn_by: Vec<FaceId> = Vec::new();
+        for line in e.parley.layout.lines() {
+            for_each_glyph(&line, |placed| drawn_by.push(FaceId::of(placed.run.font())));
+        }
+        assert_eq!(drawn_by, vec![default.id; 5], "each letter of Clock, by the default face");
+        assert!(e.parley.device_family_of.is_empty(), "no letter was looked up in the scanned families");
     }
 }
