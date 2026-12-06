@@ -733,7 +733,9 @@ pub struct App<A: 'static, H: Hooks<A>> {
 impl<A: 'static, H: Hooks<A>> App<A, H> {
     /// Makes the loop that shows `program`, with `hooks` for the app's
     /// own work beside it; `App::run` shows it.
-    pub fn new(device: Arc<dyn Device>, options: StartOptions, program: Program<A>, hooks: H) -> App<A, H> {
+    pub fn new(device: Arc<dyn Device>, options: StartOptions, mut program: Program<A>, hooks: H) -> App<A, H> {
+        // Pages read the loop's device (`host.device`).
+        program.set_device(device.clone());
         let ui: Ui<A> = Ui::new(program);
         let takes_touch_from_device: bool = device.has_touch_log();
         {
@@ -2573,6 +2575,12 @@ pub(crate) mod tests {
         times: std::sync::atomic::AtomicU32,
     }
 
+    impl crate::DeviceFacts for CountsBackground {
+        fn local_date(&self) -> crate::LocalDate {
+            crate::LocalDate { year: 2026, month: 12, day: 6 }
+        }
+    }
+
     impl Device for CountsBackground {
         fn name(&self) -> &'static str {
             "test device"
@@ -2605,6 +2613,15 @@ pub(crate) mod tests {
         assert_eq!(device.times.load(std::sync::atomic::Ordering::Relaxed), 0, "made: nothing sent yet");
         app.back_key();
         assert_eq!(device.times.load(std::sync::atomic::Ordering::Relaxed), 1, "the back went to the device with no frame between");
+    }
+
+    /// Page of a program in the loop reads the loop's device.
+    #[test]
+    fn a_page_reads_the_loops_device() {
+        let device: Arc<CountsBackground> = Arc::new(CountsBackground::default());
+        let options: StartOptions = StartOptions { hears_earlier_runs: false, ..StartOptions::default() };
+        let app: App<(), NoHooks> = App::new(device, options, test_program(), NoHooks);
+        assert_eq!(app.ui.program.device().local_date(), crate::LocalDate { year: 2026, month: 12, day: 6 });
     }
 
     /// winit's named keys map to gogo's words; Shift turns Tab back; a

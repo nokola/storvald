@@ -38,6 +38,12 @@ struct Phone {
     touch_samples: Mutex<Vec<PlatformTouch>>,
 }
 
+impl turbodot::DeviceFacts for Phone {
+    fn local_date(&self) -> turbodot::LocalDate {
+        turbodot::LocalDate { year: 2026, month: 12, day: 6 }
+    }
+}
+
 impl Device for Phone {
     fn name(&self) -> &'static str {
         "test phone"

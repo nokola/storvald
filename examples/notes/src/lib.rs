@@ -405,6 +405,63 @@ mod tests {
         assert_eq!(program.ui().scroll_of(SETTINGS.body), [0.0, 200.0], "the same settings page");
     }
 
+    /// Page reads device's facts from its host: fixed ones in a program
+    /// with no loop, then the ones a test hands the program.
+    #[test]
+    fn a_page_reads_the_devices_facts_from_its_host() {
+        use std::sync::Arc;
+        use turbodot::{FixedDeviceFacts, LocalDate, Os};
+        let mut program: Program<AppState> = started(AppState::default());
+        let mut read: Option<(LocalDate, Option<String>, Os)> = None;
+        assert!(program.with_page::<HomePage>(|_, host| read = Some((host.device.local_date(), host.device.system_language(), host.device.os()))));
+        assert_eq!(read, Some((LocalDate { year: 1970, month: 1, day: 1 }, None, Os::current())), "no loop: the same every run");
+
+        program.set_device(Arc::new(FixedDeviceFacts { local_date: LocalDate { year: 2031, month: 1, day: 2 }, system_language: Some("de".to_string()), os: Os::Android, ..FixedDeviceFacts::default() }));
+        assert!(program.with_page::<HomePage>(|_, host| read = Some((host.device.local_date(), host.device.system_language(), host.device.os()))));
+        assert_eq!(read, Some((LocalDate { year: 2031, month: 1, day: 2 }, Some("de".to_string()), Os::Android)));
+    }
+
+    /// Cached page whose `stays_cached` says false is freed once it has
+    /// left; other cached pages stay, and so does that page while its
+    /// `stays_cached` says true.
+    #[test]
+    fn a_cached_page_that_does_not_stay_cached_is_freed_once_it_has_left() {
+        /// `edit_page.gogo` as a cached page too big for a phone short
+        /// of memory.
+        struct BigEdit;
+        impl CachedPage<AppState> for BigEdit {
+            const PAGE: &'static BuiltPage = &edit_page::PAGE;
+            type Handler = edit_page::Handler;
+            fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<edit_page::Handler>) {}
+            fn reopened(&mut self, _fresh: BigEdit) {}
+            fn stays_cached(&self, app: &AppState) -> bool {
+                !app.is_memory_short
+            }
+            fn left(&mut self, host: &mut Host<AppState>) {
+                host.app.page_log.push("big edit left");
+            }
+        }
+        let mut program: Program<AppState> = started(AppState::default());
+        assert_eq!(program.cached_page_count(), 1, "the settings page, made ahead");
+        program.go(BigEdit);
+        let_the_slides_end(&mut program);
+        assert!(program.back());
+        let_the_slides_end(&mut program);
+        assert_eq!(program.cached_page_count(), 2, "memory is not short: the big page is cached");
+
+        program.app_mut().is_memory_short = true;
+        program.app_mut().page_log.clear();
+        program.go(BigEdit);
+        let_the_slides_end(&mut program);
+        assert_eq!(program.cached_page_count(), 1, "the cached big page is the one on screen");
+        let live_with_big_page: usize = program.live_page_count();
+        assert!(program.back());
+        let_the_slides_end(&mut program);
+        assert_eq!(program.app().page_log.first(), Some(&"big edit left"), "`left` ran before the page was freed");
+        assert_eq!(program.live_page_count(), live_with_big_page - 1, "freed, not cached");
+        assert_eq!(program.cached_page_count(), 1, "the settings page stays cached");
+    }
+
     /// Cached page opened again while still sliding out is the same page:
     /// slide stops, page is neither cached nor made a second time.
     #[test]

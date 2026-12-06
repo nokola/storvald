@@ -1838,6 +1838,45 @@ where the user left it, with the photo they were picking.
 
 ---
 
+## How does a page read today's date, or the device's language?
+
+From its host, where it uses the fact:
+
+```rust partial
+fn show(&mut self, host: &mut Host<AppState>) {
+    let today: LocalDate = host.device.local_date();
+    let name: String = format!("note-{}-{:02}-{:02}", today.year, today.month, today.day);
+    host.ui.set_text(EDIT.name, &name);
+}
+```
+
+(Nothing checks this example as written: the notes example's test
+`a_page_reads_the_devices_facts_from_its_host` runs the same calls.)
+
+`host.device` answers five facts: today's date (`local_date`), the
+device's language (`system_language`), its memory (`system_memory_mb`),
+its OS (`os`) and whether its screen takes fingers (`is_touch_device`).
+Each call asks the device, so a page keeps no copy: a program left open
+past midnight names tomorrow's note with tomorrow's date.
+
+A test fixes the facts, so a name made from the date is the same every
+run:
+
+```rust partial
+program.set_device(Arc::new(FixedDeviceFacts {
+    local_date: LocalDate { year: 2031, month: 1, day: 2 },
+    ..FixedDeviceFacts::default()
+}));
+```
+
+A program no test handed a device reads 1970-01-01, English and no
+fingers. In a window (`start`, `App`), pages read the real device.
+
+What a page asks the device to do (a photo, a save, a link) is
+`host.platform`, in the recipe above.
+
+---
+
 ## How do I make a column fill a phone but stop at a maximum on wide screens?
 
 The web's centered-column shape (`width:100%; max-width:N; margin:auto`),

@@ -7,6 +7,7 @@ use gogo_text::TextEngine;
 use gogo_ui::{ChildPageName, CommandSurface, Event, EventKind, HandlerName, NodeId, Signals, StaticPage, StrId, SurfaceCommands, WidgetSet};
 
 use crate::pages::{PageId, PageUi};
+use crate::device_facts::DeviceFacts;
 use crate::platform::{PickedImage, Platform, SaveFailure, SavedImage};
 #[cfg(feature = "gpu")]
 use crate::pages::{OtherPages, TexturePlacement, UiAssets};
@@ -72,6 +73,10 @@ pub struct Host<'a, A = ()> {
     /// answer), to save a picture (`Page::image_saved`), to share one, to
     /// open a link, and so on.
     pub platform: Platform<'a>,
+    /// Facts of the device: today's date, its language, its memory, its
+    /// OS, whether its screen takes fingers. Read where used; each call
+    /// asks the device.
+    pub device: &'a dyn DeviceFacts,
     /// Every other live page, for a call into one (`with_page`,
     /// `with_child_page`) and for a signal to the page that hears it
     /// (`emit`).
@@ -276,6 +281,7 @@ impl<A: 'static> Host<'_, A> {
                     nav: &mut *self.nav,
                     fonts: Fonts { text: self.fonts.text },
                     platform: Platform { asks: &mut *self.platform.asks, caller: id },
+                    device: self.device,
                     others: OtherLivePages {
                         objects: &mut *self.others.objects,
                         before: &mut *self.others.before,
@@ -756,8 +762,8 @@ pub trait Page<A = ()>: Sized + 'static {
 /// Needed for page costly to make: nodes stay built, scroll place stays.
 /// Written in place of [`Page`]: same functions plus `reopened`.
 ///
-/// Cached while `Nav::set_page_cache_enabled` says so (default: on), until
-/// `Program::free_cached_pages`.
+/// Cached while `Nav::set_page_cache_enabled` says so (default: on) and
+/// page's own `stays_cached` does, until `Program::free_cached_pages`.
 pub trait CachedPage<A = ()>: Sized + 'static {
     /// As `Page::PAGE`.
     const PAGE: &'static BuiltPage;
@@ -804,6 +810,21 @@ pub trait CachedPage<A = ()>: Sized + 'static {
     /// page shows what its last open got. Page opened with nothing writes
     /// empty body.
     fn reopened(&mut self, fresh: Self);
+
+    /// False frees page once it has left, in place of caching it. Next
+    /// open makes it again.
+    ///
+    /// Needed for page too big to keep on every device: it reads
+    /// device's memory in `app` and is freed after each leave on a small
+    /// phone, cached on a big one, while small pages stay cached
+    /// everywhere. `Nav::set_page_cache_enabled` switches every page.
+    ///
+    /// Engine asks once, right after `left`. Page opened again before
+    /// its `on:hide` ended never left: not asked.
+    fn stays_cached(&self, app: &A) -> bool {
+        let _ = app;
+        true
+    }
 
     /// As `Page::loaded`.
     fn loaded(&mut self, host: &mut Host<'_, A>) {
@@ -898,6 +919,8 @@ pub(crate) trait PageObject<A> {
     fn page_type_name(&self) -> &'static str;
     /// True when page cached on back (`CachedPage`).
     fn is_cached_page(&self) -> bool;
+    /// `CachedPage::stays_cached`. False for page that is never cached.
+    fn stays_cached(&self, app: &A) -> bool;
     /// How much of the screen page covers, with page's picture `ui`: a
     /// page whose kind follows its picture reads it there
     /// (`FileOnlyPage`).
@@ -1079,6 +1102,9 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
     fn is_cached_page(&self) -> bool {
         false
     }
+    fn stays_cached(&self, _app: &A) -> bool {
+        false
+    }
     fn kind(&self, _ui: &PageUi) -> PageKind {
         P::KIND
     }
@@ -1183,6 +1209,9 @@ impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
     }
     fn is_cached_page(&self) -> bool {
         true
+    }
+    fn stays_cached(&self, app: &A) -> bool {
+        self.0.stays_cached(app)
     }
     fn kind(&self, _ui: &PageUi) -> PageKind {
         P::KIND
@@ -1410,6 +1439,9 @@ impl<A: 'static> PageObject<A> for FileOnlyPage {
         std::any::type_name::<FileOnlyPage>()
     }
     fn is_cached_page(&self) -> bool {
+        false
+    }
+    fn stays_cached(&self, _app: &A) -> bool {
         false
     }
     fn kind(&self, ui: &PageUi) -> PageKind {

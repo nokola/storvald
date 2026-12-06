@@ -20,15 +20,7 @@ use crate::SharedImage;
 use crate::orientation::SetOrientation;
 
 use crate::android::{DecodedImage, PlatformEvent, PlatformTouch, SaveResult};
-
-/// A day of the calendar (`Device::local_date`): `month` 1 to 12, `day` 1
-/// to 31.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LocalDate {
-    pub year: i16,
-    pub month: i8,
-    pub day: i8,
-}
+pub use crate::device_facts::{DeviceFacts, LocalDate, Os};
 
 /// The file a device keeps an answer in until the app takes it
 /// (`Device::pending_completion`): Android's Java keeps the same name.
@@ -44,7 +36,9 @@ const ACTION_UP: i32 = 1;
 const ACTION_MOVE: i32 = 2;
 const ACTION_CANCEL: i32 = 3;
 
-pub trait Device: Send + Sync {
+/// Device the loop runs on: facts a page reads too (`DeviceFacts`,
+/// `host.device`) and the OS's calls, which only the loop makes.
+pub trait Device: DeviceFacts {
     /// "android" / "windows": for log lines.
     fn name(&self) -> &'static str;
 
@@ -71,12 +65,6 @@ pub trait Device: Send + Sync {
     /// up), or the OS has no such notion (the PC).
     fn set_orientation(&self) -> Option<SetOrientation> {
         None
-    }
-
-    /// Whether the screen takes fingers: finger input, dp-based epx, the
-    /// orientation read each frame.
-    fn is_touch_device(&self) -> bool {
-        false
     }
 
     // ---- The OS's events ----------------------------------------------------
@@ -184,31 +172,7 @@ pub trait Device: Send + Sync {
         None
     }
 
-    // ---- Facts and helpers ---------------------------------------------------
-
-    /// Today's date where the device is (its time zone).
-    ///
-    /// Needed on the device so a check can fix the day: a name made from
-    /// the date (a save's suggested name) is then the same every run.
-    fn local_date(&self) -> LocalDate {
-        let now: jiff::ZonedDateTime = jiff::ZonedDateTime::now();
-        LocalDate { year: now.year(), month: now.month(), day: now.day() }
-    }
-
-    /// The device's memory in MB.
-    ///
-    /// Returns `None` when the OS does not say.
-    fn system_memory_mb(&self) -> Option<u32> {
-        None
-    }
-
-    /// The device's language as a lowercase id (`de`, `pt-br`).
-    ///
-    /// Returns `None` for English, and on the PC on purpose: a PC run and
-    /// its shots look the same whatever the machine's language.
-    fn system_language(&self) -> Option<String> {
-        None
-    }
+    // ---- Helpers ---------------------------------------------------------------
 
     /// Reads the picture at `path`, its long side at most
     /// `dimension_limit` (0: any), with no full-size copy in memory
@@ -320,6 +284,13 @@ pub trait Device: Send + Sync {
     /// Test instrument: a synthetic DOWN and CANCEL touch after `delay_ms`,
     /// through the OS, alive while the loop is parked.
     fn debug_wake_after_ms(&self, _delay_ms: i32) {}
+}
+
+/// Today's date by the OS's clock and time zone: `DeviceFacts::local_date`
+/// of a device that runs on a real OS.
+pub fn local_date_now() -> LocalDate {
+    let now: jiff::ZonedDateTime = jiff::ZonedDateTime::now();
+    LocalDate { year: now.year(), month: now.month(), day: now.day() }
 }
 
 /// The PC's stand-in: the clipboard through the OS, links through the OS,
@@ -471,6 +442,16 @@ fn proc_mem_total_mb() -> Option<u32> {
     u32::try_from(kb / 1024).ok()
 }
 
+impl DeviceFacts for DesktopDevice {
+    fn local_date(&self) -> LocalDate {
+        local_date_now()
+    }
+
+    fn system_memory_mb(&self) -> Option<u32> {
+        physical_memory_mb()
+    }
+}
+
 impl Device for DesktopDevice {
     fn name(&self) -> &'static str {
         "windows"
@@ -543,10 +524,6 @@ impl Device for DesktopDevice {
         self.is_recreated
     }
 
-    fn system_memory_mb(&self) -> Option<u32> {
-        physical_memory_mb()
-    }
-
     fn take_touch_samples(&self, into: &mut Vec<PlatformTouch>) {
         into.append(&mut self.touch_samples.lock().unwrap());
     }
@@ -590,6 +567,25 @@ impl Device for DesktopDevice {
 }
 
 #[cfg(target_os = "android")]
+impl DeviceFacts for crate::android::Android {
+    fn local_date(&self) -> LocalDate {
+        local_date_now()
+    }
+
+    fn system_memory_mb(&self) -> Option<u32> {
+        proc_mem_total_mb()
+    }
+
+    fn system_language(&self) -> Option<String> {
+        crate::android::Android::lang(self)
+    }
+
+    fn is_touch_device(&self) -> bool {
+        true
+    }
+}
+
+#[cfg(target_os = "android")]
 impl Device for crate::android::Android {
     fn name(&self) -> &'static str {
         "android"
@@ -616,10 +612,6 @@ impl Device for crate::android::Android {
             9 => SetOrientation::ReversePortrait,
             _ => SetOrientation::Sensor,
         })
-    }
-
-    fn is_touch_device(&self) -> bool {
-        true
     }
 
     fn drain_events(&self) -> Vec<PlatformEvent> {
@@ -698,14 +690,6 @@ impl Device for crate::android::Android {
 
     fn shared_image(&self) -> Option<SharedImage> {
         crate::android::Android::shared_image_if_any(self)
-    }
-
-    fn system_memory_mb(&self) -> Option<u32> {
-        proc_mem_total_mb()
-    }
-
-    fn system_language(&self) -> Option<String> {
-        crate::android::Android::lang(self)
     }
 
     fn decode_image_downscaled(&self, path: &str, dimension_limit: u32) -> Option<DecodedImage> {

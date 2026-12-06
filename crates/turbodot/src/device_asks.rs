@@ -211,6 +211,12 @@ mod tests {
         }
     }
 
+    impl crate::DeviceFacts for NotingDevice {
+        fn local_date(&self) -> crate::LocalDate {
+            crate::LocalDate { year: 2026, month: 12, day: 6 }
+        }
+    }
+
     impl Device for NotingDevice {
         fn name(&self) -> &'static str {
             "noting"

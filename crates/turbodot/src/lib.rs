@@ -140,6 +140,8 @@ pub mod build_threads;
 pub mod device;
 #[cfg(feature = "window")]
 mod device_asks;
+#[cfg(feature = "ui")]
+mod device_facts;
 #[cfg(feature = "window")]
 pub mod four_finger;
 #[cfg(feature = "gpu")]
@@ -209,6 +211,8 @@ pub use billing::PurchaseEvent;
 #[cfg(feature = "gpu")]
 pub use gpu::{Buf_Straight_Srgb_4xU8_RGBA, DEPTH_FORMAT, Gpu, Picture, depth_attachment, depth_buffer};
 #[cfg(feature = "ui")]
+pub use device_facts::{DeviceFacts, FixedDeviceFacts, LocalDate, Os};
+#[cfg(feature = "ui")]
 pub use page::{AsCachedPage, AsFileOnlyPage, AsPage, Back, BuiltPage, CachedPage, FileOnlyPage, Fonts, Host, IntoPage, Nav, OffScreenPage, Page, PageBox, PageEvent, PageGpu, PageKind};
 #[cfg(feature = "ui")]
 pub use pages::TexturePlacement;
@@ -231,7 +235,7 @@ pub use start_options::StartOptions;
 #[cfg(feature = "ui")]
 pub mod prelude {
     pub use crate::pages::{PageUi, TexturePlacement};
-    pub use crate::{Back, BuiltPage, CachedPage, Fonts, Host, OffScreenPage, Page, PageEvent, PageGpu, PageKind, PickedImage, Restorable, SaveFailure, SavePlace, SavedImage};
+    pub use crate::{Back, BuiltPage, CachedPage, DeviceFacts, Fonts, Host, LocalDate, OffScreenPage, Os, Page, PageEvent, PageGpu, PageKind, PickedImage, Restorable, SaveFailure, SavePlace, SavedImage};
     pub use gogo_ui::runtime::{Item, ItemKey, ItemValue};
     pub use gogo_ui::{Buttons, CommandSurface, EventKind, GpuSurface, HoverPhase, Mods, NodeId, Phase, PictureSurface, PointerSample, PxPoint, SurfaceCommands, Tool};
     pub use gogo_ui::{Widget, WidgetCx, WidgetEvent, WidgetSet, WidgetShape};
