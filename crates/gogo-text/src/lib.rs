@@ -48,8 +48,8 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use gogo_ui::layout::TextMeasure;
 use gogo_ui::ImageKey;
 
-mod on_parley;
-use on_parley::Face;
+mod parley_parts;
+use parley_parts::Face;
 
 /// The gap between two lines of a label, in epx: none above the first
 /// line, none below the last.
@@ -778,12 +778,12 @@ pub struct TextWork {
 
 pub struct TextEngine {
     /// The fonts, the line layout and the letter drawing on `parley`.
-    parley: on_parley::ParleyParts,
+    parley: parley_parts::ParleyParts,
     /// (glyph, faux bold) → its coverage-atlas slot; a bold glyph is its
     /// own raster.
-    slots: HashMap<(on_parley::GlyphKey, bool), Option<Slot>>,
+    slots: HashMap<(parley_parts::GlyphKey, bool), Option<Slot>>,
     /// A swash-painted color glyph → its color-atlas slot.
-    color_slots: HashMap<on_parley::GlyphKey, Option<Slot>>,
+    color_slots: HashMap<parley_parts::GlyphKey, Option<Slot>>,
     /// path key (as written in the .gogo) → face.
     faces: HashMap<String, Face>,
     default_face: Option<Face>,
