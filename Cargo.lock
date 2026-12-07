@@ -2578,6 +2578,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "turbodot-example-tour"
+version = "0.6.0"
+dependencies = [
+ "serde",
+ "turbodot",
+]
+
+[[package]]
 name = "turbodot-example-widgets"
 version = "0.6.0"
 dependencies = [

@@ -1,0 +1,9 @@
+// A note as a card. The page's code draws the card into a texture, at
+// three texels an epx, to save or to share it.
+uses "look.gogo"
+
+View cardPage background=$back {
+    Panel card background=$plate, padding=12, width=200, height=120, halign=center, valign=center {
+        Label cardText text="Buy milk"/_, font_color=$ink
+    }
+}

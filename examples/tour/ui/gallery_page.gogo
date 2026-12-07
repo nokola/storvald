@@ -1,0 +1,7 @@
+// Shows pictures its code draws from a page kept off screen
+// (`art_page.gogo`).
+uses "look.gogo"
+
+View galleryPage background=$back {
+    Label galleryTitle text="Gallery"/gallery, font_size=24, font_color=$ink, halign=center, valign=top
+}

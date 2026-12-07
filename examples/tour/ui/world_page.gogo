@@ -1,0 +1,13 @@
+// A 3D world under a page's nodes. `depth=true` gives the code's GPU
+// calls a depth buffer. The world takes the mouse: a drag turns the
+// camera, and "Look around" captures the mouse, so every move turns it.
+uses "look.gogo"
+
+View worldPage background=$back {
+    Layers width=fill, height=fill {
+        Surface world draw=gpu, depth=true, width=fill, height=fill,
+            interactive=true, on:pointer=turn, on:hover=turn
+        Label score text="0"/_, font_size=24, font_color=$ink, halign=right, valign=top
+        Button look .Plain text="Look around"/lookAround, halign=center, valign=bottom
+    }
+}

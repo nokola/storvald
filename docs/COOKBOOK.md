@@ -2,7 +2,10 @@
 
 Short answers to common questions. Each recipe is complete: copy it and rename
 things. Every gogo example here is compiled by the tests, and every Rust
-example is cut from a program the tests run (`docs/examples/host_tour.rs`).
+example is cut from a program the tests run: `examples/tour` for a
+TurboDot program (its pages are in `examples/tour/ui`, its code and a
+test for each recipe in `examples/tour/src/lib.rs`), and
+`docs/examples/host_tour.rs` for gogo with a host of your own.
 
 ---
 
@@ -1456,10 +1459,9 @@ View page {
 ```
 
 The handler carries the arrangement the flip landed in, as the widget's
-own enum (nothing checks this example: the names are the ones a build
-writes):
+own enum:
 
-```rust partial
+```rust
 fn handle(&mut self, cx: &mut WidgetCx<'_, DrawerSignal>, event: WidgetEvent<DrawerHandler>) {
     match event.handler {
         DrawerHandler::FlipTapped => {
@@ -1730,7 +1732,7 @@ Android expects the program to come back as the user left it. In
 TurboDot a page that should come back writes `Restorable`: what it
 keeps, and how it is made again from that.
 
-```rust partial
+```rust
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
@@ -1753,9 +1755,6 @@ impl Restorable<AppState> for EditPage {
 }
 ```
 
-(Nothing checks this example as written: it is cut down from the notes
-example's edit page, whose tests run it.)
-
 `save` gets the page's nodes, for what the user typed or moved there.
 `restore` makes the struct, as `new` does; the page's `loaded` and
 `show` follow as at an open, and write the kept text back into its
@@ -1765,7 +1764,7 @@ page with nothing to keep says `type Saved = ();`.
 
 The program lists those pages once, at its start:
 
-```rust partial
+```rust
 program.restorable::<EditPage, _>();
 ```
 
@@ -1812,7 +1811,7 @@ That work belongs to the program's state: the struct every page reaches
 as `host.app`. In TurboDot the state hears what happens to the whole
 program itself. It writes `App`:
 
-```rust partial
+```rust
 impl turbodot::App for AppState {
     // The program goes to the background. The phone may end it after
     // this call, with no other.
@@ -1825,11 +1824,14 @@ impl turbodot::App for AppState {
         let is_saving: bool = host.app.step_autosave(host.now_secs());
         is_saving // true: frames keep coming with nobody touching the screen
     }
+
+    // At a frame's end, after every page's `frame`: work a page started
+    // for the state in that frame keeps frames coming too.
+    fn needs_frames(host: &AppHost<'_, AppState>) -> bool {
+        host.app.is_exporting
+    }
 }
 ```
-
-(Nothing checks this example as written: the notes example's tests
-whose names start with `the_programs_state_` run the same calls.)
 
 A state with no such work says so in one line:
 `impl turbodot::App for AppState {}`.
@@ -1868,15 +1870,14 @@ The calls, each with a default that does nothing:
 Every live page hears the six in the middle too (`screen_changed`,
 `paused`, `resumed`, `quitting`, `focus_lost`, `memory_low`), right
 after the state, also a cached page that is not drawn. Each page does
-its own part there, so the state never names a page for it:
+its own part there, so the state never names a page for it. A collage
+page, in its `impl Page`:
 
-```rust partial
-impl Page<AppState> for CollagePage {
-    // No lift comes for a finger that is down when the program is sent
-    // away: one still counted turns the next finger's drag into a pinch.
-    fn paused(&mut self, _host: &mut Host<AppState>) {
-        self.fingers.clear();
-    }
+```rust
+// No lift comes for a finger that is down when the program is sent
+// away: one still counted turns the next finger's drag into a pinch.
+fn paused(&mut self, _host: &mut Host<AppState>) {
+    self.fingers.clear();
 }
 ```
 
@@ -1918,21 +1919,20 @@ What you learned:
 
 The page asks, and the same page hears the answer:
 
-```rust partial
+```rust
 fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
     match event.handler {
         Handler::AddPhoto => host.platform.select_image(), // or capture_camera()
+        Handler::NoteText => {} // typing: the field keeps the text
     }
 }
 
 fn image_picked(&mut self, host: &mut Host<AppState>, image: Option<PickedImage>) {
     let Some(image) = image else { return }; // the user picked none
+    host.ui.set_text(NAMES.photo_path, &image.path.display().to_string());
     self.photo = Some(image.path);
 }
 ```
-
-(Nothing checks this example as written: it is the notes example's edit
-page, whose tests run it.)
 
 `PickedImage` is the program's own copy of the photo (`path`) and how
 far it is turned in its file (`rotation_degrees`).
@@ -1947,7 +1947,7 @@ back, list the asking page too.
 The host carries the ask out and hands the answer back. A test does the
 same with no phone:
 
-```rust partial
+```rust
 program.tap(EDIT.add_photo, 2.0);
 assert_eq!(program.take_platform_ask(), Some(PlatformAsk::SelectImage));
 program.image_picked(Some(PickedImage { path: "pick.jpg".into(), rotation_degrees: 0 }));
@@ -1962,16 +1962,13 @@ where the user left it, with the photo they were picking.
 
 From its host, where it uses the fact:
 
-```rust partial
+```rust
 fn show(&mut self, host: &mut Host<AppState>) {
     let today: LocalDate = host.device.local_date();
     let name: String = format!("note-{}-{:02}-{:02}", today.year, today.month, today.day);
-    host.ui.set_text(EDIT.name, &name);
+    host.ui.set_text(NAMES.name, &name);
 }
 ```
-
-(Nothing checks this example as written: the notes example's test
-`a_page_reads_the_devices_facts_from_its_host` runs the same calls.)
 
 `host.device` answers five facts: today's date (`local_date`), the
 device's language (`system_language`), its memory (`system_memory_mb`),
@@ -1982,7 +1979,7 @@ past midnight names tomorrow's note with tomorrow's date.
 A test fixes the facts, so a name made from the date is the same every
 run:
 
-```rust partial
+```rust
 program.set_device(Arc::new(FixedDeviceFacts {
     local_date: LocalDate { year: 2031, month: 1, day: 2 },
     ..FixedDeviceFacts::default()
@@ -2023,21 +2020,17 @@ What a page asks the device to do (a photo, a save, a link) is
 A settings page has a row per language. Its code says which one, and
 the engine does the rest:
 
-```rust partial
+```rust
 match event.handler {
     Handler::German => host.language.set(Some("de")),
     Handler::PhoneLanguage => host.language.set(None), // the device's language
 }
 ```
 
-(Nothing checks this example as written: the notes example's test
-`a_page_switches_the_programs_language_and_every_live_page_hears_it`
-runs the same calls.)
-
 For that, the app says once, at its start, where a language's texts come
 from:
 
-```rust partial
+```rust
 program.set_translations("en", |tag| match tag {
     "de" | "de-DE" | "de-AT" => Some(german_texts()),
     _ => None, // no texts for it: pages show their files' own
@@ -2063,10 +2056,10 @@ At a switch the engine does three things, in this order:
    drawn. That is where a page writes again the texts its code put
    together:
 
-```rust partial
+```rust
 fn language_changed(&mut self, host: &mut Host<AppState>) {
-    let count: String = self.count_text(host); // "2 more", in the new language
-    host.ui.set_text(HOME.count, &count);
+    let count: String = self.count_text(host); // "2 notes", in the new language
+    host.ui.set_text(NAMES.count, &count);
 }
 ```
 
@@ -2586,18 +2579,23 @@ page {
 ```
 
 The parent page's code sets the child page into the box when it wants
-it (in `loaded`, in a handler, when a timer runs out), and takes it out
-when it is done with it:
+it (in `loaded`, in a handler, when a timer runs out):
 
-```rust partial
+```rust
 host.nav.set_child_page(NAMES.welcome, WelcomePage);
-// ... later, in `handle`, at the splash's signal:
+```
+
+It takes the child page out when it is done with it. Here that is in
+`handle`, where the box's `on:start_pressed=` line sends the signal:
+
+```rust
+// The splash's signal: the home page takes it away.
 Handler::StartPressed => host.nav.remove_child_page(NAMES.welcome),
 ```
 
 The child page's code raises its signal. It names no page it sits in:
 
-```rust partial
+```rust
 Handler::Start => host.emit(Signal::StartPressed),
 ```
 
@@ -2905,7 +2903,7 @@ would sit in the old place for one frame.
 
 A page of a TurboDot program writes it in `Page::after_layout`:
 
-```rust partial
+```rust
 fn after_layout(&mut self, host: &mut Host<'_, AppState>) {
     let room: Rect = host.ui.rect(NAMES.room);
     if room != self.fitted_for {
@@ -2914,9 +2912,6 @@ fn after_layout(&mut self, host: &mut Host<'_, AppState>) {
     }
 }
 ```
-
-(TurboDot is not part of `gogo-ui`, so the tests do not compile this
-example.)
 
 - It is called after the page was laid out, and only in a frame that
   laid it out. A still page is not called.
@@ -2935,7 +2930,7 @@ quad in its world: nodes of a page, kept as a picture.
 A page of a TurboDot program draws one of its nodes, with everything
 inside it, in `Page::before_draw`:
 
-```rust partial
+```rust
 fn before_draw(&mut self, host: &mut Host<'_, AppState>, gpu: &mut PageGpu<'_>) {
     if !self.is_card_wanted {
         return;
@@ -2952,9 +2947,6 @@ fn before_draw(&mut self, host: &mut Host<'_, AppState>, gpu: &mut PageGpu<'_>) 
 }
 ```
 
-(TurboDot is not part of `gogo-ui`, so the tests do not compile this
-example.)
-
 - The walk, the text shaping and the shader are the screen's, so the
   texture holds what the user sees. `px_per_epx` is the texture's own
   scale: here three pixels per epx, whatever the screen has.
@@ -2968,18 +2960,16 @@ example.)
 Nodes that no screen shows (art for a file to save, a panel for a wall
 of a world) go into a page of their own, kept off screen:
 
-```rust partial
+```rust
 fn loaded(&mut self, host: &mut Host<'_, AppState>) {
     self.art = Some(host.nav.keep_off_screen(ArtPage, 1024.0, 960.0));
 }
 
-fn before_draw(&mut self, host: &mut Host<'_, AppState>, gpu: &mut PageGpu<'_>) {
+fn before_draw(&mut self, _host: &mut Host<'_, AppState>, gpu: &mut PageGpu<'_>) {
     let Some(tile) = self.art.and_then(|art| gpu.draw_to_texture(art, ART.frame, self.art_place)) else { return };
     self.art_tile = Some(tile);
 }
 ```
-
-(Not compiled by the tests either.)
 
 - The kept page is a page like any other: a file, a struct, `show`,
   `frame`, the program's language. It is laid out for the size named,
@@ -3018,15 +3008,22 @@ A page of a TurboDot program makes its pipeline in `Page::before_draw`,
 for the format the pass has (`host.ui.target_format()`), and its calls
 in `Page::draw_surface_gpu`:
 
-```rust partial
-fn draw_surface_gpu(&self, app: &AppState, surface: GpuSurface, pass: &mut wgpu::RenderPass<'_>, place: &SurfacePlace) {
-    pass.set_pipeline(&self.pipeline);
+```rust
+fn draw_surface_gpu(&self, _app: &AppState, _surface: GpuSurface, pass: &mut wgpu::RenderPass<'_>, place: &SurfacePlace) {
+    let Some((made_for, pipeline)) = &self.pipeline else { return };
+    if *made_for != (place.target_format, place.depth_format) {
+        return;
+    }
+    pass.set_pipeline(pipeline);
     pass.draw(0..3, 0..1);
 }
 ```
 
-(The tests of `gogo-ui` have no GPU, so they do not compile this
-example. `examples/notes/src/paper_page.rs` is the whole of it, drawn
+The page keeps the pipeline with the formats of the pass it was made
+for, and draws nothing in a pass that has others: a window and a picture
+of the program (`Gpu::draw_program`) may differ, and `before_draw` makes
+the pipeline again for the pass at hand.
+(`examples/notes/src/paper_page.rs` is a whole page of this kind, drawn
 and read back pixel by pixel in that example's tests.) A host with its
 own frame loop calls `UiRenderer::render_with` in place of `render` and
 makes the calls in the closure it hands over.
@@ -3058,7 +3055,7 @@ Now the pass has a depth buffer, and the code's pipeline tests against
 it. The depth is 1.0, the far end, when the code is called, so a
 pipeline that keeps what is `Less` is the one to make:
 
-```rust partial
+```rust
 depth_stencil: host.ui.depth_format().map(|format| wgpu::DepthStencilState {
     format,
     depth_write_enabled: Some(true),
@@ -3131,7 +3128,7 @@ View page {
   handler is the page's. To close the menu after a pick, the handler
   unchecks the Check:
 
-```rust partial
+```rust
 Handler::About => {
     host.ui.set_checked(NAMES.more, false);
     host.with_page::<ToastPage>(|toast, host| toast.say(host, "Notes, a TurboDot example"));
@@ -3174,7 +3171,7 @@ node under it:
 cursor up: multiply them by your own sensitivity. Every move the mouse
 reports is one event; none is summed.
 
-```rust partial
+```rust
 Handler::Turn => match event.kind {
     EventKind::Hover(HoverPhase::Over, sample) | EventKind::Pointer(Phase::Move, sample) => {
         host.app.yaw_rad += sample.dx * TURN_RAD_PER_COUNT;
@@ -3187,7 +3184,7 @@ Handler::Turn => match event.kind {
 Most programs do not start captured. The code writes the word when play
 starts and when it stops:
 
-```rust partial
+```rust
 host.ui.set_capture_mouse(NAMES.world, true);
 ```
 
@@ -3221,7 +3218,7 @@ from a list, is added by the page's code through `host.fonts`, under a
 key of your choice. A node shows its text in it once the node names
 that key:
 
-```rust partial
+```rust
 Handler::PickFont => {
     host.fonts.add_face("picked://daniel", DANIEL_TTF.to_vec());
     let key: StrId = host.ui.page.intern("picked://daniel");

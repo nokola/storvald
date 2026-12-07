@@ -1,0 +1,11 @@
+// A new note: what the user types, a photo, and the name its file gets.
+uses "look.gogo"
+
+View editPage background=$back, padding=16 {
+    Column spacing=10, width=fill {
+        Label name text="", font_color=$ink
+        Input noteText .Plain placeholder_text="What to remember"/notePlaceholder, width=fill
+        Button addPhoto .Plain text="Add a photo"/addPhoto
+        Label photoPath text="", font_color=$ink
+    }
+}

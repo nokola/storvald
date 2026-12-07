@@ -1,0 +1,10 @@
+// The splash of a first run: a child page of the home page, which hears
+// its `start_pressed` and takes it away.
+uses "look.gogo"
+
+page {
+    signal start_pressed
+    View welcomePage background=$back {
+        Button start .Plain text="Start"/start, halign=center, valign=center
+    }
+}

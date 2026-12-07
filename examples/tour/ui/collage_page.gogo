@@ -1,0 +1,6 @@
+// A board the user moves photos on, with one finger or two.
+uses "look.gogo"
+
+View collagePage background=$back {
+    Panel board width=fill, height=fill, interactive=true, on:pointer=drag
+}

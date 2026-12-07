@@ -1,0 +1,28 @@
+// The tour's first page: the notes' count, the buttons that open the
+// other pages, a menu, and a place for the splash.
+uses "look.gogo"
+
+View homePage background=$back {
+    Column spacing=8, padding=16 {
+        Label caption text="Notes"/notesTitle, font_size=24, font_color=$ink, halign=left
+        Label count text="", font_color=$ink
+        Row spacing=8 {
+            Button addNote .Plain text="Add note"/addNote
+            Button openSettings .Plain text="Settings"/settings
+            Button pickFont .Plain text="Font"/font
+            // A menu: the Popup shows while its Check is checked.
+            Check more .Plain {
+                Label text="More"/more, font_color=$ink
+                Popup menu side=top, align=end, visibility=gone {
+                    Column background=$plate, padding=6, spacing=4 {
+                        Button about .Plain text="About"/about
+                    }
+                }
+                when selected menu.visibility = visible
+            }
+        }
+    }
+    // Empty: the page's code sets the splash in it on a first run.
+    ChildPage welcome page="welcome_page.gogo", width=fill, height=fill,
+        on:start_pressed=StartPressed
+}

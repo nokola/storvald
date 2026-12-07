@@ -1,0 +1,10 @@
+// A model the page's code draws with GPU calls of its own, in the pass
+// that draws the pages, with a bar of plain nodes over it.
+uses "look.gogo"
+
+View shopPage background=$back {
+    Layers width=fill, height=fill {
+        Surface model draw=gpu, width=fill, height=300, valign=top
+        Panel buyBar background=$plate, valign=bottom, width=fill, height=56
+    }
+}

@@ -1,0 +1,8 @@
+// Layer above every page: one line of text a page tells it to show.
+uses "look.gogo"
+
+View toastPage {
+    Panel plate background=$plate, padding=10, halign=center, valign=bottom, margin_bottom=60, visibility=gone {
+        Label message text="", font_color=$ink
+    }
+}

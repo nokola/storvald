@@ -1,0 +1,9 @@
+// A picture made of nodes that no screen shows: the gallery page keeps
+// this page off screen and draws its frame into a texture.
+uses "look.gogo"
+
+View artPage {
+    Panel frame background=$plate, padding=40, width=fill, height=fill {
+        Label artTitle text="Notes"/notesTitle, font_size=96, font_color=$ink, halign=center, valign=center
+    }
+}

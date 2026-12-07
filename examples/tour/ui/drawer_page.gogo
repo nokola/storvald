@@ -1,0 +1,7 @@
+// A page with one Drawer: it hears the drawer close.
+uses "look.gogo"
+uses "drawer.gogo"
+
+View drawerPage background=$back {
+    Drawer drawer on:closed=DrawerClosed
+}

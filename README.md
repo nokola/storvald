@@ -139,7 +139,8 @@ Source, [examples/window/src/main.rs](examples/window/src/main.rs), contains the
 | `docs/cards/` | one short card per control, and for most keywords and properties |
 | `docs/gogo-errors.md` | one teaching entry per diagnostic code, with a checked wrong-and-fixed example for the common ones |
 | `docs/gogo-design.md` | how the crate works inside |
-| `docs/examples/` | the sample project the docs speak about: a shared theme, a guided tour in one file, and `host_tour.rs`, the host program the docs' Rust examples are cut from |
+| `docs/examples/` | the sample project the docs speak about: a shared theme, a guided tour in one file, and `host_tour.rs`, the host program the docs' Rust examples of gogo are cut from |
+| `examples/tour` | the TurboDot program the docs' Rust examples of TurboDot are cut from, with a test for each recipe |
 | `docs/design/` | notes from when the language was designed; history, not reference |
 | `vscode/` | the VS Code extension: syntax colors, comment toggling, brackets |
 | `scripts/test-packages.sh` | packs each crate the way crates.io gets it and runs its tests from the package |
@@ -160,9 +161,10 @@ language marks an example that is held to a different account:
   warning.
 
 The Rust examples are checked too. A block tagged `rust` is cut, line for
-line, from `docs/examples/host_tour.rs`, a small host program the tests
-compile and run. `rust partial` marks the few that nothing checks; each
-says so beside it.
+line, from one of two programs the tests compile and run:
+`docs/examples/host_tour.rs`, a small host program, for gogo with a host
+of your own, and `examples/tour`, for a TurboDot program. `rust partial`
+marks the few that nothing checks; each says so beside it.
 
 ## Status
 

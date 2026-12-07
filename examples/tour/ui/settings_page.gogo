@@ -1,0 +1,10 @@
+// A row per language the tour has texts for, and one for the device's.
+uses "look.gogo"
+
+View settingsPage background=$back, padding=16 {
+    Column spacing=10 {
+        Label title text="Language"/language, font_size=24, font_color=$ink
+        Button german .Plain text="Deutsch"/_
+        Button phoneLanguage .Plain text="The phone's language"/phoneLanguage
+    }
+}

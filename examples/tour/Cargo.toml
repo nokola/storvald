@@ -1,0 +1,20 @@
+[package]
+name = "turbodot-example-tour"
+description = "The docs' tour of TurboDot: the program the Rust examples in docs/ are cut from, with a test a recipe."
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# `gpu` and no window: the tour's pages are drawn by its tests alone.
+[dependencies]
+turbodot = { path = "../../crates/turbodot", default-features = false, features = ["gpu"] }
+# What the edit page keeps to come back after the device ended the
+# program (`turbodot::Restorable`).
+serde = { version = "1.0.229", features = ["derive"] }
+
+# The build script compiles the pages in `ui/`. With no feature on,
+# TurboDot builds gogo's language alone.
+[build-dependencies]
+turbodot = { path = "../../crates/turbodot", default-features = false }

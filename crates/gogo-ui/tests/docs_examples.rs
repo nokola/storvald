@@ -31,20 +31,32 @@
 //! `...` on a line of its own (also `...like this...`) and `{ ... }` mean
 //! "parts left out"; they are dropped before the check.
 //!
-//! A block tagged `rust` must be cut, line for line, from
-//! `docs/examples/host_tour.rs`: a small host program that this test
-//! compiles (it is a module of this file) and runs. `rust partial` marks
-//! a Rust example that cannot be held that way, because it uses code only
-//! a build generates or a crate that is not this one; nothing checks it,
-//! so the text beside it says so.
+//! A block tagged `rust` must be cut, line for line, from one of two
+//! programs:
+//!
+//! - `docs/examples/host_tour.rs`, for gogo with a host of one's own: a
+//!   small host program that this test compiles (it is a module of this
+//!   file) and runs.
+//! - `examples/tour/src/lib.rs`, for a TurboDot program: a crate of the
+//!   workspace, which `cargo test --workspace` builds and whose own tests
+//!   run each recipe. This test reads its text only: gogo-ui cannot lean
+//!   on TurboDot, which is built on it.
+//!
+//! `rust partial` marks a Rust example that cannot be held that way,
+//! because it shows code only a build generates or a part an app writes
+//! itself; nothing checks it, so the text beside it says so.
 
 use gogo_ui::{Diagnostic, Severity, compile};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// The host program the docs' Rust examples are cut from.
+/// The host program the docs' Rust examples of gogo are cut from.
 #[path = "../../../docs/examples/host_tour.rs"]
 mod host_tour;
+
+/// The two programs a `rust` example is cut from, from the repository's
+/// root: gogo with a host of one's own, and a TurboDot program.
+const RUST_TOURS: [&str; 2] = ["docs/examples/host_tour.rs", "examples/tour/src/lib.rs"];
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -297,7 +309,7 @@ fn every_docs_example_holds() {
     let mut failures: Vec<String> = Vec::new();
     let (mut whole, mut partial, mut shown_errors, mut shown_warnings) = (0u32, 0u32, 0u32, 0u32);
     let (mut rust_cut, mut rust_unchecked) = (0u32, 0u32);
-    let tour: String = fs::read_to_string(repo_root().join("docs/examples/host_tour.rs")).expect("docs/examples/host_tour.rs");
+    let tours: [String; 2] = RUST_TOURS.map(|tour| fs::read_to_string(repo_root().join(tour)).unwrap_or_else(|e| panic!("{tour}: {e}")));
     for (path, rel, bare_is_gogo) in checked_files() {
         let text: String = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         for fence in fences(&text) {
@@ -305,8 +317,8 @@ fn every_docs_example_holds() {
             let mode: &str = fence.words.get(1).map(String::as_str).unwrap_or("");
             if tag == "rust" {
                 match mode {
-                    "" if is_cut_from(&fence.body, &tour) => rust_cut += 1,
-                    "" => failures.push(format!("{rel}:{} is a `rust` example that is not a run of lines of docs/examples/host_tour.rs: cut it from there, or mark it `rust partial` and say beside it why nothing compiles it", fence.line)),
+                    "" if tours.iter().any(|tour| is_cut_from(&fence.body, tour)) => rust_cut += 1,
+                    "" => failures.push(format!("{rel}:{} is a `rust` example that is not a run of lines of {} or of {}: cut it from one of them, or mark it `rust partial` and say beside it why nothing compiles it", fence.line, RUST_TOURS[0], RUST_TOURS[1])),
                     "partial" => rust_unchecked += 1,
                     _ => failures.push(format!("{rel}:{}: `{mode}` is not a word this test knows after `rust` (`partial`)", fence.line)),
                 }
@@ -350,13 +362,13 @@ fn every_docs_example_holds() {
             }
         }
     }
-    println!("docs examples: {whole} compiled whole, {partial} checked for grammar only, {shown_errors} shown errors, {shown_warnings} shown warnings; rust: {rust_cut} cut from the tour, {rust_unchecked} unchecked");
+    println!("docs examples: {whole} compiled whole, {partial} checked for grammar only, {shown_errors} shown errors, {shown_warnings} shown warnings; rust: {rust_cut} cut from the tours, {rust_unchecked} unchecked");
     assert!(failures.is_empty(), "{} docs example(s) do not hold:\n\n{}\n", failures.len(), failures.join("\n\n"));
     assert!(whole >= 300, "only {whole} examples were compiled whole: did a docs folder move, or did the examples lose their tags?");
     assert!(partial <= whole / 5, "{partial} examples are `partial` against {whole} compiled whole: a partial example is checked for grammar only, so they should stay the few");
     assert!(shown_errors >= 20, "only {shown_errors} examples show an error on purpose: did docs/gogo-errors.md lose its `error=` tags?");
-    assert!(rust_cut >= 10, "only {rust_cut} Rust examples were held against the tour: did they lose their `rust` tag?");
-    assert!(rust_unchecked <= rust_cut, "{rust_unchecked} Rust examples are `rust partial` against {rust_cut} cut from the tour: an unchecked example goes stale without a sound, so they should stay the few");
+    assert!(rust_cut >= 50, "only {rust_cut} Rust examples were held against the tours: did they lose their `rust` tag?");
+    assert!(rust_unchecked <= rust_cut / 4, "{rust_unchecked} Rust examples are `rust partial` against {rust_cut} cut from the tours: an unchecked example goes stale without a sound, so they should stay the few");
 }
 
 /// The host program the Rust examples are cut from runs to its end: every

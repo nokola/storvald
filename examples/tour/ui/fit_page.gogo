@@ -1,0 +1,9 @@
+// A square picture as wide as the shorter side of the room it sits in:
+// the page's code sizes it once layout has placed the room.
+uses "look.gogo"
+
+View fitPage background=$back {
+    Panel room width=fill, height=fill, margin=20 {
+        Panel picture background=$plate, width=10, aspect=1, halign=center, valign=center
+    }
+}

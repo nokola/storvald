@@ -1,0 +1,1049 @@
+//! A small program on TurboDot, in pieces: the docs' tour of TurboDot.
+//!
+//! Needed because the docs teach TurboDot with Rust examples, and an
+//! example nobody compiles goes stale without a sound. Every `rust`
+//! example in `docs/` that shows a TurboDot program is cut from this
+//! file. `cargo test` builds it and runs the tests at its end, and
+//! `crates/gogo-ui/tests/docs_examples.rs` checks each example against
+//! the text here.
+//!
+//! The program keeps notes. One module a recipe, each with the page it
+//! needs (`ui/<name>.gogo`); `program` puts them together. Examples of
+//! gogo with no TurboDot are cut from `docs/examples/host_tour.rs`.
+
+turbodot::built_pages!();
+
+use turbodot::gogo::{KeyId, Locale};
+use turbodot::{AppHost, Program};
+
+use edit::EditPage;
+use home::HomePage;
+
+/// Program-wide state. Every page reaches it as `host.app`.
+#[derive(Default)]
+pub struct AppState {
+    pub notes: Vec<String>,
+    /// Lines of the drawing the user made, and how many of them the
+    /// drawing's file holds.
+    pub drawing_lines: u32,
+    lines_saved: u32,
+    /// Program's clock at the last save, in seconds.
+    saved_at_secs: f64,
+    /// How often the drawing was written to its file. A test reads it.
+    pub saves: u32,
+    /// True while an export a page started runs.
+    pub is_exporting: bool,
+    /// Where the world page's camera looks: turned left to right, and
+    /// down to up, in radians.
+    pub yaw_rad: f32,
+    pub pitch_rad: f32,
+}
+
+/// Shortest time between two saves of a drawing that keeps changing.
+pub const AUTOSAVE_EVERY_SECS: f64 = 5.0;
+
+impl AppState {
+    /// Writes the drawing to its file. (The tour counts the write.)
+    fn save_drawing(&mut self) {
+        self.lines_saved = self.drawing_lines;
+        self.saves += 1;
+    }
+
+    /// Saves a drawing that changed, `AUTOSAVE_EVERY_SECS` after the
+    /// save before at the earliest.
+    ///
+    /// Returns true while a save is owed.
+    fn step_autosave(&mut self, now_secs: f64) -> bool {
+        if self.lines_saved == self.drawing_lines {
+            return false;
+        }
+        if now_secs - self.saved_at_secs < AUTOSAVE_EVERY_SECS {
+            return true;
+        }
+        self.saved_at_secs = now_secs;
+        self.save_drawing();
+        false
+    }
+}
+
+/// Recipe "Where does work go that is the whole program's, and no
+/// page's?".
+impl turbodot::App for AppState {
+    // The program goes to the background. The phone may end it after
+    // this call, with no other.
+    fn paused(host: &mut AppHost<'_, AppState>) {
+        host.app.save_drawing();
+    }
+
+    // Once a frame, before every page's `frame`.
+    fn frame(host: &mut AppHost<'_, AppState>, _dt_sec: f32) -> bool {
+        let is_saving: bool = host.app.step_autosave(host.now_secs());
+        is_saving // true: frames keep coming with nobody touching the screen
+    }
+
+    // At a frame's end, after every page's `frame`: work a page started
+    // for the state in that frame keeps frames coming too.
+    fn needs_frames(host: &AppHost<'_, AppState>) -> bool {
+        host.app.is_exporting
+    }
+}
+
+/// The tour's German texts: a key the list leaves out shows its English.
+fn german_texts() -> Locale {
+    let pairs: [(KeyId, &str); 3] = [(ui::Key::NotesTitle.id(), "Notizen"), (ui::Key::Settings.id(), "Einstellungen"), (ui::Key::Language.id(), "Sprache")];
+    Locale::build(ui::KEYS, &pairs)
+}
+
+/// The tour's program on its home page. `saved_pick`: the language the
+/// user picked in an earlier run, as the app saved it with its settings.
+///
+/// Returns why the pages could not show.
+pub fn program(saved_pick: Option<String>) -> Result<Program<AppState>, String> {
+    let mut program: Program<AppState> = Program::new(&ui::BUILT, AppState::default(), HomePage::default())?;
+    program.restorable::<EditPage, _>();
+    program.set_translations("en", |tag| match tag {
+        "de" | "de-DE" | "de-AT" => Some(german_texts()),
+        _ => None, // no texts for it: pages show their files' own
+    });
+    program.set_language(saved_pick.as_deref());
+    Ok(program)
+}
+
+/// Recipes "How do I show a page inside another page", "How does a page
+/// switch the app's language" (the page that hears it), "How do I open a
+/// menu beside a button" and "How do I show text in a font the user
+/// picks": the home page (`ui/home_page.gogo`).
+pub mod home {
+    use turbodot::gogo::{NO_KEY, PropKey, StrId, Value};
+    use turbodot::prelude::*;
+
+    use crate::AppState;
+    use crate::edit::EditPage;
+    use crate::settings::SettingsPage;
+    use crate::toast::ToastPage;
+    use crate::ui::home_page::{Handler, NAMES, PAGE};
+    use crate::welcome::WelcomePage;
+
+    /// A font the user picked: the bold face of the repository's own.
+    pub const DANIEL_TTF: &[u8] = include_bytes!("../../../assets/Fonts/Roboto Bold.ttf");
+
+    #[derive(Default)]
+    pub struct HomePage;
+
+    impl HomePage {
+        /// How many notes there are, in the language pages show.
+        fn count_text(&self, host: &Host<AppState>) -> String {
+            let notes: usize = host.app.notes.len();
+            match host.language.shown() {
+                Some("de") => format!("{notes} Notizen"),
+                _ => format!("{notes} notes"),
+            }
+        }
+    }
+
+    impl Page<AppState> for HomePage {
+        const PAGE: &'static BuiltPage = &PAGE;
+        type Handler = Handler;
+
+        /// Once, when the page is made: the splash in its place, and the
+        /// layer that says a line above every page.
+        fn loaded(&mut self, host: &mut Host<AppState>) {
+            host.nav.add_layer(ToastPage::default());
+            host.nav.set_child_page(NAMES.welcome, WelcomePage);
+        }
+
+        fn show(&mut self, host: &mut Host<AppState>) {
+            let count: String = self.count_text(host);
+            host.ui.set_text(NAMES.count, &count);
+        }
+
+        fn language_changed(&mut self, host: &mut Host<AppState>) {
+            let count: String = self.count_text(host); // "2 notes", in the new language
+            host.ui.set_text(NAMES.count, &count);
+        }
+
+        fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
+            match event.handler {
+                Handler::AddNote => host.nav.go(EditPage::new(host.app.notes.len())),
+                Handler::OpenSettings => host.nav.go(SettingsPage),
+                // The splash's signal: the home page takes it away.
+                Handler::StartPressed => host.nav.remove_child_page(NAMES.welcome),
+                // The file shows the menu while this Check is checked.
+                Handler::More => {}
+                Handler::About => {
+                    host.ui.set_checked(NAMES.more, false);
+                    host.with_page::<ToastPage>(|toast, host| toast.say(host, "Notes, a TurboDot example"));
+                }
+                Handler::PickFont => {
+                    host.fonts.add_face("picked://daniel", DANIEL_TTF.to_vec());
+                    let key: StrId = host.ui.page.intern("picked://daniel");
+                    host.ui.runtime.set_prop(NAMES.caption, PropKey::Font, Value::VText { text: key, key: NO_KEY });
+                }
+            }
+        }
+    }
+}
+
+/// The splash, a child page of the home page (`ui/welcome_page.gogo`).
+pub mod welcome {
+    use turbodot::prelude::*;
+
+    use crate::AppState;
+    use crate::ui::welcome_page::{Handler, PAGE, Signal};
+
+    pub struct WelcomePage;
+
+    impl Page<AppState> for WelcomePage {
+        const PAGE: &'static BuiltPage = &PAGE;
+        type Handler = Handler;
+
+        fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
+            match event.handler {
+                // The page this one sits in hears it, where its file
+                // wires the signal.
+                Handler::Start => host.emit(Signal::StartPressed),
+            }
+        }
+    }
+}
+
+/// A layer above every page that shows one line (`ui/toast_page.gogo`).
+pub mod toast {
+    use turbodot::prelude::*;
+
+    use crate::AppState;
+    use crate::ui::toast_page::{Handler, NAMES, PAGE};
+
+    #[derive(Default)]
+    pub struct ToastPage;
+
+    impl ToastPage {
+        /// Shows `text`. Any page: `host.with_page::<ToastPage>(..)`.
+        pub fn say(&mut self, host: &mut Host<AppState>, text: &str) {
+            host.ui.set_text(NAMES.message, text);
+            host.ui.set_visible(NAMES.plate, true);
+        }
+    }
+
+    impl Page<AppState> for ToastPage {
+        const PAGE: &'static BuiltPage = &PAGE;
+        type Handler = Handler;
+
+        fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<Handler>) {}
+    }
+}
+
+/// Recipes "How do I bring the user back to the pages they left", "How
+/// does a page get a photo from the gallery" and "How does a page read
+/// today's date": the page of a new note (`ui/edit_page.gogo`).
+pub mod edit {
+    use std::path::PathBuf;
+
+    use turbodot::prelude::*;
+
+    use crate::AppState;
+    use crate::ui::edit_page::{Handler, NAMES, PAGE};
+
+    pub struct EditPage {
+        /// Note's place in `AppState::notes` once saved.
+        index: usize,
+        /// What the user had typed, from the page's `restore` until its
+        /// `loaded` writes it into the field.
+        typed_at_restore: Option<String>,
+        /// The photo the user picked for the note, if any.
+        pub photo: Option<PathBuf>,
+    }
+
+    impl EditPage {
+        /// Page for the note that will be number `index` + 1.
+        pub fn new(index: usize) -> EditPage {
+            EditPage { index, typed_at_restore: None, photo: None }
+        }
+
+        /// The page as it was when the phone ended the program.
+        fn restored(saved: EditSaved) -> EditPage {
+            EditPage { index: saved.index, typed_at_restore: Some(saved.typed), photo: None }
+        }
+    }
+
+    impl Page<AppState> for EditPage {
+        const PAGE: &'static BuiltPage = &PAGE;
+        type Handler = Handler;
+
+        /// A page that came back shows what the user left on it.
+        fn loaded(&mut self, host: &mut Host<AppState>) {
+            if let Some(typed) = self.typed_at_restore.take() {
+                host.ui.set_text(NAMES.note_text, &typed);
+            }
+        }
+
+        fn show(&mut self, host: &mut Host<AppState>) {
+            let today: LocalDate = host.device.local_date();
+            let name: String = format!("note-{}-{:02}-{:02}", today.year, today.month, today.day);
+            host.ui.set_text(NAMES.name, &name);
+        }
+
+        fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
+            match event.handler {
+                Handler::AddPhoto => host.platform.select_image(), // or capture_camera()
+                Handler::NoteText => {} // typing: the field keeps the text
+            }
+        }
+
+        fn image_picked(&mut self, host: &mut Host<AppState>, image: Option<PickedImage>) {
+            let Some(image) = image else { return }; // the user picked none
+            host.ui.set_text(NAMES.photo_path, &image.path.display().to_string());
+            self.photo = Some(image.path);
+        }
+    }
+
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Serialize, Deserialize)]
+    pub struct EditSaved {
+        index: usize,
+        typed: String,
+    }
+
+    impl Restorable<AppState> for EditPage {
+        type Saved = EditSaved;
+
+        fn save(&self, _app: &AppState, ui: &PageUi) -> EditSaved {
+            EditSaved { index: self.index, typed: ui.text_of(NAMES.note_text).unwrap_or("").to_string() }
+        }
+
+        fn restore(saved: EditSaved, app: &mut AppState) -> Option<EditPage> {
+            // `None`: the page cannot come back, and the pages over it neither.
+            (saved.index == app.notes.len()).then(|| EditPage::restored(saved))
+        }
+    }
+}
+
+/// Recipe "How does a page switch the app's language?": a row a
+/// language (`ui/settings_page.gogo`).
+pub mod settings {
+    use turbodot::prelude::*;
+
+    use crate::AppState;
+    use crate::ui::settings_page::{Handler, PAGE};
+
+    pub struct SettingsPage;
+
+    impl Page<AppState> for SettingsPage {
+        const PAGE: &'static BuiltPage = &PAGE;
+        type Handler = Handler;
+
+        fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
+            match event.handler {
+                Handler::German => host.language.set(Some("de")),
+                Handler::PhoneLanguage => host.language.set(None), // the device's language
+            }
+        }
+    }
+}
+
+/// Recipe "Where does work go that is the whole program's" (what each
+/// page does itself at a pause): a board of photos
+/// (`ui/collage_page.gogo`).
+pub mod collage {
+    use turbodot::prelude::*;
+
+    use crate::AppState;
+    use crate::ui::collage_page::{Handler, PAGE};
+
+    #[derive(Default)]
+    pub struct CollagePage {
+        /// Fingers that are down on the board, by their number.
+        pub fingers: Vec<u64>,
+    }
+
+    impl Page<AppState> for CollagePage {
+        const PAGE: &'static BuiltPage = &PAGE;
+        type Handler = Handler;
+
+        fn handle(&mut self, _host: &mut Host<AppState>, event: PageEvent<Handler>) {
+            match (event.handler, event.kind) {
+                (Handler::Drag, EventKind::Pointer(Phase::Down, sample)) => self.fingers.push(sample.finger),
+                (Handler::Drag, EventKind::Pointer(Phase::Up | Phase::Cancel, sample)) => self.fingers.retain(|finger| *finger != sample.finger),
+                _ => {}
+            }
+        }
+
+        // No lift comes for a finger that is down when the program is sent
+        // away: one still counted turns the next finger's drag into a pinch.
+        fn paused(&mut self, _host: &mut Host<AppState>) {
+            self.fingers.clear();
+        }
+    }
+}
+
+/// Recipe "How do I place something from where layout put a node?"
+/// (`ui/fit_page.gogo`).
+pub mod fit {
+    use turbodot::gogo::{PropKey, Rect, Value};
+    use turbodot::prelude::*;
+
+    use crate::AppState;
+    use crate::ui::fit_page::{Handler, NAMES, PAGE};
+
+    #[derive(Default)]
+    pub struct FitPage {
+        /// The room the picture was last sized for.
+        fitted_for: Rect,
+    }
+
+    impl Page<AppState> for FitPage {
+        const PAGE: &'static BuiltPage = &PAGE;
+        type Handler = Handler;
+
+        fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<Handler>) {}
+
+        fn after_layout(&mut self, host: &mut Host<'_, AppState>) {
+            let room: Rect = host.ui.rect(NAMES.room);
+            if room != self.fitted_for {
+                self.fitted_for = room;
+                host.ui.runtime.set_prop(NAMES.picture, PropKey::Width, Value::VNum(room.w.min(room.h)));
+            }
+        }
+    }
+}
+
+/// Recipe "How do I draw part of a page into a texture?": a node of the
+/// page itself (`ui/card_page.gogo`).
+pub mod card {
+    use turbodot::Tex_Tile_Premul_Srgb_4xU8_RGBA;
+    use turbodot::gogo::Rect;
+    use turbodot::prelude::*;
+
+    use crate::AppState;
+    use crate::ui::card_page::{Handler, NAMES, PAGE};
+
+    pub struct CardPage {
+        /// True until the card's picture is drawn.
+        is_card_wanted: bool,
+        /// The card's picture, once drawn.
+        pub card: Option<Tex_Tile_Premul_Srgb_4xU8_RGBA>,
+    }
+
+    impl Default for CardPage {
+        fn default() -> CardPage {
+            CardPage { is_card_wanted: true, card: None }
+        }
+    }
+
+    impl Page<AppState> for CardPage {
+        const PAGE: &'static BuiltPage = &PAGE;
+        type Handler = Handler;
+
+        fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<Handler>) {}
+
+        fn before_draw(&mut self, host: &mut Host<'_, AppState>, gpu: &mut PageGpu<'_>) {
+            if !self.is_card_wanted {
+                return;
+            }
+            self.is_card_wanted = false;
+            let card: Rect = host.ui.rect(NAMES.card);
+            let place = TexturePlacement {
+                px_per_epx: 3.0,
+                origin_epx: (card.x, card.y),
+                size_px: ((card.w * 3.0).round() as u32, (card.h * 3.0).round() as u32),
+                turn: None,
+            };
+            self.card = Some(host.ui.draw_to_texture(gpu, NAMES.card, place));
+        }
+    }
+}
+
+/// Recipe "How do I draw part of a page into a texture?": a page kept
+/// off screen (`ui/gallery_page.gogo` keeps `ui/art_page.gogo`).
+pub mod gallery {
+    use turbodot::Tex_Tile_Premul_Srgb_4xU8_RGBA;
+    use turbodot::prelude::*;
+
+    use crate::AppState;
+    use crate::ui::gallery_page::{Handler, PAGE};
+
+    const ART: crate::ui::art_page::Names = crate::ui::art_page::NAMES;
+
+    /// The page kept off screen: a picture made of nodes.
+    pub struct ArtPage;
+
+    impl Page<AppState> for ArtPage {
+        const PAGE: &'static BuiltPage = &crate::ui::art_page::PAGE;
+        type Handler = crate::ui::art_page::Handler;
+
+        fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<crate::ui::art_page::Handler>) {}
+    }
+
+    pub struct GalleryPage {
+        /// The art page, kept off screen from this page's `loaded` on.
+        art: Option<OffScreenPage>,
+        /// Where the art page's frame goes on its texture: all of the
+        /// page, at one texel an epx.
+        art_place: TexturePlacement,
+        /// The art page's picture, drawn each frame this page is drawn.
+        pub art_tile: Option<Tex_Tile_Premul_Srgb_4xU8_RGBA>,
+    }
+
+    impl Default for GalleryPage {
+        fn default() -> GalleryPage {
+            GalleryPage { art: None, art_place: TexturePlacement { px_per_epx: 1.0, origin_epx: (0.0, 0.0), size_px: (1024, 960), turn: None }, art_tile: None }
+        }
+    }
+
+    impl Page<AppState> for GalleryPage {
+        const PAGE: &'static BuiltPage = &PAGE;
+        type Handler = Handler;
+
+        fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<Handler>) {}
+
+        fn loaded(&mut self, host: &mut Host<'_, AppState>) {
+            self.art = Some(host.nav.keep_off_screen(ArtPage, 1024.0, 960.0));
+        }
+
+        fn before_draw(&mut self, _host: &mut Host<'_, AppState>, gpu: &mut PageGpu<'_>) {
+            let Some(tile) = self.art.and_then(|art| gpu.draw_to_texture(art, ART.frame, self.art_place)) else { return };
+            self.art_tile = Some(tile);
+        }
+    }
+}
+
+/// One triangle over all of clip space, in one color: what the tour's
+/// pages draw with GPU calls of their own.
+const TRIANGLE_SHADER: &str = "
+@vertex
+fn vs_main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
+    let x: f32 = f32(i32(index & 1u) * 4 - 1);
+    let y: f32 = f32(i32(index >> 1u) * 4 - 1);
+    return vec4<f32>(x, y, 0.5, 1.0);
+}
+
+@fragment
+fn fs_main() -> @location(0) vec4<f32> {
+    return vec4<f32>(0.8, 0.4, 0.2, 1.0);
+}
+";
+
+/// Formats of the pass that draws the pages: its color target's, and
+/// its depth buffer's when it has one.
+type PassFormats = (turbodot::wgpu::TextureFormat, Option<turbodot::wgpu::TextureFormat>);
+
+/// Recipe "How do I draw 3D, or with a shader of my own, inside a
+/// page?" (`ui/shop_page.gogo`).
+pub mod shop {
+    use turbodot::prelude::*;
+    use turbodot::{SurfacePlace, wgpu};
+
+    use crate::ui::shop_page::{Handler, PAGE};
+    use crate::{AppState, PassFormats};
+
+    #[derive(Default)]
+    pub struct ShopPage {
+        /// The model's pipeline, with the formats of the pass it was made
+        /// for.
+        pipeline: Option<(PassFormats, wgpu::RenderPipeline)>,
+    }
+
+    impl Page<AppState> for ShopPage {
+        const PAGE: &'static BuiltPage = &PAGE;
+        type Handler = Handler;
+
+        fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<Handler>) {}
+
+        /// Each frame before the pages are drawn: makes the pipeline for
+        /// the formats the pass has. A window and a picture of the
+        /// program may have two.
+        fn before_draw(&mut self, host: &mut Host<'_, AppState>, gpu: &mut PageGpu<'_>) {
+            let Some(format) = host.ui.target_format() else { return };
+            let made_for: PassFormats = (format, host.ui.depth_format());
+            if self.pipeline.as_ref().is_some_and(|(have, _)| *have == made_for) {
+                return;
+            }
+            let module: wgpu::ShaderModule = gpu.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("model"), source: wgpu::ShaderSource::Wgsl(crate::TRIANGLE_SHADER.into()) });
+            let pipeline: wgpu::RenderPipeline = gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("model"),
+                layout: None,
+                vertex: wgpu::VertexState { module: &module, entry_point: Some("vs_main"), compilation_options: Default::default(), buffers: &[] },
+                primitive: wgpu::PrimitiveState::default(),
+                // The tour's world page says `depth=true`, so every pass of
+                // the program has a depth buffer and this pipeline names
+                // its format. The model leaves depth alone.
+                depth_stencil: host.ui.depth_format().map(|format| wgpu::DepthStencilState {
+                    format,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::Always),
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some("fs_main"), compilation_options: Default::default(), targets: &[Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })] }),
+                multiview_mask: None,
+                cache: None,
+            });
+            self.pipeline = Some((made_for, pipeline));
+        }
+
+        fn draw_surface_gpu(&self, _app: &AppState, _surface: GpuSurface, pass: &mut wgpu::RenderPass<'_>, place: &SurfacePlace) {
+            let Some((made_for, pipeline)) = &self.pipeline else { return };
+            if *made_for != (place.target_format, place.depth_format) {
+                return;
+            }
+            pass.set_pipeline(pipeline);
+            pass.draw(0..3, 0..1);
+        }
+    }
+}
+
+/// Recipes "A 3D world needs a depth buffer" and "How do I turn a camera
+/// with the mouse" (`ui/world_page.gogo`).
+pub mod world {
+    use turbodot::prelude::*;
+    use turbodot::{SurfacePlace, wgpu};
+
+    use crate::ui::world_page::{Handler, NAMES, PAGE};
+    use crate::{AppState, PassFormats};
+
+    /// How far the camera turns for a move of 1: one epx of a drag, or
+    /// one count of a captured mouse.
+    pub const TURN_RAD_PER_COUNT: f32 = 0.005;
+
+    #[derive(Default)]
+    pub struct WorldPage {
+        /// The world's pipeline, with the formats of the pass it was made
+        /// for.
+        pipeline: Option<(PassFormats, wgpu::RenderPipeline)>,
+    }
+
+    impl Page<AppState> for WorldPage {
+        const PAGE: &'static BuiltPage = &PAGE;
+        type Handler = Handler;
+
+        fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
+            match event.handler {
+                Handler::Turn => match event.kind {
+                    EventKind::Hover(HoverPhase::Over, sample) | EventKind::Pointer(Phase::Move, sample) => {
+                        host.app.yaw_rad += sample.dx * TURN_RAD_PER_COUNT;
+                        host.app.pitch_rad += sample.dy * TURN_RAD_PER_COUNT;
+                    }
+                    _ => {}
+                },
+                Handler::Look => {
+                    host.ui.set_capture_mouse(NAMES.world, true);
+                }
+            }
+        }
+
+        /// Each frame before the pages are drawn: makes the pipeline for
+        /// the formats the pass has.
+        fn before_draw(&mut self, host: &mut Host<'_, AppState>, gpu: &mut PageGpu<'_>) {
+            let Some(format) = host.ui.target_format() else { return };
+            let made_for: PassFormats = (format, host.ui.depth_format());
+            if self.pipeline.as_ref().is_some_and(|(have, _)| *have == made_for) {
+                return;
+            }
+            let module: wgpu::ShaderModule = gpu.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("world"), source: wgpu::ShaderSource::Wgsl(crate::TRIANGLE_SHADER.into()) });
+            let pipeline: wgpu::RenderPipeline = gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("world"),
+                layout: None,
+                vertex: wgpu::VertexState { module: &module, entry_point: Some("vs_main"), compilation_options: Default::default(), buffers: &[] },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: host.ui.depth_format().map(|format| wgpu::DepthStencilState {
+                    format,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some("fs_main"), compilation_options: Default::default(), targets: &[Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })] }),
+                multiview_mask: None,
+                cache: None,
+            });
+            self.pipeline = Some((made_for, pipeline));
+        }
+
+        fn draw_surface_gpu(&self, _app: &AppState, _surface: GpuSurface, pass: &mut wgpu::RenderPass<'_>, place: &SurfacePlace) {
+            let Some((made_for, pipeline)) = &self.pipeline else { return };
+            if *made_for != (place.target_format, place.depth_format) {
+                return;
+            }
+            pass.set_pipeline(pipeline);
+            pass.draw(0..3, 0..1);
+        }
+    }
+}
+
+/// Recipe "How do I do something when a flip has landed?": the code of
+/// widget `Drawer` (`ui/drawer.gogo`), and a page that places one
+/// (`ui/drawer_page.gogo`).
+pub mod drawer {
+    use turbodot::prelude::*;
+
+    use crate::AppState;
+    use crate::ui::drawer_page::{Handler, PAGE, Widgets};
+    use crate::ui::{DrawerArrangement, DrawerHandler, DrawerNames, DrawerSignal};
+
+    /// One placed Drawer.
+    pub struct Drawer {
+        names: DrawerNames,
+    }
+
+    impl Widget for Drawer {
+        fn new(names: &DrawerNames) -> Drawer {
+            Drawer { names: *names }
+        }
+
+        fn handle(&mut self, cx: &mut WidgetCx<'_, DrawerSignal>, event: WidgetEvent<DrawerHandler>) {
+            match event.handler {
+                DrawerHandler::FlipTapped => {
+                    if cx.rt.arrangement_in(&self.names) == DrawerArrangement::Base {
+                        cx.rt.set_visible(cx.page, self.names.note, true);
+                    }
+                    cx.rt.toggle_in(&self.names, DrawerArrangement::Open);
+                }
+                DrawerHandler::PoseSettled(DrawerArrangement::Base) => {
+                    cx.rt.set_visible(cx.page, self.names.note, false);
+                    cx.emit(DrawerSignal::Closed);
+                }
+                DrawerHandler::PoseSettled(DrawerArrangement::Open) => {}
+            }
+        }
+    }
+
+    pub struct DrawerPage {
+        /// The page's widgets with code, made by the build.
+        widgets: Widgets,
+        /// How often the page heard its drawer close.
+        pub closes_heard: u32,
+    }
+
+    impl Default for DrawerPage {
+        fn default() -> DrawerPage {
+            DrawerPage { widgets: Widgets::new(), closes_heard: 0 }
+        }
+    }
+
+    impl Page<AppState> for DrawerPage {
+        const PAGE: &'static BuiltPage = &PAGE;
+        type Handler = Handler;
+
+        fn widgets(&mut self) -> Option<&mut dyn WidgetSet<Handler>> {
+            Some(&mut self.widgets)
+        }
+
+        fn handle(&mut self, _host: &mut Host<AppState>, event: PageEvent<Handler>) {
+            match event.handler {
+                Handler::DrawerClosed => self.closes_heard += 1,
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use turbodot::gogo::{Mods, Rect, Touch};
+    use turbodot::prelude::*;
+    use turbodot::{FixedDeviceFacts, PlatformAsk, Program, SavedPages};
+
+    use super::*;
+    use crate::card::CardPage;
+    use crate::collage::CollagePage;
+    use crate::drawer::DrawerPage;
+    use crate::edit::EditPage;
+    use crate::fit::FitPage;
+    use crate::gallery::GalleryPage;
+    use crate::shop::ShopPage;
+    use crate::toast::ToastPage;
+    use crate::welcome::WelcomePage;
+    use crate::world::{TURN_RAD_PER_COUNT, WorldPage};
+
+    const HOME: ui::home_page::Names = ui::home_page::NAMES;
+    const WELCOME: ui::welcome_page::Names = ui::welcome_page::NAMES;
+    const TOAST: ui::toast_page::Names = ui::toast_page::NAMES;
+    const EDIT: ui::edit_page::Names = ui::edit_page::NAMES;
+    const SETTINGS: ui::settings_page::Names = ui::settings_page::NAMES;
+    const COLLAGE: ui::collage_page::Names = ui::collage_page::NAMES;
+    const FIT: ui::fit_page::Names = ui::fit_page::NAMES;
+    const WORLD: ui::world_page::Names = ui::world_page::NAMES;
+    const DRAWER: ui::drawer_page::Names = ui::drawer_page::NAMES;
+
+    /// Size the tests lay pages out for, in epx.
+    const SIZE_EPX: (f32, f32) = (480.0, 640.0);
+
+    /// One frame, `dt` seconds after the last.
+    fn frame(program: &mut Program<AppState>, dt: f32) -> bool {
+        program.frame(SIZE_EPX.0, SIZE_EPX.1, dt)
+    }
+
+    /// Frames until no page is on its way in or out.
+    fn let_the_slides_end(program: &mut Program<AppState>) {
+        for _ in 0..60 {
+            frame(program, 0.016);
+            if !program.is_page_arriving_or_leaving() {
+                return;
+            }
+        }
+        panic!("a page is still on its way after a second");
+    }
+
+    /// The tour's program after its first frame, with no language picked.
+    fn started() -> Program<AppState> {
+        let mut program: Program<AppState> = program(None).expect("the pages can be shown");
+        frame(&mut program, 0.0);
+        program
+    }
+
+    /// A tap on the splash's button, and the frame in which the home page
+    /// hears its signal.
+    fn press_start(program: &mut Program<AppState>) {
+        let start: Rect = program.child_page_ui(HOME.welcome).expect("the splash is set").rect(WELCOME.start);
+        let (x, y): (f32, f32) = (start.x + start.w / 2.0, start.y + start.h / 2.0);
+        assert!(program.touch(Phase::Down, x, y, 0.5));
+        program.touch(Phase::Up, x, y, 0.55);
+        frame(program, 0.016);
+    }
+
+    /// The home page's text of a node, whichever page is on top.
+    fn home_text(program: &mut Program<AppState>, node: NodeId) -> String {
+        let mut text: String = String::new();
+        assert!(program.with_page::<HomePage>(|_, host| text = host.ui.text_of(node).unwrap_or("").to_string()));
+        text
+    }
+
+    #[test]
+    fn the_state_saves_at_a_pause_and_asks_for_frames_while_it_has_work() {
+        let mut program: Program<AppState> = started();
+        let_the_slides_end(&mut program);
+        assert!(!frame(&mut program, 0.016), "nothing to save: no frame is asked for");
+
+        // A drawing that changed is saved once it is five seconds old.
+        program.app_mut().drawing_lines = 3;
+        assert!(frame(&mut program, 1.0), "a save is owed: frames keep coming");
+        assert_eq!(program.app().saves, 0);
+        assert!(!frame(&mut program, AUTOSAVE_EVERY_SECS as f32), "saved in this frame");
+        assert_eq!(program.app().saves, 1);
+
+        // The phone sends the program away: saved at once.
+        program.app_mut().drawing_lines = 4;
+        program.paused();
+        assert_eq!(program.app().saves, 2);
+
+        // Work a page started for the state is asked about at the frame's end.
+        program.app_mut().is_exporting = true;
+        assert!(frame(&mut program, 0.016));
+        program.app_mut().is_exporting = false;
+        assert!(!frame(&mut program, 0.016));
+    }
+
+    #[test]
+    fn each_page_does_its_own_part_at_a_pause() {
+        let mut program: Program<AppState> = started();
+        program.go(CollagePage::default());
+        let_the_slides_end(&mut program);
+        let board: Rect = program.ui().rect(COLLAGE.board);
+        program.pointer(Touch { phase: Phase::Down, x: board.x + 50.0, y: board.y + 50.0, t: 1.0, id: 1, ..Touch::PLAIN });
+        assert_eq!(program.page::<CollagePage>().expect("on screen").fingers, [1]);
+        program.paused();
+        assert!(program.page::<CollagePage>().expect("on screen").fingers.is_empty(), "no lift comes after a pause");
+    }
+
+    #[test]
+    fn the_edit_page_comes_back_with_what_the_user_typed() {
+        let mut program: Program<AppState> = started();
+        press_start(&mut program);
+        program.tap(HOME.add_note, 2.0);
+        let_the_slides_end(&mut program);
+        assert!(program.with_page::<EditPage>(|_, host| host.ui.set_text(EDIT.note_text, "Buy milk")));
+        let saved: SavedPages = program.save_pages();
+
+        // A start after the phone ended the program.
+        let mut again: Program<AppState> = super::program(None).expect("the pages can be shown");
+        assert_eq!(again.restore_pages(&saved), 1, "the edit page is listed (`restorable`)");
+        frame(&mut again, 0.0);
+        assert!(again.page::<EditPage>().is_some(), "on screen at the first frame");
+        assert_eq!(again.ui().text_of(EDIT.note_text), Some("Buy milk"));
+
+        // A note saved meanwhile: the page would be another note's, and stays away.
+        let mut changed: Program<AppState> = super::program(None).expect("the pages can be shown");
+        changed.app_mut().notes.push("Other".to_string());
+        assert_eq!(changed.restore_pages(&saved), 0);
+    }
+
+    #[test]
+    fn a_page_gets_the_photo_it_asked_the_gallery_for() {
+        let mut program: Program<AppState> = started();
+        press_start(&mut program);
+        program.tap(HOME.add_note, 1.5);
+        let_the_slides_end(&mut program);
+        program.tap(EDIT.add_photo, 2.0);
+        assert_eq!(program.take_platform_ask(), Some(PlatformAsk::SelectImage));
+        program.image_picked(Some(PickedImage { path: "pick.jpg".into(), rotation_degrees: 0 }));
+        assert_eq!(program.page::<EditPage>().expect("on screen").photo.as_deref(), Some(std::path::Path::new("pick.jpg")));
+        assert_eq!(program.ui().text_of(EDIT.photo_path), Some("pick.jpg"));
+    }
+
+    #[test]
+    fn a_page_names_a_note_by_the_devices_date() {
+        let mut program: Program<AppState> = started();
+        program.set_device(Arc::new(FixedDeviceFacts {
+            local_date: LocalDate { year: 2031, month: 1, day: 2 },
+            ..FixedDeviceFacts::default()
+        }));
+        program.go(EditPage::new(0));
+        let_the_slides_end(&mut program);
+        assert_eq!(program.ui().text_of(EDIT.name), Some("note-2031-01-02"));
+    }
+
+    #[test]
+    fn a_page_switches_the_language_and_the_home_page_writes_its_count_again() {
+        let mut program: Program<AppState> = started();
+        program.app_mut().notes.push("Buy milk".to_string());
+        press_start(&mut program);
+        program.tap(HOME.open_settings, 2.0);
+        let_the_slides_end(&mut program);
+        assert_eq!(program.shown_language(), None, "the files' own texts");
+
+        program.tap(SETTINGS.german, 3.0);
+        assert_eq!((program.language(), program.shown_language()), (Some("de"), Some("de")));
+        assert_eq!(home_text(&mut program, HOME.count), "1 Notizen", "written again in `language_changed`");
+
+        program.tap(SETTINGS.phone_language, 4.0);
+        assert_eq!((program.language(), program.shown_language()), (None, None), "the fixed device says no language");
+        assert_eq!(home_text(&mut program, HOME.count), "1 notes");
+
+        // A pick saved in an earlier run shows from the start.
+        let mut picked: Program<AppState> = super::program(Some("de-AT".to_string())).expect("the pages can be shown");
+        frame(&mut picked, 0.0);
+        assert_eq!(picked.shown_language(), Some("de-AT"));
+        assert_eq!(home_text(&mut picked, HOME.count), "0 notes", "the tour's count follows `de` alone");
+    }
+
+    #[test]
+    fn the_splash_is_a_child_page_until_its_start_is_pressed() {
+        let mut program: Program<AppState> = started();
+        assert!(program.is_drawn::<WelcomePage>(), "set in the home page's `loaded`");
+        press_start(&mut program);
+        assert!(!program.is_drawn::<WelcomePage>(), "the home page heard `start_pressed` and took it away");
+    }
+
+    #[test]
+    fn the_menus_line_says_a_toast_and_closes_the_menu() {
+        let mut program: Program<AppState> = started();
+        press_start(&mut program);
+        program.tap(HOME.more, 2.0);
+        frame(&mut program, 0.016);
+        assert!(program.ui().is_checked(HOME.more));
+        program.tap(HOME.about, 3.0);
+        assert!(!program.ui().is_checked(HOME.more), "unchecked: the file hides the menu");
+        let mut said: String = String::new();
+        assert!(program.with_page::<ToastPage>(|_, host| said = host.ui.text_of(TOAST.message).unwrap_or("").to_string()));
+        assert_eq!(said, "Notes, a TurboDot example");
+    }
+
+    #[test]
+    fn a_tap_shows_the_title_in_a_font_added_while_the_program_runs() {
+        let mut program: Program<AppState> = started();
+        press_start(&mut program);
+        // A long title: the bold face is wider by more than a rounding.
+        program.ui_mut().set_text(HOME.caption, "Notes of every kind, in one row");
+        frame(&mut program, 0.016);
+        let width_before: f32 = program.ui().rect(HOME.caption).w;
+        program.tap(HOME.pick_font, 2.0);
+        frame(&mut program, 0.016);
+        let mut has_face: bool = false;
+        assert!(program.with_page::<HomePage>(|_, host| has_face = host.fonts.has_face("picked://daniel")));
+        assert!(has_face, "the page's code added the face");
+        let width: f32 = program.ui().rect(HOME.caption).w;
+        assert!(width > width_before + 1.0, "the title is laid out in the bold face in the frame of the tap: {width_before} then {width}");
+    }
+
+    #[test]
+    fn a_picture_is_sized_from_where_layout_put_its_room() {
+        let mut program: Program<AppState> = started();
+        program.go(FitPage::default());
+        let_the_slides_end(&mut program);
+        frame(&mut program, 0.016);
+        let room: Rect = program.ui().rect(FIT.room);
+        assert_eq!((room.w, room.h), (SIZE_EPX.0 - 40.0, SIZE_EPX.1 - 40.0));
+        assert_eq!(program.ui().rect(FIT.picture).w, room.w.min(room.h));
+    }
+
+    #[test]
+    fn a_drag_and_a_captured_mouse_turn_the_camera() {
+        let mut program: Program<AppState> = started();
+        program.go(WorldPage::default());
+        let_the_slides_end(&mut program);
+        let world: Rect = program.ui().rect(WORLD.world);
+        let (x, y): (f32, f32) = (world.x + 100.0, world.y + 100.0);
+        program.pointer(Touch { phase: Phase::Down, x, y, t: 1.0, id: 1, ..Touch::PLAIN });
+        program.pointer(Touch { phase: Phase::Move, x: x + 20.0, y, t: 1.1, id: 1, ..Touch::PLAIN });
+        program.pointer(Touch { phase: Phase::Up, x: x + 20.0, y, t: 1.2, id: 1, ..Touch::PLAIN });
+        assert!((program.app().yaw_rad - 20.0 * TURN_RAD_PER_COUNT).abs() < 1e-6, "a drag of 20 epx: {}", program.app().yaw_rad);
+
+        // The page's code writes `capture_mouse=`: the mouse is the
+        // world's from the next frame on, and its counts turn the camera.
+        program.tap(WORLD.look, 2.0);
+        frame(&mut program, 0.016);
+        assert!(program.is_mouse_captured());
+        let yaw_before: f32 = program.app().yaw_rad;
+        assert!(program.captured_mouse_moved(10.0, 0.0, 2.5, Mods::NONE));
+        assert!((program.app().yaw_rad - yaw_before - 10.0 * TURN_RAD_PER_COUNT).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_page_hears_its_drawer_close_when_the_strip_has_landed() {
+        let mut program: Program<AppState> = started();
+        program.go(DrawerPage::default());
+        let_the_slides_end(&mut program);
+        let strip_height = |program: &Program<AppState>| -> f32 { program.ui().rect(DRAWER.drawer.strip).h };
+        program.tap(DRAWER.drawer.flip, 1.0);
+        for _ in 0..20 {
+            frame(&mut program, 0.016);
+        }
+        assert_eq!(strip_height(&program), 80.0, "open");
+        assert_eq!(program.page::<DrawerPage>().expect("on screen").closes_heard, 0);
+        program.tap(DRAWER.drawer.flip, 2.0);
+        for _ in 0..20 {
+            frame(&mut program, 0.016);
+        }
+        assert_eq!(strip_height(&program), 20.0, "closed");
+        assert_eq!(program.page::<DrawerPage>().expect("on screen").closes_heard, 1);
+    }
+
+    #[test]
+    #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+    fn pages_draw_into_textures_and_with_gpu_calls_of_their_own() {
+        let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
+        let mut program: Program<AppState> = started();
+
+        // A node of the page itself, at three texels an epx.
+        program.go(CardPage::default());
+        let_the_slides_end(&mut program);
+        gpu.draw_program(&mut program).expect("the pages are drawn");
+        let card: Rect = program.ui().rect(ui::card_page::NAMES.card);
+        let tile = program.page::<CardPage>().expect("on screen").card.as_ref().expect("drawn in `before_draw`");
+        assert_eq!((tile.width(), tile.height()), ((card.w * 3.0).round() as u32, (card.h * 3.0).round() as u32));
+
+        // A page kept off screen.
+        program.go(GalleryPage::default());
+        let_the_slides_end(&mut program);
+        gpu.draw_program(&mut program).expect("the pages are drawn");
+        let tile = program.page::<GalleryPage>().expect("on screen").art_tile.as_ref().expect("the kept page was laid out, so it was drawn");
+        assert_eq!((tile.width(), tile.height()), (1024, 960));
+
+        // GPU calls of the page's own, without and with a depth buffer:
+        // the triangle's color shows inside the Surface.
+        const TRIANGLE: [u8; 4] = [204, 102, 51, 255];
+        program.go(ShopPage::default());
+        let_the_slides_end(&mut program);
+        let picture: turbodot::Picture = gpu.draw_program(&mut program).expect("the pages are drawn");
+        let model: Rect = program.ui().rect(ui::shop_page::NAMES.model);
+        assert_eq!(picture.at((model.x + model.w / 2.0) as u32, (model.y + model.h / 2.0) as u32), TRIANGLE, "the model, in its Surface");
+        program.go(WorldPage::default());
+        let_the_slides_end(&mut program);
+        let picture: turbodot::Picture = gpu.draw_program(&mut program).expect("the pages are drawn");
+        assert_eq!(picture.at(20, (SIZE_EPX.1 / 2.0) as u32), TRIANGLE, "the world, under the page's nodes");
+    }
+}
