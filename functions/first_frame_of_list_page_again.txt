@@ -1,4 +1,4 @@
-# `first_frame_of_list_page_again` at commit 8a4dd168137ce6305945abb96e4cee770221ba97: instructions by function, 8273973 in all.
+# `first_frame_of_list_page_again` at commit bf4544a2d8bbd61033f06bdc6a13f929dc9daaa2: instructions by function, 8273810 in all.
 # A function's own code only: what it calls is counted at the called function.
 1547302 <gogo_ui::page::Page>::kind_default::{closure#0}
 1280313 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -31,7 +31,7 @@
 34744 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&u64>
 33694 gogo_ui::runtime::ladder_motion_and_seat
 28916 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
-27750 <gogo_text::TextEngine>::measure
+27546 <gogo_text::TextEngine>::measure
 25276 <gogo_ui::layout::Lay>::seat
 24770 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
 24635 gogo_ui::runtime::resolve_into::{closure#46}
@@ -77,7 +77,7 @@
 2760 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
 2629 <gogo_ui::runtime::Resolved>::font_size
 2448 _int_free_maybe_trim
-2171 __memcmp_avx2_movbe
+2212 __memcmp_avx2_movbe
 1734 _int_free_chunk
 1605 gogo_ui::draw::walk
 1604 <gogo_ui::draw::DrawCache>::emit
@@ -105,7 +105,7 @@
 186 <gogo_ui::draw::DrawCache>::remember
 183 <gogo_ui::layout::LayoutCache>::patch
 181 <gogo_ui::runtime::Resolved>::follow
-174 0x0000000004e50680
+174 0x0000000004e10680
 173 <gogo_ui::runtime::Runtime>::is_hook_playing_by_id
 169 <gogo_ui::layout::LayoutCache>::run
 168 <alloc::raw_vec::RawVec<gogo_ui::draw::Draw>>::grow_one
