@@ -382,7 +382,7 @@ impl<A: 'static> Program<A> {
     ///
     /// Needed by a test of a page that reads the device (the day in a
     /// name, a phone's language): it hands fixed facts
-    /// (`FixedDeviceFacts`). The loop hands its own device (`App::new`);
+    /// (`FixedDeviceFacts`). The loop hands its own device (`Loop::new`);
     /// until either, a program has `FixedDeviceFacts::DEFAULT`.
     ///
     /// Pages that follow the device's language show the new device's

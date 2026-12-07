@@ -22,7 +22,7 @@ ui = ["dep:gogo-text", "dep:serde", "dep:serde_json"]
 # A GPU device with no window (`Gpu`), and pages drawn to a `Picture`.
 # Takes `ui` with it.
 gpu = ["ui", "dep:gogo-wgpu", "dep:image", "dep:log", "dep:png", "dep:pollster", "dep:wgpu"]
-# Pages in a window: the loop (`App`) and `start`; on a phone the
+# Pages in a window: the loop (`Loop`) and `start`; on a phone the
 # engine's Android side (`android`, `panic`) and `start_on_android`.
 # Takes `gpu` with it.
 window = ["gpu", "dep:winit", "dep:jni", "dep:jiff", "dep:arboard", "dep:android_logger"]

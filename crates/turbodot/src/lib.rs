@@ -69,7 +69,7 @@
 //!   agent drive a program exactly as a user would.
 //! - [`start()`] shows a `Program` in a window on a PC. Esc and a mouse's
 //!   back button are the back request. On Android an app's `android_main`
-//!   calls `start_on_android` instead. [`App`] is that same loop with an
+//!   calls `start_on_android` instead. [`Loop`] is that same loop with an
 //!   app's own work beside its pages ([`hooks::Hooks`]) and the device it
 //!   runs on ([`device::Device`]), on a PC and on Android.
 //!   [`start_options::StartOptions`] is what a start asks: the window's
@@ -112,7 +112,7 @@
 //!   language's texts ([`Program::set_translations`]); [`script_fonts`]
 //!   holds the font a language's script needs.
 //!
-//! Cargo features: `window` (the default) adds `start` and `App`; `gpu`
+//! Cargo features: `window` (the default) adds `start` and `Loop`; `gpu`
 //! adds `Gpu`;
 //! `ui` is `Program` and the pages alone, with no window and no GPU crate.
 //! `ads` gives an `AdBanner` box of a page the banner of the app's ad
@@ -234,7 +234,7 @@ pub use plain_start::{start, NoHooks};
 #[cfg(all(feature = "window", target_os = "android"))]
 pub use plain_start::start_on_android;
 #[cfg(feature = "window")]
-pub use start::App;
+pub use start::Loop;
 #[cfg(feature = "window")]
 pub use start_options::StartOptions;
 

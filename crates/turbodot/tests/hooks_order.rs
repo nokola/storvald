@@ -18,7 +18,7 @@ use turbodot::device::Device;
 use turbodot::gogo::{Phase, Tool};
 use turbodot::hooks::{Cx, GpuStartCx, GpuStartHooks, Hooks};
 use turbodot::start_options::StartOptions;
-use turbodot::{App, FileOnlyPage, Program};
+use turbodot::{FileOnlyPage, Loop, Program};
 
 /// The loop's own test page (`tests/loop_page/`), built and checked in.
 #[allow(dead_code, unused_imports, clippy::all)]
@@ -135,7 +135,7 @@ fn a_frame_calls_the_hooks_at_their_moments() {
     // No earlier run to hear: the loop would not ask `may_wait` before
     // its second frame (the test below), and this test draws none.
     let options: StartOptions = StartOptions { hears_earlier_runs: false, ..StartOptions::default() };
-    let mut app: App<(), Recording> = App::new(phone.clone(), options, test_program(), Recording(calls.clone()));
+    let mut app: Loop<(), Recording> = Loop::new(phone.clone(), options, test_program(), Recording(calls.clone()));
     assert_eq!(*calls.lock().unwrap(), ["started"], "made: the program is there, nothing else ran");
 
     let sample = |phase: Phase, time_secs: f64| PlatformTouch { phase, finger: 0, x_px: 100.0, y_px: 300.0, time_secs, pressure: 0.5, tool: Tool::Finger };
@@ -167,7 +167,7 @@ fn a_frame_calls_the_hooks_at_their_moments() {
 #[test]
 fn the_loop_waits_only_after_it_handed_an_earlier_runs_answers() {
     let calls: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
-    let mut app: App<(), Recording> = App::new(Arc::new(Phone::default()), StartOptions::default(), test_program(), Recording(calls.clone()));
+    let mut app: Loop<(), Recording> = Loop::new(Arc::new(Phone::default()), StartOptions::default(), test_program(), Recording(calls.clone()));
     app.debug_redraw();
     assert!(!calls.lock().unwrap().iter().any(|call| call == "may_wait"), "no frame drawn yet: the loop must not wait");
 }

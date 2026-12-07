@@ -1870,7 +1870,7 @@ program.set_device(Arc::new(FixedDeviceFacts {
 ```
 
 A program no test handed a device reads 1970-01-01, English and no
-fingers. In a window (`start`, `App`), pages read the real device.
+fingers. In a window (`start`, `Loop`), pages read the real device.
 
 What a page asks the device to do (a photo, a save, a link) is
 `host.platform`, in the recipe above.

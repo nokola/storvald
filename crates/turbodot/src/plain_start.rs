@@ -10,7 +10,7 @@ use winit::event_loop::EventLoop;
 use crate::hooks::{GpuStartCx, GpuStartHooks, Hooks};
 use crate::screen::SizeEpx;
 use crate::start_options::StartOptions;
-use crate::{App, Program};
+use crate::{Loop, Program};
 
 impl StartOptions {
     /// A window on a PC titled `title`, `w_epx` x `h_epx` epx when it
@@ -24,11 +24,11 @@ impl StartOptions {
 }
 
 /// Runs `program` in a window on a PC until the window closes: the loop
-/// (`App`) with no work of an app's own beside its pages (`NoHooks`).
+/// (`Loop`) with no work of an app's own beside its pages (`NoHooks`).
 ///
 /// Needed so a program that is its pages alone starts with one call, with
 /// no device and no hooks to make. A program with work of its own makes an
-/// `App` with its own hooks instead. On Android an app starts from its
+/// `Loop` with its own hooks instead. On Android an app starts from its
 /// `android_main`, with `start_on_android`.
 ///
 /// The loop keeps its files (a save's answer, a picture a page saves) in
@@ -51,12 +51,12 @@ pub fn start<A: 'static>(options: StartOptions, program: Program<A>) -> Result<(
         let event_loop: EventLoop<()> = EventLoop::new().map_err(|e| format!("no event loop: {e}"))?;
         let data_dir: PathBuf = app_data_dir(&options.title);
         let _ = std::fs::create_dir_all(&data_dir);
-        App::new(Arc::new(crate::device::DesktopDevice::new(data_dir)), options, program, NoHooks).run(event_loop);
+        Loop::new(Arc::new(crate::device::DesktopDevice::new(data_dir)), options, program, NoHooks).run(event_loop);
     }
     Ok(())
 }
 
-/// Runs `program` as an Android app until the app ends: the loop (`App`)
+/// Runs `program` as an Android app until the app ends: the loop (`Loop`)
 /// with no work of an app's own beside its pages (`NoHooks`), on the
 /// activity Android handed `android_main`.
 ///
@@ -89,14 +89,14 @@ pub fn start_on_android<A: 'static>(app: crate::android::AndroidApp, options: St
     let event_loop: EventLoop<()> = EventLoop::builder().with_android_app(app.clone()).build().expect("Android hands an app one event loop");
     let phone: Arc<crate::android::Android> = Arc::new(crate::android::Android::new(app));
     crate::panic::install_panic_hook(phone.data_dir().join("crash.txt"));
-    App::new(phone, options, program, NoHooks).run(event_loop);
+    Loop::new(phone, options, program, NoHooks).run(event_loop);
     std::process::exit(0)
 }
 
 /// Hooks of a program that is its pages alone: every hook does nothing,
 /// and the GPU start builds nothing (`start`, `start_on_android`).
 ///
-/// Needed because the loop (`App`) always takes an app's hooks; a program
+/// Needed because the loop (`Loop`) always takes an app's hooks; a program
 /// with no work of its own hands it this.
 pub struct NoHooks;
 

@@ -483,7 +483,7 @@ impl<A: 'static> Cx<'_, A> {
     }
 
     /// A handle that wakes the loop from any thread, or None when the loop
-    /// is not running (`App::run`): a test's loop.
+    /// is not running (`Loop::run`): a test's loop.
     pub fn waker(&self) -> Option<Waker> {
         self.wake.cloned().map(Waker)
     }

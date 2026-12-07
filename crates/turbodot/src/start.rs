@@ -1,4 +1,4 @@
-//! The loop (`App`): the window, the GPU, the input, the screen's
+//! The loop (`Loop`): the window, the GPU, the input, the screen's
 //! metrics and the pages.
 //!
 //! Start: the app theme's `windowBackground` stays up while the GPU
@@ -613,7 +613,7 @@ type PartsOf<A, H> = <<H as Hooks<A>>::GpuStart as GpuStartHooks>::Parts;
 /// The loop: the window, the GPU, the input, the screen's metrics and the
 /// pages, with the app's own work beside its program reached through its
 /// hooks `H`.
-pub struct App<A: 'static, H: Hooks<A>> {
+pub struct Loop<A: 'static, H: Hooks<A>> {
     hooks: H,
     /// The OS's calls the loop makes itself; an app's own services stay
     /// in its hooks.
@@ -710,7 +710,7 @@ pub struct App<A: 'static, H: Hooks<A>> {
     /// Desktop idle: the loop waits for an OS event
     /// while the hooks' gate says nothing on screen can change.
     idle_wait: bool,
-    /// The event loop's proxy, set by `App::run`: an app's wake from
+    /// The event loop's proxy, set by `Loop::run`: an app's wake from
     /// another thread (`Cx::waker`) ends an idle wait.
     wake: Option<winit::event_loop::EventLoopProxy<()>>,
     /// The four-finger tap, one door of the developer's switch
@@ -727,10 +727,10 @@ pub struct App<A: 'static, H: Hooks<A>> {
     is_earlier_run_pending: bool,
 }
 
-impl<A: 'static, H: Hooks<A>> App<A, H> {
+impl<A: 'static, H: Hooks<A>> Loop<A, H> {
     /// Makes the loop that shows `program`, with `hooks` for the app's
-    /// own work beside it; `App::run` shows it.
-    pub fn new(device: Arc<dyn Device>, options: StartOptions, mut program: Program<A>, hooks: H) -> App<A, H> {
+    /// own work beside it; `Loop::run` shows it.
+    pub fn new(device: Arc<dyn Device>, options: StartOptions, mut program: Program<A>, hooks: H) -> Loop<A, H> {
         // Pages read the loop's device (`host.device`).
         program.set_device(device.clone());
         let ui: Ui<A> = Ui::new(program);
@@ -760,7 +760,7 @@ impl<A: 'static, H: Hooks<A>> App<A, H> {
             let readings = ScreenReadings { size_px: shot.size, density: shot.px_per_epx, set_orientation: SetOrientation::Sensor, insets: None };
             screen_service.set_notch_simulation(None, edges, &readings);
         }
-        let mut app = App {
+        let mut app = Loop {
             hooks,
             device,
             options,
@@ -842,7 +842,7 @@ impl<A: 'static, H: Hooks<A>> App<A, H> {
     /// Lends the hooks the program, the GPU once it is adopted, and the
     /// loop's own services, for one call.
     fn with_hooks<R>(&mut self, f: impl FnOnce(&mut H, &mut Cx<'_, A>) -> R) -> R {
-        let App { hooks, gfx, ui, screen_service, last_readings, insets, window, wake, boot, exit_requested, .. } = self;
+        let Loop { hooks, gfx, ui, screen_service, last_readings, insets, window, wake, boot, exit_requested, .. } = self;
         let gpu: Option<CxGpu<'_>> = gfx.as_mut().map(|g| CxGpu { gpu: &g.core.program_gpu, renderer: &mut g.core.ui_renderer, backend: g.core.backend, size_px: (g.core.config.width, g.core.config.height) });
         let mut cx = Cx::new(ui, gpu, CxParts { screen: screen_service, readings: last_readings.as_ref(), insets: *insets, window: window.as_ref(), wake: wake.as_ref(), started: *boot, exit_requested });
         f(hooks, &mut cx)
@@ -2102,12 +2102,12 @@ impl TouchRun {
 /// 5 s). Under `Wait` the loop sleeps until
 /// Android sends a lifecycle or window command, a new surface included.
 ///
-/// `Wait` does NOT slow an Android frame: every `App::redraw` ends in
+/// `Wait` does NOT slow an Android frame: every `Loop::redraw` ends in
 /// `request_redraw`, and winit polls without waiting while a redraw is
 /// pending and the activity runs.
 ///
 /// `retry_at`: a frame that could not draw is tried again then
-/// (`DrawRetry`); `App::redraw` skips its `request_redraw` and the loop
+/// (`DrawRetry`); `Loop::redraw` skips its `request_redraw` and the loop
 /// sleeps to that time, where `new_events` asks for the redraw.
 ///
 /// Returns `WaitUntil` for a pending try, `Wait` on Android and for a
@@ -2211,7 +2211,7 @@ fn save_frame(device: &wgpu::Device, staging: &wgpu::Buffer, width: u32, height:
     }
 }
 
-impl<A: 'static, H: Hooks<A>> ApplicationHandler for App<A, H> {
+impl<A: 'static, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         let first = self.window.is_none();
         if first {
@@ -2525,13 +2525,13 @@ pub(crate) mod tests {
     #[test]
     fn the_known_bad_driver_test_sends_a_good_vulkan_gpu_to_gl() {
         let opts = |known_bad_driver_test: bool| GpuBoot { shot: false, known_bad_driver_test, gl_debug_calls: gpu_start::GlDebugCalls::On, gpu_features: wgpu::Features::empty(), is_dx12_alone: false, dx12_refuse_test: false, depth_format: None };
-        let on_vulkan = |opts: &GpuBoot| App::<(), NoHooks>::create_gfx_core(gpu_start::instance(Some(wgpu::Backends::VULKAN), gpu_start::GlDebugCalls::On), None, PhysicalSize::new(64, 64), opts, Instant::now(), &mut NoParts);
+        let on_vulkan = |opts: &GpuBoot| Loop::<(), NoHooks>::create_gfx_core(gpu_start::instance(Some(wgpu::Backends::VULKAN), gpu_start::GlDebugCalls::On), None, PhysicalSize::new(64, 64), opts, Instant::now(), &mut NoParts);
         if !matches!(on_vulkan(&opts(false)), GpuStart::Ready(..)) {
             eprintln!("SKIP: no Vulkan GPU off the known-bad list — the known-bad test pin did not run");
             return;
         }
         assert!(matches!(on_vulkan(&opts(true)), GpuStart::UseGl), "the switch counts a good Vulkan driver as known bad");
-        let on_gl = |opts: &GpuBoot| App::<(), NoHooks>::start_on_gl(PhysicalSize::new(64, 64), opts, Instant::now(), &mut NoParts).is_some();
+        let on_gl = |opts: &GpuBoot| Loop::<(), NoHooks>::start_on_gl(PhysicalSize::new(64, 64), opts, Instant::now(), &mut NoParts).is_some();
         if !on_gl(&opts(false)) {
             eprintln!("SKIP: no GL GPU — the start on GL with the switch did not run");
             return;
@@ -2548,7 +2548,7 @@ pub(crate) mod tests {
         let features: wgpu::Features = wgpu::Features::IMMEDIATES;
         let opts: GpuBoot = GpuBoot { shot: false, known_bad_driver_test: false, gl_debug_calls: gpu_start::GlDebugCalls::On, gpu_features: features, is_dx12_alone: false, dx12_refuse_test: false, depth_format: None };
         let instance: wgpu::Instance = gpu_start::instance(None, gpu_start::GlDebugCalls::On);
-        let core: GfxCore = match App::<(), NoHooks>::create_gfx_core(instance, None, PhysicalSize::new(64, 64), &opts, Instant::now(), &mut NoParts) {
+        let core: GfxCore = match Loop::<(), NoHooks>::create_gfx_core(instance, None, PhysicalSize::new(64, 64), &opts, Instant::now(), &mut NoParts) {
             GpuStart::Ready(core, ()) => *core,
             _ => {
                 eprintln!("SKIP: no usable GPU adapter — the device request pin did not run");
@@ -2606,7 +2606,7 @@ pub(crate) mod tests {
     fn back_on_the_first_page_sends_the_app_to_the_background() {
         let device: Arc<CountsBackground> = Arc::new(CountsBackground::default());
         let options: StartOptions = StartOptions { hears_earlier_runs: false, ..StartOptions::default() };
-        let mut app: App<(), NoHooks> = App::new(device.clone(), options, test_program(), NoHooks);
+        let mut app: Loop<(), NoHooks> = Loop::new(device.clone(), options, test_program(), NoHooks);
         assert_eq!(device.times.load(std::sync::atomic::Ordering::Relaxed), 0, "made: nothing sent yet");
         app.back_key();
         assert_eq!(device.times.load(std::sync::atomic::Ordering::Relaxed), 1, "the back went to the device with no frame between");
@@ -2617,7 +2617,7 @@ pub(crate) mod tests {
     fn a_page_reads_the_loops_device() {
         let device: Arc<CountsBackground> = Arc::new(CountsBackground::default());
         let options: StartOptions = StartOptions { hears_earlier_runs: false, ..StartOptions::default() };
-        let app: App<(), NoHooks> = App::new(device, options, test_program(), NoHooks);
+        let app: Loop<(), NoHooks> = Loop::new(device, options, test_program(), NoHooks);
         assert_eq!(app.ui.program.device().local_date(), crate::LocalDate { year: 2026, month: 12, day: 6 });
     }
 

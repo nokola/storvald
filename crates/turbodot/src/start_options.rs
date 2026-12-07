@@ -10,7 +10,7 @@ use crate::gpu_start::GlDebugCalls;
 use crate::orientation::SizePx;
 use crate::screen::{EdgesEpx, PointEpx, SizeEpx, UiScale};
 
-/// What a start asks of the engine (`App::new`).
+/// What a start asks of the engine (`Loop::new`).
 ///
 /// Needed so an app's dev runs reach the engine as one value, whatever
 /// sets them: a PC run's command line (`StartOptions::from_args`), or the
@@ -79,7 +79,7 @@ impl StartOptions {
     ///
     /// Needed because asking for every backend on Android also starts
     /// EGL, 50 to 100 ms of start nobody sees; a phone with no Vulkan
-    /// still gets GL (`App::start_gpu`). Elsewhere None, wgpu's own
+    /// still gets GL (`Loop::start_gpu`). Elsewhere None, wgpu's own
     /// choice, which Windows narrows to Direct3D 12 alone first
     /// (`starts_on_dx12_alone`).
     pub fn start_backends(&self) -> Option<wgpu::Backends> {
