@@ -237,7 +237,7 @@ pub use gpu::{Buf_Straight_Srgb_4xU8_RGBA, DEPTH_FORMAT, Gpu, Picture, depth_att
 #[cfg(feature = "ui")]
 pub use app::{App, AppHost, AppPlatform};
 #[cfg(feature = "ui")]
-pub use device_facts::{DeviceFacts, FixedDeviceFacts, LocalDate, Os};
+pub use device_facts::{DeviceFacts, DeviceRef, FixedDeviceFacts, LocalDate, Os};
 #[cfg(feature = "ui")]
 pub use language::Language;
 #[cfg(feature = "ui")]

@@ -7,7 +7,7 @@ use gogo_text::TextEngine;
 use gogo_ui::{ChildPageName, CommandSurface, Event, EventKind, HandlerName, NodeId, Signals, StaticPage, StrId, SurfaceCommands, WidgetSet};
 
 use crate::pages::{PageId, PageUi};
-use crate::device_facts::DeviceFacts;
+use crate::device_facts::DeviceRef;
 use crate::language::Language;
 use crate::script_fonts::{ScriptFont, ScriptFonts};
 use crate::platform::{PickedImage, Platform, PlatformAsks, SaveFailure, SavedImage};
@@ -78,7 +78,7 @@ pub struct Host<'a, A = ()> {
     /// Facts of the device: today's date, its language, its memory, its
     /// OS, whether its screen takes fingers. Read where used; each call
     /// asks the device.
-    pub device: &'a dyn DeviceFacts,
+    pub device: DeviceRef<'a>,
     /// Program's language: switches every page to another, says which
     /// one shows.
     pub language: Language<'a>,
@@ -295,7 +295,7 @@ pub(crate) fn call_live_page<A: 'static, P: 'static>(
     nav: &mut Nav<A>,
     fonts: &mut Fonts<'_>,
     asks: &mut PlatformAsks,
-    device: &dyn DeviceFacts,
+    device: DeviceRef<'_>,
     language: &mut Language<'_>,
     others: &mut OtherLivePages<'_, A>,
     id: PageId,
@@ -317,7 +317,7 @@ pub(crate) fn call_live_page<A: 'static, P: 'static>(
                 fonts: Fonts { text: fonts.text, scripts: &mut *fonts.scripts },
                 platform: Platform { asks: &mut *asks, caller: id },
                 device,
-                language: Language { ask: &mut *language.ask, picked: language.picked, shown: language.shown },
+                language: Language { pick: &mut *language.pick },
                 others: OtherLivePages {
                     objects: &mut *others.objects,
                     before: &mut *others.before,

@@ -12,7 +12,7 @@ use gogo_ui::reload::{BuildTables, Reloader, Sources};
 use gogo_ui::{Buttons, CapturedMouse, Draw, Event, EventList, Hook, ImageKey, Key, Locale, MOUSE_ID, Mods, NO_NODE, NodeId, NodeName, Orientation, Phase, PropKey, PxPoint, Rect, ScreenClass, Touch, Value};
 
 use crate::app::{App, AppHost, AppPlatform};
-use crate::device_facts::{DeviceFacts, NO_DEVICE};
+use crate::device_facts::{DeviceFacts, DeviceRef, NO_DEVICE};
 use crate::language::{Language, Languages};
 #[cfg(feature = "gpu")]
 use crate::page::PageGpu;
@@ -433,7 +433,7 @@ impl<A: App> Program<A> {
     /// Needed at start for a pick the app saved with its settings:
     /// engine keeps none between runs.
     pub fn set_language(&mut self, tag: Option<&str>) {
-        self.languages.picked = tag.map(str::to_string);
+        self.languages.pick.picked = tag.map(str::to_string);
         self.follow_language();
         self.carry_out_requests();
     }
@@ -441,13 +441,13 @@ impl<A: App> Program<A> {
     /// Language last asked for (`Language::set`, `set_language`).
     /// `None`: none, pages follow the device's language.
     pub fn language(&self) -> Option<&str> {
-        self.languages.picked.as_deref()
+        self.languages.pick.picked.as_deref()
     }
 
     /// Tag of the language pages show. `None`: texts as the pages' files
     /// have them.
     pub fn shown_language(&self) -> Option<&str> {
-        self.languages.shown.as_deref()
+        self.languages.pick.shown.as_deref()
     }
 
     /// As `Fonts::load_script_font`, from outside a page.
@@ -468,7 +468,7 @@ impl<A: App> Program<A> {
     fn follow_language(&mut self) {
         self.languages.is_stale = false;
         let Some(translations) = self.languages.translations.as_ref() else { return };
-        let tag: Option<String> = self.languages.picked.clone().or_else(|| self.device().system_language());
+        let tag: Option<String> = self.languages.pick.picked.clone().or_else(|| self.device().system_language());
         if self.languages.carried_out.as_ref() == Some(&tag) {
             return;
         }
@@ -484,7 +484,7 @@ impl<A: App> Program<A> {
                 #[cfg(feature = "gpu")]
                 log::info!("TURBODOT_LANGUAGE {tag}: font {font:?} in {font_ms:.2} ms, pages switched in {:.2} ms", start.elapsed().as_secs_f64() * 1000.0 - font_ms);
                 let _ = font;
-                self.languages.shown = Some(tag.to_string());
+                self.languages.pick.shown = Some(tag.to_string());
             }
             _ => {
                 #[cfg(feature = "gpu")]
@@ -494,7 +494,7 @@ impl<A: App> Program<A> {
                 let files_language: String = std::mem::take(&mut self.languages.files_language);
                 self.show_locale(None, &files_language);
                 self.languages.files_language = files_language;
-                self.languages.shown = None;
+                self.languages.pick.shown = None;
             }
         }
         self.languages.carried_out = Some(tag);
@@ -2297,7 +2297,7 @@ impl<A: App> Program<A> {
                 // No other page to call into: the pages are lent to
                 // `page_gpu`, which draws them.
                 let no_others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut [], before: &mut [], after: &mut [], split_at: id.index(), own: id, parent_of: &self.parent_of, back_stack: &self.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: None, backdrop_hearer: None };
-                let mut host: Host<'_, A> = Host { app: &mut self.app, ui: page_ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, device: self.device.as_deref().unwrap_or(&NO_DEVICE), language: Language { ask: &mut self.languages.ask, picked: self.languages.picked.as_deref(), shown: self.languages.shown.as_deref() }, others: no_others };
+                let mut host: Host<'_, A> = Host { app: &mut self.app, ui: page_ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, device: DeviceRef { device: &self.device }, language: Language { pick: &mut self.languages.pick }, others: no_others };
                 let mut page_gpu: PageGpu<'_> = PageGpu { device: &gpu.device, queue: &gpu.queue, renderer: &mut *renderer, assets: &self.assets, others, kept: &self.kept_off_screen };
                 object.before_draw(&mut host, &mut page_gpu);
             }
@@ -2490,8 +2490,8 @@ impl<A: App> Program<A> {
             nav: &mut self.nav,
             fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts },
             platform: AppPlatform { asks: &mut self.platform_asks },
-            device: self.device.as_deref().unwrap_or(&NO_DEVICE),
-            language: Language { ask: &mut self.languages.ask, picked: self.languages.picked.as_deref(), shown: self.languages.shown.as_deref() },
+            device: DeviceRef { device: &self.device },
+            language: Language { pick: &mut self.languages.pick },
             others,
             now_secs: self.now_secs,
             last_input_secs: self.last_input_secs,
@@ -2522,7 +2522,7 @@ impl<A: App> Program<A> {
         self.nav.caller = Some(id);
         let (ui, before, after) = self.stack.one_and_other_slots(id);
         let others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut self.objects, before, after, split_at: id.index(), own: id, parent_of: &self.parent_of, back_stack: &self.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: self.backdrop, backdrop_hearer: self.backdrop_hearer };
-        let mut host: Host<'_, A> = Host { app: &mut self.app, ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, device: self.device.as_deref().unwrap_or(&NO_DEVICE), language: Language { ask: &mut self.languages.ask, picked: self.languages.picked.as_deref(), shown: self.languages.shown.as_deref() }, others };
+        let mut host: Host<'_, A> = Host { app: &mut self.app, ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, device: DeviceRef { device: &self.device }, language: Language { pick: &mut self.languages.pick }, others };
         let result: R = f(object.as_mut(), &mut host);
         self.nav.caller = None;
         self.objects[id.index()] = Some(object);
@@ -2625,17 +2625,30 @@ impl<A: App> Program<A> {
         }
     }
 
+    /// Carries out a page's ask for another language (`Language::set`).
+    ///
+    /// Needed out of line, never folded into `carry_out_asked`: that
+    /// runs every frame and after every call into a page, and nearly
+    /// none of them asked for a language.
+    #[cold]
+    #[inline(never)]
+    fn switch_to_asked_language(&mut self) {
+        if let Some(tag) = self.languages.pick.ask.take() {
+            self.languages.pick.picked = tag;
+            self.follow_language();
+        }
+    }
+
     fn carry_out_asked(&mut self) {
         if self.platform_asks.is_unchecked {
             self.check_asking_page();
         }
         self.nav.did_page_call_another = false;
-        while !self.nav.requests.is_empty() || self.nav.has_signals_to_hear || self.languages.ask.is_some() {
+        while !self.nav.requests.is_empty() || self.nav.has_signals_to_hear || self.languages.pick.ask.is_some() {
             // Language first: a page opened in the same call is made in
             // the new one.
-            if let Some(tag) = self.languages.ask.take() {
-                self.languages.picked = tag;
-                self.follow_language();
+            if self.languages.pick.ask.is_some() {
+                self.switch_to_asked_language();
             }
             if self.nav.has_signals_to_hear {
                 self.hand_signals_to_hear();

@@ -17,11 +17,11 @@ use crate::script_fonts::ScriptFonts;
 /// A language is named by its tag, as the device says its own (`de`,
 /// `pt-BR`, `zh-Hant-TW`). Which texts serve a tag is the answer of the
 /// app's function (`Program::set_translations`).
+///
+/// One pointer: a call into a page costs nothing more for it, and the
+/// tags are looked up where a page reads them.
 pub struct Language<'a> {
-    /// What `set` asked for, until the engine carries it out.
-    pub(crate) ask: &'a mut Option<Option<String>>,
-    pub(crate) picked: Option<&'a str>,
-    pub(crate) shown: Option<&'a str>,
+    pub(crate) pick: &'a mut LanguagePick,
 }
 
 impl Language<'_> {
@@ -45,26 +45,40 @@ impl Language<'_> {
     /// with its settings and hands it over at start
     /// (`Program::set_language`).
     pub fn set(&mut self, tag: Option<&str>) {
-        *self.ask = Some(tag.map(str::to_string));
+        self.pick.ask = Some(tag.map(str::to_string));
     }
 
     /// Language last asked for with `set` or `Program::set_language`.
     /// `None`: none, pages follow the device's language.
     pub fn picked(&self) -> Option<&str> {
-        self.picked
+        self.pick.picked.as_deref()
     }
 
     /// Tag of the language pages show. `None`: texts as the pages' files
     /// have them (no language asked for and the device says none, or the
     /// app has no texts for it).
     pub fn shown(&self) -> Option<&str> {
-        self.shown
+        self.pick.shown.as_deref()
     }
 }
 
 /// App's function that gives a language's texts by its tag, or `None`
 /// for a language it has none for.
 pub(crate) type Translations = Box<dyn Fn(&str) -> Option<Locale>>;
+
+/// Part of program's language state a page reaches (`Language`).
+///
+/// Needed apart from `Languages`: a page's host borrows it whole, beside
+/// the scripts' fonts its `Fonts` borrows.
+#[derive(Default)]
+pub(crate) struct LanguagePick {
+    /// Language asked for. `None`: the device's.
+    pub(crate) picked: Option<String>,
+    /// Tag of the language pages show. `None`: files' own texts.
+    pub(crate) shown: Option<String>,
+    /// Page's ask (`Language::set`), until carried out.
+    pub(crate) ask: Option<Option<String>>,
+}
 
 /// Program's language state.
 #[derive(Default)]
@@ -74,15 +88,11 @@ pub(crate) struct Languages {
     /// shaped by it while no translation shows. Empty until
     /// `Program::set_translations`.
     pub(crate) files_language: String,
-    /// Language asked for. `None`: the device's.
-    pub(crate) picked: Option<String>,
+    /// Part a page reaches: `host.language`.
+    pub(crate) pick: LanguagePick,
     /// Tag last carried out: asked for, or the device's. Outer `None`:
     /// none carried out yet. Same tag again costs nothing.
     pub(crate) carried_out: Option<Option<String>>,
-    /// Tag of the language pages show. `None`: files' own texts.
-    pub(crate) shown: Option<String>,
-    /// Page's ask (`Language::set`), until carried out.
-    pub(crate) ask: Option<Option<String>>,
     /// True when the language may have changed with no page asking
     /// (app's function set, another device): next frame looks.
     pub(crate) is_stale: bool,

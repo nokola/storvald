@@ -7,7 +7,7 @@
 
 use std::any::TypeId;
 
-use crate::device_facts::DeviceFacts;
+use crate::device_facts::DeviceRef;
 use crate::language::Language;
 use crate::page::{Fonts, Host, Nav, OtherLivePages, call_live_page};
 use crate::pages::PageId;
@@ -142,7 +142,7 @@ pub struct AppHost<'a, A = ()> {
     /// link, hold screen's rotation.
     pub platform: AppPlatform<'a>,
     /// Facts of the device: today's date, its language, its memory.
-    pub device: &'a dyn DeviceFacts,
+    pub device: DeviceRef<'a>,
     /// Program's language: switches every page to another, says which
     /// one shows.
     pub language: Language<'a>,

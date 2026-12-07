@@ -6,6 +6,8 @@
 //! the OS's calls) so pages built with no window read them too, and a
 //! test hands a program fixed ones (`FixedDeviceFacts`).
 
+use std::sync::Arc;
+
 /// A day of the calendar (`DeviceFacts::local_date`): `month` 1 to 12,
 /// `day` 1 to 31.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -112,6 +114,25 @@ impl FixedDeviceFacts {
 /// Facts of a program no device was handed to. Static, so making a
 /// program allocates nothing for them.
 pub(crate) static NO_DEVICE: FixedDeviceFacts = FixedDeviceFacts::DEFAULT;
+
+/// Device's facts as a page's host holds them: `host.device`. Reads as
+/// `&dyn DeviceFacts` does: `host.device.local_date()`.
+///
+/// Needed so a call into a page costs one pointer for the device: which
+/// device answers is looked up at a read, and most calls read none.
+#[derive(Clone, Copy)]
+pub struct DeviceRef<'a> {
+    /// Program's device. `None`: fixed facts (`NO_DEVICE`).
+    pub(crate) device: &'a Option<Arc<dyn DeviceFacts>>,
+}
+
+impl std::ops::Deref for DeviceRef<'_> {
+    type Target = dyn DeviceFacts;
+
+    fn deref(&self) -> &(dyn DeviceFacts + 'static) {
+        self.device.as_deref().unwrap_or(&NO_DEVICE)
+    }
+}
 
 impl Default for FixedDeviceFacts {
     /// `FixedDeviceFacts::DEFAULT`.
