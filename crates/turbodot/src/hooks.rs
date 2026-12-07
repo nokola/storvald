@@ -26,7 +26,7 @@ use crate::SharedImage;
 use crate::gpu_start::GpuDriver;
 use crate::pages::PageStack;
 use crate::screen::{EdgesEpx, Screen, ScreenReadings, ScreenService};
-use crate::script_fonts::{ScriptFont, ScriptFonts};
+use crate::script_fonts::ScriptFont;
 use crate::start::Ui;
 use crate::start_options::Shot;
 use crate::Program;
@@ -415,7 +415,6 @@ pub struct Cx<'a, A: 'static> {
     /// None until [`Hooks::gpu_ready`].
     pub gpu: Option<CxGpu<'a>>,
     own_pages: &'a mut PageStack,
-    script_fonts: &'a mut ScriptFonts,
     screen: &'a mut ScreenService,
     readings: Option<&'a ScreenReadings>,
     insets: Option<InsetsReading>,
@@ -450,9 +449,9 @@ pub(crate) struct CxParts<'a> {
 
 impl<'a, A: 'static> Cx<'a, A> {
     pub(crate) fn new(ui: &'a mut Ui<A>, gpu: Option<CxGpu<'a>>, parts: CxParts<'a>) -> Self {
-        let Ui { program, stack, script_fonts, .. } = ui;
+        let Ui { program, stack, .. } = ui;
         let CxParts { screen, readings, insets, window, wake, started, exit_requested } = parts;
-        Cx { program, gpu, own_pages: stack, script_fonts, screen, readings, insets, window, wake, started, exit_requested }
+        Cx { program, gpu, own_pages: stack, screen, readings, insets, window, wake, started, exit_requested }
     }
 }
 
@@ -498,6 +497,10 @@ impl<A: 'static> Cx<'_, A> {
     /// reads its strings at layout) and the text engine to `bcp47` (line
     /// breaking, a script's fallback). Allocates nothing beyond the
     /// `Arc`'s count: the table was built by the caller.
+    ///
+    /// A program that handed its languages over
+    /// (`Program::set_translations`) calls `Program::set_language`: the
+    /// loop's own pages follow it at their next frame.
     pub fn set_locale(&mut self, locale: Option<Arc<Locale>>, bcp47: &str) {
         self.own_pages.set_locale(locale.clone());
         self.program.set_locale(locale, bcp47);
@@ -505,9 +508,10 @@ impl<A: 'static> Cx<'_, A> {
 
     /// Loads the face the language `id`'s script needs into the text
     /// engine, once per script. `may_scan`: whether a script with no known
-    /// file may scan the OS's fonts (hundreds of ms).
+    /// file may scan the OS's fonts (hundreds of ms). A page calls
+    /// `host.fonts.load_script_font`.
     pub fn load_script_font(&mut self, id: &str, may_scan: bool) -> ScriptFont {
-        self.script_fonts.load(&mut self.program.assets().text.borrow_mut(), id, may_scan)
+        self.program.load_script_font(id, may_scan)
     }
 
     /// A pretend notch over the screen (a PC; dev): `device` a phone's

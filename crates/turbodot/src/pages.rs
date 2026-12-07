@@ -528,7 +528,7 @@ fn ad_banners_of(page: &Page) -> Vec<NodeId> {
 /// Whether `a` and `b` are the same language table, or both none. A
 /// `Locale` cannot be compared, and a table is one shared allocation, so
 /// the two are the same when they point at the same one.
-fn is_same_locale(a: &Option<Arc<Locale>>, b: &Option<Arc<Locale>>) -> bool {
+pub(crate) fn is_same_locale(a: &Option<Arc<Locale>>, b: &Option<Arc<Locale>>) -> bool {
     match (a, b) {
         (None, None) => true,
         (Some(a), Some(b)) => Arc::ptr_eq(a, b),

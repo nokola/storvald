@@ -106,8 +106,11 @@
 //! - [`android`] is the engine's side of an Android phone: the calls into
 //!   TurboDot's Java (`android/` beside this crate's `src/`), what the
 //!   Java sends back, the touch log's reader and the key table.
-//!   [`panic`] holds the one sanctioned catch and the panic hook;
-//!   [`script_fonts`] the font a language's script needs.
+//!   [`panic`] holds the one sanctioned catch and the panic hook.
+//! - A page switches the program's language with `host.language`
+//!   ([`Language`]), once the app handed the function that gives a
+//!   language's texts ([`Program::set_translations`]); [`script_fonts`]
+//!   holds the font a language's script needs.
 //!
 //! Cargo features: `window` (the default) adds `start` and `App`; `gpu`
 //! adds `Gpu`;
@@ -152,6 +155,8 @@ pub mod gpu_start;
 pub mod gpu_wait;
 #[cfg(feature = "window")]
 pub mod hooks;
+#[cfg(feature = "ui")]
+mod language;
 #[cfg(feature = "window")]
 pub mod orientation;
 #[cfg(feature = "ui")]
@@ -174,7 +179,7 @@ mod program;
 mod restore;
 #[cfg(feature = "window")]
 pub mod screen;
-#[cfg(feature = "window")]
+#[cfg(feature = "ui")]
 pub mod script_fonts;
 #[cfg(feature = "window")]
 mod start;
@@ -213,6 +218,8 @@ pub use gpu::{Buf_Straight_Srgb_4xU8_RGBA, DEPTH_FORMAT, Gpu, Picture, depth_att
 #[cfg(feature = "ui")]
 pub use device_facts::{DeviceFacts, FixedDeviceFacts, LocalDate, Os};
 #[cfg(feature = "ui")]
+pub use language::Language;
+#[cfg(feature = "ui")]
 pub use page::{AsCachedPage, AsFileOnlyPage, AsPage, Back, BuiltPage, CachedPage, FileOnlyPage, Fonts, Host, IntoPage, Nav, OffScreenPage, Page, PageBox, PageEvent, PageGpu, PageKind};
 #[cfg(feature = "ui")]
 pub use pages::TexturePlacement;
@@ -235,7 +242,7 @@ pub use start_options::StartOptions;
 #[cfg(feature = "ui")]
 pub mod prelude {
     pub use crate::pages::{PageUi, TexturePlacement};
-    pub use crate::{Back, BuiltPage, CachedPage, DeviceFacts, Fonts, Host, LocalDate, OffScreenPage, Os, Page, PageEvent, PageGpu, PageKind, PickedImage, Restorable, SaveFailure, SavePlace, SavedImage};
+    pub use crate::{Back, BuiltPage, CachedPage, DeviceFacts, Fonts, Host, Language, LocalDate, OffScreenPage, Os, Page, PageEvent, PageGpu, PageKind, PickedImage, Restorable, SaveFailure, SavePlace, SavedImage};
     pub use gogo_ui::runtime::{Item, ItemKey, ItemValue};
     pub use gogo_ui::{Buttons, CommandSurface, EventKind, GpuSurface, HoverPhase, Mods, NodeId, Phase, PictureSurface, PointerSample, PxPoint, SurfaceCommands, Tool};
     pub use gogo_ui::{Widget, WidgetCx, WidgetEvent, WidgetSet, WidgetShape};

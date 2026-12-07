@@ -1877,6 +1877,74 @@ What a page asks the device to do (a photo, a save, a link) is
 
 ---
 
+## How does a page switch the app's language?
+
+A settings page has a row per language. Its code says which one, and
+the engine does the rest:
+
+```rust partial
+match event.handler {
+    Handler::German => host.language.set(Some("de")),
+    Handler::PhoneLanguage => host.language.set(None), // the device's language
+}
+```
+
+(Nothing checks this example as written: the notes example's test
+`a_page_switches_the_programs_language_and_every_live_page_hears_it`
+runs the same calls.)
+
+For that, the app says once, at its start, where a language's texts come
+from:
+
+```rust partial
+program.set_translations("en", |tag| match tag {
+    "de" | "de-DE" | "de-AT" => Some(german_texts()),
+    _ => None, // no texts for it: pages show their files' own
+});
+program.set_language(saved_pick.as_deref());
+```
+
+The function gets a language's tag as a device says its own (`de`,
+`pt-BR`) and returns that language's table (`Locale::build`, in "How do
+I translate my UI" below), or `None`. Which table serves a tag is the
+function's own rule. `"en"` is the language the pages' files are written
+in. `set_language` hands over the pick the app saved with its settings:
+the engine keeps none between runs. With no pick, pages follow the
+device's language.
+
+At a switch the engine does three things, in this order:
+
+1. It loads the font the language's script needs (Arabic, Japanese,
+   Thai). A language the page fonts cover loads none.
+2. It hands every page the texts: each `text=/key` shows the new
+   language in this frame.
+3. It calls `language_changed` of every live page, also one that is not
+   drawn. That is where a page writes again the texts its code put
+   together:
+
+```rust partial
+fn language_changed(&mut self, host: &mut Host<AppState>) {
+    let count: String = self.count_text(host); // "2 more", in the new language
+    host.ui.set_text(HOME.count, &count);
+}
+```
+
+Without step 3 a text from code stays in the old language until the
+page is opened again. Without step 1 before step 2, the first frame in
+Japanese draws boxes.
+
+- `host.language.picked()` is the language last asked for (`None`: the
+  device's); `host.language.shown()` the one pages show (`None`: the
+  files' own texts).
+- A page that writes another language than the one shown (a list that
+  names each language in its own script) loads those fonts itself, in
+  its `loaded`: `host.fonts.load_script_font("ja", false)`. `false`
+  stops it from reading every font of the device when the script's known
+  file is missing (hundreds of ms on a phone); that row then shows
+  boxes.
+
+---
+
 ## How do I make a column fill a phone but stop at a maximum on wide screens?
 
 The web's centered-column shape (`width:100%; max-width:N; margin:auto`),

@@ -8,6 +8,8 @@ use gogo_ui::{ChildPageName, CommandSurface, Event, EventKind, HandlerName, Node
 
 use crate::pages::{PageId, PageUi};
 use crate::device_facts::DeviceFacts;
+use crate::language::Language;
+use crate::script_fonts::{ScriptFont, ScriptFonts};
 use crate::platform::{PickedImage, Platform, SaveFailure, SavedImage};
 #[cfg(feature = "gpu")]
 use crate::pages::{OtherPages, TexturePlacement, UiAssets};
@@ -77,6 +79,9 @@ pub struct Host<'a, A = ()> {
     /// OS, whether its screen takes fingers. Read where used; each call
     /// asks the device.
     pub device: &'a dyn DeviceFacts,
+    /// Program's language: switches every page to another, says which
+    /// one shows.
+    pub language: Language<'a>,
     /// Every other live page, for a call into one (`with_page`,
     /// `with_child_page`) and for a signal to the page that hears it
     /// (`emit`).
@@ -279,9 +284,10 @@ impl<A: 'static> Host<'_, A> {
                     app: &mut *self.app,
                     ui: &mut ui,
                     nav: &mut *self.nav,
-                    fonts: Fonts { text: self.fonts.text },
+                    fonts: Fonts { text: self.fonts.text, scripts: &mut *self.fonts.scripts },
                     platform: Platform { asks: &mut *self.platform.asks, caller: id },
                     device: self.device,
+                    language: Language { ask: &mut *self.language.ask, picked: self.language.picked, shown: self.language.shown },
                     others: OtherLivePages {
                         objects: &mut *self.others.objects,
                         before: &mut *self.others.before,
@@ -324,6 +330,8 @@ pub struct Fonts<'a> {
     /// back before it returns: layout and `PageGpu::draw_to_texture`
     /// borrow it too.
     pub(crate) text: &'a RefCell<TextEngine>,
+    /// Scripts that have a font in that engine.
+    pub(crate) scripts: &'a mut ScriptFonts,
 }
 
 impl Fonts<'_> {
@@ -371,6 +379,27 @@ impl Fonts<'_> {
     /// Returns count of families found.
     pub fn load_system_fonts(&mut self) -> usize {
         self.text.borrow_mut().load_system_fonts()
+    }
+
+    /// Loads the font the script of language `id` needs (`ar`, `ja`,
+    /// `zh-Hant`), once per script. A language the page fonts cover
+    /// loads nothing.
+    ///
+    /// Needed by a page that writes a language other than the one pages
+    /// show: a list of languages names each in its own script (日本語,
+    /// عربي). The language pages show needs no call: the engine loads its
+    /// font at the switch (`Language::set`).
+    ///
+    /// Call before the texts that need the font are laid out, so their
+    /// first layout has the letters: in page's `loaded`.
+    ///
+    /// `may_scan`: whether a script with no known font file may read
+    /// every font of the device (hundreds of ms on a phone). On false
+    /// such a script shows boxes.
+    ///
+    /// Returns what was loaded (`script_fonts::ScriptFont`).
+    pub fn load_script_font(&mut self, id: &str, may_scan: bool) -> ScriptFont {
+        self.scripts.load(&mut self.text.borrow_mut(), id, may_scan)
     }
 
     /// Names of the device's font families, sorted, each once: what
@@ -639,6 +668,20 @@ pub trait Page<A = ()>: Sized + 'static {
         let _ = host;
     }
 
+    /// Called when program's language changed (`Language::set`,
+    /// `Program::set_language`), on every live page, also one that is
+    /// not drawn.
+    ///
+    /// Needed for texts page's code wrote: texts of page's file
+    /// (`text=/key`) switch by themselves, a text code put together ("2
+    /// more") stays in the old language until code writes it again.
+    ///
+    /// Page's nodes have the new language when this runs. A page made
+    /// later has it from its `loaded`.
+    fn language_changed(&mut self, host: &mut Host<'_, A>) {
+        let _ = host;
+    }
+
     /// Answers back request: Android back key, Esc on PC, page's own
     /// `Nav::back`.
     ///
@@ -863,6 +906,12 @@ pub trait CachedPage<A = ()>: Sized + 'static {
         let _ = host;
     }
 
+    /// As `Page::language_changed`. A cached page waiting for its next
+    /// open hears it too.
+    fn language_changed(&mut self, host: &mut Host<'_, A>) {
+        let _ = host;
+    }
+
     /// As `Page::back`.
     fn back(&mut self, host: &mut Host<'_, A>) -> Back {
         let _ = host;
@@ -946,6 +995,7 @@ pub(crate) trait PageObject<A> {
     fn after_layout(&mut self, host: &mut Host<'_, A>);
     fn arrived(&mut self, host: &mut Host<'_, A>);
     fn left(&mut self, host: &mut Host<'_, A>);
+    fn language_changed(&mut self, host: &mut Host<'_, A>);
     fn back(&mut self, host: &mut Host<'_, A>) -> Back;
     fn back_closed_popup(&mut self, host: &mut Host<'_, A>);
     fn image_picked(&mut self, host: &mut Host<'_, A>, image: Option<PickedImage>);
@@ -1163,6 +1213,9 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
     fn left(&mut self, host: &mut Host<'_, A>) {
         self.0.left(host);
     }
+    fn language_changed(&mut self, host: &mut Host<'_, A>) {
+        self.0.language_changed(host);
+    }
     fn back(&mut self, host: &mut Host<'_, A>) -> Back {
         self.0.back(host)
     }
@@ -1270,6 +1323,9 @@ impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
     }
     fn left(&mut self, host: &mut Host<'_, A>) {
         self.0.left(host);
+    }
+    fn language_changed(&mut self, host: &mut Host<'_, A>) {
+        self.0.language_changed(host);
     }
     fn back(&mut self, host: &mut Host<'_, A>) -> Back {
         self.0.back(host)
@@ -1468,6 +1524,7 @@ impl<A: 'static> PageObject<A> for FileOnlyPage {
     fn after_layout(&mut self, _host: &mut Host<'_, A>) {}
     fn arrived(&mut self, _host: &mut Host<'_, A>) {}
     fn left(&mut self, _host: &mut Host<'_, A>) {}
+    fn language_changed(&mut self, _host: &mut Host<'_, A>) {}
     fn back(&mut self, _host: &mut Host<'_, A>) -> Back {
         Back::Leave
     }

@@ -421,6 +421,72 @@ mod tests {
         assert_eq!(read, Some((LocalDate { year: 2031, month: 1, day: 2 }, Some("de".to_string()), Os::Android)));
     }
 
+    /// Page switches program's language with `host.language.set`: pages
+    /// show the texts app's function gives for the tag, every live page
+    /// hears of it, a tag with no texts shows the files' own, and `None`
+    /// follows the device.
+    #[test]
+    fn a_page_switches_the_programs_language_and_every_live_page_hears_it() {
+        use std::sync::Arc;
+        use turbodot::gogo::Locale;
+        use turbodot::script_fonts::ScriptFont;
+        use turbodot::FixedDeviceFacts;
+        /// `edit_page.gogo` as a page that writes down each language
+        /// change it hears.
+        struct Listener;
+        impl Page<AppState> for Listener {
+            const PAGE: &'static BuiltPage = &edit_page::PAGE;
+            type Handler = edit_page::Handler;
+            fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<edit_page::Handler>) {}
+            fn language_changed(&mut self, host: &mut Host<AppState>) {
+                host.app.page_log.push(if host.ui.runtime.locale.is_some() { "heard a translation" } else { "heard the files' texts" });
+            }
+        }
+        let heard = |program: &Program<AppState>, what: &str| -> usize { program.app().page_log.iter().filter(|line| **line == what).count() };
+        let mut program: Program<AppState> = started(AppState::default());
+        // App has texts for Bulgarian only.
+        program.set_translations("en", |tag| (tag == "bg").then(|| Locale::english(crate::ui::KEYS)));
+        program.go(Listener);
+        let_the_slides_end(&mut program);
+        assert!(program.shown_language().is_none() && program.ui().runtime.locale.is_none(), "nothing asked for, and the fixed device says no language");
+
+        let mut seen: (Option<String>, Option<String>) = (None, None);
+        assert!(program.with_page::<Listener>(|_, host| {
+            host.language.set(Some("bg"));
+            seen = (host.language.picked().map(str::to_string), host.language.shown().map(str::to_string));
+        }));
+        assert_eq!(seen, (None, None), "carried out once the page's function has returned");
+        assert_eq!((program.language(), program.shown_language()), (Some("bg"), Some("bg")));
+        assert!(program.ui().runtime.locale.is_some(), "the page has the texts before any frame");
+        assert_eq!(heard(&program, "heard a translation"), 1, "its nodes had the texts when it heard");
+        assert!(program.with_page::<Listener>(|_, host| seen = (host.language.picked().map(str::to_string), host.language.shown().map(str::to_string))));
+        assert_eq!(seen, (Some("bg".to_string()), Some("bg".to_string())));
+
+        // Same tag again: nothing is loaded, no page is told.
+        program.set_language(Some("bg"));
+        assert_eq!(heard(&program, "heard a translation"), 1);
+
+        // A language app has no texts for: the files' own.
+        assert!(program.with_page::<Listener>(|_, host| host.language.set(Some("sv"))));
+        assert_eq!((program.language(), program.shown_language()), (Some("sv"), None));
+        assert!(program.ui().runtime.locale.is_none());
+        assert_eq!(heard(&program, "heard the files' texts"), 1);
+
+        // No pick: the device's language, also one handed over later.
+        program.set_language(None);
+        assert_eq!((program.language(), program.shown_language()), (None, None), "the fixed device says none");
+        program.set_device(Arc::new(FixedDeviceFacts { system_language: Some("bg".to_string()), ..FixedDeviceFacts::default() }));
+        frame(&mut program, 0.016);
+        assert_eq!((program.language(), program.shown_language()), (None, Some("bg")), "the new device's language, from the next frame");
+        assert_eq!(heard(&program, "heard a translation"), 2);
+
+        // A page loads the font of a script it writes itself: Spanish
+        // needs none beyond the page fonts.
+        let mut font: Option<ScriptFont> = None;
+        assert!(program.with_page::<Listener>(|_, host| font = Some(host.fonts.load_script_font("es", false))));
+        assert_eq!(font, Some(ScriptFont::Covered));
+    }
+
     /// Cached page whose `stays_cached` says false is freed once it has
     /// left; other cached pages stay, and so does that page while its
     /// `stays_cached` says true.

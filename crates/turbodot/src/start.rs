@@ -39,7 +39,6 @@ use crate::hooks::{Cx, CxGpu, CxParts, FrameFacts, FrameNumbers, FramePart, GpuS
 use crate::orientation::{SetOrientation, SizePx};
 use crate::panic::{self, catch_panic};
 use crate::screen::{EdgesEpx, Screen, ScreenReadings, ScreenService, SizeEpx};
-use crate::script_fonts;
 use crate::start_options::{Shot, StartOptions};
 
 /// How many device pixels of a touchpad's scroll count as one notch of a
@@ -363,8 +362,6 @@ pub(crate) struct Ui<A: 'static> {
     /// the loop drives (`Program::edit_bar_page`).
     edit_bar_page: EditBarPage,
     last_tick: Instant,
-    /// The scripts that already have a face in the text engine.
-    pub(crate) script_fonts: script_fonts::ScriptFonts,
 }
 
 impl<A: 'static> Ui<A> {
@@ -375,7 +372,7 @@ impl<A: 'static> Ui<A> {
         let mut stack: PageStack = PageStack::new();
         let edit_bar_page: EditBarPage = program.edit_bar_page();
         let edit_bar: PageId = stack.add(PageUi::from_static(edit_bar_page.page));
-        Ui { stack, program, is_program_moving: false, edit_bar, edit_bar_page, last_tick: Instant::now(), script_fonts: script_fonts::ScriptFonts::default() }
+        Ui { stack, program, is_program_moving: false, edit_bar, edit_bar_page, last_tick: Instant::now() }
     }
 
     /// The frame's picture work, by the program's loader, which is the

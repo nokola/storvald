@@ -12,12 +12,14 @@ use gogo_ui::reload::{BuildTables, Reloader, Sources};
 use gogo_ui::{Buttons, CapturedMouse, Draw, Event, EventList, Hook, ImageKey, Key, Locale, MOUSE_ID, Mods, NO_NODE, NodeId, NodeName, Orientation, Phase, PropKey, PxPoint, Rect, ScreenClass, Touch, Value};
 
 use crate::device_facts::{DeviceFacts, NO_DEVICE};
+use crate::language::{Language, Languages};
 #[cfg(feature = "gpu")]
 use crate::page::PageGpu;
 use crate::page::{Back, Fonts, Host, IntoPage, KeptOffScreen, Nav, OffScreenPage, OtherLivePages, PageKind, PageObject, Request, SignalsToHear};
-use crate::pages::{PageUi, PageId, PagePlatform, PagePose, PageStack, UiAssets};
+use crate::pages::{PageUi, PageId, PagePlatform, PagePose, PageStack, UiAssets, is_same_locale};
 use crate::platform::{PickedImage, Platform, PlatformAsk, PlatformAsks, SaveFailure, SavedImage};
 use crate::restore::{Restorable, Restorer, SavedFile, SavedPage, SavedPages, WaitingAsk};
+use crate::script_fonts::ScriptFont;
 
 /// Root of a page: first node of its file.
 const ROOT: NodeId = NodeId::new(0);
@@ -154,6 +156,9 @@ pub struct Program<A = ()> {
     /// a test handed over. `None`: fixed ones
     /// (`FixedDeviceFacts::DEFAULT`).
     device: Option<Arc<dyn DeviceFacts>>,
+    /// Which language pages show, app's function that gives a
+    /// language's texts, and the scripts that have a font.
+    languages: Languages,
     pub(crate) assets: UiAssets,
     pub(crate) platform: PagePlatform,
     /// Every live page with its frame, in draw order.
@@ -331,7 +336,7 @@ impl<A: 'static> Program<A> {
         let fonts: Vec<(&str, Vec<u8>)> = built.fonts.iter().map(|(key, bytes)| (*key, bytes.to_vec())).collect();
         let assets: UiAssets = UiAssets::new(TextEngine::new(&fonts), crate::pictures::image_table(built.tables, built.release_unused));
         let platform: PagePlatform = PagePlatform::new([0.0; 4], Orientation::from_view(1.0, 1.0), ScreenClass::from_view(1.0, 1.0), None);
-        let mut program: Program<A> = Program { app, device: None, assets, platform, stack: PageStack::new(), objects: Vec::new(), back_stack: Vec::new(), cached: Vec::new(), is_kind_checked: Vec::new(), has_played_entrances: Vec::new(), on_their_way: Vec::new(), nav: Nav::new(), reload, is_screen_from_host: false, epx: 1.0, mouse_buttons: Buttons::NONE, mouse_at: (0.0, 0.0), captured: None, is_window_focused: true, hover_events: Vec::new(), size: (0.0, 0.0),
+        let mut program: Program<A> = Program { app, device: None, languages: Languages::default(), assets, platform, stack: PageStack::new(), objects: Vec::new(), back_stack: Vec::new(), cached: Vec::new(), is_kind_checked: Vec::new(), has_played_entrances: Vec::new(), on_their_way: Vec::new(), nav: Nav::new(), reload, is_screen_from_host: false, epx: 1.0, mouse_buttons: Buttons::NONE, mouse_at: (0.0, 0.0), captured: None, is_window_focused: true, hover_events: Vec::new(), size: (0.0, 0.0),
             pictures_to_release: Vec::new(),
             code_pictures_to_release: Vec::new(),
             arrived: None,
@@ -379,8 +384,131 @@ impl<A: 'static> Program<A> {
     /// name, a phone's language): it hands fixed facts
     /// (`FixedDeviceFacts`). The loop hands its own device (`App::new`);
     /// until either, a program has `FixedDeviceFacts::DEFAULT`.
+    ///
+    /// Pages that follow the device's language show the new device's
+    /// from next frame.
     pub fn set_device(&mut self, device: Arc<dyn DeviceFacts>) {
         self.device = Some(device);
+        self.languages.is_stale = true;
+    }
+
+    /// Hands program the app's languages. `translations`: gives the
+    /// texts of the language with that tag (`de`, `pt-BR`, as a device
+    /// says its own), or `None` for a language app has none for.
+    /// `files_language`: tag of the language the pages' files are
+    /// written in (`en`).
+    ///
+    /// Needed once, at start, for `host.language.set` and for pages that
+    /// follow the device's language: engine then loads a language's
+    /// font and texts itself, and tells every live page
+    /// (`Page::language_changed`).
+    ///
+    /// Which texts serve a tag is `translations`' own rule (`pt-BR`
+    /// before `pt`, a file left out). It runs at a switch only, and not
+    /// for the tag pages show already.
+    ///
+    /// Pages show the language asked for, else the device's, from next
+    /// frame, or from `set_language` when that comes first.
+    pub fn set_translations(&mut self, files_language: &str, translations: impl Fn(&str) -> Option<Locale> + 'static) {
+        self.languages.translations = Some(Box::new(translations));
+        self.languages.files_language = files_language.to_string();
+        self.languages.carried_out = None;
+        self.languages.is_stale = true;
+    }
+
+    /// Switches every page to the language `tag`, now. `None`: the
+    /// device's language. As `Language::set`, from outside a page.
+    ///
+    /// Needed at start for a pick the app saved with its settings:
+    /// engine keeps none between runs.
+    pub fn set_language(&mut self, tag: Option<&str>) {
+        self.languages.picked = tag.map(str::to_string);
+        self.follow_language();
+        self.carry_out_requests();
+    }
+
+    /// Language last asked for (`Language::set`, `set_language`).
+    /// `None`: none, pages follow the device's language.
+    pub fn language(&self) -> Option<&str> {
+        self.languages.picked.as_deref()
+    }
+
+    /// Tag of the language pages show. `None`: texts as the pages' files
+    /// have them.
+    pub fn shown_language(&self) -> Option<&str> {
+        self.languages.shown.as_deref()
+    }
+
+    /// As `Fonts::load_script_font`, from outside a page.
+    pub fn load_script_font(&mut self, id: &str, may_scan: bool) -> ScriptFont {
+        self.languages.script_fonts.load(&mut self.assets.text.borrow_mut(), id, may_scan)
+    }
+
+    /// Shows the language asked for, else the device's: its script's
+    /// font first, then its texts, then every live page is told. Same
+    /// tag as last time: nothing.
+    ///
+    /// Needed in this order: a layout in the new language before its
+    /// font is loaded draws boxes.
+    ///
+    /// The script's font may read every font of the device (hundreds of
+    /// ms on a phone) when its known file is not there: every text of
+    /// every page would be boxes without it.
+    fn follow_language(&mut self) {
+        self.languages.is_stale = false;
+        let Some(translations) = self.languages.translations.as_ref() else { return };
+        let tag: Option<String> = self.languages.picked.clone().or_else(|| self.device().system_language());
+        if self.languages.carried_out.as_ref() == Some(&tag) {
+            return;
+        }
+        let texts: Option<Locale> = tag.as_deref().and_then(|tag| translations(tag));
+        match (texts, tag.as_deref()) {
+            (Some(texts), Some(tag)) => {
+                #[cfg(feature = "gpu")]
+                let start: std::time::Instant = std::time::Instant::now();
+                let font: ScriptFont = self.languages.script_fonts.load(&mut self.assets.text.borrow_mut(), tag, true);
+                #[cfg(feature = "gpu")]
+                let font_ms: f64 = start.elapsed().as_secs_f64() * 1000.0;
+                self.show_locale(Some(Arc::new(texts)), tag);
+                #[cfg(feature = "gpu")]
+                log::info!("TURBODOT_LANGUAGE {tag}: font {font:?} in {font_ms:.2} ms, pages switched in {:.2} ms", start.elapsed().as_secs_f64() * 1000.0 - font_ms);
+                let _ = font;
+                self.languages.shown = Some(tag.to_string());
+            }
+            _ => {
+                #[cfg(feature = "gpu")]
+                if let Some(tag) = tag.as_deref() {
+                    log::info!("TURBODOT_LANGUAGE {tag}: the app has no texts for it, pages show their files' texts");
+                }
+                let files_language: String = std::mem::take(&mut self.languages.files_language);
+                self.show_locale(None, &files_language);
+                self.languages.files_language = files_language;
+                self.languages.shown = None;
+            }
+        }
+        self.languages.carried_out = Some(tag);
+    }
+
+    /// Hands every page `locale` and the text engine `bcp47`
+    /// (`set_locale`), and tells every live page when the texts are
+    /// other ones (`Page::language_changed`).
+    fn show_locale(&mut self, locale: Option<Arc<Locale>>, bcp47: &str) {
+        let is_same: bool = is_same_locale(&self.platform.locale, &locale);
+        self.assets.set_locale(locale.clone(), bcp47);
+        self.platform.locale = locale;
+        if is_same {
+            return;
+        }
+        for index in 0..self.objects.len() {
+            let id: PageId = PageId::from_index(index);
+            if self.objects[index].is_none() || !self.stack.contains(id) {
+                continue;
+            }
+            // Page's nodes get the texts before its code hears of them:
+            // what code reads there is in the new language.
+            self.stack.get_mut(id).runtime.set_locale(self.platform.locale.clone());
+            self.call(id, |page, host| page.language_changed(host));
+        }
     }
 
     /// Program's text engine and picture table.
@@ -715,6 +843,9 @@ impl<A: 'static> Program<A> {
     /// Returns true while something still moves. Host may stop asking for
     /// frames on false.
     pub fn frame(&mut self, width: f32, height: f32, dt: f32) -> bool {
+        if self.languages.is_stale {
+            self.follow_language();
+        }
         if (width, height) != self.size {
             self.size = (width, height);
             if !self.is_screen_from_host {
@@ -1145,10 +1276,16 @@ impl<A: 'static> Program<A> {
     /// `None` for texts as the files have them. `bcp47`: language's tag
     /// (`bg`, `ja`), which text is shaped and broken into lines by.
     ///
-    /// Every page has it from next frame.
+    /// Needed by a host that makes its languages' texts itself. A
+    /// program that handed its languages over (`set_translations`)
+    /// calls `set_language`, which loads the script's font too.
+    ///
+    /// Every live page has it now, and hears of it
+    /// (`Page::language_changed`); a page made later has it from its
+    /// `loaded`.
     pub fn set_locale(&mut self, locale: Option<Arc<Locale>>, bcp47: &str) {
-        self.assets.set_locale(locale.clone(), bcp47);
-        self.platform.locale = locale;
+        self.show_locale(locale, bcp47);
+        self.carry_out_requests();
     }
 
     /// Asks each drawn page for the draw commands of its `Surface
@@ -2121,7 +2258,7 @@ impl<A: 'static> Program<A> {
                 // No other page to call into: the pages are lent to
                 // `page_gpu`, which draws them.
                 let no_others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut [], before: &mut [], after: &mut [], split_at: id.index(), own: id, parent_of: &self.parent_of, back_stack: &self.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: None, backdrop_hearer: None };
-                let mut host: Host<'_, A> = Host { app: &mut self.app, ui: page_ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text }, platform: Platform { asks: &mut self.platform_asks, caller: id }, device: self.device.as_deref().unwrap_or(&NO_DEVICE), others: no_others };
+                let mut host: Host<'_, A> = Host { app: &mut self.app, ui: page_ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, device: self.device.as_deref().unwrap_or(&NO_DEVICE), language: Language { ask: &mut self.languages.ask, picked: self.languages.picked.as_deref(), shown: self.languages.shown.as_deref() }, others: no_others };
                 let mut page_gpu: PageGpu<'_> = PageGpu { device: &gpu.device, queue: &gpu.queue, renderer: &mut *renderer, assets: &self.assets, others, kept: &self.kept_off_screen };
                 object.before_draw(&mut host, &mut page_gpu);
             }
@@ -2192,7 +2329,7 @@ impl<A: 'static> Program<A> {
         self.nav.caller = Some(id);
         let (ui, before, after) = self.stack.one_and_other_slots(id);
         let others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut self.objects, before, after, split_at: id.index(), own: id, parent_of: &self.parent_of, back_stack: &self.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: self.backdrop, backdrop_hearer: self.backdrop_hearer };
-        let mut host: Host<'_, A> = Host { app: &mut self.app, ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text }, platform: Platform { asks: &mut self.platform_asks, caller: id }, device: self.device.as_deref().unwrap_or(&NO_DEVICE), others };
+        let mut host: Host<'_, A> = Host { app: &mut self.app, ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, device: self.device.as_deref().unwrap_or(&NO_DEVICE), language: Language { ask: &mut self.languages.ask, picked: self.languages.picked.as_deref(), shown: self.languages.shown.as_deref() }, others };
         let result: R = f(object.as_mut(), &mut host);
         self.nav.caller = None;
         self.objects[id.index()] = Some(object);
@@ -2300,7 +2437,13 @@ impl<A: 'static> Program<A> {
             self.check_asking_page();
         }
         self.nav.did_page_call_another = false;
-        while !self.nav.requests.is_empty() || self.nav.has_signals_to_hear {
+        while !self.nav.requests.is_empty() || self.nav.has_signals_to_hear || self.languages.ask.is_some() {
+            // Language first: a page opened in the same call is made in
+            // the new one.
+            if let Some(tag) = self.languages.ask.take() {
+                self.languages.picked = tag;
+                self.follow_language();
+            }
             if self.nav.has_signals_to_hear {
                 self.hand_signals_to_hear();
             }
