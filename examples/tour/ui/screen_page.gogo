@@ -1,0 +1,7 @@
+// The screen's size in device pixels, written by the page's code when
+// it loads and at every change of the screen.
+uses "look.gogo"
+
+View screenPage background=$back {
+    Label size text="", font_color=$ink, halign=center, valign=center
+}

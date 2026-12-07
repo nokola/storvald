@@ -118,20 +118,81 @@ impl FixedDeviceFacts {
 pub(crate) static NO_DEVICE: FixedDeviceFacts = FixedDeviceFacts::DEFAULT;
 
 /// Device's facts as a page's host holds them: `host.device`. Reads as
-/// `&dyn DeviceFacts` does: `host.device.local_date()`.
+/// `&dyn DeviceFacts` does: `host.device.local_date()`. Program's screen
+/// and clock are read here too: `host.device.screen()`,
+/// `host.device.now_secs()`.
 ///
 /// Needed so a call into a page costs one pointer for the device: which
 /// device answers is looked up at a read, and most calls read none. Same
-/// pointer leads to program's screen and clock (`Host::screen`,
-/// `Host::now_secs`), so those cost a call into a page nothing.
+/// pointer leads to program's screen and clock, so those cost a call
+/// into a page nothing.
+///
+/// A field of the host: a page reads it while it holds another field
+/// for writing (`host.ui`, `host.app`).
 #[derive(Clone, Copy)]
 pub struct DeviceRef<'a> {
     pub(crate) facts: &'a ProgramFacts,
 }
 
+impl<'a> DeviceRef<'a> {
+    /// Screen every page is laid out against: its size in device
+    /// pixels, device pixels per epx, view's size in epx, which way a
+    /// phone is held, cutout's insets.
+    ///
+    /// Needed by a page that works in device pixels or turns with the
+    /// phone: a texture as big as the window, a picture that stays
+    /// upright. A page told of a change (`Page::screen_changed`) reads
+    /// the new screen here. State that keeps its own numbers of the
+    /// screen (a paint app's brush pixel) works them out in
+    /// `App::gpu_ready` and in `App::screen_changed`, both called with
+    /// screen already set.
+    ///
+    /// Gotcha: `screen().safe_epx` holds cutout alone. Edges a page is
+    /// laid out against: `safe`.
+    ///
+    /// With no window: a screen made of frame's size
+    /// (`Screen::of_view`).
+    ///
+    /// Returned screen borrows program, not the host: a page keeps it
+    /// while it writes its nodes, state while it writes itself.
+    pub fn screen(&self) -> &'a Screen {
+        &self.facts.screen
+    }
+
+    /// Safe edges every page is laid out against, in epx: what
+    /// `padding=safe` reads. Cutout's insets, bottom raised over
+    /// system bars and a risen keyboard.
+    ///
+    /// Needed by a page that sizes a part against an inset in code: a
+    /// sheet that ends above the keyboard.
+    pub fn safe(&self) -> EdgesEpx {
+        self.facts.safe
+    }
+
+    /// Program's clock, in seconds: time since loop started, in a
+    /// window; sum of every frame's `dt` with none, unless host sets
+    /// it (`Program::set_now_secs`).
+    ///
+    /// Needed for a wait that ends whether or not frames are drawn
+    /// meanwhile: a row shown three seconds after a tap, a timer state
+    /// keeps. A test that steps frames moves the same clock.
+    pub fn now_secs(&self) -> f64 {
+        self.facts.now_secs
+    }
+
+    /// Clock (`now_secs`) at program's last input: a touch sample, a
+    /// key, a wheel turn, back, text of the keyboard.
+    ///
+    /// Needed by work that waits for user to rest: an undo history
+    /// compressed only a second after last touch.
+    pub fn last_input_secs(&self) -> f64 {
+        self.facts.last_input_secs
+    }
+}
+
 /// What a call into a page or into program's state reads of the program
 /// itself: its device (`host.device`), its screen and its clock
-/// (`Host::screen`, `Host::now_secs`, same on `AppHost`).
+/// (`DeviceRef::screen`, `DeviceRef::now_secs`).
 ///
 /// Needed as one struct program keeps: a host holds one pointer to it,
 /// so a call into a page costs the same however much a host can read.

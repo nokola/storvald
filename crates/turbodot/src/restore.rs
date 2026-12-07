@@ -14,8 +14,26 @@ use std::path::{Path, PathBuf};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use crate::device_facts::DeviceRef;
 use crate::page::{IntoPage, PageObject};
 use crate::pages::PageUi;
+
+/// What a page's `save` gets (`Restorable::save`): everything it reads
+/// to say what it keeps.
+///
+/// Needed as one value, as a page's `Host` is: `save` takes one
+/// parameter, reads through the names a page's other calls use
+/// (`host.app`, `host.ui`, `host.device`), and gets a fact more later
+/// with no page changed. Read-only: a save writes nothing.
+pub struct SaveHost<'a, A = ()> {
+    /// Program-wide state.
+    pub app: &'a A,
+    /// The page's nodes, for what the user typed or moved there.
+    pub ui: &'a PageUi,
+    /// Facts of the device, program's screen and clock: a size the page
+    /// keeps in device pixels reads `host.device.screen()`.
+    pub device: DeviceRef<'a>,
+}
 
 /// A page that comes back after the OS ended the program: it says what
 /// it keeps, and how it is made again from that.
@@ -26,7 +44,7 @@ use crate::pages::PageUi;
 ///
 /// impl Restorable<AppState> for EditPage {
 ///     type Saved = EditSaved;
-///     fn save(&self, app: &AppState, ui: &PageUi) -> EditSaved { .. }
+///     fn save(&self, host: &SaveHost<AppState>) -> EditSaved { .. }
 ///     fn restore(saved: EditSaved, app: &mut AppState) -> Option<EditPage> { .. }
 /// }
 ///
@@ -48,12 +66,13 @@ pub trait Restorable<A = ()>: Sized + 'static {
     /// here.
     type Saved: Serialize + DeserializeOwned;
 
-    /// What the page keeps now. `ui`: the page's nodes, for what the user
-    /// typed or moved there.
+    /// What the page keeps now. `host.ui`: the page's nodes, for what
+    /// the user typed or moved there. `host.app`: program's state.
+    /// `host.device`: the screen, for a size kept in device pixels.
     ///
     /// Called when the program is sent away (`Program::save_pages`),
     /// never each frame.
-    fn save(&self, app: &A, ui: &PageUi) -> Self::Saved;
+    fn save(&self, host: &SaveHost<'_, A>) -> Self::Saved;
 
     /// Makes the page again from what it kept, as its `new` makes it;
     /// its `loaded` and `show` follow, as at an open.
@@ -118,7 +137,7 @@ pub(crate) struct Restorer<A> {
     pub(crate) name: &'static str,
     /// What the page keeps, as JSON. `None`: `page` is not of this type,
     /// or what it keeps cannot be written as JSON.
-    pub(crate) save: fn(&dyn Any, &A, &PageUi) -> Option<serde_json::Value>,
+    pub(crate) save: fn(&dyn Any, &SaveHost<'_, A>) -> Option<serde_json::Value>,
     /// The page made again from what it kept. `None`: the JSON does not
     /// fit the page's `Saved`, or the page cannot come back.
     pub(crate) restore: RestoreFn<A>,
@@ -133,9 +152,9 @@ impl<A: 'static> Restorer<A> {
     }
 }
 
-fn save_page<A, P: Restorable<A>>(page: &dyn Any, app: &A, ui: &PageUi) -> Option<serde_json::Value> {
+fn save_page<A, P: Restorable<A>>(page: &dyn Any, host: &SaveHost<'_, A>) -> Option<serde_json::Value> {
     let page: &P = page.downcast_ref()?;
-    serde_json::to_value(page.save(app, ui)).ok()
+    serde_json::to_value(page.save(host)).ok()
 }
 
 fn restore_page<A: 'static, P: Restorable<A> + IntoPage<A, Kind>, Kind>(saved: serde_json::Value, app: &mut A) -> Option<Box<dyn PageObject<A>>> {

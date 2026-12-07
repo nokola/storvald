@@ -1378,7 +1378,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         // posed it again).
         self.recalc_screen((core.config.width, core.config.height));
         // The program has it from here: the hooks' `gpu_ready` and the
-        // state's read it there (`Program::screen`, `AppHost::screen`).
+        // state's read it there (`Program::screen`, `DeviceRef::screen`).
         let screen_now: Screen = *self.screen_service.screen();
         self.ui.program.set_screen(&screen_now, screen_now.safe_with_ime_lift(self.insets));
         // Warm the boot page's images: lay the pages out at the real size
@@ -3166,7 +3166,7 @@ pub(crate) mod tests {
     /// the edges alone when only they changed.
     ///
     /// Needed because the program's state and its pages read both off
-    /// the program (`AppHost::screen`, `Host::screen`, `Host::safe`).
+    /// the program (`DeviceRef::screen`, `DeviceRef::safe`).
     #[test]
     fn a_frame_hands_the_program_the_loops_screen() {
         let screen: Screen = test_screen(SIZE_PX);
@@ -3291,7 +3291,7 @@ pub(crate) mod tests {
     impl crate::Restorable<()> for ComesBack {
         type Saved = ();
 
-        fn save(&self, _app: &(), _ui: &PageUi) {}
+        fn save(&self, _host: &crate::SaveHost<'_, ()>) {}
 
         fn restore(_saved: (), _app: &mut ()) -> Option<ComesBack> {
             Some(ComesBack)

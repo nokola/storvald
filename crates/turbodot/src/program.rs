@@ -19,7 +19,7 @@ use crate::page::PageGpu;
 use crate::page::{Back, Fonts, Host, IntoPage, KeptOffScreen, Nav, OffScreenPage, OtherLivePages, PageKind, PageObject, Request, SignalsToHear};
 use crate::pages::{PageUi, PageId, PagePlatform, PagePose, PageStack, UiAssets, is_same_locale};
 use crate::platform::{PickedImage, Platform, PlatformAsk, PlatformAsks, SaveFailure, SavedImage, SharedImage};
-use crate::restore::{Restorable, Restorer, SavedFile, SavedPage, SavedPages, WaitingAsk};
+use crate::restore::{Restorable, Restorer, SaveHost, SavedFile, SavedPage, SavedPages, WaitingAsk};
 use crate::screen::{EdgesEpx, Screen, SizeEpx};
 use crate::script_fonts::ScriptFont;
 
@@ -272,8 +272,8 @@ pub struct Program<A = ()> {
     /// (`Host::platform`).
     platform_asks: PlatformAsks,
     /// Device, screen and clock, as every call into a page and into
-    /// state reads them (`host.device`, `Host::screen`,
-    /// `Host::now_secs`).
+    /// state reads them (`host.device`: `DeviceRef::screen`,
+    /// `DeviceRef::now_secs`).
     facts: ProgramFacts,
     /// True once host set the clock (`set_now_secs`): `frame` then
     /// leaves it alone.
@@ -862,7 +862,7 @@ impl<A: App> Program<A> {
     /// Host may stop asking for frames on false.
     pub fn frame(&mut self, width: f32, height: f32, dt: f32) -> bool {
         // Before state's call: its `frame` reads the screen this frame
-        // is laid out for (`AppHost::screen`).
+        // is laid out for (`DeviceRef::screen`).
         if (width, height) != self.size {
             self.set_size(width, height);
         }
@@ -887,7 +887,7 @@ impl<A: App> Program<A> {
     }
 
     /// With no measured screen (`set_screen`): makes screen that pages
-    /// and state read (`Host::screen`) of frame's size, device pixels
+    /// and state read (`DeviceRef::screen`) of frame's size, device pixels
     /// per epx and insets as last set.
     fn make_screen_of_size(&mut self) {
         if self.is_screen_measured {
@@ -1392,7 +1392,7 @@ impl<A: App> Program<A> {
     /// screen.landscape` follow `safe` and view's shape.
     ///
     /// Needed by a host that measures its screen (the loop): state and
-    /// pages read it (`AppHost::screen`, `Host::screen`), a phone's way
+    /// pages read it (`DeviceRef::screen`), a phone's way
     /// of being held and its density with it, which a frame's size
     /// alone does not say.
     ///
@@ -1410,12 +1410,12 @@ impl<A: App> Program<A> {
     }
 
     /// Screen every page is laid out against, as state and pages read
-    /// it (`AppHost::screen`, `Host::screen`).
+    /// it (`DeviceRef::screen`).
     pub fn screen(&self) -> &Screen {
         &self.facts.screen
     }
 
-    /// Safe edges every page is laid out against (`Host::safe`).
+    /// Safe edges every page is laid out against (`DeviceRef::safe`).
     pub fn safe(&self) -> EdgesEpx {
         self.facts.safe
     }
@@ -2024,7 +2024,8 @@ impl<A: App> Program<A> {
                 eprintln!("page `{}` does not come back after the OS ends the program, nor do the pages over it: it is not listed (`Program::restorable`)", object.page_type_name());
                 break;
             };
-            let Some(saved) = (restorer.save)(object.page(), &self.app, self.stack.get(id)) else {
+            let host: SaveHost<'_, A> = SaveHost { app: &self.app, ui: self.stack.get(id), device: DeviceRef { facts: &self.facts } };
+            let Some(saved) = (restorer.save)(object.page(), &host) else {
                 #[cfg(debug_assertions)]
                 eprintln!("page `{}` does not come back after the OS ends the program, nor do the pages over it: what it keeps (`Restorable::Saved`) cannot be written as JSON", object.page_type_name());
                 break;
@@ -2461,7 +2462,7 @@ impl<A: App> Program<A> {
 
     /// Program's clock, in seconds: sum of every frame's `dt`, unless
     /// host sets it (`set_now_secs`). State reads it as
-    /// `AppHost::now_secs`.
+    /// `DeviceRef::now_secs`.
     pub fn now_secs(&self) -> f64 {
         self.facts.now_secs
     }

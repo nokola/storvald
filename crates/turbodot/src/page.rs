@@ -9,7 +9,6 @@ use gogo_ui::{ChildPageName, CommandSurface, Event, EventKind, HandlerName, Node
 use crate::pages::{PageId, PageUi};
 use crate::device_facts::DeviceRef;
 use crate::language::Language;
-use crate::screen::{EdgesEpx, Screen};
 use crate::script_fonts::{ScriptFont, ScriptFonts};
 use crate::platform::{PickedImage, Platform, PlatformAsks, SaveFailure, SavedImage};
 #[cfg(feature = "gpu")]
@@ -178,55 +177,6 @@ pub(crate) struct SignalsToHear {
 }
 
 impl<'a, A: 'static> Host<'a, A> {
-    /// Screen every page is laid out against: its size in device
-    /// pixels, device pixels per epx, view's size in epx, which way a
-    /// phone is held, cutout's insets.
-    ///
-    /// Needed by a page that works in device pixels or turns with the
-    /// phone: a texture as big as the window, a picture that stays
-    /// upright. A page told of a change (`Page::screen_changed`) reads
-    /// the new screen here.
-    ///
-    /// Gotcha: `screen().safe_epx` holds cutout alone. Edges a page is
-    /// laid out against: `safe`.
-    ///
-    /// With no window: a screen made of frame's size
-    /// (`Screen::of_view`).
-    ///
-    /// Returned screen borrows program, not this host: a page keeps it
-    /// while it writes its nodes (`host.ui`).
-    pub fn screen(&self) -> &'a Screen {
-        &self.device.facts.screen
-    }
-
-    /// Safe edges every page is laid out against, in epx: what
-    /// `padding=safe` reads. Cutout's insets, bottom raised over
-    /// system bars and a risen keyboard.
-    ///
-    /// Needed by a page that sizes a part against an inset in code: a
-    /// sheet that ends above the keyboard.
-    pub fn safe(&self) -> EdgesEpx {
-        self.device.facts.safe
-    }
-
-    /// Program's clock, in seconds: time since loop started, in a
-    /// window; sum of every frame's `dt` with none, unless host sets
-    /// it (`Program::set_now_secs`).
-    ///
-    /// Needed for a wait that ends whether or not frames are drawn
-    /// meanwhile: a row shown three seconds after a tap.
-    pub fn now_secs(&self) -> f64 {
-        self.device.facts.now_secs
-    }
-
-    /// Clock (`now_secs`) at program's last input: a touch sample, a
-    /// key, a wheel turn, back, text of the keyboard.
-    ///
-    /// Needed by work that waits for user to rest.
-    pub fn last_input_secs(&self) -> f64 {
-        self.device.facts.last_input_secs
-    }
-
     /// Calls `call` now with the live page whose struct is a `P`.
     /// Allocates nothing.
     ///

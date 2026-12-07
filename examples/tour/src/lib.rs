@@ -77,8 +77,7 @@ impl turbodot::App for AppState {
 
     // Once a frame, before every page's `frame`.
     fn frame(host: &mut AppHost<'_, AppState>, _dt_sec: f32) {
-        let now_secs: f64 = host.now_secs();
-        host.app.step_autosave(now_secs);
+        host.app.step_autosave(host.device.now_secs());
     }
 
     // At a frame's end, after every page's `frame`. True: frames keep
@@ -336,8 +335,8 @@ pub mod edit {
     impl Restorable<AppState> for EditPage {
         type Saved = EditSaved;
 
-        fn save(&self, _app: &AppState, ui: &PageUi) -> EditSaved {
-            EditSaved { index: self.index, typed: ui.text_of(NAMES.note_text).unwrap_or("").to_string() }
+        fn save(&self, host: &SaveHost<AppState>) -> EditSaved {
+            EditSaved { index: self.index, typed: host.ui.text_of(NAMES.note_text).unwrap_or("").to_string() }
         }
 
         fn restore(saved: EditSaved, app: &mut AppState) -> Option<EditPage> {
@@ -432,6 +431,53 @@ pub mod fit {
                 self.fitted_for = room;
                 host.ui.runtime.set_prop(NAMES.picture, PropKey::Width, Value::VNum(room.w.min(room.h)));
             }
+        }
+    }
+}
+
+/// Recipe "How does a page read the device's facts?", the screen: a
+/// page that shows the screen's size in device pixels
+/// (`ui/screen_page.gogo`), written when it loads and at every change
+/// of the screen.
+pub mod screen_size {
+    use std::fmt::Write as _;
+
+    use turbodot::prelude::*;
+    use turbodot::orientation::SizePx;
+
+    use crate::AppState;
+    use crate::ui::screen_page::{Handler, NAMES, PAGE};
+
+    #[derive(Default)]
+    pub struct ScreenPage {
+        /// The size as text, reused so a change allocates nothing.
+        text: String,
+    }
+
+    impl ScreenPage {
+        fn show_size(&mut self, host: &mut Host<AppState>) {
+            let PageUi { page, runtime, .. } = &mut *host.ui;
+            // `host.device` is a field apart from `host.ui`: read with
+            // the page's nodes held.
+            let size_px: SizePx = host.device.screen().size_px;
+            self.text.clear();
+            let _ = write!(self.text, "{} x {} px", size_px.w, size_px.h);
+            runtime.set_text(page, NAMES.size, &self.text);
+        }
+    }
+
+    impl Page<AppState> for ScreenPage {
+        const PAGE: &'static BuiltPage = &PAGE;
+        type Handler = Handler;
+
+        fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<Handler>) {}
+
+        fn loaded(&mut self, host: &mut Host<'_, AppState>) {
+            self.show_size(host);
+        }
+
+        fn screen_changed(&mut self, host: &mut Host<'_, AppState>) {
+            self.show_size(host);
         }
     }
 }
@@ -1045,6 +1091,7 @@ mod tests {
 
     use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA, EventList, Mods, PropKey, Rect, Touch};
     use turbodot::prelude::*;
+    use turbodot::screen::{EdgesEpx, Screen, SizeEpx};
     use turbodot::{FixedDeviceFacts, PlatformAsk, Program, SavedPages};
 
     use super::*;
@@ -1055,6 +1102,7 @@ mod tests {
     use crate::drawer::DrawerPage;
     use crate::edit::EditPage;
     use crate::fit::FitPage;
+    use crate::screen_size::ScreenPage;
     use crate::gallery::GalleryPage;
     use crate::shop::ShopPage;
     use crate::toast::ToastPage;
@@ -1069,6 +1117,7 @@ mod tests {
     const SETTINGS: ui::settings_page::Names = ui::settings_page::NAMES;
     const COLLAGE: ui::collage_page::Names = ui::collage_page::NAMES;
     const FIT: ui::fit_page::Names = ui::fit_page::NAMES;
+    const SCREEN: ui::screen_page::Names = ui::screen_page::NAMES;
     const WORLD: ui::world_page::Names = ui::world_page::NAMES;
     const DRAWER: ui::drawer_page::Names = ui::drawer_page::NAMES;
     const COUNTER: ui::counter_page::Names = ui::counter_page::NAMES;
@@ -1300,6 +1349,19 @@ mod tests {
         let room: Rect = program.ui().rect(FIT.room);
         assert_eq!((room.w, room.h), (SIZE_EPX.0 - 40.0, SIZE_EPX.1 - 40.0));
         assert_eq!(program.ui().rect(FIT.picture).w, room.w.min(room.h));
+    }
+
+    #[test]
+    fn a_page_writes_the_screens_size_when_it_loads_and_at_each_change() {
+        let mut program: Program<AppState> = started();
+        program.go(ScreenPage::default());
+        let_the_slides_end(&mut program);
+        assert_eq!(program.ui().text_of(SCREEN.size), Some("480 x 640 px"), "`loaded`");
+        // As a loop does when the phone turns: the new screen, then the call.
+        let lying: Screen = Screen::of_view(SizeEpx { w: 640.0, h: 480.0 }, 1.0, EdgesEpx::default());
+        program.set_screen(&lying, EdgesEpx::default());
+        program.screen_changed();
+        assert_eq!(program.ui().text_of(SCREEN.size), Some("640 x 480 px"), "`screen_changed`");
     }
 
     #[test]

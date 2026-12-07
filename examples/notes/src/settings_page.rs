@@ -80,7 +80,7 @@ impl CachedPage<AppState> for SettingsPage {
 impl Restorable<AppState> for SettingsPage {
     type Saved = usize;
 
-    fn save(&self, _app: &AppState, _ui: &PageUi) -> usize {
+    fn save(&self, _host: &SaveHost<AppState>) -> usize {
         self.note_count
     }
 

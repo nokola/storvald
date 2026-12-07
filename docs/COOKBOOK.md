@@ -1739,8 +1739,8 @@ pub struct EditSaved {
 impl Restorable<AppState> for EditPage {
     type Saved = EditSaved;
 
-    fn save(&self, _app: &AppState, ui: &PageUi) -> EditSaved {
-        EditSaved { index: self.index, typed: ui.text_of(NAMES.note_text).unwrap_or("").to_string() }
+    fn save(&self, host: &SaveHost<AppState>) -> EditSaved {
+        EditSaved { index: self.index, typed: host.ui.text_of(NAMES.note_text).unwrap_or("").to_string() }
     }
 
     fn restore(saved: EditSaved, app: &mut AppState) -> Option<EditPage> {
@@ -1750,7 +1750,10 @@ impl Restorable<AppState> for EditPage {
 }
 ```
 
-`save` gets the page's nodes, for what the user typed or moved there.
+`save` gets one read-only `host`. `host.ui` is the page's nodes, for
+what the user typed or moved there, `host.app` is the program's state,
+and `host.device.screen()` is the screen, for a size the page keeps in
+device pixels.
 `restore` makes the struct, as `new` does; the page's `loaded` and
 `show` follow as at an open, and write the kept text back into its
 nodes. `Saved` is small: what the page shows and where. A photo or a
@@ -1816,8 +1819,7 @@ impl turbodot::App for AppState {
 
     // Once a frame, before every page's `frame`.
     fn frame(host: &mut AppHost<'_, AppState>, _dt_sec: f32) {
-        let now_secs: f64 = host.now_secs();
-        host.app.step_autosave(now_secs);
+        host.app.step_autosave(host.device.now_secs());
     }
 
     // At a frame's end, after every page's `frame`. True: frames keep
@@ -1836,8 +1838,8 @@ The functions take no `self`. The state is `host.app`, as in a page, and
 the same `host` reaches the pages: `host.with_page::<ToastPage>(..)`
 calls into a live page, `host.nav.go(..)` opens one, `host.platform`
 shares a picture or opens a link, `host.device` reads the date and the
-language, `host.screen()` is the screen, `host.now_secs()` is the
-program's clock.
+language, `host.device.screen()` is the screen, `host.device.now_secs()`
+is the program's clock.
 
 The calls, each with a default that does nothing:
 
@@ -2015,26 +2017,43 @@ program.set_device(Arc::new(FixedDeviceFacts {
 A program no test handed a device reads 1970-01-01, English and no
 fingers. In a window (`start`, `Loop`), pages read the real device.
 
-The screen and the clock come from the host too, each as one call:
+The screen and the clock are read through `host.device` too, each as
+one call:
 
-- `host.screen()` is the screen every page is laid out against: its size
-  in device pixels (`size_px`), device pixels per epx (`px_per_epx`),
-  the view's size in epx (`view_epx`) and which way a phone is held
-  (`orientation`). A page that makes a texture as big as the window
-  reads its size here.
-- `host.safe()` is the safe edges in epx, the same numbers
+- `host.device.screen()` is the screen every page is laid out against:
+  its size in device pixels (`size_px`), device pixels per epx
+  (`px_per_epx`), the view's size in epx (`view_epx`) and which way a
+  phone is held (`orientation`). A page that makes a texture as big as
+  the window reads its size here.
+- `host.device.safe()` is the safe edges in epx, the same numbers
   `padding=safe` uses: a cutout's insets, with the bottom raised over
-  the system bars and a risen keyboard. `host.screen().safe_epx` is the
-  cutout alone.
-- `host.now_secs()` is the program's clock, and `host.last_input_secs()`
-  the clock at the user's last touch, key or wheel turn.
+  the system bars and a risen keyboard.
+  `host.device.screen().safe_epx` is the cutout alone.
+- `host.device.now_secs()` is the program's clock, and
+  `host.device.last_input_secs()` the clock at the user's last touch,
+  key or wheel turn.
+
+`host.device` is a field of the host, like `host.ui` and `host.app`, so
+a page reads the screen while it holds its nodes for writing:
+
+```rust
+fn show_size(&mut self, host: &mut Host<AppState>) {
+    let PageUi { page, runtime, .. } = &mut *host.ui;
+    // `host.device` is a field apart from `host.ui`: read with
+    // the page's nodes held.
+    let size_px: SizePx = host.device.screen().size_px;
+    self.text.clear();
+    let _ = write!(self.text, "{} x {} px", size_px.w, size_px.h);
+    runtime.set_text(page, NAMES.size, &self.text);
+}
+```
 
 A page that keeps something sized for the screen writes
 `Page::screen_changed`, which runs when a fact of the screen changed,
-with the new screen already in `host.screen()`. The program's state has
-the same four calls on its own host. With no window (a test) the screen
-is made of the frame's size, and a test sets a measured one with
-`Program::set_screen`.
+with the new screen already in `host.device.screen()`. The program's
+state has the same four calls on its own host. With no window (a test)
+the screen is made of the frame's size, and a test sets a measured one
+with `Program::set_screen`.
 
 What a page asks the device to do (a photo, a save, a link) is
 `host.platform`, in the recipe above.

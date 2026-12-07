@@ -3434,7 +3434,7 @@ mod tests {
 
     impl turbodot::Restorable<AppState> for SavingPage {
         type Saved = ();
-        fn save(&self, _app: &AppState, _ui: &PageUi) {}
+        fn save(&self, _host: &turbodot::SaveHost<AppState>) {}
         fn restore(_saved: (), _app: &mut AppState) -> Option<SavingPage> {
             Some(SavingPage::default())
         }
@@ -3491,6 +3491,62 @@ mod tests {
         assert!(program.is_waiting_for_answer() && !program.is_waiting_for_image(), "the page waits for the save's answer again, and for no photo");
         assert!(program.image_saved(Err(SaveFailure::Failed { error: "disk full".to_string() })));
         assert_eq!(program.page::<SavingPage>().and_then(|page| page.saved.clone()), Some(Err(SaveFailure::Failed { error: "disk full".to_string() })));
+    }
+
+    /// `edit_page.gogo` as a page that reads the screen: each frame
+    /// with its nodes held for writing, and at a save.
+    #[derive(Default)]
+    struct ScreenReadingPage {
+        /// The screen's width in device pixels, as the last frame read it.
+        width_seen_px: i32,
+        /// The width the page kept at a save, once it came back.
+        width_kept_px: Option<i32>,
+    }
+
+    impl Page<AppState> for ScreenReadingPage {
+        const PAGE: &'static BuiltPage = &edit_page::PAGE;
+        type Handler = edit_page::Handler;
+        fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<edit_page::Handler>) {}
+        fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
+            let PageUi { page, runtime, .. } = &mut *host.ui;
+            // `host.device` is a field apart from `host.ui`: read with
+            // the page's nodes held.
+            self.width_seen_px = host.device.screen().size_px.w;
+            runtime.set_visible(page, EDIT.add_photo, self.width_seen_px > 0);
+        }
+    }
+
+    impl turbodot::Restorable<AppState> for ScreenReadingPage {
+        type Saved = i32;
+        fn save(&self, host: &turbodot::SaveHost<AppState>) -> i32 {
+            host.device.screen().size_px.w
+        }
+        fn restore(saved: i32, _app: &mut AppState) -> Option<ScreenReadingPage> {
+            Some(ScreenReadingPage { width_seen_px: 0, width_kept_px: Some(saved) })
+        }
+    }
+
+    /// A page reads the screen through `host.device` while it holds its
+    /// nodes for writing, and its `save` reads the same screen.
+    ///
+    /// Needed because a page that keeps a size in device pixels (a crop
+    /// rectangle) scales it by the screen when the program is sent away.
+    #[test]
+    fn a_page_reads_the_screen_with_its_nodes_held_and_at_a_save() {
+        let mut program: Program<AppState> = started_with_pages_that_come_back(AppState::default());
+        program.restorable::<ScreenReadingPage, _>();
+        program.go(ScreenReadingPage::default());
+        let_the_slides_end(&mut program);
+        let width_px: i32 = program.screen().size_px.w;
+        assert!(width_px > 0);
+        assert_eq!(program.page::<ScreenReadingPage>().expect("on screen").width_seen_px, width_px);
+        let saved: turbodot::SavedPages = program.save_pages();
+        drop(program);
+
+        let mut program: Program<AppState> = Program::new(&crate::ui::BUILT, AppState::default(), HomePage).expect("the pages can be shown");
+        program.restorable::<ScreenReadingPage, _>();
+        assert_eq!(program.restore_pages(&saved), 1);
+        assert_eq!(program.page::<ScreenReadingPage>().and_then(|page| page.width_kept_px), Some(width_px), "`save` read the screen");
     }
 
     /// A saved file written before saves had answers (its waiting page
@@ -3593,8 +3649,8 @@ mod tests {
         }
         fn frame(host: &mut turbodot::AppHost<'_, Heard>, _dt_sec: f32) {
             host.app.log.push("state frame");
-            host.app.clock_read = (host.now_secs(), host.last_input_secs());
-            host.app.screen_read = Some((*host.screen(), host.safe()));
+            host.app.clock_read = (host.device.now_secs(), host.device.last_input_secs());
+            host.app.screen_read = Some((*host.device.screen(), host.device.safe()));
             host.app.is_frame_asked = host.app.frames_asked > 0;
             host.app.frames_asked = host.app.frames_asked.saturating_sub(1);
         }
@@ -3651,7 +3707,7 @@ mod tests {
         fn handle(&mut self, _host: &mut Host<Heard>, _event: PageEvent<edit_page::Handler>) {}
         fn frame(&mut self, host: &mut Host<Heard>, _dt_sec: f32) {
             host.app.log.push("page frame");
-            host.app.page_read = Some((*host.screen(), host.safe(), host.now_secs(), host.last_input_secs()));
+            host.app.page_read = Some((*host.device.screen(), host.device.safe(), host.device.now_secs(), host.device.last_input_secs()));
             if host.app.does_page_start_work {
                 host.app.does_page_start_work = false;
                 host.app.is_work_running = true;

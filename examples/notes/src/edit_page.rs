@@ -128,8 +128,8 @@ impl Page<AppState> for EditPage {
 impl Restorable<AppState> for EditPage {
     type Saved = EditSaved;
 
-    fn save(&self, _app: &AppState, ui: &PageUi) -> EditSaved {
-        EditSaved { index: self.index, typed: ui.text_of(NAMES.note_text).unwrap_or("").to_string(), did_warn: self.did_warn, photo: self.photo.clone() }
+    fn save(&self, host: &SaveHost<AppState>) -> EditSaved {
+        EditSaved { index: self.index, typed: host.ui.text_of(NAMES.note_text).unwrap_or("").to_string(), did_warn: self.did_warn, photo: self.photo.clone() }
     }
 
     /// `None` when the notes changed meanwhile: the note would no longer

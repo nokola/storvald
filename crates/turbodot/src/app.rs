@@ -12,7 +12,6 @@ use crate::language::Language;
 use crate::page::{Fonts, Host, Nav, OtherLivePages, call_live_page};
 use crate::pages::PageId;
 use crate::platform::{PlatformAsk, PlatformAsks, SharedImage};
-use crate::screen::{EdgesEpx, Screen};
 
 /// Calls a program's state gets from the engine. State that needs none
 /// writes `impl turbodot::App for AppState {}`.
@@ -158,6 +157,8 @@ pub struct AppHost<'a, A = ()> {
     /// link, hold screen's rotation.
     pub platform: AppPlatform<'a>,
     /// Facts of the device: today's date, its language, its memory.
+    /// Program's screen and clock are read through it too (`screen`,
+    /// `safe`, `now_secs`, `last_input_secs`).
     pub device: DeviceRef<'a>,
     /// Program's language: switches every page to another, says which
     /// one shows.
@@ -167,42 +168,6 @@ pub struct AppHost<'a, A = ()> {
 }
 
 impl<'a, A: 'static> AppHost<'a, A> {
-    /// Screen every page is laid out against, as `Host::screen`.
-    ///
-    /// Needed by state that keeps its own numbers of the screen (a
-    /// paint app's brush pixel): it works them out in `gpu_ready` and
-    /// in `screen_changed`, both called with screen already set.
-    ///
-    /// Returned screen borrows program, not this host: state keeps it
-    /// while it writes itself (`host.app`).
-    pub fn screen(&self) -> &'a Screen {
-        &self.device.facts.screen
-    }
-
-    /// Safe edges every page is laid out against, as `Host::safe`.
-    pub fn safe(&self) -> EdgesEpx {
-        self.device.facts.safe
-    }
-
-    /// Program's clock, in seconds: time since loop started, in a
-    /// window; sum of every frame's `dt` with none, unless host sets
-    /// it (`Program::set_now_secs`).
-    ///
-    /// Needed for a timer state keeps: a test that steps frames moves
-    /// the same clock.
-    pub fn now_secs(&self) -> f64 {
-        self.device.facts.now_secs
-    }
-
-    /// Clock (`now_secs`) at program's last input: a touch sample, a
-    /// key, a wheel turn, back, text of the keyboard.
-    ///
-    /// Needed by work that waits for user to rest: an undo history
-    /// compressed only a second after last touch.
-    pub fn last_input_secs(&self) -> f64 {
-        self.device.facts.last_input_secs
-    }
-
     /// Calls `call` now with the live page whose struct is a `P`, as
     /// `Host::with_page`. Allocates nothing.
     ///

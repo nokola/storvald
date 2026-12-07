@@ -2,8 +2,8 @@
 //! epx, the view's size in epx, which way the phone is held and the safe
 //! edges. How big an epx is (`UiScale`) is a start option; the loop
 //! measures the screen each frame (`ScreenService`), and hands it to the
-//! program, where a page and the program's state read it (`Host::screen`,
-//! `AppHost::screen`).
+//! program, where a page and the program's state read it
+//! (`DeviceRef::screen`).
 //!
 //! Needed so every page, the engine's and an app's, lays out against one
 //! set of facts the engine owns; an app adds its own numbers on top (a
@@ -114,7 +114,7 @@ pub struct Screen {
     /// The screen's own safe edges in epx: a cutout's insets, on the
     /// edges it sits on, or a pretend notch.
     ///
-    /// Gotcha: not the edges a page lays out against (`Host::safe`): a
+    /// Gotcha: not the edges a page lays out against (`DeviceRef::safe`): a
     /// risen keyboard and the system bars are not in it
     /// (`safe_with_ime_lift`).
     pub safe_epx: EdgesEpx,
@@ -126,7 +126,7 @@ impl Screen {
     /// per epx, with `safe_epx` as its safe edges.
     ///
     /// Needed so a page reads its screen the same way with a window and
-    /// without one (`Host::screen`).
+    /// without one (`DeviceRef::screen`).
     ///
     /// A view wider than tall is held with the portrait top on the left
     /// (`LandscapeLeft`), as a PC's window is. Its density is

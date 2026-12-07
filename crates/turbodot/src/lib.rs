@@ -49,10 +49,11 @@
 //!   `resumed`, `screen_changed`, `memory_low`, `quitting`,
 //!   `focus_lost`.
 //! - A page reads the screen it is laid out against and the program's
-//!   clock from its host: `host.screen()` (size in device pixels, device
-//!   pixels per epx, which way a phone is held), `host.safe()` (the safe
-//!   edges `padding=safe` uses), `host.now_secs()`,
-//!   `host.last_input_secs()`. The state's host has the same four.
+//!   clock through its host's device: `host.device.screen()` (size in
+//!   device pixels, device pixels per epx, which way a phone is held),
+//!   `host.device.safe()` (the safe edges `padding=safe` uses),
+//!   `host.device.now_secs()`, `host.device.last_input_secs()`. The
+//!   state's host has the same four.
 //! - A page whose file is picked while the program runs, as a gallery of
 //!   an app's pages picks one by its name, is a [`FileOnlyPage`]:
 //!   `host.nav.go(FileOnlyPage::new(&ui::help_page::PAGE))`. It has no
@@ -253,7 +254,7 @@ pub use platform::{mime_type_of, PickedImage, Platform, PlatformAsk, SaveFailure
 #[cfg(feature = "ui")]
 pub use program::{Built, EditBarPage, Program};
 #[cfg(feature = "ui")]
-pub use restore::{Restorable, SavedPages};
+pub use restore::{Restorable, SaveHost, SavedPages};
 #[cfg(feature = "window")]
 pub use plain_start::{start, NoHooks};
 #[cfg(all(feature = "window", target_os = "android"))]
@@ -267,7 +268,7 @@ pub use start_options::StartOptions;
 #[cfg(feature = "ui")]
 pub mod prelude {
     pub use crate::pages::{PageUi, TexturePlacement};
-    pub use crate::{Back, BuiltPage, CachedPage, DeviceFacts, Fonts, Host, Language, LocalDate, OffScreenPage, Os, Page, PageEvent, PageGpu, PageKind, PickedImage, Restorable, SaveFailure, SavePlace, SavedImage};
+    pub use crate::{Back, BuiltPage, CachedPage, DeviceFacts, Fonts, Host, Language, LocalDate, OffScreenPage, Os, Page, PageEvent, PageGpu, PageKind, PickedImage, Restorable, SaveFailure, SaveHost, SavePlace, SavedImage};
     pub use gogo_ui::runtime::{Item, ItemKey, ItemValue};
     pub use gogo_ui::{Buttons, CommandSurface, EventKind, GpuSurface, HoverPhase, Mods, NodeId, Phase, PictureSurface, PointerSample, PxPoint, SurfaceCommands, Tool};
     pub use gogo_ui::{Widget, WidgetCx, WidgetEvent, WidgetSet, WidgetShape};
