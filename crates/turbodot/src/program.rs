@@ -480,21 +480,23 @@ impl<A: App> Program<A> {
                 let font: ScriptFont = self.languages.script_fonts.load(&mut self.assets.text.borrow_mut(), tag, true);
                 #[cfg(feature = "gpu")]
                 let font_ms: f64 = start.elapsed().as_secs_f64() * 1000.0;
+                // Before pages are told: a page reads the new tag in its
+                // `language_changed` (`host.language.shown()`).
+                self.languages.pick.shown = Some(tag.to_string());
                 self.show_locale(Some(Arc::new(texts)), tag);
                 #[cfg(feature = "gpu")]
                 log::info!("TURBODOT_LANGUAGE {tag}: font {font:?} in {font_ms:.2} ms, pages switched in {:.2} ms", start.elapsed().as_secs_f64() * 1000.0 - font_ms);
                 let _ = font;
-                self.languages.pick.shown = Some(tag.to_string());
             }
             _ => {
                 #[cfg(feature = "gpu")]
                 if let Some(tag) = tag.as_deref() {
                     log::info!("TURBODOT_LANGUAGE {tag}: the app has no texts for it, pages show their files' texts");
                 }
+                self.languages.pick.shown = None;
                 let files_language: String = std::mem::take(&mut self.languages.files_language);
                 self.show_locale(None, &files_language);
                 self.languages.files_language = files_language;
-                self.languages.pick.shown = None;
             }
         }
         self.languages.carried_out = Some(tag);

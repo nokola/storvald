@@ -753,8 +753,9 @@ pub trait Page<A = ()>: Sized + 'static {
     /// (`text=/key`) switch by themselves, a text code put together ("2
     /// more") stays in the old language until code writes it again.
     ///
-    /// Page's nodes have the new language when this runs. A page made
-    /// later has it from its `loaded`.
+    /// Page's nodes have the new language when this runs, and
+    /// `host.language.shown()` names it. A page made later has it from
+    /// its `loaded`.
     fn language_changed(&mut self, host: &mut Host<'_, A>) {
         let _ = host;
     }

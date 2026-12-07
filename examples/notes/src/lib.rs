@@ -450,6 +450,7 @@ mod tests {
             type Handler = edit_page::Handler;
             fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<edit_page::Handler>) {}
             fn language_changed(&mut self, host: &mut Host<AppState>) {
+                assert_eq!(host.language.shown().is_some(), host.ui.runtime.locale.is_some(), "`shown` names the language the nodes have");
                 host.app.page_log.push(if host.ui.runtime.locale.is_some() { "heard a translation" } else { "heard the files' texts" });
             }
         }
