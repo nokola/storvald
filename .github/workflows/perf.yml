@@ -40,11 +40,7 @@ jobs:
       - run: rustup update stable --no-self-update
       # Valgrind alone, none of the packages it only recommends: with
       # them this step took seven minutes of a nine minute run.
-      #
-      # Fontconfig's build files with it. Needed because gogo-text finds
-      # Linux's fonts through fontconfig (parley's fontique), and that
-      # crate's build asks pkg-config for the library.
-      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends valgrind libfontconfig1-dev pkg-config
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends valgrind
       - run: cargo build --release -p storvald-perf
       - name: Take the perf-data branch, or start it
         run: |

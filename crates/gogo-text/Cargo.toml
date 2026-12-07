@@ -22,3 +22,8 @@ parley = "0.14.0"
 swash = "0.2.10"
 # A fallback font file is mapped, not copied into memory.
 memmap2 = "0.9.12"
+# parley's font lookup, named here only for its Linux switch: fontconfig
+# is loaded when a program runs. Needed so a Linux build asks for no
+# system package: without the switch the build stops unless
+# fontconfig's build files are installed. Version: the one parley uses.
+fontique = { version = "0.14.0", default-features = false, features = ["fontconfig-dlopen"] }

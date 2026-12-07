@@ -699,6 +699,7 @@ dependencies = [
 name = "gogo-text"
 version = "0.6.0"
 dependencies = [
+ "fontique",
  "gogo-ui",
  "memmap2",
  "parley",
