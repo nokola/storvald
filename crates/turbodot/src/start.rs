@@ -420,17 +420,17 @@ impl<A: App> Ui<A> {
     }
 
     /// Hands the program this frame's screen: `screen`, and `safe`, its
-    /// safe edges plus the IME lift. First in a frame, before the
-    /// program's state and its pages hear of a change
-    /// (`Program::screen_changed`).
+    /// safe edges plus the IME lift. First in a frame, before the hooks'
+    /// `before_pages`, and before the program's state and its pages hear
+    /// of a change (`Program::screen_changed`): all of them read the
+    /// frame's screen off the program.
     ///
     /// Returns the platform every page reads, built from them and the
     /// assets' language: the screen class and turn from the view's size.
     fn set_screen(&mut self, screen: &Screen, safe: EdgesEpx) -> PagePlatform {
         let view: SizeEpx = screen.view_epx;
         let platform: PagePlatform = PagePlatform::new(safe.to_array(), gogo_ui::Orientation::from_view(view.w, view.h), gogo_ui::ScreenClass::from_view(view.w, view.h), self.program.assets().locale.clone());
-        self.program.set_epx(screen.px_per_epx);
-        self.program.set_screen_and_insets(platform.safe, platform.orientation, platform.class);
+        self.program.set_screen(screen, safe);
         platform
     }
 
@@ -1326,6 +1326,10 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         // showed its picture about 3x zoomed on the S24 until a gesture
         // posed it again).
         self.recalc_screen((core.config.width, core.config.height));
+        // The program has it from here: the hooks' `gpu_ready` and the
+        // state's read it there (`Program::screen`, `AppHost::screen`).
+        let screen_now: Screen = *self.screen_service.screen();
+        self.ui.program.set_screen(&screen_now, screen_now.safe_with_ime_lift(self.insets));
         // Warm the boot page's images: lay the pages out at the real size
         // once and decode what their draw lists name (not `loading=lazy`),
         // so the first frame decodes nothing.
@@ -1852,10 +1856,11 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         let app_start = Instant::now();
         let app_allocs_at: u64 = alloc_count::allocations();
         let facts = FrameFacts { dt, now_secs, size_px: screen, screen: &screen_now, screen_changed, safe, keyboard_shown };
-        self.with_hooks(|h, cx| h.before_pages(cx, &facts));
-        // The program has the frame's screen before its state and its
-        // pages hear that it changed, and both hear it before their frame.
+        // The program has the frame's screen before the hooks' frame,
+        // and before its state and its pages hear that it changed; both
+        // hear it before their frame.
         let platform: PagePlatform = self.ui.set_screen(&screen_now, safe);
+        self.with_hooks(|h, cx| h.before_pages(cx, &facts));
         if screen_changed {
             self.ui.program.screen_changed();
             // A turn's new layout settles over the next frames (the
@@ -3075,6 +3080,22 @@ pub(crate) mod tests {
         assert!(ui.go("wide"), "the test page declares it");
         assert!(is_wide(&ui), "and is flipped to it");
         assert!(!ui.go("noSuchArrangement"), "a name no page declares is a miss");
+    }
+
+    /// A frame hands the program the loop's screen and safe edges, and
+    /// the edges alone when only they changed.
+    ///
+    /// Needed because the program's state and its pages read both off
+    /// the program (`AppHost::screen`, `Host::screen`, `Host::safe`).
+    #[test]
+    fn a_frame_hands_the_program_the_loops_screen() {
+        let screen: Screen = test_screen(SIZE_PX);
+        let mut ui = Ui::new(test_program());
+        ui.frame(0.016, SIZE_PX, &screen, EdgesEpx::default());
+        assert_eq!((*ui.program.screen(), ui.program.safe()), (screen, EdgesEpx::default()));
+        let lifted = EdgesEpx { bottom: 120.0, ..EdgesEpx::default() };
+        ui.frame(0.016, SIZE_PX, &screen, lifted);
+        assert_eq!((*ui.program.screen(), ui.program.safe()), (screen, lifted), "a risen keyboard lifts the safe bottom with no change of the screen");
     }
 
     /// A page of the program that moves keeps the program busy until it

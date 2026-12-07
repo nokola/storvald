@@ -16,10 +16,11 @@ use crate::device_facts::{DeviceFacts, DeviceRef, NO_DEVICE};
 use crate::language::{Language, Languages};
 #[cfg(feature = "gpu")]
 use crate::page::PageGpu;
-use crate::page::{Back, Fonts, Host, IntoPage, KeptOffScreen, Nav, OffScreenPage, OtherLivePages, PageKind, PageObject, Request, SignalsToHear};
+use crate::page::{Back, Fonts, Host, IntoPage, KeptOffScreen, Nav, OffScreenPage, OtherLivePages, PageKind, PageObject, ProgramFacts, Request, SignalsToHear};
 use crate::pages::{PageUi, PageId, PagePlatform, PagePose, PageStack, UiAssets, is_same_locale};
 use crate::platform::{PickedImage, Platform, PlatformAsk, PlatformAsks, SaveFailure, SavedImage, SharedImage};
 use crate::restore::{Restorable, Restorer, SavedFile, SavedPage, SavedPages, WaitingAsk};
+use crate::screen::{EdgesEpx, Screen, SizeEpx};
 use crate::script_fonts::ScriptFont;
 
 /// Root of a page: first node of its file.
@@ -274,13 +275,15 @@ pub struct Program<A = ()> {
     /// Pages' asks of the device, and the page that waits for a photo
     /// (`Host::platform`).
     platform_asks: PlatformAsks,
-    /// Program's clock, in seconds (`now_secs`).
-    now_secs: f64,
+    /// Program's screen and clock, as every call into a page and into
+    /// state reads them (`Host::screen`, `Host::now_secs`).
+    facts: ProgramFacts,
     /// True once host set the clock (`set_now_secs`): `frame` then
     /// leaves it alone.
     is_clock_from_host: bool,
-    /// Clock at program's last input (`last_input_secs`).
-    last_input_secs: f64,
+    /// True once host set a measured screen (`set_screen`): `frame`
+    /// then makes none of its size.
+    is_screen_measured: bool,
 }
 
 /// Takes off `renderer` the pictures `page_ui`'s code took off their
@@ -365,9 +368,9 @@ impl<A: App> Program<A> {
             signals_to_hear: Vec::new(),
             restorers: Vec::new(),
             platform_asks: PlatformAsks::default(),
-            now_secs: 0.0,
+            facts: ProgramFacts::new(),
             is_clock_from_host: false,
-            last_input_secs: 0.0,
+            is_screen_measured: false,
         };
         program.open(first.into_page_object().0, Arrival::Plays);
         program.carry_out_requests();
@@ -824,7 +827,10 @@ impl<A: App> Program<A> {
     /// has more pixels, and measured at 100 % it comes out soft and a
     /// little off its place.
     pub fn set_epx(&mut self, epx: f32) {
-        self.epx = epx;
+        if epx != self.epx {
+            self.epx = epx;
+            self.make_screen_of_size();
+        }
     }
 
     /// Device pixels per epx, as last set.
@@ -855,8 +861,41 @@ impl<A: App> Program<A> {
     /// Returns true while something still moves, or state or a page
     /// asked for more frames. Host may stop asking for frames on false.
     pub fn frame(&mut self, width: f32, height: f32, dt: f32) -> bool {
+        // Before state's call: its `frame` reads the screen this frame
+        // is laid out for (`AppHost::screen`).
+        if (width, height) != self.size {
+            self.set_size(width, height);
+        }
         let is_app_asking_for_frames: bool = self.app_frame(dt);
         self.frame_after_app(width, height, dt) | is_app_asking_for_frames
+    }
+
+    /// Takes `width` x `height` epx as frame's size. With no screen of
+    /// host's (`set_screen`, `set_screen_and_insets`), makes one of the
+    /// size: orientation and class off its shape, no insets.
+    ///
+    /// Needed apart from a frame: size changes on few frames, and a
+    /// frame that changes nothing pays one compare.
+    #[cold]
+    #[inline(never)]
+    fn set_size(&mut self, width: f32, height: f32) {
+        self.size = (width, height);
+        if !self.is_screen_from_host {
+            self.platform.set_screen_and_insets([0.0; 4], Orientation::from_view(width, height), ScreenClass::from_view(width, height));
+        }
+        self.make_screen_of_size();
+    }
+
+    /// With no measured screen (`set_screen`): makes screen that pages
+    /// and state read (`Host::screen`) of frame's size, device pixels
+    /// per epx and insets as last set.
+    fn make_screen_of_size(&mut self) {
+        if self.is_screen_measured {
+            return;
+        }
+        let safe: EdgesEpx = EdgesEpx::from_array(self.platform.safe);
+        self.facts.screen = Screen::of_view(SizeEpx { w: self.size.0, h: self.size.1 }, self.epx, safe);
+        self.facts.safe = safe;
     }
 
     /// State's part of a frame (`App::frame`), after the clock's step.
@@ -867,7 +906,7 @@ impl<A: App> Program<A> {
     /// Returns true while state asks for more frames.
     pub(crate) fn app_frame(&mut self, dt: f32) -> bool {
         if !self.is_clock_from_host {
-            self.now_secs += f64::from(dt);
+            self.facts.now_secs += f64::from(dt);
         }
         self.call_app(|host| A::frame(host, dt))
     }
@@ -878,10 +917,7 @@ impl<A: App> Program<A> {
             self.follow_language();
         }
         if (width, height) != self.size {
-            self.size = (width, height);
-            if !self.is_screen_from_host {
-                self.platform.set_screen_and_insets([0.0; 4], Orientation::from_view(width, height), ScreenClass::from_view(width, height));
-            }
+            self.set_size(width, height);
         }
         for (id, page_ui) in self.stack.iter_mut() {
             match page_ui.refresh(&mut self.reload) {
@@ -1239,7 +1275,7 @@ impl<A: App> Program<A> {
 
     /// Hands the Surface that has the mouse what the mouse did.
     fn to_captured(&mut self, what: CapturedMouse, t: f64, mods: Mods) {
-        self.last_input_secs = self.now_secs;
+        self.facts.last_input_secs = self.facts.now_secs;
         let Some(by) = self.captured else { return };
         let buttons: Buttons = self.mouse_buttons;
         let page: &mut PageUi = self.stack.get_mut(by.page);
@@ -1305,6 +1341,42 @@ impl<A: App> Program<A> {
     pub fn set_screen_and_insets(&mut self, safe: [f32; 4], orientation: Orientation, class: ScreenClass) {
         self.is_screen_from_host = true;
         self.platform.set_screen_and_insets(safe, orientation, class);
+        self.make_screen_of_size();
+    }
+
+    /// Sets a measured screen: `screen`, and `safe`, edges pages are
+    /// laid out against (cutout's insets, bottom raised over system
+    /// bars and a risen keyboard). Pages are drawn at
+    /// `screen.px_per_epx`; `padding_top=safe` and `when
+    /// screen.landscape` follow `safe` and view's shape.
+    ///
+    /// Needed by a host that measures its screen (the loop): state and
+    /// pages read it (`AppHost::screen`, `Host::screen`), a phone's way
+    /// of being held and its density with it, which a frame's size
+    /// alone does not say.
+    ///
+    /// From first call on, `frame` makes no screen of its size: host
+    /// calls again when a fact changed, before `frame`, and then tells
+    /// state and pages (`screen_changed`).
+    pub fn set_screen(&mut self, screen: &Screen, safe: EdgesEpx) {
+        self.is_screen_measured = true;
+        self.is_screen_from_host = true;
+        self.facts.screen = *screen;
+        self.facts.safe = safe;
+        self.epx = screen.px_per_epx;
+        let view: SizeEpx = screen.view_epx;
+        self.platform.set_screen_and_insets(safe.to_array(), Orientation::from_view(view.w, view.h), ScreenClass::from_view(view.w, view.h));
+    }
+
+    /// Screen every page is laid out against, as state and pages read
+    /// it (`AppHost::screen`, `Host::screen`).
+    pub fn screen(&self) -> &Screen {
+        &self.facts.screen
+    }
+
+    /// Safe edges every page is laid out against (`Host::safe`).
+    pub fn safe(&self) -> EdgesEpx {
+        self.facts.safe
     }
 
     /// Language of every page. `locale`: translated texts (`text=/key`),
@@ -1418,7 +1490,7 @@ impl<A: App> Program<A> {
     ///
     /// Returns false when no page took the sample.
     pub fn pointer(&mut self, touch: Touch) -> bool {
-        self.last_input_secs = self.now_secs;
+        self.facts.last_input_secs = self.facts.now_secs;
         // The mouse's buttons and place follow every sample of it, also
         // one a host that keeps the buttons itself hands on here: a
         // captured mouse reads them (`mouse_button` after a press that
@@ -1815,7 +1887,7 @@ impl<A: App> Program<A> {
 
     /// One key press, for control that has the keyboard.
     pub fn key(&mut self, key: Key, mods: Mods) {
-        self.last_input_secs = self.now_secs;
+        self.facts.last_input_secs = self.facts.now_secs;
         let top: PageId = self.top();
         if !self.stack.get(top).kept.is_laid_out() {
             return;
@@ -1840,7 +1912,7 @@ impl<A: App> Program<A> {
     ///
     /// `mods`: keys held. A box with `on:wheel=` gets them with the turn.
     pub fn wheel(&mut self, x: f32, y: f32, notches: f32, mods: Mods) -> bool {
-        self.last_input_secs = self.now_secs;
+        self.facts.last_input_secs = self.facts.now_secs;
         if self.captured.is_some() {
             self.to_captured(CapturedMouse::Wheel { notches }, 0.0, mods);
             return true;
@@ -2114,7 +2186,7 @@ impl<A: App> Program<A> {
     /// of its selection, and hands its page the change. Does nothing
     /// when no field has the keyboard.
     pub fn paste(&mut self, text: &str) {
-        self.last_input_secs = self.now_secs;
+        self.facts.last_input_secs = self.facts.now_secs;
         let Some(id) = self.stack.focused() else { return };
         let page: &mut PageUi = self.stack.get_mut(id);
         let events: EventList = page.input.paste(&mut page.page, &mut page.runtime, text);
@@ -2142,7 +2214,7 @@ impl<A: App> Program<A> {
     /// of its edits: written into field that holds the caret, and its
     /// page is handed the change. Does nothing when no field holds it.
     pub fn ime_replace(&mut self, text: &str, start: usize, end: usize) {
-        self.last_input_secs = self.now_secs;
+        self.facts.last_input_secs = self.facts.now_secs;
         let Some((id, _)) = self.caret_holder() else { return };
         let page: &mut PageUi = self.stack.get_mut(id);
         let events: EventList = page.input.ime_replace(&mut page.page, &mut page.runtime, text, start, end);
@@ -2297,7 +2369,7 @@ impl<A: App> Program<A> {
                 // No other page to call into: the pages are lent to
                 // `page_gpu`, which draws them.
                 let no_others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut [], before: &mut [], after: &mut [], split_at: id.index(), own: id, parent_of: &self.parent_of, back_stack: &self.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: None, backdrop_hearer: None };
-                let mut host: Host<'_, A> = Host { app: &mut self.app, ui: page_ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, device: DeviceRef { device: &self.device }, language: Language { pick: &mut self.languages.pick }, others: no_others };
+                let mut host: Host<'_, A> = Host { app: &mut self.app, ui: page_ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, device: DeviceRef { device: &self.device }, language: Language { pick: &mut self.languages.pick }, others: no_others, facts: &self.facts };
                 let mut page_gpu: PageGpu<'_> = PageGpu { device: &gpu.device, queue: &gpu.queue, renderer: &mut *renderer, assets: &self.assets, others, kept: &self.kept_off_screen };
                 object.before_draw(&mut host, &mut page_gpu);
             }
@@ -2350,7 +2422,7 @@ impl<A: App> Program<A> {
     /// host sets it (`set_now_secs`). State reads it as
     /// `AppHost::now_secs`.
     pub fn now_secs(&self) -> f64 {
-        self.now_secs
+        self.facts.now_secs
     }
 
     /// Sets program's clock. From first call on, `frame` leaves the
@@ -2361,14 +2433,14 @@ impl<A: App> Program<A> {
     /// is drawn.
     pub fn set_now_secs(&mut self, now_secs: f64) {
         self.is_clock_from_host = true;
-        self.now_secs = now_secs;
+        self.facts.now_secs = now_secs;
     }
 
     /// Clock (`now_secs`) at program's last input: a touch sample, a
     /// key, a wheel turn, back, text of the keyboard. 0 before first
     /// input.
     pub fn last_input_secs(&self) -> f64 {
-        self.last_input_secs
+        self.facts.last_input_secs
     }
 
     /// Counts an input host kept for itself as program's last input: a
@@ -2378,7 +2450,7 @@ impl<A: App> Program<A> {
     /// state that waits for user to rest waits after such a key too.
     /// Every input handed to program counts itself.
     pub fn note_input(&mut self) {
-        self.last_input_secs = self.now_secs;
+        self.facts.last_input_secs = self.facts.now_secs;
     }
 
     /// True while pages follow their files (`following_page_files`).
@@ -2493,8 +2565,7 @@ impl<A: App> Program<A> {
             device: DeviceRef { device: &self.device },
             language: Language { pick: &mut self.languages.pick },
             others,
-            now_secs: self.now_secs,
-            last_input_secs: self.last_input_secs,
+            facts: &self.facts,
         };
         f(&mut host)
     }
@@ -2505,7 +2576,7 @@ impl<A: App> Program<A> {
     /// Returns false when first page was asked to leave: nothing is before
     /// it. Phone then puts program in background, PC does nothing.
     pub fn back(&mut self) -> bool {
-        self.last_input_secs = self.now_secs;
+        self.facts.last_input_secs = self.facts.now_secs;
         let was_used: bool = self.back_once();
         self.carry_out_requests();
         was_used
@@ -2522,7 +2593,7 @@ impl<A: App> Program<A> {
         self.nav.caller = Some(id);
         let (ui, before, after) = self.stack.one_and_other_slots(id);
         let others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut self.objects, before, after, split_at: id.index(), own: id, parent_of: &self.parent_of, back_stack: &self.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: self.backdrop, backdrop_hearer: self.backdrop_hearer };
-        let mut host: Host<'_, A> = Host { app: &mut self.app, ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, device: DeviceRef { device: &self.device }, language: Language { pick: &mut self.languages.pick }, others };
+        let mut host: Host<'_, A> = Host { app: &mut self.app, ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, device: DeviceRef { device: &self.device }, language: Language { pick: &mut self.languages.pick }, others, facts: &self.facts };
         let result: R = f(object.as_mut(), &mut host);
         self.nav.caller = None;
         self.objects[id.index()] = Some(object);

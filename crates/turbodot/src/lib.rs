@@ -48,6 +48,11 @@
 //!   happens to the program too, right after its state: `Page::paused`,
 //!   `resumed`, `screen_changed`, `memory_low`, `quitting`,
 //!   `focus_lost`.
+//! - A page reads the screen it is laid out against and the program's
+//!   clock from its host: `host.screen()` (size in device pixels, device
+//!   pixels per epx, which way a phone is held), `host.safe()` (the safe
+//!   edges `padding=safe` uses), `host.now_secs()`,
+//!   `host.last_input_secs()`. The state's host has the same four.
 //! - A page whose file is picked while the program runs, as a gallery of
 //!   an app's pages picks one by its name, is a [`FileOnlyPage`]:
 //!   `host.nav.go(FileOnlyPage::new(&ui::help_page::PAGE))`. It has no
@@ -176,7 +181,7 @@ pub mod gpu_wait;
 pub mod hooks;
 #[cfg(feature = "ui")]
 mod language;
-#[cfg(feature = "window")]
+#[cfg(feature = "ui")]
 pub mod orientation;
 #[cfg(feature = "ui")]
 mod page;
@@ -196,7 +201,7 @@ mod platform;
 mod program;
 #[cfg(feature = "ui")]
 mod restore;
-#[cfg(feature = "window")]
+#[cfg(feature = "ui")]
 pub mod screen;
 #[cfg(feature = "ui")]
 pub mod script_fonts;

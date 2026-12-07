@@ -119,7 +119,8 @@ pub trait Hooks<A: App>: 'static {
 
     /// First in a frame, before the program's state's frame
     /// (`App::frame`) and the pages': what the hooks alone can hand the
-    /// program (the frame's facts, a fixture's input). The pages lay out
+    /// program (a fixture's input, a developer's tool). The program has
+    /// the frame's screen already (`Program::screen`). The pages lay out
     /// after it, so what it wrote shows in this frame.
     fn before_pages(&mut self, cx: &mut Cx<'_, A>, frame: &FrameFacts<'_>) {
         let _ = (cx, frame);

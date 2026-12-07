@@ -1,16 +1,25 @@
 //! The screen the pages lay out on (`Screen`): its size, device pixels per
 //! epx, the view's size in epx, which way the phone is held and the safe
 //! edges. How big an epx is (`UiScale`) is a start option; the loop
-//! measures the screen each frame (`ScreenService`).
+//! measures the screen each frame (`ScreenService`), and hands it to the
+//! program, where a page and the program's state read it (`Host::screen`,
+//! `AppHost::screen`).
 //!
 //! Needed so every page, the engine's and an app's, lays out against one
 //! set of facts the engine owns; an app adds its own numbers on top (a
 //! paint pixel, a finger's speed).
 //!
 //! A PC lays out at its window's scale, never a fixed 2.
+//!
+//! What measures a screen needs a window (feature `window`). The
+//! facts themselves come with `ui`: a program with no window has a screen
+//! too, made of its frame's size (`Screen::of_view`).
 
+#[cfg(feature = "window")]
 use crate::android::InsetsReading;
-use crate::orientation::{resolve_orientation_and_notch, DeviceOrientation, OrientationAndNotch, RectPx, SetOrientation, SizePx};
+use crate::orientation::{DeviceOrientation, SizePx};
+#[cfg(feature = "window")]
+use crate::orientation::{resolve_orientation_and_notch, OrientationAndNotch, RectPx, SetOrientation};
 
 /// A size in epx.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -40,6 +49,11 @@ impl EdgesEpx {
     pub fn to_array(self) -> [f32; 4] {
         [self.left, self.top, self.right, self.bottom]
     }
+
+    /// The edges from gogo's order: left, top, right, bottom.
+    pub fn from_array(edges: [f32; 4]) -> EdgesEpx {
+        EdgesEpx { left: edges[0], top: edges[1], right: edges[2], bottom: edges[3] }
+    }
 }
 
 /// How big an epx is: a start option.
@@ -63,6 +77,7 @@ pub enum UiScale {
 ///
 /// Needed as one value so a pretend notch set during a frame is measured
 /// against that frame's readings (`Cx::simulate_notch`).
+#[cfg(feature = "window")]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ScreenReadings {
     /// The window in device pixels (on a phone, the screen).
@@ -100,6 +115,22 @@ pub struct Screen {
 }
 
 impl Screen {
+    /// The screen of a program no window measures (a test, a page drawn
+    /// to a picture): a view of `view_epx` at `px_per_epx` device pixels
+    /// per epx, with `safe_epx` as its safe edges.
+    ///
+    /// Needed so a page reads its screen the same way with a window and
+    /// without one (`Host::screen`).
+    ///
+    /// A view wider than tall is held with the portrait top on the left
+    /// (`LandscapeLeft`), as a PC's window is. Its density is
+    /// `px_per_epx`: nothing grew the view.
+    pub fn of_view(view_epx: SizeEpx, px_per_epx: f32, safe_epx: EdgesEpx) -> Screen {
+        let size_px = SizePx { w: (view_epx.w * px_per_epx).round() as i32, h: (view_epx.h * px_per_epx).round() as i32 };
+        let orientation: DeviceOrientation = if view_epx.w > view_epx.h { DeviceOrientation::LandscapeLeft } else { DeviceOrientation::Portrait };
+        Screen { size_px, density: px_per_epx, px_per_epx, view_epx, at_least_scale: 1.0, orientation, safe_epx }
+    }
+
     /// The screen's size in density units: the view's size before
     /// `UiScale::AtLeast` grew it (an app's "raw epx").
     ///
@@ -118,6 +149,7 @@ impl Screen {
     ///
     /// Gotcha: the taller of the three, not a sum: bars, keyboard and a
     /// bottom cutout cover the same edge.
+    #[cfg(feature = "window")]
     pub fn safe_with_ime_lift(&self, insets: Option<InsetsReading>) -> EdgesEpx {
         let bottom_px: f32 = insets.map(|i| i.ime_bottom.max(i.bars_bottom).max(0) as f32).unwrap_or(0.0);
         EdgesEpx { bottom: self.safe_epx.bottom.max(bottom_px / self.px_per_epx), ..self.safe_epx }
@@ -129,6 +161,7 @@ impl Screen {
 ///
 /// Needed so pages lay out again only when a fact changed: a quiet frame
 /// costs a compare.
+#[cfg(feature = "window")]
 pub struct ScreenService {
     screen: Screen,
     ui_scale: UiScale,
@@ -179,6 +212,7 @@ pub struct ScreenService {
     last_landscape_concrete: Option<SetOrientation>,
 }
 
+#[cfg(feature = "window")]
 impl ScreenService {
     /// A service with no reading yet: the screen is a 1152 x 648 window at
     /// 1 px per epx until the first `recalculate_if_needed`, so a page laid
@@ -309,6 +343,7 @@ impl ScreenService {
 /// The screen for one set of readings: the view's size in epx under
 /// `ui_scale`, px per epx, and the cutout's insets (raw epx) turned onto
 /// the edge they sit on for `orientation`, in view epx.
+#[cfg(feature = "window")]
 fn measure(size_px: SizePx, density: f32, ui_scale: UiScale, orientation: DeviceOrientation, top_notch_epx: f32, bottom_notch_epx: f32) -> Screen {
     let width_epx: f32 = size_px.w as f32 / density;
     let height_epx: f32 = size_px.h as f32 / density;
@@ -350,6 +385,7 @@ fn measure(size_px: SizePx, density: f32, ui_scale: UiScale, orientation: Device
 /// surface now. So a stale pass paired with a turned surface runs past the
 /// screen, which is the mismatch the resolver guards. No pass yet: the
 /// whole screen. A system bar is not cutout evidence, so the bars stay out.
+#[cfg(feature = "window")]
 fn safe_rect(readings: &ScreenReadings) -> (RectPx, SizePx) {
     let screen: SizePx = readings.size_px;
     match readings.insets {

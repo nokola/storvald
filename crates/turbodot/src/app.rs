@@ -9,9 +9,10 @@ use std::any::TypeId;
 
 use crate::device_facts::DeviceRef;
 use crate::language::Language;
-use crate::page::{Fonts, Host, Nav, OtherLivePages, call_live_page};
+use crate::page::{Fonts, Host, Nav, OtherLivePages, ProgramFacts, call_live_page};
 use crate::pages::PageId;
 use crate::platform::{PlatformAsk, PlatformAsks, SharedImage};
+use crate::screen::{EdgesEpx, Screen};
 
 /// Calls a program's state gets from the engine. State that needs none
 /// writes `impl turbodot::App for AppState {}`.
@@ -148,11 +149,26 @@ pub struct AppHost<'a, A = ()> {
     pub language: Language<'a>,
     /// Every live page, for a call into one (`with_page`).
     pub(crate) others: OtherLivePages<'a, A>,
-    pub(crate) now_secs: f64,
-    pub(crate) last_input_secs: f64,
+    /// Program's screen and clock (`screen`, `safe`, `now_secs`,
+    /// `last_input_secs`).
+    pub(crate) facts: &'a ProgramFacts,
 }
 
 impl<A: 'static> AppHost<'_, A> {
+    /// Screen every page is laid out against, as `Host::screen`.
+    ///
+    /// Needed by state that keeps its own numbers of the screen (a
+    /// paint app's brush pixel): it works them out in `gpu_ready` and
+    /// in `screen_changed`, both called with screen already set.
+    pub fn screen(&self) -> &Screen {
+        &self.facts.screen
+    }
+
+    /// Safe edges every page is laid out against, as `Host::safe`.
+    pub fn safe(&self) -> EdgesEpx {
+        self.facts.safe
+    }
+
     /// Program's clock, in seconds: time since loop started, in a
     /// window; sum of every frame's `dt` with none, unless host sets
     /// it (`Program::set_now_secs`).
@@ -160,7 +176,7 @@ impl<A: 'static> AppHost<'_, A> {
     /// Needed for a timer state keeps: a test that steps frames moves
     /// the same clock.
     pub fn now_secs(&self) -> f64 {
-        self.now_secs
+        self.facts.now_secs
     }
 
     /// Clock (`now_secs`) at program's last input: a touch sample, a
@@ -169,7 +185,7 @@ impl<A: 'static> AppHost<'_, A> {
     /// Needed by work that waits for user to rest: an undo history
     /// compressed only a second after last touch.
     pub fn last_input_secs(&self) -> f64 {
-        self.last_input_secs
+        self.facts.last_input_secs
     }
 
     /// Calls `call` now with the live page whose struct is a `P`, as
@@ -192,7 +208,7 @@ impl<A: 'static> AppHost<'_, A> {
     }
 
     fn call_page<P: 'static>(&mut self, id: PageId, call: impl FnOnce(&mut P, &mut Host<'_, A>)) -> bool {
-        call_live_page(&mut *self.app, &mut *self.nav, &mut self.fonts, &mut *self.platform.asks, self.device, &mut self.language, &mut self.others, id, None, call)
+        call_live_page(&mut *self.app, &mut *self.nav, &mut self.fonts, &mut *self.platform.asks, self.device, &mut self.language, &mut self.others, self.facts, id, None, call)
     }
 }
 

@@ -1838,7 +1838,8 @@ The functions take no `self`. The state is `host.app`, as in a page, and
 the same `host` reaches the pages: `host.with_page::<ToastPage>(..)`
 calls into a live page, `host.nav.go(..)` opens one, `host.platform`
 shares a picture or opens a link, `host.device` reads the date and the
-language, `host.now_secs()` is the program's clock.
+language, `host.screen()` is the screen, `host.now_secs()` is the
+program's clock.
 
 The calls, each with a default that does nothing:
 
@@ -1984,6 +1985,27 @@ program.set_device(Arc::new(FixedDeviceFacts {
 
 A program no test handed a device reads 1970-01-01, English and no
 fingers. In a window (`start`, `Loop`), pages read the real device.
+
+The screen and the clock come from the host too, each as one call:
+
+- `host.screen()` is the screen every page is laid out against: its size
+  in device pixels (`size_px`), device pixels per epx (`px_per_epx`),
+  the view's size in epx (`view_epx`) and which way a phone is held
+  (`orientation`). A page that makes a texture as big as the window
+  reads its size here.
+- `host.safe()` is the safe edges in epx, the same numbers
+  `padding=safe` uses: a cutout's insets, with the bottom raised over
+  the system bars and a risen keyboard. `host.screen().safe_epx` is the
+  cutout alone.
+- `host.now_secs()` is the program's clock, and `host.last_input_secs()`
+  the clock at the user's last touch, key or wheel turn.
+
+A page that keeps something sized for the screen writes
+`Page::screen_changed`, which runs when a fact of the screen changed,
+with the new screen already in `host.screen()`. The program's state has
+the same four calls on its own host. With no window (a test) the screen
+is made of the frame's size, and a test sets a measured one with
+`Program::set_screen`.
 
 What a page asks the device to do (a photo, a save, a link) is
 `host.platform`, in the recipe above.

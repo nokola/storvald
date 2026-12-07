@@ -82,6 +82,8 @@ mod tests {
     use turbodot::Program;
     use turbodot::prelude::*;
     use turbodot::gogo::{Phase, PropKey, Rect, Value, Visibility};
+    use turbodot::orientation::{DeviceOrientation, SizePx};
+    use turbodot::screen::{EdgesEpx, Screen, SizeEpx};
 
     use super::*;
     use crate::clear_page::ClearPage;
@@ -3565,6 +3567,11 @@ mod tests {
         /// Clock and time of last input, as state read them in its last
         /// frame.
         clock_read: (f64, f64),
+        /// Screen and safe edges, as state read them in its last frame.
+        screen_read: Option<(Screen, EdgesEpx)>,
+        /// Screen, safe edges, clock and time of last input, as
+        /// `HearingPage` read them in its last frame.
+        page_read: Option<(Screen, EdgesEpx, f64, f64)>,
         /// True when state's call into `HearingPage` ran.
         did_reach_page: bool,
     }
@@ -3578,6 +3585,7 @@ mod tests {
         fn frame(host: &mut turbodot::AppHost<'_, Heard>, _dt_sec: f32) -> bool {
             host.app.log.push("state frame");
             host.app.clock_read = (host.now_secs(), host.last_input_secs());
+            host.app.screen_read = Some((*host.screen(), host.safe()));
             let is_asking: bool = host.app.frames_asked > 0;
             host.app.frames_asked = host.app.frames_asked.saturating_sub(1);
             is_asking
@@ -3632,6 +3640,7 @@ mod tests {
         fn handle(&mut self, _host: &mut Host<Heard>, _event: PageEvent<edit_page::Handler>) {}
         fn frame(&mut self, host: &mut Host<Heard>, _dt_sec: f32) -> bool {
             host.app.log.push("page frame");
+            host.app.page_read = Some((*host.screen(), host.safe(), host.now_secs(), host.last_input_secs()));
             false
         }
         fn screen_changed(&mut self, host: &mut Host<Heard>) {
@@ -3788,6 +3797,68 @@ mod tests {
         program.set_now_secs(12.0);
         program.note_input();
         assert_eq!(program.last_input_secs(), 12.0, "and so is a key the host kept for itself");
+    }
+
+    /// With no screen of host's, state and a page read one made of the
+    /// frame's size, in the frame that first has that size; a page
+    /// reads the clock state reads.
+    #[test]
+    fn a_program_with_no_window_reads_a_screen_made_of_its_frames_size() {
+        let mut program: Program<Heard> = hearing_program();
+        let no_edges: EdgesEpx = EdgesEpx::default();
+        let standing: Screen = Screen::of_view(SizeEpx { w: SIZE_EPX.0, h: SIZE_EPX.1 }, 1.0, no_edges);
+        assert_eq!(standing.orientation, DeviceOrientation::Portrait);
+        assert_eq!(standing.size_px, SizePx { w: 480, h: 640 });
+        assert_eq!(program.app().screen_read, Some((standing, no_edges)), "state read it in the program's first frame");
+        assert_eq!(program.app().page_read, Some((standing, no_edges, 0.0, 0.0)));
+        assert_eq!((*program.screen(), program.safe()), (standing, no_edges));
+
+        // A wider frame at two device pixels per epx: the same frame's
+        // state and page read it.
+        program.set_epx(2.0);
+        program.touch(Phase::Down, 10.0, 10.0, 0.0);
+        program.touch(Phase::Up, 10.0, 10.0, 0.1);
+        program.frame(800.0, 300.0, 0.5);
+        let lying: Screen = Screen::of_view(SizeEpx { w: 800.0, h: 300.0 }, 2.0, no_edges);
+        assert_eq!(lying.orientation, DeviceOrientation::LandscapeLeft);
+        assert_eq!((lying.size_px, lying.px_per_epx, lying.density), (SizePx { w: 1600, h: 600 }, 2.0, 2.0));
+        assert_eq!(program.app().screen_read, Some((lying, no_edges)));
+        assert_eq!(program.app().page_read, Some((lying, no_edges, 0.5, 0.0)), "the page reads the clock, and the time of the tap before the frame");
+
+        // Insets of host's, with no measured screen: the made screen has them.
+        let notch: [f32; 4] = [0.0, 24.0, 0.0, 0.0];
+        program.set_screen_and_insets(notch, turbodot::gogo::Orientation::Landscape, turbodot::gogo::ScreenClass::LandscapeSmall);
+        program.frame(800.0, 300.0, 0.5);
+        let safe: EdgesEpx = EdgesEpx::from_array(notch);
+        assert_eq!(program.app().screen_read, Some((Screen { safe_epx: safe, ..lying }, safe)));
+    }
+
+    /// A measured screen of host's is what state and pages read, and a
+    /// frame's size no longer makes one.
+    #[test]
+    fn a_measured_screen_is_what_the_state_and_a_page_read() {
+        let mut program: Program<Heard> = hearing_program();
+        // A phone held with its top on the right: 1080 x 2400 px turned,
+        // 3 px per dp, the view grown to 2.7 px per epx, a cutout on the
+        // right, the keyboard up.
+        let cutout = EdgesEpx { left: 0.0, top: 0.0, right: 30.0, bottom: 0.0 };
+        let measured = Screen { size_px: SizePx { w: 2400, h: 1080 }, density: 3.0, px_per_epx: 2.7, view_epx: SizeEpx { w: 2400.0 / 2.7, h: 400.0 }, at_least_scale: 3.0 / 2.7, orientation: DeviceOrientation::LandscapeRight, safe_epx: cutout };
+        let safe = EdgesEpx { bottom: 180.0, ..cutout };
+        program.set_screen(&measured, safe);
+        assert_eq!(program.epx(), 2.7, "pages are drawn at the screen's px per epx");
+        program.app_mut().log.clear();
+        program.screen_changed();
+        assert_eq!(program.app().log, ["state screen_changed", "page screen_changed"]);
+        program.frame(measured.view_epx.w, measured.view_epx.h, 0.016);
+        assert_eq!(program.app().screen_read, Some((measured, safe)));
+        assert_eq!(program.app().page_read.map(|read| (read.0, read.1)), Some((measured, safe)));
+
+        // A frame of another size, an epx set by hand: the measured
+        // screen stays until the host sets the next.
+        program.set_epx(1.0);
+        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
+        assert_eq!(program.app().screen_read, Some((measured, safe)));
+        assert_eq!((*program.screen(), program.safe()), (measured, safe));
     }
 
     /// Idle work is done one piece a call until state says none is left.

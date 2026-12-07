@@ -9,6 +9,7 @@ use gogo_ui::{ChildPageName, CommandSurface, Event, EventKind, HandlerName, Node
 use crate::pages::{PageId, PageUi};
 use crate::device_facts::DeviceRef;
 use crate::language::Language;
+use crate::screen::{EdgesEpx, Screen, SizeEpx};
 use crate::script_fonts::{ScriptFont, ScriptFonts};
 use crate::platform::{PickedImage, Platform, PlatformAsks, SaveFailure, SavedImage};
 #[cfg(feature = "gpu")]
@@ -86,6 +87,37 @@ pub struct Host<'a, A = ()> {
     /// `with_child_page`) and for a signal to the page that hears it
     /// (`emit`).
     pub(crate) others: OtherLivePages<'a, A>,
+    /// Program's screen and clock (`screen`, `safe`, `now_secs`,
+    /// `last_input_secs`).
+    pub(crate) facts: &'a ProgramFacts,
+}
+
+/// What a call into a page or into program's state reads of the program
+/// itself: its screen and its clock (`Host::screen`, `Host::now_secs`,
+/// same on `AppHost`).
+///
+/// Needed as one struct program keeps: a host holds one pointer to it,
+/// so a call into a page costs the same however much a host can read.
+pub(crate) struct ProgramFacts {
+    /// Screen pages are laid out against (`Program::set_screen`), or
+    /// one made of the frame's size (`Screen::of_view`).
+    pub(crate) screen: Screen,
+    /// Safe edges pages are laid out against: `screen.safe_epx`, bottom
+    /// raised over system bars and a risen keyboard.
+    pub(crate) safe: EdgesEpx,
+    /// Program's clock, in seconds (`Program::now_secs`).
+    pub(crate) now_secs: f64,
+    /// Clock at program's last input (`Program::last_input_secs`).
+    pub(crate) last_input_secs: f64,
+}
+
+impl ProgramFacts {
+    /// Facts of a program before its first frame: an empty screen at
+    /// one device pixel per epx, clock at 0.
+    pub(crate) fn new() -> ProgramFacts {
+        let no_edges: EdgesEpx = EdgesEpx::default();
+        ProgramFacts { screen: Screen::of_view(SizeEpx { w: 0.0, h: 0.0 }, 1.0, no_edges), safe: no_edges, now_secs: 0.0, last_input_secs: 0.0 }
+    }
 }
 
 /// Every live page but the ones whose function is running, as a running
@@ -176,6 +208,52 @@ pub(crate) struct SignalsToHear {
 }
 
 impl<A: 'static> Host<'_, A> {
+    /// Screen every page is laid out against: its size in device
+    /// pixels, device pixels per epx, view's size in epx, which way a
+    /// phone is held, cutout's insets.
+    ///
+    /// Needed by a page that works in device pixels or turns with the
+    /// phone: a texture as big as the window, a picture that stays
+    /// upright. A page told of a change (`Page::screen_changed`) reads
+    /// the new screen here.
+    ///
+    /// Gotcha: `screen().safe_epx` holds cutout alone. Edges a page is
+    /// laid out against: `safe`.
+    ///
+    /// With no window: a screen made of frame's size
+    /// (`Screen::of_view`).
+    pub fn screen(&self) -> &Screen {
+        &self.facts.screen
+    }
+
+    /// Safe edges every page is laid out against, in epx: what
+    /// `padding=safe` reads. Cutout's insets, bottom raised over
+    /// system bars and a risen keyboard.
+    ///
+    /// Needed by a page that sizes a part against an inset in code: a
+    /// sheet that ends above the keyboard.
+    pub fn safe(&self) -> EdgesEpx {
+        self.facts.safe
+    }
+
+    /// Program's clock, in seconds: time since loop started, in a
+    /// window; sum of every frame's `dt` with none, unless host sets
+    /// it (`Program::set_now_secs`).
+    ///
+    /// Needed for a wait that ends whether or not frames are drawn
+    /// meanwhile: a row shown three seconds after a tap.
+    pub fn now_secs(&self) -> f64 {
+        self.facts.now_secs
+    }
+
+    /// Clock (`now_secs`) at program's last input: a touch sample, a
+    /// key, a wheel turn, back, text of the keyboard.
+    ///
+    /// Needed by work that waits for user to rest.
+    pub fn last_input_secs(&self) -> f64 {
+        self.facts.last_input_secs
+    }
+
     /// Calls `call` now with the live page whose struct is a `P`.
     /// Allocates nothing.
     ///
@@ -274,7 +352,7 @@ impl<A: 'static> Host<'_, A> {
     /// Returns false when `call` did not run.
     fn call_other_page<P: 'static>(&mut self, id: PageId, call: impl FnOnce(&mut P, &mut Host<'_, A>)) -> bool {
         let own: PageId = self.others.own;
-        call_live_page(&mut *self.app, &mut *self.nav, &mut self.fonts, &mut *self.platform.asks, self.device, &mut self.language, &mut self.others, id, Some(own), call)
+        call_live_page(&mut *self.app, &mut *self.nav, &mut self.fonts, &mut *self.platform.asks, self.device, &mut self.language, &mut self.others, self.facts, id, Some(own), call)
     }
 }
 
@@ -298,6 +376,7 @@ pub(crate) fn call_live_page<A: 'static, P: 'static>(
     device: DeviceRef<'_>,
     language: &mut Language<'_>,
     others: &mut OtherLivePages<'_, A>,
+    facts: &ProgramFacts,
     id: PageId,
     caller_after: Option<PageId>,
     call: impl FnOnce(&mut P, &mut Host<'_, A>),
@@ -330,6 +409,7 @@ pub(crate) fn call_live_page<A: 'static, P: 'static>(
                     backdrop: others.backdrop,
                     backdrop_hearer: others.backdrop_hearer,
                 },
+                facts,
             };
             call(page, &mut host);
             nav.caller = caller_after;
