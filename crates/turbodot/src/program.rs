@@ -1017,7 +1017,7 @@ impl<A: 'static> Program<A> {
         if !self.stack.contains(keeper) {
             return; // asking page was freed before its request's turn
         }
-        let id: PageId = self.make(page, true);
+        let id: PageId = self.make(page, true, None);
         self.stack.order_remove(id);
         self.parent_of[id.index()] = Some((keeper, NO_NODE));
         self.kept_off_screen.push(KeptOffScreen { handle, page: id, keeper, width, height });
@@ -1594,7 +1594,7 @@ impl<A: 'static> Program<A> {
             self.order_remove_with_children(before);
             self.free(before);
         }
-        let id: PageId = self.make(page, true);
+        let id: PageId = self.make(page, true, None);
         self.backdrop = Some(id);
         self.order_drawn_pages();
         self.call(id, |page, host| page.show(host));
@@ -1602,7 +1602,7 @@ impl<A: 'static> Program<A> {
 
     /// Makes `page` a layer above every page.
     fn add_layer_object(&mut self, page: Box<dyn PageObject<A>>) {
-        let id: PageId = self.make(page, true);
+        let id: PageId = self.make(page, true, None);
         // A layer never keeps a touch beside its nodes: one that did
         // would leave every page under it dead.
         self.stack.get_mut(id).is_modal = false;
@@ -1618,8 +1618,7 @@ impl<A: 'static> Program<A> {
             return; // asking page was freed before its request's turn
         }
         self.remove_child_page(parent, node);
-        let id: PageId = self.make(page, true);
-        self.parent_of[id.index()] = Some((parent, node));
+        let id: PageId = self.make(page, true, Some((parent, node)));
         self.child_order.push(id);
         if self.stack.is_ordered(parent) {
             self.order_drawn_pages();
@@ -2525,8 +2524,10 @@ impl<A: 'static> Program<A> {
 
     /// Makes a page from its compiled file and calls its `loaded`. Page
     /// lands on top of draw order. `is_shown_now`: false for page made
-    /// ahead of its first open.
-    fn make(&mut self, mut page: Box<dyn PageObject<A>>, is_shown_now: bool) -> PageId {
+    /// ahead of its first open. `parent`: parent page and box of a child
+    /// page, written before `loaded` so a signal child page raises there
+    /// reaches its parent page (`Host::emit`).
+    fn make(&mut self, mut page: Box<dyn PageObject<A>>, is_shown_now: bool, parent: Option<(PageId, NodeId)>) -> PageId {
         let mut page_ui: PageUi = PageUi::new(self.reload.open(page.built()));
         page.read_handler_names(&page_ui);
         // Root's slide moves the page's finished picture (`PageUi::pose`):
@@ -2548,7 +2549,7 @@ impl<A: 'static> Program<A> {
             self.has_played_entrances.resize(id.index() + 1, false);
             self.parent_of.resize(id.index() + 1, None);
         }
-        self.parent_of[id.index()] = None;
+        self.parent_of[id.index()] = parent;
         // The list grows for the first page that hears another page: a
         // program with none never allocates it.
         let signals: Option<SignalsToHear> = page.new_signals_to_hear();
@@ -2701,7 +2702,7 @@ impl<A: 'static> Program<A> {
                 id
             }
             None => {
-                let id: PageId = self.make(fresh, arrival == Arrival::Plays);
+                let id: PageId = self.make(fresh, arrival == Arrival::Plays, None);
                 if arrival == Arrival::InPlace {
                     // Its nodes never play their `on:show`: the page was
                     // on screen when the user left the program.
@@ -2728,7 +2729,7 @@ impl<A: 'static> Program<A> {
         if !self.nav.is_page_cache_enabled || is_alive {
             return;
         }
-        let id: PageId = self.make(page, false);
+        let id: PageId = self.make(page, false, None);
         self.order_remove_with_children(id);
         self.cached.push(id);
     }

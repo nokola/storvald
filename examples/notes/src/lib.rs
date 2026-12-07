@@ -2984,6 +2984,8 @@ mod tests {
         told: u32,
         /// `Some(number)`: its next `after_layout` raises `picked` with it.
         pick_after_layout: Option<i32>,
+        /// True: its `loaded` raises `counted`.
+        counts_when_loaded: bool,
     }
     impl AnswerPart {
         fn ask(&mut self, host: &mut Host<AppState>, question: &str) {
@@ -2993,6 +2995,11 @@ mod tests {
     impl Page<AppState> for AnswerPart {
         const PAGE: &'static BuiltPage = &answer_part::PAGE;
         type Handler = answer_part::Handler;
+        fn loaded(&mut self, host: &mut Host<AppState>) {
+            if self.counts_when_loaded {
+                host.emit(answer_part::Signal::Counted);
+            }
+        }
         fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<answer_part::Handler>) {
             match event.handler {
                 answer_part::Handler::Yes => {
@@ -3056,6 +3063,22 @@ mod tests {
             "the parent hears the signal after the child page's handler returned, and its call into the child page runs at once"
         );
         assert_eq!(program.page::<AskingPage>().expect("the asking page").counted, 1, "a signal the child page raised while its parent answered another is heard too");
+    }
+
+    /// A child page's signal raised in its `loaded` reaches its parent
+    /// page once the function that set the child page has returned,
+    /// before any frame, and the parent's call into it finds it.
+    ///
+    /// Needed for a child page made later than its parent page: it
+    /// tells its parent it is made, and the parent then writes into it
+    /// (opens a dialog whose button made it).
+    #[test]
+    fn a_child_page_s_signal_raised_in_its_loaded_reaches_its_parent_page() {
+        let mut program: Program<AppState> = asking();
+        let counted_before: u32 = program.page::<AskingPage>().expect("the asking page").counted;
+        assert!(program.with_page::<AskingPage>(|_, host| host.nav.set_child_page(ASKING.answer, AnswerPart { counts_when_loaded: true, ..AnswerPart::default() })));
+        assert_eq!(program.page::<AskingPage>().expect("the asking page").counted, counted_before + 1, "heard with no frame in between");
+        assert_eq!(program.child_page::<AnswerPart>(ASKING.answer).expect("the new answer part").told, 1, "and the parent's call into its new child page ran");
     }
 
     /// A signal the parent page's line does not wire goes nowhere, and

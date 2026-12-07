@@ -229,7 +229,9 @@ impl<A: 'static> Host<'_, A> {
     /// of this page's `Signal` enum (`ui::<file>::Signal`, from the
     /// `signal` lines of its `page` block). That page's `handle` gets the
     /// handler its file wires the signal to, once the running function
-    /// returns and before pages are laid out. Allocates nothing.
+    /// returns and before pages are laid out. Allocates nothing. Any
+    /// function of this page raises one, its `loaded` too: a child page
+    /// tells its parent page there that it is made.
     ///
     /// Needed so a page says what the user did on it without naming the
     /// page that shows it: the same page sits in any page.
