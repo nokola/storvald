@@ -12,6 +12,7 @@
 //! the page acted on it.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use turbodot::android::{PlatformEvent, PlatformTouch};
@@ -19,7 +20,7 @@ use turbodot::device::Device;
 use turbodot::gogo::{Phase, Tool};
 use turbodot::hooks::{Cx, GpuStartCx, GpuStartHooks, Hooks};
 use turbodot::start_options::StartOptions;
-use turbodot::{FileOnlyPage, Loop, Program};
+use turbodot::{App, AppHost, FileOnlyPage, Loop, NoHooks, Program};
 
 /// The loop's own test page (`tests/loop_page/`), built and checked in.
 #[allow(dead_code, unused_imports, clippy::all)]
@@ -183,4 +184,96 @@ fn the_loop_waits_only_after_it_handed_an_earlier_runs_answers() {
     let mut app: Loop<(), Recording> = Loop::new(Arc::new(Phone::default()), StartOptions::default(), test_program(), Recording(calls.clone()));
     app.debug_redraw();
     assert!(!app.debug_is_waiting(), "no frame drawn yet: the loop must not wait");
+}
+
+/// A program's state with work a test hands it: frames it needs, and
+/// pieces of idle work.
+#[derive(Default)]
+struct Work {
+    /// True while the state has work that needs frames.
+    is_busy: Arc<AtomicBool>,
+    /// Pieces of idle work left.
+    idle_pieces_left: Arc<AtomicU32>,
+}
+
+impl App for Work {
+    fn needs_frames(host: &AppHost<'_, Work>) -> bool {
+        host.app.is_busy.load(Ordering::Relaxed)
+    }
+
+    fn idle_work(host: &mut AppHost<'_, Work>) -> bool {
+        let left: u32 = host.app.idle_pieces_left.load(Ordering::Relaxed);
+        if left == 0 {
+            return false;
+        }
+        host.app.idle_pieces_left.store(left - 1, Ordering::Relaxed);
+        true
+    }
+}
+
+/// The loop's test page over a `Work` state, with no hooks.
+fn work_loop(work: Work) -> Loop<Work, NoHooks> {
+    let program: Program<Work> = Program::new(&ui::BUILT, work, FileOnlyPage::new(&ui::loop_test_page::PAGE)).expect("the test page can be shown");
+    let options: StartOptions = StartOptions { hears_earlier_runs: false, ..StartOptions::default() };
+    Loop::new(Arc::new(Phone::default()), options, program, NoHooks)
+}
+
+/// The loop asks the program's state for frames at the moment it decides
+/// to wait (`App::needs_frames`), not at the frame's start.
+///
+/// Needed because a page's frame runs after the state's: work a page
+/// starts for the state there was one frame late in the state's answer,
+/// and the loop went to sleep over it.
+#[test]
+fn the_loop_asks_the_state_for_frames_when_it_decides_to_wait() {
+    let is_busy: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
+    let mut app: Loop<Work, NoHooks> = work_loop(Work { is_busy: is_busy.clone(), ..Work::default() });
+    app.debug_redraw();
+    assert!(app.debug_is_waiting(), "the state has no work: the loop waits");
+
+    is_busy.store(true, Ordering::Relaxed);
+    app.debug_redraw();
+    assert!(!app.debug_is_waiting(), "the state has work since its frame: the loop draws on");
+
+    is_busy.store(false, Ordering::Relaxed);
+    app.debug_redraw();
+    assert!(app.debug_is_waiting(), "the work is done");
+}
+
+/// A PC's waiting loop does the state's idle work, a piece each time it
+/// wakes for one, until none is left; then it wakes for nothing but the
+/// OS's next event.
+///
+/// Needed because only Android's wait did that work: on a PC an undo
+/// history stayed uncompressed however long the window sat still.
+#[test]
+fn a_waiting_pc_loop_does_the_states_idle_work_a_piece_at_a_time() {
+    let pieces_left: Arc<AtomicU32> = Arc::new(AtomicU32::new(3));
+    let mut app: Loop<Work, NoHooks> = work_loop(Work { idle_pieces_left: pieces_left.clone(), ..Work::default() });
+    app.debug_redraw();
+    assert!(app.debug_is_waiting());
+    assert_eq!(pieces_left.load(Ordering::Relaxed), 2, "the first piece, as the loop goes to wait");
+    assert!(app.debug_is_idle_piece_due(), "more is left: the loop wakes for the next piece");
+
+    assert!(app.debug_wait_time_reached(), "a piece, no frame");
+    assert_eq!(pieces_left.load(Ordering::Relaxed), 1);
+    assert!(app.debug_wait_time_reached());
+    assert_eq!(pieces_left.load(Ordering::Relaxed), 0);
+    assert!(app.debug_is_idle_piece_due(), "the state said more is left: one more ask");
+    assert!(app.debug_wait_time_reached(), "the ask that finds none left");
+    assert!(!app.debug_is_idle_piece_due(), "none left: the loop waits for the OS alone");
+    assert!(app.debug_is_waiting());
+    assert!(!app.debug_wait_time_reached(), "no piece is due: a time that comes now is a frame's");
+}
+
+/// A loop that draws on does no idle work.
+#[test]
+fn a_loop_that_draws_on_does_no_idle_work() {
+    let pieces_left: Arc<AtomicU32> = Arc::new(AtomicU32::new(3));
+    let is_busy: Arc<AtomicBool> = Arc::new(AtomicBool::new(true));
+    let mut app: Loop<Work, NoHooks> = work_loop(Work { is_busy, idle_pieces_left: pieces_left.clone() });
+    app.debug_redraw();
+    assert!(!app.debug_is_waiting());
+    assert!(!app.debug_is_idle_piece_due());
+    assert_eq!(pieces_left.load(Ordering::Relaxed), 3);
 }

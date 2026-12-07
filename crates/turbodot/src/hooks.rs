@@ -198,7 +198,8 @@ pub trait Hooks<A: App>: 'static {
     ///
     /// Needed for what the hooks alone know (a test fixture that plays
     /// input, a pose still being set for a shot). The program's state and
-    /// pages ask through their own `frame`.
+    /// pages ask through their own `frame`, the state also through
+    /// `App::needs_frames`.
     fn needs_frames(&self, program: &Program<A>) -> bool {
         let _ = program;
         false

@@ -49,9 +49,27 @@ pub trait App: Sized + 'static {
     ///
     /// Returns true while state needs more frames with nobody touching
     /// the screen. A program whose state and pages all return false,
-    /// with nothing moving, draws no frame until next touch.
+    /// with nothing moving, draws no frame until next touch
+    /// (`needs_frames` is asked once more at frame's end).
     fn frame(host: &mut AppHost<'_, Self>, dt_sec: f32) -> bool {
         let _ = (host, dt_sec);
+        false
+    }
+
+    /// Asked at a frame's end, after every page's `frame`, once nothing
+    /// else keeps frames coming: does state need more frames with nobody
+    /// touching the screen?
+    ///
+    /// Needed beside `frame`'s answer because pages run after state's
+    /// `frame`: work a page starts for state in its own `frame` or
+    /// `handle` (a timer, a job on another thread) is not in that
+    /// answer, and its result would show only at next touch.
+    ///
+    /// WARNING: may be called every frame. Reads state, does no work.
+    ///
+    /// Returns true to keep frames coming.
+    fn needs_frames(host: &AppHost<'_, Self>) -> bool {
+        let _ = host;
         false
     }
 
@@ -103,9 +121,9 @@ pub trait App: Sized + 'static {
     }
 
     /// One short piece of work for when nothing moves and user does
-    /// nothing. Loop that sleeps until user acts (a phone's) calls it
-    /// before it sleeps, again and again until it returns false, and
-    /// stops at a touch.
+    /// nothing. A loop that waits for the user (a phone's and a PC's)
+    /// calls it, a piece every few ms until it returns false, and
+    /// stops at an input.
     ///
     /// Needed for work that would make a stroke stutter: an undo
     /// history to compress.

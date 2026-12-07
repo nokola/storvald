@@ -1847,6 +1847,10 @@ The calls, each with a default that does nothing:
   frame. *For:* state that lives on the GPU (a painting's texture).
 - `frame(host, dt_sec) -> bool`: once a frame, before the pages.
   *For:* a model that takes another thread's answers, a timer.
+- `needs_frames(host) -> bool`: asked at a frame's end, after the
+  pages, when nothing else keeps frames coming. *For:* work a page
+  started for the state in that frame, which the answer of `frame`
+  could not hold yet. It reads the state and does no work.
 - `screen_changed(host)`: the window's size, a turn of the phone, the
   safe edges. *For:* what the state sized by the screen.
 - `paused(host)` and `resumed(host)`: the program goes to the
@@ -1889,13 +1893,15 @@ no code in your program. It keeps drawing while:
 
 - a finger or a mouse button is down, and for a moment after any input;
 - a page moves, or a lazy picture is still being decoded;
-- the state's `frame` or a page's `frame` returned true;
+- the state's `frame` or a page's `frame` returned true, or the
+  state's `needs_frames` does;
 - a second after the screen changed, and three after the program was
   sent away or came back.
 
-Otherwise a PC's loop waits for the system's next event. A phone's loop
-first calls the state's `idle_work` until it returns false, then sleeps
-until the user touches the screen.
+Otherwise the loop calls the state's `idle_work`, a piece every few
+milliseconds until it returns false, and waits for the user: a PC's
+loop for the system's next event, a phone's for a touch. An input
+stops the idle work until the loop waits again.
 
 What you learned:
 

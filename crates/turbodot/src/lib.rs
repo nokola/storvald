@@ -92,9 +92,10 @@
 //!   The loop draws no frame while nothing on screen can change: no
 //!   finger is down, no input came in the last moment, no page moves,
 //!   and neither the state nor a page asked for more (`frame` returned
-//!   true). A PC's loop then waits for the OS's next event; a phone's
-//!   sleeps until the user acts, once the state's idle work is done
-//!   (`App::idle_work`).
+//!   true, or the state's `needs_frames` does at the frame's end). The
+//!   loop then does the state's idle work, a piece every few ms
+//!   (`App::idle_work`), and waits: a PC's for the OS's next event, a
+//!   phone's until the user acts.
 //! - [`Gpu`] is a device with no window. [`Gpu::draw_program`] draws a
 //!   program's pages to a [`Picture`] with the renderer a window uses, to
 //!   check pixels or to save a PNG and look at it.

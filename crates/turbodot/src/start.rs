@@ -459,7 +459,8 @@ impl<A: App> Ui<A> {
     /// True while the program still needs frames with nobody touching
     /// the screen: its state or a page of it asked for more, a page
     /// moves, or a `loading=lazy` picture is still on the decode thread.
-    /// The app's hooks can ask for frames too (`Hooks::needs_frames`).
+    /// The app's hooks can ask for frames too (`Hooks::needs_frames`),
+    /// and the state once more at the frame's end (`App::needs_frames`).
     ///
     /// Needed by the loop's sleep (the park on Android, the idle wait on
     /// a PC): asleep, a tip would stop half shown, and a late picture
@@ -733,6 +734,10 @@ pub struct Loop<A: App, H: Hooks<A>> {
     /// Desktop idle: the loop waits for an OS event while nothing on
     /// screen can change (`Awake::may_sleep`).
     idle_wait: bool,
+    /// Desktop idle: when state's next piece of idle work is due
+    /// (`App::idle_work`). `None`: no piece is left, or the loop does
+    /// not wait.
+    idle_piece_at: Option<Instant>,
     /// The event loop's proxy, set by `Loop::run`: an app's wake from
     /// another thread (`Cx::waker`) ends an idle wait.
     wake: Option<winit::event_loop::EventLoopProxy<()>>,
@@ -821,6 +826,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             shot_frames: 0,
             exit_requested: false,
             idle_wait: false,
+            idle_piece_at: None,
             wake: None,
             four_finger: four_finger::FourFingerTap::default(),
             device_asks: DeviceAsks::default(),
@@ -872,6 +878,21 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         self.idle_wait
     }
 
+    /// Test instrument: whether the PC's waiting loop wakes for a piece
+    /// of the state's idle work.
+    pub fn debug_is_idle_piece_due(&self) -> bool {
+        self.idle_piece_at.is_some()
+    }
+
+    /// Test instrument: the time the waiting loop woke for has come, as
+    /// winit says it (`StartCause::ResumeTimeReached`).
+    ///
+    /// Returns true when the loop did a piece of idle work and waits on,
+    /// false when it asks for a frame.
+    pub fn debug_wait_time_reached(&mut self) -> bool {
+        self.wait_time_reached()
+    }
+
     /// Sets the program's clock to the seconds since the loop started
     /// (`Program::set_now_secs`).
     ///
@@ -887,9 +908,43 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         self.awake.keep_frames(self.boot.elapsed().as_secs_f64(), secs);
     }
 
+    /// One piece of the state's idle work (`App::idle_work`), for a loop
+    /// that waits: Android's in `park`, a PC's at `idle_piece_at`.
+    ///
+    /// Needed as the one place both waits do a piece: the state's work
+    /// reads the clock (how long the user has rested), which grows while
+    /// the loop waits, so the clock is set first.
+    ///
+    /// Returns true while more work is left.
+    fn do_idle_piece(&mut self) -> bool {
+        self.stamp_clock();
+        self.ui.program.idle_work()
+    }
+
+    /// A PC's waiting loop: the time it woke for has come. With a piece
+    /// of idle work due, does it and stays waiting, to the next piece's
+    /// time or, with none left, to the OS's next event.
+    ///
+    /// Returns true when it did a piece, false when the time was a
+    /// frame's (`DrawRetry`): the caller asks for the redraw.
+    fn wait_time_reached(&mut self) -> bool {
+        if !self.idle_wait || self.idle_piece_at.is_none() || self.draw_retry_at().is_some() {
+            return false;
+        }
+        self.idle_piece_at = self.do_idle_piece().then(|| Instant::now() + IDLE_PIECE_GAP);
+        true
+    }
+
+    /// When the waiting loop wakes with no OS event: a frame that could
+    /// not draw is tried again, or a piece of idle work is due.
+    fn wake_at(&self) -> Option<Instant> {
+        self.draw_retry_at().or(self.idle_piece_at)
+    }
+
     /// Android: sleeps on the loop's thread until the user acts. First
     /// the program's state does its idle work (`App::idle_work`), one
-    /// piece between 5 ms waits, until none is left or the user acts.
+    /// piece between waits of `IDLE_PIECE_GAP`, until none is left or
+    /// the user acts.
     ///
     /// Needed because a still screen drawn 60 or 120 times a second
     /// drains the battery and warms the phone; called at a frame's end
@@ -904,13 +959,10 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         }
         let mut has_user_acted: bool = false;
         while !has_user_acted {
-            // The state's work reads the clock: how long the user has
-            // rested grows while the loop waits here.
-            self.stamp_clock();
-            if !self.ui.program.idle_work() {
+            if !self.do_idle_piece() {
                 break;
             }
-            has_user_acted = self.device.wait_for_user_activity_or_timeout(5);
+            has_user_acted = self.device.wait_for_user_activity_or_timeout(IDLE_PIECE_GAP.as_millis() as i32);
         }
         if !has_user_acted {
             let parked_at: Instant = Instant::now();
@@ -2225,11 +2277,21 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         // (`IdleWait.noteSignalQueued`).
         let is_answer_due: bool = !cfg!(target_os = "android") && self.ui.program.is_waiting_for_answer();
         let is_program_busy: bool = self.ui.is_program_busy() || self.hooks.needs_frames(&self.ui.program) || self.is_earlier_run_pending || is_answer_due;
-        let may_sleep: bool = !is_program_busy && self.options.shot.is_none() && self.awake.may_sleep(now_secs, !self.mouse_buttons.is_none(), is_typing);
+        // The state is asked last, by a loop that would sleep: its word
+        // now, after every page's frame, where a page may have started
+        // work of the state's (`App::needs_frames`).
+        let may_sleep: bool = !is_program_busy && self.options.shot.is_none() && self.awake.may_sleep(now_secs, !self.mouse_buttons.is_none(), is_typing) && !self.ui.program.app_needs_frames();
         if cfg!(target_os = "android") && can_draw && may_sleep {
             self.park();
         }
         self.idle_wait = !cfg!(target_os = "android") && may_sleep;
+        // A PC's wait does the state's idle work too: a piece now, the
+        // next ones from `new_events`, `IDLE_PIECE_GAP` apart, until none
+        // is left or an OS event ends the wait.
+        self.idle_piece_at = None;
+        if self.idle_wait && self.draw_retry_at().is_none() && self.do_idle_piece() {
+            self.idle_piece_at = Some(Instant::now() + IDLE_PIECE_GAP);
+        }
         if let Some(window) = &self.window {
             if !self.idle_wait && self.draw_retry_at().is_none() {
                 window.request_redraw();
@@ -2243,6 +2305,13 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         self.gfx.as_ref().and_then(|g| g.retry.at)
     }
 }
+
+/// How long a waiting loop rests between two pieces of the state's idle
+/// work (`App::idle_work`).
+///
+/// Needed so the work takes a small share of one CPU core, and a touch
+/// that comes meanwhile waits a piece at most.
+const IDLE_PIECE_GAP: Duration = Duration::from_millis(5);
 
 /// How long frames keep coming after an input, with nothing moving.
 ///
@@ -2269,7 +2338,8 @@ const SAVED_PAGES_FILE: &str = "saved_pages.json";
 /// Needed so every app sleeps by one rule with no code of its own: the
 /// loop draws no frame while nothing can change, and never stops under a
 /// finger. What only the app knows it adds itself: its state's and its
-/// pages' `frame` return true, its hooks' `needs_frames`.
+/// pages' `frame` return true, its state's `needs_frames`, its hooks'
+/// `needs_frames`.
 #[derive(Default)]
 struct Awake {
     /// Fingers down, a bit each. A finger numbered 32 or more shares bit
@@ -2364,14 +2434,15 @@ impl TouchRun {
 /// `request_redraw`, and winit polls without waiting while a redraw is
 /// pending and the activity runs.
 ///
-/// `retry_at`: a frame that could not draw is tried again then
-/// (`DrawRetry`); `Loop::redraw` skips its `request_redraw` and the loop
-/// sleeps to that time, where `new_events` asks for the redraw.
+/// `wake_at` (`Loop::wake_at`): a frame that could not draw is tried
+/// again then (`DrawRetry`), where `Loop::redraw` skips its
+/// `request_redraw` and `new_events` asks for the redraw at that time;
+/// or a PC's waiting loop does the state's next piece of idle work then.
 ///
-/// Returns `WaitUntil` for a pending try, `Wait` on Android and for a
-/// desktop idle wait, `Poll` otherwise.
-fn control_flow_between_frames(on_android: bool, idle_wait: bool, retry_at: Option<Instant>) -> ControlFlow {
-    if let Some(at) = retry_at {
+/// Returns `WaitUntil` for a time to wake at, `Wait` on Android and for
+/// a desktop idle wait, `Poll` otherwise.
+fn control_flow_between_frames(on_android: bool, idle_wait: bool, wake_at: Option<Instant>) -> ControlFlow {
+    if let Some(at) = wake_at {
         ControlFlow::WaitUntil(at)
     } else if on_android || idle_wait {
         ControlFlow::Wait
@@ -2553,14 +2624,21 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
     }
 
     fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: StartCause) {
+        if !matches!(cause, StartCause::ResumeTimeReached { .. }) {
+            return;
+        }
+        // A waiting PC's loop: a piece of the state's idle work, and the
+        // wait goes on with no frame drawn.
+        if self.wait_time_reached() {
+            event_loop.set_control_flow(control_flow_between_frames(cfg!(target_os = "android"), self.idle_wait, self.wake_at()));
+            return;
+        }
         // A `DrawRetry`'s time came: the frame tries again. The loop falls
         // back to its plain control flow first, so a redraw Android does not
         // deliver cannot leave it waking at a time already past.
-        if matches!(cause, StartCause::ResumeTimeReached { .. }) {
-            event_loop.set_control_flow(control_flow_between_frames(cfg!(target_os = "android"), self.idle_wait, None));
-            if let Some(window) = &self.window {
-                window.request_redraw();
-            }
+        event_loop.set_control_flow(control_flow_between_frames(cfg!(target_os = "android"), self.idle_wait, None));
+        if let Some(window) = &self.window {
+            window.request_redraw();
         }
     }
 
@@ -2589,8 +2667,10 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
             self.hand_device_touch_samples();
         }
         // An OS event while the loop waits (desktop idle): the next frame
-        // draws it.
+        // draws it, and the state's idle work stops until the loop waits
+        // again.
         if self.idle_wait && !matches!(event, WindowEvent::RedrawRequested) {
+            self.idle_piece_at = None;
             if let Some(window) = &self.window {
                 window.request_redraw();
             }
@@ -2625,7 +2705,7 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
                 if self.exit_requested {
                     event_loop.exit();
                 }
-                event_loop.set_control_flow(control_flow_between_frames(cfg!(target_os = "android"), self.idle_wait, self.draw_retry_at()));
+                event_loop.set_control_flow(control_flow_between_frames(cfg!(target_os = "android"), self.idle_wait, self.wake_at()));
             }
             WindowEvent::KeyboardInput { event, .. } if !consumed && event.state == ElementState::Pressed => {
                 self.key_raw(event.logical_key.clone());
@@ -2712,6 +2792,7 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
         }
         // A move while the loop waits (desktop idle): the next frame draws it.
         if self.idle_wait {
+            self.idle_piece_at = None;
             if let Some(window) = &self.window {
                 window.request_redraw();
             }

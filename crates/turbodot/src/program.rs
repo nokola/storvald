@@ -864,7 +864,7 @@ impl<A: App> Program<A> {
             self.set_size(width, height);
         }
         let is_app_asking_for_frames: bool = self.app_frame(dt);
-        self.frame_after_size(dt) | is_app_asking_for_frames
+        self.frame_after_size(dt) | is_app_asking_for_frames || self.app_needs_frames()
     }
 
     /// Takes `width` x `height` epx as frame's size. With no screen of
@@ -908,7 +908,19 @@ impl<A: App> Program<A> {
         self.call_app(|host| A::frame(host, dt))
     }
 
-    /// Pages' part of a frame: all of `frame` but state's call.
+    /// State's word at a frame's end on whether it needs more frames
+    /// (`App::needs_frames`).
+    ///
+    /// Needed apart from `app_frame`'s answer: pages' frames ran since,
+    /// and one may have started work of state's.
+    #[inline]
+    pub(crate) fn app_needs_frames(&mut self) -> bool {
+        self.call_app(|host| A::needs_frames(host))
+    }
+
+    /// Pages' part of a frame: all of `frame` but state's call. The
+    /// loop's, which times state's part and pages' part apart.
+    #[cfg(feature = "window")]
     pub(crate) fn frame_after_app(&mut self, width: f32, height: f32, dt: f32) -> bool {
         if (width, height) != self.size {
             self.set_size(width, height);

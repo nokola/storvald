@@ -3574,6 +3574,11 @@ mod tests {
         page_read: Option<(Screen, EdgesEpx, f64, f64)>,
         /// True when state's call into `HearingPage` ran.
         did_reach_page: bool,
+        /// True for one frame of `HearingPage`: page starts work of
+        /// state's in it.
+        does_page_start_work: bool,
+        /// True while work a page started for state runs.
+        is_work_running: bool,
     }
 
     impl turbodot::App for Heard {
@@ -3589,6 +3594,9 @@ mod tests {
             let is_asking: bool = host.app.frames_asked > 0;
             host.app.frames_asked = host.app.frames_asked.saturating_sub(1);
             is_asking
+        }
+        fn needs_frames(host: &turbodot::AppHost<'_, Heard>) -> bool {
+            host.app.is_work_running
         }
         fn screen_changed(host: &mut turbodot::AppHost<'_, Heard>) {
             host.app.log.push("state screen_changed");
@@ -3641,6 +3649,10 @@ mod tests {
         fn frame(&mut self, host: &mut Host<Heard>, _dt_sec: f32) -> bool {
             host.app.log.push("page frame");
             host.app.page_read = Some((*host.screen(), host.safe(), host.now_secs(), host.last_input_secs()));
+            if host.app.does_page_start_work {
+                host.app.does_page_start_work = false;
+                host.app.is_work_running = true;
+            }
             false
         }
         fn screen_changed(&mut self, host: &mut Host<Heard>) {
@@ -3859,6 +3871,27 @@ mod tests {
         program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
         assert_eq!(program.app().screen_read, Some((measured, safe)));
         assert_eq!((*program.screen(), program.safe()), (measured, safe));
+    }
+
+    /// Work a page starts for state in its frame keeps frames coming
+    /// from that same frame: state is asked again at frame's end
+    /// (`App::needs_frames`).
+    ///
+    /// Needed because state's `frame` runs before pages': its answer
+    /// cannot hold what a page starts after it.
+    #[test]
+    fn work_a_page_starts_for_the_state_keeps_frames_coming_that_same_frame() {
+        let mut program: Program<Heard> = hearing_program();
+        // Page's way in ends.
+        for _ in 0..4 {
+            program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.5);
+        }
+        assert!(!program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016), "nothing moves and nobody asks");
+        program.app_mut().does_page_start_work = true;
+        assert!(program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016), "page started state's work after state's frame");
+        assert!(program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016), "the work still runs");
+        program.app_mut().is_work_running = false;
+        assert!(!program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016));
     }
 
     /// Idle work is done one piece a call until state says none is left.
