@@ -23,6 +23,11 @@ jobs:
       # rust-toolchain.toml names the toolchain (stable); this brings the
       # runner's copy up to date before cargo uses it.
       - run: rustup update stable --no-self-update
+      # Fontconfig's build files, on Linux. Needed because gogo-text
+      # finds Linux's fonts through fontconfig (parley's fontique), and
+      # that crate's build asks pkg-config for the library.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libfontconfig1-dev pkg-config
       - run: cargo test --workspace --no-fail-fast
 
   # Runs each crate's tests from its crates.io package, the way someone
@@ -37,4 +42,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: rustup update stable --no-self-update
+      # Fontconfig's build files: same need as in job above.
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libfontconfig1-dev pkg-config
       - run: sh scripts/test-packages.sh
