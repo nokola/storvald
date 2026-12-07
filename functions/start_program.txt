@@ -1,4 +1,4 @@
-# `start_program` at commit c81ce6ee379efa9e400845e88efa815bb962373f: instructions by function, 1050186 in all.
+# `start_program` at commit c81ce6ee379efa9e400845e88efa815bb962373f: instructions by function, 1050162 in all.
 # A function's own code only: what it calls is counted at the called function.
 361380 __memcpy_avx_unaligned_erms
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
@@ -117,9 +117,9 @@
 654 <gogo_ui::layout::Lay>::content_min'2
 650 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
 641 harfrust::algs::sift_down::<harfrust::ot::map::FeatureMap, <harfrust::ot::map::FeatureMap as core::cmp::Ord>::cmp>
-639 <gogo_text::TextEngine>::measure
 631 <gogo_ui::layout::Lay>::place_children'2
 628 gogo_text::cache_key
+627 <gogo_text::TextEngine>::measure
 627 __rustc::__rust_alloc
 604 <parley::layout::line_break::LineBoxMetrics>::add_style
 602 <harfrust::ot::map::OtMapBuilder>::add_lookups
@@ -180,13 +180,13 @@
 348 <parley::layout::line_break::BreakLines<()>>::reset_line
 340 <parley::context::LayoutContext<()>>::ranged_builder
 339 gogo_ui::runtime::resolve_into::{closure#46}
-336 <hashbrown::map::HashMap<u64, gogo_text::KeptMeasure, std::hash::random::RandomState>>::insert
 336 <icu_properties::enum_values::GeneralCategory as core::convert::TryFrom<u8>>::try_from
 336 gogo_ui::layout::free_axis
 336 harfrust::ot::lookup::coverage::read_coverage
 335 _int_free_chunk
 330 <read_fonts::tables::cmap::Cmap>::best_subtable
 328 <core::iter::adapters::map::Map<core::slice::iter::Iter<parley::resolve::ResolvedStyle<()>>, parley::shape::shape_text<()>::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>, <alloc::vec::Vec<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>>>::extend_trusted<core::iter::adapters::map::Map<core::slice::iter::Iter<parley::resolve::ResolvedStyle<()>>, parley::shape::shape_text<()>::{closure#0}>>::{closure#0}>::{closure#0}>
+324 <hashbrown::map::HashMap<u64, gogo_text::KeptMeasure, std::hash::random::RandomState>>::insert
 320 <fontique::collection::Inner>::fallback_families::<fontique::fallback::FallbackKey>
 312 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeInstanceId, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeInstanceKey, <parley_engine::shape::shaper::Shaper>::font_metrics::{closure#1}>
 311 <core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<bool, <alloc::vec::Vec<bool>>::extend_trusted<core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>::{closure#0}>::{closure#0}>
