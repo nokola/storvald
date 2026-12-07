@@ -768,16 +768,12 @@ pub mod drawer {
 }
 
 /// The reference's "Widgets with code": the code of widget
-/// `CustomStepperWithInt32` (`ui/custom_stepper_with_int32.gogo`), and a
-/// page that places one (`ui/counter_page.gogo`).
+/// `CustomStepperWithInt32` (`ui/custom_stepper_with_int32.gogo`). Page
+/// `counter` places one.
 pub mod custom_stepper_with_int32 {
     use std::fmt::Write as _;
 
-    use turbodot::gogo::{Page as GogoPage, Runtime};
-    use turbodot::prelude::*;
-
-    use crate::AppState;
-    use crate::ui::counter_page::{Handler, PAGE, Widgets};
+    use turbodot::gogo::{Page, Runtime, Widget, WidgetCx, WidgetEvent};
 
     /// One placed CustomStepperWithInt32: its number, and the text the
     /// number shows as.
@@ -790,7 +786,7 @@ pub mod custom_stepper_with_int32 {
 
     impl CustomStepperWithInt32 {
         /// Writes the number into the widget's label.
-        fn show(&mut self, page: &mut GogoPage, rt: &mut Runtime) {
+        fn show(&mut self, page: &mut Page, rt: &mut Runtime) {
             self.text.clear();
             let _ = write!(self.text, "{}", self.value);
             rt.set_text(page, self.names.value, &self.text);
@@ -807,6 +803,10 @@ pub mod custom_stepper_with_int32 {
             CustomStepperWithInt32 { names: *names, value: 0, text: String::with_capacity(12) }
         }
 
+        fn loaded(&mut self, page: &mut Page, rt: &mut Runtime) {
+            self.show(page, rt);
+        }
+
         fn handle(&mut self, cx: &mut WidgetCx<'_, CustomStepperWithInt32Signal>, event: WidgetEvent<CustomStepperWithInt32Handler>) {
             let step: i32 = match event.handler {
                 CustomStepperWithInt32Handler::StepDown => -1,
@@ -817,6 +817,16 @@ pub mod custom_stepper_with_int32 {
             cx.emit(CustomStepperWithInt32Signal::Changed(self.value));
         }
     }
+}
+
+/// The reference's "Widgets with code", the page's side: a page that
+/// places a `CustomStepperWithInt32` (`ui/counter_page.gogo`) and hears
+/// each step with the number.
+pub mod counter {
+    use turbodot::prelude::*;
+
+    use crate::AppState;
+    use crate::ui::counter_page::{Handler, PAGE, Widgets};
 
     pub struct CounterPage {
         /// The page's widgets with code, made by the build.
@@ -994,21 +1004,25 @@ pub mod built_names {
     pub fn chart_line_color(page: &Page, rt: &Runtime) -> Color_Straight_Srgb_4xU8_RGBA {
         use ui::chart_page::Theme;
 
-        let accent = rt.theme_color(&page, Theme::Accent); // the page's generated `enum Theme`
+        let accent: Option<Color_Straight_Srgb_4xU8_RGBA> = rt.theme_color(&page, Theme::Accent); // the page's generated `enum Theme`
         accent.expect("chart_page.gogo writes `$accent` as a color")
     }
 
     /// The reference's "Arrangements inside a widget": code moves each
-    /// switch of `ui/switches_page.gogo` by its own name.
-    pub fn flip_switches(rt: &mut Runtime) {
+    /// switch of `ui/switches_page.gogo` by its own name, and reads where
+    /// one is.
+    ///
+    /// Returns true when `adjustSwitch` is in neither arrangement after
+    /// the calls.
+    pub fn flip_switches(rt: &mut Runtime) -> bool {
         use ui::OptionSwitchArrangement;
         use ui::switches_page::NAMES;
 
         rt.go_in(&NAMES.restore_switch, OptionSwitchArrangement::Second);
         rt.toggle_in(&NAMES.adjust_switch, OptionSwitchArrangement::First);
-        if rt.arrangement_in(&NAMES.restore_switch) == OptionSwitchArrangement::Base {
-            // `restoreSwitch` is in neither
-        }
+        // `Base`: in neither arrangement, the body as its file writes it.
+        let is_adjust_as_written: bool = rt.arrangement_in(&NAMES.adjust_switch) == OptionSwitchArrangement::Base;
+        is_adjust_as_written
     }
 
     /// The reference's "Playing", an anim of a widget: code dims the hall
@@ -1037,7 +1051,7 @@ mod tests {
     use crate::built_names::{Hosted, chart_line_color, dim_hall_lamp, flip_switches, menu_presses, prompt_answers};
     use crate::card::CardPage;
     use crate::collage::CollagePage;
-    use crate::custom_stepper_with_int32::CounterPage;
+    use crate::counter::CounterPage;
     use crate::drawer::DrawerPage;
     use crate::edit::EditPage;
     use crate::fit::FitPage;
@@ -1335,6 +1349,7 @@ mod tests {
         let mut program: Program<AppState> = started();
         program.go(CounterPage::default());
         let_the_slides_end(&mut program);
+        assert_eq!(program.ui().text_of(COUNTER.count.value), Some("0"), "the stepper's code wrote its number when the page was made");
         program.tap(COUNTER.count.plus, 1.0);
         program.tap(COUNTER.count.plus, 2.0);
         program.tap(COUNTER.count.minus, 3.0);
@@ -1375,7 +1390,7 @@ mod tests {
         let tile_y = |host: &Hosted, switch: OptionSwitchNames, tile: NodeId| -> f32 { host.kept.rects()[tile.index()].y - host.kept.rects()[switch.root.index()].y };
         assert_eq!(host.rt.arrangement_in(&SWITCHES.restore_switch), OptionSwitchArrangement::Base, "no arrangement on: the body as written");
 
-        flip_switches(&mut host.rt);
+        assert!(!flip_switches(&mut host.rt), "`adjustSwitch` was toggled into `first`");
         assert_eq!(host.rt.arrangement_in(&SWITCHES.restore_switch), OptionSwitchArrangement::Second);
         assert_eq!(host.rt.arrangement_in(&SWITCHES.adjust_switch), OptionSwitchArrangement::First);
         for _ in 0..40 {
@@ -1387,7 +1402,7 @@ mod tests {
         assert_eq!(tile_y(&host, SWITCHES.adjust_switch, SWITCHES.adjust_switch.one), 0.0);
 
         // Again: `go_in` keeps a switch that is there, `toggle_in` brings one back.
-        flip_switches(&mut host.rt);
+        assert!(flip_switches(&mut host.rt), "`adjustSwitch` was toggled back");
         assert_eq!(host.rt.arrangement_in(&SWITCHES.restore_switch), OptionSwitchArrangement::Second);
         assert_eq!(host.rt.arrangement_in(&SWITCHES.adjust_switch), OptionSwitchArrangement::Base);
     }

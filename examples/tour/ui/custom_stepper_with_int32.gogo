@@ -7,8 +7,8 @@ widget CustomStepperWithInt32 {
     signal changed(i32)
     Row spacing=8 {
         Button minus text="-"/_, width=40, height=40, on:activate=StepDown
-        // The code starts at 0 too, and writes every number after it.
-        Label value text="0"/_, width=60
+        // The widget's code writes the number: at load, and at each step.
+        Label value text="", width=60
         Button plus text="+"/_, width=40, height=40, on:activate=StepUp
     }
 }

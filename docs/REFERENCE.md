@@ -572,6 +572,10 @@ impl Widget for CustomStepperWithInt32 {
         CustomStepperWithInt32 { names: *names, value: 0, text: String::with_capacity(12) }
     }
 
+    fn loaded(&mut self, page: &mut Page, rt: &mut Runtime) {
+        self.show(page, rt);
+    }
+
     fn handle(&mut self, cx: &mut WidgetCx<'_, CustomStepperWithInt32Signal>, event: WidgetEvent<CustomStepperWithInt32Handler>) {
         let step: i32 = match event.handler {
             CustomStepperWithInt32Handler::StepDown => -1,
@@ -2828,9 +2832,8 @@ arrangements, and the calls name the instance:
 ```rust
 rt.go_in(&NAMES.restore_switch, OptionSwitchArrangement::Second);
 rt.toggle_in(&NAMES.adjust_switch, OptionSwitchArrangement::First);
-if rt.arrangement_in(&NAMES.restore_switch) == OptionSwitchArrangement::Base {
-    // `restoreSwitch` is in neither
-}
+// `Base`: in neither arrangement, the body as its file writes it.
+let is_adjust_as_written: bool = rt.arrangement_in(&NAMES.adjust_switch) == OptionSwitchArrangement::Base;
 ```
 
 `OptionSwitchArrangement` belongs to `OptionSwitchNames`: handing it to

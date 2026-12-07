@@ -518,7 +518,7 @@ Code that draws with a theme color (a GPU outline, a chart) reads it by
 name, following the dark/light variant:
 
 ```rust
-let accent = rt.theme_color(&page, Theme::Accent); // the page's generated `enum Theme`
+let accent: Option<Color_Straight_Srgb_4xU8_RGBA> = rt.theme_color(&page, Theme::Accent); // the page's generated `enum Theme`
 ```
 
 (You don't have to start from hex: named colors — `red`, `accent`,
