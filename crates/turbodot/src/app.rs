@@ -1,0 +1,244 @@
+//! What a program's own state hears from the engine (`App`), and what
+//! each of those calls gets (`AppHost`).
+//!
+//! Needed for work that is the whole program's and no page's: state
+//! made once the GPU is there, saved when program goes to background, a
+//! model stepped every frame whichever page shows.
+
+use std::any::TypeId;
+
+use crate::device_facts::DeviceFacts;
+use crate::language::Language;
+use crate::page::{Fonts, Host, Nav, OtherLivePages, call_live_page};
+use crate::pages::PageId;
+use crate::platform::{PlatformAsk, PlatformAsks, SharedImage};
+
+/// Calls a program's state gets from the engine. State that needs none
+/// writes `impl turbodot::App for AppState {}`.
+///
+/// Needed so state hears what happens to the whole program with no
+/// page in between, and hears it the same way in a window and with
+/// none (`Program::paused`, as a test calls it).
+///
+/// Functions take no `self`: state is `host.app`, as a page reaches
+/// it. A call here reaches pages too (`AppHost::with_page`), and each
+/// page reaches state from there.
+///
+/// After `screen_changed`, `paused`, `resumed`, `quitting`,
+/// `focus_lost` and `memory_low`, every live page hears the same
+/// (`Page::paused`, …): state first, then pages.
+pub trait App: Sized + 'static {
+    /// GPU that pages are drawn with is there. Called once, before
+    /// first frame, and before pages come back after OS ended program
+    /// (`Restorable`).
+    ///
+    /// Needed for state that lives on the GPU: a painting's texture, a
+    /// game's world. State keeps clones of `gpu.device` and
+    /// `gpu.queue`: both are handles.
+    #[cfg(feature = "gpu")]
+    fn gpu_ready(host: &mut AppHost<'_, Self>, gpu: &crate::Gpu) {
+        let _ = (host, gpu);
+    }
+
+    /// Called once a frame, before every page's `frame`. `dt_sec`:
+    /// seconds since last frame.
+    ///
+    /// Needed for what runs whichever page shows: a model that takes
+    /// answers of another thread, a timer.
+    ///
+    /// Returns true while state needs more frames with nobody touching
+    /// the screen. A program whose state and pages all return false,
+    /// with nothing moving, draws no frame until next touch.
+    fn frame(host: &mut AppHost<'_, Self>, dt_sec: f32) -> bool {
+        let _ = (host, dt_sec);
+        false
+    }
+
+    /// Screen changed: window's size, device turned, pixels per epx,
+    /// screen's safe edges. Called before pages are laid out against
+    /// new screen.
+    fn screen_changed(host: &mut AppHost<'_, Self>) {
+        let _ = host;
+    }
+
+    /// Program goes to background (a phone).
+    ///
+    /// Needed to save what user would lose: OS may end program after
+    /// this call, with no other.
+    fn paused(host: &mut AppHost<'_, Self>) {
+        let _ = host;
+    }
+
+    /// Program is in front again, after `paused`.
+    fn resumed(host: &mut AppHost<'_, Self>) {
+        let _ = host;
+    }
+
+    /// Window is closing (a PC): last call state gets.
+    fn quitting(host: &mut AppHost<'_, Self>) {
+        let _ = host;
+    }
+
+    /// Window lost keyboard's focus (a PC).
+    fn focus_lost(host: &mut AppHost<'_, Self>) {
+        let _ = host;
+    }
+
+    /// OS says memory is short while program is in front: state frees
+    /// what it can make again.
+    ///
+    /// Cached pages are freed by engine, once state and every page
+    /// heard this.
+    fn memory_low(host: &mut AppHost<'_, Self>) {
+        let _ = host;
+    }
+
+    /// Another app shared `image` into this one ("share", "open
+    /// with"): at start, or while program was in background.
+    ///
+    /// Needed on state: no page asked for that photo.
+    fn image_shared_in(host: &mut AppHost<'_, Self>, image: SharedImage) {
+        let _ = (host, image);
+    }
+
+    /// One short piece of work for when nothing moves and user does
+    /// nothing. Loop that sleeps until user acts (a phone's) calls it
+    /// before it sleeps, again and again until it returns false, and
+    /// stops at a touch.
+    ///
+    /// Needed for work that would make a stroke stutter: an undo
+    /// history to compress.
+    ///
+    /// WARNING: one call must take a few ms at most. A touch waits
+    /// until it returns.
+    ///
+    /// Returns true while more work is left.
+    fn idle_work(host: &mut AppHost<'_, Self>) -> bool {
+        let _ = host;
+        false
+    }
+}
+
+/// Program with no state: every call does nothing.
+impl App for () {}
+
+/// What a program's state gets with every call (`App`).
+///
+/// Needed as one value, as a page's `Host` is: state's functions take
+/// one parameter, and reach from it what a page reaches, but for a
+/// page's own nodes.
+pub struct AppHost<'a, A = ()> {
+    /// Program-wide state.
+    pub app: &'a mut A,
+    /// Opens a page, asks for back, adds a layer, sets backdrop page.
+    ///
+    /// WARNING: what is for a page's own function stops program here
+    /// (`Nav::set_child_page`, `remove_child_page`, `keep_off_screen`):
+    /// no page is running.
+    pub nav: &'a mut Nav<A>,
+    /// Program's fonts: adds one no page's file names.
+    pub fonts: Fonts<'a>,
+    /// Asks of the device that have no answer: share a picture, open a
+    /// link, hold screen's rotation.
+    pub platform: AppPlatform<'a>,
+    /// Facts of the device: today's date, its language, its memory.
+    pub device: &'a dyn DeviceFacts,
+    /// Program's language: switches every page to another, says which
+    /// one shows.
+    pub language: Language<'a>,
+    /// Every live page, for a call into one (`with_page`).
+    pub(crate) others: OtherLivePages<'a, A>,
+    pub(crate) now_secs: f64,
+    pub(crate) last_input_secs: f64,
+}
+
+impl<A: 'static> AppHost<'_, A> {
+    /// Program's clock, in seconds: time since loop started, in a
+    /// window; sum of every frame's `dt` with none, unless host sets
+    /// it (`Program::set_now_secs`).
+    ///
+    /// Needed for a timer state keeps: a test that steps frames moves
+    /// the same clock.
+    pub fn now_secs(&self) -> f64 {
+        self.now_secs
+    }
+
+    /// Clock (`now_secs`) at program's last input: a touch sample, a
+    /// key, a wheel turn, back, text of the keyboard.
+    ///
+    /// Needed by work that waits for user to rest: an undo history
+    /// compressed only a second after last touch.
+    pub fn last_input_secs(&self) -> f64 {
+        self.last_input_secs
+    }
+
+    /// Calls `call` now with the live page whose struct is a `P`, as
+    /// `Host::with_page`. Allocates nothing.
+    ///
+    /// Returns false when `call` did not run: no such page is alive.
+    pub fn with_page<P: 'static>(&mut self, call: impl FnOnce(&mut P, &mut Host<'_, A>)) -> bool {
+        let Some(id) = self.others.page_of_type(TypeId::of::<P>()) else { return false };
+        self.call_page(id, call)
+    }
+
+    /// Calls `call` now with program's backdrop page, when its struct
+    /// is a `P`, as `Host::with_backdrop`. Allocates nothing.
+    ///
+    /// Returns false when `call` did not run: program has no backdrop
+    /// page, or one that is not a `P`.
+    pub fn with_backdrop<P: 'static>(&mut self, call: impl FnOnce(&mut P, &mut Host<'_, A>)) -> bool {
+        let Some(id) = self.others.backdrop else { return false };
+        self.call_page(id, call)
+    }
+
+    fn call_page<P: 'static>(&mut self, id: PageId, call: impl FnOnce(&mut P, &mut Host<'_, A>)) -> bool {
+        call_live_page(&mut *self.app, &mut *self.nav, &mut self.fonts, &mut *self.platform.asks, self.device, &mut self.language, &mut self.others, id, None, call)
+    }
+}
+
+/// What a program's state asks of the device: `host.platform` of an
+/// `AppHost`. Only asks with no answer.
+///
+/// Needed apart from a page's `Platform`: a photo and a save's answer
+/// go to the page that asked (`Page::image_picked`), and state is no
+/// page.
+pub struct AppPlatform<'a> {
+    pub(crate) asks: &'a mut PlatformAsks,
+}
+
+impl AppPlatform<'_> {
+    /// As `Platform::share_image`.
+    pub fn share_image(&mut self, path: &str, subject: &str, body: &str) {
+        self.asks.ask(PlatformAsk::ShareImage { path: path.to_string(), subject: subject.to_string(), body: body.to_string() });
+    }
+
+    /// As `Platform::mail_log`.
+    pub fn mail_log(&mut self, to: &str, subject: &str, body: &str) {
+        self.asks.ask(PlatformAsk::MailLog { to: to.to_string(), subject: subject.to_string(), body: body.to_string() });
+    }
+
+    /// As `Platform::open_url`.
+    pub fn open_url(&mut self, url: &str) {
+        self.asks.ask(PlatformAsk::OpenUrl { url: url.to_string() });
+    }
+
+    /// As `Platform::open_store_page`.
+    pub fn open_store_page(&mut self, app_id: &str) {
+        self.asks.ask(PlatformAsk::OpenStorePage { app_id: app_id.to_string() });
+    }
+
+    /// As `Platform::move_to_background`.
+    pub fn move_to_background(&mut self) {
+        self.asks.ask(PlatformAsk::MoveToBackground);
+    }
+
+    /// As `Platform::lock_orientation`.
+    pub fn lock_orientation(&mut self, is_locked: bool) {
+        self.asks.ask(PlatformAsk::LockOrientation { is_locked });
+    }
+
+    /// As `Platform::set_rotation_crossfade`.
+    pub fn set_rotation_crossfade(&mut self, is_on: bool) {
+        self.asks.ask(PlatformAsk::SetRotationCrossfade { is_on });
+    }
+}

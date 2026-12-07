@@ -23,6 +23,7 @@ use gogo_ui::layout::ad_banner_rect;
 use gogo_ui::page::NO_NODE;
 use gogo_ui::{NodeId, Rect};
 
+use crate::app::App;
 use crate::Program;
 use crate::pages::{PageId, PageUi};
 
@@ -120,7 +121,7 @@ impl Ads {
     }
 }
 
-impl<A: 'static> Program<A> {
+impl<A: App> Program<A> {
     /// Hands program the app's ad service: `AdBanner` boxes take their
     /// banner's room from now on, and service is told where to show it.
     ///

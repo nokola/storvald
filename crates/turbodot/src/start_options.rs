@@ -44,7 +44,9 @@ pub struct StartOptions {
     pub shot: Option<Shot>,
     /// Whether the run takes what an earlier run left with the device: a
     /// save's or a pick's answer that came after the OS ended the app, a
-    /// photo another app shared.
+    /// photo another app shared, and the pages the user had open then.
+    /// Such a run also keeps its own pages in a file for the next one,
+    /// each time the app is sent away.
     ///
     /// Needed off for a check's run (a shot, a fixture): it must look the
     /// same every time, and must not take an answer meant for the user's

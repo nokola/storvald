@@ -11,13 +11,14 @@ use gogo_ui::page::StaticPage;
 use gogo_ui::reload::{BuildTables, Reloader, Sources};
 use gogo_ui::{Buttons, CapturedMouse, Draw, Event, EventList, Hook, ImageKey, Key, Locale, MOUSE_ID, Mods, NO_NODE, NodeId, NodeName, Orientation, Phase, PropKey, PxPoint, Rect, ScreenClass, Touch, Value};
 
+use crate::app::{App, AppHost, AppPlatform};
 use crate::device_facts::{DeviceFacts, NO_DEVICE};
 use crate::language::{Language, Languages};
 #[cfg(feature = "gpu")]
 use crate::page::PageGpu;
 use crate::page::{Back, Fonts, Host, IntoPage, KeptOffScreen, Nav, OffScreenPage, OtherLivePages, PageKind, PageObject, Request, SignalsToHear};
 use crate::pages::{PageUi, PageId, PagePlatform, PagePose, PageStack, UiAssets, is_same_locale};
-use crate::platform::{PickedImage, Platform, PlatformAsk, PlatformAsks, SaveFailure, SavedImage};
+use crate::platform::{PickedImage, Platform, PlatformAsk, PlatformAsks, SaveFailure, SavedImage, SharedImage};
 use crate::restore::{Restorable, Restorer, SavedFile, SavedPage, SavedPages, WaitingAsk};
 use crate::script_fonts::ScriptFont;
 
@@ -273,6 +274,13 @@ pub struct Program<A = ()> {
     /// Pages' asks of the device, and the page that waits for a photo
     /// (`Host::platform`).
     platform_asks: PlatformAsks,
+    /// Program's clock, in seconds (`now_secs`).
+    now_secs: f64,
+    /// True once host set the clock (`set_now_secs`): `frame` then
+    /// leaves it alone.
+    is_clock_from_host: bool,
+    /// Clock at program's last input (`last_input_secs`).
+    last_input_secs: f64,
 }
 
 /// Takes off `renderer` the pictures `page_ui`'s code took off their
@@ -296,7 +304,7 @@ fn release_cleared_pictures(page_ui: &mut PageUi, renderer: &mut gogo_wgpu::UiRe
     }
 }
 
-impl<A: 'static> Program<A> {
+impl<A: App> Program<A> {
     /// Program that opens on `first`. `built`: `&ui::BUILT`. `app`:
     /// program-wide state, every page's `Host::app`.
     ///
@@ -357,6 +365,9 @@ impl<A: 'static> Program<A> {
             signals_to_hear: Vec::new(),
             restorers: Vec::new(),
             platform_asks: PlatformAsks::default(),
+            now_secs: 0.0,
+            is_clock_from_host: false,
+            last_input_secs: 0.0,
         };
         program.open(first.into_page_object().0, Arrival::Plays);
         program.carry_out_requests();
@@ -836,13 +847,33 @@ impl<A: 'static> Program<A> {
         self.reload.on_change(wake);
     }
 
-    /// One frame, `dt` seconds after last: moves page animations, lays
-    /// out every changed page for `width` x `height`, ends the way of
-    /// each page whose root's anim is over.
+    /// One frame, `dt` seconds after last: program's state first
+    /// (`App::frame`), then pages: moves page animations, lays out
+    /// every changed page for `width` x `height`, ends the way of each
+    /// page whose root's anim is over.
     ///
-    /// Returns true while something still moves. Host may stop asking for
-    /// frames on false.
+    /// Returns true while something still moves, or state or a page
+    /// asked for more frames. Host may stop asking for frames on false.
     pub fn frame(&mut self, width: f32, height: f32, dt: f32) -> bool {
+        let is_app_asking_for_frames: bool = self.app_frame(dt);
+        self.frame_after_app(width, height, dt) | is_app_asking_for_frames
+    }
+
+    /// State's part of a frame (`App::frame`), after the clock's step.
+    ///
+    /// Needed apart from pages' part by the loop, which times the two
+    /// apart (`FrameNumbers::app`).
+    ///
+    /// Returns true while state asks for more frames.
+    pub(crate) fn app_frame(&mut self, dt: f32) -> bool {
+        if !self.is_clock_from_host {
+            self.now_secs += f64::from(dt);
+        }
+        self.call_app(|host| A::frame(host, dt))
+    }
+
+    /// Pages' part of a frame: all of `frame` but state's call.
+    pub(crate) fn frame_after_app(&mut self, width: f32, height: f32, dt: f32) -> bool {
         if self.languages.is_stale {
             self.follow_language();
         }
@@ -865,6 +896,9 @@ impl<A: 'static> Program<A> {
                 Err(why) => eprintln!("the saved page cannot be shown, keeping the last one:\n{why}"),
             }
         }
+        // Every page has looked at its file: a save from here on is new
+        // (`has_saved_page_file`).
+        self.reload.take_changed();
         // Each drawn page's own frame call. What a page asks of `Nav`
         // there is carried out before pages are laid out.
         let mut is_page_asking_for_frames: bool = false;
@@ -1205,6 +1239,7 @@ impl<A: 'static> Program<A> {
 
     /// Hands the Surface that has the mouse what the mouse did.
     fn to_captured(&mut self, what: CapturedMouse, t: f64, mods: Mods) {
+        self.last_input_secs = self.now_secs;
         let Some(by) = self.captured else { return };
         let buttons: Buttons = self.mouse_buttons;
         let page: &mut PageUi = self.stack.get_mut(by.page);
@@ -1383,6 +1418,7 @@ impl<A: 'static> Program<A> {
     ///
     /// Returns false when no page took the sample.
     pub fn pointer(&mut self, touch: Touch) -> bool {
+        self.last_input_secs = self.now_secs;
         // The mouse's buttons and place follow every sample of it, also
         // one a host that keeps the buttons itself hands on here: a
         // captured mouse reads them (`mouse_button` after a press that
@@ -1779,6 +1815,7 @@ impl<A: 'static> Program<A> {
 
     /// One key press, for control that has the keyboard.
     pub fn key(&mut self, key: Key, mods: Mods) {
+        self.last_input_secs = self.now_secs;
         let top: PageId = self.top();
         if !self.stack.get(top).kept.is_laid_out() {
             return;
@@ -1803,6 +1840,7 @@ impl<A: 'static> Program<A> {
     ///
     /// `mods`: keys held. A box with `on:wheel=` gets them with the turn.
     pub fn wheel(&mut self, x: f32, y: f32, notches: f32, mods: Mods) -> bool {
+        self.last_input_secs = self.now_secs;
         if self.captured.is_some() {
             self.to_captured(CapturedMouse::Wheel { notches }, 0.0, mods);
             return true;
@@ -2076,6 +2114,7 @@ impl<A: 'static> Program<A> {
     /// of its selection, and hands its page the change. Does nothing
     /// when no field has the keyboard.
     pub fn paste(&mut self, text: &str) {
+        self.last_input_secs = self.now_secs;
         let Some(id) = self.stack.focused() else { return };
         let page: &mut PageUi = self.stack.get_mut(id);
         let events: EventList = page.input.paste(&mut page.page, &mut page.runtime, text);
@@ -2103,6 +2142,7 @@ impl<A: 'static> Program<A> {
     /// of its edits: written into field that holds the caret, and its
     /// page is handed the change. Does nothing when no field holds it.
     pub fn ime_replace(&mut self, text: &str, start: usize, end: usize) {
+        self.last_input_secs = self.now_secs;
         let Some((id, _)) = self.caret_holder() else { return };
         let page: &mut PageUi = self.stack.get_mut(id);
         let events: EventList = page.input.ime_replace(&mut page.page, &mut page.runtime, text, start, end);
@@ -2306,12 +2346,156 @@ impl<A: 'static> Program<A> {
         self.carry_out_requests();
     }
 
+    /// Program's clock, in seconds: sum of every frame's `dt`, unless
+    /// host sets it (`set_now_secs`). State reads it as
+    /// `AppHost::now_secs`.
+    pub fn now_secs(&self) -> f64 {
+        self.now_secs
+    }
+
+    /// Sets program's clock. From first call on, `frame` leaves the
+    /// clock alone: host calls again before each frame and each input.
+    ///
+    /// Needed by a host with a real clock: the loop sets seconds since
+    /// its start, so a timer of program's state runs on while no frame
+    /// is drawn.
+    pub fn set_now_secs(&mut self, now_secs: f64) {
+        self.is_clock_from_host = true;
+        self.now_secs = now_secs;
+    }
+
+    /// Clock (`now_secs`) at program's last input: a touch sample, a
+    /// key, a wheel turn, back, text of the keyboard. 0 before first
+    /// input.
+    pub fn last_input_secs(&self) -> f64 {
+        self.last_input_secs
+    }
+
+    /// True while pages follow their files (`following_page_files`).
+    ///
+    /// Needed by a loop that sleeps until user acts: it then wakes now
+    /// and again to look for a save.
+    #[cfg(feature = "window")]
+    pub(crate) fn follows_page_files(&self) -> bool {
+        self.reload.is_on()
+    }
+
+    /// True when a page's file was saved since last frame.
+    #[cfg(feature = "window")]
+    pub(crate) fn has_saved_page_file(&self) -> bool {
+        self.reload.has_pending_change()
+    }
+
+    /// Tells program's state that the GPU pages are drawn with is there
+    /// (`App::gpu_ready`). Host calls it once, before first frame and
+    /// before `restore_pages`.
+    #[cfg(feature = "gpu")]
+    pub fn gpu_ready(&mut self, gpu: &crate::gpu::Gpu) {
+        self.call_app(|host| A::gpu_ready(host, gpu));
+        self.carry_out_requests();
+    }
+
+    /// Tells program's state, then every live page, that the screen
+    /// changed (`App::screen_changed`, `Page::screen_changed`). Host
+    /// calls it once screen's new facts are set (`set_epx`,
+    /// `set_screen_and_insets`), before `frame`.
+    pub fn screen_changed(&mut self) {
+        self.tell_app_and_pages(A::screen_changed, |page, host| page.screen_changed(host));
+    }
+
+    /// Tells program's state, then every live page, that program goes
+    /// to background (`App::paused`, `Page::paused`).
+    pub fn paused(&mut self) {
+        self.tell_app_and_pages(A::paused, |page, host| page.paused(host));
+    }
+
+    /// Tells program's state, then every live page, that program is in
+    /// front again (`App::resumed`, `Page::resumed`).
+    pub fn resumed(&mut self) {
+        self.tell_app_and_pages(A::resumed, |page, host| page.resumed(host));
+    }
+
+    /// Tells program's state, then every live page, that window is
+    /// closing (`App::quitting`, `Page::quitting`).
+    pub fn quitting(&mut self) {
+        self.tell_app_and_pages(A::quitting, |page, host| page.quitting(host));
+    }
+
+    /// Tells program's state, then every live page, that window lost
+    /// keyboard's focus (`App::focus_lost`, `Page::focus_lost`). A
+    /// captured mouse is freed by `set_window_focused`.
+    pub fn focus_lost(&mut self) {
+        self.tell_app_and_pages(A::focus_lost, |page, host| page.focus_lost(host));
+    }
+
+    /// Tells program's state, then every live page, that OS says memory
+    /// is short (`App::memory_low`, `Page::memory_low`), then frees
+    /// every cached page (`free_cached_pages`).
+    pub fn memory_low(&mut self) {
+        self.tell_app_and_pages(A::memory_low, |page, host| page.memory_low(host));
+        self.free_cached_pages();
+    }
+
+    /// Hands program's state a photo another app shared into this one
+    /// (`App::image_shared_in`).
+    pub fn image_shared_in(&mut self, image: SharedImage) {
+        self.call_app(|host| A::image_shared_in(host, image));
+        self.carry_out_requests();
+    }
+
+    /// One piece of state's idle work (`App::idle_work`).
+    ///
+    /// Returns true while more is left.
+    pub fn idle_work(&mut self) -> bool {
+        let is_more_left: bool = self.call_app(A::idle_work);
+        self.carry_out_requests();
+        is_more_left
+    }
+
+    /// Calls `tell_app` with program's state, then `tell_page` with
+    /// every live page, also one that is not drawn; then does what they
+    /// asked of `Nav`.
+    fn tell_app_and_pages(&mut self, tell_app: fn(&mut AppHost<'_, A>), tell_page: fn(&mut dyn PageObject<A>, &mut Host<'_, A>)) {
+        self.call_app(tell_app);
+        for index in 0..self.objects.len() {
+            let id: PageId = PageId::from_index(index);
+            if self.objects[index].is_none() || !self.stack.contains(id) {
+                continue;
+            }
+            self.call(id, tell_page);
+        }
+        self.carry_out_requests();
+    }
+
+    /// Calls a function of program's state (`App`) with what it gets.
+    /// No page's function is running: every live page is in reach
+    /// (`AppHost::with_page`).
+    #[inline]
+    fn call_app<R>(&mut self, f: impl FnOnce(&mut AppHost<'_, A>) -> R) -> R {
+        let slots: &mut [Option<PageUi>] = self.stack.slots_mut();
+        let split_at: usize = slots.len();
+        let others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut self.objects, before: slots, after: &mut [], split_at, own: PageId::NONE, parent_of: &self.parent_of, back_stack: &self.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: self.backdrop, backdrop_hearer: self.backdrop_hearer };
+        let mut host: AppHost<'_, A> = AppHost {
+            app: &mut self.app,
+            nav: &mut self.nav,
+            fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts },
+            platform: AppPlatform { asks: &mut self.platform_asks },
+            device: self.device.as_deref().unwrap_or(&NO_DEVICE),
+            language: Language { ask: &mut self.languages.ask, picked: self.languages.picked.as_deref(), shown: self.languages.shown.as_deref() },
+            others,
+            now_secs: self.now_secs,
+            last_input_secs: self.last_input_secs,
+        };
+        f(&mut host)
+    }
+
     /// Back request: Android back key, Esc on PC, a swipe. Page on screen
     /// answers first (`Page::back`). If it leaves, page before it shows.
     ///
     /// Returns false when first page was asked to leave: nothing is before
     /// it. Phone then puts program in background, PC does nothing.
     pub fn back(&mut self) -> bool {
+        self.last_input_secs = self.now_secs;
         let was_used: bool = self.back_once();
         self.carry_out_requests();
         was_used

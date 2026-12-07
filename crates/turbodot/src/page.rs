@@ -10,7 +10,7 @@ use crate::pages::{PageId, PageUi};
 use crate::device_facts::DeviceFacts;
 use crate::language::Language;
 use crate::script_fonts::{ScriptFont, ScriptFonts};
-use crate::platform::{PickedImage, Platform, SaveFailure, SavedImage};
+use crate::platform::{PickedImage, Platform, PlatformAsks, SaveFailure, SavedImage};
 #[cfg(feature = "gpu")]
 use crate::pages::{OtherPages, TexturePlacement, UiAssets};
 
@@ -103,8 +103,11 @@ pub(crate) struct OtherLivePages<'a, A> {
     /// Slots of pages with an id over `split_at`.
     pub(crate) after: &'a mut [Option<PageUi>],
     /// Id of the page the engine called: its slot is in neither slice.
+    /// For a call of program's state (`AppHost`): count of slots, all
+    /// of them in `before`.
     pub(crate) split_at: usize,
-    /// Page whose function is running: page `host.ui` is of.
+    /// Page whose function is running: page `host.ui` is of. For a
+    /// call of program's state: `PageId::NONE`.
     pub(crate) own: PageId,
     /// By page's id: page it is a child page of, and that page's box.
     pub(crate) parent_of: &'a [Option<(PageId, NodeId)>],
@@ -133,7 +136,7 @@ impl<A> OtherLivePages<'_, A> {
     /// Live page whose struct is of type `page_type` and whose function
     /// is not running: one on the back stack, topmost first, else any
     /// other (`Program::page_of_type`).
-    fn page_of_type(&self, page_type: TypeId) -> Option<PageId> {
+    pub(crate) fn page_of_type(&self, page_type: TypeId) -> Option<PageId> {
         let is_that_type = |index: usize| self.objects.get(index).and_then(|object| object.as_ref()).is_some_and(|object| object.page_type() == page_type);
         self.back_stack.iter().rev().copied().find(|id| is_that_type(id.index())).or_else(|| (0..self.objects.len()).find(|index| is_that_type(*index)).map(PageId::from_index))
     }
@@ -266,57 +269,81 @@ impl<A: 'static> Host<'_, A> {
     }
 
     /// Calls `call` with page `id`, whose struct is a `P`, and what that
-    /// page gets with every call.
-    ///
-    /// Page's `PageUi` is taken out of its slot for the call, and its
-    /// struct out of `objects`: `call` reaches neither a second time.
+    /// page gets with every call (`call_live_page`).
     ///
     /// Returns false when `call` did not run.
     fn call_other_page<P: 'static>(&mut self, id: PageId, call: impl FnOnce(&mut P, &mut Host<'_, A>)) -> bool {
-        let Some(mut object) = self.others.objects.get_mut(id.index()).and_then(|slot| slot.take()) else { return false };
-        let Some(mut ui) = self.others.slot(id).and_then(|slot| slot.take()) else {
-            self.others.objects[id.index()] = Some(object);
-            return false;
-        };
         let own: PageId = self.others.own;
-        let did_run: bool = match object.page_mut().downcast_mut::<P>() {
-            Some(page) => {
-                self.nav.caller = Some(id);
-                let mut host: Host<'_, A> = Host {
-                    app: &mut *self.app,
-                    ui: &mut ui,
-                    nav: &mut *self.nav,
-                    fonts: Fonts { text: self.fonts.text, scripts: &mut *self.fonts.scripts },
-                    platform: Platform { asks: &mut *self.platform.asks, caller: id },
-                    device: self.device,
-                    language: Language { ask: &mut *self.language.ask, picked: self.language.picked, shown: self.language.shown },
-                    others: OtherLivePages {
-                        objects: &mut *self.others.objects,
-                        before: &mut *self.others.before,
-                        after: &mut *self.others.after,
-                        split_at: self.others.split_at,
-                        own: id,
-                        parent_of: self.others.parent_of,
-                        back_stack: self.others.back_stack,
-                        signals_to_hear: &mut *self.others.signals_to_hear,
-                        backdrop: self.others.backdrop,
-                        backdrop_hearer: self.others.backdrop_hearer,
-                    },
-                };
-                call(page, &mut host);
-                self.nav.caller = Some(own);
-                // What `call` wrote into that page is laid out in this
-                // frame, also after pages were laid out
-                // (`Program::tell_pages_laid_out`).
-                self.nav.did_page_call_another = true;
-                true
-            }
-            None => false,
-        };
-        *self.others.slot(id).expect("slot the page was taken from") = Some(ui);
-        self.others.objects[id.index()] = Some(object);
-        did_run
+        call_live_page(&mut *self.app, &mut *self.nav, &mut self.fonts, &mut *self.platform.asks, self.device, &mut self.language, &mut self.others, id, Some(own), call)
     }
+}
+
+/// Calls `call` with live page `id`, whose struct is a `P`, and what
+/// that page gets with every call, built from what the running function
+/// has: a page's (`Host::with_page`), or program's state's
+/// (`AppHost::with_page`). `caller_after`: page whose function runs on
+/// after the call; `None` for program's state.
+///
+/// Page's `PageUi` is taken out of its slot for the call, and its
+/// struct out of `objects`: `call` reaches neither a second time.
+///
+/// Returns false when `call` did not run.
+#[allow(clippy::too_many_arguments)]
+#[inline]
+pub(crate) fn call_live_page<A: 'static, P: 'static>(
+    app: &mut A,
+    nav: &mut Nav<A>,
+    fonts: &mut Fonts<'_>,
+    asks: &mut PlatformAsks,
+    device: &dyn DeviceFacts,
+    language: &mut Language<'_>,
+    others: &mut OtherLivePages<'_, A>,
+    id: PageId,
+    caller_after: Option<PageId>,
+    call: impl FnOnce(&mut P, &mut Host<'_, A>),
+) -> bool {
+    let Some(mut object) = others.objects.get_mut(id.index()).and_then(|slot| slot.take()) else { return false };
+    let Some(mut ui) = others.slot(id).and_then(|slot| slot.take()) else {
+        others.objects[id.index()] = Some(object);
+        return false;
+    };
+    let did_run: bool = match object.page_mut().downcast_mut::<P>() {
+        Some(page) => {
+            nav.caller = Some(id);
+            let mut host: Host<'_, A> = Host {
+                app: &mut *app,
+                ui: &mut ui,
+                nav: &mut *nav,
+                fonts: Fonts { text: fonts.text, scripts: &mut *fonts.scripts },
+                platform: Platform { asks: &mut *asks, caller: id },
+                device,
+                language: Language { ask: &mut *language.ask, picked: language.picked, shown: language.shown },
+                others: OtherLivePages {
+                    objects: &mut *others.objects,
+                    before: &mut *others.before,
+                    after: &mut *others.after,
+                    split_at: others.split_at,
+                    own: id,
+                    parent_of: others.parent_of,
+                    back_stack: others.back_stack,
+                    signals_to_hear: &mut *others.signals_to_hear,
+                    backdrop: others.backdrop,
+                    backdrop_hearer: others.backdrop_hearer,
+                },
+            };
+            call(page, &mut host);
+            nav.caller = caller_after;
+            // What `call` wrote into that page is laid out in this
+            // frame, also after pages were laid out
+            // (`Program::tell_pages_laid_out`).
+            nav.did_page_call_another = true;
+            true
+        }
+        None => false,
+    };
+    *others.slot(id).expect("slot the page was taken from") = Some(ui);
+    others.objects[id.index()] = Some(object);
+    did_run
 }
 
 /// Program's fonts as a page reaches them: `host.fonts`.
@@ -684,6 +711,59 @@ pub trait Page<A = ()>: Sized + 'static {
         let _ = host;
     }
 
+    /// Called when the screen changed: window's size, device turned,
+    /// pixels per epx, screen's safe edges. On every live page, also
+    /// one that is not drawn, before pages are laid out against new
+    /// screen. Program's state hears it first (`App::screen_changed`).
+    ///
+    /// Needed for what page's code sized by the screen: a texture as
+    /// big as the window, a threshold in pixels. What page's file
+    /// sizes follows by itself.
+    fn screen_changed(&mut self, host: &mut Host<'_, A>) {
+        let _ = host;
+    }
+
+    /// Called when program goes to background (a phone), on every live
+    /// page, after program's state (`App::paused`).
+    ///
+    /// Needed for what must not wait for a lift: no lift comes for a
+    /// finger that is down now, and one still counted turns next
+    /// finger's drag into a pinch.
+    ///
+    /// WARNING: OS may end program after this call, with no other.
+    fn paused(&mut self, host: &mut Host<'_, A>) {
+        let _ = host;
+    }
+
+    /// Called when program is in front again, after `paused`.
+    fn resumed(&mut self, host: &mut Host<'_, A>) {
+        let _ = host;
+    }
+
+    /// Called when window is closing (a PC), on every live page: last
+    /// call page gets.
+    fn quitting(&mut self, host: &mut Host<'_, A>) {
+        let _ = host;
+    }
+
+    /// Called when window lost keyboard's focus (a PC), on every live
+    /// page.
+    ///
+    /// Needed for what a key held down keeps going: its release goes
+    /// to another window.
+    fn focus_lost(&mut self, host: &mut Host<'_, A>) {
+        let _ = host;
+    }
+
+    /// Called when OS says memory is short while program is in front,
+    /// on every live page: page frees what it can make again.
+    ///
+    /// Cached pages are freed by engine once every page heard this:
+    /// a cached page frees here only what `Drop` would not.
+    fn memory_low(&mut self, host: &mut Host<'_, A>) {
+        let _ = host;
+    }
+
     /// Answers back request: Android back key, Esc on PC, page's own
     /// `Nav::back`.
     ///
@@ -914,6 +994,37 @@ pub trait CachedPage<A = ()>: Sized + 'static {
         let _ = host;
     }
 
+    /// As `Page::screen_changed`. A cached page waiting for its next
+    /// open hears it too, as it hears the five calls after this one.
+    fn screen_changed(&mut self, host: &mut Host<'_, A>) {
+        let _ = host;
+    }
+
+    /// As `Page::paused`.
+    fn paused(&mut self, host: &mut Host<'_, A>) {
+        let _ = host;
+    }
+
+    /// As `Page::resumed`.
+    fn resumed(&mut self, host: &mut Host<'_, A>) {
+        let _ = host;
+    }
+
+    /// As `Page::quitting`.
+    fn quitting(&mut self, host: &mut Host<'_, A>) {
+        let _ = host;
+    }
+
+    /// As `Page::focus_lost`.
+    fn focus_lost(&mut self, host: &mut Host<'_, A>) {
+        let _ = host;
+    }
+
+    /// As `Page::memory_low`.
+    fn memory_low(&mut self, host: &mut Host<'_, A>) {
+        let _ = host;
+    }
+
     /// As `Page::back`.
     fn back(&mut self, host: &mut Host<'_, A>) -> Back {
         let _ = host;
@@ -998,6 +1109,12 @@ pub(crate) trait PageObject<A> {
     fn arrived(&mut self, host: &mut Host<'_, A>);
     fn left(&mut self, host: &mut Host<'_, A>);
     fn language_changed(&mut self, host: &mut Host<'_, A>);
+    fn screen_changed(&mut self, host: &mut Host<'_, A>);
+    fn paused(&mut self, host: &mut Host<'_, A>);
+    fn resumed(&mut self, host: &mut Host<'_, A>);
+    fn quitting(&mut self, host: &mut Host<'_, A>);
+    fn focus_lost(&mut self, host: &mut Host<'_, A>);
+    fn memory_low(&mut self, host: &mut Host<'_, A>);
     fn back(&mut self, host: &mut Host<'_, A>) -> Back;
     fn back_closed_popup(&mut self, host: &mut Host<'_, A>);
     fn image_picked(&mut self, host: &mut Host<'_, A>, image: Option<PickedImage>);
@@ -1218,6 +1335,24 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
     fn language_changed(&mut self, host: &mut Host<'_, A>) {
         self.0.language_changed(host);
     }
+    fn screen_changed(&mut self, host: &mut Host<'_, A>) {
+        self.0.screen_changed(host);
+    }
+    fn paused(&mut self, host: &mut Host<'_, A>) {
+        self.0.paused(host);
+    }
+    fn resumed(&mut self, host: &mut Host<'_, A>) {
+        self.0.resumed(host);
+    }
+    fn quitting(&mut self, host: &mut Host<'_, A>) {
+        self.0.quitting(host);
+    }
+    fn focus_lost(&mut self, host: &mut Host<'_, A>) {
+        self.0.focus_lost(host);
+    }
+    fn memory_low(&mut self, host: &mut Host<'_, A>) {
+        self.0.memory_low(host);
+    }
     fn back(&mut self, host: &mut Host<'_, A>) -> Back {
         self.0.back(host)
     }
@@ -1328,6 +1463,24 @@ impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
     }
     fn language_changed(&mut self, host: &mut Host<'_, A>) {
         self.0.language_changed(host);
+    }
+    fn screen_changed(&mut self, host: &mut Host<'_, A>) {
+        self.0.screen_changed(host);
+    }
+    fn paused(&mut self, host: &mut Host<'_, A>) {
+        self.0.paused(host);
+    }
+    fn resumed(&mut self, host: &mut Host<'_, A>) {
+        self.0.resumed(host);
+    }
+    fn quitting(&mut self, host: &mut Host<'_, A>) {
+        self.0.quitting(host);
+    }
+    fn focus_lost(&mut self, host: &mut Host<'_, A>) {
+        self.0.focus_lost(host);
+    }
+    fn memory_low(&mut self, host: &mut Host<'_, A>) {
+        self.0.memory_low(host);
     }
     fn back(&mut self, host: &mut Host<'_, A>) -> Back {
         self.0.back(host)
@@ -1527,6 +1680,12 @@ impl<A: 'static> PageObject<A> for FileOnlyPage {
     fn arrived(&mut self, _host: &mut Host<'_, A>) {}
     fn left(&mut self, _host: &mut Host<'_, A>) {}
     fn language_changed(&mut self, _host: &mut Host<'_, A>) {}
+    fn screen_changed(&mut self, _host: &mut Host<'_, A>) {}
+    fn paused(&mut self, _host: &mut Host<'_, A>) {}
+    fn resumed(&mut self, _host: &mut Host<'_, A>) {}
+    fn quitting(&mut self, _host: &mut Host<'_, A>) {}
+    fn focus_lost(&mut self, _host: &mut Host<'_, A>) {}
+    fn memory_low(&mut self, _host: &mut Host<'_, A>) {}
     fn back(&mut self, _host: &mut Host<'_, A>) -> Back {
         Back::Leave
     }

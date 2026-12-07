@@ -7,6 +7,7 @@
 //! app while its gallery or picker was open, and when a gallery save
 //! first needs the user's yes.
 
+use crate::app::App;
 use crate::{mime_type_of, PickedImage, PlatformAsk, SaveFailure, SavePlace, SavedImage};
 
 use crate::android::{PlatformEvent, SaveResult};
@@ -105,7 +106,7 @@ impl DeviceAsks {
     /// Needed after the OS ended the app while its gallery, camera or
     /// picker of a place was open: the page came back (`Program::restore_pages`)
     /// and waits again.
-    pub(crate) fn hand_kept_answer<A: 'static>(&mut self, device: &dyn Device, program: &mut Program<A>) {
+    pub(crate) fn hand_kept_answer<A: App>(&mut self, device: &dyn Device, program: &mut Program<A>) {
         let Some(kept) = self.kept.take() else { return };
         log::info!("TURBODOT_PLATFORM kept answer handed: {kept:?}");
         device.acknowledge_completion();
@@ -114,7 +115,7 @@ impl DeviceAsks {
 
     /// Carries out every ask the program's pages made since the last
     /// call, oldest first.
-    pub(crate) fn carry_out<A: 'static>(&mut self, device: &dyn Device, program: &mut Program<A>) {
+    pub(crate) fn carry_out<A: App>(&mut self, device: &dyn Device, program: &mut Program<A>) {
         while let Some(ask) = program.take_platform_ask() {
             if matches!(ask, PlatformAsk::SelectImage | PlatformAsk::CaptureCamera | PlatformAsk::SaveImage { .. }) {
                 self.kept_twin = None;
@@ -144,7 +145,7 @@ impl DeviceAsks {
 
     /// Hands the device's answers among `events` to the pages that wait
     /// for them, and goes on with a save the user said yes to.
-    pub(crate) fn hand_answers<A: 'static>(&mut self, device: &dyn Device, program: &mut Program<A>, events: &[PlatformEvent]) {
+    pub(crate) fn hand_answers<A: App>(&mut self, device: &dyn Device, program: &mut Program<A>, events: &[PlatformEvent]) {
         for event in events {
             if let PlatformEvent::PermissionResult { permission, granted } = event {
                 if let Some(save) = self.save_waiting_for_yes.take_if(|save| save.permission == permission.as_str()) {
@@ -171,7 +172,7 @@ impl DeviceAsks {
 }
 
 /// Hands `answer` to the page that waits for it; logs it when none does.
-fn hand<A: 'static>(answer: &KeptAnswer, program: &mut Program<A>) {
+fn hand<A: App>(answer: &KeptAnswer, program: &mut Program<A>) {
     let is_heard: bool = match answer {
         KeptAnswer::Save { result, path, error } => program.image_saved(match result {
             SaveResult::Ok => Ok(SavedImage { path: path.clone() }),

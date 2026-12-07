@@ -37,6 +37,9 @@ pub struct AppState {
     pub skills: Vec<Skill>,
 }
 
+/// Program's state has no calls of its own: its pages do all the work.
+impl turbodot::App for AppState {}
+
 impl AppState {
     /// Line with this version and count of skills carried.
     pub fn carried_line(&self) -> String {

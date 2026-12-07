@@ -36,6 +36,9 @@ use turbodot::{AdBannerPlace, AdService, Program, StartOptions};
 #[derive(Default)]
 pub struct AppState;
 
+/// Program's state has no calls of its own: its pages do all the work.
+impl turbodot::App for AppState {}
+
 /// What `PretendAds` was told, and what it answers.
 #[derive(Default)]
 pub struct PretendAdsState {

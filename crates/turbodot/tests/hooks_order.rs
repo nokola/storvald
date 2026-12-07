@@ -1,9 +1,10 @@
 //! The loop calls an app's hooks at their moments in a frame
 //! (`turbodot::hooks::Hooks`): `started` once, when the program is made;
 //! each touch sample to the hooks before the pages get it, then the
-//! finger to the program and the program's input answered; then the OS's
-//! events; then the loop's sleep gates. No window and no GPU: the frame
-//! takes its input and draws nothing.
+//! program's input answered; then the OS's events; then the hooks'
+//! word on the loop's sleep. And the loop's own sleep rule: awake under
+//! a finger and a moment after an input. No window and no GPU: the
+//! frame takes its input and draws nothing.
 //!
 //! Needed because the hooks are an app's only door to the loop: a hook
 //! called later in the frame than its moment would answer a page's ask
@@ -109,10 +110,6 @@ impl Hooks<()> for Recording {
         self.note(format!("touch_sample {:?}", sample.phase));
     }
 
-    fn finger_to_program(&mut self, _cx: &mut Cx<'_, ()>, phase: Phase, _finger: u64) {
-        self.note(format!("finger_to_program {phase:?}"));
-    }
-
     fn after_program_input(&mut self, _cx: &mut Cx<'_, ()>) {
         self.note("after_program_input".to_string());
     }
@@ -121,19 +118,14 @@ impl Hooks<()> for Recording {
         self.note("needs_frames".to_string());
         false
     }
-
-    fn may_wait(&self, _program: &Program<()>, _now_secs: f64, _keyboard_shown: bool) -> bool {
-        self.note("may_wait".to_string());
-        false
-    }
 }
 
 #[test]
 fn a_frame_calls_the_hooks_at_their_moments() {
     let phone: Arc<Phone> = Arc::new(Phone::default());
     let calls: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
-    // No earlier run to hear: the loop would not ask `may_wait` before
-    // its second frame (the test below), and this test draws none.
+    // No earlier run to hear: this test draws no frame, and such a run
+    // is handed only after the second.
     let options: StartOptions = StartOptions { hears_earlier_runs: false, ..StartOptions::default() };
     let mut app: Loop<(), Recording> = Loop::new(phone.clone(), options, test_program(), Recording(calls.clone()));
     assert_eq!(*calls.lock().unwrap(), ["started"], "made: the program is there, nothing else ran");
@@ -142,23 +134,44 @@ fn a_frame_calls_the_hooks_at_their_moments() {
     *phone.touch_samples.lock().unwrap() = vec![sample(Phase::Down, 9.000), sample(Phase::Up, 9.004)];
     calls.lock().unwrap().clear();
     app.debug_redraw();
-    // Off Android the loop never parks, so `park` is not called; with no
-    // GPU, neither are the frame's own hooks.
-    let expected: [&str; 9] = [
-        "touch_sample Down",
-        "finger_to_program Down",
-        "after_program_input",
-        "touch_sample Up",
-        "finger_to_program Up",
-        "after_program_input",
-        "platform_events 0",
-        "needs_frames",
-        "may_wait",
-    ];
+    // With no GPU the frame's own hooks are not called.
+    let expected: [&str; 6] = ["touch_sample Down", "after_program_input", "touch_sample Up", "after_program_input", "platform_events 0", "needs_frames"];
     assert_eq!(*calls.lock().unwrap(), expected);
 }
 
-/// The loop does not ask to wait before its second frame while it hears
+/// The loop draws on while a finger is down, however long, and for a
+/// moment after its lift; then it waits for the OS's next event.
+///
+/// Needed because a loop that slept under a finger held still stopped
+/// drawing what the finger held (a button's repeat, a picture under a
+/// drag), and one that slept right at an input drew what the input
+/// changed only at the next one.
+#[test]
+fn the_loop_stays_awake_under_a_finger_and_a_moment_after_its_lift() {
+    let phone: Arc<Phone> = Arc::new(Phone::default());
+    let options: StartOptions = StartOptions { hears_earlier_runs: false, ..StartOptions::default() };
+    let mut app: Loop<(), Recording> = Loop::new(phone.clone(), options, test_program(), Recording(Arc::new(Mutex::new(Vec::new()))));
+    let moment = std::time::Duration::from_millis(120); // over the 50 ms frames keep coming after an input
+    app.debug_redraw();
+    assert!(app.debug_is_waiting(), "nothing moves and nobody touches the screen: the loop waits");
+
+    let sample = |phase: Phase, time_secs: f64| PlatformTouch { phase, finger: 0, x_px: 100.0, y_px: 300.0, time_secs, pressure: 0.5, tool: Tool::Finger };
+    *phone.touch_samples.lock().unwrap() = vec![sample(Phase::Down, 9.000)];
+    app.debug_redraw();
+    assert!(!app.debug_is_waiting(), "a finger came down");
+    std::thread::sleep(moment);
+    app.debug_redraw();
+    assert!(!app.debug_is_waiting(), "the finger is still down, with no sample since");
+
+    *phone.touch_samples.lock().unwrap() = vec![sample(Phase::Up, 9.200)];
+    app.debug_redraw();
+    assert!(!app.debug_is_waiting(), "frames keep coming a moment after the lift");
+    std::thread::sleep(moment);
+    app.debug_redraw();
+    assert!(app.debug_is_waiting(), "the moment is over and no finger is down");
+}
+
+/// The loop does not wait before its second frame while it hears
 /// earlier runs: an answer an earlier run left (a save that ended after
 /// Android closed the app) and a shared photo are handed then.
 ///
@@ -169,5 +182,5 @@ fn the_loop_waits_only_after_it_handed_an_earlier_runs_answers() {
     let calls: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let mut app: Loop<(), Recording> = Loop::new(Arc::new(Phone::default()), StartOptions::default(), test_program(), Recording(calls.clone()));
     app.debug_redraw();
-    assert!(!calls.lock().unwrap().iter().any(|call| call == "may_wait"), "no frame drawn yet: the loop must not wait");
+    assert!(!app.debug_is_waiting(), "no frame drawn yet: the loop must not wait");
 }

@@ -38,6 +38,16 @@
 //!   `host.fonts` (add a font no page's file names: one the user picks).
 //!   A page that lets the page under it show, such as a dialog, says
 //!   `const KIND: PageKind = PageKind::Overlay;`.
+//! - Work that is the whole program's and no page's goes to its state,
+//!   the struct every page reaches as `host.app`: it writes [`App`]
+//!   (`paused` to save what the user would lose, `frame` for a model
+//!   stepped whichever page shows, `gpu_ready`, `memory_low`,
+//!   `image_shared_in`, `idle_work`), and reaches the pages from there
+//!   ([`AppHost`]). A state with none of it writes
+//!   `impl turbodot::App for AppState {}`. Every live page hears what
+//!   happens to the program too, right after its state: `Page::paused`,
+//!   `resumed`, `screen_changed`, `memory_low`, `quitting`,
+//!   `focus_lost`.
 //! - A page whose file is picked while the program runs, as a gallery of
 //!   an app's pages picks one by its name, is a [`FileOnlyPage`]:
 //!   `host.nav.go(FileOnlyPage::new(&ui::help_page::PAGE))`. It has no
@@ -74,6 +84,12 @@
 //!   runs on ([`device::Device`]), on a PC and on Android.
 //!   [`start_options::StartOptions`] is what a start asks: the window's
 //!   title and size, the GPU's backends, a frame saved to a PNG.
+//!   The loop draws no frame while nothing on screen can change: no
+//!   finger is down, no input came in the last moment, no page moves,
+//!   and neither the state nor a page asked for more (`frame` returned
+//!   true). A PC's loop then waits for the OS's next event; a phone's
+//!   sleeps until the user acts, once the state's idle work is done
+//!   (`App::idle_work`).
 //! - [`Gpu`] is a device with no window. [`Gpu::draw_program`] draws a
 //!   program's pages to a [`Picture`] with the renderer a window uses, to
 //!   check pixels or to save a PNG and look at it.
@@ -93,9 +109,10 @@
 //!   that lays out and draws its pages its own way.
 //! - A page that comes back after a phone's OS ended the program writes
 //!   [`Restorable`]: what it keeps, and how it is made again from that.
-//!   The host saves the pages when the program is sent away
-//!   ([`Program::save_pages`]) and makes them again at the next start
-//!   ([`Program::restore_pages`]).
+//!   The loop saves the pages to a file when the program is sent away
+//!   and makes them again at a start after the OS ended it; a host with
+//!   a loop of its own calls [`Program::save_pages`] and
+//!   [`Program::restore_pages`].
 //! - A page asks the device for a photo, to save or share a picture, to
 //!   open a link, and so on, with `host.platform` ([`Platform`]); it hears
 //!   a photo in `Page::image_picked` and a save's answer in
@@ -133,6 +150,8 @@ extern crate self as turbodot;
 #[cfg(feature = "ads")]
 mod ads;
 pub mod alloc_count;
+#[cfg(feature = "ui")]
+mod app;
 #[cfg(feature = "window")]
 pub mod android;
 mod billing;
@@ -215,6 +234,8 @@ pub use ads::{AdBannerPlace, AdEvent, AdService, ConsentDebugGeography};
 pub use billing::PurchaseEvent;
 #[cfg(feature = "gpu")]
 pub use gpu::{Buf_Straight_Srgb_4xU8_RGBA, DEPTH_FORMAT, Gpu, Picture, depth_attachment, depth_buffer};
+#[cfg(feature = "ui")]
+pub use app::{App, AppHost, AppPlatform};
 #[cfg(feature = "ui")]
 pub use device_facts::{DeviceFacts, FixedDeviceFacts, LocalDate, Os};
 #[cfg(feature = "ui")]

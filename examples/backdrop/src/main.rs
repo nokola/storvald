@@ -44,6 +44,9 @@ pub struct AppState {
     pub heard_marks: Vec<&'static str>,
 }
 
+/// Program's state has no calls of its own: its pages do all the work.
+impl turbodot::App for AppState {}
+
 /// Opens window on the home page, stays until window is closed. Debug
 /// build: the pages follow their `.gogo` files.
 ///

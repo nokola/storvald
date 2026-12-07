@@ -1763,19 +1763,25 @@ nodes. `Saved` is small: what the page shows and where. A photo or a
 picture the user drew stays in a file, and `Saved` names the file. A
 page with nothing to keep says `type Saved = ();`.
 
-The program lists those pages once, and its host saves and restores:
+The program lists those pages once, at its start:
 
 ```rust partial
-// At start, once per page that comes back:
 program.restorable::<EditPage, _>();
-
-// When the phone sends the program away (home key, another app):
-program.save_pages().write(&files_dir.join("pages.json"))?;
-
-// At a start after the phone ended the program, before the first frame:
-let saved = SavedPages::read(&files_dir.join("pages.json"))?;
-program.restore_pages(&saved);
 ```
+
+That is all. TurboDot's loop (`start`, `start_on_android`, `Loop`)
+writes the pages to `saved_pages.json` in the device's data folder each
+time the phone sends the program away, and makes them again at a start
+after the phone ended the program, once the program's state heard that
+the GPU is there (`App::gpu_ready`, in the next recipe) and before the
+first frame.
+
+A host with a loop of its own makes the same two calls itself:
+`program.save_pages()` when the phone sends the program away, whose
+answer it writes to a file (`SavedPages::write`), and
+`program.restore_pages(&saved)` at a start after the phone ended the
+program, before the first frame, with what `SavedPages::read` got from
+that file.
 
 What you get:
 
@@ -1791,6 +1797,113 @@ What you get:
   file only after the phone ended the program: Android says so, and
   after a swipe from the recent apps, or an update, the program starts
   fresh.
+
+---
+
+## Where does work go that is the whole program's, and no page's?
+
+Someone draws in your program and presses the home key. An hour later
+the phone ends the program. Their drawing must be in a file by then.
+Which page saves it? The page on screen may be the settings page, which
+knows nothing of drawings. The drawing page may be three pages down the
+back stack.
+
+That work belongs to the program's state: the struct every page reaches
+as `host.app`. In TurboDot the state hears what happens to the whole
+program itself. It writes `App`:
+
+```rust partial
+impl turbodot::App for AppState {
+    // The program goes to the background. The phone may end it after
+    // this call, with no other.
+    fn paused(host: &mut AppHost<'_, AppState>) {
+        host.app.save_drawing();
+    }
+
+    // Once a frame, before every page's `frame`.
+    fn frame(host: &mut AppHost<'_, AppState>, _dt_sec: f32) -> bool {
+        let is_saving: bool = host.app.step_autosave(host.now_secs());
+        is_saving // true: frames keep coming with nobody touching the screen
+    }
+}
+```
+
+(Nothing checks this example as written: the notes example's tests
+whose names start with `the_programs_state_` run the same calls.)
+
+A state with no such work says so in one line:
+`impl turbodot::App for AppState {}`.
+
+The functions take no `self`. The state is `host.app`, as in a page, and
+the same `host` reaches the pages: `host.with_page::<ToastPage>(..)`
+calls into a live page, `host.nav.go(..)` opens one, `host.platform`
+shares a picture or opens a link, `host.device` reads the date and the
+language, `host.now_secs()` is the program's clock.
+
+The calls, each with a default that does nothing:
+
+- `gpu_ready(host, gpu)`: the GPU is there, once, before the first
+  frame. *For:* state that lives on the GPU (a painting's texture).
+- `frame(host, dt_sec) -> bool`: once a frame, before the pages.
+  *For:* a model that takes another thread's answers, a timer.
+- `screen_changed(host)`: the window's size, a turn of the phone, the
+  safe edges. *For:* what the state sized by the screen.
+- `paused(host)` and `resumed(host)`: the program goes to the
+  background and comes back. *For:* saving what the user would lose.
+- `quitting(host)`: a PC's window closes. *For:* the same save.
+- `focus_lost(host)`: a PC's window lost the keyboard.
+- `memory_low(host)`: the phone is short of memory. *For:* freeing
+  what can be made again. The engine frees the cached pages itself.
+- `image_shared_in(host, image)`: another app shared a photo into this
+  one. *For:* opening it; no page asked for it.
+- `idle_work(host) -> bool`: one short piece of work for when nothing
+  moves and the user does nothing. *For:* work that would make a stroke
+  stutter, such as compressing an undo history.
+
+Every live page hears the six in the middle too (`screen_changed`,
+`paused`, `resumed`, `quitting`, `focus_lost`, `memory_low`), right
+after the state, also a cached page that is not drawn. Each page does
+its own part there, so the state never names a page for it:
+
+```rust partial
+impl Page<AppState> for CollagePage {
+    // No lift comes for a finger that is down when the program is sent
+    // away: one still counted turns the next finger's drag into a pinch.
+    fn paused(&mut self, _host: &mut Host<AppState>) {
+        self.fingers.clear();
+    }
+}
+```
+
+A test, or a host with a loop of its own, makes the same calls on the
+program: `program.paused()`, `program.memory_low()`,
+`program.gpu_ready(&gpu)`. `program.frame(..)` runs the state's frame,
+then the pages'.
+
+### When does the program stop drawing frames?
+
+A still screen drawn 60 times a second drains a phone's battery.
+TurboDot's loop draws no frame while nothing on screen can change, with
+no code in your program. It keeps drawing while:
+
+- a finger or a mouse button is down, and for a moment after any input;
+- a page moves, or a lazy picture is still being decoded;
+- the state's `frame` or a page's `frame` returned true;
+- a second after the screen changed, and three after the program was
+  sent away or came back.
+
+Otherwise a PC's loop waits for the system's next event. A phone's loop
+first calls the state's `idle_work` until it returns false, then sleeps
+until the user touches the screen.
+
+What you learned:
+
+- Work of the whole program goes to the state's `App`, not to a page.
+- The state reaches the pages through its `host`, as a page does.
+- Each page hears a pause, a resume, a screen change and low memory
+  itself, and does its own part.
+- The loop stops drawing by itself; `frame` returning true is how the
+  state or a page says "not yet".
 
 ---
 

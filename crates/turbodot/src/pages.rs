@@ -1067,6 +1067,10 @@ impl PageId {
     pub(crate) fn from_index(index: usize) -> PageId {
         PageId(index)
     }
+
+    /// Id of no page: where a call needs an id and no page's function
+    /// is running (a call of program's state).
+    pub(crate) const NONE: PageId = PageId(usize::MAX);
 }
 
 /// The pages of one window, drawn in `order`, bottom first, and touched
@@ -1217,6 +1221,14 @@ impl PageStack {
         let (before, rest) = self.pages.split_at_mut(id.0);
         let (one, after) = rest.split_first_mut().expect("a live page");
         (one.as_mut().expect("a live page"), before, after)
+    }
+
+    /// Slot of every page, by page's id.
+    ///
+    /// Needed for a call that reaches any live page and has no page of
+    /// its own (`App`'s calls).
+    pub(crate) fn slots_mut(&mut self) -> &mut [Option<PageUi>] {
+        &mut self.pages
     }
 
     /// Adds to `out` the key of every picture page `id` shows this

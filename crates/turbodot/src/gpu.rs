@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use gogo_wgpu::UiRenderer;
 
+use crate::app::App;
 use crate::program::Program;
 
 /// Format of the depth buffer of a program with a `Surface draw=gpu,
@@ -157,7 +158,7 @@ impl Gpu {
     ///
     /// Returns why the GPU did not hand the pixels back, or that
     /// `program` has had no frame yet.
-    pub fn draw_program<A: 'static>(&self, program: &mut Program<A>) -> Result<Picture, String> {
+    pub fn draw_program<A: App>(&self, program: &mut Program<A>) -> Result<Picture, String> {
         self.draw_program_and(program, None)
     }
 
@@ -169,11 +170,11 @@ impl Gpu {
     /// window does. A sliding page of `host_pages` is drawn in place.
     ///
     /// Returns what `draw_program` returns.
-    pub fn draw_program_with_host_pages<A: 'static>(&self, program: &mut Program<A>, host_pages: &crate::pages::PageStack) -> Result<Picture, String> {
+    pub fn draw_program_with_host_pages<A: App>(&self, program: &mut Program<A>, host_pages: &crate::pages::PageStack) -> Result<Picture, String> {
         self.draw_program_and(program, Some(host_pages))
     }
 
-    fn draw_program_and<A: 'static>(&self, program: &mut Program<A>, host_pages: Option<&crate::pages::PageStack>) -> Result<Picture, String> {
+    fn draw_program_and<A: App>(&self, program: &mut Program<A>, host_pages: Option<&crate::pages::PageStack>) -> Result<Picture, String> {
         if program.size() == (0.0, 0.0) {
             return Err("the program has had no frame yet: call `Program::frame` first".to_string());
         }

@@ -1,6 +1,8 @@
 //! What an app adds to its program's loop: its own work at the GPU's
-//! start, in each frame, at the OS's calls, and with the input no page
-//! took.
+//! start, in each frame, at the OS's events, and with the input no page
+//! took. What happens to the whole program (a pause, a resume, low
+//! memory, a shared photo) goes to the program's state and its pages
+//! (`turbodot::App`, `Page::paused`), not through here.
 //!
 //! Needed because a program with work of its own beside its pages (a
 //! painting app's canvas, a game's world, a 3D scene's GPU set-up) must
@@ -11,18 +13,18 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use gogo_ui::{Key, Locale, Mods, Phase};
+use gogo_ui::{Key, Locale, Mods};
 use gogo_wgpu::UiRenderer;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event_loop::EventLoopProxy;
 use winit::window::Window;
 
+use crate::app::App;
 use crate::android::{InsetsReading, PlatformEvent, PlatformTouch};
 #[cfg(feature = "ads")]
 use crate::AdEvent;
 #[cfg(feature = "billing")]
 use crate::PurchaseEvent;
-use crate::SharedImage;
 use crate::gpu_start::GpuDriver;
 use crate::pages::PageStack;
 use crate::screen::{EdgesEpx, Screen, ScreenReadings, ScreenService};
@@ -37,7 +39,7 @@ use crate::Program;
 /// writes only the ones it needs. Hooks run on the main thread, one at a
 /// time, between the loop's own steps; the GPU thread's hooks are
 /// [`GpuStartHooks`].
-pub trait Hooks<A: 'static>: 'static {
+pub trait Hooks<A: App>: 'static {
     /// The app's work on the GPU thread at the GPU's start.
     type GpuStart: GpuStartHooks;
 
@@ -110,25 +112,14 @@ pub trait Hooks<A: 'static>: 'static {
         debug_assert!(false, "the store answered ({event:?}) and the app's hooks have no `Hooks::purchase_event`: the purchase is lost");
     }
 
-    /// A photo another app shared into this one ("share", "open with"),
-    /// or `SharedImage::Unreadable` when that app did not let this one
-    /// read it. Comes once the second frame is drawn, and at each resume
-    /// (`Device::shared_image`).
-    ///
-    /// Needed because a shared photo comes to the app, not to a page: the
-    /// app decides where it opens.
-    ///
-    /// Not called when `StartOptions::hears_earlier_runs` is off.
-    fn image_shared_in(&mut self, cx: &mut Cx<'_, A>, image: SharedImage) {
-        let _ = (cx, image);
-    }
-
     /// A touch sample the device logged, before the pages get it.
     fn touch_sample(&mut self, sample: &PlatformTouch) {
         let _ = sample;
     }
 
-    /// Before the pages' frame: the app's own frame. The pages lay out
+    /// First in a frame, before the program's state's frame
+    /// (`App::frame`) and the pages': what the hooks alone can hand the
+    /// program (the frame's facts, a fixture's input). The pages lay out
     /// after it, so what it wrote shows in this frame.
     fn before_pages(&mut self, cx: &mut Cx<'_, A>, frame: &FrameFacts<'_>) {
         let _ = (cx, frame);
@@ -181,20 +172,6 @@ pub trait Hooks<A: 'static>: 'static {
         cx.program.ask_device(crate::PlatformAsk::MoveToBackground);
     }
 
-    /// A finger (or the mouse) no page over the program took went to the
-    /// program.
-    ///
-    /// Counted for every sample, taken by a page of the program or by
-    /// none, so the app never sees a finger stay down.
-    fn finger_to_program(&mut self, cx: &mut Cx<'_, A>, phase: Phase, finger: u64) {
-        let _ = (cx, phase, finger);
-    }
-
-    /// A wheel turn went to a page of the program.
-    fn wheel_to_program(&mut self, cx: &mut Cx<'_, A>) {
-        let _ = cx;
-    }
-
     /// The developer's switch: F12 on a PC, four fingers down at once on a
     /// phone while `is_four_finger_tap_on` says so.
     ///
@@ -215,52 +192,15 @@ pub trait Hooks<A: 'static>: 'static {
         false
     }
 
-    /// The app is leaving the screen, and the OS may end it while it is
-    /// away: what must survive is saved here.
-    fn paused(&mut self, cx: &mut Cx<'_, A>) {
-        let _ = cx;
-    }
-
-    /// The app is back on the screen after `paused`.
-    fn resumed(&mut self, cx: &mut Cx<'_, A>) {
-        let _ = cx;
-    }
-
-    /// The window is closing (a PC).
-    fn quitting(&mut self, cx: &mut Cx<'_, A>) {
-        let _ = cx;
-    }
-
-    /// The window lost the keyboard's focus (a PC).
-    fn focus_lost(&mut self, cx: &mut Cx<'_, A>) {
-        let _ = cx;
-    }
-
-    /// The OS is short of memory while the app is in front: what can be
-    /// made again is freed here.
-    fn memory_low(&mut self, cx: &mut Cx<'_, A>) {
-        let _ = cx;
-    }
-
     /// Whether the app needs frames although no page moves: the loop
-    /// neither parks nor waits while it does.
+    /// neither parks nor waits while it does. Asked at each frame's end.
+    ///
+    /// Needed for what the hooks alone know (a test fixture that plays
+    /// input, a pose still being set for a shot). The program's state and
+    /// pages ask through their own `frame`.
     fn needs_frames(&self, program: &Program<A>) -> bool {
         let _ = program;
         false
-    }
-
-    /// Whether the PC's loop may wait for the OS's next event: nothing on
-    /// screen can change before it.
-    fn may_wait(&self, program: &Program<A>, now_secs: f64, keyboard_shown: bool) -> bool {
-        let _ = (program, now_secs, keyboard_shown);
-        true
-    }
-
-    /// The Android loop's park at a frame's end, while a surface can draw
-    /// and nothing moves: the app's idle work, then the wait for the next
-    /// touch. `clock` reads the loop's seconds since start.
-    fn park(&mut self, cx: &mut Cx<'_, A>, keyboard_shown: bool, clock: &mut dyn FnMut() -> f64) {
-        let _ = (cx, keyboard_shown, clock);
     }
 
     /// Whether a shot's picture can be taken at frame `frame`, the first
@@ -373,7 +313,10 @@ pub struct FrameNumbers {
     /// Of `frame_ms`, the wait for the display: the surface's next
     /// picture taken, and the present.
     pub wait_ms: f32,
-    /// The app's own frame ([`Hooks::before_pages`]).
+    /// The app's own frame: [`Hooks::before_pages`], then the program's
+    /// state's (`App::frame`), and in a frame whose screen changed what
+    /// the state and the pages do about it (`App::screen_changed`,
+    /// `Page::screen_changed`).
     pub app: FramePart,
     /// The pages, from the window's reading to the renderer's prepare,
     /// the app's own frame left out. Of it: `pages_frame`, `pictures`
@@ -409,7 +352,7 @@ pub struct FramePart {
 
 /// What the loop lends a hook: the program, the GPU once it is ready, and
 /// the loop's own services.
-pub struct Cx<'a, A: 'static> {
+pub struct Cx<'a, A: App> {
     /// The program: its pages and its state `A`.
     pub program: &'a mut Program<A>,
     /// None until [`Hooks::gpu_ready`].
@@ -447,7 +390,7 @@ pub(crate) struct CxParts<'a> {
     pub exit_requested: &'a mut bool,
 }
 
-impl<'a, A: 'static> Cx<'a, A> {
+impl<'a, A: App> Cx<'a, A> {
     pub(crate) fn new(ui: &'a mut Ui<A>, gpu: Option<CxGpu<'a>>, parts: CxParts<'a>) -> Self {
         let Ui { program, stack, .. } = ui;
         let CxParts { screen, readings, insets, window, wake, started, exit_requested } = parts;
@@ -455,7 +398,7 @@ impl<'a, A: 'static> Cx<'a, A> {
     }
 }
 
-impl<A: 'static> Cx<'_, A> {
+impl<A: App> Cx<'_, A> {
     /// When the loop started: the boot log's times count from it.
     pub fn started(&self) -> Instant {
         self.started

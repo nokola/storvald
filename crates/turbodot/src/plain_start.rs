@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use winit::event_loop::EventLoop;
 
+use crate::app::App;
 use crate::hooks::{GpuStartCx, GpuStartHooks, Hooks};
 use crate::screen::SizeEpx;
 use crate::start_options::StartOptions;
@@ -41,7 +42,7 @@ impl StartOptions {
 ///
 /// Returns why no event loop could be had; on Android, at once, that an
 /// app starts from `android_main` there.
-pub fn start<A: 'static>(options: StartOptions, program: Program<A>) -> Result<(), String> {
+pub fn start<A: App>(options: StartOptions, program: Program<A>) -> Result<(), String> {
     if cfg!(target_os = "android") {
         let _ = (options, program);
         return Err("on Android an app starts from its `android_main`, with `turbodot::start_on_android`".to_string());
@@ -83,7 +84,7 @@ pub fn start<A: 'static>(options: StartOptions, program: Program<A>) -> Result<(
 /// app's icon would attach a new activity to it with no loop: the app
 /// stuck on its first screen.
 #[cfg(target_os = "android")]
-pub fn start_on_android<A: 'static>(app: crate::android::AndroidApp, options: StartOptions, program: Program<A>) -> ! {
+pub fn start_on_android<A: App>(app: crate::android::AndroidApp, options: StartOptions, program: Program<A>) -> ! {
     use winit::platform::android::EventLoopBuilderExtAndroid;
     android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag(options.title.clone()));
     let event_loop: EventLoop<()> = EventLoop::builder().with_android_app(app.clone()).build().expect("Android hands an app one event loop");
@@ -100,7 +101,7 @@ pub fn start_on_android<A: 'static>(app: crate::android::AndroidApp, options: St
 /// with no work of its own hands it this.
 pub struct NoHooks;
 
-impl<A: 'static> Hooks<A> for NoHooks {
+impl<A: App> Hooks<A> for NoHooks {
     type GpuStart = NoHooks;
 
     fn gpu_start(&mut self) -> NoHooks {

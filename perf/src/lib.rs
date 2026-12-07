@@ -34,3 +34,6 @@ pub struct AppState {
     /// page. A scenario reads it: its counted step moved the slider.
     pub slider_change_count: u32,
 }
+
+/// Program's state has no calls of its own: its pages do all the work.
+impl turbodot::App for AppState {}

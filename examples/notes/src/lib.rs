@@ -47,6 +47,15 @@ pub struct AppState {
     pub page_log: Vec<&'static str>,
 }
 
+/// What program's state does itself, whichever page shows.
+impl turbodot::App for AppState {
+    /// A device short of memory: pages are cached no longer. Home page
+    /// reads it at its next show.
+    fn memory_low(host: &mut turbodot::AppHost<'_, AppState>) {
+        host.app.is_memory_short = true;
+    }
+}
+
 /// The notes program on its home page. Debug build: pages follow their
 /// `.gogo` files.
 ///
@@ -3541,5 +3550,277 @@ mod tests {
         let mut program: Program<AppState> = started(AppState::default());
         program.go(AskingWithNoEar);
         program.image_picked(None);
+    }
+
+    /// State that writes down each call it gets (`turbodot::App`), for
+    /// the tests of those calls.
+    #[derive(Default)]
+    struct Heard {
+        /// Each call state and its pages got, in order.
+        log: Vec<&'static str>,
+        /// Frames state still asks for.
+        frames_asked: u32,
+        /// Pieces of idle work state has left.
+        idle_pieces_left: u32,
+        /// Clock and time of last input, as state read them in its last
+        /// frame.
+        clock_read: (f64, f64),
+        /// True when state's call into `HearingPage` ran.
+        did_reach_page: bool,
+    }
+
+    impl turbodot::App for Heard {
+        fn gpu_ready(host: &mut turbodot::AppHost<'_, Heard>, gpu: &turbodot::Gpu) {
+            // A device handle, as state would keep one.
+            let _device: turbodot::wgpu::Device = gpu.device.clone();
+            host.app.log.push("state gpu_ready");
+        }
+        fn frame(host: &mut turbodot::AppHost<'_, Heard>, _dt_sec: f32) -> bool {
+            host.app.log.push("state frame");
+            host.app.clock_read = (host.now_secs(), host.last_input_secs());
+            let is_asking: bool = host.app.frames_asked > 0;
+            host.app.frames_asked = host.app.frames_asked.saturating_sub(1);
+            is_asking
+        }
+        fn screen_changed(host: &mut turbodot::AppHost<'_, Heard>) {
+            host.app.log.push("state screen_changed");
+        }
+        fn paused(host: &mut turbodot::AppHost<'_, Heard>) {
+            host.app.log.push("state paused");
+        }
+        fn resumed(host: &mut turbodot::AppHost<'_, Heard>) {
+            host.app.log.push("state resumed");
+        }
+        fn quitting(host: &mut turbodot::AppHost<'_, Heard>) {
+            host.app.log.push("state quitting");
+        }
+        fn focus_lost(host: &mut turbodot::AppHost<'_, Heard>) {
+            host.app.log.push("state focus_lost");
+        }
+        fn memory_low(host: &mut turbodot::AppHost<'_, Heard>) {
+            host.app.log.push("state memory_low");
+        }
+        /// Writes into the page on screen, then opens a page over it.
+        fn image_shared_in(host: &mut turbodot::AppHost<'_, Heard>, _image: turbodot::SharedImage) {
+            host.app.log.push("state image_shared_in");
+            host.app.did_reach_page = host.with_page::<HearingPage>(|page, page_host| {
+                page.calls_from_state += 1;
+                page_host.app.log.push("page called by state");
+            });
+            host.nav.go(HearingCachedPage);
+        }
+        fn idle_work(host: &mut turbodot::AppHost<'_, Heard>) -> bool {
+            if host.app.idle_pieces_left == 0 {
+                return false;
+            }
+            host.app.idle_pieces_left -= 1;
+            host.app.log.push("state idle_work");
+            true
+        }
+    }
+
+    /// `edit_page.gogo` as a page that writes down each call about the
+    /// whole program it hears.
+    #[derive(Default)]
+    struct HearingPage {
+        calls_from_state: u32,
+    }
+
+    impl Page<Heard> for HearingPage {
+        const PAGE: &'static BuiltPage = &edit_page::PAGE;
+        type Handler = edit_page::Handler;
+        fn handle(&mut self, _host: &mut Host<Heard>, _event: PageEvent<edit_page::Handler>) {}
+        fn frame(&mut self, host: &mut Host<Heard>, _dt_sec: f32) -> bool {
+            host.app.log.push("page frame");
+            false
+        }
+        fn screen_changed(&mut self, host: &mut Host<Heard>) {
+            host.app.log.push("page screen_changed");
+        }
+        fn paused(&mut self, host: &mut Host<Heard>) {
+            host.app.log.push("page paused");
+        }
+        fn resumed(&mut self, host: &mut Host<Heard>) {
+            host.app.log.push("page resumed");
+        }
+        fn quitting(&mut self, host: &mut Host<Heard>) {
+            host.app.log.push("page quitting");
+        }
+        fn focus_lost(&mut self, host: &mut Host<Heard>) {
+            host.app.log.push("page focus_lost");
+        }
+        fn memory_low(&mut self, host: &mut Host<Heard>) {
+            host.app.log.push("page memory_low");
+        }
+    }
+
+    /// `settings_page.gogo` as a cached page that writes down each call
+    /// about the whole program it hears.
+    struct HearingCachedPage;
+
+    impl CachedPage<Heard> for HearingCachedPage {
+        const PAGE: &'static BuiltPage = &settings_page::PAGE;
+        type Handler = settings_page::Handler;
+        fn handle(&mut self, _host: &mut Host<Heard>, _event: PageEvent<settings_page::Handler>) {}
+        fn reopened(&mut self, _fresh: HearingCachedPage) {}
+        fn screen_changed(&mut self, host: &mut Host<Heard>) {
+            host.app.log.push("cached page screen_changed");
+        }
+        fn paused(&mut self, host: &mut Host<Heard>) {
+            host.app.log.push("cached page paused");
+        }
+        fn resumed(&mut self, host: &mut Host<Heard>) {
+            host.app.log.push("cached page resumed");
+        }
+        fn quitting(&mut self, host: &mut Host<Heard>) {
+            host.app.log.push("cached page quitting");
+        }
+        fn focus_lost(&mut self, host: &mut Host<Heard>) {
+            host.app.log.push("cached page focus_lost");
+        }
+        fn memory_low(&mut self, host: &mut Host<Heard>) {
+            host.app.log.push("cached page memory_low");
+        }
+    }
+
+    /// Program of `Heard` on a `HearingPage`, after its first frame.
+    fn hearing_program() -> Program<Heard> {
+        let mut program: Program<Heard> = Program::new(&crate::ui::BUILT, Heard::default(), HearingPage::default()).expect("the pages can be shown");
+        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.0);
+        program
+    }
+
+    /// Frames until no page of a `Heard` program is on its way.
+    fn let_the_hearing_slides_end(program: &mut Program<Heard>) {
+        for _ in 0..60 {
+            program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
+            if !program.is_page_arriving_or_leaving() {
+                return;
+            }
+        }
+        panic!("a page is still on its way after a second");
+    }
+
+    /// What happens to the whole program goes to its state first, then
+    /// to every live page, also a cached one that is not drawn. Low
+    /// memory frees the cached pages once they heard of it.
+    #[test]
+    fn the_programs_state_hears_what_happens_to_the_program_then_every_live_page_does() {
+        let mut program: Program<Heard> = hearing_program();
+        program.go(HearingCachedPage);
+        let_the_hearing_slides_end(&mut program);
+        assert!(program.back());
+        let_the_hearing_slides_end(&mut program);
+        assert_eq!(program.cached_page_count(), 1, "the second page waits for its next open");
+
+        let heard = |program: &mut Program<Heard>, tell: fn(&mut Program<Heard>)| -> Vec<&'static str> {
+            program.app_mut().log.clear();
+            tell(program);
+            program.app().log.clone()
+        };
+        assert_eq!(heard(&mut program, Program::screen_changed), ["state screen_changed", "page screen_changed", "cached page screen_changed"]);
+        assert_eq!(heard(&mut program, Program::paused), ["state paused", "page paused", "cached page paused"]);
+        assert_eq!(heard(&mut program, Program::resumed), ["state resumed", "page resumed", "cached page resumed"]);
+        assert_eq!(heard(&mut program, Program::focus_lost), ["state focus_lost", "page focus_lost", "cached page focus_lost"]);
+        assert_eq!(heard(&mut program, Program::quitting), ["state quitting", "page quitting", "cached page quitting"]);
+        assert_eq!(heard(&mut program, Program::memory_low), ["state memory_low", "page memory_low", "cached page memory_low"]);
+        assert_eq!(program.cached_page_count(), 0, "low memory freed the cached page, after it heard");
+        assert_eq!(heard(&mut program, Program::paused), ["state paused", "page paused"], "a freed page hears nothing");
+    }
+
+    /// State's frame runs before every page's, and a program whose
+    /// state asks for more frames says so, as it does for a page.
+    #[test]
+    fn the_programs_state_has_its_frame_before_the_pages_and_asks_for_more() {
+        let mut program: Program<Heard> = hearing_program();
+        let_the_hearing_slides_end(&mut program);
+        program.app_mut().log.clear();
+        assert!(!program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016), "nothing moves and nobody asks");
+        assert_eq!(program.app().log, ["state frame", "page frame"]);
+
+        program.app_mut().frames_asked = 2;
+        assert!(program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016), "state asked");
+        assert!(program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016));
+        assert!(!program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016), "state asks no longer");
+    }
+
+    /// State calls into a live page and opens a page, from a call of
+    /// its own: both are done when that call returns.
+    #[test]
+    fn the_programs_state_calls_into_a_page_and_opens_one() {
+        let mut program: Program<Heard> = hearing_program();
+        program.app_mut().log.clear();
+        program.image_shared_in(turbodot::SharedImage::Unreadable);
+        assert_eq!(program.app().log, ["state image_shared_in", "page called by state"]);
+        assert!(program.app().did_reach_page);
+        assert_eq!(program.depth(), 2, "the page state opened is on the back stack");
+        assert!(program.page::<HearingCachedPage>().is_some(), "and is the page on screen");
+        let mut calls_from_state: u32 = 0;
+        assert!(program.with_page::<HearingPage>(|page, _| calls_from_state = page.calls_from_state));
+        assert_eq!(calls_from_state, 1, "the page got state's call once");
+    }
+
+    /// Program's clock steps with each frame, state reads it and the
+    /// time of the last input in its frame, and a host that sets the
+    /// clock keeps it.
+    #[test]
+    fn the_programs_clock_steps_with_frames_and_marks_the_last_input() {
+        let mut program: Program<Heard> = hearing_program();
+        assert_eq!((program.now_secs(), program.last_input_secs()), (0.0, 0.0));
+        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.5);
+        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.5);
+        assert_eq!(program.now_secs(), 1.0);
+        assert_eq!(program.app().clock_read, (1.0, 0.0), "no input yet");
+
+        program.touch(Phase::Down, 10.0, 10.0, 7.0);
+        program.touch(Phase::Up, 10.0, 10.0, 7.1);
+        assert_eq!(program.last_input_secs(), 1.0, "the program's clock, not the sample's time");
+        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.5);
+        assert_eq!(program.app().clock_read, (1.5, 1.0));
+
+        // A host with a clock of its own: frames leave it alone.
+        program.set_now_secs(10.0);
+        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.5);
+        assert_eq!(program.now_secs(), 10.0);
+        assert_eq!(program.app().clock_read, (10.0, 1.0));
+        program.back();
+        assert_eq!(program.last_input_secs(), 10.0, "back is input too");
+    }
+
+    /// Idle work is done one piece a call until state says none is left.
+    #[test]
+    fn the_programs_state_does_its_idle_work_a_piece_at_a_time() {
+        let mut program: Program<Heard> = hearing_program();
+        assert!(!program.idle_work(), "none to do");
+        program.app_mut().idle_pieces_left = 2;
+        program.app_mut().log.clear();
+        assert!(program.idle_work());
+        assert!(program.idle_work());
+        assert!(!program.idle_work(), "both pieces are done");
+        assert_eq!(program.app().log, ["state idle_work", "state idle_work"]);
+    }
+
+    /// State hears that the GPU is there, with the device.
+    #[test]
+    fn the_programs_state_hears_that_the_gpu_is_there() {
+        let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
+        let mut program: Program<Heard> = hearing_program();
+        program.app_mut().log.clear();
+        program.gpu_ready(&gpu);
+        assert_eq!(program.app().log, ["state gpu_ready"]);
+    }
+
+    /// The notes program's own state: a device short of memory stops
+    /// the caching of pages, and the cached page is freed.
+    #[test]
+    fn low_memory_stops_the_notes_program_caching_pages() {
+        let mut program: Program<AppState> = started(AppState::default());
+        open_settings(&mut program, 1.0);
+        assert!(program.back());
+        let_the_slides_end(&mut program);
+        assert_eq!(program.cached_page_count(), 1);
+        program.memory_low();
+        assert!(program.app().is_memory_short);
+        assert_eq!(program.cached_page_count(), 0);
     }
 }

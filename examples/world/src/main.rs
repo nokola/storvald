@@ -40,6 +40,9 @@ pub struct AppState {
     pub is_mouse_down: bool,
 }
 
+/// Program's state has no calls of its own: its pages do all the work.
+impl turbodot::App for AppState {}
+
 impl Default for AppState {
     fn default() -> AppState {
         AppState { spin_rad: 0.0, tilt_rad: START_TILT_RAD, is_spinning: true, camera_distance: world_page::START_CAMERA_DISTANCE, is_looking: false, is_mouse_down: false }

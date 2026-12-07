@@ -6,9 +6,9 @@
 //!
 //! The loop reaches the OS only through a device (`device::Device`), and
 //! the app's own work beside its program only through hooks
-//! (`hooks::Hooks`). Idle: on a PC the loop WAITS for an OS event while
-//! the hooks say nothing on screen can change; Android parks in the
-//! device's wait instead (`Device::wait_for_user_activity`).
+//! (`hooks::Hooks`). Idle: while nothing on screen can change
+//! (`Awake`), a PC's loop WAITS for an OS event, and Android's parks in
+//! the device's wait (`Device::wait_for_user_activity`).
 
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
@@ -26,9 +26,10 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{CursorGrabMode, Window, WindowId};
 
 // The pages' platform bundle (insets, screen, locale).
+use crate::app::App;
 use crate::pages::PagePlatform;
 use crate::pages::{PageUi, PageId, PageStack, UiAssets};
-use crate::{EditBarPage, Program};
+use crate::{EditBarPage, Program, SavedPages};
 use crate::alloc_count;
 use crate::android::{self, InsetsReading, PlatformEvent, PlatformTouch};
 use crate::device::Device;
@@ -316,11 +317,11 @@ fn starts_on_dx12_alone(is_windows: bool, asked: Option<wgpu::Backends>, from_en
 
 /// The frame's draw lists for the UI renderer: the program's pages, the
 /// loop's own (the edit bar) on top (`DrawLists`).
-struct FrameLists<'a, A: 'static> {
+struct FrameLists<'a, A: App> {
     ui: &'a Ui<A>,
 }
 
-impl<A: 'static> gogo_wgpu::DrawLists for FrameLists<'_, A> {
+impl<A: App> gogo_wgpu::DrawLists for FrameLists<'_, A> {
     fn for_each_list<'a>(&'a self, f: &mut dyn FnMut(&[Draw], &'a Page)) {
         gogo_wgpu::DrawLists::for_each_list(&self.ui.program, f);
         self.ui.for_each_draws(f);
@@ -344,14 +345,15 @@ impl crate::pages::HostPages for OwnPages<'_> {
     }
 }
 
-pub(crate) struct Ui<A: 'static> {
+pub(crate) struct Ui<A: App> {
     pub(crate) stack: PageStack,
     /// The app's program: its pages, drawn under the loop's own. It owns
     /// the text engine and the picture table every page uses, and loads
     /// every picture.
     pub(crate) program: Program<A>,
-    /// True when the program's last frame said one of its pages still
-    /// moves (a tip that slides or fades).
+    /// True when the program's last frame said its state or one of its
+    /// pages still needs frames (a timer of the state's, a tip that
+    /// slides or fades).
     is_program_moving: bool,
     /// The built-in Input edit bar (`edit_bar.gogo`), the one page of the
     /// loop's own stack, over every page of the program: the loop shows
@@ -364,7 +366,7 @@ pub(crate) struct Ui<A: 'static> {
     last_tick: Instant,
 }
 
-impl<A: 'static> Ui<A> {
+impl<A: App> Ui<A> {
     fn new(program: Program<A>) -> Ui<A> {
         // The edit bar floats over every page of the program, an app's
         // debug overlay included; its see-through root never claims a touch,
@@ -417,26 +419,47 @@ impl<A: 'static> Ui<A> {
         }
     }
 
-    /// Advances tweens/anims/flings, then lays out every page that changed
-    /// against `screen` (`safe`: its safe edges plus the IME lift); the
-    /// platform every page reads is built from them and the assets'
-    /// language: the screen class and turn from the view's size.
-    fn frame(&mut self, dt: f32, size: (u32, u32), screen: &Screen, safe: EdgesEpx) -> bool {
+    /// Hands the program this frame's screen: `screen`, and `safe`, its
+    /// safe edges plus the IME lift. First in a frame, before the
+    /// program's state and its pages hear of a change
+    /// (`Program::screen_changed`).
+    ///
+    /// Returns the platform every page reads, built from them and the
+    /// assets' language: the screen class and turn from the view's size.
+    fn set_screen(&mut self, screen: &Screen, safe: EdgesEpx) -> PagePlatform {
         let view: SizeEpx = screen.view_epx;
         let platform: PagePlatform = PagePlatform::new(safe.to_array(), gogo_ui::Orientation::from_view(view.w, view.h), gogo_ui::ScreenClass::from_view(view.w, view.h), self.program.assets().locale.clone());
-        // The program's pages: the same screen facts, then their frame.
-        let epx: f32 = screen.px_per_epx;
-        self.program.set_epx(epx);
+        self.program.set_epx(screen.px_per_epx);
         self.program.set_screen_and_insets(platform.safe, platform.orientation, platform.class);
-        self.is_program_moving = self.program.frame(size.0 as f32 / epx, size.1 as f32 / epx, dt);
-        let is_stack_moving: bool = self.stack.frame(dt, size, epx, &platform, self.program.assets());
-        is_stack_moving | self.is_program_moving
+        platform
+    }
+
+    /// The pages' part of a frame, after the program's state had its own
+    /// (`Program::app_frame`): advances tweens/anims/flings, then lays
+    /// out every page that changed against `platform` (`set_screen`).
+    /// `is_app_asking_for_frames`: what the state's part returned.
+    ///
+    /// Returns true while a page moves.
+    fn frame_pages(&mut self, dt: f32, size: (u32, u32), epx: f32, platform: &PagePlatform, is_app_asking_for_frames: bool) -> bool {
+        let is_program_animating: bool = self.program.frame_after_app(size.0 as f32 / epx, size.1 as f32 / epx, dt);
+        self.is_program_moving = is_program_animating | is_app_asking_for_frames;
+        let is_stack_moving: bool = self.stack.frame(dt, size, epx, platform, self.program.assets());
+        is_stack_moving | is_program_animating
+    }
+
+    /// A whole frame, as `redraw_gpu` runs it in three steps: the screen,
+    /// the program's state, the pages.
+    #[cfg(test)]
+    fn frame(&mut self, dt: f32, size: (u32, u32), screen: &Screen, safe: EdgesEpx) -> bool {
+        let platform: PagePlatform = self.set_screen(screen, safe);
+        let is_app_asking_for_frames: bool = self.program.app_frame(dt);
+        self.frame_pages(dt, size, screen.px_per_epx, &platform, is_app_asking_for_frames)
     }
 
     /// True while the program still needs frames with nobody touching
-    /// the screen: a page of it moves, or a `loading=lazy` picture is
-    /// still on the decode thread. The app's hooks can ask for frames too
-    /// (`Hooks::needs_frames`).
+    /// the screen: its state or a page of it asked for more, a page
+    /// moves, or a `loading=lazy` picture is still on the decode thread.
+    /// The app's hooks can ask for frames too (`Hooks::needs_frames`).
     ///
     /// Needed by the loop's sleep (the park on Android, the idle wait on
     /// a PC): asleep, a tip would stop half shown, and a late picture
@@ -613,7 +636,7 @@ type PartsOf<A, H> = <<H as Hooks<A>>::GpuStart as GpuStartHooks>::Parts;
 /// The loop: the window, the GPU, the input, the screen's metrics and the
 /// pages, with the app's own work beside its program reached through its
 /// hooks `H`.
-pub struct Loop<A: 'static, H: Hooks<A>> {
+pub struct Loop<A: App, H: Hooks<A>> {
     hooks: H,
     /// The OS's calls the loop makes itself; an app's own services stay
     /// in its hooks.
@@ -707,8 +730,8 @@ pub struct Loop<A: 'static, H: Hooks<A>> {
     /// Frames presented so far in a `--shot` run.
     shot_frames: u32,
     exit_requested: bool,
-    /// Desktop idle: the loop waits for an OS event
-    /// while the hooks' gate says nothing on screen can change.
+    /// Desktop idle: the loop waits for an OS event while nothing on
+    /// screen can change (`Awake::may_sleep`).
     idle_wait: bool,
     /// The event loop's proxy, set by `Loop::run`: an app's wake from
     /// another thread (`Cx::waker`) ends an idle wait.
@@ -725,9 +748,12 @@ pub struct Loop<A: 'static, H: Hooks<A>> {
     /// Needed so the first layout settles before an answer opens a page,
     /// and so the loop does not park before it hands them.
     is_earlier_run_pending: bool,
+    /// What keeps frames coming while nothing moves: the fingers that
+    /// are down, a short time after an input.
+    awake: Awake,
 }
 
-impl<A: 'static, H: Hooks<A>> Loop<A, H> {
+impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// Makes the loop that shows `program`, with `hooks` for the app's
     /// own work beside it; `Loop::run` shows it.
     pub fn new(device: Arc<dyn Device>, options: StartOptions, mut program: Program<A>, hooks: H) -> Loop<A, H> {
@@ -799,6 +825,7 @@ impl<A: 'static, H: Hooks<A>> Loop<A, H> {
             four_finger: four_finger::FourFingerTap::default(),
             device_asks: DeviceAsks::default(),
             is_earlier_run_pending: hears_earlier_runs,
+            awake: Awake::default(),
         };
         app.with_hooks(|h, cx| h.started(cx));
         // Read now, before the device sends the same answer as an event
@@ -837,6 +864,132 @@ impl<A: 'static, H: Hooks<A>> Loop<A, H> {
             let _ = proxy.send_event(());
         });
         event_loop.run_app(&mut self).expect("event loop");
+    }
+
+    /// Test instrument: whether the PC's loop waits for the OS's next
+    /// event, as the last `debug_redraw` decided.
+    pub fn debug_is_waiting(&self) -> bool {
+        self.idle_wait
+    }
+
+    /// Sets the program's clock to the seconds since the loop started
+    /// (`Program::set_now_secs`).
+    ///
+    /// Needed at a frame's start and before each input from winit: the
+    /// program's state reads the clock for its timers, and the time of
+    /// the last input is taken from it.
+    fn stamp_clock(&mut self) {
+        self.ui.program.set_now_secs(self.boot.elapsed().as_secs_f64());
+    }
+
+    /// Keeps frames coming for `secs` from now, with nothing moving.
+    fn keep_frames_for(&mut self, secs: f64) {
+        self.awake.keep_frames(self.boot.elapsed().as_secs_f64(), secs);
+    }
+
+    /// Android: sleeps on the loop's thread until the user acts. First
+    /// the program's state does its idle work (`App::idle_work`), one
+    /// piece between 5 ms waits, until none is left or the user acts.
+    ///
+    /// Needed because a still screen drawn 60 or 120 times a second
+    /// drains the battery and warms the phone; called at a frame's end
+    /// once nothing on screen can change (`Awake::may_sleep`).
+    ///
+    /// While the program's pages follow their files the sleep is in
+    /// half-second pieces, each ended by a save: a touch alone ends the
+    /// device's wait.
+    fn park(&mut self) {
+        if !self.device.can_wait_for_user_activity() {
+            return;
+        }
+        let mut has_user_acted: bool = false;
+        while !has_user_acted {
+            // The state's work reads the clock: how long the user has
+            // rested grows while the loop waits here.
+            self.stamp_clock();
+            if !self.ui.program.idle_work() {
+                break;
+            }
+            has_user_acted = self.device.wait_for_user_activity_or_timeout(5);
+        }
+        if !has_user_acted {
+            let parked_at: Instant = Instant::now();
+            if self.ui.program.follows_page_files() {
+                while !has_user_acted && !self.ui.program.has_saved_page_file() {
+                    has_user_acted = self.device.wait_for_user_activity_or_timeout(500);
+                }
+            } else {
+                self.device.wait_for_user_activity();
+            }
+            let parked_ms: u128 = parked_at.elapsed().as_millis();
+            if parked_ms > 1000 {
+                log::info!("TURBODOT_IDLE woke after {parked_ms} ms");
+            }
+        }
+        // What woke the loop is still queued (it came while the loop
+        // slept, and the next frame takes it): frames keep coming a
+        // moment, or the loop would sleep again before that frame and
+        // the touch would wait for another one.
+        self.keep_frames_for(FRAMES_AFTER_INPUT_SECS);
+    }
+
+    /// The file the program's pages are kept in while the app is away.
+    fn saved_pages_path(&self) -> std::path::PathBuf {
+        self.device.data_dir().join(SAVED_PAGES_FILE)
+    }
+
+    /// Writes the pages the user has open (`Program::save_pages`) to
+    /// their file, for a start after the OS ended the app in the
+    /// background (`restore_pages`). Called when the app is sent away and
+    /// when a PC's window closes.
+    ///
+    /// Needed because a phone's OS may end an app it does not show (the
+    /// gallery, the camera, another app in front) and expects the user to
+    /// come back to the screen they left.
+    ///
+    /// Not in a run that hears no earlier run
+    /// (`StartOptions::hears_earlier_runs`): a check's run leaves nothing
+    /// for the user's own run to come back to.
+    fn save_pages(&mut self) {
+        if !self.options.hears_earlier_runs {
+            return;
+        }
+        let start: Instant = Instant::now();
+        let pages: SavedPages = self.ui.program.save_pages();
+        let json_ms: f64 = start.elapsed().as_secs_f64() * 1000.0;
+        let written: std::io::Result<()> = pages.write(&self.saved_pages_path());
+        let total_ms: f64 = start.elapsed().as_secs_f64() * 1000.0;
+        match written {
+            Ok(()) => log::info!("TURBODOT_PAGES saved ({} bytes) in {total_ms:.2} ms: JSON {json_ms:.3} ms, file {:.3} ms", pages.as_json().len(), total_ms - json_ms),
+            Err(error) => log::warn!("TURBODOT_PAGES not saved: {error}"),
+        }
+    }
+
+    /// Brings back the pages the user had open when the OS ended the app
+    /// in the background (`Program::restore_pages`), from the file the
+    /// last `save_pages` wrote. A start that is not one after such an end
+    /// deletes that file: a start from the launcher opens on the first
+    /// page.
+    ///
+    /// Runs once the program's state heard of the GPU (`App::gpu_ready`),
+    /// before the first frame: the state holds what the pages are made
+    /// from, and the first frame shows them.
+    fn restore_pages(&mut self) {
+        if !self.options.hears_earlier_runs {
+            return;
+        }
+        let path: std::path::PathBuf = self.saved_pages_path();
+        if !self.device.was_recreated() {
+            let _ = std::fs::remove_file(&path);
+            return;
+        }
+        let Ok(pages) = SavedPages::read(&path) else {
+            log::info!("TURBODOT_PAGES no saved pages to bring back");
+            return;
+        };
+        let start: Instant = Instant::now();
+        let count: usize = self.ui.program.restore_pages(&pages);
+        log::info!("TURBODOT_PAGES {count} pages came back in {:.2} ms", start.elapsed().as_secs_f64() * 1000.0);
     }
 
     /// Lends the hooks the program, the GPU once it is adopted, and the
@@ -1200,6 +1353,14 @@ impl<A: 'static, H: Hooks<A>> Loop<A, H> {
         log::info!("TURBODOT_BOOT ui ready (images + glyph warm) in {} ms, at {} ms", start.elapsed().as_millis(), self.boot.elapsed().as_millis());
         self.gfx = Some(gfx);
         self.with_hooks(move |h, cx| h.gpu_ready(cx, parts));
+        // The program's state next: it has what the hooks handed it.
+        // Then the pages the user left, which are made from that state.
+        self.stamp_clock();
+        if let Some(gfx) = self.gfx.as_ref() {
+            self.ui.program.gpu_ready(&gfx.core.program_gpu);
+        }
+        self.restore_pages();
+        self.carry_out_asks();
     }
 
     /// Device px per view epx, as the screen was last measured (a shot's
@@ -1213,6 +1374,7 @@ impl<A: 'static, H: Hooks<A>> Loop<A, H> {
     /// with focus nowhere the hooks get it (`Hooks::key`), and a Tab
     /// nobody took enters the topmost reachable box of the loop's own.
     fn key(&mut self, k: gogo_ui::Key, mods: Mods) {
+        self.keep_frames_for(FRAMES_AFTER_INPUT_SECS);
         // A control of a program page has the keyboard (a tap gave it).
         if self.ui.stack.focused().is_none() && self.ui.program.has_focus() {
             self.ui.program.key(k, mods);
@@ -1252,18 +1414,19 @@ impl<A: 'static, H: Hooks<A>> Loop<A, H> {
         self.device_asks.carry_out(&*self.device, &mut self.ui.program);
     }
 
-    /// Hands a photo another app shared into this one to the hooks
-    /// (`Hooks::image_shared_in`), if one came.
+    /// Hands a photo another app shared into this one to the program's
+    /// state (`App::image_shared_in`), if one came.
     fn hand_shared_image(&mut self) {
         let Some(image) = self.device.shared_image() else { return };
         log::info!("TURBODOT_PLATFORM shared image: {image:?}");
-        self.with_hooks(|h, cx| h.image_shared_in(cx, image));
+        self.ui.program.image_shared_in(image);
         self.carry_out_asks();
     }
 
     /// The desktop Escape / the Android back key: the program's first,
     /// then the hooks'.
     fn back_key(&mut self) {
+        self.keep_frames_for(FRAMES_AFTER_INPUT_SECS);
         // A page of the program answers first.
         // On its first page the program says the request is not used.
         if self.ui.program.back() {
@@ -1437,7 +1600,7 @@ impl<A: 'static, H: Hooks<A>> Loop<A, H> {
             let epx: f32 = self.epx();
             let t: f64 = self.touch_clock.elapsed().as_secs_f64();
             self.ui.program.mouse_button(button, is_down, x as f32 / epx, y as f32 / epx, t, self.mods);
-            self.with_hooks(|h, cx| h.finger_to_program(cx, phase, MOUSE_ID));
+            self.keep_frames_for(FRAMES_AFTER_INPUT_SECS);
             self.after_program_input();
             return;
         }
@@ -1503,6 +1666,11 @@ impl<A: 'static, H: Hooks<A>> Loop<A, H> {
         let PlatformTouch { phase, finger: id, x_px: x, y_px: y, time_secs: t, pressure, tool } = sample;
         let epx = self.epx();
         self.touch_samples += 1;
+        // Counted for every sample, before any page gets it and whoever
+        // takes it: a lift no page holds any more still counts, so a
+        // finger never stays "down" for the loop's sleep.
+        self.awake.note_finger(phase, id);
+        self.keep_frames_for(FRAMES_AFTER_INPUT_SECS);
         // The mouse goes as the mouse with the buttons down now; a finger
         // or a pen as the device gave it. Both with the keys held.
         let touch: Touch = if id == MOUSE_ID {
@@ -1517,11 +1685,6 @@ impl<A: 'static, H: Hooks<A>> Loop<A, H> {
             // a page that works in pixels (a canvas) reads them as they
             // are.
             self.ui.program.pointer_px(PxPoint { x, y }, touch);
-            // Counted whether a page of the program took it or none did
-            // (a lift whose press no page holds any more), so a finger
-            // never stays "down" for the hooks. Before the program's asks
-            // are answered.
-            self.with_hooks(|h, cx| h.finger_to_program(cx, phase, id));
         }
         self.after_program_input();
         if phase == Phase::Up && self.caret_holder_any().is_some() {
@@ -1688,10 +1851,22 @@ impl<A: 'static, H: Hooks<A>> Loop<A, H> {
         let app_allocs_at: u64 = alloc_count::allocations();
         let facts = FrameFacts { dt, now_secs, size_px: screen, screen: &screen_now, screen_changed, safe, keyboard_shown };
         self.with_hooks(|h, cx| h.before_pages(cx, &facts));
+        // The program has the frame's screen before its state and its
+        // pages hear that it changed, and both hear it before their frame.
+        let platform: PagePlatform = self.ui.set_screen(&screen_now, safe);
+        if screen_changed {
+            self.ui.program.screen_changed();
+            // A turn's new layout settles over the next frames (the
+            // insets come after the size), and the device may sleep
+            // again once the turn is handled.
+            self.keep_frames_for(FRAMES_AFTER_SCREEN_CHANGE_SECS);
+            self.device.confirm_handled_orientation_change();
+        }
+        let is_app_asking_for_frames: bool = self.ui.program.app_frame(dt);
         let app: FramePart = part_since(app_start, app_allocs_at);
         let pages_frame_start = Instant::now();
         let pages_frame_allocs_at: u64 = alloc_count::allocations();
-        let is_animating: bool = self.ui.frame(dt, screen, self.screen_service.screen(), safe);
+        let is_animating: bool = self.ui.frame_pages(dt, screen, epx, &platform, is_app_asking_for_frames);
         self.with_hooks(|h, cx| h.after_pages(cx));
         self.ui.sync_edit_bar(screen, epx);
         let pages_frame: FramePart = part_since(pages_frame_start, pages_frame_allocs_at);
@@ -1871,6 +2046,7 @@ impl<A: 'static, H: Hooks<A>> Loop<A, H> {
     }
 
     fn redraw(&mut self) {
+        self.stamp_clock();
         // First in the frame: every touch since the last frame, before
         // anything of this frame reads what a touch changed.
         self.hand_device_touch_samples();
@@ -1972,7 +2148,9 @@ impl<A: 'static, H: Hooks<A>> Loop<A, H> {
                 // the squeeze, freeing for nothing.
                 PlatformEvent::TrimMemory { level } => {
                     if android::is_memory_pressure(*level) {
-                        self.with_hooks(|h, cx| h.memory_low(cx));
+                        let cached: usize = self.ui.program.cached_page_count();
+                        self.ui.program.memory_low();
+                        log::info!("TURBODOT_MEMORY low: the program's state and pages told, {cached} cached pages freed");
                     }
                 }
                 PlatformEvent::Insets(reading) => {
@@ -2005,13 +2183,15 @@ impl<A: 'static, H: Hooks<A>> Loop<A, H> {
         }
         // Idle at the frame's end: Android parks in the device's wait
         // until user activity; the desktop WAITS for an OS event instead
-        // of pumping — the hooks' gate decides both. Scripted runs (shots, a hook's
-        // fixture) keep the always-pumping loop.
+        // of pumping. One rule decides both (`Awake::may_sleep`). Scripted
+        // runs (shots, a hook's fixture) keep the always-pumping loop.
         let now_secs: f64 = self.boot.elapsed().as_secs_f64();
-        // A caret in a field of a page of the program counts as text
-        // entry too: the hooks take the word from here, and the loop must
-        // not park while the keyboard rises over a page's field.
-        let keyboard_shown: bool = self.keyboard_shown || self.ui.program.caret_holder().is_some();
+        // Android: the keyboard's text comes through the IME, which ends
+        // no park, so the loop stays awake while a field is being typed
+        // in. A caret in a field of a page of the program counts too: the
+        // loop must not park while the keyboard rises over that field. A
+        // PC's keys are OS events, which end its wait.
+        let is_typing: bool = cfg!(target_os = "android") && (self.keyboard_shown || self.ui.program.caret_holder().is_some());
         // The Android park runs ONLY while a window surface is alive.
         //
         // Needed because the OS hands a new surface over on the UI thread
@@ -2038,11 +2218,11 @@ impl<A: 'static, H: Hooks<A>> Loop<A, H> {
         // (`IdleWait.noteSignalQueued`).
         let is_answer_due: bool = !cfg!(target_os = "android") && self.ui.program.is_waiting_for_answer();
         let is_program_busy: bool = self.ui.is_program_busy() || self.hooks.needs_frames(&self.ui.program) || self.is_earlier_run_pending || is_answer_due;
-        if cfg!(target_os = "android") && can_draw && !is_program_busy {
-            let boot: Instant = self.boot;
-            self.with_hooks(|h, cx| h.park(cx, keyboard_shown, &mut || boot.elapsed().as_secs_f64()));
+        let may_sleep: bool = !is_program_busy && self.options.shot.is_none() && self.awake.may_sleep(now_secs, !self.mouse_buttons.is_none(), is_typing);
+        if cfg!(target_os = "android") && can_draw && may_sleep {
+            self.park();
         }
-        self.idle_wait = !cfg!(target_os = "android") && !is_program_busy && self.options.shot.is_none() && self.hooks.may_wait(&self.ui.program, now_secs, keyboard_shown);
+        self.idle_wait = !cfg!(target_os = "android") && may_sleep;
         if let Some(window) = &self.window {
             if !self.idle_wait && self.draw_retry_at().is_none() {
                 window.request_redraw();
@@ -2054,6 +2234,77 @@ impl<A: 'static, H: Hooks<A>> Loop<A, H> {
     /// the loop sleeps until then instead of redrawing at once.
     fn draw_retry_at(&self) -> Option<Instant> {
         self.gfx.as_ref().and_then(|g| g.retry.at)
+    }
+}
+
+/// How long frames keep coming after an input, with nothing moving.
+///
+/// Needed because what an input changes may show a frame later (an event
+/// still queued, an answer on its way from another thread).
+const FRAMES_AFTER_INPUT_SECS: f64 = 0.05;
+
+/// How long frames keep coming after the screen changed: a turn's new
+/// layout settles over several frames (the insets come after the size).
+const FRAMES_AFTER_SCREEN_CHANGE_SECS: f64 = 1.0;
+
+/// How long frames keep coming after the app was sent away or came back:
+/// the OS hands the new surface and its insets over the next seconds.
+const FRAMES_AFTER_PAUSE_OR_RESUME_SECS: f64 = 3.0;
+
+/// Name of the file the program's pages are kept in while the app is
+/// away, in the device's data folder (`Device::data_dir`): JSON, a few
+/// KB (`SavedPages`).
+const SAVED_PAGES_FILE: &str = "saved_pages.json";
+
+/// What keeps frames coming while nothing on screen moves: the fingers
+/// that are down, and a time frames keep coming until.
+///
+/// Needed so every app sleeps by one rule with no code of its own: the
+/// loop draws no frame while nothing can change, and never stops under a
+/// finger. What only the app knows it adds itself: its state's and its
+/// pages' `frame` return true, its hooks' `needs_frames`.
+#[derive(Default)]
+struct Awake {
+    /// Fingers down, a bit each. A finger numbered 32 or more shares bit
+    /// 31: that risks a bit cleared early, never one that stays set.
+    fingers_down: u32,
+    /// Clock time (seconds since the loop started) frames keep coming
+    /// until.
+    frames_until_secs: f64,
+}
+
+impl Awake {
+    /// Counts a sample of a finger: down at its press, up at its lift or
+    /// cancel. The mouse is not counted here: the loop keeps its buttons.
+    fn note_finger(&mut self, phase: Phase, finger: u64) {
+        if finger == MOUSE_ID {
+            return;
+        }
+        let bit: u32 = 1 << finger.min(31);
+        match phase {
+            Phase::Down => self.fingers_down |= bit,
+            Phase::Up | Phase::Cancel => self.fingers_down &= !bit,
+            Phase::Move => {}
+        }
+    }
+
+    /// Forgets every finger: the app is sent away, and no lift comes for
+    /// a finger that is down.
+    fn drop_fingers(&mut self) {
+        self.fingers_down = 0;
+    }
+
+    /// Keeps frames coming until `secs` after `now_secs`, unless they
+    /// already come longer.
+    fn keep_frames(&mut self, now_secs: f64, secs: f64) {
+        self.frames_until_secs = self.frames_until_secs.max(now_secs + secs);
+    }
+
+    /// Whether the loop may sleep at `now_secs`: no finger and no mouse
+    /// button is down, nobody types, and the time frames keep coming
+    /// until is over. The caller adds what the program and the hooks say.
+    fn may_sleep(&self, now_secs: f64, is_mouse_down: bool, is_typing: bool) -> bool {
+        self.fingers_down == 0 && !is_mouse_down && !is_typing && now_secs >= self.frames_until_secs
     }
 }
 
@@ -2211,7 +2462,7 @@ fn save_frame(device: &wgpu::Device, staging: &wgpu::Buffer, width: u32, height:
     }
 }
 
-impl<A: 'static, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
+impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         let first = self.window.is_none();
         if first {
@@ -2239,7 +2490,11 @@ impl<A: 'static, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
             gfx.replace_surface(window.clone());
         }
         if !first {
-            self.with_hooks(|h, cx| h.resumed(cx));
+            self.stamp_clock();
+            self.ui.program.resumed();
+            self.carry_out_asks();
+            // The new surface and its insets come over the next frames.
+            self.keep_frames_for(FRAMES_AFTER_PAUSE_OR_RESUME_SECS);
             // A photo shared while the app was in the background; the
             // start's own waits for the second frame.
             if self.options.hears_earlier_runs && !self.is_earlier_run_pending {
@@ -2251,8 +2506,17 @@ impl<A: 'static, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
     }
 
     fn suspended(&mut self, event_loop: &ActiveEventLoop) {
-        // What must survive is saved before the OS may end the process.
-        self.with_hooks(|h, cx| h.paused(cx));
+        // What must survive is saved before the OS may end the process:
+        // by the program's state and pages, then the pages themselves.
+        self.stamp_clock();
+        self.ui.program.paused();
+        self.save_pages();
+        self.carry_out_asks();
+        // No lift comes for a finger that is down now: one still counted
+        // would keep the loop awake for good.
+        self.awake.drop_fingers();
+        self.mouse_buttons = Buttons::NONE;
+        self.keep_frames_for(FRAMES_AFTER_PAUSE_OR_RESUME_SECS);
         self.is_suspended = true;
         match self.gfx.as_mut() {
             Some(gfx) => {
@@ -2303,6 +2567,8 @@ impl<A: 'static, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        // An input of this event carries this moment's time.
+        self.stamp_clock();
         // Nothing sits between winit and the pages; every event reaches
         // `touch`.
         let consumed: bool = false;
@@ -2324,7 +2590,8 @@ impl<A: 'static, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
         }
         match event {
             WindowEvent::CloseRequested => {
-                self.with_hooks(|h, cx| h.quitting(cx));
+                self.ui.program.quitting();
+                self.save_pages();
                 event_loop.exit();
             }
             WindowEvent::Focused(is_focused) => {
@@ -2332,7 +2599,8 @@ impl<A: 'static, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
                 // and has it again with the keyboard.
                 self.ui.program.set_window_focused(is_focused);
                 if !is_focused {
-                    self.with_hooks(|h, cx| h.focus_lost(cx));
+                    self.ui.program.focus_lost();
+                    self.carry_out_asks();
                 }
             }
             WindowEvent::Resized(size) => {
@@ -2405,7 +2673,7 @@ impl<A: 'static, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
                     } else if self.ui.program.wheel(x, y, notches, self.mods) {
                         // A page of the program is under the pointer, or a
                         // Surface has the mouse: it got the turn.
-                        self.with_hooks(|h, cx| h.wheel_to_program(cx));
+                        self.keep_frames_for(FRAMES_AFTER_INPUT_SECS);
                         self.after_program_input();
                     }
                 }
@@ -2430,6 +2698,7 @@ impl<A: 'static, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
     /// `CursorMoved`.
     fn device_event(&mut self, _event_loop: &ActiveEventLoop, _id: DeviceId, event: DeviceEvent) {
         let (true, DeviceEvent::MouseMotion { delta }) = (self.is_cursor_held, event) else { return };
+        self.stamp_clock();
         let t: f64 = self.touch_clock.elapsed().as_secs_f64();
         if self.ui.program.captured_mouse_moved(delta.0 as f32, delta.1 as f32, t, self.mods) {
             self.after_program_input();
@@ -2813,5 +3082,162 @@ pub(crate) mod tests {
             ui.frame(0.016, SIZE_PX, &screen, EdgesEpx::default());
         }
         assert!(!ui.is_program_busy(), "the flip landed: the loop may sleep again");
+    }
+
+    /// The loop may sleep only with no finger down, no mouse button
+    /// down, nobody typing, and the time frames keep coming until over.
+    #[test]
+    fn the_loop_may_sleep_with_no_pointer_down_nobody_typing_and_no_input_just_now() {
+        let mut awake: Awake = Awake::default();
+        assert!(awake.may_sleep(0.0, false, false), "a loop nothing touched");
+        assert!(!awake.may_sleep(0.0, true, false), "a mouse button is down");
+        assert!(!awake.may_sleep(0.0, false, true), "a field is being typed in");
+
+        // Two fingers: the loop stays awake until both are up, also when
+        // the second lift comes as a cancel.
+        awake.note_finger(Phase::Down, 0);
+        awake.note_finger(Phase::Down, 1);
+        awake.note_finger(Phase::Move, 0);
+        assert!(!awake.may_sleep(100.0, false, false));
+        awake.note_finger(Phase::Up, 0);
+        assert!(!awake.may_sleep(100.0, false, false), "one finger is still down");
+        awake.note_finger(Phase::Cancel, 1);
+        assert!(awake.may_sleep(100.0, false, false));
+
+        // The mouse is the loop's own count, not a finger's bit.
+        awake.note_finger(Phase::Down, MOUSE_ID);
+        assert!(awake.may_sleep(100.0, false, false));
+
+        // A lift with no press (its down came before the app took
+        // touches) clears nothing that is set.
+        awake.note_finger(Phase::Down, 3);
+        awake.note_finger(Phase::Up, 7);
+        assert!(!awake.may_sleep(100.0, false, false));
+
+        // The app is sent away with fingers down: no lift comes.
+        awake.drop_fingers();
+        assert!(awake.may_sleep(100.0, false, false));
+
+        // Frames keep coming a time after an input; a shorter time asked
+        // meanwhile does not cut a longer one short.
+        awake.keep_frames(100.0, 3.0);
+        awake.keep_frames(100.5, 0.05);
+        assert!(!awake.may_sleep(102.9, false, false));
+        assert!(awake.may_sleep(103.0, false, false));
+    }
+
+    /// A device with a data folder of its own, which says whether the
+    /// OS made the app again after it ended it.
+    struct KeepsPages {
+        folder: std::path::PathBuf,
+        was_recreated: bool,
+    }
+
+    impl crate::DeviceFacts for KeepsPages {
+        fn local_date(&self) -> crate::LocalDate {
+            crate::LocalDate { year: 2026, month: 12, day: 6 }
+        }
+    }
+
+    impl Device for KeepsPages {
+        fn name(&self) -> &'static str {
+            "test device"
+        }
+
+        fn data_dir(&self) -> std::path::PathBuf {
+            self.folder.clone()
+        }
+
+        fn select_image(&self) {}
+
+        fn capture_camera(&self) {}
+
+        fn save_image_to_gallery(&self, _file_name: &str, _mime_type: &str, _album: &str, _bytes: &[u8]) {}
+
+        fn save_image_to_chosen_place(&self, _file_name: &str, _mime_type: &str, _bytes: &[u8]) {}
+
+        fn was_recreated(&self) -> bool {
+            self.was_recreated
+        }
+    }
+
+    /// The loop's test page as a page that comes back after the OS ended
+    /// the program. It keeps nothing.
+    struct ComesBack;
+
+    impl crate::Page<()> for ComesBack {
+        const PAGE: &'static crate::BuiltPage = &ui::loop_test_page::PAGE;
+        type Handler = ui::loop_test_page::Handler;
+
+        fn handle(&mut self, _host: &mut crate::Host<'_, ()>, _event: crate::PageEvent<ui::loop_test_page::Handler>) {}
+    }
+
+    impl crate::Restorable<()> for ComesBack {
+        type Saved = ();
+
+        fn save(&self, _app: &(), _ui: &PageUi) {}
+
+        fn restore(_saved: (), _app: &mut ()) -> Option<ComesBack> {
+            Some(ComesBack)
+        }
+    }
+
+    /// The loop writes the program's pages to a file in the device's
+    /// data folder when the app is sent away, and a start after the OS
+    /// ended the app makes them again from it. A start that is not one
+    /// deletes the file, and a run that hears no earlier run neither
+    /// writes nor reads it.
+    #[test]
+    fn the_loop_keeps_the_programs_pages_in_a_file_for_a_start_after_the_os_ended_the_app() {
+        let folder: std::path::PathBuf = std::env::temp_dir().join(format!("turbodot_saved_pages_test_{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a folder for the test");
+        let file: std::path::PathBuf = folder.join(SAVED_PAGES_FILE);
+        let _ = std::fs::remove_file(&file);
+        let a_loop = |was_recreated: bool, hears_earlier_runs: bool| -> Loop<(), NoHooks> {
+            let mut program: Program<()> = test_program();
+            program.restorable::<ComesBack, _>();
+            let options: StartOptions = StartOptions { hears_earlier_runs, ..StartOptions::default() };
+            Loop::new(Arc::new(KeepsPages { folder: folder.clone(), was_recreated }), options, program, NoHooks)
+        };
+
+        // A check's run leaves no file.
+        let mut check: Loop<(), NoHooks> = a_loop(false, false);
+        check.ui.program.go(ComesBack);
+        check.save_pages();
+        assert!(!file.exists(), "a run that hears no earlier run writes no file");
+
+        // The user's run: a page over the first one, then the app is
+        // sent away.
+        let mut first: Loop<(), NoHooks> = a_loop(false, true);
+        first.ui.program.go(ComesBack);
+        assert_eq!(first.ui.program.depth(), 2);
+        first.save_pages();
+        assert!(file.exists(), "the pages are written when the app is sent away");
+
+        // A check's run meanwhile does not touch the user's file.
+        let mut check: Loop<(), NoHooks> = a_loop(true, false);
+        check.restore_pages();
+        assert_eq!(check.ui.program.depth(), 1, "a run that hears no earlier run brings no page back");
+        assert!(file.exists());
+
+        // The OS ended the app and made it again: the page is back.
+        let mut again: Loop<(), NoHooks> = a_loop(true, true);
+        assert_eq!(again.ui.program.depth(), 1, "a start opens on the first page");
+        again.restore_pages();
+        assert_eq!(again.ui.program.depth(), 2, "the page the user left came back");
+        assert!(again.ui.program.page::<ComesBack>().is_some());
+
+        // A start from the launcher: the first page alone, and the file
+        // is gone, so no later start brings old pages back.
+        let mut fresh: Loop<(), NoHooks> = a_loop(false, true);
+        fresh.restore_pages();
+        assert_eq!(fresh.ui.program.depth(), 1);
+        assert!(!file.exists(), "a start that follows no such end deletes the file");
+
+        // The OS made the app again and there is no file: nothing to do.
+        let mut none: Loop<(), NoHooks> = a_loop(true, true);
+        none.restore_pages();
+        assert_eq!(none.ui.program.depth(), 1);
+        let _ = std::fs::remove_dir_all(&folder);
     }
 }
