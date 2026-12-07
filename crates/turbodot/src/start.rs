@@ -1375,6 +1375,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// nobody took enters the topmost reachable box of the loop's own.
     fn key(&mut self, k: gogo_ui::Key, mods: Mods) {
         self.keep_frames_for(FRAMES_AFTER_INPUT_SECS);
+        // Key is user's input whoever takes it, hooks included.
+        self.ui.program.note_input();
         // A control of a program page has the keyboard (a tap gave it).
         if self.ui.stack.focused().is_none() && self.ui.program.has_focus() {
             self.ui.program.key(k, mods);
@@ -2879,6 +2881,19 @@ pub(crate) mod tests {
         assert_eq!(device.times.load(std::sync::atomic::Ordering::Relaxed), 0, "made: nothing sent yet");
         app.back_key();
         assert_eq!(device.times.load(std::sync::atomic::Ordering::Relaxed), 1, "the back went to the device with no frame between");
+    }
+
+    /// Key pressed with the keyboard on no page goes to the hooks, and
+    /// still counts as program's last input.
+    #[test]
+    fn a_key_no_page_takes_counts_as_the_programs_last_input() {
+        let device: Arc<CountsBackground> = Arc::new(CountsBackground::default());
+        let options: StartOptions = StartOptions { hears_earlier_runs: false, ..StartOptions::default() };
+        let mut app: Loop<(), NoHooks> = Loop::new(device, options, test_program(), NoHooks);
+        app.ui.program.set_now_secs(5.0);
+        assert_eq!(app.ui.program.last_input_secs(), 0.0, "no input yet");
+        app.key(gogo_ui::Key::Char('j'), Mods::NONE);
+        assert_eq!(app.ui.program.last_input_secs(), 5.0);
     }
 
     /// Page of a program in the loop reads the loop's device.

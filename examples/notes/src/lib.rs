@@ -3785,6 +3785,9 @@ mod tests {
         assert_eq!(program.app().clock_read, (10.0, 1.0));
         program.back();
         assert_eq!(program.last_input_secs(), 10.0, "back is input too");
+        program.set_now_secs(12.0);
+        program.note_input();
+        assert_eq!(program.last_input_secs(), 12.0, "and so is a key the host kept for itself");
     }
 
     /// Idle work is done one piece a call until state says none is left.

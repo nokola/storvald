@@ -2371,6 +2371,16 @@ impl<A: App> Program<A> {
         self.last_input_secs
     }
 
+    /// Counts an input host kept for itself as program's last input: a
+    /// key pressed while no control of program's has the keyboard.
+    ///
+    /// Needed so `last_input_secs` holds for every input of user's:
+    /// state that waits for user to rest waits after such a key too.
+    /// Every input handed to program counts itself.
+    pub fn note_input(&mut self) {
+        self.last_input_secs = self.now_secs;
+    }
+
     /// True while pages follow their files (`following_page_files`).
     ///
     /// Needed by a loop that sleeps until user acts: it then wakes now
