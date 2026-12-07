@@ -30,35 +30,9 @@ Button okButton text="OK", on:activate=HandleOk
 
 Your program hands gogo each touch and gets back a list of events. An event
 says what happened (`Activate`, `Change`, `Edit`, ...), on which node, and
-which `on:` action the file wrote for it. This function reads the handler
-name off an event:
-
-```rust
-pub fn handler_name<'a>(page: &'a Page, ev: &Event) -> Option<&'a str> {
-    match ev.action {
-        Some(Action::Named(id)) | Some(Action::Emit(id)) => Some(page.str(id)),
-        Some(Action::Go(_)) | Some(Action::ToggleArrangement(_)) | Some(Action::GoInControl(_)) | Some(Action::ToggleInControl(_)) | Some(Action::Play(_)) => None,
-        None => {
-            let mut n: NodeId = ev.node;
-            loop {
-                let node = &page.nodes[n.index()];
-                // A widget's root carries the placement's name: the walk
-                // never reports under it.
-                if node.widget != NO_STR {
-                    return None;
-                }
-                if node.name != NO_STR && !page.str(node.name).contains('/') {
-                    return Some(page.str(node.name));
-                }
-                if node.parent == NO_NODE {
-                    return None;
-                }
-                n = node.parent;
-            }
-        }
-    }
-}
-```
+which `on:` action the file wrote for it. `page.handler_name(&ev)` reads
+the handler name off an event, as `Some("HandleOk")`, or `None` when the
+event names no handler:
 
 - `on:activate=HandleOk` names `HandleOk`.
 - With no `on:` line for the event, the name is the node's own
@@ -80,7 +54,7 @@ stops compiling:
 use ui::menu::Handler;
 
 for ev in events {
-    let Some(handler) = handler_name(&page, &ev).and_then(Handler::from_name) else { continue };
+    let Some(handler) = page.handler_name(&ev).and_then(Handler::from_name) else { continue };
     match (handler, ev.kind) {
         (Handler::StartButton, EventKind::Activate) => start_game(),
         (Handler::QuitPressed, EventKind::Activate) => quit(),
@@ -751,7 +725,7 @@ List picker select=many, spacing=2 {
 ```
 
 The data is handed over exactly as before (`set_items`). Then, with
-`handler_name` from "How do I hear a button in my code?":
+`Page::handler_name` from "How do I hear a button in my code?":
 
 ```rust
     // A tap on a row: `Change` on the List when the selection changed,
@@ -759,7 +733,7 @@ The data is handed over exactly as before (`set_items`). Then, with
     let first_row: NodeId = host.rt.items(&host.page, tasks)[0];
     for ev in host.tap(first_row, 1.0) {
         match ev.kind {
-            EventKind::Change(_) => assert_eq!(handler_name(&host.page, &ev), Some("picker")),
+            EventKind::Change(_) => assert_eq!(host.page.handler_name(&ev), Some("picker")),
             EventKind::Activate => assert_eq!(host.rt.item_key(&host.page, ev.node), Some(&ItemKey::Int(1))),
             _ => {}
         }

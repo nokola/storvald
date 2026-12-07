@@ -21,7 +21,7 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 use gogo_text::{EpxMeasure, TextEngine};
-use gogo_ui::page::{Action, NO_NODE, NO_STR, StaticPage, StrId};
+use gogo_ui::page::StaticPage;
 use gogo_ui::reload::{Refused, Reloader};
 use gogo_ui::{ArrangementId, Buttons, Draw, Event, EventList, ImageKey, Images, Input, KeptFrame, Key, Kind, Locale, MOUSE_ID, Mods, NodeId, NodeName, Orientation, Page, Phase, PropKey, Rect, Runtime, ScreenClass, Touch, Value, hit};
 
@@ -949,55 +949,6 @@ impl PageUi {
         match self.above_children {
             Some(top) => self.hit(x, y).is_some_and(|node| self.page.is_under(node, top)),
             None => false,
-        }
-    }
-
-    /// The name of the handler an event is for: the name its `on:` action
-    /// gives, else the name of the nearest node at or above the event's
-    /// node that the page's file names.
-    ///
-    /// Returns `None` for an action gogo carried out itself (a change of
-    /// arrangement, an anim), for an event with no named node above it,
-    /// and for one with no action inside a widget: a page hears a widget
-    /// only through the signals its placement wires.
-    pub fn handler_name(&self, event: &Event) -> Option<&str> {
-        self.handler_name_id(event).map(|id| self.page.str(id))
-    }
-
-    /// `handler_name` as id of that name in page's strings.
-    ///
-    /// Needed so an engine finds a page's handler by number: by text, 30
-    /// handler names cost 15 to 22 ns an event (measured, release build).
-    pub fn handler_name_id(&self, event: &Event) -> Option<StrId> {
-        self.handler_name_id_with(event, |name| self.page.str(name).contains('/'))
-    }
-
-    /// `handler_name_id`, with `is_inside_widget` saying which names belong
-    /// to a node inside a widget (`volume/thumb`): walk passes those.
-    ///
-    /// Needed so a caller with a table by string id reads no name's text.
-    pub fn handler_name_id_with(&self, event: &Event, is_inside_widget: impl Fn(StrId) -> bool) -> Option<StrId> {
-        match event.action {
-            Some(Action::Named(id)) | Some(Action::Emit(id)) => Some(id),
-            Some(Action::Go(_)) | Some(Action::ToggleArrangement(_)) | Some(Action::GoInControl(_)) | Some(Action::ToggleInControl(_)) | Some(Action::Play(_)) => None,
-            None => {
-                let mut at: NodeId = event.node;
-                loop {
-                    let node = &self.page.nodes[at.index()];
-                    // A widget's root carries the placement's name: the
-                    // walk never reports under it.
-                    if node.widget != NO_STR {
-                        return None;
-                    }
-                    if node.name != NO_STR && !is_inside_widget(node.name) {
-                        return Some(node.name);
-                    }
-                    if node.parent == NO_NODE {
-                        return None;
-                    }
-                    at = node.parent;
-                }
-            }
         }
     }
 }

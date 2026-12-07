@@ -914,8 +914,7 @@ pub mod counter {
 /// and gets no generated names. No TurboDot in this module: `Hosted`
 /// shows a page of the build the way that file's host does.
 pub mod built_names {
-    use turbodot::gogo::page::Action;
-    use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA, Draw, Event, EventKind, EventList, Finish, FixedAdvance, Input, KeptFrame, NO_NODE, NO_STR, NodeId, Orientation, Page, Phase, Rect, Runtime, ScreenClass, StaticPage, Touch};
+    use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA, Draw, EventKind, EventList, Finish, FixedAdvance, Input, KeptFrame, NodeId, Orientation, Page, Phase, Rect, Runtime, ScreenClass, StaticPage, Touch};
 
     use crate::ui;
 
@@ -969,33 +968,6 @@ pub mod built_names {
         }
     }
 
-    /// The handler name an event carries: a copy of the function of the
-    /// same name in `docs/examples/host_tour.rs`, which the docs show.
-    fn handler_name<'a>(page: &'a Page, ev: &Event) -> Option<&'a str> {
-        match ev.action {
-            Some(Action::Named(id)) | Some(Action::Emit(id)) => Some(page.str(id)),
-            Some(Action::Go(_)) | Some(Action::ToggleArrangement(_)) | Some(Action::GoInControl(_)) | Some(Action::ToggleInControl(_)) | Some(Action::Play(_)) => None,
-            None => {
-                let mut n: NodeId = ev.node;
-                loop {
-                    let node = &page.nodes[n.index()];
-                    // A widget's root carries the placement's name: the walk
-                    // never reports under it.
-                    if node.widget != NO_STR {
-                        return None;
-                    }
-                    if node.name != NO_STR && !page.str(node.name).contains('/') {
-                        return Some(page.str(node.name));
-                    }
-                    if node.parent == NO_NODE {
-                        return None;
-                    }
-                    n = node.parent;
-                }
-            }
-        }
-    }
-
     /// Recipe "How do I handle a button press?": the events of the menu
     /// (`ui/menu.gogo`), matched on the `Handler` the build wrote for it.
     ///
@@ -1011,7 +983,7 @@ pub mod built_names {
         use ui::menu::Handler;
 
         for ev in events {
-            let Some(handler) = handler_name(&page, &ev).and_then(Handler::from_name) else { continue };
+            let Some(handler) = page.handler_name(&ev).and_then(Handler::from_name) else { continue };
             match (handler, ev.kind) {
                 (Handler::StartButton, EventKind::Activate) => start_game(),
                 (Handler::QuitPressed, EventKind::Activate) => quit(),
@@ -1034,7 +1006,7 @@ pub mod built_names {
         let mut keep_changes = || kept += 1;
         let mut drop_changes = || dropped += 1;
         for ev in events {
-            let Some(handler) = handler_name(page, &ev).and_then(Handler::from_name) else { continue };
+            let Some(handler) = page.handler_name(&ev).and_then(Handler::from_name) else { continue };
             match (handler, ev.kind) {
                 (Handler::KeepChanges, EventKind::Activate) => keep_changes(),
                 (Handler::DropChanges, EventKind::Activate) => drop_changes(),

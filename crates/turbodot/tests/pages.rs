@@ -186,7 +186,7 @@ fn an_event_names_its_handler() {
     let (mut stack, assets, bottom, _top) = two_pages();
     let (id, events) = tap(&mut stack, &assets, 250.0, 150.0).expect("the page below takes it");
     let activate: &Event = events.iter().find(|event| event.kind == EventKind::Activate).expect("a tap");
-    assert_eq!(stack.get(id).handler_name(activate), Some("wide"));
+    assert_eq!(stack.get(id).page.handler_name(activate), Some("wide"));
     assert_eq!(id, bottom);
 }
 
@@ -224,7 +224,7 @@ fn the_whole_sample_reaches_the_box_under_a_pen() {
     let (id, events) = stack.pointer(pen, EPX, &assets).expect("the page with the pad takes it");
     assert_eq!(id, below);
     let EventKind::Pointer(phase, sample) = events[0].kind else { panic!("{events:?}") };
-    assert_eq!(stack.get(id).handler_name(&events[0]), Some("drawn"));
+    assert_eq!(stack.get(id).page.handler_name(&events[0]), Some("drawn"));
     assert_eq!((phase, sample.x, sample.y, sample.finger, sample.tool, sample.pressure, sample.tilt, sample.tilt_toward, sample.time, sample.mods), (Phase::Down, 40.0, 30.0, 9, Tool::Pen, 0.4, 20.0, 90.0, 4.0, Mods::CTRL));
     assert!(sample.buttons.has(Buttons::SECONDARY));
 }
@@ -435,7 +435,7 @@ fn a_held_button_repeats_through_the_page_stack() {
             assert_eq!(at, id);
             for event in &events {
                 assert_eq!(event.kind, EventKind::Autorepeat);
-                heard.push(stack.get(id).handler_name(event).expect("a handler").to_string());
+                heard.push(stack.get(id).page.handler_name(event).expect("a handler").to_string());
                 repeats += 1;
             }
         }

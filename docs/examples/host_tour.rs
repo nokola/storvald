@@ -15,10 +15,9 @@ use std::sync::{Arc, Mutex};
 
 use gogo_ui::layout::{FixedAdvance, Rect};
 use gogo_ui::locale::Keys;
-use gogo_ui::page::Action;
 use gogo_ui::reload::{Reloader, Sources};
 use gogo_ui::runtime::{Item, ItemKey, ItemValue};
-use gogo_ui::{ArrangementId, Behavior, BehaviorSpec, Claim, Color_Straight_Srgb_4xU8_RGBA, CommandSurface, Compiled, CompileOptions, Cx, Draw, Event, EventKind, EventList, Finish, ImageKey, Input, KEYS_ARROWS, KeptFrame, KeyAction, KeyId, Locale, NO_KEY, NO_NODE, NO_STR, NodeId, Orientation, Page, Payload, Phase, PictureSurface, PointerSample, PropKey, Runtime, ScreenClass, StrId, SurfaceCommands, TextAlign, Touch, Value, compile, compile_with, has_errors};
+use gogo_ui::{ArrangementId, Behavior, BehaviorSpec, Claim, Color_Straight_Srgb_4xU8_RGBA, CommandSurface, Compiled, CompileOptions, Cx, Draw, Event, EventKind, EventList, Finish, ImageKey, Input, KEYS_ARROWS, KeptFrame, KeyAction, KeyId, Locale, NO_KEY, NO_STR, NodeId, Orientation, Page, Payload, Phase, PictureSurface, PointerSample, PropKey, Runtime, ScreenClass, StrId, SurfaceCommands, TextAlign, Touch, Value, compile, compile_with, has_errors};
 
 /// Compiles a page from text and prints what the compiler says.
 ///
@@ -96,38 +95,6 @@ impl Hosted {
     }
 }
 
-/// The handler name an event carries.
-///
-/// An `on:<event>=Name` line names it. With no such line the name is the
-/// node's own, on a page: a node inside a widget names nothing, since the
-/// page hears a widget through the signals the line that places it wires
-/// (`on:<signal>=Name`). `go()` and `play()` actions are done by gogo
-/// itself and name nothing.
-pub fn handler_name<'a>(page: &'a Page, ev: &Event) -> Option<&'a str> {
-    match ev.action {
-        Some(Action::Named(id)) | Some(Action::Emit(id)) => Some(page.str(id)),
-        Some(Action::Go(_)) | Some(Action::ToggleArrangement(_)) | Some(Action::GoInControl(_)) | Some(Action::ToggleInControl(_)) | Some(Action::Play(_)) => None,
-        None => {
-            let mut n: NodeId = ev.node;
-            loop {
-                let node = &page.nodes[n.index()];
-                // A widget's root carries the placement's name: the walk
-                // never reports under it.
-                if node.widget != NO_STR {
-                    return None;
-                }
-                if node.name != NO_STR && !page.str(node.name).contains('/') {
-                    return Some(page.str(node.name));
-                }
-                if node.parent == NO_NODE {
-                    return None;
-                }
-                n = node.parent;
-            }
-        }
-    }
-}
-
 const MENU: &str = r#"
 $ink = #202020
 theme dark {
@@ -165,12 +132,12 @@ fn events_tour(host: &mut Hosted) {
     for ev in host.tap(start, 1.0) {
         if ev.kind == EventKind::Activate {
             // No `on:activate=` on the line: the handler is the node's name.
-            assert_eq!(handler_name(&host.page, &ev), Some("startButton"));
+            assert_eq!(host.page.handler_name(&ev), Some("startButton"));
         }
     }
     for ev in host.tap(quit, 2.0) {
         if ev.kind == EventKind::Activate {
-            assert_eq!(handler_name(&host.page, &ev), Some("QuitPressed"));
+            assert_eq!(host.page.handler_name(&ev), Some("QuitPressed"));
         }
     }
 
@@ -302,7 +269,7 @@ fn list_tour() {
     let first_row: NodeId = host.rt.items(&host.page, tasks)[0];
     for ev in host.tap(first_row, 1.0) {
         match ev.kind {
-            EventKind::Change(_) => assert_eq!(handler_name(&host.page, &ev), Some("picker")),
+            EventKind::Change(_) => assert_eq!(host.page.handler_name(&ev), Some("picker")),
             EventKind::Activate => assert_eq!(host.rt.item_key(&host.page, ev.node), Some(&ItemKey::Int(1))),
             _ => {}
         }
@@ -429,7 +396,7 @@ fn behavior_tour() {
     // The change is on the Vol's root, and the line that places it wires
     // no signal: it names no handler of the page.
     let ev: &Event = events.iter().find(|ev| matches!(ev.kind, EventKind::Change(_))).expect("a change");
-    assert_eq!(handler_name(&host.page, ev), None);
+    assert_eq!(host.page.handler_name(ev), None);
 }
 
 /// A page with two boxes the program's code draws: a photo it hands
@@ -543,7 +510,7 @@ fn fingers_tour() {
         let events: EventList = host.input.touch(&host.page, &mut host.rt, host.kept.frame(), &FixedAdvance, Touch { phase, x, y, t: 0.0, id, ..Touch::PLAIN });
         for ev in &events {
             if let EventKind::Pointer(phase, sample) = ev.kind {
-                assert_eq!(handler_name(&host.page, ev), Some("ground_fingers"));
+                assert_eq!(host.page.handler_name(ev), Some("ground_fingers"));
                 fingers.sample(phase, sample);
             }
         }

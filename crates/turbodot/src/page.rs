@@ -1282,7 +1282,7 @@ impl<H: HandlerName> HandlerTable<H> {
     /// the walk to the widget's own name, and a tap on a row of a list
     /// inside a widget reached no handler.
     fn handler_of(&self, ui: &PageUi, event: &Event) -> Option<H> {
-        let name: StrId = ui.handler_name_id_with(event, |name| match self.by_string_index.get(name.index()) {
+        let name: StrId = ui.page.handler_name_id_with(event, |name| match self.by_string_index.get(name.index()) {
             Some(name_use) => matches!(name_use, NameUse::InsideWidget),
             None => ui.page.str(name).contains('/'),
         })?;
@@ -2094,7 +2094,7 @@ mod tests {
     fn a_saved_file_with_new_strings_has_its_handler_names_read_again() {
         let before: PageUi = page_ui("");
         let saved: PageUi = page_ui("Label title text=\"A new line\"\n        ");
-        assert_ne!(before.handler_name_id(&tap_on(&before, "save", false)), saved.handler_name_id(&tap_on(&saved, "save", false)), "the save moved the name's id");
+        assert_ne!(before.page.handler_name_id(&tap_on(&before, "save", false)), saved.page.handler_name_id(&tap_on(&saved, "save", false)), "the save moved the name's id");
         let mut table: HandlerTable<Handler> = HandlerTable::new();
         table.read(&before);
         assert_ne!(handlers_of(&table, &saved), [Some(Handler::Save), Some(Handler::CloseNote), None], "the table of the file before the save is wrong for the saved one");
@@ -2123,9 +2123,9 @@ mod tests {
         table.read(&ui);
         let event: Event = Event { node: NodeId::from_index(inside), kind: EventKind::Activate, action: None };
         assert_eq!(table.handler_of(&ui, &event), None, "node `{}`", ui.page.str(ui.page.nodes[inside].name));
-        assert_eq!(ui.handler_name(&event), None);
+        assert_eq!(ui.page.handler_name(&event), None);
         let root: Event = Event { node: ui.page.find("save").expect("the instance's root"), kind: EventKind::Activate, action: None };
-        assert_eq!(ui.handler_name(&root), None, "the instance's name is no handler");
+        assert_eq!(ui.page.handler_name(&root), None, "the instance's name is no handler");
     }
 
     /// Every name an event inside a widget is for is a name the build
@@ -2151,7 +2151,7 @@ mod tests {
             (Event { node: fader, kind: EventKind::Release, action: action_on(&ui, "gain", "release") }, "gainLetGo"),
         ];
         for (event, name) in events {
-            assert_eq!(ui.handler_name(&event), Some(name));
+            assert_eq!(ui.page.handler_name(&event), Some(name));
             assert!(written.iter().any(|written_name| written_name == name), "`{name}` is not among the build's handler names {written:?}");
         }
         let mut table: HandlerTable<Handler> = HandlerTable::new();

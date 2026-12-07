@@ -482,6 +482,67 @@ impl Event {
     }
 }
 
+impl Page {
+    /// Name of the handler `event` is for: name its `on:` action gives,
+    /// else name of nearest node at or above event's node that page's
+    /// file names (a `Button save` with no `on:` line is heard as
+    /// `save`).
+    ///
+    /// Needed in gogo so every host reads an event the same way: which
+    /// actions name a handler, and where the walk up stops, are rules
+    /// of the language.
+    ///
+    /// Returns `None` for an action gogo carried out itself (a change
+    /// of arrangement, an anim), for an event with no named node above
+    /// it, and for one with no action inside a widget: a page hears a
+    /// widget only through signals the line that places it wires
+    /// (`on:<signal>=Name`).
+    #[inline]
+    pub fn handler_name(&self, event: &Event) -> Option<&str> {
+        self.handler_name_id(event).map(|id| self.str(id))
+    }
+
+    /// `handler_name` as id of that name in page's strings.
+    ///
+    /// Needed so a host finds a page's handler by number: by text, 30
+    /// handler names cost 15 to 22 ns an event (measured, release build).
+    #[inline]
+    pub fn handler_name_id(&self, event: &Event) -> Option<StrId> {
+        self.handler_name_id_with(event, |name| self.str(name).contains('/'))
+    }
+
+    /// `handler_name_id`, with `is_inside_widget` saying which names
+    /// belong to a node inside a widget (`volume/thumb`): walk passes
+    /// those.
+    ///
+    /// Needed so a caller with a table by string id reads no name's text.
+    #[inline]
+    pub fn handler_name_id_with(&self, event: &Event, is_inside_widget: impl Fn(StrId) -> bool) -> Option<StrId> {
+        match event.action {
+            Some(Action::Named(id)) | Some(Action::Emit(id)) => Some(id),
+            Some(Action::Go(_)) | Some(Action::ToggleArrangement(_)) | Some(Action::GoInControl(_)) | Some(Action::ToggleInControl(_)) | Some(Action::Play(_)) => None,
+            None => {
+                let mut at: NodeId = event.node;
+                loop {
+                    let node = &self.nodes[at];
+                    // A widget's root carries the placement's name: the
+                    // walk never reports under it.
+                    if node.widget != NO_STR {
+                        return None;
+                    }
+                    if node.name != NO_STR && !is_inside_widget(node.name) {
+                        return Some(node.name);
+                    }
+                    if node.parent == NO_NODE {
+                        return None;
+                    }
+                    at = node.parent;
+                }
+            }
+        }
+    }
+}
+
 /// Events one input call caused, in order (`Input::touch`, `key`,
 /// `wheel` and the rest return one).
 ///

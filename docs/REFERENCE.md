@@ -2456,7 +2456,7 @@ List picker select=many, spacing=4 {
     let first_row: NodeId = host.rt.items(&host.page, tasks)[0];
     for ev in host.tap(first_row, 1.0) {
         match ev.kind {
-            EventKind::Change(_) => assert_eq!(handler_name(&host.page, &ev), Some("picker")),
+            EventKind::Change(_) => assert_eq!(host.page.handler_name(&ev), Some("picker")),
             EventKind::Activate => assert_eq!(host.rt.item_key(&host.page, ev.node), Some(&ItemKey::Int(1))),
             _ => {}
         }
@@ -3440,7 +3440,7 @@ knows.
 What `on:` takes:
 
 - **A handler name**: `on:activate=HandleOk`. The host program reads it
-  off the event; a build also generates an `enum Handler` per page with
+  off the event (`page.handler_name(&ev)`); a build also generates an `enum Handler` per page with
   one variant per name (`Handler::HandleOk`), so code naming a handler
   the file no longer has does not compile.
 - **Nothing**: on a page, with no `on:` line for an event, the handler
