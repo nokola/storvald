@@ -1,18 +1,18 @@
-# `still_frame` at commit 59f816a31f6b9afbcc5c8890f194e8cc54b4f635: instructions by function, 3477 in all.
+# `still_frame` at commit f0178e44f405f344dd4ffba010c762641b509303: instructions by function, 3522 in all.
 # A function's own code only: what it calls is counted at the called function.
 1656 <gogo_ui::runtime::Runtime>::set_screen
-282 __memcmp_avx2_movbe
+283 __memcmp_avx2_movbe
 258 <gogo_ui::runtime::Runtime>::tick
-201 <turbodot::program::Program<storvald_perf::AppState>>::frame
+234 <turbodot::program::Program<storvald_perf::AppState>>::frame
 184 <turbodot::pages::PageUi>::frame
 126 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 124 <gogo_ui::input::Input>::tick
 93 <gogo_ui::runtime::Runtime>::root_pose
 72 <turbodot::pages::PageUi>::relayout
+71 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 69 <turbodot::pages::PageStack>::next_autorepeats
 64 <turbodot::pages::PageStack>::next_settled_arrangements
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
-60 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 52 <turbodot::pages::PageUi>::root_pose
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
 40 <alloc::vec::Vec<gogo_ui::anim::Player> as core::ops::drop::Drop>::drop
