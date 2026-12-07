@@ -1,10 +1,10 @@
-# `leave_and_come_back` at commit 95a0b6313e9210ada6132b4aa8e227d4ae1681f9: instructions by function, 124477 in all.
+# `leave_and_come_back` at commit 35aadf7022060becab11ebf5585adc02cfa15054: instructions by function, 124398 in all.
 # A function's own code only: what it calls is counted at the called function.
 22314 <gogo_ui::runtime::Runtime>::set_screen
 10508 _int_free_merge_chunk
 7787 free
 6478 <gogo_ui::runtime::Runtime>::tick
-5963 __memcmp_avx2_movbe
+5884 __memcmp_avx2_movbe
 5004 <turbodot::program::Program<storvald_perf::AppState>>::frame
 4909 <gogo_ui::runtime::Runtime>::is_hook_playing_by_id
 4510 gogo_ui::runtime::resolve_into
@@ -100,7 +100,7 @@
 13 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::frame
 12 <alloc::vec::Vec<gogo_ui::page::NodeId>>::retain::<<gogo_ui::layout::LayoutCache>::patch::{closure#2}>
 8 <alloc::vec::Vec<gogo_ui::anim::Tween>>::retain::<<gogo_ui::runtime::Runtime>::play_id::{closure#8}>
-7 core::ptr::drop_glue::<turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler>>
+7 core::ptr::drop_glue::<alloc::string::String>
 6 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::kind
 6 storvald_perf::counts::counted::<storvald_perf::scenarios::leave_and_come_back::{closure#0}>::{closure#0}
 3 <<turbodot::program::Program<storvald_perf::AppState>>::open::{closure#5} as core::ops::function::FnOnce<(&mut dyn turbodot::page::PageObject<storvald_perf::AppState>, &mut turbodot::page::Host<storvald_perf::AppState>)>>::call_once

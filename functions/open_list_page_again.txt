@@ -1,4 +1,4 @@
-# `open_list_page_again` at commit 95a0b6313e9210ada6132b4aa8e227d4ae1681f9: instructions by function, 1833162 in all.
+# `open_list_page_again` at commit 35aadf7022060becab11ebf5585adc02cfa15054: instructions by function, 1832380 in all.
 # A function's own code only: what it calls is counted at the called function.
 250911 _int_malloc
 159222 <gogo_ui::runtime::Watchers>::extend
@@ -7,7 +7,7 @@
 106320 <gogo_ui::runtime::Runtime>::set_items_by_id::{closure#1}
 83250 <gogo_ui::runtime::Runtime>::grow_pool
 74074 <gogo_ui::page::Page>::clone_subtree
-72807 __memcmp_avx2_movbe
+72046 __memcmp_avx2_movbe
 62939 _int_free_merge_chunk
 49969 malloc
 42214 free
@@ -128,6 +128,7 @@
 72 <alloc::raw_vec::RawVec<(u32, usize, usize)>>::grow_one
 72 <turbodot::program::Program<storvald_perf::AppState>>::open
 72 core::slice::sort::shared::pivot::median3_rec::<u32, <[u32]>::sort_unstable_by<<gogo_ui::runtime::Runtime>::set_items_by_id::{closure#4}>::{closure#0}>
+68 <turbodot::page::Plain<storvald_perf::pages::FirstPage, storvald_perf::ui::first_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::handle
 68 <turbodot::program::Program<storvald_perf::AppState>>::page_that_takes
 66 <gogo_ui::input::Input>::push_event
 66 core::slice::memchr::memchr_aligned
@@ -140,8 +141,6 @@
 55 gogo_ui::input::scroll_ancestor
 51 <turbodot::pages::PageStack>::add
 49 <turbodot::pages::PageUi>::covers
-48 <turbodot::pages::PageUi>::handler_name_id_with::<<turbodot::page::HandlerTable<storvald_perf::ui::first_page::Handler>>::handler_of::{closure#0}>
-41 <turbodot::page::Plain<storvald_perf::pages::FirstPage, storvald_perf::ui::first_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::handle
 40 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::ops::range::Range<u32>, <gogo_ui::page::NodeId>::new>, gogo_ui::runtime::new_pool::{closure#0}>>>::from_iter
 38 <gogo_ui::runtime::Resolved>::hidden_by_id
 37 <turbodot::page::Nav<storvald_perf::AppState>>::go::<storvald_perf::pages::ListPage, turbodot::page::AsPage>

@@ -1,4 +1,4 @@
-# `open_controls_page` at commit 95a0b6313e9210ada6132b4aa8e227d4ae1681f9: instructions by function, 127305 in all.
+# `open_controls_page` at commit 35aadf7022060becab11ebf5585adc02cfa15054: instructions by function, 127279 in all.
 # A function's own code only: what it calls is counted at the called function.
 27238 __memcpy_avx_unaligned_erms
 11818 <gogo_ui::tree::PlacedTree>::build
@@ -24,7 +24,7 @@
 1275 <gogo_ui::page::Page>::from_static
 1263 <gogo_ui::runtime::Runtime>::set_screen
 868 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
-749 __memcmp_avx2_movbe
+744 __memcmp_avx2_movbe
 612 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
 599 <gogo_ui::anim::Player>::new
 590 gogo_ui::draw::hit_laid_at
@@ -72,6 +72,7 @@
 72 _int_free_maybe_trim
 68 <turbodot::program::Program<storvald_perf::AppState>>::page_that_takes
 68 __rustc::__rust_dealloc
+67 <turbodot::page::Plain<storvald_perf::pages::FirstPage, storvald_perf::ui::first_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::handle
 66 core::slice::memchr::memchr_aligned
 63 <gogo_ui::runtime::Runtime>::disabled::<gogo_ui::page::NodeId>
 62 __libc_calloc2
@@ -86,10 +87,8 @@
 51 _int_free_chunk
 49 <turbodot::pages::PageUi>::covers
 48 <alloc::vec::Vec<bool> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<bool, core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>>::from_iter
-48 <turbodot::pages::PageUi>::handler_name_id_with::<<turbodot::page::HandlerTable<storvald_perf::ui::first_page::Handler>>::handler_of::{closure#0}>
 48 __cxa_thread_atexit_impl
 48 __rustc::__rust_alloc_zeroed
-40 <turbodot::page::Plain<storvald_perf::pages::FirstPage, storvald_perf::ui::first_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::handle
 38 <gogo_ui::runtime::Resolved>::hidden_by_id
 38 pthread_mutex_lock@@GLIBC_2.2.5
 37 <turbodot::page::Nav<storvald_perf::AppState>>::go::<storvald_perf::pages::ControlsPage, turbodot::page::AsPage>
