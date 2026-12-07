@@ -12,11 +12,11 @@ use gogo_ui::reload::{BuildTables, Reloader, Sources};
 use gogo_ui::{Buttons, CapturedMouse, Draw, Event, EventList, Hook, ImageKey, Key, Locale, MOUSE_ID, Mods, NO_NODE, NodeId, NodeName, Orientation, Phase, PropKey, PxPoint, Rect, ScreenClass, Touch, Value};
 
 use crate::app::{App, AppHost, AppPlatform};
-use crate::device_facts::{DeviceFacts, DeviceRef, NO_DEVICE};
+use crate::device_facts::{DeviceFacts, DeviceRef, NO_DEVICE, ProgramFacts};
 use crate::language::{Language, Languages};
 #[cfg(feature = "gpu")]
 use crate::page::PageGpu;
-use crate::page::{Back, Fonts, Host, IntoPage, KeptOffScreen, Nav, OffScreenPage, OtherLivePages, PageKind, PageObject, ProgramFacts, Request, SignalsToHear};
+use crate::page::{Back, Fonts, Host, IntoPage, KeptOffScreen, Nav, OffScreenPage, OtherLivePages, PageKind, PageObject, Request, SignalsToHear};
 use crate::pages::{PageUi, PageId, PagePlatform, PagePose, PageStack, UiAssets, is_same_locale};
 use crate::platform::{PickedImage, Platform, PlatformAsk, PlatformAsks, SaveFailure, SavedImage, SharedImage};
 use crate::restore::{Restorable, Restorer, SavedFile, SavedPage, SavedPages, WaitingAsk};
@@ -154,10 +154,6 @@ struct CapturedBy {
 /// their way in or out. Positions and sizes in epx.
 pub struct Program<A = ()> {
     app: A,
-    /// Device whose facts pages read (`host.device`): the loop's, or one
-    /// a test handed over. `None`: fixed ones
-    /// (`FixedDeviceFacts::DEFAULT`).
-    device: Option<Arc<dyn DeviceFacts>>,
     /// Which language pages show, app's function that gives a
     /// language's texts, and the scripts that have a font.
     languages: Languages,
@@ -275,8 +271,9 @@ pub struct Program<A = ()> {
     /// Pages' asks of the device, and the page that waits for a photo
     /// (`Host::platform`).
     platform_asks: PlatformAsks,
-    /// Program's screen and clock, as every call into a page and into
-    /// state reads them (`Host::screen`, `Host::now_secs`).
+    /// Device, screen and clock, as every call into a page and into
+    /// state reads them (`host.device`, `Host::screen`,
+    /// `Host::now_secs`).
     facts: ProgramFacts,
     /// True once host set the clock (`set_now_secs`): `frame` then
     /// leaves it alone.
@@ -347,7 +344,7 @@ impl<A: App> Program<A> {
         let fonts: Vec<(&str, Vec<u8>)> = built.fonts.iter().map(|(key, bytes)| (*key, bytes.to_vec())).collect();
         let assets: UiAssets = UiAssets::new(TextEngine::new(&fonts), crate::pictures::image_table(built.tables, built.release_unused));
         let platform: PagePlatform = PagePlatform::new([0.0; 4], Orientation::from_view(1.0, 1.0), ScreenClass::from_view(1.0, 1.0), None);
-        let mut program: Program<A> = Program { app, device: None, languages: Languages::default(), assets, platform, stack: PageStack::new(), objects: Vec::new(), back_stack: Vec::new(), cached: Vec::new(), is_kind_checked: Vec::new(), has_played_entrances: Vec::new(), on_their_way: Vec::new(), nav: Nav::new(), reload, is_screen_from_host: false, epx: 1.0, mouse_buttons: Buttons::NONE, mouse_at: (0.0, 0.0), captured: None, is_window_focused: true, hover_events: Vec::new(), size: (0.0, 0.0),
+        let mut program: Program<A> = Program { app, languages: Languages::default(), assets, platform, stack: PageStack::new(), objects: Vec::new(), back_stack: Vec::new(), cached: Vec::new(), is_kind_checked: Vec::new(), has_played_entrances: Vec::new(), on_their_way: Vec::new(), nav: Nav::new(), reload, is_screen_from_host: false, epx: 1.0, mouse_buttons: Buttons::NONE, mouse_at: (0.0, 0.0), captured: None, is_window_focused: true, hover_events: Vec::new(), size: (0.0, 0.0),
             pictures_to_release: Vec::new(),
             code_pictures_to_release: Vec::new(),
             arrived: None,
@@ -389,7 +386,7 @@ impl<A: App> Program<A> {
 
     /// Device whose facts pages read: `host.device`.
     pub fn device(&self) -> &dyn DeviceFacts {
-        self.device.as_deref().unwrap_or(&NO_DEVICE)
+        self.facts.device.as_deref().unwrap_or(&NO_DEVICE)
     }
 
     /// Pages read `device` from here on (`host.device`).
@@ -402,7 +399,7 @@ impl<A: App> Program<A> {
     /// Pages that follow the device's language show the new device's
     /// from next frame.
     pub fn set_device(&mut self, device: Arc<dyn DeviceFacts>) {
-        self.device = Some(device);
+        self.facts.device = Some(device);
         self.languages.is_stale = true;
     }
 
@@ -867,7 +864,7 @@ impl<A: App> Program<A> {
             self.set_size(width, height);
         }
         let is_app_asking_for_frames: bool = self.app_frame(dt);
-        self.frame_after_app(width, height, dt) | is_app_asking_for_frames
+        self.frame_after_size(dt) | is_app_asking_for_frames
     }
 
     /// Takes `width` x `height` epx as frame's size. With no screen of
@@ -913,11 +910,20 @@ impl<A: App> Program<A> {
 
     /// Pages' part of a frame: all of `frame` but state's call.
     pub(crate) fn frame_after_app(&mut self, width: f32, height: f32, dt: f32) -> bool {
-        if self.languages.is_stale {
-            self.follow_language();
-        }
         if (width, height) != self.size {
             self.set_size(width, height);
+        }
+        self.frame_after_size(dt)
+    }
+
+    /// Pages' part of a frame whose size program has (`set_size`).
+    ///
+    /// Needed apart from `frame_after_app` so `frame`, which takes the
+    /// size before state's call, compares it once.
+    #[inline]
+    fn frame_after_size(&mut self, dt: f32) -> bool {
+        if self.languages.is_stale {
+            self.follow_language();
         }
         for (id, page_ui) in self.stack.iter_mut() {
             match page_ui.refresh(&mut self.reload) {
@@ -949,7 +955,7 @@ impl<A: App> Program<A> {
         self.place_code_pictures();
         #[cfg(feature = "ads")]
         self.tell_ad_boxes_whether_loaded();
-        let size_px: (u32, u32) = (((width * self.epx).round() as u32).max(1), ((height * self.epx).round() as u32).max(1));
+        let size_px: (u32, u32) = (((self.size.0 * self.epx).round() as u32).max(1), ((self.size.1 * self.epx).round() as u32).max(1));
         let mut is_moving: bool = self.frame_pages(dt, size_px);
         // Repeats of Buttons held down that fell due in this frame: their
         // code runs now, and what it writes is laid out in this frame.
@@ -2369,7 +2375,7 @@ impl<A: App> Program<A> {
                 // No other page to call into: the pages are lent to
                 // `page_gpu`, which draws them.
                 let no_others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut [], before: &mut [], after: &mut [], split_at: id.index(), own: id, parent_of: &self.parent_of, back_stack: &self.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: None, backdrop_hearer: None };
-                let mut host: Host<'_, A> = Host { app: &mut self.app, ui: page_ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, device: DeviceRef { device: &self.device }, language: Language { pick: &mut self.languages.pick }, others: no_others, facts: &self.facts };
+                let mut host: Host<'_, A> = Host { app: &mut self.app, ui: page_ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, device: DeviceRef { facts: &self.facts }, language: Language { pick: &mut self.languages.pick }, others: no_others };
                 let mut page_gpu: PageGpu<'_> = PageGpu { device: &gpu.device, queue: &gpu.queue, renderer: &mut *renderer, assets: &self.assets, others, kept: &self.kept_off_screen };
                 object.before_draw(&mut host, &mut page_gpu);
             }
@@ -2562,10 +2568,9 @@ impl<A: App> Program<A> {
             nav: &mut self.nav,
             fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts },
             platform: AppPlatform { asks: &mut self.platform_asks },
-            device: DeviceRef { device: &self.device },
+            device: DeviceRef { facts: &self.facts },
             language: Language { pick: &mut self.languages.pick },
             others,
-            facts: &self.facts,
         };
         f(&mut host)
     }
@@ -2593,7 +2598,7 @@ impl<A: App> Program<A> {
         self.nav.caller = Some(id);
         let (ui, before, after) = self.stack.one_and_other_slots(id);
         let others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut self.objects, before, after, split_at: id.index(), own: id, parent_of: &self.parent_of, back_stack: &self.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: self.backdrop, backdrop_hearer: self.backdrop_hearer };
-        let mut host: Host<'_, A> = Host { app: &mut self.app, ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, device: DeviceRef { device: &self.device }, language: Language { pick: &mut self.languages.pick }, others, facts: &self.facts };
+        let mut host: Host<'_, A> = Host { app: &mut self.app, ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, device: DeviceRef { facts: &self.facts }, language: Language { pick: &mut self.languages.pick }, others };
         let result: R = f(object.as_mut(), &mut host);
         self.nav.caller = None;
         self.objects[id.index()] = Some(object);

@@ -8,6 +8,8 @@
 
 use std::sync::Arc;
 
+use crate::screen::{EdgesEpx, Screen, SizeEpx};
+
 /// A day of the calendar (`DeviceFacts::local_date`): `month` 1 to 12,
 /// `day` 1 to 31.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,18 +121,50 @@ pub(crate) static NO_DEVICE: FixedDeviceFacts = FixedDeviceFacts::DEFAULT;
 /// `&dyn DeviceFacts` does: `host.device.local_date()`.
 ///
 /// Needed so a call into a page costs one pointer for the device: which
-/// device answers is looked up at a read, and most calls read none.
+/// device answers is looked up at a read, and most calls read none. Same
+/// pointer leads to program's screen and clock (`Host::screen`,
+/// `Host::now_secs`), so those cost a call into a page nothing.
 #[derive(Clone, Copy)]
 pub struct DeviceRef<'a> {
-    /// Program's device. `None`: fixed facts (`NO_DEVICE`).
-    pub(crate) device: &'a Option<Arc<dyn DeviceFacts>>,
+    pub(crate) facts: &'a ProgramFacts,
+}
+
+/// What a call into a page or into program's state reads of the program
+/// itself: its device (`host.device`), its screen and its clock
+/// (`Host::screen`, `Host::now_secs`, same on `AppHost`).
+///
+/// Needed as one struct program keeps: a host holds one pointer to it,
+/// so a call into a page costs the same however much a host can read.
+pub(crate) struct ProgramFacts {
+    /// Program's device: the loop's, or one a test handed over
+    /// (`Program::set_device`). `None`: fixed facts (`NO_DEVICE`).
+    pub(crate) device: Option<Arc<dyn DeviceFacts>>,
+    /// Screen pages are laid out against (`Program::set_screen`), or
+    /// one made of the frame's size (`Screen::of_view`).
+    pub(crate) screen: Screen,
+    /// Safe edges pages are laid out against: `screen.safe_epx`, bottom
+    /// raised over system bars and a risen keyboard.
+    pub(crate) safe: EdgesEpx,
+    /// Program's clock, in seconds (`Program::now_secs`).
+    pub(crate) now_secs: f64,
+    /// Clock at program's last input (`Program::last_input_secs`).
+    pub(crate) last_input_secs: f64,
+}
+
+impl ProgramFacts {
+    /// Facts of a program before its first frame: no device of its own,
+    /// an empty screen at one device pixel per epx, clock at 0.
+    pub(crate) fn new() -> ProgramFacts {
+        let no_edges: EdgesEpx = EdgesEpx::default();
+        ProgramFacts { device: None, screen: Screen::of_view(SizeEpx { w: 0.0, h: 0.0 }, 1.0, no_edges), safe: no_edges, now_secs: 0.0, last_input_secs: 0.0 }
+    }
 }
 
 impl std::ops::Deref for DeviceRef<'_> {
     type Target = dyn DeviceFacts;
 
     fn deref(&self) -> &(dyn DeviceFacts + 'static) {
-        self.device.as_deref().unwrap_or(&NO_DEVICE)
+        self.facts.device.as_deref().unwrap_or(&NO_DEVICE)
     }
 }
 

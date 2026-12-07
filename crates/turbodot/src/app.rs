@@ -9,7 +9,7 @@ use std::any::TypeId;
 
 use crate::device_facts::DeviceRef;
 use crate::language::Language;
-use crate::page::{Fonts, Host, Nav, OtherLivePages, ProgramFacts, call_live_page};
+use crate::page::{Fonts, Host, Nav, OtherLivePages, call_live_page};
 use crate::pages::PageId;
 use crate::platform::{PlatformAsk, PlatformAsks, SharedImage};
 use crate::screen::{EdgesEpx, Screen};
@@ -149,9 +149,6 @@ pub struct AppHost<'a, A = ()> {
     pub language: Language<'a>,
     /// Every live page, for a call into one (`with_page`).
     pub(crate) others: OtherLivePages<'a, A>,
-    /// Program's screen and clock (`screen`, `safe`, `now_secs`,
-    /// `last_input_secs`).
-    pub(crate) facts: &'a ProgramFacts,
 }
 
 impl<A: 'static> AppHost<'_, A> {
@@ -161,12 +158,12 @@ impl<A: 'static> AppHost<'_, A> {
     /// paint app's brush pixel): it works them out in `gpu_ready` and
     /// in `screen_changed`, both called with screen already set.
     pub fn screen(&self) -> &Screen {
-        &self.facts.screen
+        &self.device.facts.screen
     }
 
     /// Safe edges every page is laid out against, as `Host::safe`.
     pub fn safe(&self) -> EdgesEpx {
-        self.facts.safe
+        self.device.facts.safe
     }
 
     /// Program's clock, in seconds: time since loop started, in a
@@ -176,7 +173,7 @@ impl<A: 'static> AppHost<'_, A> {
     /// Needed for a timer state keeps: a test that steps frames moves
     /// the same clock.
     pub fn now_secs(&self) -> f64 {
-        self.facts.now_secs
+        self.device.facts.now_secs
     }
 
     /// Clock (`now_secs`) at program's last input: a touch sample, a
@@ -185,7 +182,7 @@ impl<A: 'static> AppHost<'_, A> {
     /// Needed by work that waits for user to rest: an undo history
     /// compressed only a second after last touch.
     pub fn last_input_secs(&self) -> f64 {
-        self.facts.last_input_secs
+        self.device.facts.last_input_secs
     }
 
     /// Calls `call` now with the live page whose struct is a `P`, as
@@ -208,7 +205,7 @@ impl<A: 'static> AppHost<'_, A> {
     }
 
     fn call_page<P: 'static>(&mut self, id: PageId, call: impl FnOnce(&mut P, &mut Host<'_, A>)) -> bool {
-        call_live_page(&mut *self.app, &mut *self.nav, &mut self.fonts, &mut *self.platform.asks, self.device, &mut self.language, &mut self.others, self.facts, id, None, call)
+        call_live_page(&mut *self.app, &mut *self.nav, &mut self.fonts, &mut *self.platform.asks, self.device, &mut self.language, &mut self.others, id, None, call)
     }
 }
 
