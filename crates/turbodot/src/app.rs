@@ -47,23 +47,20 @@ pub trait App: Sized + 'static {
     /// Needed for what runs whichever page shows: a model that takes
     /// answers of another thread, a timer.
     ///
-    /// Returns true while state needs more frames with nobody touching
-    /// the screen. A program whose state and pages all return false,
-    /// with nothing moving, draws no frame until next touch
-    /// (`needs_frames` is asked once more at frame's end).
-    fn frame(host: &mut AppHost<'_, Self>, dt_sec: f32) -> bool {
+    /// State that needs the next frame too says so in `needs_frames`.
+    fn frame(host: &mut AppHost<'_, Self>, dt_sec: f32) {
         let _ = (host, dt_sec);
-        false
     }
 
     /// Asked at a frame's end, after every page's `frame`, once nothing
     /// else keeps frames coming: does state need more frames with nobody
-    /// touching the screen?
+    /// touching the screen? A program whose state and pages all answer
+    /// false, with nothing moving, draws no frame until next touch.
     ///
-    /// Needed beside `frame`'s answer because pages run after state's
+    /// Needed apart from `frame` because pages run after state's
     /// `frame`: work a page starts for state in its own `frame` or
-    /// `handle` (a timer, a job on another thread) is not in that
-    /// answer, and its result would show only at next touch.
+    /// `handle` (a timer, a job on another thread) would be missed by an
+    /// answer given there, and its result would show only at next touch.
     ///
     /// WARNING: may be called every frame. Reads state, does no work.
     ///
@@ -169,13 +166,16 @@ pub struct AppHost<'a, A = ()> {
     pub(crate) others: OtherLivePages<'a, A>,
 }
 
-impl<A: 'static> AppHost<'_, A> {
+impl<'a, A: 'static> AppHost<'a, A> {
     /// Screen every page is laid out against, as `Host::screen`.
     ///
     /// Needed by state that keeps its own numbers of the screen (a
     /// paint app's brush pixel): it works them out in `gpu_ready` and
     /// in `screen_changed`, both called with screen already set.
-    pub fn screen(&self) -> &Screen {
+    ///
+    /// Returned screen borrows program, not this host: state keeps it
+    /// while it writes itself (`host.app`).
+    pub fn screen(&self) -> &'a Screen {
         &self.device.facts.screen
     }
 

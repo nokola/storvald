@@ -73,7 +73,7 @@ also gets one `Handler` enum per page, with a variant for every handler
 name in the file, so code that names a handler the file no longer has
 stops compiling:
 
-```rust partial
+```rust
 // Generated for menu.gogo, which holds `Button startButton` and
 // `on:activate=QuitPressed`:
 //     pub enum Handler { QuitPressed, StartButton }
@@ -88,9 +88,6 @@ for ev in events {
     }
 }
 ```
-
-(The tests do not compile this last example: it needs the code a build
-generates.)
 
 A widget with buttons inside tells the page through its signals. Here
 `Prompt ask` puts two buttons on the page, and each raises a signal of
@@ -111,12 +108,10 @@ Prompt ask on:kept=KeepChanges, on:dropped=DropChanges
 The line that places the Prompt names the page's handlers, and the build
 writes `Handler::KeepChanges` and `Handler::DropChanges`:
 
-```rust partial
+```rust
 (Handler::KeepChanges, EventKind::Activate) => keep_changes(),
 (Handler::DropChanges, EventKind::Activate) => drop_changes(),
 ```
-
-(Not compiled by the tests either, for the same reason.)
 
 ---
 
@@ -522,7 +517,7 @@ A typo like `$swatchDefalt` is a build error with a suggestion.
 Code that draws with a theme color (a GPU outline, a chart) reads it by
 name, following the dark/light variant:
 
-```rust partial
+```rust
 let accent = rt.theme_color(&page, Theme::Accent); // the page's generated `enum Theme`
 ```
 
@@ -1820,15 +1815,16 @@ impl turbodot::App for AppState {
     }
 
     // Once a frame, before every page's `frame`.
-    fn frame(host: &mut AppHost<'_, AppState>, _dt_sec: f32) -> bool {
-        let is_saving: bool = host.app.step_autosave(host.now_secs());
-        is_saving // true: frames keep coming with nobody touching the screen
+    fn frame(host: &mut AppHost<'_, AppState>, _dt_sec: f32) {
+        let now_secs: f64 = host.now_secs();
+        host.app.step_autosave(now_secs);
     }
 
-    // At a frame's end, after every page's `frame`: work a page started
-    // for the state in that frame keeps frames coming too.
+    // At a frame's end, after every page's `frame`. True: frames keep
+    // coming with nobody touching the screen. Work a page started for
+    // the state in that frame is in the answer too.
     fn needs_frames(host: &AppHost<'_, AppState>) -> bool {
-        host.app.is_exporting
+        host.app.is_save_owed() || host.app.is_exporting
     }
 }
 ```
@@ -1847,12 +1843,13 @@ The calls, each with a default that does nothing:
 
 - `gpu_ready(host, gpu)`: the GPU is there, once, before the first
   frame. *For:* state that lives on the GPU (a painting's texture).
-- `frame(host, dt_sec) -> bool`: once a frame, before the pages.
+- `frame(host, dt_sec)`: once a frame, before the pages.
   *For:* a model that takes another thread's answers, a timer.
 - `needs_frames(host) -> bool`: asked at a frame's end, after the
-  pages, when nothing else keeps frames coming. *For:* work a page
-  started for the state in that frame, which the answer of `frame`
-  could not hold yet. It reads the state and does no work.
+  pages, when nothing else keeps frames coming. True keeps frames
+  coming with nobody touching the screen. *For:* work that goes on
+  over many frames, whoever started it: the state in its `frame`, or a
+  page later in that same frame. It reads the state and does no work.
 - `screen_changed(host)`: the window's size, a turn of the phone, the
   safe edges. *For:* what the state sized by the screen.
 - `paused(host)` and `resumed(host)`: the program goes to the
@@ -1894,8 +1891,7 @@ no code in your program. It keeps drawing while:
 
 - a finger or a mouse button is down, and for a moment after any input;
 - a page moves, or a lazy picture is still being decoded;
-- the state's `frame` or a page's `frame` returned true, or the
-  state's `needs_frames` does;
+- the state's `needs_frames`, a page's or a widget's returns true;
 - a second after the screen changed, and three after the program was
   sent away or came back.
 
@@ -1904,14 +1900,44 @@ milliseconds until it returns false, and waits for the user: a PC's
 loop for the system's next event, a phone's for a touch. An input
 stops the idle work until the loop waits again.
 
+A page that changes with time, and not with a touch, does its step in
+`frame` and says in `needs_frames` whether it needs the next frame too.
+A toast that hides its line after two seconds:
+
+```rust
+// Once a frame while the page is drawn: counts the line's time
+// down, hides it at 0.
+fn frame(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
+    if self.seconds_left <= 0.0 {
+        return;
+    }
+    self.seconds_left -= dt_sec;
+    if self.seconds_left <= 0.0 {
+        host.ui.set_visible(NAMES.plate, false);
+    }
+}
+
+// At a frame's end. True: frames keep coming with nobody
+// touching the screen, here while a line shows.
+fn needs_frames(&self, _app: &AppState) -> bool {
+    self.seconds_left > 0.0
+}
+```
+
+`needs_frames` is asked after every page's `frame` has run, so work
+another page started for this one in that same frame is in the answer.
+It reads the page and the state (`app`) and does no work. A widget
+with code has the same pair: `frame(page, rt, dt_sec)` and
+`needs_frames() -> bool`.
+
 What you learned:
 
 - Work of the whole program goes to the state's `App`, not to a page.
 - The state reaches the pages through its `host`, as a page does.
 - Each page hears a pause, a resume, a screen change and low memory
   itself, and does its own part.
-- The loop stops drawing by itself; `frame` returning true is how the
-  state or a page says "not yet".
+- The loop stops drawing by itself; `needs_frames` returning true is
+  how the state, a page or a widget says "not yet".
 
 ---
 
@@ -1998,7 +2024,7 @@ The screen and the clock come from the host too, each as one call:
   reads its size here.
 - `host.safe()` is the safe edges in epx, the same numbers
   `padding=safe` uses: a cutout's insets, with the bottom raised over
-  the system bars and a risen keyboard. `host.screen().safe_epx` is the
+  the system bars and a risen keyboard. `host.screen().notch_epx` is the
   cutout alone.
 - `host.now_secs()` is the program's clock, and `host.last_input_secs()`
   the clock at the user's last touch, key or wheel turn.

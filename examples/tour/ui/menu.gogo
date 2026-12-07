@@ -1,0 +1,9 @@
+// A menu shown by a host of the tour's own, with no TurboDot
+// (`built_names` in `src/lib.rs`): the build writes its `Handler`.
+View menuPage {
+    Column menu halign=center, valign=center, spacing=12 {
+        // No `on:activate=`: the handler is the button's own name.
+        Button startButton text="Start"/start, min_width=160, min_height=44
+        Button quitButton text="Quit"/quit, min_width=160, min_height=44, on:activate=QuitPressed
+    }
+}

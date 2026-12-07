@@ -1,0 +1,8 @@
+// A page with one CustomStepperWithInt32: it hears each step with the
+// number.
+uses "look.gogo"
+uses "custom_stepper_with_int32.gogo"
+
+View counterRoot background=$back {
+    CustomStepperWithInt32 count on:changed=CountChanged
+}

@@ -9,7 +9,9 @@
 //!
 //! The program keeps notes. One module a recipe, each with the page it
 //! needs (`ui/<name>.gogo`); `program` puts them together. Examples of
-//! gogo with no TurboDot are cut from `docs/examples/host_tour.rs`.
+//! gogo with no TurboDot are cut from `docs/examples/host_tour.rs`, but
+//! for the ones that use names a build writes: those are in
+//! `built_names` here, with a small host of their own.
 
 turbodot::built_pages!();
 
@@ -51,18 +53,16 @@ impl AppState {
 
     /// Saves a drawing that changed, `AUTOSAVE_EVERY_SECS` after the
     /// save before at the earliest.
-    ///
-    /// Returns true while a save is owed.
-    fn step_autosave(&mut self, now_secs: f64) -> bool {
-        if self.lines_saved == self.drawing_lines {
-            return false;
+    fn step_autosave(&mut self, now_secs: f64) {
+        if self.is_save_owed() && now_secs - self.saved_at_secs >= AUTOSAVE_EVERY_SECS {
+            self.saved_at_secs = now_secs;
+            self.save_drawing();
         }
-        if now_secs - self.saved_at_secs < AUTOSAVE_EVERY_SECS {
-            return true;
-        }
-        self.saved_at_secs = now_secs;
-        self.save_drawing();
-        false
+    }
+
+    /// True while the drawing has lines no save has.
+    fn is_save_owed(&self) -> bool {
+        self.lines_saved != self.drawing_lines
     }
 }
 
@@ -76,15 +76,16 @@ impl turbodot::App for AppState {
     }
 
     // Once a frame, before every page's `frame`.
-    fn frame(host: &mut AppHost<'_, AppState>, _dt_sec: f32) -> bool {
-        let is_saving: bool = host.app.step_autosave(host.now_secs());
-        is_saving // true: frames keep coming with nobody touching the screen
+    fn frame(host: &mut AppHost<'_, AppState>, _dt_sec: f32) {
+        let now_secs: f64 = host.now_secs();
+        host.app.step_autosave(now_secs);
     }
 
-    // At a frame's end, after every page's `frame`: work a page started
-    // for the state in that frame keeps frames coming too.
+    // At a frame's end, after every page's `frame`. True: frames keep
+    // coming with nobody touching the screen. Work a page started for
+    // the state in that frame is in the answer too.
     fn needs_frames(host: &AppHost<'_, AppState>) -> bool {
-        host.app.is_exporting
+        host.app.is_save_owed() || host.app.is_exporting
     }
 }
 
@@ -214,22 +215,49 @@ pub mod toast {
     use crate::AppState;
     use crate::ui::toast_page::{Handler, NAMES, PAGE};
 
+    /// How long a line shows.
+    pub const TOAST_SEC: f32 = 2.0;
+
     #[derive(Default)]
-    pub struct ToastPage;
+    pub struct ToastPage {
+        /// Time left for the line that shows. 0: none shows.
+        seconds_left: f32,
+    }
 
     impl ToastPage {
-        /// Shows `text`. Any page: `host.with_page::<ToastPage>(..)`.
+        /// Shows `text` for `TOAST_SEC`. Any page:
+        /// `host.with_page::<ToastPage>(..)`.
         pub fn say(&mut self, host: &mut Host<AppState>, text: &str) {
             host.ui.set_text(NAMES.message, text);
             host.ui.set_visible(NAMES.plate, true);
+            self.seconds_left = TOAST_SEC;
         }
     }
 
+    /// Recipe "When does the program stop drawing frames?".
     impl Page<AppState> for ToastPage {
         const PAGE: &'static BuiltPage = &PAGE;
         type Handler = Handler;
 
         fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<Handler>) {}
+
+        // Once a frame while the page is drawn: counts the line's time
+        // down, hides it at 0.
+        fn frame(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
+            if self.seconds_left <= 0.0 {
+                return;
+            }
+            self.seconds_left -= dt_sec;
+            if self.seconds_left <= 0.0 {
+                host.ui.set_visible(NAMES.plate, false);
+            }
+        }
+
+        // At a frame's end. True: frames keep coming with nobody
+        // touching the screen, here while a line shows.
+        fn needs_frames(&self, _app: &AppState) -> bool {
+            self.seconds_left > 0.0
+        }
     }
 }
 
@@ -739,17 +767,277 @@ pub mod drawer {
     }
 }
 
+/// The reference's "Widgets with code": the code of widget
+/// `CustomStepperWithInt32` (`ui/custom_stepper_with_int32.gogo`), and a
+/// page that places one (`ui/counter_page.gogo`).
+pub mod custom_stepper_with_int32 {
+    use std::fmt::Write as _;
+
+    use turbodot::gogo::{Page as GogoPage, Runtime};
+    use turbodot::prelude::*;
+
+    use crate::AppState;
+    use crate::ui::counter_page::{Handler, PAGE, Widgets};
+
+    /// One placed CustomStepperWithInt32: its number, and the text the
+    /// number shows as.
+    pub struct CustomStepperWithInt32 {
+        names: CustomStepperWithInt32Names,
+        value: i32,
+        /// The number as text, reused so a step allocates nothing.
+        text: String,
+    }
+
+    impl CustomStepperWithInt32 {
+        /// Writes the number into the widget's label.
+        fn show(&mut self, page: &mut GogoPage, rt: &mut Runtime) {
+            self.text.clear();
+            let _ = write!(self.text, "{}", self.value);
+            rt.set_text(page, self.names.value, &self.text);
+        }
+    }
+
+    use crate::ui::{
+        CustomStepperWithInt32Handler, CustomStepperWithInt32Names,
+        CustomStepperWithInt32Signal,
+    };
+
+    impl Widget for CustomStepperWithInt32 {
+        fn new(names: &CustomStepperWithInt32Names) -> CustomStepperWithInt32 {
+            CustomStepperWithInt32 { names: *names, value: 0, text: String::with_capacity(12) }
+        }
+
+        fn handle(&mut self, cx: &mut WidgetCx<'_, CustomStepperWithInt32Signal>, event: WidgetEvent<CustomStepperWithInt32Handler>) {
+            let step: i32 = match event.handler {
+                CustomStepperWithInt32Handler::StepDown => -1,
+                CustomStepperWithInt32Handler::StepUp => 1,
+            };
+            self.value += step;
+            self.show(cx.page, cx.rt);
+            cx.emit(CustomStepperWithInt32Signal::Changed(self.value));
+        }
+    }
+
+    pub struct CounterPage {
+        /// The page's widgets with code, made by the build.
+        widgets: Widgets,
+        /// Each number the page heard from its stepper, in order.
+        pub counts_heard: Vec<i32>,
+    }
+
+    impl Default for CounterPage {
+        fn default() -> CounterPage {
+            CounterPage { widgets: Widgets::new(), counts_heard: Vec::new() }
+        }
+    }
+
+    impl Page<AppState> for CounterPage {
+        const PAGE: &'static BuiltPage = &PAGE;
+        type Handler = Handler;
+
+        fn widgets(&mut self) -> Option<&mut dyn WidgetSet<Handler>> {
+            Some(&mut self.widgets)
+        }
+
+        fn handle(&mut self, _host: &mut Host<AppState>, event: PageEvent<Handler>) {
+            match event.handler {
+                Handler::CountChanged(count) => self.counts_heard.push(count),
+            }
+        }
+    }
+}
+
+/// Examples that use names a build writes, for gogo with a host of one's
+/// own: the build's `Handler` in a loop over events (`ui/menu.gogo`,
+/// `ui/changes_page.gogo`), a theme color by name (`ui/chart_page.gogo`),
+/// and one widget instance's arrangement and anim
+/// (`ui/switches_page.gogo`, `ui/lamps_page.gogo`).
+///
+/// Needed here because this crate is the docs' one program with a build
+/// step: `docs/examples/host_tour.rs` compiles its pages while it runs,
+/// and gets no generated names. No TurboDot in this module: `Hosted`
+/// shows a page of the build the way that file's host does.
+pub mod built_names {
+    use turbodot::gogo::page::Action;
+    use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA, Draw, Event, EventKind, EventList, Finish, FixedAdvance, Input, KeptFrame, NO_NODE, NO_STR, NodeId, Orientation, Page, Phase, Rect, Runtime, ScreenClass, StaticPage, Touch};
+
+    use crate::ui;
+
+    /// Screen `Hosted` lays its page out for, in epx.
+    const SCREEN_EPX: (f32, f32) = (360.0, 640.0);
+
+    /// One page of the build on screen: the page, its state, and the
+    /// last frame.
+    pub struct Hosted {
+        pub page: Page,
+        /// Everything that changes while the page lives.
+        pub rt: Runtime,
+        /// Turns raw touches into events.
+        input: Input,
+        /// Where every node sat in the last frame, and how it looked.
+        pub kept: KeptFrame,
+        draws: Vec<Draw>,
+    }
+
+    impl Hosted {
+        /// `built`: a page the build wrote, `ui::<file>::PAGE`.
+        pub fn new(built: &StaticPage) -> Hosted {
+            let page: Page = Page::from_static(built);
+            let rt: Runtime = Runtime::new(&page);
+            let mut hosted: Hosted = Hosted { page, rt, input: Input::new(), kept: KeptFrame::default(), draws: Vec::new() };
+            hosted.rt.set_screen(&hosted.page, Orientation::from_view(SCREEN_EPX.0, SCREEN_EPX.1), ScreenClass::from_view(SCREEN_EPX.0, SCREEN_EPX.1));
+            hosted.frame(0.0);
+            hosted
+        }
+
+        /// One frame, `dt` seconds after the last.
+        pub fn frame(&mut self, dt: f32) {
+            self.rt.tick(&mut self.page, dt);
+            if self.kept.is_laid_out() {
+                self.input.tick(&self.page, &mut self.rt, self.kept.frame(), dt);
+            }
+            // `FixedAdvance` measures text as if every letter had one
+            // width: no font is needed.
+            self.kept.frame_retained(&mut self.rt, &self.page, Rect::new(0.0, 0.0, SCREEN_EPX.0, SCREEN_EPX.1), &FixedAdvance, &mut self.draws, None);
+        }
+
+        /// A finger down and up at the middle of `node`, at `t` seconds.
+        ///
+        /// Returns the events of both touches.
+        pub fn tap(&mut self, node: NodeId, t: f64) -> EventList {
+            let r: Rect = self.kept.rects()[node.index()];
+            let (x, y): (f32, f32) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+            let mut events: EventList = self.input.touch(&self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, Touch { phase: Phase::Down, x, y, t, id: 1, ..Touch::PLAIN });
+            events.extend(self.input.touch(&self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, Touch { phase: Phase::Up, x, y, t: t + 0.05, id: 1, ..Touch::PLAIN }));
+            events
+        }
+    }
+
+    /// The handler name an event carries: a copy of the function of the
+    /// same name in `docs/examples/host_tour.rs`, which the docs show.
+    fn handler_name<'a>(page: &'a Page, ev: &Event) -> Option<&'a str> {
+        match ev.action {
+            Some(Action::Named(id)) | Some(Action::Emit(id)) => Some(page.str(id)),
+            Some(Action::Go(_)) | Some(Action::ToggleArrangement(_)) | Some(Action::GoInControl(_)) | Some(Action::ToggleInControl(_)) | Some(Action::Play(_)) => None,
+            None => {
+                let mut n: NodeId = ev.node;
+                loop {
+                    let node = &page.nodes[n.index()];
+                    // A widget's root carries the placement's name: the walk
+                    // never reports under it.
+                    if node.widget != NO_STR {
+                        return None;
+                    }
+                    if node.name != NO_STR && !page.str(node.name).contains('/') {
+                        return Some(page.str(node.name));
+                    }
+                    if node.parent == NO_NODE {
+                        return None;
+                    }
+                    n = node.parent;
+                }
+            }
+        }
+    }
+
+    /// Recipe "How do I handle a button press?": the events of the menu
+    /// (`ui/menu.gogo`), matched on the `Handler` the build wrote for it.
+    ///
+    /// Returns how often the events started the game, and how often they
+    /// quit it.
+    pub fn menu_presses(page: &Page, events: EventList) -> (u32, u32) {
+        let (mut starts, mut quits): (u32, u32) = (0, 0);
+        let mut start_game = || starts += 1;
+        let mut quit = || quits += 1;
+        // Generated for menu.gogo, which holds `Button startButton` and
+        // `on:activate=QuitPressed`:
+        //     pub enum Handler { QuitPressed, StartButton }
+        use ui::menu::Handler;
+
+        for ev in events {
+            let Some(handler) = handler_name(&page, &ev).and_then(Handler::from_name) else { continue };
+            match (handler, ev.kind) {
+                (Handler::StartButton, EventKind::Activate) => start_game(),
+                (Handler::QuitPressed, EventKind::Activate) => quit(),
+                _ => {}
+            }
+        }
+        (starts, quits)
+    }
+
+    /// Same recipe, a widget's signals: the events of the page with a
+    /// Prompt (`ui/changes_page.gogo`), matched on the handlers the line
+    /// that places the Prompt names.
+    ///
+    /// Returns how often the events kept the changes, and how often they
+    /// dropped them.
+    pub fn prompt_answers(page: &Page, events: EventList) -> (u32, u32) {
+        use ui::changes_page::Handler;
+
+        let (mut kept, mut dropped): (u32, u32) = (0, 0);
+        let mut keep_changes = || kept += 1;
+        let mut drop_changes = || dropped += 1;
+        for ev in events {
+            let Some(handler) = handler_name(page, &ev).and_then(Handler::from_name) else { continue };
+            match (handler, ev.kind) {
+                (Handler::KeepChanges, EventKind::Activate) => keep_changes(),
+                (Handler::DropChanges, EventKind::Activate) => drop_changes(),
+                _ => {}
+            }
+        }
+        (kept, dropped)
+    }
+
+    /// Recipe "How do I define theme colors and use them?": the color
+    /// the chart's code draws its line in (`ui/chart_page.gogo`), as the
+    /// theme that is on says it.
+    pub fn chart_line_color(page: &Page, rt: &Runtime) -> Color_Straight_Srgb_4xU8_RGBA {
+        use ui::chart_page::Theme;
+
+        let accent = rt.theme_color(&page, Theme::Accent); // the page's generated `enum Theme`
+        accent.expect("chart_page.gogo writes `$accent` as a color")
+    }
+
+    /// The reference's "Arrangements inside a widget": code moves each
+    /// switch of `ui/switches_page.gogo` by its own name.
+    pub fn flip_switches(rt: &mut Runtime) {
+        use ui::OptionSwitchArrangement;
+        use ui::switches_page::NAMES;
+
+        rt.go_in(&NAMES.restore_switch, OptionSwitchArrangement::Second);
+        rt.toggle_in(&NAMES.adjust_switch, OptionSwitchArrangement::First);
+        if rt.arrangement_in(&NAMES.restore_switch) == OptionSwitchArrangement::Base {
+            // `restoreSwitch` is in neither
+        }
+    }
+
+    /// The reference's "Playing", an anim of a widget: code dims the hall
+    /// lamp of `ui/lamps_page.gogo`, and stops the desk lamp's copy of
+    /// the anim when that one plays.
+    pub fn dim_hall_lamp(page: &Page, rt: &mut Runtime) {
+        use ui::LampAnim;
+        use ui::lamps_page::NAMES;
+
+        rt.play_in(&page, &NAMES.hall_lamp, LampAnim::Dim, Finish::Nothing);
+        if rt.is_playing_in(&page, &NAMES.desk_lamp, LampAnim::Dim) {
+            rt.stop_in(&page, &NAMES.desk_lamp, LampAnim::Dim, true);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
 
-    use turbodot::gogo::{Mods, Rect, Touch};
+    use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA, EventList, Mods, PropKey, Rect, Touch};
     use turbodot::prelude::*;
     use turbodot::{FixedDeviceFacts, PlatformAsk, Program, SavedPages};
 
     use super::*;
+    use crate::built_names::{Hosted, chart_line_color, dim_hall_lamp, flip_switches, menu_presses, prompt_answers};
     use crate::card::CardPage;
     use crate::collage::CollagePage;
+    use crate::custom_stepper_with_int32::CounterPage;
     use crate::drawer::DrawerPage;
     use crate::edit::EditPage;
     use crate::fit::FitPage;
@@ -757,6 +1045,7 @@ mod tests {
     use crate::shop::ShopPage;
     use crate::toast::ToastPage;
     use crate::welcome::WelcomePage;
+    use crate::ui::{LampAnim, LampNames, OptionSwitchArrangement, OptionSwitchNames};
     use crate::world::{TURN_RAD_PER_COUNT, WorldPage};
 
     const HOME: ui::home_page::Names = ui::home_page::NAMES;
@@ -768,6 +1057,11 @@ mod tests {
     const FIT: ui::fit_page::Names = ui::fit_page::NAMES;
     const WORLD: ui::world_page::Names = ui::world_page::NAMES;
     const DRAWER: ui::drawer_page::Names = ui::drawer_page::NAMES;
+    const COUNTER: ui::counter_page::Names = ui::counter_page::NAMES;
+    const MENU: ui::menu::Names = ui::menu::NAMES;
+    const CHANGES: ui::changes_page::Names = ui::changes_page::NAMES;
+    const SWITCHES: ui::switches_page::Names = ui::switches_page::NAMES;
+    const LAMPS: ui::lamps_page::Names = ui::lamps_page::NAMES;
 
     /// Size the tests lay pages out for, in epx.
     const SIZE_EPX: (f32, f32) = (480.0, 640.0);
@@ -942,6 +1236,30 @@ mod tests {
         assert_eq!(said, "Notes, a TurboDot example");
     }
 
+    /// The toast keeps frames coming while its line shows, hides the
+    /// line when its time is up, and asks for no frame after.
+    #[test]
+    fn the_toast_keeps_frames_coming_only_while_its_line_shows() {
+        let mut program: Program<AppState> = started();
+        press_start(&mut program);
+        let_the_slides_end(&mut program);
+        for _ in 0..30 {
+            frame(&mut program, 0.016);
+        }
+        assert!(!frame(&mut program, 0.016), "a still page: no frame is asked for");
+        assert!(program.with_page::<ToastPage>(|toast, host| toast.say(host, "Saved")));
+        let shows = |program: &Program<AppState>| -> bool { let plate: Rect = program.layer_ui::<ToastPage>().expect("the toast").rect(TOAST.plate); plate.w > 0.0 && plate.h > 0.0 };
+        assert!(frame(&mut program, 0.5), "the line shows: the toast needs frames");
+        assert!(shows(&program));
+        assert!(frame(&mut program, 1.0));
+        assert!(!frame(&mut program, 0.6) || !shows(&program), "its time is up");
+        assert!(!shows(&program), "the line is hidden");
+        for _ in 0..30 {
+            frame(&mut program, 0.016);
+        }
+        assert!(!frame(&mut program, 0.016), "and the toast asks for no frame");
+    }
+
     #[test]
     fn a_tap_shows_the_title_in_a_font_added_while_the_program_runs() {
         let mut program: Program<AppState> = started();
@@ -1010,6 +1328,91 @@ mod tests {
         }
         assert_eq!(strip_height(&program), 20.0, "closed");
         assert_eq!(program.page::<DrawerPage>().expect("on screen").closes_heard, 1);
+    }
+
+    #[test]
+    fn the_page_hears_each_step_of_its_stepper_with_the_number() {
+        let mut program: Program<AppState> = started();
+        program.go(CounterPage::default());
+        let_the_slides_end(&mut program);
+        program.tap(COUNTER.count.plus, 1.0);
+        program.tap(COUNTER.count.plus, 2.0);
+        program.tap(COUNTER.count.minus, 3.0);
+        assert_eq!(program.page::<CounterPage>().expect("on screen").counts_heard, [1, 2, 1], "`Handler::CountChanged` with the stepper's number");
+        assert_eq!(program.ui().text_of(COUNTER.count.value), Some("1"), "the stepper's code wrote its label");
+    }
+
+    #[test]
+    fn a_host_of_ones_own_matches_events_on_the_handler_the_build_wrote() {
+        let mut host: Hosted = Hosted::new(&ui::menu::PAGE);
+        let events: EventList = host.tap(MENU.start_button, 1.0);
+        assert_eq!(menu_presses(&host.page, events), (1, 0), "no `on:activate=`: the handler is the button's own name");
+        let events: EventList = host.tap(MENU.quit_button, 2.0);
+        assert_eq!(menu_presses(&host.page, events), (0, 1), "`on:activate=QuitPressed`");
+    }
+
+    #[test]
+    fn a_widgets_signal_comes_as_the_handler_its_placement_names() {
+        let mut host: Hosted = Hosted::new(&ui::changes_page::PAGE);
+        let events: EventList = host.tap(CHANGES.ask.keep, 1.0);
+        assert_eq!(prompt_answers(&host.page, events), (1, 0), "`on:kept=KeepChanges`");
+        let events: EventList = host.tap(CHANGES.ask.drop, 2.0);
+        assert_eq!(prompt_answers(&host.page, events), (0, 1), "`on:dropped=DropChanges`");
+    }
+
+    #[test]
+    fn code_reads_a_theme_color_by_name_as_the_theme_that_is_on_says_it() {
+        let mut host: Hosted = Hosted::new(&ui::chart_page::PAGE);
+        assert_eq!(chart_line_color(&host.page, &host.rt), Color_Straight_Srgb_4xU8_RGBA([0xE5, 0x14, 0x00, 0xFF]));
+        host.rt.set_theme_variant(&host.page, "dark");
+        assert_eq!(chart_line_color(&host.page, &host.rt), Color_Straight_Srgb_4xU8_RGBA([0xFF, 0x8A, 0x70, 0xFF]), "`theme dark` writes another");
+    }
+
+    #[test]
+    fn code_moves_each_switch_by_its_own_name() {
+        let mut host: Hosted = Hosted::new(&ui::switches_page::PAGE);
+        // How far under its switch's top a tile sits.
+        let tile_y = |host: &Hosted, switch: OptionSwitchNames, tile: NodeId| -> f32 { host.kept.rects()[tile.index()].y - host.kept.rects()[switch.root.index()].y };
+        assert_eq!(host.rt.arrangement_in(&SWITCHES.restore_switch), OptionSwitchArrangement::Base, "no arrangement on: the body as written");
+
+        flip_switches(&mut host.rt);
+        assert_eq!(host.rt.arrangement_in(&SWITCHES.restore_switch), OptionSwitchArrangement::Second);
+        assert_eq!(host.rt.arrangement_in(&SWITCHES.adjust_switch), OptionSwitchArrangement::First);
+        for _ in 0..40 {
+            host.frame(0.016);
+        }
+        assert_eq!(tile_y(&host, SWITCHES.restore_switch, SWITCHES.restore_switch.one), 60.0, "`when second`");
+        assert_eq!(tile_y(&host, SWITCHES.restore_switch, SWITCHES.restore_switch.other), 0.0);
+        assert_eq!(tile_y(&host, SWITCHES.adjust_switch, SWITCHES.adjust_switch.other), -60.0, "`when first`, on the other switch alone");
+        assert_eq!(tile_y(&host, SWITCHES.adjust_switch, SWITCHES.adjust_switch.one), 0.0);
+
+        // Again: `go_in` keeps a switch that is there, `toggle_in` brings one back.
+        flip_switches(&mut host.rt);
+        assert_eq!(host.rt.arrangement_in(&SWITCHES.restore_switch), OptionSwitchArrangement::Second);
+        assert_eq!(host.rt.arrangement_in(&SWITCHES.adjust_switch), OptionSwitchArrangement::Base);
+    }
+
+    #[test]
+    fn code_plays_and_stops_one_lamps_copy_of_the_widgets_anim() {
+        let mut host: Hosted = Hosted::new(&ui::lamps_page::PAGE);
+        let is_dimming = |host: &Hosted, lamp: LampNames| -> bool { host.rt.is_playing_in(&host.page, &lamp, LampAnim::Dim) };
+        let bulb_opacity = |host: &Hosted, lamp: LampNames| -> f32 { host.kept.look().num(&host.page, lamp.bulb, PropKey::Opacity).unwrap_or(1.0) };
+
+        // A tap on the desk lamp plays its copy, and no other.
+        host.tap(LAMPS.desk_lamp.root, 1.0);
+        assert!(is_dimming(&host, LAMPS.desk_lamp));
+        assert!(!is_dimming(&host, LAMPS.hall_lamp));
+        host.frame(0.15);
+        assert!(bulb_opacity(&host, LAMPS.desk_lamp) < 1.0, "half way");
+        assert_eq!(bulb_opacity(&host, LAMPS.hall_lamp), 1.0);
+
+        dim_hall_lamp(&host.page, &mut host.rt);
+        assert!(is_dimming(&host, LAMPS.hall_lamp), "played from code");
+        assert!(!is_dimming(&host, LAMPS.desk_lamp), "stopped from code");
+        host.frame(0.5);
+        assert!(!is_dimming(&host, LAMPS.hall_lamp), "the anim lasts 0.3 s");
+        assert_eq!(bulb_opacity(&host, LAMPS.hall_lamp), 0.0, "dimmed");
+        assert_eq!(bulb_opacity(&host, LAMPS.desk_lamp), 1.0, "`true`: back to what the file says");
     }
 
     #[test]

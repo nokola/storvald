@@ -858,15 +858,16 @@ impl<A: App> Program<A> {
     /// page whose root's anim is over.
     ///
     /// Returns true while something still moves, or state or a page
-    /// asked for more frames. Host may stop asking for frames on false.
+    /// needs more frames (`App::needs_frames`, `Page::needs_frames`).
+    /// Host may stop asking for frames on false.
     pub fn frame(&mut self, width: f32, height: f32, dt: f32) -> bool {
         // Before state's call: its `frame` reads the screen this frame
         // is laid out for (`AppHost::screen`).
         if (width, height) != self.size {
             self.set_size(width, height);
         }
-        let is_app_asking_for_frames: bool = self.app_frame(dt);
-        self.frame_after_size(dt) | is_app_asking_for_frames || self.app_needs_frames()
+        self.app_frame(dt);
+        self.frame_after_size(dt) || self.needs_frames()
     }
 
     /// Takes `width` x `height` epx as frame's size. With no screen of
@@ -901,23 +902,43 @@ impl<A: App> Program<A> {
     ///
     /// Needed apart from pages' part by the loop, which times the two
     /// apart (`FrameNumbers::app`).
-    ///
-    /// Returns true while state asks for more frames.
-    pub(crate) fn app_frame(&mut self, dt: f32) -> bool {
+    pub(crate) fn app_frame(&mut self, dt: f32) {
         if !self.is_clock_from_host {
             self.facts.now_secs += f64::from(dt);
         }
-        self.call_app(|host| A::frame(host, dt))
+        self.call_app(|host| A::frame(host, dt));
     }
 
-    /// State's word at a frame's end on whether it needs more frames
-    /// (`App::needs_frames`).
+    /// State's and pages' word at a frame's end on whether they need
+    /// more frames (`App::needs_frames`, `Page::needs_frames`): state
+    /// first, then each page whose `frame` runs.
     ///
-    /// Needed apart from `app_frame`'s answer: pages' frames ran since,
-    /// and one may have started work of state's.
+    /// Needed after every `frame` of this frame ran: one of them may
+    /// have started work of state's or of another page's.
     #[inline]
-    pub(crate) fn app_needs_frames(&mut self) -> bool {
-        self.call_app(|host| A::needs_frames(host))
+    pub(crate) fn needs_frames(&mut self) -> bool {
+        self.call_app(|host| A::needs_frames(host)) || self.pages_need_frames()
+    }
+
+    /// `Page::needs_frames` of each drawn page, and of each page kept
+    /// off screen whose keeping page is drawn: the pages `frame` runs
+    /// for.
+    ///
+    /// Returns true at first page that needs frames.
+    fn pages_need_frames(&mut self) -> bool {
+        for i in 0..self.stack.order.len() {
+            let id: PageId = self.stack.order[i];
+            if self.objects[id.index()].as_mut().is_some_and(|object| object.needs_frames(&self.app)) {
+                return true;
+            }
+        }
+        for i in 0..self.kept_off_screen.len() {
+            let kept: KeptOffScreen = self.kept_off_screen[i];
+            if self.stack.is_ordered(kept.keeper) && self.objects[kept.page.index()].as_mut().is_some_and(|object| object.needs_frames(&self.app)) {
+                return true;
+            }
+        }
+        false
     }
 
     /// Pages' part of a frame: all of `frame` but state's call. The
@@ -957,20 +978,20 @@ impl<A: App> Program<A> {
         self.reload.take_changed();
         // Each drawn page's own frame call. What a page asks of `Nav`
         // there is carried out before pages are laid out.
-        let mut is_page_asking_for_frames: bool = false;
         for i in 0..self.stack.order.len() {
             let id: PageId = self.stack.order[i];
-            is_page_asking_for_frames |= self.call(id, |page, host| page.frame(host, dt));
+            self.call(id, |page, host| page.frame(host, dt));
         }
+        let mut is_moving: bool = false;
         if !self.kept_off_screen.is_empty() {
-            is_page_asking_for_frames |= self.frame_pages_off_screen(dt);
+            is_moving = self.frame_pages_off_screen(dt);
         }
         self.carry_out_requests();
         self.place_code_pictures();
         #[cfg(feature = "ads")]
         self.tell_ad_boxes_whether_loaded();
         let size_px: (u32, u32) = (((self.size.0 * self.epx).round() as u32).max(1), ((self.size.1 * self.epx).round() as u32).max(1));
-        let mut is_moving: bool = self.frame_pages(dt, size_px);
+        is_moving |= self.frame_pages(dt, size_px);
         // Repeats of Buttons held down that fell due in this frame: their
         // code runs now, and what it writes is laid out in this frame.
         if self.tell_autorepeats() {
@@ -1011,7 +1032,7 @@ impl<A: App> Program<A> {
         self.place_ad_banner();
         #[cfg(debug_assertions)]
         self.check_page_kinds();
-        is_moving | is_page_asking_for_frames
+        is_moving
     }
 
     /// What layouts left this frame to do (`UiAssets::take_layout_news`):
@@ -1060,7 +1081,7 @@ impl<A: App> Program<A> {
     /// the window. Out of line: a program that keeps no page pays one
     /// compare a frame.
     ///
-    /// Returns true while one of them asks for frames or moves.
+    /// Returns true while one of them moves.
     #[cold]
     #[inline(never)]
     fn frame_pages_off_screen(&mut self, dt: f32) -> bool {
@@ -1068,7 +1089,7 @@ impl<A: App> Program<A> {
         for i in 0..self.kept_off_screen.len() {
             let kept: KeptOffScreen = self.kept_off_screen[i];
             if self.stack.is_ordered(kept.keeper) {
-                is_moving |= self.call(kept.page, |page, host| page.frame(host, dt));
+                self.call(kept.page, |page, host| page.frame(host, dt));
             }
         }
         // What they asked for is done before they are laid out. A page

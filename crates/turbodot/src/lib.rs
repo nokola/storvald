@@ -91,8 +91,8 @@
 //!   title and size, the GPU's backends, a frame saved to a PNG.
 //!   The loop draws no frame while nothing on screen can change: no
 //!   finger is down, no input came in the last moment, no page moves,
-//!   and neither the state nor a page asked for more (`frame` returned
-//!   true, or the state's `needs_frames` does at the frame's end). The
+//!   and neither the state nor a page needs more (`App::needs_frames`,
+//!   `Page::needs_frames`, asked at the frame's end). The
 //!   loop then does the state's idle work, a piece every few ms
 //!   (`App::idle_work`), and waits: a PC's for the OS's next event, a
 //!   phone's until the user acts.
@@ -182,7 +182,6 @@ pub mod gpu_wait;
 pub mod hooks;
 #[cfg(feature = "ui")]
 mod language;
-#[cfg(feature = "ui")]
 pub mod orientation;
 #[cfg(feature = "ui")]
 mod page;
@@ -202,7 +201,6 @@ mod platform;
 mod program;
 #[cfg(feature = "ui")]
 mod restore;
-#[cfg(feature = "ui")]
 pub mod screen;
 #[cfg(feature = "ui")]
 pub mod script_fonts;

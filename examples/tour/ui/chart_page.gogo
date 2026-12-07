@@ -1,0 +1,11 @@
+// A chart whose line the code draws in the file's accent color, which
+// the dark theme changes. Shown by the tour's own host (`built_names`
+// in `src/lib.rs`).
+$accent = #E51400
+theme dark {
+    $accent = #FF8A70
+}
+
+View chartPage {
+    Rectangle legend color=$accent, width=24, height=4
+}

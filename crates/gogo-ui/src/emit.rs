@@ -1954,8 +1954,25 @@ fn route_body(slots: &[CodeSlot], names: &str, stop: Option<&str>, arms: &dyn Fn
     s
 }
 
-/// The rest of a `WidgetSet` impl: `load`, `frame` and `after_layout` of
-/// every slot, in the file's order.
+/// A `WidgetSet`'s `needs_frames`: true when a slot, or a row's
+/// instance, needs more frames.
+///
+/// Needed as one expression that stops at first true: asked at the end
+/// of a frame that would be the last.
+fn needs_frames_forward(slots: &[CodeSlot], rows: &[CodeRows], indent: &str) -> String {
+    let mut asks: Vec<String> = Vec::new();
+    for slot in slots {
+        asks.push(format!("gogo_ui::Widget::needs_frames_all(&self.{})", slot.field));
+    }
+    for row in rows {
+        asks.push(format!("self.{}.iter().any(|one| gogo_ui::WidgetSet::needs_frames(one))", row.field));
+    }
+    let ask: String = if asks.is_empty() { "false".to_string() } else { asks.join(" || ") };
+    format!("{indent}fn needs_frames(&self) -> bool {{\n{indent}    {ask}\n{indent}}}\n\n")
+}
+
+/// The rest of a `WidgetSet` impl: `load`, `frame`, `needs_frames` and
+/// `after_layout` of every slot, in the file's order.
 fn set_forwards(slots: &[CodeSlot], indent: &str) -> String {
     let mut s = String::new();
     s.push_str(&format!("{indent}fn load(&mut self, page: &mut gogo_ui::Page, rt: &mut gogo_ui::Runtime) {{\n"));
@@ -1963,11 +1980,12 @@ fn set_forwards(slots: &[CodeSlot], indent: &str) -> String {
         s.push_str(&format!("{indent}    gogo_ui::Widget::load_all(&mut self.{}, page, rt);\n", slot.field));
     }
     s.push_str(&format!("{indent}}}\n\n"));
-    s.push_str(&format!("{indent}fn frame(&mut self, page: &mut gogo_ui::Page, rt: &mut gogo_ui::Runtime, dt_sec: f32) -> bool {{\n{indent}    let mut is_moving: bool = false;\n"));
+    s.push_str(&format!("{indent}fn frame(&mut self, page: &mut gogo_ui::Page, rt: &mut gogo_ui::Runtime, dt_sec: f32) {{\n"));
     for slot in slots {
-        s.push_str(&format!("{indent}    is_moving |= gogo_ui::Widget::frame_all(&mut self.{}, page, rt, dt_sec);\n", slot.field));
+        s.push_str(&format!("{indent}    gogo_ui::Widget::frame_all(&mut self.{}, page, rt, dt_sec);\n", slot.field));
     }
-    s.push_str(&format!("{indent}    is_moving\n{indent}}}\n\n"));
+    s.push_str(&format!("{indent}}}\n\n"));
+    s.push_str(&needs_frames_forward(slots, &[], indent));
     s.push_str(&format!("{indent}fn after_layout(&mut self, page: &mut gogo_ui::Page, rt: &mut gogo_ui::Runtime, rects: &[gogo_ui::Rect]) {{\n"));
     for slot in slots {
         s.push_str(&format!("{indent}    gogo_ui::Widget::after_layout_all(&mut self.{}, page, rt, rects);\n", slot.field));
@@ -2168,14 +2186,15 @@ fn set_forwards_with_rows(slots: &[CodeSlot], rows: &[CodeRows], indent: &str) -
         s.push_str(&format!("{indent}    gogo_ui::Widget::load_all(&mut self.{}, page, rt);\n", slot.field));
     }
     s.push_str(&format!("{indent}    self.sync_rows(page, rt);\n{indent}}}\n\n"));
-    s.push_str(&format!("{indent}fn frame(&mut self, page: &mut gogo_ui::Page, rt: &mut gogo_ui::Runtime, dt_sec: f32) -> bool {{\n{indent}    let mut is_moving: bool = false;\n"));
+    s.push_str(&format!("{indent}fn frame(&mut self, page: &mut gogo_ui::Page, rt: &mut gogo_ui::Runtime, dt_sec: f32) {{\n"));
     for slot in slots {
-        s.push_str(&format!("{indent}    is_moving |= gogo_ui::Widget::frame_all(&mut self.{}, page, rt, dt_sec);\n", slot.field));
+        s.push_str(&format!("{indent}    gogo_ui::Widget::frame_all(&mut self.{}, page, rt, dt_sec);\n", slot.field));
     }
     for row in rows {
-        s.push_str(&format!("{indent}    for one in self.{}.iter_mut() {{\n{indent}        is_moving |= gogo_ui::WidgetSet::frame(one, page, rt, dt_sec);\n{indent}    }}\n", row.field));
+        s.push_str(&format!("{indent}    for one in self.{}.iter_mut() {{\n{indent}        gogo_ui::WidgetSet::frame(one, page, rt, dt_sec);\n{indent}    }}\n", row.field));
     }
-    s.push_str(&format!("{indent}    is_moving\n{indent}}}\n\n"));
+    s.push_str(&format!("{indent}}}\n\n"));
+    s.push_str(&needs_frames_forward(slots, rows, indent));
     s.push_str(&format!("{indent}fn after_layout(&mut self, page: &mut gogo_ui::Page, rt: &mut gogo_ui::Runtime, rects: &[gogo_ui::Rect]) {{\n{indent}    self.sync_rows(page, rt);\n"));
     for slot in slots {
         s.push_str(&format!("{indent}    gogo_ui::Widget::after_layout_all(&mut self.{}, page, rt, rects);\n", slot.field));
@@ -2350,7 +2369,7 @@ pub fn emit_widget_code(pages: &[(&str, &Page)], code: &WidgetCode<'_>) -> Resul
         let inside_rest: String;
         if slots.is_empty() {
             inside_route = "    fn route_inside(&mut self, _page: &mut gogo_ui::Page, _rt: &mut gogo_ui::Runtime, _event: &gogo_ui::Event, _handlers: &mut dyn FnMut(Self::Handler), _signals: &mut dyn FnMut(Self::Signal)) -> bool {\n        false\n    }\n\n".to_string();
-            inside_rest = "    fn load_inside(&mut self, _page: &mut gogo_ui::Page, _rt: &mut gogo_ui::Runtime) {}\n\n    fn frame_inside(&mut self, _page: &mut gogo_ui::Page, _rt: &mut gogo_ui::Runtime, _dt_sec: f32) -> bool {\n        false\n    }\n\n    fn after_layout_inside(&mut self, _page: &mut gogo_ui::Page, _rt: &mut gogo_ui::Runtime, _rects: &[gogo_ui::Rect]) {}\n".to_string();
+            inside_rest = "    fn load_inside(&mut self, _page: &mut gogo_ui::Page, _rt: &mut gogo_ui::Runtime) {}\n\n    fn frame_inside(&mut self, _page: &mut gogo_ui::Page, _rt: &mut gogo_ui::Runtime, _dt_sec: f32) {}\n\n    fn needs_frames_inside(&self) -> bool {\n        false\n    }\n\n    fn after_layout_inside(&mut self, _page: &mut gogo_ui::Page, _rt: &mut gogo_ui::Runtime, _rects: &[gogo_ui::Rect]) {}\n".to_string();
         } else {
             out.push_str(&format!("/// The instances with code inside one `{widget}`: the widget's struct keeps it in a field named `widgets`.\npub struct {set_struct} {{\n    names: {names_struct},\n"));
             for slot in &slots {
@@ -2382,7 +2401,7 @@ pub fn emit_widget_code(pages: &[(&str, &Page)], code: &WidgetCode<'_>) -> Resul
             out.push_str(&set_forwards(&slots, "    "));
             out.push_str("}\n\n");
             inside_route = "    fn route_inside(&mut self, page: &mut gogo_ui::Page, rt: &mut gogo_ui::Runtime, event: &gogo_ui::Event, handlers: &mut dyn FnMut(Self::Handler), signals: &mut dyn FnMut(Self::Signal)) -> bool {\n        self.widgets.route(page, rt, event, handlers, signals)\n    }\n\n".to_string();
-            inside_rest = "    fn load_inside(&mut self, page: &mut gogo_ui::Page, rt: &mut gogo_ui::Runtime) {\n        self.widgets.load(page, rt)\n    }\n\n    fn frame_inside(&mut self, page: &mut gogo_ui::Page, rt: &mut gogo_ui::Runtime, dt_sec: f32) -> bool {\n        self.widgets.frame(page, rt, dt_sec)\n    }\n\n    fn after_layout_inside(&mut self, page: &mut gogo_ui::Page, rt: &mut gogo_ui::Runtime, rects: &[gogo_ui::Rect]) {\n        self.widgets.after_layout(page, rt, rects)\n    }\n".to_string();
+            inside_rest = "    fn load_inside(&mut self, page: &mut gogo_ui::Page, rt: &mut gogo_ui::Runtime) {\n        self.widgets.load(page, rt)\n    }\n\n    fn frame_inside(&mut self, page: &mut gogo_ui::Page, rt: &mut gogo_ui::Runtime, dt_sec: f32) {\n        self.widgets.frame(page, rt, dt_sec)\n    }\n\n    fn needs_frames_inside(&self) -> bool {\n        self.widgets.needs_frames()\n    }\n\n    fn after_layout_inside(&mut self, page: &mut gogo_ui::Page, rt: &mut gogo_ui::Runtime, rects: &[gogo_ui::Rect]) {\n        self.widgets.after_layout(page, rt, rects)\n    }\n".to_string();
         }
         out.push_str(&format!("impl gogo_ui::WidgetShape for {path} {{\n    type Names = {names_struct};\n    type Signal = {signal_enum};\n    type Handler = {handler_enum};\n\n"));
         out.push_str(&inside_route);

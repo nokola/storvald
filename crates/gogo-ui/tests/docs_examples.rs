@@ -37,8 +37,9 @@
 //! - `docs/examples/host_tour.rs`, for gogo with a host of one's own: a
 //!   small host program that this test compiles (it is a module of this
 //!   file) and runs.
-//! - `examples/tour/src/lib.rs`, for a TurboDot program: a crate of the
-//!   workspace, which `cargo test --workspace` builds and whose own tests
+//! - `examples/tour/src/lib.rs`, for a TurboDot program, and for calls
+//!   that use names a build writes (the tour has a build script): a
+//!   crate of the workspace, which `cargo test --workspace` builds and whose own tests
 //!   run each recipe. This test reads its text only: gogo-ui cannot lean
 //!   on TurboDot, which is built on it.
 //!

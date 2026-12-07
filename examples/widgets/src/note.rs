@@ -10,6 +10,8 @@ use crate::ui::{NoteHandler, NoteNames, NoteSignal};
 pub struct Note {
     names: NoteNames,
     text: String,
+    /// Time left for a text shown for a while (`say_for`). 0: none.
+    seconds_left: f32,
 }
 
 impl Note {
@@ -23,16 +25,40 @@ impl Note {
         self.text.push_str(text);
         rt.set_text(page, self.names.root, text);
     }
+
+    /// Shows `text` for `seconds`, then the text it keeps again.
+    pub fn say_for(&mut self, page: &mut Page, rt: &mut Runtime, text: &str, seconds: f32) {
+        rt.set_text(page, self.names.root, text);
+        self.seconds_left = seconds;
+    }
 }
 
 impl Widget for Note {
     fn new(names: &NoteNames) -> Note {
-        Note { names: *names, text: String::from("Ready") }
+        Note { names: *names, text: String::from("Ready"), seconds_left: 0.0 }
     }
 
     /// Shows the text it keeps: "Ready" until the page writes one.
     fn loaded(&mut self, page: &mut Page, rt: &mut Runtime) {
         rt.set_text(page, self.names.root, &self.text);
+    }
+
+    /// Counts down a text shown for a while, and puts the kept text
+    /// back at 0.
+    fn frame(&mut self, page: &mut Page, rt: &mut Runtime, dt_sec: f32) {
+        if self.seconds_left <= 0.0 {
+            return;
+        }
+        self.seconds_left -= dt_sec;
+        if self.seconds_left <= 0.0 {
+            rt.set_text(page, self.names.root, &self.text);
+        }
+    }
+
+    /// Frames keep coming while a text is shown for a while: nobody
+    /// touches the screen when its time is up.
+    fn needs_frames(&self) -> bool {
+        self.seconds_left > 0.0
     }
 
     /// Never called: its file names no handler.

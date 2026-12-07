@@ -185,13 +185,16 @@ impl Page<AppState> for WorldPage {
         Back::Stay
     }
 
-    /// Turns the cube while it spins, and asks for frames only then.
-    fn frame(&mut self, host: &mut Host<AppState>, dt_sec: f32) -> bool {
-        if !host.app.is_spinning {
-            return false;
+    /// Turns the cube while it spins.
+    fn frame(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
+        if host.app.is_spinning {
+            host.app.spin_rad = (host.app.spin_rad + SPIN_RAD_PER_SEC * dt_sec) % std::f32::consts::TAU;
         }
-        host.app.spin_rad = (host.app.spin_rad + SPIN_RAD_PER_SEC * dt_sec) % std::f32::consts::TAU;
-        true
+    }
+
+    /// Frames keep coming only while the cube spins.
+    fn needs_frames(&self, app: &AppState) -> bool {
+        app.is_spinning
     }
 
     /// Each frame before the pages are drawn: makes the cube's pipeline

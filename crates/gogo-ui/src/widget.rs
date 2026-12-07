@@ -69,9 +69,11 @@ pub trait WidgetShape {
     fn load_inside(&mut self, page: &mut Page, rt: &mut Runtime);
 
     /// `Widget::frame_all` of every widget with code inside this one.
-    ///
-    /// Returns true while one of them needs more frames.
-    fn frame_inside(&mut self, page: &mut Page, rt: &mut Runtime, dt_sec: f32) -> bool;
+    fn frame_inside(&mut self, page: &mut Page, rt: &mut Runtime, dt_sec: f32);
+
+    /// `Widget::needs_frames_all` of every widget with code inside this
+    /// one: true when one of them needs more frames.
+    fn needs_frames_inside(&self) -> bool;
 
     /// `Widget::after_layout_all` of every widget with code inside this one.
     fn after_layout_inside(&mut self, page: &mut Page, rt: &mut Runtime, rects: &[Rect]);
@@ -98,10 +100,21 @@ pub trait Widget: WidgetShape + Sized {
     }
 
     /// Once a frame, before the page is laid out.
-    ///
-    /// Returns true while the widget needs more frames.
-    fn frame(&mut self, page: &mut Page, rt: &mut Runtime, dt_sec: f32) -> bool {
+    fn frame(&mut self, page: &mut Page, rt: &mut Runtime, dt_sec: f32) {
         let _ = (page, rt, dt_sec);
+    }
+
+    /// Asked at a frame's end, once nothing else keeps frames coming:
+    /// does the widget need more frames with nobody touching the screen?
+    ///
+    /// Needed apart from `frame` because the page's own `frame` and its
+    /// handlers run after the widget's `frame`: work they start in the
+    /// widget (a bounce, a countdown) would show only at the next touch.
+    ///
+    /// WARNING: may be called every frame. Reads the widget, does no work.
+    ///
+    /// Returns true to keep frames coming.
+    fn needs_frames(&self) -> bool {
         false
     }
 
@@ -143,11 +156,15 @@ pub trait Widget: WidgetShape + Sized {
     }
 
     /// `frame` of the widgets inside, then of this one.
-    ///
-    /// Returns true while one of them needs more frames.
-    fn frame_all(&mut self, page: &mut Page, rt: &mut Runtime, dt_sec: f32) -> bool {
-        let is_inside_moving: bool = self.frame_inside(page, rt, dt_sec);
-        self.frame(page, rt, dt_sec) | is_inside_moving
+    fn frame_all(&mut self, page: &mut Page, rt: &mut Runtime, dt_sec: f32) {
+        self.frame_inside(page, rt, dt_sec);
+        self.frame(page, rt, dt_sec);
+    }
+
+    /// True when this widget or one inside it needs more frames
+    /// (`needs_frames`).
+    fn needs_frames_all(&self) -> bool {
+        self.needs_frames() || self.needs_frames_inside()
     }
 
     /// `after_layout` of the widgets inside, then of this one.
@@ -210,9 +227,11 @@ pub trait WidgetSet<H> {
     fn load(&mut self, page: &mut Page, rt: &mut Runtime);
 
     /// `Widget::frame_all` of every instance.
-    ///
-    /// Returns true while one of them needs more frames.
-    fn frame(&mut self, page: &mut Page, rt: &mut Runtime, dt_sec: f32) -> bool;
+    fn frame(&mut self, page: &mut Page, rt: &mut Runtime, dt_sec: f32);
+
+    /// True when an instance needs more frames
+    /// (`Widget::needs_frames_all`).
+    fn needs_frames(&self) -> bool;
 
     /// `Widget::after_layout_all` of every instance.
     fn after_layout(&mut self, page: &mut Page, rt: &mut Runtime, rects: &[Rect]);

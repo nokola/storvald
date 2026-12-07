@@ -12,12 +12,14 @@
 //! A PC lays out at its window's scale, never a fixed 2.
 //!
 //! What measures a screen needs a window (feature `window`). The
-//! facts themselves come with `ui`: a program with no window has a screen
-//! too, made of its frame's size (`Screen::of_view`).
+//! facts themselves need no feature: a program with no window has a
+//! screen too, made of its frame's size (`Screen::of_view`), and an
+//! app's crate with no pages in it can name them.
 
 #[cfg(feature = "window")]
 use crate::android::InsetsReading;
 use crate::orientation::{DeviceOrientation, SizePx};
+use gogo_ui::ScreenClass;
 #[cfg(feature = "window")]
 use crate::orientation::{resolve_orientation_and_notch, OrientationAndNotch, RectPx, SetOrientation};
 
@@ -109,15 +111,19 @@ pub struct Screen {
     pub at_least_scale: f32,
     /// Which way the phone is held; a PC's from the window's shape.
     pub orientation: DeviceOrientation,
-    /// The safe edges in epx: a cutout's insets or a pretend notch. A risen
-    /// keyboard and the system bars are not in it (`safe_with_ime_lift`).
-    pub safe_epx: EdgesEpx,
+    /// The notch in epx: a cutout's insets, on the edges it sits on, or
+    /// a pretend notch.
+    ///
+    /// Gotcha: not the edges a page lays out against (`Host::safe`): a
+    /// risen keyboard and the system bars are not in it
+    /// (`safe_with_ime_lift`).
+    pub notch_epx: EdgesEpx,
 }
 
 impl Screen {
     /// The screen of a program no window measures (a test, a page drawn
     /// to a picture): a view of `view_epx` at `px_per_epx` device pixels
-    /// per epx, with `safe_epx` as its safe edges.
+    /// per epx, with `notch_epx` as its notch.
     ///
     /// Needed so a page reads its screen the same way with a window and
     /// without one (`Host::screen`).
@@ -125,10 +131,85 @@ impl Screen {
     /// A view wider than tall is held with the portrait top on the left
     /// (`LandscapeLeft`), as a PC's window is. Its density is
     /// `px_per_epx`: nothing grew the view.
-    pub fn of_view(view_epx: SizeEpx, px_per_epx: f32, safe_epx: EdgesEpx) -> Screen {
+    pub fn of_view(view_epx: SizeEpx, px_per_epx: f32, notch_epx: EdgesEpx) -> Screen {
         let size_px = SizePx { w: (view_epx.w * px_per_epx).round() as i32, h: (view_epx.h * px_per_epx).round() as i32 };
         let orientation: DeviceOrientation = if view_epx.w > view_epx.h { DeviceOrientation::LandscapeLeft } else { DeviceOrientation::Portrait };
-        Screen { size_px, density: px_per_epx, px_per_epx, view_epx, at_least_scale: 1.0, orientation, safe_epx }
+        Screen { size_px, density: px_per_epx, px_per_epx, view_epx, at_least_scale: 1.0, orientation, notch_epx }
+    }
+
+    /// Device pixels from epx: a length the pages lay out in, as the
+    /// GPU draws it.
+    #[inline]
+    pub fn px_from_epx(&self, epx: f32) -> f32 {
+        epx * self.px_per_epx
+    }
+
+    /// Epx from device pixels: a touch's place or a texture's size, as
+    /// the pages lay it out.
+    #[inline]
+    pub fn epx_from_px(&self, px: f32) -> f32 {
+        px / self.px_per_epx
+    }
+
+    /// True when the view is not wider than tall: the shape a page's
+    /// `when screen.portrait` lines follow (`Orientation::from_view`).
+    /// `orientation` tells the four ways a phone is held.
+    #[inline]
+    pub fn is_portrait(&self) -> bool {
+        self.view_epx.w <= self.view_epx.h
+    }
+
+    /// The screen's class, by gogo's ruler (`ScreenClass::from_view`):
+    /// the one a page's `when screen.<class>` lines follow.
+    ///
+    /// Needed by code that picks a size by the class the page's file
+    /// is laid out for: a pane's width, a list's columns.
+    pub fn class(&self) -> ScreenClass {
+        ScreenClass::from_view(self.view_epx.w, self.view_epx.h)
+    }
+
+    /// The screen for one set of readings: the view's size in epx under
+    /// `ui_scale`, px per epx, and the notch's two insets (raw epx: a
+    /// cutout's at the portrait top, the OS's at the bottom) turned onto
+    /// the edges they sit on for `orientation`, in view epx.
+    ///
+    /// Needed in the open, not only by the loop's `ScreenService`: a
+    /// test hands its page the screen a phone would measure, by the
+    /// loop's own math.
+    pub fn measure(size_px: SizePx, density: f32, ui_scale: UiScale, orientation: DeviceOrientation, top_notch_epx: f32, bottom_notch_epx: f32) -> Screen {
+        let width_epx: f32 = size_px.w as f32 / density;
+        let height_epx: f32 = size_px.h as f32 / density;
+        let at_least_scale: f32 = match ui_scale {
+            UiScale::Density => 1.0,
+            UiScale::AtLeast { standing, lying } => {
+                let least: SizeEpx = if size_px.w > size_px.h { lying } else { standing };
+                let scale_width: f32 = if width_epx < least.w { least.w / width_epx } else { 1.0 };
+                let scale_height: f32 = if height_epx < least.h { least.h / height_epx } else { 1.0 };
+                scale_width.max(scale_height)
+            }
+        };
+
+        let mut view_epx: SizeEpx = SizeEpx { w: width_epx * at_least_scale, h: height_epx * at_least_scale };
+        if view_epx.w < 0.1 {
+            view_epx.w = 1.0;
+        }
+
+        if view_epx.h < 0.1 {
+            view_epx.h = 1.0;
+        }
+
+        // A phone upside down: its cutout is already in the bottom reading
+        // (the resolver hands a top of 0), and both stack at the bottom.
+        let bottom: f32 = bottom_notch_epx * at_least_scale;
+        let top: f32 = top_notch_epx * at_least_scale;
+        let notch_epx: EdgesEpx = match orientation {
+            DeviceOrientation::Portrait => EdgesEpx { top, bottom, ..EdgesEpx::default() },
+            DeviceOrientation::PortraitUpsideDown => EdgesEpx { bottom: (bottom_notch_epx + top_notch_epx) * at_least_scale, ..EdgesEpx::default() },
+            DeviceOrientation::LandscapeLeft => EdgesEpx { left: top, bottom, ..EdgesEpx::default() },
+            DeviceOrientation::LandscapeRight => EdgesEpx { right: top, bottom, ..EdgesEpx::default() },
+        };
+
+        Screen { size_px, density, px_per_epx: size_px.w as f32 / view_epx.w, view_epx, at_least_scale, orientation, notch_epx }
     }
 
     /// The screen's size in density units: the view's size before
@@ -140,7 +221,7 @@ impl Screen {
         SizeEpx { w: self.size_px.w as f32 / self.density, h: self.size_px.h as f32 / self.density }
     }
 
-    /// The safe edges every page lays out against: `safe_epx` with the
+    /// The safe edges every page lays out against: `notch_epx` with the
     /// bottom raised to the system bars or a risen soft keyboard when
     /// either stands taller there.
     ///
@@ -152,7 +233,7 @@ impl Screen {
     #[cfg(feature = "window")]
     pub fn safe_with_ime_lift(&self, insets: Option<InsetsReading>) -> EdgesEpx {
         let bottom_px: f32 = insets.map(|i| i.ime_bottom.max(i.bars_bottom).max(0) as f32).unwrap_or(0.0);
-        EdgesEpx { bottom: self.safe_epx.bottom.max(bottom_px / self.px_per_epx), ..self.safe_epx }
+        EdgesEpx { bottom: self.notch_epx.bottom.max(bottom_px / self.px_per_epx), ..self.notch_epx }
     }
 }
 
@@ -220,7 +301,7 @@ impl ScreenService {
     pub fn new(is_touch_device: bool, ui_scale: UiScale) -> ScreenService {
         let size_px: SizePx = SizePx { w: 1152, h: 648 };
         ScreenService {
-            screen: measure(size_px, 1.0, ui_scale, DeviceOrientation::LandscapeLeft, 0.0, 0.0),
+            screen: Screen::measure(size_px, 1.0, ui_scale, DeviceOrientation::LandscapeLeft, 0.0, 0.0),
             ui_scale,
             is_touch_device,
             notch_simulation_epx: None,
@@ -319,7 +400,7 @@ impl ScreenService {
         self.last_top_notch_epx = top_notch_epx;
         self.last_bottom_notch_epx = bottom_notch_epx;
 
-        self.screen = measure(size_px, density, self.ui_scale, orientation, top_notch_epx, bottom_notch_epx);
+        self.screen = Screen::measure(size_px, density, self.ui_scale, orientation, top_notch_epx, bottom_notch_epx);
 
         // A phone's line, so an orientation defect can be read from
         // logcat: a measure happens on a turn or a window change, so the
@@ -333,51 +414,11 @@ impl ScreenService {
         }
 
         if let Some(edges) = self.notch_simulation_edges_epx {
-            self.screen.safe_epx = edges;
+            self.screen.notch_epx = edges;
         }
 
         true
     }
-}
-
-/// The screen for one set of readings: the view's size in epx under
-/// `ui_scale`, px per epx, and the cutout's insets (raw epx) turned onto
-/// the edge they sit on for `orientation`, in view epx.
-#[cfg(feature = "window")]
-fn measure(size_px: SizePx, density: f32, ui_scale: UiScale, orientation: DeviceOrientation, top_notch_epx: f32, bottom_notch_epx: f32) -> Screen {
-    let width_epx: f32 = size_px.w as f32 / density;
-    let height_epx: f32 = size_px.h as f32 / density;
-    let at_least_scale: f32 = match ui_scale {
-        UiScale::Density => 1.0,
-        UiScale::AtLeast { standing, lying } => {
-            let least: SizeEpx = if size_px.w > size_px.h { lying } else { standing };
-            let scale_width: f32 = if width_epx < least.w { least.w / width_epx } else { 1.0 };
-            let scale_height: f32 = if height_epx < least.h { least.h / height_epx } else { 1.0 };
-            scale_width.max(scale_height)
-        }
-    };
-
-    let mut view_epx: SizeEpx = SizeEpx { w: width_epx * at_least_scale, h: height_epx * at_least_scale };
-    if view_epx.w < 0.1 {
-        view_epx.w = 1.0;
-    }
-
-    if view_epx.h < 0.1 {
-        view_epx.h = 1.0;
-    }
-
-    // A phone upside down: its cutout is already in the bottom reading
-    // (the resolver hands a top of 0), and both stack at the bottom.
-    let bottom: f32 = bottom_notch_epx * at_least_scale;
-    let top: f32 = top_notch_epx * at_least_scale;
-    let safe_epx: EdgesEpx = match orientation {
-        DeviceOrientation::Portrait => EdgesEpx { top, bottom, ..EdgesEpx::default() },
-        DeviceOrientation::PortraitUpsideDown => EdgesEpx { bottom: (bottom_notch_epx + top_notch_epx) * at_least_scale, ..EdgesEpx::default() },
-        DeviceOrientation::LandscapeLeft => EdgesEpx { left: top, bottom, ..EdgesEpx::default() },
-        DeviceOrientation::LandscapeRight => EdgesEpx { right: top, bottom, ..EdgesEpx::default() },
-    };
-
-    Screen { size_px, density, px_per_epx: size_px.w as f32 / view_epx.w, view_epx, at_least_scale, orientation, safe_epx }
 }
 
 /// The safe rect and screen the resolver reads: the display CUTOUT's rect

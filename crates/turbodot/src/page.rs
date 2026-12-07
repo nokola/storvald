@@ -177,7 +177,7 @@ pub(crate) struct SignalsToHear {
     pub(crate) has_kept: bool,
 }
 
-impl<A: 'static> Host<'_, A> {
+impl<'a, A: 'static> Host<'a, A> {
     /// Screen every page is laid out against: its size in device
     /// pixels, device pixels per epx, view's size in epx, which way a
     /// phone is held, cutout's insets.
@@ -187,12 +187,15 @@ impl<A: 'static> Host<'_, A> {
     /// upright. A page told of a change (`Page::screen_changed`) reads
     /// the new screen here.
     ///
-    /// Gotcha: `screen().safe_epx` holds cutout alone. Edges a page is
+    /// Gotcha: `screen().notch_epx` holds cutout alone. Edges a page is
     /// laid out against: `safe`.
     ///
     /// With no window: a screen made of frame's size
     /// (`Screen::of_view`).
-    pub fn screen(&self) -> &Screen {
+    ///
+    /// Returned screen borrows program, not this host: a page keeps it
+    /// while it writes its nodes (`host.ui`).
+    pub fn screen(&self) -> &'a Screen {
         &self.device.facts.screen
     }
 
@@ -690,11 +693,28 @@ pub trait Page<A = ()>: Sized + 'static {
     /// A rectangle read here (`PageUi::rect`) is of the frame before:
     /// `after_layout` reads this frame's.
     ///
-    /// Returns true while page needs more frames. A program whose pages
-    /// all return false, with nothing moving, draws no frame until next
-    /// touch.
-    fn frame(&mut self, host: &mut Host<'_, A>, dt_sec: f32) -> bool {
+    /// Page that needs the next frame too says so in `needs_frames`.
+    fn frame(&mut self, host: &mut Host<'_, A>, dt_sec: f32) {
         let _ = (host, dt_sec);
+    }
+
+    /// Asked at a frame's end, after every page's `frame`, once nothing
+    /// else keeps frames coming: does page need more frames with nobody
+    /// touching the screen? A program whose state and pages all answer
+    /// false, with nothing moving, draws no frame until next touch.
+    /// Asked of each page whose `frame` runs.
+    ///
+    /// Needed apart from `frame` because pages after this one run later
+    /// in the frame: work one of them starts for this page (through
+    /// `Host::with_page`, a signal) would be missed by an answer given
+    /// in `frame`, and its result would show only at next touch.
+    ///
+    /// WARNING: may be called every frame. Reads page and `app`, does no
+    /// work.
+    ///
+    /// Returns true to keep frames coming.
+    fn needs_frames(&self, app: &A) -> bool {
+        let _ = app;
         false
     }
 
@@ -1014,11 +1034,28 @@ pub trait CachedPage<A = ()>: Sized + 'static {
     /// A rectangle read here (`PageUi::rect`) is of the frame before:
     /// `after_layout` reads this frame's.
     ///
-    /// Returns true while page needs more frames. A program whose pages
-    /// all return false, with nothing moving, draws no frame until next
-    /// touch.
-    fn frame(&mut self, host: &mut Host<'_, A>, dt_sec: f32) -> bool {
+    /// Page that needs the next frame too says so in `needs_frames`.
+    fn frame(&mut self, host: &mut Host<'_, A>, dt_sec: f32) {
         let _ = (host, dt_sec);
+    }
+
+    /// Asked at a frame's end, after every page's `frame`, once nothing
+    /// else keeps frames coming: does page need more frames with nobody
+    /// touching the screen? A program whose state and pages all answer
+    /// false, with nothing moving, draws no frame until next touch.
+    /// Asked of each page whose `frame` runs.
+    ///
+    /// Needed apart from `frame` because pages after this one run later
+    /// in the frame: work one of them starts for this page (through
+    /// `Host::with_page`, a signal) would be missed by an answer given
+    /// in `frame`, and its result would show only at next touch.
+    ///
+    /// WARNING: may be called every frame. Reads page and `app`, does no
+    /// work.
+    ///
+    /// Returns true to keep frames coming.
+    fn needs_frames(&self, app: &A) -> bool {
+        let _ = app;
         false
     }
 
@@ -1153,7 +1190,11 @@ pub(crate) trait PageObject<A> {
     /// takes no input (`Page::takes_input`).
     fn handle(&mut self, host: &mut Host<'_, A>, event: &Event);
     fn loaded(&mut self, host: &mut Host<'_, A>);
-    fn frame(&mut self, host: &mut Host<'_, A>, dt_sec: f32) -> bool;
+    fn frame(&mut self, host: &mut Host<'_, A>, dt_sec: f32);
+    /// `Page::needs_frames` of page, or `WidgetSet::needs_frames` of its
+    /// widgets. `&mut self`: page hands its widgets out that way
+    /// (`Page::widgets`).
+    fn needs_frames(&mut self, app: &A) -> bool;
     fn after_layout(&mut self, host: &mut Host<'_, A>);
     fn arrived(&mut self, host: &mut Host<'_, A>);
     fn left(&mut self, host: &mut Host<'_, A>);
@@ -1367,9 +1408,12 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
         load_widgets::<P::Handler>(self.0.widgets(), host, std::any::type_name::<P>());
         self.0.loaded(host);
     }
-    fn frame(&mut self, host: &mut Host<'_, A>, dt_sec: f32) -> bool {
-        let is_widget_moving: bool = frame_widgets(self.0.widgets(), host, dt_sec);
-        self.0.frame(host, dt_sec) | is_widget_moving
+    fn frame(&mut self, host: &mut Host<'_, A>, dt_sec: f32) {
+        frame_widgets(self.0.widgets(), host, dt_sec);
+        self.0.frame(host, dt_sec);
+    }
+    fn needs_frames(&mut self, app: &A) -> bool {
+        self.0.needs_frames(app) || self.0.widgets().is_some_and(|widgets| widgets.needs_frames())
     }
     fn after_layout(&mut self, host: &mut Host<'_, A>) {
         after_layout_widgets(self.0.widgets(), host);
@@ -1496,9 +1540,12 @@ impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
         load_widgets::<P::Handler>(self.0.widgets(), host, std::any::type_name::<P>());
         self.0.loaded(host);
     }
-    fn frame(&mut self, host: &mut Host<'_, A>, dt_sec: f32) -> bool {
-        let is_widget_moving: bool = frame_widgets(self.0.widgets(), host, dt_sec);
-        self.0.frame(host, dt_sec) | is_widget_moving
+    fn frame(&mut self, host: &mut Host<'_, A>, dt_sec: f32) {
+        frame_widgets(self.0.widgets(), host, dt_sec);
+        self.0.frame(host, dt_sec);
+    }
+    fn needs_frames(&mut self, app: &A) -> bool {
+        self.0.needs_frames(app) || self.0.widgets().is_some_and(|widgets| widgets.needs_frames())
     }
     fn after_layout(&mut self, host: &mut Host<'_, A>) {
         after_layout_widgets(self.0.widgets(), host);
@@ -1593,12 +1640,10 @@ fn load_widgets<H: HandlerName>(widgets: Option<&mut dyn WidgetSet<H>>, host: &m
 }
 
 /// The widgets' `frame` (`WidgetSet::frame`), before the page's own.
-///
-/// Returns true while a widget needs more frames.
-fn frame_widgets<A, H>(widgets: Option<&mut dyn WidgetSet<H>>, host: &mut Host<'_, A>, dt_sec: f32) -> bool {
-    let Some(widgets) = widgets else { return false };
+fn frame_widgets<A, H>(widgets: Option<&mut dyn WidgetSet<H>>, host: &mut Host<'_, A>, dt_sec: f32) {
+    let Some(widgets) = widgets else { return };
     let ui: &mut PageUi = &mut *host.ui;
-    widgets.frame(&mut ui.page, &mut ui.runtime, dt_sec)
+    widgets.frame(&mut ui.page, &mut ui.runtime, dt_sec);
 }
 
 /// The widgets' `after_layout` (`WidgetSet::after_layout`), before the
@@ -1722,7 +1767,8 @@ impl<A: 'static> PageObject<A> for FileOnlyPage {
         let ui: &mut PageUi = &mut *host.ui;
         ui.runtime.set_visible(&mut ui.page, NodeId::new(0), true);
     }
-    fn frame(&mut self, _host: &mut Host<'_, A>, _dt_sec: f32) -> bool {
+    fn frame(&mut self, _host: &mut Host<'_, A>, _dt_sec: f32) {}
+    fn needs_frames(&mut self, _app: &A) -> bool {
         false
     }
     fn after_layout(&mut self, _host: &mut Host<'_, A>) {}

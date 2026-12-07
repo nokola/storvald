@@ -30,16 +30,19 @@ impl Page<AppState> for ToastPage {
 
     fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<Handler>) {}
 
-    /// Counts the line's time down, hides it at 0. Asks for frames only
-    /// while a line shows.
-    fn frame(&mut self, host: &mut Host<AppState>, dt_sec: f32) -> bool {
+    /// Counts the line's time down, hides it at 0.
+    fn frame(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
         if self.seconds_left <= 0.0 {
-            return false;
+            return;
         }
         self.seconds_left -= dt_sec;
         if self.seconds_left <= 0.0 {
             host.ui.set_visible(NAMES.plate, false);
         }
-        true
+    }
+
+    /// Frames keep coming only while a line shows.
+    fn needs_frames(&self, _app: &AppState) -> bool {
+        self.seconds_left > 0.0
     }
 }

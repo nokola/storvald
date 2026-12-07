@@ -1,0 +1,15 @@
+// A question with two buttons, a widget with no code: each button
+// raises a signal, and the line that places the Prompt names the page's
+// handler for it. Shown by the tour's own host (`built_names` in
+// `src/lib.rs`).
+widget Prompt {
+    signal kept, dropped
+    Column {
+        Button keep text="Keep"/keep, on:activate=emit(kept)
+        Button drop text="Drop"/drop, on:activate=emit(dropped)
+    }
+}
+
+View changesPage {
+    Prompt ask on:kept=KeepChanges, on:dropped=DropChanges
+}

@@ -558,16 +558,19 @@ View counterRoot {
   and `CustomStepperWithInt32Names` (the instance's named nodes). The
   struct implements `gogo_ui::Widget`: `new` over the instance's names,
   `handle` for a handler of its file, and, when it needs them, `loaded`,
-  `frame` and `after_layout`.
+  `frame`, `needs_frames` (true keeps frames coming with nobody
+  touching the screen) and `after_layout`.
 
-```rust partial
+```rust
 use crate::ui::{
     CustomStepperWithInt32Handler, CustomStepperWithInt32Names,
     CustomStepperWithInt32Signal,
 };
 
 impl Widget for CustomStepperWithInt32 {
-    fn new(names: &CustomStepperWithInt32Names) -> CustomStepperWithInt32 { ... }
+    fn new(names: &CustomStepperWithInt32Names) -> CustomStepperWithInt32 {
+        CustomStepperWithInt32 { names: *names, value: 0, text: String::with_capacity(12) }
+    }
 
     fn handle(&mut self, cx: &mut WidgetCx<'_, CustomStepperWithInt32Signal>, event: WidgetEvent<CustomStepperWithInt32Handler>) {
         let step: i32 = match event.handler {
@@ -2820,10 +2823,9 @@ where it is.
 - **In a `repeat` row** each row is in an arrangement of its own.
 
 From code, a build writes one `enum` per widget that declares
-arrangements, and the calls name the instance (nothing checks this
-example: the names are the ones a build writes):
+arrangements, and the calls name the instance:
 
-```rust partial
+```rust
 rt.go_in(&NAMES.restore_switch, OptionSwitchArrangement::Second);
 rt.toggle_in(&NAMES.adjust_switch, OptionSwitchArrangement::First);
 if rt.arrangement_in(&NAMES.restore_switch) == OptionSwitchArrangement::Base {
@@ -3279,10 +3281,9 @@ View page {
 
 A tap on `hallLamp` dims its bulb and leaves the bulb of `deskLamp` as
 it was. From code, a build writes one `enum` per widget that declares
-anims, and the calls name the instance (nothing checks this example: the
-names are the ones a build writes):
+anims, and the calls name the instance:
 
-```rust partial
+```rust
 rt.play_in(&page, &NAMES.hall_lamp, LampAnim::Dim, Finish::Nothing);
 if rt.is_playing_in(&page, &NAMES.desk_lamp, LampAnim::Dim) {
     rt.stop_in(&page, &NAMES.desk_lamp, LampAnim::Dim, true);

@@ -163,8 +163,9 @@ language marks an example that is held to a different account:
 The Rust examples are checked too. A block tagged `rust` is cut, line for
 line, from one of two programs the tests compile and run:
 `docs/examples/host_tour.rs`, a small host program, for gogo with a host
-of your own, and `examples/tour`, for a TurboDot program. `rust partial`
-marks the few that nothing checks; each says so beside it.
+of your own, and `examples/tour`, for a TurboDot program and for calls
+that use the names a build writes. `rust partial` marks the few that
+nothing checks; each says so beside it.
 
 ## Status
 

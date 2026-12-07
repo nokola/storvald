@@ -1236,9 +1236,8 @@ mod tests {
             host.ui.set_text(FOOTER.note_count, "kept");
         }
         fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<footer_page::Handler>) {}
-        fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) -> bool {
+        fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
             host.app.page_log.push("art frame");
-            false
         }
         fn after_layout(&mut self, host: &mut Host<AppState>) {
             host.app.page_log.push("art laid out");
@@ -3563,6 +3562,10 @@ mod tests {
         log: Vec<&'static str>,
         /// Frames state still asks for.
         frames_asked: u32,
+        /// True when state's last frame was one it asked for.
+        is_frame_asked: bool,
+        /// True while `HearingPage` needs frames.
+        does_page_need_frames: bool,
         /// Pieces of idle work state has left.
         idle_pieces_left: u32,
         /// Clock and time of last input, as state read them in its last
@@ -3588,16 +3591,15 @@ mod tests {
             let _device: turbodot::wgpu::Device = gpu.device.clone();
             host.app.log.push("state gpu_ready");
         }
-        fn frame(host: &mut turbodot::AppHost<'_, Heard>, _dt_sec: f32) -> bool {
+        fn frame(host: &mut turbodot::AppHost<'_, Heard>, _dt_sec: f32) {
             host.app.log.push("state frame");
             host.app.clock_read = (host.now_secs(), host.last_input_secs());
             host.app.screen_read = Some((*host.screen(), host.safe()));
-            let is_asking: bool = host.app.frames_asked > 0;
+            host.app.is_frame_asked = host.app.frames_asked > 0;
             host.app.frames_asked = host.app.frames_asked.saturating_sub(1);
-            is_asking
         }
         fn needs_frames(host: &turbodot::AppHost<'_, Heard>) -> bool {
-            host.app.is_work_running
+            host.app.is_frame_asked || host.app.is_work_running
         }
         fn screen_changed(host: &mut turbodot::AppHost<'_, Heard>) {
             host.app.log.push("state screen_changed");
@@ -3647,14 +3649,16 @@ mod tests {
         const PAGE: &'static BuiltPage = &edit_page::PAGE;
         type Handler = edit_page::Handler;
         fn handle(&mut self, _host: &mut Host<Heard>, _event: PageEvent<edit_page::Handler>) {}
-        fn frame(&mut self, host: &mut Host<Heard>, _dt_sec: f32) -> bool {
+        fn frame(&mut self, host: &mut Host<Heard>, _dt_sec: f32) {
             host.app.log.push("page frame");
             host.app.page_read = Some((*host.screen(), host.safe(), host.now_secs(), host.last_input_secs()));
             if host.app.does_page_start_work {
                 host.app.does_page_start_work = false;
                 host.app.is_work_running = true;
             }
-            false
+        }
+        fn needs_frames(&self, app: &Heard) -> bool {
+            app.does_page_need_frames
         }
         fn screen_changed(&mut self, host: &mut Host<Heard>) {
             host.app.log.push("page screen_changed");
@@ -3843,7 +3847,7 @@ mod tests {
         program.set_screen_and_insets(notch, turbodot::gogo::Orientation::Landscape, turbodot::gogo::ScreenClass::LandscapeSmall);
         program.frame(800.0, 300.0, 0.5);
         let safe: EdgesEpx = EdgesEpx::from_array(notch);
-        assert_eq!(program.app().screen_read, Some((Screen { safe_epx: safe, ..lying }, safe)));
+        assert_eq!(program.app().screen_read, Some((Screen { notch_epx: safe, ..lying }, safe)));
     }
 
     /// A measured screen of host's is what state and pages read, and a
@@ -3855,7 +3859,7 @@ mod tests {
         // 3 px per dp, the view grown to 2.7 px per epx, a cutout on the
         // right, the keyboard up.
         let cutout = EdgesEpx { left: 0.0, top: 0.0, right: 30.0, bottom: 0.0 };
-        let measured = Screen { size_px: SizePx { w: 2400, h: 1080 }, density: 3.0, px_per_epx: 2.7, view_epx: SizeEpx { w: 2400.0 / 2.7, h: 400.0 }, at_least_scale: 3.0 / 2.7, orientation: DeviceOrientation::LandscapeRight, safe_epx: cutout };
+        let measured = Screen { size_px: SizePx { w: 2400, h: 1080 }, density: 3.0, px_per_epx: 2.7, view_epx: SizeEpx { w: 2400.0 / 2.7, h: 400.0 }, at_least_scale: 3.0 / 2.7, orientation: DeviceOrientation::LandscapeRight, notch_epx: cutout };
         let safe = EdgesEpx { bottom: 180.0, ..cutout };
         program.set_screen(&measured, safe);
         assert_eq!(program.epx(), 2.7, "pages are drawn at the screen's px per epx");
@@ -3892,6 +3896,23 @@ mod tests {
         assert!(program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016), "page started state's work after state's frame");
         assert!(program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016), "the work still runs");
         program.app_mut().is_work_running = false;
+        assert!(!program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016));
+    }
+
+    /// A page that needs frames keeps them coming, and only while it
+    /// says so: it is asked at each frame's end (`Page::needs_frames`).
+    #[test]
+    fn a_page_that_needs_frames_keeps_them_coming() {
+        let mut program: Program<Heard> = hearing_program();
+        // Page's way in ends.
+        for _ in 0..4 {
+            program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.5);
+        }
+        assert!(!program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016), "nothing moves and nobody asks");
+        program.app_mut().does_page_need_frames = true;
+        assert!(program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016), "page needs frames");
+        assert!(program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016), "and still does");
+        program.app_mut().does_page_need_frames = false;
         assert!(!program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016));
     }
 

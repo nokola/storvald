@@ -1,0 +1,27 @@
+// Two switches, each in an arrangement of its own: the widget declares
+// the arrangements, and the code names the instance it flips
+// (`built_names` in `src/lib.rs`).
+widget OptionSwitch {
+    arrangement first
+    arrangement second
+
+    transition first -> second duration=0.5, easing=cubic_out
+    transition second -> first duration=0.5, easing=cubic_out
+
+    when first { other.margin_top = -60 }
+    when second { one.margin_top = 60 }
+
+    Layers box width=60, height=60 {
+        Button other 60x60, halign=left, valign=top, overlay=true,
+            text="2"/_, on:activate=go(second)
+        Button one 60x60, halign=left, valign=top, overlay=true,
+            text="1"/_, on:activate=go(first)
+    }
+}
+
+View switchesPage {
+    Row switches halign=center, valign=center, spacing=20 {
+        OptionSwitch restoreSwitch
+        OptionSwitch adjustSwitch
+    }
+}

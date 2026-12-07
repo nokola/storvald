@@ -1,0 +1,13 @@
+// Two lamps, each with a copy of the widget's anim: the code names the
+// lamp whose bulb it dims (`built_names` in `src/lib.rs`).
+widget Lamp {
+    anim dim { bulb.opacity from=1, to=0, duration=0.3 }
+    Button box width=40, height=40, background=#00000000,
+        on:activate=play(dim) {
+        Rectangle bulb width=40, height=40, color=#FFFFFFFF
+    }
+}
+
+View lampsPage {
+    Row lamps spacing=8 { Lamp hallLamp; Lamp deskLamp }
+}

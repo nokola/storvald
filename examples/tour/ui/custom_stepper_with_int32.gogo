@@ -1,0 +1,14 @@
+// A whole number with a minus and a plus button: a widget with code
+// (`custom_stepper_with_int32` in `src/lib.rs`). Its buttons name its
+// code's handlers; its code steps the number and tells the line that
+// places it.
+widget CustomStepperWithInt32 {
+    code crate::custom_stepper_with_int32::CustomStepperWithInt32
+    signal changed(i32)
+    Row spacing=8 {
+        Button minus text="-"/_, width=40, height=40, on:activate=StepDown
+        // The code starts at 0 too, and writes every number after it.
+        Label value text="0"/_, width=60
+        Button plus text="+"/_, width=40, height=40, on:activate=StepUp
+    }
+}

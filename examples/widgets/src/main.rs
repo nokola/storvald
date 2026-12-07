@@ -296,6 +296,34 @@ mod tests {
         assert_eq!(program.page::<CounterPage>().expect("on screen").widgets.status.text(), "Reset");
     }
 
+    /// A widget that needs frames keeps them coming, placed on the page
+    /// or in a row of a `repeat`: the engine asks each one at a frame's
+    /// end (`Widget::needs_frames`), and stops drawing when all say no.
+    ///
+    /// Needed because a widget's text shown for a while would stay
+    /// until the next touch.
+    #[test]
+    fn a_widget_that_needs_frames_keeps_them_coming() {
+        let _one = ONE_TEST_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let mut program: Program<()> = started();
+        for _ in 0..30 {
+            program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
+        }
+        assert!(!program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016), "a still page: no frame is asked for");
+        // A Note placed on the page.
+        assert!(program.with_page::<CounterPage>(|page, host| page.widgets.status.say_for(&mut host.ui.page, &mut host.ui.runtime, "Saved", 1.0)));
+        assert!(program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.6), "the Note shows its text for a while");
+        assert_eq!(text(&program, PAGE.status.root), "Saved");
+        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.6);
+        assert_eq!(text(&program, PAGE.status.root), "Ready", "its time is up: the text it keeps");
+        assert!(!program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016), "and it asks for no frame");
+        // A Note in a row.
+        assert!(program.with_page::<CounterPage>(|page, host| page.widgets.lines[1].hint.say_for(&mut host.ui.page, &mut host.ui.runtime, "Saved", 1.0)));
+        assert!(program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.6), "the row's Note shows its text for a while");
+        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.6);
+        assert!(!program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016), "and asks for no frame after");
+    }
+
     /// The widgets load when the page is made, a widget's inner widgets
     /// before it: the SizePicker's steppers show 1, the value it set after
     /// they showed 0.
@@ -439,10 +467,12 @@ mod tests {
             self.loads += 1;
             self.widgets.load(page, rt);
         }
-        fn frame(&mut self, page: &mut turbodot::gogo::Page, rt: &mut turbodot::gogo::Runtime, dt_sec: f32) -> bool {
+        fn frame(&mut self, page: &mut turbodot::gogo::Page, rt: &mut turbodot::gogo::Runtime, dt_sec: f32) {
             self.frames += 1;
-            let _ = self.widgets.frame(page, rt, dt_sec);
-            self.frames <= self.frames_asked
+            self.widgets.frame(page, rt, dt_sec);
+        }
+        fn needs_frames(&self) -> bool {
+            self.frames <= self.frames_asked || self.widgets.needs_frames()
         }
         fn after_layout(&mut self, page: &mut turbodot::gogo::Page, rt: &mut turbodot::gogo::Runtime, rects: &[turbodot::gogo::Rect]) {
             assert!(!rects.is_empty(), "the page's rectangles of this frame");

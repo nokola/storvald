@@ -437,12 +437,11 @@ impl<A: App> Ui<A> {
     /// The pages' part of a frame, after the program's state had its own
     /// (`Program::app_frame`): advances tweens/anims/flings, then lays
     /// out every page that changed against `platform` (`set_screen`).
-    /// `is_app_asking_for_frames`: what the state's part returned.
     ///
     /// Returns true while a page moves.
-    fn frame_pages(&mut self, dt: f32, size: (u32, u32), epx: f32, platform: &PagePlatform, is_app_asking_for_frames: bool) -> bool {
+    fn frame_pages(&mut self, dt: f32, size: (u32, u32), epx: f32, platform: &PagePlatform) -> bool {
         let is_program_animating: bool = self.program.frame_after_app(size.0 as f32 / epx, size.1 as f32 / epx, dt);
-        self.is_program_moving = is_program_animating | is_app_asking_for_frames;
+        self.is_program_moving = is_program_animating;
         let is_stack_moving: bool = self.stack.frame(dt, size, epx, platform, self.program.assets());
         is_stack_moving | is_program_animating
     }
@@ -452,15 +451,15 @@ impl<A: App> Ui<A> {
     #[cfg(test)]
     fn frame(&mut self, dt: f32, size: (u32, u32), screen: &Screen, safe: EdgesEpx) -> bool {
         let platform: PagePlatform = self.set_screen(screen, safe);
-        let is_app_asking_for_frames: bool = self.program.app_frame(dt);
-        self.frame_pages(dt, size, screen.px_per_epx, &platform, is_app_asking_for_frames)
+        self.program.app_frame(dt);
+        self.frame_pages(dt, size, screen.px_per_epx, &platform)
     }
 
     /// True while the program still needs frames with nobody touching
-    /// the screen: its state or a page of it asked for more, a page
-    /// moves, or a `loading=lazy` picture is still on the decode thread.
-    /// The app's hooks can ask for frames too (`Hooks::needs_frames`),
-    /// and the state once more at the frame's end (`App::needs_frames`).
+    /// the screen: a page moves, or a `loading=lazy` picture is still on
+    /// the decode thread. The app's hooks can ask for frames too
+    /// (`Hooks::needs_frames`), and the state and each page are asked
+    /// at the frame's end (`App::needs_frames`, `Page::needs_frames`).
     ///
     /// Needed by the loop's sleep (the park on Android, the idle wait on
     /// a PC): asleep, a tip would stop half shown, and a late picture
@@ -1921,11 +1920,11 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             self.keep_frames_for(FRAMES_AFTER_SCREEN_CHANGE_SECS);
             self.device.confirm_handled_orientation_change();
         }
-        let is_app_asking_for_frames: bool = self.ui.program.app_frame(dt);
+        self.ui.program.app_frame(dt);
         let app: FramePart = part_since(app_start, app_allocs_at);
         let pages_frame_start = Instant::now();
         let pages_frame_allocs_at: u64 = alloc_count::allocations();
-        let is_animating: bool = self.ui.frame_pages(dt, screen, epx, &platform, is_app_asking_for_frames);
+        let is_animating: bool = self.ui.frame_pages(dt, screen, epx, &platform);
         self.with_hooks(|h, cx| h.after_pages(cx));
         self.ui.sync_edit_bar(screen, epx);
         let pages_frame: FramePart = part_since(pages_frame_start, pages_frame_allocs_at);
@@ -2277,10 +2276,11 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         // (`IdleWait.noteSignalQueued`).
         let is_answer_due: bool = !cfg!(target_os = "android") && self.ui.program.is_waiting_for_answer();
         let is_program_busy: bool = self.ui.is_program_busy() || self.hooks.needs_frames(&self.ui.program) || self.is_earlier_run_pending || is_answer_due;
-        // The state is asked last, by a loop that would sleep: its word
-        // now, after every page's frame, where a page may have started
-        // work of the state's (`App::needs_frames`).
-        let may_sleep: bool = !is_program_busy && self.options.shot.is_none() && self.awake.may_sleep(now_secs, !self.mouse_buttons.is_none(), is_typing) && !self.ui.program.app_needs_frames();
+        // The state and the pages are asked last, by a loop that would
+        // sleep: their word now, after every page's frame, where one may
+        // have started work of the state's or of another page's
+        // (`App::needs_frames`, `Page::needs_frames`).
+        let may_sleep: bool = !is_program_busy && self.options.shot.is_none() && self.awake.may_sleep(now_secs, !self.mouse_buttons.is_none(), is_typing) && !self.ui.program.needs_frames();
         if cfg!(target_os = "android") && can_draw && may_sleep {
             self.park();
         }
@@ -2337,9 +2337,8 @@ const SAVED_PAGES_FILE: &str = "saved_pages.json";
 ///
 /// Needed so every app sleeps by one rule with no code of its own: the
 /// loop draws no frame while nothing can change, and never stops under a
-/// finger. What only the app knows it adds itself: its state's and its
-/// pages' `frame` return true, its state's `needs_frames`, its hooks'
-/// `needs_frames`.
+/// finger. What only the app knows it adds itself: its state's, its
+/// pages' and its hooks' `needs_frames`.
 #[derive(Default)]
 struct Awake {
     /// Fingers down, a bit each. A finger numbered 32 or more shares bit
