@@ -142,7 +142,7 @@ pub(crate) struct ProgramFacts {
     /// Screen pages are laid out against (`Program::set_screen`), or
     /// one made of the frame's size (`Screen::of_view`).
     pub(crate) screen: Screen,
-    /// Safe edges pages are laid out against: `screen.notch_epx`, bottom
+    /// Safe edges pages are laid out against: `screen.safe_epx`, bottom
     /// raised over system bars and a risen keyboard.
     pub(crate) safe: EdgesEpx,
     /// Program's clock, in seconds (`Program::now_secs`).

@@ -88,14 +88,14 @@ fn a_same_size_landscape_flip_recalculates_from_the_cutout_side() {
     assert_eq!(screens.screen().orientation, DeviceOrientation::LandscapeRight);
     let at_least_scale: f32 = screens.screen().at_least_scale;
     assert!(near(at_least_scale, 400.0 / 360.0), "{at_least_scale}");
-    assert!(near(screens.screen().notch_epx.right, 44.0 * at_least_scale), "{:?}", screens.screen().notch_epx);
+    assert!(near(screens.screen().safe_epx.right, 44.0 * at_least_scale), "{:?}", screens.screen().safe_epx);
     assert!(!screens.recalculate_if_needed(&right_cutout), "the same reading is a compare");
 
     // The phone turns 180°: same window size, the cutout is now on the left.
     let left_cutout: ScreenReadings = readings(1920, 1080, 3.0, Some(cutout(132, 0, 0, 0, 1920, 1080)));
     assert!(screens.recalculate_if_needed(&left_cutout), "a same-size flip must measure");
     assert_eq!(screens.screen().orientation, DeviceOrientation::LandscapeLeft);
-    assert!(near(screens.screen().notch_epx.left, 44.0 * at_least_scale) && near(screens.screen().notch_epx.right, 0.0), "{:?}", screens.screen().notch_epx);
+    assert!(near(screens.screen().safe_epx.left, 44.0 * at_least_scale) && near(screens.screen().safe_epx.right, 0.0), "{:?}", screens.screen().safe_epx);
 
     // An immersive-mode tie (insets zeroed for a frame) keeps the side.
     let tie: ScreenReadings = readings(1920, 1080, 3.0, Some(cutout(0, 0, 0, 0, 1920, 1080)));
@@ -114,11 +114,11 @@ fn a_same_size_portrait_flip_moves_the_notch() {
     let top: ScreenReadings = readings(1080, 2340, 3.0, Some(cutout(0, 103, 0, 0, 1080, 2340)));
     let bottom: ScreenReadings = readings(1080, 2340, 3.0, Some(cutout(0, 0, 0, 103, 1080, 2340)));
     assert!(screens.recalculate_if_needed(&top));
-    assert!(near(screens.screen().notch_epx.top, 103.0 / 3.0));
+    assert!(near(screens.screen().safe_epx.top, 103.0 / 3.0));
     assert!(screens.recalculate_if_needed(&bottom), "the cutout moved edges: measure");
-    assert!(near(screens.screen().notch_epx.top, 0.0) && near(screens.screen().notch_epx.bottom, 103.0 / 3.0), "{:?}", screens.screen().notch_epx);
+    assert!(near(screens.screen().safe_epx.top, 0.0) && near(screens.screen().safe_epx.bottom, 103.0 / 3.0), "{:?}", screens.screen().safe_epx);
     assert!(screens.recalculate_if_needed(&top), "and back");
-    assert!(near(screens.screen().notch_epx.top, 103.0 / 3.0) && near(screens.screen().notch_epx.bottom, 0.0), "{:?}", screens.screen().notch_epx);
+    assert!(near(screens.screen().safe_epx.top, 103.0 / 3.0) && near(screens.screen().safe_epx.bottom, 0.0), "{:?}", screens.screen().safe_epx);
     assert!(!screens.recalculate_if_needed(&top), "the same reading is still a compare");
 }
 
@@ -135,7 +135,7 @@ fn a_side_navigation_bar_is_not_cutout_evidence() {
     assert_eq!(s.orientation, DeviceOrientation::LandscapeLeft);
     // 780x360 epx is under the 400-epx landscape minimum: the notch
     // grows with the view (34.3 raw epx × at_least_scale).
-    assert!(near(s.notch_epx.left, 103.0 / 3.0 * s.at_least_scale) && near(s.notch_epx.right, 0.0), "{:?}", s.notch_epx);
+    assert!(near(s.safe_epx.left, 103.0 / 3.0 * s.at_least_scale) && near(s.safe_epx.right, 0.0), "{:?}", s.safe_epx);
     // The bars' bottom (0 here) adds nothing; a side bar is not in `safe`.
     assert!(near(s.safe_with_ime_lift(Some(pass)).bottom, 0.0));
 }
@@ -146,13 +146,13 @@ fn the_notch_simulation_forces_a_measure_and_the_edges_apply_verbatim() {
     let r: ScreenReadings = readings(720, 1560, 2.0, None);
     screens.recalculate_if_needed(&r);
     assert!(screens.set_notch_simulation(Some((34.33, 0.0)), None, &r), "the simulation is not in the cache key: it forces the measure");
-    assert!(near(screens.screen().notch_epx.top, 34.33), "{:?}", screens.screen().notch_epx);
+    assert!(near(screens.screen().safe_epx.top, 34.33), "{:?}", screens.screen().safe_epx);
     assert_eq!(screens.notch_simulation_epx(), Some((34.33, 0.0)));
     let edges = EdgesEpx { left: 30.0, top: 50.0, right: 40.0, bottom: 20.0 };
     assert!(screens.set_notch_simulation(None, Some(edges), &r));
-    assert_eq!(screens.screen().notch_epx, edges, "all four edges as given, no turning, no scale");
+    assert_eq!(screens.screen().safe_epx, edges, "all four edges as given, no turning, no scale");
     assert!(screens.set_notch_simulation(None, None, &r));
-    assert_eq!(screens.screen().notch_epx, EdgesEpx::default());
+    assert_eq!(screens.screen().safe_epx, EdgesEpx::default());
 }
 
 #[test]
@@ -163,7 +163,7 @@ fn the_keyboard_lifts_the_safe_bottom_above_the_bars() {
     // bottom, 20 view epx.
     let down: InsetsReading = InsetsReading { bars_bottom: 60, window_w: 1080, window_h: 2340, ..InsetsReading::default() };
     screens.recalculate_if_needed(&readings(1080, 2340, 3.0, Some(down)));
-    assert!(near(screens.screen().notch_epx.bottom, 0.0));
+    assert!(near(screens.screen().safe_epx.bottom, 0.0));
     assert!(near(screens.screen().safe_with_ime_lift(Some(down)).bottom, 20.0));
     // Keyboard up to 900 px: the taller of bars and keyboard, 300 epx.
     let up: InsetsReading = InsetsReading { ime_bottom: 900, ..down };
@@ -173,8 +173,8 @@ fn the_keyboard_lifts_the_safe_bottom_above_the_bars() {
     let flipped: InsetsReading = InsetsReading { cutout_bottom: 247, bars_bottom: 60, window_w: 1080, window_h: 2340, ..InsetsReading::default() };
     screens.recalculate_if_needed(&readings(1080, 2340, 3.0, Some(flipped)));
     let s: Screen = *screens.screen();
-    assert!(near(s.safe_with_ime_lift(Some(flipped)).bottom, s.notch_epx.bottom.max(20.0)));
-    assert!(near(s.safe_with_ime_lift(None).bottom, s.notch_epx.bottom));
+    assert!(near(s.safe_with_ime_lift(Some(flipped)).bottom, s.safe_epx.bottom.max(20.0)));
+    assert!(near(s.safe_with_ime_lift(None).bottom, s.safe_epx.bottom));
 }
 
 /// A screen turns epx into device pixels and back, and names its class

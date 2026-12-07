@@ -111,19 +111,19 @@ pub struct Screen {
     pub at_least_scale: f32,
     /// Which way the phone is held; a PC's from the window's shape.
     pub orientation: DeviceOrientation,
-    /// The notch in epx: a cutout's insets, on the edges it sits on, or
-    /// a pretend notch.
+    /// The screen's own safe edges in epx: a cutout's insets, on the
+    /// edges it sits on, or a pretend notch.
     ///
     /// Gotcha: not the edges a page lays out against (`Host::safe`): a
     /// risen keyboard and the system bars are not in it
     /// (`safe_with_ime_lift`).
-    pub notch_epx: EdgesEpx,
+    pub safe_epx: EdgesEpx,
 }
 
 impl Screen {
     /// The screen of a program no window measures (a test, a page drawn
     /// to a picture): a view of `view_epx` at `px_per_epx` device pixels
-    /// per epx, with `notch_epx` as its notch.
+    /// per epx, with `safe_epx` as its safe edges.
     ///
     /// Needed so a page reads its screen the same way with a window and
     /// without one (`Host::screen`).
@@ -131,10 +131,10 @@ impl Screen {
     /// A view wider than tall is held with the portrait top on the left
     /// (`LandscapeLeft`), as a PC's window is. Its density is
     /// `px_per_epx`: nothing grew the view.
-    pub fn of_view(view_epx: SizeEpx, px_per_epx: f32, notch_epx: EdgesEpx) -> Screen {
+    pub fn of_view(view_epx: SizeEpx, px_per_epx: f32, safe_epx: EdgesEpx) -> Screen {
         let size_px = SizePx { w: (view_epx.w * px_per_epx).round() as i32, h: (view_epx.h * px_per_epx).round() as i32 };
         let orientation: DeviceOrientation = if view_epx.w > view_epx.h { DeviceOrientation::LandscapeLeft } else { DeviceOrientation::Portrait };
-        Screen { size_px, density: px_per_epx, px_per_epx, view_epx, at_least_scale: 1.0, orientation, notch_epx }
+        Screen { size_px, density: px_per_epx, px_per_epx, view_epx, at_least_scale: 1.0, orientation, safe_epx }
     }
 
     /// Device pixels from epx: a length the pages lay out in, as the
@@ -202,14 +202,14 @@ impl Screen {
         // (the resolver hands a top of 0), and both stack at the bottom.
         let bottom: f32 = bottom_notch_epx * at_least_scale;
         let top: f32 = top_notch_epx * at_least_scale;
-        let notch_epx: EdgesEpx = match orientation {
+        let safe_epx: EdgesEpx = match orientation {
             DeviceOrientation::Portrait => EdgesEpx { top, bottom, ..EdgesEpx::default() },
             DeviceOrientation::PortraitUpsideDown => EdgesEpx { bottom: (bottom_notch_epx + top_notch_epx) * at_least_scale, ..EdgesEpx::default() },
             DeviceOrientation::LandscapeLeft => EdgesEpx { left: top, bottom, ..EdgesEpx::default() },
             DeviceOrientation::LandscapeRight => EdgesEpx { right: top, bottom, ..EdgesEpx::default() },
         };
 
-        Screen { size_px, density, px_per_epx: size_px.w as f32 / view_epx.w, view_epx, at_least_scale, orientation, notch_epx }
+        Screen { size_px, density, px_per_epx: size_px.w as f32 / view_epx.w, view_epx, at_least_scale, orientation, safe_epx }
     }
 
     /// The screen's size in density units: the view's size before
@@ -221,7 +221,7 @@ impl Screen {
         SizeEpx { w: self.size_px.w as f32 / self.density, h: self.size_px.h as f32 / self.density }
     }
 
-    /// The safe edges every page lays out against: `notch_epx` with the
+    /// The safe edges every page lays out against: `safe_epx` with the
     /// bottom raised to the system bars or a risen soft keyboard when
     /// either stands taller there.
     ///
@@ -233,7 +233,7 @@ impl Screen {
     #[cfg(feature = "window")]
     pub fn safe_with_ime_lift(&self, insets: Option<InsetsReading>) -> EdgesEpx {
         let bottom_px: f32 = insets.map(|i| i.ime_bottom.max(i.bars_bottom).max(0) as f32).unwrap_or(0.0);
-        EdgesEpx { bottom: self.notch_epx.bottom.max(bottom_px / self.px_per_epx), ..self.notch_epx }
+        EdgesEpx { bottom: self.safe_epx.bottom.max(bottom_px / self.px_per_epx), ..self.safe_epx }
     }
 }
 
@@ -414,7 +414,7 @@ impl ScreenService {
         }
 
         if let Some(edges) = self.notch_simulation_edges_epx {
-            self.screen.notch_epx = edges;
+            self.screen.safe_epx = edges;
         }
 
         true

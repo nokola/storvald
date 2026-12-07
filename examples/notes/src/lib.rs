@@ -3847,7 +3847,7 @@ mod tests {
         program.set_screen_and_insets(notch, turbodot::gogo::Orientation::Landscape, turbodot::gogo::ScreenClass::LandscapeSmall);
         program.frame(800.0, 300.0, 0.5);
         let safe: EdgesEpx = EdgesEpx::from_array(notch);
-        assert_eq!(program.app().screen_read, Some((Screen { notch_epx: safe, ..lying }, safe)));
+        assert_eq!(program.app().screen_read, Some((Screen { safe_epx: safe, ..lying }, safe)));
     }
 
     /// A measured screen of host's is what state and pages read, and a
@@ -3859,7 +3859,7 @@ mod tests {
         // 3 px per dp, the view grown to 2.7 px per epx, a cutout on the
         // right, the keyboard up.
         let cutout = EdgesEpx { left: 0.0, top: 0.0, right: 30.0, bottom: 0.0 };
-        let measured = Screen { size_px: SizePx { w: 2400, h: 1080 }, density: 3.0, px_per_epx: 2.7, view_epx: SizeEpx { w: 2400.0 / 2.7, h: 400.0 }, at_least_scale: 3.0 / 2.7, orientation: DeviceOrientation::LandscapeRight, notch_epx: cutout };
+        let measured = Screen { size_px: SizePx { w: 2400, h: 1080 }, density: 3.0, px_per_epx: 2.7, view_epx: SizeEpx { w: 2400.0 / 2.7, h: 400.0 }, at_least_scale: 3.0 / 2.7, orientation: DeviceOrientation::LandscapeRight, safe_epx: cutout };
         let safe = EdgesEpx { bottom: 180.0, ..cutout };
         program.set_screen(&measured, safe);
         assert_eq!(program.epx(), 2.7, "pages are drawn at the screen's px per epx");

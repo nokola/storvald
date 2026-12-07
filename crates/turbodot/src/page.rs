@@ -187,7 +187,7 @@ impl<'a, A: 'static> Host<'a, A> {
     /// upright. A page told of a change (`Page::screen_changed`) reads
     /// the new screen here.
     ///
-    /// Gotcha: `screen().notch_epx` holds cutout alone. Edges a page is
+    /// Gotcha: `screen().safe_epx` holds cutout alone. Edges a page is
     /// laid out against: `safe`.
     ///
     /// With no window: a screen made of frame's size

@@ -2024,7 +2024,7 @@ The screen and the clock come from the host too, each as one call:
   reads its size here.
 - `host.safe()` is the safe edges in epx, the same numbers
   `padding=safe` uses: a cutout's insets, with the bottom raised over
-  the system bars and a risen keyboard. `host.screen().notch_epx` is the
+  the system bars and a risen keyboard. `host.screen().safe_epx` is the
   cutout alone.
 - `host.now_secs()` is the program's clock, and `host.last_input_secs()`
   the clock at the user's last touch, key or wheel turn.
