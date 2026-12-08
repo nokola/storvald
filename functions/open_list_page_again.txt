@@ -1,4 +1,4 @@
-# `open_list_page_again` at commit 533597f266f5b3831096f2443053c41e4e77a539: instructions by function, 1838711 in all.
+# `open_list_page_again` at commit 0f6821adba73e0593ca626a9c0024eaf9308fcec: instructions by function, 1838736 in all.
 # A function's own code only: what it calls is counted at the called function.
 252582 _int_malloc
 159222 <gogo_ui::runtime::Watchers>::extend
@@ -63,7 +63,7 @@
 2400 <alloc::vec::Vec<gogo_ui::page::ValueFollow> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::ValueFollow, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::page::ValueFollow>, <gogo_ui::page::Page>::clone_subtree::{closure#13}>, <gogo_ui::page::Page>::clone_subtree::{closure#14}>>>::from_iter
 2360 __rustc::__rust_no_alloc_shim_is_unstable_v2
 2068 __rustc::__rust_dealloc
-1824 <gogo_ui::runtime::Resolved>::prop_by_id
+1856 <gogo_ui::runtime::Resolved>::prop_by_id
 1753 <core::iter::adapters::map::Map<core::slice::iter::Iter<alloc::borrow::Cow<str>>, <turbodot::page::HandlerTable<storvald_perf::ui::list_page::Handler>>::read::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<turbodot::page::NameUse<storvald_perf::ui::list_page::Handler>, <alloc::vec::Vec<turbodot::page::NameUse<storvald_perf::ui::list_page::Handler>>>::extend_trusted<core::iter::adapters::map::Map<core::slice::iter::Iter<alloc::borrow::Cow<str>>, <turbodot::page::HandlerTable<storvald_perf::ui::list_page::Handler>>::read::{closure#0}>>::{closure#0}>::{closure#0}>
 1651 <gogo_ui::tree::PlacedTree>::build
 1590 <gogo_ui::page::Page>::prop_by_id
@@ -83,7 +83,7 @@
 641 <storvald_perf::pages::ListPage as turbodot::page::Page<storvald_perf::AppState>>::show
 604 <gogo_ui::anim::Player>::new
 583 gogo_ui::draw::drawn_rect
-577 <gogo_ui::runtime::Runtime>::play_hook_on_drawn_nodes
+570 <gogo_ui::runtime::Runtime>::play_hook_on_drawn_nodes
 552 gogo_ui::draw::hit_laid_at
 549 <gogo_ui::runtime::Runtime>::set_screen
 529 <gogo_ui::input::Input>::touch_press

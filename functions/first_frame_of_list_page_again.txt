@@ -1,9 +1,9 @@
-# `first_frame_of_list_page_again` at commit 533597f266f5b3831096f2443053c41e4e77a539: instructions by function, 8341580 in all.
+# `first_frame_of_list_page_again` at commit 0f6821adba73e0593ca626a9c0024eaf9308fcec: instructions by function, 8354982 in all.
 # A function's own code only: what it calls is counted at the called function.
 1547302 <gogo_ui::page::Page>::kind_default::{closure#0}
 1280313 <gogo_ui::runtime::Resolved>::override_of_by_id
 1054218 <gogo_ui::page::Page>::prop_by_id
-928893 <gogo_ui::runtime::Resolved>::prop_by_id
+942119 <gogo_ui::runtime::Resolved>::prop_by_id
 660563 gogo_ui::draw::walk'2
 272468 <gogo_ui::runtime::Resolved>::written_from
 260234 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
@@ -31,7 +31,7 @@
 34744 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&u64>
 33286 gogo_ui::runtime::ladder_motion_and_seat
 28916 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
-27704 <gogo_text::TextEngine>::measure
+27880 <gogo_text::TextEngine>::measure
 27608 <gogo_ui::layout::Lay>::inner_of
 25480 <gogo_ui::layout::Lay>::seat
 24770 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next

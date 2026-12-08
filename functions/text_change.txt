@@ -1,11 +1,11 @@
-# `text_change` at commit 533597f266f5b3831096f2443053c41e4e77a539: instructions by function, 69587 in all.
+# `text_change` at commit 0f6821adba73e0593ca626a9c0024eaf9308fcec: instructions by function, 69678 in all.
 # A function's own code only: what it calls is counted at the called function.
 13850 gogo_ui::draw::walk'2
 8150 <gogo_ui::page::Page>::kind_default::{closure#0}
 6468 <gogo_ui::runtime::Resolved>::override_of_by_id
 5585 <gogo_ui::page::Page>::prop_by_id
 5535 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
-5418 <gogo_ui::runtime::Resolved>::prop_by_id
+5509 <gogo_ui::runtime::Resolved>::prop_by_id
 2987 __memcpy_avx_unaligned_erms
 2059 gogo_ui::runtime::resolve_into
 1752 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>

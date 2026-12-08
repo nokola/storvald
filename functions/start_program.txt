@@ -1,4 +1,4 @@
-# `start_program` at commit 533597f266f5b3831096f2443053c41e4e77a539: instructions by function, 709582 in all.
+# `start_program` at commit 0f6821adba73e0593ca626a9c0024eaf9308fcec: instructions by function, 709751 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
 27627 _int_malloc
@@ -15,7 +15,7 @@
 11832 parley_engine::shape::shaped_text::push_glyph_buffer
 11732 <parley::shape::FontSelector<()> as parley_engine::shape::shaper::FontSelector>::select_font
 11410 <icu_segmenter::line::v1::LineBreakIteratorV1<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
-10935 <gogo_ui::runtime::Resolved>::prop_by_id
+11102 <gogo_ui::runtime::Resolved>::prop_by_id
 10277 <gogo_ui::runtime::Resolved>::override_of_by_id
 9546 <parley::layout::line_break::BreakLines<()>>::break_next
 9111 <harfrust::ot::lookup::CachedSubtable>::coverage_index_uncached
@@ -198,7 +198,7 @@
 297 <read_fonts::model::font::SharedFont>::kind
 296 <gogo_ui::runtime::Resolved as core::clone::Clone>::clone_from
 293 <turbodot::program::Program<storvald_perf::AppState>>::make
-288 <gogo_ui::runtime::Runtime>::play_hook_on_drawn_nodes
+290 <gogo_ui::runtime::Runtime>::play_hook_on_drawn_nodes
 276 <parley::layout::line_break::BreakLines<()>>::new
 272 fontique::fallback::canonical_locale
 271 <harfrust::ot::map::OtMapBuilder>::new
