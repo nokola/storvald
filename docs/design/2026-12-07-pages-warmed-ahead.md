@@ -1,7 +1,7 @@
 # A marked page that is alive and not drawn is warmed ahead of its first open (2026-12-07)
 
-Status: built, but for its last step (see "Order of building"). Asked
-for by the user 2026-12-07 ("yes, write the design"), and ruled the
+Status: built, but for step 4, which no measure asked for (see "Order
+of building"). Asked for by the user 2026-12-07 ("yes, write the design"), and ruled the
 same day on its five open points: a piece of 2 ms ("1- yes"), only the
 pages an app marks ("only marked"), every picture of such a page
 decoded on the decode thread ("3- yes"), a dialog hidden by its box
@@ -183,7 +183,29 @@ pictures: they come from warming.
    page's textures, drawn once into a small target while idle. Not
    built.
 5. **TurboDot's boot warm of letters** (`start.rs`: an alphabet at
-   five font sizes written in the engine) is deleted if an app's start
-   measures the same without it: the first page's own frame draws its
-   letters, and the marked pages are warmed from their own lists. Not
-   done yet: it waits for the measure.
+   five font sizes written in the engine) is deleted: the first page's
+   own frame draws its letters, and the marked pages are warmed from
+   their own lists. Done, after the measure the user asked for. On the
+   phone of 2014 the alphabet was 374 letters drawn in 17 ms at every
+   start; without it the first frame draws the 9 letters it shows, and
+   the app's start reads the same or a little earlier (first frame at
+   965 to 1040 ms in four starts, 990 to 1072 with the alphabet). What
+   the alphabet saved later: 37 letters, about 2 ms, at the first open
+   of one page that is not marked.
+
+## What the measure showed
+
+The same app on the same phone, each page's first open after a start,
+before and after (2026-12-07):
+
+| Page | Longest frame before | After |
+|---|---|---|
+| the list of 60 tiles, made ahead and marked | 44 and 56 ms, then two frames of 20 to 22 ms while its pictures arrive | 22 ms in one open (10 ms of it the GPU's submit), no frame over 20 ms in the other |
+| the dialog set ahead as a child page, marked, hidden by its box | 50 ms | 27 ms: 23 ms of it the dialog's own work when it shows |
+
+Each start warmed three marked pages in 9 to 21 pieces a page, done
+about 1.5 s after the first frame. No frame is drawn while the app
+sits still, as before. The frame that makes the pages ahead now also
+lays out a dialog that was laid out at its first show before: its
+pages' part reads 145 to 211 ms in six starts, against 142 and 167 ms
+in two starts before.

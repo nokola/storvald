@@ -1405,7 +1405,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                 p.runtime.play_entrances(&p.page);
             }
         }
-        log::info!("TURBODOT_BOOT ui ready (images + glyph warm) in {} ms, at {} ms", start.elapsed().as_millis(), self.boot.elapsed().as_millis());
+        log::info!("TURBODOT_BOOT ui ready (images warmed) in {} ms, at {} ms", start.elapsed().as_millis(), self.boot.elapsed().as_millis());
         self.gfx = Some(gfx);
         self.with_hooks(move |h, cx| h.gpu_ready(cx, parts));
         // The program's state next: it has what the hooks handed it.
