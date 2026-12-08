@@ -6,6 +6,8 @@
 //! bold or italic (shipped FontLoader.MakeStyled emboldened and skewed
 //! any TTF the same way).
 
+use std::sync::Arc;
+
 pub const BOLD_SUFFIX: &str = "#bold";
 pub const ITALIC_SUFFIX: &str = "#italic";
 pub const BOLD_ITALIC_SUFFIX: &str = "#bold-italic";
@@ -34,9 +36,65 @@ pub fn split_style(key: &str) -> (&str, bool, bool) {
     }
 }
 
+/// A font's key that a text engine holds a face under: what code
+/// writes a node's font with (`Runtime::set_font`).
+///
+/// Needed so a mistyped key cannot reach a node: a text engine draws
+/// a key it holds no face under in its first font and says nothing.
+/// No text turns into a `FontKey` on its own; the engine's calls that
+/// add or find a face hand one out (`gogo-text`'s `add_face`,
+/// `add_system_face`, `face_key`).
+///
+/// The text sits behind a shared pointer: a clone copies no text.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct FontKey(Arc<str>);
+
+impl FontKey {
+    /// The key of a face the calling text engine holds under `key`.
+    ///
+    /// Needed public because the engine is another crate (`gogo-text`,
+    /// a host's own, a test's stand-in for one).
+    ///
+    /// WARNING: only a text engine calls this, and only for a key it
+    /// has a face under. Page code that calls it with a text of its own
+    /// is back to a bare string: a wrong key draws in the first font.
+    pub fn of_face_in_engine(key: &str) -> FontKey {
+        FontKey(Arc::from(key))
+    }
+
+    /// The key as text, a style ending included (`"Title#bold"`).
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// This face drawn bold, italic, both or plain: faux styles, the
+    /// engine thickens and skews the face's own letters. A style this
+    /// key already carries is replaced.
+    ///
+    /// Returns this key when it carries that style already (no
+    /// allocation), else a new key.
+    pub fn styled(&self, is_bold: bool, is_italic: bool) -> FontKey {
+        let (base, was_bold, was_italic): (&str, bool, bool) = split_style(&self.0);
+        if (was_bold, was_italic) == (is_bold, is_italic) {
+            return self.clone();
+        }
+        FontKey(Arc::from(styled_key(base, is_bold, is_italic)))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_font_key_takes_a_style_and_swaps_it_for_another() {
+        let plain: FontKey = FontKey::of_face_in_engine("res://x.ttf");
+        assert_eq!(plain.styled(false, false), plain);
+        let bold: FontKey = plain.styled(true, false);
+        assert_eq!(bold.as_str(), "res://x.ttf#bold");
+        assert_eq!(bold.styled(false, true).as_str(), "res://x.ttf#italic", "the bold ending went, the italic one came");
+        assert_eq!(bold.styled(false, false), plain);
+    }
 
     #[test]
     fn a_style_rides_the_key_and_comes_back_off() {

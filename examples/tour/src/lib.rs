@@ -121,7 +121,6 @@ pub fn program(saved_pick: Option<String>) -> Result<Program<AppState>, String> 
 /// menu beside a button" and "How do I show text in a font the user
 /// picks": the home page (`ui/home_page.gogo`).
 pub mod home {
-    use turbodot::gogo::{NO_KEY, PropKey, StrId, Value};
     use turbodot::prelude::*;
 
     use crate::AppState;
@@ -183,9 +182,9 @@ pub mod home {
                     host.with_page::<ToastPage>(|toast, host| toast.say(host, "Notes, a TurboDot example"));
                 }
                 Handler::PickFont => {
-                    host.fonts.add_face("picked://daniel", DANIEL_TTF.to_vec());
-                    let key: StrId = host.ui.page.intern("picked://daniel");
-                    host.ui.runtime.set_prop(NAMES.caption, PropKey::Font, Value::VText { text: key, key: NO_KEY });
+                    if let Some(key) = host.fonts.add_face("picked://daniel", DANIEL_TTF.to_vec()) {
+                        host.ui.set_font(NAMES.caption, &key);
+                    }
                 }
             }
         }
@@ -1362,7 +1361,7 @@ mod tests {
         program.tap(HOME.pick_font, 2.0);
         frame(&mut program, 0.016);
         let mut has_face: bool = false;
-        assert!(program.with_page::<HomePage>(|_, host| has_face = host.fonts.has_face("picked://daniel")));
+        assert!(program.with_page::<HomePage>(|_, host| has_face = host.fonts.face_key("picked://daniel").is_some()));
         assert!(has_face, "the page's code added the face");
         let width: f32 = program.ui().layout().expect("laid out").rect(HOME.caption).w;
         assert!(width > width_before + 1.0, "the title is laid out in the bold face in the frame of the tap: {width_before} then {width}");

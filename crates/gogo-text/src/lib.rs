@@ -46,7 +46,7 @@ use std::ops::Range;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use gogo_ui::layout::TextMeasure;
-use gogo_ui::ImageKey;
+use gogo_ui::{FontKey, ImageKey};
 
 mod parley_parts;
 use parley_parts::Face;
@@ -867,6 +867,18 @@ impl TextEngine {
     /// Whether `key` (style suffix ignored) names a registered face.
     pub fn has_face(&self, key: &str) -> bool {
         self.faces.contains_key(split_style(key).0)
+    }
+
+    /// The key of the face `key` names, a style ending kept: for a
+    /// face a page's file names (`font="res://.."`), or one added
+    /// before.
+    ///
+    /// Needed by code that writes a font on a node
+    /// (`gogo_ui::Runtime::set_font`) and did not add the face itself.
+    ///
+    /// Returns `None` when no face is under `key`.
+    pub fn face_key(&self, key: &str) -> Option<FontKey> {
+        self.has_face(key).then(|| FontKey::of_face_in_engine(key))
     }
 
     /// The family names `load_system_fonts` found (empty before it ran).

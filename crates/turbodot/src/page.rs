@@ -4,7 +4,7 @@ use std::any::{Any, TypeId};
 use std::cell::RefCell;
 
 use gogo_text::TextEngine;
-use gogo_ui::{ChildPageName, CommandSurface, Event, EventKind, HandlerName, NodeId, Signals, StaticPage, StrId, SurfaceCommands, WidgetSet};
+use gogo_ui::{ChildPageName, CommandSurface, Event, EventKind, FontKey, HandlerName, NodeId, Signals, StaticPage, StrId, SurfaceCommands, WidgetSet};
 
 use crate::pages::{PageId, PageUi};
 use crate::page_ui::Layout;
@@ -366,25 +366,32 @@ pub struct Fonts<'a> {
 }
 
 impl Fonts<'_> {
-    /// Whether `key` names a face: a font of a page's file (`font=`),
-    /// or one added here. A style ending of `key` (bold, italic) is not
-    /// looked at.
-    pub fn has_face(&self, key: &str) -> bool {
-        self.text.borrow().has_face(key)
+    /// Key of the face `key` names: a font of a page's file (`font=`),
+    /// or one added here. A style ending of `key` (bold, italic) is
+    /// kept.
+    ///
+    /// Needed to write a font this code did not add on a node
+    /// (`PageUi::set_font`), and to ask before reading a font's file
+    /// again.
+    ///
+    /// Returns `None` when no face is under `key`.
+    pub fn face_key(&self, key: &str) -> Option<FontKey> {
+        self.text.borrow().face_key(key)
     }
 
     /// Adds a face under `key` from `bytes`, a TTF or OTF file. A key
     /// that names a face already keeps that face.
     ///
     /// Needed for a font that is in no page's file: text shows in it
-    /// once a node names `key` as its font (`PropKey::Font`).
+    /// once a node is written the key this call returns
+    /// (`PageUi::set_font`).
     ///
     /// WARNING: parses the file now. Add a font when it is first
     /// needed, not every font at start: 28 font files took about a
     /// second on a phone.
     ///
-    /// Returns false when `bytes` hold no face.
-    pub fn add_face(&mut self, key: &str, bytes: Vec<u8>) -> bool {
+    /// Returns the face's key, or `None` when `bytes` hold no face.
+    pub fn add_face(&mut self, key: &str, bytes: Vec<u8>) -> Option<FontKey> {
         self.text.borrow_mut().add_face(key, bytes)
     }
 
@@ -392,9 +399,9 @@ impl Fonts<'_> {
     /// device (one of `system_families`): its regular member when it
     /// has one. A key that names a face already keeps that face.
     ///
-    /// Returns false for a family the device does not have, and for
-    /// every family before `load_system_fonts` ran.
-    pub fn add_system_face(&mut self, key: &str, family: &str) -> bool {
+    /// Returns the face's key, or `None` for a family the device does
+    /// not have, and for every family before `load_system_fonts` ran.
+    pub fn add_system_face(&mut self, key: &str, family: &str) -> Option<FontKey> {
         self.text.borrow_mut().add_system_face(key, family)
     }
 

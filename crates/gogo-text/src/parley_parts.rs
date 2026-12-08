@@ -27,6 +27,8 @@ use swash::scale::{Render, ScaleContext, Source, StrikeWith};
 use swash::zeno::{Angle, Format, Transform, Vector};
 use swash::FontRef;
 
+use gogo_ui::FontKey;
+
 use super::{cache_key, embolden, page_bit, split_style, straight_from_premultiplied, Atlas, FaceMetrics, GlyphQuad, KeptMeasure, Slot, TextEngine, TextPx, TextWork, ATLAS_GLYPH_MAX_PX, ATLAS_PAGE_SIDE, BOLD_GROW_PER_PX, CACHE_CAP, COLOR_ATLAS_PAGE_SIDE, NARROWEST_WRAP_KEY};
 
 /// Names one font: a font file's bytes as the engine holds them, and the
@@ -587,14 +589,14 @@ impl TextEngine {
     /// WARNING: parses the file now. Call it when the key is first
     /// needed, not at start.
     ///
-    /// Returns false when the bytes hold no face.
-    pub fn add_face(&mut self, key: &str, bytes: Vec<u8>) -> bool {
-        if self.faces.contains_key(key) {
-            return true;
+    /// Returns the key to write on a node (`gogo_ui::Runtime::set_font`),
+    /// or `None` when the bytes hold no face.
+    pub fn add_face(&mut self, key: &str, bytes: Vec<u8>) -> Option<FontKey> {
+        if !self.faces.contains_key(key) {
+            let face = self.parley.register(bytes)?;
+            self.faces.insert(key.to_string(), face);
         }
-        let Some(face) = self.parley.register(bytes) else { return false };
-        self.faces.insert(key.to_string(), face);
-        true
+        Some(FontKey::of_face_in_engine(key))
     }
 
     /// The one OS font scan: the OS's fonts join the engine's, and their
@@ -654,15 +656,16 @@ impl TextEngine {
     }
 
     /// A face `key` names from the OS family `family` (one of
-    /// `system_families`): its regular member when it has one. Returns
-    /// false for an unknown family.
-    pub fn add_system_face(&mut self, key: &str, family: &str) -> bool {
-        if self.faces.contains_key(key) {
-            return true;
+    /// `system_families`): its regular member when it has one.
+    ///
+    /// Returns the key to write on a node, or `None` for an unknown
+    /// family.
+    pub fn add_system_face(&mut self, key: &str, family: &str) -> Option<FontKey> {
+        if !self.faces.contains_key(key) {
+            let face = self.parley.system_face(family)?;
+            self.faces.insert(key.to_string(), face);
         }
-        let Some(face) = self.parley.system_face(family) else { return false };
-        self.faces.insert(key.to_string(), face);
-        true
+        Some(FontKey::of_face_in_engine(key))
     }
 
     /// The language text is shaped for (a BCP-47 tag: `de`, `bn-IN`).
@@ -1000,7 +1003,7 @@ mod tests {
         let roboto = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/Fonts/Roboto Regular.ttf")).expect("font");
         let icons = std::fs::read("C:/Windows/Fonts/segmdl2.ttf").expect("Segoe MDL2 Assets");
         let mut e: TextEngine = TextEngine::new(&[("regular", roboto)]);
-        assert!(e.add_face("icons", icons));
+        assert!(e.add_face("icons", icons).is_some());
         e.parley.scan_folders(&["C:/Windows/Fonts"]);
         let default: Face = e.default_face.clone().expect("the default face");
         let icon_face: Option<Face> = e.faces.get("icons").cloned();

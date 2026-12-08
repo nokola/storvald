@@ -444,12 +444,16 @@ fn a_face_added_later_shapes_under_its_key() {
     let mut e = engine();
     assert!(!e.has_face("Heavy"));
     let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/Fonts/Roboto Bold.ttf")).expect("font");
-    assert!(e.add_face("Heavy", bytes));
+    let heavy_key = e.add_face("Heavy", bytes).expect("the file holds a face");
+    assert_eq!(heavy_key.as_str(), "Heavy");
     assert!(e.has_face("Heavy") && e.has_face("Heavy#bold"));
+    assert_eq!(e.face_key("Heavy"), Some(heavy_key.clone()), "a face added before is found by its key");
+    assert_eq!(e.face_key("Heavy#bold"), Some(heavy_key.styled(true, false)), "a style ending is kept");
+    assert!(e.face_key("Heavi").is_none(), "no key for a text no face is under");
     let (regular, _) = e.measure("The quick brown fox", px(24.0), None, None);
     let (heavy, _) = e.measure("The quick brown fox", px(24.0), None, Some("Heavy"));
     assert!((regular - heavy).abs() > 1.0, "a different face measures differently: {regular} vs {heavy}");
-    assert!(!e.add_face("junk", vec![0, 1, 2, 3]), "no face in those bytes");
+    assert!(e.add_face("junk", vec![0, 1, 2, 3]).is_none(), "no face in those bytes");
 }
 
 /// `take_work` counts each costly step when it ran, and nothing for a
@@ -500,8 +504,8 @@ fn system_fonts_load_once_and_name_families() {
         eprintln!("SKIP: no system fonts on this box");
         return;
     }
-    assert!(!e.add_system_face("os", "no such family 0x1234"));
-    assert!(e.add_system_face("os", &names[0]));
+    assert!(e.add_system_face("os", "no such family 0x1234").is_none());
+    assert!(e.add_system_face("os", &names[0]).is_some());
     let (w, _) = e.measure("Hello", px(24.0), None, Some("os"));
     assert!(w > 0.0);
 }
@@ -512,7 +516,7 @@ fn system_fonts_load_once_and_name_families() {
 fn glyph_reports_an_ink_box() {
     let mut e = engine();
     let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/Fonts/Roboto Bold.ttf")).expect("font");
-    assert!(e.add_face("second", bytes));
+    assert!(e.add_face("second", bytes).is_some());
     let g = e.glyph("0", 100.0, Some("second")).expect("ink");
     assert!(g.w > 20.0 && g.h > 20.0, "{g:?}");
     assert!(e.glyph(" ", 100.0, Some("second")).is_none(), "a space has no ink");

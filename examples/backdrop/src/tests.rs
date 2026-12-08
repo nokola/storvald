@@ -387,7 +387,7 @@ impl Page<AppState> for NotingBoard {
         }
     }
 
-    fn after_layout(&mut self, host: &mut Host<AppState>, layout: &Layout<'_>) {
+    fn after_layout(&mut self, _host: &mut Host<AppState>, layout: &Layout<'_>) {
         self.seen.push(layout.rect(BOARD.board_page));
     }
 }

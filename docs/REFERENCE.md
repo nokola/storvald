@@ -3630,6 +3630,7 @@ glide freezes mid-flight until the next input.
 | `rt.set_theme_variant(&page, name)`, `rt.theme_color`, `rt.theme_number` | Switch the theme variant; read a theme value from code. |
 | `rt.set_locale`, `rt.translate`, `rt.set_key`, `rt.set_text`, `rt.text_of` | Languages and texts (see Translations). |
 | `rt.set_prop` / `set_prop_instant` / `clear_prop` | Write any property from code: sliding by its `transition`, at once, and taking the write back. |
+| `rt.set_font(page, node, &key)` / `clear_font(node)` | Write a node's font from code, and take the write back. `key` is a `FontKey`: a text engine hands one out for a face it holds (`gogo-text`'s `add_face`, `add_system_face`, `face_key`), so a text no face is under cannot be written this way. `key.styled(is_bold, is_italic)` is the same face drawn bold or italic. |
 | `rt.set_visibility` | Write one of the three `visibility=` words: `Visibility::Visible`, `SpaceOnly` (the room kept, nothing drawn), `Gone`. |
 | `rt.set_visible`, `rt.show` | Show or hide a node. Both play its `on:show`/`on:hide` anims: `show` at once, `set_visible` on the next frame. |
 | `rt.set_state(node, DISABLED, on)`, `rt.has(node, SELECTED)` | Flip or read a state bit. |

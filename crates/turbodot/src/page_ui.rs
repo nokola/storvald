@@ -7,7 +7,7 @@ use std::sync::Arc;
 #[cfg(feature = "gpu")]
 use gogo_ui::page::{PropKey, Value};
 use gogo_ui::runtime::{Item, ItemKey, Resolved};
-use gogo_ui::{CommandSurface, EventList, Kind, Mods, NO_NODE, NO_STR, NodeId, NodeName, PictureSurface, Rect, RepeatName, Visibility};
+use gogo_ui::{CommandSurface, EventList, FontKey, Kind, Mods, NO_NODE, NO_STR, NodeId, NodeName, PictureSurface, Rect, RepeatName, Visibility};
 
 use crate::pages::{CodePicture, PageUi};
 
@@ -52,6 +52,27 @@ impl PageUi {
     /// Writes text `node` shows. Same text written again changes nothing.
     pub fn set_text(&mut self, node: NodeId, text: &str) {
         self.runtime.set_text(&mut self.page, node, text);
+    }
+
+    /// Writes the font `node`'s text shows in: a key `host.fonts` handed
+    /// out (`Fonts::add_face`, `add_system_face`, `face_key`). Same key
+    /// written again changes nothing.
+    ///
+    /// Needed for a font no file names on that node: one the user
+    /// picks. Takes no text: a key no face is under cannot be written
+    /// here.
+    ///
+    /// Allocates the first time page meets this key.
+    #[inline]
+    pub fn set_font(&mut self, node: impl NodeName, key: &FontKey) {
+        self.runtime.set_font(&mut self.page, node, key);
+    }
+
+    /// Takes `set_font` back: `node` shows its text in the font its
+    /// file says again.
+    #[inline]
+    pub fn clear_font(&mut self, node: impl NodeName) {
+        self.runtime.clear_font(node);
     }
 
     /// Text `node` shows: last `set_text`, else `text=` from its file.

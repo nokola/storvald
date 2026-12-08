@@ -3322,14 +3322,14 @@ own window does all of it.
 A font a page's file names (`theme { font = ".." }`, `font=`) is built
 into the program. A font that is in no file, such as one the user picks
 from a list, is added by the page's code through `host.fonts`, under a
-key of your choice. A node shows its text in it once the node names
-that key:
+key of your choice. `add_face` hands back that key as a `FontKey`, and
+a node shows its text in the font once the key is written on it:
 
 ```rust
 Handler::PickFont => {
-    host.fonts.add_face("picked://daniel", DANIEL_TTF.to_vec());
-    let key: StrId = host.ui.page.intern("picked://daniel");
-    host.ui.runtime.set_prop(NAMES.caption, PropKey::Font, Value::VText { text: key, key: NO_KEY });
+    if let Some(key) = host.fonts.add_face("picked://daniel", DANIEL_TTF.to_vec()) {
+        host.ui.set_font(NAMES.caption, &key);
+    }
 }
 ```
 
@@ -3337,8 +3337,9 @@ The text shows in the new font in the frame of the tap.
 
 - **Add a font when it is first needed.** `add_face` parses the file
   then; 28 files at start took about a second on a phone. A key that
-  already names a face keeps it. `host.fonts.has_face(key)` asks first,
-  so a second pick of the same font copies no bytes.
+  already names a face keeps it. `host.fonts.face_key(key)` asks first
+  and answers the `FontKey` when the face is there, so a second pick of
+  the same font copies no bytes.
 - **The fonts are the program's.** A face one page adds, every page can
   name, and it stays until the program ends.
 - **The device's own fonts** come in two steps:
@@ -3346,7 +3347,14 @@ The text shows in the new font in the frame of the tap.
   milliseconds on a phone: call it when the list first opens),
   `host.fonts.system_families()` gives their names, and
   `host.fonts.add_system_face(key, family)` puts one under a key.
-- A key no face is under draws in the page's own font.
+- **`set_font` takes a `FontKey`, never a text.** Only `host.fonts`
+  hands one out, and only for a face it has, so a mistyped key does
+  not reach a node: `add_face` and `face_key` answer `None`, and your
+  code says what happens then.
+- **Bold and italic:** `key.styled(true, false)` is the same face drawn
+  bold; `(false, true)` italic. The engine thickens and skews the
+  letters, so any font takes it.
+- **Back to the file's font:** `host.ui.clear_font(node)`.
 
 ---
 

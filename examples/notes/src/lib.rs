@@ -1189,12 +1189,15 @@ mod tests {
         fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<settings_page::Handler>) {
             match event.handler {
                 settings_page::Handler::GoBack => {
-                    if self.must_add_the_font {
+                    let key: Option<FontKey> = if self.must_add_the_font {
                         let bytes: Vec<u8> = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/Fonts/Roboto Bold.ttf")).expect("the font file");
-                        assert!(host.fonts.add_face(PICKED_FONT_KEY, bytes), "the file holds a face");
+                        Some(host.fonts.add_face(PICKED_FONT_KEY, bytes).expect("the file holds a face"))
+                    } else {
+                        host.fonts.face_key(PICKED_FONT_KEY)
+                    };
+                    if let Some(key) = key {
+                        host.ui.set_font(SETTINGS.title, &key);
                     }
-                    let key: turbodot::gogo::StrId = host.ui.page.intern(PICKED_FONT_KEY);
-                    host.ui.runtime.set_prop(SETTINGS.title, PropKey::Font, Value::VText { text: key, key: turbodot::gogo::NO_KEY });
                 }
             }
         }
@@ -1213,7 +1216,7 @@ mod tests {
         /// Width of the title before the tap on Back and in the frame
         /// of the tap, then whether the program has a face under
         /// `PICKED_FONT_KEY` after it.
-        fn title_widths(must_add_the_font: bool) -> (f32, f32, bool) {
+        fn title_widths(must_add_the_font: bool) -> (f32, f32, bool, f32) {
             let mut program: Program<AppState> = started(AppState::default());
             program.go(PickingPage { must_add_the_font });
             let_the_slides_end(&mut program);
@@ -1221,14 +1224,18 @@ mod tests {
             program.tap(SETTINGS.go_back, 2.0);
             frame(&mut program, 0.016);
             let mut has_face: bool = false;
-            assert!(program.with_page::<PickingPage>(|_, host| has_face = host.fonts.has_face(PICKED_FONT_KEY)));
-            (before, program.ui().layout().expect("laid out").rect(SETTINGS.title).w, has_face)
+            assert!(program.with_page::<PickingPage>(|_, host| has_face = host.fonts.face_key(PICKED_FONT_KEY).is_some()));
+            let at_tap: f32 = program.ui().layout().expect("laid out").rect(SETTINGS.title).w;
+            program.ui_mut().clear_font(SETTINGS.title);
+            frame(&mut program, 0.016);
+            (before, at_tap, has_face, program.ui().layout().expect("laid out").rect(SETTINGS.title).w)
         }
-        let (regular, named_only, has_face) = title_widths(false);
+        let (regular, named_only, has_face, _) = title_widths(false);
         assert!(!has_face, "no page added a face under the key");
-        assert_eq!(named_only, regular, "a key no face is under draws in the page's own font");
-        let (regular, bold, has_face) = title_widths(true);
+        assert_eq!(named_only, regular, "a key no face is under gives no `FontKey`: the title keeps the page's own font");
+        let (regular, bold, has_face, cleared) = title_widths(true);
         assert!(has_face);
+        assert_eq!(cleared, regular, "`clear_font` puts the title back in the font its file says");
         assert!(bold > regular + 1.0, "the title is laid out in the bold face in the frame of the tap: {regular} then {bold}");
     }
 
@@ -1244,15 +1251,15 @@ mod tests {
         let mut program: Program<AppState> = started(AppState::default());
         assert!(program.with_page::<HomePage>(|_, host| {
             assert!(host.fonts.system_families().is_empty(), "nothing is read before a page asks");
-            assert!(!host.fonts.add_system_face(DEVICE_FONT_KEY, "no such family 0x1234"));
+            assert!(host.fonts.add_system_face(DEVICE_FONT_KEY, "no such family 0x1234").is_none());
             let family_count: usize = host.fonts.load_system_fonts();
             let families: Vec<String> = host.fonts.system_families();
             assert_eq!(families.len(), family_count);
             assert!(family_count > 0, "this machine has no font");
-            assert!(!host.fonts.add_system_face(DEVICE_FONT_KEY, "no such family 0x1234"));
-            assert!(!host.fonts.has_face(DEVICE_FONT_KEY));
-            assert!(host.fonts.add_system_face(DEVICE_FONT_KEY, &families[0]), "{}", families[0]);
-            assert!(host.fonts.has_face(DEVICE_FONT_KEY));
+            assert!(host.fonts.add_system_face(DEVICE_FONT_KEY, "no such family 0x1234").is_none());
+            assert!(host.fonts.face_key(DEVICE_FONT_KEY).is_none());
+            let added: FontKey = host.fonts.add_system_face(DEVICE_FONT_KEY, &families[0]).unwrap_or_else(|| panic!("{}", families[0]));
+            assert_eq!(host.fonts.face_key(DEVICE_FONT_KEY), Some(added), "the key asked for later is the key the add handed out");
         }));
     }
 

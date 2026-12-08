@@ -10,6 +10,7 @@ use crate::choice::{Choice, PickName};
 use crate::draw::{Draw, DrawCache, DrawStats};
 use crate::layout::{LayoutCache, LayoutStats, Rect, TextMeasure};
 use crate::locale::{KeyName, Locale};
+use crate::font_style::FontKey;
 use crate::page::*;
 use crate::reload::{ShapeChange, Why, first_changed_node};
 use crate::repeat::RepeatName;
@@ -2912,6 +2913,34 @@ impl Runtime {
             }
             self.retained.write_flips.push(node);
         }
+    }
+
+    /// Writes the font `node`'s text shows in. The same key written
+    /// again changes nothing.
+    ///
+    /// Needed beside `set_prop`: that call takes a font as any text of
+    /// the page's string table, and a text no face is under draws in
+    /// the engine's first font with no error. This one takes only a
+    /// key a text engine handed out.
+    ///
+    /// Allocates the first time `page` meets this key (its text goes
+    /// into the page's string table).
+    #[inline]
+    pub fn set_font(&mut self, page: &mut Page, node: impl NodeName, key: &FontKey) {
+        self.set_font_by_id(page, node.node(), key)
+    }
+
+    /// What `set_font` does, by the id of the node.
+    fn set_font_by_id(&mut self, page: &mut Page, node: NodeId, key: &FontKey) {
+        let text: StrId = page.intern(key.as_str());
+        self.set_prop(node, PropKey::Font, Value::VText { text, key: NO_KEY });
+    }
+
+    /// Takes `set_font` back: `node` shows its text in the font its
+    /// file says again (its own `font=`, else the one it inherits).
+    #[inline]
+    pub fn clear_font(&mut self, node: impl NodeName) {
+        self.clear_prop_by_id(node.node(), PropKey::Font)
     }
 
     /// A code write of a label's text. The first write pushes a fresh
