@@ -3526,6 +3526,71 @@ inset onto a declared margin — that's the `safe` value's job); either
 declare the value in gogo, make it an `arrangement`, or leave the
 property entirely to code.
 
+## Units in code (`Epx`, `Px`, `Mpx`, `Dp`)
+
+In a `.gogo` file a length is a plain number, and it is epx. In Rust a
+length says its unit in its type, so a place in device pixels handed
+where epx is asked does not build.
+
+| Type | What one is | Where you meet it |
+|---|---|---|
+| `Epx` | gogo's layout unit, sized for the eye | everything a page lays out: `layout.rect(node)`, a pointer sample's `at`, `set_prop(node, PropKey::Width, Epx(120.0))` |
+| `Px` | a device pixel | a pointer sample's `window_px`, the text engine, the renderer, a texture's size |
+| `Mpx` | the motor unit, sized for the hand | how far a pointer moved, when the answer must not change with the screen or with a view drawn smaller |
+| `Dp` | the OS's density unit (Android's dp, a desktop's logical pixel) | the notch, an ad's size, `Screen::size_dp()` |
+
+**Shapes.** `PointEpx`, `SizeEpx`, `RectEpx`, `EdgesEpx`, and the same
+four for `Px` (`PointPx`, `SizePx`, `RectPx`, `EdgesPx`); `SizeDp`.
+Their fields are of the unit: `rect.x` is an `Epx`. From literals:
+`RectEpx::new(0.0, 0.0, 400.0, 300.0)`, `PointEpx::new(360.0, 240.0)`.
+From lengths you already have: the struct's own fields,
+`RectEpx { x, y, w, h }`.
+
+**Sums read as with plain numbers.**
+
+| You write | You get |
+|---|---|
+| `rect.x + rect.w / 2.0` | an `Epx` |
+| `(now.x - down.x).abs()` | an `Epx` |
+| `travel / rect.w` | an `f32`: two lengths of one unit give a plain ratio |
+| `a.distance_to(b)` | an `Epx`, the straight line between two `PointEpx` |
+| `rect.contains(sample.at)` | whether the place is inside |
+| `rect.inset(EdgesEpx::all(Epx(8.0)))` | a `RectEpx` smaller by 8 on every side |
+
+**A literal says its unit:** `rect.x + Epx(4.0)`. `Epx(1.0) + 4.0` does
+not build, and neither does `Epx(1.0) + Px(1.0)`.
+
+**A scale takes a length to another unit.**
+
+| Scale | Where it comes from | Use |
+|---|---|---|
+| `PxPerEpx` | `host.device.screen().px_per_epx` | `Epx(12.0) * scale` is a `Px`; `place_px / scale` is a `PointEpx` |
+| `PxPerDp` | `host.device.screen().density` | `Dp(24.0) * density` is a `Px` |
+| `MpxPerPx` | `host.device.screen().mpx_per_px(sample.tool)` | `px * scale` is an `Mpx` |
+
+The screen has the common ones as calls: `px_from_epx`, `epx_from_px`,
+`mpx_from_px(px, tool)`, `px_from_mpx(mpx, tool)`. One `Mpx` is one
+`Dp` under a mouse; a finger, a pen and an eraser count 5.1 `Mpx` for
+each `Dp` they move.
+
+**A property's value.** A number written for a length property is a
+`Value::VLen(Epx)`, in a file and from code: `width=120` in a `.gogo`
+file, `set_prop(node, PropKey::Width, Epx(120.0))` in Rust. Read it
+back with `rt.length(page, node, PropKey::Width)`. Opacity, angles,
+scales and a control's value stay plain numbers (`Value::VNum`).
+
+- **WARNING:** `set_prop` with a plain number for a length property, or
+  with a length for a plain one, stops the program with a message that
+  names the property. The check runs when the call does, not when the
+  program builds.
+- A row's field from an item follows the same rule: a length field
+  takes `ItemValue::Len(Epx(..))`.
+
+**`.0` reads the bare number.** Needed only where a length goes to
+something with no unit: a GPU buffer, a sine. Before you reach for it,
+divide by a length of the same unit: `sample.step.x / DRAG_EPX_PER_COUNT`
+is a plain number, and it says what the number means.
+
 ## Host API (the `gogo-ui` crate)
 
 gogo does the middle of a UI. The program around it — the **host** —
