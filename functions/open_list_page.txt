@@ -1,4 +1,4 @@
-# `open_list_page` at commit f0f50f3396cd054b07d9469a8b4816746645acb4: instructions by function, 1827792 in all.
+# `open_list_page` at commit a3d92803a392d26d9583d6666903a5db85e85830: instructions by function, 1827792 in all.
 # A function's own code only: what it calls is counted at the called function.
 247133 _int_malloc
 159222 <gogo_ui::runtime::Watchers>::extend
@@ -191,7 +191,7 @@
 2 0x0000000004e104c0
 2 <gogo_ui::runtime::Runtime>::play_entrances
 2 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::built
-2 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::is_cached_page
+2 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::hints_preload
 2 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::show
 2 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::takes_every_touch
 1 <turbodot::page::Plain<storvald_perf::pages::FirstPage, storvald_perf::ui::first_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::left

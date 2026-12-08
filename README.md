@@ -9,18 +9,18 @@ What gogo and TurboDot cost in the measured program (`perf/` on `main`), counted
 
 ## Last run
 
-2026-12-08T04:24:33Z, commit [f0f50f3](https://github.com/nokola/storvald/commit/f0f50f3396cd054b07d9469a8b4816746645acb4), rustc 1.100.1, machine `github-ubuntu26`. 133 runs so far.
+2026-12-08T05:15:00Z, commit [a3d9280](https://github.com/nokola/storvald/commit/a3d92803a392d26d9583d6666903a5db85e85830), rustc 1.100.1, machine `github-ubuntu26`. 134 runs so far.
 
 | Scenario | What is counted | Instructions | Against run before | Allocations | Nodes placed | Nodes measured |
 |---|---|---:|---:|---:|---:|---:|
-| `compile_controls_page` | gogo compiles the controls page's file | 3,216,196 | +0.0 % | 3,517 | 0 | 0 |
-| `start_program` | program is made and runs its first frame | 1,050,158 | +0.0 % | 246 | 6 | 8 |
+| `compile_controls_page` | gogo compiles the controls page's file | 3,216,178 | -0.0 % | 3,517 | 0 | 0 |
+| `start_program` | program is made and runs its first frame | 1,050,182 | +0.0 % | 246 | 6 | 8 |
 | `open_controls_page` | tap that opens the controls page: page is made | 127,280 | +0.0 % | 67 | 0 | 0 |
-| `first_frame_of_controls_page` | first frame of the controls page: its first layout | 4,189,712 | -0.0 % | 386 | 115 | 229 |
+| `first_frame_of_controls_page` | first frame of the controls page: its first layout | 4,189,741 | +0.0 % | 386 | 115 | 229 |
 | `open_list_page` | tap that opens the list page: page and its 100 rows are made | 1,827,792 | +0.0 % | 2,561 | 0 | 0 |
-| `first_frame_of_list_page` | first frame of the list page: its first layout | 17,062,413 | +0.0 % | 1,009 | 413 | 910 |
+| `first_frame_of_list_page` | first frame of the list page: its first layout | 17,062,107 | -0.0 % | 1,009 | 413 | 910 |
 | `open_list_page_again` | same tap, at page's second open | 1,832,654 | +0.0 % | 2,556 | 0 | 0 |
-| `first_frame_of_list_page_again` | first frame of the list page at its second open | 8,273,836 | -0.0 % | 599 | 413 | 910 |
+| `first_frame_of_list_page_again` | first frame of the list page at its second open | 8,273,860 | +0.0 % | 599 | 413 | 910 |
 | `draw_list_of_list_page` | draw list of the list page, walked whole | 2,706,929 | +0.0 % | 7 | 0 | 0 |
 | `still_frame` | frame of the controls page while nothing changes | 3,544 | +0.0 % | 0 | 0 | 0 |
 | `mouse_move` | mouse moves onto another row of the controls page, and the frame after | 114,510 | +0.0 % | 0 | 0 | 0 |

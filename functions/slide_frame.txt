@@ -1,4 +1,4 @@
-# `slide_frame` at commit f0f50f3396cd054b07d9469a8b4816746645acb4: instructions by function, 4193 in all.
+# `slide_frame` at commit a3d92803a392d26d9583d6666903a5db85e85830: instructions by function, 4193 in all.
 # A function's own code only: what it calls is counted at the called function.
 1656 <gogo_ui::runtime::Runtime>::set_screen
 377 __memcmp_avx2_movbe
