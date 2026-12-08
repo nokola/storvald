@@ -712,7 +712,7 @@ fn canonical_transparent_and_fade_stops_are_legal() {
 // -------------------------------------------------------------- _for_style_tests
 
 /// The Godot suite's `FADER_SRC` (run_tests.gd 3385-3403), verbatim: a
-/// `control` with a script, contract states, signals and automatic slots.
+/// widget with a script, contract states, signals and automatic slots.
 const FADER_SRC: &str = r#"
 widget Fader $value=0, $min=0, $max=100, $step=0 {
     behavior slider by $value in $min..$max, step=$step
@@ -975,7 +975,7 @@ fn knob_instance_line_builds() {
 /// `_radial_tests` 4082-4085 (`radial.instance-size-args`): a positional
 /// `WxH` on an INSTANCE line sizes the instance (Godot once dropped it).
 /// Ported on a plain widget — the size arg is the same instance-line
-/// member on a `widget` and on a `control`.
+/// member on every `widget`.
 #[test]
 fn instance_line_size_arg_sizes_the_instance() {
     let fx = Fx::new("widget W {\n    Layers body { Rectangle r 10x10 }\n}\nView v { W k 96x96, halign=left, valign=top }\n");
@@ -988,7 +988,7 @@ fn instance_line_size_arg_sizes_the_instance() {
 /// `radial.err-driven-sweep`, `radial.err-widget-aperture`): the aperture
 /// config belongs to the radial kinds only ("only the radial kinds take
 /// config"); a driven radial prop restyled from a `for=` style is G3002;
-/// an aperture on a widget slot teaches `control`.
+/// an aperture on a plain widget's slot is refused with where it goes.
 #[test]
 fn radial_error_family() {
     let off = errors(&with_knob("Knob k 48x48").replace("automatic=arc(from=-135, sweep=270)", "automatic=length(from=-135)"));

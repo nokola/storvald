@@ -2840,7 +2840,7 @@ let is_adjust_as_written: bool = rt.arrangement_in(&NAMES.adjust_switch) == Opti
 `OptionSwitchArrangement` belongs to `OptionSwitchNames`: handing it to
 another widget's instance, or to `rt.go` (the page's own), does not
 compile. `rt.go_in_instant` flips with no motion. On a page compiled
-while the program runs, `page.control_arrangement(root, "second")` finds
+while the program runs, `page.widget_arrangement(root, "second")` finds
 the arrangement by its name and `rt.go_in_id(root, …)` sets it.
 
 **When a flip has landed.** Code that waits for a flip to end (labels

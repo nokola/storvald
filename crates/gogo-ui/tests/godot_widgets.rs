@@ -736,7 +736,7 @@ fn builtin_name_under_state_is_refused() {
 }
 
 /// `ctl.err-d17-code`, `ctl.err-d17-fixit` 3604-3610: Godot refuses a
-/// bare `text=$value` in a control body (G5103 "freeze", fixit →
+/// bare `text=$value` in a widget body (G5103 "freeze", fixit →
 /// `live($value)`). FLIP 2026-11-10 (user): a bare `$value` IS the
 /// spelling — it builds clean, shows the value, and follows every write
 /// of it. (Until that day it built clean and kept the starting number
@@ -799,7 +799,7 @@ fn relayout_and_two_writer_fences() {
     assert!(text.contains("two writers"), "{text}");
 }
 
-/// `ctl.err-feel-endpoints` 3629-3636: a control body's default feel is
+/// `ctl.err-feel-endpoints` 3629-3636: a widget body's default feel is
 /// the bare `transition duration=…` — one with endpoints
 /// (`any -> dragging`) is refused (G0034).
 #[test]
@@ -900,7 +900,7 @@ fn slot_lanes_outside_motion_or_outside_a_control_are_refused() {
 }
 
 /// `ctl.err-undeclared-contract-state` 3731-3733: a `when held` on a
-/// control instance whose contract never declares `held` is refused, and
+/// widget instance whose contract never declares `held` is refused, and
 /// the error lists what IS available (`dragging`). Rust keeps no contract
 /// state list (and drops instance-line whens — see
 /// `instance_line_when_disabled_applies`).
@@ -921,7 +921,7 @@ fn shown_texts(page: &Page, rt: &mut Runtime) -> Vec<String> {
 /// property, not on `text=` only).
 const DIMMER: &str = "widget Dimmer $value=0.25, $min=0, $max=1 {\n    behavior slider by $value in $min..$max\n    state_builtin focused, held\n    Layers width=100, height=20 {\n        slot track width=fill, height=fill { Rectangle width=fill, height=fill, color=#333333FF }\n        Rectangle glow width=fill, height=fill, color=#FFFFFFFF, opacity=$value\n        Rectangle half width=fill, height=fill, color=#FFFFFFFF, opacity=round($value, 0.5)\n    }\n}\nView v { Dimmer d }\n";
 
-/// `opacity=$value` in a control body starts at the control's value and
+/// `opacity=$value` in a widget body starts at the control's value and
 /// follows every write of it; `round($value, 0.5)` follows in halves.
 /// Before this the property kept the number the control started with.
 #[test]
@@ -971,7 +971,7 @@ fn a_when_response_cannot_read_the_value() {
     assert!(c.diags.is_empty(), "{:#?}", c.diags);
 }
 
-/// The value passed along to a plain widget inside the control body
+/// The value passed along to a plain widget inside the widget body
 /// (`Readout r n=$value`, whose label says `text=$n`) follows too: what
 /// the label reads is still the control's value.
 #[test]

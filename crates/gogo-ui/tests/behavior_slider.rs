@@ -2,7 +2,7 @@
 //!
 //! GP52 (user-approved 2026-09-03): `behavior slider by $value in
 //! $min..$max, step=$step, key_unit=5%` — the contract names the input
-//! behavior that answers a `control`. The behavior is the stock slider
+//! behavior that answers a widget. The behavior is the stock slider
 //! law (the addon's slider_behavior.gd): a press anywhere on the
 //! instance jumps the value and streams `edit`s over bare x/track-width
 //! (shipped SliderPhone drew no thumb — UpdatePercent was x/width

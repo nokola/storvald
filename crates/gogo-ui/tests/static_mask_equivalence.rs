@@ -457,7 +457,7 @@ fn whens_writing(page: &Page, key: PropKey) -> Vec<(NodeId, State, NodeId)> {
 /// the host's platform enums; the script leaves them to `set_screen`
 /// pins elsewhere.
 fn flippable(state: State) -> bool {
-    !matches!(state, State::ScreenOrientation(_) | State::ScreenClass(_) | State::ArrangementScreen(..) | State::ScreenPair(..) | State::ControlArrangementScreen(..))
+    !matches!(state, State::ScreenOrientation(_) | State::ScreenClass(_) | State::ArrangementScreen(..) | State::ScreenPair(..) | State::WidgetArrangementScreen(..))
 }
 
 /// Turns `state` on `owner` on or off the way code does: an arrangement
@@ -483,13 +483,13 @@ fn flip(page: &Page, rt: &mut Runtime, owner: NodeId, state: State, on: bool) {
                 a = page.declared_parent(a);
             }
         }
-        State::ControlArrangement(place) => {
+        State::WidgetArrangement(place) => {
             // `owner` is the instance's root; the runtime takes the
             // arrangement's place among the ones the widget declares.
-            let first: usize = page.control_arrangements_of(owner).map_or(0, |entry| entry.first as usize);
+            let first: usize = page.widget_arrangements_of(owner).map_or(0, |entry| entry.first as usize);
             rt.go_in_id(owner, if on { ArrangementId::from_index(place.index() - first) } else { BASE });
         }
-        State::ScreenOrientation(_) | State::ScreenClass(_) | State::ArrangementScreen(..) | State::ScreenPair(..) | State::ControlArrangementScreen(..) => {}
+        State::ScreenOrientation(_) | State::ScreenClass(_) | State::ArrangementScreen(..) | State::ScreenPair(..) | State::WidgetArrangementScreen(..) => {}
     }
 }
 
@@ -554,9 +554,9 @@ fn run_script(name: &str, page: Page) -> (usize, usize) {
         roads.step("back to the base pose", |_, rt| rt.go_id(BASE));
         roads.tick("tick after the return", 1.0);
     }
-    // Every arrangement of every control instance: in, a tick through
+    // Every arrangement of every widget instance: in, a tick through
     // the glide, then back to none.
-    let controls: Vec<gogo_ui::ControlArrangements> = roads.page().control_arrangements.clone();
+    let controls: Vec<gogo_ui::WidgetArrangements> = roads.page().widget_arrangements.clone();
     for entry in &controls {
         for place in 0..entry.count as usize {
             roads.step("a control goes to an arrangement", |_, rt| rt.go_in_id(entry.root, ArrangementId::from_index(place)));

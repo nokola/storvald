@@ -22,7 +22,7 @@ pub type Loader<'a> = &'a dyn Fn(&str) -> Option<String>;
 pub struct CompileOptions<'a> {
     /// The host's own input behaviors (GP53): what a `behavior <name>`
     /// line may name beyond gogo's `slider` and `toggle`. Each spec's
-    /// slots and key groups are checked against the control body here;
+    /// slots and key groups are checked against the widget body here;
     /// the behavior itself is registered on the page's `Input` at run
     /// (`Input::register`), matched by name.
     pub behaviors: &'a [BehaviorSpec],
@@ -153,7 +153,7 @@ struct WidgetDef {
     whens: Vec<AstNode>,
     /// `transition` lines beside the body (GP32): on a `for=` widget they
     /// time the HOSTING control's flips (attached to it at lay time); on
-    /// a `control` they are its default feel — endpoint-less, the weakest
+    /// a widget that takes input they are its default feel — endpoint-less, the weakest
     /// rule on the instance root.
     transitions: Vec<AstNode>,
     /// `style` blocks beside the body (GP32), visible only while that
@@ -199,7 +199,7 @@ impl WidgetDef {
     /// move, its `$value` readers and `automatic=` slots follow the value,
     /// and its `transition` is its default feel.
     ///
-    /// Needed because these were a `control`'s alone: a widget whose
+    /// Needed because a widget whose
     /// value only code moves (a gauge, a switch the page flips) keeps them
     /// with no input line (the user's call, 2026-11-28).
     fn has_contract(&self) -> bool {
@@ -209,7 +209,7 @@ impl WidgetDef {
 
 /// The arrangements of the widget whose body is being built: the names
 /// its `arrangement` lines declare (none for a widget without them), in
-/// the order they sit in `Page::control_arrangement_names`, and the place
+/// the order they sit in `Page::widget_arrangement_names`, and the place
 /// of the first one there. A place a build had and the file no longer
 /// declares holds the empty name.
 ///
@@ -255,19 +255,19 @@ struct TmpNode {
     whens: Vec<WhenTmp>,
     transitions: Vec<Transition>,
     children: Vec<TmpNode>,
-    /// A control instance root's declared states (GPAR116) — recorded
+    /// A widget instance root's declared states (GPAR116) — recorded
     /// into `Page::custom_states` once the arena id exists.
     custom_states: Vec<StrId>,
     /// An instance root whose widget declares arrangements: where the
-    /// names sit in `Page::control_arrangement_names`, as (first place,
+    /// names sit in `Page::widget_arrangement_names`, as (first place,
     /// count), and the arrangement its placement line starts it in
     /// (`BASE` when the line names none) — recorded into
-    /// `Page::control_arrangements` once the arena id exists. A count of
+    /// `Page::widget_arrangements` once the arena id exists. A count of
     /// 0 on every other node.
     arrangements: (u32, u32, ArrangementId),
     /// An instance root whose widget declares anims: where the names of
-    /// the instance's own copies sit in `Page::control_anim_names`, as
-    /// (first place, count) — recorded into `Page::control_anims` once
+    /// the instance's own copies sit in `Page::widget_anim_names`, as
+    /// (first place, count) — recorded into `Page::widget_anims` once
     /// the arena id exists. A count of 0 on every other node.
     anims: (u32, u32),
     /// The contract's `keys` claim (GP26) — recorded into
@@ -290,10 +290,10 @@ struct TmpNode {
     origin: u16,
 }
 
-/// The slot names in a control body whose `automatic=` is a radial kind
+/// The slot names in a widget body whose `automatic=` is a radial kind
 /// (`arc(...)`/`angle(...)`) — their aperture belongs to the driver, so a
 /// `for=` style may not restyle it (G3002).
-/// The contract slots a `control` body declares: each named `slot` and
+/// The contract slots a `widget` body declares: each named `slot` and
 /// its `automatic=` word ("" when static).
 ///
 /// Needed because a `slot.<name>.…` path names a region the writer
@@ -381,7 +381,7 @@ fn builtin_slot_prop(kind: Kind, slot: &str, prop: &str) -> Option<&'static str>
 }
 
 /// The universal control states every press surface and built-in
-/// raises natively; a declared `control` raises only what its contract
+/// raises natively; a declared `widget` raises only what its contract
 /// opts into (`state_builtin`).
 const CONTROL_STATE_WORDS: &[&str] = &["held", "hovered", "focused", "focus_within", "selected", "disabled"];
 
@@ -399,11 +399,11 @@ fn when_has_slot_path(w: &AstNode) -> bool {
 }
 
 /// What a `slot.<name>.<prop>=` path checks against: a built-in kind
-/// drawing its own parts, or a declared `control`'s slot list (from
+/// drawing its own parts, or a declared `widget`'s slot list (from
 /// `slot_contract`). The String is the target's display word.
 enum SlotTarget {
     Builtin(Kind, String),
-    Control(String, Vec<(String, String)>),
+    Widget(String, Vec<(String, String)>),
 }
 
 /// A node-level transition's node before flattening assigns the real id.
@@ -940,7 +940,7 @@ pub struct Compiler<'a> {
     palette_links_dark: HashMap<String, String>,
     /// Widget param scopes, innermost last.
     scopes: Vec<HashMap<String, AstValue>>,
-    /// For each scope in `scopes`: the path of the control instance it
+    /// For each scope in `scopes`: the path of the widget instance it
     /// belongs to, or `None` for a plain widget's scope.
     ///
     /// Needed to tell a control's own `$value` (which changes while the
@@ -971,10 +971,10 @@ pub struct Compiler<'a> {
     /// scoped `Row` shadows a page `Row` and vanishes when the body is
     /// done (GP32, the shipped scoping).
     style_scopes: Vec<HashMap<String, StyleDef>>,
-    /// Instance prefixes that are CONTROL instances: only their own
+    /// Instance prefixes of widgets that take input: only their own
     /// scoped anims may target `slot.<name>.<motion word>` lanes.
-    control_scopes: HashSet<String>,
-    /// While a control instance's body builds: its declared states, so
+    widget_scopes: HashSet<String>,
+    /// While a widget instance's body builds: its declared states, so
     /// `when <name>`/`transition` words bind to `State::Custom` (GPAR116).
     custom_state_stack: Vec<Vec<String>>,
     /// One entry per widget body being built, the innermost last
@@ -983,13 +983,13 @@ pub struct Compiler<'a> {
     /// with the innermost entry set aside, where they were written.
     arrangement_scopes: Vec<ArrangementScope>,
     /// Per widget that declares arrangements and is used on this page:
-    /// the place of its first name in `Page::control_arrangement_names`,
+    /// the place of its first name in `Page::widget_arrangement_names`,
     /// and its names in the order they sit there.
-    control_arrangement_runs: HashMap<String, (u32, Vec<String>)>,
+    widget_arrangement_runs: HashMap<String, (u32, Vec<String>)>,
     /// Per widget that declares anims and is used on this page: its
     /// anims' names in the order every instance lists its copies in
-    /// `Page::control_anim_names`.
-    control_anim_orders: HashMap<String, Vec<String>>,
+    /// `Page::widget_anim_names`.
+    widget_anim_orders: HashMap<String, Vec<String>>,
     /// Directory stack of the include chain (GPAR35): a nested `uses`
     /// resolves against the INCLUDING file's directory, so the loader
     /// always sees one path shape — from the top file's own directory.
@@ -1117,8 +1117,8 @@ pub struct Compiler<'a> {
     /// pigment) guards STATIC pigment only — a `when` endpoint keeps its
     /// alpha-0 value (fading a color out is the point).
     in_when: u32,
-    /// The widgets and controls the file being read declares, each with
-    /// whether it is a control and its line (`document`).
+    /// The widgets the file being read declares, each with whether it
+    /// takes input or holds a value, and its line (`document`).
     declared_here: Vec<(String, bool, u32)>,
     /// Theme entry kinds seen per variant — a second `theme { Slider … }`
     /// prototype for one kind is a silent first-wins without this.
@@ -1144,16 +1144,16 @@ pub struct Compiler<'a> {
     /// Per widget of the built page that declares arrangements: the
     /// widget's name and its arrangement names in the build's order
     /// (`compile_keeping_numbers`). A widget's names are written into
-    /// `Page::control_arrangement_names` in that order, so the place a
+    /// `Page::widget_arrangement_names` in that order, so the place a
     /// program's `enum <Widget>Arrangement` holds still names the same
     /// arrangement. Empty for any other compile.
-    built_control_arrangements: Vec<(StrId, Vec<StrId>)>,
+    built_widget_arrangements: Vec<(StrId, Vec<StrId>)>,
     /// Per widget of the built page that declares anims: the widget's
     /// name and its anims' names in the build's order
     /// (`compile_keeping_numbers`). Every instance lists its copies in
     /// that order, so the place a program's `enum <Widget>Anim` holds
     /// still names the same anim. Empty for any other compile.
-    built_control_anims: Vec<(StrId, Vec<String>)>,
+    built_widget_anims: Vec<(StrId, Vec<String>)>,
 }
 
 /// A value as the file spells it, for a message.
@@ -1248,14 +1248,14 @@ pub(crate) struct BuiltNumbers<'a> {
     pub arrangements: &'a [StrId],
     /// Built page's nodes: an instance's root says which widget it is.
     pub nodes: &'a [Node],
-    /// Built page's `Page::control_arrangement_names`.
-    pub control_arrangement_names: &'a [StrId],
-    /// Built page's `Page::control_arrangements`.
-    pub control_arrangements: &'a [ControlArrangements],
-    /// Built page's `Page::control_anim_names`.
-    pub control_anim_names: &'a [StrId],
-    /// Built page's `Page::control_anims`.
-    pub control_anims: &'a [ControlAnims],
+    /// Built page's `Page::widget_arrangement_names`.
+    pub widget_arrangement_names: &'a [StrId],
+    /// Built page's `Page::widget_arrangements`.
+    pub widget_arrangements: &'a [WidgetArrangements],
+    /// Built page's `Page::widget_anim_names`.
+    pub widget_anim_names: &'a [StrId],
+    /// Built page's `Page::widget_anims`.
+    pub widget_anims: &'a [WidgetAnims],
 }
 
 /// `compile_with` for a page a running program already holds as built
@@ -1292,11 +1292,11 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         round_step: None,
         prop_follow: None,
         style_scopes: Vec::new(),
-        control_scopes: HashSet::new(),
+        widget_scopes: HashSet::new(),
         custom_state_stack: Vec::new(),
         arrangement_scopes: Vec::new(),
-        control_arrangement_runs: HashMap::new(),
-        control_anim_orders: HashMap::new(),
+        widget_arrangement_runs: HashMap::new(),
+        widget_anim_orders: HashMap::new(),
         root_aliases: HashMap::new(),
         use_dirs: Vec::new(),
         origin: 0,
@@ -1339,8 +1339,8 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         palette_links: std::collections::HashMap::new(),
         pending_repeats: Vec::new(),
         built_arrangements: Vec::new(),
-        built_control_arrangements: Vec::new(),
-        built_control_anims: Vec::new(),
+        built_widget_arrangements: Vec::new(),
+        built_widget_anims: Vec::new(),
     };
     if let Some(built) = built {
         // Built page's strings first, in the build's order: a string
@@ -1351,26 +1351,26 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         c.built_arrangements = built.arrangements.to_vec();
         // Every instance of one widget names the same run: the first
         // instance found says it.
-        for entry in built.control_arrangements {
+        for entry in built.widget_arrangements {
             let widget: StrId = built.nodes[entry.root].widget;
-            if !c.built_control_arrangements.iter().any(|(w, _)| *w == widget) {
-                c.built_control_arrangements.push((widget, built.control_arrangement_names[entry.first as usize..(entry.first + entry.count) as usize].to_vec()));
+            if !c.built_widget_arrangements.iter().any(|(w, _)| *w == widget) {
+                c.built_widget_arrangements.push((widget, built.widget_arrangement_names[entry.first as usize..(entry.first + entry.count) as usize].to_vec()));
             }
         }
         // Every instance of one widget lists its anims in one order: the
         // first instance found says it. An instance's copy is named
         // `<instance>/<anim>`; the widget's name for it is the last part.
-        for entry in built.control_anims {
+        for entry in built.widget_anims {
             let widget: StrId = built.nodes[entry.root].widget;
-            if !c.built_control_anims.iter().any(|(w, _)| *w == widget) {
-                let names: Vec<String> = built.control_anim_names[entry.first as usize..(entry.first + entry.count) as usize]
+            if !c.built_widget_anims.iter().any(|(w, _)| *w == widget) {
+                let names: Vec<String> = built.widget_anim_names[entry.first as usize..(entry.first + entry.count) as usize]
                     .iter()
                     .map(|copy| {
                         let full: &str = built.strings[copy.index()];
                         full.rsplit('/').next().unwrap_or(full).to_string()
                     })
                     .collect();
-                c.built_control_anims.push((widget, names));
+                c.built_widget_anims.push((widget, names));
             }
         }
     }
@@ -2718,8 +2718,8 @@ impl<'a> Compiler<'a> {
                     // built-in's. A widget with neither has nothing to
                     // check: style its nodes by name.
                     let kind = Kind::from_word(&kn.type_word);
-                    let user_control = kind.is_none() && self.widgets.get(&kn.type_word).map_or(false, |d| d.has_contract());
-                    if kind.is_none() && !user_control {
+                    let user_widget = kind.is_none() && self.widgets.get(&kn.type_word).map_or(false, |d| d.has_contract());
+                    if kind.is_none() && !user_widget {
                         self.error("G3006", kn.line, format!("`{}` takes no theme entry — an entry defaults a built-in kind (`Slider`, `Button`) or a widget that takes input or declares `$value`", kn.type_word));
                         continue;
                     }
@@ -2777,15 +2777,15 @@ impl<'a> Compiler<'a> {
                         }
                     }
                     self.theme_entry_kinds.push((kn.type_word.clone(), variant));
-                    if user_control {
-                        // A user control's entry takes a style; its prop
+                    if user_widget {
+                        // A declared widget's entry takes a style; its prop
                         // defaults are its `$param=` line — an entry
                         // prop would silently shadow the param scope.
                         if let Some(p) = kn.props.first() {
                             self.error("G3006", p.line, format!("a `{}` entry takes a style (`theme {{ {} .X }}`) — prop defaults live on the widget's `$param=` line", kn.type_word, kn.type_word));
                         }
                         if variant != NO_STR {
-                            // A user control's style writes bake per
+                            // A declared widget's style writes bake per
                             // instance at compile — they can't switch
                             // with the variant (variant-stamped writes,
                             // LATER IF NEEDED: todo-gogo.md GP47).
@@ -2876,7 +2876,7 @@ impl<'a> Compiler<'a> {
             let fp = props.remove(i);
             match fp.value.as_ident() {
                 Some(word) if Kind::from_word(word).is_some() => for_target = Some(word.to_string()),
-                // A declared `control` is a legal `for=` target — its
+                // A declared `widget` is a legal `for=` target — its
                 // contract is checkable, unlike a plain widget's body.
                 Some(word) if self.widgets.get(word).map_or(false, |d| d.has_contract()) => {
                     for_target = Some(word.to_string());
@@ -2985,7 +2985,7 @@ impl<'a> Compiler<'a> {
             Some(k) => SlotTarget::Builtin(k, word.to_string()),
             None => {
                 let slots = self.widgets.get(word).map(|d| slot_contract(&d.body, &self.widgets)).unwrap_or_default();
-                SlotTarget::Control(word.to_string(), slots)
+                SlotTarget::Widget(word.to_string(), slots)
             }
         }
     }
@@ -3019,7 +3019,7 @@ impl<'a> Compiler<'a> {
                 }
                 ""
             }
-            SlotTarget::Control(w, slots) => match slots.iter().find(|(n, _)| n == slot_name) {
+            SlotTarget::Widget(w, slots) => match slots.iter().find(|(n, _)| n == slot_name) {
                 None => {
                     let names: Vec<&str> = slots.iter().map(|(n, _)| n.as_str()).collect();
                     self.error("G3002", p.line, format!("{w} has no slot '{slot_name}' — slots: {}", names.join(", ")));
@@ -3069,7 +3069,7 @@ impl<'a> Compiler<'a> {
                     return None;
                 }
             },
-            SlotTarget::Control(..) => (slot_name.to_string(), prop_word.to_string()),
+            SlotTarget::Widget(..) => (slot_name.to_string(), prop_word.to_string()),
         };
         let mut value = p.value.clone();
         if out_key == "size" {
@@ -4495,7 +4495,7 @@ impl<'a> Compiler<'a> {
                     // a control its internals stay invisible (the widget
                     // rule), so the lane is refused there.
                     let slot_lane: Option<(String, String)> = if let Some(rest) = path.strip_prefix("slot.") {
-                        if !self.control_scopes.contains(scope) {
+                        if !self.widget_scopes.contains(scope) {
                             self.error("G0063", step.line, "`slot.` anim targets work only in a widget's OWN scoped anims — from outside, a widget's insides stay hidden");
                             continue;
                         }
@@ -4814,7 +4814,7 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    /// The place of `word` in `Page::control_arrangement_names` when it
+    /// The place of `word` in `Page::widget_arrangement_names` when it
     /// is an arrangement of the widget whose body is being built.
     fn own_arrangement(&self, word: &str) -> Option<ArrangementId> {
         let scope: &ArrangementScope = self.arrangement_scopes.last()?;
@@ -4833,7 +4833,7 @@ impl<'a> Compiler<'a> {
     /// line names with `arrangement=`, which must be one its widget
     /// declares (G5015); `BASE` when the line names none, or `base`.
     /// `first` and `names` are the widget's run
-    /// (`control_arrangement_run`).
+    /// (`widget_arrangement_run`).
     ///
     /// Needed so the file that places a widget says how that instance
     /// stands when the page is made (`SmallColorPicker bar
@@ -4866,7 +4866,7 @@ impl<'a> Compiler<'a> {
     }
 
     /// Where `widget`'s arrangement names sit in
-    /// `Page::control_arrangement_names`: the first place, and the names
+    /// `Page::widget_arrangement_names`: the first place, and the names
     /// in the order they sit there. They are written there the first
     /// time the page uses the widget. No names for a widget that
     /// declares none.
@@ -4875,16 +4875,16 @@ impl<'a> Compiler<'a> {
     /// reload: there a name the build knew keeps the build's place, a
     /// place whose name the file no longer declares holds the empty
     /// name, and new names come after.
-    fn control_arrangement_run(&mut self, widget: &str, declared: &[String]) -> (u32, Vec<String>) {
+    fn widget_arrangement_run(&mut self, widget: &str, declared: &[String]) -> (u32, Vec<String>) {
         if declared.is_empty() {
             return (0, Vec::new());
         }
-        if let Some(run) = self.control_arrangement_runs.get(widget) {
+        if let Some(run) = self.widget_arrangement_runs.get(widget) {
             return run.clone();
         }
         let widget_id: StrId = self.intern(widget);
         let mut names: Vec<String> = Vec::new();
-        if let Some((_, built)) = self.built_control_arrangements.iter().find(|(w, _)| *w == widget_id) {
+        if let Some((_, built)) = self.built_widget_arrangements.iter().find(|(w, _)| *w == widget_id) {
             for id in built {
                 let word: &str = self.page.str(*id);
                 names.push(if declared.iter().any(|d| d == word) { word.to_string() } else { String::new() });
@@ -4895,20 +4895,20 @@ impl<'a> Compiler<'a> {
                 names.push(name.clone());
             }
         }
-        let first: u32 = self.page.control_arrangement_names.len() as u32;
+        let first: u32 = self.page.widget_arrangement_names.len() as u32;
         for name in &names {
             let id: StrId = if name.is_empty() { NO_STR } else { self.intern(name) };
-            self.page.control_arrangement_names.push(id);
+            self.page.widget_arrangement_names.push(id);
         }
         // The place after the run holds no name: an `Action` uses it for
         // `go(base)` of this widget.
-        self.page.control_arrangement_names.push(NO_STR);
-        self.control_arrangement_runs.insert(widget.to_string(), (first, names.clone()));
+        self.page.widget_arrangement_names.push(NO_STR);
+        self.widget_arrangement_runs.insert(widget.to_string(), (first, names.clone()));
         (first, names)
     }
 
     /// Writes the names of one instance's own copies of the anims its
-    /// widget declares into `Page::control_anim_names`, for the instance
+    /// widget declares into `Page::widget_anim_names`, for the instance
     /// whose body is being built.
     ///
     /// Needed so `Runtime::play_in` finds the copy an instance plays
@@ -4921,16 +4921,16 @@ impl<'a> Compiler<'a> {
     ///
     /// Returns the run as (first place, count); a count of 0 for a widget
     /// that declares no anim.
-    fn control_anim_run(&mut self, widget: &str, declared: &[AstNode]) -> (u32, u32) {
+    fn widget_anim_run(&mut self, widget: &str, declared: &[AstNode]) -> (u32, u32) {
         if declared.is_empty() {
             return (0, 0);
         }
-        let order: Vec<String> = match self.control_anim_orders.get(widget) {
+        let order: Vec<String> = match self.widget_anim_orders.get(widget) {
             Some(order) => order.clone(),
             None => {
                 let widget_id: StrId = self.intern(widget);
                 let mut order: Vec<String> = Vec::new();
-                if let Some((_, built)) = self.built_control_anims.iter().find(|(w, _)| *w == widget_id) {
+                if let Some((_, built)) = self.built_widget_anims.iter().find(|(w, _)| *w == widget_id) {
                     for name in built {
                         order.push(if declared.iter().any(|d| d.name.as_deref() == Some(name.as_str())) { name.clone() } else { String::new() });
                     }
@@ -4940,15 +4940,15 @@ impl<'a> Compiler<'a> {
                         order.push(name.clone());
                     }
                 }
-                self.control_anim_orders.insert(widget.to_string(), order.clone());
+                self.widget_anim_orders.insert(widget.to_string(), order.clone());
                 order
             }
         };
         let instance: String = self.prefix.join("/");
-        let first: u32 = self.page.control_anim_names.len() as u32;
+        let first: u32 = self.page.widget_anim_names.len() as u32;
         for name in &order {
             let copy: StrId = if name.is_empty() { NO_STR } else { self.intern(&format!("{instance}/{name}")) };
-            self.page.control_anim_names.push(copy);
+            self.page.widget_anim_names.push(copy);
         }
         (first, order.len() as u32)
     }
@@ -5005,17 +5005,17 @@ impl<'a> Compiler<'a> {
         }
         // `base` across from one of a widget's own arrangements is that
         // instance with no arrangement on, not the page's `base`.
-        if matches!(t.from, Some(State::ControlArrangement(_))) && t.to == Some(State::Arrangement(BASE)) {
-            t.to = Some(State::ControlArrangement(BASE));
+        if matches!(t.from, Some(State::WidgetArrangement(_))) && t.to == Some(State::Arrangement(BASE)) {
+            t.to = Some(State::WidgetArrangement(BASE));
         }
-        if matches!(t.to, Some(State::ControlArrangement(_))) && t.from == Some(State::Arrangement(BASE)) {
-            t.from = Some(State::ControlArrangement(BASE));
+        if matches!(t.to, Some(State::WidgetArrangement(_))) && t.from == Some(State::Arrangement(BASE)) {
+            t.from = Some(State::WidgetArrangement(BASE));
         }
         // One end an arrangement of the widget and the other a state or
         // a word of the page: no flip goes from one to the other, so the
         // rule would time nothing.
         if let (Some(from), Some(to)) = (t.from, t.to) {
-            if matches!(from, State::ControlArrangement(_)) != matches!(to, State::ControlArrangement(_)) {
+            if matches!(from, State::WidgetArrangement(_)) != matches!(to, State::WidgetArrangement(_)) {
                 self.error("G0034", n.line, format!("`transition {} -> {}` times nothing — both ends are arrangements of the widget (a name, `base` or `any`), or neither is", state_word(&self.page, from), state_word(&self.page, to)));
             }
         }
@@ -5048,7 +5048,7 @@ impl<'a> Compiler<'a> {
             // It comes before the page's: a name the widget declares
             // means the widget's in its own body, whatever the page
             // that uses the widget declares.
-            _ if self.own_arrangement(word).is_some() => State::ControlArrangement(self.own_arrangement(word).unwrap_or(BASE)),
+            _ if self.own_arrangement(word).is_some() => State::WidgetArrangement(self.own_arrangement(word).unwrap_or(BASE)),
             // The enclosing control's own words come before the respell
             // aliases: a declared `state dragging` IS that control's
             // state (GPAR116), not a misspelling of `held`.
@@ -5123,7 +5123,7 @@ impl<'a> Compiler<'a> {
         let second_state = self.state_from_word(&second, n.line, top_level)?;
         match (first, second_state) {
             (State::Arrangement(a), State::ScreenClass(w)) | (State::Arrangement(a), State::ScreenOrientation(w)) => Some(State::ArrangementScreen(a, w)),
-            (State::ControlArrangement(a), State::ScreenClass(w)) | (State::ControlArrangement(a), State::ScreenOrientation(w)) => Some(State::ControlArrangementScreen(a, w)),
+            (State::WidgetArrangement(a), State::ScreenClass(w)) | (State::WidgetArrangement(a), State::ScreenOrientation(w)) => Some(State::WidgetArrangementScreen(a, w)),
             (State::ScreenOrientation(o), State::ScreenClass(c)) => Some(State::ScreenPair(o, c)),
             _ => {
                 self.error("G0038", n.line, format!("`when {word} {second}`: a composed condition is `<arrangement> screen.<class|orientation>` or `screen.<orientation> screen.<class>`"));
@@ -5255,7 +5255,7 @@ impl<'a> Compiler<'a> {
     ///
     /// Returns the control's path, or `None` when `v` reads no control's
     /// value.
-    fn control_value_read_by(&self, v: &AstValue) -> Option<String> {
+    fn widget_value_read_by(&self, v: &AstValue) -> Option<String> {
         let mut v: AstValue = v.clone();
         let mut top: usize = self.scopes.len();
         loop {
@@ -6018,7 +6018,7 @@ impl<'a> Compiler<'a> {
             // `value=$value`: its own value follows the outer one. Asked
             // before this instance's scope goes on, where the instance
             // line was written.
-            let value_from: Option<String> = if def.has_contract() { n.props.iter().find(|p| p.key == "value").and_then(|p| self.control_value_read_by(&p.value)) } else { None };
+            let value_from: Option<String> = if def.has_contract() { n.props.iter().find(|p| p.key == "value").and_then(|p| self.widget_value_read_by(&p.value)) } else { None };
             self.scopes.push(scope);
             // Filled in below for a control, once its path is known.
             self.scope_roots.push(None);
@@ -6069,7 +6069,7 @@ impl<'a> Compiler<'a> {
             // rewritten onto their real addresses with the same check a
             // `for=` style gets at its declaration.
             if def.has_contract() && inst_states.iter().any(|k| k.type_word == "when" && when_has_slot_path(k)) {
-                let target = SlotTarget::Control(n.type_word.clone(), slot_contract(&def.body, &self.widgets));
+                let target = SlotTarget::Widget(n.type_word.clone(), slot_contract(&def.body, &self.widgets));
                 for k in &mut inst_states {
                     if k.type_word == "when" {
                         self.rewrite_slot_when(k, Some(&target));
@@ -6093,12 +6093,12 @@ impl<'a> Compiler<'a> {
                 if let Some(slot) = self.scope_roots.last_mut() {
                     *slot = Some(root.clone());
                 }
-                self.control_scopes.insert(root);
+                self.widget_scopes.insert(root);
             }
             self.custom_state_stack.push(if def.has_contract() { def.states.clone() } else { Vec::new() });
             // The widget's own arrangements: a word in a `when`,
             // `transition` or `go(…)` of its body names one of these.
-            let (first, names): (u32, Vec<String>) = self.control_arrangement_run(&n.type_word, &def.arrangements);
+            let (first, names): (u32, Vec<String>) = self.widget_arrangement_run(&n.type_word, &def.arrangements);
             let start: ArrangementId = self.placement_start(n, first, &names);
             let arranged: (u32, u32, ArrangementId) = (first, names.len() as u32, start);
             self.arrangement_scopes.push(ArrangementScope { first, names });
@@ -6114,7 +6114,7 @@ impl<'a> Compiler<'a> {
             for a in &def.anims {
                 self.anim(a);
             }
-            let animated: (u32, u32) = self.control_anim_run(&n.type_word, &def.anims);
+            let animated: (u32, u32) = self.widget_anim_run(&n.type_word, &def.anims);
             // What the placement wires, for `emit(<signal>)` in the body.
             self.wirings.push(Wiring { widget: n.type_word.clone(), signals: def.signals.clone(), has_code: def.code.is_some(), wired: wired.clone() });
             // Widget-line props bake onto the body root, under its own
@@ -6247,7 +6247,8 @@ impl<'a> Compiler<'a> {
             }
             // A `for=` widget's `transition` rules time the HOSTING
             // control's flips (resolved at lay time, like its `when`
-            // lines); a `control`'s is its default feel — endpoint-less,
+            // lines); on a widget that takes input they are its default
+            // feel — endpoint-less,
             // the weakest rule on the instance root (the shipped
             // contract). A hostless widget's were refused at declaration.
             for tr in &def.transitions {
@@ -6261,7 +6262,7 @@ impl<'a> Compiler<'a> {
                     let mut t2 = self.transition(tr, PENDING_NODE);
                     for end in [&mut t2.from, &mut t2.to] {
                         if *end == Some(State::Arrangement(BASE)) {
-                            *end = Some(State::ControlArrangement(BASE));
+                            *end = Some(State::WidgetArrangement(BASE));
                         }
                     }
                     t.transitions.push(t2);
@@ -6663,7 +6664,7 @@ impl<'a> Compiler<'a> {
         // A body root that is a behavior's: its change carries the
         // behavior's value, and it takes `press` and `release`.
         let behavior_payload: Option<Payload> = if instance.is_some() { self.widget_stack.last().and_then(|w| self.widgets.get(w)).and_then(|d| d.behavior.as_ref().map(|(_, spec)| spec.payload)) } else { None };
-        // `slot.<name>.<prop>=` written on a line (a control instance,
+        // `slot.<name>.<prop>=` written on a line (a widget instance,
         // or a built-in with parts): checked against the contract
         // standing here, then delivered to the slot node / the node word
         // its drawing reads — the same check a `for=` style gets at its
@@ -6674,7 +6675,7 @@ impl<'a> Compiler<'a> {
                 Some(SlotTarget::Builtin(kind, n.type_word.clone()))
             } else if instance.is_some() {
                 match self.widget_stack.last().and_then(|w| self.widgets.get(w)) {
-                    Some(d) if d.has_contract() => Some(SlotTarget::Control(shown.clone(), slot_contract(&d.body, &self.widgets))),
+                    Some(d) if d.has_contract() => Some(SlotTarget::Widget(shown.clone(), slot_contract(&d.body, &self.widgets))),
                     _ => None,
                 }
             } else {
@@ -7531,7 +7532,7 @@ impl<'a> Compiler<'a> {
                 let lo = num(self, &lo);
                 let hi = num(self, &hi);
                 let f = if hi > lo { ((v - lo) / (hi - lo)).clamp(0.0, 1.0) } else { 0.0 };
-                if let Some(root) = self.control_root_path() {
+                if let Some(root) = self.widget_root_path() {
                     self.pending_driver = Some((root, lo, hi, String::new()));
                 }
                 match kind.as_str() {
@@ -7547,7 +7548,7 @@ impl<'a> Compiler<'a> {
                 }
                 match &by {
                     Some(AstValue::Ident { word, .. }) => {
-                        if let Some(root) = self.control_root_path() {
+                        if let Some(root) = self.widget_root_path() {
                             self.pending_driver = Some((root, 0.0, 0.0, word.clone()));
                         }
                     }
@@ -7560,12 +7561,13 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    /// The innermost enclosing `control` instance's path ("a/b") — the
+    /// The path of the innermost enclosing instance of a widget that
+    /// takes input ("a/b") — the
     /// node whose `$value` and states drive this scope's couplings.
-    fn control_root_path(&self) -> Option<String> {
+    fn widget_root_path(&self) -> Option<String> {
         for k in (1..=self.prefix.len()).rev() {
             let p = self.prefix[..k].join("/");
-            if self.control_scopes.contains(&p) {
+            if self.widget_scopes.contains(&p) {
                 return Some(p);
             }
         }
@@ -7976,13 +7978,13 @@ impl<'a> Compiler<'a> {
             self.page.custom_states.push((id, cs));
         }
         // Ids are handed out in rising order, so the list is written
-        // lowest root first, as `Page::control_arrangements_of` reads it.
+        // lowest root first, as `Page::widget_arrangements_of` reads it.
         if arrangements.1 != 0 {
-            self.page.control_arrangements.push(ControlArrangements { root: id, first: arrangements.0, count: arrangements.1, start: arrangements.2 });
+            self.page.widget_arrangements.push(WidgetArrangements { root: id, first: arrangements.0, count: arrangements.1, start: arrangements.2 });
         }
-        // Lowest root first too, as `Page::control_anims_of` reads it.
+        // Lowest root first too, as `Page::widget_anims_of` reads it.
         if anims.1 != 0 {
-            self.page.control_anims.push(ControlAnims { root: id, first: anims.0, count: anims.1 });
+            self.page.widget_anims.push(WidgetAnims { root: id, first: anims.0, count: anims.1 });
         }
         if key_claim != 0 {
             self.page.key_claims.push((id, key_claim));
@@ -8262,7 +8264,7 @@ impl<'a> Compiler<'a> {
                         // its node is in. Any other name is the page's.
                         let own: Option<ArrangementId> = if arg == "base" { self.own_base() } else { self.own_arrangement(arg) };
                         if let Some(place) = own {
-                            if name == "go" { Action::GoInControl(place) } else { Action::ToggleInControl(place) }
+                            if name == "go" { Action::GoInWidget(place) } else { Action::ToggleInWidget(place) }
                         } else {
                             let target = if arg == "base" {
                                 BASE
@@ -9143,12 +9145,12 @@ impl<'a> Compiler<'a> {
             // lives (GPAR83, the shipped scope rule): climb from IT to
             // the press surface whose state the `when` watches — a
             // sibling target no longer parks the response on the View.
-            // A control instance root stops the climb too: it holds its
+            // A widget instance root stops the climb too: it holds its
             // own contract states (`when dragging slot.thumb.…` on a
             // Fader answers the FADER, not some surface above it).
             let is_watchable = |me: &Self, id: NodeId| {
                 me.page.nodes[id].kind.is_press_surface()
-                    || (me.page.nodes[id].name != NO_STR && me.control_scopes.contains(me.page.str(me.page.nodes[id].name)))
+                    || (me.page.nodes[id].name != NO_STR && me.widget_scopes.contains(me.page.str(me.page.nodes[id].name)))
             };
             // An ad's box stops the climb for a state of its own
             // (`ad_loaded`): host raises it on the box.
@@ -9199,9 +9201,9 @@ impl<'a> Compiler<'a> {
         // it (or the node itself) whose widget declares that arrangement.
         for i in 0..of.len() {
             for j in 0..of[i].len() {
-                let (State::ControlArrangement(place) | State::ControlArrangementScreen(place, _)) = whens[i][j].state else { continue };
+                let (State::WidgetArrangement(place) | State::WidgetArrangementScreen(place, _)) = whens[i][j].state else { continue };
                 let mut at: NodeId = NodeId::from_index(i);
-                while at != NO_NODE && !self.page.control_arrangements_of(at).is_some_and(|c| place.index() >= c.first as usize && place.index() < (c.first + c.count) as usize) {
+                while at != NO_NODE && !self.page.widget_arrangements_of(at).is_some_and(|c| place.index() >= c.first as usize && place.index() < (c.first + c.count) as usize) {
                     at = self.page.nodes[at].parent;
                 }
                 debug_assert!(at != NO_NODE, "a `when` on a widget's arrangement sits in no instance of that widget");
@@ -9598,8 +9600,8 @@ impl<'a> Compiler<'a> {
         }
         for (node, key, root, step) in std::mem::take(&mut self.pending_follows) {
             if let Some(rid) = self.page.find(&root) {
-                // A control's root reading its own value has nothing to
-                // follow (`control K $value=0 { Slider value=$value }`:
+                // A widget's root reading its own value has nothing to
+                // follow (`widget K $value=0 { Slider value=$value }`:
                 // the Slider IS the instance).
                 if rid != node {
                     self.page.value_follows.push(ValueFollow { node, root: rid, key, step });
@@ -9701,7 +9703,7 @@ impl<'a> Compiler<'a> {
                     let owner = if w.of == NO_NODE { lane.node } else { w.of };
                     // A control's arrangement flips on its root, as a
                     // state does: a rule of the page is no part of it.
-                    let node_state = matches!(w.state, State::Held | State::Hovered | State::Focused | State::FocusWithin | State::Selected | State::StateDisabled | State::Custom(_)) || w.state.is_control_arrangement();
+                    let node_state = matches!(w.state, State::Held | State::Hovered | State::Focused | State::FocusWithin | State::Selected | State::StateDisabled | State::Custom(_)) || w.state.is_widget_arrangement();
                     let same_scope = if t.node == NO_NODE { !node_state } else { node_state && owner == t.node };
                     if !same_scope {
                         continue;
@@ -9868,7 +9870,7 @@ impl<'a> Compiler<'a> {
         let is_named_arr = |st: &State| matches!(st, State::Arrangement(i) if *i != BASE);
         let mut errs: Vec<(u32, String)> = Vec::new();
         let mut seen: Vec<(NodeId, Option<State>, Option<State>)> = Vec::new();
-        let is_screen = |st: &State| matches!(st, State::ScreenOrientation(_) | State::ScreenClass(_) | State::ArrangementScreen(..) | State::ScreenPair(..) | State::ControlArrangementScreen(..));
+        let is_screen = |st: &State| matches!(st, State::ScreenOrientation(_) | State::ScreenClass(_) | State::ArrangementScreen(..) | State::ScreenPair(..) | State::WidgetArrangementScreen(..));
         for t in &self.page.transitions {
             let live_node = t.node != NO_NODE && t.node.index() < self.page.nodes.len();
             // A screen flip lands at once: nothing looks a rule up for it,
@@ -9939,15 +9941,15 @@ fn state_word(page: &Page, state: State) -> String {
         State::ArrangementScreen(i, w) => format!("{} screen.{}", page.arrangements.get(i.index()).map(|a| page.str(*a)).unwrap_or("base"), page.str(w)),
         State::ScreenPair(a, b) => format!("screen.{} screen.{}", page.str(a), page.str(b)),
         State::Custom(s) => page.str(s).to_string(),
-        State::ControlArrangement(i) => control_arrangement_word(page, i).to_string(),
-        State::ControlArrangementScreen(i, w) => format!("{} screen.{}", control_arrangement_word(page, i), page.str(w)),
+        State::WidgetArrangement(i) => widget_arrangement_word(page, i).to_string(),
+        State::WidgetArrangementScreen(i, w) => format!("{} screen.{}", widget_arrangement_word(page, i), page.str(w)),
     }
 }
 
 /// A widget's arrangement as the file spells it; `base` for an instance
 /// with none on.
-fn control_arrangement_word(page: &Page, place: ArrangementId) -> &str {
-    match page.control_arrangement_names.get(place.index()) {
+fn widget_arrangement_word(page: &Page, place: ArrangementId) -> &str {
+    match page.widget_arrangement_names.get(place.index()) {
         Some(name) if *name != NO_STR => page.str(*name),
         _ => "base",
     }

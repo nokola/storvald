@@ -610,7 +610,7 @@ fn mirror_readings() -> (f32, f32, f32) {
 /// and fully gone after the return — including the return a lone
 /// `any -> selected` rule mirrors.
 #[test]
-fn control_scope_transitions_land_on_both_sides() {
+fn widget_scope_transitions_land_on_both_sides() {
     let [_, entered, _, exited] = dir_readings();
     assert!(near(entered, 0.5), "entered: {entered}");
     assert!(near(exited, 1.0), "exited: {exited}");
@@ -626,7 +626,7 @@ fn control_scope_transitions_land_on_both_sides() {
 /// so the tween has no base value to start from (writing `opacity=1` on
 /// the Button makes the same ladder read 0.75).
 #[test]
-fn control_scope_transitions_tween_from_the_default_value() {
+fn widget_scope_transitions_tween_from_the_default_value() {
     let [enter_mid, _, exit_mid, _] = dir_readings();
     assert!(near(enter_mid, 0.75), "enter mid: {enter_mid}");
     assert!(near(exit_mid, 0.75), "exit mid: {exit_mid}");

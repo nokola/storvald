@@ -108,7 +108,7 @@ impl Fx {
     /// The arrangement `name` of the instance `instance`, as `go_in_id`
     /// takes it.
     fn arrangement(&self, instance: &str, name: &str) -> ArrangementId {
-        self.page.control_arrangement(self.id(instance), name).unwrap_or_else(|| panic!("no arrangement `{name}`"))
+        self.page.widget_arrangement(self.id(instance), name).unwrap_or_else(|| panic!("no arrangement `{name}`"))
     }
 
     /// Flips `instance` to `name`, with the motion its rule gives.
@@ -309,7 +309,7 @@ fn a_named_handler_carries_the_arrangement_as_its_level_s_enum() {
     assert_eq!(on_root, [HandlerValue::ValueArrangement]);
     let widgets: String = emit_widget_code(&[("m", &c.page)], &WidgetCode { widgets: &c.widgets }).unwrap();
     assert!(widgets.contains("    PoseSettled(SwitchArrangement),\n"), "{widgets}");
-    assert!(widgets.contains("gogo_ui::EventKind::ArrangementSettled(id) => Some(SwitchHandler::PoseSettled(<SwitchArrangement as gogo_ui::ControlArrangementName>::from_id(*id))),"), "{widgets}");
+    assert!(widgets.contains("gogo_ui::EventKind::ArrangementSettled(id) => Some(SwitchHandler::PoseSettled(<SwitchArrangement as gogo_ui::WidgetArrangementName>::from_id(*id))),"), "{widgets}");
     // A page's own.
     let page: Compiled = compile(&wide_page("PageSettled"), &|_| None);
     assert!(!has_errors(&page.diags), "{:#?}", page.diags);

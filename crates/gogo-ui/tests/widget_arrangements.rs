@@ -1,4 +1,4 @@
-//! Arrangements inside a control: a `widget` or `control` declares
+//! Arrangements inside a control: a `widget` declares
 //! `arrangement` lines beside its body, and each instance is in one of
 //! them on its own.
 //!
@@ -113,7 +113,7 @@ impl Fx {
     /// The arrangement `name` of the instance `instance`, as `go_in_id`
     /// takes it.
     fn arrangement(&self, instance: NodeId, name: &str) -> ArrangementId {
-        self.page.control_arrangement(instance, name).unwrap_or_else(|| panic!("no arrangement `{name}`"))
+        self.page.widget_arrangement(instance, name).unwrap_or_else(|| panic!("no arrangement `{name}`"))
     }
 
     /// Sets `instance` to `name` with no motion, and draws a frame.
@@ -441,11 +441,11 @@ View page { Column both halign=left, valign=top, spacing=0 { Dock d1; Dock d2 } 
     assert_eq!(fx.rect("d2/car").y, 20.0);
 }
 
-/// A `control` poses its own body on its own arrangement as a `widget`
-/// does: the block beside the body names the body's nodes and may seat
+/// A widget that takes input poses its own body on its own arrangement
+/// as any widget does: the block beside the body names the body's nodes and may seat
 /// one.
 #[test]
-fn a_control_poses_its_body_on_its_own_arrangement() {
+fn a_widget_poses_its_body_on_its_own_arrangement() {
     let src = "widget Dock {
     state busy
     arrangement parked
@@ -510,13 +510,13 @@ View page {
     let page: &Page = &c.page;
     let card: NodeId = page.find("card").unwrap();
     let actions: Vec<Action> = page.handlers[page.nodes[card].handlers.0 as usize..(page.nodes[card].handlers.0 + page.nodes[card].handlers.1) as usize].iter().map(|h| h.action).collect();
-    assert!(actions.contains(&Action::ToggleInControl(ArrangementId::new(0))), "the body's `toggle(open)` is the widget's: {actions:?}");
+    assert!(actions.contains(&Action::ToggleInWidget(ArrangementId::new(0))), "the body's `toggle(open)` is the widget's: {actions:?}");
     assert!(actions.contains(&Action::Go(ArrangementId::new(0))), "the placement's `go(open)` is the page's: {actions:?}");
     let when_of = |name: &str| {
         let node = &page.nodes[page.find(name).unwrap()];
         page.whens[node.whens.0 as usize]
     };
-    assert_eq!((when_of("card/face").state, when_of("card/face").of), (State::ControlArrangement(ArrangementId::new(0)), card));
+    assert_eq!((when_of("card/face").state, when_of("card/face").of), (State::WidgetArrangement(ArrangementId::new(0)), card));
     assert_eq!(when_of("filling").state, State::Arrangement(ArrangementId::new(0)), "the fill is the page's line");
 }
 
@@ -568,8 +568,8 @@ View page { Row both halign=left, valign=top, spacing=0 { Outer o1; Outer o2 } }
     assert_eq!((fx.rect("o1").h, fx.rect("o1/inner/dot").w), (50.0, 10.0));
     assert_eq!((fx.rect("o2").h, fx.rect("o2/inner/dot").w), (20.0, 30.0));
     let (o1, inner): (NodeId, NodeId) = (fx.id("o1"), fx.id("o2/inner"));
-    assert_eq!(fx.page.control_arrangement(o1, "lit"), None, "`lit` is no arrangement of `Outer`");
-    assert_eq!(fx.page.control_arrangement(inner, "tall"), None, "`tall` is none of `Inner`");
+    assert_eq!(fx.page.widget_arrangement(o1, "lit"), None, "`lit` is no arrangement of `Outer`");
+    assert_eq!(fx.page.widget_arrangement(inner, "tall"), None, "`tall` is none of `Inner`");
 }
 
 #[test]
@@ -625,13 +625,13 @@ fn the_build_writes_one_enum_per_widget_and_ties_it_to_the_widgets_names() {
     assert!(!has_errors(&c.diags), "{:#?}", c.diags);
     let names: String = gogo_ui::emit::emit_widget_names(&[("m", &c.page)]).unwrap();
     assert!(names.contains("pub enum SwitchArrangement {\n    On = 0,\n    Wide = 1,\n    Base = 4294967295,\n}"), "{names}");
-    assert!(names.contains("impl gogo_ui::ControlArrangementName for SwitchArrangement {"), "{names}");
+    assert!(names.contains("impl gogo_ui::WidgetArrangementName for SwitchArrangement {"), "{names}");
     assert!(names.contains("            1 => SwitchArrangement::Wide,\n            _ => SwitchArrangement::Base,"), "{names}");
     assert!(names.contains("impl gogo_ui::HasArrangements for SwitchNames {\n    type Arrangement = SwitchArrangement;"), "{names}");
     let code: String = gogo_ui::emit::emit_rust(&c.page, "m").unwrap();
     let (a, b): (NodeId, NodeId) = (c.page.find("a").unwrap(), c.page.find("b").unwrap());
-    assert!(code.contains(&format!("control_arrangements: &[ControlArrangements {{ root: {a:?}, first: 0, count: 2, start: {BASE:?} }}, ControlArrangements {{ root: {b:?}, first: 0, count: 2, start: {BASE:?} }}],")), "{code}");
-    assert!(code.contains("control_arrangement_names: &["), "{code}");
+    assert!(code.contains(&format!("widget_arrangements: &[WidgetArrangements {{ root: {a:?}, first: 0, count: 2, start: {BASE:?} }}, WidgetArrangements {{ root: {b:?}, first: 0, count: 2, start: {BASE:?} }}],")), "{code}");
+    assert!(code.contains("widget_arrangement_names: &["), "{code}");
     // Two names that spell one variant, and a name that spells `Base`.
     let clash = |lines: &str| {
         let c = compile(&format!("widget Card {{\n{lines}    Panel box width=10, height=10\n}}\nView page {{ Card card }}\n"), &|_| None);
@@ -646,7 +646,7 @@ fn the_build_writes_one_enum_per_widget_and_ties_it_to_the_widgets_names() {
 fn a_page_with_no_such_widget_keeps_no_table() {
     let c = compile("widget Plain { Panel box width=10, height=10 }\nView page { Plain p }\n", &|_| None);
     assert!(!has_errors(&c.diags), "{:#?}", c.diags);
-    assert!(c.page.control_arrangements.is_empty() && c.page.control_arrangement_names.is_empty());
+    assert!(c.page.widget_arrangements.is_empty() && c.page.widget_arrangement_names.is_empty());
 }
 
 #[test]
@@ -692,7 +692,7 @@ fn a_placement_line_starts_its_instance_in_an_arrangement_of_its_widget() {
     let c = compile(&a_starts_on(), &|_| None);
     let code: String = gogo_ui::emit::emit_rust(&c.page, "m").unwrap();
     // `on` is the first of the page's widget arrangement names.
-    assert!(code.contains(&format!("ControlArrangements {{ root: {a:?}, first: 0, count: 2, start: {:?} }}", ArrangementId::new(0))), "{code}");
+    assert!(code.contains(&format!("WidgetArrangements {{ root: {a:?}, first: 0, count: 2, start: {:?} }}", ArrangementId::new(0))), "{code}");
     assert!(!c.diags.iter().any(|d| d.message.contains("arrangement")), "{:#?}", c.diags);
     // `base` names the rest pose, as in a `go(base)`.
     let fx = Fx::new(&two_switches().replace("        Switch a\n", "        Switch a arrangement=base\n"));

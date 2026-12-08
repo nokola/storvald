@@ -1,6 +1,6 @@
-//! GP26: a `control` claims key GROUPS by contract — `keys arrows,
+//! GP26: a widget claims key GROUPS by contract — `keys arrows,
 //! home_end, enter, space` — the built-ins' static-claim law (a Slider
-//! owns its arrows, §5.5) extended to user controls. A claimed key
+//! owns its arrows, §5.5) extended to declared widgets. A claimed key
 //! reaches the code-behind as a `Key` event on the focused instance root
 //! and never traverses; an unclaimed key traverses as always; Tab is
 //! never claimable — the way off a control. (Godot answers this with a

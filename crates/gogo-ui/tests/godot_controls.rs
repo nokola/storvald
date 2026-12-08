@@ -384,8 +384,8 @@ fn render_theme_entry_style_applies() {
     assert!((quad_corner(track) - 3.0).abs() < 1e-3, "{track:?}");
 }
 
-/// `_render_tests` 4270-4277 (`render.err-shadow-slider`): a user
-/// `control Slider { … }` shadows the built-in and is refused. Rust
+/// `_render_tests` 4270-4277 (`render.err-shadow-slider`): a
+/// `widget Slider { … }` shadows the built-in and is refused. Rust
 /// expands the widget silently — `Slider s` becomes the widget's Layers.
 #[test]
 fn render_shadowing_a_builtin_kind_is_refused() {
@@ -442,7 +442,7 @@ fn render_theme_variant_entry_look() {
 /// track to 5. Rust refuses a theme entry on a widget that takes no
 /// input and holds no value with G3006 ("takes no theme entry").
 #[test]
-fn render_theme_entry_defaults_a_user_control() {
+fn render_theme_entry_defaults_a_user_widget() {
     let src = format!("{FADER_SRC}style Chunky for=Fader, slot.track.corner_radius=5\ntheme {{ Fader .Chunky }}\nView v {{ Fader f 100x24 }}");
     let c = build(&src);
     assert!(!gogo_ui::has_errors(&c.diags), "{:#?}", c.diags);
@@ -453,7 +453,7 @@ fn render_theme_entry_defaults_a_user_control() {
 /// entry names a control kind — an unknown `Fancy` and a `widget Card`
 /// refuse with G3006 (a widget has no contract; style its nodes by
 /// name). A widget that takes input is LEGAL since GP40 step 3 — see
-/// `render_theme_entry_defaults_a_user_control`.
+/// `render_theme_entry_defaults_a_user_widget`.
 #[test]
 fn render_theme_entry_needs_a_control_kind() {
     assert!(has_code(&diags("theme { Fancy .X }\nView v { Label l text=\"x\" }"), "G3006"));
@@ -489,11 +489,11 @@ fn render_theme_entry_style_kind_must_match() {
 }
 
 /// `_render_tests` 4262-4264 (`render.user-control-redundant-true`):
-/// Godot allowed a redundant `render=gogo` on a user control. Gone with
+/// Godot allowed a redundant `render=gogo` on a declared widget. Gone with
 /// the word (E12 + user 2026-09-02) — it refuses like any unknown
 /// property.
 #[test]
-fn render_word_is_gone_on_user_controls_too() {
+fn render_word_is_gone_on_user_widgets_too() {
     assert!(gogo_ui::has_errors(&diags(&format!("{FADER_SRC}View v {{ Fader f 100x24, render=gogo }}"))));
 }
 
@@ -1179,7 +1179,7 @@ View v {{ Fader f .X 100x24 }}"));
 }
 
 /// A PLAIN style's contract states check where the style is APPLIED —
-/// a control instance or a built-in; a custom state landing on exactly
+/// a widget instance or a built-in; a custom state landing on exactly
 /// one control type draws the D2 advisory to add `for=`.
 #[test]
 fn plain_style_states_check_where_applied() {
@@ -1207,7 +1207,7 @@ View v { Button b .X text=\"x\" }");
 /// app-wide default for every instance of the kind, out-ranked by
 /// anything written closer (an instance's own styles and lines).
 #[test]
-fn user_control_theme_entry_styles_every_instance() {
+fn user_widget_theme_entry_styles_every_instance() {
     let src = format!("{FADER_SRC}style Thin for=Fader, slot.track.height=4\nstyle Fat for=Fader, slot.track.height=6\ntheme {{ Fader .Thin }}\nView v {{ Column c {{ Fader a 200x24; Fader b .Fat 200x24 }} }}");
     let fx = Fx::new(&src);
     assert_eq!(fx.rect("a/track").h, 4.0, "the entry's style reaches every instance");
@@ -1225,7 +1225,7 @@ fn theme_entry_tiers_and_v1_fences() {
     assert_eq!(fx.value("a"), 25.0, "the entry line wins over its style");
     // a user-control entry takes a style, not prop defaults
     assert!(gogo_ui::has_errors(&diags(&format!("{FADER_SRC}theme {{ Fader step=5 }}\nView v {{ Fader f 100x24 }}"))));
-    // a variant entry can't restyle a user control yet
+    // a variant entry can't restyle a declared widget yet
     assert!(gogo_ui::has_errors(&diags(&format!("{FADER_SRC}style C for=Fader, slot.track.height=4\ntheme dark {{ Fader .C }}\nView v {{ Fader f 100x24 }}"))));
     // a variant entry's style is base-look only — whens don't switch yet
     assert!(gogo_ui::has_errors(&diags("style H for=Button { when held opacity=0.8 }\ntheme dark { Button .H }\nView v { Button b text=\"x\" }")));

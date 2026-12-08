@@ -606,13 +606,13 @@ fn the_builds_number_of_a_widgets_arrangement_names_the_same_one_after_a_reload(
     let mut runtime = Runtime::new(&page);
     let a: NodeId = page.find("a").unwrap();
     let on = ArrangementId::new(0);
-    assert_eq!(page.control_arrangement(a, "on"), Some(on), "the build's `SwitchArrangement::On` holds 0");
+    assert_eq!(page.widget_arrangement(a, "on"), Some(on), "the build's `SwitchArrangement::On` holds 0");
     runtime.go_in_id(a, on);
 
     kit.edit("page.gogo", "    arrangement on\n", "    arrangement wide\n    arrangement on\n    when wide { knob.width = 20 }\n");
     let fresh: Page = kit.recompile("page.gogo").unwrap();
     swap(&mut page, &mut runtime, fresh).unwrap();
-    assert_eq!((page.control_arrangement(a, "on"), page.control_arrangement(a, "wide")), (Some(on), Some(ArrangementId::new(1))), "the number in the build's `SwitchArrangement::On` names another arrangement after the reload");
+    assert_eq!((page.widget_arrangement(a, "on"), page.widget_arrangement(a, "wide")), (Some(on), Some(ArrangementId::new(1))), "the number in the build's `SwitchArrangement::On` names another arrangement after the reload");
     assert_eq!(runtime.arrangement_in_id(a), on, "the instance is still in `on`");
 
     // The file drops the built arrangement: its place stays, with no
@@ -620,7 +620,7 @@ fn the_builds_number_of_a_widgets_arrangement_names_the_same_one_after_a_reload(
     kit.edit("page.gogo", "    arrangement on\n    when wide { knob.width = 20 }\n    when on { knob.width = 30 }\n", "    when wide { knob.width = 20 }\n");
     let fresh: Page = kit.recompile("page.gogo").unwrap();
     swap(&mut page, &mut runtime, fresh).unwrap();
-    assert_eq!((page.control_arrangement(a, "on"), page.control_arrangement(a, "wide")), (None, Some(ArrangementId::new(1))));
+    assert_eq!((page.widget_arrangement(a, "on"), page.widget_arrangement(a, "wide")), (None, Some(ArrangementId::new(1))));
 }
 
 /// What a build writes for the widget `Lamp` below: the enum of its
@@ -632,7 +632,7 @@ enum LampAnim {
     Glow = 1,
 }
 
-impl gogo_ui::ControlAnimName for LampAnim {
+impl gogo_ui::WidgetAnimName for LampAnim {
     fn place(self) -> u32 {
         self as u32
     }

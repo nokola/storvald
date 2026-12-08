@@ -154,7 +154,7 @@ pub trait ArrangementName: Copy {
 /// Needed apart from `ArrangementName` so a widget's arrangement cannot
 /// be handed to `Runtime::go`, which sets the page's: that is a rustc
 /// error.
-pub trait ControlArrangementName: Copy {
+pub trait WidgetArrangementName: Copy {
     /// The arrangement's place among the ones the widget declares
     /// (`BASE` for `Base`).
     fn id(self) -> ArrangementId;
@@ -171,7 +171,7 @@ pub trait ControlArrangementName: Copy {
 /// arrangements of that widget and no other widget's.
 pub trait HasArrangements {
     /// The widget's `enum <Widget>Arrangement`.
-    type Arrangement: ControlArrangementName;
+    type Arrangement: WidgetArrangementName;
 
     /// The instance's root node.
     fn root(&self) -> NodeId;
@@ -183,7 +183,7 @@ pub trait HasArrangements {
 /// Needed apart from `AnimName` because a widget's anim is not one anim:
 /// each instance has its own copy, so the name alone says which anim of
 /// the widget and the instance says which copy.
-pub trait ControlAnimName: Copy {
+pub trait WidgetAnimName: Copy {
     /// The anim's place among the ones the widget declares.
     fn place(self) -> u32;
 }
@@ -195,21 +195,21 @@ pub trait ControlAnimName: Copy {
 /// anims of that widget and no other widget's.
 pub trait HasAnims {
     /// The widget's `enum <Widget>Anim`.
-    type Anim: ControlAnimName;
+    type Anim: WidgetAnimName;
 
     /// The instance's root node.
     fn root(&self) -> NodeId;
 }
 
-/// The arrangement one control instance is in.
+/// The arrangement one widget instance is in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct ControlPose {
+struct WidgetPose {
     /// The instance's root.
     root: NodeId,
-    /// The arrangement in force, as a `State::ControlArrangement` holds
-    /// it (a place in `Page::control_arrangement_names`), or `BASE`.
+    /// The arrangement in force, as a `State::WidgetArrangement` holds
+    /// it (a place in `Page::widget_arrangement_names`), or `BASE`.
     arrangement: ArrangementId,
-    /// `ControlArrangements::first` and `count` of the instance: the
+    /// `WidgetArrangements::first` and `count` of the instance: the
     /// places the widget's own arrangements have.
     first: u32,
     count: u32,
@@ -836,18 +836,18 @@ pub struct Runtime {
     instant_flips: Vec<ArrangementId>,
     /// The flip awaiting `arrangement_settled` (the shipped signal).
     pending_settle: Option<ArrangementId>,
-    /// The arrangement of every control instance whose widget declares
-    /// some (`Page::control_arrangements`, same order: lowest root
+    /// The arrangement of every widget instance whose widget declares
+    /// some (`Page::widget_arrangements`, same order: lowest root
     /// first). Empty on a page with no such control.
-    control_poses: Vec<ControlPose>,
+    widget_poses: Vec<WidgetPose>,
     /// Control flips made by `go_in_instant` and not resolved yet: (the
     /// instance's root, the arrangement gone to). Such a flip arms no
     /// tweens, glides or rule anims.
-    instant_control_flips: Vec<(NodeId, ArrangementId)>,
+    instant_widget_flips: Vec<(NodeId, ArrangementId)>,
     /// A timed flip of a control's arrangement started this frame: the
     /// nodes of that instance, each with the timing its box glides by.
     /// A box outside the instance is not listed and does not glide.
-    glide_control_rules: Vec<(NodeId, f32, Easing)>,
+    glide_widget_rules: Vec<(NodeId, f32, Easing)>,
     /// True when a line of the page hears a flip land
     /// (`on:arrangement_settled=`). False on most pages: a flip there
     /// keeps nothing for `take_settled_arrangements`.
@@ -951,9 +951,9 @@ impl Runtime {
             pending_settle: None,
             // No allocation on a page with no such control: an empty
             // list collects into an empty `Vec`.
-            control_poses: page.control_arrangements.iter().map(|c| ControlPose { root: c.root, arrangement: c.start, first: c.first, count: c.count }).collect(),
-            instant_control_flips: Vec::new(),
-            glide_control_rules: Vec::new(),
+            widget_poses: page.widget_arrangements.iter().map(|c| WidgetPose { root: c.root, arrangement: c.start, first: c.first, count: c.count }).collect(),
+            instant_widget_flips: Vec::new(),
+            glide_widget_rules: Vec::new(),
             hears_settled_arrangements: page.intern_lookup("arrangement_settled") != NO_STR,
             settles_owed: Vec::new(),
             dirty: true,
@@ -1060,7 +1060,7 @@ impl Runtime {
             is_root_posed_by_host,
             writes,
             customs,
-            control_poses,
+            widget_poses,
             pools,
             list_sel,
             // Reset — rebuilt from the new page by `new`.
@@ -1118,8 +1118,8 @@ impl Runtime {
             glide_node_rules: _,
             rect_tweens: _,
             instant_flips: _,
-            instant_control_flips: _,
-            glide_control_rules: _,
+            instant_widget_flips: _,
+            glide_widget_rules: _,
             hears_settled_arrangements: _,
             settles_owed: _,
             pending_settle: _,
@@ -1157,8 +1157,8 @@ impl Runtime {
         // refuses a place the new file no longer has. One still where its
         // placement line started it takes the new line's start (`new` put
         // it there), so an edited `arrangement=` shows at once.
-        for pose in control_poses {
-            let old_start: ArrangementId = old_page.control_arrangements_of(pose.root).map_or(BASE, |c| c.start);
+        for pose in widget_poses {
+            let old_start: ArrangementId = old_page.widget_arrangements_of(pose.root).map_or(BASE, |c| c.start);
             if pose.arrangement != old_start {
                 rt.go_in_instant_id(pose.root, self.arrangement_in_id(pose.root));
             }
@@ -1331,7 +1331,7 @@ impl Runtime {
     /// (`frame_retained`), one copy fewer than `glide` (audit finding 7).
     pub fn glide_in_place(&mut self, rects: &mut Vec<Rect>) {
         let view: Option<(f32, Easing)> = self.glide_start.take();
-        if (view.is_some() || !self.glide_control_rules.is_empty()) && self.last_rects.len() == rects.len() {
+        if (view.is_some() || !self.glide_widget_rules.is_empty()) && self.last_rects.len() == rects.len() {
             match view {
                 // A flip of the page's arrangement: every box that moved.
                 Some((duration, easing)) => {
@@ -1342,7 +1342,7 @@ impl Runtime {
                             // share, duration 0 snaps (GPAR72); a node of
                             // a control that flipped in the same frame
                             // takes that control's timing.
-                            let (d, e) = self.glide_node_rules.iter().chain(&self.glide_control_rules).find(|(n, _, _)| *n == node).map(|(_, d, e)| (*d, *e)).unwrap_or((duration, easing));
+                            let (d, e) = self.glide_node_rules.iter().chain(&self.glide_widget_rules).find(|(n, _, _)| *n == node).map(|(_, d, e)| (*d, *e)).unwrap_or((duration, easing));
                             self.start_rect_glide(node, rects[i], d, e);
                         }
                     }
@@ -1352,8 +1352,8 @@ impl Runtime {
                 // jumps, and one still gliding from a flip of the page
                 // goes on gliding.
                 None => {
-                    for at in 0..self.glide_control_rules.len() {
-                        let (node, d, e) = self.glide_control_rules[at];
+                    for at in 0..self.glide_widget_rules.len() {
+                        let (node, d, e) = self.glide_widget_rules[at];
                         if self.last_rects[node] != rects[node] {
                             self.start_rect_glide(node, rects[node], d, e);
                         }
@@ -1361,7 +1361,7 @@ impl Runtime {
                 }
             }
         }
-        self.glide_control_rules.clear();
+        self.glide_widget_rules.clear();
         for (node, from, to, elapsed, duration, easing) in &mut self.rect_tweens {
             // A relayout (a resize, a text change) moves the target with it
             // — `rects[node]` is still the laid-out rect here, each node
@@ -1498,7 +1498,7 @@ impl Runtime {
         self.dirty = true;
     }
 
-    /// Plays one control instance's own copy of an anim its widget
+    /// Plays one widget instance's own copy of an anim its widget
     /// declares (`rt.play_in(page, &NAMES.restore_switch,
     /// CompactSwitchAnim::ToastFade, Finish::Nothing)`).
     ///
@@ -1513,7 +1513,7 @@ impl Runtime {
         }
     }
 
-    /// `stop` for one control instance's own copy of an anim its widget
+    /// `stop` for one widget instance's own copy of an anim its widget
     /// declares.
     pub fn stop_in<C: HasAnims>(&mut self, page: &Page, control: &C, anim: C::Anim, restore: bool) {
         if let Some(name) = page.anim_in(control, anim) {
@@ -1521,7 +1521,7 @@ impl Runtime {
         }
     }
 
-    /// Is one control instance's own copy of an anim its widget declares
+    /// Is one widget instance's own copy of an anim its widget declares
     /// mid-play?
     pub fn is_playing_in<C: HasAnims>(&self, page: &Page, control: &C, anim: C::Anim) -> bool {
         page.anim_in(control, anim).is_some_and(|name| self.is_playing_id(name))
@@ -1882,8 +1882,8 @@ impl Runtime {
         // A cloned control starts where its template's line starts it,
         // not where code moved the template. The page lists the clones
         // after the entries it had, lowest root first.
-        for c in &page.control_arrangements[self.control_poses.len()..] {
-            self.control_poses.push(ControlPose { root: c.root, arrangement: c.start, first: c.first, count: c.count });
+        for c in &page.widget_arrangements[self.widget_poses.len()..] {
+            self.widget_poses.push(WidgetPose { root: c.root, arrangement: c.start, first: c.first, count: c.count });
         }
         // The new rows' `when`s join the reverse table; the row count
         // change itself makes the next resolve a full rebuild
@@ -2416,21 +2416,21 @@ impl Runtime {
         //
         // The length check is needed so a page with no such widget pays
         // one compare per cloned row.
-        if !page.control_anims.is_empty() {
-            let of_template: Vec<ControlAnims> = page.control_anims.iter().filter(|c| c.root >= info.template && cloned.contains(c.root.offset(delta))).copied().collect();
+        if !page.widget_anims.is_empty() {
+            let of_template: Vec<WidgetAnims> = page.widget_anims.iter().filter(|c| c.root >= info.template && cloned.contains(c.root.offset(delta))).copied().collect();
             for entry in of_template {
-                let first: u32 = page.control_anim_names.len() as u32;
+                let first: u32 = page.widget_anim_names.len() as u32;
                 for at in entry.first..entry.first + entry.count {
-                    let of_template_row: StrId = page.control_anim_names[at as usize];
+                    let of_template_row: StrId = page.widget_anim_names[at as usize];
                     let of_slot: StrId = if of_template_row == NO_STR {
                         NO_STR
                     } else {
                         let renamed: String = format!("{to}{}", &page.str(of_template_row)[from.len()..]);
                         page.intern(&renamed)
                     };
-                    page.control_anim_names.push(of_slot);
+                    page.widget_anim_names.push(of_slot);
                 }
-                page.control_anims.push(ControlAnims { root: entry.root.offset(delta), first, count: entry.count });
+                page.widget_anims.push(WidgetAnims { root: entry.root.offset(delta), first, count: entry.count });
             }
         }
         // A choice the row holds is the row's own: its radios move to a
@@ -3499,7 +3499,7 @@ impl Runtime {
     /// the page waits for its next layout.
     pub fn take_settled_arrangements(&mut self, page: &Page) -> crate::input::EventList {
         let mut events: crate::input::EventList = crate::input::EventList::new();
-        if self.settles_owed.is_empty() || self.dirty || !self.changes.is_empty() || self.glide_start.is_some() || !self.glide_control_rules.is_empty() {
+        if self.settles_owed.is_empty() || self.dirty || !self.changes.is_empty() || self.glide_start.is_some() || !self.glide_widget_rules.is_empty() {
             return events;
         }
         let mut at: usize = 0;
@@ -3582,7 +3582,7 @@ impl Runtime {
         self.go_id(target);
     }
 
-    /// Moves one control instance to an arrangement its widget declares
+    /// Moves one widget instance to an arrangement its widget declares
     /// (`rt.go_in(&NAMES.restore_switch, CompactSwitchArrangement::Option1)`).
     ///
     /// Needed because a widget's arrangements are one set per instance:
@@ -3608,21 +3608,21 @@ impl Runtime {
         self.toggle_in_id(control.root(), arrangement.id());
     }
 
-    /// The arrangement one control instance is in (`Base` when none).
+    /// The arrangement one widget instance is in (`Base` when none).
     pub fn arrangement_in<C: HasArrangements>(&self, control: &C) -> C::Arrangement {
         C::Arrangement::from_id(self.arrangement_in_id(control.root()))
     }
 
     /// `go_in` by the instance's root and the arrangement's place among
-    /// the ones the widget declares (`Page::control_arrangement`), for a
+    /// the ones the widget declares (`Page::widget_arrangement`), for a
     /// page compiled at run time (a test, a hot reload).
     ///
     /// A root that is no such instance, or a place the widget does not
     /// declare, is refused and the instance keeps its arrangement, as
     /// `go_id` does.
     pub fn go_in_id(&mut self, root: NodeId, arrangement: ArrangementId) {
-        let Ok(at) = self.control_poses.binary_search_by_key(&root, |p| p.root) else { return };
-        let pose: ControlPose = self.control_poses[at];
+        let Ok(at) = self.widget_poses.binary_search_by_key(&root, |p| p.root) else { return };
+        let pose: WidgetPose = self.widget_poses[at];
         let to: ArrangementId = if arrangement == BASE {
             BASE
         } else if arrangement.index() < pose.count as usize {
@@ -3631,19 +3631,19 @@ impl Runtime {
             return;
         };
         if pose.arrangement != to {
-            self.control_poses[at].arrangement = to;
+            self.widget_poses[at].arrangement = to;
             self.dirty = true;
-            self.changes.push((root, Some(State::ControlArrangement(pose.arrangement)), Some(State::ControlArrangement(to))));
+            self.changes.push((root, Some(State::WidgetArrangement(pose.arrangement)), Some(State::WidgetArrangement(to))));
             self.owe_settle(root);
         }
     }
 
     /// `go_in_instant` by id, as `go_in_id` is `go_in` by id.
     pub fn go_in_instant_id(&mut self, root: NodeId, arrangement: ArrangementId) {
-        let before: Option<ArrangementId> = self.control_arrangement_at(root);
+        let before: Option<ArrangementId> = self.widget_arrangement_at(root);
         self.go_in_id(root, arrangement);
-        match self.control_arrangement_at(root) {
-            Some(now) if Some(now) != before => self.instant_control_flips.push((root, now)),
+        match self.widget_arrangement_at(root) {
+            Some(now) if Some(now) != before => self.instant_widget_flips.push((root, now)),
             _ => {}
         }
     }
@@ -3654,12 +3654,12 @@ impl Runtime {
         self.go_in_id(root, target);
     }
 
-    /// The arrangement the control instance rooted at `root` is in, as
+    /// The arrangement the widget instance rooted at `root` is in, as
     /// its place among the ones the widget declares; `BASE` when it is in
     /// none, and for a root that is no such instance.
     pub fn arrangement_in_id(&self, root: NodeId) -> ArrangementId {
-        let Ok(at) = self.control_poses.binary_search_by_key(&root, |p| p.root) else { return BASE };
-        let pose: ControlPose = self.control_poses[at];
+        let Ok(at) = self.widget_poses.binary_search_by_key(&root, |p| p.root) else { return BASE };
+        let pose: WidgetPose = self.widget_poses[at];
         if pose.arrangement == BASE { BASE } else { ArrangementId::from_index(pose.arrangement.index() - pose.first as usize) }
     }
 
@@ -3672,8 +3672,8 @@ impl Runtime {
         match action {
             Action::Go(a) => self.go_id(a),
             Action::ToggleArrangement(a) => self.toggle_id(a),
-            Action::GoInControl(place) => self.act_in_control(page, node, place, false),
-            Action::ToggleInControl(place) => self.act_in_control(page, node, place, true),
+            Action::GoInWidget(place) => self.act_in_widget(page, node, place, false),
+            Action::ToggleInWidget(place) => self.act_in_widget(page, node, place, true),
             Action::Play(anim) => self.play_id(page, anim, Finish::Nothing),
             Action::Named(_) | Action::Emit(_) => {}
         }
@@ -3708,13 +3708,13 @@ impl Runtime {
     /// root: the root is found from the node the event is on.
     ///
     /// `place` is what the `Action` holds: a place in
-    /// `Page::control_arrangement_names`; the one after the widget's last
+    /// `Page::widget_arrangement_names`; the one after the widget's last
     /// name stands for `go(base)`.
-    pub(crate) fn act_in_control(&mut self, page: &Page, node: NodeId, place: ArrangementId, is_toggle: bool) {
+    pub(crate) fn act_in_widget(&mut self, page: &Page, node: NodeId, place: ArrangementId, is_toggle: bool) {
         let mut at_node: NodeId = node;
         while at_node != NO_NODE {
-            if let Ok(at) = self.control_poses.binary_search_by_key(&at_node, |p| p.root) {
-                let pose: ControlPose = self.control_poses[at];
+            if let Ok(at) = self.widget_poses.binary_search_by_key(&at_node, |p| p.root) {
+                let pose: WidgetPose = self.widget_poses[at];
                 let first: usize = pose.first as usize;
                 let end: usize = first + pose.count as usize;
                 if place.index() >= first && place.index() <= end {
@@ -3733,11 +3733,11 @@ impl Runtime {
         }
     }
 
-    /// The arrangement of the control instance rooted at `root`, as a
-    /// `State::ControlArrangement` holds it; `None` when `root` is no
+    /// The arrangement of the widget instance rooted at `root`, as a
+    /// `State::WidgetArrangement` holds it; `None` when `root` is no
     /// instance of a widget that declares arrangements.
-    fn control_arrangement_at(&self, root: NodeId) -> Option<ArrangementId> {
-        self.control_poses.binary_search_by_key(&root, |p| p.root).ok().map(|at| self.control_poses[at].arrangement)
+    fn widget_arrangement_at(&self, root: NodeId) -> Option<ArrangementId> {
+        self.widget_poses.binary_search_by_key(&root, |p| p.root).ok().map(|at| self.widget_poses[at].arrangement)
     }
 
     /// The host names the live screen orientation and class; every `when
@@ -4206,8 +4206,8 @@ impl Runtime {
             State::ScreenPair(o, c) => self.screen.contains(&o) && self.screen.contains(&c),
             // `node` is the instance's root: the build writes it as the
             // `of` of every such `when`.
-            State::ControlArrangement(i) => self.control_arrangement_at(node) == Some(i),
-            State::ControlArrangementScreen(i, w) => self.control_arrangement_at(node) == Some(i) && self.screen.contains(&w),
+            State::WidgetArrangement(i) => self.widget_arrangement_at(node) == Some(i),
+            State::WidgetArrangementScreen(i, w) => self.widget_arrangement_at(node) == Some(i) && self.screen.contains(&w),
         }
     }
 }
@@ -4376,8 +4376,8 @@ impl Watchers {
                     // A flip of the instance's arrangement lands on its
                     // root (`w.of`); the composed form also follows the
                     // screen.
-                    State::ControlArrangement(_) => self.by_owner[owner].push(id),
-                    State::ControlArrangementScreen(..) => {
+                    State::WidgetArrangement(_) => self.by_owner[owner].push(id),
+                    State::WidgetArrangementScreen(..) => {
                         self.by_owner[owner].push(id);
                         self.view.push(id);
                     }
@@ -4464,9 +4464,9 @@ struct Retained {
     seen_arrangement: ArrangementId,
     seen_screen: Vec<StrId>,
     seen_customs: Vec<(NodeId, StrId)>,
-    /// The arrangement of every control (`Runtime::control_poses`, same
+    /// The arrangement of every control (`Runtime::widget_poses`, same
     /// order) as the last resolve saw it.
-    seen_control_arrangements: Vec<ArrangementId>,
+    seen_widget_arrangements: Vec<ArrangementId>,
     seen_mask_on: bool,
     /// The last resolve moved a seat: the `when disabled` watchers re-run
     /// next time, because `disabled` reads placed parents from
@@ -4505,7 +4505,7 @@ impl Retained {
             seen_arrangement: BASE,
             seen_screen: Vec::new(),
             seen_customs: Vec::new(),
-            seen_control_arrangements: Vec::new(),
+            seen_widget_arrangements: Vec::new(),
             seen_mask_on: true,
             seat_moved: false,
             laddered: 0,
@@ -5887,7 +5887,7 @@ fn find_rule(page: &Page, node: NodeId, from: Option<State>, to: Option<State>) 
     };
     // An entering rule to mirror: `any -> X` or `base -> X` (at the view
     // `base` is the home arrangement, on a node the rest state).
-    let from_rest = |t: &Transition| t.from.is_none() || t.from == Some(State::Arrangement(BASE)) || t.from == Some(State::ControlArrangement(BASE));
+    let from_rest = |t: &Transition| t.from.is_none() || t.from == Some(State::Arrangement(BASE)) || t.from == Some(State::WidgetArrangement(BASE));
     let rules: Vec<&Transition> = page.transitions.iter().filter(|t| t.node == node).collect();
     let score = |t: &Transition| -> Option<u8> {
         match (t.from, t.to) {
@@ -5900,7 +5900,7 @@ fn find_rule(page: &Page, node: NodeId, from: Option<State>, to: Option<State>) 
     let best = rules.iter().filter_map(|t| score(t).map(|s| (s, **t))).max_by_key(|(s, _)| *s).map(|(_, t)| t);
     if best.is_none() {
         // Home (base) with no rule: mirror the entering rule of where we came from.
-        if matches!(to, Some(State::Arrangement(BASE)) | Some(State::ControlArrangement(BASE))) {
+        if matches!(to, Some(State::Arrangement(BASE)) | Some(State::WidgetArrangement(BASE))) {
             return rules.iter().find(|t| from_rest(t) && same(t.to, from)).map(|t| Transition { anim: NO_STR, ..**t });
         }
         // Leaving a built-in state with no rule: mirror its entering rule
@@ -5919,7 +5919,7 @@ fn when_writes_key(page: &Page, node: NodeId, key: PropKey, who: NodeId) -> bool
     page.whens[n.whens.0 as usize..(n.whens.0 + n.whens.1) as usize].iter().any(|w| {
         let owner = if w.of == NO_NODE { node } else { w.of };
         // A control's arrangement flips on its root, as a state does.
-        let node_state = matches!(w.state, State::Held | State::Hovered | State::Focused | State::FocusWithin | State::Selected | State::StateDisabled) || w.state.is_control_arrangement();
+        let node_state = matches!(w.state, State::Held | State::Hovered | State::Focused | State::FocusWithin | State::Selected | State::StateDisabled) || w.state.is_widget_arrangement();
         let flipped = if who == NO_NODE { !node_state } else { node_state && owner == who };
         flipped && page.props[w.props.0 as usize..(w.props.0 + w.props.1) as usize].iter().any(|p| p.key == key)
     })
@@ -5944,7 +5944,7 @@ fn when_writes(page: &Page, node: NodeId, channel: Channel, who: NodeId) -> bool
     page.whens[n.whens.0 as usize..(n.whens.0 + n.whens.1) as usize].iter().any(|w| {
         let owner = if w.of == NO_NODE { node } else { w.of };
         // A control's arrangement flips on its root, as a state does.
-        let node_state = matches!(w.state, State::Held | State::Hovered | State::Focused | State::FocusWithin | State::Selected | State::StateDisabled) || w.state.is_control_arrangement();
+        let node_state = matches!(w.state, State::Held | State::Hovered | State::Focused | State::FocusWithin | State::Selected | State::StateDisabled) || w.state.is_widget_arrangement();
         let flipped = if who == NO_NODE { !node_state } else { node_state && owner == who };
         flipped && page.props[w.props.0 as usize..(w.props.0 + w.props.1) as usize].iter().any(|p| Channel::of_key(p.key).contains(&channel))
     })
@@ -6028,7 +6028,7 @@ fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
         if *who == NO_NODE && matches!(to, Some(State::Arrangement(a)) if rt.instant_flips.contains(a)) {
             continue;
         }
-        if matches!(to, Some(State::ControlArrangement(a)) if rt.instant_control_flips.contains(&(*who, *a))) {
+        if matches!(to, Some(State::WidgetArrangement(a)) if rt.instant_widget_flips.contains(&(*who, *a))) {
             continue;
         }
         if to.is_some() {
@@ -6053,12 +6053,12 @@ fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
     // `go_instant` (GP37): the flip restyles but times nothing — its
     // change never meets a rule.
     let instant_flips = std::mem::take(&mut rt.instant_flips);
-    let instant_control_flips = std::mem::take(&mut rt.instant_control_flips);
+    let instant_widget_flips = std::mem::take(&mut rt.instant_widget_flips);
     // True for a flip of the page's arrangement made by `go_instant`,
     // and for one of a control's made by `go_in_instant`.
     let instant_view = |who: NodeId, to: &Option<State>| match to {
         Some(State::Arrangement(a)) => who == NO_NODE && instant_flips.contains(a),
-        Some(State::ControlArrangement(a)) => instant_control_flips.contains(&(who, *a)),
+        Some(State::WidgetArrangement(a)) => instant_widget_flips.contains(&(who, *a)),
         _ => false,
     };
     // What the concerned nodes showed before this frame's flips — read
@@ -6351,7 +6351,7 @@ fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
                 rt.glide_start = Some((vd, ve));
                 rt.glide_late = late;
             }
-        } else if matches!(to, Some(State::ControlArrangement(_))) && !instant_view(*who, to) {
+        } else if matches!(to, Some(State::WidgetArrangement(_))) && !instant_view(*who, to) {
             // A timed flip of one control's arrangement: the boxes of
             // that instance glide to their new rects, each by its own
             // exact pair rule (duration 0 = it jumps), else by the rule
@@ -6359,19 +6359,19 @@ fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
             // listed and the flip lands at once.
             let ease_of = |t: &Transition| if t.easing == NO_STR { Easing::LINEAR } else { Easing::parse(page.str(t.easing)).unwrap_or(Easing::LINEAR) };
             let root_rule: Option<Transition> = find_rule(page, *who, *from, *to);
-            let listed: usize = rt.glide_control_rules.len();
+            let listed: usize = rt.glide_widget_rules.len();
             let mut is_timed: bool = false;
             for node in std::iter::once(*who).chain(page.descendants(*who)) {
                 let own: Option<Transition> = if node == *who { None } else { find_rule(page, node, *from, *to).filter(|t| t.from.is_some() && t.to.is_some()) };
                 if let Some(rule) = own.or(root_rule) {
                     is_timed |= rule.duration > 0.0;
-                    rt.glide_control_rules.push((node, rule.duration, ease_of(&rule)));
+                    rt.glide_widget_rules.push((node, rule.duration, ease_of(&rule)));
                 }
             }
             if is_timed {
                 rt.glide_late = late;
             } else {
-                rt.glide_control_rules.truncate(listed);
+                rt.glide_widget_rules.truncate(listed);
             }
         }
     }
@@ -6421,7 +6421,7 @@ fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
                 // the page's is: the node's own exact pair first, then
                 // the rule of the scope that flipped (the instance's
                 // root).
-                let is_arrangement_flip: bool = scope == NO_NODE || matches!(to, Some(State::ControlArrangement(_)));
+                let is_arrangement_flip: bool = scope == NO_NODE || matches!(to, Some(State::WidgetArrangement(_)));
                 let node_rule = if is_arrangement_flip { find_rule(page, id, *from, *to).filter(|t| t.from.is_some() && t.to.is_some()) } else { find_rule(page, scope, *from, *to).or_else(|| find_rule(page, id, *from, *to)) };
                 rule = node_rule.or_else(|| if is_arrangement_flip { find_rule(page, scope, *from, *to) } else { None });
                 if rule.is_some() {
@@ -6605,8 +6605,8 @@ fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
     rt.retained.seen_arrangement = rt.arrangement;
     rt.retained.seen_screen.clone_from(&rt.screen);
     rt.retained.seen_customs.clone_from(&rt.customs);
-    rt.retained.seen_control_arrangements.clear();
-    rt.retained.seen_control_arrangements.extend(rt.control_poses.iter().map(|p| p.arrangement));
+    rt.retained.seen_widget_arrangements.clear();
+    rt.retained.seen_widget_arrangements.extend(rt.widget_poses.iter().map(|p| p.arrangement));
     rt.retained.seen_mask_on = rt.static_mask_on;
     rt.retained.tail_touched = touched;
     rt.retained.touched = prev_touched;
@@ -6671,9 +6671,9 @@ impl Runtime {
         // A control whose arrangement changed reaches the nodes of that
         // instance that watch it. The two lists as a whole first: equal
         // in most frames, and both empty on a page with no such control.
-        if !self.control_poses.iter().map(|p| p.arrangement).eq(t.seen_control_arrangements.iter().copied()) {
-            for (at, pose) in self.control_poses.iter().enumerate() {
-                if t.seen_control_arrangements.get(at) != Some(&pose.arrangement) {
+        if !self.widget_poses.iter().map(|p| p.arrangement).eq(t.seen_widget_arrangements.iter().copied()) {
+            for (at, pose) in self.widget_poses.iter().enumerate() {
+                if t.seen_widget_arrangements.get(at) != Some(&pose.arrangement) {
                     out.extend_from_slice(&t.watchers.by_owner[pose.root]);
                 }
             }

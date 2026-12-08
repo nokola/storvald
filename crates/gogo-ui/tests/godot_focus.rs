@@ -4,7 +4,7 @@
 //! 2026-09-02).
 //!
 //! Reachable = a press surface (Button/Check/Toggle/Radio/ListItem),
-//! Slider or Input, or a `control` whose contract declares
+//! Slider or Input, or a widget whose contract declares
 //! `state_builtin focused`; `keyboard_target=off` opts out, and
 //! disabled/hidden boxes are skipped at traversal. Tab walks FILE order
 //! (wrapping, Shift-Tab backward); an arrow moves to the nearest
@@ -409,7 +409,7 @@ fn a_mouse_press_captures_hover() {
     assert!(!fx.rt.has(fx.id("a"), HOVERED), "released elsewhere: hover clears");
 }
 
-/// A `control`'s contract gates the keyboard: `state_builtin focused`
+/// A widget's contract gates the keyboard: `state_builtin focused`
 /// makes the instance root reachable, a contract without it is skipped.
 #[test]
 fn a_controls_contract_gates_the_keyboard() {

@@ -99,7 +99,7 @@ struct HandlerVariant {
     /// The variant is an `on:arrangement_settled=` handler's: `ty` is
     /// the level's arrangement enum, made from the id the event carries
     /// by this trait's `from_id` (`gogo_ui::ArrangementName` for a
-    /// page's, `gogo_ui::ControlArrangementName` for a widget's).
+    /// page's, `gogo_ui::WidgetArrangementName` for a widget's).
     arrangement_trait: Option<&'static str>,
 }
 
@@ -700,7 +700,7 @@ pub fn widget_arrangement_enum(widget: &str) -> String {
 
 /// A widget's arrangements as code: `enum <Widget>Arrangement` (one
 /// variant per `arrangement` line of the widget's body, `#[repr(u32)]` =
-/// its place among them, plus `Base`), its `ControlArrangementName` impl,
+/// its place among them, plus `Base`), its `WidgetArrangementName` impl,
 /// and the `HasArrangements` impl that ties the enum to
 /// `<Widget>Names`.
 ///
@@ -731,7 +731,7 @@ fn widget_arrangements(widget: &str, names: &[String]) -> Result<String, String>
         out.push_str(&format!("    {variant} = {at},\n"));
     }
     out.push_str(&format!("    Base = {},\n}}\n\n", u32::MAX));
-    out.push_str(&format!("impl gogo_ui::ControlArrangementName for {enum_name} {{\n    fn id(self) -> gogo_ui::ArrangementId {{\n        gogo_ui::ArrangementId::new(self as u32)\n    }}\n\n    fn from_id(id: gogo_ui::ArrangementId) -> {enum_name} {{\n        match id.index() {{\n"));
+    out.push_str(&format!("impl gogo_ui::WidgetArrangementName for {enum_name} {{\n    fn id(self) -> gogo_ui::ArrangementId {{\n        gogo_ui::ArrangementId::new(self as u32)\n    }}\n\n    fn from_id(id: gogo_ui::ArrangementId) -> {enum_name} {{\n        match id.index() {{\n"));
     for (at, variant) in variants.iter().enumerate() {
         out.push_str(&format!("            {at} => {enum_name}::{variant},\n"));
     }
@@ -748,7 +748,7 @@ pub fn widget_anim_enum(widget: &str) -> String {
 
 /// A widget's anims as code: `enum <Widget>Anim` (one variant per `anim`
 /// beside the widget's body, `#[repr(u32)]` = its place among them), its
-/// `ControlAnimName` impl, and the `HasAnims` impl that ties the enum to
+/// `WidgetAnimName` impl, and the `HasAnims` impl that ties the enum to
 /// `<Widget>Names`.
 ///
 /// Needed so `Runtime::play_in(page, &NAMES.restore_switch,
@@ -775,7 +775,7 @@ fn widget_anims(widget: &str, names: &[String]) -> Result<String, String> {
         out.push_str(&format!("    {variant} = {at},\n"));
     }
     out.push_str("}\n\n");
-    out.push_str(&format!("impl gogo_ui::ControlAnimName for {enum_name} {{\n    fn place(self) -> u32 {{\n        self as u32\n    }}\n}}\n\n"));
+    out.push_str(&format!("impl gogo_ui::WidgetAnimName for {enum_name} {{\n    fn place(self) -> u32 {{\n        self as u32\n    }}\n}}\n\n"));
     out.push_str(&format!("impl gogo_ui::HasAnims for {} {{\n    type Anim = {enum_name};\n\n    fn root(&self) -> NodeId {{\n        self.root\n    }}\n}}\n\n", widget_struct(widget)));
     Ok(out)
 }
@@ -1154,8 +1154,8 @@ fn collect_entry_shapes(page: &Page, e: &NameEntry, shapes: &mut Shapes, where_:
         NameEntry::Instance { root, widget, body } => {
             // The arrangements the widget declares, read from this
             // instance: every instance of one widget names the same ones.
-            if let Some(entry) = page.control_arrangements_of(*root) {
-                let names: Vec<String> = page.control_arrangement_names[entry.first as usize..(entry.first + entry.count) as usize].iter().map(|n| page.str(*n).to_string()).collect();
+            if let Some(entry) = page.widget_arrangements_of(*root) {
+                let names: Vec<String> = page.widget_arrangement_names[entry.first as usize..(entry.first + entry.count) as usize].iter().map(|n| page.str(*n).to_string()).collect();
                 match shapes.arranged.iter().find(|(w, _)| w == widget) {
                     Some((_, have)) if *have != names => {
                         return Err(format!("widget `{widget}`: its instances do not declare the same arrangements (see {where_}) — `{}` cannot be one enum\n", widget_arrangement_enum(widget)));
@@ -1167,8 +1167,8 @@ fn collect_entry_shapes(page: &Page, e: &NameEntry, shapes: &mut Shapes, where_:
             // The anims the widget declares, read from this instance's
             // own copies (`<instance>/<anim>`): every instance of one
             // widget lists the same ones.
-            if let Some(entry) = page.control_anims_of(*root) {
-                let names: Vec<String> = page.control_anim_names[entry.first as usize..(entry.first + entry.count) as usize]
+            if let Some(entry) = page.widget_anims_of(*root) {
+                let names: Vec<String> = page.widget_anim_names[entry.first as usize..(entry.first + entry.count) as usize]
                     .iter()
                     .map(|copy| {
                         let full: &str = page.str(*copy);
@@ -1412,10 +1412,10 @@ pub fn emit_rust_among(page: &Page, module: &str, code: &WidgetCode<'_>, pages: 
     out.push_str(&format!("            theme: {},\n", slice(&page.theme)));
     out.push_str(&format!("            kind_defaults: {},\n", slice(&page.kind_defaults)));
     out.push_str(&format!("            arrangements: {},\n", slice(&page.arrangements)));
-    out.push_str(&format!("            control_arrangement_names: {},\n", slice(&page.control_arrangement_names)));
-    out.push_str(&format!("            control_arrangements: {},\n", slice(&page.control_arrangements)));
-    out.push_str(&format!("            control_anim_names: {},\n", slice(&page.control_anim_names)));
-    out.push_str(&format!("            control_anims: {},\n", slice(&page.control_anims)));
+    out.push_str(&format!("            widget_arrangement_names: {},\n", slice(&page.widget_arrangement_names)));
+    out.push_str(&format!("            widget_arrangements: {},\n", slice(&page.widget_arrangements)));
+    out.push_str(&format!("            widget_anim_names: {},\n", slice(&page.widget_anim_names)));
+    out.push_str(&format!("            widget_anims: {},\n", slice(&page.widget_anims)));
     out.push_str(&format!("            custom_states: {},\n", slice(&page.custom_states)));
     out.push_str(&format!("            key_claims: {},\n", slice(&page.key_claims)));
     out.push_str(&format!("            popups: {},\n", slice(&page.popups)));
@@ -1879,7 +1879,7 @@ fn signal_arms(page: &Page, slot: &CodeSlot, code: &WidgetCode<'_>, to: &dyn Fn(
             let name: &str = match h.action {
                 Action::Named(id) => page.str(id),
                 Action::Emit(id) => page.str(id),
-                Action::Go(_) | Action::ToggleArrangement(_) | Action::GoInControl(_) | Action::ToggleInControl(_) | Action::Play(_) => {
+                Action::Go(_) | Action::ToggleArrangement(_) | Action::GoInWidget(_) | Action::ToggleInWidget(_) | Action::Play(_) => {
                     has_actions = true;
                     return Some(format!("signals_with_actions.push({:?})", decl.name));
                 }
@@ -2229,7 +2229,7 @@ fn widget_handlers(page: &Page, root: NodeId, slots: &[CodeSlot], code: &WidgetC
             if id == root && is_wiring(page, id, h, code) {
                 continue;
             }
-            if let (Action::Named(_), Some(v)) = (h.action, node_variant(page, h, in_repeat_row(page, id, root), (&widget_arrangement_enum(widget), "gogo_ui::ControlArrangementName"))) {
+            if let (Action::Named(_), Some(v)) = (h.action, node_variant(page, h, in_repeat_row(page, id, root), (&widget_arrangement_enum(widget), "gogo_ui::WidgetArrangementName"))) {
                 add_variant(&mut list, v, &level)?;
             }
         }

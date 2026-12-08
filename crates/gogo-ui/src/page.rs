@@ -6,7 +6,7 @@
 //! type here is `Copy` + `Debug`, and `Debug` output IS the emitted Rust
 //! literal (see `emit.rs`) — keep variant names unique across enums.
 
-use crate::runtime::{ControlAnimName, HasAnims};
+use crate::runtime::{WidgetAnimName, HasAnims};
 
 /// Declares an id over `u32` as its own type: `Copy`, ordered, hashable,
 /// and an index into any `Vec<T>` / `[T]` (`page.nodes[node]`,
@@ -639,7 +639,7 @@ pub(crate) fn value_text(v: f32, step: f32) -> String {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AutoDriver {
     pub node: NodeId,
-    /// The control instance root whose `$value` (or state) drives it.
+    /// The widget instance root whose `$value` (or state) drives it.
     pub root: NodeId,
     pub min: f32,
     pub max: f32,
@@ -665,14 +665,14 @@ pub enum Payload {
 ///
 /// Needed because the behavior is Rust code the compiler never sees: the
 /// spec is the part of it a `.gogo` file can be checked against — the
-/// slots the behavior reads (each must be a `slot` in the control body),
+/// slots the behavior reads (each must be a `slot` in the widget body),
 /// the key groups it owns (a `keys` claim on them refuses — one owner
 /// per group), and what its `change` carries. gogo's own behaviors are
 /// `BUILTIN_BEHAVIORS`; a host adds its own through
 /// `CompileOptions::behaviors` at build and `Input::register` at run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BehaviorSpec {
-    /// The word after `behavior` in a control body.
+    /// The word after `behavior` in a widget body.
     pub name: &'static str,
     /// The slots the behavior reads, in the order `Cx::slot(i)` hands
     /// them (`slots[0]` is the track for both stock behaviors).
@@ -751,7 +751,7 @@ pub struct Behavior {
 pub struct ValueFollow {
     /// The node whose property follows.
     pub node: NodeId,
-    /// The control instance whose value it follows.
+    /// The widget instance whose value it follows.
     pub root: NodeId,
     /// The property written: `Text` gets the number as text, any other
     /// key gets the number.
@@ -1691,16 +1691,16 @@ pub enum State {
     /// cleared by the host through `Runtime::set_custom` — the control
     /// script's own vocabulary (GPAR116, the addon's declared_states).
     Custom(StrId),
-    /// `when <name>` in the body of a `widget` or `control` that declares
+    /// `when <name>` in the body of a `widget` that declares
     /// `arrangement <name>`: holds while that one instance is in the
     /// arrangement. The id is a place in
-    /// `Page::control_arrangement_names` (`BASE` = the instance with no
+    /// `Page::widget_arrangement_names` (`BASE` = the instance with no
     /// arrangement on), and the `When`'s `of` is the instance's root, the
     /// node whose arrangement is read.
-    ControlArrangement(ArrangementId),
+    WidgetArrangement(ArrangementId),
     /// `when <name> screen.<class|orientation>` in such a body: both must
     /// hold.
-    ControlArrangementScreen(ArrangementId, StrId),
+    WidgetArrangementScreen(ArrangementId, StrId),
 }
 
 /// The five screen classes a `when screen.<class>` may pose for — a CLOSED
@@ -1827,10 +1827,10 @@ pub const SCREEN_CLASSES: &[&str] = &[
 pub const SCREEN_ORIENTATIONS: &[&str] = &[Orientation::Portrait.word(), Orientation::Landscape.word()];
 
 impl State {
-    /// True for an arrangement of one control instance, alone or with a
-    /// screen word (`ControlArrangement`, `ControlArrangementScreen`).
-    pub fn is_control_arrangement(self) -> bool {
-        matches!(self, State::ControlArrangement(_) | State::ControlArrangementScreen(..))
+    /// True for an arrangement of one widget instance, alone or with a
+    /// screen word (`WidgetArrangement`, `WidgetArrangementScreen`).
+    pub fn is_widget_arrangement(self) -> bool {
+        matches!(self, State::WidgetArrangement(_) | State::WidgetArrangementScreen(..))
     }
 
     /// Rank when several `when` blocks pose the same key. Placement poses
@@ -1844,8 +1844,8 @@ impl State {
     /// selected < held < disabled.
     pub fn priority(self) -> u8 {
         match self {
-            State::ScreenOrientation(_) | State::ScreenClass(_) | State::Arrangement(_) | State::ControlArrangement(_) => 0,
-            State::ArrangementScreen(..) | State::ScreenPair(..) | State::ControlArrangementScreen(..) => 1,
+            State::ScreenOrientation(_) | State::ScreenClass(_) | State::Arrangement(_) | State::WidgetArrangement(_) => 0,
+            State::ArrangementScreen(..) | State::ScreenPair(..) | State::WidgetArrangementScreen(..) => 1,
             State::FocusWithin => 2,
             State::Focused => 3,
             State::Hovered => 4,
@@ -1883,14 +1883,14 @@ pub enum Action {
     Named(StrId),
     Go(ArrangementId),
     ToggleArrangement(ArrangementId),
-    /// `go(<name>)` written in the body of a `widget` or `control` that
+    /// `go(<name>)` written in the body of a `widget` that
     /// declares `arrangement <name>`: sets the arrangement of the
     /// instance the handler's node is in. The id is a place in
-    /// `Page::control_arrangement_names`; the place after a widget's last
+    /// `Page::widget_arrangement_names`; the place after a widget's last
     /// name stands for `go(base)`.
-    GoInControl(ArrangementId),
+    GoInWidget(ArrangementId),
     /// `toggle(<name>)` in such a body.
-    ToggleInControl(ArrangementId),
+    ToggleInWidget(ArrangementId),
     Play(StrId),
     Emit(StrId),
 }
@@ -1992,9 +1992,9 @@ pub struct PropTransition {
     pub line: u32,
 }
 
-/// One instance of a `widget` or `control` that declares arrangements
+/// One instance of a `widget` that declares arrangements
 /// (`arrangement <name>` lines in its body): the instance's root and
-/// where the widget's names sit in `Page::control_arrangement_names`.
+/// where the widget's names sit in `Page::widget_arrangement_names`.
 ///
 /// Needed so each instance is in one arrangement on its own: two
 /// switches on one page flip one at a time. A page's own `arrangement`
@@ -2004,7 +2004,7 @@ pub struct PropTransition {
 /// after the run (`first + count`) holds no name: in an `Action` it
 /// stands for `go(base)` of that widget.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ControlArrangements {
+pub struct WidgetArrangements {
     /// The instance's root node.
     pub root: NodeId,
     /// Where the widget's first arrangement name is.
@@ -2014,20 +2014,20 @@ pub struct ControlArrangements {
     /// The arrangement the instance is in when the page is made: the one
     /// its placement line names (`SmallColorPicker bar
     /// arrangement=upright`), as a place in
-    /// `Page::control_arrangement_names`, or `BASE`. A row a repeat makes
+    /// `Page::widget_arrangement_names`, or `BASE`. A row a repeat makes
     /// starts where its template's line does.
     pub start: ArrangementId,
 }
 
-/// One instance of a `widget` or `control` that declares anims (`anim`
+/// One instance of a `widget` that declares anims (`anim`
 /// blocks beside its body): the instance's root and where its own copies
-/// of those anims sit in `Page::control_anim_names`.
+/// of those anims sit in `Page::widget_anim_names`.
 ///
 /// Needed so code plays the anim of one instance by a typed name
 /// (`Runtime::play_in`): each instance has its own copy of the widget's
 /// anim, under its own name (`restoreSwitch/toastFade`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ControlAnims {
+pub struct WidgetAnims {
     /// The instance's root node.
     pub root: NodeId,
     /// Where the instance's first anim is.
@@ -2365,14 +2365,14 @@ pub struct StaticPage {
     pub theme: &'static [ThemeEntry],
     pub kind_defaults: &'static [KindDefault],
     pub arrangements: &'static [StrId],
-    /// See `Page::control_arrangement_names`.
-    pub control_arrangement_names: &'static [StrId],
-    /// See `Page::control_arrangements`.
-    pub control_arrangements: &'static [ControlArrangements],
-    /// See `Page::control_anim_names`.
-    pub control_anim_names: &'static [StrId],
-    /// See `Page::control_anims`.
-    pub control_anims: &'static [ControlAnims],
+    /// See `Page::widget_arrangement_names`.
+    pub widget_arrangement_names: &'static [StrId],
+    /// See `Page::widget_arrangements`.
+    pub widget_arrangements: &'static [WidgetArrangements],
+    /// See `Page::widget_anim_names`.
+    pub widget_anim_names: &'static [StrId],
+    /// See `Page::widget_anims`.
+    pub widget_anims: &'static [WidgetAnims],
     pub transitions: &'static [Transition],
     pub prop_transitions: &'static [PropTransition],
     pub anims: &'static [AnimTrack],
@@ -2426,28 +2426,28 @@ pub struct Page {
     pub arrangements: Vec<StrId>,
     /// The arrangement names the page's widgets and controls declare:
     /// one run per widget, in the order its body declares them, then one
-    /// place with no name (`NO_STR`). A `State::ControlArrangement` holds
+    /// place with no name (`NO_STR`). A `State::WidgetArrangement` holds
     /// a place in here.
-    pub control_arrangement_names: Vec<StrId>,
+    pub widget_arrangement_names: Vec<StrId>,
     /// Every instance whose widget declares arrangements, lowest root
     /// first; the rows cloned since come after, in the same order.
     ///
     /// Empty on a page with no such widget, which then pays nothing for
     /// the feature: no table at start, no compare in a frame.
-    pub control_arrangements: Vec<ControlArrangements>,
-    /// The anims of the page's widget and control instances: one run per
+    pub widget_arrangements: Vec<WidgetArrangements>,
+    /// The anims of the page's widget instances: one run per
     /// instance, in the order the widget's body declares them. A place
     /// holds the name of that instance's copy (`restoreSwitch/toastFade`),
     /// which `Runtime::play_id` takes.
     ///
     /// `NO_STR` in a place: after a hot reload, an anim the build knew
     /// and the file no longer declares.
-    pub control_anim_names: Vec<StrId>,
+    pub widget_anim_names: Vec<StrId>,
     /// Every instance whose widget declares anims, lowest root first;
     /// the rows a `repeat` cloned since come after, in the same order.
     ///
     /// Empty on a page with no such widget.
-    pub control_anims: Vec<ControlAnims>,
+    pub widget_anims: Vec<WidgetAnims>,
     pub transitions: Vec<Transition>,
     pub prop_transitions: Vec<PropTransition>,
     pub anims: Vec<AnimTrack>,
@@ -2507,7 +2507,7 @@ pub struct Page {
     pub(crate) surface_lists: Vec<crate::surface::SurfaceList>,
 }
 
-/// The claimable key GROUPS of a `control`'s `keys` line (GP26) —
+/// The claimable key GROUPS of a widget's `keys` line (GP26) —
 /// semantic groups, never raw key names, so a future remap or gamepad
 /// layer leaves the claims standing. Tab has no bit: it is the way OFF
 /// a control (the shipped router's law), never claimable.
@@ -2600,10 +2600,10 @@ impl Page {
             theme: s.theme.to_vec(),
             kind_defaults: s.kind_defaults.to_vec(),
             arrangements: s.arrangements.to_vec(),
-            control_arrangement_names: s.control_arrangement_names.to_vec(),
-            control_arrangements: s.control_arrangements.to_vec(),
-            control_anim_names: s.control_anim_names.to_vec(),
-            control_anims: s.control_anims.to_vec(),
+            widget_arrangement_names: s.widget_arrangement_names.to_vec(),
+            widget_arrangements: s.widget_arrangements.to_vec(),
+            widget_anim_names: s.widget_anim_names.to_vec(),
+            widget_anims: s.widget_anims.to_vec(),
             transitions: s.transitions.to_vec(),
             prop_transitions: s.prop_transitions.to_vec(),
             anims: s.anims.to_vec(),
@@ -2698,9 +2698,9 @@ impl Page {
         //
         // The length check is needed so a page with no such control pays
         // one compare per cloned row.
-        if !self.control_arrangements.is_empty() {
-            let arranged: Vec<ControlArrangements> = self.control_arrangements.iter().filter(|c| c.root >= src && c.root < end).map(|c| ControlArrangements { root: shift(c.root), ..*c }).collect();
-            self.control_arrangements.extend(arranged);
+        if !self.widget_arrangements.is_empty() {
+            let arranged: Vec<WidgetArrangements> = self.widget_arrangements.iter().filter(|c| c.root >= src && c.root < end).map(|c| WidgetArrangements { root: shift(c.root), ..*c }).collect();
+            self.widget_arrangements.extend(arranged);
         }
         // A cloned row's Popups are listed like the template's.
         //
@@ -2730,31 +2730,31 @@ impl Page {
         Cloned { root: base, end: NodeId(base.0 + (end.0 - src.0)) }
     }
 
-    /// The arrangements entry of the control instance rooted at `root`;
+    /// The arrangements entry of the widget instance rooted at `root`;
     /// `None` when `root` is no instance of a widget that declares some.
-    pub fn control_arrangements_of(&self, root: impl NodeName) -> Option<ControlArrangements> {
+    pub fn widget_arrangements_of(&self, root: impl NodeName) -> Option<WidgetArrangements> {
         let root: NodeId = root.node();
-        self.control_arrangements.binary_search_by_key(&root, |c| c.root).ok().map(|at| self.control_arrangements[at])
+        self.widget_arrangements.binary_search_by_key(&root, |c| c.root).ok().map(|at| self.widget_arrangements[at])
     }
 
-    /// The arrangement `name` of the control instance rooted at `root`,
+    /// The arrangement `name` of the widget instance rooted at `root`,
     /// as `Runtime::go_in_id` takes it: its place among the arrangements
     /// the widget declares.
     ///
     /// Needed on a page compiled at run time (a test, a hot reload),
     /// where no build made the widget's `enum`. `None` when the widget
     /// declares no such arrangement.
-    pub fn control_arrangement(&self, root: impl NodeName, name: &str) -> Option<ArrangementId> {
-        let entry: ControlArrangements = self.control_arrangements_of(root)?;
-        let names: &[StrId] = &self.control_arrangement_names[entry.first as usize..(entry.first + entry.count) as usize];
+    pub fn widget_arrangement(&self, root: impl NodeName, name: &str) -> Option<ArrangementId> {
+        let entry: WidgetArrangements = self.widget_arrangements_of(root)?;
+        let names: &[StrId] = &self.widget_arrangement_names[entry.first as usize..(entry.first + entry.count) as usize];
         names.iter().position(|n| self.str(*n) == name).map(ArrangementId::from_index)
     }
 
-    /// The anims entry of the control instance rooted at `root`; `None`
+    /// The anims entry of the widget instance rooted at `root`; `None`
     /// when `root` is no instance of a widget that declares some.
-    pub fn control_anims_of(&self, root: impl NodeName) -> Option<ControlAnims> {
+    pub fn widget_anims_of(&self, root: impl NodeName) -> Option<WidgetAnims> {
         let root: NodeId = root.node();
-        self.control_anims.binary_search_by_key(&root, |c| c.root).ok().map(|at| self.control_anims[at])
+        self.widget_anims.binary_search_by_key(&root, |c| c.root).ok().map(|at| self.widget_anims[at])
     }
 
     /// The name of one instance's own copy of an anim its widget declares,
@@ -2767,12 +2767,12 @@ impl Page {
     /// Returns `None` when the instance has no such anim: after a hot
     /// reload, one the file no longer declares.
     pub fn anim_in<C: HasAnims>(&self, control: &C, anim: C::Anim) -> Option<StrId> {
-        let entry: ControlAnims = self.control_anims_of(control.root())?;
+        let entry: WidgetAnims = self.widget_anims_of(control.root())?;
         let place: u32 = anim.place();
         if place >= entry.count {
             return None;
         }
-        let name: StrId = self.control_anim_names[(entry.first + place) as usize];
+        let name: StrId = self.widget_anim_names[(entry.first + place) as usize];
         if name == NO_STR { None } else { Some(name) }
     }
 

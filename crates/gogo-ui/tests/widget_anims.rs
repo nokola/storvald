@@ -1,4 +1,4 @@
-//! A widget's own anims by a typed name: a `widget` or `control`
+//! A widget's own anims by a typed name: a `widget`
 //! declares `anim` blocks beside its body, each instance has its own copy
 //! of them, and code plays the copy of one instance
 //! (`Runtime::play_in`).
@@ -7,7 +7,7 @@
 //! code had to put together: a misspelled one played nothing and said
 //! nothing.
 use gogo_ui::layout::{FixedAdvance, Rect};
-use gogo_ui::{ControlAnimName, Draw, Finish, HasAnims, KeptFrame, NodeId, Page, Runtime, StrId, compile, has_errors};
+use gogo_ui::{WidgetAnimName, Draw, Finish, HasAnims, KeptFrame, NodeId, Page, Runtime, StrId, compile, has_errors};
 
 const VIEW: Rect = Rect { x: 0.0, y: 0.0, w: 400.0, h: 800.0 };
 /// One frame of a 60 Hz screen, in seconds.
@@ -30,7 +30,7 @@ enum LampAnim {
     Glow = 1,
 }
 
-impl ControlAnimName for LampAnim {
+impl WidgetAnimName for LampAnim {
     fn place(self) -> u32 {
         self as u32
     }
@@ -203,14 +203,14 @@ fn the_build_writes_one_enum_per_widget_and_ties_it_to_the_widgets_names() {
     assert!(!has_errors(&c.diags), "{:#?}", c.diags);
     let names: String = gogo_ui::emit::emit_widget_names(&[("m", &c.page)]).unwrap();
     assert!(names.contains("pub enum LampAnim {\n    Dim = 0,\n    Glow = 1,\n}"), "{names}");
-    assert!(names.contains("impl gogo_ui::ControlAnimName for LampAnim {\n    fn place(self) -> u32 {\n        self as u32\n    }\n}"), "{names}");
+    assert!(names.contains("impl gogo_ui::WidgetAnimName for LampAnim {\n    fn place(self) -> u32 {\n        self as u32\n    }\n}"), "{names}");
     assert!(names.contains("impl gogo_ui::HasAnims for LampNames {\n    type Anim = LampAnim;\n\n    fn root(&self) -> NodeId {\n        self.root\n    }\n}"), "{names}");
     assert!(!names.contains("HasArrangements"), "a widget with no arrangement gets no arrangement enum: {names}");
     let code: String = gogo_ui::emit::emit_rust(&c.page, "m").unwrap();
     let (l1, l2): (NodeId, NodeId) = (c.page.find("l1").unwrap(), c.page.find("l2").unwrap());
-    assert!(code.contains(&format!("control_anims: &[ControlAnims {{ root: {l1:?}, first: 0, count: 2 }}, ControlAnims {{ root: {l2:?}, first: 2, count: 2 }}],")), "{code}");
+    assert!(code.contains(&format!("widget_anims: &[WidgetAnims {{ root: {l1:?}, first: 0, count: 2 }}, WidgetAnims {{ root: {l2:?}, first: 2, count: 2 }}],")), "{code}");
     let copies: Vec<StrId> = ["l1/dim", "l1/glow", "l2/dim", "l2/glow"].iter().map(|name| c.page.intern_lookup(name)).collect();
-    assert!(code.contains(&format!("control_anim_names: &{copies:?},")), "{code}");
+    assert!(code.contains(&format!("widget_anim_names: &{copies:?},")), "{code}");
     // The page's own `Anim` lists no anim of a widget.
     assert!(!code.contains("pub enum Anim"), "{code}");
 
@@ -225,7 +225,7 @@ fn the_build_writes_one_enum_per_widget_and_ties_it_to_the_widgets_names() {
 fn a_page_with_no_such_widget_keeps_no_table() {
     let c = compile("widget Plain { Panel box width=10, height=10 }\nanim appear { p.opacity from=0, to=1, duration=0.1 }\nView page { Plain p }\n", &|_| None);
     assert!(!has_errors(&c.diags), "{:#?}", c.diags);
-    assert!(c.page.control_anims.is_empty() && c.page.control_anim_names.is_empty(), "the page's own anim is no widget's");
+    assert!(c.page.widget_anims.is_empty() && c.page.widget_anim_names.is_empty(), "the page's own anim is no widget's");
     let names: String = gogo_ui::emit::emit_widget_names(&[("m", &c.page)]).unwrap();
     assert!(!names.contains("Anim"), "{names}");
 }

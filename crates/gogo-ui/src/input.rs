@@ -520,7 +520,7 @@ impl Page {
     pub fn handler_name_id_with(&self, event: &Event, is_inside_widget: impl Fn(StrId) -> bool) -> Option<StrId> {
         match event.action {
             Some(Action::Named(id)) | Some(Action::Emit(id)) => Some(id),
-            Some(Action::Go(_)) | Some(Action::ToggleArrangement(_)) | Some(Action::GoInControl(_)) | Some(Action::ToggleInControl(_)) | Some(Action::Play(_)) => None,
+            Some(Action::Go(_)) | Some(Action::ToggleArrangement(_)) | Some(Action::GoInWidget(_)) | Some(Action::ToggleInWidget(_)) | Some(Action::Play(_)) => None,
             None => {
                 let mut at: NodeId = event.node;
                 loop {
@@ -1690,7 +1690,7 @@ fn behavior_at(page: &Page, node: NodeId) -> Option<u32> {
 /// setters — an effect row takes its filter's range at every open)
 /// overrides the contract's baked numbers, as the addon's slider_behavior
 /// read the live params. Needed because the rows are pooled slots: one
-/// declared control serves every filter's range.
+/// declared widget serves every filter's range.
 fn live_behavior(page: &Page, res: &Resolved, bi: u32) -> Behavior_ {
     let mut b = page.behaviors[bi as usize];
     if let Some(v) = res.num(page, b.root, PropKey::Min) {
@@ -2091,9 +2091,9 @@ impl Input {
                 }
             }
         }
-        // GP26: a `control` claims key GROUPS by contract (`keys arrows,
+        // GP26: a widget claims key GROUPS by contract (`keys arrows,
         // home_end` — the built-ins' static-claim law, §5.5, extended to
-        // user controls): a claimed key reaches the code-behind as a
+        // declared widgets): a claimed key reaches the code-behind as a
         // `Key` event on the instance root and never traverses. Tab has
         // no claim bit — always the way off. The claim rides the
         // INSTANCE ROOT id (an instance wears its body root's kind, so

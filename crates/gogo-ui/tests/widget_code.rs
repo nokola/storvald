@@ -521,7 +521,7 @@ fn a_signal_of_code_reaches_the_action_of_the_line_that_writes_it() {
     let c = compiled(&format!("{CODE_STEPPER}widget Labeled {{\n    arrangement open\n    signal stepped\n    Column {{\n        Stepper inner on:changed=go(open)\n        Stepper outer on:changed=emit(stepped)\n    }}\n}}\narrangement wide\nView page {{\n    Column {{\n        Labeled first on:stepped=go(wide)\n        Labeled second on:stepped=toggle(wide)\n    }}\n}}\n"));
     assert_eq!(handlers_on(&c.page, "first/outer"), ["changed=Go(ArrangementId::new(0))"], "the page's `wide`");
     assert_eq!(handlers_on(&c.page, "second/outer"), ["changed=ToggleArrangement(ArrangementId::new(0))"]);
-    assert!(handlers_on(&c.page, "first/inner")[0].starts_with("changed=GoInControl("), "the widget's own `open`: {:?}", handlers_on(&c.page, "first/inner"));
+    assert!(handlers_on(&c.page, "first/inner")[0].starts_with("changed=GoInWidget("), "the widget's own `open`: {:?}", handlers_on(&c.page, "first/inner"));
     let page: &Page = &c.page;
     let (first, second) = (page.find("first").unwrap(), page.find("second").unwrap());
     let mut rt = gogo_ui::Runtime::new(page);

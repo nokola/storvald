@@ -522,7 +522,7 @@ fn root_draws_its_own_plate() {
 /// a style) is refused — placement responds at view scope
 /// (arrangements), not to held/hovered.
 #[test]
-fn placement_in_a_control_scope_when_is_refused() {
+fn placement_in_a_widget_scope_when_is_refused() {
     let src = "style S { when held halign=center }\nView v { Button b .S width=40 }";
     assert!(refused(src), "{}", messages(src));
 }
