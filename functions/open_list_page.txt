@@ -1,13 +1,13 @@
-# `open_list_page` at commit 98564f59fb7370ca5ec29dcbe360cae5d84c36fb: instructions by function, 1827621 in all.
+# `open_list_page` at commit 8ad3e05d4787636836666c609d845d609a53ff41: instructions by function, 1832132 in all.
 # A function's own code only: what it calls is counted at the called function.
 247578 _int_malloc
 159222 <gogo_ui::runtime::Watchers>::extend
-130554 __memcpy_avx_unaligned_erms
+130552 __memcpy_avx_unaligned_erms
 116221 <gogo_ui::runtime::Runtime>::set_prop_by_id
 106320 <gogo_ui::runtime::Runtime>::set_items_by_id::{closure#1}
 83250 <gogo_ui::runtime::Runtime>::grow_pool
+76280 __memcmp_avx2_movbe
 74074 <gogo_ui::page::Page>::clone_subtree
-71755 __memcmp_avx2_movbe
 62211 _int_free_merge_chunk
 49399 malloc
 43355 __libc_malloc2
@@ -95,7 +95,7 @@
 261 <gogo_ui::runtime::Runtime>::write_state
 212 <gogo_ui::runtime::Runtime>::play_id
 210 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
-196 gogo_ui::draw::hit
+194 gogo_ui::draw::hit
 189 <turbodot::program::Program<storvald_perf::AppState>>::order_drawn_pages
 186 <turbodot::program::Program<storvald_perf::AppState>>::call_with_children
 177 <turbodot::pages::PageStack>::pointer_to
@@ -120,7 +120,7 @@
 100 <turbodot::pages::PageStack>::order_top
 99 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, bool)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, bool), core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::page::AnimTrack>, <gogo_ui::runtime::Runtime>::play_id::{closure#1}>, <gogo_ui::runtime::Runtime>::play_id::{closure#2}>>>::from_iter
 99 <turbodot::pages::PageStack>::get
-98 gogo_ui::draw::drawn_contains
+96 gogo_ui::draw::drawn_contains
 94 <gogo_ui::anim::Channel>::parse
 88 <turbodot::pages::PageStack>::one_and_other_slots
 79 <gogo_ui::runtime::Runtime>::show_empties
@@ -132,16 +132,16 @@
 70 <turbodot::program::Program<storvald_perf::AppState>>::tap::<gogo_ui::page::NodeId>
 68 <turbodot::page::Plain<storvald_perf::pages::FirstPage, storvald_perf::ui::first_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::handle
 68 <turbodot::program::Program<storvald_perf::AppState>>::page_that_takes
-66 core::slice::memchr::memchr_aligned
 63 <gogo_ui::runtime::Runtime>::disabled::<gogo_ui::page::NodeId>
 62 <alloc::vec::Vec<gogo_ui::runtime::Item> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::runtime::Item, core::iter::adapters::map::Map<core::ops::range::Range<usize>, <storvald_perf::pages::ListPage as turbodot::page::Page<storvald_perf::AppState>>::show::{closure#0}>>>::from_iter
 62 __libc_calloc2
 62 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 62 gogo_ui::runtime::compose_anim
+60 core::slice::memchr::memchr_aligned
 58 core::slice::sort::shared::smallsort::insertion_sort_shift_left::<(gogo_ui::page::NodeId, usize), <[(gogo_ui::page::NodeId, usize)]>::sort_unstable_by_key<usize, gogo_ui::draw::drawn_rect::{closure#1}>::{closure#0}>
 57 <turbodot::pages::PageStack>::add
 55 gogo_ui::input::scroll_ancestor
-54 <turbodot::pages::PageUi>::covers
+52 <turbodot::pages::PageUi>::covers
 50 sbrk
 48 __cxa_thread_atexit_impl
 40 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::ops::range::Range<u32>, <gogo_ui::page::NodeId>::new>, gogo_ui::runtime::new_pool::{closure#0}>>>::from_iter

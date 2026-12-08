@@ -1,6 +1,6 @@
-# `text_change` at commit 98564f59fb7370ca5ec29dcbe360cae5d84c36fb: instructions by function, 69805 in all.
+# `text_change` at commit 8ad3e05d4787636836666c609d845d609a53ff41: instructions by function, 69210 in all.
 # A function's own code only: what it calls is counted at the called function.
-14449 gogo_ui::draw::walk'2
+13880 gogo_ui::draw::walk'2
 8150 <gogo_ui::page::Page>::kind_default::{closure#0}
 6468 <gogo_ui::runtime::Resolved>::override_of_by_id
 5585 <gogo_ui::page::Page>::prop_by_id
@@ -8,17 +8,17 @@
 5267 <gogo_ui::runtime::Resolved>::prop_by_id
 2987 __memcpy_avx_unaligned_erms
 2059 gogo_ui::runtime::resolve_into
-1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
+1752 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1668 <gogo_ui::runtime::Runtime>::set_screen
 1315 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 1193 <gogo_ui::runtime::Resolved>::written_from
-920 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
+906 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 711 <gogo_ui::draw::DrawCache>::patch
 620 gogo_ui::draw::clips
 602 gogo_ui::draw::walk
-574 <gogo_ui::layout::LookCopy>::diff
+580 <gogo_ui::layout::LookCopy>::diff
 570 gogo_ui::runtime::deref
-501 <gogo_ui::layout::LayoutCache>::patch
+493 <gogo_ui::layout::LayoutCache>::patch
 438 gogo_ui::runtime::settle_seats
 379 <gogo_ui::runtime::Resolved>::inherited
 360 _int_malloc
@@ -33,8 +33,8 @@
 208 <gogo_ui::layout::Lay>::text_extent
 204 gogo_ui::draw::own_opacity
 192 <gogo_ui::layout::LookCopy>::follow
-187 <gogo_ui::draw::DrawCache>::emit
 186 <turbodot::pages::PageUi>::frame
+178 <gogo_ui::draw::DrawCache>::emit
 172 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&u64>
 161 <turbodot::pages::PageUi>::relayout
 160 <gogo_ui::runtime::Resolved>::color_by_id
@@ -64,10 +64,10 @@
 69 __libc_malloc2
 68 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 66 <gogo_ui::runtime::Runtime>::compose_motion
+66 gogo_ui::layout::diff_pairs::<f32>
 66 malloc
 64 <gogo_ui::layout::Lay>::text_of
 64 <turbodot::pages::PageStack>::next_settled_arrangements
-63 gogo_ui::layout::diff_pairs::<f32>
 60 <gogo_ui::runtime::Runtime>::set_prop_by_id
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
 58 <gogo_ui::runtime::Resolved>::push_override
@@ -79,9 +79,9 @@
 50 gogo_ui::draw::walk::{closure#2}
 48 <alloc::raw_vec::RawVec<char>>::grow_one
 44 <turbodot::pages::PageStack>::one_and_other_slots
+44 gogo_ui::layout::diff_pairs::<bool>
 42 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 42 gogo_ui::draw::text_align
-42 gogo_ui::layout::diff_pairs::<bool>
 40 <alloc::vec::Vec<gogo_ui::anim::Player> as core::ops::drop::Drop>::drop
 36 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
 36 gogo_ui::draw::walk::{closure#3}
