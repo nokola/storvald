@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use gogo_ui::page::{NO_STR, PropKey, Value};
 use gogo_ui::ImageKey;
-use gogo_ui::{Buttons, Draw, Event, EventKind, MOUSE_ID, Mods, Page, Phase, PxPoint, Rect, Tool, Touch};
+use gogo_ui::{Buttons, Draw, Event, EventKind, EventList, MOUSE_ID, Mods, Page, Phase, PxPoint, Rect, Tool, Touch};
 use gogo_text::TextPx;
 use gogo_wgpu::UiRenderer;
 use winit::application::ApplicationHandler;
@@ -566,7 +566,7 @@ impl<A: App> Ui<A> {
     /// Keyboard events go to the page holding focus; with focus nowhere,
     /// Tab enters the topmost page that has a reachable box and other
     /// keys land on no one.
-    fn key(&mut self, k: gogo_ui::Key, mods: Mods) -> Vec<(PageId, Event)> {
+    fn key(&mut self, k: gogo_ui::Key, mods: Mods) -> Option<(PageId, EventList)> {
         self.stack.key(k, mods)
     }
 
@@ -598,22 +598,22 @@ impl<A: App> Ui<A> {
 
     /// A turn of the wheel by `notches` goes to the topmost page under
     /// the pointer — it steps the steppable control there; never a pan.
-    fn wheel(&mut self, x: f32, y: f32, notches: f32, mods: Mods) -> Vec<(PageId, Event)> {
-        let Some(i) = self.stack.top_under(x, y) else { return Vec::new() };
-        self.stack.wheel_to(i, x, y, notches, mods).into_iter().map(|ev| (i, ev)).collect()
+    fn wheel(&mut self, x: f32, y: f32, notches: f32, mods: Mods) -> EventList {
+        let Some(i) = self.stack.top_under(x, y) else { return EventList::new() };
+        self.stack.wheel_to(i, x, y, notches, mods)
     }
 
     /// Routes a pointer's sample (epx) to the top-most page under it,
-    /// with its buttons and keys held; returns the events plus whether a
-    /// page took it (an untaken sample goes on to the program's pages).
-    fn pointer(&mut self, touch: Touch, epx: f32) -> (Vec<(PageId, Event)>, bool) {
+    /// with its buttons and keys held; returns the page that took it and
+    /// its events, or `None` when no page did (an untaken sample goes on
+    /// to the program's pages).
+    fn pointer(&mut self, touch: Touch, epx: f32) -> Option<(PageId, EventList)> {
         if touch.phase == Phase::Down {
             if let Some(i) = self.stack.pick(touch.x, touch.y).or_else(|| self.stack.focused()) {
                 log::info!("TURBODOT_INPUT down page {i:?} at ({:.0}, {:.0}) node {:?}", touch.x, touch.y, self.stack.get(i).hit(touch.x, touch.y));
             }
         }
-        let Some((i, events)) = self.stack.pointer(touch, epx, self.program.assets()) else { return (Vec::new(), false) };
-        (events.into_iter().map(|e| (i, e)).collect(), true)
+        self.stack.pointer(touch, epx, self.program.assets())
     }
 
 }
@@ -1102,7 +1102,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// Page events of the loop's own pages to their answerer. The program
     /// hands its own pages their events, so for it the hooks only hear
     /// that an input came (`Hooks::after_program_input`).
-    fn dispatch_owned(&mut self, owner: Owner, events: Vec<(PageId, Event)>) {
+    fn dispatch_owned(&mut self, owner: Owner, events: &EventList) {
         match owner {
             Owner::OwnPages => self.dispatch(events),
             Owner::Program => self.after_program_input(),
@@ -1440,8 +1440,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         }
         match self.focused_owner() {
             Some(Owner::OwnPages) => {
-                let events = self.ui.key(k, mods);
-                self.dispatch(events);
+                if let Some((_, events)) = self.ui.key(k, mods) {
+                    self.dispatch(&events);
+                }
             }
             Some(Owner::Program) => {
                 self.ui.program.key(k, mods);
@@ -1450,8 +1451,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             None => {
                 let taken: bool = self.with_hooks(|h, cx| h.key(cx, k, mods));
                 if !taken && matches!(k, gogo_ui::Key::Tab | gogo_ui::Key::TabBack) {
-                    let events = self.ui.key(k, mods);
-                    self.dispatch(events);
+                    if let Some((_, events)) = self.ui.key(k, mods) {
+                        self.dispatch(&events);
+                    }
                 }
             }
         }
@@ -1525,36 +1527,38 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             self.after_program_input();
             return;
         };
-        let events: Vec<(PageId, Event)> = {
+        let heard: Option<(PageId, EventList)> = {
             match ch {
                 'c' => {
                     if let Some(t) = stack.selected_text() {
                         device.clipboard_set(&t);
                     }
-                    Vec::new()
+                    None
                 }
                 'x' => match stack.selected_text() {
                     Some(t) => {
                         device.clipboard_set(&t);
                         stack.delete_selection()
                     }
-                    None => Vec::new(),
+                    None => None,
                 },
                 'v' => match device.clipboard_get() {
                     Some(t) => stack.paste(&t),
-                    None => Vec::new(),
+                    None => None,
                 },
-                _ => Vec::new(),
+                _ => None,
             }
         };
-        self.dispatch_owned(owner, events);
+        if let Some((_, events)) = heard {
+            self.dispatch_owned(owner, &events);
+        }
     }
 
     /// Events of the loop's own page (the edit bar) from a key, the
     /// keyboard's text or a wheel turn: the bar names no handler, so they
     /// go to the log alone. The bar's taps are answered in `forward_touch`.
-    fn dispatch(&mut self, events: Vec<(PageId, Event)>) {
-        for (_, ev) in events {
+    fn dispatch(&mut self, events: &EventList) {
+        for ev in events {
             log::info!("TURBODOT_INPUT {:?} on node {:?} -> None", ev.kind, ev.node);
         }
     }
@@ -1735,8 +1739,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         } else {
             Touch { phase, x: x / epx, y: y / epx, t, id, tool, pressure, mods: self.mods, ..Touch::PLAIN }
         };
-        let (events, taken) = self.ui.pointer(touch, epx);
-        if !taken {
+        let taken: Option<(PageId, EventList)> = self.ui.pointer(touch, epx);
+        if taken.is_none() {
             // Then the program's pages: they get all the sample says, and
             // its place in the window's pixels as the device gave it, so
             // a page that works in pixels (a canvas) reads them as they
@@ -1757,7 +1761,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         // clipboard IO and the &mut text write both live here) — gogo
         // never touches a clipboard. All keeps the bar up (Copy is the
         // natural next tap); the other three drop it.
-        for (page, ev) in events {
+        let Some((page, events)) = taken else { return };
+        for ev in &events {
             if page != self.ui.edit_bar || ev.kind != EventKind::Activate {
                 continue;
             }
@@ -2189,8 +2194,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                         if let Some(seed) = self.ime_seed_of(owner, i) {
                             self.ime_seeded = seed;
                         }
-                        let events: Vec<(PageId, Event)> = events.into_iter().map(|ev| (i, ev)).collect();
-                        self.dispatch_owned(owner, events);
+                        self.dispatch_owned(owner, &events);
                     }
                 }
                 // EditorInfo's IME_ACTION_DONE — the soft keyboard's
@@ -2754,8 +2758,8 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
                     if !self.ui.program.is_mouse_captured() && self.ui.stack.top_under(x, y).is_some() {
                         // The edit bar is under the pointer: the turn is
                         // its own, and the program's pages never see it.
-                        let events = self.ui.wheel(x, y, notches, self.mods);
-                        self.dispatch(events);
+                        let events: EventList = self.ui.wheel(x, y, notches, self.mods);
+                        self.dispatch(&events);
                     } else if self.ui.program.wheel(x, y, notches, self.mods) {
                         // A page of the program is under the pointer, or a
                         // Surface has the mouse: it got the turn.

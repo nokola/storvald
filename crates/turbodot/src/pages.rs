@@ -1482,26 +1482,36 @@ impl PageStack {
     /// it, Tab goes to the topmost page with a node that can take it, and
     /// any other key goes nowhere.
     ///
-    /// Returns the events, each with its page.
-    pub fn key(&mut self, key: Key, mods: Mods) -> Vec<(PageId, Event)> {
-        let mut out: Vec<(PageId, Event)> = Vec::new();
-        let targets: Vec<PageId> = match self.focused() {
-            Some(id) => vec![id],
-            None if matches!(key, Key::Tab | Key::TabBack) => self.order.iter().rev().copied().collect(),
-            None => Vec::new(),
-        };
-        for id in targets {
-            let page: &mut PageUi = self.get_mut(id);
-            let events: EventList = page.input.key(&mut page.page, &mut page.runtime, page.kept.frame(), key, mods);
-            let has_taken_it: bool = page.input.focused().is_some();
-            for event in events {
-                out.push((id, event));
-            }
-            if has_taken_it {
-                break;
+    /// Allocates nothing of its own: the events come as the page's
+    /// input made them.
+    ///
+    /// Returns the page that took the key and its events, or `None` when
+    /// no page took it.
+    pub fn key(&mut self, key: Key, mods: Mods) -> Option<(PageId, EventList)> {
+        if let Some(id) = self.focused() {
+            return Some((id, self.key_to(id, key, mods)));
+        }
+        if !matches!(key, Key::Tab | Key::TabBack) {
+            return None;
+        }
+        // Topmost first. By place, not by a copy of the order: asking a
+        // page writes to the stack.
+        for place in (0..self.order.len()).rev() {
+            let id: PageId = self.order[place];
+            let events: EventList = self.key_to(id, key, mods);
+            if self.get(id).input.focused().is_some() || !events.is_empty() {
+                return Some((id, events));
             }
         }
-        out
+        None
+    }
+
+    /// Hands a key to the page `id`.
+    ///
+    /// Returns the events the key caused on that page.
+    fn key_to(&mut self, id: PageId, key: Key, mods: Mods) -> EventList {
+        let page: &mut PageUi = self.get_mut(id);
+        page.input.key(&mut page.page, &mut page.runtime, page.kept.frame(), key, mods)
     }
 
     /// The mouse moved with no button held: the page `top` shows the node
@@ -1553,17 +1563,23 @@ impl PageStack {
     }
 
     /// Deletes the selection on the page that has the keyboard, for a cut.
-    pub fn delete_selection(&mut self) -> Vec<(PageId, Event)> {
-        let Some(id) = self.focused() else { return Vec::new() };
+    ///
+    /// Returns that page and the events of the cut, or `None` when no
+    /// page has the keyboard.
+    pub fn delete_selection(&mut self) -> Option<(PageId, EventList)> {
+        let id: PageId = self.focused()?;
         let page: &mut PageUi = self.get_mut(id);
-        page.input.delete_selection(&mut page.page, &mut page.runtime).into_iter().map(|event| (id, event)).collect()
+        Some((id, page.input.delete_selection(&mut page.page, &mut page.runtime)))
     }
 
     /// Pastes `text` into the page that has the keyboard.
-    pub fn paste(&mut self, text: &str) -> Vec<(PageId, Event)> {
-        let Some(id) = self.focused() else { return Vec::new() };
+    ///
+    /// Returns that page and the events of the paste, or `None` when no
+    /// page has the keyboard.
+    pub fn paste(&mut self, text: &str) -> Option<(PageId, EventList)> {
+        let id: PageId = self.focused()?;
         let page: &mut PageUi = self.get_mut(id);
-        page.input.paste(&mut page.page, &mut page.runtime, text).into_iter().map(|event| (id, event)).collect()
+        Some((id, page.input.paste(&mut page.page, &mut page.runtime, text)))
     }
 
     /// Selects all the text of the field that has the keyboard.

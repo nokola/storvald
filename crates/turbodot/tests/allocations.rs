@@ -256,6 +256,102 @@ fn a_pointer_sample_a_hover_and_a_wheel_turn_allocate_nothing() {
     assert_eq!(allocations_of(|| drop(shown.pointer(pen(Phase::Up, left.x + 36.0, left.y + 32.0, 1.08, 1)))), 0, "the first pointer lifts");
 }
 
+/// A page with what takes the keyboard: two buttons, a slider and a
+/// text field.
+const KEYS: &str = r#"
+View page background=#202020 {
+    Column halign=left, valign=top, spacing=10, width=300 {
+        Button first text="First", width=200, height=50
+        Button second text="Second", width=200, height=50
+        Slider volume width=200, value=20
+        Input name width=200, on:edit=nameEdited
+    }
+}
+"#;
+
+/// The `KEYS` page with its field holding the keyboard and a text typed
+/// into it.
+fn shown_with_typed_field() -> Shown {
+    use gogo_ui::{Key, Mods};
+    let mut shown: Shown = Shown::of(KEYS);
+    for _ in 0..3 {
+        shown.frame();
+    }
+    let field: Rect = shown.page().rect(shown.page().node("name"));
+    drop(shown.touch(Phase::Down, field.x + 20.0, field.y + field.h / 2.0, 2.0));
+    drop(shown.touch(Phase::Up, field.x + 20.0, field.y + field.h / 2.0, 2.1));
+    shown.frame();
+    for letter in "one two three".chars() {
+        drop(shown.stack.key(Key::Char(letter), Mods::NONE));
+    }
+    shown.frame();
+    shown
+}
+
+/// A key press allocates nothing in the stack. A Tab from button to
+/// button and an arrow that steps a slider allocate nothing at all. A
+/// key, a cut and a paste in a text field allocate what gogo's own
+/// editing of the field does, and the stack adds nothing to it.
+///
+/// Needed because a held key repeats about 30 times a second, and a
+/// list made per press to carry its events would be made that often.
+#[test]
+fn a_key_press_a_cut_and_a_paste_allocate_nothing_in_the_stack() {
+    use gogo_ui::{Key, Mods};
+    let _alone = ONE_TEST_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut shown: Shown = Shown::of(KEYS);
+    for _ in 0..3 {
+        shown.frame();
+    }
+    let slider: Rect = shown.page().rect(shown.page().node("volume"));
+
+    // No page has the keyboard: Tab goes into the page, then on.
+    assert!(shown.stack.key(Key::Tab, Mods::NONE).is_some(), "the page takes the first Tab");
+    drop(shown.stack.key(Key::Tab, Mods::NONE));
+    shown.frame();
+    assert_eq!(allocations_of(|| drop(shown.stack.key(Key::TabBack, Mods::NONE))), 0, "a Tab from one button to the other");
+    shown.frame();
+
+    // The slider has the keyboard: an arrow steps it and it says so.
+    drop(shown.touch(Phase::Down, slider.x + 20.0, slider.y + slider.h / 2.0, 1.0));
+    drop(shown.touch(Phase::Up, slider.x + 20.0, slider.y + slider.h / 2.0, 1.1));
+    shown.frame();
+    let stepped: Option<(PageId, EventList)> = shown.stack.key(Key::Right, Mods::NONE);
+    assert!(stepped.is_some_and(|(id, events)| id == shown.id && !events.is_empty()), "the slider's page hears the step");
+    shown.frame();
+    assert_eq!(allocations_of(|| drop(shown.stack.key(Key::Right, Mods::NONE))), 0, "an arrow that steps the slider");
+
+    // The field has the keyboard. Two pages in the same state: one gets
+    // each call through the stack, the other through gogo's own input.
+    let mut through_stack: Shown = shown_with_typed_field();
+    let mut through_gogo: Shown = shown_with_typed_field();
+    let id: PageId = through_gogo.id;
+    let gogo_key = |shown: &mut Shown, key: Key| -> EventList {
+        let ui: &mut PageUi = shown.stack.get_mut(id);
+        ui.input.key(&mut ui.page, &mut ui.runtime, ui.kept.frame(), key, Mods::NONE)
+    };
+    for (key, what) in [(Key::Left, "an arrow that moves the field's caret"), (Key::Char('s'), "a letter typed into the field"), (Key::Backspace, "a letter deleted")] {
+        let in_gogo: u64 = allocations_of(|| drop(gogo_key(&mut through_gogo, key)));
+        assert_eq!(allocations_of(|| drop(through_stack.stack.key(key, Mods::NONE))), in_gogo, "{what}: the stack adds nothing to gogo's own");
+    }
+    through_stack.stack.select_all_focused();
+    through_gogo.stack.select_all_focused();
+    let cut_in_gogo: u64 = allocations_of(|| {
+        let ui: &mut PageUi = through_gogo.stack.get_mut(id);
+        drop(ui.input.delete_selection(&mut ui.page, &mut ui.runtime));
+    });
+    let mut cut: Option<(PageId, EventList)> = None;
+    assert_eq!(allocations_of(|| cut = through_stack.stack.delete_selection()), cut_in_gogo, "a cut: the stack adds nothing to gogo's own");
+    assert!(cut.is_some_and(|(page, events)| page == through_stack.id && !events.is_empty()), "the field's page hears the cut");
+    let paste_in_gogo: u64 = allocations_of(|| {
+        let ui: &mut PageUi = through_gogo.stack.get_mut(id);
+        drop(ui.input.paste(&mut ui.page, &mut ui.runtime, "one"));
+    });
+    let mut pasted: Option<(PageId, EventList)> = None;
+    assert_eq!(allocations_of(|| pasted = through_stack.stack.paste("one")), paste_in_gogo, "a paste: the stack adds nothing to gogo's own");
+    assert!(pasted.is_some_and(|(page, events)| page == through_stack.id && events.len() == 1), "the field's page hears the paste");
+}
+
 /// A page with three boxes its code draws: a photo it hands over, the
 /// points it writes as draw commands, and a pad that takes fingers.
 const SURFACES: &str = r#"

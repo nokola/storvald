@@ -1933,9 +1933,11 @@ impl<A: App> Program<A> {
         if !self.stack.get(top).kept.is_laid_out() {
             return;
         }
-        let events: Vec<(PageId, Event)> = self.stack.key(key, mods);
-        for (id, event) in events {
-            self.hand_events(id, &[event]);
+        let Some((id, events)) = self.stack.key(key, mods) else { return };
+        // One at a time: what a page asked for at an event is carried
+        // out before it hears the next.
+        for event in &events {
+            self.hand_events(id, std::slice::from_ref(event));
         }
     }
 
