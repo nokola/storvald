@@ -97,6 +97,23 @@ Performance is achieved by combining an "immediate-like" retained UI - every .go
 - Easy animations, portrait/landscape, screen sizes, and common situations solved.
 - Used in shipped production apps.
 
+## Units
+
+Lengths in gogo are human-centered: a page is laid out in a unit sized for
+the eye, and a drag is measured in a unit sized for the hand. In Rust each
+unit is a type of its own (`Epx(12.0)`), so a length handed where another
+unit is asked does not build.
+
+| Unit | What one is | Where it is used |
+|---|---|---|
+| `Epx` | An effective pixel, sized for the eye: it looks about the same size on every screen. | Layout: every length in a `.gogo` file (`width=120`) and in a page's code. |
+| `Mpx` | The motor unit, sized for the hand. A finger is the coarser pointer: TurboDot counts its travel 5.1 times a mouse's. | How far a pointer moved: when a drag starts, how fast a stroke is. |
+| `Px` | A device pixel: one dot of the screen. | Textures, the renderer, the text engine. |
+| `Dp` | The OS's density unit: Android's dp, a desktop's logical pixel. | What the OS reports: a notch's height, an ad's size. |
+
+The sums, the scales between units and the shapes (`RectEpx`, `PointPx`)
+are in `docs/REFERENCE.md`, "Units in code".
+
 ## Try it
 
 ```text
