@@ -1,4 +1,4 @@
-# `first_frame_of_list_page_again` at commit 163705746028255cb9200dbbae8cd1faeaf1bc9e: instructions by function, 8273899 in all.
+# `first_frame_of_list_page_again` at commit 1bdc4aec454e0cc39bca8b18e35b37af3d7aa177: instructions by function, 8273880 in all.
 # A function's own code only: what it calls is counted at the called function.
 1547302 <gogo_ui::page::Page>::kind_default::{closure#0}
 1280313 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -7,7 +7,7 @@
 662842 gogo_ui::draw::walk'2
 272468 <gogo_ui::runtime::Resolved>::written_from
 260234 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
-233767 __memcpy_avx_unaligned_erms
+233775 __memcpy_avx_unaligned_erms
 187317 gogo_ui::runtime::resolve_into
 107668 <gogo_ui::layout::Lay>::place_stack'2
 101736 <gogo_ui::runtime::Resolved>::gone_by_id
@@ -31,7 +31,7 @@
 34744 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&u64>
 33694 gogo_ui::runtime::ladder_motion_and_seat
 28916 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
-27644 <gogo_text::TextEngine>::measure
+27620 <gogo_text::TextEngine>::measure
 25276 <gogo_ui::layout::Lay>::seat
 24770 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
 24635 gogo_ui::runtime::resolve_into::{closure#46}
@@ -77,14 +77,14 @@
 2760 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
 2629 <gogo_ui::runtime::Resolved>::font_size
 2448 _int_free_maybe_trim
-2217 __memcmp_avx2_movbe
+2212 __memcmp_avx2_movbe
 1734 _int_free_chunk
 1605 gogo_ui::draw::walk
 1604 <gogo_ui::draw::DrawCache>::emit
 1520 alloc_perturb
 1505 gogo_ui::runtime::settle_seats
 1485 __rustc::__rust_alloc
-1231 <turbodot::pages::PageUi>::relayout
+1233 <turbodot::pages::PageUi>::relayout
 1045 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::map::Map<core::slice::iter::Iter<u32>, gogo_ui::runtime::resolve_into::{closure#9}>>>::from_iter
 725 <gogo_ui::layout::Lay>::place_stack
 720 <alloc::raw_vec::RawVec<char>>::grow_one

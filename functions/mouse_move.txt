@@ -1,4 +1,4 @@
-# `mouse_move` at commit 163705746028255cb9200dbbae8cd1faeaf1bc9e: instructions by function, 114507 in all.
+# `mouse_move` at commit 1bdc4aec454e0cc39bca8b18e35b37af3d7aa177: instructions by function, 114510 in all.
 # A function's own code only: what it calls is counted at the called function.
 16095 gogo_ui::runtime::resolve_into
 15435 gogo_ui::draw::walk'2
@@ -26,7 +26,7 @@
 415 <gogo_ui::input::Input>::apply_hover
 402 gogo_ui::runtime::find_rule
 392 gogo_ui::runtime::kind_visual_default
-338 __memcmp_avx2_movbe
+340 __memcmp_avx2_movbe
 302 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::anim::Channel, f32)>>::retain::<gogo_ui::runtime::resolve_into::{closure#0}>
 288 <gogo_ui::runtime::Resolved>::color_by_id
 272 gogo_ui::draw::own_opacity
@@ -44,7 +44,7 @@
 160 <gogo_ui::runtime::Resolved>::snap_slider
 156 core::ptr::drop_glue::<alloc::vec::drain::Drain<(gogo_ui::page::NodeId, gogo_ui::page::State, gogo_ui::page::StrId, alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::anim::Channel, f32, bool)>, alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, gogo_ui::page::Value, bool)>)>>
 150 <alloc::vec::Vec<&gogo_ui::page::Transition> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<&gogo_ui::page::Transition, core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::page::Transition>, gogo_ui::runtime::find_rule::{closure#3}>>>::from_iter
-143 <turbodot::pages::PageUi>::relayout
+144 <turbodot::pages::PageUi>::relayout
 128 <gogo_ui::layout::LayoutCache>::run
 126 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 124 <gogo_ui::input::Input>::tick

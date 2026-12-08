@@ -1,4 +1,4 @@
-# `open_controls_page` at commit 163705746028255cb9200dbbae8cd1faeaf1bc9e: instructions by function, 127270 in all.
+# `open_controls_page` at commit 1bdc4aec454e0cc39bca8b18e35b37af3d7aa177: instructions by function, 127280 in all.
 # A function's own code only: what it calls is counted at the called function.
 27238 __memcpy_avx_unaligned_erms
 11818 <gogo_ui::tree::PlacedTree>::build
@@ -24,7 +24,7 @@
 1275 <gogo_ui::page::Page>::from_static
 1263 <gogo_ui::runtime::Runtime>::set_screen
 868 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
-735 __memcmp_avx2_movbe
+744 __memcmp_avx2_movbe
 612 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
 599 <gogo_ui::anim::Player>::new
 590 gogo_ui::draw::hit_laid_at
@@ -57,7 +57,7 @@
 133 <gogo_ui::input::Input>::grant
 132 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 130 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::dealloc
-121 <turbodot::pages::PageUi>::new
+122 <turbodot::pages::PageUi>::new
 118 <gogo_ui::anim::Easing>::parse
 105 gogo_ui::runtime::static_nodes
 104 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>

@@ -1,4 +1,4 @@
-# `start_program` at commit 163705746028255cb9200dbbae8cd1faeaf1bc9e: instructions by function, 1050148 in all.
+# `start_program` at commit 1bdc4aec454e0cc39bca8b18e35b37af3d7aa177: instructions by function, 1050158 in all.
 # A function's own code only: what it calls is counted at the called function.
 361380 __memcpy_avx_unaligned_erms
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
@@ -80,7 +80,7 @@
 1068 <swash::metrics::MetricsProxy>::from_font
 1061 harfrust::tag::tags_from_language
 1056 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
-1035 __memcmp_avx2_movbe
+1043 __memcmp_avx2_movbe
 994 <read_fonts::tables::layout::ChainedSequenceContextFormat3>::seq_lookup_records
 984 <parley_engine::shape::shaped_text::FontMetrics>::from_harfrust_font
 972 <gogo_ui::runtime::Resolved>::inherited
@@ -319,9 +319,9 @@
 125 __rustc::__rust_realloc
 124 <fontique::family_name::FamilyNameMap>::get_or_insert
 124 <harfrust::ot::lookup::build::Source>::finish::<harfrust::ot::lookup::gsub::SingleSubst1>
+122 <turbodot::pages::PageUi>::new
 122 harfrust::ot::lookup::walk_single
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
-121 <turbodot::pages::PageUi>::new
 120 <harfrust::ot::lookup::gsub::LigatureSubst1>::new
 120 <parley_engine::analysis::Analysis>::itemize
 120 core::ptr::drop_glue::<core::option::Option<icu_segmenter::complex::ComplexPayload>>
@@ -344,10 +344,10 @@
 110 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 108 <parlance::language::Language>::region
 108 <read_fonts::tables::gpos::Gpos>::lookup_list
+108 <turbodot::pages::PageUi>::relayout
 108 core::ptr::drop_glue::<harfrust::shaper_font::ShaperFont>
 107 <hashbrown::raw::RawTable<(alloc::string::String, gogo_text::parley_parts::Face)>>::reserve_rehash::<hashbrown::map::make_hasher<alloc::string::String, gogo_text::parley_parts::Face, std::hash::random::RandomState>::{closure#0}>
 107 <hashbrown::raw::RawTable<(alloc::sync::Arc<[u8]>, fontique::family_name::FamilyName)>>::reserve_rehash::<hashbrown::map::make_hasher<alloc::sync::Arc<[u8]>, fontique::family_name::FamilyName, hashbrown::hasher::DefaultHashBuilder>::{closure#0}>
-107 <turbodot::pages::PageUi>::relayout
 106 <harfrust::ot::lookup::coverage::ClassDef>::new
 106 <turbodot::program::Program<storvald_perf::AppState>>::order_drawn_pages
 104 <std::time::Instant>::elapsed

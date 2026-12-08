@@ -1,13 +1,13 @@
-# `open_list_page` at commit 163705746028255cb9200dbbae8cd1faeaf1bc9e: instructions by function, 1825020 in all.
+# `open_list_page` at commit 1bdc4aec454e0cc39bca8b18e35b37af3d7aa177: instructions by function, 1827792 in all.
 # A function's own code only: what it calls is counted at the called function.
 247133 _int_malloc
 159222 <gogo_ui::runtime::Watchers>::extend
-130485 __memcpy_avx_unaligned_erms
+130499 __memcpy_avx_unaligned_erms
 116221 <gogo_ui::runtime::Runtime>::set_prop_by_id
 106320 <gogo_ui::runtime::Runtime>::set_items_by_id::{closure#1}
 83250 <gogo_ui::runtime::Runtime>::grow_pool
 74074 <gogo_ui::page::Page>::clone_subtree
-71039 __memcmp_avx2_movbe
+73768 __memcmp_avx2_movbe
 62126 _int_free_merge_chunk
 49377 malloc
 43332 __libc_malloc2
@@ -33,7 +33,7 @@
 12322 gogo_ui::runtime::static_nodes
 11376 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
 11298 realloc
-10472 __memset_avx2_unaligned_erms
+10500 __memset_avx2_unaligned_erms
 10125 core::slice::sort::unstable::quicksort::quicksort::<u32, <[u32]>::sort_unstable_by<<gogo_ui::runtime::Runtime>::set_items_by_id::{closure#4}>::{closure#0}>
 9200 core::ptr::drop_glue::<gogo_ui::runtime::Item>
 8533 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::dealloc
@@ -112,7 +112,7 @@
 131 core::slice::sort::unstable::ipnsort::<u32, <[u32]>::sort_unstable_by<<gogo_ui::runtime::Runtime>::set_items_by_id::{closure#4}>::{closure#0}>
 125 <alloc::raw_vec::RawVec<u8>>::grow_one
 123 core::slice::sort::shared::pivot::median3_rec::<u32, <[u32]>::sort_unstable_by<<gogo_ui::runtime::Runtime>::set_items_by_id::{closure#4}>::{closure#0}>'2
-121 <turbodot::pages::PageUi>::new
+122 <turbodot::pages::PageUi>::new
 120 <alloc::raw_vec::RawVec<gogo_ui::page::Node>>::grow_one
 118 <gogo_ui::anim::Easing>::parse
 113 gogo_ui::runtime::settle_seats
