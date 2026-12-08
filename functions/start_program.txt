@@ -1,4 +1,4 @@
-# `start_program` at commit 0c1b1ad84107698fa159670a394c89e0bd9a3c8c: instructions by function, 1050522 in all.
+# `start_program` at commit 978303b2d806651414c5a487a32abd44732d154d: instructions by function, 1050500 in all.
 # A function's own code only: what it calls is counted at the called function.
 361475 __memcpy_avx_unaligned_erms
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
@@ -77,10 +77,10 @@
 1082 __memset_avx2_unaligned_erms
 1080 <harfrust::ot::lookup::build::Source>::assemble
 1080 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
-1071 __memcmp_avx2_movbe
 1068 <swash::metrics::MetricsProxy>::from_font
 1061 harfrust::tag::tags_from_language
 1056 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
+1049 __memcmp_avx2_movbe
 994 <read_fonts::tables::layout::ChainedSequenceContextFormat3>::seq_lookup_records
 984 <parley_engine::shape::shaped_text::FontMetrics>::from_harfrust_font
 972 <gogo_ui::runtime::Resolved>::inherited
