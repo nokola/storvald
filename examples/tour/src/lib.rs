@@ -387,7 +387,7 @@ pub mod help {
         type Handler = Handler;
         // While the page waits unseen and the user rests, the engine
         // shapes its text and loads its pictures.
-        const IS_WARMED_AHEAD: bool = true;
+        const HINT_PRELOAD: bool = true;
 
         fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
             match event.handler {

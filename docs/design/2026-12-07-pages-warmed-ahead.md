@@ -62,7 +62,7 @@ pictures, and whatever the page's own code does when it shows.
 An app marks a page with one line in its `impl`:
 
 ```rust
-const IS_WARMED_AHEAD: bool = true;
+const HINT_PRELOAD: bool = true;
 ```
 
 The mark is on the page's type, in `Page` and in `CachedPage`. A page
@@ -153,7 +153,7 @@ pictures: they come from warming.
 
 - the word: **warm**, as TurboDot's boot says ("images warmed for the
   first frame");
-- `Page::IS_WARMED_AHEAD`, `CachedPage::IS_WARMED_AHEAD`: the mark;
+- `Page::HINT_PRELOAD`, `CachedPage::HINT_PRELOAD`: the mark;
 - `UiRenderer::warm_text(device, queue, draws, page, from, epx, text, locale, until) -> Warmed`:
   shapes a draw list's texts from command `from` until the time
   `until`; `Warmed::All`, `Warmed::UpTo(next)`, `Warmed::Full`;

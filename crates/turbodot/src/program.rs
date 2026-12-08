@@ -241,7 +241,7 @@ pub struct Program<A = ()> {
     #[cfg(feature = "gpu")]
     pictures: crate::pictures::PictureLoader,
     /// By page's id in `stack`: how far warming of a page marked
-    /// `Page::IS_WARMED_AHEAD` got (`warm_piece`).
+    /// `Page::HINT_PRELOAD` got (`warm_piece`).
     #[cfg(feature = "gpu")]
     warming: Vec<PageWarming>,
     /// True from a page's free until next GPU frame, which then frees
@@ -2477,7 +2477,7 @@ impl<A: App> Program<A> {
         self.carry_out_requests();
     }
 
-    /// One piece of warming the pages marked `Page::IS_WARMED_AHEAD`
+    /// One piece of warming the pages marked `Page::HINT_PRELOAD`
     /// that are alive, laid out and not drawn: texts of a page's draw
     /// list are shaped and their letters drawn for `WARM_PIECE_TIME`
     /// (`UiRenderer::warm_text`), and the pictures the list names are
@@ -2508,7 +2508,7 @@ impl<A: App> Program<A> {
         let mut has_shaped: bool = false;
         let mut has_written: bool = false;
         for index in 0..objects.len() {
-            if !objects[index].as_ref().is_some_and(|object| object.is_warmed_ahead()) {
+            if !objects[index].as_ref().is_some_and(|object| object.hints_preload()) {
                 continue;
             }
             let id: PageId = PageId::from_index(index);
@@ -3461,13 +3461,13 @@ fn is_page_drawn(stack: &PageStack, parent_of: &[Option<(PageId, NodeId)>], id: 
     }
 }
 
-/// True for a live page marked `Page::IS_WARMED_AHEAD` that is not
+/// True for a live page marked `Page::HINT_PRELOAD` that is not
 /// drawn this frame: `Program::warm_piece` loads its pictures.
 ///
 /// A page that is not marked costs one call here a frame.
 #[cfg(feature = "gpu")]
 fn is_left_to_warming<A>(objects: &[Option<Box<dyn PageObject<A>>>], stack: &PageStack, parent_of: &[Option<(PageId, NodeId)>], id: PageId) -> bool {
-    objects[id.index()].as_ref().is_some_and(|object| object.is_warmed_ahead()) && !is_page_drawn(stack, parent_of, id)
+    objects[id.index()].as_ref().is_some_and(|object| object.hints_preload()) && !is_page_drawn(stack, parent_of, id)
 }
 
 #[cfg(feature = "gpu")]

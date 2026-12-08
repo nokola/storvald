@@ -1871,7 +1871,7 @@ no code in your program. It keeps drawing while:
 - a second after the screen changed, and three after the program was
   sent away or came back.
 
-Otherwise the loop first warms the pages marked `IS_WARMED_AHEAD`
+Otherwise the loop first warms the pages marked `HINT_PRELOAD`
 ("How do I open a page with no slow first frame?"), then calls the
 state's `idle_work`, a piece every few milliseconds until it returns
 false, and waits for the user: a PC's loop for the system's next
@@ -2689,7 +2689,7 @@ impl CachedPage<AppState> for HelpPage {
     type Handler = Handler;
     // While the page waits unseen and the user rests, the engine
     // shapes its text and loads its pictures.
-    const IS_WARMED_AHEAD: bool = true;
+    const HINT_PRELOAD: bool = true;
 ```
 
 The page opens as any page does, `host.nav.go(HelpPage)`: TurboDot

@@ -234,7 +234,7 @@ mod loader {
         /// marks `loading=lazy`.
         ///
         /// Needed for a page made ahead of its first showing
-        /// (`Page::IS_WARMED_AHEAD`): its first frame then decodes
+        /// (`Page::HINT_PRELOAD`): its first frame then decodes
         /// nothing. Called between frames, again and again until it
         /// returns false: each call is short.
         ///

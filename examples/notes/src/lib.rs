@@ -180,7 +180,7 @@ mod tests {
         (work, to_decode_before - program.assets().images.pending_count())
     }
 
-    /// A cached page made ahead and marked `IS_WARMED_AHEAD` is warmed
+    /// A cached page made ahead and marked `HINT_PRELOAD` is warmed
     /// while the user rests: at its first open its frame shapes only
     /// the text its `show` wrote, and decodes no picture. The same open
     /// with no warming shapes every text of the page and has its banner
@@ -287,7 +287,7 @@ mod tests {
     impl Page<AppState> for WarmedPart {
         const PAGE: &'static BuiltPage = &settings_page::PAGE;
         type Handler = settings_page::Handler;
-        const IS_WARMED_AHEAD: bool = true;
+        const HINT_PRELOAD: bool = true;
         fn loaded(&mut self, host: &mut Host<AppState>) {
             host.ui.set_text(SETTINGS.body_text, "Words of a part nobody sees yet.");
         }

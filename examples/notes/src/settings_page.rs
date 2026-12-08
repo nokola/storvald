@@ -41,7 +41,7 @@ impl CachedPage<AppState> for SettingsPage {
     /// With this line engine also shapes its text and loads its
     /// pictures while the user rests, so its first open has no slow
     /// frame.
-    const IS_WARMED_AHEAD: bool = true;
+    const HINT_PRELOAD: bool = true;
 
     /// Long text, written once: later open finds it scrolled to same place.
     fn loaded(&mut self, host: &mut Host<AppState>) {

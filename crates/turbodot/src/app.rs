@@ -120,7 +120,7 @@ pub trait App: Sized + 'static {
     /// nothing. A loop that waits for the user (a phone's and a PC's)
     /// calls it, a piece every few ms until it returns false, and
     /// stops at an input. Engine's own pieces come first: pages marked
-    /// `Page::IS_WARMED_AHEAD` are warmed.
+    /// `Page::HINT_PRELOAD` are warmed.
     ///
     /// Needed for work that would make a stroke stutter: an undo
     /// history to compress.
