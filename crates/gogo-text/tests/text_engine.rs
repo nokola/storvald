@@ -9,9 +9,98 @@
 //! package runs only what the package can feed.
 
 use gogo_text::{ATLAS_GLYPH_MAX_PX, ATLAS_PAGE_SIDE, ATLAS_PAGES_KEPT, Atlas, AtlasPart, AtlasSent, BIG_GLYPH_KEPT_BYTES, BigGlyph, BigGlyphId, COLOR_ATLAS_PAGE_SIDE, EpxMeasure, FaceMetrics, GlyphQuad, HostColorGlyph, TextEngine, TextPx, TextWork, styled_key};
+use gogo_ui::FontKey;
 use gogo_ui::layout::TextMeasure;
-use std::cell::RefCell;
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::{Cell, RefCell};
 use std::path::Path;
+
+/// The tests' allocator: counts a thread's allocations of about one
+/// size while that thread asks (`copies_of`).
+///
+/// Needed to prove a font's bytes are not copied: a copy of a file is
+/// one allocation of the file's size.
+///
+/// Counts per thread, because cargo runs this file's tests at the same
+/// time.
+struct CopyWatch;
+
+thread_local! {
+    /// Size watched for on this thread; 0 while nobody asks.
+    static WATCHED_BYTES: Cell<usize> = const { Cell::new(0) };
+    static COPIES_SEEN: Cell<usize> = const { Cell::new(0) };
+}
+
+#[global_allocator]
+static COPY_WATCH: CopyWatch = CopyWatch;
+
+fn note_allocation(bytes: usize) {
+    let _ = WATCHED_BYTES.try_with(|watched| {
+        let wanted: usize = watched.get();
+        if wanted != 0 && bytes >= wanted && bytes < wanted + wanted / 8 {
+            let _ = COPIES_SEEN.try_with(|seen| seen.set(seen.get() + 1));
+        }
+    });
+}
+
+unsafe impl GlobalAlloc for CopyWatch {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        note_allocation(layout.size());
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(ptr, layout) }
+    }
+
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        note_allocation(new_size);
+        unsafe { System.realloc(ptr, layout, new_size) }
+    }
+}
+
+/// Count of allocations `work` makes on this thread that could hold a
+/// copy of `bytes` bytes: that size, or up to an eighth more.
+fn copies_of(bytes: usize, work: impl FnOnce()) -> usize {
+    COPIES_SEEN.with(|seen| seen.set(0));
+    WATCHED_BYTES.with(|watched| watched.set(bytes));
+    work();
+    WATCHED_BYTES.with(|watched| watched.set(0));
+    COPIES_SEEN.with(|seen| seen.get())
+}
+
+/// A font's bytes are kept as handed in: bytes compiled into the
+/// program stay where they are, and a file read moves in.
+///
+/// Red when an add copies: a program with its fonts compiled in then
+/// holds each font twice (3.6 MB more for 34 files).
+#[test]
+fn a_fonts_bytes_are_not_copied() {
+    static REGULAR: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/Fonts/Roboto Regular.ttf"));
+    static BOLD: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/Fonts/Roboto Bold.ttf"));
+    assert_eq!(copies_of(BOLD.len(), || drop(BOLD.to_vec())), 1, "the watch sees a copy of the file");
+
+    // The engine's first fonts, compiled in.
+    let mut made: Option<TextEngine> = None;
+    assert_eq!(copies_of(REGULAR.len(), || made = Some(TextEngine::new([("regular", REGULAR)]))), 0, "no copy of a page font at the engine's start");
+    let mut e: TextEngine = made.expect("made above");
+    assert!(e.has_face("regular"));
+
+    // A face added later, compiled in.
+    let mut heavy: Option<FontKey> = None;
+    assert_eq!(copies_of(BOLD.len(), || heavy = e.add_face("Heavy", BOLD)), 0, "no copy of a face added from compiled-in bytes");
+    assert!(heavy.is_some(), "the bytes hold a face");
+    let (regular_w, _) = e.measure("The quick brown fox", px(24.0), None, None);
+    let (heavy_w, _) = e.measure("The quick brown fox", px(24.0), None, Some("Heavy"));
+    assert!((regular_w - heavy_w).abs() > 1.0, "the face shapes from those bytes: {regular_w} vs {heavy_w}");
+
+    // A file read: its `Vec` moves in.
+    let light: Vec<u8> = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/Fonts/Roboto Light.ttf")).expect("font");
+    let light_len: usize = light.len();
+    let mut light_key: Option<FontKey> = None;
+    assert_eq!(copies_of(light_len, || light_key = e.add_face("Light", light)), 0, "no copy of a face added from a file read");
+    assert!(light_key.is_some(), "the file holds a face");
+}
 
 /// A run that fills a page of the letters' atlas goes on on a new page:
 /// it is shaped once, no letter is drawn twice, and a text shown before
@@ -143,7 +232,7 @@ fn a_right_to_left_line_starts_at_the_left_edge_and_halign_still_moves_it() {
 
 fn engine() -> TextEngine {
     let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/Fonts/Roboto Regular.ttf")).expect("font");
-    TextEngine::new(&[("assets/Fonts/Roboto Regular.ttf", bytes)])
+    TextEngine::new([("assets/Fonts/Roboto Regular.ttf", bytes)])
 }
 
 const ALPHABET: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
@@ -384,7 +473,7 @@ fn roboto_faces_carry_their_metrics() {
     for name in ["Roboto Regular", "Roboto Light", "Roboto Medium", "Roboto Bold"] {
         let path = format!("{}/../../assets/Fonts/{name}.ttf", env!("CARGO_MANIFEST_DIR"));
         let bytes = std::fs::read(&path).expect("font");
-        let e = TextEngine::new(&[(name, bytes)]);
+        let e = TextEngine::new([(name, bytes)]);
         let m = e.metrics(None);
         println!("{name}: ascent {} descent {} upem {} -> 24px {} 28px {} 36px {} 48px {}", m.ascent, m.descent, m.units_per_em, m.font_height(24.0), m.font_height(28.0), m.font_height(36.0), m.font_height(48.0));
         assert!(m.units_per_em > 0.0);

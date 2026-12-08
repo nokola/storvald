@@ -105,7 +105,7 @@ impl Drawn {
 /// `draw_gpu` makes the program's draw calls of each Surface.
 fn draw_with_depth(device: &wgpu::Device, queue: &wgpu::Queue, draws: &[Draw], page: &Page, draw_gpu: &mut dyn FnMut(&SurfacePlace, &mut wgpu::RenderPass<'_>)) -> Drawn {
     let mut ui: UiRenderer = UiRenderer::new(device, FORMAT, Some(DEPTH_FORMAT));
-    let mut text: TextEngine = TextEngine::new(&[]);
+    let mut text: TextEngine = TextEngine::without_fonts();
     ui.prepare_pages(device, queue, &[(draws, page)], EPX, TARGET, &mut text, None);
     let size = wgpu::Extent3d { width: TARGET.0, height: TARGET.1, depth_or_array_layers: 1 };
     let texture = device.create_texture(&wgpu::TextureDescriptor { label: Some("target"), size, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: FORMAT, usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC, view_formats: &[], texture_binding_view_dimension: None });
@@ -299,7 +299,7 @@ fn a_depth_surface_in_a_pass_with_no_depth_buffer_stops_a_debug_build() {
 /// depth format hands out for `draws`, in a pass with no depth buffer.
 fn places_without_depth(device: &wgpu::Device, queue: &wgpu::Queue, draws: &[Draw], page: &Page) -> Vec<(Option<wgpu::TextureFormat>, bool)> {
     let mut ui: UiRenderer = UiRenderer::new(device, FORMAT, None);
-    let mut text: TextEngine = TextEngine::new(&[]);
+    let mut text: TextEngine = TextEngine::without_fonts();
     ui.prepare_pages(device, queue, &[(draws, page)], EPX, TARGET, &mut text, None);
     let texture = device.create_texture(&wgpu::TextureDescriptor { label: Some("target"), size: wgpu::Extent3d { width: TARGET.0, height: TARGET.1, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: FORMAT, usage: wgpu::TextureUsages::RENDER_ATTACHMENT, view_formats: &[], texture_binding_view_dimension: None });
     let view = texture.create_view(&Default::default());

@@ -1657,7 +1657,7 @@ mod tests {
         let [sheet_a, sheet_b, sprite_1, sprite_2]: [ImageKey; 4] = [0, 1, 2, 3].map(ImageKey::from_index);
         let mut table: ImageTable = ImageTable::from_keys(keys);
         table.set_release_unused(&[sheet_a, sheet_b]);
-        let assets: UiAssets = UiAssets::new(TextEngine::new(&[]), table);
+        let assets: UiAssets = UiAssets::new(TextEngine::without_fonts(), table);
         let compiled = gogo_ui::compile(TWO_IMAGES, &|_| None);
         assert!(!gogo_ui::has_errors(&compiled.diags), "{:?}", compiled.diags);
         let mut page: PageUi = PageUi::new(compiled.page);

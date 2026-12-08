@@ -154,7 +154,7 @@ struct App {
 impl App {
     fn new() -> App {
         let font: Vec<u8> = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/Fonts/Roboto Regular.ttf")).expect("the font file");
-        App { ui: Ui::new(), text: RefCell::new(TextEngine::new(&[(FONT_KEY, font)])), gfx: None, cursor: (0.0, 0.0), is_mouse_down: false, started: Instant::now(), last_frame: Instant::now() }
+        App { ui: Ui::new(), text: RefCell::new(TextEngine::new([(FONT_KEY, font)])), gfx: None, cursor: (0.0, 0.0), is_mouse_down: false, started: Instant::now(), last_frame: Instant::now() }
     }
 
     /// Device pixels per epx: the screen's own scale, so a size written
@@ -341,7 +341,7 @@ mod tests {
     #[test]
     fn a_click_on_the_button_counts_a_tap() {
         let font: Vec<u8> = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/Fonts/Roboto Regular.ttf")).expect("the font file");
-        let text: RefCell<TextEngine> = RefCell::new(TextEngine::new(&[(FONT_KEY, font)]));
+        let text: RefCell<TextEngine> = RefCell::new(TextEngine::new([(FONT_KEY, font)]));
         let mut ui: Ui = Ui::new();
         let measure = EpxMeasure { engine: &text, epx: 1.0, font: None, images: &[] };
         ui.kept.frame_retained(&mut ui.runtime, &ui.page, Rect::new(0.0, 0.0, 420.0, 640.0), &measure, &mut ui.draws, None);

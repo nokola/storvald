@@ -182,7 +182,7 @@ pub mod home {
                     host.with_page::<ToastPage>(|toast, host| toast.say(host, "Notes, a TurboDot example"));
                 }
                 Handler::PickFont => {
-                    if let Some(key) = host.fonts.add_face("picked://daniel", DANIEL_TTF.to_vec()) {
+                    if let Some(key) = host.fonts.add_face("picked://daniel", DANIEL_TTF) {
                         host.ui.set_font(NAMES.caption, &key);
                     }
                 }

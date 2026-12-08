@@ -1,6 +1,7 @@
 //! What a client writes: a page, and what a page gets with every call.
 
 use std::any::{Any, TypeId};
+use std::borrow::Cow;
 use std::cell::RefCell;
 
 use gogo_text::TextEngine;
@@ -390,8 +391,12 @@ impl Fonts<'_> {
     /// needed, not every font at start: 28 font files took about a
     /// second on a phone.
     ///
+    /// Bytes are a `Vec<u8>` (a file read; it moves in) or a
+    /// `&'static [u8]` (`include_bytes!`; it stays where it is). Neither
+    /// is copied.
+    ///
     /// Returns the face's key, or `None` when `bytes` hold no face.
-    pub fn add_face(&mut self, key: &str, bytes: Vec<u8>) -> Option<FontKey> {
+    pub fn add_face(&mut self, key: &str, bytes: impl Into<Cow<'static, [u8]>>) -> Option<FontKey> {
         self.text.borrow_mut().add_face(key, bytes)
     }
 

@@ -71,7 +71,7 @@ impl Shown {
         let compiled = compile(text, &|_| None);
         assert!(!has_errors(&compiled.diags), "{:?}", compiled.diags);
         let font: Vec<u8> = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/Fonts/Roboto Regular.ttf")).expect("the font");
-        let assets: UiAssets = UiAssets::new(TextEngine::new(&[("Roboto Regular", font)]), ImageTable::from_keys(Images::from_names(std::iter::empty::<&str>())));
+        let assets: UiAssets = UiAssets::new(TextEngine::new([("Roboto Regular", font)]), ImageTable::from_keys(Images::from_names(std::iter::empty::<&str>())));
         let platform: PagePlatform = PagePlatform::new([0.0; 4], Orientation::from_view(SIZE.0 as f32, SIZE.1 as f32), ScreenClass::from_view(SIZE.0 as f32, SIZE.1 as f32), None);
         let mut stack: PageStack = PageStack::new();
         let id: PageId = stack.add(PageUi::new(compiled.page));

@@ -3327,7 +3327,7 @@ a node shows its text in the font once the key is written on it:
 
 ```rust
 Handler::PickFont => {
-    if let Some(key) = host.fonts.add_face("picked://daniel", DANIEL_TTF.to_vec()) {
+    if let Some(key) = host.fonts.add_face("picked://daniel", DANIEL_TTF) {
         host.ui.set_font(NAMES.caption, &key);
     }
 }
@@ -3339,7 +3339,10 @@ The text shows in the new font in the frame of the tap.
   then; 28 files at start took about a second on a phone. A key that
   already names a face keeps it. `host.fonts.face_key(key)` asks first
   and answers the `FontKey` when the face is there, so a second pick of
-  the same font copies no bytes.
+  the same font reads no file.
+- **The bytes are not copied.** `add_face` takes bytes compiled into
+  the program (`include_bytes!`, as above) or a `Vec<u8>` (a file read
+  at run time), and keeps them as they are.
 - **The fonts are the program's.** A face one page adds, every page can
   name, and it stays until the program ends.
 - **The device's own fonts** come in two steps:

@@ -109,7 +109,7 @@ fn a_page_drawn_to_a_texture_shows_its_plate_and_its_text() {
     let page: Page = compiled.page;
 
     let font: Vec<u8> = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/Fonts/Roboto Regular.ttf")).expect("the font");
-    let text: RefCell<TextEngine> = RefCell::new(TextEngine::new(&[(FONT_KEY, font)]));
+    let text: RefCell<TextEngine> = RefCell::new(TextEngine::new([(FONT_KEY, font)]));
     let runtime: Runtime = Runtime::new(&page);
     let screen: Rect = Rect::new(0.0, 0.0, TILE.0 as f32, TILE.1 as f32);
     let measure = EpxMeasure { engine: &text, epx: 1.0, font: None, images: &[] };
@@ -191,7 +191,7 @@ fn a_picture_uploaded_again_keeps_its_one_texture_slot() {
     let page: Page = compiled.page;
 
     let font: Vec<u8> = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/Fonts/Roboto Regular.ttf")).expect("the font");
-    let text: RefCell<TextEngine> = RefCell::new(TextEngine::new(&[(FONT_KEY, font)]));
+    let text: RefCell<TextEngine> = RefCell::new(TextEngine::new([(FONT_KEY, font)]));
     let runtime: Runtime = Runtime::new(&page);
     let screen: Rect = Rect::new(0.0, 0.0, TILE.0 as f32, TILE.1 as f32);
     let measure = EpxMeasure { engine: &text, epx: 1.0, font: None, images: &[] };
@@ -285,7 +285,7 @@ fn a_wedge_is_drawn_where_it_takes_touches() {
     let page: Page = compiled.page;
 
     let font: Vec<u8> = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/Fonts/Roboto Regular.ttf")).expect("the font");
-    let text: RefCell<TextEngine> = RefCell::new(TextEngine::new(&[(FONT_KEY, font)]));
+    let text: RefCell<TextEngine> = RefCell::new(TextEngine::new([(FONT_KEY, font)]));
     let runtime: Runtime = Runtime::new(&page);
     let screen: Rect = Rect::new(0.0, 0.0, TILE.0 as f32, TILE.1 as f32);
     let measure = EpxMeasure { engine: &text, epx: 1.0, font: None, images: &[] };
@@ -322,7 +322,7 @@ View card {
 /// A text engine with the one font these tests draw with.
 fn engine() -> RefCell<TextEngine> {
     let font: Vec<u8> = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/Fonts/Roboto Regular.ttf")).expect("the font");
-    RefCell::new(TextEngine::new(&[(FONT_KEY, font)]))
+    RefCell::new(TextEngine::new([(FONT_KEY, font)]))
 }
 
 /// `source` laid out on a tile and drawn by `ui` with the letters of

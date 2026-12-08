@@ -11,7 +11,7 @@ use turbodot::script_fonts::{script_font_files, ScriptFont, ScriptFonts};
 
 fn roboto() -> TextEngine {
     let bytes: Vec<u8> = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/Fonts/Roboto Regular.ttf")).expect("font");
-    TextEngine::new(&[("assets/Fonts/Roboto Regular.ttf", bytes)])
+    TextEngine::new([("assets/Fonts/Roboto Regular.ttf", bytes)])
 }
 
 /// The gate: a Latin, Cyrillic or Greek id maps to nothing, so

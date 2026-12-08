@@ -167,9 +167,15 @@ impl ParleyParts {
     /// once the device's fonts are read, and a layout that asks for the
     /// page font could get the phone's.
     ///
+    /// Bytes are kept as handed in, never copied: a `Vec` moves in, and
+    /// bytes compiled into the program stay where they are.
+    ///
     /// Returns `None` when the bytes hold no font.
-    fn register(&mut self, bytes: Vec<u8>) -> Option<Face> {
-        let blob: Blob<u8> = Blob::from(bytes);
+    fn register(&mut self, bytes: Cow<'static, [u8]>) -> Option<Face> {
+        let blob: Blob<u8> = match bytes {
+            Cow::Borrowed(compiled_in) => Blob::new(Arc::new(compiled_in)),
+            Cow::Owned(read) => Blob::from(read),
+        };
         let family: String = format!("gogo face {}", self.registered);
         self.registered += 1;
         let registered: Vec<(FamilyId, Vec<FontInfo>)> = self.fonts.collection.register_fonts(blob.clone(), Some(FontInfoOverride { family_name: Some(&family), ..Default::default() }));
@@ -543,14 +549,18 @@ fn for_each_glyph<'a>(line: &Line<'a, ()>, mut each: impl FnMut(PlacedGlyph<'_, 
 }
 
 impl TextEngine {
-    /// `fonts`: (key as the .gogo names it, file bytes). The first is the
-    /// default face.
-    pub fn new(fonts: &[(&str, Vec<u8>)]) -> TextEngine {
+    /// An engine with a program's page fonts. `fonts`: (key as the .gogo
+    /// names it, a TTF/OTF file's bytes). The first is the default face.
+    ///
+    /// Bytes are a `Vec<u8>` (a file read; it moves in) or a
+    /// `&'static [u8]` (`include_bytes!`; it stays where it is). Neither
+    /// is copied.
+    pub fn new<'k, B: Into<Cow<'static, [u8]>>>(fonts: impl IntoIterator<Item = (&'k str, B)>) -> TextEngine {
         let mut parley: ParleyParts = ParleyParts::new();
         let mut faces: HashMap<String, Face> = HashMap::new();
         let mut default_face: Option<Face> = None;
         for (key, bytes) in fonts {
-            let Some(face) = parley.register(bytes.clone()) else { continue };
+            let Some(face) = parley.register(bytes.into()) else { continue };
             if default_face.is_none() {
                 parley.default_family = Some(face.family.clone());
                 default_face = Some(face.clone());
@@ -580,20 +590,34 @@ impl TextEngine {
         }
     }
 
+    /// An engine with no font: text draws once a face is added
+    /// (`add_face`), and there is no default face for a key no face is
+    /// under.
+    ///
+    /// Needed for a test or a host that draws no text, or adds every
+    /// font later.
+    pub fn without_fonts() -> TextEngine {
+        TextEngine::new(std::iter::empty::<(&str, Vec<u8>)>())
+    }
+
     /// Adds a face that `font=` or a draw can name by `key`; `bytes` is a
     /// TTF/OTF file. An existing key keeps its face.
     ///
     /// Needed for fonts that are not page fonts: the ones a user picks
     /// from a list, or a file fetched after start.
     ///
+    /// Bytes are a `Vec<u8>` (a file read; it moves in) or a
+    /// `&'static [u8]` (`include_bytes!`; it stays where it is). Neither
+    /// is copied.
+    ///
     /// WARNING: parses the file now. Call it when the key is first
     /// needed, not at start.
     ///
     /// Returns the key to write on a node (`gogo_ui::Runtime::set_font`),
     /// or `None` when the bytes hold no face.
-    pub fn add_face(&mut self, key: &str, bytes: Vec<u8>) -> Option<FontKey> {
+    pub fn add_face(&mut self, key: &str, bytes: impl Into<Cow<'static, [u8]>>) -> Option<FontKey> {
         if !self.faces.contains_key(key) {
-            let face = self.parley.register(bytes)?;
+            let face = self.parley.register(bytes.into())?;
             self.faces.insert(key.to_string(), face);
         }
         Some(FontKey::of_face_in_engine(key))
@@ -969,7 +993,7 @@ mod tests {
     #[ignore = "needs Windows' fonts: run with --include-ignored on Windows"]
     fn a_letter_no_page_font_has_is_drawn_by_a_family_of_the_scanned_folders() {
         let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/Fonts/Roboto Regular.ttf")).expect("font");
-        let mut e: TextEngine = TextEngine::new(&[("regular", bytes)]);
+        let mut e: TextEngine = TextEngine::new([("regular", bytes)]);
         let face: Option<Face> = e.default_face.clone();
         let arabic: &str = "\u{639}\u{631}\u{628}\u{64a}";
 
@@ -989,7 +1013,7 @@ mod tests {
 
         // The families come in one order, whatever order `fontique` lists
         // them in.
-        let mut again: TextEngine = TextEngine::new(&[]);
+        let mut again: TextEngine = TextEngine::without_fonts();
         again.parley.scan_folders(&["C:/Windows/Fonts"]);
         assert_eq!(again.parley.device_families, first_scan);
     }
@@ -1002,7 +1026,7 @@ mod tests {
     fn a_letter_the_texts_face_lacks_is_drawn_by_the_default_face() {
         let roboto = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/Fonts/Roboto Regular.ttf")).expect("font");
         let icons = std::fs::read("C:/Windows/Fonts/segmdl2.ttf").expect("Segoe MDL2 Assets");
-        let mut e: TextEngine = TextEngine::new(&[("regular", roboto)]);
+        let mut e: TextEngine = TextEngine::new([("regular", roboto)]);
         assert!(e.add_face("icons", icons).is_some());
         e.parley.scan_folders(&["C:/Windows/Fonts"]);
         let default: Face = e.default_face.clone().expect("the default face");
