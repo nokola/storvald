@@ -27,10 +27,11 @@
 //!   (1996-2001): theme stylebox ownership, `hover_pressed` slot.
 use gogo_ui::draw::{Draw, draw, hit};
 use gogo_ui::KeptFrame;
-use gogo_ui::layout::{DEFAULT_FONT_SIZE, FixedAdvance, Rect};
+use gogo_ui::layout::{DEFAULT_FONT_SIZE, FixedAdvance, RectEpx};
 use gogo_ui::page::{Align, Kind, Len, Color_Straight_Srgb_4xU8_RGBA};
 use gogo_ui::runtime::{HELD, Runtime, resolve};
 use gogo_ui::{Compiled, NodeId, Page, compile};
+use gogo_ui::{EdgesEpx, Epx, PointEpx};
 
 fn ok(src: &str) -> Compiled {
     let c = compile(src, &|_| None);
@@ -63,7 +64,7 @@ fn build(src: &str, w: f32, h: f32) -> Built {
     let c = ok(src);
     let page = c.page;
     let rt = Runtime::new(&page);
-    let f = KeptFrame::fresh(&page, resolve(&page, &rt), Rect::new(0.0, 0.0, w, h), &FixedAdvance);
+    let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, w, h), &FixedAdvance);
     Built { page, rt, kept: f, w, h }
 }
 
@@ -71,7 +72,7 @@ impl Built {
     fn id(&self, name: &str) -> NodeId {
         self.page.find(name).unwrap_or_else(|| panic!("no node {name:?}"))
     }
-    fn rect(&self, name: &str) -> Rect {
+    fn rect(&self, name: &str) -> RectEpx {
         self.kept.rects()[(self.id(name)).index()]
     }
     fn placement(&self, name: &str) -> gogo_ui::page::Placement {
@@ -79,20 +80,20 @@ impl Built {
     }
     /// Lays the page out again after a runtime change (a state, a pose).
     fn relayout(&mut self) {
-        self.kept = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), Rect::new(0.0, 0.0, self.w, self.h), &FixedAdvance);
+        self.kept = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), RectEpx::new(0.0, 0.0, self.w, self.h), &FixedAdvance);
     }
     fn draws(&self) -> Vec<Draw> {
         draw(&self.page, self.kept.frame())
     }
     /// The rect a node's text is drawn into (`None` = no text drawn).
-    fn text_rect(&self, word: &str) -> Option<Rect> {
+    fn text_rect(&self, word: &str) -> Option<RectEpx> {
         self.draws().iter().find_map(|d| match d {
             Draw::Text { rect, text, .. } if self.page.str(*text) == word => Some(*rect),
             _ => None,
         })
     }
     /// The plate a node draws: the first Quad exactly over its rect.
-    fn plate(&self, name: &str) -> Option<(Color_Straight_Srgb_4xU8_RGBA, f32)> {
+    fn plate(&self, name: &str) -> Option<(Color_Straight_Srgb_4xU8_RGBA, Epx)> {
         let own = self.rect(name);
         self.draws().iter().find_map(|d| match d {
             Draw::Quad { rect, color, corner, .. } if *rect == own => Some((*color, *corner)),
@@ -101,8 +102,8 @@ impl Built {
     }
 }
 
-fn close(a: f32, b: f32) -> bool {
-    (a - b).abs() < 0.01
+fn close(a: Epx, b: Epx) -> bool {
+    (a - b).abs() < Epx(0.01)
 }
 
 // ------------------------------------------------------------ _placement_tests
@@ -126,7 +127,7 @@ fn column_children_encode_alignment_and_the_triad() {
     assert_eq!(b.placement("m").valign, Align::Center);
     assert_eq!(b.placement("b").valign, Align::End);
     assert_eq!(b.placement("hg").width, Len::Hug(0.0));
-    assert_eq!(b.placement("fx").width, Len::Exact(120.0));
+    assert_eq!(b.placement("fx").width, Len::Exact(Epx(120.0)));
     assert_eq!(b.placement("fl").width, Len::Fill(1.0));
     assert_eq!(b.placement("f2").width, Len::Fill(2.5));
     let h2 = b.placement("h2");
@@ -138,11 +139,11 @@ fn column_children_encode_alignment_and_the_triad() {
         300.0,
         600.0,
     );
-    assert_eq!((b.rect("l").x, b.rect("l").w), (0.0, 40.0), "{:?}", b.rect("l"));
-    assert_eq!((b.rect("c").x, b.rect("c").w), (130.0, 40.0), "{:?}", b.rect("c"));
-    assert_eq!((b.rect("r").x, b.rect("r").w), (260.0, 40.0), "{:?}", b.rect("r"));
-    assert_eq!((b.rect("fx").x, b.rect("fx").w), (0.0, 120.0), "{:?}", b.rect("fx"));
-    assert_eq!((b.rect("fl").x, b.rect("fl").w), (0.0, 300.0), "{:?}", b.rect("fl"));
+    assert_eq!((b.rect("l").x, b.rect("l").w), (Epx(0.0), Epx(40.0)), "{:?}", b.rect("l"));
+    assert_eq!((b.rect("c").x, b.rect("c").w), (Epx(130.0), Epx(40.0)), "{:?}", b.rect("c"));
+    assert_eq!((b.rect("r").x, b.rect("r").w), (Epx(260.0), Epx(40.0)), "{:?}", b.rect("r"));
+    assert_eq!((b.rect("fx").x, b.rect("fx").w), (Epx(0.0), Epx(120.0)), "{:?}", b.rect("fx"));
+    assert_eq!((b.rect("fl").x, b.rect("fl").w), (Epx(0.0), Epx(300.0)), "{:?}", b.rect("fl"));
 }
 
 /// `_placement_tests` 1467-1469 (`place.hug-weight`): `width=hug(2)` in a
@@ -153,8 +154,8 @@ fn column_children_encode_alignment_and_the_triad() {
 #[test]
 fn hug_weight_shares_the_leftover_and_centers_its_box() {
     let b = build("View v {\n Row row height=20 {\n  Rectangle a width=fill\n  Panel b width=hug(2), halign=center { Rectangle inner 40x10 }\n }\n}\n", 300.0, 100.0);
-    assert_eq!(b.rect("a").w, 100.0, "{:?}", b.rect("a"));
-    assert_eq!((b.rect("b").x, b.rect("b").w), (180.0, 40.0), "{:?}", b.rect("b"));
+    assert_eq!(b.rect("a").w, Epx(100.0), "{:?}", b.rect("a"));
+    assert_eq!((b.rect("b").x, b.rect("b").w), (Epx(180.0), Epx(40.0)), "{:?}", b.rect("b"));
 }
 
 /// `_flow_tests` (resolver 5770, the expand flag): `width=fill` in a
@@ -166,8 +167,8 @@ fn flow_fill_stretches_across_its_line() {
     let a = b.rect("a");
     let fillc = b.rect("bb");
     let c = b.rect("c");
-    assert_eq!((a.x, a.w), (0.0, 60.0), "{a:?}");
-    assert_eq!((fillc.x, fillc.w), (60.0, 140.0), "the fill child takes the line's leftover: {fillc:?}");
+    assert_eq!((a.x, a.w), (Epx(0.0), Epx(60.0)), "{a:?}");
+    assert_eq!((fillc.x, fillc.w), (Epx(60.0), Epx(140.0)), "the fill child takes the line's leftover: {fillc:?}");
     assert!(c.y > a.y, "the 150-wide box wrapped to the next line: {c:?}");
 }
 
@@ -181,10 +182,10 @@ fn flow_fill_stretches_across_its_line() {
 fn a_hugging_flow_is_as_wide_as_its_widest_packed_row() {
     let b = build("View v {\n Column c width=fill, valign=top {\n  Flow f halign=center {\n   Rectangle a 100x10\n   Rectangle bb 100x10\n   Rectangle cc 100x10\n   Rectangle d 100x10\n   Rectangle e 100x10\n  }\n }\n}\n", 350.0, 100.0);
     let f = b.rect("f");
-    assert!(close(f.w, 300.0) && close(f.x, 25.0), "the block: 3 cells wide, centred: {f:?}");
+    assert!(close(f.w, Epx(300.0)) && close(f.x, Epx(25.0)), "the block: 3 cells wide, centred: {f:?}");
     assert!(close(b.rect("cc").y, b.rect("a").y) && b.rect("d").y > b.rect("a").y, "rows of 3 then 2");
-    assert!(close(b.rect("d").x, 25.0), "the last row starts at the block's left: {:?}", b.rect("d"));
-    assert!(close(f.h, 20.0), "two rows tall: {f:?}");
+    assert!(close(b.rect("d").x, Epx(25.0)), "the last row starts at the block's left: {:?}", b.rect("d"));
+    assert!(close(f.h, Epx(20.0)), "two rows tall: {f:?}");
 }
 
 /// The container-child margin fence (GP34, resolver
@@ -213,14 +214,14 @@ fn free_parent_words_place_and_size() {
         400.0,
     );
     let cc = b.rect("cc");
-    assert!(close(cc.x + cc.w / 2.0, 200.0) && close(cc.y + cc.h / 2.0, 200.0), "{cc:?}");
-    assert!(cc.w < 400.0 && cc.h < 400.0, "center/center hugs: {cc:?}");
-    assert_eq!(b.rect("tw"), Rect::new(0.0, 0.0, 400.0, 400.0), "D71: the unkeyed axis takes the parent's extent");
+    assert!(close(cc.x + cc.w / 2.0, Epx(200.0)) && close(cc.y + cc.h / 2.0, Epx(200.0)), "{cc:?}");
+    assert!(cc.w < Epx(400.0) && cc.h < Epx(400.0), "center/center hugs: {cc:?}");
+    assert_eq!(b.rect("tw"), RectEpx::new(0.0, 0.0, 400.0, 400.0), "D71: the unkeyed axis takes the parent's extent");
     let br = b.rect("br");
-    assert!(close(br.right(), 388.0) && close(br.bottom(), 392.0), "{br:?}");
-    assert_eq!(b.rect("fr"), Rect::new(16.0, 16.0, 368.0, 368.0));
+    assert!(close(br.right(), Epx(388.0)) && close(br.bottom(), Epx(392.0)), "{br:?}");
+    assert_eq!(b.rect("fr"), RectEpx::new(16.0, 16.0, 368.0, 368.0));
     let fx = b.rect("fx");
-    assert_eq!((fx.x, fx.w, fx.y, fx.h), (0.0, 120.0, 0.0, 400.0), "{fx:?}");
+    assert_eq!((fx.x, fx.w, fx.y, fx.h), (Epx(0.0), Epx(120.0), Epx(0.0), Epx(400.0)), "{fx:?}");
 }
 
 /// `_placement_tests` 1514-1531 (`place.dfl-ok` … `place.dfl-stylebox-
@@ -230,9 +231,9 @@ fn free_parent_words_place_and_size() {
 #[test]
 fn free_fill_default_and_the_hug_opt_out() {
     let b = build("View host {\n Rectangle bare color=#FFFFFFFF\n Rectangle optout color=#FFFFFFFF, width=hug, height=hug\n Panel pad padding=6 { Label t text=\"x\", font_size=12 }\n}\n", 400.0, 400.0);
-    assert_eq!(b.rect("bare"), Rect::new(0.0, 0.0, 400.0, 400.0));
-    assert_eq!(b.rect("optout"), Rect::new(0.0, 0.0, 0.0, 0.0));
-    assert_eq!(b.rect("pad"), Rect::new(0.0, 0.0, 400.0, 400.0));
+    assert_eq!(b.rect("bare"), RectEpx::new(0.0, 0.0, 400.0, 400.0));
+    assert_eq!(b.rect("optout"), RectEpx::new(0.0, 0.0, 0.0, 0.0));
+    assert_eq!(b.rect("pad"), RectEpx::new(0.0, 0.0, 400.0, 400.0));
 }
 
 /// `_placement_tests` 1535-1547 (`place.dfl-button-ok`, `place.dfl-
@@ -242,7 +243,7 @@ fn free_fill_default_and_the_hug_opt_out() {
 #[test]
 fn button_content_fills_the_button() {
     let b = build("View v {\n Button padRow2 60x90 {\n  Panel content2 padding_top=8 {\n   Column col { Label lbl text=\"two words\", font_size=12, wrap=true }\n  }\n }\n}\n", 400.0, 400.0);
-    assert_eq!(b.rect("content2"), Rect::new(0.0, 0.0, 60.0, 90.0));
+    assert_eq!(b.rect("content2"), RectEpx::new(0.0, 0.0, 60.0, 90.0));
 }
 
 /// `_placement_tests` 1550-1555 (`place.dfl-root-ok`, `place.dfl-root-
@@ -253,7 +254,7 @@ fn button_content_fills_the_button() {
 #[test]
 fn bare_root_takes_the_viewport() {
     let b = build("Panel bareRoot", 400.0, 300.0);
-    assert_eq!(b.rect("bareRoot"), Rect::new(0.0, 0.0, 400.0, 300.0));
+    assert_eq!(b.rect("bareRoot"), RectEpx::new(0.0, 0.0, 400.0, 300.0));
 }
 
 /// `_placement_tests` 1559-1567 (`place.dfl-container-ok`, `place.dfl-
@@ -263,7 +264,7 @@ fn bare_root_takes_the_viewport() {
 #[test]
 fn container_children_keep_the_slot_defaults() {
     let b = build("View v { Column c { Rectangle rr color=#FFFFFFFF } }", 400.0, 400.0);
-    assert_eq!(b.rect("rr"), Rect::new(0.0, 0.0, 400.0, 0.0));
+    assert_eq!(b.rect("rr"), RectEpx::new(0.0, 0.0, 400.0, 0.0));
 }
 
 /// `_placement_tests` 1571-1581 (`place.dfl-slot-ok`): a widget with a
@@ -282,7 +283,7 @@ fn bare_slot_content_builds() {
 #[test]
 fn bare_slot_content_gets_no_fill_default() {
     let b = build("widget Holder {\n Layers body {\n  slot\n }\n}\nView v {\n Holder h {\n  Rectangle sc color=#FFFFFFFF\n }\n}\n", 400.0, 400.0);
-    assert_eq!(b.rect("sc").w, 0.0, "{:?}", b.rect("sc"));
+    assert_eq!(b.rect("sc").w, Epx(0.0), "{:?}", b.rect("sc"));
 }
 
 /// `_placement_tests` 1591-1606 (`place.dfl-variant-ok`, `place.dfl-
@@ -293,10 +294,10 @@ fn bare_slot_content_gets_no_fill_default() {
 #[test]
 fn default_fill_survives_an_arrangement_pose() {
     let mut b = build("arrangement lifted\nwhen lifted { bar.margin_bottom = 0 }\nView screen2 {\n Layers bar valign=bottom, height=80, margin_bottom=-30\n}\n", 400.0, 400.0);
-    assert_eq!(b.rect("bar"), Rect::new(0.0, 350.0, 400.0, 80.0));
+    assert_eq!(b.rect("bar"), RectEpx::new(0.0, 350.0, 400.0, 80.0));
     b.rt.go_id(gogo_ui::ArrangementId::new(0));
     b.relayout();
-    assert_eq!(b.rect("bar"), Rect::new(0.0, 320.0, 400.0, 80.0), "the pose moved the pin, the width stayed full");
+    assert_eq!(b.rect("bar"), RectEpx::new(0.0, 320.0, 400.0, 80.0), "the pose moved the pin, the width stayed full");
 }
 
 /// `_placement_tests` 1612-1624 (`place.dfl-widget-root-ok`, `place.dfl-
@@ -307,8 +308,8 @@ fn default_fill_survives_an_arrangement_pose() {
 fn widget_instance_alignment_merges_over_the_body() {
     let b = build("widget Chip {\n Panel padding=4 { Label t2 text=\"chip\", font_size=12 }\n}\nView host2 {\n Chip c1 halign=center, valign=center\n}\n", 400.0, 400.0);
     let c1 = b.rect("c1");
-    assert!(close(c1.x + c1.w / 2.0, 200.0) && close(c1.y + c1.h / 2.0, 200.0), "{c1:?}");
-    assert!(c1.w < 400.0 && c1.h < 400.0, "centered means hugging: {c1:?}");
+    assert!(close(c1.x + c1.w / 2.0, Epx(200.0)) && close(c1.y + c1.h / 2.0, Epx(200.0)), "{c1:?}");
+    assert!(c1.w < Epx(400.0) && c1.h < Epx(400.0), "centered means hugging: {c1:?}");
 }
 
 /// `_placement_tests` 1628-1639 (`place.style-ok`): the Godot fixture's
@@ -335,9 +336,9 @@ fn styles_carry_placement_and_the_node_overrides() {
     assert_eq!(b.placement("a").width, Len::Fill(1.0));
     assert_eq!(b.placement("b").width, Len::Hug(0.0));
     assert_eq!(b.placement("c").width, Len::Fill(3.0));
-    assert_eq!(b.rect("a").w, 400.0, "{:?}", b.rect("a"));
-    assert!(b.rect("b").w < 400.0, "hug: {:?}", b.rect("b"));
-    assert_eq!(b.rect("c").w, 400.0, "{:?}", b.rect("c"));
+    assert_eq!(b.rect("a").w, Epx(400.0), "{:?}", b.rect("a"));
+    assert!(b.rect("b").w < Epx(400.0), "hug: {:?}", b.rect("b"));
+    assert_eq!(b.rect("c").w, Epx(400.0), "{:?}", b.rect("c"));
 }
 
 /// `_placement_tests` 1648-1675 (`place.theme-fontsize-ok` … `place.
@@ -349,11 +350,11 @@ fn styles_carry_placement_and_the_node_overrides() {
 #[test]
 fn theme_font_size_inherits_and_local_wins() {
     let b = build("theme {\n font_size = 22\n}\nView v {\n Column root {\n  Label a text=\"inherits\"\n  Label b text=\"own\", font_size=15\n }\n}\n", 400.0, 400.0);
-    assert_eq!(b.rect("a").h, 22.0 * 1.25, "{:?}", b.rect("a"));
-    assert_eq!(b.rect("b").h, 15.0 * 1.25, "{:?}", b.rect("b"));
-    assert_eq!(DEFAULT_FONT_SIZE, 15.0);
+    assert_eq!(b.rect("a").h, Epx(22.0 * 1.25), "{:?}", b.rect("a"));
+    assert_eq!(b.rect("b").h, Epx(15.0 * 1.25), "{:?}", b.rect("b"));
+    assert_eq!(DEFAULT_FONT_SIZE, Epx(15.0));
     let b = build("View v { Column root { Label a text=\"defaulted\" } }", 400.0, 400.0);
-    assert_eq!(b.rect("a").h, 15.0 * 1.25, "{:?}", b.rect("a"));
+    assert_eq!(b.rect("a").h, Epx(15.0 * 1.25), "{:?}", b.rect("a"));
 }
 
 /// `_placement_tests` 1678-1683 (`place.aliases-ok`, `place.aliases`):
@@ -378,8 +379,8 @@ fn layers_minimum_and_input_claim() {
         400.0,
         400.0,
     );
-    assert_eq!(b.rect("row"), Rect::new(0.0, 0.0, 100.0, 40.0));
-    let under = |x: f32, y: f32| hit(&b.page, b.kept.frame(), x, y, false);
+    assert_eq!(b.rect("row"), RectEpx::new(0.0, 0.0, 100.0, 40.0));
+    let under = |x: f32, y: f32| hit(&b.page, b.kept.frame(), PointEpx::new(x, y), false);
     assert_eq!(under(50.0, 20.0), Some(b.id("big")), "the Layers never stands between a finger and its child");
     assert_eq!(under(50.0, 60.0), Some(b.id("blocker")), "interactive=true claims");
     assert_eq!(under(50.0, 110.0), None, "a plain Layers is transparent: {:?}", b.rect("plain"));
@@ -427,12 +428,12 @@ fn placement_guard_errors_refuse() {
 fn enum_words_fold_ascii_case() {
     let b = build("View v { Panel p width=FILL, height=40, valign=Top
  Button ok text=\"OK\", halign=Center, valign=Top, width=80 }", 200.0, 400.0);
-    assert!(close(b.rect("p").w, 200.0), "{:?}", b.rect("p"));
-    assert!(close(b.rect("ok").x, 60.0), "{:?}", b.rect("ok"));
+    assert!(close(b.rect("p").w, Epx(200.0)), "{:?}", b.rect("p"));
+    assert!(close(b.rect("ok").x, Epx(60.0)), "{:?}", b.rect("ok"));
     let g = build("View v { Column c spacing=0 { Rectangle a 40x10, color=red
  Rectangle spacer 40x10, color=red, visibility=SPACE_ONLY
  Rectangle b2 40x10, color=red } }", 200.0, 400.0);
-    assert!(close(g.rect("b2").y, g.rect("a").y + 20.0), "space held: {:?}", g.rect("b2"));
+    assert!(close(g.rect("b2").y, g.rect("a").y + Epx(20.0)), "space held: {:?}", g.rect("b2"));
     let hidden = g.rect("spacer");
     assert!(!g.draws().iter().any(|d| matches!(d, Draw::Quad { rect, .. } if *rect == hidden)), "the seat-holder doesn't paint");
     assert!(codes("View v { Button b halign=Stretch }").contains(&"G0057".to_string()));
@@ -502,9 +503,9 @@ fn root_is_free_placement_and_hugs_its_children() {
     let b = build("View root visibility=gone, halign=left, valign=top {\n Panel card margin_left=40 {\n  Label text=\"x\", min_width=120\n }\n}\n", 400.0, 400.0);
     let root = b.rect("root");
     let card = b.rect("card");
-    assert_eq!(card.x, 40.0, "{card:?}");
+    assert_eq!(card.x, Epx(40.0), "{card:?}");
     assert!(close(card.right(), root.right()), "spans to the root's far edge: {card:?} in {root:?}");
-    assert!(root.w >= 120.0 + 40.0, "{root:?}");
+    assert!(root.w >= Epx(120.0 + 40.0), "{root:?}");
 }
 
 /// `_placement_tests` 1769-1779 (`place.root-plate-ok`, `place.root-
@@ -514,7 +515,7 @@ fn root_is_free_placement_and_hugs_its_children() {
 #[test]
 fn root_draws_its_own_plate() {
     let b = build("View v background=#112233FF, corner_radius=3", 200.0, 100.0);
-    assert_eq!(b.plate("v"), Some((Color_Straight_Srgb_4xU8_RGBA([0x11, 0x22, 0x33, 0xFF]), 3.0)), "{:#?}", b.draws());
+    assert_eq!(b.plate("v"), Some((Color_Straight_Srgb_4xU8_RGBA([0x11, 0x22, 0x33, 0xFF]), Epx(3.0))), "{:#?}", b.draws());
 }
 
 /// `_placement_tests` 1780-1781 (`place.err-placement-in-when`): a
@@ -537,11 +538,11 @@ fn placement_in_a_widget_scope_when_is_refused() {
 #[test]
 fn layers_padding_insets_pinned_fill_and_centered_children() {
     let b = build("View v {\n Layers l padding_left=10, padding_right=6 {\n  Rectangle r 20x20, halign=left, color=#FFFFFFFF\n }\n}\n", 400.0, 400.0);
-    assert_eq!((b.rect("r").x, b.rect("r").w), (10.0, 20.0), "{:?}", b.rect("r"));
+    assert_eq!((b.rect("r").x, b.rect("r").w), (Epx(10.0), Epx(20.0)), "{:?}", b.rect("r"));
     let b = build("View v {\n Layers l padding_left=10, padding_right=6 {\n  Rectangle r width=fill, height=20, color=#FFFFFFFF\n }\n}\n", 400.0, 400.0);
-    assert_eq!((b.rect("r").x, b.rect("r").right()), (10.0, 394.0), "{:?}", b.rect("r"));
+    assert_eq!((b.rect("r").x, b.rect("r").right()), (Epx(10.0), Epx(394.0)), "{:?}", b.rect("r"));
     let b = build("View v {\n Layers l padding_left=10 {\n  Rectangle r 20x20, halign=center, color=#FFFFFFFF\n }\n}\n", 400.0, 400.0);
-    assert!(close(b.rect("r").x, 195.0), "the padded box's center is 205: {:?}", b.rect("r"));
+    assert!(close(b.rect("r").x, Epx(195.0)), "the padded box's center is 205: {:?}", b.rect("r"));
 }
 
 /// `_free_padding_tests` 1837-1847 (`fpad.min-ok`, `fpad.min-derives`):
@@ -550,7 +551,7 @@ fn layers_padding_insets_pinned_fill_and_centered_children() {
 #[test]
 fn layers_padding_counts_into_its_minimum() {
     let b = build("View v {\n Column col halign=left, valign=top {\n  Layers l padding=8 { Rectangle 30x20, color=#FFFFFFFF }\n }\n}\n", 400.0, 400.0);
-    assert_eq!((b.rect("l").w, b.rect("l").h), (46.0, 36.0), "{:?}", b.rect("l"));
+    assert_eq!((b.rect("l").w, b.rect("l").h), (Epx(46.0), Epx(36.0)), "{:?}", b.rect("l"));
 }
 
 /// `_free_padding_tests` 1850-1864 (`fpad.safe-ok`, `fpad.safe-edges`):
@@ -559,9 +560,9 @@ fn layers_padding_counts_into_its_minimum() {
 #[test]
 fn padding_safe_reads_each_edge() {
     let mut b = build("View v {\n Layers l padding=safe {\n  Rectangle r 20x20, halign=left, valign=top, color=#FFFFFFFF\n }\n}\n", 400.0, 400.0);
-    b.rt.safe = [3.0, 5.0, 7.0, 11.0];
+    b.rt.safe = EdgesEpx::new(3.0, 5.0, 7.0, 11.0);
     b.relayout();
-    assert_eq!((b.rect("r").x, b.rect("r").y), (3.0, 5.0), "{:?}", b.rect("r"));
+    assert_eq!((b.rect("r").x, b.rect("r").y), (Epx(3.0), Epx(5.0)), "{:?}", b.rect("r"));
 }
 
 /// `_free_padding_tests` 1868-1875 (`fpad.idle-ok`, `fpad.idle-
@@ -570,7 +571,7 @@ fn padding_safe_reads_each_edge() {
 #[test]
 fn no_padding_leaves_an_exact_child_at_the_origin() {
     let b = build("View v { Layers l { Rectangle r 20x20, color=#FFFFFFFF } }", 400.0, 400.0);
-    assert_eq!(b.rect("r"), Rect::new(0.0, 0.0, 20.0, 20.0));
+    assert_eq!(b.rect("r"), RectEpx::new(0.0, 0.0, 20.0, 20.0));
 }
 
 /// `_free_padding_tests` 1879-1889 (`fpad.style-ok`, `fpad.style-inset`):
@@ -578,7 +579,7 @@ fn no_padding_leaves_an_exact_child_at_the_origin() {
 #[test]
 fn a_style_carries_padding_onto_a_layers() {
     let b = build("style Air padding_left=10\nView v {\n Layers l .Air {\n  Rectangle r 20x20, halign=left, color=#FFFFFFFF\n }\n}\n", 400.0, 400.0);
-    assert_eq!(b.rect("r").x, 10.0, "{:?}", b.rect("r"));
+    assert_eq!(b.rect("r").x, Epx(10.0), "{:?}", b.rect("r"));
 }
 
 /// `_free_padding_tests` 1893-1905 (`fpad.root-ok`, `fpad.root-inset`,
@@ -589,9 +590,9 @@ fn a_style_carries_padding_onto_a_layers() {
 #[test]
 fn root_padding_insets_children_and_counts_into_its_minimum() {
     let b = build("View root padding=12 {\n Rectangle box 30x30, halign=left, valign=top, color=#FFFFFFFF\n}\n", 400.0, 400.0);
-    assert_eq!((b.rect("box").x, b.rect("box").y), (12.0, 12.0), "{:?}", b.rect("box"));
+    assert_eq!((b.rect("box").x, b.rect("box").y), (Epx(12.0), Epx(12.0)), "{:?}", b.rect("box"));
     let b = build("View root padding=12, halign=left, valign=top {\n Rectangle box 30x30, halign=left, valign=top, color=#FFFFFFFF\n}\n", 400.0, 400.0);
-    assert_eq!((b.rect("root").w, b.rect("root").h), (54.0, 54.0), "{:?}", b.rect("root"));
+    assert_eq!((b.rect("root").w, b.rect("root").h), (Epx(54.0), Epx(54.0)), "{:?}", b.rect("root"));
 }
 
 /// `_free_padding_tests` 1910-1914 (`fpad.err-column`, `fpad.err-column-
@@ -602,9 +603,9 @@ fn root_padding_insets_children_and_counts_into_its_minimum() {
 #[test]
 fn padding_on_containers_is_legal_and_insets() {
     let b = build("View v {\n Column c padding=8 { Rectangle r height=10, color=#FFFFFFFF }\n}\n", 400.0, 400.0);
-    assert_eq!(b.rect("r"), Rect::new(8.0, 8.0, 384.0, 10.0));
+    assert_eq!(b.rect("r"), RectEpx::new(8.0, 8.0, 384.0, 10.0));
     let b = build("View v {\n Grid g cols=[fill, fill], padding_top=4 {\n  row { Rectangle a height=10, color=#FFFFFFFF }\n }\n}\n", 400.0, 400.0);
-    assert_eq!(b.rect("a").y, 4.0, "{:?}", b.rect("a"));
+    assert_eq!(b.rect("a").y, Epx(4.0), "{:?}", b.rect("a"));
 }
 
 /// `_free_padding_tests` 1922-1949 (`fpad.label-ok`, `fpad.label-
@@ -619,10 +620,10 @@ fn label_padding_insets_text_and_grows_the_box() {
     let padded = b.rect("padded");
     let plain = b.rect("plain");
     let lopsided = b.rect("lopsided");
-    assert!(close(padded.w - plain.w, 16.0) && close(padded.h - plain.h, 16.0), "{padded:?} vs {plain:?}");
-    assert!(close(lopsided.w - plain.w, 4.0) && close(lopsided.h - plain.h, 0.0), "{lopsided:?} vs {plain:?}");
-    let texts: Vec<Rect> = b.draws().iter().filter_map(|d| if let Draw::Text { rect, .. } = d { Some(*rect) } else { None }).collect();
-    assert!(texts.iter().any(|t| close(t.x, padded.x + 8.0) && close(t.y, padded.y + 8.0) && close(t.right(), padded.right() - 8.0)), "text inset 8: {texts:?} in {padded:?}");
+    assert!(close(padded.w - plain.w, Epx(16.0)) && close(padded.h - plain.h, Epx(16.0)), "{padded:?} vs {plain:?}");
+    assert!(close(lopsided.w - plain.w, Epx(4.0)) && close(lopsided.h - plain.h, Epx(0.0)), "{lopsided:?} vs {plain:?}");
+    let texts: Vec<RectEpx> = b.draws().iter().filter_map(|d| if let Draw::Text { rect, .. } = d { Some(*rect) } else { None }).collect();
+    assert!(texts.iter().any(|t| close(t.x, padded.x + Epx(8.0)) && close(t.y, padded.y + Epx(8.0)) && close(t.right(), padded.right() - Epx(8.0))), "text inset 8: {texts:?} in {padded:?}");
     assert!(!b.draws().iter().any(|d| matches!(d, Draw::Quad { rect, .. } if *rect == padded)), "padding paints no plate: {:#?}", b.draws());
 }
 
@@ -634,8 +635,8 @@ fn input_padding_grows_the_box() {
     let b = build("View v {\n Column col halign=left, valign=top {\n  Input field padding=6, halign=left\n  Input plain halign=left\n }\n}\n", 400.0, 400.0);
     let field = b.rect("field");
     let plain = b.rect("plain");
-    assert!(close(field.h - plain.h, 12.0), "{field:?} vs {plain:?}");
-    assert!(close(field.w - plain.w, 12.0), "{field:?} vs {plain:?}");
+    assert!(close(field.h - plain.h, Epx(12.0)), "{field:?} vs {plain:?}");
+    assert!(close(field.w - plain.w, Epx(12.0)), "{field:?} vs {plain:?}");
 }
 
 /// `_free_padding_tests` 1975-2009 (`fpad.button-ok`, `fpad.button-
@@ -651,16 +652,16 @@ fn button_padding_and_radius_keep_press_feedback() {
     let mut b = build(src, 400.0, 400.0);
     let pad = b.rect("pad");
     let text = b.text_rect("fails").unwrap();
-    assert!(close(text.x, pad.x + 10.0) && close(text.y, pad.y + 10.0) && close(text.right(), pad.right() - 10.0), "{text:?} in {pad:?}");
+    assert!(close(text.x, pad.x + Epx(10.0)) && close(text.y, pad.y + Epx(10.0)) && close(text.right(), pad.right() - Epx(10.0)), "{text:?} in {pad:?}");
     assert_eq!(b.plate("pad").map(|p| p.0), Some(gogo_ui::draw::DEFAULT_BUTTON_BACKGROUND));
-    assert_eq!(b.plate("rad").map(|p| p.1), Some(8.0));
+    assert_eq!(b.plate("rad").map(|p| p.1), Some(Epx(8.0)));
     b.rt.set_state(b.id("pad"), HELD, true);
     b.rt.set_state(b.id("rad"), HELD, true);
     b.relayout();
     assert_eq!(b.plate("pad").map(|p| p.0), Some(Color_Straight_Srgb_4xU8_RGBA([0xFF, 0, 0, 0xFF])), "held changes the plate: {:#?}", b.draws());
     let held_text = b.text_rect("fails").unwrap();
     assert_eq!(held_text, text, "the padding holds while held");
-    assert_eq!(b.plate("rad"), Some((Color_Straight_Srgb_4xU8_RGBA([0xFF, 0, 0, 0xFF]), 8.0)), "radius in every state: {:#?}", b.draws());
+    assert_eq!(b.plate("rad"), Some((Color_Straight_Srgb_4xU8_RGBA([0xFF, 0, 0, 0xFF]), Epx(8.0))), "radius in every state: {:#?}", b.draws());
 }
 
 /// `_free_padding_tests` 2014-2025 (`fpad.button-bg-ok`, `fpad.button-
@@ -672,7 +673,7 @@ fn static_background_takes_over_every_state_and_keeps_padding() {
     let blue = Color_Straight_Srgb_4xU8_RGBA([0x44, 0x88, 0xFF, 0xFF]);
     assert_eq!(b.plate("b").map(|p| p.0), Some(blue), "{:#?}", b.draws());
     let text = b.text_rect("x").unwrap();
-    assert!(close(text.x, b.rect("b").x + 10.0), "{text:?} in {:?}", b.rect("b"));
+    assert!(close(text.x, b.rect("b").x + Epx(10.0)), "{text:?} in {:?}", b.rect("b"));
     b.rt.set_state(b.id("b"), HELD, true);
     b.relayout();
     assert_eq!(b.plate("b").map(|p| p.0), Some(blue), "held: {:#?}", b.draws());

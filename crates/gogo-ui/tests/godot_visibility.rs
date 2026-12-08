@@ -16,10 +16,11 @@
 //!   flags; the shell seats a page root here.
 use gogo_ui::draw::{Draw, draw, hit};
 use gogo_ui::KeptFrame;
-use gogo_ui::layout::{FixedAdvance, Rect, TextMeasure, layout};
+use gogo_ui::layout::{FixedAdvance, RectEpx, TextMeasure, layout};
 use gogo_ui::page::{PropKey, Color_Straight_Srgb_4xU8_RGBA, Value};
 use gogo_ui::runtime::{DISABLED, Runtime, resolve};
 use gogo_ui::{Compiled, Page, compile};
+use gogo_ui::{Epx, PointEpx, SizeEpx, SizePx};
 
 fn ok(src: &str) -> Compiled {
     let c = compile(src, &|_| None);
@@ -37,20 +38,20 @@ fn fails(src: &str) -> bool {
 
 /// resolve + layout at `w`×`h` epx with the fixed-advance text ruler.
 fn lay(page: &Page, rt: &Runtime, w: f32, h: f32) -> KeptFrame {
-    KeptFrame::fresh(page, resolve(page, rt), Rect::new(0.0, 0.0, w, h), &FixedAdvance)
+    KeptFrame::fresh(page, resolve(page, rt), RectEpx::new(0.0, 0.0, w, h), &FixedAdvance)
 }
 
-fn rect_of(page: &Page, rects: &[Rect], name: &str) -> Rect {
+fn rect_of(page: &Page, rects: &[RectEpx], name: &str) -> RectEpx {
     rects[(page.find(name).unwrap_or_else(|| panic!("no node {name}"))).index()]
 }
 
-fn size_of(page: &Page, rects: &[Rect], name: &str) -> (f32, f32) {
+fn size_of(page: &Page, rects: &[RectEpx], name: &str) -> (Epx, Epx) {
     let r = rect_of(page, rects, name);
     (r.w, r.h)
 }
 
 /// The first solid `Quad` painted in exactly this color (a Rectangle's fill).
-fn quad_of(list: &[Draw], color: Color_Straight_Srgb_4xU8_RGBA) -> Option<Rect> {
+fn quad_of(list: &[Draw], color: Color_Straight_Srgb_4xU8_RGBA) -> Option<RectEpx> {
     list.iter().find_map(|d| match d {
         Draw::Quad { rect, color: c, .. } if *c == color => Some(*rect),
         _ => None,
@@ -112,10 +113,10 @@ fn slot_keeping_space_only_works_under_containers_too() {
  Rectangle after 10x10, color=red } }";
     let c = ok(src);
     let rt = Runtime::new(&c.page);
-    let f = KeptFrame::fresh(&c.page, resolve(&c.page, &rt), Rect::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
+    let f = KeptFrame::fresh(&c.page, resolve(&c.page, &rt), RectEpx::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
     let rects = f.rects();
     let after = rects[(c.page.find("after").unwrap()).index()];
-    assert_eq!(after.y, 10.0, "the seat holds its 10-epx slot: {rects:?}");
+    assert_eq!(after.y, Epx(10.0), "the seat holds its 10-epx slot: {rects:?}");
 }
 
 /// `_visibility_tests` 11849-11896 (vis.build-ok, hidden-flag, of,
@@ -139,31 +140,31 @@ fn hidden_keeps_its_seat_and_gone_releases_it() {
     let vseat = page.find("vseat").unwrap();
     let vgone = page.find("vgone").unwrap();
     let va = page.find("va").unwrap();
-    let under_finger = hit(&page, f.frame(), 150.0, 40.0, true);
+    let under_finger = hit(&page, f.frame(), PointEpx::new(150.0, 40.0), true);
     assert!(under_finger != Some(vseat) && under_finger != Some(vgone), "{under_finger:?}");
     // vis.of
     assert!(res.hidden(&page, vseat) && !res.gone(&page, vseat));
     assert!(res.gone(&page, vgone));
     assert!(!res.hidden(&page, va) && !res.gone(&page, va));
     // vis.space-keeps: gone released 300×90, hidden still holds 200×48.
-    assert_eq!(size_of(&page, &rects, "vwrap"), (200.0, 48.0), "{rects:?}");
+    assert_eq!(size_of(&page, &rects, "vwrap"), (Epx(200.0), Epx(48.0)), "{rects:?}");
     // vis.toggle-stable
     set_visibility(&mut page, &mut rt, "vseat", "visible");
     let f = lay(&page, &rt, 400.0, 400.0);
     let rects = f.rects();
-    assert_eq!(size_of(&page, &rects, "vwrap"), (200.0, 48.0), "{rects:?}");
+    assert_eq!(size_of(&page, &rects, "vwrap"), (Epx(200.0), Epx(48.0)), "{rects:?}");
     assert!(quad_of(&draw(&page, f.frame()), ORANGE).is_some());
     // vis.toggle-back
     set_visibility(&mut page, &mut rt, "vseat", "space_only");
     let f = lay(&page, &rt, 400.0, 400.0);
     let rects = f.rects();
-    assert_eq!(size_of(&page, &rects, "vwrap"), (200.0, 48.0), "{rects:?}");
+    assert_eq!(size_of(&page, &rects, "vwrap"), (Epx(200.0), Epx(48.0)), "{rects:?}");
     assert!(quad_of(&draw(&page, f.frame()), ORANGE).is_none());
     // vis.gone-releases
     set_visibility(&mut page, &mut rt, "vseat", "gone");
     let f = lay(&page, &rt, 400.0, 400.0);
     let (_, rects) = (f.look(), f.rects());
-    assert_eq!(size_of(&page, &rects, "vwrap"), (120.0, 24.0), "{rects:?}");
+    assert_eq!(size_of(&page, &rects, "vwrap"), (Epx(120.0), Epx(24.0)), "{rects:?}");
 }
 
 // --------------------------------------------------------------- overlay
@@ -207,17 +208,17 @@ fn overlay_never_counts_upward_but_keeps_its_own_size() {
     let mut rt = Runtime::new(&page);
     let f = lay(&page, &rt, 400.0, 400.0);
     let rects = f.rects();
-    assert_eq!(size_of(&page, &rects, "owrap"), (120.0, 24.0), "{rects:?}");
-    assert_eq!(rect_of(&page, &rects, "oslop"), Rect::new(-12.0, -12.0, 300.0, 90.0), "{rects:?}");
+    assert_eq!(size_of(&page, &rects, "owrap"), (Epx(120.0), Epx(24.0)), "{rects:?}");
+    assert_eq!(rect_of(&page, &rects, "oslop"), RectEpx::new(-12.0, -12.0, 300.0, 90.0), "{rects:?}");
     assert!(quad_of(&draw(&page, f.frame()), ORANGE).is_some());
     set_visibility(&mut page, &mut rt, "oslop", "gone");
     let f = lay(&page, &rt, 400.0, 400.0);
     let (_, rects) = (f.look(), f.rects());
-    assert_eq!(size_of(&page, &rects, "owrap"), (120.0, 24.0), "{rects:?}");
+    assert_eq!(size_of(&page, &rects, "owrap"), (Epx(120.0), Epx(24.0)), "{rects:?}");
     set_visibility(&mut page, &mut rt, "oslop", "visible");
     let f = lay(&page, &rt, 400.0, 400.0);
     let rects = f.rects();
-    assert_eq!(size_of(&page, &rects, "owrap"), (120.0, 24.0), "{rects:?}");
+    assert_eq!(size_of(&page, &rects, "owrap"), (Epx(120.0), Epx(24.0)), "{rects:?}");
     assert!(quad_of(&draw(&page, f.frame()), ORANGE).is_some());
 }
 
@@ -231,8 +232,8 @@ fn overlay_inside_still_measures_like_any_box() {
     let c = ok(src);
     let f = lay(&c.page, &Runtime::new(&c.page), 400.0, 400.0);
     let (_, rects) = (f.look(), f.rects());
-    assert_eq!(size_of(&c.page, &rects, "nouter"), (200.0, 70.0), "{rects:?}");
-    assert_eq!(size_of(&c.page, &rects, "nwrap"), (50.0, 20.0), "{rects:?}");
+    assert_eq!(size_of(&c.page, &rects, "nouter"), (Epx(200.0), Epx(70.0)), "{rects:?}");
+    assert_eq!(size_of(&c.page, &rects, "nwrap"), (Epx(50.0), Epx(20.0)), "{rects:?}");
 }
 
 /// `_overlay_tests` 11979-11992 (ovl.scroll-build, ovl.scroll-extent). An
@@ -246,7 +247,7 @@ fn overlay_never_widens_the_scroll_range() {
     let c = ok(src);
     let f = lay(&c.page, &Runtime::new(&c.page), 400.0, 400.0);
     let (_, rects) = (f.look(), f.rects());
-    assert_eq!(size_of(&c.page, &rects, "scontent"), (100.0, 200.0), "{rects:?}");
+    assert_eq!(size_of(&c.page, &rects, "scontent"), (Epx(100.0), Epx(200.0)), "{rects:?}");
 }
 
 /// `_overlay_tests` 11996-12004 (ovl.lint-quiet). A fixed 40×40 box with a
@@ -400,8 +401,8 @@ fn aspect_derives_the_unspelled_axis_on_any_node() {
     let c = ok(ASPECT_FIXTURE);
     let f = lay(&c.page, &Runtime::new(&c.page), 400.0, 300.0);
     let (_, rects) = (f.look(), f.rects());
-    assert_eq!(size_of(&c.page, &rects, "fixed_drive"), (200.0, 100.0), "{rects:?}");
-    assert_eq!(size_of(&c.page, &rects, "fill_drive"), (360.0, 90.0), "{rects:?}");
+    assert_eq!(size_of(&c.page, &rects, "fixed_drive"), (Epx(200.0), Epx(100.0)), "{rects:?}");
+    assert_eq!(size_of(&c.page, &rects, "fill_drive"), (Epx(360.0), Epx(90.0)), "{rects:?}");
 }
 
 /// `_aspect_fit_tests` 12128-12131, 12143-12147 (aspect.fit-solves,
@@ -415,11 +416,11 @@ fn both_fill_aspect_is_the_largest_fitting_box_centered_and_live() {
     let rt = Runtime::new(&c.page);
     let f = lay(&c.page, &rt, 400.0, 300.0);
     let (_, rects) = (f.look(), f.rects());
-    assert_eq!(rect_of(&c.page, &rects, "fitbox"), Rect::new(50.0, 0.0, 300.0, 300.0), "{rects:?}");
+    assert_eq!(rect_of(&c.page, &rects, "fitbox"), RectEpx::new(50.0, 0.0, 300.0, 300.0), "{rects:?}");
     let f = lay(&c.page, &rt, 240.0, 300.0);
     let (_, rects) = (f.look(), f.rects());
-    assert_eq!(size_of(&c.page, &rects, "fitbox"), (240.0, 240.0), "{rects:?}");
-    assert_eq!(size_of(&c.page, &rects, "fill_drive"), (200.0, 50.0), "{rects:?}");
+    assert_eq!(size_of(&c.page, &rects, "fitbox"), (Epx(240.0), Epx(240.0)), "{rects:?}");
+    assert_eq!(size_of(&c.page, &rects, "fill_drive"), (Epx(200.0), Epx(50.0)), "{rects:?}");
 }
 
 /// A text ruler that also knows one square bitmap (Godot's icon.svg is
@@ -427,11 +428,11 @@ fn both_fill_aspect_is_the_largest_fitting_box_centered_and_live() {
 struct SquareIcon(gogo_ui::ImageKey);
 
 impl TextMeasure for SquareIcon {
-    fn measure(&self, text: &str, font_size: f32, max_width: Option<f32>, font: Option<&str>) -> (f32, f32) {
+    fn measure(&self, text: &str, font_size: Epx, max_width: Option<Epx>, font: Option<&str>) -> SizeEpx {
         FixedAdvance.measure(text, font_size, max_width, font)
     }
-    fn image_size(&self, key: gogo_ui::ImageKey) -> Option<(f32, f32)> {
-        (key == self.0).then_some((128.0, 128.0))
+    fn image_size(&self, key: gogo_ui::ImageKey) -> Option<SizePx> {
+        (key == self.0).then_some(SizePx::new(128.0, 128.0))
     }
 }
 
@@ -445,9 +446,9 @@ fn natural_aspect_sizes_the_hug_parent_from_the_bitmap() {
     let rt = Runtime::new(&c.page);
     let res = resolve(&c.page, &rt);
     let icon = SquareIcon(c.images.get("res://icon.svg").expect("the page's source= is interned"));
-    let rects = layout(&c.page, &res, Rect::new(0.0, 0.0, 400.0, 400.0), &icon);
-    assert_eq!(size_of(&c.page, &rects, "nwrap"), (200.0, 200.0), "{rects:?}");
-    assert_eq!(size_of(&c.page, &rects, "nimg"), (200.0, 200.0), "{rects:?}");
+    let rects = layout(&c.page, &res, RectEpx::new(0.0, 0.0, 400.0, 400.0), &icon);
+    assert_eq!(size_of(&c.page, &rects, "nwrap"), (Epx(200.0), Epx(200.0)), "{rects:?}");
+    assert_eq!(size_of(&c.page, &rects, "nimg"), (Epx(200.0), Epx(200.0)), "{rects:?}");
 }
 
 // ------------------------------------------------- component host (cap)
@@ -465,8 +466,8 @@ fn capped_hug_component_root_follows_the_frame_not_the_sliver() {
     let f = lay(&c.page, &Runtime::new(&c.page), 360.0, 600.0);
     let (_, rects) = (f.look(), f.rects());
     let host = rect_of(&c.page, &rects, "capHost");
-    assert!(host.w <= 336.0 + 0.01 && host.w > 200.0, "{host:?}");
-    assert!(host.x >= 12.0 - 0.01 && host.right() <= 348.0 + 0.01, "{host:?}");
+    assert!(host.w <= Epx(336.0 + 0.01) && host.w > Epx(200.0), "{host:?}");
+    assert!(host.x >= Epx(12.0 - 0.01) && host.right() <= Epx(348.0 + 0.01), "{host:?}");
     let label = rect_of(&c.page, &rects, "capText");
-    assert!(label.h > 16.0 * 1.25 + 0.5, "the label did not wrap: {label:?}");
+    assert!(label.h > Epx(16.0 * 1.25 + 0.5), "the label did not wrap: {label:?}");
 }

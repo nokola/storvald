@@ -6,10 +6,11 @@
 //! What the file writes inside shows in it; `when ad_loaded` in its
 //! block hides that while an ad is there.
 use gogo_ui::draw::Draw;
-use gogo_ui::layout::{FixedAdvance, Rect, TextMeasure};
+use gogo_ui::layout::{FixedAdvance, RectEpx, TextMeasure};
 use gogo_ui::page::{Kind, NodeId};
 use gogo_ui::runtime::Runtime;
 use gogo_ui::{KeptFrame, Page, compile};
+use gogo_ui::{Epx, SizeEpx};
 
 /// Codes of every diagnostic `src` gets.
 fn codes(src: &str) -> Vec<String> {
@@ -21,13 +22,13 @@ fn codes(src: &str) -> Vec<String> {
 struct Banners;
 
 impl TextMeasure for Banners {
-    fn measure(&self, text: &str, font_size: f32, max_width: Option<f32>, font: Option<&str>) -> (f32, f32) {
+    fn measure(&self, text: &str, font_size: Epx, max_width: Option<Epx>, font: Option<&str>) -> SizeEpx {
         FixedAdvance.measure(text, font_size, max_width, font)
     }
-    fn ad_banner_size(&self, width: Option<f32>) -> Option<(f32, f32)> {
+    fn ad_banner_size(&self, width: Option<Epx>) -> Option<SizeEpx> {
         Some(match width {
-            None => (320.0, 50.0),
-            Some(width) => (width, if width > 400.0 { 90.0 } else { 50.0 }),
+            None => SizeEpx::new(320.0, 50.0),
+            Some(width) => SizeEpx { w: width, h: if width > Epx(400.0) { Epx(90.0) } else { Epx(50.0) } },
         })
     }
 }
@@ -52,7 +53,7 @@ impl Fx {
     /// the host's answers.
     fn frame_with(&mut self, width: f32, height: f32, measure: &dyn TextMeasure) {
         self.rt.tick(&mut self.page, 0.0);
-        self.kept.frame_retained(&mut self.rt, &self.page, Rect::new(0.0, 0.0, width, height), measure, &mut self.draws, None);
+        self.kept.frame_retained(&mut self.rt, &self.page, RectEpx::new(0.0, 0.0, width, height), measure, &mut self.draws, None);
     }
 
     fn frame(&mut self, width: f32, height: f32) {
@@ -63,7 +64,7 @@ impl Fx {
         self.page.find(name).unwrap()
     }
 
-    fn rect(&self, name: &str) -> Rect {
+    fn rect(&self, name: &str) -> RectEpx {
         self.kept.rects()[self.id(name).index()]
     }
 
@@ -89,19 +90,19 @@ fn the_box_takes_no_room_while_the_program_shows_no_ads() {
     let mut fx = Fx::new(PAGE);
     assert_eq!(fx.page.nodes[fx.id("ad").index()].kind, Kind::AdBanner);
     fx.frame(360.0, 640.0);
-    assert_eq!(fx.rect("under").y, 0.0, "no room for the ad: {:?}", fx.rect("ad"));
+    assert_eq!(fx.rect("under").y, Epx(0.0), "no room for the ad: {:?}", fx.rect("ad"));
     assert_eq!(fx.plates(0x112233), 0, "nothing of the box is drawn");
 
     fx.rt.set_shows_ads(true);
     fx.frame(360.0, 640.0);
-    assert_eq!(fx.rect("ad"), Rect::new(0.0, 0.0, 360.0, 50.0), "the banner's height for the box's width");
-    assert_eq!(fx.rect("under").y, 50.0);
-    assert_eq!(fx.rect("plate"), Rect::new(0.0, 0.0, 360.0, 50.0), "what is written inside fills the box");
+    assert_eq!(fx.rect("ad"), RectEpx::new(0.0, 0.0, 360.0, 50.0), "the banner's height for the box's width");
+    assert_eq!(fx.rect("under").y, Epx(50.0));
+    assert_eq!(fx.rect("plate"), RectEpx::new(0.0, 0.0, 360.0, 50.0), "what is written inside fills the box");
     assert_eq!(fx.plates(0x112233), 1);
 
     fx.rt.set_shows_ads(false);
     fx.frame(360.0, 640.0);
-    assert_eq!(fx.rect("under").y, 0.0, "ads off again: the room is given back");
+    assert_eq!(fx.rect("under").y, Epx(0.0), "ads off again: the room is given back");
     assert_eq!(fx.plates(0x112233), 0);
 }
 
@@ -112,10 +113,10 @@ fn the_box_is_as_tall_as_the_banner_for_its_width() {
     let mut fx = Fx::new(PAGE);
     fx.rt.set_shows_ads(true);
     fx.frame(360.0, 640.0);
-    assert_eq!(fx.rect("ad").h, 50.0);
+    assert_eq!(fx.rect("ad").h, Epx(50.0));
     fx.frame(600.0, 640.0);
-    assert_eq!(fx.rect("ad"), Rect::new(0.0, 0.0, 600.0, 90.0));
-    assert_eq!(fx.rect("under").y, 90.0);
+    assert_eq!(fx.rect("ad"), RectEpx::new(0.0, 0.0, 600.0, 90.0));
+    assert_eq!(fx.rect("under").y, Epx(90.0));
 }
 
 /// A box with no width written, or `width=hug`, is the standard banner's
@@ -134,11 +135,11 @@ fn a_box_with_no_width_is_the_standard_banner() {
     );
     fx.rt.set_shows_ads(true);
     fx.frame(800.0, 640.0);
-    assert_eq!((fx.rect("bare").w, fx.rect("bare").h), (320.0, 50.0));
-    assert_eq!((fx.rect("hugged").w, fx.rect("hugged").h), (320.0, 50.0));
-    assert_eq!((fx.rect("wide").w, fx.rect("wide").h), (500.0, 90.0));
-    assert_eq!((fx.rect("padded").w, fx.rect("padded").h), (800.0, 100.0), "the banner's 90 and the padding's 10");
-    assert_eq!((fx.rect("inset").w, fx.rect("inset").h), (500.0, 50.0), "500 less 100 of padding: a 400 wide banner, the lower one");
+    assert_eq!((fx.rect("bare").w, fx.rect("bare").h), (Epx(320.0), Epx(50.0)));
+    assert_eq!((fx.rect("hugged").w, fx.rect("hugged").h), (Epx(320.0), Epx(50.0)));
+    assert_eq!((fx.rect("wide").w, fx.rect("wide").h), (Epx(500.0), Epx(90.0)));
+    assert_eq!((fx.rect("padded").w, fx.rect("padded").h), (Epx(800.0), Epx(100.0)), "the banner's 90 and the padding's 10");
+    assert_eq!((fx.rect("inset").w, fx.rect("inset").h), (Epx(500.0), Epx(50.0)), "500 less 100 of padding: a 400 wide banner, the lower one");
 }
 
 /// A host with no ad service answers no size: the box shows, at no
@@ -148,8 +149,8 @@ fn a_host_with_no_ad_service_gives_the_box_no_size() {
     let mut fx = Fx::new(PAGE);
     fx.rt.set_shows_ads(true);
     fx.frame_with(360.0, 640.0, &FixedAdvance);
-    assert_eq!(fx.rect("ad").h, 0.0);
-    assert_eq!(fx.rect("under").y, 0.0);
+    assert_eq!(fx.rect("ad").h, Epx(0.0));
+    assert_eq!(fx.rect("under").y, Epx(0.0));
 }
 
 /// `when ad_loaded` in the box's block applies while the host says an ad
@@ -166,8 +167,8 @@ fn ad_loaded_hides_what_the_file_shows_meanwhile() {
     fx.rt.set_ad_loaded(&fx.page, ad, true);
     fx.frame(360.0, 640.0);
     assert_eq!(fx.plates(0x112233), 0, "the plate is gone under the ad");
-    assert_eq!(fx.rect("ad"), Rect::new(0.0, 0.0, 360.0, 50.0), "the box keeps the banner's room");
-    assert_eq!(fx.rect("under").y, 50.0);
+    assert_eq!(fx.rect("ad"), RectEpx::new(0.0, 0.0, 360.0, 50.0), "the box keeps the banner's room");
+    assert_eq!(fx.rect("under").y, Epx(50.0));
 
     fx.rt.set_ad_loaded(&fx.page, ad, false);
     fx.frame(360.0, 640.0);
@@ -181,7 +182,7 @@ fn a_box_that_only_holds_its_room_draws_nothing() {
     let mut fx = Fx::new(&PAGE.replace("AdBanner ad width=fill {", "AdBanner ad width=fill, visibility=space_only {"));
     fx.rt.set_shows_ads(true);
     fx.frame(360.0, 640.0);
-    assert_eq!(fx.rect("under").y, 50.0, "the room is held");
+    assert_eq!(fx.rect("under").y, Epx(50.0), "the room is held");
     assert_eq!(fx.plates(0x112233), 0, "and nothing inside is drawn");
 }
 
@@ -212,20 +213,20 @@ fn the_box_keeps_its_banners_size_in_a_seat_and_beside_a_taller_box() {
     in_seat.rt.set_shows_ads(true);
     in_seat.rt.set_screen(&in_seat.page, gogo_ui::Orientation::Landscape, gogo_ui::ScreenClass::LandscapeSmall);
     in_seat.frame(800.0, 300.0);
-    assert_eq!(in_seat.rect("side"), Rect::new(0.0, 0.0, 320.0, 80.0), "the seat is as tall as the band beside it");
-    assert_eq!(in_seat.rect("ad"), Rect::new(0.0, 0.0, 320.0, 50.0), "the box is the standard banner, at the seat's top");
-    assert_eq!(in_seat.rect("plate"), Rect::new(0.0, 0.0, 320.0, 50.0), "what is inside gets the banner's room");
+    assert_eq!(in_seat.rect("side"), RectEpx::new(0.0, 0.0, 320.0, 80.0), "the seat is as tall as the band beside it");
+    assert_eq!(in_seat.rect("ad"), RectEpx::new(0.0, 0.0, 320.0, 50.0), "the box is the standard banner, at the seat's top");
+    assert_eq!(in_seat.rect("plate"), RectEpx::new(0.0, 0.0, 320.0, 50.0), "what is inside gets the banner's room");
     // A Row stretches a child with no `valign` to its own height.
     let mut in_row = Fx::new("View v {\n    Row strip halign=left, valign=top, spacing=0 {\n        AdBanner ad\n        Rectangle band width=100, height=80, color=#202020FF\n    }\n}\n");
     in_row.rt.set_shows_ads(true);
     in_row.frame(800.0, 300.0);
-    assert_eq!(in_row.rect("ad"), Rect::new(0.0, 0.0, 320.0, 50.0));
-    assert_eq!(in_row.rect("band"), Rect::new(320.0, 0.0, 100.0, 80.0), "the band keeps its place");
+    assert_eq!(in_row.rect("ad"), RectEpx::new(0.0, 0.0, 320.0, 50.0));
+    assert_eq!(in_row.rect("band"), RectEpx::new(320.0, 0.0, 100.0, 80.0), "the band keeps its place");
     // Alone in a box, with nothing that aligns it: the top, not the whole box.
     let mut alone = Fx::new("View v {\n    AdBanner ad width=fill\n}\n");
     alone.rt.set_shows_ads(true);
     alone.frame(360.0, 600.0);
-    assert_eq!(alone.rect("ad"), Rect::new(0.0, 0.0, 360.0, 50.0));
+    assert_eq!(alone.rect("ad"), RectEpx::new(0.0, 0.0, 360.0, 50.0));
     // A Column stretches a child with no `halign` to its own width: with
     // no width written the box stays the standard banner.
     let mut in_column = Fx::new("View v {
@@ -236,5 +237,5 @@ fn the_box_keeps_its_banners_size_in_a_seat_and_beside_a_taller_box() {
 ");
     in_column.rt.set_shows_ads(true);
     in_column.frame(800.0, 300.0);
-    assert_eq!(in_column.rect("ad"), Rect::new(0.0, 0.0, 320.0, 50.0));
+    assert_eq!(in_column.rect("ad"), RectEpx::new(0.0, 0.0, 320.0, 50.0));
 }

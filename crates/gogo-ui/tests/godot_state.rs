@@ -26,12 +26,13 @@
 use gogo_ui::draw::{DEFAULT_BUTTON_BACKGROUND, DEFAULT_TEXT_COLOR, Draw, draw, hit};
 use gogo_ui::KeptFrame;
 use gogo_ui::input::{Input, Phase, Touch};
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{Align, PropKey, Color_Straight_Srgb_4xU8_RGBA, State};
 use gogo_ui::runtime::{DISABLED, HELD, HOVERED, Resolved, Runtime, SELECTED, resolve, resolve_animated};
 use gogo_ui::{Compiled, Page, Severity, compile};
+use gogo_ui::{Epx, PointEpx};
 
-const FRAME: Rect = Rect { x: 0.0, y: 0.0, w: 400.0, h: 400.0 };
+const FRAME: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 400.0);
 
 fn ok(src: &str) -> Compiled {
     let c = compile(src, &|_| None);
@@ -80,7 +81,7 @@ impl Fx {
         let f = self.lay();
         draw(&self.page, f.frame())
     }
-    fn rect(&mut self, name: &str) -> Rect {
+    fn rect(&mut self, name: &str) -> RectEpx {
         let id = (self.id(name)).index();
         self.lay().rects()[id]
     }
@@ -91,9 +92,9 @@ impl Fx {
             self.res();
         }
     }
-    fn touch(&mut self, phase: Phase, x: f32, y: f32, t: f64) {
+    fn touch(&mut self, phase: Phase, x: Epx, y: Epx, t: f64) {
         let f = self.lay();
-        self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase, x, y, t, id: 1, ..Touch::PLAIN });
+        self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase, at: PointEpx { x, y: y }, t, id: 1, ..Touch::PLAIN });
     }
     fn background(&mut self, name: &str) -> Option<Color_Straight_Srgb_4xU8_RGBA> {
         let id = self.id(name);
@@ -179,10 +180,10 @@ fn hovered_response_follows_the_hovered_state() {
 fn hover_needs_real_mouse_evidence() {
     let mut fx = Fx::new("style Row background=#00000000 {\n    when hovered background=#FFFFFF22\n}\nView v { Button b .Row text=\"row\", halign=left, valign=top }");
     let b = fx.id("b");
-    fx.touch(Phase::Down, 5.0, 5.0, 0.0);
-    fx.touch(Phase::Move, 6.0, 5.0, 0.1);
+    fx.touch(Phase::Down, Epx(5.0), Epx(5.0), 0.0);
+    fx.touch(Phase::Move, Epx(6.0), Epx(5.0), 0.1);
     assert!(!fx.rt.has(b, HOVERED), "a finger never hovers");
-    fx.touch(Phase::Up, 6.0, 5.0, 0.2);
+    fx.touch(Phase::Up, Epx(6.0), Epx(5.0), 0.2);
     assert!(!fx.rt.has(b, HOVERED));
     assert_eq!(fx.background("b").map(|c| c.0[3]), Some(0));
     // A moving mouse hovers: the producer does not exist yet.
@@ -199,10 +200,10 @@ fn hover_follows_a_mouse_press_capture() {
     let mut fx = Fx::new("style Hold background=#00000000 { when hovered background=#FFFFFF22 }\nView v { Button h .Hold text=\"hold\", halign=left, valign=top }");
     let h = fx.id("h");
     fx.rt.set_state(h, HOVERED, true);
-    fx.touch(Phase::Down, 5.0, 5.0, 0.0);
-    fx.touch(Phase::Move, 300.0, 300.0, 0.1);
+    fx.touch(Phase::Down, Epx(5.0), Epx(5.0), 0.0);
+    fx.touch(Phase::Move, Epx(300.0), Epx(300.0), 0.1);
     assert!(fx.rt.has(h, HOVERED), "capture: the mid-drag exit keeps hover");
-    fx.touch(Phase::Up, 300.0, 300.0, 0.2);
+    fx.touch(Phase::Up, Epx(300.0), Epx(300.0), 0.2);
     assert!(!fx.rt.has(h, HOVERED), "released away: hover clears");
 }
 
@@ -223,11 +224,11 @@ fn press_anim_transitions_build() {
 fn press_anim_plays_and_the_exit_reverts_the_scale() {
     let mut fx = Fx::new("style Press {\n    transition duration=0.08\n    when held background=#FFFFFFFF\n    transition any -> held anim=shrink\n}\nanim shrink { b.scale to=0.2, duration=0.1 }\nView v { Button b .Press text=\"press\", halign=left, valign=top }");
     let b = (fx.id("b")).index();
-    fx.touch(Phase::Down, 5.0, 5.0, 0.0);
+    fx.touch(Phase::Down, Epx(5.0), Epx(5.0), 0.0);
     fx.rt.tick(&mut fx.page, 0.2);
     fx.res();
     assert!((fx.rt.motion[b].scale[0] - 0.2).abs() < 1e-3, "{:?}", fx.rt.motion[b].scale);
-    fx.touch(Phase::Up, 5.0, 5.0, 0.3);
+    fx.touch(Phase::Up, Epx(5.0), Epx(5.0), 0.3);
     fx.ticks(20);
     assert!((fx.rt.motion[b].scale[0] - 1.0).abs() < 1e-3, "{:?}", fx.rt.motion[b].scale);
 }
@@ -241,18 +242,18 @@ fn press_anim_plays_and_the_exit_reverts_the_scale() {
 fn repress_mid_revert_adopts_the_true_base() {
     let mut fx = Fx::new("style Press2 {\n    transition duration=0.3\n    when held background=#FFFFFFFF\n    transition any -> held anim=shrink2\n}\nanim shrink2 { b.scale to=0.2, duration=0.1 }\nView v { Button b .Press2 text=\"press\", halign=left, valign=top }");
     let b = (fx.id("b")).index();
-    fx.touch(Phase::Down, 5.0, 5.0, 0.0);
+    fx.touch(Phase::Down, Epx(5.0), Epx(5.0), 0.0);
     fx.rt.tick(&mut fx.page, 0.2);
     fx.res();
-    fx.touch(Phase::Up, 5.0, 5.0, 0.3);
+    fx.touch(Phase::Up, Epx(5.0), Epx(5.0), 0.3);
     fx.rt.tick(&mut fx.page, 0.15);
     fx.res();
     assert!((fx.rt.motion[b].scale[0] - 0.6).abs() < 1e-3, "halfway home: {:?}", fx.rt.motion[b].scale);
-    fx.touch(Phase::Down, 5.0, 5.0, 0.5);
+    fx.touch(Phase::Down, Epx(5.0), Epx(5.0), 0.5);
     fx.rt.tick(&mut fx.page, 0.3);
     fx.res();
     assert!((fx.rt.motion[b].scale[0] - 0.2).abs() < 1e-3, "the new play owns the property: {:?}", fx.rt.motion[b].scale);
-    fx.touch(Phase::Up, 5.0, 5.0, 0.9);
+    fx.touch(Phase::Up, Epx(5.0), Epx(5.0), 0.9);
     fx.ticks(40);
     assert!((fx.rt.motion[b].scale[0] - 1.0).abs() < 1e-3, "{:?}", fx.rt.motion[b].scale);
 }
@@ -351,11 +352,11 @@ fn padded_button_keeps_its_padding_through_a_press() {
     let p = fx.id("p");
     fx.rt.set_state(p, HELD, true);
     let res = fx.res();
-    assert_eq!(res.placement[p.index()].padding, [10.0; 4]);
+    assert_eq!(res.placement[p.index()].padding, [Epx(10.0); 4]);
     assert_eq!(fx.background("p"), rgba(0x00FF00FF));
     fx.rt.set_state(p, HELD, false);
     let res = fx.res();
-    assert_eq!(res.placement[p.index()].padding, [10.0; 4]);
+    assert_eq!(res.placement[p.index()].padding, [Epx(10.0); 4]);
     assert_eq!(fx.background("p"), None);
 }
 
@@ -470,14 +471,14 @@ fn transition_endpoint_alone_wires_held() {
     let sb = fx.id("saveButton");
     assert!(fx.page.transitions.iter().any(|t| t.node == sb && t.to == Some(State::Held) && t.from.is_none()), "{:?}", fx.page.transitions);
     let r = fx.rect("saveButton");
-    fx.touch(Phase::Down, r.x + 5.0, r.y + 5.0, 0.0);
+    fx.touch(Phase::Down, r.x + Epx(5.0), r.y + Epx(5.0), 0.0);
     assert!(fx.rt.has(sb, HELD));
-    fx.touch(Phase::Up, r.x + 5.0, r.y + 5.0, 0.1);
+    fx.touch(Phase::Up, r.x + Epx(5.0), r.y + Epx(5.0), 0.1);
     assert!(!fx.rt.has(sb, HELD));
-    fx.touch(Phase::Down, r.x + 5.0, r.y + 5.0, 1.0);
-    fx.touch(Phase::Move, 0.0, 0.0, 1.1);
+    fx.touch(Phase::Down, r.x + Epx(5.0), r.y + Epx(5.0), 1.0);
+    fx.touch(Phase::Move, Epx(0.0), Epx(0.0), 1.1);
     assert!(!fx.rt.has(sb, HELD), "GPAR58: slide-off clears held");
-    fx.touch(Phase::Up, 0.0, 0.0, 1.2);
+    fx.touch(Phase::Up, Epx(0.0), Epx(0.0), 1.2);
 }
 
 /// `_state_tests` 6159-6160 + 6168-6172 (`state.transition-only-anim-plays`,
@@ -489,12 +490,12 @@ fn transition_endpoint_alone_plays_its_anim() {
     let mut fx = Fx::new(PULSE);
     let sb = (fx.id("saveButton")).index();
     let r = fx.rect("saveButton");
-    fx.touch(Phase::Down, r.x + 5.0, r.y + 5.0, 0.0);
+    fx.touch(Phase::Down, r.x + Epx(5.0), r.y + Epx(5.0), 0.0);
     fx.rt.tick(&mut fx.page, 0.06);
     fx.res();
     assert!(fx.rt.motion[sb].scale[0] < 0.999, "the nudge plays: {:?}", fx.rt.motion[sb].scale);
     fx.rt.tick(&mut fx.page, 0.5);
-    fx.touch(Phase::Up, r.x + 5.0, r.y + 5.0, 1.0);
+    fx.touch(Phase::Up, r.x + Epx(5.0), r.y + Epx(5.0), 1.0);
     fx.ticks(20);
     assert!((fx.rt.motion[sb].scale[0] - 1.0).abs() < 1e-3, "{:?}", fx.rt.motion[sb].scale);
 }
@@ -593,8 +594,8 @@ fn empty_source_and_polish_props() {
     let mut fx = Fx::new("View v { Button b text=\"t\", opacity=0.4, font_size=11, width=60 }");
     assert_eq!(fx.text_alpha("t"), 102);
     let list = fx.draws();
-    assert!(list.iter().any(|d| matches!(d, Draw::Text { font_size, .. } if *font_size == 11.0)), "{list:#?}");
-    assert_eq!(fx.rect("b").w, 60.0);
+    assert!(list.iter().any(|d| matches!(d, Draw::Text { font_size, .. } if *font_size == Epx(11.0))), "{list:#?}");
+    assert_eq!(fx.rect("b").w, Epx(60.0));
 }
 
 /// `_state_tests` 6341 (`prop.icon_size`): in Godot `icon_size=30` is a
@@ -648,7 +649,7 @@ const APPLINK: &str = "style LinkLook background=#00000000 {\n    when held back
 fn content_sized_button_measures_its_parts() {
     let mut fx = Fx::new(APPLINK);
     let r = fx.rect("email");
-    assert!(r.h >= 44.0 - 0.01 && r.w >= 44.0, "{r:?}");
+    assert!(r.h >= Epx(44.0 - 0.01) && r.w >= Epx(44.0), "{r:?}");
 }
 
 // ---------------------------------------------- _exact_overflow_lint_tests
@@ -664,20 +665,20 @@ fn written_size_holds_and_clips_instead_of_warning() {
     let mut fx = Fx::new("View v { Column menu halign=center, valign=center, spacing=12, height=100 {\n    Rectangle a 80x40, color=red\n    Rectangle b 80x40, color=red\n    Rectangle c 80x40, color=red\n} }");
     let menu = fx.rect("menu");
     let c = fx.rect("c");
-    assert_eq!(menu.h, 100.0, "{menu:?}");
+    assert_eq!(menu.h, Epx(100.0), "{menu:?}");
     assert!(c.y + c.h > menu.y + menu.h, "content 144 pokes past the 100 box: {c:?} in {menu:?}");
     let list = fx.draws();
-    assert!(list.iter().any(|d| matches!(d, Draw::ClipPush(r) if r.h == 100.0)), "the written height clips: {list:#?}");
+    assert!(list.iter().any(|d| matches!(d, Draw::ClipPush(r) if r.h == Epx(100.0))), "the written height clips: {list:#?}");
 
     let mut fx = Fx::new("View v { Row r spacing=0, width=50 {\n    Rectangle a 40x20, color=red\n    Rectangle b 40x20, color=red\n} }");
     let r = fx.rect("r");
     let b = fx.rect("b");
-    assert_eq!(r.w, 50.0, "{r:?}");
+    assert_eq!(r.w, Epx(50.0), "{r:?}");
     assert!(b.x + b.w > r.x + r.w, "content 80 pokes past the 50 box: {b:?} in {r:?}");
 
     let mut fx = Fx::new("View v { Button b text=\"a very very long caption\", width=20, height=44, touch_target=off }");
     let b = fx.rect("b");
-    assert_eq!((b.w, b.h), (20.0, 44.0), "{b:?}");
+    assert_eq!((b.w, b.h), (Epx(20.0), Epx(44.0)), "{b:?}");
     // The caption's rect stays inside the 20-wide box (the renderer cuts
     // the glyphs — GPAR37: "a capped Label always cuts its text").
     let list = fx.draws();
@@ -694,15 +695,15 @@ fn written_size_holds_and_clips_instead_of_warning() {
 fn stretchy_and_scrolled_sizes_stay_quiet() {
     let fits = "View v { Column menu spacing=12, height=200 {\n    Rectangle a 80x40, color=red\n    Rectangle b 80x40, color=red\n    Rectangle c 80x40, color=red\n} }";
     assert!(warnings(fits).is_empty(), "{:?}", warnings(fits));
-    assert_eq!(Fx::new(fits).rect("menu").h, 200.0);
+    assert_eq!(Fx::new(fits).rect("menu").h, Epx(200.0));
     let scrolled = "View v { Scroll s height=100 {\n    Column c spacing=12 {\n        Rectangle a 80x40, color=red\n        Rectangle b 80x40, color=red\n        Rectangle d 80x40, color=red\n    }\n} }";
     assert!(warnings(scrolled).is_empty(), "{:?}", warnings(scrolled));
-    assert_eq!(Fx::new(scrolled).rect("s").h, 100.0);
+    assert_eq!(Fx::new(scrolled).rect("s").h, Epx(100.0));
     // Godot measured the detached root's minimum; here the Column is a
     // child of the View, so `valign=top` keeps its height unwritten (hug).
     let minh = "View v { Column menu spacing=12, min_height=100, valign=top {\n    Rectangle a 80x40, color=red\n    Rectangle b 80x40, color=red\n    Rectangle c 80x40, color=red\n} }";
     assert!(warnings(minh).is_empty(), "{:?}", warnings(minh));
-    assert_eq!(Fx::new(minh).rect("menu").h, 144.0, "min grows to its content");
+    assert_eq!(Fx::new(minh).rect("menu").h, Epx(144.0), "min grows to its content");
 }
 
 // ------------------------------------------------------ _explain_api_tests
@@ -722,15 +723,15 @@ fn explain_facts_placement_and_caps() {
     assert_eq!((p.halign, p.valign), (Align::End, Align::End), "{p:?}");
     // `margin=16` on a right/bottom-aligned exact box pins the near edges;
     // the far margins are dropped (compile.rs, the G1006 over-constraint rule).
-    assert_eq!((p.margin[2], p.margin[3]), (Some(16.0), Some(16.0)), "{p:?}");
-    assert_eq!(rects[fab], Rect::new(334.0, 334.0, 50.0, 50.0), "{:?}", rects[fab]);
+    assert_eq!((p.margin[2], p.margin[3]), (Some(Epx(16.0)), Some(Epx(16.0))), "{p:?}");
+    assert_eq!(rects[fab], RectEpx::new(334.0, 334.0, 50.0, 50.0), "{:?}", rects[fab]);
 
     let mut fx = Fx::new("View v { Layers l {\n    Panel plate width=hug, max_width=fill, halign=center, valign=top,\n            margin_left=12, margin_right=12 { Label t text=\"x\" }\n    Panel numbox width=hug, max_width=90, valign=top { Label u text=\"y\" }\n} }");
     let plate = (fx.id("plate")).index();
     let numbox = (fx.id("numbox")).index();
     let res = fx.res();
     assert!(res.placement[plate].max_width_fill, "{:?}", res.placement[plate]);
-    assert_eq!(res.placement[numbox].max_width, Some(90.0), "{:?}", res.placement[numbox]);
+    assert_eq!(res.placement[numbox].max_width, Some(Epx(90.0)), "{:?}", res.placement[numbox]);
 }
 
 /// `_explain_api_tests` 6640-6656 (`explain.d133-ok`, `explain.aspect`,
@@ -762,7 +763,7 @@ const D133: &str = "View v { Layers l {\n    Panel seat visibility=space_only, w
 fn aspect_shapes_a_fill_width_box() {
     let mut fx = Fx::new(D133);
     let r = fx.rect("ratio");
-    assert!(r.h > 0.0 && (r.w / r.h - 1.78).abs() < 0.01, "{r:?}");
+    assert!(r.h > Epx(0.0) && (r.w / r.h - 1.78).abs() < 0.01, "{r:?}");
 }
 
 /// `_explain_api_tests` 6647-6648 (`explain.visibility`):
@@ -771,7 +772,7 @@ fn aspect_shapes_a_fill_width_box() {
 fn space_only_holds_its_space_invisibly() {
     let mut fx = Fx::new("View v { Layers l { Panel seat visibility=space_only, width=hug, valign=top { Label s text=\"x\" } } }");
     let seat = fx.rect("seat");
-    assert!(seat.w > 0.0 && seat.h > 0.0, "holds its space: {seat:?}");
+    assert!(seat.w > Epx(0.0) && seat.h > Epx(0.0), "holds its space: {seat:?}");
     let list = fx.draws();
     assert!(!list.iter().any(|d| matches!(d, Draw::Text { text, .. } if fx.page.str(*text) == "x")), "invisible: {list:#?}");
 }
@@ -787,9 +788,9 @@ fn explain_facts_input_provenance() {
     let fx = Fx::new("View v { Layers l {\n    Rectangle plain 8x8, halign=left, valign=top\n    Rectangle catcher interactive=true, touch_target=off, 60x60, halign=right, valign=top\n    Button ghost text=\"x\", interactive=false, touch_target=off, halign=right, valign=bottom\n} }");
     let catcher = fx.id("catcher");
     let f = KeptFrame::fresh(&fx.page, resolve(&fx.page, &fx.rt), FRAME, &FixedAdvance);
-    assert_eq!(hit(&fx.page, f.frame(), 4.0, 4.0, false), None, "passive default: transparent");
-    assert_eq!(hit(&fx.page, f.frame(), 396.0, 4.0, false), Some(catcher), "interactive=true claims input");
-    assert_eq!(hit(&fx.page, f.frame(), 396.0, 396.0, false), None, "interactive=false: hit-invisible");
+    assert_eq!(hit(&fx.page, f.frame(), PointEpx::new(4.0, 4.0), false), None, "passive default: transparent");
+    assert_eq!(hit(&fx.page, f.frame(), PointEpx::new(396.0, 4.0), false), Some(catcher), "interactive=true claims input");
+    assert_eq!(hit(&fx.page, f.frame(), PointEpx::new(396.0, 396.0), false), None, "interactive=false: hit-invisible");
 }
 
 /// GP31 (the shipped _bake_view_transitions / _validate_control_transition

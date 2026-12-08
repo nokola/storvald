@@ -8,6 +8,7 @@
 use gogo_ui::page::{Len, PropKey, Color_Straight_Srgb_4xU8_RGBA, State, Value};
 use gogo_ui::runtime::{BASE, HELD, Runtime, resolve_animated};
 use gogo_ui::{Compiled, compile};
+use gogo_ui::Epx;
 
 fn ok(src: &str) -> Compiled {
     let c = compile(src, &|_| None);
@@ -56,12 +57,12 @@ fn base_is_the_rest_end_of_a_builtin_flip_and_home_mirrors_it() {
     resolve_animated(&page, &mut rt);
     rt.tick(&mut page, 1.0);
     let r = resolve_animated(&page, &mut rt);
-    assert_eq!(r.placement[bar.index()].width, Len::Exact(300.0));
+    assert_eq!(r.placement[bar.index()].width, Len::Exact(Epx(300.0)));
     rt.go_id(BASE);
     resolve_animated(&page, &mut rt);
     rt.tick(&mut page, 0.5);
     let r = resolve_animated(&page, &mut rt);
-    assert_eq!(r.placement[bar.index()].width, Len::Exact(200.0), "home glides back on the mirrored rule, no snap");
+    assert_eq!(r.placement[bar.index()].width, Len::Exact(Epx(200.0)), "home glides back on the mirrored rule, no snap");
 }
 
 /// GPAR45 (decided 2026-08-31): `empty { }` holds one child — with two,

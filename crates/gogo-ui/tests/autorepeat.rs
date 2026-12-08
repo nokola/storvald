@@ -11,12 +11,13 @@
 //! from the time the repeat before it was due, so the count a second is the
 //! written one whatever the frames.
 use gogo_ui::input::{EventKind, Input, Phase, Touch};
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{Action, NodeId};
 use gogo_ui::runtime::{DISABLED, resolve_animated};
 use gogo_ui::{KeptFrame, Page, Runtime, Severity, compile, has_errors};
+use gogo_ui::PointEpx;
 
-const VIEW: Rect = Rect { x: 0.0, y: 0.0, w: 400.0, h: 800.0 };
+const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
 
 /// A page with one Button, 100 x 100 at the top left, whose line ends
 /// with `words`.
@@ -61,7 +62,7 @@ impl Fx {
 
     /// A finger on the Button's middle.
     fn finger(&mut self, phase: Phase) {
-        let t = Touch { phase, x: 50.0, y: 50.0, t: self.now, id: 1, ..Touch::PLAIN };
+        let t = Touch { phase, at: PointEpx::new(50.0, 50.0), t: self.now, id: 1, ..Touch::PLAIN };
         let _ = self.input.touch(&self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, t);
     }
 

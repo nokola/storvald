@@ -27,7 +27,7 @@ use swash::scale::{Render, ScaleContext, Source, StrikeWith};
 use swash::zeno::{Angle, Format, Transform, Vector};
 use swash::FontRef;
 
-use gogo_ui::FontKey;
+use gogo_ui::{FontKey, Px, SizePx};
 
 use super::{cache_key, embolden, page_bit, split_style, straight_from_premultiplied, Atlas, FaceMetrics, GlyphQuad, KeptMeasure, Slot, TextEngine, TextPx, TextWork, ATLAS_GLYPH_MAX_PX, ATLAS_PAGE_SIDE, BOLD_GROW_PER_PX, CACHE_CAP, COLOR_ATLAS_PAGE_SIDE, NARROWEST_WRAP_KEY};
 
@@ -710,17 +710,18 @@ impl TextEngine {
     /// Lays `text` out into `self.parley.layout`.
     ///
     /// Returns whether the text is settled (`ParleyParts::is_settled`).
-    fn lay_out(&mut self, text: &str, size: TextPx, max_width: Option<f32>, font: Option<&str>, wrap: Wrap) -> bool {
-        let line_height: f32 = self.metrics(font).line_height(size);
+    fn lay_out(&mut self, text: &str, size: TextPx, max_width: Option<Px>, font: Option<&str>, wrap: Wrap) -> bool {
+        let line_height: Px = self.metrics(font).line_height(size);
         // Not `self.face`: the face is read while `self.parley` is
         // written.
         let face: Option<&Face> = font.and_then(|f| self.faces.get(split_style(f).0)).or(self.default_face.as_ref());
-        self.parley.lay_out(text, size.font_size, line_height, max_width, face, wrap)
+        // `parley` takes plain numbers: device pixels here.
+        self.parley.lay_out(text, size.font_size.0, line_height.0, max_width.map(|width| width.0), face, wrap)
     }
 
     /// Width and height in device pixels.
-    pub fn measure(&mut self, text: &str, size: TextPx, max_width: Option<f32>, font: Option<&str>) -> (f32, f32) {
-        let key = cache_key(text, size, max_width, font, 0.0, 0);
+    pub fn measure(&mut self, text: &str, size: TextPx, max_width: Option<Px>, font: Option<&str>) -> SizePx {
+        let key = cache_key(text, size, max_width, font, Px::ZERO, 0);
         if let Some(kept) = self.measure_cache.get(&key) {
             return kept.size;
         }
@@ -734,8 +735,8 @@ impl TextEngine {
             w = w.max(line_width(&line));
             lines += 1.0;
         }
-        let h = self.metrics(font).block_height(size, lines);
-        let v = (w.ceil(), h);
+        let h: Px = self.metrics(font).block_height(size, lines);
+        let v: SizePx = SizePx { w: Px(w.ceil()), h };
         if self.measure_cache.len() >= CACHE_CAP {
             self.measure_cache.clear();
         }
@@ -749,15 +750,15 @@ impl TextEngine {
     /// Needed because `measure` at a wrap width of 0 breaks between
     /// letters and answers one letter's width; a wrapping label sized by
     /// that wraps one letter per line.
-    pub fn narrowest_wrap(&mut self, text: &str, size: TextPx, font: Option<&str>) -> f32 {
+    pub fn narrowest_wrap(&mut self, text: &str, size: TextPx, font: Option<&str>) -> Px {
         // The answer shares the measure cache under a key of its own: a
         // text alignment no `measure` asks with (it asks with 0).
-        let key = cache_key(text, size, None, font, 0.0, NARROWEST_WRAP_KEY);
+        let key = cache_key(text, size, None, font, Px::ZERO, NARROWEST_WRAP_KEY);
         if let Some(kept) = self.measure_cache.get(&key) {
-            return kept.size.0;
+            return kept.size.w;
         }
         let started: Instant = Instant::now();
-        let is_settled: bool = self.lay_out(text, size, Some(0.0), font, Wrap::Word);
+        let is_settled: bool = self.lay_out(text, size, Some(Px::ZERO), font, Wrap::Word);
         self.work.shapes_to_measure += 1;
         self.work.seconds_shaping_to_measure += started.elapsed().as_secs_f32();
         let mut w: f32 = 0.0;
@@ -775,11 +776,11 @@ impl TextEngine {
                 w = w.max(to - from);
             }
         }
-        let w: f32 = w.ceil();
+        let w: Px = Px(w.ceil());
         if self.measure_cache.len() >= CACHE_CAP {
             self.measure_cache.clear();
         }
-        self.measure_cache.insert(key, KeptMeasure { size: (w, 0.0), is_settled });
+        self.measure_cache.insert(key, KeptMeasure { size: SizePx { w, h: Px::ZERO }, is_settled });
         w
     }
 
@@ -787,9 +788,12 @@ impl TextEngine {
     ///
     /// Returns whether the text is settled (`ParleyParts::is_settled`).
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn shape_pass(&mut self, text: &str, size: TextPx, max_width: Option<f32>, font: Option<&str>, box_w: f32, halign: u8, out: &mut Vec<GlyphQuad>) -> bool {
+    pub(crate) fn shape_pass(&mut self, text: &str, size: TextPx, max_width: Option<Px>, font: Option<&str>, box_w: Px, halign: u8, out: &mut Vec<GlyphQuad>) -> bool {
         let (bold, is_italic) = Self::style(font);
-        let line_height: f32 = self.metrics(font).line_height(size);
+        // Plain numbers from here to the quads: `parley` places glyphs in
+        // numbers with no unit, device pixels all of them.
+        let line_height: f32 = self.metrics(font).line_height(size).0;
+        let box_w: f32 = box_w.0;
         let started: Instant = Instant::now();
         let is_settled: bool = self.lay_out(text, size, max_width, font, if max_width.is_some() { Wrap::WordOrLetter } else { Wrap::None });
         self.work.shapes_to_draw += 1;
@@ -829,7 +833,7 @@ impl TextEngine {
                     }
                     h.finish()
                 };
-                let key: GlyphKey = GlyphKey { face: FaceId::of(placed.run.font()), glyph: placed.glyph.id as u16, font_size_bits: size.font_size.to_bits(), x_quarter, is_italic, coords };
+                let key: GlyphKey = GlyphKey { face: FaceId::of(placed.run.font()), glyph: placed.glyph.id as u16, font_size_bits: size.font_size.0.to_bits(), x_quarter, is_italic, coords };
                 let Some(slot) = self.slot(key, bold, &placed, &text[placed.cluster.clone()]) else { return };
                 if slot.width == 0 || slot.height == 0 {
                     return;
@@ -841,13 +845,13 @@ impl TextEngine {
                     atlas.note_used(page_bit(slot.page), self.frame);
                 }
                 out.push(GlyphQuad {
-                    x: shift.round() + glyph_x as f32 + slot.left as f32,
+                    x: Px(shift.round() + glyph_x as f32 + slot.left as f32),
                     // Half of the line gap sits above each line;
                     // `block_height` counts none above the first, so
                     // every row moves up by half a gap.
-                    y: (line_y - size.line_gap / 2.0).round() + glyph_y as f32 - slot.top as f32,
-                    w: slot.width as f32,
-                    h: slot.height as f32,
+                    y: Px((line_y - size.line_gap.0 / 2.0).round() + glyph_y as f32 - slot.top as f32),
+                    w: Px(slot.width as f32),
+                    h: Px(slot.height as f32),
                     uv: [slot.u0, slot.v0, slot.u1, slot.v1],
                     color: slot.color,
                     page: slot.page,

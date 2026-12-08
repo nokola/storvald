@@ -31,10 +31,11 @@ use std::path::PathBuf;
 use gogo_ui::anim::Finish;
 use gogo_ui::KeptFrame;
 use gogo_ui::draw::{Draw, GradientKind, draw};
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{PropKey, Color_Straight_Srgb_4xU8_RGBA, Value};
 use gogo_ui::runtime::{HOVERED, Runtime, resolve};
 use gogo_ui::{BuildOptions, Compiled, Diagnostic, Page, build_pages, compile, has_errors};
+use gogo_ui::Epx;
 
 // ------------------------------------------------------------------ helpers
 
@@ -63,6 +64,11 @@ fn mentions(src: &str, needle: &str) -> bool {
 
 fn near(a: f32, b: f32) -> bool {
     (a - b).abs() < 1e-4
+}
+
+/// `near` for two lengths.
+fn near_epx(a: Epx, b: Epx) -> bool {
+    (a - b).abs() < Epx(1e-4)
 }
 
 /// One compiled anim track, readable: (node, channel, from, to, start,
@@ -100,10 +106,10 @@ fn lane<'a>(all: &'a [Lane], node: &str, channel: &str) -> &'a Lane {
 }
 
 /// Compile, resolve at the start state, lay out in a 200×200 frame, draw.
-fn scene(src: &str) -> (Page, Vec<Rect>, Vec<Draw>) {
+fn scene(src: &str) -> (Page, Vec<RectEpx>, Vec<Draw>) {
     let c = ok(src);
     let rt = Runtime::new(&c.page);
-    let f = KeptFrame::fresh(&c.page, resolve(&c.page, &rt), Rect::new(0.0, 0.0, 200.0, 200.0), &FixedAdvance);
+    let f = KeptFrame::fresh(&c.page, resolve(&c.page, &rt), RectEpx::new(0.0, 0.0, 200.0, 200.0), &FixedAdvance);
     let rects = f.rects();
     let draws = draw(&c.page, f.frame());
     (c.page, rects.to_vec(), draws)
@@ -136,7 +142,7 @@ fn positions(g: &Grad) -> Vec<f32> {
     g.stops.iter().map(|s| s.0).collect()
 }
 
-fn circles(draws: &[Draw]) -> Vec<(Rect, Color_Straight_Srgb_4xU8_RGBA, f32, Color_Straight_Srgb_4xU8_RGBA)> {
+fn circles(draws: &[Draw]) -> Vec<(RectEpx, Color_Straight_Srgb_4xU8_RGBA, Epx, Color_Straight_Srgb_4xU8_RGBA)> {
     draws
         .iter()
         .filter_map(|d| match d {
@@ -146,7 +152,7 @@ fn circles(draws: &[Draw]) -> Vec<(Rect, Color_Straight_Srgb_4xU8_RGBA, f32, Col
         .collect()
 }
 
-fn rect_of(page: &Page, rects: &[Rect], name: &str) -> Rect {
+fn rect_of(page: &Page, rects: &[RectEpx], name: &str) -> RectEpx {
     rects[(page.find(name).unwrap()).index()]
 }
 
@@ -182,17 +188,17 @@ fn each_staggers_its_wearers_and_disarms_at_the_end() {
     rt.play_id(&page, fancy, Finish::Nothing);
     rt.tick(&mut page, 0.05);
     // b-held-from-y / b-held-from-a: b's pinned from-values hold before its stagger.
-    assert!(near(rt.motion[b].translate[1], 40.0), "{:?}", rt.motion[b]);
+    assert!(near_epx(rt.motion[b].translate.y, Epx(40.0)), "{:?}", rt.motion[b]);
     assert!(near(rt.motion[b].opacity, 0.0), "{:?}", rt.motion[b]);
     // a-sliding.
-    assert!(rt.motion[a].translate[1] < 40.0 && rt.motion[a].opacity > 0.0, "{:?}", rt.motion[a]);
+    assert!(rt.motion[a].translate.y < Epx(40.0) && rt.motion[a].opacity > 0.0, "{:?}", rt.motion[a]);
     rt.tick(&mut page, 0.2);
     // a-pop-up: t=0.25, a's pop is on the way out.
     assert!(rt.motion[a].scale[0] > 1.0, "{:?}", rt.motion[a]);
     rt.tick(&mut page, 0.3);
     // done + identity-disarmed.
     assert!(!rt.is_playing_id(fancy));
-    assert!(near(rt.motion[a].scale[0], 1.0) && near(rt.motion[b].translate[1], 0.0) && near(rt.motion[a].opacity, 1.0) && near(rt.motion[b].opacity, 1.0), "a {:?} b {:?}", rt.motion[a], rt.motion[b]);
+    assert!(near(rt.motion[a].scale[0], 1.0) && near_epx(rt.motion[b].translate.y, Epx(0.0)) && near(rt.motion[a].opacity, 1.0) && near(rt.motion[b].opacity, 1.0), "a {:?} b {:?}", rt.motion[a], rt.motion[b]);
 }
 
 /// `_structured_anim_tests` 7852-7861 (each.flat-autoreverse-build,
@@ -538,7 +544,7 @@ fn images_are_embedded_at_build_and_a_missing_file_fails_it() {
     let c = ok("View v { Image a source=\"res://gogo_lazy_test.png\" }");
     let key = c.images.get("res://gogo_lazy_test.png").expect("a source= is interned");
     let rt = Runtime::new(&c.page);
-    let f = KeptFrame::fresh(&c.page, resolve(&c.page, &rt), Rect::new(0.0, 0.0, 200.0, 200.0), &FixedAdvance);
+    let f = KeptFrame::fresh(&c.page, resolve(&c.page, &rt), RectEpx::new(0.0, 0.0, 200.0, 200.0), &FixedAdvance);
     let draws = draw(&c.page, f.frame());
     assert!(draws.iter().any(|d| matches!(d, Draw::Image { image, .. } if *image == key)), "the draw carries the build-wide image id: {draws:#?}");
     let _ = std::fs::remove_dir_all(&dir);
@@ -594,7 +600,7 @@ fn loading_belongs_on_an_image() {
 fn radial_gradient_with_a_plateau_reaches_the_draw_list() {
     let (page, rects, draws) = scene("View v { Gradient glow 35x35, fill=radial, stops=[#FFFFFF6B@0, #FFFFFF6B@0.94, #FFFFFF00@1] }");
     let glow = rect_of(&page, &rects, "glow");
-    assert_eq!((glow.w, glow.h), (35.0, 35.0), "{glow:?}");
+    assert_eq!((glow.w, glow.h), (Epx(35.0), Epx(35.0)), "{glow:?}");
     let g = gradients(&draws);
     assert_eq!(g.len(), 1, "one draw per gradient: {g:#?}");
     assert_eq!(g[0].kind, GradientKind::Radial, "{g:#?}");
@@ -702,7 +708,7 @@ fn stops_are_live_per_stop_properties() {
     let mut rt = Runtime::new(&c.page);
     let g = c.page.find("g").unwrap();
     rt.set_prop(g, PropKey::StopColor(1), Value::VColor(Color_Straight_Srgb_4xU8_RGBA([0xE5, 0x14, 0x00, 0xFF])));
-    let f = KeptFrame::fresh(&c.page, resolve(&c.page, &rt), Rect::new(0.0, 0.0, 200.0, 200.0), &FixedAdvance);
+    let f = KeptFrame::fresh(&c.page, resolve(&c.page, &rt), RectEpx::new(0.0, 0.0, 200.0, 200.0), &FixedAdvance);
     let list = gradients(&draw(&c.page, f.frame()));
     assert_eq!(list[0].stops[0].1, Color_Straight_Srgb_4xU8_RGBA([0xE5, 0x14, 0x00, 0xFF]), "{list:#?}");
     assert_eq!(list[0].stops[1].1, Color_Straight_Srgb_4xU8_RGBA([0x00, 0x00, 0x00, 0xFF]), "the other stop holds: {list:#?}");
@@ -840,23 +846,23 @@ fn retired_radial_and_ellipse_are_unknown_kinds() {
 fn circle_disc_ring_and_when_color() {
     let (page, rects, draws) = scene("View v { Circle dot 24x24, color=$accent }\n$accent = #E51400FF\n");
     let dot = rect_of(&page, &rects, "dot");
-    assert_eq!((dot.w, dot.h), (24.0, 24.0), "{dot:?}");
+    assert_eq!((dot.w, dot.h), (Epx(24.0), Epx(24.0)), "{dot:?}");
     let c = circles(&draws);
     assert_eq!(c.len(), 1, "{draws:#?}");
-    assert_eq!(c[0], (dot, Color_Straight_Srgb_4xU8_RGBA([0xE5, 0x14, 0x00, 0xFF]), 0.0, Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT), "{c:?}");
+    assert_eq!(c[0], (dot, Color_Straight_Srgb_4xU8_RGBA([0xE5, 0x14, 0x00, 0xFF]), Epx(0.0), Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT), "{c:?}");
 
     let (_, _, draws) = scene("View v { Circle ring width=50, height=50, border_color=#E51400FF, border_thickness=1.5 }");
     let c = circles(&draws);
     assert_eq!(c.len(), 1, "{draws:#?}");
     assert_eq!(c[0].1.0[3], 0, "the fill stays clear: {c:?}");
-    assert!(near(c[0].2, 1.5) && c[0].3 == Color_Straight_Srgb_4xU8_RGBA([0xE5, 0x14, 0x00, 0xFF]), "{c:?}");
+    assert!(near_epx(c[0].2, Epx(1.5)) && c[0].3 == Color_Straight_Srgb_4xU8_RGBA([0xE5, 0x14, 0x00, 0xFF]), "{c:?}");
 
     let c = ok("View v { Circle c 24x24, color=#FFFFFFFF {\n    when hovered color=#FF0000FF\n} }");
     let page = c.page;
     let mut rt = Runtime::new(&page);
     let id = page.find("c").unwrap();
     let fill = |rt: &Runtime| {
-        let f = KeptFrame::fresh(&page, resolve(&page, rt), Rect::new(0.0, 0.0, 200.0, 200.0), &FixedAdvance);
+        let f = KeptFrame::fresh(&page, resolve(&page, rt), RectEpx::new(0.0, 0.0, 200.0, 200.0), &FixedAdvance);
         circles(&draw(&page, f.frame()))[0].1
     };
     assert_eq!(fill(&rt), Color_Straight_Srgb_4xU8_RGBA([0xFF, 0xFF, 0xFF, 0xFF]));

@@ -6,13 +6,14 @@
 use gogo_ui::KeptFrame;
 use gogo_ui::compile;
 use gogo_ui::input::{Input, Key, Mods, Phase, Touch};
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{ArrangementId, NodeId, Page, PropKey, Value};
 use gogo_ui::runtime::{Item, ItemValue, Runtime, SELECTED, resolve_animated};
+use gogo_ui::{EdgesEpx, Epx, PointEpx};
 
-const VIEW: Rect = Rect { x: 0.0, y: 0.0, w: 400.0, h: 800.0 };
+const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
 /// The host's insets: left, top, right, bottom.
-const INSETS: [f32; 4] = [10.0, 20.0, 30.0, 40.0];
+const INSETS: EdgesEpx = EdgesEpx::new(10.0, 20.0, 30.0, 40.0);
 
 fn page(src: &str) -> Page {
     let c = compile(src, &|_| None);
@@ -26,7 +27,7 @@ fn runtime(page: &Page) -> Runtime {
     rt
 }
 
-fn rect(page: &Page, rt: &mut Runtime, name: &str) -> Rect {
+fn rect(page: &Page, rt: &mut Runtime, name: &str) -> RectEpx {
     let look = resolve_animated(page, rt);
     KeptFrame::fresh(page, look, VIEW, &FixedAdvance).rects()[page.find(name).unwrap_or_else(|| panic!("no node named {name}")).index()]
 }
@@ -38,7 +39,7 @@ fn host(q_words: &str) -> String {
 
 /// `q`'s rect, then `t`'s: with the word on `q`'s line, with `q` at rest,
 /// and with the word written by `when wide { q.<word> = <value> }`.
-fn line_rest_when(own: &str, word: &str, value: &str) -> [(Rect, Rect); 3] {
+fn line_rest_when(own: &str, word: &str, value: &str) -> [(RectEpx, RectEpx); 3] {
     let on_line = page(&host(&format!("{own}, {word}={value}")));
     let mut rt = runtime(&on_line);
     let line = (rect(&on_line, &mut rt, "q"), rect(&on_line, &mut rt, "t"));
@@ -81,7 +82,7 @@ fn min_size_in_a_when_is_min_size() {
 fn a_fill_cap_in_a_when_caps_at_the_parent() {
     // Not 0 wide: `max_width = fill` is the parent's width, as on a line.
     let [line, rest, when] = line_rest_when("width=fill, height=80", "max_width", "fill");
-    assert_eq!(line.0.w, 360.0);
+    assert_eq!(line.0.w, Epx(360.0));
     assert_eq!(when, line, "at rest: {rest:?}");
 }
 
@@ -90,10 +91,10 @@ fn a_weighted_fill_in_a_when_keeps_its_weight() {
     let on_line = page("View v {\n Row r width=300, height=60 {\n Button a text=\"a\", width=fill(3)\n Button b text=\"b\", width=fill\n }\n}");
     let mut rt = runtime(&on_line);
     let line = rect(&on_line, &mut rt, "a");
-    assert_eq!(line.w, 225.0, "three shares of four");
+    assert_eq!(line.w, Epx(225.0), "three shares of four");
     let posed = page("arrangement wide\nView v {\n Row r width=300, height=60 {\n Button a text=\"a\", width=fill\n Button b text=\"b\", width=fill\n }\n}\nwhen wide { a.width = fill(3) }");
     let mut rt = runtime(&posed);
-    assert_eq!(rect(&posed, &mut rt, "a").w, 150.0, "at rest: one share of two");
+    assert_eq!(rect(&posed, &mut rt, "a").w, Epx(150.0), "at rest: one share of two");
     rt.go_instant_id(ArrangementId::from_index(0));
     assert_eq!(rect(&posed, &mut rt, "a"), line, "`a.width = fill(3)` in a `when` gives what `width=fill(3)` gives on the line");
 }
@@ -111,23 +112,23 @@ fn safe_in_a_when_adds_the_inset() {
 fn a_number_in_a_when_over_a_safe_side_drops_the_inset() {
     let posed = page(&format!("arrangement open\n{}\nwhen open {{ q.margin_bottom = 0 }}", host("width=100, height=80, valign=bottom, margin_bottom=safe")));
     let mut rt = runtime(&posed);
-    assert_eq!(rect(&posed, &mut rt, "q").y, 600.0 - 80.0 - INSETS[3], "at rest the box is lifted by the bottom inset");
+    assert_eq!(rect(&posed, &mut rt, "q").y, Epx(600.0 - 80.0) - INSETS.bottom, "at rest the box is lifted by the bottom inset");
     rt.go_instant_id(ArrangementId::from_index(0));
-    assert_eq!(rect(&posed, &mut rt, "q").y, 600.0 - 80.0, "`margin_bottom = 0` puts the box on its parent's bottom edge");
+    assert_eq!(rect(&posed, &mut rt, "q").y, Epx(600.0 - 80.0), "`margin_bottom = 0` puts the box on its parent's bottom edge");
     let padded = page(&format!("arrangement open\n{}\nwhen open {{ q.padding_left = 4 }}", host("width=100, height=80, padding_left=safe")));
     let mut rt = runtime(&padded);
-    assert_eq!(rect(&padded, &mut rt, "t").x, INSETS[0], "at rest the content starts after the left inset");
+    assert_eq!(rect(&padded, &mut rt, "t").x, INSETS.left, "at rest the content starts after the left inset");
     rt.go_instant_id(ArrangementId::from_index(0));
-    assert_eq!(rect(&padded, &mut rt, "t").x, 4.0, "`padding_left = 4` is the whole padding");
+    assert_eq!(rect(&padded, &mut rt, "t").x, Epx(4.0), "`padding_left = 4` is the whole padding");
 }
 
 #[test]
 fn a_theme_number_in_a_when_is_read() {
     let posed = page(&format!("theme {{\n $wide_w = 77\n}}\narrangement wide\n{}\nwhen wide {{ q.width = $wide_w }}", host("width=100, height=80")));
     let mut rt = runtime(&posed);
-    assert_eq!(rect(&posed, &mut rt, "q").w, 100.0);
+    assert_eq!(rect(&posed, &mut rt, "q").w, Epx(100.0));
     rt.go_instant_id(ArrangementId::from_index(0));
-    assert_eq!(rect(&posed, &mut rt, "q").w, 77.0, "`q.width = $wide_w` reads the theme's number");
+    assert_eq!(rect(&posed, &mut rt, "q").w, Epx(77.0), "`q.width = $wide_w` reads the theme's number");
 }
 
 #[test]
@@ -141,12 +142,12 @@ fn placement_words_written_from_code_read_as_on_the_line() {
     let mut rt = runtime(&capped);
     let fill = Value::VIdent(capped.intern("fill"));
     rt.set_prop(capped.find("q").unwrap(), PropKey::MaxWidth, fill);
-    assert_eq!(rect(&capped, &mut rt, "q").w, 360.0);
+    assert_eq!(rect(&capped, &mut rt, "q").w, Epx(360.0));
     // A number from code over a `safe` side is the whole margin.
     let lifted = page(&host("width=100, height=80, valign=bottom, margin_bottom=safe"));
     let mut rt = runtime(&lifted);
     rt.set_prop(lifted.find("q").unwrap(), PropKey::MarginBottom, Value::VNum(0.0));
-    assert_eq!(rect(&lifted, &mut rt, "q").y, 600.0 - 80.0);
+    assert_eq!(rect(&lifted, &mut rt, "q").y, Epx(600.0 - 80.0));
 }
 
 // ----- code writes of `max_length` and `select` ---------------------------
@@ -239,7 +240,7 @@ impl Rows {
             let look = resolve_animated(&self.page, &mut self.rt);
             let kept = KeptFrame::fresh(&self.page, look, VIEW, &FixedAdvance);
             let r = kept.rects()[self.rows[row].index()];
-            self.input.touch(&self.page, &mut self.rt, kept.frame(), &FixedAdvance, Touch { phase, x: r.x + r.w / 2.0, y: r.y + r.h / 2.0, t: t + row as f64, id: 1, ..Touch::PLAIN });
+            self.input.touch(&self.page, &mut self.rt, kept.frame(), &FixedAdvance, Touch { phase, at: PointEpx { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 }, t: t + row as f64, id: 1, ..Touch::PLAIN });
         }
     }
 
@@ -290,7 +291,7 @@ fn a_code_write_of_select_lets_go_of_what_the_new_mode_cannot_hold() {
 
 const SEATS: &str = "View v {\n Panel left width=100, height=100 {\n Panel q width=40, height=40, background=#202020 {\n seat inner\n }\n }\n Panel right width=100, height=100, halign=right {\n seat s\n }\n Panel plain width=50, height=50, valign=bottom\n}";
 
-fn seat_from_code(name: &str) -> Rect {
+fn seat_from_code(name: &str) -> RectEpx {
     let mut page = page(SEATS);
     let mut rt = Runtime::new(&page);
     let word = page.intern(name);
@@ -300,8 +301,8 @@ fn seat_from_code(name: &str) -> Rect {
 
 #[test]
 fn a_seat_written_from_code_moves_the_node() {
-    assert_eq!(seat_from_code("s").x, 300.0, "q sits in the seat of the right Panel");
-    assert_eq!(seat_from_code("home").x, 0.0, "`home` is where its line put it");
+    assert_eq!(seat_from_code("s").x, Epx(300.0), "q sits in the seat of the right Panel");
+    assert_eq!(seat_from_code("home").x, Epx(0.0), "`home` is where its line put it");
 }
 
 /// A name that is no declared seat: a debug build stops, as a file's

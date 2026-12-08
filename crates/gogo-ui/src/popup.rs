@@ -20,9 +20,10 @@
 //!   rectangles of a shown Popup and of what it holds from that corner
 //!   to their place against the parent's rectangle.
 
-use crate::layout::Rect;
+use crate::layout::RectEpx;
 use crate::page::{NodeId, Page, PropKey};
 use crate::runtime::Resolved;
+use crate::units::*;
 
 /// The side of its parent's rectangle a Popup opens on: the word after
 /// `side=`.
@@ -91,22 +92,22 @@ impl PopupAlign {
 /// first.
 ///
 /// Returns the Popup's top left corner.
-pub fn popup_corner(parent: Rect, size: (f32, f32), side: PopupSide, align: PopupAlign, bounds: Rect) -> (f32, f32) {
-    let along = |start: f32, length: f32, own: f32| -> f32 {
+pub fn popup_corner(parent: RectEpx, size: SizeEpx, side: PopupSide, align: PopupAlign, bounds: RectEpx) -> PointEpx {
+    let along = |start: Epx, length: Epx, own: Epx| -> Epx {
         match align {
             PopupAlign::Start => start,
             PopupAlign::Center => start + (length - own) / 2.0,
             PopupAlign::End => start + length - own,
         }
     };
-    let (x, y): (f32, f32) = match side {
-        PopupSide::Top => (along(parent.x, parent.w, size.0), parent.y - size.1),
-        PopupSide::Bottom => (along(parent.x, parent.w, size.0), parent.bottom()),
-        PopupSide::Left => (parent.x - size.0, along(parent.y, parent.h, size.1)),
-        PopupSide::Right => (parent.right(), along(parent.y, parent.h, size.1)),
+    let (x, y): (Epx, Epx) = match side {
+        PopupSide::Top => (along(parent.x, parent.w, size.w), parent.y - size.h),
+        PopupSide::Bottom => (along(parent.x, parent.w, size.w), parent.bottom()),
+        PopupSide::Left => (parent.x - size.w, along(parent.y, parent.h, size.h)),
+        PopupSide::Right => (parent.right(), along(parent.y, parent.h, size.h)),
     };
-    let inside = |at: f32, own: f32, start: f32, length: f32| -> f32 { at.min(start + length - own).max(start) };
-    (inside(x, size.0, bounds.x, bounds.w), inside(y, size.1, bounds.y, bounds.h))
+    let inside = |at: Epx, own: Epx, start: Epx, length: Epx| -> Epx { at.min(start + length - own).max(start) };
+    PointEpx { x: inside(x, size.w, bounds.x, bounds.w), y: inside(y, size.h, bounds.y, bounds.h) }
 }
 
 /// The side a Popup's line names. `Bottom` for a word that names none:
@@ -138,24 +139,23 @@ fn align_of(page: &Page, look: &Resolved, popup: NodeId) -> PopupAlign {
 /// same rectangles it moves nothing the second time, as each Popup is
 /// then where it belongs; called on rectangles of another look it reads
 /// the wrong parent.
-pub(crate) fn seat_popups(page: &Page, look: &Resolved, viewport: Rect, rects: &mut [Rect]) {
-    let bounds: Rect = viewport.inset(look.safe[0], look.safe[1], look.safe[2], look.safe[3]);
+pub(crate) fn seat_popups(page: &Page, look: &Resolved, viewport: RectEpx, rects: &mut [RectEpx]) {
+    let bounds: RectEpx = viewport.inset(look.safe);
     for at in 0..page.popups.len() {
         let popup: NodeId = page.popups[at];
         let parent: NodeId = page.declared_parent(popup);
         if popup.index() >= rects.len() || parent.index() >= rects.len() || look.gone(page, popup) {
             continue;
         }
-        let own: Rect = rects[popup.index()];
-        let (x, y): (f32, f32) = popup_corner(rects[parent.index()], (own.w, own.h), side_of(page, look, popup), align_of(page, look, popup), bounds);
-        let (dx, dy): (f32, f32) = (x - own.x, y - own.y);
-        if dx == 0.0 && dy == 0.0 {
+        let own: RectEpx = rects[popup.index()];
+        let corner: PointEpx = popup_corner(rects[parent.index()], own.size(), side_of(page, look, popup), align_of(page, look, popup), bounds);
+        let step: PointEpx = corner - own.origin();
+        if step == PointEpx::ZERO {
             continue;
         }
         for node in look.tree.subtree(popup) {
-            let rect: &mut Rect = &mut rects[node.index()];
-            rect.x += dx;
-            rect.y += dy;
+            let rect: &mut RectEpx = &mut rects[node.index()];
+            *rect = rect.moved(step);
         }
     }
 }
@@ -164,27 +164,27 @@ pub(crate) fn seat_popups(page: &Page, look: &Resolved, viewport: Rect, rects: &
 mod tests {
     use super::*;
 
-    const PAGE: Rect = Rect { x: 0.0, y: 0.0, w: 320.0, h: 680.0 };
-    const BUTTON: Rect = Rect { x: 200.0, y: 600.0, w: 60.0, h: 50.0 };
+    const PAGE: RectEpx = RectEpx::new(0.0, 0.0, 320.0, 680.0);
+    const BUTTON: RectEpx = RectEpx::new(200.0, 600.0, 60.0, 50.0);
 
     #[test]
     fn a_popup_sits_against_the_side_its_line_names() {
-        assert_eq!(popup_corner(BUTTON, (70.0, 300.0), PopupSide::Top, PopupAlign::Center, PAGE), (195.0, 300.0), "above, centered: its bottom on the button's top");
-        assert_eq!(popup_corner(BUTTON, (70.0, 20.0), PopupSide::Bottom, PopupAlign::Start, PAGE), (200.0, 650.0), "under it, left edges in line");
-        assert_eq!(popup_corner(BUTTON, (70.0, 20.0), PopupSide::Top, PopupAlign::End, PAGE), (190.0, 580.0), "above it, right edges in line");
-        assert_eq!(popup_corner(BUTTON, (40.0, 20.0), PopupSide::Left, PopupAlign::Start, PAGE), (160.0, 600.0), "left of it, top edges in line");
-        assert_eq!(popup_corner(BUTTON, (40.0, 20.0), PopupSide::Right, PopupAlign::Center, PAGE), (260.0, 615.0), "right of it, centered");
-        assert_eq!(popup_corner(BUTTON, (40.0, 20.0), PopupSide::Left, PopupAlign::End, PAGE), (160.0, 630.0), "left of it, bottom edges in line");
+        assert_eq!(popup_corner(BUTTON, SizeEpx::new(70.0, 300.0), PopupSide::Top, PopupAlign::Center, PAGE), PointEpx::new(195.0, 300.0), "above, centered: its bottom on the button's top");
+        assert_eq!(popup_corner(BUTTON, SizeEpx::new(70.0, 20.0), PopupSide::Bottom, PopupAlign::Start, PAGE), PointEpx::new(200.0, 650.0), "under it, left edges in line");
+        assert_eq!(popup_corner(BUTTON, SizeEpx::new(70.0, 20.0), PopupSide::Top, PopupAlign::End, PAGE), PointEpx::new(190.0, 580.0), "above it, right edges in line");
+        assert_eq!(popup_corner(BUTTON, SizeEpx::new(40.0, 20.0), PopupSide::Left, PopupAlign::Start, PAGE), PointEpx::new(160.0, 600.0), "left of it, top edges in line");
+        assert_eq!(popup_corner(BUTTON, SizeEpx::new(40.0, 20.0), PopupSide::Right, PopupAlign::Center, PAGE), PointEpx::new(260.0, 615.0), "right of it, centered");
+        assert_eq!(popup_corner(BUTTON, SizeEpx::new(40.0, 20.0), PopupSide::Left, PopupAlign::End, PAGE), PointEpx::new(160.0, 630.0), "left of it, bottom edges in line");
     }
 
     #[test]
     fn a_popup_is_moved_the_least_that_keeps_it_inside_the_page() {
-        assert_eq!(popup_corner(BUTTON, (200.0, 100.0), PopupSide::Top, PopupAlign::Center, PAGE), (120.0, 500.0), "wider than the room to the right: its right edge on the page's");
-        assert_eq!(popup_corner(BUTTON, (70.0, 100.0), PopupSide::Bottom, PopupAlign::Center, PAGE), (195.0, 580.0), "no room under the button: it covers the button");
-        assert_eq!(popup_corner(Rect::new(4.0, 4.0, 20.0, 20.0), (100.0, 40.0), PopupSide::Top, PopupAlign::Center, PAGE), (0.0, 0.0), "past the top left corner: back to it");
-        assert_eq!(popup_corner(BUTTON, (400.0, 100.0), PopupSide::Top, PopupAlign::Center, PAGE).0, 0.0, "wider than the page: from the left edge, the rest runs past the right");
-        let safe: Rect = PAGE.inset(0.0, 30.0, 0.0, 20.0);
-        assert_eq!(popup_corner(Rect::new(100.0, 40.0, 60.0, 20.0), (60.0, 30.0), PopupSide::Top, PopupAlign::Center, safe), (100.0, 30.0), "the page's safe area is the room, not the window");
+        assert_eq!(popup_corner(BUTTON, SizeEpx::new(200.0, 100.0), PopupSide::Top, PopupAlign::Center, PAGE), PointEpx::new(120.0, 500.0), "wider than the room to the right: its right edge on the page's");
+        assert_eq!(popup_corner(BUTTON, SizeEpx::new(70.0, 100.0), PopupSide::Bottom, PopupAlign::Center, PAGE), PointEpx::new(195.0, 580.0), "no room under the button: it covers the button");
+        assert_eq!(popup_corner(RectEpx::new(4.0, 4.0, 20.0, 20.0), SizeEpx::new(100.0, 40.0), PopupSide::Top, PopupAlign::Center, PAGE), PointEpx::new(0.0, 0.0), "past the top left corner: back to it");
+        assert_eq!(popup_corner(BUTTON, SizeEpx::new(400.0, 100.0), PopupSide::Top, PopupAlign::Center, PAGE).x, Epx(0.0), "wider than the page: from the left edge, the rest runs past the right");
+        let safe: RectEpx = PAGE.inset(EdgesEpx::new(0.0, 30.0, 0.0, 20.0));
+        assert_eq!(popup_corner(RectEpx::new(100.0, 40.0, 60.0, 20.0), SizeEpx::new(60.0, 30.0), PopupSide::Top, PopupAlign::Center, safe), PointEpx::new(100.0, 30.0), "the page's safe area is the room, not the window");
     }
 
     #[test]

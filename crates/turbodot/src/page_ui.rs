@@ -7,12 +7,13 @@ use std::sync::Arc;
 #[cfg(feature = "gpu")]
 use gogo_ui::page::{PropKey, Value};
 use gogo_ui::runtime::{Item, ItemKey, Resolved};
-use gogo_ui::{CommandSurface, EventList, FontKey, Kind, Mods, NO_NODE, NO_STR, NodeId, NodeName, PictureSurface, Rect, RepeatName, Visibility};
+use gogo_ui::{CommandSurface, EventList, FontKey, Kind, Mods, NO_NODE, NO_STR, NodeId, NodeName, PictureSurface, RectEpx, RepeatName, Visibility};
 
 use crate::pages::{CodePicture, PageUi};
+use gogo_ui::{Epx, PointEpx};
 
 /// Distance one notch of a mouse wheel moves a scrolling box, in epx.
-const WHEEL_NOTCH_EPX: f32 = 48.0;
+const WHEEL_NOTCH_EPX: Epx = Epx(48.0);
 
 /// Where each node of a page sat at page's last layout.
 ///
@@ -25,7 +26,7 @@ const WHEEL_NOTCH_EPX: f32 = 48.0;
 /// Holds no borrow of the page: page's code writes its nodes
 /// (`host.ui`) while it reads rectangles from this.
 pub struct Layout<'a> {
-    rects: Arc<Vec<Rect>>,
+    rects: Arc<Vec<RectEpx>>,
     /// Ties this value to the call it was handed to, or to the borrow
     /// it was asked with: it cannot be kept past a later layout.
     of: PhantomData<&'a ()>,
@@ -34,7 +35,7 @@ pub struct Layout<'a> {
 impl Layout<'_> {
     /// Where `node` sat at that layout, in epx of the page.
     #[inline]
-    pub fn rect(&self, node: impl NodeName) -> Rect {
+    pub fn rect(&self, node: impl NodeName) -> RectEpx {
         self.rects[node.node().index()]
     }
 }
@@ -312,8 +313,8 @@ impl PageUi {
     /// keyboard, the cursor is hidden and held in place, and everything
     /// the mouse does goes to `surface`: a move with no button down to
     /// its `on:hover=`, a move with one down and each button to its
-    /// `on:pointer=`, the wheel to its `on:wheel=`. `dx` and `dy` of a
-    /// sample are then the mouse's own counts.
+    /// `on:pointer=`, the wheel to its `on:wheel=`. A sample's move is
+    /// then in the mouse's own counts (`mouse_counts`), its `step` zero.
     ///
     /// WARNING: with no cursor the user cannot press a button of the
     /// page. Give them a key that ends it: Esc is the back request
@@ -430,14 +431,14 @@ impl PageUi {
         self.runtime.selected_keys(&self.page, list)
     }
 
-    /// Writes how far content of a Scroll or List has moved: [left, up] in
-    /// epx. gogo holds the far end on next frame.
-    pub fn set_scroll(&mut self, scroll: NodeId, offset: [f32; 2]) {
+    /// Writes how far content of a Scroll or List has moved: `x` left,
+    /// `y` up. gogo holds the far end on next frame.
+    pub fn set_scroll(&mut self, scroll: NodeId, offset: PointEpx) {
         self.runtime.set_scroll(scroll, offset);
     }
 
-    /// How far content of a Scroll or List has moved: [left, up] in epx.
-    pub fn scroll_of(&self, scroll: NodeId) -> [f32; 2] {
+    /// How far content of a Scroll or List has moved: `x` left, `y` up.
+    pub fn scroll_of(&self, scroll: NodeId) -> PointEpx {
         self.runtime.scroll_of(scroll)
     }
 
@@ -468,7 +469,7 @@ impl PageUi {
     ///
     /// WARNING: only for a page that is laid out (`kept.is_laid_out`):
     /// stops program for one that never was.
-    pub(crate) fn rect_at_last_layout(&self, node: NodeId) -> Rect {
+    pub(crate) fn rect_at_last_layout(&self, node: NodeId) -> RectEpx {
         self.kept.rects()[node.index()]
     }
 
@@ -503,7 +504,7 @@ impl PageUi {
         let mut todo: Vec<(NodeId, usize)> = roots.into_iter().rev().map(|n| (n, 0)).collect();
         while let Some((node, depth)) = todo.pop() {
             let n = &self.page.nodes[node.index()];
-            let r: Rect = self.rect_at_last_layout(node);
+            let r: RectEpx = self.rect_at_last_layout(node);
             let name: &str = if n.name == NO_STR { "-" } else { self.page.str(n.name) };
             let _ = writeln!(out, "{:indent$}{} {} x={} y={} w={} h={}", "", n.kind.word(), name, r.x.round(), r.y.round(), r.w.round(), r.h.round(), indent = depth * 2);
             todo.extend(children[node.index()].iter().rev().map(|c| (*c, depth + 1)));
@@ -511,7 +512,7 @@ impl PageUi {
         out
     }
 
-    /// Mouse wheel turned by `notches` at (`x`, `y`). Positive count: turn
+    /// Mouse wheel turned by `notches` at `at`. Positive count: turn
     /// away from user.
     ///
     /// Needed because gogo pans a `Scroll` and a `List` by touch only, and
@@ -526,26 +527,26 @@ impl PageUi {
     /// `Scroll` or a `List` moved, or when mouse is over a node that
     /// takes input and has nothing to turn. `None`: page has nothing
     /// for the wheel there, and nothing moved.
-    pub fn wheel(&mut self, x: f32, y: f32, notches: f32, mods: Mods) -> Option<EventList> {
+    pub fn wheel(&mut self, at: PointEpx, notches: f32, mods: Mods) -> Option<EventList> {
         if !self.kept.is_laid_out() || notches == 0.0 {
             return None;
         }
-        let events: EventList = self.input.wheel(&self.page, &mut self.runtime, self.kept.frame(), x, y, notches, mods);
+        let events: EventList = self.input.wheel(&self.page, &mut self.runtime, self.kept.frame(), at, notches, mods);
         if !events.is_empty() {
             return Some(events);
         }
         let look: &Resolved = self.kept.look();
-        let mut node: NodeId = gogo_ui::hit(&self.page, self.kept.frame(), x, y, true)?;
+        let mut node: NodeId = gogo_ui::hit(&self.page, self.kept.frame(), at, true)?;
         while node != NO_NODE {
             if matches!(self.page.nodes[node.index()].kind, Kind::Scroll | Kind::List) {
-                let [left, top]: [f32; 2] = self.runtime.scroll_of(node);
-                self.runtime.set_scroll(node, [left, (top - notches * WHEEL_NOTCH_EPX).max(0.0)]);
+                let offset: PointEpx = self.runtime.scroll_of(node);
+                self.runtime.set_scroll(node, PointEpx { x: offset.x, y: (offset.y - notches * WHEEL_NOTCH_EPX).max(Epx::ZERO) });
                 return Some(events);
             }
             node = look.placed_parent(&self.page, node);
         }
         // A press here would be this page's: so is the turn.
-        self.hit(x, y).map(|_| events)
+        self.hit(at).map(|_| events)
     }
 }
 

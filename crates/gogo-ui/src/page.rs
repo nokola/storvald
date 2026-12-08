@@ -7,6 +7,7 @@
 //! literal (see `emit.rs`) — keep variant names unique across enums.
 
 use crate::runtime::{WidgetAnimName, HasAnims};
+use crate::units::*;
 
 /// Declares an id over `u32` as its own type: `Copy`, ordered, hashable,
 /// and an index into any `Vec<T>` / `[T]` (`page.nodes[node]`,
@@ -291,7 +292,7 @@ pub const LIST_FOCUS_FILL: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4
 /// visible focus shows it for key-driven focus only, and authoring
 /// `when focused` replaces it (the D122 per-state doctrine).
 pub const BUTTON_FOCUS_RING: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 85]);
-pub const BUTTON_FOCUS_RING_EPX: f32 = 2.0;
+pub const BUTTON_FOCUS_RING_EPX: Epx = Epx(2.0);
 /// The empty string; `name == NO_STR` = unnamed.
 pub const NO_STR: StrId = StrId(0);
 /// No translation key: the text is a literal, shown as written.
@@ -359,11 +360,12 @@ impl ImageSlice {
 
     /// The size the slice lays out at (`aspect=natural`): its untrimmed
     /// box when a packer trimmed it, so trimming never moves a layout.
-    pub fn natural_size(&self) -> (f32, f32) {
+    /// In the picture's own pixels.
+    pub fn natural_size(&self) -> SizePx {
         if self.is_trimmed() {
-            (self.untrimmed[0] as f32, self.untrimmed[1] as f32)
+            SizePx::new(self.untrimmed[0] as f32, self.untrimmed[1] as f32)
         } else {
-            (self.rect[2] as f32, self.rect[3] as f32)
+            SizePx::new(self.rect[2] as f32, self.rect[3] as f32)
         }
     }
 }
@@ -832,7 +834,7 @@ impl Kind {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Len {
     Unset,
-    Exact(f32),
+    Exact(Epx),
     Fill(f32),
     Hug(f32),
 }
@@ -854,17 +856,17 @@ pub struct Placement {
     pub valign: Align,
     pub width: Len,
     pub height: Len,
-    pub min_width: f32,
-    pub min_height: f32,
-    pub max_width: Option<f32>,
-    pub max_height: Option<f32>,
+    pub min_width: Epx,
+    pub min_height: Epx,
+    pub max_width: Option<Epx>,
+    pub max_height: Option<Epx>,
     /// `max_width=fill` / `max_height=fill`.
     pub max_width_fill: bool,
     pub max_height_fill: bool,
     /// left, top, right, bottom.
-    pub margin: [Option<f32>; 4],
+    pub margin: [Option<Epx>; 4],
     /// left, top, right, bottom — air inside the node's own box.
-    pub padding: [f32; 4],
+    pub padding: [Epx; 4],
     /// Per edge: `padding_<edge>=safe` — the platform's inset is added.
     pub padding_safe: [bool; 4],
     /// Per edge: `margin_<edge>=safe`.
@@ -877,14 +879,14 @@ impl Placement {
         valign: Align::AlignUnset,
         width: Len::Unset,
         height: Len::Unset,
-        min_width: 0.0,
-        min_height: 0.0,
+        min_width: Epx::ZERO,
+        min_height: Epx::ZERO,
         max_width: None,
         max_height: None,
         max_width_fill: false,
         max_height_fill: false,
         margin: [None; 4],
-        padding: [0.0; 4],
+        padding: [Epx::ZERO; 4],
         padding_safe: [false; 4],
         margin_safe: [false; 4],
     };
@@ -1719,14 +1721,14 @@ pub enum ScreenClass {
 
 /// At or under this width (within `EPSILON`) an upright screen is
 /// `portraitSmall`.
-const SMALL_MAX_WIDTH_EPX: f32 = 350.0;
+const SMALL_MAX_WIDTH_EPX: Epx = Epx(350.0);
 /// Past this a dimension has room for a second pane of content: an
 /// upright screen wider than this is `portraitLarge`, a sideways screen
 /// TALLER than this has `lotsOfSpace`.
-const MEDIUM_MAX_EPX: f32 = 568.0;
-const TABLET_MIN_WIDTH_EPX: f32 = 620.0;
+const MEDIUM_MAX_EPX: Epx = Epx(568.0);
+const TABLET_MIN_WIDTH_EPX: Epx = Epx(620.0);
 /// Soaks up float noise in view sizes (a 349.99-epx width is small).
-const EPSILON: f32 = 0.1;
+const EPSILON: Epx = Epx(0.1);
 
 impl ScreenClass {
     /// The word as written in a `when screen.<class>`.
@@ -1740,25 +1742,25 @@ impl ScreenClass {
         }
     }
 
-    /// The class a view size (epx) falls in — gogo's ruler, made for
+    /// The class a view size falls in — gogo's ruler, made for
     /// general-purpose apps. A sideways screen is graded by its HEIGHT
     /// (is there room under the content?), an upright one by its WIDTH.
     /// A host with its own policy can still classify itself and hand the
     /// result to `Runtime::set_screen`.
-    pub fn from_view(view_width_epx: f32, view_height_epx: f32) -> ScreenClass {
-        if view_width_epx > view_height_epx {
-            if view_height_epx > MEDIUM_MAX_EPX - EPSILON {
+    pub fn from_view(view: SizeEpx) -> ScreenClass {
+        if view.w > view.h {
+            if view.h > MEDIUM_MAX_EPX - EPSILON {
                 return ScreenClass::LotsOfSpace;
             }
             return ScreenClass::LandscapeSmall;
         }
-        if view_width_epx < SMALL_MAX_WIDTH_EPX + EPSILON {
+        if view.w < SMALL_MAX_WIDTH_EPX + EPSILON {
             return ScreenClass::PortraitSmall;
         }
-        if view_width_epx < MEDIUM_MAX_EPX - EPSILON {
+        if view.w < MEDIUM_MAX_EPX - EPSILON {
             return ScreenClass::PortraitMedium;
         }
-        if view_width_epx < TABLET_MIN_WIDTH_EPX - EPSILON {
+        if view.w < TABLET_MIN_WIDTH_EPX - EPSILON {
             return ScreenClass::PortraitLarge;
         }
         ScreenClass::LotsOfSpace
@@ -1809,8 +1811,8 @@ impl Orientation {
     }
 
     /// Landscape = wider than tall; a square screen is portrait.
-    pub fn from_view(view_width_epx: f32, view_height_epx: f32) -> Orientation {
-        if view_width_epx > view_height_epx { Orientation::Landscape } else { Orientation::Portrait }
+    pub fn from_view(view: SizeEpx) -> Orientation {
+        if view.w > view.h { Orientation::Landscape } else { Orientation::Portrait }
     }
 }
 

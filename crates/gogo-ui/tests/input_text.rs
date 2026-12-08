@@ -6,10 +6,11 @@
 use gogo_ui::draw::{Draw, draw};
 use gogo_ui::KeptFrame;
 use gogo_ui::input::{EventKind, EventList, Input, Key, MOUSE_ID, Mods, Phase, SEL_HANDLE_EPX, Touch, sel_handle_rect};
-use gogo_ui::layout::{DEFAULT_FONT_SIZE, FixedAdvance, Rect};
+use gogo_ui::layout::{DEFAULT_FONT_SIZE, FixedAdvance, RectEpx};
 use gogo_ui::page::{NodeId, PropKey, Color_Straight_Srgb_4xU8_RGBA, Value};
 use gogo_ui::runtime::{FOCUSED, Runtime, resolve};
 use gogo_ui::{Page, compile};
+use gogo_ui::{Epx, PointEpx};
 
 const SRC: &str = "View v { Column c halign=left, valign=top { Input field width=200, height=36, on:change=FieldChange, on:edit=FieldEdit; Button b text=\"ok\", width=80, height=30 } }";
 
@@ -31,27 +32,27 @@ impl Fx {
     }
     fn tap(&mut self, node: &str, t0: f64) -> EventList {
         let id = self.page.find(node).unwrap();
-        let f = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+        let f = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
         let rects = f.rects();
         let r = rects[id.index()];
         let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
-        let mut ev = self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Down, x, y, t: t0, id: 1, ..Touch::PLAIN });
-        ev.extend(self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Up, x, y, t: t0 + 0.1, id: 1, ..Touch::PLAIN }));
+        let mut ev = self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Down, at: PointEpx { x, y: y }, t: t0, id: 1, ..Touch::PLAIN });
+        ev.extend(self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Up, at: PointEpx { x, y: y }, t: t0 + 0.1, id: 1, ..Touch::PLAIN }));
         ev
     }
     /// One raw pointer sample — `id` picks the pointer (`MOUSE_ID` = the
     /// mouse; anything else is a finger).
-    fn point(&mut self, phase: Phase, x: f32, y: f32, t: f64, id: u64) -> EventList {
-        let f = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
-        self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase, x, y, t, id, ..Touch::PLAIN })
+    fn point(&mut self, phase: Phase, x: Epx, y: Epx, t: f64, id: u64) -> EventList {
+        let f = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+        self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase, at: PointEpx { x, y: y }, t, id, ..Touch::PLAIN })
     }
     /// Advances the input clock (the long-press door matures here).
     fn tick(&mut self, dt: f32) {
-        let f = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+        let f = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
         self.input.tick(&self.page, &mut self.rt, f.frame(), dt);
     }
     fn key(&mut self, k: Key) -> EventList {
-        let f = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+        let f = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
         self.input.key(&mut self.page, &mut self.rt, f.frame(), k, self.mods)
     }
     fn text(&self, node: NodeId) -> String {
@@ -102,7 +103,7 @@ fn the_caret_moves_and_rides_the_draw_list() {
     fx.key(Key::Backspace);
     assert_eq!(fx.text(field), "Xb");
     assert_eq!(fx.rt.caret, Some((field, 2)));
-    let f = KeptFrame::fresh(&fx.page, resolve(&fx.page, &fx.rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+    let f = KeptFrame::fresh(&fx.page, resolve(&fx.page, &fx.rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
     let list = draw(&fx.page, f.frame());
     assert!(list.iter().any(|d| matches!(d, Draw::Caret { index: 2, .. })), "the caret rides the draw list: {list:#?}");
 }
@@ -119,20 +120,20 @@ fn placeholder_shows_while_empty_and_max_length_caps_typing() {
     let mut input = Input::new();
     let field = page.find("field").unwrap();
     let shows_placeholder = |page: &Page, rt: &Runtime| {
-        let f = KeptFrame::fresh(page, resolve(page, rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+        let f = KeptFrame::fresh(page, resolve(page, rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
         draw(page, f.frame()).iter().any(|d| matches!(d, Draw::Text { text, .. } if page.str(*text) == "Search"))
     };
     assert!(shows_placeholder(&page, &rt), "empty field shows the placeholder");
     {
-        let f = KeptFrame::fresh(&page, resolve(&page, &rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+        let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
         let rects = f.rects();
         let r = rects[field.index()];
         let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
-        input.touch(&page, &mut rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Down, x, y, t: 0.0, id: 1, ..Touch::PLAIN });
-        input.touch(&page, &mut rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Up, x, y, t: 0.1, id: 1, ..Touch::PLAIN });
+        input.touch(&page, &mut rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Down, at: PointEpx { x, y: y }, t: 0.0, id: 1, ..Touch::PLAIN });
+        input.touch(&page, &mut rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Up, at: PointEpx { x, y: y }, t: 0.1, id: 1, ..Touch::PLAIN });
     }
     for ch in ['a', 'b', 'c', 'd'] {
-        let f = KeptFrame::fresh(&page, resolve(&page, &rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+        let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
         input.key(&mut page, &mut rt, f.frame(), Key::Char(ch), Mods::NONE);
     }
     let res = resolve(&page, &rt);
@@ -177,14 +178,14 @@ fn an_unfocused_page_ignores_keys_and_reset_forgets_without_committing() {
 
 /// FixedAdvance's per-char width — the pins below compute press x
 /// coordinates from it (0.55 em per char, layout.rs's fake).
-fn adv() -> f32 {
+fn adv() -> Epx {
     DEFAULT_FONT_SIZE * 0.55
 }
 
 /// An x that lands INSIDE char `k` of the field's text, so the nearer
 /// boundary is k (the drawn text starts 8 epx into the plate).
-fn at_char(k: usize) -> f32 {
-    8.0 + adv() * (k as f32 + 0.2)
+fn at_char(k: usize) -> Epx {
+    Epx(8.0) + adv() * (k as f32 + 0.2)
 }
 
 #[test]
@@ -261,15 +262,15 @@ fn a_press_places_the_caret_and_a_mouse_drag_selects() {
     for c in "hello world".chars() {
         fx.key(Key::Char(c));
     }
-    fx.point(Phase::Down, at_char(3), 18.0, 10.0, MOUSE_ID);
+    fx.point(Phase::Down, at_char(3), Epx(18.0), 10.0, MOUSE_ID);
     assert_eq!(fx.rt.caret, Some((field, 3)), "the press places the caret, not the end");
     assert_eq!(fx.rt.selection, None);
-    fx.point(Phase::Move, at_char(8), 18.0, 10.1, MOUSE_ID);
+    fx.point(Phase::Move, at_char(8), Epx(18.0), 10.1, MOUSE_ID);
     assert_eq!(fx.rt.selection, Some((field, 3, 8)), "the mouse drag selects");
-    fx.point(Phase::Up, at_char(8), 18.0, 10.2, MOUSE_ID);
+    fx.point(Phase::Up, at_char(8), Epx(18.0), 10.2, MOUSE_ID);
     assert_eq!(fx.input.selected_text(&fx.page, &fx.rt).as_deref(), Some("lo wo"));
     // The highlight draws under the glyphs.
-    let f = KeptFrame::fresh(&fx.page, resolve(&fx.page, &fx.rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+    let f = KeptFrame::fresh(&fx.page, resolve(&fx.page, &fx.rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
     let draws = draw(&fx.page, f.frame());
     assert!(draws.iter().any(|d| matches!(d, Draw::Selection { lo: 3, hi: 8, .. })), "{draws:?}");
 }
@@ -282,10 +283,10 @@ fn a_double_click_selects_the_word() {
     for c in "hello world".chars() {
         fx.key(Key::Char(c));
     }
-    fx.point(Phase::Down, at_char(8), 18.0, 20.0, MOUSE_ID);
-    fx.point(Phase::Up, at_char(8), 18.0, 20.05, MOUSE_ID);
-    fx.point(Phase::Down, at_char(8), 18.0, 20.2, MOUSE_ID);
-    fx.point(Phase::Up, at_char(8), 18.0, 20.25, MOUSE_ID);
+    fx.point(Phase::Down, at_char(8), Epx(18.0), 20.0, MOUSE_ID);
+    fx.point(Phase::Up, at_char(8), Epx(18.0), 20.05, MOUSE_ID);
+    fx.point(Phase::Down, at_char(8), Epx(18.0), 20.2, MOUSE_ID);
+    fx.point(Phase::Up, at_char(8), Epx(18.0), 20.25, MOUSE_ID);
     assert_eq!(fx.rt.selection, Some((field, 6, 11)), "the word under the press");
     assert_eq!(fx.input.selected_text(&fx.page, &fx.rt).as_deref(), Some("world"));
 }
@@ -298,11 +299,11 @@ fn a_finger_press_places_the_caret_but_its_drag_never_selects() {
     for c in "hello world".chars() {
         fx.key(Key::Char(c));
     }
-    fx.point(Phase::Down, at_char(3), 18.0, 30.0, 7);
+    fx.point(Phase::Down, at_char(3), Epx(18.0), 30.0, 7);
     assert_eq!(fx.rt.caret, Some((field, 3)), "a finger press also places the caret");
-    fx.point(Phase::Move, at_char(8), 18.0, 30.1, 7);
+    fx.point(Phase::Move, at_char(8), Epx(18.0), 30.1, 7);
     assert_eq!(fx.rt.selection, None, "a finger drag pans, never selects (the long-press is its door)");
-    fx.point(Phase::Up, at_char(8), 18.0, 30.2, 7);
+    fx.point(Phase::Up, at_char(8), Epx(18.0), 30.2, 7);
 }
 
 #[test]
@@ -344,11 +345,11 @@ fn paste_replaces_the_selection_and_max_length_caps_the_result() {
     let mut rt = Runtime::new(&page);
     let mut input = Input::new();
     let field = page.find("f").unwrap();
-    let f = KeptFrame::fresh(&page, resolve(&page, &rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+    let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
     let rects = f.rects();
     let r = rects[field.index()];
-    input.touch(&page, &mut rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Down, x: r.x + 5.0, y: r.y + 5.0, t: 0.0, id: 1, ..Touch::PLAIN });
-    input.touch(&page, &mut rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Up, x: r.x + 5.0, y: r.y + 5.0, t: 0.1, id: 1, ..Touch::PLAIN });
+    input.touch(&page, &mut rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Down, at: PointEpx { x: r.x + Epx(5.0), y: r.y + Epx(5.0) }, t: 0.0, id: 1, ..Touch::PLAIN });
+    input.touch(&page, &mut rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Up, at: PointEpx { x: r.x + Epx(5.0), y: r.y + Epx(5.0) }, t: 0.1, id: 1, ..Touch::PLAIN });
     let ev = input.paste(&mut page, &mut rt, "hello world");
     assert_eq!(ev.iter().filter(|e| matches!(e.kind, EventKind::Edit(_))).count(), 1, "{ev:?}");
     let text = |page: &Page, rt: &Runtime| match resolve(page, rt).prop(page, field, gogo_ui::page::PropKey::Text) {
@@ -400,13 +401,13 @@ fn a_long_press_selects_the_word_and_raises_the_bar() {
     for c in "hello world".chars() {
         fx.key(Key::Char(c));
     }
-    fx.point(Phase::Down, at_char(8), 18.0, 40.0, 7);
+    fx.point(Phase::Down, at_char(8), Epx(18.0), 40.0, 7);
     fx.tick(0.6);
     assert_eq!(fx.rt.selection, Some((field, 6, 11)), "the word under the finger");
     assert_eq!(fx.rt.edit_bar, Some(field));
-    fx.point(Phase::Up, at_char(8), 18.0, 40.7, 7);
+    fx.point(Phase::Up, at_char(8), Epx(18.0), 40.7, 7);
     assert!(fx.rt.sel_handles, "a touch selection shows drag handles");
-    let f = KeptFrame::fresh(&fx.page, resolve(&fx.page, &fx.rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+    let f = KeptFrame::fresh(&fx.page, resolve(&fx.page, &fx.rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
     let draws = draw(&fx.page, f.frame());
     assert!(draws.iter().any(|d| matches!(d, Draw::SelHandles { lo: 6, hi: 11, .. })), "{draws:?}");
 }
@@ -418,10 +419,10 @@ fn a_mouse_hold_never_raises_the_bar() {
     for c in "hi".chars() {
         fx.key(Key::Char(c));
     }
-    fx.point(Phase::Down, at_char(1), 18.0, 50.0, MOUSE_ID);
+    fx.point(Phase::Down, at_char(1), Epx(18.0), 50.0, MOUSE_ID);
     fx.tick(0.6);
     assert_eq!(fx.rt.edit_bar, None, "the mouse has drag-select and Ctrl");
-    fx.point(Phase::Up, at_char(1), 18.0, 50.7, MOUSE_ID);
+    fx.point(Phase::Up, at_char(1), Epx(18.0), 50.7, MOUSE_ID);
 }
 
 /// The bar's All (the shell answers that button on the bar's own page)
@@ -435,9 +436,9 @@ fn select_all_keeps_the_bar_up() {
     for c in "hello world".chars() {
         fx.key(Key::Char(c));
     }
-    fx.point(Phase::Down, at_char(8), 18.0, 40.0, 7);
+    fx.point(Phase::Down, at_char(8), Epx(18.0), 40.0, 7);
     fx.tick(0.6);
-    fx.point(Phase::Up, at_char(8), 18.0, 40.7, 7);
+    fx.point(Phase::Up, at_char(8), Epx(18.0), 40.7, 7);
     assert!(fx.input.select_all(&fx.page, &mut fx.rt));
     assert_eq!(fx.rt.selection, Some((field, 0, 11)));
     assert_eq!(fx.rt.edit_bar, Some(field), "All keeps the bar up");
@@ -456,20 +457,20 @@ fn a_handle_drag_moves_its_end() {
     for c in "hello world".chars() {
         fx.key(Key::Char(c));
     }
-    fx.point(Phase::Down, at_char(2), 18.0, 40.0, 7);
+    fx.point(Phase::Down, at_char(2), Epx(18.0), 40.0, 7);
     fx.tick(0.6);
-    fx.point(Phase::Up, at_char(2), 18.0, 40.7, 7);
+    fx.point(Phase::Up, at_char(2), Epx(18.0), 40.7, 7);
     assert_eq!(fx.rt.selection, Some((field, 0, 5)), "hello selected");
-    let f = KeptFrame::fresh(&fx.page, resolve(&fx.page, &fx.rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+    let f = KeptFrame::fresh(&fx.page, resolve(&fx.page, &fx.rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
     let rects = f.rects();
     let fr = rects[field.index()];
-    let hr = sel_handle_rect(fr.y + fr.h, 8.0 + adv() * 5.0, SEL_HANDLE_EPX);
+    let hr = sel_handle_rect(fr.y + fr.h, Epx(8.0) + adv() * 5.0, SEL_HANDLE_EPX);
     let (hx, hy) = (hr.x + hr.w / 2.0, hr.y + hr.h / 2.0);
     fx.point(Phase::Down, hx, hy, 41.0, 7);
     fx.point(Phase::Move, at_char(8), hy, 41.1, 7);
     assert_eq!(fx.rt.selection, Some((field, 0, 8)), "the HI end followed the finger");
     // Dragging past the other end stops at one char.
-    fx.point(Phase::Move, 0.0, hy, 41.2, 7);
+    fx.point(Phase::Move, Epx(0.0), hy, 41.2, 7);
     assert_eq!(fx.rt.selection, Some((field, 0, 1)));
     fx.point(Phase::Up, at_char(0), hy, 41.3, 7);
     assert_eq!(fx.rt.edit_bar, Some(field), "adjusting is not dismissing");
@@ -487,17 +488,17 @@ fn a_second_finger_on_the_field_leaves_a_handle_drag_alone() {
     for c in "hello world".chars() {
         fx.key(Key::Char(c));
     }
-    fx.point(Phase::Down, at_char(2), 18.0, 40.0, 7);
+    fx.point(Phase::Down, at_char(2), Epx(18.0), 40.0, 7);
     fx.tick(0.6);
-    fx.point(Phase::Up, at_char(2), 18.0, 40.7, 7);
-    let f = KeptFrame::fresh(&fx.page, resolve(&fx.page, &fx.rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+    fx.point(Phase::Up, at_char(2), Epx(18.0), 40.7, 7);
+    let f = KeptFrame::fresh(&fx.page, resolve(&fx.page, &fx.rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
     let fr = f.rects()[field.index()];
-    let hr = sel_handle_rect(fr.y + fr.h, 8.0 + adv() * 5.0, SEL_HANDLE_EPX);
+    let hr = sel_handle_rect(fr.y + fr.h, Epx(8.0) + adv() * 5.0, SEL_HANDLE_EPX);
     let (hx, hy) = (hr.x + hr.w / 2.0, hr.y + hr.h / 2.0);
     fx.point(Phase::Down, hx, hy, 41.0, 7);
-    assert!(fx.point(Phase::Down, at_char(3), 18.0, 41.05, 8).is_empty());
+    assert!(fx.point(Phase::Down, at_char(3), Epx(18.0), 41.05, 8).is_empty());
     assert_eq!(fx.rt.edit_bar, Some(field), "a finger that does nothing dismisses no edit bar");
-    assert!(fx.point(Phase::Up, at_char(3), 18.0, 41.08, 8).is_empty());
+    assert!(fx.point(Phase::Up, at_char(3), Epx(18.0), 41.08, 8).is_empty());
     fx.point(Phase::Move, at_char(8), hy, 41.1, 7);
     assert_eq!(fx.rt.selection, Some((field, 0, 8)), "the handle still follows the first finger");
 }
@@ -512,9 +513,9 @@ fn a_mouse_selection_has_no_handles() {
     for c in "hello".chars() {
         fx.key(Key::Char(c));
     }
-    fx.point(Phase::Down, at_char(1), 18.0, 40.0, MOUSE_ID);
-    fx.point(Phase::Move, at_char(4), 18.0, 40.1, MOUSE_ID);
-    fx.point(Phase::Up, at_char(4), 18.0, 40.2, MOUSE_ID);
+    fx.point(Phase::Down, at_char(1), Epx(18.0), 40.0, MOUSE_ID);
+    fx.point(Phase::Move, at_char(4), Epx(18.0), 40.1, MOUSE_ID);
+    fx.point(Phase::Up, at_char(4), Epx(18.0), 40.2, MOUSE_ID);
     assert_eq!(fx.rt.selection, Some((field, 1, 4)));
     assert!(!fx.rt.sel_handles, "mouse selections show no drag circles");
 }
@@ -527,17 +528,17 @@ fn a_press_off_the_bar_dismisses_it() {
     for c in "hello world".chars() {
         fx.key(Key::Char(c));
     }
-    fx.point(Phase::Down, at_char(8), 18.0, 40.0, 7);
+    fx.point(Phase::Down, at_char(8), Epx(18.0), 40.0, 7);
     fx.tick(0.6);
-    fx.point(Phase::Up, at_char(8), 18.0, 40.7, 7);
+    fx.point(Phase::Up, at_char(8), Epx(18.0), 40.7, 7);
     assert_eq!(fx.rt.edit_bar, Some(field));
     // A press on the field's TEXT (clear of the bar's page and of the
     // handle circles) dismisses and runs its normal course (the caret
     // moves there).
-    fx.point(Phase::Down, at_char(2), 4.0, 60.0, 7);
+    fx.point(Phase::Down, at_char(2), Epx(4.0), 60.0, 7);
     assert_eq!(fx.rt.edit_bar, None);
     assert_eq!(fx.rt.caret, Some((field, 2)));
-    fx.point(Phase::Up, at_char(2), 4.0, 60.1, 7);
+    fx.point(Phase::Up, at_char(2), Epx(4.0), 60.1, 7);
 }
 
 /// Emoji ride gogo as single CHARS (the platform seam converts Java's
@@ -573,10 +574,10 @@ fn selection_color_paints_the_highlight_and_handles() {
     for c in "hello".chars() {
         fx.key(Key::Char(c));
     }
-    fx.point(Phase::Down, at_char(1), 18.0, 40.0, 7);
+    fx.point(Phase::Down, at_char(1), Epx(18.0), 40.0, 7);
     fx.tick(0.6);
-    fx.point(Phase::Up, at_char(1), 18.0, 40.7, 7);
-    let f = KeptFrame::fresh(&fx.page, resolve(&fx.page, &fx.rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+    fx.point(Phase::Up, at_char(1), Epx(18.0), 40.7, 7);
+    let f = KeptFrame::fresh(&fx.page, resolve(&fx.page, &fx.rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
     let draws = draw(&fx.page, f.frame());
     assert!(draws.iter().any(|d| matches!(d, Draw::Selection { color, .. } if color.0 == [255, 0, 0, 128])), "{draws:?}");
     assert!(draws.iter().any(|d| matches!(d, Draw::SelHandles { color, .. } if color.0 == [255, 0, 0, 255])), "{draws:?}");

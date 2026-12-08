@@ -39,10 +39,11 @@
 use gogo_ui::draw::{Draw, SLIDER_FILL, SLIDER_TRACK, TOGGLE_OFF, draw};
 use gogo_ui::KeptFrame;
 use gogo_ui::input::{Event, EventKind, EventList, Input, Phase, Touch};
-use gogo_ui::layout::{FixedAdvance, Rect, TOGGLE_PILL};
+use gogo_ui::layout::{FixedAdvance, RectEpx, TOGGLE_PILL};
 use gogo_ui::page::{Action, Kind, PropKey, Color_Straight_Srgb_4xU8_RGBA, Value};
 use gogo_ui::runtime::{DISABLED, HELD, Runtime, SELECTED, resolve};
 use gogo_ui::{Compiled, Diagnostic, Page, compile};
+use gogo_ui::{Epx, PointEpx};
 
 /// The Godot suite's `FADER_SRC` (run_tests.gd:3385) in the Rust dialect,
 /// minus the `anim releasePop` block (see the module doc).
@@ -94,13 +95,13 @@ impl Fx {
         Fx { page: c.page, rt, input: Input::new() }
     }
     fn lay(&self) -> KeptFrame {
-        KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance)
+        KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance)
     }
     fn draws(&self) -> Vec<Draw> {
         let f = self.lay();
         draw(&self.page, f.frame())
     }
-    fn rect(&self, name: &str) -> Rect {
+    fn rect(&self, name: &str) -> RectEpx {
         let f = self.lay();
         let (_, rects) = (f.look(), f.rects());
         rects[(self.node(name)).index()]
@@ -108,11 +109,11 @@ impl Fx {
     fn node(&self, name: &str) -> gogo_ui::NodeId {
         self.page.find(name).unwrap_or_else(|| panic!("no node {name:?}"))
     }
-    fn touch(&mut self, phase: Phase, x: f32, y: f32, t: f64) -> EventList {
+    fn touch(&mut self, phase: Phase, x: Epx, y: Epx, t: f64) -> EventList {
         let f = self.lay();
-        self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase, x, y, t, id: 1, ..Touch::PLAIN })
+        self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase, at: PointEpx { x, y: y }, t, id: 1, ..Touch::PLAIN })
     }
-    fn tap(&mut self, x: f32, y: f32, t: f64) -> EventList {
+    fn tap(&mut self, x: Epx, y: Epx, t: f64) -> EventList {
         let mut ev = self.touch(Phase::Down, x, y, t);
         ev.extend(self.touch(Phase::Up, x, y, t + 0.05));
         ev
@@ -163,7 +164,7 @@ fn quad_color(d: Draw) -> Color_Straight_Srgb_4xU8_RGBA {
     }
 }
 
-fn quad_corner(d: Draw) -> f32 {
+fn quad_corner(d: Draw) -> Epx {
     match d {
         Draw::Quad { corner, .. } => corner,
         other => panic!("not a quad: {other:?}"),
@@ -193,7 +194,7 @@ fn render_value_shows_under_every_render_word() {
         assert_eq!(fx.value("s"), 30.0, "{src}");
         let (_, fill, _) = slider_parts(&fx.draws());
         let Draw::Quad { rect, .. } = fill else { unreachable!() };
-        assert!((rect.w - 60.0).abs() < 0.01, "the fill is 30 % of the 200 track: {fill:?}");
+        assert!((rect.w - Epx(60.0)).abs() < Epx(0.01), "the fill is 30 % of the 200 track: {fill:?}");
     }
 }
 
@@ -220,11 +221,11 @@ fn render_bare_slider_draws_groove_and_no_label() {
 fn render_slider_holds_held_while_pressed() {
     let mut fx = Fx::new("View v { Slider s width=200, height=32, halign=left, valign=top, min=0, max=100, value=50 { when held background=#FF0000FF } }");
     let s = fx.node("s");
-    fx.touch(Phase::Down, 100.0, 16.0, 0.0);
+    fx.touch(Phase::Down, Epx(100.0), Epx(16.0), 0.0);
     assert!(fx.rt.has(s, HELD));
     let (track, _, _) = slider_parts(&fx.draws());
     assert_eq!(quad_color(track), Color_Straight_Srgb_4xU8_RGBA([255, 0, 0, 255]), "{track:?}");
-    fx.touch(Phase::Up, 100.0, 16.0, 0.1);
+    fx.touch(Phase::Up, Epx(100.0), Epx(16.0), 0.1);
     assert!(!fx.rt.has(s, HELD));
     let (track, _, _) = slider_parts(&fx.draws());
     assert_eq!(quad_color(track), SLIDER_TRACK, "{track:?}");
@@ -237,9 +238,9 @@ fn render_slider_holds_held_while_pressed() {
 #[test]
 fn render_compat_signals_are_change_press_release() {
     let mut fx = Fx::new("View v { Slider s width=200, height=32, halign=left, valign=top, min=0, max=100, step=10, value=30, on:change=OnSChange, on:press=OnSDragStarted, on:release=OnSDragEnded }");
-    let mut ev = fx.touch(Phase::Down, 100.0, 16.0, 0.0);
-    ev.extend(fx.touch(Phase::Move, 150.0, 16.0, 0.1));
-    ev.extend(fx.touch(Phase::Up, 150.0, 16.0, 0.2));
+    let mut ev = fx.touch(Phase::Down, Epx(100.0), Epx(16.0), 0.0);
+    ev.extend(fx.touch(Phase::Move, Epx(150.0), Epx(16.0), 0.1));
+    ev.extend(fx.touch(Phase::Up, Epx(150.0), Epx(16.0), 0.2));
     let t = trace(&ev);
     assert_eq!(t.first().map(String::as_str), Some("press"), "{t:?}");
     assert!(t.contains(&"release".to_string()), "{t:?}");
@@ -258,7 +259,7 @@ fn render_param_defaults_min_zero_max_hundred() {
     assert_eq!(fx.value("d"), 50.0);
     let (track, fill, _) = slider_parts(&fx.draws());
     let (Draw::Quad { rect: tr, .. }, Draw::Quad { rect: fr, .. }) = (track, fill) else { unreachable!() };
-    assert!((fr.w - tr.w / 2.0).abs() < 0.01, "half: {fill:?} of {track:?}");
+    assert!((fr.w - tr.w / 2.0).abs() < Epx(0.01), "half: {fill:?} of {track:?}");
     let fx = Fx::new("View v { Slider d width=200, value=150 }");
     assert_eq!(fx.value("d"), 100.0, "clamped to max");
 }
@@ -290,7 +291,7 @@ fn render_declared_value_quantizes_at_once() {
 fn render_for_slider_style_restyles_the_track() {
     let fx = Fx::new("style ThinSlider for=Slider, slot.track.corner_radius=3\nView v { Slider s .ThinSlider value=30, width=200 }");
     let (track, _, _) = slider_parts(&fx.draws());
-    assert!((quad_corner(track) - 3.0).abs() < 1e-3, "{track:?}");
+    assert!((quad_corner(track) - Epx(3.0)).abs() < Epx(1e-3), "{track:?}");
     assert_eq!(quad_color(track), SLIDER_TRACK, "a corner alone does not paint the box: {track:?}");
     let fx = Fx::new("style RedTrack for=Slider, slot.track.background=#AA1111FF\nView v { Slider s .RedTrack value=30, width=200 }");
     let (track, _, _) = slider_parts(&fx.draws());
@@ -318,8 +319,8 @@ fn render_slot_fill_label_is_drawn() {
 fn render_autowire_by_name_and_code_writes_stay_silent() {
     let mut fx = Fx::new("View v { Slider sizeSlider value=10, step=1, width=200, height=32, halign=left, valign=top }");
     let s = fx.node("sizeSlider");
-    fx.touch(Phase::Down, 100.0, 16.0, 0.0);
-    let ev = fx.touch(Phase::Up, 100.0, 16.0, 0.1);
+    fx.touch(Phase::Down, Epx(100.0), Epx(16.0), 0.0);
+    let ev = fx.touch(Phase::Up, Epx(100.0), Epx(16.0), 0.1);
     let change = ev.iter().find(|e| matches!(e.kind, EventKind::Change(_))).unwrap_or_else(|| panic!("{ev:?}"));
     assert_eq!(change.node, s);
     assert_eq!(change.action, None, "auto-wired by the node's own name: {change:?}");
@@ -347,7 +348,7 @@ fn render_button_for_style_applies() {
     let src = "style AppBtn for=Button { when held opacity=0.8 }\nView v { Button b .AppBtn text=\"x\", min_size=44x44, halign=left, valign=top }";
     let mut fx = Fx::new(src);
     assert_eq!(text_alpha(&fx.page, &fx.draws(), "x"), 255);
-    fx.touch(Phase::Down, 10.0, 10.0, 0.0);
+    fx.touch(Phase::Down, Epx(10.0), Epx(10.0), 0.0);
     assert_eq!(text_alpha(&fx.page, &fx.draws(), "x"), 204, "0.8 while held");
 }
 
@@ -377,11 +378,11 @@ fn render_button_slot_fill_is_refused() {
 #[test]
 fn render_theme_entry_style_applies() {
     let mut fx = Fx::new("style AppBtn for=Button { when held opacity=0.8 }\ntheme { Button .AppBtn }\nView v { Button b text=\"x\", min_size=44x44, halign=left, valign=top }");
-    fx.touch(Phase::Down, 10.0, 10.0, 0.0);
+    fx.touch(Phase::Down, Epx(10.0), Epx(10.0), 0.0);
     assert_eq!(text_alpha(&fx.page, &fx.draws(), "x"), 204, "the entry's style dims while held");
     let fx = Fx::new("style ThinSlider for=Slider, slot.track.corner_radius=3\ntheme {\n    Slider .ThinSlider\n}\nView v { Slider s value=30, width=200 }");
     let (track, _, _) = slider_parts(&fx.draws());
-    assert!((quad_corner(track) - 3.0).abs() < 1e-3, "{track:?}");
+    assert!((quad_corner(track) - Epx(3.0)).abs() < Epx(1e-3), "{track:?}");
 }
 
 /// `_render_tests` 4270-4277 (`render.err-shadow-slider`): a
@@ -434,7 +435,7 @@ fn render_theme_variant_entry_look() {
     let mut fx = Fx::new("style ThinSlider for=Slider\nstyle FatSlider for=Slider, slot.track.corner_radius=9\ntheme {\n    Slider .ThinSlider\n}\ntheme dark {\n    Slider .FatSlider\n}\nView v { Slider s value=30, width=200 }");
     fx.rt.set_theme_variant(&fx.page, "dark");
     let (track, _, _) = slider_parts(&fx.draws());
-    assert!((quad_corner(track) - 9.0).abs() < 1e-3, "{track:?}");
+    assert!((quad_corner(track) - Epx(9.0)).abs() < Epx(1e-3), "{track:?}");
 }
 
 /// `_render_tests` 4383-4391 (`render.entry-user-control`): a user
@@ -513,21 +514,21 @@ fn conformance_two_sliders_one_trace() {
     let mut fx = Fx::new("View v { Layers z { Slider nat 200x20, min=0, max=100, step=10, value=30, halign=left, valign=top, margin_left=20, margin_top=20; Slider comp 200x20, min=0, max=100, step=10, value=30, halign=left, valign=top, margin_left=20, margin_top=200 } }");
     let nat = fx.rect("nat");
     let comp = fx.rect("comp");
-    assert_eq!((nat.w, nat.h), (200.0, 20.0), "{nat:?}");
+    assert_eq!((nat.w, nat.h), (Epx(200.0), Epx(20.0)), "{nat:?}");
     assert_eq!(nat.h, comp.h, "same minimum height: {nat:?} {comp:?}");
     let run = |fx: &mut Fx, name: &str, t0: f64| -> Vec<String> {
         let org = fx.rect(name);
         let node = fx.node(name);
-        let mut ev = fx.touch(Phase::Down, org.x + 100.0, org.y + 10.0, t0);
-        ev.extend(fx.touch(Phase::Move, org.x + 146.0, org.y + 10.0, t0 + 0.1));
-        ev.extend(fx.touch(Phase::Move, org.x + 192.0, org.y + 10.0, t0 + 0.2));
-        ev.extend(fx.touch(Phase::Up, org.x + 192.0, org.y + 10.0, t0 + 0.3));
+        let mut ev = fx.touch(Phase::Down, org.x + Epx(100.0), org.y + Epx(10.0), t0);
+        ev.extend(fx.touch(Phase::Move, org.x + Epx(146.0), org.y + Epx(10.0), t0 + 0.1));
+        ev.extend(fx.touch(Phase::Move, org.x + Epx(192.0), org.y + Epx(10.0), t0 + 0.2));
+        ev.extend(fx.touch(Phase::Up, org.x + Epx(192.0), org.y + Epx(10.0), t0 + 0.3));
         fx.rt.set_prop(node, PropKey::Value, Value::VNum(30.0));
         assert_eq!(fx.value(name), 30.0, "the code reset shows");
         fx.rt.set_state(node, DISABLED, true);
-        ev.extend(fx.touch(Phase::Down, org.x + 100.0, org.y + 10.0, t0 + 1.0));
-        ev.extend(fx.touch(Phase::Move, org.x + 146.0, org.y + 10.0, t0 + 1.1));
-        ev.extend(fx.touch(Phase::Up, org.x + 146.0, org.y + 10.0, t0 + 1.2));
+        ev.extend(fx.touch(Phase::Down, org.x + Epx(100.0), org.y + Epx(10.0), t0 + 1.0));
+        ev.extend(fx.touch(Phase::Move, org.x + Epx(146.0), org.y + Epx(10.0), t0 + 1.1));
+        ev.extend(fx.touch(Phase::Up, org.x + Epx(146.0), org.y + Epx(10.0), t0 + 1.2));
         fx.rt.set_state(node, DISABLED, false);
         trace(&ev)
     };
@@ -573,8 +574,8 @@ fn toggle_builds_off_with_track_and_thumb() {
     assert!(!fx.rt.has(mute, SELECTED));
     let list = fx.draws();
     assert_eq!(list.len(), 2, "track + thumb: {list:#?}");
-    assert!(matches!(list[0], Draw::Quad { color, corner, .. } if color == TOGGLE_OFF && corner == TOGGLE_PILL.1 / 2.0), "the off pill: {:?}", list[0]);
-    assert!(matches!(list[1], Draw::Circle { rect, .. } if rect.x == 2.0 && rect.w == 18.0), "the knob at the off end: {:?}", list[1]);
+    assert!(matches!(list[0], Draw::Quad { color, corner, .. } if color == TOGGLE_OFF && corner == TOGGLE_PILL.h / 2.0), "the off pill: {:?}", list[0]);
+    assert!(matches!(list[1], Draw::Circle { rect, .. } if rect.x == Epx(2.0) && rect.w == Epx(18.0)), "the knob at the off end: {:?}", list[1]);
 }
 
 /// `_toggle_tests` 4624 (`tgl.change-signal`): a Toggle reports
@@ -582,12 +583,12 @@ fn toggle_builds_off_with_track_and_thumb() {
 #[test]
 fn toggle_reports_change() {
     let mut fx = toggle_fx();
-    let ev = fx.tap(22.0, 11.0, 0.0);
+    let ev = fx.tap(Epx(22.0), Epx(11.0), 0.0);
     let change = ev.iter().find(|e| matches!(e.kind, EventKind::Change(_))).unwrap_or_else(|| panic!("{ev:?}"));
     assert_eq!(change.kind, EventKind::Change(Value::VBool(true)));
     assert_eq!(change.action, None, "auto-wired by name (OnMuteChange): {change:?}");
     let mut fx = Fx::new("View v { Toggle mute halign=left, valign=top, on:change=OnMuteChange }");
-    let ev = fx.tap(22.0, 11.0, 0.0);
+    let ev = fx.tap(Epx(22.0), Epx(11.0), 0.0);
     assert!(ev.iter().any(|e| matches!(e.action, Some(Action::Named(id)) if fx.page.str(id) == "OnMuteChange")), "{ev:?}");
 }
 
@@ -598,7 +599,7 @@ fn toggle_reports_change() {
 fn toggle_min_height_is_a_finger_target() {
     let fx = toggle_fx();
     let r = fx.rect("mute");
-    assert!(r.h >= 44.0 - 0.01, "{r:?}");
+    assert!(r.h >= Epx(44.0 - 0.01), "{r:?}");
 }
 
 /// `_toggle_tests` 4630-4638 (`tgl.derive-on`,
@@ -627,24 +628,24 @@ fn toggle_code_writes_derive_selected_and_value() {
 fn toggle_tap_and_drag_settle_by_side() {
     let mut fx = toggle_fx();
     let mute = fx.node("mute");
-    let ev = fx.tap(22.0, 11.0, 0.0);
+    let ev = fx.tap(Epx(22.0), Epx(11.0), 0.0);
     assert!(fx.rt.has(mute, SELECTED));
     assert_eq!(trace(&ev).iter().filter(|w| w.starts_with("change:")).count(), 1, "one flip per tap: {ev:?}");
     assert_eq!(fx.lay().look().num(&fx.page, mute, PropKey::Value), Some(1.0));
-    let ev = fx.tap(22.0, 11.0, 1.0);
+    let ev = fx.tap(Epx(22.0), Epx(11.0), 1.0);
     assert!(!fx.rt.has(mute, SELECTED));
     assert_eq!(trace(&ev), vec!["change:false", "activate"], "{ev:?}");
     // Drag right: crossing the midpoint flips live, release settles 1.
-    fx.touch(Phase::Down, 8.0, 11.0, 2.0);
-    fx.touch(Phase::Move, 40.0, 11.0, 2.1);
+    fx.touch(Phase::Down, Epx(8.0), Epx(11.0), 2.0);
+    fx.touch(Phase::Move, Epx(40.0), Epx(11.0), 2.1);
     assert!(fx.rt.has(mute, SELECTED), "flips live mid-drag");
-    let ev = fx.touch(Phase::Up, 40.0, 11.0, 2.2);
+    let ev = fx.touch(Phase::Up, Epx(40.0), Epx(11.0), 2.2);
     assert_eq!(fx.lay().look().num(&fx.page, mute, PropKey::Value), Some(1.0));
     assert_eq!(trace(&ev).iter().filter(|w| w.starts_with("change:")).count(), 1, "{ev:?}");
     // Drag left but lift right of the midpoint: stays on, no report.
-    fx.touch(Phase::Down, 40.0, 11.0, 3.0);
-    fx.touch(Phase::Move, 30.0, 11.0, 3.1);
-    let ev = fx.touch(Phase::Up, 30.0, 11.0, 3.2);
+    fx.touch(Phase::Down, Epx(40.0), Epx(11.0), 3.0);
+    fx.touch(Phase::Move, Epx(30.0), Epx(11.0), 3.1);
+    let ev = fx.touch(Phase::Up, Epx(30.0), Epx(11.0), 3.2);
     assert_eq!(fx.lay().look().num(&fx.page, mute, PropKey::Value), Some(1.0));
     assert!(fx.rt.has(mute, SELECTED));
     assert!(!ev.iter().any(|e| matches!(e.kind, EventKind::Change(_))), "no flip after a real drag that lands where it started: {ev:?}");
@@ -668,7 +669,7 @@ fn toggle_disabled_is_mute() {
     let mut fx = toggle_fx();
     let mute = fx.node("mute");
     fx.rt.set_state(mute, DISABLED, true);
-    let ev = fx.tap(22.0, 11.0, 0.0);
+    let ev = fx.tap(Epx(22.0), Epx(11.0), 0.0);
     assert!(ev.is_empty(), "{ev:?}");
     assert!(!fx.rt.has(mute, SELECTED));
 }
@@ -694,7 +695,7 @@ fn toggle_declared_value_one_starts_on() {
 fn toggle_for_style_restyles_the_track() {
     let fx = Fx::new("style FatToggle for=Toggle, slot.track.corner_radius=4\nView v { Toggle t .FatToggle halign=left, valign=top }");
     let list = fx.draws();
-    assert!((quad_corner(list[0]) - 4.0).abs() < 1e-3, "{:?}", list[0]);
+    assert!((quad_corner(list[0]) - Epx(4.0)).abs() < Epx(1e-3), "{:?}", list[0]);
 }
 
 /// `_toggle_tests` 4723-4725 (`tgl.render-gogo-silent`): `render=gogo` on
@@ -715,11 +716,11 @@ fn toggle_render_gogo_is_silent() {
 fn wiring_auto_by_name_and_explicit() {
     let mut fx = Fx::new("View v { Column c {\n    Button paintButton text=\"auto\"\n    Button other text=\"explicit\", on:activate=OnCustomActivate\n} }");
     let pb = fx.rect("paintButton");
-    let ev = fx.tap(pb.x + 5.0, pb.y + 5.0, 0.0);
+    let ev = fx.tap(pb.x + Epx(5.0), pb.y + Epx(5.0), 0.0);
     assert_eq!(trace(&ev), vec!["activate"], "{ev:?}");
     assert_eq!(ev[0].action, None, "auto-wired: {ev:?}");
     let ot = fx.rect("other");
-    let ev = fx.tap(ot.x + 5.0, ot.y + 5.0, 1.0);
+    let ev = fx.tap(ot.x + Epx(5.0), ot.y + Epx(5.0), 1.0);
     assert!(matches!(ev[0].action, Some(Action::Named(id)) if fx.page.str(id) == "OnCustomActivate"), "{ev:?}");
 }
 
@@ -758,14 +759,14 @@ fn one_handler_from_a_button_a_widget_and_a_slider() {
     let relayed = fx.page.intern("relayed");
     let is_relay = |e: &Event| e.action == Some(Action::Named(relayed));
     let d = fx.rect("direct");
-    let ev = fx.tap(d.x + 5.0, d.y + 5.0, 0.0);
+    let ev = fx.tap(d.x + Epx(5.0), d.y + Epx(5.0), 0.0);
     assert_eq!(ev.iter().filter(|e| is_relay(e)).count(), 1, "{ev:?}");
     let r = fx.rect("row");
     assert_eq!(fx.page.nodes[(fx.node("row")).index()].kind, Kind::Button, "the instance's name lands on its body's root, the button");
-    let ev = fx.tap(r.x + 5.0, r.y + 5.0, 1.0);
+    let ev = fx.tap(r.x + Epx(5.0), r.y + Epx(5.0), 1.0);
     assert_eq!(ev.iter().filter(|e| is_relay(e)).count(), 1, "{ev:?}");
     let a = fx.rect("amount");
-    fx.touch(Phase::Down, a.x + 10.0, a.y + a.h / 2.0, 2.0);
+    fx.touch(Phase::Down, a.x + Epx(10.0), a.y + a.h / 2.0, 2.0);
     fx.touch(Phase::Move, a.x + a.w / 2.0, a.y + a.h / 2.0, 2.1);
     let ev = fx.touch(Phase::Up, a.x + a.w / 2.0, a.y + a.h / 2.0, 2.2);
     let change = ev.iter().find(|e| matches!(e.kind, EventKind::Change(_))).unwrap_or_else(|| panic!("{ev:?}"));
@@ -1083,9 +1084,9 @@ View v { Column c halign=left, valign=top { Spinner sp; Spinner sp2 { when busy 
 fn slot_paths_restyle_a_controls_regions() {
     let src = format!("{FADER_SRC}style Thin for=Fader, slot.track.height=4, slot.thumb.size=8\nView v {{ Column c {{ Fader a .Thin 200x24; Fader b .Thin 200x24, slot.track.height=2 }} }}");
     let fx = Fx::new(&src);
-    assert_eq!(fx.rect("a/track").h, 4.0, "the style's write reaches the region");
-    assert_eq!(fx.rect("a/thumb").w, 8.0, "a bare `size=` number is a square");
-    assert_eq!(fx.rect("b/track").h, 2.0, "the instance line wins over the style");
+    assert_eq!(fx.rect("a/track").h, Epx(4.0), "the style's write reaches the region");
+    assert_eq!(fx.rect("a/thumb").w, Epx(8.0), "a bare `size=` number is a square");
+    assert_eq!(fx.rect("b/track").h, Epx(2.0), "the instance line wins over the style");
 }
 
 /// `for=` gates wearing (the shipped application gate): the style
@@ -1147,8 +1148,8 @@ fn extends_carries_slot_writes_and_the_child_wins() {
 style Flat for=Fader, extends=Thin, slot.track.height=6
 View v {{ Fader f .Flat 200x24 }}");
     let fx = Fx::new(&src);
-    assert_eq!(fx.rect("f/track").h, 6.0, "the child's write wins");
-    assert_eq!(fx.rect("f/thumb").w, 8.0, "the parent's other write survives");
+    assert_eq!(fx.rect("f/track").h, Epx(6.0), "the child's write wins");
+    assert_eq!(fx.rect("f/thumb").w, Epx(8.0), "the parent's other write survives");
 }
 
 // ----- GP40 step 2: state checking + the D2 advisory (E12) -----
@@ -1210,8 +1211,8 @@ View v { Button b .X text=\"x\" }");
 fn user_widget_theme_entry_styles_every_instance() {
     let src = format!("{FADER_SRC}style Thin for=Fader, slot.track.height=4\nstyle Fat for=Fader, slot.track.height=6\ntheme {{ Fader .Thin }}\nView v {{ Column c {{ Fader a 200x24; Fader b .Fat 200x24 }} }}");
     let fx = Fx::new(&src);
-    assert_eq!(fx.rect("a/track").h, 4.0, "the entry's style reaches every instance");
-    assert_eq!(fx.rect("b/track").h, 6.0, "an instance style out-ranks the entry");
+    assert_eq!(fx.rect("a/track").h, Epx(4.0), "the entry's style reaches every instance");
+    assert_eq!(fx.rect("b/track").h, Epx(6.0), "an instance style out-ranks the entry");
 }
 
 /// The entry line's own props out-rank its style (the entry-line

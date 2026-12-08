@@ -843,7 +843,7 @@ struct VFader;
 static VFADER: BehaviorSpec = BehaviorSpec { name: "vfader", slots: &["track"], keys: KEYS_ARROWS, payload: Payload::Number };
 
 impl VFader {
-    fn apply(cx: &mut Cx, y: f32) {
+    fn apply(cx: &mut Cx, y: Epx) {
         let track = cx.slot(0); // the spec's slot order
         cx.set_fraction((track.y + track.h - y) / track.h); // snaps to step=, clamps
     }
@@ -853,12 +853,12 @@ impl Behavior for VFader {
     fn spec(&self) -> &'static BehaviorSpec {
         &VFADER
     }
-    fn began(&mut self, cx: &mut Cx, _x: f32, y: f32) -> Claim {
-        Self::apply(cx, y);
+    fn began(&mut self, cx: &mut Cx, at: PointEpx) -> Claim {
+        Self::apply(cx, at.y);
         Claim::Take
     }
-    fn moved(&mut self, cx: &mut Cx, _x: f32, y: f32) {
-        Self::apply(cx, y);
+    fn moved(&mut self, cx: &mut Cx, at: PointEpx) {
+        Self::apply(cx, at.y);
     }
     fn key(&mut self, cx: &mut Cx, action: KeyAction) -> bool {
         match action {
@@ -2017,7 +2017,7 @@ fn show_size(&mut self, host: &mut Host<AppState>) {
     let PageUi { page, runtime, .. } = &mut *host.ui;
     // `host.device` is a field apart from `host.ui`: read with
     // the page's nodes held.
-    let size_px: SizePx = host.device.screen().size_px;
+    let size_px: WholeSizePx = host.device.screen().size_px;
     self.text.clear();
     let _ = write!(self.text, "{} x {} px", size_px.w, size_px.h);
     runtime.set_text(page, NAMES.size, &self.text);
@@ -2445,7 +2445,7 @@ That one word does three things for you:
   child page here) meets it on the same pixel, with no gap.
 - A finger outside `paintingPane` does not reach the backdrop page.
   Inside it, the backdrop page's box gets the place measured from its
-  own corner (`x`, `y`) and from the window's (`x_window`, `window_px`).
+  own corner (`at`) and from the window's (`window`, `window_px`).
 - When the box moves, the backdrop moves in the same frame: a `when`
   that seats the box elsewhere as the screen turns, or code that writes
   its size in a handler or in `after_layout`.
@@ -2808,10 +2808,10 @@ for, in the Surface's own space: (0, 0) is its top left corner.
 fn write_surfaces(host: &mut Hosted, points: u32) {
     while let Some(ask) = host.rt.next_surface_to_draw() {
         let mut out: SurfaceCommands = host.page.write_surface(ask);
-        let whole: Rect = Rect::new(0.0, 0.0, out.width(), out.height());
-        out.draw(Draw::Quad { rect: whole, color: Color_Straight_Srgb_4xU8_RGBA([0, 0, 0, 0x80]), corner: 6.0, border: 0.0, border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
+        let whole: RectEpx = RectEpx { x: Epx::ZERO, y: Epx::ZERO, w: out.width(), h: out.height() };
+        out.draw(Draw::Quad { rect: whole, color: Color_Straight_Srgb_4xU8_RGBA([0, 0, 0, 0x80]), corner: Epx(6.0), border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
         let text: StrId = out.text(&format!("{points} points"));
-        out.draw(Draw::Text { rect: whole, text, key: NO_KEY, font_size: 16.0, color: Color_Straight_Srgb_4xU8_RGBA::opaque(0xFFFFFF), halign: TextAlign::Center, valign: TextAlign::Center, wrap: false, font: NO_STR });
+        out.draw(Draw::Text { rect: whole, text, key: NO_KEY, font_size: Epx(16.0), color: Color_Straight_Srgb_4xU8_RGBA::opaque(0xFFFFFF), halign: TextAlign::Center, valign: TextAlign::Center, wrap: false, font: NO_STR });
     }
 }
 ```
@@ -2879,12 +2879,12 @@ are down by it. Two of them moving apart or together is the zoom:
 impl Fingers {
     /// Takes one `Pointer` event of a box with `on:pointer_multi=`.
     pub fn sample(&mut self, phase: Phase, sample: PointerSample) {
-        let spread_before: Option<f32> = self.spread();
+        let spread_before: Option<Epx> = self.spread();
         match phase {
-            Phase::Down => self.down.push((sample.finger, sample.x, sample.y)),
+            Phase::Down => self.down.push((sample.finger, sample.at)),
             Phase::Move => {
                 if let Some(finger) = self.down.iter_mut().find(|finger| finger.0 == sample.finger) {
-                    *finger = (sample.finger, sample.x, sample.y);
+                    *finger = (sample.finger, sample.at);
                 }
             }
             Phase::Up | Phase::Cancel => self.down.retain(|finger| finger.0 != sample.finger),
@@ -2896,9 +2896,9 @@ impl Fingers {
     }
 
     /// Distance between the fingers, while exactly two are down.
-    fn spread(&self) -> Option<f32> {
+    fn spread(&self) -> Option<Epx> {
         match self.down[..] {
-            [(_, ax, ay), (_, bx, by)] => Some(((bx - ax).powi(2) + (by - ay).powi(2)).sqrt()),
+            [(_, a), (_, b)] => Some(a.distance_to(b)),
             _ => None,
         }
     }
@@ -3007,10 +3007,10 @@ gets the layout of this frame as `layout`:
 
 ```rust
 fn after_layout(&mut self, host: &mut Host<'_, AppState>, layout: &Layout<'_>) {
-    let room: Rect = layout.rect(NAMES.room);
+    let room: RectEpx = layout.rect(NAMES.room);
     if room != self.fitted_for {
         self.fitted_for = room;
-        host.ui.runtime.set_prop(NAMES.picture, PropKey::Width, Value::VNum(room.w.min(room.h)));
+        host.ui.runtime.set_prop(NAMES.picture, PropKey::Width, Value::VNum(room.w.min(room.h).0));
     }
 }
 ```
@@ -3043,11 +3043,11 @@ fn before_draw(&mut self, host: &mut Host<'_, AppState>, gpu: &mut PageGpu<'_>) 
     }
     let Some(layout) = host.ui.layout() else { return };
     self.is_card_wanted = false;
-    let card: Rect = layout.rect(NAMES.card);
+    let card: RectEpx = layout.rect(NAMES.card);
     let place = TexturePlacement {
-        px_per_epx: 3.0,
-        origin_epx: (card.x, card.y),
-        size_px: ((card.w * 3.0).round() as u32, (card.h * 3.0).round() as u32),
+        px_per_epx: PxPerEpx(3.0),
+        origin_epx: card.origin(),
+        size_px: ((card.w * PxPerEpx(3.0)).round().0 as u32, (card.h * PxPerEpx(3.0)).round().0 as u32),
         turn: None,
     };
     self.card = Some(host.ui.draw_to_texture(gpu, NAMES.card, place));
@@ -3069,7 +3069,7 @@ of a world) go into a page of their own, kept off screen:
 
 ```rust
 fn loaded(&mut self, host: &mut Host<'_, AppState>) {
-    self.art = Some(host.nav.keep_off_screen(ArtPage, 1024.0, 960.0));
+    self.art = Some(host.nav.keep_off_screen(ArtPage, SizeEpx::new(1024.0, 960.0)));
 }
 
 fn before_draw(&mut self, _host: &mut Host<'_, AppState>, gpu: &mut PageGpu<'_>) {
@@ -3269,20 +3269,23 @@ node under it:
 
 | The mouse | Goes to | As |
 |---|---|---|
-| moves, no button down | `on:hover=` | `Over`, with the move in `dx`, `dy` |
-| moves, a button down | `on:pointer=` | `Move`, with the move in `dx`, `dy` |
+| moves, no button down | `on:hover=` | `Over`, with the move in `mouse_counts` |
+| moves, a button down | `on:pointer=` | `Move`, with the move in `mouse_counts` |
 | a button goes down or lifts | `on:pointer=` | `Down`, `Up`; `Move` for a second button |
 | the wheel turns | `on:wheel=` | the notches |
 
-`dx` and `dy` are the mouse's own counts, before the system speeds a
-cursor up: multiply them by your own sensitivity. Every move the mouse
+`mouse_counts` are the mouse's own counts, before the system speeds a
+cursor up: multiply them by your own sensitivity. The sample's `step`,
+a free pointer's move in epx, is zero meanwhile. Every move the mouse
 reports is one event; none is summed.
 
 ```rust
 Handler::Turn => match event.kind {
     EventKind::Hover(HoverPhase::Over, sample) | EventKind::Pointer(Phase::Move, sample) => {
-        host.app.yaw_rad += sample.dx * TURN_RAD_PER_COUNT;
-        host.app.pitch_rad += sample.dy * TURN_RAD_PER_COUNT;
+        // A captured mouse moves in its own counts, a free
+        // pointer in epx: the other of the two is zero.
+        host.app.yaw_rad += (sample.mouse_counts.0 + sample.step.x / DRAG_EPX_PER_COUNT) * TURN_RAD_PER_COUNT;
+        host.app.pitch_rad += (sample.mouse_counts.1 + sample.step.y / DRAG_EPX_PER_COUNT) * TURN_RAD_PER_COUNT;
     }
     _ => {}
 },
@@ -3417,7 +3420,7 @@ insets (in epx) whenever they change, on rotation for example:
 
 ```rust
     // The screen's insets in epx: left, top, right, bottom.
-    host.rt.safe = [0.0, 24.0, 0.0, 0.0];
+    host.rt.safe = EdgesEpx::new(0.0, 24.0, 0.0, 0.0);
     host.rt.dirty = true; // a plain field: say that the page must lay out again
 ```
 
@@ -3656,7 +3659,7 @@ portraitMedium / portraitLarge / landscapeSmall / lotsOfSpace):
 
 ```rust
         // Tell the page which `when screen.*` words hold.
-        hosted.rt.set_screen(&hosted.page, Orientation::from_view(width_epx, height_epx), ScreenClass::from_view(width_epx, height_epx));
+        hosted.rt.set_screen(&hosted.page, Orientation::from_view(hosted.screen.size()), ScreenClass::from_view(hosted.screen.size()));
 ```
 
 The page's matching block applies, instantly:
@@ -4442,8 +4445,8 @@ else is transparent, and `interactive=true/false` overrides per control**
    ```rust
        // Which node would a touch at this point land on? `false`: only
        // nodes that take input count.
-       let r: Rect = host.kept.rects()[start.index()];
-       assert_eq!(gogo_ui::hit(&host.page, host.kept.frame(), r.x + 5.0, r.y + 5.0, false), Some(start));
+       let r: RectEpx = host.kept.rects()[start.index()];
+       assert_eq!(gogo_ui::hit(&host.page, host.kept.frame(), PointEpx { x: r.x + Epx(5.0), y: r.y + Epx(5.0) }, false), Some(start));
    ```
 3. **Is something eating it?** An `interactive=true` catcher (or another
    button) drawn ABOVE the target claims the tap first — later (higher)

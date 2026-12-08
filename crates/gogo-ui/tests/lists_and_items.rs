@@ -7,11 +7,12 @@ use gogo_ui::KeptFrame;
 use gogo_ui::compile;
 use gogo_ui::draw::{Draw, draw};
 use gogo_ui::input::{Event, EventKind, EventList, Input, Phase, Touch};
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{Action, Color_Straight_Srgb_4xU8_RGBA, NodeId, Page, PropKey, Value};
 use gogo_ui::runtime::{DISABLED, HELD, Item, ItemKey, ItemValue, Runtime, SELECTED, resolve_animated};
+use gogo_ui::{Epx, PointEpx};
 
-const VIEW: Rect = Rect { x: 0.0, y: 0.0, w: 400.0, h: 800.0 };
+const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
 /// The width of a scroll bar's lane, epx.
 const LANE: f32 = 4.0;
 
@@ -61,7 +62,7 @@ impl Rows {
         KeptFrame::fresh(&self.page, look, VIEW, &FixedAdvance)
     }
 
-    fn rect(&mut self, node: NodeId) -> Rect {
+    fn rect(&mut self, node: NodeId) -> RectEpx {
         self.kept().rects()[node.index()]
     }
 
@@ -75,7 +76,7 @@ impl Rows {
         for (phase, t) in [(Phase::Down, 1.0), (Phase::Up, 1.05)] {
             let kept = self.kept();
             let r = kept.rects()[self.rows[row].index()];
-            events.extend(self.input.touch(&self.page, &mut self.rt, kept.frame(), &FixedAdvance, Touch { phase, x: r.x + r.w / 2.0, y: r.y + r.h / 2.0, t: t + row as f64, id: 1, ..Touch::PLAIN }));
+            events.extend(self.input.touch(&self.page, &mut self.rt, kept.frame(), &FixedAdvance, Touch { phase, at: PointEpx { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 }, t: t + row as f64, id: 1, ..Touch::PLAIN }));
         }
         events
     }
@@ -118,19 +119,19 @@ fn a_rows_own_handler_wins_over_its_lists() {
 fn a_short_list_keeps_the_bars_lane_when_told_to() {
     let mut auto = Rows::new(&list("", ""), 3);
     let row = auto.rows[0];
-    assert_eq!(auto.rect(row).w, 200.0, "no word: the rows span the List while nothing overflows");
+    assert_eq!(auto.rect(row).w, Epx(200.0), "no word: the rows span the List while nothing overflows");
     for word in ["reserve", "always"] {
         let mut fx = Rows::new(&list(&format!(", bars={word}"), ""), 3);
         let row = fx.rows[0];
-        assert_eq!(fx.rect(row).w, 200.0 - LANE, "bars={word}: the lane is held with nothing to scroll");
+        assert_eq!(fx.rect(row).w, Epx(200.0 - LANE), "bars={word}: the lane is held with nothing to scroll");
     }
     let mut never = Rows::new(&list(", bars=never", ""), 40);
     let row = never.rows[0];
-    assert_eq!(never.rect(row).w, 200.0, "bars=never: no lane, overflow or not");
+    assert_eq!(never.rect(row).w, Epx(200.0), "bars=never: no lane, overflow or not");
 }
 
 fn bar_quads(draws: &[Draw], right: f32) -> usize {
-    draws.iter().filter(|d| matches!(d, Draw::Quad { rect, .. } if rect.w == LANE && rect.x == right - LANE)).count()
+    draws.iter().filter(|d| matches!(d, Draw::Quad { rect, .. } if rect.w == Epx(LANE) && rect.x == Epx(right - LANE))).count()
 }
 
 /// `bars=always` draws the bar with nothing to scroll, on a List and on a
@@ -244,10 +245,10 @@ fn an_items_field_feeds_a_bool_a_number_a_word_and_a_size() {
     assert_eq!(look.num(&page, a[1], PropKey::FontSize), Some(30.0));
     assert_eq!(look.num(&page, b[1], PropKey::FontSize), Some(15.0));
     let kept = KeptFrame::fresh(&page, look, VIEW, &FixedAdvance);
-    assert_eq!(kept.rects()[a[2].index()].w, 120.0, "`width=` follows `w`");
-    assert_eq!(kept.rects()[b[2].index()].w, 40.0);
-    assert!(kept.rects()[a[1].index()].w > 0.0, "`visibility=visible`");
-    assert_eq!(kept.rects()[b[1].index()].w, 0.0, "`visibility=gone`");
+    assert_eq!(kept.rects()[a[2].index()].w, Epx(120.0), "`width=` follows `w`");
+    assert_eq!(kept.rects()[b[2].index()].w, Epx(40.0));
+    assert!(kept.rects()[a[1].index()].w > Epx(0.0), "`visibility=visible`");
+    assert_eq!(kept.rects()[b[1].index()].w, Epx(0.0), "`visibility=gone`");
 }
 
 /// The docs' own row: the item's field reaches the Check through a

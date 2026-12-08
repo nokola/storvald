@@ -13,9 +13,10 @@
 #![cfg(feature = "ui")]
 
 use gogo_text::TextEngine;
-use gogo_ui::{Buttons, Color_Straight_Srgb_4xU8_RGBA, CommandSurface, Draw, Event, EventKind, EventList, ImageKey, Images, MOUSE_ID, NO_KEY, NO_STR, NodeId, Orientation, Phase, PictureSurface, Rect, ScreenClass, StrId, TextAlign, Touch, compile, has_errors};
+use gogo_ui::{Buttons, Color_Straight_Srgb_4xU8_RGBA, CommandSurface, Draw, Event, EventKind, EventList, ImageKey, Images, MOUSE_ID, NO_KEY, NO_STR, NodeId, Orientation, Phase, PictureSurface, RectEpx, ScreenClass, StrId, TextAlign, Touch, compile, has_errors};
 use turbodot::alloc_count::{self, CountingAlloc};
 use turbodot::pages::{PageUi, ImageTable, PageId, PagePlatform, PageStack, UiAssets};
+use gogo_ui::{EdgesEpx, Epx, PointEpx, PxPerEpx, SizeEpx};
 
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;
@@ -35,7 +36,7 @@ View page background=#202020 {
 "#;
 
 const SIZE: (u32, u32) = (400, 400);
-const EPX: f32 = 1.0;
+const EPX: PxPerEpx = PxPerEpx(1.0);
 const FRAME_SECONDS: f32 = 0.016;
 
 /// Held by a test for as long as it counts.
@@ -72,7 +73,7 @@ impl Shown {
         assert!(!has_errors(&compiled.diags), "{:?}", compiled.diags);
         let font: Vec<u8> = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/Fonts/Roboto Regular.ttf")).expect("the font");
         let assets: UiAssets = UiAssets::new(TextEngine::new([("Roboto Regular", font)]), ImageTable::from_keys(Images::from_names(std::iter::empty::<&str>())));
-        let platform: PagePlatform = PagePlatform::new([0.0; 4], Orientation::from_view(SIZE.0 as f32, SIZE.1 as f32), ScreenClass::from_view(SIZE.0 as f32, SIZE.1 as f32), None);
+        let platform: PagePlatform = PagePlatform::new(EdgesEpx::ZERO, Orientation::from_view(SizeEpx::new(SIZE.0 as f32, SIZE.1 as f32)), ScreenClass::from_view(SizeEpx::new(SIZE.0 as f32, SIZE.1 as f32)), None);
         let mut stack: PageStack = PageStack::new();
         let id: PageId = stack.add(PageUi::new(compiled.page));
         Shown { stack, assets, platform, id, heard: Vec::new() }
@@ -86,13 +87,13 @@ impl Shown {
         self.stack.get(self.id)
     }
 
-    fn touch(&mut self, phase: Phase, x: f32, y: f32, t: f64) -> EventList {
-        self.stack.touch_to(self.id, phase, x, y, t, MOUSE_ID, EPX, &self.assets)
+    fn touch(&mut self, phase: Phase, x: Epx, y: Epx, t: f64) -> EventList {
+        self.stack.touch_to(self.id, phase, PointEpx { x, y }, t, MOUSE_ID, EPX, &self.assets)
     }
 
-    fn hover(&mut self, x: f32, y: f32) {
+    fn hover(&mut self, x: Epx, y: Epx) {
         self.heard.clear();
-        self.stack.hover(Some(self.id), Touch::mouse(Phase::Move, x, y, 0.0, Buttons::NONE), &mut self.heard);
+        self.stack.hover(Some(self.id), Touch::mouse(Phase::Move, PointEpx { x, y }, 0.0, Buttons::NONE), &mut self.heard);
     }
 
     /// One sample of a pointer that presses, with all a device says.
@@ -121,55 +122,55 @@ fn a_still_page_and_a_moving_one_allocate_nothing() {
     assert_eq!(allocations_of(|| { shown.page().node("tapButton"); }), 0, "finding a node by its name");
 
     // Mouse comes onto the button, then moves on it.
-    let on_button: Rect = shown.page().layout().expect("laid out").rect(button);
-    shown.hover(on_button.x + 10.0, on_button.y + 10.0);
+    let on_button: RectEpx = shown.page().layout().expect("laid out").rect(button);
+    shown.hover(on_button.x + Epx(10.0), on_button.y + Epx(10.0));
     shown.frame();
     shown.frame();
-    assert_eq!(allocations_of(|| shown.hover(on_button.x + 20.0, on_button.y + 12.0)), 0, "the mouse moves on the node it is over");
+    assert_eq!(allocations_of(|| shown.hover(on_button.x + Epx(20.0), on_button.y + Epx(12.0))), 0, "the mouse moves on the node it is over");
     assert_eq!(allocations_of(|| shown.frame()), 0, "the frame after that move");
     shown.stack.unhover(&mut shown.heard);
 
     // Mouse moves on the turned button. Page with a turned node finds
     // node under mouse through point turned back, for every move.
     let turned: NodeId = shown.page().node("turned");
-    let on_turned: Rect = shown.page().layout().expect("laid out").rect(turned);
-    let (x, y): (f32, f32) = (on_turned.x + on_turned.w / 2.0, on_turned.y + on_turned.h / 2.0);
-    shown.hover(x, y);
+    let on_turned: RectEpx = shown.page().layout().expect("laid out").rect(turned);
+    let at: PointEpx = on_turned.center();
+    shown.hover(at.x, at.y);
     shown.frame();
     shown.frame();
-    assert_eq!(gogo_ui::hit(&shown.page().page, shown.page().kept.frame(), x, y, false), Some(turned), "the mouse is over the turned button");
-    assert_eq!(allocations_of(|| shown.hover(x + 3.0, y + 1.0)), 0, "the mouse moves on a turned node");
+    assert_eq!(gogo_ui::hit(&shown.page().page, shown.page().kept.frame(), at, false), Some(turned), "the mouse is over the turned button");
+    assert_eq!(allocations_of(|| shown.hover(at.x + Epx(3.0), at.y + Epx(1.0))), 0, "the mouse moves on a turned node");
     assert_eq!(allocations_of(|| shown.frame()), 0, "the frame after that move");
     shown.stack.unhover(&mut shown.heard);
 
     // Finger pans the scrolling box.
-    let in_box: Rect = shown.page().layout().expect("laid out").rect(scroll);
+    let in_box: RectEpx = shown.page().layout().expect("laid out").rect(scroll);
     let mut t: f64 = 1.0;
-    shown.touch(Phase::Down, in_box.x + 20.0, in_box.y + 70.0, t);
+    shown.touch(Phase::Down, in_box.x + Epx(20.0), in_box.y + Epx(70.0), t);
     for step in 0..6 {
         t += FRAME_SECONDS as f64;
-        let y: f32 = in_box.y + 60.0 - 8.0 * step as f32;
+        let y: Epx = in_box.y + Epx(60.0) - Epx(8.0) * step as f32;
         let mut events: EventList = EventList::new();
-        let for_the_touch: u64 = allocations_of(|| events = shown.touch(Phase::Move, in_box.x + 20.0, y, t));
+        let for_the_touch: u64 = allocations_of(|| events = shown.touch(Phase::Move, in_box.x + Epx(20.0), y, t));
         let for_the_frame: u64 = allocations_of(|| shown.frame());
         assert!(events.is_empty(), "a pan causes no event: {events:?}");
         if step >= 2 {
             assert!(for_the_touch == 0 && for_the_frame == 0, "step {step} of the pan: {for_the_touch} for the touch, {for_the_frame} for the frame after it");
         }
     }
-    assert!(shown.page().scroll_of(scroll)[1] > 0.0, "the pan moved the text");
-    shown.touch(Phase::Up, in_box.x + 20.0, in_box.y + 20.0, t + 0.02);
+    assert!(shown.page().scroll_of(scroll).y > Epx(0.0), "the pan moved the text");
+    shown.touch(Phase::Up, in_box.x + Epx(20.0), in_box.y + Epx(20.0), t + 0.02);
     for _ in 0..120 {
         shown.frame();
     }
 
     // Finger drags the slider.
-    let on_slider: Rect = shown.page().layout().expect("laid out").rect(slider);
+    let on_slider: RectEpx = shown.page().layout().expect("laid out").rect(slider);
     t += 1.0;
-    shown.touch(Phase::Down, on_slider.x + 20.0, on_slider.y + on_slider.h / 2.0, t);
+    shown.touch(Phase::Down, on_slider.x + Epx(20.0), on_slider.y + on_slider.h / 2.0, t);
     for step in 0..6 {
         t += FRAME_SECONDS as f64;
-        let x: f32 = on_slider.x + 30.0 + 10.0 * step as f32;
+        let x: Epx = on_slider.x + Epx(30.0) + Epx(10.0) * step as f32;
         let mut events: EventList = EventList::new();
         let for_the_touch: u64 = allocations_of(|| events = shown.touch(Phase::Move, x, on_slider.y + on_slider.h / 2.0, t));
         let for_the_frame: u64 = allocations_of(|| shown.frame());
@@ -178,13 +179,13 @@ fn a_still_page_and_a_moving_one_allocate_nothing() {
             assert!(for_the_touch == 0 && for_the_frame == 0, "step {step} of the drag: {for_the_touch} for the touch, {for_the_frame} for the frame after it");
         }
     }
-    shown.touch(Phase::Up, on_slider.x + 80.0, on_slider.y + on_slider.h / 2.0, t + 0.02);
+    shown.touch(Phase::Up, on_slider.x + Epx(80.0), on_slider.y + on_slider.h / 2.0, t + 0.02);
     for _ in 0..60 {
         shown.frame();
     }
 
     // Finger taps the button: the tap comes back as an event.
-    let (x, y): (f32, f32) = (on_button.x + 10.0, on_button.y + 10.0);
+    let (x, y): (Epx, Epx) = (on_button.x + Epx(10.0), on_button.y + Epx(10.0));
     for tap in 0..3 {
         t += 1.0;
         let for_the_down: u64 = allocations_of(|| { shown.touch(Phase::Down, x, y, t); });
@@ -224,36 +225,36 @@ fn a_pointer_sample_a_hover_and_a_wheel_turn_allocate_nothing() {
     for _ in 0..3 {
         shown.frame();
     }
-    let (left, right): (Rect, Rect) = (shown.page().layout().expect("laid out").rect(shown.page().node("left")), shown.page().layout().expect("laid out").rect(shown.page().node("right")));
+    let (left, right): (RectEpx, RectEpx) = (shown.page().layout().expect("laid out").rect(shown.page().node("left")), shown.page().layout().expect("laid out").rect(shown.page().node("right")));
     // With the place in device pixels, as a host with a platform's sample hands it.
-    let pen = |phase: Phase, x: f32, y: f32, t: f64, id: u64| Touch { phase, x, y, t, id, tool: gogo_ui::Tool::Pen, pressure: 0.3, tilt: 25.0, tilt_toward: 40.0, window_px: Some(gogo_ui::PxPoint { x: x * EPX, y: y * EPX }), ..Touch::PLAIN };
+    let pen = |phase: Phase, x: Epx, y: Epx, t: f64, id: u64| Touch { phase, at: PointEpx { x, y }, t, id, tool: gogo_ui::Tool::Pen, pressure: 0.3, tilt: 25.0, tilt_toward: 40.0, window_px: Some(gogo_ui::PointPx { x: x * EPX, y: y * EPX }), ..Touch::PLAIN };
 
     // Mouse over the box that hears it. First moves make the lists they
     // need, once.
-    shown.hover(left.x + 20.0, left.y + 20.0);
-    shown.hover(left.x + 22.0, left.y + 20.0);
-    assert_eq!(allocations_of(|| shown.hover(left.x + 24.0, left.y + 21.0)), 0, "a mouse move over a box with on:hover");
+    shown.hover(left.x + Epx(20.0), left.y + Epx(20.0));
+    shown.hover(left.x + Epx(22.0), left.y + Epx(20.0));
+    assert_eq!(allocations_of(|| shown.hover(left.x + Epx(24.0), left.y + Epx(21.0))), 0, "a mouse move over a box with on:hover");
     assert_eq!(shown.heard.len(), 1, "and the box heard it");
 
     // Wheel over the same box.
-    drop(shown.stack.wheel_to(shown.id, left.x + 24.0, left.y + 21.0, 1.0, gogo_ui::Mods::NONE));
-    assert_eq!(allocations_of(|| drop(shown.stack.wheel_to(shown.id, left.x + 24.0, left.y + 21.0, -1.0, gogo_ui::Mods::CTRL))), 0, "a wheel turn over a box with on:wheel");
+    drop(shown.stack.wheel_to(shown.id, PointEpx { x: left.x + Epx(24.0), y: left.y + Epx(21.0) }, 1.0, gogo_ui::Mods::NONE));
+    assert_eq!(allocations_of(|| drop(shown.stack.wheel_to(shown.id, PointEpx { x: left.x + Epx(24.0), y: left.y + Epx(21.0) }, -1.0, gogo_ui::Mods::CTRL))), 0, "a wheel turn over a box with on:wheel");
 
     // A pen on the left box, then a finger on the right one: two presses.
-    assert_eq!(shown.pointer(pen(Phase::Down, left.x + 30.0, left.y + 30.0, 1.0, 1)).len(), 1);
-    drop(shown.pointer(pen(Phase::Move, left.x + 32.0, left.y + 30.0, 1.01, 1)));
-    assert_eq!(allocations_of(|| drop(shown.pointer(pen(Phase::Move, left.x + 34.0, left.y + 31.0, 1.02, 1)))), 0, "a sample of the first pointer");
-    assert_eq!(shown.pointer(Touch { phase: Phase::Down, x: right.x + 30.0, y: right.y + 30.0, t: 1.03, id: 2, ..Touch::PLAIN }).len(), 1, "a second finger presses the other box");
-    drop(shown.pointer(Touch { phase: Phase::Move, x: right.x + 32.0, y: right.y + 30.0, t: 1.04, id: 2, ..Touch::PLAIN }));
+    assert_eq!(shown.pointer(pen(Phase::Down, left.x + Epx(30.0), left.y + Epx(30.0), 1.0, 1)).len(), 1);
+    drop(shown.pointer(pen(Phase::Move, left.x + Epx(32.0), left.y + Epx(30.0), 1.01, 1)));
+    assert_eq!(allocations_of(|| drop(shown.pointer(pen(Phase::Move, left.x + Epx(34.0), left.y + Epx(31.0), 1.02, 1)))), 0, "a sample of the first pointer");
+    assert_eq!(shown.pointer(Touch { phase: Phase::Down, at: PointEpx { x: right.x + Epx(30.0), y: right.y + Epx(30.0) }, t: 1.03, id: 2, ..Touch::PLAIN }).len(), 1, "a second finger presses the other box");
+    drop(shown.pointer(Touch { phase: Phase::Move, at: PointEpx { x: right.x + Epx(32.0), y: right.y + Epx(30.0) }, t: 1.04, id: 2, ..Touch::PLAIN }));
     // Frames after the first samples take up what the mouse's leaving
     // and the two presses changed, once.
     shown.frame();
     shown.frame();
-    assert_eq!(allocations_of(|| drop(shown.pointer(Touch { phase: Phase::Move, x: right.x + 34.0, y: right.y + 30.0, t: 1.05, id: 2, ..Touch::PLAIN }))), 0, "a sample of the second pointer");
-    assert_eq!(allocations_of(|| drop(shown.pointer(pen(Phase::Move, left.x + 36.0, left.y + 32.0, 1.06, 1)))), 0, "a sample of the first, with two down");
+    assert_eq!(allocations_of(|| drop(shown.pointer(Touch { phase: Phase::Move, at: PointEpx { x: right.x + Epx(34.0), y: right.y + Epx(30.0) }, t: 1.05, id: 2, ..Touch::PLAIN }))), 0, "a sample of the second pointer");
+    assert_eq!(allocations_of(|| drop(shown.pointer(pen(Phase::Move, left.x + Epx(36.0), left.y + Epx(32.0), 1.06, 1)))), 0, "a sample of the first, with two down");
     assert_eq!(allocations_of(|| shown.frame()), 0, "the frame after");
-    assert_eq!(allocations_of(|| drop(shown.pointer(Touch { phase: Phase::Up, x: right.x + 34.0, y: right.y + 30.0, t: 1.07, id: 2, ..Touch::PLAIN }))), 0, "the second finger lifts");
-    assert_eq!(allocations_of(|| drop(shown.pointer(pen(Phase::Up, left.x + 36.0, left.y + 32.0, 1.08, 1)))), 0, "the first pointer lifts");
+    assert_eq!(allocations_of(|| drop(shown.pointer(Touch { phase: Phase::Up, at: PointEpx { x: right.x + Epx(34.0), y: right.y + Epx(30.0) }, t: 1.07, id: 2, ..Touch::PLAIN }))), 0, "the second finger lifts");
+    assert_eq!(allocations_of(|| drop(shown.pointer(pen(Phase::Up, left.x + Epx(36.0), left.y + Epx(32.0), 1.08, 1)))), 0, "the first pointer lifts");
 }
 
 /// A page with what takes the keyboard: two buttons, a slider and a
@@ -277,9 +278,9 @@ fn shown_with_typed_field() -> Shown {
     for _ in 0..3 {
         shown.frame();
     }
-    let field: Rect = shown.page().layout().expect("laid out").rect(shown.page().node("name"));
-    drop(shown.touch(Phase::Down, field.x + 20.0, field.y + field.h / 2.0, 2.0));
-    drop(shown.touch(Phase::Up, field.x + 20.0, field.y + field.h / 2.0, 2.1));
+    let field: RectEpx = shown.page().layout().expect("laid out").rect(shown.page().node("name"));
+    drop(shown.touch(Phase::Down, field.x + Epx(20.0), field.y + field.h / 2.0, 2.0));
+    drop(shown.touch(Phase::Up, field.x + Epx(20.0), field.y + field.h / 2.0, 2.1));
     shown.frame();
     for letter in "one two three".chars() {
         drop(shown.stack.key(Key::Char(letter), Mods::NONE));
@@ -303,7 +304,7 @@ fn a_key_press_a_cut_and_a_paste_allocate_nothing_in_the_stack() {
     for _ in 0..3 {
         shown.frame();
     }
-    let slider: Rect = shown.page().layout().expect("laid out").rect(shown.page().node("volume"));
+    let slider: RectEpx = shown.page().layout().expect("laid out").rect(shown.page().node("volume"));
 
     // No page has the keyboard: Tab goes into the page, then on.
     assert!(shown.stack.key(Key::Tab, Mods::NONE).is_some(), "the page takes the first Tab");
@@ -313,8 +314,8 @@ fn a_key_press_a_cut_and_a_paste_allocate_nothing_in_the_stack() {
     shown.frame();
 
     // The slider has the keyboard: an arrow steps it and it says so.
-    drop(shown.touch(Phase::Down, slider.x + 20.0, slider.y + slider.h / 2.0, 1.0));
-    drop(shown.touch(Phase::Up, slider.x + 20.0, slider.y + slider.h / 2.0, 1.1));
+    drop(shown.touch(Phase::Down, slider.x + Epx(20.0), slider.y + slider.h / 2.0, 1.0));
+    drop(shown.touch(Phase::Up, slider.x + Epx(20.0), slider.y + slider.h / 2.0, 1.1));
     shown.frame();
     let stepped: Option<(PageId, EventList)> = shown.stack.key(Key::Right, Mods::NONE);
     assert!(stepped.is_some_and(|(id, events)| id == shown.id && !events.is_empty()), "the slider's page hears the step");
@@ -372,10 +373,10 @@ fn write_surfaces(shown: &mut Shown, points: &str) -> usize {
     let mut written: usize = 0;
     while let Some(ask) = ui.runtime.next_surface_to_draw() {
         let mut out = ui.page.write_surface(ask);
-        let whole: Rect = Rect::new(0.0, 0.0, out.width(), out.height());
-        out.draw(Draw::Quad { rect: whole, color: Color_Straight_Srgb_4xU8_RGBA([0, 0, 0, 0x80]), corner: 6.0, border: 0.0, border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
+        let whole: RectEpx = RectEpx { x: Epx(0.0), y: Epx(0.0), w: out.width(), h: out.height() };
+        out.draw(Draw::Quad { rect: whole, color: Color_Straight_Srgb_4xU8_RGBA([0, 0, 0, 0x80]), corner: Epx(6.0), border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
         let text: StrId = out.text(points);
-        out.draw(Draw::Text { rect: whole, text, key: NO_KEY, font_size: 16.0, color: Color_Straight_Srgb_4xU8_RGBA::opaque(0xFFFFFF), halign: TextAlign::Center, valign: TextAlign::Center, wrap: false, font: NO_STR });
+        out.draw(Draw::Text { rect: whole, text, key: NO_KEY, font_size: Epx(16.0), color: Color_Straight_Srgb_4xU8_RGBA::opaque(0xFFFFFF), halign: TextAlign::Center, valign: TextAlign::Center, wrap: false, font: NO_STR });
         written += 1;
     }
     written
@@ -437,14 +438,14 @@ fn a_surface_written_every_frame_allocates_nothing() {
     }
 
     // Two fingers on one Surface: each has a press of its own.
-    let on: Rect = shown.page().layout().expect("laid out").rect(pad);
-    assert_eq!(shown.pointer(Touch { phase: Phase::Down, x: on.x + 30.0, y: on.y + 30.0, t: 1.0, id: 1, ..Touch::PLAIN }).len(), 1);
-    assert_eq!(shown.pointer(Touch { phase: Phase::Down, x: on.x + 90.0, y: on.y + 30.0, t: 1.01, id: 2, ..Touch::PLAIN }).len(), 1, "the second finger on the Surface is heard too");
-    drop(shown.pointer(Touch { phase: Phase::Move, x: on.x + 32.0, y: on.y + 30.0, t: 1.02, id: 1, ..Touch::PLAIN }));
-    drop(shown.pointer(Touch { phase: Phase::Move, x: on.x + 92.0, y: on.y + 30.0, t: 1.03, id: 2, ..Touch::PLAIN }));
+    let on: RectEpx = shown.page().layout().expect("laid out").rect(pad);
+    assert_eq!(shown.pointer(Touch { phase: Phase::Down, at: PointEpx { x: on.x + Epx(30.0), y: on.y + Epx(30.0) }, t: 1.0, id: 1, ..Touch::PLAIN }).len(), 1);
+    assert_eq!(shown.pointer(Touch { phase: Phase::Down, at: PointEpx { x: on.x + Epx(90.0), y: on.y + Epx(30.0) }, t: 1.01, id: 2, ..Touch::PLAIN }).len(), 1, "the second finger on the Surface is heard too");
+    drop(shown.pointer(Touch { phase: Phase::Move, at: PointEpx { x: on.x + Epx(32.0), y: on.y + Epx(30.0) }, t: 1.02, id: 1, ..Touch::PLAIN }));
+    drop(shown.pointer(Touch { phase: Phase::Move, at: PointEpx { x: on.x + Epx(92.0), y: on.y + Epx(30.0) }, t: 1.03, id: 2, ..Touch::PLAIN }));
     shown.frame();
     shown.frame();
-    assert_eq!(allocations_of(|| drop(shown.pointer(Touch { phase: Phase::Move, x: on.x + 34.0, y: on.y + 31.0, t: 1.04, id: 1, ..Touch::PLAIN }))), 0, "a sample of the first finger on the Surface");
-    assert_eq!(allocations_of(|| drop(shown.pointer(Touch { phase: Phase::Move, x: on.x + 94.0, y: on.y + 31.0, t: 1.05, id: 2, ..Touch::PLAIN }))), 0, "a sample of the second finger on the Surface");
+    assert_eq!(allocations_of(|| drop(shown.pointer(Touch { phase: Phase::Move, at: PointEpx { x: on.x + Epx(34.0), y: on.y + Epx(31.0) }, t: 1.04, id: 1, ..Touch::PLAIN }))), 0, "a sample of the first finger on the Surface");
+    assert_eq!(allocations_of(|| drop(shown.pointer(Touch { phase: Phase::Move, at: PointEpx { x: on.x + Epx(94.0), y: on.y + Epx(31.0) }, t: 1.05, id: 2, ..Touch::PLAIN }))), 0, "a sample of the second finger on the Surface");
     assert_eq!(allocations_of(|| shown.frame()), 0, "the frame after");
 }

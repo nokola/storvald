@@ -15,10 +15,11 @@
 use gogo_ui::draw::hit;
 use gogo_ui::KeptFrame;
 use gogo_ui::input::{Input, Phase, Touch};
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::NodeId;
 use gogo_ui::runtime::{Runtime, resolve};
 use gogo_ui::{ArrangementId, Compiled, Page, compile};
+use gogo_ui::{Epx, PointEpx};
 
 fn ok(src: &str) -> Compiled {
     let c = compile(src, &|_| None);
@@ -32,14 +33,14 @@ struct Fx {
     page: Page,
     rt: Runtime,
     input: Input,
-    frame: Rect,
+    frame: RectEpx,
 }
 
 impl Fx {
     fn new(src: &str) -> Fx {
         let c = ok(src);
         let rt = Runtime::new(&c.page);
-        Fx { page: c.page, rt, input: Input::new(), frame: Rect::new(0.0, 0.0, 400.0, 800.0) }
+        Fx { page: c.page, rt, input: Input::new(), frame: RectEpx::new(0.0, 0.0, 400.0, 800.0) }
     }
 
     fn id(&self, name: &str) -> NodeId {
@@ -50,19 +51,19 @@ impl Fx {
         KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), self.frame, &FixedAdvance)
     }
 
-    fn rect(&self, name: &str) -> Rect {
+    fn rect(&self, name: &str) -> RectEpx {
         self.lay().rects()[(self.id(name)).index()]
     }
 
     /// The node a finger at (x, y) lands on, through the real hit road.
-    fn hit_at(&self, x: f32, y: f32) -> Option<NodeId> {
+    fn hit_at(&self, x: Epx, y: Epx) -> Option<NodeId> {
         let f = self.lay();
-        hit(&self.page, f.frame(), x, y, false)
+        hit(&self.page, f.frame(), PointEpx { x, y: y }, false)
     }
 
     fn touch(&mut self, phase: Phase, x: f32, y: f32, t: f64) {
         let f = self.lay();
-        self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase, x, y, t, id: 1, ..Touch::PLAIN });
+        self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase, at: PointEpx::new(x, y), t, id: 1, ..Touch::PLAIN });
     }
 
     fn tick(&mut self, dt: f32) -> bool {
@@ -71,7 +72,7 @@ impl Fx {
     }
 }
 
-fn center(r: Rect) -> (f32, f32) {
+fn center(r: RectEpx) -> (Epx, Epx) {
     (r.x + r.w / 2.0, r.y + r.h / 2.0)
 }
 
@@ -116,7 +117,7 @@ fn a_seated_button_takes_taps_when_its_declared_parent_is_gone() {
     assert!(res.gone(&fx.page, fx.id("home")), "the precondition: home is gone");
     let dock = fx.rect("dock");
     let rb = fx.rect("b");
-    assert!(rb.w > 0.0 && rb.y >= dock.y && rb.bottom() <= dock.bottom() + 0.01, "the precondition: the button is laid out in the dock: {rb:?} in {dock:?}");
+    assert!(rb.w > Epx(0.0) && rb.y >= dock.y && rb.bottom() <= dock.bottom() + Epx(0.01), "the precondition: the button is laid out in the dock: {rb:?} in {dock:?}");
     let (x, y) = center(rb);
     assert_eq!(fx.hit_at(x, y), Some(b), "a tap on the docked button lands on it");
 }
@@ -137,7 +138,7 @@ fn a_button_seated_under_a_hidden_host_takes_no_taps() {
     assert!(res.hidden(&fx.page, fx.id("dock")), "the precondition: the dock is space_only");
     assert!(!res.gone(&fx.page, fx.id("home")), "the precondition: the declared parent shows");
     let rb = fx.rect("b");
-    assert!(rb.w > 0.0, "the precondition: the seated button is laid out (space_only keeps the slot): {rb:?}");
+    assert!(rb.w > Epx(0.0), "the precondition: the seated button is laid out (space_only keeps the slot): {rb:?}");
     let (x, y) = center(rb);
     assert_ne!(fx.hit_at(x, y), Some(b), "a tap over the hidden dock does not reach the seated button");
 }
@@ -154,12 +155,12 @@ fn a_seated_label_inherits_its_seat_hosts_font_size() {
     let lbl = fx.id("lbl");
     let f = fx.lay();
     let (res, _) = (f.look(), f.rects());
-    assert_eq!(res.font_size(&fx.page, lbl), Some(12.0), "at home: the declared block's size");
+    assert_eq!(res.font_size(&fx.page, lbl), Some(Epx(12.0)), "at home: the declared block's size");
     fx.rt.go_id(ArrangementId::new(0));
     let f = fx.lay();
     let (res, _) = (f.look(), f.rects());
     assert_eq!(res.placed_parent(&fx.page, lbl), fx.id("s"), "the precondition: seated");
-    assert_eq!(res.font_size(&fx.page, lbl), Some(30.0), "seated: the host block's size");
+    assert_eq!(res.font_size(&fx.page, lbl), Some(Epx(30.0)), "seated: the host block's size");
 }
 
 // ------------------------------------------------------------ B31-DES
@@ -175,16 +176,16 @@ fn a_code_set_offset_past_the_range_is_clamped_on_the_next_tick() {
     let mut fx = Fx::new(WIDE);
     let sv = fx.id("sv");
     fx.rt.dirty = false;
-    fx.rt.set_scroll(sv, [10_000.0, 0.0]);
+    fx.rt.set_scroll(sv, PointEpx::new(10_000.0, 0.0));
     assert!(fx.rt.dirty, "the write dirties the page");
-    assert_eq!(fx.rt.scroll_of(sv), [10_000.0, 0.0], "stored as written until a tick can measure the range");
+    assert_eq!(fx.rt.scroll_of(sv), PointEpx::new(10_000.0, 0.0), "stored as written until a tick can measure the range");
     fx.tick(0.016);
     let f = fx.lay();
     let (_, rects) = (f.look(), f.rects());
     let max_x = rects[fx.id("wide").index()].w - rects[sv.index()].w;
-    assert!(max_x > 0.0, "the precondition: the content overflows: {max_x}");
+    assert!(max_x > Epx(0.0), "the precondition: the content overflows: {max_x}");
     let got = fx.rt.scroll_of(sv);
-    assert!((got[0] - max_x).abs() < 0.5 && got[1] == 0.0, "clamped to the range: {got:?} vs [{max_x}, 0]");
+    assert!((got.x - max_x).abs() < Epx(0.5) && got.y == Epx(0.0), "clamped to the range: {got:?} vs [{max_x}, 0]");
 }
 
 /// While a finger pans the Scroll the offset is the finger's: a code
@@ -199,16 +200,16 @@ fn the_clamp_waits_while_a_finger_pans_the_scroll() {
     fx.touch(Phase::Move, 20.0, 50.0, 0.5);
     fx.touch(Phase::Move, 10.0, 50.0, 1.0);
     assert!(fx.input.is_pressed(), "the precondition: a press is in flight");
-    fx.rt.set_scroll(sv, [10_000.0, 0.0]);
+    fx.rt.set_scroll(sv, PointEpx::new(10_000.0, 0.0));
     fx.tick(0.016);
-    assert_eq!(fx.rt.scroll_of(sv), [10_000.0, 0.0], "not clamped under the finger");
+    assert_eq!(fx.rt.scroll_of(sv), PointEpx::new(10_000.0, 0.0), "not clamped under the finger");
     fx.touch(Phase::Up, 10.0, 50.0, 3.0);
     fx.tick(0.016);
     let f = fx.lay();
     let (_, rects) = (f.look(), f.rects());
     let max_x = rects[fx.id("wide").index()].w - rects[sv.index()].w;
     let got = fx.rt.scroll_of(sv);
-    assert!(got[0] <= max_x + 0.5 && got[0] >= 0.0, "in range once the finger lifted: {got:?} vs max {max_x}");
+    assert!(got.x <= max_x + Epx(0.5) && got.x >= Epx(0.0), "in range once the finger lifted: {got:?} vs max {max_x}");
 }
 
 /// A page reuse forgets the engine-held view state: every scroll offset
@@ -219,9 +220,9 @@ fn reset_view_state_forgets_scroll_focus_and_caret() {
     let mut fx = Fx::new("View v { Column c halign=left, valign=top { Scroll sv width=100, height=100 { Row list { Rectangle wide width=1000, height=50 } }; Button b text=\"go\" } }");
     let sv = fx.id("sv");
     let b = fx.id("b");
-    fx.rt.set_scroll(sv, [50.0, 0.0]);
+    fx.rt.set_scroll(sv, PointEpx::new(50.0, 0.0));
     fx.tick(0.016);
-    assert_eq!(fx.rt.scroll_of(sv), [50.0, 0.0], "the precondition: the strip is scrolled");
+    assert_eq!(fx.rt.scroll_of(sv), PointEpx::new(50.0, 0.0), "the precondition: the strip is scrolled");
     let f = fx.lay();
     fx.input.focus_on(&fx.page, &mut fx.rt, f.frame(), Some(b));
     assert_eq!(fx.input.focused(), Some(b), "the precondition: the button holds focus");
@@ -230,11 +231,11 @@ fn reset_view_state_forgets_scroll_focus_and_caret() {
     fx.rt.dirty = false;
     fx.rt.reset_view_state();
     assert!(fx.rt.dirty, "the reset dirties the page");
-    assert_eq!(fx.rt.scroll_of(sv), [0.0, 0.0], "scroll back at 0");
+    assert_eq!(fx.rt.scroll_of(sv), PointEpx::new(0.0, 0.0), "scroll back at 0");
     assert_eq!(fx.rt.caret, None);
     assert_eq!(fx.rt.selection, None);
     assert!(!fx.rt.has(b, gogo_ui::runtime::FOCUSED), "the focus bit is cleared");
     fx.tick(0.016);
     assert_eq!(fx.input.focused(), None, "the input machine forgot its focus owner on the tick");
-    assert_eq!(fx.rt.scroll_of(sv), [0.0, 0.0], "still 0 after the clamp tick");
+    assert_eq!(fx.rt.scroll_of(sv), PointEpx::new(0.0, 0.0), "still 0 after the clamp tick");
 }

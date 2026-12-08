@@ -24,10 +24,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use gogo_text::{ATLAS_PAGES_KEPT, AtlasSent, BIG_GLYPH_KEPT_BYTES, BigGlyph, EpxMeasure, GlyphQuad, TextEngine, TextPx, TextWork};
-use gogo_ui::layout::Rect;
+use gogo_ui::layout::RectEpx;
 use gogo_ui::runtime::{Runtime, resolve};
 use gogo_ui::{Compiled, Draw, ImageKey, KeptFrame, Page, compile, draw, has_errors};
 use gogo_wgpu::{PrepareStage, PrepareTimings, Tex_Tile_Premul_Srgb_4xU8_RGBA, UiRenderer, Warmed};
+use gogo_ui::{Epx, PointEpx, Px, PxPerEpx};
 
 const PAGE: &str = r#"
 View card {
@@ -111,12 +112,12 @@ fn a_page_drawn_to_a_texture_shows_its_plate_and_its_text() {
     let font: Vec<u8> = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/Fonts/Roboto Regular.ttf")).expect("the font");
     let text: RefCell<TextEngine> = RefCell::new(TextEngine::new([(FONT_KEY, font)]));
     let runtime: Runtime = Runtime::new(&page);
-    let screen: Rect = Rect::new(0.0, 0.0, TILE.0 as f32, TILE.1 as f32);
-    let measure = EpxMeasure { engine: &text, epx: 1.0, font: None, images: &[] };
+    let screen: RectEpx = RectEpx::new(0.0, 0.0, TILE.0 as f32, TILE.1 as f32);
+    let measure = EpxMeasure { engine: &text, px_per_epx: PxPerEpx(1.0), font: None, images: &[] };
     let kept: KeptFrame = KeptFrame::fresh(&page, resolve(&page, &runtime), screen, &measure);
-    let plate: Rect = kept.frame().rects()[page.find("plate").expect("the plate").index()];
-    let label: Rect = kept.frame().rects()[page.find("hello").expect("the label").index()];
-    assert_eq!((plate.x, plate.y, plate.w, plate.h), (0.0, 0.0, 120.0, 60.0));
+    let plate: RectEpx = kept.frame().rects()[page.find("plate").expect("the plate").index()];
+    let label: RectEpx = kept.frame().rects()[page.find("hello").expect("the label").index()];
+    assert_eq!((plate.x, plate.y, plate.w, plate.h), (Epx(0.0), Epx(0.0), Epx(120.0), Epx(60.0)));
     let draws: Vec<Draw> = draw(&page, kept.frame());
 
     let (device, queue) = device();
@@ -128,7 +129,7 @@ fn a_page_drawn_to_a_texture_shows_its_plate_and_its_text() {
     let told = Told::default();
     let log = told.log.clone();
     ui.set_prepare_timings(Some(Box::new(told)));
-    let tile: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_to_texture(&device, &queue, &draws, &page, &mut text.borrow_mut(), None, 1.0, (0.0, 0.0), TILE);
+    let tile: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_to_texture(&device, &queue, &draws, &page, &mut text.borrow_mut(), None, PxPerEpx(1.0), PointEpx::ZERO, TILE);
     assert_eq!((tile.width(), tile.height()), TILE);
     let pixels: Vec<u8> = read_back(&device, &queue, &tile);
     let at = |x: u32, y: u32| -> [u8; 4] {
@@ -141,7 +142,7 @@ fn a_page_drawn_to_a_texture_shows_its_plate_and_its_text() {
     // Nothing outside the plate: the clear shows, transparent.
     assert_eq!(at(140, 80), [0, 0, 0, 0], "outside the plate");
     // The letters: white ink somewhere inside the label's rect.
-    let (x0, y0, x1, y1) = (label.x as u32, label.y as u32, (label.x + label.w) as u32, (label.y + label.h) as u32);
+    let (x0, y0, x1, y1) = (label.x.0 as u32, label.y.0 as u32, (label.x + label.w).0 as u32, (label.y + label.h).0 as u32);
     let white: usize = (y0..y1).flat_map(|y| (x0..x1).map(move |x| (x, y))).filter(|&(x, y)| at(x, y) == [0xFF, 0xFF, 0xFF, 0xFF]).count();
     assert!(white > 20, "the label's letters are drawn: {white} white pixels in {label:?}");
 
@@ -193,13 +194,13 @@ fn a_picture_uploaded_again_keeps_its_one_texture_slot() {
     let font: Vec<u8> = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/Fonts/Roboto Regular.ttf")).expect("the font");
     let text: RefCell<TextEngine> = RefCell::new(TextEngine::new([(FONT_KEY, font)]));
     let runtime: Runtime = Runtime::new(&page);
-    let screen: Rect = Rect::new(0.0, 0.0, TILE.0 as f32, TILE.1 as f32);
-    let measure = EpxMeasure { engine: &text, epx: 1.0, font: None, images: &[] };
+    let screen: RectEpx = RectEpx::new(0.0, 0.0, TILE.0 as f32, TILE.1 as f32);
+    let measure = EpxMeasure { engine: &text, px_per_epx: PxPerEpx(1.0), font: None, images: &[] };
     let kept: KeptFrame = KeptFrame::fresh(&page, resolve(&page, &runtime), screen, &measure);
-    let photo: Rect = kept.frame().rects()[page.find("photo").expect("the photo").index()];
-    let other: Rect = kept.frame().rects()[page.find("other").expect("the other picture").index()];
-    assert_eq!((photo.x, photo.y, photo.w, photo.h), (0.0, 0.0, 40.0, 40.0));
-    assert_eq!((other.x, other.y, other.w, other.h), (60.0, 0.0, 40.0, 40.0));
+    let photo: RectEpx = kept.frame().rects()[page.find("photo").expect("the photo").index()];
+    let other: RectEpx = kept.frame().rects()[page.find("other").expect("the other picture").index()];
+    assert_eq!((photo.x, photo.y, photo.w, photo.h), (Epx(0.0), Epx(0.0), Epx(40.0), Epx(40.0)));
+    assert_eq!((other.x, other.y, other.w, other.h), (Epx(60.0), Epx(0.0), Epx(40.0), Epx(40.0)));
     let draws: Vec<Draw> = draw(&page, kept.frame());
 
     let (device, queue) = device();
@@ -207,7 +208,7 @@ fn a_picture_uploaded_again_keeps_its_one_texture_slot() {
     // What the tile shows in the middle and near the top edge of the
     // photo's rect, then of the other picture's rect.
     let shown = |ui: &mut UiRenderer| -> [[u8; 4]; 4] {
-        let tile: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_to_texture(&device, &queue, &draws, &page, &mut text.borrow_mut(), None, 1.0, (0.0, 0.0), TILE);
+        let tile: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_to_texture(&device, &queue, &draws, &page, &mut text.borrow_mut(), None, PxPerEpx(1.0), PointEpx::ZERO, TILE);
         let pixels: Vec<u8> = read_back(&device, &queue, &tile);
         let at = |x: u32, y: u32| -> [u8; 4] {
             let i: usize = ((y * TILE.0 + x) * 4) as usize;
@@ -287,17 +288,17 @@ fn a_wedge_is_drawn_where_it_takes_touches() {
     let font: Vec<u8> = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/Fonts/Roboto Regular.ttf")).expect("the font");
     let text: RefCell<TextEngine> = RefCell::new(TextEngine::new([(FONT_KEY, font)]));
     let runtime: Runtime = Runtime::new(&page);
-    let screen: Rect = Rect::new(0.0, 0.0, TILE.0 as f32, TILE.1 as f32);
-    let measure = EpxMeasure { engine: &text, epx: 1.0, font: None, images: &[] };
+    let screen: RectEpx = RectEpx::new(0.0, 0.0, TILE.0 as f32, TILE.1 as f32);
+    let measure = EpxMeasure { engine: &text, px_per_epx: PxPerEpx(1.0), font: None, images: &[] };
     let kept: KeptFrame = KeptFrame::fresh(&page, resolve(&page, &runtime), screen, &measure);
     let wedge = page.find("d/wedge").expect("the wedge");
-    let dial: Rect = kept.frame().rects()[wedge.index()];
-    assert_eq!((dial.x, dial.y, dial.w, dial.h), (0.0, 0.0, 80.0, 80.0));
+    let dial: RectEpx = kept.frame().rects()[wedge.index()];
+    assert_eq!((dial.x, dial.y, dial.w, dial.h), (Epx(0.0), Epx(0.0), Epx(80.0), Epx(80.0)));
     let draws: Vec<Draw> = draw(&page, kept.frame());
 
     let (device, queue) = device();
     let mut ui: UiRenderer = UiRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm, None);
-    let tile: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_to_texture(&device, &queue, &draws, &page, &mut text.borrow_mut(), None, 1.0, (0.0, 0.0), TILE);
+    let tile: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_to_texture(&device, &queue, &draws, &page, &mut text.borrow_mut(), None, PxPerEpx(1.0), PointEpx::ZERO, TILE);
     let pixels: Vec<u8> = read_back(&device, &queue, &tile);
     let at = |x: u32, y: u32| -> [u8; 4] {
         let i: usize = ((y * TILE.0 + x) * 4) as usize;
@@ -305,7 +306,7 @@ fn a_wedge_is_drawn_where_it_takes_touches() {
     };
 
     assert_eq!(QUARTERS.map(|(x, y)| at(x, y)), [GREEN, CLEAR, CLEAR, CLEAR], "only the upper right quarter is drawn");
-    let touched: [bool; 4] = QUARTERS.map(|(x, y)| gogo_ui::hit(&page, kept.frame(), x as f32, y as f32, true).is_some_and(|n| kept.look().placed_is_under(&page, n, wedge)));
+    let touched: [bool; 4] = QUARTERS.map(|(x, y)| gogo_ui::hit(&page, kept.frame(), PointEpx::new(x as f32, y as f32), true).is_some_and(|n| kept.look().placed_is_under(&page, n, wedge)));
     assert_eq!(touched, [true, false, false, false], "and only that quarter takes a touch");
 }
 
@@ -329,28 +330,28 @@ fn engine() -> RefCell<TextEngine> {
 /// `text`.
 ///
 /// Returns the tile's pixels and the rect of the Label named `hello`.
-fn drawn_tile(source: &str, ui: &mut UiRenderer, device: &wgpu::Device, queue: &wgpu::Queue, text: &RefCell<TextEngine>) -> (Vec<u8>, Rect) {
+fn drawn_tile(source: &str, ui: &mut UiRenderer, device: &wgpu::Device, queue: &wgpu::Queue, text: &RefCell<TextEngine>) -> (Vec<u8>, RectEpx) {
     drawn_tile_of(source, TILE, ui, device, queue, text)
 }
 
 /// `drawn_tile`, on a tile of `tile` pixels.
-fn drawn_tile_of(source: &str, tile: (u32, u32), ui: &mut UiRenderer, device: &wgpu::Device, queue: &wgpu::Queue, text: &RefCell<TextEngine>) -> (Vec<u8>, Rect) {
+fn drawn_tile_of(source: &str, tile: (u32, u32), ui: &mut UiRenderer, device: &wgpu::Device, queue: &wgpu::Queue, text: &RefCell<TextEngine>) -> (Vec<u8>, RectEpx) {
     let compiled: Compiled = compile(source, &|_| None);
     assert!(!has_errors(&compiled.diags), "{:?}", compiled.diags);
     let page: Page = compiled.page;
     let runtime: Runtime = Runtime::new(&page);
-    let screen: Rect = Rect::new(0.0, 0.0, tile.0 as f32, tile.1 as f32);
-    let measure = EpxMeasure { engine: text, epx: 1.0, font: None, images: &[] };
+    let screen: RectEpx = RectEpx::new(0.0, 0.0, tile.0 as f32, tile.1 as f32);
+    let measure = EpxMeasure { engine: text, px_per_epx: PxPerEpx(1.0), font: None, images: &[] };
     let kept: KeptFrame = KeptFrame::fresh(&page, resolve(&page, &runtime), screen, &measure);
-    let label: Rect = kept.frame().rects()[page.find("hello").expect("the label").index()];
+    let label: RectEpx = kept.frame().rects()[page.find("hello").expect("the label").index()];
     let draws: Vec<Draw> = draw(&page, kept.frame());
-    let tile: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_to_texture(device, queue, &draws, &page, &mut text.borrow_mut(), None, 1.0, (0.0, 0.0), tile);
+    let tile: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_to_texture(device, queue, &draws, &page, &mut text.borrow_mut(), None, PxPerEpx(1.0), PointEpx::ZERO, tile);
     (read_back(device, queue, &tile), label)
 }
 
 /// How many pixels of a tile inside `rect` are opaque white.
-fn white_pixels(pixels: &[u8], rect: Rect) -> usize {
-    let (x0, y0, x1, y1) = (rect.x as u32, rect.y as u32, (rect.x + rect.w) as u32, (rect.y + rect.h) as u32);
+fn white_pixels(pixels: &[u8], rect: RectEpx) -> usize {
+    let (x0, y0, x1, y1) = (rect.x.0 as u32, rect.y.0 as u32, (rect.x + rect.w).0 as u32, (rect.y + rect.h).0 as u32);
     let is_white = |x: u32, y: u32| -> bool {
         let i: usize = ((y * TILE.0 + x) * 4) as usize;
         pixels[i..i + 4] == [0xFF; 4]
@@ -430,7 +431,7 @@ fn a_new_letter_sends_only_its_part_of_the_atlas() {
     // left edge. Needed because a rectangle written at a wrong place,
     // or read from a wrong place, is still right at the atlas's top
     // left corner.
-    text.borrow_mut().warm("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", 64.0, None);
+    text.borrow_mut().warm("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", Px(64.0), None);
     drawn_tile(PAGE, &mut ui, &device, &queue, &text);
     let first_send: u64 = text.borrow().atlas().part_to_send(0, AtlasSent::default()).0.texel_count();
     assert!(first_send < 1024 * 1024, "the precondition: the letters use part of the page, {first_send} texels");
@@ -440,7 +441,7 @@ fn a_new_letter_sends_only_its_part_of_the_atlas() {
     let texels_of_new_letters: u64 = ui.debug_atlas_texels_written() - first_send;
     assert!(texels_of_new_letters > 0 && texels_of_new_letters < 100 * 100, "two new letters at 32 px: {texels_of_new_letters} texels sent");
     assert!(white_pixels(&pixels, label) > 20, "the new letters are drawn");
-    let new_letter: GlyphQuad = text.borrow_mut().glyph("o", 32.0, None).expect("the letter drawn above");
+    let new_letter: GlyphQuad = text.borrow_mut().glyph("o", Px(32.0), None).expect("the letter drawn above");
     assert!(new_letter.page == 0 && new_letter.uv[0] * 2048.0 > 2.0 && new_letter.uv[1] * 2048.0 > 20.0, "the precondition: the new letters are below the page's first shelf and right of its left edge: {new_letter:?}");
     let mut fresh: UiRenderer = UiRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm, None);
     let (want, _) = drawn_tile(PAGE_OTHER_LETTERS, &mut fresh, &device, &queue, &text);
@@ -470,8 +471,8 @@ fn laid_out(source: &str, tile: (u32, u32), text: &RefCell<TextEngine>) -> (Page
     assert!(!has_errors(&compiled.diags), "{:?}", compiled.diags);
     let page: Page = compiled.page;
     let runtime: Runtime = Runtime::new(&page);
-    let screen: Rect = Rect::new(0.0, 0.0, tile.0 as f32, tile.1 as f32);
-    let measure = EpxMeasure { engine: text, epx: 1.0, font: None, images: &[] };
+    let screen: RectEpx = RectEpx::new(0.0, 0.0, tile.0 as f32, tile.1 as f32);
+    let measure = EpxMeasure { engine: text, px_per_epx: PxPerEpx(1.0), font: None, images: &[] };
     let kept: KeptFrame = KeptFrame::fresh(&page, resolve(&page, &runtime), screen, &measure);
     let draws: Vec<Draw> = draw(&page, kept.frame());
     (page, draws)
@@ -495,22 +496,22 @@ fn a_list_warmed_ahead_leaves_its_first_frame_no_text_work() {
     let (page, draws) = laid_out(PAGE_THREE_LABELS, TILE, &text);
     let _ = text.borrow_mut().take_work();
     let far: Instant = Instant::now() + Duration::from_secs(60);
-    assert_eq!(ui.warm_text(&device, &queue, &draws, &page, 0, 1.0, &mut text.borrow_mut(), None, far), Warmed::All);
+    assert_eq!(ui.warm_text(&device, &queue, &draws, &page, 0, PxPerEpx(1.0), &mut text.borrow_mut(), None, far), Warmed::All);
     let warmed: TextWork = text.borrow_mut().take_work();
     assert!(warmed.shapes_to_draw == 3 && warmed.letters_drawn >= 12, "three texts shaped, their letters drawn: {warmed:?}");
     let texels_sent: u64 = ui.debug_atlas_texels_written();
     assert!(texels_sent > 0, "the letters are written to their texture");
 
-    let tile: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_to_texture(&device, &queue, &draws, &page, &mut text.borrow_mut(), None, 1.0, (0.0, 0.0), TILE);
+    let tile: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_to_texture(&device, &queue, &draws, &page, &mut text.borrow_mut(), None, PxPerEpx(1.0), PointEpx::ZERO, TILE);
     assert_eq!(text.borrow_mut().take_work(), TextWork::default(), "the frame finds every text kept");
     assert_eq!(ui.debug_atlas_texels_written(), texels_sent, "and sends no texel");
     let pixels: Vec<u8> = read_back(&device, &queue, &tile);
-    assert!(white_pixels(&pixels, Rect::new(0.0, 0.0, TILE.0 as f32, TILE.1 as f32)) > 60, "the letters are drawn");
+    assert!(white_pixels(&pixels, RectEpx::new(0.0, 0.0, TILE.0 as f32, TILE.1 as f32)) > 60, "the letters are drawn");
 
     let fresh_text: RefCell<TextEngine> = engine();
     let mut fresh: UiRenderer = UiRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm, None);
     let (fresh_page, fresh_draws) = laid_out(PAGE_THREE_LABELS, TILE, &fresh_text);
-    let want: Tex_Tile_Premul_Srgb_4xU8_RGBA = fresh.render_to_texture(&device, &queue, &fresh_draws, &fresh_page, &mut fresh_text.borrow_mut(), None, 1.0, (0.0, 0.0), TILE);
+    let want: Tex_Tile_Premul_Srgb_4xU8_RGBA = fresh.render_to_texture(&device, &queue, &fresh_draws, &fresh_page, &mut fresh_text.borrow_mut(), None, PxPerEpx(1.0), PointEpx::ZERO, TILE);
     assert!(pixels == read_back(&device, &queue, &want), "the picture of a renderer that warmed nothing");
 }
 
@@ -531,7 +532,7 @@ fn a_warm_call_stops_at_its_time_and_goes_on_from_there() {
     let mut texts_shaped: u32 = 0;
     for call in 0..draws.len() + 1 {
         // A time already reached: the call does one text.
-        let stopped: Warmed = ui.warm_text(&device, &queue, &draws, &page, from, 1.0, &mut text.borrow_mut(), None, Instant::now());
+        let stopped: Warmed = ui.warm_text(&device, &queue, &draws, &page, from, PxPerEpx(1.0), &mut text.borrow_mut(), None, Instant::now());
         let shaped: u32 = text.borrow_mut().take_work().shapes_to_draw;
         assert!(shaped <= 1, "call {call} shaped {shaped} texts");
         texts_shaped += shaped;
@@ -566,7 +567,7 @@ fn warming_stops_when_the_letters_texture_is_full() {
     let (page, draws) = laid_out(&source, (8000, 8000), &text);
     let _ = text.borrow_mut().take_work();
     let far: Instant = Instant::now() + Duration::from_secs(60);
-    let stopped: Warmed = ui.warm_text(&device, &queue, &draws, &page, 0, 1.0, &mut text.borrow_mut(), None, far);
+    let stopped: Warmed = ui.warm_text(&device, &queue, &draws, &page, 0, PxPerEpx(1.0), &mut text.borrow_mut(), None, far);
     let grown: TextWork = text.borrow_mut().take_work();
     assert_eq!(stopped, Warmed::Full, "{grown:?}, {} pages, {} commands", text.borrow().atlas().page_count(), draws.len());
     assert_eq!(text.borrow().atlas().page_count(), ATLAS_PAGES_KEPT + 1, "it stopped at the first page past the kept ones");
@@ -578,7 +579,7 @@ fn warming_stops_when_the_letters_texture_is_full() {
     text.borrow_mut().start_frame();
     let shaped: usize = grown.shapes_to_draw as usize;
     let last_shaped: usize = draws.iter().enumerate().filter(|(_, draw)| matches!(draw, Draw::Text { .. })).nth(shaped - 1).expect("the label warming stopped at").0;
-    assert_eq!(ui.warm_text(&device, &queue, &draws, &page, last_shaped + 1, 1.0, &mut text.borrow_mut(), None, far), Warmed::Full);
+    assert_eq!(ui.warm_text(&device, &queue, &draws, &page, last_shaped + 1, PxPerEpx(1.0), &mut text.borrow_mut(), None, far), Warmed::Full);
     assert_eq!(text.borrow().atlas().page_count(), ATLAS_PAGES_KEPT + 1, "no page more");
     assert_eq!(text.borrow_mut().take_work().pages_emptied, 1);
 }
@@ -616,14 +617,14 @@ fn letters_on_two_pages_are_drawn_each_from_its_page() {
         let mut font_size: f32 = 120.0;
         while engine.atlas().page_count() < 2 {
             assert!(font_size > 30.0, "the precondition: the sizes fill the first page");
-            engine.warm("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", font_size, None);
+            engine.warm("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", Px(font_size), None);
             font_size -= 1.0;
         }
     }
     let (pixels, label) = drawn_tile(PAGE_TWO_LABELS, &mut ui, &device, &queue, &text);
     let calls: u32 = ui.draw_calls;
-    let old_letter: GlyphQuad = text.borrow_mut().glyph("H", 32.0, None).expect("ink");
-    let new_letter: GlyphQuad = text.borrow_mut().glyph("k", 32.0, None).expect("ink");
+    let old_letter: GlyphQuad = text.borrow_mut().glyph("H", Px(32.0), None).expect("ink");
+    let new_letter: GlyphQuad = text.borrow_mut().glyph("k", Px(32.0), None).expect("ink");
     assert_eq!((old_letter.page, new_letter.page), (0, 1), "the precondition: \"Hi\" on the first page, \"ok\" on the second");
     assert!(white_pixels(&pixels, label) > 20, "the letters are drawn");
     let one_page: RefCell<TextEngine> = engine();
@@ -640,14 +641,14 @@ fn turned_tile(text: &RefCell<TextEngine>, device: &wgpu::Device, queue: &wgpu::
     let compiled: Compiled = compile(PAGE, &|_| None);
     let page: Page = compiled.page;
     let runtime: Runtime = Runtime::new(&page);
-    let screen: Rect = Rect::new(0.0, 0.0, TILE.0 as f32, TILE.1 as f32);
-    let measure = EpxMeasure { engine: text, epx: 1.0, font: None, images: &[] };
+    let screen: RectEpx = RectEpx::new(0.0, 0.0, TILE.0 as f32, TILE.1 as f32);
+    let measure = EpxMeasure { engine: text, px_per_epx: PxPerEpx(1.0), font: None, images: &[] };
     let kept: KeptFrame = KeptFrame::fresh(&page, resolve(&page, &runtime), screen, &measure);
-    let mut draws: Vec<Draw> = vec![Draw::RotatePush { angle: 25.0, cx: 60.0, cy: 30.0 }];
+    let mut draws: Vec<Draw> = vec![Draw::RotatePush { angle: 25.0, cx: Epx(60.0), cy: Epx(30.0) }];
     draws.extend(draw(&page, kept.frame()));
     draws.push(Draw::RotatePop);
     let mut ui: UiRenderer = UiRenderer::new(device, wgpu::TextureFormat::Rgba8Unorm, None);
-    let tile: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_to_texture(device, queue, &draws, &page, &mut text.borrow_mut(), None, 1.0, (0.0, 0.0), TILE);
+    let tile: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_to_texture(device, queue, &draws, &page, &mut text.borrow_mut(), None, PxPerEpx(1.0), PointEpx::ZERO, TILE);
     read_back(device, queue, &tile)
 }
 
@@ -665,17 +666,17 @@ fn a_turned_label_draws_the_same_wherever_its_letters_sit() {
     let (device, queue) = device();
     let first_letters: RefCell<TextEngine> = engine();
     let deep_inside: RefCell<TextEngine> = engine();
-    deep_inside.borrow_mut().warm("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", 64.0, None);
-    deep_inside.borrow_mut().warm("Q", 40.0, None);
+    deep_inside.borrow_mut().warm("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", Px(64.0), None);
+    deep_inside.borrow_mut().warm("Q", Px(40.0), None);
     let at_corner: Vec<u8> = turned_tile(&first_letters, &device, &queue);
     let inside: Vec<u8> = turned_tile(&deep_inside, &device, &queue);
-    let first_h: GlyphQuad = first_letters.borrow_mut().shape("Hi", TextPx::from_epx(32.0, 1.0), None, None, 0.0, 0.0, 0.0, 0)[0];
-    let inner_h: GlyphQuad = deep_inside.borrow_mut().shape("Hi", TextPx::from_epx(32.0, 1.0), None, None, 0.0, 0.0, 0.0, 0)[0];
+    let first_h: GlyphQuad = first_letters.borrow_mut().shape("Hi", TextPx::from_epx(Epx(32.0), PxPerEpx(1.0)), None, None, Px(0.0), Px(0.0), Px(0.0), 0)[0];
+    let inner_h: GlyphQuad = deep_inside.borrow_mut().shape("Hi", TextPx::from_epx(Epx(32.0), PxPerEpx(1.0)), None, None, Px(0.0), Px(0.0), Px(0.0), 0)[0];
     assert!(first_h.uv[0] * 2048.0 < 2.0 && inner_h.uv[0] * 2048.0 > 100.0, "the precondition: the label's first letter at the page's corner in one engine, inside in the other: {first_h:?} {inner_h:?}");
     // A texel's place in the texture moves where a sample between texels
     // rounds: 1 of 255 in a pixel or two is that, not an edge.
     let differing: usize = at_corner.chunks_exact(4).zip(inside.chunks_exact(4)).filter(|(a, b)| a.iter().zip(b.iter()).any(|(p, q)| p.abs_diff(*q) > ROUNDING_OF_255)).count();
-    assert!(white_pixels(&inside, Rect::new(0.0, 0.0, TILE.0 as f32, TILE.1 as f32)) > 20, "the precondition: the turned letters are drawn");
+    assert!(white_pixels(&inside, RectEpx::new(0.0, 0.0, TILE.0 as f32, TILE.1 as f32)) > 20, "the precondition: the turned letters are drawn");
     assert_eq!(differing, 0, "pixels that differ by more than {ROUNDING_OF_255} of 255 between the two engines' turned labels");
 }
 
@@ -714,7 +715,7 @@ fn a_letter_too_big_for_the_atlas_is_drawn_from_a_texture_of_its_own() {
     let texels_sent: u64 = ui.debug_atlas_texels_written();
     {
         // Where the renderer put the letter: the label's corner.
-        let quad: GlyphQuad = text.borrow_mut().shape("W", TextPx::from_epx(200.0, 1.0), None, None, label.x, label.y, label.w, 0)[0];
+        let quad: GlyphQuad = text.borrow_mut().shape("W", TextPx::from_epx(Epx(200.0), PxPerEpx(1.0)), None, None, label.x * PxPerEpx(1.0), label.y * PxPerEpx(1.0), label.w * PxPerEpx(1.0), 0)[0];
         let engine = text.borrow();
         let glyph: BigGlyph = engine.big_glyph(quad.big_glyph.expect("the precondition: a big glyph")).expect("the engine keeps it");
         assert_eq!(texels_sent, u64::from(glyph.width * glyph.height), "the first frame sends the big letter's raster only: no letter went into an atlas");
@@ -723,7 +724,7 @@ fn a_letter_too_big_for_the_atlas_is_drawn_from_a_texture_of_its_own() {
         let (mut covered, mut empty): (u32, u32) = (0, 0);
         for y in 0..BIG_TILE.1 {
             for x in 0..BIG_TILE.0 {
-                let (column, row): (i32, i32) = (x as i32 - quad.x as i32 + 1, y as i32 - quad.y as i32 + 1);
+                let (column, row): (i32, i32) = (x as i32 - quad.x.0 as i32 + 1, y as i32 - quad.y.0 as i32 + 1);
                 let is_in_raster: bool = (0..glyph.width as i32).contains(&column) && (0..glyph.height as i32).contains(&row);
                 let coverage: u8 = if is_in_raster { glyph.texels[(row as u32 * glyph.width + column as u32) as usize] } else { 0 };
                 let pixel: &[u8] = &pixels[((y * BIG_TILE.0 + x) * 4) as usize..][..4];
@@ -780,8 +781,8 @@ fn a_big_glyph_stretched_over_a_box_covers_the_box() {
     let mut ui: UiRenderer = UiRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm, None);
     let text: RefCell<TextEngine> = engine();
     let (pixels, label) = drawn_tile_of(PAGE_STRETCHED_LETTER, BIG_TILE, &mut ui, &device, &queue, &text);
-    assert_eq!((label.x, label.y, label.w, label.h), (0.0, 0.0, 200.0, 150.0));
-    assert!(text.borrow_mut().glyph("W", 200.0, None).expect("ink").big_glyph.is_some(), "the precondition: a big glyph");
+    assert_eq!((label.x, label.y, label.w, label.h), (Epx(0.0), Epx(0.0), Epx(200.0), Epx(150.0)));
+    assert!(text.borrow_mut().glyph("W", Px(200.0), None).expect("ink").big_glyph.is_some(), "the precondition: a big glyph");
     let inked: Vec<(u32, u32)> = (0..BIG_TILE.1).flat_map(|y| (0..BIG_TILE.0).map(move |x| (x, y))).filter(|&(x, y)| pixels[((y * BIG_TILE.0 + x) * 4 + 3) as usize] > 0).collect();
     assert!(inked.len() > 4000, "the letter is drawn: {} pixels", inked.len());
     let (left, right): (u32, u32) = (inked.iter().map(|p| p.0).min().expect("ink"), inked.iter().map(|p| p.0).max().expect("ink"));
@@ -811,7 +812,7 @@ fn the_texture_of_a_big_glyph_the_engine_dropped_is_freed() {
         slots.push(ui.debug_texture_slot_count());
     }
     let raster_bytes: usize = {
-        let quad: GlyphQuad = text.borrow_mut().glyph("W", 923.0, None).expect("ink");
+        let quad: GlyphQuad = text.borrow_mut().glyph("W", Px(923.0), None).expect("ink");
         text.borrow().big_glyph(quad.big_glyph.expect("a big glyph")).expect("kept").texels.len()
     };
     assert!(raster_bytes * 24 > 2 * BIG_GLYPH_KEPT_BYTES, "the precondition: the 24 sizes are more than twice what the engine keeps");

@@ -15,6 +15,7 @@ use crate::script_fonts::{ScriptFont, ScriptFonts};
 use crate::platform::{PickedImage, Platform, PlatformAsks, SaveFailure, SavedImage};
 #[cfg(feature = "gpu")]
 use crate::pages::{OtherPages, TexturePlacement, UiAssets};
+use gogo_ui::SizeEpx;
 
 /// Page as build compiled it from its `.gogo` file: `PAGE` of page's
 /// module in `ui`.
@@ -546,15 +547,14 @@ pub(crate) struct KeptOffScreen {
     pub(crate) page: PageId,
     /// Page that keeps it: kept page lives and is laid out with it.
     pub(crate) keeper: PageId,
-    /// Size it is laid out for, in epx.
-    pub(crate) width: f32,
-    pub(crate) height: f32,
+    /// Size it is laid out for.
+    pub(crate) size: SizeEpx,
 }
 
 impl KeptOffScreen {
     /// Size the page is laid out for in pixels: one per epx.
     pub(crate) fn size_px(&self) -> (u32, u32) {
-        ((self.width.round() as u32).max(1), (self.height.round() as u32).max(1))
+        ((self.size.w.round().0 as u32).max(1), (self.size.h.round().0 as u32).max(1))
     }
 }
 
@@ -1828,8 +1828,8 @@ pub(crate) enum Request<A> {
     SetChildPage { parent: PageId, node: NodeId, page: Box<dyn PageObject<A>> },
     /// Child page to take out of box `node` of page `parent`.
     RemoveChildPage { parent: PageId, node: NodeId },
-    /// Page for page `keeper` to keep off screen, `width` x `height` epx.
-    KeepOffScreen { keeper: PageId, handle: OffScreenPage, page: Box<dyn PageObject<A>>, width: f32, height: f32 },
+    /// Page for page `keeper` to keep off screen, laid out for `size`.
+    KeepOffScreen { keeper: PageId, handle: OffScreenPage, page: Box<dyn PageObject<A>>, size: SizeEpx },
     /// Ads on or off for the whole program.
     #[cfg(feature = "ads")]
     AdsEnabled(bool),
@@ -1969,7 +1969,7 @@ impl<A: 'static> Nav<A> {
 
     /// Keeps `page` off screen for the page that asks. `page` is a page
     /// like any other (its own file, its own struct, `show`, `frame`,
-    /// `after_layout`), laid out `width` x `height` epx at one pixel
+    /// `after_layout`), laid out for `size` at one pixel
     /// per epx. No screen shows it and no finger reaches it: the asking
     /// page draws it, or one node of it, into a texture when it wants
     /// (`PageGpu::draw_to_texture`, in `Page::before_draw`).
@@ -1990,11 +1990,11 @@ impl<A: 'static> Nav<A> {
     /// Returns the name the asking page draws it by. Page is made once
     /// the running function returns, and laid out at next frame: drawn
     /// before that, it draws nothing.
-    pub fn keep_off_screen<P: IntoPage<A, Kind>, Kind>(&mut self, page: P, width: f32, height: f32) -> OffScreenPage {
+    pub fn keep_off_screen<P: IntoPage<A, Kind>, Kind>(&mut self, page: P, size: SizeEpx) -> OffScreenPage {
         let keeper: PageId = self.caller.expect("`Nav::keep_off_screen` is for a page's own function (`loaded`, `show`, `handle`): no page is running now");
         let handle: OffScreenPage = OffScreenPage(self.next_off_screen_page);
         self.next_off_screen_page += 1;
-        self.requests.push(Request::KeepOffScreen { keeper, handle, page: page.into_page_object().0, width, height });
+        self.requests.push(Request::KeepOffScreen { keeper, handle, page: page.into_page_object().0, size });
         handle
     }
 

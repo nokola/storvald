@@ -3,7 +3,7 @@
 //! calls of the page's own).
 //! Picture: `ui/paper_page.gogo`.
 
-use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA, Draw, Rect};
+use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA, Draw, RectEpx};
 use turbodot::prelude::*;
 use turbodot::{Tex_Image_Straight_Srgb_4xU8_RGBA, wgpu};
 
@@ -21,9 +21,9 @@ pub const LINE: [u8; 4] = [0x9C, 0xB4, 0xD8, 0xFF];
 /// Margin line's color: sRGB bytes, RGBA.
 pub const MARGIN: [u8; 4] = [0xD0, 0x40, 0x40, 0xFF];
 /// Margin line's distance from the page's right edge, in epx.
-pub const MARGIN_FROM_RIGHT_EPX: f32 = 40.0;
+pub const MARGIN_FROM_RIGHT_EPX: Epx = Epx(40.0);
 /// Margin line's width, in epx.
-pub const MARGIN_WIDTH_EPX: f32 = 2.0;
+pub const MARGIN_WIDTH_EPX: Epx = Epx(2.0);
 /// Stamp's color: sRGB bytes, RGBA.
 pub const STAMP: [u8; 4] = [0x20, 0x80, 0x40, 0xFF];
 
@@ -96,8 +96,8 @@ impl Page<AppState> for PaperPage {
     /// who moved the line said so (`PageUi::surface_changed`).
     fn draw_surface(&self, app: &AppState, surface: CommandSurface, out: &mut SurfaceCommands) {
         let _ = surface;
-        let line: Rect = Rect::new(out.width() - MARGIN_FROM_RIGHT_EPX - app.paper_margin_shift_epx, 0.0, MARGIN_WIDTH_EPX, out.height());
-        out.draw(Draw::Quad { rect: line, color: Color_Straight_Srgb_4xU8_RGBA(MARGIN), corner: 0.0, border: 0.0, border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
+        let line: RectEpx = RectEpx { x: out.width() - MARGIN_FROM_RIGHT_EPX - app.paper_margin_shift_epx, y: Epx(0.0), w: MARGIN_WIDTH_EPX, h: out.height() };
+        out.draw(Draw::Quad { rect: line, color: Color_Straight_Srgb_4xU8_RGBA(MARGIN), corner: Epx(0.0), border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
     }
 
     /// Stamp: one triangle over all of clip space. The engine put the

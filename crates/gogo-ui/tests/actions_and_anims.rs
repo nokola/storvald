@@ -7,11 +7,12 @@ use gogo_ui::KeptFrame;
 use gogo_ui::anim::Finish;
 use gogo_ui::compile;
 use gogo_ui::input::{EventList, Input, Phase, Touch};
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{ArrangementId, BASE, Kind, NodeId, Page, PropKey, StrId};
 use gogo_ui::runtime::{Hook, Resolved, Runtime, resolve, resolve_animated};
+use gogo_ui::{Epx, PointEpx};
 
-const VIEW: Rect = Rect { x: 0.0, y: 0.0, w: 400.0, h: 800.0 };
+const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
 
 fn codes(src: &str) -> Vec<String> {
     compile(src, &|_| None).diags.iter().map(|d| d.code.clone()).collect()
@@ -50,9 +51,9 @@ impl Fx {
         self.page.intern_lookup(name)
     }
 
-    fn touch(&mut self, phase: Phase, x: f32, y: f32, t: f64) -> EventList {
+    fn touch(&mut self, phase: Phase, x: Epx, y: Epx, t: f64) -> EventList {
         let kept = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), VIEW, &FixedAdvance);
-        self.input.touch(&self.page, &mut self.rt, kept.frame(), &FixedAdvance, Touch { phase, x, y, t, id: 1, ..Touch::PLAIN })
+        self.input.touch(&self.page, &mut self.rt, kept.frame(), &FixedAdvance, Touch { phase, at: PointEpx { x, y: y }, t, id: 1, ..Touch::PLAIN })
     }
 
     /// The look after this frame's state changes have met their rules.
@@ -60,12 +61,12 @@ impl Fx {
         resolve_animated(&self.page, &mut self.rt)
     }
 
-    fn rect(&mut self, node: NodeId) -> Rect {
+    fn rect(&mut self, node: NodeId) -> RectEpx {
         let look = self.look();
         KeptFrame::fresh(&self.page, look, VIEW, &FixedAdvance).rects()[node.index()]
     }
 
-    fn center(&mut self, node: NodeId) -> (f32, f32) {
+    fn center(&mut self, node: NodeId) -> (Epx, Epx) {
         let r = self.rect(node);
         (r.x + r.w / 2.0, r.y + r.h / 2.0)
     }
@@ -147,9 +148,9 @@ fn on_uncover_plays_when_host_says_page_is_uncovered() {
     assert!(fx.rt.is_playing_id(back) && fx.rt.is_hook_playing(&fx.page, v, Hook::Uncover), "host said so: root's hook plays");
     assert!(!fx.rt.is_hook_playing(&fx.page, v, Hook::Show) && !fx.rt.is_hook_playing(&fx.page, p, Hook::Uncover), "asked hook of asked node only");
     assert!(!fx.rt.is_playing_id(other), "node that is gone plays none");
-    assert_eq!(fx.rt.motion[p].translate[0], -30.0, "anim starts at its first value");
+    assert_eq!(fx.rt.motion[p].translate.x, Epx(-30.0), "anim starts at its first value");
     fx.tick(0.25);
-    assert!(!fx.rt.is_hook_playing(&fx.page, v, Hook::Uncover) && fx.rt.motion[p].translate[0] == 0.0, "over: node in place");
+    assert!(!fx.rt.is_hook_playing(&fx.page, v, Hook::Uncover) && fx.rt.motion[p].translate.x == Epx(0.0), "over: node in place");
 }
 
 /// Host plays one node's hook by itself: node stays shown and laid out
@@ -167,20 +168,20 @@ fn a_host_plays_one_hook_and_a_hide_puts_back_what_it_moved() {
     let open = fx.anim("open");
     fx.rt.play_id(&fx.page, open, Finish::Nothing);
     fx.tick(0.15);
-    assert_eq!(fx.look().motion[q.index()].translate[1], 40.0, "page's own anim left its last value standing");
+    assert_eq!(fx.look().motion[q.index()].translate.y, Epx(40.0), "page's own anim left its last value standing");
 
     assert!(!fx.rt.play_hook(&fx.page, q, Hook::Hide), "node with no such hook: nothing plays");
     assert!(fx.rt.play_hook(&fx.page, p, Hook::Hide) && fx.rt.is_hook_playing(&fx.page, p, Hook::Hide));
     fx.tick(0.1);
     let look = fx.look();
     assert!(fx.rt.is_hook_playing(&fx.page, p, Hook::Hide) && !look.gone(&fx.page, p), "half way: still shown");
-    assert!(look.motion[p.index()].translate[0] > 0.0 && look.num(&fx.page, p, PropKey::Opacity).unwrap_or(1.0) < 1.0, "moved and see-through");
+    assert!(look.motion[p.index()].translate.x > Epx(0.0) && look.num(&fx.page, p, PropKey::Opacity).unwrap_or(1.0) < 1.0, "moved and see-through");
     fx.tick(0.15);
     assert!(!fx.rt.is_hook_playing(&fx.page, p, Hook::Hide), "anim over");
     let look = fx.look();
     assert!(!look.gone(&fx.page, p), "node was not hidden: it is laid out as before");
-    assert_eq!((look.motion[p.index()].translate[0], look.num(&fx.page, p, PropKey::Opacity).unwrap_or(1.0)), (0.0, 1.0), "what the hide moved is back");
-    assert_eq!(look.motion[q.index()].translate[1], 40.0, "what another anim left stays");
+    assert_eq!((look.motion[p.index()].translate.x, look.num(&fx.page, p, PropKey::Opacity).unwrap_or(1.0)), (Epx(0.0), 1.0), "what the hide moved is back");
+    assert_eq!(look.motion[q.index()].translate.y, Epx(40.0), "what another anim left stays");
 
     // Shown again mid way: its way out stops, and with no `on:show` to
     // play node is in place at once.
@@ -189,7 +190,7 @@ fn a_host_plays_one_hook_and_a_hide_puts_back_what_it_moved() {
     assert!(!fx.rt.play_hook(&fx.page, p, Hook::Show), "node has no `on:show`");
     let look = fx.look();
     assert!(!fx.rt.is_hook_playing(&fx.page, p, Hook::Hide), "its way out stopped");
-    assert_eq!((look.motion[p.index()].translate[0], look.num(&fx.page, p, PropKey::Opacity).unwrap_or(1.0)), (0.0, 1.0), "as before the hide");
+    assert_eq!((look.motion[p.index()].translate.x, look.num(&fx.page, p, PropKey::Opacity).unwrap_or(1.0)), (Epx(0.0), 1.0), "as before the hide");
 }
 
 /// Host that says it draws the root's translate and opacity itself gets
@@ -211,10 +212,10 @@ fn a_host_can_draw_the_roots_slide_itself() {
     kept.frame_retained(&mut fx.rt, &fx.page, VIEW, &FixedAdvance, &mut draws, None);
     fx.tick(0.5);
     assert!(!fx.rt.dirty && fx.rt.is_moving(), "the slide moves on and asks for frames, with nothing to lay out or draw again");
-    assert_eq!(fx.rt.root_pose(), gogo_ui::DrawnShift { offset_x: 30.0, offset_y: 0.0, opacity: 0.5 }, "host reads where the root is");
+    assert_eq!(fx.rt.root_pose(), gogo_ui::DrawnShift { offset_x: Epx(30.0), offset_y: Epx(0.0), opacity: 0.5 }, "host reads where the root is");
     kept.frame_retained(&mut fx.rt, &fx.page, VIEW, &FixedAdvance, &mut draws, None);
     assert_eq!(gogo_ui::drawn_shift(&fx.page, kept.frame(), p), gogo_ui::DrawnShift::NONE, "the look has the root in place, solid");
-    assert_eq!(kept.frame().look().motion[v.index()].translate, [0.0, 0.0]);
+    assert_eq!(kept.frame().look().motion[v.index()].translate, PointEpx::new(0.0, 0.0));
     assert_eq!(kept.frame().look().anim_owned[v.index()], 0, "and says no anim has the root: its nodes are not drawn again when the slide starts");
     fx.tick(0.6);
     assert!(!fx.rt.dirty && fx.rt.root_pose() == gogo_ui::DrawnShift::NONE, "over: in place");
@@ -226,8 +227,8 @@ fn a_host_can_draw_the_roots_slide_itself() {
     fx.tick(0.5);
     assert!(fx.rt.dirty, "a node of the page moves: page is drawn again");
     kept.frame_retained(&mut fx.rt, &fx.page, VIEW, &FixedAdvance, &mut draws, None);
-    assert_eq!(gogo_ui::drawn_shift(&fx.page, kept.frame(), p), gogo_ui::DrawnShift { offset_x: 0.0, offset_y: 5.0, opacity: 1.0 });
-    assert_eq!(fx.rt.root_pose().offset_x, 30.0);
+    assert_eq!(gogo_ui::drawn_shift(&fx.page, kept.frame(), p), gogo_ui::DrawnShift { offset_x: Epx(0.0), offset_y: Epx(5.0), opacity: 1.0 });
+    assert_eq!(fx.rt.root_pose().offset_x, Epx(30.0));
 
     // A page that takes its file's new text while it runs keeps the
     // word: its next slide costs as little.
@@ -283,38 +284,38 @@ fn a_roots_anim_that_host_draws_replaces_what_was_written_on_the_root() {
     // Where root is drawn and how solid, once host has laid its pose
     // over the page's picture: (x shift, opacity). Page is laid out
     // again only when the runtime asks, as a host does it.
-    let mut drawn = |fx: &mut Fx| -> (f32, f32) {
+    let mut drawn = |fx: &mut Fx| -> (Epx, f32) {
         if fx.rt.dirty {
             kept.frame_retained(&mut fx.rt, &fx.page, VIEW, &FixedAdvance, &mut draws, None);
         }
         let pose: gogo_ui::DrawnShift = fx.rt.root_pose();
         let look = kept.frame().look();
-        (look.motion[v.index()].translate[0] + pose.offset_x, look.num(&fx.page, v, PropKey::Opacity).unwrap_or(1.0) * pose.opacity)
+        (look.motion[v.index()].translate.x + pose.offset_x, look.num(&fx.page, v, PropKey::Opacity).unwrap_or(1.0) * pose.opacity)
     };
-    assert_eq!(drawn(&mut fx), (40.0, 0.0), "as written while no anim has the root");
+    assert_eq!(drawn(&mut fx), (Epx(40.0), 0.0), "as written while no anim has the root");
 
     fx.rt.play_id(&fx.page, fade_in, Finish::Nothing);
     drawn(&mut fx);
     fx.tick(0.5);
-    assert_eq!(drawn(&mut fx), (40.0, 0.5), "half way in: the anim's value, not laid over the written 0");
+    assert_eq!(drawn(&mut fx), (Epx(40.0), 0.5), "half way in: the anim's value, not laid over the written 0");
     fx.tick(0.6);
-    assert_eq!(drawn(&mut fx), (40.0, 1.0), "solid: the anim's end stands");
+    assert_eq!(drawn(&mut fx), (Epx(40.0), 1.0), "solid: the anim's end stands");
 
     fx.rt.play_id(&fx.page, slide, Finish::Nothing);
     drawn(&mut fx);
     fx.tick(0.5);
-    assert_eq!(drawn(&mut fx), (30.0, 1.0), "where the slide has it, not 40 further");
+    assert_eq!(drawn(&mut fx), (Epx(30.0), 1.0), "where the slide has it, not 40 further");
     fx.tick(0.6);
-    assert_eq!(drawn(&mut fx), (0.0, 1.0));
+    assert_eq!(drawn(&mut fx), (Epx(0.0), 1.0));
 
     // An anim that puts back what it moved when it ends (a hide hook
     // host plays): what was written shows again.
     fx.rt.play_id(&fx.page, fade_out, Finish::PutBack);
     drawn(&mut fx);
     fx.tick(0.5);
-    assert_eq!(drawn(&mut fx), (0.0, 0.5));
+    assert_eq!(drawn(&mut fx), (Epx(0.0), 0.5));
     fx.tick(0.6);
-    assert_eq!(drawn(&mut fx), (0.0, 0.0), "the written 0 again, with nothing of the anim's left in the look");
+    assert_eq!(drawn(&mut fx), (Epx(0.0), 0.0), "the written 0 again, with nothing of the anim's left in the look");
 }
 
 /// What host draws in a node's rectangle follows node: `drawn_shift`
@@ -328,14 +329,14 @@ fn drawn_shift_adds_translate_and_multiplies_opacity_down_to_a_node() {
     let mut draws: Vec<gogo_ui::Draw> = Vec::new();
     kept.frame_retained(&mut fx.rt, &fx.page, VIEW, &FixedAdvance, &mut draws, None);
     assert_eq!(gogo_ui::drawn_shift(&fx.page, kept.frame(), beside), gogo_ui::DrawnShift::NONE, "nothing plays: in place, solid");
-    assert_eq!(gogo_ui::drawn_shift(&fx.page, kept.frame(), inner), gogo_ui::DrawnShift { offset_x: 0.0, offset_y: 0.0, opacity: 0.5 }, "declared opacity of what node sits under counts");
+    assert_eq!(gogo_ui::drawn_shift(&fx.page, kept.frame(), inner), gogo_ui::DrawnShift { offset_x: Epx(0.0), offset_y: Epx(0.0), opacity: 0.5 }, "declared opacity of what node sits under counts");
 
     let slide = fx.anim("slide");
     fx.rt.play_id(&fx.page, slide, Finish::Nothing);
     fx.tick(0.5);
     kept.frame_retained(&mut fx.rt, &fx.page, VIEW, &FixedAdvance, &mut draws, None);
-    assert_eq!(gogo_ui::drawn_shift(&fx.page, kept.frame(), beside), gogo_ui::DrawnShift { offset_x: 30.0, offset_y: 0.0, opacity: 0.5 }, "root's slide half way");
-    assert_eq!(gogo_ui::drawn_shift(&fx.page, kept.frame(), inner), gogo_ui::DrawnShift { offset_x: 30.0, offset_y: 5.0, opacity: 0.25 }, "root's and box's together");
+    assert_eq!(gogo_ui::drawn_shift(&fx.page, kept.frame(), beside), gogo_ui::DrawnShift { offset_x: Epx(30.0), offset_y: Epx(0.0), opacity: 0.5 }, "root's slide half way");
+    assert_eq!(gogo_ui::drawn_shift(&fx.page, kept.frame(), inner), gogo_ui::DrawnShift { offset_x: Epx(30.0), offset_y: Epx(5.0), opacity: 0.25 }, "root's and box's together");
 }
 
 /// An anim line on a size moves the box: the rect follows the lane, as it
@@ -345,12 +346,12 @@ fn an_anim_line_on_a_size_moves_the_box() {
     let mut fx = Fx::new("anim grow { card.width to=200, duration=1, easing=linear\n and card.height to=150, duration=1, easing=linear }\nView v { Panel card width=100, height=50 }");
     let card = fx.node("card");
     let grow = fx.anim("grow");
-    assert_eq!((fx.rect(card).w, fx.rect(card).h), (100.0, 50.0));
+    assert_eq!((fx.rect(card).w, fx.rect(card).h), (Epx(100.0), Epx(50.0)));
     fx.rt.play_id(&fx.page, grow, Finish::Nothing);
     fx.tick(0.5);
-    assert_eq!((fx.rect(card).w, fx.rect(card).h), (150.0, 100.0), "half way");
+    assert_eq!((fx.rect(card).w, fx.rect(card).h), (Epx(150.0), Epx(100.0)), "half way");
     fx.tick(0.6);
-    assert_eq!((fx.rect(card).w, fx.rect(card).h), (200.0, 150.0), "the end pose holds");
+    assert_eq!((fx.rect(card).w, fx.rect(card).h), (Epx(200.0), Epx(150.0)), "the end pose holds");
 }
 
 /// The same for a margin and a padding: the box moves, and what the
@@ -360,12 +361,12 @@ fn an_anim_line_on_a_margin_or_a_padding_moves_the_box() {
     let mut fx = Fx::new("anim slide { card.margin_left to=50, duration=1, easing=linear\n and card.padding_left to=20, duration=1, easing=linear }\nView v { Row card width=100, height=50, margin_left=10, margin_top=10, padding_left=0 { Panel inner width=10, height=10 } }");
     let (card, inner) = (fx.node("card"), fx.node("inner"));
     let slide = fx.anim("slide");
-    assert_eq!((fx.rect(card).x, fx.rect(inner).x), (10.0, 10.0));
+    assert_eq!((fx.rect(card).x, fx.rect(inner).x), (Epx(10.0), Epx(10.0)));
     fx.rt.play_id(&fx.page, slide, Finish::Nothing);
     fx.tick(0.5);
-    assert_eq!((fx.rect(card).x, fx.rect(inner).x), (30.0, 40.0), "half way: margin 30, padding 10");
+    assert_eq!((fx.rect(card).x, fx.rect(inner).x), (Epx(30.0), Epx(40.0)), "half way: margin 30, padding 10");
     fx.tick(0.6);
-    assert_eq!((fx.rect(card).x, fx.rect(inner).x), (50.0, 70.0), "the end pose holds");
+    assert_eq!((fx.rect(card).x, fx.rect(inner).x), (Epx(50.0), Epx(70.0)), "the end pose holds");
 }
 
 /// A rule inside a widget names the widget's own anim: pressing an
@@ -608,17 +609,17 @@ fn a_size_under_an_anim_moves_on_the_road_a_host_draws_by() {
     let mut rt = Runtime::new(&page);
     let mut kept = KeptFrame::default();
     let mut draws = Vec::new();
-    let mut frame = |rt: &mut Runtime, page: &Page| -> (f32, f32) {
+    let mut frame = |rt: &mut Runtime, page: &Page| -> (Epx, Epx) {
         kept.frame_retained(rt, page, VIEW, &FixedAdvance, &mut draws, None);
         (kept.rects()[card.index()].w, kept.rects()[next.index()].x - kept.rects()[card.index()].x)
     };
-    assert_eq!(frame(&mut rt, &page), (100.0, 100.0));
+    assert_eq!(frame(&mut rt, &page), (Epx(100.0), Epx(100.0)));
     rt.play_id(&page, grow, Finish::Nothing);
     rt.tick(&mut page, 0.5);
-    assert_eq!(frame(&mut rt, &page), (150.0, 150.0), "half way: the box is wider and its neighbor moved over");
+    assert_eq!(frame(&mut rt, &page), (Epx(150.0), Epx(150.0)), "half way: the box is wider and its neighbor moved over");
     rt.stop_id(grow, true);
-    assert_eq!(frame(&mut rt, &page), (100.0, 100.0), "a stop that restores puts the written size back");
+    assert_eq!(frame(&mut rt, &page), (Epx(100.0), Epx(100.0)), "a stop that restores puts the written size back");
     rt.play_id(&page, grow, Finish::Nothing);
     rt.tick(&mut page, 1.1);
-    assert_eq!(frame(&mut rt, &page), (200.0, 200.0), "the end pose holds");
+    assert_eq!(frame(&mut rt, &page), (Epx(200.0), Epx(200.0)), "the end pose holds");
 }

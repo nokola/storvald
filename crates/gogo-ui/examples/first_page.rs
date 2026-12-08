@@ -13,7 +13,7 @@
 //! for `frame_retained`, which redoes only what changed
 //! (docs/gogo-design.md).
 
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::runtime::{Runtime, resolve};
 use gogo_ui::{Compiled, Draw, KeptFrame, Page, compile, draw, has_errors};
 
@@ -39,10 +39,10 @@ fn main() {
     // 2. Lay it out for a 360 x 640 screen. Sizes are epx: the same
     //    number means the same size on a desktop and on a phone.
     let runtime: Runtime = Runtime::new(&page);
-    let screen: Rect = Rect::new(0.0, 0.0, 360.0, 640.0);
+    let screen: RectEpx = RectEpx::new(0.0, 0.0, 360.0, 640.0);
     let kept: KeptFrame = KeptFrame::fresh(&page, resolve(&page, &runtime), screen, &FixedAdvance);
     for name in ["title", "startButton"] {
-        let r: Rect = kept.frame().rects()[page.find(name).expect("a node of that name").index()];
+        let r: RectEpx = kept.frame().rects()[page.find(name).expect("a node of that name").index()];
         println!("{name}: x={} y={} w={} h={}", r.x, r.y, r.w, r.h);
     }
 

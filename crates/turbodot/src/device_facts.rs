@@ -9,6 +9,7 @@
 use std::sync::Arc;
 
 use crate::screen::{EdgesEpx, Screen, SizeEpx};
+use gogo_ui::{Epx, PxPerEpx};
 
 /// A day of the calendar (`DeviceFacts::local_date`): `month` 1 to 12,
 /// `day` 1 to 31.
@@ -217,7 +218,7 @@ impl ProgramFacts {
     /// an empty screen at one device pixel per epx, clock at 0.
     pub(crate) fn new() -> ProgramFacts {
         let no_edges: EdgesEpx = EdgesEpx::default();
-        ProgramFacts { device: None, screen: Screen::of_view(SizeEpx { w: 0.0, h: 0.0 }, 1.0, no_edges), safe: no_edges, now_secs: 0.0, last_input_secs: 0.0 }
+        ProgramFacts { device: None, screen: Screen::of_view(SizeEpx { w: Epx(0.0), h: Epx(0.0) }, PxPerEpx(1.0), no_edges), safe: no_edges, now_secs: 0.0, last_input_secs: 0.0 }
     }
 }
 

@@ -25,7 +25,7 @@ use std::time::Instant;
 use gogo_text::{EpxMeasure, TextEngine};
 use gogo_ui::page::NodeId;
 use gogo_ui::reload::{Reloader, Sources};
-use gogo_ui::{Draw, Event, EventKind, EventList, Input, KeptFrame, MOUSE_ID, Page, Phase, Rect, Runtime, Touch, compile_file, has_errors};
+use gogo_ui::{Draw, Event, EventKind, EventList, Input, KeptFrame, MOUSE_ID, Page, Phase, PointEpx, PointPx, PxPerEpx, RectEpx, Runtime, SizePx, Touch, compile_file, has_errors};
 use gogo_wgpu::UiRenderer;
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
@@ -145,7 +145,7 @@ struct App {
     text: RefCell<TextEngine>,
     gfx: Option<Gfx>,
     /// The mouse, in device pixels.
-    cursor: (f32, f32),
+    cursor: PointPx,
     is_mouse_down: bool,
     started: Instant,
     last_frame: Instant,
@@ -154,13 +154,13 @@ struct App {
 impl App {
     fn new() -> App {
         let font: Vec<u8> = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/Fonts/Roboto Regular.ttf")).expect("the font file");
-        App { ui: Ui::new(), text: RefCell::new(TextEngine::new([(FONT_KEY, font)])), gfx: None, cursor: (0.0, 0.0), is_mouse_down: false, started: Instant::now(), last_frame: Instant::now() }
+        App { ui: Ui::new(), text: RefCell::new(TextEngine::new([(FONT_KEY, font)])), gfx: None, cursor: PointPx::ZERO, is_mouse_down: false, started: Instant::now(), last_frame: Instant::now() }
     }
 
     /// Device pixels per epx: the screen's own scale, so a size written
     /// in a `.gogo` file is the same finger-sized thing on every screen.
-    fn epx(&self) -> f32 {
-        self.gfx.as_ref().map_or(1.0, |g| g.window.scale_factor() as f32)
+    fn px_per_epx(&self) -> PxPerEpx {
+        self.gfx.as_ref().map_or(PxPerEpx::ONE, |g| PxPerEpx(g.window.scale_factor() as f32))
     }
 
     /// One mouse event into the page, in epx.
@@ -168,14 +168,14 @@ impl App {
         if !self.ui.kept.is_laid_out() {
             return;
         }
-        let epx: f32 = self.epx();
-        let (x, y) = (self.cursor.0 / epx, self.cursor.1 / epx);
-        let measure = EpxMeasure { engine: &self.text, epx, font: None, images: &[] };
+        let px_per_epx: PxPerEpx = self.px_per_epx();
+        let at: PointEpx = self.cursor / px_per_epx;
+        let measure = EpxMeasure { engine: &self.text, px_per_epx, font: None, images: &[] };
         let events: EventList = if phase == Phase::Move && !self.is_mouse_down {
-            self.ui.input.hover(&self.ui.page, &mut self.ui.runtime, self.ui.kept.frame(), x, y);
+            self.ui.input.hover(&self.ui.page, &mut self.ui.runtime, self.ui.kept.frame(), at);
             EventList::new()
         } else {
-            let touch = Touch { phase, x, y, t: self.started.elapsed().as_secs_f64(), id: MOUSE_ID, ..Touch::PLAIN };
+            let touch = Touch { phase, at, t: self.started.elapsed().as_secs_f64(), id: MOUSE_ID, ..Touch::PLAIN };
             self.ui.input.touch(&self.ui.page, &mut self.ui.runtime, self.ui.kept.frame(), &measure, touch)
         };
         self.ui.handle(&events);
@@ -190,7 +190,7 @@ impl App {
         let now: Instant = Instant::now();
         let dt: f32 = now.duration_since(self.last_frame).as_secs_f32().min(0.1);
         self.last_frame = now;
-        let epx: f32 = gfx.window.scale_factor() as f32;
+        let px_per_epx: PxPerEpx = PxPerEpx(gfx.window.scale_factor() as f32);
         let size: (u32, u32) = (gfx.config.width, gfx.config.height);
         let ui: &mut Ui = &mut self.ui;
 
@@ -201,14 +201,14 @@ impl App {
         }
 
         // 2. Lay out for this window and take the draw list.
-        let measure = EpxMeasure { engine: &self.text, epx, font: None, images: &[] };
-        let viewport: Rect = Rect::new(0.0, 0.0, size.0 as f32 / epx, size.1 as f32 / epx);
+        let measure = EpxMeasure { engine: &self.text, px_per_epx, font: None, images: &[] };
+        let viewport: RectEpx = RectEpx::at(PointEpx::ZERO, SizePx::new(size.0 as f32, size.1 as f32) / px_per_epx);
         ui.draws.clear();
         ui.kept.frame_retained(&mut ui.runtime, &ui.page, viewport, &measure, &mut ui.draws, None);
         is_animating |= ui.runtime.is_moving();
 
         // 3. Draw.
-        gfx.renderer.prepare_pages(&gfx.device, &gfx.queue, &[(ui.draws.as_slice(), &ui.page)], epx, size, &mut self.text.borrow_mut(), None);
+        gfx.renderer.prepare_pages(&gfx.device, &gfx.queue, &[(ui.draws.as_slice(), &ui.page)], px_per_epx, size, &mut self.text.borrow_mut(), None);
         let frame = match gfx.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame) | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
             // A window that is hidden, being resized or lost its surface:
@@ -291,7 +291,7 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
-                self.cursor = (position.x as f32, position.y as f32);
+                self.cursor = PointPx::new(position.x as f32, position.y as f32);
                 self.pointer(Phase::Move);
             }
             WindowEvent::CursorLeft { .. } => {
@@ -343,16 +343,16 @@ mod tests {
         let font: Vec<u8> = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/Fonts/Roboto Regular.ttf")).expect("the font file");
         let text: RefCell<TextEngine> = RefCell::new(TextEngine::new([(FONT_KEY, font)]));
         let mut ui: Ui = Ui::new();
-        let measure = EpxMeasure { engine: &text, epx: 1.0, font: None, images: &[] };
-        ui.kept.frame_retained(&mut ui.runtime, &ui.page, Rect::new(0.0, 0.0, 420.0, 640.0), &measure, &mut ui.draws, None);
+        let measure = EpxMeasure { engine: &text, px_per_epx: PxPerEpx(1.0), font: None, images: &[] };
+        ui.kept.frame_retained(&mut ui.runtime, &ui.page, RectEpx::new(0.0, 0.0, 420.0, 640.0), &measure, &mut ui.draws, None);
         assert!(!ui.draws.is_empty(), "the page draws something");
         let button: NodeId = ui.page.find("tapButton").expect("the page names the button");
         let counter: NodeId = ui.page.find("counter").expect("the page names the counter");
         assert_eq!(ui.runtime.text_of(&ui.page, counter), Some("0 taps"));
-        let r: Rect = ui.kept.rects()[button.index()];
-        let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+        let r: RectEpx = ui.kept.rects()[button.index()];
+        let at: PointEpx = r.center();
         for (phase, t) in [(Phase::Down, 0.0), (Phase::Up, 0.05)] {
-            let events: EventList = ui.input.touch(&ui.page, &mut ui.runtime, ui.kept.frame(), &measure, Touch { phase, x, y, t, id: MOUSE_ID, ..Touch::PLAIN });
+            let events: EventList = ui.input.touch(&ui.page, &mut ui.runtime, ui.kept.frame(), &measure, Touch { phase, at, t, id: MOUSE_ID, ..Touch::PLAIN });
             ui.handle(&events);
         }
         assert_eq!(ui.taps, 1);

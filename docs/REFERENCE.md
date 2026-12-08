@@ -1587,7 +1587,7 @@ written by the host program whenever it changes:
 
 ```rust
     // The screen's insets in epx: left, top, right, bottom.
-    host.rt.safe = [0.0, 24.0, 0.0, 0.0];
+    host.rt.safe = EdgesEpx::new(0.0, 24.0, 0.0, 0.0);
     host.rt.dirty = true; // a plain field: say that the page must lay out again
 ```
 
@@ -1740,7 +1740,7 @@ Rectangle shield interactive=true, color=#00000000         // the catcher idiom
   is a no-op.
 - Legal in `when` blocks like any bool (`when held shield.interactive=true`)
   — applies instantly, restores on release.
-- **Finding a dead surface**: `gogo_ui::hit(&page, frame, x, y, false)`
+- **Finding a dead surface**: `gogo_ui::hit(&page, frame, at, false)`
   answers with the node a touch at that point lands on, or none (the
   cookbook: "How do I debug a tap that misses?").
 - A box the host draws itself takes the raw touch with `on:pointer=<name>`
@@ -1759,12 +1759,12 @@ Rectangle shield interactive=true, color=#00000000         // the catcher idiom
   `Down` for that finger at the place it is now, with
   `started_on_descendant` true. A node written beside the box keeps its
   finger. A sample also says
-  where the finger is in the window (`x_window`, `y_window`), for code
+  where the finger is in the window (`window`), for code
   that moves or turns its own box under the finger, and in the screen's
-  own pixels (`window_px`, a `PxPoint`), for code that works in pixels
+  own pixels (`window_px`, a `PointPx`), for code that works in pixels
   (a painting). `window_px` holds the numbers the platform gave when the
-  host handed them on (`Program::pointer_px`), else `x_window`,
-  `y_window` times the screen's scale. Its own type keeps it from being
+  host handed them on (`Program::pointer_px`), else `window`
+  times the screen's scale. Its own type keeps it from being
   handed to a box, which takes epx. `on:hover=<name>`
   hears a mouse that moves over the box with no button down, and
   `on:wheel=<name>` its wheel; both need `interactive=true` too.
@@ -2131,10 +2131,10 @@ View main {
   search for the node under it: a move with no button down to its
   `on:hover=`, a move with one down and each button to its
   `on:pointer=` (every button, whatever its `mouse_buttons=`), the wheel
-  to its `on:wheel=`. A sample's `x` and `y`
-  stay where the mouse was when it was captured; its `dx` and `dy` are
+  to its `on:wheel=`. A sample's `at`
+  stays where the mouse was when it was captured; its `mouse_counts` are
   the mouse's own counts, before the system speeds a cursor up, and the
-  program multiplies them by its own sensitivity. Every move the mouse
+  program multiplies them by its own sensitivity; its `step` is zero. Every move the mouse
   reports is one event: none is summed, and none allocates. One Surface
   of a page at a time: when two say true, the first in the file has the
   mouse, and a debug build of a TurboDot program says so. On a device
@@ -3419,7 +3419,7 @@ View settings {
 | `edit` | a live, UNCOMMITTED value moved — Slider per drag tick, Input per keystroke that changes the text; a Button, Check or Toggle has no edit | the live value |
 | `autorepeat` | a Button held down that repeats while held (`autorepeat_after_sec=`, `autorepeat_per_sec=`; for a pace that speeds up, `autorepeat_speed_up_sec=`): one event for each repeat that fell due since the frame before. Each wait counts from the time the repeat before it was due, so a frame that comes late sends every repeat it missed, and the count a second is the written one at any frame rate. None comes after the press's `release`, nor once the Button turns disabled, gone or hidden under the finger, even a finger held still. Only a Button raises it (G0072); the words are read when the finger lands, so a `when` cannot change them (G2024) | — |
 | `show` / `hide` | the node was shown or hidden — takes `play(anim)` | — |
-| `pointer` | a press on a box the program's code handles itself, every sample from landing to lift (the node needs `interactive=true`, G0073). The pointer stays with the box until it lifts, wherever it moves. One finger at a time: a second finger on the box does nothing. The mouse's primary button alone, unless the box says `mouse_buttons=any` | the sample: its phase, the place inside the box (epx), the place in the window (epx, `x_window` and `y_window`; device pixels, `window_px`), the move since the last sample, the finger's id, the tool (finger, mouse, pen, eraser), the buttons down, the pressure, a pen's lean, the time, the keys held |
+| `pointer` | a press on a box the program's code handles itself, every sample from landing to lift (the node needs `interactive=true`, G0073). The pointer stays with the box until it lifts, wherever it moves. One finger at a time: a second finger on the box does nothing. The mouse's primary button alone, unless the box says `mouse_buttons=any` | the sample: its phase, the place inside the box (epx), the place in the window (epx, `window`; device pixels, `window_px`), the move since the last sample, the finger's id, the tool (finger, mouse, pen, eraser), the buttons down, the pressure, a pen's lean, the time, the keys held |
 | `pointer_multi` | the same, for every finger that touches the box: each finger has a press of its own, from its touch to its lift. Once two fingers are down on the box or on nodes inside it, both are the box's: a Button or Slider inside lets go of its finger, as when a Scroll takes a drag (an `on:pointer=` box gets `Cancel`, a Button no `activate`), and the box gets that finger from then on. A node beside the box keeps its finger. For a box whose code tells one finger from two (a drag from a pinch). A node writes `pointer` or `pointer_multi`, never both (G0086) | the same sample; its finger's id says which finger it is, and `started_on_descendant` is true for a finger that started on a node inside the box |
 | `hover` | a pointer over such a box with nothing pressed (a mouse with no button down, a pen above the screen), and once more when it is gone from the box. Needs `interactive=true` (G0073) | the same sample, and whether the pointer is over the box or left it (`Over`, `Left`) |
 | `wheel` | the mouse wheel turned over such a box. Needs `interactive=true` (G0073). The box takes the turn before a Scroll around it | the place inside the box, the notches (above 0: away from the user), the keys held |
@@ -3581,7 +3581,7 @@ pub struct Hosted {
     /// The last frame's draw commands, in paint order.
     pub draws: Vec<Draw>,
     /// The screen in epx.
-    pub screen: Rect,
+    pub screen: RectEpx,
 }
 ```
 
@@ -3609,8 +3609,8 @@ glide freezes mid-flight until the next input.
 **A touch** goes in, events come out:
 
 ```rust
-    pub fn touch(&mut self, phase: Phase, x: f32, y: f32, t: f64) -> EventList {
-        self.input.touch(&self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, Touch { phase, x, y, t, id: 1, ..Touch::PLAIN })
+    pub fn touch(&mut self, phase: Phase, x: Epx, y: Epx, t: f64) -> EventList {
+        self.input.touch(&self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, Touch { phase, at: PointEpx { x, y }, t, id: 1, ..Touch::PLAIN })
     }
 ```
 
@@ -3624,7 +3624,7 @@ glide freezes mid-flight until the next input.
 | `rt.go_in` / `toggle_in` / `go_in_instant` / `arrangement_in` (and the `_id` forms) | The arrangement of one widget instance (`<Widget>Arrangement::Base` = none on). |
 | `rt.take_settled_arrangements(&page)` | The flips that have landed since the last call, as the events `on:arrangement_settled=` lines hear. For a host with no `turbodot::Program` (a `Program` asks for its pages): once a frame, after the layout. |
 | `rt.set_screen(&page, orientation, class)` | Names the screen's orientation and size class; every `when screen.*` re-poses at once. |
-| `rt.safe = [l, t, r, b]` (then `rt.dirty = true`) | Safe-area insets in epx; every `safe` padding and margin follows. |
+| `rt.safe = EdgesEpx::new(l, t, r, b)` (then `rt.dirty = true`) | Safe-area insets in epx; every `safe` padding and margin follows. |
 | `rt.set_shows_ads(true)` | The program shows ads now: every `AdBanner` box takes its banner's room. False (what a page starts with): each is gone. |
 | `rt.set_ad_loaded(&page, ad_banner, true)` | An ad is loaded in that `AdBanner` box: its `ad_loaded` state, which `when ad_loaded` in its block reads. |
 | `rt.set_theme_variant(&page, name)`, `rt.theme_color`, `rt.theme_number` | Switch the theme variant; read a theme value from code. |
@@ -3645,7 +3645,7 @@ glide freezes mid-flight until the next input.
 | `input.touch` / `key` / `wheel` / `hover` | Feed input; `touch`, `key` and `wheel` answer with the events they caused, `hover` only sets `hovered`. |
 | `Event::on(&page, node, kind)` | An event made in code (a test's tap, a host handing one on), with the action the file wires to it, as the input gives it: a widget's routing reads that action, so an event made with none raises none of the widget's signals. |
 | `input.register(behavior)`, `input.focused()`, `input.focus_on` | A host's own input behavior; who has keyboard focus; move it. |
-| `gogo_ui::hit(&page, frame, x, y, any)` | The node under a point of the last frame. |
+| `gogo_ui::hit(&page, frame, at, any)` | The node under a point of the last frame. |
 | `rt.set_picture(surface, key)` | Shows a picture of the host's picture table in a `Surface draw=picture`. `NO_IMAGE` shows nothing. |
 | `rt.next_surface_to_draw()`, `page.write_surface(ask)` | After `frame_retained`, until the first returns `None`: takes a `Surface draw=commands` whose commands the code must write (it first shows, has a new size, or had `surface_changed`), and starts its commands anew to write: `out.width()`, `out.height()`, `out.draw(..)`, `out.text(..)`. |
 | `rt.surface_changed(&mut page, surface)` | Says what a `draw=commands` Surface shows is out of date: the next frame asks for its commands again. |

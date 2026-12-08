@@ -1,4 +1,4 @@
-//! The layout pass: `layout(page, resolved, viewport, text) -> Vec<Rect>`.
+//! The layout pass: `layout(page, resolved, viewport, text) -> Vec<RectEpx>`.
 //! Pure — nothing is written back into the page. Measure and arrange, two
 //! questions with two names:
 //!
@@ -48,45 +48,14 @@ use crate::frame::Frame;
 use crate::runtime::{ResolveChanges, Resolved};
 use crate::tree::Children;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Rect {
-    pub x: f32,
-    pub y: f32,
-    pub w: f32,
-    pub h: f32,
-}
-
-impl Rect {
-    pub const ZERO: Rect = Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 };
-    pub fn new(x: f32, y: f32, w: f32, h: f32) -> Rect {
-        Rect { x, y, w, h }
-    }
-    pub fn right(&self) -> f32 {
-        self.x + self.w
-    }
-    pub fn bottom(&self) -> f32 {
-        self.y + self.h
-    }
-    pub fn contains(&self, x: f32, y: f32) -> bool {
-        x >= self.x && y >= self.y && x < self.right() && y < self.bottom()
-    }
-    pub fn inset(&self, left: f32, top: f32, right: f32, bottom: f32) -> Rect {
-        Rect { x: self.x + left, y: self.y + top, w: (self.w - left - right).max(0.0), h: (self.h - top - bottom).max(0.0) }
-    }
-    pub fn intersect(&self, o: &Rect) -> Rect {
-        let x = self.x.max(o.x);
-        let y = self.y.max(o.y);
-        let r = self.right().min(o.right());
-        let b = self.bottom().min(o.bottom());
-        Rect { x, y, w: (r - x).max(0.0), h: (b - y).max(0.0) }
-    }
-}
+pub use crate::units::RectEpx;
+use crate::units::*;
 
 /// Text measurement the caller supplies (the crate never shapes text).
 pub trait TextMeasure {
-    /// Width and height of `text` at `font_size` epx; wrapped at
+    /// Width and height of `text` at `font_size`; wrapped at
     /// `max_width` when given. `font` = the file key from `font=`.
-    fn measure(&self, text: &str, font_size: f32, max_width: Option<f32>, font: Option<&str>) -> (f32, f32);
+    fn measure(&self, text: &str, font_size: Epx, max_width: Option<Epx>, font: Option<&str>) -> SizeEpx;
     /// The narrowest `text` folds to: the width of its longest word, with
     /// lines ending only between words.
     ///
@@ -99,16 +68,17 @@ pub trait TextMeasure {
     /// This default measures every word alone, split at white space. A
     /// measure that shapes text answers from its own line breaker, which
     /// also knows the scripts written without spaces.
-    fn narrowest_wrap(&self, text: &str, font_size: f32, font: Option<&str>) -> f32 {
-        text.split_whitespace().map(|word| self.measure(word, font_size, None, font).0).fold(0.0, f32::max)
+    fn narrowest_wrap(&self, text: &str, font_size: Epx, font: Option<&str>) -> Epx {
+        text.split_whitespace().map(|word| self.measure(word, font_size, None, font).w).fold(Epx::ZERO, Epx::max)
     }
-    /// A bitmap's own size in pixels, for `aspect=natural` (`None` =
-    /// unknown). `key` is the build-wide image id (`Draw::Image` carries
-    /// the same), so a host answers from a table, not a string match.
-    fn image_size(&self, _key: ImageKey) -> Option<(f32, f32)> {
+    /// A bitmap's own size in its own pixels, for `aspect=natural`
+    /// (`None` = unknown). `key` is the build-wide image id
+    /// (`Draw::Image` carries the same), so a host answers from a table,
+    /// not a string match.
+    fn image_size(&self, _key: ImageKey) -> Option<SizePx> {
         None
     }
-    /// Size in epx (width, height) of the ad banner an `AdBanner` box
+    /// Size of the ad banner an `AdBanner` box
     /// holds when the box's content is `width` wide; `None` asks for the
     /// standard banner, the one a box that hugs takes. Answers `None`
     /// when host has no ad service.
@@ -116,7 +86,7 @@ pub trait TextMeasure {
     /// Needed because only an ad service knows how tall its banner is
     /// for a width, and it knows before any ad loads: the box keeps that
     /// room from its first layout.
-    fn ad_banner_size(&self, _width: Option<f32>) -> Option<(f32, f32)> {
+    fn ad_banner_size(&self, _width: Option<Epx>) -> Option<SizeEpx> {
         None
     }
     /// A number that changes whenever this measure would answer the same
@@ -136,17 +106,18 @@ pub trait TextMeasure {
 ///
 /// Needed by a host that shows the banner: it sits where layout measured
 /// it (`TextMeasure::ad_banner_size` is the size of this rectangle).
-pub fn ad_banner_rect(page: &Page, res: &Resolved, node: NodeId, rect: Rect) -> Rect {
+pub fn ad_banner_rect(page: &Page, res: &Resolved, node: NodeId, rect: RectEpx) -> RectEpx {
     let placement: &Placement = &res.placement[node];
-    let border: f32 = res.num(page, node, PropKey::BorderThickness).unwrap_or(0.0);
-    let mut inset: [f32; 4] = placement.padding;
+    let border: Epx = res.length(page, node, PropKey::BorderThickness).unwrap_or(Epx::ZERO);
+    let safe: [Epx; 4] = res.safe.to_array();
+    let mut inset: [Epx; 4] = placement.padding;
     for edge in 0..4 {
         if placement.padding_safe[edge] {
-            inset[edge] += res.safe[edge];
+            inset[edge] += safe[edge];
         }
         inset[edge] += border;
     }
-    rect.inset(inset[0], inset[1], inset[2], inset[3])
+    rect.inset(EdgesEpx::from_array(inset))
 }
 
 /// A fixed-advance fake for tests and headless layout: 0.55 em per char,
@@ -154,20 +125,20 @@ pub fn ad_banner_rect(page: &Page, res: &Resolved, node: NodeId, rect: Rect) -> 
 pub struct FixedAdvance;
 
 impl TextMeasure for FixedAdvance {
-    fn measure(&self, text: &str, font_size: f32, max_width: Option<f32>, _font: Option<&str>) -> (f32, f32) {
-        let advance = font_size * 0.55;
-        let line_h = font_size * 1.25;
+    fn measure(&self, text: &str, font_size: Epx, max_width: Option<Epx>, _font: Option<&str>) -> SizeEpx {
+        let advance: Epx = font_size * 0.55;
+        let line_h: Epx = font_size * 1.25;
         let Some(max_w) = max_width else {
             let chars = text.chars().count() as f32;
-            return (chars * advance, line_h);
+            return SizeEpx { w: chars * advance, h: line_h };
         };
         let mut lines = 1.0;
-        let mut line_w: f32 = 0.0;
-        let mut widest: f32 = 0.0;
+        let mut line_w: Epx = Epx::ZERO;
+        let mut widest: Epx = Epx::ZERO;
         for word in text.split(' ') {
-            let w = word.chars().count() as f32 * advance;
-            let with_space = if line_w > 0.0 { line_w + advance + w } else { w };
-            if line_w > 0.0 && with_space > max_w {
+            let w: Epx = word.chars().count() as f32 * advance;
+            let with_space: Epx = if line_w > Epx::ZERO { line_w + advance + w } else { w };
+            if line_w > Epx::ZERO && with_space > max_w {
                 lines += 1.0;
                 widest = widest.max(line_w);
                 line_w = w;
@@ -176,33 +147,33 @@ impl TextMeasure for FixedAdvance {
             }
         }
         widest = widest.max(line_w);
-        (widest.min(max_w), lines * line_h)
+        SizeEpx { w: widest.min(max_w), h: lines * line_h }
     }
 }
 
-pub const DEFAULT_FONT_SIZE: f32 = 15.0;
+pub const DEFAULT_FONT_SIZE: Epx = Epx(15.0);
 /// Air a wrapping label's bound gets past the width it is granted — float
 /// noise, not a visible size (see the Label measure).
-const WRAP_SLACK_EPX: f32 = 0.01;
+const WRAP_SLACK_EPX: Epx = Epx(0.01);
 /// A Button with no `padding` declared gets this air around its content.
-pub const BUTTON_PADDING: [f32; 4] = [12.0, 6.0, 12.0, 6.0];
-pub const SLIDER_HEIGHT: f32 = 32.0;
+pub const BUTTON_PADDING: [Epx; 4] = [Epx(12.0), Epx(6.0), Epx(12.0), Epx(6.0)];
+pub const SLIDER_HEIGHT: Epx = Epx(32.0);
 /// The Slider's knob; the pointer math parks its edges at the track's ends.
-pub const SLIDER_KNOB_EPX: f32 = 16.0;
-pub const INPUT_HEIGHT: f32 = 36.0;
+pub const SLIDER_KNOB_EPX: Epx = Epx(16.0);
+pub const INPUT_HEIGHT: Epx = Epx(36.0);
 /// The native Check/Radio mark (no body of its own): a 20-epx square / ring.
-pub const CHECK_BOX_EPX: f32 = 20.0;
+pub const CHECK_BOX_EPX: Epx = Epx(20.0);
 /// The native Toggle switch: a 44×22 pill.
-pub const TOGGLE_PILL: (f32, f32) = (44.0, 22.0);
+pub const TOGGLE_PILL: SizeEpx = SizeEpx::new(44.0, 22.0);
 /// A bare Toggle's minimum height. Needed because a 22-epx pill is too
 /// small a finger target — the box is at least this tall and the pill
 /// draws centered in it (GPAR92, user 2026-08-31; the addon's toggle
 /// template keeps the same floor).
-pub const TOGGLE_TOUCH_EPX: f32 = 44.0;
+pub const TOGGLE_TOUCH_EPX: Epx = Epx(44.0);
 /// Air between a native mark and its text.
-pub const MARK_TEXT_GAP: f32 = 8.0;
+pub const MARK_TEXT_GAP: Epx = Epx(8.0);
 /// A scroll bar's column (right) or row (bottom); Godot's default theme at 2× is 8 px.
-pub const SCROLL_BAR_EPX: f32 = 4.0;
+pub const SCROLL_BAR_EPX: Epx = Epx(4.0);
 
 /// Does this kind place its children itself (a container), or do the
 /// children place themselves in it (a free parent)? The addon's defaults
@@ -266,8 +237,8 @@ enum AspectDrive {
 struct Memo {
     avail: u32,
     final_w: bool,
-    w: f32,
-    h: f32,
+    w: Epx,
+    h: Epx,
 }
 
 /// The walk `Lay::visible_children` returns.
@@ -319,9 +290,9 @@ impl Iterator for VisibleChildren<'_> {
 struct StackLists {
     children: Vec<NodeId>,
     /// Per child: (size, or floor for a fill; fill weight, 0 = fixed).
-    slots: Vec<(f32, f32)>,
+    slots: Vec<(Epx, f32)>,
     /// Per child: its length along the stack (`star_split`).
-    sizes: Vec<f32>,
+    sizes: Vec<Epx>,
     /// Scratch of `star_split`.
     is_fixed: Vec<bool>,
 }
@@ -334,7 +305,7 @@ struct Lay<'a> {
     /// revealed box (`reveal`). What `place_children` of a box starts
     /// from, so the retained road keeps this table and derives the shown
     /// one.
-    rects: Vec<Rect>,
+    rects: Vec<RectEpx>,
     /// Per node and axis: does the room this box hands its children come
     /// from a number the author wrote? True for an exact size or a cap on
     /// the box itself, passed on unchanged by a box that merely fills its
@@ -360,7 +331,7 @@ struct Lay<'a> {
 /// passes, so a second pass allocates nothing.
 #[derive(Default)]
 struct Tables {
-    rects: Vec<Rect>,
+    rects: Vec<RectEpx>,
     written: Vec<[bool; 2]>,
     memo: Vec<Vec<Memo>>,
     is_placed: Vec<bool>,
@@ -375,15 +346,15 @@ struct Tables {
 pub struct LayoutBuffers {
     tables: Tables,
     /// Per node: what the Scrolls and Lists above it pan by.
-    pans: Vec<[f32; 2]>,
+    pans: Vec<PointEpx>,
     /// Per node: the part of its placed rect it reveals.
-    parts: Vec<Rect>,
+    parts: Vec<RectEpx>,
     /// Per node: the rect it shows, the answer.
-    shown: Vec<Rect>,
+    shown: Vec<RectEpx>,
 }
 
 /// The page laid out in `viewport` from scratch: one rect per node.
-pub fn layout(page: &Page, res: &Resolved, viewport: Rect, text: &dyn TextMeasure) -> Vec<Rect> {
+pub fn layout(page: &Page, res: &Resolved, viewport: RectEpx, text: &dyn TextMeasure) -> Vec<RectEpx> {
     let mut keep = LayoutBuffers::default();
     layout_into(page, res, viewport, text, &mut keep);
     keep.shown
@@ -392,11 +363,11 @@ pub fn layout(page: &Page, res: &Resolved, viewport: Rect, text: &dyn TextMeasur
 /// `layout` in the caller's kept tables: the rects come back borrowed
 /// from `keep`, and a call after the first allocates nothing once the
 /// page stopped growing.
-pub fn layout_into<'b>(page: &Page, res: &Resolved, viewport: Rect, text: &dyn TextMeasure, keep: &'b mut LayoutBuffers) -> &'b [Rect] {
+pub fn layout_into<'b>(page: &Page, res: &Resolved, viewport: RectEpx, text: &dyn TextMeasure, keep: &'b mut LayoutBuffers) -> &'b [RectEpx] {
     let n = page.nodes.len();
     let mut tables: Tables = std::mem::take(&mut keep.tables);
     tables.rects.clear();
-    tables.rects.resize(n, Rect::ZERO);
+    tables.rects.resize(n, RectEpx::ZERO);
     tables.written.clear();
     tables.written.resize(n, [false; 2]);
     tables.is_placed.clear();
@@ -468,7 +439,7 @@ impl<'a> Lay<'a> {
 
     /// Writes the rect a box gives `id`. Every rect of the pass is
     /// written here, so `is_placed` says which nodes have one.
-    fn put(&mut self, id: NodeId, rect: Rect) {
+    fn put(&mut self, id: NodeId, rect: RectEpx) {
         self.rects[id] = rect;
         self.is_placed[id.index()] = true;
     }
@@ -489,11 +460,11 @@ impl<'a> Lay<'a> {
     /// (the standard banner).
     ///
     /// Returns the rectangle the box got.
-    fn put_fitted(&mut self, id: NodeId, room: Rect) -> Rect {
-        let mut rect: Rect = room;
+    fn put_fitted(&mut self, id: NodeId, room: RectEpx) -> RectEpx {
+        let mut rect: RectEpx = room;
         if self.node(id).kind == Kind::AdBanner {
             let hugs_width: bool = matches!(self.placement(id).width, Len::Hug(_) | Len::Unset);
-            let (banner_w, banner_h): (f32, f32) = self.size_at(id, if hugs_width { None } else { Some(room.w) });
+            let (banner_w, banner_h): (Epx, Epx) = self.size_at(id, if hugs_width { None } else { Some(room.w) });
             rect.h = rect.h.min(banner_h);
             if hugs_width {
                 rect.w = rect.w.min(banner_w);
@@ -512,8 +483,8 @@ impl<'a> Lay<'a> {
     /// lays out nothing again.
     ///
     /// A node nobody placed keeps the zero rect.
-    fn panned(&self, id: NodeId, part: Rect, pan: [f32; 2]) -> Rect {
-        if self.is_placed[id.index()] { Rect::new(part.x - pan[0], part.y - pan[1], part.w, part.h) } else { part }
+    fn panned(&self, id: NodeId, part: RectEpx, pan: PointEpx) -> RectEpx {
+        if self.is_placed[id.index()] { RectEpx { x: part.x - pan.x, y: part.y - pan.y, w: part.w, h: part.h } } else { part }
     }
 
     /// Works out again, for the nodes under `top`, what the Scrolls and
@@ -532,7 +503,7 @@ impl<'a> Lay<'a> {
     /// run last.
     ///
     /// Returns how many nodes it wrote.
-    fn show_under(&self, top: NodeId, only: NodeId, is_placed_again: bool, pans: &mut [[f32; 2]], parts: &mut [Rect], shown: &mut [Rect]) -> u32 {
+    fn show_under(&self, top: NodeId, only: NodeId, is_placed_again: bool, pans: &mut [PointEpx], parts: &mut [RectEpx], shown: &mut [RectEpx]) -> u32 {
         let from: NodeId = if only == NO_NODE { top } else { only };
         let mut count: u32 = 0;
         for d in self.res.tree.all_subtree(from) {
@@ -542,9 +513,9 @@ impl<'a> Lay<'a> {
             // A parent's pan is written before its children are reached:
             // the walk goes parents first.
             let parent: NodeId = self.res.tree.parent(d);
-            let own: [f32; 2] = pan_of(self.page, self.res, parent);
-            let above: [f32; 2] = pans[parent.index()];
-            let pan: [f32; 2] = [above[0] + own[0], above[1] + own[1]];
+            let own: PointEpx = pan_of(self.page, self.res, parent);
+            let above: PointEpx = pans[parent.index()];
+            let pan: PointEpx = above + own;
             pans[d.index()] = pan;
             if is_placed_again {
                 parts[d.index()] = self.reveal(d, self.rects[d]);
@@ -557,22 +528,22 @@ impl<'a> Lay<'a> {
 
     /// `pans`, `parts` and `shown` of the whole page, after everything
     /// was placed.
-    fn show_all(&self, pans: &mut Vec<[f32; 2]>, parts: &mut Vec<Rect>, shown: &mut Vec<Rect>) {
+    fn show_all(&self, pans: &mut Vec<PointEpx>, parts: &mut Vec<RectEpx>, shown: &mut Vec<RectEpx>) {
         let n: usize = self.page.nodes.len();
         pans.clear();
-        pans.resize(n, [0.0, 0.0]);
+        pans.resize(n, PointEpx::ZERO);
         parts.clear();
         parts.extend(self.page.node_ids().map(|id| self.reveal(id, self.rects[id])));
         shown.clear();
         shown.extend_from_slice(parts);
         // A page where nothing is scrolled has no pan to work out.
-        if n > 0 && self.res.scroll.iter().any(|offset| *offset != [0.0, 0.0]) {
+        if n > 0 && self.res.scroll.iter().any(|offset| *offset != PointEpx::ZERO) {
             self.show_under(NodeId::new(0), NO_NODE, false, pans, parts, shown);
         }
     }
 
     /// The whole page into `viewport`, root down.
-    fn place_root(&mut self, viewport: Rect) {
+    fn place_root(&mut self, viewport: RectEpx) {
         if !self.page.nodes.is_empty() {
             // The viewport is not a number the author wrote.
             self.place(NodeId::new(0), viewport, [false, false]);
@@ -591,7 +562,7 @@ impl<'a> Lay<'a> {
     /// size word: `halign=right` shows the right end, `halign=center` the
     /// middle, and a box with no alignment its left (top) end. Reads no
     /// rect but `placed`, so the pass can run in any order.
-    fn reveal(&self, id: NodeId, placed: Rect) -> Rect {
+    fn reveal(&self, id: NodeId, placed: RectEpx) -> RectEpx {
         let (fx, fy) = self.reveal_fractions(id);
         if fx.is_none() && fy.is_none() {
             return placed;
@@ -617,27 +588,27 @@ impl<'a> Lay<'a> {
     /// content where the full box would stand while a hugging box carries
     /// it, and an exact box in a stack, placed in a slot of its shown
     /// length, squeezes what fills it into that slot.
-    fn content_frame(&self, id: NodeId, placed: Rect) -> Rect {
+    fn content_frame(&self, id: NodeId, placed: RectEpx) -> RectEpx {
         let (fx, fy) = self.reveal_fractions(id);
         if fx.is_none() && fy.is_none() {
             return placed;
         }
-        let shown: Rect = self.shown_part(id, placed, fx, fy);
+        let shown: RectEpx = self.shown_part(id, placed, fx, fy);
         let p = self.placement(id);
-        let w: f32 = match p.width {
+        let w: Epx = match p.width {
             Len::Exact(n) if fx.is_some() => n.max(p.min_width),
             _ => placed.w,
         };
-        let h: f32 = match p.height {
+        let h: Epx = match p.height {
             Len::Exact(n) if fy.is_some() => n.max(p.min_height),
             _ => placed.h,
         };
-        Rect::new(shown.x, shown.y, w, h)
+        RectEpx { x: shown.x, y: shown.y, w, h: h }
     }
 
     /// `reveal` for a box that shows `fx` of itself across and `fy` down
     /// (`None` = all of that axis).
-    fn shown_part(&self, id: NodeId, placed: Rect, fx: Option<f32>, fy: Option<f32>) -> Rect {
+    fn shown_part(&self, id: NodeId, placed: RectEpx, fx: Option<f32>, fy: Option<f32>) -> RectEpx {
         let mut r = placed;
         // The alignment the box was placed by: an Image with both sizes
         // is centered in a container when its line names no alignment.
@@ -698,34 +669,34 @@ impl<'a> Lay<'a> {
     }
 
     /// The node's margins with `safe` edges read from the host insets.
-    fn margins(&self, id: NodeId) -> [Option<f32>; 4] {
+    fn margins(&self, id: NodeId) -> [Option<Epx>; 4] {
         let p = self.placement(id);
         let mut m = p.margin;
         for i in 0..4 {
             if p.margin_safe[i] {
-                m[i] = Some(m[i].unwrap_or(0.0) + self.res.safe[i]);
+                m[i] = Some(m[i].unwrap_or(Epx::ZERO) + self.res.safe.to_array()[i]);
             }
         }
         m
     }
 
     /// Padding plus border, per edge (left, top, right, bottom).
-    fn inner_inset(&self, id: NodeId) -> [f32; 4] {
+    fn inner_inset(&self, id: NodeId) -> [Epx; 4] {
         let mut pad = self.placement(id).padding;
         for i in 0..4 {
             if self.placement(id).padding_safe[i] {
-                pad[i] += self.res.safe[i];
+                pad[i] += self.res.safe.to_array()[i];
             }
         }
         // The border is part of the box's edge for EVERY kind — draw
         // already insets text by it, so layout must too or the two passes
         // disagree by the border on ListItem/Slot (GPAR41; any box draws
         // a plate since E8).
-        let border = self.res.num(self.page, id, PropKey::BorderThickness).unwrap_or(0.0);
+        let border: Epx = self.res.length(self.page, id, PropKey::BorderThickness).unwrap_or(Epx::ZERO);
         [pad[0] + border, pad[1] + border, pad[2] + border, pad[3] + border]
     }
 
-    fn font_size(&self, id: NodeId) -> f32 {
+    fn font_size(&self, id: NodeId) -> Epx {
         self.res.font_size(self.page, id).unwrap_or(DEFAULT_FONT_SIZE)
     }
 
@@ -742,15 +713,15 @@ impl<'a> Lay<'a> {
         self.res.font(self.page, id).map(|f| self.page.str(f))
     }
 
-    fn spacing(&self, id: NodeId) -> f32 {
-        self.res.num(self.page, id, PropKey::Spacing).unwrap_or(0.0)
+    fn spacing(&self, id: NodeId) -> Epx {
+        self.res.length(self.page, id, PropKey::Spacing).unwrap_or(Epx::ZERO)
     }
 
     // ----- measure -----------------------------------------------------------
 
     /// MEASURE: the box the node wants (its size under `hug`), given the
     /// width its parent can offer for wrapping (`None` = unbounded).
-    fn size_at(&self, id: NodeId, avail_w: Option<f32>) -> (f32, f32) {
+    fn size_at(&self, id: NodeId, avail_w: Option<Epx>) -> (Epx, Epx) {
         self.size_at_flag(id, avail_w, false)
     }
 
@@ -758,15 +729,16 @@ impl<'a> Lay<'a> {
     /// the height question. Distinct from `size_at`, whose `avail_w` is
     /// the parent's ROOM — a capped hug re-binds against room, never
     /// against its own resolved width (GPAR76).
-    fn size_final(&self, id: NodeId, w: f32) -> (f32, f32) {
+    fn size_final(&self, id: NodeId, w: Epx) -> (Epx, Epx) {
         self.size_at_flag(id, Some(w), true)
     }
 
-    fn size_at_flag(&self, id: NodeId, avail_w: Option<f32>, final_w: bool) -> (f32, f32) {
-        let avail: u32 = avail_w.map_or(u32::MAX, f32::to_bits);
+    fn size_at_flag(&self, id: NodeId, avail_w: Option<Epx>, final_w: bool) -> (Epx, Epx) {
+        // The memo's key: the width's bits.
+        let avail: u32 = avail_w.map_or(u32::MAX, |w| w.0.to_bits());
         // The borrow ends before the long road below asks the children
         // (which borrow the memo again).
-        let kept: Option<(f32, f32)> = self.memo.borrow()[id.index()].iter().find(|m| m.avail == avail && m.final_w == final_w).map(|m| (m.w, m.h));
+        let kept: Option<(Epx, Epx)> = self.memo.borrow()[id.index()].iter().find(|m| m.avail == avail && m.final_w == final_w).map(|m| (m.w, m.h));
         if let Some(v) = kept {
             return v;
         }
@@ -797,7 +769,7 @@ impl<'a> Lay<'a> {
     /// size. `cross` = the other axis's known size, for wrapped text. (A
     /// parent that is still asking its children how wide to be uses
     /// `stack_min` instead.)
-    fn main_min(&self, id: NodeId, axis: Axis, cross: Option<f32>) -> f32 {
+    fn main_min(&self, id: NodeId, axis: Axis, cross: Option<Epx>) -> Epx {
         let p = self.placement(id);
         let (w, h) = match self.bare_image_in_column(id, if axis == Axis::Y { cross } else { None }) {
             Some(size) => size,
@@ -822,7 +794,7 @@ impl<'a> Lay<'a> {
         }
     }
 
-    fn size_at_uncached(&self, id: NodeId, avail_w: Option<f32>, final_w: bool) -> (f32, f32) {
+    fn size_at_uncached(&self, id: NodeId, avail_w: Option<Epx>, final_w: bool) -> (Epx, Epx) {
         let p = self.placement(id);
         // A box with a cap (`max_width=`) is never wider than the cap, so
         // its content is measured at a width the cap allows: a wrapping
@@ -848,8 +820,8 @@ impl<'a> Lay<'a> {
             // would grow an unwritten ancestor by the margin width per
             // pass).
             let m = self.margins(id);
-            let mw = m[0].unwrap_or(0.0) + m[2].unwrap_or(0.0);
-            let cap = if p.max_width_fill { avail_w.map(|a| (a - mw).max(0.0)) } else { p.max_width };
+            let mw = m[0].unwrap_or(Epx(0.0)) + m[2].unwrap_or(Epx(0.0));
+            let cap = if p.max_width_fill { avail_w.map(|a| (a - mw).max(Epx(0.0))) } else { p.max_width };
             match (avail_w, cap) {
                 (Some(room), Some(c)) if !hug_w => self.content_min(id, Some(room.min(c))),
                 (Some(_), None) if !hug_w => self.content_min(id, avail_w),
@@ -911,12 +883,12 @@ impl<'a> Lay<'a> {
     /// the parent's to hold, so it comes off the claim — never below zero.
     /// (WPF and CSS read it the same way; the Godot addon counted a
     /// negative margin as zero, D242, decided away 2026-08-30.)
-    fn child_extent(&self, child: NodeId, avail_w: Option<f32>) -> (f32, f32) {
+    fn child_extent(&self, child: NodeId, avail_w: Option<Epx>) -> (Epx, Epx) {
         let (w, h) = self.size_at(child, avail_w);
         let m = self.margins(child);
-        let mw = m[0].unwrap_or(0.0) + m[2].unwrap_or(0.0);
-        let mh = m[1].unwrap_or(0.0) + m[3].unwrap_or(0.0);
-        ((w + mw).max(0.0), (h + mh).max(0.0))
+        let mw = m[0].unwrap_or(Epx(0.0)) + m[2].unwrap_or(Epx(0.0));
+        let mh = m[1].unwrap_or(Epx(0.0)) + m[3].unwrap_or(Epx(0.0));
+        ((w + mw).max(Epx(0.0)), (h + mh).max(Epx(0.0)))
     }
 
     /// The room `id`'s own `text` asks for: its one line, or with
@@ -927,10 +899,10 @@ impl<'a> Lay<'a> {
     ///
     /// Needed so a Label and the press controls (Button, Check, Radio,
     /// Toggle) fold their text by one rule.
-    fn text_extent(&self, id: NodeId, text: &str, avail_w: Option<f32>, taken: f32) -> (f32, f32) {
+    fn text_extent(&self, id: NodeId, text: &str, avail_w: Option<Epx>, taken: Epx) -> (Epx, Epx) {
         let wrap = self.res.bool(self.page, id, PropKey::Wrap).unwrap_or(false);
         let p = self.placement(id);
-        let room: Option<f32> = avail_w.map(|w| (w - taken).max(0.0));
+        let room: Option<Epx> = avail_w.map(|w| (w - taken).max(Epx(0.0)));
         // Wrapping happens only where a width BINDS the text: `fill`
         // asks the parent for space, an exact number IS the box, an
         // UNALIGNED axis with no width word stretches over the frame
@@ -947,7 +919,7 @@ impl<'a> Lay<'a> {
             None
         } else if !hugs {
             match p.width {
-                Len::Exact(n) => Some(room.map_or(n - taken, |r| r.min(n - taken)).max(0.0)),
+                Len::Exact(n) => Some(room.map_or(n - taken, |r| r.min(n - taken)).max(Epx(0.0))),
                 _ => room,
             }
         } else if p.max_width.is_some() || p.max_width_fill {
@@ -963,7 +935,7 @@ impl<'a> Lay<'a> {
         // that fits exactly folds to two lines (D112, the
         // "Red Eyes Fix" chip).
         let bound = bound.map(|b| b + WRAP_SLACK_EPX);
-        let (w, h) = self.text.measure(text, self.font_size(id), bound, self.font_key(id));
+        let SizeEpx { w, h } = self.text.measure(text, self.font_size(id), bound, self.font_key(id));
         // A wrapping text that FILLS its width bends to the box but
         // never below Godot's autowrap minimum, the longest word
         // (GPAR77): a hug Row's leftover then shows a sliver, not
@@ -972,17 +944,17 @@ impl<'a> Lay<'a> {
         (w, h)
     }
 
-    fn content_min(&self, id: NodeId, avail_w: Option<f32>) -> (f32, f32) {
+    fn content_min(&self, id: NodeId, avail_w: Option<Epx>) -> (Epx, Epx) {
         let node = self.node(id);
         let inset = self.inner_inset(id);
-        let inner_w = avail_w.map(|w| (w - inset[0] - inset[2]).max(0.0));
+        let inner_w = avail_w.map(|w| (w - inset[0] - inset[2]).max(Epx(0.0)));
         let (cw, ch) = match node.kind {
             Kind::Label => {
                 let (w, h) = self.text_extent(id, self.text_of(id).unwrap_or(""), avail_w, inset[0] + inset[2]);
                 // A `clip_text=true` label demands no width — it cuts
                 // itself to whatever it gets (the effect captions in
                 // tiles).
-                let w = if self.res.bool(self.page, id, PropKey::ClipText).unwrap_or(false) { 0.0 } else { w };
+                let w: Epx = if self.res.bool(self.page, id, PropKey::ClipText).unwrap_or(false) { Epx::ZERO } else { w };
                 (w, h)
             }
             // A seat's minimum is its occupant's, margins never counted (the
@@ -990,14 +962,14 @@ impl<'a> Lay<'a> {
             // unbounded (wrap-text on one line), a fill or exact one at the
             // socket's width.
             Kind::Seat => {
-                let (mut w, mut h) = (0.0f32, 0.0f32);
+                let (mut w, mut h) = (Epx::ZERO, Epx::ZERO);
                 for c in self.sizing_children(id) {
                     let probe = match self.placement(c).width {
                         // fill asks the socket for its width — with none
                         // known it reports its WRAPPED minimum, never the
                         // one-line extent past the screen edge (D263,
                         // GPAR78).
-                        Len::Fill(_) => inner_w.or(Some(0.0)),
+                        Len::Fill(_) => inner_w.or(Some(Epx(0.0))),
                         Len::Exact(_) => inner_w,
                         _ => None,
                     };
@@ -1011,17 +983,17 @@ impl<'a> Lay<'a> {
                 // The native mark (spec "Default look"); a templated one (a
                 // body) is a blank surface sized by its body alone.
                 let marked: bool = matches!(node.kind, Kind::Check | Kind::Toggle | Kind::Radio) && !self.page.has_body(id);
-                let (mark_w, mark_h) = if !marked {
-                    (0.0, 0.0)
+                let (mark_w, mark_h): (Epx, Epx) = if !marked {
+                    (Epx::ZERO, Epx::ZERO)
                 } else if node.kind == Kind::Toggle {
-                    (TOGGLE_PILL.0, TOGGLE_TOUCH_EPX)
+                    (TOGGLE_PILL.w, TOGGLE_TOUCH_EPX)
                 } else {
                     (CHECK_BOX_EPX, CHECK_BOX_EPX)
                 };
                 let text: Option<&str> = self.text_of(id);
                 // The width the mark and its gap take beside the text.
-                let beside: f32 = if marked { mark_w + if text.is_some() { MARK_TEXT_GAP } else { 0.0 } } else { 0.0 };
-                let (mut w, mut h) = (0.0f32, 0.0f32);
+                let beside: Epx = if marked { mark_w + if text.is_some() { MARK_TEXT_GAP } else { Epx(0.0) } } else { Epx(0.0) };
+                let (mut w, mut h) = (Epx::ZERO, Epx::ZERO);
                 if let Some(text) = text {
                     let (tw, th) = self.text_extent(id, text, avail_w, inset[0] + inset[2] + beside);
                     w = tw;
@@ -1074,7 +1046,7 @@ impl<'a> Lay<'a> {
             Kind::Flow => self.flow_min(id, inner_w),
             Kind::Tiles => self.tiles_min(id, inner_w),
             Kind::View | Kind::Layers | Kind::Panel | Kind::ListItem | Kind::Repeat | Kind::Custom | Kind::Slot | Kind::Empty | Kind::Popup | Kind::ChildPage => {
-                let (mut w, mut h) = (0.0f32, 0.0f32);
+                let (mut w, mut h) = (Epx::ZERO, Epx::ZERO);
                 for c in self.sizing_children(id) {
                     let (cw, ch) = self.child_extent(c, inner_w);
                     w = w.max(cw);
@@ -1085,7 +1057,7 @@ impl<'a> Lay<'a> {
             Kind::Scroll => {
                 let (sx, sy) = self.scroll_axes(id);
                 let p = self.placement(id);
-                let (mut w, mut h) = (0.0f32, 0.0f32);
+                let (mut w, mut h) = (Epx::ZERO, Epx::ZERO);
                 for c in self.sizing_children(id) {
                     let (cw, ch) = self.child_extent(c, if sx { None } else { inner_w });
                     w = w.max(cw);
@@ -1094,7 +1066,7 @@ impl<'a> Lay<'a> {
                 // A scrolling axis reports nothing (it scrolls past); a
                 // capped hug axis stops at its cap.
                 if sx {
-                    w = p.max_width.map_or(0.0, |cap| w.min(cap));
+                    w = p.max_width.map_or(Epx(0.0), |cap| w.min(cap));
                 } else if let Some(offered) = inner_w {
                     // The axis that does not pan asks for no more than it is
                     // offered, or one line too long to wrap would widen
@@ -1106,13 +1078,13 @@ impl<'a> Lay<'a> {
                     w = w.min(offered);
                 }
                 if sy {
-                    h = p.max_height.map_or(0.0, |cap| h.min(cap));
+                    h = p.max_height.map_or(Epx(0.0), |cap| h.min(cap));
                 }
                 (w, h)
             }
             Kind::Grid => self.grid_min(id, inner_w),
-            Kind::GridRow => (0.0, 0.0),
-            Kind::Gap | Kind::Skip => (0.0, 0.0),
+            Kind::GridRow => (Epx::ZERO, Epx::ZERO),
+            Kind::Gap | Kind::Skip => (Epx::ZERO, Epx::ZERO),
             Kind::Image => self.image_min(id, avail_w),
             // A `Surface draw=picture` with `aspect=natural` takes the
             // shape of the picture code handed it, as an Image takes its
@@ -1121,9 +1093,9 @@ impl<'a> Lay<'a> {
             Kind::AdBanner => self.ad_banner_min(id, inner_w),
             // A Surface has no size of its own: gogo does not know what
             // code draws, so the file's words size it.
-            Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Gradient | Kind::Surface => (0.0, 0.0),
-            Kind::Slider => (0.0, SLIDER_HEIGHT),
-            Kind::Input => (0.0, INPUT_HEIGHT),
+            Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Gradient | Kind::Surface => (Epx::ZERO, Epx::ZERO),
+            Kind::Slider => (Epx::ZERO, SLIDER_HEIGHT),
+            Kind::Input => (Epx::ZERO, INPUT_HEIGHT),
         };
         (cw + inset[0] + inset[2], ch + inset[1] + inset[3])
     }
@@ -1148,7 +1120,7 @@ impl<'a> Lay<'a> {
     /// when it has one. `None` = no picture yet, or one the host has not
     /// measured (a `loading=lazy` bitmap still decoding, a runtime key not
     /// uploaded) and no `window=`.
-    fn picture_size(&self, id: NodeId) -> Option<(f32, f32)> {
+    fn picture_size(&self, id: NodeId) -> Option<SizePx> {
         let key: Option<ImageKey> = match self.res.prop(self.page, id, PropKey::Source) {
             Some(Value::VImage(key)) if key != NO_IMAGE => Some(key),
             _ => None,
@@ -1159,7 +1131,7 @@ impl<'a> Lay<'a> {
         key.and_then(|k| match self.page.atlas_slice(k) {
             Some(slice) => Some(slice.natural_size()),
             None => match self.res.window(self.page, id) {
-                Some([_, _, width, height]) => Some((width, height)),
+                Some([_, _, width, height]) => Some(SizePx::new(width, height)),
                 None => self.text.image_size(k),
             },
         })
@@ -1168,7 +1140,7 @@ impl<'a> Lay<'a> {
     /// The ratio (width / height) of the picture an Image or a `Surface
     /// draw=picture` shows (`None` as `picture_size`).
     fn picture_ratio(&self, id: NodeId) -> Option<f32> {
-        self.picture_size(id).filter(|(_, h)| *h > 0.0).map(|(w, h)| w / h)
+        self.picture_size(id).filter(|size| size.h > Px::ZERO).map(|size| size.w / size.h)
     }
 
     /// A Column asking a bare Image (no size word, no `aspect=`) how tall
@@ -1181,12 +1153,12 @@ impl<'a> Lay<'a> {
     /// inside, so a big picture never makes the welcome screen's panel
     /// taller than the window. `None` = not a bare Image, no width
     /// offered, or no picture measured yet.
-    fn bare_image_in_column(&self, id: NodeId, inner_w: Option<f32>) -> Option<(f32, f32)> {
+    fn bare_image_in_column(&self, id: NodeId, inner_w: Option<Epx>) -> Option<(Epx, Epx)> {
         if self.node(id).kind != Kind::Image || self.res.prop(self.page, id, PropKey::Aspect).is_some() {
             return None;
         }
         let p = self.placement(id);
-        let has_no_size = p.width == Len::Unset && p.height == Len::Unset && p.min_width == 0.0 && p.min_height == 0.0 && p.max_width.is_none() && p.max_height.is_none() && !p.max_width_fill && !p.max_height_fill;
+        let has_no_size = p.width == Len::Unset && p.height == Len::Unset && p.min_width == Epx(0.0) && p.min_height == Epx(0.0) && p.max_width.is_none() && p.max_height.is_none() && !p.max_width_fill && !p.max_height_fill;
         if !has_no_size {
             return None;
         }
@@ -1232,7 +1204,7 @@ impl<'a> Lay<'a> {
     /// Row's cross axis is not in the question) — so the stack road asks
     /// here after it knows the child's height (the addon's Container
     /// grants the TextureRect's minimum, re-derived from its rect height).
-    fn width_from_height(&self, id: NodeId, h: f32) -> Option<f32> {
+    fn width_from_height(&self, id: NodeId, h: Epx) -> Option<Epx> {
         match self.aspect_drive(id)? {
             (ratio, AspectDrive::Height) => Some(h * ratio),
             _ => None,
@@ -1242,7 +1214,7 @@ impl<'a> Lay<'a> {
     /// `aspect=natural` (the bitmap's ratio) or `aspect=<w/h>`: the axis
     /// the file sized drives, the other follows; with neither, the width
     /// the parent offers drives (WPF UniformToFill measure).
-    fn image_min(&self, id: NodeId, avail_w: Option<f32>) -> (f32, f32) {
+    fn image_min(&self, id: NodeId, avail_w: Option<Epx>) -> (Epx, Epx) {
         let p = self.placement(id);
         let Some(ratio) = self.aspect_ratio(id) else {
             // An Image's content is its picture, so a side written `hug`
@@ -1252,15 +1224,16 @@ impl<'a> Lay<'a> {
             // tiles' `halign=left` and the caption preview's centering
             // must not pick up the picture's size. Any other side answers
             // 0 and takes what its parent gives it.
-            let (pw, ph) = self.picture_size(id).unwrap_or((0.0, 0.0));
-            return (if matches!(p.width, Len::Hug(_)) { pw } else { 0.0 }, if matches!(p.height, Len::Hug(_)) { ph } else { 0.0 });
+            // A picture hugs at one epx per picture pixel.
+            let (pw, ph): (Epx, Epx) = self.picture_size(id).map_or((Epx::ZERO, Epx::ZERO), |size| (Epx(size.w.0), Epx(size.h.0)));
+            return (if matches!(p.width, Len::Hug(_)) { pw } else { Epx(0.0) }, if matches!(p.height, Len::Hug(_)) { ph } else { Epx(0.0) });
         };
         match (p.width, p.height) {
             (Len::Exact(w), _) => (w, w / ratio),
             (_, Len::Exact(h)) => (h * ratio, h),
             _ => match avail_w {
-                Some(w) => (0.0, w / ratio),
-                None => (0.0, 0.0),
+                Some(w) => (Epx(0.0), w / ratio),
+                None => (Epx(0.0), Epx(0.0)),
             },
         }
     }
@@ -1269,35 +1242,36 @@ impl<'a> Lay<'a> {
     /// as the box's content (`width=fill`, a written width), or the
     /// standard banner for a box that hugs. Content is laid out in that
     /// room and sizes nothing.
-    fn ad_banner_min(&self, id: NodeId, inner_w: Option<f32>) -> (f32, f32) {
+    fn ad_banner_min(&self, id: NodeId, inner_w: Option<Epx>) -> (Epx, Epx) {
         let inset = self.inner_inset(id);
-        let (banner_w, is_hug): (Option<f32>, bool) = match self.placement(id).width {
-            Len::Exact(w) => (Some((w - inset[0] - inset[2]).max(0.0)), false),
+        let (banner_w, is_hug): (Option<Epx>, bool) = match self.placement(id).width {
+            Len::Exact(w) => (Some((w - inset[0] - inset[2]).max(Epx(0.0))), false),
             Len::Fill(_) => match inner_w {
                 Some(w) => (Some(w), false),
                 // Asked how wide it wants to be: as wide as it is given.
-                None => return (0.0, 0.0),
+                None => return (Epx(0.0), Epx(0.0)),
             },
             Len::Hug(_) | Len::Unset => (None, true),
         };
         match self.text.ad_banner_size(banner_w) {
-            Some((w, h)) => (if is_hug { w } else { 0.0 }, h),
-            None => (0.0, 0.0),
+            Some(SizeEpx { w, h }) => (if is_hug { w } else { Epx::ZERO }, h),
+            None => (Epx(0.0), Epx(0.0)),
         }
     }
 
     /// A stack that is asking its children how big to be (`hug`): the sum
     /// of what they need along its axis, the widest across.
-    fn stack_min(&self, id: NodeId, axis: Axis, inner_w: Option<f32>) -> (f32, f32) {
+    fn stack_min(&self, id: NodeId, axis: Axis, inner_w: Option<Epx>) -> (Epx, Epx) {
         let spacing = self.spacing(id);
-        let (mut main, mut cross) = (0.0f32, 0.0f32);
+        let (mut main, mut cross) = (Epx::ZERO, Epx::ZERO);
         for (i, c) in self.sizing_children(id).enumerate() {
             let node = self.node(c);
             // A parent that is asking its children how wide to be: every
             // child, fill included, answers with its content. (A parent
             // that was told its size splits it in `place_stack`.)
-            let (m, x) = if node.kind == Kind::Gap {
-                (if node.gap_fill { 0.0 } else { node.gap }, 0.0)
+            let (m, x): (Epx, Epx) = if node.kind == Kind::Gap {
+                // `gap` is a length for a Gap that does not fill.
+                (if node.gap_fill { Epx::ZERO } else { Epx(node.gap) }, Epx::ZERO)
             } else {
                 // Whole-px stack minimums are NOT ported (E10, user-
                 // approved 2026-09-01): Godot's _box_min truncation only mirrors
@@ -1318,14 +1292,14 @@ impl<'a> Lay<'a> {
         if axis == Axis::Y { (cross, main) } else { (main, cross) }
     }
 
-    fn flow_min(&self, id: NodeId, inner_w: Option<f32>) -> (f32, f32) {
+    fn flow_min(&self, id: NodeId, inner_w: Option<Epx>) -> (Epx, Epx) {
         let spacing = self.spacing(id);
         let children: Vec<NodeId> = self.visible_children(id).collect();
-        let sizes: Vec<(f32, f32)> = children.iter().map(|c| self.size_at(*c, None)).collect();
-        let widest = sizes.iter().map(|s| s.0).fold(0.0, f32::max);
+        let sizes: Vec<(Epx, Epx)> = children.iter().map(|c| self.size_at(*c, None)).collect();
+        let widest = sizes.iter().map(|s| s.0).fold(Epx::ZERO, Epx::max);
         match inner_w {
             None => {
-                let tallest = sizes.iter().map(|s| s.1).fold(0.0, f32::max);
+                let tallest = sizes.iter().map(|s| s.1).fold(Epx::ZERO, Epx::max);
                 (widest, tallest)
             }
             Some(avail) => {
@@ -1338,8 +1312,8 @@ impl<'a> Lay<'a> {
                 // the rows at the same items: each row fits, and the item
                 // that broke a row still does not.
                 let rows = flow_rows(&sizes, avail.max(widest), spacing);
-                let total_h: f32 = rows.iter().map(|r| r.height).sum::<f32>() + spacing * (rows.len().saturating_sub(1)) as f32;
-                let packed_w: f32 = rows.iter().map(|r| sizes[r.first..r.end].iter().map(|s| s.0).sum::<f32>() + spacing * (r.end - r.first).saturating_sub(1) as f32).fold(widest, f32::max);
+                let total_h: Epx = rows.iter().map(|r| r.height).sum::<Epx>() + spacing * (rows.len().saturating_sub(1)) as f32;
+                let packed_w: Epx = rows.iter().map(|r| sizes[r.first..r.end].iter().map(|s| s.0).sum::<Epx>() + spacing * (r.end - r.first).saturating_sub(1) as f32).fold(widest, Epx::max);
                 (packed_w, total_h)
             }
         }
@@ -1368,8 +1342,8 @@ impl<'a> Lay<'a> {
     /// applied) and recurses. `written`: per axis, whether the frame's
     /// extent is a number the author wrote (see `Lay::written`). The
     /// document root fills its viewport unless it says otherwise.
-    fn place(&mut self, id: NodeId, frame: Rect, written: [bool; 2]) {
-        let rect: Rect = self.seat(id, frame, written);
+    fn place(&mut self, id: NodeId, frame: RectEpx, written: [bool; 2]) {
+        let rect: RectEpx = self.seat(id, frame, written);
         self.place_children(id, rect);
     }
 
@@ -1377,7 +1351,7 @@ impl<'a> Lay<'a> {
     /// flags and returns the rect. Split out so the retained road can
     /// work out the page root's rect again and see whether it moved before
     /// deciding how much under it to place again.
-    fn seat(&mut self, id: NodeId, frame: Rect, written: [bool; 2]) -> Rect {
+    fn seat(&mut self, id: NodeId, frame: RectEpx, written: [bool; 2]) -> RectEpx {
         let mut p = *self.placement(id);
         // The general road serves container parents too (Panel, ListItem,
         // a Scroll's content, a Grid's cells): their Image default holds
@@ -1392,13 +1366,13 @@ impl<'a> Lay<'a> {
         let frame = match self.node(id).auto {
             Auto::Length(_) => {
                 let f = self.res.auto_frac(self.page, id);
-                Rect::new(frame.x, frame.y, frame.w * f, frame.h)
+                RectEpx { x: frame.x, y: frame.y, w: frame.w * f, h: frame.h }
             }
             Auto::Position(_) => {
                 let f = self.res.auto_frac(self.page, id);
                 let (own_w, _) = self.size_at(id, Some(frame.w));
                 p.width = Len::Hug(0.0);
-                Rect::new(frame.x + (frame.w - own_w) * f, frame.y, own_w, frame.h)
+                RectEpx { x: frame.x + (frame.w - own_w) * f, y: frame.y, w: own_w, h: frame.h }
             }
             // GP33 `automatic=angle` (the knob-thumb seat): the slot's
             // CENTER sits on the circle centered in its host, inside the
@@ -1407,11 +1381,11 @@ impl<'a> Lay<'a> {
             Auto::Angle { from, sweep, .. } => {
                 let f = self.res.auto_frac(self.page, id);
                 let (ow, oh) = self.size_at(id, Some(frame.w));
-                let radius = (frame.w.min(frame.h) / 2.0 - ow.max(oh) / 2.0).max(0.0);
+                let radius = (frame.w.min(frame.h) / 2.0 - ow.max(oh) / 2.0).max(Epx(0.0));
                 let theta = (from + f * sweep).to_radians();
                 p.width = Len::Hug(0.0);
                 p.height = Len::Hug(0.0);
-                Rect::new(frame.x + frame.w / 2.0 + theta.sin() * radius - ow / 2.0, frame.y + frame.h / 2.0 - theta.cos() * radius - oh / 2.0, ow, oh)
+                RectEpx { x: frame.x + frame.w / 2.0 + theta.sin() * radius - ow / 2.0, y: frame.y + frame.h / 2.0 - theta.cos() * radius - oh / 2.0, w: ow, h: oh }
             }
             _ => frame,
         };
@@ -1452,17 +1426,17 @@ impl<'a> Lay<'a> {
             }
             Some((ratio, AspectDrive::Height)) => {
                 let w2 = h * ratio;
-                let (x2, _) = free_axis(frame.x, frame.w, Len::Exact(w2), p.halign, m[0], m[2], w2, 0.0, None, false, written[0]);
+                let (x2, _) = free_axis(frame.x, frame.w, Len::Exact(w2), p.halign, m[0], m[2], w2, Epx(0.0), None, false, written[0]);
                 (x2, y, w2, h)
             }
             Some((ratio, AspectDrive::Width)) => {
                 let h2 = w / ratio;
-                let (y2, _) = free_axis(frame.y, frame.h, Len::Exact(h2), p.valign, m[1], m[3], h2, 0.0, None, false, written[1]);
+                let (y2, _) = free_axis(frame.y, frame.h, Len::Exact(h2), p.valign, m[1], m[3], h2, Epx(0.0), None, false, written[1]);
                 (x, y2, w, h2)
             }
             None => (x, y, w, h),
         };
-        let rect: Rect = self.put_fitted(id, Rect::new(x, y, w, h));
+        let rect: RectEpx = self.put_fitted(id, RectEpx { x, y, w, h: h });
         // What this box hands its own children: a written size or cap is
         // the author's number; a box that merely fills passes on what it
         // was given; a hug box is sized by content, not by a number.
@@ -1475,14 +1449,14 @@ impl<'a> Lay<'a> {
     }
 
     /// The room `id` hands its children: its rect less padding and border.
-    fn inner_of(&self, id: NodeId, rect: Rect) -> Rect {
+    fn inner_of(&self, id: NodeId, rect: RectEpx) -> RectEpx {
         let inset = self.inner_inset(id);
-        rect.inset(inset[0], inset[1], inset[2], inset[3])
+        rect.inset(EdgesEpx { left: inset[0], top: inset[1], right: inset[2], bottom: inset[3] })
     }
 
-    fn place_children(&mut self, id: NodeId, rect: Rect) {
+    fn place_children(&mut self, id: NodeId, rect: RectEpx) {
         // Only a box that holds something asks where its content starts.
-        let rect: Rect = if self.res.children(self.page, id).next().is_some() { self.content_frame(id, rect) } else { rect };
+        let rect: RectEpx = if self.res.children(self.page, id).next().is_some() { self.content_frame(id, rect) } else { rect };
         let inner = self.inner_of(id, rect);
         let kind = self.node(id).kind;
         if places_each_child_alone(kind) {
@@ -1506,11 +1480,11 @@ impl<'a> Lay<'a> {
     /// One child of a box that places each child without looking at the
     /// others (`places_each_child_alone`), into the box's `inner` room. The
     /// retained road calls it for the one child a change sits under.
-    fn place_alone(&mut self, id: NodeId, inner: Rect, c: NodeId) {
+    fn place_alone(&mut self, id: NodeId, inner: RectEpx, c: NodeId) {
         if self.node(id).kind == Kind::Seat {
             // The occupant takes the socket's whole rect: its own alignment
             // and margins never bind here.
-            let rect: Rect = self.put_fitted(c, inner);
+            let rect: RectEpx = self.put_fitted(c, inner);
             self.place_children(c, rect);
         } else {
             let written = self.written[id];
@@ -1518,7 +1492,7 @@ impl<'a> Lay<'a> {
         }
     }
 
-    fn place_stack(&mut self, id: NodeId, inner: Rect, axis: Axis) {
+    fn place_stack(&mut self, id: NodeId, inner: RectEpx, axis: Axis) {
         let spacing = self.spacing(id);
         let mut lists: StackLists = self.spare_stack_lists.pop().unwrap_or_default();
         lists.children.clear();
@@ -1529,8 +1503,9 @@ impl<'a> Lay<'a> {
         lists.slots.clear();
         for c in &lists.children {
             let node = self.node(*c);
-            let slot: (f32, f32) = if node.kind == Kind::Gap {
-                if node.gap_fill { (0.0, node.gap) } else { (node.gap, 0.0) }
+            let slot: (Epx, f32) = if node.kind == Kind::Gap {
+                // `gap` is a weight for a Gap that fills, else its length.
+                if node.gap_fill { (Epx::ZERO, node.gap) } else { (Epx(node.gap), 0.0) }
             } else {
                 // A Row child whose `aspect=` derives its width from
                 // its height (`Image height=fill, aspect=natural`):
@@ -1541,7 +1516,7 @@ impl<'a> Lay<'a> {
                 // first, the way the cross axis below does it.
                 let derived = if axis == Axis::X {
                     let cp = self.placement(*c);
-                    let (_, cross_h) = free_axis(inner.y, inner.h, cp.height, cp.valign, None, None, 0.0, cp.min_height, cp.max_height, cp.max_height_fill, self.written[id][1]);
+                    let (_, cross_h) = free_axis(inner.y, inner.h, cp.height, cp.valign, None, None, Epx(0.0), cp.min_height, cp.max_height, cp.max_height_fill, self.written[id][1]);
                     self.width_from_height(*c, cross_h)
                 } else {
                     None
@@ -1557,7 +1532,7 @@ impl<'a> Lay<'a> {
             let size = lists.sizes[i];
             let node = self.node(*c);
             if node.kind == Kind::Gap {
-                self.put(*c, if axis == Axis::Y { Rect::new(inner.x, cursor, inner.w, size) } else { Rect::new(cursor, inner.y, size, inner.h) });
+                self.put(*c, if axis == Axis::Y { RectEpx { x: inner.x, y: cursor, w: inner.w, h: size } } else { RectEpx { x: cursor, y: inner.y, w: size, h: inner.h } });
                 cursor += size + spacing;
                 continue;
             }
@@ -1574,7 +1549,7 @@ impl<'a> Lay<'a> {
                 let off = match a {
                     Align::Center => (size - m) / 2.0,
                     Align::End => size - m,
-                    _ => 0.0,
+                    _ => Epx(0.0),
                 };
                 (cursor + off, m)
             } else {
@@ -1586,37 +1561,37 @@ impl<'a> Lay<'a> {
                 // its height: the width follows the slot it got (B26).
                 let min_w = self.width_from_height(*c, main_size).unwrap_or(min_w);
                 let (x, w) = free_axis(inner.x, inner.w, p.width, p.halign, None, None, min_w, p.min_width, p.max_width, p.max_width_fill, self.written[id][0]);
-                Rect::new(x, main_pos, w, main_size)
+                RectEpx { x, y: main_pos, w, h: main_size }
             } else {
                 let (_, min_h) = self.size_final(*c, main_size);
                 let (y, h) = free_axis(inner.y, inner.h, p.height, p.valign, None, None, min_h, p.min_height, p.max_height, p.max_height_fill, self.written[id][1]);
-                Rect::new(main_pos, y, main_size, h)
+                RectEpx { x: main_pos, y, w: main_size, h: h }
             };
-            let rect: Rect = self.put_fitted(*c, rect);
+            let rect: RectEpx = self.put_fitted(*c, rect);
             self.place_children(*c, rect);
             cursor += size + spacing;
         }
         self.spare_stack_lists.push(lists);
     }
 
-    fn place_flow(&mut self, id: NodeId, inner: Rect) {
+    fn place_flow(&mut self, id: NodeId, inner: RectEpx) {
         let spacing = self.spacing(id);
         let children: Vec<NodeId> = self.visible_children(id).collect();
-        let sizes: Vec<(f32, f32)> = children.iter().map(|c| self.size_at(*c, None)).collect();
+        let sizes: Vec<(Epx, Epx)> = children.iter().map(|c| self.size_at(*c, None)).collect();
         if self.res.ident(self.page, id, PropKey::Orientation) == Some("vertical") {
             // `orientation=vertical` (GPAR97, WrapPanel's other axis):
             // items run DOWN and wrap into columns — the same packing,
             // transposed (a column is as wide as its widest item).
-            let swapped: Vec<(f32, f32)> = sizes.iter().map(|(w, h)| (*h, *w)).collect();
+            let swapped: Vec<(Epx, Epx)> = sizes.iter().map(|(w, h)| (*h, *w)).collect();
             let cols = flow_rows(&swapped, inner.h, spacing);
             let mut x = inner.x;
             for col in cols {
                 // The transposed stretch: `height=fill` takes the
                 // column's leftover (GP34).
                 let count = col.end - col.first;
-                let used: f32 = sizes[col.first..col.end].iter().map(|s| s.1).sum::<f32>() + spacing * count.saturating_sub(1) as f32;
+                let used: Epx = sizes[col.first..col.end].iter().map(|s| s.1).sum::<Epx>() + spacing * count.saturating_sub(1) as f32;
                 let weights: f32 = (col.first..col.end).map(|i| if let Len::Fill(n) = self.placement(children[i]).height { n } else { 0.0 }).sum();
-                let extra = (inner.h - used).max(0.0);
+                let extra = (inner.h - used).max(Epx(0.0));
                 let mut y = inner.y;
                 for i in col.first..col.end {
                     let c = children[i];
@@ -1630,8 +1605,8 @@ impl<'a> Lay<'a> {
                         h
                     };
                     let (cx, cw) = free_axis(x, col.height, p.width, p.halign, None, None, w, p.min_width, p.max_width, false, false);
-                    let rect = Rect::new(cx, y, cw, h);
-                    let rect: Rect = self.put_fitted(c, rect);
+                    let rect = RectEpx { x: cx, y, w: cw, h: h };
+                    let rect: RectEpx = self.put_fitted(c, rect);
                     self.place_children(c, rect);
                     y += h + spacing;
                 }
@@ -1646,9 +1621,9 @@ impl<'a> Lay<'a> {
             // shipped expand flag): the row's leftover is shared by the
             // fill children by weight; everyone else keeps their measure.
             let count = row.end - row.first;
-            let used: f32 = sizes[row.first..row.end].iter().map(|s| s.0).sum::<f32>() + spacing * count.saturating_sub(1) as f32;
+            let used: Epx = sizes[row.first..row.end].iter().map(|s| s.0).sum::<Epx>() + spacing * count.saturating_sub(1) as f32;
             let weights: f32 = (row.first..row.end).map(|i| if let Len::Fill(n) = self.placement(children[i]).width { n } else { 0.0 }).sum();
-            let extra = (inner.w - used).max(0.0);
+            let extra = (inner.w - used).max(Epx(0.0));
             let mut x = inner.x;
             for i in row.first..row.end {
                 let c = children[i];
@@ -1666,8 +1641,8 @@ impl<'a> Lay<'a> {
                     w
                 };
                 let (cy, ch) = free_axis(y, row.height, p.height, p.valign, None, None, h, p.min_height, p.max_height, false, false);
-                let rect = Rect::new(x, cy, w, ch);
-                let rect: Rect = self.put_fitted(c, rect);
+                let rect = RectEpx { x, y: cy, w, h: ch };
+                let rect: RectEpx = self.put_fitted(c, rect);
                 self.place_children(c, rect);
                 x += w + spacing;
             }
@@ -1682,10 +1657,10 @@ impl<'a> Lay<'a> {
     /// touch); a cell is `span` columns and the gutters between them
     /// (`full_row` = the whole width), packed first-fit in declaration
     /// order, wrapping whole; a row is as tall as its tallest cell.
-    fn tiles_cells(&self, id: NodeId, inner_w: f32) -> (Vec<(NodeId, Rect)>, f32) {
+    fn tiles_cells(&self, id: NodeId, inner_w: Epx) -> (Vec<(NodeId, RectEpx)>, Epx) {
         let spacing = self.spacing(id);
         let cols = self.res.num(self.page, id, PropKey::Cols).unwrap_or(1.0).max(1.0) as usize;
-        let unit = ((inner_w - spacing * (cols as f32 - 1.0)) / cols as f32).max(0.0);
+        let unit = ((inner_w - spacing * (cols as f32 - 1.0)) / cols as f32).max(Epx(0.0));
         // `cells=natural` (D112): a cell is as wide as its own content, so
         // short names pack several to a row and a long one takes what it
         // needs — the names-only catalog. `span=` says nothing then (there
@@ -1694,11 +1669,11 @@ impl<'a> Lay<'a> {
         // screen gets its own row and its content clips or wraps there,
         // like any oversized cell.
         let natural = self.res.ident(self.page, id, PropKey::Cells) == Some("natural");
-        let mut out: Vec<(NodeId, Rect)> = Vec::new();
-        let mut x = 0.0f32;
+        let mut out: Vec<(NodeId, RectEpx)> = Vec::new();
+        let mut x = Epx::ZERO;
         let mut in_row = 0usize;
-        let mut y = 0.0f32;
-        let mut row_h = 0.0f32;
+        let mut y = Epx::ZERO;
+        let mut row_h = Epx::ZERO;
         let mut row_first = 0usize;
         // Godot's `_pack` shape: x advances by each cell's own width and
         // a row wraps when the next cell would poke past the edge — span
@@ -1719,18 +1694,18 @@ impl<'a> Lay<'a> {
             } else {
                 unit * span as f32 + spacing * (span as f32 - 1.0)
             };
-            if in_row > 0 && x + w > inner_w + 0.01 {
+            if in_row > 0 && x + w > inner_w + Epx(0.01) {
                 y += row_h + spacing;
                 for (_, r) in &mut out[row_first..] {
                     r.h = row_h;
                 }
                 row_first = out.len();
-                x = 0.0;
+                x = Epx(0.0);
                 in_row = 0;
-                row_h = 0.0;
+                row_h = Epx(0.0);
             }
             let (_, h) = self.size_final(c, w);
-            out.push((c, Rect::new(x, y, w, h)));
+            out.push((c, RectEpx { x, y, w, h: h }));
             row_h = row_h.max(h);
             x += w + spacing;
             in_row += 1;
@@ -1738,16 +1713,16 @@ impl<'a> Lay<'a> {
         for (_, r) in &mut out[row_first..] {
             r.h = row_h;
         }
-        let total_h = if out.is_empty() { 0.0 } else { y + row_h };
+        let total_h: Epx = if out.is_empty() { Epx::ZERO } else { y + row_h };
         (out, total_h)
     }
 
-    fn tiles_min(&self, id: NodeId, inner_w: Option<f32>) -> (f32, f32) {
+    fn tiles_min(&self, id: NodeId, inner_w: Option<Epx>) -> (Epx, Epx) {
         // Minimum width is the widest cell's own minimum (FlowContainer's
         // rule); the height needs a granted width.
-        let widest = self.visible_children(id).map(|c| self.size_at(c, None).0).fold(0.0, f32::max);
+        let widest = self.visible_children(id).map(|c| self.size_at(c, None).0).fold(Epx::ZERO, Epx::max);
         match inner_w {
-            None => (widest, 0.0),
+            None => (widest, Epx(0.0)),
             Some(w) => {
                 let (_, h) = self.tiles_cells(id, w);
                 (widest, h)
@@ -1759,7 +1734,7 @@ impl<'a> Lay<'a> {
     /// lattice (a cell IS its slot: unit × span wide, its own height), so
     /// the Image centring default (`image_center_default`) has no free
     /// axis to act on here and is not applied.
-    fn place_tiles(&mut self, id: NodeId, inner: Rect) {
+    fn place_tiles(&mut self, id: NodeId, inner: RectEpx) {
         let (cells, _) = self.tiles_cells(id, inner.w);
         for (c, r) in cells {
             let (_, own_h) = self.size_at(c, Some(r.w));
@@ -1767,8 +1742,8 @@ impl<'a> Lay<'a> {
             // heights are content truth, `height=fill` does not stretch a
             // cell to the row.
             let h = own_h;
-            let rect = Rect::new(inner.x + r.x, inner.y + r.y, r.w, h);
-            let rect: Rect = self.put_fitted(c, rect);
+            let rect = RectEpx { x: inner.x + r.x, y: inner.y + r.y, w: r.w, h: h };
+            let rect: RectEpx = self.put_fitted(c, rect);
             self.place_children(c, rect);
         }
     }
@@ -1777,27 +1752,27 @@ impl<'a> Lay<'a> {
     /// ScrollContainer keeps a bar's lane out of the content when the
     /// content overflows that axis and `bars=` is not `never` — 8 device
     /// px on the phone theme, 4 epx here.
-    fn scroll_bars(&self, id: NodeId, inner: Rect) -> (f32, f32) {
+    fn scroll_bars(&self, id: NodeId, inner: RectEpx) -> (Epx, Epx) {
         let (sx, sy) = self.scroll_axes(id);
         if let Some(held) = lane_by_word(self.res.ident(self.page, id, PropKey::Bars)) {
-            let lane: f32 = if held { SCROLL_BAR_EPX } else { 0.0 };
-            return (if sx { lane } else { 0.0 }, if sy { lane } else { 0.0 });
+            let lane: Epx = if held { SCROLL_BAR_EPX } else { Epx(0.0) };
+            return (if sx { lane } else { Epx(0.0) }, if sy { lane } else { Epx(0.0) });
         }
-        let (mut content_w, mut content_h) = (0.0f32, 0.0f32);
+        let (mut content_w, mut content_h) = (Epx::ZERO, Epx::ZERO);
         for c in self.visible_children(id) {
             let (w, h) = self.size_at(c, if sx { None } else { Some(inner.w) });
             content_w = content_w.max(w);
             content_h = content_h.max(h);
         }
-        let bottom = if sx && content_w > inner.w { SCROLL_BAR_EPX } else { 0.0 };
-        let right = if sy && content_h > inner.h { SCROLL_BAR_EPX } else { 0.0 };
+        let bottom = if sx && content_w > inner.w { SCROLL_BAR_EPX } else { Epx(0.0) };
+        let right = if sy && content_h > inner.h { SCROLL_BAR_EPX } else { Epx(0.0) };
         (bottom, right)
     }
 
-    fn place_scroll(&mut self, id: NodeId, inner: Rect) {
+    fn place_scroll(&mut self, id: NodeId, inner: RectEpx) {
         let (sx, sy) = self.scroll_axes(id);
         let (bar_bottom, bar_right) = self.scroll_bars(id, inner);
-        let inner = Rect::new(inner.x, inner.y, (inner.w - bar_right).max(0.0), (inner.h - bar_bottom).max(0.0));
+        let inner = RectEpx { x: inner.x, y: inner.y, w: (inner.w - bar_right).max(Epx(0.0)), h: (inner.h - bar_bottom).max(Epx(0.0)) };
         for c in self.visible_children(id) {
             let (min_w, min_h) = self.size_at(c, if sx { None } else { Some(inner.w) });
             // Content takes the viewport and scrolls past it when larger.
@@ -1805,7 +1780,7 @@ impl<'a> Lay<'a> {
             let h = if sy { inner.h.max(min_h) } else { inner.h };
             // Where the Scroll stands at offset 0: its pan comes off
             // the rects shown (`Lay::panned`).
-            let frame = Rect::new(inner.x, inner.y, w, h);
+            let frame = RectEpx { x: inner.x, y: inner.y, w, h: h };
             // On an axis that does not pan, the viewport is as hard as a
             // number the author wrote, so content that fills that axis
             // stays on screen. Only what cannot bend (a Label's text) pokes
@@ -1821,7 +1796,7 @@ impl<'a> Lay<'a> {
     /// so statics scroll WITH the rows, one doctrine both ways. Placed
     /// where it stands at offset 0, like what a Scroll holds
     /// (`Lay::panned`).
-    fn place_list(&mut self, id: NodeId, inner: Rect) {
+    fn place_list(&mut self, id: NodeId, inner: RectEpx) {
         let horizontal = list_is_row(self.page, id);
         // bars= (D138): the words a Scroll takes; an overflowing axis
         // reserves the bar's lane unless `never` (the AUTO mode).
@@ -1832,18 +1807,18 @@ impl<'a> Lay<'a> {
                 if horizontal { probe.0 > inner.w } else { probe.1 > inner.h }
             }
         };
-        let lane: f32 = if held { SCROLL_BAR_EPX } else { 0.0 };
+        let lane: Epx = if held { SCROLL_BAR_EPX } else { Epx(0.0) };
         let inner = if horizontal {
-            Rect::new(inner.x, inner.y, inner.w, (inner.h - lane).max(0.0))
+            RectEpx { x: inner.x, y: inner.y, w: inner.w, h: (inner.h - lane).max(Epx(0.0)) }
         } else {
-            Rect::new(inner.x, inner.y, (inner.w - lane).max(0.0), inner.h)
+            RectEpx { x: inner.x, y: inner.y, w: (inner.w - lane).max(Epx(0.0)), h: inner.h }
         };
         let frame = if horizontal {
             let w = self.stack_min(id, Axis::Y, None).0;
-            Rect::new(inner.x, inner.y, w.max(inner.w), inner.h)
+            RectEpx { x: inner.x, y: inner.y, w: w.max(inner.w), h: inner.h }
         } else {
             let h = self.stack_min(id, Axis::Y, Some(inner.w)).1;
-            Rect::new(inner.x, inner.y, inner.w, h.max(inner.h))
+            RectEpx { x: inner.x, y: inner.y, w: inner.w, h: h.max(inner.h) }
         };
         self.place_stack(id, frame, Axis::Y);
     }
@@ -1852,9 +1827,9 @@ impl<'a> Lay<'a> {
     /// children stacked with spacing — exact in the empty state, a
     /// floor always. Rows never size the box, and a `layout` strip is
     /// the rows' seat, skipped whole (D128).
-    fn list_fixed_min(&self, id: NodeId, inner_w: Option<f32>) -> (f32, f32) {
+    fn list_fixed_min(&self, id: NodeId, inner_w: Option<Epx>) -> (Epx, Epx) {
         let spacing = self.spacing(id);
-        let (mut w, mut h, mut count) = (0.0f32, 0.0f32, 0u32);
+        let (mut w, mut h, mut count) = (Epx::ZERO, Epx::ZERO, 0u32);
         for c in self.sizing_children(id) {
             let n = self.node(c);
             if n.kind == Kind::ListItem {
@@ -1888,7 +1863,7 @@ impl<'a> Lay<'a> {
             // A `$ref` entry (`cols=[80, $w]`) is a theme number: deref
             // here or the track silently lays out as `fill` (GPAR114).
             .map(|v| match crate::runtime::deref(self.page, self.res.variant, *v) {
-                Value::VNum(n) => Len::Exact(n),
+                Value::VNum(n) => Len::Exact(Epx(n)),
                 Value::VIdent(w) if self.page.str(w) == "hug" => Len::Hug(0.0),
                 Value::VIdent(_) => Len::Fill(1.0),
                 Value::VCall { name, args } => {
@@ -1902,7 +1877,7 @@ impl<'a> Lay<'a> {
 
     /// Every cell of the grid with its lattice place and measured size —
     /// rows walk left to right, `skip` covers one track.
-    fn grid_cells(&self, rows: &[NodeId], inner_w: Option<f32>) -> Vec<GridCell> {
+    fn grid_cells(&self, rows: &[NodeId], inner_w: Option<Epx>) -> Vec<GridCell> {
         let mut out = Vec::new();
         for (ri, r) in rows.iter().enumerate() {
             let mut track = 0usize;
@@ -1931,7 +1906,7 @@ impl<'a> Lay<'a> {
             return own;
         }
         match self.res.prop(self.page, grid, PropKey::RowHeight) {
-            Some(Value::VNum(v)) => Len::Exact(v),
+            Some(Value::VNum(v)) => Len::Exact(Epx(v)),
             Some(Value::VIdent(w)) if self.page.str(w) == "fill" => Len::Fill(1.0),
             Some(Value::VCall { name, args }) if self.page.str(name) == "fill" => {
                 let w = self.page.values.get(args.0 as usize).and_then(|a| if let Value::VNum(n) = a { Some(*n) } else { None }).unwrap_or(1.0);
@@ -1946,13 +1921,13 @@ impl<'a> Lay<'a> {
     /// equally over the hug tracks/rows it covers (fill next; an
     /// all-fixed span clips — fixed is fixed; the shipped GogoGrid
     /// `_base_sizes`).
-    fn grid_measure(&self, id: NodeId, inner_w: Option<f32>) -> (Vec<Len>, Vec<f32>, Vec<NodeId>, Vec<Len>, Vec<f32>, Vec<GridCell>) {
+    fn grid_measure(&self, id: NodeId, inner_w: Option<Epx>) -> (Vec<Len>, Vec<Epx>, Vec<NodeId>, Vec<Len>, Vec<Epx>, Vec<GridCell>) {
         let spacing = self.spacing(id);
         let tracks = self.grid_tracks(id);
         let rows: Vec<NodeId> = self.visible_children(id).collect();
         let row_len: Vec<Len> = rows.iter().map(|r| self.grid_row_len(id, *r)).collect();
         let cells = self.grid_cells(&rows, inner_w);
-        let mut track_min = vec![0.0f32; tracks.len()];
+        let mut track_min = vec![Epx::ZERO; tracks.len()];
         for (i, t) in tracks.iter().enumerate() {
             if let Len::Exact(n) = t {
                 track_min[i] = *n;
@@ -1968,7 +1943,7 @@ impl<'a> Lay<'a> {
                 spread(&mut track_min, cell.col, cell.col_span, cell.w, spacing, |i| !matches!(tracks.get(i), Some(Len::Exact(_)) | Some(Len::Fill(_))), |i| matches!(tracks.get(i), Some(Len::Fill(_))));
             }
         }
-        let mut row_min = vec![0.0f32; rows.len()];
+        let mut row_min = vec![Epx::ZERO; rows.len()];
         for (ri, r) in rows.iter().enumerate() {
             row_min[ri] = match row_len[ri] {
                 Len::Exact(n) => n,
@@ -1988,36 +1963,36 @@ impl<'a> Lay<'a> {
         (tracks, track_min, rows, row_len, row_min, cells)
     }
 
-    fn grid_min(&self, id: NodeId, inner_w: Option<f32>) -> (f32, f32) {
+    fn grid_min(&self, id: NodeId, inner_w: Option<Epx>) -> (Epx, Epx) {
         let spacing = self.spacing(id);
         let (tracks, track_min, _rows, _row_len, row_min, _cells) = self.grid_measure(id, inner_w);
-        let w: f32 = track_min.iter().sum::<f32>() + spacing * tracks.len().saturating_sub(1) as f32;
-        let h: f32 = row_min.iter().sum::<f32>() + spacing * row_min.len().saturating_sub(1) as f32;
+        let w: Epx = track_min.iter().sum::<Epx>() + spacing * tracks.len().saturating_sub(1) as f32;
+        let h: Epx = row_min.iter().sum::<Epx>() + spacing * row_min.len().saturating_sub(1) as f32;
         (w, h)
     }
 
-    fn place_grid(&mut self, id: NodeId, inner: Rect) {
+    fn place_grid(&mut self, id: NodeId, inner: RectEpx) {
         let spacing = self.spacing(id);
         let (tracks, track_min, rows, row_len, row_min, cells) = self.grid_measure(id, Some(inner.w));
         // The grid was told its size and splits it, the way a stack does:
         // a fill track shares what's left (smallest 0), a fill row shares
         // too (smallest its `min_height`); the rest take their measured size.
-        let track_slots: Vec<(f32, f32)> = tracks.iter().zip(&track_min).map(|(t, m)| if let Len::Fill(w) = t { (0.0, *w) } else { (*m, 0.0) }).collect();
-        let (mut track_size, mut row_size, mut is_fixed): (Vec<f32>, Vec<f32>, Vec<bool>) = (Vec::new(), Vec::new(), Vec::new());
+        let track_slots: Vec<(Epx, f32)> = tracks.iter().zip(&track_min).map(|(t, m)| if let Len::Fill(w) = t { (Epx::ZERO, *w) } else { (*m, 0.0) }).collect();
+        let (mut track_size, mut row_size, mut is_fixed): (Vec<Epx>, Vec<Epx>, Vec<bool>) = (Vec::new(), Vec::new(), Vec::new());
         star_split(inner.w - spacing * tracks.len().saturating_sub(1) as f32, &track_slots, &mut track_size, &mut is_fixed);
-        let row_slots: Vec<(f32, f32)> = rows.iter().enumerate().map(|(ri, r)| if let Len::Fill(w) = row_len[ri] { (self.placement(*r).min_height, w) } else { (row_min[ri], 0.0) }).collect();
+        let row_slots: Vec<(Epx, f32)> = rows.iter().enumerate().map(|(ri, r)| if let Len::Fill(w) = row_len[ri] { (self.placement(*r).min_height, w) } else { (row_min[ri], 0.0) }).collect();
         star_split(inner.h - spacing * rows.len().saturating_sub(1) as f32, &row_slots, &mut row_size, &mut is_fixed);
         let mut track_x = Vec::with_capacity(tracks.len());
         let mut x = inner.x;
         for s in &track_size {
             track_x.push(x);
-            x += s + spacing;
+            x += *s + spacing;
         }
         let mut row_y = Vec::with_capacity(rows.len());
         let mut y = inner.y;
         for (ri, r) in rows.iter().enumerate() {
             row_y.push(y);
-            self.put(*r, Rect::new(inner.x, y, inner.w, row_size[ri]));
+            self.put(*r, RectEpx { x: inner.x, y, w: inner.w, h: row_size[ri] });
             y += row_size[ri] + spacing;
         }
         for cell in &cells {
@@ -2026,9 +2001,9 @@ impl<'a> Lay<'a> {
             }
             let last_c = (cell.col + cell.col_span).min(tracks.len());
             let last_r = (cell.row + cell.row_span).min(rows.len());
-            let cw: f32 = track_size[cell.col..last_c].iter().sum::<f32>() + spacing * (last_c - cell.col - 1) as f32;
-            let ch: f32 = row_size[cell.row..last_r].iter().sum::<f32>() + spacing * (last_r - cell.row - 1) as f32;
-            self.place(cell.node, Rect::new(track_x[cell.col], row_y[cell.row], cw, ch), [false, false]);
+            let cw: Epx = track_size[cell.col..last_c].iter().sum::<Epx>() + spacing * (last_c - cell.col - 1) as f32;
+            let ch: Epx = row_size[cell.row..last_r].iter().sum::<Epx>() + spacing * (last_r - cell.row - 1) as f32;
+            self.place(cell.node, RectEpx { x: track_x[cell.col], y: row_y[cell.row], w: cw, h: ch }, [false, false]);
         }
     }
 }
@@ -2040,21 +2015,21 @@ struct GridCell {
     col: usize,
     col_span: usize,
     row_span: usize,
-    w: f32,
-    h: f32,
+    w: Epx,
+    h: Epx,
 }
 
 /// Spread a spanned cell's size deficit into the spannable slots: hug
 /// slots take it equally; with none, fill slots; with none, the content
 /// clips — fixed is fixed (the shipped GogoGrid `_base_sizes`).
-fn spread(base: &mut [f32], at: usize, span: usize, need: f32, spacing: f32, hug: impl Fn(usize) -> bool, fill: impl Fn(usize) -> bool) {
+fn spread(base: &mut [Epx], at: usize, span: usize, need: Epx, spacing: Epx, hug: impl Fn(usize) -> bool, fill: impl Fn(usize) -> bool) {
     let last = (at + span).min(base.len());
     if last <= at {
         return;
     }
-    let have: f32 = base[at..last].iter().sum::<f32>() + spacing * (last - at - 1) as f32;
+    let have: Epx = base[at..last].iter().sum::<Epx>() + spacing * (last - at - 1) as f32;
     let deficit = need - have;
-    if deficit <= 0.0 {
+    if deficit <= Epx(0.0) {
         return;
     }
     let takers: Vec<usize> = (at..last).filter(|i| hug(*i)).collect();
@@ -2074,24 +2049,24 @@ fn spread(base: &mut [f32], at: usize, span: usize, need: f32, spacing: f32, hug
 /// `extent` = the room after spacing. The sizes come back in `out`, one
 /// per slot; `is_fixed` is scratch. Both are the caller's lists, so a stack
 /// placed at every step of a pan allocates nothing here.
-fn star_split(extent: f32, slots: &[(f32, f32)], out: &mut Vec<f32>, is_fixed: &mut Vec<bool>) {
+fn star_split(extent: Epx, slots: &[(Epx, f32)], out: &mut Vec<Epx>, is_fixed: &mut Vec<bool>) {
     out.clear();
     out.extend(slots.iter().map(|(m, _)| *m));
     is_fixed.clear();
     is_fixed.extend(slots.iter().map(|(_, w)| *w <= 0.0));
     loop {
-        let used: f32 = out.iter().zip(is_fixed.iter()).filter(|(_, f)| **f).map(|(s, _)| *s).sum();
+        let used: Epx = out.iter().zip(is_fixed.iter()).filter(|(_, f)| **f).map(|(s, _)| *s).sum();
         let weight: f32 = slots.iter().zip(is_fixed.iter()).filter(|(_, f)| !**f).map(|((_, w), _)| *w).sum();
         if weight <= 0.0 {
             break;
         }
-        let left = (extent - used).max(0.0);
+        let left = (extent - used).max(Epx(0.0));
         let mut clamped = false;
         for (i, (floor, w)) in slots.iter().enumerate() {
             if is_fixed[i] {
                 continue;
             }
-            let share = left * w / weight;
+            let share: Epx = left * *w / weight;
             if share < *floor {
                 out[i] = *floor;
                 is_fixed[i] = true;
@@ -2109,16 +2084,16 @@ fn star_split(extent: f32, slots: &[(f32, f32)], out: &mut Vec<f32>, is_fixed: &
 struct FlowRow {
     first: usize,
     end: usize,
-    height: f32,
+    height: Epx,
 }
 
-fn flow_rows(sizes: &[(f32, f32)], avail: f32, spacing: f32) -> Vec<FlowRow> {
+fn flow_rows(sizes: &[(Epx, Epx)], avail: Epx, spacing: Epx) -> Vec<FlowRow> {
     let mut rows = Vec::new();
     let mut first = 0;
-    let mut x = 0.0f32;
-    let mut height = 0.0f32;
+    let mut x = Epx::ZERO;
+    let mut height = Epx::ZERO;
     for (i, (w, h)) in sizes.iter().enumerate() {
-        let next = if i > first { x + spacing + w } else { *w };
+        let next: Epx = if i > first { x + spacing + *w } else { *w };
         if i > first && next > avail {
             rows.push(FlowRow { first, end: i, height });
             first = i;
@@ -2140,9 +2115,9 @@ fn flow_rows(sizes: &[(f32, f32)], avail: f32, spacing: f32) -> Vec<FlowRow> {
 /// minimum on this axis; `floor`/`cap` = min_*/max_*; `cap_fill` =
 /// `max_*=fill`.
 #[allow(clippy::too_many_arguments)]
-fn free_axis(start: f32, extent: f32, len: Len, align: Align, m_near: Option<f32>, m_far: Option<f32>, content: f32, floor: f32, cap: Option<f32>, cap_fill: bool, frame_written: bool) -> (f32, f32) {
-    let near = m_near.unwrap_or(0.0);
-    let far = m_far.unwrap_or(0.0);
+fn free_axis(start: Epx, extent: Epx, len: Len, align: Align, m_near: Option<Epx>, m_far: Option<Epx>, content: Epx, floor: Epx, cap: Option<Epx>, cap_fill: bool, frame_written: bool) -> (Epx, Epx) {
+    let near = m_near.unwrap_or(Epx(0.0));
+    let far = m_far.unwrap_or(Epx(0.0));
     let filled = extent - near - far;
     // An aligned axis with no size key hugs: alignment carves the default fill.
     let len = if len == Len::Unset && align != Align::AlignUnset { Len::Hug(0.0) } else { len };
@@ -2162,7 +2137,7 @@ fn free_axis(start: f32, extent: f32, len: Len, align: Align, m_near: Option<f32
     // capped box sits at 2× its margin (GPAR38; the centered case was
     // already right, the inset frame's midpoint carries the (near-far)/2
     // shift the addon's cap.fill-margin-shift pins).
-    let (start, extent, near, far) = if align != Align::AlignUnset && m_near.is_some() && m_far.is_some() { (start + near, filled, 0.0, 0.0) } else { (start, extent, near, far) };
+    let (start, extent, near, far) = if align != Align::AlignUnset && m_near.is_some() && m_far.is_some() { (start + near, filled, Epx::ZERO, Epx::ZERO) } else { (start, extent, near, far) };
     // An unwritten size (stretch, fill) takes the room it is given. When
     // that room comes from nowhere the author wrote (the viewport, a chain
     // of unwritten boxes) it is never smaller than its content — the same
@@ -2213,11 +2188,11 @@ fn free_axis(start: f32, extent: f32, len: Len, align: Align, m_near: Option<f32
 
 /// Where the shown part of a revealed box starts, from the start of the
 /// box as placed: `hidden` is how much of the box does not show.
-fn shown_from(align: Align, hidden: f32) -> f32 {
+fn shown_from(align: Align, hidden: Epx) -> Epx {
     match align {
         Align::End => hidden,
         Align::Center => hidden / 2.0,
-        Align::Start | Align::AlignUnset => 0.0,
+        Align::Start | Align::AlignUnset => Epx(0.0),
     }
 }
 
@@ -2279,13 +2254,13 @@ fn places_each_child_alone(kind: Kind) -> bool {
 /// How far a Scroll or a List moves what it holds, left and up: its
 /// offset (`Resolved::scroll`) on each axis it pans, zero on the other.
 /// Zero for a box of any other kind.
-fn pan_of(page: &Page, res: &Resolved, id: NodeId) -> [f32; 2] {
+fn pan_of(page: &Page, res: &Resolved, id: NodeId) -> PointEpx {
     if !matches!(page.nodes[id].kind, Kind::Scroll | Kind::List) {
-        return [0.0, 0.0];
+        return PointEpx::ZERO;
     }
-    let offset: [f32; 2] = res.scroll.get(id.index()).copied().unwrap_or([0.0, 0.0]);
+    let offset: PointEpx = res.scroll.get(id.index()).copied().unwrap_or(PointEpx::ZERO);
     let (pans_x, pans_y): (bool, bool) = scroll_axes_of(page, res, id);
-    [if pans_x { offset[0] } else { 0.0 }, if pans_y { offset[1] } else { 0.0 }]
+    PointEpx { x: if pans_x { offset.x } else { Epx::ZERO }, y: if pans_y { offset.y } else { Epx::ZERO } }
 }
 
 fn content_free(page: &Page, res: &Resolved, id: NodeId) -> bool {
@@ -2397,17 +2372,17 @@ pub(crate) trait SameBits: Copy {
     fn bits_apart(&self, other: &Self) -> u32;
 }
 
-impl SameBits for [f32; 2] {
+impl SameBits for PointEpx {
     #[inline]
-    fn bits_apart(&self, other: &[f32; 2]) -> u32 {
-        (self[0].to_bits() ^ other[0].to_bits()) | (self[1].to_bits() ^ other[1].to_bits())
+    fn bits_apart(&self, other: &PointEpx) -> u32 {
+        (self.x.0.to_bits() ^ other.x.0.to_bits()) | (self.y.0.to_bits() ^ other.y.0.to_bits())
     }
 }
 
-impl SameBits for Rect {
+impl SameBits for RectEpx {
     #[inline]
-    fn bits_apart(&self, other: &Rect) -> u32 {
-        (self.x.to_bits() ^ other.x.to_bits()) | (self.y.to_bits() ^ other.y.to_bits()) | (self.w.to_bits() ^ other.w.to_bits()) | (self.h.to_bits() ^ other.h.to_bits())
+    fn bits_apart(&self, other: &RectEpx) -> u32 {
+        (self.x.0.to_bits() ^ other.x.0.to_bits()) | (self.y.0.to_bits() ^ other.y.0.to_bits()) | (self.w.0.to_bits() ^ other.w.0.to_bits()) | (self.h.0.to_bits() ^ other.h.0.to_bits())
     }
 }
 
@@ -2738,13 +2713,13 @@ pub struct LayoutCache {
     on: bool,
     valid: bool,
     seen_serial: u64,
-    viewport: Rect,
+    viewport: RectEpx,
     identity: u64,
     variant: StrId,
     locale: Option<Arc<Locale>>,
-    safe: [f32; 4],
+    safe: EdgesEpx,
     shows_ads: bool,
-    scroll: Vec<[f32; 2]>,
+    scroll: Vec<PointEpx>,
     hiding: Vec<NodeId>,
     presence: Vec<(NodeId, bool)>,
     auto: Vec<(NodeId, f32)>,
@@ -2755,12 +2730,12 @@ pub struct LayoutCache {
     /// `patch` leans on that.
     tables: Tables,
     /// Per node: what the Scrolls and Lists above it pan by.
-    pans: Vec<[f32; 2]>,
+    pans: Vec<PointEpx>,
     /// Per node: the part of its placed rect it reveals (`Lay::reveal`),
     /// kept so a pan reads no word of the look.
-    parts: Vec<Rect>,
+    parts: Vec<RectEpx>,
     /// Per node: the rect shown (`Lay::panned` of `parts`) — the answer.
-    rects: Vec<Rect>,
+    rects: Vec<RectEpx>,
     // Scratch, kept so a steady frame allocates nothing.
     changed: Vec<NodeId>,
     /// Nodes whose text alone changed.
@@ -2789,11 +2764,11 @@ impl Default for LayoutCache {
             on: true,
             valid: false,
             seen_serial: 0,
-            viewport: Rect::ZERO,
+            viewport: RectEpx::ZERO,
             identity: 0,
             variant: NO_STR,
             locale: None,
-            safe: [0.0; 4],
+            safe: EdgesEpx::ZERO,
             shows_ads: false,
             scroll: Vec::new(),
             hiding: Vec::new(),
@@ -2830,7 +2805,7 @@ impl LayoutCache {
     /// The shown rects for `res` in `viewport` — the same answer `layout`
     /// gives, re-laid only where `res` differs from what the last run
     /// saw. `changes` is the runtime's report for `res`.
-    pub fn run(&mut self, page: &Page, res: &Resolved, changes: &ResolveChanges, viewport: Rect, text: &dyn TextMeasure) -> &[Rect] {
+    pub fn run(&mut self, page: &Page, res: &Resolved, changes: &ResolveChanges, viewport: RectEpx, text: &dyn TextMeasure) -> &[RectEpx] {
         let n = page.nodes.len();
         let same_locale: bool = match (&self.locale, &res.locale) {
             (None, None) => true,
@@ -2869,11 +2844,11 @@ impl LayoutCache {
         &self.rects
     }
 
-    fn full(&mut self, page: &Page, res: &Resolved, changes: &ResolveChanges, viewport: Rect, text: &dyn TextMeasure) {
+    fn full(&mut self, page: &Page, res: &Resolved, changes: &ResolveChanges, viewport: RectEpx, text: &dyn TextMeasure) {
         let n = page.nodes.len();
         let mut tables: Tables = std::mem::take(&mut self.tables);
         tables.rects.clear();
-        tables.rects.resize(n, Rect::ZERO);
+        tables.rects.resize(n, RectEpx::ZERO);
         tables.written.clear();
         tables.written.resize(n, [false; 2]);
         tables.is_placed.clear();
@@ -2893,7 +2868,7 @@ impl LayoutCache {
     }
 
     /// What the next run compares against.
-    fn remember(&mut self, res: &Resolved, changes: &ResolveChanges, viewport: Rect, text: &dyn TextMeasure) {
+    fn remember(&mut self, res: &Resolved, changes: &ResolveChanges, viewport: RectEpx, text: &dyn TextMeasure) {
         self.seen_serial = changes.serial;
         self.viewport = viewport;
         self.identity = text.identity();
@@ -2929,7 +2904,7 @@ impl LayoutCache {
         self.look.follow(res, changes);
     }
 
-    fn patch(&mut self, page: &Page, res: &Resolved, changes: &ResolveChanges, viewport: Rect, text: &dyn TextMeasure) {
+    fn patch(&mut self, page: &Page, res: &Resolved, changes: &ResolveChanges, viewport: RectEpx, text: &dyn TextMeasure) {
         let n = page.nodes.len();
         // 1. The nodes whose layout inputs changed. A node whose text
         // alone changed goes on its own list: step 2 asks it whether its
@@ -2986,7 +2961,7 @@ impl LayoutCache {
             }
         }
         for (c, was) in &answers {
-            let avail_w: Option<f32> = if was.avail == u32::MAX { None } else { Some(f32::from_bits(was.avail)) };
+            let avail_w: Option<Epx> = if was.avail == u32::MAX { None } else { Some(Epx(f32::from_bits(was.avail))) };
             if lay.size_at_flag(*c, avail_w, was.final_w) != (was.w, was.h) {
                 changed.push(*c);
             }
@@ -3056,8 +3031,8 @@ impl LayoutCache {
         // but grows to its content, so a change under it can move it. If
         // it moved, every child of it is placed again.
         if restarts.iter().any(|r| r.node == root) {
-            let was: (Rect, [bool; 2]) = (lay.rects[root], lay.written[root]);
-            let rect: Rect = lay.seat(root, viewport, [false, false]);
+            let was: (RectEpx, [bool; 2]) = (lay.rects[root], lay.written[root]);
+            let rect: RectEpx = lay.seat(root, viewport, [false, false]);
             if (rect, lay.written[root]) != was {
                 for r in restarts.iter_mut().filter(|r| r.node == root) {
                     r.child = NO_NODE;
@@ -3098,16 +3073,16 @@ impl LayoutCache {
             let Restart { node, child } = restarts[k];
             for d in res.tree.all_subtree(if child == NO_NODE { node } else { child }) {
                 if d != node {
-                    lay.rects[d] = Rect::ZERO;
+                    lay.rects[d] = RectEpx::ZERO;
                     lay.is_placed[d.index()] = false;
                 }
             }
             if shown(page, res, node) {
-                let frame: Rect = lay.rects[node];
+                let frame: RectEpx = lay.rects[node];
                 if child == NO_NODE {
                     lay.place_children(node, frame);
                 } else if !lay.gone(child) {
-                    let inner: Rect = lay.inner_of(node, frame);
+                    let inner: RectEpx = lay.inner_of(node, frame);
                     lay.place_alone(node, inner, child);
                 }
             }
@@ -3138,16 +3113,16 @@ mod tests {
     use crate::compile::compile;
     use crate::runtime::{Runtime, resolve};
 
-    fn lay(src: &str, w: f32, h: f32) -> (Page, Vec<Rect>) {
+    fn lay(src: &str, w: f32, h: f32) -> (Page, Vec<RectEpx>) {
         let c = compile(src, &|_| None);
         assert!(!crate::diag::has_errors(&c.diags), "{:#?}", c.diags);
         let rt = Runtime::new(&c.page);
         let res = resolve(&c.page, &rt);
-        let rects = layout(&c.page, &res, Rect::new(0.0, 0.0, w, h), &FixedAdvance);
+        let rects = layout(&c.page, &res, RectEpx::new(0.0, 0.0, w, h), &FixedAdvance);
         (c.page, rects)
     }
 
-    fn rect(p: &Page, r: &[Rect], name: &str) -> Rect {
+    fn rect(p: &Page, r: &[RectEpx], name: &str) -> RectEpx {
         r[p.find(name).unwrap().index()]
     }
 
@@ -3185,7 +3160,7 @@ mod tests {
         let rt = Runtime::new(&c.page);
         let res = resolve(&c.page, &rt);
         let read: Vec<PropKey> = crate::runtime::keys_read_by(|| {
-            layout(&c.page, &res, Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+            layout(&c.page, &res, RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
         });
         let unwatched: Vec<PropKey> = read.iter().copied().filter(|k| !layout_reads(*k)).collect();
         assert!(unwatched.is_empty(), "the layout pass reads {unwatched:?}, which `layout_reads` does not name");
@@ -3211,57 +3186,57 @@ mod tests {
     #[test]
     fn view_children_place_freely() {
         let (p, r) = lay("View v {\n Rectangle bg width=fill, height=fill\n Panel toast halign=center, valign=top, margin_top=20, width=200, height=40\n Button fab 44x44, halign=right, valign=bottom, margin=16\n Rectangle strip height=10, margin_bottom=-10\n Panel span margin_left=40, margin_right=40, valign=center, height=100\n}\n", 400.0, 800.0);
-        assert_eq!(rect(&p, &r, "bg"), Rect::new(0.0, 0.0, 400.0, 800.0));
-        assert_eq!(rect(&p, &r, "toast"), Rect::new(100.0, 20.0, 200.0, 40.0));
-        assert_eq!(rect(&p, &r, "fab"), Rect::new(340.0, 740.0, 44.0, 44.0));
+        assert_eq!(rect(&p, &r, "bg"), RectEpx::new(0.0, 0.0, 400.0, 800.0));
+        assert_eq!(rect(&p, &r, "toast"), RectEpx::new(100.0, 20.0, 200.0, 40.0));
+        assert_eq!(rect(&p, &r, "fab"), RectEpx::new(340.0, 740.0, 44.0, 44.0));
         // A negative pin on a hug/exact axis hangs past the parent.
-        assert_eq!(rect(&p, &r, "strip"), Rect::new(0.0, 800.0, 400.0, 10.0));
-        assert_eq!(rect(&p, &r, "span"), Rect::new(40.0, 350.0, 320.0, 100.0));
+        assert_eq!(rect(&p, &r, "strip"), RectEpx::new(0.0, 800.0, 400.0, 10.0));
+        assert_eq!(rect(&p, &r, "span"), RectEpx::new(40.0, 350.0, 320.0, 100.0));
     }
 
     #[test]
     fn column_slots_spacing_gap_and_weighted_fill() {
         let (p, r) = lay("View v {\n Column col spacing=8 {\n  Label title text=\"Brushes\", font_size=20\n  gap 12\n  Rectangle a height=fill\n  Rectangle b height=fill(2)\n  Button ok halign=center, text=\"OK\", min_width=120\n }\n}\n", 300.0, 500.0);
         let title = rect(&p, &r, "title");
-        assert_eq!((title.x, title.y, title.w), (0.0, 0.0, 300.0));
-        assert_eq!(title.h, 25.0);
+        assert_eq!((title.x, title.y, title.w), (Epx(0.0), Epx(0.0), Epx(300.0)));
+        assert_eq!(title.h, Epx(25.0));
         // Used: 25 + 12 + 0 + 0 + ok(6+18.75+6=30.75) + 4 spacings = 32 → 99.75; leftover 400.25 → a 133.42, b 266.83.
         let a = rect(&p, &r, "a");
         let b = rect(&p, &r, "b");
-        assert!((a.h * 2.0 - b.h).abs() < 0.01, "{a:?} {b:?}");
-        assert!((a.y - (25.0 + 8.0 + 12.0 + 8.0)).abs() < 0.01);
+        assert!((a.h * 2.0 - b.h).abs() < Epx(0.01), "{a:?} {b:?}");
+        assert!((a.y - Epx(25.0 + 8.0 + 12.0 + 8.0)).abs() < Epx(0.01));
         let ok = rect(&p, &r, "ok");
-        assert_eq!(ok.w, 120.0);
-        assert_eq!(ok.x, 90.0);
-        assert!((ok.bottom() - 500.0).abs() < 0.01);
+        assert_eq!(ok.w, Epx(120.0));
+        assert_eq!(ok.x, Epx(90.0));
+        assert!((ok.bottom() - Epx(500.0)).abs() < Epx(0.01));
     }
 
     #[test]
     fn row_gap_fill_pushes_to_the_far_edge() {
         let (p, r) = lay("View v {\n Row row height=40 {\n  Label caption text=\"Size\"\n  gap fill\n  Button close text=\"X\"\n }\n}\n", 400.0, 100.0);
         let close = rect(&p, &r, "close");
-        assert!((close.right() - 400.0).abs() < 0.01, "{close:?}");
+        assert!((close.right() - Epx(400.0)).abs() < Epx(0.01), "{close:?}");
         let caption = rect(&p, &r, "caption");
-        assert_eq!(caption.x, 0.0);
-        assert_eq!(caption.h, 40.0);
+        assert_eq!(caption.x, Epx(0.0));
+        assert_eq!(caption.h, Epx(40.0));
     }
 
     #[test]
     fn panel_padding_border_and_layers_minimum() {
         let (p, r) = lay("View v {\n Panel card padding=12, border_thickness=2, halign=left, valign=top, width=hug, height=hug {\n  Layers stack {\n   Rectangle big 100x50\n   Rectangle small 20x20, halign=right, valign=bottom\n  }\n }\n}\n", 400.0, 400.0);
-        assert_eq!(rect(&p, &r, "card"), Rect::new(0.0, 0.0, 128.0, 78.0));
-        assert_eq!(rect(&p, &r, "stack"), Rect::new(14.0, 14.0, 100.0, 50.0));
-        assert_eq!(rect(&p, &r, "small"), Rect::new(94.0, 44.0, 20.0, 20.0));
+        assert_eq!(rect(&p, &r, "card"), RectEpx::new(0.0, 0.0, 128.0, 78.0));
+        assert_eq!(rect(&p, &r, "stack"), RectEpx::new(14.0, 14.0, 100.0, 50.0));
+        assert_eq!(rect(&p, &r, "small"), RectEpx::new(94.0, 44.0, 20.0, 20.0));
     }
 
     #[test]
     fn capped_fill_centers_and_hug_caps_wrap_text() {
         let (p, r) = lay("View v {\n Column catalog width=fill, max_width=380, halign=center { Rectangle x height=10 }\n Label toast text=\"one two three four five six\", font_size=10, wrap=true, width=hug, max_width=fill, halign=center, valign=bottom, margin_left=150, margin_right=150\n}\n", 600.0, 400.0);
-        assert_eq!(rect(&p, &r, "catalog"), Rect::new(110.0, 0.0, 380.0, 400.0));
+        assert_eq!(rect(&p, &r, "catalog"), RectEpx::new(110.0, 0.0, 380.0, 400.0));
         let toast = rect(&p, &r, "toast");
         // 26 chars × 5.5 = 143 unwrapped; frame 600 − 300 = 300 binds nothing → one line.
-        assert_eq!(toast.h, 12.5);
-        assert!((toast.x - (600.0 - toast.w) / 2.0).abs() < 0.01);
+        assert_eq!(toast.h, Epx(12.5));
+        assert!((toast.x - (Epx(600.0) - toast.w) / 2.0).abs() < Epx(0.01));
     }
 
     /// PR2: fills share what the fixed slots leave — `fill(2)`/`fill(3)`
@@ -3270,11 +3245,11 @@ mod tests {
     #[test]
     fn fills_share_the_room_by_weight_not_by_content() {
         let (p, r) = lay("View v {\n Column col spacing=0 {\n  Panel a height=fill(2) { Rectangle x height=300 }\n  Panel b height=fill(3) { Rectangle y height=10 }\n }\n Row bar valign=bottom, height=50 {\n  Panel back width=fill { Rectangle z 10x10, halign=left }\n  Rectangle mid width=160\n  Panel dots width=fill { Rectangle q 50x10, halign=right }\n }\n}\n", 360.0, 1000.0);
-        assert_eq!(rect(&p, &r, "a").h, 400.0);
-        assert_eq!(rect(&p, &r, "b").h, 600.0);
-        assert_eq!(rect(&p, &r, "back").w, 100.0);
-        assert_eq!(rect(&p, &r, "mid").x, 100.0);
-        assert_eq!(rect(&p, &r, "dots").w, 100.0);
+        assert_eq!(rect(&p, &r, "a").h, Epx(400.0));
+        assert_eq!(rect(&p, &r, "b").h, Epx(600.0));
+        assert_eq!(rect(&p, &r, "back").w, Epx(100.0));
+        assert_eq!(rect(&p, &r, "mid").x, Epx(100.0));
+        assert_eq!(rect(&p, &r, "dots").w, Epx(100.0));
     }
 
     /// A parent that asks its children how wide to be: the fill label
@@ -3294,9 +3269,9 @@ mod tests {
 }
 ", 720.0, 800.0);
         // "Music volume" = 12 chars × 11 = 132; row = 132 + 12 + 200 = 344.
-        assert_eq!(rect(&p, &r, "menu").w, 344.0);
-        assert_eq!(rect(&p, &r, "vol").w, 132.0);
-        assert_eq!(rect(&p, &r, "s").x, (720.0 - 344.0) / 2.0 + 144.0);
+        assert_eq!(rect(&p, &r, "menu").w, Epx(344.0));
+        assert_eq!(rect(&p, &r, "vol").w, Epx(132.0));
+        assert_eq!(rect(&p, &r, "s").x, Epx((720.0 - 344.0) / 2.0 + 144.0));
     }
 
     /// A `repeat` with no items takes no slot and no spacing in a stack.
@@ -3310,16 +3285,16 @@ mod tests {
  }
 }
 ", 300.0, 300.0);
-        assert_eq!(rect(&p, &r, "b").y, 12.5 + 4.0);
+        assert_eq!(rect(&p, &r, "b").y, Epx(12.5 + 4.0));
     }
 
     /// A fill under its `min_` floor takes the floor; the others re-share.
     #[test]
     fn a_fill_under_its_floor_takes_the_floor() {
         let (p, r) = lay("View v {\n Row row height=20 {\n  Rectangle a width=fill, min_width=150\n  Rectangle b width=fill\n  Rectangle c width=fill\n }\n}\n", 300.0, 100.0);
-        assert_eq!(rect(&p, &r, "a").w, 150.0);
-        assert_eq!(rect(&p, &r, "b").w, 75.0);
-        assert_eq!(rect(&p, &r, "c").x, 225.0);
+        assert_eq!(rect(&p, &r, "a").w, Epx(150.0));
+        assert_eq!(rect(&p, &r, "b").w, Epx(75.0));
+        assert_eq!(rect(&p, &r, "c").x, Epx(225.0));
     }
 
     /// PR1: a wrapping fill-width label bends to what the button leaves
@@ -3327,9 +3302,9 @@ mod tests {
     #[test]
     fn a_wrapping_fill_label_leaves_room_for_the_button() {
         let (p, r) = lay("View v {\n Row plate height=50 {\n  Label info text=\"one two three four five six seven eight nine ten eleven twelve\", font_size=10, width=fill, wrap=true\n  Button buy text=\"buy\", width=60\n }\n}\n", 200.0, 100.0);
-        assert_eq!(rect(&p, &r, "info").w, 140.0);
-        assert_eq!(rect(&p, &r, "buy"), Rect::new(140.0, 0.0, 60.0, 50.0));
-        assert!(rect(&p, &r, "info").h > 12.5, "wrapped to more than one line");
+        assert_eq!(rect(&p, &r, "info").w, Epx(140.0));
+        assert_eq!(rect(&p, &r, "buy"), RectEpx::new(140.0, 0.0, 60.0, 50.0));
+        assert!(rect(&p, &r, "info").h > Epx(12.5), "wrapped to more than one line");
     }
 
     /// PR6: a horizontal Scroll whose content is wider keeps the bottom
@@ -3337,39 +3312,39 @@ mod tests {
     #[test]
     fn a_horizontal_scroll_keeps_the_bottom_bar_lane() {
         let (p, r) = lay("View v {\n Scroll strip allow=horizontal, height=60, valign=top {\n  Row content { Rectangle a 150x40; Rectangle b 150x40 }\n }\n}\n", 200.0, 300.0);
-        assert_eq!(rect(&p, &r, "content").h, 56.0);
-        assert_eq!(rect(&p, &r, "content").w, 300.0);
+        assert_eq!(rect(&p, &r, "content").h, Epx(56.0));
+        assert_eq!(rect(&p, &r, "content").w, Epx(300.0));
     }
 
     #[test]
     fn scroll_content_takes_the_viewport_and_scrolls_past() {
         let (p, r) = lay("View v {\n Scroll list height=100 {\n  Column content { Rectangle a height=80; Rectangle b height=80 }\n }\n}\n", 200.0, 300.0);
-        assert_eq!(rect(&p, &r, "list"), Rect::new(0.0, 0.0, 200.0, 100.0));
+        assert_eq!(rect(&p, &r, "list"), RectEpx::new(0.0, 0.0, 200.0, 100.0));
         // The auto scroll bar keeps its 4-epx column out of the content.
-        assert_eq!(rect(&p, &r, "content"), Rect::new(0.0, 0.0, 196.0, 160.0));
-        assert_eq!(rect(&p, &r, "b").y, 80.0);
+        assert_eq!(rect(&p, &r, "content"), RectEpx::new(0.0, 0.0, 196.0, 160.0));
+        assert_eq!(rect(&p, &r, "b").y, Epx(80.0));
     }
 
     #[test]
     fn grid_tracks_and_spans() {
         let (p, r) = lay("View v {\n Grid g cols=[hug, fill, 60], spacing=4, halign=left, valign=top, width=300, height=hug {\n  row { Label lbl text=\"Size\", font_size=10; Rectangle s height=20; Label val text=\"9\", font_size=10 }\n  row height=30 { Rectangle preview col_span=3 }\n }\n}\n", 400.0, 400.0);
         // hug track = "Size" 22 wide; fill = 300 − 22 − 60 − 8 = 210.
-        assert_eq!(rect(&p, &r, "lbl").w, 22.0);
-        assert_eq!(rect(&p, &r, "s"), Rect::new(26.0, 0.0, 210.0, 20.0));
-        assert_eq!(rect(&p, &r, "val").x, 240.0);
+        assert_eq!(rect(&p, &r, "lbl").w, Epx(22.0));
+        assert_eq!(rect(&p, &r, "s"), RectEpx::new(26.0, 0.0, 210.0, 20.0));
+        assert_eq!(rect(&p, &r, "val").x, Epx(240.0));
         let preview = rect(&p, &r, "preview");
-        assert_eq!(preview, Rect::new(0.0, 24.0, 300.0, 30.0));
-        assert_eq!(rect(&p, &r, "g").h, 54.0);
+        assert_eq!(preview, RectEpx::new(0.0, 24.0, 300.0, 30.0));
+        assert_eq!(rect(&p, &r, "g").h, Epx(54.0));
     }
 
     #[test]
     fn flow_wraps_and_gone_leaves_layout() {
         let (p, r) = lay("View v {\n Flow f spacing=10, halign=left, valign=top, width=100, height=hug {\n  Rectangle a 40x20; Rectangle b 40x20; Rectangle c 40x20, visibility=gone; Rectangle d 40x20\n }\n}\n", 400.0, 400.0);
-        assert_eq!(rect(&p, &r, "a"), Rect::new(0.0, 0.0, 40.0, 20.0));
-        assert_eq!(rect(&p, &r, "b"), Rect::new(50.0, 0.0, 40.0, 20.0));
-        assert_eq!(rect(&p, &r, "c"), Rect::ZERO);
-        assert_eq!(rect(&p, &r, "d"), Rect::new(0.0, 30.0, 40.0, 20.0));
-        assert_eq!(rect(&p, &r, "f").h, 50.0);
+        assert_eq!(rect(&p, &r, "a"), RectEpx::new(0.0, 0.0, 40.0, 20.0));
+        assert_eq!(rect(&p, &r, "b"), RectEpx::new(50.0, 0.0, 40.0, 20.0));
+        assert_eq!(rect(&p, &r, "c"), RectEpx::ZERO);
+        assert_eq!(rect(&p, &r, "d"), RectEpx::new(0.0, 30.0, 40.0, 20.0));
+        assert_eq!(rect(&p, &r, "f").h, Epx(50.0));
     }
 
     #[test]
@@ -3379,16 +3354,16 @@ mod tests {
         assert!(!crate::diag::has_errors(&c.diags), "{:#?}", c.diags);
         let mut rt = Runtime::new(&c.page);
         let res = resolve(&c.page, &rt);
-        let r = layout(&c.page, &res, Rect::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
-        assert_eq!(rect(&c.page, &r, "bar").w, 100.0);
+        let r = layout(&c.page, &res, RectEpx::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
+        assert_eq!(rect(&c.page, &r, "bar").w, Epx(100.0));
         rt.go_id(ArrangementId::new(0));
         let res = resolve(&c.page, &rt);
-        let r = layout(&c.page, &res, Rect::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
-        assert_eq!(rect(&c.page, &r, "bar").w, 300.0);
+        let r = layout(&c.page, &res, RectEpx::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
+        assert_eq!(rect(&c.page, &r, "bar").w, Epx(300.0));
         rt.go_id(crate::runtime::BASE);
         let res = resolve(&c.page, &rt);
-        let r = layout(&c.page, &res, Rect::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
-        assert_eq!(rect(&c.page, &r, "bar").w, 100.0);
+        let r = layout(&c.page, &res, RectEpx::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
+        assert_eq!(rect(&c.page, &r, "bar").w, Epx(100.0));
     }
 }
 
@@ -3433,7 +3408,7 @@ fn list_is_row(page: &Page, id: NodeId) -> bool {
 /// author's: `height=` (a sized box) or `height=hug` (the content
 /// shape) — hug lists are content-sized on purpose and never starve.
 pub fn starved(page: &Page, f: Frame<'_>, rt: &crate::runtime::Runtime) -> Vec<NodeId> {
-    let (res, rects): (&Resolved, &[Rect]) = (f.look(), f.rects());
+    let (res, rects): (&Resolved, &[RectEpx]) = (f.look(), f.rects());
     let mut out = Vec::new();
     for i in 0..page.nodes.len() {
         let id = NodeId::from_index(i);
@@ -3448,7 +3423,7 @@ pub fn starved(page: &Page, f: Frame<'_>, rt: &crate::runtime::Runtime) -> Vec<N
         // natural stacked height (the content frame never squeezes it),
         // so the first row IS one row's ask.
         let rows = rt.list_rows(page, id);
-        let mut fixed = 0.0f32;
+        let mut fixed: Epx = Epx::ZERO;
         for c in res.children(page, id) {
             let n = &page.nodes[c];
             if matches!(n.kind, Kind::Repeat | Kind::ListItem) || res.gone(page, c) {
@@ -3457,8 +3432,8 @@ pub fn starved(page: &Page, f: Frame<'_>, rt: &crate::runtime::Runtime) -> Vec<N
             fixed += rects[c].h;
         }
         let room = rects[i].h - fixed;
-        let ask = rows.first().map(|r| rects[*r].h).unwrap_or(1.0).max(1.0);
-        if room + 0.01 < ask {
+        let ask = rows.first().map(|r| rects[*r].h).unwrap_or(Epx(1.0)).max(Epx(1.0));
+        if room + Epx(0.01) < ask {
             out.push(id);
         }
     }
@@ -3466,7 +3441,7 @@ pub fn starved(page: &Page, f: Frame<'_>, rt: &crate::runtime::Runtime) -> Vec<N
 }
 
 /// The nodes laid out fully outside `viewport` on frame `f` (a debug walk).
-pub fn offscreen(page: &Page, f: Frame<'_>, viewport: Rect) -> Vec<NodeId> {
+pub fn offscreen(page: &Page, f: Frame<'_>, viewport: RectEpx) -> Vec<NodeId> {
     let mut out: Vec<NodeId> = Vec::new();
     if !page.nodes.is_empty() {
         offscreen_walk(page, f.look(), f.rects(), viewport, NodeId::new(0), &mut out);
@@ -3474,14 +3449,14 @@ pub fn offscreen(page: &Page, f: Frame<'_>, viewport: Rect) -> Vec<NodeId> {
     out
 }
 
-fn offscreen_walk(page: &Page, res: &Resolved, rects: &[Rect], vp: Rect, id: NodeId, out: &mut Vec<NodeId>) {
+fn offscreen_walk(page: &Page, res: &Resolved, rects: &[RectEpx], vp: RectEpx, id: NodeId, out: &mut Vec<NodeId>) {
     if res.gone(page, id) || res.hidden(page, id) {
         return;
     }
     let r = rects[id];
-    if r.w > 0.0 && r.h > 0.0 {
+    if r.w > Epx(0.0) && r.h > Epx(0.0) {
         let m = res.placement[id].margin;
-        let neg = |m: Option<f32>| m.map_or(false, |v| v < 0.0);
+        let neg = |m: Option<Epx>| m.map_or(false, |v| v < Epx::ZERO);
         let left = r.x + r.w <= vp.x;
         let right = r.x >= vp.x + vp.w;
         let top = r.y + r.h <= vp.y;

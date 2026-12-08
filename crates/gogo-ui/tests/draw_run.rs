@@ -5,10 +5,10 @@
 //! in the paint order: a child page of TurboDot is drawn right after the
 //! commands of the box it sits in, so what the file writes after that box
 //! is drawn over it.
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, Draw, KeptFrame, NodeId, Page, PropKey, Runtime, Value, compile, has_errors};
 
-const VIEW: Rect = Rect { x: 0.0, y: 0.0, w: 400.0, h: 800.0 };
+const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
 
 /// Three plates in a row of the file, the middle one with a plate inside
 /// it, and an empty box between the last two.

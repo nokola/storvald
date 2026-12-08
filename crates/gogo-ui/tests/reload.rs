@@ -11,6 +11,7 @@ use gogo_ui::reload::{BuiltShape, ShapeChange, Why, same_shape, swap};
 use gogo_ui::runtime::{Item, ItemKey, ItemValue, Runtime, SELECTED, resolve};
 use gogo_ui::{AnimName, ArrangementId, ImageKey, Kind, NodeId, Page, PropKey, StrId, ThemeName, Value};
 use reload_kit::{Kit, build, png};
+use gogo_ui::{EdgesEpx, PointEpx};
 
 const THEME: &str = "$accent = #FF0000FF\n";
 
@@ -109,23 +110,23 @@ fn the_runtimes_state_carries_over_a_reload() {
     let (col, list, go, title) = (old_page.find("col").unwrap(), old_page.find("list").unwrap(), old_page.find("go").unwrap(), old_page.find("title").unwrap());
     let mut old = Runtime::new(&old_page);
     old.set_prop_instant(col, PropKey::Spacing, Value::VNum(4.0));
-    old.set_scroll(list, [0.0, 321.0]);
+    old.set_scroll(list, PointEpx::new(0.0, 321.0));
     old.set_state(go, SELECTED, true);
     old.set_text(&mut old_page, title, "hello from before");
     old.go_instant_id(ArrangementId::new(0)); // `names`
-    old.safe = [1.0, 2.0, 3.0, 4.0];
+    old.safe = EdgesEpx::new(1.0, 2.0, 3.0, 4.0);
 
     kit.edit("page.gogo", "font_color=$accent", "font_color=#00FF00FF");
     let mut fresh = kit.recompile("page.gogo").unwrap();
     let rt = old.carried_to(&old_page, &mut fresh).unwrap();
     let look = resolve(&fresh, &rt);
     assert_eq!(look.prop(&fresh, col, PropKey::Spacing), Some(Value::VNum(4.0)), "a code write carries");
-    assert_eq!(rt.scroll_of(list), [0.0, 321.0], "the scroll carries");
+    assert_eq!(rt.scroll_of(list), PointEpx::new(0.0, 321.0), "the scroll carries");
     assert!(rt.has(go, SELECTED), "a state bit carries");
     let Some(Value::VText { text, .. }) = look.prop(&fresh, title, PropKey::Text) else { panic!("the set text carries") };
     assert_eq!(fresh.str(text), "hello from before", "re-interned into the new page's strings");
     assert_eq!(rt.arrangement, ArrangementId::new(0), "the arrangement carries");
-    assert_eq!(rt.safe, [1.0, 2.0, 3.0, 4.0]);
+    assert_eq!(rt.safe, EdgesEpx::new(1.0, 2.0, 3.0, 4.0));
     assert!(rt.dirty, "the next frame lays out");
     assert_eq!(look.prop(&fresh, title, PropKey::FontColor), Some(Value::VColor(gogo_ui::Color_Straight_Srgb_4xU8_RGBA([0, 255, 0, 255]))), "the edit shows");
 }
@@ -175,7 +176,7 @@ impl Listed {
         let caption: NodeId = page.children(rt.items(&page, sliders)[1]).next().unwrap();
         rt.set_text(&mut page, caption, "from code");
         assert_eq!(rt.set_selected(&page, picker, &[ItemKey::Int(2)]), Ok(true));
-        rt.set_scroll(picker, [0.0, 12.0]);
+        rt.set_scroll(picker, PointEpx::new(0.0, 12.0));
         Listed { kit, page, rt, picker, tasks, sliders }
     }
 
@@ -224,7 +225,7 @@ fn the_rows_of_a_page_carry_over_a_reload() {
     assert_eq!(listed.rt.text_of(&listed.page, caption), Some("from code"), "what the code wrote on a row is still on it");
     assert_eq!(listed.rt.item_key(&listed.page, task_rows[1]), Some(&ItemKey::Int(2)));
     assert!(listed.rt.has(task_rows[1], SELECTED) && !listed.rt.has(task_rows[0], SELECTED), "the selected row stays selected");
-    assert_eq!(listed.rt.scroll_of(listed.picker), [0.0, 12.0], "the List stays where it was scrolled to");
+    assert_eq!(listed.rt.scroll_of(listed.picker), PointEpx::new(0.0, 12.0), "the List stays where it was scrolled to");
 
     // The rows are the code's to fill as before: a changed and a moved
     // item keep their rows, and the selection follows its key.

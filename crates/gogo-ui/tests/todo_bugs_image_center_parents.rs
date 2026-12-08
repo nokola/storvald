@@ -7,10 +7,11 @@
 //! at the top of its row. `layout::is_container` names the split;
 //! `godot_lang.rs` `resolver_basics_image_semantics` keeps the Column
 //! case.
-use gogo_ui::layout::{FixedAdvance, Rect, is_container, layout};
+use gogo_ui::layout::{FixedAdvance, RectEpx, is_container, layout};
 use gogo_ui::page::Kind;
 use gogo_ui::runtime::{Runtime, resolve};
 use gogo_ui::{Compiled, Page, compile};
+use gogo_ui::Epx;
 
 fn ok(src: &str) -> Compiled {
     let c = compile(src, &|_| None);
@@ -18,19 +19,19 @@ fn ok(src: &str) -> Compiled {
     c
 }
 
-fn lay(src: &str) -> (Page, Vec<Rect>) {
+fn lay(src: &str) -> (Page, Vec<RectEpx>) {
     let c = ok(src);
     let rt = Runtime::new(&c.page);
     let res = resolve(&c.page, &rt);
-    let rects = layout(&c.page, &res, Rect::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
+    let rects = layout(&c.page, &res, RectEpx::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
     (c.page, rects)
 }
 
-fn rect(p: &Page, r: &[Rect], name: &str) -> Rect {
+fn rect(p: &Page, r: &[RectEpx], name: &str) -> RectEpx {
     r[(p.find(name).unwrap_or_else(|| panic!("no node {name}"))).index()]
 }
 
-fn center(r: Rect) -> (f32, f32) {
+fn center(r: RectEpx) -> (Epx, Epx) {
     (r.x + r.w / 2.0, r.y + r.h / 2.0)
 }
 
@@ -54,7 +55,7 @@ fn a_both_axes_image_in_a_panel_in_a_row_is_centred() {
     let img = rect(&p, &r, "img");
     let pnl = rect(&p, &r, "pnl");
     let row = rect(&p, &r, "r");
-    assert_eq!(img, Rect::new(5.0, 15.0, 50.0, 50.0), "{r:?}");
+    assert_eq!(img, RectEpx::new(5.0, 15.0, 50.0, 50.0), "{r:?}");
     assert_eq!(center(img), center(pnl), "the Image's centre is the Panel's: {img:?} in {pnl:?}");
     assert_eq!(center(img).1, center(row).1, "and so the row's: {img:?} in {row:?}");
 }
@@ -64,14 +65,14 @@ fn a_both_axes_image_in_a_panel_in_a_row_is_centred() {
 #[test]
 fn a_both_axes_image_in_a_grid_cell_is_centred() {
     let (p, r) = lay("View v {\n Grid g cols=[fill], width=200, height=100, halign=left, valign=top {\n  row height=fill { Image img 50x50 }\n }\n}\n");
-    assert_eq!(rect(&p, &r, "img"), Rect::new(75.0, 25.0, 50.0, 50.0), "{r:?}");
+    assert_eq!(rect(&p, &r, "img"), RectEpx::new(75.0, 25.0, 50.0, 50.0), "{r:?}");
 }
 
 /// A Scroll's content is a container child: centred in the viewport.
 #[test]
 fn a_both_axes_image_in_a_scroll_is_centred() {
     let (p, r) = lay("View v {\n Scroll s width=200, height=200, halign=left, valign=top {\n  Image img 50x50\n }\n}\n");
-    assert_eq!(rect(&p, &r, "img"), Rect::new(75.0, 75.0, 50.0, 50.0), "{r:?}");
+    assert_eq!(rect(&p, &r, "img"), RectEpx::new(75.0, 75.0, 50.0, 50.0), "{r:?}");
 }
 
 /// A Flow is a container (FlowContainer): centred on the line's cross
@@ -80,7 +81,7 @@ fn a_both_axes_image_in_a_scroll_is_centred() {
 #[test]
 fn a_both_axes_image_in_a_flow_is_centred_on_its_line() {
     let (p, r) = lay("View v {\n Flow f width=200, halign=left, valign=top, spacing=0 {\n  Rectangle tall width=20, height=80\n  Image img 50x50\n }\n}\n");
-    assert_eq!(rect(&p, &r, "img"), Rect::new(20.0, 15.0, 50.0, 50.0), "{r:?}");
+    assert_eq!(rect(&p, &r, "img"), RectEpx::new(20.0, 15.0, 50.0, 50.0), "{r:?}");
 }
 
 /// A Button is a free parent (the addon writes no anchor): the Image
@@ -88,14 +89,14 @@ fn a_both_axes_image_in_a_flow_is_centred_on_its_line() {
 #[test]
 fn a_both_axes_image_in_a_button_sits_at_the_start_edge() {
     let (p, r) = lay("View v {\n Button b width=200, height=200, halign=left, valign=top {\n  Image img 50x50\n }\n}\n");
-    assert_eq!(rect(&p, &r, "img"), Rect::new(0.0, 0.0, 50.0, 50.0), "{r:?}");
+    assert_eq!(rect(&p, &r, "img"), RectEpx::new(0.0, 0.0, 50.0, 50.0), "{r:?}");
 }
 
 /// A Layers is a free parent: the Image stays at the start edge.
 #[test]
 fn a_both_axes_image_in_a_layers_sits_at_the_start_edge() {
     let (p, r) = lay("View v {\n Layers l width=200, height=200, halign=left, valign=top {\n  Image img 50x50\n }\n}\n");
-    assert_eq!(rect(&p, &r, "img"), Rect::new(0.0, 0.0, 50.0, 50.0), "{r:?}");
+    assert_eq!(rect(&p, &r, "img"), RectEpx::new(0.0, 0.0, 50.0, 50.0), "{r:?}");
 }
 
 /// The case that always worked: a Column parent centres across its
@@ -103,7 +104,7 @@ fn a_both_axes_image_in_a_layers_sits_at_the_start_edge() {
 #[test]
 fn a_both_axes_image_in_a_column_is_still_centred() {
     let (p, r) = lay("View v {\n Column c width=200, height=200, halign=left, valign=top {\n  Image img 50x50\n }\n}\n");
-    assert_eq!(rect(&p, &r, "img"), Rect::new(75.0, 0.0, 50.0, 50.0), "{r:?}");
+    assert_eq!(rect(&p, &r, "img"), RectEpx::new(75.0, 0.0, 50.0, 50.0), "{r:?}");
 }
 
 /// An alignment the author wrote beats the default, in a Panel as in a
@@ -112,5 +113,5 @@ fn a_both_axes_image_in_a_column_is_still_centred() {
 #[test]
 fn a_written_alignment_beats_the_centring_default_in_a_panel() {
     let (p, r) = lay("View v {\n Panel pnl width=200, height=200, halign=left, valign=top {\n  Image img 50x50, halign=left\n }\n}\n");
-    assert_eq!(rect(&p, &r, "img"), Rect::new(0.0, 75.0, 50.0, 50.0), "{r:?}");
+    assert_eq!(rect(&p, &r, "img"), RectEpx::new(0.0, 75.0, 50.0, 50.0), "{r:?}");
 }

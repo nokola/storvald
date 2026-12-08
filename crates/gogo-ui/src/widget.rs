@@ -25,7 +25,7 @@
 //! a widget's struct raises none.
 
 use crate::input::{Event, EventKind};
-use crate::layout::Rect;
+use crate::layout::RectEpx;
 use crate::page::{NodeId, Page};
 use crate::repeat::RepeatName;
 use crate::runtime::Runtime;
@@ -76,7 +76,7 @@ pub trait WidgetShape {
     fn needs_frames_inside(&self) -> bool;
 
     /// `Widget::after_layout_all` of every widget with code inside this one.
-    fn after_layout_inside(&mut self, page: &mut Page, rt: &mut Runtime, rects: &[Rect]);
+    fn after_layout_inside(&mut self, page: &mut Page, rt: &mut Runtime, rects: &[RectEpx]);
 }
 
 /// The struct that drives one placed instance of a widget: what the app
@@ -120,7 +120,7 @@ pub trait Widget: WidgetShape + Sized {
 
     /// After the page was laid out: each node has its rectangle of this
     /// frame in `rects`.
-    fn after_layout(&mut self, page: &mut Page, rt: &mut Runtime, rects: &[Rect]) {
+    fn after_layout(&mut self, page: &mut Page, rt: &mut Runtime, rects: &[RectEpx]) {
         let _ = (page, rt, rects);
     }
 
@@ -168,7 +168,7 @@ pub trait Widget: WidgetShape + Sized {
     }
 
     /// `after_layout` of the widgets inside, then of this one.
-    fn after_layout_all(&mut self, page: &mut Page, rt: &mut Runtime, rects: &[Rect]) {
+    fn after_layout_all(&mut self, page: &mut Page, rt: &mut Runtime, rects: &[RectEpx]) {
         self.after_layout_inside(page, rt, rects);
         self.after_layout(page, rt, rects);
     }
@@ -234,7 +234,7 @@ pub trait WidgetSet<H> {
     fn needs_frames(&self) -> bool;
 
     /// `Widget::after_layout_all` of every instance.
-    fn after_layout(&mut self, page: &mut Page, rt: &mut Runtime, rects: &[Rect]);
+    fn after_layout(&mut self, page: &mut Page, rt: &mut Runtime, rects: &[RectEpx]);
 }
 
 /// One struct per row a `repeat` made, in the order the rows were made:

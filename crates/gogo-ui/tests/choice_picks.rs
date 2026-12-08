@@ -9,10 +9,11 @@
 
 use gogo_ui::emit::{WidgetCode, emit_rust_with, emit_widget_code, emit_widget_names};
 use gogo_ui::input::{EventKind, Input, Key, Mods, Phase, Touch};
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::reload::{ShapeChange, same_shape};
 use gogo_ui::runtime::{FOCUSED, Runtime, SELECTED, resolve};
 use gogo_ui::{Choice, Compiled, KeptFrame, NodeId, Page, PickName, Severity, Value, compile, has_errors};
+use gogo_ui::PointEpx;
 
 /// `source` compiled with no `uses` files, checked free of errors.
 fn compiled(source: &str) -> Compiled {
@@ -38,11 +39,11 @@ fn widget_names(c: &Compiled) -> Result<String, String> {
 
 /// The events of a tap at the middle of `node`.
 fn tap(page: &Page, rt: &mut Runtime, input: &mut Input, node: NodeId, t: f64) -> Vec<gogo_ui::Event> {
-    let frame: KeptFrame = KeptFrame::fresh(page, resolve(page, rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
-    let r: Rect = frame.rects()[node.index()];
+    let frame: KeptFrame = KeptFrame::fresh(page, resolve(page, rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+    let r: RectEpx = frame.rects()[node.index()];
     let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
-    input.touch(page, rt, frame.frame(), &FixedAdvance, Touch { phase: Phase::Down, x, y, t, id: 1, ..Touch::PLAIN });
-    input.touch(page, rt, frame.frame(), &FixedAdvance, Touch { phase: Phase::Up, x, y, t: t + 0.1, id: 1, ..Touch::PLAIN }).into_iter().collect()
+    input.touch(page, rt, frame.frame(), &FixedAdvance, Touch { phase: Phase::Down, at: PointEpx { x, y: y }, t, id: 1, ..Touch::PLAIN });
+    input.touch(page, rt, frame.frame(), &FixedAdvance, Touch { phase: Phase::Up, at: PointEpx { x, y: y }, t: t + 0.1, id: 1, ..Touch::PLAIN }).into_iter().collect()
 }
 
 /// The `Change` a batch of events holds.
@@ -108,7 +109,7 @@ fn space_on_a_focused_radio_reports_its_place() {
     let mut input: Input = Input::new();
     let large: NodeId = page.find("large").unwrap();
     let mut key = |page: &mut Page, rt: &mut Runtime, k: Key| -> Vec<gogo_ui::Event> {
-        let frame: KeptFrame = KeptFrame::fresh(page, resolve(page, rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+        let frame: KeptFrame = KeptFrame::fresh(page, resolve(page, rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
         input.key(page, rt, frame.frame(), k, Mods::NONE).into_iter().collect()
     };
     for _ in 0..4 {

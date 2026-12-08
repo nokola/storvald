@@ -15,10 +15,11 @@
 use gogo_ui::draw::{Draw, draw};
 use gogo_ui::KeptFrame;
 use gogo_ui::input::{EventKind, EventList, Input, Key, Mods, Phase, Touch};
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{BUTTON_FOCUS_RING, BUTTON_FOCUS_RING_EPX, NodeId, PropKey, Color_Straight_Srgb_4xU8_RGBA, Value};
 use gogo_ui::runtime::{DISABLED, FOCUS_WITHIN, FOCUSED, HOVERED, Runtime, SELECTED, resolve};
 use gogo_ui::{Page, compile};
+use gogo_ui::{Epx, PointEpx};
 
 struct Fx {
     page: Page,
@@ -37,12 +38,12 @@ impl Fx {
         Fx { page, rt, input: Input::new(), now: 0.0 }
     }
     fn key(&mut self, k: Key) -> EventList {
-        let f = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+        let f = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
         self.input.key(&mut self.page, &mut self.rt, f.frame(), k, Mods::NONE)
     }
     fn tap(&mut self, node: &str) -> EventList {
         let id = self.page.find(node).unwrap();
-        let f = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+        let f = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
         let rects = f.rects();
         let r = rects[id.index()];
         let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
@@ -50,8 +51,8 @@ impl Fx {
         // double-click window would word-select in a field.
         self.now += 1.0;
         let t = self.now;
-        let mut ev = self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Down, x, y, t, id: 1, ..Touch::PLAIN });
-        ev.extend(self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Up, x, y, t: t + 0.1, id: 1, ..Touch::PLAIN }));
+        let mut ev = self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Down, at: PointEpx { x, y: y }, t, id: 1, ..Touch::PLAIN });
+        ev.extend(self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Up, at: PointEpx { x, y: y }, t: t + 0.1, id: 1, ..Touch::PLAIN }));
         ev
     }
     fn id(&self, name: &str) -> NodeId {
@@ -61,13 +62,13 @@ impl Fx {
     fn ring(&self) -> Option<NodeId> {
         self.page.node_ids().find(|n| self.rt.has(*n, FOCUSED))
     }
-    fn hover_xy(&mut self, x: f32, y: f32) {
-        let f = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
-        self.input.hover(&self.page, &mut self.rt, f.frame(), x, y);
+    fn hover_xy(&mut self, x: Epx, y: Epx) {
+        let f = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+        self.input.hover(&self.page, &mut self.rt, f.frame(), PointEpx { x, y: y });
     }
     fn hover_at(&mut self, name: &str) {
         let id = self.id(name);
-        let f = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+        let f = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
         let rects = f.rects();
         let r = rects[id.index()];
         self.hover_xy(r.x + r.w / 2.0, r.y + r.h / 2.0);
@@ -77,7 +78,7 @@ impl Fx {
         res.num(&self.page, self.id(name), PropKey::Value).unwrap_or(-1.0)
     }
     fn draws(&self) -> Vec<Draw> {
-        let f = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+        let f = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
         draw(&self.page, f.frame())
     }
 }
@@ -306,15 +307,15 @@ fn a_focused_toggles_arrows_pick_its_sides() {
 #[test]
 fn a_wheel_tick_steps_the_control_under_the_pointer() {
     let mut fx = Fx::new(ROW_SRC);
-    let f = KeptFrame::fresh(&fx.page, resolve(&fx.page, &fx.rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+    let f = KeptFrame::fresh(&fx.page, resolve(&fx.page, &fx.rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
     let rects = f.rects();
     let r = rects[(fx.id("s")).index()];
-    let ev = fx.input.wheel(&fx.page, &mut fx.rt, f.frame(), r.x + r.w / 2.0, r.y + r.h / 2.0, 1.0, gogo_ui::Mods::NONE);
+    let ev = fx.input.wheel(&fx.page, &mut fx.rt, f.frame(), PointEpx { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 }, 1.0, gogo_ui::Mods::NONE);
     assert_eq!(fx.value("s"), 40.0, "up increments");
     assert!(ev.iter().any(|e| matches!(e.kind, EventKind::Change(_))), "{ev:#?}");
     assert_eq!(fx.input.focused(), Some(fx.id("s")), "the wheel takes focus");
     assert_eq!(fx.ring(), None, "parked — a wheel is pointer driving");
-    let away = fx.input.wheel(&fx.page, &mut fx.rt, f.frame(), 350.0, 700.0, 1.0, gogo_ui::Mods::NONE);
+    let away = fx.input.wheel(&fx.page, &mut fx.rt, f.frame(), PointEpx::new(350.0, 700.0), 1.0, gogo_ui::Mods::NONE);
     assert!(away.is_empty(), "nothing steppable there");
 }
 
@@ -330,12 +331,12 @@ fn key_focus_scrolls_into_view() {
     fx.key(Key::Tab);
     assert_eq!(fx.input.focused(), Some(fx.id("b3")));
     let sc = fx.id("sc");
-    assert!(fx.rt.scroll[sc.index()][1] >= 20.0, "b3 (80..120) pulled into the 100-tall viewport: {:?}", fx.rt.scroll[sc.index()]);
+    assert!(fx.rt.scroll[sc.index()].y >= Epx(20.0), "b3 (80..120) pulled into the 100-tall viewport: {:?}", fx.rt.scroll[sc.index()]);
     fx.key(Key::Tab);
-    assert!(fx.rt.scroll[sc.index()][1] >= 60.0, "b4 too: {:?}", fx.rt.scroll[sc.index()]);
+    assert!(fx.rt.scroll[sc.index()].y >= Epx(60.0), "b4 too: {:?}", fx.rt.scroll[sc.index()]);
     fx.key(Key::Tab);
     assert_eq!(fx.input.focused(), Some(fx.id("b1")), "wrap");
-    assert_eq!(fx.rt.scroll[sc.index()][1], 0.0, "scrolled back up for b1");
+    assert_eq!(fx.rt.scroll[sc.index()].y, Epx(0.0), "scrolled back up for b1");
 }
 
 /// The List keyboard cursor (GP28's tail): rows are reachable, arrows
@@ -374,7 +375,7 @@ fn hover_follows_the_mouse_and_lights_the_chain() {
     assert!(!fx.rt.has(fx.id("sl"), HOVERED), "the chain moved off the slider");
     assert!(!fx.rt.has(fx.id("row"), HOVERED));
     assert!(fx.rt.has(fx.id("a"), HOVERED));
-    fx.hover_xy(350.0, 400.0);
+    fx.hover_xy(Epx(350.0), Epx(400.0));
     assert!(!fx.rt.has(fx.id("a"), HOVERED), "empty space hovers nothing");
     assert!(!fx.rt.has(fx.id("v"), HOVERED));
 }
@@ -396,16 +397,16 @@ fn a_mouse_press_captures_hover() {
     let mut fx = Fx::new(ROW_SRC);
     fx.hover_at("a");
     assert!(fx.rt.has(fx.id("a"), HOVERED));
-    let f = KeptFrame::fresh(&fx.page, resolve(&fx.page, &fx.rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+    let f = KeptFrame::fresh(&fx.page, resolve(&fx.page, &fx.rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
     let rects = f.rects();
     let r = rects[(fx.id("a")).index()];
-    fx.input.touch(&fx.page, &mut fx.rt, f.frame(), &FixedAdvance, Touch::mouse(Phase::Down, r.x + r.w / 2.0, r.y + r.h / 2.0, 0.0, gogo_ui::Buttons::PRIMARY));
-    fx.hover_xy(350.0, 700.0);
+    fx.input.touch(&fx.page, &mut fx.rt, f.frame(), &FixedAdvance, Touch::mouse(Phase::Down, PointEpx { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 }, 0.0, gogo_ui::Buttons::PRIMARY));
+    fx.hover_xy(Epx(350.0), Epx(700.0));
     assert!(fx.rt.has(fx.id("a"), HOVERED), "the press holds the hovered look off-box");
     let rs = rects[(fx.id("s")).index()];
     fx.hover_xy(rs.x + rs.w / 2.0, rs.y + rs.h / 2.0);
     assert!(!fx.rt.has(fx.id("s"), HOVERED), "nothing new hovers mid-press");
-    fx.input.touch(&fx.page, &mut fx.rt, f.frame(), &FixedAdvance, Touch::mouse(Phase::Up, 350.0, 700.0, 0.2, gogo_ui::Buttons::NONE));
+    fx.input.touch(&fx.page, &mut fx.rt, f.frame(), &FixedAdvance, Touch::mouse(Phase::Up, PointEpx::new(350.0, 700.0), 0.2, gogo_ui::Buttons::NONE));
     assert!(!fx.rt.has(fx.id("a"), HOVERED), "released elsewhere: hover clears");
 }
 

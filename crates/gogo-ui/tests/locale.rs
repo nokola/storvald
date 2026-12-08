@@ -9,10 +9,11 @@ use std::sync::Arc;
 
 use gogo_ui::draw::{Draw, draw};
 use gogo_ui::KeptFrame;
-use gogo_ui::layout::{FixedAdvance, Rect, layout};
+use gogo_ui::layout::{FixedAdvance, RectEpx, layout};
 use gogo_ui::locale::{KeyName, Keys, Locale, display};
 use gogo_ui::runtime::{Runtime, resolve};
 use gogo_ui::{CompileOptions, Compiled, NO_KEY, Page, PropKey, Value, compile, compile_with};
+use gogo_ui::Epx;
 
 static TABLE: &[(&str, &str)] = &[("ok", "OK"), ("size", "Size")];
 
@@ -31,9 +32,9 @@ fn ok(src: &str) -> Compiled {
     c
 }
 
-fn rects(page: &Page, rt: &Runtime) -> Vec<Rect> {
+fn rects(page: &Page, rt: &Runtime) -> Vec<RectEpx> {
     let res = resolve(page, rt);
-    layout(page, &res, Rect::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance)
+    layout(page, &res, RectEpx::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance)
 }
 
 fn shown<'a>(page: &'a Page, rt: &'a Runtime, name: &str) -> &'a str {
@@ -53,13 +54,13 @@ fn a_keyed_label_is_measured_at_its_translated_width() {
     let page = c.page;
     let a = (page.find("a").unwrap()).index();
     let mut rt = Runtime::new(&page);
-    assert_eq!(rects(&page, &rt)[a].w, 11.0, "no locale: the literal's width");
+    assert_eq!(rects(&page, &rt)[a].w, Epx(11.0), "no locale: the literal's width");
     rt.set_locale(Some(Arc::new(Locale::build(TABLE, &[(gogo_ui::KeyId::new(0), "Bestätigen")]))));
-    assert_eq!(rects(&page, &rt)[a].w, 55.0, "with a locale: the translation's width, not the English one");
+    assert_eq!(rects(&page, &rt)[a].w, Epx(55.0), "with a locale: the translation's width, not the English one");
     assert_eq!(shown(&page, &rt, "a"), "Bestätigen");
     // The draw command still carries the ids; the renderer resolves them
     // through the same `display`, so what is measured is what is drawn.
-    let f = KeptFrame::fresh(&page, resolve(&page, &rt), Rect::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
+    let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
     let list = draw(&page, f.frame());
     let text = list.iter().find_map(|d| match d {
         Draw::Text { text, key, .. } => Some(display(&page, rt.locale.as_deref(), *text, *key)),

@@ -18,9 +18,9 @@ impl StartOptions {
     /// opens, and the defaults otherwise (`StartOptions::default`).
     ///
     /// Needed so a program's start is one line:
-    /// `turbodot::start(StartOptions::window("Notes", 960.0, 640.0), program)`.
-    pub fn window(title: &str, w_epx: f32, h_epx: f32) -> StartOptions {
-        StartOptions { title: title.to_string(), window_size: Some(SizeEpx { w: w_epx, h: h_epx }), ..StartOptions::default() }
+    /// `turbodot::start(StartOptions::window("Notes", SizeEpx::new(960.0, 640.0)), program)`.
+    pub fn window(title: &str, size: SizeEpx) -> StartOptions {
+        StartOptions { title: title.to_string(), window_size: Some(size), ..StartOptions::default() }
     }
 }
 

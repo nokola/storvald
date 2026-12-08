@@ -7,8 +7,9 @@ use std::path::PathBuf;
 
 use crate::gpu_start::GlDebugCalls;
 
-use crate::orientation::SizePx;
+use crate::orientation::WholeSizePx;
 use crate::screen::{EdgesEpx, PointEpx, SizeEpx, UiScale};
+use gogo_ui::PxPerEpx;
 
 /// What a start asks of the engine (`Loop::new`).
 ///
@@ -134,9 +135,9 @@ pub struct Shot {
     /// Where the PNG goes (`--shot <file>`).
     pub out: PathBuf,
     /// The window's size (`--size 720x1560`, the default).
-    pub size: SizePx,
+    pub size: WholeSizePx,
     /// Device pixels per epx (`--epx 2`, the default).
-    pub px_per_epx: f32,
+    pub px_per_epx: PxPerEpx,
     /// Frames drawn after a gesture's, before the picture (`--frames 8`,
     /// the default).
     pub frames: u32,
@@ -175,19 +176,19 @@ impl Shot {
             let (a, b) = v.split_once(sep)?;
             Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
         };
-        let point = |(x, y): (f32, f32)| PointEpx { x, y };
-        let size: SizePx = pair("--size", 'x').map(|(w, h)| SizePx { w: w as u32 as i32, h: h as u32 as i32 }).unwrap_or(SizePx { w: 720, h: 1560 });
+        let point = |(x, y): (f32, f32)| PointEpx::new(x, y);
+        let size: WholeSizePx = pair("--size", 'x').map(|(w, h)| WholeSizePx { w: w as u32 as i32, h: h as u32 as i32 }).unwrap_or(WholeSizePx { w: 720, h: 1560 });
         let safe: EdgesEpx = flag_value(args, "--safe")
             .map(|v| {
                 let parts: Vec<f32> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
                 let part = |i: usize| parts.get(i).copied().unwrap_or(0.0);
-                EdgesEpx { left: part(0), top: part(1), right: part(2), bottom: part(3) }
+                EdgesEpx::new(part(0), part(1), part(2), part(3))
             })
             .unwrap_or_default();
         Shot {
             out,
             size,
-            px_per_epx: flag_value(args, "--epx").and_then(|v| v.parse().ok()).unwrap_or(2.0),
+            px_per_epx: PxPerEpx(flag_value(args, "--epx").and_then(|v| v.parse().ok()).unwrap_or(2.0)),
             frames: flag_value(args, "--frames").and_then(|v| v.parse().ok()).unwrap_or(8),
             hold: pair("--hold", ',').map(point),
             tap: pair("--tap", ',').map(point),

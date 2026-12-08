@@ -8,10 +8,11 @@
 use gogo_ui::compile;
 use gogo_ui::KeptFrame;
 use gogo_ui::draw::{Draw, draw, hit};
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{Color_Straight_Srgb_4xU8_RGBA, PropKey, Value};
 use gogo_ui::runtime::{Runtime, resolve};
 use gogo_ui::{ArrangementId, NodeId, Page};
+use gogo_ui::{Epx, PointEpx};
 
 fn fails(src: &str) -> bool {
     gogo_ui::has_errors(&compile(src, &|_| None).diags)
@@ -19,7 +20,7 @@ fn fails(src: &str) -> bool {
 
 /// The plate quad drawn for the node filled `color` (the fixture's way to
 /// find one box in the draw list).
-fn quad_of(draws: &[Draw], color: Color_Straight_Srgb_4xU8_RGBA) -> Rect {
+fn quad_of(draws: &[Draw], color: Color_Straight_Srgb_4xU8_RGBA) -> RectEpx {
     draws
         .iter()
         .find_map(|d| match d {
@@ -41,10 +42,10 @@ fn scale_holds_the_pivot_point_still() {
     let p = page.find("p").unwrap();
     let mut rt = Runtime::new(&page);
     rt.set_prop(p, PropKey::Scale, Value::VNum(2.0));
-    let f = KeptFrame::fresh(&page, resolve(&page, &rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+    let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
     let draws = draw(&page, f.frame());
-    assert_eq!(quad_of(&draws, Color_Straight_Srgb_4xU8_RGBA([255, 0, 0, 255])), Rect::new(0.0, 0.0, 200.0, 100.0), "the top-left corner held");
-    assert_eq!(quad_of(&draws, Color_Straight_Srgb_4xU8_RGBA([0, 255, 0, 255])), Rect::new(0.0, 0.0, 20.0, 20.0), "the corner child scales in place");
+    assert_eq!(quad_of(&draws, Color_Straight_Srgb_4xU8_RGBA([255, 0, 0, 255])), RectEpx::new(0.0, 0.0, 200.0, 100.0), "the top-left corner held");
+    assert_eq!(quad_of(&draws, Color_Straight_Srgb_4xU8_RGBA([0, 255, 0, 255])), RectEpx::new(0.0, 0.0, 20.0, 20.0), "the corner child scales in place");
 
     // The same page WITHOUT pivot: the center holds (the old law).
     let c = compile("View v { Panel p width=100, height=50, halign=left, valign=top, background=#FF0000FF }", &|_| None);
@@ -53,9 +54,9 @@ fn scale_holds_the_pivot_point_still() {
     let p = page.find("p").unwrap();
     let mut rt = Runtime::new(&page);
     rt.set_prop(p, PropKey::Scale, Value::VNum(2.0));
-    let f = KeptFrame::fresh(&page, resolve(&page, &rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+    let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
     let draws = draw(&page, f.frame());
-    assert_eq!(quad_of(&draws, Color_Straight_Srgb_4xU8_RGBA([255, 0, 0, 255])), Rect::new(-50.0, -25.0, 200.0, 100.0), "no pivot = about the center");
+    assert_eq!(quad_of(&draws, Color_Straight_Srgb_4xU8_RGBA([255, 0, 0, 255])), RectEpx::new(-50.0, -25.0, 200.0, 100.0), "no pivot = about the center");
 }
 
 /// `rotate` turns about the pivot: `1x1` puts the rotation center on the
@@ -68,7 +69,7 @@ fn rotate_turns_about_the_pivot() {
     let p = page.find("p").unwrap();
     let mut rt = Runtime::new(&page);
     rt.set_prop(p, PropKey::Rotate, Value::VNum(30.0));
-    let f = KeptFrame::fresh(&page, resolve(&page, &rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+    let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
     let draws = draw(&page, f.frame());
     let (cx, cy) = draws
         .iter()
@@ -77,7 +78,7 @@ fn rotate_turns_about_the_pivot() {
             _ => None,
         })
         .expect("a rotate bracket");
-    assert_eq!((cx, cy), (100.0, 50.0), "the hinge is the bottom-right corner");
+    assert_eq!((cx, cy), (Epx(100.0), Epx(50.0)), "the hinge is the bottom-right corner");
 }
 
 /// The finger lands on the pivoted picture: a button scaled 2x about its
@@ -91,8 +92,8 @@ fn hit_follows_the_pivot() {
     let b = page.find("b").unwrap();
     let mut rt = Runtime::new(&page);
     rt.set_prop(b, PropKey::Scale, Value::VNum(2.0));
-    let f = KeptFrame::fresh(&page, resolve(&page, &rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
-    assert_eq!(hit(&page, f.frame(), 150.0, 75.0, false), Some(b), "the grown half takes the tap");
+    let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+    assert_eq!(hit(&page, f.frame(), PointEpx::new(150.0, 75.0), false), Some(b), "the grown half takes the tap");
 }
 
 /// The finger lands on the ROTATED picture too: a button turned 90
@@ -109,11 +110,11 @@ fn hit_follows_rotation() {
     let b = page.find("b").unwrap();
     let mut rt = Runtime::new(&page);
     rt.set_prop(b, PropKey::Rotate, Value::VNum(90.0));
-    let f = KeptFrame::fresh(&page, resolve(&page, &rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+    let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
     // Turned 90 deg about the center (50, 25): the picture stands tall,
     // x in 25..75, y in -25..75.
-    assert_eq!(hit(&page, f.frame(), 60.0, 65.0, false), Some(b), "inside the turned box, below the laid-out one");
-    assert_eq!(hit(&page, f.frame(), 95.0, 45.0, false), None, "the laid-out corner the turned box left");
+    assert_eq!(hit(&page, f.frame(), PointEpx::new(60.0, 65.0), false), Some(b), "inside the turned box, below the laid-out one");
+    assert_eq!(hit(&page, f.frame(), PointEpx::new(95.0, 45.0), false), None, "the laid-out corner the turned box left");
 
     // A pivoted rotation: the hinge is the top-left, the box swings so
     // its former top edge runs DOWN the y axis.
@@ -123,21 +124,21 @@ fn hit_follows_rotation() {
     let b = page.find("b").unwrap();
     let mut rt = Runtime::new(&page);
     rt.set_prop(b, PropKey::Rotate, Value::VNum(90.0));
-    let f = KeptFrame::fresh(&page, resolve(&page, &rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
-    assert_eq!(hit(&page, f.frame(), -25.0, 50.0, false), Some(b), "swung across the hinge");
-    assert_eq!(hit(&page, f.frame(), 60.0, 25.0, false), None, "the old footprint is empty");
+    let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+    assert_eq!(hit(&page, f.frame(), PointEpx::new(-25.0, 50.0), false), Some(b), "swung across the hinge");
+    assert_eq!(hit(&page, f.frame(), PointEpx::new(60.0, 25.0), false), None, "the old footprint is empty");
 }
 
 /// Screen point where a quarter turn of `turned` (90 degrees about its
 /// center) draws the point 9/10 along and half way down `node`'s
 /// laid-out rectangle. Panics when that screen point is inside `node`'s
 /// laid-out rectangle too: a hit test that forgot the turn would pass.
-fn drawn_point_after_quarter_turn(f: &KeptFrame, node: NodeId, turned: NodeId) -> (f32, f32) {
-    let (own, about): (Rect, Rect) = (f.frame().rects()[node], f.frame().rects()[turned]);
-    let (cx, cy): (f32, f32) = (about.x + about.w / 2.0, about.y + about.h / 2.0);
-    let (lx, ly): (f32, f32) = (own.x + own.w * 0.9, own.y + own.h / 2.0);
-    let point: (f32, f32) = (cx - (ly - cy), cy + (lx - cx));
-    assert!(!own.contains(point.0, point.1), "{point:?} is inside the laid-out {own:?}");
+fn drawn_point_after_quarter_turn(f: &KeptFrame, node: NodeId, turned: NodeId) -> (Epx, Epx) {
+    let (own, about): (RectEpx, RectEpx) = (f.frame().rects()[node], f.frame().rects()[turned]);
+    let (cx, cy): (Epx, Epx) = (about.x + about.w / 2.0, about.y + about.h / 2.0);
+    let (lx, ly): (Epx, Epx) = (own.x + own.w * 0.9, own.y + own.h / 2.0);
+    let point: (Epx, Epx) = (cx - (ly - cy), cy + (lx - cx));
+    assert!(!own.contains(PointEpx { x: point.0, y: point.1 }), "{point:?} is inside the laid-out {own:?}");
     point
 }
 
@@ -154,10 +155,10 @@ fn a_node_inside_a_turned_node_takes_the_tap_where_it_is_drawn() {
     let (p, b): (NodeId, NodeId) = (page.find("p").unwrap(), page.find("b").unwrap());
     let mut rt = Runtime::new(&page);
     rt.set_prop(p, PropKey::Rotate, Value::VNum(90.0));
-    let f = KeptFrame::fresh(&page, resolve(&page, &rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
-    let (x, y): (f32, f32) = drawn_point_after_quarter_turn(&f, b, p);
-    assert_eq!(hit(&page, f.frame(), x, y, false), Some(b), "inside the turned picture of the button");
-    assert_eq!(hit(&page, f.frame(), 95.0, 45.0, false), None, "the laid-out corner the turned picture left");
+    let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+    let (x, y): (Epx, Epx) = drawn_point_after_quarter_turn(&f, b, p);
+    assert_eq!(hit(&page, f.frame(), PointEpx { x, y }, false), Some(b), "inside the turned picture of the button");
+    assert_eq!(hit(&page, f.frame(), PointEpx::new(95.0, 45.0), false), None, "the laid-out corner the turned picture left");
 }
 
 /// Button seated under a turned Panel takes a tap where the turned
@@ -178,10 +179,10 @@ fn a_node_seated_under_a_turned_node_takes_the_tap_where_it_is_drawn() {
     let mut rt = Runtime::new(&page);
     rt.go_instant_id(ArrangementId::new(0));
     rt.set_prop(p, PropKey::Rotate, Value::VNum(90.0));
-    let f = KeptFrame::fresh(&page, resolve(&page, &rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
-    assert!(f.frame().rects()[p].contains(f.frame().rects()[b].x + 1.0, f.frame().rects()[b].y + 1.0), "the button sits in the Panel: {:?} in {:?}", f.frame().rects()[b], f.frame().rects()[p]);
-    let (x, y): (f32, f32) = drawn_point_after_quarter_turn(&f, b, p);
-    assert_eq!(hit(&page, f.frame(), x, y, false), Some(b), "inside the turned picture of the seated button");
+    let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+    assert!(f.frame().rects()[p].contains(PointEpx { x: f.frame().rects()[b].x + Epx(1.0), y: f.frame().rects()[b].y + Epx(1.0) }), "the button sits in the Panel: {:?} in {:?}", f.frame().rects()[b], f.frame().rects()[p]);
+    let (x, y): (Epx, Epx) = drawn_point_after_quarter_turn(&f, b, p);
+    assert_eq!(hit(&page, f.frame(), PointEpx { x, y }, false), Some(b), "inside the turned picture of the seated button");
 }
 
 /// The fences: a full 0..1 pair or nothing — a bare number, a half pair
@@ -198,12 +199,12 @@ fn pivot_fences() {
 
 /// Feeds finger 1 through `input` on a fresh layout of `page`, one sample
 /// per `(phase, x, y)`, and returns the kinds of the events, in order.
-fn press_kinds(page: &Page, rt: &mut Runtime, input: &mut gogo_ui::input::Input, samples: &[(gogo_ui::input::Phase, f32, f32)]) -> Vec<&'static str> {
+fn press_kinds(page: &Page, rt: &mut Runtime, input: &mut gogo_ui::input::Input, samples: &[(gogo_ui::input::Phase, Epx, Epx)]) -> Vec<&'static str> {
     use gogo_ui::input::{EventKind, Touch};
     let mut kinds: Vec<&'static str> = Vec::new();
     for (k, (phase, x, y)) in samples.iter().enumerate() {
-        let f = KeptFrame::fresh(page, resolve(page, rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
-        for e in &input.touch(page, rt, f.frame(), &FixedAdvance, Touch { phase: *phase, x: *x, y: *y, t: k as f64 * 0.05, id: 1, ..Touch::PLAIN }) {
+        let f = KeptFrame::fresh(page, resolve(page, rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+        for e in &input.touch(page, rt, f.frame(), &FixedAdvance, Touch { phase: *phase, at: PointEpx { x: *x, y: *y }, t: k as f64 * 0.05, id: 1, ..Touch::PLAIN }) {
             kinds.push(match e.kind {
                 EventKind::Activate => "activate",
                 EventKind::Press => "press",
@@ -237,13 +238,13 @@ fn a_button_inside_a_moved_box_fires_on_a_lift_where_it_is_drawn() {
     rt.set_prop(p, PropKey::TranslateY, Value::VNum(300.0));
     let mut input = Input::new();
     // Drawn at 200..300 x 300..350; laid out at 0..100 x 0..50.
-    assert_eq!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, 250.0, 325.0), (Phase::Up, 252.0, 326.0)]), ["press", "activate", "release"], "a tap on the drawn button fires it");
-    assert_eq!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, 250.0, 325.0), (Phase::Up, 50.0, 25.0)]), ["press", "release"], "a lift where it is laid out, not drawn, fires nothing");
-    press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, 250.0, 325.0), (Phase::Move, 50.0, 25.0)]);
+    assert_eq!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, Epx(250.0), Epx(325.0)), (Phase::Up, Epx(252.0), Epx(326.0))]), ["press", "activate", "release"], "a tap on the drawn button fires it");
+    assert_eq!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, Epx(250.0), Epx(325.0)), (Phase::Up, Epx(50.0), Epx(25.0))]), ["press", "release"], "a lift where it is laid out, not drawn, fires nothing");
+    press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, Epx(250.0), Epx(325.0)), (Phase::Move, Epx(50.0), Epx(25.0))]);
     assert!(!rt.has(b, HELD), "slid off it as drawn: let go");
-    press_kinds(&page, &mut rt, &mut input, &[(Phase::Move, 260.0, 330.0)]);
+    press_kinds(&page, &mut rt, &mut input, &[(Phase::Move, Epx(260.0), Epx(330.0))]);
     assert!(rt.has(b, HELD), "back on it as drawn: held again");
-    assert_eq!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Up, 260.0, 330.0)]), ["activate", "release"]);
+    assert_eq!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Up, Epx(260.0), Epx(330.0))]), ["activate", "release"]);
 }
 
 /// A button inside a turned box fires on a lift where the turned picture
@@ -259,13 +260,13 @@ fn a_button_inside_a_turned_box_fires_on_a_lift_where_it_is_drawn() {
     let (p, b): (NodeId, NodeId) = (page.find("p").unwrap(), page.find("b").unwrap());
     let mut rt = Runtime::new(&page);
     rt.set_prop(p, PropKey::Rotate, Value::VNum(90.0));
-    let f = KeptFrame::fresh(&page, resolve(&page, &rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
-    let (x, y): (f32, f32) = drawn_point_after_quarter_turn(&f, b, p);
+    let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+    let (x, y): (Epx, Epx) = drawn_point_after_quarter_turn(&f, b, p);
     let mut input = Input::new();
     assert_eq!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, x, y), (Phase::Up, x, y)]), ["activate"], "a tap on the turned picture fires it");
-    press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, x, y), (Phase::Move, 95.0, 45.0)]);
+    press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, x, y), (Phase::Move, Epx(95.0), Epx(45.0))]);
     assert!(!rt.has(b, HELD), "the laid-out corner the turned picture left: let go");
-    assert!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Up, 95.0, 45.0)]).is_empty(), "and its lift fires nothing");
+    assert!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Up, Epx(95.0), Epx(45.0))]).is_empty(), "and its lift fires nothing");
 }
 
 /// A button scaled 2x about its top-left fires on a lift in the grown
@@ -280,7 +281,7 @@ fn a_scaled_button_fires_on_a_lift_in_its_grown_part() {
     let mut rt = Runtime::new(&page);
     rt.set_prop(b, PropKey::Scale, Value::VNum(2.0));
     let mut input = Input::new();
-    assert_eq!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, 150.0, 75.0), (Phase::Up, 150.0, 75.0)]), ["activate"]);
+    assert_eq!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, Epx(150.0), Epx(75.0)), (Phase::Up, Epx(150.0), Epx(75.0))]), ["activate"]);
 }
 
 /// A button in a turned box inside a moved box: the move and the turn
@@ -296,10 +297,10 @@ fn a_button_in_a_turned_box_inside_a_moved_box_fires_where_it_is_drawn() {
     rt.set_prop(outer, PropKey::TranslateX, Value::VNum(150.0));
     rt.set_prop(outer, PropKey::TranslateY, Value::VNum(200.0));
     rt.set_prop(p, PropKey::Rotate, Value::VNum(90.0));
-    let f = KeptFrame::fresh(&page, resolve(&page, &rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
-    let (x, y): (f32, f32) = drawn_point_after_quarter_turn(&f, b, p);
-    let (x, y): (f32, f32) = (x + 150.0, y + 200.0);
-    assert_eq!(hit(&page, f.frame(), x, y, false), Some(b), "the fixture: the hit test finds the drawn button there");
+    let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+    let (x, y): (Epx, Epx) = drawn_point_after_quarter_turn(&f, b, p);
+    let (x, y): (Epx, Epx) = (x + Epx(150.0), y + Epx(200.0));
+    assert_eq!(hit(&page, f.frame(), PointEpx { x, y }, false), Some(b), "the fixture: the hit test finds the drawn button there");
     let mut input = Input::new();
     assert_eq!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, x, y), (Phase::Up, x, y)]), ["activate"]);
 }
@@ -316,11 +317,11 @@ fn a_button_turned_about_its_corner_fires_on_a_lift_where_it_is_drawn() {
     let b: NodeId = page.find("b").unwrap();
     let mut rt = Runtime::new(&page);
     rt.set_prop(b, PropKey::Rotate, Value::VNum(90.0));
-    let f = KeptFrame::fresh(&page, resolve(&page, &rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
-    assert_eq!(hit(&page, f.frame(), -25.0, 50.0, false), Some(b), "the fixture: turned across the corner");
+    let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+    assert_eq!(hit(&page, f.frame(), PointEpx::new(-25.0, 50.0), false), Some(b), "the fixture: turned across the corner");
     let mut input = Input::new();
-    assert_eq!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, -25.0, 50.0), (Phase::Up, -25.0, 50.0)]), ["activate"]);
-    assert!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, -25.0, 50.0), (Phase::Up, 60.0, 25.0)]).is_empty(), "the old footprint is a slide-off");
+    assert_eq!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, Epx(-25.0), Epx(50.0)), (Phase::Up, Epx(-25.0), Epx(50.0))]), ["activate"]);
+    assert!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, Epx(-25.0), Epx(50.0)), (Phase::Up, Epx(60.0), Epx(25.0))]).is_empty(), "the old footprint is a slide-off");
 }
 
 /// A button swung like a door (`swing`, here by an anim held at 60
@@ -345,16 +346,16 @@ View v { Button b text=\"x\", width=100, height=50, halign=left, valign=top }", 
     rt.tick(&mut page, 0.5);
     let b = page.find("b").unwrap();
     rt.set_prop(b, PropKey::Scale, Value::VNum(1.5));
-    let f = KeptFrame::fresh(&page, resolve_animated(&page, &mut rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+    let f = KeptFrame::fresh(&page, resolve_animated(&page, &mut rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
     // Swung to x 0..50, then grown about (25, 25): x -12.5..62.5.
-    assert_eq!(hit(&page, f.frame(), 55.0, 25.0, false), Some(b), "the fixture: the hit test finds it at 55");
-    assert_eq!(hit(&page, f.frame(), 80.0, 25.0, false), None, "and not at 80");
+    assert_eq!(hit(&page, f.frame(), PointEpx::new(55.0, 25.0), false), Some(b), "the fixture: the hit test finds it at 55");
+    assert_eq!(hit(&page, f.frame(), PointEpx::new(80.0, 25.0), false), None, "and not at 80");
     let mut input = Input::new();
     let kinds_of = |page: &Page, rt: &mut Runtime, input: &mut Input, samples: &[(Phase, f32, f32)]| -> Vec<bool> {
         let mut activated: Vec<bool> = Vec::new();
         for (k, (phase, x, y)) in samples.iter().enumerate() {
-            let f = KeptFrame::fresh(page, resolve_animated(page, rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
-            let events = input.touch(page, rt, f.frame(), &FixedAdvance, Touch { phase: *phase, x: *x, y: *y, t: k as f64 * 0.05, id: 1, ..Touch::PLAIN });
+            let f = KeptFrame::fresh(page, resolve_animated(page, rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+            let events = input.touch(page, rt, f.frame(), &FixedAdvance, Touch { phase: *phase, at: PointEpx::new(*x, *y), t: k as f64 * 0.05, id: 1, ..Touch::PLAIN });
             activated.push(events.iter().any(|e| e.kind == EventKind::Activate));
         }
         activated
@@ -382,11 +383,11 @@ View v { Button b text=\"x\", width=100, height=50, halign=right, valign=bottom
     rt.go_instant_id(ArrangementId::new(0));
     rt.set_prop(p, PropKey::Scale, Value::VNum(2.0));
     rt.set_prop(b, PropKey::TranslateX, Value::VNum(40.0));
-    let f = KeptFrame::fresh(&page, resolve(&page, &rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+    let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
     // By number: the move, then the scale: drawn at x 80..280.
-    assert_eq!(hit(&page, f.frame(), 250.0, 50.0, false), Some(b), "the fixture: the hit test finds it at 250");
-    assert_eq!(hit(&page, f.frame(), 60.0, 50.0, false), None, "and not at 60");
+    assert_eq!(hit(&page, f.frame(), PointEpx::new(250.0, 50.0), false), Some(b), "the fixture: the hit test finds it at 250");
+    assert_eq!(hit(&page, f.frame(), PointEpx::new(60.0, 50.0), false), None, "and not at 60");
     let mut input = Input::new();
-    assert_eq!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, 100.0, 50.0), (Phase::Up, 250.0, 50.0)]), ["activate"]);
-    assert!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, 100.0, 50.0), (Phase::Up, 60.0, 50.0)]).is_empty(), "a lift at 60 is a slide-off");
+    assert_eq!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, Epx(100.0), Epx(50.0)), (Phase::Up, Epx(250.0), Epx(50.0))]), ["activate"]);
+    assert!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, Epx(100.0), Epx(50.0)), (Phase::Up, Epx(60.0), Epx(50.0))]).is_empty(), "a lift at 60 is a slide-off");
 }

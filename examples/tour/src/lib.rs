@@ -442,7 +442,7 @@ pub mod collage {
 /// Recipe "How do I place something from where layout put a node?"
 /// (`ui/fit_page.gogo`).
 pub mod fit {
-    use turbodot::gogo::{PropKey, Rect, Value};
+    use turbodot::gogo::{PropKey, RectEpx, Value};
     use turbodot::prelude::*;
 
     use crate::AppState;
@@ -451,7 +451,7 @@ pub mod fit {
     #[derive(Default)]
     pub struct FitPage {
         /// The room the picture was last sized for.
-        fitted_for: Rect,
+        fitted_for: RectEpx,
     }
 
     impl Page<AppState> for FitPage {
@@ -461,10 +461,10 @@ pub mod fit {
         fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<Handler>) {}
 
         fn after_layout(&mut self, host: &mut Host<'_, AppState>, layout: &Layout<'_>) {
-            let room: Rect = layout.rect(NAMES.room);
+            let room: RectEpx = layout.rect(NAMES.room);
             if room != self.fitted_for {
                 self.fitted_for = room;
-                host.ui.runtime.set_prop(NAMES.picture, PropKey::Width, Value::VNum(room.w.min(room.h)));
+                host.ui.runtime.set_prop(NAMES.picture, PropKey::Width, Value::VNum(room.w.min(room.h).0));
             }
         }
     }
@@ -478,7 +478,7 @@ pub mod screen_size {
     use std::fmt::Write as _;
 
     use turbodot::prelude::*;
-    use turbodot::orientation::SizePx;
+    use turbodot::orientation::WholeSizePx;
 
     use crate::AppState;
     use crate::ui::screen_page::{Handler, NAMES, PAGE};
@@ -494,7 +494,7 @@ pub mod screen_size {
             let PageUi { page, runtime, .. } = &mut *host.ui;
             // `host.device` is a field apart from `host.ui`: read with
             // the page's nodes held.
-            let size_px: SizePx = host.device.screen().size_px;
+            let size_px: WholeSizePx = host.device.screen().size_px;
             self.text.clear();
             let _ = write!(self.text, "{} x {} px", size_px.w, size_px.h);
             runtime.set_text(page, NAMES.size, &self.text);
@@ -521,7 +521,7 @@ pub mod screen_size {
 /// page itself (`ui/card_page.gogo`).
 pub mod card {
     use turbodot::Tex_Tile_Premul_Srgb_4xU8_RGBA;
-    use turbodot::gogo::Rect;
+    use turbodot::gogo::RectEpx;
     use turbodot::prelude::*;
 
     use crate::AppState;
@@ -552,11 +552,11 @@ pub mod card {
             }
             let Some(layout) = host.ui.layout() else { return };
             self.is_card_wanted = false;
-            let card: Rect = layout.rect(NAMES.card);
+            let card: RectEpx = layout.rect(NAMES.card);
             let place = TexturePlacement {
-                px_per_epx: 3.0,
-                origin_epx: (card.x, card.y),
-                size_px: ((card.w * 3.0).round() as u32, (card.h * 3.0).round() as u32),
+                px_per_epx: PxPerEpx(3.0),
+                origin_epx: card.origin(),
+                size_px: ((card.w * PxPerEpx(3.0)).round().0 as u32, (card.h * PxPerEpx(3.0)).round().0 as u32),
                 turn: None,
             };
             self.card = Some(host.ui.draw_to_texture(gpu, NAMES.card, place));
@@ -597,7 +597,7 @@ pub mod gallery {
 
     impl Default for GalleryPage {
         fn default() -> GalleryPage {
-            GalleryPage { art: None, art_place: TexturePlacement { px_per_epx: 1.0, origin_epx: (0.0, 0.0), size_px: (1024, 960), turn: None }, art_tile: None }
+            GalleryPage { art: None, art_place: TexturePlacement { px_per_epx: PxPerEpx(1.0), origin_epx: PointEpx::ZERO, size_px: (1024, 960), turn: None }, art_tile: None }
         }
     }
 
@@ -608,7 +608,7 @@ pub mod gallery {
         fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<Handler>) {}
 
         fn loaded(&mut self, host: &mut Host<'_, AppState>) {
-            self.art = Some(host.nav.keep_off_screen(ArtPage, 1024.0, 960.0));
+            self.art = Some(host.nav.keep_off_screen(ArtPage, SizeEpx::new(1024.0, 960.0)));
         }
 
         fn before_draw(&mut self, _host: &mut Host<'_, AppState>, gpu: &mut PageGpu<'_>) {
@@ -713,9 +713,10 @@ pub mod world {
     use crate::ui::world_page::{Handler, NAMES, PAGE};
     use crate::{AppState, PassFormats};
 
-    /// How far the camera turns for a move of 1: one epx of a drag, or
-    /// one count of a captured mouse.
+    /// How far the camera turns for one count of a captured mouse.
     pub const TURN_RAD_PER_COUNT: f32 = 0.005;
+    /// A free drag of this many epx turns as one count of a captured mouse.
+    pub const DRAG_EPX_PER_COUNT: Epx = Epx(1.0);
 
     #[derive(Default)]
     pub struct WorldPage {
@@ -732,8 +733,10 @@ pub mod world {
             match event.handler {
                 Handler::Turn => match event.kind {
                     EventKind::Hover(HoverPhase::Over, sample) | EventKind::Pointer(Phase::Move, sample) => {
-                        host.app.yaw_rad += sample.dx * TURN_RAD_PER_COUNT;
-                        host.app.pitch_rad += sample.dy * TURN_RAD_PER_COUNT;
+                        // A captured mouse moves in its own counts, a free
+                        // pointer in epx: the other of the two is zero.
+                        host.app.yaw_rad += (sample.mouse_counts.0 + sample.step.x / DRAG_EPX_PER_COUNT) * TURN_RAD_PER_COUNT;
+                        host.app.pitch_rad += (sample.mouse_counts.1 + sample.step.y / DRAG_EPX_PER_COUNT) * TURN_RAD_PER_COUNT;
                     }
                     _ => {}
                 },
@@ -950,12 +953,12 @@ pub mod counter {
 /// and gets no generated names. No TurboDot in this module: `Hosted`
 /// shows a page of the build the way that file's host does.
 pub mod built_names {
-    use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA, Draw, EventKind, EventList, Finish, FixedAdvance, Input, KeptFrame, NodeId, Orientation, Page, Phase, Rect, Runtime, ScreenClass, StaticPage, Touch};
+    use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA, Draw, EventKind, EventList, Finish, FixedAdvance, Input, KeptFrame, NodeId, Orientation, Page, Phase, PointEpx, RectEpx, Runtime, ScreenClass, SizeEpx, StaticPage, Touch};
 
     use crate::ui;
 
     /// Screen `Hosted` lays its page out for, in epx.
-    const SCREEN_EPX: (f32, f32) = (360.0, 640.0);
+    const SCREEN_EPX: SizeEpx = SizeEpx::new(360.0, 640.0);
 
     /// One page of the build on screen: the page, its state, and the
     /// last frame.
@@ -976,7 +979,7 @@ pub mod built_names {
             let page: Page = Page::from_static(built);
             let rt: Runtime = Runtime::new(&page);
             let mut hosted: Hosted = Hosted { page, rt, input: Input::new(), kept: KeptFrame::default(), draws: Vec::new() };
-            hosted.rt.set_screen(&hosted.page, Orientation::from_view(SCREEN_EPX.0, SCREEN_EPX.1), ScreenClass::from_view(SCREEN_EPX.0, SCREEN_EPX.1));
+            hosted.rt.set_screen(&hosted.page, Orientation::from_view(SCREEN_EPX), ScreenClass::from_view(SCREEN_EPX));
             hosted.frame(0.0);
             hosted
         }
@@ -989,17 +992,17 @@ pub mod built_names {
             }
             // `FixedAdvance` measures text as if every letter had one
             // width: no font is needed.
-            self.kept.frame_retained(&mut self.rt, &self.page, Rect::new(0.0, 0.0, SCREEN_EPX.0, SCREEN_EPX.1), &FixedAdvance, &mut self.draws, None);
+            self.kept.frame_retained(&mut self.rt, &self.page, RectEpx::at(PointEpx::ZERO, SCREEN_EPX), &FixedAdvance, &mut self.draws, None);
         }
 
         /// A finger down and up at the middle of `node`, at `t` seconds.
         ///
         /// Returns the events of both touches.
         pub fn tap(&mut self, node: NodeId, t: f64) -> EventList {
-            let r: Rect = self.kept.rects()[node.index()];
-            let (x, y): (f32, f32) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
-            let mut events: EventList = self.input.touch(&self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, Touch { phase: Phase::Down, x, y, t, id: 1, ..Touch::PLAIN });
-            events.extend(self.input.touch(&self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, Touch { phase: Phase::Up, x, y, t: t + 0.05, id: 1, ..Touch::PLAIN }));
+            let r: RectEpx = self.kept.rects()[node.index()];
+            let at: PointEpx = r.center();
+            let mut events: EventList = self.input.touch(&self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, Touch { phase: Phase::Down, at, t, id: 1, ..Touch::PLAIN });
+            events.extend(self.input.touch(&self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, Touch { phase: Phase::Up, at, t: t + 0.05, id: 1, ..Touch::PLAIN }));
             events
         }
     }
@@ -1097,7 +1100,7 @@ pub mod built_names {
 mod tests {
     use std::sync::Arc;
 
-    use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA, EventList, Mods, PropKey, Rect, Touch};
+    use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA, EventList, Mods, PropKey, RectEpx, Touch};
     use turbodot::prelude::*;
     use turbodot::screen::{EdgesEpx, Screen, SizeEpx};
     use turbodot::{FixedDeviceFacts, PlatformAsk, Program, SavedPages};
@@ -1136,11 +1139,11 @@ mod tests {
     const LAMPS: ui::lamps_page::Names = ui::lamps_page::NAMES;
 
     /// Size the tests lay pages out for, in epx.
-    const SIZE_EPX: (f32, f32) = (480.0, 640.0);
+    const SIZE_EPX: SizeEpx = SizeEpx::new(480.0, 640.0);
 
     /// One frame, `dt` seconds after the last.
     fn frame(program: &mut Program<AppState>, dt: f32) -> bool {
-        program.frame(SIZE_EPX.0, SIZE_EPX.1, dt)
+        program.frame(SIZE_EPX, dt)
     }
 
     /// Frames until no page is on its way in or out.
@@ -1182,10 +1185,10 @@ mod tests {
     /// A tap on the splash's button, and the frame in which the home page
     /// hears its signal.
     fn press_start(program: &mut Program<AppState>) {
-        let start: Rect = program.child_page_ui(HOME.welcome).expect("the splash is set").layout().expect("laid out").rect(WELCOME.start);
-        let (x, y): (f32, f32) = (start.x + start.w / 2.0, start.y + start.h / 2.0);
-        assert!(program.touch(Phase::Down, x, y, 0.5));
-        program.touch(Phase::Up, x, y, 0.55);
+        let start: RectEpx = program.child_page_ui(HOME.welcome).expect("the splash is set").layout().expect("laid out").rect(WELCOME.start);
+        let at: PointEpx = start.center();
+        assert!(program.touch(Phase::Down, at, 0.5));
+        program.touch(Phase::Up, at, 0.55);
         frame(program, 0.016);
     }
 
@@ -1226,8 +1229,8 @@ mod tests {
         let mut program: Program<AppState> = started();
         program.go(CollagePage::default());
         let_the_slides_end(&mut program);
-        let board: Rect = program.ui().layout().expect("laid out").rect(COLLAGE.board);
-        program.pointer(Touch { phase: Phase::Down, x: board.x + 50.0, y: board.y + 50.0, t: 1.0, id: 1, ..Touch::PLAIN });
+        let board: RectEpx = program.ui().layout().expect("laid out").rect(COLLAGE.board);
+        program.pointer(Touch { phase: Phase::Down, at: PointEpx { x: board.x + Epx(50.0), y: board.y + Epx(50.0) }, t: 1.0, id: 1, ..Touch::PLAIN });
         assert_eq!(program.page::<CollagePage>().expect("on screen").fingers, [1]);
         program.paused();
         assert!(program.page::<CollagePage>().expect("on screen").fingers.is_empty(), "no lift comes after a pause");
@@ -1338,7 +1341,7 @@ mod tests {
         }
         assert!(!frame(&mut program, 0.016), "a still page: no frame is asked for");
         assert!(program.with_page::<ToastPage>(|toast, host| toast.say(host, "Saved")));
-        let shows = |program: &Program<AppState>| -> bool { let plate: Rect = program.layer_ui::<ToastPage>().expect("the toast").layout().expect("laid out").rect(TOAST.plate); plate.w > 0.0 && plate.h > 0.0 };
+        let shows = |program: &Program<AppState>| -> bool { let plate: RectEpx = program.layer_ui::<ToastPage>().expect("the toast").layout().expect("laid out").rect(TOAST.plate); plate.w > Epx(0.0) && plate.h > Epx(0.0) };
         assert!(frame(&mut program, 0.5), "the line shows: the toast needs frames");
         assert!(shows(&program));
         assert!(frame(&mut program, 1.0));
@@ -1357,14 +1360,14 @@ mod tests {
         // A long title: the bold face is wider by more than a rounding.
         program.ui_mut().set_text(HOME.caption, "Notes of every kind, in one row");
         frame(&mut program, 0.016);
-        let width_before: f32 = program.ui().layout().expect("laid out").rect(HOME.caption).w;
+        let width_before: Epx = program.ui().layout().expect("laid out").rect(HOME.caption).w;
         program.tap(HOME.pick_font, 2.0);
         frame(&mut program, 0.016);
         let mut has_face: bool = false;
         assert!(program.with_page::<HomePage>(|_, host| has_face = host.fonts.face_key("picked://daniel").is_some()));
         assert!(has_face, "the page's code added the face");
-        let width: f32 = program.ui().layout().expect("laid out").rect(HOME.caption).w;
-        assert!(width > width_before + 1.0, "the title is laid out in the bold face in the frame of the tap: {width_before} then {width}");
+        let width: Epx = program.ui().layout().expect("laid out").rect(HOME.caption).w;
+        assert!(width > width_before + Epx(1.0), "the title is laid out in the bold face in the frame of the tap: {width_before} then {width}");
     }
 
     #[test]
@@ -1373,8 +1376,8 @@ mod tests {
         program.go(FitPage::default());
         let_the_slides_end(&mut program);
         frame(&mut program, 0.016);
-        let room: Rect = program.ui().layout().expect("laid out").rect(FIT.room);
-        assert_eq!((room.w, room.h), (SIZE_EPX.0 - 40.0, SIZE_EPX.1 - 40.0));
+        let room: RectEpx = program.ui().layout().expect("laid out").rect(FIT.room);
+        assert_eq!((room.w, room.h), (SIZE_EPX.w - Epx(40.0), SIZE_EPX.h - Epx(40.0)));
         assert_eq!(program.ui().layout().expect("laid out").rect(FIT.picture).w, room.w.min(room.h));
     }
 
@@ -1385,7 +1388,7 @@ mod tests {
         let_the_slides_end(&mut program);
         assert_eq!(program.ui().text_of(SCREEN.size), Some("480 x 640 px"), "`loaded`");
         // As a loop does when the phone turns: the new screen, then the call.
-        let lying: Screen = Screen::of_view(SizeEpx { w: 640.0, h: 480.0 }, 1.0, EdgesEpx::default());
+        let lying: Screen = Screen::of_view(SizeEpx { w: Epx(640.0), h: Epx(480.0) }, PxPerEpx(1.0), EdgesEpx::default());
         program.set_screen(&lying, EdgesEpx::default());
         program.screen_changed();
         assert_eq!(program.ui().text_of(SCREEN.size), Some("640 x 480 px"), "`screen_changed`");
@@ -1396,11 +1399,12 @@ mod tests {
         let mut program: Program<AppState> = started();
         program.go(WorldPage::default());
         let_the_slides_end(&mut program);
-        let world: Rect = program.ui().layout().expect("laid out").rect(WORLD.world);
-        let (x, y): (f32, f32) = (world.x + 100.0, world.y + 100.0);
-        program.pointer(Touch { phase: Phase::Down, x, y, t: 1.0, id: 1, ..Touch::PLAIN });
-        program.pointer(Touch { phase: Phase::Move, x: x + 20.0, y, t: 1.1, id: 1, ..Touch::PLAIN });
-        program.pointer(Touch { phase: Phase::Up, x: x + 20.0, y, t: 1.2, id: 1, ..Touch::PLAIN });
+        let world: RectEpx = program.ui().layout().expect("laid out").rect(WORLD.world);
+        let at: PointEpx = PointEpx { x: world.x + Epx(100.0), y: world.y + Epx(100.0) };
+        program.pointer(Touch { phase: Phase::Down, at, t: 1.0, id: 1, ..Touch::PLAIN });
+        let dragged: PointEpx = PointEpx { x: at.x + Epx(20.0), y: at.y };
+        program.pointer(Touch { phase: Phase::Move, at: dragged, t: 1.1, id: 1, ..Touch::PLAIN });
+        program.pointer(Touch { phase: Phase::Up, at: dragged, t: 1.2, id: 1, ..Touch::PLAIN });
         assert!((program.app().yaw_rad - 20.0 * TURN_RAD_PER_COUNT).abs() < 1e-6, "a drag of 20 epx: {}", program.app().yaw_rad);
 
         // The page's code writes `capture_mouse=`: the mouse is the
@@ -1418,18 +1422,18 @@ mod tests {
         let mut program: Program<AppState> = started();
         program.go(DrawerPage::default());
         let_the_slides_end(&mut program);
-        let strip_height = |program: &Program<AppState>| -> f32 { program.ui().layout().expect("laid out").rect(DRAWER.drawer.strip).h };
+        let strip_height = |program: &Program<AppState>| -> Epx { program.ui().layout().expect("laid out").rect(DRAWER.drawer.strip).h };
         program.tap(DRAWER.drawer.flip, 1.0);
         for _ in 0..20 {
             frame(&mut program, 0.016);
         }
-        assert_eq!(strip_height(&program), 80.0, "open");
+        assert_eq!(strip_height(&program), Epx(80.0), "open");
         assert_eq!(program.page::<DrawerPage>().expect("on screen").closes_heard, 0);
         program.tap(DRAWER.drawer.flip, 2.0);
         for _ in 0..20 {
             frame(&mut program, 0.016);
         }
-        assert_eq!(strip_height(&program), 20.0, "closed");
+        assert_eq!(strip_height(&program), Epx(20.0), "closed");
         assert_eq!(program.page::<DrawerPage>().expect("on screen").closes_heard, 1);
     }
 
@@ -1476,7 +1480,7 @@ mod tests {
     fn code_moves_each_switch_by_its_own_name() {
         let mut host: Hosted = Hosted::new(&ui::switches_page::PAGE);
         // How far under its switch's top a tile sits.
-        let tile_y = |host: &Hosted, switch: OptionSwitchNames, tile: NodeId| -> f32 { host.kept.rects()[tile.index()].y - host.kept.rects()[switch.root.index()].y };
+        let tile_y = |host: &Hosted, switch: OptionSwitchNames, tile: NodeId| -> Epx { host.kept.rects()[tile.index()].y - host.kept.rects()[switch.root.index()].y };
         assert_eq!(host.rt.arrangement_in(&SWITCHES.restore_switch), OptionSwitchArrangement::Base, "no arrangement on: the body as written");
 
         assert!(!flip_switches(&mut host.rt), "`adjustSwitch` was toggled into `first`");
@@ -1485,10 +1489,10 @@ mod tests {
         for _ in 0..40 {
             host.frame(0.016);
         }
-        assert_eq!(tile_y(&host, SWITCHES.restore_switch, SWITCHES.restore_switch.one), 60.0, "`when second`");
-        assert_eq!(tile_y(&host, SWITCHES.restore_switch, SWITCHES.restore_switch.other), 0.0);
-        assert_eq!(tile_y(&host, SWITCHES.adjust_switch, SWITCHES.adjust_switch.other), -60.0, "`when first`, on the other switch alone");
-        assert_eq!(tile_y(&host, SWITCHES.adjust_switch, SWITCHES.adjust_switch.one), 0.0);
+        assert_eq!(tile_y(&host, SWITCHES.restore_switch, SWITCHES.restore_switch.one), Epx(60.0), "`when second`");
+        assert_eq!(tile_y(&host, SWITCHES.restore_switch, SWITCHES.restore_switch.other), Epx(0.0));
+        assert_eq!(tile_y(&host, SWITCHES.adjust_switch, SWITCHES.adjust_switch.other), Epx(-60.0), "`when first`, on the other switch alone");
+        assert_eq!(tile_y(&host, SWITCHES.adjust_switch, SWITCHES.adjust_switch.one), Epx(0.0));
 
         // Again: `go_in` keeps a switch that is there, `toggle_in` brings one back.
         assert!(flip_switches(&mut host.rt), "`adjustSwitch` was toggled back");
@@ -1529,9 +1533,9 @@ mod tests {
         program.go(CardPage::default());
         let_the_slides_end(&mut program);
         gpu.draw_program(&mut program).expect("the pages are drawn");
-        let card: Rect = program.ui().layout().expect("laid out").rect(ui::card_page::NAMES.card);
+        let card: RectEpx = program.ui().layout().expect("laid out").rect(ui::card_page::NAMES.card);
         let tile = program.page::<CardPage>().expect("on screen").card.as_ref().expect("drawn in `before_draw`");
-        assert_eq!((tile.width(), tile.height()), ((card.w * 3.0).round() as u32, (card.h * 3.0).round() as u32));
+        assert_eq!((tile.width(), tile.height()), ((card.w * PxPerEpx(3.0)).round().0 as u32, (card.h * PxPerEpx(3.0)).round().0 as u32));
 
         // A page kept off screen.
         program.go(GalleryPage::default());
@@ -1546,11 +1550,11 @@ mod tests {
         program.go(ShopPage::default());
         let_the_slides_end(&mut program);
         let picture: turbodot::Picture = gpu.draw_program(&mut program).expect("the pages are drawn");
-        let model: Rect = program.ui().layout().expect("laid out").rect(ui::shop_page::NAMES.model);
-        assert_eq!(picture.at((model.x + model.w / 2.0) as u32, (model.y + model.h / 2.0) as u32), TRIANGLE, "the model, in its Surface");
+        let model: RectEpx = program.ui().layout().expect("laid out").rect(ui::shop_page::NAMES.model);
+        assert_eq!(picture.at((model.x + model.w / 2.0).0 as u32, (model.y + model.h / 2.0).0 as u32), TRIANGLE, "the model, in its Surface");
         program.go(WorldPage::default());
         let_the_slides_end(&mut program);
         let picture: turbodot::Picture = gpu.draw_program(&mut program).expect("the pages are drawn");
-        assert_eq!(picture.at(20, (SIZE_EPX.1 / 2.0) as u32), TRIANGLE, "the world, under the page's nodes");
+        assert_eq!(picture.at(20, (SIZE_EPX.h / 2.0).0 as u32), TRIANGLE, "the world, under the page's nodes");
     }
 }

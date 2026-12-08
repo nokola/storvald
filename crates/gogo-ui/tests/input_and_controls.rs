@@ -4,12 +4,13 @@
 //! written from code, `wrap=` on the press controls, and the plate words
 //! of an Input.
 
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{PropKey, Value};
 use gogo_ui::runtime::{HELD, Runtime, SELECTED};
 use gogo_ui::{ArrangementId, Draw, EventList, EventKind, Input, KeptFrame, Key, Mods, NodeId, Page, Phase, Touch, compile, hit};
+use gogo_ui::{Epx, PointEpx};
 
-const VIEW: Rect = Rect { x: 0.0, y: 0.0, w: 400.0, h: 800.0 };
+const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
 /// One frame of a 60 Hz screen, in seconds.
 const FRAME: f32 = 1.0 / 60.0;
 /// What `FixedAdvance` answers at the default font size (15): the height
@@ -61,18 +62,18 @@ impl Fx {
         self.page.str(self.page.nodes[id].name).to_string()
     }
 
-    fn rect(&self, name: &str) -> Rect {
+    fn rect(&self, name: &str) -> RectEpx {
         self.kept.rects()[self.id(name).index()]
     }
 
-    fn center(&self, name: &str) -> (f32, f32) {
+    fn center(&self, name: &str) -> (Epx, Epx) {
         let r = self.rect(name);
         (r.x + r.w / 2.0, r.y + r.h / 2.0)
     }
 
-    fn touch(&mut self, phase: Phase, x: f32, y: f32) -> EventList {
+    fn touch(&mut self, phase: Phase, x: Epx, y: Epx) -> EventList {
         self.now += 0.01;
-        self.input.touch(&self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, Touch { phase, x, y, t: self.now, id: 1, ..Touch::PLAIN })
+        self.input.touch(&self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, Touch { phase, at: PointEpx { x, y: y }, t: self.now, id: 1, ..Touch::PLAIN })
     }
 
     /// A tap in the middle of `name`, a second after the touch before it
@@ -113,8 +114,8 @@ impl Fx {
 
     /// The left edge of the one circle the page draws: the knob of its
     /// built-in Toggle.
-    fn knob_x(&self) -> f32 {
-        let knobs: Vec<f32> = self.draws.iter().filter_map(|d| if let Draw::Circle { rect, .. } = d { Some(rect.x) } else { None }).collect();
+    fn knob_x(&self) -> Epx {
+        let knobs: Vec<Epx> = self.draws.iter().filter_map(|d| if let Draw::Circle { rect, .. } = d { Some(rect.x) } else { None }).collect();
         assert_eq!(knobs.len(), 1, "{:#?}", self.draws);
         knobs[0]
     }
@@ -123,7 +124,7 @@ impl Fx {
     /// point is on a child of `within`.
     fn is_under(&self, x: f32, y: f32, within: &str) -> bool {
         let root = self.id(within);
-        hit(&self.page, self.kept.frame(), x, y, true).is_some_and(|n| self.kept.look().placed_is_under(&self.page, n, root))
+        hit(&self.page, self.kept.frame(), PointEpx::new(x, y), true).is_some_and(|n| self.kept.look().placed_is_under(&self.page, n, root))
     }
 
     /// The plate quads of the frame, in draw order.
@@ -150,25 +151,25 @@ const SWITCH: &str = "View v { Toggle t text=\"x\", halign=left, valign=top }";
 fn a_tapped_toggle_glides_to_the_other_end() {
     let mut fx = Fx::new(SWITCH);
     let t = fx.id("t");
-    let off: f32 = fx.knob_x();
+    let off: Epx = fx.knob_x();
     fx.tap("t");
     assert!(fx.rt.has(t, SELECTED), "the tap selects at once");
     fx.frame(FRAME);
-    let first: f32 = fx.knob_x();
+    let first: Epx = fx.knob_x();
     fx.frame(FRAME);
-    let second: f32 = fx.knob_x();
+    let second: Epx = fx.knob_x();
     assert_eq!(fx.rt.debug_layout_stats().measured, 0, "a knob on its way measures nothing");
     assert_eq!(fx.rt.debug_layout_stats().placed, 0, "a knob on its way places nothing");
     fx.frames(1.0);
-    let on: f32 = fx.knob_x();
-    assert!(on > off + 10.0, "the knob ends at the other end: {off} -> {on}");
+    let on: Epx = fx.knob_x();
+    assert!(on > off + Epx(10.0), "the knob ends at the other end: {off} -> {on}");
     assert!(first < on, "the frame after the tap the knob has not jumped: {first} (off {off}, on {on})");
     assert!(second > off && second < on, "two frames after the tap the knob is between the ends: {second} (off {off}, on {on})");
     // And back.
     fx.tap("t");
     fx.frame(FRAME);
     fx.frame(FRAME);
-    let back: f32 = fx.knob_x();
+    let back: Epx = fx.knob_x();
     assert!(back > off && back < on, "{back} (off {off}, on {on})");
     fx.frames(1.0);
     assert_eq!(fx.knob_x(), off);
@@ -181,7 +182,7 @@ fn a_toggle_set_from_code_or_by_a_key_glides_too() {
     for flip in ["value", "selected", "key"] {
         let mut fx = Fx::new(SWITCH);
         let t = fx.id("t");
-        let off: f32 = fx.knob_x();
+        let off: Epx = fx.knob_x();
         match flip {
             "value" => fx.rt.set_prop(t, PropKey::Value, Value::VNum(1.0)),
             "selected" => fx.rt.set_state(t, SELECTED, true),
@@ -192,10 +193,10 @@ fn a_toggle_set_from_code_or_by_a_key_glides_too() {
         }
         fx.frame(FRAME);
         fx.frame(FRAME);
-        let moving: f32 = fx.knob_x();
+        let moving: Epx = fx.knob_x();
         fx.frames(1.0);
-        let on: f32 = fx.knob_x();
-        assert!(on > off + 10.0, "{flip}: {off} -> {on}");
+        let on: Epx = fx.knob_x();
+        assert!(on > off + Epx(10.0), "{flip}: {off} -> {on}");
         assert!(moving > off && moving < on, "{flip}: two frames in the knob is between the ends: {moving} (off {off}, on {on})");
     }
 }
@@ -205,20 +206,20 @@ fn a_toggle_set_from_code_or_by_a_key_glides_too() {
 #[test]
 fn a_toggles_own_transition_times_its_knob() {
     let mut jump = Fx::new("View v { Toggle t text=\"x\", halign=left, valign=top { transition duration=0 } }");
-    let off: f32 = jump.knob_x();
+    let off: Epx = jump.knob_x();
     jump.tap("t");
     jump.frame(FRAME);
-    let at_once: f32 = jump.knob_x();
+    let at_once: Epx = jump.knob_x();
     jump.frames(1.0);
-    assert!(at_once > off + 10.0, "duration=0 jumps: {off} -> {at_once}");
+    assert!(at_once > off + Epx(10.0), "duration=0 jumps: {off} -> {at_once}");
     assert_eq!(jump.knob_x(), at_once);
 
     let mut slow = Fx::new("View v { Toggle t text=\"x\", halign=left, valign=top { transition duration=2 } }");
     slow.tap("t");
     slow.frames(1.0);
-    let halfway: f32 = slow.knob_x();
+    let halfway: Epx = slow.knob_x();
     slow.frames(1.5);
-    let on: f32 = slow.knob_x();
+    let on: Epx = slow.knob_x();
     assert!(halfway > off && halfway < on, "a second into a two-second rule the knob is on its way: {halfway} (off {off}, on {on})");
 }
 
@@ -233,7 +234,7 @@ fn a_knob_that_is_not_shown_does_not_travel() {
     assert!(!fx.rt.animating(), "nothing travels on a page that shows no Toggle");
     fx.rt.set_visible(&mut fx.page, p, true);
     fx.frame(FRAME);
-    let shown: f32 = fx.knob_x();
+    let shown: Epx = fx.knob_x();
     fx.frames(1.0);
     assert_eq!(fx.knob_x(), shown, "the knob was at its end when the Toggle appeared");
 }
@@ -245,26 +246,26 @@ fn a_knob_that_is_not_shown_does_not_travel() {
 fn a_dragged_toggle_follows_the_finger_and_stays_held() {
     let mut fx = Fx::new(SWITCH);
     let t = fx.id("t");
-    let off: f32 = fx.knob_x();
-    let r: Rect = fx.rect("t");
-    let (x, y) = (r.x + 8.0, r.y + r.h / 2.0);
+    let off: Epx = fx.knob_x();
+    let r: RectEpx = fx.rect("t");
+    let (x, y) = (r.x + Epx(8.0), r.y + r.h / 2.0);
     fx.touch(Phase::Down, x, y);
-    fx.touch(Phase::Move, x + 10.0, y);
+    fx.touch(Phase::Move, x + Epx(10.0), y);
     fx.frame(FRAME);
-    let under: f32 = fx.knob_x();
+    let under: Epx = fx.knob_x();
     fx.frame(FRAME);
     assert!(under > off, "the knob left its end with the finger: {off} -> {under}");
     assert_eq!(fx.knob_x(), under, "a knob under a finger is there at once, it does not travel");
     assert!(fx.rt.has(t, HELD));
     // Far below the Toggle, and further right.
-    fx.touch(Phase::Move, x + 20.0, y + 300.0);
+    fx.touch(Phase::Move, x + Epx(20.0), y + Epx(300.0));
     fx.frame(FRAME);
-    let further: f32 = fx.knob_x();
+    let further: Epx = fx.knob_x();
     fx.frame(FRAME);
     assert!(fx.rt.has(t, HELD), "`held` lasts through the drag, off the Toggle's box too");
     assert!(further > under, "{under} -> {further}");
     assert_eq!(fx.knob_x(), further, "off its box the knob still follows at once");
-    let events: EventList = fx.touch(Phase::Up, x + 20.0, y + 300.0);
+    let events: EventList = fx.touch(Phase::Up, x + Epx(20.0), y + Epx(300.0));
     assert!(!fx.rt.has(t, HELD), "the lift ends `held`");
     assert!(events.iter().any(|e| matches!(e.kind, EventKind::Change(Value::VBool(true)))), "{events:?}");
 }
@@ -277,7 +278,7 @@ fn a_button_still_loses_held_when_the_finger_slides_off() {
     let (x, y) = fx.center("b");
     fx.touch(Phase::Down, x, y);
     assert!(fx.rt.has(b, HELD));
-    fx.touch(Phase::Move, x, y + 300.0);
+    fx.touch(Phase::Move, x, y + Epx(300.0));
     assert!(!fx.rt.has(b, HELD));
 }
 
@@ -398,10 +399,10 @@ fn a_wedge_counts_from_the_top_like_an_arc() {
 fn an_angle_slot_counts_from_the_top_too() {
     let top = Fx::new(&format!("{DIAL}View v {{ Dial d 48x48, value=0, halign=left, valign=top }}"));
     let (x, y) = top.center("d/dot");
-    assert!((x - 24.0).abs() < 0.01 && (y - 4.0).abs() < 0.01, "at 0 the dot is at 12 o'clock: {x}, {y}");
+    assert!((x - Epx(24.0)).abs() < Epx(0.01) && (y - Epx(4.0)).abs() < Epx(0.01), "at 0 the dot is at 12 o'clock: {x}, {y}");
     let right = Fx::new(&format!("{DIAL}View v {{ Dial d 48x48, value=0.25, halign=left, valign=top }}"));
     let (x, y) = right.center("d/dot");
-    assert!((x - 44.0).abs() < 0.01 && (y - 24.0).abs() < 0.01, "a quarter around the dot is at 3 o'clock: {x}, {y}");
+    assert!((x - Epx(44.0)).abs() < Epx(0.01) && (y - Epx(24.0)).abs() < Epx(0.01), "a quarter around the dot is at 3 o'clock: {x}, {y}");
 }
 
 // ----- `wrap=` on the press controls -----------------------------------------
@@ -413,10 +414,10 @@ fn the_text_of_a_press_control_wraps() {
     for (kind, open, close) in [("Button", "", ""), ("Check", "", ""), ("Toggle", "", ""), ("Radio", "choice pick { ", "; Radio other text=\"o\", visibility=gone }")] {
         let one_line = Fx::new(&format!("View v {{ Column c halign=left, valign=top {{ {open}{kind} k text=\"{LONG}\", width=150{close} }} }}"));
         let folded = Fx::new(&format!("View v {{ Column c halign=left, valign=top {{ {open}{kind} k text=\"{LONG}\", width=150, wrap=true{close} }} }}"));
-        let (flat, tall): (Rect, Rect) = (one_line.rect("k"), folded.rect("k"));
-        assert!(flat.h <= 44.0, "{kind} without `wrap=` holds one line: {flat:?}");
-        assert!(tall.h >= 3.0 * LINE && tall.h > flat.h + LINE, "{kind} with `wrap=true` is as tall as its folded text: {tall:?} (one line: {flat:?})");
-        assert_eq!(tall.w, 150.0, "{kind}: {tall:?}");
+        let (flat, tall): (RectEpx, RectEpx) = (one_line.rect("k"), folded.rect("k"));
+        assert!(flat.h <= Epx(44.0), "{kind} without `wrap=` holds one line: {flat:?}");
+        assert!(tall.h >= Epx(3.0 * LINE) && tall.h > flat.h + Epx(LINE), "{kind} with `wrap=true` is as tall as its folded text: {tall:?} (one line: {flat:?})");
+        assert_eq!(tall.w, Epx(150.0), "{kind}: {tall:?}");
         assert!(folded.text_wraps(), "{kind} draws its text folded");
         assert!(!one_line.text_wraps());
     }
@@ -426,13 +427,13 @@ fn the_text_of_a_press_control_wraps() {
 #[test]
 fn a_hugging_button_folds_its_text_at_its_cap() {
     let fx = Fx::new(&format!("View v {{ Button b text=\"{LONG}\", wrap=true, max_width=150, halign=left, valign=top }}"));
-    let r: Rect = fx.rect("b");
-    assert_eq!(r.w, 150.0, "{r:?}");
-    assert!(r.h >= 3.0 * LINE, "{r:?}");
+    let r: RectEpx = fx.rect("b");
+    assert_eq!(r.w, Epx(150.0), "{r:?}");
+    assert!(r.h >= Epx(3.0 * LINE), "{r:?}");
     // Text that fits stays one line, and the Button is as wide as it.
     let short = Fx::new("View v { Button b text=\"go\", wrap=true, max_width=150, halign=left, valign=top }");
-    let r: Rect = short.rect("b");
-    assert!(r.w < 60.0 && r.h < 2.0 * LINE, "{r:?}");
+    let r: RectEpx = short.rect("b");
+    assert!(r.w < Epx(60.0) && r.h < Epx(2.0 * LINE), "{r:?}");
 }
 
 // ----- the plate of an Input -------------------------------------------------

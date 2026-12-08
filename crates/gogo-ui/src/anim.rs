@@ -6,8 +6,9 @@
 //! is transformed: a player never touches a rect in the arena; the draw
 //! walk applies the channels, and prop lanes land as resolve overrides.
 
-use crate::layout::Rect;
+use crate::layout::RectEpx;
 use crate::page::*;
+use crate::units::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Curve {
@@ -332,7 +333,7 @@ impl Channel {
 /// owns).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Motion {
-    pub translate: [f32; 2],
+    pub translate: PointEpx,
     pub scale: [f32; 2],
     /// Degrees, clockwise, about the node's center.
     pub rotate: f32,
@@ -347,12 +348,13 @@ pub struct Motion {
 }
 
 impl Motion {
-    pub const IDENTITY: Motion = Motion { translate: [0.0, 0.0], scale: [1.0, 1.0], rotate: 0.0, swing: 0.0, opacity: 1.0, color_a: 1.0, reveal: [1.0, 1.0] };
+    pub const IDENTITY: Motion = Motion { translate: PointEpx::ZERO, scale: [1.0, 1.0], rotate: 0.0, swing: 0.0, opacity: 1.0, color_a: 1.0, reveal: [1.0, 1.0] };
 
     pub fn get(&self, c: Channel) -> f32 {
         match c {
-            Channel::TranslateX => self.translate[0],
-            Channel::TranslateY => self.translate[1],
+            // A channel is a plain number to the tween that drives it.
+            Channel::TranslateX => self.translate.x.0,
+            Channel::TranslateY => self.translate.y.0,
             Channel::ScaleX => self.scale[0],
             Channel::ScaleY => self.scale[1],
             Channel::Rotate => self.rotate,
@@ -366,8 +368,8 @@ impl Motion {
 
     pub fn set(&mut self, c: Channel, v: f32) {
         match c {
-            Channel::TranslateX => self.translate[0] = v,
-            Channel::TranslateY => self.translate[1] = v,
+            Channel::TranslateX => self.translate.x = Epx(v),
+            Channel::TranslateY => self.translate.y = Epx(v),
             Channel::ScaleX => self.scale[0] = v,
             Channel::ScaleY => self.scale[1] = v,
             Channel::Rotate => self.rotate = v,
@@ -546,7 +548,7 @@ impl Player {
     /// list anew. Needed because a page slides in and out all day: with
     /// new lists at every start, each start allocated.
     #[allow(clippy::too_many_arguments)]
-    pub fn new(page: &Page, anim: StrId, layer: &mut [Motion], live: &[Motion], held: &[(NodeId, Channel, f32)], pvals: &mut Vec<(NodeId, PropKey, Value)>, plive: &[(NodeId, PropKey, Value)], pheld: &[(NodeId, PropKey, Value)], variant: StrId, finish: Finish, boxes: &[Rect], lists_of: Option<Player>) -> Player {
+    pub fn new(page: &Page, anim: StrId, layer: &mut [Motion], live: &[Motion], held: &[(NodeId, Channel, f32)], pvals: &mut Vec<(NodeId, PropKey, Value)>, plive: &[(NodeId, PropKey, Value)], pheld: &[(NodeId, PropKey, Value)], variant: StrId, finish: Finish, boxes: &[RectEpx], lists_of: Option<Player>) -> Player {
         let (mut tracks, mut ptracks, mut owns, mut owns_props): (Vec<Track>, Vec<PropTrack>, Vec<(NodeId, Channel)>, Vec<(NodeId, PropKey)>) = match lists_of {
             Some(mut ended) => {
                 ended.tracks.clear();
@@ -592,8 +594,8 @@ impl Player {
             };
             for &channel in channels {
                 let axis: f32 = match channel {
-                    Channel::TranslateX => boxes.get(t.node.index()).map(|r| r.w).unwrap_or(0.0),
-                    Channel::TranslateY => boxes.get(t.node.index()).map(|r| r.h).unwrap_or(0.0),
+                    Channel::TranslateX => boxes.get(t.node.index()).map(|r| r.w.0).unwrap_or(0.0),
+                    Channel::TranslateY => boxes.get(t.node.index()).map(|r| r.h.0).unwrap_or(0.0),
                     _ => 100.0,
                 };
                 let raw_from: Option<f32> = t.from.and_then(Value::as_num);
@@ -645,13 +647,13 @@ impl Player {
     /// from pose so the node's first laid-out frame already shows it
     /// displaced (a sheet's first frame is below the screen, not at its
     /// seat). Returns whether anything resolved.
-    pub fn resolve_pending_percent(&mut self, boxes: &[Rect], layer: &mut [Motion]) -> bool {
+    pub fn resolve_pending_percent(&mut self, boxes: &[RectEpx], layer: &mut [Motion]) -> bool {
         let mut resolved: bool = false;
         for track in &mut self.tracks {
             let Some((pct_from, pct_to)) = track.pending_percent else { continue };
             let axis: f32 = match track.channel {
-                Channel::TranslateX => boxes.get(track.node.index()).map(|r| r.w).unwrap_or(0.0),
-                Channel::TranslateY => boxes.get(track.node.index()).map(|r| r.h).unwrap_or(0.0),
+                Channel::TranslateX => boxes.get(track.node.index()).map(|r| r.w.0).unwrap_or(0.0),
+                Channel::TranslateY => boxes.get(track.node.index()).map(|r| r.h.0).unwrap_or(0.0),
                 _ => 100.0,
             };
             if axis <= 0.0 {

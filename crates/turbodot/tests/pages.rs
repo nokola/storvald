@@ -10,8 +10,9 @@
 #![cfg(feature = "ui")]
 
 use gogo_text::TextEngine;
-use gogo_ui::{Buttons, Event, EventKind, EventList, HoverPhase, ImageKey, Images, MOUSE_ID, Mods, NodeId, Orientation, Page, Phase, PointerSample, PxPoint, Rect, ScreenClass, Tool, Touch, compile, has_errors};
+use gogo_ui::{Buttons, Event, EventKind, EventList, HoverPhase, ImageKey, Images, MOUSE_ID, Mods, NodeId, Orientation, Page, Phase, PointerSample, PointPx, RectEpx, ScreenClass, Tool, Touch, compile, has_errors};
 use turbodot::pages::{PageUi, ImageTable, PageId, PagePlatform, PageStack, UiAssets};
+use gogo_ui::{EdgesEpx, Epx, PointEpx, Px, PxPerEpx, SizeEpx};
 
 /// A page with one wide button at its top left.
 const BOTTOM: &str = r#"
@@ -29,7 +30,7 @@ View top {
 "#;
 
 const SIZE: (u32, u32) = (400, 300);
-const EPX: f32 = 1.0;
+const EPX: PxPerEpx = PxPerEpx(1.0);
 
 fn page(text: &str) -> Page {
     let compiled = compile(text, &|_| None);
@@ -43,7 +44,7 @@ fn assets() -> UiAssets {
 }
 
 fn platform() -> PagePlatform {
-    PagePlatform::new([0.0; 4], Orientation::from_view(SIZE.0 as f32, SIZE.1 as f32), ScreenClass::from_view(SIZE.0 as f32, SIZE.1 as f32), None)
+    PagePlatform::new(EdgesEpx::ZERO, Orientation::from_view(SizeEpx::new(SIZE.0 as f32, SIZE.1 as f32)), ScreenClass::from_view(SizeEpx::new(SIZE.0 as f32, SIZE.1 as f32)), None)
 }
 
 /// The two pages in one stack after a frame: `BOTTOM` below, `TOP` above.
@@ -61,12 +62,12 @@ fn node(stack: &PageStack, id: PageId, name: &str) -> NodeId {
     stack.get(id).page.find(name).unwrap_or_else(|| panic!("no node named `{name}`"))
 }
 
-/// A press and a lift at (`x`, `y`).
+/// A press and a lift at (`x`, `y`) epx.
 ///
 /// Returns the page that took the press, with the events of both.
 fn tap(stack: &mut PageStack, assets: &UiAssets, x: f32, y: f32) -> Option<(PageId, EventList)> {
-    let (id, mut events) = stack.touch(Phase::Down, x, y, 1.0, 1, EPX, assets)?;
-    events.extend(stack.touch(Phase::Up, x, y, 1.05, 1, EPX, assets).expect("the lift follows the press").1);
+    let (id, mut events) = stack.touch(Phase::Down, PointEpx::new(x, y), 1.0, 1, EPX, assets)?;
+    events.extend(stack.touch(Phase::Up, PointEpx::new(x, y), 1.05, 1, EPX, assets).expect("the lift follows the press").1);
     Some((id, events))
 }
 
@@ -82,8 +83,8 @@ fn the_outline_gives_each_node_its_kind_its_name_and_its_rectangle() {
     let outline: String = stack.get(id).outline();
     let lines: Vec<&str> = outline.lines().collect();
     assert_eq!(lines, ["View bottom x=0 y=0 w=400 h=300", "  Button wide x=0 y=0 w=300 h=200"], "{outline}");
-    let wide: Rect = stack.get(id).layout().expect("laid out").rect(stack.get(id).node("wide"));
-    assert_eq!((wide.x, wide.y, wide.w, wide.h), (0.0, 0.0, 300.0, 200.0));
+    let wide: RectEpx = stack.get(id).layout().expect("laid out").rect(stack.get(id).node("wide"));
+    assert_eq!((wide.x, wide.y, wide.w, wide.h), (Epx(0.0), Epx(0.0), Epx(300.0), Epx(200.0)));
 }
 
 /// Page covers its viewport when root paints an opaque plate with square
@@ -112,8 +113,8 @@ fn a_page_covers_its_viewport_when_its_root_is_an_opaque_plate() {
 #[test]
 fn a_press_goes_to_the_topmost_page_with_a_node_under_it() {
     let (mut stack, assets, bottom, top) = two_pages();
-    let small: Rect = stack.get(top).kept.rects()[node(&stack, top, "small").index()];
-    assert_eq!((small.x, small.y, small.w, small.h), (0.0, 0.0, 100.0, 50.0));
+    let small: RectEpx = stack.get(top).kept.rects()[node(&stack, top, "small").index()];
+    assert_eq!((small.x, small.y, small.w, small.h), (Epx(0.0), Epx(0.0), Epx(100.0), Epx(50.0)));
 
     let (id, events) = tap(&mut stack, &assets, 50.0, 25.0).expect("a page takes it");
     assert_eq!(id, top);
@@ -142,12 +143,12 @@ fn a_modal_page_takes_a_press_beside_its_nodes() {
 #[test]
 fn a_finger_stays_with_the_page_it_came_down_on() {
     let (mut stack, assets, bottom, top) = two_pages();
-    let (id, _) = stack.touch(Phase::Down, 250.0, 150.0, 1.0, 7, EPX, &assets).expect("the page below takes it");
+    let (id, _) = stack.touch(Phase::Down, PointEpx::new(250.0, 150.0), 1.0, 7, EPX, &assets).expect("the page below takes it");
     assert_eq!(id, bottom);
     assert_eq!(stack.touched_by(7), Some(bottom));
-    let (id, _) = stack.touch(Phase::Move, 50.0, 25.0, 1.1, 7, EPX, &assets).expect("the move follows the finger's page");
+    let (id, _) = stack.touch(Phase::Move, PointEpx::new(50.0, 25.0), 1.1, 7, EPX, &assets).expect("the move follows the finger's page");
     assert_eq!(id, bottom);
-    let (id, events) = stack.touch(Phase::Up, 50.0, 25.0, 1.2, 7, EPX, &assets).expect("the lift follows the finger's page");
+    let (id, events) = stack.touch(Phase::Up, PointEpx::new(50.0, 25.0), 1.2, 7, EPX, &assets).expect("the lift follows the finger's page");
     assert_eq!(id, bottom);
     assert!(events.iter().any(|event| event.kind == EventKind::Activate && event.node == node(&stack, bottom, "wide")), "the tap is the wide button's: {events:?}");
     assert!(!stack.get(top).runtime.dirty, "the page on top saw nothing of the finger");
@@ -220,12 +221,12 @@ fn pad_under_a_button() -> (PageStack, UiAssets, PageId, PageId) {
 #[test]
 fn the_whole_sample_reaches_the_box_under_a_pen() {
     let (mut stack, assets, below, _above) = pad_under_a_button();
-    let pen = Touch { phase: Phase::Down, x: 40.0, y: 30.0, t: 4.0, id: 9, tool: Tool::Pen, buttons: Buttons::PRIMARY.with(Buttons::SECONDARY), pressure: 0.4, tilt: 20.0, tilt_toward: 90.0, mods: Mods::CTRL, window_px: None };
+    let pen = Touch { phase: Phase::Down, at: PointEpx::new(40.0, 30.0), t: 4.0, id: 9, tool: Tool::Pen, buttons: Buttons::PRIMARY.with(Buttons::SECONDARY), pressure: 0.4, tilt: 20.0, tilt_toward: 90.0, mods: Mods::CTRL, window_px: None };
     let (id, events) = stack.pointer(pen, EPX, &assets).expect("the page with the pad takes it");
     assert_eq!(id, below);
     let EventKind::Pointer(phase, sample) = events[0].kind else { panic!("{events:?}") };
     assert_eq!(stack.get(id).page.handler_name(&events[0]), Some("drawn"));
-    assert_eq!((phase, sample.x, sample.y, sample.finger, sample.tool, sample.pressure, sample.tilt, sample.tilt_toward, sample.time, sample.mods), (Phase::Down, 40.0, 30.0, 9, Tool::Pen, 0.4, 20.0, 90.0, 4.0, Mods::CTRL));
+    assert_eq!((phase, sample.at.x, sample.at.y, sample.finger, sample.tool, sample.pressure, sample.tilt, sample.tilt_toward, sample.time, sample.mods), (Phase::Down, Epx(40.0), Epx(30.0), 9, Tool::Pen, 0.4, 20.0, 90.0, 4.0, Mods::CTRL));
     assert!(sample.buttons.has(Buttons::SECONDARY));
 }
 
@@ -235,28 +236,28 @@ fn the_whole_sample_reaches_the_box_under_a_pen() {
 /// handed on as it is.
 #[test]
 fn a_sample_carries_its_place_in_pixels_at_the_scale_the_page_is_laid_out_for() {
-    const DENSE: f32 = 2.5;
+    const DENSE: PxPerEpx = PxPerEpx(2.5);
     let assets: UiAssets = assets();
     let mut stack: PageStack = PageStack::new();
     let id: PageId = stack.add(PageUi::new(page(PAD)));
     stack.frame(0.0, (1000, 750), DENSE, &platform(), &assets);
-    let (_, events) = stack.touch(Phase::Down, 40.0, 30.0, 1.0, 1, DENSE, &assets).expect("the pad takes it");
+    let (_, events) = stack.touch(Phase::Down, PointEpx::new(40.0, 30.0), 1.0, 1, DENSE, &assets).expect("the pad takes it");
     let EventKind::Pointer(_, sample) = events[0].kind else { panic!("{events:?}") };
-    assert_eq!((sample.x_window, sample.y_window, sample.window_px), (40.0, 30.0, PxPoint { x: 100.0, y: 75.0 }));
-    let given = PxPoint { x: 101.13, y: 76.4 };
-    let (_, events) = stack.pointer(Touch { phase: Phase::Move, x: given.x / DENSE, y: given.y / DENSE, t: 1.1, id: 1, window_px: Some(given), ..Touch::PLAIN }, DENSE, &assets).expect("the same page");
+    assert_eq!((sample.window.x, sample.window.y, sample.window_px), (Epx(40.0), Epx(30.0), PointPx { x: Px(100.0), y: Px(75.0) }));
+    let given = PointPx { x: Px(101.13), y: Px(76.4) };
+    let (_, events) = stack.pointer(Touch { phase: Phase::Move, at: PointEpx { x: given.x / DENSE, y: given.y / DENSE }, t: 1.1, id: 1, window_px: Some(given), ..Touch::PLAIN }, DENSE, &assets).expect("the same page");
     let EventKind::Pointer(_, sample) = events[0].kind else { panic!("{events:?}") };
     assert_eq!(sample.window_px, given, "the host's own numbers");
-    stack.touch(Phase::Up, 40.0, 30.0, 1.2, 1, DENSE, &assets);
+    stack.touch(Phase::Up, PointEpx::new(40.0, 30.0), 1.2, 1, DENSE, &assets);
     let mut heard: Vec<(PageId, Event)> = Vec::new();
-    stack.hover(Some(id), Touch::mouse(Phase::Move, 60.0, 20.0, 0.0, Buttons::NONE), &mut heard);
+    stack.hover(Some(id), Touch::mouse(Phase::Move, PointEpx::new(60.0, 20.0), 0.0, Buttons::NONE), &mut heard);
     let EventKind::Hover(_, over) = heard[0].1.kind else { panic!("{heard:?}") };
-    assert_eq!(over.window_px, PxPoint { x: 150.0, y: 50.0 });
+    assert_eq!(over.window_px, PointPx { x: Px(150.0), y: Px(50.0) });
     // Laid out for another scale: the next sample is at that one.
-    stack.frame(0.0, (400, 300), 1.0, &platform(), &assets);
-    let (_, events) = stack.touch(Phase::Down, 40.0, 30.0, 2.0, 1, 1.0, &assets).expect("the pad takes it");
+    stack.frame(0.0, (400, 300), PxPerEpx(1.0), &platform(), &assets);
+    let (_, events) = stack.touch(Phase::Down, PointEpx::new(40.0, 30.0), 2.0, 1, PxPerEpx(1.0), &assets).expect("the pad takes it");
     let EventKind::Pointer(_, sample) = events[0].kind else { panic!("{events:?}") };
-    assert_eq!(sample.window_px, PxPoint { x: 40.0, y: 30.0 });
+    assert_eq!(sample.window_px, PointPx { x: Px(40.0), y: Px(30.0) });
 }
 
 /// The mouse is one pointer: a second button that goes down while a page
@@ -264,18 +265,18 @@ fn a_sample_carries_its_place_in_pixels_at_the_scale_the_page_is_laid_out_for() 
 #[test]
 fn a_second_button_of_the_mouse_stays_with_the_page_that_holds_it() {
     let (mut stack, assets, below, above) = pad_under_a_button();
-    let (first, _) = stack.pointer(Touch::mouse(Phase::Down, 40.0, 30.0, 1.0, Buttons::MIDDLE), EPX, &assets).expect("the pad takes the middle button");
+    let (first, _) = stack.pointer(Touch::mouse(Phase::Down, PointEpx::new(40.0, 30.0), 1.0, Buttons::MIDDLE), EPX, &assets).expect("the pad takes the middle button");
     assert_eq!(first, below);
     // Over the small button of the page above, the left button goes down.
-    let (second, events) = stack.pointer(Touch::mouse(Phase::Down, 390.0, 290.0, 1.1, Buttons::MIDDLE.with(Buttons::PRIMARY)), EPX, &assets).expect("the same page");
+    let (second, events) = stack.pointer(Touch::mouse(Phase::Down, PointEpx::new(390.0, 290.0), 1.1, Buttons::MIDDLE.with(Buttons::PRIMARY)), EPX, &assets).expect("the same page");
     assert_eq!(second, below, "the page that holds the mouse, not the one under it now");
     assert!(matches!(events[0].kind, EventKind::Pointer(Phase::Move, PointerSample { finger: MOUSE_ID, .. })), "a move of the press it has: {events:?}");
     assert!(!stack.get(above).runtime.has(node(&stack, above, "small"), gogo_ui::runtime::HELD), "the button of the page above is not pressed");
-    let (last, events) = stack.pointer(Touch::mouse(Phase::Up, 390.0, 290.0, 1.2, Buttons::NONE), EPX, &assets).expect("the lift follows");
+    let (last, events) = stack.pointer(Touch::mouse(Phase::Up, PointEpx::new(390.0, 290.0), 1.2, Buttons::NONE), EPX, &assets).expect("the lift follows");
     assert_eq!(last, below);
     assert!(matches!(events[0].kind, EventKind::Pointer(Phase::Up, _)));
     // The mouse is free again: a press over the small button is that page's.
-    let (free, _) = stack.pointer(Touch::mouse(Phase::Down, 390.0, 290.0, 2.0, Buttons::PRIMARY), EPX, &assets).expect("the page above");
+    let (free, _) = stack.pointer(Touch::mouse(Phase::Down, PointEpx::new(390.0, 290.0), 2.0, Buttons::PRIMARY), EPX, &assets).expect("the page above");
     assert_eq!(free, above);
 }
 
@@ -285,11 +286,11 @@ fn a_second_button_of_the_mouse_stays_with_the_page_that_holds_it() {
 fn hover_reaches_the_box_under_the_mouse_and_says_when_it_left() {
     let (mut stack, _assets, below, above) = pad_under_a_button();
     let mut heard: Vec<(PageId, Event)> = Vec::new();
-    stack.hover(Some(below), Touch::mouse(Phase::Move, 40.0, 30.0, 0.0, Buttons::NONE), &mut heard);
+    stack.hover(Some(below), Touch::mouse(Phase::Move, PointEpx::new(40.0, 30.0), 0.0, Buttons::NONE), &mut heard);
     assert_eq!(heard.len(), 1);
-    assert!(heard[0].0 == below && matches!(heard[0].1.kind, EventKind::Hover(HoverPhase::Over, PointerSample { x, y, .. }) if x == 40.0 && y == 30.0), "{heard:?}");
+    assert!(heard[0].0 == below && matches!(heard[0].1.kind, EventKind::Hover(HoverPhase::Over, PointerSample { at, .. }) if at == PointEpx::new(40.0, 30.0)), "{heard:?}");
     heard.clear();
-    stack.hover(Some(above), Touch::mouse(Phase::Move, 390.0, 290.0, 0.1, Buttons::NONE), &mut heard);
+    stack.hover(Some(above), Touch::mouse(Phase::Move, PointEpx::new(390.0, 290.0), 0.1, Buttons::NONE), &mut heard);
     assert_eq!(heard.len(), 1, "the button has no `on:hover=`: only the pad hears, that the mouse left");
     assert!(heard[0].0 == below && matches!(heard[0].1.kind, EventKind::Hover(HoverPhase::Left, _)), "{heard:?}");
     heard.clear();
@@ -302,12 +303,12 @@ fn hover_reaches_the_box_under_the_mouse_and_says_when_it_left() {
 /// and a child far inside gets none.
 #[test]
 fn a_child_page_gets_the_part_of_the_inset_its_place_does_not_cover() {
-    let window: Rect = Rect::new(0.0, 0.0, 400.0, 300.0);
+    let window: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 300.0);
     let mut platform: PagePlatform = platform();
-    platform.safe = [10.0, 40.0, 0.0, 20.0];
-    assert_eq!(platform.residual(window, window).safe, [10.0, 40.0, 0.0, 20.0]);
-    assert_eq!(platform.residual(window, Rect::new(4.0, 30.0, 396.0, 260.0)).safe, [6.0, 10.0, 0.0, 10.0]);
-    assert_eq!(platform.residual(window, Rect::new(100.0, 100.0, 100.0, 100.0)).safe, [0.0; 4]);
+    platform.safe = EdgesEpx::new(10.0, 40.0, 0.0, 20.0);
+    assert_eq!(platform.residual(window, window).safe, EdgesEpx::new(10.0, 40.0, 0.0, 20.0));
+    assert_eq!(platform.residual(window, RectEpx::new(4.0, 30.0, 396.0, 260.0)).safe, EdgesEpx::new(6.0, 10.0, 0.0, 10.0));
+    assert_eq!(platform.residual(window, RectEpx::new(100.0, 100.0, 100.0, 100.0)).safe, EdgesEpx::ZERO);
 }
 
 /// A page is laid out again when the insets change, and not when the same
@@ -318,7 +319,7 @@ fn the_same_platform_twice_lays_nothing_out_again() {
     let mut platform: PagePlatform = platform();
     stack.frame(0.0, SIZE, EPX, &platform, &assets);
     assert!(!stack.get(bottom).runtime.dirty);
-    platform.safe = [0.0, 24.0, 0.0, 0.0];
+    platform.safe = EdgesEpx::new(0.0, 24.0, 0.0, 0.0);
     let page_ui: &mut PageUi = stack.get_mut(bottom);
     platform.apply(&page_ui.page, &mut page_ui.runtime);
     assert!(page_ui.runtime.dirty, "new insets ask for a layout");
@@ -425,7 +426,7 @@ fn a_held_button_repeats_through_the_page_stack() {
     let mut stack: PageStack = PageStack::new();
     let id: PageId = stack.add(PageUi::new(page("View held {\n    Button step text=\"+\", width=100, height=100, halign=left, valign=top, on:press=Step, autorepeat_after_sec=0.2, autorepeat_per_sec=10, on:autorepeat=Step\n}\n")));
     stack.frame(0.0, SIZE, EPX, &platform(), &assets);
-    let (pressed, events) = stack.touch(Phase::Down, 50.0, 50.0, 1.0, 1, EPX, &assets).expect("the page takes the press");
+    let (pressed, events) = stack.touch(Phase::Down, PointEpx::new(50.0, 50.0), 1.0, 1, EPX, &assets).expect("the page takes the press");
     assert!(pressed == id && events.iter().any(|event| event.kind == EventKind::Press), "{events:?}");
     let mut heard: Vec<String> = Vec::new();
     let mut repeats: usize = 0;
@@ -441,7 +442,7 @@ fn a_held_button_repeats_through_the_page_stack() {
         }
     }
     assert!(repeats == 2 && heard.iter().all(|name| name == "Step"), "due at 0.2 s and 0.3 s, both to `Step`: {heard:?}");
-    let _ = stack.touch(Phase::Up, 50.0, 50.0, 1.4, 1, EPX, &assets);
+    let _ = stack.touch(Phase::Up, PointEpx::new(50.0, 50.0), 1.4, 1, EPX, &assets);
     stack.frame(1.0, SIZE, EPX, &platform(), &assets);
     assert!(stack.next_autorepeats(0).is_none(), "no repeat after the lift");
 }

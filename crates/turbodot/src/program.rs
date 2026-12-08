@@ -9,7 +9,7 @@ use std::sync::Arc;
 use gogo_text::TextEngine;
 use gogo_ui::page::StaticPage;
 use gogo_ui::reload::{BuildTables, Reloader, Sources};
-use gogo_ui::{Buttons, CapturedMouse, Draw, Event, EventList, Hook, ImageKey, Key, Locale, MOUSE_ID, Mods, NO_NODE, NodeId, NodeName, Orientation, Phase, PropKey, PxPoint, Rect, ScreenClass, Touch, Value};
+use gogo_ui::{Buttons, CapturedMouse, Draw, Event, EventList, Hook, ImageKey, Key, Locale, MOUSE_ID, Mods, NO_NODE, NodeId, NodeName, Orientation, Phase, PropKey, PointPx, RectEpx, ScreenClass, Touch, Value};
 
 use crate::app::{App, AppHost, AppPlatform};
 use crate::device_facts::{DeviceFacts, DeviceRef, NO_DEVICE, ProgramFacts};
@@ -22,6 +22,7 @@ use crate::platform::{PickedImage, Platform, PlatformAsk, PlatformAsks, SaveFail
 use crate::restore::{Restorable, Restorer, SaveHost, SavedFile, SavedPage, SavedPages, WaitingAsk};
 use crate::screen::{EdgesEpx, Screen, SizeEpx};
 use crate::script_fonts::ScriptFont;
+use gogo_ui::{Epx, PointEpx, PxPerEpx};
 
 /// Root of a page: first node of its file.
 const ROOT: NodeId = NodeId::new(0);
@@ -96,7 +97,7 @@ impl Way {
 /// at a scale each draw names (`TexturePlacement::px_per_epx`). Laid
 /// out at the window's scale, its texts would be measured for a screen
 /// it is never shown on, and differ from phone to phone.
-const OFF_SCREEN_PX_PER_EPX: f32 = 1.0;
+const OFF_SCREEN_PX_PER_EPX: PxPerEpx = PxPerEpx::ONE;
 
 /// How many times in one frame `Page::after_layout` calls are made
 /// again for pages laid out by what an earlier such call asked of `Nav`.
@@ -141,7 +142,7 @@ struct CapturedBy {
     surface: NodeId,
     /// Where the mouse was when it was captured, in epx: every sample
     /// of a captured mouse says this place.
-    at: (f32, f32),
+    at: PointEpx,
 }
 
 /// A program's pages, run with no window and no GPU.
@@ -183,12 +184,12 @@ pub struct Program<A = ()> {
     /// (`set_screen_and_insets`): `frame` then leaves them alone.
     is_screen_from_host: bool,
     /// Device pixels per epx.
-    epx: f32,
+    px_per_epx: PxPerEpx,
     /// Mouse buttons down, as the last sample of the mouse said
     /// (`mouse_button`, or one a host handed to `pointer`).
     mouse_buttons: Buttons,
     /// Where the mouse is, as its last sample said, in epx.
-    mouse_at: (f32, f32),
+    mouse_at: PointEpx,
     /// Surface that has the mouse (`is_mouse_captured`).
     captured: Option<CapturedBy>,
     /// As `set_window_focused` was told. True until told otherwise.
@@ -197,7 +198,7 @@ pub struct Program<A = ()> {
     /// between moves: a move allocates nothing.
     hover_events: Vec<(PageId, Event)>,
     /// Width and height of last frame, in epx.
-    size: (f32, f32),
+    size: SizeEpx,
     /// Keys of freed pages' textures (`PageUi::set_picture_texture`):
     /// renderer lets go of them at next GPU frame.
     #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
@@ -346,8 +347,8 @@ impl<A: App> Program<A> {
             return Err("no page names a font, so no text can be drawn: write `theme { font = \"res://assets/<file>.ttf\" }` in a page".to_string());
         }
         let assets: UiAssets = UiAssets::new(TextEngine::new(built.fonts.iter().copied()), crate::pictures::image_table(built.tables, built.release_unused));
-        let platform: PagePlatform = PagePlatform::new([0.0; 4], Orientation::from_view(1.0, 1.0), ScreenClass::from_view(1.0, 1.0), None);
-        let mut program: Program<A> = Program { app, languages: Languages::default(), assets, platform, stack: PageStack::new(), objects: Vec::new(), back_stack: Vec::new(), cached: Vec::new(), is_kind_checked: Vec::new(), has_played_entrances: Vec::new(), on_their_way: Vec::new(), nav: Nav::new(), reload, is_screen_from_host: false, epx: 1.0, mouse_buttons: Buttons::NONE, mouse_at: (0.0, 0.0), captured: None, is_window_focused: true, hover_events: Vec::new(), size: (0.0, 0.0),
+        let platform: PagePlatform = PagePlatform::new(EdgesEpx::ZERO, Orientation::from_view(SizeEpx::new(1.0, 1.0)), ScreenClass::from_view(SizeEpx::new(1.0, 1.0)), None);
+        let mut program: Program<A> = Program { app, languages: Languages::default(), assets, platform, stack: PageStack::new(), objects: Vec::new(), back_stack: Vec::new(), cached: Vec::new(), is_kind_checked: Vec::new(), has_played_entrances: Vec::new(), on_their_way: Vec::new(), nav: Nav::new(), reload, is_screen_from_host: false, px_per_epx: PxPerEpx(1.0), mouse_buttons: Buttons::NONE, mouse_at: PointEpx::ZERO, captured: None, is_window_focused: true, hover_events: Vec::new(), size: SizeEpx::ZERO,
             pictures_to_release: Vec::new(),
             code_pictures_to_release: Vec::new(),
             arrived: None,
@@ -830,20 +831,20 @@ impl<A: App> Program<A> {
     /// Needed because text is shaped in device pixels: at 150 % a letter
     /// has more pixels, and measured at 100 % it comes out soft and a
     /// little off its place.
-    pub fn set_epx(&mut self, epx: f32) {
-        if epx != self.epx {
-            self.epx = epx;
+    pub fn set_px_per_epx(&mut self, px_per_epx: PxPerEpx) {
+        if px_per_epx != self.px_per_epx {
+            self.px_per_epx = px_per_epx;
             self.make_screen_of_size();
         }
     }
 
     /// Device pixels per epx, as last set.
-    pub fn epx(&self) -> f32 {
-        self.epx
+    pub fn px_per_epx(&self) -> PxPerEpx {
+        self.px_per_epx
     }
 
     /// Width and height of last frame in epx. (0, 0) before first frame.
-    pub fn size(&self) -> (f32, f32) {
+    pub fn size(&self) -> SizeEpx {
         self.size
     }
 
@@ -859,23 +860,23 @@ impl<A: App> Program<A> {
 
     /// One frame, `dt` seconds after last: program's state first
     /// (`App::frame`), then pages: moves page animations, lays out
-    /// every changed page for `width` x `height`, ends the way of each
+    /// every changed page for `view`, ends the way of each
     /// page whose root's anim is over.
     ///
     /// Returns true while something still moves, or state or a page
     /// needs more frames (`App::needs_frames`, `Page::needs_frames`).
     /// Host may stop asking for frames on false.
-    pub fn frame(&mut self, width: f32, height: f32, dt: f32) -> bool {
+    pub fn frame(&mut self, view: SizeEpx, dt: f32) -> bool {
         // Before state's call: its `frame` reads the screen this frame
         // is laid out for (`DeviceRef::screen`).
-        if (width, height) != self.size {
-            self.set_size(width, height);
+        if view != self.size {
+            self.set_size(view);
         }
         self.app_frame(dt);
         self.frame_after_size(dt) || self.needs_frames()
     }
 
-    /// Takes `width` x `height` epx as frame's size. With no screen of
+    /// Takes `view` as frame's size. With no screen of
     /// host's (`set_screen`, `set_screen_and_insets`), makes one of the
     /// size: orientation and class off its shape, no insets.
     ///
@@ -883,10 +884,10 @@ impl<A: App> Program<A> {
     /// frame that changes nothing pays one compare.
     #[cold]
     #[inline(never)]
-    fn set_size(&mut self, width: f32, height: f32) {
-        self.size = (width, height);
+    fn set_size(&mut self, view: SizeEpx) {
+        self.size = view;
         if !self.is_screen_from_host {
-            self.platform.set_screen_and_insets([0.0; 4], Orientation::from_view(width, height), ScreenClass::from_view(width, height));
+            self.platform.set_screen_and_insets(EdgesEpx::ZERO, Orientation::from_view(view), ScreenClass::from_view(view));
         }
         self.make_screen_of_size();
     }
@@ -898,8 +899,8 @@ impl<A: App> Program<A> {
         if self.is_screen_measured {
             return;
         }
-        let safe: EdgesEpx = EdgesEpx::from_array(self.platform.safe);
-        self.facts.screen = Screen::of_view(SizeEpx { w: self.size.0, h: self.size.1 }, self.epx, safe);
+        let safe: EdgesEpx = self.platform.safe;
+        self.facts.screen = Screen::of_view(self.size, self.px_per_epx, safe);
         self.facts.safe = safe;
     }
 
@@ -949,9 +950,9 @@ impl<A: App> Program<A> {
     /// Pages' part of a frame: all of `frame` but state's call. The
     /// loop's, which times state's part and pages' part apart.
     #[cfg(feature = "window")]
-    pub(crate) fn frame_after_app(&mut self, width: f32, height: f32, dt: f32) -> bool {
-        if (width, height) != self.size {
-            self.set_size(width, height);
+    pub(crate) fn frame_after_app(&mut self, view: SizeEpx, dt: f32) -> bool {
+        if view != self.size {
+            self.set_size(view);
         }
         self.frame_after_size(dt)
     }
@@ -995,7 +996,7 @@ impl<A: App> Program<A> {
         self.place_code_pictures();
         #[cfg(feature = "ads")]
         self.tell_ad_boxes_whether_loaded();
-        let size_px: (u32, u32) = (((self.size.0 * self.epx).round() as u32).max(1), ((self.size.1 * self.epx).round() as u32).max(1));
+        let size_px: (u32, u32) = (((self.size.w * self.px_per_epx).round().0 as u32).max(1), ((self.size.h * self.px_per_epx).round().0 as u32).max(1));
         is_moving |= self.frame_pages(dt, size_px);
         // Repeats of Buttons held down that fell due in this frame: their
         // code runs now, and what it writes is laid out in this frame.
@@ -1103,7 +1104,7 @@ impl<A: App> Program<A> {
         for i in 0..self.kept_off_screen.len() {
             let kept: KeptOffScreen = self.kept_off_screen[i];
             if self.stack.is_ordered(kept.keeper) {
-                let platform: PagePlatform = PagePlatform::new([0.0; 4], Orientation::from_view(kept.width, kept.height), ScreenClass::from_view(kept.width, kept.height), self.platform.locale.clone());
+                let platform: PagePlatform = PagePlatform::new(EdgesEpx::ZERO, Orientation::from_view(kept.size), ScreenClass::from_view(kept.size), self.platform.locale.clone());
                 is_moving |= self.stack.get_mut(kept.page).frame(dt, kept.size_px(), OFF_SCREEN_PX_PER_EPX, &platform, &self.assets);
             }
         }
@@ -1129,14 +1130,14 @@ impl<A: App> Program<A> {
     }
 
     /// Keeps `page` off screen for page `keeper`.
-    fn keep_off_screen(&mut self, keeper: PageId, handle: OffScreenPage, page: Box<dyn PageObject<A>>, width: f32, height: f32) {
+    fn keep_off_screen(&mut self, keeper: PageId, handle: OffScreenPage, page: Box<dyn PageObject<A>>, size: SizeEpx) {
         if !self.stack.contains(keeper) {
             return; // asking page was freed before its request's turn
         }
         let id: PageId = self.make(page, true, None);
         self.stack.order_remove(id);
         self.parent_of[id.index()] = Some((keeper, NO_NODE));
-        self.kept_off_screen.push(KeptOffScreen { handle, page: id, keeper, width, height });
+        self.kept_off_screen.push(KeptOffScreen { handle, page: id, keeper, size });
         self.call(id, |page, host| page.show(host));
     }
 
@@ -1152,17 +1153,17 @@ impl<A: App> Program<A> {
     }
 
     /// Calls `Page::after_layout` of page `id`, then lays the page out
-    /// again for `size_px` at `epx` when it wrote something there.
+    /// again for `size_px` at `px_per_epx` when it wrote something there.
     ///
     /// Returns true when it was laid out again.
-    fn tell_page_laid_out(&mut self, id: PageId, size_px: (u32, u32), epx: f32) -> bool {
+    fn tell_page_laid_out(&mut self, id: PageId, size_px: (u32, u32), px_per_epx: PxPerEpx) -> bool {
         self.stack.get_mut(id).is_layout_new = false;
         self.call(id, |page, host| page.after_layout(host));
         let page_ui: &mut PageUi = self.stack.get_mut(id);
         if !page_ui.runtime.dirty {
             return false;
         }
-        page_ui.relayout(size_px, epx, &self.assets);
+        page_ui.relayout(size_px, px_per_epx, &self.assets);
         // That layout is of page's own writes: no second call.
         page_ui.is_layout_new = false;
         true
@@ -1199,7 +1200,7 @@ impl<A: App> Program<A> {
                     continue;
                 }
                 was_a_page_told = true;
-                if self.tell_page_laid_out(id, size_px, self.epx) {
+                if self.tell_page_laid_out(id, size_px, self.px_per_epx) {
                     is_moving |= self.stack.get(id).runtime.is_moving();
                     is_moving |= self.frame_child_pages_of(id, size_px);
                     has_backdrop_box_moved |= self.backdrop_box.is_some_and(|(on_it, _)| on_it == id) && self.has_backdrop_box_moved();
@@ -1238,7 +1239,7 @@ impl<A: App> Program<A> {
     #[inline(never)]
     fn has_backdrop_box_moved(&self) -> bool {
         let Some(backdrop) = self.backdrop else { return false };
-        let in_box: Option<Rect> = self.backdrop_box_rect();
+        let in_box: Option<RectEpx> = self.backdrop_box_rect();
         let is_wanted_drawn: bool = self.is_backdrop_shown && in_box.is_some();
         is_wanted_drawn != self.stack.is_ordered(backdrop) || in_box.is_some_and(|rect| self.stack.get(backdrop).viewport != Some(rect))
     }
@@ -1249,14 +1250,14 @@ impl<A: App> Program<A> {
     /// Returns `None` while no page names a box, and while the box is not
     /// drawn: gone, hidden, or under such a box, or its page not laid out
     /// yet.
-    fn backdrop_box_rect(&self) -> Option<Rect> {
+    fn backdrop_box_rect(&self) -> Option<RectEpx> {
         let (on_it, node) = self.backdrop_box?;
         if !self.stack.contains(on_it) {
             return None;
         }
         let on_it_ui: &PageUi = self.stack.get(on_it);
         let is_drawn: bool = on_it_ui.kept.is_laid_out() && on_it_ui.runtime.draw_run(&on_it_ui.page, node).is_some();
-        is_drawn.then(|| crate::pages::whole_px(on_it_ui.rect_at_last_layout(node), self.epx))
+        is_drawn.then(|| crate::pages::whole_px(on_it_ui.rect_at_last_layout(node), self.px_per_epx))
     }
 
     /// Lays out again each child page of page `parent`, in
@@ -1269,7 +1270,7 @@ impl<A: App> Program<A> {
     ///
     /// Returns true while something of those pages moves.
     fn frame_child_pages_of(&mut self, parent: PageId, size_px: (u32, u32)) -> bool {
-        let window: Rect = Rect::new(0.0, 0.0, self.size.0, self.size.1);
+        let window: RectEpx = RectEpx::at(PointEpx::ZERO, self.size);
         let mut is_moving: bool = false;
         for i in 0..self.child_order.len() {
             let id: PageId = self.child_order[i];
@@ -1278,11 +1279,11 @@ impl<A: App> Program<A> {
                 continue;
             }
             let parent_ui: &PageUi = self.stack.get(parent);
-            let rect: Rect = crate::pages::whole_px(parent_ui.rect_at_last_layout(node), self.epx);
+            let rect: RectEpx = crate::pages::whole_px(parent_ui.rect_at_last_layout(node), self.px_per_epx);
             let node_pose: Option<PagePose> = parent_ui.drawn_pose(node);
             let page: &mut PageUi = self.stack.get_mut(id);
             page.viewport = Some(rect);
-            is_moving |= page.frame(0.0, size_px, self.epx, &self.platform.residual(window, rect), &self.assets);
+            is_moving |= page.frame(0.0, size_px, self.px_per_epx, &self.platform.residual(window, rect), &self.assets);
             page.pose = PagePose::both(node_pose, page.root_pose());
             is_moving |= self.frame_child_pages_of(id, size_px);
         }
@@ -1309,7 +1310,7 @@ impl<A: App> Program<A> {
         }
         let Some(surface) = wanted else { return };
         if self.stack.touched_by(MOUSE_ID).is_some() {
-            self.pointer(Touch::mouse(Phase::Cancel, self.mouse_at.0, self.mouse_at.1, 0.0, self.mouse_buttons));
+            self.pointer(Touch::mouse(Phase::Cancel, self.mouse_at, 0.0, self.mouse_buttons));
         }
         self.unhover();
         self.captured = Some(CapturedBy { page: top, surface, at: self.mouse_at });
@@ -1384,7 +1385,7 @@ impl<A: App> Program<A> {
     ///
     /// From first call on, `frame` leaves the three alone: host calls
     /// again when one changes. Every page has them from next frame.
-    pub fn set_screen_and_insets(&mut self, safe: [f32; 4], orientation: Orientation, class: ScreenClass) {
+    pub fn set_screen_and_insets(&mut self, safe: EdgesEpx, orientation: Orientation, class: ScreenClass) {
         self.is_screen_from_host = true;
         self.platform.set_screen_and_insets(safe, orientation, class);
         self.make_screen_of_size();
@@ -1409,9 +1410,9 @@ impl<A: App> Program<A> {
         self.is_screen_from_host = true;
         self.facts.screen = *screen;
         self.facts.safe = safe;
-        self.epx = screen.px_per_epx;
+        self.px_per_epx = screen.px_per_epx;
         let view: SizeEpx = screen.view_epx;
-        self.platform.set_screen_and_insets(safe.to_array(), Orientation::from_view(view.w, view.h), ScreenClass::from_view(view.w, view.h));
+        self.platform.set_screen_and_insets(safe, Orientation::from_view(view), ScreenClass::from_view(view));
     }
 
     /// Screen every page is laid out against, as state and pages read
@@ -1512,14 +1513,14 @@ impl<A: App> Program<A> {
     ///
     /// Returns false when no page took the touch: host hands it to what
     /// is under the pages. Before first frame there is nothing to touch.
-    pub fn touch_finger(&mut self, phase: Phase, x: f32, y: f32, t: f64, finger: u64) -> bool {
-        self.pointer(crate::pages::plain_touch(phase, x, y, t, finger))
+    pub fn touch_finger(&mut self, phase: Phase, at: PointEpx, t: f64, finger: u64) -> bool {
+        self.pointer(crate::pages::plain_touch(phase, at, t, finger))
     }
 
     /// `touch_finger` for the mouse's primary button, or for a test with
     /// one finger.
-    pub fn touch(&mut self, phase: Phase, x: f32, y: f32, t: f64) -> bool {
-        self.pointer(Touch::mouse(phase, x, y, t, Buttons::PRIMARY))
+    pub fn touch(&mut self, phase: Phase, at: PointEpx, t: f64) -> bool {
+        self.pointer(Touch::mouse(phase, at, t, Buttons::PRIMARY))
     }
 
     /// Hands one sample of one pointer to the page it belongs to, with
@@ -1543,7 +1544,7 @@ impl<A: App> Program<A> {
         // began uncaptured, the `Cancel` when a Surface takes the mouse).
         if touch.id == MOUSE_ID {
             self.mouse_buttons = if touch.phase == Phase::Up { Buttons::NONE } else { touch.buttons };
-            self.mouse_at = (touch.x, touch.y);
+            self.mouse_at = touch.at;
         }
         if !self.stack.get(self.top()).kept.is_laid_out() {
             return false;
@@ -1551,16 +1552,16 @@ impl<A: App> Program<A> {
         let held_by: Option<PageId> = self.stack.touched_by(touch.id);
         // A press no page takes still goes to page whose field holds the
         // text caret, so the field ends its edit.
-        let taker: Option<PageId> = if touch.phase == Phase::Down && held_by.is_none() { self.page_that_takes(touch.x, touch.y).or_else(|| self.caret_holder().map(|(id, _)| id)) } else { held_by };
+        let taker: Option<PageId> = if touch.phase == Phase::Down && held_by.is_none() { self.page_that_takes(touch.at).or_else(|| self.caret_holder().map(|(id, _)| id)) } else { held_by };
         let Some(id) = taker else { return false };
-        let events: EventList = self.stack.pointer_to(id, touch, self.epx, &self.assets);
+        let events: EventList = self.stack.pointer_to(id, touch, self.px_per_epx, &self.assets);
         self.hand_events(id, &events);
         true
     }
 
     /// `pointer` for a host that has the sample's place from the
     /// platform in device pixels: `window_px`, from the window's top
-    /// left corner. `touch.x` and `touch.y` are not read.
+    /// left corner. `touch.at` is not read.
     ///
     /// Needed so the divide by the screen's scale is made once, here,
     /// and a box that works in pixels (a painting) gets the platform's
@@ -1569,29 +1570,29 @@ impl<A: App> Program<A> {
     ///
     /// Returns false when no page took the sample. A sample allocates
     /// nothing.
-    pub fn pointer_px(&mut self, window_px: PxPoint, touch: Touch) -> bool {
-        self.pointer(Touch { x: window_px.x / self.epx, y: window_px.y / self.epx, window_px: Some(window_px), ..touch })
+    pub fn pointer_px(&mut self, window_px: PointPx, touch: Touch) -> bool {
+        self.pointer(Touch { at: window_px / self.px_per_epx, window_px: Some(window_px), ..touch })
     }
 
-    /// Mouse moved to (`x`, `y`), with `mods` held, at time `t`.
+    /// Mouse moved to `at`, with `mods` held, at time `t`.
     ///
     /// Needed so a host with a window has one call per mouse event: a
     /// move with a button down is a move of the mouse's press; with none
     /// down it is a hover.
     ///
     /// Returns false when no page took it.
-    pub fn mouse_moved(&mut self, x: f32, y: f32, t: f64, mods: Mods) -> bool {
+    pub fn mouse_moved(&mut self, at: PointEpx, t: f64, mods: Mods) -> bool {
         // A captured mouse has no place: its moves come through
         // `captured_mouse_moved`.
         if self.captured.is_some() {
             return true;
         }
-        self.mouse_at = (x, y);
-        let sample: Touch = Touch { mods, ..Touch::mouse(Phase::Move, x, y, t, self.mouse_buttons) };
+        self.mouse_at = at;
+        let sample: Touch = Touch { mods, ..Touch::mouse(Phase::Move, at, t, self.mouse_buttons) };
         if self.mouse_buttons.is_none() { self.hover_sample(sample) } else { self.pointer(sample) }
     }
 
-    /// One mouse button went down or lifted at (`x`, `y`). `button`: one
+    /// One mouse button went down or lifted at `at`. `button`: one
     /// of `Buttons::PRIMARY` (left), `SECONDARY` (right), `MIDDLE`.
     ///
     /// Needed because the mouse is one pointer: its press starts with
@@ -1600,7 +1601,7 @@ impl<A: App> Program<A> {
     /// keeps that set.
     ///
     /// Returns false when no page took it.
-    pub fn mouse_button(&mut self, button: Buttons, is_down: bool, x: f32, y: f32, t: f64, mods: Mods) -> bool {
+    pub fn mouse_button(&mut self, button: Buttons, is_down: bool, at: PointEpx, t: f64, mods: Mods) -> bool {
         let before: Buttons = self.mouse_buttons;
         self.mouse_buttons = if is_down { before.with(button) } else { before.without(button) };
         let Some(phase) = Phase::of_mouse_buttons(before, self.mouse_buttons) else { return false };
@@ -1608,8 +1609,8 @@ impl<A: App> Program<A> {
             self.to_captured(CapturedMouse::Press(phase), t, mods);
             return true;
         }
-        self.mouse_at = (x, y);
-        self.pointer(Touch { mods, ..Touch::mouse(phase, x, y, t, self.mouse_buttons) })
+        self.mouse_at = at;
+        self.pointer(Touch { mods, ..Touch::mouse(phase, at, t, self.mouse_buttons) })
     }
 
     /// True for page on its way out, and for a child page of one.
@@ -1637,25 +1638,25 @@ impl<A: App> Program<A> {
         if self.backdrop_box.is_some() {
             is_moving = self.frame_pages_around_backdrop_box(dt, size_px);
         } else {
-            let Program { stack, assets, platform, parent_of, epx, .. } = self;
+            let Program { stack, assets, platform, parent_of, px_per_epx, .. } = self;
             for (id, page) in stack.iter_mut() {
                 if parent_of[id.index()].is_none() {
-                    is_moving |= page.frame(dt, size_px, *epx, platform, assets);
+                    is_moving |= page.frame(dt, size_px, *px_per_epx, platform, assets);
                     page.pose = page.root_pose();
                 }
             }
         }
-        let Program { stack, assets, platform, parent_of, child_order, epx, size, .. } = self;
-        let window: Rect = Rect::new(0.0, 0.0, size.0, size.1);
+        let Program { stack, assets, platform, parent_of, child_order, px_per_epx, size, .. } = self;
+        let window: RectEpx = RectEpx { x: Epx(0.0), y: Epx(0.0), w: size.w, h: size.h };
         for i in 0..child_order.len() {
             let id: PageId = child_order[i];
             let Some((parent, node)) = parent_of[id.index()] else { continue };
             let parent_ui: &PageUi = stack.get(parent);
-            let rect: Rect = if parent_ui.kept.is_laid_out() { crate::pages::whole_px(parent_ui.rect_at_last_layout(node), *epx) } else { Rect::new(0.0, 0.0, 0.0, 0.0) };
+            let rect: RectEpx = if parent_ui.kept.is_laid_out() { crate::pages::whole_px(parent_ui.rect_at_last_layout(node), *px_per_epx) } else { RectEpx::new(0.0, 0.0, 0.0, 0.0) };
             let node_pose: Option<PagePose> = parent_ui.drawn_pose(node);
             let page: &mut PageUi = stack.get_mut(id);
             page.viewport = Some(rect);
-            is_moving |= page.frame(dt, size_px, *epx, &platform.residual(window, rect), assets);
+            is_moving |= page.frame(dt, size_px, *px_per_epx, &platform.residual(window, rect), assets);
             page.pose = PagePose::both(node_pose, page.root_pose());
         }
         is_moving
@@ -1676,11 +1677,11 @@ impl<A: App> Program<A> {
     #[inline(never)]
     fn frame_pages_around_backdrop_box(&mut self, dt: f32, size_px: (u32, u32)) -> bool {
         let backdrop: Option<PageId> = self.backdrop;
-        let Program { stack, assets, platform, parent_of, epx, .. } = self;
+        let Program { stack, assets, platform, parent_of, px_per_epx, .. } = self;
         let mut is_moving: bool = false;
         for (id, page) in stack.iter_mut() {
             if parent_of[id.index()].is_none() && Some(id) != backdrop {
-                is_moving |= page.frame(dt, size_px, *epx, platform, assets);
+                is_moving |= page.frame(dt, size_px, *px_per_epx, platform, assets);
                 page.pose = page.root_pose();
             }
         }
@@ -1700,7 +1701,7 @@ impl<A: App> Program<A> {
     /// Returns true while something of backdrop page moves.
     fn frame_backdrop_in_its_box(&mut self, dt: f32, size_px: (u32, u32)) -> bool {
         let Some(backdrop) = self.backdrop else { return false };
-        let box_rect: Option<Rect> = self.backdrop_box_rect();
+        let box_rect: Option<RectEpx> = self.backdrop_box_rect();
         let is_wanted_drawn: bool = self.is_backdrop_shown && box_rect.is_some();
         if is_wanted_drawn != self.stack.is_ordered(backdrop) {
             if is_wanted_drawn {
@@ -1713,10 +1714,10 @@ impl<A: App> Program<A> {
             self.assets.note_layout_ran();
         }
         let Some(rect) = box_rect else { return false };
-        let window: Rect = Rect::new(0.0, 0.0, self.size.0, self.size.1);
+        let window: RectEpx = RectEpx::at(PointEpx::ZERO, self.size);
         let page: &mut PageUi = self.stack.get_mut(backdrop);
         page.viewport = Some(rect);
-        let is_moving: bool = page.frame(dt, size_px, self.epx, &self.platform.residual(window, rect), &self.assets);
+        let is_moving: bool = page.frame(dt, size_px, self.px_per_epx, &self.platform.residual(window, rect), &self.assets);
         page.pose = page.root_pose();
         is_moving
     }
@@ -1796,7 +1797,7 @@ impl<A: App> Program<A> {
         self.free(child);
     }
 
-    /// True when a press at (`x`, `y`) cannot reach child page `id`: a
+    /// True when a press at `at` cannot reach child page `id`: a
     /// node of its parent page that takes input there is painted over
     /// the box `id` is in, or that box is not drawn. Asked of each
     /// parent up to the page on the back stack.
@@ -1804,7 +1805,7 @@ impl<A: App> Program<A> {
     /// Needed because a child page is drawn at its box's place in the
     /// parent's file: a button the file writes after the box shows over
     /// the child page, so a press on it is the button's.
-    fn is_child_covered_at(&self, id: PageId, x: f32, y: f32) -> bool {
+    fn is_child_covered_at(&self, id: PageId, at: PointEpx) -> bool {
         let mut page: PageId = id;
         while let Some((parent, node)) = self.parent_of[page.index()] {
             if node == NO_NODE {
@@ -1812,8 +1813,8 @@ impl<A: App> Program<A> {
             }
             let parent_ui: &PageUi = self.stack.get(parent);
             let Some(box_run) = parent_ui.runtime.draw_run(&parent_ui.page, node) else { return true };
-            if parent_ui.covers(x, y) {
-                let hit_run: Option<std::ops::Range<usize>> = parent_ui.hit(x, y).and_then(|hit| parent_ui.runtime.draw_run(&parent_ui.page, hit));
+            if parent_ui.covers(at) {
+                let hit_run: Option<std::ops::Range<usize>> = parent_ui.hit(at).and_then(|hit| parent_ui.runtime.draw_run(&parent_ui.page, hit));
                 if hit_run.is_some_and(|hit_run| hit_run.start >= box_run.end) {
                     return true;
                 }
@@ -1862,14 +1863,14 @@ impl<A: App> Program<A> {
         }
     }
 
-    /// Topmost drawn page that takes a press at (`x`, `y`), in epx.
-    fn page_that_takes(&self, x: f32, y: f32) -> Option<PageId> {
+    /// Topmost drawn page that takes a press at `at`.
+    fn page_that_takes(&self, at: PointEpx) -> Option<PageId> {
         self.stack.order.iter().rev().copied().find(|id| {
             if self.is_leaving(*id) {
                 return false;
             }
             let page: &PageUi = self.stack.get(*id);
-            page.covers(x, y) && (page.hit(x, y).is_some() || page.is_modal) && !(self.parent_of[id.index()].is_some() && self.is_child_covered_at(*id, x, y))
+            page.covers(at) && (page.hit(at).is_some() || page.is_modal) && !(self.parent_of[id.index()].is_some() && self.is_child_covered_at(*id, at))
         })
     }
 
@@ -1879,10 +1880,10 @@ impl<A: App> Program<A> {
     /// to sit.
     pub fn tap(&mut self, node: impl NodeName, t: f64) {
         let node: NodeId = node.node();
-        let r: Rect = self.ui().layout().expect("`Program::tap` needs a frame first: the page on screen was never laid out").rect(node);
-        let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
-        self.touch(Phase::Down, x, y, t);
-        self.touch(Phase::Up, x, y, t + 0.05);
+        let r: RectEpx = self.ui().layout().expect("`Program::tap` needs a frame first: the page on screen was never laid out").rect(node);
+        let at: PointEpx = r.center();
+        self.touch(Phase::Down, at, t);
+        self.touch(Phase::Up, at, t + 0.05);
     }
 
     /// Mouse moved with no button held: node under it shows its `when
@@ -1891,8 +1892,8 @@ impl<A: App> Program<A> {
     /// Returns false when no page is under the mouse (as a touch there
     /// would go on to the host): host with pages of its own under the
     /// program's hands them the move.
-    pub fn hover(&mut self, x: f32, y: f32) -> bool {
-        self.hover_sample(Touch::mouse(Phase::Move, x, y, 0.0, Buttons::NONE))
+    pub fn hover(&mut self, at: PointEpx) -> bool {
+        self.hover_sample(Touch::mouse(Phase::Move, at, 0.0, Buttons::NONE))
     }
 
     /// `hover` with the whole sample: a pen above the screen, keys held.
@@ -1902,12 +1903,12 @@ impl<A: App> Program<A> {
     /// Returns false when no page is under the pointer.
     pub fn hover_sample(&mut self, sample: Touch) -> bool {
         if sample.id == MOUSE_ID {
-            self.mouse_at = (sample.x, sample.y);
+            self.mouse_at = sample.at;
         }
         if !self.stack.get(self.top()).kept.is_laid_out() {
             return false;
         }
-        let under_mouse: Option<PageId> = self.page_that_takes(sample.x, sample.y);
+        let under_mouse: Option<PageId> = self.page_that_takes(sample.at);
         let mut heard: Vec<(PageId, Event)> = std::mem::take(&mut self.hover_events);
         self.stack.hover(under_mouse, sample, &mut heard);
         self.hand_hover_events(heard);
@@ -1946,7 +1947,7 @@ impl<A: App> Program<A> {
         }
     }
 
-    /// Mouse wheel turned by `notches` at (`x`, `y`). Positive count:
+    /// Mouse wheel turned by `notches` at `at`. Positive count:
     /// turn away from user.
     ///
     /// Turn goes to topmost drawn page that has something for it under
@@ -1959,7 +1960,7 @@ impl<A: App> Program<A> {
     /// that the turn.
     ///
     /// `mods`: keys held. A box with `on:wheel=` gets them with the turn.
-    pub fn wheel(&mut self, x: f32, y: f32, notches: f32, mods: Mods) -> bool {
+    pub fn wheel(&mut self, at: PointEpx, notches: f32, mods: Mods) -> bool {
         self.facts.last_input_secs = self.facts.now_secs;
         if self.captured.is_some() {
             self.to_captured(CapturedMouse::Wheel { notches }, 0.0, mods);
@@ -1967,12 +1968,12 @@ impl<A: App> Program<A> {
         }
         for i in (0..self.stack.order.len()).rev() {
             let id: PageId = self.stack.order[i];
-            if self.is_leaving(id) || !self.stack.get(id).covers(x, y) || (self.parent_of[id.index()].is_some() && self.is_child_covered_at(id, x, y)) {
+            if self.is_leaving(id) || !self.stack.get(id).covers(at) || (self.parent_of[id.index()].is_some() && self.is_child_covered_at(id, at)) {
                 continue;
             }
             let page_ui: &mut PageUi = self.stack.get_mut(id);
             let is_modal: bool = page_ui.is_modal;
-            match page_ui.wheel(x, y, notches, mods) {
+            match page_ui.wheel(at, notches, mods) {
                 Some(events) => {
                     self.hand_events(id, &events);
                     return true;
@@ -2468,9 +2469,9 @@ impl<A: App> Program<A> {
             // drawn. Needed because a Surface names its first texture
             // here, after the pages were laid out: without this the user
             // sees an empty place for one frame.
-            if page_ui.runtime.dirty && self.size != (0.0, 0.0) {
-                let size_px: (u32, u32) = (((self.size.0 * self.epx).round() as u32).max(1), ((self.size.1 * self.epx).round() as u32).max(1));
-                page_ui.relayout(size_px, self.epx, &self.assets);
+            if page_ui.runtime.dirty && self.size != SizeEpx::ZERO {
+                let size_px: (u32, u32) = (((self.size.w * self.px_per_epx).round().0 as u32).max(1), ((self.size.h * self.px_per_epx).round().0 as u32).max(1));
+                page_ui.relayout(size_px, self.px_per_epx, &self.assets);
             }
         }
         self.carry_out_requests();
@@ -2502,7 +2503,7 @@ impl<A: App> Program<A> {
     #[cfg(feature = "gpu")]
     pub fn warm_piece(&mut self, renderer: &mut gogo_wgpu::UiRenderer, gpu: &crate::gpu::Gpu) -> bool {
         let until: std::time::Instant = std::time::Instant::now() + WARM_PIECE_TIME;
-        let Program { objects, stack, parent_of, kept_off_screen, warming, pictures, assets, epx, .. } = self;
+        let Program { objects, stack, parent_of, kept_off_screen, warming, pictures, assets, px_per_epx, .. } = self;
         let mut is_more_left: bool = false;
         let mut has_shaped: bool = false;
         let mut has_written: bool = false;
@@ -2515,7 +2516,7 @@ impl<A: App> Program<A> {
                 continue;
             }
             let page: &PageUi = stack.get(id);
-            let has_room: bool = page.viewport.is_none_or(|rect| rect.w > 0.0 && rect.h > 0.0);
+            let has_room: bool = page.viewport.is_none_or(|rect| rect.w > Epx(0.0) && rect.h > Epx(0.0));
             if !page.kept.is_laid_out() || !has_room || is_page_drawn(stack, parent_of, id) {
                 continue;
             }
@@ -2551,7 +2552,7 @@ impl<A: App> Program<A> {
                 let own: usize = page.draws.len();
                 let (list, from): (&[Draw], usize) = if state.text_next < own { (&page.draws, state.text_next) } else { (&page.top_draws, state.text_next - own) };
                 let base: usize = if state.text_next < own { 0 } else { own };
-                match renderer.warm_text(&gpu.device, &gpu.queue, list, &page.page, from, *epx, text, locale, until) {
+                match renderer.warm_text(&gpu.device, &gpu.queue, list, &page.page, from, *px_per_epx, text, locale, until) {
                     gogo_wgpu::Warmed::All if base == 0 && !page.top_draws.is_empty() => state.text_next = own,
                     gogo_wgpu::Warmed::All | gogo_wgpu::Warmed::Full => state.is_text_shaped = true,
                     gogo_wgpu::Warmed::UpTo(next) => state.text_next = base + next,
@@ -2636,7 +2637,7 @@ impl<A: App> Program<A> {
 
     /// Tells program's state, then every live page, that the screen
     /// changed (`App::screen_changed`, `Page::screen_changed`). Host
-    /// calls it once screen's new facts are set (`set_epx`,
+    /// calls it once screen's new facts are set (`set_px_per_epx`,
     /// `set_screen_and_insets`), before `frame`.
     pub fn screen_changed(&mut self) {
         self.tell_app_and_pages(A::screen_changed, |page, host| page.screen_changed(host));
@@ -2894,7 +2895,7 @@ impl<A: App> Program<A> {
                     Request::AdsEnabled(is_enabled) => self.set_ads_enabled(is_enabled),
                     Request::SetChildPage { parent, node, page } => self.set_child_page(parent, node, page),
                     Request::RemoveChildPage { parent, node } => self.remove_child_page(parent, node),
-                    Request::KeepOffScreen { keeper, handle, page, width, height } => self.keep_off_screen(keeper, handle, page, width, height),
+                    Request::KeepOffScreen { keeper, handle, page, size } => self.keep_off_screen(keeper, handle, page, size),
                 }
             }
         }

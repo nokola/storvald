@@ -5,10 +5,11 @@
 
 use crate::anim::Motion;
 use crate::frame::Frame;
-use crate::layout::{CHECK_BOX_EPX, DEFAULT_FONT_SIZE, LookCopy, MARK_TEXT_GAP, Rect, SCROLL_BAR_EPX, TOGGLE_PILL};
+use crate::layout::{CHECK_BOX_EPX, DEFAULT_FONT_SIZE, LookCopy, MARK_TEXT_GAP, RectEpx, SCROLL_BAR_EPX, TOGGLE_PILL};
 use crate::page::*;
 use crate::runtime::{DISABLED, ResolveChanges, Resolved, SELECTED};
 use crate::tree::PlacedTree;
+use crate::units::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextAlign {
@@ -43,10 +44,10 @@ pub enum GradientKind {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Draw {
-    Quad { rect: Rect, color: Color_Straight_Srgb_4xU8_RGBA, corner: f32, border: f32, border_color: Color_Straight_Srgb_4xU8_RGBA },
+    Quad { rect: RectEpx, color: Color_Straight_Srgb_4xU8_RGBA, corner: Epx, border: Epx, border_color: Color_Straight_Srgb_4xU8_RGBA },
     /// A plate whose corners differ (`corner_radius_top_left=` …): radii
     /// clockwise from top-left. The uniform case stays `Quad`.
-    QuadCorners { rect: Rect, color: Color_Straight_Srgb_4xU8_RGBA, corners: [f32; 4], border: f32, border_color: Color_Straight_Srgb_4xU8_RGBA },
+    QuadCorners { rect: RectEpx, color: Color_Straight_Srgb_4xU8_RGBA, corners: [Epx; 4], border: Epx, border_color: Color_Straight_Srgb_4xU8_RGBA },
     /// A circular stroke: `from` degrees on the compass (0 = up,
     /// clockwise), `sweep` degrees, `thickness` the stroke width in epx.
     /// `dash` = (offset, dash, period) in degrees around the ring: the
@@ -54,13 +55,13 @@ pub enum Draw {
     /// the first `dash` of every `period` — the renderer's mask, ONE quad
     /// however many dashes (period 0 = solid). A pattern with several
     /// dash/gap pairs is one Arc per pair, all over the same period.
-    Arc { rect: Rect, color: Color_Straight_Srgb_4xU8_RGBA, from: f32, sweep: f32, thickness: f32, dash: (f32, f32, f32) },
-    Circle { rect: Rect, color: Color_Straight_Srgb_4xU8_RGBA, border: f32, border_color: Color_Straight_Srgb_4xU8_RGBA },
+    Arc { rect: RectEpx, color: Color_Straight_Srgb_4xU8_RGBA, from: f32, sweep: f32, thickness: Epx, dash: (f32, f32, f32) },
+    Circle { rect: RectEpx, color: Color_Straight_Srgb_4xU8_RGBA, border: Epx, border_color: Color_Straight_Srgb_4xU8_RGBA },
     /// `image` is the build-wide image id (`source=`); the renderer
     /// indexes its texture slots by it. `window` is the texture rectangle
     /// shown (`window=`, texture pixels; `None` = all of it) — the fit
     /// maps that rectangle, not the whole texture, into `rect`.
-    Image { rect: Rect, image: ImageKey, tint: Color_Straight_Srgb_4xU8_RGBA, fit: Fit, window: Option<[f32; 4]>, sampling: Sampling },
+    Image { rect: RectEpx, image: ImageKey, tint: Color_Straight_Srgb_4xU8_RGBA, fit: Fit, window: Option<[f32; 4]>, sampling: Sampling },
     /// A gradient over `rect`, drawn ONCE: the `stops` entries right after
     /// this one in the list are its [`Draw::GradientStop`]s, positions
     /// non-decreasing along the run (0..1). The renderer keeps the stops
@@ -77,7 +78,7 @@ pub enum Draw {
     /// one period and the stops are 0..1 of the period, repeated across
     /// the whole box (a linear fill only). `repeat=mirror` folds the stops
     /// into 0..0.5 and appends their mirror.
-    Gradient { rect: Rect, kind: GradientKind, angle: f32, corner: f32, period: (f32, f32), stops: u32 },
+    Gradient { rect: RectEpx, kind: GradientKind, angle: f32, corner: Epx, period: (f32, f32), stops: u32 },
     /// One stop of the [`Draw::Gradient`] just before it — a data record,
     /// never drawn on its own: the position along the run and the color
     /// as authored, the node's opacity applied (the renderer converts it
@@ -86,37 +87,37 @@ pub enum Draw {
     /// `text`/`key`: the literal as the file wrote it and its translation
     /// key (`NO_KEY` = none). The renderer shows `locale::display(page,
     /// locale, text, key)` — the same string layout measured.
-    Text { rect: Rect, text: StrId, key: KeyId, font_size: f32, color: Color_Straight_Srgb_4xU8_RGBA, halign: TextAlign, valign: TextAlign, wrap: bool, font: StrId },
+    Text { rect: RectEpx, text: StrId, key: KeyId, font_size: Epx, color: Color_Straight_Srgb_4xU8_RGBA, halign: TextAlign, valign: TextAlign, wrap: bool, font: StrId },
     /// A Label with `text_fit=stretch`: the text's ONE glyph, its ink box
     /// stretched to fill `rect` (each axis its own stretch), mirrored by
     /// `flip` (horizontal, vertical). The renderer rasterizes the glyph
     /// at a size near the rect's larger side and maps the ink box onto
     /// the rect; text of more than one glyph draws only the first.
-    TextStretch { rect: Rect, text: StrId, key: KeyId, color: Color_Straight_Srgb_4xU8_RGBA, font: StrId, flip: (bool, bool) },
+    TextStretch { rect: RectEpx, text: StrId, key: KeyId, color: Color_Straight_Srgb_4xU8_RGBA, font: StrId, flip: (bool, bool) },
     /// The focused Input's caret. The renderer shapes the first `index`
     /// chars of the text to place it — glyph positions live where glyphs
     /// live, never in this layout-space list (GPAR112).
-    Caret { rect: Rect, text: StrId, key: KeyId, font_size: f32, font: StrId, index: u32, color: Color_Straight_Srgb_4xU8_RGBA },
+    Caret { rect: RectEpx, text: StrId, key: KeyId, font_size: Epx, font: StrId, index: u32, color: Color_Straight_Srgb_4xU8_RGBA },
     /// The focused Input's selected span: the renderer measures the two
     /// prefixes (`lo`, `hi` in chars) and fills between them — pushed
     /// BEFORE the text so the glyphs draw over the highlight.
-    Selection { rect: Rect, text: StrId, key: KeyId, font_size: f32, font: StrId, lo: u32, hi: u32, color: Color_Straight_Srgb_4xU8_RGBA },
+    Selection { rect: RectEpx, text: StrId, key: KeyId, font_size: Epx, font: StrId, lo: u32, hi: u32, color: Color_Straight_Srgb_4xU8_RGBA },
     /// The two drag circles below a touch-born selection (`lo`/`hi`
     /// char indices — the renderer measures the prefixes, glyph
     /// positions live there). The input machine grab-checks the same
     /// `input::sel_handle_rect`, so the picture and the finger agree.
-    SelHandles { rect: Rect, text: StrId, key: KeyId, font_size: f32, font: StrId, lo: u32, hi: u32, color: Color_Straight_Srgb_4xU8_RGBA },
-    ClipPush(Rect),
+    SelHandles { rect: RectEpx, text: StrId, key: KeyId, font_size: Epx, font: StrId, lo: u32, hi: u32, color: Color_Straight_Srgb_4xU8_RGBA },
+    ClipPush(RectEpx),
     ClipPop,
     /// GP33 `automatic=arc`: everything until the pop shows only inside
     /// the angular wedge [from, from + span] about (cx, cy) — the fan
     /// mask behind a Knob's progress ring. Degrees on the compass (0 =
     /// up, clockwise positive), as an `Arc`'s; span <= 0 hides all.
-    WedgePush { cx: f32, cy: f32, from: f32, span: f32 },
+    WedgePush { cx: Epx, cy: Epx, from: f32, span: f32 },
     WedgePop,
     /// Everything until the matching `RotatePop` turns `angle` degrees
     /// clockwise about (`cx`, `cy`) epx — a node's `rotate` and its subtree.
-    RotatePush { angle: f32, cx: f32, cy: f32 },
+    RotatePush { angle: f32, cx: Epx, cy: Epx },
     RotatePop,
     /// Everything until the matching `SwingPop` turns `angle` degrees
     /// about the vertical axis through `pivot_x` (the node's LEFT edge —
@@ -125,7 +126,7 @@ pub enum Draw {
     /// shrinks toward the middle. Silverlight's PlaneProjection, the WP7
     /// turnstile: `focal` = half the node's height over tan(57°/2)
     /// (`swing_focal`).
-    SwingPush { angle: f32, pivot_x: f32, cx: f32, cy: f32, focal: f32 },
+    SwingPush { angle: f32, pivot_x: Epx, cx: Epx, cy: Epx, focal: Epx },
     SwingPop,
     /// The place of a `Surface draw=commands` in the list: the draw
     /// commands code wrote for `surface` (`Page::surface_commands`) show
@@ -134,13 +135,13 @@ pub enum Draw {
     /// Needed as a mark, not as the commands themselves: code that writes
     /// its commands again changes nothing in this list, and a page that
     /// changes does not ask code for the commands again.
-    Surface { rect: Rect, surface: NodeId, alpha: f32 },
+    Surface { rect: RectEpx, surface: NodeId, alpha: f32 },
     /// The place of a `Surface draw=gpu` in the list: the program's own
     /// GPU draw calls run here, between what was drawn before and what
     /// comes after, with the viewport on `rect` and the scissor on the
     /// part of it that shows. `alpha`: how see-through the Surface is;
     /// the code applies it if it wants.
-    GpuSurface { rect: Rect, surface: NodeId, alpha: f32 },
+    GpuSurface { rect: RectEpx, surface: NodeId, alpha: f32 },
 }
 
 impl Draw {
@@ -148,8 +149,8 @@ impl Draw {
     /// scaled by `alpha` — a page sliding in or fading out (the navigation's
     /// page poses). Needed because a page lays out ONCE at rest and the
     /// slide is a pose over that layout, not a relayout per frame.
-    pub fn posed(&self, dx: f32, dy: f32, alpha: f32) -> Draw {
-        let mv = |r: &Rect| Rect::new(r.x + dx, r.y + dy, r.w, r.h);
+    pub fn posed(&self, dx: Epx, dy: Epx, alpha: f32) -> Draw {
+        let mv = |r: &RectEpx| RectEpx { x: r.x + dx, y: r.y + dy, w: r.w, h: r.h };
         let fade = |c: &Color_Straight_Srgb_4xU8_RGBA| Color_Straight_Srgb_4xU8_RGBA([c.0[0], c.0[1], c.0[2], (c.0[3] as f32 * alpha).round().clamp(0.0, 255.0) as u8]);
         match self {
             Draw::Quad { rect, color, corner, border, border_color } => Draw::Quad { rect: mv(rect), color: fade(color), corner: *corner, border: *border, border_color: fade(border_color) },
@@ -166,11 +167,11 @@ impl Draw {
             Draw::SelHandles { rect, text, key, font_size, font, lo, hi, color } => Draw::SelHandles { rect: mv(rect), text: *text, key: *key, font_size: *font_size, font: *font, lo: *lo, hi: *hi, color: fade(color) },
             Draw::ClipPush(rect) => Draw::ClipPush(mv(rect)),
             Draw::ClipPop => Draw::ClipPop,
-            Draw::WedgePush { cx, cy, from, span } => Draw::WedgePush { cx: cx + dx, cy: cy + dy, from: *from, span: *span },
+            Draw::WedgePush { cx, cy, from, span } => Draw::WedgePush { cx: *cx + dx, cy: *cy + dy, from: *from, span: *span },
             Draw::WedgePop => Draw::WedgePop,
-            Draw::RotatePush { angle, cx, cy } => Draw::RotatePush { angle: *angle, cx: cx + dx, cy: cy + dy },
+            Draw::RotatePush { angle, cx, cy } => Draw::RotatePush { angle: *angle, cx: *cx + dx, cy: *cy + dy },
             Draw::RotatePop => Draw::RotatePop,
-            Draw::SwingPush { angle, pivot_x, cx, cy, focal } => Draw::SwingPush { angle: *angle, pivot_x: pivot_x + dx, cx: cx + dx, cy: cy + dy, focal: *focal },
+            Draw::SwingPush { angle, pivot_x, cx, cy, focal } => Draw::SwingPush { angle: *angle, pivot_x: *pivot_x + dx, cx: *cx + dx, cy: *cy + dy, focal: *focal },
             Draw::SwingPop => Draw::SwingPop,
             Draw::Surface { rect, surface, alpha: own } => Draw::Surface { rect: mv(rect), surface: *surface, alpha: own * alpha },
             Draw::GpuSurface { rect, surface, alpha: own } => Draw::GpuSurface { rect: mv(rect), surface: *surface, alpha: own * alpha },
@@ -191,7 +192,7 @@ impl Draw {
     pub fn draws_nothing(&self) -> bool {
         let clear = |c: &Color_Straight_Srgb_4xU8_RGBA| c.0[3] == 0;
         match self {
-            Draw::Quad { color, border, border_color, .. } | Draw::QuadCorners { color, border, border_color, .. } | Draw::Circle { color, border, border_color, .. } => clear(color) && (*border <= 0.0 || clear(border_color)),
+            Draw::Quad { color, border, border_color, .. } | Draw::QuadCorners { color, border, border_color, .. } | Draw::Circle { color, border, border_color, .. } => clear(color) && (*border <= Epx(0.0) || clear(border_color)),
             Draw::Arc { color, .. } | Draw::Text { color, .. } | Draw::TextStretch { color, .. } => clear(color),
             Draw::Image { tint, .. } => clear(tint),
             _ => false,
@@ -207,8 +208,8 @@ pub const SWING_FOV_DEG: f32 = 57.0;
 
 /// The camera distance (epx) for a box `height` epx tall (`SwingPush`'s
 /// `focal`).
-pub fn swing_focal(height: f32) -> f32 {
-    height.max(1.0) / 2.0 / (SWING_FOV_DEG / 2.0).to_radians().tan()
+pub fn swing_focal(height: Epx) -> Epx {
+    height.max(Epx(1.0)) / 2.0 / (SWING_FOV_DEG / 2.0).to_radians().tan()
 }
 
 pub const DEFAULT_TEXT_COLOR: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0xFF, 0xFF, 0xFF, 0xFF]);
@@ -219,19 +220,19 @@ pub const DEFAULT_TEXT_COLOR: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srg
 /// A text-only Button's plate: gray 0.1 at 0.6 (Godot's default theme).
 pub const DEFAULT_BUTTON_BACKGROUND: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0x1A, 0x1A, 0x1A, 0x99]);
 /// The Check box / Radio ring outline.
-pub const MARK_BORDER_EPX: f32 = 1.5;
+pub const MARK_BORDER_EPX: Epx = Epx(1.5);
 /// The Radio's inner dot when selected.
-pub const RADIO_DOT_EPX: f32 = 10.0;
+pub const RADIO_DOT_EPX: Epx = Epx(10.0);
 /// The Check's inner square when selected.
-pub const CHECK_DOT_EPX: f32 = 10.0;
+pub const CHECK_DOT_EPX: Epx = Epx(10.0);
 /// The Toggle's knob, inset 2 in the pill.
-pub const TOGGLE_KNOB_EPX: f32 = 18.0;
+pub const TOGGLE_KNOB_EPX: Epx = Epx(18.0);
 /// The Toggle pill when off (`gray`); on = `accent`.
 pub const TOGGLE_OFF: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0x70, 0x80, 0x90, 0xFF]);
 /// The Slider's track: 4 epx, gray, with the filled part white at 0.6,
 /// and a white 16-epx knob.
-pub const SLIDER_TRACK_EPX: f32 = 4.0;
-pub const SLIDER_KNOB_EPX: f32 = 16.0;
+pub const SLIDER_TRACK_EPX: Epx = Epx(4.0);
+pub const SLIDER_KNOB_EPX: Epx = Epx(16.0);
 pub const SLIDER_TRACK: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0x5A, 0x5A, 0x5A, 0xFF]);
 pub const SLIDER_FILL: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0xFF, 0xFF, 0xFF, 0x99]);
 pub use crate::page::DISABLED_OPACITY;
@@ -318,63 +319,64 @@ pub const SOLID: (f32, f32, f32) = (0.0, 0.0, 0.0);
 /// renderer masks the dashes per pixel, so a `[4, 3]` ring is one quad
 /// whatever its circumference (48 full-disc quads was measured at ~50x the
 /// fill of a masked one).
-fn dashed_arcs(out: &mut Vec<Draw>, rect: Rect, color: Color_Straight_Srgb_4xU8_RGBA, from: f32, sweep: f32, thickness: f32, pattern: &[f32]) {
-    let mut lengths: Vec<f32> = pattern.iter().map(|n| n * thickness).collect();
+fn dashed_arcs(out: &mut Vec<Draw>, rect: RectEpx, color: Color_Straight_Srgb_4xU8_RGBA, from: f32, sweep: f32, thickness: Epx, pattern: &[f32]) {
+    let mut lengths: Vec<Epx> = pattern.iter().map(|n| *n * thickness).collect();
     if lengths.len() % 2 == 1 {
-        lengths.extend_from_slice(&pattern.iter().map(|n| n * thickness).collect::<Vec<f32>>());
+        lengths.extend_from_slice(&pattern.iter().map(|n| *n * thickness).collect::<Vec<Epx>>());
     }
-    let radius: f32 = rect.w.min(rect.h) / 2.0 - thickness / 2.0;
-    if lengths.iter().any(|l| *l <= 0.0) || radius <= 0.0 {
+    let radius: Epx = rect.w.min(rect.h) / 2.0 - thickness / 2.0;
+    if lengths.iter().any(|l| *l <= Epx::ZERO) || radius <= Epx::ZERO {
         return;
     }
-    let degrees_per_epx: f32 = 360.0 / (std::f32::consts::TAU * radius);
-    let period: f32 = lengths.iter().sum::<f32>() * degrees_per_epx;
+    // A length along the ring becomes an angle: plain numbers from here.
+    let degrees_per_epx: f32 = 360.0 / (std::f32::consts::TAU * radius.0);
+    let period: f32 = lengths.iter().map(|l| l.0).sum::<f32>() * degrees_per_epx;
     let mut offset: f32 = 0.0;
     for pair in lengths.chunks(2) {
-        let dash: f32 = pair[0] * degrees_per_epx;
+        let dash: f32 = pair[0].0 * degrees_per_epx;
         push_shown(out, Draw::Arc { rect, color, from, sweep, thickness, dash: (offset, dash, period) });
-        offset += (pair[0] + pair[1]) * degrees_per_epx;
+        offset += (pair[0] + pair[1]).0 * degrees_per_epx;
     }
 }
 
-fn dash_quads(out: &mut Vec<Draw>, rect: Rect, border: f32, color: Color_Straight_Srgb_4xU8_RGBA, pattern: &[f32]) {
-    let mut lengths: Vec<f32> = pattern.iter().map(|n| n * border).collect();
+fn dash_quads(out: &mut Vec<Draw>, rect: RectEpx, border: Epx, color: Color_Straight_Srgb_4xU8_RGBA, pattern: &[f32]) {
+    let mut lengths: Vec<Epx> = pattern.iter().map(|n| *n * border).collect();
     if lengths.len() % 2 == 1 {
-        lengths.extend_from_slice(&pattern.iter().map(|n| n * border).collect::<Vec<f32>>());
+        lengths.extend_from_slice(&pattern.iter().map(|n| *n * border).collect::<Vec<Epx>>());
     }
-    if lengths.iter().any(|l| *l <= 0.0) || rect.w <= 0.0 || rect.h <= 0.0 {
+    if lengths.iter().any(|l| *l <= Epx::ZERO) || rect.w <= Epx::ZERO || rect.h <= Epx::ZERO {
         return;
     }
     // (start point, direction, length) per edge, clockwise from top-left.
-    let edges: [((f32, f32), (f32, f32), f32); 4] = [
-        ((rect.x, rect.y), (1.0, 0.0), rect.w),
-        ((rect.x + rect.w, rect.y), (0.0, 1.0), rect.h),
-        ((rect.x + rect.w, rect.y + rect.h), (-1.0, 0.0), rect.w),
-        ((rect.x, rect.y + rect.h), (0.0, -1.0), rect.h),
+    let edges: [(PointEpx, (f32, f32), Epx); 4] = [
+        (PointEpx { x: rect.x, y: rect.y }, (1.0, 0.0), rect.w),
+        (PointEpx { x: rect.x + rect.w, y: rect.y }, (0.0, 1.0), rect.h),
+        (PointEpx { x: rect.x + rect.w, y: rect.y + rect.h }, (-1.0, 0.0), rect.w),
+        (PointEpx { x: rect.x, y: rect.y + rect.h }, (0.0, -1.0), rect.h),
     ];
     let mut i: usize = 0; // which pattern entry
-    let mut left: f32 = lengths[0]; // what remains of it
+    let mut left: Epx = lengths[0]; // what remains of it
     let mut on: bool = true;
     for (start, dir, len) in edges {
-        let mut t: f32 = 0.0;
+        let mut t: Epx = Epx::ZERO;
         while t < len {
-            let run: f32 = left.min(len - t);
-            if on && run > 0.0 {
+            let run: Epx = left.min(len - t);
+            if on && run > Epx::ZERO {
                 // The dash along the edge, `border` thick toward the inside.
-                let (x0, y0) = (start.0 + dir.0 * t, start.1 + dir.1 * t);
-                let (x1, y1) = (start.0 + dir.0 * (t + run), start.1 + dir.1 * (t + run));
-                let quad: Rect = if dir.1 == 0.0 {
-                    let top: f32 = if dir.0 > 0.0 { y0 } else { y0 - border };
-                    Rect::new(x0.min(x1), top, (x1 - x0).abs(), border)
+                let (x0, y0): (Epx, Epx) = (start.x + dir.0 * t, start.y + dir.1 * t);
+                let (x1, y1): (Epx, Epx) = (start.x + dir.0 * (t + run), start.y + dir.1 * (t + run));
+                let quad: RectEpx = if dir.1 == 0.0 {
+                    let top: Epx = if dir.0 > 0.0 { y0 } else { y0 - border };
+                    RectEpx { x: x0.min(x1), y: top, w: (x1 - x0).abs(), h: border }
                 } else {
-                    let leftx: f32 = if dir.1 > 0.0 { x0 - border } else { x0 };
-                    Rect::new(leftx, y0.min(y1), border, (y1 - y0).abs())
+                    let leftx: Epx = if dir.1 > 0.0 { x0 - border } else { x0 };
+                    RectEpx { x: leftx, y: y0.min(y1), w: border, h: (y1 - y0).abs() }
                 };
-                push_shown(out, Draw::Quad { rect: quad, color, corner: 0.0, border: 0.0, border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
+                push_shown(out, Draw::Quad { rect: quad, color, corner: Epx::ZERO, border: Epx::ZERO, border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
             }
             t += run;
             left -= run;
-            if left <= 0.0001 {
+            if left <= Epx(0.0001) {
                 i = (i + 1) % lengths.len();
                 left = lengths[i];
                 on = !on;
@@ -404,30 +406,32 @@ fn push_shown(out: &mut Vec<Draw>, d: Draw) {
 /// together. A trimmed slice lays out as its untrimmed box (fitted like a
 /// whole picture) and draws only its own pixels inside it; `cover`'s
 /// overhang is cut off at `rect`.
-fn push_slice(out: &mut Vec<Draw>, rect: Rect, s: &ImageSlice, tint: Color_Straight_Srgb_4xU8_RGBA, fit: Fit, sampling: Sampling) {
+fn push_slice(out: &mut Vec<Draw>, rect: RectEpx, s: &ImageSlice, tint: Color_Straight_Srgb_4xU8_RGBA, fit: Fit, sampling: Sampling) {
     let [sx, sy, sw, sh] = s.rect.map(f32::from);
     if s.has_edge() {
         let [l, t, r, b] = s.edge.map(f32::from);
+        // Epx one picture pixel of a band takes: 1, less when `rect` is
+        // too small for two corners.
         let mut k: f32 = 1.0;
         if l + r > 0.0 {
-            k = k.min(rect.w / (l + r));
+            k = k.min(rect.w.0 / (l + r));
         }
         if t + b > 0.0 {
-            k = k.min(rect.h / (t + b));
+            k = k.min(rect.h.0 / (t + b));
         }
         let k: f32 = k.max(0.0);
-        let xs: [f32; 4] = [rect.x, rect.x + l * k, rect.x + rect.w - r * k, rect.x + rect.w];
-        let ys: [f32; 4] = [rect.y, rect.y + t * k, rect.y + rect.h - b * k, rect.y + rect.h];
+        let xs: [Epx; 4] = [rect.x, rect.x + Epx(l * k), rect.x + rect.w - Epx(r * k), rect.x + rect.w];
+        let ys: [Epx; 4] = [rect.y, rect.y + Epx(t * k), rect.y + rect.h - Epx(b * k), rect.y + rect.h];
         let us: [f32; 4] = [sx, sx + l, sx + sw - r, sx + sw];
         let vs: [f32; 4] = [sy, sy + t, sy + sh - b, sy + sh];
         for row in 0..3 {
             for col in 0..3 {
-                let (w, h) = (xs[col + 1] - xs[col], ys[row + 1] - ys[row]);
+                let (w, h): (Epx, Epx) = (xs[col + 1] - xs[col], ys[row + 1] - ys[row]);
                 let (ww, wh) = (us[col + 1] - us[col], vs[row + 1] - vs[row]);
-                if w <= 0.0 || h <= 0.0 || ww <= 0.0 || wh <= 0.0 {
+                if w <= Epx::ZERO || h <= Epx::ZERO || ww <= 0.0 || wh <= 0.0 {
                     continue;
                 }
-                push_shown(out, Draw::Image { rect: Rect::new(xs[col], ys[row], w, h), image: s.picture, tint, fit: Fit::Distort, window: Some([us[col], vs[row], ww, wh]), sampling });
+                push_shown(out, Draw::Image { rect: RectEpx { x: xs[col], y: ys[row], w, h }, image: s.picture, tint, fit: Fit::Distort, window: Some([us[col], vs[row], ww, wh]), sampling });
             }
         }
         return;
@@ -436,27 +440,28 @@ fn push_slice(out: &mut Vec<Draw>, rect: Rect, s: &ImageSlice, tint: Color_Strai
         push_shown(out, Draw::Image { rect, image: s.picture, tint, fit, window: Some([sx, sy, sw, sh]), sampling });
         return;
     }
-    if rect.w <= 0.0 || rect.h <= 0.0 {
+    if rect.w <= Epx(0.0) || rect.h <= Epx(0.0) {
         return;
     }
     // The untrimmed box placed in `rect` the way the renderer fits a
     // whole picture: its corner (bx, by) and its scale per axis.
     let [uw, uh, ox, oy] = s.untrimmed.map(f32::from);
-    let (bx, by, kx, ky) = match fit {
-        Fit::Distort => (rect.x, rect.y, rect.w / uw, rect.h / uh),
+    // `kx`, `ky`: epx one picture pixel takes along each axis.
+    let (bx, by, kx, ky): (Epx, Epx, f32, f32) = match fit {
+        Fit::Distort => (rect.x, rect.y, rect.w.0 / uw, rect.h.0 / uh),
         Fit::Contain | Fit::Cover => {
-            let k: f32 = if fit == Fit::Contain { (rect.w / uw).min(rect.h / uh) } else { (rect.w / uw).max(rect.h / uh) };
-            (rect.x + (rect.w - uw * k) / 2.0, rect.y + (rect.h - uh * k) / 2.0, k, k)
+            let k: f32 = if fit == Fit::Contain { (rect.w.0 / uw).min(rect.h.0 / uh) } else { (rect.w.0 / uw).max(rect.h.0 / uh) };
+            (rect.x + (rect.w - Epx(uw * k)) / 2.0, rect.y + (rect.h - Epx(uh * k)) / 2.0, k, k)
         }
     };
-    let (qx, qy) = (bx + ox * kx, by + oy * ky);
-    let (x0, y0) = (qx.max(rect.x), qy.max(rect.y));
-    let (x1, y1) = ((qx + sw * kx).min(rect.x + rect.w), (qy + sh * ky).min(rect.y + rect.h));
+    let (qx, qy): (Epx, Epx) = (bx + Epx(ox * kx), by + Epx(oy * ky));
+    let (x0, y0): (Epx, Epx) = (qx.max(rect.x), qy.max(rect.y));
+    let (x1, y1): (Epx, Epx) = ((qx + Epx(sw * kx)).min(rect.x + rect.w), (qy + Epx(sh * ky)).min(rect.y + rect.h));
     if x1 <= x0 || y1 <= y0 {
         return;
     }
-    let window: [f32; 4] = [sx + (x0 - qx) / kx, sy + (y0 - qy) / ky, (x1 - x0) / kx, (y1 - y0) / ky];
-    push_shown(out, Draw::Image { rect: Rect::new(x0, y0, x1 - x0, y1 - y0), image: s.picture, tint, fit: Fit::Distort, window: Some(window), sampling });
+    let window: [f32; 4] = [sx + (x0 - qx).0 / kx, sy + (y0 - qy).0 / ky, (x1 - x0).0 / kx, (y1 - y0).0 / ky];
+    push_shown(out, Draw::Image { rect: RectEpx { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, image: s.picture, tint, fit: Fit::Distort, window: Some(window), sampling });
 }
 
 fn mul_alpha(c: Color_Straight_Srgb_4xU8_RGBA, opacity: f32) -> Color_Straight_Srgb_4xU8_RGBA {
@@ -502,7 +507,7 @@ fn authored_disabled_opacity(page: &Page, id: NodeId) -> bool {
 /// One answer for two consumers, so the picture and the finger never
 /// disagree (GPAR37): draw pushes the clip and `hit` rejects a point a
 /// clipping ancestor cut — a button's clipped half takes no taps.
-pub(crate) fn clips(page: &Page, res: &Resolved, rects: &[Rect], id: NodeId) -> bool {
+pub(crate) fn clips(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId) -> bool {
     let node = &page.nodes[id];
     let pl = &res.placement[id];
     let written_x = pl.max_width.is_some() || pl.max_width_fill || matches!(pl.width, Len::Exact(_));
@@ -510,7 +515,7 @@ pub(crate) fn clips(page: &Page, res: &Resolved, rects: &[Rect], id: NodeId) -> 
     let written_overflow = (written_x || written_y)
         && (node.kind == Kind::Label || {
             let own = rects[id];
-            let neg = |m: Option<f32>| m.map_or(false, |v| v < 0.0);
+            let neg = |m: Option<Epx>| m.map_or(false, |v| v < Epx::ZERO);
             // Placed children: what is laid out inside this box decides
             // whether it clips, seat moves included (B25).
             res.children(page, id).any(|c| {
@@ -519,8 +524,8 @@ pub(crate) fn clips(page: &Page, res: &Resolved, rects: &[Rect], id: NodeId) -> 
                 if res.gone(page, c) || res.bool(page, c, PropKey::Overlay).unwrap_or(false) {
                     return false;
                 }
-                let px = written_x && ((r.x < own.x - 0.01 && !neg(pc.margin[0])) || (r.x + r.w > own.x + own.w + 0.01 && !neg(pc.margin[2])));
-                let py = written_y && ((r.y < own.y - 0.01 && !neg(pc.margin[1])) || (r.y + r.h > own.y + own.h + 0.01 && !neg(pc.margin[3])));
+                let px = written_x && ((r.x < own.x - Epx(0.01) && !neg(pc.margin[0])) || (r.x + r.w > own.x + own.w + Epx(0.01) && !neg(pc.margin[2])));
+                let py = written_y && ((r.y < own.y - Epx(0.01) && !neg(pc.margin[1])) || (r.y + r.h > own.y + own.h + Epx(0.01) && !neg(pc.margin[3])));
                 px || py
             })
         });
@@ -539,15 +544,15 @@ pub(crate) fn clips(page: &Page, res: &Resolved, rects: &[Rect], id: NodeId) -> 
 /// them, 0.8 ms a frame on an old phone's GL driver.
 ///
 /// A gone box and what it holds count for nothing: they draw nothing.
-fn slot_content_leaves(page: &Page, res: &Resolved, rects: &[Rect], own: Rect, region: NodeId) -> bool {
+fn slot_content_leaves(page: &Page, res: &Resolved, rects: &[RectEpx], own: RectEpx, region: NodeId) -> bool {
     res.children(page, region).any(|c| {
         if res.gone(page, c) {
             return false;
         }
-        let r: Rect = rects[c];
+        let r: RectEpx = rects[c];
         let m = &res.motion[c.index()];
-        let moves: bool = m.translate != [0.0, 0.0] || m.scale != [1.0, 1.0] || m.rotate != 0.0 || m.swing != 0.0;
-        let past: bool = r.x < own.x - 0.01 || r.y < own.y - 0.01 || r.x + r.w > own.x + own.w + 0.01 || r.y + r.h > own.y + own.h + 0.01;
+        let moves: bool = m.translate != PointEpx::ZERO || m.scale != [1.0, 1.0] || m.rotate != 0.0 || m.swing != 0.0;
+        let past: bool = r.x < own.x - Epx(0.01) || r.y < own.y - Epx(0.01) || r.x + r.w > own.x + own.w + Epx(0.01) || r.y + r.h > own.y + own.h + Epx(0.01);
         moves || past || res.prop(page, c, PropKey::Text).is_some() || matches!(page.nodes[c].kind, Kind::Input | Kind::Surface) || slot_content_leaves(page, res, rects, own, c)
     })
 }
@@ -634,7 +639,7 @@ impl Patch<'_> {
 /// and scale did to every rect under them (`Xform`) — a run under a
 /// non-identity one is never copied: it was made from other rects.
 #[allow(clippy::too_many_arguments)]
-fn walk(page: &Page, res: &Resolved, rects: &[Rect], id: NodeId, opacity: f32, skip: Option<NodeId>, out: &mut Vec<Draw>, mut patch: Option<&mut Patch<'_>>, xf: Xform) {
+fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32, skip: Option<NodeId>, out: &mut Vec<Draw>, mut patch: Option<&mut Patch<'_>>, xf: Xform) {
     let start: usize = out.len();
     let under_motion: bool = !xf.is_identity();
     if let Some(p) = patch.as_deref_mut() {
@@ -656,7 +661,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[Rect], id: NodeId, opacity: f32, s
     let node = &page.nodes[id];
     let motion = res.motion.get(id.index()).copied().unwrap_or(crate::anim::Motion::IDENTITY);
     let pivot = pivot_frac(page, res, id);
-    let base: Rect = xf.apply(rects[id]);
+    let base: RectEpx = xf.apply(rects[id]);
     let rect = moved(base, &motion, pivot);
     // `scale` means the whole picture at that size (Godot's canvas
     // transform, GPAR43): the rects shrink in the child shift below, and
@@ -673,7 +678,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[Rect], id: NodeId, opacity: f32, s
     // ancestors' product multiplies down the tree; nothing else does.
     let opacity = opacity * own_opacity(page, res, id);
     let color = |key: PropKey| res.color(page, id, key).map(|c| mul_alpha(c, opacity));
-    let corner = res.num(page, id, PropKey::CornerRadius).unwrap_or(0.0);
+    let corner: Epx = res.length(page, id, PropKey::CornerRadius).unwrap_or(Epx::ZERO);
     // Per-corner radii: the file-order walk decides — the uniform
     // `corner_radius=` writes all four, a per-corner key after it wins
     // that corner, a uniform after a per-corner key stomps it back.
@@ -684,12 +689,12 @@ fn walk(page: &Page, res: &Resolved, rects: &[Rect], id: NodeId, opacity: f32, s
     // draws its fill with no border, then the dashes as crisp quads
     // walking the perimeter (D257: never antialiased line ends).
     let dash: Vec<f32> = res.prop(page, id, PropKey::BorderDash).map(|v| page.list(v).iter().filter_map(|x| if let Value::VNum(n) = x { Some(*n) } else { None }).collect()).unwrap_or_default();
-    let plate_quad = |out: &mut Vec<Draw>, rect: Rect, color: Color_Straight_Srgb_4xU8_RGBA, border: f32, border_color: Color_Straight_Srgb_4xU8_RGBA| {
-        if !dash.is_empty() && border > 0.0 {
+    let plate_quad = |out: &mut Vec<Draw>, rect: RectEpx, color: Color_Straight_Srgb_4xU8_RGBA, border: Epx, border_color: Color_Straight_Srgb_4xU8_RGBA| {
+        if !dash.is_empty() && border > Epx::ZERO {
             if uniform {
-                push_shown(out, Draw::Quad { rect, color, corner: corners[0], border: 0.0, border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
+                push_shown(out, Draw::Quad { rect, color, corner: corners[0], border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
             } else {
-                push_shown(out, Draw::QuadCorners { rect, color, corners, border: 0.0, border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
+                push_shown(out, Draw::QuadCorners { rect, color, corners, border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
             }
             dash_quads(out, rect, border, border_color, &dash);
         } else if uniform {
@@ -698,14 +703,14 @@ fn walk(page: &Page, res: &Resolved, rects: &[Rect], id: NodeId, opacity: f32, s
             push_shown(out, Draw::QuadCorners { rect, color, corners, border, border_color });
         }
     };
-    let border = res.num(page, id, PropKey::BorderThickness).unwrap_or(0.0);
+    let border: Epx = res.length(page, id, PropKey::BorderThickness).unwrap_or(Epx::ZERO);
     let border_color = color(PropKey::BorderColor).unwrap_or(Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT);
     // Text color is `font_color=` alone — `color=` on a text box is refused
     // at build (G2002), so no fallback reads it.
     let text_color = || res.font_color(page, id).map(|c| mul_alpha(c, opacity)).unwrap_or(mul_alpha(DEFAULT_TEXT_COLOR, opacity));
     // Text sits inside the node's padding and border (WPF Padding).
     let pad = res.placement[id].padding;
-    let text_rect = rect.inset(pad[0] + border, pad[1] + border, pad[2] + border, pad[3] + border);
+    let text_rect: RectEpx = rect.inset(EdgesEpx::from_array(pad.map(|side| side + border)));
     // A templated Check/Radio/Toggle (a body of its own) is a blank toggle
     // surface: no chrome unless the file paints it.
     let templated = node.kind.is_press_surface() && node.kind != Kind::Button && page.has_body(id);
@@ -753,7 +758,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[Rect], id: NodeId, opacity: f32, s
     if !paints_own_plate {
         if let Some(bg) = color(PropKey::Background) {
             plate_quad(out, rect, bg, border, border_color);
-        } else if border > 0.0 {
+        } else if border > Epx(0.0) {
             plate_quad(out, rect, Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT, border, border_color);
         }
     }
@@ -764,7 +769,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[Rect], id: NodeId, opacity: f32, s
             // unless the file speaks `background=`.
             if let Some(bg) = color(PropKey::Background) {
                 plate_quad(out, rect, bg, border, border_color);
-            } else if border > 0.0 {
+            } else if border > Epx(0.0) {
                 plate_quad(out, rect, Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT, border, border_color);
             }
         }
@@ -775,7 +780,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[Rect], id: NodeId, opacity: f32, s
             let bg = color(PropKey::Background).or_else(|| if templated || native_mark { None } else { Some(mul_alpha(DEFAULT_BUTTON_BACKGROUND, opacity)) });
             if let Some(bg) = bg {
                 plate_quad(out, rect, bg, border, border_color);
-            } else if border > 0.0 {
+            } else if border > Epx(0.0) {
                 plate_quad(out, rect, Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT, border, border_color);
             }
             let mut text_rect = text_rect;
@@ -791,26 +796,26 @@ fn walk(page: &Page, res: &Resolved, rects: &[Rect], id: NodeId, opacity: f32, s
                 // accent = purple }` while every other use of the word
                 // followed.
                 let accent = mul_alpha(res.color(page, id, PropKey::Color).or_else(|| palette_color("accent")).unwrap_or(DEFAULT_TEXT_COLOR), opacity);
-                let (mw, mh) = if node.kind == Kind::Toggle { TOGGLE_PILL } else { (CHECK_BOX_EPX, CHECK_BOX_EPX) };
-                let mark = Rect::new(text_rect.x, text_rect.y + (text_rect.h - mh) / 2.0, mw, mh);
+                let (mw, mh): (Epx, Epx) = if node.kind == Kind::Toggle { (TOGGLE_PILL.w, TOGGLE_PILL.h) } else { (CHECK_BOX_EPX, CHECK_BOX_EPX) };
+                let mark = RectEpx { x: text_rect.x, y: text_rect.y + (text_rect.h - mh) / 2.0, w: mw, h: mh };
                 match node.kind {
                     Kind::Check => {
-                        push_shown(out, Draw::Quad { rect: mark, color: if selected { accent } else { Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT }, corner: 2.0, border: MARK_BORDER_EPX, border_color: white });
+                        push_shown(out, Draw::Quad { rect: mark, color: if selected { accent } else { Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT }, corner: Epx(2.0), border: MARK_BORDER_EPX, border_color: white });
                         if selected {
                             let inset = (CHECK_BOX_EPX - CHECK_DOT_EPX) / 2.0;
-                            push_shown(out, Draw::Quad { rect: mark.inset(inset, inset, inset, inset), color: white, corner: 1.0, border: 0.0, border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
+                            push_shown(out, Draw::Quad { rect: mark.inset(EdgesEpx { left: inset, top: inset, right: inset, bottom: inset }), color: white, corner: Epx(1.0), border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
                         }
                     }
                     Kind::Radio => {
                         push_shown(out, Draw::Circle { rect: mark, color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT, border: MARK_BORDER_EPX, border_color: white });
                         if selected {
                             let inset = (CHECK_BOX_EPX - RADIO_DOT_EPX) / 2.0;
-                            push_shown(out, Draw::Circle { rect: mark.inset(inset, inset, inset, inset), color: accent, border: 0.0, border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
+                            push_shown(out, Draw::Circle { rect: mark.inset(EdgesEpx { left: inset, top: inset, right: inset, bottom: inset }), color: accent, border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
                         }
                     }
                     _ => {
                         let pill = if selected { accent } else { mul_alpha(TOGGLE_OFF, opacity) };
-                        push_shown(out, Draw::Quad { rect: mark, color: pill, corner: mh / 2.0, border: 0.0, border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
+                        push_shown(out, Draw::Quad { rect: mark, color: pill, corner: mh / 2.0, border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
                         let inset = (mh - TOGGLE_KNOB_EPX) / 2.0;
                         // A knob on its way to the other end shows where its
                         // glide is (`Resolved::knob`). Otherwise it sits at
@@ -818,10 +823,10 @@ fn walk(page: &Page, res: &Resolved, rects: &[Rect], id: NodeId, opacity: f32, s
                         // drag); with no value, at the selected end.
                         let fraction = res.knob.iter().find(|(n, _)| *n == id).map(|(_, f)| *f).unwrap_or_else(|| res.num(page, id, PropKey::Value).map(|v| v.clamp(0.0, 1.0)).unwrap_or(if selected { 1.0 } else { 0.0 }));
                         let x = mark.x + inset + (mark.right() - inset - TOGGLE_KNOB_EPX - (mark.x + inset)) * fraction;
-                        push_shown(out, Draw::Circle { rect: Rect::new(x, mark.y + inset, TOGGLE_KNOB_EPX, TOGGLE_KNOB_EPX), color: white, border: 0.0, border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
+                        push_shown(out, Draw::Circle { rect: RectEpx { x, y: mark.y + inset, w: TOGGLE_KNOB_EPX, h: TOGGLE_KNOB_EPX }, color: white, border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
                     }
                 }
-                text_rect = text_rect.inset(mw + MARK_TEXT_GAP, 0.0, 0.0, 0.0);
+                text_rect = text_rect.inset(EdgesEpx { left: mw + MARK_TEXT_GAP, ..EdgesEpx::ZERO });
                 halign_default = TextAlign::Start;
             }
             if let Some(Value::VText { text, key }) = res.prop(page, id, PropKey::Text) {
@@ -853,12 +858,12 @@ fn walk(page: &Page, res: &Resolved, rects: &[Rect], id: NodeId, opacity: f32, s
             // renderer paints a Circle as a max-rounded rect over its
             // whole quad — handed the full rect it would paint a pill.
             let d = rect.w.min(rect.h);
-            let disc = Rect::new(rect.x + (rect.w - d) / 2.0, rect.y + (rect.h - d) / 2.0, d, d);
-            if !dash.is_empty() && border > 0.0 {
+            let disc = RectEpx { x: rect.x + (rect.w - d) / 2.0, y: rect.y + (rect.h - d) / 2.0, w: d, h: d };
+            if !dash.is_empty() && border > Epx(0.0) {
                 // A dashed ring: the disc's fill with no ring, then the
                 // dashes as arcs (a circle's stroke is antialiased anyway —
                 // D257 is about straight dashes feathering into their gaps).
-                push_shown(out, Draw::Circle { rect: disc, color: c, border: 0.0, border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
+                push_shown(out, Draw::Circle { rect: disc, color: c, border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
                 dashed_arcs(out, disc, border_color, 0.0, 360.0, border, &dash);
             } else {
                 push_shown(out, Draw::Circle { rect: disc, color: c, border, border_color });
@@ -868,7 +873,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[Rect], id: NodeId, opacity: f32, s
             let c = color(PropKey::Color).unwrap_or(Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT);
             let from = res.num(page, id, PropKey::From).unwrap_or(0.0);
             let sweep = res.num(page, id, PropKey::Sweep).unwrap_or(360.0);
-            let thickness = res.num(page, id, PropKey::Thickness).unwrap_or(1.0);
+            let thickness: Epx = res.length(page, id, PropKey::Thickness).unwrap_or(Epx(1.0));
             let arc_dash: Vec<f32> = res.prop(page, id, PropKey::Dash).map(|v| page.list(v).iter().filter_map(|x| if let Value::VNum(n) = x { Some(*n) } else { None }).collect()).unwrap_or_default();
             if arc_dash.is_empty() {
                 push_shown(out, Draw::Arc { rect, color: c, from, sweep, thickness, dash: SOLID });
@@ -902,15 +907,18 @@ fn walk(page: &Page, res: &Resolved, rects: &[Rect], id: NodeId, opacity: f32, s
             };
             let span = match (point(PropKey::From), point(PropKey::To)) {
                 (Some(f), Some(t)) if kind == GradientKind::Linear && (f != t) => {
-                    let d = ((t.0 - f.0) * rect.w, (t.1 - f.1) * rect.h);
+                    // A direction and its projections: plain numbers,
+                    // in epx, from here to the stops' fractions.
+                    let (rect_w, rect_h): (f32, f32) = (rect.w.0, rect.h.0);
+                    let d = ((t.0 - f.0) * rect_w, (t.1 - f.1) * rect_h);
                     let len = (d.0 * d.0 + d.1 * d.1).sqrt();
                     let dn = (d.0 / len, d.1 / len);
                     angle = dn.0.atan2(-dn.1).to_degrees();
                     let dot = |x: f32, y: f32| x * dn.0 + y * dn.1;
-                    let projs = [dot(0.0, 0.0), dot(rect.w, 0.0), dot(0.0, rect.h), dot(rect.w, rect.h)];
+                    let projs = [dot(0.0, 0.0), dot(rect_w, 0.0), dot(0.0, rect_h), dot(rect_w, rect_h)];
                     let lo = projs.iter().cloned().fold(f32::INFINITY, f32::min);
                     let hi = projs.iter().cloned().fold(f32::NEG_INFINITY, f32::max);
-                    let norm = |p: (f32, f32)| (dot(p.0 * rect.w, p.1 * rect.h) - lo) / (hi - lo).max(1e-6);
+                    let norm = |p: (f32, f32)| (dot(p.0 * rect_w, p.1 * rect_h) - lo) / (hi - lo).max(1e-6);
                     Some((norm(f), norm(t)))
                 }
                 _ => None,
@@ -1002,14 +1010,14 @@ fn walk(page: &Page, res: &Resolved, rects: &[Rect], id: NodeId, opacity: f32, s
         // The mark alone: the commands code wrote stay with the page
         // (`Draw::Surface`). A Surface of no area shows nothing.
         Kind::Surface if res.ident(page, id, PropKey::Draw) == Some("commands") => {
-            if rect.w > 0.0 && rect.h > 0.0 && opacity > 0.0 {
+            if rect.w > Epx(0.0) && rect.h > Epx(0.0) && opacity > 0.0 {
                 out.push(Draw::Surface { rect, surface: id, alpha: opacity });
             }
         }
         // The mark alone: the program's own GPU calls run at this place
         // when the frame is drawn (`Draw::GpuSurface`).
         Kind::Surface if res.ident(page, id, PropKey::Draw) == Some("gpu") => {
-            if rect.w > 0.0 && rect.h > 0.0 && opacity > 0.0 {
+            if rect.w > Epx(0.0) && rect.h > Epx(0.0) && opacity > 0.0 {
                 out.push(Draw::GpuSurface { rect, surface: id, alpha: opacity });
             }
         }
@@ -1071,16 +1079,16 @@ fn walk(page: &Page, res: &Resolved, rects: &[Rect], id: NodeId, opacity: f32, s
             let max = res.num(page, id, PropKey::Max).unwrap_or(100.0);
             let value = res.slider_value(page, id);
             let t = if max > min { ((value - min) / (max - min)).clamp(0.0, 1.0) } else { 0.0 };
-            let track = Rect::new(rect.x, rect.y + (rect.h - SLIDER_TRACK_EPX) / 2.0, rect.w, SLIDER_TRACK_EPX);
+            let track = RectEpx { x: rect.x, y: rect.y + (rect.h - SLIDER_TRACK_EPX) / 2.0, w: rect.w, h: SLIDER_TRACK_EPX };
             let track_color = color(PropKey::Background).unwrap_or(mul_alpha(SLIDER_TRACK, opacity));
             let fill = color(PropKey::Color).unwrap_or(mul_alpha(SLIDER_FILL, opacity));
             // `slot.track.corner_radius=` (a for= style) lands on the
             // node's corner word; unset keeps the stadium end.
-            let track_corner = if corner > 0.0 { corner } else { SLIDER_TRACK_EPX / 2.0 };
-            push_shown(out, Draw::Quad { rect: track, color: track_color, corner: track_corner, border: 0.0, border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
-            push_shown(out, Draw::Quad { rect: Rect::new(track.x, track.y, track.w * t, track.h), color: fill, corner: track_corner, border: 0.0, border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
+            let track_corner = if corner > Epx(0.0) { corner } else { SLIDER_TRACK_EPX / 2.0 };
+            push_shown(out, Draw::Quad { rect: track, color: track_color, corner: track_corner, border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
+            push_shown(out, Draw::Quad { rect: RectEpx { x: track.x, y: track.y, w: track.w * t, h: track.h }, color: fill, corner: track_corner, border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
             let knob = SLIDER_KNOB_EPX;
-            push_shown(out, Draw::Circle { rect: Rect::new(rect.x + (rect.w - knob) * t, rect.y + (rect.h - knob) / 2.0, knob, knob), color: mul_alpha(DEFAULT_TEXT_COLOR, opacity), border: 0.0, border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
+            push_shown(out, Draw::Circle { rect: RectEpx { x: rect.x + (rect.w - knob) * t, y: rect.y + (rect.h - knob) / 2.0, w: knob, h: knob }, color: mul_alpha(DEFAULT_TEXT_COLOR, opacity), border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
         }
         Kind::Input => {
             // Godot's default LineEdit plate: (0.1, 0.1, 0.1) at 0.6, no border.
@@ -1096,21 +1104,21 @@ fn walk(page: &Page, res: &Resolved, rects: &[Rect], id: NodeId, opacity: f32, s
                         _ => (NO_STR, NO_KEY),
                     };
                     let sel_color = color(PropKey::SelectionColor).unwrap_or(mul_alpha(Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 64]), opacity));
-                    out.push(Draw::Selection { rect: text_rect.inset(8.0, 0.0, 8.0, 0.0), text: stext, key: skey, font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), font: res.font(page, id).unwrap_or(NO_STR), lo, hi, color: sel_color });
+                    out.push(Draw::Selection { rect: text_rect.inset(EdgesEpx::new(8.0, 0.0, 8.0, 0.0)), text: stext, key: skey, font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), font: res.font(page, id).unwrap_or(NO_STR), lo, hi, color: sel_color });
                     // Touch-born selections get drag circles, in the
                     // highlight's color made opaque (a faint wash works
                     // under glyphs, not as a grabbable dot).
                     if res.sel_handles {
                         let mut hc = sel_color;
                         hc.0[3] = 0xFF;
-                        out.push(Draw::SelHandles { rect: text_rect.inset(8.0, 0.0, 8.0, 0.0), text: stext, key: skey, font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), font: res.font(page, id).unwrap_or(NO_STR), lo, hi, color: hc });
+                        out.push(Draw::SelHandles { rect: text_rect.inset(EdgesEpx::new(8.0, 0.0, 8.0, 0.0)), text: stext, key: skey, font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), font: res.font(page, id).unwrap_or(NO_STR), lo, hi, color: hc });
                     }
                 }
             }
             let mut field_is_empty = true;
             if let Some(Value::VText { text, key }) = res.prop(page, id, PropKey::Text) {
                 field_is_empty = page.str(text).is_empty() && key == NO_KEY;
-                push_shown(out, Draw::Text { rect: text_rect.inset(8.0, 0.0, 8.0, 0.0), text, key, font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), color: text_color(), halign: TextAlign::Start, valign: TextAlign::Center, wrap: false, font: res.font(page, id).unwrap_or(NO_STR) });
+                push_shown(out, Draw::Text { rect: text_rect.inset(EdgesEpx::new(8.0, 0.0, 8.0, 0.0)), text, key, font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), color: text_color(), halign: TextAlign::Start, valign: TextAlign::Center, wrap: false, font: res.font(page, id).unwrap_or(NO_STR) });
             }
             // `placeholder_text=` shows while the field is empty, at half
             // the ink's alpha (Godot's LineEdit look; GPAR112).
@@ -1118,7 +1126,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[Rect], id: NodeId, opacity: f32, s
                 if let Some(Value::VText { text, key }) = res.prop(page, id, PropKey::PlaceholderText) {
                     let mut dim = text_color();
                     dim.0[3] = (dim.0[3] as f32 * 0.5) as u8;
-                    push_shown(out, Draw::Text { rect: text_rect.inset(8.0, 0.0, 8.0, 0.0), text, key, font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), color: dim, halign: TextAlign::Start, valign: TextAlign::Center, wrap: false, font: res.font(page, id).unwrap_or(NO_STR) });
+                    push_shown(out, Draw::Text { rect: text_rect.inset(EdgesEpx::new(8.0, 0.0, 8.0, 0.0)), text, key, font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), color: dim, halign: TextAlign::Start, valign: TextAlign::Center, wrap: false, font: res.font(page, id).unwrap_or(NO_STR) });
                 }
             }
             // The caret, focused fields only (GPAR112); an empty field
@@ -1129,7 +1137,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[Rect], id: NodeId, opacity: f32, s
                         Some(Value::VText { text, key }) => (text, key),
                         _ => (NO_STR, NO_KEY),
                     };
-                    out.push(Draw::Caret { rect: text_rect.inset(8.0, 0.0, 8.0, 0.0), text: ctext, key: ckey, font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), font: res.font(page, id).unwrap_or(NO_STR), index, color: text_color() });
+                    out.push(Draw::Caret { rect: text_rect.inset(EdgesEpx::new(8.0, 0.0, 8.0, 0.0)), text: ctext, key: ckey, font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), font: res.font(page, id).unwrap_or(NO_STR), index, color: text_color() });
                 }
             }
         }
@@ -1142,7 +1150,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[Rect], id: NodeId, opacity: f32, s
     // held for the node itself). Carried down the placed tree, never
     // stamped over an index range: a repeat's cloned rows sit past every
     // ancestor's range (todo-bugs.md B37).
-    let child_xf: Xform = if motion.translate != [0.0, 0.0] || motion.scale != [1.0, 1.0] { xf.then_motion(base, &motion, pivot) } else { xf };
+    let child_xf: Xform = if motion.translate != PointEpx::ZERO || motion.scale != [1.0, 1.0] { xf.then_motion(base, &motion, pivot) } else { xf };
     for c in res.paint_children(page, id) {
         walk(page, res, rects, c, opacity, skip, out, patch.as_deref_mut(), child_xf);
     }
@@ -1151,11 +1159,11 @@ fn walk(page: &Page, res: &Resolved, rects: &[Rect], id: NodeId, opacity: f32, s
         // bottom row, as long as the viewport's share of the content —
         // which is the UNION of the children's rects (a Scroll's one
         // content box; a List's whole stacked body).
-        let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
+        let (mut lo, mut hi): ([Epx; 2], [Epx; 2]) = ([Epx(f32::MAX); 2], [Epx(f32::MIN); 2]);
         let mut any = false;
         let mut fold = |c: NodeId| {
             let r = xf.apply(rects[c]);
-            if r.w <= 0.0 && r.h <= 0.0 {
+            if r.w <= Epx(0.0) && r.h <= Epx(0.0) {
                 return;
             }
             any = true;
@@ -1171,23 +1179,23 @@ fn walk(page: &Page, res: &Resolved, rects: &[Rect], id: NodeId, opacity: f32, s
                 fold(c);
             }
         }
-        let (content_w, content_h) = if any { (hi[0] - lo[0], hi[1] - lo[1]) } else { (0.0, 0.0) };
+        let (content_w, content_h): (Epx, Epx) = if any { (hi[0] - lo[0], hi[1] - lo[1]) } else { (Epx::ZERO, Epx::ZERO) };
         let grabber = mul_alpha(SCROLL_GRABBER, opacity);
-        let offset = res.scroll.get(id.index()).copied().unwrap_or([0.0, 0.0]);
+        let offset: PointEpx = res.scroll.get(id.index()).copied().unwrap_or(PointEpx::ZERO);
         // `bars=always` shows a bar on every axis the box scrolls, with
         // nothing to scroll too: the grabber then fills its lane.
         let (always_x, always_y) = if res.ident(page, id, PropKey::Bars) == Some("always") { crate::layout::scroll_axes_of(page, res, id) } else { (false, false) };
-        if content_h > rect.h || (always_y && rect.h > 0.0) {
-            let len = (rect.h * rect.h / content_h.max(rect.h)).max(8.0).min(rect.h);
-            let travel: f32 = content_h - rect.h;
-            let y = rect.y + (rect.h - len) * if travel > 0.0 { (offset[1] / travel).clamp(0.0, 1.0) } else { 0.0 };
-            push_shown(out, Draw::Quad { rect: Rect::new(rect.right() - SCROLL_BAR_EPX, y + 1.0, SCROLL_BAR_EPX, len - 1.0), color: grabber, corner: 0.0, border: 0.0, border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
+        if content_h > rect.h || (always_y && rect.h > Epx(0.0)) {
+            let len: Epx = rect.h.scaled_by(rect.h, content_h.max(rect.h)).max(Epx(8.0)).min(rect.h);
+            let travel: Epx = content_h - rect.h;
+            let y: Epx = rect.y + (rect.h - len) * if travel > Epx::ZERO { (offset.y / travel).clamp(0.0, 1.0) } else { 0.0 };
+            push_shown(out, Draw::Quad { rect: RectEpx { x: rect.right() - SCROLL_BAR_EPX, y: y + Epx(1.0), w: SCROLL_BAR_EPX, h: len - Epx(1.0) }, color: grabber, corner: Epx(0.0), border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
         }
-        if content_w > rect.w || (always_x && rect.w > 0.0) {
-            let len = (rect.w * rect.w / content_w.max(rect.w)).max(8.0).min(rect.w);
-            let travel: f32 = content_w - rect.w;
-            let x = rect.x + (rect.w - len) * if travel > 0.0 { (offset[0] / travel).clamp(0.0, 1.0) } else { 0.0 };
-            push_shown(out, Draw::Quad { rect: Rect::new(x + 1.0, rect.bottom() - SCROLL_BAR_EPX, len - 1.0, SCROLL_BAR_EPX), color: grabber, corner: 0.0, border: 0.0, border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
+        if content_w > rect.w || (always_x && rect.w > Epx(0.0)) {
+            let len: Epx = rect.w.scaled_by(rect.w, content_w.max(rect.w)).max(Epx(8.0)).min(rect.w);
+            let travel: Epx = content_w - rect.w;
+            let x: Epx = rect.x + (rect.w - len) * if travel > Epx::ZERO { (offset.x / travel).clamp(0.0, 1.0) } else { 0.0 };
+            push_shown(out, Draw::Quad { rect: RectEpx { x: x + Epx(1.0), y: rect.bottom() - SCROLL_BAR_EPX, w: len - Epx(1.0), h: SCROLL_BAR_EPX }, color: grabber, corner: Epx(0.0), border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
         }
     }
     if swung {
@@ -1243,19 +1251,19 @@ fn walk(page: &Page, res: &Resolved, rects: &[Rect], id: NodeId, opacity: f32, s
 #[derive(Clone, Copy, PartialEq, Debug)]
 struct Xform {
     scale: [f32; 2],
-    translate: [f32; 2],
+    translate: PointEpx,
 }
 
 impl Xform {
-    const IDENTITY: Xform = Xform { scale: [1.0, 1.0], translate: [0.0, 0.0] };
+    const IDENTITY: Xform = Xform { scale: [1.0, 1.0], translate: PointEpx::ZERO };
 
     fn is_identity(self) -> bool {
         self == Xform::IDENTITY
     }
 
     /// `r` as the ancestors' motion shows it.
-    fn apply(self, r: Rect) -> Rect {
-        Rect::new(r.x * self.scale[0] + self.translate[0], r.y * self.scale[1] + self.translate[1], r.w * self.scale[0], r.h * self.scale[1])
+    fn apply(self, r: RectEpx) -> RectEpx {
+        RectEpx { x: r.x * self.scale[0] + self.translate.x, y: r.y * self.scale[1] + self.translate.y, w: r.w * self.scale[0], h: r.h * self.scale[1] }
     }
 
     /// This transform followed by `m`'s translate and scale about the
@@ -1263,21 +1271,21 @@ impl Xform {
     /// it) — what the node's children inherit. Scale about a point c:
     /// x' = c + (x - c) * s + t = x * s + (c * (1 - s) + t), so the fold
     /// stays one scale and one translate per axis.
-    fn then_motion(self, base: Rect, m: &crate::anim::Motion, pivot: (f32, f32)) -> Xform {
-        let (cx, cy) = (base.x + base.w * pivot.0, base.y + base.h * pivot.1);
+    fn then_motion(self, base: RectEpx, m: &crate::anim::Motion, pivot: (f32, f32)) -> Xform {
+        let (cx, cy): (Epx, Epx) = (base.x + base.w * pivot.0, base.y + base.h * pivot.1);
         Xform {
             scale: [self.scale[0] * m.scale[0], self.scale[1] * m.scale[1]],
-            translate: [self.translate[0] * m.scale[0] + cx * (1.0 - m.scale[0]) + m.translate[0], self.translate[1] * m.scale[1] + cy * (1.0 - m.scale[1]) + m.translate[1]],
+            translate: PointEpx { x: self.translate.x * m.scale[0] + cx * (1.0 - m.scale[0]) + m.translate.x, y: self.translate.y * m.scale[1] + cy * (1.0 - m.scale[1]) + m.translate.y },
         }
     }
 }
 
 /// The node's own rect under its motion channels — scale holds the
 /// `pivot=` point still (default the center).
-fn moved(r: Rect, m: &crate::anim::Motion, pivot: (f32, f32)) -> Rect {
-    let w = r.w * m.scale[0];
-    let h = r.h * m.scale[1];
-    Rect::new(r.x + (r.w - w) * pivot.0 + m.translate[0], r.y + (r.h - h) * pivot.1 + m.translate[1], w, h)
+fn moved(r: RectEpx, m: &crate::anim::Motion, pivot: (f32, f32)) -> RectEpx {
+    let w: Epx = r.w * m.scale[0];
+    let h: Epx = r.h * m.scale[1];
+    RectEpx { x: r.x + (r.w - w) * pivot.0 + m.translate.x, y: r.y + (r.h - h) * pivot.1 + m.translate.y, w, h }
 }
 
 /// The 0..1 `pivot=` fraction — where the fixed point of `scale` and
@@ -1309,16 +1317,16 @@ fn own_opacity(page: &Page, res: &Resolved, id: NodeId) -> f32 {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DrawnShift {
     /// Epx to the right of the laid-out rectangle.
-    pub offset_x: f32,
+    pub offset_x: Epx,
     /// Epx below the laid-out rectangle.
-    pub offset_y: f32,
+    pub offset_y: Epx,
     /// 0 clear, 1 solid.
     pub opacity: f32,
 }
 
 impl DrawnShift {
     /// Node draws in its laid-out rectangle, solid.
-    pub const NONE: DrawnShift = DrawnShift { offset_x: 0.0, offset_y: 0.0, opacity: 1.0 };
+    pub const NONE: DrawnShift = DrawnShift { offset_x: Epx(0.0), offset_y: Epx(0.0), opacity: 1.0 };
 }
 
 /// Where `node` draws on frame `f` against its laid-out rectangle: its
@@ -1337,8 +1345,8 @@ pub fn drawn_shift(page: &Page, f: Frame<'_>, node: NodeId) -> DrawnShift {
     let mut at: NodeId = node;
     while at != NO_NODE && at.index() < page.nodes.len() {
         if let Some(motion) = res.motion.get(at.index()) {
-            shift.offset_x += motion.translate[0];
-            shift.offset_y += motion.translate[1];
+            shift.offset_x += motion.translate.x;
+            shift.offset_y += motion.translate.y;
         }
         shift.opacity *= own_opacity(page, res, at);
         at = res.placed_parent(page, at);
@@ -1360,8 +1368,8 @@ pub fn drawn_shift(page: &Page, f: Frame<'_>, node: NodeId) -> DrawnShift {
 /// kept — the near edge's, so a finger on the door's shrunken far end
 /// still lands on it. `None` = nothing moves — the caller keeps the
 /// borrowed slice and pays nothing.
-pub(crate) fn moved_rects(page: &Page, res: &Resolved, rects: &[Rect]) -> Option<Vec<Rect>> {
-    if res.motion.iter().all(|m| m.translate == [0.0, 0.0] && m.scale == [1.0, 1.0] && m.swing == 0.0) {
+pub(crate) fn moved_rects(page: &Page, res: &Resolved, rects: &[RectEpx]) -> Option<Vec<RectEpx>> {
+    if res.motion.iter().all(|m| m.translate == PointEpx::ZERO && m.scale == [1.0, 1.0] && m.swing == 0.0) {
         return None;
     }
     let n: usize = page.nodes.len().min(rects.len());
@@ -1379,10 +1387,10 @@ pub(crate) fn moved_rects(page: &Page, res: &Resolved, rects: &[Rect]) -> Option
         if m.swing != 0.0 {
             let (sin, cos) = m.swing.to_radians().sin_cos();
             let door = out[i];
-            let (hinge, cx, focal) = (door.x, door.x + door.w / 2.0, swing_focal(door.h));
-            let project = |x: f32| -> f32 {
-                let dx = x - hinge;
-                let ratio = ((focal + dx * sin) / focal).max(0.05);
+            let (hinge, cx, focal): (Epx, Epx, Epx) = (door.x, door.x + door.w / 2.0, swing_focal(door.h));
+            let project = |x: Epx| -> Epx {
+                let dx: Epx = x - hinge;
+                let ratio: f32 = ((focal + dx * sin) / focal).max(0.05);
                 cx + (hinge + dx * cos - cx) / ratio
             };
             for j in res.tree.subtree(mover) {
@@ -1391,10 +1399,10 @@ pub(crate) fn moved_rects(page: &Page, res: &Resolved, rects: &[Rect]) -> Option
                 }
                 let r = out[j.index()];
                 let (l, rr) = (project(r.x), project(r.right()));
-                out[j.index()] = Rect::new(l.min(rr), r.y, (rr - l).abs(), r.h);
+                out[j.index()] = RectEpx { x: l.min(rr), y: r.y, w: (rr - l).abs(), h: r.h };
             }
         }
-        if m.translate == [0.0, 0.0] && m.scale == [1.0, 1.0] {
+        if m.translate == PointEpx::ZERO && m.scale == [1.0, 1.0] {
             continue;
         }
         // Ancestors sit at lower indices (rows are cloned after their
@@ -1407,7 +1415,7 @@ pub(crate) fn moved_rects(page: &Page, res: &Resolved, rects: &[Rect]) -> Option
                 continue;
             }
             let r = out[j.index()];
-            out[j.index()] = Rect::new(cx + (r.x - cx) * m.scale[0] + m.translate[0], cy + (r.y - cy) * m.scale[1] + m.translate[1], r.w * m.scale[0], r.h * m.scale[1]);
+            out[j.index()] = RectEpx { x: cx + (r.x - cx) * m.scale[0] + m.translate.x, y: cy + (r.y - cy) * m.scale[1] + m.translate.y, w: r.w * m.scale[0], h: r.h * m.scale[1] };
         }
     }
     Some(out)
@@ -1418,7 +1426,11 @@ pub(crate) fn moved_rects(page: &Page, res: &Resolved, rects: &[Rect]) -> Option
 /// the compass (0 = up, clockwise positive): the dial an `Arc`'s `from=`
 /// and a Gradient's `angle=` are read on, so a ring and the wedge that
 /// reveals it take the same two numbers.
-pub(crate) fn wedge_contains(dx: f32, dy: f32, from_deg: f32, span_deg: f32) -> bool {
+///
+/// `from_center`: the point, measured from the wedge's center.
+pub(crate) fn wedge_contains(from_center: PointEpx, from_deg: f32, span_deg: f32) -> bool {
+    // An angle has no unit: plain numbers from here.
+    let (dx, dy): (f32, f32) = (from_center.x.0, from_center.y.0);
     if span_deg <= 0.0 {
         return false;
     }
@@ -1428,17 +1440,17 @@ pub(crate) fn wedge_contains(dx: f32, dy: f32, from_deg: f32, span_deg: f32) -> 
     (dx.atan2(-dy).to_degrees() - from_deg).rem_euclid(360.0) <= span_deg
 }
 
-/// The node under (`x`, `y`) on the DRAWN frame `f`; `any` = count the
+/// The node under `at` on the DRAWN frame `f`; `any` = count the
 /// boxes that take no input too.
-pub fn hit(page: &Page, f: Frame<'_>, x: f32, y: f32, any: bool) -> Option<NodeId> {
-    let (res, rects): (&Resolved, &[Rect]) = (f.look(), f.rects());
+pub fn hit(page: &Page, f: Frame<'_>, at: PointEpx, any: bool) -> Option<NodeId> {
+    let (res, rects): (&Resolved, &[RectEpx]) = (f.look(), f.rects());
     // The finger lands on the DRAWN picture: while an anim moves a box,
     // the un-moved layout rects would take taps where controls WILL be,
     // not where they are (GPAR50) — so hit reads the moved rects.
     let moved = moved_rects(page, res, rects);
     let rects = moved.as_deref().unwrap_or(rects);
     // A standing `rotate` can't ride the rect transform (a turned box is
-    // no axis-aligned Rect), so the FINGER un-rotates instead: each
+    // no axis-aligned RectEpx), so the FINGER un-rotates instead: each
     // node's containment test reads the screen point turned back about
     // the nearest rotating ancestor-or-self — the renderer applies only
     // the INNERMOST rotate bracket per quad (ui.rs keeps a stack, uses
@@ -1446,7 +1458,7 @@ pub fn hit(page: &Page, f: Frame<'_>, x: f32, y: f32, any: bool) -> Option<NodeI
     // checks keep the raw screen point: scissors and wedge masks cut in
     // screen space, rotation or not. Zero cost while nothing rotates.
     if !res.motion.iter().any(|m| m.rotate != 0.0) {
-        return hit_laid_at(page, res, rects, x, y, any, None);
+        return hit_laid_at(page, res, rects, at, any, None);
     }
     TURNED_POINTS.with(|kept| {
         let mut pts = kept.borrow_mut();
@@ -1456,17 +1468,17 @@ pub fn hit(page: &Page, f: Frame<'_>, x: f32, y: f32, any: bool) -> Option<NodeI
         // order has not: a seated node's host can sit at a higher index
         // than the node (B25).
         pts.clear();
-        pts.resize(page.nodes.len(), (x, y));
+        pts.resize(page.nodes.len(), at);
         for &id in res.tree.paint_order() {
             let i: usize = id.index();
             let m = &res.motion[i];
             if m.rotate != 0.0 && i < rects.len() {
                 let r = rects[i];
                 let pv = pivot_frac(page, res, id);
-                let (cx, cy) = (r.x + r.w * pv.0, r.y + r.h * pv.1);
+                let (cx, cy): (Epx, Epx) = (r.x + r.w * pv.0, r.y + r.h * pv.1);
                 let (s, c) = (-m.rotate).to_radians().sin_cos();
-                let (dx, dy) = (x - cx, y - cy);
-                pts[i] = (cx + dx * c - dy * s, cy + dx * s + dy * c);
+                let (dx, dy): (Epx, Epx) = (at.x - cx, at.y - cy);
+                pts[i] = PointEpx { x: cx + dx * c - dy * s, y: cy + dx * s + dy * c };
             } else {
                 let parent: NodeId = res.tree.parent(id);
                 if parent != NO_NODE {
@@ -1474,7 +1486,7 @@ pub fn hit(page: &Page, f: Frame<'_>, x: f32, y: f32, any: bool) -> Option<NodeI
                 }
             }
         }
-        hit_laid_at(page, res, rects, x, y, any, Some(&pts))
+        hit_laid_at(page, res, rects, at, any, Some(&pts))
     })
 }
 
@@ -1485,27 +1497,27 @@ pub fn hit(page: &Page, f: Frame<'_>, x: f32, y: f32, any: bool) -> Option<NodeI
 struct SubtreeMotion {
     /// The hinge's x, the door's middle x, the focal length, and the
     /// swing's sine and cosine.
-    swing: Option<(f32, f32, f32, f32, f32)>,
+    swing: Option<(Epx, Epx, Epx, f32, f32)>,
     /// The pivot's x and y, the scale and the translate.
-    scale_translate: Option<(f32, f32, [f32; 2], [f32; 2])>,
+    scale_translate: Option<(Epx, Epx, [f32; 2], PointEpx)>,
 }
 
 impl SubtreeMotion {
     const NONE: SubtreeMotion = SubtreeMotion { swing: None, scale_translate: None };
 
-    fn apply(&self, r: Rect) -> Rect {
-        let mut r: Rect = r;
+    fn apply(&self, r: RectEpx) -> RectEpx {
+        let mut r: RectEpx = r;
         if let Some((hinge, cx, focal, sin, cos)) = self.swing {
-            let project = |x: f32| -> f32 {
-                let dx = x - hinge;
-                let ratio = ((focal + dx * sin) / focal).max(0.05);
+            let project = |x: Epx| -> Epx {
+                let dx: Epx = x - hinge;
+                let ratio: f32 = ((focal + dx * sin) / focal).max(0.05);
                 cx + (hinge + dx * cos - cx) / ratio
             };
-            let (l, rr) = (project(r.x), project(r.right()));
-            r = Rect::new(l.min(rr), r.y, (rr - l).abs(), r.h);
+            let (l, rr): (Epx, Epx) = (project(r.x), project(r.right()));
+            r = RectEpx { x: l.min(rr), y: r.y, w: (rr - l).abs(), h: r.h };
         }
         if let Some((px, py, scale, translate)) = self.scale_translate {
-            r = Rect::new(px + (r.x - px) * scale[0] + translate[0], py + (r.y - py) * scale[1] + translate[1], r.w * scale[0], r.h * scale[1]);
+            r = RectEpx { x: px + (r.x - px) * scale[0] + translate.x, y: py + (r.y - py) * scale[1] + translate.y, w: r.w * scale[0], h: r.h * scale[1] };
         }
         r
     }
@@ -1526,7 +1538,7 @@ const DRAWN_CHAIN_MAX: usize = 64;
 /// each one's pivot read from its rectangle as the movers before it that
 /// it is placed in left it. Allocates nothing up to `DRAWN_CHAIN_MAX`
 /// nodes deep.
-fn drawn_rect(page: &Page, res: &Resolved, rects: &[Rect], node: NodeId) -> Rect {
+fn drawn_rect(page: &Page, res: &Resolved, rects: &[RectEpx], node: NodeId) -> RectEpx {
     // Each node from `node` up to the root, with its height in that walk:
     // a higher one holds every lower one.
     let mut chain: [(NodeId, usize); DRAWN_CHAIN_MAX] = [(NO_NODE, 0); DRAWN_CHAIN_MAX];
@@ -1549,13 +1561,13 @@ fn drawn_rect(page: &Page, res: &Resolved, rects: &[Rect], node: NodeId) -> Rect
         let (mover, height) = chain[k];
         let Some(m) = res.motion.get(mover.index()) else { continue };
         let mut own: SubtreeMotion = SubtreeMotion::NONE;
-        let mut r: Rect = (0..k).filter(|j| chain[*j].1 > height).fold(rects[mover.index()], |r, j| motions[j].apply(r));
+        let mut r: RectEpx = (0..k).filter(|j| chain[*j].1 > height).fold(rects[mover.index()], |r, j| motions[j].apply(r));
         if m.swing != 0.0 {
             let (sin, cos) = m.swing.to_radians().sin_cos();
             own.swing = Some((r.x, r.x + r.w / 2.0, swing_focal(r.h), sin, cos));
             r = own.apply(r);
         }
-        if m.translate != [0.0, 0.0] || m.scale != [1.0, 1.0] {
+        if m.translate != PointEpx::ZERO || m.scale != [1.0, 1.0] {
             let p = pivot_frac(page, res, mover);
             own.scale_translate = Some((r.x + r.w * p.0, r.y + r.h * p.1, m.scale, m.translate));
         }
@@ -1564,7 +1576,7 @@ fn drawn_rect(page: &Page, res: &Resolved, rects: &[Rect], node: NodeId) -> Rect
     motions[..len].iter().fold(rects[node.index()], |r, motion| motion.apply(r))
 }
 
-/// Whether the page place (`x`, `y`) is inside `node` as frame `f` draws
+/// Whether the page place `at` is inside `node` as frame `f` draws
 /// it: its rectangle moved by its own motion and that of the nodes it is
 /// placed in (`translate`, `scale`, `swing`), the place turned back about
 /// the nearest of them that turns (`rotate`). The test `hit` makes for
@@ -1575,8 +1587,8 @@ fn drawn_rect(page: &Page, res: &Resolved, rects: &[Rect], node: NodeId) -> Rect
 /// there must fire it, and a slide off it as drawn must let go.
 ///
 /// Allocates nothing up to `DRAWN_CHAIN_MAX` nodes deep.
-pub(crate) fn drawn_contains(page: &Page, f: Frame<'_>, node: NodeId, x: f32, y: f32) -> bool {
-    let (res, rects): (&Resolved, &[Rect]) = (f.look(), f.rects());
+pub(crate) fn drawn_contains(page: &Page, f: Frame<'_>, node: NodeId, at: PointEpx) -> bool {
+    let (res, rects): (&Resolved, &[RectEpx]) = (f.look(), f.rects());
     if node.index() >= rects.len() {
         return false;
     }
@@ -1584,17 +1596,17 @@ pub(crate) fn drawn_contains(page: &Page, f: Frame<'_>, node: NodeId, x: f32, y:
     while turner != NO_NODE && res.motion.get(turner.index()).is_none_or(|m| m.rotate == 0.0) {
         turner = res.tree.parent(turner);
     }
-    let (px, py): (f32, f32) = if turner == NO_NODE {
-        (x, y)
+    let turned_back: PointEpx = if turner == NO_NODE {
+        at
     } else {
-        let r: Rect = drawn_rect(page, res, rects, turner);
+        let r: RectEpx = drawn_rect(page, res, rects, turner);
         let pv = pivot_frac(page, res, turner);
-        let (cx, cy) = (r.x + r.w * pv.0, r.y + r.h * pv.1);
+        let (cx, cy): (Epx, Epx) = (r.x + r.w * pv.0, r.y + r.h * pv.1);
         let (s, c) = (-res.motion[turner.index()].rotate).to_radians().sin_cos();
-        let (dx, dy) = (x - cx, y - cy);
-        (cx + dx * c - dy * s, cy + dx * s + dy * c)
+        let (dx, dy): (Epx, Epx) = (at.x - cx, at.y - cy);
+        PointEpx { x: cx + dx * c - dy * s, y: cy + dx * s + dy * c }
     };
-    drawn_rect(page, res, rects, node).contains(px, py)
+    drawn_rect(page, res, rects, node).contains(turned_back)
 }
 
 thread_local! {
@@ -1609,13 +1621,13 @@ thread_local! {
     /// before it reads one. Kept per thread, since `hit` takes a frame it
     /// cannot write to. Holds 8 bytes per node of largest page hit on
     /// that thread.
-    static TURNED_POINTS: std::cell::RefCell<Vec<(f32, f32)>> = const { std::cell::RefCell::new(Vec::new()) };
+    static TURNED_POINTS: std::cell::RefCell<Vec<PointEpx>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// `pts` = the per-node un-rotated screen point (see `hit`); `None` when
 /// nothing rotates — the node containment reads it, everything else
 /// (clips, wedges, ancestors) stays on the raw screen point.
-fn hit_laid_at(page: &Page, res: &Resolved, rects: &[Rect], x: f32, y: f32, any: bool, pts: Option<&[(f32, f32)]>) -> Option<NodeId> {
+fn hit_laid_at(page: &Page, res: &Resolved, rects: &[RectEpx], at: PointEpx, any: bool, pts: Option<&[PointEpx]>) -> Option<NodeId> {
     if page.nodes.is_empty() {
         return None;
     }
@@ -1624,8 +1636,8 @@ fn hit_laid_at(page: &Page, res: &Resolved, rects: &[Rect], x: f32, y: f32, any:
     // or listed here.
     for &id in res.tree.paint_order().iter().rev() {
         let i = id.index();
-        let (px, py) = pts.and_then(|p| p.get(i).copied()).unwrap_or((x, y));
-        if !rects[i].contains(px, py) {
+        let turned_back: PointEpx = pts.and_then(|p| p.get(i).copied()).unwrap_or(at);
+        if !rects[i].contains(turned_back) {
             continue;
         }
         let node = &page.nodes[i];
@@ -1650,7 +1662,7 @@ fn hit_laid_at(page: &Page, res: &Resolved, rects: &[Rect], x: f32, y: f32, any:
             // hit area is what's visible (§4.5).
             if let crate::page::Auto::Arc { from, sweep, .. } = page.nodes[a].auto {
                 let ra = rects[a];
-                if !wedge_contains(x - (ra.x + ra.w / 2.0), y - (ra.y + ra.h / 2.0), from, sweep * res.auto_frac(page, a)) {
+                if !wedge_contains(PointEpx { x: at.x - (ra.x + ra.w / 2.0), y: at.y - (ra.y + ra.h / 2.0) }, from, sweep * res.auto_frac(page, a)) {
                     ok = false;
                     break;
                 }
@@ -1665,7 +1677,7 @@ fn hit_laid_at(page: &Page, res: &Resolved, rects: &[Rect], x: f32, y: f32, any:
             // A clipping ancestor cuts input at its own rectangle the
             // same way it cuts pixels (GPAR37) — Scroll viewports,
             // `clip_contents=true` and written-size overflow alike.
-            if clips(page, res, rects, parent) && !rects[parent].contains(x, y) {
+            if clips(page, res, rects, parent) && !rects[parent].contains(at) {
                 ok = false;
                 break;
             }
@@ -1731,7 +1743,7 @@ pub struct DrawCache {
     ctx: Vec<(f32, bool, u32)>,
     clip: Vec<bool>,
     // What the next run compares against.
-    rects: Vec<Rect>,
+    rects: Vec<RectEpx>,
     motion: Vec<Motion>,
     states: Vec<u8>,
     anim_owned: Vec<u16>,
@@ -1740,7 +1752,7 @@ pub struct DrawCache {
     presence: Vec<(NodeId, bool)>,
     auto: Vec<(NodeId, f32)>,
     knob: Vec<(NodeId, f32)>,
-    scroll: Vec<[f32; 2]>,
+    scroll: Vec<PointEpx>,
     caret: Option<(NodeId, u32)>,
     selection: Option<(NodeId, u32, u32)>,
     sel_handles: bool,
@@ -1845,7 +1857,7 @@ impl DrawCache {
     /// list; one it did not build is walked whole) — up to date with
     /// `res` and the shown `rects`: the same list `draw` gives.
     /// `changes` is the runtime's report for `res`.
-    pub fn run(&mut self, page: &Page, res: &Resolved, changes: &ResolveChanges, rects: &[Rect], out: &mut Vec<Draw>) {
+    pub fn run(&mut self, page: &Page, res: &Resolved, changes: &ResolveChanges, rects: &[RectEpx], out: &mut Vec<Draw>) {
         let n = page.nodes.len();
         // The resolve after the one this cache compared at: what it
         // says moved, moved since the tables kept here.
@@ -1881,7 +1893,7 @@ impl DrawCache {
         }
     }
 
-    fn patch(&mut self, page: &Page, res: &Resolved, changes: &ResolveChanges, rects: &[Rect], out: &mut Vec<Draw>) {
+    fn patch(&mut self, page: &Page, res: &Resolved, changes: &ResolveChanges, rects: &[RectEpx], out: &mut Vec<Draw>) {
         let n = page.nodes.len();
         // 1. The nodes whose picture may have changed.
         let mut changed: Vec<NodeId> = std::mem::take(&mut self.changed);
@@ -2028,7 +2040,7 @@ impl DrawCache {
     /// One walk over the page into a fresh list, copying every clean
     /// subtree's run from `out` (last frame's list); `everything` = walk
     /// every node (the full road). `out` then holds the new list.
-    fn emit(&mut self, page: &Page, res: &Resolved, rects: &[Rect], out: &mut Vec<Draw>, everything: bool) {
+    fn emit(&mut self, page: &Page, res: &Resolved, rects: &[RectEpx], out: &mut Vec<Draw>, everything: bool) {
         let n = page.nodes.len();
         self.frame = self.frame.wrapping_add(1);
         if everything {
@@ -2066,7 +2078,7 @@ impl DrawCache {
     }
 
     /// What the next run compares against.
-    fn remember(&mut self, res: &Resolved, changes: &ResolveChanges, rects: &[Rect]) {
+    fn remember(&mut self, res: &Resolved, changes: &ResolveChanges, rects: &[RectEpx]) {
         self.seen_serial = changes.serial;
         self.rects.clear();
         self.rects.extend_from_slice(rects);
@@ -2116,7 +2128,7 @@ mod tests {
     use super::*;
     use crate::frame::KeptFrame;
     use crate::compile::compile;
-    use crate::layout::{FixedAdvance};
+    use crate::layout::FixedAdvance;
     use crate::runtime::{HELD, Runtime, resolve};
 
     #[test]
@@ -2125,16 +2137,16 @@ mod tests {
         let c = compile(src, &|_| None);
         assert!(!crate::diag::has_errors(&c.diags), "{:#?}", c.diags);
         let mut rt = Runtime::new(&c.page);
-        let f = KeptFrame::fresh(&c.page, resolve(&c.page, &rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+        let f = KeptFrame::fresh(&c.page, resolve(&c.page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
         let list = draw(&c.page, f.frame());
         // bg, bar plate, button plate, button text, label text.
         assert_eq!(list.len(), 5, "{list:#?}");
         assert!(matches!(list[2], Draw::Quad { color, .. } if color == DEFAULT_BUTTON_BACKGROUND));
         let clear = c.page.find("clear").unwrap();
-        assert_eq!(hit(&c.page, f.frame(), 20.0, 20.0, false), Some(clear));
-        assert_eq!(hit(&c.page, f.frame(), 200.0, 400.0, false), None);
+        assert_eq!(hit(&c.page, f.frame(), PointEpx::new(20.0, 20.0), false), Some(clear));
+        assert_eq!(hit(&c.page, f.frame(), PointEpx::new(200.0, 400.0), false), None);
         rt.set_state(clear, HELD, true);
-        let f = KeptFrame::fresh(&c.page, resolve(&c.page, &rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+        let f = KeptFrame::fresh(&c.page, resolve(&c.page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
         let list = draw(&c.page, f.frame());
         assert!(matches!(list[2], Draw::Quad { color, .. } if color == Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 128])), "{:?}", list[2]);
     }
@@ -2154,14 +2166,14 @@ mod tests {
         assert!(!rt.has(small, crate::runtime::SELECTED));
         assert!(rt.has(c.page.find("mute").unwrap(), crate::runtime::SELECTED));
         assert!(rt.has(c.page.find("undo").unwrap(), crate::runtime::DISABLED));
-        let f = KeptFrame::fresh(&c.page, resolve(&c.page, &rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+        let f = KeptFrame::fresh(&c.page, resolve(&c.page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
         let list = draw(&c.page, f.frame());
         let accent = palette_color("accent").unwrap();
         // small: ring + text; medium: ring + dot + text; mute: pill + knob + text; save: box + text; undo: plate + text.
         let circles = list.iter().filter(|d| matches!(d, Draw::Circle { .. })).count();
         assert_eq!(circles, 4, "{list:#?}");
         assert!(list.iter().any(|d| matches!(d, Draw::Circle { color, .. } if *color == accent)), "the medium dot");
-        assert!(list.iter().any(|d| matches!(d, Draw::Quad { color, corner, .. } if *color == accent && *corner == TOGGLE_PILL.1 / 2.0)), "the on pill");
+        assert!(list.iter().any(|d| matches!(d, Draw::Quad { color, corner, .. } if *color == accent && *corner == TOGGLE_PILL.h / 2.0)), "the on pill");
         assert!(!list.iter().any(|d| matches!(d, Draw::Quad { color, .. } if *color == DEFAULT_BUTTON_BACKGROUND)), "no plate under a mark; the undo plate is dimmed");
         assert!(list.iter().any(|d| matches!(d, Draw::Text { color, .. } if color.0[3] == (255.0 * DISABLED_OPACITY) as u8 + 1 || color.0[3] == (255.0 * DISABLED_OPACITY).round() as u8)), "undo text dimmed: {list:#?}");
     }
@@ -2177,10 +2189,10 @@ mod tests {
         assert!(!crate::has_errors(&c.diags), "{:#?}", c.diags);
         let page = c.page;
         let rt = crate::runtime::Runtime::new(&page);
-        let f = KeptFrame::fresh(&page, crate::runtime::resolve(&page, &rt), Rect::new(0.0, 0.0, 200.0, 200.0), &crate::layout::FixedAdvance);
+        let f = KeptFrame::fresh(&page, crate::runtime::resolve(&page, &rt), RectEpx::new(0.0, 0.0, 200.0, 200.0), &crate::layout::FixedAdvance);
         let list = draw(&page, f.frame());
-        let corners: Vec<f32> = list.iter().filter_map(|d| if let Draw::Gradient { corner, .. } = d { Some(*corner) } else { None }).collect();
-        assert_eq!(corners, vec![50.0, 0.0], "{list:?}");
+        let corners: Vec<Epx> = list.iter().filter_map(|d| if let Draw::Gradient { corner, .. } = d { Some(*corner) } else { None }).collect();
+        assert_eq!(corners, vec![Epx(50.0), Epx(0.0)], "{list:?}");
     }
 
     /// A Circle in a non-square box draws a CENTERED DISC — the bounding
@@ -2193,10 +2205,10 @@ mod tests {
         let c = compile(src, &|_| None);
         assert!(!crate::diag::has_errors(&c.diags), "{:#?}", c.diags);
         let rt = Runtime::new(&c.page);
-        let f = KeptFrame::fresh(&c.page, resolve(&c.page, &rt), Rect::new(0.0, 0.0, 200.0, 200.0), &FixedAdvance);
+        let f = KeptFrame::fresh(&c.page, resolve(&c.page, &rt), RectEpx::new(0.0, 0.0, 200.0, 200.0), &FixedAdvance);
         let rects = f.rects();
         let own = rects[c.page.find("c").unwrap().index()];
-        assert_eq!((own.w, own.h), (100.0, 40.0), "{own:?}");
+        assert_eq!((own.w, own.h), (Epx(100.0), Epx(40.0)), "{own:?}");
         let list = draw(&c.page, f.frame());
         let disc = list.iter().find_map(|d| if let Draw::Circle { rect, .. } = d { Some(*rect) } else { None }).unwrap();
         assert_eq!((disc.w, disc.h), (own.h, own.h), "{list:#?}");
@@ -2208,12 +2220,12 @@ mod tests {
 /// The four corner radii after the file-order walk (static props, then
 /// `when` overrides): the uniform key writes all four, a per-corner key
 /// writes its one, later wins. Values follow `$refs` through the theme.
-fn corner_set(page: &Page, res: &Resolved, id: NodeId) -> [f32; 4] {
-    let mut c = [0.0f32; 4];
+fn corner_set(page: &Page, res: &Resolved, id: NodeId) -> [Epx; 4] {
+    let mut c: [Epx; 4] = [Epx::ZERO; 4];
     let node = &page.nodes[id];
-    let apply = |c: &mut [f32; 4], key: PropKey, value: Value| {
-        let v = match crate::runtime::deref(page, res.variant, value) {
-            Value::VNum(v) => v,
+    let apply = |c: &mut [Epx; 4], key: PropKey, value: Value| {
+        let v: Epx = match crate::runtime::deref(page, res.variant, value) {
+            Value::VNum(v) => Epx(v),
             _ => return,
         };
         match key {

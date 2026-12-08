@@ -9,7 +9,7 @@
 //! package runs only what the package can feed.
 
 use gogo_text::{ATLAS_GLYPH_MAX_PX, ATLAS_PAGE_SIDE, ATLAS_PAGES_KEPT, Atlas, AtlasPart, AtlasSent, BIG_GLYPH_KEPT_BYTES, BigGlyph, BigGlyphId, COLOR_ATLAS_PAGE_SIDE, EpxMeasure, FaceMetrics, GlyphQuad, HostColorGlyph, TextEngine, TextPx, TextWork, styled_key};
-use gogo_ui::FontKey;
+use gogo_ui::{Epx, FontKey, Px, PxPerEpx, SizeEpx, SizePx};
 use gogo_ui::layout::TextMeasure;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::{Cell, RefCell};
@@ -90,9 +90,9 @@ fn a_fonts_bytes_are_not_copied() {
     let mut heavy: Option<FontKey> = None;
     assert_eq!(copies_of(BOLD.len(), || heavy = e.add_face("Heavy", BOLD)), 0, "no copy of a face added from compiled-in bytes");
     assert!(heavy.is_some(), "the bytes hold a face");
-    let (regular_w, _) = e.measure("The quick brown fox", px(24.0), None, None);
-    let (heavy_w, _) = e.measure("The quick brown fox", px(24.0), None, Some("Heavy"));
-    assert!((regular_w - heavy_w).abs() > 1.0, "the face shapes from those bytes: {regular_w} vs {heavy_w}");
+    let regular_w = e.measure("The quick brown fox", px(24.0), None, None).w;
+    let heavy_w = e.measure("The quick brown fox", px(24.0), None, Some("Heavy")).w;
+    assert!((regular_w - heavy_w).abs() > Px(1.0), "the face shapes from those bytes: {regular_w} vs {heavy_w}");
 
     // A file read: its `Vec` moves in.
     let light: Vec<u8> = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/Fonts/Roboto Light.ttf")).expect("font");
@@ -112,19 +112,19 @@ fn a_fonts_bytes_are_not_copied() {
 #[test]
 fn a_run_that_fills_a_page_goes_on_on_a_new_page() {
     let mut e = engine();
-    let before: Vec<GlyphQuad> = e.shape("Save changes?", px(40.0), None, None, 0.0, 0.0, 0.0, 0);
+    let before: Vec<GlyphQuad> = e.shape("Save changes?", px(40.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
     let (shaped, work, font_size) = run_that_fills_the_first_page(&mut e);
     assert_eq!((work.pages_added, work.pages_emptied, work.shapes_to_draw), (1, 0, 1), "one page more, the run shaped once: {work:?}");
     assert!(work.letters_drawn <= ALPHABET.len() as u32, "no letter drawn twice: {work:?}");
     assert!(shaped.iter().any(|quad| quad.page == 1), "the run goes on on the new page");
     e.take_work();
-    let after: Vec<GlyphQuad> = e.shape("Save changes?", px(40.0), None, None, 0.0, 0.0, 0.0, 0);
+    let after: Vec<GlyphQuad> = e.shape("Save changes?", px(40.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
     assert_eq!(e.take_work(), TextWork::default(), "the text shown before costs a lookup");
     let places = |quads: &[GlyphQuad]| -> Vec<([f32; 4], u32)> { quads.iter().map(|quad| (quad.uv, quad.page)).collect() };
     assert_eq!(places(&after), places(&before), "its letters where they were, on the first page");
     // Shaped again past the cache: the box width is part of the cache
     // key and moves no glyph of a start-aligned line.
-    let again: Vec<GlyphQuad> = e.shape(ALPHABET, px(font_size), None, None, 0.0, 0.0, 100_001.0, 0);
+    let again: Vec<GlyphQuad> = e.shape(ALPHABET, px(font_size), None, None, Px(0.0), Px(0.0), Px(100_001.0), 0);
     assert_eq!(places(&again), places(&shaped), "the run that started the page, shaped whole");
 }
 
@@ -146,7 +146,7 @@ fn past_the_kept_pages_the_page_used_longest_ago_is_emptied() {
     fn show_next_size(e: &mut TextEngine, font_size: &mut f32, size_on_page: &mut Vec<f32>) -> TextWork {
         assert!(*font_size > 30.0, "the precondition: the sizes fill the pages");
         e.take_work();
-        for quad in e.shape(ALPHABET, px(*font_size), None, None, 0.0, 0.0, 100_000.0, 0) {
+        for quad in e.shape(ALPHABET, px(*font_size), None, None, Px(0.0), Px(0.0), Px(100_000.0), 0) {
             size_on_page.resize(size_on_page.len().max(quad.page as usize + 1), 0.0);
             size_on_page[quad.page as usize] = *font_size;
         }
@@ -155,7 +155,7 @@ fn past_the_kept_pages_the_page_used_longest_ago_is_emptied() {
     }
     let mut e = engine();
     e.start_frame();
-    e.shape("Hello", px(24.0), None, None, 0.0, 0.0, 0.0, 0);
+    e.shape("Hello", px(24.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
     // One frame per size of the alphabet, each showing that size only.
     let mut size_on_page: Vec<f32> = Vec::new();
     let mut font_size: f32 = 120.0;
@@ -176,11 +176,11 @@ fn past_the_kept_pages_the_page_used_longest_ago_is_emptied() {
     assert!(size_on_page[0] == font_size + 1.0, "the new letters went on the page used longest ago: the first");
     e.start_frame();
     e.take_work();
-    e.shape("Hello", px(24.0), None, None, 0.0, 0.0, 0.0, 0);
+    e.shape("Hello", px(24.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
     let work: TextWork = e.take_work();
     assert!(work.shapes_to_draw == 1 && work.letters_drawn >= 4, "the text on the emptied page is shaped and drawn again: {work:?}");
     // A text on the third page has no letter on the emptied one.
-    e.shape(ALPHABET, px(size_on_page[2]), None, None, 0.0, 0.0, 100_000.0, 0);
+    e.shape(ALPHABET, px(size_on_page[2]), None, None, Px(0.0), Px(0.0), Px(100_000.0), 0);
     assert_eq!(e.take_work(), TextWork::default(), "a text on another page keeps its kept shape");
 
     // A frame that shows a text on every page, then needs room: a page
@@ -190,7 +190,7 @@ fn past_the_kept_pages_the_page_used_longest_ago_is_emptied() {
     for (box_w, way) in [(100_000.0, "kept shapes"), (100_002.0, "texts shaped anew")] {
         e.start_frame();
         for size in size_on_page.clone() {
-            e.shape(ALPHABET, px(size), None, None, 0.0, 0.0, box_w, 0);
+            e.shape(ALPHABET, px(size), None, None, Px(0.0), Px(0.0), Px(box_w), 0);
         }
         let pages: usize = e.atlas().page_count();
         loop {
@@ -217,17 +217,17 @@ fn a_right_to_left_line_starts_at_the_left_edge_and_halign_still_moves_it() {
     let mut e = engine();
     e.load_system_fonts(); // the desktop's Arabic face (Arial / Segoe UI)
     assert!(e.has_glyph('ع'), "precondition: an Arabic face");
-    let span = |q: &[GlyphQuad]| -> (f32, f32) { (q.iter().map(|g| g.x).fold(f32::MAX, f32::min), q.iter().map(|g| g.x + g.w).fold(f32::MIN, f32::max)) };
-    let box_w: f32 = 600.0;
-    let (left, right) = span(&e.shape("عربي", px(40.0), Some(box_w), None, 0.0, 0.0, box_w, 0));
-    assert!(left < 20.0, "start = the left edge: {left}..{right}");
-    let w: f32 = right - left;
-    let (c_left, _) = span(&e.shape("عربي", px(40.0), Some(box_w), None, 0.0, 0.0, box_w, 1));
-    assert!((c_left - (box_w - w) / 2.0).abs() < 20.0, "centred once: {c_left} for width {w}");
-    let (_, e_right) = span(&e.shape("عربي", px(40.0), Some(box_w), None, 0.0, 0.0, box_w, 2));
-    assert!((e_right - box_w).abs() < 20.0 && e_right <= box_w + 2.0, "end = the right edge: {e_right}");
-    let (l_left, _) = span(&e.shape("English", px(40.0), Some(box_w), None, 0.0, 0.0, box_w, 0));
-    assert!(l_left < 20.0, "Latin unchanged: {l_left}");
+    let span = |q: &[GlyphQuad]| -> (Px, Px) { (q.iter().map(|g| g.x).fold(Px(f32::MAX), Px::min), q.iter().map(|g| g.x + g.w).fold(Px(f32::MIN), Px::max)) };
+    let box_w: Px = Px(600.0);
+    let (left, right) = span(&e.shape("عربي", px(40.0), Some(box_w), None, Px(0.0), Px(0.0), box_w, 0));
+    assert!(left < Px(20.0), "start = the left edge: {left}..{right}");
+    let w: Px = right - left;
+    let (c_left, _) = span(&e.shape("عربي", px(40.0), Some(box_w), None, Px(0.0), Px(0.0), box_w, 1));
+    assert!((c_left - (box_w - w) / 2.0).abs() < Px(20.0), "centred once: {c_left} for width {w}");
+    let (_, e_right) = span(&e.shape("عربي", px(40.0), Some(box_w), None, Px(0.0), Px(0.0), box_w, 2));
+    assert!((e_right - box_w).abs() < Px(20.0) && e_right <= box_w + Px(2.0), "end = the right edge: {e_right}");
+    let (l_left, _) = span(&e.shape("English", px(40.0), Some(box_w), None, Px(0.0), Px(0.0), box_w, 0));
+    assert!(l_left < Px(20.0), "Latin unchanged: {l_left}");
 }
 
 fn engine() -> TextEngine {
@@ -251,7 +251,7 @@ fn run_that_fills_the_first_page(e: &mut TextEngine) -> (Vec<GlyphQuad>, TextWor
     for font_size in (40..=120).rev().map(|size| size as f32) {
         let pages: usize = e.atlas().page_count().max(1);
         e.take_work();
-        let quads: Vec<GlyphQuad> = e.shape(ALPHABET, px(font_size), None, None, 0.0, 0.0, 100_000.0, 0);
+        let quads: Vec<GlyphQuad> = e.shape(ALPHABET, px(font_size), None, None, Px(0.0), Px(0.0), Px(100_000.0), 0);
         assert!(quads.iter().all(|quad| quad.big_glyph.is_none()), "the precondition: letters of {font_size} px go into the atlas");
         if e.atlas().page_count() > pages {
             return (quads, e.take_work(), font_size);
@@ -263,7 +263,7 @@ fn run_that_fills_the_first_page(e: &mut TextEngine) -> (Vec<GlyphQuad>, TextWor
 /// Text of `font_size` device pixels on a screen with 1 device pixel per
 /// epx: the line gap is 1 pixel.
 fn px(font_size: f32) -> TextPx {
-    TextPx::from_epx(font_size, 1.0)
+    TextPx::from_epx(Epx(font_size), PxPerEpx::ONE)
 }
 
 /// Roboto plus Windows' Segoe UI Emoji as a fallback face (a color
@@ -307,11 +307,11 @@ fn page_rect(atlas: &Atlas, q: &GlyphQuad) -> (usize, usize, usize, usize) {
 fn an_emoji_lands_in_the_color_atlas_beside_the_letters() {
     let mut e: TextEngine = engine_with_emoji();
     assert_eq!((e.atlas().page_count(), e.color_atlas().page_count()), (0, 0), "nothing packed yet");
-    let quads: Vec<GlyphQuad> = e.shape("a😀", px(40.0), None, None, 0.0, 0.0, 0.0, 0);
+    let quads: Vec<GlyphQuad> = e.shape("a😀", px(40.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
     assert_eq!(quads.len(), 2, "{quads:?}");
     assert!(!quads[0].color, "the letter: coverage atlas");
     assert!(quads[1].color, "the emoji: color atlas");
-    assert!(quads[1].w > 20.0 && quads[1].h > 20.0, "an emoji at 40 px is a real box: {:?}", quads[1]);
+    assert!(quads[1].w > Px(20.0) && quads[1].h > Px(20.0), "an emoji at 40 px is a real box: {:?}", quads[1]);
     assert!(!e.atlas().part_to_send(0, AtlasSent::default()).0.is_empty() && !e.color_atlas().part_to_send(0, AtlasSent::default()).0.is_empty());
     // Somewhere in the emoji's slot a texel is opaque and colored.
     let (atlas, side): (&[u8], u32) = (e.color_atlas().page(quads[1].page as usize), e.color_atlas().side());
@@ -333,34 +333,34 @@ fn an_emoji_lands_in_the_color_atlas_beside_the_letters() {
 #[ignore = "needs Windows' Segoe UI Emoji font: run with --include-ignored on Windows"]
 fn the_host_paints_an_emoji_when_it_has_one() {
     let mut e: TextEngine = engine_with_emoji();
-    let asked: std::rc::Rc<RefCell<Vec<(String, f32)>>> = std::rc::Rc::new(RefCell::new(Vec::new()));
+    let asked: std::rc::Rc<RefCell<Vec<(String, Px)>>> = std::rc::Rc::new(RefCell::new(Vec::new()));
     let log = asked.clone();
-    e.set_host_color_glyph_painter(Some(Box::new(move |cluster: &str, px: f32| {
+    e.set_host_color_glyph_painter(Some(Box::new(move |cluster: &str, px: Px| {
         log.borrow_mut().push((cluster.to_string(), px));
         // A 6×6 solid green square sitting 2 px right of the pen, 5 above the baseline.
         (cluster == "😀").then(|| HostColorGlyph { width: 6, height: 6, left: 2, top: 5, rgba: [0, 255, 0, 255].repeat(36) })
     })));
-    let quads: Vec<GlyphQuad> = e.shape("a😀", px(40.0), None, None, 0.0, 0.0, 0.0, 0);
+    let quads: Vec<GlyphQuad> = e.shape("a😀", px(40.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
     assert_eq!(quads.len(), 2, "{quads:?}");
     assert!(!quads[0].color, "the letter: swash, coverage atlas");
-    assert_eq!(asked.borrow().as_slice(), &[("😀".to_string(), 40.0)], "asked once, the cluster text and the px size");
+    assert_eq!(asked.borrow().as_slice(), &[("😀".to_string(), Px(40.0))], "asked once, the cluster text and the px size");
     assert!(quads[1].color);
-    assert_eq!((quads[1].w, quads[1].h), (6.0, 6.0), "the host's raster size");
+    assert_eq!((quads[1].w, quads[1].h), (Px(6.0), Px(6.0)), "the host's raster size");
     assert_eq!(color_texel_of(&e, &quads[1]), [0, 255, 0, 255], "the host's pixels");
     // The second shape of the same run is served from the cache.
-    let _ = e.shape("a😀", px(40.0), None, None, 0.0, 0.0, 0.0, 0);
+    let _ = e.shape("a😀", px(40.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
     assert_eq!(asked.borrow().len(), 1, "no second ask for a cached run");
     // The quad sits `left` px right of the pen and `top` px above the
     // baseline: against a painter that reports (0, 0), it is 2 right
     // and 5 up. A new painter repaints (the old slots are dropped).
-    e.set_host_color_glyph_painter(Some(Box::new(|_: &str, _: f32| Some(HostColorGlyph { width: 6, height: 6, left: 0, top: 0, rgba: [0, 0, 255, 255].repeat(36) }))));
-    let at_pen: Vec<GlyphQuad> = e.shape("a😀", px(40.0), None, None, 0.0, 0.0, 0.0, 0);
-    assert_eq!((quads[1].x - at_pen[1].x, quads[1].y - at_pen[1].y), (2.0, -5.0), "{quads:?} vs {at_pen:?}");
+    e.set_host_color_glyph_painter(Some(Box::new(|_: &str, _: Px| Some(HostColorGlyph { width: 6, height: 6, left: 0, top: 0, rgba: [0, 0, 255, 255].repeat(36) }))));
+    let at_pen: Vec<GlyphQuad> = e.shape("a😀", px(40.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
+    assert_eq!((quads[1].x - at_pen[1].x, quads[1].y - at_pen[1].y), (Px(2.0), Px(-5.0)), "{quads:?} vs {at_pen:?}");
     assert_eq!(color_texel_of(&e, &at_pen[1]), [0, 0, 255, 255], "the new painter's pixels");
     // A host that declines leaves the emoji to swash.
-    e.set_host_color_glyph_painter(Some(Box::new(|_: &str, _: f32| None)));
-    let declined: Vec<GlyphQuad> = e.shape("a😀", px(40.0), None, None, 0.0, 0.0, 0.0, 0);
-    assert!(declined[1].color && declined[1].w > 20.0, "swash's own raster: {declined:?}");
+    e.set_host_color_glyph_painter(Some(Box::new(|_: &str, _: Px| None)));
+    let declined: Vec<GlyphQuad> = e.shape("a😀", px(40.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
+    assert!(declined[1].color && declined[1].w > Px(20.0), "swash's own raster: {declined:?}");
 }
 
 /// A host raster that fills a page of the emoji atlas goes on on a new
@@ -370,12 +370,12 @@ fn the_host_paints_an_emoji_when_it_has_one() {
 #[ignore = "needs Windows' Segoe UI Emoji font: run with --include-ignored on Windows"]
 fn a_host_emoji_that_fills_an_emoji_page_goes_on_on_a_new_page() {
     let mut e: TextEngine = engine_with_emoji();
-    e.set_host_color_glyph_painter(Some(Box::new(|_: &str, _: f32| Some(HostColorGlyph { width: 120, height: 120, left: 0, top: 120, rgba: [255, 0, 0, 255].repeat(120 * 120) }))));
+    e.set_host_color_glyph_painter(Some(Box::new(|_: &str, _: Px| Some(HostColorGlyph { width: 120, height: 120, left: 0, top: 120, rgba: [255, 0, 0, 255].repeat(120 * 120) }))));
     e.take_work();
     // Sixteen 120-px squares fill a page 512 a side, four to a shelf:
     // the last four go on a second page. (A bigger square is a big glyph
     // and goes into no atlas.)
-    let quads: Vec<GlyphQuad> = e.shape("\u{1F600}\u{1F601}\u{1F602}\u{1F603}\u{1F604}\u{1F605}\u{1F606}\u{1F607}\u{1F608}\u{1F609}\u{1F60A}\u{1F60B}\u{1F60C}\u{1F60D}\u{1F60E}\u{1F60F}\u{1F610}\u{1F611}\u{1F612}\u{1F613}", px(40.0), None, None, 0.0, 0.0, 0.0, 0);
+    let quads: Vec<GlyphQuad> = e.shape("\u{1F600}\u{1F601}\u{1F602}\u{1F603}\u{1F604}\u{1F605}\u{1F606}\u{1F607}\u{1F608}\u{1F609}\u{1F60A}\u{1F60B}\u{1F60C}\u{1F60D}\u{1F60E}\u{1F60F}\u{1F610}\u{1F611}\u{1F612}\u{1F613}", px(40.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
     let work: TextWork = e.take_work();
     assert_eq!((work.pages_added, work.shapes_to_draw), (2, 1), "the first page and one more, the run shaped once: {work:?}");
     assert_eq!((e.color_atlas().page_count(), e.color_atlas().side()), (2, COLOR_ATLAS_PAGE_SIDE));
@@ -401,12 +401,12 @@ fn past_the_kept_pages_an_emoji_page_used_longest_ago_is_emptied() {
     let mut e: TextEngine = engine_with_emoji();
     let painted: std::rc::Rc<std::cell::Cell<u32>> = std::rc::Rc::new(std::cell::Cell::new(0));
     let count = painted.clone();
-    e.set_host_color_glyph_painter(Some(Box::new(move |_: &str, _: f32| {
+    e.set_host_color_glyph_painter(Some(Box::new(move |_: &str, _: Px| {
         count.set(count.get() + 1);
         Some(HostColorGlyph { width: 120, height: 120, left: 0, top: 120, rgba: [255, 0, 0, 255].repeat(120 * 120) })
     })));
     e.start_frame();
-    e.shape("\u{1F600}", px(40.0), None, None, 0.0, 0.0, 0.0, 0);
+    e.shape("\u{1F600}", px(40.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
     // Sixteen 120-px squares fill a page: each frame shows sixteen emoji
     // at a new size, a page each, until one is emptied.
     let sixteen: String = (0x1F600..0x1F610).filter_map(char::from_u32).collect();
@@ -415,7 +415,7 @@ fn past_the_kept_pages_an_emoji_page_used_longest_ago_is_emptied() {
         assert!(font_size < 50.0, "the precondition: the sizes fill the pages");
         e.start_frame();
         e.take_work();
-        e.shape(&sixteen, px(font_size), None, None, 0.0, 0.0, 0.0, 0);
+        e.shape(&sixteen, px(font_size), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
         font_size += 1.0;
         let work: TextWork = e.take_work();
         if work.pages_emptied > 0 {
@@ -427,7 +427,7 @@ fn past_the_kept_pages_an_emoji_page_used_longest_ago_is_emptied() {
     e.start_frame();
     e.take_work();
     let painted_before: u32 = painted.get();
-    e.shape("\u{1F600}", px(40.0), None, None, 0.0, 0.0, 0.0, 0);
+    e.shape("\u{1F600}", px(40.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
     assert_eq!((e.take_work().shapes_to_draw, painted.get() - painted_before), (1, 1), "the emoji on the emptied page is shaped and painted again");
 
     // A frame that shows the kept shapes of every page, then needs room:
@@ -435,11 +435,11 @@ fn past_the_kept_pages_an_emoji_page_used_longest_ago_is_emptied() {
     // are each on a page of their own, the one emoji on the fourth.
     e.start_frame();
     for size in [font_size - 3.0, font_size - 2.0, font_size - 1.0] {
-        e.shape(&sixteen, px(size), None, None, 0.0, 0.0, 0.0, 0);
+        e.shape(&sixteen, px(size), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
     }
-    e.shape("\u{1F600}", px(40.0), None, None, 0.0, 0.0, 0.0, 0);
+    e.shape("\u{1F600}", px(40.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
     e.take_work();
-    e.shape(&sixteen, px(font_size), None, None, 0.0, 0.0, 0.0, 0);
+    e.shape(&sixteen, px(font_size), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
     let work: TextWork = e.take_work();
     assert_eq!((work.pages_added, work.pages_emptied), (1, 0), "no page this frame uses is emptied: {work:?}");
     assert_eq!(e.color_atlas().page_count(), ATLAS_PAGES_KEPT + 1);
@@ -457,11 +457,11 @@ fn a_fallback_file_serves_glyphs_no_page_font_has() {
     assert!(arial.exists(), "this test needs {}", arial.display());
     let mut e = engine();
     assert!(!e.has_glyph('س'), "Roboto has no Arabic");
-    let boxes_w: f32 = e.measure("سلام", px(20.0), None, None).0;
+    let boxes_w: Px = e.measure("سلام", px(20.0), None, None).w;
     assert!(e.add_fallback_font_file(arial));
     assert!(e.has_glyph('س'));
     assert!(!e.has_face("C:/Windows/Fonts/arial.ttf"), "a fallback face has no key");
-    let glyphs_w: f32 = e.measure("سلام", px(20.0), None, None).0;
+    let glyphs_w: Px = e.measure("سلام", px(20.0), None, None).w;
     assert_ne!(boxes_w, glyphs_w, "the measure cache was dropped");
     assert!(!e.add_fallback_font_file(Path::new("C:/Windows/Fonts/no-such-font.ttf")));
 }
@@ -475,7 +475,7 @@ fn roboto_faces_carry_their_metrics() {
         let bytes = std::fs::read(&path).expect("font");
         let e = TextEngine::new([(name, bytes)]);
         let m = e.metrics(None);
-        println!("{name}: ascent {} descent {} upem {} -> 24px {} 28px {} 36px {} 48px {}", m.ascent, m.descent, m.units_per_em, m.font_height(24.0), m.font_height(28.0), m.font_height(36.0), m.font_height(48.0));
+        println!("{name}: ascent {} descent {} upem {} -> 24px {} 28px {} 36px {} 48px {}", m.ascent, m.descent, m.units_per_em, m.font_height(Px(24.0)), m.font_height(Px(28.0)), m.font_height(Px(36.0)), m.font_height(Px(48.0)));
         assert!(m.units_per_em > 0.0);
     }
 }
@@ -483,20 +483,20 @@ fn roboto_faces_carry_their_metrics() {
 #[test]
 fn measures_wraps_and_rasterizes() {
     let mut e = engine();
-    let (w, h) = e.measure("Hello", px(20.0), None, None);
-    assert!(w > 30.0 && w < 70.0, "{w}");
-    assert_eq!(h, 24.0);
+    let SizePx { w, h } = e.measure("Hello", px(20.0), None, None);
+    assert!(w > Px(30.0) && w < Px(70.0), "{w}");
+    assert_eq!(h, Px(24.0));
     // Whole-pixel ascent + descent at each size, not a ratio of it.
     let m = e.metrics(None);
-    assert_eq!(m.font_height(24.0), 29.0);
-    assert_eq!(m.font_height(28.0), 33.0);
-    assert_eq!(m.font_height(20.0), 24.0);
-    let (_, h2) = e.measure("one two three four five six seven", px(20.0), Some(100.0), None);
-    assert!(h2 >= 48.0, "{h2}");
+    assert_eq!(m.font_height(Px(24.0)), Px(29.0));
+    assert_eq!(m.font_height(Px(28.0)), Px(33.0));
+    assert_eq!(m.font_height(Px(20.0)), Px(24.0));
+    let h2 = e.measure("one two three four five six seven", px(20.0), Some(Px(100.0)), None).h;
+    assert!(h2 >= Px(48.0), "{h2}");
     assert_eq!(e.atlas().page_count(), 0, "no letter yet: no page");
-    let quads = e.shape("Hi", px(20.0), None, None, 10.0, 5.0, 0.0, 0);
+    let quads = e.shape("Hi", px(20.0), None, None, Px(10.0), Px(5.0), Px(0.0), 0);
     assert_eq!(quads.len(), 2);
-    assert!(quads[0].x >= 10.0 && quads[1].x > quads[0].x);
+    assert!(quads[0].x >= Px(10.0) && quads[1].x > quads[0].x);
     assert_eq!((e.atlas().page_count(), e.atlas().side(), e.atlas().texel_bytes()), (1, ATLAS_PAGE_SIDE, 1));
     assert!(e.atlas().page(0).iter().any(|b| *b > 128), "the page has ink");
     // The page has a part to send when glyphs are packed into it, none
@@ -504,10 +504,10 @@ fn measures_wraps_and_rasterizes() {
     // renderer that sent another engine's page.
     let (part, packed): (AtlasPart, AtlasSent) = e.atlas().part_to_send(0, AtlasSent::default());
     assert!(!part.is_empty(), "two glyphs were packed");
-    e.shape("Hi", px(20.0), None, None, 40.0, 5.0, 0.0, 0);
+    e.shape("Hi", px(20.0), None, None, Px(40.0), Px(5.0), Px(0.0), 0);
     assert!(e.atlas().part_to_send(0, packed).0.is_empty(), "nothing new was packed");
     let mut other = engine();
-    other.shape("Hi", px(20.0), None, None, 10.0, 5.0, 0.0, 0);
+    other.shape("Hi", px(20.0), None, None, Px(10.0), Px(5.0), Px(0.0), 0);
     assert_eq!(other.atlas().part_to_send(0, packed).0, whole(1024), "a second engine with the same two glyphs");
 }
 
@@ -517,12 +517,12 @@ fn measures_wraps_and_rasterizes() {
 fn a_style_suffix_fakes_bold_and_italic() {
     let mut e = engine();
     let key = "assets/Fonts/Roboto Regular.ttf";
-    let plain = e.glyph("H", 24.0, Some(key)).unwrap();
-    let bold = e.glyph("H", 24.0, Some(&styled_key(key, true, false))).unwrap();
-    let italic = e.glyph("H", 24.0, Some(&styled_key(key, false, true))).unwrap();
+    let plain = e.glyph("H", Px(24.0), Some(key)).unwrap();
+    let bold = e.glyph("H", Px(24.0), Some(&styled_key(key, true, false))).unwrap();
+    let italic = e.glyph("H", Px(24.0), Some(&styled_key(key, false, true))).unwrap();
     // 24 px → 1 px of growth each side.
-    assert_eq!(bold.w, plain.w + 2.0, "bold {bold:?} vs {plain:?}");
-    assert_eq!(bold.h, plain.h + 2.0);
+    assert_eq!(bold.w, plain.w + Px(2.0), "bold {bold:?} vs {plain:?}");
+    assert_eq!(bold.h, plain.h + Px(2.0));
     assert!(italic.w > plain.w, "the skew widens the ink box: {italic:?} vs {plain:?}");
     assert_eq!(e.measure("Hi", px(24.0), None, Some(key)), e.measure("Hi", px(24.0), None, Some(&styled_key(key, true, false))), "bold keeps the advances");
 }
@@ -539,9 +539,9 @@ fn a_face_added_later_shapes_under_its_key() {
     assert_eq!(e.face_key("Heavy"), Some(heavy_key.clone()), "a face added before is found by its key");
     assert_eq!(e.face_key("Heavy#bold"), Some(heavy_key.styled(true, false)), "a style ending is kept");
     assert!(e.face_key("Heavi").is_none(), "no key for a text no face is under");
-    let (regular, _) = e.measure("The quick brown fox", px(24.0), None, None);
-    let (heavy, _) = e.measure("The quick brown fox", px(24.0), None, Some("Heavy"));
-    assert!((regular - heavy).abs() > 1.0, "a different face measures differently: {regular} vs {heavy}");
+    let regular = e.measure("The quick brown fox", px(24.0), None, None).w;
+    let heavy = e.measure("The quick brown fox", px(24.0), None, Some("Heavy")).w;
+    assert!((regular - heavy).abs() > Px(1.0), "a different face measures differently: {regular} vs {heavy}");
     assert!(e.add_face("junk", vec![0, 1, 2, 3]).is_none(), "no face in those bytes");
 }
 
@@ -560,12 +560,12 @@ fn the_work_counts_each_shape_and_each_letter_drawn() {
     let work = e.take_work();
     assert_eq!(counts(work), (1, 0, 0, 0), "a measure shapes the text and draws no letter");
     assert!(work.seconds_shaping_to_measure > 0.0);
-    e.shape("Hello", px(24.0), None, None, 0.0, 0.0, 0.0, 0);
+    e.shape("Hello", px(24.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
     let work = e.take_work();
     assert_eq!((work.shapes_to_measure, work.shapes_to_draw, work.pages_added), (0, 1, 1), "the draw shapes the same text once more, and its letters make the atlas's first page");
     assert!((4..=5).contains(&work.letters_drawn), "H, e, l, o, and the second l when it sits at another part of a pixel: {}", work.letters_drawn);
     e.measure("Hello", px(24.0), None, None);
-    e.shape("Hello", px(24.0), None, None, 0.0, 0.0, 0.0, 0);
+    e.shape("Hello", px(24.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
     assert_eq!(e.take_work(), gogo_text::TextWork::default(), "a text seen before costs two lookups");
     e.narrowest_wrap("Hello there", px(24.0), None);
     assert_eq!(counts(e.take_work()), (1, 0, 0, 0), "the narrowest width of a wrapping text is a shape of its own");
@@ -595,8 +595,8 @@ fn system_fonts_load_once_and_name_families() {
     }
     assert!(e.add_system_face("os", "no such family 0x1234").is_none());
     assert!(e.add_system_face("os", &names[0]).is_some());
-    let (w, _) = e.measure("Hello", px(24.0), None, Some("os"));
-    assert!(w > 0.0);
+    let w = e.measure("Hello", px(24.0), None, Some("os")).w;
+    assert!(w > Px(0.0));
 }
 
 /// One glyph reports its ink box — what a `TextStretch` maps onto its
@@ -606,15 +606,15 @@ fn glyph_reports_an_ink_box() {
     let mut e = engine();
     let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/Fonts/Roboto Bold.ttf")).expect("font");
     assert!(e.add_face("second", bytes).is_some());
-    let g = e.glyph("0", 100.0, Some("second")).expect("ink");
-    assert!(g.w > 20.0 && g.h > 20.0, "{g:?}");
-    assert!(e.glyph(" ", 100.0, Some("second")).is_none(), "a space has no ink");
+    let g = e.glyph("0", Px(100.0), Some("second")).expect("ink");
+    assert!(g.w > Px(20.0) && g.h > Px(20.0), "{g:?}");
+    assert!(e.glyph(" ", Px(100.0), Some("second")).is_none(), "a space has no ink");
 }
 
 /// The top of the ink of each line of a shaped run: the smallest glyph
 /// `y` among the glyphs that share a row, rows top to bottom.
-fn line_tops(quads: &[GlyphQuad]) -> Vec<f32> {
-    let mut tops: Vec<f32> = Vec::new();
+fn line_tops(quads: &[GlyphQuad]) -> Vec<Px> {
+    let mut tops: Vec<Px> = Vec::new();
     for q in quads {
         if !tops.contains(&q.y) {
             tops.push(q.y);
@@ -639,18 +639,19 @@ fn the_lines_of_a_wrapped_label_are_one_epx_apart_on_every_screen() {
     // "H" three times, in a box one "H" wide: three lines, the same glyph
     // on each, so the rows of ink are exactly one line pitch apart.
     for (epx, gap) in [(1.0f32, 1.0f32), (2.0, 2.0), (3.0, 3.0)] {
-        let size: TextPx = TextPx::from_epx(20.0, epx);
+        let gap: Px = Px(gap);
+        let size: TextPx = TextPx::from_epx(Epx(20.0), PxPerEpx(epx));
         assert_eq!(size.line_gap, gap, "at {epx} device pixels per epx");
-        let (one_w, one_h) = e.measure("H", size, None, None);
+        let SizePx { w: one_w, h: one_h } = e.measure("H", size, None, None);
         assert_eq!(one_h, m.font_height(size.font_size), "one line has no gap");
-        let narrow: Option<f32> = Some(one_w + 1.0);
-        let (_, h) = e.measure("H H H", size, narrow, None);
+        let narrow: Option<Px> = Some(one_w + Px(1.0));
+        let h = e.measure("H H H", size, narrow, None).h;
         assert_eq!(h, 3.0 * one_h + 2.0 * gap, "three lines and two gaps at {epx} device pixels per epx");
-        let tops: Vec<f32> = line_tops(&e.shape("H H H", size, narrow, None, 0.0, 0.0, one_w + 1.0, 0));
+        let tops: Vec<Px> = line_tops(&e.shape("H H H", size, narrow, None, Px(0.0), Px(0.0), one_w + Px(1.0), 0));
         assert_eq!(tops.len(), 3, "{tops:?}");
         assert_eq!((tops[1] - tops[0], tops[2] - tops[1]), (one_h + gap, one_h + gap), "the rows of ink at {epx} device pixels per epx");
         // The last row of ink ends inside the box the measure gave.
-        let one: Vec<GlyphQuad> = e.shape("H", size, None, None, 0.0, 0.0, 0.0, 0);
+        let one: Vec<GlyphQuad> = e.shape("H", size, None, None, Px(0.0), Px(0.0), Px(0.0), 0);
         assert_eq!(tops[0], one[0].y, "the first line sits where a one-line label's does");
         assert!(tops[2] + one[0].h <= h, "the third line's ink ends at {} in a box {h} tall", tops[2] + one[0].h);
     }
@@ -661,11 +662,11 @@ fn the_lines_of_a_wrapped_label_are_one_epx_apart_on_every_screen() {
 #[test]
 fn one_line_sits_the_same_at_every_line_gap() {
     let mut e = engine();
-    let at = |e: &mut TextEngine, line_gap: f32| -> Vec<(f32, f32)> { e.shape("Hxg", TextPx { font_size: 24.0, line_gap }, None, None, 0.0, 0.0, 0.0, 0).iter().map(|q| (q.x, q.y)).collect() };
-    let none: Vec<(f32, f32)> = at(&mut e, 0.0);
+    let at = |e: &mut TextEngine, line_gap: Px| -> Vec<(Px, Px)> { e.shape("Hxg", TextPx { font_size: Px(24.0), line_gap }, None, None, Px(0.0), Px(0.0), Px(0.0), 0).iter().map(|q| (q.x, q.y)).collect() };
+    let none: Vec<(Px, Px)> = at(&mut e, Px(0.0));
     assert_eq!(none.len(), 3);
     for line_gap in [1.0, 2.0, 3.0, 4.0] {
-        assert_eq!(at(&mut e, line_gap), none, "a gap of {line_gap}");
+        assert_eq!(at(&mut e, Px(line_gap)), none, "a gap of {line_gap}");
     }
 }
 
@@ -675,13 +676,13 @@ fn one_line_sits_the_same_at_every_line_gap() {
 #[test]
 fn the_layouts_measure_counts_the_gap_of_its_screen() {
     let engine: RefCell<TextEngine> = RefCell::new(engine());
-    let fh_px: f32 = engine.borrow().metrics(None).font_height(40.0);
-    let measure = EpxMeasure { engine: &engine, epx: 2.0, font: None, images: &[] };
+    let fh_px: Px = engine.borrow().metrics(None).font_height(Px(40.0));
+    let measure = EpxMeasure { engine: &engine, px_per_epx: PxPerEpx(2.0), font: None, images: &[] };
     // 20 epx is 40 device pixels here; the gap is 2.
-    let (one_w, one_h) = measure.measure("H", 20.0, None, None);
-    assert_eq!(one_h, fh_px / 2.0);
-    let (_, h) = measure.measure("H H H", 20.0, Some(one_w + 0.5), None);
-    assert_eq!(h, (3.0 * fh_px + 2.0 * 2.0) / 2.0);
+    let SizeEpx { w: one_w, h: one_h } = measure.measure("H", Epx(20.0), None, None);
+    assert_eq!(one_h, fh_px / PxPerEpx(2.0));
+    let h = measure.measure("H H H", Epx(20.0), Some(one_w + Epx(0.5)), None).h;
+    assert_eq!(h, (3.0 * fh_px + 2.0 * Px(2.0)) / PxPerEpx(2.0));
 }
 
 /// The narrowest a text folds to is its longest word. `measure` at a wrap
@@ -689,17 +690,17 @@ fn the_layouts_measure_counts_the_gap_of_its_screen() {
 #[test]
 fn the_narrowest_a_text_folds_to_is_its_longest_word() {
     let engine: RefCell<TextEngine> = RefCell::new(engine());
-    let measure = EpxMeasure { engine: &engine, epx: 1.0, font: None, images: &[] };
+    let measure = EpxMeasure { engine: &engine, px_per_epx: PxPerEpx(1.0), font: None, images: &[] };
     let text = "hello wonderful world";
-    let (word, _) = measure.measure("wonderful", 15.0, None, None);
-    let (letter, _) = measure.measure(text, 15.0, Some(0.0), None);
+    let word = measure.measure("wonderful", Epx(15.0), None, None).w;
+    let letter = measure.measure(text, Epx(15.0), Some(Epx(0.0)), None).w;
     assert!(letter < word / 3.0, "a wrap width of 0 breaks between letters: {letter} against {word}");
-    assert_eq!(measure.narrowest_wrap(text, 15.0, None), word);
-    assert_eq!(measure.narrowest_wrap("wonderful", 15.0, None), word, "one word");
-    assert_eq!(measure.narrowest_wrap("", 15.0, None), 0.0, "no text");
+    assert_eq!(measure.narrowest_wrap(text, Epx(15.0), None), word);
+    assert_eq!(measure.narrowest_wrap("wonderful", Epx(15.0), None), word, "one word");
+    assert_eq!(measure.narrowest_wrap("", Epx(15.0), None), Epx(0.0), "no text");
     // On a screen with two device pixels per epx the answer is still in epx.
-    let twice = EpxMeasure { engine: &engine, epx: 2.0, font: None, images: &[] };
-    assert_eq!(twice.narrowest_wrap(text, 15.0, None), twice.measure("wonderful", 15.0, None, None).0);
+    let twice = EpxMeasure { engine: &engine, px_per_epx: PxPerEpx(2.0), font: None, images: &[] };
+    assert_eq!(twice.narrowest_wrap(text, Epx(15.0), None), twice.measure("wonderful", Epx(15.0), None, None).w);
 }
 
 /// A text of several lines folds to its longest word, whichever line the
@@ -713,12 +714,12 @@ fn the_narrowest_a_text_folds_to_is_its_longest_word() {
 #[test]
 fn a_second_line_folds_to_its_own_longest_word() {
     let engine: RefCell<TextEngine> = RefCell::new(engine());
-    let measure = EpxMeasure { engine: &engine, epx: 1.0, font: None, images: &[] };
-    let (word, _) = measure.measure("wonderful", 15.0, None, None);
+    let measure = EpxMeasure { engine: &engine, px_per_epx: PxPerEpx(1.0), font: None, images: &[] };
+    let word = measure.measure("wonderful", Epx(15.0), None, None).w;
     // The first line has spaces where the second has its word.
-    assert_eq!(measure.narrowest_wrap("x         \nwonderful", 15.0, None), word, "a word under a line of spaces");
+    assert_eq!(measure.narrowest_wrap("x         \nwonderful", Epx(15.0), None), word, "a word under a line of spaces");
     // The first line's dashes are three bytes each.
-    assert_eq!(measure.narrowest_wrap("—— ——\nab wonderful", 15.0, None), word, "a word under a line of long dashes");
+    assert_eq!(measure.narrowest_wrap("—— ——\nab wonderful", Epx(15.0), None), word, "a word under a line of long dashes");
 }
 
 /// A wrapping label that fills what is left of a Row too narrow for it
@@ -728,16 +729,16 @@ fn a_second_line_folds_to_its_own_longest_word() {
 #[test]
 fn a_wrapping_label_in_a_tight_row_keeps_its_longest_word_whole() {
     let engine: RefCell<TextEngine> = RefCell::new(engine());
-    let measure = EpxMeasure { engine: &engine, epx: 1.0, font: None, images: &[] };
+    let measure = EpxMeasure { engine: &engine, px_per_epx: PxPerEpx(1.0), font: None, images: &[] };
     let c = gogo_ui::compile("View v {\n Row r width=60, halign=left, valign=top {\n Rectangle k width=50, height=10\n Label t text=\"hello wonderful world\", wrap=true, width=fill\n }\n}", &|_| None);
     assert!(!gogo_ui::has_errors(&c.diags), "{:#?}", c.diags);
     let rt = gogo_ui::Runtime::new(&c.page);
     let look = gogo_ui::resolve(&c.page, &rt);
-    let rects = gogo_ui::layout(&c.page, &look, gogo_ui::Rect { x: 0.0, y: 0.0, w: 400.0, h: 800.0 }, &measure);
+    let rects = gogo_ui::layout(&c.page, &look, gogo_ui::RectEpx { x: Epx(0.0), y: Epx(0.0), w: Epx(400.0), h: Epx(800.0) }, &measure);
     let label = rects[c.page.find("t").unwrap().index()];
-    let (word, _) = measure.measure("wonderful", 15.0, None, None);
+    let word = measure.measure("wonderful", Epx(15.0), None, None).w;
     assert_eq!(label.w, word, "as wide as `wonderful`");
-    assert_eq!(label.h, measure.measure("hello wonderful world", 15.0, Some(word + 0.01), None).1, "one word to a line");
+    assert_eq!(label.h, measure.measure("hello wonderful world", Epx(15.0), Some(word + Epx(0.01)), None).h, "one word to a line");
 }
 
 /// The whole of an atlas page `size` texels a side.
@@ -793,7 +794,7 @@ fn a_copy_that_takes_only_the_part_to_send_holds_the_whole_page() {
     let mut e = engine();
     let mut copy = PageCopy::default();
     let shape = |e: &mut TextEngine, text: &str, font_size: f32| {
-        e.shape(text, px(font_size), None, None, 0.0, 0.0, 100_000.0, 0);
+        e.shape(text, px(font_size), None, None, Px(0.0), Px(0.0), Px(100_000.0), 0);
     };
     shape(&mut e, "Hi", 20.0);
     let first: AtlasPart = copy.take(e.atlas(), 0);
@@ -870,7 +871,7 @@ fn an_emptied_page_is_sent_whole() {
         assert!(font_size > 30.0, "the precondition: the sizes fill the pages");
         e.start_frame();
         e.take_work();
-        let quads: Vec<GlyphQuad> = e.shape(ALPHABET, px(font_size), None, None, 0.0, 0.0, 100_000.0, 0);
+        let quads: Vec<GlyphQuad> = e.shape(ALPHABET, px(font_size), None, None, Px(0.0), Px(0.0), Px(100_000.0), 0);
         font_size -= 1.0;
         if e.take_work().pages_emptied > 0 {
             emptied = quads.last().map(|quad| quad.page as usize);
@@ -903,7 +904,7 @@ fn every_glyph_has_an_empty_texel_on_every_side() {
     let mut e = engine();
     let mut quads: Vec<GlyphQuad> = Vec::new();
     for font_size in [20.0, 64.0, 120.0, 100.0, 90.0, 80.0, 70.0, 60.0, 50.0] {
-        quads.extend(e.shape(ALPHABET, px(font_size), None, None, 0.0, 0.0, 100_000.0, 0));
+        quads.extend(e.shape(ALPHABET, px(font_size), None, None, Px(0.0), Px(0.0), Px(100_000.0), 0));
     }
     assert!(e.atlas().page_count() >= 2, "the precondition: glyphs on more than one page");
     let side: usize = e.atlas().side() as usize;
@@ -931,8 +932,8 @@ fn every_glyph_has_an_empty_texel_on_every_side() {
 #[test]
 fn four_pages_share_a_sheet() {
     let mut e = engine();
-    e.shape("Hi", px(20.0), None, None, 0.0, 0.0, 0.0, 0);
-    let first: GlyphQuad = e.shape("Hi", px(20.0), None, None, 0.0, 0.0, 0.0, 0)[0];
+    e.shape("Hi", px(20.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
+    let first: GlyphQuad = e.shape("Hi", px(20.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0)[0];
     let (quads, _, _) = run_that_fills_the_first_page(&mut e);
     let atlas: &Atlas = e.atlas();
     assert_eq!(atlas.sheet_side(), 2 * ATLAS_PAGE_SIDE);
@@ -950,15 +951,15 @@ fn four_pages_share_a_sheet() {
 fn a_copy_that_takes_only_the_part_to_send_holds_the_whole_emoji_page() {
     let mut e: TextEngine = engine_with_emoji();
     let mut copy = PageCopy::default();
-    e.shape("a", px(40.0), None, None, 0.0, 0.0, 0.0, 0);
+    e.shape("a", px(40.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
     assert_eq!(e.color_atlas().page_count(), 0, "no emoji was packed: no page to send");
 
-    e.shape("\u{1F600}", px(40.0), None, None, 0.0, 0.0, 0.0, 0);
+    e.shape("\u{1F600}", px(40.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
     let first: AtlasPart = copy.take(e.color_atlas(), 0);
     assert!(first.rows.start == 1 && first.columns.start == 0 && first != whole(COLOR_ATLAS_PAGE_SIDE), "the first emoji: what the page holds, {first:?}");
     assert!(copy.holds(e.color_atlas(), 0));
 
-    e.shape("\u{1F388}", px(40.0), None, None, 0.0, 0.0, 0.0, 0);
+    e.shape("\u{1F388}", px(40.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
     let beside: AtlasPart = copy.take(e.color_atlas(), 0);
     assert!(beside.rows.start == 1 && beside.rows.end < 128 && beside.columns.start > 0, "a second emoji beside the first: its own columns of their shelf, {beside:?}");
     assert!(copy.holds(e.color_atlas(), 0), "the copy after a second emoji");
@@ -973,7 +974,7 @@ fn work_of_showing(e: &mut TextEngine, text: &str) -> (u32, u32, u32) {
     e.take_work();
     e.measure(text, px(20.0), None, None);
     e.narrowest_wrap(text, px(20.0), None);
-    e.shape(text, px(20.0), None, None, 0.0, 0.0, 0.0, 0);
+    e.shape(text, px(20.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
     let work = e.take_work();
     (work.shapes_to_measure, work.shapes_to_draw, work.letters_drawn)
 }
@@ -1041,7 +1042,7 @@ fn check_big_glyph(e: &TextEngine, quad: &GlyphQuad) -> BigGlyphId {
     let id: BigGlyphId = quad.big_glyph.expect("a big glyph");
     let glyph: BigGlyph = e.big_glyph(id).expect("the engine keeps the big glyph a quad names");
     assert_eq!(glyph.is_color, quad.color);
-    assert_eq!((glyph.width, glyph.height), (quad.w as u32 + 2, quad.h as u32 + 2), "the ink and one texel on every side");
+    assert_eq!((glyph.width, glyph.height), (quad.w.0 as u32 + 2, quad.h.0 as u32 + 2), "the ink and one texel on every side");
     assert_eq!(glyph.texels.len(), (glyph.width * glyph.height) as usize * if glyph.is_color { 4 } else { 1 });
     let is_empty = |x: u32, y: u32| big_texel(&glyph, x, y).iter().all(|byte| *byte == 0);
     assert!((0..glyph.width).all(|x| is_empty(x, 0) && is_empty(x, glyph.height - 1)), "the top and the bottom row are empty");
@@ -1065,7 +1066,7 @@ fn check_big_glyph(e: &TextEngine, quad: &GlyphQuad) -> BigGlyphId {
 fn a_glyph_too_big_for_the_atlas_is_kept_by_itself() {
     let mut e = engine();
     e.take_work();
-    let quads: Vec<GlyphQuad> = e.shape("Wg", px(400.0), None, None, 0.0, 0.0, 0.0, 0);
+    let quads: Vec<GlyphQuad> = e.shape("Wg", px(400.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
     let work: TextWork = e.take_work();
     assert_eq!((quads.len(), work.letters_drawn, work.pages_added), (2, 2, 0));
     assert_eq!(e.atlas().page_count(), 0, "nothing went into the letters' atlas");
@@ -1073,19 +1074,19 @@ fn a_glyph_too_big_for_the_atlas_is_kept_by_itself() {
     assert_ne!(ids[0], ids[1], "each big glyph has its own id");
 
     // The same text again: the kept shape, the same glyphs.
-    let again: Vec<GlyphQuad> = e.shape("Wg", px(400.0), None, None, 0.0, 0.0, 0.0, 0);
+    let again: Vec<GlyphQuad> = e.shape("Wg", px(400.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
     assert_eq!(e.take_work(), TextWork::default());
     assert_eq!(again.iter().map(|quad| quad.big_glyph).collect::<Vec<_>>(), ids.iter().map(|id| Some(*id)).collect::<Vec<_>>());
 
     // 26 letters of 400 px would fill most of five pages.
-    e.shape("ABCDEFGHIJKLMNOPQRSTUVWXYZ", px(400.0), None, None, 0.0, 0.0, 100_000.0, 0);
+    e.shape("ABCDEFGHIJKLMNOPQRSTUVWXYZ", px(400.0), None, None, Px(0.0), Px(0.0), Px(100_000.0), 0);
     assert_eq!((e.take_work().pages_added, e.atlas().page_count()), (0, 0), "big letters fill no atlas");
 
     // The limit is on the raster's sides, not on the font size.
     let (mut in_the_atlas, mut big): (u32, u32) = (0, 0);
     for font_size in [100.0, 130.0, 150.0, 170.0, 190.0, 220.0] {
-        for quad in e.shape("Wi.", px(font_size), None, None, 0.0, 0.0, 0.0, 0) {
-            let is_over: bool = quad.w.max(quad.h) > ATLAS_GLYPH_MAX_PX as f32;
+        for quad in e.shape("Wi.", px(font_size), None, None, Px(0.0), Px(0.0), Px(0.0), 0) {
+            let is_over: bool = quad.w.max(quad.h) > Px(ATLAS_GLYPH_MAX_PX as f32);
             assert_eq!(quad.big_glyph.is_some(), is_over, "{font_size} px: {quad:?}");
             if is_over {
                 check_big_glyph(&e, &quad);
@@ -1101,9 +1102,9 @@ fn a_glyph_too_big_for_the_atlas_is_kept_by_itself() {
     // A faux bold big glyph is kept at its grown size: 8 px more on
     // every side at 320 px.
     let key: &str = "assets/Fonts/Roboto Regular.ttf";
-    let plain: GlyphQuad = e.glyph("H", 320.0, Some(key)).expect("ink");
-    let bold: GlyphQuad = e.glyph("H", 320.0, Some(&styled_key(key, true, false))).expect("ink");
-    assert_eq!((bold.w - plain.w, bold.h - plain.h), (16.0, 16.0));
+    let plain: GlyphQuad = e.glyph("H", Px(320.0), Some(key)).expect("ink");
+    let bold: GlyphQuad = e.glyph("H", Px(320.0), Some(&styled_key(key, true, false))).expect("ink");
+    assert_eq!((bold.w - plain.w, bold.h - plain.h), (Px(16.0), Px(16.0)));
     assert_ne!(check_big_glyph(&e, &plain), check_big_glyph(&e, &bold));
 }
 
@@ -1113,11 +1114,11 @@ fn a_glyph_too_big_for_the_atlas_is_kept_by_itself() {
 #[test]
 fn a_big_glyph_is_not_drawn_again_when_a_page_fills() {
     let mut e = engine();
-    let before: Vec<GlyphQuad> = e.shape("W", px(400.0), None, None, 0.0, 0.0, 0.0, 0);
+    let before: Vec<GlyphQuad> = e.shape("W", px(400.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
     let id: BigGlyphId = check_big_glyph(&e, &before[0]);
     run_that_fills_the_first_page(&mut e);
     e.take_work();
-    let after: Vec<GlyphQuad> = e.shape("W", px(400.0), None, None, 0.0, 0.0, 0.0, 0);
+    let after: Vec<GlyphQuad> = e.shape("W", px(400.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
     let work: TextWork = e.take_work();
     assert_eq!((work.shapes_to_draw, work.letters_drawn), (0, 0), "its kept shape, its glyph drawn");
     assert_eq!(after[0].big_glyph, Some(id));
@@ -1141,20 +1142,20 @@ fn kept_bytes(e: &TextEngine, ids: &[BigGlyphId]) -> usize {
 #[test]
 fn big_glyphs_of_earlier_frames_are_dropped_over_the_kept_bytes() {
     let mut e = engine();
-    let shown: BigGlyphId = e.shape("S", px(300.0), None, None, 0.0, 0.0, 0.0, 0)[0].big_glyph.expect("a big glyph");
-    let shown_in_a_moving_box: BigGlyphId = e.shape("O", px(300.0), None, None, 0.0, 0.0, 0.0, 0)[0].big_glyph.expect("a big glyph");
+    let shown: BigGlyphId = e.shape("S", px(300.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0)[0].big_glyph.expect("a big glyph");
+    let shown_in_a_moving_box: BigGlyphId = e.shape("O", px(300.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0)[0].big_glyph.expect("a big glyph");
     let mut resized: Vec<BigGlyphId> = Vec::new();
     for frame in 0..40 {
         e.start_frame();
         e.take_work();
-        assert_eq!(e.shape("S", px(300.0), None, None, 0.0, 0.0, 0.0, 0)[0].big_glyph, Some(shown), "frame {frame}: the glyph shown every frame is kept");
+        assert_eq!(e.shape("S", px(300.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0)[0].big_glyph, Some(shown), "frame {frame}: the glyph shown every frame is kept");
         assert_eq!(e.take_work(), TextWork::default(), "frame {frame}: and costs nothing");
         // A box of another width each frame: the text is shaped anew,
         // and finds its glyph drawn.
-        assert_eq!(e.shape("O", px(300.0), None, None, 0.0, 0.0, 1.0 + frame as f32, 0)[0].big_glyph, Some(shown_in_a_moving_box), "frame {frame}: so is the glyph of a text shaped anew every frame");
+        assert_eq!(e.shape("O", px(300.0), None, None, Px(0.0), Px(0.0), Px(1.0 + frame as f32), 0)[0].big_glyph, Some(shown_in_a_moving_box), "frame {frame}: so is the glyph of a text shaped anew every frame");
         let work: TextWork = e.take_work();
         assert_eq!((work.shapes_to_draw, work.letters_drawn), (1, 0), "frame {frame}: and it is not drawn again");
-        let quads: Vec<GlyphQuad> = e.shape("W", px(600.0 + frame as f32), None, None, 0.0, 0.0, 0.0, 0);
+        let quads: Vec<GlyphQuad> = e.shape("W", px(600.0 + frame as f32), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
         resized.push(quads[0].big_glyph.expect("a big glyph"));
         assert!(e.big_glyph(resized[frame]).is_some(), "frame {frame}: the glyph just shaped is kept");
         if frame > 0 {
@@ -1173,7 +1174,7 @@ fn big_glyphs_of_earlier_frames_are_dropped_over_the_kept_bytes() {
 
     // A dropped size is drawn again when a text needs it, under a new id.
     e.take_work();
-    let again: Vec<GlyphQuad> = e.shape("W", px(600.0), None, None, 0.0, 0.0, 0.0, 0);
+    let again: Vec<GlyphQuad> = e.shape("W", px(600.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
     let work: TextWork = e.take_work();
     assert_eq!((work.shapes_to_draw, work.letters_drawn), (1, 1), "the kept shape went with its glyph");
     assert_ne!(again[0].big_glyph, Some(resized[0]));
@@ -1190,7 +1191,7 @@ fn big_glyphs_of_earlier_frames_are_dropped_over_the_kept_bytes() {
 #[test]
 fn the_big_glyphs_a_frame_shows_are_kept_however_many() {
     let mut e = engine();
-    let screen = |e: &mut TextEngine| -> Vec<BigGlyphId> { e.shape("ABCDEFGHIJKLMNOPQRSTUVWXYZ", px(700.0), None, None, 0.0, 0.0, 100_000.0, 0).iter().map(|quad| quad.big_glyph.expect("a big glyph")).collect() };
+    let screen = |e: &mut TextEngine| -> Vec<BigGlyphId> { e.shape("ABCDEFGHIJKLMNOPQRSTUVWXYZ", px(700.0), None, None, Px(0.0), Px(0.0), Px(100_000.0), 0).iter().map(|quad| quad.big_glyph.expect("a big glyph")).collect() };
     e.start_frame();
     let first: Vec<BigGlyphId> = screen(&mut e);
     assert!(kept_bytes(&e, &first) > BIG_GLYPH_KEPT_BYTES, "the precondition: one frame's big glyphs are more than the kept bytes, {}", kept_bytes(&e, &first));
@@ -1203,7 +1204,7 @@ fn the_big_glyphs_a_frame_shows_are_kept_however_many() {
     // Two frames that show something else: the first of them still
     // keeps what the frame before it showed.
     e.start_frame();
-    e.shape("x", px(20.0), None, None, 0.0, 0.0, 0.0, 0);
+    e.shape("x", px(20.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
     assert_eq!(first.iter().filter(|id| e.big_glyph(**id).is_some()).count(), first.len());
     e.start_frame();
     assert!(kept_bytes(&e, &first) <= BIG_GLYPH_KEPT_BYTES, "no frame shapes them: dropped down to the kept bytes, {}", kept_bytes(&e, &first));
@@ -1216,7 +1217,7 @@ fn the_big_glyphs_a_frame_shows_are_kept_however_many() {
 #[ignore = "needs Windows' Segoe UI Emoji font: run with --include-ignored on Windows"]
 fn a_big_emoji_is_kept_by_itself_in_color() {
     let mut e: TextEngine = engine_with_emoji();
-    let quads: Vec<GlyphQuad> = e.shape("a\u{1F600}", px(300.0), None, None, 0.0, 0.0, 0.0, 0);
+    let quads: Vec<GlyphQuad> = e.shape("a\u{1F600}", px(300.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
     assert!(quads.len() == 2 && !quads[0].color && quads[1].color, "{quads:?}");
     assert_eq!(e.color_atlas().page_count(), 0, "nothing went into the color atlas");
     check_big_glyph(&e, &quads[0]);
@@ -1226,10 +1227,10 @@ fn a_big_emoji_is_kept_by_itself_in_color() {
     // red; premultiplied, no color is above the alpha.
     assert!(emoji.texels.chunks_exact(4).any(|texel| (1..200).contains(&texel[3]) && texel[..3].iter().any(|color| *color > texel[3])), "straight color, not premultiplied");
 
-    e.set_host_color_glyph_painter(Some(Box::new(|_: &str, _: f32| Some(HostColorGlyph { width: 300, height: 200, left: 0, top: 200, rgba: [0, 255, 0, 255].repeat(300 * 200) }))));
-    let host: Vec<GlyphQuad> = e.shape("a\u{1F600}", px(40.0), None, None, 0.0, 0.0, 0.0, 0);
+    e.set_host_color_glyph_painter(Some(Box::new(|_: &str, _: Px| Some(HostColorGlyph { width: 300, height: 200, left: 0, top: 200, rgba: [0, 255, 0, 255].repeat(300 * 200) }))));
+    let host: Vec<GlyphQuad> = e.shape("a\u{1F600}", px(40.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
     assert!(host[0].big_glyph.is_none(), "the letter of 40 px is in the atlas");
-    assert_eq!((host[1].w, host[1].h, host[1].color), (300.0, 200.0, true));
+    assert_eq!((host[1].w, host[1].h, host[1].color), (Px(300.0), Px(200.0), true));
     let id: BigGlyphId = check_big_glyph(&e, &host[1]);
     let painted: BigGlyph = e.big_glyph(id).expect("kept");
     assert_eq!((big_texel(&painted, 1, 1), big_texel(&painted, 300, 200)), (&[0u8, 255, 0, 255][..], &[0u8, 255, 0, 255][..]), "the host's pixels, inside the border");
@@ -1243,8 +1244,8 @@ fn a_big_emoji_is_kept_by_itself_in_color() {
 #[test]
 fn a_tab_is_one_space_wide() {
     let mut e = engine();
-    let size: TextPx = TextPx { font_size: 24.0, line_gap: 2.0 };
+    let size: TextPx = TextPx { font_size: Px(24.0), line_gap: Px(2.0) };
     assert_eq!(e.measure("a\tb", size, None, None), e.measure("a b", size, None, None));
-    let with_tab: Vec<GlyphQuad> = e.shape("a\tb", size, None, None, 0.0, 0.0, 0.0, 0);
+    let with_tab: Vec<GlyphQuad> = e.shape("a\tb", size, None, None, Px(0.0), Px(0.0), Px(0.0), 0);
     assert_eq!(with_tab.len(), 2, "the tab draws nothing: {with_tab:?}");
 }

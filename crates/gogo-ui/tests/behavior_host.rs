@@ -7,10 +7,11 @@
 
 use gogo_ui::input::{Event, EventKind, EventList, Input, Key, Mods, Phase, Touch};
 use gogo_ui::KeptFrame;
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{NodeId, Page, PropKey, Value};
 use gogo_ui::runtime::{HELD, Runtime, resolve};
 use gogo_ui::{Behavior, BehaviorSpec, Claim, CompileOptions, Cx, KEYS_ARROWS, KeyAction, Payload, compile_with};
+use gogo_ui::{Epx, PointEpx};
 
 /// A vertical fader: the value follows y over the track, bottom = min.
 /// Arrows step; Home/End are NOT its (left to the contract's `keys`).
@@ -20,9 +21,9 @@ struct Fader;
 static FADER_SPEC: BehaviorSpec = BehaviorSpec { name: "fader", slots: &["track"], keys: KEYS_ARROWS, payload: Payload::Number };
 
 impl Fader {
-    fn apply(cx: &mut Cx, y: f32) {
+    fn apply(cx: &mut Cx, y: Epx) {
         let track = cx.slot(0);
-        if track.h > 0.0 {
+        if track.h > Epx(0.0) {
             cx.set_fraction((track.y + track.h - y) / track.h);
         }
     }
@@ -33,13 +34,13 @@ impl Behavior for Fader {
         &FADER_SPEC
     }
 
-    fn began(&mut self, cx: &mut Cx, _x: f32, y: f32) -> Claim {
-        Self::apply(cx, y);
+    fn began(&mut self, cx: &mut Cx, at: PointEpx) -> Claim {
+        Self::apply(cx, at.y);
         Claim::Take
     }
 
-    fn moved(&mut self, cx: &mut Cx, _x: f32, y: f32) {
-        Self::apply(cx, y);
+    fn moved(&mut self, cx: &mut Cx, at: PointEpx) {
+        Self::apply(cx, at.y);
     }
 
     fn key(&mut self, cx: &mut Cx, action: KeyAction) -> bool {
@@ -64,8 +65,8 @@ impl Behavior for Edge {
         &EDGE_SPEC
     }
 
-    fn began(&mut self, cx: &mut Cx, x: f32, _y: f32) -> Claim {
-        if x < cx.width / 3.0 {
+    fn began(&mut self, cx: &mut Cx, at: PointEpx) -> Claim {
+        if at.x < cx.width / 3.0 {
             cx.set_value(cx.max);
             Claim::Take
         } else {
@@ -91,7 +92,7 @@ impl Fx {
         assert!(!gogo_ui::has_errors(&c.diags), "{:#?}", c.diags);
         let page = c.page;
         let rt = Runtime::new(&page);
-        let f = KeptFrame::fresh(&page, resolve(&page, &rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+        let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
         let mut input = Input::new();
         input.register(Box::new(Fader));
         input.register(Box::new(Edge));
@@ -99,12 +100,12 @@ impl Fx {
     }
 
     fn touch(&mut self, phase: Phase, x: f32, y: f32, t: f64) -> EventList {
-        self.kept = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
-        self.input.touch(&self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, Touch { phase, x, y, t, id: 1, ..Touch::PLAIN })
+        self.kept = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+        self.input.touch(&self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, Touch { phase, at: PointEpx::new(x, y), t, id: 1, ..Touch::PLAIN })
     }
 
     fn key(&mut self, k: Key) -> EventList {
-        self.kept = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+        self.kept = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
         self.input.key(&mut self.page, &mut self.rt, self.kept.frame(), k, Mods::NONE)
     }
 

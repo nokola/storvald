@@ -21,7 +21,7 @@ use std::cell::{Cell, RefCell};
 
 use gogo_ui::layout::ad_banner_rect;
 use gogo_ui::page::NO_NODE;
-use gogo_ui::{NodeId, Rect};
+use gogo_ui::{Epx, NodeId, Px, PxPerEpx, RectEpx, SizeEpx, SizePx};
 
 use crate::app::App;
 use crate::Program;
@@ -99,13 +99,13 @@ impl Ads {
         self.generation.get()
     }
 
-    /// Size in epx of the banner a box holds, `width` epx wide or the
-    /// standard one (`TextMeasure::ad_banner_size`).
-    pub(crate) fn banner_size(&self, width: Option<f32>, px_per_epx: f32) -> Option<(f32, f32)> {
+    /// Size of the banner a box holds, `width` wide or the standard one
+    /// (`TextMeasure::ad_banner_size`).
+    pub(crate) fn banner_size(&self, width: Option<Epx>, px_per_epx: PxPerEpx) -> Option<SizeEpx> {
         let service = self.service.borrow();
         let service: &dyn AdService = service.as_deref()?;
         let width_px: u32 = match width {
-            Some(width) => (width * px_per_epx).round().max(0.0) as u32,
+            Some(width) => (width * px_per_epx).round().max(Px::ZERO).0 as u32,
             None => service.standard_banner_width_px(),
         };
         let kept: Option<u32> = self.heights.borrow().iter().find(|(w, _)| *w == width_px).map(|(_, h)| *h);
@@ -117,7 +117,7 @@ impl Ads {
                 height_px
             }
         };
-        Some((width_px as f32 / px_per_epx, height_px as f32 / px_per_epx))
+        Some(SizePx::new(width_px as f32, height_px as f32) / px_per_epx)
     }
 }
 
@@ -223,13 +223,13 @@ impl<A: App> Program<A> {
                     continue;
                 }
                 let look = page_ui.kept.look();
-                let rect: Rect = ad_banner_rect(&page_ui.page, look, *node, page_ui.rect_at_last_layout(*node));
-                let epx: f32 = self.epx();
-                let (width_px, height_px): (u32, u32) = ((rect.w * epx).round().max(0.0) as u32, (rect.h * epx).round().max(0.0) as u32);
+                let rect: RectEpx = ad_banner_rect(&page_ui.page, look, *node, page_ui.rect_at_last_layout(*node));
+                let px_per_epx: PxPerEpx = self.px_per_epx();
+                let (width_px, height_px): (u32, u32) = ((rect.w * px_per_epx).round().max(Px::ZERO).0 as u32, (rect.h * px_per_epx).round().max(Px::ZERO).0 as u32);
                 if width_px == 0 || height_px == 0 {
                     continue;
                 }
-                return Some(AdBannerPlace { x_px: (rect.x * epx).round() as i32, y_px: (rect.y * epx).round() as i32, width_px, height_px });
+                return Some(AdBannerPlace { x_px: (rect.x * px_per_epx).round().0 as i32, y_px: (rect.y * px_per_epx).round().0 as i32, width_px, height_px });
             }
         }
         None

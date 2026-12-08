@@ -25,6 +25,7 @@ use jni::objects::{JByteArray, JByteBuffer, JClass, JIntArray, JObject, JObjectA
 use jni::refs::Global;
 use jni::signature::MethodSignature;
 use jni::strings::JNIStr;
+use gogo_ui::{Px, PxPerDp};
 use jni::{jni_sig, jni_str, Env, EnvUnowned, JValue, JavaVM, NativeMethod};
 use winit::platform::android::activity::AndroidApp;
 use winit::platform::android::activity::input::{ImeOptions, InputType, TextInputAction, TextInputState, TextSpan};
@@ -461,7 +462,7 @@ impl Android {
 
     /// Device pixels per Android dp: the dpi bucket / 160. `None` when
     /// Android says nothing.
-    pub fn dp_scale(&self) -> Option<f32> {
+    pub fn dp_scale(&self) -> Option<PxPerDp> {
         // The density is the dpi bucket (160 = mdpi); 0 or absent =
         // unknown. The boot value is the
         // glue's configuration; every later one is TurboDotActivity's
@@ -471,7 +472,7 @@ impl Android {
         // emulator, tablet preset, 2026-09-16).
         let live: i32 = DENSITY_DPI.load(Ordering::Relaxed);
         let dpi: i32 = if live > 0 { live } else { self.app.config().density().filter(|d| *d > 0)? as i32 };
-        Some(dpi as f32 / 160.0)
+        Some(PxPerDp(dpi as f32 / 160.0))
     }
 
     /// The screen orientation the app asked Android for: an
@@ -516,11 +517,11 @@ impl Android {
         ["/system/fonts/SamsungColorEmoji.ttf", "/system/fonts/NotoColorEmoji.ttf", "/system/fonts/NotoColorEmojiLegacy.ttf"].iter().map(PathBuf::from).filter(|p| p.exists()).collect()
     }
 
-    /// Paints one emoji cluster at `px` device pixels with Android's own
+    /// Paints one emoji cluster at font size `size` with Android's own
     /// text stack: the keyboard's emoji on every Android version and
     /// phone maker. `None` when nothing was drawn.
-    pub fn render_color_glyph(&self, text: &str, px: f32) -> Option<gogo_text::HostColorGlyph> {
-        self.jni.as_ref()?.bridge_render_emoji(text, px)
+    pub fn render_color_glyph(&self, text: &str, size: Px) -> Option<gogo_text::HostColorGlyph> {
+        self.jni.as_ref()?.bridge_render_emoji(text, size.0)
     }
 
     /// Seeds the IME's text and selection (in chars) from the field that

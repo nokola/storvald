@@ -5,15 +5,16 @@
 //! Every test here needs a GPU adapter and is ignored unless asked for.
 
 use gogo_text::TextEngine;
-use gogo_ui::layout::Rect;
+use gogo_ui::layout::RectEpx;
 use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, Draw, GpuSurface, Page, compile, has_errors};
 use gogo_wgpu::{SurfacePlace, UiRenderer};
+use gogo_ui::{Epx, PxPerEpx, RectPx};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// The target, in device pixels.
 const TARGET: (u32, u32) = (200, 160);
 /// Device pixels per epx in these tests.
-const EPX: f32 = 2.0;
+const EPX: PxPerEpx = PxPerEpx(2.0);
 
 /// A device on any backend built in (`WGPU_BACKEND` picks one, as in
 /// wgpu's own tools).
@@ -61,8 +62,8 @@ fn places_of(draws: &[Draw], page: &Page) -> Vec<SurfacePlace> {
     places
 }
 
-fn quad(rect: Rect) -> Draw {
-    Draw::Quad { rect, color: Color_Straight_Srgb_4xU8_RGBA::opaque(0xFFFFFF), corner: 0.0, border: 0.0, border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT }
+fn quad(rect: RectEpx) -> Draw {
+    Draw::Quad { rect, color: Color_Straight_Srgb_4xU8_RGBA::opaque(0xFFFFFF), corner: Epx(0.0), border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT }
 }
 
 /// The code is handed the Surface's rectangle in device pixels and the
@@ -74,30 +75,30 @@ fn a_gpu_surface_is_handed_its_rectangle_and_the_part_that_shows() {
     let (page, surface) = page_with_a_gpu_surface();
     let node = surface.node();
     let draws: Vec<Draw> = vec![
-        quad(Rect::new(0.0, 0.0, 100.0, 80.0)),
+        quad(RectEpx::new(0.0, 0.0, 100.0, 80.0)),
         // Whole inside the target.
-        Draw::GpuSurface { rect: Rect::new(10.0, 20.0, 30.0, 40.0), surface: node, alpha: 0.5 },
+        Draw::GpuSurface { rect: RectEpx::new(10.0, 20.0, 30.0, 40.0), surface: node, alpha: 0.5 },
         // Past the target's left and top edge: a page that slides in.
-        Draw::GpuSurface { rect: Rect::new(-20.0, -5.0, 50.0, 30.0), surface: node, alpha: 1.0 },
+        Draw::GpuSurface { rect: RectEpx::new(-20.0, -5.0, 50.0, 30.0), surface: node, alpha: 1.0 },
         // Inside a clip that cuts its right half.
-        Draw::ClipPush(Rect::new(40.0, 0.0, 20.0, 80.0)),
-        Draw::GpuSurface { rect: Rect::new(50.0, 10.0, 20.0, 20.0), surface: node, alpha: 1.0 },
+        Draw::ClipPush(RectEpx::new(40.0, 0.0, 20.0, 80.0)),
+        Draw::GpuSurface { rect: RectEpx::new(50.0, 10.0, 20.0, 20.0), surface: node, alpha: 1.0 },
         // Inside the same clip, and wholly outside it: not drawn.
-        Draw::GpuSurface { rect: Rect::new(70.0, 10.0, 20.0, 20.0), surface: node, alpha: 1.0 },
+        Draw::GpuSurface { rect: RectEpx::new(70.0, 10.0, 20.0, 20.0), surface: node, alpha: 1.0 },
         Draw::ClipPop,
         // Wholly past the target's right edge: not drawn.
-        Draw::GpuSurface { rect: Rect::new(120.0, 10.0, 20.0, 20.0), surface: node, alpha: 1.0 },
-        quad(Rect::new(0.0, 0.0, 10.0, 10.0)),
+        Draw::GpuSurface { rect: RectEpx::new(120.0, 10.0, 20.0, 20.0), surface: node, alpha: 1.0 },
+        quad(RectEpx::new(0.0, 0.0, 10.0, 10.0)),
     ];
     let places: Vec<SurfacePlace> = places_of(&draws, &page);
     assert_eq!(places.len(), 3, "{places:#?}");
     for place in &places {
         assert!(place.is_of(&page));
-        assert_eq!((place.surface, place.epx, place.target_format), (node, EPX, FORMAT));
+        assert_eq!((place.surface, place.px_per_epx, place.target_format), (node, EPX, FORMAT));
     }
-    assert_eq!((places[0].rect_px, places[0].visible_px, places[0].opacity), ([20.0, 40.0, 60.0, 80.0], [20, 40, 60, 80], 0.5));
-    assert_eq!((places[1].rect_px, places[1].visible_px), ([-40.0, -10.0, 100.0, 60.0], [0, 0, 60, 50]), "the viewport reaches past the target, the scissor stops at its edge");
-    assert_eq!((places[2].rect_px, places[2].visible_px), ([100.0, 20.0, 40.0, 40.0], [100, 20, 20, 40]), "the clip around the Surface cuts it");
+    assert_eq!((places[0].rect_px, places[0].visible_px, places[0].opacity), (RectPx::new(20.0, 40.0, 60.0, 80.0), [20, 40, 60, 80], 0.5));
+    assert_eq!((places[1].rect_px, places[1].visible_px), (RectPx::new(-40.0, -10.0, 100.0, 60.0), [0, 0, 60, 50]), "the viewport reaches past the target, the scissor stops at its edge");
+    assert_eq!((places[2].rect_px, places[2].visible_px), (RectPx::new(100.0, 20.0, 40.0, 40.0), [100, 20, 20, 40]), "the clip around the Surface cuts it");
     let (other_page, _) = page_with_a_gpu_surface();
     assert!(!places[0].is_of(&other_page), "a place is of one page");
 }
@@ -109,7 +110,7 @@ fn a_gpu_surface_is_handed_its_rectangle_and_the_part_that_shows() {
 #[cfg_attr(debug_assertions, should_panic(expected = "call `render_with`"))]
 fn render_without_the_surfaces_draw_calls_stops_a_debug_build() {
     let (page, surface) = page_with_a_gpu_surface();
-    let draws: Vec<Draw> = vec![Draw::GpuSurface { rect: Rect::new(10.0, 20.0, 30.0, 40.0), surface: surface.node(), alpha: 1.0 }];
+    let draws: Vec<Draw> = vec![Draw::GpuSurface { rect: RectEpx::new(10.0, 20.0, 30.0, 40.0), surface: surface.node(), alpha: 1.0 }];
     let (device, queue) = device();
     let mut ui: UiRenderer = UiRenderer::new(&device, FORMAT, None);
     let mut text: TextEngine = TextEngine::without_fonts();
@@ -136,7 +137,7 @@ fn render_without_the_surfaces_draw_calls_stops_a_debug_build() {
 #[cfg_attr(debug_assertions, should_panic(expected = "Surface `world` is `draw=gpu` and is turned"))]
 fn a_turned_gpu_surface_stops_a_debug_build() {
     let (page, surface) = page_with_a_gpu_surface();
-    let draws: Vec<Draw> = vec![Draw::RotatePush { angle: 30.0, cx: 50.0, cy: 40.0 }, Draw::GpuSurface { rect: Rect::new(10.0, 20.0, 30.0, 40.0), surface: surface.node(), alpha: 1.0 }, Draw::RotatePop];
+    let draws: Vec<Draw> = vec![Draw::RotatePush { angle: 30.0, cx: Epx(50.0), cy: Epx(40.0) }, Draw::GpuSurface { rect: RectEpx::new(10.0, 20.0, 30.0, 40.0), surface: surface.node(), alpha: 1.0 }, Draw::RotatePop];
     places_of(&draws, &page);
 }
 
@@ -172,15 +173,15 @@ fn code_draws_in_a_viewport_on_its_surface() {
     let draws: Vec<Draw> = vec![
         // A quad of the page before the Surfaces: the renderer's own
         // pipeline is set when the code's calls start.
-        quad(Rect::new(0.0, 0.0, 2.0, 2.0)),
+        quad(RectEpx::new(0.0, 0.0, 2.0, 2.0)),
         // In epx; a device pixel is half of one.
-        Draw::GpuSurface { rect: Rect::new(10.0, 10.0, 30.0, 20.0), surface: node, alpha: 1.0 },
+        Draw::GpuSurface { rect: RectEpx::new(10.0, 10.0, 30.0, 20.0), surface: node, alpha: 1.0 },
         // A clip that keeps the left quarter of the second Surface.
-        Draw::ClipPush(Rect::new(50.0, 40.0, 10.0, 30.0)),
-        Draw::GpuSurface { rect: Rect::new(50.0, 40.0, 40.0, 30.0), surface: node, alpha: 1.0 },
+        Draw::ClipPush(RectEpx::new(50.0, 40.0, 10.0, 30.0)),
+        Draw::GpuSurface { rect: RectEpx::new(50.0, 40.0, 40.0, 30.0), surface: node, alpha: 1.0 },
         Draw::ClipPop,
         // A quad of the page over the first Surface's top left corner.
-        quad(Rect::new(10.0, 10.0, 5.0, 5.0)),
+        quad(RectEpx::new(10.0, 10.0, 5.0, 5.0)),
     ];
     let (device, queue) = device();
     let mut ui: UiRenderer = UiRenderer::new(&device, FORMAT, None);

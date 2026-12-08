@@ -6,10 +6,10 @@
 //! Needed because the name of an instance's copy (`l1/dim`) was a string
 //! code had to put together: a misspelled one played nothing and said
 //! nothing.
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::{WidgetAnimName, Draw, Finish, HasAnims, KeptFrame, NodeId, Page, Runtime, StrId, compile, has_errors};
 
-const VIEW: Rect = Rect { x: 0.0, y: 0.0, w: 400.0, h: 800.0 };
+const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
 /// One frame of a 60 Hz screen, in seconds.
 const FRAME: f32 = 1.0 / 60.0;
 

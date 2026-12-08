@@ -21,7 +21,7 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 use gogo_ui::draw::{Draw, Fit, GradientKind, Sampling, TextAlign};
-use gogo_ui::layout::Rect;
+use gogo_ui::{Epx, PointEpx, Px, PxPerEpx, RectEpx, RectPx};
 use gogo_ui::locale::Locale;
 use gogo_ui::page::{NO_STR, NodeId, Page};
 use gogo_ui::ImageKey;
@@ -34,8 +34,8 @@ use gogo_text::{ATLAS_PAGES_KEPT, Atlas, AtlasPart, AtlasSent, BigGlyph, BigGlyp
 /// Needed in one place: `UiRenderer::warm_text` must ask the engine for
 /// the very shape a frame's walk asks for, or the frame shapes the text
 /// a second time.
-fn text_shape_box(width_px: f32, wrap: bool, halign: TextAlign) -> (Option<f32>, f32, u8) {
-    let max_width: Option<f32> = if wrap { Some(width_px) } else { None };
+fn text_shape_box(width_px: Px, wrap: bool, halign: TextAlign) -> (Option<Px>, Px, u8) {
+    let max_width: Option<Px> = if wrap { Some(width_px) } else { None };
     let halign: u8 = match (wrap, halign) {
         (false, TextAlign::Start) => 0,
         (_, halign) => halign as u8,
@@ -127,7 +127,7 @@ const NO_EYE: [f32; 4] = [0.0; 4];
 /// at: near the rect's larger side below this, so only the squashed axis
 /// loses detail; a page-sized bubble stretches a glyph of this size
 /// rather than asking the atlas for one bigger than a texture.
-pub const STRETCH_RASTER_MAX_PX: f32 = 1024.0;
+pub const STRETCH_RASTER_MAX_PX: Px = Px(1024.0);
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -243,13 +243,13 @@ pub struct SurfacePlace {
     /// The Surface's rectangle in device pixels: left, top, width,
     /// height. It may reach past the target's edge (a page that slides
     /// in).
-    pub rect_px: [f32; 4],
+    pub rect_px: RectPx,
     /// The part of the rectangle that shows, in device pixels: left,
     /// top, width, height. What clips the Surface cuts it, and so does
     /// the target's edge.
     pub visible_px: [u32; 4],
     /// Device pixels per epx.
-    pub epx: f32,
+    pub px_per_epx: PxPerEpx,
     /// How see-through the Surface is with the nodes above it, 0 to 1.
     /// gogo cannot fade what the code draws: the code applies it if it
     /// wants.
@@ -1038,11 +1038,11 @@ impl UiRenderer {
         }
     }
 
-    /// Turns the draw list into instances (epx × `epx` = device px), shapes
+    /// Turns the draw list into instances (epx × `px_per_epx` = device px), shapes
     /// text, uploads. `screen` = the target size in device pixels.
     #[allow(clippy::too_many_arguments)]
-    pub fn prepare(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, draws: &[Draw], epx: f32, screen: (u32, u32), page: &Page, text: &mut TextEngine) {
-        self.prepare_pages(device, queue, &[(draws, page)], epx, screen, text, None);
+    pub fn prepare(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, draws: &[Draw], px_per_epx: PxPerEpx, screen: (u32, u32), page: &Page, text: &mut TextEngine) {
+        self.prepare_pages(device, queue, &[(draws, page)], px_per_epx, screen, text, None);
     }
 
     /// Several pages' draw lists in paint order, each with the page that
@@ -1050,14 +1050,14 @@ impl UiRenderer {
     /// table the pages laid out with, so a label is shaped at the width it
     /// was measured (`None` = the literals).
     #[allow(clippy::too_many_arguments)]
-    pub fn prepare_pages<L: DrawLists + ?Sized>(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pages: &L, epx: f32, screen: (u32, u32), text: &mut TextEngine, locale: Option<&Locale>) {
+    pub fn prepare_pages<L: DrawLists + ?Sized>(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pages: &L, px_per_epx: PxPerEpx, screen: (u32, u32), text: &mut TextEngine, locale: Option<&Locale>) {
         self.stage_begins(PrepareStage::Pass);
         // Before the walk, never during it: a big glyph a quad of this
         // frame names keeps its raster until `sync_atlas` has sent it, and
         // no atlas page a quad of this frame names is emptied.
         text.start_frame();
         self.free_dropped_big_glyphs(device, text);
-        self.prepare_pass(device, pages, epx, screen, text, locale);
+        self.prepare_pass(device, pages, px_per_epx, screen, text, locale);
         self.stage_ends(PrepareStage::Pass);
         self.stage_begins(PrepareStage::Atlas);
         self.sync_atlas(queue, text);
@@ -1096,7 +1096,7 @@ impl UiRenderer {
     /// frame then finds every text kept, and shapes and draws none.
     ///
     /// `draws`: the page's list as it will be drawn, laid out for the
-    /// same screen and `epx`. A text code draws on a `Surface` is not
+    /// same screen and `px_per_epx`. A text code draws on a `Surface` is not
     /// in it, and is not warmed.
     ///
     /// The clock is read after each text: a call takes `until` plus one
@@ -1109,7 +1109,7 @@ impl UiRenderer {
     ///
     /// Returns where it stopped.
     #[allow(clippy::too_many_arguments)]
-    pub fn warm_text(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, draws: &[Draw], page: &Page, from: usize, epx: f32, text: &mut TextEngine, locale: Option<&Locale>, until: Instant) -> Warmed {
+    pub fn warm_text(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, draws: &[Draw], page: &Page, from: usize, px_per_epx: PxPerEpx, text: &mut TextEngine, locale: Option<&Locale>, until: Instant) -> Warmed {
         let mut glyphs: Vec<GlyphQuad> = std::mem::take(&mut self.glyphs);
         let work_before: TextWork = text.work();
         let mut stopped: Warmed = Warmed::All;
@@ -1121,11 +1121,11 @@ impl UiRenderer {
                 Draw::Text { rect, text: text_id, key, font_size, halign, wrap, font, .. } => {
                     let s: &str = gogo_ui::locale::display(page, locale, *text_id, *key);
                     let font_key: Option<&str> = if *font == NO_STR { None } else { Some(page.str(*font)) };
-                    let size: TextPx = TextPx::from_epx(*font_size, epx);
-                    let (max_w, box_w, h) = text_shape_box(rect.w * epx, *wrap, *halign);
+                    let size: TextPx = TextPx::from_epx(*font_size, px_per_epx);
+                    let (max_w, box_w, h) = text_shape_box(rect.w * px_per_epx, *wrap, *halign);
                     let _ = text.measure(s, size, max_w, font_key);
                     glyphs.clear();
-                    text.shape_into(s, size, max_w, font_key, 0.0, 0.0, box_w, h, &mut glyphs);
+                    text.shape_into(s, size, max_w, font_key, Px(0.0), Px(0.0), box_w, h, &mut glyphs);
                     for glyph in &glyphs {
                         // Makes the texture the letter's page or big
                         // glyph is sent to below.
@@ -1135,7 +1135,7 @@ impl UiRenderer {
                 Draw::TextStretch { rect, text: text_id, key, font, .. } => {
                     let s: &str = gogo_ui::locale::display(page, locale, *text_id, *key);
                     let font_key: Option<&str> = if *font == NO_STR { None } else { Some(page.str(*font)) };
-                    let size_px: f32 = (rect.w * epx).max(rect.h * epx).clamp(8.0, STRETCH_RASTER_MAX_PX);
+                    let size_px: Px = (rect.w * px_per_epx).max(rect.h * px_per_epx).clamp(Px(8.0), STRETCH_RASTER_MAX_PX);
                     if let Some(glyph) = text.glyph(s, size_px, font_key) {
                         let _ = self.glyph_source(device, text, &glyph, [0.0; 4]);
                     }
@@ -1207,7 +1207,10 @@ impl UiRenderer {
 
     /// One pass over the draw lists into `quads` and `batches` — shapes
     /// the text, claims the gradient rows; `prepare_pages` uploads after.
-    fn prepare_pass<L: DrawLists + ?Sized>(&mut self, device: &wgpu::Device, pages: &L, epx: f32, screen: (u32, u32), text: &mut TextEngine, locale: Option<&Locale>) {
+    fn prepare_pass<L: DrawLists + ?Sized>(&mut self, device: &wgpu::Device, pages: &L, px_per_epx: PxPerEpx, screen: (u32, u32), text: &mut TextEngine, locale: Option<&Locale>) {
+        // GPU's numbers are plain: a length leaves its unit here, as
+        // device pixels.
+        let to_px = |length: Epx| -> f32 { (length * px_per_epx).0 };
         self.quads.clear();
         self.batches.clear();
         self.gpu_places.clear();
@@ -1220,7 +1223,7 @@ impl UiRenderer {
         // its fractions: each node is rounded once, from its true
         // position. Rounding node by node down the tree would add the
         // errors up.
-        let px = |r: &Rect| [(r.x * epx).round(), (r.y * epx).round(), r.w * epx, r.h * epx];
+        let px = |r: &RectEpx| [(to_px(r.x)).round(), (to_px(r.y)).round(), to_px(r.w), to_px(r.h)];
         // The scratch stacks step out of self for the pass (push_quad and
         // close_batch borrow self) and go back at its end.
         let mut clips: Vec<[u32; 4]> = std::mem::take(&mut self.clips);
@@ -1252,7 +1255,7 @@ impl UiRenderer {
         // them, as for any command at that place.
         let mut is_in_surface: bool = false;
         let mut resume: usize = 0;
-        let mut mark: Option<(NodeId, f32, f32, f32)> = None;
+        let mut mark: Option<(NodeId, Epx, Epx, f32)> = None;
         // Indexed: a Gradient entry owns the stop records after it.
         let mut i: usize = 0;
         loop {
@@ -1274,19 +1277,19 @@ impl UiRenderer {
                     }
                 }
                 Draw::Quad { rect, color, corner, border, border_color } => {
-                    self.push_quad(current, Quad { rect: px(rect), color: color.to_f32(), border_color: border_color.to_f32(), params: [corner * epx, border * epx, KIND_RECT, 0.0], uv: NO_UV, rot, wedge, swing, eye });
+                    self.push_quad(current, Quad { rect: px(rect), color: color.to_f32(), border_color: border_color.to_f32(), params: [to_px(*corner), to_px(*border), KIND_RECT, 0.0], uv: NO_UV, rot, wedge, swing, eye });
                 }
                 Draw::QuadCorners { rect, color, corners, border, border_color } => {
-                    self.push_quad(current, Quad { rect: px(rect), color: color.to_f32(), border_color: border_color.to_f32(), params: [0.0, border * epx, KIND_RECT4, 0.0], uv: [corners[0] * epx, corners[1] * epx, corners[2] * epx, corners[3] * epx], rot, wedge, swing, eye });
+                    self.push_quad(current, Quad { rect: px(rect), color: color.to_f32(), border_color: border_color.to_f32(), params: [0.0, to_px(*border), KIND_RECT4, 0.0], uv: [to_px(corners[0]), to_px(corners[1]), to_px(corners[2]), to_px(corners[3])], rot, wedge, swing, eye });
                 }
                 Draw::Arc { rect, color, from, sweep, thickness, dash } => {
                     // uv: the dash mask (offset, dash, period) in radians —
                     // period 0 = solid. One quad per dash/gap pair.
                     let (offset, dash_len, period) = dash;
-                    self.push_quad(current, Quad { rect: px(rect), color: color.to_f32(), border_color: [0.0; 4], params: [thickness * epx, from.to_radians(), KIND_ARC, sweep.to_radians()], uv: [offset.to_radians(), dash_len.to_radians(), period.to_radians(), 0.0], rot, wedge, swing, eye });
+                    self.push_quad(current, Quad { rect: px(rect), color: color.to_f32(), border_color: [0.0; 4], params: [to_px(*thickness), from.to_radians(), KIND_ARC, sweep.to_radians()], uv: [offset.to_radians(), dash_len.to_radians(), period.to_radians(), 0.0], rot, wedge, swing, eye });
                 }
                 Draw::Circle { rect, color, border, border_color } => {
-                    self.push_quad(current, Quad { rect: px(rect), color: color.to_f32(), border_color: border_color.to_f32(), params: [0.0, border * epx, KIND_CIRCLE, 0.0], uv: NO_UV, rot, wedge, swing, eye });
+                    self.push_quad(current, Quad { rect: px(rect), color: color.to_f32(), border_color: border_color.to_f32(), params: [0.0, to_px(*border), KIND_CIRCLE, 0.0], uv: NO_UV, rot, wedge, swing, eye });
                 }
                 Draw::Gradient { rect, kind, angle, corner, period, stops } => {
                     let count: usize = *stops as usize;
@@ -1313,7 +1316,7 @@ impl UiRenderer {
                     }
                     let n_slots: u32 = GradientTable::slots_for(r[2].max(r[3]), *period);
                     let row: u32 = self.gradients.row_for(device, list, n_slots, *kind, *period);
-                    self.push_quad(current, Quad { rect: r, color: [0.0; 4], border_color: [0.0; 4], params: [corner * epx, 0.0, k, (angle - 90.0).to_radians()], uv: [row as f32, n_slots as f32, period.0, period.1], rot, wedge, swing, eye });
+                    self.push_quad(current, Quad { rect: r, color: [0.0; 4], border_color: [0.0; 4], params: [to_px(*corner), 0.0, k, (angle - 90.0).to_radians()], uv: [row as f32, n_slots as f32, period.0, period.1], rot, wedge, swing, eye });
                 }
                 // A stop without its Gradient ahead of it (never emitted
                 // by the draw pass; skipped, not drawn).
@@ -1325,10 +1328,10 @@ impl UiRenderer {
                     let r = px(rect);
                     // The size `gogo_text::EpxMeasure` measured the label
                     // at: both ask `TextPx::from_epx`.
-                    let size: TextPx = TextPx::from_epx(*font_size, epx);
-                    let (max_w, box_w, h) = text_shape_box(r[2], *wrap, *halign);
+                    let size: TextPx = TextPx::from_epx(*font_size, px_per_epx);
+                    let (max_w, box_w, h) = text_shape_box(Px(r[2]), *wrap, *halign);
                     let x: f32 = r[0];
-                    let (_, th) = text.measure(s, size, max_w, font_key);
+                    let th: f32 = text.measure(s, size, max_w, font_key).h.0;
                     let y = match valign {
                         TextAlign::Start => r[1],
                         TextAlign::Center => r[1] + (r[3] - th) / 2.0,
@@ -1341,12 +1344,12 @@ impl UiRenderer {
                     // atlas at the first glyph that shows - text that is all
                     // outside must not split the batch around it.
                     glyphs.clear();
-                    text.shape_into(s, size, max_w, font_key, x, y, box_w, h, &mut glyphs);
+                    text.shape_into(s, size, max_w, font_key, Px(x), Px(y), box_w, h, &mut glyphs);
                     if let Some(start) = text_start {
                         text_secs += start.elapsed().as_secs_f32();
                     }
                     for g in &glyphs {
-                        let glyph_rect: [f32; 4] = [g.x, g.y, g.w, g.h];
+                        let glyph_rect: [f32; 4] = [g.x.0, g.y.0, g.w.0, g.h.0];
                         if self.cull && Self::quad_is_outside(&glyph_rect, &rot, &swing, current, screen) {
                             self.culled += 1;
                             continue;
@@ -1368,7 +1371,7 @@ impl UiRenderer {
                     }
                     let s = gogo_ui::locale::display(page, locale, *text_id, *key);
                     let font_key = if *font == NO_STR { None } else { Some(page.str(*font)) };
-                    let size_px = r[2].max(r[3]).clamp(8.0, STRETCH_RASTER_MAX_PX);
+                    let size_px: Px = Px(r[2].max(r[3])).clamp(Px(8.0), STRETCH_RASTER_MAX_PX);
                     if let Some((g, (tex, kind, tint))) = text.glyph(s, size_px, font_key).and_then(|g| Some((g, self.glyph_source(device, text, &g, color.to_f32())?))) {
                         if current_tex != tex || current_pixel {
                             self.close_batch(&mut batch_first, current, current_tex, current_pixel);
@@ -1387,11 +1390,11 @@ impl UiRenderer {
                     let s = gogo_ui::locale::display(page, locale, *text_id, *key);
                     let font_key = if *font == NO_STR { None } else { Some(page.str(*font)) };
                     let r = px(rect);
-                    let size: TextPx = TextPx::from_epx(*font_size, epx);
+                    let size: TextPx = TextPx::from_epx(*font_size, px_per_epx);
                     let byte = |i: u32| s.char_indices().nth(i as usize).map(|(b, _)| b).unwrap_or(s.len());
-                    let (xlo, _) = text.measure(&s[..byte(*lo)], size, None, font_key);
-                    let (xhi, _) = text.measure(&s[..byte(*hi)], size, None, font_key);
-                    let h = size.font_size * 1.2;
+                    let xlo: f32 = text.measure(&s[..byte(*lo)], size, None, font_key).w.0;
+                    let xhi: f32 = text.measure(&s[..byte(*hi)], size, None, font_key).w.0;
+                    let h: f32 = size.font_size.0 * 1.2;
                     let y = r[1] + (r[3] - h) / 2.0;
                     self.push_quad(current, Quad { rect: [r[0] + xlo, y, (xhi - xlo).max(0.0), h], color: color.to_f32(), border_color: [0.0; 4], params: [0.0, 0.0, KIND_RECT, 0.0], uv: NO_UV, rot, wedge, swing, eye });
                 }
@@ -1403,14 +1406,14 @@ impl UiRenderer {
                     let s = gogo_ui::locale::display(page, locale, *text_id, *key);
                     let font_key = if *font == NO_STR { None } else { Some(page.str(*font)) };
                     let r = px(rect);
-                    let size: TextPx = TextPx::from_epx(*font_size, epx);
+                    let size: TextPx = TextPx::from_epx(*font_size, px_per_epx);
                     let byte = |i: u32| s.char_indices().nth(i as usize).map(|(b, _)| b).unwrap_or(s.len());
-                    let (xlo, _) = text.measure(&s[..byte(*lo)], size, None, font_key);
-                    let (xhi, _) = text.measure(&s[..byte(*hi)], size, None, font_key);
+                    let xlo: f32 = text.measure(&s[..byte(*lo)], size, None, font_key).w.0;
+                    let xhi: f32 = text.measure(&s[..byte(*hi)], size, None, font_key).w.0;
                     let color = color.to_f32();
                     for x in [r[0] + xlo, r[0] + xhi] {
-                        let h = gogo_ui::input::sel_handle_rect(r[1] + r[3], x, gogo_ui::input::SEL_HANDLE_EPX * epx);
-                        self.push_quad(current, Quad { rect: [h.x, h.y, h.w, h.h], color, border_color: [0.0; 4], params: [0.0, 0.0, KIND_CIRCLE, 0.0], uv: NO_UV, rot, wedge, swing, eye });
+                        let handle: RectPx = gogo_ui::input::sel_handle_rect_px(Px(r[1] + r[3]), Px(x), gogo_ui::input::SEL_HANDLE_EPX * px_per_epx);
+                        self.push_quad(current, Quad { rect: [handle.x.0, handle.y.0, handle.w.0, handle.h.0], color, border_color: [0.0; 4], params: [0.0, 0.0, KIND_CIRCLE, 0.0], uv: NO_UV, rot, wedge, swing, eye });
                     }
                 }
                 Draw::Caret { rect, text: text_id, key, font_size, font, index, color } => {
@@ -1419,13 +1422,13 @@ impl UiRenderer {
                     let s = gogo_ui::locale::display(page, locale, *text_id, *key);
                     let font_key = if *font == NO_STR { None } else { Some(page.str(*font)) };
                     let r = px(rect);
-                    let size: TextPx = TextPx::from_epx(*font_size, epx);
+                    let size: TextPx = TextPx::from_epx(*font_size, px_per_epx);
                     let byte = s.char_indices().nth(*index as usize).map(|(b, _)| b).unwrap_or(s.len());
-                    let (pw, _) = text.measure(&s[..byte], size, None, font_key);
-                    let h = size.font_size * 1.2;
+                    let pw: f32 = text.measure(&s[..byte], size, None, font_key).w.0;
+                    let h: f32 = size.font_size.0 * 1.2;
                     let x = r[0] + pw;
                     let y = r[1] + (r[3] - h) / 2.0;
-                    self.push_quad(current, Quad { rect: [x, y, (1.5 * epx).max(1.0), h], color: color.to_f32(), border_color: [0.0; 4], params: [0.0, 0.0, KIND_RECT, 0.0], uv: NO_UV, rot, wedge, swing, eye });
+                    self.push_quad(current, Quad { rect: [x, y, to_px(Epx(1.5)).max(1.0), h], color: color.to_f32(), border_color: [0.0; 4], params: [0.0, 0.0, KIND_RECT, 0.0], uv: NO_UV, rot, wedge, swing, eye });
                 }
                 Draw::GpuSurface { rect, surface, alpha } => {
                     // The file's line alone says `depth=true`, so the
@@ -1452,7 +1455,7 @@ impl UiRenderer {
                     let bottom: f32 = (r[1] + r[3]).min(clip_bottom).min(screen.1 as f32).ceil();
                     let is_viewport_legal: bool = r[2] <= self.max_viewport_px && r[3] <= self.max_viewport_px;
                     if right > left && bottom > top && is_viewport_legal {
-                        self.gpu_places.push(SurfacePlace { page: page as *const Page as usize, surface: *surface, rect_px: r, visible_px: [left as u32, top as u32, (right - left) as u32, (bottom - top) as u32], epx, opacity: *alpha, target_format: self.target_format, depth_format: self.depth_format, has_depth: has_depth && self.depth_format.is_some() });
+                        self.gpu_places.push(SurfacePlace { page: page as *const Page as usize, surface: *surface, rect_px: RectPx::new(r[0], r[1], r[2], r[3]), visible_px: [left as u32, top as u32, (right - left) as u32, (bottom - top) as u32], px_per_epx, opacity: *alpha, target_format: self.target_format, depth_format: self.depth_format, has_depth: has_depth && self.depth_format.is_some() });
                         self.batches.push(Batch { first: batch_first, count: 0, scissor: current, tex: ATLAS, pixel: false, plain: false, gpu_surface: Some((self.gpu_places.len() - 1) as u32) });
                     }
                 }
@@ -1527,14 +1530,14 @@ impl UiRenderer {
                 }
                 Draw::RotatePush { angle, cx, cy } => {
                     let (sin, cos) = angle.to_radians().sin_cos();
-                    rots.push([sin, cos, cx * epx, cy * epx]);
+                    rots.push([sin, cos, to_px(*cx), to_px(*cy)]);
                     rot = *rots.last().unwrap();
                 }
                 Draw::WedgePush { cx, cy, from, span } => {
                     // The mask discards fragments outside the wedge; a
                     // nested wedge keeps only the innermost (the page
                     // never nests them today).
-                    wedges.push([cx * epx, cy * epx, from.to_radians(), span.max(0.0).to_radians()]);
+                    wedges.push([to_px(*cx), to_px(*cy), from.to_radians(), span.max(0.0).to_radians()]);
                     wedge = *wedges.last().unwrap();
                 }
                 Draw::WedgePop => {
@@ -1549,7 +1552,7 @@ impl UiRenderer {
                     // A nested swing keeps only the innermost (the page
                     // never nests them today).
                     let (sin, cos) = angle.to_radians().sin_cos();
-                    swings.push(([sin, cos, pivot_x * epx, focal * epx], [cx * epx, cy * epx, 0.0, 0.0]));
+                    swings.push(([sin, cos, to_px(*pivot_x), to_px(*focal)], [to_px(*cx), to_px(*cy), 0.0, 0.0]));
                     (swing, eye) = *swings.last().unwrap();
                 }
                 Draw::SwingPop => {
@@ -1789,7 +1792,7 @@ impl UiRenderer {
                 if let Some(draw_gpu) = draw_gpu.as_deref_mut() {
                     let place: &SurfacePlace = &self.gpu_places[index as usize];
                     let [x, y, w, h] = place.visible_px;
-                    pass.set_viewport(place.rect_px[0], place.rect_px[1], place.rect_px[2], place.rect_px[3], 0.0, 1.0);
+                    pass.set_viewport(place.rect_px.x.0, place.rect_px.y.0, place.rect_px.w.0, place.rect_px.h.0, 0.0, 1.0);
                     pass.set_scissor_rect(x, y, w, h);
                     // The pass cleared its depth when it started, so the
                     // first code to draw finds it clear. Later code with
@@ -1838,7 +1841,7 @@ impl UiRenderer {
 
     /// Draws `draws` (page epx: one node's list from
     /// `gogo_ui::draw_subtree`) into a NEW texture of `size_px`.
-    /// `origin_epx` lands on the tile's top-left, at `epx` device px per
+    /// `origin_epx` lands on the tile's top-left, at `px_per_epx` device px per
     /// epx.
     ///
     /// Needed so that a host can keep a piece of UI as a picture (a text
@@ -1854,10 +1857,10 @@ impl UiRenderer {
     /// (the frame's own `prepare` rewrites both). `locale`: the table the
     /// page laid out with (`prepare_pages`).
     #[allow(clippy::too_many_arguments)]
-    pub fn render_to_texture(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, draws: &[Draw], page: &Page, text: &mut TextEngine, locale: Option<&Locale>, epx: f32, origin_epx: (f32, f32), size_px: (u32, u32)) -> Tex_Tile_Premul_Srgb_4xU8_RGBA {
-        let shifted: Vec<Draw> = draws.iter().map(|d| d.posed(-origin_epx.0, -origin_epx.1, 1.0)).collect();
+    pub fn render_to_texture(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, draws: &[Draw], page: &Page, text: &mut TextEngine, locale: Option<&Locale>, px_per_epx: PxPerEpx, origin_epx: PointEpx, size_px: (u32, u32)) -> Tex_Tile_Premul_Srgb_4xU8_RGBA {
+        let shifted: Vec<Draw> = draws.iter().map(|d| d.posed(-origin_epx.x, -origin_epx.y, 1.0)).collect();
         let size: (u32, u32) = (size_px.0.max(1), size_px.1.max(1));
-        self.prepare_pages(device, queue, &[(shifted.as_slice(), page)], epx, size, text, locale);
+        self.prepare_pages(device, queue, &[(shifted.as_slice(), page)], px_per_epx, size, text, locale);
         if self.tile_pipelines.is_none() {
             self.tile_pipelines = Some(Self::make_pipelines(device, &self.module, &self.pipeline_layout, Self::TILE_FORMAT, None));
         }

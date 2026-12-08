@@ -21,6 +21,7 @@ use turbodot::gogo::{Phase, Tool};
 use turbodot::hooks::{Cx, GpuStartCx, GpuStartHooks, Hooks};
 use turbodot::start_options::StartOptions;
 use turbodot::{App, AppHost, FileOnlyPage, Loop, NoHooks, Program};
+use gogo_ui::PointPx;
 
 /// The loop's own test page (`tests/loop_page/`), built and checked in.
 #[allow(dead_code, unused_imports, clippy::all)]
@@ -131,7 +132,7 @@ fn a_frame_calls_the_hooks_at_their_moments() {
     let mut app: Loop<(), Recording> = Loop::new(phone.clone(), options, test_program(), Recording(calls.clone()));
     assert_eq!(*calls.lock().unwrap(), ["started"], "made: the program is there, nothing else ran");
 
-    let sample = |phase: Phase, time_secs: f64| PlatformTouch { phase, finger: 0, x_px: 100.0, y_px: 300.0, time_secs, pressure: 0.5, tool: Tool::Finger };
+    let sample = |phase: Phase, time_secs: f64| PlatformTouch { phase, finger: 0, window_px: PointPx::new(100.0, 300.0), time_secs, pressure: 0.5, tool: Tool::Finger };
     *phone.touch_samples.lock().unwrap() = vec![sample(Phase::Down, 9.000), sample(Phase::Up, 9.004)];
     calls.lock().unwrap().clear();
     app.debug_redraw();
@@ -156,7 +157,7 @@ fn the_loop_stays_awake_under_a_finger_and_a_moment_after_its_lift() {
     app.debug_redraw();
     assert!(app.debug_is_waiting(), "nothing moves and nobody touches the screen: the loop waits");
 
-    let sample = |phase: Phase, time_secs: f64| PlatformTouch { phase, finger: 0, x_px: 100.0, y_px: 300.0, time_secs, pressure: 0.5, tool: Tool::Finger };
+    let sample = |phase: Phase, time_secs: f64| PlatformTouch { phase, finger: 0, window_px: PointPx::new(100.0, 300.0), time_secs, pressure: 0.5, tool: Tool::Finger };
     *phone.touch_samples.lock().unwrap() = vec![sample(Phase::Down, 9.000)];
     app.debug_redraw();
     assert!(!app.debug_is_waiting(), "a finger came down");

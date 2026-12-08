@@ -4,7 +4,7 @@
 //! The reader is plain bytes in, samples out, so a test on the PC covers it
 //! without a phone.
 
-use gogo_ui::{Phase, Tool};
+use gogo_ui::{Phase, PointPx, Tool};
 
 /// One touch sample as the platform took it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -13,9 +13,8 @@ pub struct PlatformTouch {
     /// The platform's pointer id: the same from a finger's down to its up.
     /// `gogo_ui::MOUSE_ID` for a desktop's mouse.
     pub finger: u64,
-    /// Place in the window, physical px.
-    pub x_px: f32,
-    pub y_px: f32,
+    /// Place in the window, from its top left corner.
+    pub window_px: PointPx,
     /// When the screen took the sample, seconds on a clock that only runs
     /// forward. Two samples compare; a sample and another clock do not.
     ///
@@ -69,6 +68,6 @@ pub fn read_touch_log(bytes: &[u8], into: &mut Vec<PlatformTouch>) {
             _ => Tool::Finger,
         };
         let time_secs: f64 = time_nanos as f64 / 1e9;
-        into.push(PlatformTouch { phase, finger: pointer_id.max(0) as u64, x_px, y_px, time_secs, pressure, tool });
+        into.push(PlatformTouch { phase, finger: pointer_id.max(0) as u64, window_px: PointPx::new(x_px, y_px), time_secs, pressure, tool });
     }
 }

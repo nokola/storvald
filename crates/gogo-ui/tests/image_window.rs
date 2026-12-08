@@ -7,9 +7,10 @@
 use gogo_ui::anim::Finish;
 use gogo_ui::KeptFrame;
 use gogo_ui::draw::{Draw, Fit, Sampling, draw};
-use gogo_ui::layout::{FixedAdvance, Rect, layout};
+use gogo_ui::layout::{FixedAdvance, RectEpx, layout};
 use gogo_ui::runtime::{Runtime, resolve, resolve_animated};
 use gogo_ui::{Compiled, compile};
+use gogo_ui::{Epx, PointEpx};
 
 fn ok(src: &str) -> Compiled {
     let c = compile(src, &|_| None);
@@ -24,7 +25,7 @@ fn codes(src: &str) -> Vec<String> {
 fn image_draw(src: &str) -> (Option<[f32; 4]>, Sampling, Fit) {
     let c = ok(src);
     let rt = Runtime::new(&c.page);
-    let f = KeptFrame::fresh(&c.page, resolve(&c.page, &rt), Rect::new(0.0, 0.0, 200.0, 200.0), &FixedAdvance);
+    let f = KeptFrame::fresh(&c.page, resolve(&c.page, &rt), RectEpx::new(0.0, 0.0, 200.0, 200.0), &FixedAdvance);
     let draws = draw(&c.page, f.frame());
     draws.iter().find_map(|d| if let Draw::Image { window, sampling, fit, .. } = d { Some((*window, *sampling, *fit)) } else { None }).expect("an Image draw")
 }
@@ -59,24 +60,24 @@ fn a_percent_endpoint_is_a_fraction_of_the_nodes_own_box() {
     let mut page = c.page;
     let sheet = page.find("sheet").unwrap();
     let mut rt = Runtime::new(&page);
-    let f = KeptFrame::fresh(&page, resolve(&page, &rt), Rect::new(0.0, 0.0, 200.0, 400.0), &FixedAdvance);
+    let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 200.0, 400.0), &FixedAdvance);
     let rects = f.rects();
-    assert_eq!(rects[sheet.index()], Rect::new(0.0, 350.0, 200.0, 50.0));
+    assert_eq!(rects[sheet.index()], RectEpx::new(0.0, 350.0, 200.0, 50.0));
     rt.glide(rects.to_vec());
 
     // 100% of the sheet's height: it starts one sheet-height below its seat.
     let id = page.intern_lookup("slideUp");
     rt.play_id(&page, id, Finish::Nothing);
     let r = resolve_animated(&page, &mut rt);
-    assert_eq!(r.motion[sheet.index()].translate, [0.0, 50.0], "{:?}", r.motion[sheet.index()]);
+    assert_eq!(r.motion[sheet.index()].translate, PointEpx::new(0.0, 50.0), "{:?}", r.motion[sheet.index()]);
     rt.tick(&mut page, 0.5);
     let r = resolve_animated(&page, &mut rt);
-    assert!((r.motion[sheet.index()].translate[1] - 25.0).abs() < 0.01, "{:?}", r.motion[sheet.index()]);
+    assert!((r.motion[sheet.index()].translate.y - Epx(25.0)).abs() < Epx(0.01), "{:?}", r.motion[sheet.index()]);
     for _ in 0..8 {
         rt.tick(&mut page, 0.1);
     }
     let r = resolve_animated(&page, &mut rt);
-    assert_eq!(r.motion[sheet.index()].translate, [0.0, 0.0]);
+    assert_eq!(r.motion[sheet.index()].translate, PointEpx::new(0.0, 0.0));
 
     // -100% of its width (fill = the view's 200): the push lands one
     // screen width to the left.
@@ -86,7 +87,7 @@ fn a_percent_endpoint_is_a_fraction_of_the_nodes_own_box() {
         rt.tick(&mut page, 0.1);
     }
     let r = resolve_animated(&page, &mut rt);
-    assert_eq!(r.motion[sheet.index()].translate[0], -200.0, "{:?}", r.motion[sheet.index()]);
+    assert_eq!(r.motion[sheet.index()].translate.x, Epx(-200.0), "{:?}", r.motion[sheet.index()]);
 }
 
 /// A sheet hidden at play has no box: the percent waits for the next
@@ -98,21 +99,21 @@ fn a_percent_on_a_hidden_node_resolves_at_the_next_glide() {
     let sheet = page.find("sheet").unwrap();
     let mut rt = Runtime::new(&page);
     let res = resolve(&page, &rt);
-    rt.glide(layout(&page, &res, Rect::new(0.0, 0.0, 200.0, 400.0), &FixedAdvance));
+    rt.glide(layout(&page, &res, RectEpx::new(0.0, 0.0, 200.0, 400.0), &FixedAdvance));
     rt.set_visible(&mut page, sheet, true);
     let id = page.intern_lookup("slideUp");
     rt.play_id(&page, id, Finish::Nothing);
     // The frame's tick before the layout: nothing to measure yet.
     rt.tick(&mut page, 1.0 / 60.0);
     let r = resolve_animated(&page, &mut rt);
-    rt.glide(layout(&page, &r, Rect::new(0.0, 0.0, 200.0, 400.0), &FixedAdvance));
+    rt.glide(layout(&page, &r, RectEpx::new(0.0, 0.0, 200.0, 400.0), &FixedAdvance));
     let r = resolve_animated(&page, &mut rt);
-    assert!((r.motion[sheet.index()].translate[1] - 50.0).abs() < 1.5, "one sheet-height below at its first laid-out frame: {:?}", r.motion[sheet.index()]);
+    assert!((r.motion[sheet.index()].translate.y - Epx(50.0)).abs() < Epx(1.5), "one sheet-height below at its first laid-out frame: {:?}", r.motion[sheet.index()]);
     for _ in 0..70 {
         rt.tick(&mut page, 1.0 / 60.0);
     }
     let r = resolve_animated(&page, &mut rt);
-    assert_eq!(r.motion[sheet.index()].translate, [0.0, 0.0]);
+    assert_eq!(r.motion[sheet.index()].translate, PointEpx::new(0.0, 0.0));
 }
 
 #[test]

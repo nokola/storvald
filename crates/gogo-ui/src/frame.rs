@@ -14,7 +14,7 @@
 use std::sync::Arc;
 
 use crate::draw::Draw;
-use crate::layout::{Rect, TextMeasure, layout};
+use crate::layout::{RectEpx, TextMeasure, layout};
 use crate::page::{NodeId, Page};
 use crate::runtime::{ResolveChanges, Resolved, Runtime};
 
@@ -24,13 +24,13 @@ use crate::runtime::{ResolveChanges, Resolved, Runtime};
 #[derive(Clone, Copy)]
 pub struct Frame<'a> {
     look: &'a Resolved,
-    rects: &'a [Rect],
+    rects: &'a [RectEpx],
 }
 
 impl<'a> Frame<'a> {
     /// The one door — the runtime's roads and `KeptFrame` use it; a look
     /// and rects sized for different pages are a bug on the road.
-    pub(crate) fn new(look: &'a Resolved, rects: &'a [Rect]) -> Frame<'a> {
+    pub(crate) fn new(look: &'a Resolved, rects: &'a [RectEpx]) -> Frame<'a> {
         debug_assert!(rects.is_empty() || look.motion.is_empty() || rects.len() == look.motion.len(), "a look and rects of different pages: {} nodes vs {} rects", look.motion.len(), rects.len());
         Frame { look, rects }
     }
@@ -41,7 +41,7 @@ impl<'a> Frame<'a> {
     }
 
     /// The rects the look was laid out to, one per node (page epx).
-    pub fn rects(self) -> &'a [Rect] {
+    pub fn rects(self) -> &'a [RectEpx] {
         self.rects
     }
 }
@@ -57,7 +57,7 @@ impl<'a> Frame<'a> {
 #[derive(Default)]
 pub struct KeptFrame {
     look: Resolved,
-    rects: Arc<Vec<Rect>>,
+    rects: Arc<Vec<RectEpx>>,
     /// The resolve `look` was last brought up to (`ResolveChanges::serial`);
     /// 0 = none, a look laid out fresh.
     seen_serial: u64,
@@ -70,7 +70,7 @@ impl KeptFrame {
     /// (`Resolved::follow`) when this frame holds the look of the
     /// resolve before, else copied whole (`clone_from`, buffers reused).
     /// `split`: the `above_children` road, see there.
-    pub fn frame_retained(&mut self, rt: &mut Runtime, page: &Page, viewport: Rect, text: &dyn TextMeasure, draws: &mut Vec<Draw>, split: Option<(NodeId, &mut Vec<Draw>)>) {
+    pub fn frame_retained(&mut self, rt: &mut Runtime, page: &Page, viewport: RectEpx, text: &dyn TextMeasure, draws: &mut Vec<Draw>, split: Option<(NodeId, &mut Vec<Draw>)>) {
         rt.frame_retained(page, viewport, text, Arc::make_mut(&mut self.rects), draws, split);
         let changes: &ResolveChanges = rt.resolve_changes();
         let from: &Resolved = rt.resolved();
@@ -88,8 +88,8 @@ impl KeptFrame {
     /// frame comes from `frame_retained`, with the glide and the anim
     /// motion of the frame; this is the plain look, and the host crates'
     /// lint (`frame_road_lint.rs`) keeps them off it.
-    pub fn fresh(page: &Page, look: Resolved, viewport: Rect, text: &dyn TextMeasure) -> KeptFrame {
-        let mut rects: Vec<Rect> = layout(page, &look, viewport, text);
+    pub fn fresh(page: &Page, look: Resolved, viewport: RectEpx, text: &dyn TextMeasure) -> KeptFrame {
+        let mut rects: Vec<RectEpx> = layout(page, &look, viewport, text);
         crate::popup::seat_popups(page, &look, viewport, &mut rects);
         KeptFrame { look, rects: Arc::new(rects), seen_serial: 0 }
     }
@@ -122,7 +122,7 @@ impl KeptFrame {
         &self.look
     }
 
-    pub fn rects(&self) -> &[Rect] {
+    pub fn rects(&self) -> &[RectEpx] {
         &self.rects
     }
 
@@ -135,7 +135,7 @@ impl KeptFrame {
     /// WARNING: drop it before the next layout. While a caller holds it,
     /// the road writes a copy of the list, and the caller's is of the
     /// layout before.
-    pub fn share_rects(&self) -> Arc<Vec<Rect>> {
+    pub fn share_rects(&self) -> Arc<Vec<RectEpx>> {
         Arc::clone(&self.rects)
     }
 

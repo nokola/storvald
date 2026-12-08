@@ -4,6 +4,7 @@
 
 use turbodot::android::touch_log::{read_touch_log, PlatformTouch, SAMPLE_BYTES};
 use gogo_ui::{Phase, Tool};
+use gogo_ui::PointPx;
 
 const ACTION_DOWN: i32 = 0;
 const ACTION_UP: i32 = 1;
@@ -46,8 +47,8 @@ fn every_sample_comes_out_in_order_with_the_screens_time_its_pressure_and_its_to
     let mut samples: Vec<PlatformTouch> = Vec::new();
     read_touch_log(&log, &mut samples);
 
-    let pen = |phase: Phase, x_px: f32, y_px: f32, time_secs: f64, pressure: f32| PlatformTouch { phase, finger: 0, x_px, y_px, time_secs, pressure, tool: Tool::Pen };
-    let finger = |phase: Phase, x_px: f32, y_px: f32, time_secs: f64| PlatformTouch { phase, finger: 3, x_px, y_px, time_secs, pressure: 1.0, tool: Tool::Finger };
+    let pen = |phase: Phase, x_px: f32, y_px: f32, time_secs: f64, pressure: f32| PlatformTouch { phase, finger: 0, window_px: PointPx::new(x_px, y_px), time_secs, pressure, tool: Tool::Pen };
+    let finger = |phase: Phase, x_px: f32, y_px: f32, time_secs: f64| PlatformTouch { phase, finger: 3, window_px: PointPx::new(x_px, y_px), time_secs, pressure: 1.0, tool: Tool::Finger };
     assert_eq!(
         samples,
         vec![

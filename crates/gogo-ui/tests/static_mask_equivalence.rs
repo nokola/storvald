@@ -26,12 +26,13 @@ use gogo_ui::KeptFrame;
 use gogo_ui::layout::LayoutStats;
 use gogo_ui::page::State;
 use gogo_ui::runtime::{DISABLED, FOCUSED, FOCUS_WITHIN, HELD, HOVERED, Item, ItemValue, Resolved, Runtime, SELECTED, resolve_animated};
-use gogo_ui::{ArrangementId, BASE, CompileOptions, Draw, Finish, FixedAdvance, Kind, NO_NODE, NO_STR, NodeId, Page, PropKey, Rect, Value, compile, compile_file_with, draw, has_errors, layout};
+use gogo_ui::{ArrangementId, BASE, CompileOptions, Draw, Finish, FixedAdvance, Kind, NO_NODE, NO_STR, NodeId, Page, PropKey, RectEpx, Value, compile, compile_file_with, draw, has_errors, layout};
 use std::path::{Path, PathBuf};
+use gogo_ui::PointEpx;
 
 /// The box every fixture lays out in; `WIDER` is the viewport-change step.
-const VIEWPORT: Rect = Rect { x: 0.0, y: 0.0, w: 400.0, h: 800.0 };
-const WIDER: Rect = Rect { x: 0.0, y: 0.0, w: 520.0, h: 900.0 };
+const VIEWPORT: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
+const WIDER: RectEpx = RectEpx::new(0.0, 0.0, 520.0, 900.0);
 
 // ---------------------------------------------------------------- fixtures
 
@@ -251,7 +252,7 @@ struct Roads {
     rt_ret: Runtime,
     steps: usize,
     /// The box the page lays out in this step (`set_viewport`).
-    viewport: Rect,
+    viewport: RectEpx,
     /// The draw lists the two retained-road runtimes hand out and take
     /// back: the retained one's, and the switched-off one's (which must
     /// walk whole every time).
@@ -276,7 +277,7 @@ impl Roads {
         Roads { name: name.to_string(), page_off, rt_off, page_full, rt_full, page_ret, rt_ret, steps: 0, viewport: VIEWPORT, draws_ret: Vec::new(), draws_off: Vec::new() }
     }
 
-    fn set_viewport(&mut self, viewport: Rect) {
+    fn set_viewport(&mut self, viewport: RectEpx) {
         self.viewport = viewport;
     }
 
@@ -311,16 +312,16 @@ impl Roads {
     /// the full road bit for bit, and the switched-off road is checked
     /// to have walked everything.
     fn layout_and_draw(&mut self, what: &str, off: &Resolved, full: &Resolved, ret: &Resolved) {
-        let vp: Rect = self.viewport;
+        let vp: RectEpx = self.viewport;
         // Mask-off road: the plain layout, glided so this runtime stays
         // in step with the other two (its draw list is nobody's reference).
-        let rects_off: Vec<Rect> = layout(&self.page_off, off, vp, &FixedAdvance);
-        let _shown_off: Vec<Rect> = self.rt_off.glide(rects_off);
+        let rects_off: Vec<RectEpx> = layout(&self.page_off, off, vp, &FixedAdvance);
+        let _shown_off: Vec<RectEpx> = self.rt_off.glide(rects_off);
         // Retained-off road: the caches switched off must equal the plain functions.
         // Against `layout`, not the fresh frame's rects: a frame also moves
         // each shown Popup to its place, which no layout does.
         let mut fresh_full: KeptFrame = KeptFrame::fresh(&self.page_full, full.clone(), vp, &FixedAdvance);
-        let rects_full_cache: Vec<Rect> = self.rt_full.layout_retained(&self.page_full, vp, &FixedAdvance).to_vec();
+        let rects_full_cache: Vec<RectEpx> = self.rt_full.layout_retained(&self.page_full, vp, &FixedAdvance).to_vec();
         self.same_rects(what, "the switched-off retained layout", &rects_full_cache, "`layout`", &layout(&self.page_full, full, vp, &FixedAdvance));
         assert!(self.rt_full.debug_layout_stats().full, "{}: after step {} `{what}` the switched-off retained layout did not take the full road", self.name, self.steps);
         fresh_full.glide(&mut self.rt_full);
@@ -332,7 +333,7 @@ impl Roads {
         assert!(self.rt_full.debug_draw_stats().full, "{}: after step {} `{what}` the switched-off retained draw did not walk everything", self.name, self.steps);
         // Retained road: the caches on.
         let mut fresh_ret: KeptFrame = KeptFrame::fresh(&self.page_ret, ret.clone(), vp, &FixedAdvance);
-        let rects_ret: Vec<Rect> = self.rt_ret.layout_retained(&self.page_ret, vp, &FixedAdvance).to_vec();
+        let rects_ret: Vec<RectEpx> = self.rt_ret.layout_retained(&self.page_ret, vp, &FixedAdvance).to_vec();
         self.same_rects(what, "the retained layout", &rects_ret, "`layout`", &layout(&self.page_ret, ret, vp, &FixedAdvance));
         fresh_ret.glide(&mut self.rt_ret);
         let draws_ref: Vec<Draw> = draw(&self.page_ret, fresh_ret.frame());
@@ -342,7 +343,7 @@ impl Roads {
         self.draws_ret = draws_ret;
     }
 
-    fn same_rects(&self, what: &str, a_name: &str, a: &[Rect], b_name: &str, b: &[Rect]) {
+    fn same_rects(&self, what: &str, a_name: &str, a: &[RectEpx], b_name: &str, b: &[RectEpx]) {
         if a.len() != b.len() {
             panic!("{}: after step {} `{what}` {a_name} has {} rects, {b_name} {}", self.name, self.steps, a.len(), b.len());
         }
@@ -654,9 +655,9 @@ fn run_script(name: &str, page: Page) -> (usize, usize) {
     // moved and back.
     let scrolls: Vec<NodeId> = of_kind(roads.page(), &[Kind::Scroll, Kind::List]);
     for s in &scrolls {
-        roads.step("scroll a Scroll", |_, rt| rt.set_scroll(*s, [7.0, 13.0]));
+        roads.step("scroll a Scroll", |_, rt| rt.set_scroll(*s, PointEpx::new(7.0, 13.0)));
         roads.tick("tick after the scroll", 0.05);
-        roads.step("scroll it back", |_, rt| rt.set_scroll(*s, [0.0, 0.0]));
+        roads.step("scroll it back", |_, rt| rt.set_scroll(*s, PointEpx::new(0.0, 0.0)));
     }
     // A label's text from code: the first write interns a slot, the next
     // two rewrite it IN PLACE (the look shows the same string id — only
@@ -895,8 +896,8 @@ fn app_pages_resolve_the_same_with_the_mask_on_and_off() {
 /// what the two retained roads did.
 fn frame(page: &Page, rt: &mut Runtime, draws: &mut Vec<Draw>) -> (u32, LayoutStats, DrawStats) {
     resolve_animated(page, rt);
-    let rects: Vec<Rect> = rt.layout_retained(page, VIEWPORT, &FixedAdvance).to_vec();
-    let shown: Vec<Rect> = rt.glide(rects);
+    let rects: Vec<RectEpx> = rt.layout_retained(page, VIEWPORT, &FixedAdvance).to_vec();
+    let shown: Vec<RectEpx> = rt.glide(rects);
     rt.draw_retained(page, &shown, draws);
     (rt.debug_laddered(), rt.debug_layout_stats(), rt.debug_draw_stats())
 }

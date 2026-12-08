@@ -8,7 +8,8 @@ use storvald::ui::skills_page;
 use storvald::{AppState, WINDOW_SIZE_EPX};
 use turbodot::Program;
 use turbodot::alloc_count::{self, CountingAlloc};
-use turbodot::gogo::Rect;
+use turbodot::gogo::RectEpx;
+use turbodot::gogo::{Epx, PointEpx};
 
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;
@@ -25,7 +26,7 @@ fn allocations_of(work: impl FnOnce()) -> u64 {
 
 /// One frame at size window opens at.
 fn frame(program: &mut Program<AppState>) {
-    program.frame(WINDOW_SIZE_EPX.0, WINDOW_SIZE_EPX.1, FRAME_SECONDS);
+    program.frame(WINDOW_SIZE_EPX, FRAME_SECONDS);
 }
 
 /// Still pages allocate nothing: not a frame, not a mouse move inside one
@@ -42,20 +43,20 @@ fn still_pages_a_mouse_move_and_a_slide_allocate_nothing() {
     }
     assert_eq!(allocations_of(|| frame(&mut program)), 0, "a frame of a still page");
 
-    let list: Rect = program.ui().layout().expect("laid out").rect(skills_page::NAMES.skill_list);
-    program.hover(list.x + 20.0, list.y + 20.0);
+    let list: RectEpx = program.ui().layout().expect("laid out").rect(skills_page::NAMES.skill_list);
+    program.hover(PointEpx { x: list.x + Epx(20.0), y: list.y + Epx(20.0) });
     frame(&mut program);
     assert_eq!(allocations_of(|| {
-        program.hover(list.x + 24.0, list.y + 22.0);
+        program.hover(PointEpx { x: list.x + Epx(24.0), y: list.y + Epx(22.0) });
     }), 0, "a move of the mouse inside one row");
     assert_eq!(allocations_of(|| frame(&mut program)), 0, "a frame after that move");
     // Move onto another row changes which row looks hovered. First such
     // move makes gogo's list of state changes long enough, once.
-    program.hover(list.x + 20.0, list.y + 60.0);
+    program.hover(PointEpx { x: list.x + Epx(20.0), y: list.y + Epx(60.0) });
     frame(&mut program);
     frame(&mut program);
     let onto_another_row: u64 = allocations_of(|| {
-        program.hover(list.x + 20.0, list.y + 100.0);
+        program.hover(PointEpx { x: list.x + Epx(20.0), y: list.y + Epx(100.0) });
     });
     let frame_after: u64 = allocations_of(|| frame(&mut program));
     assert_eq!((onto_another_row, frame_after), (0, 0), "a move of the mouse onto another row, and the frame after it");

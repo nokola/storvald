@@ -16,8 +16,7 @@ const NOTE: &str = concat!("storvald ", env!("CARGO_PKG_VERSION"), ": in develop
 ///
 /// Returns why pages or window could not show.
 fn window() -> Result<(), String> {
-    let (width, height): (f32, f32) = storvald::WINDOW_SIZE_EPX;
-    turbodot::start(StartOptions::window("Storvald", width, height), storvald::program(true)?)
+    turbodot::start(StartOptions::window("Storvald", storvald::WINDOW_SIZE_EPX), storvald::program(true)?)
 }
 
 fn main() -> ExitCode {

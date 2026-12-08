@@ -32,6 +32,7 @@ use crate::script_fonts::ScriptFont;
 use crate::start::Ui;
 use crate::start_options::Shot;
 use crate::Program;
+use gogo_ui::{Dp, Px, PxPerDp, PxPerEpx, SizeEpx};
 
 /// The app's own work beside its program `A`, called by the loop.
 ///
@@ -423,8 +424,8 @@ impl<A: App> Cx<'_, A> {
     }
 
     /// The window's own scale (winit's), or None before the window exists.
-    pub fn window_scale(&self) -> Option<f32> {
-        self.window.map(|w| w.scale_factor() as f32)
+    pub fn window_scale(&self) -> Option<PxPerDp> {
+        self.window.map(|w| PxPerDp(w.scale_factor() as f32))
     }
 
     /// A handle that wakes the loop from any thread, or None when the loop
@@ -460,9 +461,10 @@ impl<A: App> Cx<'_, A> {
     }
 
     /// A pretend notch over the screen (a PC; dev): `device` a phone's
-    /// cutout, `edges` four insets, None for none. Every page lays out
+    /// cutout as (top, bottom) in density units, `edges` four insets in
+    /// view epx, None for none. Every page lays out
     /// again when that changes the safe area.
-    pub fn simulate_notch(&mut self, device: Option<(f32, f32)>, edges: Option<EdgesEpx>) {
+    pub fn simulate_notch(&mut self, device: Option<(Dp, Dp)>, edges: Option<EdgesEpx>) {
         let Some(readings) = self.readings else { return };
         if self.screen.set_notch_simulation(device, edges, readings) {
             for (_, p) in self.own_pages.iter_mut() {
@@ -471,7 +473,7 @@ impl<A: App> Cx<'_, A> {
         }
     }
 
-    /// Sizes the window to `size_epx` (a PC; dev: a phone's screen),
+    /// Sizes the window to `size` (a PC; dev: a phone's screen),
     /// centered on its monitor.
     ///
     /// A maximized window ignores size writes, and the OS refuses a window
@@ -484,18 +486,20 @@ impl<A: App> Cx<'_, A> {
     ///
     /// Returns the window's new size in device pixels and its px per epx,
     /// or None with no window.
-    pub fn set_window_size_epx(&mut self, size_epx: (i32, i32)) -> Option<((u32, u32), f32)> {
+    pub fn set_window_size_epx(&mut self, size: SizeEpx) -> Option<((u32, u32), PxPerEpx)> {
         let window: &Arc<Window> = self.window?;
         window.set_maximized(false);
         let monitor: (u32, u32) = window.current_monitor().map(|m| (m.size().width, m.size().height)).unwrap_or((1920, 1080));
         let usable: (f32, f32) = (monitor.0.saturating_sub(24) as f32, monitor.1.saturating_sub(80) as f32);
         let os_scale: f32 = window.scale_factor() as f32;
-        let scale: f32 = os_scale.min((usable.0 / size_epx.0 as f32).min(usable.1 / size_epx.1 as f32));
-        self.screen.set_desktop_density_override(Some(scale));
-        let size_px: (u32, u32) = ((size_epx.0 as f32 * scale).round() as u32, (size_epx.1 as f32 * scale).round() as u32);
+        // A PC window's density unit is its epx: one number is both
+        // scales.
+        let scale: f32 = os_scale.min((Px(usable.0) / size.w).0.min((Px(usable.1) / size.h).0));
+        self.screen.set_desktop_density_override(Some(PxPerDp(scale)));
+        let size_px: (u32, u32) = ((size.w * PxPerEpx(scale)).round().0 as u32, (size.h * PxPerEpx(scale)).round().0 as u32);
         let _ = window.request_inner_size(PhysicalSize::new(size_px.0, size_px.1));
         window.set_outer_position(PhysicalPosition::new(monitor.0.saturating_sub(size_px.0) as i32 / 2, monitor.1.saturating_sub(size_px.1) as i32 / 2));
-        Some((size_px, scale))
+        Some((size_px, PxPerEpx(scale)))
     }
 
     /// Back to the OS's own px per epx after `set_window_size_epx`.

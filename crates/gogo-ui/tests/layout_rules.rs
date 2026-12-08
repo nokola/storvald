@@ -4,11 +4,12 @@
 //! and caps beside a size, a capped label, a Scroll that cannot pan, cell
 //! words in a style, and a Button's padding.
 
-use gogo_ui::layout::{FixedAdvance, Rect, layout};
+use gogo_ui::layout::{FixedAdvance, RectEpx, layout};
 use gogo_ui::runtime::{Resolved, Runtime, resolve_animated};
 use gogo_ui::{ArrangementId, Draw, KeptFrame, NodeId, Orientation, Page, ScreenClass, Severity, compile, draw, hit};
+use gogo_ui::{EdgesEpx, Epx, PointEpx};
 
-const VIEW: Rect = Rect { x: 0.0, y: 0.0, w: 400.0, h: 800.0 };
+const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
 /// What `FixedAdvance` answers at the default font size (15): the width
 /// of one letter and the height of one line.
 const LETTER: f32 = 8.25;
@@ -60,7 +61,7 @@ impl Fx {
         KeptFrame::fresh(&self.page, look, VIEW, &FixedAdvance)
     }
 
-    fn rect(&mut self, name: &str) -> Rect {
+    fn rect(&mut self, name: &str) -> RectEpx {
         let id = self.id(name);
         self.kept().rects()[id.index()]
     }
@@ -73,11 +74,11 @@ impl Fx {
     /// The node under a point, counting only what takes input.
     fn under(&mut self, x: f32, y: f32) -> Option<NodeId> {
         let kept = self.kept();
-        hit(&self.page, kept.frame(), x, y, false)
+        hit(&self.page, kept.frame(), PointEpx::new(x, y), false)
     }
 }
 
-fn rect(src: &str, name: &str) -> Rect {
+fn rect(src: &str, name: &str) -> RectEpx {
     Fx::new(src).rect(name)
 }
 
@@ -90,13 +91,13 @@ fn cells_written_in_a_when_packs_the_tiles_again() {
     let mut fx = Fx::new("arrangement loose\nwhen loose { t.cells = natural }\nView v {\n Tiles t cols=2, width=200, halign=left, valign=top {\n Label a text=\"ab\"\n Label b text=\"cd\"\n }\n}");
     let b = fx.id("b");
     let _ = resolve_animated(&fx.page, &mut fx.rt);
-    let before: Vec<Rect> = fx.rt.layout_retained(&fx.page, VIEW, &FixedAdvance).to_vec();
-    assert_eq!(before[b.index()].x, 100.0, "two columns of 100");
+    let before: Vec<RectEpx> = fx.rt.layout_retained(&fx.page, VIEW, &FixedAdvance).to_vec();
+    assert_eq!(before[b.index()].x, Epx(100.0), "two columns of 100");
     fx.go("loose");
     let look: Resolved = resolve_animated(&fx.page, &mut fx.rt);
-    let kept: Vec<Rect> = fx.rt.layout_retained(&fx.page, VIEW, &FixedAdvance).to_vec();
-    let fresh: Vec<Rect> = layout(&fx.page, &look, VIEW, &FixedAdvance);
-    assert_eq!(fresh[b.index()].x, 2.0 * LETTER, "from scratch: `cd` starts where `ab` ends");
+    let kept: Vec<RectEpx> = fx.rt.layout_retained(&fx.page, VIEW, &FixedAdvance).to_vec();
+    let fresh: Vec<RectEpx> = layout(&fx.page, &look, VIEW, &FixedAdvance);
+    assert_eq!(fresh[b.index()].x, Epx(2.0 * LETTER), "from scratch: `cd` starts where `ab` ends");
     assert_eq!(kept[b.index()], fresh[b.index()], "the kept layout agrees");
 }
 
@@ -104,11 +105,11 @@ fn cells_written_in_a_when_packs_the_tiles_again() {
 #[test]
 fn spacing_on_tiles_puts_gutters_between_cells() {
     let mut fx = Fx::new("View v {\n Tiles t cols=2, spacing=8, width=208, halign=left, valign=top {\n Rectangle a height=10\n Rectangle b height=10\n Rectangle c height=10\n Rectangle d height=10, span=2\n }\n}");
-    assert_eq!(fx.rect("a"), Rect::new(0.0, 0.0, 100.0, 10.0));
-    assert_eq!(fx.rect("b"), Rect::new(108.0, 0.0, 100.0, 10.0));
-    assert_eq!(fx.rect("c"), Rect::new(0.0, 18.0, 100.0, 10.0));
-    assert_eq!(fx.rect("d"), Rect::new(0.0, 36.0, 208.0, 10.0), "a cell of two columns covers the gutter between them");
-    assert_eq!(fx.rect("t").h, 46.0, "three rows and two gutters");
+    assert_eq!(fx.rect("a"), RectEpx::new(0.0, 0.0, 100.0, 10.0));
+    assert_eq!(fx.rect("b"), RectEpx::new(108.0, 0.0, 100.0, 10.0));
+    assert_eq!(fx.rect("c"), RectEpx::new(0.0, 18.0, 100.0, 10.0));
+    assert_eq!(fx.rect("d"), RectEpx::new(0.0, 36.0, 208.0, 10.0), "a cell of two columns covers the gutter between them");
+    assert_eq!(fx.rect("t").h, Epx(46.0), "three rows and two gutters");
 }
 
 // ----- a wrapping label's smallest width ------------------------------------
@@ -118,8 +119,8 @@ fn spacing_on_tiles_puts_gutters_between_cells() {
 #[test]
 fn a_wrapping_fill_label_keeps_room_for_its_longest_word() {
     let r = rect("View v {\n Row r width=60, halign=left, valign=top {\n Rectangle k width=50, height=10\n Label t text=\"hello wonderful world\", wrap=true, width=fill\n }\n}", "t");
-    assert_eq!(r.w, 9.0 * LETTER, "`wonderful` is 9 letters");
-    assert_eq!(r.h, 3.0 * LINE, "one word per line at that width");
+    assert_eq!(r.w, Epx(9.0 * LETTER), "`wonderful` is 9 letters");
+    assert_eq!(r.h, Epx(3.0 * LINE), "one word per line at that width");
 }
 
 /// In a box with a written width the same label takes that width, as any
@@ -128,10 +129,10 @@ fn a_wrapping_fill_label_keeps_room_for_its_longest_word() {
 #[test]
 fn a_wrapping_fill_label_takes_a_written_width_narrower_than_a_word() {
     let mut fx = Fx::new("View v {\n Layers box width=20, height=100, halign=left, valign=top {\n Label t text=\"wide\", wrap=true, width=fill, height=hug, valign=center\n }\n}");
-    assert_eq!(fx.rect("t").w, 20.0);
+    assert_eq!(fx.rect("t").w, Epx(20.0));
     // With no written width above it the label keeps its word.
     let mut fx = Fx::new("View v {\n Layers box halign=left, valign=top {\n Rectangle k width=20, height=10\n Label t text=\"wide\", wrap=true, width=fill\n }\n}");
-    assert_eq!(fx.rect("t").w, 4.0 * LETTER);
+    assert_eq!(fx.rect("t").w, Epx(4.0 * LETTER));
 }
 
 // ----- a revealed box -------------------------------------------------------
@@ -143,10 +144,10 @@ fn a_box_revealed_to_nothing_shows_and_takes_nothing() {
     let mut fx = Fx::new("View v {\n Panel p halign=left, valign=top, reveal_y=0 {\n Button b text=\"Go\", width=100, height=40\n }\n}");
     let (p, b) = (fx.id("p"), fx.id("b"));
     let kept = fx.kept();
-    let shown: Rect = kept.rects()[p.index()];
-    assert_eq!(shown.h, 0.0);
+    let shown: RectEpx = kept.rects()[p.index()];
+    assert_eq!(shown.h, Epx(0.0));
     let draws: Vec<Draw> = draw(&fx.page, kept.frame());
-    let cut: Option<Rect> = draws.iter().find_map(|d| if let Draw::ClipPush(r) = d { Some(*r) } else { None });
+    let cut: Option<RectEpx> = draws.iter().find_map(|d| if let Draw::ClipPush(r) = d { Some(*r) } else { None });
     assert_eq!(cut, Some(shown), "the Button is drawn inside a cut of no height");
     assert_ne!(fx.under(50.0, 20.0), Some(b), "and a tap where it would be does not reach it");
 }
@@ -157,12 +158,12 @@ fn a_box_revealed_to_nothing_shows_and_takes_nothing() {
 fn a_half_revealed_box_cuts_its_content_at_the_part_it_shows() {
     let mut fx = Fx::new("View v {\n Panel p halign=left, valign=top, reveal_y=0.5 {\n Button b text=\"Go\", width=100, height=90\n }\n}");
     let b = fx.id("b");
-    assert_eq!(fx.rect("p"), Rect::new(0.0, 0.0, 100.0, 45.0));
+    assert_eq!(fx.rect("p"), RectEpx::new(0.0, 0.0, 100.0, 45.0));
     assert_eq!(fx.under(50.0, 25.0), Some(b), "inside the shown half");
     assert_ne!(fx.under(50.0, 70.0), Some(b), "below it");
     let kept = fx.kept();
-    let cut: Option<Rect> = draw(&fx.page, kept.frame()).iter().find_map(|d| if let Draw::ClipPush(r) = d { Some(*r) } else { None });
-    assert_eq!(cut, Some(Rect::new(0.0, 0.0, 100.0, 45.0)), "the Button is drawn inside the shown half");
+    let cut: Option<RectEpx> = draw(&fx.page, kept.frame()).iter().find_map(|d| if let Draw::ClipPush(r) = d { Some(*r) } else { None });
+    assert_eq!(cut, Some(RectEpx::new(0.0, 0.0, 100.0, 45.0)), "the Button is drawn inside the shown half");
 }
 
 /// A box at rest (no reveal, or a fraction of 1) and a bare bar cut
@@ -184,12 +185,12 @@ fn a_box_at_rest_and_a_bare_bar_cut_nothing() {
 #[test]
 fn a_box_shows_its_fraction_from_the_edge_its_alignment_names() {
     let at = |words: &str| rect(&format!("View v {{\n Rectangle r {words}\n}}"), "r");
-    assert_eq!(at("width=100, height=40, valign=top, halign=left, reveal_x=0.5"), Rect::new(0.0, 0.0, 50.0, 40.0));
-    assert_eq!(at("width=100, height=40, valign=top, halign=right, reveal_x=0.5"), Rect::new(350.0, 0.0, 50.0, 40.0));
-    assert_eq!(at("width=100, height=40, valign=top, halign=center, reveal_x=0.5"), Rect::new(175.0, 0.0, 50.0, 40.0));
-    assert_eq!(at("width=100, height=40, halign=left, valign=bottom, reveal_y=0.25"), Rect::new(0.0, 790.0, 100.0, 10.0));
-    assert_eq!(at("width=fill, height=40, valign=top, halign=right, reveal_x=0.25"), Rect::new(300.0, 0.0, 100.0, 40.0));
-    assert_eq!(at("width=fill, height=40, valign=top, reveal_x=0.25"), Rect::new(0.0, 0.0, 100.0, 40.0), "the slider's fill bar");
+    assert_eq!(at("width=100, height=40, valign=top, halign=left, reveal_x=0.5"), RectEpx::new(0.0, 0.0, 50.0, 40.0));
+    assert_eq!(at("width=100, height=40, valign=top, halign=right, reveal_x=0.5"), RectEpx::new(350.0, 0.0, 50.0, 40.0));
+    assert_eq!(at("width=100, height=40, valign=top, halign=center, reveal_x=0.5"), RectEpx::new(175.0, 0.0, 50.0, 40.0));
+    assert_eq!(at("width=100, height=40, halign=left, valign=bottom, reveal_y=0.25"), RectEpx::new(0.0, 790.0, 100.0, 10.0));
+    assert_eq!(at("width=fill, height=40, valign=top, halign=right, reveal_x=0.25"), RectEpx::new(300.0, 0.0, 100.0, 40.0));
+    assert_eq!(at("width=fill, height=40, valign=top, reveal_x=0.25"), RectEpx::new(0.0, 0.0, 100.0, 40.0), "the slider's fill bar");
 }
 
 /// What a revealed box holds keeps its size and travels with the box: it
@@ -200,19 +201,19 @@ fn a_box_shows_its_fraction_from_the_edge_its_alignment_names() {
 fn the_content_of_a_revealed_box_travels_with_it() {
     for sheet_words in ["valign=bottom, halign=left", "width=100, height=200, valign=bottom, halign=left"] {
         let mut fx = Fx::new(&format!("View v {{\n Panel sheet {sheet_words}, reveal_y=0.5 {{\n Rectangle top width=100, height=200, valign=top\n }}\n}}"));
-        assert_eq!(fx.rect("sheet"), Rect::new(0.0, 700.0, 100.0, 100.0), "`{sheet_words}`: the lower half of the sheet's place");
-        assert_eq!(fx.rect("top"), Rect::new(0.0, 700.0, 100.0, 200.0), "`{sheet_words}`: the content starts where the shown part starts");
+        assert_eq!(fx.rect("sheet"), RectEpx::new(0.0, 700.0, 100.0, 100.0), "`{sheet_words}`: the lower half of the sheet's place");
+        assert_eq!(fx.rect("top"), RectEpx::new(0.0, 700.0, 100.0, 200.0), "`{sheet_words}`: the content starts where the shown part starts");
     }
     // Aligned to the right: the content starts at the shown part's left.
     let mut fx = Fx::new("View v {\n Panel p width=200, height=40, halign=right, valign=top, reveal_x=0.25 {\n Rectangle k width=200, height=40, halign=left, valign=top\n }\n}");
-    assert_eq!(fx.rect("p"), Rect::new(350.0, 0.0, 50.0, 40.0));
-    assert_eq!(fx.rect("k"), Rect::new(350.0, 0.0, 200.0, 40.0));
+    assert_eq!(fx.rect("p"), RectEpx::new(350.0, 0.0, 50.0, 40.0));
+    assert_eq!(fx.rect("k"), RectEpx::new(350.0, 0.0, 200.0, 40.0));
     // In a Column the box gets a slot of its shown height; what fills the
     // box keeps the box's full height.
     let mut fx = Fx::new("View v {\n Column c halign=left, valign=top {\n Panel p width=100, height=200, reveal_y=0.5 {\n Rectangle body width=fill, height=fill\n }\n Rectangle next width=100, height=10\n }\n}");
-    assert_eq!(fx.rect("p"), Rect::new(0.0, 0.0, 100.0, 100.0));
-    assert_eq!(fx.rect("body"), Rect::new(0.0, 0.0, 100.0, 200.0));
-    assert_eq!(fx.rect("next").y, 100.0, "the sibling closes up under the shown part");
+    assert_eq!(fx.rect("p"), RectEpx::new(0.0, 0.0, 100.0, 100.0));
+    assert_eq!(fx.rect("body"), RectEpx::new(0.0, 0.0, 100.0, 200.0));
+    assert_eq!(fx.rect("next").y, Epx(100.0), "the sibling closes up under the shown part");
 }
 
 /// The layout kept between frames moves the content with a box whose
@@ -222,13 +223,13 @@ fn the_kept_layout_moves_the_content_of_a_box_as_it_is_revealed() {
     let mut fx = Fx::new("arrangement open\nwhen open { sheet.reveal_y = 1 }\nView v {\n Panel sheet width=100, height=200, valign=bottom, halign=left, reveal_y=0.5 {\n Rectangle top width=100, height=50, valign=top\n }\n Rectangle other width=10, height=10, halign=right, valign=top\n}");
     let top = fx.id("top");
     let _ = resolve_animated(&fx.page, &mut fx.rt);
-    let before: Vec<Rect> = fx.rt.layout_retained(&fx.page, VIEW, &FixedAdvance).to_vec();
-    assert_eq!(before[top.index()].y, 700.0);
+    let before: Vec<RectEpx> = fx.rt.layout_retained(&fx.page, VIEW, &FixedAdvance).to_vec();
+    assert_eq!(before[top.index()].y, Epx(700.0));
     fx.go("open");
     let look: Resolved = resolve_animated(&fx.page, &mut fx.rt);
-    let kept: Vec<Rect> = fx.rt.layout_retained(&fx.page, VIEW, &FixedAdvance).to_vec();
-    let fresh: Vec<Rect> = layout(&fx.page, &look, VIEW, &FixedAdvance);
-    assert_eq!(fresh[top.index()].y, 600.0, "fully shown: the content is at the top of the sheet's place");
+    let kept: Vec<RectEpx> = fx.rt.layout_retained(&fx.page, VIEW, &FixedAdvance).to_vec();
+    let fresh: Vec<RectEpx> = layout(&fx.page, &look, VIEW, &FixedAdvance);
+    assert_eq!(fresh[top.index()].y, Epx(600.0), "fully shown: the content is at the top of the sheet's place");
     assert_eq!(kept, fresh, "the kept layout agrees, node for node");
 }
 
@@ -272,7 +273,7 @@ fn a_margin_on_a_scrolls_child_insets_it() {
     let src = "View v {\n Scroll s width=200, height=300, halign=left, valign=top {\n Column c margin_left=8, margin_top=5 {\n Label a text=\"x\"\n }\n }\n}";
     assert_eq!(codes(src), Vec::<String>::new(), "{}", messages(src));
     let c = rect(src, "c");
-    assert_eq!((c.x, c.y), (8.0, 5.0));
+    assert_eq!((c.x, c.y), (Epx(8.0), Epx(5.0)));
 }
 
 /// A margin on a child of a box that deals its children their places is
@@ -294,9 +295,9 @@ fn a_margin_under_a_box_that_places_its_children_is_one_error() {
 #[test]
 fn a_lone_margin_on_a_centered_capped_fill_is_where_the_box_starts() {
     let r = rect("View v {\n Rectangle r width=fill, max_width=380, halign=center, margin_left=100, height=10, valign=top\n}", "r");
-    assert_eq!((r.x, r.w), (100.0, 300.0));
+    assert_eq!((r.x, r.w), (Epx(100.0), Epx(300.0)));
     let both = rect("View v {\n Rectangle r width=fill, max_width=380, halign=center, margin_left=100, margin_right=0, height=10, valign=top\n}", "r");
-    assert_eq!((both.x, both.w), (100.0, 300.0), "as with the other margin written 0");
+    assert_eq!((both.x, both.w), (Epx(100.0), Epx(300.0)), "as with the other margin written 0");
 }
 
 /// One margin beside `halign=center` or `valign=center`: the box is
@@ -304,11 +305,11 @@ fn a_lone_margin_on_a_centered_capped_fill_is_where_the_box_starts() {
 #[test]
 fn one_margin_beside_a_centered_box_counts() {
     let at = |words: &str| rect(&format!("View v {{\n Panel p width=360, height=200, halign=left, valign=top {{\n Rectangle r width=100, height=10, {words}\n }}\n}}"), "r");
-    assert_eq!(at("halign=center, valign=top").x, 130.0);
-    assert_eq!(at("halign=center, valign=top, margin_left=20").x, 140.0);
-    assert_eq!(at("halign=center, valign=top, margin_right=20").x, 120.0);
-    assert_eq!(at("valign=center, halign=left, margin_top=20").y, 105.0);
-    assert_eq!(at("valign=center, halign=left, margin_bottom=20").y, 85.0);
+    assert_eq!(at("halign=center, valign=top").x, Epx(130.0));
+    assert_eq!(at("halign=center, valign=top, margin_left=20").x, Epx(140.0));
+    assert_eq!(at("halign=center, valign=top, margin_right=20").x, Epx(120.0));
+    assert_eq!(at("valign=center, halign=left, margin_top=20").y, Epx(105.0));
+    assert_eq!(at("valign=center, halign=left, margin_bottom=20").y, Epx(85.0));
 }
 
 /// An Image with both sizes written is centered in a Panel with no
@@ -317,9 +318,9 @@ fn one_margin_beside_a_centered_box_counts() {
 #[test]
 fn a_margin_shifts_an_image_centered_by_default() {
     let at = |words: &str| rect(&format!("View v {{\n Panel p width=360, height=200, halign=left, valign=top {{\n Image i width=100, height=80{words}\n }}\n}}"), "i");
-    assert_eq!(at(""), Rect::new(130.0, 60.0, 100.0, 80.0));
-    assert_eq!(at(", margin_left=20"), Rect::new(140.0, 60.0, 100.0, 80.0));
-    assert_eq!(at(", halign=left, margin_left=20"), Rect::new(20.0, 60.0, 100.0, 80.0), "the picture 20 from the left");
+    assert_eq!(at(""), RectEpx::new(130.0, 60.0, 100.0, 80.0));
+    assert_eq!(at(", margin_left=20"), RectEpx::new(140.0, 60.0, 100.0, 80.0));
+    assert_eq!(at(", halign=left, margin_left=20"), RectEpx::new(20.0, 60.0, 100.0, 80.0), "the picture 20 from the left");
 }
 
 // ----- floors and caps beside a size ----------------------------------------
@@ -352,19 +353,19 @@ fn a_floor_from_another_line_or_under_a_posed_size_builds_and_holds() {
         let src = format!("{knob}View v {{\n {parent} {{\n Knob k {at}\n }}\n}}");
         assert_eq!(codes(&src), Vec::<String>::new(), "{parent}: {}", messages(&src));
         let k = rect(&src, "k");
-        assert_eq!((k.w, k.h), (48.0, 48.0), "{parent}: the template's floor holds under the instance's 20x20");
+        assert_eq!((k.w, k.h), (Epx(48.0), Epx(48.0)), "{parent}: the template's floor holds under the instance's 20x20");
     }
     let posed = "arrangement thin\nwhen thin { p.width = 10 }\nView v {\n Row r halign=left, valign=top {\n Rectangle p width=50, min_width=30, height=20\n }\n}";
     assert_eq!(codes(posed), Vec::<String>::new(), "{}", messages(posed));
     let mut fx = Fx::new(posed);
-    assert_eq!(fx.rect("p").w, 50.0);
+    assert_eq!(fx.rect("p").w, Epx(50.0));
     fx.go("thin");
-    assert_eq!(fx.rect("p").w, 30.0, "the floor bounds the posed width in a Row too");
+    assert_eq!(fx.rect("p").w, Epx(30.0), "the floor bounds the posed width in a Row too");
     let capped = "arrangement wide\nwhen wide { p.width = fill }\nView v {\n Rectangle p width=50, max_width=300, height=20, halign=left, valign=top\n}";
     assert_eq!(codes(capped), Vec::<String>::new(), "{}", messages(capped));
     let mut fx = Fx::new(capped);
     fx.go("wide");
-    assert_eq!(fx.rect("p").w, 300.0, "the cap bounds the posed `fill`");
+    assert_eq!(fx.rect("p").w, Epx(300.0), "the cap bounds the posed `fill`");
     // A style is one line too.
     let style = "style Wide width=100, min_width=50\nView v { Rectangle r .Wide }";
     assert_eq!(codes(style), ["G1019"], "{}", messages(style));
@@ -375,11 +376,11 @@ fn a_floor_from_another_line_or_under_a_posed_size_builds_and_holds() {
 #[test]
 fn min_size_writes_the_sides_it_names() {
     let r = rect("View v { Rectangle r min_width=50, min_size=x36, halign=left, valign=top }", "r");
-    assert_eq!((r.w, r.h), (50.0, 36.0));
+    assert_eq!((r.w, r.h), (Epx(50.0), Epx(36.0)));
     let r = rect("View v { Rectangle r min_size=44, halign=left, valign=top }", "r");
-    assert_eq!((r.w, r.h), (44.0, 44.0));
+    assert_eq!((r.w, r.h), (Epx(44.0), Epx(44.0)));
     let r = rect("View v { Rectangle r min_size=30x20, halign=left, valign=top }", "r");
-    assert_eq!((r.w, r.h), (30.0, 20.0));
+    assert_eq!((r.w, r.h), (Epx(30.0), Epx(20.0)));
 }
 
 /// The checks of one side exist for the other: a floor above its cap,
@@ -411,7 +412,7 @@ fn size_contradictions_are_refused_on_both_sides() {
 fn a_row_is_as_tall_as_the_capped_label_it_hugs() {
     let mut fx = Fx::new(&format!("View v {{\n Row r halign=left, valign=top {{\n Label t text=\"{LONG}\", wrap=true, max_width=100\n }}\n}}"));
     let (r, t) = (fx.rect("r"), fx.rect("t"));
-    assert_eq!(t.h, 4.0 * LINE, "two words to a line");
+    assert_eq!(t.h, Epx(4.0 * LINE), "two words to a line");
     assert_eq!(r.h, t.h);
 }
 
@@ -420,7 +421,7 @@ fn a_row_is_as_tall_as_the_capped_label_it_hugs() {
 fn a_panel_is_as_tall_as_the_capped_label_it_hugs() {
     let mut fx = Fx::new(&format!("View v {{\n Panel p halign=left, valign=top {{\n Label t text=\"{LONG}\", wrap=true, max_width=100\n }}\n}}"));
     let (p, t) = (fx.rect("p"), fx.rect("t"));
-    assert_eq!(t.h, 4.0 * LINE);
+    assert_eq!(t.h, Epx(4.0 * LINE));
     assert_eq!(p.h, t.h);
 }
 
@@ -430,14 +431,14 @@ fn a_panel_is_as_tall_as_the_capped_label_it_hugs() {
 #[test]
 fn a_cap_binds_a_hugging_label_the_same_however_it_is_written() {
     let number = rect(&format!("View v {{\n Label t text=\"{LONG}\", wrap=true, width=hug, max_width=100, halign=left, valign=top\n}}"), "t");
-    assert_eq!((number.w, number.h), (100.0, 4.0 * LINE));
+    assert_eq!((number.w, number.h), (Epx(100.0), Epx(4.0 * LINE)));
     let fill = rect(&format!("View v {{\n Panel p width=100, halign=left, valign=top {{\n Label t text=\"{LONG}\", wrap=true, width=hug, max_width=fill, halign=left, valign=top\n }}\n}}"), "t");
-    assert_eq!((fill.w, fill.h), (100.0, 4.0 * LINE));
+    assert_eq!((fill.w, fill.h), (Epx(100.0), Epx(4.0 * LINE)));
     let in_row = |words: &str| rect(&format!("View v {{\n Row r halign=left, valign=top {{\n Label t text=\"{LONG}\", wrap=true, max_width=100{words}\n }}\n}}"), "t");
     assert_eq!(in_row(""), in_row(", width=hug"));
     // A text shorter than the cap stays as wide as its line.
     let short = rect("View v {\n Label t text=\"aaaa\", wrap=true, width=hug, max_width=100, halign=left, valign=top\n}", "t");
-    assert_eq!((short.w, short.h), (4.0 * LETTER, LINE));
+    assert_eq!((short.w, short.h), (Epx(4.0 * LETTER), Epx(LINE)));
 }
 
 // ----- a Scroll that cannot pan ---------------------------------------------
@@ -519,8 +520,8 @@ fn a_grids_row_height_takes_fill() {
     let src = "View v {\n Grid g cols=[fill], row_height=fill, width=50, height=100, halign=left, valign=top {\n row { Rectangle a }\n row { Rectangle b }\n }\n}";
     assert_eq!(codes(src), Vec::<String>::new(), "{}", messages(src));
     let mut fx = Fx::new(src);
-    assert_eq!(fx.rect("a"), Rect::new(0.0, 0.0, 50.0, 50.0));
-    assert_eq!(fx.rect("b"), Rect::new(0.0, 50.0, 50.0, 50.0));
+    assert_eq!(fx.rect("a"), RectEpx::new(0.0, 0.0, 50.0, 50.0));
+    assert_eq!(fx.rect("b"), RectEpx::new(0.0, 50.0, 50.0, 50.0));
     let weighted = "View v {\n Grid g cols=[fill], row_height=fill(2), width=50, height=100 {\n row { Rectangle a }\n }\n}";
     assert_eq!(codes(weighted), Vec::<String>::new(), "{}", messages(weighted));
 }
@@ -531,16 +532,16 @@ fn a_grids_row_height_takes_fill() {
 /// the other three, as the same side written from code does.
 #[test]
 fn one_written_padding_side_keeps_the_buttons_air_on_the_others() {
-    let padding = |words: &str| -> [f32; 4] {
+    let padding = |words: &str| -> EdgesEpx {
         let p = page(&format!("View v {{ Button b text=\"Go\", width=120, height=60{words} }}"));
-        p.nodes[p.find("b").unwrap()].placement.padding
+        EdgesEpx::from_array(p.nodes[p.find("b").unwrap()].placement.padding)
     };
-    assert_eq!(padding(""), [12.0, 6.0, 12.0, 6.0]);
-    assert_eq!(padding(", padding_left=9"), [9.0, 6.0, 12.0, 6.0]);
-    assert_eq!(padding(", padding_top=0, padding_right=20"), [12.0, 0.0, 20.0, 6.0]);
-    assert_eq!(padding(", padding=0"), [0.0; 4], "all four written");
-    assert_eq!(padding(", padding=3, padding_left=9"), [9.0, 3.0, 3.0, 3.0]);
+    assert_eq!(padding(""), EdgesEpx::new(12.0, 6.0, 12.0, 6.0));
+    assert_eq!(padding(", padding_left=9"), EdgesEpx::new(9.0, 6.0, 12.0, 6.0));
+    assert_eq!(padding(", padding_top=0, padding_right=20"), EdgesEpx::new(12.0, 0.0, 20.0, 6.0));
+    assert_eq!(padding(", padding=0"), EdgesEpx::all(Epx(0.0)), "all four written");
+    assert_eq!(padding(", padding=3, padding_left=9"), EdgesEpx::new(9.0, 3.0, 3.0, 3.0));
     // A Button that holds content spells its own padding.
     let p = page("View v { Button b padding_left=9 { Label t text=\"Go\" } }");
-    assert_eq!(p.nodes[p.find("b").unwrap()].placement.padding, [9.0, 0.0, 0.0, 0.0]);
+    assert_eq!(p.nodes[p.find("b").unwrap()].placement.padding, [Epx(9.0), Epx(0.0), Epx(0.0), Epx(0.0)]);
 }

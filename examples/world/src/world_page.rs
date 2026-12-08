@@ -26,6 +26,8 @@ pub const CAMERA_STEP_PER_NOTCH: f32 = 0.5;
 /// How far the cube turns for a move of 1: one epx of a drag, or one
 /// count of a captured mouse.
 pub const TURN_RAD_PER_MOVE: f32 = 0.005;
+/// A free drag of this many epx turns as one count of a captured mouse.
+const DRAG_EPX_PER_COUNT: Epx = Epx(1.0);
 /// Nearest and farthest distance from the camera that is drawn.
 const NEAR: f32 = 0.5;
 const FAR: f32 = 20.0;
@@ -155,13 +157,13 @@ impl Page<AppState> for WorldPage {
                 EventKind::Pointer(phase, sample) => {
                     host.app.is_mouse_down = matches!(phase, Phase::Down | Phase::Move);
                     if phase == Phase::Move {
-                        turn(host.app, sample.dx, sample.dy);
+                        turn(host.app, &sample);
                     }
                 }
                 // No button is down. A free mouse only passes over the
                 // world; a captured one turns the cube with every move,
                 // and its move is in the mouse's own counts.
-                EventKind::Hover(HoverPhase::Over, sample) if host.app.is_looking => turn(host.app, sample.dx, sample.dy),
+                EventKind::Hover(HoverPhase::Over, sample) if host.app.is_looking => turn(host.app, &sample),
                 _ => {}
             },
             // The world's `on:wheel=`: away from the user moves the
@@ -210,7 +212,7 @@ impl Page<AppState> for WorldPage {
         let Some(world) = &self.gpu else { return };
         let Some(layout) = host.ui.layout() else { return };
         let rect = layout.rect(NAMES.world);
-        if rect.h <= 0.0 {
+        if rect.h <= Epx(0.0) {
             return;
         }
         // The engine puts the viewport on the Surface, so the picture's
@@ -251,9 +253,13 @@ impl WorldPage {
     }
 }
 
-/// Turns the cube by a move of (`dx`, `dy`): sideways about its upright
+/// Turns the cube by the move of `sample`: sideways about its upright
 /// axis, up and down toward the camera and away, never past flat.
-fn turn(app: &mut AppState, dx: f32, dy: f32) {
+///
+/// A captured mouse moves in its own counts (`mouse_counts`), a free
+/// pointer in epx (`step`): the other of the two is zero.
+fn turn(app: &mut AppState, sample: &PointerSample) {
+    let (dx, dy): (f32, f32) = (sample.mouse_counts.0 + sample.step.x / DRAG_EPX_PER_COUNT, sample.mouse_counts.1 + sample.step.y / DRAG_EPX_PER_COUNT);
     app.spin_rad = (app.spin_rad + dx * TURN_RAD_PER_MOVE) % std::f32::consts::TAU;
     app.tilt_rad = (app.tilt_rad + dy * TURN_RAD_PER_MOVE).clamp(-std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_2);
 }

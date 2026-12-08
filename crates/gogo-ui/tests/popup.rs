@@ -6,10 +6,11 @@
 //! `visibility=`, and a back request hides the topmost one.
 use gogo_ui::draw::Draw;
 use gogo_ui::input::{EventKind, EventList, Input, Phase, Touch};
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{NodeId, PropKey, Value};
 use gogo_ui::runtime::{Runtime, SELECTED};
 use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, KeptFrame, Page, compile, hit};
+use gogo_ui::{EdgesEpx, Epx, PointEpx, SizeEpx};
 
 const W: f32 = 320.0;
 const H: f32 = 680.0;
@@ -65,14 +66,14 @@ impl Fx {
     /// One frame of the 320 x 680 window.
     fn frame(&mut self) {
         self.rt.tick(&mut self.page, 0.0);
-        self.kept.frame_retained(&mut self.rt, &self.page, Rect::new(0.0, 0.0, W, H), &FixedAdvance, &mut self.draws, None);
+        self.kept.frame_retained(&mut self.rt, &self.page, RectEpx { x: Epx(0.0), y: Epx(0.0), w: Epx(W), h: Epx(H) }, &FixedAdvance, &mut self.draws, None);
     }
 
     fn id(&self, name: &str) -> NodeId {
         self.page.find(name).unwrap_or_else(|| panic!("no node `{name}`"))
     }
 
-    fn rect(&self, name: &str) -> Rect {
+    fn rect(&self, name: &str) -> RectEpx {
         self.kept.rects()[self.id(name).index()]
     }
 
@@ -89,9 +90,9 @@ impl Fx {
 
     /// A finger down and up at one place, a frame after each.
     fn tap(&mut self, x: f32, y: f32) -> EventList {
-        let mut events: EventList = self.input.touch(&self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, Touch { phase: Phase::Down, x, y, t: 0.0, id: 1, ..Touch::PLAIN });
+        let mut events: EventList = self.input.touch(&self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, Touch { phase: Phase::Down, at: PointEpx::new(x, y), t: 0.0, id: 1, ..Touch::PLAIN });
         self.frame();
-        events.extend(self.input.touch(&self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, Touch { phase: Phase::Up, x, y, t: 0.05, id: 1, ..Touch::PLAIN }));
+        events.extend(self.input.touch(&self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, Touch { phase: Phase::Up, at: PointEpx::new(x, y), t: 0.05, id: 1, ..Touch::PLAIN }));
         self.frame();
         events
     }
@@ -143,11 +144,11 @@ fn a_popup_is_written_inside_the_node_it_opens_beside() {
 /// look: a Check with nothing else in it keeps its native box and text.
 #[test]
 fn a_check_with_only_a_popup_in_it_keeps_its_own_look() {
-    let plain: Rect = Fx::new("View v { Check c halign=left, valign=top, text=\"More\" }").rect("c");
-    let with_popup: Rect = Fx::new("View v { Check c halign=left, valign=top, text=\"More\" { Popup p side=top, visibility=gone { Label text=\"x\" } } }").rect("c");
-    assert!(plain.w > 0.0 && plain.h > 0.0, "{plain:?}");
+    let plain: RectEpx = Fx::new("View v { Check c halign=left, valign=top, text=\"More\" }").rect("c");
+    let with_popup: RectEpx = Fx::new("View v { Check c halign=left, valign=top, text=\"More\" { Popup p side=top, visibility=gone { Label text=\"x\" } } }").rect("c");
+    assert!(plain.w > Epx(0.0) && plain.h > Epx(0.0), "{plain:?}");
     assert_eq!(with_popup, plain, "as big as the Check with no Popup: its box and its text");
-    let with_body: Rect = Fx::new("View v { Check c halign=left, valign=top { Rectangle 5x5 } }").rect("c");
+    let with_body: RectEpx = Fx::new("View v { Check c halign=left, valign=top { Rectangle 5x5 } }").rect("c");
     assert_ne!(with_body, plain, "a body of its own replaces that look");
 }
 
@@ -160,7 +161,7 @@ fn a_check_with_only_a_popup_in_it_keeps_its_own_look() {
 fn a_popup_shows_while_its_check_is_selected() {
     let mut fx = Fx::new(MENU_PAGE);
     assert!(!fx.shows("menu"), "the file says `visibility=gone`");
-    assert_eq!(fx.rect("plate"), Rect::new(0.0, 0.0, 0.0, 0.0), "what a hidden Popup holds has no place");
+    assert_eq!(fx.rect("plate"), RectEpx::new(0.0, 0.0, 0.0, 0.0), "what a hidden Popup holds has no place");
     assert_eq!(fx.drawn_at(WHITE), None, "and is not drawn");
     fx.select("more", true);
     assert!(fx.shows("menu"));
@@ -176,36 +177,36 @@ fn a_popup_shows_while_its_check_is_selected() {
 #[test]
 fn a_popup_sits_against_its_parent_and_is_as_big_as_what_it_holds() {
     let mut fx = Fx::new(MENU_PAGE);
-    let closed: Rect = fx.rect("more");
-    assert_eq!(closed, Rect::new(200.0, 600.0, 60.0, 50.0));
+    let closed: RectEpx = fx.rect("more");
+    assert_eq!(closed, RectEpx::new(200.0, 600.0, 60.0, 50.0));
     fx.select("more", true);
     assert_eq!(fx.rect("more"), closed, "the Check is no bigger for the Popup in it");
-    assert_eq!(fx.rect("plate"), Rect::new(195.0, 300.0, 70.0, 300.0), "70 wide over a 60 wide Check: 5 past each side; 300 tall, ending where the Check starts");
+    assert_eq!(fx.rect("plate"), RectEpx::new(195.0, 300.0, 70.0, 300.0), "70 wide over a 60 wide Check: 5 past each side; 300 tall, ending where the Check starts");
     assert_eq!(fx.rect("menu"), fx.rect("plate"), "the Popup hugs what it holds");
-    assert_eq!(fx.rect("pick"), Rect::new(195.0, 300.0, 70.0, 40.0), "what it holds moved with it");
+    assert_eq!(fx.rect("pick"), RectEpx::new(195.0, 300.0, 70.0, 40.0), "what it holds moved with it");
 }
 
 /// The words `side=` and `align=` place it; a `when` may write them.
 #[test]
 fn side_and_align_place_a_popup() {
     let page = |words: &str| MENU_PAGE.replace("side=top, visibility=gone", &format!("{words}, visibility=gone"));
-    let plate_of = |words: &str| -> Rect {
+    let plate_of = |words: &str| -> RectEpx {
         let mut fx = Fx::new(&page(words));
         fx.select("more", true);
         fx.rect("plate")
     };
-    assert_eq!(plate_of("side=top, align=start"), Rect::new(200.0, 300.0, 70.0, 300.0), "left edges in line");
-    assert_eq!(plate_of("side=top, align=end"), Rect::new(190.0, 300.0, 70.0, 300.0), "right edges in line");
-    assert_eq!(plate_of("side=left"), Rect::new(130.0, 380.0, 70.0, 300.0), "left of the Check; centered it would end under the page, so it ends on the page's bottom edge");
-    assert_eq!(plate_of("side=left, align=end"), Rect::new(130.0, 350.0, 70.0, 300.0), "bottom edges in line");
+    assert_eq!(plate_of("side=top, align=start"), RectEpx::new(200.0, 300.0, 70.0, 300.0), "left edges in line");
+    assert_eq!(plate_of("side=top, align=end"), RectEpx::new(190.0, 300.0, 70.0, 300.0), "right edges in line");
+    assert_eq!(plate_of("side=left"), RectEpx::new(130.0, 380.0, 70.0, 300.0), "left of the Check; centered it would end under the page, so it ends on the page's bottom edge");
+    assert_eq!(plate_of("side=left, align=end"), RectEpx::new(130.0, 350.0, 70.0, 300.0), "bottom edges in line");
 
     // A wide screen opens it to the left.
     let mut fx = Fx::new(&MENU_PAGE.replace("when selected menu.visibility = visible", "when selected menu.visibility = visible\n            when screen.landscape menu.side = left"));
     fx.select("more", true);
-    assert_eq!(fx.rect("plate").x, 195.0, "an upright screen: above");
-    fx.rt.set_screen(&fx.page, gogo_ui::Orientation::from_view(800.0, 400.0), gogo_ui::ScreenClass::from_view(800.0, 400.0));
+    assert_eq!(fx.rect("plate").x, Epx(195.0), "an upright screen: above");
+    fx.rt.set_screen(&fx.page, gogo_ui::Orientation::from_view(SizeEpx::new(800.0, 400.0)), gogo_ui::ScreenClass::from_view(SizeEpx::new(800.0, 400.0)));
     fx.frame();
-    assert_eq!(fx.rect("plate").x, 130.0, "a wide screen: to the left");
+    assert_eq!(fx.rect("plate").x, Epx(130.0), "a wide screen: to the left");
 }
 
 /// A Popup that would reach past the page is moved back inside it by the
@@ -214,14 +215,14 @@ fn side_and_align_place_a_popup() {
 fn a_popup_stays_inside_the_page() {
     let mut fx = Fx::new(&MENU_PAGE.replace("margin_left=200", "margin_left=258").replace("width=70, height=300, background", "width=200, height=300, background"));
     fx.select("more", true);
-    assert_eq!(fx.rect("more").x, 258.0);
-    assert_eq!(fx.rect("plate"), Rect::new(120.0, 300.0, 200.0, 300.0), "200 wide, centered on a Check at the page's right edge: its right edge on the page's");
+    assert_eq!(fx.rect("more").x, Epx(258.0));
+    assert_eq!(fx.rect("plate"), RectEpx::new(120.0, 300.0, 200.0, 300.0), "200 wide, centered on a Check at the page's right edge: its right edge on the page's");
 
     // The safe area is the room: a notch at the top pushes it down.
     let mut fx = Fx::new(&MENU_PAGE.replace("height=300, background", "height=590, background"));
-    fx.rt.safe = [0.0, 40.0, 0.0, 0.0];
+    fx.rt.safe = EdgesEpx::new(0.0, 40.0, 0.0, 0.0);
     fx.select("more", true);
-    assert_eq!(fx.rect("plate").y, 40.0, "590 tall above a Check at 600 would start at 10: it starts under the notch");
+    assert_eq!(fx.rect("plate").y, Epx(40.0), "590 tall above a Check at 600 would start at 10: it starts under the notch");
 }
 
 // ---------------------------------------------------------------- above the page
@@ -242,12 +243,12 @@ fn a_popup_draws_above_the_whole_page() {
 #[test]
 fn a_popup_takes_the_fingers_on_it() {
     let mut fx = Fx::new(MENU_PAGE);
-    assert_eq!(hit(&fx.page, fx.kept.frame(), 230.0, 320.0, false), None, "closed: nothing takes a finger there");
+    assert_eq!(hit(&fx.page, fx.kept.frame(), PointEpx::new(230.0, 320.0), false), None, "closed: nothing takes a finger there");
     fx.select("more", true);
-    assert_eq!(hit(&fx.page, fx.kept.frame(), 230.0, 320.0, false), Some(fx.id("pick")), "the Popup's button, 280 above its Check");
-    assert_eq!(hit(&fx.page, fx.kept.frame(), 230.0, 500.0, false), Some(fx.id("plate")), "the Popup's plate");
-    assert_eq!(hit(&fx.page, fx.kept.frame(), 100.0, 320.0, false), None, "beside the Popup: the page, as before");
-    assert_eq!(hit(&fx.page, fx.kept.frame(), 230.0, 620.0, false), Some(fx.id("more")), "the Check is not covered: the Popup ends where it starts");
+    assert_eq!(hit(&fx.page, fx.kept.frame(), PointEpx::new(230.0, 320.0), false), Some(fx.id("pick")), "the Popup's button, 280 above its Check");
+    assert_eq!(hit(&fx.page, fx.kept.frame(), PointEpx::new(230.0, 500.0), false), Some(fx.id("plate")), "the Popup's plate");
+    assert_eq!(hit(&fx.page, fx.kept.frame(), PointEpx::new(100.0, 320.0), false), None, "beside the Popup: the page, as before");
+    assert_eq!(hit(&fx.page, fx.kept.frame(), PointEpx::new(230.0, 620.0), false), Some(fx.id("more")), "the Check is not covered: the Popup ends where it starts");
 
     let events: EventList = fx.tap(230.0, 320.0);
     assert!(events.iter().any(|event| event.node == fx.id("pick") && event.kind == EventKind::Press), "a tap on the Popup's button presses it: {events:?}");
@@ -286,13 +287,13 @@ fn a_popup_follows_its_parent() {
 }";
     let mut fx = Fx::new(src);
     fx.select("more", true);
-    assert_eq!(fx.rect("more"), Rect::new(0.0, 300.0, 60.0, 50.0));
-    assert_eq!(fx.rect("plate"), Rect::new(60.0, 300.0, 70.0, 50.0), "right of the Check");
+    assert_eq!(fx.rect("more"), RectEpx::new(0.0, 300.0, 60.0, 50.0));
+    assert_eq!(fx.rect("plate"), RectEpx::new(60.0, 300.0, 70.0, 50.0), "right of the Check");
     let list: NodeId = fx.id("list");
-    fx.rt.set_scroll(list, [0.0, 120.0]);
+    fx.rt.set_scroll(list, PointEpx::new(0.0, 120.0));
     fx.frame();
-    assert_eq!(fx.rect("more").y, 180.0, "the Scroll moved the Check up by 120");
-    assert_eq!(fx.rect("plate"), Rect::new(60.0, 180.0, 70.0, 50.0), "and the Popup with it");
+    assert_eq!(fx.rect("more").y, Epx(180.0), "the Scroll moved the Check up by 120");
+    assert_eq!(fx.rect("plate"), RectEpx::new(60.0, 180.0, 70.0, 50.0), "and the Popup with it");
     assert!(fx.drawn_at(WHITE).is_some(), "drawn past the Scroll's cut: a Popup is cut by no node above it");
 }
 
@@ -326,7 +327,7 @@ fn back_hides_a_popup_code_showed_and_leaves_one_the_file_shows() {
     fx.rt.set_visible(&mut fx.page, menu, true);
     fx.frame();
     assert!(fx.shows("menu"));
-    assert_eq!(fx.rect("plate"), Rect::new(195.0, 300.0, 70.0, 300.0));
+    assert_eq!(fx.rect("plate"), RectEpx::new(195.0, 300.0, 70.0, 300.0));
     assert_eq!(fx.input.hide_top_popup(&fx.page, &mut fx.rt), Some(EventList::new()), "hidden, and no control has an event to raise");
     fx.frame();
     assert!(!fx.shows("menu"));
@@ -346,7 +347,7 @@ fn back_hides_a_popup_code_showed_and_leaves_one_the_file_shows() {
 fn back_leaves_a_popup_that_a_screen_class_shows() {
     let mut fx = Fx::new(&MENU_PAGE.replace("when selected menu.visibility = visible", "when screen.landscape menu.visibility = visible"));
     assert!(!fx.shows("menu"));
-    fx.rt.set_screen(&fx.page, gogo_ui::Orientation::from_view(800.0, 400.0), gogo_ui::ScreenClass::from_view(800.0, 400.0));
+    fx.rt.set_screen(&fx.page, gogo_ui::Orientation::from_view(SizeEpx::new(800.0, 400.0)), gogo_ui::ScreenClass::from_view(SizeEpx::new(800.0, 400.0)));
     fx.frame();
     assert!(fx.shows("menu"), "a wide screen shows it");
     assert_eq!(fx.input.hide_top_popup(&fx.page, &mut fx.rt), None, "the back request is the page's");
@@ -368,10 +369,10 @@ fn a_popup_sizes_nothing() {
     }
 }";
     let mut fx = Fx::new(src);
-    assert_eq!(fx.rect("v"), Rect::new(0.0, 0.0, 60.0, 50.0), "as big as its Check");
+    assert_eq!(fx.rect("v"), RectEpx::new(0.0, 0.0, 60.0, 50.0), "as big as its Check");
     fx.select("more", true);
-    assert_eq!(fx.rect("v"), Rect::new(0.0, 0.0, 60.0, 50.0), "and no bigger for the Popup");
-    assert_eq!(fx.rect("plate"), Rect::new(0.0, 50.0, 200.0, 300.0), "which shows under the Check, past the page's own box");
+    assert_eq!(fx.rect("v"), RectEpx::new(0.0, 0.0, 60.0, 50.0), "and no bigger for the Popup");
+    assert_eq!(fx.rect("plate"), RectEpx::new(0.0, 50.0, 200.0, 300.0), "which shows under the Check, past the page's own box");
 }
 
 /// Of two Popups that show, the one later in the file is on top, and a
@@ -395,9 +396,9 @@ fn the_later_popup_is_on_top_and_back_hides_it_first() {
     let mut fx = Fx::new(src);
     fx.select("first", true);
     fx.select("second", true);
-    assert_eq!((fx.rect("firstPlate").x, fx.rect("secondPlate").x), (60.0, 120.0), "they overlap from 160 to 260");
+    assert_eq!((fx.rect("firstPlate").x, fx.rect("secondPlate").x), (Epx(60.0), Epx(120.0)), "they overlap from 160 to 260");
     assert!(fx.drawn_at(RED) > fx.drawn_at(WHITE), "the second is drawn after the first");
-    assert_eq!(hit(&fx.page, fx.kept.frame(), 200.0, 320.0, false), Some(fx.id("secondPlate")), "and takes the finger where both lie");
+    assert_eq!(hit(&fx.page, fx.kept.frame(), PointEpx::new(200.0, 320.0), false), Some(fx.id("secondPlate")), "and takes the finger where both lie");
     fx.input.hide_top_popup(&fx.page, &mut fx.rt).expect("one hidden");
     fx.frame();
     assert!(fx.shows("firstMenu") && !fx.shows("secondMenu"), "the one on top goes first");
@@ -430,9 +431,9 @@ fn a_popup_inside_a_popup_opens_beside_its_own_parent() {
     let mut fx = Fx::new(src);
     fx.select("more", true);
     fx.select("deeper", true);
-    assert_eq!(fx.rect("plate"), Rect::new(60.0, 300.0, 100.0, 50.0), "right of the first Check");
-    assert_eq!(fx.rect("deeper"), Rect::new(130.0, 300.0, 30.0, 50.0), "at the right end of the first Popup's plate");
-    assert_eq!(fx.rect("subplate"), Rect::new(130.0, 350.0, 80.0, 40.0), "under the second Check, left edges in line");
+    assert_eq!(fx.rect("plate"), RectEpx::new(60.0, 300.0, 100.0, 50.0), "right of the first Check");
+    assert_eq!(fx.rect("deeper"), RectEpx::new(130.0, 300.0, 30.0, 50.0), "at the right end of the first Popup's plate");
+    assert_eq!(fx.rect("subplate"), RectEpx::new(130.0, 350.0, 80.0, 40.0), "under the second Check, left edges in line");
     assert!(fx.drawn_at(RED) > fx.drawn_at(WHITE), "the inner one is drawn over the outer one");
     fx.input.hide_top_popup(&fx.page, &mut fx.rt).expect("one hidden");
     fx.frame();
@@ -471,9 +472,9 @@ fn each_row_of_a_repeat_has_its_own_popup() {
     let shown: Vec<NodeId> = fx.page.popups.iter().copied().filter(|popup| !fx.kept.look().gone(&fx.page, *popup)).collect();
     assert_eq!(shown.len(), 1, "the second row's alone: {shown:?}");
     assert!(fx.page.is_under(shown[0], second), "written in the second row");
-    let (row, menu): (Rect, Rect) = (fx.kept.rects()[second.index()], fx.kept.rects()[shown[0].index()]);
-    assert_eq!((row.x, row.y, row.w), (0.0, 40.0, 60.0), "the second row: {row:?}");
-    assert_eq!(menu, Rect::new(60.0, 40.0, 50.0, 40.0), "right of the second row's Check");
+    let (row, menu): (RectEpx, RectEpx) = (fx.kept.rects()[second.index()], fx.kept.rects()[shown[0].index()]);
+    assert_eq!((row.x, row.y, row.w), (Epx(0.0), Epx(40.0), Epx(60.0)), "the second row: {row:?}");
+    assert_eq!(menu, RectEpx::new(60.0, 40.0, 50.0, 40.0), "right of the second row's Check");
 }
 
 /// No node between a Popup and the page's root fades or cuts it: a
@@ -484,7 +485,7 @@ fn a_popup_is_not_faded_or_cut_by_the_nodes_above_it() {
     let mut fx = Fx::new(&MENU_PAGE.replace("Layers bar halign=left, valign=top, width=320, height=60, margin_top=600 {", "Layers bar halign=left, valign=top, width=320, height=60, margin_top=600, opacity=0.5, clip_contents=true {"));
     fx.select("more", true);
     let plate: &Draw = &fx.draws[fx.drawn_at(WHITE).expect("the plate is drawn with its own color, not faded")];
-    assert!(matches!(plate, Draw::Quad { rect, .. } if *rect == Rect::new(195.0, 300.0, 70.0, 300.0)), "whole, 300 above the bar that would cut it: {plate:?}");
+    assert!(matches!(plate, Draw::Quad { rect, .. } if *rect == RectEpx::new(195.0, 300.0, 70.0, 300.0)), "whole, 300 above the bar that would cut it: {plate:?}");
     let (first_cut, plate_at): (Option<usize>, usize) = (fx.draws.iter().position(|draw| matches!(draw, Draw::ClipPush { .. })), fx.drawn_at(WHITE).unwrap());
     let last_uncut: Option<usize> = fx.draws.iter().rposition(|draw| matches!(draw, Draw::ClipPop));
     assert!(first_cut.is_some() && last_uncut.is_some_and(|at| at < plate_at), "the bar's cut ends before the plate is drawn: cut from {first_cut:?} to {last_uncut:?}, plate at {plate_at}");
@@ -498,7 +499,7 @@ fn what_a_popup_holds_reads_the_page_and_not_the_popups_parent() {
     let fx = Fx::new("View v { Button more font_color=#FF0000FF, font_size=30 { Label inside text=\"a\"
  Popup p side=top { Label inPopup text=\"b\" } } }");
     let look = fx.kept.look();
-    assert_eq!(look.font_size(&fx.page, fx.id("inside")), Some(30.0), "the Button's own Label reads the Button");
+    assert_eq!(look.font_size(&fx.page, fx.id("inside")), Some(Epx(30.0)), "the Button's own Label reads the Button");
     assert_eq!((look.font_size(&fx.page, fx.id("inPopup")), look.font_color(&fx.page, fx.id("inPopup"))), (None, None), "the Popup's Label does not");
 }
 
@@ -511,8 +512,8 @@ fn a_frame_made_fresh_seats_a_popup() {
     let c = compile(MENU_PAGE, &|_| None);
     let mut rt = Runtime::new(&c.page);
     rt.set_state(c.page.find("more").unwrap(), SELECTED, true);
-    let kept: KeptFrame = KeptFrame::fresh(&c.page, gogo_ui::resolve(&c.page, &rt), Rect::new(0.0, 0.0, W, H), &FixedAdvance);
-    assert_eq!(kept.rects()[c.page.find("plate").unwrap().index()], Rect::new(195.0, 300.0, 70.0, 300.0));
+    let kept: KeptFrame = KeptFrame::fresh(&c.page, gogo_ui::resolve(&c.page, &rt), RectEpx { x: Epx(0.0), y: Epx(0.0), w: Epx(W), h: Epx(H) }, &FixedAdvance);
+    assert_eq!(kept.rects()[c.page.find("plate").unwrap().index()], RectEpx::new(195.0, 300.0, 70.0, 300.0));
 }
 
 /// A page tells the Popups of its file apart from its other nodes, and a

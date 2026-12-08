@@ -9,10 +9,11 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
 use gogo_ui::input::{Input, Phase, Touch};
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{PropKey, Value};
 use gogo_ui::runtime::{HELD, Runtime, resolve};
 use gogo_ui::{KeptFrame, compile, has_errors};
+use gogo_ui::PointEpx;
 
 thread_local! {
     /// Allocations of this thread since a count was started; `None`
@@ -73,9 +74,9 @@ fn a_finger_s_moves_on_a_button_in_a_moved_turned_box_allocate_nothing() {
     rt.set_prop(p, PropKey::TranslateX, Value::VNum(200.0));
     rt.set_prop(p, PropKey::TranslateY, Value::VNum(300.0));
     rt.set_prop(p, PropKey::Rotate, Value::VNum(30.0));
-    let f = KeptFrame::fresh(&page, resolve(&page, &rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+    let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
     let mut input = Input::new();
-    let touch = |phase: Phase, x: f32, y: f32, t: f64| Touch { phase, x, y, t, id: 1, ..Touch::PLAIN };
+    let touch = |phase: Phase, x: f32, y: f32, t: f64| Touch { phase, at: PointEpx::new(x, y), t, id: 1, ..Touch::PLAIN };
     // The drawn middle of the button: the box's middle, moved.
     let (x, y) = (250.0, 325.0);
     input.touch(&page, &mut rt, f.frame(), &FixedAdvance, touch(Phase::Down, x, y, 0.0));

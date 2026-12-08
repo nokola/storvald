@@ -47,10 +47,11 @@
 use gogo_ui::compile::CompileOptions;
 use gogo_ui::KeptFrame;
 use gogo_ui::draw::{Draw, draw};
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{Align, Kind, PropKey, Color_Straight_Srgb_4xU8_RGBA, Value};
 use gogo_ui::runtime::{Runtime, resolve};
 use gogo_ui::{Compiled, NodeId, Page, compile, compile_with};
+use gogo_ui::Epx;
 
 fn ok(src: &str) -> Compiled {
     let c = compile(src, &|_| None);
@@ -63,10 +64,10 @@ fn codes(src: &str) -> Vec<String> {
 }
 
 fn lay(page: &Page, rt: &Runtime, w: f32, h: f32) -> KeptFrame {
-    KeptFrame::fresh(page, resolve(page, rt), Rect::new(0.0, 0.0, w, h), &FixedAdvance)
+    KeptFrame::fresh(page, resolve(page, rt), RectEpx::new(0.0, 0.0, w, h), &FixedAdvance)
 }
 
-fn rect(page: &Page, rects: &[Rect], name: &str) -> Rect {
+fn rect(page: &Page, rects: &[RectEpx], name: &str) -> RectEpx {
     rects[(page.find(name).unwrap_or_else(|| panic!("no node {name}"))).index()]
 }
 
@@ -108,7 +109,7 @@ fn view_fixture_builds_with_its_include_and_a_broken_file_does_not() {
     assert!(res.gone(&page, gogo_ui::NodeId::new(0)), "the root's `visibility=gone` holds");
     let root = res.placement[0];
     assert_eq!(root.valign, Align::End, "{root:?}");
-    assert_eq!(root.margin[3], Some(72.0), "{root:?}");
+    assert_eq!(root.margin[3], Some(Epx(72.0)), "{root:?}");
     let bad = compile(BROKEN, &loader);
     assert!(gogo_ui::has_errors(&bad.diags), "an unterminated string must not build: {:#?}", bad.diags);
 }
@@ -126,8 +127,8 @@ fn panel_root_component_is_the_styled_box() {
     let f = lay(&page, &rt, 400.0, 300.0);
     let (res, rects) = (f.look(), f.rects());
     assert_eq!(res.color(&page, gogo_ui::NodeId::new(0), PropKey::Background), Some(Color_Straight_Srgb_4xU8_RGBA([0x11, 0x22, 0x33, 0xFF])));
-    assert_eq!(res.placement[0].padding, [8.0, 8.0, 8.0, 8.0], "{:?}", res.placement[0]);
-    assert_eq!((rects[0].w, rects[0].h), (120.0, 40.0), "{rects:?}");
+    assert_eq!(res.placement[0].padding, [Epx(8.0), Epx(8.0), Epx(8.0), Epx(8.0)], "{:?}", res.placement[0]);
+    assert_eq!((rects[0].w, rects[0].h), (Epx(120.0), Epx(40.0)), "{rects:?}");
 }
 
 /// `_view_and_reload_tests` 10140-10146 + 10165 (view.panel-root-bare-
@@ -182,22 +183,22 @@ fn hug_box_grows_and_shrinks_back_with_its_text() {
     let mut rt = Runtime::new(&page);
     let words = id(&page, "words");
     let base = lay(&page, &rt, 400.0, 300.0).rects()[0];
-    assert!(base.w > 5.0 && base.w < 200.0, "{base:?}");
+    assert!(base.w > Epx(5.0) && base.w < Epx(200.0), "{base:?}");
     rt.set_text(&mut page, words, "a considerably longer line of words than before");
     let grown = lay(&page, &rt, 400.0, 300.0).rects()[0];
-    assert!(grown.w > base.w + 20.0, "{base:?} -> {grown:?}");
+    assert!(grown.w > base.w + Epx(20.0), "{base:?} -> {grown:?}");
     rt.set_text(&mut page, words, "short");
     let back = lay(&page, &rt, 400.0, 300.0).rects()[0];
-    assert!((back.w - base.w).abs() < 0.5, "{back:?} vs {base:?}");
+    assert!((back.w - base.w).abs() < Epx(0.5), "{back:?} vs {base:?}");
     // Written while gone, measured on show.
     rt.set_visible(&mut page, gogo_ui::NodeId::new(0), false);
     rt.set_text(&mut page, words, "a considerably longer line of words than before");
     rt.set_visible(&mut page, gogo_ui::NodeId::new(0), true);
     let shown = lay(&page, &rt, 400.0, 300.0).rects()[0];
-    assert!((shown.w - grown.w).abs() < 0.5, "{shown:?} vs {grown:?}");
+    assert!((shown.w - grown.w).abs() < Epx(0.5), "{shown:?} vs {grown:?}");
     rt.set_text(&mut page, words, "short");
     let again = lay(&page, &rt, 400.0, 300.0).rects()[0];
-    assert!((again.w - base.w).abs() < 0.5, "{again:?} vs {base:?}");
+    assert!((again.w - base.w).abs() < Epx(0.5), "{again:?} vs {base:?}");
 }
 
 /// `_hug_shrink_back_tests` 10404-10428 (shrink.layers-builds, -base,
@@ -210,13 +211,13 @@ fn hug_chip_under_layers_follows_its_text_both_ways() {
     let mut rt = Runtime::new(&page);
     let w = id(&page, "w");
     let base = rect(&page, lay(&page, &rt, 400.0, 300.0).rects(), "chip");
-    assert!(base.w > 5.0 && base.w < 200.0, "{base:?}");
+    assert!(base.w > Epx(5.0) && base.w < Epx(200.0), "{base:?}");
     rt.set_text(&mut page, w, "a considerably longer line of words than before");
     let grown = rect(&page, lay(&page, &rt, 400.0, 300.0).rects(), "chip");
-    assert!(grown.w > base.w + 20.0, "{base:?} -> {grown:?}");
+    assert!(grown.w > base.w + Epx(20.0), "{base:?} -> {grown:?}");
     rt.set_text(&mut page, w, "short");
     let back = rect(&page, lay(&page, &rt, 400.0, 300.0).rects(), "chip");
-    assert!((back.w - base.w).abs() < 0.5, "{back:?} vs {base:?}");
+    assert!((back.w - base.w).abs() < Epx(0.5), "{back:?} vs {base:?}");
 }
 
 // ---------------------------------------------------------------- width first
@@ -234,13 +235,13 @@ fn wrap_label_in_a_hug_toast_measures_at_the_width_it_gets() {
     let page = c.page;
     let rt = Runtime::new(&page);
     let narrow = lay(&page, &rt, 60.0, 400.0).rects()[0];
-    assert!(narrow.h > 40.0, "{narrow:?}");
-    assert!(narrow.w <= 60.0, "{narrow:?}");
+    assert!(narrow.h > Epx(40.0), "{narrow:?}");
+    assert!(narrow.w <= Epx(60.0), "{narrow:?}");
     let wide = lay(&page, &rt, 500.0, 400.0).rects()[0];
     assert!(wide.h < narrow.h, "{narrow:?} -> {wide:?}");
     // No overshoot: the only height the box ever holds at 500 is the settled one.
-    let held: Vec<f32> = (0..3).map(|_| lay(&page, &rt, 500.0, 400.0).rects()[0].h).collect();
-    assert!(held.iter().all(|h| *h <= narrow.h + 0.5 && *h == wide.h), "held {held:?} while settling from {} to {}", narrow.h, wide.h);
+    let held: Vec<Epx> = (0..3).map(|_| lay(&page, &rt, 500.0, 400.0).rects()[0].h).collect();
+    assert!(held.iter().all(|h| *h <= narrow.h + Epx(0.5) && *h == wide.h), "held {held:?} while settling from {} to {}", narrow.h, wide.h);
 }
 
 // ---------------------------------------------------------------- button content kick
@@ -257,13 +258,13 @@ fn content_sized_button_follows_its_label_both_ways() {
     let mut rt = Runtime::new(&page);
     let t = id(&page, "t");
     let base = rect(&page, lay(&page, &rt, 400.0, 800.0).rects(), "b");
-    assert!(base.w > 5.0, "{base:?}");
+    assert!(base.w > Epx(5.0), "{base:?}");
     rt.set_text(&mut page, t, "a considerably longer caption than before");
     let grown = rect(&page, lay(&page, &rt, 400.0, 800.0).rects(), "b");
-    assert!(grown.w > base.w + 20.0, "{base:?} -> {grown:?}");
+    assert!(grown.w > base.w + Epx(20.0), "{base:?} -> {grown:?}");
     rt.set_text(&mut page, t, "short");
     let back = rect(&page, lay(&page, &rt, 400.0, 800.0).rects(), "b");
-    assert!((back.w - base.w).abs() < 0.5, "{back:?} vs {base:?}");
+    assert!((back.w - base.w).abs() < Epx(0.5), "{back:?} vs {base:?}");
     rt.set_visible(&mut page, t, false);
     let without = rect(&page, lay(&page, &rt, 400.0, 800.0).rects(), "b");
     assert!(without.w < base.w, "{without:?} vs base {base:?}");
@@ -285,7 +286,7 @@ fn seated_hug_card_grows_past_the_window_with_its_text() {
     let words = id(&page, "words");
     rt.set_text(&mut page, words, &"word ".repeat(400));
     let card = rect(&page, lay(&page, &rt, 400.0, 800.0).rects(), "card");
-    assert!(card.w > 400.0, "{card:?}");
+    assert!(card.w > Epx(400.0), "{card:?}");
 }
 
 // ---------------------------------------------------------------- spacing default
@@ -304,11 +305,11 @@ fn stacks_and_flow_touch_unless_spacing_is_written() {
     let (_, r) = (f.look(), f.rects());
     let x_in = |name: &str, parent: &str| rect(&page, &r, name).x - rect(&page, &r, parent).x;
     let y_in = |name: &str, parent: &str| rect(&page, &r, name).y - rect(&page, &r, parent).y;
-    assert_eq!(x_in("b0", "r0"), 10.0, "{r:?}");
-    assert_eq!(x_in("b6", "r6"), 16.0, "{r:?}");
-    assert_eq!(y_in("cb", "c0"), 10.0, "{r:?}");
-    assert_eq!(x_in("fb", "f0"), 10.0, "{r:?}");
-    assert_eq!(x_in("f6b", "f6"), 16.0, "{r:?}");
+    assert_eq!(x_in("b0", "r0"), Epx(10.0), "{r:?}");
+    assert_eq!(x_in("b6", "r6"), Epx(16.0), "{r:?}");
+    assert_eq!(y_in("cb", "c0"), Epx(10.0), "{r:?}");
+    assert_eq!(x_in("fb", "f0"), Epx(10.0), "{r:?}");
+    assert_eq!(x_in("f6b", "f6"), Epx(16.0), "{r:?}");
 }
 
 /// `_spacing_default_tests` 10748-10754 (gap0.list-ok, gap0.list-touch):
@@ -326,7 +327,7 @@ fn list_rows_touch() {
     let (_, r) = (f.look(), f.rects());
     let first = r[items[0].index()];
     let second = r[items[1].index()];
-    assert!(first.h > 0.0, "{first:?}");
+    assert!(first.h > Epx(0.0), "{first:?}");
     assert_eq!(second.y, first.bottom(), "rows touch: {first:?} {second:?}");
 }
 
@@ -335,7 +336,7 @@ fn list_rows_touch() {
 /// The derived minimum of every named node in `body`, read as the rect a
 /// Flow gives its child (a Flow lays each child at its measured minimum on
 /// both axes). `body` = the node lines, one per Flow.
-fn measured(body: &[&str]) -> (Page, Vec<Rect>) {
+fn measured(body: &[&str]) -> (Page, Vec<RectEpx>) {
     let mut src = String::from("View v {\n  Column c {\n");
     for line in body {
         src.push_str("    Flow {\n");
@@ -346,11 +347,11 @@ fn measured(body: &[&str]) -> (Page, Vec<Rect>) {
     let c = ok(&src);
     let page = c.page;
     let rt = Runtime::new(&page);
-    let r: Vec<Rect> = lay(&page, &rt, 600.0, 2000.0).rects().to_vec();
+    let r: Vec<RectEpx> = lay(&page, &rt, 600.0, 2000.0).rects().to_vec();
     (page, r)
 }
 
-fn size(page: &Page, r: &[Rect], name: &str) -> (f32, f32) {
+fn size(page: &Page, r: &[RectEpx], name: &str) -> (Epx, Epx) {
     let x = rect(page, r, name);
     (x.w, x.h)
 }
@@ -371,11 +372,11 @@ fn button_minimum_is_max_of_declared_and_content_per_axis() {
         "Button merged min_width=200, min_height=10 {\n    Rectangle innerD 120x30\n}",
         "Button empty min_width=40",
     ]);
-    assert_eq!(size(&page, &r, "grows"), (120.0, 30.0), "{r:?}");
-    assert_eq!(size(&page, &r, "clampedW"), (50.0, 30.0), "{r:?}");
-    assert_eq!(size(&page, &r, "fixedBoth"), (50.0, 90.0), "{r:?}");
-    assert_eq!(size(&page, &r, "merged"), (200.0, 30.0), "{r:?}");
-    assert_eq!(size(&page, &r, "empty").0, 40.0, "{r:?}");
+    assert_eq!(size(&page, &r, "grows"), (Epx(120.0), Epx(30.0)), "{r:?}");
+    assert_eq!(size(&page, &r, "clampedW"), (Epx(50.0), Epx(30.0)), "{r:?}");
+    assert_eq!(size(&page, &r, "fixedBoth"), (Epx(50.0), Epx(90.0)), "{r:?}");
+    assert_eq!(size(&page, &r, "merged"), (Epx(200.0), Epx(30.0)), "{r:?}");
+    assert_eq!(size(&page, &r, "empty").0, Epx(40.0), "{r:?}");
     // pinnedBtn: margins are an error under a Flow (G1014), so it sits
     // under Layers, where its right pin is placement in the parent.
     let c = ok("View v {\n  Layers z {\n    Button pinnedBtn halign=right, valign=top, margin_right=10 {\n        Rectangle innerE 120x30\n    }\n  }\n}\n");
@@ -383,8 +384,8 @@ fn button_minimum_is_max_of_declared_and_content_per_axis() {
     let f = lay(&page, &Runtime::new(&page), 600.0, 400.0);
     let (_, r) = (f.look(), f.rects());
     let pinned = rect(&page, &r, "pinnedBtn");
-    assert_eq!((pinned.w, pinned.h), (120.0, 30.0), "{pinned:?}");
-    assert_eq!(pinned.right(), 590.0, "the parent reserves the 10: {pinned:?}");
+    assert_eq!((pinned.w, pinned.h), (Epx(120.0), Epx(30.0)), "{pinned:?}");
+    assert_eq!(pinned.right(), Epx(590.0), "the parent reserves the 10: {pinned:?}");
 }
 
 /// `_content_min_tests` 10817-10829 (cmin.live-grow, hidden-excluded,
@@ -397,14 +398,14 @@ fn button_minimum_follows_a_live_child_and_skips_a_gone_one() {
     let mut page = c.page;
     let mut rt = Runtime::new(&page);
     let block = id(&page, "block");
-    assert_eq!(size(&page, lay(&page, &rt, 600.0, 400.0).rects(), "grows"), (120.0, 30.0));
+    assert_eq!(size(&page, lay(&page, &rt, 600.0, 400.0).rects(), "grows"), (Epx(120.0), Epx(30.0)));
     rt.set_prop(block, PropKey::Width, Value::VNum(150.0));
     rt.set_prop(block, PropKey::Height, Value::VNum(40.0));
-    assert_eq!(size(&page, lay(&page, &rt, 600.0, 400.0).rects(), "grows"), (150.0, 40.0));
+    assert_eq!(size(&page, lay(&page, &rt, 600.0, 400.0).rects(), "grows"), (Epx(150.0), Epx(40.0)));
     rt.set_visible(&mut page, block, false);
-    assert_eq!(size(&page, lay(&page, &rt, 600.0, 400.0).rects(), "grows"), (0.0, 0.0), "a gone child leaves no minimum behind");
+    assert_eq!(size(&page, lay(&page, &rt, 600.0, 400.0).rects(), "grows"), (Epx(0.0), Epx(0.0)), "a gone child leaves no minimum behind");
     rt.set_visible(&mut page, block, true);
-    assert_eq!(size(&page, lay(&page, &rt, 600.0, 400.0).rects(), "grows"), (150.0, 40.0));
+    assert_eq!(size(&page, lay(&page, &rt, 600.0, 400.0).rects(), "grows"), (Epx(150.0), Epx(40.0)));
 }
 
 /// `_content_min_tests` 10872 (cmin.epx-ok): the epx fixture builds. Its
@@ -412,7 +413,7 @@ fn button_minimum_follows_a_live_child_and_skips_a_gone_one() {
 #[test]
 fn epx_fixture_builds() {
     let (page, r) = measured(&["Button merged2 min_width=200 {\n    Rectangle inner2 120x30\n}"]);
-    assert_eq!(size(&page, &r, "merged2"), (200.0, 30.0), "{r:?}");
+    assert_eq!(size(&page, &r, "merged2"), (Epx(200.0), Epx(30.0)), "{r:?}");
 }
 
 /// `_content_min_tests` 10893-10908 (cmin.widget-ok, widget-derives): a
@@ -424,7 +425,7 @@ fn widget_root_button_derives_from_instance_values() {
     let page = c.page;
     let f = lay(&page, &Runtime::new(&page), 600.0, 400.0);
     let (_, r) = (f.look(), f.rects());
-    assert_eq!(size(&page, &r, "row1"), (60.0, 44.0), "{r:?}");
+    assert_eq!(size(&page, &r, "row1"), (Epx(60.0), Epx(44.0)), "{r:?}");
 }
 
 /// `_content_min_tests` 10916-10946 (cmin.margin-ok, margin-begin,
@@ -444,11 +445,11 @@ fn free_child_margins_count_toward_the_minimum() {
         "Button mNeg {\n    Rectangle mbD 120x30, margin_left=-12\n}",
         "Layers mLayers width=hug, height=hug {\n    Rectangle mbE 40x40, margin_left=10, margin_top=5\n}",
     ]);
-    assert_eq!(size(&page, &r, "mBegin"), (135.0, 30.0), "{r:?}");
-    assert_eq!(size(&page, &r, "mEnd"), (120.0, 37.0), "{r:?}");
-    assert_eq!(size(&page, &r, "mFill"), (30.0, 30.0), "{r:?}");
-    assert_eq!(size(&page, &r, "mNeg"), (108.0, 30.0), "the hanging 12 is not claimed: {r:?}");
-    assert_eq!(size(&page, &r, "mLayers"), (50.0, 45.0), "{r:?}");
+    assert_eq!(size(&page, &r, "mBegin"), (Epx(135.0), Epx(30.0)), "{r:?}");
+    assert_eq!(size(&page, &r, "mEnd"), (Epx(120.0), Epx(37.0)), "{r:?}");
+    assert_eq!(size(&page, &r, "mFill"), (Epx(30.0), Epx(30.0)), "{r:?}");
+    assert_eq!(size(&page, &r, "mNeg"), (Epx(108.0), Epx(30.0)), "the hanging 12 is not claimed: {r:?}");
+    assert_eq!(size(&page, &r, "mLayers"), (Epx(50.0), Epx(45.0)), "{r:?}");
 }
 
 /// `_content_min_tests` 10952-10964 (cmin.side-padding-ok,
@@ -457,7 +458,7 @@ fn free_child_margins_count_toward_the_minimum() {
 #[test]
 fn inner_panel_side_padding_counts_into_the_minimum() {
     let (page, r) = measured(&["Button padRow width=60 {\n    Panel padding_top=8, padding_bottom=10 {\n        Rectangle glyph 30x30\n    }\n}"]);
-    assert_eq!(size(&page, &r, "padRow"), (60.0, 48.0), "{r:?}");
+    assert_eq!(size(&page, &r, "padRow"), (Epx(60.0), Epx(48.0)), "{r:?}");
 }
 
 /// `_content_min_tests` 10978-11001 (cmin.nested-ok, nested-themed,
@@ -474,12 +475,12 @@ fn nested_container_serves_the_same_themed_minimum() {
     let f = lay(&page, &Runtime::new(&page), 600.0, 400.0);
     let (_, r) = (f.look(), f.rects());
     let want = rect(&page, &r, "a");
-    assert!(want.h > 30.0, "the themed font reached the measure: {want:?}");
+    assert!(want.h > Epx(30.0), "the themed font reached the measure: {want:?}");
     let direct = rect(&page, &r, "direct");
     assert_eq!(direct.h, want.h, "{direct:?} vs {want:?}");
     for name in ["viaColumn", "viaLayers"] {
         let b = rect(&page, &r, name);
-        assert!((b.h - want.h).abs() <= 1.0 && (b.w - want.w).abs() <= 1.0, "{name}: {b:?} vs {want:?}");
+        assert!((b.h - want.h).abs() <= Epx(1.0) && (b.w - want.w).abs() <= Epx(1.0), "{name}: {b:?} vs {want:?}");
     }
 }
 
@@ -519,16 +520,16 @@ fn view_root_minimum_answers_live_and_forgets_a_transient() {
         let r = lay(page, rt, 0.0, 0.0).rects()[0];
         (r.w, r.h)
     };
-    assert_eq!(floor(&page, &rt), (120.0, 80.0));
+    assert_eq!(floor(&page, &rt), (Epx(120.0), Epx(80.0)));
     let fixed = ok("View vFixed width=300 {\n    Rectangle vWide 500x50, halign=left, valign=top\n}\n");
-    assert_eq!(floor(&fixed.page, &Runtime::new(&fixed.page)), (300.0, 50.0), "an exact axis is owned by the declared size");
+    assert_eq!(floor(&fixed.page, &Runtime::new(&fixed.page)), (Epx(300.0), Epx(50.0)), "an exact axis is owned by the declared size");
     let block = id(&page, "vBlock");
     rt.set_prop(block, PropKey::Height, Value::VNum(3742.0));
-    assert_eq!(floor(&page, &rt).1, 3742.0);
+    assert_eq!(floor(&page, &rt).1, Epx(3742.0));
     rt.set_prop(block, PropKey::Height, Value::VNum(80.0));
-    assert_eq!(floor(&page, &rt).1, 80.0, "a settled child leaves no trace");
+    assert_eq!(floor(&page, &rt).1, Epx(80.0), "a settled child leaves no trace");
     // The root's own declared floor stays 0 throughout.
-    assert_eq!((resolve(&page, &rt).placement[0].min_width, resolve(&page, &rt).placement[0].min_height), (0.0, 0.0));
+    assert_eq!((resolve(&page, &rt).placement[0].min_width, resolve(&page, &rt).placement[0].min_height), (Epx(0.0), Epx(0.0)));
 }
 
 // ---------------------------------------------------------------- a box code draws
@@ -547,7 +548,7 @@ fn a_surface_builds_and_an_unknown_name_is_refused() {
     assert_eq!(page.nodes[demo.index()].kind, Kind::Surface);
     let f = lay(&page, &Runtime::new(&page), 400.0, 400.0);
     let (_, r) = (f.look(), f.rects());
-    assert_eq!(r[demo.index()].w, 200.0, "{r:?}");
+    assert_eq!(r[demo.index()].w, Epx(200.0), "{r:?}");
     let unknown = compile_with("View v {\n    NoSuchControl demo width=200\n}\n", &|_| None, CompileOptions::default());
     assert!(unknown.diags.iter().any(|d| d.code == "G7011"), "{:#?}", unknown.diags);
     assert!(gogo_ui::has_errors(&unknown.diags));

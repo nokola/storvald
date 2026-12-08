@@ -11,7 +11,7 @@
 //! A frame, in the host's words:
 //!
 //! ```text
-//! ui.prepare_pages(&device, &queue, &[(draws, &page)], epx, (width, height), &mut text, None);
+//! ui.prepare_pages(&device, &queue, &[(draws, &page)], px_per_epx, (width, height), &mut text, None);
 //! let mut pass = encoder.begin_render_pass(&descriptor);
 //! ui.render(&mut pass);
 //! ```

@@ -19,12 +19,13 @@
 //! - `fvis.authored-replaces-ring` 9668, `fring.default-injected` .. `fring.shape-composes`
 //!   9689-9716: the engine focus StyleBox ring.
 //! - `input.twin-first` 9830-9859: engine touch-emulation dispatch order.
-use gogo_ui::input::{EventKind, EventList, FLING_BOOST, Input, Phase, SCROLL_DEADZONE, Touch};
+use gogo_ui::input::{EventKind, EventList, FLING_BOOST, Input, Phase, SCROLL_DEADZONE_EPX, Touch};
 use gogo_ui::KeptFrame;
-use gogo_ui::layout::{FixedAdvance, Rect, SCROLL_BAR_EPX, scroll_axes_of};
+use gogo_ui::layout::{FixedAdvance, RectEpx, SCROLL_BAR_EPX, scroll_axes_of};
 use gogo_ui::page::{Kind, NodeId, PropKey, Color_Straight_Srgb_4xU8_RGBA, Value};
 use gogo_ui::runtime::{FOCUSED, HELD, HOVERED, Runtime, SELECTED, resolve, resolve_animated};
 use gogo_ui::{Compiled, Page, compile};
+use gogo_ui::{Epx, PointEpx};
 
 const GREEN: [u8; 4] = [0, 255, 0, 255];
 
@@ -52,7 +53,7 @@ struct Fx {
     page: Page,
     rt: Runtime,
     input: Input,
-    frame: Rect,
+    frame: RectEpx,
 }
 
 impl Fx {
@@ -63,7 +64,7 @@ impl Fx {
     fn sized(src: &str, w: f32, h: f32) -> Fx {
         let c = ok(src);
         let rt = Runtime::new(&c.page);
-        Fx { page: c.page, rt, input: Input::new(), frame: Rect::new(0.0, 0.0, w, h) }
+        Fx { page: c.page, rt, input: Input::new(), frame: RectEpx::new(0.0, 0.0, w, h) }
     }
 
     fn id(&self, name: &str) -> NodeId {
@@ -74,13 +75,13 @@ impl Fx {
         KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), self.frame, &FixedAdvance)
     }
 
-    fn rect(&self, name: &str) -> Rect {
+    fn rect(&self, name: &str) -> RectEpx {
         self.lay().rects()[(self.id(name)).index()]
     }
 
-    fn touch(&mut self, phase: Phase, x: f32, y: f32, t: f64) -> EventList {
+    fn touch(&mut self, phase: Phase, x: Epx, y: Epx, t: f64) -> EventList {
         let f = self.lay();
-        self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase, x, y, t, id: 1, ..Touch::PLAIN })
+        self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase, at: PointEpx { x, y: y }, t, id: 1, ..Touch::PLAIN })
     }
 
     fn tick(&mut self, dt: f32) -> bool {
@@ -88,7 +89,7 @@ impl Fx {
         self.input.tick(&self.page, &mut self.rt, f.frame(), dt)
     }
 
-    fn scroll(&self, name: &str) -> [f32; 2] {
+    fn scroll(&self, name: &str) -> PointEpx {
         self.rt.scroll[(self.id(name)).index()]
     }
 
@@ -106,11 +107,11 @@ impl Fx {
 
     /// A real flick up the list: the finger crosses the deadzone fast and
     /// lifts mid-motion, so a glide follows.
-    fn flick_up(&mut self, x: f32, y: f32, t0: f64) {
+    fn flick_up(&mut self, x: Epx, y: Epx, t0: f64) {
         self.touch(Phase::Down, x, y, t0);
-        self.touch(Phase::Move, x, y - 30.0, t0 + 0.01);
-        self.touch(Phase::Move, x, y - 60.0, t0 + 0.02);
-        self.touch(Phase::Up, x, y - 60.0, t0 + 0.03);
+        self.touch(Phase::Move, x, y - Epx(30.0), t0 + 0.01);
+        self.touch(Phase::Move, x, y - Epx(60.0), t0 + 0.02);
+        self.touch(Phase::Up, x, y - Epx(60.0), t0 + 0.03);
     }
 }
 
@@ -128,11 +129,11 @@ const TALL_LIST: &str = "View v { Scroll sv width=100, height=100, halign=left, 
 fn scroll_content_takes_the_viewport_width_and_keeps_a_declared_one() {
     let fx = Fx::new("View v { Scroll s bars=never, width=360, height=50, halign=left, valign=top { Panel p { Rectangle r min_size=200x100 } } }");
     let p = fx.rect("p");
-    assert_eq!(p.w, 360.0, "{p:?}");
-    assert_eq!(p.h, 100.0, "{p:?}");
+    assert_eq!(p.w, Epx(360.0), "{p:?}");
+    assert_eq!(p.h, Epx(100.0), "{p:?}");
     let fx = Fx::new("View v { Scroll s width=360, height=50, halign=left, valign=top { Panel p width=80 { Rectangle r min_size=10x10 } } }");
     let p = fx.rect("p");
-    assert_eq!(p.w, 80.0, "{p:?}");
+    assert_eq!(p.w, Epx(80.0), "{p:?}");
 }
 
 // ---------------------------------------------------------------- _scroll_units_tests
@@ -147,25 +148,25 @@ fn scroll_content_takes_the_viewport_width_and_keeps_a_declared_one() {
 /// the raw `scroll_deadzone` px escape hatch is not a word (G2001).
 #[test]
 fn deadzone_is_sixteen_epx_and_the_release_glide_is_boosted_twice() {
-    assert_eq!(SCROLL_DEADZONE, 16.0);
+    assert_eq!(SCROLL_DEADZONE_EPX, Epx(16.0));
     assert_eq!(FLING_BOOST, 2.0);
     let mut fx = Fx::new(TALL_LIST);
-    fx.touch(Phase::Down, 50.0, 80.0, 0.0);
-    fx.touch(Phase::Move, 50.0, 64.0, 0.01);
-    assert_eq!(fx.scroll("sv"), [0.0, 0.0], "16 epx of travel is still a tap");
-    fx.touch(Phase::Move, 50.0, 63.0, 0.02);
-    assert_eq!(fx.scroll("sv")[1], 1.0, "one more epx pans, from where the deadzone broke");
+    fx.touch(Phase::Down, Epx(50.0), Epx(80.0), 0.0);
+    fx.touch(Phase::Move, Epx(50.0), Epx(64.0), 0.01);
+    assert_eq!(fx.scroll("sv"), PointEpx::new(0.0, 0.0), "16 epx of travel is still a tap");
+    fx.touch(Phase::Move, Epx(50.0), Epx(63.0), 0.02);
+    assert_eq!(fx.scroll("sv").y, Epx(1.0), "one more epx pans, from where the deadzone broke");
     // One finger sample of 50 epx over 0.05 s = 1000 epx/s; the glide
     // starts at 2000 (friction takes ~1.5 % in the first 10 ms).
     let mut fx = Fx::new(TALL_LIST);
-    fx.touch(Phase::Down, 50.0, 95.0, 0.0);
-    fx.touch(Phase::Move, 50.0, 45.0, 0.05);
-    fx.touch(Phase::Up, 50.0, 45.0, 0.05);
+    fx.touch(Phase::Down, Epx(50.0), Epx(95.0), 0.0);
+    fx.touch(Phase::Move, Epx(50.0), Epx(45.0), 0.05);
+    fx.touch(Phase::Up, Epx(50.0), Epx(45.0), 0.05);
     assert!(fx.input.is_gliding());
-    let before = fx.scroll("sv")[1];
+    let before = fx.scroll("sv").y;
     fx.tick(0.01);
-    let speed = (fx.scroll("sv")[1] - before) / 0.01;
-    assert!(speed > 1900.0 && speed <= 2000.0, "boosted release speed: {speed}");
+    let speed = (fx.scroll("sv").y - before) / 0.01;
+    assert!(speed > Epx(1900.0) && speed <= Epx(2000.0), "boosted release speed: {speed}");
     // The px escape hatch is gone with the raw register.
     assert!(codes("View v { Scroll s scroll_deadzone=24 { Column c { Rectangle r 40x600 } } }").contains(&"G2001".to_string()));
 }
@@ -184,7 +185,7 @@ fn hug_axis_is_content_sized_and_off_while_the_exact_axis_scrolls() {
     let fx = Fx::new(src);
     assert_eq!(fx.axes("s"), (false, true));
     let s = fx.rect("s");
-    assert_eq!((s.w, s.h), (120.0, 100.0), "{s:?}");
+    assert_eq!((s.w, s.h), (Epx(120.0), Epx(100.0)), "{s:?}");
 }
 
 /// `_scroll_hug_tests` 9086-9089 `scroll.both-hug-warns`: both axes hugged
@@ -228,9 +229,9 @@ fn allow_names_the_pan_axes_and_bars_never_drops_the_lane() {
     let fx = Fx::new(src);
     assert_eq!(fx.axes("s"), (false, true));
     let never = Fx::new("View v { Scroll s width=100, height=100, allow=vertical, bars=never, halign=left, valign=top { Column c { Rectangle r 40x400, color=red } } }");
-    assert_eq!(never.rect("c").w, 100.0, "{:?}", never.rect("c"));
+    assert_eq!(never.rect("c").w, Epx(100.0), "{:?}", never.rect("c"));
     let auto = Fx::new("View v { Scroll s width=100, height=100, allow=vertical, halign=left, valign=top { Column c { Rectangle r 40x400, color=red } } }");
-    assert_eq!(auto.rect("c").w, 100.0 - SCROLL_BAR_EPX, "{:?}", auto.rect("c"));
+    assert_eq!(auto.rect("c").w, Epx(100.0) - SCROLL_BAR_EPX, "{:?}", auto.rect("c"));
     let agree = Fx::new("View v { Scroll s height=100, width=hug, allow=vertical, halign=left, valign=top { Column c { Rectangle r 40x40, color=red } } }");
     assert_eq!(agree.axes("s"), (false, true));
 }
@@ -253,7 +254,7 @@ fn bars_reserve_holds_the_lane_on_both_inferred_axes() {
     let fx = Fx::new("View v { Scroll s width=100, height=100, bars=reserve, halign=left, valign=top { Column c { Rectangle r 40x40, color=red } } }");
     assert_eq!(fx.axes("s"), (true, true), "no hug, no allow=: both axes scroll");
     let c = fx.rect("c");
-    assert_eq!((c.w, c.h), (100.0 - SCROLL_BAR_EPX, 100.0 - SCROLL_BAR_EPX), "the reserved lanes stay out of the content: {c:?}");
+    assert_eq!((c.w, c.h), (Epx(100.0) - SCROLL_BAR_EPX, Epx(100.0) - SCROLL_BAR_EPX), "the reserved lanes stay out of the content: {c:?}");
 }
 
 /// `_scroll_allow_bars_tests` 9145-9148 `scroll.allow-raw-refuses` — FLIP
@@ -303,13 +304,13 @@ fn a_capped_hug_axis_scrolls_past_its_cap() {
     let fx = Fx::new(src);
     assert_eq!(fx.axes("s"), (false, true));
     let s = fx.rect("s");
-    assert_eq!((s.w, s.h), (120.0, 100.0), "{s:?}");
+    assert_eq!((s.w, s.h), (Epx(120.0), Epx(100.0)), "{s:?}");
     let small = Fx::new("View v { Scroll s width=hug, height=hug, max_height=200, halign=left, valign=top { Column c spacing=0 { Rectangle a 80x40, color=red } } }");
-    assert_eq!(small.rect("s").h, 40.0, "{:?}", small.rect("s"));
+    assert_eq!(small.rect("s").h, Epx(40.0), "{:?}", small.rect("s"));
     let floored = Fx::new("View v { Scroll s width=hug, height=hug, min_height=60, max_height=200, halign=left, valign=top { Column c spacing=0 { Rectangle a 80x40, color=red } } }");
-    assert_eq!(floored.rect("s").h, 60.0, "{:?}", floored.rect("s"));
+    assert_eq!(floored.rect("s").h, Epx(60.0), "{:?}", floored.rect("s"));
     let granted = Fx::sized("View screen { Layers z min_width=200, min_height=400 { Column col { Scroll s width=100, height=hug, max_height=100 { Column c spacing=0 { Rectangle a 80x40, color=red; Rectangle b 80x40, color=red; Rectangle d 80x40, color=red } } } } }", 200.0, 400.0);
-    assert_eq!(granted.rect("s").h, 100.0, "{:?}", granted.rect("s"));
+    assert_eq!(granted.rect("s").h, Epx(100.0), "{:?}", granted.rect("s"));
 }
 
 /// `_scroll_allow_bars_tests` 9230-9250 (`list.bars-ok`, `list.bars-never`,
@@ -342,61 +343,61 @@ fn scroll_tap_deadzone_pan_fling_overscroll_spring_and_axis_lock() {
     let sv = fx.id("sv");
     assert_eq!(fx.page.nodes[sv.index()].kind, Kind::Scroll);
     // tap: tracked, then passed through untouched
-    fx.touch(Phase::Down, 50.0, 80.0, 0.0);
+    fx.touch(Phase::Down, Epx(50.0), Epx(80.0), 0.0);
     assert!(fx.input.is_pressed());
-    fx.touch(Phase::Up, 50.0, 80.0, 0.1);
+    fx.touch(Phase::Up, Epx(50.0), Epx(80.0), 0.1);
     assert!(!fx.input.is_pressed() && !fx.input.is_gliding());
-    assert_eq!(fx.scroll("sv"), [0.0, 0.0]);
+    assert_eq!(fx.scroll("sv"), PointEpx::new(0.0, 0.0));
     // a drag under the deadzone neither arms nor scrolls
-    fx.touch(Phase::Down, 50.0, 80.0, 1.0);
-    fx.touch(Phase::Move, 50.0, 70.0, 1.01);
-    assert_eq!(fx.scroll("sv"), [0.0, 0.0]);
+    fx.touch(Phase::Down, Epx(50.0), Epx(80.0), 1.0);
+    fx.touch(Phase::Move, Epx(50.0), Epx(70.0), 1.01);
+    assert_eq!(fx.scroll("sv"), PointEpx::new(0.0, 0.0));
     // crossing the deadzone arms the pan and applies the travel
-    fx.touch(Phase::Move, 50.0, 40.0, 1.02);
+    fx.touch(Phase::Move, Epx(50.0), Epx(40.0), 1.02);
     assert!(fx.input.is_pressed());
-    assert_eq!(fx.scroll("sv")[1], 30.0, "{:?}", fx.scroll("sv"));
+    assert_eq!(fx.scroll("sv").y, Epx(30.0), "{:?}", fx.scroll("sv"));
     // release ends the pan
-    fx.touch(Phase::Up, 50.0, 40.0, 1.03);
+    fx.touch(Phase::Up, Epx(50.0), Epx(40.0), 1.03);
     assert!(!fx.input.is_pressed());
     fx.input.reset(&fx.page, &mut fx.rt);
     // touches outside the container are ignored entirely
-    fx.touch(Phase::Down, 300.0, 300.0, 1.5);
+    fx.touch(Phase::Down, Epx(300.0), Epx(300.0), 1.5);
     assert!(!fx.input.is_pressed());
     // release right after a fast drag glides
-    fx.touch(Phase::Down, 50.0, 80.0, 2.0);
-    fx.touch(Phase::Move, 50.0, 40.0, 2.01);
-    fx.touch(Phase::Up, 50.0, 40.0, 2.02);
+    fx.touch(Phase::Down, Epx(50.0), Epx(80.0), 2.0);
+    fx.touch(Phase::Move, Epx(50.0), Epx(40.0), 2.01);
+    fx.touch(Phase::Up, Epx(50.0), Epx(40.0), 2.02);
     assert!(fx.input.is_gliding());
     fx.input.reset(&fx.page, &mut fx.rt);
     // pulling past the top shows a softened content offset...
-    fx.rt.scroll[sv.index()] = [0.0, 0.0];
+    fx.rt.scroll[sv.index()] = PointEpx::new(0.0, 0.0);
     let top = fx.rect("list").y;
-    fx.touch(Phase::Down, 50.0, 20.0, 3.0);
-    fx.touch(Phase::Move, 50.0, 30.0, 3.01);
-    fx.touch(Phase::Move, 50.0, 60.0, 3.02);
-    let shown = fx.scroll("sv")[1];
-    assert!(shown < 0.0, "pulled past the top: {shown}");
+    fx.touch(Phase::Down, Epx(50.0), Epx(20.0), 3.0);
+    fx.touch(Phase::Move, Epx(50.0), Epx(30.0), 3.01);
+    fx.touch(Phase::Move, Epx(50.0), Epx(60.0), 3.02);
+    let shown = fx.scroll("sv").y;
+    assert!(shown < Epx(0.0), "pulled past the top: {shown}");
     assert!(fx.rect("list").y > top, "{:?}", fx.rect("list"));
-    assert!(-shown < 30.0, "give must diminish: {shown} for 30 epx of pull");
+    assert!(-shown < Epx(30.0), "give must diminish: {shown} for 30 epx of pull");
     // ...and the release springs the excess back to the boundary (the
     // finger rested before lifting, so no glide joins the spring)
-    fx.touch(Phase::Up, 50.0, 60.0, 3.5);
+    fx.touch(Phase::Up, Epx(50.0), Epx(60.0), 3.5);
     for _ in 0..200 {
         fx.tick(0.016);
     }
-    assert_eq!(fx.scroll("sv"), [0.0, 0.0]);
-    assert!((fx.rect("list").y - top).abs() < 0.5, "{:?}", fx.rect("list"));
+    assert_eq!(fx.scroll("sv"), PointEpx::new(0.0, 0.0));
+    assert!((fx.rect("list").y - top).abs() < Epx(0.5), "{:?}", fx.rect("list"));
     assert!(!fx.input.is_gliding());
     // a flick with a sideways component leaves NO x-state on a vertical-only list
-    fx.touch(Phase::Down, 20.0, 50.0, 4.0);
-    fx.touch(Phase::Move, 60.0, 45.0, 4.01);
-    fx.touch(Phase::Up, 60.0, 45.0, 4.02);
+    fx.touch(Phase::Down, Epx(20.0), Epx(50.0), 4.0);
+    fx.touch(Phase::Move, Epx(60.0), Epx(45.0), 4.01);
+    fx.touch(Phase::Up, Epx(60.0), Epx(45.0), 4.02);
     for _ in 0..30 {
         fx.tick(0.016);
     }
-    assert_eq!(fx.scroll("sv"), [0.0, 0.0]);
+    assert_eq!(fx.scroll("sv"), PointEpx::new(0.0, 0.0));
     assert!(!fx.input.is_gliding());
-    assert_eq!(fx.rect("list").x, 0.0);
+    assert_eq!(fx.rect("list").x, Epx(0.0));
 }
 
 // ---------------------------------------------------------------- _scroll_catch_press_tests
@@ -412,22 +413,22 @@ fn a_tap_that_catches_a_glide_presses_nothing_and_leaves_no_held_look() {
     let src = "View v { Scroll sv width=100, height=100, halign=left, valign=top { Column list { Button b text=\"tap\", height=400 { when held background=#00FF00FF }; Rectangle tall width=80, height=1000 } } }";
     let mut fx = Fx::new(src);
     let b = fx.id("b");
-    fx.flick_up(50.0, 90.0, 0.0);
+    fx.flick_up(Epx(50.0), Epx(90.0), 0.0);
     assert!(fx.input.is_gliding());
     fx.tick(0.016);
-    fx.touch(Phase::Down, 50.0, 50.0, 1.0);
+    fx.touch(Phase::Down, Epx(50.0), Epx(50.0), 1.0);
     assert!(!fx.input.is_gliding(), "the touch catches the glide");
     assert!(!fx.rt.has(b, HELD), "the catch presses nothing");
     assert_ne!(fx.background("b"), Some(GREEN), "no held look under the catch");
-    let ev = fx.touch(Phase::Up, 50.0, 50.0, 1.1);
+    let ev = fx.touch(Phase::Up, Epx(50.0), Epx(50.0), 1.1);
     assert!(ev.iter().all(|e| e.kind != EventKind::Activate), "{ev:?}");
     assert!(!fx.rt.has(b, HELD) && !fx.input.is_pressed());
     assert_ne!(fx.background("b"), Some(GREEN), "the base look is back, no parked green");
     // control: the same tap on a resting list presses and activates
-    fx.touch(Phase::Down, 50.0, 50.0, 2.0);
+    fx.touch(Phase::Down, Epx(50.0), Epx(50.0), 2.0);
     assert!(fx.rt.has(b, HELD));
     assert_eq!(fx.background("b"), Some(GREEN));
-    let ev = fx.touch(Phase::Up, 50.0, 50.0, 2.1);
+    let ev = fx.touch(Phase::Up, Epx(50.0), Epx(50.0), 2.1);
     assert!(ev.iter().any(|e| e.kind == EventKind::Activate), "{ev:?}");
     assert_ne!(fx.background("b"), Some(GREEN));
 }
@@ -446,12 +447,12 @@ const OCCLUDED: &str = "View v { Layers root width=100, height=100, halign=left,
 fn a_tap_on_overlay_chrome_never_claims_the_glide() {
     let mut fx = Fx::new(OCCLUDED);
     let back = fx.id("back");
-    fx.flick_up(50.0, 60.0, 0.0);
+    fx.flick_up(Epx(50.0), Epx(60.0), 0.0);
     assert!(fx.input.is_gliding());
-    fx.touch(Phase::Down, 30.0, 80.0, 1.0);
+    fx.touch(Phase::Down, Epx(30.0), Epx(80.0), 1.0);
     assert!(fx.input.is_gliding(), "the glide continues underneath");
     assert!(fx.rt.has(back, HELD), "the overlay presses even while the list glides");
-    fx.touch(Phase::Up, 30.0, 80.0, 1.1);
+    fx.touch(Phase::Up, Epx(30.0), Epx(80.0), 1.1);
 }
 
 /// `_scroll_occlusion_tests` 9443-9475 (`scroll.occluder-catches-elsewhere`,
@@ -463,27 +464,27 @@ fn a_tap_on_overlay_chrome_never_claims_the_glide() {
 fn overlay_chrome_keeps_its_own_drag_and_transparent_or_hidden_chrome_lets_the_catch_through() {
     let mut fx = Fx::new(OCCLUDED);
     let item = fx.id("item");
-    fx.flick_up(50.0, 60.0, 0.0);
+    fx.flick_up(Epx(50.0), Epx(60.0), 0.0);
     assert!(fx.input.is_gliding());
-    fx.touch(Phase::Down, 50.0, 20.0, 1.0);
+    fx.touch(Phase::Down, Epx(50.0), Epx(20.0), 1.0);
     assert!(!fx.input.is_gliding() && !fx.rt.has(item, HELD), "the glide is caught on the list");
-    assert!(fx.touch(Phase::Up, 50.0, 20.0, 1.1).is_empty());
+    assert!(fx.touch(Phase::Up, Epx(50.0), Epx(20.0), 1.1).is_empty());
     let before = fx.scroll("sv");
-    fx.touch(Phase::Down, 30.0, 80.0, 2.0);
-    fx.touch(Phase::Move, 30.0, 40.0, 2.1);
+    fx.touch(Phase::Down, Epx(30.0), Epx(80.0), 2.0);
+    fx.touch(Phase::Move, Epx(30.0), Epx(40.0), 2.1);
     assert_eq!(fx.scroll("sv"), before, "a drag from overlay chrome never pans");
-    fx.touch(Phase::Up, 30.0, 40.0, 2.2);
+    fx.touch(Phase::Up, Epx(30.0), Epx(40.0), 2.2);
     for variant in ["interactive=false", "visibility=space_only"] {
         let src = OCCLUDED.replace("Button back ", &format!("Button back {variant}, "));
         let mut fx = Fx::new(&src);
         let item = fx.id("item");
         let back = fx.id("back");
-        fx.flick_up(50.0, 60.0, 0.0);
+        fx.flick_up(Epx(50.0), Epx(60.0), 0.0);
         assert!(fx.input.is_gliding(), "{variant}");
-        fx.touch(Phase::Down, 30.0, 80.0, 1.0);
+        fx.touch(Phase::Down, Epx(30.0), Epx(80.0), 1.0);
         assert!(!fx.input.is_gliding(), "{variant}: the catch claims through the transparent chrome");
         assert!(!fx.rt.has(item, HELD) && !fx.rt.has(back, HELD), "{variant}: nothing pressed");
-        assert!(fx.touch(Phase::Up, 30.0, 80.0, 1.1).is_empty(), "{variant}");
+        assert!(fx.touch(Phase::Up, Epx(30.0), Epx(80.0), 1.1).is_empty(), "{variant}");
     }
 }
 
@@ -667,12 +668,12 @@ fn transient_conditions_are_active_only_while_the_finger_is_down() {
     let mut fx = Fx::new(src);
     assert!(stranded(&fx).is_empty(), "{:?}", stranded(&fx));
     let r = fx.rect("b");
-    fx.touch(Phase::Down, r.x + 5.0, r.y + 5.0, 0.0);
+    fx.touch(Phase::Down, r.x + Epx(5.0), r.y + Epx(5.0), 0.0);
     assert_eq!(stranded(&fx), vec!["b: held".to_string()]);
     let b = fx.id("b");
     fx.rt.set_state(b, SELECTED, true);
     assert_eq!(stranded(&fx), vec!["b: held".to_string()], "selected is standing, never a strand");
-    fx.touch(Phase::Up, r.x + 5.0, r.y + 5.0, 0.1);
+    fx.touch(Phase::Up, r.x + Epx(5.0), r.y + Epx(5.0), 0.1);
     assert!(stranded(&fx).is_empty(), "{:?}", stranded(&fx));
 }
 
@@ -685,9 +686,9 @@ fn hover_strands_report_and_clear() {
     let src = "style Look {\n when hovered background=#FFFFFF11\n}\nView v { Column top { Button b .Look text=\"row\" } }";
     let mut fx = Fx::new(src);
     let r = fx.rect("b");
-    fx.touch(Phase::Move, r.x + 5.0, r.y + 5.0, 0.0);
+    fx.touch(Phase::Move, r.x + Epx(5.0), r.y + Epx(5.0), 0.0);
     assert_eq!(stranded(&fx), vec!["b: hovered".to_string()]);
-    fx.touch(Phase::Move, 390.0, 790.0, 0.1);
+    fx.touch(Phase::Move, Epx(390.0), Epx(790.0), 0.1);
     assert!(stranded(&fx).is_empty(), "{:?}", stranded(&fx));
 }
 
@@ -714,7 +715,7 @@ fn motion_pumps_run_exactly_while_something_moves() {
     fx.rt.tick(&mut fx.page, 0.5);
     assert!(!fx.rt.animating(), "the tween landed: the pump leaves");
     let mut fx = Fx::new("View v { Scroll sv width=100, height=100, halign=left, valign=top { Column list { Rectangle tall 80x600 } } }");
-    fx.flick_up(50.0, 90.0, 0.0);
+    fx.flick_up(Epx(50.0), Epx(90.0), 0.0);
     assert!(fx.input.is_gliding(), "the fling armed");
     assert!(fx.tick(1.0 / 60.0), "and pumps past the lift");
     let mut frames = 1;
@@ -818,11 +819,11 @@ fn a_hide_mid_journey_reads_the_mid_values() {
     let mut rt = Runtime::new(&page);
     rt.play_entrances(&page);
     rt.tick(&mut page, 1.0);
-    assert_eq!((rt.motion[bx].opacity, rt.motion[bx].translate[0]), (1.0, 0.0));
+    assert_eq!((rt.motion[bx].opacity, rt.motion[bx].translate.x), (1.0, Epx(0.0)));
     rt.show(&mut page, root, false);
     rt.tick(&mut page, 0.25);
     let m = rt.motion[bx];
-    assert!((m.translate[0] + 30.0).abs() < 1e-3 && (m.opacity - 0.5).abs() < 1e-3, "x={} a={}", m.translate[0], m.opacity);
+    assert!((m.translate.x + Epx(30.0)).abs() < Epx(1e-3) && (m.opacity - 0.5).abs() < 1e-3, "x={} a={}", m.translate.x, m.opacity);
 }
 
 /// `_entrance_tests` 10051-10060 `visfx.drift-restores-as-built`: a second
@@ -846,7 +847,7 @@ fn a_restarted_hide_restores_the_as_built_values_on_finish() {
     let res = resolve(&page, &rt);
     assert!(res.gone(&page, root), "the root hid on finish");
     let m = rt.motion[bx];
-    assert!(m.translate[0].abs() < 1e-3 && (m.opacity - 1.0).abs() < 1e-3, "as built: x={} a={}", m.translate[0], m.opacity);
+    assert!(m.translate.x.abs() < Epx(1e-3) && (m.opacity - 1.0).abs() < 1e-3, "as built: x={} a={}", m.translate.x, m.opacity);
 }
 
 /// GPAR5: catching a mid-spring bounce keeps the pull under the finger —
@@ -864,20 +865,20 @@ fn a_restarted_hide_restores_the_as_built_values_on_finish() {
 #[test]
 fn catching_a_spring_keeps_the_pull_under_the_finger() {
     let mut fx = Fx::new(OCCLUDED);
-    fx.touch(Phase::Down, 50.0, 20.0, 0.0);
-    fx.touch(Phase::Move, 50.0, 60.0, 0.05);
+    fx.touch(Phase::Down, Epx(50.0), Epx(20.0), 0.0);
+    fx.touch(Phase::Move, Epx(50.0), Epx(60.0), 0.05);
     let pulled = fx.scroll("sv");
-    assert!(pulled[1] < -0.5, "overscrolled at the top: {pulled:?}");
-    fx.touch(Phase::Up, 50.0, 60.0, 0.1);
-    fx.touch(Phase::Down, 50.0, 30.0, 0.15);
+    assert!(pulled.y < Epx(-0.5), "overscrolled at the top: {pulled:?}");
+    fx.touch(Phase::Up, Epx(50.0), Epx(60.0), 0.1);
+    fx.touch(Phase::Down, Epx(50.0), Epx(30.0), 0.15);
     let caught = fx.scroll("sv");
-    assert!((caught[1] - pulled[1]).abs() < 1.0, "the pull stayed under the finger: {caught:?} vs {pulled:?}");
+    assert!((caught.y - pulled.y).abs() < Epx(1.0), "the pull stayed under the finger: {caught:?} vs {pulled:?}");
     // The pan resumes from the caught pull: 17 epx deeper past the deadzone.
-    fx.touch(Phase::Move, 50.0, 47.0, 0.2);
+    fx.touch(Phase::Move, Epx(50.0), Epx(47.0), 0.2);
     let panned = fx.scroll("sv");
-    assert!(panned[1] < caught[1], "B36: the first pan sample pulls deeper, never back toward the edge: {caught:?} -> {panned:?}");
-    assert!(caught[1] - panned[1] <= 17.0, "B36: by at most the finger's 17 epx (softened): {caught:?} -> {panned:?}");
-    fx.touch(Phase::Up, 50.0, 47.0, 0.25);
+    assert!(panned.y < caught.y, "B36: the first pan sample pulls deeper, never back toward the edge: {caught:?} -> {panned:?}");
+    assert!(caught.y - panned.y <= Epx(17.0), "B36: by at most the finger's 17 epx (softened): {caught:?} -> {panned:?}");
+    fx.touch(Phase::Up, Epx(50.0), Epx(47.0), 0.25);
 }
 
 /// A sideways strip whose content is ten times wider than its viewport
@@ -900,30 +901,30 @@ const WIDE_STRIP: &str = "View v { Scroll sv allow=horizontal, width=100, height
 fn repeated_swipes_into_the_edge_never_snap_back_on_the_next_press() {
     let mut fx = Fx::new(WIDE_STRIP);
     assert_eq!(fx.axes("sv"), (true, false));
-    assert!(fx.rect("row").w > 100.0, "content wider than the viewport: {:?}", fx.rect("row"));
+    assert!(fx.rect("row").w > Epx(100.0), "content wider than the viewport: {:?}", fx.rect("row"));
     for rep in 0..3 {
         let t0 = rep as f64 * 10.0;
-        fx.touch(Phase::Down, 20.0, 50.0, t0);
-        fx.touch(Phase::Move, 30.0, 50.0, t0 + 0.01);
-        let before = fx.scroll("sv")[0];
+        fx.touch(Phase::Down, Epx(20.0), Epx(50.0), t0);
+        fx.touch(Phase::Move, Epx(30.0), Epx(50.0), t0 + 0.01);
+        let before = fx.scroll("sv").x;
         assert!(!fx.input.is_gliding(), "repeat {rep}: the press caught the spring");
         // The crossing move: 17 epx from the press, 7 epx since the last sample.
-        fx.touch(Phase::Move, 37.0, 50.0, t0 + 0.02);
-        let after = fx.scroll("sv")[0];
+        fx.touch(Phase::Move, Epx(37.0), Epx(50.0), t0 + 0.02);
+        let after = fx.scroll("sv").x;
         assert!(after < before, "repeat {rep}: the first pan sample pulls deeper, never back toward the edge: {before} -> {after}");
-        assert!(before - after <= 7.0, "repeat {rep}: by at most the finger's 7 epx: {before} -> {after}");
-        fx.touch(Phase::Move, 57.0, 50.0, t0 + 0.03);
-        fx.touch(Phase::Move, 77.0, 50.0, t0 + 0.04);
-        fx.touch(Phase::Move, 97.0, 50.0, t0 + 0.05);
-        assert!(fx.scroll("sv")[0] < -15.0, "repeat {rep}: pulled well past the start edge: {:?}", fx.scroll("sv"));
+        assert!(before - after <= Epx(7.0), "repeat {rep}: by at most the finger's 7 epx: {before} -> {after}");
+        fx.touch(Phase::Move, Epx(57.0), Epx(50.0), t0 + 0.03);
+        fx.touch(Phase::Move, Epx(77.0), Epx(50.0), t0 + 0.04);
+        fx.touch(Phase::Move, Epx(97.0), Epx(50.0), t0 + 0.05);
+        assert!(fx.scroll("sv").x < Epx(-15.0), "repeat {rep}: pulled well past the start edge: {:?}", fx.scroll("sv"));
         // The finger rests, then lifts: a pure spring back, no glide.
-        fx.touch(Phase::Up, 97.0, 50.0, t0 + 0.5);
+        fx.touch(Phase::Up, Epx(97.0), Epx(50.0), t0 + 0.5);
         assert!(fx.input.is_gliding(), "repeat {rep}: the lift springs the pull back");
         // ~0.15 s later the next press lands mid-spring.
         for _ in 0..9 {
             fx.tick(0.016);
         }
-        assert!(fx.input.is_gliding() && fx.scroll("sv")[0] < -5.0, "repeat {rep}: still springing: {:?}", fx.scroll("sv"));
+        assert!(fx.input.is_gliding() && fx.scroll("sv").x < Epx(-5.0), "repeat {rep}: still springing: {:?}", fx.scroll("sv"));
     }
 }
 
@@ -939,29 +940,29 @@ fn repeated_swipes_into_the_edge_never_snap_back_on_the_next_press() {
 #[test]
 fn a_long_frame_after_a_lift_never_slings_the_strip_past_its_range() {
     let swipe = |fx: &mut Fx| {
-        fx.touch(Phase::Down, 10.0, 50.0, 0.0);
+        fx.touch(Phase::Down, Epx(10.0), Epx(50.0), 0.0);
         for i in 1..=5 {
             // 20 epx per 10 ms: a fast finger, past the deadzone on the first move.
-            fx.touch(Phase::Move, 10.0 + 20.0 * i as f32, 50.0, 0.01 * i as f64);
+            fx.touch(Phase::Move, Epx(10.0 + 20.0 * i as f32), Epx(50.0), 0.01 * i as f64);
         }
-        fx.touch(Phase::Up, 110.0, 50.0, 0.05);
+        fx.touch(Phase::Up, Epx(110.0), Epx(50.0), 0.05);
         assert!(fx.input.is_gliding(), "the lift glides / springs");
-        assert!(fx.scroll("sv")[0] < -10.0, "pulled past the start edge: {:?}", fx.scroll("sv"));
+        assert!(fx.scroll("sv").x < Epx(-10.0), "pulled past the start edge: {:?}", fx.scroll("sv"));
     };
     let mut long = Fx::new(WIDE_STRIP);
     swipe(&mut long);
-    let pulled: f32 = long.scroll("sv")[0];
+    let pulled: Epx = long.scroll("sv").x;
     long.tick(0.146);
-    let after_long: f32 = long.scroll("sv")[0];
-    assert!(after_long <= 3.0, "one 146 ms tick never slings the content past the edge: {pulled} -> {after_long}");
-    assert!(after_long >= pulled - 1.0, "and never deeper than the pull it started from: {pulled} -> {after_long}");
+    let after_long: Epx = long.scroll("sv").x;
+    assert!(after_long <= Epx(3.0), "one 146 ms tick never slings the content past the edge: {pulled} -> {after_long}");
+    assert!(after_long >= pulled - Epx(1.0), "and never deeper than the pull it started from: {pulled} -> {after_long}");
     let mut short = Fx::new(WIDE_STRIP);
     swipe(&mut short);
     for _ in 0..146 {
         short.tick(0.001);
     }
-    let after_short: f32 = short.scroll("sv")[0];
-    assert!((after_long - after_short).abs() < 1.5, "one long tick equals many short ones: {after_long} vs {after_short}");
+    let after_short: Epx = short.scroll("sv").x;
+    assert!((after_long - after_short).abs() < Epx(1.5), "one long tick equals many short ones: {after_long} vs {after_short}");
 }
 
 /// GPAR6: `edit` fires per CHANGED value, not per touch sample (the
@@ -970,15 +971,15 @@ fn a_long_frame_after_a_lift_never_slings_the_strip_past_its_range() {
 #[test]
 fn slider_edit_streams_changed_values_only() {
     let mut fx = Fx::new("View v { Slider s value=0, step=10, min=0, max=100, width=200, height=40, halign=left, valign=top }");
-    let ev = fx.touch(Phase::Down, 1.0, 20.0, 0.0);
+    let ev = fx.touch(Phase::Down, Epx(1.0), Epx(20.0), 0.0);
     assert!(ev.iter().all(|e| !matches!(e.kind, EventKind::Edit(_))), "a press at the current value says nothing: {ev:?}");
     let mut edits = 0;
     for i in 1..=40 {
-        let x = 1.0 + i as f32 * 4.5;
-        edits += fx.touch(Phase::Move, x, 20.0, i as f64 * 0.01).iter().filter(|e| matches!(e.kind, EventKind::Edit(_))).count();
+        let x: Epx = Epx(1.0 + i as f32 * 4.5);
+        edits += fx.touch(Phase::Move, x, Epx(20.0), i as f64 * 0.01).iter().filter(|e| matches!(e.kind, EventKind::Edit(_))).count();
     }
     assert!((7..=11).contains(&edits), "one edit per crossed step across the drag, got {edits}");
-    fx.touch(Phase::Up, 181.0, 20.0, 0.5);
+    fx.touch(Phase::Up, Epx(181.0), Epx(20.0), 0.5);
 }
 
 /// GPAR8: press, slide DOWN off the switch, lift — the release always
@@ -990,9 +991,9 @@ fn toggle_slide_off_and_lift_still_settles() {
     let mut fx = Fx::new("View v { Toggle t halign=left, valign=top }");
     let t = fx.id("t");
     assert!(!fx.rt.has(t, SELECTED));
-    fx.touch(Phase::Down, 20.0, 10.0, 0.0);
-    fx.touch(Phase::Move, 20.0, 90.0, 0.1);
-    let ev = fx.touch(Phase::Up, 20.0, 90.0, 0.2);
+    fx.touch(Phase::Down, Epx(20.0), Epx(10.0), 0.0);
+    fx.touch(Phase::Move, Epx(20.0), Epx(90.0), 0.1);
+    let ev = fx.touch(Phase::Up, Epx(20.0), Epx(90.0), 0.2);
     assert!(fx.rt.has(t, SELECTED), "the lift settles the flip");
     assert!(ev.iter().any(|e| matches!(e.kind, EventKind::Change(_))), "{ev:?}");
 }

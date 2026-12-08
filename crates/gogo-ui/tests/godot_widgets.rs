@@ -34,10 +34,11 @@ use gogo_ui::diag::Diagnostic;
 use gogo_ui::KeptFrame;
 use gogo_ui::draw::{Draw, draw, hit};
 use gogo_ui::input::{Input, Phase, Touch};
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{Auto, Kind, NodeId, PropKey, Color_Straight_Srgb_4xU8_RGBA, Value};
 use gogo_ui::runtime::{DISABLED, Runtime, resolve, resolve_animated};
 use gogo_ui::{Compiled, Page, compile};
+use gogo_ui::{Epx, PointEpx};
 
 fn ok(src: &str) -> Compiled {
     let c = compile(src, &|_| None);
@@ -63,10 +64,10 @@ fn builds(src: &str) -> bool {
 }
 
 fn lay(page: &Page, rt: &Runtime) -> KeptFrame {
-    KeptFrame::fresh(page, resolve(page, rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance)
+    KeptFrame::fresh(page, resolve(page, rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance)
 }
 
-fn rects_of(page: &Page) -> Vec<Rect> {
+fn rects_of(page: &Page) -> Vec<RectEpx> {
     lay(page, &Runtime::new(page)).rects().to_vec()
 }
 
@@ -165,7 +166,7 @@ fn widget_instance_params_passthrough_and_bare_slot() {
     let p = &c.page;
     let root = find(p, "sizeSlider");
     assert_eq!(p.nodes[root.index()].kind, Kind::Column, "{:?}", p.nodes[root.index()]);
-    assert_eq!(p.nodes[root.index()].placement.min_width, 240.0, "{:?}", p.nodes[root.index()].placement);
+    assert_eq!(p.nodes[root.index()].placement.min_width, Epx(240.0), "{:?}", p.nodes[root.index()].placement);
     let children = kids(p, root);
     assert_eq!(children.len(), 2, "{children:?}");
     let (label, slider) = (children[0], children[1]);
@@ -208,8 +209,8 @@ fn an_unwired_signal_of_a_widget_goes_nowhere() {
     let rects = f.rects();
     let slider = kids(p, find(p, "sizeSlider"))[1];
     let s = rects[slider.index()];
-    input.touch(p, &mut rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Down, x: s.x + s.w * 0.5, y: s.y + s.h * 0.5, t: 0.0, id: 1, ..Touch::PLAIN });
-    let ev = input.touch(p, &mut rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Up, x: s.x + s.w * 0.5, y: s.y + s.h * 0.5, t: 0.1, id: 1, ..Touch::PLAIN });
+    input.touch(p, &mut rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Down, at: PointEpx { x: s.x + s.w * 0.5, y: s.y + s.h * 0.5 }, t: 0.0, id: 1, ..Touch::PLAIN });
+    let ev = input.touch(p, &mut rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Up, at: PointEpx { x: s.x + s.w * 0.5, y: s.y + s.h * 0.5 }, t: 0.1, id: 1, ..Touch::PLAIN });
     let change = ev.iter().find(|e| matches!(e.kind, gogo_ui::EventKind::Change(_))).unwrap_or_else(|| panic!("{ev:?}"));
     assert_eq!(change.action, None, "no `on:changed` on the placement: {change:?}");
     assert!(!gogo_ui::emit::handler_names(p).iter().any(|n| n == "sizeSlider"), "the instance's name is no handler");
@@ -338,7 +339,7 @@ fn named_slot_is_a_clipped_passive_region_holding_its_default() {
     let f = lay(p, &rt);
     let rects = f.rects();
     let h = rects[header.index()];
-    assert_eq!(hit(p, f.frame(), h.x + 1.0, h.y + 1.0, false), None);
+    assert_eq!(hit(p, f.frame(), PointEpx { x: h.x + Epx(1.0), y: h.y + Epx(1.0) }, false), None);
     let list = draw(p, f.frame());
     assert!(list.iter().any(|d| matches!(d, Draw::ClipPush(r) if *r == h)), "{list:#?}");
 }
@@ -366,8 +367,8 @@ fn slot_line_box_props_land_on_the_region() {
     assert_eq!(p.prop(track, PropKey::Background), Some(Value::VColor(Color_Straight_Srgb_4xU8_RGBA([0x33, 0x22, 0x11, 0xFF]))), "{:?}", p.node_props(track));
     assert_eq!(p.prop(track, PropKey::CornerRadius), Some(Value::VNum(2.0)), "{:?}", p.node_props(track));
     let pl = p.nodes[track.index()].placement;
-    assert_eq!(pl.padding, [3.0; 4], "{pl:?}");
-    assert_eq!(pl.height, gogo_ui::page::Len::Exact(4.0), "{pl:?}");
+    assert_eq!(pl.padding, [Epx(3.0); 4], "{pl:?}");
+    assert_eq!(pl.height, gogo_ui::page::Len::Exact(Epx(4.0)), "{pl:?}");
 }
 
 /// `slotn.content-prop-routed` 3247-3253: a CONTENT prop on a slot line
@@ -398,8 +399,8 @@ fn slot_padding_insets_the_fill_child() {
     let rects = rects_of(p);
     let area = rects[(find(p, "p/area")).index()];
     let inner = rects[(find(p, "p/inner")).index()];
-    assert_eq!((inner.x, inner.right()), (area.x + 8.0, area.right() - 8.0), "area {area:?} inner {inner:?}");
-    assert_eq!((inner.y, inner.bottom()), (area.y + 8.0, area.bottom() - 8.0), "area {area:?} inner {inner:?}");
+    assert_eq!((inner.x, inner.right()), (area.x + Epx(8.0), area.right() - Epx(8.0)), "area {area:?} inner {inner:?}");
+    assert_eq!((inner.y, inner.bottom()), (area.y + Epx(8.0), area.bottom() - Epx(8.0)), "area {area:?} inner {inner:?}");
 }
 
 /// `slotn.min-ok`, `slotn.min-derives` 3278-3291: a slot region's minimum
@@ -413,9 +414,9 @@ fn slot_minimum_is_content_plus_padding() {
     let p = &c.page;
     let rects = rects_of(p);
     let icon = rects[(find(p, "m/icon")).index()];
-    assert_eq!((icon.w, icon.h), (32.0, 22.0), "{rects:?}");
+    assert_eq!((icon.w, icon.h), (Epx(32.0), Epx(22.0)), "{rects:?}");
     let m = rects[(find(p, "m")).index()];
-    assert_eq!((m.w, m.h), (32.0, 22.0), "{rects:?}");
+    assert_eq!((m.w, m.h), (Epx(32.0), Epx(22.0)), "{rects:?}");
 }
 
 /// `slotn.nested-ok` 3310 (PORT: it builds) and `slotn.nested-survives`,
@@ -512,10 +513,10 @@ fn value_param_reaches_the_label_and_the_slot_fractions() {
     assert_eq!(p.nodes[thumb.index()].auto, Auto::Position(0.25));
     let rects = rects_of(p);
     let track = rects[(find(p, "gain/track")).index()];
-    assert_eq!((track.x, track.w), (0.0, 200.0), "{rects:?}");
-    assert_eq!(rects[progress.index()].w, 50.0, "{rects:?}");
-    assert_eq!(rects[thumb.index()].x, 47.0, "{rects:?}");
-    assert_eq!(rects[thumb.index()].w, 12.0, "{rects:?}");
+    assert_eq!((track.x, track.w), (Epx(0.0), Epx(200.0)), "{rects:?}");
+    assert_eq!(rects[progress.index()].w, Epx(50.0), "{rects:?}");
+    assert_eq!(rects[thumb.index()].x, Epx(47.0), "{rects:?}");
+    assert_eq!(rects[thumb.index()].w, Epx(12.0), "{rects:?}");
     let texts = drawn_texts(p);
     assert!(texts.iter().any(|t| t.starts_with("25")), "{texts:?}");
 }
@@ -535,16 +536,16 @@ fn value_write_moves_the_couplings_with_a_glide() {
     let thumb = find(&page, "gain/thumb");
     let mut rt = Runtime::new(&page);
     rt.set_value(&mut page, root, 75.0);
-    let f = KeptFrame::fresh(&page, resolve_animated(&page, &mut rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+    let f = KeptFrame::fresh(&page, resolve_animated(&page, &mut rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
     let texts: Vec<String> = draw(&page, f.frame()).iter().filter_map(|d| if let Draw::Text { text, .. } = d { Some(page.str(*text).to_string()) } else { None }).collect();
     assert!(texts.iter().any(|t| t.starts_with("75")), "the label follows at once: {texts:?}");
     assert!(rt.animating(), "the fraction glides (0.12 s default feel)");
     rt.tick(&mut page, 0.2);
     assert!(!rt.animating(), "past the 0.12 s rule the glide has landed");
-    let f = KeptFrame::fresh(&page, resolve_animated(&page, &mut rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+    let f = KeptFrame::fresh(&page, resolve_animated(&page, &mut rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
     let rects = f.rects();
-    assert!((rects[progress.index()].w - 150.0).abs() < 1e-3, "{rects:?}");
-    assert!((rects[thumb.index()].x - 141.0).abs() < 1e-3, "{rects:?}");
+    assert!((rects[progress.index()].w - Epx(150.0)).abs() < Epx(1e-3), "{rects:?}");
+    assert!((rects[thumb.index()].x - Epx(141.0)).abs() < Epx(1e-3), "{rects:?}");
 }
 
 /// `ctl.key-increment` 3468-3474: a RIGHT key on the focused control steps
@@ -722,8 +723,8 @@ fn fill_width_content_is_fine_in_a_sized_position_slot() {
     let p = &c.page;
     let rects = rects_of(p);
     let thumb = find(p, "b/thumb");
-    assert_eq!(rects[thumb.index()].w, 20.0, "{rects:?}");
-    assert_eq!(rects[(kids(p, thumb)[0]).index()].w, 20.0, "{rects:?}");
+    assert_eq!(rects[thumb.index()].w, Epx(20.0), "{rects:?}");
+    assert_eq!(rects[(kids(p, thumb)[0]).index()].w, Epx(20.0), "{rects:?}");
 }
 
 /// `ctl.err-d9` 3596-3603: `state hover` names a built-in — it must be
@@ -869,7 +870,7 @@ fn coupling_clauses_continue_after_a_trailing_comma() {
     let p = &c.page;
     let slot = find(p, "c/p");
     assert_eq!(p.nodes[slot.index()].auto, Auto::Position(0.0));
-    assert_eq!(p.nodes[slot.index()].placement.width, gogo_ui::page::Len::Exact(20.0));
+    assert_eq!(p.nodes[slot.index()].placement.width, gogo_ui::page::Len::Exact(Epx(20.0)));
 }
 
 /// `d134.g3002-note-quotes` 3715-3716: a `style … for=Fader,
@@ -912,7 +913,7 @@ fn undeclared_contract_state_is_refused_listing_the_available_ones() {
 
 /// The texts the page shows now, with what code wrote since the build.
 fn shown_texts(page: &Page, rt: &mut Runtime) -> Vec<String> {
-    let f = KeptFrame::fresh(page, resolve_animated(page, rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+    let f = KeptFrame::fresh(page, resolve_animated(page, rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
     draw(page, f.frame()).iter().filter_map(|d| if let Draw::Text { text, .. } = d { Some(page.str(*text).to_string()) } else { None }).collect()
 }
 

@@ -2,9 +2,10 @@
 //! `when screen.landscapeSmall { card.width = 420 }` beside the body — and
 //! the pose compiles once per instance as a DEFAULT: a page's pose on the
 //! same instance wins, and the two never clash as two writers.
-use gogo_ui::layout::{FixedAdvance, Rect, layout};
+use gogo_ui::layout::{FixedAdvance, RectEpx, layout};
 use gogo_ui::runtime::{Runtime, resolve};
 use gogo_ui::{Orientation, Page, ScreenClass, compile};
+use gogo_ui::Epx;
 
 fn cards() -> Page {
     let src = "widget Card {
@@ -20,7 +21,7 @@ View v { Column { Card a; Card b { when screen.landscapeSmall width=300 } } }";
     c.page
 }
 
-fn widths(page: &Page, rt: &Runtime, view: Rect) -> (f32, f32) {
+fn widths(page: &Page, rt: &Runtime, view: RectEpx) -> (Epx, Epx) {
     let res = resolve(page, rt);
     let rects = layout(page, &res, view, &FixedAdvance);
     // The body root IS the instance (`a/card` aliases `a`).
@@ -32,11 +33,11 @@ fn a_widgets_screen_pose_lands_per_instance_and_the_pages_pose_wins() {
     let page = cards();
     let mut rt = Runtime::new(&page);
     rt.set_screen(&page, Orientation::Portrait, ScreenClass::PortraitSmall);
-    assert_eq!(widths(&page, &rt, Rect::new(0.0, 0.0, 360.0, 800.0)), (360.0, 360.0), "portrait: the body's own width=fill");
+    assert_eq!(widths(&page, &rt, RectEpx::new(0.0, 0.0, 360.0, 800.0)), (Epx(360.0), Epx(360.0)), "portrait: the body's own width=fill");
     rt.set_screen(&page, Orientation::Landscape, ScreenClass::LandscapeSmall);
-    let (a, b) = widths(&page, &rt, Rect::new(0.0, 0.0, 800.0, 360.0));
-    assert_eq!(a, 420.0, "the widget's pose, per instance");
-    assert_eq!(b, 300.0, "the page's instance-line pose wins over the widget's default");
+    let (a, b) = widths(&page, &rt, RectEpx::new(0.0, 0.0, 800.0, 360.0));
+    assert_eq!(a, Epx(420.0), "the widget's pose, per instance");
+    assert_eq!(b, Epx(300.0), "the page's instance-line pose wins over the widget's default");
 }
 
 /// Any other state word at widget scope still names nothing to answer.
@@ -67,19 +68,19 @@ View v { Column { Strip a; Strip b } }";
     assert!(!gogo_ui::has_errors(&c.diags), "{:#?}", c.diags);
     let page: Page = c.page;
     let mut rt = Runtime::new(&page);
-    let places = |rt: &Runtime, view: Rect, instance: &str| -> (Rect, Rect) {
+    let places = |rt: &Runtime, view: RectEpx, instance: &str| -> (RectEpx, RectEpx) {
         let rects = layout(&page, &resolve(&page, rt), view, &FixedAdvance);
         (rects[page.find(&format!("{instance}/first")).unwrap()], rects[page.find(&format!("{instance}/second")).unwrap()])
     };
     rt.set_screen(&page, Orientation::Portrait, ScreenClass::PortraitSmall);
     for instance in ["a", "b"] {
-        let (first, second) = places(&rt, Rect::new(0.0, 0.0, 360.0, 800.0), instance);
-        assert_eq!((second.x, second.y), (first.x, first.y + 10.0), "{instance}, portrait: one under the other, at home");
+        let (first, second) = places(&rt, RectEpx::new(0.0, 0.0, 360.0, 800.0), instance);
+        assert_eq!((second.x, second.y), (first.x, first.y + Epx(10.0)), "{instance}, portrait: one under the other, at home");
     }
     rt.set_screen(&page, Orientation::Landscape, ScreenClass::LandscapeSmall);
-    let (a_first, a_second) = places(&rt, Rect::new(0.0, 0.0, 800.0, 360.0), "a");
-    let (b_first, _) = places(&rt, Rect::new(0.0, 0.0, 800.0, 360.0), "b");
-    assert_eq!((a_second.x, a_second.y), (a_first.x + 10.0, a_first.y), "landscape: side by side, in the seats");
+    let (a_first, a_second) = places(&rt, RectEpx::new(0.0, 0.0, 800.0, 360.0), "a");
+    let (b_first, _) = places(&rt, RectEpx::new(0.0, 0.0, 800.0, 360.0), "b");
+    assert_eq!((a_second.x, a_second.y), (a_first.x + Epx(10.0), a_first.y), "landscape: side by side, in the seats");
     assert!(b_first.y > a_first.y, "each instance in its own seats: {a_first:?} {b_first:?}");
 }
 

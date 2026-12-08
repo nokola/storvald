@@ -12,10 +12,11 @@
 //! `Runtime::set_prop` here; `x.visible = false` is `Runtime::set_visible`
 //! (gone). Godot sized a detached container with `g.size = …`; here the
 //! grid gets `width=`/`height=` at the top-left of a View.
-use gogo_ui::layout::{FixedAdvance, Rect, TextMeasure, layout};
+use gogo_ui::layout::{FixedAdvance, RectEpx, TextMeasure, layout};
 use gogo_ui::page::{PropKey, Value};
 use gogo_ui::runtime::{Runtime, resolve};
 use gogo_ui::{Compiled, Page, compile};
+use gogo_ui::{Epx, SizeEpx, SizePx};
 
 fn build(src: &str) -> Compiled {
     compile(src, &|_| None)
@@ -47,20 +48,20 @@ fn warnings(src: &str) -> Vec<String> {
     c.diags.iter().filter(|d| d.severity == gogo_ui::Severity::Warning).map(|d| d.message.clone()).collect()
 }
 
-fn lay(src: &str, w: f32, h: f32) -> (Page, Vec<Rect>) {
+fn lay(src: &str, w: f32, h: f32) -> (Page, Vec<RectEpx>) {
     let c = ok(src);
     let rt = Runtime::new(&c.page);
     let res = resolve(&c.page, &rt);
-    let rects = layout(&c.page, &res, Rect::new(0.0, 0.0, w, h), &FixedAdvance);
+    let rects = layout(&c.page, &res, RectEpx::new(0.0, 0.0, w, h), &FixedAdvance);
     (c.page, rects)
 }
 
-fn relay(page: &Page, rt: &Runtime, w: f32, h: f32) -> Vec<Rect> {
+fn relay(page: &Page, rt: &Runtime, w: f32, h: f32) -> Vec<RectEpx> {
     let res = resolve(page, rt);
-    layout(page, &res, Rect::new(0.0, 0.0, w, h), &FixedAdvance)
+    layout(page, &res, RectEpx::new(0.0, 0.0, w, h), &FixedAdvance)
 }
 
-fn rect(p: &Page, r: &[Rect], name: &str) -> Rect {
+fn rect(p: &Page, r: &[RectEpx], name: &str) -> RectEpx {
     r[(p.find(name).unwrap_or_else(|| panic!("no node {name}"))).index()]
 }
 
@@ -68,11 +69,11 @@ fn rect(p: &Page, r: &[Rect], name: &str) -> Rect {
 struct Pic;
 
 impl TextMeasure for Pic {
-    fn measure(&self, text: &str, font_size: f32, max_width: Option<f32>, font: Option<&str>) -> (f32, f32) {
+    fn measure(&self, text: &str, font_size: Epx, max_width: Option<Epx>, font: Option<&str>) -> SizeEpx {
         FixedAdvance.measure(text, font_size, max_width, font)
     }
-    fn image_size(&self, _key: gogo_ui::ImageKey) -> Option<(f32, f32)> {
-        Some((100.0, 50.0))
+    fn image_size(&self, _key: gogo_ui::ImageKey) -> Option<SizePx> {
+        Some(SizePx::new(100.0, 50.0))
     }
 }
 
@@ -95,8 +96,8 @@ fn grid_track_list_parses_every_value_kind() {
     // GPAR114 (round 4): the `$w` track LAYS OUT at its theme number —
     // it used to fall through grid_tracks' catch-all and fill.
     let (page, rects) = lay("theme { $w = 50 }\nView v { Grid g cols=[$w, fill], width=200, height=100, halign=left, valign=top {\n  row { Rectangle a min_size=5x5; Rectangle b min_size=5x5 }\n } }\n", 400.0, 400.0);
-    assert_eq!(rect(&page, &rects, "a").w, 50.0, "{:?}", rect(&page, &rects, "a"));
-    assert_eq!(rect(&page, &rects, "b").w, 150.0, "{:?}", rect(&page, &rects, "b"));
+    assert_eq!(rect(&page, &rects, "a").w, Epx(50.0), "{:?}", rect(&page, &rects, "a"));
+    assert_eq!(rect(&page, &rects, "b").w, Epx(150.0), "{:?}", rect(&page, &rects, "b"));
     ok("View v { Grid g cols=[80,\n        hug,\n] { } }\n");
     assert!(fails("View v { Grid g cols=[80, hug { } }\n"), "an unclosed list must not build");
 }
@@ -118,14 +119,14 @@ const ROW_FORM: &str = "View v {\n Grid g cols=[40, hug, fill], width=200, heigh
 #[test]
 fn row_form_px_hug_fill_tracks_and_col_span() {
     let (p, r) = lay(ROW_FORM, 400.0, 400.0);
-    assert_eq!(rect(&p, &r, "a"), Rect::new(0.0, 0.0, 40.0, 30.0), "{r:?}");
-    assert_eq!(rect(&p, &r, "b"), Rect::new(40.0, 0.0, 20.0, 30.0), "{r:?}");
-    assert_eq!(rect(&p, &r, "c"), Rect::new(60.0, 0.0, 140.0, 30.0), "{r:?}");
-    assert_eq!(rect(&p, &r, "d"), Rect::new(0.0, 30.0, 200.0, 25.0), "{r:?}");
+    assert_eq!(rect(&p, &r, "a"), RectEpx::new(0.0, 0.0, 40.0, 30.0), "{r:?}");
+    assert_eq!(rect(&p, &r, "b"), RectEpx::new(40.0, 0.0, 20.0, 30.0), "{r:?}");
+    assert_eq!(rect(&p, &r, "c"), RectEpx::new(60.0, 0.0, 140.0, 30.0), "{r:?}");
+    assert_eq!(rect(&p, &r, "d"), RectEpx::new(0.0, 30.0, 200.0, 25.0), "{r:?}");
     // The minimum: the same grid hugging both axes.
     let (p, r) = lay(&ROW_FORM.replace("width=200, height=100, ", ""), 400.0, 400.0);
     let g = rect(&p, &r, "g");
-    assert_eq!((g.w, g.h), (65.0, 55.0), "{g:?}");
+    assert_eq!((g.w, g.h), (Epx(65.0), Epx(55.0)), "{g:?}");
 }
 
 /// `_grid_tests` 11169-11192: fill tracks share by weight (1:3 of 400 =
@@ -136,10 +137,10 @@ fn fill_tracks_share_by_weight_fractions_too() {
     let (p, r) = lay("View v {\n Grid g cols=[fill, fill(3)], width=400, height=50, halign=left, valign=top {\n  row { Rectangle a min_size=10x10; Rectangle b min_size=10x10 }\n }\n}\n", 500.0, 500.0);
     let a = rect(&p, &r, "a");
     let b = rect(&p, &r, "b");
-    assert!(a.w == 100.0 && b.x == 100.0 && b.w == 300.0, "{a:?} {b:?}");
+    assert!(a.w == Epx(100.0) && b.x == Epx(100.0) && b.w == Epx(300.0), "{a:?} {b:?}");
     let (p, r) = lay("View v {\n Grid g cols=[fill(1.618), fill], width=261.8, height=20, halign=left, valign=top {\n  row { Rectangle a min_size=1x1; Rectangle b min_size=1x1 }\n }\n}\n", 500.0, 500.0);
     let a = rect(&p, &r, "a");
-    assert!((a.w - 161.8).abs() < 0.01, "{a:?}");
+    assert!((a.w - Epx(161.8)).abs() < Epx(0.01), "{a:?}");
 }
 
 /// `gogo_grid.gd` 58-108 (GP34, the span-deficit rule): a spanning
@@ -152,10 +153,10 @@ fn span_deficit_spreads_over_the_hug_tracks() {
     let (p, r) = lay("View v {\n Grid g cols=[30, hug, hug], halign=left, valign=top {\n  row { Rectangle a min_size=10x10; Rectangle b min_size=10x10; Rectangle c min_size=10x10 }\n  row { Rectangle d min_size=100x10, col_span=3 }\n }\n}\n", 400.0, 400.0);
     let b = rect(&p, &r, "b");
     let c = rect(&p, &r, "c");
-    assert_eq!(b.x, 30.0, "{b:?}");
-    assert_eq!(c.x, 65.0, "the first hug track grew to 35 (10 + half the 50 deficit): {c:?}");
+    assert_eq!(b.x, Epx(30.0), "{b:?}");
+    assert_eq!(c.x, Epx(65.0), "the first hug track grew to 35 (10 + half the 50 deficit): {c:?}");
     let d = rect(&p, &r, "d");
-    assert_eq!(d.w, 100.0, "the spanner gets its need: {d:?}");
+    assert_eq!(d.w, Epx(100.0), "the spanner gets its need: {d:?}");
 }
 
 const ROW_SPAN: &str = "View v {\n Grid g cols=[hug, hug], width=40, height=50, halign=left, valign=top {\n  row { Rectangle a min_size=20x20; Rectangle e min_size=20x20, row_span=2 }\n  row { Rectangle b min_size=20x30; skip }\n }\n}\n";
@@ -166,7 +167,7 @@ const ROW_SPAN: &str = "View v {\n Grid g cols=[hug, hug], width=40, height=50, 
 #[test]
 fn a_skip_under_a_row_span_keeps_the_neighbour_in_its_track() {
     let (p, r) = lay(ROW_SPAN, 400.0, 400.0);
-    assert_eq!(rect(&p, &r, "b"), Rect::new(0.0, 20.0, 20.0, 30.0), "{r:?}");
+    assert_eq!(rect(&p, &r, "b"), RectEpx::new(0.0, 20.0, 20.0, 30.0), "{r:?}");
 }
 
 /// `_grid_tests` 11212: a `row_span=2` cell is as tall as both rows it
@@ -174,7 +175,7 @@ fn a_skip_under_a_row_span_keeps_the_neighbour_in_its_track() {
 #[test]
 fn a_row_span_cell_covers_both_rows() {
     let (p, r) = lay(ROW_SPAN, 400.0, 400.0);
-    assert_eq!(rect(&p, &r, "e"), Rect::new(20.0, 0.0, 20.0, 50.0), "{r:?}");
+    assert_eq!(rect(&p, &r, "e"), RectEpx::new(20.0, 0.0, 20.0, 50.0), "{r:?}");
 }
 
 /// `_grid_tests` 11225-11231: an interior `skip` leaves a hole — the next
@@ -182,7 +183,7 @@ fn a_row_span_cell_covers_both_rows() {
 #[test]
 fn an_interior_skip_leaves_a_hole() {
     let (p, r) = lay("View v {\n Grid g cols=[20, hug, hug], width=60, height=20, halign=left, valign=top {\n  row { skip; Rectangle a min_size=10x10 }\n }\n}\n", 400.0, 400.0);
-    assert_eq!(rect(&p, &r, "a").x, 20.0, "{r:?}");
+    assert_eq!(rect(&p, &r, "a").x, Epx(20.0), "{r:?}");
 }
 
 const DEFICIT: &str = "View v {\n Grid g cols=[hug, hug], width=60, height=20, halign=left, valign=top {\n  row { Rectangle a min_size=10x10; Rectangle b min_size=10x10 }\n  row { Rectangle s min_size=60x10, col_span=2 }\n }\n}\n";
@@ -200,11 +201,11 @@ fn a_spanned_cell_over_hug_tracks_builds() {
 #[test]
 fn a_spanned_cells_deficit_spreads_into_hug_tracks() {
     let (p, r) = lay(&DEFICIT.replace("width=60, height=20, ", ""), 400.0, 400.0);
-    assert_eq!(rect(&p, &r, "g").w, 60.0, "{r:?}");
+    assert_eq!(rect(&p, &r, "g").w, Epx(60.0), "{r:?}");
     let (p, r) = lay(DEFICIT, 400.0, 400.0);
     let a = rect(&p, &r, "a");
     let b = rect(&p, &r, "b");
-    assert!(a.w == 30.0 && b.x == 30.0, "{a:?} {b:?}");
+    assert!(a.w == Epx(30.0) && b.x == Epx(30.0), "{a:?} {b:?}");
 }
 
 /// `_grid_tests` 11263-11270: a cell aligns inside its track × row with
@@ -213,7 +214,7 @@ fn a_spanned_cells_deficit_spreads_into_hug_tracks() {
 #[test]
 fn a_cell_aligns_inside_its_cell_with_halign_valign() {
     let (p, r) = lay("View v {\n Grid g cols=[100], width=100, height=50, halign=left, valign=top {\n  row height=50 { Rectangle a min_size=10x10, halign=center, valign=bottom }\n }\n}\n", 400.0, 400.0);
-    assert_eq!(rect(&p, &r, "a"), Rect::new(45.0, 40.0, 10.0, 10.0), "{r:?}");
+    assert_eq!(rect(&p, &r, "a"), RectEpx::new(45.0, 40.0, 10.0, 10.0), "{r:?}");
 }
 
 /// `_grid_tests` 11281-11291: a hidden cell keeps its cell but stops
@@ -226,10 +227,10 @@ fn a_gone_cell_keeps_its_cell_and_stops_sizing_its_track() {
     let a = page.find("a").unwrap();
     let mut rt = Runtime::new(&page);
     let r = relay(&page, &rt, 400.0, 400.0);
-    assert_eq!(rect(&page, &r, "b").x, 30.0, "{r:?}");
+    assert_eq!(rect(&page, &r, "b").x, Epx(30.0), "{r:?}");
     rt.set_visible(&mut page, a, false);
     let r = relay(&page, &rt, 400.0, 400.0);
-    assert_eq!(rect(&page, &r, "b").x, 0.0, "{r:?}");
+    assert_eq!(rect(&page, &r, "b").x, Epx(0.0), "{r:?}");
 }
 
 /// `_grid_tests` 11305: a grid with a px track and a fill track builds
@@ -247,7 +248,7 @@ const NESTED: &str = "widget Chip $label=\"x\" {\n Label c text=$label\n}\nView 
 #[test]
 fn nested_grid_and_widget_instance_are_cells() {
     let (p, r) = lay(NESTED, 400.0, 400.0);
-    assert_eq!(rect(&p, &r, "cell2").x, 12.0, "{r:?}");
+    assert_eq!(rect(&p, &r, "cell2").x, Epx(12.0), "{r:?}");
 }
 
 /// `_grid_tests` 11341: `row_height=40` on the grid is every row's height
@@ -255,7 +256,7 @@ fn nested_grid_and_widget_instance_are_cells() {
 #[test]
 fn row_height_on_the_grid_is_the_default_row_height() {
     let (p, r) = lay(NESTED, 400.0, 400.0);
-    assert_eq!(rect(&p, &r, "inner").h, 40.0, "{r:?}");
+    assert_eq!(rect(&p, &r, "inner").h, Epx(40.0), "{r:?}");
 }
 
 const AREAS: &str = "View v {\n Grid g cols=[hug, fill], width=200, height=150, halign=left, valign=top,\n        areas=[\"header header : 30\",\n               \"nav    body   : fill\",\n               \"footer footer : 20\"] {\n  Rectangle header min_size=10x10\n  Rectangle nav min_size=25x10\n  Rectangle body min_size=10x10\n  Rectangle footer min_size=10x10\n }\n}\n";
@@ -265,10 +266,10 @@ const AREAS: &str = "View v {\n Grid g cols=[hug, fill], width=200, height=150, 
 #[test]
 fn areas_form_places_cells_by_name_with_row_heights() {
     let (p, r) = lay(AREAS, 400.0, 400.0);
-    assert_eq!(rect(&p, &r, "header"), Rect::new(0.0, 0.0, 200.0, 30.0), "{r:?}");
-    assert_eq!(rect(&p, &r, "nav"), Rect::new(0.0, 30.0, 25.0, 100.0), "{r:?}");
-    assert_eq!(rect(&p, &r, "body"), Rect::new(25.0, 30.0, 175.0, 100.0), "{r:?}");
-    assert_eq!(rect(&p, &r, "footer"), Rect::new(0.0, 130.0, 200.0, 20.0), "{r:?}");
+    assert_eq!(rect(&p, &r, "header"), RectEpx::new(0.0, 0.0, 200.0, 30.0), "{r:?}");
+    assert_eq!(rect(&p, &r, "nav"), RectEpx::new(0.0, 30.0, 25.0, 100.0), "{r:?}");
+    assert_eq!(rect(&p, &r, "body"), RectEpx::new(25.0, 30.0, 175.0, 100.0), "{r:?}");
+    assert_eq!(rect(&p, &r, "footer"), RectEpx::new(0.0, 130.0, 200.0, 20.0), "{r:?}");
 }
 
 /// `_grid_tests` 11381-11384: a `.` hole in an areas row is fine; an area
@@ -373,7 +374,7 @@ fn canvas_is_an_unknown_node_type() {
 fn an_empty_grid_is_legal() {
     ok("View v { Grid g cols=[hug] { } }\n");
     let (p, r) = lay("View v { Grid g cols=[hug] { } }\n", 100.0, 100.0);
-    assert_eq!(rect(&p, &r, "g").w, 100.0, "{r:?}");
+    assert_eq!(rect(&p, &r, "g").w, Epx(100.0), "{r:?}");
 }
 
 /// `_grid_tests` 11495-11515: an areas error points at the offending row
@@ -473,16 +474,16 @@ fn tiles_lattice_units_full_row_span_wrap_and_cols_flip() {
     let t = page.find("t").unwrap();
     let mut rt = Runtime::new(&page);
     let r = relay(&page, &rt, 400.0, 400.0);
-    assert_eq!(rect(&page, &r, "hdr"), Rect::new(0.0, 0.0, 200.0, 16.0), "{r:?}");
-    assert_eq!(rect(&page, &r, "a"), Rect::new(0.0, 16.0, 100.0, 40.0), "{r:?}");
-    assert_eq!(rect(&page, &r, "b"), Rect::new(100.0, 16.0, 100.0, 30.0), "own height, top-aligned: {r:?}");
-    assert_eq!(rect(&page, &r, "w"), Rect::new(0.0, 56.0, 200.0, 25.0), "{r:?}");
-    assert_eq!(rect(&page, &r, "c"), Rect::new(0.0, 81.0, 100.0, 20.0), "{r:?}");
-    assert_eq!(rect(&page, &r, "t").h, 101.0, "{r:?}");
+    assert_eq!(rect(&page, &r, "hdr"), RectEpx::new(0.0, 0.0, 200.0, 16.0), "{r:?}");
+    assert_eq!(rect(&page, &r, "a"), RectEpx::new(0.0, 16.0, 100.0, 40.0), "{r:?}");
+    assert_eq!(rect(&page, &r, "b"), RectEpx::new(100.0, 16.0, 100.0, 30.0), "own height, top-aligned: {r:?}");
+    assert_eq!(rect(&page, &r, "w"), RectEpx::new(0.0, 56.0, 200.0, 25.0), "{r:?}");
+    assert_eq!(rect(&page, &r, "c"), RectEpx::new(0.0, 81.0, 100.0, 20.0), "{r:?}");
+    assert_eq!(rect(&page, &r, "t").h, Epx(101.0), "{r:?}");
     rt.set_prop(t, PropKey::Cols, Value::VNum(4.0));
     let r = relay(&page, &rt, 400.0, 400.0);
     let a = rect(&page, &r, "a");
-    assert!(a == Rect::new(0.0, 16.0, 50.0, 40.0) && rect(&page, &r, "b").x == 50.0 && rect(&page, &r, "w").x == 100.0, "{r:?}");
+    assert!(a == RectEpx::new(0.0, 16.0, 50.0, 40.0) && rect(&page, &r, "b").x == Epx(50.0) && rect(&page, &r, "w").x == Epx(100.0), "{r:?}");
 }
 
 /// `_tiles_tests` 11644-11658: a span that cannot fit wraps whole and the
@@ -493,9 +494,9 @@ fn a_span_that_does_not_fit_wraps_whole_without_backfill() {
     let (p, r) = lay("View v {\n Tiles t cols=3, width=300, height=100, halign=left, valign=top {\n  Rectangle a min_size=10x10\n  Rectangle b min_size=10x10\n  Rectangle w span=2, min_size=10x12\n  Rectangle c min_size=10x10\n }\n}\n", 400.0, 400.0);
     let b = rect(&p, &r, "b");
     let w = rect(&p, &r, "w");
-    assert!(b.x == 100.0 && b.y == 0.0 && w == Rect::new(0.0, 10.0, 200.0, 12.0), "{b:?} {w:?}");
+    assert!(b.x == Epx(100.0) && b.y == Epx(0.0) && w == RectEpx::new(0.0, 10.0, 200.0, 12.0), "{b:?} {w:?}");
     let c = rect(&p, &r, "c");
-    assert!((c.x, c.y) == (200.0, 10.0), "{c:?}");
+    assert!((c.x, c.y) == (Epx(200.0), Epx(10.0)), "{c:?}");
 }
 
 const FIXED: &str = "View v {\n Tiles t cols=3, width=300, height=200, halign=left, valign=top {\n  Rectangle a full_row=true, min_size=10x20\n  Rectangle b full_row=true, min_size=10x20\n  Rectangle c full_row=true, min_size=10x20\n  Rectangle d full_row=true, min_size=10x20\n }\n}\n";
@@ -526,13 +527,13 @@ fn fixed_size_cells_pack_at_their_own_pitch() {
     }
     let r = relay(&page, &rt, 400.0, 400.0);
     let a = rect(&page, &r, "a");
-    assert!(a == Rect::new(0.0, 0.0, 66.0, 66.0) && rect(&page, &r, "b").x == 66.0 && rect(&page, &r, "d").x == 198.0, "{r:?}");
+    assert!(a == RectEpx::new(0.0, 0.0, 66.0, 66.0) && rect(&page, &r, "b").x == Epx(66.0) && rect(&page, &r, "d").x == Epx(198.0), "{r:?}");
     let a_id = page.find("a").unwrap();
     rt.set_prop(a_id, PropKey::Size, Value::VSize(None, None));
     rt.set_prop(a_id, PropKey::FullRow, Value::VBool(true));
     let r = relay(&page, &rt, 400.0, 400.0);
     let a = rect(&page, &r, "a");
-    assert!((a.w, a.h) == (300.0, 20.0), "{a:?}");
+    assert!((a.w, a.h) == (Epx(300.0), Epx(20.0)), "{a:?}");
 }
 
 /// D112 (`cells=natural`, the names-only effects catalog): a cell is as
@@ -556,18 +557,18 @@ fn natural_cells_pack_at_their_own_width_and_wrap() {
     let mut page = c.page;
     let mut rt = Runtime::new(&page);
     let r = relay(&page, &rt, 400.0, 400.0);
-    assert_eq!(rect(&page, &r, "hdr"), Rect::new(0.0, 0.0, 200.0, 16.0), "{r:?}");
-    assert_eq!(rect(&page, &r, "a"), Rect::new(0.0, 16.0, 80.0, 20.0), "own width: {r:?}");
-    assert_eq!(rect(&page, &r, "b"), Rect::new(80.0, 16.0, 120.0, 30.0), "span ignored, packs beside a: {r:?}");
-    assert_eq!(rect(&page, &r, "c"), Rect::new(0.0, 46.0, 50.0, 20.0), "wraps under the tallest: {r:?}");
-    assert_eq!(rect(&page, &r, "wide"), Rect::new(0.0, 66.0, 200.0, 10.0), "capped at the lattice: {r:?}");
-    assert_eq!(rect(&page, &r, "t").h, 76.0, "{r:?}");
+    assert_eq!(rect(&page, &r, "hdr"), RectEpx::new(0.0, 0.0, 200.0, 16.0), "{r:?}");
+    assert_eq!(rect(&page, &r, "a"), RectEpx::new(0.0, 16.0, 80.0, 20.0), "own width: {r:?}");
+    assert_eq!(rect(&page, &r, "b"), RectEpx::new(80.0, 16.0, 120.0, 30.0), "span ignored, packs beside a: {r:?}");
+    assert_eq!(rect(&page, &r, "c"), RectEpx::new(0.0, 46.0, 50.0, 20.0), "wraps under the tallest: {r:?}");
+    assert_eq!(rect(&page, &r, "wide"), RectEpx::new(0.0, 66.0, 200.0, 10.0), "capped at the lattice: {r:?}");
+    assert_eq!(rect(&page, &r, "t").h, Epx(76.0), "{r:?}");
     let t = page.find("t").unwrap();
     let lattice = page.intern("lattice");
     rt.set_prop(t, PropKey::Cells, Value::VIdent(lattice));
     let r = relay(&page, &rt, 400.0, 400.0);
-    assert_eq!(rect(&page, &r, "a"), Rect::new(0.0, 16.0, 100.0, 20.0), "back on the lattice: {r:?}");
-    assert_eq!(rect(&page, &r, "b"), Rect::new(0.0, 36.0, 200.0, 30.0), "span=2 counts again: {r:?}");
+    assert_eq!(rect(&page, &r, "a"), RectEpx::new(0.0, 16.0, 100.0, 20.0), "back on the lattice: {r:?}");
+    assert_eq!(rect(&page, &r, "b"), RectEpx::new(0.0, 36.0, 200.0, 30.0), "span=2 counts again: {r:?}");
 }
 
 /// `cells=` is a closed pair of words — a typo is a build error, not a
@@ -587,10 +588,10 @@ fn aspect_natural_image_tile_is_bitmap_exact() {
     let c = ok("View v {\n Tiles t cols=2, width=200, height=hug, halign=left, valign=top {\n  Image pic span=2, aspect=natural, source=\"res://pic.png\"\n }\n}\n");
     let rt = Runtime::new(&c.page);
     let res = resolve(&c.page, &rt);
-    let r = layout(&c.page, &res, Rect::new(0.0, 0.0, 400.0, 400.0), &Pic);
+    let r = layout(&c.page, &res, RectEpx::new(0.0, 0.0, 400.0, 400.0), &Pic);
     let pic = rect(&c.page, &r, "pic");
-    assert_eq!((pic.w, pic.h), (200.0, 100.0), "{pic:?}");
-    assert_eq!(rect(&c.page, &r, "t").h, 100.0, "{r:?}");
+    assert_eq!((pic.w, pic.h), (Epx(200.0), Epx(100.0)), "{pic:?}");
+    assert_eq!(rect(&c.page, &r, "t").h, Epx(100.0), "{r:?}");
 }
 
 /// `_tiles_tests` 11735-11747 (two user-caught regressions, 2026-07-12):
@@ -601,11 +602,11 @@ fn aspect_natural_image_tile_is_bitmap_exact() {
 fn tiles_under_a_hugging_parent_claim_the_widest_cells_own_minimum() {
     let (p, r) = lay("View v {\n Panel p halign=left, valign=top {\n  Tiles t cols=2 {\n   Rectangle a min_size=20x10\n   Rectangle b min_size=20x10\n   Rectangle w full_row=true, min_size=50x12\n  }\n }\n}\n", 400.0, 400.0);
     let t = rect(&p, &r, "t");
-    assert_eq!(t.w, 50.0, "widest OWN minimum: {t:?}");
-    assert_eq!((t.w, t.h), (50.0, 22.0), "{t:?}");
+    assert_eq!(t.w, Epx(50.0), "widest OWN minimum: {t:?}");
+    assert_eq!((t.w, t.h), (Epx(50.0), Epx(22.0)), "{t:?}");
     let b = rect(&p, &r, "b");
     let w = rect(&p, &r, "w");
-    assert!((b.x, b.y) == (25.0, 0.0) && w == Rect::new(0.0, 10.0, 50.0, 12.0), "{b:?} {w:?}");
+    assert!((b.x, b.y) == (Epx(25.0), Epx(0.0)) && w == RectEpx::new(0.0, 10.0, 50.0, 12.0), "{b:?} {w:?}");
 }
 
 /// `_tiles_tests` 11762-11772: a gone cell reflows away entirely (wrap
@@ -617,10 +618,10 @@ fn a_gone_tile_reflows_away() {
     let a = page.find("a").unwrap();
     let mut rt = Runtime::new(&page);
     let r = relay(&page, &rt, 400.0, 400.0);
-    assert_eq!(rect(&page, &r, "b").x, 100.0, "{r:?}");
+    assert_eq!(rect(&page, &r, "b").x, Epx(100.0), "{r:?}");
     rt.set_visible(&mut page, a, false);
     let r = relay(&page, &rt, 400.0, 400.0);
-    assert_eq!(rect(&page, &r, "b").x, 0.0, "{r:?}");
+    assert_eq!(rect(&page, &r, "b").x, Epx(0.0), "{r:?}");
 }
 
 /// `_tiles_tests` 11787-11790: widget instances are cells; `span=` on the
@@ -628,9 +629,9 @@ fn a_gone_tile_reflows_away() {
 #[test]
 fn widget_instances_are_tiles_and_span_on_the_instance_line() {
     let (p, r) = lay("widget Card $label=\"x\" {\n Panel p { Label c text=$label }\n}\nView v {\n Tiles t cols=3, width=300, height=100, halign=left, valign=top {\n  Card one label=\"a\"\n  Card two label=\"b\", span=2\n }\n}\n", 400.0, 400.0);
-    assert_eq!(rect(&p, &r, "one").w, 100.0, "{r:?}");
+    assert_eq!(rect(&p, &r, "one").w, Epx(100.0), "{r:?}");
     let two = rect(&p, &r, "two");
-    assert!((two.x, two.w) == (100.0, 200.0), "{two:?}");
+    assert!((two.x, two.w) == (Epx(100.0), Epx(200.0)), "{two:?}");
 }
 
 const OVERFLOW: &str = "View v {\n Tiles t cols=2, width=200, height=100, halign=left, valign=top {\n  Rectangle a min_size=150x10\n  Rectangle b min_size=20x10\n }\n}\n";

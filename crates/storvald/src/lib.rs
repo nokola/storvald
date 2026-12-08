@@ -27,9 +27,10 @@ turbodot::built_pages!();
 
 use skills::Skill;
 use skills_page::SkillsPage;
+use turbodot::gogo::SizeEpx;
 
 /// Size window opens at, in epx.
-pub const WINDOW_SIZE_EPX: (f32, f32) = (1100.0, 720.0);
+pub const WINDOW_SIZE_EPX: SizeEpx = SizeEpx::new(1100.0, 720.0);
 
 /// Program-wide state, reached by every page.
 pub struct AppState {

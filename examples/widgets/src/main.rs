@@ -41,13 +41,14 @@ turbodot::built_pages!();
 
 use counter_page::CounterPage;
 use turbodot::{Program, StartOptions};
+use turbodot::gogo::SizeEpx;
 
 /// Opens a window on the counter page, stays until it is closed.
 ///
 /// Returns why the page or the window could not show.
 fn main() -> Result<(), String> {
     let program: Program<()> = Program::new(&ui::BUILT, (), CounterPage::new())?;
-    turbodot::start(StartOptions::window("Widgets", 480.0, 640.0), program)
+    turbodot::start(StartOptions::window("Widgets", SizeEpx::new(480.0, 640.0)), program)
 }
 
 #[cfg(test)]
@@ -73,12 +74,12 @@ mod tests {
     const PAGE: counter_page::Names = counter_page::NAMES;
 
     /// Size tests lay the page out for, in epx.
-    const SIZE_EPX: (f32, f32) = (480.0, 640.0);
+    const SIZE_EPX: SizeEpx = SizeEpx::new(480.0, 640.0);
 
     /// Program on the counter page after its first frame.
     fn started() -> Program<()> {
         let mut program: Program<()> = Program::new(&crate::ui::BUILT, (), CounterPage::new()).expect("the page can be shown");
-        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.0);
+        program.frame(SIZE_EPX, 0.0);
         program
     }
 
@@ -111,7 +112,7 @@ mod tests {
         program.tap(PAGE.count.plus, 2.0);
         program.tap(PAGE.count.minus, 3.0);
         assert_eq!(heard(&program), [Handler::CountChanged(1), Handler::CountChanged(2), Handler::CountChanged(1)]);
-        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
+        program.frame(SIZE_EPX, 0.016);
         assert_eq!(text(&program, PAGE.count.value), "1");
     }
 
@@ -152,15 +153,15 @@ mod tests {
         let _one = ONE_TEST_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let mut program: Program<()> = started();
         // The track spans the control's whole width.
-        let track: turbodot::gogo::Rect = program.ui().layout().expect("laid out").rect(PAGE.volume.root);
-        assert!(track.w > 0.0, "the Fader is laid out: {track:?}");
-        let y: f32 = track.y + track.h / 2.0;
-        program.touch(Phase::Down, track.x + track.w * 0.25, y, 1.0);
-        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
-        program.touch(Phase::Move, track.x + track.w * 0.5, y, 1.1);
-        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
-        program.touch(Phase::Up, track.x + track.w * 0.5, y, 1.2);
-        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
+        let track: turbodot::gogo::RectEpx = program.ui().layout().expect("laid out").rect(PAGE.volume.root);
+        assert!(track.w > Epx(0.0), "the Fader is laid out: {track:?}");
+        let y: Epx = track.y + track.h / 2.0;
+        program.touch(Phase::Down, PointEpx { x: track.x + track.w * 0.25, y: y }, 1.0);
+        program.frame(SIZE_EPX, 0.016);
+        program.touch(Phase::Move, PointEpx { x: track.x + track.w * 0.5, y: y }, 1.1);
+        program.frame(SIZE_EPX, 0.016);
+        program.touch(Phase::Up, PointEpx { x: track.x + track.w * 0.5, y: y }, 1.2);
+        program.frame(SIZE_EPX, 0.016);
         let got: Vec<Handler> = heard(&program);
         assert_eq!(got.first(), Some(&Handler::VolumeGrabbed), "{got:?}");
         assert_eq!(got.last(), Some(&Handler::VolumeLetGo), "the end comes after the last value: {got:?}");
@@ -189,7 +190,7 @@ mod tests {
         let third: counter_page::LinesSlot = PAGE.lines.at(rows[2]);
         program.tap(third.amount.minus, 2.0);
         assert_eq!(heard(&program), [Handler::AmountChanged(1, 11), Handler::AmountChanged(2, 19)]);
-        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
+        program.frame(SIZE_EPX, 0.016);
         assert_eq!(text(&program, second.amount.value), "11");
     }
 
@@ -204,7 +205,7 @@ mod tests {
             let ui: &mut PageUi = program.ui_mut();
             ui.runtime.set_count(&mut ui.page, PAGE.lines, crate::counter_page::LINES + 1);
         }
-        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
+        program.frame(SIZE_EPX, 0.016);
         let rows: Vec<NodeId> = program.ui().rows(PAGE.lines);
         let last: counter_page::LinesSlot = PAGE.lines.at(rows[crate::counter_page::LINES]);
         assert_eq!(program.page::<CounterPage>().expect("on screen").widgets.lines.len(), crate::counter_page::LINES + 1);
@@ -229,7 +230,7 @@ mod tests {
         program.tap(PAGE.blink.plus, 1.0);
         assert!(program.ui().runtime.is_playing_id(flash), "`play(flash)` ran");
         assert!(heard(&program).is_empty(), "the page heard nothing: {:?}", heard(&program));
-        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
+        program.frame(SIZE_EPX, 0.016);
         assert_eq!(text(&program, PAGE.blink.value), "1", "the widget's code ran too");
         let mut widgets: counter_page::Widgets = counter_page::Widgets::new();
         {
@@ -244,7 +245,7 @@ mod tests {
                 let ui = program.ui_mut();
                 assert!(widgets.route(&mut ui.page, &mut ui.runtime, event, &mut |handler| panic!("no handler: {handler:?}")), "the event is a widget's");
             }
-            program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.3);
+            program.frame(SIZE_EPX, 0.3);
         };
         for _ in 0..10 {
             step_and_frame(&mut program);
@@ -266,7 +267,7 @@ mod tests {
         program.tap(PAGE.count.plus, 1.0);
         program.tap(PAGE.reset, 2.0);
         assert_eq!(heard(&program), [Handler::CountChanged(1), Handler::Reset]);
-        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
+        program.frame(SIZE_EPX, 0.016);
         assert_eq!(text(&program, PAGE.count.value), "0");
     }
 
@@ -290,7 +291,7 @@ mod tests {
         }
         program.tap(PAGE.status.root, 1.0);
         program.tap(PAGE.reset, 2.0);
-        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
+        program.frame(SIZE_EPX, 0.016);
         assert_eq!(heard(&program), [Handler::Reset], "a tap on a Note reaches no handler");
         assert_eq!(text(&program, PAGE.status.root), "Reset");
         assert_eq!(program.page::<CounterPage>().expect("on screen").widgets.status.text(), "Reset");
@@ -307,21 +308,21 @@ mod tests {
         let _one = ONE_TEST_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let mut program: Program<()> = started();
         for _ in 0..30 {
-            program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
+            program.frame(SIZE_EPX, 0.016);
         }
-        assert!(!program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016), "a still page: no frame is asked for");
+        assert!(!program.frame(SIZE_EPX, 0.016), "a still page: no frame is asked for");
         // A Note placed on the page.
         assert!(program.with_page::<CounterPage>(|page, host| page.widgets.status.say_for(&mut host.ui.page, &mut host.ui.runtime, "Saved", 1.0)));
-        assert!(program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.6), "the Note shows its text for a while");
+        assert!(program.frame(SIZE_EPX, 0.6), "the Note shows its text for a while");
         assert_eq!(text(&program, PAGE.status.root), "Saved");
-        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.6);
+        program.frame(SIZE_EPX, 0.6);
         assert_eq!(text(&program, PAGE.status.root), "Ready", "its time is up: the text it keeps");
-        assert!(!program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016), "and it asks for no frame");
+        assert!(!program.frame(SIZE_EPX, 0.016), "and it asks for no frame");
         // A Note in a row.
         assert!(program.with_page::<CounterPage>(|page, host| page.widgets.lines[1].hint.say_for(&mut host.ui.page, &mut host.ui.runtime, "Saved", 1.0)));
-        assert!(program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.6), "the row's Note shows its text for a while");
-        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.6);
-        assert!(!program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016), "and asks for no frame after");
+        assert!(program.frame(SIZE_EPX, 0.6), "the row's Note shows its text for a while");
+        program.frame(SIZE_EPX, 0.6);
+        assert!(!program.frame(SIZE_EPX, 0.016), "and asks for no frame after");
     }
 
     /// The widgets load when the page is made, a widget's inner widgets
@@ -365,7 +366,7 @@ mod tests {
                 let ui = program.ui_mut();
                 assert!(widgets.route(&mut ui.page, &mut ui.runtime, event, &mut |_| *signals += 1), "the event is a widget's");
             }
-            program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
+            program.frame(SIZE_EPX, 0.016);
         };
         for _ in 0..10 {
             step_and_frame(&mut program, &mut signals);
@@ -381,7 +382,7 @@ mod tests {
 
     /// A window tall enough for every row of the counter page, in epx: the
     /// ShapePicker and the page's choice sit under the Reset button.
-    const TALL_EPX: f32 = 1200.0;
+    const TALL_EPX: Epx = Epx(1200.0);
 
     /// A tap on a radio of a choice in a widget with code reaches that
     /// code as the choice's enum, and the page hears the widget's signal;
@@ -398,7 +399,7 @@ mod tests {
     fn a_pick_reaches_code_as_its_choice_s_enum() {
         let _one = ONE_TEST_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let mut program: Program<()> = started();
-        program.frame(SIZE_EPX.0, TALL_EPX, 0.016);
+        program.frame(SizeEpx { w: SIZE_EPX.w, h: TALL_EPX }, 0.016);
         let is_on = |program: &Program<()>, radio: NodeId| program.ui().runtime.has(radio, turbodot::gogo::runtime::SELECTED);
         assert!(is_on(&program, PAGE.shape.circle) && is_on(&program, PAGE.slow), "each `value=` starts its choice, in a widget's body and on the page");
         program.tap(PAGE.shape.star, 1.0);
@@ -407,7 +408,7 @@ mod tests {
         assert_eq!(heard(&program), [Handler::ShapeChanged(crate::ui::ShapePickerShape::Star), Handler::Speed(counter_page::Speed::Fast), Handler::Fast, Handler::Fast]);
         assert_eq!(program.page::<CounterPage>().expect("on screen").widgets.shape.shape(), crate::ui::ShapePickerShape::Star);
         program.tap(PAGE.reset, 4.0);
-        program.frame(SIZE_EPX.0, TALL_EPX, 0.016);
+        program.frame(SizeEpx { w: SIZE_EPX.w, h: TALL_EPX }, 0.016);
         assert_eq!(heard(&program).len(), 5, "Reset alone: {:?}", heard(&program));
         assert!(is_on(&program, PAGE.shape.circle) && !is_on(&program, PAGE.shape.star), "the code's pick turned its radio on and the others off");
         assert!(is_on(&program, PAGE.slow) && !is_on(&program, PAGE.fast));
@@ -433,7 +434,7 @@ mod tests {
             let ui = program.ui_mut();
             ui.runtime.pick(PAGE.speed, counter_page::Speed::Fast);
             ui.runtime.pick(PAGE.speed, counter_page::Speed::Slow);
-            program.frame(SIZE_EPX.0, TALL_EPX, 0.016);
+            program.frame(SizeEpx { w: SIZE_EPX.w, h: TALL_EPX }, 0.016);
         };
         for _ in 0..10 {
             pick_and_frame(&mut program, &mut shapes);
@@ -474,7 +475,7 @@ mod tests {
         fn needs_frames(&self) -> bool {
             self.frames <= self.frames_asked || self.widgets.needs_frames()
         }
-        fn after_layout(&mut self, page: &mut turbodot::gogo::Page, rt: &mut turbodot::gogo::Runtime, rects: &[turbodot::gogo::Rect]) {
+        fn after_layout(&mut self, page: &mut turbodot::gogo::Page, rt: &mut turbodot::gogo::Runtime, rects: &[turbodot::gogo::RectEpx]) {
             assert!(!rects.is_empty(), "the page's rectangles of this frame");
             self.after_layouts += 1;
             self.widgets.after_layout(page, rt, rects);
@@ -507,7 +508,7 @@ mod tests {
         let mut program: Program<()> = Program::new(&crate::ui::BUILT, (), page).expect("the page can be shown");
         let mut asks: Vec<bool> = Vec::new();
         for _ in 0..5 {
-            asks.push(program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016));
+            asks.push(program.frame(SIZE_EPX, 0.016));
         }
         let counted: &CountedWidgets = &program.page::<CountingPage>().expect("on screen").widgets;
         assert_eq!(counted.loads, 1, "loaded once, when the page was made");
@@ -519,7 +520,7 @@ mod tests {
         // `after_layout` hears of it.
         let before: u32 = counted.after_layouts;
         program.tap(PAGE.count.plus, 1.0);
-        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
+        program.frame(SIZE_EPX, 0.016);
         assert!(program.page::<CountingPage>().expect("on screen").widgets.after_layouts > before, "the layout of the new number");
     }
 
@@ -551,9 +552,9 @@ mod tests {
         let _one = ONE_TEST_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let page: CachedCounter = CachedCounter { widgets: CountedWidgets { widgets: counter_page::Widgets::new(), loads: 0, frames: 0, after_layouts: 0, frames_asked: 1 }, heard: Vec::new(), is_busy: false };
         let mut program: Program<()> = Program::new(&crate::ui::BUILT, (), page).expect("the page can be shown");
-        let asked: bool = program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
+        let asked: bool = program.frame(SIZE_EPX, 0.016);
         program.tap(PAGE.size.width_stepper.plus, 1.0);
-        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
+        program.frame(SIZE_EPX, 0.016);
         let cached: &CachedCounter = program.page::<CachedCounter>().expect("on screen");
         assert_eq!(cached.heard, [Handler::SizeChanged(Size { width: 2, height: 1 })]);
         assert_eq!((cached.widgets.loads, cached.widgets.frames), (1, 2));
@@ -592,25 +593,25 @@ mod tests {
         let _one = ONE_TEST_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let page: BusyPage = BusyPage { widgets: counter_page::Widgets::new(), heard: Vec::new(), is_busy: true };
         let mut program: Program<()> = Program::new(&crate::ui::BUILT, (), page).expect("the page can be shown");
-        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.0);
+        program.frame(SIZE_EPX, 0.0);
         program.tap(PAGE.count.plus, 1.0);
         program.tap(PAGE.size.width_stepper.plus, 2.0);
         program.tap(PAGE.reset, 3.0);
-        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
+        program.frame(SIZE_EPX, 0.016);
         assert!(program.page::<BusyPage>().expect("on screen").heard.is_empty(), "the page heard nothing while busy");
         assert_eq!(text(&program, PAGE.count.value), "0", "the CustomStepperWithInt32's code heard no tap");
         assert_eq!(text(&program, PAGE.size.width_stepper.value), "1", "nor the one inside the SizePicker");
         assert!(program.with_page::<BusyPage>(|page, _host| page.is_busy = false));
         program.tap(PAGE.count.plus, 4.0);
-        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
+        program.frame(SIZE_EPX, 0.016);
         assert_eq!(program.page::<BusyPage>().expect("on screen").heard, [Handler::CountChanged(1)]);
         assert_eq!(text(&program, PAGE.count.value), "1");
 
         let cached: CachedCounter = CachedCounter { widgets: CountedWidgets { widgets: counter_page::Widgets::new(), loads: 0, frames: 0, after_layouts: 0, frames_asked: 0 }, heard: Vec::new(), is_busy: true };
         let mut program: Program<()> = Program::new(&crate::ui::BUILT, (), cached).expect("the page can be shown");
-        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.0);
+        program.frame(SIZE_EPX, 0.0);
         program.tap(PAGE.count.plus, 1.0);
-        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
+        program.frame(SIZE_EPX, 0.016);
         assert!(program.page::<CachedCounter>().expect("on screen").heard.is_empty(), "the cached page heard nothing while busy");
         assert_eq!(text(&program, PAGE.count.value), "0", "its CustomStepperWithInt32's code heard no tap");
     }
@@ -633,42 +634,42 @@ mod tests {
     fn a_widget_s_code_hears_its_flip_land_in_the_frame_it_lands() {
         let _one = ONE_TEST_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let mut program: Program<()> = started();
-        let strip_height = |program: &Program<()>| -> f32 { program.ui().layout().expect("laid out").rect(PAGE.drawer.strip).h };
+        let strip_height = |program: &Program<()>| -> Epx { program.ui().layout().expect("laid out").rect(PAGE.drawer.strip).h };
         let is_note_gone = |program: &Program<()>| -> bool {
             let ui = program.ui();
             ui.kept.look().gone(&ui.page, PAGE.drawer.note)
         };
-        assert!(strip_height(&program) == 20.0 && is_note_gone(&program), "closed at rest");
+        assert!(strip_height(&program) == Epx(20.0) && is_note_gone(&program), "closed at rest");
         program.tap(PAGE.drawer.flip, 1.0);
-        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
-        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
-        let opening: f32 = strip_height(&program);
-        assert!(opening > 20.0 && opening < 80.0 && !is_note_gone(&program), "the strip grows with its note in it: {opening}");
+        program.frame(SIZE_EPX, 0.016);
+        program.frame(SIZE_EPX, 0.016);
+        let opening: Epx = strip_height(&program);
+        assert!(opening > Epx(20.0) && opening < Epx(80.0) && !is_note_gone(&program), "the strip grows with its note in it: {opening}");
         for _ in 0..20 {
-            program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
+            program.frame(SIZE_EPX, 0.016);
         }
-        assert!(strip_height(&program) == 80.0 && !is_note_gone(&program) && heard(&program).is_empty(), "open: the page heard nothing");
+        assert!(strip_height(&program) == Epx(80.0) && !is_note_gone(&program) && heard(&program).is_empty(), "open: the page heard nothing");
         program.tap(PAGE.drawer.flip, 2.0);
         let mut frames: u32 = 0;
         loop {
-            program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
+            program.frame(SIZE_EPX, 0.016);
             frames += 1;
-            let height: f32 = strip_height(&program);
+            let height: Epx = strip_height(&program);
             if !heard(&program).is_empty() {
-                assert_eq!(height, 20.0, "the strip has landed");
+                assert_eq!(height, Epx(20.0), "the strip has landed");
                 assert!(is_note_gone(&program), "the note is hidden in the frame the strip lands");
                 assert_eq!(heard(&program), [Handler::DrawerClosed, Handler::EchoOpened], "the second drawer's flip, made with no motion at the first one's landing, lands in the same frame");
                 let ui = program.ui();
-                assert!(ui.layout().expect("laid out").rect(PAGE.echo.strip).h == 80.0 && !ui.kept.look().gone(&ui.page, PAGE.echo.note), "the second drawer shows open, with its note, in that frame");
+                assert!(ui.layout().expect("laid out").rect(PAGE.echo.strip).h == Epx(80.0) && !ui.kept.look().gone(&ui.page, PAGE.echo.note), "the second drawer shows open, with its note, in that frame");
                 break;
             }
-            assert!(height > 20.0 && !is_note_gone(&program), "frame {frames}: the strip is closed at {height} and its code has not heard");
+            assert!(height > Epx(20.0) && !is_note_gone(&program), "frame {frames}: the strip is closed at {height} and its code has not heard");
             assert!(frames < 40, "the strip never landed");
         }
         assert!(frames >= 12, "0.2 s is 13 frames of 16 ms, the page heard after {frames}");
         // One landing, one call.
         for _ in 0..5 {
-            program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
+            program.frame(SIZE_EPX, 0.016);
         }
         assert_eq!(heard(&program), [Handler::DrawerClosed, Handler::EchoOpened]);
     }
@@ -691,6 +692,6 @@ mod tests {
     fn a_page_that_forgets_its_widgets_stops_when_it_is_made() {
         let _one = ONE_TEST_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let mut program: Program<()> = Program::new(&crate::ui::BUILT, (), ForgetfulPage).expect("the page can be shown");
-        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.0);
+        program.frame(SIZE_EPX, 0.0);
     }
 }

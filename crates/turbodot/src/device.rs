@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Instant;
 
-use gogo_ui::{Phase, Tool};
+use gogo_ui::{Phase, PointPx, Px, PxPerDp, Tool};
 use crate::SharedImage;
 use crate::orientation::SetOrientation;
 
@@ -49,11 +49,11 @@ pub trait Device: DeviceFacts {
 
     // ---- The screen's readings ----------------------------------------------
 
-    /// Raw px per epx as the OS defines it: Android dp = dpi / 160.
+    /// Device pixels per dp, as the OS says: Android's dpi / 160.
     ///
     /// Returns `None` when the OS has no such notion (the PC lays out at
     /// the window's OS scale).
-    fn dp_scale(&self) -> Option<f32> {
+    fn dp_scale(&self) -> Option<PxPerDp> {
         None
     }
 
@@ -247,13 +247,13 @@ pub trait Device: DeviceFacts {
         Vec::new()
     }
 
-    /// Paints one emoji cluster (`text`) at `px` device pixels with the
+    /// Paints one emoji cluster (`text`) at font size `size` with the
     /// OS's own text stack: the keyboard's emoji, on every Android version
     /// and phone maker.
     ///
     /// Returns `None` when there is no painter (the PC: swash paints
     /// COLRv0 and bitmap emoji itself) or nothing was drawn.
-    fn render_color_glyph(&self, _text: &str, _px: f32) -> Option<gogo_text::HostColorGlyph> {
+    fn render_color_glyph(&self, _text: &str, _size: Px) -> Option<gogo_text::HostColorGlyph> {
         None
     }
 
@@ -539,7 +539,7 @@ impl Device for DesktopDevice {
             _ => return,
         };
         let time_secs: f64 = self.start.elapsed().as_secs_f64();
-        self.touch_samples.lock().unwrap().push(PlatformTouch { phase, finger: 0, x_px: x, y_px: y, time_secs, pressure: 1.0, tool: Tool::Finger });
+        self.touch_samples.lock().unwrap().push(PlatformTouch { phase, finger: 0, window_px: PointPx::new(x, y), time_secs, pressure: 1.0, tool: Tool::Finger });
     }
 
     #[cfg(not(target_os = "android"))]
@@ -595,7 +595,7 @@ impl Device for crate::android::Android {
         crate::android::Android::data_dir(self)
     }
 
-    fn dp_scale(&self) -> Option<f32> {
+    fn dp_scale(&self) -> Option<PxPerDp> {
         crate::android::Android::dp_scale(self)
     }
 
@@ -728,8 +728,8 @@ impl Device for crate::android::Android {
         crate::android::Android::emoji_font_files(self)
     }
 
-    fn render_color_glyph(&self, text: &str, px: f32) -> Option<gogo_text::HostColorGlyph> {
-        crate::android::Android::render_color_glyph(self, text, px)
+    fn render_color_glyph(&self, text: &str, size: Px) -> Option<gogo_text::HostColorGlyph> {
+        crate::android::Android::render_color_glyph(self, text, size)
     }
 
     fn can_wait_for_user_activity(&self) -> bool {

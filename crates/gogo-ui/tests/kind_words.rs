@@ -6,10 +6,11 @@
 
 use gogo_ui::draw::{Draw, draw};
 use gogo_ui::KeptFrame;
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{Kind, PropKey, Color_Straight_Srgb_4xU8_RGBA, legal};
 use gogo_ui::runtime::{Runtime, resolve};
 use gogo_ui::{CompileOptions, Compiled, Diagnostic, Page, compile, compile_with};
+use gogo_ui::{EdgesEpx, Epx};
 
 fn diags(src: &str) -> Vec<Diagnostic> {
     compile(src, &|_| None).diags
@@ -28,20 +29,20 @@ fn error(src: &str) -> (String, String) {
     (e.code.clone(), e.message.clone())
 }
 
-fn scene(src: &str) -> (Page, Vec<Rect>, Vec<Draw>) {
+fn scene(src: &str) -> (Page, Vec<RectEpx>, Vec<Draw>) {
     let c = ok(src);
     let rt = Runtime::new(&c.page);
-    let f = KeptFrame::fresh(&c.page, resolve(&c.page, &rt), Rect::new(0.0, 0.0, 200.0, 200.0), &FixedAdvance);
+    let f = KeptFrame::fresh(&c.page, resolve(&c.page, &rt), RectEpx::new(0.0, 0.0, 200.0, 200.0), &FixedAdvance);
     let rects = f.rects();
     let draws = draw(&c.page, f.frame());
     (c.page, rects.to_vec(), draws)
 }
 
-fn rect_of(page: &Page, rects: &[Rect], name: &str) -> Rect {
+fn rect_of(page: &Page, rects: &[RectEpx], name: &str) -> RectEpx {
     rects[(page.find(name).unwrap_or_else(|| panic!("no node {name}"))).index()]
 }
 
-fn quads(draws: &[Draw]) -> Vec<(Rect, Color_Straight_Srgb_4xU8_RGBA, f32)> {
+fn quads(draws: &[Draw]) -> Vec<(RectEpx, Color_Straight_Srgb_4xU8_RGBA, Epx)> {
     draws.iter().filter_map(|d| if let Draw::Quad { rect, color, corner, .. } = d { Some((*rect, *color, *corner)) } else { None }).collect()
 }
 
@@ -171,9 +172,9 @@ fn a_label_plate_covers_its_padding() {
     assert_eq!(q.len(), 1, "{draws:#?}");
     assert_eq!(q[0].0, chip, "the plate is the Label's own rectangle: {q:?} vs {chip:?}");
     assert_eq!(q[0].1, Color_Straight_Srgb_4xU8_RGBA([0xFF, 0, 0, 0xFF]));
-    assert_eq!(q[0].2, 6.0);
+    assert_eq!(q[0].2, Epx(6.0));
     let text = draws.iter().find_map(|d| if let Draw::Text { rect, .. } = d { Some(*rect) } else { None }).expect("text");
-    assert_eq!(text, chip.inset(4.0, 4.0, 4.0, 4.0), "text inside the padding: {text:?}");
+    assert_eq!(text, chip.inset(EdgesEpx::new(4.0, 4.0, 4.0, 4.0)), "text inside the padding: {text:?}");
     let plate_index = draws.iter().position(|d| matches!(d, Draw::Quad { .. })).unwrap();
     let text_index = draws.iter().position(|d| matches!(d, Draw::Text { .. })).unwrap();
     assert!(plate_index < text_index, "plate under the text");
@@ -192,7 +193,7 @@ fn layers_stacks_and_images_take_a_plate() {
     assert_eq!(q[0].1, Color_Straight_Srgb_4xU8_RGBA([0, 0xFF, 0, 0xFF]));
     let (page, rects, draws) = scene("View v { Column c border_thickness=2, border_color=white, size=50x50, halign=left, valign=top { Rectangle r 10x10, color=blue } }");
     let plate = draws.iter().find_map(|d| if let Draw::Quad { rect, color, border, .. } = d { if *rect == rect_of(&page, &rects, "c") { Some((*color, *border)) } else { None } } else { None }).expect("a bordered plate");
-    assert_eq!(plate, (Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT, 2.0));
+    assert_eq!(plate, (Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT, Epx(2.0)));
     ok("View v { Image i source=\"res://icon.png\", background=black, corner_radius=4, size=20x20 }");
 }
 
@@ -206,8 +207,8 @@ fn layers_stacks_and_images_take_a_plate() {
 #[test]
 fn theme_text_defaults_inside_a_block_reach_the_text_under_it() {
     let (_, _, draws) = scene("View v {\n theme font_size=22\n theme font_color=#123456FF\n Column c {\n  Label a text=\"a\"\n  Label b text=\"b\", font_size=9\n }\n}");
-    let texts: Vec<(f32, Color_Straight_Srgb_4xU8_RGBA)> = draws.iter().filter_map(|d| if let Draw::Text { font_size, color, .. } = d { Some((*font_size, *color)) } else { None }).collect();
-    assert_eq!(texts, vec![(22.0, Color_Straight_Srgb_4xU8_RGBA([0x12, 0x34, 0x56, 0xFF])), (9.0, Color_Straight_Srgb_4xU8_RGBA([0x12, 0x34, 0x56, 0xFF]))], "{texts:?}");
+    let texts: Vec<(Epx, Color_Straight_Srgb_4xU8_RGBA)> = draws.iter().filter_map(|d| if let Draw::Text { font_size, color, .. } = d { Some((*font_size, *color)) } else { None }).collect();
+    assert_eq!(texts, vec![(Epx(22.0), Color_Straight_Srgb_4xU8_RGBA([0x12, 0x34, 0x56, 0xFF])), (Epx(9.0), Color_Straight_Srgb_4xU8_RGBA([0x12, 0x34, 0x56, 0xFF]))], "{texts:?}");
     // The words are the text defaults only.
     let (code, msg) = error("View v {\n theme background=red\n Label a text=\"a\"\n}");
     assert_eq!(code, "G3006");

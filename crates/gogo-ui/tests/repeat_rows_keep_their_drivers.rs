@@ -10,7 +10,7 @@
 //! are armed.
 
 use gogo_ui::compile;
-use gogo_ui::layout::{FixedAdvance, Rect, layout};
+use gogo_ui::layout::{FixedAdvance, RectEpx, layout};
 use gogo_ui::page::{NodeId, Page, PropKey, Value};
 use gogo_ui::runtime::{Runtime, resolve_animated};
 
@@ -37,7 +37,7 @@ impl Fx {
     /// layout to keep the machinery honest.
     fn shown(&mut self, node: NodeId) -> f32 {
         let res = resolve_animated(&self.page, &mut self.rt);
-        let _ = layout(&self.page, &res, Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+        let _ = layout(&self.page, &res, RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
         res.auto.iter().find(|(n, _)| *n == node).map(|(_, f)| *f).expect("the slot is driven")
     }
 }

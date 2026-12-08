@@ -3,6 +3,7 @@
 //! write and an anim line while the page runs.
 
 use crate::page::{Align, Len, NO_STR, Page, Placement, Prop, PropKey, StrId, Value};
+use crate::units::*;
 
 /// What stopped `Placement::write` from reading a placement word.
 ///
@@ -43,7 +44,7 @@ fn is_word(page: &Page, v: Value, word: &str) -> bool {
 /// reads the theme's default entry: a variant block cannot change a size.
 fn size_of(page: &Page, v: Value) -> Result<Len, PlacementSlip> {
     match v {
-        Value::VNum(n) => Ok(Len::Exact(n)),
+        Value::VNum(n) => Ok(Len::Exact(Epx(n))),
         Value::VIdent(id) => {
             let word: &str = page.str(id);
             if word.eq_ignore_ascii_case("fill") {
@@ -65,20 +66,23 @@ fn size_of(page: &Page, v: Value) -> Result<Len, PlacementSlip> {
             }
         }
         Value::VRef { .. } => match crate::runtime::deref(page, NO_STR, v) {
-            Value::VNum(n) => Ok(Len::Exact(n)),
+            Value::VNum(n) => Ok(Len::Exact(Epx(n))),
             _ => Err(PlacementSlip::SizeRef),
         },
         _ => Err(PlacementSlip::SizeOther),
     }
 }
 
-/// A length in epx: a number, or a theme's `$number` (`min_width=$rowFont`,
+/// A length: a number, or a theme's `$number` (`min_width=$rowFont`,
 /// GPAR88; the theme's default entry, as for a size).
-fn number_of(page: &Page, v: Value) -> Result<f32, PlacementSlip> {
+///
+/// A page's plain number becomes epx here, by gogo's rule that a length
+/// written in a file is epx.
+fn length_of(page: &Page, v: Value) -> Result<Epx, PlacementSlip> {
     match v {
-        Value::VNum(n) => Ok(n),
+        Value::VNum(n) => Ok(Epx(n)),
         Value::VRef { .. } => match crate::runtime::deref(page, NO_STR, v) {
-            Value::VNum(n) => Ok(n),
+            Value::VNum(n) => Ok(Epx(n)),
             _ => Err(PlacementSlip::NumberRef),
         },
         _ => Err(PlacementSlip::NumberOther),
@@ -140,15 +144,15 @@ impl Placement {
         match prop.key {
             PropKey::Width => self.width = or(size_of(page, v), Len::Unset, &mut slip),
             PropKey::Height => self.height = or(size_of(page, v), Len::Unset, &mut slip),
-            PropKey::MinWidth => self.min_width = or(number_of(page, v), 0.0, &mut slip),
-            PropKey::MinHeight => self.min_height = or(number_of(page, v), 0.0, &mut slip),
+            PropKey::MinWidth => self.min_width = or(length_of(page, v), Epx::ZERO, &mut slip),
+            PropKey::MinHeight => self.min_height = or(length_of(page, v), Epx::ZERO, &mut slip),
             PropKey::MaxWidth => {
                 self.max_width_fill = is_word(page, v, "fill");
-                self.max_width = if self.max_width_fill { None } else { Some(or(number_of(page, v), 0.0, &mut slip)) };
+                self.max_width = if self.max_width_fill { None } else { Some(or(length_of(page, v), Epx::ZERO, &mut slip)) };
             }
             PropKey::MaxHeight => {
                 self.max_height_fill = is_word(page, v, "fill");
-                self.max_height = if self.max_height_fill { None } else { Some(or(number_of(page, v), 0.0, &mut slip)) };
+                self.max_height = if self.max_height_fill { None } else { Some(or(length_of(page, v), Epx::ZERO, &mut slip)) };
             }
             PropKey::Halign => self.halign = or(align_of(page, v, true), Align::AlignUnset, &mut slip),
             PropKey::Valign => self.valign = or(align_of(page, v, false), Align::AlignUnset, &mut slip),
@@ -162,12 +166,12 @@ impl Placement {
                     _ => 3,
                 };
                 self.margin_safe[i] = is_word(page, v, "safe");
-                self.margin[i] = Some(if self.margin_safe[i] { 0.0 } else { or(number_of(page, v), 0.0, &mut slip) });
+                self.margin[i] = Some(if self.margin_safe[i] { Epx::ZERO } else { or(length_of(page, v), Epx::ZERO, &mut slip) });
             }
             PropKey::Margin => {
                 let safe: bool = is_word(page, v, "safe");
                 self.margin_safe = [safe; 4];
-                self.margin = [Some(if safe { 0.0 } else { or(number_of(page, v), 0.0, &mut slip) }); 4];
+                self.margin = [Some(if safe { Epx::ZERO } else { or(length_of(page, v), Epx::ZERO, &mut slip) }); 4];
             }
             // One padding side: `safe` adds the inset to the number the
             // side already has.
@@ -180,23 +184,23 @@ impl Placement {
                 };
                 self.padding_safe[i] = is_word(page, v, "safe");
                 if !self.padding_safe[i] {
-                    self.padding[i] = or(number_of(page, v), 0.0, &mut slip);
+                    self.padding[i] = or(length_of(page, v), Epx::ZERO, &mut slip);
                 }
             }
             PropKey::Padding => {
                 let safe: bool = is_word(page, v, "safe");
                 self.padding_safe = [safe; 4];
                 if !safe {
-                    self.padding = [or(number_of(page, v), 0.0, &mut slip); 4];
+                    self.padding = [or(length_of(page, v), Epx::ZERO, &mut slip); 4];
                 }
             }
             PropKey::Size => match v {
                 Value::VSize(w, h) => {
                     if let Some(w) = w {
-                        self.width = Len::Exact(w);
+                        self.width = Len::Exact(Epx(w));
                     }
                     if let Some(h) = h {
-                        self.height = Len::Exact(h);
+                        self.height = Len::Exact(Epx(h));
                     }
                 }
                 // One sizing word for both sides (`size=hug`), read as
@@ -212,15 +216,15 @@ impl Placement {
                 // sides it names; the other keeps the floor it has.
                 Value::VSize(w, h) => {
                     if let Some(w) = w {
-                        self.min_width = w;
+                        self.min_width = Epx(w);
                     }
                     if let Some(h) = h {
-                        self.min_height = h;
+                        self.min_height = Epx(h);
                     }
                 }
                 // One number for both sides (`min_size=44`), as `size=44`.
                 _ => {
-                    let both: f32 = or(number_of(page, v), 0.0, &mut slip);
+                    let both: Epx = or(length_of(page, v), Epx::ZERO, &mut slip);
                     self.min_width = both;
                     self.min_height = both;
                 }

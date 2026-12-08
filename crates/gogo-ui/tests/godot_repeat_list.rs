@@ -31,13 +31,14 @@
 use gogo_ui::draw::{Draw, draw};
 use gogo_ui::KeptFrame;
 use gogo_ui::input::{Event, EventKind, EventList, Input, Phase, Touch};
-use gogo_ui::layout::{FixedAdvance, Rect, layout};
+use gogo_ui::layout::{FixedAdvance, RectEpx, layout};
 use gogo_ui::page::{Action, Kind, NodeId, PropKey, palette_color};
 use gogo_ui::layout::starved;
 use gogo_ui::runtime::{DISABLED, FOCUSED, HELD, Item, ItemKey, ItemValue, Runtime, SELECTED, resolve};
 use gogo_ui::{Page, compile};
+use gogo_ui::{Epx, PointEpx};
 
-const FRAME: Rect = Rect { x: 0.0, y: 0.0, w: 400.0, h: 800.0 };
+const FRAME: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
 
 fn ok(src: &str) -> Page {
     let c = compile(src, &|_| None);
@@ -59,7 +60,7 @@ fn warnings(src: &str) -> Vec<String> {
     c.diags.iter().filter(|d| d.severity == gogo_ui::Severity::Warning).map(|d| format!("{} {}", d.code, d.message)).collect()
 }
 
-fn lay(page: &Page, rt: &Runtime) -> Vec<Rect> {
+fn lay(page: &Page, rt: &Runtime) -> Vec<RectEpx> {
     let res = resolve(page, rt);
     layout(page, &res, FRAME, &FixedAdvance)
 }
@@ -119,12 +120,12 @@ impl Fx {
         let r = self.page.find(repeat).unwrap_or_else(|| panic!("no repeat {repeat}"));
         fill(&mut self.page, &mut self.rt, r, rows);
     }
-    fn rects(&self) -> Vec<Rect> {
+    fn rects(&self) -> Vec<RectEpx> {
         lay(&self.page, &self.rt)
     }
-    fn touch(&mut self, phase: Phase, x: f32, y: f32, t: f64) -> EventList {
+    fn touch(&mut self, phase: Phase, x: Epx, y: Epx, t: f64) -> EventList {
         let f = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), FRAME, &FixedAdvance);
-        self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase, x, y, t, id: 1, ..Touch::PLAIN })
+        self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase, at: PointEpx { x, y: y }, t, id: 1, ..Touch::PLAIN })
     }
     /// A tap at the middle of `node` (Godot's `_conf_press(at, true/false)`).
     fn tap(&mut self, node: NodeId, t: f64) -> EventList {
@@ -165,7 +166,7 @@ fn repeat_stack_shows_items_by_count() {
     let tasks = fx.page.find("tasks").expect("repeat.registered");
     assert_eq!(fx.page.nodes[tasks.index()].kind, Kind::Repeat);
     let r = fx.rects();
-    assert_eq!((r[tasks.index()].w, r[tasks.index()].h), (0.0, 0.0), "repeat.marker: the repeat itself takes no room: {:?}", r[tasks.index()]);
+    assert_eq!((r[tasks.index()].w, r[tasks.index()].h), (Epx(0.0), Epx(0.0)), "repeat.marker: the repeat itself takes no room: {:?}", r[tasks.index()]);
     let header = (fx.page.find("header").unwrap()).index();
     let footer = (fx.page.find("footer").unwrap()).index();
     assert_eq!(texts(&fx.page, &fx.rt), ["Tasks", "none yet", "end"], "repeat.initial-empty");
@@ -174,8 +175,8 @@ fn repeat_stack_shows_items_by_count() {
     let r = fx.rects();
     let items = fx.items("tasks");
     // The items sit between the statics, spaced like siblings (4).
-    assert_eq!(r[items[0].index()].y, r[header].bottom() + 4.0, "{r:?}");
-    assert_eq!(r[footer].y, r[items[2].index()].bottom() + 4.0, "{r:?}");
+    assert_eq!(r[items[0].index()].y, r[header].bottom() + Epx(4.0), "{r:?}");
+    assert_eq!(r[footer].y, r[items[2].index()].bottom() + Epx(4.0), "{r:?}");
     fx.fill("tasks", &["c", "b", "a"]);
     assert_eq!(texts(&fx.page, &fx.rt), ["Tasks", "c", "b", "a", "end"], "repeat.reorder");
     fx.fill("tasks", &[]);
@@ -216,7 +217,7 @@ fn keyed_repeat_takes_items_and_binds_fields() {
     let rects = fx.rects();
     let items = fx.rt.items(&fx.page, r);
     assert_eq!(items.len(), 3);
-    assert!(rects[items[1].index()].y > rects[items[0].index()].y && rects[items[1].index()].h == 20.0, "rows lay out as the Column's own children: {:?}", &rects[items[0].index()..]);
+    assert!(rects[items[1].index()].y > rects[items[0].index()].y && rects[items[1].index()].h == Epx(20.0), "rows lay out as the Column's own children: {:?}", &rects[items[0].index()..]);
     fx.rt.set_items(&mut fx.page, r, &[]).unwrap();
     assert_eq!(texts(&fx.page, &fx.rt), ["Presets", "none", "end"], "zero rows shows the empty text again");
     fx.rt.set_items(&mut fx.page, r, &[rec(9, "back")]).unwrap();
@@ -531,10 +532,10 @@ fn list_builds_as_a_spaced_stack() {
     assert!(items.iter().all(|i| fx.page.nodes[i.index()].kind == Kind::ListItem && Kind::ListItem.is_free()), "list.row-roots");
     let r = fx.rects();
     let picker = (fx.page.find("picker").unwrap()).index();
-    assert_eq!(r[items[1].index()].y, r[items[0].index()].bottom() + 2.0, "list.spacing: {r:?}");
-    assert_eq!(r[items[2].index()].y, r[items[1].index()].bottom() + 2.0, "list.spacing: {r:?}");
-    let shown_rows: Vec<Rect> = items[..3].iter().map(|i| r[i.index()]).collect();
-    assert!(r[picker].w > 150.0 && shown_rows.iter().all(|row| row.w == r[picker].w), "list.rows-full-width: picker={:?} rows={shown_rows:?}", r[picker]);
+    assert_eq!(r[items[1].index()].y, r[items[0].index()].bottom() + Epx(2.0), "list.spacing: {r:?}");
+    assert_eq!(r[items[2].index()].y, r[items[1].index()].bottom() + Epx(2.0), "list.spacing: {r:?}");
+    let shown_rows: Vec<RectEpx> = items[..3].iter().map(|i| r[i.index()]).collect();
+    assert!(r[picker].w > Epx(150.0) && shown_rows.iter().all(|row| row.w == r[picker].w), "list.rows-full-width: picker={:?} rows={shown_rows:?}", r[picker]);
 }
 
 /// `_list_tests` 12808-12809 (`list.items`): once rows are present the
@@ -605,17 +606,17 @@ fn list_self_scrolls_and_expands_by_default() {
     let outer = (fx.page.find("outer").unwrap()).index();
     assert_eq!(r[picker].bottom(), r[outer].bottom(), "list.expands-default: an unplaced List fills the column's leftover room: {:?} in {:?}", r[picker], r[outer]);
     // list.scroll-starts-top + .scrolls: a drag on the rows pans the body.
-    assert_eq!(fx.rt.scroll[picker], [0.0, 0.0], "list.scroll-starts-top");
-    let (x, y) = (r[picker].x + 50.0, r[picker].bottom() - 20.0);
+    assert_eq!(fx.rt.scroll[picker], PointEpx::new(0.0, 0.0), "list.scroll-starts-top");
+    let (x, y) = (r[picker].x + Epx(50.0), r[picker].bottom() - Epx(20.0));
     fx.touch(Phase::Down, x, y, 0.0);
-    fx.touch(Phase::Move, x, y - 120.0, 0.05);
-    fx.touch(Phase::Up, x, y - 120.0, 0.1);
-    assert!(fx.rt.scroll[picker][1] > 50.0, "list.scrolls: the content panned up: {:?}", fx.rt.scroll[picker]);
+    fx.touch(Phase::Move, x, y - Epx(120.0), 0.05);
+    fx.touch(Phase::Up, x, y - Epx(120.0), 0.1);
+    assert!(fx.rt.scroll[picker].y > Epx(50.0), "list.scrolls: the content panned up: {:?}", fx.rt.scroll[picker]);
     // The rows really MOVE (the content frame shifts by the offset) —
     // and the statics pan with them, one doctrine both ways.
     let items = fx.items("tasks");
     let after = fx.rects();
-    assert!(after[items[0].index()].y < r[items[0].index()].y - 50.0, "the first row slid up: {:?} -> {:?}", r[items[0].index()], after[items[0].index()]);
+    assert!(after[items[0].index()].y < r[items[0].index()].y - Epx(50.0), "the first row slid up: {:?} -> {:?}", r[items[0].index()], after[items[0].index()]);
 }
 
 /// `_list_tests` 12829-12841 (`list.reorder-keeps`, `.rebuild-rechecks`,
@@ -786,8 +787,8 @@ fn styled_row_restyles_on_selected_and_held() {
     fx.touch(Phase::Up, cx, cy, 0.1);
     assert!((fx.opacity(x) - 0.4).abs() < 1e-3, "list.pressed-disarms: {}", fx.opacity(x));
     fx.touch(Phase::Down, cx, cy, 1.0);
-    fx.touch(Phase::Move, 390.0, 790.0, 1.05);
-    let ev = fx.touch(Phase::Up, 390.0, 790.0, 1.1);
+    fx.touch(Phase::Move, Epx(390.0), Epx(790.0), 1.05);
+    let ev = fx.touch(Phase::Up, Epx(390.0), Epx(790.0), 1.1);
     assert!((fx.opacity(x) - 0.4).abs() < 1e-3 && fx.rt.has(x, SELECTED) && !fx.rt.has(x, HELD), "list.pressed-release-away-disarms: opacity={} ev={ev:?}", fx.opacity(x));
     assert!(!ev.iter().any(|e| e.kind == EventKind::Activate), "no tap from a release off the row: {ev:?}");
 }
@@ -887,9 +888,9 @@ fn select_off_refuses_writes_and_drops_the_checked_default() {
         })
     };
     let r = fx.rects()[items[0].index()];
-    fx.touch(Phase::Down, r.x + 10.0, r.y + r.h / 2.0, 1.0);
+    fx.touch(Phase::Down, r.x + Epx(10.0), r.y + r.h / 2.0, 1.0);
     assert_eq!(plate(&fx), Some([255, 255, 255, 38]), "the held default stays under off");
-    fx.touch(Phase::Up, r.x + 10.0, r.y + r.h / 2.0, 1.1);
+    fx.touch(Phase::Up, r.x + Epx(10.0), r.y + r.h / 2.0, 1.1);
     // …but the SELECTED default was never injected: force the bit, no fill.
     fx.rt.set_state(items[0], SELECTED, true);
     assert_eq!(plate(&fx), None, "list.off-no-checked-default");
@@ -905,15 +906,15 @@ fn hug_list_is_its_content() {
     fx.fill("tasks", &["one", "two"]);
     let hugger = (fx.page.find("hugger").unwrap()).index();
     let h2 = fx.rects()[hugger].h;
-    assert!(h2 > 20.0, "list.hug-sizes-to-content: {h2}");
+    assert!(h2 > Epx(20.0), "list.hug-sizes-to-content: {h2}");
     fx.fill("tasks", &["one", "two", "three", "four"]);
     let r = fx.rects();
-    assert!(r[hugger].h > h2 + 10.0, "list.hug-grows-with-data: {h2} -> {}", r[hugger].h);
+    assert!(r[hugger].h > h2 + Epx(10.0), "list.hug-grows-with-data: {h2} -> {}", r[hugger].h);
     let items = fx.items("tasks");
     // The box ends with its last row — it does not stretch to the column's
     // 400 (Godot: size_flags_vertical != EXPAND_FILL).
     assert_eq!(r[hugger].bottom(), r[items[3].index()].bottom(), "list.hug-no-stretch: {r:?}");
-    assert!(r[hugger].bottom() < 200.0, "list.hug-no-stretch: not the column's leftover: {r:?}");
+    assert!(r[hugger].bottom() < Epx(200.0), "list.hug-no-stretch: not the column's leftover: {r:?}");
 }
 
 /// `_list_tests` 13165 + 13194-13201 + 13210 (`list.hug-not-starved`,
@@ -951,11 +952,11 @@ fn max_height_caps_a_hug_list() {
     fx.fill("tasks", &["one"]);
     let capped = (fx.page.find("capped").unwrap()).index();
     let h = fx.rects()[capped].h;
-    assert!(h > 5.0 && h < 64.0, "list.maxheight-under-cap-hugs: {h}");
+    assert!(h > Epx(5.0) && h < Epx(64.0), "list.maxheight-under-cap-hugs: {h}");
     let many_owned: Vec<String> = (0..12).map(|i| format!("t{i}")).collect();
     let many: Vec<&str> = many_owned.iter().map(String::as_str).collect();
     fx.fill("tasks", &many);
-    assert_eq!(fx.rects()[capped].h, 64.0, "list.maxheight-caps");
+    assert_eq!(fx.rects()[capped].h, Epx(64.0), "list.maxheight-caps");
     let bad = "View v { List l height=hug, max_height=nope { empty { } repeat t capacity=1 { ListItem { Label text=\"\" } } } }";
     let c = compile(bad, &|_| None);
     assert!(c.diags.iter().any(|d| d.code == "G0058" && d.message.contains("max_height")), "list.err-maxheight-bad-value: {:#?}", c.diags);
@@ -979,11 +980,11 @@ fn max_height_scrolls_past_the_cap_and_needs_hug() {
     fx.fill("tasks", &many);
     let capped = fx.page.find("capped").unwrap();
     let r = fx.rects()[capped.index()];
-    assert_eq!(r.h, 64.0);
-    fx.touch(Phase::Down, r.x + 20.0, r.bottom() - 5.0, 0.0);
-    fx.touch(Phase::Move, r.x + 20.0, r.bottom() - 55.0, 0.05);
-    fx.touch(Phase::Up, r.x + 20.0, r.bottom() - 55.0, 0.1);
-    assert!(fx.rt.scroll[capped.index()][1] > 10.0, "list.maxheight-scrolls-past-cap: {:?}", fx.rt.scroll[capped.index()]);
+    assert_eq!(r.h, Epx(64.0));
+    fx.touch(Phase::Down, r.x + Epx(20.0), r.bottom() - Epx(5.0), 0.0);
+    fx.touch(Phase::Move, r.x + Epx(20.0), r.bottom() - Epx(55.0), 0.05);
+    fx.touch(Phase::Up, r.x + Epx(20.0), r.bottom() - Epx(55.0), 0.1);
+    assert!(fx.rt.scroll[capped.index()].y > Epx(10.0), "list.maxheight-scrolls-past-cap: {:?}", fx.rt.scroll[capped.index()]);
     let items = fx.items("tasks");
     assert!(fx.rects()[items[0].index()].y < r.y, "the first row slid up past the box top: {:?} vs {r:?}", fx.rects()[items[0].index()]);
 }
@@ -999,7 +1000,7 @@ fn fixed_content_sizes_the_box() {
     let r = fx.rects();
     let headed = (fx.page.find("headed").unwrap()).index();
     let none = (fx.page.find("none").unwrap()).index();
-    assert!(r[headed].h > 20.0 && r[none].h > 0.0, "list.fixed-content-shows: headed={:?} none={:?}", r[headed], r[none]);
+    assert!(r[headed].h > Epx(20.0) && r[none].h > Epx(0.0), "list.fixed-content-shows: headed={:?} none={:?}", r[headed], r[none]);
     assert!(texts(&fx.page, &fx.rt).contains(&"none yet".to_string()), "{:?}", texts(&fx.page, &fx.rt));
 }
 
@@ -1066,7 +1067,7 @@ fn layout_kind_picks_the_items_panel() {
     let items = fx.items("chips");
     let r = fx.rects();
     assert!(r[items[1].index()].x > r[items[0].index()].x && r[items[1].index()].y == r[items[0].index()].y, "list.layout-row-parents: side by side: {:?}", items.iter().map(|i| r[i.index()]).collect::<Vec<_>>());
-    assert_eq!(r[strip.index()].w, 120.0, "list.layout-row-hug-caps: {:?}", r[strip.index()]);
+    assert_eq!(r[strip.index()].w, Epx(120.0), "list.layout-row-hug-caps: {:?}", r[strip.index()]);
 
     let page = ok("View v { List g { empty { } layout Flow spacing=4 { repeat t capacity=2 { ListItem { Label text=\"x\" } } } } }");
     let t = page.find("t").unwrap();
@@ -1087,11 +1088,11 @@ fn layout_row_strip_scrolls_sideways() {
     fx.fill("chips", &chips);
     let strip = fx.page.find("strip").unwrap();
     let r = fx.rects()[strip.index()];
-    assert_eq!(r.w, 120.0, "the cap bounds the hug: {r:?}");
-    fx.touch(Phase::Down, r.right() - 10.0, r.y + r.h / 2.0, 0.0);
-    fx.touch(Phase::Move, r.right() - 90.0, r.y + r.h / 2.0, 0.05);
-    fx.touch(Phase::Up, r.right() - 90.0, r.y + r.h / 2.0, 0.1);
-    assert!(fx.rt.scroll[strip.index()][0] > 10.0, "list.layout-row-scrolls: {:?}", fx.rt.scroll[strip.index()]);
+    assert_eq!(r.w, Epx(120.0), "the cap bounds the hug: {r:?}");
+    fx.touch(Phase::Down, r.right() - Epx(10.0), r.y + r.h / 2.0, 0.0);
+    fx.touch(Phase::Move, r.right() - Epx(90.0), r.y + r.h / 2.0, 0.05);
+    fx.touch(Phase::Up, r.right() - Epx(90.0), r.y + r.h / 2.0, 0.1);
+    assert!(fx.rt.scroll[strip.index()].x > Epx(10.0), "list.layout-row-scrolls: {:?}", fx.rt.scroll[strip.index()]);
     let items = fx.items("chips");
     let before = fx.rects()[items[0].index()];
     let _ = before;
@@ -1205,5 +1206,5 @@ fn listitem_is_a_drawn_box_and_an_authored_height_wins() {
     assert!(builds(src), "list.listitem-box-props: {:?}", codes(src));
     let fx = Fx::new("View v { Column c height=400, halign=left, valign=top { List sized height=90 { empty { } repeat t capacity=1 { ListItem { Label text=\"\" } } } } }");
     let r = fx.rects();
-    assert_eq!(r[(fx.page.find("sized").unwrap()).index()].h, 90.0, "list.height-wins: {r:?}");
+    assert_eq!(r[(fx.page.find("sized").unwrap()).index()].h, Epx(90.0), "list.height-wins: {r:?}");
 }

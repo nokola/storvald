@@ -7,10 +7,11 @@
 use gogo_ui::anim::Finish;
 use gogo_ui::KeptFrame;
 use gogo_ui::draw::{Draw, draw};
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{NO_NODE, PropKey, State, Value};
 use gogo_ui::runtime::{Runtime, resolve, resolve_animated};
 use gogo_ui::{Compiled, compile};
+use gogo_ui::{Epx, SizeEpx};
 
 fn ok(src: &str) -> Compiled {
     let c = compile(src, &|_| None);
@@ -31,13 +32,13 @@ fn composed_when_needs_both_halves() {
     let p = page.find("p").unwrap();
     let mut rt = Runtime::new(&page);
     let width = |page: &gogo_ui::Page, rt: &Runtime| resolve(page, rt).placement[p.index()].width;
-    assert_eq!(width(&page, &rt), gogo_ui::page::Len::Exact(100.0));
+    assert_eq!(width(&page, &rt), gogo_ui::page::Len::Exact(Epx(100.0)));
     rt.go_id(gogo_ui::ArrangementId::new(0));
-    assert_eq!(width(&page, &rt), gogo_ui::page::Len::Exact(100.0), "the arrangement alone must not pose");
+    assert_eq!(width(&page, &rt), gogo_ui::page::Len::Exact(Epx(100.0)), "the arrangement alone must not pose");
     rt.set_screen(&page, gogo_ui::Orientation::Landscape, gogo_ui::ScreenClass::LotsOfSpace);
-    assert_eq!(width(&page, &rt), gogo_ui::page::Len::Exact(300.0));
+    assert_eq!(width(&page, &rt), gogo_ui::page::Len::Exact(Epx(300.0)));
     rt.go_id(gogo_ui::BASE);
-    assert_eq!(width(&page, &rt), gogo_ui::page::Len::Exact(100.0), "the class alone must not pose");
+    assert_eq!(width(&page, &rt), gogo_ui::page::Len::Exact(Epx(100.0)), "the class alone must not pose");
     assert!(codes("View v { Panel p { when screen.huge { width = 1 } } }").contains(&"G0036".to_string()));
     assert!(codes("View v { Panel p { when screen.landscape screen.portrait { width = 1 } } }").contains(&"G0038".to_string()));
     // A pair (two conditions) outranks every single; the singles rank
@@ -72,14 +73,14 @@ fn gradient_draws_every_stop_with_the_compass_angle() {
     let c = ok("View v {\n Gradient g width=100, height=20, angle=0, stops=[#FFFFFF6B@0, #FFFFFF6B@0.94, #FFFFFF00@1]\n}\n");
     let page = c.page;
     let rt = Runtime::new(&page);
-    let f = KeptFrame::fresh(&page, resolve(&page, &rt), Rect::new(0.0, 0.0, 200.0, 200.0), &FixedAdvance);
+    let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 200.0, 200.0), &FixedAdvance);
     let draws = draw(&page, f.frame());
     assert_eq!(gradient_stops(&draws), vec![(0.0, vec![0.0, 0.94, 1.0])]);
     // Evenly spread when no position is written; a lone stop is one flat band.
     let c = ok("View v {\n Gradient g width=100, height=20, stops=[#FF0000FF, #00FF00FF, #0000FFFF]\n}\n");
     let page = c.page;
     let rt = Runtime::new(&page);
-    let f = KeptFrame::fresh(&page, resolve(&page, &rt), Rect::new(0.0, 0.0, 200.0, 200.0), &FixedAdvance);
+    let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 200.0, 200.0), &FixedAdvance);
     assert_eq!(gradient_stops(&draw(&page, f.frame())), vec![(90.0, vec![0.0, 0.5, 1.0])]);
 }
 
@@ -116,7 +117,7 @@ fn anim_headers_and_key_timing() {
     let fast = page.intern_lookup("fast");
     rt.play_id(&page, fast, Finish::Nothing);
     rt.tick(&mut page, 0.25);
-    assert!((rt.motion[b].translate[0] - 50.0).abs() < 1e-3, "speed=2: half way after a quarter second");
+    assert!((rt.motion[b].translate.x - Epx(50.0)).abs() < Epx(1e-3), "speed=2: half way after a quarter second");
 
     let pop = page.intern_lookup("pop");
     rt.play_id(&page, pop, Finish::Nothing);
@@ -152,10 +153,10 @@ fn rotate_reaches_the_draw_list() {
     let page = c.page;
     let mut rt = Runtime::new(&page);
     rt.go_id(gogo_ui::ArrangementId::new(0));
-    let f = KeptFrame::fresh(&page, resolve(&page, &rt), Rect::new(0.0, 0.0, 100.0, 100.0), &FixedAdvance);
+    let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 100.0, 100.0), &FixedAdvance);
     let draws = draw(&page, f.frame());
     let push = draws.iter().find_map(|d| if let Draw::RotatePush { angle, cx, cy } = d { Some((*angle, *cx, *cy)) } else { None });
-    assert_eq!(push, Some((180.0, 10.0, 5.0)));
+    assert_eq!(push, Some((180.0, Epx(10.0), Epx(5.0))));
     assert!(draws.iter().any(|d| *d == Draw::RotatePop));
 }
 
@@ -192,14 +193,14 @@ fn stop_restores_and_entrances_respect_gone_ancestors() {
 #[test]
 fn screen_classes_grade_view_sizes() {
     use gogo_ui::{Orientation, ScreenClass};
-    assert_eq!(ScreenClass::from_view(320.0, 680.0), ScreenClass::PortraitSmall);
-    assert_eq!(ScreenClass::from_view(360.0, 740.0), ScreenClass::PortraitMedium);
-    assert_eq!(ScreenClass::from_view(600.0, 900.0), ScreenClass::PortraitLarge);
-    assert_eq!(ScreenClass::from_view(680.0, 320.0), ScreenClass::LandscapeSmall);
-    assert_eq!(ScreenClass::from_view(700.0, 500.0), ScreenClass::LandscapeSmall);
-    assert_eq!(ScreenClass::from_view(1100.0, 800.0), ScreenClass::LotsOfSpace);
-    assert_eq!(Orientation::from_view(680.0, 320.0), Orientation::Landscape);
-    assert_eq!(Orientation::from_view(320.0, 320.0), Orientation::Portrait, "a square screen is portrait");
+    assert_eq!(ScreenClass::from_view(SizeEpx::new(320.0, 680.0)), ScreenClass::PortraitSmall);
+    assert_eq!(ScreenClass::from_view(SizeEpx::new(360.0, 740.0)), ScreenClass::PortraitMedium);
+    assert_eq!(ScreenClass::from_view(SizeEpx::new(600.0, 900.0)), ScreenClass::PortraitLarge);
+    assert_eq!(ScreenClass::from_view(SizeEpx::new(680.0, 320.0)), ScreenClass::LandscapeSmall);
+    assert_eq!(ScreenClass::from_view(SizeEpx::new(700.0, 500.0)), ScreenClass::LandscapeSmall);
+    assert_eq!(ScreenClass::from_view(SizeEpx::new(1100.0, 800.0)), ScreenClass::LotsOfSpace);
+    assert_eq!(Orientation::from_view(SizeEpx::new(680.0, 320.0)), Orientation::Landscape);
+    assert_eq!(Orientation::from_view(SizeEpx::new(320.0, 320.0)), Orientation::Portrait, "a square screen is portrait");
 }
 
 /// GP20: an anim that runs out lands in `take_finished` exactly once, so

@@ -10,11 +10,12 @@
 //! runtime's, the kept rects a plain `layout` of that look, and the kept
 //! draw list a plain `draw` of that frame: a flip of one instance names
 //! the nodes it changed like any other change.
-use gogo_ui::layout::{FixedAdvance, Rect, layout};
+use gogo_ui::layout::{FixedAdvance, RectEpx, layout};
 use gogo_ui::page::{Action, State};
 use gogo_ui::{ArrangementId, BASE, Diagnostic, Draw, EventList, Input, KeptFrame, NodeId, Orientation, Page, Phase, Runtime, ScreenClass, Severity, Touch, compile, draw, has_errors};
+use gogo_ui::{Epx, PointEpx};
 
-const VIEW: Rect = Rect { x: 0.0, y: 0.0, w: 400.0, h: 800.0 };
+const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
 /// One frame of a 60 Hz screen, in seconds.
 const FRAME: f32 = 1.0 / 60.0;
 
@@ -81,8 +82,8 @@ impl Fx {
         self.rt.tick(&mut self.page, dt);
         self.kept.frame_retained(&mut self.rt, &self.page, VIEW, &FixedAdvance, &mut self.draws, None);
         assert!(self.kept.look() == self.rt.resolved(), "the host's copy of the look differs from the runtime's look");
-        let plain_rects: Vec<Rect> = layout(&self.page, self.rt.resolved(), VIEW, &FixedAdvance);
-        let kept_rects: Vec<Rect> = self.rt.layout_retained(&self.page, VIEW, &FixedAdvance).to_vec();
+        let plain_rects: Vec<RectEpx> = layout(&self.page, self.rt.resolved(), VIEW, &FixedAdvance);
+        let kept_rects: Vec<RectEpx> = self.rt.layout_retained(&self.page, VIEW, &FixedAdvance).to_vec();
         if let Some(i) = (0..plain_rects.len()).find(|i| kept_rects[*i] != plain_rects[*i]) {
             panic!("node {i} (`{}`) is laid out at {:?}, a plain layout puts it at {:?}", self.page.str(self.page.nodes[i].name), kept_rects[i], plain_rects[i]);
         }
@@ -102,11 +103,11 @@ impl Fx {
     }
 
     /// Where `node` shows in the last frame.
-    fn rect_of(&self, node: NodeId) -> Rect {
+    fn rect_of(&self, node: NodeId) -> RectEpx {
         self.kept.rects()[node.index()]
     }
 
-    fn rect(&self, name: &str) -> Rect {
+    fn rect(&self, name: &str) -> RectEpx {
         self.rect_of(self.id(name))
     }
 
@@ -124,15 +125,15 @@ impl Fx {
         self.frame(0.0);
     }
 
-    fn touch(&mut self, phase: Phase, x: f32, y: f32) -> EventList {
+    fn touch(&mut self, phase: Phase, x: Epx, y: Epx) -> EventList {
         self.now += 0.01;
-        self.input.touch(&self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, Touch { phase, x, y, t: self.now, id: 1, ..Touch::PLAIN })
+        self.input.touch(&self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, Touch { phase, at: PointEpx { x, y: y }, t: self.now, id: 1, ..Touch::PLAIN })
     }
 
     /// A tap at a point of `node` (`at_x`, `at_y` from its top left), a
     /// second after the touch before it, then a frame.
-    fn tap_at(&mut self, node: NodeId, at_x: f32, at_y: f32) {
-        let r: Rect = self.rect_of(node);
+    fn tap_at(&mut self, node: NodeId, at_x: Epx, at_y: Epx) {
+        let r: RectEpx = self.rect_of(node);
         self.now += 1.0;
         self.touch(Phase::Down, r.x + at_x, r.y + at_y);
         self.touch(Phase::Up, r.x + at_x, r.y + at_y);
@@ -143,19 +144,19 @@ impl Fx {
 #[test]
 fn two_instances_of_one_widget_flip_one_at_a_time() {
     let mut fx = Fx::new(&two_switches());
-    assert_eq!((fx.rect("a/knob").x, fx.rect("b/knob").x), (0.0, 60.0), "both at rest");
+    assert_eq!((fx.rect("a/knob").x, fx.rect("b/knob").x), (Epx(0.0), Epx(60.0)), "both at rest");
     fx.set("a", "on");
-    assert_eq!((fx.rect("a/knob").x, fx.rect("b/knob").x), (40.0, 60.0), "`a` is on, `b` is not");
+    assert_eq!((fx.rect("a/knob").x, fx.rect("b/knob").x), (Epx(40.0), Epx(60.0)), "`a` is on, `b` is not");
     fx.set("b", "on");
     fx.set("a", "wide");
-    assert_eq!((fx.rect("a/knob").x, fx.rect("a/extra").w), (0.0, 30.0), "`a` left `on` for `wide`: one arrangement at a time");
-    assert_eq!((fx.rect("b").x, fx.rect("b/knob").x, fx.rect("b/extra").w), (90.0, 130.0, 0.0), "`b` is still on, moved over by the wider `a`");
+    assert_eq!((fx.rect("a/knob").x, fx.rect("a/extra").w), (Epx(0.0), Epx(30.0)), "`a` left `on` for `wide`: one arrangement at a time");
+    assert_eq!((fx.rect("b").x, fx.rect("b/knob").x, fx.rect("b/extra").w), (Epx(90.0), Epx(130.0), Epx(0.0)), "`b` is still on, moved over by the wider `a`");
     let (a, b): (NodeId, NodeId) = (fx.id("a"), fx.id("b"));
     assert_eq!(fx.rt.arrangement_in_id(a), fx.arrangement(a, "wide"));
     assert_eq!(fx.rt.arrangement_in_id(b), fx.arrangement(b, "on"));
     fx.rt.go_in_instant_id(a, BASE);
     fx.frame(0.0);
-    assert_eq!((fx.rect("a/knob").x, fx.rect("a/extra").w, fx.rt.arrangement_in_id(a)), (0.0, 0.0, BASE));
+    assert_eq!((fx.rect("a/knob").x, fx.rect("a/extra").w, fx.rt.arrangement_in_id(a)), (Epx(0.0), Epx(0.0), BASE));
 }
 
 #[test]
@@ -179,24 +180,24 @@ fn a_timed_flip_glides_the_boxes_of_the_instance_and_a_box_outside_jumps() {
     let wide: ArrangementId = fx.arrangement(a, "wide");
     fx.rt.go_in_id(a, wide);
     fx.frame(0.0);
-    assert_eq!(fx.rect("a").w, 60.0, "`a`'s own box starts its glide where it showed");
-    assert_eq!((fx.rect("b").x, fx.rect("after").x), (90.0, 150.0), "the boxes outside `a` are where the layout puts them at once");
+    assert_eq!(fx.rect("a").w, Epx(60.0), "`a`'s own box starts its glide where it showed");
+    assert_eq!((fx.rect("b").x, fx.rect("after").x), (Epx(90.0), Epx(150.0)), "the boxes outside `a` are where the layout puts them at once");
     fx.frames(0.5);
-    let midway: f32 = fx.rect("a").w;
-    assert!(midway > 62.0 && midway < 88.0, "`a` is {midway} wide half way");
+    let midway: Epx = fx.rect("a").w;
+    assert!(midway > Epx(62.0) && midway < Epx(88.0), "`a` is {midway} wide half way");
     fx.frames(0.6);
-    assert_eq!(fx.rect("a").w, 90.0, "landed");
+    assert_eq!(fx.rect("a").w, Epx(90.0), "landed");
 
     // An alignment has no number to slide: the box itself glides.
     let on: ArrangementId = fx.arrangement(a, "on");
     fx.rt.go_in_id(a, on);
     fx.frame(0.0);
     fx.frames(0.5);
-    let knob_x: f32 = fx.rect("a/knob").x;
-    assert!(knob_x > 2.0 && knob_x < 38.0, "`a/knob` is at {knob_x} half way");
-    assert_eq!(fx.rect("b/knob").x, 60.0, "`b`'s knob did not move");
+    let knob_x: Epx = fx.rect("a/knob").x;
+    assert!(knob_x > Epx(2.0) && knob_x < Epx(38.0), "`a/knob` is at {knob_x} half way");
+    assert_eq!(fx.rect("b/knob").x, Epx(60.0), "`b`'s knob did not move");
     fx.frames(0.6);
-    assert_eq!(fx.rect("a/knob").x, 40.0);
+    assert_eq!(fx.rect("a/knob").x, Epx(40.0));
 }
 
 #[test]
@@ -207,22 +208,22 @@ fn a_flip_with_no_rule_lands_at_once_and_going_back_takes_the_way_in() {
     let (on, wide): (ArrangementId, ArrangementId) = (fx.arrangement(a, "on"), fx.arrangement(a, "wide"));
     fx.rt.go_in_id(a, wide);
     fx.frame(0.0);
-    assert_eq!(fx.rect("a").w, 90.0, "no rule times `wide`: it lands at once");
+    assert_eq!(fx.rect("a").w, Epx(90.0), "no rule times `wide`: it lands at once");
     fx.rt.go_in_id(a, BASE);
     fx.frame(0.0);
-    assert_eq!(fx.rect("a").w, 60.0, "and so does the way back");
+    assert_eq!(fx.rect("a").w, Epx(60.0), "and so does the way back");
     fx.rt.go_in_id(a, on);
     fx.frames(1.2);
-    assert_eq!(fx.rect("a/knob").x, 40.0);
+    assert_eq!(fx.rect("a/knob").x, Epx(40.0));
     // `any -> on` is the way in; with no rule of its own the way back to
     // no arrangement takes the same time.
     fx.rt.go_in_id(a, BASE);
     fx.frame(0.0);
     fx.frames(0.5);
-    let knob_x: f32 = fx.rect("a/knob").x;
-    assert!(knob_x > 2.0 && knob_x < 38.0, "`a/knob` is at {knob_x} half way back");
+    let knob_x: Epx = fx.rect("a/knob").x;
+    assert!(knob_x > Epx(2.0) && knob_x < Epx(38.0), "`a/knob` is at {knob_x} half way back");
     fx.frames(0.6);
-    assert_eq!(fx.rect("a/knob").x, 0.0);
+    assert_eq!(fx.rect("a/knob").x, Epx(0.0));
 }
 
 #[test]
@@ -258,18 +259,18 @@ View page { Plates t halign=left, valign=top }
     let open: ArrangementId = fx.arrangement(t, "open");
     fx.rt.go_in_id(t, open);
     fx.frame(0.0);
-    assert_eq!(fx.rect("t/toast").x, 80.0, "the toast's own rule says 0 seconds: it jumps");
+    assert_eq!(fx.rect("t/toast").x, Epx(80.0), "the toast's own rule says 0 seconds: it jumps");
     fx.frames(1.1);
-    assert_eq!((fx.rect("t/tile").x, fx.rect("t/tile").w), (60.0, 40.0), "the tile landed with the widget's rule");
-    let plate: Rect = fx.rect("t/plate");
-    assert!(plate.x > 10.0 && plate.x < 55.0, "the plate, on its own 2 seconds, is at {}", plate.x);
-    assert!(plate.w > 21.0 && plate.w < 39.0, "and {} wide", plate.w);
+    assert_eq!((fx.rect("t/tile").x, fx.rect("t/tile").w), (Epx(60.0), Epx(40.0)), "the tile landed with the widget's rule");
+    let plate: RectEpx = fx.rect("t/plate");
+    assert!(plate.x > Epx(10.0) && plate.x < Epx(55.0), "the plate, on its own 2 seconds, is at {}", plate.x);
+    assert!(plate.w > Epx(21.0) && plate.w < Epx(39.0), "and {} wide", plate.w);
     let (plate_id, tile_id): (NodeId, NodeId) = (fx.id("t/plate"), fx.id("t/tile"));
     let plate_opacity: f32 = fx.rt.shown[plate_id].opacity;
     assert!(plate_opacity > 0.55 && plate_opacity < 0.95, "its opacity, a number and no box, is on its own 2 seconds too: {plate_opacity}");
     assert_eq!(fx.rt.shown[tile_id].opacity, 0.5, "the tile's landed with the widget's rule");
     fx.frames(1.0);
-    assert_eq!((fx.rect("t/plate").x, fx.rect("t/plate").w), (60.0, 40.0));
+    assert_eq!((fx.rect("t/plate").x, fx.rect("t/plate").w), (Epx(60.0), Epx(40.0)));
 }
 
 /// `base` alone in a rule of the widget is the instance with no
@@ -283,12 +284,12 @@ fn base_in_a_rule_of_the_body_is_the_instance_with_no_arrangement_on() {
     fx.rt.go_in_id(a, on);
     fx.frame(0.0);
     fx.frames(0.5);
-    let knob_x: f32 = fx.rect("a/knob").x;
-    assert!(knob_x > 2.0 && knob_x < 38.0, "leaving `base` is timed: `a/knob` is at {knob_x} half way");
+    let knob_x: Epx = fx.rect("a/knob").x;
+    assert!(knob_x > Epx(2.0) && knob_x < Epx(38.0), "leaving `base` is timed: `a/knob` is at {knob_x} half way");
     fx.frames(0.6);
     fx.rt.go_in_id(a, wide);
     fx.frame(0.0);
-    assert_eq!((fx.rect("a/knob").x, fx.rect("a").w), (0.0, 90.0), "`on` to `wide` does not leave `base`: no rule, it lands at once");
+    assert_eq!((fx.rect("a/knob").x, fx.rect("a").w), (Epx(0.0), Epx(90.0)), "`on` to `wide` does not leave `base`: no rule, it lands at once");
 }
 
 /// A `when` of the arrangement gone to writes a property an anim left
@@ -336,7 +337,7 @@ fn a_color_slides_by_the_widgets_rule_and_an_instant_flip_slides_nothing() {
 
     fx.rt.go_in_instant_id(a, BASE);
     fx.frame(0.0);
-    assert_eq!((red_of(&fx), fx.rect("a/knob").x), (255, 0.0), "an instant flip lands in its frame");
+    assert_eq!((red_of(&fx), fx.rect("a/knob").x), (255, Epx(0.0)), "an instant flip lands in its frame");
 }
 
 #[test]
@@ -346,16 +347,16 @@ fn a_box_gliding_from_a_flip_of_the_page_goes_on_while_a_control_flips() {
     fx.rt.go_id(ArrangementId::new(0));
     fx.frame(0.0);
     fx.frames(0.3);
-    let before: f32 = fx.rect("mover").x;
-    assert!(before > 10.0 && before < 300.0, "the page's box is on its way at {before}");
+    let before: Epx = fx.rect("mover").x;
+    assert!(before > Epx(10.0) && before < Epx(300.0), "the page's box is on its way at {before}");
     let a: NodeId = fx.id("a");
     let on: ArrangementId = fx.arrangement(a, "on");
     fx.rt.go_in_id(a, on);
     fx.frame(FRAME);
-    let after: f32 = fx.rect("mover").x;
-    assert!(after > before && after < 300.0, "one frame on it is at {after}: still gliding, not at its end (380)");
+    let after: Epx = fx.rect("mover").x;
+    assert!(after > before && after < Epx(300.0), "one frame on it is at {after}: still gliding, not at its end (380)");
     fx.frames(1.2);
-    assert_eq!((fx.rect("mover").x, fx.rect("a/knob").x), (380.0, 40.0));
+    assert_eq!((fx.rect("mover").x, fx.rect("a/knob").x), (Epx(380.0), Epx(40.0)));
 }
 
 #[test]
@@ -365,14 +366,14 @@ fn go_and_toggle_in_a_body_set_the_instance_the_tapped_node_is_in() {
     let on: ArrangementId = fx.arrangement(b, "on");
     // The right half of `b`'s well, clear of the knob at its left.
     let well: NodeId = fx.id("b/well");
-    fx.tap_at(well, 50.0, 30.0);
+    fx.tap_at(well, Epx(50.0), Epx(30.0));
     assert_eq!((fx.rt.arrangement_in_id(a), fx.rt.arrangement_in_id(b)), (BASE, on), "`toggle(on)` in `b`'s body set `b`");
-    fx.tap_at(well, 10.0, 30.0);
+    fx.tap_at(well, Epx(10.0), Epx(30.0));
     assert_eq!(fx.rt.arrangement_in_id(b), BASE, "a second tap toggles it off");
     fx.set("b", "wide");
     fx.set("a", "on");
     let knob: NodeId = fx.id("b/knob");
-    fx.tap_at(knob, 10.0, 10.0);
+    fx.tap_at(knob, Epx(10.0), Epx(10.0));
     assert_eq!((fx.rt.arrangement_in_id(a), fx.rt.arrangement_in_id(b)), (on, BASE), "`go(base)` in `b`'s body set `b` and left `a`");
 }
 
@@ -389,12 +390,12 @@ View page { Tile t halign=left, valign=top }
     let mut fx = Fx::new(src);
     fx.rt.set_screen(&fx.page, Orientation::Landscape, ScreenClass::LandscapeSmall);
     fx.frame(0.0);
-    assert_eq!(fx.rect("t/mark").w, 10.0, "the screen word alone holds nothing");
+    assert_eq!(fx.rect("t/mark").w, Epx(10.0), "the screen word alone holds nothing");
     fx.set("t", "open");
-    assert_eq!(fx.rect("t/mark").w, 50.0, "both hold: the block with two conditions wins");
+    assert_eq!(fx.rect("t/mark").w, Epx(50.0), "both hold: the block with two conditions wins");
     fx.rt.set_screen(&fx.page, Orientation::Portrait, ScreenClass::PortraitMedium);
     fx.frame(0.0);
-    assert_eq!(fx.rect("t/mark").w, 20.0, "the screen turned: the arrangement's own block");
+    assert_eq!(fx.rect("t/mark").w, Epx(20.0), "the screen turned: the arrangement's own block");
 }
 
 #[test]
@@ -413,12 +414,12 @@ fn each_row_of_a_repeat_is_in_an_arrangement_of_its_own() {
     let on: ArrangementId = fx.arrangement(rows[1], "on");
     fx.rt.go_in_instant_id(rows[1], on);
     fx.frame(0.0);
-    let knob_x: Vec<f32> = rows.iter().map(|row| fx.rect_of(knob_of(*row)).x).collect();
-    assert_eq!(knob_x, [0.0, 40.0, 0.0], "the middle row is on, its neighbours are not");
+    let knob_x: Vec<Epx> = rows.iter().map(|row| fx.rect_of(knob_of(*row)).x).collect();
+    assert_eq!(knob_x, [Epx(0.0), Epx(40.0), Epx(0.0)], "the middle row is on, its neighbours are not");
     // A tap in the last row's well: the handler is one for every row, and
     // sets the row it was tapped in.
     let template_well: NodeId = fx.page.descendants(template).find(|n| fx.page.str(fx.page.nodes[*n].name).ends_with("/well")).expect("the template's well");
-    fx.tap_at(template_well.rebase(template, rows[2]), 50.0, 30.0);
+    fx.tap_at(template_well.rebase(template, rows[2]), Epx(50.0), Epx(30.0));
     let now: Vec<ArrangementId> = rows.iter().map(|row| fx.rt.arrangement_in_id(*row)).collect();
     assert_eq!(now, [BASE, on, on]);
 }
@@ -437,8 +438,8 @@ View page { Column both halign=left, valign=top, spacing=0 { Dock d1; Dock d2 } 
 ";
     let mut fx = Fx::new(src);
     fx.set("d2", "parked");
-    assert_eq!((fx.rect("d1/car").x, fx.rect("d2/car").x), (0.0, 40.0), "`d2`'s car is in `d2`'s bay, `d1`'s at home");
-    assert_eq!(fx.rect("d2/car").y, 20.0);
+    assert_eq!((fx.rect("d1/car").x, fx.rect("d2/car").x), (Epx(0.0), Epx(40.0)), "`d2`'s car is in `d2`'s bay, `d1`'s at home");
+    assert_eq!(fx.rect("d2/car").y, Epx(20.0));
 }
 
 /// A widget that takes input poses its own body on its own arrangement
@@ -459,7 +460,7 @@ View page { Column both halign=left, valign=top, spacing=0 { Dock d1; Dock d2 } 
 ";
     let mut fx = Fx::new(src);
     fx.set("d1", "parked");
-    assert_eq!((fx.rect("d1/car").x, fx.rect("d2/car").x), (40.0, 0.0), "`d1`'s car is in `d1`'s bay");
+    assert_eq!((fx.rect("d1/car").x, fx.rect("d2/car").x), (Epx(40.0), Epx(0.0)), "`d1`'s car is in `d1`'s bay");
 }
 
 #[test]
@@ -541,10 +542,10 @@ View page { Row both halign=left, valign=top, spacing=0 { Chip c1; Chip c2 } }
     let actions: Vec<Action> = fx.page.handlers[fx.page.nodes[c1].handlers.0 as usize..(fx.page.nodes[c1].handlers.0 + fx.page.nodes[c1].handlers.1) as usize].iter().map(|h| h.action).collect();
     assert_eq!(actions, [Action::Go(ArrangementId::new(0))], "`go(names)` in the body is the page's: `Chip` declares no `names`");
     fx.set("c1", "lit");
-    assert_eq!((fx.rect("c1/dot").w, fx.rect("c2/dot").w), (30.0, 10.0));
+    assert_eq!((fx.rect("c1/dot").w, fx.rect("c2/dot").w), (Epx(30.0), Epx(10.0)));
     fx.rt.go_instant_id(ArrangementId::new(0));
     fx.frame(0.0);
-    assert_eq!((fx.rect("c1/dot").w, fx.rect("c2/dot").w), (0.0, 0.0), "the page's `names` hides the dot of every chip");
+    assert_eq!((fx.rect("c1/dot").w, fx.rect("c2/dot").w), (Epx(0.0), Epx(0.0)), "the page's `names` hides the dot of every chip");
     assert_eq!(fx.rt.arrangement_in_id(c1), fx.arrangement(c1, "lit"), "and leaves each chip in its own arrangement");
 }
 
@@ -565,8 +566,8 @@ View page { Row both halign=left, valign=top, spacing=0 { Outer o1; Outer o2 } }
     let mut fx = Fx::new(src);
     fx.set("o1", "tall");
     fx.set("o2/inner", "lit");
-    assert_eq!((fx.rect("o1").h, fx.rect("o1/inner/dot").w), (50.0, 10.0));
-    assert_eq!((fx.rect("o2").h, fx.rect("o2/inner/dot").w), (20.0, 30.0));
+    assert_eq!((fx.rect("o1").h, fx.rect("o1/inner/dot").w), (Epx(50.0), Epx(10.0)));
+    assert_eq!((fx.rect("o2").h, fx.rect("o2/inner/dot").w), (Epx(20.0), Epx(30.0)));
     let (o1, inner): (NodeId, NodeId) = (fx.id("o1"), fx.id("o2/inner"));
     assert_eq!(fx.page.widget_arrangement(o1, "lit"), None, "`lit` is no arrangement of `Outer`");
     assert_eq!(fx.page.widget_arrangement(inner, "tall"), None, "`tall` is none of `Inner`");
@@ -664,7 +665,7 @@ fn a_reload_keeps_each_instance_in_its_arrangement() {
     fx.frame(0.0);
     let (a, b): (NodeId, NodeId) = (fx.id("a"), fx.id("b"));
     assert_eq!((fx.rt.arrangement_in_id(a), fx.rt.arrangement_in_id(b)), (BASE, fx.arrangement(b, "wide")));
-    assert_eq!(fx.rect("b/extra").w, 50.0, "`b` shows the new file in the arrangement it was in");
+    assert_eq!(fx.rect("b/extra").w, Epx(50.0), "`b` shows the new file in the arrangement it was in");
 }
 
 /// Two switches whose lines say where each starts: `a` in `on`, `b` with
@@ -681,12 +682,12 @@ fn a_placement_line_starts_its_instance_in_an_arrangement_of_its_widget() {
     // The first frame shows it: the knob at the well's right end. The
     // widget's rule times flips (`any -> on`, a second), and a start is no
     // flip.
-    assert_eq!((fx.rect("a/knob").x, fx.rect("b/knob").x), (40.0, 60.0), "`a` starts on, `b` at rest");
+    assert_eq!((fx.rect("a/knob").x, fx.rect("b/knob").x), (Epx(40.0), Epx(60.0)), "`a` starts on, `b` at rest");
     assert!(!fx.rt.animating(), "a start glides nothing");
     // Code and taps move it as any other instance: the knob goes back to
     // no arrangement.
     let knob: NodeId = fx.id("a/knob");
-    fx.tap_at(knob, 5.0, 5.0);
+    fx.tap_at(knob, Epx(5.0), Epx(5.0));
     assert_eq!(fx.rt.arrangement_in_id(a), BASE);
     // The word is the placement's: it never lands on the instance's root.
     let c = compile(&a_starts_on(), &|_| None);

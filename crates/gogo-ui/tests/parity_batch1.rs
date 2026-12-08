@@ -7,10 +7,11 @@
 use gogo_ui::anim::Finish;
 use gogo_ui::KeptFrame;
 use gogo_ui::draw::{Draw, draw, hit};
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::DISABLED_OPACITY;
 use gogo_ui::runtime::{HELD, Runtime, resolve, resolve_animated};
 use gogo_ui::{Compiled, Page, compile};
+use gogo_ui::{Epx, PointEpx};
 
 fn ok(src: &str) -> Compiled {
     let c = compile(src, &|_| None);
@@ -19,7 +20,7 @@ fn ok(src: &str) -> Compiled {
 }
 
 fn draws(page: &Page, rt: &Runtime) -> Vec<Draw> {
-    let f = KeptFrame::fresh(page, resolve(page, rt), Rect::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
+    let f = KeptFrame::fresh(page, resolve(page, rt), RectEpx::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
     draw(page, f.frame())
 }
 
@@ -94,9 +95,9 @@ fn text_only_button_padding_reaches_the_draw_pass() {
     let c = ok("View v {\n Column col halign=left, valign=top {\n  Button b text=\"Save\", width=200, height=40, horizontal_alignment=left, vertical_alignment=top\n  Button f width=200, height=40 { Label inner text=\"in\", horizontal_alignment=left }\n }\n}\n");
     let list = draws(&c.page, &Runtime::new(&c.page));
     let save = list.iter().find_map(|d| match d { Draw::Text { rect, text, .. } if c.page.str(*text) == "Save" => Some(*rect), _ => None }).unwrap();
-    assert_eq!((save.x, save.y), (12.0, 6.0), "{save:?}");
+    assert_eq!((save.x, save.y), (Epx(12.0), Epx(6.0)), "{save:?}");
     let inner = list.iter().find_map(|d| match d { Draw::Text { rect, text, .. } if c.page.str(*text) == "in" => Some(*rect), _ => None }).unwrap();
-    assert_eq!(inner.x, 0.0, "a Button with content spells its own padding: {inner:?}");
+    assert_eq!(inner.x, Epx(0.0), "a Button with content spells its own padding: {inner:?}");
 }
 
 /// GPAR52: a newer anim taking every channel of a hide anim must not lose
@@ -131,7 +132,7 @@ fn superseded_player_keeps_its_clock_and_hands_over_the_base() {
     rt.play_id(&page, hold, Finish::Nothing);
     rt.tick(&mut page, 0.3);
     assert!((rt.motion[a.index()].opacity - 0.8).abs() < 1e-4, "slide no longer writes opacity: {}", rt.motion[a.index()].opacity);
-    assert!((rt.motion[a.index()].translate[0] - 50.0).abs() < 1e-3, "slide still slides: {}", rt.motion[a.index()].translate[0]);
+    assert!((rt.motion[a.index()].translate.x - Epx(50.0)).abs() < Epx(1e-3), "slide still slides: {}", rt.motion[a.index()].translate.x);
 
     // The taker inherits the true base: stop(restore) goes back to 1.0.
     let mut rt = Runtime::new(&page);
@@ -151,18 +152,18 @@ fn a_written_ceiling_clips_what_pokes_past_it() {
     let c = ok("View v {\n Layers z halign=left, valign=top {\n  Panel plate max_width=100, halign=left, valign=top { Label l text=\"a very long label that does not wrap at all\", font_size=10 }\n  Panel loose halign=left, valign=top, margin_top=100 { Rectangle r 300x10 }\n  Label cap text=\"also long text here\", font_size=10, max_width=40, halign=left, valign=top, margin_top=200\n }\n}\n");
     let page = &c.page;
     let rt = Runtime::new(page);
-    let f = KeptFrame::fresh(page, resolve(page, &rt), Rect::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
+    let f = KeptFrame::fresh(page, resolve(page, &rt), RectEpx::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
     let rects = f.rects();
     let list = draw(page, f.frame());
     let plate = rects[(page.find("plate").unwrap()).index()];
     let l = rects[(page.find("l").unwrap()).index()];
-    assert_eq!(plate.w, 100.0, "the cap holds: {plate:?}");
-    assert!(l.w > 100.0, "the label keeps the width its text needs (text does not bend to a box): {l:?}");
-    let clips: Vec<Rect> = list.iter().filter_map(|d| if let Draw::ClipPush(r) = d { Some(*r) } else { None }).collect();
+    assert_eq!(plate.w, Epx(100.0), "the cap holds: {plate:?}");
+    assert!(l.w > Epx(100.0), "the label keeps the width its text needs (text does not bend to a box): {l:?}");
+    let clips: Vec<RectEpx> = list.iter().filter_map(|d| if let Draw::ClipPush(r) = d { Some(*r) } else { None }).collect();
     assert!(clips.contains(&plate), "the capped plate clips: {clips:?}");
     assert!(clips.contains(&rects[(page.find("cap").unwrap()).index()]), "a capped Label cuts its text: {clips:?}");
     assert_eq!(clips.len(), 2, "the uncapped box clips nothing: {clips:?}");
-    assert_eq!(rects[(page.find("loose").unwrap()).index()].w, 300.0, "an unwritten size grows around its content");
+    assert_eq!(rects[(page.find("loose").unwrap()).index()].w, Epx(300.0), "an unwritten size grows around its content");
 }
 
 /// GPAR40 (exact half): an exact-sized box cuts a child that pokes past it
@@ -174,17 +175,17 @@ fn an_exact_size_clips_but_a_written_overhang_stays() {
     let c = ok("View v {\n Layers z halign=left, valign=top {\n  Panel box width=100, height=40, halign=left, valign=top { Rectangle r 300x10 }\n  Panel hang width=100, height=40, halign=left, valign=top, margin_top=100 { Rectangle badge 20x20, halign=right, valign=top, margin_right=-10 }\n  Panel ov width=100, height=40, halign=left, valign=top, margin_top=200 { Rectangle o 300x10, overlay=true }\n  Panel grows halign=left, valign=top, margin_top=300 { Rectangle g 300x10 }\n }\n}\n");
     let page = &c.page;
     let rt = Runtime::new(page);
-    let f = KeptFrame::fresh(page, resolve(page, &rt), Rect::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
+    let f = KeptFrame::fresh(page, resolve(page, &rt), RectEpx::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
     let rects = f.rects();
     let list = draw(page, f.frame());
-    let clips: Vec<Rect> = list.iter().filter_map(|d| if let Draw::ClipPush(r) = d { Some(*r) } else { None }).collect();
+    let clips: Vec<RectEpx> = list.iter().filter_map(|d| if let Draw::ClipPush(r) = d { Some(*r) } else { None }).collect();
     let rect = |n: &str| rects[(page.find(n).unwrap()).index()];
-    assert_eq!(rect("box").w, 100.0);
+    assert_eq!(rect("box").w, Epx(100.0));
     assert!(clips.contains(&rect("box")), "an exact box cuts the poking child: {clips:?}");
     assert!(!clips.contains(&rect("hang")), "a negative-margin hang is written: {clips:?}");
     assert!(!clips.contains(&rect("ov")), "an overlay child is outside the accounting: {clips:?}");
     assert!(!clips.contains(&rect("grows")), "a hug box grows instead: {clips:?}");
-    assert_eq!(rect("grows").w, 300.0);
+    assert_eq!(rect("grows").w, Epx(300.0));
     assert_eq!(clips.len(), 1, "{clips:?}");
 }
 
@@ -200,24 +201,24 @@ fn a_filler_inside_a_written_box_takes_the_box() {
     let c = ok("View v {\n Layers box width=200, height=80, halign=left, valign=top { Layers filler { Layers deeper { Rectangle big width=100, height=150, halign=left, valign=top } } }\n Panel hug width=200, height=hug, halign=left, valign=top, margin_top=300 { Layers hfill { Rectangle big3 width=100, height=150, halign=left, valign=top } }\n Layers box2 width=200, height=80, halign=left, valign=top, margin_top=500 { Layers floored min_height=100 { Rectangle big4 width=100, height=150 } }\n}\n");
     let page = &c.page;
     let rt = Runtime::new(page);
-    let f = KeptFrame::fresh(page, resolve(page, &rt), Rect::new(0.0, 0.0, 400.0, 60.0), &FixedAdvance);
+    let f = KeptFrame::fresh(page, resolve(page, &rt), RectEpx::new(0.0, 0.0, 400.0, 60.0), &FixedAdvance);
     let rects = f.rects();
     let rect = |n: &str| rects[(page.find(n).unwrap()).index()];
-    assert_eq!(rect("box").h, 80.0);
-    assert_eq!(rect("filler").h, 80.0, "the filler takes the written 80: {:?}", rect("filler"));
-    assert_eq!(rect("deeper").h, 80.0, "written flows down through fillers: {:?}", rect("deeper"));
-    assert_eq!(rect("big").h, 150.0, "the child keeps its own size: {:?}", rect("big"));
+    assert_eq!(rect("box").h, Epx(80.0));
+    assert_eq!(rect("filler").h, Epx(80.0), "the filler takes the written 80: {:?}", rect("filler"));
+    assert_eq!(rect("deeper").h, Epx(80.0), "written flows down through fillers: {:?}", rect("deeper"));
+    assert_eq!(rect("big").h, Epx(150.0), "the child keeps its own size: {:?}", rect("big"));
     // The floor where the room comes from the viewport: a 60-tall
     // viewport, a 150-tall child — the root and its filler both grow.
     let c = ok("View v {\n Layers free { Rectangle big2 width=100, height=150, halign=left, valign=top }\n}\n");
     let page = &c.page;
     let rt = Runtime::new(page);
-    let f = KeptFrame::fresh(page, resolve(page, &rt), Rect::new(0.0, 0.0, 400.0, 60.0), &FixedAdvance);
+    let f = KeptFrame::fresh(page, resolve(page, &rt), RectEpx::new(0.0, 0.0, 400.0, 60.0), &FixedAdvance);
     let rects = f.rects();
     let free = rects[(page.find("free").unwrap()).index()];
-    assert_eq!(free.h, 150.0, "a filler of the viewport still floors at its content: {free:?}");
-    assert_eq!(rect("hfill").h, 150.0, "a hug box is sized by content, so is its filler: {:?}", rect("hfill"));
-    assert_eq!(rect("floored").h, 100.0, "a min_height floor is a written number and wins: {:?}", rect("floored"));
+    assert_eq!(free.h, Epx(150.0), "a filler of the viewport still floors at its content: {free:?}");
+    assert_eq!(rect("hfill").h, Epx(150.0), "a hug box is sized by content, so is its filler: {:?}", rect("hfill"));
+    assert_eq!(rect("floored").h, Epx(100.0), "a min_height floor is a written number and wins: {:?}", rect("floored"));
 }
 
 /// A NEGATIVE margin is the part that hangs out on purpose and comes off
@@ -232,14 +233,14 @@ fn a_negative_margin_hangs_out_and_is_not_claimed() {
     let c = ok("View v {\n Panel plate width=hug, height=hug, halign=left, valign=top { Rectangle r width=100, height=40, halign=left, valign=top, margin_right=-30 }\n Panel plate2 width=hug, height=hug, halign=left, valign=top, margin_top=100 { Rectangle r2 width=100, height=40, halign=left, valign=top, margin_right=30 }\n Panel plate3 width=hug, height=hug, halign=left, valign=top, margin_top=200 { Rectangle r3 width=100, height=40, halign=left, valign=top, margin_right=-300 }\n Layers zone margin_top=300 { Rectangle bg width=fill, height=150, valign=bottom, margin_bottom=-70 }\n}\n");
     let page = &c.page;
     let rt = Runtime::new(page);
-    let f = KeptFrame::fresh(page, resolve(page, &rt), Rect::new(0.0, 0.0, 400.0, 380.0), &FixedAdvance);
+    let f = KeptFrame::fresh(page, resolve(page, &rt), RectEpx::new(0.0, 0.0, 400.0, 380.0), &FixedAdvance);
     let rects = f.rects();
     let rect = |n: &str| rects[(page.find(n).unwrap()).index()];
-    assert_eq!(rect("plate").w, 70.0, "the hanging 30 is not claimed: {:?}", rect("plate"));
-    assert_eq!(rect("r").w, 100.0, "the child is still 100 wide and hangs out: {:?}", rect("r"));
-    assert_eq!(rect("plate2").w, 130.0, "a positive margin is space to keep: {:?}", rect("plate2"));
-    assert_eq!(rect("plate3").w, 0.0, "never below zero: {:?}", rect("plate3"));
-    assert_eq!(rect("zone").h, 80.0, "the filler floors at the part inside (150 - 70), which fits the 80 it was given: {:?}", rect("zone"));
+    assert_eq!(rect("plate").w, Epx(70.0), "the hanging 30 is not claimed: {:?}", rect("plate"));
+    assert_eq!(rect("r").w, Epx(100.0), "the child is still 100 wide and hangs out: {:?}", rect("r"));
+    assert_eq!(rect("plate2").w, Epx(130.0), "a positive margin is space to keep: {:?}", rect("plate2"));
+    assert_eq!(rect("plate3").w, Epx(0.0), "never below zero: {:?}", rect("plate3"));
+    assert_eq!(rect("zone").h, Epx(80.0), "the filler floors at the part inside (150 - 70), which fits the 80 it was given: {:?}", rect("zone"));
 }
 
 /// `layout::offscreen` names the nodes shoved wholly past the viewport
@@ -252,9 +253,9 @@ fn offscreen_names_shoved_nodes_not_parked_ones() {
     let c = ok("View v {\n Rectangle low width=50, height=50, halign=left, valign=top, margin_top=900\n Button tile 60x60, halign=right, valign=bottom, margin_right=-80 { Rectangle inner 10x10 }\n Rectangle gone width=50, height=50, halign=left, valign=top, margin_top=950, visibility=gone\n Scroll list width=100, height=100, halign=left, valign=top { Column { Rectangle a width=100, height=300; Rectangle b width=100, height=300 } }\n Layers box width=200, height=80, halign=left, valign=top, margin_top=200 { Rectangle bottomed width=100, height=40, valign=bottom, margin_bottom=-500 }\n}\n");
     let page = &c.page;
     let rt = Runtime::new(page);
-    let f = KeptFrame::fresh(page, resolve(page, &rt), Rect::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
+    let f = KeptFrame::fresh(page, resolve(page, &rt), RectEpx::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
     let rects = f.rects();
-    let names: Vec<&str> = gogo_ui::layout::offscreen(page, f.frame(), Rect::new(0.0, 0.0, 400.0, 400.0)).iter().map(|id| page.str(page.nodes[id.index()].name)).collect();
+    let names: Vec<&str> = gogo_ui::layout::offscreen(page, f.frame(), RectEpx::new(0.0, 0.0, 400.0, 400.0)).iter().map(|id| page.str(page.nodes[id.index()].name)).collect();
     assert_eq!(names, vec!["low"], "{rects:?}");
 }
 
@@ -269,16 +270,16 @@ fn margins_never_stretch_a_hug_box() {
     let c = ok("View v {\n Panel card width=hug, height=hug, margin=8, valign=top { Rectangle r 50x20 }\n Panel span margin=8, margin_top=100, height=40, valign=top { }\n}\n");
     let page = &c.page;
     let rt = Runtime::new(page);
-    let f = KeptFrame::fresh(page, resolve(page, &rt), Rect::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
+    let f = KeptFrame::fresh(page, resolve(page, &rt), RectEpx::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
     let rects = f.rects();
     let rect = |n: &str| rects[(page.find(n).unwrap()).index()];
     let card = rect("card");
-    assert_eq!(card.w, 50.0, "hug keeps its content width: {card:?}");
-    assert_eq!(card.x, 8.0, "pinned 8 in from the near edge: {card:?}");
-    assert_eq!(card.h, 20.0, "the aligned axis hugs too: {card:?}");
+    assert_eq!(card.w, Epx(50.0), "hug keeps its content width: {card:?}");
+    assert_eq!(card.x, Epx(8.0), "pinned 8 in from the near edge: {card:?}");
+    assert_eq!(card.h, Epx(20.0), "the aligned axis hugs too: {card:?}");
     let span = rect("span");
-    assert_eq!(span.w, 384.0, "no size word: two named edges still span (400 - 8 - 8): {span:?}");
-    assert_eq!(span.x, 8.0);
+    assert_eq!(span.w, Epx(384.0), "no size word: two named edges still span (400 - 8 - 8): {span:?}");
+    assert_eq!(span.x, Epx(8.0));
 }
 
 /// GPAR43 (E11): `scale=` means the whole picture at that size — the box
@@ -295,11 +296,11 @@ fn scale_shrinks_glyphs_corners_and_borders_with_the_box() {
     let plate = list
         .iter()
         .find_map(|d| match d {
-            Draw::Quad { rect, corner, border, .. } if *corner > 0.0 => Some((*rect, *corner, *border)),
+            Draw::Quad { rect, corner, border, .. } if *corner > Epx(0.0) => Some((*rect, *corner, *border)),
             _ => None,
         })
         .expect("button plate");
-    assert_eq!(plate, (Rect::new(25.0, 10.0, 50.0, 20.0), 4.0, 1.0), "{list:#?}");
+    assert_eq!(plate, (RectEpx::new(25.0, 10.0, 50.0, 20.0), Epx(4.0), Epx(1.0)), "{list:#?}");
     // The caption: glyphs at half size, never the written 20.
     let size = list
         .iter()
@@ -308,7 +309,7 @@ fn scale_shrinks_glyphs_corners_and_borders_with_the_box() {
             _ => None,
         })
         .expect("caption");
-    assert_eq!(size, 10.0, "{list:#?}");
+    assert_eq!(size, Epx(10.0), "{list:#?}");
 }
 
 /// GPAR37 (the hit half): what a written cap clips is not tappable — the
@@ -321,14 +322,14 @@ fn clipped_overflow_is_not_hit_testable() {
     let c = ok("View v {\n Layers z halign=left, valign=top {\n  Layers cap width=100, height=40, halign=left, valign=top { Button b text=\"wide\", width=300, height=40 }\n  Layers free halign=left, valign=top, margin_top=100 { Button b2 text=\"wide\", width=300, height=40 }\n }\n}\n");
     let page = &c.page;
     let rt = Runtime::new(page);
-    let f = KeptFrame::fresh(page, resolve(page, &rt), Rect::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
+    let f = KeptFrame::fresh(page, resolve(page, &rt), RectEpx::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
     let rects = f.rects();
     let b = page.find("b").unwrap();
     let b2 = page.find("b2").unwrap();
-    assert_eq!(rects[b.index()].w, 300.0, "the Button keeps its written width");
-    assert_eq!(hit(page, f.frame(), 50.0, 20.0, false), Some(b), "the visible half taps");
-    assert_eq!(hit(page, f.frame(), 250.0, 20.0, false), None, "the clipped half takes no taps");
-    assert_eq!(hit(page, f.frame(), 250.0, 120.0, false), Some(b2), "under a hug parent the same spot still taps");
+    assert_eq!(rects[b.index()].w, Epx(300.0), "the Button keeps its written width");
+    assert_eq!(hit(page, f.frame(), PointEpx::new(50.0, 20.0), false), Some(b), "the visible half taps");
+    assert_eq!(hit(page, f.frame(), PointEpx::new(250.0, 20.0), false), None, "the clipped half takes no taps");
+    assert_eq!(hit(page, f.frame(), PointEpx::new(250.0, 120.0), false), Some(b2), "under a hug parent the same spot still taps");
 }
 
 /// GPAR50: the finger lands on the DRAWN picture — while an anim
@@ -344,7 +345,7 @@ fn hit_follows_the_drawn_rect_during_motion() {
     let slide = page.intern("slide");
     rt.play_id(&page, slide, Finish::Nothing);
     rt.tick(&mut page, 0.5);
-    let f = KeptFrame::fresh(&page, resolve_animated(&page, &mut rt), Rect::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
-    assert_eq!(hit(&page, f.frame(), 90.0, 20.0, false), Some(b), "the tap lands where the button is drawn");
-    assert_ne!(hit(&page, f.frame(), 20.0, 20.0, false), Some(b), "the slot it left takes no taps");
+    let f = KeptFrame::fresh(&page, resolve_animated(&page, &mut rt), RectEpx::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
+    assert_eq!(hit(&page, f.frame(), PointEpx::new(90.0, 20.0), false), Some(b), "the tap lands where the button is drawn");
+    assert_ne!(hit(&page, f.frame(), PointEpx::new(20.0, 20.0), false), Some(b), "the slot it left takes no taps");
 }

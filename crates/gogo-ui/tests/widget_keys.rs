@@ -10,7 +10,7 @@
 use gogo_ui::compile;
 use gogo_ui::KeptFrame;
 use gogo_ui::input::{EventKind, EventList, Input, Key, Mods};
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{NodeId, Page};
 use gogo_ui::runtime::{FOCUSED, Runtime, resolve};
 
@@ -30,12 +30,12 @@ impl Fx {
         assert!(!gogo_ui::has_errors(&c.diags), "{:#?}", c.diags);
         let page = c.page;
         let rt = Runtime::new(&page);
-        let f = KeptFrame::fresh(&page, resolve(&page, &rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+        let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
         Fx { page, rt, input: Input::default(), kept: f }
     }
 
     fn key(&mut self, k: Key) -> EventList {
-        self.kept = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+        self.kept = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
         self.input.key(&mut self.page, &mut self.rt, self.kept.frame(), k, Mods::NONE)
     }
 

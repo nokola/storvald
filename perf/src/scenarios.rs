@@ -5,12 +5,13 @@
 //! scenario left warm would change the next one's counts.
 
 use turbodot::Program;
-use turbodot::gogo::{self, NodeId, Phase, Rect};
+use turbodot::gogo::{self, NodeId, Phase, RectEpx};
 
 use crate::AppState;
 use crate::counts::{Counts, counted};
 use crate::pages::{ControlsPage, FirstPage, ListPage};
 use crate::ui::{self, controls_page, first_page, list_page};
+use turbodot::gogo::{Epx, PointEpx, SizeEpx};
 
 /// One measured step of the program.
 pub struct Scenario {
@@ -48,7 +49,7 @@ pub fn find(name: &str) -> Option<&'static Scenario> {
 }
 
 /// Size pages are laid out for, in epx: a phone held upright.
-const SIZE_EPX: (f32, f32) = (480.0, 800.0);
+const SIZE_EPX: SizeEpx = SizeEpx::new(480.0, 800.0);
 const FRAME_SECONDS: f32 = 0.016;
 
 const FIRST: first_page::Names = first_page::NAMES;
@@ -57,7 +58,7 @@ const LIST: list_page::Names = list_page::NAMES;
 
 /// One frame, 16 ms after the last.
 fn frame(program: &mut Program<AppState>) {
-    program.frame(SIZE_EPX.0, SIZE_EPX.1, FRAME_SECONDS);
+    program.frame(SIZE_EPX, FRAME_SECONDS);
 }
 
 /// Frames until no page is on its way in or out, and one more.
@@ -188,60 +189,60 @@ fn still_frame() -> Counts {
 
 fn mouse_move() -> Counts {
     /// From one row of the controls page to the next, in epx.
-    const ROW_STEP_EPX: f32 = 52.0;
+    const ROW_STEP_EPX: Epx = Epx(52.0);
     let mut program: Program<AppState> = started();
     open(&mut program, FIRST.open_controls, 1.0);
-    let slider: Rect = program.ui().layout().expect("laid out").rect(CONTROLS.first_slider);
-    let (x, y): (f32, f32) = (slider.x + slider.w / 2.0, slider.y + slider.h / 2.0);
+    let slider: RectEpx = program.ui().layout().expect("laid out").rect(CONTROLS.first_slider);
+    let at: PointEpx = slider.center();
     // Two moves ahead of the counted one: first ones make gogo's list of
     // state changes long enough, once.
     for row in 0..2 {
-        assert!(program.hover(x, y + ROW_STEP_EPX * row as f32), "the mouse is over the page");
+        assert!(program.hover(PointEpx { x: at.x, y: at.y + ROW_STEP_EPX * row as f32 }), "the mouse is over the page");
         frame(&mut program);
         frame(&mut program);
     }
     counted(|| {
-        program.hover(x, y + ROW_STEP_EPX * 2.0);
+        program.hover(PointEpx { x: at.x, y: at.y + ROW_STEP_EPX * 2.0 });
         frame(&mut program);
     })
 }
 
 fn scroll_step() -> Counts {
     /// How far the finger moves each step, in epx.
-    const PAN_STEP_EPX: f32 = 12.0;
+    const PAN_STEP_EPX: Epx = Epx(12.0);
     let mut program: Program<AppState> = started();
     open(&mut program, FIRST.open_list, 1.0);
-    let list: Rect = program.ui().layout().expect("laid out").rect(LIST.row_list);
-    let (x, bottom): (f32, f32) = (list.x + list.w / 2.0, list.y + list.h - 40.0);
+    let list: RectEpx = program.ui().layout().expect("laid out").rect(LIST.row_list);
+    let (x, bottom): (Epx, Epx) = (list.x + list.w / 2.0, list.y + list.h - Epx(40.0));
     let mut t: f64 = 3.0;
-    program.touch(Phase::Down, x, bottom, t);
+    program.touch(Phase::Down, PointEpx { x, y: bottom }, t);
     let mut step = |program: &mut Program<AppState>, index: u32| {
         t += FRAME_SECONDS as f64;
-        program.touch(Phase::Move, x, bottom - PAN_STEP_EPX * index as f32, t);
+        program.touch(Phase::Move, PointEpx { x, y: bottom - PAN_STEP_EPX * index as f32 }, t);
         frame(program);
     };
     for index in 1..=5 {
         step(&mut program, index);
     }
-    let before: f32 = program.ui().scroll_of(LIST.row_list)[1];
+    let before: Epx = program.ui().scroll_of(LIST.row_list).y;
     let counts: Counts = counted(|| step(&mut program, 6));
-    let after: f32 = program.ui().scroll_of(LIST.row_list)[1];
+    let after: Epx = program.ui().scroll_of(LIST.row_list).y;
     assert!(after > before, "the counted step moved the rows: {before} to {after}");
     counts
 }
 
 fn slider_drag_step() -> Counts {
     /// How far the finger moves each step, in epx.
-    const DRAG_STEP_EPX: f32 = 8.0;
+    const DRAG_STEP_EPX: Epx = Epx(8.0);
     let mut program: Program<AppState> = started();
     open(&mut program, FIRST.open_controls, 1.0);
-    let slider: Rect = program.ui().layout().expect("laid out").rect(CONTROLS.first_slider);
-    let (left, y): (f32, f32) = (slider.x + 20.0, slider.y + slider.h / 2.0);
+    let slider: RectEpx = program.ui().layout().expect("laid out").rect(CONTROLS.first_slider);
+    let (left, y): (Epx, Epx) = (slider.x + Epx(20.0), slider.y + slider.h / 2.0);
     let mut t: f64 = 3.0;
-    program.touch(Phase::Down, left, y, t);
+    program.touch(Phase::Down, PointEpx { x: left, y }, t);
     let mut step = |program: &mut Program<AppState>, index: u32| {
         t += FRAME_SECONDS as f64;
-        program.touch(Phase::Move, left + DRAG_STEP_EPX * index as f32, y, t);
+        program.touch(Phase::Move, PointEpx { x: left + DRAG_STEP_EPX * index as f32, y }, t);
         frame(program);
     };
     for index in 1..=5 {

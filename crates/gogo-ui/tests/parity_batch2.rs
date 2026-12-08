@@ -8,7 +8,7 @@
 use gogo_ui::anim::{Channel, Finish};
 use gogo_ui::KeptFrame;
 use gogo_ui::draw::{Draw, draw};
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{PropKey, Value};
 use gogo_ui::runtime::{HELD, Runtime, resolve, resolve_animated};
 use gogo_ui::{Compiled, Page, compile};
@@ -31,7 +31,7 @@ fn anim_id(page: &Page, name: &str) -> gogo_ui::page::StrId {
 /// the list has no plate for it — a plate faded all the way out draws
 /// nothing and is left out (tests/draws_nothing.rs).
 fn plate_alpha(page: &Page, rt: &mut Runtime, node: &str) -> u8 {
-    let f = KeptFrame::fresh(page, resolve_animated(page, rt), Rect::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
+    let f = KeptFrame::fresh(page, resolve_animated(page, rt), RectEpx::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
     let rects = f.rects();
     let id = page.find(node).unwrap();
     let list = draw(page, f.frame());
@@ -80,7 +80,7 @@ fn color_a_fades_the_fill_not_the_node() {
     rt.play_id(&page, anim_id(&page, "appear"), Finish::Nothing);
     let mut p = page.clone();
     rt.tick(&mut p, 0.05);
-    let f = KeptFrame::fresh(&page, resolve_animated(&page, &mut rt), Rect::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
+    let f = KeptFrame::fresh(&page, resolve_animated(&page, &mut rt), RectEpx::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
     let (res, rects) = (f.look(), f.rects());
     let list = draw(&page, f.frame());
     let scrim = page.find("scrim").unwrap();

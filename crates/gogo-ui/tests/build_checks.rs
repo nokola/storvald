@@ -4,12 +4,13 @@
 //! messages that used to point the wrong way.
 
 use gogo_ui::input::{Event, EventKind, EventList, Input, Key, Mods, Phase, Touch};
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{NodeId, PropKey, Value};
 use gogo_ui::runtime::{Runtime, resolve};
 use gogo_ui::{Diagnostic, KeptFrame, Page, Severity, compile};
+use gogo_ui::PointEpx;
 
-const VIEW: Rect = Rect { x: 0.0, y: 0.0, w: 400.0, h: 800.0 };
+const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
 
 fn list(diags: &[Diagnostic]) -> String {
     diags.iter().map(|d| format!("  {d}\n")).collect()
@@ -248,8 +249,8 @@ impl Field {
         let f = KeptFrame::fresh(&page, resolve(&page, &rt), VIEW, &FixedAdvance);
         let r = f.rects()[field.index()];
         let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
-        input.touch(&page, &mut rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Down, x, y, t: 0.0, id: 1, ..Touch::PLAIN });
-        input.touch(&page, &mut rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Up, x, y, t: 0.1, id: 1, ..Touch::PLAIN });
+        input.touch(&page, &mut rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Down, at: PointEpx { x, y: y }, t: 0.0, id: 1, ..Touch::PLAIN });
+        input.touch(&page, &mut rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Up, at: PointEpx { x, y: y }, t: 0.1, id: 1, ..Touch::PLAIN });
         Field { page, rt, input, field }
     }
 

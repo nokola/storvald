@@ -6,10 +6,11 @@
 //! same lane by name.
 use gogo_ui::draw::{Draw, draw, swing_focal};
 use gogo_ui::KeptFrame;
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::NO_STR;
 use gogo_ui::runtime::{Runtime, resolve, TAP_PULSE_ANGLE_DEG, TAP_PULSE_BACK_SEC, TAP_PULSE_OUT_SEC};
 use gogo_ui::{Finish, Page, compile, has_errors};
+use gogo_ui::Epx;
 
 fn ok(src: &str) -> Page {
     let c = compile(src, &|_| None);
@@ -21,8 +22,8 @@ fn messages(src: &str) -> String {
     compile(src, &|_| None).diags.iter().map(|d| format!("{} {}\n", d.code, d.message)).collect()
 }
 
-fn draws(page: &Page, rt: &Runtime) -> (Vec<Draw>, Vec<Rect>) {
-    let f = KeptFrame::fresh(page, resolve(page, rt), Rect::new(0.0, 0.0, 400.0, 300.0), &FixedAdvance);
+fn draws(page: &Page, rt: &Runtime) -> (Vec<Draw>, Vec<RectEpx>) {
+    let f = KeptFrame::fresh(page, resolve(page, rt), RectEpx::new(0.0, 0.0, 400.0, 300.0), &FixedAdvance);
     let rects = f.rects();
     (draw(page, f.frame()), rects.to_vec())
 }
@@ -94,9 +95,9 @@ fn a_tap_pulse_swings_the_box_in_3d() {
     let Draw::SwingPush { angle, pivot_x, cx, cy, focal } = d[push] else { unreachable!() };
     assert!((angle - TAP_PULSE_ANGLE_DEG).abs() < 1e-3, "{angle}");
     assert_eq!((pivot_x, cx, cy), (r.x, r.x + r.w / 2.0, r.y + r.h / 2.0), "hinge on the left edge, camera on the center");
-    assert!((focal - swing_focal(r.h)).abs() < 1e-4);
+    assert!((focal - swing_focal(r.h)).abs() < Epx(1e-4));
     // Silverlight's camera: half the height over tan(28.5°).
-    assert!((swing_focal(50.0) - 25.0 / (28.5f32).to_radians().tan()).abs() < 1e-3);
+    assert!((swing_focal(Epx(50.0)) - Epx(25.0 / (28.5f32).to_radians().tan())).abs() < Epx(1e-3));
     assert!(push < pop, "the push wraps the node's draws");
     assert!(d[push + 1..pop].iter().any(|x| matches!(x, Draw::Quad { color, .. } if color.0 == [255, 0, 0, 255])), "the plate is inside the swing: {d:?}");
     rt.tick(&mut page, TAP_PULSE_BACK_SEC + 0.01);

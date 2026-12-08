@@ -12,9 +12,10 @@
 //! and 182 measures a frame on the OnePlus for one callout drag.
 use gogo_ui::layout::LayoutStats;
 use gogo_ui::runtime::{Resolved, Runtime, resolve_animated};
-use gogo_ui::{FixedAdvance, NodeId, Page, PropKey, Rect, Value, compile, has_errors, layout};
+use gogo_ui::{FixedAdvance, NodeId, Page, PropKey, RectEpx, Value, compile, has_errors, layout};
+use gogo_ui::Epx;
 
-const VIEWPORT: Rect = Rect { x: 0.0, y: 0.0, w: 400.0, h: 800.0 };
+const VIEWPORT: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
 
 const PAGE: &str = "View reach {
     Column list spacing=4 {
@@ -53,8 +54,8 @@ impl Host {
     /// `layout`, and hand back what the retained road did.
     fn frame(&mut self, what: &str) -> LayoutStats {
         let res: Resolved = resolve_animated(&self.page, &mut self.rt);
-        let kept: Vec<Rect> = self.rt.layout_retained(&self.page, VIEWPORT, &FixedAdvance).to_vec();
-        let fresh: Vec<Rect> = layout(&self.page, &res, VIEWPORT, &FixedAdvance);
+        let kept: Vec<RectEpx> = self.rt.layout_retained(&self.page, VIEWPORT, &FixedAdvance).to_vec();
+        let fresh: Vec<RectEpx> = layout(&self.page, &res, VIEWPORT, &FixedAdvance);
         if let Some(i) = (0..fresh.len()).find(|i| kept[*i] != fresh[*i]) {
             panic!("{what}: node {i} (`{}`) is at {:?}, a full layout puts it at {:?}", self.page.str(self.page.nodes[i].name), kept[i], fresh[i]);
         }
@@ -107,8 +108,8 @@ fn when_the_root_grows_to_its_content_every_child_of_it_is_placed_again() {
     let st: LayoutStats = host.frame("the mover taller than the screen");
     assert!(!st.full, "the root growing laid the whole page out from scratch");
     assert_eq!(st.placed as usize, n - 1, "the root grew, so every box under it is placed again");
-    let root: Rect = host.rt.layout_retained(&host.page, VIEWPORT, &FixedAdvance)[0];
-    assert!(root.h >= 2000.0, "the root did not grow to its content: {root:?} — this pin needs a root that grows");
+    let root: RectEpx = host.rt.layout_retained(&host.page, VIEWPORT, &FixedAdvance)[0];
+    assert!(root.h >= Epx(2000.0), "the root did not grow to its content: {root:?} — this pin needs a root that grows");
     host.rt.set_prop(mover, PropKey::Height, Value::VNum(40.0));
     let st: LayoutStats = host.frame("the mover back to its size");
     assert_eq!(st.placed as usize, n - 1, "the root shrank back, so every box under it is placed again");

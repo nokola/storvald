@@ -6,7 +6,7 @@
 //! Since D21 a gradient is ONE entry followed by its stop records.
 use gogo_ui::draw::{Draw, draw};
 use gogo_ui::KeptFrame;
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::runtime::{Runtime, resolve};
 
 /// Each gradient's (stop positions, period, angle).
@@ -15,7 +15,7 @@ fn gradients(src: &str) -> Vec<(Vec<f32>, (f32, f32), f32)> {
     assert!(!gogo_ui::has_errors(&c.diags), "{:#?}", c.diags);
     let page = c.page;
     let rt = Runtime::new(&page);
-    let f = KeptFrame::fresh(&page, resolve(&page, &rt), Rect::new(0.0, 0.0, 340.0, 14.0), &FixedAdvance);
+    let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 340.0, 14.0), &FixedAdvance);
     let draws = draw(&page, f.frame());
     let mut out: Vec<(Vec<f32>, (f32, f32), f32)> = Vec::new();
     let mut i: usize = 0;

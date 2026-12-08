@@ -9,6 +9,7 @@
 use gogo_ui::compile::SignalDecl;
 use gogo_ui::emit::{WidgetCode, emit_rust_among};
 use gogo_ui::{Compiled, Kind, PropKey, Runtime, Visibility, compile, has_errors};
+use gogo_ui::Epx;
 
 /// The child page of these tests: two signals, one with a value.
 const ANSWER: &str = "page {
@@ -81,9 +82,9 @@ fn a_child_page_box_is_an_empty_box_of_the_size_its_line_says() {
     assert_eq!(c.page.nodes[node].kind, Kind::ChildPage);
     assert!(c.page.prop(node, PropKey::PageFile).is_some(), "the box keeps its page's file for the build");
     let mut rt: Runtime = Runtime::new(&c.page);
-    let frame = gogo_ui::layout(&c.page, &gogo_ui::resolve(&c.page, &mut rt), gogo_ui::Rect::new(0.0, 0.0, 300.0, 400.0), &gogo_ui::FixedAdvance);
-    let rect: gogo_ui::Rect = frame[node.index()];
-    assert_eq!((rect.w, rect.h), (300.0, 120.0), "`width=fill, height=120` on the line");
+    let frame = gogo_ui::layout(&c.page, &gogo_ui::resolve(&c.page, &mut rt), gogo_ui::RectEpx::new(0.0, 0.0, 300.0, 400.0), &gogo_ui::FixedAdvance);
+    let rect: gogo_ui::RectEpx = frame[node.index()];
+    assert_eq!((rect.w, rect.h), (Epx(300.0), Epx(120.0)), "`width=fill, height=120` on the line");
 }
 
 #[test]
@@ -192,18 +193,18 @@ fn code_writes_each_visibility_word() {
     let mut rt: Runtime = Runtime::new(&page);
     let first = page.find("first").unwrap();
     let second = page.find("second").unwrap();
-    let top_of_second = |page: &gogo_ui::Page, rt: &mut Runtime| -> f32 {
-        let frame = gogo_ui::layout(page, &gogo_ui::resolve(page, rt), gogo_ui::Rect::new(0.0, 0.0, 200.0, 200.0), &gogo_ui::FixedAdvance);
+    let top_of_second = |page: &gogo_ui::Page, rt: &mut Runtime| -> Epx {
+        let frame = gogo_ui::layout(page, &gogo_ui::resolve(page, rt), gogo_ui::RectEpx::new(0.0, 0.0, 200.0, 200.0), &gogo_ui::FixedAdvance);
         frame[second.index()].y
     };
-    assert_eq!(top_of_second(&page, &mut rt), 20.0);
+    assert_eq!(top_of_second(&page, &mut rt), Epx(20.0));
     rt.set_visibility(&mut page, first, Visibility::SpaceOnly);
-    assert_eq!(top_of_second(&page, &mut rt), 20.0, "`space_only` keeps the room");
+    assert_eq!(top_of_second(&page, &mut rt), Epx(20.0), "`space_only` keeps the room");
     assert_eq!(page.prop(first, PropKey::Visibility), None, "the file's line is untouched: code's write is the runtime's");
     rt.set_visibility(&mut page, first, Visibility::Gone);
-    assert_eq!(top_of_second(&page, &mut rt), 0.0, "`gone` gives the room back");
+    assert_eq!(top_of_second(&page, &mut rt), Epx(0.0), "`gone` gives the room back");
     rt.set_visibility(&mut page, first, Visibility::Visible);
-    assert_eq!(top_of_second(&page, &mut rt), 20.0);
+    assert_eq!(top_of_second(&page, &mut rt), Epx(20.0));
     assert_eq!([Visibility::Visible.word(), Visibility::SpaceOnly.word(), Visibility::Gone.word()], ["visible", "space_only", "gone"]);
 }
 

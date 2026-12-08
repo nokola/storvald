@@ -25,10 +25,11 @@
 use gogo_ui::anim::{Easing, Finish, Mode, Motion};
 use gogo_ui::KeptFrame;
 use gogo_ui::draw::{Draw, draw};
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{Action, AnimTrack, NO_STR, PropKey, Color_Straight_Srgb_4xU8_RGBA, StrId, Value};
 use gogo_ui::runtime::{DISABLED, HELD, Runtime, resolve, resolve_animated};
 use gogo_ui::{Compiled, Page, compile};
+use gogo_ui::Epx;
 
 fn ok(src: &str) -> Compiled {
     let c = compile(src, &|_| None);
@@ -60,6 +61,11 @@ fn tracks<'p>(page: &'p Page, name: &str) -> Vec<&'p AnimTrack> {
 }
 
 fn near(got: f32, want: f32, tol: f32) -> bool {
+    (got - want).abs() <= tol
+}
+
+/// `near` for two lengths.
+fn near_epx(got: Epx, want: Epx, tol: Epx) -> bool {
     (got - want).abs() <= tol
 }
 
@@ -258,16 +264,16 @@ fn play_runs_to_the_end_and_stop_restores_the_pre_play_value() {
     rt.play_id(&page, slide, Finish::Nothing);
     assert!(rt.is_playing_id(slide));
     rt.tick(&mut page, 0.5);
-    assert!(near(rt.motion[b].translate[0], 50.0, 0.01), "{:?}", rt.motion[b]);
+    assert!(near_epx(rt.motion[b].translate.x, Epx(50.0), Epx(0.01)), "{:?}", rt.motion[b]);
     assert!(rt.is_playing_id(slide));
     rt.tick(&mut page, 0.6);
-    assert!(near(rt.motion[b].translate[0], 100.0, 0.01), "{:?}", rt.motion[b]);
+    assert!(near_epx(rt.motion[b].translate.x, Epx(100.0), Epx(0.01)), "{:?}", rt.motion[b]);
     assert!(!rt.is_playing_id(slide));
     // stop(restore) on a second play: back to where play #1 left it.
     rt.play_id(&page, slide, Finish::Nothing);
     rt.tick(&mut page, 0.5);
     rt.stop_id(slide, true);
-    assert!(near(rt.motion[b].translate[0], 100.0, 0.01), "{:?}", rt.motion[b]);
+    assert!(near_epx(rt.motion[b].translate.x, Epx(100.0), Epx(0.01)), "{:?}", rt.motion[b]);
 }
 
 /// `_anim_tests` 5227-5280 (animc.build, animc.bake-current-key,
@@ -290,20 +296,20 @@ fn from_current_pins_the_live_value_and_handoff_keeps_the_true_base() {
     rt.play_id(&page, go, Finish::Nothing);
     assert!(rt.is_playing_id(go));
     rt.tick(&mut page, 0.5);
-    assert!(near(rt.motion[h].translate[0], 50.0, 0.01), "{:?}", rt.motion[h]);
+    assert!(near_epx(rt.motion[h].translate.x, Epx(50.0), Epx(0.01)), "{:?}", rt.motion[h]);
     rt.play_id(&page, back, Finish::Nothing);
     assert!(rt.is_playing_id(back));
     rt.tick(&mut page, 0.0);
-    assert!(near(rt.motion[h].translate[0], 50.0, 0.01), "pins the live value: {:?}", rt.motion[h]);
+    assert!(near_epx(rt.motion[h].translate.x, Epx(50.0), Epx(0.01)), "pins the live value: {:?}", rt.motion[h]);
     // The takeover strips the old run's channel; its clock lives on (Godot
     // ticked the players one by one, Rust ticks them all — so this is
     // checked before the next half second runs `go`'s clock out).
     let old = rt.players.iter().find(|p| p.anim == go).expect("the old run keeps its clock");
     assert!(old.owns.is_empty() && rt.is_playing_id(go), "owns={:?}", old.owns);
     rt.tick(&mut page, 0.5);
-    assert!(near(rt.motion[h].translate[0], 25.0, 0.01), "continues from the live value: {:?}", rt.motion[h]);
+    assert!(near_epx(rt.motion[h].translate.x, Epx(25.0), Epx(0.01)), "continues from the live value: {:?}", rt.motion[h]);
     rt.stop_id(back, true);
-    assert!(near(rt.motion[h].translate[0], 0.0, 0.001), "restores the true base: {:?}", rt.motion[h]);
+    assert!(near_epx(rt.motion[h].translate.x, Epx(0.0), Epx(0.001)), "restores the true base: {:?}", rt.motion[h]);
 }
 
 /// `_anim_tests` 5284-5288 (animc.err-to-current): `current` is a
@@ -344,13 +350,13 @@ fn delayed_open_start_reads_the_live_value_and_a_loop_replays_it() {
     rt.play_id(&page, bob, Finish::Nothing);
     assert!(rt.is_playing_id(bob));
     rt.tick(&mut page, 0.25);
-    assert!(near(rt.motion[d].translate[1], -14.62115, 0.005), "up-mid: {:?}", rt.motion[d]);
+    assert!(near_epx(rt.motion[d].translate.y, Epx(-14.62115), Epx(0.005)), "up-mid: {:?}", rt.motion[d]);
     rt.tick(&mut page, 0.25);
-    assert!(near(rt.motion[d].translate[1], -20.0, 0.005), "top: {:?}", rt.motion[d]);
+    assert!(near_epx(rt.motion[d].translate.y, Epx(-20.0), Epx(0.005)), "top: {:?}", rt.motion[d]);
     rt.tick(&mut page, 0.25);
-    assert!(near(rt.motion[d].translate[1], -14.62115, 0.005), "down-mid must glide from -20, not snap from 0: {:?}", rt.motion[d]);
+    assert!(near_epx(rt.motion[d].translate.y, Epx(-14.62115), Epx(0.005)), "down-mid must glide from -20, not snap from 0: {:?}", rt.motion[d]);
     rt.tick(&mut page, 0.3);
-    assert!(near(rt.motion[d].translate[1], 0.0, 0.001), "lands: {:?}", rt.motion[d]);
+    assert!(near_epx(rt.motion[d].translate.y, Epx(0.0), Epx(0.001)), "lands: {:?}", rt.motion[d]);
     assert!(!rt.is_playing_id(bob));
 
     let bob_loop = anim_id(&page, "bobLoop");
@@ -359,7 +365,7 @@ fn delayed_open_start_reads_the_live_value_and_a_loop_replays_it() {
     for _ in 0..7 {
         rt.tick(&mut page, 0.25); // lands at t=1.75: second lap, mid-down
     }
-    assert!(near(rt.motion[d].translate[1], -14.62115, 0.005), "loop wrap glides: {:?}", rt.motion[d]);
+    assert!(near_epx(rt.motion[d].translate.y, Epx(-14.62115), Epx(0.005)), "loop wrap glides: {:?}", rt.motion[d]);
     assert!(rt.is_playing_id(bob_loop));
     rt.stop_id(bob_loop, false);
 }
@@ -437,10 +443,10 @@ fn public_play_is_playing_and_stop_reach_the_player() {
     rt.play_id(&page, slide, Finish::Nothing);
     assert!(rt.is_playing_id(slide));
     rt.tick(&mut page, 0.5);
-    assert!(rt.motion[b].translate[0] > 0.0, "{:?}", rt.motion[b]);
+    assert!(rt.motion[b].translate.x > Epx(0.0), "{:?}", rt.motion[b]);
     rt.stop_id(slide, true);
     assert!(!rt.is_playing_id(slide));
-    assert!(near(rt.motion[b].translate[0], 0.0, 0.001), "{:?}", rt.motion[b]);
+    assert!(near_epx(rt.motion[b].translate.x, Epx(0.0), Epx(0.001)), "{:?}", rt.motion[b]);
 }
 
 /// `_anim_tests` 5408-5413 (anim.public-restart-replaces, anim.public-
@@ -462,9 +468,9 @@ fn restart_hands_the_channel_to_the_new_player_and_the_old_clock_lives_on() {
     let writers: Vec<usize> = rt.players.iter().filter(|p| p.anim == slide && !p.owns.is_empty()).map(|p| p.owns.len()).collect();
     assert_eq!(writers, vec![1], "exactly one player writes the channel: {:#?}", rt.players);
     assert_eq!(rt.players.iter().filter(|p| p.anim == slide).count(), 2, "the replaced player keeps its clock (GPAR52)");
-    assert!(near(rt.motion[b].translate[0], 0.0, 0.001), "the restart re-pins from=0: {:?}", rt.motion[b]);
+    assert!(near_epx(rt.motion[b].translate.x, Epx(0.0), Epx(0.001)), "the restart re-pins from=0: {:?}", rt.motion[b]);
     rt.tick(&mut page, 0.5);
-    assert!(near(rt.motion[b].translate[0], 50.0, 0.01), "{:?}", rt.motion[b]);
+    assert!(near_epx(rt.motion[b].translate.x, Epx(50.0), Epx(0.01)), "{:?}", rt.motion[b]);
     rt.tick(&mut page, 0.6);
     assert!(!rt.is_playing_id(slide), "both clocks have run out");
 }
@@ -694,7 +700,7 @@ fn when_held_motion_snaps_without_a_rule_and_reaches_a_child() {
     let mut rt = Runtime::new(&page);
     rt.set_state(s, HELD, true);
     let r = resolve(&page, &rt);
-    assert!(near(r.motion[s.index()].translate[0], 10.0, 1e-6), "{:?}", r.motion[s.index()]);
+    assert!(near_epx(r.motion[s.index()].translate.x, Epx(10.0), Epx(1e-6)), "{:?}", r.motion[s.index()]);
     assert_eq!(r.motion[flash].scale, [0.5, 0.5], "{:?}", r.motion[flash]);
     rt.set_state(s, HELD, false);
     let r = resolve(&page, &rt);
@@ -757,14 +763,14 @@ fn rounded_style_reaches_the_drawn_quad() {
     let page = c.page;
     let eb = page.find("eb").unwrap();
     let rt = Runtime::new(&page);
-    let f = KeptFrame::fresh(&page, resolve(&page, &rt), Rect::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
+    let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
     let rects = f.rects();
     let list = draw(&page, f.frame());
     let quad = list.iter().find_map(|d| match d {
         Draw::Quad { rect, color, corner, .. } if *rect == rects[eb.index()] => Some((*color, *corner)),
         _ => None,
     });
-    assert_eq!(quad, Some((Color_Straight_Srgb_4xU8_RGBA([0x22, 0x22, 0x22, 0x99]), 6.0)), "{list:#?}");
+    assert_eq!(quad, Some((Color_Straight_Srgb_4xU8_RGBA([0x22, 0x22, 0x22, 0x99]), Epx(6.0))), "{list:#?}");
 }
 
 /// `_apply_style_tests` 5685-5686 (applystyle.unknown-refused) and
@@ -793,11 +799,11 @@ fn a_repeat_wrap_lead_in_re_asserts_the_pinned_from() {
     let mut rt = Runtime::new(&page);
     rt.play_id(&page, looped, Finish::Nothing);
     rt.tick(&mut page, 0.0);
-    assert!(near(rt.motion[b].translate[0], 7.0, 0.01), "the lead-in holds the pinned from: {:?}", rt.motion[b]);
+    assert!(near_epx(rt.motion[b].translate.x, Epx(7.0), Epx(0.01)), "the lead-in holds the pinned from: {:?}", rt.motion[b]);
     rt.tick(&mut page, 0.75);
-    assert!(near(rt.motion[b].translate[0], 18.5, 0.5), "mid-flight: {:?}", rt.motion[b]);
+    assert!(near_epx(rt.motion[b].translate.x, Epx(18.5), Epx(0.5)), "mid-flight: {:?}", rt.motion[b]);
     rt.tick(&mut page, 0.35);
-    assert!(near(rt.motion[b].translate[0], 7.0, 0.01), "after the wrap the lead-in shows the from again, not the end value: {:?}", rt.motion[b]);
+    assert!(near_epx(rt.motion[b].translate.x, Epx(7.0), Epx(0.01)), "after the wrap the lead-in shows the from again, not the end value: {:?}", rt.motion[b]);
 }
 
 /// GPAR85: a target hidden mid-anim keeps NOTHING when the anim ends — no
@@ -815,7 +821,7 @@ fn a_target_hidden_mid_anim_ends_at_identity_with_no_held_pose() {
     rt.set_visible(&mut page, bx, false);
     rt.tick(&mut page, 0.2);
     assert!(!rt.is_playing_id(slide));
-    assert!(near(rt.motion[bx.index()].translate[0], 0.0, 0.001), "identity, not the end pose: {:?}", rt.motion[bx.index()]);
+    assert!(near_epx(rt.motion[bx.index()].translate.x, Epx(0.0), Epx(0.001)), "identity, not the end pose: {:?}", rt.motion[bx.index()]);
     assert!(!rt.held.iter().any(|h| h.0 == bx), "nothing held for a hidden box: {:?}", rt.held);
 }
 
@@ -866,9 +872,9 @@ fn a_hide_anim_restores_its_displaced_descendant_on_finish() {
     let mut rt = Runtime::new(&page);
     rt.show(&mut page, host, false);
     rt.tick(&mut page, 0.1);
-    assert!(rt.motion[child].translate[0] > 10.0, "the hide anim is driving the child: {:?}", rt.motion[child]);
+    assert!(rt.motion[child].translate.x > Epx(10.0), "the hide anim is driving the child: {:?}", rt.motion[child]);
     rt.tick(&mut page, 0.2);
-    assert!(near(rt.motion[child].translate[0], 0.0, 0.001), "hide-finish restores the child: {:?}", rt.motion[child]);
+    assert!(near_epx(rt.motion[child].translate.x, Epx(0.0), Epx(0.001)), "hide-finish restores the child: {:?}", rt.motion[child]);
     let res = resolve(&page, &rt);
     assert!(res.hidden(&page, host) || res.ident(&page, host, PropKey::Visibility) == Some("gone"), "the host hid");
 }
@@ -898,11 +904,11 @@ fn a_when_visibility_flip_plays_hide_deferred_and_show() {
     assert!(rt.is_playing_id(anim_id(&page, "tout")), "the hide anim plays");
     rt.tick(&mut page, 0.1);
     resolve_animated(&page, &mut rt);
-    assert!(rt.motion[t.index()].translate[0] > 10.0, "the hide anim is driving t: {:?}", rt.motion[t.index()]);
+    assert!(rt.motion[t.index()].translate.x > Epx(10.0), "the hide anim is driving t: {:?}", rt.motion[t.index()]);
     rt.tick(&mut page, 0.3);
     let r = resolve_animated(&page, &mut rt);
     assert!(r.gone(&page, t), "hide-finish: the when's gone shows");
-    assert!(near(rt.motion[t.index()].translate[0], 0.0, 0.001), "displaced channel restored: {:?}", rt.motion[t.index()]);
+    assert!(near_epx(rt.motion[t.index()].translate.x, Epx(0.0), Epx(0.001)), "displaced channel restored: {:?}", rt.motion[t.index()]);
     rt.set_state(t, DISABLED, false);
     let r = resolve_animated(&page, &mut rt);
     assert!(!r.gone(&page, t), "the when released — no code write parked gone");
@@ -965,9 +971,9 @@ fn a_transition_anim_plays_on_the_flip_and_reverts_on_state_end() {
     assert!(rt.is_playing_id(press), "entering the state plays the named anim");
     rt.tick(&mut page, 0.3);
     assert!(!rt.is_playing_id(press));
-    assert!(near(rt.motion[bx.index()].translate[1], -10.0, 0.01), "the end pose stands while held: {:?}", rt.motion[bx.index()]);
+    assert!(near_epx(rt.motion[bx.index()].translate.y, Epx(-10.0), Epx(0.01)), "the end pose stands while held: {:?}", rt.motion[bx.index()]);
     rt.set_state(bx, HELD, false);
     resolve_animated(&page, &mut rt);
-    assert!(near(rt.motion[bx.index()].translate[1], 0.0, 0.001), "the state's end restores the displaced channel: {:?}", rt.motion[bx.index()]);
+    assert!(near_epx(rt.motion[bx.index()].translate.y, Epx(0.0), Epx(0.001)), "the state's end restores the displaced channel: {:?}", rt.motion[bx.index()]);
     assert!(!rt.held.iter().any(|h| h.0 == bx), "no standing pose survives the exit: {:?}", rt.held);
 }

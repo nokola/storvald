@@ -11,8 +11,8 @@ pub struct BoardPage {
     /// boards at once: each counts its own.
     pub presses: u32,
     /// Last sample of a finger on the board beside its button: its place
-    /// in the board (`x`, `y`), in the window (`x_window`, `y_window`),
-    /// and in the screen's pixels (`window_px`).
+    /// in the board (`at`), in the window (`window`), and in the screen's
+    /// pixels (`window_px`).
     pub last_touch: Option<PointerSample>,
 }
 

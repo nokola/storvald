@@ -9,6 +9,7 @@ use gogo_wgpu::UiRenderer;
 
 use crate::app::App;
 use crate::program::Program;
+use gogo_ui::{PxPerEpx, SizeEpx};
 
 /// Format of the depth buffer of a program with a `Surface draw=gpu,
 /// depth=true`: 32-bit float.
@@ -175,11 +176,11 @@ impl Gpu {
     }
 
     fn draw_program_and<A: App>(&self, program: &mut Program<A>, host_pages: Option<&crate::pages::PageStack>) -> Result<Picture, String> {
-        if program.size() == (0.0, 0.0) {
+        if program.size() == SizeEpx::ZERO {
             return Err("the program has had no frame yet: call `Program::frame` first".to_string());
         }
-        let epx: f32 = program.epx();
-        let size: (u32, u32) = (((program.size().0 * epx).round() as u32).max(1), ((program.size().1 * epx).round() as u32).max(1));
+        let px_per_epx: PxPerEpx = program.px_per_epx();
+        let size: (u32, u32) = (((program.size().w * px_per_epx).round().0 as u32).max(1), ((program.size().h * px_per_epx).round().0 as u32).max(1));
         // A format that stores colors as written: the renderer writes
         // sRGB-encoded values.
         let format: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -191,7 +192,7 @@ impl Gpu {
         program.forget_uploads();
         program.gpu_draw_as(&mut renderer, self, crate::pictures::LazyPictures::Now, host_pages.map(|pages| pages as &dyn crate::pages::HostPages));
         let lists: ProgramUnderHostPages<'_, A> = ProgramUnderHostPages { program: &*program, host_pages };
-        renderer.prepare_pages(&self.device, &self.queue, &lists, epx, size, &mut program.assets.text.borrow_mut(), None);
+        renderer.prepare_pages(&self.device, &self.queue, &lists, px_per_epx, size, &mut program.assets.text.borrow_mut(), None);
         let texture: wgpu::Texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("a program's picture"),
             size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },

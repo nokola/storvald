@@ -6,6 +6,7 @@
 
 use crate::draw::Draw;
 use crate::page::{Kind, NO_STR, NodeId, NodeName, Page, PropKey, StrId, Value};
+use crate::units::*;
 
 /// How code fills a `Surface`: the word after `draw=`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -170,8 +171,8 @@ pub struct SurfaceAsk {
     pub surface: CommandSurface,
     /// The Surface's size, in epx. Commands are written for a box from
     /// (0, 0) to (`width`, `height`).
-    pub width: f32,
-    pub height: f32,
+    pub width: Epx,
+    pub height: Epx,
 }
 
 /// The draw commands code wrote for one `Surface draw=commands`, kept by
@@ -182,7 +183,7 @@ pub struct SurfaceList {
     /// In the Surface's own space: (0, 0) is its top left corner.
     pub(crate) draws: Vec<Draw>,
     /// Size the commands were written for, in epx.
-    pub(crate) size: (f32, f32),
+    pub(crate) size: SizeEpx,
     /// True once code wrote the commands at least once.
     pub(crate) is_written: bool,
     /// True from `Runtime::surface_changed` until the next write.
@@ -250,7 +251,7 @@ impl Page {
         match self.surface_lists.iter().position(|list| list.node == surface) {
             Some(at) => at,
             None => {
-                self.surface_lists.push(SurfaceList { node: surface, draws: Vec::new(), size: (0.0, 0.0), is_written: false, is_stale: false, texts: Vec::new() });
+                self.surface_lists.push(SurfaceList { node: surface, draws: Vec::new(), size: SizeEpx::ZERO, is_written: false, is_stale: false, texts: Vec::new() });
                 self.surface_lists.len() - 1
             }
         }
@@ -276,20 +277,20 @@ impl<'p> SurfaceCommands<'p> {
         let at: usize = page.surface_list_index(ask.surface.node());
         let list: &mut SurfaceList = &mut page.surface_lists[at];
         list.draws.clear();
-        list.size = (ask.width, ask.height);
+        list.size = SizeEpx { w: ask.width, h: ask.height };
         list.is_written = true;
         list.is_stale = false;
         SurfaceCommands { page, at, texts_used: 0 }
     }
 
     /// The Surface's width, in epx.
-    pub fn width(&self) -> f32 {
-        self.page.surface_lists[self.at].size.0
+    pub fn width(&self) -> Epx {
+        self.page.surface_lists[self.at].size.w
     }
 
     /// The Surface's height, in epx.
-    pub fn height(&self) -> f32 {
-        self.page.surface_lists[self.at].size.1
+    pub fn height(&self) -> Epx {
+        self.page.surface_lists[self.at].size.h
     }
 
     /// Adds one draw command, above the ones added before it.

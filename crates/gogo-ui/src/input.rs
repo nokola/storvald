@@ -24,27 +24,29 @@
 
 use crate::draw::hit;
 use crate::frame::Frame;
-use crate::layout::{DEFAULT_FONT_SIZE, Rect, SLIDER_KNOB_EPX, TOGGLE_PILL, TextMeasure};
+use crate::layout::{DEFAULT_FONT_SIZE, RectEpx, SLIDER_KNOB_EPX, TOGGLE_PILL, TextMeasure};
 use crate::draw::TOGGLE_KNOB_EPX;
 use crate::page::*;
 // The baked row shares the trait's name: inside this file the ROW is
 // `Behavior_` (the trait is the one a host implements and imports).
 use crate::page::Behavior as Behavior_;
 use crate::runtime::{FOCUS_WITHIN, FOCUSED, HELD, HOVERED, Resolved, Runtime, SELECTED};
+use crate::units::*;
 
 /// Pan starts after this much travel (spec: 16 epx).
-pub const SCROLL_DEADZONE: f32 = 16.0;
+pub const SCROLL_DEADZONE_EPX: Epx = Epx(16.0);
 /// Release-velocity amplifier (spec `fling_boost=2`).
 pub const FLING_BOOST: f32 = 2.0;
 /// Exponential decay per second (spec `fling_friction=1.5`).
 pub const FLING_FRICTION: f32 = 1.5;
 /// Below this speed (epx/s) a fling stops.
-pub const FLING_MIN_SPEED: f32 = 40.0;
+pub const FLING_MIN_SPEED_EPX_PER_SEC: f32 = 40.0;
 /// A fling never starts faster than this (epx/s).
-pub const FLING_MAX_SPEED: f32 = 6000.0;
+pub const FLING_MAX_SPEED_EPX_PER_SEC: f32 = 6000.0;
 /// Touching a list gliding faster than this stops it WITHOUT pressing the
 /// child under the finger; a slower glide just stops and the tap goes on.
-pub const CATCH_SPEED: f32 = 60.0;
+/// Epx per second.
+pub const CATCH_SPEED_EPX_PER_SEC: f32 = 60.0;
 /// Seconds of trailing finger travel that set the release velocity
 /// (Android's VelocityTracker uses the same ~100 ms horizon).
 pub const FLING_WINDOW: f32 = 0.1;
@@ -61,7 +63,7 @@ pub const GLIDE_MAX_STEP: f32 = 0.01;
 /// Finger epx → shown epx at the edge, softening toward a quarter of the viewport.
 pub const OVERSCROLL_GIVE: f32 = 0.5;
 /// A Toggle finger wobble below this stays a tap.
-pub const TOGGLE_DRAG_THRESHOLD: f32 = 6.0;
+pub const TOGGLE_DRAG_THRESHOLD_EPX: Epx = Epx(6.0);
 const VELOCITY_SAMPLES: usize = 12;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -171,28 +173,6 @@ impl std::fmt::Debug for Buttons {
     }
 }
 
-/// A place in the window, in the screen's own pixels: (0, 0) is the
-/// window's top left corner.
-///
-/// Needed as a type of its own: every place a box or a control takes is
-/// in epx, as plain numbers. A pixel place handed to one by mistake does
-/// not compile.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct PxPoint {
-    pub x: f32,
-    pub y: f32,
-}
-
-/// Device pixels per epx an `Input` works with: 1 until a host says.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct PxPerEpx(f32);
-
-impl Default for PxPerEpx {
-    fn default() -> PxPerEpx {
-        PxPerEpx(1.0)
-    }
-}
-
 /// One sample of one pointer, as a host hands it to `Input::touch`:
 /// place in page's space.
 ///
@@ -203,8 +183,7 @@ impl Default for PxPerEpx {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Touch {
     pub phase: Phase,
-    pub x: f32,
-    pub y: f32,
+    pub at: PointEpx,
     /// Seconds, any monotonic origin. Time platform took the sample.
     pub t: f64,
     /// The finger (the platform's touch id; a mouse is one fixed id —
@@ -232,18 +211,18 @@ pub struct Touch {
     ///
     /// `None`: host has the place in epx only. `PointerSample::window_px`
     /// is then `x`, `y` times the scale (`Input::set_px_per_epx`).
-    pub window_px: Option<PxPoint>,
+    pub window_px: Option<PointPx>,
 }
 
 impl Touch {
     /// What a plain touch screen reports beyond place and time: a finger,
     /// pressure 1, upright, no key held. Base for a literal:
-    /// `Touch { phase, x, y, t, id, ..Touch::PLAIN }`.
-    pub const PLAIN: Touch = Touch { phase: Phase::Cancel, x: 0.0, y: 0.0, t: 0.0, id: 0, tool: Tool::Finger, buttons: Buttons::PRIMARY, pressure: 1.0, tilt: 0.0, tilt_toward: 0.0, mods: Mods::NONE, window_px: None };
+    /// `Touch { phase, at, t, id, ..Touch::PLAIN }`.
+    pub const PLAIN: Touch = Touch { phase: Phase::Cancel, at: PointEpx::ZERO, t: 0.0, id: 0, tool: Tool::Finger, buttons: Buttons::PRIMARY, pressure: 1.0, tilt: 0.0, tilt_toward: 0.0, mods: Mods::NONE, window_px: None };
 
     /// Sample of the mouse with `buttons` down.
-    pub const fn mouse(phase: Phase, x: f32, y: f32, t: f64, buttons: Buttons) -> Touch {
-        Touch { phase, x, y, t, id: MOUSE_ID, tool: Tool::Mouse, buttons, ..Touch::PLAIN }
+    pub const fn mouse(phase: Phase, at: PointEpx, t: f64, buttons: Buttons) -> Touch {
+        Touch { phase, at, t, id: MOUSE_ID, tool: Tool::Mouse, buttons, ..Touch::PLAIN }
     }
 }
 
@@ -252,12 +231,17 @@ impl Touch {
 /// own space.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PointerSample {
-    /// Place in box's own space, epx: (0, 0) is its top left corner.
-    pub x: f32,
-    pub y: f32,
-    /// Move since this pointer's last sample, epx. 0 at `Down`.
-    pub dx: f32,
-    pub dy: f32,
+    /// Place in box's own space: (0, 0) is its top left corner.
+    pub at: PointEpx,
+    /// Move since this pointer's last sample. Zero at `Down`, and for a
+    /// captured mouse, which has no place (`mouse_counts`).
+    pub step: PointEpx,
+    /// A captured mouse's move in the mouse's own counts, as the device
+    /// reported it (`CapturedMouse::Move`). (0, 0) for every other
+    /// sample.
+    ///
+    /// Needed apart from `step`: counts are no length on the screen.
+    pub mouse_counts: (f32, f32),
     /// Platform's id: same from a finger's landing to its lift.
     /// `MOUSE_ID` for the mouse.
     pub finger: u64,
@@ -272,21 +256,20 @@ pub struct PointerSample {
     /// Seconds: when platform took the sample, not when page got it.
     pub time: f64,
     pub mods: Mods,
-    /// Place in the window, epx: the numbers the host gave in `Touch`.
+    /// Place in the window: the place the host gave in `Touch`.
     ///
     /// Needed by code that moves or turns its own box under the finger
-    /// (a turn handle): `x` and `y` are measured from the box, so they
-    /// change when the box does; these do not.
-    pub x_window: f32,
-    pub y_window: f32,
+    /// (a turn handle): `at` is measured from the box, so it changes
+    /// when the box does; this does not.
+    pub window: PointEpx,
     /// Place in the window, device pixels: the numbers the platform gave
-    /// when host handed them on (`Touch::window_px`), else `x_window`,
-    /// `y_window` times the scale.
+    /// when host handed them on (`Touch::window_px`), else `window`
+    /// times the scale.
     ///
     /// Needed by a box that works in pixels (a painting, a game's view):
     /// it reads the pixel place here and multiplies nothing. A type of
     /// its own, so it is not handed to a control, which takes epx.
-    pub window_px: PxPoint,
+    pub window_px: PointPx,
     /// True when this finger's touch started on a node inside the box,
     /// not on the box itself: a box with `on:pointer_multi=` gets such a
     /// finger once two fingers are down on it or inside it. True on every
@@ -298,27 +281,30 @@ pub struct PointerSample {
 }
 
 impl PointerSample {
-    /// A finger's sample at (`x`, `y`) of a box that says nothing else:
+    /// A finger's sample at `place` of a box that says nothing else:
     /// primary button, pressure 1, upright, time 0, no key held, the box
-    /// at the window's top left corner, one device pixel per epx.
+    /// at the window's top left corner.
     ///
     /// Needed by a test that hands a page a pointer event it made by
     /// hand.
-    pub const fn at(x: f32, y: f32) -> PointerSample {
-        PointerSample { x, y, dx: 0.0, dy: 0.0, finger: 0, tool: Tool::Finger, buttons: Buttons::PRIMARY, pressure: 1.0, tilt: 0.0, tilt_toward: 0.0, time: 0.0, mods: Mods::NONE, x_window: x, y_window: y, window_px: PxPoint { x, y }, started_on_descendant: false }
+    ///
+    /// WARNING: assumes one device pixel per epx: `window_px` gets
+    /// `place`'s numbers.
+    pub const fn at(place: PointEpx) -> PointerSample {
+        PointerSample { at: place, step: PointEpx::ZERO, mouse_counts: (0.0, 0.0), finger: 0, tool: Tool::Finger, buttons: Buttons::PRIMARY, pressure: 1.0, tilt: 0.0, tilt_toward: 0.0, time: 0.0, mods: Mods::NONE, window: place, window_px: PointPx::new(place.x.0, place.y.0), started_on_descendant: false }
     }
 
-    /// `t` as box `r` sees it, `(dx, dy)` since pointer's last sample.
+    /// `t` as box `r` sees it, `step` since pointer's last sample.
     /// `scale`: device pixels per epx, for a `t` with no pixel place.
-    fn of(t: &Touch, scale: PxPerEpx, r: Rect, dx: f32, dy: f32) -> PointerSample {
-        let window_px: PxPoint = t.window_px.unwrap_or(PxPoint { x: t.x * scale.0, y: t.y * scale.0 });
-        PointerSample { x: t.x - r.x, y: t.y - r.y, dx, dy, finger: t.id, tool: t.tool, buttons: t.buttons, pressure: t.pressure, tilt: t.tilt, tilt_toward: t.tilt_toward, time: t.t, mods: t.mods, x_window: t.x, y_window: t.y, window_px, started_on_descendant: false }
+    fn of(t: &Touch, scale: PxPerEpx, r: RectEpx, step: PointEpx) -> PointerSample {
+        let window_px: PointPx = t.window_px.unwrap_or(t.at * scale);
+        PointerSample { at: t.at - r.origin(), step, mouse_counts: (0.0, 0.0), finger: t.id, tool: t.tool, buttons: t.buttons, pressure: t.pressure, tilt: t.tilt, tilt_toward: t.tilt_toward, time: t.t, mods: t.mods, window: t.at, window_px, started_on_descendant: false }
     }
 
     /// `t` as the box of press `p` sees it: `of`, the move since the
     /// press's last sample, and where the press started.
-    fn of_press(t: &Touch, scale: PxPerEpx, r: Rect, p: &Press) -> PointerSample {
-        PointerSample { started_on_descendant: p.started_on_descendant, ..PointerSample::of(t, scale, r, t.x - p.last.0, t.y - p.last.1) }
+    fn of_press(t: &Touch, scale: PxPerEpx, r: RectEpx, p: &Press) -> PointerSample {
+        PointerSample { started_on_descendant: p.started_on_descendant, ..PointerSample::of(t, scale, r, t.at - p.last) }
     }
 }
 
@@ -368,7 +354,7 @@ const DOUBLE_CLICK_S: f64 = 0.35;
 const LONG_PRESS_S: f32 = 0.5;
 
 /// Air between the edit bar and its field, epx.
-pub const EDIT_BAR_GAP_EPX: f32 = 4.0;
+pub const EDIT_BAR_GAP_EPX: Epx = Epx(4.0);
 
 /// Where the edit bar (the built-in `edit_bar.gogo` page) sits for a
 /// field's rectangle: docked just above the field, below it when the
@@ -376,25 +362,42 @@ pub const EDIT_BAR_GAP_EPX: f32 = 4.0;
 /// view. ONE function so every host docks the bar the same way.
 /// `bar_w`/`bar_h` = the laid-out bar's size.
 ///
-/// Returns the bar's top-left in the same epx space as `field`.
-pub fn edit_bar_anchor(field: Rect, bar_w: f32, bar_h: f32, view_w: f32) -> (f32, f32) {
-    let y = if field.y - bar_h - EDIT_BAR_GAP_EPX >= 0.0 { field.y - bar_h - EDIT_BAR_GAP_EPX } else { field.y + field.h + EDIT_BAR_GAP_EPX };
-    let x = field.x.min((view_w - bar_w).max(0.0)).max(0.0);
-    (x, y)
+/// Returns the bar's top-left in the same space as `field`.
+pub fn edit_bar_anchor(field: RectEpx, bar_w: Epx, bar_h: Epx, view_w: Epx) -> PointEpx {
+    let y: Epx = if field.y - bar_h - EDIT_BAR_GAP_EPX >= Epx::ZERO { field.y - bar_h - EDIT_BAR_GAP_EPX } else { field.y + field.h + EDIT_BAR_GAP_EPX };
+    let x: Epx = field.x.min((view_w - bar_w).max(Epx::ZERO)).max(Epx::ZERO);
+    PointEpx { x, y }
 }
 
-/// A selection drag handle's drawn size (the circle's diameter), epx.
-pub const SEL_HANDLE_EPX: f32 = 16.0;
-/// Extra grab air around a handle's circle, epx each side.
-const SEL_HANDLE_GRAB_EPX: f32 = 6.0;
+/// A selection drag handle's drawn size (the circle's diameter).
+pub const SEL_HANDLE_EPX: Epx = Epx(16.0);
+/// Extra grab air around a handle's circle, each side.
+const SEL_HANDLE_GRAB_EPX: Epx = Epx(6.0);
 
 /// One selection handle's rectangle: a circle hanging just below the
-/// field, centered on the selection edge at `x`. `diam` is in the
-/// caller's units (epx in the input machine, px in the renderer), so
-/// BOTH consumers — the drawer and the grab hit-check — get the same
+/// field, centered on the selection edge at `x`. ONE function, so BOTH
+/// consumers — the drawer and the grab hit-check — get the same
 /// picture.
-pub fn sel_handle_rect(field_bottom: f32, x: f32, diam: f32) -> Rect {
-    Rect::new(x - diam / 2.0, field_bottom + diam / 8.0, diam, diam)
+pub fn sel_handle_rect(field_bottom: Epx, x: Epx, diam: Epx) -> RectEpx {
+    let [x, y, w, h]: [Epx; 4] = sel_handle_box(field_bottom, x, diam);
+    RectEpx { x, y, w, h }
+}
+
+/// `sel_handle_rect` in device pixels.
+///
+/// Needed by a renderer: it places the circles where the text's glyphs
+/// are, which it knows in device pixels only.
+pub fn sel_handle_rect_px(field_bottom: Px, x: Px, diam: Px) -> RectPx {
+    let [x, y, w, h]: [Px; 4] = sel_handle_box(field_bottom, x, diam);
+    RectPx { x, y, w, h }
+}
+
+/// A handle's left, top, width and height, in whichever unit asks.
+fn sel_handle_box<Length>(field_bottom: Length, x: Length, diam: Length) -> [Length; 4]
+where
+    Length: Copy + std::ops::Add<Output = Length> + std::ops::Sub<Output = Length> + std::ops::Div<f32, Output = Length>,
+{
+    [x - diam / 2.0, field_bottom + diam / 8.0, diam, diam]
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -428,7 +431,7 @@ pub enum EventKind {
     Hover(HoverPhase, PointerSample),
     /// Mouse wheel turned over an `on:wheel=` node. Place in node's own
     /// space, epx. `notches` above 0: away from user.
-    Wheel { x: f32, y: f32, notches: f32, mods: Mods },
+    Wheel { at: PointEpx, notches: f32, mods: Mods },
     /// A key the root of a focused widget with a `keys` line claimed
     /// (`on:key=`): its code steps its model — traversal never saw the
     /// key.
@@ -680,16 +683,16 @@ impl Event {
     /// under its slop target — and every one of them re-did the same
     /// subtraction over `rects` by hand.
     #[inline]
-    pub fn pointer_in(&self, rects: &[Rect], node: impl NodeName) -> Option<(Phase, f32, f32)> {
+    pub fn pointer_in(&self, rects: &[RectEpx], node: impl NodeName) -> Option<(Phase, PointEpx)> {
         self.pointer_in_by_id(rects, node.node())
     }
 
     /// What `pointer_in` does, by the id of the node.
-    fn pointer_in_by_id(&self, rects: &[Rect], node: NodeId) -> Option<(Phase, f32, f32)> {
-        let EventKind::Pointer(phase, PointerSample { x, y, .. }) = self.kind else { return None };
-        let from = rects[self.node];
-        let to = rects[node];
-        Some((phase, from.x - to.x + x, from.y - to.y + y))
+    fn pointer_in_by_id(&self, rects: &[RectEpx], node: NodeId) -> Option<(Phase, PointEpx)> {
+        let EventKind::Pointer(phase, PointerSample { at, .. }) = self.kind else { return None };
+        let from: RectEpx = rects[self.node];
+        let to: RectEpx = rects[node];
+        Some((phase, PointEpx { x: from.x - to.x + at.x, y: from.y - to.y + at.y }))
     }
 }
 
@@ -697,15 +700,15 @@ impl Event {
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Samples {
     dt: [f32; VELOCITY_SAMPLES],
-    d: [[f32; 2]; VELOCITY_SAMPLES],
+    d: [[Epx; 2]; VELOCITY_SAMPLES],
     head: usize,
     count: usize,
 }
 
 impl Samples {
-    const EMPTY: Samples = Samples { dt: [0.0; VELOCITY_SAMPLES], d: [[0.0; 2]; VELOCITY_SAMPLES], head: 0, count: 0 };
+    const EMPTY: Samples = Samples { dt: [0.0; VELOCITY_SAMPLES], d: [[Epx::ZERO; 2]; VELOCITY_SAMPLES], head: 0, count: 0 };
 
-    fn push(&mut self, dt: f32, d: [f32; 2]) {
+    fn push(&mut self, dt: f32, d: [Epx; 2]) {
         self.dt[self.head] = dt.clamp(0.001, FLING_WINDOW);
         self.d[self.head] = d;
         self.head = (self.head + 1) % VELOCITY_SAMPLES;
@@ -713,8 +716,9 @@ impl Samples {
     }
 
     /// Finger velocity over the last ~100 ms of travel, newest backward.
+    /// Epx per second.
     fn velocity(&self) -> [f32; 2] {
-        let mut d = [0.0f32; 2];
+        let mut d: [Epx; 2] = [Epx::ZERO; 2];
         let mut t = 0.0f32;
         for k in 0..self.count {
             let i = (self.head + 2 * VELOCITY_SAMPLES - 1 - k) % VELOCITY_SAMPLES;
@@ -725,7 +729,8 @@ impl Samples {
                 break;
             }
         }
-        if t <= 0.0 { [0.0, 0.0] } else { [d[0] / t, d[1] / t] }
+        // A length over a time is a speed: plain numbers from here.
+        if t <= 0.0 { [0.0, 0.0] } else { [d[0].0 / t, d[1].0 / t] }
     }
 }
 
@@ -735,27 +740,27 @@ struct Press {
     kind: Kind,
     /// The finger that owns this gesture.
     id: u64,
-    start: (f32, f32),
+    start: PointEpx,
     /// The Scroll ancestor that may take over the gesture.
     scroll: Option<NodeId>,
     panning: bool,
-    last: (f32, f32),
+    last: PointEpx,
     /// Pixel place host gave with the sample at `last`
     /// (`Touch::window_px`). Kept so a sample made later from `last`
     /// (two-finger hand-over) carries the same pixels.
-    last_px: Option<PxPoint>,
+    last_px: Option<PointPx>,
     last_t: f64,
     samples: Samples,
     /// A Scroll that was gliding fast when the finger landed: stopped, and
     /// the press must not activate what is under the finger.
     caught_fling: bool,
     /// The unclamped scroll position while panning (`raw` past the edges).
-    accum: [f32; 2],
+    accum: [Epx; 2],
     /// The Scroll whose glide or spring this press stopped, with its raw
     /// unclamped position at that moment. A pan that later starts on THAT
     /// Scroll continues from this raw value, not from the softened offset
     /// it shows (B36 — see the pan start).
-    caught_raw: Option<(NodeId, [f32; 2])>,
+    caught_raw: Option<(NodeId, [Epx; 2])>,
     /// A Slider's or Toggle's value when the finger landed (a cancelled
     /// drag restores it; a release on it reports nothing).
     value_from: f32,
@@ -830,10 +835,10 @@ struct Fling {
     /// Content velocity, epx/s (positive = the offset grows).
     v: [f32; 2],
     /// The unclamped position; its excess past the range is the overscroll.
-    accum: [f32; 2],
+    accum: [Epx; 2],
     /// Offset this machine last wrote for `scroll`. Another value there
     /// means code moved the scroll: glide stands down.
-    shown: [f32; 2],
+    shown: PointEpx,
 }
 
 /// Presses, or glides, alive at once: one kept inline, others in a list.
@@ -912,16 +917,16 @@ pub enum Key {
 /// of the field's text, measured through the same `TextMeasure` the
 /// layout used (the drawn text starts 8 epx into the plate — draw.rs's
 /// inset).
-fn index_from_x(page: &Page, rt: &Runtime, res: &Resolved, rects: &[Rect], measure: &dyn TextMeasure, node: NodeId, x: f32) -> usize {
-    let local = x - (rects[node].x + 8.0);
+fn index_from_x(page: &Page, rt: &Runtime, res: &Resolved, rects: &[RectEpx], measure: &dyn TextMeasure, node: NodeId, x: Epx) -> usize {
+    let local: Epx = x - (rects[node].x + Epx(8.0));
     let font_size = res.font_size(page, node).unwrap_or(DEFAULT_FONT_SIZE);
     let font_id = res.font(page, node).unwrap_or(crate::page::NO_STR);
     let font = if font_id == crate::page::NO_STR { None } else { Some(page.str(font_id)) };
     let chars: Vec<char> = input_text(page, rt, node).chars().collect();
-    let mut prev = 0.0;
+    let mut prev: Epx = Epx::ZERO;
     for i in 0..chars.len() {
         let s: String = chars[..i + 1].iter().collect();
-        let (w, _) = measure.measure(&s, font_size, None, font);
+        let w: Epx = measure.measure(&s, font_size, None, font).w;
         if local < (prev + w) / 2.0 {
             return i;
         }
@@ -933,14 +938,14 @@ fn index_from_x(page: &Page, rt: &Runtime, res: &Resolved, rects: &[Rect], measu
 /// The caret x for a char index — the inverse of `index_from_x`,
 /// through the same shaping, so a drag handle sits exactly where the
 /// selection edge draws.
-fn x_from_index(page: &Page, rt: &Runtime, res: &Resolved, rects: &[Rect], measure: &dyn TextMeasure, node: NodeId, index: usize) -> f32 {
+fn x_from_index(page: &Page, rt: &Runtime, res: &Resolved, rects: &[RectEpx], measure: &dyn TextMeasure, node: NodeId, index: usize) -> Epx {
     let font_size = res.font_size(page, node).unwrap_or(DEFAULT_FONT_SIZE);
     let font_id = res.font(page, node).unwrap_or(crate::page::NO_STR);
     let font = if font_id == crate::page::NO_STR { None } else { Some(page.str(font_id)) };
     let chars: Vec<char> = input_text(page, rt, node).chars().collect();
     let s: String = chars[..index.min(chars.len())].iter().collect();
-    let (w, _) = measure.measure(&s, font_size, None, font);
-    rects[node].x + 8.0 + w
+    let w: Epx = measure.measure(&s, font_size, None, font).w;
+    rects[node].x + Epx(8.0) + w
 }
 
 /// The word span at `i`: an alphanumeric/underscore run, else the run of
@@ -1016,7 +1021,7 @@ pub struct Input {
     /// mouse move over a box without the word looks up nothing.
     hover_action: Option<Action>,
     /// Where pointer was at its last hover sample, page's space.
-    hover_last: (f32, f32),
+    hover_last: PointEpx,
     /// Device pixels per epx (`set_px_per_epx`).
     px_per_epx: PxPerEpx,
     /// The caret, in CHARS into the field's text.
@@ -1217,13 +1222,13 @@ fn within(page: &Page, res: &Resolved, node: NodeId, root: NodeId) -> bool {
 /// (an enabled axis with nothing overflowing can't take a drag — GP36:
 /// axis inference enables every non-hug axis, so a fitting axis must not
 /// steal the press); `None` = nothing here scrolls that way.
-fn scroll_taker(page: &Page, res: &Resolved, rects: &[Rect], node: NodeId, vertical: bool) -> Option<NodeId> {
+fn scroll_taker(page: &Page, res: &Resolved, rects: &[RectEpx], node: NodeId, vertical: bool) -> Option<NodeId> {
     let mut n = node;
     while n != NO_NODE {
         if matches!(page.nodes[n].kind, Kind::Scroll | Kind::List) {
             let axes = scroll_axes(page, res, n);
             let range = scroll_range(page, res, rects, n);
-            if (if vertical { axes.1 } else { axes.0 }) && (if vertical { range[1] } else { range[0] }) > 0.0 {
+            if (if vertical { axes.1 } else { axes.0 }) && (if vertical { range[1] } else { range[0] }) > Epx(0.0) {
                 return Some(n);
             }
         }
@@ -1237,13 +1242,13 @@ fn scroll_taker(page: &Page, res: &Resolved, rects: &[Rect], node: NodeId, verti
 /// content is the UNION of the children's rects — a Scroll's one content
 /// box, or a List's whole stacked body (a `repeat` stands for its rows;
 /// statics move with them, one doctrine both ways).
-fn scroll_range(page: &Page, res: &Resolved, rects: &[Rect], scroll: NodeId) -> [f32; 2] {
+fn scroll_range(page: &Page, res: &Resolved, rects: &[RectEpx], scroll: NodeId) -> [Epx; 2] {
     let viewport = rects[scroll];
-    let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
+    let (mut lo, mut hi): ([Epx; 2], [Epx; 2]) = ([Epx(f32::MAX); 2], [Epx(f32::MIN); 2]);
     let mut any = false;
     let mut fold = |c: NodeId| {
         let r = rects[c];
-        if r.w <= 0.0 && r.h <= 0.0 {
+        if r.w <= Epx(0.0) && r.h <= Epx(0.0) {
             return;
         }
         any = true;
@@ -1260,9 +1265,9 @@ fn scroll_range(page: &Page, res: &Resolved, rects: &[Rect], scroll: NodeId) -> 
         }
     }
     if !any {
-        return [0.0, 0.0];
+        return [Epx::ZERO; 2];
     }
-    [(hi[0] - lo[0] - viewport.w).max(0.0), (hi[1] - lo[1] - viewport.h).max(0.0)]
+    [(hi[0] - lo[0] - viewport.w).max(Epx::ZERO), (hi[1] - lo[1] - viewport.h).max(Epx::ZERO)]
 }
 
 /// Which axes a Scroll pans: `allow=` when present, else the triad reading
@@ -1273,23 +1278,23 @@ fn scroll_axes(page: &Page, res: &Resolved, scroll: NodeId) -> (bool, bool) {
 
 /// Diminishing overscroll: excess epx → shown epx. `OVERSCROLL_GIVE` slope
 /// at the edge, flattening toward a quarter of the viewport span.
-fn soft(raw: f32, span: f32) -> f32 {
-    if raw == 0.0 {
-        return 0.0;
+fn soft(raw: Epx, span: Epx) -> Epx {
+    if raw == Epx::ZERO {
+        return Epx::ZERO;
     }
-    let cap = (span * 0.25).max(1.0);
+    let cap: Epx = (span * 0.25).max(Epx(1.0));
     cap * (OVERSCROLL_GIVE * raw / cap).tanh()
 }
 
 /// Splits an unclamped position into the clamped offset plus the softened
 /// overscroll the content shows; writes it; returns the raw excess.
-fn apply_accum(rt: &mut Runtime, rects: &[Rect], scroll: NodeId, range: [f32; 2], axes: (bool, bool), accum: &mut [f32; 2]) -> [f32; 2] {
+fn apply_accum(rt: &mut Runtime, rects: &[RectEpx], scroll: NodeId, range: [Epx; 2], axes: (bool, bool), accum: &mut [Epx; 2]) -> [Epx; 2] {
     let viewport = rects[scroll];
-    let mut raw = [0.0f32; 2];
-    let mut shown = [0.0f32; 2];
+    let mut raw: [Epx; 2] = [Epx::ZERO; 2];
+    let mut shown: [Epx; 2] = [Epx::ZERO; 2];
     for i in 0..2 {
         let on = if i == 0 { axes.0 } else { axes.1 };
-        let clamped = accum[i].clamp(0.0, range[i]);
+        let clamped: Epx = accum[i].clamp(Epx::ZERO, range[i]);
         if !on {
             // A disabled axis never overscrolls.
             accum[i] = clamped;
@@ -1297,6 +1302,7 @@ fn apply_accum(rt: &mut Runtime, rects: &[Rect], scroll: NodeId, range: [f32; 2]
         raw[i] = accum[i] - clamped;
         shown[i] = clamped + soft(raw[i], if i == 0 { viewport.w } else { viewport.h });
     }
+    let shown: PointEpx = PointEpx::from_array(shown);
     if rt.scroll[scroll] != shown {
         rt.scroll[scroll] = shown;
         rt.dirty = true;
@@ -1304,14 +1310,14 @@ fn apply_accum(rt: &mut Runtime, rects: &[Rect], scroll: NodeId, range: [f32; 2]
     raw
 }
 
-fn slider_value(page: &Page, res: &Resolved, rects: &[Rect], node: NodeId, x: f32) -> f32 {
+fn slider_value(page: &Page, res: &Resolved, rects: &[RectEpx], node: NodeId, x: Epx) -> f32 {
     let min = res.num(page, node, PropKey::Min).unwrap_or(0.0);
     let max = res.num(page, node, PropKey::Max).unwrap_or(100.0);
     let r = rects[node];
     // Fraction 0 and 1 park the knob's EDGES at the track's ends, so the
     // value tracks the knob's center.
     let span = r.w - SLIDER_KNOB_EPX;
-    let t = if span > 0.0 { ((x - r.x - SLIDER_KNOB_EPX / 2.0) / span).clamp(0.0, 1.0) } else { 0.0 };
+    let t = if span > Epx(0.0) { ((x - r.x - SLIDER_KNOB_EPX / 2.0) / span).clamp(0.0, 1.0) } else { 0.0 };
     snap_step(page, res, node, min + (max - min) * t)
 }
 
@@ -1352,25 +1358,25 @@ pub trait Behavior {
     /// answers.
     fn spec(&self) -> &'static BehaviorSpec;
 
-    /// Finger down at `(x, y)`, control-local epx. `Claim::Take` owns
+    /// Finger down at `at`, measured from the control's corner. `Claim::Take` owns
     /// the gesture (moves and the release come here); `Claim::Pass`
     /// lets the press go on as if there were no behavior (a Scroll above
     /// may take it). The default passes.
-    fn began(&mut self, cx: &mut Cx, x: f32, y: f32) -> Claim {
-        let _ = (cx, x, y);
+    fn began(&mut self, cx: &mut Cx, at: PointEpx) -> Claim {
+        let _ = (cx, at);
         Claim::Pass
     }
 
-    /// The finger moved to `(x, y)`; a write here streams `edit`.
-    fn moved(&mut self, cx: &mut Cx, x: f32, y: f32) {
-        let _ = (cx, x, y);
+    /// The finger moved to `at`; a write here streams `edit`.
+    fn moved(&mut self, cx: &mut Cx, at: PointEpx) {
+        let _ = (cx, at);
     }
 
-    /// The finger lifted at `(x, y)` — the settle write goes here; the
+    /// The finger lifted at `at` — the settle write goes here; the
     /// runtime then commits `change` when the value differs from the
     /// one the finger found.
-    fn ended(&mut self, cx: &mut Cx, x: f32, y: f32) {
-        let _ = (cx, x, y);
+    fn ended(&mut self, cx: &mut Cx, at: PointEpx) {
+        let _ = (cx, at);
     }
 
     /// The gesture was cancelled or reclaimed. The runtime restores the
@@ -1423,20 +1429,20 @@ pub struct Cx {
     /// units; 0 = unset.
     pub key_unit: f32,
     /// The control's own box.
-    pub width: f32,
-    pub height: f32,
-    slots: [Rect; BEHAVIOR_SLOTS],
+    pub width: Epx,
+    pub height: Epx,
+    slots: [RectEpx; BEHAVIOR_SLOTS],
     out: Option<f32>,
 }
 
 impl Cx {
-    fn new(rects: &[Rect], b: &Behavior_, value: f32) -> Cx {
+    fn new(rects: &[RectEpx], b: &Behavior_, value: f32) -> Cx {
         let r = rects[b.root];
-        let mut slots = [Rect::ZERO; BEHAVIOR_SLOTS];
+        let mut slots = [RectEpx::ZERO; BEHAVIOR_SLOTS];
         for (i, s) in b.slots.iter().enumerate() {
             if *s != NO_NODE {
                 let sr = rects[*s];
-                slots[i] = Rect::new(sr.x - r.x, sr.y - r.y, sr.w, sr.h);
+                slots[i] = RectEpx { x: sr.x - r.x, y: sr.y - r.y, w: sr.w, h: sr.h };
             }
         }
         Cx { value, min: b.min, max: b.max, step: b.step, key_unit: b.key_unit, width: r.w, height: r.h, slots, out: None }
@@ -1454,7 +1460,7 @@ impl Cx {
 
     /// The `i`th slot of the behavior's spec, control-local (`slot(0)`
     /// is `track` for both stock behaviors).
-    pub fn slot(&self, i: usize) -> Rect {
+    pub fn slot(&self, i: usize) -> RectEpx {
         self.slots[i]
     }
 
@@ -1506,9 +1512,9 @@ const THUMB: usize = 1;
 struct SliderBehavior;
 
 impl SliderBehavior {
-    fn apply(cx: &mut Cx, x: f32) {
+    fn apply(cx: &mut Cx, x: Epx) {
         let track = cx.slot(TRACK);
-        if track.w > 0.0 {
+        if track.w > Epx::ZERO {
             cx.set_fraction((x - track.x) / track.w);
         }
     }
@@ -1519,13 +1525,13 @@ impl Behavior for SliderBehavior {
         &SLIDER_SPEC
     }
 
-    fn began(&mut self, cx: &mut Cx, x: f32, _y: f32) -> Claim {
-        Self::apply(cx, x);
+    fn began(&mut self, cx: &mut Cx, at: PointEpx) -> Claim {
+        Self::apply(cx, at.x);
         Claim::Take
     }
 
-    fn moved(&mut self, cx: &mut Cx, x: f32, _y: f32) {
-        Self::apply(cx, x);
+    fn moved(&mut self, cx: &mut Cx, at: PointEpx) {
+        Self::apply(cx, at.x);
     }
 
     fn key(&mut self, cx: &mut Cx, action: KeyAction) -> bool {
@@ -1547,16 +1553,16 @@ impl Behavior for SliderBehavior {
 /// release. Enter/Space flip, Right/Up/End = on, Left/Down/Home = off.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct ToggleBehavior {
-    press_x: f32,
+    press_x: Epx,
     moved: bool,
 }
 
 impl ToggleBehavior {
-    fn apply(cx: &mut Cx, x: f32) {
+    fn apply(cx: &mut Cx, x: Epx) {
         let track = cx.slot(TRACK);
         let thumb_w = cx.slot(THUMB).w;
         let span = track.w - thumb_w;
-        if span > 0.0 {
+        if span > Epx(0.0) {
             cx.set_fraction((x - track.x - thumb_w / 2.0) / span);
         }
     }
@@ -1571,21 +1577,22 @@ impl Behavior for ToggleBehavior {
         &TOGGLE_SPEC
     }
 
-    fn began(&mut self, _cx: &mut Cx, x: f32, _y: f32) -> Claim {
-        self.press_x = x;
+    fn began(&mut self, _cx: &mut Cx, at: PointEpx) -> Claim {
+        self.press_x = at.x;
         self.moved = false;
         Claim::Take
     }
 
-    fn moved(&mut self, cx: &mut Cx, x: f32, _y: f32) {
-        if !self.moved && (x - self.press_x).abs() < TOGGLE_DRAG_THRESHOLD {
+    fn moved(&mut self, cx: &mut Cx, at: PointEpx) {
+        let x: Epx = at.x;
+        if !self.moved && (x - self.press_x).abs() < TOGGLE_DRAG_THRESHOLD_EPX {
             return;
         }
         self.moved = true;
         Self::apply(cx, x);
     }
 
-    fn ended(&mut self, cx: &mut Cx, _x: f32, _y: f32) {
+    fn ended(&mut self, cx: &mut Cx, _at: PointEpx) {
         if self.moved {
             // A drag settles to the side the thumb is on.
             cx.set_value(if cx.fraction() >= 0.5 { cx.max } else { cx.min });
@@ -1740,12 +1747,12 @@ fn value_of(rt: &Runtime, res: &Resolved, page: &Page, node: NodeId) -> f32 {
 
 /// A Toggle's knob fraction under the finger: the pill sits at the node's
 /// padded left, the knob's edges park at the pill's ends.
-fn toggle_fraction(res: &Resolved, rects: &[Rect], node: NodeId, x: f32) -> f32 {
+fn toggle_fraction(res: &Resolved, rects: &[RectEpx], node: NodeId, x: Epx) -> f32 {
     let r = rects[node];
     let pad = res.placement[node].padding[0];
     let pill_x = r.x + pad;
-    let span = TOGGLE_PILL.0 - TOGGLE_KNOB_EPX;
-    if span <= 0.0 { 0.0 } else { ((x - pill_x - TOGGLE_KNOB_EPX / 2.0) / span).clamp(0.0, 1.0) }
+    let span: Epx = TOGGLE_PILL.w - TOGGLE_KNOB_EPX;
+    if span <= Epx::ZERO { 0.0 } else { ((x - pill_x - TOGGLE_KNOB_EPX / 2.0) / span).clamp(0.0, 1.0) }
 }
 
 impl Input {
@@ -1759,8 +1766,8 @@ impl Input {
     /// Needed for `PointerSample::window_px` of a sample whose host gave
     /// no pixel place (`Touch::window_px` is `None`): place in epx times
     /// this. A host says it when it lays the page out.
-    pub fn set_px_per_epx(&mut self, px_per_epx: f32) {
-        self.px_per_epx = PxPerEpx(px_per_epx);
+    pub fn set_px_per_epx(&mut self, px_per_epx: PxPerEpx) {
+        self.px_per_epx = px_per_epx;
     }
 
     /// True while any pointer presses on this page.
@@ -1818,10 +1825,10 @@ impl Input {
     ///
     /// `now`: the time of the touch that brought the second finger.
     #[allow(clippy::too_many_arguments)]
-    fn give_fingers_inside_to(&mut self, page: &Page, rt: &mut Runtime, res: &Resolved, rects: &[Rect], multi_box: NodeId, now: f64, events: &mut EventList) {
+    fn give_fingers_inside_to(&mut self, page: &Page, rt: &mut Runtime, res: &Resolved, rects: &[RectEpx], multi_box: NodeId, now: f64, events: &mut EventList) {
         let Some((action, _)) = pointer_wire(page, multi_box) else { return };
         while let Some(mut p) = self.presses.take(|p| p.node != multi_box && within(page, res, p.node, multi_box)) {
-            let at: Touch = if p.id == MOUSE_ID { Touch::mouse(Phase::Cancel, p.last.0, p.last.1, now, Buttons::PRIMARY) } else { Touch { phase: Phase::Cancel, x: p.last.0, y: p.last.1, t: now, id: p.id, ..Touch::PLAIN } };
+            let at: Touch = if p.id == MOUSE_ID { Touch::mouse(Phase::Cancel, p.last, now, Buttons::PRIMARY) } else { Touch { phase: Phase::Cancel, at: p.last, t: now, id: p.id, ..Touch::PLAIN } };
             // Pixel place of that last sample goes with it.
             let at: Touch = Touch { window_px: p.last_px, ..at };
             say_once_a_press_ended_for_two_fingers(page, multi_box, p.node);
@@ -1833,8 +1840,8 @@ impl Input {
                 self.restore_press(page, rt, &mut p);
                 self.release(page, rt, events, &mut p);
             }
-            self.push_event(page, rt, events, multi_box, EventKind::Pointer(Phase::Down, PointerSample { started_on_descendant: true, ..PointerSample::of(&at, self.px_per_epx, rects[multi_box], 0.0, 0.0) }), Some(action));
-            self.presses.put(Press { node: multi_box, kind: page.nodes[multi_box].kind, id: p.id, start: p.last, scroll: None, panning: false, last: p.last, last_px: p.last_px, last_t: now, samples: Samples::EMPTY, caught_fling: false, accum: [0.0; 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw: Some(action), started_on_descendant: true });
+            self.push_event(page, rt, events, multi_box, EventKind::Pointer(Phase::Down, PointerSample { started_on_descendant: true, ..PointerSample::of(&at, self.px_per_epx, rects[multi_box], PointEpx::ZERO) }), Some(action));
+            self.presses.put(Press { node: multi_box, kind: page.nodes[multi_box].kind, id: p.id, start: p.last, scroll: None, panning: false, last: p.last, last_px: p.last_px, last_t: now, samples: Samples::EMPTY, caught_fling: false, accum: [Epx(0.0); 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw: Some(action), started_on_descendant: true });
         }
     }
 
@@ -1869,7 +1876,7 @@ impl Input {
     /// answers (`true`), a changed write commits `change` directly —
     /// no `edit` (a step and a programmatic write are one thing at the
     /// seam); one landing on the current value says nothing.
-    fn run_key_action(&mut self, page: &Page, rt: &mut Runtime, res: &Resolved, rects: &[Rect], b: &Behavior_, mi: u16, action: KeyAction, events: &mut EventList) -> bool {
+    fn run_key_action(&mut self, page: &Page, rt: &mut Runtime, res: &Resolved, rects: &[RectEpx], b: &Behavior_, mi: u16, action: KeyAction, events: &mut EventList) -> bool {
         let was = b_value_of(rt, res, page, b);
         let mut cx = Cx::new(rects, b, was);
         if !self.registry.get(mi).key(&mut cx, action) {
@@ -2057,7 +2064,7 @@ impl Input {
     /// commits `change` once per genuine change (the shipped
     /// changed-means-CHANGED law), Home/End move the caret.
     pub fn key(&mut self, page: &mut Page, rt: &mut Runtime, f: Frame<'_>, k: Key, mods: Mods) -> EventList {
-        let (res, rects): (&Resolved, &[Rect]) = (f.look(), f.rects());
+        let (res, rects): (&Resolved, &[RectEpx]) = (f.look(), f.rects());
         let mut events: EventList = EventList::new();
         // D129 modality edge: ANY key press means keyboard driving — a
         // parked (ringless) owner gets its ring and its chain lights, in
@@ -2300,7 +2307,7 @@ impl Input {
     /// by the D129 visible-focus rule: a key grant always shows the
     /// ring, a tap shows it only on caret controls — a tapped Button
     /// parks focus with no ring residue.
-    fn grant(&mut self, page: &Page, rt: &mut Runtime, res: &Resolved, rects: &[Rect], node: Option<NodeId>, by_key: bool, events: &mut EventList) {
+    fn grant(&mut self, page: &Page, rt: &mut Runtime, res: &Resolved, rects: &[RectEpx], node: Option<NodeId>, by_key: bool, events: &mut EventList) {
         let moved = self.focus != node;
         if moved {
             self.blur(page, rt, events);
@@ -2335,29 +2342,29 @@ impl Input {
     /// sits inside the viewport (the addon's ScrollContainer
     /// `follow_focus`) — clamped to the pannable range, never an
     /// overscroll; a glide on that Scroll stands down.
-    fn scroll_into_view(&mut self, page: &Page, rt: &mut Runtime, res: &Resolved, rects: &[Rect], node: NodeId) {
+    fn scroll_into_view(&mut self, page: &Page, rt: &mut Runtime, res: &Resolved, rects: &[RectEpx], node: NodeId) {
         let mut s = scroll_ancestor(page, res, node);
         while let Some(sc) = s {
             let v = rects[sc];
             let r = rects[node];
-            let mut accum = rt.scroll[sc];
-            let before = accum;
+            let mut accum: PointEpx = rt.scroll[sc];
+            let before: PointEpx = accum;
             if r.bottom() > v.bottom() {
-                accum[1] += r.bottom() - v.bottom();
+                accum.y += r.bottom() - v.bottom();
             }
             if r.y < v.y {
-                accum[1] -= v.y - r.y;
+                accum.y -= v.y - r.y;
             }
             if r.right() > v.right() {
-                accum[0] += r.right() - v.right();
+                accum.x += r.right() - v.right();
             }
             if r.x < v.x {
-                accum[0] -= v.x - r.x;
+                accum.x -= v.x - r.x;
             }
             if accum != before {
-                let range = scroll_range(page, res, rects, sc);
-                accum[0] = accum[0].clamp(0.0, range[0]);
-                accum[1] = accum[1].clamp(0.0, range[1]);
+                let range: [Epx; 2] = scroll_range(page, res, rects, sc);
+                accum.x = accum.x.clamp(Epx::ZERO, range[0]);
+                accum.y = accum.y.clamp(Epx::ZERO, range[1]);
                 self.flings.take(|fl| fl.scroll == sc);
                 if rt.scroll[sc] != accum {
                     rt.scroll[sc] = accum;
@@ -2476,11 +2483,11 @@ impl Input {
     /// A box with `on:wheel=` under the pointer takes the turn first, as
     /// a `Wheel` event: what the wheel does there is the code's to say
     /// (zoom at the mouse). `notches` above 0: away from user.
-    pub fn wheel(&mut self, page: &Page, rt: &mut Runtime, f: Frame<'_>, x: f32, y: f32, notches: f32, mods: Mods) -> EventList {
-        let (res, rects): (&Resolved, &[Rect]) = (f.look(), f.rects());
+    pub fn wheel(&mut self, page: &Page, rt: &mut Runtime, f: Frame<'_>, at: PointEpx, notches: f32, mods: Mods) -> EventList {
+        let (res, rects): (&Resolved, &[RectEpx]) = (f.look(), f.rects());
         let up: bool = notches > 0.0;
         let mut events: EventList = EventList::new();
-        let mut n = hit(page, f, x, y, false);
+        let mut n = hit(page, f, at, false);
         // GP52/GP53: a `behavior` instance is steppable anywhere on its
         // surface — found before the kind walk (its root wears a body
         // kind, not Slider). The behavior hears increment/decrement
@@ -2514,8 +2521,8 @@ impl Input {
             return events;
         }
         if wheel_action.is_some() {
-            let r: Rect = rects[c];
-            self.push_event(page, rt, &mut events, c, EventKind::Wheel { x: x - r.x, y: y - r.y, notches, mods }, wheel_action);
+            let r: RectEpx = rects[c];
+            self.push_event(page, rt, &mut events, c, EventKind::Wheel { at: at - r.origin(), notches, mods }, wheel_action);
             return events;
         }
         self.grant(page, rt, res, rects, Some(c), false, &mut events);
@@ -2610,7 +2617,7 @@ impl Input {
     /// host's IME arm reads the runtime's caret as it would after a tap.
     /// Returns the events the hand-over raises (the old owner's commit).
     pub fn focus_on(&mut self, page: &Page, rt: &mut Runtime, f: Frame<'_>, node: Option<NodeId>) -> EventList {
-        let (res, rects): (&Resolved, &[Rect]) = (f.look(), f.rects());
+        let (res, rects): (&Resolved, &[RectEpx]) = (f.look(), f.rects());
         let mut events: EventList = EventList::new();
         self.grant(page, rt, res, rects, node, false, &mut events);
         if node.is_none() {
@@ -2666,8 +2673,9 @@ impl Input {
     /// not write the word hears nothing of that kind.
     ///
     /// `at`: where the mouse was when it was captured, in the page's
-    /// space; every sample's `x` and `y` say that place inside the
-    /// Surface. `dx` and `dy` are the move, in the mouse's own counts: the
+    /// space; every sample's `at` says that place inside the Surface.
+    /// A move's `dx` and `dy` are in the mouse's own counts and reach the
+    /// sample as `mouse_counts`, its `step` zero: counts are not epx, the
     /// program multiplies them by its own sensitivity. Every move the
     /// device reported is one call and one event; none is summed.
     ///
@@ -2678,25 +2686,25 @@ impl Input {
     /// Returns the event, or none. Allocates nothing.
     #[allow(clippy::too_many_arguments)]
     #[inline]
-    pub fn captured_mouse(&self, page: &Page, rt: &mut Runtime, f: Frame<'_>, surface: impl NodeName, at: (f32, f32), what: CapturedMouse, buttons: Buttons, t: f64, mods: Mods) -> EventList {
+    pub fn captured_mouse(&self, page: &Page, rt: &mut Runtime, f: Frame<'_>, surface: impl NodeName, at: PointEpx, what: CapturedMouse, buttons: Buttons, t: f64, mods: Mods) -> EventList {
         self.captured_mouse_by_id(page, rt, f, surface.node(), at, what, buttons, t, mods)
     }
 
     /// What `captured_mouse` does, by the id of the node.
     #[allow(clippy::too_many_arguments)]
-    fn captured_mouse_by_id(&self, page: &Page, rt: &mut Runtime, f: Frame<'_>, surface: NodeId, at: (f32, f32), what: CapturedMouse, buttons: Buttons, t: f64, mods: Mods) -> EventList {
+    fn captured_mouse_by_id(&self, page: &Page, rt: &mut Runtime, f: Frame<'_>, surface: NodeId, at: PointEpx, what: CapturedMouse, buttons: Buttons, t: f64, mods: Mods) -> EventList {
         let mut events: EventList = EventList::new();
         let Some(rect) = f.rects().get(surface.index()).copied() else { return events };
         if rt.disabled(page, surface) {
             return events;
         }
-        let sample = |dx: f32, dy: f32| PointerSample::of(&Touch { mods, ..Touch::mouse(Phase::Move, at.0, at.1, t, buttons) }, self.px_per_epx, rect, dx, dy);
+        let sample = |dx: f32, dy: f32| PointerSample { mouse_counts: (dx, dy), ..PointerSample::of(&Touch { mods, ..Touch::mouse(Phase::Move, at, t, buttons) }, self.px_per_epx, rect, PointEpx::ZERO) };
         let pointer_action = || pointer_wire(page, surface).map(|(action, _)| action);
         let (action, kind): (Option<Action>, EventKind) = match what {
             CapturedMouse::Move { dx, dy } if buttons.is_none() => (event_action(page, surface, "hover"), EventKind::Hover(HoverPhase::Over, sample(dx, dy))),
             CapturedMouse::Move { dx, dy } => (pointer_action(), EventKind::Pointer(Phase::Move, sample(dx, dy))),
             CapturedMouse::Press(phase) => (pointer_action(), EventKind::Pointer(phase, sample(0.0, 0.0))),
-            CapturedMouse::Wheel { notches } => (event_action(page, surface, "wheel"), EventKind::Wheel { x: at.0 - rect.x, y: at.1 - rect.y, notches, mods }),
+            CapturedMouse::Wheel { notches } => (event_action(page, surface, "wheel"), EventKind::Wheel { at: at - rect.origin(), notches, mods }),
         };
         if let Some(action) = action {
             self.push_event(page, rt, &mut events, surface, kind, Some(action));
@@ -2716,8 +2724,8 @@ impl Input {
     /// down, at time 0.
     ///
     /// Returns `on:hover=` events of the box under the mouse.
-    pub fn hover(&mut self, page: &Page, rt: &mut Runtime, f: Frame<'_>, x: f32, y: f32) -> EventList {
-        self.hover_sample(page, rt, f, Touch::mouse(Phase::Move, x, y, 0.0, Buttons::NONE))
+    pub fn hover(&mut self, page: &Page, rt: &mut Runtime, f: Frame<'_>, at: PointEpx) -> EventList {
+        self.hover_sample(page, rt, f, Touch::mouse(Phase::Move, at, 0.0, Buttons::NONE))
     }
 
     /// One sample of a pointer that presses nothing: a mouse with no
@@ -2731,15 +2739,15 @@ impl Input {
         if !self.presses.is_empty() {
             return events;
         }
-        let rects: &[Rect] = f.rects();
-        let new: Option<NodeId> = hit(page, f, t.x, t.y, false);
+        let rects: &[RectEpx] = f.rects();
+        let new: Option<NodeId> = hit(page, f, t.at, false);
         let is_same_box: bool = self.hover == new;
         self.apply_hover(page, rt, new, rects, &t, &mut events);
         if let (Some(node), Some(action)) = (new, self.hover_action) {
-            let (dx, dy) = if is_same_box { (t.x - self.hover_last.0, t.y - self.hover_last.1) } else { (0.0, 0.0) };
-            self.push_event(page, rt, &mut events, node, EventKind::Hover(HoverPhase::Over, PointerSample::of(&t, self.px_per_epx, rects[node], dx, dy)), Some(action));
+            let step: PointEpx = if is_same_box { t.at - self.hover_last } else { PointEpx::ZERO };
+            self.push_event(page, rt, &mut events, node, EventKind::Hover(HoverPhase::Over, PointerSample::of(&t, self.px_per_epx, rects[node], step)), Some(action));
         }
-        self.hover_last = (t.x, t.y);
+        self.hover_last = t.at;
         events
     }
 
@@ -2749,21 +2757,21 @@ impl Input {
     /// event is (0, 0): page's rects are not at hand here.
     pub fn unhover(&mut self, page: &Page, rt: &mut Runtime) -> EventList {
         let mut events: EventList = EventList::new();
-        let gone: Touch = Touch::mouse(Phase::Move, self.hover_last.0, self.hover_last.1, 0.0, Buttons::NONE);
+        let gone: Touch = Touch::mouse(Phase::Move, self.hover_last, 0.0, Buttons::NONE);
         self.apply_hover(page, rt, None, &[], &gone, &mut events);
         events
     }
 
     /// Moves `hovered` to `new`, and tells the box it leaves.
-    fn apply_hover(&mut self, page: &Page, rt: &mut Runtime, new: Option<NodeId>, rects: &[Rect], t: &Touch, events: &mut EventList) {
+    fn apply_hover(&mut self, page: &Page, rt: &mut Runtime, new: Option<NodeId>, rects: &[RectEpx], t: &Touch, events: &mut EventList) {
         if self.hover == new {
             return;
         }
         if let Some(old) = self.hover {
             set_chain(page, rt, old, HOVERED, false);
             if let Some(action) = self.hover_action {
-                let r: Rect = rects.get(old.index()).copied().unwrap_or(Rect::new(t.x, t.y, 0.0, 0.0));
-                self.push_event(page, rt, events, old, EventKind::Hover(HoverPhase::Left, PointerSample::of(t, self.px_per_epx, r, 0.0, 0.0)), Some(action));
+                let r: RectEpx = rects.get(old.index()).copied().unwrap_or(RectEpx { x: t.at.x, y: t.at.y, w: Epx(0.0), h: Epx(0.0) });
+                self.push_event(page, rt, events, old, EventKind::Hover(HoverPhase::Left, PointerSample::of(t, self.px_per_epx, r, PointEpx::ZERO)), Some(action));
             }
         }
         if let Some(n) = new {
@@ -2820,11 +2828,11 @@ impl Input {
     /// the distance along the arrow plus DOUBLE the sideways offset — an
     /// aligned neighbor beats a nearer diagonal one, so columns stay
     /// columns.
-    fn arrow_target(&self, page: &Page, rt: &Runtime, res: &Resolved, rects: &[Rect], dx: f32, dy: f32) -> Option<NodeId> {
+    fn arrow_target(&self, page: &Page, rt: &Runtime, res: &Resolved, rects: &[RectEpx], dx: f32, dy: f32) -> Option<NodeId> {
         let f = self.focus?;
         let fr = rects[f];
         let (cx, cy) = (fr.x + fr.w / 2.0, fr.y + fr.h / 2.0);
-        let mut best: Option<(f32, NodeId)> = None;
+        let mut best: Option<(Epx, NodeId)> = None;
         for n in page.node_ids() {
             if n == f || !reachable(page, rt, res, n) {
                 continue;
@@ -2832,7 +2840,7 @@ impl Input {
             let r = rects[n.index()];
             let (ex, ey) = (r.x + r.w / 2.0 - cx, r.y + r.h / 2.0 - cy);
             let ahead = ex * dx + ey * dy;
-            if ahead <= 0.5 {
+            if ahead <= Epx(0.5) {
                 continue;
             }
             let score = ahead + 2.0 * ((ex * dy).abs() + (ey * dx).abs());
@@ -2859,7 +2867,7 @@ impl Input {
 
     /// Feeds one touch sample; returns the events it completed.
     pub fn touch(&mut self, page: &Page, rt: &mut Runtime, f: Frame<'_>, measure: &dyn TextMeasure, t: Touch) -> EventList {
-        let rects: &[Rect] = f.rects();
+        let rects: &[RectEpx] = f.rects();
         // The frame must be THIS page's layout: every arm below indexes
         // `rects` by node. A host that forgot the rects (a hidden child
         // page, `KeptFrame::clear`) and still routes a finger here — the
@@ -2888,7 +2896,7 @@ impl Input {
     /// One sample of one pointer against its own press (`press`: `None`
     /// when it presses nothing yet, and again when its press ended).
     fn touch_press(&mut self, page: &Page, rt: &mut Runtime, f: Frame<'_>, measure: &dyn TextMeasure, t: Touch, press: &mut Option<Press>) -> EventList {
-        let (res, rects): (&Resolved, &[Rect]) = (f.look(), f.rects());
+        let (res, rects): (&Resolved, &[RectEpx]) = (f.look(), f.rects());
         let mut events: EventList = EventList::new();
         match t.phase {
             Phase::Down => {
@@ -2903,13 +2911,13 @@ impl Input {
                             let bottom = rects[f].y + rects[f].h;
                             let xlo = x_from_index(page, rt, res, rects, measure, f, lo);
                             let xhi = x_from_index(page, rt, res, rects, measure, f, hi);
-                            let grab = |x: f32| {
+                            let grab = |x: Epx| {
                                 let r = sel_handle_rect(bottom, x, SEL_HANDLE_EPX);
-                                Rect::new(r.x - SEL_HANDLE_GRAB_EPX, r.y - SEL_HANDLE_GRAB_EPX, r.w + 2.0 * SEL_HANDLE_GRAB_EPX, r.h + 2.0 * SEL_HANDLE_GRAB_EPX).contains(t.x, t.y)
+                                RectEpx { x: r.x - SEL_HANDLE_GRAB_EPX, y: r.y - SEL_HANDLE_GRAB_EPX, w: r.w + 2.0 * SEL_HANDLE_GRAB_EPX, h: r.h + 2.0 * SEL_HANDLE_GRAB_EPX }.contains(t.at)
                             };
                             grabbed = match (grab(xlo), grab(xhi)) {
                                 // Both in reach (a short selection): the nearer end.
-                                (true, true) => Some((f, (t.x - xhi).abs() <= (t.x - xlo).abs())),
+                                (true, true) => Some((f, (t.at.x - xhi).abs() <= (t.at.x - xlo).abs())),
                                 (false, true) => Some((f, true)),
                                 (true, false) => Some((f, false)),
                                 (false, false) => None,
@@ -2922,7 +2930,7 @@ impl Input {
                         return events;
                     }
                     self.drag_handle = Some(hi_end);
-                    *press = Some(Press { node: f, kind: Kind::Input, id: t.id, start: (t.x, t.y), scroll: None, panning: false, last: (t.x, t.y), last_px: t.window_px, last_t: t.t, samples: Samples::EMPTY, caught_fling: false, accum: [0.0; 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw: None, started_on_descendant: false });
+                    *press = Some(Press { node: f, kind: Kind::Input, id: t.id, start: t.at, scroll: None, panning: false, last: t.at, last_px: t.window_px, last_t: t.t, samples: Samples::EMPTY, caught_fling: false, accum: [Epx(0.0); 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw: None, started_on_descendant: false });
                     return events;
                 }
                 // A glide is stopped only by a touch that lands ON the
@@ -2934,7 +2942,7 @@ impl Input {
                 // press reaching THIS machine is off the bar by
                 // construction, and any such press dismisses it (the
                 // press then runs its normal course).
-                let hit_node = hit(page, f, t.x, t.y, false);
+                let hit_node = hit(page, f, t.at, false);
                 // Two fingers on a box with `on:pointer_multi=`, or on
                 // nodes inside it, are both that box's: a pinch on a
                 // photo works with a finger on a handle drawn on it. The
@@ -2972,11 +2980,11 @@ impl Input {
                     rt.edit_bar = None;
                     rt.dirty = true;
                 }
-                let mut caught_accum: Option<(NodeId, [f32; 2])> = None;
+                let mut caught_accum: Option<(NodeId, [Epx; 2])> = None;
                 let caught = match hit_node.and_then(|n| self.flings.take(|fl| within(page, res, n, fl.scroll))) {
                     Some(f) => {
                         let range = scroll_range(page, res, rects, f.scroll);
-                        let raw = [f.accum[0] - f.accum[0].clamp(0.0, range[0]), f.accum[1] - f.accum[1].clamp(0.0, range[1])];
+                        let raw = [f.accum[0] - f.accum[0].clamp(Epx(0.0), range[0]), f.accum[1] - f.accum[1].clamp(Epx(0.0), range[1])];
                         // The pull stays under the finger (GPAR5, the
                         // shipped catch): freezing a mid-spring bounce
                         // keeps the softened offset — snapping it to the
@@ -2985,7 +2993,7 @@ impl Input {
                         let axes = scroll_axes(page, res, f.scroll);
                         apply_accum(rt, rects, f.scroll, range, axes, &mut accum);
                         caught_accum = Some((f.scroll, accum));
-                        (f.v[0].powi(2) + f.v[1].powi(2)).sqrt() >= CATCH_SPEED || raw != [0.0, 0.0]
+                        (f.v[0].powi(2) + f.v[1].powi(2)).sqrt() >= CATCH_SPEED_EPX_PER_SEC || raw != [Epx::ZERO; 2]
                     }
                     None => false,
                 };
@@ -3034,7 +3042,7 @@ impl Input {
                             value_from = b_value_of(rt, res, page, &b);
                             let mut cx = Cx::new(rects, &b, value_from);
                             let r = rects[b.root];
-                            if self.registry.get(mi).began(&mut cx, t.x - r.x, t.y - r.y) == Claim::Take {
+                            if self.registry.get(mi).began(&mut cx, t.at - r.origin()) == Claim::Take {
                                 registered = mi;
                                 began = Some(cx);
                             } else {
@@ -3058,7 +3066,7 @@ impl Input {
                     // The press puts the caret where it LANDED (it used
                     // to jump to the end of the text); a second press
                     // within DOUBLE_CLICK_S selects the word there.
-                    let idx = index_from_x(page, rt, res, rects, measure, node, t.x);
+                    let idx = index_from_x(page, rt, res, rects, measure, node, t.at.x);
                     let dbl = self.last_field_press.is_some_and(|(pt, pn)| pn == node && t.t - pt < DOUBLE_CLICK_S);
                     self.last_field_press = Some((t.t, node));
                     if dbl {
@@ -3076,8 +3084,8 @@ impl Input {
                     self.publish(rt, node);
                 }
                 if let Some(action) = raw {
-                    self.push_event(page, rt, &mut events, node, EventKind::Pointer(Phase::Down, PointerSample { started_on_descendant, ..PointerSample::of(&t, self.px_per_epx, rects[node], 0.0, 0.0) }), Some(action));
-                    *press = Some(Press { node, kind, id: t.id, start: (t.x, t.y), scroll: None, panning: false, last: (t.x, t.y), last_px: t.window_px, last_t: t.t, samples: Samples::EMPTY, caught_fling: caught, accum: [0.0; 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw, started_on_descendant });
+                    self.push_event(page, rt, &mut events, node, EventKind::Pointer(Phase::Down, PointerSample { started_on_descendant, ..PointerSample::of(&t, self.px_per_epx, rects[node], PointEpx::ZERO) }), Some(action));
+                    *press = Some(Press { node, kind, id: t.id, start: t.at, scroll: None, panning: false, last: t.at, last_px: t.window_px, last_t: t.t, samples: Samples::EMPTY, caught_fling: caught, accum: [Epx(0.0); 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw, started_on_descendant });
                     return events;
                 }
                 let scroll = if matches!(kind, Kind::Scroll | Kind::List) { Some(node) } else { scroll_ancestor(page, res, node) };
@@ -3104,7 +3112,7 @@ impl Input {
                 }
                 if kind == Kind::Slider && !caught {
                     value_from = value_of(rt, res, page, node);
-                    let v = slider_value(page, res, rects, node, t.x);
+                    let v = slider_value(page, res, rects, node, t.at.x);
                     // `edit` streams CHANGED values only (the shipped
                     // set_param no-change guard, GPAR6): a press on the
                     // current value says nothing.
@@ -3117,10 +3125,10 @@ impl Input {
                 // the pan continues from the pull, not from the edge.
                 let accum = match (scroll, caught_accum) {
                     (Some(s), Some((cs, a))) if s == cs => a,
-                    (Some(s), _) => rt.scroll[s],
-                    (None, _) => [0.0; 2],
+                    (Some(s), _) => rt.scroll[s].to_array(),
+                    (None, _) => [Epx::ZERO; 2],
                 };
-                *press = Some(Press { node, kind, id: t.id, start: (t.x, t.y), scroll, panning: false, last: (t.x, t.y), last_px: t.window_px, last_t: t.t, samples: Samples::EMPTY, caught_fling: caught, accum, caught_raw: caught_accum, value_from, behavior, registered, toggle_moved: false, release_owed: pressed, raw: None, started_on_descendant: false });
+                *press = Some(Press { node, kind, id: t.id, start: t.at, scroll, panning: false, last: t.at, last_px: t.window_px, last_t: t.t, samples: Samples::EMPTY, caught_fling: caught, accum, caught_raw: caught_accum, value_from, behavior, registered, toggle_moved: false, release_owed: pressed, raw: None, started_on_descendant: false });
             }
             Phase::Move => {
                 let Some(mut p) = *press else { return events };
@@ -3146,19 +3154,19 @@ impl Input {
                 }
                 if let Some(action) = p.raw {
                     self.push_event(page, rt, &mut events, p.node, EventKind::Pointer(Phase::Move, PointerSample::of_press(&t, self.px_per_epx, rects[p.node], &p)), Some(action));
-                    p.last = (t.x, t.y);
+                    p.last = t.at;
                     p.last_px = t.window_px;
                     p.last_t = t.t;
                     *press = Some(p);
                     return events;
                 }
                 let dt = (t.t - p.last_t).max(1e-4) as f32;
-                let delta = (t.x - p.last.0, t.y - p.last.1);
-                p.samples.push(dt, [delta.0, delta.1]);
+                let delta: PointEpx = t.at - p.last;
+                p.samples.push(dt, delta.to_array());
                 if !p.panning && p.scroll.is_some() {
-                    let dx = (t.x - p.start.0).abs();
-                    let dy = (t.y - p.start.1).abs();
-                    if (dx * dx + dy * dy).sqrt() > SCROLL_DEADZONE {
+                    let dx: Epx = (t.at.x - p.start.x).abs();
+                    let dy: Epx = (t.at.y - p.start.y).abs();
+                    if (t.at - p.start).length() > SCROLL_DEADZONE_EPX {
                         // Decided once, by the direction the finger committed
                         // to: a Slider keeps a sideways drag (its own axis), a
                         // Toggle keeps a drag it already started, otherwise the
@@ -3194,7 +3202,7 @@ impl Input {
                                 // on; any other taker starts from what it shows.
                                 p.accum = match p.caught_raw {
                                     Some((caught, raw)) if caught == scroll => raw,
-                                    _ => rt.scroll[scroll],
+                                    _ => rt.scroll[scroll].to_array(),
                                 };
                             }
                             None => p.scroll = None,
@@ -3208,21 +3216,21 @@ impl Input {
                     let shown = b_value_of(rt, res, page, &b);
                     let mut cx = Cx::new(rects, &b, shown);
                     let r = rects[b.root];
-                    self.registry.get(p.registered).moved(&mut cx, t.x - r.x, t.y - r.y);
+                    self.registry.get(p.registered).moved(&mut cx, t.at - r.origin());
                     self.land_behavior_write(page, rt, &mut events, &b, shown, &cx, true);
                 } else if p.kind == Kind::Slider && !p.panning {
-                    let v = slider_value(page, res, rects, p.node, t.x);
+                    let v = slider_value(page, res, rects, p.node, t.at.x);
                     // One `edit` per crossed step, none for a same-value
                     // sample (GPAR6).
                     if v != value_of(rt, res, page, p.node) {
                         rt.set_prop(p.node, PropKey::Value, Value::VNum(v));
                         self.push_event(page, rt, &mut events, p.node, EventKind::Edit(Value::VNum(v)), event_action(page, p.node, "edit"));
                     }
-                } else if p.kind == Kind::Toggle && !p.panning && (p.toggle_moved || (t.x - p.start.0).abs() >= TOGGLE_DRAG_THRESHOLD) {
+                } else if p.kind == Kind::Toggle && !p.panning && (p.toggle_moved || (t.at.x - p.start.x).abs() >= TOGGLE_DRAG_THRESHOLD_EPX) {
                     // Past the wobble the knob follows the finger; `selected`
                     // flips live as it crosses the middle.
                     p.toggle_moved = true;
-                    let f = toggle_fraction(res, rects, p.node, t.x);
+                    let f = toggle_fraction(res, rects, p.node, t.at.x);
                     rt.set_prop(p.node, PropKey::Value, Value::VNum(f));
                     rt.set_state(p.node, SELECTED, f >= 0.5);
                 } else if p.kind == Kind::Input && self.drag_handle.is_some() && !p.panning && self.focus == Some(p.node) {
@@ -3230,7 +3238,7 @@ impl Input {
                     // collapses — at least one char stays (lift and tap
                     // to place a caret instead).
                     if let Some((lo, hi)) = self.selection() {
-                        let idx = index_from_x(page, rt, res, rects, measure, p.node, t.x);
+                        let idx = index_from_x(page, rt, res, rects, measure, p.node, t.at.x);
                         let hi_end = self.drag_handle == Some(true);
                         let (fixed, moved) = if hi_end { (lo, idx.max(lo + 1)) } else { (hi, idx.min(hi - 1)) };
                         self.anchor = Some(fixed);
@@ -3245,7 +3253,7 @@ impl Input {
                     // door is the long-press (step 3). A drag-born
                     // selection shows no handles.
                     self.touch_sel = false;
-                    let idx = index_from_x(page, rt, res, rects, measure, p.node, t.x);
+                    let idx = index_from_x(page, rt, res, rects, measure, p.node, t.at.x);
                     if self.anchor.is_none() {
                         self.anchor = Some(self.caret);
                     }
@@ -3262,12 +3270,12 @@ impl Input {
                         // An enabled axis with no travel takes no pan
                         // (GP36): a diagonal drag on a vertical list must
                         // not rubber-band sideways.
-                        let axes = (axes.0 && range[0] > 0.0, axes.1 && range[1] > 0.0);
+                        let axes = (axes.0 && range[0] > Epx(0.0), axes.1 && range[1] > Epx(0.0));
                         if axes.0 {
-                            p.accum[0] -= delta.0;
+                            p.accum[0] -= delta.x;
                         }
                         if axes.1 {
-                            p.accum[1] -= delta.1;
+                            p.accum[1] -= delta.y;
                         }
                         apply_accum(rt, rects, scroll, range, axes, &mut p.accum);
                     }
@@ -3281,10 +3289,10 @@ impl Input {
                     // finger is, so it stays held until the finger lifts.
                     // Where the node is drawn, as the press took it
                     // (GPAR50): moved and turned with the boxes it is in.
-                    let inside = crate::draw::drawn_contains(page, f, p.node, t.x, t.y);
+                    let inside = crate::draw::drawn_contains(page, f, p.node, t.at);
                     rt.set_state(p.node, HELD, inside);
                 }
-                p.last = (t.x, t.y);
+                p.last = t.at;
                 p.last_px = t.window_px;
                 p.last_t = t.t;
                 *press = Some(p);
@@ -3305,7 +3313,7 @@ impl Input {
                 // A finger that lifts while the mouse hovers elsewhere
                 // moves no hover either: it is not the pointer that hovers.
                 if self.hover.is_some() && press.is_some() && (t.tool != Tool::Finger || t.id == MOUSE_ID) {
-                    self.apply_hover(page, rt, hit(page, f, t.x, t.y, false), rects, &t, &mut events);
+                    self.apply_hover(page, rt, hit(page, f, t.at, false), rects, &t, &mut events);
                 }
                 let Some(mut p) = press.take() else { return events };
                 if let Some(action) = p.raw {
@@ -3320,7 +3328,7 @@ impl Input {
                         let axes = scroll_axes(page, res, scroll);
                         let range = scroll_range(page, res, rects, scroll);
                         // An enabled axis with no travel glides nothing (GP36).
-                        let axes = (axes.0 && range[0] > 0.0, axes.1 && range[1] > 0.0);
+                        let axes = (axes.0 && range[0] > Epx(0.0), axes.1 && range[1] > Epx(0.0));
                         // Velocity from the trailing window; a finger that
                         // rested before lifting gives no glide. Masked to
                         // the enabled axes BEFORE anything else, so a
@@ -3329,13 +3337,13 @@ impl Input {
                         let finger = if (t.t - p.last_t) as f32 > FLING_STALE { [0.0, 0.0] } else { p.samples.velocity() };
                         let mut v = [-finger[0] * FLING_BOOST * if axes.0 { 1.0 } else { 0.0 }, -finger[1] * FLING_BOOST * if axes.1 { 1.0 } else { 0.0 }];
                         let speed = (v[0].powi(2) + v[1].powi(2)).sqrt();
-                        if speed > FLING_MAX_SPEED {
-                            v = [v[0] / speed * FLING_MAX_SPEED, v[1] / speed * FLING_MAX_SPEED];
+                        if speed > FLING_MAX_SPEED_EPX_PER_SEC {
+                            v = [v[0] / speed * FLING_MAX_SPEED_EPX_PER_SEC, v[1] / speed * FLING_MAX_SPEED_EPX_PER_SEC];
                         }
                         let mut accum = p.accum;
                         let raw = apply_accum(rt, rects, scroll, range, axes, &mut accum);
                         self.flings.take(|fl| fl.scroll == scroll);
-                        if speed >= FLING_MIN_SPEED || raw != [0.0, 0.0] {
+                        if speed >= FLING_MIN_SPEED_EPX_PER_SEC || raw != [Epx::ZERO; 2] {
                             self.flings.put(Fling { scroll, v, accum, shown: rt.scroll[scroll] });
                         }
                     }
@@ -3353,7 +3361,7 @@ impl Input {
                 // Released inside = inside the pressed node's OWN rect (a dialog
                 // opening under the finger does not turn the tap into a miss),
                 // where it is drawn, as the press took it (GPAR50).
-                let inside = crate::draw::drawn_contains(page, f, p.node, t.x, t.y) && !(rt.disabled(page, p.node) || res.gone(page, p.node) || res.hidden(page, p.node));
+                let inside = crate::draw::drawn_contains(page, f, p.node, t.at) && !(rt.disabled(page, p.node) || res.gone(page, p.node) || res.hidden(page, p.node));
                 // `tap_pulse=true`: the press feedback plays on the completed
                 // tap (the shipped `button.Pressed += Fx.TapPulse` hook —
                 // Godot's `pressed` fires on release, inside), a turnstile
@@ -3371,7 +3379,7 @@ impl Input {
                     let shown = b_value_of(rt, res, page, &b);
                     let mut cx = Cx::new(rects, &b, shown);
                     let r = rects[b.root];
-                    self.registry.get(p.registered).ended(&mut cx, t.x - r.x, t.y - r.y);
+                    self.registry.get(p.registered).ended(&mut cx, t.at - r.origin());
                     let v = self.land_behavior_write(page, rt, &mut events, &b, shown, &cx, false);
                     if changed(&b, p.value_from, v) {
                         self.push_event(page, rt, &mut events, b.root, EventKind::Change(change_value(&b, v)), event_action(page, b.root, "change"));
@@ -3521,7 +3529,7 @@ impl Input {
     /// something still moves. A scroll offset code moved since the last
     /// write is adopted: the glide stands down rather than fight it.
     pub fn tick(&mut self, page: &Page, rt: &mut Runtime, f: Frame<'_>, dt: f32) -> bool {
-        let (res, rects): (&Resolved, &[Rect]) = (f.look(), f.rects());
+        let (res, rects): (&Resolved, &[RectEpx]) = (f.look(), f.rects());
         let is_repeating: bool = !self.autorepeats.is_empty() && self.tick_autorepeats(page, res, rt, dt);
         // The long-press door — a FINGER only (the mouse has drag-select
         // and Ctrl): a field press held still for LONG_PRESS_S selects
@@ -3530,8 +3538,7 @@ impl Input {
         let on_field: Option<Press> = self.presses.iter().find(|p| p.kind == Kind::Input && self.focus == Some(p.node)).copied();
         if let Some(p) = on_field {
             if p.id != MOUSE_ID && !p.panning {
-                let (dx, dy) = (p.last.0 - p.start.0, p.last.1 - p.start.1);
-                if (dx * dx + dy * dy).sqrt() <= SCROLL_DEADZONE {
+                if (p.last - p.start).length() <= SCROLL_DEADZONE_EPX {
                     let before = self.hold;
                     self.hold += dt;
                     if before < LONG_PRESS_S && self.hold >= LONG_PRESS_S {
@@ -3576,7 +3583,7 @@ impl Input {
                     continue;
                 }
                 let range = scroll_range(page, res, rects, node);
-                let clamped = [rt.scroll[node][0].clamp(0.0, range[0]), rt.scroll[node][1].clamp(0.0, range[1])];
+                let clamped: PointEpx = PointEpx { x: rt.scroll[node].x.clamp(Epx::ZERO, range[0]), y: rt.scroll[node].y.clamp(Epx::ZERO, range[1]) };
                 if rt.scroll[node] != clamped {
                     rt.scroll[node] = clamped;
                     rt.dirty = true;
@@ -3612,7 +3619,7 @@ impl Input {
     ///
     /// Returns (glide goes on, scroll moved this step). A glide whose
     /// Scroll code moved since the last step stands down: (false, false).
-    fn step_fling(page: &Page, rt: &mut Runtime, res: &Resolved, rects: &[Rect], f: &mut Fling, dt: f32) -> (bool, bool) {
+    fn step_fling(page: &Page, rt: &mut Runtime, res: &Resolved, rects: &[RectEpx], f: &mut Fling, dt: f32) -> (bool, bool) {
         if rt.scroll[f.scroll] != f.shown {
             return (false, false);
         }
@@ -3636,22 +3643,25 @@ impl Input {
                     f.v[i] = 0.0;
                     continue;
                 }
-                let raw = f.accum[i] - f.accum[i].clamp(0.0, range[i]);
-                if raw != 0.0 {
+                let raw = f.accum[i] - f.accum[i].clamp(Epx(0.0), range[i]);
+                if raw != Epx(0.0) {
                     // Beyond an edge: a damped spring pulls the excess back.
-                    f.v[i] += (-SPRING_STIFFNESS * raw - SPRING_DAMPING * f.v[i]) * h;
+                    // The spring's pull is a speed change: the length
+                    // enters it as a plain number.
+                    f.v[i] += (-SPRING_STIFFNESS * raw.0 - SPRING_DAMPING * f.v[i]) * h;
                 } else {
                     f.v[i] *= (-FLING_FRICTION * h).exp();
                 }
-                f.accum[i] += f.v[i] * h;
+                // Speed (epx a second) times a time is a length.
+                f.accum[i] += Epx(f.v[i] * h);
             }
         }
         let raw = apply_accum(rt, rects, f.scroll, range, axes, &mut f.accum);
         let moved = rt.scroll[f.scroll] != before;
         let speed = (f.v[0].powi(2) + f.v[1].powi(2)).sqrt();
-        if speed < FLING_MIN_SPEED && (raw[0].powi(2) + raw[1].powi(2)).sqrt() < 0.75 {
+        if speed < FLING_MIN_SPEED_EPX_PER_SEC && PointEpx::from_array(raw).length() < Epx(0.75) {
             // Landed: exactly on the clamped position, nothing left to do.
-            let mut accum = [f.accum[0].clamp(0.0, range[0]), f.accum[1].clamp(0.0, range[1])];
+            let mut accum = [f.accum[0].clamp(Epx(0.0), range[0]), f.accum[1].clamp(Epx(0.0), range[1])];
             apply_accum(rt, rects, f.scroll, range, axes, &mut accum);
             return (false, moved);
         }
@@ -3665,7 +3675,7 @@ mod tests {
     use super::*;
     use crate::frame::KeptFrame;
     use crate::compile::compile;
-    use crate::layout::{FixedAdvance};
+    use crate::layout::FixedAdvance;
     use crate::runtime::{DISABLED, resolve};
 
     /// `EventList` keeps events in the order pushed, for any count, read
@@ -3717,14 +3727,14 @@ mod tests {
             Fx { page: c.page, rt, input: Input::new() }
         }
         fn lay(&self) -> KeptFrame {
-            KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance)
+            KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance)
         }
-        fn touch(&mut self, phase: Phase, x: f32, y: f32, t: f64) -> EventList {
+        fn touch(&mut self, phase: Phase, x: Epx, y: Epx, t: f64) -> EventList {
             self.touch_id(phase, x, y, t, 1)
         }
-        fn touch_id(&mut self, phase: Phase, x: f32, y: f32, t: f64, id: u64) -> EventList {
+        fn touch_id(&mut self, phase: Phase, x: Epx, y: Epx, t: f64, id: u64) -> EventList {
             let f = self.lay();
-            self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase, x, y, t, id, ..Touch::PLAIN })
+            self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase, at: PointEpx { x, y: y }, t, id, ..Touch::PLAIN })
         }
         fn tick(&mut self, dt: f32) -> bool {
             let f = self.lay();
@@ -3755,12 +3765,12 @@ mod tests {
         let f = fx.lay();
         let m = f.look().motion[b];
         assert!((m.swing - angle).abs() < 1e-4, "the angle is the swing channel: {m:?}");
-        assert_eq!((m.scale, m.translate), ([1.0, 1.0], [0.0, 0.0]), "a turnstile is a swing, not a squash");
+        assert_eq!((m.scale, m.translate), ([1.0, 1.0], PointEpx::new(0.0, 0.0)), "a turnstile is a swing, not a squash");
         // The draw walk hinges the door on the left edge.
         let draws = crate::draw::draw(&fx.page, f.frame());
         let push = draws.iter().find_map(|d| if let crate::draw::Draw::SwingPush { angle: a, pivot_x, cx, cy, focal } = d { Some((*a, *pivot_x, *cx, *cy, *focal)) } else { None }).expect("a SwingPush");
         assert!((push.0 - angle).abs() < 1e-4 && push.1 == r.x && push.2 == r.x + r.w / 2.0 && push.3 == r.y + r.h / 2.0, "{push:?}");
-        assert!((push.4 - crate::draw::swing_focal(r.h)).abs() < 1e-4, "the WP7 camera: {} vs {}", push.4, crate::draw::swing_focal(r.h));
+        assert!((push.4 - crate::draw::swing_focal(r.h)).abs() < Epx(1e-4), "the WP7 camera: {} vs {}", push.4, crate::draw::swing_focal(r.h));
         fx.rt.tick(&mut fx.page, crate::runtime::TAP_PULSE_BACK_SEC + 0.01);
         assert_eq!(fx.rt.tap_pulse_angle(b), 0.0, "disarmed");
         assert!(!fx.rt.animating());
@@ -3780,8 +3790,8 @@ mod tests {
         let f = plain.lay();
         let (_, rects) = (f.look(), f.rects());
         let r = rects[b2];
-        plain.touch(Phase::Down, r.x + 1.0, r.y + 1.0, 0.0);
-        plain.touch(Phase::Up, r.x + 1.0, r.y + 1.0, 0.1);
+        plain.touch(Phase::Down, r.x + Epx(1.0), r.y + Epx(1.0), 0.0);
+        plain.touch(Phase::Up, r.x + Epx(1.0), r.y + Epx(1.0), 0.1);
         assert!(!plain.rt.animating());
     }
 
@@ -3800,14 +3810,14 @@ mod tests {
         let f = fx.lay();
         let (_, rects) = (f.look(), f.rects());
         let rb = rects[b];
-        let ev = fx.touch(Phase::Down, rb.x + 5.0, rb.y + 5.0, 0.0);
+        let ev = fx.touch(Phase::Down, rb.x + Epx(5.0), rb.y + Epx(5.0), 0.0);
         assert!(ev.iter().all(|e| e.node == b && matches!(e.kind, EventKind::Pointer(..))), "the raw surface's own pointer, not the slider's drag: {ev:?}");
-        fx.touch(Phase::Up, rb.x + 5.0, rb.y + 5.0, 0.1);
+        fx.touch(Phase::Up, rb.x + Epx(5.0), rb.y + Epx(5.0), 0.1);
         // A swing on c: d's drawn rect stands where the layout put it.
         fx.rt.glide(rects.to_vec());
         let rc = rects[c];
-        fx.touch(Phase::Down, rc.x + 5.0, rc.y + 5.0, 1.0);
-        fx.touch(Phase::Up, rc.x + 5.0, rc.y + 5.0, 1.1);
+        fx.touch(Phase::Down, rc.x + Epx(5.0), rc.y + Epx(5.0), 1.0);
+        fx.touch(Phase::Up, rc.x + Epx(5.0), rc.y + Epx(5.0), 1.1);
         fx.rt.tick(&mut fx.page, 0.04);
         let res = resolve(&fx.page, &fx.rt);
         assert!(res.motion[c].swing > 0.0, "c swings");
@@ -3822,20 +3832,20 @@ mod tests {
     fn tap_slide_off_and_slide_back() {
         let mut fx = Fx::new("View v { Button b width=100, height=40, halign=left, valign=top, on:activate=go_home }");
         let b = fx.page.find("b").unwrap();
-        assert!(fx.touch(Phase::Down, 10.0, 10.0, 0.0).is_empty());
+        assert!(fx.touch(Phase::Down, Epx(10.0), Epx(10.0), 0.0).is_empty());
         assert!(fx.rt.has(b, HELD));
-        fx.touch(Phase::Move, 200.0, 200.0, 0.1);
+        fx.touch(Phase::Move, Epx(200.0), Epx(200.0), 0.1);
         assert!(!fx.rt.has(b, HELD), "slide-off clears");
-        fx.touch(Phase::Move, 20.0, 20.0, 0.2);
+        fx.touch(Phase::Move, Epx(20.0), Epx(20.0), 0.2);
         assert!(fx.rt.has(b, HELD), "slide-back re-arms");
-        let ev = fx.touch(Phase::Up, 20.0, 20.0, 0.3);
+        let ev = fx.touch(Phase::Up, Epx(20.0), Epx(20.0), 0.3);
         assert_eq!(ev.len(), 1);
         assert_eq!(ev[0].kind, EventKind::Activate);
         assert!(matches!(ev[0].action, Some(Action::Named(id)) if fx.page.str(id) == "go_home"));
         assert!(!fx.rt.has(b, HELD));
         // A release outside fires nothing.
-        fx.touch(Phase::Down, 10.0, 10.0, 1.0);
-        assert!(fx.touch(Phase::Up, 300.0, 300.0, 1.1).is_empty());
+        fx.touch(Phase::Down, Epx(10.0), Epx(10.0), 1.0);
+        assert!(fx.touch(Phase::Up, Epx(300.0), Epx(300.0), 1.1).is_empty());
     }
 
     /// D103: everything passive is transparent, always — a wired handler
@@ -3845,9 +3855,9 @@ mod tests {
     fn passive_node_with_handler_stays_transparent() {
         let mut fx = Fx::new("anim fade { cover.opacity to=1, duration=0.1 }\nView v { Layers z { Button b width=100, height=40, halign=left, valign=top, on:activate=go_home; Panel cover width=fill, height=fill, on:show=play(fade) } }");
         let b = fx.page.find("b").unwrap();
-        fx.touch(Phase::Down, 10.0, 10.0, 0.0);
+        fx.touch(Phase::Down, Epx(10.0), Epx(10.0), 0.0);
         assert!(fx.rt.has(b, HELD), "the tap lands on the Button, not the covering Panel");
-        let ev = fx.touch(Phase::Up, 10.0, 10.0, 0.1);
+        let ev = fx.touch(Phase::Up, Epx(10.0), Epx(10.0), 0.1);
         assert!(ev.iter().any(|e| e.kind == EventKind::Activate));
     }
 
@@ -3860,37 +3870,37 @@ mod tests {
         // Lift inside: the release comes after the tap's activate, as the
         // press's last event.
         let mut fx = Fx::new(src);
-        let ev = fx.touch(Phase::Down, 10.0, 10.0, 0.0);
+        let ev = fx.touch(Phase::Down, Epx(10.0), Epx(10.0), 0.0);
         assert_eq!(ev.len(), 1);
         assert_eq!(ev[0].kind, EventKind::Press);
-        let ev = fx.touch(Phase::Up, 10.0, 10.0, 0.1);
+        let ev = fx.touch(Phase::Up, Epx(10.0), Epx(10.0), 0.1);
         assert_eq!(ev.iter().map(|e| e.kind).collect::<Vec<_>>(), vec![EventKind::Activate, EventKind::Release]);
         // A lift after a slide-off: no activate, the release still fires.
-        fx.touch(Phase::Down, 10.0, 10.0, 1.0);
-        fx.touch(Phase::Move, 300.0, 300.0, 1.1);
-        let ev = fx.touch(Phase::Up, 300.0, 300.0, 1.2);
+        fx.touch(Phase::Down, Epx(10.0), Epx(10.0), 1.0);
+        fx.touch(Phase::Move, Epx(300.0), Epx(300.0), 1.1);
+        let ev = fx.touch(Phase::Up, Epx(300.0), Epx(300.0), 1.2);
         assert_eq!(ev.iter().map(|e| e.kind).collect::<Vec<_>>(), vec![EventKind::Release]);
         // A cancelled touch releases too.
-        fx.touch(Phase::Down, 10.0, 10.0, 2.0);
-        let ev = fx.touch(Phase::Cancel, 10.0, 10.0, 2.1);
+        fx.touch(Phase::Down, Epx(10.0), Epx(10.0), 2.0);
+        let ev = fx.touch(Phase::Cancel, Epx(10.0), Epx(10.0), 2.1);
         assert_eq!(ev.iter().map(|e| e.kind).collect::<Vec<_>>(), vec![EventKind::Release]);
         // Disabled under the finger mid-gesture: the release fires there.
-        fx.touch(Phase::Down, 10.0, 10.0, 3.0);
+        fx.touch(Phase::Down, Epx(10.0), Epx(10.0), 3.0);
         let b = fx.page.find("b").unwrap();
         fx.rt.set_state(b, DISABLED, true);
-        let ev = fx.touch(Phase::Move, 12.0, 12.0, 3.1);
+        let ev = fx.touch(Phase::Move, Epx(12.0), Epx(12.0), 3.1);
         assert_eq!(ev.iter().map(|e| e.kind).collect::<Vec<_>>(), vec![EventKind::Release]);
         // A Scroll steal releases at the steal, and never a second time.
         let mut fx = Fx::new("View v { Scroll s height=200 { Column c { Button a height=100, on:press=start_repeat, on:release=stop_repeat; Button b height=100; Button d height=100; Button e height=100 } } }");
-        assert_eq!(fx.touch(Phase::Down, 50.0, 50.0, 0.0).len(), 1);
-        let ev = fx.touch(Phase::Move, 50.0, 20.0, 0.02);
+        assert_eq!(fx.touch(Phase::Down, Epx(50.0), Epx(50.0), 0.0).len(), 1);
+        let ev = fx.touch(Phase::Move, Epx(50.0), Epx(20.0), 0.02);
         assert_eq!(ev.iter().map(|e| e.kind).collect::<Vec<_>>(), vec![EventKind::Release], "the steal releases");
-        assert!(fx.touch(Phase::Up, 50.0, 10.0, 0.03).is_empty(), "the pan's lift releases nothing again");
+        assert!(fx.touch(Phase::Up, Epx(50.0), Epx(10.0), 0.03).is_empty(), "the pan's lift releases nothing again");
         // A caught fling pressed nothing, so it releases nothing.
         let s = fx.page.find("s").unwrap();
-        fx.input.flings.first = Some(Fling { scroll: s, v: [0.0, -500.0], accum: [0.0, 100.0], shown: fx.rt.scroll[s] });
-        assert!(fx.touch(Phase::Down, 50.0, 50.0, 2.0).is_empty());
-        assert!(fx.touch(Phase::Up, 50.0, 50.0, 2.1).is_empty());
+        fx.input.flings.first = Some(Fling { scroll: s, v: [0.0, -500.0], accum: [Epx(0.0), Epx(100.0)], shown: fx.rt.scroll[s] });
+        assert!(fx.touch(Phase::Down, Epx(50.0), Epx(50.0), 2.0).is_empty());
+        assert!(fx.touch(Phase::Up, Epx(50.0), Epx(50.0), 2.1).is_empty());
     }
 
     /// On a lift, every built-in sends its result first and its `release`
@@ -3907,13 +3917,13 @@ mod tests {
             }).collect()
         }
         let mut fx = Fx::new("View v { Slider s width=200, height=32, halign=left, valign=top, min=0, max=100, on:change=moved, on:release=let_go }");
-        fx.touch(Phase::Down, 10.0, 16.0, 0.0);
-        fx.touch(Phase::Move, 150.0, 16.0, 0.1);
-        assert_eq!(kinds(&fx.touch(Phase::Up, 150.0, 16.0, 0.2)), ["change", "release"], "a Slider: its last change, then the release");
+        fx.touch(Phase::Down, Epx(10.0), Epx(16.0), 0.0);
+        fx.touch(Phase::Move, Epx(150.0), Epx(16.0), 0.1);
+        assert_eq!(kinds(&fx.touch(Phase::Up, Epx(150.0), Epx(16.0), 0.2)), ["change", "release"], "a Slider: its last change, then the release");
         for kind in ["Check", "Toggle"] {
             let mut fx = Fx::new(&format!("View v {{ {kind} c width=100, height=40, halign=left, valign=top, on:change=flipped, on:activate=tapped, on:release=let_go }}"));
-            fx.touch(Phase::Down, 10.0, 10.0, 0.0);
-            assert_eq!(kinds(&fx.touch(Phase::Up, 10.0, 10.0, 0.1)), ["change", "activate", "release"], "a {kind}: change, activate, then the release");
+            fx.touch(Phase::Down, Epx(10.0), Epx(10.0), 0.0);
+            assert_eq!(kinds(&fx.touch(Phase::Up, Epx(10.0), Epx(10.0), 0.1)), ["change", "activate", "release"], "a {kind}: change, activate, then the release");
         }
     }
 
@@ -3922,40 +3932,40 @@ mod tests {
         let mut fx = Fx::new("View v { Scroll s height=200 { Column c { Button a height=100; Button b height=100; Button d height=100; Button e height=100 } } }");
         let a = fx.page.find("a").unwrap();
         let s = fx.page.find("s").unwrap();
-        fx.touch(Phase::Down, 50.0, 50.0, 0.0);
+        fx.touch(Phase::Down, Epx(50.0), Epx(50.0), 0.0);
         assert!(fx.rt.has(a, HELD));
-        fx.touch(Phase::Move, 50.0, 45.0, 0.01);
+        fx.touch(Phase::Move, Epx(50.0), Epx(45.0), 0.01);
         assert!(fx.rt.has(a, HELD), "inside the deadzone the press stands");
-        fx.touch(Phase::Move, 50.0, 20.0, 0.02);
+        fx.touch(Phase::Move, Epx(50.0), Epx(20.0), 0.02);
         assert!(!fx.rt.has(a, HELD), "past the deadzone the Scroll owns the gesture");
         // The pan starts from where the deadzone broke, not from the press.
-        assert_eq!(fx.rt.scroll[s][1], 25.0);
-        let ev = fx.touch(Phase::Up, 50.0, 10.0, 0.03);
+        assert_eq!(fx.rt.scroll[s].y, Epx(25.0));
+        let ev = fx.touch(Phase::Up, Epx(50.0), Epx(10.0), 0.03);
         assert!(ev.is_empty(), "a pan never activates");
         assert!(fx.input.flings.first.is_some());
-        let before = fx.rt.scroll[s][1];
+        let before = fx.rt.scroll[s].y;
         assert!(fx.tick(0.016));
-        assert!(fx.rt.scroll[s][1] > before, "the glide keeps going");
+        assert!(fx.rt.scroll[s].y > before, "the glide keeps going");
         // Content is 400 tall in a 200 viewport: past 200 only by the soft
         // give, and the spring brings it home.
-        let mut peak = 0.0f32;
+        let mut peak: Epx = Epx::ZERO;
         for _ in 0..400 {
             fx.tick(0.016);
-            peak = peak.max(fx.rt.scroll[s][1]);
+            peak = peak.max(fx.rt.scroll[s].y);
         }
-        assert!(peak <= 250.0, "overscroll is capped at a quarter viewport: {peak}");
+        assert!(peak <= Epx(250.0), "overscroll is capped at a quarter viewport: {peak}");
         assert!(fx.input.flings.first.is_none());
-        assert_eq!(fx.rt.scroll[s][1], 200.0, "landed exactly on the edge");
+        assert_eq!(fx.rt.scroll[s].y, Epx(200.0), "landed exactly on the edge");
         // Touching a FAST-gliding list stops it without pressing what is under the finger.
-        fx.input.flings.first = Some(Fling { scroll: s, v: [0.0, -500.0], accum: [0.0, 100.0], shown: fx.rt.scroll[s] });
-        fx.touch(Phase::Down, 50.0, 50.0, 2.0);
+        fx.input.flings.first = Some(Fling { scroll: s, v: [0.0, -500.0], accum: [Epx(0.0), Epx(100.0)], shown: fx.rt.scroll[s] });
+        fx.touch(Phase::Down, Epx(50.0), Epx(50.0), 2.0);
         assert!(fx.input.flings.first.is_none());
-        assert!(fx.touch(Phase::Up, 50.0, 50.0, 2.1).is_empty());
+        assert!(fx.touch(Phase::Up, Epx(50.0), Epx(50.0), 2.1).is_empty());
         // A slow glide just stops; the tap goes through.
-        fx.input.flings.first = Some(Fling { scroll: s, v: [0.0, -45.0], accum: [0.0, 100.0], shown: fx.rt.scroll[s] });
-        fx.touch(Phase::Down, 50.0, 50.0, 3.0);
+        fx.input.flings.first = Some(Fling { scroll: s, v: [0.0, -45.0], accum: [Epx(0.0), Epx(100.0)], shown: fx.rt.scroll[s] });
+        fx.touch(Phase::Down, Epx(50.0), Epx(50.0), 3.0);
         assert!(fx.input.flings.first.is_none());
-        assert_eq!(fx.touch(Phase::Up, 50.0, 50.0, 3.1).len(), 1);
+        assert_eq!(fx.touch(Phase::Up, Epx(50.0), Epx(50.0), 3.1).len(), 1);
     }
 
     /// The release velocity is the trailing 100 ms window, a resting finger
@@ -3964,28 +3974,28 @@ mod tests {
     fn release_velocity_window_stale_and_cap() {
         let src = "View v { Scroll s height=200 { Column c { Button a height=100; Button b height=100; Button d height=100; Button e height=100 } } }";
         let mut fx = Fx::new(src);
-        fx.touch(Phase::Down, 50.0, 190.0, 0.0);
-        fx.touch(Phase::Move, 50.0, 170.0, 0.01);
-        fx.touch(Phase::Move, 50.0, 150.0, 0.02);
-        fx.touch(Phase::Move, 50.0, 150.0, 0.5);
-        fx.touch(Phase::Up, 50.0, 150.0, 0.7);
+        fx.touch(Phase::Down, Epx(50.0), Epx(190.0), 0.0);
+        fx.touch(Phase::Move, Epx(50.0), Epx(170.0), 0.01);
+        fx.touch(Phase::Move, Epx(50.0), Epx(150.0), 0.02);
+        fx.touch(Phase::Move, Epx(50.0), Epx(150.0), 0.5);
+        fx.touch(Phase::Up, Epx(50.0), Epx(150.0), 0.7);
         assert!(fx.input.flings.first.is_none(), "a finger at rest before the lift means stop");
         let mut fx = Fx::new(src);
-        fx.touch(Phase::Down, 50.0, 190.0, 0.0);
+        fx.touch(Phase::Down, Epx(50.0), Epx(190.0), 0.0);
         for i in 1..=5 {
-            fx.touch(Phase::Move, 50.0, 190.0 - 40.0 * i as f32, 0.001 * i as f64);
+            fx.touch(Phase::Move, Epx(50.0), Epx(190.0 - 40.0 * i as f32), 0.001 * i as f64);
         }
-        fx.touch(Phase::Up, 50.0, 0.0, 0.006);
+        fx.touch(Phase::Up, Epx(50.0), Epx(0.0), 0.006);
         let f = fx.input.flings.first.expect("a flick glides");
-        assert!((f.v[1] - FLING_MAX_SPEED).abs() < 1.0, "capped: {:?}", f.v);
+        assert!((f.v[1] - FLING_MAX_SPEED_EPX_PER_SEC).abs() < 1.0, "capped: {:?}", f.v);
         // A slanted (mostly vertical) flick on a vertical list leaves no x
         // component; a SIDEWAYS one never scrolls it at all (the button
         // keeps the finger — see `drag_direction_decides_who_gets_the_finger`).
         let mut fx = Fx::new(src);
-        fx.touch(Phase::Down, 50.0, 100.0, 0.0);
-        fx.touch(Phase::Move, 60.0, 60.0, 0.01);
-        fx.touch(Phase::Move, 70.0, 20.0, 0.02);
-        fx.touch(Phase::Up, 70.0, 20.0, 0.03);
+        fx.touch(Phase::Down, Epx(50.0), Epx(100.0), 0.0);
+        fx.touch(Phase::Move, Epx(60.0), Epx(60.0), 0.01);
+        fx.touch(Phase::Move, Epx(70.0), Epx(20.0), 0.02);
+        fx.touch(Phase::Up, Epx(70.0), Epx(20.0), 0.03);
         let f = fx.input.flings.first.expect("glides");
         assert_eq!(f.v[0], 0.0);
         assert!(f.v[1] > 0.0);
@@ -4006,56 +4016,56 @@ mod tests {
         let s = fx.page.find("s").unwrap();
         let b = fx.page.find("b").unwrap();
         // Sideways on the slider.
-        fx.touch(Phase::Down, 200.0, 20.0, 0.0);
-        fx.touch(Phase::Move, 240.0, 22.0, 0.1);
-        fx.touch(Phase::Move, 280.0, 24.0, 0.2);
-        assert_eq!(fx.rt.scroll[page], [0.0, 0.0], "a sideways drag never scrolls the page");
-        let ev = fx.touch(Phase::Up, 280.0, 24.0, 0.3);
+        fx.touch(Phase::Down, Epx(200.0), Epx(20.0), 0.0);
+        fx.touch(Phase::Move, Epx(240.0), Epx(22.0), 0.1);
+        fx.touch(Phase::Move, Epx(280.0), Epx(24.0), 0.2);
+        assert_eq!(fx.rt.scroll[page], PointEpx::new(0.0, 0.0), "a sideways drag never scrolls the page");
+        let ev = fx.touch(Phase::Up, Epx(280.0), Epx(24.0), 0.3);
         let changed = ev.iter().find_map(|e| if let EventKind::Change(Value::VNum(v)) = e.kind { Some(v) } else { None }).unwrap_or_else(|| panic!("the slider changed: {ev:?}"));
         assert!(changed > 65.0 && changed < 75.0, "{changed}");
         // Down the slider: the page scrolls, the slider goes back to where the finger found it.
-        fx.touch(Phase::Down, 100.0, 30.0, 1.0);
+        fx.touch(Phase::Down, Epx(100.0), Epx(30.0), 1.0);
         {
             let f = fx.lay();
             let (res, _) = (f.look(), f.rects());
             let v = value_of(&fx.rt, &res, &fx.page, s);
             assert!(v > 20.0 && v < 30.0, "the down jumped the value: {v}");
         }
-        fx.touch(Phase::Move, 102.0, -10.0, 1.1);
-        fx.touch(Phase::Move, 104.0, -50.0, 1.2);
-        assert!(fx.rt.scroll[page][1] > 0.0, "the page took the drag");
+        fx.touch(Phase::Move, Epx(102.0), Epx(-10.0), 1.1);
+        fx.touch(Phase::Move, Epx(104.0), Epx(-50.0), 1.2);
+        assert!(fx.rt.scroll[page].y > Epx(0.0), "the page took the drag");
         {
             let f = fx.lay();
             let (res, _) = (f.look(), f.rects());
             assert_eq!(value_of(&fx.rt, &res, &fx.page, s), changed, "the slider is back where the finger found it");
         }
-        let ev = fx.touch(Phase::Up, 104.0, -50.0, 1.3);
+        let ev = fx.touch(Phase::Up, Epx(104.0), Epx(-50.0), 1.3);
         assert!(!ev.iter().any(|e| matches!(e.kind, EventKind::Change(_))), "no slider change from a scroll: {ev:?}");
         // Sideways on the button: nothing scrolls, the press survives to the tap.
         let mut fx = Fx::new(src);
-        fx.touch(Phase::Down, 100.0, 60.0, 0.0);
-        fx.touch(Phase::Move, 130.0, 62.0, 0.1);
-        fx.touch(Phase::Move, 160.0, 64.0, 0.2);
+        fx.touch(Phase::Down, Epx(100.0), Epx(60.0), 0.0);
+        fx.touch(Phase::Move, Epx(130.0), Epx(62.0), 0.1);
+        fx.touch(Phase::Move, Epx(160.0), Epx(64.0), 0.2);
         assert!(fx.rt.has(b, HELD), "the button keeps a sideways drag");
-        assert_eq!(fx.rt.scroll[page], [0.0, 0.0]);
-        let ev = fx.touch(Phase::Up, 160.0, 64.0, 0.3);
+        assert_eq!(fx.rt.scroll[page], PointEpx::new(0.0, 0.0));
+        let ev = fx.touch(Phase::Up, Epx(160.0), Epx(64.0), 0.3);
         assert!(ev.iter().any(|e| e.kind == EventKind::Activate), "{ev:?}");
         // Nested: a horizontal strip inside the vertical page.
         let nested = "View v { Scroll page width=400, height=300, halign=left, valign=top { Column c width=fill { Scroll strip allow=horizontal, width=fill, height=60 { Row r { Rectangle wide width=1200, height=40 } }; Rectangle tall width=fill, height=2000 } } }";
         let mut fx = Fx::new(nested);
         let page = fx.page.find("page").unwrap();
         let strip = fx.page.find("strip").unwrap();
-        fx.touch(Phase::Down, 100.0, 30.0, 0.0);
-        fx.touch(Phase::Move, 102.0, -10.0, 0.1);
-        fx.touch(Phase::Move, 104.0, -50.0, 0.2);
-        assert!(fx.rt.scroll[page][1] > 0.0, "up on the strip scrolls the page");
-        assert_eq!(fx.rt.scroll[strip], [0.0, 0.0]);
+        fx.touch(Phase::Down, Epx(100.0), Epx(30.0), 0.0);
+        fx.touch(Phase::Move, Epx(102.0), Epx(-10.0), 0.1);
+        fx.touch(Phase::Move, Epx(104.0), Epx(-50.0), 0.2);
+        assert!(fx.rt.scroll[page].y > Epx(0.0), "up on the strip scrolls the page");
+        assert_eq!(fx.rt.scroll[strip], PointEpx::new(0.0, 0.0));
         let mut fx = Fx::new(nested);
-        fx.touch(Phase::Down, 300.0, 30.0, 0.0);
-        fx.touch(Phase::Move, 260.0, 32.0, 0.1);
-        fx.touch(Phase::Move, 220.0, 34.0, 0.2);
-        assert!(fx.rt.scroll[strip][0] > 0.0, "sideways on the strip scrolls the strip");
-        assert_eq!(fx.rt.scroll[page], [0.0, 0.0], "and not the page");
+        fx.touch(Phase::Down, Epx(300.0), Epx(30.0), 0.0);
+        fx.touch(Phase::Move, Epx(260.0), Epx(32.0), 0.1);
+        fx.touch(Phase::Move, Epx(220.0), Epx(34.0), 0.2);
+        assert!(fx.rt.scroll[strip].x > Epx(0.0), "sideways on the strip scrolls the strip");
+        assert_eq!(fx.rt.scroll[page], PointEpx::new(0.0, 0.0), "and not the page");
     }
 
     /// GPAR59: on every toggling surface `change` lands before `activate`
@@ -4070,8 +4080,8 @@ mod tests {
         for name in ["k", "tb", "t", "r2"] {
             let n = fx.page.find(name).unwrap();
             let r = rects[n];
-            fx.touch(Phase::Down, r.x + 5.0, r.y + r.h / 2.0, 0.0);
-            let ev = fx.touch(Phase::Up, r.x + 5.0, r.y + r.h / 2.0, 0.1);
+            fx.touch(Phase::Down, r.x + Epx(5.0), r.y + r.h / 2.0, 0.0);
+            let ev = fx.touch(Phase::Up, r.x + Epx(5.0), r.y + r.h / 2.0, 0.1);
             let order: Vec<&str> = ev.iter().filter_map(|e| match e.kind { EventKind::Change(_) => Some("change"), EventKind::Activate => Some("activate"), _ => None }).collect();
             assert_eq!(order, vec!["change", "activate"], "{name}: {ev:?}");
         }
@@ -4084,21 +4094,21 @@ mod tests {
     fn reset_quantized_writes_and_own_rect_release() {
         let src = "View v { Scroll page width=400, height=300, halign=left, valign=top { Column c width=fill { Button b width=fill, height=40, text=\"x\"; Rectangle tall width=fill, height=2000 } } }";
         let mut fx = Fx::new(src);
-        fx.touch(Phase::Down, 100.0, 20.0, 0.0);
+        fx.touch(Phase::Down, Epx(100.0), Epx(20.0), 0.0);
         for i in 1..=5 {
-            fx.touch(Phase::Move, 100.0, 20.0 - 30.0 * i as f32, 0.01 * i as f64);
+            fx.touch(Phase::Move, Epx(100.0), Epx(20.0 - 30.0 * i as f32), 0.01 * i as f64);
         }
-        fx.touch(Phase::Up, 100.0, -130.0, 0.06);
+        fx.touch(Phase::Up, Epx(100.0), Epx(-130.0), 0.06);
         assert!(fx.input.flings.first.is_some(), "gliding");
         fx.input.reset(&fx.page, &mut fx.rt);
         assert!(fx.input.flings.first.is_none() && fx.input.presses.is_empty());
         let mut fx = Fx::new(src);
         let b = fx.page.find("b").unwrap();
-        fx.touch(Phase::Down, 100.0, 20.0, 1.0);
+        fx.touch(Phase::Down, Epx(100.0), Epx(20.0), 1.0);
         assert!(fx.rt.has(b, HELD));
         fx.input.reset(&fx.page, &mut fx.rt);
         assert!(!fx.rt.has(b, HELD), "no held ghost");
-        assert!(fx.touch(Phase::Move, 100.0, 0.0, 1.1).is_empty(), "the gesture is gone");
+        assert!(fx.touch(Phase::Move, Epx(100.0), Epx(0.0), 1.1).is_empty(), "the gesture is gone");
 
         let mut fx = Fx::new("View v { Slider s width=200, height=32, halign=left, valign=top, min=0, max=100, step=5, value=33.3 }");
         let s = fx.page.find("s").unwrap();
@@ -4118,9 +4128,9 @@ mod tests {
 
         let mut fx = Fx::new("View v { Layers z { Button b width=100, height=40, halign=left, valign=top, on:activate=tap; Panel cover width=fill, height=fill, interactive=true, visibility=gone } }");
         let cover = fx.page.find("cover").unwrap();
-        fx.touch(Phase::Down, 10.0, 10.0, 0.0);
+        fx.touch(Phase::Down, Epx(10.0), Epx(10.0), 0.0);
         fx.rt.set_visible(&mut fx.page, cover, true);
-        let ev = fx.touch(Phase::Up, 10.0, 10.0, 0.1);
+        let ev = fx.touch(Phase::Up, Epx(10.0), Epx(10.0), 0.1);
         assert!(ev.iter().any(|e| e.kind == EventKind::Activate), "a plate opening under the finger is not a miss: {ev:?}");
     }
 
@@ -4129,15 +4139,15 @@ mod tests {
     #[test]
     fn slider_press_and_release_bracket_the_drag() {
         let mut fx = Fx::new("View v { Slider s width=200, height=32, halign=left, valign=top, min=0, max=100, on:press=hold, on:release=let_go }");
-        let ev = fx.touch(Phase::Down, 100.0, 16.0, 0.0);
+        let ev = fx.touch(Phase::Down, Epx(100.0), Epx(16.0), 0.0);
         assert_eq!(ev[0].kind, EventKind::Press, "{ev:?}");
         assert!(matches!(ev[0].action, Some(Action::Named(id)) if fx.page.str(id) == "hold"));
-        fx.touch(Phase::Move, 120.0, 16.0, 0.1);
-        let ev = fx.touch(Phase::Up, 120.0, 16.0, 0.2);
+        fx.touch(Phase::Move, Epx(120.0), Epx(16.0), 0.1);
+        let ev = fx.touch(Phase::Up, Epx(120.0), Epx(16.0), 0.2);
         assert_eq!(ev.iter().filter(|e| e.kind == EventKind::Release).count(), 1, "{ev:?}");
         assert!(matches!(ev.last().map(|e| (e.kind, e.action)), Some((EventKind::Release, Some(Action::Named(id)))) if fx.page.str(id) == "let_go"), "the release is the press's last event: {ev:?}");
-        fx.touch(Phase::Down, 100.0, 16.0, 1.0);
-        let ev = fx.touch(Phase::Cancel, 100.0, 16.0, 1.1);
+        fx.touch(Phase::Down, Epx(100.0), Epx(16.0), 1.0);
+        let ev = fx.touch(Phase::Cancel, Epx(100.0), Epx(16.0), 1.1);
         assert_eq!(ev.iter().filter(|e| e.kind == EventKind::Release).count(), 1, "a cancel releases too: {ev:?}");
     }
 
@@ -4148,45 +4158,45 @@ mod tests {
     fn raw_owner_hears_cancel_and_a_pan_outlives_its_child() {
         let mut fx = Fx::new("View v { Panel pad width=200, height=200, halign=left, valign=top, interactive=true, on:pointer=track }");
         let pad = fx.page.find("pad").unwrap();
-        fx.touch(Phase::Down, 50.0, 50.0, 0.0);
+        fx.touch(Phase::Down, Epx(50.0), Epx(50.0), 0.0);
         fx.rt.set_state(pad, DISABLED, true);
-        let ev = fx.touch(Phase::Move, 60.0, 60.0, 0.1);
+        let ev = fx.touch(Phase::Move, Epx(60.0), Epx(60.0), 0.1);
         assert!(ev.iter().any(|e| matches!(e.kind, EventKind::Pointer(Phase::Cancel, _))), "{ev:?}");
-        assert!(fx.touch(Phase::Move, 70.0, 70.0, 0.2).is_empty(), "the gesture is over");
+        assert!(fx.touch(Phase::Move, Epx(70.0), Epx(70.0), 0.2).is_empty(), "the gesture is over");
         let mut fx = Fx::new("View v { Scroll page width=400, height=300, halign=left, valign=top { Column c width=fill { Button b width=fill, height=40, text=\"x\"; Rectangle tall width=fill, height=2000 } } }");
         let page = fx.page.find("page").unwrap();
         let b = fx.page.find("b").unwrap();
-        fx.touch(Phase::Down, 100.0, 20.0, 0.0);
-        fx.touch(Phase::Move, 102.0, -20.0, 0.1);
-        let y0 = fx.rt.scroll[page][1];
-        assert!(y0 > 0.0, "panning");
+        fx.touch(Phase::Down, Epx(100.0), Epx(20.0), 0.0);
+        fx.touch(Phase::Move, Epx(102.0), Epx(-20.0), 0.1);
+        let y0 = fx.rt.scroll[page].y;
+        assert!(y0 > Epx(0.0), "panning");
         fx.rt.set_visible(&mut fx.page, b, false);
-        fx.touch(Phase::Move, 104.0, -60.0, 0.2);
-        assert!(fx.rt.scroll[page][1] > y0, "the pan continues after the child hid");
+        fx.touch(Phase::Move, Epx(104.0), Epx(-60.0), 0.2);
+        assert!(fx.rt.scroll[page].y > y0, "the pan continues after the child hid");
     }
 
     #[test]
     fn slider_laws_step_change_and_cancel() {
         let mut fx = Fx::new("View v { Column c { Slider s min=0, max=100, value=50, step=10, width=220, on:change=size_changed; Toggle t text=\"x\" } }");
         let s = fx.page.find("s").unwrap();
-        let ev = fx.touch(Phase::Down, 219.0, 16.0, 0.0);
+        let ev = fx.touch(Phase::Down, Epx(219.0), Epx(16.0), 0.0);
         assert!(matches!(ev[0].kind, EventKind::Edit(Value::VNum(v)) if v == 100.0), "{ev:?}");
-        fx.touch(Phase::Move, 100.0, 16.0, 0.1);
+        fx.touch(Phase::Move, Epx(100.0), Epx(16.0), 0.1);
         let v = value_of(&fx.rt, fx.lay().look(), &fx.page, s);
         assert_eq!(v % 10.0, 0.0, "quantized to step: {v}");
-        fx.touch(Phase::Move, 10.0, 16.0, 0.15);
-        let ev = fx.touch(Phase::Up, 10.0, 16.0, 0.2);
+        fx.touch(Phase::Move, Epx(10.0), Epx(16.0), 0.15);
+        let ev = fx.touch(Phase::Up, Epx(10.0), Epx(16.0), 0.2);
         assert!(matches!(ev[0].kind, EventKind::Change(Value::VNum(v)) if v == 0.0), "{ev:?}");
         assert!(matches!(ev[0].action, Some(Action::Named(_))));
         // A tap on the value already there reports nothing (GPAR6): no
         // `edit` on the down, no `change` on the lift.
-        let ev = fx.touch(Phase::Down, 8.0, 16.0, 1.0);
+        let ev = fx.touch(Phase::Down, Epx(8.0), Epx(16.0), 1.0);
         assert!(ev.iter().all(|e| !matches!(e.kind, EventKind::Edit(_))), "{ev:?}");
-        assert!(fx.touch(Phase::Up, 8.0, 16.0, 1.1).is_empty(), "changed means changed");
+        assert!(fx.touch(Phase::Up, Epx(8.0), Epx(16.0), 1.1).is_empty(), "changed means changed");
         // A cancelled drag restores the pre-drag value.
-        fx.touch(Phase::Down, 8.0, 16.0, 2.0);
-        fx.touch(Phase::Move, 150.0, 16.0, 2.1);
-        assert!(fx.touch(Phase::Cancel, 150.0, 16.0, 2.2).is_empty());
+        fx.touch(Phase::Down, Epx(8.0), Epx(16.0), 2.0);
+        fx.touch(Phase::Move, Epx(150.0), Epx(16.0), 2.1);
+        assert!(fx.touch(Phase::Cancel, Epx(150.0), Epx(16.0), 2.2).is_empty());
         assert_eq!(value_of(&fx.rt, fx.lay().look(), &fx.page, s), 0.0);
     }
 
@@ -4200,23 +4210,23 @@ mod tests {
         let (res, rects) = (f.look(), f.rects());
         let tr = rects[t];
         let pad = res.placement[t].padding[0];
-        fx.touch(Phase::Down, tr.x + pad + 5.0, tr.y + 5.0, 1.0);
-        let ev = fx.touch(Phase::Up, tr.x + pad + 5.0, tr.y + 5.0, 1.1);
+        fx.touch(Phase::Down, tr.x + pad + Epx(5.0), tr.y + Epx(5.0), 1.0);
+        let ev = fx.touch(Phase::Up, tr.x + pad + Epx(5.0), tr.y + Epx(5.0), 1.1);
         assert!(fx.rt.has(t, SELECTED));
         assert!(ev.iter().any(|e| e.kind == EventKind::Change(Value::VBool(true))));
         // Drag from the on side to the off side: reports once.
-        fx.touch(Phase::Down, tr.x + pad + 40.0, tr.y + 5.0, 2.0);
-        fx.touch(Phase::Move, tr.x + pad + 20.0, tr.y + 5.0, 2.1);
-        fx.touch(Phase::Move, tr.x + pad + 2.0, tr.y + 5.0, 2.2);
+        fx.touch(Phase::Down, tr.x + pad + Epx(40.0), tr.y + Epx(5.0), 2.0);
+        fx.touch(Phase::Move, tr.x + pad + Epx(20.0), tr.y + Epx(5.0), 2.1);
+        fx.touch(Phase::Move, tr.x + pad + Epx(2.0), tr.y + Epx(5.0), 2.2);
         assert!(!fx.rt.has(t, SELECTED), "flips live mid-drag");
-        let ev = fx.touch(Phase::Up, tr.x + pad + 2.0, tr.y + 5.0, 2.3);
+        let ev = fx.touch(Phase::Up, tr.x + pad + Epx(2.0), tr.y + Epx(5.0), 2.3);
         assert_eq!(ev.iter().filter(|e| matches!(e.kind, EventKind::Change(_))).count(), 1);
         // A wiggle across the middle and back: zero changes.
-        fx.touch(Phase::Down, tr.x + pad + 2.0, tr.y + 5.0, 3.0);
-        fx.touch(Phase::Move, tr.x + pad + 40.0, tr.y + 5.0, 3.1);
+        fx.touch(Phase::Down, tr.x + pad + Epx(2.0), tr.y + Epx(5.0), 3.0);
+        fx.touch(Phase::Move, tr.x + pad + Epx(40.0), tr.y + Epx(5.0), 3.1);
         assert!(fx.rt.has(t, SELECTED));
-        fx.touch(Phase::Move, tr.x + pad + 2.0, tr.y + 5.0, 3.2);
-        let ev = fx.touch(Phase::Up, tr.x + pad + 2.0, tr.y + 5.0, 3.3);
+        fx.touch(Phase::Move, tr.x + pad + Epx(2.0), tr.y + Epx(5.0), 3.2);
+        let ev = fx.touch(Phase::Up, tr.x + pad + Epx(2.0), tr.y + Epx(5.0), 3.3);
         assert!(!ev.iter().any(|e| matches!(e.kind, EventKind::Change(_))));
         assert!(!fx.rt.has(t, SELECTED));
     }
@@ -4226,12 +4236,12 @@ mod tests {
     fn toggle_button_flips_selected() {
         let mut fx = Fx::new("View v { Button b width=100, height=40, halign=left, valign=top, toggle=true, on:change=brush_toggled }");
         let b = fx.page.find("b").unwrap();
-        fx.touch(Phase::Down, 10.0, 10.0, 0.0);
-        let ev = fx.touch(Phase::Up, 10.0, 10.0, 0.1);
+        fx.touch(Phase::Down, Epx(10.0), Epx(10.0), 0.0);
+        let ev = fx.touch(Phase::Up, Epx(10.0), Epx(10.0), 0.1);
         assert!(fx.rt.has(b, SELECTED));
         assert!(ev.iter().any(|e| e.kind == EventKind::Change(Value::VBool(true))));
-        fx.touch(Phase::Down, 10.0, 10.0, 1.0);
-        let ev = fx.touch(Phase::Up, 10.0, 10.0, 1.1);
+        fx.touch(Phase::Down, Epx(10.0), Epx(10.0), 1.0);
+        let ev = fx.touch(Phase::Up, Epx(10.0), Epx(10.0), 1.1);
         assert!(!fx.rt.has(b, SELECTED));
         assert!(ev.iter().any(|e| e.kind == EventKind::Change(Value::VBool(false))));
     }
@@ -4248,8 +4258,8 @@ mod tests {
         let f = fx.lay();
         let (_, rects) = (f.look(), f.rects());
         let rd = rects[d];
-        fx.touch(Phase::Down, rd.x + 5.0, rd.y + 5.0, 0.0);
-        let ev = fx.touch(Phase::Up, rd.x + 5.0, rd.y + 5.0, 0.1);
+        fx.touch(Phase::Down, rd.x + Epx(5.0), rd.y + Epx(5.0), 0.0);
+        let ev = fx.touch(Phase::Up, rd.x + Epx(5.0), rd.y + Epx(5.0), 0.1);
         assert!(fx.rt.has(d, SELECTED) && !fx.rt.has(a, SELECTED), "the cousin in the Row cleared");
         let change = ev.iter().find(|e| matches!(e.kind, EventKind::Change(_))).expect("reports");
         assert!(matches!(change.action, Some(Action::Named(id)) if fx.page.str(id) == "ModePicked"));
@@ -4257,8 +4267,8 @@ mod tests {
         assert_eq!(change.kind, EventKind::Change(Value::VPick(2)), "the pick's place");
         assert_eq!(change.node, d, "the picked Radio");
         // Re-tap: still pressed, no report.
-        fx.touch(Phase::Down, rd.x + 5.0, rd.y + 5.0, 1.0);
-        let ev = fx.touch(Phase::Up, rd.x + 5.0, rd.y + 5.0, 1.1);
+        fx.touch(Phase::Down, rd.x + Epx(5.0), rd.y + Epx(5.0), 1.0);
+        let ev = fx.touch(Phase::Up, rd.x + Epx(5.0), rd.y + Epx(5.0), 1.1);
         assert!(fx.rt.has(d, SELECTED));
         assert!(!ev.iter().any(|e| matches!(e.kind, EventKind::Change(_))));
         let _ = b;
@@ -4272,20 +4282,20 @@ mod tests {
         let b = fx.page.find("b").unwrap();
         let band = fx.page.find("band").unwrap();
         let s = fx.page.find("s").unwrap();
-        fx.touch(Phase::Down, 10.0, 10.0, 0.0);
+        fx.touch(Phase::Down, Epx(10.0), Epx(10.0), 0.0);
         assert!(!fx.rt.has(b, HELD), "no press under a disabled ancestor");
-        assert!(fx.touch(Phase::Up, 10.0, 10.0, 0.1).is_empty());
+        assert!(fx.touch(Phase::Up, Epx(10.0), Epx(10.0), 0.1).is_empty());
         fx.rt.set_state(band, DISABLED, false);
-        fx.touch(Phase::Down, 10.0, 10.0, 1.0);
+        fx.touch(Phase::Down, Epx(10.0), Epx(10.0), 1.0);
         assert!(fx.rt.has(b, HELD));
-        fx.touch(Phase::Up, 10.0, 10.0, 1.1);
+        fx.touch(Phase::Up, Epx(10.0), Epx(10.0), 1.1);
         let f = fx.lay();
         let (_, rects) = (f.look(), f.rects());
         let sr = rects[s];
-        fx.touch(Phase::Down, sr.x + 8.0, sr.y + 8.0, 2.0);
-        fx.touch(Phase::Move, sr.x + 100.0, sr.y + 8.0, 2.1);
+        fx.touch(Phase::Down, sr.x + Epx(8.0), sr.y + Epx(8.0), 2.0);
+        fx.touch(Phase::Move, sr.x + Epx(100.0), sr.y + Epx(8.0), 2.1);
         fx.rt.set_state(s, DISABLED, true);
-        fx.touch(Phase::Move, sr.x + 150.0, sr.y + 8.0, 2.2);
+        fx.touch(Phase::Move, sr.x + Epx(150.0), sr.y + Epx(8.0), 2.2);
         assert!(!fx.input.is_pressed(), "disabling mid-drag ends the gesture");
         assert!(!fx.rt.has(s, HELD));
         assert_eq!(value_of(&fx.rt, fx.lay().look(), &fx.page, s), 0.0, "the pre-drag value is back");
@@ -4297,25 +4307,25 @@ mod tests {
     fn second_finger_on_a_held_node_does_nothing() {
         let mut fx = Fx::new("View v { Button b width=100, height=40, halign=left, valign=top; Button c width=100, height=40, halign=right, valign=top }");
         let b = fx.page.find("b").unwrap();
-        fx.touch_id(Phase::Down, 10.0, 10.0, 0.0, 1);
-        assert!(fx.touch_id(Phase::Down, 20.0, 10.0, 0.1, 2).is_empty());
+        fx.touch_id(Phase::Down, Epx(10.0), Epx(10.0), 0.0, 1);
+        assert!(fx.touch_id(Phase::Down, Epx(20.0), Epx(10.0), 0.1, 2).is_empty());
         assert!(fx.rt.has(b, HELD));
-        assert!(fx.touch_id(Phase::Move, 300.0, 300.0, 0.15, 2).is_empty(), "its move is no slide-off of the first finger's press");
+        assert!(fx.touch_id(Phase::Move, Epx(300.0), Epx(300.0), 0.15, 2).is_empty(), "its move is no slide-off of the first finger's press");
         assert!(fx.rt.has(b, HELD));
-        assert!(fx.touch_id(Phase::Up, 20.0, 10.0, 0.2, 2).is_empty(), "the other finger's lift ends nothing");
+        assert!(fx.touch_id(Phase::Up, Epx(20.0), Epx(10.0), 0.2, 2).is_empty(), "the other finger's lift ends nothing");
         assert!(fx.rt.has(b, HELD));
-        assert_eq!(fx.touch_id(Phase::Up, 10.0, 10.0, 0.3, 1).len(), 1);
+        assert_eq!(fx.touch_id(Phase::Up, Epx(10.0), Epx(10.0), 0.3, 1).len(), 1);
     }
 
     /// `on:activate=toggle(x)` flips the arrangement with no host handler.
     #[test]
     fn go_and_toggle_actions_flip_the_arrangement() {
         let mut fx = Fx::new("arrangement open\nView v { Button b width=100, height=40, halign=left, valign=top, on:activate=toggle(open) }");
-        fx.touch(Phase::Down, 10.0, 10.0, 0.0);
-        fx.touch(Phase::Up, 10.0, 10.0, 0.1);
+        fx.touch(Phase::Down, Epx(10.0), Epx(10.0), 0.0);
+        fx.touch(Phase::Up, Epx(10.0), Epx(10.0), 0.1);
         assert_eq!(fx.rt.arrangement, ArrangementId::new(0));
-        fx.touch(Phase::Down, 10.0, 10.0, 1.0);
-        fx.touch(Phase::Up, 10.0, 10.0, 1.1);
+        fx.touch(Phase::Down, Epx(10.0), Epx(10.0), 1.0);
+        fx.touch(Phase::Up, Epx(10.0), Epx(10.0), 1.1);
         assert_eq!(fx.rt.arrangement, BASE);
     }
 
@@ -4327,12 +4337,12 @@ mod tests {
     fn cancel_press_ends_the_press_and_keeps_the_glide() {
         let mut fx = Fx::new("View v { Slider s width=200, height=32, halign=left, valign=top, min=0, max=100, value=50, on:press=hold, on:release=let_go }");
         let s = fx.page.find("s").unwrap();
-        fx.touch(Phase::Down, 100.0, 16.0, 0.0);
-        fx.touch(Phase::Move, 160.0, 16.0, 0.1);
+        fx.touch(Phase::Down, Epx(100.0), Epx(16.0), 0.0);
+        fx.touch(Phase::Move, Epx(160.0), Epx(16.0), 0.1);
         let res = resolve(&fx.page, &fx.rt);
         assert!(value_of(&fx.rt, &res, &fx.page, s) > 50.0, "the drag moved the value");
         assert!(fx.rt.has(s, HELD));
-        fx.input.flings.first = Some(Fling { scroll: s, v: [0.0, -300.0], accum: [0.0, 0.0], shown: fx.rt.scroll[s] });
+        fx.input.flings.first = Some(Fling { scroll: s, v: [0.0, -300.0], accum: [Epx(0.0), Epx(0.0)], shown: fx.rt.scroll[s] });
         fx.input.focus = Some(s);
         let ev = fx.input.cancel_press(&fx.page, &mut fx.rt);
         assert_eq!(ev.iter().filter(|e| e.kind == EventKind::Release).count(), 1, "the owed release comes back: {ev:?}");
@@ -4340,7 +4350,7 @@ mod tests {
         assert_eq!(value_of(&fx.rt, &res, &fx.page, s), 50.0, "the value is back where the finger found it");
         assert!(!fx.rt.has(s, HELD) && fx.input.presses.is_empty());
         assert!(fx.input.flings.first.is_some() && fx.input.focus == Some(s), "the glide and the focus stay");
-        assert!(fx.touch(Phase::Move, 170.0, 16.0, 0.2).is_empty() && fx.touch(Phase::Up, 170.0, 16.0, 0.3).is_empty(), "the finger's later samples are nobody's");
+        assert!(fx.touch(Phase::Move, Epx(170.0), Epx(16.0), 0.2).is_empty() && fx.touch(Phase::Up, Epx(170.0), Epx(16.0), 0.3).is_empty(), "the finger's later samples are nobody's");
         assert_eq!(fx.input.cancel_press(&fx.page, &mut fx.rt), EventList::new(), "nothing to cancel twice");
     }
 
@@ -4352,10 +4362,10 @@ mod tests {
     #[should_panic(expected = "forgot the layout")]
     fn touch_on_a_forgotten_frame_is_loud_in_dev() {
         let mut fx = Fx::new("View v { Button b width=100, height=40, halign=left, valign=top }");
-        fx.touch(Phase::Down, 10.0, 10.0, 0.0);
+        fx.touch(Phase::Down, Epx(10.0), Epx(10.0), 0.0);
         let mut kept = fx.lay();
         kept.clear();
-        fx.input.touch(&fx.page, &mut fx.rt, kept.frame(), &FixedAdvance, Touch { phase: Phase::Move, x: 20.0, y: 20.0, t: 0.1, id: 1, ..Touch::PLAIN });
+        fx.input.touch(&fx.page, &mut fx.rt, kept.frame(), &FixedAdvance, Touch { phase: Phase::Move, at: PointEpx::new(20.0, 20.0), t: 0.1, id: 1, ..Touch::PLAIN });
     }
 
     /// ...and in a store build the same sample ends the press and hits
@@ -4369,10 +4379,10 @@ mod tests {
         assert!(fx.rt.has(b, HELD));
         let mut kept = fx.lay();
         kept.clear();
-        let ev = fx.input.touch(&fx.page, &mut fx.rt, kept.frame(), &FixedAdvance, Touch { phase: Phase::Move, x: 20.0, y: 20.0, t: 0.1, id: 1, ..Touch::PLAIN });
+        let ev = fx.input.touch(&fx.page, &mut fx.rt, kept.frame(), &FixedAdvance, Touch { phase: Phase::Move, at: PointEpx::new(20.0, 20.0), t: 0.1, id: 1, ..Touch::PLAIN });
         assert_eq!(ev.iter().filter(|e| e.kind == EventKind::Release).count(), 1, "{ev:?}");
         assert!(!fx.rt.has(b, HELD) && fx.input.presses.is_empty());
-        let ev = fx.input.touch(&fx.page, &mut fx.rt, kept.frame(), &FixedAdvance, Touch { phase: Phase::Down, x: 20.0, y: 20.0, t: 0.2, id: 1, ..Touch::PLAIN });
+        let ev = fx.input.touch(&fx.page, &mut fx.rt, kept.frame(), &FixedAdvance, Touch { phase: Phase::Down, at: PointEpx::new(20.0, 20.0), t: 0.2, id: 1, ..Touch::PLAIN });
         assert!(ev.is_empty() && fx.input.presses.is_empty(), "a new finger on the forgotten frame hits nothing");
     }
 }

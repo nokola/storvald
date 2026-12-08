@@ -24,13 +24,14 @@
 use gogo_ui::ast::{AstItem, AstNode, AstValue, Document};
 use gogo_ui::KeptFrame;
 use gogo_ui::draw::{Draw, Fit, draw, hit};
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{Kind, NO_STR, PropKey, Color_Straight_Srgb_4xU8_RGBA, State, Value};
 use gogo_ui::parser::parse;
 use gogo_ui::runtime::{Runtime, SELECTED, resolve};
 use gogo_ui::{Compiled, Page, compile};
+use gogo_ui::{Epx, PointEpx};
 
-const VIEW: Rect = Rect { x: 0.0, y: 0.0, w: 400.0, h: 400.0 };
+const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 400.0);
 
 fn ok(src: &str) -> Compiled {
     let c = compile(src, &|_| None);
@@ -58,7 +59,7 @@ struct Laid {
 }
 
 impl Laid {
-    fn rect(&self, name: &str) -> Rect {
+    fn rect(&self, name: &str) -> RectEpx {
         self.kept.rects()[(self.id(name)).index()]
     }
     fn id(&self, name: &str) -> gogo_ui::NodeId {
@@ -67,10 +68,10 @@ impl Laid {
     fn draws(&self) -> Vec<Draw> {
         draw(&self.page, self.kept.frame())
     }
-    fn hit(&self, x: f32, y: f32) -> Option<gogo_ui::NodeId> {
-        hit(&self.page, self.kept.frame(), x, y, false)
+    fn hit(&self, x: Epx, y: Epx) -> Option<gogo_ui::NodeId> {
+        hit(&self.page, self.kept.frame(), PointEpx { x, y: y }, false)
     }
-    fn center(&self, name: &str) -> (f32, f32) {
+    fn center(&self, name: &str) -> (Epx, Epx) {
         let r = self.rect(name);
         (r.x + r.w / 2.0, r.y + r.h / 2.0)
     }
@@ -80,15 +81,15 @@ fn lay(src: &str) -> Laid {
     lay_in(src, VIEW)
 }
 
-fn lay_in(src: &str, viewport: Rect) -> Laid {
+fn lay_in(src: &str, viewport: RectEpx) -> Laid {
     let c = ok(src);
     let rt = Runtime::new(&c.page);
     let f = KeptFrame::fresh(&c.page, resolve(&c.page, &rt), viewport, &FixedAdvance);
     Laid { page: c.page, kept: f }
 }
 
-fn near(a: f32, b: f32) -> bool {
-    (a - b).abs() < 0.01
+fn near(a: Epx, b: Epx) -> bool {
+    (a - b).abs() < Epx(0.01)
 }
 
 fn parse_ok(src: &str) -> Document {
@@ -111,7 +112,7 @@ fn node(item: &AstItem) -> &AstNode {
     }
 }
 
-fn quads(list: &[Draw]) -> Vec<(Rect, Color_Straight_Srgb_4xU8_RGBA, f32)> {
+fn quads(list: &[Draw]) -> Vec<(RectEpx, Color_Straight_Srgb_4xU8_RGBA, Epx)> {
     list.iter().filter_map(|d| if let Draw::Quad { rect, color, corner, .. } = d { Some((*rect, *color, *corner)) } else { None }).collect()
 }
 
@@ -204,7 +205,7 @@ fn resolver_basics_stack_build() {
 #[test]
 fn resolver_basics_edge_pins() {
     let l = lay("Panel p 40x30, halign=center, valign=bottom, margin_bottom=14");
-    assert_eq!(l.rect("p"), Rect::new(180.0, 356.0, 40.0, 30.0), "{:?}", l.rect("p"));
+    assert_eq!(l.rect("p"), RectEpx::new(180.0, 356.0, 40.0, 30.0), "{:?}", l.rect("p"));
 }
 
 /// `_resolver_basics` 291-300 (pins.overhang-ok, slides, anchors, grow):
@@ -214,7 +215,7 @@ fn resolver_basics_edge_pins() {
 #[test]
 fn resolver_basics_overhung_root() {
     let l = lay("View bar width=fill, valign=bottom, height=80, margin_bottom=-30");
-    assert_eq!(l.rect("bar"), Rect::new(0.0, 350.0, 400.0, 80.0), "{:?}", l.rect("bar"));
+    assert_eq!(l.rect("bar"), RectEpx::new(0.0, 350.0, 400.0, 80.0), "{:?}", l.rect("bar"));
 }
 
 /// `_resolver_basics` 307-317 (pins.detached-minsize-ok, flush): a hugging
@@ -225,7 +226,7 @@ fn resolver_basics_overhung_root() {
 fn resolver_basics_hug_row_flush_right() {
     let l = lay("View v {\n Row row halign=right, height=fill, spacing=0 {\n  Button a 50x60\n  Button b 50x60\n }\n}\n");
     let row = l.rect("row");
-    assert_eq!((row.x, row.right()), (300.0, 400.0), "{row:?}");
+    assert_eq!((row.x, row.right()), (Epx(300.0), Epx(400.0)), "{row:?}");
 }
 
 /// `_resolver_basics` 324-345 (image.ok, defaults, box-centered,
@@ -241,11 +242,11 @@ fn resolver_basics_image_semantics() {
     let fit = l.draws().iter().find_map(|d| if let Draw::Image { fit, .. } = d { Some(*fit) } else { None });
     assert_eq!(fit, Some(Fit::Contain), "{:#?}", l.draws());
     let dot = l.rect("dot");
-    assert_eq!(dot, Rect::new(192.0, 0.0, 16.0, 16.0), "a both-axes Image centers: {dot:?}");
+    assert_eq!(dot, RectEpx::new(192.0, 0.0, 16.0, 16.0), "a both-axes Image centers: {dot:?}");
     let banner = l.rect("banner");
-    assert_eq!((banner.x, banner.w, banner.h), (0.0, 400.0, 32.0), "one axis sized keeps the fill: {banner:?}");
+    assert_eq!((banner.x, banner.w, banner.h), (Epx(0.0), Epx(400.0), Epx(32.0)), "one axis sized keeps the fill: {banner:?}");
     let lefty = l.rect("lefty");
-    assert_eq!((lefty.x, lefty.w), (0.0, 8.0), "halign beats centering: {lefty:?}");
+    assert_eq!((lefty.x, lefty.w), (Epx(0.0), Epx(8.0)), "halign beats centering: {lefty:?}");
     assert!(has("View v { Column c { Image pinned min_size=8x8, size_flags_horizontal=3 } }", "G0041"), "FLIP: raw size flags are gone");
 }
 
@@ -257,7 +258,7 @@ fn resolver_basics_image_semantics() {
 #[test]
 fn pin_matrix_begin_pin() {
     let l = lay("Panel b 40x30, halign=left, margin_left=30");
-    assert_eq!(l.rect("b"), Rect::new(30.0, 0.0, 40.0, 30.0), "{:?}", l.rect("b"));
+    assert_eq!(l.rect("b"), RectEpx::new(30.0, 0.0, 40.0, 30.0), "{:?}", l.rect("b"));
 }
 
 /// `_pin_matrix_tests` 2061-2068 (pinmx.park-ok, park-slides): a negative
@@ -267,7 +268,7 @@ fn pin_matrix_begin_pin() {
 fn pin_matrix_negative_end_pin_parks() {
     let l = lay("Panel b valign=bottom, height=50, margin_bottom=-90");
     let b = l.rect("b");
-    assert_eq!((b.y, b.bottom()), (440.0, 490.0), "{b:?}");
+    assert_eq!((b.y, b.bottom()), (Epx(440.0), Epx(490.0)), "{b:?}");
 }
 
 /// `_pin_matrix_tests` 2071-2078 (pinmx.end-key-ok, end-key): a far-edge
@@ -277,7 +278,7 @@ fn pin_matrix_negative_end_pin_parks() {
 fn pin_matrix_far_key_is_an_end_pin() {
     let l = lay("Panel b 40x30, margin_right=10");
     let b = l.rect("b");
-    assert_eq!((b.x, b.right()), (350.0, 390.0), "{b:?}");
+    assert_eq!((b.x, b.right()), (Epx(350.0), Epx(390.0)), "{b:?}");
 }
 
 /// `_pin_matrix_tests` 2081-2088 (pinmx.span-ok, span): two margin keys
@@ -286,7 +287,7 @@ fn pin_matrix_far_key_is_an_end_pin() {
 fn pin_matrix_two_keys_span() {
     let l = lay("Panel b margin_left=20, margin_right=30");
     let b = l.rect("b");
-    assert_eq!((b.x, b.right()), (20.0, 370.0), "{b:?}");
+    assert_eq!((b.x, b.right()), (Epx(20.0), Epx(370.0)), "{b:?}");
 }
 
 /// `_pin_matrix_tests` 2091-2097 (pinmx.fill-signed-ok, fill-signed):
@@ -295,7 +296,7 @@ fn pin_matrix_two_keys_span() {
 fn pin_matrix_fill_takes_signed_margins() {
     let l = lay("Panel b width=fill, margin_left=-20, margin_right=-20");
     let b = l.rect("b");
-    assert_eq!((b.x, b.right()), (-20.0, 420.0), "{b:?}");
+    assert_eq!((b.x, b.right()), (Epx(-20.0), Epx(420.0)), "{b:?}");
 }
 
 /// `_pin_matrix_tests` 2101-2108 (pinmx.shorthand-ok, shorthand-corner):
@@ -304,7 +305,7 @@ fn pin_matrix_fill_takes_signed_margins() {
 #[test]
 fn pin_matrix_margin_shorthand_binds_touched_edges() {
     let l = lay("Panel b 40x30, halign=right, valign=bottom, margin=16");
-    assert_eq!(l.rect("b"), Rect::new(344.0, 354.0, 40.0, 30.0), "{:?}", l.rect("b"));
+    assert_eq!(l.rect("b"), RectEpx::new(344.0, 354.0, 40.0, 30.0), "{:?}", l.rect("b"));
 }
 
 /// `_pin_matrix_tests` 2112-2115 (pinmx.err-center-margin,
@@ -437,7 +438,7 @@ fn example_tutorial_builds() {
 fn cookbook_center_under_free_parent() {
     let l = lay("$chrome = #1F1F1F\nView page {\n Panel dialog halign=center, valign=center, background=$chrome, corner_radius=8, padding=16 {\n  Label text=\"Centered both ways\", font_size=15\n }\n}\n");
     let (cx, cy) = l.center("dialog");
-    assert!(near(cx, 200.0) && near(cy, 200.0), "{:?}", l.rect("dialog"));
+    assert!(near(cx, Epx(200.0)) && near(cy, Epx(200.0)), "{:?}", l.rect("dialog"));
 }
 
 /// `_cookbook_tests` 2155-2164 (cookbook.halign-ok, halign-centers): the
@@ -446,8 +447,8 @@ fn cookbook_center_under_free_parent() {
 fn cookbook_center_inside_a_column() {
     let l = lay("View v {\n Column c spacing=8 {\n  Label title text=\"brush\", font_size=15\n  Button okButton halign=center, text=\"OK\", min_width=120\n }\n}\n");
     let (cx, _) = l.center("okButton");
-    assert!(near(cx, 200.0), "{:?}", l.rect("okButton"));
-    assert_eq!(l.rect("okButton").w, 120.0, "{:?}", l.rect("okButton"));
+    assert!(near(cx, Epx(200.0)), "{:?}", l.rect("okButton"));
+    assert_eq!(l.rect("okButton").w, Epx(120.0), "{:?}", l.rect("okButton"));
 }
 
 /// `_cookbook_tests` 2167-2183 (cookbook.text-ok, text-halign, text-valign,
@@ -484,7 +485,7 @@ fn cookbook_padding_panel_is_invisible_air() {
     let l = lay("Panel air padding=12 {\n Label inner text=\"12 epx of air on every side\", font_size=15\n}\n");
     let air = l.rect("air");
     let inner = l.rect("inner");
-    assert!(near(inner.x - air.x, 12.0) && near(air.bottom() - inner.bottom(), 12.0), "air={air:?} inner={inner:?}");
+    assert!(near(inner.x - air.x, Epx(12.0)) && near(air.bottom() - inner.bottom(), Epx(12.0)), "air={air:?} inner={inner:?}");
     assert!(quads(&l.draws()).is_empty(), "no plate for a bare padded Panel: {:#?}", l.draws());
 }
 
@@ -497,7 +498,7 @@ fn cookbook_per_side_padding_refines_uniform() {
     let air = l.rect("air2");
     let inner = l.rect("inner");
     let insets = (inner.x - air.x, inner.y - air.y, air.right() - inner.right(), air.bottom() - inner.bottom());
-    assert_eq!(insets, (12.0, 8.0, 12.0, 10.0), "air={air:?} inner={inner:?}");
+    assert_eq!(insets, (Epx(12.0), Epx(8.0), Epx(12.0), Epx(10.0)), "air={air:?} inner={inner:?}");
 }
 
 /// `_cookbook_tests` 2252-2290 (cookbook.border-padding-ok, stacks,
@@ -515,12 +516,12 @@ fn cookbook_padding_stacks_inside_the_border() {
         let c = l.rect(label);
         (c.x - p.x, c.y - p.y, p.bottom() - c.bottom())
     };
-    assert_eq!(inset("framed", "fl"), (12.0, 12.0, 12.0), "style border + inline padding stack");
-    assert_eq!(inset("borderOnly", "bl").0, 2.0, "border alone insets");
+    assert_eq!(inset("framed", "fl"), (Epx(12.0), Epx(12.0), Epx(12.0)), "style border + inline padding stack");
+    assert_eq!(inset("borderOnly", "bl").0, Epx(2.0), "border alone insets");
     let (sl, _, sb) = inset("swapped", "sl");
-    assert_eq!((sl, sb), (12.0, 12.0), "order-independent");
+    assert_eq!((sl, sb), (Epx(12.0), Epx(12.0)), "order-independent");
     let (xl, xt, _) = inset("fractional", "xl");
-    assert!(near(xl, 13.5) && near(xt, 7.5), "fractional border kept: l={xl} t={xt}");
+    assert!(near(xl, Epx(13.5)) && near(xt, Epx(7.5)), "fractional border kept: l={xl} t={xt}");
 }
 
 /// `_cookbook_tests` 2295-2303 (cookbook.panel-blank-ok, panel-blank-
@@ -561,10 +562,10 @@ fn cookbook_button_background_recolors_not_reshapes() {
 fn cookbook_margins_offset_pinned_edges_and_inset_filled_axes() {
     let l = lay("View body {\n Column fileOps valign=bottom, margin_left=40, margin_bottom=90 {\n  Button newButton text=\"new\"\n }\n Column hud halign=left, valign=top, margin_left=30 {\n  Button hudButton text=\"hud\"\n }\n}\n");
     let ops = l.rect("fileOps");
-    assert!(near(ops.x, 40.0) && near(ops.bottom(), 310.0), "edges: {ops:?}");
-    assert!(near(ops.right(), 400.0), "the unkeyed axis is the filled box inset by the margin: {ops:?}");
+    assert!(near(ops.x, Epx(40.0)) && near(ops.bottom(), Epx(310.0)), "edges: {ops:?}");
+    assert!(near(ops.right(), Epx(400.0)), "the unkeyed axis is the filled box inset by the margin: {ops:?}");
     let hud = l.rect("hud");
-    assert!(near(hud.x, 30.0) && hud.w < 200.0, "aligned axis pins and hugs: {hud:?}");
+    assert!(near(hud.x, Epx(30.0)) && hud.w < Epx(200.0), "aligned axis pins and hugs: {hud:?}");
 }
 
 /// `_cookbook_tests` 2351-2372 (place.mcarve-ok, far-inset, shorthand-
@@ -576,11 +577,11 @@ fn cookbook_margins_offset_pinned_edges_and_inset_filled_axes() {
 fn cookbook_margin_carving_on_free_children() {
     let l = lay("View screen3 {\n Rectangle strip color=#FFFFFFFF, margin_bottom=-10\n Rectangle padded color=#FFFFFFFF, margin=12\n Rectangle pinned color=#FFFFFFFF, width=hug, margin_left=8\n}\n");
     let strip = l.rect("strip");
-    assert!(near(strip.y, 0.0) && near(strip.bottom(), 410.0), "{strip:?}");
+    assert!(near(strip.y, Epx(0.0)) && near(strip.bottom(), Epx(410.0)), "{strip:?}");
     let padded = l.rect("padded");
-    assert_eq!(padded, Rect::new(12.0, 12.0, 376.0, 376.0), "{padded:?}");
+    assert_eq!(padded, RectEpx::new(12.0, 12.0, 376.0, 376.0), "{padded:?}");
     let pinned = l.rect("pinned");
-    assert!(near(pinned.x, 8.0) && near(pinned.w, 0.0), "{pinned:?}");
+    assert!(near(pinned.x, Epx(8.0)) && near(pinned.w, Epx(0.0)), "{pinned:?}");
 }
 
 /// `_cookbook_tests` 2376-2394 (cookbook.layers-ok, layers-fill, layers-
@@ -591,7 +592,7 @@ fn cookbook_layers_scrim_and_toast() {
     let l = lay("$chrome = #1F1F1F\nView screen {\n Rectangle scrim color=#000000B0, width=fill, height=fill\n Panel toast halign=center, valign=top, margin_top=20,\n   background=$chrome, corner_radius=6, padding=10 {\n  Label text=\"Saved!\", font_size=15\n }\n}\n");
     assert_eq!(l.rect("scrim"), VIEW, "{:?}", l.rect("scrim"));
     let (cx, _) = l.center("toast");
-    assert!(near(cx, 200.0) && near(l.rect("toast").y, 20.0), "{:?}", l.rect("toast"));
+    assert!(near(cx, Epx(200.0)) && near(l.rect("toast").y, Epx(20.0)), "{:?}", l.rect("toast"));
 }
 
 /// `_cookbook_tests` 2398-2412 (cookbook.fill-ok, fill-icon, fill-margins):
@@ -603,11 +604,11 @@ fn cookbook_layers_scrim_and_toast() {
 fn cookbook_fill_under_layers() {
     let l = lay("View v {\n Layers row min_height=48, valign=top {\n  Image icon size=32x32, valign=center, margin_left=8\n  Label title width=fill, height=fill, margin_left=48,\n   font_size=15, vertical_alignment=center\n }\n}\n");
     let row = l.rect("row");
-    assert_eq!(row.h, 48.0, "{row:?}");
+    assert_eq!(row.h, Epx(48.0), "{row:?}");
     let icon = l.rect("icon");
-    assert!(near(icon.x, 8.0) && near(icon.y, 8.0), "{icon:?}");
+    assert!(near(icon.x, Epx(8.0)) && near(icon.y, Epx(8.0)), "{icon:?}");
     let title = l.rect("title");
-    assert!(near(title.x, 48.0) && near(title.right(), row.right()) && near(title.bottom(), row.bottom()), "{title:?} in {row:?}");
+    assert!(near(title.x, Epx(48.0)) && near(title.right(), row.right()) && near(title.bottom(), row.bottom()), "{title:?} in {row:?}");
 }
 
 /// `_cookbook_tests` 2414-2426 (cookbook.rowfill-ok, rowfill-fills,
@@ -619,7 +620,7 @@ fn cookbook_fill_in_a_row() {
     let r = l.rect("r");
     let label = l.rect("label");
     let slider = l.rect("sizeSlider");
-    assert!(near(slider.w, r.w - label.w - 8.0) && near(slider.right(), r.right()), "{slider:?} label={label:?}");
+    assert!(near(slider.w, r.w - label.w - Epx(8.0)) && near(slider.right(), r.right()), "{slider:?} label={label:?}");
     assert!(near(label.y + label.h / 2.0, r.y + r.h / 2.0), "{label:?} in {r:?}");
 }
 
@@ -635,11 +636,11 @@ fn cookbook_hidden_holds_space() {
     let l = lay("View v {\n Column c spacing=8 {\n  Button ghostButton text=\"soon\", opacity=0, interactive=false\n  Button saveButton  text=\"save\"\n }\n}\n");
     let ghost = l.rect("ghostButton");
     let save = l.rect("saveButton");
-    assert!(ghost.h > 0.0 && near(save.y, ghost.bottom() + 8.0), "ghost={ghost:?} save={save:?}");
+    assert!(ghost.h > Epx(0.0) && near(save.y, ghost.bottom() + Epx(8.0)), "ghost={ghost:?} save={save:?}");
     assert_eq!(text_alpha(&l.page, &l.draws(), "soon"), None, "the ghost's text is not drawn");
     assert_eq!(text_alpha(&l.page, &l.draws(), "save"), Some(255), "its sibling's is");
-    assert_eq!(l.hit(ghost.x + 5.0, ghost.y + 5.0), None, "the ghost is hit-invisible");
-    assert_eq!(l.hit(save.x + 5.0, save.y + 5.0), Some(l.id("saveButton")));
+    assert_eq!(l.hit(ghost.x + Epx(5.0), ghost.y + Epx(5.0)), None, "the ghost is hit-invisible");
+    assert_eq!(l.hit(save.x + Epx(5.0), save.y + Epx(5.0)), Some(l.id("saveButton")));
 }
 
 // ------------------------------------------------------------ _extends_tests
@@ -651,7 +652,7 @@ fn cookbook_hidden_holds_space() {
 fn extends_inherits_and_overrides() {
     let c = ok("style BaseLook min_height=36, background=#112233FF\nstyle Warn extends=BaseLook, background=#AA0000FF\nView v { Button b .Warn }\n");
     let b = c.page.find("b").unwrap();
-    assert_eq!(c.page.nodes[b.index()].placement.min_height, 36.0, "inherited");
+    assert_eq!(c.page.nodes[b.index()].placement.min_height, Epx(36.0), "inherited");
     assert_eq!(c.page.prop(b, PropKey::Background), Some(Value::VColor(Color_Straight_Srgb_4xU8_RGBA([0xAA, 0, 0, 0xFF]))), "overridden");
 }
 
@@ -663,7 +664,7 @@ fn extends_three_level_chain_with_whens() {
     let c = ok("style A min_height=20 { when hovered background=#22222200 }\nstyle B extends=A, min_width=30 { when held background=#11111100 }\nstyle C extends=B { when held background=#33333300 }\nView v { Button b .C }\n");
     let b = c.page.find("b").unwrap();
     let pl = c.page.nodes[b.index()].placement;
-    assert_eq!((pl.min_width, pl.min_height), (30.0, 20.0));
+    assert_eq!((pl.min_width, pl.min_height), (Epx(30.0), Epx(20.0)));
     let (wf, wn) = c.page.nodes[b.index()].whens;
     let whens = &c.page.whens[wf as usize..(wf + wn) as usize];
     assert!(whens.iter().any(|w| w.state == State::Hovered), "{whens:#?}");
@@ -690,7 +691,7 @@ fn extends_across_uses() {
     let c = compile("uses \"fixtures/theme_inc.gogo\"\nstyle Local extends=TestPanel, min_height=99\nView v { Column c .Local }\n", &loader);
     assert!(!gogo_ui::has_errors(&c.diags), "{:#?}", c.diags);
     let col = c.page.find("c").unwrap();
-    assert_eq!(c.page.nodes[col.index()].placement.min_height, 99.0);
+    assert_eq!(c.page.nodes[col.index()].placement.min_height, Epx(99.0));
     assert_eq!(c.page.prop(col, PropKey::Spacing), Some(Value::VNum(8.0)), "inherited across uses");
 }
 
@@ -707,7 +708,7 @@ fn epx_layout_stays_in_epx_and_px_is_refused() {
     assert!(has("View v { Button b 220x, min_height=36px }", "G0038"), "px is gone");
     let l = lay("View v { Button b 220x, min_height=36, halign=left, valign=top }");
     let b = l.rect("b");
-    assert_eq!((b.w, b.h), (220.0, 36.0), "epx as written, no scaling in the layout: {b:?}");
+    assert_eq!((b.w, b.h), (Epx(220.0), Epx(36.0)), "epx as written, no scaling in the layout: {b:?}");
 }
 
 /// `_epx_tests` 3052-3055 (epx.scalar-raw): a bare number on a non-length
@@ -776,7 +777,7 @@ fn vocab_view_defaults_and_file_wins() {
     assert_eq!(l.rect("v"), VIEW, "{:?}", l.rect("v"));
     assert!(l.draws().is_empty(), "transparent, borderless: {:#?}", l.draws());
     let l = lay("View v background=#FF0000FF");
-    assert_eq!(quads(&l.draws()), vec![(VIEW, Color_Straight_Srgb_4xU8_RGBA([0xFF, 0, 0, 0xFF]), 0.0)], "{:#?}", l.draws());
+    assert_eq!(quads(&l.draws()), vec![(VIEW, Color_Straight_Srgb_4xU8_RGBA([0xFF, 0, 0, 0xFF]), Epx(0.0))], "{:#?}", l.draws());
 }
 
 /// `_vocab_tests` 12401-12406 (vocab.view-halign-skips-fill): a positioned
@@ -786,7 +787,7 @@ fn vocab_view_defaults_and_file_wins() {
 #[test]
 fn vocab_view_alignment_skips_fill_on_that_axis() {
     let l = lay("View v halign=center");
-    assert_eq!(l.rect("v"), Rect::new(200.0, 0.0, 0.0, 400.0), "{:?}", l.rect("v"));
+    assert_eq!(l.rect("v"), RectEpx::new(200.0, 0.0, 0.0, 400.0), "{:?}", l.rect("v"));
 }
 
 /// `_vocab_tests` 12408-12409 (vocab.view-non-root): `View` inside the
@@ -814,9 +815,9 @@ fn vocab_gap_in_a_column() {
     let mid = (l.page.children(col).nth(1).unwrap()).index() as u32;
     assert_eq!(l.page.nodes[mid as usize].kind, Kind::Gap);
     assert_eq!((l.page.nodes[mid as usize].gap, l.page.nodes[mid as usize].gap_fill), (12.0, false));
-    assert!(near(l.rect("b").y - l.rect("a").bottom(), 12.0), "a={:?} b={:?}", l.rect("a"), l.rect("b"));
+    assert!(near(l.rect("b").y - l.rect("a").bottom(), Epx(12.0)), "a={:?} b={:?}", l.rect("a"), l.rect("b"));
     let g = l.kept.rects()[mid as usize];
-    assert_eq!(l.hit(g.x + 5.0, g.y + 5.0), None, "a gap takes no input");
+    assert_eq!(l.hit(g.x + Epx(5.0), g.y + Epx(5.0)), None, "a gap takes no input");
     assert_eq!(l.page.nodes[mid as usize].name, NO_STR);
     assert!(l.page.find("gap").is_none());
 }
@@ -827,15 +828,15 @@ fn vocab_gap_in_a_column() {
 #[test]
 fn vocab_gap_axis_and_fill_forms() {
     let l = lay("View v { Row r { Rectangle a 10x10; gap 8; Rectangle b 10x10 } }");
-    assert!(near(l.rect("b").x - l.rect("a").right(), 8.0), "a={:?} b={:?}", l.rect("a"), l.rect("b"));
+    assert!(near(l.rect("b").x - l.rect("a").right(), Epx(8.0)), "a={:?} b={:?}", l.rect("a"), l.rect("b"));
     let l = lay("View v { Column c { gap fill } }");
     let g = l.page.children(l.id("c")).next().unwrap();
     assert!(l.page.nodes[g].gap_fill);
-    assert_eq!(l.kept.rects()[g].h, 400.0, "{:?}", l.kept.rects()[g]);
+    assert_eq!(l.kept.rects()[g].h, Epx(400.0), "{:?}", l.kept.rects()[g]);
     let l = lay("View v { Row r { gap fill } }");
     let g = l.page.children(l.id("r")).next().unwrap();
     assert!(l.page.nodes[g].gap_fill);
-    assert_eq!(l.kept.rects()[g].w, 400.0, "{:?}", l.kept.rects()[g]);
+    assert_eq!(l.kept.rects()[g].w, Epx(400.0), "{:?}", l.kept.rects()[g]);
 }
 
 /// `_vocab_tests` 12437-12441 (vocab.gap-top-level, gap-in-flow, gap-in-

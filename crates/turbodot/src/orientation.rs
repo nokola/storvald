@@ -14,6 +14,8 @@
 ///
 /// Needed because a cutout's inset goes on the edge it sits on, and a
 /// canvas locked to the phone turns by the change between two of these.
+use gogo_ui::{Dp, Px, PxPerDp};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeviceOrientation {
     Portrait,
@@ -45,23 +47,26 @@ pub enum SetOrientation {
     Sensor,
 }
 
-/// A size in physical px.
+/// A size in whole device pixels: a window, a screen.
+///
+/// Whole numbers, apart from `gogo_ui::SizePx`: a screen has no half
+/// pixel, and the OS counts in integers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SizePx {
+pub struct WholeSizePx {
     pub w: i32,
     pub h: i32,
 }
 
-/// A rectangle in physical px, position + size.
+/// A rectangle in whole device pixels, position + size.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RectPx {
+pub struct WholeRectPx {
     pub x: i32,
     pub y: i32,
     pub w: i32,
     pub h: i32,
 }
 
-impl RectPx {
+impl WholeRectPx {
     pub fn end_x(self) -> i32 {
         self.x + self.w
     }
@@ -75,10 +80,10 @@ impl RectPx {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct OrientationAndNotch {
     pub orientation: DeviceOrientation,
-    /// The cutout inset in raw epx, on the edge the metrics rotate it onto.
-    pub top_notch_epx: f32,
-    /// The bottom inset in raw epx (home bar), any orientation.
-    pub bottom_notch_epx: f32,
+    /// The cutout inset in density units, on the edge the metrics rotate it onto.
+    pub top_notch_dp: Dp,
+    /// The bottom inset in density units (home bar), any orientation.
+    pub bottom_notch_dp: Dp,
     /// True only when the landscape side came from a NONZERO inset — the
     /// caller records (side, concrete) exactly then.
     pub side_from_insets: bool,
@@ -108,11 +113,11 @@ pub struct OrientationAndNotch {
 /// <-> ReverseLandscape since, the kept side flips with it — no absolute
 /// rotation-to-cutout-side mapping is assumed.
 pub fn resolve_orientation_and_notch(
-    size_px: SizePx,
+    size_px: WholeSizePx,
     concrete: SetOrientation,
-    mut safe: RectPx,
-    screen: SizePx,
-    dp_scale: f32,
+    mut safe: WholeRectPx,
+    screen: WholeSizePx,
+    dp_scale: PxPerDp,
     previous_side: Option<DeviceOrientation>,
     previous_concrete: Option<SetOrientation>,
 ) -> OrientationAndNotch {
@@ -126,28 +131,28 @@ pub fn resolve_orientation_and_notch(
     // pair as no-evidence: full-screen safe area, so the tie legs keep the
     // previously evidenced side.
     if safe.end_x() > screen.w || safe.end_y() > screen.h {
-        safe = RectPx { x: 0, y: 0, w: screen.w, h: screen.h };
+        safe = WholeRectPx { x: 0, y: 0, w: screen.w, h: screen.h };
     }
 
-    let left_inset_epx: f32 = safe.x as f32 / dp_scale;
-    let right_inset_epx: f32 = (screen.w - safe.end_x()).max(0) as f32 / dp_scale;
-    let bottom_notch_epx: f32 = (screen.h - safe.end_y()).max(0) as f32 / dp_scale;
+    let left_inset_dp: Dp = Px(safe.x as f32) / dp_scale;
+    let right_inset_dp: Dp = Px((screen.w - safe.end_x()).max(0) as f32) / dp_scale;
+    let bottom_notch_dp: Dp = Px((screen.h - safe.end_y()).max(0) as f32) / dp_scale;
 
     if size_px.h >= size_px.w {
         if concrete == SetOrientation::ReversePortrait {
-            return OrientationAndNotch { orientation: DeviceOrientation::PortraitUpsideDown, top_notch_epx: 0.0, bottom_notch_epx, side_from_insets: false };
+            return OrientationAndNotch { orientation: DeviceOrientation::PortraitUpsideDown, top_notch_dp: Dp::ZERO, bottom_notch_dp, side_from_insets: false };
         }
 
-        return OrientationAndNotch { orientation: DeviceOrientation::Portrait, top_notch_epx: safe.y as f32 / dp_scale, bottom_notch_epx, side_from_insets: false };
+        return OrientationAndNotch { orientation: DeviceOrientation::Portrait, top_notch_dp: Px(safe.y as f32) / dp_scale, bottom_notch_dp, side_from_insets: false };
     }
 
-    if right_inset_epx > left_inset_epx {
+    if right_inset_dp > left_inset_dp {
         // cutout on the right edge of the rotated screen
-        return OrientationAndNotch { orientation: DeviceOrientation::LandscapeRight, top_notch_epx: right_inset_epx, bottom_notch_epx, side_from_insets: true };
+        return OrientationAndNotch { orientation: DeviceOrientation::LandscapeRight, top_notch_dp: right_inset_dp, bottom_notch_dp, side_from_insets: true };
     }
 
-    if left_inset_epx > right_inset_epx {
-        return OrientationAndNotch { orientation: DeviceOrientation::LandscapeLeft, top_notch_epx: left_inset_epx, bottom_notch_epx, side_from_insets: true };
+    if left_inset_dp > right_inset_dp {
+        return OrientationAndNotch { orientation: DeviceOrientation::LandscapeLeft, top_notch_dp: left_inset_dp, bottom_notch_dp, side_from_insets: true };
     }
 
     // Tie — no cutout evidence. Keep the evidenced side; flip it only if the
@@ -160,8 +165,8 @@ pub fn resolve_orientation_and_notch(
             side = if side == DeviceOrientation::LandscapeLeft { DeviceOrientation::LandscapeRight } else { DeviceOrientation::LandscapeLeft };
         }
 
-        return OrientationAndNotch { orientation: side, top_notch_epx: left_inset_epx, bottom_notch_epx, side_from_insets: false };
+        return OrientationAndNotch { orientation: side, top_notch_dp: left_inset_dp, bottom_notch_dp, side_from_insets: false };
     }
 
-    OrientationAndNotch { orientation: DeviceOrientation::LandscapeLeft, top_notch_epx: left_inset_epx, bottom_notch_epx, side_from_insets: false }
+    OrientationAndNotch { orientation: DeviceOrientation::LandscapeLeft, top_notch_dp: left_inset_dp, bottom_notch_dp, side_from_insets: false }
 }

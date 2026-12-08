@@ -20,10 +20,11 @@
 //! - `ioverlay.empty-banner/-top/-inside` (8791-8796): overlay banner plate rect (GP43 CUT dev overlays).
 use gogo_ui::draw::hit;
 use gogo_ui::KeptFrame;
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{Page, PropKey};
 use gogo_ui::runtime::{Runtime, resolve};
 use gogo_ui::{Compiled, Input, Phase, Severity, Touch, compile};
+use gogo_ui::{EdgesEpx, Epx, PointEpx};
 
 fn build(src: &str) -> Compiled {
     let c = compile(src, &|_| None);
@@ -46,14 +47,14 @@ struct Fx {
     page: Page,
     rt: Runtime,
     input: Input,
-    frame: Rect,
+    frame: RectEpx,
 }
 
 impl Fx {
     fn new(src: &str, w: f32, h: f32) -> Fx {
         let c = build(src);
         let rt = Runtime::new(&c.page);
-        Fx { page: c.page, rt, input: Input::new(), frame: Rect::new(0.0, 0.0, w, h) }
+        Fx { page: c.page, rt, input: Input::new(), frame: RectEpx::new(0.0, 0.0, w, h) }
     }
 
     fn lay(&self) -> KeptFrame {
@@ -64,7 +65,7 @@ impl Fx {
         self.page.find(name).unwrap_or_else(|| panic!("no node named `{name}`"))
     }
 
-    fn rect(&self, name: &str) -> Rect {
+    fn rect(&self, name: &str) -> RectEpx {
         self.lay().rects()[self.id(name)]
     }
 
@@ -74,15 +75,15 @@ impl Fx {
 
     /// The name of the node a touch at (x, y) lands on (`any` = the
     /// top-most painted node of any kind, input-taking or not).
-    fn hit_at(&self, x: f32, y: f32, any: bool) -> Option<String> {
+    fn hit_at(&self, x: Epx, y: Epx, any: bool) -> Option<String> {
         let f = self.lay();
-        hit(&self.page, f.frame(), x, y, any).map(|n| self.name_of(n))
+        hit(&self.page, f.frame(), PointEpx { x, y: y }, any).map(|n| self.name_of(n))
     }
 
     /// A touch at the named node's center.
     fn hit_center(&self, name: &str) -> Option<String> {
         let r = self.rect(name);
-        assert!(r.w > 0.0 && r.h > 0.0, "`{name}` has no area to touch: {r:?}");
+        assert!(r.w > Epx(0.0) && r.h > Epx(0.0), "`{name}` has no area to touch: {r:?}");
         self.hit_at(r.x + r.w / 2.0, r.y + r.h / 2.0, false)
     }
 
@@ -94,25 +95,25 @@ impl Fx {
 
     fn touch(&mut self, phase: Phase, x: f32, y: f32, t: f64) {
         let f = self.lay();
-        self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase, x, y, t, id: 1, ..Touch::PLAIN });
+        self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase, at: PointEpx::new(x, y), t, id: 1, ..Touch::PLAIN });
     }
 
     /// Every distinct node a touch lands on across a 10-epx grid over the
     /// frame — the Godot overlay's "capturing regions", by sampling.
     fn capturing(&self) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
-        let mut y = 5.0;
+        let mut y: Epx = Epx(5.0);
         while y < self.frame.h {
-            let mut x = 5.0;
+            let mut x: Epx = Epx(5.0);
             while x < self.frame.w {
                 if let Some(n) = self.hit_at(x, y, false) {
                     if !out.contains(&n) {
                         out.push(n);
                     }
                 }
-                x += 10.0;
+                x += Epx(10.0);
             }
-            y += 10.0;
+            y += Epx(10.0);
         }
         out
     }
@@ -156,7 +157,7 @@ Layers surface interactive=true, touch_target=off, height=40\n\
     }
     // (an Image with no source has no height; touch where it sits)
     let pic = fx.rect("pic");
-    assert_eq!(fx.hit_at(pic.x + 4.0, pic.y, false).as_deref(), Some("b"), "the Image inside the Button");
+    assert_eq!(fx.hit_at(pic.x + Epx(4.0), pic.y, false).as_deref(), Some("b"), "the Image inside the Button");
     // …and outside (the D103 flip — these were engine STOP/PASS before).
     for passive in ["outside", "outsideRow", "plainPanel", "grad", "disc", "grid", "tiles"] {
         assert_eq!(fx.hit_center(passive), None, "`{passive}` is transparent");
@@ -390,10 +391,10 @@ fn press_miss_names_the_topmost_paint_and_stays_silent_on_structure() {
         400.0,
         800.0,
     );
-    assert_eq!(fx.hit_at(90.0, 45.0, false), None, "the plate is passive");
-    assert_eq!(fx.hit_at(90.0, 45.0, true).as_deref(), Some("plate"), "the hint names the top-most paint");
-    assert_eq!(fx.hit_at(150.0, 20.0, false), None);
-    assert_eq!(fx.hit_at(150.0, 20.0, true).as_deref(), Some("host"), "bare structure: nothing to name");
+    assert_eq!(fx.hit_at(Epx(90.0), Epx(45.0), false), None, "the plate is passive");
+    assert_eq!(fx.hit_at(Epx(90.0), Epx(45.0), true).as_deref(), Some("plate"), "the hint names the top-most paint");
+    assert_eq!(fx.hit_at(Epx(150.0), Epx(20.0), false), None);
+    assert_eq!(fx.hit_at(Epx(150.0), Epx(20.0), true).as_deref(), Some("host"), "bare structure: nothing to name");
 }
 
 /// `_input_hint_and_overlay_tests` 8763-8764 + 8781-8782
@@ -426,18 +427,18 @@ fn capturing_regions_are_the_button_alone() {
 #[test]
 fn safe_padding_reads_each_edge_own_inset() {
     let mut fx = Fx::new("View v { Panel b padding_left=safe, padding_top=safe, padding_bottom=20, halign=left, valign=top { Layers c min_width=40, min_height=30 } }", 400.0, 800.0);
-    fx.rt.safe = [3.0, 5.0, 7.0, 11.0];
+    fx.rt.safe = EdgesEpx::new(3.0, 5.0, 7.0, 11.0);
     let c = fx.rect("c");
     let b = fx.rect("b");
-    assert_eq!((c.x, c.y), (3.0, 5.0), "left/top read their insets: {c:?}");
-    assert_eq!((b.w, b.h), (43.0, 55.0), "right stays 0, bottom keeps the design 20: {b:?}");
+    assert_eq!((c.x, c.y), (Epx(3.0), Epx(5.0)), "left/top read their insets: {c:?}");
+    assert_eq!((b.w, b.h), (Epx(43.0), Epx(55.0)), "right stays 0, bottom keeps the design 20: {b:?}");
 
     let mut fx = Fx::new("View v { Panel p padding=safe, halign=left, valign=top { Layers c min_width=40, min_height=30 } }", 400.0, 800.0);
-    fx.rt.safe = [3.0, 5.0, 7.0, 11.0];
+    fx.rt.safe = EdgesEpx::new(3.0, 5.0, 7.0, 11.0);
     let c = fx.rect("c");
     let p = fx.rect("p");
-    assert_eq!((c.x, c.y), (3.0, 5.0), "{c:?}");
-    assert_eq!((p.w, p.h), (40.0 + 3.0 + 7.0, 30.0 + 5.0 + 11.0), "each edge its OWN inset: {p:?}");
+    assert_eq!((c.x, c.y), (Epx(3.0), Epx(5.0)), "{c:?}");
+    assert_eq!((p.w, p.h), (Epx(40.0 + 3.0 + 7.0), Epx(30.0 + 5.0 + 11.0)), "each edge its OWN inset: {p:?}");
 }
 
 /// `_safe_inset_tests` 8831-8840 (safe.hug-ok, safe.hug-min; 2 checks):
@@ -446,9 +447,9 @@ fn safe_padding_reads_each_edge_own_inset() {
 #[test]
 fn safe_padding_counts_into_the_hug_minimum() {
     let mut fx = Fx::new("View v { Panel h padding=safe, halign=left, valign=top { Layers c min_width=40, min_height=30 } }", 400.0, 800.0);
-    fx.rt.safe = [3.0, 5.0, 7.0, 11.0];
+    fx.rt.safe = EdgesEpx::new(3.0, 5.0, 7.0, 11.0);
     let h = fx.rect("h");
-    assert_eq!((h.w, h.h), (40.0 + 10.0, 30.0 + 16.0), "{h:?}");
+    assert_eq!((h.w, h.h), (Epx(40.0 + 10.0), Epx(30.0 + 16.0)), "{h:?}");
 }
 
 /// `_safe_inset_tests` 8844-8874 (safe.margin-ok, safe.margin-carves,
@@ -459,12 +460,12 @@ fn safe_padding_counts_into_the_hug_minimum() {
 #[test]
 fn safe_margin_carves_each_edge_and_follows_a_live_push() {
     let mut fx = Fx::new("View host min_width=200, min_height=100 {\n    Layers pad margin=safe {\n        Layers c min_width=10, min_height=10\n    }\n}\n", 200.0, 100.0);
-    fx.rt.safe = [3.0, 5.0, 7.0, 11.0];
+    fx.rt.safe = EdgesEpx::new(3.0, 5.0, 7.0, 11.0);
     let pad = fx.rect("pad");
-    assert_eq!((pad.x, pad.y, pad.w, pad.h), (3.0, 5.0, 200.0 - 10.0, 100.0 - 16.0), "{pad:?}");
-    fx.rt.safe = [4.0, 6.0, 8.0, 12.0];
+    assert_eq!((pad.x, pad.y, pad.w, pad.h), (Epx(3.0), Epx(5.0), Epx(200.0 - 10.0), Epx(100.0 - 16.0)), "{pad:?}");
+    fx.rt.safe = EdgesEpx::new(4.0, 6.0, 8.0, 12.0);
     let pad = fx.rect("pad");
-    assert_eq!((pad.x, pad.y, pad.w, pad.h), (4.0, 6.0, 200.0 - 12.0, 100.0 - 18.0), "live push: {pad:?}");
+    assert_eq!((pad.x, pad.y, pad.w, pad.h), (Epx(4.0), Epx(6.0), Epx(200.0 - 12.0), Epx(100.0 - 18.0)), "live push: {pad:?}");
 }
 
 /// `_safe_inset_tests` 8882-8907 (safe.margin-fill-ok,
@@ -482,17 +483,17 @@ fn safe_margin_on_a_fill_axis_is_the_fed_inset_unconverted() {
         400.0,
         100.0,
     );
-    fx.rt.safe = [60.0, 0.0, 80.0, 0.0];
+    fx.rt.safe = EdgesEpx::new(60.0, 0.0, 80.0, 0.0);
     let inset = fx.rect("inset");
     let m = fx.rect("m");
-    assert_eq!(inset.x, 60.0, "{inset:?}");
+    assert_eq!(inset.x, Epx(60.0), "{inset:?}");
     // Godot read m.offset_left == 20 px: its design margin of 10 epx under
     // the ×2 provider. In epx that is 10, inside the safe 60.
-    assert_eq!(m.x - inset.x, 10.0, "the inner design margin sits inside the safe one: {m:?}");
-    assert_eq!(m.x, 70.0, "{m:?}");
+    assert_eq!(m.x - inset.x, Epx(10.0), "the inner design margin sits inside the safe one: {m:?}");
+    assert_eq!(m.x, Epx(70.0), "{m:?}");
     let rinset = fx.rect("rinset");
-    assert_eq!(rinset.right(), 400.0 - 80.0, "{rinset:?}");
-    assert_eq!(fx.rect("rm").right(), 320.0);
+    assert_eq!(rinset.right(), Epx(400.0 - 80.0), "{rinset:?}");
+    assert_eq!(fx.rect("rm").right(), Epx(320.0));
 }
 
 /// `_safe_inset_tests` 8911-8912 (safe.edgeless-errors): `safe` is a
@@ -535,12 +536,12 @@ fn left_only_safe_padding_pads_scroll_content_left_edge_only() {
         400.0,
         300.0,
     );
-    fx.rt.safe = [20.0, 0.0, 0.0, 0.0];
+    fx.rt.safe = EdgesEpx::new(20.0, 0.0, 0.0, 0.0);
     let panel = fx.rect("panel");
     let row = fx.rect("row1");
     let row_left = row.x - panel.x;
     let right_gap = panel.right() - row.right();
-    assert_eq!(row_left, 20.0, "row_left={row_left} panel={panel:?} row={row:?}");
-    assert!(right_gap.abs() < 0.5, "right_gap={right_gap} panel={panel:?} row={row:?}");
-    assert_eq!(panel.w, 80.0, "panel={panel:?}");
+    assert_eq!(row_left, Epx(20.0), "row_left={row_left} panel={panel:?} row={row:?}");
+    assert!(right_gap.abs() < Epx(0.5), "right_gap={right_gap} panel={panel:?} row={row:?}");
+    assert_eq!(panel.w, Epx(80.0), "panel={panel:?}");
 }

@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use gogo_ui::Dp;
 use jni::{jni_sig, jni_str};
 
 use super::{Android, JavaArg};
@@ -66,17 +67,17 @@ impl Ads {
         self.android.call_part_void(PART, jni_str!("initializeSdk"), &jni_sig!("(Ljava/lang/String;Z)V"), &[JavaArg::Str(&ids), JavaArg::Bool(is_muted)]);
     }
 
-    /// Height in dp of an anchored banner `width_dp` wide, in the screen's
+    /// Height of an anchored banner `width_dp` wide, in the screen's
     /// current turn. 0 when the app has no ads library.
-    pub fn banner_height_dp(&self, width_dp: f32) -> f32 {
-        self.android.call_part_float(PART, jni_str!("bannerHeightDp"), &jni_sig!("(F)F"), &[JavaArg::Float(width_dp)]).unwrap_or(0.0)
+    pub fn banner_height_dp(&self, width_dp: Dp) -> Dp {
+        Dp(self.android.call_part_float(PART, jni_str!("bannerHeightDp"), &jni_sig!("(F)F"), &[JavaArg::Float(width_dp.0)]).unwrap_or(0.0))
     }
 
     /// Loads a banner `width_dp` wide from the app's banner unit, in place
     /// of the one before. Answers `AdEvent::BannerLoaded` or
     /// `AdEvent::BannerLoadFailed`.
-    pub fn load_banner(&self, width_dp: f32) {
-        self.android.call_part_void(PART, jni_str!("loadBanner"), &jni_sig!("(F)V"), &[JavaArg::Float(width_dp)]);
+    pub fn load_banner(&self, width_dp: Dp) {
+        self.android.call_part_void(PART, jni_str!("loadBanner"), &jni_sig!("(F)V"), &[JavaArg::Float(width_dp.0)]);
     }
 
     /// Draws the banner in software (`is_software`), for a GPU driver
@@ -89,8 +90,8 @@ impl Ads {
 
     /// Puts the banner's top left corner at (`x_dp`, `y_dp`) from the
     /// window's.
-    pub fn set_banner_position_dp(&self, x_dp: f32, y_dp: f32) {
-        self.android.call_part_void(PART, jni_str!("setBannerPositionDp"), &jni_sig!("(FF)V"), &[JavaArg::Float(x_dp), JavaArg::Float(y_dp)]);
+    pub fn set_banner_position_dp(&self, x_dp: Dp, y_dp: Dp) {
+        self.android.call_part_void(PART, jni_str!("setBannerPositionDp"), &jni_sig!("(FF)V"), &[JavaArg::Float(x_dp.0), JavaArg::Float(y_dp.0)]);
     }
 
     pub fn show_banner(&self) {

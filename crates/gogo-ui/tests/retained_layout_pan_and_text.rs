@@ -9,9 +9,10 @@
 //! placed 109 of its page's 115 boxes.
 use gogo_ui::layout::LayoutStats;
 use gogo_ui::runtime::{Item, ItemValue, Resolved, Runtime, resolve_animated};
-use gogo_ui::{FixedAdvance, NodeId, Page, PropKey, Rect, Value, compile, has_errors, layout};
+use gogo_ui::{FixedAdvance, NodeId, Page, PropKey, RectEpx, Value, compile, has_errors, layout};
+use gogo_ui::{Epx, PointEpx};
 
-const VIEWPORT: Rect = Rect { x: 0.0, y: 0.0, w: 400.0, h: 800.0 };
+const VIEWPORT: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
 
 /// A Scroll that pans both ways and holds a Scroll that pans sideways, a
 /// box shown in part, a box that is gone; a List of rows under it; and a
@@ -83,20 +84,20 @@ impl Host {
     /// `layout`, and hand back what the retained road did.
     fn frame(&mut self, what: &str) -> LayoutStats {
         let res: Resolved = resolve_animated(&self.page, &mut self.rt);
-        let kept: Vec<Rect> = self.rt.layout_retained(&self.page, VIEWPORT, &FixedAdvance).to_vec();
-        let fresh: Vec<Rect> = layout(&self.page, &res, VIEWPORT, &FixedAdvance);
+        let kept: Vec<RectEpx> = self.rt.layout_retained(&self.page, VIEWPORT, &FixedAdvance).to_vec();
+        let fresh: Vec<RectEpx> = layout(&self.page, &res, VIEWPORT, &FixedAdvance);
         if let Some(i) = (0..fresh.len()).find(|i| kept[*i] != fresh[*i]) {
             panic!("{what}: node {i} (`{}`) is at {:?}, a full layout puts it at {:?}", self.page.str(self.page.nodes[i].name), kept[i], fresh[i]);
         }
         self.rt.debug_layout_stats()
     }
 
-    fn rect(&mut self, name: &str) -> Rect {
+    fn rect(&mut self, name: &str) -> RectEpx {
         let node: NodeId = self.id(name);
         self.rt.layout_retained(&self.page, VIEWPORT, &FixedAdvance)[node.index()]
     }
 
-    fn rect_of(&mut self, node: NodeId) -> Rect {
+    fn rect_of(&mut self, node: NodeId) -> RectEpx {
         self.rt.layout_retained(&self.page, VIEWPORT, &FixedAdvance)[node.index()]
     }
 
@@ -115,18 +116,18 @@ fn a_pan_of_a_list_places_no_box_and_moves_its_rows() {
     let list: NodeId = host.id("list");
     let repeat: NodeId = host.id("rows");
     let third_row: NodeId = host.rt.items(&host.page, repeat)[2];
-    let at_rest: Rect = host.rect_of(third_row);
-    let fixed_at_rest: Rect = host.rect("fixed");
+    let at_rest: RectEpx = host.rect_of(third_row);
+    let fixed_at_rest: RectEpx = host.rect("fixed");
     // A sideways offset on a List that pans down moves nothing sideways.
     for (x, y) in [(0.0, 12.0), (0.0, 24.5), (5.0, 37.25), (0.0, 0.1 + 0.2), (0.0, 0.0)] {
-        host.rt.set_scroll(list, [x, y]);
+        host.rt.set_scroll(list, PointEpx::new(x, y));
         let st: LayoutStats = host.frame("a pan of the list");
         assert!(!st.full, "a pan laid the whole page out");
         assert_eq!((st.placed, st.measured), (0, 0), "a pan placed {} boxes and measured {}", st.placed, st.measured);
         assert!(st.moved > 90, "a pan moved {} boxes; the list holds 30 rows of four boxes", st.moved);
-        let row: Rect = host.rect_of(third_row);
-        assert_eq!((row.x, row.y, row.w, row.h), (at_rest.x, at_rest.y - y, at_rest.w, at_rest.h), "the third row at offset {y}");
-        assert_eq!(host.rect("fixed").y, fixed_at_rest.y - y, "what a List holds above its rows pans with them");
+        let row: RectEpx = host.rect_of(third_row);
+        assert_eq!((row.x, row.y, row.w, row.h), (at_rest.x, at_rest.y - Epx(y), at_rest.w, at_rest.h), "the third row at offset {y}");
+        assert_eq!(host.rect("fixed").y, fixed_at_rest.y - Epx(y), "what a List holds above its rows pans with them");
     }
 }
 
@@ -134,8 +135,8 @@ fn a_pan_of_a_list_places_no_box_and_moves_its_rows() {
 fn a_pan_of_a_scroll_inside_a_scroll_places_no_box() {
     let mut host = Host::new(4);
     let (outer, strip): (NodeId, NodeId) = (host.id("outer"), host.id("strip"));
-    let two_at_rest: Rect = host.rect("two");
-    let steps: [([f32; 2], [f32; 2]); 5] = [([0.0, 9.0], [0.0, 0.0]), ([3.5, 9.0], [0.0, 0.0]), ([3.5, 9.0], [11.25, 0.0]), ([0.7, 20.3], [31.1, 4.0]), ([0.0, 0.0], [0.0, 0.0])];
+    let two_at_rest: RectEpx = host.rect("two");
+    let steps: [(PointEpx, PointEpx); 5] = [(PointEpx::new(0.0, 9.0), PointEpx::new(0.0, 0.0)), (PointEpx::new(3.5, 9.0), PointEpx::new(0.0, 0.0)), (PointEpx::new(3.5, 9.0), PointEpx::new(11.25, 0.0)), (PointEpx::new(0.7, 20.3), PointEpx::new(31.1, 4.0)), (PointEpx::new(0.0, 0.0), PointEpx::new(0.0, 0.0))];
     for (outer_offset, strip_offset) in steps {
         host.rt.set_scroll(outer, outer_offset);
         host.rt.set_scroll(strip, strip_offset);
@@ -143,9 +144,9 @@ fn a_pan_of_a_scroll_inside_a_scroll_places_no_box() {
         assert!(!st.full && st.placed == 0 && st.measured == 0, "a pan: {st:?}");
         assert!(st.moved > 0, "a pan moved nothing: {st:?}");
         // The strip pans sideways only: its offset down is not a pan.
-        let two: Rect = host.rect("two");
-        assert_eq!(two.y, two_at_rest.y - outer_offset[1], "a label in the strip, down");
-        assert!((two.x - (two_at_rest.x - outer_offset[0] - strip_offset[0])).abs() < 0.001, "a label in the strip, sideways: {} from {}", two.x, two_at_rest.x);
+        let two: RectEpx = host.rect("two");
+        assert_eq!(two.y, two_at_rest.y - outer_offset.y, "a label in the strip, down");
+        assert!((two.x - (two_at_rest.x - outer_offset.x - strip_offset.x)).abs() < Epx(0.001), "a label in the strip, sideways: {} from {}", two.x, two_at_rest.x);
     }
 }
 
@@ -158,22 +159,22 @@ fn a_box_nobody_placed_keeps_the_zero_rect_under_a_pan() {
     host.set_rows(2);
     host.frame("four rows left");
     let (outer, list): (NodeId, NodeId) = (host.id("outer"), host.id("list"));
-    host.rt.set_scroll(outer, [0.0, 15.0]);
-    host.rt.set_scroll(list, [0.0, 6.0]);
+    host.rt.set_scroll(outer, PointEpx::new(0.0, 15.0));
+    host.rt.set_scroll(list, PointEpx::new(0.0, 6.0));
     let st: LayoutStats = host.frame("a pan over a box that is gone and a row that left");
     assert_eq!(st.placed, 0, "a pan placed {} boxes", st.placed);
-    assert_eq!(host.rect("hidden"), Rect::ZERO, "a box that is gone, under a Scroll at offset 15");
-    assert_eq!(host.rect_of(sixth_row), Rect::ZERO, "a row that left, under a List at offset 6");
+    assert_eq!(host.rect("hidden"), RectEpx::ZERO, "a box that is gone, under a Scroll at offset 15");
+    assert_eq!(host.rect_of(sixth_row), RectEpx::ZERO, "a row that left, under a List at offset 6");
     // A box that had a rect loses it while the Scroll above it stands
     // scrolled, and gets it back.
     let first: NodeId = host.id("first");
     host.rt.set_visible(&mut host.page, first, false);
     let st: LayoutStats = host.frame("a label under a scrolled Scroll is gone");
     assert!(!st.full, "a label gone laid the whole page out");
-    assert_eq!(host.rect("first"), Rect::ZERO, "a label that is gone, under a Scroll at offset 15");
+    assert_eq!(host.rect("first"), RectEpx::ZERO, "a label that is gone, under a Scroll at offset 15");
     host.rt.set_visible(&mut host.page, first, true);
     host.frame("the label is back");
-    assert!(host.rect("first").h > 0.0, "the label is back");
+    assert!(host.rect("first").h > Epx(0.0), "the label is back");
 }
 
 #[test]
@@ -182,24 +183,24 @@ fn a_pan_and_a_change_in_one_frame_agree_with_a_full_layout() {
     let (outer, strip, list): (NodeId, NodeId, NodeId) = (host.id("outer"), host.id("strip"), host.id("list"));
     let (first, one, value): (NodeId, NodeId, NodeId) = (host.id("first"), host.id("one"), host.id("value"));
     // A label under the outer Scroll grows while both Scrolls pan.
-    host.rt.set_scroll(outer, [2.0, 14.5]);
-    host.rt.set_scroll(strip, [8.0, 0.0]);
+    host.rt.set_scroll(outer, PointEpx::new(2.0, 14.5));
+    host.rt.set_scroll(strip, PointEpx::new(8.0, 0.0));
     host.rt.set_text(&mut host.page, first, "first row, now a good deal longer");
     let st: LayoutStats = host.frame("a longer label and two pans");
     assert!(!st.full && st.placed > 0, "a longer label under a Scroll is placed again: {st:?}");
     // A label in the strip grows while only the Scroll above the strip pans.
-    host.rt.set_scroll(outer, [2.0, 30.0]);
+    host.rt.set_scroll(outer, PointEpx::new(2.0, 30.0));
     host.rt.set_text(&mut host.page, one, "one");
     host.frame("a shorter label in the strip and a pan above it");
     // A pan beside a change that has nothing to do with it.
-    host.rt.set_scroll(list, [0.0, 21.0]);
+    host.rt.set_scroll(list, PointEpx::new(0.0, 21.0));
     host.rt.set_prop(value, PropKey::Width, Value::VNum(64.0));
     host.frame("a pan of the list and a wider label in the line");
     // Rows come and go under a List that stands scrolled.
     host.set_rows(3);
     host.frame("rows left a scrolled list");
     host.set_rows(12);
-    host.rt.set_scroll(list, [0.0, 33.0]);
+    host.rt.set_scroll(list, PointEpx::new(0.0, 33.0));
     host.frame("rows came and the list panned");
 }
 
@@ -228,7 +229,7 @@ fn a_new_text_of_another_size_is_placed_again() {
     let loose: NodeId = host.id("loose");
     host.rt.set_text(&mut host.page, loose, "40");
     host.frame("the first write");
-    let narrow: Rect = host.rect("loose");
+    let narrow: RectEpx = host.rect("loose");
     host.rt.set_text(&mut host.page, loose, "40 000 000");
     let st: LayoutStats = host.frame("a longer text on a label as wide as its text");
     assert!(st.placed > 0, "a longer text placed nothing: {st:?}");
@@ -238,11 +239,11 @@ fn a_new_text_of_another_size_is_placed_again() {
     let folded: NodeId = host.id("folded");
     host.rt.set_text(&mut host.page, folded, "40");
     host.frame("the first write of the label that folds");
-    let one_line: Rect = host.rect("folded");
+    let one_line: RectEpx = host.rect("folded");
     host.rt.set_text(&mut host.page, folded, "40 and a good many more words");
     let st: LayoutStats = host.frame("more lines on a label of a written width");
     assert!(st.placed > 0, "more lines placed nothing: {st:?}");
-    let grown: Rect = host.rect("folded");
+    let grown: RectEpx = host.rect("folded");
     assert!(grown.w == one_line.w && grown.h > one_line.h, "the label did not grow by its new lines: {grown:?} from {one_line:?}");
 }
 
@@ -270,7 +271,7 @@ fn a_text_change_after_a_change_under_a_fixed_box_is_still_seen() {
     host.rt.set_text(&mut host.page, deep, "yes, longer");
     let st: LayoutStats = host.frame("a longer label inside the box of a written size");
     assert!(!st.full, "{st:?}");
-    let beside: Rect = host.rect("beside");
+    let beside: RectEpx = host.rect("beside");
     host.rt.set_text(&mut host.page, press, "go, a much longer word");
     host.frame("a longer text on the button");
     assert!(host.rect("beside").x > beside.x, "the label beside the button did not move when the button grew: {:?} from {beside:?}", host.rect("beside"));

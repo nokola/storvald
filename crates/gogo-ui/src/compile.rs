@@ -12,6 +12,7 @@ use crate::page::*;
 use crate::runtime::{DISABLED, SELECTED};
 use crate::parser::parse;
 use crate::placement::PlacementSlip;
+use crate::units::*;
 
 /// Reads a `uses "path"` file relative to the current one; `None` = not found.
 pub type Loader<'a> = &'a dyn Fn(&str) -> Option<String>;
@@ -3187,7 +3188,7 @@ impl<'a> Compiler<'a> {
     /// A `$ref` passes as `Unset` — layout resolves it.
     fn track_spec(&mut self, v: &AstValue, line: u32, key: &str) -> Option<Len> {
         match v {
-            AstValue::Num { value, .. } => Some(Len::Exact(*value)),
+            AstValue::Num { value, .. } => Some(Len::Exact(Epx(*value))),
             AstValue::Ident { word, .. } if word.eq_ignore_ascii_case("hug") => Some(Len::Hug(1.0)),
             AstValue::Ident { word, .. } if word.eq_ignore_ascii_case("fill") => Some(Len::Fill(1.0)),
             AstValue::Ident { word, .. } if word.eq_ignore_ascii_case("auto") => {
@@ -3546,7 +3547,7 @@ impl<'a> Compiler<'a> {
         for r in 0..nrows {
             let mut row = AstNode { type_word: "row".to_string(), line: n.line, ..Default::default() };
             match row_specs[r] {
-                Len::Exact(v) => row.props.push(AstProp { key: "height".to_string(), value: AstValue::Num { value: v, unit: String::new() }, line: n.line, origin: n.origin }),
+                Len::Exact(v) => row.props.push(AstProp { key: "height".to_string(), value: AstValue::Num { value: v.0, unit: String::new() }, line: n.line, origin: n.origin }),
                 Len::Fill(w) if w == 1.0 => row.props.push(AstProp { key: "height".to_string(), value: AstValue::Ident { word: "fill".to_string(), opacity: None, pos: None }, line: n.line, origin: n.origin }),
                 Len::Fill(w) => row.props.push(AstProp { key: "height".to_string(), value: AstValue::Call { name: "fill".to_string(), args: vec![AstValue::Num { value: w, unit: String::new() }] }, line: n.line, origin: n.origin }),
                 _ => {}
@@ -3592,7 +3593,7 @@ impl<'a> Compiler<'a> {
     /// heights use the row form.
     fn area_height(&mut self, tok: &str, line: u32) -> Option<Len> {
         if let Ok(v) = tok.parse::<f32>() {
-            return Some(Len::Exact(v));
+            return Some(Len::Exact(Epx(v)));
         }
         if let Some(inner) = tok.strip_prefix("fill(").and_then(|s| s.strip_suffix(')')) {
             let Ok(w) = inner.trim().parse::<f32>() else {
@@ -7056,7 +7057,7 @@ impl<'a> Compiler<'a> {
                 let both_follow: bool = (matches!(pl.width, Len::Fill(_)) && matches!(pl.height, Len::Fill(_))) || (pl.width == Len::Unset && pl.height == Len::Unset);
                 let height_drives: bool = matches!(pl.height, Len::Exact(_)) || (matches!(pl.height, Len::Fill(_)) && !spelled(pl.width));
                 for (word, floor, follows) in [("width", pl.min_width, both_follow || height_drives), ("height", pl.min_height, both_follow || !height_drives)] {
-                    if floor > 0.0 && follows {
+                    if floor > Epx(0.0) && follows {
                         self.error("G1017", n.line, format!("`min_{word}=` beside `aspect=`: the {word} follows the ratio here and its floor is never read — put the floor on the side that drives the ratio, or drop it"));
                     }
                 }
@@ -7283,7 +7284,7 @@ impl<'a> Compiler<'a> {
         // A written box of 1 epx or less is an anchor, not a container: it
         // clips its content like any written size, so a child hanging off
         // it vanishes unless the file says the child is a satellite.
-        let anchor = matches!(tmp.node.placement.width, Len::Exact(w) if w <= 1.0) && matches!(tmp.node.placement.height, Len::Exact(h) if h <= 1.0);
+        let anchor = matches!(tmp.node.placement.width, Len::Exact(w) if w <= Epx(1.0)) && matches!(tmp.node.placement.height, Len::Exact(h) if h <= Epx(1.0));
         if anchor && tmp.children.iter().any(|c| !c.props.iter().any(|p| p.key == PropKey::Overlay && p.value == Value::VBool(true))) {
             let name = if tmp.node.name == NO_STR { n.type_word.clone() } else { self.page.str(tmp.node.name).to_string() };
             self.warning("G0074", n.line, format!("`{name}` is a 1x1 box: it clips its children — mark the parts that hang off it `overlay=true` (satellites, not content)"));
@@ -9018,7 +9019,7 @@ impl<'a> Compiler<'a> {
             while a != NO_NODE {
                 let ap = self.page.nodes[a].placement;
                 // A floor is a real width: the label wraps at it.
-                if ap.min_width > 0.0 {
+                if ap.min_width > Epx(0.0) {
                     break;
                 }
                 match ap.width {
@@ -9234,8 +9235,8 @@ impl<'a> Compiler<'a> {
                 any
             };
             let np = &self.page.nodes[i].placement;
-            let hug_w = matches!(pp.width, Len::Hug(_) | Len::Unset) && pp.min_width <= 0.0;
-            let hug_h = matches!(pp.height, Len::Hug(_) | Len::Unset) && pp.min_height <= 0.0;
+            let hug_w = matches!(pp.width, Len::Hug(_) | Len::Unset) && pp.min_width <= Epx(0.0);
+            let hug_h = matches!(pp.height, Len::Hug(_) | Len::Unset) && pp.min_height <= Epx(0.0);
             if matches!(np.width, Len::Fill(_)) && hug_w && !siblings_size[0] || matches!(np.height, Len::Fill(_)) && hug_h && !siblings_size[1] {
                 self.error_at(i, "G0078", self.page.nodes[i].line, "an overlay `fill` axis under a hug parent with no non-overlay child — nothing determines the size; give the parent a size or the overlay an exact one");
             }
@@ -9484,12 +9485,12 @@ impl<'a> Compiler<'a> {
             let pl = &self.page.nodes[list].placement;
             // A List whose own line sizes it (a height, `hug`, a floor) is
             // not starved: a height is the fix the warning names.
-            let sized: bool = matches!(pl.height, Len::Hug(_) | Len::Exact(_)) || pl.min_height > 0.0;
+            let sized: bool = matches!(pl.height, Len::Hug(_) | Len::Exact(_)) || pl.min_height > Epx(0.0);
             if !sized {
                 let mut a = self.page.nodes[list].parent;
                 while a != NO_NODE {
                     let an = &self.page.nodes[a];
-                    if matches!(an.placement.height, Len::Exact(_)) || an.placement.min_height > 0.0 {
+                    if matches!(an.placement.height, Len::Exact(_)) || an.placement.min_height > Epx(0.0) {
                         break;
                     }
                     if an.kind == Kind::Scroll {
@@ -9579,7 +9580,7 @@ impl<'a> Compiler<'a> {
             }
             let p0 = self.page.props.len() as u32;
             self.page.props.push(Prop { key: PropKey::BorderColor, value: Value::VColor(BUTTON_FOCUS_RING) });
-            self.page.props.push(Prop { key: PropKey::BorderThickness, value: Value::VNum(BUTTON_FOCUS_RING_EPX) });
+            self.page.props.push(Prop { key: PropKey::BorderThickness, value: Value::VNum(BUTTON_FOCUS_RING_EPX.0) });
             self.page.whens.push(When { state: State::Focused, props: (p0, 2), of: NO_NODE, line: self.page.nodes[i].line });
             self.page.nodes[i].whens = (n0, wc + 1);
         }
@@ -9998,7 +9999,7 @@ mod tests {
         let b = p.find("b").unwrap();
         // Node prop wins over style base on lookup (later in the range).
         assert_eq!(p.prop(b, PropKey::Background), Some(Value::VColor(Color_Straight_Srgb_4xU8_RGBA([0x11, 0x22, 0x33, 0xFF]))));
-        assert_eq!(p.nodes[b].placement.min_height, 36.0);
+        assert_eq!(p.nodes[b].placement.min_height, Epx(36.0));
         let whens: Vec<State> = p.whens[p.nodes[b].whens.0 as usize..].iter().map(|w| w.state).collect();
         // Stored in the order they win, lowest rank first. The Focused is
         // the injected default focus ring (D129, GP26 step 2) — every
@@ -10094,12 +10095,12 @@ mod tests {
         let p = ok("View v {\n Panel a halign=center, valign=bottom, margin=16, width=fill, max_width=380, height=hug\n Panel b 44x44, margin_left=-10\n Column c { gap 12; gap fill; gap fill(2) }\n}\n");
         let a = p.nodes[p.find("a").unwrap().index()].placement;
         assert_eq!(a.halign, Align::Center);
-        assert_eq!(a.margin, [None, None, None, Some(16.0)]);
-        assert_eq!(a.max_width, Some(380.0));
+        assert_eq!(a.margin, [None, None, None, Some(Epx(16.0))]);
+        assert_eq!(a.max_width, Some(Epx(380.0)));
         assert_eq!(a.height, Len::Hug(0.0));
         let b = p.nodes[p.find("b").unwrap().index()].placement;
-        assert_eq!(b.width, Len::Exact(44.0));
-        assert_eq!(b.margin[0], Some(-10.0));
+        assert_eq!(b.width, Len::Exact(Epx(44.0)));
+        assert_eq!(b.margin[0], Some(Epx(-10.0)));
         let c = p.find("c").unwrap();
         let gaps: Vec<(f32, bool)> = p.children(c).map(|i| (p.nodes[i].gap, p.nodes[i].gap_fill)).collect();
         assert_eq!(gaps, vec![(12.0, false), (1.0, true), (2.0, true)]);

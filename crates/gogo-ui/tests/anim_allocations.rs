@@ -8,7 +8,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
 use gogo_ui::anim::Finish;
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{NodeId, Page, StrId};
 use gogo_ui::runtime::{Hook, Runtime};
 use gogo_ui::{Draw, KeptFrame, compile, has_errors};
@@ -82,7 +82,7 @@ View v on:show=play(slideIn), on:hide=play(slideOut), on:uncover=play(comeBack) 
 }
 "#;
 
-const VIEW: Rect = Rect { x: 0.0, y: 0.0, w: 200.0, h: 100.0 };
+const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 200.0, 100.0);
 const FRAME_SECONDS: f32 = 1.0 / 60.0;
 
 /// A page with its runtime and what a host keeps for it between frames.

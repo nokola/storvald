@@ -46,7 +46,7 @@ use std::ops::Range;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use gogo_ui::layout::TextMeasure;
-use gogo_ui::{FontKey, ImageKey};
+use gogo_ui::{Epx, FontKey, ImageKey, Px, PxPerEpx, SizeEpx, SizePx};
 
 mod parley_parts;
 use parley_parts::Face;
@@ -58,7 +58,7 @@ use parley_parts::Face;
 /// screen. A gap fixed in device pixels is three times as wide, measured
 /// against the letters, on a screen with 1 device pixel per epx as on a
 /// phone with 3.
-pub const LINE_GAP_EPX: f32 = 1.0;
+pub const LINE_GAP_EPX: Epx = Epx(1.0);
 
 /// The size of a label's text on one screen, in device pixels: its font
 /// size and the gap between two of its lines.
@@ -71,13 +71,13 @@ pub const LINE_GAP_EPX: f32 = 1.0;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextPx {
     /// The font size: a whole number of device pixels, 1 or more.
-    pub font_size: f32,
+    pub font_size: Px,
     /// The gap between two lines: a whole number of device pixels.
-    pub line_gap: f32,
+    pub line_gap: Px,
 }
 
 impl TextPx {
-    /// The size of text of `font_size_epx` on a screen that has `epx`
+    /// The size of text of `font_size` on a screen that has `px_per_epx`
     /// device pixels per epx.
     ///
     /// The font size is cut down to a whole pixel. The gap is
@@ -87,15 +87,15 @@ impl TextPx {
     /// Needed whole because glyphs are rasterized on whole pixels: with a
     /// gap of 2.6 pixels the lines of one label would sit 2 and 3 pixels
     /// apart in turns.
-    pub fn from_epx(font_size_epx: f32, epx: f32) -> TextPx {
-        TextPx { font_size: (font_size_epx * epx).floor().max(1.0), line_gap: (LINE_GAP_EPX * epx).round().max(1.0) }
+    pub fn from_epx(font_size: Epx, px_per_epx: PxPerEpx) -> TextPx {
+        TextPx { font_size: (font_size * px_per_epx).floor().max(Px(1.0)), line_gap: (LINE_GAP_EPX * px_per_epx).round().max(Px(1.0)) }
     }
 
     /// A size for text that is one line, where no gap shows: one glyph
     /// (`TextEngine::glyph`), or letters rasterized ahead of their first
     /// frame (`TextEngine::warm`).
-    fn one_line(font_size: f32) -> TextPx {
-        TextPx { font_size, line_gap: 0.0 }
+    fn one_line(font_size: Px) -> TextPx {
+        TextPx { font_size, line_gap: Px::ZERO }
     }
 }
 
@@ -203,20 +203,21 @@ impl FaceMetrics {
     /// needs both rounded up: 24 px Roboto is 23 + 6 = 29 px. Rounding
     /// the sum instead gives round(28.13) = 28, one pixel short on every
     /// row of a list.
-    pub fn font_height(&self, font_size: f32) -> f32 {
-        let scale = font_size / self.units_per_em;
-        (self.ascent * scale).ceil() + (self.descent * scale).ceil()
+    pub fn font_height(&self, font_size: Px) -> Px {
+        // Pixels per font unit: a face's own numbers have no unit of ours.
+        let scale: f32 = font_size.0 / self.units_per_em;
+        Px((self.ascent * scale).ceil() + (self.descent * scale).ceil())
     }
 
     /// The pitch between lines: the face height plus the line gap.
-    pub fn line_height(&self, size: TextPx) -> f32 {
+    pub fn line_height(&self, size: TextPx) -> Px {
         self.font_height(size.font_size) + size.line_gap
     }
 
     /// The box height of `lines` lines: the gap sits only BETWEEN lines
     /// (lines × font height + (lines − 1) × the line gap).
-    pub fn block_height(&self, size: TextPx, lines: f32) -> f32 {
-        let n = lines.max(1.0);
+    pub fn block_height(&self, size: TextPx, lines: f32) -> Px {
+        let n: f32 = lines.max(1.0);
         n * self.font_height(size.font_size) + (n - 1.0) * size.line_gap
     }
 }
@@ -257,10 +258,10 @@ impl Slot {
 /// One glyph to draw: a rect in device pixels and the uv of its texels.
 #[derive(Clone, Copy, Debug)]
 pub struct GlyphQuad {
-    pub x: f32,
-    pub y: f32,
-    pub w: f32,
-    pub h: f32,
+    pub x: Px,
+    pub y: Px,
+    pub w: Px,
+    pub h: Px,
     pub uv: [f32; 4],
     /// The texels are colors (an emoji): draw them as they are, the text
     /// color's alpha only. False = coverage, tinted by the text color.
@@ -371,7 +372,7 @@ pub struct HostColorGlyph {
 /// The host's emoji painter: the text of one shaped cluster ("😀",
 /// "👨‍👩‍👧", a flag pair) and the font size in device px; `None` = the
 /// host draws nothing for it (the engine then tries swash).
-pub type HostColorGlyphPainter = Box<dyn FnMut(&str, f32) -> Option<HostColorGlyph>>;
+pub type HostColorGlyphPainter = Box<dyn FnMut(&str, Px) -> Option<HostColorGlyph>>;
 
 /// A page id or a page version no page of this process has had, never 0.
 ///
@@ -702,7 +703,7 @@ impl Atlas {
 /// A text's measured size as the engine keeps it.
 #[derive(Clone, Copy, Debug)]
 struct KeptMeasure {
-    size: (f32, f32),
+    size: SizePx,
     /// See `TextEngine::is_settled`.
     is_settled: bool,
 }
@@ -832,14 +833,14 @@ pub struct TextEngine {
 const NARROWEST_WRAP_KEY: u8 = u8::MAX;
 
 /// The measure / shape cache key: a hash over the request, no allocation.
-fn cache_key(text: &str, size: TextPx, max_width: Option<f32>, font: Option<&str>, box_w: f32, halign: u8) -> u64 {
+fn cache_key(text: &str, size: TextPx, max_width: Option<Px>, font: Option<&str>, box_w: Px, halign: u8) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     text.hash(&mut h);
-    size.font_size.to_bits().hash(&mut h);
-    size.line_gap.to_bits().hash(&mut h);
-    max_width.unwrap_or(-1.0).to_bits().hash(&mut h);
+    size.font_size.0.to_bits().hash(&mut h);
+    size.line_gap.0.to_bits().hash(&mut h);
+    max_width.map_or(-1.0, |width| width.0).to_bits().hash(&mut h);
     font.unwrap_or("").hash(&mut h);
-    box_w.to_bits().hash(&mut h);
+    box_w.0.to_bits().hash(&mut h);
     halign.hash(&mut h);
     h.finish()
 }
@@ -901,8 +902,8 @@ impl TextEngine {
     /// The one glyph of `ch` at `font_size` px with the pen at the origin:
     /// its ink box and atlas uv, or None when the face draws nothing for
     /// it. The `text_fit=stretch` word maps this box onto a Label's rect.
-    pub fn glyph(&mut self, ch: &str, font_size: f32, font: Option<&str>) -> Option<GlyphQuad> {
-        self.shape(ch, TextPx::one_line(font_size), None, font, 0.0, 0.0, 0.0, 0).into_iter().find(|g| g.w > 0.0 && g.h > 0.0)
+    pub fn glyph(&mut self, ch: &str, font_size: Px, font: Option<&str>) -> Option<GlyphQuad> {
+        self.shape(ch, TextPx::one_line(font_size), None, font, Px(0.0), Px(0.0), Px(0.0), 0).into_iter().find(|g| g.w > Px(0.0) && g.h > Px(0.0))
     }
 
     /// The letters' atlas: 8-bit coverage, in pages.
@@ -1009,7 +1010,7 @@ impl TextEngine {
     /// Shapes `text` into glyph quads with the pen at (x, y) = the top-left
     /// of the text box; rasterizes new glyphs into the atlas. `halign`:
     /// 0 start, 1 center, 2 end within `box_w` (when wrapping).
-    pub fn shape(&mut self, text: &str, size: TextPx, max_width: Option<f32>, font: Option<&str>, x: f32, y: f32, box_w: f32, halign: u8) -> Vec<GlyphQuad> {
+    pub fn shape(&mut self, text: &str, size: TextPx, max_width: Option<Px>, font: Option<&str>, x: Px, y: Px, box_w: Px, halign: u8) -> Vec<GlyphQuad> {
         let mut out: Vec<GlyphQuad> = Vec::new();
         self.shape_into(text, size, max_width, font, x, y, box_w, halign, &mut out);
         out
@@ -1021,7 +1022,7 @@ impl TextEngine {
     /// through here: a run the cache holds then costs no allocation, so a
     /// frame that shows only cached text allocates nothing.
     #[allow(clippy::too_many_arguments)]
-    pub fn shape_into(&mut self, text: &str, size: TextPx, max_width: Option<f32>, font: Option<&str>, x: f32, y: f32, box_w: f32, halign: u8, out: &mut Vec<GlyphQuad>) {
+    pub fn shape_into(&mut self, text: &str, size: TextPx, max_width: Option<Px>, font: Option<&str>, x: Px, y: Px, box_w: Px, halign: u8, out: &mut Vec<GlyphQuad>) {
         let (dx, dy) = (x.round(), y.round());
         let key = cache_key(text, size, max_width, font, box_w, halign);
         if let Some(kept) = self.shape_cache.get(&key) {
@@ -1043,7 +1044,7 @@ impl TextEngine {
 
     /// Shapes `text` into quads with the pen at the origin, and notes
     /// which atlas pages and big glyphs they use.
-    fn shape_uncached(&mut self, text: &str, size: TextPx, max_width: Option<f32>, font: Option<&str>, box_w: f32, halign: u8) -> KeptShape {
+    fn shape_uncached(&mut self, text: &str, size: TextPx, max_width: Option<Px>, font: Option<&str>, box_w: Px, halign: u8) -> KeptShape {
         let mut out: Vec<GlyphQuad> = Vec::new();
         let is_settled: bool = self.shape_pass(text, size, max_width, font, box_w, halign, &mut out);
         // A big glyph this run found drawn is shaped now, like one it
@@ -1064,7 +1065,7 @@ impl TextEngine {
     /// The host's raster of `cluster` packed into the color atlas; `None`
     /// = the host drew nothing (the caller falls back to swash).
     fn host_slot(&mut self, cluster: &str, font_size_bits: u32) -> Option<Option<Slot>> {
-        let painted: HostColorGlyph = (self.host_color_glyph_painter.as_mut()?)(cluster, f32::from_bits(font_size_bits))?;
+        let painted: HostColorGlyph = (self.host_color_glyph_painter.as_mut()?)(cluster, Px(f32::from_bits(font_size_bits)))?;
         if painted.width == 0 || painted.height == 0 || painted.rgba.len() != (painted.width * painted.height * 4) as usize {
             return Some(Some(Slot::without_ink(true)));
         }
@@ -1157,8 +1158,8 @@ impl TextEngine {
     ///
     /// Needed so that the first frame that shows them rasterizes nothing:
     /// a host calls it at start with the letters its first screen shows.
-    pub fn warm(&mut self, chars: &str, font_size: f32, font: Option<&str>) {
-        let _ = self.shape(chars, TextPx::one_line(font_size), None, font, 0.0, 0.0, 0.0, 0);
+    pub fn warm(&mut self, chars: &str, font_size: Px, font: Option<&str>) {
+        let _ = self.shape(chars, TextPx::one_line(font_size), None, font, Px::ZERO, Px::ZERO, Px::ZERO, 0);
     }
 }
 
@@ -1194,7 +1195,7 @@ fn embolden(mask: &[u8], w: u32, h: u32, grow: u32) -> Vec<u8> {
 /// pixels the engine shapes in, and back.
 pub struct EpxMeasure<'a> {
     pub engine: &'a RefCell<TextEngine>,
-    pub epx: f32,
+    pub px_per_epx: PxPerEpx,
     /// The page's default font key (the `theme { font = … }` line).
     pub font: Option<String>,
     /// (width, height) px by `ImageKey` for `aspect=natural`; `None` = no
@@ -1203,21 +1204,21 @@ pub struct EpxMeasure<'a> {
 }
 
 impl TextMeasure for EpxMeasure<'_> {
-    fn measure(&self, text: &str, font_size: f32, max_width: Option<f32>, font: Option<&str>) -> (f32, f32) {
+    fn measure(&self, text: &str, font_size: Epx, max_width: Option<Epx>, font: Option<&str>) -> SizeEpx {
         let mut e = self.engine.borrow_mut();
         // `TextPx::from_epx` is how a renderer sizes the label when it
         // draws it, so the label is measured at the size it is drawn at.
-        let (w, h) = e.measure(text, TextPx::from_epx(font_size, self.epx), max_width.map(|w| w * self.epx), font.or(self.font.as_deref()));
-        (w / self.epx, h / self.epx)
+        let size: SizePx = e.measure(text, TextPx::from_epx(font_size, self.px_per_epx), max_width.map(|w| w * self.px_per_epx), font.or(self.font.as_deref()));
+        size / self.px_per_epx
     }
 
-    fn narrowest_wrap(&self, text: &str, font_size: f32, font: Option<&str>) -> f32 {
+    fn narrowest_wrap(&self, text: &str, font_size: Epx, font: Option<&str>) -> Epx {
         let mut e = self.engine.borrow_mut();
-        e.narrowest_wrap(text, TextPx::from_epx(font_size, self.epx), font.or(self.font.as_deref())) / self.epx
+        e.narrowest_wrap(text, TextPx::from_epx(font_size, self.px_per_epx), font.or(self.font.as_deref())) / self.px_per_epx
     }
 
-    fn image_size(&self, key: ImageKey) -> Option<(f32, f32)> {
-        self.images.get(key.index()).copied().flatten().map(|(w, h)| (w as f32, h as f32))
+    fn image_size(&self, key: ImageKey) -> Option<SizePx> {
+        self.images.get(key.index()).copied().flatten().map(|(w, h)| SizePx::new(w as f32, h as f32))
     }
 
     /// Everything that changes an answer without the page changing: the
@@ -1227,7 +1228,7 @@ impl TextMeasure for EpxMeasure<'_> {
     /// retained layout compares one number per frame.
     fn identity(&self) -> u64 {
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        self.epx.to_bits().hash(&mut h);
+        self.px_per_epx.0.to_bits().hash(&mut h);
         self.font.hash(&mut h);
         self.images.hash(&mut h);
         h.finish()
@@ -1254,7 +1255,7 @@ mod tests {
             (0.2, 0.25, 1.0, 1.0),
         ];
         for (font_size_epx, epx, font_px, gap_px) in rows {
-            assert_eq!(TextPx::from_epx(font_size_epx, epx), TextPx { font_size: font_px, line_gap: gap_px }, "{font_size_epx} epx at {epx} device pixels per epx");
+            assert_eq!(TextPx::from_epx(Epx(font_size_epx), PxPerEpx(epx)), TextPx { font_size: Px(font_px), line_gap: Px(gap_px) }, "{font_size_epx} epx at {epx} device pixels per epx");
         }
     }
 
@@ -1264,12 +1265,12 @@ mod tests {
     fn a_block_has_a_gap_between_lines_only() {
         let m: FaceMetrics = FaceMetrics::FALLBACK;
         // 24 px of Roboto's metrics: 23 up, 6 down.
-        assert_eq!(m.font_height(24.0), 29.0);
-        let one: TextPx = TextPx { font_size: 24.0, line_gap: 1.0 };
-        let three: TextPx = TextPx { font_size: 24.0, line_gap: 3.0 };
-        assert_eq!((m.block_height(one, 1.0), m.block_height(three, 1.0)), (29.0, 29.0), "one line: no gap");
-        assert_eq!((m.block_height(one, 3.0), m.block_height(three, 3.0)), (89.0, 93.0), "three lines: two gaps");
-        assert_eq!((m.line_height(one), m.line_height(three)), (30.0, 32.0), "the pitch from one line to the next");
-        assert_eq!(m.block_height(one, 0.0), 29.0, "an empty label is one line tall");
+        assert_eq!(m.font_height(Px(24.0)), Px(29.0));
+        let one: TextPx = TextPx { font_size: Px(24.0), line_gap: Px(1.0) };
+        let three: TextPx = TextPx { font_size: Px(24.0), line_gap: Px(3.0) };
+        assert_eq!((m.block_height(one, 1.0), m.block_height(three, 1.0)), (Px(29.0), Px(29.0)), "one line: no gap");
+        assert_eq!((m.block_height(one, 3.0), m.block_height(three, 3.0)), (Px(89.0), Px(93.0)), "three lines: two gaps");
+        assert_eq!((m.line_height(one), m.line_height(three)), (Px(30.0), Px(32.0)), "the pitch from one line to the next");
+        assert_eq!(m.block_height(one, 0.0), Px(29.0), "an empty label is one line tall");
     }
 }

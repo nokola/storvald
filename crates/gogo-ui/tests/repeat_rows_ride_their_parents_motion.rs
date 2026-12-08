@@ -10,10 +10,11 @@
 use gogo_ui::anim::Finish;
 use gogo_ui::KeptFrame;
 use gogo_ui::draw::{Draw, draw};
-use gogo_ui::layout::{FixedAdvance, Rect, layout};
+use gogo_ui::layout::{FixedAdvance, RectEpx, layout};
 use gogo_ui::page::NodeId;
 use gogo_ui::runtime::{Runtime, resolve, resolve_animated};
 use gogo_ui::{Compiled, compile};
+use gogo_ui::Epx;
 
 fn ok(src: &str) -> Compiled {
     let c = compile(src, &|_| None);
@@ -23,8 +24,8 @@ fn ok(src: &str) -> Compiled {
 
 const SHEET: &str = "anim slideUp { sheet.translate.y from=100%, to=0, duration=1 }\nView v {\n    Layers width=fill, height=fill {\n        Panel sheet width=fill, height=100, valign=bottom {\n            Column width=fill {\n                repeat rows capacity=2 { Label r text=\"row\", height=20 }\n            }\n        }\n        Panel later width=fill, height=10, valign=top\n    }\n}\n";
 
-fn view() -> Rect {
-    Rect::new(0.0, 0.0, 200.0, 400.0)
+fn view() -> RectEpx {
+    RectEpx::new(0.0, 0.0, 200.0, 400.0)
 }
 
 /// Mid-slide, a row's drawn text sits exactly one sheet-translate below
@@ -40,21 +41,21 @@ fn cloned_rows_move_with_the_sheet_they_hang_under() {
     let row1: NodeId = page.find("rows/1/r").expect("the second row's label");
     assert!(row1 > page.find("later").unwrap(), "the precondition: the row is cloned past the sheet's later sibling");
     let res = resolve(&page, &rt);
-    let rest: Vec<Rect> = rt.glide(layout(&page, &res, view(), &FixedAdvance));
-    let rest_row: Rect = rest[row1];
-    assert!(rest_row.h > 0.0, "the row laid out: {rest_row:?}");
+    let rest: Vec<RectEpx> = rt.glide(layout(&page, &res, view(), &FixedAdvance));
+    let rest_row: RectEpx = rest[row1];
+    assert!(rest_row.h > Epx(0.0), "the row laid out: {rest_row:?}");
     let slide = page.intern_lookup("slideUp");
     rt.play_id(&page, slide, Finish::Nothing);
     rt.tick(&mut page, 0.5);
     let mut f = KeptFrame::fresh(&page, resolve_animated(&page, &mut rt), view(), &FixedAdvance);
-    let ty: f32 = f.look().motion[sheet.index()].translate[1];
-    assert!(ty > 1.0 && ty < 99.0, "mid-slide the sheet is part-way down: {ty}");
+    let ty: Epx = f.look().motion[sheet.index()].translate.y;
+    assert!(ty > Epx(1.0) && ty < Epx(99.0), "mid-slide the sheet is part-way down: {ty}");
     f.glide(&mut rt);
     let text = page.intern_lookup("row");
     let list: Vec<Draw> = draw(&page, f.frame());
-    let drawn: Vec<Rect> = list.iter().filter_map(|d| match d { Draw::Text { rect, text: t, .. } if *t == text => Some(*rect), _ => None }).collect();
+    let drawn: Vec<RectEpx> = list.iter().filter_map(|d| match d { Draw::Text { rect, text: t, .. } if *t == text => Some(*rect), _ => None }).collect();
     assert_eq!(drawn.len(), 2, "both rows drew their text: {drawn:?}");
-    let row1_drawn: Rect = drawn[1];
-    assert!((row1_drawn.y - (rest_row.y + ty)).abs() < 0.01, "row 1's text rides the sheet: drawn {row1_drawn:?}, rest {rest_row:?}, sheet translate {ty}");
-    assert!((row1_drawn.x - rest_row.x).abs() < 0.01);
+    let row1_drawn: RectEpx = drawn[1];
+    assert!((row1_drawn.y - (rest_row.y + ty)).abs() < Epx(0.01), "row 1's text rides the sheet: drawn {row1_drawn:?}, rest {rest_row:?}, sheet translate {ty}");
+    assert!((row1_drawn.x - rest_row.x).abs() < Epx(0.01));
 }

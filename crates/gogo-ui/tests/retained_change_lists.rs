@@ -15,9 +15,10 @@
 use gogo_ui::draw::{Draw, DrawStats};
 use gogo_ui::layout::LayoutStats;
 use gogo_ui::runtime::{HELD, Runtime, SELECTED};
-use gogo_ui::{ArrangementId, Finish, FixedAdvance, KeptFrame, NodeId, Page, PropKey, Rect, Value, compile, draw, has_errors, layout};
+use gogo_ui::{ArrangementId, Finish, FixedAdvance, KeptFrame, NodeId, Page, PropKey, RectEpx, Value, compile, draw, has_errors, layout};
+use gogo_ui::PointEpx;
 
-const VIEWPORT: Rect = Rect { x: 0.0, y: 0.0, w: 400.0, h: 800.0 };
+const VIEWPORT: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
 
 /// A page with a box code moves, a column that shows, a Scroll, a button
 /// with a timed `when held` look, one with an untimed one, a Check, an anim, a seat an arrangement fills,
@@ -88,8 +89,8 @@ impl Host {
 
     fn check(&mut self, what: &str) {
         assert!(self.kept.look() == self.rt.resolved(), "{what}: the host's copy of the look differs from the runtime's look");
-        let plain_rects: Vec<Rect> = layout(&self.page, self.rt.resolved(), VIEWPORT, &FixedAdvance);
-        let kept_rects: Vec<Rect> = self.rt.layout_retained(&self.page, VIEWPORT, &FixedAdvance).to_vec();
+        let plain_rects: Vec<RectEpx> = layout(&self.page, self.rt.resolved(), VIEWPORT, &FixedAdvance);
+        let kept_rects: Vec<RectEpx> = self.rt.layout_retained(&self.page, VIEWPORT, &FixedAdvance).to_vec();
         if let Some(i) = (0..plain_rects.len()).find(|i| kept_rects[*i] != plain_rects[*i]) {
             panic!("{what}: node {i} (`{}`) is laid out at {:?}, a plain layout puts it at {:?}", self.page.str(self.page.nodes[i].name), kept_rects[i], plain_rects[i]);
         }
@@ -159,7 +160,7 @@ fn a_part_shown_and_hidden_again_shows_what_a_plain_layout_and_walk_show() {
     host.frame("the handle as dim as before");
     // A state bit, a scroll offset and a write in one frame.
     host.rt.set_state(press, HELD, true);
-    host.rt.scroll[strip.index()] = [0.0, 12.0];
+    host.rt.scroll[strip.index()] = PointEpx::new(0.0, 12.0);
     host.rt.dirty = true;
     host.rt.set_prop(handle, PropKey::MarginTop, Value::VNum(90.0));
     let (_, draw): (LayoutStats, DrawStats) = host.frame("a press, a pan and a move");
@@ -184,7 +185,7 @@ fn a_part_shown_and_hidden_again_shows_what_a_plain_layout_and_walk_show() {
     host.frame("the tick taken back");
     host.rt.set_visible(&mut host.page, hidden_part, false);
     host.frame("the part hides again");
-    host.rt.scroll[strip.index()] = [0.0, 0.0];
+    host.rt.scroll[strip.index()] = PointEpx::new(0.0, 0.0);
     host.rt.dirty = true;
     host.rt.clear_prop(handle, PropKey::MarginLeft);
     host.frame("a write taken back and the pan undone");
@@ -252,7 +253,7 @@ fn a_motion_that_lands_after_the_resolve_is_drawn() {
     host.rt.resolve_retained(&host.page);
     host.rt.tap_pulse(press);
     host.rt.tick(&mut host.page, 0.03);
-    let mut rects: Vec<Rect> = host.rt.layout_retained(&host.page, VIEWPORT, &FixedAdvance).to_vec();
+    let mut rects: Vec<RectEpx> = host.rt.layout_retained(&host.page, VIEWPORT, &FixedAdvance).to_vec();
     host.rt.glide_in_place(&mut rects);
     host.rt.compose_motion();
     assert!(host.rt.resolved().motion[press.index()].swing > 0.0, "the pulse swings the button");

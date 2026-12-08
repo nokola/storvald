@@ -23,7 +23,10 @@ use std::sync::Arc;
 use gogo_text::{EpxMeasure, TextEngine};
 use gogo_ui::page::StaticPage;
 use gogo_ui::reload::{Refused, Reloader};
-use gogo_ui::{ArrangementId, Buttons, Draw, Event, EventList, ImageKey, Images, Input, KeptFrame, Key, Kind, Locale, MOUSE_ID, Mods, NodeId, NodeName, Orientation, Page, Phase, PropKey, Rect, Runtime, ScreenClass, Touch, Value, hit};
+use gogo_ui::{ArrangementId, Buttons, Draw, Event, EventList, ImageKey, Images, Input, KeptFrame, Key, Kind, Locale, MOUSE_ID, Mods, NodeId, NodeName, Orientation, Page, Phase, PropKey, RectEpx, Runtime, ScreenClass, Touch, Value, hit};
+use gogo_ui::{EdgesEpx, Epx, PointEpx, Px, PxPerEpx, SizePx};
+#[cfg(feature = "ads")]
+use gogo_ui::SizeEpx;
 
 /// Every picture an app's pages name or its code shows, with what the host
 /// keeps about each: its size, whether it loads late, and the file bytes
@@ -376,24 +379,23 @@ impl UiAssets {
         self.locale = locale;
     }
 
-    /// What layout measures text and pictures with, at `epx` device pixels
-    /// per epx.
-    pub fn measure(&self, epx: f32) -> EpxMeasure<'_> {
-        EpxMeasure { engine: &self.text, epx, font: None, images: self.images.sizes() }
+    /// What layout measures text and pictures with, at `px_per_epx`.
+    pub fn measure(&self, px_per_epx: PxPerEpx) -> EpxMeasure<'_> {
+        EpxMeasure { engine: &self.text, px_per_epx, font: None, images: self.images.sizes() }
     }
 
     /// What a page of these assets is laid out with: `measure`, and with
     /// the cargo feature `ads` the ad service's banner sizes.
     #[cfg(not(feature = "ads"))]
-    pub(crate) fn page_measure(&self, epx: f32) -> EpxMeasure<'_> {
-        self.measure(epx)
+    pub(crate) fn page_measure(&self, px_per_epx: PxPerEpx) -> EpxMeasure<'_> {
+        self.measure(px_per_epx)
     }
 
     /// What a page of these assets is laid out with: `measure`, and the
     /// ad service's banner sizes.
     #[cfg(feature = "ads")]
-    pub(crate) fn page_measure(&self, epx: f32) -> PageMeasure<'_> {
-        PageMeasure { text: self.measure(epx), ads: &self.ads }
+    pub(crate) fn page_measure(&self, px_per_epx: PxPerEpx) -> PageMeasure<'_> {
+        PageMeasure { text: self.measure(px_per_epx), ads: &self.ads }
     }
 }
 
@@ -408,22 +410,22 @@ pub(crate) struct PageMeasure<'a> {
 #[cfg(feature = "ads")]
 impl gogo_ui::layout::TextMeasure for PageMeasure<'_> {
     #[inline]
-    fn measure(&self, text: &str, font_size: f32, max_width: Option<f32>, font: Option<&str>) -> (f32, f32) {
+    fn measure(&self, text: &str, font_size: Epx, max_width: Option<Epx>, font: Option<&str>) -> SizeEpx {
         self.text.measure(text, font_size, max_width, font)
     }
 
     #[inline]
-    fn narrowest_wrap(&self, text: &str, font_size: f32, font: Option<&str>) -> f32 {
+    fn narrowest_wrap(&self, text: &str, font_size: Epx, font: Option<&str>) -> Epx {
         self.text.narrowest_wrap(text, font_size, font)
     }
 
     #[inline]
-    fn image_size(&self, key: ImageKey) -> Option<(f32, f32)> {
+    fn image_size(&self, key: ImageKey) -> Option<SizePx> {
         self.text.image_size(key)
     }
 
-    fn ad_banner_size(&self, width: Option<f32>) -> Option<(f32, f32)> {
-        self.ads.banner_size(width, self.text.epx)
+    fn ad_banner_size(&self, width: Option<Epx>) -> Option<SizeEpx> {
+        self.ads.banner_size(width, self.text.px_per_epx)
     }
 
     /// Changes too when another ad service answers: its banners may be
@@ -445,7 +447,7 @@ impl gogo_ui::layout::TextMeasure for PageMeasure<'_> {
 pub struct PagePlatform {
     /// What the notch and the on-screen keyboard cover at each edge, in
     /// epx: left, top, right, bottom.
-    pub safe: [f32; 4],
+    pub safe: EdgesEpx,
     pub orientation: Orientation,
     pub class: ScreenClass,
     /// The language table; `None` = the texts as the files have them.
@@ -457,7 +459,7 @@ pub struct PagePlatform {
 }
 
 impl PagePlatform {
-    pub fn new(safe: [f32; 4], orientation: Orientation, class: ScreenClass, locale: Option<Arc<Locale>>) -> PagePlatform {
+    pub fn new(safe: EdgesEpx, orientation: Orientation, class: ScreenClass, locale: Option<Arc<Locale>>) -> PagePlatform {
         PagePlatform {
             safe,
             orientation,
@@ -470,7 +472,7 @@ impl PagePlatform {
 
     /// Replaces the insets, the orientation and the size class. The
     /// language stays.
-    pub fn set_screen_and_insets(&mut self, safe: [f32; 4], orientation: Orientation, class: ScreenClass) {
+    pub fn set_screen_and_insets(&mut self, safe: EdgesEpx, orientation: Orientation, class: ScreenClass) {
         self.safe = safe;
         self.orientation = orientation;
         self.class = class;
@@ -500,14 +502,13 @@ impl PagePlatform {
     ///
     /// Needed so nothing is inset twice: a child at the window's edge gets
     /// the whole inset, and a child inside a padded parent gets none.
-    pub fn residual(&self, window: Rect, rect: Rect) -> PagePlatform {
-        let [left, top, right, bottom] = self.safe;
-        let safe: [f32; 4] = [
-            (left - (rect.x - window.x)).max(0.0),
-            (top - (rect.y - window.y)).max(0.0),
-            (right - (window.right() - rect.right())).max(0.0),
-            (bottom - (window.bottom() - rect.bottom())).max(0.0),
-        ];
+    pub fn residual(&self, window: RectEpx, rect: RectEpx) -> PagePlatform {
+        let safe: EdgesEpx = EdgesEpx {
+            left: (self.safe.left - (rect.x - window.x)).max(Epx::ZERO),
+            top: (self.safe.top - (rect.y - window.y)).max(Epx::ZERO),
+            right: (self.safe.right - (window.right() - rect.right())).max(Epx::ZERO),
+            bottom: (self.safe.bottom - (window.bottom() - rect.bottom())).max(Epx::ZERO),
+        };
         PagePlatform {
             safe,
             orientation: self.orientation,
@@ -543,8 +544,8 @@ pub(crate) fn is_same_locale(a: &Option<Arc<Locale>>, b: &Option<Arc<Locale>>) -
 /// node that an anim moves.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PagePose {
-    pub offset_x: f32,
-    pub offset_y: f32,
+    pub offset_x: Epx,
+    pub offset_y: Epx,
     pub alpha: f32,
 }
 
@@ -565,19 +566,19 @@ impl PagePose {
 pub struct TexturePlacement {
     /// Texture pixels per epx of the page. It need not be the screen's
     /// scale: a picture for a file is drawn at the file's.
-    pub px_per_epx: f32,
+    pub px_per_epx: PxPerEpx,
     /// The point of the page, in epx, at the texture's top left.
-    pub origin_epx: (f32, f32),
+    pub origin_epx: PointEpx,
     pub size_px: (u32, u32),
     /// `Some((degrees, pivot_epx))`: the node is drawn at this angle in
     /// place of its own rotation; a node with no rotation turns about the
     /// pivot. `None`: as the page shows it.
-    pub turn: Option<(f32, (f32, f32))>,
+    pub turn: Option<(f32, PointEpx)>,
 }
 
 /// How far a plate's edge may sit inside page's edge and still count as
 /// covering it, in epx: less than a device pixel on any screen.
-const COVER_SLACK_EPX: f32 = 0.01;
+const COVER_SLACK_EPX: Epx = Epx(0.01);
 
 /// One gogo page: its state, its input and its last frame. It is laid out
 /// again only when a state, the window's size or the scale changed.
@@ -610,7 +611,7 @@ pub struct PageUi {
     pub top_draws: Vec<Draw>,
     /// What the last layout was for: the size in device pixels, the scale
     /// and the viewport.
-    laid_out_for: ((u32, u32), f32, Option<Rect>),
+    laid_out_for: ((u32, u32), PxPerEpx, Option<RectEpx>),
     /// Whether the page takes a touch that lands on none of its nodes. A
     /// dialog does: a tap beside its buttons stays with it. A toolbar does
     /// not: the finger goes on to what is under it.
@@ -620,7 +621,7 @@ pub struct PageUi {
     /// The rectangle the page lays out in, in epx; `None` = the whole
     /// window. The program sets it for a child page and for a backdrop
     /// page shown in a box, on whole device pixels.
-    pub viewport: Option<Rect>,
+    pub viewport: Option<RectEpx>,
     /// Surface of the page that asked for the mouse at its last layout
     /// (`Runtime::mouse_capture`). Kept so a layout tells the program
     /// only when it changed.
@@ -733,7 +734,7 @@ impl PageUi {
             draws: Vec::new(),
             above_children: None,
             top_draws: Vec::new(),
-            laid_out_for: ((0, 0), 0.0, None),
+            laid_out_for: ((0, 0), PxPerEpx(0.0), None),
             is_modal: false,
             pose: None,
             viewport: None,
@@ -776,7 +777,7 @@ impl PageUi {
     pub fn refresh(&mut self, reload: &mut Reloader) -> Result<bool, Refused> {
         let is_in_step: bool = reload.refresh(&mut self.page, &mut self.runtime)?;
         if is_in_step {
-            self.laid_out_for = ((0, 0), 0.0, None);
+            self.laid_out_for = ((0, 0), PxPerEpx(0.0), None);
             #[cfg(feature = "ads")]
             {
                 self.ad_banners = ad_banners_of(&self.page);
@@ -792,17 +793,16 @@ impl PageUi {
     }
 
     /// Lays the page out and fills `draws`, when something changed since
-    /// the last time. `size` is in device pixels, `epx` is device pixels
-    /// per epx.
-    pub fn relayout(&mut self, size: (u32, u32), epx: f32, assets: &UiAssets) {
-        if !self.runtime.dirty && self.laid_out_for == (size, epx, self.viewport) {
+    /// the last time. `size` is in device pixels.
+    pub fn relayout(&mut self, size: (u32, u32), px_per_epx: PxPerEpx, assets: &UiAssets) {
+        if !self.runtime.dirty && self.laid_out_for == (size, px_per_epx, self.viewport) {
             return;
         }
-        let viewport: Rect = self.viewport.unwrap_or(Rect::new(0.0, 0.0, size.0 as f32 / epx, size.1 as f32 / epx));
+        let viewport: RectEpx = self.viewport.unwrap_or(RectEpx { x: Epx::ZERO, y: Epx::ZERO, w: Px(size.0 as f32) / px_per_epx, h: Px(size.1 as f32) / px_per_epx });
         // Here and not at every frame: no touch reaches a page before
         // its first layout, and a new scale lays every page out again.
-        self.input.set_px_per_epx(epx);
-        let measure = assets.page_measure(epx);
+        self.input.set_px_per_epx(px_per_epx);
+        let measure = assets.page_measure(px_per_epx);
         self.kept.frame_retained(&mut self.runtime, &self.page, viewport, &measure, &mut self.draws, self.above_children.map(|top| (top, &mut self.top_draws)));
         self.is_layout_new = true;
         self.layouts = self.layouts.wrapping_add(1);
@@ -813,7 +813,7 @@ impl PageUi {
             assets.note_mouse_capture_news();
         }
         self.note_written_releasable(assets);
-        self.laid_out_for = (size, epx, self.viewport);
+        self.laid_out_for = (size, px_per_epx, self.viewport);
     }
 
     /// Reads which `release=unused` pictures page's code writes now, and
@@ -849,17 +849,16 @@ impl PageUi {
 
     /// One frame of this page, `dt` seconds after the last: page takes
     /// `platform`, moves its animations, and lays out again if something
-    /// changed. `size` is in device pixels, `epx` is device pixels per
-    /// epx.
+    /// changed. `size` is in device pixels.
     ///
     /// Returns true while something still moves.
-    pub fn frame(&mut self, dt: f32, size: (u32, u32), epx: f32, platform: &PagePlatform, assets: &UiAssets) -> bool {
+    pub fn frame(&mut self, dt: f32, size: (u32, u32), px_per_epx: PxPerEpx, platform: &PagePlatform, assets: &UiAssets) -> bool {
         platform.apply(&self.page, &mut self.runtime);
         let mut is_moving: bool = self.runtime.tick(&mut self.page, dt);
         if self.kept.is_laid_out() {
             is_moving |= self.input.tick(&self.page, &mut self.runtime, self.kept.frame(), dt);
         }
-        self.relayout(size, epx, assets);
+        self.relayout(size, px_per_epx, assets);
         // Asked after the layout: a glide that this frame's write
         // started there must keep the frames coming.
         is_moving | self.runtime.is_moving()
@@ -902,10 +901,10 @@ impl PageUi {
         self.kept.is_laid_out() && !self.kept.look().gone(&self.page, NodeId::new(0)) && !self.kept.look().hidden(&self.page, NodeId::new(0))
     }
 
-    /// Whether anything of this page is under (`x`, `y`), in epx. The
+    /// Whether anything of this page is under `at`, in epx. The
     /// page's root counts.
-    pub fn covers(&self, x: f32, y: f32) -> bool {
-        self.is_shown() && self.kept.rects()[0].contains(x, y)
+    pub fn covers(&self, at: PointEpx) -> bool {
+        self.is_shown() && self.kept.rects()[0].contains(at)
     }
 
     /// True when page's root paints an opaque plate over page's whole
@@ -916,11 +915,11 @@ impl PageUi {
     /// corners, and for root that is turned or clipped.
     pub fn covers_viewport(&self) -> bool {
         let Some(Draw::Quad { rect, color, corner, .. }) = self.draws.first() else { return false };
-        if !self.kept.is_laid_out() || *corner != 0.0 || color.to_f32()[3] < 1.0 {
+        if !self.kept.is_laid_out() || *corner != Epx(0.0) || color.to_f32()[3] < 1.0 {
             return false;
         }
-        let ((width_px, height_px), epx, _) = self.laid_out_for;
-        let whole: Rect = self.viewport.unwrap_or(Rect::new(0.0, 0.0, width_px as f32 / epx, height_px as f32 / epx));
+        let ((width_px, height_px), px_per_epx, _) = self.laid_out_for;
+        let whole: RectEpx = self.viewport.unwrap_or(RectEpx::at(PointEpx::ZERO, SizePx::new(width_px as f32, height_px as f32) / px_per_epx));
         rect.x <= whole.x + COVER_SLACK_EPX && rect.y <= whole.y + COVER_SLACK_EPX && rect.x + rect.w >= whole.x + whole.w - COVER_SLACK_EPX && rect.y + rect.h >= whole.y + whole.h - COVER_SLACK_EPX
     }
 
@@ -934,28 +933,28 @@ impl PageUi {
         if !self.kept.is_laid_out() {
             return false;
         }
-        let ((width_px, height_px), epx, _) = self.laid_out_for;
-        let whole: Rect = self.viewport.unwrap_or(Rect::new(0.0, 0.0, width_px as f32 / epx, height_px as f32 / epx));
+        let ((width_px, height_px), px_per_epx, _) = self.laid_out_for;
+        let whole: RectEpx = self.viewport.unwrap_or(RectEpx::at(PointEpx::ZERO, SizePx::new(width_px as f32, height_px as f32) / px_per_epx));
         let look = self.kept.look();
         self.page.node_ids().filter(|node| self.page.nodes[*node].kind == Kind::Surface && !look.gone(&self.page, *node) && !look.hidden(&self.page, *node)).any(|node| {
-            let rect: Rect = self.kept.rects()[node.index()];
+            let rect: RectEpx = self.kept.rects()[node.index()];
             rect.x <= whole.x + COVER_SLACK_EPX && rect.y <= whole.y + COVER_SLACK_EPX && rect.x + rect.w >= whole.x + whole.w - COVER_SLACK_EPX && rect.y + rect.h >= whole.y + whole.h - COVER_SLACK_EPX
         })
     }
 
-    /// The node under (`x`, `y`) that takes input, if any.
-    pub fn hit(&self, x: f32, y: f32) -> Option<NodeId> {
-        hit(&self.page, self.kept.frame(), x, y, false)
+    /// The node under `at` that takes input, if any.
+    pub fn hit(&self, at: PointEpx) -> Option<NodeId> {
+        hit(&self.page, self.kept.frame(), at, false)
     }
 
-    /// Whether (`x`, `y`) is on the `above_children` node or inside it.
+    /// Whether `at` is on the `above_children` node or inside it.
     ///
     /// Needed so a finger that lands on a part painted over a child page
     /// goes to this page, and not to the child whose rectangle covers the
     /// same spot.
-    pub fn hits_above_children(&self, x: f32, y: f32) -> bool {
+    pub fn hits_above_children(&self, at: PointEpx) -> bool {
         match self.above_children {
-            Some(top) => self.hit(x, y).is_some_and(|node| self.page.is_under(node, top)),
+            Some(top) => self.hit(at).is_some_and(|node| self.page.is_under(node, top)),
             None => false,
         }
     }
@@ -1003,11 +1002,11 @@ impl PageUi {
 /// Needed because the renderer keeps one rotation per quad, the innermost,
 /// so a second rotation around the list would not add to the node's own.
 #[cfg(feature = "gpu")]
-fn turn_draws(draws: &mut Vec<Draw>, pivot_epx: (f32, f32), angle_deg: f32) {
+fn turn_draws(draws: &mut Vec<Draw>, pivot_epx: PointEpx, angle_deg: f32) {
     if let Some(Draw::RotatePush { angle, .. }) = draws.first_mut() {
         *angle = angle_deg;
     } else if angle_deg != 0.0 {
-        draws.insert(0, Draw::RotatePush { angle: angle_deg, cx: pivot_epx.0, cy: pivot_epx.1 });
+        draws.insert(0, Draw::RotatePush { angle: angle_deg, cx: pivot_epx.x, cy: pivot_epx.y });
         draws.push(Draw::RotatePop);
     }
 }
@@ -1267,9 +1266,9 @@ impl PageStack {
     /// position set from the height the layout just gave): its write shows
     /// in this frame's drawing, where the old value would show for one
     /// frame. A page nobody wrote into costs nothing.
-    pub fn relayout_dirty(&mut self, size: (u32, u32), epx: f32, assets: &UiAssets) {
+    pub fn relayout_dirty(&mut self, size: (u32, u32), px_per_epx: PxPerEpx, assets: &UiAssets) {
         for (_, page) in self.iter_mut() {
-            page.relayout(size, epx, assets);
+            page.relayout(size, px_per_epx, assets);
         }
     }
 
@@ -1310,22 +1309,21 @@ impl PageStack {
 
     /// One frame, `dt` seconds after the last: every page takes
     /// `platform`, moves its animations, and lays out again if something
-    /// changed. `size` is in device pixels, `epx` is device pixels per
-    /// epx.
+    /// changed. `size` is in device pixels.
     ///
     /// Returns true while something still moves.
-    pub fn frame(&mut self, dt: f32, size: (u32, u32), epx: f32, platform: &PagePlatform, assets: &UiAssets) -> bool {
+    pub fn frame(&mut self, dt: f32, size: (u32, u32), px_per_epx: PxPerEpx, platform: &PagePlatform, assets: &UiAssets) -> bool {
         let mut is_moving: bool = false;
         for (_, page) in self.iter_mut() {
-            is_moving |= page.frame(dt, size, epx, platform, assets);
+            is_moving |= page.frame(dt, size, px_per_epx, platform, assets);
         }
         is_moving
     }
 
     /// Lays out one page now, for a host that reads its rectangles between
     /// two frames.
-    pub fn relayout(&mut self, id: PageId, size: (u32, u32), epx: f32, assets: &UiAssets) {
-        self.get_mut(id).relayout(size, epx, assets);
+    pub fn relayout(&mut self, id: PageId, size: (u32, u32), px_per_epx: PxPerEpx, assets: &UiAssets) {
+        self.get_mut(id).relayout(size, px_per_epx, assets);
     }
 
     /// Calls `f` with the draw commands of each page in draw order, with
@@ -1387,13 +1385,13 @@ impl PageStack {
         seen.len()
     }
 
-    /// The topmost drawn page that would take a press at (`x`, `y`), in
+    /// The topmost drawn page that would take a press at `at`, in
     /// epx: one with a node that takes input there, or a modal page that
     /// covers the point.
-    pub fn pick(&self, x: f32, y: f32) -> Option<PageId> {
+    pub fn pick(&self, at: PointEpx) -> Option<PageId> {
         self.order.iter().rev().copied().find(|id| {
             let page: &PageUi = self.get(*id);
-            page.covers(x, y) && (page.hit(x, y).is_some() || page.is_modal)
+            page.covers(at) && (page.hit(at).is_some() || page.is_modal)
         })
     }
 
@@ -1437,13 +1435,13 @@ impl PageStack {
     /// page: a second button of the mouse.
     ///
     /// Returns the events the sample caused on that page.
-    pub fn pointer_to(&mut self, id: PageId, touch: Touch, epx: f32, assets: &UiAssets) -> EventList {
+    pub fn pointer_to(&mut self, id: PageId, touch: Touch, px_per_epx: PxPerEpx, assets: &UiAssets) -> EventList {
         let finger: u64 = touch.id;
         if touch.phase == Phase::Down {
             self.touched.retain(|(other, _)| *other != finger);
             self.touched.push((finger, id));
         }
-        let measure = assets.page_measure(epx);
+        let measure = assets.page_measure(px_per_epx);
         let page: &mut PageUi = self.get_mut(id);
         let events: EventList = page.input.touch(&page.page, &mut page.runtime, page.kept.frame(), &measure, touch);
         if matches!(touch.phase, Phase::Up | Phase::Cancel) {
@@ -1456,8 +1454,8 @@ impl PageStack {
     /// screen does: a finger, or the mouse's primary button (`finger` is
     /// `MOUSE_ID`).
     #[allow(clippy::too_many_arguments)]
-    pub fn touch_to(&mut self, id: PageId, phase: Phase, x: f32, y: f32, t: f64, finger: u64, epx: f32, assets: &UiAssets) -> EventList {
-        self.pointer_to(id, plain_touch(phase, x, y, t, finger), epx, assets)
+    pub fn touch_to(&mut self, id: PageId, phase: Phase, at: PointEpx, t: f64, finger: u64, px_per_epx: PxPerEpx, assets: &UiAssets) -> EventList {
+        self.pointer_to(id, plain_touch(phase, at, t, finger), px_per_epx, assets)
     }
 
     /// Hands a touch to the page it belongs to. A finger that comes down
@@ -1471,8 +1469,8 @@ impl PageStack {
     /// Returns the page and the events, or `None` when no page took the
     /// touch.
     #[allow(clippy::too_many_arguments)]
-    pub fn touch(&mut self, phase: Phase, x: f32, y: f32, t: f64, finger: u64, epx: f32, assets: &UiAssets) -> Option<(PageId, EventList)> {
-        self.pointer(plain_touch(phase, x, y, t, finger), epx, assets)
+    pub fn touch(&mut self, phase: Phase, at: PointEpx, t: f64, finger: u64, px_per_epx: PxPerEpx, assets: &UiAssets) -> Option<(PageId, EventList)> {
+        self.pointer(plain_touch(phase, at, t, finger), px_per_epx, assets)
     }
 
     /// `touch` with the whole sample: tool, buttons, pressure, a pen's
@@ -1480,10 +1478,10 @@ impl PageStack {
     ///
     /// A `Down` of a pointer that a page already holds goes to that page:
     /// a second button of the mouse is a move of the press it has.
-    pub fn pointer(&mut self, touch: Touch, epx: f32, assets: &UiAssets) -> Option<(PageId, EventList)> {
+    pub fn pointer(&mut self, touch: Touch, px_per_epx: PxPerEpx, assets: &UiAssets) -> Option<(PageId, EventList)> {
         let held_by: Option<PageId> = self.touched_by(touch.id);
-        let id: PageId = if touch.phase == Phase::Down && held_by.is_none() { self.pick(touch.x, touch.y).or_else(|| self.caret_holder().map(|(id, _)| id)) } else { held_by }?;
-        Some((id, self.pointer_to(id, touch, epx, assets)))
+        let id: PageId = if touch.phase == Phase::Down && held_by.is_none() { self.pick(touch.at).or_else(|| self.caret_holder().map(|(id, _)| id)) } else { held_by }?;
+        Some((id, self.pointer_to(id, touch, px_per_epx, assets)))
     }
 
     /// Hands a key to the page that has the keyboard. When no page has
@@ -1539,9 +1537,9 @@ impl PageStack {
         }
     }
 
-    /// The topmost drawn page under (`x`, `y`).
-    pub fn top_under(&self, x: f32, y: f32) -> Option<PageId> {
-        self.order.iter().rev().copied().find(|id| self.get(*id).covers(x, y))
+    /// The topmost drawn page under `at`.
+    pub fn top_under(&self, at: PointEpx) -> Option<PageId> {
+        self.order.iter().rev().copied().find(|id| self.get(*id).covers(at))
     }
 
     /// The mouse left the window: no page shows a hovered node. `heard`
@@ -1553,14 +1551,14 @@ impl PageStack {
         }
     }
 
-    /// Mouse wheel turned by `notches` at (`x`, `y`) on the page `id`,
+    /// Mouse wheel turned by `notches` at `at` on the page `id`,
     /// with `mods` held. It goes to a box with `on:wheel=` under the
     /// mouse, else it steps a Slider or a Toggle there.
     ///
     /// Returns the events of what took it.
-    pub fn wheel_to(&mut self, id: PageId, x: f32, y: f32, notches: f32, mods: Mods) -> EventList {
+    pub fn wheel_to(&mut self, id: PageId, at: PointEpx, notches: f32, mods: Mods) -> EventList {
         let page: &mut PageUi = self.get_mut(id);
-        page.input.wheel(&page.page, &mut page.runtime, page.kept.frame(), x, y, notches, mods)
+        page.input.wheel(&page.page, &mut page.runtime, page.kept.frame(), at, notches, mods)
     }
 
     /// The text selected on the page that has the keyboard, for a copy.
@@ -1613,26 +1611,26 @@ impl PageStack {
     }
 }
 
-/// `rect`, in epx, with each edge moved to the nearest whole device
-/// pixel at `epx` device pixels per epx.
+/// `rect` with each edge moved to the nearest whole device pixel at
+/// `px_per_epx`.
 ///
 /// Needed for the rectangle a page is laid out in when it is not the
 /// whole window (a child page's box, the box of `backdrop in=`): a page
 /// that shows a picture pixel for pixel is blurred at a fraction of a
 /// pixel. Edges are moved, not sizes: two boxes that share an edge
 /// still share it, with no gap and no overlap.
-pub(crate) fn whole_px(rect: Rect, epx: f32) -> Rect {
-    let left: f32 = (rect.x * epx).round() / epx;
-    let top: f32 = (rect.y * epx).round() / epx;
-    let right: f32 = ((rect.x + rect.w) * epx).round() / epx;
-    let bottom: f32 = ((rect.y + rect.h) * epx).round() / epx;
-    Rect::new(left, top, right - left, bottom - top)
+pub(crate) fn whole_px(rect: RectEpx, px_per_epx: PxPerEpx) -> RectEpx {
+    let left: Epx = (rect.x * px_per_epx).round() / px_per_epx;
+    let top: Epx = (rect.y * px_per_epx).round() / px_per_epx;
+    let right: Epx = ((rect.x + rect.w) * px_per_epx).round() / px_per_epx;
+    let bottom: Epx = ((rect.y + rect.h) * px_per_epx).round() / px_per_epx;
+    RectEpx { x: left, y: top, w: right - left, h: bottom - top }
 }
 
 /// A sample that says no more than a plain touch screen does: a finger,
 /// or the mouse with its primary button (`finger` is `MOUSE_ID`).
-pub(crate) fn plain_touch(phase: Phase, x: f32, y: f32, t: f64, finger: u64) -> Touch {
-    if finger == MOUSE_ID { Touch::mouse(phase, x, y, t, Buttons::PRIMARY) } else { Touch { phase, x, y, t, id: finger, ..Touch::PLAIN } }
+pub(crate) fn plain_touch(phase: Phase, at: PointEpx, t: f64, finger: u64) -> Touch {
+    if finger == MOUSE_ID { Touch::mouse(phase, at, t, Buttons::PRIMARY) } else { Touch { phase, at, t, id: finger, ..Touch::PLAIN } }
 }
 
 #[cfg(test)]
@@ -1664,7 +1662,7 @@ mod tests {
         let (first, second): (NodeId, NodeId) = (page.page.find("first").expect("first"), page.page.find("second").expect("second"));
         let write_then_lay_out = |page: &mut PageUi, node: NodeId, picture: ImageKey| -> bool {
             page.runtime.set_prop(node, PropKey::Source, Value::VImage(picture));
-            page.relayout((100, 100), 1.0, &assets);
+            page.relayout((100, 100), PxPerEpx(1.0), &assets);
             assets.take_layout_news() & PICTURE_LET_GO != 0
         };
 
@@ -1678,7 +1676,7 @@ mod tests {
         for _ in 0..3 {
             assert!(!write_then_lay_out(&mut page, first, sprite_2) && !write_then_lay_out(&mut page, first, sprite_1), "a sprite swap lets nothing go");
         }
-        page.relayout((200, 100), 1.0, &assets);
+        page.relayout((200, 100), PxPerEpx(1.0), &assets);
         assert_eq!(assets.take_layout_news() & PICTURE_LET_GO, 0, "a layout for a new size with nothing written lets nothing go");
     }
 }

@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use gogo_ui::page::{NO_STR, PropKey, Value};
 use gogo_ui::ImageKey;
-use gogo_ui::{Buttons, Draw, Event, EventKind, EventList, MOUSE_ID, Mods, Page, Phase, PxPoint, Rect, Tool, Touch};
+use gogo_ui::{Buttons, Draw, Event, EventKind, EventList, MOUSE_ID, Mods, Page, Phase, PointPx, RectEpx, Tool, Touch};
 use gogo_wgpu::UiRenderer;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalSize};
@@ -36,26 +36,26 @@ use crate::device_asks::DeviceAsks;
 use crate::four_finger;
 use crate::gpu_start::{self, GpuDriver};
 use crate::hooks::{Cx, CxGpu, CxParts, FrameFacts, FrameNumbers, FramePart, GpuStartCx, GpuStartHooks, Hooks};
-use crate::orientation::{SetOrientation, SizePx};
+use crate::orientation::{SetOrientation, WholeSizePx};
 use crate::panic::{self, catch_panic};
 use crate::screen::{EdgesEpx, Screen, ScreenReadings, ScreenService, SizeEpx};
 use crate::start_options::{Shot, StartOptions};
+use gogo_ui::{Epx, PointEpx, Px, PxPerDp, PxPerEpx, SizePx};
 
-/// How many device pixels of a touchpad's scroll count as one notch of a
-/// mouse wheel, at one device pixel per epx.
+/// How far a touchpad's scroll goes for one notch of a mouse wheel.
 ///
 /// Needed because a touchpad reports its scroll in pixels and a wheel in
 /// notches, and a page reads notches: a two-finger scroll the length of a
 /// wheel's notch moves it as far as that notch.
-const TOUCHPAD_PIXELS_PER_NOTCH: f32 = 48.0;
+const TOUCHPAD_EPX_PER_NOTCH: Epx = Epx(48.0);
 
 /// The notches of one turn of the wheel: a wheel's lines as they are, a
-/// touchpad's pixels at `epx` device pixels per epx divided into notches.
+/// touchpad's pixels at `px_per_epx` divided into notches.
 /// Above 0: away from the user.
-fn wheel_notches(delta: MouseScrollDelta, epx: f32) -> f32 {
+fn wheel_notches(delta: MouseScrollDelta, px_per_epx: PxPerEpx) -> f32 {
     match delta {
         MouseScrollDelta::LineDelta(_, lines) => lines,
-        MouseScrollDelta::PixelDelta(by) => by.y as f32 / (TOUCHPAD_PIXELS_PER_NOTCH * epx),
+        MouseScrollDelta::PixelDelta(by) => Px(by.y as f32) / (TOUCHPAD_EPX_PER_NOTCH * px_per_epx),
     }
 }
 
@@ -410,11 +410,11 @@ impl<A: App> Ui<A> {
     }
 
     /// Lays every page out now (the boot warm, the pins).
-    fn relayout_all(&mut self, size: (u32, u32), epx: f32) {
+    fn relayout_all(&mut self, size: (u32, u32), px_per_epx: PxPerEpx) {
         let Ui { stack, program, .. } = self;
         let assets: &UiAssets = program.assets();
         for (_, p) in stack.iter_mut() {
-            p.relayout(size, epx, assets);
+            p.relayout(size, px_per_epx, assets);
         }
     }
 
@@ -428,7 +428,7 @@ impl<A: App> Ui<A> {
     /// assets' language: the screen class and turn from the view's size.
     fn set_screen(&mut self, screen: &Screen, safe: EdgesEpx) -> PagePlatform {
         let view: SizeEpx = screen.view_epx;
-        let platform: PagePlatform = PagePlatform::new(safe.to_array(), gogo_ui::Orientation::from_view(view.w, view.h), gogo_ui::ScreenClass::from_view(view.w, view.h), self.program.assets().locale.clone());
+        let platform: PagePlatform = PagePlatform::new(safe, gogo_ui::Orientation::from_view(view), gogo_ui::ScreenClass::from_view(view), self.program.assets().locale.clone());
         self.program.set_screen(screen, safe);
         platform
     }
@@ -438,10 +438,10 @@ impl<A: App> Ui<A> {
     /// out every page that changed against `platform` (`set_screen`).
     ///
     /// Returns true while a page moves.
-    fn frame_pages(&mut self, dt: f32, size: (u32, u32), epx: f32, platform: &PagePlatform) -> bool {
-        let is_program_animating: bool = self.program.frame_after_app(size.0 as f32 / epx, size.1 as f32 / epx, dt);
+    fn frame_pages(&mut self, dt: f32, size: (u32, u32), px_per_epx: PxPerEpx, platform: &PagePlatform) -> bool {
+        let is_program_animating: bool = self.program.frame_after_app(SizePx::new(size.0 as f32, size.1 as f32) / px_per_epx, dt);
         self.is_program_moving = is_program_animating;
-        let is_stack_moving: bool = self.stack.frame(dt, size, epx, platform, self.program.assets());
+        let is_stack_moving: bool = self.stack.frame(dt, size, px_per_epx, platform, self.program.assets());
         is_stack_moving | is_program_animating
     }
 
@@ -483,7 +483,7 @@ impl<A: App> Ui<A> {
     /// away); the `bar` row docks against the field through
     /// `edit_bar_anchor`. Runs every frame — a same-value write is free,
     /// so a standing bar costs nothing.
-    fn sync_edit_bar(&mut self, size: (u32, u32), epx: f32) {
+    fn sync_edit_bar(&mut self, size: (u32, u32), px_per_epx: PxPerEpx) {
         let bi: PageId = self.edit_bar;
         let names: EditBarPage = self.edit_bar_page;
         // The loop's own pages first, then the program's: the order they are
@@ -495,7 +495,7 @@ impl<A: App> Ui<A> {
         let Some((p, field)) = raised else {
             let b = self.stack.get_mut(bi);
             b.runtime.set_visible(&mut b.page, gogo_ui::NodeId::new(0), false);
-            b.relayout(size, epx, self.program.assets());
+            b.relayout(size, px_per_epx, self.program.assets());
             return;
         };
         let (has_sel, has_text, field_rect) = {
@@ -508,12 +508,12 @@ impl<A: App> Ui<A> {
         b.runtime.set_visible(&mut b.page, names.cut, has_sel);
         b.runtime.set_visible(&mut b.page, names.copy, has_sel);
         b.runtime.set_visible(&mut b.page, names.all, has_text);
-        b.relayout(size, epx, self.program.assets());
+        b.relayout(size, px_per_epx, self.program.assets());
         let bar = b.kept.rects()[names.bar.index()];
-        let (x, y) = gogo_ui::input::edit_bar_anchor(field_rect, bar.w, bar.h, size.0 as f32 / epx);
-        b.runtime.set_prop(names.bar, PropKey::MarginLeft, Value::VNum(x));
-        b.runtime.set_prop(names.bar, PropKey::MarginTop, Value::VNum(y));
-        b.relayout(size, epx, self.program.assets());
+        let at: PointEpx = gogo_ui::input::edit_bar_anchor(field_rect, bar.w, bar.h, Px(size.0 as f32) / px_per_epx);
+        b.runtime.set_prop(names.bar, PropKey::MarginLeft, Value::VNum(at.x.0));
+        b.runtime.set_prop(names.bar, PropKey::MarginTop, Value::VNum(at.y.0));
+        b.relayout(size, px_per_epx, self.program.assets());
     }
 
     /// Drops the edit bar wherever a page raised it (a bar button was
@@ -575,9 +575,9 @@ impl<A: App> Ui<A> {
     ///
     /// A page of the program hovers when no page of the loop's own is
     /// under the cursor.
-    fn hover(&mut self, x: f32, y: f32, t: f64, mods: Mods) {
-        let top = self.stack.top_under(x, y);
-        let sample: Touch = Touch { mods, ..Touch::mouse(Phase::Move, x, y, t, Buttons::NONE) };
+    fn hover(&mut self, at: PointEpx, t: f64, mods: Mods) {
+        let top = self.stack.top_under(at);
+        let sample: Touch = Touch { mods, ..Touch::mouse(Phase::Move, at, t, Buttons::NONE) };
         // No page of the loop's own has `on:hover=`: nothing is heard.
         let mut heard: Vec<(PageId, Event)> = Vec::new();
         self.stack.hover(top, sample, &mut heard);
@@ -597,22 +597,22 @@ impl<A: App> Ui<A> {
 
     /// A turn of the wheel by `notches` goes to the topmost page under
     /// the pointer — it steps the steppable control there; never a pan.
-    fn wheel(&mut self, x: f32, y: f32, notches: f32, mods: Mods) -> EventList {
-        let Some(i) = self.stack.top_under(x, y) else { return EventList::new() };
-        self.stack.wheel_to(i, x, y, notches, mods)
+    fn wheel(&mut self, at: PointEpx, notches: f32, mods: Mods) -> EventList {
+        let Some(i) = self.stack.top_under(at) else { return EventList::new() };
+        self.stack.wheel_to(i, at, notches, mods)
     }
 
     /// Routes a pointer's sample (epx) to the top-most page under it,
     /// with its buttons and keys held; returns the page that took it and
     /// its events, or `None` when no page did (an untaken sample goes on
     /// to the program's pages).
-    fn pointer(&mut self, touch: Touch, epx: f32) -> Option<(PageId, EventList)> {
+    fn pointer(&mut self, touch: Touch, px_per_epx: PxPerEpx) -> Option<(PageId, EventList)> {
         if touch.phase == Phase::Down {
-            if let Some(i) = self.stack.pick(touch.x, touch.y).or_else(|| self.stack.focused()) {
-                log::info!("TURBODOT_INPUT down page {i:?} at ({:.0}, {:.0}) node {:?}", touch.x, touch.y, self.stack.get(i).hit(touch.x, touch.y));
+            if let Some(i) = self.stack.pick(touch.at).or_else(|| self.stack.focused()) {
+                log::info!("TURBODOT_INPUT down page {i:?} at ({:.0}, {:.0}) node {:?}", touch.at.x, touch.at.y, self.stack.get(i).hit(touch.at));
             }
         }
-        self.stack.pointer(touch, epx, self.program.assets())
+        self.stack.pointer(touch, px_per_epx, self.program.assets())
     }
 
 }
@@ -711,7 +711,7 @@ pub struct Loop<A: App, H: Hooks<A>> {
     /// echoes: a handful of drops, then the barrier lifts itself.
     ime_barrier: bool,
     ime_barrier_drops: u32,
-    cursor: (f64, f64),
+    cursor: PointPx,
     ui: Ui<A>,
     /// Clock for the time of a pointer sample from winit
     /// (`touch_from_winit`).
@@ -775,7 +775,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                 log::info!("TURBODOT_BOOT emoji font {}: {}", path.display(), if loaded { "loaded" } else { "NOT loaded" });
             }
             let painter: Arc<dyn Device> = device.clone();
-            text.set_host_color_glyph_painter(Some(Box::new(move |cluster: &str, px: f32| painter.render_color_glyph(cluster, px))));
+            text.set_host_color_glyph_painter(Some(Box::new(move |cluster: &str, size: Px| painter.render_color_glyph(cluster, size))));
         }
         let mut screen_service = ScreenService::new(device.is_touch_device(), options.ui_scale);
         let hears_earlier_runs: bool = options.hears_earlier_runs;
@@ -784,9 +784,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             // (view epx): the desktop density override and the four-edge
             // pretend notch, measured once at the shot's size so the first
             // frame already lays out against them.
-            screen_service.set_desktop_density_override(Some(shot.px_per_epx));
+            screen_service.set_desktop_density_override(Some(PxPerDp(shot.px_per_epx.0)));
             let edges: Option<EdgesEpx> = (shot.safe != EdgesEpx::default()).then_some(shot.safe);
-            let readings = ScreenReadings { size_px: shot.size, density: shot.px_per_epx, set_orientation: SetOrientation::Sensor, insets: None };
+            let readings = ScreenReadings { size_px: shot.size, density: PxPerDp(shot.px_per_epx.0), set_orientation: SetOrientation::Sensor, insets: None };
             screen_service.set_notch_simulation(None, edges, &readings);
         }
         let mut app = Loop {
@@ -815,7 +815,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             ime_seeded: (String::new(), 0, 0),
             ime_barrier: false,
             ime_barrier_drops: 0,
-            cursor: (0.0, 0.0),
+            cursor: PointPx::ZERO,
             ui,
             touch_clock: Instant::now(),
             takes_touch_from_device,
@@ -1394,8 +1394,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         // so the first frame decodes nothing.
         {
             let screen = (core.config.width, core.config.height);
-            let epx = self.epx();
-            self.ui.relayout_all(screen, epx);
+            let px_per_epx = self.px_per_epx();
+            self.ui.relayout_all(screen, px_per_epx);
             let warmed = self.ui.load_pictures_for_draws(&core.program_gpu, &mut core.ui_renderer, false);
             log::info!("TURBODOT_BOOT {warmed} images warmed for the first frame");
         }
@@ -1420,7 +1420,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
 
     /// Device px per view epx, as the screen was last measured (a shot's
     /// `--epx` reaches it through the desktop density override).
-    fn epx(&self) -> f32 {
+    fn px_per_epx(&self) -> PxPerEpx {
         self.screen_service.screen().px_per_epx
     }
 
@@ -1629,19 +1629,18 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         self.forward_touch(sample);
     }
 
-    /// A sample of the mouse, or of a finger winit reports: at (`x`, `y`)
-    /// in window px, taken now.
+    /// A sample of the mouse, or of a finger winit reports: at `window_px`,
+    /// taken now.
     ///
     /// Needed on a desktop, where winit is the one source of pointer
     /// input and gives no time of the OS's: the time is when the
     /// app got the event.
-    fn touch_from_winit(&mut self, phase: Phase, x: f64, y: f64, id: u64) {
+    fn touch_from_winit(&mut self, phase: Phase, window_px: PointPx, id: u64) {
         let tool: Tool = if id == MOUSE_ID { Tool::Mouse } else { Tool::Finger };
-        self.touch(PlatformTouch { phase, finger: id, x_px: x as f32, y_px: y as f32, time_secs: self.touch_clock.elapsed().as_secs_f64(), pressure: 1.0, tool });
+        self.touch(PlatformTouch { phase, finger: id, window_px, time_secs: self.touch_clock.elapsed().as_secs_f64(), pressure: 1.0, tool });
     }
 
-    /// One button of the mouse went down or lifted, at (`x`, `y`) in
-    /// window px.
+    /// One button of the mouse went down or lifted, at `window_px`.
     ///
     /// Needed because the mouse is one pointer with a set of buttons: its
     /// press starts with the first button down and ends with the last one
@@ -1651,21 +1650,21 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     ///
     /// While a Surface has the mouse (`Program::is_mouse_captured`) the
     /// button goes to that Surface, wherever the cursor was.
-    fn mouse_button_at(&mut self, button: Buttons, is_down: bool, x: f64, y: f64) {
+    fn mouse_button_at(&mut self, button: Buttons, is_down: bool, window_px: PointPx) {
         let before: Buttons = self.mouse_buttons;
         self.mouse_buttons = if is_down { before.with(button) } else { before.without(button) };
         // A lift with nothing down: a button that went down outside the
         // window.
         let Some(phase) = Phase::of_mouse_buttons(before, self.mouse_buttons) else { return };
         if self.ui.program.is_mouse_captured() {
-            let epx: f32 = self.epx();
+            let px_per_epx: PxPerEpx = self.px_per_epx();
             let t: f64 = self.touch_clock.elapsed().as_secs_f64();
-            self.ui.program.mouse_button(button, is_down, x as f32 / epx, y as f32 / epx, t, self.mods);
+            self.ui.program.mouse_button(button, is_down, window_px / px_per_epx, t, self.mods);
             self.keep_frames_for(FRAMES_AFTER_INPUT_SECS);
             self.after_program_input();
             return;
         }
-        self.touch_from_winit(phase, x, y, MOUSE_ID);
+        self.touch_from_winit(phase, window_px, MOUSE_ID);
     }
 
     /// Holds the cursor or frees it, as the program says after a frame:
@@ -1711,7 +1710,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         self.device.take_touch_samples(&mut samples);
         for sample in samples.drain(..) {
             if sample.phase == Phase::Down {
-                log::info!("TURBODOT_INPUT touch down at ({:.1}, {:.1}) gfx={}", sample.x_px, sample.y_px, self.gfx.is_some());
+                log::info!("TURBODOT_INPUT touch down at ({:.1}, {:.1}) gfx={}", sample.window_px.x, sample.window_px.y, self.gfx.is_some());
             }
             self.hooks.touch_sample(&sample);
             self.touch(sample);
@@ -1724,8 +1723,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// one first (a canvas page at the bottom gets a finger no page over
     /// it took).
     fn forward_touch(&mut self, sample: PlatformTouch) {
-        let PlatformTouch { phase, finger: id, x_px: x, y_px: y, time_secs: t, pressure, tool } = sample;
-        let epx = self.epx();
+        let PlatformTouch { phase, finger: id, window_px, time_secs: t, pressure, tool } = sample;
+        let px_per_epx = self.px_per_epx();
         self.touch_samples += 1;
         // Counted for every sample, before any page gets it and whoever
         // takes it: a lift no page holds any more still counts, so a
@@ -1735,17 +1734,17 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         // The mouse goes as the mouse with the buttons down now; a finger
         // or a pen as the device gave it. Both with the keys held.
         let touch: Touch = if id == MOUSE_ID {
-            Touch { mods: self.mods, ..Touch::mouse(phase, x / epx, y / epx, t, self.mouse_buttons) }
+            Touch { mods: self.mods, ..Touch::mouse(phase, window_px / px_per_epx, t, self.mouse_buttons) }
         } else {
-            Touch { phase, x: x / epx, y: y / epx, t, id, tool, pressure, mods: self.mods, ..Touch::PLAIN }
+            Touch { phase, at: window_px / px_per_epx, t, id, tool, pressure, mods: self.mods, ..Touch::PLAIN }
         };
-        let taken: Option<(PageId, EventList)> = self.ui.pointer(touch, epx);
+        let taken: Option<(PageId, EventList)> = self.ui.pointer(touch, px_per_epx);
         if taken.is_none() {
             // Then the program's pages: they get all the sample says, and
             // its place in the window's pixels as the device gave it, so
             // a page that works in pixels (a canvas) reads them as they
             // are.
-            self.ui.program.pointer_px(PxPoint { x, y }, touch);
+            self.ui.program.pointer_px(window_px, touch);
         }
         self.after_program_input();
         if phase == Phase::Up && self.caret_holder_any().is_some() {
@@ -1800,8 +1799,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             self.set_orientation = self.device.set_orientation();
         }
         ScreenReadings {
-            size_px: SizePx { w: screen.0 as i32, h: screen.1 as i32 },
-            density: self.device.dp_scale().unwrap_or(window.scale_factor() as f32),
+            size_px: WholeSizePx { w: screen.0 as i32, h: screen.1 as i32 },
+            density: self.device.dp_scale().unwrap_or(PxPerDp(window.scale_factor() as f32)),
             set_orientation: self.set_orientation.unwrap_or(SetOrientation::Sensor),
             insets: self.insets,
         }
@@ -1900,7 +1899,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                 p.runtime.dirty = true;
             }
         }
-        let epx: f32 = self.screen_service.screen().px_per_epx;
+        let px_per_epx: PxPerEpx = self.screen_service.screen().px_per_epx;
         let safe: EdgesEpx = self.screen_service.screen().safe_with_ime_lift(self.insets);
         let dt: f32 = self.ui.frame_dt();
         // The hooks' frame before the pages': the
@@ -1929,9 +1928,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         let app: FramePart = part_since(app_start, app_allocs_at);
         let pages_frame_start = Instant::now();
         let pages_frame_allocs_at: u64 = alloc_count::allocations();
-        let is_animating: bool = self.ui.frame_pages(dt, screen, epx, &platform);
+        let is_animating: bool = self.ui.frame_pages(dt, screen, px_per_epx, &platform);
         self.with_hooks(|h, cx| h.after_pages(cx));
-        self.ui.sync_edit_bar(screen, epx);
+        self.ui.sync_edit_bar(screen, px_per_epx);
         let pages_frame: FramePart = part_since(pages_frame_start, pages_frame_allocs_at);
         let Some(gfx) = self.gfx.as_mut() else { return };
         let pictures_start = Instant::now();
@@ -1945,7 +1944,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         // the renderer resolves them through the page that owns each
         // command.
         let lists = FrameLists { ui: &self.ui };
-        gfx.core.ui_renderer.prepare_pages(&gfx.core.device, &gfx.core.queue, &lists, epx, screen, &mut self.ui.program.assets().text.borrow_mut(), self.ui.program.assets().locale.as_deref());
+        gfx.core.ui_renderer.prepare_pages(&gfx.core.device, &gfx.core.queue, &lists, px_per_epx, screen, &mut self.ui.program.assets().text.borrow_mut(), self.ui.program.assets().locale.as_deref());
         let prepare: FramePart = part_since(prepare_start, prepare_allocs_at);
         let app_and_pages: FramePart = part_since(ui_start, ui_allocs_at);
         let pages = FramePart { ms: app_and_pages.ms - app.ms, allocations: app_and_pages.allocations - app.allocations };
@@ -1990,7 +1989,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             // the parity run counts them per page — a grown box shoves its
             // anchored children past the edge while a dark page's pixel
             // mean barely moves.
-            let viewport = Rect::new(0.0, 0.0, gfx.core.config.width as f32 / shot.px_per_epx, gfx.core.config.height as f32 / shot.px_per_epx);
+            let viewport: RectEpx = RectEpx::at(PointEpx::ZERO, SizePx::new(gfx.core.config.width as f32, gfx.core.config.height as f32) / shot.px_per_epx);
             let mut lines = String::new();
             for (_, p) in self.ui.stack.iter() {
                 for id in gogo_ui::layout::offscreen(&p.page, p.kept.frame(), viewport) {
@@ -2045,7 +2044,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         self.with_hooks(|h, cx| h.frame_drawn(cx, &numbers));
         if let Some(shot) = shot {
             self.shot_frames += 1;
-            let epx: f32 = shot.px_per_epx;
+            let px_per_epx: PxPerEpx = shot.px_per_epx;
             // The gesture lands after the first laid-out frame; a hold stays
             // down through the shot, a tap lifts on the next frame.
             if self.shot_frames == 2 {
@@ -2053,12 +2052,12 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                     self.ui.go(name);
                 }
                 if let Some(at) = shot.hold.or(shot.tap) {
-                    self.mouse_button_at(Buttons::PRIMARY, true, (at.x * epx) as f64, (at.y * epx) as f64);
+                    self.mouse_button_at(Buttons::PRIMARY, true, at * px_per_epx);
                 }
             }
             if self.shot_frames == 3 {
                 if let Some(at) = shot.tap {
-                    self.mouse_button_at(Buttons::PRIMARY, false, (at.x * epx) as f64, (at.y * epx) as f64);
+                    self.mouse_button_at(Buttons::PRIMARY, false, at * px_per_epx);
                 }
             }
         }
@@ -2551,7 +2550,7 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
             if let Some(shot) = &self.options.shot {
                 attrs = attrs.with_inner_size(PhysicalSize::new(shot.size.w as u32, shot.size.h as u32)).with_resizable(false);
             } else if let Some(size) = self.options.window_size {
-                attrs = attrs.with_inner_size(LogicalSize::new(size.w as f64, size.h as f64));
+                attrs = attrs.with_inner_size(LogicalSize::new(size.w.0 as f64, size.h.0 as f64));
             }
             let window = Arc::new(event_loop.create_window(attrs).expect("window"));
             // Dead keys / IME composition reach the pages as commits.
@@ -2726,41 +2725,41 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
             // place per event is not read, or a page would get it twice.
             WindowEvent::Touch(_) if self.takes_touch_from_device => {}
             WindowEvent::Touch(touch) if !consumed => match touch.phase {
-                TouchPhase::Started => self.touch_from_winit(Phase::Down, touch.location.x, touch.location.y, touch.id),
-                TouchPhase::Moved => self.touch_from_winit(Phase::Move, touch.location.x, touch.location.y, touch.id),
-                TouchPhase::Ended => self.touch_from_winit(Phase::Up, touch.location.x, touch.location.y, touch.id),
-                TouchPhase::Cancelled => self.touch_from_winit(Phase::Cancel, touch.location.x, touch.location.y, touch.id),
+                TouchPhase::Started => self.touch_from_winit(Phase::Down, PointPx::new(touch.location.x as f32, touch.location.y as f32), touch.id),
+                TouchPhase::Moved => self.touch_from_winit(Phase::Move, PointPx::new(touch.location.x as f32, touch.location.y as f32), touch.id),
+                TouchPhase::Ended => self.touch_from_winit(Phase::Up, PointPx::new(touch.location.x as f32, touch.location.y as f32), touch.id),
+                TouchPhase::Cancelled => self.touch_from_winit(Phase::Cancel, PointPx::new(touch.location.x as f32, touch.location.y as f32), touch.id),
             },
             // A held cursor has no place: its moves come from the device
             // (`device_event`).
             WindowEvent::CursorMoved { .. } if self.is_cursor_held => {}
             WindowEvent::CursorMoved { position, .. } => {
-                self.cursor = (position.x, position.y);
+                self.cursor = PointPx::new(position.x as f32, position.y as f32);
                 if !self.mouse_buttons.is_none() && !consumed {
-                    self.touch_from_winit(Phase::Move, position.x, position.y, MOUSE_ID);
+                    self.touch_from_winit(Phase::Move, self.cursor, MOUSE_ID);
                 }
                 if !consumed {
                     // Hover rides every mouse move — a press freezes it
                     // inside the input machine (the capture bracket).
-                    let epx = self.epx();
+                    let px_per_epx = self.px_per_epx();
                     let t: f64 = self.touch_clock.elapsed().as_secs_f64();
-                    self.ui.hover(position.x as f32 / epx, position.y as f32 / epx, t, self.mods);
+                    self.ui.hover(self.cursor / px_per_epx, t, self.mods);
                 }
             }
             WindowEvent::CursorLeft { .. } => {
                 self.ui.unhover();
             }
             WindowEvent::MouseWheel { delta, .. } if !consumed => {
-                let epx = self.epx();
-                let notches: f32 = wheel_notches(delta, epx);
+                let px_per_epx = self.px_per_epx();
+                let notches: f32 = wheel_notches(delta, px_per_epx);
                 if notches != 0.0 {
-                    let (x, y) = (self.cursor.0 as f32 / epx, self.cursor.1 as f32 / epx);
-                    if !self.ui.program.is_mouse_captured() && self.ui.stack.top_under(x, y).is_some() {
+                    let at: PointEpx = self.cursor / px_per_epx;
+                    if !self.ui.program.is_mouse_captured() && self.ui.stack.top_under(at).is_some() {
                         // The edit bar is under the pointer: the turn is
                         // its own, and the program's pages never see it.
-                        let events: EventList = self.ui.wheel(x, y, notches, self.mods);
+                        let events: EventList = self.ui.wheel(at, notches, self.mods);
                         self.dispatch(&events);
-                    } else if self.ui.program.wheel(x, y, notches, self.mods) {
+                    } else if self.ui.program.wheel(at, notches, self.mods) {
                         // A page of the program is under the pointer, or a
                         // Surface has the mouse: it got the turn.
                         self.keep_frames_for(FRAMES_AFTER_INPUT_SECS);
@@ -2774,7 +2773,7 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
                     MouseButton::Middle => Buttons::MIDDLE,
                     _ => Buttons::PRIMARY,
                 };
-                self.mouse_button_at(button, state == ElementState::Pressed, self.cursor.0, self.cursor.1);
+                self.mouse_button_at(button, state == ElementState::Pressed, self.cursor);
             }
             // The mouse's own back button: the back request, as Escape is.
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Back, .. } => self.back_key(),
@@ -2922,7 +2921,7 @@ pub(crate) mod tests {
     /// A PC window of `size_px` at 2 px per epx, as measured.
     fn test_screen(size_px: (u32, u32)) -> Screen {
         let mut screens: ScreenService = ScreenService::new(false, UiScale::Density);
-        screens.recalculate_if_needed(&ScreenReadings { size_px: SizePx { w: size_px.0 as i32, h: size_px.1 as i32 }, density: 2.0, set_orientation: SetOrientation::Sensor, insets: None });
+        screens.recalculate_if_needed(&ScreenReadings { size_px: WholeSizePx { w: size_px.0 as i32, h: size_px.1 as i32 }, density: PxPerDp(2.0), set_orientation: SetOrientation::Sensor, insets: None });
         *screens.screen()
     }
 
@@ -3038,9 +3037,9 @@ pub(crate) mod tests {
     /// quarter of one.
     #[test]
     fn a_touchpad_turns_by_parts_of_a_notch() {
-        assert_eq!(wheel_notches(MouseScrollDelta::LineDelta(0.0, -2.0), 2.0), -2.0);
-        assert_eq!(wheel_notches(MouseScrollDelta::PixelDelta(winit::dpi::PhysicalPosition::new(0.0, 24.0)), 2.0), 0.25);
-        assert_eq!(wheel_notches(MouseScrollDelta::PixelDelta(winit::dpi::PhysicalPosition::new(0.0, 48.0)), 1.0), 1.0);
+        assert_eq!(wheel_notches(MouseScrollDelta::LineDelta(0.0, -2.0), PxPerEpx(2.0)), -2.0);
+        assert_eq!(wheel_notches(MouseScrollDelta::PixelDelta(winit::dpi::PhysicalPosition::new(0.0, 24.0)), PxPerEpx(2.0)), 0.25);
+        assert_eq!(wheel_notches(MouseScrollDelta::PixelDelta(winit::dpi::PhysicalPosition::new(0.0, 48.0)), PxPerEpx(1.0)), 1.0);
     }
 
     /// A frame that could not draw sleeps to its next try on every road,
@@ -3087,7 +3086,7 @@ pub(crate) mod tests {
         // A draw naming it puts it in flight …
         let white = gogo_ui::Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 255]);
         let bar: PageId = ui.edit_bar;
-        ui.stack.get_mut(bar).draws.push(Draw::Image { rect: gogo_ui::Rect::new(0.0, 0.0, 10.0, 10.0), image, tint: white, fit: gogo_ui::Fit::Contain, window: None, sampling: gogo_ui::Sampling::Smooth });
+        ui.stack.get_mut(bar).draws.push(Draw::Image { rect: gogo_ui::RectEpx::new(0.0, 0.0, 10.0, 10.0), image, tint: white, fit: gogo_ui::Fit::Contain, window: None, sampling: gogo_ui::Sampling::Smooth });
         assert_eq!(ui.lazy_pending(), 1);
         // … and its upload takes it out (the renderer holds the pixels).
         let _ = ui.program.assets_mut().images.take_pending(image);
@@ -3104,32 +3103,32 @@ pub(crate) mod tests {
     fn the_edit_bar_page_shows_docks_and_hides() {
         let mut ui = Ui::new(test_program());
         let size = (1080u32, 2340u32);
-        let epx = 3.0f32;
+        let px_per_epx: PxPerEpx = PxPerEpx(3.0);
         let bi: PageId = ui.edit_bar;
         let field_page: PageId = ui.stack.add(PageUi::from_static(&ui::loop_test_page::PAGE));
         ui.stack.order_below(field_page, bi);
-        ui.relayout_all(size, epx);
+        ui.relayout_all(size, px_per_epx);
         assert!(ui.stack.get(bi).kept.look().gone(&ui.stack.get(bi).page, gogo_ui::NodeId::new(0)), "the bar boots hidden");
         let field = ui.stack.get(field_page).page.find("field").unwrap();
         let fr = ui.stack.get(field_page).kept.rects()[field.index()];
-        let (cx, cy) = (fr.x + 4.0, fr.y + fr.h / 2.0);
-        ui.pointer(Touch::mouse(Phase::Down, cx, cy, 0.0, Buttons::PRIMARY), epx);
-        ui.pointer(Touch::mouse(Phase::Up, cx, cy, 0.1, Buttons::NONE), epx);
+        let at: PointEpx = PointEpx { x: fr.x + Epx(4.0), y: fr.y + fr.h / 2.0 };
+        ui.pointer(Touch::mouse(Phase::Down, at, 0.0, Buttons::PRIMARY), px_per_epx);
+        ui.pointer(Touch::mouse(Phase::Up, at, 0.1, Buttons::NONE), px_per_epx);
         for c in "hello world".chars() {
             ui.key(gogo_ui::Key::Char(c), Mods::NONE);
         }
-        ui.relayout_all(size, epx);
+        ui.relayout_all(size, px_per_epx);
         // The long-press door, matured by hand (finger id 7; the
         // machine's own pins cover the timing).
-        ui.pointer(Touch { phase: Phase::Down, x: cx, y: cy, t: 1.0, id: 7, ..Touch::PLAIN }, epx);
+        ui.pointer(Touch { phase: Phase::Down, at, t: 1.0, id: 7, ..Touch::PLAIN }, px_per_epx);
         {
             let p = ui.stack.get_mut(field_page);
             p.input.tick(&p.page, &mut p.runtime, p.kept.frame(), 0.6);
         }
-        ui.pointer(Touch { phase: Phase::Up, x: cx, y: cy, t: 1.7, id: 7, ..Touch::PLAIN }, epx);
+        ui.pointer(Touch { phase: Phase::Up, at, t: 1.7, id: 7, ..Touch::PLAIN }, px_per_epx);
         assert_eq!(ui.stack.get(field_page).runtime.edit_bar, Some(field));
-        ui.relayout_all(size, epx);
-        ui.sync_edit_bar(size, epx);
+        ui.relayout_all(size, px_per_epx);
+        ui.sync_edit_bar(size, px_per_epx);
         let b = ui.stack.get(bi);
         assert!(!b.kept.look().gone(&b.page, gogo_ui::NodeId::new(0)), "the raise shows the bar page");
         let names: EditBarPage = ui.edit_bar_page;
@@ -3137,12 +3136,12 @@ pub(crate) mod tests {
             assert!(!b.kept.look().gone(&b.page, n), "selection + text = every button up");
         }
         let bar = b.kept.rects()[names.bar.index()];
-        assert!((bar.y + bar.h + gogo_ui::input::EDIT_BAR_GAP_EPX - fr.y).abs() < 0.5, "docked just above the field: bar {bar:?} field {fr:?}");
-        assert!((bar.x - fr.x).abs() < 0.5, "left edges aligned");
+        assert!((bar.y + bar.h + gogo_ui::input::EDIT_BAR_GAP_EPX - fr.y).abs() < Epx(0.5), "docked just above the field: bar {bar:?} field {fr:?}");
+        assert!((bar.x - fr.x).abs() < Epx(0.5), "left edges aligned");
         // The raise drops (a press elsewhere, blur, an answered button):
         // the bar page hides again.
         ui.dismiss_edit_bar();
-        ui.sync_edit_bar(size, epx);
+        ui.sync_edit_bar(size, px_per_epx);
         let b = ui.stack.get(bi);
         assert!(b.kept.look().gone(&b.page, gogo_ui::NodeId::new(0)), "no raise, no bar");
     }
@@ -3177,7 +3176,7 @@ pub(crate) mod tests {
         let mut ui = Ui::new(test_program());
         ui.frame(0.016, SIZE_PX, &screen, EdgesEpx::default());
         assert_eq!((*ui.program.screen(), ui.program.safe()), (screen, EdgesEpx::default()));
-        let lifted = EdgesEpx { bottom: 120.0, ..EdgesEpx::default() };
+        let lifted = EdgesEpx { bottom: Epx(120.0), ..EdgesEpx::default() };
         ui.frame(0.016, SIZE_PX, &screen, lifted);
         assert_eq!((*ui.program.screen(), ui.program.safe()), (screen, lifted), "a risen keyboard lifts the safe bottom with no change of the screen");
     }

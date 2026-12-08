@@ -6,10 +6,11 @@
 use gogo_ui::anim::Finish;
 use gogo_ui::KeptFrame;
 use gogo_ui::input::{EventKind, Input, Phase, Touch};
-use gogo_ui::layout::{FixedAdvance, Rect, layout};
+use gogo_ui::layout::{FixedAdvance, RectEpx, layout};
 use gogo_ui::page::{Action, PropKey, Value};
 use gogo_ui::runtime::{Runtime, resolve};
 use gogo_ui::{Compiled, compile};
+use gogo_ui::{Epx, PointEpx};
 
 fn ok(src: &str) -> Compiled {
     let c = compile(src, &|_| None);
@@ -57,22 +58,22 @@ fn repeat_items_show_by_count_and_lay_out_in_the_stack() {
     let mut rt = Runtime::new(&page);
     let lay = |page: &gogo_ui::Page, rt: &Runtime| {
         let res = resolve(page, rt);
-        layout(page, &res, Rect::new(0.0, 0.0, 200.0, 200.0), &FixedAdvance)
+        layout(page, &res, RectEpx::new(0.0, 0.0, 200.0, 200.0), &FixedAdvance)
     };
     let r = lay(&page, &rt);
     let tail = (page.find("tail").unwrap()).index();
     let none = (page.find("none").unwrap()).index();
-    assert_eq!(r[tail].y, 10.0 + 4.0 + 12.5 + 4.0, "at zero the `empty` label holds the slot");
-    assert!(r[none].h > 0.0);
+    assert_eq!(r[tail].y, Epx(10.0 + 4.0 + 12.5 + 4.0), "at zero the `empty` label holds the slot");
+    assert!(r[none].h > Epx(0.0));
     rt.set_count(&mut page, marks, 2);
     let items = rt.items(&page, marks);
     assert_eq!(items.len(), 2, "the third slot stays parked until the count wants it");
     assert_eq!(page.str(page.nodes[items[1].index()].name), "marks/1/item");
     assert!(page.find("marks/1/item/box").is_some(), "parts are addressable");
     let r = lay(&page, &rt);
-    assert_eq!(r[tail].y, 10.0 + 4.0 + 10.0 + 4.0 + 10.0 + 4.0, "two items, spaced like siblings");
-    assert_eq!(r[items[0].index()].y, 14.0);
-    assert_eq!(r[items[1].index()].y, 28.0);
+    assert_eq!(r[tail].y, Epx(10.0 + 4.0 + 10.0 + 4.0 + 10.0 + 4.0), "two items, spaced like siblings");
+    assert_eq!(r[items[0].index()].y, Epx(14.0));
+    assert_eq!(r[items[1].index()].y, Epx(28.0));
     let res = resolve(&page, &rt);
     let empty = page.nodes[none].parent;
     assert!(res.gone(&page, empty), "`empty` hides once there are items");
@@ -91,17 +92,17 @@ fn pointer_reports_every_phase_in_node_space() {
     let pad = page.find("pad").unwrap();
     let mut rt = Runtime::new(&page);
     let mut input = Input::new();
-    let f = KeptFrame::fresh(&page, resolve(&page, &rt), Rect::new(0.0, 0.0, 200.0, 200.0), &FixedAdvance);
-    let mut touch = |phase: Phase, x: f32, y: f32, t: f64, rt: &mut Runtime| input.touch(&page, rt, f.frame(), &FixedAdvance, Touch { phase, x, y, t, id: 1, ..Touch::PLAIN });
+    let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 200.0, 200.0), &FixedAdvance);
+    let mut touch = |phase: Phase, x: f32, y: f32, t: f64, rt: &mut Runtime| input.touch(&page, rt, f.frame(), &FixedAdvance, Touch { phase, at: PointEpx::new(x, y), t, id: 1, ..Touch::PLAIN });
     let ev = touch(Phase::Down, 25.0, 15.0, 0.0, &mut rt);
     assert_eq!(ev.len(), 1);
     assert_eq!(ev[0].node, pad);
-    assert!(matches!(ev[0].kind, EventKind::Pointer(Phase::Down, gogo_ui::PointerSample { x, y, .. }) if x == 5.0 && y == 5.0), "{ev:?}");
+    assert!(matches!(ev[0].kind, EventKind::Pointer(Phase::Down, gogo_ui::PointerSample { at, .. }) if at == PointEpx::new(5.0, 5.0)), "{ev:?}");
     assert!(matches!(ev[0].action, Some(Action::Named(id)) if page.str(id) == "pad_touch"));
     assert!(!rt.has(pad, gogo_ui::runtime::HELD));
     // Moving off the node still reports (captured), in node space.
     let ev = touch(Phase::Move, 150.0, 100.0, 0.1, &mut rt);
-    assert!(matches!(ev[0].kind, EventKind::Pointer(Phase::Move, gogo_ui::PointerSample { x, y, .. }) if x == 130.0 && y == 90.0), "{ev:?}");
+    assert!(matches!(ev[0].kind, EventKind::Pointer(Phase::Move, gogo_ui::PointerSample { at, .. }) if at == PointEpx::new(130.0, 90.0)), "{ev:?}");
     let ev = touch(Phase::Up, 150.0, 100.0, 0.2, &mut rt);
     assert_eq!(ev.len(), 1);
     assert!(matches!(ev[0].kind, EventKind::Pointer(Phase::Up, _)));
@@ -126,18 +127,18 @@ fn raise_reorders_paint_and_hit() {
     let b = page.find("b").unwrap();
     let mut rt = Runtime::new(&page);
     let order = |page: &gogo_ui::Page, rt: &Runtime| -> Vec<gogo_ui::page::NodeId> {
-        let f = KeptFrame::fresh(page, resolve(page, rt), Rect::new(0.0, 0.0, 200.0, 200.0), &FixedAdvance);
+        let f = KeptFrame::fresh(page, resolve(page, rt), RectEpx::new(0.0, 0.0, 200.0, 200.0), &FixedAdvance);
         gogo_ui::draw(page, f.frame())
             .iter()
-            .filter_map(|d| if let gogo_ui::Draw::Quad { rect, .. } = d { Some(rect.x as i32) } else { None })
+            .filter_map(|d| if let gogo_ui::Draw::Quad { rect, .. } = d { Some(rect.x.0 as i32) } else { None })
             .collect::<Vec<i32>>()
             .iter()
             .map(|x| if *x == 0 { a } else { b })
             .collect()
     };
     let hit_at = |page: &gogo_ui::Page, rt: &Runtime, x: f32| {
-        let f = KeptFrame::fresh(page, resolve(page, rt), Rect::new(0.0, 0.0, 200.0, 200.0), &FixedAdvance);
-        gogo_ui::draw::hit(page, f.frame(), x, 10.0, false)
+        let f = KeptFrame::fresh(page, resolve(page, rt), RectEpx::new(0.0, 0.0, 200.0, 200.0), &FixedAdvance);
+        gogo_ui::draw::hit(page, f.frame(), PointEpx::new(x, 10.0), false)
     };
     assert_eq!(order(&page, &rt), vec![a, b], "file order: b paints over a");
     assert_eq!(hit_at(&page, &rt, 30.0), Some(b), "the overlap belongs to b");
@@ -226,7 +227,7 @@ fn slot_lanes_move_the_region_in_a_controls_own_anim() {
     let mut rt = Runtime::new(&page);
     rt.play_id(&page, pop, Finish::Nothing);
     rt.tick(&mut page, 0.25);
-    assert!(rt.motion[thumb].translate[1] < -1.0, "the slot region rides the lane: {:?}", rt.motion[thumb]);
+    assert!(rt.motion[thumb].translate.y < Epx(-1.0), "the slot region rides the lane: {:?}", rt.motion[thumb]);
 }
 
 /// GP32 (slot-lane fences): outside a control's own anims the lane

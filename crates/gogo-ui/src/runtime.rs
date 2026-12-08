@@ -8,13 +8,14 @@ use std::sync::Arc;
 use crate::anim::{Channel, Easing, Finish, Motion, Player, Tween, get_pval, lerp_value, prop_lane};
 use crate::choice::{Choice, PickName};
 use crate::draw::{Draw, DrawCache, DrawStats};
-use crate::layout::{LayoutCache, LayoutStats, Rect, TextMeasure};
+use crate::layout::{LayoutCache, LayoutStats, RectEpx, TextMeasure};
 use crate::locale::{KeyName, Locale};
 use crate::font_style::FontKey;
 use crate::page::*;
 use crate::reload::{ShapeChange, Why, first_changed_node};
 use crate::repeat::RepeatName;
 use crate::tree::{Children, PlacedTree};
+use crate::units::*;
 
 /// What the last resolve tells the retained layout, the retained draw
 /// list and a host's copy of the look (B36-DES stage 3;
@@ -635,7 +636,7 @@ pub struct Runtime {
     pub states: Vec<u8>,
     /// Per node: scroll offset (Scroll nodes). Code writes it through
     /// `set_scroll`; a raw write never dirties or clamps (B31).
-    pub scroll: Vec<[f32; 2]>,
+    pub scroll: Vec<PointEpx>,
     /// Set by anything that changes what layout/draw would produce.
     pub dirty: bool,
     /// True when host draws the root's `translate.x`, `translate.y` and
@@ -678,7 +679,7 @@ pub struct Runtime {
     /// swapped whole, so a switch is one relayout and never a half state.
     pub locale: Option<Arc<Locale>>,
     /// Safe-area insets in epx (left, top, right, bottom) for `padding=safe`.
-    pub safe: [f32; 4],
+    pub safe: EdgesEpx,
     /// Whether program shows ads now (`set_shows_ads`). False: every
     /// `AdBanner` box is gone.
     pub(crate) shows_ads: bool,
@@ -816,10 +817,10 @@ pub struct Runtime {
     /// rect glide, duration 0 = snap; everyone else takes the view rule
     /// (GPAR72, the shipped _node_pose_timing).
     pub glide_node_rules: Vec<(NodeId, f32, Easing)>,
-    /// Rect tweens in flight: (node, from, to, elapsed, duration, easing).
-    pub rect_tweens: Vec<(NodeId, Rect, Rect, f32, f32, Easing)>,
+    /// RectEpx tweens in flight: (node, from, to, elapsed, duration, easing).
+    pub rect_tweens: Vec<(NodeId, RectEpx, RectEpx, f32, f32, Easing)>,
     /// The rects shown last frame (the `from` of the next glide).
-    pub last_rects: Vec<Rect>,
+    pub last_rects: Vec<RectEpx>,
     /// The `tap_pulse` swings in flight (`tap_pulse`), one per node — a
     /// second tap restarts the node's swing, Storyboard-style.
     pulses: Vec<Pulse>,
@@ -946,7 +947,7 @@ impl Runtime {
             // The file's start states (`selected=true`, `disabled=true`, a
             // `choice`'s `value=`).
             states: page.nodes.iter().map(|n| n.initial_states).collect(),
-            scroll: vec![[0.0; 2]; page.nodes.len()],
+            scroll: vec![PointEpx::ZERO; page.nodes.len()],
             scroll_clamp_pending: Vec::new(),
             focus_reset_pending: false,
             last_seat: Vec::new(),
@@ -969,7 +970,7 @@ impl Runtime {
             dirty: true,
             is_root_posed_by_host: false,
             locale: None,
-            safe: [0.0; 4],
+            safe: EdgesEpx::ZERO,
             shows_ads: false,
             writes: Vec::new(),
             changes: Vec::new(),
@@ -1330,8 +1331,8 @@ impl Runtime {
     /// gliding from a timed arrangement flip, which sit between where they
     /// were and where the layout put them. Call once per layout, after
     /// `tick`. A flip mid-glide retargets from the shown rect.
-    pub fn glide(&mut self, rects: Vec<Rect>) -> Vec<Rect> {
-        let mut shown: Vec<Rect> = rects;
+    pub fn glide(&mut self, rects: Vec<RectEpx>) -> Vec<RectEpx> {
+        let mut shown: Vec<RectEpx> = rects;
         self.glide_in_place(&mut shown);
         shown
     }
@@ -1339,7 +1340,7 @@ impl Runtime {
     /// `glide` over the caller's buffer: `rects` holds the laid-out rects
     /// on entry and the shown ones on exit — the frame road's version
     /// (`frame_retained`), one copy fewer than `glide` (audit finding 7).
-    pub fn glide_in_place(&mut self, rects: &mut Vec<Rect>) {
+    pub fn glide_in_place(&mut self, rects: &mut Vec<RectEpx>) {
         let view: Option<(f32, Easing)> = self.glide_start.take();
         if (view.is_some() || !self.glide_widget_rules.is_empty()) && self.last_rects.len() == rects.len() {
             match view {
@@ -1378,8 +1379,7 @@ impl Runtime {
             // tweens once.
             *to = rects[*node];
             let t = easing.apply((*elapsed / *duration).min(1.0));
-            let lerp = |a: f32, b: f32| a + (b - a) * t;
-            rects[*node] = Rect::new(lerp(from.x, to.x), lerp(from.y, to.y), lerp(from.w, to.w), lerp(from.h, to.h));
+            rects[*node] = RectEpx { x: from.x.lerp(to.x, t), y: from.y.lerp(to.y, t), w: from.w.lerp(to.w, t), h: from.h.lerp(to.h, t) };
         }
         self.glide_late = 0.0;
         self.rect_tweens.retain(|t| t.3 < t.4);
@@ -1404,10 +1404,10 @@ impl Runtime {
     /// brush page's color wheel, todo-bugs.md #2). Shipped tweened only
     /// placement-posed nodes from their live offsets, so an appearing
     /// plate never moved there either.
-    fn start_rect_glide(&mut self, node: NodeId, to: Rect, duration: f32, easing: Easing) {
-        let from: Rect = self.last_rects[node];
+    fn start_rect_glide(&mut self, node: NodeId, to: RectEpx, duration: f32, easing: Easing) {
+        let from: RectEpx = self.last_rects[node];
         self.rect_tweens.retain(|t| t.0 != node);
-        if from == Rect::ZERO || to == Rect::ZERO {
+        if from == RectEpx::ZERO || to == RectEpx::ZERO {
             return;
         }
         if duration > 0.0 {
@@ -1461,11 +1461,11 @@ impl Runtime {
                     // What the layout holds: the written number; for a
                     // `fill` or `hug` side the size the box was last laid
                     // out at; else 0 (a margin or padding nobody wrote).
-                    let laid_out: Option<&Rect> = self.last_rects.get(node.index());
+                    let laid_out: Option<&RectEpx> = self.last_rects.get(node.index());
                     placement_value(&r.placement[node.index()], key)
                         .or_else(|| match key {
-                            PropKey::Width => laid_out.map(|b| Value::VNum(b.w)),
-                            PropKey::Height => laid_out.map(|b| Value::VNum(b.h)),
+                            PropKey::Width => laid_out.map(|b| Value::VNum(b.w.0)),
+                            PropKey::Height => laid_out.map(|b| Value::VNum(b.h.0)),
                             _ => None,
                         })
                         .unwrap_or(Value::VNum(0.0))
@@ -1665,8 +1665,8 @@ impl Runtime {
             return pose;
         }
         let mut set = |channel: Channel, v: f32| match channel {
-            Channel::TranslateX => pose.offset_x = v,
-            Channel::TranslateY => pose.offset_y = v,
+            Channel::TranslateX => pose.offset_x = Epx(v),
+            Channel::TranslateY => pose.offset_y = Epx(v),
             Channel::Opacity => pose.opacity = v.clamp(0.0, 1.0),
             _ => {}
         };
@@ -1864,7 +1864,7 @@ impl Runtime {
         while self.states.len() < n {
             self.states.push(page.nodes[self.states.len()].initial_states);
         }
-        self.scroll.resize(n, [0.0; 2]);
+        self.scroll.resize(n, PointEpx::ZERO);
         self.motion.resize(n, Motion::IDENTITY);
         self.shown.resize(n, Motion::IDENTITY);
         self.owned_text.resize(n, NO_STR);
@@ -3367,7 +3367,7 @@ impl Runtime {
     /// the range needs a layout, and a pan or spring in flight on the
     /// node owns the offset until it settles (the rubber band stores an
     /// out-of-range offset on purpose).
-    pub fn set_scroll(&mut self, node: NodeId, offset: [f32; 2]) {
+    pub fn set_scroll(&mut self, node: NodeId, offset: PointEpx) {
         self.scroll[node] = offset;
         if !self.scroll_clamp_pending.contains(&node) {
             self.scroll_clamp_pending.push(node);
@@ -3388,42 +3388,42 @@ impl Runtime {
     /// its selection, a strip following a pick) — each page spelled its own
     /// before, with its own edge rule (D116).
     #[inline]
-    pub fn scroll_into_view(&mut self, scroll: NodeId, item: impl NodeName, rects: &[Rect], margin: f32) -> bool {
+    pub fn scroll_into_view(&mut self, scroll: NodeId, item: impl NodeName, rects: &[RectEpx], margin: Epx) -> bool {
         self.scroll_into_view_by_id(scroll, item.node(), rects, margin)
     }
 
     /// What `scroll_into_view` does, by the id of the node.
-    fn scroll_into_view_by_id(&mut self, scroll: NodeId, item: NodeId, rects: &[Rect], margin: f32) -> bool {
+    fn scroll_into_view_by_id(&mut self, scroll: NodeId, item: NodeId, rects: &[RectEpx], margin: Epx) -> bool {
         let (Some(v), Some(r)) = (rects.get(scroll.index()).copied(), rects.get(item.index()).copied()) else { return false };
-        if v.w <= 0.0 || v.h <= 0.0 || r.w <= 0.0 || r.h <= 0.0 {
+        if v.w <= Epx(0.0) || v.h <= Epx(0.0) || r.w <= Epx(0.0) || r.h <= Epx(0.0) {
             return false; // no box yet (hidden, not laid out)
         }
-        let overshoot = |near: f32, far: f32, item_near: f32, item_far: f32| -> f32 {
+        let overshoot = |near: Epx, far: Epx, item_near: Epx, item_far: Epx| -> Epx {
             if item_near < near {
                 item_near - near - margin
             } else if item_far > far {
                 item_far - far + margin
             } else {
-                0.0
+                Epx::ZERO
             }
         };
-        let dx: f32 = overshoot(v.x, v.x + v.w, r.x, r.x + r.w);
-        let dy: f32 = overshoot(v.y, v.y + v.h, r.y, r.y + r.h);
-        if dx == 0.0 && dy == 0.0 {
+        let step: PointEpx = PointEpx { x: overshoot(v.x, v.x + v.w, r.x, r.x + r.w), y: overshoot(v.y, v.y + v.h, r.y, r.y + r.h) };
+        if step == PointEpx::ZERO {
             return false;
         }
-        let [x, y]: [f32; 2] = self.scroll_of(scroll);
-        let target: [f32; 2] = [(x + dx).max(0.0), (y + dy).max(0.0)];
-        if target == [x, y] {
+        let now: PointEpx = self.scroll_of(scroll);
+        let target: PointEpx = PointEpx { x: (now.x + step.x).max(Epx::ZERO), y: (now.y + step.y).max(Epx::ZERO) };
+        if target == now {
             return false;
         }
         self.set_scroll(scroll, target);
         true
     }
 
-    /// A Scroll's offset in epx: how far its content moved up and left.
-    pub fn scroll_of(&self, node: NodeId) -> [f32; 2] {
-        self.scroll.get(node.index()).copied().unwrap_or([0.0; 2])
+    /// A Scroll's offset: how far its content moved left (`x`) and up
+    /// (`y`).
+    pub fn scroll_of(&self, node: NodeId) -> PointEpx {
+        self.scroll.get(node.index()).copied().unwrap_or(PointEpx::ZERO)
     }
 
     /// Forgets the view state the ENGINE holds, for a page reuse (B31):
@@ -3435,8 +3435,8 @@ impl Runtime {
     /// asks its next tick to drop it.
     pub fn reset_view_state(&mut self) {
         for i in 0..self.scroll.len() {
-            if self.scroll[i] != [0.0; 2] {
-                self.set_scroll(NodeId::from_index(i), [0.0; 2]);
+            if self.scroll[i] != PointEpx::ZERO {
+                self.set_scroll(NodeId::from_index(i), PointEpx::ZERO);
             }
         }
         for s in &mut self.states {
@@ -3843,7 +3843,7 @@ impl Runtime {
     /// gives, re-laid only where the look changed since the last call
     /// (`layout::LayoutCache`). Call once per frame after
     /// `resolve_retained`; hand the answer to `glide`.
-    pub fn layout_retained(&mut self, page: &Page, viewport: Rect, text: &dyn TextMeasure) -> &[Rect] {
+    pub fn layout_retained(&mut self, page: &Page, viewport: RectEpx, text: &dyn TextMeasure) -> &[RectEpx] {
         self.retained_layout.run(page, &self.resolved, &self.resolve_changes, viewport, text)
     }
 
@@ -3853,7 +3853,7 @@ impl Runtime {
     /// gives, every clean subtree's commands copied from last frame's
     /// (`draw::DrawCache`). The `above_children` split (`draw_except`,
     /// `draw_subtree`) has no retained road.
-    pub fn draw_retained(&mut self, page: &Page, rects: &[Rect], out: &mut Vec<Draw>) {
+    pub fn draw_retained(&mut self, page: &Page, rects: &[RectEpx], out: &mut Vec<Draw>) {
         self.retained_draw.run(page, &self.resolved, &self.resolve_changes, rects, out);
     }
 
@@ -3934,7 +3934,7 @@ impl Runtime {
     /// road — the page without that subtree into `draws`, the subtree into
     /// the second buffer; no retained road there, the full walk each frame
     /// as before. Call after `tick` and the input tick; clears `dirty`.
-    pub fn frame_retained(&mut self, page: &Page, viewport: Rect, text: &dyn TextMeasure, rects: &mut Vec<Rect>, draws: &mut Vec<Draw>, split: Option<(NodeId, &mut Vec<Draw>)>) {
+    pub fn frame_retained(&mut self, page: &Page, viewport: RectEpx, text: &dyn TextMeasure, rects: &mut Vec<RectEpx>, draws: &mut Vec<Draw>, split: Option<(NodeId, &mut Vec<Draw>)>) {
         self.resolve_retained(page);
         rects.clear();
         rects.extend_from_slice(self.layout_retained(page, viewport, text));
@@ -3991,7 +3991,7 @@ impl Runtime {
     ///
     /// Needed in the frame road so no host can draw a Surface with
     /// commands written for another size: every host's frame passes here.
-    fn find_surface_asks(&mut self, page: &Page, rects: &[Rect]) {
+    fn find_surface_asks(&mut self, page: &Page, rects: &[RectEpx]) {
         if self.command_surfaces_for != page.nodes.len() {
             self.command_surfaces_for = page.nodes.len();
             self.command_surfaces.clear();
@@ -4013,10 +4013,10 @@ impl Runtime {
         for i in 0..self.command_surfaces.len() {
             let node: NodeId = self.command_surfaces[i];
             let Some(rect) = rects.get(node.index()) else { continue };
-            if rect.w <= 0.0 || rect.h <= 0.0 || self.resolved.gone(page, node) || self.resolved.hidden(page, node) {
+            if rect.w <= Epx(0.0) || rect.h <= Epx(0.0) || self.resolved.gone(page, node) || self.resolved.hidden(page, node) {
                 continue;
             }
-            let is_current: bool = page.surface_list(node).is_some_and(|list| list.is_written && !list.is_stale && list.size == (rect.w, rect.h));
+            let is_current: bool = page.surface_list(node).is_some_and(|list| list.is_written && !list.is_stale && list.size == rect.size());
             if !is_current {
                 if let Some(surface) = crate::surface::CommandSurface::of(page, node) {
                     self.surface_asks.push(crate::surface::SurfaceAsk { surface, width: rect.w, height: rect.h });
@@ -4637,8 +4637,8 @@ pub struct Resolved {
     tail_older: Vec<u32>,
     pub variant: StrId,
     /// Per node: the Scroll offset (copied from the Runtime).
-    pub scroll: Vec<[f32; 2]>,
-    pub safe: [f32; 4],
+    pub scroll: Vec<PointEpx>,
+    pub safe: EdgesEpx,
     /// Copied from the Runtime (`Runtime::set_shows_ads`).
     pub(crate) shows_ads: bool,
     /// Per node: the motion channels the draw walk applies.
@@ -5011,6 +5011,15 @@ impl Resolved {
         self.num_by_id(page, node.node(), key)
     }
 
+    /// A length property of `node`, as epx.
+    ///
+    /// Needed as the one place a page's plain number becomes a length:
+    /// a number written for a length property is epx by gogo's rule.
+    #[inline]
+    pub fn length(&self, page: &Page, node: impl NodeName, key: PropKey) -> Option<Epx> {
+        self.num_by_id(page, node.node(), key).map(Epx)
+    }
+
     /// What `num` does, by the id of the node.
     fn num_by_id(&self, page: &Page, node: NodeId, key: PropKey) -> Option<f32> {
         match self.prop(page, node, key)? {
@@ -5106,9 +5115,9 @@ impl Resolved {
     }
 
     /// `font_size=`: own, inherited, or the kind default.
-    pub fn font_size(&self, page: &Page, node: NodeId) -> Option<f32> {
+    pub fn font_size(&self, page: &Page, node: NodeId) -> Option<Epx> {
         match self.inherited(page, node, PropKey::FontSize)? {
-            Value::VNum(n) => Some(n),
+            Value::VNum(n) => Some(Epx(n)),
             _ => None,
         }
     }
@@ -5654,8 +5663,8 @@ fn set_motion_word(m: &mut Motion, key: PropKey, value: Value) {
         PropKey::Scale => m.scale = [n, n],
         PropKey::ScaleX => m.scale[0] = n,
         PropKey::ScaleY => m.scale[1] = n,
-        PropKey::TranslateX => m.translate[0] = n,
-        PropKey::TranslateY => m.translate[1] = n,
+        PropKey::TranslateX => m.translate.x = Epx(n),
+        PropKey::TranslateY => m.translate.y = Epx(n),
         PropKey::Rotate => m.rotate = n,
         _ => {}
     }
@@ -5763,23 +5772,25 @@ fn standing_value(page: &Page, r: &Resolved, node: NodeId, key: PropKey) -> Opti
 
 /// A placement field as a prop value (`None` where the file did not speak).
 fn placement_value(p: &Placement, key: PropKey) -> Option<Value> {
+    // A length goes back to the plain number a page's value holds.
+    let num = |length: Epx| Value::VNum(length.0);
     let len = |l: Len| match l {
-        Len::Exact(n) => Some(Value::VNum(n)),
+        Len::Exact(n) => Some(num(n)),
         _ => None,
     };
     match key {
         PropKey::Width => len(p.width),
         PropKey::Height => len(p.height),
-        PropKey::MinWidth => Some(Value::VNum(p.min_width)),
-        PropKey::MinHeight => Some(Value::VNum(p.min_height)),
-        PropKey::MarginLeft => p.margin[0].map(Value::VNum),
-        PropKey::MarginTop => p.margin[1].map(Value::VNum),
-        PropKey::MarginRight => p.margin[2].map(Value::VNum),
-        PropKey::MarginBottom => p.margin[3].map(Value::VNum),
-        PropKey::PaddingLeft => Some(Value::VNum(p.padding[0])),
-        PropKey::PaddingTop => Some(Value::VNum(p.padding[1])),
-        PropKey::PaddingRight => Some(Value::VNum(p.padding[2])),
-        PropKey::PaddingBottom => Some(Value::VNum(p.padding[3])),
+        PropKey::MinWidth => Some(num(p.min_width)),
+        PropKey::MinHeight => Some(num(p.min_height)),
+        PropKey::MarginLeft => p.margin[0].map(num),
+        PropKey::MarginTop => p.margin[1].map(num),
+        PropKey::MarginRight => p.margin[2].map(num),
+        PropKey::MarginBottom => p.margin[3].map(num),
+        PropKey::PaddingLeft => Some(num(p.padding[0])),
+        PropKey::PaddingTop => Some(num(p.padding[1])),
+        PropKey::PaddingRight => Some(num(p.padding[2])),
+        PropKey::PaddingBottom => Some(num(p.padding[3])),
         _ => None,
     }
 }
@@ -6958,14 +6969,14 @@ mod tests {
         resolve_animated(&page, &mut rt);
         rt.tick(&mut page, 0.5);
         let r = resolve_animated(&page, &mut rt);
-        assert_eq!(r.placement[bar].width, Len::Exact(200.0));
+        assert_eq!(r.placement[bar].width, Len::Exact(Epx(200.0)));
         // The entrance: translate pinned at -40 from play start, halfway at 0.25 s.
         rt.play_entrances(&page);
-        assert_eq!(rt.motion[bar].translate[0], -40.0);
+        assert_eq!(rt.motion[bar].translate.x, Epx(-40.0));
         rt.tick(&mut page, 0.25);
-        assert!((rt.motion[bar].translate[0] + 20.0).abs() < 0.01);
+        assert!((rt.motion[bar].translate.x + Epx(20.0)).abs() < Epx(0.01));
         rt.tick(&mut page, 0.3);
-        assert_eq!(rt.motion[bar].translate[0], 0.0);
+        assert_eq!(rt.motion[bar].translate.x, Epx(0.0));
         assert!(rt.players.is_empty());
     }
 }

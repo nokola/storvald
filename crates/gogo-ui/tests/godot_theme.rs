@@ -20,13 +20,14 @@
 //!   control input, `_gui_input` / viewport `push_input`).
 use gogo_ui::draw::{Draw, draw};
 use gogo_ui::KeptFrame;
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use std::sync::Arc;
 
 use gogo_ui::locale::{Keys, Locale, display};
 use gogo_ui::page::{NO_KEY, NodeId, PropKey, Color_Straight_Srgb_4xU8_RGBA, Value};
 use gogo_ui::runtime::{Runtime, deref, resolve};
 use gogo_ui::{Compiled, Diagnostic, Page, Severity, compile};
+use gogo_ui::{Epx, PointEpx};
 
 fn build(src: &str) -> Compiled {
     compile(src, &|_| None)
@@ -92,7 +93,7 @@ impl Fx {
             rt.variant = page.intern_lookup(variant);
         }
         rt.set_locale(locale);
-        let f = KeptFrame::fresh(&page, resolve(&page, &rt), Rect::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
+        let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
         let draws = draw(&page, f.frame());
         Fx { page, keys: c.keys, rt, kept: f, draws }
     }
@@ -100,7 +101,7 @@ impl Fx {
     /// Switches the language on the SAME runtime and lays out again.
     fn set_locale(&mut self, locale: Option<Locale>) {
         self.rt.set_locale(locale.map(Arc::new));
-        self.kept = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), Rect::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
+        self.kept = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), RectEpx::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
         self.draws = draw(&self.page, self.kept.frame());
     }
 
@@ -113,7 +114,7 @@ impl Fx {
         self.kept.look().color(&self.page, id, key).unwrap_or_else(|| panic!("{name} has no {key:?}: {:?}", self.page.node_props(id)))
     }
 
-    fn rect(&self, name: &str) -> Rect {
+    fn rect(&self, name: &str) -> RectEpx {
         self.kept.rects()[(self.id(name)).index()]
     }
 
@@ -187,13 +188,13 @@ fn set_theme_variant_is_the_host_seam() {
     let vsrc = "$accent = #E51400FF\ntheme dark {\n    $accent = #00FF00FF\n}\nView v { Rectangle swatch color=$accent }\n";
     let mut fx = Fx::new(vsrc);
     fx.rt.set_theme_variant(&fx.page, "dark");
-    fx.kept = KeptFrame::fresh(&fx.page, resolve(&fx.page, &fx.rt), Rect::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
+    fx.kept = KeptFrame::fresh(&fx.page, resolve(&fx.page, &fx.rt), RectEpx::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
     assert_eq!(fx.color("swatch", PropKey::Color), rgb(0x00FF00), "the flip reads dark");
     fx.rt.set_theme_variant(&fx.page, "");
-    fx.kept = KeptFrame::fresh(&fx.page, resolve(&fx.page, &fx.rt), Rect::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
+    fx.kept = KeptFrame::fresh(&fx.page, resolve(&fx.page, &fx.rt), RectEpx::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
     assert_eq!(fx.color("swatch", PropKey::Color), rgb(0xE51400), "empty = defaults only");
     fx.rt.set_theme_variant(&fx.page, "sepia");
-    fx.kept = KeptFrame::fresh(&fx.page, resolve(&fx.page, &fx.rt), Rect::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
+    fx.kept = KeptFrame::fresh(&fx.page, resolve(&fx.page, &fx.rt), RectEpx::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
     assert_eq!(fx.color("swatch", PropKey::Color), rgb(0xE51400), "an undefined variant keeps the defaults");
 }
 
@@ -230,8 +231,8 @@ fn numeric_theme_value_feeds_font_size_through_a_chain() {
 fn numeric_theme_value_feeds_length_props() {
     let src = "$rowFont = 14\n$rowFont2 = $rowFont\nView v { Label t text=\"x\", font_size=$rowFont2, min_width=$rowFont, halign=left, valign=top }\n";
     let fx = Fx::new(src);
-    assert_eq!(fx.kept.look().placement[(fx.id("t")).index()].min_width, 14.0);
-    assert_eq!(fx.rect("t").w, 14.0, "{:?}", fx.rect("t"));
+    assert_eq!(fx.kept.look().placement[(fx.id("t")).index()].min_width, Epx(14.0));
+    assert_eq!(fx.rect("t").w, Epx(14.0), "{:?}", fx.rect("t"));
 }
 
 /// `width=` / `height=` read a numeric `$value` like `min_width=` does (an
@@ -240,7 +241,7 @@ fn numeric_theme_value_feeds_length_props() {
 #[test]
 fn numeric_theme_value_feeds_width_and_height() {
     let fx = Fx::new("$air = 60\n$air2 = $air\nView v { Panel p width=$air2, height=$air, halign=left, valign=top }\n");
-    assert_eq!((fx.rect("p").w, fx.rect("p").h), (60.0, 60.0), "{:?}", fx.rect("p"));
+    assert_eq!((fx.rect("p").w, fx.rect("p").h), (Epx(60.0), Epx(60.0)), "{:?}", fx.rect("p"));
     assert!(codes("$tint = #FF0000FF\nView v { Panel p height=$tint }\n").contains(&"G0056".to_string()));
 }
 
@@ -372,7 +373,7 @@ fn theme_block_refuses_layout_props_and_stray_entries() {
 #[test]
 fn style_props_apply_and_local_props_win() {
     let fx = Fx::new("style Tool min_height=36, text=\"styled\"\nView v { Column c {\n    Button a .Tool\n    Button b .Tool text=\"local wins\"\n} }\n");
-    assert_eq!(fx.kept.look().placement[(fx.id("a")).index()].min_height, 36.0);
+    assert_eq!(fx.kept.look().placement[(fx.id("a")).index()].min_height, Epx(36.0));
     assert_eq!(fx.text("a"), "styled");
     assert_eq!(fx.text("b"), "local wins");
 }
@@ -945,7 +946,7 @@ fn wedge_formula_serves_draw_and_hit() {
 fn knob_at_zero_reveals_nothing() {
     let fx = Fx::new(&with_knob("Knob z 48x48, value=0, halign=left, valign=top"));
     let progress = fx.id("z/progress");
-    assert_ne!(gogo_ui::draw::hit(&fx.page, fx.kept.frame(), 24.0, 4.0, true), Some(progress), "the empty wedge hits nothing");
+    assert_ne!(gogo_ui::draw::hit(&fx.page, fx.kept.frame(), PointEpx::new(24.0, 4.0), true), Some(progress), "the empty wedge hits nothing");
 }
 
 /// `_radial_tests` 4017-4056 (`radial.knob-ok`, `radial.aperture`,
@@ -958,7 +959,7 @@ fn knob_at_zero_reveals_nothing() {
 fn knob_mid_value_geometry() {
     let fx = Fx::new(&with_knob("Knob k 48x48, value=0.5, halign=left, valign=top"));
     let thumb = fx.rect("k/thumb");
-    assert!((thumb.x + thumb.w / 2.0 - 24.0).abs() < 1.0 && (thumb.y + thumb.h / 2.0 - 4.0).abs() < 1.0, "{thumb:?}");
+    assert!((thumb.x + thumb.w / 2.0 - Epx(24.0)).abs() < Epx(1.0) && (thumb.y + thumb.h / 2.0 - Epx(4.0)).abs() < Epx(1.0), "{thumb:?}");
     let progress = fx.rect("k/progress");
     assert!(fx.draws.contains(&Draw::ClipPush(progress)), "the wedge clips its children: {:#?}", fx.draws);
     assert_eq!(fx.drawn_text("0.5").0, "0.5");
@@ -981,7 +982,7 @@ fn instance_line_size_arg_sizes_the_instance() {
     let fx = Fx::new("widget W {\n    Layers body { Rectangle r 10x10 }\n}\nView v { W k 96x96, halign=left, valign=top }\n");
     let root = fx.kept.look().children(&fx.page, NodeId::new(0)).next().unwrap();
     let r = fx.kept.rects()[root.index()];
-    assert_eq!((r.w, r.h), (96.0, 96.0), "{r:?}");
+    assert_eq!((r.w, r.h), (Epx(96.0), Epx(96.0)), "{r:?}");
 }
 
 /// `_radial_tests` 4107-4119 (`radial.err-aperture-off-radial`,

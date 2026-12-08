@@ -6,6 +6,7 @@
 use gogo_ui::page::{ArrangementId, NodeId, PropKey, Value};
 use gogo_ui::runtime::{Resolved, Runtime, resolve_animated};
 use gogo_ui::{Compiled, Page, compile};
+use gogo_ui::Epx;
 
 fn ok(src: &str) -> Compiled {
     let c = compile(src, &|_| None);
@@ -25,12 +26,17 @@ fn num(page: &Page, r: &Resolved, node: NodeId, key: PropKey) -> f32 {
     }
 }
 
-fn margin_left(r: &Resolved, node: NodeId) -> f32 {
-    r.placement[node.index()].margin[0].unwrap_or(0.0)
+fn margin_left(r: &Resolved, node: NodeId) -> Epx {
+    r.placement[node.index()].margin[0].unwrap_or(Epx(0.0))
 }
 
 fn near(a: f32, b: f32) -> bool {
     (a - b).abs() < 1e-3
+}
+
+/// `near` for two lengths.
+fn near_epx(a: Epx, b: Epx) -> bool {
+    (a - b).abs() < Epx(1e-3)
 }
 
 const BAR: &str = "transition bar.opacity duration=1, easing=linear\nView v { Panel bar width=100, height=20, opacity=0 }";
@@ -78,10 +84,10 @@ fn the_group_sugar_names_each_property_and_margin_is_four_edges() {
     resolve_animated(&page, &mut rt);
     rt.set_prop(bar, PropKey::MarginLeft, Value::VNum(100.0));
     let r = resolve_animated(&page, &mut rt);
-    assert!(near(margin_left(&r, bar), 0.0), "an unset margin slides from 0");
+    assert!(near_epx(margin_left(&r, bar), Epx(0.0)), "an unset margin slides from 0");
     rt.tick(&mut page, 0.25);
     let r = resolve_animated(&page, &mut rt);
-    assert!(near(margin_left(&r, bar), 25.0), "{}", margin_left(&r, bar));
+    assert!(near_epx(margin_left(&r, bar), Epx(25.0)), "{}", margin_left(&r, bar));
 }
 
 /// Two targets on one line, and the brace group with spaces.

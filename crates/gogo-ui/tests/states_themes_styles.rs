@@ -6,11 +6,12 @@
 use gogo_ui::KeptFrame;
 use gogo_ui::compile;
 use gogo_ui::draw::{Draw, draw};
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{Color_Straight_Srgb_4xU8_RGBA, NodeId, Page, PropKey, Value};
 use gogo_ui::runtime::{DISABLED, HELD, Runtime, SELECTED, resolve, resolve_animated};
+use gogo_ui::Epx;
 
-const VIEW: Rect = Rect { x: 0.0, y: 0.0, w: 400.0, h: 800.0 };
+const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
 const RED: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([255, 0, 0, 255]);
 const GREEN: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0, 255, 0, 255]);
 const BLUE: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0, 0, 255, 255]);
@@ -38,7 +39,7 @@ fn node(page: &Page, name: &str) -> NodeId {
     page.find(name).unwrap_or_else(|| panic!("no node named {name}"))
 }
 
-fn rects(page: &Page, rt: &Runtime) -> Vec<Rect> {
+fn rects(page: &Page, rt: &Runtime) -> Vec<RectEpx> {
     KeptFrame::fresh(page, resolve(page, rt), VIEW, &FixedAdvance).rects().to_vec()
 }
 
@@ -148,8 +149,8 @@ fn a_written_zero_padding_is_zero() {
     let rt = Runtime::new(&p);
     let r = rects(&p, &rt);
     let (tight, plain) = (r[node(&p, "tight").index()], r[node(&p, "plain").index()]);
-    assert_eq!(plain.w - tight.w, 24.0, "12 left and 12 right: tight {tight:?}, plain {plain:?}");
-    assert_eq!(plain.h - tight.h, 12.0, "6 top and 6 bottom");
+    assert_eq!(plain.w - tight.w, Epx(24.0), "12 left and 12 right: tight {tight:?}, plain {plain:?}");
+    assert_eq!(plain.h - tight.h, Epx(12.0), "6 top and 6 bottom");
 }
 
 /// The page's theme default wins over an included file's, and within one
@@ -157,9 +158,9 @@ fn a_written_zero_padding_is_zero() {
 #[test]
 fn the_later_theme_default_wins() {
     let p = page_with("uses \"styles/theme.gogo\"\ntheme {\n font_size = 30\n}\nView v { Label a text=\"hi\" }", "theme {\n font_size = 20\n}\n");
-    assert_eq!(resolve(&p, &Runtime::new(&p)).font_size(&p, node(&p, "a")), Some(30.0), "the page over the file it includes");
+    assert_eq!(resolve(&p, &Runtime::new(&p)).font_size(&p, node(&p, "a")), Some(Epx(30.0)), "the page over the file it includes");
     let p = page("theme {\n font_size = 20\n}\ntheme {\n font_size = 30\n}\nView v { Label a text=\"hi\" }");
-    assert_eq!(resolve(&p, &Runtime::new(&p)).font_size(&p, node(&p, "a")), Some(30.0), "the later block of one file");
+    assert_eq!(resolve(&p, &Runtime::new(&p)).font_size(&p, node(&p, "a")), Some(Epx(30.0)), "the later block of one file");
 }
 
 /// A timed rule slides a `font_color` the node never wrote: it starts

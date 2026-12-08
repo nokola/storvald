@@ -13,11 +13,11 @@
 
 use std::sync::{Arc, Mutex};
 
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::FixedAdvance;
 use gogo_ui::locale::Keys;
 use gogo_ui::reload::{Reloader, Sources};
 use gogo_ui::runtime::{Item, ItemKey, ItemValue};
-use gogo_ui::{ArrangementId, Behavior, BehaviorSpec, Claim, Color_Straight_Srgb_4xU8_RGBA, CommandSurface, Compiled, CompileOptions, Cx, Draw, Event, EventKind, EventList, Finish, ImageKey, Input, KEYS_ARROWS, KeptFrame, KeyAction, KeyId, Locale, NO_KEY, NO_STR, NodeId, Orientation, Page, Payload, Phase, PictureSurface, PointerSample, PropKey, Runtime, ScreenClass, StrId, SurfaceCommands, TextAlign, Touch, Value, compile, compile_with, has_errors};
+use gogo_ui::{ArrangementId, Behavior, BehaviorSpec, Claim, Color_Straight_Srgb_4xU8_RGBA, CommandSurface, Compiled, CompileOptions, Cx, Draw, EdgesEpx, Epx, Event, EventKind, EventList, Finish, ImageKey, Input, KEYS_ARROWS, KeptFrame, KeyAction, KeyId, Locale, NO_KEY, NO_STR, NodeId, Orientation, Page, Payload, Phase, PictureSurface, PointEpx, PointerSample, PropKey, RectEpx, Runtime, ScreenClass, StrId, SurfaceCommands, TextAlign, Touch, Value, compile, compile_with, has_errors};
 
 /// Compiles a page from text and prints what the compiler says.
 ///
@@ -49,15 +49,15 @@ pub struct Hosted {
     /// The last frame's draw commands, in paint order.
     pub draws: Vec<Draw>,
     /// The screen in epx.
-    pub screen: Rect,
+    pub screen: RectEpx,
 }
 
 impl Hosted {
     pub fn new(page: Page, width_epx: f32, height_epx: f32) -> Hosted {
         let rt: Runtime = Runtime::new(&page);
-        let mut hosted = Hosted { page, rt, input: Input::new(), kept: KeptFrame::default(), draws: Vec::new(), screen: Rect::new(0.0, 0.0, width_epx, height_epx) };
+        let mut hosted = Hosted { page, rt, input: Input::new(), kept: KeptFrame::default(), draws: Vec::new(), screen: RectEpx::new(0.0, 0.0, width_epx, height_epx) };
         // Tell the page which `when screen.*` words hold.
-        hosted.rt.set_screen(&hosted.page, Orientation::from_view(width_epx, height_epx), ScreenClass::from_view(width_epx, height_epx));
+        hosted.rt.set_screen(&hosted.page, Orientation::from_view(hosted.screen.size()), ScreenClass::from_view(hosted.screen.size()));
         // Play each visible node's `on:show` once: the page's entrance.
         hosted.rt.play_entrances(&hosted.page);
         hosted.frame(0.0);
@@ -81,13 +81,13 @@ impl Hosted {
     }
 
     /// Hands one touch to the page. `t` is the time in seconds.
-    pub fn touch(&mut self, phase: Phase, x: f32, y: f32, t: f64) -> EventList {
-        self.input.touch(&self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, Touch { phase, x, y, t, id: 1, ..Touch::PLAIN })
+    pub fn touch(&mut self, phase: Phase, x: Epx, y: Epx, t: f64) -> EventList {
+        self.input.touch(&self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, Touch { phase, at: PointEpx { x, y }, t, id: 1, ..Touch::PLAIN })
     }
 
     /// A finger down and up at the middle of `node`.
     pub fn tap(&mut self, node: NodeId, t: f64) -> EventList {
-        let r: Rect = self.kept.rects()[node.index()];
+        let r: RectEpx = self.kept.rects()[node.index()];
         let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
         let mut events: EventList = self.touch(Phase::Down, x, y, t);
         events.extend(self.touch(Phase::Up, x, y, t + 0.05));
@@ -126,8 +126,8 @@ fn events_tour(host: &mut Hosted) {
 
     // Which node would a touch at this point land on? `false`: only
     // nodes that take input count.
-    let r: Rect = host.kept.rects()[start.index()];
-    assert_eq!(gogo_ui::hit(&host.page, host.kept.frame(), r.x + 5.0, r.y + 5.0, false), Some(start));
+    let r: RectEpx = host.kept.rects()[start.index()];
+    assert_eq!(gogo_ui::hit(&host.page, host.kept.frame(), PointEpx { x: r.x + Epx(5.0), y: r.y + Epx(5.0) }, false), Some(start));
 
     for ev in host.tap(start, 1.0) {
         if ev.kind == EventKind::Activate {
@@ -144,11 +144,11 @@ fn events_tour(host: &mut Hosted) {
     // A drag on the Slider: `Edit` while the finger moves, one `Change`
     // when it lifts. Both carry the value.
     let slider: NodeId = host.page.find("sizeSlider").expect("sizeSlider");
-    let r: Rect = host.kept.rects()[slider.index()];
-    let y: f32 = r.y + r.h / 2.0;
-    let mut events: EventList = host.touch(Phase::Down, r.x + 10.0, y, 3.0);
-    events.extend(host.touch(Phase::Move, r.x + 120.0, y, 3.1));
-    events.extend(host.touch(Phase::Up, r.x + 120.0, y, 3.2));
+    let r: RectEpx = host.kept.rects()[slider.index()];
+    let y: Epx = r.y + r.h / 2.0;
+    let mut events: EventList = host.touch(Phase::Down, r.x + Epx(10.0), y, 3.0);
+    events.extend(host.touch(Phase::Move, r.x + Epx(120.0), y, 3.1));
+    events.extend(host.touch(Phase::Up, r.x + Epx(120.0), y, 3.2));
     let mut committed: Option<f32> = None;
     for ev in &events {
         match ev.kind {
@@ -199,7 +199,7 @@ fn writes_tour(host: &mut Hosted) {
     // wins over the file until `clear_prop` takes it back.
     host.rt.set_prop(title, PropKey::Width, Value::VNum(200.0));
     host.frame(0.0);
-    assert_eq!(host.kept.rects()[title.index()].w, 200.0);
+    assert_eq!(host.kept.rects()[title.index()].w, Epx(200.0));
     host.rt.clear_prop(title, PropKey::Width);
     // Hidden nodes take no space and no touches.
     host.rt.set_visible(&mut host.page, title, false);
@@ -326,10 +326,10 @@ fn safe_tour() {
     let mut host: Hosted = Hosted::new(page, 360.0, 640.0);
     let corner: NodeId = host.page.find("corner").expect("corner");
     // The screen's insets in epx: left, top, right, bottom.
-    host.rt.safe = [0.0, 24.0, 0.0, 0.0];
+    host.rt.safe = EdgesEpx::new(0.0, 24.0, 0.0, 0.0);
     host.rt.dirty = true; // a plain field: say that the page must lay out again
     host.frame(0.0);
-    assert_eq!(host.kept.rects()[corner.index()].y, 24.0);
+    assert_eq!(host.kept.rects()[corner.index()].y, Epx(24.0));
 }
 
 /// A vertical fader: the value follows y over the track, bottom = min.
@@ -339,7 +339,7 @@ struct VFader;
 static VFADER: BehaviorSpec = BehaviorSpec { name: "vfader", slots: &["track"], keys: KEYS_ARROWS, payload: Payload::Number };
 
 impl VFader {
-    fn apply(cx: &mut Cx, y: f32) {
+    fn apply(cx: &mut Cx, y: Epx) {
         let track = cx.slot(0); // the spec's slot order
         cx.set_fraction((track.y + track.h - y) / track.h); // snaps to step=, clamps
     }
@@ -349,12 +349,12 @@ impl Behavior for VFader {
     fn spec(&self) -> &'static BehaviorSpec {
         &VFADER
     }
-    fn began(&mut self, cx: &mut Cx, _x: f32, y: f32) -> Claim {
-        Self::apply(cx, y);
+    fn began(&mut self, cx: &mut Cx, at: PointEpx) -> Claim {
+        Self::apply(cx, at.y);
         Claim::Take
     }
-    fn moved(&mut self, cx: &mut Cx, _x: f32, y: f32) {
-        Self::apply(cx, y);
+    fn moved(&mut self, cx: &mut Cx, at: PointEpx) {
+        Self::apply(cx, at.y);
     }
     fn key(&mut self, cx: &mut Cx, action: KeyAction) -> bool {
         match action {
@@ -388,8 +388,8 @@ fn behavior_tour() {
     host.input.register(Box::new(VFader));
 
     let volume: NodeId = host.page.find("volume").expect("Vol volume");
-    let mut events: EventList = host.touch(Phase::Down, 20.0, 150.0, 1.0);
-    events.extend(host.touch(Phase::Up, 20.0, 150.0, 1.1));
+    let mut events: EventList = host.touch(Phase::Down, Epx(20.0), Epx(150.0), 1.0);
+    events.extend(host.touch(Phase::Up, Epx(20.0), Epx(150.0), 1.1));
     let change = events.iter().find_map(|ev| if let EventKind::Change(Value::VNum(v)) = ev.kind { Some((ev.node, v)) } else { None });
     // The track is 200 tall and y = 150 is a quarter of the way up: 2.5 of 0..10.
     assert_eq!(change, Some((volume, 2.5)), "{events:?}");
@@ -416,10 +416,10 @@ View scorePage {
 fn write_surfaces(host: &mut Hosted, points: u32) {
     while let Some(ask) = host.rt.next_surface_to_draw() {
         let mut out: SurfaceCommands = host.page.write_surface(ask);
-        let whole: Rect = Rect::new(0.0, 0.0, out.width(), out.height());
-        out.draw(Draw::Quad { rect: whole, color: Color_Straight_Srgb_4xU8_RGBA([0, 0, 0, 0x80]), corner: 6.0, border: 0.0, border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
+        let whole: RectEpx = RectEpx { x: Epx::ZERO, y: Epx::ZERO, w: out.width(), h: out.height() };
+        out.draw(Draw::Quad { rect: whole, color: Color_Straight_Srgb_4xU8_RGBA([0, 0, 0, 0x80]), corner: Epx(6.0), border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
         let text: StrId = out.text(&format!("{points} points"));
-        out.draw(Draw::Text { rect: whole, text, key: NO_KEY, font_size: 16.0, color: Color_Straight_Srgb_4xU8_RGBA::opaque(0xFFFFFF), halign: TextAlign::Center, valign: TextAlign::Center, wrap: false, font: NO_STR });
+        out.draw(Draw::Text { rect: whole, text, key: NO_KEY, font_size: Epx(16.0), color: Color_Straight_Srgb_4xU8_RGBA::opaque(0xFFFFFF), halign: TextAlign::Center, valign: TextAlign::Center, wrap: false, font: NO_STR });
     }
 }
 
@@ -468,19 +468,19 @@ View page {
 /// The fingers down on one box, and the zoom two of them made.
 pub struct Fingers {
     /// Each finger that is down: its id and its place in the box.
-    pub down: Vec<(u64, f32, f32)>,
+    pub down: Vec<(u64, PointEpx)>,
     pub zoom: f32,
 }
 
 impl Fingers {
     /// Takes one `Pointer` event of a box with `on:pointer_multi=`.
     pub fn sample(&mut self, phase: Phase, sample: PointerSample) {
-        let spread_before: Option<f32> = self.spread();
+        let spread_before: Option<Epx> = self.spread();
         match phase {
-            Phase::Down => self.down.push((sample.finger, sample.x, sample.y)),
+            Phase::Down => self.down.push((sample.finger, sample.at)),
             Phase::Move => {
                 if let Some(finger) = self.down.iter_mut().find(|finger| finger.0 == sample.finger) {
-                    *finger = (sample.finger, sample.x, sample.y);
+                    *finger = (sample.finger, sample.at);
                 }
             }
             Phase::Up | Phase::Cancel => self.down.retain(|finger| finger.0 != sample.finger),
@@ -492,9 +492,9 @@ impl Fingers {
     }
 
     /// Distance between the fingers, while exactly two are down.
-    fn spread(&self) -> Option<f32> {
+    fn spread(&self) -> Option<Epx> {
         match self.down[..] {
-            [(_, ax, ay), (_, bx, by)] => Some(((bx - ax).powi(2) + (by - ay).powi(2)).sqrt()),
+            [(_, a), (_, b)] => Some(a.distance_to(b)),
             _ => None,
         }
     }
@@ -507,7 +507,7 @@ fn fingers_tour() {
     // Two fingers 100 epx apart, then the second moves to 200 epx away.
     let touches: [(Phase, f32, f32, u64); 5] = [(Phase::Down, 100.0, 300.0, 1), (Phase::Down, 200.0, 300.0, 2), (Phase::Move, 300.0, 300.0, 2), (Phase::Up, 300.0, 300.0, 2), (Phase::Up, 100.0, 300.0, 1)];
     for (phase, x, y, id) in touches {
-        let events: EventList = host.input.touch(&host.page, &mut host.rt, host.kept.frame(), &FixedAdvance, Touch { phase, x, y, t: 0.0, id, ..Touch::PLAIN });
+        let events: EventList = host.input.touch(&host.page, &mut host.rt, host.kept.frame(), &FixedAdvance, Touch { phase, at: PointEpx::new(x, y), t: 0.0, id, ..Touch::PLAIN });
         for ev in &events {
             if let EventKind::Pointer(phase, sample) = ev.kind {
                 assert_eq!(host.page.handler_name(ev), Some("ground_fingers"));

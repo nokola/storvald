@@ -19,6 +19,7 @@ use gogo_ui::page::{BehaviorSpec, Payload};
 use gogo_ui::runtime::{Runtime, resolve};
 use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, CompileOptions, Page, PropKey, Value, compile, compile_with};
 use reload_kit::{Kit, build};
+use gogo_ui::PointEpx;
 
 const THEME: &str = "$accent = #FF0000FF\n";
 
@@ -124,7 +125,7 @@ fn a_save_reaches_an_open_page_once_and_keeps_its_state() {
     let mut rt = Runtime::new(&page);
     let (col, list) = (page.find("col").unwrap(), page.find("list").unwrap());
     rt.set_prop_instant(col, PropKey::Spacing, Value::VNum(4.0));
-    rt.set_scroll(list, [0.0, 321.0]);
+    rt.set_scroll(list, PointEpx::new(0.0, 321.0));
 
     // A save nobody marked is not looked at: `refresh` costs a compare.
     kit.edit("page.gogo", "font_color=$accent", "font_color=#00FF00FF");
@@ -139,7 +140,7 @@ fn a_save_reaches_an_open_page_once_and_keeps_its_state() {
     assert_eq!(reload.refresh(&mut page, &mut rt), Ok(true));
     assert_eq!(title_color(&page, &rt), GREEN, "the edit shows");
     assert_eq!(resolve(&page, &rt).prop(&page, col, PropKey::Spacing), Some(Value::VNum(4.0)), "a code write carries");
-    assert_eq!(rt.scroll_of(list), [0.0, 321.0], "the scroll carries");
+    assert_eq!(rt.scroll_of(list), PointEpx::new(0.0, 321.0), "the scroll carries");
     assert_eq!(reload.refresh(&mut page, &mut rt), Ok(false), "one save, one swap");
 
     // A change mark with the files as they are: nothing to do.

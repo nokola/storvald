@@ -25,10 +25,11 @@
 //!   (6856-6865): hot reload re-tracks the scene tree; here the shell swaps pages.
 use gogo_ui::input::{Input, Phase, Touch};
 use gogo_ui::KeptFrame;
-use gogo_ui::layout::{FixedAdvance, Rect, layout};
+use gogo_ui::layout::{FixedAdvance, RectEpx, layout};
 use gogo_ui::page::{Len, NO_NODE, NodeId, PropKey};
 use gogo_ui::runtime::{BASE, HELD, Resolved, Runtime, SELECTED, resolve, resolve_animated};
 use gogo_ui::{Compiled, Diagnostic, Orientation, Page, ScreenClass, Severity, compile};
+use gogo_ui::{Epx, PointEpx};
 
 const W: f32 = 400.0;
 const H: f32 = 800.0;
@@ -60,7 +61,7 @@ fn error_text(src: &str) -> String {
 }
 
 fn lay(page: &Page, rt: &Runtime) -> KeptFrame {
-    KeptFrame::fresh(page, resolve(page, rt), Rect::new(0.0, 0.0, W, H), &FixedAdvance)
+    KeptFrame::fresh(page, resolve(page, rt), RectEpx { x: Epx(0.0), y: Epx(0.0), w: Epx(W), h: Epx(H) }, &FixedAdvance)
 }
 
 /// The shown opacity of a node: the `when`/tween override, else 1.
@@ -72,11 +73,16 @@ fn near(a: f32, b: f32) -> bool {
     (a - b).abs() < 1e-3
 }
 
+/// `near` for two lengths.
+fn near_epx(a: Epx, b: Epx) -> bool {
+    (a - b).abs() < Epx(1e-3)
+}
+
 /// One frame the way the shell runs it: advance, resolve with tweens,
 /// lay out, glide. Returns the SHOWN rects.
 fn frame(page: &mut Page, rt: &mut Runtime, dt: f32) -> KeptFrame {
     rt.tick(page, dt);
-    let mut f = KeptFrame::fresh(page, resolve_animated(page, rt), Rect::new(0.0, 0.0, W, H), &FixedAdvance);
+    let mut f = KeptFrame::fresh(page, resolve_animated(page, rt), RectEpx { x: Epx(0.0), y: Epx(0.0), w: Epx(W), h: Epx(H) }, &FixedAdvance);
     f.glide(rt);
     f
 }
@@ -87,9 +93,9 @@ fn tap(page: &Page, rt: &mut Runtime, input: &mut Input, node: NodeId, t: f64) {
     let rects = f.rects();
     let r = rects[node.index()];
     let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
-    input.touch(page, rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Down, x, y, t, id: 1, ..Touch::PLAIN });
+    input.touch(page, rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Down, at: PointEpx { x, y: y }, t, id: 1, ..Touch::PLAIN });
     let f = lay(page, rt);
-    input.touch(page, rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Up, x, y, t: t + 0.1, id: 1, ..Touch::PLAIN });
+    input.touch(page, rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Up, at: PointEpx { x, y: y }, t: t + 0.1, id: 1, ..Touch::PLAIN });
 }
 
 fn set_class(page: &Page, rt: &mut Runtime, class: ScreenClass) {
@@ -429,7 +435,7 @@ fn arrangement_flip_poses_tweens_and_comes_home() {
     let f = frame(&mut page, &mut rt, 0.0);
     let (_, rects) = (f.look(), f.rects());
     let b = rects[bar.index()];
-    assert!(near(b.bottom(), H) && near(b.y, H - 60.0), "base pose: {b:?}");
+    assert!(near_epx(b.bottom(), Epx(H)) && near_epx(b.y, Epx(H - 60.0)), "base pose: {b:?}");
     assert_eq!(rt.arrangement, BASE);
 
     rt.go_id(collapsed);
@@ -438,25 +444,25 @@ fn arrangement_flip_poses_tweens_and_comes_home() {
     let f = frame(&mut page, &mut rt, 0.05);
     let (_, rects) = (f.look(), f.rects());
     let b = rects[bar.index()];
-    assert!(b.bottom() > H && b.bottom() < H + 40.0, "midway through the 0.2 s rule: {b:?}");
+    assert!(b.bottom() > Epx(H) && b.bottom() < Epx(H + 40.0), "midway through the 0.2 s rule: {b:?}");
     let f = frame(&mut page, &mut rt, 0.3);
     let (res, rects) = (f.look(), f.rects());
     let b = rects[bar.index()];
-    assert!(near(b.bottom(), H + 40.0) && near(b.y, H - 50.0) && near(opacity(&page, &res, scrim), 0.5), "pose applied: {b:?} scrim={}", opacity(&page, &res, scrim));
+    assert!(near_epx(b.bottom(), Epx(H + 40.0)) && near_epx(b.y, Epx(H - 50.0)) && near(opacity(&page, &res, scrim), 0.5), "pose applied: {b:?} scrim={}", opacity(&page, &res, scrim));
     assert!(near(opacity(&page, &res, dot), 0.25), "the style-scoped when follows the view: {}", opacity(&page, &res, dot));
 
     // A relayout (a units change) keeps the ACTIVE pose, not the base.
     let res = resolve(&page, &rt);
-    let again = layout(&page, &res, Rect::new(0.0, 0.0, W * 2.0, H), &FixedAdvance);
+    let again = layout(&page, &res, RectEpx { x: Epx(0.0), y: Epx(0.0), w: Epx(W * 2.0), h: Epx(H) }, &FixedAdvance);
     let b = again[bar.index()];
-    assert!(near(b.bottom(), H + 40.0) && near(b.y, H - 50.0), "re-assert on relayout: {b:?}");
+    assert!(near_epx(b.bottom(), Epx(H + 40.0)) && near_epx(b.y, Epx(H - 50.0)), "re-assert on relayout: {b:?}");
 
     rt.go_id(BASE);
     frame(&mut page, &mut rt, 0.0);
     let f = frame(&mut page, &mut rt, 0.3);
     let (res, rects) = (f.look(), f.rects());
     let b = rects[bar.index()];
-    assert!(near(b.bottom(), H) && near(opacity(&page, &res, scrim), 1.0) && near(opacity(&page, &res, dot), 1.0), "back to base: {b:?} scrim={} dot={}", opacity(&page, &res, scrim), opacity(&page, &res, dot));
+    assert!(near_epx(b.bottom(), Epx(H)) && near(opacity(&page, &res, scrim), 1.0) && near(opacity(&page, &res, dot), 1.0), "back to base: {b:?} scrim={} dot={}", opacity(&page, &res, scrim), opacity(&page, &res, dot));
 }
 
 /// `set_arrangement(name, instant := true)` (gogo_states.gd:717-731,
@@ -476,7 +482,7 @@ fn go_instant_flips_without_the_motion() {
     let (_, rects) = (f.look(), f.rects());
     assert!(!rt.animating(), "an instant flip arms nothing");
     let b = rects[bar.index()];
-    assert!(near(b.bottom(), H + 40.0) && near(b.y, H - 50.0), "the pose is already applied: {b:?}");
+    assert!(near_epx(b.bottom(), Epx(H + 40.0)) && near_epx(b.y, Epx(H - 50.0)), "the pose is already applied: {b:?}");
 }
 
 /// `arrangement_settled` (gogo_states.gd:646,778, GP37): the awaitable
@@ -543,7 +549,7 @@ fn unknown_arrangement_flip_keeps_the_pose() {
     let f = lay(&page, &rt);
     let (_, rects) = (f.look(), f.rects());
     assert_eq!(rt.arrangement, gogo_ui::ArrangementId::new(0), "the pose is kept");
-    assert!(near(rects[bar.index()].h, 90.0), "{:?}", rects[bar.index()]);
+    assert!(near_epx(rects[bar.index()].h, Epx(90.0)), "{:?}", rects[bar.index()]);
 }
 
 const DIR_STYLE: &str = "style T background=#00000000 {\n    transition any -> held duration=0.2\n    transition held -> any duration=0.1\n    when held opacity=0.5\n}\nView v { Button b .T }";
@@ -654,19 +660,19 @@ fn view_rule_times_the_flip_and_retargets_mid_flight() {
     frame(&mut page, &mut rt, 0.0);
     let f = frame(&mut page, &mut rt, 0.25);
     let (_, r) = (f.look(), f.rects());
-    assert!((r[slab].y - 87.5).abs() < 0.01, "view timing: {:?}", r[slab]);
+    assert!((r[slab].y - Epx(87.5)).abs() < Epx(0.01), "view timing: {:?}", r[slab]);
     let f = frame(&mut page, &mut rt, 0.3);
     let (_, r) = (f.look(), f.rects());
-    assert!(near(r[slab].y, 100.0), "view landed: {:?}", r[slab]);
+    assert!(near_epx(r[slab].y, Epx(100.0)), "view landed: {:?}", r[slab]);
     let f = frame(&mut page, &mut rt, 0.5);
     let (_, r) = (f.look(), f.rects());
-    assert!(near(r[plate].y, 100.0), "node lands: {:?}", r[plate]);
+    assert!(near_epx(r[plate].y, Epx(100.0)), "node lands: {:?}", r[plate]);
 
     rt.go_id(BASE);
     frame(&mut page, &mut rt, 0.0);
     let f = frame(&mut page, &mut rt, 10.0);
     let (_, r) = (f.look(), f.rects());
-    assert!(near(r[slab].y, 0.0) && near(r[plate].y, 0.0) && near(r[tag].y, 0.0), "home: {:?}/{:?}/{:?}", r[slab], r[plate], r[tag]);
+    assert!(near_epx(r[slab].y, Epx(0.0)) && near_epx(r[plate].y, Epx(0.0)) && near_epx(r[tag].y, Epx(0.0)), "home: {:?}/{:?}/{:?}", r[slab], r[plate], r[tag]);
     rt.go_id(gogo_ui::ArrangementId::new(0));
     frame(&mut page, &mut rt, 0.0);
     let f = frame(&mut page, &mut rt, 0.25);
@@ -675,10 +681,10 @@ fn view_rule_times_the_flip_and_retargets_mid_flight() {
     rt.go_id(BASE);
     let f = frame(&mut page, &mut rt, 0.0);
     let (_, r) = (f.look(), f.rects());
-    assert!((r[slab].y - mid).abs() < 0.01, "retarget: no snap at the flip: {} vs {mid}", r[slab].y);
+    assert!((r[slab].y - mid).abs() < Epx(0.01), "retarget: no snap at the flip: {} vs {mid}", r[slab].y);
     let f = frame(&mut page, &mut rt, 0.05);
     let (_, r) = (f.look(), f.rects());
-    assert!((r[slab].y - 63.7875).abs() < 0.01, "retarget from the current value: {}", r[slab].y);
+    assert!((r[slab].y - Epx(63.7875)).abs() < Epx(0.01), "retarget from the current value: {}", r[slab].y);
 }
 
 /// `ptim.zero-snaps` 6923, `ptim.node-slower` 6926, `ptim.node-still-going`
@@ -699,14 +705,14 @@ fn node_pose_pair_rules_time_their_own_share() {
     rt.go_id(gogo_ui::ArrangementId::new(0));
     let f = frame(&mut page, &mut rt, 0.0);
     let (_, r) = (f.look(), f.rects());
-    assert!(near(r[tag].y, 100.0), "duration=0 snaps at flip time: {:?}", r[tag]);
+    assert!(near_epx(r[tag].y, Epx(100.0)), "duration=0 snaps at flip time: {:?}", r[tag]);
     let f = frame(&mut page, &mut rt, 0.25);
     let (_, r) = (f.look(), f.rects());
-    assert!((r[slab].y - 87.5).abs() < 0.01, "{:?}", r[slab]);
-    assert!((r[plate].y - 57.8125).abs() < 0.01, "node slower: {:?}", r[plate]);
+    assert!((r[slab].y - Epx(87.5)).abs() < Epx(0.01), "{:?}", r[slab]);
+    assert!((r[plate].y - Epx(57.8125)).abs() < Epx(0.01), "node slower: {:?}", r[plate]);
     let f = frame(&mut page, &mut rt, 0.3);
     let (_, r) = (f.look(), f.rects());
-    assert!(r[plate].y < 99.0, "node still going at 0.55 s: {:?}", r[plate]);
+    assert!(r[plate].y < Epx(99.0), "node still going at 0.55 s: {:?}", r[plate]);
 }
 
 // ------------------------------------------------------ _screen_tests: build
@@ -782,15 +788,15 @@ fn alignment_pose_under_a_timed_arrangement_builds_and_glides() {
     let mut rt = Runtime::new(&page);
     let f = frame(&mut page, &mut rt, 0.0);
     let (_, r) = (f.look(), f.rects());
-    assert_eq!(r[bar].w, 80.0, "base spans the margins: {:?}", r[bar]);
+    assert_eq!(r[bar].w, Epx(80.0), "base spans the margins: {:?}", r[bar]);
     rt.go_id(gogo_ui::ArrangementId::new(0));
     frame(&mut page, &mut rt, 0.0);
     let f = frame(&mut page, &mut rt, 0.1);
     let (_, r) = (f.look(), f.rects());
-    assert!(r[bar].w < 80.0 && r[bar].w > 0.0, "gliding toward the left-docked hug: {:?}", r[bar]);
+    assert!(r[bar].w < Epx(80.0) && r[bar].w > Epx(0.0), "gliding toward the left-docked hug: {:?}", r[bar]);
     let f = frame(&mut page, &mut rt, 0.2);
     let (_, r) = (f.look(), f.rects());
-    assert!(r[bar].w < 80.0, "landed on the re-declared axis: {:?}", r[bar]);
+    assert!(r[bar].w < Epx(80.0), "landed on the re-declared axis: {:?}", r[bar]);
     assert!(!rt.animating());
 }
 
@@ -835,9 +841,9 @@ fn screen_class_poses_compose_with_arrangements() {
     let f = lay(&page, &rt);
     let (res, r) = (f.look(), f.rects());
     let b = r[bar.index()];
-    assert!(near(b.bottom(), H) && near(b.y, H - 60.0) && near(opacity(&page, &res, tag), 1.0), "base pose: {b:?}");
+    assert!(near_epx(b.bottom(), Epx(H)) && near_epx(b.y, Epx(H - 60.0)) && near(opacity(&page, &res, tag), 1.0), "base pose: {b:?}");
     let p = r[pane.index()];
-    assert!(near(p.x, 10.0) && near(p.right(), W - 10.0), "base pane spans its margins: {p:?}");
+    assert!(near_epx(p.x, Epx(10.0)) && near_epx(p.right(), Epx(W - 10.0)), "base pane spans its margins: {p:?}");
     assert!(rt.screen.is_empty(), "no class named yet: {:?}", rt.screen);
 
     set_class(&page, &mut rt, ScreenClass::LandscapeSmall);
@@ -845,20 +851,20 @@ fn screen_class_poses_compose_with_arrangements() {
     let f = lay(&page, &rt);
     let (res, r) = (f.look(), f.rects());
     let b = r[bar.index()];
-    assert!(near(b.bottom(), H + 10.0) && near(b.y, H - 70.0) && near(opacity(&page, &res, tag), 0.25), "class pose: {b:?} tag={}", opacity(&page, &res, tag));
+    assert!(near_epx(b.bottom(), Epx(H + 10.0)) && near_epx(b.y, Epx(H - 70.0)) && near(opacity(&page, &res, tag), 0.25), "class pose: {b:?} tag={}", opacity(&page, &res, tag));
 
     rt.go_id(open);
     frame(&mut page, &mut rt, 0.0);
     let f = frame(&mut page, &mut rt, 0.3);
     let (res, r) = (f.look(), f.rects());
     let b = r[bar.index()];
-    assert!(near(b.bottom(), H + 40.0) && near(b.y, H - 40.0) && near(opacity(&page, &res, scrim), 0.5) && near(opacity(&page, &res, tag), 0.25), "composed: {b:?} scrim={} tag={}", opacity(&page, &res, scrim), opacity(&page, &res, tag));
+    assert!(near_epx(b.bottom(), Epx(H + 40.0)) && near_epx(b.y, Epx(H - 40.0)) && near(opacity(&page, &res, scrim), 0.5) && near(opacity(&page, &res, tag), 0.25), "composed: {b:?} scrim={} tag={}", opacity(&page, &res, scrim), opacity(&page, &res, tag));
 
     set_class(&page, &mut rt, ScreenClass::PortraitSmall);
     let f = frame(&mut page, &mut rt, 0.3);
     let (res, r) = (f.look(), f.rects());
     let p = r[pane.index()];
-    assert!(near(p.x, 10.0) && near(p.right(), W - 10.0) && near(opacity(&page, &res, chip), 1.0), "pair lets go with the class: {p:?} chip={}", opacity(&page, &res, chip));
+    assert!(near_epx(p.x, Epx(10.0)) && near_epx(p.right(), Epx(W - 10.0)) && near(opacity(&page, &res, chip), 1.0), "pair lets go with the class: {p:?} chip={}", opacity(&page, &res, chip));
 
     set_class(&page, &mut rt, ScreenClass::LandscapeSmall);
     rt.go_id(BASE);
@@ -866,10 +872,10 @@ fn screen_class_poses_compose_with_arrangements() {
     let f = frame(&mut page, &mut rt, 0.3);
     let (_, r) = (f.look(), f.rects());
     let b = r[bar.index()];
-    assert!(near(b.bottom(), H + 10.0) && near(b.y, H - 70.0), "leaving the arrangement lands on the screen pose: {b:?}");
+    assert!(near_epx(b.bottom(), Epx(H + 10.0)) && near_epx(b.y, Epx(H - 70.0)), "leaving the arrangement lands on the screen pose: {b:?}");
     let res = resolve(&page, &rt);
-    let again = layout(&page, &res, Rect::new(0.0, 0.0, W * 2.0, H), &FixedAdvance);
-    assert!(near(again[bar.index()].bottom(), H + 10.0), "re-assert on relayout: {:?}", again[bar.index()]);
+    let again = layout(&page, &res, RectEpx { x: Epx(0.0), y: Epx(0.0), w: Epx(W * 2.0), h: Epx(H) }, &FixedAdvance);
+    assert!(near_epx(again[bar.index()].bottom(), Epx(H + 10.0)), "re-assert on relayout: {:?}", again[bar.index()]);
 }
 
 /// `screen.axis-redeclare` 7052, `screen.pair-applied` 7072,
@@ -892,26 +898,26 @@ fn pane_axis_redeclare_and_pair_margin() {
     let f = lay(&page, &rt);
     let (_, r) = (f.look(), f.rects());
     let p = r[pane.index()];
-    assert!(near(p.x, 20.0) && near(p.right(), 100.0), "axis re-declare: {p:?}");
+    assert!(near_epx(p.x, Epx(20.0)) && near_epx(p.right(), Epx(100.0)), "axis re-declare: {p:?}");
     rt.go_id(gogo_ui::ArrangementId::new(0));
     frame(&mut page, &mut rt, 0.0);
     let f = frame(&mut page, &mut rt, 0.3);
     let (res, r) = (f.look(), f.rects());
     let p = r[pane.index()];
-    assert!(near(p.x, 40.0) && near(p.right(), 120.0) && near(opacity(&page, &res, chip), 0.5), "pair applied: {p:?} chip={}", opacity(&page, &res, chip));
+    assert!(near_epx(p.x, Epx(40.0)) && near_epx(p.right(), Epx(120.0)) && near(opacity(&page, &res, chip), 0.5), "pair applied: {p:?} chip={}", opacity(&page, &res, chip));
     set_class(&page, &mut rt, ScreenClass::PortraitSmall);
     frame(&mut page, &mut rt, 0.3);
     set_class(&page, &mut rt, ScreenClass::LandscapeSmall);
     let f = frame(&mut page, &mut rt, 0.3);
     let (res, r) = (f.look(), f.rects());
     let p = r[pane.index()];
-    assert!(near(p.x, 40.0) && near(opacity(&page, &res, chip), 0.5), "pair re-applies: {p:?} chip={}", opacity(&page, &res, chip));
+    assert!(near_epx(p.x, Epx(40.0)) && near(opacity(&page, &res, chip), 0.5), "pair re-applies: {p:?} chip={}", opacity(&page, &res, chip));
     rt.go_id(BASE);
     frame(&mut page, &mut rt, 0.0);
     let f = frame(&mut page, &mut rt, 0.3);
     let (res, r) = (f.look(), f.rects());
     let p = r[pane.index()];
-    assert!(near(p.x, 20.0) && near(p.right(), 100.0) && near(opacity(&page, &res, chip), 1.0), "pair off with the arrangement: {p:?} chip={}", opacity(&page, &res, chip));
+    assert!(near_epx(p.x, Epx(20.0)) && near_epx(p.right(), Epx(100.0)) && near(opacity(&page, &res, chip), 1.0), "pair off with the arrangement: {p:?} chip={}", opacity(&page, &res, chip));
 }
 
 /// `screen.late-build-ok` 7116, `screen.late-build-posed` 7122: a view
@@ -927,7 +933,7 @@ fn a_runtime_told_the_class_before_its_first_frame_starts_posed() {
     set_class(&page, &mut rt, ScreenClass::LandscapeSmall);
     let f = lay(&page, &rt);
     let (res, r) = (f.look(), f.rects());
-    assert!(near(r[bar.index()].bottom(), H + 10.0) && near(opacity(&page, &res, tag), 0.25), "{:?} tag={}", r[bar.index()], opacity(&page, &res, tag));
+    assert!(near_epx(r[bar.index()].bottom(), Epx(H + 10.0)) && near(opacity(&page, &res, tag), 0.25), "{:?} tag={}", r[bar.index()], opacity(&page, &res, tag));
 }
 
 /// `screen.clear-restores-base` 7129, `screen.clear-restores-span` 7132:
@@ -949,9 +955,9 @@ fn a_class_the_file_never_poses_is_base() {
     let f = lay(&page, &rt);
     let (res, r) = (f.look(), f.rects());
     let b = r[bar.index()];
-    assert!(near(b.bottom(), H) && near(opacity(&page, &res, tag), 1.0), "base: {b:?} tag={}", opacity(&page, &res, tag));
+    assert!(near_epx(b.bottom(), Epx(H)) && near(opacity(&page, &res, tag), 1.0), "base: {b:?} tag={}", opacity(&page, &res, tag));
     let p = r[pane.index()];
-    assert!(near(p.x, 10.0) && near(p.right(), W - 10.0), "base span: {p:?}");
+    assert!(near_epx(p.x, Epx(10.0)) && near_epx(p.right(), Epx(W - 10.0)), "base span: {p:?}");
 }
 
 /// `screen.unknown-class-safe` 7136, `screen.unknown-class-kept` 7138,
@@ -1054,12 +1060,12 @@ fn orientation_axis_poses_pairs_and_the_seat_move() {
     let strip = page.find("strip").unwrap();
     let mover_home = page.find("moverHome").unwrap();
     let mut rt = Runtime::new(&page);
-    let inside = |inner: Rect, outer: Rect| inner.x >= outer.x && inner.y >= outer.y && inner.right() <= outer.right() && inner.bottom() <= outer.bottom();
+    let inside = |inner: RectEpx, outer: RectEpx| inner.x >= outer.x && inner.y >= outer.y && inner.right() <= outer.right() && inner.bottom() <= outer.bottom();
 
     let f = lay(&page, &rt);
 
     let (res, r) = (f.look(), f.rects());
-    assert!(near(r[bar.index()].h, 20.0) && near(opacity(&page, &res, tag), 1.0), "base: {:?}", r[bar.index()]);
+    assert!(near_epx(r[bar.index()].h, Epx(20.0)) && near(opacity(&page, &res, tag), 1.0), "base: {:?}", r[bar.index()]);
     assert_eq!(res.seat[mover.index()], NO_NODE, "the mover is home");
     assert!(inside(r[mover.index()], r[mover_home.index()]), "mover {:?} in home {:?}", r[mover.index()], r[mover_home.index()]);
     assert!(rt.screen.is_empty());
@@ -1068,14 +1074,14 @@ fn orientation_axis_poses_pairs_and_the_seat_move() {
     assert!(rt.screen.contains(&page.intern_lookup("landscape")));
     let f = lay(&page, &rt);
     let (res, r) = (f.look(), f.rects());
-    assert!(near(r[bar.index()].h, 30.0) && near(opacity(&page, &res, tag), 0.25), "orientation pose: {:?} tag={}", r[bar.index()], opacity(&page, &res, tag));
+    assert!(near_epx(r[bar.index()].h, Epx(30.0)) && near(opacity(&page, &res, tag), 0.25), "orientation pose: {:?} tag={}", r[bar.index()], opacity(&page, &res, tag));
     assert_eq!(res.seat[mover.index()], side_seat, "seat moved");
     assert!(inside(r[mover.index()], r[strip.index()]), "mover {:?} in strip {:?}", r[mover.index()], r[strip.index()]);
 
     rt.set_screen(&page, Orientation::Landscape, ScreenClass::LotsOfSpace);
     let f = lay(&page, &rt);
     let (res, r) = (f.look(), f.rects());
-    assert!(near(r[bar.index()].h, 44.0) && near(opacity(&page, &res, chip), 0.5), "pair over the single: {:?} chip={}", r[bar.index()], opacity(&page, &res, chip));
+    assert!(near_epx(r[bar.index()].h, Epx(44.0)) && near(opacity(&page, &res, chip), 0.5), "pair over the single: {:?} chip={}", r[bar.index()], opacity(&page, &res, chip));
 
     rt.go_id(gogo_ui::ArrangementId::new(0));
     frame(&mut page, &mut rt, 0.3);
@@ -1083,17 +1089,17 @@ fn orientation_axis_poses_pairs_and_the_seat_move() {
     frame(&mut page, &mut rt, 0.0);
     let f = frame(&mut page, &mut rt, 0.3);
     let (_, r) = (f.look(), f.rects());
-    assert!(near(r[bar.index()].h, 44.0), "arrangement off keeps the pair: {:?}", r[bar.index()]);
+    assert!(near_epx(r[bar.index()].h, Epx(44.0)), "arrangement off keeps the pair: {:?}", r[bar.index()]);
 
     rt.set_screen(&page, Orientation::Landscape, ScreenClass::LandscapeSmall);
     let f = lay(&page, &rt);
     let (res, r) = (f.look(), f.rects());
-    assert!(near(r[bar.index()].h, 30.0) && near(opacity(&page, &res, chip), 1.0), "class off, single back: {:?} chip={}", r[bar.index()], opacity(&page, &res, chip));
+    assert!(near_epx(r[bar.index()].h, Epx(30.0)) && near(opacity(&page, &res, chip), 1.0), "class off, single back: {:?} chip={}", r[bar.index()], opacity(&page, &res, chip));
 
     rt.set_screen(&page, Orientation::Portrait, ScreenClass::PortraitSmall);
     let f = lay(&page, &rt);
     let (res, r) = (f.look(), f.rects());
-    assert!(near(r[bar.index()].h, 20.0) && near(opacity(&page, &res, tag), 1.0), "portrait restores: {:?}", r[bar.index()]);
+    assert!(near_epx(r[bar.index()].h, Epx(20.0)) && near(opacity(&page, &res, tag), 1.0), "portrait restores: {:?}", r[bar.index()]);
     assert_eq!(res.seat[mover.index()], NO_NODE);
     assert!(inside(r[mover.index()], r[mover_home.index()]), "mover {:?} back in home {:?}", r[mover.index()], r[mover_home.index()]);
 }
@@ -1121,7 +1127,7 @@ fn equal_count_pairs_tie_to_the_later_line() {
         rt.go_id(gogo_ui::ArrangementId::new(0));
         let f = lay(&page, &rt);
         let (res, _) = (f.look(), f.rects());
-        assert_eq!(res.placement[bar.index()].height, Len::Exact(want), "{:?}", res.placement[bar.index()]);
+        assert_eq!(res.placement[bar.index()].height, Len::Exact(Epx(want)), "{:?}", res.placement[bar.index()]);
     }
 }
 
@@ -1171,13 +1177,13 @@ View v {
         rt.go_id(gogo_ui::ArrangementId::new(0));
         let f = lay(&page, &rt);
         let (res, _) = (f.look(), f.rects());
-        assert_eq!(res.placement[bar.index()].height, Len::Exact(want_h), "{:?}", res.placement[bar.index()]);
+        assert_eq!(res.placement[bar.index()].height, Len::Exact(Epx(want_h)), "{:?}", res.placement[bar.index()]);
         assert!(near(opacity(&page, &res, tag), want_a), "opacity {}", opacity(&page, &res, tag));
         // Only one of the two holds → that one poses, order irrelevant.
         rt.go_id(BASE);
         let f = lay(&page, &rt);
         let (res, _) = (f.look(), f.rects());
-        assert_eq!(res.placement[bar.index()].height, Len::Exact(30.0));
+        assert_eq!(res.placement[bar.index()].height, Len::Exact(Epx(30.0)));
     }
 }
 
@@ -1195,7 +1201,7 @@ fn portrait_with_an_unposed_class_is_base() {
     rt.set_screen(&page, Orientation::Portrait, ScreenClass::PortraitMedium);
     let f = lay(&page, &rt);
     let (_, r) = (f.look(), f.rects());
-    assert!(near(r[bar.index()].h, 20.0), "{:?}", r[bar.index()]);
+    assert!(near_epx(r[bar.index()].h, Epx(20.0)), "{:?}", r[bar.index()]);
 }
 
 /// GPAR27 (round 6, 2026-08-31): `go` with an arrangement the page never

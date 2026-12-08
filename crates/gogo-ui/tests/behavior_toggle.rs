@@ -11,9 +11,10 @@
 use gogo_ui::compile;
 use gogo_ui::KeptFrame;
 use gogo_ui::input::{Event, EventKind, EventList, Input, Key, Mods, Phase, Touch};
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{NodeId, Page, PropKey, Value};
 use gogo_ui::runtime::{Resolved, Runtime, SELECTED, resolve, resolve_animated};
+use gogo_ui::PointEpx;
 
 /// The shipped HorizontalSwitch's shape: a 120x60 surface, the plate a
 /// 60-wide thumb riding the full-width track, a 0.3 s feel.
@@ -33,17 +34,17 @@ impl Fx {
         assert!(!gogo_ui::has_errors(&c.diags), "{:#?}", c.diags);
         let page = c.page;
         let rt = Runtime::new(&page);
-        let f = KeptFrame::fresh(&page, resolve(&page, &rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+        let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
         Fx { page, rt, input: Input::default(), kept: f }
     }
 
     fn touch(&mut self, phase: Phase, x: f32, y: f32, t: f64) -> EventList {
-        self.kept = KeptFrame::fresh(&self.page, self.res(), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
-        self.input.touch(&self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, Touch { phase, x, y, t, id: 1, ..Touch::PLAIN })
+        self.kept = KeptFrame::fresh(&self.page, self.res(), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+        self.input.touch(&self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, Touch { phase, at: PointEpx::new(x, y), t, id: 1, ..Touch::PLAIN })
     }
 
     fn key(&mut self, k: Key) -> EventList {
-        self.kept = KeptFrame::fresh(&self.page, self.res(), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+        self.kept = KeptFrame::fresh(&self.page, self.res(), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
         self.input.key(&mut self.page, &mut self.rt, self.kept.frame(), k, Mods::NONE)
     }
 
@@ -175,8 +176,8 @@ fn keys_and_wheel_pick_sides() {
     assert_eq!(fx.value(s), 1.0);
     fx.key(Key::Home);
     assert_eq!(fx.value(s), 0.0);
-    fx.kept = KeptFrame::fresh(&fx.page, fx.res(), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
-    let ev = fx.input.wheel(&fx.page, &mut fx.rt, fx.kept.frame(), 60.0, 30.0, 1.0, gogo_ui::Mods::NONE);
+    fx.kept = KeptFrame::fresh(&fx.page, fx.res(), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+    let ev = fx.input.wheel(&fx.page, &mut fx.rt, fx.kept.frame(), PointEpx::new(60.0, 30.0), 1.0, gogo_ui::Mods::NONE);
     assert_eq!(changes(&ev), vec![true], "{ev:?}");
     assert!(signals(&fx.page, &ev).is_empty(), "the edges belong to the finger");
 }

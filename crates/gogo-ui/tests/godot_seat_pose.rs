@@ -24,10 +24,11 @@
 //! the stamp-timing trio as the glide the stamp exists to allow.
 use gogo_ui::input::{Input, Phase, Touch};
 use gogo_ui::KeptFrame;
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{NodeId, PropKey};
 use gogo_ui::runtime::{Runtime, resolve, resolve_animated};
 use gogo_ui::{Compiled, EventKind, Orientation, Page, ScreenClass, compile};
+use gogo_ui::{Epx, PointEpx};
 
 fn build(src: &str) -> Compiled {
     compile(src, &|_| None)
@@ -68,10 +69,10 @@ impl Fx {
     }
 
     fn lay(&self) -> KeptFrame {
-        KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance)
+        KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance)
     }
 
-    fn rect(&self, name: &str) -> Rect {
+    fn rect(&self, name: &str) -> RectEpx {
         self.lay().rects()[(self.id(name)).index()]
     }
 
@@ -94,7 +95,7 @@ impl Fx {
     }
 }
 
-fn near(a: f32, b: f32, tol: f32) -> bool {
+fn near(a: Epx, b: Epx, tol: Epx) -> bool {
     (a - b).abs() < tol
 }
 
@@ -272,14 +273,14 @@ fn home_is_reserved_and_validated() {
 fn seat_move_and_restore_lifecycle() {
     let mut fx = Fx::new(SEAT_VIEW);
     assert_eq!(fx.children_of("homeCol"), vec!["mover", "trail"], "seat.home");
-    assert_eq!(fx.rect("sideSeat").w, 0.0, "seat.empty-zero: {:?}", fx.rect("sideSeat"));
+    assert_eq!(fx.rect("sideSeat").w, Epx(0.0), "seat.empty-zero: {:?}", fx.rect("sideSeat"));
     fx.class(Some(ScreenClass::LandscapeSmall));
     assert_eq!(fx.children_of("sideSeat"), vec!["mover"], "seat.moves");
     assert_eq!(fx.children_of("homeCol"), vec!["trail"]);
     // Godot pins the seat's combined minimum (20, 20); here the Row's main
     // axis shows it — the cross axis stretches to the Row's 60.
-    assert_eq!(fx.rect("sideSeat").w, 20.0, "seat.occupied-min: {:?}", fx.rect("sideSeat"));
-    assert_eq!(fx.rect("mover").w, 20.0, "{:?}", fx.rect("mover"));
+    assert_eq!(fx.rect("sideSeat").w, Epx(20.0), "seat.occupied-min: {:?}", fx.rect("sideSeat"));
+    assert_eq!(fx.rect("mover").w, Epx(20.0), "{:?}", fx.rect("mover"));
     // The composed pair outranks the class alone and drops with the arrangement.
     fx.rt.go_id(gogo_ui::ArrangementId::new(0));
     assert_eq!(fx.children_of("pairSeat"), vec!["mover"], "seat.pair-wins");
@@ -344,11 +345,11 @@ View anchorView {
 fn untimed_arrangement_reanchor_restores_the_span() {
     let mut fx = Fx::new(ARRANGEMENT_ANCHOR);
     let span = fx.rect("card");
-    assert!(span.x == 10.0 && span.w == 180.0, "aanchor.base-span: {span:?}");
+    assert!(span.x == Epx(10.0) && span.w == Epx(180.0), "aanchor.base-span: {span:?}");
     fx.rt.go_id(gogo_ui::ArrangementId::new(0));
     fx.rt.go_id(gogo_ui::BASE);
     let back = fx.rect("card");
-    assert!(back.x == 10.0 && back.w == 180.0, "aanchor.restores: {back:?}");
+    assert!(back.x == Epx(10.0) && back.w == Epx(180.0), "aanchor.restores: {back:?}");
 }
 
 /// `_arrangement_anchor_tests` 7458-7462 `aanchor.docked`: an untimed
@@ -360,7 +361,7 @@ fn docked_pose_drops_the_base_pins() {
     let mut fx = Fx::new(ARRANGEMENT_ANCHOR);
     fx.rt.go_id(gogo_ui::ArrangementId::new(0));
     let docked = fx.rect("card");
-    assert!(docked.x == 10.0 && docked.w == 40.0, "aanchor.docked: {docked:?}");
+    assert!(docked.x == Epx(10.0) && docked.w == Epx(40.0), "aanchor.docked: {docked:?}");
 }
 
 // --------------------------------------------------------- _flow_pose_tests
@@ -432,20 +433,20 @@ fn posed_size_on_a_stack_child_builds() {
 fn poses_resize_stack_children_and_restore() {
     let mut fx = Fx::new(FLOW_VIEW);
     let w = |fx: &Fx, n: &str| fx.rect(n).w;
-    let third = 250.0 / 3.0;
-    assert!(near(w(&fx, "mid"), 50.0, 0.5) && near(w(&fx, "lead"), third, 1.0) && near(w(&fx, "tail"), third, 1.0), "flow.base: lead={} mid={} tail={}", w(&fx, "lead"), w(&fx, "mid"), w(&fx, "tail"));
+    let third: Epx = Epx(250.0 / 3.0);
+    assert!(near(w(&fx, "mid"), Epx(50.0), Epx(0.5)) && near(w(&fx, "lead"), third, Epx(1.0)) && near(w(&fx, "tail"), third, Epx(1.0)), "flow.base: lead={} mid={} tail={}", w(&fx, "lead"), w(&fx, "mid"), w(&fx, "tail"));
     fx.class(Some(ScreenClass::LandscapeSmall));
-    assert!(near(w(&fx, "lead"), 60.0, 0.5) && near(w(&fx, "mid"), 80.0, 0.5) && near(w(&fx, "btn"), 70.0, 0.5) && near(w(&fx, "tail"), 90.0, 0.5), "flow.posed: lead={} mid={} btn={} tail={}", w(&fx, "lead"), w(&fx, "mid"), w(&fx, "btn"), w(&fx, "tail"));
-    assert!(near(w(&fx, "card"), 300.0, 0.5), "flow.card-unposed: {}", w(&fx, "card"));
+    assert!(near(w(&fx, "lead"), Epx(60.0), Epx(0.5)) && near(w(&fx, "mid"), Epx(80.0), Epx(0.5)) && near(w(&fx, "btn"), Epx(70.0), Epx(0.5)) && near(w(&fx, "tail"), Epx(90.0), Epx(0.5)), "flow.posed: lead={} mid={} btn={} tail={}", w(&fx, "lead"), w(&fx, "mid"), w(&fx, "btn"), w(&fx, "tail"));
+    assert!(near(w(&fx, "card"), Epx(300.0), Epx(0.5)), "flow.card-unposed: {}", w(&fx, "card"));
     fx.rt.go_id(gogo_ui::ArrangementId::new(0));
-    assert!(near(w(&fx, "lead"), 90.0, 0.5) && near(w(&fx, "tail"), 60.0, 0.5), "flow.pair-wins: lead={} tail={}", w(&fx, "lead"), w(&fx, "tail"));
+    assert!(near(w(&fx, "lead"), Epx(90.0), Epx(0.5)) && near(w(&fx, "tail"), Epx(60.0), Epx(0.5)), "flow.pair-wins: lead={} tail={}", w(&fx, "lead"), w(&fx, "tail"));
     let card = fx.rect("card");
-    assert!(near(card.x, 200.0, 0.5) && near(card.w, 100.0, 0.5), "flow.pair-align: {card:?}");
+    assert!(near(card.x, Epx(200.0), Epx(0.5)) && near(card.w, Epx(100.0), Epx(0.5)), "flow.pair-align: {card:?}");
     fx.rt.go_id(gogo_ui::BASE);
-    assert!(near(w(&fx, "lead"), 60.0, 0.5), "flow.pair-drops: {}", w(&fx, "lead"));
-    assert!(near(w(&fx, "card"), 300.0, 0.5), "flow.card-restores: {}", w(&fx, "card"));
+    assert!(near(w(&fx, "lead"), Epx(60.0), Epx(0.5)), "flow.pair-drops: {}", w(&fx, "lead"));
+    assert!(near(w(&fx, "card"), Epx(300.0), Epx(0.5)), "flow.card-restores: {}", w(&fx, "card"));
     fx.class(None);
-    assert!(near(w(&fx, "mid"), 50.0, 0.5) && near(w(&fx, "lead"), third, 1.0), "flow.restores: lead={} mid={}", w(&fx, "lead"), w(&fx, "mid"));
+    assert!(near(w(&fx, "mid"), Epx(50.0), Epx(0.5)) && near(w(&fx, "lead"), third, Epx(1.0)), "flow.restores: lead={} mid={}", w(&fx, "lead"), w(&fx, "mid"));
 }
 
 // --------------------------------------------------------- _pose_size_tests
@@ -492,15 +493,15 @@ fn posed_min_width_on_a_stack_child_builds() {
 #[test]
 fn posed_sizes_move_the_real_box() {
     let mut fx = Fx::new(POSE_SIZE_VIEW);
-    assert!(fx.rect("shrinkBtn").w == 60.0 && fx.rect("railBox").h == 60.0 && fx.rect("grower").w == 80.0, "psize.base: btn={:?} rail={:?} gr={:?}", fx.rect("shrinkBtn"), fx.rect("railBox"), fx.rect("grower"));
+    assert!(fx.rect("shrinkBtn").w == Epx(60.0) && fx.rect("railBox").h == Epx(60.0) && fx.rect("grower").w == Epx(80.0), "psize.base: btn={:?} rail={:?} gr={:?}", fx.rect("shrinkBtn"), fx.rect("railBox"), fx.rect("grower"));
     let tall_base = fx.rect("railTall").h;
-    assert!(tall_base >= 100.0, "psize.base-tall-content: {tall_base}");
+    assert!(tall_base >= Epx(100.0), "psize.base-tall-content: {tall_base}");
     fx.class(Some(ScreenClass::PortraitSmall));
-    assert!(near(fx.rect("shrinkBtn").w, 50.0, 0.5), "psize.shrink-stamp/rendered: {:?}", fx.rect("shrinkBtn"));
-    assert_eq!(fx.rect("railBox").h, 50.0, "psize.floor-replaced: {:?}", fx.rect("railBox"));
+    assert!(near(fx.rect("shrinkBtn").w, Epx(50.0), Epx(0.5)), "psize.shrink-stamp/rendered: {:?}", fx.rect("shrinkBtn"));
+    assert_eq!(fx.rect("railBox").h, Epx(50.0), "psize.floor-replaced: {:?}", fx.rect("railBox"));
     assert_eq!(fx.rect("railTall").h, tall_base, "psize.floor-content-wins: {:?}", fx.rect("railTall"));
     fx.class(None);
-    assert!(fx.rect("shrinkBtn").w == 60.0 && fx.rect("railBox").h == 60.0, "psize.shrink-restores: btn={:?} rail={:?}", fx.rect("shrinkBtn"), fx.rect("railBox"));
+    assert!(fx.rect("shrinkBtn").w == Epx(60.0) && fx.rect("railBox").h == Epx(60.0), "psize.shrink-restores: btn={:?} rail={:?}", fx.rect("shrinkBtn"), fx.rect("railBox"));
 }
 
 /// `_pose_size_tests` 7581 `psize.build` + 7584 `psize.base` (floored
@@ -511,13 +512,13 @@ fn posed_sizes_move_the_real_box() {
 #[test]
 fn declared_floor_stands_under_a_posed_width() {
     let mut fx = Fx::new("arrangement abc\narrangement xyz\nwhen abc { floored.width = 40 }\nwhen xyz { floored.width = 20 }\nView v { Layers floored min_width=30, width=50, height=20, halign=left, valign=center }");
-    assert_eq!(fx.rect("floored").w, 50.0, "psize.base");
+    assert_eq!(fx.rect("floored").w, Epx(50.0), "psize.base");
     fx.rt.go_id(gogo_ui::ArrangementId::new(0));
-    assert!(near(fx.rect("floored").w, 40.0, 0.5), "psize.floor-under: {:?}", fx.rect("floored"));
+    assert!(near(fx.rect("floored").w, Epx(40.0), Epx(0.5)), "psize.floor-under: {:?}", fx.rect("floored"));
     fx.rt.go_id(gogo_ui::ArrangementId::new(1));
-    assert!(near(fx.rect("floored").w, 30.0, 0.5), "psize.floor-wins: {:?}", fx.rect("floored"));
+    assert!(near(fx.rect("floored").w, Epx(30.0), Epx(0.5)), "psize.floor-wins: {:?}", fx.rect("floored"));
     fx.rt.go_id(gogo_ui::BASE);
-    assert_eq!(fx.rect("floored").w, 50.0, "psize.floor-restores");
+    assert_eq!(fx.rect("floored").w, Epx(50.0), "psize.floor-restores");
 }
 
 /// `_pose_size_tests` 7639-7650 `psize.raise-deferred`, `psize.raise-lands`,
@@ -532,24 +533,24 @@ fn timed_grow_glides_the_box_both_ways() {
     let mut page = c.page;
     let g = (page.find("grower").unwrap()).index();
     let mut rt = Runtime::new(&page);
-    let frame = |rt: &mut Runtime, page: &mut Page, dt: f32| -> Rect {
+    let frame = |rt: &mut Runtime, page: &mut Page, dt: f32| -> RectEpx {
         rt.tick(page, dt);
-        let mut f = KeptFrame::fresh(page, resolve_animated(page, rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+        let mut f = KeptFrame::fresh(page, resolve_animated(page, rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
         f.glide(rt);
         f.rects()[g]
     };
-    assert_eq!(frame(&mut rt, &mut page, 0.0).w, 80.0);
+    assert_eq!(frame(&mut rt, &mut page, 0.0).w, Epx(80.0));
     rt.go_id(gogo_ui::ArrangementId::new(2));
-    assert_eq!(frame(&mut rt, &mut page, 0.0).w, 80.0, "psize.raise-deferred: no snap to 120 up front");
-    assert_eq!(frame(&mut rt, &mut page, 0.6).w, 120.0, "psize.raise-lands");
+    assert_eq!(frame(&mut rt, &mut page, 0.0).w, Epx(80.0), "psize.raise-deferred: no snap to 120 up front");
+    assert_eq!(frame(&mut rt, &mut page, 0.6).w, Epx(120.0), "psize.raise-lands");
     assert!(!rt.animating());
     rt.go_id(gogo_ui::BASE);
     // The shrink starts from the full 120 (the room Godot lowers the stamp
     // for) and is under way a tenth of a second later.
-    assert_eq!(frame(&mut rt, &mut page, 0.0).w, 120.0, "psize.lower-immediate: the shrink starts from the full box");
+    assert_eq!(frame(&mut rt, &mut page, 0.0).w, Epx(120.0), "psize.lower-immediate: the shrink starts from the full box");
     let mid = frame(&mut rt, &mut page, 0.1);
-    assert!(mid.w > 80.0 && mid.w < 120.0, "psize.lower-immediate: the shrink tween is under way: {mid:?}");
-    assert_eq!(frame(&mut rt, &mut page, 0.6).w, 80.0);
+    assert!(mid.w > Epx(80.0) && mid.w < Epx(120.0), "psize.lower-immediate: the shrink tween is under way: {mid:?}");
+    assert_eq!(frame(&mut rt, &mut page, 0.6).w, Epx(80.0));
 }
 
 // ------------------------------------------------------------ _reveal_tests
@@ -575,7 +576,7 @@ View screen {
 
 /// The height a plain `Hello, Gogo` label takes in a Column (Godot's
 /// `nat.y`), measured the same way the reveal pins measure.
-fn natural_label_height() -> f32 {
+fn natural_label_height() -> Epx {
     Fx::new("View v { Column c halign=left, valign=top { Label hello text=\"Hello, Gogo\" } }").rect("hello").h
 }
 
@@ -617,8 +618,8 @@ fn reveal_under_a_free_parent_shrinks_the_own_box() {
     let l = rects[fx.id("l")];
     let fill = rects[fx.id("fill")];
     let back = rects[fx.id("back")];
-    assert!(fill.x == l.x && near(fill.w, 30.0, 0.01), "the fill is 30 of 100 from the left: {fill:?} in {l:?}");
-    assert_eq!(back.w, 100.0, "a sibling under the free parent keeps its own grant");
+    assert!(fill.x == l.x && near(fill.w, Epx(30.0), Epx(0.01)), "the fill is 30 of 100 from the left: {fill:?} in {l:?}");
+    assert_eq!(back.w, Epx(100.0), "a sibling under the free parent keeps its own grant");
 }
 
 /// `_reveal_tests` 7693-7762 (`reveal.build`, `reveal.concealed-min`,
@@ -638,31 +639,31 @@ fn reveal_pose_tweens_the_layout_space() {
     let mut rt = Runtime::new(&page);
     let frame = |rt: &mut Runtime, page: &mut Page, dt: f32| -> KeptFrame {
         rt.tick(page, dt);
-        let mut f = KeptFrame::fresh(page, resolve_animated(page, rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+        let mut f = KeptFrame::fresh(page, resolve_animated(page, rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
         f.glide(rt);
         f
     };
     let f = frame(&mut rt, &mut page, 0.0);
     let (_, r) = (f.look(), f.rects());
-    assert!(r[hello.index()].h == 0.0 && r[hello.index()].w > 0.0, "reveal.concealed-min: {:?}", r[hello.index()]);
+    assert!(r[hello.index()].h == Epx(0.0) && r[hello.index()].w > Epx(0.0), "reveal.concealed-min: {:?}", r[hello.index()]);
     rt.go_id(gogo_ui::ArrangementId::new(0));
     let f = frame(&mut rt, &mut page, 0.05);
     let (_, r) = (f.look(), f.rects());
-    assert!(r[hello.index()].h > 0.0 && r[hello.index()].h < nat, "reveal.tween-midway: {:?}", r[hello.index()]);
+    assert!(r[hello.index()].h > Epx(0.0) && r[hello.index()].h < nat, "reveal.tween-midway: {:?}", r[hello.index()]);
     let f = frame(&mut rt, &mut page, 0.3);
     let (res, r) = (f.look(), f.rects());
-    assert!(near(r[hello.index()].h, nat, 0.01) && res.num(&page, hello, PropKey::Opacity) == Some(1.0), "reveal.open/open-min: {:?} opacity {:?}", r[hello.index()], res.num(&page, hello, PropKey::Opacity));
+    assert!(near(r[hello.index()].h, nat, Epx(0.01)) && res.num(&page, hello, PropKey::Opacity) == Some(1.0), "reveal.open/open-min: {:?} opacity {:?}", r[hello.index()], res.num(&page, hello, PropKey::Opacity));
     rt.go_id(gogo_ui::BASE);
     let f = frame(&mut rt, &mut page, 0.3);
     let (_, r) = (f.look(), f.rects());
-    assert_eq!(r[hello.index()].h, 0.0, "reveal.home");
+    assert_eq!(r[hello.index()].h, Epx(0.0), "reveal.home");
     // The disclosure button composes with toggle(): a tap opens.
     let f = frame(&mut rt, &mut page, 0.0);
     let r = f.rects();
     let b = r[more.index()];
     let mut input = Input::new();
-    input.touch(&page, &mut rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Down, x: b.x + 5.0, y: b.y + 5.0, t: 1.0, id: 1, ..Touch::PLAIN });
-    let ev = input.touch(&page, &mut rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Up, x: b.x + 5.0, y: b.y + 5.0, t: 1.1, id: 1, ..Touch::PLAIN });
+    input.touch(&page, &mut rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Down, at: PointEpx { x: b.x + Epx(5.0), y: b.y + Epx(5.0) }, t: 1.0, id: 1, ..Touch::PLAIN });
+    let ev = input.touch(&page, &mut rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Up, at: PointEpx { x: b.x + Epx(5.0), y: b.y + Epx(5.0) }, t: 1.1, id: 1, ..Touch::PLAIN });
     assert!(ev.iter().any(|e| e.kind == EventKind::Activate), "{ev:?}");
     assert_eq!(rt.arrangement, gogo_ui::ArrangementId::new(0), "reveal.toggle-opens");
     // A gone child earns nothing.
@@ -688,6 +689,6 @@ fn reveal_on_a_stretched_axis_clips_to_the_extent() {
     }
 }");
     let r = fx.rect("hello");
-    assert_eq!(r.w, 0.0, "reveal.stretch-conceals-x: {r:?}");
-    assert!(near(r.h, nat * 0.5, 0.01), "reveal.stretch-half-y: {r:?} nat={nat}");
+    assert_eq!(r.w, Epx(0.0), "reveal.stretch-conceals-x: {r:?}");
+    assert!(near(r.h, nat * 0.5, Epx(0.01)), "reveal.stretch-half-y: {r:?} nat={nat}");
 }

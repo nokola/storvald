@@ -3,7 +3,7 @@
 
 use turbodot::{FileOnlyPage, Program};
 use turbodot::gogo::page::{PropKey, Value, Visibility};
-use turbodot::gogo::{NodeName, Orientation, Phase, Rect, ScreenClass, Touch};
+use turbodot::gogo::{NodeName, Orientation, Phase, RectEpx, ScreenClass, SizePx, Touch};
 use turbodot::pages::PageUi;
 use turbodot::pages::PagePose;
 use turbodot::prelude::*;
@@ -23,7 +23,7 @@ const PEN: crate::ui::pen_page::Names = crate::ui::pen_page::NAMES;
 const HELP: crate::ui::help_page::Names = crate::ui::help_page::NAMES;
 
 /// Size tests lay the pages out for, in epx. One device pixel per epx.
-const SIZE_EPX: (f32, f32) = (640.0, 400.0);
+const SIZE_EPX: SizeEpx = SizeEpx::new(640.0, 400.0);
 /// The board's `background=`.
 const BOARD_COLOR: [u8; 4] = [0x1E, 0x5A, 0x3C, 0xFF];
 /// The tools page's `background=`.
@@ -33,7 +33,7 @@ const PLATE_COLOR: [u8; 4] = [0x2C, 0x2F, 0x38, 0xFF];
 
 /// One frame, a sixtieth of a second after the last.
 fn frame(program: &mut Program<AppState>) {
-    program.frame(SIZE_EPX.0, SIZE_EPX.1, 1.0 / 60.0);
+    program.frame(SIZE_EPX, 1.0 / 60.0);
 }
 
 /// Frames until no page is on its way in or out any more.
@@ -50,7 +50,7 @@ fn let_the_slides_end(program: &mut Program<AppState>) {
 /// Program on its home page, after its first frame.
 fn started() -> Program<AppState> {
     let mut program: Program<AppState> = Program::new(&crate::ui::BUILT, AppState::default(), HomePage).expect("the pages can be shown");
-    program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.0);
+    program.frame(SIZE_EPX, 0.0);
     program
 }
 
@@ -77,10 +77,10 @@ fn at_the_pen() -> Program<AppState> {
 ///
 /// Returns true when a page took the press.
 fn tap_the_boards_mark(program: &mut Program<AppState>, t: f64) -> bool {
-    let mark: Rect = program.backdrop_ui::<BoardPage>().expect("the board is the backdrop page").layout().expect("laid out").rect(BOARD.mark);
-    let (x, y): (f32, f32) = (mark.x + mark.w / 2.0, mark.y + mark.h / 2.0);
-    let was_taken: bool = program.touch(Phase::Down, x, y, t);
-    program.touch(Phase::Up, x, y, t + 0.05);
+    let mark: RectEpx = program.backdrop_ui::<BoardPage>().expect("the board is the backdrop page").layout().expect("laid out").rect(BOARD.mark);
+    let at: PointEpx = mark.center();
+    let was_taken: bool = program.touch(Phase::Down, at, t);
+    program.touch(Phase::Up, at, t + 0.05);
     was_taken
 }
 
@@ -92,8 +92,8 @@ fn the_first_page_is_drawn_on_the_board() {
     assert!(program.is_drawn::<BoardPage>(), "the home page's file says `backdrop`");
     assert_eq!((program.depth(), program.drawn_page_count()), (1, 1), "the board is not on the back stack and does not count");
     assert!(!program.covers_screen(), "nothing covers the board");
-    let board: Rect = program.backdrop_ui::<BoardPage>().expect("the board").layout().expect("laid out").rect(BOARD.board_page);
-    assert_eq!((board.w, board.h), SIZE_EPX, "laid out over the whole window");
+    let board: RectEpx = program.backdrop_ui::<BoardPage>().expect("the board").layout().expect("laid out").rect(BOARD.board_page);
+    assert_eq!(board.size(), SIZE_EPX, "laid out over the whole window");
 }
 
 #[test]
@@ -120,7 +120,7 @@ fn a_page_on_the_board_hides_the_list_from_its_first_frame() {
     frame(&mut program);
     assert!(program.is_page_arriving_or_leaving());
     let coming: PagePose = program.ui().drawn_pose(PEN.pen_page).expect("the pen page slides in");
-    assert!(coming.offset_x > 0.0 && coming.alpha < 1.0, "from the right, still clear: {coming:?}");
+    assert!(coming.offset_x > Epx(0.0) && coming.alpha < 1.0, "from the right, still clear: {coming:?}");
     assert_eq!(program.backdrop_ui::<BoardPage>().expect("the board").drawn_pose(BOARD.board_page), None, "the board stays where it is, solid");
     assert_eq!((program.depth(), program.drawn_page_count()), (3, 1), "home, tools, pen on the back stack; the pen page alone is drawn");
     let_the_slides_end(&mut program);
@@ -135,7 +135,7 @@ fn the_list_comes_back_as_the_page_on_the_board_leaves() {
     frame(&mut program);
     assert!(program.is_drawn::<PenPage>() && program.is_page_arriving_or_leaving(), "the pen page is on its way out");
     let back: PagePose = program.ui().drawn_pose(TOOLS.tools_page).expect("the list comes back");
-    assert!(back.offset_x < 0.0 && back.offset_x > -30.0, "from the left, its `on:uncover`: {back:?}");
+    assert!(back.offset_x < Epx(0.0) && back.offset_x > Epx(-30.0), "from the left, its `on:uncover`: {back:?}");
     assert!(program.is_drawn::<BoardPage>(), "the leaving page keeps its board drawn: the list fades in over it");
     assert!(!program.covers_screen());
     let_the_slides_end(&mut program);
@@ -150,7 +150,7 @@ fn the_list_comes_back_as_the_page_on_the_board_leaves() {
 fn a_leaving_page_keeps_its_board_until_it_is_off_screen() {
     let mut program: Program<AppState> = Program::new(&crate::ui::BUILT, AppState::default(), ToolsPage).expect("the pages can be shown");
     program.set_backdrop(BoardPage::default());
-    program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.0);
+    program.frame(SIZE_EPX, 0.0);
     let_the_slides_end(&mut program);
     assert!(!program.is_drawn::<BoardPage>(), "no drawn page says `backdrop`");
     program.tap(TOOLS.pen, 1.0);
@@ -253,7 +253,7 @@ fn a_page_on_the_board_that_keeps_every_touch_hands_the_board_none() {
 #[should_panic(expected = "the program has no backdrop page")]
 fn a_page_on_the_backdrop_needs_a_backdrop_page() {
     let mut program: Program<AppState> = Program::new(&crate::ui::BUILT, AppState::default(), PenPage).expect("the pages can be shown");
-    program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.0);
+    program.frame(SIZE_EPX, 0.0);
     let_the_slides_end(&mut program);
     frame(&mut program);
 }
@@ -287,13 +287,13 @@ fn a_page_on_the_backdrop_is_not_an_overlay() {
 #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
 fn the_board_shows_under_a_page_that_says_backdrop_and_under_no_other() {
     let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
-    let far_corner: (u32, u32) = (SIZE_EPX.0 as u32 - 8, SIZE_EPX.1 as u32 / 2);
+    let far_corner: (u32, u32) = (SIZE_EPX.w.0 as u32 - 8, SIZE_EPX.h.0 as u32 / 2);
 
     let mut program: Program<AppState> = started();
     let picture: turbodot::Picture = gpu.draw_program(&mut program).expect("the pages are drawn");
     assert_eq!(picture.at(far_corner.0, far_corner.1), BOARD_COLOR, "the board shows beside the home page's nodes");
-    let tools: Rect = program.ui().layout().expect("laid out").rect(HOME.tools);
-    assert_eq!(picture.at(tools.x as u32 + 4, (tools.y + tools.h / 2.0) as u32), PLATE_COLOR, "the home page's button is drawn over the board");
+    let tools: RectEpx = program.ui().layout().expect("laid out").rect(HOME.tools);
+    assert_eq!(picture.at(tools.x.0 as u32 + 4, (tools.y + tools.h / 2.0).0 as u32), PLATE_COLOR, "the home page's button is drawn over the board");
 
     program.tap(HOME.tools, 1.0);
     let_the_slides_end(&mut program);
@@ -307,8 +307,8 @@ fn the_board_shows_under_a_page_that_says_backdrop_and_under_no_other() {
     let_the_slides_end(&mut program);
     let picture: turbodot::Picture = gpu.draw_program(&mut program).expect("the pages are drawn");
     assert_eq!(picture.at(far_corner.0, far_corner.1), BOARD_COLOR);
-    let done: Rect = program.ui().layout().expect("laid out").rect(PEN.done);
-    assert_eq!(picture.at(done.x as u32 + 4, (done.y + done.h / 2.0) as u32), PLATE_COLOR, "the pen page's button is drawn over the board");
+    let done: RectEpx = program.ui().layout().expect("laid out").rect(PEN.done);
+    assert_eq!(picture.at(done.x.0 as u32 + 4, (done.y + done.h / 2.0).0 as u32), PLATE_COLOR, "the pen page's button is drawn over the board");
 }
 
 // ---- The board in one box of a page: `backdrop in=` (`split_page`) ----
@@ -322,14 +322,14 @@ static ALLOC: turbodot::alloc_count::CountingAlloc = turbodot::alloc_count::Coun
 
 /// Device pixels per epx of a phone whose split falls on a fraction of
 /// a pixel: two fifths of 2208 px is 883.2 px.
-const PHONE_PX_PER_EPX: f32 = 2.625;
+const PHONE_PX_PER_EPX: PxPerEpx = PxPerEpx(2.625);
 /// That phone's screen, on its side, in device pixels.
-const PHONE_PX: (f32, f32) = (2208.0, 1242.0);
+const PHONE_PX: SizePx = SizePx::new(2208.0, 1242.0);
 
 /// Frames at `size_epx` until no page is on its way in or out any more.
-fn let_the_slides_end_at(program: &mut Program<AppState>, size_epx: (f32, f32)) {
+fn let_the_slides_end_at(program: &mut Program<AppState>, size_epx: SizeEpx) {
     for _ in 0..120 {
-        program.frame(size_epx.0, size_epx.1, 1.0 / 60.0);
+        program.frame(size_epx, 1.0 / 60.0);
         if !program.is_page_arriving_or_leaving() {
             return;
         }
@@ -349,24 +349,24 @@ fn at_the_split() -> Program<AppState> {
 /// Program on the phone of `PHONE_PX`, with the split page in place
 /// over the home page.
 fn at_the_split_on_the_phone() -> Program<AppState> {
-    let size_epx: (f32, f32) = (PHONE_PX.0 / PHONE_PX_PER_EPX, PHONE_PX.1 / PHONE_PX_PER_EPX);
+    let size_epx: SizeEpx = PHONE_PX / PHONE_PX_PER_EPX;
     let mut program: Program<AppState> = Program::new(&crate::ui::BUILT, AppState::default(), HomePage).expect("the pages can be shown");
-    program.set_epx(PHONE_PX_PER_EPX);
-    program.frame(size_epx.0, size_epx.1, 0.0);
+    program.set_px_per_epx(PHONE_PX_PER_EPX);
+    program.frame(size_epx, 0.0);
     program.go(SplitPage);
     let_the_slides_end_at(&mut program, size_epx);
     program
 }
 
 /// The rectangle the board was laid out in: `None` for the whole window.
-fn board_viewport(program: &Program<AppState>) -> Option<Rect> {
+fn board_viewport(program: &Program<AppState>) -> Option<RectEpx> {
     program.backdrop_ui::<BoardPage>().expect("the board is the backdrop page").viewport
 }
 
-/// Press and lift at (`x`, `y`) of the window.
-fn tap_at(program: &mut Program<AppState>, x: f32, y: f32, t: f64) {
-    program.touch(Phase::Down, x, y, t);
-    program.touch(Phase::Up, x, y, t + 0.05);
+/// Press and lift at `at` of the window.
+fn tap_at(program: &mut Program<AppState>, at: PointEpx, t: f64) {
+    program.touch(Phase::Down, at, t);
+    program.touch(Phase::Up, at, t + 0.05);
 }
 
 /// The board's file, with a struct that counts its presses and notes the
@@ -374,7 +374,7 @@ fn tap_at(program: &mut Program<AppState>, x: f32, y: f32, t: f64) {
 #[derive(Default)]
 struct NotingBoard {
     presses: u32,
-    seen: Vec<Rect>,
+    seen: Vec<RectEpx>,
 }
 
 impl Page<AppState> for NotingBoard {
@@ -412,11 +412,11 @@ struct WideningSplit {
 }
 
 /// Width `WideningSplit` gives the small board, epx.
-const NARROW_SMALL_BOARD: f32 = 100.0;
+const NARROW_SMALL_BOARD: Epx = Epx(100.0);
 
 impl WideningSplit {
     fn widen(host: &mut Host<AppState>) {
-        host.ui.runtime.set_prop(SPLIT.mini_board, PropKey::Width, Value::VNum(NARROW_SMALL_BOARD));
+        host.ui.runtime.set_prop(SPLIT.mini_board, PropKey::Width, Value::VNum(NARROW_SMALL_BOARD.0));
     }
 }
 
@@ -457,7 +457,7 @@ fn noting_board(program: &Program<AppState>) -> &NotingBoard {
     program.backdrop::<NotingBoard>().expect("the noting board is the backdrop page")
 }
 
-fn noting_board_viewport(program: &Program<AppState>) -> Option<Rect> {
+fn noting_board_viewport(program: &Program<AppState>) -> Option<RectEpx> {
     program.backdrop_ui::<NotingBoard>().expect("the noting board is the backdrop page").viewport
 }
 
@@ -467,11 +467,11 @@ fn noting_board_viewport(program: &Program<AppState>) -> Option<Rect> {
 #[test]
 fn the_board_shows_in_the_box_the_split_page_names() {
     let mut program: Program<AppState> = at_the_split();
-    let board_box: Rect = program.ui().layout().expect("laid out").rect(SPLIT.board_box);
-    assert_eq!((board_box.x, board_box.w, board_box.h), (256.0, 384.0, SIZE_EPX.1), "three fifths of the window, on the right");
+    let board_box: RectEpx = program.ui().layout().expect("laid out").rect(SPLIT.board_box);
+    assert_eq!((board_box.x, board_box.w, board_box.h), (Epx(256.0), Epx(384.0), SIZE_EPX.h), "three fifths of the window, on the right");
     assert_eq!(board_viewport(&program), Some(board_box));
     assert_eq!(program.backdrop_ui::<BoardPage>().expect("the board").layout().expect("laid out").rect(BOARD.board_page), board_box, "the board's root fills its box");
-    let small: Rect = program.child_page_ui(SPLIT.mini_board).expect("the small board").layout().expect("laid out").rect(BOARD.board_page);
+    let small: RectEpx = program.child_page_ui(SPLIT.mini_board).expect("the small board").layout().expect("laid out").rect(BOARD.board_page);
     assert_eq!(small, program.ui().layout().expect("laid out").rect(SPLIT.mini_board), "the small board fills the other box");
     assert!(tap_the_boards_mark(&mut program, 3.0), "the board takes a press on its button, in its box");
     assert_eq!(program.backdrop::<BoardPage>().expect("the board").presses, 1);
@@ -482,8 +482,8 @@ fn the_board_shows_in_the_box_the_split_page_names() {
     let_the_slides_end(&mut program);
     assert!(program.page::<HomePage>().is_some());
     assert_eq!(board_viewport(&program), None, "the home page says bare `backdrop`: the whole window");
-    let board: Rect = program.backdrop_ui::<BoardPage>().expect("the board").layout().expect("laid out").rect(BOARD.board_page);
-    assert_eq!((board.x, board.w, board.h), (0.0, SIZE_EPX.0, SIZE_EPX.1));
+    let board: RectEpx = program.backdrop_ui::<BoardPage>().expect("the board").layout().expect("laid out").rect(BOARD.board_page);
+    assert_eq!((board.x, board.w, board.h), (Epx(0.0), SIZE_EPX.w, SIZE_EPX.h));
 }
 
 /// A press beside the board's box is the small board's; one in the box
@@ -492,18 +492,18 @@ fn the_board_shows_in_the_box_the_split_page_names() {
 #[test]
 fn a_press_in_the_box_is_the_boards_and_one_beside_it_is_not() {
     let mut program: Program<AppState> = at_the_split();
-    let small: Rect = program.ui().layout().expect("laid out").rect(SPLIT.mini_board);
-    tap_at(&mut program, small.x + 10.0, small.y + 12.0, 3.0);
+    let small: RectEpx = program.ui().layout().expect("laid out").rect(SPLIT.mini_board);
+    tap_at(&mut program, PointEpx { x: small.x + Epx(10.0), y: small.y + Epx(12.0) }, 3.0);
     let small_touch: PointerSample = program.child_page::<BoardPage>(SPLIT.mini_board).expect("the small board").last_touch.expect("the small board took it");
-    assert_eq!((small_touch.x, small_touch.y), (10.0, 12.0));
+    assert_eq!((small_touch.at.x, small_touch.at.y), (Epx(10.0), Epx(12.0)));
     assert!(program.backdrop::<BoardPage>().expect("the board").last_touch.is_none(), "the board did not get it");
 
-    let board_box: Rect = program.ui().layout().expect("laid out").rect(SPLIT.board_box);
-    tap_at(&mut program, board_box.x + 10.0, board_box.y + 12.0, 4.0);
+    let board_box: RectEpx = program.ui().layout().expect("laid out").rect(SPLIT.board_box);
+    tap_at(&mut program, PointEpx { x: board_box.x + Epx(10.0), y: board_box.y + Epx(12.0) }, 4.0);
     let touch: PointerSample = program.backdrop::<BoardPage>().expect("the board").last_touch.expect("the board took it");
-    assert_eq!((touch.x, touch.y), (10.0, 12.0), "measured from the board's root, the box's corner");
-    assert_eq!((touch.x_window, touch.y_window), (board_box.x + 10.0, board_box.y + 12.0), "and from the window's");
-    assert_eq!(touch.window_px, PxPoint { x: board_box.x + 10.0, y: board_box.y + 12.0 }, "one pixel an epx");
+    assert_eq!((touch.at.x, touch.at.y), (Epx(10.0), Epx(12.0)), "measured from the board's root, the box's corner");
+    assert_eq!((touch.window.x, touch.window.y), (board_box.x + Epx(10.0), board_box.y + Epx(12.0)), "and from the window's");
+    assert_eq!(touch.window_px, PointEpx { x: board_box.x + Epx(10.0), y: board_box.y + Epx(12.0) } * PxPerEpx::ONE, "one pixel an epx");
 }
 
 /// While the board's box is not drawn (`space_only`, `gone`, or in a
@@ -513,16 +513,16 @@ fn a_press_in_the_box_is_the_boards_and_one_beside_it_is_not() {
 fn the_board_is_not_drawn_while_its_box_is_hidden() {
     let mut program: Program<AppState> = noting_board_under(SplitPage);
     assert!(program.is_drawn::<NotingBoard>());
-    let board_box: Rect = program.ui().layout().expect("laid out").rect(SPLIT.board_box);
-    let mark: Rect = program.backdrop_ui::<NotingBoard>().expect("the noting board").layout().expect("laid out").rect(BOARD.mark);
-    let (x, y): (f32, f32) = (mark.x + mark.w / 2.0, mark.y + mark.h / 2.0);
+    let board_box: RectEpx = program.ui().layout().expect("laid out").rect(SPLIT.board_box);
+    let mark: RectEpx = program.backdrop_ui::<NotingBoard>().expect("the noting board").layout().expect("laid out").rect(BOARD.mark);
+    let at: PointEpx = mark.center();
     let hidden: [(NodeId, Visibility); 3] = [(SPLIT.board_box.node(), Visibility::SpaceOnly), (SPLIT.board_box.node(), Visibility::Gone), (SPLIT.panes.node(), Visibility::SpaceOnly)];
     for (t, (node, visibility)) in hidden.into_iter().enumerate() {
         let PageUi { page, runtime, .. } = program.ui_mut();
         runtime.set_visibility(page, node, visibility);
         frame(&mut program);
         assert!(!program.is_drawn::<NotingBoard>(), "{visibility:?}: not drawn");
-        tap_at(&mut program, x, y, 5.0 + t as f64);
+        tap_at(&mut program, at, 5.0 + t as f64);
         assert_eq!(noting_board(&program).presses, 0, "{visibility:?}: no press reaches it");
         let PageUi { page, runtime, .. } = program.ui_mut();
         runtime.set_visibility(page, node, Visibility::Visible);
@@ -530,7 +530,7 @@ fn the_board_is_not_drawn_while_its_box_is_hidden() {
         assert!(program.is_drawn::<NotingBoard>(), "{visibility:?}: drawn again with its box");
         assert_eq!(noting_board_viewport(&program), Some(board_box));
     }
-    tap_at(&mut program, x, y, 9.0);
+    tap_at(&mut program, at, 9.0);
     assert_eq!(noting_board(&program).presses, 1, "and its button takes a press again");
 }
 
@@ -544,7 +544,7 @@ fn the_board_stays_still_while_the_split_page_slides_in() {
     frame(&mut program);
     assert!(program.is_page_arriving_or_leaving());
     let coming: PagePose = program.ui().drawn_pose(SPLIT.split_page).expect("the split page slides in");
-    assert!(coming.offset_x > 0.0, "{coming:?}");
+    assert!(coming.offset_x > Epx(0.0), "{coming:?}");
     let board: &PageUi = program.backdrop_ui::<BoardPage>().expect("the board");
     assert_eq!(board.viewport, Some(program.ui().layout().expect("laid out").rect(SPLIT.board_box)), "the box at rest");
     assert_eq!((board.pose, board.drawn_pose(BOARD.board_page)), (None, None), "in place, solid");
@@ -557,12 +557,12 @@ fn the_board_stays_still_while_the_split_page_slides_in() {
 #[test]
 fn a_page_over_the_split_page_with_bare_backdrop_has_the_whole_board() {
     let mut program: Program<AppState> = at_the_split();
-    let board_box: Rect = program.ui().layout().expect("laid out").rect(SPLIT.board_box);
+    let board_box: RectEpx = program.ui().layout().expect("laid out").rect(SPLIT.board_box);
     program.go(PenPage);
     let_the_slides_end(&mut program);
     assert_eq!(board_viewport(&program), None);
-    let board: Rect = program.backdrop_ui::<BoardPage>().expect("the board").layout().expect("laid out").rect(BOARD.board_page);
-    assert_eq!((board.x, board.w), (0.0, SIZE_EPX.0));
+    let board: RectEpx = program.backdrop_ui::<BoardPage>().expect("the board").layout().expect("laid out").rect(BOARD.board_page);
+    assert_eq!((board.x, board.w), (Epx(0.0), SIZE_EPX.w));
     program.tap(PEN.done, 3.0);
     frame(&mut program);
     assert_eq!(board_viewport(&program), Some(board_box), "from the frame the pen page starts to leave");
@@ -576,7 +576,7 @@ fn a_page_over_the_split_page_with_bare_backdrop_has_the_whole_board() {
 #[test]
 fn a_fullscreen_page_over_the_split_page_covers_the_board() {
     let mut program: Program<AppState> = noting_board_under(SplitPage);
-    let board_box: Rect = program.ui().layout().expect("laid out").rect(SPLIT.board_box);
+    let board_box: RectEpx = program.ui().layout().expect("laid out").rect(SPLIT.board_box);
     program.go(ToolsPage);
     let_the_slides_end(&mut program);
     assert!(!program.is_drawn::<NotingBoard>() && !program.is_drawn::<SplitPage>(), "the list covers both");
@@ -591,10 +591,10 @@ fn a_fullscreen_page_over_the_split_page_covers_the_board() {
 #[test]
 fn the_board_gets_the_safe_insets_left_in_its_box() {
     let mut program: Program<AppState> = at_the_split();
-    program.set_screen_and_insets([12.0, 24.0, 36.0, 48.0], Orientation::Landscape, ScreenClass::LandscapeSmall);
+    program.set_screen_and_insets(EdgesEpx::new(12.0, 24.0, 36.0, 48.0), Orientation::Landscape, ScreenClass::LandscapeSmall);
     frame(&mut program);
-    assert_eq!(program.backdrop_ui::<BoardPage>().expect("the board").runtime.safe, [0.0, 24.0, 36.0, 48.0], "the box is on the right: no left inset");
-    assert_eq!(program.child_page_ui(SPLIT.mini_board).expect("the small board").runtime.safe, [12.0, 24.0, 0.0, 48.0]);
+    assert_eq!(program.backdrop_ui::<BoardPage>().expect("the board").runtime.safe, EdgesEpx::new(0.0, 24.0, 36.0, 48.0), "the box is on the right: no left inset");
+    assert_eq!(program.child_page_ui(SPLIT.mini_board).expect("the small board").runtime.safe, EdgesEpx::new(12.0, 24.0, 0.0, 48.0));
 }
 
 /// A handler that moves the board's box: the board is in the new box
@@ -602,12 +602,12 @@ fn the_board_gets_the_safe_insets_left_in_its_box() {
 #[test]
 fn the_board_follows_a_box_a_handler_moved_in_the_next_frame() {
     let mut program: Program<AppState> = noting_board_under(WideningSplit::default());
-    let before: Rect = program.ui().layout().expect("laid out").rect(SPLIT.board_box);
+    let before: RectEpx = program.ui().layout().expect("laid out").rect(SPLIT.board_box);
     assert_eq!(noting_board(&program).seen.last(), Some(&before));
     program.tap(SPLIT.done, 2.0);
     frame(&mut program);
-    let after: Rect = program.ui().layout().expect("laid out").rect(SPLIT.board_box);
-    assert_eq!((after.x, after.w), (NARROW_SMALL_BOARD, SIZE_EPX.0 - NARROW_SMALL_BOARD));
+    let after: RectEpx = program.ui().layout().expect("laid out").rect(SPLIT.board_box);
+    assert_eq!((after.x, after.w), (NARROW_SMALL_BOARD, SIZE_EPX.w - NARROW_SMALL_BOARD));
     assert_eq!(noting_board_viewport(&program), Some(after), "laid out in the new box");
     assert_eq!(noting_board(&program).seen.last(), Some(&after), "and told so, in the same frame");
 }
@@ -619,7 +619,7 @@ fn the_board_follows_a_box_moved_in_after_layout_in_the_same_frame() {
     let mut program: Program<AppState> = noting_board_under(WideningSplit { when: DoneWidens::InAfterLayout, ..WideningSplit::default() });
     program.tap(SPLIT.done, 2.0);
     frame(&mut program);
-    let after: Rect = program.ui().layout().expect("laid out").rect(SPLIT.board_box);
+    let after: RectEpx = program.ui().layout().expect("laid out").rect(SPLIT.board_box);
     assert_eq!(after.x, NARROW_SMALL_BOARD, "the page moved the box in this frame's `after_layout`");
     assert_eq!(noting_board_viewport(&program), Some(after), "laid out in the new box");
     assert_eq!(noting_board(&program).seen.last(), Some(&after), "and told so, in the same frame");
@@ -630,10 +630,10 @@ fn the_board_follows_a_box_moved_in_after_layout_in_the_same_frame() {
 #[test]
 fn the_board_follows_its_box_to_its_upright_seat_in_the_frame_the_screen_turns() {
     let mut program: Program<AppState> = noting_board_under(SplitPage);
-    let upright: (f32, f32) = (SIZE_EPX.1, SIZE_EPX.0);
-    program.frame(upright.0, upright.1, 1.0 / 60.0);
-    let board_box: Rect = program.ui().layout().expect("laid out").rect(SPLIT.board_box);
-    assert_eq!((board_box.x, board_box.y, board_box.w, board_box.h), (0.0, 256.0, upright.0, 384.0), "below, three fifths of the height");
+    let upright: SizeEpx = SizeEpx { w: SIZE_EPX.h, h: SIZE_EPX.w };
+    program.frame(upright, 1.0 / 60.0);
+    let board_box: RectEpx = program.ui().layout().expect("laid out").rect(SPLIT.board_box);
+    assert_eq!((board_box.x, board_box.y, board_box.w, board_box.h), (Epx(0.0), Epx(256.0), upright.w, Epx(384.0)), "below, three fifths of the height");
     assert_eq!(noting_board_viewport(&program), Some(board_box));
     assert_eq!(noting_board(&program).seen.last(), Some(&board_box), "told in the same frame");
 }
@@ -643,16 +643,16 @@ fn the_board_follows_its_box_to_its_upright_seat_in_the_frame_the_screen_turns()
 #[test]
 fn the_board_and_the_small_board_meet_on_a_whole_pixel() {
     let program: Program<AppState> = at_the_split_on_the_phone();
-    let laid_out: Rect = program.ui().layout().expect("laid out").rect(SPLIT.mini_board);
-    assert!((laid_out.w * PHONE_PX_PER_EPX - 883.2).abs() < 0.01, "the file's split: {} px", laid_out.w * PHONE_PX_PER_EPX);
-    let small: Rect = program.child_page_ui(SPLIT.mini_board).expect("the small board").viewport.expect("a child page has its box");
-    let board: Rect = board_viewport(&program).expect("the board is in its box");
-    let is_whole = |epx: f32| ((epx * PHONE_PX_PER_EPX) - (epx * PHONE_PX_PER_EPX).round()).abs() < 0.001;
+    let laid_out: RectEpx = program.ui().layout().expect("laid out").rect(SPLIT.mini_board);
+    assert!((laid_out.w * PHONE_PX_PER_EPX - Px(883.2)).abs() < Px(0.01), "the file's split: {} px", laid_out.w * PHONE_PX_PER_EPX);
+    let small: RectEpx = program.child_page_ui(SPLIT.mini_board).expect("the small board").viewport.expect("a child page has its box");
+    let board: RectEpx = board_viewport(&program).expect("the board is in its box");
+    let is_whole = |epx: Epx| ((epx * PHONE_PX_PER_EPX) - (epx * PHONE_PX_PER_EPX).round()).abs() < Px(0.001);
     for (name, rect) in [("small board", small), ("board", board)] {
         assert!(is_whole(rect.x) && is_whole(rect.y) && is_whole(rect.x + rect.w) && is_whole(rect.y + rect.h), "{name}: {:?} px", (rect.x * PHONE_PX_PER_EPX, rect.y * PHONE_PX_PER_EPX, (rect.x + rect.w) * PHONE_PX_PER_EPX, (rect.y + rect.h) * PHONE_PX_PER_EPX));
     }
     assert_eq!(small.x + small.w, board.x, "they meet: no gap, no overlap");
-    assert_eq!(((board.x * PHONE_PX_PER_EPX).round(), ((board.x + board.w) * PHONE_PX_PER_EPX).round()), (883.0, PHONE_PX.0));
+    assert_eq!(((board.x * PHONE_PX_PER_EPX).round(), ((board.x + board.w) * PHONE_PX_PER_EPX).round()), (Px(883.0), PHONE_PX.w));
 }
 
 /// Two boards live at once, one the backdrop page, one a child page:
@@ -663,7 +663,7 @@ fn with_backdrop_reaches_the_board_and_not_the_small_board() {
     // The list first and the board set last: the small board is made
     // before the board, so it sits first.
     let mut program: Program<AppState> = Program::new(&crate::ui::BUILT, AppState::default(), ToolsPage).expect("the pages can be shown");
-    program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.0);
+    program.frame(SIZE_EPX, 0.0);
     program.tap(TOOLS.split, 1.0);
     program.set_backdrop(BoardPage::default());
     let_the_slides_end(&mut program);
@@ -682,15 +682,15 @@ fn with_backdrop_reaches_the_board_and_not_the_small_board() {
 #[test]
 fn a_place_in_pixels_reaches_the_board_bit_for_bit() {
     let mut program: Program<AppState> = at_the_split_on_the_phone();
-    let board: Rect = board_viewport(&program).expect("the board is in its box");
-    let at: PxPoint = PxPoint { x: 1000.33, y: 100.63 };
-    assert_ne!(PxPoint { x: at.x / PHONE_PX_PER_EPX * PHONE_PX_PER_EPX, y: at.y / PHONE_PX_PER_EPX * PHONE_PX_PER_EPX }, at, "the test's place must not survive the way into epx and back");
+    let board: RectEpx = board_viewport(&program).expect("the board is in its box");
+    let at: PointPx = PointPx { x: Px(1000.33), y: Px(100.63) };
+    assert_ne!(PointPx { x: at.x / PHONE_PX_PER_EPX * PHONE_PX_PER_EPX, y: at.y / PHONE_PX_PER_EPX * PHONE_PX_PER_EPX }, at, "the test's place must not survive the way into epx and back");
     assert!(program.pointer_px(at, Touch { phase: Phase::Down, t: 5.0, id: 3, ..Touch::PLAIN }), "the board takes it");
     let touch: PointerSample = program.backdrop::<BoardPage>().expect("the board").last_touch.expect("the board took it");
     assert_eq!(touch.window_px, at, "the host's own numbers");
-    assert_eq!((touch.x_window, touch.y_window), (at.x / PHONE_PX_PER_EPX, at.y / PHONE_PX_PER_EPX), "one divide");
-    assert!((touch.x - (touch.x_window - board.x)).abs() < 0.001, "measured from the board's root");
-    let moved: PxPoint = PxPoint { x: 1003.17, y: 102.41 };
+    assert_eq!((touch.window.x, touch.window.y), (at.x / PHONE_PX_PER_EPX, at.y / PHONE_PX_PER_EPX), "one divide");
+    assert!((touch.at.x - (touch.window.x - board.x)).abs() < Epx(0.001), "measured from the board's root");
+    let moved: PointPx = PointPx { x: Px(1003.17), y: Px(102.41) };
     program.pointer_px(moved, Touch { phase: Phase::Move, t: 5.01, id: 3, ..Touch::PLAIN });
     assert_eq!(program.backdrop::<BoardPage>().expect("the board").last_touch.expect("the board took it").window_px, moved);
     program.pointer_px(moved, Touch { phase: Phase::Up, t: 5.02, id: 3, ..Touch::PLAIN });
@@ -708,8 +708,8 @@ fn a_place_in_pixels_reaches_the_board_bit_for_bit() {
 fn a_pixel_sample_and_a_call_into_the_board_allocate_nothing() {
     const ROUNDS_A_RUN: u32 = 10;
     let mut program: Program<AppState> = at_the_split();
-    let board_box: Rect = program.ui().layout().expect("laid out").rect(SPLIT.board_box);
-    let at = |round: u32| PxPoint { x: board_box.x + 10.0 + round as f32 * 0.01, y: board_box.y + 12.0 };
+    let board_box: RectEpx = program.ui().layout().expect("laid out").rect(SPLIT.board_box);
+    let at = |round: u32| PointEpx { x: board_box.x + Epx(10.0) + Epx(0.01) * round as f32, y: board_box.y + Epx(12.0) } * PxPerEpx::ONE;
     program.pointer_px(at(0), Touch { phase: Phase::Down, t: 1.0, id: 4, ..Touch::PLAIN });
     let mut rounds: u32 = 0;
     let mut round = |program: &mut Program<AppState>| {
@@ -763,7 +763,7 @@ fn a_saved_file_keeps_the_board_in_its_box_and_one_naming_another_box_is_refused
     frame(&mut program);
     program.go(SplitPage);
     let_the_slides_end(&mut program);
-    let board_box: Rect = program.ui().layout().expect("laid out").rect(SPLIT.board_box);
+    let board_box: RectEpx = program.ui().layout().expect("laid out").rect(SPLIT.board_box);
     assert_eq!(board_viewport(&program), Some(board_box));
 
     let file = folder.join("split_page.gogo");

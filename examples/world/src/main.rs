@@ -19,6 +19,7 @@ turbodot::built_pages!();
 
 use turbodot::{Program, StartOptions};
 use world_page::WorldPage;
+use turbodot::gogo::SizeEpx;
 
 /// Cube's tip toward the camera when the program starts.
 const START_TILT_RAD: f32 = 0.5;
@@ -55,13 +56,13 @@ impl Default for AppState {
 /// Returns why page or window could not show.
 fn main() -> Result<(), String> {
     let program: Program<AppState> = Program::following_page_files(&ui::BUILT, AppState::default(), WorldPage::default())?;
-    turbodot::start(StartOptions::window("World", 960.0, 640.0), program)
+    turbodot::start(StartOptions::window("World", SizeEpx::new(960.0, 640.0)), program)
 }
 
 #[cfg(test)]
 mod tests {
     use turbodot::Program;
-    use turbodot::gogo::Rect;
+    use turbodot::gogo::RectEpx;
     use turbodot::prelude::*;
 
     use super::*;
@@ -72,7 +73,7 @@ mod tests {
     const PAUSE: crate::ui::pause_page::Names = crate::ui::pause_page::NAMES;
 
     /// Size tests lay the page out for, in epx. One device pixel per epx.
-    const SIZE_EPX: (f32, f32) = (640.0, 300.0);
+    const SIZE_EPX: SizeEpx = SizeEpx::new(640.0, 300.0);
     /// The page's `background=`.
     const BACK: [u8; 4] = [0x10, 0x12, 0x18, 0xFF];
     /// The button's `background=`.
@@ -86,7 +87,7 @@ mod tests {
     /// its first frame: its near face is square to the camera.
     fn started_still() -> Program<AppState> {
         let mut program: Program<AppState> = Program::new(&crate::ui::BUILT, AppState { tilt_rad: 0.0, is_spinning: false, ..AppState::default() }, WorldPage::default()).expect("the page can be shown");
-        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.0);
+        program.frame(SIZE_EPX, 0.0);
         program
     }
 
@@ -105,7 +106,7 @@ mod tests {
     #[test]
     fn the_button_stops_the_cube() {
         let mut program: Program<AppState> = Program::new(&crate::ui::BUILT, AppState::default(), WorldPage::default()).expect("the page can be shown");
-        assert!(program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.5), "a spinning cube needs the next frame");
+        assert!(program.frame(SIZE_EPX, 0.5), "a spinning cube needs the next frame");
         assert!((program.app().spin_rad - SPIN_RAD_PER_SEC * 0.5).abs() < 1e-6);
         assert_eq!(program.ui().text_of(NAMES.spin), Some("Stop"));
         program.tap(NAMES.spin, 1.0);
@@ -113,8 +114,8 @@ mod tests {
         assert_eq!(program.ui().text_of(NAMES.spin), Some("Spin"));
         let spin_rad: f32 = program.app().spin_rad;
         // The tap's own look may still play; the cube does not turn.
-        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.5);
-        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.5);
+        program.frame(SIZE_EPX, 0.5);
+        program.frame(SIZE_EPX, 0.5);
         assert_eq!(program.app().spin_rad, spin_rad);
     }
 
@@ -140,10 +141,10 @@ mod tests {
             // Beside the near face (it ends 90 pixels from the middle).
             assert_eq!(picture.at(60, 150), BACK, "the page's background shows beside the cube: the world clears nothing");
             // The button is over the near face.
-            let button: Rect = program.ui().layout().expect("laid out").rect(NAMES.spin);
-            let middle_y: u32 = (button.y + button.h / 2.0) as u32;
-            assert_eq!(picture.at(button.x as u32 + 4, middle_y), BUTTON, "the button is drawn over the world, however near the cube is");
-            assert_eq!(picture.at(button.x as u32 - 4, middle_y), NEAR_FACE, "and the cube shows between it and the button beside it");
+            let button: RectEpx = program.ui().layout().expect("laid out").rect(NAMES.spin);
+            let middle_y: u32 = (button.y + button.h / 2.0).0 as u32;
+            assert_eq!(picture.at(button.x.0 as u32 + 4, middle_y), BUTTON, "the button is drawn over the world, however near the cube is");
+            assert_eq!(picture.at(button.x.0 as u32 - 4, middle_y), NEAR_FACE, "and the cube shows between it and the button beside it");
         }
     }
 
@@ -157,14 +158,14 @@ mod tests {
         let mut program: Program<AppState> = started_still();
         let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
         program.app_mut().spin_rad = std::f32::consts::FRAC_PI_2;
-        program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
+        program.frame(SIZE_EPX, 0.016);
         let picture: turbodot::Picture = gpu.draw_program(&mut program).expect("the page is drawn");
         assert_eq!(picture.at(320, 180), FACE_COLORS[2], "the left face came round to the camera");
     }
 
     /// One frame, a sixtieth of a second after the last.
     fn frame(program: &mut Program<AppState>) {
-        program.frame(SIZE_EPX.0, SIZE_EPX.1, 1.0 / 60.0);
+        program.frame(SIZE_EPX, 1.0 / 60.0);
     }
 
     /// Frames until no page is on its way in or out any more.
@@ -179,7 +180,7 @@ mod tests {
     }
 
     /// A place on the world beside the buttons, in epx.
-    const ON_THE_WORLD: (f32, f32) = (100.0, 200.0);
+    const ON_THE_WORLD: PointEpx = PointEpx::new(100.0, 200.0);
 
     /// Program whose cube stands still, with the mouse captured: "Look
     /// around" was tapped and a frame went by.
@@ -201,13 +202,13 @@ mod tests {
     #[test]
     fn looking_captures_the_mouse_and_its_moves_turn_the_cube() {
         let mut program: Program<AppState> = started_still();
-        assert!(program.mouse_moved(ON_THE_WORLD.0, ON_THE_WORLD.1, 0.5, Mods::NONE));
-        assert!(program.mouse_moved(ON_THE_WORLD.0 + 30.0, ON_THE_WORLD.1, 0.6, Mods::NONE));
+        assert!(program.mouse_moved(ON_THE_WORLD, 0.5, Mods::NONE));
+        assert!(program.mouse_moved(PointEpx { x: ON_THE_WORLD.x + Epx(30.0), y: ON_THE_WORLD.y }, 0.6, Mods::NONE));
         assert_eq!((program.app().spin_rad, program.app().tilt_rad), (0.0, 0.0), "a free mouse over the world turns nothing");
         assert!(!program.captured_mouse_moved(40.0, 0.0, 0.7, Mods::NONE), "no Surface has the mouse yet");
 
         let mut program: Program<AppState> = started_looking();
-        assert!(program.ui().is_shown() && program.ui().layout().expect("laid out").rect(NAMES.hint).h > 0.0, "the hint names the key that pauses");
+        assert!(program.ui().is_shown() && program.ui().layout().expect("laid out").rect(NAMES.hint).h > Epx(0.0), "the hint names the key that pauses");
         assert!(program.captured_mouse_moved(40.0, -20.0, 2.0, Mods::NONE));
         assert!(program.captured_mouse_moved(10.0, 0.0, 2.01, Mods::NONE));
         assert!((program.app().spin_rad - 50.0 * TURN_RAD_PER_MOVE).abs() < 1e-6, "each move turned the cube: {}", program.app().spin_rad);
@@ -215,8 +216,8 @@ mod tests {
         let spin_rad: f32 = program.app().spin_rad;
         // Two moves of the cursor over the world, as a host that still
         // hands them on would: a captured mouse has no place.
-        assert!(program.mouse_moved(ON_THE_WORLD.0, ON_THE_WORLD.1, 2.1, Mods::NONE));
-        assert!(program.mouse_moved(ON_THE_WORLD.0 + 30.0, ON_THE_WORLD.1, 2.2, Mods::NONE));
+        assert!(program.mouse_moved(ON_THE_WORLD, 2.1, Mods::NONE));
+        assert!(program.mouse_moved(PointEpx { x: ON_THE_WORLD.x + Epx(30.0), y: ON_THE_WORLD.y }, 2.2, Mods::NONE));
         assert_eq!(program.app().spin_rad, spin_rad, "the cursor's moves turn nothing while the mouse is captured");
     }
 
@@ -226,27 +227,27 @@ mod tests {
     #[test]
     fn a_drag_turns_the_cube_and_the_wheel_moves_the_camera() {
         let mut program: Program<AppState> = started_still();
-        let (x, y) = ON_THE_WORLD;
-        assert!(program.mouse_button(Buttons::PRIMARY, true, x, y, 1.0, Mods::NONE));
+        let dragged: PointEpx = PointEpx { x: ON_THE_WORLD.x + Epx(20.0), y: ON_THE_WORLD.y };
+        assert!(program.mouse_button(Buttons::PRIMARY, true, ON_THE_WORLD, 1.0, Mods::NONE));
         assert!(program.app().is_mouse_down);
-        assert!(program.mouse_moved(x + 20.0, y, 1.1, Mods::NONE));
+        assert!(program.mouse_moved(dragged, 1.1, Mods::NONE));
         assert!((program.app().spin_rad - 20.0 * TURN_RAD_PER_MOVE).abs() < 1e-6);
-        assert!(program.mouse_button(Buttons::PRIMARY, false, x + 20.0, y, 1.2, Mods::NONE));
+        assert!(program.mouse_button(Buttons::PRIMARY, false, dragged, 1.2, Mods::NONE));
         assert!(!program.app().is_mouse_down);
-        assert!(program.wheel(x, y, 2.0, Mods::NONE));
+        assert!(program.wheel(ON_THE_WORLD, 2.0, Mods::NONE));
         assert_eq!(program.app().camera_distance, START_CAMERA_DISTANCE - 2.0 * CAMERA_STEP_PER_NOTCH);
 
         // Captured while the cursor was on the "Look around" button: a
         // button of the mouse and the wheel go to the world all the same.
         let mut program: Program<AppState> = started_looking();
-        let look: Rect = program.ui().layout().expect("laid out").rect(NAMES.look);
-        assert!(program.mouse_button(Buttons::PRIMARY, true, look.x + 5.0, look.y + 5.0, 3.0, Mods::NONE));
+        let look: RectEpx = program.ui().layout().expect("laid out").rect(NAMES.look);
+        assert!(program.mouse_button(Buttons::PRIMARY, true, PointEpx { x: look.x + Epx(5.0), y: look.y + Epx(5.0) }, 3.0, Mods::NONE));
         assert!(program.app().is_mouse_down && program.app().is_looking, "the press went to the world, not to the button under the cursor");
         assert!(program.captured_mouse_moved(8.0, 0.0, 3.1, Mods::NONE));
         assert!((program.app().spin_rad - 8.0 * TURN_RAD_PER_MOVE).abs() < 1e-6, "a drag of a captured mouse");
-        assert!(program.mouse_button(Buttons::PRIMARY, false, look.x + 5.0, look.y + 5.0, 3.2, Mods::NONE));
+        assert!(program.mouse_button(Buttons::PRIMARY, false, PointEpx { x: look.x + Epx(5.0), y: look.y + Epx(5.0) }, 3.2, Mods::NONE));
         assert!(!program.app().is_mouse_down);
-        assert!(program.wheel(look.x + 5.0, look.y + 5.0, -1.0, Mods::NONE));
+        assert!(program.wheel(PointEpx { x: look.x + Epx(5.0), y: look.y + Epx(5.0) }, -1.0, Mods::NONE));
         assert_eq!(program.app().camera_distance, START_CAMERA_DISTANCE + CAMERA_STEP_PER_NOTCH);
     }
 
@@ -287,7 +288,7 @@ mod tests {
     #[test]
     fn a_window_without_the_keyboard_frees_the_mouse() {
         let mut program: Program<AppState> = started_looking();
-        assert!(program.mouse_button(Buttons::PRIMARY, true, 0.0, 0.0, 2.0, Mods::NONE));
+        assert!(program.mouse_button(Buttons::PRIMARY, true, PointEpx::new(0.0, 0.0), 2.0, Mods::NONE));
         assert!(program.app().is_mouse_down);
         program.set_window_focused(false);
         assert!(program.is_mouse_captured(), "as the last frame found it");
@@ -306,12 +307,12 @@ mod tests {
     fn a_captured_mouse_leaves_no_hover_and_no_press_behind() {
         use turbodot::gogo::runtime::HOVERED;
         let mut program: Program<AppState> = started_still();
-        let look: Rect = program.ui().layout().expect("laid out").rect(NAMES.look);
-        let (x, y): (f32, f32) = (look.x + look.w / 2.0, look.y + look.h / 2.0);
-        program.mouse_moved(x, y, 0.5, Mods::NONE);
+        let look: RectEpx = program.ui().layout().expect("laid out").rect(NAMES.look);
+        let at: PointEpx = look.center();
+        program.mouse_moved(at, 0.5, Mods::NONE);
         assert!(program.ui().runtime.has(NAMES.look, HOVERED), "the free mouse is over the button");
-        program.mouse_button(Buttons::PRIMARY, true, x, y, 1.0, Mods::NONE);
-        program.mouse_button(Buttons::PRIMARY, false, x, y, 1.05, Mods::NONE);
+        program.mouse_button(Buttons::PRIMARY, true, at, 1.0, Mods::NONE);
+        program.mouse_button(Buttons::PRIMARY, false, at, 1.05, Mods::NONE);
         assert!(program.app().is_looking, "the button was pressed");
         frame(&mut program);
         assert!(program.is_mouse_captured());
@@ -319,7 +320,7 @@ mod tests {
 
         // A drag of the free mouse is under way when play starts.
         let mut program: Program<AppState> = started_still();
-        program.mouse_button(Buttons::PRIMARY, true, ON_THE_WORLD.0, ON_THE_WORLD.1, 1.0, Mods::NONE);
+        program.mouse_button(Buttons::PRIMARY, true, ON_THE_WORLD, 1.0, Mods::NONE);
         assert!(program.app().is_mouse_down);
         assert!(program.with_page::<WorldPage>(|world, host| world.set_looking(host, true)));
         frame(&mut program);
@@ -335,12 +336,11 @@ mod tests {
     fn a_press_handed_to_pointer_lifts_on_the_captured_road() {
         use turbodot::gogo::Touch;
         let mut program: Program<AppState> = started_still();
-        let (x, y) = ON_THE_WORLD;
-        assert!(program.pointer(Touch::mouse(Phase::Down, x, y, 1.0, Buttons::PRIMARY)));
+        assert!(program.pointer(Touch::mouse(Phase::Down, ON_THE_WORLD, 1.0, Buttons::PRIMARY)));
         assert!(program.app().is_mouse_down);
         assert!(program.with_page::<WorldPage>(|world, host| world.set_looking(host, true)));
         frame(&mut program);
         assert!(program.is_mouse_captured() && !program.app().is_mouse_down, "the free mouse's press was cancelled");
-        assert!(program.mouse_button(Buttons::PRIMARY, false, x, y, 1.1, Mods::NONE), "a lift of the button `pointer` was told of, not of one that went down outside the window");
+        assert!(program.mouse_button(Buttons::PRIMARY, false, ON_THE_WORLD, 1.1, Mods::NONE), "a lift of the button `pointer` was told of, not of one that went down outside the window");
     }
 }

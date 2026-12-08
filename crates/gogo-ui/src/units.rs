@@ -19,6 +19,7 @@
 //! WARNING: `.0` reads the bare number. Only code that hands a length to
 //! something with no unit (a GPU buffer, an interpolation) reads it.
 
+use std::fmt;
 use std::iter::Sum;
 use std::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssign};
 
@@ -79,11 +80,30 @@ macro_rules! length_unit {
                 self.0.is_finite()
             }
 
+            /// `self * part / whole`, multiplied first: a length cut to
+            /// the share `part` is of `whole`.
+            ///
+            /// Needed because a product of two lengths is no length, so
+            /// `*` does not take one.
+            #[inline]
+            pub fn scaled_by(self, part: $unit, whole: $unit) -> $unit {
+                $unit(self.0 * part.0 / whole.0)
+            }
+
             /// Length `t` of the way from `self` to `to`: 0 gives `self`,
             /// 1 gives `to`.
             #[inline]
             pub fn lerp(self, to: $unit, t: f32) -> $unit {
                 $unit(self.0 + (to.0 - self.0) * t)
+            }
+        }
+
+        /// The number alone, as `f32` prints it, width and precision
+        /// honoured: for a message or a log line. `{:?}` adds the unit.
+        impl fmt::Display for $unit {
+            #[inline]
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                fmt::Display::fmt(&self.0, f)
             }
         }
 
@@ -174,6 +194,12 @@ macro_rules! length_unit {
 
         impl Sum for $unit {
             fn sum<I: Iterator<Item = $unit>>(lengths: I) -> $unit {
+                $unit(lengths.map(|length| length.0).sum())
+            }
+        }
+
+        impl<'a> Sum<&'a $unit> for $unit {
+            fn sum<I: Iterator<Item = &'a $unit>>(lengths: I) -> $unit {
                 $unit(lengths.map(|length| length.0).sum())
             }
         }
@@ -275,6 +301,22 @@ impl Default for PxPerEpx {
     }
 }
 
+length_unit! {
+    /// A length in the OS's density unit: Android's dp, a desktop's
+    /// logical pixel.
+    ///
+    /// Needed apart from `Epx` because a host may draw its view smaller
+    /// to fit a smallest size: its epx then shrink, and what the OS
+    /// says (a notch's height, an ad's size) stays in this unit.
+    Dp
+}
+
+unit_scale! {
+    /// Device pixels one density unit takes on a screen: `Dp * PxPerDp`
+    /// gives `Px`, `Px / PxPerDp` gives `Dp`.
+    PxPerDp: Dp => Px
+}
+
 unit_scale! {
     /// Motor units one device pixel is, for one kind of pointer:
     /// `Px * MpxPerPx` gives `Mpx`, `Mpx / MpxPerPx` gives `Px`.
@@ -309,6 +351,18 @@ macro_rules! shapes_of {
                 $point { x: $unit(x), y: $unit(y) }
             }
 
+            /// The place as `[x, y]`: for code that runs once per axis.
+            #[inline]
+            pub const fn to_array(self) -> [$unit; 2] {
+                [self.x, self.y]
+            }
+
+            /// The place from `[x, y]`.
+            #[inline]
+            pub const fn from_array(axes: [$unit; 2]) -> $point {
+                $point { x: axes[0], y: axes[1] }
+            }
+
             /// Straight-line length from here to `other`.
             #[inline]
             pub fn distance_to(self, other: $point) -> $unit {
@@ -318,7 +372,9 @@ macro_rules! shapes_of {
             /// Length of this step.
             #[inline]
             pub fn length(self) -> $unit {
-                $unit(self.x.0.hypot(self.y.0))
+                // Squares and one root, not `hypot`: no length on a
+                // screen is near overflow, and `hypot` is a library call.
+                $unit((self.x.0 * self.x.0 + self.y.0 * self.y.0).sqrt())
             }
         }
 
@@ -555,6 +611,7 @@ macro_rules! shapes_of {
 
 shapes_of!(Epx, "epx": PointEpx, SizeEpx, RectEpx, EdgesEpx);
 shapes_of!(Px, "device pixels": PointPx, SizePx, RectPx, EdgesPx);
+shapes_of!(Dp, "the OS's density unit": PointDp, SizeDp, RectDp, EdgesDp);
 
 /// Writes the two ways across a scale for one pair of shapes.
 macro_rules! shape_scales {
@@ -581,6 +638,7 @@ shape_scales!(PxPerEpx: PointEpx => PointPx { x, y });
 shape_scales!(PxPerEpx: SizeEpx => SizePx { w, h });
 shape_scales!(PxPerEpx: RectEpx => RectPx { x, y, w, h });
 shape_scales!(PxPerEpx: EdgesEpx => EdgesPx { left, top, right, bottom });
+shape_scales!(PxPerDp: SizeDp => SizePx { w, h });
 
 #[cfg(test)]
 mod tests {
@@ -601,6 +659,26 @@ mod tests {
         assert_eq!(along, Epx(9.0));
         assert_eq!([Epx(1.0), Epx(2.0), Epx(3.5)].into_iter().sum::<Epx>(), Epx(6.5));
         assert!(Epx(1.0) < Epx(2.0));
+    }
+
+    #[test]
+    fn a_length_is_cut_to_a_share_summed_by_reference_and_printed_as_its_number() {
+        // 200 * 200 / 800: multiplied first, as plain numbers would be.
+        assert_eq!(Epx(200.0).scaled_by(Epx(200.0), Epx(800.0)), Epx(50.0));
+        let widths: [Epx; 3] = [Epx(1.0), Epx(2.0), Epx(3.5)];
+        assert_eq!(widths.iter().sum::<Epx>(), Epx(6.5));
+        assert_eq!(format!("{} and {:.2}, {:?}", Epx(12.5), Px(3.0), Epx(12.5)), "12.5 and 3.00, Epx(12.5)");
+    }
+
+    #[test]
+    fn a_place_reads_as_its_two_axes_and_a_step_has_a_length() {
+        let place: PointEpx = PointEpx::new(3.0, 4.0);
+        assert_eq!(place.to_array(), [Epx(3.0), Epx(4.0)]);
+        assert_eq!(PointEpx::from_array([Epx(3.0), Epx(4.0)]), place);
+        assert_eq!(place.length(), Epx(5.0));
+        // Squares and one root: the same bits as the sum written out.
+        let step: PointEpx = PointEpx::new(0.1, 0.7);
+        assert_eq!(step.length(), Epx((0.1f32 * 0.1 + 0.7 * 0.7).sqrt()));
     }
 
     #[test]

@@ -27,10 +27,11 @@ use gogo_ui::compile;
 use gogo_ui::KeptFrame;
 use gogo_ui::draw::{Draw, draw};
 use gogo_ui::input::{Event, EventKind, EventList, Input, Phase, Touch};
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{Action, Kind, NO_CHOICE, PropKey, Color_Straight_Srgb_4xU8_RGBA, Value};
 use gogo_ui::runtime::{HELD, Runtime, SELECTED, resolve};
 use gogo_ui::{Compiled, Page};
+use gogo_ui::PointEpx;
 
 fn ok(src: &str) -> Compiled {
     let c = compile(src, &|_| None);
@@ -61,7 +62,7 @@ impl Fx {
         Fx { page: c.page, rt, input: Input::new() }
     }
     fn lay(&self) -> KeptFrame {
-        KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance)
+        KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance)
     }
     fn id(&self, name: &str) -> gogo_ui::NodeId {
         self.page.find(name).unwrap_or_else(|| panic!("no node {name:?}"))
@@ -79,8 +80,8 @@ impl Fx {
         let rects = f.rects();
         let r = rects[n.index()];
         let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
-        self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Down, x, y, t, id: 1, ..Touch::PLAIN });
-        self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Up, x, y, t: t + 0.1, id: 1, ..Touch::PLAIN })
+        self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Down, at: PointEpx { x, y: y }, t, id: 1, ..Touch::PLAIN });
+        self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Up, at: PointEpx { x, y: y }, t: t + 0.1, id: 1, ..Touch::PLAIN })
     }
     fn draws(&self) -> Vec<Draw> {
         let f = self.lay();

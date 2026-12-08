@@ -15,9 +15,10 @@
 use gogo_ui::compile;
 use gogo_ui::KeptFrame;
 use gogo_ui::input::{Event, EventKind, EventList, Input, Key, Mods, Phase, Touch};
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{NodeId, Page, PropKey, Value};
 use gogo_ui::runtime::{DISABLED, Resolved, Runtime, resolve};
+use gogo_ui::PointEpx;
 
 const SLIDER_PHONE: &str = "widget SliderPhone $value=3, $min=0, $max=10, $step=0 {\n    behavior slider by $value in $min..$max, step=$step, key_unit=5%\n    state_builtin hovered, focused, disabled, held\n    signal drag_started, drag_ended\n    Layers width=fill, height=60, on:press=emit(drag_started), on:release=emit(drag_ended) {\n        slot track height=11, valign=bottom, margin_left=18, margin_right=18, margin_bottom=16 {\n            Rectangle width=fill, height=fill, color=#FFFFFF33\n            slot progress automatic=length by $value in $min..$max { Rectangle width=fill, height=fill, color=#1BA1E2FF }\n        }\n        Label lab text=$value\n    }\n}\n";
 
@@ -35,17 +36,17 @@ impl Fx {
         assert!(!gogo_ui::has_errors(&c.diags), "{:#?}", c.diags);
         let page = c.page;
         let rt = Runtime::new(&page);
-        let f = KeptFrame::fresh(&page, resolve(&page, &rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+        let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
         Fx { page, rt, input: Input::default(), kept: f }
     }
 
     fn touch(&mut self, phase: Phase, x: f32, y: f32, t: f64) -> EventList {
-        self.kept = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
-        self.input.touch(&self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, Touch { phase, x, y, t, id: 1, ..Touch::PLAIN })
+        self.kept = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+        self.input.touch(&self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, Touch { phase, at: PointEpx::new(x, y), t, id: 1, ..Touch::PLAIN })
     }
 
     fn key(&mut self, k: Key) -> EventList {
-        self.kept = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+        self.kept = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
         self.input.key(&mut self.page, &mut self.rt, self.kept.frame(), k, Mods::NONE)
     }
 
@@ -147,8 +148,8 @@ fn drag_signals_are_the_fingers_and_only_when_raised() {
     fx.key(Key::Tab);
     let ev = fx.key(Key::Right);
     assert!(signals(&fx.page, &ev).is_empty(), "{ev:?}");
-    fx.kept = KeptFrame::fresh(&fx.page, resolve(&fx.page, &fx.rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
-    let ev = fx.input.wheel(&fx.page, &mut fx.rt, fx.kept.frame(), 200.0, 10.0, 1.0, gogo_ui::Mods::NONE);
+    fx.kept = KeptFrame::fresh(&fx.page, resolve(&fx.page, &fx.rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+    let ev = fx.input.wheel(&fx.page, &mut fx.rt, fx.kept.frame(), PointEpx::new(200.0, 10.0), 1.0, gogo_ui::Mods::NONE);
     assert!(signals(&fx.page, &ev).is_empty(), "{ev:?}");
 
     let plain = "widget Plain $value=0, $min=0, $max=10, $step=0 {\n    behavior slider by $value in $min..$max\n    state_builtin focused\n    Layers width=fill, height=60 { slot track width=fill, height=10 { Rectangle width=fill, height=fill, color=#FF0000FF } }\n}\n";
@@ -166,8 +167,8 @@ fn drag_signals_are_the_fingers_and_only_when_raised() {
 fn the_wheel_steps_the_row_under_the_pointer() {
     let mut fx = Fx::new(&format!("{SLIDER_PHONE}View v {{ SliderPhone s value=2 }}"));
     let s = fx.page.find("s").unwrap();
-    fx.kept = KeptFrame::fresh(&fx.page, resolve(&fx.page, &fx.rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
-    let ev = fx.input.wheel(&fx.page, &mut fx.rt, fx.kept.frame(), 200.0, 10.0, 1.0, gogo_ui::Mods::NONE);
+    fx.kept = KeptFrame::fresh(&fx.page, resolve(&fx.page, &fx.rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+    let ev = fx.input.wheel(&fx.page, &mut fx.rt, fx.kept.frame(), PointEpx::new(200.0, 10.0), 1.0, gogo_ui::Mods::NONE);
     assert_eq!(changes(&ev), vec![2.5], "{ev:?}");
     assert_eq!(fx.value(s), 2.5);
 }
@@ -200,8 +201,8 @@ fn a_disabled_instance_answers_nothing() {
     fx.rt.set_state(s, DISABLED, true);
     let ev = fx.touch(Phase::Down, 200.0, 30.0, 0.0);
     assert!(edits(&ev).is_empty(), "{ev:?}");
-    fx.kept = KeptFrame::fresh(&fx.page, resolve(&fx.page, &fx.rt), Rect::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
-    let ev = fx.input.wheel(&fx.page, &mut fx.rt, fx.kept.frame(), 200.0, 10.0, 1.0, gogo_ui::Mods::NONE);
+    fx.kept = KeptFrame::fresh(&fx.page, resolve(&fx.page, &fx.rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+    let ev = fx.input.wheel(&fx.page, &mut fx.rt, fx.kept.frame(), PointEpx::new(200.0, 10.0), 1.0, gogo_ui::Mods::NONE);
     assert!(changes(&ev).is_empty(), "{ev:?}");
     // No write ever landed: the root still has no live Value prop.
     assert!(fx.value(s).is_nan(), "a write leaked through: {}", fx.value(s));

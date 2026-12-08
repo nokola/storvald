@@ -70,7 +70,7 @@ fn program_on_the_list() -> Result<Program<AppState>, String> {
 
 /// Returns why the pages or the window could not show.
 fn main() -> Result<(), String> {
-    turbodot::start(StartOptions::window("TurboDot tour", 960.0, 640.0), program_on_the_list()?)
+    turbodot::start(StartOptions::window("TurboDot tour", SizeEpx::new(960.0, 640.0)), program_on_the_list()?)
 }
 
 #[cfg(test)]
@@ -80,12 +80,12 @@ mod tests {
     const LIST: turbodot_example_tour::ui::tour_list_page::Names = turbodot_example_tour::ui::tour_list_page::NAMES;
 
     /// Size the tests lay pages out for, in epx: the window's.
-    const SIZE_EPX: (f32, f32) = (960.0, 640.0);
+    const SIZE_EPX: SizeEpx = SizeEpx::new(960.0, 640.0);
 
     /// Frames until no page is on its way in or out.
     fn let_the_slides_end(program: &mut Program<AppState>) {
         for _ in 0..60 {
-            program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016);
+            program.frame(SIZE_EPX, 0.016);
             if !program.is_page_arriving_or_leaving() {
                 return;
             }

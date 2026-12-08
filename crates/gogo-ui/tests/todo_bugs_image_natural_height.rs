@@ -9,9 +9,10 @@
 //!
 //! The picture is 80x40 everywhere here (ratio 2), so a 50-high box is
 //! 100 wide.
-use gogo_ui::layout::{FixedAdvance, Rect, TextMeasure, layout};
+use gogo_ui::layout::{FixedAdvance, RectEpx, TextMeasure, layout};
 use gogo_ui::runtime::{Runtime, resolve};
 use gogo_ui::{Compiled, Page, compile};
+use gogo_ui::{Epx, SizeEpx, SizePx};
 
 fn ok(src: &str) -> Compiled {
     let c = compile(src, &|_| None);
@@ -23,23 +24,23 @@ fn ok(src: &str) -> Compiled {
 struct Wide;
 
 impl TextMeasure for Wide {
-    fn measure(&self, text: &str, font_size: f32, max_width: Option<f32>, font: Option<&str>) -> (f32, f32) {
+    fn measure(&self, text: &str, font_size: Epx, max_width: Option<Epx>, font: Option<&str>) -> SizeEpx {
         FixedAdvance.measure(text, font_size, max_width, font)
     }
-    fn image_size(&self, _key: gogo_ui::ImageKey) -> Option<(f32, f32)> {
-        Some((80.0, 40.0))
+    fn image_size(&self, _key: gogo_ui::ImageKey) -> Option<SizePx> {
+        Some(SizePx::new(80.0, 40.0))
     }
 }
 
-fn lay(src: &str) -> (Page, Vec<Rect>) {
+fn lay(src: &str) -> (Page, Vec<RectEpx>) {
     let c = ok(src);
     let rt = Runtime::new(&c.page);
     let res = resolve(&c.page, &rt);
-    let rects = layout(&c.page, &res, Rect::new(0.0, 0.0, 400.0, 400.0), &Wide);
+    let rects = layout(&c.page, &res, RectEpx::new(0.0, 0.0, 400.0, 400.0), &Wide);
     (c.page, rects)
 }
 
-fn rect(p: &Page, r: &[Rect], name: &str) -> Rect {
+fn rect(p: &Page, r: &[RectEpx], name: &str) -> RectEpx {
     r[(p.find(name).unwrap_or_else(|| panic!("no node {name}"))).index()]
 }
 
@@ -49,7 +50,7 @@ fn rect(p: &Page, r: &[Rect], name: &str) -> Rect {
 #[test]
 fn fill_height_natural_image_in_a_row_derives_its_width() {
     let (p, r) = lay("View v {\n Row r width=fill, height=50, spacing=0, valign=top {\n  Image i source=\"res://pic.png\", height=fill, aspect=natural, halign=left\n }\n}\n");
-    assert_eq!(rect(&p, &r, "i"), Rect::new(0.0, 0.0, 100.0, 50.0), "{r:?}");
+    assert_eq!(rect(&p, &r, "i"), RectEpx::new(0.0, 0.0, 100.0, 50.0), "{r:?}");
 }
 
 /// The B26 shape as the mask panel spells it: the tile Image sits in a
@@ -58,7 +59,7 @@ fn fill_height_natural_image_in_a_row_derives_its_width() {
 #[test]
 fn fill_height_natural_image_under_a_button_derives_its_width() {
     let (p, r) = lay("View v {\n Button b width=fill, height=50, valign=top {\n  Image i source=\"res://pic.png\", height=fill, aspect=natural, halign=left\n }\n}\n");
-    assert_eq!(rect(&p, &r, "i"), Rect::new(0.0, 0.0, 100.0, 50.0), "{r:?}");
+    assert_eq!(rect(&p, &r, "i"), RectEpx::new(0.0, 0.0, 100.0, 50.0), "{r:?}");
 }
 
 /// A fill-height `natural` Image in a Column takes its slot's height and
@@ -67,7 +68,7 @@ fn fill_height_natural_image_under_a_button_derives_its_width() {
 #[test]
 fn fill_height_natural_image_in_a_column_follows_its_slot() {
     let (p, r) = lay("View v {\n Column c width=200, height=100, halign=left, valign=top, spacing=0 {\n  Image i source=\"res://pic.png\", height=fill, aspect=natural, halign=left\n }\n}\n");
-    assert_eq!(rect(&p, &r, "i"), Rect::new(0.0, 0.0, 200.0, 100.0), "{r:?}");
+    assert_eq!(rect(&p, &r, "i"), RectEpx::new(0.0, 0.0, 200.0, 100.0), "{r:?}");
 }
 
 /// The road that already worked and must not move: a fill-WIDTH
@@ -76,7 +77,7 @@ fn fill_height_natural_image_in_a_column_follows_its_slot() {
 #[test]
 fn fill_width_natural_image_in_a_column_still_derives_its_height() {
     let (p, r) = lay("View v {\n Column c width=100, halign=left, valign=top {\n  Image i source=\"res://pic.png\", width=fill, aspect=natural\n }\n}\n");
-    assert_eq!(rect(&p, &r, "i"), Rect::new(0.0, 0.0, 100.0, 50.0), "{r:?}");
+    assert_eq!(rect(&p, &r, "i"), RectEpx::new(0.0, 0.0, 100.0, 50.0), "{r:?}");
 }
 
 /// No size at all (`effect_select.gogo`'s catalog thumbnails): today's
@@ -86,6 +87,6 @@ fn fill_width_natural_image_in_a_column_still_derives_its_height() {
 #[test]
 fn natural_image_with_no_size_still_fills_the_width_and_follows_the_ratio() {
     let (p, r) = lay("View v {\n Layers l width=200, height=hug, halign=left, valign=top {\n  Image i source=\"res://pic.png\", aspect=natural\n }\n}\n");
-    assert_eq!(rect(&p, &r, "l"), Rect::new(0.0, 0.0, 200.0, 100.0), "{r:?}");
-    assert_eq!(rect(&p, &r, "i"), Rect::new(0.0, 0.0, 200.0, 100.0), "{r:?}");
+    assert_eq!(rect(&p, &r, "l"), RectEpx::new(0.0, 0.0, 200.0, 100.0), "{r:?}");
+    assert_eq!(rect(&p, &r, "i"), RectEpx::new(0.0, 0.0, 200.0, 100.0), "{r:?}");
 }

@@ -11,11 +11,12 @@
 //! the build writes for a handler is compiled and run by the example
 //! `examples/widgets` (its `Drawer`).
 use gogo_ui::emit::{WidgetCode, emit_rust_with, emit_widget_code};
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{Action, HandlerValue};
 use gogo_ui::{ArrangementId, BASE, Compiled, Draw, Event, EventKind, EventList, KeptFrame, NodeId, Page, Runtime, Severity, compile, has_errors};
+use gogo_ui::Epx;
 
-const VIEW: Rect = Rect { x: 0.0, y: 0.0, w: 400.0, h: 800.0 };
+const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
 /// One frame of a 60 Hz screen, in seconds.
 const FRAME: f32 = 1.0 / 60.0;
 
@@ -101,7 +102,7 @@ impl Fx {
         self.page.find(name).unwrap_or_else(|| panic!("no node `{name}`"))
     }
 
-    fn x(&self, name: &str) -> f32 {
+    fn x(&self, name: &str) -> Epx {
         self.kept.rects()[self.id(name).index()].x
     }
 
@@ -136,8 +137,8 @@ fn a_widget_s_flip_is_heard_once_in_the_frame_its_boxes_land() {
     assert!(fx.rt.take_settled_arrangements(&fx.page).is_empty(), "asked before the layout: not known yet");
     assert!(fx.frame(0.0).is_empty(), "the knob has just started");
     assert!(fx.frames(0.5).is_empty(), "the knob is half way");
-    let half_way: f32 = fx.x("a/knob");
-    assert!(half_way > 0.0 && half_way < 40.0, "the knob glides: {half_way}");
+    let half_way: Epx = fx.x("a/knob");
+    assert!(half_way > Epx(0.0) && half_way < Epx(40.0), "the knob glides: {half_way}");
     let landed: Vec<(u32, Event)> = fx.frames(1.0);
     assert_eq!(landed.len(), 1, "{landed:?}");
     let (frame, event): (u32, Event) = landed[0];
@@ -146,7 +147,7 @@ fn a_widget_s_flip_is_heard_once_in_the_frame_its_boxes_land() {
     assert_eq!(event.node, fx.id("a"), "on the root of the instance that flipped");
     assert_eq!(event.kind, EventKind::ArrangementSettled(ArrangementId::new(0)), "`on` is the widget's first arrangement");
     assert_eq!(fx.handler(&event), "ALanded", "the handler the line that places `a` names");
-    assert_eq!(fx.x("a/knob"), 40.0, "the knob is at the other end");
+    assert_eq!(fx.x("a/knob"), Epx(40.0), "the knob is at the other end");
     assert!(fx.rt.take_settled_arrangements(&fx.page).is_empty(), "one flip, one event");
 }
 
@@ -164,7 +165,7 @@ fn a_flip_with_no_motion_lands_in_the_frame_it_was_asked_while_another_instance_
     let landed: EventList = fx.frame(FRAME);
     assert_eq!(landed.len(), 1, "`b` alone: {:?}", landed.as_slice());
     assert_eq!((landed[0].node, landed[0].kind, fx.handler(&landed[0]).as_str()), (b, EventKind::ArrangementSettled(ArrangementId::new(0)), "BLanded"));
-    assert!(fx.x("a/knob") < 40.0, "`a` still glides");
+    assert!(fx.x("a/knob") < Epx(40.0), "`a` still glides");
     let later: Vec<(u32, Event)> = fx.frames(1.0);
     assert_eq!(later.iter().map(|(_, e)| fx.handler(e)).collect::<Vec<_>>(), ["ALanded"]);
 }
@@ -183,7 +184,7 @@ fn a_flip_to_the_same_arrangement_says_nothing_and_a_flip_turned_back_says_where
     let landed: Vec<(u32, Event)> = fx.frames(2.0);
     assert_eq!(landed.len(), 1, "{landed:?}");
     assert_eq!((landed[0].1.node, landed[0].1.kind), (fx.id("a"), EventKind::ArrangementSettled(BASE)));
-    assert_eq!(fx.x("a/knob"), 0.0, "the knob is back");
+    assert_eq!(fx.x("a/knob"), Epx(0.0), "the knob is back");
 }
 
 /// The page's own arrangement is heard on the page's root, with the
@@ -269,7 +270,7 @@ fn a_page_with_no_such_line_tells_nothing() {
     let mut fx = Fx::new(&quiet);
     fx.go("a", "on");
     assert!(fx.frames(1.5).is_empty());
-    assert_eq!(fx.x("a/knob"), 40.0, "the switch still flips");
+    assert_eq!(fx.x("a/knob"), Epx(40.0), "the switch still flips");
 }
 
 /// The line goes on a root: of a widget's body, or of a page. Each needs

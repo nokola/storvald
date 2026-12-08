@@ -33,6 +33,7 @@ turbodot::built_pages!();
 
 use home_page::HomePage;
 use turbodot::{Program, StartOptions};
+use turbodot::gogo::SizeEpx;
 
 /// Program-wide state. A page reaches it as `host.app`.
 #[derive(Default)]
@@ -53,5 +54,5 @@ impl turbodot::App for AppState {}
 /// Returns why page or window could not show.
 fn main() -> Result<(), String> {
     let program: Program<AppState> = Program::following_page_files(&ui::BUILT, AppState::default(), HomePage)?;
-    turbodot::start(StartOptions::window("Backdrop", 640.0, 400.0), program)
+    turbodot::start(StartOptions::window("Backdrop", SizeEpx::new(640.0, 400.0)), program)
 }

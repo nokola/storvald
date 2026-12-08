@@ -5,9 +5,10 @@
 //! a timed arrangement shows it — it appears at its laid-out rect.
 use gogo_ui::draw::{Draw, draw};
 use gogo_ui::KeptFrame;
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::runtime::{Runtime, resolve, resolve_animated};
 use gogo_ui::{Compiled, compile};
+use gogo_ui::Epx;
 
 fn ok(src: &str) -> Compiled {
     let c = compile(src, &|_| None);
@@ -20,7 +21,7 @@ const H: f32 = 400.0;
 
 fn frame(page: &mut gogo_ui::Page, rt: &mut Runtime, dt: f32) -> KeptFrame {
     rt.tick(page, dt);
-    let mut f = KeptFrame::fresh(page, resolve_animated(page, rt), Rect::new(0.0, 0.0, W, H), &FixedAdvance);
+    let mut f = KeptFrame::fresh(page, resolve_animated(page, rt), RectEpx { x: Epx(0.0), y: Epx(0.0), w: Epx(W), h: Epx(H) }, &FixedAdvance);
     f.glide(rt);
     f
 }
@@ -31,10 +32,10 @@ fn a_declared_rotate_turns_the_picture_and_a_when_overrides_it() {
     let mut page = c.page;
     let pic = page.find("pic").unwrap();
     let mut rt = Runtime::new(&page);
-    let f = KeptFrame::fresh(&page, resolve(&page, &rt), Rect::new(0.0, 0.0, W, H), &FixedAdvance);
+    let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx { x: Epx(0.0), y: Epx(0.0), w: Epx(W), h: Epx(H) }, &FixedAdvance);
     let res = f.look();
     assert_eq!(res.motion[pic.index()].rotate, 90.0, "the declared rotate is the resting transform");
-    assert_eq!(res.motion[pic.index()].translate[0], 5.0, "so is a declared translate");
+    assert_eq!(res.motion[pic.index()].translate.x, Epx(5.0), "so is a declared translate");
     let list: Vec<Draw> = draw(&page, f.frame());
     assert!(list.iter().any(|d| matches!(d, Draw::RotatePush { angle, .. } if (*angle - 90.0).abs() < 1e-3)), "the draw walk turns it: {list:?}");
     rt.go_id(gogo_ui::ArrangementId::new(0));
@@ -52,13 +53,13 @@ fn a_node_that_had_no_box_appears_in_place_under_a_timed_flip() {
     let mut rt = Runtime::new(&page);
     let f = frame(&mut page, &mut rt, 0.0);
     let (_, r) = (f.look(), f.rects());
-    assert_eq!(r[plate], Rect::ZERO, "gone: no box");
+    assert_eq!(r[plate], RectEpx::ZERO, "gone: no box");
     rt.go_id(gogo_ui::ArrangementId::new(0));
     let f = frame(&mut page, &mut rt, 0.0);
     let (_, r) = (f.look(), f.rects());
     let f = frame(&mut page, &mut rt, 0.1);
     let r1 = f.rects();
-    assert_eq!(r[plate], Rect::new(300.0, 300.0, 100.0, 100.0), "the plate shows at its laid-out rect on the first frame, not inflating from (0,0): {:?}", r[plate]);
+    assert_eq!(r[plate], RectEpx::new(300.0, 300.0, 100.0, 100.0), "the plate shows at its laid-out rect on the first frame, not inflating from (0,0): {:?}", r[plate]);
     assert_eq!(r1[plate], r[plate]);
-    assert!(r1[bar].x > 0.0 && r1[bar].x < 300.0, "a node that HAD a box still glides: {:?}", r1[bar]);
+    assert!(r1[bar].x > Epx(0.0) && r1[bar].x < Epx(300.0), "a node that HAD a box still glides: {:?}", r1[bar]);
 }

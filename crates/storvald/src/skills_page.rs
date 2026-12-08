@@ -30,7 +30,7 @@ impl SkillsPage {
         host.ui.set_text(NAMES.skill_name, name);
         host.ui.set_text(NAMES.skill_about, about);
         host.ui.set_text(NAMES.skill_text, text);
-        host.ui.set_scroll(NAMES.skill_scroll, [0.0, 0.0]);
+        host.ui.set_scroll(NAMES.skill_scroll, PointEpx::new(0.0, 0.0));
     }
 }
 

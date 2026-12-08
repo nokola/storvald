@@ -8,10 +8,11 @@ use std::collections::HashMap;
 
 use gogo_ui::KeptFrame;
 use gogo_ui::draw::{Draw, Fit, Sampling, draw};
-use gogo_ui::layout::{FixedAdvance, Rect};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{ImageKey, ImageSlice, NO_IMAGE, PropKey, Value};
 use gogo_ui::runtime::{Runtime, resolve};
 use gogo_ui::{Compiled, CompileOptions, compile_with};
+use gogo_ui::Epx;
 
 /// A PNG's first 24 bytes: all `picture_size` reads.
 fn png(w: u32, h: u32) -> Vec<u8> {
@@ -66,9 +67,9 @@ fn codes(src: &str) -> Vec<String> {
     build(src).diags.iter().map(|d| d.code.clone()).collect()
 }
 
-fn image_draws(c: &Compiled, w: f32, h: f32) -> Vec<(Rect, ImageKey, Fit, Option<[f32; 4]>, Sampling)> {
+fn image_draws(c: &Compiled, w: f32, h: f32) -> Vec<(RectEpx, ImageKey, Fit, Option<[f32; 4]>, Sampling)> {
     let rt = Runtime::new(&c.page);
-    let f = KeptFrame::fresh(&c.page, resolve(&c.page, &rt), Rect::new(0.0, 0.0, w, h), &FixedAdvance);
+    let f = KeptFrame::fresh(&c.page, resolve(&c.page, &rt), RectEpx::new(0.0, 0.0, w, h), &FixedAdvance);
     draw(&c.page, f.frame()).iter().filter_map(|d| if let Draw::Image { rect, image, fit, window, sampling, .. } = d { Some((*rect, *image, *fit, *window, *sampling)) } else { None }).collect()
 }
 
@@ -85,7 +86,7 @@ fn a_grid_cell_draws_its_square_of_the_picture() {
     // Cell 7 of a 6-wide grid: row 1, column 1.
     assert_eq!(window, Some([80.0, 80.0, 80.0, 80.0]));
     assert_eq!(image, picture(&c, "res://s/animals.png"), "hosts only ever see the whole picture");
-    assert_eq!((rect, fit, sampling), (Rect::new(0.0, 0.0, 40.0, 40.0), Fit::Contain, Sampling::Pixel));
+    assert_eq!((rect, fit, sampling), (RectEpx::new(0.0, 0.0, 40.0, 40.0), Fit::Contain, Sampling::Pixel));
     // 480x720 in 80x80 squares: 54 slices, one picture.
     assert_eq!(c.page.slices.len(), 54);
     assert_eq!(c.images.len(), 1);
@@ -111,19 +112,19 @@ fn a_nine_slice_keeps_its_corners_and_stretches_the_rest() {
     let pic = picture(&c, "res://s/bubble.png");
     assert!(draws.iter().all(|d| d.1 == pic && d.2 == Fit::Distort));
     // Corners at their own size (1 picture px = 1 epx), in reading order.
-    assert_eq!((draws[0].0, draws[0].3), (Rect::new(0.0, 0.0, 10.0, 10.0), Some([0.0, 0.0, 10.0, 10.0])));
-    assert_eq!((draws[2].0, draws[2].3), (Rect::new(190.0, 0.0, 10.0, 10.0), Some([54.0, 0.0, 10.0, 10.0])));
-    assert_eq!((draws[8].0, draws[8].3), (Rect::new(190.0, 90.0, 10.0, 10.0), Some([54.0, 22.0, 10.0, 10.0])));
+    assert_eq!((draws[0].0, draws[0].3), (RectEpx::new(0.0, 0.0, 10.0, 10.0), Some([0.0, 0.0, 10.0, 10.0])));
+    assert_eq!((draws[2].0, draws[2].3), (RectEpx::new(190.0, 0.0, 10.0, 10.0), Some([54.0, 0.0, 10.0, 10.0])));
+    assert_eq!((draws[8].0, draws[8].3), (RectEpx::new(190.0, 90.0, 10.0, 10.0), Some([54.0, 22.0, 10.0, 10.0])));
     // The middle stretches both ways.
-    assert_eq!((draws[4].0, draws[4].3), (Rect::new(10.0, 10.0, 180.0, 80.0), Some([10.0, 10.0, 44.0, 12.0])));
+    assert_eq!((draws[4].0, draws[4].3), (RectEpx::new(10.0, 10.0, 180.0, 80.0), Some([10.0, 10.0, 44.0, 12.0])));
 
     // Smaller than two corners: every band shrinks together (10x10 box,
     // 20 px of bands across → half size), the middle has no room.
     let small = ok("atlas bubble source=\"res://s/bubble.png\", edge=10\nView v { Image i 10x10, halign=left, valign=top, source=bubble }");
     let draws = image_draws(&small, 400.0, 400.0);
     assert_eq!(draws.len(), 4, "only the corners have room: {draws:#?}");
-    assert_eq!(draws[0].0, Rect::new(0.0, 0.0, 5.0, 5.0));
-    assert_eq!(draws[3].0, Rect::new(5.0, 5.0, 5.0, 5.0));
+    assert_eq!(draws[0].0, RectEpx::new(0.0, 0.0, 5.0, 5.0));
+    assert_eq!(draws[3].0, RectEpx::new(5.0, 5.0, 5.0, 5.0));
 }
 
 #[test]
@@ -145,8 +146,8 @@ fn a_json_import_names_its_slices_and_places_a_trimmed_one_inside_its_box() {
     // 80x40 (x2): the pixels land at 20,10 inside the Image, 40x20.
     let b = draws[1].0;
     let a_top = draws[0].0.y;
-    assert_eq!((b.w, b.h), (40.0, 20.0));
-    assert_eq!(b.y - (a_top + 32.0), 10.0, "10 epx below the Image's top: {draws:#?}");
+    assert_eq!((b.w, b.h), (Epx(40.0), Epx(20.0)));
+    assert_eq!(b.y - (a_top + Epx(32.0)), Epx(10.0), "10 epx below the Image's top: {draws:#?}");
     assert_eq!(draws[1].3, Some([32.0, 0.0, 20.0, 10.0]));
     // The block's `edge=` made `panel` a 9-slice.
     assert_eq!(draws.len(), 2 + 9);
@@ -161,13 +162,13 @@ fn a_trimmed_slice_fits_like_its_untrimmed_box() {
     // the pixels (10,5 inside) land at 25, 37.5, 50x25.
     let c = ok("atlas ui from=\"res://ui/ui.json\"\nView v { Image s 100x100, halign=left, valign=top, source=ui.star }");
     let d = image_draws(&c, 400.0, 400.0)[0];
-    assert_eq!((d.0, d.2, d.3), (Rect::new(25.0, 37.5, 50.0, 25.0), Fit::Distort, Some([32.0, 0.0, 20.0, 10.0])));
+    assert_eq!((d.0, d.2, d.3), (RectEpx::new(25.0, 37.5, 50.0, 25.0), Fit::Distort, Some([32.0, 0.0, 20.0, 10.0])));
     // cover: x5 (the box is 200x100, centered: it starts at x -70); the
     // pixels (50..150 in the box) start at -20 and are cut at the Image's
     // left edge, so the window starts 20/5 = 4 picture pixels in.
     let c = ok("atlas ui from=\"res://ui/ui.json\"\nView v { Image s 60x100, halign=left, valign=top, source=ui.star, fit=cover }");
     let d = image_draws(&c, 400.0, 400.0)[0];
-    assert_eq!(d.0, Rect::new(0.0, 25.0, 60.0, 50.0));
+    assert_eq!(d.0, RectEpx::new(0.0, 25.0, 60.0, 50.0));
     assert_eq!(d.3, Some([32.0 + 4.0, 0.0, 12.0, 10.0]), "the window loses what the Image cut: {d:?}");
 }
 
@@ -175,10 +176,10 @@ fn a_trimmed_slice_fits_like_its_untrimmed_box() {
 fn natural_aspect_reads_the_slice_size() {
     let c = ok("atlas toolbar source=\"res://s/toolbar.png\" {\n slice wide x=0, y=48, size=96x16\n}\natlas ui from=\"res://ui/ui.json\"\nView v { Column c { Image a width=192, aspect=natural, source=toolbar.wide\n Image s width=80, aspect=natural, source=ui.star } }");
     let rt = Runtime::new(&c.page);
-    let f = KeptFrame::fresh(&c.page, resolve(&c.page, &rt), Rect::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
+    let f = KeptFrame::fresh(&c.page, resolve(&c.page, &rt), RectEpx::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
     let (a, s) = (c.page.find("a").unwrap(), c.page.find("s").unwrap());
-    assert_eq!(f.rects()[a.index()].h, 32.0, "96x16 at 192 wide");
-    assert_eq!(f.rects()[s.index()].h, 40.0, "a trimmed slice lays out as its 40x20 box, not its 20x10 pixels");
+    assert_eq!(f.rects()[a.index()].h, Epx(32.0), "96x16 at 192 wide");
+    assert_eq!(f.rects()[s.index()].h, Epx(40.0), "a trimmed slice lays out as its 40x20 box, not its 20x10 pixels");
 }
 
 #[test]
@@ -187,7 +188,7 @@ fn a_slice_set_by_code_draws_like_a_written_one() {
     let i = c.page.find("i").unwrap();
     let mut rt = Runtime::new(&c.page);
     rt.set_prop(i, PropKey::Source, Value::VImage(ImageKey::from_slice_index(53)));
-    let f = KeptFrame::fresh(&c.page, resolve(&c.page, &rt), Rect::new(0.0, 0.0, 200.0, 200.0), &FixedAdvance);
+    let f = KeptFrame::fresh(&c.page, resolve(&c.page, &rt), RectEpx::new(0.0, 0.0, 200.0, 200.0), &FixedAdvance);
     let d = draw(&c.page, f.frame());
     let window = d.iter().find_map(|d| if let Draw::Image { window, .. } = d { *window } else { None });
     assert_eq!(window, Some([400.0, 640.0, 80.0, 80.0]), "the last cell");

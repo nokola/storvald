@@ -6,10 +6,11 @@
 //! code belongs in a Surface: an Image names a file.
 use gogo_ui::draw::{Draw, Fit, Sampling};
 use gogo_ui::input::{EventKind, EventList, Input, Phase, Touch};
-use gogo_ui::layout::{FixedAdvance, Rect, TextMeasure};
+use gogo_ui::layout::{FixedAdvance, RectEpx, TextMeasure};
 use gogo_ui::page::{ImageKey, Kind, NO_KEY, NodeId, PropKey, StrId, Value};
 use gogo_ui::runtime::Runtime;
 use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, CommandSurface, GpuSurface, KeptFrame, Page, PictureSurface, SurfaceAsk, SurfaceDraw, TextAlign, compile};
+use gogo_ui::{Epx, PointEpx, SizeEpx, SizePx};
 
 /// Codes of every diagnostic `src` gets.
 fn codes(src: &str) -> Vec<String> {
@@ -41,14 +42,14 @@ impl Fx {
     /// One frame of a window `width` x `height` epx.
     fn frame(&mut self, width: f32, height: f32) {
         self.rt.tick(&mut self.page, 0.0);
-        self.kept.frame_retained(&mut self.rt, &self.page, Rect::new(0.0, 0.0, width, height), &FixedAdvance, &mut self.draws, None);
+        self.kept.frame_retained(&mut self.rt, &self.page, RectEpx::new(0.0, 0.0, width, height), &FixedAdvance, &mut self.draws, None);
     }
 
     fn id(&self, name: &str) -> NodeId {
         self.page.find(name).unwrap()
     }
 
-    fn rect(&self, name: &str) -> Rect {
+    fn rect(&self, name: &str) -> RectEpx {
         self.kept.rects()[self.id(name).index()]
     }
 
@@ -58,8 +59,8 @@ impl Fx {
         let mut asks: Vec<SurfaceAsk> = Vec::new();
         while let Some(ask) = self.rt.next_surface_to_draw() {
             let mut out = self.page.write_surface(ask);
-            let rect: Rect = Rect::new(0.0, 0.0, out.width(), out.height());
-            out.draw(Draw::Quad { rect, color: RED, corner: 0.0, border: 0.0, border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
+            let rect: RectEpx = RectEpx { x: Epx(0.0), y: Epx(0.0), w: out.width(), h: out.height() };
+            out.draw(Draw::Quad { rect, color: RED, corner: Epx(0.0), border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
             asks.push(ask);
         }
         asks
@@ -138,21 +139,21 @@ fn an_image_names_a_file_and_a_picture_from_code_goes_in_a_surface() {
 fn a_surface_has_no_size_of_its_own() {
     let mut fx = Fx::new("View v { Layers l width=fill, height=fill {\n Surface bare draw=picture, halign=left, valign=top\n Column c halign=left, valign=top {\n  Surface sized draw=picture, width=120, height=40\n  Surface wide draw=commands, width=fill, height=30\n }\n} }");
     fx.frame(400.0, 800.0);
-    assert_eq!((fx.rect("bare").w, fx.rect("bare").h), (0.0, 0.0));
-    assert_eq!((fx.rect("sized").w, fx.rect("sized").h), (120.0, 40.0));
-    assert_eq!((fx.rect("wide").w, fx.rect("wide").h), (120.0, 30.0), "`fill` takes the column's width, which the sized Surface gives");
-    assert_eq!((fx.rect("c").w, fx.rect("c").h), (120.0, 70.0), "the column is as large as its two sized Surfaces");
+    assert_eq!((fx.rect("bare").w, fx.rect("bare").h), (Epx(0.0), Epx(0.0)));
+    assert_eq!((fx.rect("sized").w, fx.rect("sized").h), (Epx(120.0), Epx(40.0)));
+    assert_eq!((fx.rect("wide").w, fx.rect("wide").h), (Epx(120.0), Epx(30.0)), "`fill` takes the column's width, which the sized Surface gives");
+    assert_eq!((fx.rect("c").w, fx.rect("c").h), (Epx(120.0), Epx(70.0)), "the column is as large as its two sized Surfaces");
 }
 
 /// A measure that knows the size of one picture, key 7: 300 x 200.
 struct KnowsOnePicture;
 
 impl TextMeasure for KnowsOnePicture {
-    fn measure(&self, text: &str, font_size: f32, max_width: Option<f32>, font: Option<&str>) -> (f32, f32) {
+    fn measure(&self, text: &str, font_size: Epx, max_width: Option<Epx>, font: Option<&str>) -> SizeEpx {
         FixedAdvance.measure(text, font_size, max_width, font)
     }
-    fn image_size(&self, key: ImageKey) -> Option<(f32, f32)> {
-        (key == ImageKey::new(7)).then_some((300.0, 200.0))
+    fn image_size(&self, key: ImageKey) -> Option<SizePx> {
+        (key == ImageKey::new(7)).then_some(SizePx::new(300.0, 200.0))
     }
 }
 
@@ -166,9 +167,9 @@ fn a_surface_does_not_take_its_picture_s_size() {
     fx.rt.set_prop(file, PropKey::Source, Value::VImage(ImageKey::new(7)));
     fx.rt.set_picture(made, ImageKey::new(7));
     fx.rt.tick(&mut fx.page, 0.0);
-    fx.kept.frame_retained(&mut fx.rt, &fx.page, Rect::new(0.0, 0.0, 400.0, 800.0), &KnowsOnePicture, &mut fx.draws, None);
-    assert_eq!((fx.rect("file").w, fx.rect("file").h), (300.0, 200.0), "the Image hugs its picture");
-    assert_eq!((fx.rect("made").w, fx.rect("made").h), (0.0, 0.0), "the Surface has no size of its own");
+    fx.kept.frame_retained(&mut fx.rt, &fx.page, RectEpx::new(0.0, 0.0, 400.0, 800.0), &KnowsOnePicture, &mut fx.draws, None);
+    assert_eq!((fx.rect("file").w, fx.rect("file").h), (Epx(300.0), Epx(200.0)), "the Image hugs its picture");
+    assert_eq!((fx.rect("made").w, fx.rect("made").h), (Epx(0.0), Epx(0.0)), "the Surface has no size of its own");
 }
 
 /// `aspect=natural` goes on a `draw=picture` Surface: a picture code
@@ -199,9 +200,9 @@ fn a_picture_surface_with_aspect_natural_takes_its_picture_s_shape() {
     let mut fx = Fx::new(src);
     let (tile, wide): (PictureSurface, PictureSurface) = (PictureSurface::find(&fx.page, "tile").unwrap(), PictureSurface::find(&fx.page, "wide").unwrap());
     fx.rt.tick(&mut fx.page, 0.0);
-    fx.kept.frame_retained(&mut fx.rt, &fx.page, Rect::new(0.0, 0.0, 400.0, 800.0), &KnowsOnePicture, &mut fx.draws, None);
-    assert_eq!(fx.rect("tile").w, 0.0, "no picture yet: no shape to follow");
-    assert_eq!(fx.rect("wide").h, 0.0, "no picture yet: no shape to follow");
+    fx.kept.frame_retained(&mut fx.rt, &fx.page, RectEpx::new(0.0, 0.0, 400.0, 800.0), &KnowsOnePicture, &mut fx.draws, None);
+    assert_eq!(fx.rect("tile").w, Epx(0.0), "no picture yet: no shape to follow");
+    assert_eq!(fx.rect("wide").h, Epx(0.0), "no picture yet: no shape to follow");
 
     // The picture is 300 x 200.
     fx.rt.set_picture(tile, ImageKey::new(7));
@@ -209,10 +210,10 @@ fn a_picture_surface_with_aspect_natural_takes_its_picture_s_shape() {
     let file: NodeId = fx.id("file");
     fx.rt.set_prop(file, PropKey::Source, Value::VImage(ImageKey::new(7)));
     fx.rt.tick(&mut fx.page, 0.0);
-    fx.kept.frame_retained(&mut fx.rt, &fx.page, Rect::new(0.0, 0.0, 400.0, 800.0), &KnowsOnePicture, &mut fx.draws, None);
-    assert_eq!((fx.rect("tile").w, fx.rect("tile").h), (75.0, 50.0));
-    assert_eq!((fx.rect("file").w, fx.rect("file").h), (75.0, 50.0), "the same as an Image with that picture");
-    assert_eq!((fx.rect("wide").w, fx.rect("wide").h), (300.0, 200.0));
+    fx.kept.frame_retained(&mut fx.rt, &fx.page, RectEpx::new(0.0, 0.0, 400.0, 800.0), &KnowsOnePicture, &mut fx.draws, None);
+    assert_eq!((fx.rect("tile").w, fx.rect("tile").h), (Epx(75.0), Epx(50.0)));
+    assert_eq!((fx.rect("file").w, fx.rect("file").h), (Epx(75.0), Epx(50.0)), "the same as an Image with that picture");
+    assert_eq!((fx.rect("wide").w, fx.rect("wide").h), (Epx(300.0), Epx(200.0)));
 }
 
 /// `window=` shows one rectangle of the picture, and that rectangle is
@@ -234,10 +235,10 @@ fn a_window_gives_its_shape_to_aspect_natural_and_hug() {
     fx.page.values.extend([Value::VNum(0.0), Value::VNum(0.0), Value::VNum(150.0), Value::VNum(50.0)]);
     fx.rt.set_prop(coded, PropKey::Window, Value::VList(first, 4));
     fx.rt.tick(&mut fx.page, 0.0);
-    fx.kept.frame_retained(&mut fx.rt, &fx.page, Rect::new(0.0, 0.0, 400.0, 800.0), &KnowsOnePicture, &mut fx.draws, None);
-    assert_eq!((fx.rect("tile").w, fx.rect("tile").h), (25.0, 50.0), "a 50 x 100 window, 50 high");
-    assert_eq!((fx.rect("coded").w, fx.rect("coded").h), (150.0, 50.0), "a 150 x 50 window code wrote");
-    assert_eq!((fx.rect("file").w, fx.rect("file").h), (50.0, 100.0), "an Image hugs its window");
+    fx.kept.frame_retained(&mut fx.rt, &fx.page, RectEpx::new(0.0, 0.0, 400.0, 800.0), &KnowsOnePicture, &mut fx.draws, None);
+    assert_eq!((fx.rect("tile").w, fx.rect("tile").h), (Epx(25.0), Epx(50.0)), "a 50 x 100 window, 50 high");
+    assert_eq!((fx.rect("coded").w, fx.rect("coded").h), (Epx(150.0), Epx(50.0)), "a 150 x 50 window code wrote");
+    assert_eq!((fx.rect("file").w, fx.rect("file").h), (Epx(50.0), Epx(100.0)), "an Image hugs its window");
 
     // Another window, written after the layout was kept: the next frame
     // lays the Surface out again.
@@ -245,8 +246,8 @@ fn a_window_gives_its_shape_to_aspect_natural_and_hug() {
     fx.page.values.extend([Value::VNum(0.0), Value::VNum(0.0), Value::VNum(100.0), Value::VNum(100.0)]);
     fx.rt.set_prop(coded, PropKey::Window, Value::VList(second, 4));
     fx.rt.tick(&mut fx.page, 0.0);
-    fx.kept.frame_retained(&mut fx.rt, &fx.page, Rect::new(0.0, 0.0, 400.0, 800.0), &KnowsOnePicture, &mut fx.draws, None);
-    assert_eq!((fx.rect("coded").w, fx.rect("coded").h), (50.0, 50.0), "a 100 x 100 window, 50 high");
+    fx.kept.frame_retained(&mut fx.rt, &fx.page, RectEpx::new(0.0, 0.0, 400.0, 800.0), &KnowsOnePicture, &mut fx.draws, None);
+    assert_eq!((fx.rect("coded").w, fx.rect("coded").h), (Epx(50.0), Epx(50.0)), "a 100 x 100 window, 50 high");
 }
 
 // ---------------------------------------------------------------- draw=picture
@@ -268,8 +269,8 @@ fn a_picture_surface_shows_the_picture_code_set() {
     let images: Vec<&Draw> = fx.draws.iter().filter(|d| matches!(d, Draw::Image { .. })).collect();
     assert_eq!(images.len(), 2, "{:?}", fx.draws);
     let white = Color_Straight_Srgb_4xU8_RGBA::opaque(0xFFFFFF);
-    assert_eq!(*images[0], Draw::Image { rect: Rect::new(0.0, 0.0, 100.0, 50.0), image: ImageKey::new(7), tint: white, fit: Fit::Contain, window: None, sampling: Sampling::Smooth });
-    assert_eq!(*images[1], Draw::Image { rect: Rect::new(360.0, 760.0, 40.0, 40.0), image: ImageKey::new(9), tint: white, fit: Fit::Distort, window: Some([2.0, 2.0, 8.0, 8.0]), sampling: Sampling::Pixel });
+    assert_eq!(*images[0], Draw::Image { rect: RectEpx::new(0.0, 0.0, 100.0, 50.0), image: ImageKey::new(7), tint: white, fit: Fit::Contain, window: None, sampling: Sampling::Smooth });
+    assert_eq!(*images[1], Draw::Image { rect: RectEpx::new(360.0, 760.0, 40.0, 40.0), image: ImageKey::new(9), tint: white, fit: Fit::Distort, window: Some([2.0, 2.0, 8.0, 8.0]), sampling: Sampling::Pixel });
 
     // Code takes the picture away again.
     fx.rt.set_picture(plain, gogo_ui::NO_IMAGE);
@@ -303,7 +304,7 @@ fn a_surface_s_name_goes_where_any_node_is_asked_for() {
     fx.rt.set_prop(photo, PropKey::Width, Value::VNum(40.0));
     fx.rt.set_prop(plate, PropKey::Width, Value::VNum(30.0));
     fx.frame(400.0, 800.0);
-    assert_eq!((fx.kept.rects()[photo.index()].w, fx.rect("plate").w), (40.0, 30.0), "each got the width written by its name");
+    assert_eq!((fx.kept.rects()[photo.index()].w, fx.rect("plate").w), (Epx(40.0), Epx(30.0)), "each got the width written by its name");
     assert_eq!(fx.kept.look().ident(&fx.page, photo, PropKey::Draw), Some("picture"), "what a frame reads of it");
     assert!(matches!(fx.page.prop(photo, PropKey::Draw), Some(Value::VIdent(_))), "the file's own word");
     assert!(fx.page.is_under(photo, fx.id("l")) && fx.page.is_under(plate, fx.id("l")));
@@ -355,8 +356,8 @@ fn gogo_asks_for_commands_in_three_cases_and_keeps_them() {
     let mut fx = Fx::new("View v { Layers l width=fill, height=fill {\n Surface board draw=commands, width=fill, height=100, valign=top\n} }");
     let board: CommandSurface = CommandSurface::find(&fx.page, "board").unwrap();
     fx.frame(400.0, 800.0);
-    assert_eq!(fx.answer_asks(), [SurfaceAsk { surface: board, width: 400.0, height: 100.0 }], "it shows for the first time");
-    assert_eq!(fx.page.surface_commands(board), [Draw::Quad { rect: Rect::new(0.0, 0.0, 400.0, 100.0), color: RED, corner: 0.0, border: 0.0, border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT }]);
+    assert_eq!(fx.answer_asks(), [SurfaceAsk { surface: board, width: Epx(400.0), height: Epx(100.0) }], "it shows for the first time");
+    assert_eq!(fx.page.surface_commands(board), [Draw::Quad { rect: RectEpx::new(0.0, 0.0, 400.0, 100.0), color: RED, corner: Epx(0.0), border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT }]);
 
     // An ask is taken once: a host that draws again with no layout in
     // between is not asked again.
@@ -367,14 +368,14 @@ fn gogo_asks_for_commands_in_three_cases_and_keeps_them() {
     }
 
     fx.frame(300.0, 800.0);
-    assert_eq!(fx.answer_asks(), [SurfaceAsk { surface: board, width: 300.0, height: 100.0 }], "its size changed");
+    assert_eq!(fx.answer_asks(), [SurfaceAsk { surface: board, width: Epx(300.0), height: Epx(100.0) }], "its size changed");
     fx.frame(300.0, 800.0);
     assert_eq!(fx.rt.next_surface_to_draw(), None);
 
     fx.rt.surface_changed(&mut fx.page, board);
     assert!(fx.rt.dirty, "a host that draws only when something changed draws the next frame");
     fx.frame(300.0, 800.0);
-    assert_eq!(fx.answer_asks(), [SurfaceAsk { surface: board, width: 300.0, height: 100.0 }], "code said its content changed");
+    assert_eq!(fx.answer_asks(), [SurfaceAsk { surface: board, width: Epx(300.0), height: Epx(100.0) }], "code said its content changed");
     fx.frame(300.0, 800.0);
     assert_eq!(fx.rt.next_surface_to_draw(), None);
 }
@@ -391,7 +392,7 @@ fn new_commands_do_not_build_the_page_s_draw_list_again() {
     fx.answer_asks();
     // Paint order: the rectangle, the Surface's mark, the label.
     let mark_at: usize = fx.draws.iter().position(|d| matches!(d, Draw::Surface { .. })).expect("a mark");
-    assert_eq!(fx.draws[mark_at], Draw::Surface { rect: Rect::new(20.0, 30.0, 200.0, 100.0), surface: board.node(), alpha: 0.5 });
+    assert_eq!(fx.draws[mark_at], Draw::Surface { rect: RectEpx::new(20.0, 30.0, 200.0, 100.0), surface: board.node(), alpha: 0.5 });
     assert!(matches!(fx.draws[mark_at - 1], Draw::Quad { .. }) && matches!(fx.draws[mark_at + 1], Draw::Text { .. }), "{:?}", fx.draws);
 
     // Code writes the commands again: the page's list is not walked.
@@ -443,7 +444,7 @@ fn a_text_written_again_uses_the_string_it_had() {
         let mut out = fx.page.write_surface(ask);
         let text: StrId = out.text(&format!("score {score}"));
         let label: StrId = out.text("points");
-        out.draw(Draw::Text { rect: Rect::new(0.0, 0.0, 100.0, 20.0), text, key: NO_KEY, font_size: 14.0, color: RED, halign: TextAlign::Start, valign: TextAlign::Start, wrap: false, font: gogo_ui::NO_STR });
+        out.draw(Draw::Text { rect: RectEpx::new(0.0, 0.0, 100.0, 20.0), text, key: NO_KEY, font_size: Epx(14.0), color: RED, halign: TextAlign::Start, valign: TextAlign::Start, wrap: false, font: gogo_ui::NO_STR });
         assert_ne!(text, label);
         if score == 0 {
             strings_after_first = fx.page.strings.len();
@@ -495,7 +496,7 @@ fn a_surface_with_pointer_multi_takes_every_finger_that_lands_on_it() {
     let mut fx = Fx::new(src);
     fx.frame(400.0, 800.0);
     let mut input = Input::new();
-    let mut touch = |fx: &mut Fx, phase: Phase, x: f32, y: f32, id: u64| -> EventList { input.touch(&fx.page, &mut fx.rt, fx.kept.frame(), &FixedAdvance, Touch { phase, x, y, t: 0.0, id, ..Touch::PLAIN }) };
+    let mut touch = |fx: &mut Fx, phase: Phase, x: f32, y: f32, id: u64| -> EventList { input.touch(&fx.page, &mut fx.rt, fx.kept.frame(), &FixedAdvance, Touch { phase, at: PointEpx::new(x, y), t: 0.0, id, ..Touch::PLAIN }) };
     let world: NodeId = fx.id("world");
 
     assert_eq!(pointer_downs(&touch(&mut fx, Phase::Down, 100.0, 100.0, 1)), [1]);
@@ -507,7 +508,7 @@ fn a_surface_with_pointer_multi_takes_every_finger_that_lands_on_it() {
         EventKind::Pointer(Phase::Move, sample) if e.node == world => Some(sample),
         _ => None,
     });
-    assert_eq!(sample.map(|s| (s.finger, s.x, s.y)), Some((2, 310.0, 210.0)));
+    assert_eq!(sample.map(|s| (s.finger, s.at.x, s.at.y)), Some((2, Epx(310.0), Epx(210.0))));
     let lifted: EventList = touch(&mut fx, Phase::Up, 100.0, 100.0, 1);
     assert!(lifted.iter().any(|e| matches!(e.kind, EventKind::Pointer(Phase::Up, sample) if sample.finger == 1)));
     let lifted: EventList = touch(&mut fx, Phase::Up, 310.0, 210.0, 2);
@@ -578,13 +579,13 @@ fn a_gpu_surface_puts_its_place_in_the_draw_list() {
     assert_eq!(SurfaceDraw::of(&fx.page, world), Some(SurfaceDraw::Gpu));
     fx.frame(400.0, 800.0);
     let marks: Vec<&Draw> = fx.draws.iter().filter(|d| matches!(d, Draw::GpuSurface { .. })).collect();
-    assert_eq!(marks, [&Draw::GpuSurface { rect: Rect::new(20.0, 30.0, 200.0, 100.0), surface: world.node(), alpha: 0.5 }], "one place: a Surface that does not show has none");
+    assert_eq!(marks, [&Draw::GpuSurface { rect: RectEpx::new(20.0, 30.0, 200.0, 100.0), surface: world.node(), alpha: 0.5 }], "one place: a Surface that does not show has none");
     let at: usize = fx.draws.iter().position(|d| matches!(d, Draw::GpuSurface { .. })).unwrap();
     assert!(matches!(fx.draws[at - 1], Draw::Quad { .. }) && matches!(fx.draws[at + 1], Draw::Text { .. }), "over what comes before it, under what comes after: {:?}", fx.draws);
     // gogo asks for no commands of it: the code draws when the frame is drawn.
     assert_eq!(fx.rt.next_surface_to_draw(), None);
     // The place moves and fades with a page that slides.
-    assert_eq!(fx.draws[at].posed(10.0, -5.0, 0.5), Draw::GpuSurface { rect: Rect::new(30.0, 25.0, 200.0, 100.0), surface: world.node(), alpha: 0.25 });
+    assert_eq!(fx.draws[at].posed(Epx(10.0), Epx(-5.0), 0.5), Draw::GpuSurface { rect: RectEpx::new(30.0, 25.0, 200.0, 100.0), surface: world.node(), alpha: 0.25 });
 }
 
 /// The build writes a `draw=gpu` Surface's name as a `GpuSurface`.
@@ -769,7 +770,7 @@ fn code_and_a_when_write_capture_mouse() {
     let world: NodeId = fx.id("world");
     fx.frame(400.0, 800.0);
     assert_eq!(fx.rt.mouse_capture(), None, "an upright screen");
-    fx.rt.set_screen(&fx.page, gogo_ui::Orientation::from_view(800.0, 400.0), gogo_ui::ScreenClass::from_view(800.0, 400.0));
+    fx.rt.set_screen(&fx.page, gogo_ui::Orientation::from_view(SizeEpx::new(800.0, 400.0)), gogo_ui::ScreenClass::from_view(SizeEpx::new(800.0, 400.0)));
     fx.frame(800.0, 400.0);
     assert_eq!(fx.rt.mouse_capture(), Some(world), "a wide screen");
 }
@@ -801,9 +802,9 @@ fn a_captured_mouse_s_events_go_to_its_surface() {
     let mut fx = Fx::new("View v { Row r width=fill, height=fill {\n Button other text=\"x\"/_, width=200, height=fill\n Surface world draw=gpu, capture_mouse=true, interactive=true, on:pointer=look, on:hover=look, on:wheel=zoom, width=200, height=fill\n} }");
     fx.frame(400.0, 800.0);
     let world: NodeId = fx.rt.mouse_capture().expect("the Surface asks for the mouse");
-    assert_eq!(fx.rect("world"), Rect::new(200.0, 0.0, 200.0, 800.0));
+    assert_eq!(fx.rect("world"), RectEpx::new(200.0, 0.0, 200.0, 800.0));
     let input: Input = Input::new();
-    let at: (f32, f32) = (50.0, 300.0);
+    let at: PointEpx = PointEpx::new(50.0, 300.0);
     let hand = |fx: &mut Fx, what: CapturedMouse, buttons: Buttons| -> Vec<Event> { input.captured_mouse(&fx.page, &mut fx.rt, fx.kept.frame(), world, at, what, buttons, 7.5, Mods::SHIFT).into_iter().collect() };
     let handler = |fx: &Fx, event: &Event| -> String {
         match event.action {
@@ -817,22 +818,22 @@ fn a_captured_mouse_s_events_go_to_its_surface() {
     assert_eq!(moved.len(), 1);
     assert_eq!((moved[0].node, handler(&fx, &moved[0]).as_str()), (world, "look"));
     let EventKind::Hover(HoverPhase::Over, sample) = moved[0].kind else { panic!("{:?}", moved[0].kind) };
-    assert_eq!((sample.dx, sample.dy), (12.0, -3.0));
-    assert_eq!((sample.x, sample.y), (-150.0, 300.0), "where the mouse was captured, in the Surface's own space");
+    assert_eq!(sample.mouse_counts, (12.0, -3.0));
+    assert_eq!((sample.at.x, sample.at.y), (Epx(-150.0), Epx(300.0)), "where the mouse was captured, in the Surface's own space");
     assert_eq!((sample.finger, sample.tool, sample.buttons, sample.time, sample.mods), (MOUSE_ID, Tool::Mouse, Buttons::NONE, 7.5, Mods::SHIFT));
 
     // A button goes down, the mouse moves, the button lifts: `on:pointer=`.
     let down: Vec<Event> = hand(&mut fx, CapturedMouse::Press(Phase::Down), Buttons::PRIMARY);
-    assert!(matches!(down[..], [Event { kind: EventKind::Pointer(Phase::Down, sample), .. }] if sample.buttons == Buttons::PRIMARY && (sample.dx, sample.dy) == (0.0, 0.0)), "{down:?}");
+    assert!(matches!(down[..], [Event { kind: EventKind::Pointer(Phase::Down, sample), .. }] if sample.buttons == Buttons::PRIMARY && sample.mouse_counts == (0.0, 0.0)), "{down:?}");
     let dragged: Vec<Event> = hand(&mut fx, CapturedMouse::Move { dx: 1.0, dy: 2.0 }, Buttons::PRIMARY);
-    assert!(matches!(dragged[..], [Event { kind: EventKind::Pointer(Phase::Move, sample), .. }] if (sample.dx, sample.dy) == (1.0, 2.0)), "{dragged:?}");
+    assert!(matches!(dragged[..], [Event { kind: EventKind::Pointer(Phase::Move, sample), .. }] if sample.mouse_counts == (1.0, 2.0)), "{dragged:?}");
     let up: Vec<Event> = hand(&mut fx, CapturedMouse::Press(Phase::Up), Buttons::NONE);
     assert!(matches!(up[..], [Event { kind: EventKind::Pointer(Phase::Up, _), .. }]), "{up:?}");
 
     // The wheel.
     let turned: Vec<Event> = hand(&mut fx, CapturedMouse::Wheel { notches: -2.0 }, Buttons::NONE);
     assert_eq!(handler(&fx, &turned[0]), "zoom");
-    assert_eq!(turned[0].kind, EventKind::Wheel { x: -150.0, y: 300.0, notches: -2.0, mods: Mods::SHIFT });
+    assert_eq!(turned[0].kind, EventKind::Wheel { at: PointEpx::new(-150.0, 300.0), notches: -2.0, mods: Mods::SHIFT });
 
     // The button under the place heard nothing and shows nothing.
     assert!(!fx.rt.has(fx.id("other"), gogo_ui::runtime::HOVERED));
