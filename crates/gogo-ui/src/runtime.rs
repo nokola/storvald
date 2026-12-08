@@ -356,6 +356,13 @@ pub enum ItemValue {
     Num(f32),
     Bool(bool),
     Color(Color_Straight_Srgb_4xU8_RGBA),
+    /// The font of a row's text (`font=$item.<field>`): a key a text
+    /// engine handed out, or `None` for the font the row's file says.
+    ///
+    /// Needed as its own kind because a font given as text draws in
+    /// the engine's first font when no face is under it, with no
+    /// error: `font=` takes this kind alone.
+    Font(Option<FontKey>),
 }
 
 /// One row of a keyed repeat's data: a record (field → value), or a
@@ -499,6 +506,7 @@ fn item_fits(key: PropKey, field: &str, v: &ItemValue) -> Result<(), String> {
         ItemValue::Num(_) => "a number",
         ItemValue::Bool(_) => "true or false",
         ItemValue::Color(_) => "a color",
+        ItemValue::Font(_) => "a font",
     };
     let number: bool = matches!(v, ItemValue::Int(_) | ItemValue::Num(_));
     let (takes, fits): (&str, bool) = if key.is_color() {
@@ -515,7 +523,9 @@ fn item_fits(key: PropKey, field: &str, v: &ItemValue) -> Result<(), String> {
         ("a number", number)
     } else if key.is_placement() {
         ("a number or a size word", number || matches!(v, ItemValue::Str(_)))
-    } else if matches!(key, PropKey::Text | PropKey::PlaceholderText | PropKey::AccessibilityName | PropKey::Font | PropKey::Source) {
+    } else if key == PropKey::Font {
+        ("a font (`ItemValue::Font`)", matches!(v, ItemValue::Font(_)))
+    } else if matches!(key, PropKey::Text | PropKey::PlaceholderText | PropKey::AccessibilityName | PropKey::Source) {
         ("text", matches!(v, ItemValue::Str(_)))
     } else {
         return Ok(());
@@ -2277,6 +2287,13 @@ impl Runtime {
                 ItemValue::Num(v) => self.set_prop(node, key, Value::VNum(*v)),
                 ItemValue::Bool(b) => self.set_prop(node, key, Value::VBool(*b)),
                 ItemValue::Color(c) => self.set_prop(node, key, Value::VColor(*c)),
+                ItemValue::Font(Some(font)) => {
+                    let text: StrId = page.intern(font.as_str());
+                    self.set_prop(node, key, Value::VText { text, key: NO_KEY });
+                }
+                // A row is reused: the font an item before wrote is taken
+                // off, and the row shows the font its file says.
+                ItemValue::Font(None) => self.clear_prop_by_id(node, key),
             }
         }
         let lv = key_leaf(page, info.by, item);

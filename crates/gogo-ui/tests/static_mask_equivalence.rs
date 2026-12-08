@@ -959,6 +959,10 @@ fn field_value(key: PropKey, i: i64) -> ItemValue {
         ItemValue::Str(words[0].to_string())
     } else if key.is_number() || key.is_placement() || key == PropKey::Value {
         ItemValue::Int(i)
+    } else if key == PropKey::Font {
+        // This test stands in for a text engine: it makes up a key. Every
+        // second row has no font of its own.
+        ItemValue::Font((i % 2 != 0).then(|| gogo_ui::FontKey::of_face_in_engine(&format!("font {i}"))))
     } else {
         ItemValue::Str(format!("row {i}"))
     }

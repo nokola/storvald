@@ -298,6 +298,46 @@ fn item_data_of_the_wrong_type_is_refused_whole() {
     rt.set_items(&mut page, repeat, &[item(&fields)]).unwrap();
 }
 
+/// A row's font comes from its item as a font key, never as text: text
+/// in a `font=` is refused whole, and an item with no font takes the
+/// font an item before wrote off the row again.
+///
+/// Needed because a text no face is under draws in the engine's first
+/// font with no error.
+#[test]
+fn a_rows_font_is_an_items_font_key_and_text_there_is_refused() {
+    const FONT_ROWS: &str = "View v {
+ Column col width=300 {
+ repeat rows by $item.id {
+ Label l text=$item.title, font=$item.font
+ }
+ }
+}";
+    let font_row = |id: i64, font: ItemValue| item(&[("id", ItemValue::Int(id)), ("title", ItemValue::Str("Aa".to_string())), ("font", font)]);
+    let mut page = page(FONT_ROWS);
+    let mut rt = Runtime::new(&page);
+    let repeat = page.find("rows").unwrap();
+    // What a text engine hands out for a face it holds.
+    let key = gogo_ui::FontKey::of_face_in_engine("picked://heavy");
+    rt.set_items(&mut page, repeat, &[font_row(1, ItemValue::Font(Some(key.styled(true, false))))]).unwrap();
+    // The font the row's Label resolves to: its own, else none here (the
+    // page names no font).
+    let font_of = |rt: &mut Runtime, page: &Page| -> Option<String> {
+        let node: NodeId = rt.items(page, repeat)[0];
+        let look = resolve_animated(page, rt);
+        look.font(page, node).map(|text| page.str(text).to_string())
+    };
+    assert_eq!(font_of(&mut rt, &page).as_deref(), Some("picked://heavy#bold"), "the key's text, its style ending kept");
+
+    let refused = rt.set_items(&mut page, repeat, &[font_row(1, ItemValue::Str("picked://heavy".to_string()))]);
+    let why: String = refused.expect_err("text in `font=` must be refused");
+    assert!(why.starts_with("G9101") && why.contains("`font`") && why.contains("ItemValue::Font"), "the message names the field and the kind to hand: {why}");
+    assert_eq!(font_of(&mut rt, &page).as_deref(), Some("picked://heavy#bold"), "the row shown before stays");
+
+    rt.set_items(&mut page, repeat, &[font_row(1, ItemValue::Font(None))]).unwrap();
+    assert_eq!(font_of(&mut rt, &page), None, "no font of its own: the write is taken off the row");
+}
+
 // ----- a row follows its key -----------------------------------------------
 
 const PLAIN_ROWS: &str = "View v {\n Column col width=300 {\n repeat rows by $item.id {\n Button b text=$item.title\n }\n }\n}";

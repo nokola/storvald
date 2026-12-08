@@ -3355,6 +3355,10 @@ The text shows in the new font in the frame of the tap.
   bold; `(false, true)` italic. The engine thickens and skews the
   letters, so any font takes it.
 - **Back to the file's font:** `host.ui.clear_font(node)`.
+- **A row's font from its item** (`Label text=$item.name, font=$item.font`
+  in a `repeat`): hand the field `ItemValue::Font(Some(key))`, or
+  `ItemValue::Font(None)` for the font the row's file says. Text in a
+  `font=` field is refused by `set_items`.
 
 ---
 

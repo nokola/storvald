@@ -2389,7 +2389,7 @@ fn task(id: i64, title: &str, done: bool) -> Item {
   that is neither text nor a whole number, mixed key types, and data the
   template cannot take (a missing field, or a field of another type
   than its property takes: a whole number in `text=`, text in `color=`,
-  a word the property does not have) each refuse the WHOLE assignment — `set_items`
+  text in `font=`, a word the property does not have) each refuse the WHOLE assignment — `set_items`
   returns an error carrying the code (G9101/G9102/G9103) and the last
   good rows stay. An empty list clears legitimately.
 - **`empty { ... }`** — zero-items content (initial state included):
