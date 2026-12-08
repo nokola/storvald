@@ -1,6 +1,6 @@
-# `draw_list_of_list_page` at commit a3d92803a392d26d9583d6666903a5db85e85830: instructions by function, 2706929 in all.
+# `draw_list_of_list_page` at commit 9b7bf349146efd2d02aba7d9da5fd1baa791a3af: instructions by function, 2708051 in all.
 # A function's own code only: what it calls is counted at the called function.
-632676 gogo_ui::draw::walk'2
+633794 gogo_ui::draw::walk'2
 557058 <gogo_ui::page::Page>::kind_default::{closure#0}
 478099 <gogo_ui::runtime::Resolved>::override_of_by_id
 373618 <gogo_ui::page::Page>::prop_by_id
@@ -20,7 +20,7 @@
 4100 roundf
 3216 <gogo_ui::runtime::Resolved>::ident_by_id
 2629 <gogo_ui::runtime::Resolved>::font_size
-1531 gogo_ui::draw::walk
+1534 gogo_ui::draw::walk
 438 realloc
 324 _int_realloc
 280 <alloc::raw_vec::RawVecInner>::finish_grow
@@ -29,7 +29,7 @@
 122 _int_malloc
 106 gogo_ui::draw::walk::{closure#2}
 54 _int_free_merge_chunk
-52 storvald_perf::counts::counted::<storvald_perf::scenarios::draw_list_of_list_page::{closure#0}>::{closure#0}
+53 storvald_perf::counts::counted::<storvald_perf::scenarios::draw_list_of_list_page::{closure#0}>::{closure#0}
 34 _int_free_maybe_trim
 33 gogo_ui::draw::draw
 30 __rustc::__rust_realloc

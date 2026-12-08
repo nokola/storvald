@@ -1,13 +1,13 @@
-# `scroll_step` at commit a3d92803a392d26d9583d6666903a5db85e85830: instructions by function, 3354207 in all.
+# `scroll_step` at commit 9b7bf349146efd2d02aba7d9da5fd1baa791a3af: instructions by function, 3350822 in all.
 # A function's own code only: what it calls is counted at the called function.
-662840 gogo_ui::draw::walk'2
+663140 gogo_ui::draw::walk'2
 636741 <gogo_ui::page::Page>::kind_default::{closure#0}
 529684 <gogo_ui::runtime::Resolved>::override_of_by_id
 413841 <gogo_ui::page::Page>::prop_by_id
 383587 <gogo_ui::runtime::Resolved>::prop_by_id
 97152 <gogo_ui::runtime::Resolved>::written_from
-77768 <gogo_ui::layout::LookCopy>::diff
-63650 __memcpy_avx_unaligned_erms
+74174 <gogo_ui::layout::LookCopy>::diff
+63652 __memcpy_avx_unaligned_erms
 52910 gogo_ui::runtime::deref
 42484 gogo_ui::runtime::resolve_into
 40438 gogo_ui::draw::clips
@@ -18,7 +18,7 @@
 20481 <gogo_ui::runtime::Resolved>::gone_by_id
 19181 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
 18612 <gogo_ui::draw::DrawCache>::patch
-14701 gogo_ui::layout::follow_table::<gogo_ui::layout::Rect>
+14677 gogo_ui::layout::follow_table::<gogo_ui::layout::Rect>
 13838 gogo_ui::draw::own_opacity
 12476 <gogo_ui::runtime::Resolved>::follow
 11658 <gogo_ui::runtime::Resolved>::push_override
@@ -37,23 +37,23 @@
 4098 <gogo_ui::layout::LookCopy>::follow
 3894 <gogo_ui::runtime::Runtime>::set_screen
 3838 gogo_ui::input::scroll_range
-3305 gogo_ui::layout::follow_table::<[f32; 2]>
 3216 <gogo_ui::runtime::Resolved>::ident_by_id
+3176 gogo_ui::layout::follow_table::<[f32; 2]>
 2629 <gogo_ui::runtime::Resolved>::font_size
-2172 __memcmp_avx2_movbe
+2194 __memcmp_avx2_movbe
 1608 <(gogo_ui::page::NodeId, gogo_ui::page::Prop) as core::slice::cmp::SlicePartialEq<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>>::equal_same_length
-1605 gogo_ui::draw::walk
+1606 gogo_ui::draw::walk
 1413 gogo_ui::runtime::settle_seats
 1412 core::slice::sort::unstable::ipnsort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 1161 <turbodot::pages::PageUi>::relayout
 1080 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::StrId, <gogo_ui::page::StrId as core::cmp::PartialOrd>::lt>'2
 650 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::StrId, <gogo_ui::page::StrId as core::cmp::PartialOrd>::lt>
-438 <gogo_ui::layout::LayoutCache>::patch
+427 <gogo_ui::layout::LayoutCache>::patch
 273 <gogo_ui::input::Input>::touch_press
 261 <turbodot::program::Program<storvald_perf::AppState>>::frame
 258 <gogo_ui::runtime::Runtime>::tick
-216 <gogo_ui::draw::DrawCache>::emit
-184 <turbodot::pages::PageUi>::frame
+207 <gogo_ui::draw::DrawCache>::emit
+186 <turbodot::pages::PageUi>::frame
 173 <gogo_ui::runtime::Runtime>::frame_retained
 167 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 151 <gogo_ui::draw::DrawCache>::remember
@@ -74,29 +74,30 @@
 74 <gogo_ui::draw::DrawCache>::run
 74 gogo_ui::runtime::compose_anim::{closure#0}
 72 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
-70 <turbodot::program::Program<storvald_perf::AppState>>::pointer
+71 <turbodot::program::Program<storvald_perf::AppState>>::pointer
 69 <gogo_ui::layout::LayoutCache>::remember_part
 69 <turbodot::pages::PageStack>::next_autorepeats
 68 gogo_ui::input::apply_accum
 66 <gogo_ui::runtime::Runtime>::compose_motion
+66 gogo_ui::layout::diff_pairs::<f32>
 64 <turbodot::pages::PageStack>::next_settled_arrangements
-63 gogo_ui::layout::diff_pairs::<f32>
 61 <gogo_ui::layout::LookCopy>::take
+61 <turbodot::pages::PageStack>::pointer_to
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
-60 <turbodot::pages::PageStack>::pointer_to
+57 <gogo_ui::frame::KeptFrame>::frame_retained
 53 <gogo_ui::runtime::Runtime>::glide_in_place
 52 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter::Filter<core::iter::adapters::copied::Copied<core::slice::iter::Iter<gogo_ui::page::NodeId>>, <gogo_ui::layout::LayoutCache>::patch::{closure#0}>>
 52 <turbodot::pages::PageUi>::root_pose
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
-44 <gogo_ui::frame::KeptFrame>::frame_retained
 44 <turbodot::pages::PageStack>::one_and_other_slots
-42 gogo_ui::layout::diff_pairs::<bool>
+44 gogo_ui::layout::diff_pairs::<bool>
 40 <alloc::vec::Vec<gogo_ui::anim::Player> as core::ops::drop::Drop>::drop
 40 core::slice::sort::stable::driftsort_main::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt, alloc::vec::Vec<gogo_ui::page::NodeId>>
 39 storvald_perf::counts::counted::<storvald_perf::scenarios::scroll_step::{closure#1}>::{closure#0}
 34 core::ptr::drop_glue::<gogo_ui::layout::Tables>
 31 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 28 core::slice::sort::stable::quicksort::quicksort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
+25 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::layout::Rect>>>::make_mut
 24 gogo_ui::layout::sym_diff_nodes
 22 <turbodot::pages::PageStack>::get
 22 <turbodot::pages::PageStack>::get_mut
@@ -105,9 +106,9 @@
 17 core::slice::sort::shared::smallsort::small_sort_general_with_scratch::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 15 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop
 13 <turbodot::pages::PageStack>::touched_by
+11 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::after_layout
 10 <alloc::vec::Vec<gogo_ui::layout::StackLists> as core::ops::drop::Drop>::drop
 4 <alloc::vec::Vec<gogo_ui::page::NodeId>>::retain::<<gogo_ui::layout::LayoutCache>::patch::{closure#2}>
 2 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::needs_frames
 1 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::frame
-1 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::left
 1 storvald_perf_measured
