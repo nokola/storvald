@@ -15,7 +15,7 @@
 //! Decodes png and jpeg. Cargo features `webp` and `bmp` add those.
 
 use gogo_ui::reload::{BuildTables, BuiltPage};
-use gogo_ui::{ImageKey, Images, Kind, PropKey, Value};
+use gogo_ui::{ImageKey, Images, Kind, PropKey, Value, WholeSizePx};
 
 use crate::pages::ImageTable;
 
@@ -31,7 +31,7 @@ pub fn image_table(tables: &'static BuildTables<'static>, release_unused: &[Imag
     let keys: Images = Images::from_names(tables.images.iter().map(|(name, _)| *name));
     let is_lazy: Vec<bool> = lazy_pictures(&keys, tables.pages);
     let mut pending: Vec<Option<&'static [u8]>> = Vec::with_capacity(tables.images.len());
-    let mut sizes: Vec<Option<(u32, u32)>> = Vec::with_capacity(tables.images.len());
+    let mut sizes: Vec<Option<WholeSizePx>> = Vec::with_capacity(tables.images.len());
     for (_, bytes) in tables.images {
         sizes.push(bytes.and_then(picture_size));
         pending.push(*bytes);
@@ -45,7 +45,7 @@ pub fn image_table(tables: &'static BuildTables<'static>, release_unused: &[Imag
 /// is decoded.
 ///
 /// Returns `None` for a file that is no picture this build can decode.
-pub fn picture_size(bytes: &[u8]) -> Option<(u32, u32)> {
+pub fn picture_size(bytes: &[u8]) -> Option<WholeSizePx> {
     if let Some(size) = gogo_ui::atlas::picture_size(bytes) {
         return Some(size);
     }
@@ -55,12 +55,12 @@ pub fn picture_size(bytes: &[u8]) -> Option<(u32, u32)> {
 /// Size of a picture in a format gogo's own header reader does not know
 /// (it reads png and jpeg).
 #[cfg(any(feature = "webp", feature = "bmp"))]
-fn other_format_size(bytes: &[u8]) -> Option<(u32, u32)> {
-    image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?.into_dimensions().ok()
+fn other_format_size(bytes: &[u8]) -> Option<WholeSizePx> {
+    image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?.into_dimensions().ok().map(|(w, h)| WholeSizePx { w, h })
 }
 
 #[cfg(not(any(feature = "webp", feature = "bmp")))]
-fn other_format_size(_bytes: &[u8]) -> Option<(u32, u32)> {
+fn other_format_size(_bytes: &[u8]) -> Option<WholeSizePx> {
     None
 }
 
@@ -113,7 +113,7 @@ mod loader {
     use std::sync::mpsc::{self, Receiver, Sender};
     use std::time::Instant;
 
-    use gogo_ui::ImageKey;
+    use gogo_ui::{ImageKey, WholeSizePx};
     use gogo_wgpu::UiRenderer;
 
     use crate::pages::ImageTable;
@@ -197,7 +197,7 @@ mod loader {
                 images.take_pending(key);
                 let start: Instant = Instant::now();
                 let Some((width, height, rgba)) = decode(images.name(key), bytes) else { continue };
-                images.upload_image(renderer, device, queue, key, &rgba, width, height);
+                images.upload_image(renderer, device, queue, key, &rgba, WholeSizePx::new(width, height));
                 log::info!("TURBODOT_PICTURE {} {width}x{height} decoded in {} ms", images.name(key), start.elapsed().as_millis());
                 uploaded += 1;
             }
@@ -214,7 +214,7 @@ mod loader {
                 let Some(_) = images.take_pending(landed.key) else { continue };
                 let Some((width, height, rgba)) = landed.pixels else { continue };
                 let upload_start: Instant = Instant::now();
-                images.upload_image(renderer, device, queue, landed.key, &rgba, width, height);
+                images.upload_image(renderer, device, queue, landed.key, &rgba, WholeSizePx::new(width, height));
                 log::info!(
                     "TURBODOT_PICTURE lazy {} {width}x{height} decoded in {} ms on the decode thread, uploaded in {:.1} ms, {} ms after the request",
                     images.name(landed.key),
@@ -276,7 +276,7 @@ mod loader {
             for key in &self.freed {
                 // Its next show sends it to the thread again.
                 self.lazy_decoder.forget(*key);
-                bytes += images.size(*key).map_or(0, |(width, height)| width as u64 * height as u64 * 4);
+                bytes += images.size(*key).map_or(0, |size| size.w as u64 * size.h as u64 * 4);
             }
             if !self.freed.is_empty() {
                 log::info!("TURBODOT_PICTURE freed {} pictures no page shows ({:.1} MB)", self.freed.len(), bytes as f64 / (1024.0 * 1024.0));
@@ -455,7 +455,7 @@ mod loader {
             let mut renderer: UiRenderer = UiRenderer::new(&gpu.device, wgpu::TextureFormat::Rgba8Unorm, None);
             let keys = gogo_ui::Images::from_names(["res://assets/late.png"]);
             let key: ImageKey = keys.get("res://assets/late.png").expect("the key");
-            let mut images: ImageTable = ImageTable::new(keys, vec![Some(png_bytes())], vec![true], vec![Some((2, 2))]);
+            let mut images: ImageTable = ImageTable::new(keys, vec![Some(png_bytes())], vec![true], vec![Some(WholeSizePx::new(2, 2))]);
             images.set_release_unused(&[key]);
             let mut loader: PictureLoader = PictureLoader::default();
             let frame = |loader: &mut PictureLoader, images: &mut ImageTable, renderer: &mut UiRenderer, lazy: LazyPictures| -> usize { loader.upload_for_draws(images, renderer, &gpu.device, &gpu.queue, lazy, |wanted| wanted.push(key)) };

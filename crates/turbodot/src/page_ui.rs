@@ -10,7 +10,7 @@ use gogo_ui::runtime::{Item, ItemKey, Resolved};
 use gogo_ui::{CommandSurface, EventList, FontKey, Kind, Mods, NO_NODE, NO_STR, NodeId, NodeName, PictureSurface, RectEpx, RepeatName, Visibility};
 
 use crate::pages::{CodePicture, PageUi};
-use gogo_ui::{Epx, PointEpx};
+use gogo_ui::{Epx, PointEpx, WholeSizePx};
 
 /// Distance one notch of a mouse wheel moves a scrolling box, in epx.
 const WHEEL_NOTCH_EPX: Epx = Epx(48.0);
@@ -100,13 +100,14 @@ impl PageUi {
     /// changes every frame: draw it into a texture on the GPU instead
     /// (`set_picture_texture`), which keeps no pixels.
     ///
-    /// WARNING: panics when `rgba` is not `width * height * 4` bytes long.
+    /// WARNING: panics when `rgba` is not `size.w * size.h * 4` bytes long.
     ///
     /// Returns buffer of the picture `surface` showed before, empty for
     /// its first picture. Page that fills it for its next picture
     /// allocates nothing.
-    pub fn set_picture(&mut self, surface: PictureSurface, width: u32, height: u32, rgba: Vec<u8>) -> Vec<u8> {
+    pub fn set_picture(&mut self, surface: PictureSurface, size: WholeSizePx, rgba: Vec<u8>) -> Vec<u8> {
         let node: NodeId = surface.node();
+        let WholeSizePx { w: width, h: height } = size;
         let byte_count: usize = width as usize * height as usize * 4;
         assert_eq!(rgba.len(), byte_count, "set_picture: {width} x {height} pixels are {byte_count} bytes (4 a pixel, R G B A), and `rgba` holds {}", rgba.len());
         let at: usize = match self.code_pictures.iter().position(|picture| picture.node == node) {
@@ -570,13 +571,13 @@ mod tests {
         let (mut ui, node) = page_with_a_picture_surface();
         let first: Vec<u8> = vec![1, 2, 3, 4, 5, 6, 7, 8];
         let first_memory: *const u8 = first.as_ptr();
-        assert!(ui.set_picture(node, 2, 1, first).is_empty(), "node's first picture replaces none");
+        assert!(ui.set_picture(node, WholeSizePx::new(2, 1), first).is_empty(), "node's first picture replaces none");
         assert_eq!(ui.code_pictures[0].rgba.as_ptr(), first_memory, "page holds caller's own buffer: no copy");
         ui.code_pictures[0].is_size_new = false;
         ui.code_pictures[0].is_uploaded = true;
         let second: Vec<u8> = vec![9, 9, 9, 9, 8, 8, 8, 8];
         let second_memory: *const u8 = second.as_ptr();
-        let handed_back: Vec<u8> = ui.set_picture(node, 1, 2, second);
+        let handed_back: Vec<u8> = ui.set_picture(node, WholeSizePx::new(1, 2), second);
         assert_eq!(handed_back.as_ptr(), first_memory, "first picture's buffer comes back");
         assert_eq!(ui.code_pictures.len(), 1, "one picture per node");
         let picture: &CodePicture = &ui.code_pictures[0];
@@ -592,10 +593,10 @@ mod tests {
         let (mut ui, node) = page_with_a_picture_surface();
         ui.clear_picture(node);
         assert!(ui.code_pictures.is_empty(), "nothing to take off");
-        ui.set_picture(node, 2, 1, vec![1, 2, 3, 4, 5, 6, 7, 8]);
+        ui.set_picture(node, WholeSizePx::new(2, 1), vec![1, 2, 3, 4, 5, 6, 7, 8]);
         ui.clear_picture(node);
         assert!(ui.code_pictures.is_empty(), "page holds the pixels no more");
-        ui.set_picture(node, 1, 1, vec![9, 9, 9, 9]);
+        ui.set_picture(node, WholeSizePx::new(1, 1), vec![9, 9, 9, 9]);
         assert_eq!(ui.code_pictures.len(), 1, "a picture set after is the Surface's picture");
         assert!(ui.code_pictures[0].is_size_new && !ui.code_pictures[0].is_uploaded, "to place and to upload, as a first one");
     }
@@ -606,6 +607,6 @@ mod tests {
     #[should_panic(expected = "set_picture: 2 x 2 pixels are 16 bytes")]
     fn a_picture_with_the_wrong_count_of_bytes_is_refused() {
         let (mut ui, node) = page_with_a_picture_surface();
-        ui.set_picture(node, 2, 2, vec![0; 12]);
+        ui.set_picture(node, WholeSizePx::new(2, 2), vec![0; 12]);
     }
 }

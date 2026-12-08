@@ -16,7 +16,7 @@ use gogo_text::TextEngine;
 use gogo_ui::{Buttons, Color_Straight_Srgb_4xU8_RGBA, CommandSurface, Draw, Event, EventKind, EventList, ImageKey, Images, MOUSE_ID, NO_KEY, NO_STR, NodeId, Orientation, Phase, PictureSurface, RectEpx, ScreenClass, StrId, TextAlign, Touch, compile, has_errors};
 use turbodot::alloc_count::{self, CountingAlloc};
 use turbodot::pages::{PageUi, ImageTable, PageId, PagePlatform, PageStack, UiAssets};
-use gogo_ui::{EdgesEpx, Epx, PointEpx, PxPerEpx, SizeEpx};
+use gogo_ui::{EdgesEpx, Epx, PointEpx, PxPerEpx, SizeEpx, WholeSizePx};
 
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;
@@ -35,7 +35,7 @@ View page background=#202020 {
 }
 "#;
 
-const SIZE: (u32, u32) = (400, 400);
+const SIZE: WholeSizePx = WholeSizePx::new(400, 400);
 const EPX: PxPerEpx = PxPerEpx(1.0);
 const FRAME_SECONDS: f32 = 0.016;
 
@@ -73,7 +73,7 @@ impl Shown {
         assert!(!has_errors(&compiled.diags), "{:?}", compiled.diags);
         let font: Vec<u8> = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/Fonts/Roboto Regular.ttf")).expect("the font");
         let assets: UiAssets = UiAssets::new(TextEngine::new([("Roboto Regular", font)]), ImageTable::from_keys(Images::from_names(std::iter::empty::<&str>())));
-        let platform: PagePlatform = PagePlatform::new(EdgesEpx::ZERO, Orientation::from_view(SizeEpx::new(SIZE.0 as f32, SIZE.1 as f32)), ScreenClass::from_view(SizeEpx::new(SIZE.0 as f32, SIZE.1 as f32)), None);
+        let platform: PagePlatform = PagePlatform::new(EdgesEpx::ZERO, Orientation::from_view(SizeEpx::new(SIZE.w as f32, SIZE.h as f32)), ScreenClass::from_view(SizeEpx::new(SIZE.w as f32, SIZE.h as f32)), None);
         let mut stack: PageStack = PageStack::new();
         let id: PageId = stack.add(PageUi::new(compiled.page));
         Shown { stack, assets, platform, id, heard: Vec::new() }

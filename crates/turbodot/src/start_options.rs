@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use crate::gpu_start::GlDebugCalls;
 
-use crate::orientation::WholeSizePx;
+use gogo_ui::WholeSizePx;
 use crate::screen::{EdgesEpx, PointEpx, SizeEpx, UiScale};
 use gogo_ui::PxPerEpx;
 
@@ -177,7 +177,7 @@ impl Shot {
             Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
         };
         let point = |(x, y): (f32, f32)| PointEpx::new(x, y);
-        let size: WholeSizePx = pair("--size", 'x').map(|(w, h)| WholeSizePx { w: w as u32 as i32, h: h as u32 as i32 }).unwrap_or(WholeSizePx { w: 720, h: 1560 });
+        let size: WholeSizePx = pair("--size", 'x').map(|(w, h)| WholeSizePx { w: w as u32, h: h as u32 }).unwrap_or(WholeSizePx { w: 720, h: 1560 });
         let safe: EdgesEpx = flag_value(args, "--safe")
             .map(|v| {
                 let parts: Vec<f32> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();

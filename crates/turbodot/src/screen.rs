@@ -18,8 +18,8 @@
 
 #[cfg(feature = "window")]
 use crate::android::InsetsReading;
-use crate::orientation::{DeviceOrientation, WholeSizePx};
-use gogo_ui::{Dp, Epx, MpxPerPx, Mpx, Px, PxPerDp, PxPerEpx, ScreenClass, SizeDp, Tool};
+use crate::orientation::DeviceOrientation;
+use gogo_ui::{Dp, Epx, MpxPerPx, Mpx, Px, PxPerDp, PxPerEpx, ScreenClass, SizeDp, Tool, WholeSizePx};
 #[cfg(feature = "window")]
 use crate::orientation::{resolve_orientation_and_notch, OrientationAndNotch, WholeRectPx, SetOrientation};
 
@@ -116,7 +116,7 @@ impl Screen {
     /// (`LandscapeLeft`), as a PC's window is. Its density is
     /// `px_per_epx`: nothing grew the view.
     pub fn of_view(view_epx: SizeEpx, px_per_epx: PxPerEpx, safe_epx: EdgesEpx) -> Screen {
-        let size_px: WholeSizePx = WholeSizePx { w: (view_epx.w * px_per_epx).round().0 as i32, h: (view_epx.h * px_per_epx).round().0 as i32 };
+        let size_px: WholeSizePx = (view_epx * px_per_epx).to_whole();
         let orientation: DeviceOrientation = if view_epx.w > view_epx.h { DeviceOrientation::LandscapeLeft } else { DeviceOrientation::Portrait };
         // Nothing grew the view: a density unit is an epx.
         Screen { size_px, density: PxPerDp(px_per_epx.0), px_per_epx, view_epx, at_least_scale: 1.0, orientation, safe_epx }
@@ -289,8 +289,7 @@ pub struct ScreenService {
     // in the key the safe edges stayed on the old edge (S24 2026-09-05).
     last_width_dp: i32,
     last_height_dp: i32,
-    last_width_px: i32,
-    last_height_px: i32,
+    last_size_px: WholeSizePx,
     last_orientation: Option<DeviceOrientation>,
     last_top_notch_dp: Dp,
     last_bottom_notch_dp: Dp,
@@ -321,8 +320,7 @@ impl ScreenService {
             desktop_density_override: None,
             last_width_dp: 0,
             last_height_dp: 0,
-            last_width_px: 0,
-            last_height_px: 0,
+            last_size_px: WholeSizePx::new(0, 0),
             last_orientation: None,
             last_top_notch_dp: Dp::ZERO,
             last_bottom_notch_dp: Dp::ZERO,
@@ -350,7 +348,7 @@ impl ScreenService {
     pub fn set_notch_simulation(&mut self, device: Option<(Dp, Dp)>, edges: Option<EdgesEpx>, readings: &ScreenReadings) -> bool {
         self.notch_simulation_dp = device;
         self.notch_simulation_edges_epx = edges;
-        self.last_width_px = 0;
+        self.last_size_px = WholeSizePx::new(0, 0);
         self.recalculate_if_needed(readings)
     }
 
@@ -397,8 +395,7 @@ impl ScreenService {
         let (whole_width_dp, whole_height_dp): (i32, i32) = (width_dp.0 as i32, height_dp.0 as i32);
         if self.last_width_dp == whole_width_dp
             && self.last_height_dp == whole_height_dp
-            && self.last_width_px == size_px.w
-            && self.last_height_px == size_px.h
+            && self.last_size_px == size_px
             && self.last_orientation == Some(orientation)
             && self.last_top_notch_dp == top_notch_dp
             && self.last_bottom_notch_dp == bottom_notch_dp
@@ -408,8 +405,7 @@ impl ScreenService {
 
         self.last_width_dp = whole_width_dp;
         self.last_height_dp = whole_height_dp;
-        self.last_width_px = size_px.w;
-        self.last_height_px = size_px.h;
+        self.last_size_px = size_px;
         self.last_orientation = Some(orientation);
         self.last_top_notch_dp = top_notch_dp;
         self.last_bottom_notch_dp = bottom_notch_dp;
@@ -447,6 +443,6 @@ fn safe_rect(readings: &ScreenReadings) -> (WholeRectPx, WholeSizePx) {
             WholeRectPx { x: i.cutout_left, y: i.cutout_top, w: i.window_w - i.cutout_left - i.cutout_right, h: i.window_h - i.cutout_top - i.cutout_bottom },
             screen,
         ),
-        _ => (WholeRectPx { x: 0, y: 0, w: screen.w, h: screen.h }, screen),
+        _ => (WholeRectPx { x: 0, y: 0, w: screen.w as i32, h: screen.h as i32 }, screen),
     }
 }

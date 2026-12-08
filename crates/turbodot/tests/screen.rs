@@ -4,8 +4,8 @@
 //! that is not cutout evidence, the pretend notch and the keyboard's lift.
 
 use turbodot::android::InsetsReading;
-use turbodot::gogo::{Dp, Epx, Mpx, Px, PxPerDp, PxPerEpx, ScreenClass, Tool};
-use turbodot::orientation::{DeviceOrientation, SetOrientation, WholeSizePx};
+use turbodot::gogo::{Dp, Epx, Mpx, Px, PxPerDp, PxPerEpx, ScreenClass, Tool, WholeSizePx};
+use turbodot::orientation::{DeviceOrientation, SetOrientation};
 use turbodot::screen::{EdgesEpx, FINGER_MPX_PER_DP, Screen, ScreenReadings, ScreenService, SizeEpx, UiScale};
 
 /// The smallest view of an app made for phones down to 4".
@@ -19,7 +19,7 @@ fn near_epx(a: Epx, b: Epx) -> bool {
     (a - b).abs() < Epx(1e-3)
 }
 
-fn readings(w: i32, h: i32, density: f32, insets: Option<InsetsReading>) -> ScreenReadings {
+fn readings(w: u32, h: u32, density: f32, insets: Option<InsetsReading>) -> ScreenReadings {
     ScreenReadings { size_px: WholeSizePx { w, h }, density: PxPerDp(density), set_orientation: SetOrientation::Sensor, insets }
 }
 

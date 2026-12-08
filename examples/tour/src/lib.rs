@@ -478,7 +478,6 @@ pub mod screen_size {
     use std::fmt::Write as _;
 
     use turbodot::prelude::*;
-    use turbodot::orientation::WholeSizePx;
 
     use crate::AppState;
     use crate::ui::screen_page::{Handler, NAMES, PAGE};
@@ -556,7 +555,7 @@ pub mod card {
             let place = TexturePlacement {
                 px_per_epx: PxPerEpx(3.0),
                 origin_epx: card.origin(),
-                size_px: ((card.w * PxPerEpx(3.0)).round().0 as u32, (card.h * PxPerEpx(3.0)).round().0 as u32),
+                size_px: (card.size() * PxPerEpx(3.0)).to_whole(),
                 turn: None,
             };
             self.card = Some(host.ui.draw_to_texture(gpu, NAMES.card, place));
@@ -597,7 +596,7 @@ pub mod gallery {
 
     impl Default for GalleryPage {
         fn default() -> GalleryPage {
-            GalleryPage { art: None, art_place: TexturePlacement { px_per_epx: PxPerEpx(1.0), origin_epx: PointEpx::ZERO, size_px: (1024, 960), turn: None }, art_tile: None }
+            GalleryPage { art: None, art_place: TexturePlacement { px_per_epx: PxPerEpx(1.0), origin_epx: PointEpx::ZERO, size_px: WholeSizePx::new(1024, 960), turn: None }, art_tile: None }
         }
     }
 

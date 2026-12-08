@@ -46,7 +46,7 @@ use std::ops::Range;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use gogo_ui::layout::TextMeasure;
-use gogo_ui::{Epx, FontKey, ImageKey, Px, PxPerEpx, SizeEpx, SizePx};
+use gogo_ui::{Epx, FontKey, ImageKey, Px, PxPerEpx, SizeEpx, SizePx, WholeSizePx};
 
 mod parley_parts;
 use parley_parts::Face;
@@ -1198,9 +1198,9 @@ pub struct EpxMeasure<'a> {
     pub px_per_epx: PxPerEpx,
     /// The page's default font key (the `theme { font = … }` line).
     pub font: Option<String>,
-    /// (width, height) px by `ImageKey` for `aspect=natural`; `None` = no
+    /// A picture's size by `ImageKey` for `aspect=natural`; `None` = no
     /// readable header (a host picture, or a bad file).
-    pub images: &'a [Option<(u32, u32)>],
+    pub images: &'a [Option<WholeSizePx>],
 }
 
 impl TextMeasure for EpxMeasure<'_> {
@@ -1218,7 +1218,7 @@ impl TextMeasure for EpxMeasure<'_> {
     }
 
     fn image_size(&self, key: ImageKey) -> Option<SizePx> {
-        self.images.get(key.index()).copied().flatten().map(|(w, h)| SizePx::new(w as f32, h as f32))
+        self.images.get(key.index()).copied().flatten().map(WholeSizePx::to_size_px)
     }
 
     /// Everything that changes an answer without the page changing: the

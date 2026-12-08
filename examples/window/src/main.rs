@@ -25,7 +25,7 @@ use std::time::Instant;
 use gogo_text::{EpxMeasure, TextEngine};
 use gogo_ui::page::NodeId;
 use gogo_ui::reload::{Reloader, Sources};
-use gogo_ui::{Draw, Event, EventKind, EventList, Input, KeptFrame, MOUSE_ID, Page, Phase, PointEpx, PointPx, PxPerEpx, RectEpx, Runtime, SizePx, Touch, compile_file, has_errors};
+use gogo_ui::{Draw, Event, EventKind, EventList, Input, KeptFrame, MOUSE_ID, Page, Phase, PointEpx, PointPx, PxPerEpx, RectEpx, Runtime, Touch, WholeSizePx, compile_file, has_errors};
 use gogo_wgpu::UiRenderer;
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
@@ -191,7 +191,7 @@ impl App {
         let dt: f32 = now.duration_since(self.last_frame).as_secs_f32().min(0.1);
         self.last_frame = now;
         let px_per_epx: PxPerEpx = PxPerEpx(gfx.window.scale_factor() as f32);
-        let size: (u32, u32) = (gfx.config.width, gfx.config.height);
+        let size: WholeSizePx = WholeSizePx::new(gfx.config.width, gfx.config.height);
         let ui: &mut Ui = &mut self.ui;
 
         // 1. Advance animations and flings.
@@ -202,7 +202,7 @@ impl App {
 
         // 2. Lay out for this window and take the draw list.
         let measure = EpxMeasure { engine: &self.text, px_per_epx, font: None, images: &[] };
-        let viewport: RectEpx = RectEpx::at(PointEpx::ZERO, SizePx::new(size.0 as f32, size.1 as f32) / px_per_epx);
+        let viewport: RectEpx = RectEpx::at(PointEpx::ZERO, size.to_size_px() / px_per_epx);
         ui.draws.clear();
         ui.kept.frame_retained(&mut ui.runtime, &ui.page, viewport, &measure, &mut ui.draws, None);
         is_animating |= ui.runtime.is_moving();

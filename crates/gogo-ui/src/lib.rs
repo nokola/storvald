@@ -57,7 +57,7 @@ pub use runtime::{Resolved, Runtime, resolve, resolve_animated};
 pub use popup::{PopupAlign, PopupSide};
 pub use repeat::{RepeatName, RepeatNames, RowNames};
 pub use surface::{CommandSurface, GpuSurface, PictureSurface, SurfaceAsk, SurfaceCommands, SurfaceDraw};
-pub use units::{Dp, EdgesEpx, EdgesPx, Epx, Mpx, MpxPerPx, PointEpx, PointPx, Px, PxPerDp, PxPerEpx, RectEpx, RectPx, SizeDp, SizeEpx, SizePx};
+pub use units::{Dp, EdgesEpx, EdgesPx, Epx, Mpx, MpxPerPx, PointEpx, PointPx, Px, PxPerDp, PxPerEpx, RectEpx, RectPx, SizeDp, SizeEpx, SizePx, WholeSizePx};
 pub use widget::{Rows, Signals, Widget, WidgetCx, WidgetEvent, WidgetSet, WidgetShape};
 
 use std::path::{Path, PathBuf};

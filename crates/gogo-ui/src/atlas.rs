@@ -8,15 +8,17 @@
 //! every host), and an atlas must be checked at build time — a grid's
 //! cell count and a slice's bounds come from the picture's real size.
 
+use crate::units::WholeSizePx;
+
 /// Width and height from a PNG or JPEG header, without decoding pixels.
 /// `None` for any other format or a damaged header.
-pub fn picture_size(bytes: &[u8]) -> Option<(u32, u32)> {
+pub fn picture_size(bytes: &[u8]) -> Option<WholeSizePx> {
     // PNG: the 8-byte signature, then the IHDR chunk (length, "IHDR",
     // width, height — big-endian).
     if bytes.len() >= 24 && bytes[..8] == [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A] && &bytes[12..16] == b"IHDR" {
         let w = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
         let h = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
-        return Some((w, h));
+        return Some(WholeSizePx { w, h });
     }
     // JPEG: walk the marker segments to the first start-of-frame
     // (SOF0..SOF15 except DHT C4, JPG C8, DAC CC), whose body holds
@@ -45,7 +47,7 @@ pub fn picture_size(bytes: &[u8]) -> Option<(u32, u32)> {
                 }
                 let h = u16::from_be_bytes([bytes[i + 5], bytes[i + 6]]) as u32;
                 let w = u16::from_be_bytes([bytes[i + 7], bytes[i + 8]]) as u32;
-                return Some((w, h));
+                return Some(WholeSizePx { w, h });
             }
             i += 2 + len;
         }
@@ -278,7 +280,7 @@ pub struct Import {
     /// `meta.image`: the picture's file name, relative to the JSON.
     pub image: String,
     /// `meta.size`, when written: the picture's size the packer made.
-    pub size: Option<(u32, u32)>,
+    pub size: Option<WholeSizePx>,
     pub frames: Vec<Frame>,
 }
 
@@ -289,7 +291,7 @@ pub fn import_texture_packer(text: &str) -> Result<Import, String> {
     let json = parse_json(text)?;
     let meta = json.get("meta").ok_or("no `meta` object — this does not look like a TexturePacker/Aseprite JSON export")?;
     let image = meta.get("image").and_then(Json::as_str).ok_or("`meta.image` is missing — the export must name its picture")?.to_string();
-    let size = meta.get("size").and_then(|s| Some((s.get("w")?.as_whole()?, s.get("h")?.as_whole()?)));
+    let size: Option<WholeSizePx> = meta.get("size").and_then(|s| Some(WholeSizePx { w: s.get("w")?.as_whole()?, h: s.get("h")?.as_whole()? }));
     let entries: Vec<(String, &Json)> = match json.get("frames") {
         Some(Json::Obj(members)) => members.iter().map(|(k, v)| (k.clone(), v)).collect(),
         Some(Json::Arr(items)) => {
@@ -368,10 +370,10 @@ mod tests {
         png.extend_from_slice(b"IHDR");
         png.extend_from_slice(&480u32.to_be_bytes());
         png.extend_from_slice(&720u32.to_be_bytes());
-        assert_eq!(picture_size(&png), Some((480, 720)));
+        assert_eq!(picture_size(&png), Some(WholeSizePx::new(480, 720)));
         // SOI, an APP0 segment, then SOF0 (len, precision, h, w).
         let jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x04, 0x00, 0x00, 0xFF, 0xC0, 0x00, 0x11, 0x08, 0x00, 0x50, 0x01, 0xE0];
-        assert_eq!(picture_size(&jpeg), Some((480, 80)));
+        assert_eq!(picture_size(&jpeg), Some(WholeSizePx::new(480, 80)));
         assert_eq!(picture_size(b"GIF89a"), None);
     }
 

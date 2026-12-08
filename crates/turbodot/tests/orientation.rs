@@ -2,8 +2,8 @@
 //! readings at dp 3 (a Samsung S24's): held upside down, a landscape side
 //! kept through a tie, and a stale safe rect mid-turn.
 
-use turbodot::orientation::{resolve_orientation_and_notch, DeviceOrientation, OrientationAndNotch, WholeRectPx, SetOrientation, WholeSizePx};
-use gogo_ui::{Dp, PxPerDp};
+use turbodot::orientation::{resolve_orientation_and_notch, DeviceOrientation, OrientationAndNotch, WholeRectPx, SetOrientation};
+use gogo_ui::{Dp, PxPerDp, WholeSizePx};
 
 fn near_dp(a: Dp, b: Dp) -> bool {
     (a - b).abs() < Dp(1e-4)

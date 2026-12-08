@@ -3546,6 +3546,13 @@ Their fields are of the unit: `rect.x` is an `Epx`. From literals:
 From lengths you already have: the struct's own fields,
 `RectEpx { x, y, w, h }`.
 
+**Whole pixels.** `WholeSizePx { w, h }` holds two `u32`: the screen's
+size (`host.device.screen().size_px`), a texture's, a picture's
+(`set_picture(surface, WholeSizePx::new(64, 64), rgba)`).
+`size.to_size_px()` gives a `SizePx` for layout math;
+`(rect.size() * scale).to_whole()` rounds a size to whole pixels.
+Its sides are unsigned: subtract in `SizePx`, or with `saturating_sub`.
+
 **Sums read as with plain numbers.**
 
 | You write | You get |

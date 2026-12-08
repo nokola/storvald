@@ -15,7 +15,7 @@ use crate::script_fonts::{ScriptFont, ScriptFonts};
 use crate::platform::{PickedImage, Platform, PlatformAsks, SaveFailure, SavedImage};
 #[cfg(feature = "gpu")]
 use crate::pages::{OtherPages, TexturePlacement, UiAssets};
-use gogo_ui::SizeEpx;
+use gogo_ui::{SizeEpx, WholeSizePx};
 
 /// Page as build compiled it from its `.gogo` file: `PAGE` of page's
 /// module in `ui`.
@@ -553,8 +553,8 @@ pub(crate) struct KeptOffScreen {
 
 impl KeptOffScreen {
     /// Size the page is laid out for in pixels: one per epx.
-    pub(crate) fn size_px(&self) -> (u32, u32) {
-        ((self.size.w.round().0 as u32).max(1), (self.size.h.round().0 as u32).max(1))
+    pub(crate) fn size_px(&self) -> WholeSizePx {
+        WholeSizePx { w: self.size.w.round().0 as u32, h: self.size.h.round().0 as u32 }.at_least_one()
     }
 }
 

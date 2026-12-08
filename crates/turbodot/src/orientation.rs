@@ -14,7 +14,7 @@
 ///
 /// Needed because a cutout's inset goes on the edge it sits on, and a
 /// canvas locked to the phone turns by the change between two of these.
-use gogo_ui::{Dp, Px, PxPerDp};
+use gogo_ui::{Dp, Px, PxPerDp, WholeSizePx};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeviceOrientation {
@@ -47,17 +47,10 @@ pub enum SetOrientation {
     Sensor,
 }
 
-/// A size in whole device pixels: a window, a screen.
-///
-/// Whole numbers, apart from `gogo_ui::SizePx`: a screen has no half
-/// pixel, and the OS counts in integers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct WholeSizePx {
-    pub w: i32,
-    pub h: i32,
-}
-
 /// A rectangle in whole device pixels, position + size.
+///
+/// Signed, apart from `WholeSizePx`: its sides come from subtracting the
+/// OS's insets, and a corner can sit left of or above the window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WholeRectPx {
     pub x: i32,
@@ -130,13 +123,14 @@ pub fn resolve_orientation_and_notch(
     // guard below misses it because the stale inset is NONZERO). Treat the
     // pair as no-evidence: full-screen safe area, so the tie legs keep the
     // previously evidenced side.
-    if safe.end_x() > screen.w || safe.end_y() > screen.h {
-        safe = WholeRectPx { x: 0, y: 0, w: screen.w, h: screen.h };
+    let (screen_w, screen_h): (i32, i32) = (screen.w as i32, screen.h as i32);
+    if safe.end_x() > screen_w || safe.end_y() > screen_h {
+        safe = WholeRectPx { x: 0, y: 0, w: screen_w, h: screen_h };
     }
 
     let left_inset_dp: Dp = Px(safe.x as f32) / dp_scale;
-    let right_inset_dp: Dp = Px((screen.w - safe.end_x()).max(0) as f32) / dp_scale;
-    let bottom_notch_dp: Dp = Px((screen.h - safe.end_y()).max(0) as f32) / dp_scale;
+    let right_inset_dp: Dp = Px((screen_w - safe.end_x()).max(0) as f32) / dp_scale;
+    let bottom_notch_dp: Dp = Px((screen_h - safe.end_y()).max(0) as f32) / dp_scale;
 
     if size_px.h >= size_px.w {
         if concrete == SetOrientation::ReversePortrait {

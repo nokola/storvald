@@ -36,11 +36,11 @@ use crate::device_asks::DeviceAsks;
 use crate::four_finger;
 use crate::gpu_start::{self, GpuDriver};
 use crate::hooks::{Cx, CxGpu, CxParts, FrameFacts, FrameNumbers, FramePart, GpuStartCx, GpuStartHooks, Hooks};
-use crate::orientation::{SetOrientation, WholeSizePx};
+use crate::orientation::SetOrientation;
 use crate::panic::{self, catch_panic};
 use crate::screen::{EdgesEpx, Screen, ScreenReadings, ScreenService, SizeEpx};
 use crate::start_options::{Shot, StartOptions};
-use gogo_ui::{Epx, PointEpx, Px, PxPerDp, PxPerEpx, SizePx};
+use gogo_ui::{Epx, PointEpx, Px, PxPerDp, PxPerEpx, SizePx, WholeSizePx};
 
 /// How far a touchpad's scroll goes for one notch of a mouse wheel.
 ///
@@ -143,7 +143,7 @@ struct Gfx {
     /// (`Program::depth_format`), and the surface size it was made for;
     /// None for every other program, and while the app is in the
     /// background.
-    depth: Option<(wgpu::TextureView, (u32, u32))>,
+    depth: Option<(wgpu::TextureView, WholeSizePx)>,
 }
 
 /// Configures `surface` for `config` and says whether that took, instead
@@ -187,11 +187,11 @@ impl Gfx {
     /// `depth=true` Surface draws against a buffer of the pass's size.
     fn ready_depth(&mut self) {
         let Some(format) = self.core.ui_renderer.depth_format() else { return };
-        let size: (u32, u32) = (self.core.config.width, self.core.config.height);
+        let size: WholeSizePx = WholeSizePx::new(self.core.config.width, self.core.config.height);
         if self.depth.as_ref().is_some_and(|(_, made_for)| *made_for == size) {
             return;
         }
-        self.depth = Some((crate::depth_buffer(&self.core.device, format, size.0, size.1), size));
+        self.depth = Some((crate::depth_buffer(&self.core.device, format, size), size));
     }
 
     /// Whether the next frame can draw without trying anything first: a
@@ -410,7 +410,7 @@ impl<A: App> Ui<A> {
     }
 
     /// Lays every page out now (the boot warm, the pins).
-    fn relayout_all(&mut self, size: (u32, u32), px_per_epx: PxPerEpx) {
+    fn relayout_all(&mut self, size: WholeSizePx, px_per_epx: PxPerEpx) {
         let Ui { stack, program, .. } = self;
         let assets: &UiAssets = program.assets();
         for (_, p) in stack.iter_mut() {
@@ -438,8 +438,8 @@ impl<A: App> Ui<A> {
     /// out every page that changed against `platform` (`set_screen`).
     ///
     /// Returns true while a page moves.
-    fn frame_pages(&mut self, dt: f32, size: (u32, u32), px_per_epx: PxPerEpx, platform: &PagePlatform) -> bool {
-        let is_program_animating: bool = self.program.frame_after_app(SizePx::new(size.0 as f32, size.1 as f32) / px_per_epx, dt);
+    fn frame_pages(&mut self, dt: f32, size: WholeSizePx, px_per_epx: PxPerEpx, platform: &PagePlatform) -> bool {
+        let is_program_animating: bool = self.program.frame_after_app(size.to_size_px() / px_per_epx, dt);
         self.is_program_moving = is_program_animating;
         let is_stack_moving: bool = self.stack.frame(dt, size, px_per_epx, platform, self.program.assets());
         is_stack_moving | is_program_animating
@@ -448,7 +448,7 @@ impl<A: App> Ui<A> {
     /// A whole frame, as `redraw_gpu` runs it in three steps: the screen,
     /// the program's state, the pages.
     #[cfg(test)]
-    fn frame(&mut self, dt: f32, size: (u32, u32), screen: &Screen, safe: EdgesEpx) -> bool {
+    fn frame(&mut self, dt: f32, size: WholeSizePx, screen: &Screen, safe: EdgesEpx) -> bool {
         let platform: PagePlatform = self.set_screen(screen, safe);
         self.program.app_frame(dt);
         self.frame_pages(dt, size, screen.px_per_epx, &platform)
@@ -483,7 +483,7 @@ impl<A: App> Ui<A> {
     /// away); the `bar` row docks against the field through
     /// `edit_bar_anchor`. Runs every frame — a same-value write is free,
     /// so a standing bar costs nothing.
-    fn sync_edit_bar(&mut self, size: (u32, u32), px_per_epx: PxPerEpx) {
+    fn sync_edit_bar(&mut self, size: WholeSizePx, px_per_epx: PxPerEpx) {
         let bi: PageId = self.edit_bar;
         let names: EditBarPage = self.edit_bar_page;
         // The loop's own pages first, then the program's: the order they are
@@ -510,7 +510,7 @@ impl<A: App> Ui<A> {
         b.runtime.set_visible(&mut b.page, names.all, has_text);
         b.relayout(size, px_per_epx, self.program.assets());
         let bar = b.kept.rects()[names.bar.index()];
-        let at: PointEpx = gogo_ui::input::edit_bar_anchor(field_rect, bar.w, bar.h, Px(size.0 as f32) / px_per_epx);
+        let at: PointEpx = gogo_ui::input::edit_bar_anchor(field_rect, bar.w, bar.h, Px(size.w as f32) / px_per_epx);
         b.runtime.set_prop(names.bar, PropKey::MarginLeft, at.x);
         b.runtime.set_prop(names.bar, PropKey::MarginTop, at.y);
         b.relayout(size, px_per_epx, self.program.assets());
@@ -1055,7 +1055,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// loop's own services, for one call.
     fn with_hooks<R>(&mut self, f: impl FnOnce(&mut H, &mut Cx<'_, A>) -> R) -> R {
         let Loop { hooks, gfx, ui, screen_service, last_readings, insets, window, wake, boot, exit_requested, .. } = self;
-        let gpu: Option<CxGpu<'_>> = gfx.as_mut().map(|g| CxGpu { gpu: &g.core.program_gpu, renderer: &mut g.core.ui_renderer, backend: g.core.backend, size_px: (g.core.config.width, g.core.config.height) });
+        let gpu: Option<CxGpu<'_>> = gfx.as_mut().map(|g| CxGpu { gpu: &g.core.program_gpu, renderer: &mut g.core.ui_renderer, backend: g.core.backend, size_px: WholeSizePx::new(g.core.config.width, g.core.config.height) });
         let mut cx = Cx::new(ui, gpu, CxParts { screen: screen_service, readings: last_readings.as_ref(), insets: *insets, window: window.as_ref(), wake: wake.as_ref(), started: *boot, exit_requested });
         f(hooks, &mut cx)
     }
@@ -1384,7 +1384,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         // hooks' `gpu_ready` (a canvas set up at a default scale of 1
         // showed its picture about 3x zoomed on the S24 until a gesture
         // posed it again).
-        self.recalc_screen((core.config.width, core.config.height));
+        self.recalc_screen(WholeSizePx::new(core.config.width, core.config.height));
         // The program has it from here: the hooks' `gpu_ready` and the
         // state's read it there (`Program::screen`, `DeviceRef::screen`).
         let screen_now: Screen = *self.screen_service.screen();
@@ -1393,7 +1393,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         // once and decode what their draw lists name (not `loading=lazy`),
         // so the first frame decodes nothing.
         {
-            let screen = (core.config.width, core.config.height);
+            let screen: WholeSizePx = WholeSizePx::new(core.config.width, core.config.height);
             let px_per_epx = self.px_per_epx();
             self.ui.relayout_all(screen, px_per_epx);
             let warmed = self.ui.load_pictures_for_draws(&core.program_gpu, &mut core.ui_renderer, false);
@@ -1785,7 +1785,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// per epx) is not the phone's.
     ///
     /// Returns whether the screen changed.
-    fn recalc_screen(&mut self, screen: (u32, u32)) -> bool {
+    fn recalc_screen(&mut self, screen: WholeSizePx) -> bool {
         let Some(window) = self.window.clone() else { return false };
         let readings: ScreenReadings = self.screen_readings(screen, &window);
         self.screen_service.recalculate_if_needed(&readings)
@@ -1794,12 +1794,12 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// This moment's window readings (px size, density, the set
     /// orientation, insets): what the screen's measure and a pretend
     /// notch read.
-    fn screen_readings(&mut self, screen: (u32, u32), window: &Window) -> ScreenReadings {
+    fn screen_readings(&mut self, screen: WholeSizePx, window: &Window) -> ScreenReadings {
         if self.set_orientation.is_none() && self.device.is_touch_device() {
             self.set_orientation = self.device.set_orientation();
         }
         ScreenReadings {
-            size_px: WholeSizePx { w: screen.0 as i32, h: screen.1 as i32 },
+            size_px: screen,
             density: self.device.dp_scale().unwrap_or(PxPerDp(window.scale_factor() as f32)),
             set_orientation: self.set_orientation.unwrap_or(SetOrientation::Sensor),
             insets: self.insets,
@@ -1887,7 +1887,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         let view = frame.texture.create_view(&Default::default());
 
         let shot: Option<Shot> = self.options.shot.clone();
-        let screen = (gfx.core.config.width, gfx.core.config.height);
+        let screen: WholeSizePx = WholeSizePx::new(gfx.core.config.width, gfx.core.config.height);
         let ui_start = Instant::now();
         let ui_allocs_at: u64 = alloc_count::allocations();
         let readings: ScreenReadings = self.screen_readings(screen, &window);
@@ -2548,7 +2548,7 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
         if first {
             let mut attrs = Window::default_attributes().with_title(self.options.title.as_str());
             if let Some(shot) = &self.options.shot {
-                attrs = attrs.with_inner_size(PhysicalSize::new(shot.size.w as u32, shot.size.h as u32)).with_resizable(false);
+                attrs = attrs.with_inner_size(PhysicalSize::new(shot.size.w, shot.size.h)).with_resizable(false);
             } else if let Some(size) = self.options.window_size {
                 attrs = attrs.with_inner_size(LogicalSize::new(size.w.0 as f64, size.h.0 as f64));
             }
@@ -2850,7 +2850,7 @@ pub(crate) mod tests {
     }
 
     /// Window size of the tests that frame a program, px.
-    const SIZE_PX: (u32, u32) = (720, 1600);
+    const SIZE_PX: WholeSizePx = WholeSizePx::new(720, 1600);
 
     /// A program that shows the loop's test page, with no app state.
     pub(crate) fn test_program() -> Program<()> {
@@ -2919,9 +2919,9 @@ pub(crate) mod tests {
     }
 
     /// A PC window of `size_px` at 2 px per epx, as measured.
-    fn test_screen(size_px: (u32, u32)) -> Screen {
+    fn test_screen(size_px: WholeSizePx) -> Screen {
         let mut screens: ScreenService = ScreenService::new(false, UiScale::Density);
-        screens.recalculate_if_needed(&ScreenReadings { size_px: WholeSizePx { w: size_px.0 as i32, h: size_px.1 as i32 }, density: PxPerDp(2.0), set_orientation: SetOrientation::Sensor, insets: None });
+        screens.recalculate_if_needed(&ScreenReadings { size_px, density: PxPerDp(2.0), set_orientation: SetOrientation::Sensor, insets: None });
         *screens.screen()
     }
 
@@ -3102,7 +3102,7 @@ pub(crate) mod tests {
     #[test]
     fn the_edit_bar_page_shows_docks_and_hides() {
         let mut ui = Ui::new(test_program());
-        let size = (1080u32, 2340u32);
+        let size: WholeSizePx = WholeSizePx::new(1080, 2340);
         let px_per_epx: PxPerEpx = PxPerEpx(3.0);
         let bi: PageId = ui.edit_bar;
         let field_page: PageId = ui.stack.add(PageUi::from_static(&ui::loop_test_page::PAGE));

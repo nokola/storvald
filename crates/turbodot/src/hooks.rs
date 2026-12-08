@@ -32,7 +32,7 @@ use crate::script_fonts::ScriptFont;
 use crate::start::Ui;
 use crate::start_options::Shot;
 use crate::Program;
-use gogo_ui::{Dp, Px, PxPerDp, PxPerEpx, SizeEpx};
+use gogo_ui::{Dp, Px, PxPerDp, PxPerEpx, SizeEpx, WholeSizePx};
 
 /// The app's own work beside its program `A`, called by the loop.
 ///
@@ -292,7 +292,7 @@ pub struct FrameFacts<'a> {
     /// Seconds since the loop started.
     pub now_secs: f64,
     /// The window in device pixels.
-    pub size_px: (u32, u32),
+    pub size_px: WholeSizePx,
     /// The screen every page lays out against this frame.
     pub screen: &'a Screen,
     /// The screen was measured again this frame: one of its facts changed.
@@ -378,7 +378,7 @@ pub struct CxGpu<'a> {
     pub renderer: &'a mut UiRenderer,
     pub backend: wgpu::Backend,
     /// The window's surface in device pixels.
-    pub size_px: (u32, u32),
+    pub size_px: WholeSizePx,
 }
 
 /// The loop's own parts a [`Cx`] is made of, besides the program and the
@@ -486,19 +486,19 @@ impl<A: App> Cx<'_, A> {
     ///
     /// Returns the window's new size in device pixels and its px per epx,
     /// or None with no window.
-    pub fn set_window_size_epx(&mut self, size: SizeEpx) -> Option<((u32, u32), PxPerEpx)> {
+    pub fn set_window_size_epx(&mut self, size: SizeEpx) -> Option<(WholeSizePx, PxPerEpx)> {
         let window: &Arc<Window> = self.window?;
         window.set_maximized(false);
-        let monitor: (u32, u32) = window.current_monitor().map(|m| (m.size().width, m.size().height)).unwrap_or((1920, 1080));
-        let usable: (f32, f32) = (monitor.0.saturating_sub(24) as f32, monitor.1.saturating_sub(80) as f32);
+        let monitor: WholeSizePx = window.current_monitor().map(|m| WholeSizePx::new(m.size().width, m.size().height)).unwrap_or(WholeSizePx::new(1920, 1080));
+        let usable: (f32, f32) = (monitor.w.saturating_sub(24) as f32, monitor.h.saturating_sub(80) as f32);
         let os_scale: f32 = window.scale_factor() as f32;
         // A PC window's density unit is its epx: one number is both
         // scales.
         let scale: f32 = os_scale.min((Px(usable.0) / size.w).0.min((Px(usable.1) / size.h).0));
         self.screen.set_desktop_density_override(Some(PxPerDp(scale)));
-        let size_px: (u32, u32) = ((size.w * PxPerEpx(scale)).round().0 as u32, (size.h * PxPerEpx(scale)).round().0 as u32);
-        let _ = window.request_inner_size(PhysicalSize::new(size_px.0, size_px.1));
-        window.set_outer_position(PhysicalPosition::new(monitor.0.saturating_sub(size_px.0) as i32 / 2, monitor.1.saturating_sub(size_px.1) as i32 / 2));
+        let size_px: WholeSizePx = (size * PxPerEpx(scale)).to_whole();
+        let _ = window.request_inner_size(PhysicalSize::new(size_px.w, size_px.h));
+        window.set_outer_position(PhysicalPosition::new(monitor.w.saturating_sub(size_px.w) as i32 / 2, monitor.h.saturating_sub(size_px.h) as i32 / 2));
         Some((size_px, PxPerEpx(scale)))
     }
 

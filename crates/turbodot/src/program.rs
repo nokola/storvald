@@ -22,7 +22,7 @@ use crate::platform::{PickedImage, Platform, PlatformAsk, PlatformAsks, SaveFail
 use crate::restore::{Restorable, Restorer, SaveHost, SavedFile, SavedPage, SavedPages, WaitingAsk};
 use crate::screen::{EdgesEpx, Screen, SizeEpx};
 use crate::script_fonts::ScriptFont;
-use gogo_ui::{Epx, PointEpx, PxPerEpx};
+use gogo_ui::{Epx, PointEpx, PxPerEpx, WholeSizePx};
 
 /// Root of a page: first node of its file.
 const ROOT: NodeId = NodeId::new(0);
@@ -996,7 +996,7 @@ impl<A: App> Program<A> {
         self.place_code_pictures();
         #[cfg(feature = "ads")]
         self.tell_ad_boxes_whether_loaded();
-        let size_px: (u32, u32) = (((self.size.w * self.px_per_epx).round().0 as u32).max(1), ((self.size.h * self.px_per_epx).round().0 as u32).max(1));
+        let size_px: WholeSizePx = (self.size * self.px_per_epx).to_whole().at_least_one();
         is_moving |= self.frame_pages(dt, size_px);
         // Repeats of Buttons held down that fell due in this frame: their
         // code runs now, and what it writes is laid out in this frame.
@@ -1053,7 +1053,7 @@ impl<A: App> Program<A> {
     /// Returns true while what a page wrote in `after_layout` moves.
     #[cold]
     #[inline(never)]
-    fn do_what_layouts_left(&mut self, mut news: u8, size_px: (u32, u32)) -> bool {
+    fn do_what_layouts_left(&mut self, mut news: u8, size_px: WholeSizePx) -> bool {
         let mut is_moving: bool = false;
         if news & crate::pages::LAYOUT_RAN != 0 {
             let (is_written_moving, is_a_call_owed): (bool, bool) = self.tell_pages_laid_out(size_px);
@@ -1156,7 +1156,7 @@ impl<A: App> Program<A> {
     /// again for `size_px` at `px_per_epx` when it wrote something there.
     ///
     /// Returns true when it was laid out again.
-    fn tell_page_laid_out(&mut self, id: PageId, size_px: (u32, u32), px_per_epx: PxPerEpx) -> bool {
+    fn tell_page_laid_out(&mut self, id: PageId, size_px: WholeSizePx, px_per_epx: PxPerEpx) -> bool {
         self.stack.get_mut(id).is_layout_new = false;
         self.call(id, |page, host| page.after_layout(host));
         let page_ui: &mut PageUi = self.stack.get_mut(id);
@@ -1185,7 +1185,7 @@ impl<A: App> Program<A> {
     ///
     /// Returns whether what a page wrote there moves, and whether a
     /// page is still owed its call.
-    fn tell_pages_laid_out(&mut self, size_px: (u32, u32)) -> (bool, bool) {
+    fn tell_pages_laid_out(&mut self, size_px: WholeSizePx) -> (bool, bool) {
         let mut is_moving: bool = false;
         for _ in 0..AFTER_LAYOUT_ROUNDS {
             let mut was_a_page_told: bool = false;
@@ -1269,7 +1269,7 @@ impl<A: App> Program<A> {
     /// (`tell_pages_laid_out`): its node may sit elsewhere now.
     ///
     /// Returns true while something of those pages moves.
-    fn frame_child_pages_of(&mut self, parent: PageId, size_px: (u32, u32)) -> bool {
+    fn frame_child_pages_of(&mut self, parent: PageId, size_px: WholeSizePx) -> bool {
         let window: RectEpx = RectEpx::at(PointEpx::ZERO, self.size);
         let mut is_moving: bool = false;
         for i in 0..self.child_order.len() {
@@ -1492,7 +1492,7 @@ impl<A: App> Program<A> {
                 // Written at every new picture: the Surface may have
                 // shown a texture in between (`set_picture_texture`).
                 page_ui.runtime.set_prop(node, PropKey::Source, Value::VImage(key));
-                if assets.images.set_size(key, width, height) {
+                if assets.images.set_size(key, WholeSizePx::new(width, height)) {
                     page_ui.runtime.dirty = true;
                 }
             }
@@ -1633,7 +1633,7 @@ impl<A: App> Program<A> {
     /// drawn where an anim has that node now, as see-through as it.
     ///
     /// Returns true while something still moves.
-    fn frame_pages(&mut self, dt: f32, size_px: (u32, u32)) -> bool {
+    fn frame_pages(&mut self, dt: f32, size_px: WholeSizePx) -> bool {
         let mut is_moving: bool = false;
         if self.backdrop_box.is_some() {
             is_moving = self.frame_pages_around_backdrop_box(dt, size_px);
@@ -1675,7 +1675,7 @@ impl<A: App> Program<A> {
     /// Returns true while something of those pages moves.
     #[cold]
     #[inline(never)]
-    fn frame_pages_around_backdrop_box(&mut self, dt: f32, size_px: (u32, u32)) -> bool {
+    fn frame_pages_around_backdrop_box(&mut self, dt: f32, size_px: WholeSizePx) -> bool {
         let backdrop: Option<PageId> = self.backdrop;
         let Program { stack, assets, platform, parent_of, px_per_epx, .. } = self;
         let mut is_moving: bool = false;
@@ -1699,7 +1699,7 @@ impl<A: App> Program<A> {
     /// child page in such a box.
     ///
     /// Returns true while something of backdrop page moves.
-    fn frame_backdrop_in_its_box(&mut self, dt: f32, size_px: (u32, u32)) -> bool {
+    fn frame_backdrop_in_its_box(&mut self, dt: f32, size_px: WholeSizePx) -> bool {
         let Some(backdrop) = self.backdrop else { return false };
         let box_rect: Option<RectEpx> = self.backdrop_box_rect();
         let is_wanted_drawn: bool = self.is_backdrop_shown && box_rect.is_some();
@@ -2407,7 +2407,7 @@ impl<A: App> Program<A> {
             for picture in page_ui.code_pictures.iter_mut() {
                 let Some(key) = picture.key else { continue };
                 if !picture.is_uploaded {
-                    assets.images.upload_image(renderer, &gpu.device, &gpu.queue, key, &picture.rgba, picture.width, picture.height);
+                    assets.images.upload_image(renderer, &gpu.device, &gpu.queue, key, &picture.rgba, WholeSizePx::new(picture.width, picture.height));
                     picture.is_uploaded = true;
                 }
             }
@@ -2458,8 +2458,8 @@ impl<A: App> Program<A> {
                 // The texture's size, for a Surface that takes its
                 // picture's shape (`aspect=natural`): laid out again
                 // below, in this frame.
-                let (width, height): (u32, u32) = (page_ui.picture_textures[k].texture.width(), page_ui.picture_textures[k].texture.height());
-                if self.assets.images.set_size(key, width, height) {
+                let size: WholeSizePx = WholeSizePx::new(page_ui.picture_textures[k].texture.width(), page_ui.picture_textures[k].texture.height());
+                if self.assets.images.set_size(key, size) {
                     page_ui.runtime.dirty = true;
                 }
                 let external: gogo_wgpu::ExternalImage = renderer.external_image(key);
@@ -2470,7 +2470,7 @@ impl<A: App> Program<A> {
             // here, after the pages were laid out: without this the user
             // sees an empty place for one frame.
             if page_ui.runtime.dirty && self.size != SizeEpx::ZERO {
-                let size_px: (u32, u32) = (((self.size.w * self.px_per_epx).round().0 as u32).max(1), ((self.size.h * self.px_per_epx).round().0 as u32).max(1));
+                let size_px: WholeSizePx = (self.size * self.px_per_epx).to_whole().at_least_one();
                 page_ui.relayout(size_px, self.px_per_epx, &self.assets);
             }
         }

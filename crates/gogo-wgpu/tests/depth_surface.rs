@@ -8,15 +8,15 @@ use gogo_text::TextEngine;
 use gogo_ui::layout::RectEpx;
 use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, Draw, NodeId, Page, compile, has_errors};
 use gogo_wgpu::{SurfacePlace, UiRenderer};
-use gogo_ui::{Epx, PxPerEpx};
+use gogo_ui::{Epx, PxPerEpx, WholeSizePx};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// The target, in device pixels.
-const TARGET: (u32, u32) = (200, 160);
+const TARGET: WholeSizePx = WholeSizePx::new(200, 160);
 /// Bytes from one row of a read to the next: the GPU copies rows at a
 /// fixed byte step, wider than the row.
-const ROW_BYTES: u32 = (TARGET.0 * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+const ROW_BYTES: u32 = (TARGET.w * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
 /// Device pixels per epx in these tests.
 const EPX: PxPerEpx = PxPerEpx(2.0);
 
@@ -108,7 +108,7 @@ fn draw_with_depth(device: &wgpu::Device, queue: &wgpu::Queue, draws: &[Draw], p
     let mut ui: UiRenderer = UiRenderer::new(device, FORMAT, Some(DEPTH_FORMAT));
     let mut text: TextEngine = TextEngine::without_fonts();
     ui.prepare_pages(device, queue, &[(draws, page)], EPX, TARGET, &mut text, None);
-    let size = wgpu::Extent3d { width: TARGET.0, height: TARGET.1, depth_or_array_layers: 1 };
+    let size = wgpu::Extent3d { width: TARGET.w, height: TARGET.h, depth_or_array_layers: 1 };
     let texture = device.create_texture(&wgpu::TextureDescriptor { label: Some("target"), size, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: FORMAT, usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC, view_formats: &[], texture_binding_view_dimension: None });
     let view = texture.create_view(&Default::default());
     let depth = device.create_texture(&wgpu::TextureDescriptor { label: Some("depth"), size, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: DEPTH_FORMAT, usage: wgpu::TextureUsages::RENDER_ATTACHMENT, view_formats: &[], texture_binding_view_dimension: None });
@@ -130,10 +130,10 @@ fn draw_with_depth(device: &wgpu::Device, queue: &wgpu::Queue, draws: &[Draw], p
         });
     }
     let row_bytes: u32 = ROW_BYTES;
-    let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("readback"), size: (row_bytes * TARGET.1) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("readback"), size: (row_bytes * TARGET.h) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
     encoder.copy_texture_to_buffer(
         wgpu::TexelCopyTextureInfo { texture: &texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-        wgpu::TexelCopyBufferInfo { buffer: &buffer, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row_bytes), rows_per_image: Some(TARGET.1) } },
+        wgpu::TexelCopyBufferInfo { buffer: &buffer, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row_bytes), rows_per_image: Some(TARGET.h) } },
         size,
     );
     queue.submit([encoder.finish()]);
@@ -302,7 +302,7 @@ fn places_without_depth(device: &wgpu::Device, queue: &wgpu::Queue, draws: &[Dra
     let mut ui: UiRenderer = UiRenderer::new(device, FORMAT, None);
     let mut text: TextEngine = TextEngine::without_fonts();
     ui.prepare_pages(device, queue, &[(draws, page)], EPX, TARGET, &mut text, None);
-    let texture = device.create_texture(&wgpu::TextureDescriptor { label: Some("target"), size: wgpu::Extent3d { width: TARGET.0, height: TARGET.1, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: FORMAT, usage: wgpu::TextureUsages::RENDER_ATTACHMENT, view_formats: &[], texture_binding_view_dimension: None });
+    let texture = device.create_texture(&wgpu::TextureDescriptor { label: Some("target"), size: wgpu::Extent3d { width: TARGET.w, height: TARGET.h, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: FORMAT, usage: wgpu::TextureUsages::RENDER_ATTACHMENT, view_formats: &[], texture_binding_view_dimension: None });
     let view = texture.create_view(&Default::default());
     let mut encoder = device.create_command_encoder(&Default::default());
     let mut places: Vec<(Option<wgpu::TextureFormat>, bool)> = Vec::new();

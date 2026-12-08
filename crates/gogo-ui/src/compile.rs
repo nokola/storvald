@@ -1657,11 +1657,11 @@ impl<'a> Compiler<'a> {
 
     /// The picture's size from its file header (G2012 when unreadable or
     /// wider than a slice can address).
-    fn picture_size_of(&mut self, path: &str, line: u32, why: &str) -> Option<(u32, u32)> {
+    fn picture_size_of(&mut self, path: &str, line: u32, why: &str) -> Option<WholeSizePx> {
         let bytes = self.asset_bytes(path, line, why)?;
         match crate::atlas::picture_size(&bytes) {
-            Some((w, h)) if w <= u16::MAX as u32 && h <= u16::MAX as u32 => Some((w, h)),
-            Some((w, h)) => {
+            Some(size) if size.w <= u16::MAX as u32 && size.h <= u16::MAX as u32 => Some(size),
+            Some(WholeSizePx { w, h }) => {
                 self.error("G2012", line, format!("`{path}` is {w}x{h} — an atlas picture is at most 65535 pixels on a side"));
                 None
             }
@@ -1793,7 +1793,7 @@ impl<'a> Compiler<'a> {
                         self.error("G2011", line, format!("`atlas {name}` is a grid (`cell=`) — its slices are numbered (`{name}[0]`), so it has no block"));
                         return;
                     }
-                    let Some((w, h)) = self.picture_size_of(&src, line, "`cell=`") else { return };
+                    let Some(WholeSizePx { w, h }) = self.picture_size_of(&src, line, "`cell=`") else { return };
                     if w % cw != 0 || h % ch != 0 {
                         self.error("G2013", line, format!("`{src}` is {w}x{h} — that does not divide into {cw}x{ch} squares"));
                         return;
@@ -1813,7 +1813,7 @@ impl<'a> Compiler<'a> {
                     }
                     // The picture's size bounds every slice — known when
                     // the compile can read files (always, in a build).
-                    let size: Option<(u32, u32)> = match self.options.assets.is_some() {
+                    let size: Option<WholeSizePx> = match self.options.assets.is_some() {
                         true => match self.picture_size_of(&src, line, "a named atlas") {
                             Some(s) => Some(s),
                             None => return,
@@ -1834,7 +1834,7 @@ impl<'a> Compiler<'a> {
                     return self.register_atlas(&name, AtlasShape::Whole(picture), line, said);
                 } else {
                     form = AtlasForm::Whole;
-                    let Some((w, h)) = self.picture_size_of(&src, line, "`edge=`") else { return };
+                    let Some(WholeSizePx { w, h }) = self.picture_size_of(&src, line, "`edge=`") else { return };
                     let Some(edge) = self.edge_bands(&edges, w, h, "the picture") else { return };
                     slices.push((String::new(), ImageSlice { picture, rect: [0, 0, w as u16, h as u16], edge, untrimmed: [0; 4] }));
                 }
@@ -1869,8 +1869,8 @@ impl<'a> Compiler<'a> {
                 }
                 let picture = self.image_key(&src, line);
                 self.with_images(|im| im.release_lines.push((picture, release)));
-                let Some((w, h)) = self.picture_size_of(&src, line, "`from=`") else { return };
-                if let Some((mw, mh)) = import.size {
+                let Some(WholeSizePx { w, h }) = self.picture_size_of(&src, line, "`from=`") else { return };
+                if let Some(WholeSizePx { w: mw, h: mh }) = import.size {
                     if (mw, mh) != (w, h) {
                         self.error("G2017", line, format!("`{json}` was made for a {mw}x{mh} picture, but `{src}` is {w}x{h} — export the atlas again"));
                         return;
@@ -1996,7 +1996,7 @@ impl<'a> Compiler<'a> {
 
     /// One `slice <name> x=…, y=…, size=WxH[, edge=…]` line of a named
     /// atlas, checked against the picture's size when known.
-    fn named_slice(&mut self, s: &AstNode, picture: ImageKey, size: Option<(u32, u32)>, src: &str) -> Option<(String, ImageSlice)> {
+    fn named_slice(&mut self, s: &AstNode, picture: ImageKey, size: Option<WholeSizePx>, src: &str) -> Option<(String, ImageSlice)> {
         let Some(sname) = s.name.clone() else {
             self.error("G2011", s.line, "a `slice` line needs a name — `slice play x=0, y=0, size=48x48`");
             return None;
@@ -2040,7 +2040,7 @@ impl<'a> Compiler<'a> {
             self.error("G2014", s.line, format!("`slice {sname}` needs `x=`, `y=` and `size=` — where it sits in the picture"));
             return None;
         };
-        if let Some((pw, ph)) = size {
+        if let Some(WholeSizePx { w: pw, h: ph }) = size {
             if x + w > pw || y + h > ph {
                 self.error("G2014", s.line, format!("`slice {sname}` ({x}, {y}, {w}x{h}) reaches past the {pw}x{ph} picture `{src}`"));
                 return None;

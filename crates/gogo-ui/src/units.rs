@@ -670,6 +670,54 @@ shape_scales!(PxPerEpx: RectEpx => RectPx { x, y, w, h });
 shape_scales!(PxPerEpx: EdgesEpx => EdgesPx { left, top, right, bottom });
 shape_scales!(PxPerDp: SizeDp => SizePx { w, h });
 
+/// A size in whole pixels: a window's or a screen's device pixels, a
+/// texture's or a picture's own.
+///
+/// Needed apart from `SizePx` because a screen has no half pixel and a
+/// GPU counts a texture's sides in whole numbers. Needed as a type because
+/// a pair of plain numbers says neither which one is the width nor that
+/// they are pixels.
+///
+/// WARNING: the sides are unsigned. `size.w - 10` stops a debug build when
+/// the width is under 10: subtract in `SizePx` (`to_size_px`), or with
+/// `saturating_sub`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct WholeSizePx {
+    pub w: u32,
+    pub h: u32,
+}
+
+impl WholeSizePx {
+    #[inline]
+    pub const fn new(w: u32, h: u32) -> WholeSizePx {
+        WholeSizePx { w, h }
+    }
+
+    /// The same size as lengths, for layout math.
+    #[inline]
+    pub fn to_size_px(self) -> SizePx {
+        SizePx { w: Px(self.w as f32), h: Px(self.h as f32) }
+    }
+
+    /// Each side one pixel or more.
+    ///
+    /// Needed because a GPU refuses a texture with a side of zero, and a
+    /// window shrunk to nothing reports one.
+    #[inline]
+    pub fn at_least_one(self) -> WholeSizePx {
+        WholeSizePx { w: self.w.max(1), h: self.h.max(1) }
+    }
+}
+
+impl SizePx {
+    /// Each side rounded to its nearest whole pixel; a side under zero
+    /// reads zero.
+    #[inline]
+    pub fn to_whole(self) -> WholeSizePx {
+        WholeSizePx { w: self.w.round().0 as u32, h: self.h.round().0 as u32 }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -723,6 +771,15 @@ mod tests {
         let finger: MpxPerPx = MpxPerPx(1.7);
         assert_eq!(Px(10.0) * finger, Mpx(17.0));
         assert_eq!(Mpx(17.0) / finger, Px(10.0));
+    }
+
+    #[test]
+    fn a_size_rounds_to_whole_pixels_and_back() {
+        let window: WholeSizePx = (SizeEpx::new(400.4, 300.5) * PxPerEpx(2.0)).to_whole();
+        assert_eq!(window, WholeSizePx::new(801, 601));
+        assert_eq!(window.to_size_px(), SizePx::new(801.0, 601.0));
+        assert_eq!(SizePx::new(-3.0, 0.2).to_whole(), WholeSizePx::new(0, 0), "a side under zero reads zero");
+        assert_eq!(WholeSizePx::new(0, 7).at_least_one(), WholeSizePx::new(1, 7));
     }
 
     #[test]

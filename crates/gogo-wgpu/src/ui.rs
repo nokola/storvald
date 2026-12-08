@@ -21,7 +21,7 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 use gogo_ui::draw::{Draw, Fit, GradientKind, Sampling, TextAlign};
-use gogo_ui::{Epx, PointEpx, Px, PxPerEpx, RectEpx, RectPx};
+use gogo_ui::{Epx, PointEpx, Px, PxPerEpx, RectEpx, RectPx, WholeSizePx};
 use gogo_ui::locale::Locale;
 use gogo_ui::page::{NO_STR, NodeId, Page};
 use gogo_ui::ImageKey;
@@ -312,7 +312,7 @@ pub struct UiRenderer {
     /// The size the screen uniform holds on the GPU: written only when
     /// the size changes. Needed because on wgpu's GL backend every buffer
     /// write is an EGL context switch, and most frames keep the size.
-    screen_written: Option<(u32, u32)>,
+    screen_written: Option<WholeSizePx>,
     tex_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     /// Nearest-texel sampling for `sampling=pixel` Images.
@@ -340,7 +340,7 @@ pub struct UiRenderer {
     /// where the Surface is and faded with it. Kept so a frame with such
     /// a Surface allocates nothing once warm.
     surface_draws: Vec<Draw>,
-    screen: (u32, u32),
+    screen: WholeSizePx,
     /// Slots 0 and 1 are the first sheet of the letters' and of the emoji
     /// atlas (a 1x1 blank until the engine's first glyph of each).
     textures: Vec<Texture>,
@@ -506,7 +506,7 @@ impl UiRenderer {
             swings: Vec::new(),
             glyphs: Vec::new(),
             surface_draws: Vec::new(),
-            screen: (1, 1),
+            screen: WholeSizePx::new(1, 1),
             textures: Vec::new(),
             free_slots: Vec::new(),
             letters: HeldAtlas::default(),
@@ -962,7 +962,8 @@ impl UiRenderer {
     /// (`gogo_text::EpxMeasure::images`), so a host keeps one place of its
     /// own that does both: an Image sized by its picture
     /// (`aspect=natural`) is 0 wide while only the texture is written.
-    pub fn write_image_texture_only(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, key: ImageKey, rgba: &[u8], width: u32, height: u32) {
+    pub fn write_image_texture_only(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, key: ImageKey, rgba: &[u8], size: WholeSizePx) {
+        let WholeSizePx { w: width, h: height } = size;
         // The slot that holds a texture written HERE for the key. An image
         // opened with `external_image` has its host's texture in its slot
         // (`texture: None`): a write to such a key leaves that slot alone
@@ -1041,7 +1042,7 @@ impl UiRenderer {
     /// Turns the draw list into instances (epx × `px_per_epx` = device px), shapes
     /// text, uploads. `screen` = the target size in device pixels.
     #[allow(clippy::too_many_arguments)]
-    pub fn prepare(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, draws: &[Draw], px_per_epx: PxPerEpx, screen: (u32, u32), page: &Page, text: &mut TextEngine) {
+    pub fn prepare(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, draws: &[Draw], px_per_epx: PxPerEpx, screen: WholeSizePx, page: &Page, text: &mut TextEngine) {
         self.prepare_pages(device, queue, &[(draws, page)], px_per_epx, screen, text, None);
     }
 
@@ -1050,7 +1051,7 @@ impl UiRenderer {
     /// table the pages laid out with, so a label is shaped at the width it
     /// was measured (`None` = the literals).
     #[allow(clippy::too_many_arguments)]
-    pub fn prepare_pages<L: DrawLists + ?Sized>(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pages: &L, px_per_epx: PxPerEpx, screen: (u32, u32), text: &mut TextEngine, locale: Option<&Locale>) {
+    pub fn prepare_pages<L: DrawLists + ?Sized>(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pages: &L, px_per_epx: PxPerEpx, screen: WholeSizePx, text: &mut TextEngine, locale: Option<&Locale>) {
         self.stage_begins(PrepareStage::Pass);
         // Before the walk, never during it: a big glyph a quad of this
         // frame names keeps its raster until `sync_atlas` has sent it, and
@@ -1080,7 +1081,7 @@ impl UiRenderer {
             self.quad_writes += 1;
         }
         if self.screen_written != Some(screen) {
-            queue.write_buffer(&self.screen_buffer, 0, bytemuck::bytes_of(&Screen { size: [screen.0 as f32, screen.1 as f32], _pad: [0.0; 2] }));
+            queue.write_buffer(&self.screen_buffer, 0, bytemuck::bytes_of(&Screen { size: [screen.w as f32, screen.h as f32], _pad: [0.0; 2] }));
             self.screen_written = Some(screen);
         }
         self.stage_ends(PrepareStage::Upload);
@@ -1207,7 +1208,7 @@ impl UiRenderer {
 
     /// One pass over the draw lists into `quads` and `batches` — shapes
     /// the text, claims the gradient rows; `prepare_pages` uploads after.
-    fn prepare_pass<L: DrawLists + ?Sized>(&mut self, device: &wgpu::Device, pages: &L, px_per_epx: PxPerEpx, screen: (u32, u32), text: &mut TextEngine, locale: Option<&Locale>) {
+    fn prepare_pass<L: DrawLists + ?Sized>(&mut self, device: &wgpu::Device, pages: &L, px_per_epx: PxPerEpx, screen: WholeSizePx, text: &mut TextEngine, locale: Option<&Locale>) {
         // GPU's numbers are plain: a length leaves its unit here, as
         // device pixels.
         let to_px = |length: Epx| -> f32 { (length * px_per_epx).0 };
@@ -1447,12 +1448,12 @@ impl UiRenderer {
                     let r = px(rect);
                     let (clip_left, clip_top, clip_right, clip_bottom): (f32, f32, f32, f32) = match current {
                         Some(clip) => (clip[0] as f32, clip[1] as f32, (clip[0] + clip[2]) as f32, (clip[1] + clip[3]) as f32),
-                        None => (0.0, 0.0, screen.0 as f32, screen.1 as f32),
+                        None => (0.0, 0.0, screen.w as f32, screen.h as f32),
                     };
                     let left: f32 = r[0].max(clip_left).max(0.0).floor();
                     let top: f32 = r[1].max(clip_top).max(0.0).floor();
-                    let right: f32 = (r[0] + r[2]).min(clip_right).min(screen.0 as f32).ceil();
-                    let bottom: f32 = (r[1] + r[3]).min(clip_bottom).min(screen.1 as f32).ceil();
+                    let right: f32 = (r[0] + r[2]).min(clip_right).min(screen.w as f32).ceil();
+                    let bottom: f32 = (r[1] + r[3]).min(clip_bottom).min(screen.h as f32).ceil();
                     let is_viewport_legal: bool = r[2] <= self.max_viewport_px && r[3] <= self.max_viewport_px;
                     if right > left && bottom > top && is_viewport_legal {
                         self.gpu_places.push(SurfacePlace { page: page as *const Page as usize, surface: *surface, rect_px: RectPx::new(r[0], r[1], r[2], r[3]), visible_px: [left as u32, top as u32, (right - left) as u32, (bottom - top) as u32], px_per_epx, opacity: *alpha, target_format: self.target_format, depth_format: self.depth_format, has_depth: has_depth && self.depth_format.is_some() });
@@ -1510,8 +1511,8 @@ impl UiRenderer {
                     let r = px(rect);
                     let x = r[0].max(0.0).floor() as u32;
                     let y = r[1].max(0.0).floor() as u32;
-                    let right = (r[0] + r[2]).min(screen.0 as f32).ceil() as u32;
-                    let bottom = (r[1] + r[3]).min(screen.1 as f32).ceil() as u32;
+                    let right = (r[0] + r[2]).min(screen.w as f32).ceil() as u32;
+                    let bottom = (r[1] + r[3]).min(screen.h as f32).ceil() as u32;
                     let mut clip = [x, y, right.saturating_sub(x), bottom.saturating_sub(y)];
                     if let Some(outer) = current {
                         let x2 = clip[0].max(outer[0]);
@@ -1619,15 +1620,15 @@ impl UiRenderer {
     /// A TURNED or SWUNG quad is never outside: its rect is where it was
     /// laid out, not where the vertex stage puts it. A rect with a NaN in
     /// it is never outside either (every comparison with it is false).
-    fn quad_is_outside(rect: &[f32; 4], rot: &[f32; 4], swing: &[f32; 4], clip: Option<[u32; 4]>, screen: (u32, u32)) -> bool {
+    fn quad_is_outside(rect: &[f32; 4], rot: &[f32; 4], swing: &[f32; 4], clip: Option<[u32; 4]>, screen: WholeSizePx) -> bool {
         if *rot != NO_ROT || swing[3] > 0.0 {
             return false;
         }
         let [x, y, w, h] = match clip {
             Some(c) => [c[0] as f32, c[1] as f32, c[2] as f32, c[3] as f32],
-            None => [0.0, 0.0, screen.0 as f32, screen.1 as f32],
+            None => [0.0, 0.0, screen.w as f32, screen.h as f32],
         };
-        let (right, bottom) = ((x + w).min(screen.0 as f32), (y + h).min(screen.1 as f32));
+        let (right, bottom) = ((x + w).min(screen.w as f32), (y + h).min(screen.h as f32));
         rect[0] >= right || rect[0] + rect[2] <= x || rect[1] >= bottom || rect[1] + rect[3] <= y
     }
 
@@ -1679,7 +1680,7 @@ impl UiRenderer {
     fn note_quad_classes(&mut self) {
         let mut counts: [u32; 8] = [0; 8];
         let mut areas: [f32; 8] = [0.0; 8];
-        let (sw, sh) = (self.screen.0 as f32, self.screen.1 as f32);
+        let (sw, sh) = (self.screen.w as f32, self.screen.h as f32);
         for q in &self.quads {
             let kind: f32 = q.params[2];
             let class: usize = if kind == KIND_IMAGE {
@@ -1808,7 +1809,7 @@ impl UiRenderer {
                     draw_calls += 1;
                     // The code left the pass in a state of its own: the
                     // whole target and this renderer's pipeline again.
-                    pass.set_viewport(0.0, 0.0, self.screen.0 as f32, self.screen.1 as f32, 0.0, 1.0);
+                    pass.set_viewport(0.0, 0.0, self.screen.w as f32, self.screen.h as f32, 0.0, 1.0);
                     bind(pass);
                     plain_set = false;
                 }
@@ -1817,7 +1818,7 @@ impl UiRenderer {
             match b.scissor {
                 Some([x, y, w, h]) if w > 0 && h > 0 => pass.set_scissor_rect(x, y, w, h),
                 Some(_) => continue,
-                None => pass.set_scissor_rect(0, 0, self.screen.0, self.screen.1),
+                None => pass.set_scissor_rect(0, 0, self.screen.w, self.screen.h),
             }
             let plain: bool = b.plain && !full_only;
             if plain != plain_set {
@@ -1829,7 +1830,7 @@ impl UiRenderer {
             pass.draw(0..6, b.first..b.first + b.count);
             draw_calls += 1;
         }
-        pass.set_scissor_rect(0, 0, self.screen.0, self.screen.1);
+        pass.set_scissor_rect(0, 0, self.screen.w, self.screen.h);
         draw_calls
     }
 
@@ -1857,16 +1858,16 @@ impl UiRenderer {
     /// (the frame's own `prepare` rewrites both). `locale`: the table the
     /// page laid out with (`prepare_pages`).
     #[allow(clippy::too_many_arguments)]
-    pub fn render_to_texture(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, draws: &[Draw], page: &Page, text: &mut TextEngine, locale: Option<&Locale>, px_per_epx: PxPerEpx, origin_epx: PointEpx, size_px: (u32, u32)) -> Tex_Tile_Premul_Srgb_4xU8_RGBA {
+    pub fn render_to_texture(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, draws: &[Draw], page: &Page, text: &mut TextEngine, locale: Option<&Locale>, px_per_epx: PxPerEpx, origin_epx: PointEpx, size_px: WholeSizePx) -> Tex_Tile_Premul_Srgb_4xU8_RGBA {
         let shifted: Vec<Draw> = draws.iter().map(|d| d.posed(-origin_epx.x, -origin_epx.y, 1.0)).collect();
-        let size: (u32, u32) = (size_px.0.max(1), size_px.1.max(1));
+        let size: WholeSizePx = size_px.at_least_one();
         self.prepare_pages(device, queue, &[(shifted.as_slice(), page)], px_per_epx, size, text, locale);
         if self.tile_pipelines.is_none() {
             self.tile_pipelines = Some(Self::make_pipelines(device, &self.module, &self.pipeline_layout, Self::TILE_FORMAT, None));
         }
         let tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("ui tile"),
-            size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d { width: size.w, height: size.h, depth_or_array_layers: 1 },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,

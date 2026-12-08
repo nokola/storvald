@@ -12,7 +12,7 @@
 use gogo_text::TextEngine;
 use gogo_ui::{Buttons, Event, EventKind, EventList, HoverPhase, ImageKey, Images, MOUSE_ID, Mods, NodeId, Orientation, Page, Phase, PointerSample, PointPx, RectEpx, ScreenClass, Tool, Touch, compile, has_errors};
 use turbodot::pages::{PageUi, ImageTable, PageId, PagePlatform, PageStack, UiAssets};
-use gogo_ui::{EdgesEpx, Epx, PointEpx, Px, PxPerEpx, SizeEpx};
+use gogo_ui::{EdgesEpx, Epx, PointEpx, Px, PxPerEpx, SizeEpx, WholeSizePx};
 
 /// A page with one wide button at its top left.
 const BOTTOM: &str = r#"
@@ -29,7 +29,7 @@ View top {
 }
 "#;
 
-const SIZE: (u32, u32) = (400, 300);
+const SIZE: WholeSizePx = WholeSizePx::new(400, 300);
 const EPX: PxPerEpx = PxPerEpx(1.0);
 
 fn page(text: &str) -> Page {
@@ -44,7 +44,7 @@ fn assets() -> UiAssets {
 }
 
 fn platform() -> PagePlatform {
-    PagePlatform::new(EdgesEpx::ZERO, Orientation::from_view(SizeEpx::new(SIZE.0 as f32, SIZE.1 as f32)), ScreenClass::from_view(SizeEpx::new(SIZE.0 as f32, SIZE.1 as f32)), None)
+    PagePlatform::new(EdgesEpx::ZERO, Orientation::from_view(SizeEpx::new(SIZE.w as f32, SIZE.h as f32)), ScreenClass::from_view(SizeEpx::new(SIZE.w as f32, SIZE.h as f32)), None)
 }
 
 /// The two pages in one stack after a frame: `BOTTOM` below, `TOP` above.
@@ -240,7 +240,7 @@ fn a_sample_carries_its_place_in_pixels_at_the_scale_the_page_is_laid_out_for() 
     let assets: UiAssets = assets();
     let mut stack: PageStack = PageStack::new();
     let id: PageId = stack.add(PageUi::new(page(PAD)));
-    stack.frame(0.0, (1000, 750), DENSE, &platform(), &assets);
+    stack.frame(0.0, WholeSizePx::new(1000, 750), DENSE, &platform(), &assets);
     let (_, events) = stack.touch(Phase::Down, PointEpx::new(40.0, 30.0), 1.0, 1, DENSE, &assets).expect("the pad takes it");
     let EventKind::Pointer(_, sample) = events[0].kind else { panic!("{events:?}") };
     assert_eq!((sample.window.x, sample.window.y, sample.window_px), (Epx(40.0), Epx(30.0), PointPx { x: Px(100.0), y: Px(75.0) }));
@@ -254,7 +254,7 @@ fn a_sample_carries_its_place_in_pixels_at_the_scale_the_page_is_laid_out_for() 
     let EventKind::Hover(_, over) = heard[0].1.kind else { panic!("{heard:?}") };
     assert_eq!(over.window_px, PointPx { x: Px(150.0), y: Px(50.0) });
     // Laid out for another scale: the next sample is at that one.
-    stack.frame(0.0, (400, 300), PxPerEpx(1.0), &platform(), &assets);
+    stack.frame(0.0, WholeSizePx::new(400, 300), PxPerEpx(1.0), &platform(), &assets);
     let (_, events) = stack.touch(Phase::Down, PointEpx::new(40.0, 30.0), 2.0, 1, PxPerEpx(1.0), &assets).expect("the pad takes it");
     let EventKind::Pointer(_, sample) = events[0].kind else { panic!("{events:?}") };
     assert_eq!(sample.window_px, PointPx { x: Px(40.0), y: Px(30.0) });
@@ -339,10 +339,10 @@ fn the_same_platform_twice_lays_nothing_out_again() {
 fn a_key_made_later_has_its_rows_and_pending_bytes_count_down() {
     static FILE: [u8; 4] = [1, 2, 3, 4];
     let keys: Images = Images::from_names(["res://a.png", "res://b.png"]);
-    let mut table: ImageTable = ImageTable::new(keys, vec![Some(&FILE[..]), None], vec![true, false], vec![Some((7, 9)), None]);
+    let mut table: ImageTable = ImageTable::new(keys, vec![Some(&FILE[..]), None], vec![true, false], vec![Some(WholeSizePx::new(7, 9)), None]);
     let (a, b): (ImageKey, ImageKey) = (table.get("res://a.png").expect("a key"), table.get("res://b.png").expect("a key"));
     assert!(table.is_lazy(a) && !table.is_lazy(b));
-    assert_eq!((table.size(a), table.size(b)), (Some((7, 9)), None));
+    assert_eq!((table.size(a), table.size(b)), (Some(WholeSizePx::new(7, 9)), None));
 
     let later: ImageKey = table.intern("code://later");
     assert_eq!(later.index(), 2);
@@ -380,21 +380,21 @@ fn an_upload_lands_its_size_and_only_an_unmarked_releasable_picture_is_freed() {
     let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
     let mut renderer: gogo_wgpu::UiRenderer = gogo_wgpu::UiRenderer::new(&gpu.device, wgpu::TextureFormat::Rgba8Unorm, None);
     let keys: Images = Images::from_names(["res://a.png", "res://b.png", "res://kept.png"]);
-    let mut table: ImageTable = ImageTable::new(keys, vec![Some(&FILE_A[..]), Some(&FILE_B[..]), Some(&FILE_KEPT[..])], vec![false; 3], vec![Some((1, 1)); 3]);
+    let mut table: ImageTable = ImageTable::new(keys, vec![Some(&FILE_A[..]), Some(&FILE_B[..]), Some(&FILE_KEPT[..])], vec![false; 3], vec![Some(WholeSizePx::new(1, 1)); 3]);
     let (a, b, kept): (ImageKey, ImageKey, ImageKey) = (ImageKey::from_index(0), ImageKey::from_index(1), ImageKey::from_index(2));
     table.set_release_unused(&[a, b]);
     let from_code: ImageKey = table.intern("code://c");
     let one_pixel: Vec<u8> = vec![255u8; 4];
     for key in [a, b, kept] {
         assert!(table.take_pending(key).is_some());
-        assert!(!table.upload_image(&mut renderer, &gpu.device, &gpu.queue, key, &one_pixel, 1, 1), "the size the header gave stays");
+        assert!(!table.upload_image(&mut renderer, &gpu.device, &gpu.queue, key, &one_pixel, WholeSizePx::new(1, 1)), "the size the header gave stays");
     }
-    assert!(table.upload_image(&mut renderer, &gpu.device, &gpu.queue, from_code, &one_pixel, 1, 1), "the first upload of a picture from code changes its size");
-    assert_eq!(table.size(from_code), Some((1, 1)));
+    assert!(table.upload_image(&mut renderer, &gpu.device, &gpu.queue, from_code, &one_pixel, WholeSizePx::new(1, 1)), "the first upload of a picture from code changes its size");
+    assert_eq!(table.size(from_code), Some(WholeSizePx::new(1, 1)));
     let six_pixels: Vec<u8> = vec![255u8; 3 * 2 * 4];
-    assert!(table.upload_image(&mut renderer, &gpu.device, &gpu.queue, from_code, &six_pixels, 3, 2), "a new size is a change");
-    assert!(!table.upload_image(&mut renderer, &gpu.device, &gpu.queue, from_code, &six_pixels, 3, 2), "the same size again is none");
-    assert_eq!(table.size(from_code), Some((3, 2)));
+    assert!(table.upload_image(&mut renderer, &gpu.device, &gpu.queue, from_code, &six_pixels, WholeSizePx::new(3, 2)), "a new size is a change");
+    assert!(!table.upload_image(&mut renderer, &gpu.device, &gpu.queue, from_code, &six_pixels, WholeSizePx::new(3, 2)), "the same size again is none");
+    assert_eq!(table.size(from_code), Some(WholeSizePx::new(3, 2)));
     assert_eq!(table.pending_count(), 0);
 
     // Only `a` is marked as shown: `b` goes; `a`, the picture without
@@ -407,7 +407,7 @@ fn an_upload_lands_its_size_and_only_an_unmarked_releasable_picture_is_freed() {
     assert!(renderer.has_image(a) && renderer.has_image(from_code) && renderer.has_image(kept));
     assert!(!renderer.has_image(b));
     assert_eq!(table.pending_bytes(b), Some(&FILE_B[..]), "its file is in line to be decoded again");
-    assert_eq!((table.pending_count(), table.size(b)), (1, Some((1, 1))), "layout still knows its size");
+    assert_eq!((table.pending_count(), table.size(b)), (1, Some(WholeSizePx::new(1, 1))), "layout still knows its size");
 
     freed.clear();
     table.release_unmarked(&mut renderer, &gpu.device, &live, &mut freed);

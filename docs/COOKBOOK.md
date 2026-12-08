@@ -2974,7 +2974,7 @@ row gets its own key.
 A page of a TurboDot program keeps no key. It hands the Surface a texture
 in `Page::before_draw`
 (`host.ui.set_picture_texture(NAMES.preview, texture)`), or pixels from
-anywhere (`host.ui.set_picture(NAMES.preview, width, height, rgba)`).
+anywhere (`host.ui.set_picture(NAMES.preview, size, rgba)`).
 `host.ui.clear_picture(NAMES.preview)` takes the picture off again: the
 Surface shows nothing, and the page and the renderer let go of it. A
 Surface holds its picture until then, or until its page is freed, so a
@@ -3047,7 +3047,7 @@ fn before_draw(&mut self, host: &mut Host<'_, AppState>, gpu: &mut PageGpu<'_>) 
     let place = TexturePlacement {
         px_per_epx: PxPerEpx(3.0),
         origin_epx: card.origin(),
-        size_px: ((card.w * PxPerEpx(3.0)).round().0 as u32, (card.h * PxPerEpx(3.0)).round().0 as u32),
+        size_px: (card.size() * PxPerEpx(3.0)).to_whole(),
         turn: None,
     };
     self.card = Some(host.ui.draw_to_texture(gpu, NAMES.card, place));

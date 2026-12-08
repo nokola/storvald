@@ -24,9 +24,9 @@ use gogo_text::{EpxMeasure, TextEngine};
 use gogo_ui::page::StaticPage;
 use gogo_ui::reload::{Refused, Reloader};
 use gogo_ui::{ArrangementId, Buttons, Draw, Event, EventList, ImageKey, Images, Input, KeptFrame, Key, Kind, Locale, MOUSE_ID, Mods, NodeId, NodeName, Orientation, Page, Phase, PropKey, RectEpx, Runtime, ScreenClass, Touch, Value, hit};
-use gogo_ui::{EdgesEpx, Epx, PointEpx, Px, PxPerEpx, SizePx};
+use gogo_ui::{EdgesEpx, Epx, PointEpx, Px, PxPerEpx, WholeSizePx};
 #[cfg(feature = "ads")]
-use gogo_ui::SizeEpx;
+use gogo_ui::{SizeEpx, SizePx};
 
 /// Every picture an app's pages name or its code shows, with what the host
 /// keeps about each: its size, whether it loads late, and the file bytes
@@ -45,7 +45,7 @@ pub struct ImageTable {
     /// starts, so `aspect=natural` lays out before the decode, or written
     /// by `upload_image` for a picture that code shows. `None` = not known
     /// yet.
-    sizes: Vec<Option<(u32, u32)>>,
+    sizes: Vec<Option<WholeSizePx>>,
     /// Whether every line that names the picture says `loading=lazy`.
     is_lazy: Vec<bool>,
     /// The file bytes still to decode. `None` = uploaded, or a picture of
@@ -66,7 +66,7 @@ impl ImageTable {
     /// row per key in each of the three columns.
     ///
     /// WARNING: panics when a column is not as long as `keys`.
-    pub fn new(keys: Images, pending: Vec<Option<&'static [u8]>>, is_lazy: Vec<bool>, sizes: Vec<Option<(u32, u32)>>) -> ImageTable {
+    pub fn new(keys: Images, pending: Vec<Option<&'static [u8]>>, is_lazy: Vec<bool>, sizes: Vec<Option<WholeSizePx>>) -> ImageTable {
         assert!(pending.len() == keys.len() && is_lazy.len() == keys.len() && sizes.len() == keys.len(), "one row per key: {} keys, {} pending, {} lazy, {} sizes", keys.len(), pending.len(), is_lazy.len(), sizes.len());
         let pending_count: usize = pending.iter().filter(|bytes| bytes.is_some()).count();
         let files: Vec<Option<&'static [u8]>> = pending.clone();
@@ -106,10 +106,10 @@ impl ImageTable {
     ///
     /// Returns true when the size changed: page that shows it is laid
     /// out again.
-    pub fn set_size(&mut self, key: ImageKey, width: u32, height: u32) -> bool {
-        let row: &mut Option<(u32, u32)> = &mut self.sizes[key.index()];
-        let has_changed: bool = *row != Some((width, height));
-        *row = Some((width, height));
+    pub fn set_size(&mut self, key: ImageKey, size: WholeSizePx) -> bool {
+        let row: &mut Option<WholeSizePx> = &mut self.sizes[key.index()];
+        let has_changed: bool = *row != Some(size);
+        *row = Some(size);
         has_changed
     }
 
@@ -131,13 +131,13 @@ impl ImageTable {
     }
 
     /// (width, height) in pixels of the picture; `None` until it is known.
-    pub fn size(&self, key: ImageKey) -> Option<(u32, u32)> {
+    pub fn size(&self, key: ImageKey) -> Option<WholeSizePx> {
         self.sizes.get(key.index()).copied().flatten()
     }
 
     /// The sizes by key: what layout measures `aspect=natural` against
     /// (`EpxMeasure::images`).
-    pub fn sizes(&self) -> &[Option<(u32, u32)>] {
+    pub fn sizes(&self) -> &[Option<WholeSizePx>] {
         &self.sizes
     }
 
@@ -242,11 +242,11 @@ impl ImageTable {
     /// Returns whether the size changed. A host that laid the page out
     /// before this call then marks its runtime dirty, or the Image keeps
     /// its old width.
-    pub fn upload_image(&mut self, renderer: &mut gogo_wgpu::UiRenderer, device: &wgpu::Device, queue: &wgpu::Queue, key: ImageKey, rgba: &[u8], width: u32, height: u32) -> bool {
-        let row: &mut Option<(u32, u32)> = self.sizes.get_mut(key.index()).unwrap_or_else(|| panic!("upload_image: key {} is not in this table ({} keys): intern it here first", key.index(), self.keys.len()));
-        let has_changed: bool = *row != Some((width, height));
-        *row = Some((width, height));
-        renderer.write_image_texture_only(device, queue, key, rgba, width, height);
+    pub fn upload_image(&mut self, renderer: &mut gogo_wgpu::UiRenderer, device: &wgpu::Device, queue: &wgpu::Queue, key: ImageKey, rgba: &[u8], size: WholeSizePx) -> bool {
+        let row: &mut Option<WholeSizePx> = self.sizes.get_mut(key.index()).unwrap_or_else(|| panic!("upload_image: key {} is not in this table ({} keys): intern it here first", key.index(), self.keys.len()));
+        let has_changed: bool = *row != Some(size);
+        *row = Some(size);
+        renderer.write_image_texture_only(device, queue, key, rgba, size);
         has_changed
     }
 }
@@ -569,7 +569,7 @@ pub struct TexturePlacement {
     pub px_per_epx: PxPerEpx,
     /// The point of the page, in epx, at the texture's top left.
     pub origin_epx: PointEpx,
-    pub size_px: (u32, u32),
+    pub size_px: WholeSizePx,
     /// `Some((degrees, pivot_epx))`: the node is drawn at this angle in
     /// place of its own rotation; a node with no rotation turns about the
     /// pivot. `None`: as the page shows it.
@@ -611,7 +611,7 @@ pub struct PageUi {
     pub top_draws: Vec<Draw>,
     /// What the last layout was for: the size in device pixels, the scale
     /// and the viewport.
-    laid_out_for: ((u32, u32), PxPerEpx, Option<RectEpx>),
+    laid_out_for: (WholeSizePx, PxPerEpx, Option<RectEpx>),
     /// Whether the page takes a touch that lands on none of its nodes. A
     /// dialog does: a tap beside its buttons stays with it. A toolbar does
     /// not: the finger goes on to what is under it.
@@ -734,7 +734,7 @@ impl PageUi {
             draws: Vec::new(),
             above_children: None,
             top_draws: Vec::new(),
-            laid_out_for: ((0, 0), PxPerEpx(0.0), None),
+            laid_out_for: (WholeSizePx::new(0, 0), PxPerEpx(0.0), None),
             is_modal: false,
             pose: None,
             viewport: None,
@@ -777,7 +777,7 @@ impl PageUi {
     pub fn refresh(&mut self, reload: &mut Reloader) -> Result<bool, Refused> {
         let is_in_step: bool = reload.refresh(&mut self.page, &mut self.runtime)?;
         if is_in_step {
-            self.laid_out_for = ((0, 0), PxPerEpx(0.0), None);
+            self.laid_out_for = (WholeSizePx::new(0, 0), PxPerEpx(0.0), None);
             #[cfg(feature = "ads")]
             {
                 self.ad_banners = ad_banners_of(&self.page);
@@ -794,11 +794,11 @@ impl PageUi {
 
     /// Lays the page out and fills `draws`, when something changed since
     /// the last time. `size` is in device pixels.
-    pub fn relayout(&mut self, size: (u32, u32), px_per_epx: PxPerEpx, assets: &UiAssets) {
+    pub fn relayout(&mut self, size: WholeSizePx, px_per_epx: PxPerEpx, assets: &UiAssets) {
         if !self.runtime.dirty && self.laid_out_for == (size, px_per_epx, self.viewport) {
             return;
         }
-        let viewport: RectEpx = self.viewport.unwrap_or(RectEpx { x: Epx::ZERO, y: Epx::ZERO, w: Px(size.0 as f32) / px_per_epx, h: Px(size.1 as f32) / px_per_epx });
+        let viewport: RectEpx = self.viewport.unwrap_or(RectEpx { x: Epx::ZERO, y: Epx::ZERO, w: Px(size.w as f32) / px_per_epx, h: Px(size.h as f32) / px_per_epx });
         // Here and not at every frame: no touch reaches a page before
         // its first layout, and a new scale lays every page out again.
         self.input.set_px_per_epx(px_per_epx);
@@ -852,7 +852,7 @@ impl PageUi {
     /// changed. `size` is in device pixels.
     ///
     /// Returns true while something still moves.
-    pub fn frame(&mut self, dt: f32, size: (u32, u32), px_per_epx: PxPerEpx, platform: &PagePlatform, assets: &UiAssets) -> bool {
+    pub fn frame(&mut self, dt: f32, size: WholeSizePx, px_per_epx: PxPerEpx, platform: &PagePlatform, assets: &UiAssets) -> bool {
         platform.apply(&self.page, &mut self.runtime);
         let mut is_moving: bool = self.runtime.tick(&mut self.page, dt);
         if self.kept.is_laid_out() {
@@ -918,8 +918,8 @@ impl PageUi {
         if !self.kept.is_laid_out() || *corner != Epx(0.0) || color.to_f32()[3] < 1.0 {
             return false;
         }
-        let ((width_px, height_px), px_per_epx, _) = self.laid_out_for;
-        let whole: RectEpx = self.viewport.unwrap_or(RectEpx::at(PointEpx::ZERO, SizePx::new(width_px as f32, height_px as f32) / px_per_epx));
+        let (size_px, px_per_epx, _) = self.laid_out_for;
+        let whole: RectEpx = self.viewport.unwrap_or(RectEpx::at(PointEpx::ZERO, size_px.to_size_px() / px_per_epx));
         rect.x <= whole.x + COVER_SLACK_EPX && rect.y <= whole.y + COVER_SLACK_EPX && rect.x + rect.w >= whole.x + whole.w - COVER_SLACK_EPX && rect.y + rect.h >= whole.y + whole.h - COVER_SLACK_EPX
     }
 
@@ -933,8 +933,8 @@ impl PageUi {
         if !self.kept.is_laid_out() {
             return false;
         }
-        let ((width_px, height_px), px_per_epx, _) = self.laid_out_for;
-        let whole: RectEpx = self.viewport.unwrap_or(RectEpx::at(PointEpx::ZERO, SizePx::new(width_px as f32, height_px as f32) / px_per_epx));
+        let (size_px, px_per_epx, _) = self.laid_out_for;
+        let whole: RectEpx = self.viewport.unwrap_or(RectEpx::at(PointEpx::ZERO, size_px.to_size_px() / px_per_epx));
         let look = self.kept.look();
         self.page.node_ids().filter(|node| self.page.nodes[*node].kind == Kind::Surface && !look.gone(&self.page, *node) && !look.hidden(&self.page, *node)).any(|node| {
             let rect: RectEpx = self.kept.rects()[node.index()];
@@ -1266,7 +1266,7 @@ impl PageStack {
     /// position set from the height the layout just gave): its write shows
     /// in this frame's drawing, where the old value would show for one
     /// frame. A page nobody wrote into costs nothing.
-    pub fn relayout_dirty(&mut self, size: (u32, u32), px_per_epx: PxPerEpx, assets: &UiAssets) {
+    pub fn relayout_dirty(&mut self, size: WholeSizePx, px_per_epx: PxPerEpx, assets: &UiAssets) {
         for (_, page) in self.iter_mut() {
             page.relayout(size, px_per_epx, assets);
         }
@@ -1312,7 +1312,7 @@ impl PageStack {
     /// changed. `size` is in device pixels.
     ///
     /// Returns true while something still moves.
-    pub fn frame(&mut self, dt: f32, size: (u32, u32), px_per_epx: PxPerEpx, platform: &PagePlatform, assets: &UiAssets) -> bool {
+    pub fn frame(&mut self, dt: f32, size: WholeSizePx, px_per_epx: PxPerEpx, platform: &PagePlatform, assets: &UiAssets) -> bool {
         let mut is_moving: bool = false;
         for (_, page) in self.iter_mut() {
             is_moving |= page.frame(dt, size, px_per_epx, platform, assets);
@@ -1322,7 +1322,7 @@ impl PageStack {
 
     /// Lays out one page now, for a host that reads its rectangles between
     /// two frames.
-    pub fn relayout(&mut self, id: PageId, size: (u32, u32), px_per_epx: PxPerEpx, assets: &UiAssets) {
+    pub fn relayout(&mut self, id: PageId, size: WholeSizePx, px_per_epx: PxPerEpx, assets: &UiAssets) {
         self.get_mut(id).relayout(size, px_per_epx, assets);
     }
 
@@ -1662,7 +1662,7 @@ mod tests {
         let (first, second): (NodeId, NodeId) = (page.page.find("first").expect("first"), page.page.find("second").expect("second"));
         let write_then_lay_out = |page: &mut PageUi, node: NodeId, picture: ImageKey| -> bool {
             page.runtime.set_prop(node, PropKey::Source, Value::VImage(picture));
-            page.relayout((100, 100), PxPerEpx(1.0), &assets);
+            page.relayout(WholeSizePx::new(100, 100), PxPerEpx(1.0), &assets);
             assets.take_layout_news() & PICTURE_LET_GO != 0
         };
 
@@ -1676,7 +1676,7 @@ mod tests {
         for _ in 0..3 {
             assert!(!write_then_lay_out(&mut page, first, sprite_2) && !write_then_lay_out(&mut page, first, sprite_1), "a sprite swap lets nothing go");
         }
-        page.relayout((200, 100), PxPerEpx(1.0), &assets);
+        page.relayout(WholeSizePx::new(200, 100), PxPerEpx(1.0), &assets);
         assert_eq!(assets.take_layout_news() & PICTURE_LET_GO, 0, "a layout for a new size with nothing written lets nothing go");
     }
 }

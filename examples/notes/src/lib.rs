@@ -83,7 +83,7 @@ mod tests {
     use turbodot::Program;
     use turbodot::prelude::*;
     use turbodot::gogo::{Phase, PropKey, PxPerDp, RectEpx, Visibility};
-    use turbodot::orientation::{DeviceOrientation, WholeSizePx};
+    use turbodot::orientation::DeviceOrientation;
     use turbodot::screen::{EdgesEpx, Screen, SizeEpx};
 
     use super::*;
@@ -150,7 +150,7 @@ mod tests {
     fn prepare_frame(program: &mut Program<AppState>, renderer: &mut gogo_wgpu::UiRenderer, gpu: &turbodot::Gpu) {
         program.gpu_draw(renderer, gpu);
         let px_per_epx: PxPerEpx = program.px_per_epx();
-        let size_px: (u32, u32) = ((program.size().w * px_per_epx).round().0 as u32, (program.size().h * px_per_epx).round().0 as u32);
+        let size_px: WholeSizePx = (program.size() * px_per_epx).to_whole();
         renderer.prepare_pages(&gpu.device, &gpu.queue, &*program, px_per_epx, size_px, &mut program.assets().text.borrow_mut(), program.assets().locale.as_deref());
     }
 
@@ -1651,14 +1651,14 @@ mod tests {
                     return;
                 }
                 let own: RectEpx = host.ui.layout().expect("laid out").rect(EDIT.save_note);
-                self.own_tile = Some(host.ui.draw_to_texture(gpu, EDIT.save_note, TexturePlacement { px_per_epx: PxPerEpx(1.0), origin_epx: own.origin(), size_px: (own.w.round().0 as u32, own.h.round().0 as u32), turn: None }));
+                self.own_tile = Some(host.ui.draw_to_texture(gpu, EDIT.save_note, TexturePlacement { px_per_epx: PxPerEpx(1.0), origin_epx: own.origin(), size_px: (own.size() * PxPerEpx(1.0)).to_whole(), turn: None }));
                 let art: OffScreenPage = self.art.expect("kept in `loaded`");
                 let button: RectEpx = gpu.off_screen_ui(art).expect("laid out by the frame before this draw").layout().expect("laid out").rect(FOOTER.add_sample);
-                let size_px: (u32, u32) = ((button.w * ART_PX_PER_EPX).round().0 as u32, (button.h * ART_PX_PER_EPX).round().0 as u32);
+                let size_px: WholeSizePx = (button.size() * ART_PX_PER_EPX).to_whole();
                 self.art_tile = gpu.draw_to_texture(art, FOOTER.add_sample, TexturePlacement { px_per_epx: ART_PX_PER_EPX, origin_epx: button.origin(), size_px, turn: None });
                 let notes: OffScreenPage = self.notes.expect("kept in `loaded`");
                 let icon: RectEpx = gpu.off_screen_ui(notes).expect("laid out").layout().expect("laid out").rect(HOME.note_icon);
-                self.icon_tile = gpu.draw_to_texture(notes, HOME.note_icon, TexturePlacement { px_per_epx: PxPerEpx(1.0), origin_epx: icon.origin(), size_px: (icon.w.round().0 as u32, icon.h.round().0 as u32), turn: None });
+                self.icon_tile = gpu.draw_to_texture(notes, HOME.note_icon, TexturePlacement { px_per_epx: PxPerEpx(1.0), origin_epx: icon.origin(), size_px: (icon.size() * PxPerEpx(1.0)).to_whole(), turn: None });
             }
         }
         /// Bytes of `texture`, row by row from the top, four a pixel.
@@ -2441,7 +2441,7 @@ mod tests {
             ui.draws.iter().any(|draw| matches!(draw, turbodot::gogo::Draw::Image { rect: drawn, .. } if *drawn == rect))
         };
         assert!(shows_a_picture(&program), "the Surface draws the picture the page's code made");
-        program.ui_mut().set_picture(SETTINGS.made_in_code, 20, 6, vec![0xFF; 20 * 6 * 4]);
+        program.ui_mut().set_picture(SETTINGS.made_in_code, WholeSizePx::new(20, 6), vec![0xFF; 20 * 6 * 4]);
         frame(&mut program, 0.016);
         let made: RectEpx = program.ui().layout().expect("laid out").rect(SETTINGS.made_in_code);
         assert_eq!((made.w, made.h), (side, side), "the second picture is fitted into the same Surface");
@@ -2467,7 +2467,7 @@ mod tests {
         let side: Epx = Epx(MADE_PICTURE_SIDE_PX as f32);
         let made: RectEpx = program.ui().layout().expect("laid out").rect(SETTINGS.made_in_code);
         assert_eq!((made.w, made.h), (side, side), "the Surface keeps the size its file gives it");
-        program.ui_mut().set_picture(SETTINGS.made_in_code, 4, 4, vec![0xFF; 4 * 4 * 4]);
+        program.ui_mut().set_picture(SETTINGS.made_in_code, WholeSizePx::new(4, 4), vec![0xFF; 4 * 4 * 4]);
         frame(&mut program, 0.016);
         assert!(shows_a_picture(&program), "a picture set after shows again");
     }
@@ -2485,7 +2485,7 @@ mod tests {
         open_settings(&mut program, 1.0);
         let shaped: RectEpx = program.ui().layout().expect("laid out").rect(SETTINGS.made_shaped);
         assert_eq!((shaped.w, shaped.h), (Epx(24.0), Epx(12.0)), "a 24 x 12 picture in a Surface 12 tall");
-        program.ui_mut().set_picture(SETTINGS.made_shaped, 6, 12, vec![0xFF; 6 * 12 * 4]);
+        program.ui_mut().set_picture(SETTINGS.made_shaped, WholeSizePx::new(6, 12), vec![0xFF; 6 * 12 * 4]);
         frame(&mut program, 0.016);
         let shaped: RectEpx = program.ui().layout().expect("laid out").rect(SETTINGS.made_shaped);
         assert_eq!((shaped.w, shaped.h), (Epx(6.0), Epx(12.0)), "a 6 x 12 picture");
@@ -2569,7 +2569,7 @@ mod tests {
         // A slice taken off takes its rectangle along: pixels set after
         // show whole.
         program.ui_mut().clear_picture(SETTINGS.made_shaped);
-        program.ui_mut().set_picture(SETTINGS.made_shaped, 4, 12, vec![0xFF; 4 * 12 * 4]);
+        program.ui_mut().set_picture(SETTINGS.made_shaped, WholeSizePx::new(4, 12), vec![0xFF; 4 * 12 * 4]);
         frame(&mut program, 0.016);
         program.gpu_draw(&mut renderer, &gpu);
         let shaped: RectEpx = program.ui().layout().expect("laid out").rect(SETTINGS.made_shaped);
@@ -2702,7 +2702,7 @@ mod tests {
         }
 
         let red: Vec<u8> = RED.repeat((MADE_PICTURE_SIDE_PX * MADE_PICTURE_SIDE_PX) as usize);
-        program.ui_mut().set_picture(SETTINGS.made_in_code, MADE_PICTURE_SIDE_PX, MADE_PICTURE_SIDE_PX, red);
+        program.ui_mut().set_picture(SETTINGS.made_in_code, WholeSizePx::new(MADE_PICTURE_SIDE_PX, MADE_PICTURE_SIDE_PX), red);
         frame(&mut program, 0.016);
         let picture: turbodot::Picture = gpu.draw_program(&mut program).expect("the pages are drawn");
         assert_eq!(picture.at(x, y), RED, "the second picture in the first one's place");
@@ -2781,7 +2781,7 @@ mod tests {
         let mut host_pages: PageStack = PageStack::new();
         let settings: PageId = host_pages.add(PageUi::from_static(&settings_page::PAGE));
         let platform: PagePlatform = PagePlatform::new(EdgesEpx::ZERO, Orientation::from_view(SIZE_EPX), ScreenClass::from_view(SIZE_EPX), None);
-        host_pages.frame(0.0, (SIZE_EPX.w.0 as u32, SIZE_EPX.h.0 as u32), PxPerEpx(1.0), &platform, program.assets());
+        host_pages.frame(0.0, (SIZE_EPX * PxPerEpx(1.0)).to_whole(), PxPerEpx(1.0), &platform, program.assets());
         let place: RectEpx = host_pages.get(settings).layout().expect("laid out").rect(SETTINGS.banner);
         let (x, y): (u32, u32) = ((place.x + place.w / 2.0).0 as u32, (place.y + place.h / 2.0).0 as u32);
 
@@ -2868,7 +2868,7 @@ mod tests {
         let (icon, banner) = (table.get("res://assets/note.png").expect("the png"), table.get("res://assets/banner.jpg").expect("the jpeg"));
         assert!(!table.is_lazy(icon), "the home page names the png with no mark");
         assert!(table.is_lazy(banner), "every line that names the jpeg says lazy");
-        assert_eq!((table.size(icon), table.size(banner)), (Some((24, 24)), Some((64, 16))));
+        assert_eq!((table.size(icon), table.size(banner)), (Some(WholeSizePx::new(24, 24)), Some(WholeSizePx::new(64, 16))));
         assert_eq!(table.pending_count(), 2, "both still to decode");
     }
 
@@ -3766,9 +3766,9 @@ mod tests {
     #[derive(Default)]
     struct ScreenReadingPage {
         /// The screen's width in device pixels, as the last frame read it.
-        width_seen_px: i32,
+        width_seen_px: u32,
         /// The width the page kept at a save, once it came back.
-        width_kept_px: Option<i32>,
+        width_kept_px: Option<u32>,
     }
 
     impl Page<AppState> for ScreenReadingPage {
@@ -3785,11 +3785,11 @@ mod tests {
     }
 
     impl turbodot::Restorable<AppState> for ScreenReadingPage {
-        type Saved = i32;
-        fn save(&self, host: &turbodot::SaveHost<AppState>) -> i32 {
+        type Saved = u32;
+        fn save(&self, host: &turbodot::SaveHost<AppState>) -> u32 {
             host.device.screen().size_px.w
         }
-        fn restore(saved: i32, _app: &mut AppState) -> Option<ScreenReadingPage> {
+        fn restore(saved: u32, _app: &mut AppState) -> Option<ScreenReadingPage> {
             Some(ScreenReadingPage { width_seen_px: 0, width_kept_px: Some(saved) })
         }
     }
@@ -3805,7 +3805,7 @@ mod tests {
         program.restorable::<ScreenReadingPage, _>();
         program.go(ScreenReadingPage::default());
         let_the_slides_end(&mut program);
-        let width_px: i32 = program.screen().size_px.w;
+        let width_px: u32 = program.screen().size_px.w;
         assert!(width_px > 0);
         assert_eq!(program.page::<ScreenReadingPage>().expect("on screen").width_seen_px, width_px);
         let saved: turbodot::SavedPages = program.save_pages();

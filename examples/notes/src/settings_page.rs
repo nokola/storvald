@@ -14,7 +14,7 @@ pub const MADE_PICTURE_SIDE_PX: u32 = 12;
 pub const MADE_PICTURE_COLOR: [u8; 4] = [0x30, 0xC0, 0x60, 0xFF];
 /// Size of the picture page makes for its `madeShaped` Surface, in
 /// pixels: twice as wide as tall. The Surface takes that shape.
-pub const SHAPED_PICTURE_SIZE_PX: (u32, u32) = (24, 12);
+pub const SHAPED_PICTURE_SIZE_PX: WholeSizePx = WholeSizePx::new(24, 12);
 
 pub struct SettingsPage {
     /// Count of notes at page's last open.
@@ -50,9 +50,9 @@ impl CachedPage<AppState> for SettingsPage {
         // Picture made here: needs no file and no GPU. Engine uploads it
         // when a frame is drawn.
         let pixels: Vec<u8> = MADE_PICTURE_COLOR.repeat((MADE_PICTURE_SIDE_PX * MADE_PICTURE_SIDE_PX) as usize);
-        host.ui.set_picture(NAMES.made_in_code, MADE_PICTURE_SIDE_PX, MADE_PICTURE_SIDE_PX, pixels);
-        let (width, height): (u32, u32) = SHAPED_PICTURE_SIZE_PX;
-        host.ui.set_picture(NAMES.made_shaped, width, height, MADE_PICTURE_COLOR.repeat((width * height) as usize));
+        host.ui.set_picture(NAMES.made_in_code, WholeSizePx::new(MADE_PICTURE_SIDE_PX, MADE_PICTURE_SIDE_PX), pixels);
+        let shaped: WholeSizePx = SHAPED_PICTURE_SIZE_PX;
+        host.ui.set_picture(NAMES.made_shaped, shaped, MADE_PICTURE_COLOR.repeat((shaped.w * shaped.h) as usize));
     }
 
     fn show(&mut self, host: &mut Host<AppState>) {

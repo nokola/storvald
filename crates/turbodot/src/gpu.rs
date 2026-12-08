@@ -9,7 +9,7 @@ use gogo_wgpu::UiRenderer;
 
 use crate::app::App;
 use crate::program::Program;
-use gogo_ui::{PxPerEpx, SizeEpx};
+use gogo_ui::{PxPerEpx, SizeEpx, WholeSizePx};
 
 /// Format of the depth buffer of a program with a `Surface draw=gpu,
 /// depth=true`: 32-bit float.
@@ -19,15 +19,15 @@ use gogo_ui::{PxPerEpx, SizeEpx};
 /// all take it.
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
-/// A depth buffer of `width` x `height` device pixels for one pass.
+/// A depth buffer of `size` device pixels for one pass.
 ///
 /// Needed by a host that draws a program in a window of its own, when
 /// the program says a depth format (`Program::depth_format`): its pass
 /// takes one of the window's size, made again at each new size.
-pub fn depth_buffer(device: &wgpu::Device, format: wgpu::TextureFormat, width: u32, height: u32) -> wgpu::TextureView {
+pub fn depth_buffer(device: &wgpu::Device, format: wgpu::TextureFormat, size: WholeSizePx) -> wgpu::TextureView {
     let texture: wgpu::Texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("depth"),
-        size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        size: wgpu::Extent3d { width: size.w, height: size.h, depth_or_array_layers: 1 },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -180,7 +180,7 @@ impl Gpu {
             return Err("the program has had no frame yet: call `Program::frame` first".to_string());
         }
         let px_per_epx: PxPerEpx = program.px_per_epx();
-        let size: (u32, u32) = (((program.size().w * px_per_epx).round().0 as u32).max(1), ((program.size().h * px_per_epx).round().0 as u32).max(1));
+        let size: WholeSizePx = (program.size() * px_per_epx).to_whole().at_least_one();
         // A format that stores colors as written: the renderer writes
         // sRGB-encoded values.
         let format: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -195,7 +195,7 @@ impl Gpu {
         renderer.prepare_pages(&self.device, &self.queue, &lists, px_per_epx, size, &mut program.assets.text.borrow_mut(), None);
         let texture: wgpu::Texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("a program's picture"),
-            size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d { width: size.w, height: size.h, depth_or_array_layers: 1 },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -205,7 +205,7 @@ impl Gpu {
             texture_binding_view_dimension: None,
         });
         let view = texture.create_view(&Default::default());
-        let depth: Option<wgpu::TextureView> = depth_format.map(|depth_format| depth_buffer(&self.device, depth_format, size.0, size.1));
+        let depth: Option<wgpu::TextureView> = depth_format.map(|depth_format| depth_buffer(&self.device, depth_format, size));
         let mut encoder = self.device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -223,9 +223,9 @@ impl Gpu {
             });
         }
         self.queue.submit([encoder.finish()]);
-        let mut bytes: Vec<u8> = self.read_back(&texture, size.0, size.1)?;
+        let mut bytes: Vec<u8> = self.read_back(&texture, size.w, size.h)?;
         straight_from_premul(&mut bytes);
-        Ok(Picture { width: size.0, height: size.1, pixels: Buf_Straight_Srgb_4xU8_RGBA { Bytes: bytes.into_boxed_slice() } })
+        Ok(Picture { width: size.w, height: size.h, pixels: Buf_Straight_Srgb_4xU8_RGBA { Bytes: bytes.into_boxed_slice() } })
     }
 
     /// The bytes of a texture of `w` x `h` pixels, row by row, still
