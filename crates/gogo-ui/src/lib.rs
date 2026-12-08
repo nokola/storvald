@@ -38,6 +38,7 @@ pub mod repeat;
 pub mod runtime;
 pub mod surface;
 pub mod tree;
+pub mod units;
 pub mod widget;
 
 pub use choice::{Choice, PickName};
@@ -56,6 +57,7 @@ pub use runtime::{Resolved, Runtime, resolve, resolve_animated};
 pub use popup::{PopupAlign, PopupSide};
 pub use repeat::{RepeatName, RepeatNames, RowNames};
 pub use surface::{CommandSurface, GpuSurface, PictureSurface, SurfaceAsk, SurfaceCommands, SurfaceDraw};
+pub use units::{EdgesEpx, EdgesPx, Epx, Mpx, MpxPerPx, PointEpx, PointPx, Px, PxPerEpx, RectEpx, RectPx, SizeEpx, SizePx};
 pub use widget::{Rows, Signals, Widget, WidgetCx, WidgetEvent, WidgetSet, WidgetShape};
 
 use std::path::{Path, PathBuf};
