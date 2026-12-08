@@ -1,4 +1,4 @@
-# `first_frame_of_list_page` at commit 35aadf7022060becab11ebf5585adc02cfa15054: instructions by function, 17062172 in all.
+# `first_frame_of_list_page` at commit 163705746028255cb9200dbbae8cd1faeaf1bc9e: instructions by function, 17062596 in all.
 # A function's own code only: what it calls is counted at the called function.
 1547203 <gogo_ui::page::Page>::kind_default::{closure#0}
 1280270 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -61,7 +61,7 @@
 49692 <parley_engine::shape::shaped_text::FontMetrics>::from_harfrust_font
 47894 <harfrust::shaper_font::ShaperFont>::default_nominal_glyph
 47430 <gogo_ui::layout::Lay>::stack_min
-47016 <gogo_text::TextEngine>::measure
+47278 <gogo_text::TextEngine>::measure
 46096 <icu_segmenter::provider::v1::BreakState as zerovec::ule::AsULE>::from_unaligned
 45896 <gogo_text::parley_parts::ParleyParts>::build
 43709 <gogo_ui::tree::PlacedTree>::build
@@ -97,7 +97,7 @@
 24770 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
 24644 parley::analysis::analyze_text::<()>
 24635 gogo_ui::runtime::resolve_into::{closure#46}
-24026 __memcmp_avx2_movbe
+24031 __memcmp_avx2_movbe
 23230 <parley::resolve::ResolveContext>::resolve_entire_style_set::<()>
 23028 parley::layout::alignment::align::<()>
 22624 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
@@ -122,7 +122,7 @@
 16405 gogo_ui::runtime::own_word
 16160 <fontique::collection::Inner>::fallback_families::<fontique::fallback::FallbackKey>
 16160 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeInstanceId, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeInstanceKey, parley_engine::shape::shaper::shape_segment<parley::shape::FontSelector<()>>::{closure#0}::{closure#1}>
-15906 <hashbrown::map::HashMap<u64, gogo_text::KeptMeasure, std::hash::random::RandomState>>::insert
+16063 <hashbrown::map::HashMap<u64, gogo_text::KeptMeasure, std::hash::random::RandomState>>::insert
 15756 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeInstanceId, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeInstanceKey, <parley_engine::shape::shaper::Shaper>::font_metrics::{closure#1}>
 15352 <read_fonts::model::font::Font>::feature_variations
 15352 core::ptr::drop_glue::<parley_engine::shape::reshape::CachedFragment>
