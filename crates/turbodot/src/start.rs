@@ -17,7 +17,6 @@ use std::time::{Duration, Instant};
 use gogo_ui::page::{NO_STR, PropKey, Value};
 use gogo_ui::ImageKey;
 use gogo_ui::{Buttons, Draw, Event, EventKind, EventList, MOUSE_ID, Mods, Page, Phase, PxPoint, Rect, Tool, Touch};
-use gogo_text::TextPx;
 use gogo_wgpu::UiRenderer;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalSize};
@@ -1399,14 +1398,6 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             self.ui.relayout_all(screen, epx);
             let warmed = self.ui.load_pictures_for_draws(&core.program_gpu, &mut core.ui_renderer, false);
             log::info!("TURBODOT_BOOT {warmed} images warmed for the first frame");
-        }
-        // Warm the glyphs the pages use so the first frame that shows text shapes nothing new.
-        {
-            let mut text = self.ui.program.assets().text.borrow_mut();
-            let epx = self.epx();
-            for size in [15.0f32, 18.0, 14.29, 16.19, 22.86] {
-                text.warm("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,:;!?'-•()", TextPx::from_epx(size, epx).font_size, None);
-            }
         }
         // A shot pictures the rest pose: no entrance anims.
         if self.options.shot.is_none() {
