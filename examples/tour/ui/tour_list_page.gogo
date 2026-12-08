@@ -1,0 +1,39 @@
+// The window's first page: a button per page of the tour. Only
+// `src/main.rs` opens it; the docs and the tests use none of it.
+uses "look.gogo"
+
+View tourListPage background=$back, padding=16 {
+    Column spacing=12, width=fill {
+        Label title text="TurboDot tour", font_size=24, font_color=$ink
+        Label hint text="Esc on a page comes back to this list.", font_color=$ink
+        Grid cols=[fill, fill], spacing=8, width=fill {
+            row {
+                Button home .Plain text="Home: notes, a splash, a menu, a font"
+                Button edit .Plain text="Edit: a new note, a photo, today's date"
+            }
+            row {
+                Button settings .Plain text="Settings: the app's language"
+                Button help .Plain text="Help: a page made ahead of its open"
+            }
+            row {
+                Button collage .Plain text="Collage: photos moved with one finger or two"
+                Button fit .Plain text="Fit: a picture sized from where layout put it"
+            }
+            row {
+                Button screen .Plain text="Screen: the window's size in pixels"
+                Button card .Plain text="Card: part of a page drawn to a texture"
+            }
+            row {
+                Button gallery .Plain text="Gallery: a page drawn off screen"
+                Button shop .Plain text="Shop: a model drawn with GPU calls"
+            }
+            row {
+                Button world .Plain text="World: 3D, a camera the mouse turns"
+                Button drawer .Plain text="Drawer: a widget that slides open"
+            }
+            row {
+                Button counter .Plain text="Counter: a widget with code"
+            }
+        }
+    }
+}

@@ -140,7 +140,7 @@ Source, [examples/window/src/main.rs](examples/window/src/main.rs), contains the
 | `docs/gogo-errors.md` | one teaching entry per diagnostic code, with a checked wrong-and-fixed example for the common ones |
 | `docs/gogo-design.md` | how the crate works inside |
 | `docs/examples/` | the sample project the docs speak about: a shared theme, a guided tour in one file, and `host_tour.rs`, the host program the docs' Rust examples of gogo are cut from |
-| `examples/tour` | the TurboDot program the docs' Rust examples of TurboDot are cut from, with a test for each recipe |
+| `examples/tour` | the TurboDot program the docs' Rust examples of TurboDot are cut from, with a test for each recipe. `cargo run -p turbodot-example-tour` opens its pages in a window |
 | `docs/design/` | notes from when the language was designed; history, not reference |
 | `vscode/` | the VS Code extension: syntax colors, comment toggling, brackets |
 | `scripts/test-packages.sh` | packs each crate the way crates.io gets it and runs its tests from the package |

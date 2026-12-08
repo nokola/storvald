@@ -12,6 +12,9 @@
 //! gogo with no TurboDot are cut from `docs/examples/host_tour.rs`, but
 //! for the ones that use names a build writes: those are in
 //! `built_names` here, with a small host of their own.
+//!
+//! `main.rs` opens the pages in a window, from a list:
+//! `cargo run -p turbodot-example-tour`.
 
 turbodot::built_pages!();
 
@@ -20,6 +23,7 @@ use turbodot::{AppHost, Program};
 
 use edit::EditPage;
 use home::HomePage;
+use toast::ToastPage;
 
 /// Program-wide state. Every page reaches it as `host.app`.
 #[derive(Default)]
@@ -100,6 +104,9 @@ fn german_texts() -> Locale {
 /// Returns why the pages could not show.
 pub fn program(saved_pick: Option<String>) -> Result<Program<AppState>, String> {
     let mut program: Program<AppState> = Program::new(&ui::BUILT, AppState::default(), HomePage::default())?;
+    // The layer that says a line above every page. Added here, once: a
+    // page's `loaded` runs again for each page made.
+    program.add_layer(ToastPage::default());
     program.restorable::<EditPage, _>();
     program.set_translations("en", |tag| match tag {
         "de" | "de-DE" | "de-AT" => Some(german_texts()),
@@ -146,10 +153,8 @@ pub mod home {
         const PAGE: &'static BuiltPage = &PAGE;
         type Handler = Handler;
 
-        /// Once, when the page is made: the splash in its place, and the
-        /// layer that says a line above every page.
+        /// Once, when the page is made: the splash in its place.
         fn loaded(&mut self, host: &mut Host<AppState>) {
-            host.nav.add_layer(ToastPage::default());
             host.nav.set_child_page(NAMES.welcome, WelcomePage);
             // Made now, opened later: that open finds its nodes built.
             host.nav.preload_if_cache_enabled(HelpPage);
