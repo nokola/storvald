@@ -3002,11 +3002,12 @@ node: the code needs the node's rectangle of THIS frame. In
 `frame` runs before layout. So after the phone is turned, the picture
 would sit in the old place for one frame.
 
-A page of a TurboDot program writes it in `Page::after_layout`:
+A page of a TurboDot program writes it in `Page::after_layout`, which
+gets the layout of this frame as `layout`:
 
 ```rust
-fn after_layout(&mut self, host: &mut Host<'_, AppState>) {
-    let room: Rect = host.ui.rect(NAMES.room);
+fn after_layout(&mut self, host: &mut Host<'_, AppState>, layout: &Layout<'_>) {
+    let room: Rect = layout.rect(NAMES.room);
     if room != self.fitted_for {
         self.fitted_for = room;
         host.ui.runtime.set_prop(NAMES.picture, PropKey::Width, Value::VNum(room.w.min(room.h)));
@@ -3020,6 +3021,10 @@ fn after_layout(&mut self, host: &mut Host<'_, AppState>) {
   frame shows the old place.
 - Write only what changed, as above. A page that writes at every call is
   laid out twice in every frame that lays it out.
+- Anywhere else, a page asks `host.ui.layout()` for its last layout.
+  The answer is `None` until the page was laid out once: in `loaded`,
+  in `show`, in its first `frame`. So no code reads a rectangle that
+  does not exist yet.
 
 ---
 
@@ -3036,8 +3041,9 @@ fn before_draw(&mut self, host: &mut Host<'_, AppState>, gpu: &mut PageGpu<'_>) 
     if !self.is_card_wanted {
         return;
     }
+    let Some(layout) = host.ui.layout() else { return };
     self.is_card_wanted = false;
-    let card: Rect = host.ui.rect(NAMES.card);
+    let card: Rect = layout.rect(NAMES.card);
     let place = TexturePlacement {
         px_per_epx: 3.0,
         origin_epx: (card.x, card.y),

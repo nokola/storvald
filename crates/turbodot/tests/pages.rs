@@ -82,7 +82,7 @@ fn the_outline_gives_each_node_its_kind_its_name_and_its_rectangle() {
     let outline: String = stack.get(id).outline();
     let lines: Vec<&str> = outline.lines().collect();
     assert_eq!(lines, ["View bottom x=0 y=0 w=400 h=300", "  Button wide x=0 y=0 w=300 h=200"], "{outline}");
-    let wide: Rect = stack.get(id).rect(stack.get(id).node("wide"));
+    let wide: Rect = stack.get(id).layout().expect("laid out").rect(stack.get(id).node("wide"));
     assert_eq!((wide.x, wide.y, wide.w, wide.h), (0.0, 0.0, 300.0, 200.0));
 }
 

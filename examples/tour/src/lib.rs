@@ -456,8 +456,8 @@ pub mod fit {
 
         fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<Handler>) {}
 
-        fn after_layout(&mut self, host: &mut Host<'_, AppState>) {
-            let room: Rect = host.ui.rect(NAMES.room);
+        fn after_layout(&mut self, host: &mut Host<'_, AppState>, layout: &Layout<'_>) {
+            let room: Rect = layout.rect(NAMES.room);
             if room != self.fitted_for {
                 self.fitted_for = room;
                 host.ui.runtime.set_prop(NAMES.picture, PropKey::Width, Value::VNum(room.w.min(room.h)));
@@ -546,8 +546,9 @@ pub mod card {
             if !self.is_card_wanted {
                 return;
             }
+            let Some(layout) = host.ui.layout() else { return };
             self.is_card_wanted = false;
-            let card: Rect = host.ui.rect(NAMES.card);
+            let card: Rect = layout.rect(NAMES.card);
             let place = TexturePlacement {
                 px_per_epx: 3.0,
                 origin_epx: (card.x, card.y),
@@ -1177,7 +1178,7 @@ mod tests {
     /// A tap on the splash's button, and the frame in which the home page
     /// hears its signal.
     fn press_start(program: &mut Program<AppState>) {
-        let start: Rect = program.child_page_ui(HOME.welcome).expect("the splash is set").rect(WELCOME.start);
+        let start: Rect = program.child_page_ui(HOME.welcome).expect("the splash is set").layout().expect("laid out").rect(WELCOME.start);
         let (x, y): (f32, f32) = (start.x + start.w / 2.0, start.y + start.h / 2.0);
         assert!(program.touch(Phase::Down, x, y, 0.5));
         program.touch(Phase::Up, x, y, 0.55);
@@ -1221,7 +1222,7 @@ mod tests {
         let mut program: Program<AppState> = started();
         program.go(CollagePage::default());
         let_the_slides_end(&mut program);
-        let board: Rect = program.ui().rect(COLLAGE.board);
+        let board: Rect = program.ui().layout().expect("laid out").rect(COLLAGE.board);
         program.pointer(Touch { phase: Phase::Down, x: board.x + 50.0, y: board.y + 50.0, t: 1.0, id: 1, ..Touch::PLAIN });
         assert_eq!(program.page::<CollagePage>().expect("on screen").fingers, [1]);
         program.paused();
@@ -1333,7 +1334,7 @@ mod tests {
         }
         assert!(!frame(&mut program, 0.016), "a still page: no frame is asked for");
         assert!(program.with_page::<ToastPage>(|toast, host| toast.say(host, "Saved")));
-        let shows = |program: &Program<AppState>| -> bool { let plate: Rect = program.layer_ui::<ToastPage>().expect("the toast").rect(TOAST.plate); plate.w > 0.0 && plate.h > 0.0 };
+        let shows = |program: &Program<AppState>| -> bool { let plate: Rect = program.layer_ui::<ToastPage>().expect("the toast").layout().expect("laid out").rect(TOAST.plate); plate.w > 0.0 && plate.h > 0.0 };
         assert!(frame(&mut program, 0.5), "the line shows: the toast needs frames");
         assert!(shows(&program));
         assert!(frame(&mut program, 1.0));
@@ -1352,13 +1353,13 @@ mod tests {
         // A long title: the bold face is wider by more than a rounding.
         program.ui_mut().set_text(HOME.caption, "Notes of every kind, in one row");
         frame(&mut program, 0.016);
-        let width_before: f32 = program.ui().rect(HOME.caption).w;
+        let width_before: f32 = program.ui().layout().expect("laid out").rect(HOME.caption).w;
         program.tap(HOME.pick_font, 2.0);
         frame(&mut program, 0.016);
         let mut has_face: bool = false;
         assert!(program.with_page::<HomePage>(|_, host| has_face = host.fonts.has_face("picked://daniel")));
         assert!(has_face, "the page's code added the face");
-        let width: f32 = program.ui().rect(HOME.caption).w;
+        let width: f32 = program.ui().layout().expect("laid out").rect(HOME.caption).w;
         assert!(width > width_before + 1.0, "the title is laid out in the bold face in the frame of the tap: {width_before} then {width}");
     }
 
@@ -1368,9 +1369,9 @@ mod tests {
         program.go(FitPage::default());
         let_the_slides_end(&mut program);
         frame(&mut program, 0.016);
-        let room: Rect = program.ui().rect(FIT.room);
+        let room: Rect = program.ui().layout().expect("laid out").rect(FIT.room);
         assert_eq!((room.w, room.h), (SIZE_EPX.0 - 40.0, SIZE_EPX.1 - 40.0));
-        assert_eq!(program.ui().rect(FIT.picture).w, room.w.min(room.h));
+        assert_eq!(program.ui().layout().expect("laid out").rect(FIT.picture).w, room.w.min(room.h));
     }
 
     #[test]
@@ -1391,7 +1392,7 @@ mod tests {
         let mut program: Program<AppState> = started();
         program.go(WorldPage::default());
         let_the_slides_end(&mut program);
-        let world: Rect = program.ui().rect(WORLD.world);
+        let world: Rect = program.ui().layout().expect("laid out").rect(WORLD.world);
         let (x, y): (f32, f32) = (world.x + 100.0, world.y + 100.0);
         program.pointer(Touch { phase: Phase::Down, x, y, t: 1.0, id: 1, ..Touch::PLAIN });
         program.pointer(Touch { phase: Phase::Move, x: x + 20.0, y, t: 1.1, id: 1, ..Touch::PLAIN });
@@ -1413,7 +1414,7 @@ mod tests {
         let mut program: Program<AppState> = started();
         program.go(DrawerPage::default());
         let_the_slides_end(&mut program);
-        let strip_height = |program: &Program<AppState>| -> f32 { program.ui().rect(DRAWER.drawer.strip).h };
+        let strip_height = |program: &Program<AppState>| -> f32 { program.ui().layout().expect("laid out").rect(DRAWER.drawer.strip).h };
         program.tap(DRAWER.drawer.flip, 1.0);
         for _ in 0..20 {
             frame(&mut program, 0.016);
@@ -1524,7 +1525,7 @@ mod tests {
         program.go(CardPage::default());
         let_the_slides_end(&mut program);
         gpu.draw_program(&mut program).expect("the pages are drawn");
-        let card: Rect = program.ui().rect(ui::card_page::NAMES.card);
+        let card: Rect = program.ui().layout().expect("laid out").rect(ui::card_page::NAMES.card);
         let tile = program.page::<CardPage>().expect("on screen").card.as_ref().expect("drawn in `before_draw`");
         assert_eq!((tile.width(), tile.height()), ((card.w * 3.0).round() as u32, (card.h * 3.0).round() as u32));
 
@@ -1541,7 +1542,7 @@ mod tests {
         program.go(ShopPage::default());
         let_the_slides_end(&mut program);
         let picture: turbodot::Picture = gpu.draw_program(&mut program).expect("the pages are drawn");
-        let model: Rect = program.ui().rect(ui::shop_page::NAMES.model);
+        let model: Rect = program.ui().layout().expect("laid out").rect(ui::shop_page::NAMES.model);
         assert_eq!(picture.at((model.x + model.w / 2.0) as u32, (model.y + model.h / 2.0) as u32), TRIANGLE, "the model, in its Surface");
         program.go(WorldPage::default());
         let_the_slides_end(&mut program);

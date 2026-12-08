@@ -1,6 +1,8 @@
 //! What a page's code writes into its page and reads from it.
 
 use std::fmt::Write as _;
+use std::marker::PhantomData;
+use std::sync::Arc;
 
 #[cfg(feature = "gpu")]
 use gogo_ui::page::{PropKey, Value};
@@ -11,6 +13,31 @@ use crate::pages::{CodePicture, PageUi};
 
 /// Distance one notch of a mouse wheel moves a scrolling box, in epx.
 const WHEEL_NOTCH_EPX: f32 = 48.0;
+
+/// Where each node of a page sat at page's last layout.
+///
+/// Needed as a value apart from `PageUi`: a page has no rectangles
+/// until its first layout, and its `loaded`, `show` and first `frame`
+/// run before that. `Page::after_layout` gets one, of the layout just
+/// made. Any other call asks `PageUi::layout`, which answers `None`
+/// while there is none.
+///
+/// Holds no borrow of the page: page's code writes its nodes
+/// (`host.ui`) while it reads rectangles from this.
+pub struct Layout<'a> {
+    rects: Arc<Vec<Rect>>,
+    /// Ties this value to the call it was handed to, or to the borrow
+    /// it was asked with: it cannot be kept past a later layout.
+    of: PhantomData<&'a ()>,
+}
+
+impl Layout<'_> {
+    /// Where `node` sat at that layout, in epx of the page.
+    #[inline]
+    pub fn rect(&self, node: impl NodeName) -> Rect {
+        self.rects[node.node().index()]
+    }
+}
 
 impl PageUi {
     /// Node the page's file names `name`.
@@ -393,14 +420,34 @@ impl PageUi {
         self.runtime.scroll_of(scroll)
     }
 
-    /// Where `node` sat in last frame.
-    #[inline]
-    pub fn rect(&self, node: impl NodeName) -> Rect {
-        self.rect_by_id(node.node())
+    /// Page's last layout: where each node sat (`Layout::rect`).
+    ///
+    /// Needed outside `Page::after_layout`, which gets the layout of
+    /// its frame handed in: a handler that turns a place in a node into
+    /// a place on the screen, a test that checks a layout by numbers.
+    /// In `Page::frame` this is the layout of the frame before.
+    ///
+    /// Returns `None` while page was never laid out: in `loaded`,
+    /// `show`, its first `frame`, and in a call another page or
+    /// program's state makes before page's first frame.
+    pub fn layout(&self) -> Option<Layout<'_>> {
+        self.kept.is_laid_out().then(|| self.layout_of_last_frame())
     }
 
-    /// What `rect` does, by the id of the node.
-    fn rect_by_id(&self, node: NodeId) -> Rect {
+    /// Layout that borrows nothing of page, for the call that gets it
+    /// with page's host (`Page::after_layout`).
+    ///
+    /// WARNING: only for a page that is laid out. Rectangle read from
+    /// the layout of a page that never was stops program.
+    pub(crate) fn layout_of_last_frame<'a>(&self) -> Layout<'a> {
+        Layout { rects: self.kept.share_rects(), of: PhantomData }
+    }
+
+    /// Where `node` sat at page's last layout.
+    ///
+    /// WARNING: only for a page that is laid out (`kept.is_laid_out`):
+    /// stops program for one that never was.
+    pub(crate) fn rect_at_last_layout(&self, node: NodeId) -> Rect {
         self.kept.rects()[node.index()]
     }
 
@@ -435,7 +482,7 @@ impl PageUi {
         let mut todo: Vec<(NodeId, usize)> = roots.into_iter().rev().map(|n| (n, 0)).collect();
         while let Some((node, depth)) = todo.pop() {
             let n = &self.page.nodes[node.index()];
-            let r: Rect = self.rect(node);
+            let r: Rect = self.rect_at_last_layout(node);
             let name: &str = if n.name == NO_STR { "-" } else { self.page.str(n.name) };
             let _ = writeln!(out, "{:indent$}{} {} x={} y={} w={} h={}", "", n.kind.word(), name, r.x.round(), r.y.round(), r.w.round(), r.h.round(), indent = depth * 2);
             todo.extend(children[node.index()].iter().rev().map(|c| (*c, depth + 1)));

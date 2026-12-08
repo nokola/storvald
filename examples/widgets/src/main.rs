@@ -152,7 +152,7 @@ mod tests {
         let _one = ONE_TEST_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let mut program: Program<()> = started();
         // The track spans the control's whole width.
-        let track: turbodot::gogo::Rect = program.ui().rect(PAGE.volume.root);
+        let track: turbodot::gogo::Rect = program.ui().layout().expect("laid out").rect(PAGE.volume.root);
         assert!(track.w > 0.0, "the Fader is laid out: {track:?}");
         let y: f32 = track.y + track.h / 2.0;
         program.touch(Phase::Down, track.x + track.w * 0.25, y, 1.0);
@@ -633,7 +633,7 @@ mod tests {
     fn a_widget_s_code_hears_its_flip_land_in_the_frame_it_lands() {
         let _one = ONE_TEST_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let mut program: Program<()> = started();
-        let strip_height = |program: &Program<()>| -> f32 { program.ui().rect(PAGE.drawer.strip).h };
+        let strip_height = |program: &Program<()>| -> f32 { program.ui().layout().expect("laid out").rect(PAGE.drawer.strip).h };
         let is_note_gone = |program: &Program<()>| -> bool {
             let ui = program.ui();
             ui.kept.look().gone(&ui.page, PAGE.drawer.note)
@@ -659,7 +659,7 @@ mod tests {
                 assert!(is_note_gone(&program), "the note is hidden in the frame the strip lands");
                 assert_eq!(heard(&program), [Handler::DrawerClosed, Handler::EchoOpened], "the second drawer's flip, made with no motion at the first one's landing, lands in the same frame");
                 let ui = program.ui();
-                assert!(ui.rect(PAGE.echo.strip).h == 80.0 && !ui.kept.look().gone(&ui.page, PAGE.echo.note), "the second drawer shows open, with its note, in that frame");
+                assert!(ui.layout().expect("laid out").rect(PAGE.echo.strip).h == 80.0 && !ui.kept.look().gone(&ui.page, PAGE.echo.note), "the second drawer shows open, with its note, in that frame");
                 break;
             }
             assert!(height > 20.0 && !is_note_gone(&program), "frame {frames}: the strip is closed at {height} and its code has not heard");

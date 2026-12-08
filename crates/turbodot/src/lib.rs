@@ -250,6 +250,8 @@ pub use page::{AsCachedPage, AsFileOnlyPage, AsPage, Back, BuiltPage, CachedPage
 #[cfg(feature = "ui")]
 pub use pages::TexturePlacement;
 #[cfg(feature = "ui")]
+pub use page_ui::Layout;
+#[cfg(feature = "ui")]
 pub use platform::{mime_type_of, PickedImage, Platform, PlatformAsk, SaveFailure, SavePlace, SavedImage, SharedImage};
 #[cfg(feature = "ui")]
 pub use program::{Built, EditBarPage, Program};
@@ -268,6 +270,7 @@ pub use start_options::StartOptions;
 #[cfg(feature = "ui")]
 pub mod prelude {
     pub use crate::pages::{PageUi, TexturePlacement};
+    pub use crate::Layout;
     pub use crate::{Back, BuiltPage, CachedPage, DeviceFacts, Fonts, Host, Language, LocalDate, OffScreenPage, Os, Page, PageEvent, PageGpu, PageKind, PickedImage, Restorable, SaveFailure, SaveHost, SavePlace, SavedImage};
     pub use gogo_ui::runtime::{Item, ItemKey, ItemValue};
     pub use gogo_ui::{Buttons, CommandSurface, EventKind, GpuSurface, HoverPhase, Mods, NodeId, Phase, PictureSurface, PointerSample, PxPoint, SurfaceCommands, Tool};

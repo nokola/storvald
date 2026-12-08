@@ -7,6 +7,7 @@ use gogo_text::TextEngine;
 use gogo_ui::{ChildPageName, CommandSurface, Event, EventKind, HandlerName, NodeId, Signals, StaticPage, StrId, SurfaceCommands, WidgetSet};
 
 use crate::pages::{PageId, PageUi};
+use crate::page_ui::Layout;
 use crate::device_facts::DeviceRef;
 use crate::language::Language;
 use crate::script_fonts::{ScriptFont, ScriptFonts};
@@ -661,8 +662,9 @@ pub trait Page<A = ()>: Sized + 'static {
     /// Needed for what changes with time and not with a touch: a toast
     /// that goes away, a progress bar.
     ///
-    /// A rectangle read here (`PageUi::rect`) is of the frame before:
-    /// `after_layout` reads this frame's.
+    /// A layout read here (`PageUi::layout`) is of the frame before, and
+    /// there is none in page's first frame: `after_layout` gets this
+    /// frame's.
     ///
     /// Page that needs the next frame too says so in `needs_frames`.
     fn frame(&mut self, host: &mut Host<'_, A>, dt_sec: f32) {
@@ -689,12 +691,13 @@ pub trait Page<A = ()>: Sized + 'static {
         false
     }
 
-    /// Called after page was laid out, while page is drawn: each of its
-    /// nodes has its rectangle of this frame (`PageUi::rect`).
+    /// Called after page was laid out, while page is drawn. `layout`:
+    /// where each of its nodes sits in this frame (`Layout::rect`).
     ///
     /// Needed for what page places from a rectangle of its own layout:
     /// a picture fitted into the room its file leaves it, a bar seated
-    /// over a node. In `frame` that rectangle is of the frame before.
+    /// over a node. In `frame` that rectangle is of the frame before,
+    /// and page's first `frame` has none.
     ///
     /// Not called in a frame that did not lay page out: nothing of it
     /// changed. Page laid out while it was not drawn (cached, under a
@@ -708,8 +711,8 @@ pub trait Page<A = ()>: Sized + 'static {
     ///
     /// WARNING: page that writes here at every call is laid out twice
     /// in every frame that lays it out. Write only what changed.
-    fn after_layout(&mut self, host: &mut Host<'_, A>) {
-        let _ = host;
+    fn after_layout(&mut self, host: &mut Host<'_, A>, layout: &Layout<'_>) {
+        let _ = (host, layout);
     }
 
     /// Called once page is on screen, in place, with no page on its
@@ -1004,8 +1007,9 @@ pub trait CachedPage<A = ()>: Sized + 'static {
     /// Needed for what changes with time and not with a touch: a toast
     /// that goes away, a progress bar.
     ///
-    /// A rectangle read here (`PageUi::rect`) is of the frame before:
-    /// `after_layout` reads this frame's.
+    /// A layout read here (`PageUi::layout`) is of the frame before, and
+    /// there is none in page's first frame: `after_layout` gets this
+    /// frame's.
     ///
     /// Page that needs the next frame too says so in `needs_frames`.
     fn frame(&mut self, host: &mut Host<'_, A>, dt_sec: f32) {
@@ -1033,8 +1037,8 @@ pub trait CachedPage<A = ()>: Sized + 'static {
     }
 
     /// As `Page::after_layout`.
-    fn after_layout(&mut self, host: &mut Host<'_, A>) {
-        let _ = host;
+    fn after_layout(&mut self, host: &mut Host<'_, A>, layout: &Layout<'_>) {
+        let _ = (host, layout);
     }
 
     /// As `Page::arrived`.
@@ -1397,7 +1401,10 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
     }
     fn after_layout(&mut self, host: &mut Host<'_, A>) {
         after_layout_widgets(self.0.widgets(), host);
-        self.0.after_layout(host);
+        // Program makes this call for a page it has just laid out.
+        debug_assert!(host.ui.kept.is_laid_out(), "`after_layout` of a page with no layout");
+        let layout: Layout<'_> = host.ui.layout_of_last_frame();
+        self.0.after_layout(host, &layout);
     }
     fn arrived(&mut self, host: &mut Host<'_, A>) {
         self.0.arrived(host);
@@ -1532,7 +1539,10 @@ impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
     }
     fn after_layout(&mut self, host: &mut Host<'_, A>) {
         after_layout_widgets(self.0.widgets(), host);
-        self.0.after_layout(host);
+        // Program makes this call for a page it has just laid out.
+        debug_assert!(host.ui.kept.is_laid_out(), "`after_layout` of a page with no layout");
+        let layout: Layout<'_> = host.ui.layout_of_last_frame();
+        self.0.after_layout(host, &layout);
     }
     fn arrived(&mut self, host: &mut Host<'_, A>) {
         self.0.arrived(host);

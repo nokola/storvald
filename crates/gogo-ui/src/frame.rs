@@ -11,6 +11,8 @@
 //! the debug walks take a `Frame`, never a look and a slice on their own
 //! (D43).
 
+use std::sync::Arc;
+
 use crate::draw::Draw;
 use crate::layout::{Rect, TextMeasure, layout};
 use crate::page::{NodeId, Page};
@@ -48,10 +50,14 @@ impl<'a> Frame<'a> {
 /// reads it while the runtime is borrowed mutably) and the rects the
 /// road laid out. The road writes both in one call, so they cannot
 /// drift apart; the buffers are reused, nothing allocates once warm.
+///
+/// The rects sit behind a shared pointer, so a reader can hold them
+/// while the host's code writes the page (`share_rects`). The road
+/// writes them in place while nobody else holds them.
 #[derive(Default)]
 pub struct KeptFrame {
     look: Resolved,
-    rects: Vec<Rect>,
+    rects: Arc<Vec<Rect>>,
     /// The resolve `look` was last brought up to (`ResolveChanges::serial`);
     /// 0 = none, a look laid out fresh.
     seen_serial: u64,
@@ -65,7 +71,7 @@ impl KeptFrame {
     /// resolve before, else copied whole (`clone_from`, buffers reused).
     /// `split`: the `above_children` road, see there.
     pub fn frame_retained(&mut self, rt: &mut Runtime, page: &Page, viewport: Rect, text: &dyn TextMeasure, draws: &mut Vec<Draw>, split: Option<(NodeId, &mut Vec<Draw>)>) {
-        rt.frame_retained(page, viewport, text, &mut self.rects, draws, split);
+        rt.frame_retained(page, viewport, text, Arc::make_mut(&mut self.rects), draws, split);
         let changes: &ResolveChanges = rt.resolve_changes();
         let from: &Resolved = rt.resolved();
         let is_seen: bool = changes.serial == self.seen_serial || changes.serial == self.seen_serial.wrapping_add(1);
@@ -85,14 +91,14 @@ impl KeptFrame {
     pub fn fresh(page: &Page, look: Resolved, viewport: Rect, text: &dyn TextMeasure) -> KeptFrame {
         let mut rects: Vec<Rect> = layout(page, &look, viewport, text);
         crate::popup::seat_popups(page, &look, viewport, &mut rects);
-        KeptFrame { look, rects, seen_serial: 0 }
+        KeptFrame { look, rects: Arc::new(rects), seen_serial: 0 }
     }
 
     /// The glide over this frame's rects (`Runtime::glide_in_place`): the
     /// rect tweens of the frame, for a pin that laid out fresh and wants
     /// the shown rects.
     pub fn glide(&mut self, rt: &mut Runtime) {
-        rt.glide_in_place(&mut self.rects);
+        rt.glide_in_place(Arc::make_mut(&mut self.rects));
     }
 
     /// The borrowed pair — what `draw`, `hit` and the input machine take.
@@ -120,6 +126,19 @@ impl KeptFrame {
         &self.rects
     }
 
+    /// The rects, held by the caller too: no borrow of this frame.
+    ///
+    /// Needed by a host that hands the rects of a layout to code which
+    /// writes the page in the same call (TurboDot's `Layout`): a borrowed
+    /// slice would lock the frame's owner for that call.
+    ///
+    /// WARNING: drop it before the next layout. While a caller holds it,
+    /// the road writes a copy of the list, and the caller's is of the
+    /// layout before.
+    pub fn share_rects(&self) -> Arc<Vec<Rect>> {
+        Arc::clone(&self.rects)
+    }
+
     /// True once a road laid this frame out; a host with no frame yet
     /// (or hidden, see `clear`) has nothing to hit or draw.
     pub fn is_laid_out(&self) -> bool {
@@ -129,6 +148,6 @@ impl KeptFrame {
     /// Forgets the rects (a hidden child page): `is_laid_out` goes false;
     /// the buffers stay for the next road.
     pub fn clear(&mut self) {
-        self.rects.clear();
+        Arc::make_mut(&mut self.rects).clear();
     }
 }

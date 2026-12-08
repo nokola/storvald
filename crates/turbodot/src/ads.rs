@@ -223,7 +223,7 @@ impl<A: App> Program<A> {
                     continue;
                 }
                 let look = page_ui.kept.look();
-                let rect: Rect = ad_banner_rect(&page_ui.page, look, *node, page_ui.rect(*node));
+                let rect: Rect = ad_banner_rect(&page_ui.page, look, *node, page_ui.rect_at_last_layout(*node));
                 let epx: f32 = self.epx();
                 let (width_px, height_px): (u32, u32) = ((rect.w * epx).round().max(0.0) as u32, (rect.h * epx).round().max(0.0) as u32);
                 if width_px == 0 || height_px == 0 {

@@ -54,8 +54,8 @@ fn is_plate_shown(program: &Program<AppState>) -> bool {
 #[test]
 fn the_box_has_its_banners_room_from_the_first_frame() {
     let (mut program, ads) = started();
-    assert_eq!(program.ui().rect(HOME.ad_row), Rect::new(0.0, 0.0, 360.0, 50.0), "the height the ad service names for this width");
-    assert_eq!(program.ui().rect(HOME.title).y, 50.0 + 16.0, "what is under the box starts under the banner");
+    assert_eq!(program.ui().layout().expect("laid out").rect(HOME.ad_row), Rect::new(0.0, 0.0, 360.0, 50.0), "the height the ad service names for this width");
+    assert_eq!(program.ui().layout().expect("laid out").rect(HOME.title).y, 50.0 + 16.0, "what is under the box starts under the banner");
     assert_eq!(ads.0.borrow().place, Some(BANNER), "the service was told where, in the first frame");
     assert_eq!(program.ad_banner_place(), Some(BANNER));
     for _ in 0..5 {
@@ -72,7 +72,7 @@ fn the_pages_own_plate_shows_until_an_ad_is_loaded() {
     ads.0.borrow_mut().is_loaded = true;
     frame(&mut program);
     assert!(!is_plate_shown(&program), "the plate goes in the frame the ad is there");
-    assert_eq!(program.ui().rect(HOME.ad_row), Rect::new(0.0, 0.0, 360.0, 50.0), "the box keeps its room");
+    assert_eq!(program.ui().layout().expect("laid out").rect(HOME.ad_row), Rect::new(0.0, 0.0, 360.0, 50.0), "the box keeps its room");
     ads.0.borrow_mut().is_loaded = false;
     frame(&mut program);
     assert!(is_plate_shown(&program), "the ad failed: the plate is back");
@@ -118,7 +118,7 @@ fn a_hidden_box_hides_the_banner() {
     program.with_page::<HomePage>(|_, host| host.ui.set_visible(HOME.ad_row, false));
     frame(&mut program);
     assert_eq!(ads.0.borrow().place, None);
-    assert_eq!(program.ui().rect(HOME.title).y, 16.0, "a box that is gone gives its room back");
+    assert_eq!(program.ui().layout().expect("laid out").rect(HOME.title).y, 16.0, "a box that is gone gives its room back");
     program.with_page::<HomePage>(|_, host| host.ui.set_visible(HOME.ad_row, true));
     frame(&mut program);
     assert_eq!(ads.0.borrow().place, Some(BANNER));
@@ -135,7 +135,7 @@ fn a_box_that_only_keeps_its_room_hides_the_banner() {
     program.tap(HOME.pause, 1.0);
     frame(&mut program);
     assert_eq!(ads.0.borrow().place, None, "the page waits: no banner");
-    assert_eq!(program.ui().rect(HOME.title).y, 50.0 + 16.0, "the room is kept, so nothing moves when the ad comes");
+    assert_eq!(program.ui().layout().expect("laid out").rect(HOME.title).y, 50.0 + 16.0, "the room is kept, so nothing moves when the ad comes");
     program.tap(HOME.pause, 2.0);
     frame(&mut program);
     assert_eq!(ads.0.borrow().place, Some(BANNER));
@@ -147,13 +147,13 @@ fn ads_turned_off_take_the_box_and_the_banner_away() {
     program.tap(HOME.buy_ad_free, 1.0);
     frame(&mut program);
     assert!(!program.are_ads_enabled());
-    assert_eq!(program.ui().rect(HOME.title).y, 16.0, "no room for an ad");
+    assert_eq!(program.ui().layout().expect("laid out").rect(HOME.title).y, 16.0, "no room for an ad");
     assert_eq!(ads.0.borrow().place, None, "the service hid the banner");
     assert_eq!(ads.0.borrow().hide_calls, 1);
 
     program.set_ads_enabled(true);
     frame(&mut program);
-    assert_eq!(program.ui().rect(HOME.title).y, 50.0 + 16.0);
+    assert_eq!(program.ui().layout().expect("laid out").rect(HOME.title).y, 50.0 + 16.0);
     assert_eq!(ads.0.borrow().place, Some(BANNER));
 }
 
@@ -161,7 +161,7 @@ fn ads_turned_off_take_the_box_and_the_banner_away() {
 fn a_program_with_no_ad_service_shows_no_ad() {
     let mut program: Program<AppState> = Program::new(&crate::ui::BUILT, AppState, HomePage).expect("the pages can be shown");
     program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.0);
-    assert_eq!(program.ui().rect(HOME.title).y, 16.0, "the box takes no room");
+    assert_eq!(program.ui().layout().expect("laid out").rect(HOME.title).y, 16.0, "the box takes no room");
     assert_eq!(program.ad_banner_place(), None);
 }
 
@@ -173,5 +173,5 @@ fn sizes_and_places_reach_the_service_in_device_pixels() {
     program.set_epx(2.0);
     program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.0);
     assert_eq!(ads.0.borrow().place, Some(AdBannerPlace { x_px: 0, y_px: 0, width_px: 720, height_px: 90 }), "360 epx at two pixels per epx: the wider banner, 90 px tall");
-    assert_eq!(program.ui().rect(HOME.ad_row), Rect::new(0.0, 0.0, 360.0, 45.0), "90 px is 45 epx of room");
+    assert_eq!(program.ui().layout().expect("laid out").rect(HOME.ad_row), Rect::new(0.0, 0.0, 360.0, 45.0), "90 px is 45 epx of room");
 }

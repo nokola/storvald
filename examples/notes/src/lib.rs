@@ -393,7 +393,7 @@ mod tests {
         program.tap(HOME.more, 1.0);
         frame(&mut program, 0.016);
         assert!(is_menu_open(&program) && program.ui().is_checked(HOME.more), "a tap on the Check opens its menu");
-        let (check, about): (Rect, Rect) = (program.ui().rect(HOME.more), program.ui().rect(HOME.about_notes));
+        let (check, about): (Rect, Rect) = (program.ui().layout().expect("laid out").rect(HOME.more), program.ui().layout().expect("laid out").rect(HOME.about_notes));
         assert!(about.bottom() <= check.y + 0.5 && about.w > 0.0, "above the Check: {about:?} over {check:?}");
 
         program.app_mut().page_log.clear();
@@ -523,13 +523,13 @@ mod tests {
         let mut program: Program<AppState> = started(AppState::default());
         program.tap(HOME.add_note, 1.0);
         let_the_slides_end(&mut program);
-        let hidden: Rect = program.ui().rect(EDIT.unsaved);
+        let hidden: Rect = program.ui().layout().expect("laid out").rect(EDIT.unsaved);
         assert_eq!(hidden.h, 0.0, "the warning takes no space before it is shown");
 
         assert!(program.back(), "the page used the request");
         assert_eq!(program.depth(), 2, "and stayed");
         frame(&mut program, 0.016);
-        assert!(program.ui().rect(EDIT.unsaved).h > 0.0, "the warning shows");
+        assert!(program.ui().layout().expect("laid out").rect(EDIT.unsaved).h > 0.0, "the warning shows");
 
         assert!(program.back());
         assert_eq!(program.depth(), 1);
@@ -1115,9 +1115,9 @@ mod tests {
         let mut program: Program<AppState> = started(AppState::default());
         program.go(ArrivingPage);
         frame(&mut program, 0.016);
-        let short: f32 = program.ui().rect(SETTINGS.title).w;
+        let short: f32 = program.ui().layout().expect("laid out").rect(SETTINGS.title).w;
         let_the_slides_end(&mut program);
-        let long: f32 = program.ui().rect(SETTINGS.title).w;
+        let long: f32 = program.ui().layout().expect("laid out").rect(SETTINGS.title).w;
         assert!(long > short * 2.0, "the frame its way ended laid the longer title out: {short} then {long}");
     }
 
@@ -1217,12 +1217,12 @@ mod tests {
             let mut program: Program<AppState> = started(AppState::default());
             program.go(PickingPage { must_add_the_font });
             let_the_slides_end(&mut program);
-            let before: f32 = program.ui().rect(SETTINGS.title).w;
+            let before: f32 = program.ui().layout().expect("laid out").rect(SETTINGS.title).w;
             program.tap(SETTINGS.go_back, 2.0);
             frame(&mut program, 0.016);
             let mut has_face: bool = false;
             assert!(program.with_page::<PickingPage>(|_, host| has_face = host.fonts.has_face(PICKED_FONT_KEY)));
-            (before, program.ui().rect(SETTINGS.title).w, has_face)
+            (before, program.ui().layout().expect("laid out").rect(SETTINGS.title).w, has_face)
         }
         let (regular, named_only, has_face) = title_widths(false);
         assert!(!has_face, "no page added a face under the key");
@@ -1264,9 +1264,9 @@ mod tests {
         const PAGE: &'static BuiltPage = &edit_page::PAGE;
         type Handler = edit_page::Handler;
         fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<edit_page::Handler>) {}
-        fn after_layout(&mut self, host: &mut Host<AppState>) {
+        fn after_layout(&mut self, host: &mut Host<AppState>, layout: &Layout<'_>) {
             host.app.page_log.push("fitting page laid out");
-            let title: Rect = host.ui.rect(EDIT.title);
+            let title: Rect = layout.rect(EDIT.title);
             host.ui.runtime.set_prop(EDIT.footer, PropKey::Height, Value::VNum(title.h * 3.0));
         }
     }
@@ -1282,9 +1282,9 @@ mod tests {
     fn a_page_is_told_after_its_layout_and_what_it_writes_then_shows_in_that_frame() {
         let mut program: Program<AppState> = Program::new(&crate::ui::BUILT, AppState::default(), FittingPage).expect("the pages can be shown");
         frame(&mut program, 0.0);
-        let title: Rect = program.ui().rect(EDIT.title);
+        let title: Rect = program.ui().layout().expect("laid out").rect(EDIT.title);
         assert!(title.h > 0.0);
-        assert_eq!(program.ui().rect(EDIT.footer).h, title.h * 3.0, "the first frame shows the footer fitted to the title of that frame");
+        assert_eq!(program.ui().layout().expect("laid out").rect(EDIT.footer).h, title.h * 3.0, "the first frame shows the footer fitted to the title of that frame");
         assert_eq!(program.app().page_log, ["fitting page laid out"], "one call, though the page was laid out twice");
 
         let_the_slides_end(&mut program);
@@ -1297,10 +1297,61 @@ mod tests {
         // title out.
         assert!(program.with_page::<FittingPage>(|_, host| host.ui.runtime.set_prop(EDIT.title, PropKey::FontSize, Value::VNum(48.0))));
         frame(&mut program, 0.016);
-        let taller: Rect = program.ui().rect(EDIT.title);
+        let taller: Rect = program.ui().layout().expect("laid out").rect(EDIT.title);
         assert!(taller.h > title.h * 1.5, "{} then {}", title.h, taller.h);
-        assert_eq!(program.ui().rect(EDIT.footer).h, taller.h * 3.0);
+        assert_eq!(program.ui().layout().expect("laid out").rect(EDIT.footer).h, taller.h * 3.0);
         assert_eq!(program.app().page_log.len(), calls_at_rest + 1);
+    }
+
+    /// `edit_page.gogo` as a page that notes, in each of its calls,
+    /// whether it has a layout to read.
+    struct LayoutAskingPage;
+    impl LayoutAskingPage {
+        fn note(host: &mut Host<AppState>, with: &'static str, without: &'static str) {
+            let has_layout: bool = host.ui.layout().is_some_and(|layout| layout.rect(EDIT.hint).w > 0.0);
+            host.app.page_log.push(if has_layout { with } else { without });
+        }
+    }
+    impl Page<AppState> for LayoutAskingPage {
+        const PAGE: &'static BuiltPage = &edit_page::PAGE;
+        type Handler = edit_page::Handler;
+        fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<edit_page::Handler>) {}
+        fn loaded(&mut self, host: &mut Host<AppState>) {
+            LayoutAskingPage::note(host, "loaded: a layout", "loaded: none");
+        }
+        fn show(&mut self, host: &mut Host<AppState>) {
+            LayoutAskingPage::note(host, "show: a layout", "show: none");
+        }
+        fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
+            LayoutAskingPage::note(host, "frame: a layout", "frame: none");
+        }
+        fn after_layout(&mut self, host: &mut Host<AppState>, layout: &Layout<'_>) {
+            let hint: Rect = layout.rect(EDIT.hint);
+            // The page writes itself while it reads the layout it got.
+            host.ui.set_text(EDIT.typed_count, "laid out");
+            let is_same_as_asked: bool = host.ui.layout().is_some_and(|asked| asked.rect(EDIT.hint) == hint);
+            host.app.page_log.push(if hint.w > 0.0 && is_same_as_asked { "after_layout: the hint has its room" } else { "after_layout: no room" });
+        }
+    }
+
+    /// A page has no layout until it was laid out once. Before that
+    /// (`loaded`, `show`, its first `frame`) `PageUi::layout` answers
+    /// `None`; `after_layout` gets the layout of its frame; from then on
+    /// every call reads the last one.
+    ///
+    /// Needed because a rectangle read before a page's first layout
+    /// stopped the program with "index out of bounds": a page could not
+    /// see from the call it was in whether it had rectangles.
+    #[test]
+    fn a_page_has_no_layout_to_read_until_it_was_laid_out_once() {
+        let mut program: Program<AppState> = Program::new(&crate::ui::BUILT, AppState::default(), LayoutAskingPage).expect("the pages can be shown");
+        assert!(program.ui().layout().is_none(), "no frame yet: a test reads none either");
+        frame(&mut program, 0.0);
+        assert_eq!(program.app().page_log, ["loaded: none", "show: none", "frame: none", "after_layout: the hint has its room"]);
+        assert!(program.ui().layout().is_some());
+        program.app_mut().page_log.clear();
+        frame(&mut program, 0.016);
+        assert_eq!(program.app().page_log.first(), Some(&"frame: a layout"), "the second frame reads the first one's layout");
     }
 
     /// Child page in a box that its parent page moves in `after_layout` is
@@ -1320,7 +1371,7 @@ mod tests {
                 host.nav.set_child_page(EDIT.footer, PartPage);
             }
             fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<edit_page::Handler>) {}
-            fn after_layout(&mut self, host: &mut Host<AppState>) {
+            fn after_layout(&mut self, host: &mut Host<AppState>, _layout: &Layout<'_>) {
                 host.app.page_log.push("outer");
                 host.ui.runtime.set_prop(EDIT.footer, PropKey::Height, Value::VNum(90.0));
             }
@@ -1332,16 +1383,16 @@ mod tests {
             const PAGE: &'static BuiltPage = &footer_page::PAGE;
             type Handler = footer_page::Handler;
             fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<footer_page::Handler>) {}
-            fn after_layout(&mut self, host: &mut Host<AppState>) {
-                let height: f32 = host.ui.rect(FOOTER.footer_page).h;
+            fn after_layout(&mut self, host: &mut Host<AppState>, layout: &Layout<'_>) {
+                let height: f32 = layout.rect(FOOTER.footer_page).h;
                 host.app.page_log.push(if height == 90.0 { "part, 90 tall" } else { "part, some other height" });
             }
         }
         let mut program: Program<AppState> = Program::new(&crate::ui::BUILT, AppState::default(), OuterPage).expect("the pages can be shown");
         frame(&mut program, 0.0);
         assert_eq!(program.app().page_log, ["outer", "part, 90 tall"]);
-        let place: Rect = program.ui().rect(EDIT.footer);
-        let part: Rect = program.child_page_ui(EDIT.footer).expect("the part is set").rect(FOOTER.footer_page);
+        let place: Rect = program.ui().layout().expect("laid out").rect(EDIT.footer);
+        let part: Rect = program.child_page_ui(EDIT.footer).expect("the part is set").layout().expect("laid out").rect(FOOTER.footer_page);
         assert_eq!((place.h, part.h, part.y), (90.0, 90.0, place.y), "the part fills its place as the first frame draws it");
     }
 
@@ -1366,7 +1417,7 @@ mod tests {
                 host.nav.set_child_page(EDIT.footer, PongPage);
             }
             fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<edit_page::Handler>) {}
-            fn after_layout(&mut self, host: &mut Host<AppState>) {
+            fn after_layout(&mut self, host: &mut Host<AppState>, _layout: &Layout<'_>) {
                 host.app.page_log.push("ping");
                 let calls: usize = host.app.page_log.len();
                 host.with_page::<PongPage>(move |_, part| part.ui.set_text(FOOTER.note_count, &"n".repeat(calls)));
@@ -1379,7 +1430,7 @@ mod tests {
             const PAGE: &'static BuiltPage = &footer_page::PAGE;
             type Handler = footer_page::Handler;
             fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<footer_page::Handler>) {}
-            fn after_layout(&mut self, host: &mut Host<AppState>) {
+            fn after_layout(&mut self, host: &mut Host<AppState>, _layout: &Layout<'_>) {
                 host.app.page_log.push("pong");
                 let calls: usize = host.app.page_log.len();
                 host.with_page::<PingPage>(move |_, page| page.ui.set_text(EDIT.title, &"t".repeat(calls)));
@@ -1416,7 +1467,7 @@ mod tests {
         let mut program: Program<AppState> = Program::new(&crate::ui::BUILT, AppState::default(), FittingPage).expect("the pages can be shown");
         frame(&mut program, 0.0);
         let_the_slides_end(&mut program);
-        let title: Rect = program.ui().rect(EDIT.title);
+        let title: Rect = program.ui().layout().expect("laid out").rect(EDIT.title);
         program.go(PlainPage);
         let_the_slides_end(&mut program);
         frame(&mut program, 0.016);
@@ -1432,9 +1483,9 @@ mod tests {
         frame(&mut program, 0.016);
         assert!(program.is_drawn::<FittingPage>());
         assert!(program.app().page_log.len() > calls_before, "told in the first frame it is drawn again");
-        let taller: Rect = program.ui().rect(EDIT.title);
+        let taller: Rect = program.ui().layout().expect("laid out").rect(EDIT.title);
         assert!(taller.h > title.h * 1.5);
-        assert_eq!(program.ui().rect(EDIT.footer).h, taller.h * 3.0, "and that frame shows the footer fitted");
+        assert_eq!(program.ui().layout().expect("laid out").rect(EDIT.footer).h, taller.h * 3.0, "and that frame shows the footer fitted");
     }
 
     /// `footer_page.gogo` as a page kept off screen: it notes its calls.
@@ -1449,7 +1500,7 @@ mod tests {
         fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
             host.app.page_log.push("art frame");
         }
-        fn after_layout(&mut self, host: &mut Host<AppState>) {
+        fn after_layout(&mut self, host: &mut Host<AppState>, _layout: &Layout<'_>) {
             host.app.page_log.push("art laid out");
         }
     }
@@ -1496,11 +1547,11 @@ mod tests {
         assert!(!program.is_drawn::<ArtPage>(), "no screen shows it");
 
         frame(&mut program, 0.016);
-        let root: Rect = program.off_screen_ui(art).expect("kept").rect(FOOTER.footer_page);
+        let root: Rect = program.off_screen_ui(art).expect("kept").layout().expect("laid out").rect(FOOTER.footer_page);
         assert_eq!((root.x, root.y, root.w, root.h), (0.0, 0.0, 300.0, 80.0), "laid out for the size its keeping page named");
         assert_eq!(frames_of_art(&program), 1);
         assert!(program.app().page_log.contains(&"art laid out"), "told after its layout: {:?}", program.app().page_log);
-        let button: Rect = program.off_screen_ui(art).expect("kept").rect(FOOTER.add_sample);
+        let button: Rect = program.off_screen_ui(art).expect("kept").layout().expect("laid out").rect(FOOTER.add_sample);
         // A `Surface draw=commands` of a kept page is written as on screen,
         // for the kept page's own size.
         {
@@ -1515,13 +1566,13 @@ mod tests {
         program.set_epx(2.0);
         program.frame(900.0, 500.0, 0.016);
         let ui: &PageUi = program.off_screen_ui(art).expect("kept");
-        assert_eq!((ui.rect(FOOTER.footer_page), ui.rect(FOOTER.add_sample)), (root, button), "one pixel per epx, whatever the window's scale");
+        assert_eq!((ui.layout().expect("laid out").rect(FOOTER.footer_page), ui.layout().expect("laid out").rect(FOOTER.add_sample)), (root, button), "one pixel per epx, whatever the window's scale");
         program.set_epx(1.0);
 
         // What another page tells it is laid out at next frame.
         assert!(program.with_page::<ArtPage>(|_, host| host.ui.set_text(FOOTER.note_count, "a much longer line than before")));
         frame(&mut program, 0.016);
-        assert!(program.off_screen_ui(art).expect("kept").rect(FOOTER.add_sample).x > button.x + 50.0, "the longer text pushed the button right");
+        assert!(program.off_screen_ui(art).expect("kept").layout().expect("laid out").rect(FOOTER.add_sample).x > button.x + 50.0, "the longer text pushed the button right");
 
         // Its keeping page covered: no frame of its own.
         let_the_slides_end(&mut program);
@@ -1591,14 +1642,14 @@ mod tests {
                 if self.own_tile.is_some() {
                     return;
                 }
-                let own: Rect = host.ui.rect(EDIT.save_note);
+                let own: Rect = host.ui.layout().expect("laid out").rect(EDIT.save_note);
                 self.own_tile = Some(host.ui.draw_to_texture(gpu, EDIT.save_note, TexturePlacement { px_per_epx: 1.0, origin_epx: (own.x, own.y), size_px: (own.w.round() as u32, own.h.round() as u32), turn: None }));
                 let art: OffScreenPage = self.art.expect("kept in `loaded`");
-                let button: Rect = gpu.off_screen_ui(art).expect("laid out by the frame before this draw").rect(FOOTER.add_sample);
+                let button: Rect = gpu.off_screen_ui(art).expect("laid out by the frame before this draw").layout().expect("laid out").rect(FOOTER.add_sample);
                 let size_px: (u32, u32) = ((button.w * ART_PX_PER_EPX).round() as u32, (button.h * ART_PX_PER_EPX).round() as u32);
                 self.art_tile = gpu.draw_to_texture(art, FOOTER.add_sample, TexturePlacement { px_per_epx: ART_PX_PER_EPX, origin_epx: (button.x, button.y), size_px, turn: None });
                 let notes: OffScreenPage = self.notes.expect("kept in `loaded`");
-                let icon: Rect = gpu.off_screen_ui(notes).expect("laid out").rect(HOME.note_icon);
+                let icon: Rect = gpu.off_screen_ui(notes).expect("laid out").layout().expect("laid out").rect(HOME.note_icon);
                 self.icon_tile = gpu.draw_to_texture(notes, HOME.note_icon, TexturePlacement { px_per_epx: 1.0, origin_epx: (icon.x, icon.y), size_px: (icon.w.round() as u32, icon.h.round() as u32), turn: None });
             }
         }
@@ -1640,13 +1691,13 @@ mod tests {
         // Written after the last frame: the draw lays the kept page out
         // first, so the button is drawn where the longer text put it.
         let art: OffScreenPage = program.page::<DrawingPage>().expect("on screen").art.expect("kept");
-        let button_before: Rect = program.off_screen_ui(art).expect("kept").rect(FOOTER.add_sample);
+        let button_before: Rect = program.off_screen_ui(art).expect("kept").layout().expect("laid out").rect(FOOTER.add_sample);
         assert!(program.with_page::<ArtPage>(|_, host| host.ui.set_text(FOOTER.note_count, "a much longer line than before")));
         let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
         gpu.draw_program(&mut program).expect("the pages are drawn");
         let page: &DrawingPage = program.page::<DrawingPage>().expect("on screen");
-        check_button_tile(&gpu, page.own_tile.as_ref().expect("drawn in `before_draw`"), program.ui().rect(EDIT.save_note), 1.0, "its own button");
-        let art_button: Rect = program.off_screen_ui(art).expect("kept").rect(FOOTER.add_sample);
+        check_button_tile(&gpu, page.own_tile.as_ref().expect("drawn in `before_draw`"), program.ui().layout().expect("laid out").rect(EDIT.save_note), 1.0, "its own button");
+        let art_button: Rect = program.off_screen_ui(art).expect("kept").layout().expect("laid out").rect(FOOTER.add_sample);
         assert!(art_button.x > button_before.x + 50.0, "laid out again before the draw: {} then {}", button_before.x, art_button.x);
         check_button_tile(&gpu, page.art_tile.as_ref().expect("the kept page was laid out, so it was drawn"), art_button, ART_PX_PER_EPX, "the kept page's button");
         // A picture from a file that only a kept page shows is uploaded
@@ -1726,7 +1777,7 @@ mod tests {
         use turbodot::gogo::{Buttons, Mods};
         let middle = |rect: Rect| -> (f32, f32) { (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0) };
         let mut program: Program<AppState> = started(AppState::default());
-        let (x, y): (f32, f32) = middle(program.ui().rect(HOME.add_note));
+        let (x, y): (f32, f32) = middle(program.ui().layout().expect("laid out").rect(HOME.add_note));
         // Middle button alone: nothing.
         program.mouse_button(Buttons::MIDDLE, true, x, y, 1.0, Mods::NONE);
         program.mouse_button(Buttons::MIDDLE, false, x, y, 1.1, Mods::NONE);
@@ -1752,16 +1803,16 @@ mod tests {
     fn the_mouse_says_whether_a_page_is_under_it() {
         let middle = |rect: Rect| -> (f32, f32) { (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0) };
         let mut program: Program<AppState> = started(AppState::default());
-        let (x, y): (f32, f32) = middle(program.ui().rect(HOME.title));
+        let (x, y): (f32, f32) = middle(program.ui().layout().expect("laid out").rect(HOME.title));
         assert!(program.hover(x, y), "a page that takes every touch is under the mouse everywhere");
         assert!(program.wheel(x, y, 1.0, turbodot::gogo::Mods::NONE));
 
         program.tap(HOME.open_paper, 2.0);
         let_the_slides_end(&mut program);
-        let (x, y): (f32, f32) = middle(program.ui().rect(crate::ui::paper_page::NAMES.hint));
+        let (x, y): (f32, f32) = middle(program.ui().layout().expect("laid out").rect(crate::ui::paper_page::NAMES.hint));
         assert!(!program.hover(x, y), "the mouse over the paper is the host's");
         assert!(!program.wheel(x, y, 1.0, turbodot::gogo::Mods::NONE));
-        let (x, y): (f32, f32) = middle(program.ui().rect(crate::ui::paper_page::NAMES.go_back));
+        let (x, y): (f32, f32) = middle(program.ui().layout().expect("laid out").rect(crate::ui::paper_page::NAMES.go_back));
         assert!(program.hover(x, y), "over the page's button it is the page's");
         assert!(program.wheel(x, y, 1.0, turbodot::gogo::Mods::NONE));
     }
@@ -1793,13 +1844,13 @@ mod tests {
         let mut program: Program<AppState> = Program::new(&crate::ui::BUILT, AppState::default(), GlassSettingsPage).expect("the pages can be shown");
         frame(&mut program, 0.0);
         frame(&mut program, 0.016);
-        let (x, y): (f32, f32) = middle(program.ui().rect(SETTINGS.body));
+        let (x, y): (f32, f32) = middle(program.ui().layout().expect("laid out").rect(SETTINGS.body));
         assert!(program.wheel(x, y, -2.0, turbodot::gogo::Mods::NONE), "the turn over the text is the page's: its Scroll moves");
         frame(&mut program, 0.016);
         let scrolled: f32 = program.ui().scroll_of(SETTINGS.body)[1];
         assert!(scrolled > 0.0, "the text moved");
 
-        let (x, y): (f32, f32) = middle(program.ui().rect(SETTINGS.title));
+        let (x, y): (f32, f32) = middle(program.ui().layout().expect("laid out").rect(SETTINGS.title));
         assert!(!program.wheel(x, y, -2.0, turbodot::gogo::Mods::NONE), "over a label beside the Scroll the page has nothing for the turn");
         frame(&mut program, 0.016);
         assert_eq!(program.ui().scroll_of(SETTINGS.body)[1], scrolled, "and nothing moved");
@@ -1807,7 +1858,7 @@ mod tests {
         // Page that takes every touch keeps a turn it has nothing for.
         let mut program: Program<AppState> = started(AppState::default());
         open_settings(&mut program, 1.0);
-        let (x, y): (f32, f32) = middle(program.ui().rect(SETTINGS.title));
+        let (x, y): (f32, f32) = middle(program.ui().layout().expect("laid out").rect(SETTINGS.title));
         assert!(program.wheel(x, y, -2.0, turbodot::gogo::Mods::NONE), "a turn over a dialog is the dialog's");
         frame(&mut program, 0.016);
         assert_eq!(program.ui().scroll_of(SETTINGS.body)[1], 0.0, "with nothing under the mouse to turn, nothing moves");
@@ -1892,7 +1943,7 @@ mod tests {
         let (page, field) = program.caret_holder().expect("the tapped field holds the caret");
         assert_eq!(field, EDIT.note_text);
         assert!(program.has_focus());
-        assert_eq!(program.page_ui(page).expect("the edit page").rect(field), program.ui().rect(EDIT.note_text), "host reads the field's place");
+        assert_eq!(program.page_ui(page).expect("the edit page").layout().expect("laid out").rect(field), program.ui().layout().expect("laid out").rect(EDIT.note_text), "host reads the field's place");
         assert_eq!(program.ime_text(), Some((String::new(), 0, 0)));
 
         // On-screen keyboard sends whole text with its caret.
@@ -1916,7 +1967,7 @@ mod tests {
         // Finger held still on the field raises the edit bar.
         frame(&mut program, 0.016);
         assert_eq!(program.edit_bar_raised(), None);
-        let place: Rect = program.ui().rect(EDIT.note_text);
+        let place: Rect = program.ui().layout().expect("laid out").rect(EDIT.note_text);
         let (x, y): (f32, f32) = (place.x + 12.0, place.y + place.h / 2.0);
         assert!(program.touch_finger(Phase::Down, x, y, 3.0, 7));
         for _ in 0..4 {
@@ -2012,7 +2063,7 @@ mod tests {
         let (width, height): (f32, f32) = program.size();
         assert_eq!(program.ui().page.surface_commands(margin), [line(width, height)], "written when the Surface first showed");
         // The page's own list holds the Surface's place, not its commands.
-        let whole: Rect = program.ui().rect(margin);
+        let whole: Rect = program.ui().layout().expect("laid out").rect(margin);
         assert_eq!((whole.w, whole.h), (width, height));
         assert!(program.ui().draws.contains(&Draw::Surface { rect: whole, surface: margin, alpha: 1.0 }), "{:?}", program.ui().draws);
 
@@ -2073,7 +2124,7 @@ mod tests {
         // The stamp is GPU draw calls of the page's own, in a viewport
         // on its Surface: it moves with the page, whole, where the paper
         // and the line fade.
-        let stamp: Rect = program.ui().rect(crate::ui::paper_page::NAMES.stamp);
+        let stamp: Rect = program.ui().layout().expect("laid out").rect(crate::ui::paper_page::NAMES.stamp);
         let stamp_middle: (f32, f32) = (stamp.x + stamp.w / 2.0 + pose.offset_x, stamp.y + stamp.h / 2.0 + pose.offset_y);
         assert!(stamp_middle.0 >= 0.0 && stamp_middle.1 >= 0.0, "the stamp is inside the picture: {stamp_middle:?}, {pose:?}");
         assert_eq!(picture.at(stamp_middle.0 as u32, stamp_middle.1 as u32), crate::paper_page::STAMP, "the stamp where the page is now");
@@ -2115,7 +2166,7 @@ mod tests {
         }
         // The stamp, GPU draw calls of the page's own: all of its
         // Surface and not a pixel beside it, over the paper.
-        let stamp: Rect = program.ui().rect(crate::ui::paper_page::NAMES.stamp);
+        let stamp: Rect = program.ui().layout().expect("laid out").rect(crate::ui::paper_page::NAMES.stamp);
         let (left, top, right, bottom): (u32, u32, u32, u32) = (stamp.x as u32, stamp.y as u32, (stamp.x + stamp.w) as u32, (stamp.y + stamp.h) as u32);
         for (x, y) in [(left, top), (right - 1, top), (left, bottom - 1), (right - 1, bottom - 1), ((left + right) / 2, (top + bottom) / 2)] {
             assert_eq!(picture.at(x, y), crate::paper_page::STAMP, "the stamp at ({x}, {y})");
@@ -2123,7 +2174,7 @@ mod tests {
         for (x, y) in [(left - 1, top), (right, top), (left, top - 1), (left, bottom)] {
             assert_ne!(picture.at(x, y), crate::paper_page::STAMP, "nothing of the stamp at ({x}, {y}), beside its Surface");
         }
-        let title: Rect = program.ui().rect(crate::ui::paper_page::NAMES.title);
+        let title: Rect = program.ui().layout().expect("laid out").rect(crate::ui::paper_page::NAMES.title);
         let ink: usize = (title.y as u32..(title.y + title.h) as u32).flat_map(|y| (title.x as u32..(title.x + title.w) as u32).map(move |x| (x, y))).filter(|&(x, y)| picture.at(x, y) == [0x20, 0x20, 0x20, 0xFF]).count();
         assert!(ink > 20, "page's title is drawn over the paper: {ink} text-colored pixels");
         picture.save_png(&std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures/notes_paper_page.png"))).expect("the picture is saved");
@@ -2162,12 +2213,12 @@ mod tests {
     #[test]
     fn a_picture_has_its_size_in_the_first_frame_with_no_gpu() {
         let mut program: Program<AppState> = started(AppState::default());
-        let icon: Rect = program.ui().rect(HOME.note_icon);
+        let icon: Rect = program.ui().layout().expect("laid out").rect(HOME.note_icon);
         assert_eq!((icon.w, icon.h), (24.0, 24.0), "the png's size");
-        let title: Rect = program.ui().rect(HOME.title);
+        let title: Rect = program.ui().layout().expect("laid out").rect(HOME.title);
         assert!(title.x >= icon.x + icon.w, "the title sits right of the picture: {title:?} {icon:?}");
         open_settings(&mut program, 1.0);
-        let banner: Rect = program.ui().rect(SETTINGS.banner);
+        let banner: Rect = program.ui().layout().expect("laid out").rect(SETTINGS.banner);
         assert_eq!((banner.w, banner.h), (64.0, 16.0), "the jpeg's size");
     }
 
@@ -2182,7 +2233,7 @@ mod tests {
         let mut program: Program<AppState> = started(AppState::default());
         frame(&mut program, 0.016);
         assert!(program.layer::<ToastPage>().is_some(), "the home page added the layer");
-        let shows = |program: &Program<AppState>| -> bool { let plate: Rect = program.layer_ui::<ToastPage>().expect("the toast").rect(TOAST.plate); plate.w > 0.0 && plate.h > 0.0 };
+        let shows = |program: &Program<AppState>| -> bool { let plate: Rect = program.layer_ui::<ToastPage>().expect("the toast").layout().expect("laid out").rect(TOAST.plate); plate.w > 0.0 && plate.h > 0.0 };
         assert!(!shows(&program), "nothing to say yet");
         assert!(!program.frame(SIZE_EPX.0, SIZE_EPX.1, 0.016), "a still program asks for no frame");
 
@@ -2223,7 +2274,7 @@ mod tests {
         let_the_slides_end(&mut program);
         program.tap(EDIT.save_note, 2.0);
         let_the_slides_end(&mut program);
-        let plate: Rect = program.layer_ui::<ToastPage>().expect("the toast").rect(TOAST.plate);
+        let plate: Rect = program.layer_ui::<ToastPage>().expect("the toast").layout().expect("laid out").rect(TOAST.plate);
         let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
         let picture: turbodot::Picture = gpu.draw_program(&mut program).expect("the pages are drawn");
         assert_eq!(picture.at((plate.x + 3.0) as u32, (plate.y + 3.0) as u32), PLATE, "the toast's plate, over the home page");
@@ -2239,11 +2290,11 @@ mod tests {
     fn a_child_page_lives_in_its_box_and_dies_with_its_parent_page() {
         let mut program: Program<AppState> = started(AppState::default());
         frame(&mut program, 0.016);
-        let place: Rect = program.ui().rect(HOME.footer);
+        let place: Rect = program.ui().layout().expect("laid out").rect(HOME.footer);
         let footer: &PageUi = program.child_page_ui(HOME.footer).expect("the footer page is set");
         assert!(program.child_page::<FooterPage>(HOME.footer).is_some());
         assert!(program.is_drawn::<FooterPage>());
-        let button: Rect = footer.rect(FOOTER.add_sample);
+        let button: Rect = footer.layout().expect("laid out").rect(FOOTER.add_sample);
         assert!(place.w > 0.0 && place.contains(button.x, button.y) && place.contains(button.x + button.w - 0.5, button.y + button.h - 0.5), "its button {button:?} sits inside the place {place:?}");
         assert_eq!(footer.text_of(FOOTER.note_count), Some("0 notes"), "its `show` ran");
 
@@ -2270,8 +2321,8 @@ mod tests {
         let_the_slides_end(&mut program);
         frame(&mut program, 0.016);
         assert_eq!(program.live_page_count(), live_before + 2);
-        let place: Rect = program.ui().rect(EDIT.footer);
-        let button: Rect = program.child_page_ui(EDIT.footer).expect("the edit page's footer").rect(FOOTER.add_sample);
+        let place: Rect = program.ui().layout().expect("laid out").rect(EDIT.footer);
+        let button: Rect = program.child_page_ui(EDIT.footer).expect("the edit page's footer").layout().expect("laid out").rect(FOOTER.add_sample);
         assert!(place.contains(button.x, button.y), "{button:?} in {place:?}");
         program.back();
         program.back();
@@ -2291,7 +2342,7 @@ mod tests {
         let mut program: Program<AppState> = started(AppState::default());
         frame(&mut program, 0.016);
         let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
-        let button: Rect = program.child_page_ui(HOME.footer).expect("the footer page").rect(FOOTER.add_sample);
+        let button: Rect = program.child_page_ui(HOME.footer).expect("the footer page").layout().expect("laid out").rect(FOOTER.add_sample);
         let (x, y): (u32, u32) = ((button.x + 3.0) as u32, (button.y + button.h / 2.0) as u32);
         let picture: turbodot::Picture = gpu.draw_program(&mut program).expect("the pages are drawn");
         assert_eq!(picture.at(x, y), PLATE, "the child page's button, left of its text");
@@ -2312,7 +2363,7 @@ mod tests {
     fn a_touch_says_whether_a_page_took_it() {
         let middle = |rect: Rect| -> (f32, f32) { (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0) };
         let mut program: Program<AppState> = started(AppState::default());
-        let (x, y): (f32, f32) = middle(program.ui().rect(HOME.title));
+        let (x, y): (f32, f32) = middle(program.ui().layout().expect("laid out").rect(HOME.title));
         assert!(program.touch_finger(Phase::Down, x, y, 1.0, 7), "a page takes a touch beside its buttons");
         assert!(program.touch_finger(Phase::Up, x, y, 1.05, 7));
         assert!(!program.touch_finger(Phase::Up, x, y, 1.1, 9), "a finger that never came down belongs to no page");
@@ -2320,10 +2371,10 @@ mod tests {
         program.tap(HOME.open_paper, 2.0);
         let_the_slides_end(&mut program);
         assert!(program.page::<PaperPage>().is_some());
-        let (x, y): (f32, f32) = middle(program.ui().rect(crate::ui::paper_page::NAMES.hint));
+        let (x, y): (f32, f32) = middle(program.ui().layout().expect("laid out").rect(crate::ui::paper_page::NAMES.hint));
         assert!(!program.touch_finger(Phase::Down, x, y, 3.0, 7), "a touch on the paper goes on to the host");
         assert!(!program.touch_finger(Phase::Up, x, y, 3.05, 7));
-        let (x, y): (f32, f32) = middle(program.ui().rect(crate::ui::paper_page::NAMES.go_back));
+        let (x, y): (f32, f32) = middle(program.ui().layout().expect("laid out").rect(crate::ui::paper_page::NAMES.go_back));
         assert!(program.touch_finger(Phase::Down, x, y, 4.0, 3), "its button takes a finger");
         assert!(program.touch_finger(Phase::Up, x, y, 4.05, 3));
         let_the_slides_end(&mut program);
@@ -2376,17 +2427,17 @@ mod tests {
         let mut program: Program<AppState> = started(AppState::default());
         open_settings(&mut program, 1.0);
         let side: f32 = MADE_PICTURE_SIDE_PX as f32;
-        let made: Rect = program.ui().rect(SETTINGS.made_in_code);
+        let made: Rect = program.ui().layout().expect("laid out").rect(SETTINGS.made_in_code);
         assert_eq!((made.w, made.h), (side, side), "the size the file says");
         let shows_a_picture = |program: &Program<AppState>| -> bool {
             let ui = program.ui();
-            let rect: Rect = ui.rect(SETTINGS.made_in_code);
+            let rect: Rect = ui.layout().expect("laid out").rect(SETTINGS.made_in_code);
             ui.draws.iter().any(|draw| matches!(draw, turbodot::gogo::Draw::Image { rect: drawn, .. } if *drawn == rect))
         };
         assert!(shows_a_picture(&program), "the Surface draws the picture the page's code made");
         program.ui_mut().set_picture(SETTINGS.made_in_code, 20, 6, vec![0xFF; 20 * 6 * 4]);
         frame(&mut program, 0.016);
-        let made: Rect = program.ui().rect(SETTINGS.made_in_code);
+        let made: Rect = program.ui().layout().expect("laid out").rect(SETTINGS.made_in_code);
         assert_eq!((made.w, made.h), (side, side), "the second picture is fitted into the same Surface");
         assert!(shows_a_picture(&program));
     }
@@ -2399,7 +2450,7 @@ mod tests {
         open_settings(&mut program, 1.0);
         let shows_a_picture = |program: &Program<AppState>| -> bool {
             let ui = program.ui();
-            let rect: Rect = ui.rect(SETTINGS.made_in_code);
+            let rect: Rect = ui.layout().expect("laid out").rect(SETTINGS.made_in_code);
             ui.draws.iter().any(|draw| matches!(draw, turbodot::gogo::Draw::Image { rect: drawn, .. } if *drawn == rect))
         };
         assert!(shows_a_picture(&program));
@@ -2407,7 +2458,7 @@ mod tests {
         frame(&mut program, 0.016);
         assert!(!shows_a_picture(&program), "the Surface draws no picture");
         let side: f32 = MADE_PICTURE_SIDE_PX as f32;
-        let made: Rect = program.ui().rect(SETTINGS.made_in_code);
+        let made: Rect = program.ui().layout().expect("laid out").rect(SETTINGS.made_in_code);
         assert_eq!((made.w, made.h), (side, side), "the Surface keeps the size its file gives it");
         program.ui_mut().set_picture(SETTINGS.made_in_code, 4, 4, vec![0xFF; 4 * 4 * 4]);
         frame(&mut program, 0.016);
@@ -2425,11 +2476,11 @@ mod tests {
     fn a_surface_takes_the_shape_of_a_picture_made_in_code() {
         let mut program: Program<AppState> = started(AppState::default());
         open_settings(&mut program, 1.0);
-        let shaped: Rect = program.ui().rect(SETTINGS.made_shaped);
+        let shaped: Rect = program.ui().layout().expect("laid out").rect(SETTINGS.made_shaped);
         assert_eq!((shaped.w, shaped.h), (24.0, 12.0), "a 24 x 12 picture in a Surface 12 tall");
         program.ui_mut().set_picture(SETTINGS.made_shaped, 6, 12, vec![0xFF; 6 * 12 * 4]);
         frame(&mut program, 0.016);
-        let shaped: Rect = program.ui().rect(SETTINGS.made_shaped);
+        let shaped: Rect = program.ui().layout().expect("laid out").rect(SETTINGS.made_shaped);
         assert_eq!((shaped.w, shaped.h), (6.0, 12.0), "a 6 x 12 picture");
     }
 
@@ -2452,7 +2503,7 @@ mod tests {
         let texture: wgpu::Texture = gpu.device.create_texture(&wgpu::TextureDescriptor { label: Some("shaped"), size, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba8Unorm, usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, view_formats: &[], texture_binding_view_dimension: None });
         program.ui_mut().set_picture_texture(SETTINGS.made_shaped, turbodot::Tex_Image_Straight_Srgb_4xU8_RGBA::new(&texture));
         program.gpu_draw(&mut renderer, &gpu);
-        let shaped: Rect = program.ui().rect(SETTINGS.made_shaped);
+        let shaped: Rect = program.ui().layout().expect("laid out").rect(SETTINGS.made_shaped);
         assert_eq!((shaped.w, shaped.h), (36.0, 12.0), "a 36 x 12 texture, in the frame drawn with it");
     }
 
@@ -2477,7 +2528,7 @@ mod tests {
         let whole: turbodot::Tex_Image_Straight_Srgb_4xU8_RGBA = turbodot::Tex_Image_Straight_Srgb_4xU8_RGBA::new(&texture);
         // The window the Surface's picture is drawn through, if it draws one.
         let drawn_window = |program: &Program<AppState>| -> Option<Option<[f32; 4]>> {
-            let rect: Rect = program.ui().rect(SETTINGS.made_shaped);
+            let rect: Rect = program.ui().layout().expect("laid out").rect(SETTINGS.made_shaped);
             program.ui().draws.iter().find_map(|draw| match draw {
                 turbodot::gogo::Draw::Image { rect: drawn, window, .. } if *drawn == rect => Some(*window),
                 _ => None,
@@ -2486,20 +2537,20 @@ mod tests {
 
         program.ui_mut().set_picture_texture(SETTINGS.made_shaped, whole.slice([30, 0, 6, 12]));
         program.gpu_draw(&mut renderer, &gpu);
-        let shaped: Rect = program.ui().rect(SETTINGS.made_shaped);
+        let shaped: Rect = program.ui().layout().expect("laid out").rect(SETTINGS.made_shaped);
         assert_eq!((shaped.w, shaped.h), (6.0, 12.0), "the slice's 6 x 12, not the texture's 36 x 12");
         assert_eq!(drawn_window(&program), Some(Some([30.0, 0.0, 6.0, 12.0])));
         let values_after_first: usize = program.ui().page.values.len();
 
         program.ui_mut().set_picture_texture(SETTINGS.made_shaped, whole.slice([0, 0, 12, 12]));
         program.gpu_draw(&mut renderer, &gpu);
-        let shaped: Rect = program.ui().rect(SETTINGS.made_shaped);
+        let shaped: Rect = program.ui().layout().expect("laid out").rect(SETTINGS.made_shaped);
         assert_eq!((shaped.w, shaped.h), (12.0, 12.0), "another slice of the same texture");
         assert_eq!(drawn_window(&program), Some(Some([0.0, 0.0, 12.0, 12.0])));
 
         program.ui_mut().set_picture_texture(SETTINGS.made_shaped, whole);
         program.gpu_draw(&mut renderer, &gpu);
-        let shaped: Rect = program.ui().rect(SETTINGS.made_shaped);
+        let shaped: Rect = program.ui().layout().expect("laid out").rect(SETTINGS.made_shaped);
         assert_eq!((shaped.w, shaped.h), (36.0, 12.0), "the whole texture again");
         assert_eq!(drawn_window(&program), Some(None), "no window left behind");
 
@@ -2514,7 +2565,7 @@ mod tests {
         program.ui_mut().set_picture(SETTINGS.made_shaped, 4, 12, vec![0xFF; 4 * 12 * 4]);
         frame(&mut program, 0.016);
         program.gpu_draw(&mut renderer, &gpu);
-        let shaped: Rect = program.ui().rect(SETTINGS.made_shaped);
+        let shaped: Rect = program.ui().layout().expect("laid out").rect(SETTINGS.made_shaped);
         assert_eq!((shaped.w, shaped.h), (4.0, 12.0), "the 4 x 12 pixels' shape");
         assert_eq!(drawn_window(&program), Some(None), "no window left behind");
     }
@@ -2555,7 +2606,7 @@ mod tests {
 
         // Pixels (`set_picture`): the settings page's picture.
         open_settings(&mut program, 1.0);
-        let made: Rect = program.ui().rect(SETTINGS.made_in_code);
+        let made: Rect = program.ui().layout().expect("laid out").rect(SETTINGS.made_in_code);
         let pixels_key = program.ui().draws.iter().find_map(|draw| match draw {
             turbodot::gogo::Draw::Image { image, rect, .. } if *rect == made => Some(*image),
             _ => None,
@@ -2575,7 +2626,7 @@ mod tests {
         let_the_slides_end(&mut program);
         let shows_the_paper = |program: &Program<AppState>| -> bool {
             let ui = program.ui();
-            let rect: Rect = ui.rect(paper_surface);
+            let rect: Rect = ui.layout().expect("laid out").rect(paper_surface);
             ui.draws.iter().any(|draw| matches!(draw, turbodot::gogo::Draw::Image { rect: drawn, .. } if *drawn == rect))
         };
         program.gpu_draw(&mut renderer, &gpu);
@@ -2637,7 +2688,7 @@ mod tests {
         let mut program: Program<AppState> = started(AppState::default());
         let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
         open_settings(&mut program, 1.0);
-        let (x, y): (u32, u32) = center(program.ui().rect(SETTINGS.made_in_code));
+        let (x, y): (u32, u32) = center(program.ui().layout().expect("laid out").rect(SETTINGS.made_in_code));
         for round in 0..2 {
             let picture: turbodot::Picture = gpu.draw_program(&mut program).expect("the pages are drawn");
             assert_eq!(picture.at(x, y), MADE_PICTURE_COLOR, "the pixels the page made, picture {round} of the page");
@@ -2655,7 +2706,7 @@ mod tests {
         program.free_cached_pages();
         gpu.draw_program(&mut program).expect("the pages are drawn");
         open_settings(&mut program, 5.0);
-        let (x, y): (u32, u32) = center(program.ui().rect(SETTINGS.made_in_code));
+        let (x, y): (u32, u32) = center(program.ui().layout().expect("laid out").rect(SETTINGS.made_in_code));
         let picture: turbodot::Picture = gpu.draw_program(&mut program).expect("the pages are drawn");
         assert_eq!(picture.at(x, y), MADE_PICTURE_COLOR, "the page made again shows its own picture");
     }
@@ -2724,7 +2775,7 @@ mod tests {
         let settings: PageId = host_pages.add(PageUi::from_static(&settings_page::PAGE));
         let platform: PagePlatform = PagePlatform::new([0.0; 4], Orientation::from_view(SIZE_EPX.0, SIZE_EPX.1), ScreenClass::from_view(SIZE_EPX.0, SIZE_EPX.1), None);
         host_pages.frame(0.0, (SIZE_EPX.0 as u32, SIZE_EPX.1 as u32), 1.0, &platform, program.assets());
-        let place: Rect = host_pages.get(settings).rect(SETTINGS.banner);
+        let place: Rect = host_pages.get(settings).layout().expect("laid out").rect(SETTINGS.banner);
         let (x, y): (u32, u32) = ((place.x + place.w / 2.0) as u32, (place.y + place.h / 2.0) as u32);
 
         // In a picture: the host's page above the program's, with its
@@ -2828,14 +2879,14 @@ mod tests {
 
         let mut program: Program<AppState> = started(AppState::default());
         let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
-        let (x, y): (u32, u32) = center(program.ui().rect(HOME.note_icon));
+        let (x, y): (u32, u32) = center(program.ui().layout().expect("laid out").rect(HOME.note_icon));
         for round in 0..2 {
             let picture: turbodot::Picture = gpu.draw_program(&mut program).expect("the pages are drawn");
             assert_eq!(picture.at(x, y), ORANGE, "the png, picture {round} of the page");
         }
 
         open_settings(&mut program, 1.0);
-        let (x, y): (u32, u32) = center(program.ui().rect(SETTINGS.banner));
+        let (x, y): (u32, u32) = center(program.ui().layout().expect("laid out").rect(SETTINGS.banner));
         let picture: turbodot::Picture = gpu.draw_program(&mut program).expect("the pages are drawn");
         let seen: [u8; 4] = picture.at(x, y);
         // A jpeg does not keep a color to the last digit.
@@ -2866,7 +2917,7 @@ mod tests {
         const INK: [u8; 4] = [0xE8, 0xE8, 0xEC, 0xFF];
         let mut program: Program<AppState> = started(AppState::default());
         let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
-        let title: Rect = program.ui().rect(HOME.title);
+        let title: Rect = program.ui().layout().expect("laid out").rect(HOME.title);
         let ink_in_title = |picture: &turbodot::Picture| -> usize { (title.y as u32..(title.y + title.h) as u32).flat_map(|y| (title.x as u32..(title.x + title.w) as u32).map(move |x| (x, y))).filter(|&(x, y)| picture.at(x, y) == INK).count() };
 
         let first: turbodot::Picture = gpu.draw_program(&mut program).expect("the pages are drawn");
@@ -2899,7 +2950,7 @@ mod tests {
         let picture: turbodot::Picture = gpu.draw_program(&mut program).expect("the pages are drawn");
         assert_eq!((picture.width, picture.height), (960, 1280));
         assert_eq!(picture.at(950, 20), BACK, "the page's background");
-        let button: Rect = program.ui().rect(HOME.add_note);
+        let button: Rect = program.ui().layout().expect("laid out").rect(HOME.add_note);
         assert_eq!(picture.at(((button.x + 3.0) * 2.0) as u32, ((button.y + button.h / 2.0) * 2.0) as u32), PLATE, "the button's plate, left of its text");
 
         let file = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures/notes_home_page.png"));
@@ -2996,7 +3047,7 @@ mod tests {
         let lists: Vec<(&'static str, Vec<Rect>)> = stacked_lists(&program);
         let names: Vec<&'static str> = lists.iter().map(|(name, _)| *name).collect();
         assert_eq!(names, ["parent", "child", "parent"], "the parent's list is cut at the box, the child page's list between the parts");
-        let (under, over): (Rect, Rect) = (program.ui().rect(STACKED.under), program.ui().rect(STACKED.over));
+        let (under, over): (Rect, Rect) = (program.ui().layout().expect("laid out").rect(STACKED.under), program.ui().layout().expect("laid out").rect(STACKED.over));
         assert!(lists[0].1.contains(&under) && !lists[0].1.contains(&over), "before the child page: the plate under it, not the button over it");
         assert_eq!(lists[2].1.first(), Some(&over), "after the child page: the button the file writes after the box comes first");
     }
@@ -3014,7 +3065,7 @@ mod tests {
         let mut program: Program<AppState> = stacked();
         let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
         let picture: turbodot::Picture = gpu.draw_program(&mut program).expect("the pages are drawn");
-        let over: Rect = program.ui().rect(STACKED.over);
+        let over: Rect = program.ui().layout().expect("laid out").rect(STACKED.over);
         assert_eq!(picture.at((over.x + 3.0) as u32, (over.y + over.h / 2.0) as u32), PLATE, "the button's own plate, over the child page's sheet");
         let seen: [u8; 4] = picture.at(20, 20);
         assert!(seen[0] < WARN[0] && seen[0] > 0 && seen[3] == 0xFF, "the plate under the box, darkened by the child page's sheet: {seen:?}");
@@ -3032,7 +3083,7 @@ mod tests {
         program.tap(STACKED.over, 1.0);
         assert_eq!(program.app().page_log, ["over pressed"], "the button over the child page took its own press");
 
-        let button: Rect = program.child_page_ui(STACKED.child_box).expect("the child page").rect(dropped_page::NAMES.got_it);
+        let button: Rect = program.child_page_ui(STACKED.child_box).expect("the child page").layout().expect("laid out").rect(dropped_page::NAMES.got_it);
         let (x, y): (f32, f32) = (button.x + button.w / 2.0, button.y + button.h / 2.0);
         assert!(program.touch_finger(Phase::Down, x, y, 2.0, 1));
         assert!(program.touch_finger(Phase::Up, x, y, 2.05, 1));
@@ -3048,7 +3099,7 @@ mod tests {
     #[test]
     fn a_wheel_turn_over_what_is_drawn_over_a_child_page_goes_to_the_parent_page() {
         let mut program: Program<AppState> = stacked();
-        let list: Rect = program.ui().rect(STACKED.list);
+        let list: Rect = program.ui().layout().expect("laid out").rect(STACKED.list);
         assert!(program.wheel(list.x + list.w / 2.0, list.y + list.h / 2.0, -2.0, turbodot::gogo::Mods::NONE));
         frame(&mut program, 0.016);
         assert!(program.ui().scroll_of(STACKED.list)[1] > 0.0, "the list over the child page moved");
@@ -3066,7 +3117,7 @@ mod tests {
     fn a_child_page_taken_out_of_its_box_is_freed() {
         let mut program: Program<AppState> = stacked();
         let live_before: usize = program.live_page_count();
-        let button: Rect = program.child_page_ui(STACKED.child_box).expect("the child page").rect(dropped_page::NAMES.got_it);
+        let button: Rect = program.child_page_ui(STACKED.child_box).expect("the child page").layout().expect("laid out").rect(dropped_page::NAMES.got_it);
         let (x, y): (f32, f32) = (button.x + button.w / 2.0, button.y + button.h / 2.0);
 
         assert!(program.with_page::<StackedPage>(|_, host| host.nav.remove_child_page(STACKED.child_box)));
@@ -3122,7 +3173,7 @@ mod tests {
     #[test]
     fn a_child_page_shows_and_hides_with_its_box() {
         let mut program: Program<AppState> = stacked();
-        let button: Rect = program.child_page_ui(STACKED.child_box).expect("the child page").rect(dropped_page::NAMES.got_it);
+        let button: Rect = program.child_page_ui(STACKED.child_box).expect("the child page").layout().expect("laid out").rect(dropped_page::NAMES.got_it);
         let (x, y): (f32, f32) = (button.x + button.w / 2.0, button.y + button.h / 2.0);
 
         program.with_page::<StackedPage>(|_, host| host.ui.set_visible(STACKED.child_box, false));
@@ -3235,7 +3286,7 @@ mod tests {
                 answer_part::Handler::Quiet => host.emit(answer_part::Signal::Unheard),
             }
         }
-        fn after_layout(&mut self, host: &mut Host<AppState>) {
+        fn after_layout(&mut self, host: &mut Host<AppState>, _layout: &Layout<'_>) {
             if let Some(number) = self.pick_after_layout.take() {
                 host.emit(answer_part::Signal::Picked(number));
             }
@@ -3258,7 +3309,7 @@ mod tests {
     /// Taps the middle of `button`, a node of the asking page's child
     /// page, at time `t`.
     fn tap_answer(program: &mut Program<AppState>, button: NodeId, t: f64) {
-        let rect: Rect = program.child_page_ui(ASKING.answer).expect("the answer part is set").rect(button);
+        let rect: Rect = program.child_page_ui(ASKING.answer).expect("the answer part is set").layout().expect("laid out").rect(button);
         let (x, y): (f32, f32) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
         assert!(program.touch_finger(Phase::Down, x, y, t, 1), "the child page takes the finger");
         assert!(program.touch_finger(Phase::Up, x, y, t + 0.05, 1));
@@ -3346,7 +3397,7 @@ mod tests {
     #[test]
     fn a_signal_raised_after_layout_is_heard_and_laid_out_in_that_frame() {
         let mut program: Program<AppState> = asking();
-        let before: Rect = program.ui().rect(ASKING.tail);
+        let before: Rect = program.ui().layout().expect("laid out").rect(ASKING.tail);
         assert!(program.with_child_page(ASKING.answer, |part: &mut AnswerPart, host| {
             part.pick_after_layout = Some(123456);
             // A write, so the child page is laid out and told this frame.
@@ -3354,10 +3405,10 @@ mod tests {
         }));
         frame(&mut program, 0.016);
         assert_eq!(program.ui().text_of(ASKING.heard), Some("picked 123456"), "heard in the frame it was raised in");
-        let in_that_frame: Rect = program.ui().rect(ASKING.tail);
+        let in_that_frame: Rect = program.ui().layout().expect("laid out").rect(ASKING.tail);
         assert!(in_that_frame.x > before.x, "and the longer line is laid out in it: what stands right of it is at {} against {}", in_that_frame.x, before.x);
         frame(&mut program, 0.016);
-        assert_eq!(program.ui().rect(ASKING.tail), in_that_frame, "the next frame has nothing left to lay out");
+        assert_eq!(program.ui().layout().expect("laid out").rect(ASKING.tail), in_that_frame, "the next frame has nothing left to lay out");
     }
 
     /// `Program::with_child_page` reaches the child page in a box of the

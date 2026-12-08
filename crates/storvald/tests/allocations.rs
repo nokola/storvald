@@ -42,7 +42,7 @@ fn still_pages_a_mouse_move_and_a_slide_allocate_nothing() {
     }
     assert_eq!(allocations_of(|| frame(&mut program)), 0, "a frame of a still page");
 
-    let list: Rect = program.ui().rect(skills_page::NAMES.skill_list);
+    let list: Rect = program.ui().layout().expect("laid out").rect(skills_page::NAMES.skill_list);
     program.hover(list.x + 20.0, list.y + 20.0);
     frame(&mut program);
     assert_eq!(allocations_of(|| {

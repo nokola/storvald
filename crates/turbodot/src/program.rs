@@ -1257,7 +1257,7 @@ impl<A: App> Program<A> {
         }
         let on_it_ui: &PageUi = self.stack.get(on_it);
         let is_drawn: bool = on_it_ui.kept.is_laid_out() && on_it_ui.runtime.draw_run(&on_it_ui.page, node).is_some();
-        is_drawn.then(|| crate::pages::whole_px(on_it_ui.rect(node), self.epx))
+        is_drawn.then(|| crate::pages::whole_px(on_it_ui.rect_at_last_layout(node), self.epx))
     }
 
     /// Lays out again each child page of page `parent`, in
@@ -1279,7 +1279,7 @@ impl<A: App> Program<A> {
                 continue;
             }
             let parent_ui: &PageUi = self.stack.get(parent);
-            let rect: Rect = crate::pages::whole_px(parent_ui.rect(node), self.epx);
+            let rect: Rect = crate::pages::whole_px(parent_ui.rect_at_last_layout(node), self.epx);
             let node_pose: Option<PagePose> = parent_ui.drawn_pose(node);
             let page: &mut PageUi = self.stack.get_mut(id);
             page.viewport = Some(rect);
@@ -1652,7 +1652,7 @@ impl<A: App> Program<A> {
             let id: PageId = child_order[i];
             let Some((parent, node)) = parent_of[id.index()] else { continue };
             let parent_ui: &PageUi = stack.get(parent);
-            let rect: Rect = if parent_ui.kept.is_laid_out() { crate::pages::whole_px(parent_ui.rect(node), *epx) } else { Rect::new(0.0, 0.0, 0.0, 0.0) };
+            let rect: Rect = if parent_ui.kept.is_laid_out() { crate::pages::whole_px(parent_ui.rect_at_last_layout(node), *epx) } else { Rect::new(0.0, 0.0, 0.0, 0.0) };
             let node_pose: Option<PagePose> = parent_ui.drawn_pose(node);
             let page: &mut PageUi = stack.get_mut(id);
             page.viewport = Some(rect);
@@ -1880,7 +1880,7 @@ impl<A: App> Program<A> {
     /// to sit.
     pub fn tap(&mut self, node: impl NodeName, t: f64) {
         let node: NodeId = node.node();
-        let r: Rect = self.ui().rect(node);
+        let r: Rect = self.ui().layout().expect("`Program::tap` needs a frame first: the page on screen was never laid out").rect(node);
         let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
         self.touch(Phase::Down, x, y, t);
         self.touch(Phase::Up, x, y, t + 0.05);

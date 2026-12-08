@@ -121,7 +121,7 @@ fn a_still_page_and_a_moving_one_allocate_nothing() {
     assert_eq!(allocations_of(|| { shown.page().node("tapButton"); }), 0, "finding a node by its name");
 
     // Mouse comes onto the button, then moves on it.
-    let on_button: Rect = shown.page().rect(button);
+    let on_button: Rect = shown.page().layout().expect("laid out").rect(button);
     shown.hover(on_button.x + 10.0, on_button.y + 10.0);
     shown.frame();
     shown.frame();
@@ -132,7 +132,7 @@ fn a_still_page_and_a_moving_one_allocate_nothing() {
     // Mouse moves on the turned button. Page with a turned node finds
     // node under mouse through point turned back, for every move.
     let turned: NodeId = shown.page().node("turned");
-    let on_turned: Rect = shown.page().rect(turned);
+    let on_turned: Rect = shown.page().layout().expect("laid out").rect(turned);
     let (x, y): (f32, f32) = (on_turned.x + on_turned.w / 2.0, on_turned.y + on_turned.h / 2.0);
     shown.hover(x, y);
     shown.frame();
@@ -143,7 +143,7 @@ fn a_still_page_and_a_moving_one_allocate_nothing() {
     shown.stack.unhover(&mut shown.heard);
 
     // Finger pans the scrolling box.
-    let in_box: Rect = shown.page().rect(scroll);
+    let in_box: Rect = shown.page().layout().expect("laid out").rect(scroll);
     let mut t: f64 = 1.0;
     shown.touch(Phase::Down, in_box.x + 20.0, in_box.y + 70.0, t);
     for step in 0..6 {
@@ -164,7 +164,7 @@ fn a_still_page_and_a_moving_one_allocate_nothing() {
     }
 
     // Finger drags the slider.
-    let on_slider: Rect = shown.page().rect(slider);
+    let on_slider: Rect = shown.page().layout().expect("laid out").rect(slider);
     t += 1.0;
     shown.touch(Phase::Down, on_slider.x + 20.0, on_slider.y + on_slider.h / 2.0, t);
     for step in 0..6 {
@@ -224,7 +224,7 @@ fn a_pointer_sample_a_hover_and_a_wheel_turn_allocate_nothing() {
     for _ in 0..3 {
         shown.frame();
     }
-    let (left, right): (Rect, Rect) = (shown.page().rect(shown.page().node("left")), shown.page().rect(shown.page().node("right")));
+    let (left, right): (Rect, Rect) = (shown.page().layout().expect("laid out").rect(shown.page().node("left")), shown.page().layout().expect("laid out").rect(shown.page().node("right")));
     // With the place in device pixels, as a host with a platform's sample hands it.
     let pen = |phase: Phase, x: f32, y: f32, t: f64, id: u64| Touch { phase, x, y, t, id, tool: gogo_ui::Tool::Pen, pressure: 0.3, tilt: 25.0, tilt_toward: 40.0, window_px: Some(gogo_ui::PxPoint { x: x * EPX, y: y * EPX }), ..Touch::PLAIN };
 
@@ -277,7 +277,7 @@ fn shown_with_typed_field() -> Shown {
     for _ in 0..3 {
         shown.frame();
     }
-    let field: Rect = shown.page().rect(shown.page().node("name"));
+    let field: Rect = shown.page().layout().expect("laid out").rect(shown.page().node("name"));
     drop(shown.touch(Phase::Down, field.x + 20.0, field.y + field.h / 2.0, 2.0));
     drop(shown.touch(Phase::Up, field.x + 20.0, field.y + field.h / 2.0, 2.1));
     shown.frame();
@@ -303,7 +303,7 @@ fn a_key_press_a_cut_and_a_paste_allocate_nothing_in_the_stack() {
     for _ in 0..3 {
         shown.frame();
     }
-    let slider: Rect = shown.page().rect(shown.page().node("volume"));
+    let slider: Rect = shown.page().layout().expect("laid out").rect(shown.page().node("volume"));
 
     // No page has the keyboard: Tab goes into the page, then on.
     assert!(shown.stack.key(Key::Tab, Mods::NONE).is_some(), "the page takes the first Tab");
@@ -437,7 +437,7 @@ fn a_surface_written_every_frame_allocates_nothing() {
     }
 
     // Two fingers on one Surface: each has a press of its own.
-    let on: Rect = shown.page().rect(pad);
+    let on: Rect = shown.page().layout().expect("laid out").rect(pad);
     assert_eq!(shown.pointer(Touch { phase: Phase::Down, x: on.x + 30.0, y: on.y + 30.0, t: 1.0, id: 1, ..Touch::PLAIN }).len(), 1);
     assert_eq!(shown.pointer(Touch { phase: Phase::Down, x: on.x + 90.0, y: on.y + 30.0, t: 1.01, id: 2, ..Touch::PLAIN }).len(), 1, "the second finger on the Surface is heard too");
     drop(shown.pointer(Touch { phase: Phase::Move, x: on.x + 32.0, y: on.y + 30.0, t: 1.02, id: 1, ..Touch::PLAIN }));

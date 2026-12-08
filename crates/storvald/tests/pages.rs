@@ -102,7 +102,7 @@ fn every_skill_can_be_picked() {
         t += 1.0;
         assert_eq!(picked(&program), Some(skill));
         assert_eq!(program.ui().text_of(SKILLS.skill_text), Some(skill.text.as_str()));
-        assert!(program.ui().rect(SKILLS.skill_text).h > 100.0, "`{}` has a text of many lines", skill.name);
+        assert!(program.ui().layout().expect("laid out").rect(SKILLS.skill_text).h > 100.0, "`{}` has a text of many lines", skill.name);
     }
 }
 
@@ -111,10 +111,10 @@ fn every_skill_can_be_picked() {
 #[test]
 fn the_list_is_on_the_left_and_the_skill_fills_the_rest() {
     let program: Program<AppState> = shown();
-    let (side, main): (Rect, Rect) = (program.ui().rect(SKILLS.side), program.ui().rect(SKILLS.main));
+    let (side, main): (Rect, Rect) = (program.ui().layout().expect("laid out").rect(SKILLS.side), program.ui().layout().expect("laid out").rect(SKILLS.main));
     assert_eq!((side.x, side.y, side.w, side.h), (0.0, 0.0, 260.0, WINDOW_SIZE_EPX.1));
     assert_eq!((main.x, main.y, main.w, main.h), (260.0, 0.0, WINDOW_SIZE_EPX.0 - 260.0, WINDOW_SIZE_EPX.1));
-    let about: Rect = program.ui().rect(SKILLS.skill_about);
+    let about: Rect = program.ui().layout().expect("laid out").rect(SKILLS.skill_about);
     assert!(about.x + about.w <= WINDOW_SIZE_EPX.0 - 24.0, "the description wraps inside the right side's padding: {about:?}");
     let outline: String = program.ui().outline();
     assert!(outline.contains("Panel side x=0 y=0 w=260 h=720"), "{outline}");
@@ -126,7 +126,7 @@ fn the_list_is_on_the_left_and_the_skill_fills_the_rest() {
 fn the_wheel_scrolls_the_text_under_the_mouse() {
     let mut program: Program<AppState> = shown();
     let scroll: NodeId = SKILLS.skill_scroll;
-    let text: Rect = program.ui().rect(scroll);
+    let text: Rect = program.ui().layout().expect("laid out").rect(scroll);
     program.wheel(text.x + 40.0, text.y + 40.0, -2.0, turbodot::gogo::Mods::NONE);
     frame(&mut program, 0.0);
     assert_eq!(program.ui().scroll_of(scroll), [0.0, 96.0], "two notches toward the user move the text up by 96");
@@ -138,11 +138,11 @@ fn the_wheel_scrolls_the_text_under_the_mouse() {
     program.wheel(text.x + 40.0, text.y + 40.0, -1000.0, turbodot::gogo::Mods::NONE);
     frame(&mut program, 0.0);
     frame(&mut program, 0.0);
-    let whole: Rect = program.ui().rect(SKILLS.skill_text);
+    let whole: Rect = program.ui().layout().expect("laid out").rect(SKILLS.skill_text);
     assert_eq!(program.ui().scroll_of(scroll), [0.0, whole.h - text.h], "the end holds: the text is {} tall in a box of {}", whole.h, text.h);
     program.wheel(text.x + 40.0, text.y + 40.0, 1000.0, turbodot::gogo::Mods::NONE);
     frame(&mut program, 0.0);
-    let side: Rect = program.ui().rect(SKILLS.side);
+    let side: Rect = program.ui().layout().expect("laid out").rect(SKILLS.side);
     program.wheel(side.x + 40.0, side.y + 80.0, -2.0, turbodot::gogo::Mods::NONE);
     frame(&mut program, 0.0);
     assert_eq!(program.ui().scroll_of(scroll), [0.0, 0.0]);
@@ -239,12 +239,12 @@ fn the_pages_are_drawn_as_their_files_say() {
     assert_eq!(picture.at(4, picture.height - 4), SIDE, "the left side");
     assert_eq!(picture.at(picture.width - 4, picture.height - 4), BACK, "the right side");
     // The picked row's own color, at its right end, past its text.
-    let picked_row: Rect = program.ui().rect(row(&program, &picked(&program).expect("a skill").name));
+    let picked_row: Rect = program.ui().layout().expect("laid out").rect(row(&program, &picked(&program).expect("a skill").name));
     assert_eq!(picture.at((picked_row.x + picked_row.w - 12.0) as u32, (picked_row.y + picked_row.h / 2.0) as u32), PICK, "the picked row");
     // Letters: text-colored pixels inside the skill's name, its text, and
     // the button's one small word.
     for (name, node, least) in [("skillName", SKILLS.skill_name, 50), ("skillText", SKILLS.skill_text, 50), ("aboutButton", SKILLS.about_button, 5)] {
-        let r: Rect = program.ui().rect(node);
+        let r: Rect = program.ui().layout().expect("laid out").rect(node);
         let ink: usize = ink_in(&picture, r);
         assert!(ink > least, "`{name}` draws its letters: {ink} text-colored pixels in {r:?}");
     }
@@ -256,7 +256,7 @@ fn the_pages_are_drawn_as_their_files_say() {
     assert_eq!(picture.at(picture.width - 4, picture.height - 4), BACK, "the about page covers the screen");
     assert_eq!(picture.at(4, picture.height - 4), BACK, "nothing of the skills page's left side shows through");
     for (name, node, least) in [("aboutTitle", ABOUT.about_title, 50), ("aboutText", ABOUT.about_text, 50), ("backButton", ABOUT.back_button, 5)] {
-        let r: Rect = program.ui().rect(node);
+        let r: Rect = program.ui().layout().expect("laid out").rect(node);
         let ink: usize = ink_in(&picture, r);
         assert!(ink > least, "`{name}` draws its letters: {ink} text-colored pixels in {r:?}");
     }

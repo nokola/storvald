@@ -191,7 +191,7 @@ fn mouse_move() -> Counts {
     const ROW_STEP_EPX: f32 = 52.0;
     let mut program: Program<AppState> = started();
     open(&mut program, FIRST.open_controls, 1.0);
-    let slider: Rect = program.ui().rect(CONTROLS.first_slider);
+    let slider: Rect = program.ui().layout().expect("laid out").rect(CONTROLS.first_slider);
     let (x, y): (f32, f32) = (slider.x + slider.w / 2.0, slider.y + slider.h / 2.0);
     // Two moves ahead of the counted one: first ones make gogo's list of
     // state changes long enough, once.
@@ -211,7 +211,7 @@ fn scroll_step() -> Counts {
     const PAN_STEP_EPX: f32 = 12.0;
     let mut program: Program<AppState> = started();
     open(&mut program, FIRST.open_list, 1.0);
-    let list: Rect = program.ui().rect(LIST.row_list);
+    let list: Rect = program.ui().layout().expect("laid out").rect(LIST.row_list);
     let (x, bottom): (f32, f32) = (list.x + list.w / 2.0, list.y + list.h - 40.0);
     let mut t: f64 = 3.0;
     program.touch(Phase::Down, x, bottom, t);
@@ -235,7 +235,7 @@ fn slider_drag_step() -> Counts {
     const DRAG_STEP_EPX: f32 = 8.0;
     let mut program: Program<AppState> = started();
     open(&mut program, FIRST.open_controls, 1.0);
-    let slider: Rect = program.ui().rect(CONTROLS.first_slider);
+    let slider: Rect = program.ui().layout().expect("laid out").rect(CONTROLS.first_slider);
     let (left, y): (f32, f32) = (slider.x + 20.0, slider.y + slider.h / 2.0);
     let mut t: f64 = 3.0;
     program.touch(Phase::Down, left, y, t);

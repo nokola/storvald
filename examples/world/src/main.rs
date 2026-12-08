@@ -140,7 +140,7 @@ mod tests {
             // Beside the near face (it ends 90 pixels from the middle).
             assert_eq!(picture.at(60, 150), BACK, "the page's background shows beside the cube: the world clears nothing");
             // The button is over the near face.
-            let button: Rect = program.ui().rect(NAMES.spin);
+            let button: Rect = program.ui().layout().expect("laid out").rect(NAMES.spin);
             let middle_y: u32 = (button.y + button.h / 2.0) as u32;
             assert_eq!(picture.at(button.x as u32 + 4, middle_y), BUTTON, "the button is drawn over the world, however near the cube is");
             assert_eq!(picture.at(button.x as u32 - 4, middle_y), NEAR_FACE, "and the cube shows between it and the button beside it");
@@ -207,7 +207,7 @@ mod tests {
         assert!(!program.captured_mouse_moved(40.0, 0.0, 0.7, Mods::NONE), "no Surface has the mouse yet");
 
         let mut program: Program<AppState> = started_looking();
-        assert!(program.ui().is_shown() && program.ui().rect(NAMES.hint).h > 0.0, "the hint names the key that pauses");
+        assert!(program.ui().is_shown() && program.ui().layout().expect("laid out").rect(NAMES.hint).h > 0.0, "the hint names the key that pauses");
         assert!(program.captured_mouse_moved(40.0, -20.0, 2.0, Mods::NONE));
         assert!(program.captured_mouse_moved(10.0, 0.0, 2.01, Mods::NONE));
         assert!((program.app().spin_rad - 50.0 * TURN_RAD_PER_MOVE).abs() < 1e-6, "each move turned the cube: {}", program.app().spin_rad);
@@ -239,7 +239,7 @@ mod tests {
         // Captured while the cursor was on the "Look around" button: a
         // button of the mouse and the wheel go to the world all the same.
         let mut program: Program<AppState> = started_looking();
-        let look: Rect = program.ui().rect(NAMES.look);
+        let look: Rect = program.ui().layout().expect("laid out").rect(NAMES.look);
         assert!(program.mouse_button(Buttons::PRIMARY, true, look.x + 5.0, look.y + 5.0, 3.0, Mods::NONE));
         assert!(program.app().is_mouse_down && program.app().is_looking, "the press went to the world, not to the button under the cursor");
         assert!(program.captured_mouse_moved(8.0, 0.0, 3.1, Mods::NONE));
@@ -306,7 +306,7 @@ mod tests {
     fn a_captured_mouse_leaves_no_hover_and_no_press_behind() {
         use turbodot::gogo::runtime::HOVERED;
         let mut program: Program<AppState> = started_still();
-        let look: Rect = program.ui().rect(NAMES.look);
+        let look: Rect = program.ui().layout().expect("laid out").rect(NAMES.look);
         let (x, y): (f32, f32) = (look.x + look.w / 2.0, look.y + look.h / 2.0);
         program.mouse_moved(x, y, 0.5, Mods::NONE);
         assert!(program.ui().runtime.has(NAMES.look, HOVERED), "the free mouse is over the button");

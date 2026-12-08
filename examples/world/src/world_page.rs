@@ -208,7 +208,8 @@ impl Page<AppState> for WorldPage {
             self.gpu = Some(WorldGpu::new(gpu.device, made_for));
         }
         let Some(world) = &self.gpu else { return };
-        let rect = host.ui.rect(NAMES.world);
+        let Some(layout) = host.ui.layout() else { return };
+        let rect = layout.rect(NAMES.world);
         if rect.h <= 0.0 {
             return;
         }

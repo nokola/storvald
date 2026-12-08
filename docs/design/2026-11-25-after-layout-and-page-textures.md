@@ -30,11 +30,16 @@ host code again.
 ## `Page::after_layout`
 
 ```rust
-fn after_layout(&mut self, host: &mut Host<'_, A>) { }
+fn after_layout(&mut self, host: &mut Host<'_, A>, layout: &Layout<'_>) { }
 ```
 
 Called after the page was laid out: every node has its rectangle of
-this frame (`host.ui.rect(node)`).
+this frame (`layout.rect(node)`).
+
+Since 2026-12-07 the rectangles come as `layout`, and `PageUi::rect`
+is deleted: a page has none until its first layout, and a read before
+it stopped the program. Any other call asks `host.ui.layout()`, which
+answers `None` until then.
 
 - **Only in a frame that laid the page out.** A page is laid out again
   when a property, a text or a state of it changed, or the window's size
@@ -84,7 +89,8 @@ as before. `after_layout` hears of that layout at the next frame.
 
 ```rust
 fn before_draw(&mut self, host: &mut Host<'_, App>, gpu: &mut PageGpu<'_>) {
-    let label: Rect = host.ui.rect(NAMES.label);
+    let Some(layout) = host.ui.layout() else { return };
+    let label: Rect = layout.rect(NAMES.label);
     let tile = host.ui.draw_to_texture(gpu, NAMES.label, TexturePlacement {
         px_per_epx: 3.0,
         origin_epx: (label.x, label.y),
