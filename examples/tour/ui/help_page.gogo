@@ -1,0 +1,12 @@
+// A page the home page makes ahead of its first open. The engine warms
+// it while it waits, so that open has no slow frame.
+uses "look.gogo"
+
+View helpPage background=$back, padding=16 {
+    Column spacing=10, width=fill {
+        Label helpTitle text="Help", font_size=24, font_color=$ink
+        Label helpBody text="Add a note with the first button. Pick a language in the settings.",
+            font_color=$ink, wrap=true, width=fill
+        Button closeHelp .Plain text="Close"
+    }
+}

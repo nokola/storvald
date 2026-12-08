@@ -119,7 +119,8 @@ pub trait App: Sized + 'static {
     /// One short piece of work for when nothing moves and user does
     /// nothing. A loop that waits for the user (a phone's and a PC's)
     /// calls it, a piece every few ms until it returns false, and
-    /// stops at an input.
+    /// stops at an input. Engine's own pieces come first: pages marked
+    /// `Page::IS_WARMED_AHEAD` are warmed.
     ///
     /// Needed for work that would make a stroke stutter: an undo
     /// history to compress.

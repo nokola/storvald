@@ -37,6 +37,11 @@ impl SettingsPage {
 impl CachedPage<AppState> for SettingsPage {
     const PAGE: &'static BuiltPage = &PAGE;
     type Handler = Handler;
+    /// Home page makes this page ahead (`preload_if_cache_enabled`).
+    /// With this line engine also shapes its text and loads its
+    /// pictures while the user rests, so its first open has no slow
+    /// frame.
+    const IS_WARMED_AHEAD: bool = true;
 
     /// Long text, written once: later open finds it scrolled to same place.
     fn loaded(&mut self, host: &mut Host<AppState>) {

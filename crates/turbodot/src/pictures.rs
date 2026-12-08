@@ -183,21 +183,7 @@ mod loader {
             if images.pending_count() == 0 {
                 return 0;
             }
-            let mut uploaded: usize = 0;
-            for landed in self.lazy_decoder.take_decoded() {
-                let Some(_) = images.take_pending(landed.key) else { continue };
-                let Some((width, height, rgba)) = landed.pixels else { continue };
-                let upload_start: Instant = Instant::now();
-                images.upload_image(renderer, device, queue, landed.key, &rgba, width, height);
-                log::info!(
-                    "TURBODOT_PICTURE lazy {} {width}x{height} decoded in {} ms on the decode thread, uploaded in {:.1} ms, {} ms after the request",
-                    images.name(landed.key),
-                    landed.decode_ms,
-                    upload_start.elapsed().as_secs_f64() * 1000.0,
-                    landed.sent_at.elapsed().as_millis()
-                );
-                uploaded += 1;
-            }
+            let mut uploaded: usize = self.upload_landed(images, renderer, device, queue);
             self.wanted.clear();
             add_wanted(&mut self.wanted);
             for i in 0..self.wanted.len() {
@@ -216,6 +202,60 @@ mod loader {
                 uploaded += 1;
             }
             uploaded
+        }
+
+        /// Uploads every picture the decode thread finished since last
+        /// call.
+        ///
+        /// Returns how many it uploaded.
+        fn upload_landed(&mut self, images: &mut ImageTable, renderer: &mut UiRenderer, device: &wgpu::Device, queue: &wgpu::Queue) -> usize {
+            let mut uploaded: usize = 0;
+            for landed in self.lazy_decoder.take_decoded() {
+                let Some(_) = images.take_pending(landed.key) else { continue };
+                let Some((width, height, rgba)) = landed.pixels else { continue };
+                let upload_start: Instant = Instant::now();
+                images.upload_image(renderer, device, queue, landed.key, &rgba, width, height);
+                log::info!(
+                    "TURBODOT_PICTURE lazy {} {width}x{height} decoded in {} ms on the decode thread, uploaded in {:.1} ms, {} ms after the request",
+                    images.name(landed.key),
+                    landed.decode_ms,
+                    upload_start.elapsed().as_secs_f64() * 1000.0,
+                    landed.sent_at.elapsed().as_millis()
+                );
+                uploaded += 1;
+            }
+            uploaded
+        }
+
+        /// Loads pictures ahead of the frame that first draws them, with
+        /// no decode on the caller's thread: uploads what the decode
+        /// thread finished, and sends it every picture `add_wanted`
+        /// names that the renderer does not have, also one no line
+        /// marks `loading=lazy`.
+        ///
+        /// Needed for a page made ahead of its first showing
+        /// (`Page::IS_WARMED_AHEAD`): its first frame then decodes
+        /// nothing. Called between frames, again and again until it
+        /// returns false: each call is short.
+        ///
+        /// Returns the pictures uploaded by this call, and whether a
+        /// picture `add_wanted` named is still to come.
+        pub fn load_ahead(&mut self, images: &mut ImageTable, renderer: &mut UiRenderer, device: &wgpu::Device, queue: &wgpu::Queue, add_wanted: impl FnOnce(&mut Vec<ImageKey>)) -> (usize, bool) {
+            if images.pending_count() == 0 {
+                return (0, false);
+            }
+            let uploaded: usize = self.upload_landed(images, renderer, device, queue);
+            self.wanted.clear();
+            add_wanted(&mut self.wanted);
+            let mut is_one_to_come: bool = false;
+            for i in 0..self.wanted.len() {
+                let key: ImageKey = self.wanted[i];
+                let Some(bytes) = images.pending_bytes(key) else { continue };
+                // Sent once; a later call uploads it.
+                self.lazy_decoder.request(key, bytes);
+                is_one_to_come = true;
+            }
+            (uploaded, is_one_to_come)
         }
 
         /// Frees the GPU copy of every `release=unused` picture no live

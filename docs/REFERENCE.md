@@ -1994,7 +1994,8 @@ View home {
   writes before the box, under what it writes after. Here the bar stays
   on top. The box takes the placement words every box takes, and
   `visibility=`: a box that is gone or `space_only` shows no child
-  page.
+  page. In a `space_only` box the child page is still laid out, in the
+  room the box keeps.
 - **Which page.** `page=` names the child page's file, a page of the
   same folder. The box's name then has a type of its own
   (`gogo_ui::ChildPageBox`), and code that sets a page of another file

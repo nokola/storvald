@@ -26,6 +26,7 @@ serde = { version = "1.0.229", features = ["derive"] }
 turbodot = { path = "../../crates/turbodot", default-features = false }
 
 [dev-dependencies]
+gogo-text = { path = "../../crates/gogo-text" }
 # A renderer of the test's own, for the test of a host that draws pages
 # of its own beside the program's.
 gogo-wgpu = { path = "../../crates/gogo-wgpu" }

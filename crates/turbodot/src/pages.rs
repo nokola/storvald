@@ -628,6 +628,12 @@ pub struct PageUi {
     /// True from a layout of the page until the program called its
     /// `Page::after_layout` for it.
     pub(crate) is_layout_new: bool,
+    /// How many times the page was laid out.
+    ///
+    /// Needed by warming (`Program::warm_piece`): a page laid out again
+    /// may show other texts and pictures, and is warmed again.
+    #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
+    pub(crate) layouts: u32,
     /// Pictures page's code made (`set_picture`), one per Surface.
     pub(crate) code_pictures: Vec<CodePicture>,
     /// The `release=unused` pictures page's code wrote as an Image's
@@ -733,6 +739,7 @@ impl PageUi {
             viewport: None,
             mouse_capture_seen: None,
             is_layout_new: false,
+            layouts: 0,
             code_pictures: Vec::new(),
             written_releasable: Vec::new(),
             written_releasable_next: Vec::new(),
@@ -798,6 +805,7 @@ impl PageUi {
         let measure = assets.page_measure(epx);
         self.kept.frame_retained(&mut self.runtime, &self.page, viewport, &measure, &mut self.draws, self.above_children.map(|top| (top, &mut self.top_draws)));
         self.is_layout_new = true;
+        self.layouts = self.layouts.wrapping_add(1);
         let surface_asks: u8 = if self.runtime.has_surface_to_draw() { SURFACE_ASKS } else { 0 };
         assets.layout_news.set(assets.layout_news.get() | LAYOUT_RAN | surface_asks);
         if self.runtime.mouse_capture() != self.mouse_capture_seen {

@@ -855,6 +855,15 @@ impl TextEngine {
         std::mem::take(&mut self.work)
     }
 
+    /// What `take_work` would return, left in place.
+    ///
+    /// Needed by a caller that is not the one that takes the work: it
+    /// sees whether its own texts emptied an atlas page, and the host's
+    /// count of the frame stays whole.
+    pub fn work(&self) -> TextWork {
+        self.work
+    }
+
     /// Whether `key` (style suffix ignored) names a registered face.
     pub fn has_face(&self, key: &str) -> bool {
         self.faces.contains_key(split_style(key).0)

@@ -571,6 +571,24 @@ pub trait Page<A = ()>: Sized + 'static {
     /// the host draws: the fingers no button took go on to it. Any other
     /// page keeps a tap beside its buttons to itself.
     const TAKES_EVERY_TOUCH: bool = true;
+    /// True for page that must open with no slow frame: while page is
+    /// alive and not drawn, and nothing moves, engine shapes its texts,
+    /// draws their letters and loads its pictures, a piece at a time.
+    ///
+    /// Needed for page made ahead of its first showing
+    /// (`Nav::preload_if_cache_enabled`, a child page set in a box that
+    /// is `visibility=space_only`): made ahead, page is laid out, but
+    /// its text and pictures are first asked for when it is drawn.
+    ///
+    /// What page's code writes when it shows (`show`) is not on page
+    /// while it waits: that text is shaped in the open's frame.
+    ///
+    /// Costs memory of page's pictures and letters while nobody sees
+    /// them. Runs in a loop that waits for the user (a phone's and a
+    /// PC's), before `App::idle_work`'s pieces
+    /// (`Program::warm_piece`). A page that is not marked is never
+    /// warmed.
+    const IS_WARMED_AHEAD: bool = false;
 
     /// Writes program's data into page: texts, rows, selection.
     ///
@@ -923,6 +941,8 @@ pub trait CachedPage<A = ()>: Sized + 'static {
     /// the host draws: the fingers no button took go on to it. Any other
     /// page keeps a tap beside its buttons to itself.
     const TAKES_EVERY_TOUCH: bool = true;
+    /// As `Page::IS_WARMED_AHEAD`.
+    const IS_WARMED_AHEAD: bool = false;
 
     /// As `Page::show`.
     fn show(&mut self, host: &mut Host<'_, A>) {
@@ -1125,6 +1145,10 @@ pub(crate) trait PageObject<A> {
     fn kind(&self, ui: &PageUi) -> PageKind;
     /// True for page that takes a touch on none of its nodes.
     fn takes_every_touch(&self) -> bool;
+    /// True for page engine warms while it is not drawn
+    /// (`Page::IS_WARMED_AHEAD`).
+    #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
+    fn is_warmed_ahead(&self) -> bool;
     #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
     fn before_draw(&mut self, host: &mut Host<'_, A>, gpu: &mut PageGpu<'_>);
     fn draw_surface(&self, app: &A, surface: CommandSurface, out: &mut SurfaceCommands<'_>);
@@ -1320,6 +1344,9 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
     fn takes_every_touch(&self) -> bool {
         P::TAKES_EVERY_TOUCH
     }
+    fn is_warmed_ahead(&self) -> bool {
+        P::IS_WARMED_AHEAD
+    }
     fn before_draw(&mut self, host: &mut Host<'_, A>, gpu: &mut PageGpu<'_>) {
         self.0.before_draw(host, gpu);
     }
@@ -1451,6 +1478,9 @@ impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
     }
     fn takes_every_touch(&self) -> bool {
         P::TAKES_EVERY_TOUCH
+    }
+    fn is_warmed_ahead(&self) -> bool {
+        P::IS_WARMED_AHEAD
     }
     fn before_draw(&mut self, host: &mut Host<'_, A>, gpu: &mut PageGpu<'_>) {
         self.0.before_draw(host, gpu);
@@ -1704,6 +1734,9 @@ impl<A: 'static> PageObject<A> for FileOnlyPage {
     }
     fn takes_every_touch(&self) -> bool {
         true
+    }
+    fn is_warmed_ahead(&self) -> bool {
+        false
     }
     fn before_draw(&mut self, _host: &mut Host<'_, A>, _gpu: &mut PageGpu<'_>) {}
     fn draw_surface(&self, _app: &A, _surface: CommandSurface, _out: &mut SurfaceCommands<'_>) {}
@@ -1982,6 +2015,10 @@ impl<A: 'static> Nav<A> {
 
     /// Makes `page` ahead of first open and caches it: that open shows it
     /// at once.
+    ///
+    /// Page is made and laid out. Its text is shaped and its pictures
+    /// are loaded ahead too when page says so
+    /// (`CachedPage::IS_WARMED_AHEAD`), else at that open.
     ///
     /// Does nothing while page cache is off, or when page of that type is
     /// alive already.

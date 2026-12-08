@@ -35,4 +35,4 @@ mod ui;
 
 pub use textures::{Tex_ImageSlice_Straight_Srgb_4xU8_RGBA, Tex_Image_Straight_Srgb_4xU8_RGBA, Tex_Tile_Premul_Srgb_4xU8_RGBA};
 pub use timings::{PrepareStage, PrepareTimings};
-pub use ui::{DrawLists, ExternalImage, GradientTable, SurfacePlace, UiRenderer, STRETCH_RASTER_MAX_PX};
+pub use ui::{DrawLists, ExternalImage, GradientTable, SurfacePlace, UiRenderer, Warmed, STRETCH_RASTER_MAX_PX};

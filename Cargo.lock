@@ -2571,6 +2571,7 @@ dependencies = [
 name = "turbodot-example-notes"
 version = "0.6.0"
 dependencies = [
+ "gogo-text",
  "gogo-wgpu",
  "png",
  "serde",

@@ -25,7 +25,40 @@ use gogo_ui::layout::Rect;
 use gogo_ui::locale::Locale;
 use gogo_ui::page::{NO_STR, NodeId, Page};
 use gogo_ui::ImageKey;
-use gogo_text::{Atlas, AtlasPart, AtlasSent, BigGlyph, BigGlyphId, GlyphQuad, TextEngine, TextPx};
+use gogo_text::{ATLAS_PAGES_KEPT, Atlas, AtlasPart, AtlasSent, BigGlyph, BigGlyphId, GlyphQuad, TextEngine, TextPx, TextWork};
+
+/// What a `Draw::Text` whose rectangle is `width_px` wide is shaped
+/// with: its wrap width, its box width and its alignment, as
+/// `TextEngine::shape_into` takes them.
+///
+/// Needed in one place: `UiRenderer::warm_text` must ask the engine for
+/// the very shape a frame's walk asks for, or the frame shapes the text
+/// a second time.
+fn text_shape_box(width_px: f32, wrap: bool, halign: TextAlign) -> (Option<f32>, f32, u8) {
+    let max_width: Option<f32> = if wrap { Some(width_px) } else { None };
+    let halign: u8 = match (wrap, halign) {
+        (false, TextAlign::Start) => 0,
+        (_, halign) => halign as u8,
+    };
+    (max_width, width_px, halign)
+}
+
+/// Where `UiRenderer::warm_text` stopped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Warmed {
+    /// Every text of the list is shaped, and its letters are written to
+    /// their texture.
+    All,
+    /// Time was up at this command: next call goes on from it.
+    UpTo(usize),
+    /// Letters' texture had no room: a text of the list emptied one of
+    /// its pages, or made it grow past the pages it keeps
+    /// (`gogo_text::ATLAS_PAGES_KEPT`). The walk stopped there.
+    ///
+    /// Needed so warming never pushes out, text after text, the letters
+    /// pages on screen need: a caller stops warming this list.
+    Full,
+}
 
 /// A frame's draw lists, in draw order, each with the page that owns its
 /// strings. A slice, an array or a `Vec` of `(draws, page)` pairs is one.
@@ -1053,6 +1086,78 @@ impl UiRenderer {
         self.stage_ends(PrepareStage::Upload);
     }
 
+    /// Shapes the texts of `draws` ahead of the frame that first draws
+    /// them, from command `from` until time `until`: each `Text` and
+    /// `TextStretch` as `prepare_pages` would (same words, font, size,
+    /// width and `locale`), its letters drawn and written to their
+    /// texture. Makes no quad.
+    ///
+    /// Needed for a page a host made ahead of its first showing: that
+    /// frame then finds every text kept, and shapes and draws none.
+    ///
+    /// `draws`: the page's list as it will be drawn, laid out for the
+    /// same screen and `epx`. A text code draws on a `Surface` is not
+    /// in it, and is not warmed.
+    ///
+    /// The clock is read after each text: a call takes `until` plus one
+    /// text at most. Letters reach the GPU with the host's next
+    /// `Queue::submit`: a host that draws no frame soon submits an
+    /// empty list.
+    ///
+    /// WARNING: call it between frames, never between `prepare_pages`
+    /// and the pass that draws its quads.
+    ///
+    /// Returns where it stopped.
+    #[allow(clippy::too_many_arguments)]
+    pub fn warm_text(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, draws: &[Draw], page: &Page, from: usize, epx: f32, text: &mut TextEngine, locale: Option<&Locale>, until: Instant) -> Warmed {
+        let mut glyphs: Vec<GlyphQuad> = std::mem::take(&mut self.glyphs);
+        let work_before: TextWork = text.work();
+        let mut stopped: Warmed = Warmed::All;
+        let mut at: usize = from;
+        while at < draws.len() {
+            let draw: &Draw = &draws[at];
+            at += 1;
+            match draw {
+                Draw::Text { rect, text: text_id, key, font_size, halign, wrap, font, .. } => {
+                    let s: &str = gogo_ui::locale::display(page, locale, *text_id, *key);
+                    let font_key: Option<&str> = if *font == NO_STR { None } else { Some(page.str(*font)) };
+                    let size: TextPx = TextPx::from_epx(*font_size, epx);
+                    let (max_w, box_w, h) = text_shape_box(rect.w * epx, *wrap, *halign);
+                    let _ = text.measure(s, size, max_w, font_key);
+                    glyphs.clear();
+                    text.shape_into(s, size, max_w, font_key, 0.0, 0.0, box_w, h, &mut glyphs);
+                    for glyph in &glyphs {
+                        // Makes the texture the letter's page or big
+                        // glyph is sent to below.
+                        let _ = self.glyph_source(device, text, glyph, [0.0; 4]);
+                    }
+                }
+                Draw::TextStretch { rect, text: text_id, key, font, .. } => {
+                    let s: &str = gogo_ui::locale::display(page, locale, *text_id, *key);
+                    let font_key: Option<&str> = if *font == NO_STR { None } else { Some(page.str(*font)) };
+                    let size_px: f32 = (rect.w * epx).max(rect.h * epx).clamp(8.0, STRETCH_RASTER_MAX_PX);
+                    if let Some(glyph) = text.glyph(s, size_px, font_key) {
+                        let _ = self.glyph_source(device, text, &glyph, [0.0; 4]);
+                    }
+                }
+                _ => continue,
+            }
+            let work: TextWork = text.work();
+            let has_grown_past_kept: bool = work.pages_added != work_before.pages_added && (text.atlas().page_count() > ATLAS_PAGES_KEPT || text.color_atlas().page_count() > ATLAS_PAGES_KEPT);
+            if work.pages_emptied != work_before.pages_emptied || has_grown_past_kept {
+                stopped = Warmed::Full;
+                break;
+            }
+            if at < draws.len() && Instant::now() >= until {
+                stopped = Warmed::UpTo(at);
+                break;
+            }
+        }
+        self.glyphs = glyphs;
+        self.sync_atlas(queue, text);
+        stopped
+    }
+
     fn stage_begins(&mut self, stage: PrepareStage) {
         if let Some(timings) = self.timings.as_mut() {
             timings.stage_begins(stage);
@@ -1221,17 +1326,13 @@ impl UiRenderer {
                     // The size `gogo_text::EpxMeasure` measured the label
                     // at: both ask `TextPx::from_epx`.
                     let size: TextPx = TextPx::from_epx(*font_size, epx);
-                    let max_w = if *wrap { Some(r[2]) } else { None };
+                    let (max_w, box_w, h) = text_shape_box(r[2], *wrap, *halign);
+                    let x: f32 = r[0];
                     let (_, th) = text.measure(s, size, max_w, font_key);
                     let y = match valign {
                         TextAlign::Start => r[1],
                         TextAlign::Center => r[1] + (r[3] - th) / 2.0,
                         TextAlign::End => r[1] + r[3] - th,
-                    };
-                    let (x, box_w, h) = match (wrap, halign) {
-                        (true, _) => (r[0], r[2], *halign as u8),
-                        (false, TextAlign::Start) => (r[0], r[2], 0),
-                        (false, _) => (r[0], r[2], *halign as u8),
                     };
                     let color = color.to_f32();
                     // Each glyph is judged on its own ink box: text may hang

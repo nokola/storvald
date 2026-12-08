@@ -240,6 +240,10 @@ pub struct Program<A = ()> {
     /// Decodes and uploads pictures the drawn pages name.
     #[cfg(feature = "gpu")]
     pictures: crate::pictures::PictureLoader,
+    /// By page's id in `stack`: how far warming of a page marked
+    /// `Page::IS_WARMED_AHEAD` got (`warm_piece`).
+    #[cfg(feature = "gpu")]
+    warming: Vec<PageWarming>,
     /// True from a page's free until next GPU frame, which then frees
     /// the `release=unused` pictures no live page names. A layout after
     /// which a page's code no longer writes such a picture sets it too
@@ -357,6 +361,8 @@ impl<A: App> Program<A> {
             child_order: Vec::new(),
             #[cfg(feature = "gpu")]
             pictures: crate::pictures::PictureLoader::default(),
+            #[cfg(feature = "gpu")]
+            warming: Vec::new(),
             has_freed_a_page: false,
             has_depth_surface: built.has_depth_surface,
             edit_bar_page: built.edit_bar,
@@ -2368,8 +2374,17 @@ impl<A: App> Program<A> {
         }
         let stack: &PageStack = &self.stack;
         let kept_off_screen: &[KeptOffScreen] = &self.kept_off_screen;
+        let objects: &[Option<Box<dyn PageObject<A>>>] = &self.objects;
+        let parent_of: &[Option<(PageId, NodeId)>] = &self.parent_of;
         self.pictures.upload_for_draws(&mut self.assets.images, renderer, &gpu.device, &gpu.queue, lazy, |wanted| {
-            stack.wanted_images(wanted);
+            for id in &stack.order {
+                // A child page left to warming is in the order with its
+                // parent page, and not drawn: its pictures come from the
+                // decode thread (`warm_piece`), never decoded in a frame.
+                if !is_left_to_warming(objects, stack, parent_of, *id) {
+                    stack.wanted_images_of(*id, wanted);
+                }
+            }
             for kept in kept_off_screen {
                 stack.wanted_images_of(kept.page, wanted);
             }
@@ -2460,6 +2475,95 @@ impl<A: App> Program<A> {
             }
         }
         self.carry_out_requests();
+    }
+
+    /// One piece of warming the pages marked `Page::IS_WARMED_AHEAD`
+    /// that are alive, laid out and not drawn: texts of a page's draw
+    /// list are shaped and their letters drawn for `WARM_PIECE_TIME`
+    /// (`UiRenderer::warm_text`), and the pictures the list names are
+    /// decoded on the decode thread and uploaded
+    /// (`PictureLoader::load_ahead`). What a piece wrote goes to the
+    /// GPU at its end.
+    ///
+    /// Needed so such a page's first drawn frame shapes no text, draws
+    /// no letter and decodes no picture. A loop that waits for the user
+    /// calls it between waits, before `idle_work`, and stops at an
+    /// input; a host with a loop of its own does the same.
+    ///
+    /// A page laid out again (its language, the screen, a write of its
+    /// code) is warmed again: what is kept costs a lookup. A page that
+    /// is opened before it is warm pays what is left in its frame.
+    /// A page whose texts found the letters' texture full
+    /// (`Warmed::Full`) is left as it is until its next layout.
+    ///
+    /// WARNING: call it between frames, never between `gpu_draw` and
+    /// the pass that draws the frame.
+    ///
+    /// Returns true while more is left: call again.
+    #[cfg(feature = "gpu")]
+    pub fn warm_piece(&mut self, renderer: &mut gogo_wgpu::UiRenderer, gpu: &crate::gpu::Gpu) -> bool {
+        let until: std::time::Instant = std::time::Instant::now() + WARM_PIECE_TIME;
+        let Program { objects, stack, parent_of, kept_off_screen, warming, pictures, assets, epx, .. } = self;
+        let mut is_more_left: bool = false;
+        let mut has_shaped: bool = false;
+        let mut has_written: bool = false;
+        for index in 0..objects.len() {
+            if !objects[index].as_ref().is_some_and(|object| object.is_warmed_ahead()) {
+                continue;
+            }
+            let id: PageId = PageId::from_index(index);
+            if !stack.contains(id) || kept_off_screen.iter().any(|kept| kept.page == id) {
+                continue;
+            }
+            let page: &PageUi = stack.get(id);
+            let has_room: bool = page.viewport.is_none_or(|rect| rect.w > 0.0 && rect.h > 0.0);
+            if !page.kept.is_laid_out() || !has_room || is_page_drawn(stack, parent_of, id) {
+                continue;
+            }
+            if warming.len() <= index {
+                warming.resize(index + 1, PageWarming::default());
+            }
+            let state: &mut PageWarming = &mut warming[index];
+            if state.layout != page.layouts {
+                *state = PageWarming { layout: page.layouts, ..PageWarming::default() };
+            }
+            if !state.are_pictures_loaded {
+                let (uploaded, is_one_to_come): (usize, bool) = pictures.load_ahead(&mut assets.images, renderer, &gpu.device, &gpu.queue, |wanted| stack.wanted_images_of(id, wanted));
+                has_written |= uploaded != 0;
+                state.are_pictures_loaded = !is_one_to_come;
+                is_more_left |= is_one_to_come;
+            }
+            if state.is_text_shaped {
+                continue;
+            }
+            if has_shaped {
+                // One page's texts a piece: this page's come next.
+                is_more_left = true;
+                continue;
+            }
+            has_shaped = true;
+            has_written = true;
+            let text: &mut TextEngine = &mut assets.text.borrow_mut();
+            let locale: Option<&Locale> = assets.locale.as_deref();
+            // Page's own list, then the list of its node drawn above
+            // its child pages: `text_next` counts through both.
+            let own: usize = page.draws.len();
+            let (list, from): (&[Draw], usize) = if state.text_next < own { (&page.draws, state.text_next) } else { (&page.top_draws, state.text_next - own) };
+            let base: usize = if state.text_next < own { 0 } else { own };
+            match renderer.warm_text(&gpu.device, &gpu.queue, list, &page.page, from, *epx, text, locale, until) {
+                gogo_wgpu::Warmed::All if base == 0 && !page.top_draws.is_empty() => state.text_next = own,
+                gogo_wgpu::Warmed::All | gogo_wgpu::Warmed::Full => state.is_text_shaped = true,
+                gogo_wgpu::Warmed::UpTo(next) => state.text_next = base + next,
+            }
+            is_more_left |= !state.is_text_shaped;
+        }
+        if has_written {
+            // No frame is drawn while the user rests: without this the
+            // letters and pictures written above would reach the GPU in
+            // the frame of the user's next touch.
+            gpu.queue.submit(std::iter::empty());
+        }
+        is_more_left
     }
 
     /// Program's clock, in seconds: sum of every frame's `dt`, unless
@@ -2871,6 +2975,11 @@ impl<A: App> Program<A> {
             self.parent_of.resize(id.index() + 1, None);
         }
         self.parent_of[id.index()] = parent;
+        // A page before it in this slot may have been warmed.
+        #[cfg(feature = "gpu")]
+        if let Some(warming) = self.warming.get_mut(id.index()) {
+            *warming = PageWarming::default();
+        }
         // The list grows for the first page that hears another page: a
         // program with none never allocates it.
         let signals: Option<SignalsToHear> = page.new_signals_to_hear();
@@ -3295,6 +3404,58 @@ impl<A: App> Program<A> {
             }
         }
     }
+}
+
+/// How long one piece of warming shapes texts (`Program::warm_piece`).
+///
+/// Needed so a touch that comes during a piece waits this long at most,
+/// plus one text (the user's ruling of 2026-12-07).
+#[cfg(feature = "gpu")]
+const WARM_PIECE_TIME: std::time::Duration = std::time::Duration::from_millis(2);
+
+/// How far warming of one page got (`Program::warm_piece`).
+#[cfg(feature = "gpu")]
+#[derive(Clone, Copy, Default)]
+struct PageWarming {
+    /// Page's layout the fields below are for (`PageUi::layouts`). 0:
+    /// page was never warmed.
+    layout: u32,
+    /// Command its texts are shaped up to: an index into page's draw
+    /// list, then into the list of its node drawn above its child
+    /// pages.
+    text_next: usize,
+    is_text_shaped: bool,
+    are_pictures_loaded: bool,
+}
+
+/// True when page `id` is drawn this frame: it is in the draw order,
+/// and a child page's box is drawn in its parent page, up to a page
+/// that is no child page.
+#[cfg(feature = "gpu")]
+fn is_page_drawn(stack: &PageStack, parent_of: &[Option<(PageId, NodeId)>], id: PageId) -> bool {
+    let mut page: PageId = id;
+    loop {
+        match parent_of[page.index()] {
+            None => return stack.order.contains(&page),
+            Some((_, NO_NODE)) => return false,
+            Some((parent, node)) => {
+                let parent_ui: &PageUi = stack.get(parent);
+                if parent_ui.runtime.draw_run(&parent_ui.page, node).is_none() {
+                    return false;
+                }
+                page = parent;
+            }
+        }
+    }
+}
+
+/// True for a live page marked `Page::IS_WARMED_AHEAD` that is not
+/// drawn this frame: `Program::warm_piece` loads its pictures.
+///
+/// A page that is not marked costs one call here a frame.
+#[cfg(feature = "gpu")]
+fn is_left_to_warming<A>(objects: &[Option<Box<dyn PageObject<A>>>], stack: &PageStack, parent_of: &[Option<(PageId, NodeId)>], id: PageId) -> bool {
+    objects[id.index()].as_ref().is_some_and(|object| object.is_warmed_ahead()) && !is_page_drawn(stack, parent_of, id)
 }
 
 #[cfg(feature = "gpu")]

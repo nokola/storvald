@@ -21,13 +21,13 @@
 
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use gogo_text::{AtlasSent, BIG_GLYPH_KEPT_BYTES, BigGlyph, EpxMeasure, GlyphQuad, TextEngine, TextPx};
+use gogo_text::{ATLAS_PAGES_KEPT, AtlasSent, BIG_GLYPH_KEPT_BYTES, BigGlyph, EpxMeasure, GlyphQuad, TextEngine, TextPx, TextWork};
 use gogo_ui::layout::Rect;
 use gogo_ui::runtime::{Runtime, resolve};
 use gogo_ui::{Compiled, Draw, ImageKey, KeptFrame, Page, compile, draw, has_errors};
-use gogo_wgpu::{PrepareStage, PrepareTimings, Tex_Tile_Premul_Srgb_4xU8_RGBA, UiRenderer};
+use gogo_wgpu::{PrepareStage, PrepareTimings, Tex_Tile_Premul_Srgb_4xU8_RGBA, UiRenderer, Warmed};
 
 const PAGE: &str = r#"
 View card {
@@ -448,6 +448,139 @@ fn a_new_letter_sends_only_its_part_of_the_atlas() {
 
     drawn_tile(PAGE_OTHER_LETTERS, &mut ui, &device, &queue, &text);
     assert_eq!(ui.debug_atlas_texels_written(), first_send + texels_of_new_letters, "a frame with no new letter sends nothing");
+}
+
+/// Three labels with no letter in common size: one line, one wrapped,
+/// one centered.
+const PAGE_THREE_LABELS: &str = r#"
+View card {
+    Column halign=left, valign=top, width=150 {
+        Label hello text="Warm", font_size=20, font_color=#FFFFFF
+        Label second text="ahead of time", font_size=14, font_color=#FFFFFF, wrap=true, width=60
+        Label third text="pages", font_size=17, font_color=#FFFFFF, horizontal_alignment=center, width=fill
+    }
+}
+"#;
+
+/// `source` laid out for a tile of `tile` pixels at one pixel per epx.
+///
+/// Returns the page and its draw list.
+fn laid_out(source: &str, tile: (u32, u32), text: &RefCell<TextEngine>) -> (Page, Vec<Draw>) {
+    let compiled: Compiled = compile(source, &|_| None);
+    assert!(!has_errors(&compiled.diags), "{:?}", compiled.diags);
+    let page: Page = compiled.page;
+    let runtime: Runtime = Runtime::new(&page);
+    let screen: Rect = Rect::new(0.0, 0.0, tile.0 as f32, tile.1 as f32);
+    let measure = EpxMeasure { engine: text, epx: 1.0, font: None, images: &[] };
+    let kept: KeptFrame = KeptFrame::fresh(&page, resolve(&page, &runtime), screen, &measure);
+    let draws: Vec<Draw> = draw(&page, kept.frame());
+    (page, draws)
+}
+
+/// A list whose texts were warmed ahead leaves the frame that first
+/// draws it no text to shape, no letter to draw and no texel to send,
+/// and that frame's picture is the one a renderer that warmed nothing
+/// draws.
+///
+/// Needed for a page a host makes ahead of its first showing. Red on
+/// the counts when `warm_text` asks the text engine for another shape
+/// than the frame's walk does (another width, another alignment): the
+/// frame then shapes every text a second time.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn a_list_warmed_ahead_leaves_its_first_frame_no_text_work() {
+    let (device, queue) = device();
+    let mut ui: UiRenderer = UiRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm, None);
+    let text: RefCell<TextEngine> = engine();
+    let (page, draws) = laid_out(PAGE_THREE_LABELS, TILE, &text);
+    let _ = text.borrow_mut().take_work();
+    let far: Instant = Instant::now() + Duration::from_secs(60);
+    assert_eq!(ui.warm_text(&device, &queue, &draws, &page, 0, 1.0, &mut text.borrow_mut(), None, far), Warmed::All);
+    let warmed: TextWork = text.borrow_mut().take_work();
+    assert!(warmed.shapes_to_draw == 3 && warmed.letters_drawn >= 12, "three texts shaped, their letters drawn: {warmed:?}");
+    let texels_sent: u64 = ui.debug_atlas_texels_written();
+    assert!(texels_sent > 0, "the letters are written to their texture");
+
+    let tile: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_to_texture(&device, &queue, &draws, &page, &mut text.borrow_mut(), None, 1.0, (0.0, 0.0), TILE);
+    assert_eq!(text.borrow_mut().take_work(), TextWork::default(), "the frame finds every text kept");
+    assert_eq!(ui.debug_atlas_texels_written(), texels_sent, "and sends no texel");
+    let pixels: Vec<u8> = read_back(&device, &queue, &tile);
+    assert!(white_pixels(&pixels, Rect::new(0.0, 0.0, TILE.0 as f32, TILE.1 as f32)) > 60, "the letters are drawn");
+
+    let fresh_text: RefCell<TextEngine> = engine();
+    let mut fresh: UiRenderer = UiRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm, None);
+    let (fresh_page, fresh_draws) = laid_out(PAGE_THREE_LABELS, TILE, &fresh_text);
+    let want: Tex_Tile_Premul_Srgb_4xU8_RGBA = fresh.render_to_texture(&device, &queue, &fresh_draws, &fresh_page, &mut fresh_text.borrow_mut(), None, 1.0, (0.0, 0.0), TILE);
+    assert!(pixels == read_back(&device, &queue, &want), "the picture of a renderer that warmed nothing");
+}
+
+/// A call whose time is up stops after one text and says where; calls
+/// from there on shape the rest, one text each.
+///
+/// Needed so a host's piece of warming is short: a touch that comes
+/// meanwhile waits for one text at most past the piece's time.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn a_warm_call_stops_at_its_time_and_goes_on_from_there() {
+    let (device, queue) = device();
+    let mut ui: UiRenderer = UiRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm, None);
+    let text: RefCell<TextEngine> = engine();
+    let (page, draws) = laid_out(PAGE_THREE_LABELS, TILE, &text);
+    let _ = text.borrow_mut().take_work();
+    let mut from: usize = 0;
+    let mut texts_shaped: u32 = 0;
+    for call in 0..draws.len() + 1 {
+        // A time already reached: the call does one text.
+        let stopped: Warmed = ui.warm_text(&device, &queue, &draws, &page, from, 1.0, &mut text.borrow_mut(), None, Instant::now());
+        let shaped: u32 = text.borrow_mut().take_work().shapes_to_draw;
+        assert!(shaped <= 1, "call {call} shaped {shaped} texts");
+        texts_shaped += shaped;
+        match stopped {
+            Warmed::UpTo(next) => {
+                assert!(next > from && next < draws.len(), "it goes on: {from} to {next} of {}", draws.len());
+                from = next;
+            }
+            Warmed::All => break,
+            Warmed::Full => panic!("three small labels do not fill the letters' texture"),
+        }
+    }
+    assert_eq!(texts_shaped, 3, "every text is shaped in the end");
+}
+
+/// A list whose letters do not fit the pages the letters' texture
+/// keeps stops being warmed at the text that made the texture grow past
+/// them, and at the text that emptied one of its pages.
+///
+/// Needed so warming a page nobody sees never pushes out, text after
+/// text, the letters the pages on screen need.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn warming_stops_when_the_letters_texture_is_full() {
+    let (device, queue) = device();
+    let mut ui: UiRenderer = UiRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm, None);
+    let text: RefCell<TextEngine> = engine();
+    // 40 labels of 52 letters, each at a size of its own near the
+    // biggest letter the atlas takes: more than its kept pages hold.
+    let labels: String = (0..40).map(|i| format!("        Label l{i} text=\"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz\", font_size={}\n", 80 + i)).collect();
+    let source: String = format!("View card {{\n    Column halign=left, valign=top {{\n{labels}    }}\n}}\n");
+    let (page, draws) = laid_out(&source, (8000, 8000), &text);
+    let _ = text.borrow_mut().take_work();
+    let far: Instant = Instant::now() + Duration::from_secs(60);
+    let stopped: Warmed = ui.warm_text(&device, &queue, &draws, &page, 0, 1.0, &mut text.borrow_mut(), None, far);
+    let grown: TextWork = text.borrow_mut().take_work();
+    assert_eq!(stopped, Warmed::Full, "{grown:?}, {} pages, {} commands", text.borrow().atlas().page_count(), draws.len());
+    assert_eq!(text.borrow().atlas().page_count(), ATLAS_PAGES_KEPT + 1, "it stopped at the first page past the kept ones");
+    assert!(grown.shapes_to_draw < 40 && grown.pages_emptied == 0, "{grown:?}");
+
+    // A frame later every page is older than the frame. The labels not
+    // shaped yet fill the page added last, and the next letter empties
+    // the page used longest ago.
+    text.borrow_mut().start_frame();
+    let shaped: usize = grown.shapes_to_draw as usize;
+    let last_shaped: usize = draws.iter().enumerate().filter(|(_, draw)| matches!(draw, Draw::Text { .. })).nth(shaped - 1).expect("the label warming stopped at").0;
+    assert_eq!(ui.warm_text(&device, &queue, &draws, &page, last_shaped + 1, 1.0, &mut text.borrow_mut(), None, far), Warmed::Full);
+    assert_eq!(text.borrow().atlas().page_count(), ATLAS_PAGES_KEPT + 1, "no page more");
+    assert_eq!(text.borrow_mut().take_work().pages_emptied, 1);
 }
 
 /// Two labels: "Hi" at the top left, "ok" at the bottom right.

@@ -1871,10 +1871,12 @@ no code in your program. It keeps drawing while:
 - a second after the screen changed, and three after the program was
   sent away or came back.
 
-Otherwise the loop calls the state's `idle_work`, a piece every few
-milliseconds until it returns false, and waits for the user: a PC's
-loop for the system's next event, a phone's for a touch. An input
-stops the idle work until the loop waits again.
+Otherwise the loop first warms the pages marked `IS_WARMED_AHEAD`
+("How do I open a page with no slow first frame?"), then calls the
+state's `idle_work`, a piece every few milliseconds until it returns
+false, and waits for the user: a PC's loop for the system's next
+event, a phone's for a touch. An input stops both until the loop waits
+again.
 
 A page that changes with time, and not with a touch, does its step in
 `frame` and says in `needs_frames` whether it needs the next frame too.
@@ -2660,6 +2662,86 @@ order: the child page set first is under the one set later.
 
 In `examples/notes` the footer is a child page of two pages: the home
 page wires its `sample_added` signal, the edit page wires none.
+
+## How do I open a page with no slow first frame?
+
+A page's first open is its slowest. Its nodes are made, its text is
+shaped and its letters are drawn for the first time, its pictures are
+decoded. On an old phone that is a frame several times as long as the
+others, and the page's slide starts late.
+
+Do that work before the user asks for the page. It takes two lines.
+
+**Make the page ahead.** A cached page (`CachedPage`) can be made
+before its first open. The first page's `loaded` does it:
+
+```rust
+// Made now, opened later: that open finds its nodes built.
+host.nav.preload_if_cache_enabled(HelpPage);
+```
+
+**Mark the page.** One line in the page's `impl` tells TurboDot to warm
+the page while it waits:
+
+```rust
+impl CachedPage<AppState> for HelpPage {
+    const PAGE: &'static BuiltPage = &PAGE;
+    type Handler = Handler;
+    // While the page waits unseen and the user rests, the engine
+    // shapes its text and loads its pictures.
+    const IS_WARMED_AHEAD: bool = true;
+```
+
+The page opens as any page does, `host.nav.go(HelpPage)`: TurboDot
+shows the one made ahead.
+
+What TurboDot does with a marked page that is alive and not drawn:
+
+- It lays the page out for the screen, as it does every live page.
+- While nothing moves and the user does nothing, it shapes the page's
+  texts, draws their letters and sends them to the GPU. It works in
+  pieces of 2 ms, a few milliseconds apart, and stops at an input: a
+  touch waits for one piece at most.
+- It decodes the page's pictures on the decode thread, also the ones
+  no line marks `loading=lazy`, and uploads them. No frame decodes a
+  picture of a marked page that is not drawn.
+- When the page is laid out again (the language changed, the phone was
+  turned, the page's code wrote to it), it warms what is new.
+
+The page's first frame then finds its text and its pictures ready.
+What the page's own code does when it shows still runs in that frame:
+a text that `show` writes is new at each open.
+
+A dialog that is a child page is warmed the same way. Set it ahead
+into a box that keeps its room and draws nothing, and mark its page:
+
+```kdl partial
+// Not drawn until code shows the box. The dialog is laid out in the
+// box's rectangle all the while.
+ChildPage picker page="picker.gogo", width=fill, height=fill,
+    visibility=space_only
+```
+
+A box that is `gone` gives its child page no room: that page is laid
+out when the box first shows, and nothing of it is warmed before.
+
+When to mark a page:
+
+- Mark the pages a user opens often and expects at once. A page opened
+  once a month can pay for its first open.
+- A marked page costs memory while nobody sees it: its pictures are on
+  the GPU, and its letters take room in the letters' texture. When
+  that texture is full, warming stops for the page; what is left is
+  drawn at its open.
+- On a phone with little memory, say
+  `host.nav.set_page_cache_enabled(false)` at the start. Then
+  `preload_if_cache_enabled` makes no page, and nothing is warmed for
+  it.
+- A page that is not marked is never warmed, made ahead or not.
+- A host with a loop of its own calls `program.warm_piece(..)` between
+  its waits, until it returns false.
+
+---
 
 ## How do I build a full-screen dialog?
 

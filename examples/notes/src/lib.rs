@@ -144,6 +144,216 @@ mod tests {
         let_the_slides_end(program);
     }
 
+    /// One frame of `program` as a window draws it, without its pass:
+    /// the drawn pages' pictures uploaded, then their texts shaped.
+    fn prepare_frame(program: &mut Program<AppState>, renderer: &mut gogo_wgpu::UiRenderer, gpu: &turbodot::Gpu) {
+        program.gpu_draw(renderer, gpu);
+        let epx: f32 = program.epx();
+        let size_px: (u32, u32) = ((program.size().0 * epx).round() as u32, (program.size().1 * epx).round() as u32);
+        renderer.prepare_pages(&gpu.device, &gpu.queue, &*program, epx, size_px, &mut program.assets().text.borrow_mut(), program.assets().locale.as_deref());
+    }
+
+    /// Warms until no piece is left, as a loop does while the user
+    /// rests.
+    ///
+    /// Returns how many pieces had more left after them.
+    fn warm_until_done(program: &mut Program<AppState>, renderer: &mut gogo_wgpu::UiRenderer, gpu: &turbodot::Gpu) -> u32 {
+        let deadline: std::time::Instant = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let mut pieces: u32 = 0;
+        while program.warm_piece(renderer, gpu) {
+            pieces += 1;
+            assert!(std::time::Instant::now() < deadline, "warming never ended");
+            std::thread::yield_now();
+        }
+        pieces
+    }
+
+    /// Text work and picture uploads of the settings page's first open:
+    /// its first frame, drawn right after the tap.
+    fn first_open_of_settings(program: &mut Program<AppState>, renderer: &mut gogo_wgpu::UiRenderer, gpu: &turbodot::Gpu) -> (gogo_text::TextWork, usize) {
+        let _ = program.assets().text.borrow_mut().take_work();
+        let to_decode_before: usize = program.assets().images.pending_count();
+        program.tap(HOME.open_settings, 1.0);
+        frame(program, 0.016);
+        prepare_frame(program, renderer, gpu);
+        let work: gogo_text::TextWork = program.assets().text.borrow_mut().take_work();
+        (work, to_decode_before - program.assets().images.pending_count())
+    }
+
+    /// A cached page made ahead and marked `IS_WARMED_AHEAD` is warmed
+    /// while the user rests: at its first open its frame shapes only
+    /// the text its `show` wrote, and decodes no picture. The same open
+    /// with no warming shapes every text of the page and has its banner
+    /// still to decode.
+    ///
+    /// Needed because a page made ahead is laid out, but nothing asks
+    /// for its text or its pictures before it is drawn: its first open
+    /// had a slow frame all the same.
+    ///
+    /// Ignored unless asked for: needs a GPU adapter.
+    #[test]
+    #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+    fn a_marked_page_made_ahead_is_warm_at_its_first_open() {
+        use turbodot::wgpu;
+        let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
+
+        // No warming: what the open costs.
+        let mut cold: Program<AppState> = started(AppState::default());
+        let mut cold_renderer: gogo_wgpu::UiRenderer = gogo_wgpu::UiRenderer::new(&gpu.device, wgpu::TextureFormat::Rgba8Unorm, None);
+        frame(&mut cold, 0.016);
+        prepare_frame(&mut cold, &mut cold_renderer, &gpu);
+        let banner = cold.assets().images.get("res://assets/banner.jpg").expect("the jpeg");
+        let (cold_work, _) = first_open_of_settings(&mut cold, &mut cold_renderer, &gpu);
+        assert!(cold_work.shapes_to_draw >= 4 && cold_work.letters_drawn > 0, "the precondition: the page has texts and letters the home page has not: {cold_work:?}");
+        assert!(cold.assets().images.pending_bytes(banner).is_some(), "the precondition: its banner is still to decode after its first frame");
+
+        // The same, after the user rested.
+        let mut program: Program<AppState> = started(AppState::default());
+        let mut renderer: gogo_wgpu::UiRenderer = gogo_wgpu::UiRenderer::new(&gpu.device, wgpu::TextureFormat::Rgba8Unorm, None);
+        frame(&mut program, 0.016);
+        prepare_frame(&mut program, &mut renderer, &gpu);
+        assert!(program.assets().images.pending_bytes(banner).is_some() && !program.is_loading_pictures(), "a frame asks for no picture of a page that is not drawn");
+        let _ = program.assets().text.borrow_mut().take_work();
+        warm_until_done(&mut program, &mut renderer, &gpu);
+        let warmed: gogo_text::TextWork = program.assets().text.borrow_mut().take_work();
+        assert!(warmed.shapes_to_draw >= 3 && warmed.letters_drawn > 0, "the page's texts are shaped and their letters drawn while it waits: {warmed:?}");
+        assert!(program.assets().images.pending_bytes(banner).is_none() && renderer.has_image(banner), "its banner is decoded and with the renderer");
+        assert!(!program.warm_piece(&mut renderer, &gpu), "a warm page has no piece left");
+        assert_eq!(program.assets().text.borrow_mut().take_work(), gogo_text::TextWork::default(), "and a piece does no text work");
+
+        let texels_sent: u64 = renderer.debug_atlas_texels_written();
+        let (work, uploaded) = first_open_of_settings(&mut program, &mut renderer, &gpu);
+        // `show` writes the count of notes at each open: that one text
+        // is new, warm or not.
+        assert_eq!(work.shapes_to_draw, 1, "only the text `show` wrote is shaped: {work:?}");
+        assert!(work.letters_drawn < cold_work.letters_drawn, "{} letters drawn, {} with no warming", work.letters_drawn, cold_work.letters_drawn);
+        assert_eq!(uploaded, 0, "no picture is decoded in the frame");
+        assert!(renderer.debug_atlas_texels_written() - texels_sent < 64 * 64 * work.letters_drawn.max(1) as u64, "only the new letters go to the GPU");
+    }
+
+    /// A page that is not marked is not warmed, and neither is a marked
+    /// page while it is drawn: with the settings page on screen the home
+    /// page under it is alive, laid out and not drawn, and a piece does
+    /// nothing.
+    ///
+    /// Ignored unless asked for: needs a GPU adapter.
+    #[test]
+    #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+    fn only_a_marked_page_that_is_not_drawn_is_warmed() {
+        use turbodot::wgpu;
+        let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
+        let mut program: Program<AppState> = started(AppState::default());
+        let mut renderer: gogo_wgpu::UiRenderer = gogo_wgpu::UiRenderer::new(&gpu.device, wgpu::TextureFormat::Rgba8Unorm, None);
+        open_settings(&mut program, 1.0);
+        prepare_frame(&mut program, &mut renderer, &gpu);
+        assert!(program.is_drawn::<SettingsPage>() && !program.is_drawn::<HomePage>(), "the precondition: the marked page is drawn, the home page is not");
+        let _ = program.assets().text.borrow_mut().take_work();
+        assert!(!program.warm_piece(&mut renderer, &gpu), "no piece");
+        assert_eq!(program.assets().text.borrow_mut().take_work(), gogo_text::TextWork::default());
+    }
+
+    /// A warm page that is laid out again is warmed again: here the
+    /// window got narrower, so its wrapped text has other lines.
+    ///
+    /// Needed because a page's texts change while nobody sees it: the
+    /// language, the screen, a write of its code.
+    ///
+    /// Ignored unless asked for: needs a GPU adapter.
+    #[test]
+    #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+    fn a_warm_page_laid_out_again_is_warmed_again() {
+        use turbodot::wgpu;
+        let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
+        let mut program: Program<AppState> = started(AppState::default());
+        let mut renderer: gogo_wgpu::UiRenderer = gogo_wgpu::UiRenderer::new(&gpu.device, wgpu::TextureFormat::Rgba8Unorm, None);
+        frame(&mut program, 0.016);
+        prepare_frame(&mut program, &mut renderer, &gpu);
+        warm_until_done(&mut program, &mut renderer, &gpu);
+        assert!(!program.warm_piece(&mut renderer, &gpu), "the precondition: warm");
+
+        program.frame(SIZE_EPX.0 - 100.0, SIZE_EPX.1, 0.016);
+        prepare_frame(&mut program, &mut renderer, &gpu);
+        let _ = program.assets().text.borrow_mut().take_work();
+        warm_until_done(&mut program, &mut renderer, &gpu);
+        let again: gogo_text::TextWork = program.assets().text.borrow_mut().take_work();
+        assert!(again.shapes_to_draw >= 1, "the long text is shaped at its new width: {again:?}");
+        // What was kept costs a lookup: no letter is drawn twice.
+        assert_eq!(again.letters_drawn, 0, "{again:?}");
+    }
+
+    /// The settings page's file as a part of the home page, marked to
+    /// be warmed.
+    struct WarmedPart;
+    impl Page<AppState> for WarmedPart {
+        const PAGE: &'static BuiltPage = &settings_page::PAGE;
+        type Handler = settings_page::Handler;
+        const IS_WARMED_AHEAD: bool = true;
+        fn loaded(&mut self, host: &mut Host<AppState>) {
+            host.ui.set_text(SETTINGS.body_text, "Words of a part nobody sees yet.");
+        }
+        fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<settings_page::Handler>) {}
+    }
+
+    /// The home page's file with `WarmedPart` in its footer box, and
+    /// that box not drawn: it keeps its room.
+    struct HomeWithHiddenPart;
+    impl Page<AppState> for HomeWithHiddenPart {
+        const PAGE: &'static BuiltPage = &home_page::PAGE;
+        type Handler = home_page::Handler;
+        fn loaded(&mut self, host: &mut Host<AppState>) {
+            let PageUi { page, runtime, .. } = &mut *host.ui;
+            runtime.set_visibility(page, HOME.footer, Visibility::SpaceOnly);
+            host.nav.set_child_page(HOME.footer.node(), WarmedPart);
+        }
+        fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<home_page::Handler>) {}
+    }
+
+    /// A marked child page in a box that keeps its room and is not
+    /// drawn (`visibility=space_only`) is warmed like a page made
+    /// ahead: no frame asks for its pictures while it is not drawn, and
+    /// the frame that first draws it shapes no text, draws no letter and
+    /// decodes no picture.
+    ///
+    /// Needed for a dialog a page sets ahead and shows at a tap.
+    ///
+    /// Ignored unless asked for: needs a GPU adapter.
+    #[test]
+    #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+    fn a_marked_child_page_in_a_box_that_is_not_drawn_is_warm_when_its_box_shows() {
+        use turbodot::wgpu;
+        let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
+        let mut program: Program<AppState> = Program::new(&crate::ui::BUILT, AppState::default(), HomeWithHiddenPart).expect("the pages can be shown");
+        let mut renderer: gogo_wgpu::UiRenderer = gogo_wgpu::UiRenderer::new(&gpu.device, wgpu::TextureFormat::Rgba8Unorm, None);
+        let banner = program.assets().images.get("res://assets/banner.jpg").expect("the jpeg");
+        frame(&mut program, 0.0);
+        for _ in 0..3 {
+            frame(&mut program, 0.016);
+            prepare_frame(&mut program, &mut renderer, &gpu);
+        }
+        assert!(program.assets().images.pending_bytes(banner).is_some() && !program.is_loading_pictures(), "a frame asks for no picture of a part that is not drawn");
+
+        let _ = program.assets().text.borrow_mut().take_work();
+        warm_until_done(&mut program, &mut renderer, &gpu);
+        let warmed: gogo_text::TextWork = program.assets().text.borrow_mut().take_work();
+        assert!(warmed.shapes_to_draw >= 3 && warmed.letters_drawn > 0, "the part's texts are shaped while it is not drawn: {warmed:?}");
+        assert!(program.assets().images.pending_bytes(banner).is_none() && renderer.has_image(banner), "its banner is decoded and with the renderer");
+
+        // The box shows.
+        let texels_sent: u64 = renderer.debug_atlas_texels_written();
+        let to_decode: usize = program.assets().images.pending_count();
+        {
+            let PageUi { page, runtime, .. } = program.ui_mut();
+            runtime.set_visibility(page, HOME.footer, Visibility::Visible);
+        }
+        frame(&mut program, 0.016);
+        prepare_frame(&mut program, &mut renderer, &gpu);
+        let work: gogo_text::TextWork = program.assets().text.borrow_mut().take_work();
+        assert_eq!((work.shapes_to_measure, work.shapes_to_draw, work.letters_drawn), (0, 0, 0), "{work:?}");
+        assert_eq!(program.assets().images.pending_count(), to_decode, "no picture is decoded in the frame");
+        assert_eq!(renderer.debug_atlas_texels_written(), texels_sent, "no letter goes to the GPU");
+        assert!(program.ui().draws.len() > 0 && renderer.quad_count() > 0);
+    }
+
     /// Page made ahead of its first open plays its nodes' `on:show` at
     /// that open, once: not while it waits unseen, and not at a later
     /// open, which shows same view.

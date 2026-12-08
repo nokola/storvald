@@ -907,8 +907,10 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         self.awake.keep_frames(self.boot.elapsed().as_secs_f64(), secs);
     }
 
-    /// One piece of the state's idle work (`App::idle_work`), for a loop
-    /// that waits: Android's in `park`, a PC's at `idle_piece_at`.
+    /// One piece of idle work, for a loop that waits: Android's in
+    /// `park`, a PC's at `idle_piece_at`. A piece of warming while one
+    /// is left (`Program::warm_piece`), else one of the state's
+    /// (`App::idle_work`).
     ///
     /// Needed as the one place both waits do a piece: the state's work
     /// reads the clock (how long the user has rested), which grows while
@@ -917,6 +919,13 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// Returns true while more work is left.
     fn do_idle_piece(&mut self) -> bool {
         self.stamp_clock();
+        // Pages marked to be warmed ahead first: their pieces are
+        // short, and the page a user opens next may be among them.
+        if let Some(gfx) = self.gfx.as_mut() {
+            if self.ui.program.warm_piece(&mut gfx.core.ui_renderer, &gfx.core.program_gpu) {
+                return true;
+            }
+        }
         self.ui.program.idle_work()
     }
 

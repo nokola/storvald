@@ -119,6 +119,7 @@ pub mod home {
 
     use crate::AppState;
     use crate::edit::EditPage;
+    use crate::help::HelpPage;
     use crate::settings::SettingsPage;
     use crate::toast::ToastPage;
     use crate::ui::home_page::{Handler, NAMES, PAGE};
@@ -150,6 +151,8 @@ pub mod home {
         fn loaded(&mut self, host: &mut Host<AppState>) {
             host.nav.add_layer(ToastPage::default());
             host.nav.set_child_page(NAMES.welcome, WelcomePage);
+            // Made now, opened later: that open finds its nodes built.
+            host.nav.preload_if_cache_enabled(HelpPage);
         }
 
         fn show(&mut self, host: &mut Host<AppState>) {
@@ -366,6 +369,34 @@ pub mod settings {
                 Handler::PhoneLanguage => host.language.set(None), // the device's language
             }
         }
+    }
+}
+
+/// Recipe "How do I open a page with no slow first frame?": a cached
+/// page the home page makes ahead (`ui/help_page.gogo`).
+pub mod help {
+    use turbodot::prelude::*;
+
+    use crate::AppState;
+    use crate::ui::help_page::{Handler, PAGE};
+
+    pub struct HelpPage;
+
+    impl CachedPage<AppState> for HelpPage {
+        const PAGE: &'static BuiltPage = &PAGE;
+        type Handler = Handler;
+        // While the page waits unseen and the user rests, the engine
+        // shapes its text and loads its pictures.
+        const IS_WARMED_AHEAD: bool = true;
+
+        fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
+            match event.handler {
+                Handler::CloseHelp => host.nav.back(),
+            }
+        }
+
+        // The same words at every open: nothing to take over.
+        fn reopened(&mut self, _fresh: HelpPage) {}
     }
 }
 
@@ -1076,6 +1107,7 @@ mod tests {
     use crate::fit::FitPage;
     use crate::screen_size::ScreenPage;
     use crate::gallery::GalleryPage;
+    use crate::help::HelpPage;
     use crate::shop::ShopPage;
     use crate::toast::ToastPage;
     use crate::welcome::WelcomePage;
@@ -1122,6 +1154,24 @@ mod tests {
         let mut program: Program<AppState> = program(None).expect("the pages can be shown");
         frame(&mut program, 0.0);
         program
+    }
+
+    /// The help page is made by the home page's `loaded`, ahead of its
+    /// first open; that open, and the one after a back, show that same
+    /// page.
+    #[test]
+    fn the_help_page_is_made_ahead_and_opens_as_that_page() {
+        let mut program: Program<AppState> = started();
+        assert_eq!(program.cached_page_count(), 1, "made ahead, and nobody sees it");
+        assert!(!program.is_drawn::<HelpPage>());
+        for open in 0..2 {
+            program.go(HelpPage);
+            let_the_slides_end(&mut program);
+            assert!(program.is_drawn::<HelpPage>(), "open {open}");
+            assert!(program.back());
+            let_the_slides_end(&mut program);
+            assert_eq!(program.cached_page_count(), 1, "kept after open {open}: no second page is made");
+        }
     }
 
     /// A tap on the splash's button, and the frame in which the home page
