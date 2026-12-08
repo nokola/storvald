@@ -365,7 +365,7 @@ fn slot_line_box_props_land_on_the_region() {
     let p = &c.page;
     let track = find(p, "t/track");
     assert_eq!(p.prop(track, PropKey::Background), Some(Value::VColor(Color_Straight_Srgb_4xU8_RGBA([0x33, 0x22, 0x11, 0xFF]))), "{:?}", p.node_props(track));
-    assert_eq!(p.prop(track, PropKey::CornerRadius), Some(Value::VNum(2.0)), "{:?}", p.node_props(track));
+    assert_eq!(p.prop(track, PropKey::CornerRadius), Some(Value::VLen(Epx(2.0))), "{:?}", p.node_props(track));
     let pl = p.nodes[track.index()].placement;
     assert_eq!(pl.padding, [Epx(3.0); 4], "{pl:?}");
     assert_eq!(pl.height, gogo_ui::page::Len::Exact(Epx(4.0)), "{pl:?}");
@@ -1037,7 +1037,7 @@ fn a_slot_region_clips_only_what_reaches_past_it() {
     assert!(clips_well("Layers 10x10, halign=left, valign=top {\n    Rectangle width=80, height=5, overlay=true, halign=left, valign=top, color=#FF0000FF\n   }", &nothing), "a box past the edge one level deeper");
     assert!(clips_well("Label text=\"hi\"", &nothing), "text");
     assert!(clips_well("Input box width=fill, height=fill", &nothing), "a text box: its selection handles hang below it");
-    let moved = |p: &Page, rt: &mut Runtime| rt.set_prop(find(p, "c/mark"), PropKey::TranslateX, Value::VNum(55.0));
+    let moved = |p: &Page, rt: &mut Runtime| rt.set_prop(find(p, "c/mark"), PropKey::TranslateX, Epx(55.0));
     assert!(clips_well("Rectangle mark 10x10, halign=left, valign=top, color=#FF0000FF", &moved), "a box moved from where it is laid out");
     assert!(!clips_well("Rectangle mark 10x10, halign=left, valign=top, color=#FF0000FF", &nothing), "the same box at rest: no clip");
 

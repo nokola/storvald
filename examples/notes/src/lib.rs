@@ -82,7 +82,7 @@ fn android_main(app: turbodot::android::AndroidApp) {
 mod tests {
     use turbodot::Program;
     use turbodot::prelude::*;
-    use turbodot::gogo::{Phase, PropKey, PxPerDp, RectEpx, Value, Visibility};
+    use turbodot::gogo::{Phase, PropKey, PxPerDp, RectEpx, Visibility};
     use turbodot::orientation::{DeviceOrientation, WholeSizePx};
     use turbodot::screen::{EdgesEpx, Screen, SizeEpx};
 
@@ -1275,7 +1275,7 @@ mod tests {
         fn after_layout(&mut self, host: &mut Host<AppState>, layout: &Layout<'_>) {
             host.app.page_log.push("fitting page laid out");
             let title: RectEpx = layout.rect(EDIT.title);
-            host.ui.runtime.set_prop(EDIT.footer, PropKey::Height, Value::VNum((title.h * 3.0).0));
+            host.ui.runtime.set_prop(EDIT.footer, PropKey::Height, title.h * 3.0);
         }
     }
 
@@ -1303,7 +1303,7 @@ mod tests {
 
         // A taller title: the footer follows in the frame that lays the
         // title out.
-        assert!(program.with_page::<FittingPage>(|_, host| host.ui.runtime.set_prop(EDIT.title, PropKey::FontSize, Value::VNum(48.0))));
+        assert!(program.with_page::<FittingPage>(|_, host| host.ui.runtime.set_prop(EDIT.title, PropKey::FontSize, Epx(48.0))));
         frame(&mut program, 0.016);
         let taller: RectEpx = program.ui().layout().expect("laid out").rect(EDIT.title);
         assert!(taller.h > title.h * 1.5, "{} then {}", title.h, taller.h);
@@ -1381,7 +1381,7 @@ mod tests {
             fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<edit_page::Handler>) {}
             fn after_layout(&mut self, host: &mut Host<AppState>, _layout: &Layout<'_>) {
                 host.app.page_log.push("outer");
-                host.ui.runtime.set_prop(EDIT.footer, PropKey::Height, Value::VNum(90.0));
+                host.ui.runtime.set_prop(EDIT.footer, PropKey::Height, Epx(90.0));
             }
         }
         /// `footer_page.gogo` as a part that notes how tall it found
@@ -1482,7 +1482,7 @@ mod tests {
         assert!(!program.is_drawn::<FittingPage>(), "covered");
         let calls_before: usize = program.app().page_log.len();
 
-        assert!(program.with_page::<FittingPage>(|_, host| host.ui.runtime.set_prop(EDIT.title, PropKey::FontSize, Value::VNum(48.0))));
+        assert!(program.with_page::<FittingPage>(|_, host| host.ui.runtime.set_prop(EDIT.title, PropKey::FontSize, Epx(48.0))));
         frame(&mut program, 0.016);
         frame(&mut program, 0.016);
         assert_eq!(program.app().page_log.len(), calls_before, "not told while it is not drawn");

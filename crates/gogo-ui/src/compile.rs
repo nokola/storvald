@@ -5282,7 +5282,10 @@ impl<'a> Compiler<'a> {
                 if unit == "%" {
                     self.error("G0038", line, "unit `%` is not supported in gogo v1 — lengths are epx, shares are `fill(n)`");
                 }
-                Value::VNum(*value)
+                // A number for a length key is epx, by gogo's rule; with
+                // no key (a theme's entry) it stays plain until a
+                // property reads it (`Value::for_key`).
+                if key.is_some_and(|k| k.is_length()) { Value::VLen(Epx(*value)) } else { Value::VNum(*value) }
             }
             AstValue::Color { rgba, opacity, pos } => {
                 let c = Color_Straight_Srgb_4xU8_RGBA(*rgba);
@@ -5432,7 +5435,13 @@ impl<'a> Compiler<'a> {
                 }
                 Value::VIdent(self.intern(word))
             }
-            AstValue::Size { w, h } => Value::VSize(*w, *h),
+            // Two lengths for `size=` and `min_size=`; a plain pair for
+            // any other key and for none. A pair with a number omitted
+            // (`220x`) is a size whatever the key: only a size reads one.
+            AstValue::Size { w, h } => match (key.is_some_and(|k| k.is_length_pair()), w, h) {
+                (false, Some(x), Some(y)) => Value::VPair(*x, *y),
+                _ => Value::VSize(w.map(Epx), h.map(Epx)),
+            },
             // A named call argument: the value passes through; the name
             // is the call site's to read (GPAR32 — none does yet, GP40).
             AstValue::Named { value, .. } => self.value(value, line, key),
@@ -5496,7 +5505,10 @@ impl<'a> Compiler<'a> {
                 Value::VCall { name: self.intern(name), args: (first, count) }
             }
             AstValue::List(items) => {
-                let compiled: Vec<Value> = items.iter().map(|a| self.value(a, line, key)).collect();
+                // A Grid's `cols=[80, hug, fill]`: a number in the list is a
+                // track's width, a length. (`cols=2` alone is a count.)
+                let is_track_list: bool = key == Some(PropKey::Cols);
+                let compiled: Vec<Value> = items.iter().map(|a| self.value(a, line, key)).map(|v| if is_track_list { v.for_key(PropKey::Width) } else { v }).collect();
                 let first = self.page.values.len() as u32;
                 self.page.values.extend(compiled);
                 let count = self.page.values.len() as u32 - first;
@@ -5657,7 +5669,7 @@ impl<'a> Compiler<'a> {
         // `pivot=` is a 0..1 box point — the fixed spot `scale` and
         // `rotate` transform about. A bare number or an out-of-box point
         // would silently transform about nowhere.
-        if key == PropKey::Pivot && !matches!(value, Value::VSize(Some(x), Some(y)) if (0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y)) {
+        if key == PropKey::Pivot && !matches!(value, Value::VPair(x, y) if (0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y)) {
             self.error("G2005", p.line, format!("`pivot=` is a 0..1 box point — `pivot=0.5x0.5` (the center), `pivot=0x0` (top-left), not `{}`", spell(&p.value)));
             return None;
         }
@@ -5665,7 +5677,7 @@ impl<'a> Compiler<'a> {
         // as "unset" (`opacity=red`, `when held scale=big`).
         // An item's field passes every type check here: its type is known
         // when the items arrive, and `set_items` checks it then (G9101).
-        if key.is_number() && !matches!(value, Value::VNum(_) | Value::VRef { .. } | Value::VCall { .. } | Value::VItem(_)) {
+        if key.is_number() && !matches!(value, Value::VNum(_) | Value::VLen(_) | Value::VRef { .. } | Value::VCall { .. } | Value::VItem(_)) {
             self.error("G0058", p.line, format!("`{}=` wants a number, not `{}`", p.key, spell(&p.value)));
             return None;
         }
@@ -5756,7 +5768,7 @@ impl<'a> Compiler<'a> {
         // the page runs; without the row a label would show the starting
         // number forever. A text follows at the display step (0.1 unless
         // `round($value, step)` picked one), a number as it is.
-        let is_number: bool = matches!(value, Value::VNum(_));
+        let is_number: bool = matches!(value, Value::VNum(_) | Value::VLen(_));
         if let (Some(root), true) = (value_of, is_number) {
             if self.in_when > 0 {
                 // A `when` response is one fixed value, held while the
@@ -9580,7 +9592,7 @@ impl<'a> Compiler<'a> {
             }
             let p0 = self.page.props.len() as u32;
             self.page.props.push(Prop { key: PropKey::BorderColor, value: Value::VColor(BUTTON_FOCUS_RING) });
-            self.page.props.push(Prop { key: PropKey::BorderThickness, value: Value::VNum(BUTTON_FOCUS_RING_EPX.0) });
+            self.page.props.push(Prop { key: PropKey::BorderThickness, value: Value::VLen(BUTTON_FOCUS_RING_EPX) });
             self.page.whens.push(When { state: State::Focused, props: (p0, 2), of: NO_NODE, line: self.page.nodes[i].line });
             self.page.nodes[i].whens = (n0, wc + 1);
         }
@@ -10010,7 +10022,7 @@ mod tests {
         assert_eq!(held_props[0].value, Value::VColor(Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 128])));
         let accent = p.intern_lookup("accent");
         assert_eq!(p.theme_value(accent, p.intern_lookup("dark")), Some(Value::VColor(Color_Straight_Srgb_4xU8_RGBA([0xFF, 0x6B, 0x4A, 0xFF]))));
-        assert_eq!(p.kind_default(Kind::Button, PropKey::FontSize, NO_STR), Some(Value::VNum(15.0)));
+        assert_eq!(p.kind_default(Kind::Button, PropKey::FontSize, NO_STR), Some(Value::VLen(Epx(15.0))));
     }
 
     #[test]
@@ -10032,7 +10044,7 @@ mod tests {
         let bar = p.find("bar").unwrap();
         let w = p.whens[p.nodes[bar].whens.0 as usize];
         assert_eq!(w.state, State::Arrangement(ArrangementId::new(0)));
-        assert_eq!(p.props[w.props.0 as usize], Prop { key: PropKey::Width, value: Value::VNum(300.0) });
+        assert_eq!(p.props[w.props.0 as usize], Prop { key: PropKey::Width, value: Value::VLen(Epx(300.0)) });
         assert_eq!(p.handlers[0].action, Action::Go(ArrangementId::new(0)));
         let b = p.find("b").unwrap();
         let h = p.handlers[p.nodes[b].handlers.0 as usize];

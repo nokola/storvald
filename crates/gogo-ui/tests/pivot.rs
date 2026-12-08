@@ -234,8 +234,8 @@ fn a_button_inside_a_moved_box_fires_on_a_lift_where_it_is_drawn() {
     let page: Page = c.page;
     let (p, b): (NodeId, NodeId) = (page.find("p").unwrap(), page.find("b").unwrap());
     let mut rt = Runtime::new(&page);
-    rt.set_prop(p, PropKey::TranslateX, Value::VNum(200.0));
-    rt.set_prop(p, PropKey::TranslateY, Value::VNum(300.0));
+    rt.set_prop(p, PropKey::TranslateX, Epx(200.0));
+    rt.set_prop(p, PropKey::TranslateY, Epx(300.0));
     let mut input = Input::new();
     // Drawn at 200..300 x 300..350; laid out at 0..100 x 0..50.
     assert_eq!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, Epx(250.0), Epx(325.0)), (Phase::Up, Epx(252.0), Epx(326.0))]), ["press", "activate", "release"], "a tap on the drawn button fires it");
@@ -294,8 +294,8 @@ fn a_button_in_a_turned_box_inside_a_moved_box_fires_where_it_is_drawn() {
     let page: Page = c.page;
     let (outer, p, b): (NodeId, NodeId, NodeId) = (page.find("outer").unwrap(), page.find("p").unwrap(), page.find("b").unwrap());
     let mut rt = Runtime::new(&page);
-    rt.set_prop(outer, PropKey::TranslateX, Value::VNum(150.0));
-    rt.set_prop(outer, PropKey::TranslateY, Value::VNum(200.0));
+    rt.set_prop(outer, PropKey::TranslateX, Epx(150.0));
+    rt.set_prop(outer, PropKey::TranslateY, Epx(200.0));
     rt.set_prop(p, PropKey::Rotate, Value::VNum(90.0));
     let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
     let (x, y): (Epx, Epx) = drawn_point_after_quarter_turn(&f, b, p);
@@ -382,7 +382,7 @@ View v { Button b text=\"x\", width=100, height=50, halign=right, valign=bottom
     let mut rt = Runtime::new(&page);
     rt.go_instant_id(ArrangementId::new(0));
     rt.set_prop(p, PropKey::Scale, Value::VNum(2.0));
-    rt.set_prop(b, PropKey::TranslateX, Value::VNum(40.0));
+    rt.set_prop(b, PropKey::TranslateX, Epx(40.0));
     let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
     // By number: the move, then the scale: drawn at x 80..280.
     assert_eq!(hit(&page, f.frame(), PointEpx::new(250.0, 50.0), false), Some(b), "the fixture: the hit test finds it at 250");

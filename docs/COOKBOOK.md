@@ -1597,7 +1597,7 @@ wins over the file until the code takes it back:
 ```rust
     // Any property the file could write, code can write. A code write
     // wins over the file until `clear_prop` takes it back.
-    host.rt.set_prop(title, PropKey::Width, Value::VNum(200.0));
+    host.rt.set_prop(title, PropKey::Width, Epx(200.0));
 ```
 
 The file declares the floors and the content fills whatever box it gets:
@@ -3010,7 +3010,7 @@ fn after_layout(&mut self, host: &mut Host<'_, AppState>, layout: &Layout<'_>) {
     let room: RectEpx = layout.rect(NAMES.room);
     if room != self.fitted_for {
         self.fitted_for = room;
-        host.ui.runtime.set_prop(NAMES.picture, PropKey::Width, Value::VNum(room.w.min(room.h).0));
+        host.ui.runtime.set_prop(NAMES.picture, PropKey::Width, room.w.min(room.h));
     }
 }
 ```
@@ -3632,16 +3632,16 @@ View page {
 
 ```rust partial
 // Every write slides from where the box shows now; a write mid-slide
-// turns around.
-rt.set_prop(NAMES.underline, PropKey::MarginLeft, Value::VNum(tab_x));
+// turns around. `tab_x` and `y` are lengths (`Epx`).
+rt.set_prop(NAMES.underline, PropKey::MarginLeft, tab_x);
 
 // Show the bar floating in: land the start values at once, then write
 // the end values.
-rt.set_prop_instant(NAMES.command_bar, PropKey::MarginTop, Value::VNum(y - 28.0));
-rt.set_prop_instant(NAMES.command_bar, PropKey::Opacity, Value::VNum(0.0));
+rt.set_prop_instant(NAMES.command_bar, PropKey::MarginTop, y - Epx(28.0));
+rt.set_prop_instant(NAMES.command_bar, PropKey::Opacity, 0.0);
 rt.set_visible(page, NAMES.command_bar, true);
-rt.set_prop(NAMES.command_bar, PropKey::MarginTop, Value::VNum(y));
-rt.set_prop(NAMES.command_bar, PropKey::Opacity, Value::VNum(1.0));
+rt.set_prop(NAMES.command_bar, PropKey::MarginTop, y);
+rt.set_prop(NAMES.command_bar, PropKey::Opacity, 1.0);
 ```
 
 A re-layout (rotation, a new size) that re-seats the bar should use

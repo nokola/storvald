@@ -902,7 +902,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
             // for radial/conic the compile accepts them but the renderer
             // still centers — a recorded render follow-up (GP40).
             let point = |key: PropKey| match res.prop(page, id, key) {
-                Some(Value::VSize(Some(x), Some(y))) => Some((x, y)),
+                Some(Value::VPair(x, y)) => Some((x, y)),
                 _ => None,
             };
             let span = match (point(PropKey::From), point(PropKey::To)) {
@@ -1294,7 +1294,7 @@ fn moved(r: RectEpx, m: &crate::anim::Motion, pivot: (f32, f32)) -> RectEpx {
 /// is simply "unset".
 fn pivot_frac(page: &Page, res: &Resolved, id: NodeId) -> (f32, f32) {
     match res.prop(page, id, PropKey::Pivot) {
-        Some(Value::VSize(Some(x), Some(y))) => (x, y),
+        Some(Value::VPair(x, y)) => (x, y),
         _ => (0.5, 0.5),
     }
 }
@@ -2224,10 +2224,7 @@ fn corner_set(page: &Page, res: &Resolved, id: NodeId) -> [Epx; 4] {
     let mut c: [Epx; 4] = [Epx::ZERO; 4];
     let node = &page.nodes[id];
     let apply = |c: &mut [Epx; 4], key: PropKey, value: Value| {
-        let v: Epx = match crate::runtime::deref(page, res.variant, value) {
-            Value::VNum(v) => Epx(v),
-            _ => return,
-        };
+        let Some(v): Option<Epx> = crate::runtime::deref(page, res.variant, value).for_key(key).as_len() else { return };
         match key {
             PropKey::CornerRadius => *c = [v; 4],
             PropKey::CornerRadiusTopLeft => c[0] = v,

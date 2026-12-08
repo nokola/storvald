@@ -122,8 +122,8 @@ fn a_style_on_a_widget_line_is_refused() {
     let p = page("style Big corner_radius=7\nwidget W {\n Panel .Big width=10, height=10\n}\nwidget X {\n Panel width=10, height=10\n}\nView v { W w\n X x .Big }");
     let rt = Runtime::new(&p);
     let look = resolve(&p, &rt);
-    assert_eq!(look.num(&p, node(&p, "w"), PropKey::CornerRadius), Some(7.0), "on the first node of the body");
-    assert_eq!(look.num(&p, node(&p, "x"), PropKey::CornerRadius), Some(7.0), "on the instance line");
+    assert_eq!(look.length(&p, node(&p, "w"), PropKey::CornerRadius), Some(Epx(7.0)), "on the first node of the body");
+    assert_eq!(look.length(&p, node(&p, "x"), PropKey::CornerRadius), Some(Epx(7.0)), "on the instance line");
 }
 
 /// `theme { accent = … }` reaches the marks gogo draws itself: a Check's

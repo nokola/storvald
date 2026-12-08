@@ -48,7 +48,7 @@ use gogo_ui::compile::CompileOptions;
 use gogo_ui::KeptFrame;
 use gogo_ui::draw::{Draw, draw};
 use gogo_ui::layout::{FixedAdvance, RectEpx};
-use gogo_ui::page::{Align, Kind, PropKey, Color_Straight_Srgb_4xU8_RGBA, Value};
+use gogo_ui::page::{Align, Kind, PropKey, Color_Straight_Srgb_4xU8_RGBA};
 use gogo_ui::runtime::{Runtime, resolve};
 use gogo_ui::{Compiled, NodeId, Page, compile, compile_with};
 use gogo_ui::Epx;
@@ -399,8 +399,8 @@ fn button_minimum_follows_a_live_child_and_skips_a_gone_one() {
     let mut rt = Runtime::new(&page);
     let block = id(&page, "block");
     assert_eq!(size(&page, lay(&page, &rt, 600.0, 400.0).rects(), "grows"), (Epx(120.0), Epx(30.0)));
-    rt.set_prop(block, PropKey::Width, Value::VNum(150.0));
-    rt.set_prop(block, PropKey::Height, Value::VNum(40.0));
+    rt.set_prop(block, PropKey::Width, Epx(150.0));
+    rt.set_prop(block, PropKey::Height, Epx(40.0));
     assert_eq!(size(&page, lay(&page, &rt, 600.0, 400.0).rects(), "grows"), (Epx(150.0), Epx(40.0)));
     rt.set_visible(&mut page, block, false);
     assert_eq!(size(&page, lay(&page, &rt, 600.0, 400.0).rects(), "grows"), (Epx(0.0), Epx(0.0)), "a gone child leaves no minimum behind");
@@ -524,9 +524,9 @@ fn view_root_minimum_answers_live_and_forgets_a_transient() {
     let fixed = ok("View vFixed width=300 {\n    Rectangle vWide 500x50, halign=left, valign=top\n}\n");
     assert_eq!(floor(&fixed.page, &Runtime::new(&fixed.page)), (Epx(300.0), Epx(50.0)), "an exact axis is owned by the declared size");
     let block = id(&page, "vBlock");
-    rt.set_prop(block, PropKey::Height, Value::VNum(3742.0));
+    rt.set_prop(block, PropKey::Height, Epx(3742.0));
     assert_eq!(floor(&page, &rt).1, Epx(3742.0));
-    rt.set_prop(block, PropKey::Height, Value::VNum(80.0));
+    rt.set_prop(block, PropKey::Height, Epx(80.0));
     assert_eq!(floor(&page, &rt).1, Epx(80.0), "a settled child leaves no trace");
     // The root's own declared floor stays 0 throughout.
     assert_eq!((resolve(&page, &rt).placement[0].min_width, resolve(&page, &rt).placement[0].min_height), (Epx(0.0), Epx(0.0)));

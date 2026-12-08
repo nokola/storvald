@@ -472,8 +472,8 @@ fn a_later_step_on_a_property_starts_at_its_own_from() {
     let round = fx.anim("round");
     fx.rt.play_id(&fx.page, round, Finish::Nothing);
     fx.tick(1.25);
-    let got = fx.look().num(&fx.page, x, PropKey::CornerRadius).unwrap();
-    assert!(near(got, 5.0), "a quarter into the second step, counted from its `from=0`: {got}");
+    let got = fx.look().length(&fx.page, x, PropKey::CornerRadius).unwrap();
+    assert!((got - Epx(5.0)).abs() < Epx(0.001), "a quarter into the second step, counted from its `from=0`: {got}");
 }
 
 /// Two steps may both write `from=` on one property when one runs after

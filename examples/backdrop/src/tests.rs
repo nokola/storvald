@@ -2,7 +2,7 @@
 //! order, and where a touch goes.
 
 use turbodot::{FileOnlyPage, Program};
-use turbodot::gogo::page::{PropKey, Value, Visibility};
+use turbodot::gogo::page::{PropKey, Visibility};
 use turbodot::gogo::{NodeName, Orientation, Phase, RectEpx, ScreenClass, SizePx, Touch};
 use turbodot::pages::PageUi;
 use turbodot::pages::PagePose;
@@ -416,7 +416,7 @@ const NARROW_SMALL_BOARD: Epx = Epx(100.0);
 
 impl WideningSplit {
     fn widen(host: &mut Host<AppState>) {
-        host.ui.runtime.set_prop(SPLIT.mini_board, PropKey::Width, Value::VNum(NARROW_SMALL_BOARD.0));
+        host.ui.runtime.set_prop(SPLIT.mini_board, PropKey::Width, NARROW_SMALL_BOARD);
     }
 }
 

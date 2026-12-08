@@ -20,6 +20,7 @@ use gogo_ui::runtime::{Runtime, resolve};
 use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, CompileOptions, Page, PropKey, Value, compile, compile_with};
 use reload_kit::{Kit, build};
 use gogo_ui::PointEpx;
+use gogo_ui::{Epx};
 
 const THEME: &str = "$accent = #FF0000FF\n";
 
@@ -124,7 +125,7 @@ fn a_save_reaches_an_open_page_once_and_keeps_its_state() {
     let mut page: Page = reload.open(kit.built("page.gogo"));
     let mut rt = Runtime::new(&page);
     let (col, list) = (page.find("col").unwrap(), page.find("list").unwrap());
-    rt.set_prop_instant(col, PropKey::Spacing, Value::VNum(4.0));
+    rt.set_prop_instant(col, PropKey::Spacing, Epx(4.0));
     rt.set_scroll(list, PointEpx::new(0.0, 321.0));
 
     // A save nobody marked is not looked at: `refresh` costs a compare.
@@ -139,7 +140,7 @@ fn a_save_reaches_an_open_page_once_and_keeps_its_state() {
     assert!(!reload.has_pending_change());
     assert_eq!(reload.refresh(&mut page, &mut rt), Ok(true));
     assert_eq!(title_color(&page, &rt), GREEN, "the edit shows");
-    assert_eq!(resolve(&page, &rt).prop(&page, col, PropKey::Spacing), Some(Value::VNum(4.0)), "a code write carries");
+    assert_eq!(resolve(&page, &rt).prop(&page, col, PropKey::Spacing), Some(Value::VLen(Epx(4.0))), "a code write carries");
     assert_eq!(rt.scroll_of(list), PointEpx::new(0.0, 321.0), "the scroll carries");
     assert_eq!(reload.refresh(&mut page, &mut rt), Ok(false), "one save, one swap");
 
@@ -261,14 +262,14 @@ fn a_page_the_host_compiled_follows_its_file_through_any_edit() {
     reload.follow(&mut page, "other.gogo");
     assert_eq!(reload.refresh(&mut page, &mut rt), Ok(false));
     let col = page.find("col").unwrap();
-    rt.set_prop_instant(col, PropKey::Spacing, Value::VNum(4.0));
+    rt.set_prop_instant(col, PropKey::Spacing, Epx(4.0));
 
     // The same nodes: the state carries.
     kit.edit("other.gogo", "#0000FFFF", "#00FF00FF");
     reload.mark_changed();
     assert_eq!(reload.refresh(&mut page, &mut rt), Ok(true));
     assert_eq!(resolve(&page, &rt).prop(&page, page.find("note").unwrap(), PropKey::FontColor), Some(GREEN));
-    assert_eq!(resolve(&page, &rt).prop(&page, col, PropKey::Spacing), Some(Value::VNum(4.0)), "a code write carries");
+    assert_eq!(resolve(&page, &rt).prop(&page, col, PropKey::Spacing), Some(Value::VLen(Epx(4.0))), "a code write carries");
 
     // A node more, a key and a picture nobody built in: all fine here.
     // The page starts fresh, and the host writes its values again.

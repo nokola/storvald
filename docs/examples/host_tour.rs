@@ -184,10 +184,10 @@ fn arrangement_tour(host: &mut Hosted) {
     let expanded = ArrangementId::from_index(host.page.arrangements.iter().position(|a| host.page.str(*a) == "expanded").expect("arrangement expanded"));
     host.rt.go_id(expanded);
     host.frame(1.0);
-    assert_eq!(host.kept.look().num(&host.page, menu, PropKey::Spacing), Some(24.0));
+    assert_eq!(host.kept.look().length(&host.page, menu, PropKey::Spacing), Some(Epx(24.0)));
     host.rt.go_id(gogo_ui::BASE); // back to what the page declares
     host.frame(1.0);
-    assert_eq!(host.kept.look().num(&host.page, menu, PropKey::Spacing), Some(12.0));
+    assert_eq!(host.kept.look().length(&host.page, menu, PropKey::Spacing), Some(Epx(12.0)));
 }
 
 fn writes_tour(host: &mut Hosted) {
@@ -197,7 +197,7 @@ fn writes_tour(host: &mut Hosted) {
     assert_eq!(host.rt.text_of(&host.page, title), Some("Paint 2"));
     // Any property the file could write, code can write. A code write
     // wins over the file until `clear_prop` takes it back.
-    host.rt.set_prop(title, PropKey::Width, Value::VNum(200.0));
+    host.rt.set_prop(title, PropKey::Width, Epx(200.0));
     host.frame(0.0);
     assert_eq!(host.kept.rects()[title.index()].w, Epx(200.0));
     host.rt.clear_prop(title, PropKey::Width);
@@ -309,7 +309,7 @@ fn reload_tour(host: &mut Hosted) {
     // With the feature off the calls above did nothing.
     if reload.is_on() {
         let menu: NodeId = host.page.find("menu").expect("menu");
-        assert_eq!(host.kept.look().num(&host.page, menu, PropKey::Spacing), Some(20.0));
+        assert_eq!(host.kept.look().length(&host.page, menu, PropKey::Spacing), Some(Epx(20.0)));
     }
 }
 

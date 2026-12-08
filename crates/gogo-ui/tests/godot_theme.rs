@@ -218,7 +218,7 @@ fn theme_entry_shape_errors() {
 fn numeric_theme_value_feeds_font_size_through_a_chain() {
     let fx = Fx::new("$rowFont = 14\n$rowFont2 = $rowFont\nView v { Label t text=\"x\", font_size=$rowFont2 }\n");
     let t = fx.id("t");
-    assert_eq!(fx.kept.look().num(&fx.page, t, PropKey::FontSize), Some(14.0));
+    assert_eq!(fx.kept.look().length(&fx.page, t, PropKey::FontSize), Some(Epx(14.0)));
 }
 
 /// `_theme_and_styles` 2500-2512 (`theme.number-length`,
@@ -268,7 +268,7 @@ fn node_body_theme_takes_any_key() {
     let c = ok("View v { Button b text=\"x\" {\n    theme font_size=12\n} }\n");
     assert!(c.diags.is_empty(), "{:#?}", c.diags);
     let fx = Fx::new("View v { Button b text=\"x\" {\n    theme font_size=12\n} }\n");
-    assert_eq!(fx.kept.look().num(&fx.page, fx.id("b"), PropKey::FontSize), Some(12.0));
+    assert_eq!(fx.kept.look().length(&fx.page, fx.id("b"), PropKey::FontSize), Some(Epx(12.0)));
 }
 
 /// `_theme_and_styles` 2546-2547 (`theme-override.missing-font`): a font

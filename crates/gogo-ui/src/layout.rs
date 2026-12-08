@@ -1862,8 +1862,8 @@ impl<'a> Lay<'a> {
             .iter()
             // A `$ref` entry (`cols=[80, $w]`) is a theme number: deref
             // here or the track silently lays out as `fill` (GPAR114).
-            .map(|v| match crate::runtime::deref(self.page, self.res.variant, *v) {
-                Value::VNum(n) => Len::Exact(Epx(n)),
+            .map(|v| match crate::runtime::deref(self.page, self.res.variant, *v).for_key(PropKey::Width) {
+                Value::VLen(length) => Len::Exact(length),
                 Value::VIdent(w) if self.page.str(w) == "hug" => Len::Hug(0.0),
                 Value::VIdent(_) => Len::Fill(1.0),
                 Value::VCall { name, args } => {
@@ -1906,7 +1906,7 @@ impl<'a> Lay<'a> {
             return own;
         }
         match self.res.prop(self.page, grid, PropKey::RowHeight) {
-            Some(Value::VNum(v)) => Len::Exact(Epx(v)),
+            Some(Value::VLen(length)) => Len::Exact(length),
             Some(Value::VIdent(w)) if self.page.str(w) == "fill" => Len::Fill(1.0),
             Some(Value::VCall { name, args }) if self.page.str(name) == "fill" => {
                 let w = self.page.values.get(args.0 as usize).and_then(|a| if let Value::VNum(n) = a { Some(*n) } else { None }).unwrap_or(1.0);

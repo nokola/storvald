@@ -12,6 +12,7 @@ use gogo_ui::runtime::{Item, ItemKey, ItemValue, Runtime, SELECTED, resolve};
 use gogo_ui::{AnimName, ArrangementId, ImageKey, Kind, NodeId, Page, PropKey, StrId, ThemeName, Value};
 use reload_kit::{Kit, build, png};
 use gogo_ui::{EdgesEpx, PointEpx};
+use gogo_ui::{Epx};
 
 const THEME: &str = "$accent = #FF0000FF\n";
 
@@ -109,7 +110,7 @@ fn the_runtimes_state_carries_over_a_reload() {
     let mut old_page: Page = kit.page("page.gogo");
     let (col, list, go, title) = (old_page.find("col").unwrap(), old_page.find("list").unwrap(), old_page.find("go").unwrap(), old_page.find("title").unwrap());
     let mut old = Runtime::new(&old_page);
-    old.set_prop_instant(col, PropKey::Spacing, Value::VNum(4.0));
+    old.set_prop_instant(col, PropKey::Spacing, Epx(4.0));
     old.set_scroll(list, PointEpx::new(0.0, 321.0));
     old.set_state(go, SELECTED, true);
     old.set_text(&mut old_page, title, "hello from before");
@@ -120,7 +121,7 @@ fn the_runtimes_state_carries_over_a_reload() {
     let mut fresh = kit.recompile("page.gogo").unwrap();
     let rt = old.carried_to(&old_page, &mut fresh).unwrap();
     let look = resolve(&fresh, &rt);
-    assert_eq!(look.prop(&fresh, col, PropKey::Spacing), Some(Value::VNum(4.0)), "a code write carries");
+    assert_eq!(look.prop(&fresh, col, PropKey::Spacing), Some(Value::VLen(Epx(4.0))), "a code write carries");
     assert_eq!(rt.scroll_of(list), PointEpx::new(0.0, 321.0), "the scroll carries");
     assert!(rt.has(go, SELECTED), "a state bit carries");
     let Some(Value::VText { text, .. }) = look.prop(&fresh, title, PropKey::Text) else { panic!("the set text carries") };
@@ -219,7 +220,7 @@ fn the_rows_of_a_page_carry_over_a_reload() {
     let look = resolve(&listed.page, &listed.rt);
     for row in &task_rows {
         let label: NodeId = listed.page.children(*row).next().unwrap();
-        assert_eq!(look.prop(&listed.page, label, PropKey::FontSize), Some(Value::VNum(30.0)), "the edit shows on a row");
+        assert_eq!(look.prop(&listed.page, label, PropKey::FontSize), Some(Value::VLen(Epx(30.0))), "the edit shows on a row");
     }
     let caption: NodeId = listed.page.children(slider_rows[1]).next().unwrap();
     assert_eq!(listed.rt.text_of(&listed.page, caption), Some("from code"), "what the code wrote on a row is still on it");

@@ -82,7 +82,7 @@ fn the_group_sugar_names_each_property_and_margin_is_four_edges() {
     assert_eq!(keys, vec![PropKey::MarginLeft, PropKey::MarginTop, PropKey::MarginRight, PropKey::MarginBottom, PropKey::Opacity]);
     let mut rt = Runtime::new(&page);
     resolve_animated(&page, &mut rt);
-    rt.set_prop(bar, PropKey::MarginLeft, Value::VNum(100.0));
+    rt.set_prop(bar, PropKey::MarginLeft, Epx(100.0));
     let r = resolve_animated(&page, &mut rt);
     assert!(near_epx(margin_left(&r, bar), Epx(0.0)), "an unset margin slides from 0");
     rt.tick(&mut page, 0.25);

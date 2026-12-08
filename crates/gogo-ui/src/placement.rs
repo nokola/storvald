@@ -44,7 +44,7 @@ fn is_word(page: &Page, v: Value, word: &str) -> bool {
 /// reads the theme's default entry: a variant block cannot change a size.
 fn size_of(page: &Page, v: Value) -> Result<Len, PlacementSlip> {
     match v {
-        Value::VNum(n) => Ok(Len::Exact(Epx(n))),
+        Value::VLen(length) => Ok(Len::Exact(length)),
         Value::VIdent(id) => {
             let word: &str = page.str(id);
             if word.eq_ignore_ascii_case("fill") {
@@ -65,8 +65,8 @@ fn size_of(page: &Page, v: Value) -> Result<Len, PlacementSlip> {
                 _ => Err(PlacementSlip::SizeCall),
             }
         }
-        Value::VRef { .. } => match crate::runtime::deref(page, NO_STR, v) {
-            Value::VNum(n) => Ok(Len::Exact(Epx(n))),
+        Value::VRef { .. } => match crate::runtime::deref(page, NO_STR, v).for_key(PropKey::Width) {
+            Value::VLen(length) => Ok(Len::Exact(length)),
             _ => Err(PlacementSlip::SizeRef),
         },
         _ => Err(PlacementSlip::SizeOther),
@@ -76,13 +76,11 @@ fn size_of(page: &Page, v: Value) -> Result<Len, PlacementSlip> {
 /// A length: a number, or a theme's `$number` (`min_width=$rowFont`,
 /// GPAR88; the theme's default entry, as for a size).
 ///
-/// A page's plain number becomes epx here, by gogo's rule that a length
-/// written in a file is epx.
 fn length_of(page: &Page, v: Value) -> Result<Epx, PlacementSlip> {
     match v {
-        Value::VNum(n) => Ok(Epx(n)),
-        Value::VRef { .. } => match crate::runtime::deref(page, NO_STR, v) {
-            Value::VNum(n) => Ok(Epx(n)),
+        Value::VLen(length) => Ok(length),
+        Value::VRef { .. } => match crate::runtime::deref(page, NO_STR, v).for_key(PropKey::Width) {
+            Value::VLen(length) => Ok(length),
             _ => Err(PlacementSlip::NumberRef),
         },
         _ => Err(PlacementSlip::NumberOther),
@@ -197,10 +195,10 @@ impl Placement {
             PropKey::Size => match v {
                 Value::VSize(w, h) => {
                     if let Some(w) = w {
-                        self.width = Len::Exact(Epx(w));
+                        self.width = Len::Exact(w);
                     }
                     if let Some(h) = h {
-                        self.height = Len::Exact(Epx(h));
+                        self.height = Len::Exact(h);
                     }
                 }
                 // One sizing word for both sides (`size=hug`), read as
@@ -216,10 +214,10 @@ impl Placement {
                 // sides it names; the other keeps the floor it has.
                 Value::VSize(w, h) => {
                     if let Some(w) = w {
-                        self.min_width = Epx(w);
+                        self.min_width = w;
                     }
                     if let Some(h) = h {
-                        self.min_height = Epx(h);
+                        self.min_height = h;
                     }
                 }
                 // One number for both sides (`min_size=44`), as `size=44`.

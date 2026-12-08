@@ -17,6 +17,7 @@ use gogo_ui::layout::LayoutStats;
 use gogo_ui::runtime::{HELD, Runtime, SELECTED};
 use gogo_ui::{ArrangementId, Finish, FixedAdvance, KeptFrame, NodeId, Page, PropKey, RectEpx, Value, compile, draw, has_errors, layout};
 use gogo_ui::PointEpx;
+use gogo_ui::{Epx};
 
 const VIEWPORT: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
 
@@ -107,8 +108,8 @@ fn a_frame_that_moves_one_box_compares_the_same_nodes_whatever_the_hidden_part_h
         let handle: NodeId = host.id("handle");
         let mut last: (u32, u32) = (0, 0);
         for step in 0..4 {
-            host.rt.set_prop(handle, PropKey::MarginLeft, Value::VNum(10.0 + step as f32 * 3.0));
-            host.rt.set_prop(handle, PropKey::MarginTop, Value::VNum(20.0 + step as f32));
+            host.rt.set_prop(handle, PropKey::MarginLeft, Epx(10.0 + step as f32 * 3.0));
+            host.rt.set_prop(handle, PropKey::MarginTop, Epx(20.0 + step as f32));
             let (layout, draw): (LayoutStats, DrawStats) = host.frame("a margin move");
             assert!(!layout.full && !draw.full, "a margin move took the full road: {layout:?} {draw:?}");
             assert_eq!(layout.placed, 1, "a margin move placed {} boxes", layout.placed);
@@ -130,7 +131,7 @@ fn a_part_shown_and_hidden_again_shows_what_a_plain_layout_and_walk_show() {
     let press: NodeId = host.id("press");
     let strip: NodeId = host.id("strip");
     let row: NodeId = host.id("hl3");
-    host.rt.set_prop(handle, PropKey::MarginLeft, Value::VNum(30.0));
+    host.rt.set_prop(handle, PropKey::MarginLeft, Epx(30.0));
     host.frame("the handle moved while the part is hidden");
     // A write on a node of the hidden part, then the part shows.
     host.rt.set_text(&mut host.page, row, "written while hidden");
@@ -139,7 +140,7 @@ fn a_part_shown_and_hidden_again_shows_what_a_plain_layout_and_walk_show() {
     host.frame("the part shows");
     host.rt.set_text(&mut host.page, row, "written in place");
     host.frame("a shown label written in place");
-    host.rt.set_prop(handle, PropKey::MarginLeft, Value::VNum(60.0));
+    host.rt.set_prop(handle, PropKey::MarginLeft, Epx(60.0));
     host.frame("the handle moved while the part shows");
     host.rt.set_prop(handle, PropKey::Opacity, Value::VNum(0.5));
     host.frame("the handle dims");
@@ -162,7 +163,7 @@ fn a_part_shown_and_hidden_again_shows_what_a_plain_layout_and_walk_show() {
     host.rt.set_state(press, HELD, true);
     host.rt.scroll[strip.index()] = PointEpx::new(0.0, 12.0);
     host.rt.dirty = true;
-    host.rt.set_prop(handle, PropKey::MarginTop, Value::VNum(90.0));
+    host.rt.set_prop(handle, PropKey::MarginTop, Epx(90.0));
     let (_, draw): (LayoutStats, DrawStats) = host.frame("a press, a pan and a move");
     assert!(!draw.full, "a press, a pan and a move walked the whole page: {draw:?}");
     // The press's color on its way: a tween stands on the button.
@@ -219,14 +220,14 @@ fn an_anim_a_pulse_a_raise_and_a_seat_show_what_a_plain_walk_shows() {
     host.frame("the pulse ended");
     host.rt.set_raise(handle, 1);
     host.frame("the handle raised");
-    host.rt.set_prop(handle, PropKey::MarginLeft, Value::VNum(12.0));
+    host.rt.set_prop(handle, PropKey::MarginLeft, Epx(12.0));
     host.frame("the raised handle moved");
     host.rt.set_raise(handle, 0);
     host.frame("the raise taken back");
     host.rt.go_id(ArrangementId::new(0));
     host.frame("the title sits in the seat");
     assert_eq!(host.rt.resolved().seat[title.index()], host.id("spot"), "the arrangement moved the title into the seat");
-    host.rt.set_prop(handle, PropKey::MarginLeft, Value::VNum(40.0));
+    host.rt.set_prop(handle, PropKey::MarginLeft, Epx(40.0));
     host.frame("the handle moved while the title sits in the seat");
     host.rt.go_id(gogo_ui::BASE);
     host.frame("the title back home");
@@ -273,7 +274,7 @@ fn a_kept_frame_handed_another_runtime_copies_its_look_whole() {
     // on a look that differs from it.
     second.rt.set_prop(second_title, PropKey::Opacity, Value::VNum(0.5));
     second.frame("the second page's title dims");
-    first.rt.set_prop(first_handle, PropKey::MarginLeft, Value::VNum(30.0));
+    first.rt.set_prop(first_handle, PropKey::MarginLeft, Epx(30.0));
     first.frame("the first page's handle moves");
     // The first host's kept frame follows the second runtime's next resolve.
     second.rt.set_prop(second_title, PropKey::Opacity, Value::VNum(0.6));

@@ -187,7 +187,7 @@ fn resolver_basics_stack_build() {
     let l = lay("View v {\n Column panel spacing=8 {\n  Label title text=\"Hi\", vertical_alignment=center\n  Slider vol min=1, max=300, value=80\n  Rectangle fill\n }\n}\n");
     let panel = l.id("panel");
     assert_eq!(l.page.nodes[panel.index()].kind, Kind::Column);
-    assert_eq!(l.kept.look().num(&l.page, panel, PropKey::Spacing), Some(8.0));
+    assert_eq!(l.kept.look().length(&l.page, panel, PropKey::Spacing), Some(Epx(8.0)));
     for name in ["panel", "title", "vol", "fill"] {
         assert!(l.page.find(name).is_some(), "named {name}");
     }
@@ -692,7 +692,7 @@ fn extends_across_uses() {
     assert!(!gogo_ui::has_errors(&c.diags), "{:#?}", c.diags);
     let col = c.page.find("c").unwrap();
     assert_eq!(c.page.nodes[col.index()].placement.min_height, Epx(99.0));
-    assert_eq!(c.page.prop(col, PropKey::Spacing), Some(Value::VNum(8.0)), "inherited across uses");
+    assert_eq!(c.page.prop(col, PropKey::Spacing), Some(Value::VLen(Epx(8.0))), "inherited across uses");
 }
 
 // ---------------------------------------------------------------- _epx_tests

@@ -958,6 +958,8 @@ fn field_value(key: PropKey, i: i64) -> ItemValue {
         ItemValue::Bool(i % 2 == 0)
     } else if let Some(words) = key.closed_words() {
         ItemValue::Str(words[0].to_string())
+    } else if key.is_length() {
+        ItemValue::Len(gogo_ui::Epx(i as f32))
     } else if key.is_number() || key.is_placement() || key == PropKey::Value {
         ItemValue::Int(i)
     } else if key == PropKey::Font {

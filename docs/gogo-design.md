@@ -68,8 +68,8 @@ pub struct Node {
   the path, and a host picture the pages never named interns into the
   same `Images` table (D13). Props are `(PropKey, Value)`
   pairs in one page-wide `Vec<Prop>`; a node owns a range. `Value` is an enum: `VBool`,
-  `VNum`, `VColor`, `VColorPair`, `VText { text, key }`, `VImage(ImageKey)`,
-  `VRef { name, opacity }`, `VIdent(StrId)`, `VSize`, `VCall`, `VList`, `VStop`, `VItem`.
+  `VNum` (a plain number), `VLen(Epx)` (a length), `VColor`, `VColorPair`, `VText { text, key }`, `VImage(ImageKey)`,
+  `VRef { name, opacity }`, `VIdent(StrId)`, `VSize` (two lengths), `VPair` (two plain numbers), `VCall`, `VList`, `VStop`, `VItem`.
 - Styles (`.Style`) and `uses` are merged at build time — the runtime never
   sees a style. `$theme` refs stay refs: variants switch at runtime.
 - A `repeat`'s name is typed with its row: `RepeatNames<Row>` holds the

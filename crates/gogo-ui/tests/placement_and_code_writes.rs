@@ -133,7 +133,7 @@ fn a_theme_number_in_a_when_is_read() {
 
 #[test]
 fn placement_words_written_from_code_read_as_on_the_line() {
-    assert_same_from_code("halign=left, valign=top", "min_size", "333x222", |_| (PropKey::MinSize, Value::VSize(Some(333.0), Some(222.0))));
+    assert_same_from_code("halign=left, valign=top", "min_size", "333x222", |_| (PropKey::MinSize, Value::VSize(Some(Epx(333.0)), Some(Epx(222.0)))));
     assert_same_from_code("width=100, height=80, valign=bottom", "margin_bottom", "safe", |p| (PropKey::MarginBottom, Value::VIdent(p.intern("safe"))));
     assert_same_from_code("width=100, height=80", "padding_left", "safe", |p| (PropKey::PaddingLeft, Value::VIdent(p.intern("safe"))));
     assert_same_from_code("height=80", "width", "HUG", |p| (PropKey::Width, Value::VIdent(p.intern("HUG"))));
@@ -146,7 +146,7 @@ fn placement_words_written_from_code_read_as_on_the_line() {
     // A number from code over a `safe` side is the whole margin.
     let lifted = page(&host("width=100, height=80, valign=bottom, margin_bottom=safe"));
     let mut rt = runtime(&lifted);
-    rt.set_prop(lifted.find("q").unwrap(), PropKey::MarginBottom, Value::VNum(0.0));
+    rt.set_prop(lifted.find("q").unwrap(), PropKey::MarginBottom, Epx(0.0));
     assert_eq!(rect(&lifted, &mut rt, "q").y, Epx(600.0 - 80.0));
 }
 

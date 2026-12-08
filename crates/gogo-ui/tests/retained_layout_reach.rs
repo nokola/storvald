@@ -12,7 +12,7 @@
 //! and 182 measures a frame on the OnePlus for one callout drag.
 use gogo_ui::layout::LayoutStats;
 use gogo_ui::runtime::{Resolved, Runtime, resolve_animated};
-use gogo_ui::{FixedAdvance, NodeId, Page, PropKey, RectEpx, Value, compile, has_errors, layout};
+use gogo_ui::{FixedAdvance, NodeId, Page, PropKey, RectEpx, compile, has_errors, layout};
 use gogo_ui::Epx;
 
 const VIEWPORT: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
@@ -68,8 +68,8 @@ fn a_box_moved_by_its_margins_under_the_page_root_places_only_that_box_again() {
     let mut host = Host::new();
     let mover: NodeId = host.id("mover");
     for (x, y) in [(50.0, 120.0), (51.5, 121.0), (200.0, 300.0)] {
-        host.rt.set_prop(mover, PropKey::MarginLeft, Value::VNum(x));
-        host.rt.set_prop(mover, PropKey::MarginTop, Value::VNum(y));
+        host.rt.set_prop(mover, PropKey::MarginLeft, Epx(x));
+        host.rt.set_prop(mover, PropKey::MarginTop, Epx(y));
         let st: LayoutStats = host.frame("a margin move");
         assert!(!st.full, "a margin move laid the whole page out");
         assert_eq!(st.placed, 2, "a margin move placed {} boxes; the mover and its label are all it can move", st.placed);
@@ -94,7 +94,7 @@ fn a_change_inside_a_column_measures_its_ancestors_and_keeps_its_siblings_measur
     // at up to three widths; the label's siblings answer from what they kept.
     assert!(st.measured <= 9, "a rewritten label measured {} times", st.measured);
     let a: NodeId = host.id("a");
-    host.rt.set_prop(a, PropKey::FontSize, Value::VNum(30.0));
+    host.rt.set_prop(a, PropKey::FontSize, Epx(30.0));
     let st: LayoutStats = host.frame("a sibling's font size");
     assert!(!st.full && st.placed == 4, "a sibling's font size: {st:?}");
 }
@@ -104,13 +104,13 @@ fn when_the_root_grows_to_its_content_every_child_of_it_is_placed_again() {
     let mut host = Host::new();
     let mover: NodeId = host.id("mover");
     let n: usize = host.page.nodes.len();
-    host.rt.set_prop(mover, PropKey::Height, Value::VNum(2000.0));
+    host.rt.set_prop(mover, PropKey::Height, Epx(2000.0));
     let st: LayoutStats = host.frame("the mover taller than the screen");
     assert!(!st.full, "the root growing laid the whole page out from scratch");
     assert_eq!(st.placed as usize, n - 1, "the root grew, so every box under it is placed again");
     let root: RectEpx = host.rt.layout_retained(&host.page, VIEWPORT, &FixedAdvance)[0];
     assert!(root.h >= Epx(2000.0), "the root did not grow to its content: {root:?} — this pin needs a root that grows");
-    host.rt.set_prop(mover, PropKey::Height, Value::VNum(40.0));
+    host.rt.set_prop(mover, PropKey::Height, Epx(40.0));
     let st: LayoutStats = host.frame("the mover back to its size");
     assert_eq!(st.placed as usize, n - 1, "the root shrank back, so every box under it is placed again");
 }

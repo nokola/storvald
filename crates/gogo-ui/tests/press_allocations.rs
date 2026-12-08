@@ -14,6 +14,7 @@ use gogo_ui::page::{PropKey, Value};
 use gogo_ui::runtime::{HELD, Runtime, resolve};
 use gogo_ui::{KeptFrame, compile, has_errors};
 use gogo_ui::PointEpx;
+use gogo_ui::{Epx};
 
 thread_local! {
     /// Allocations of this thread since a count was started; `None`
@@ -71,8 +72,8 @@ fn a_finger_s_moves_on_a_button_in_a_moved_turned_box_allocate_nothing() {
     let page = c.page;
     let (p, b) = (page.find("p").unwrap(), page.find("b").unwrap());
     let mut rt = Runtime::new(&page);
-    rt.set_prop(p, PropKey::TranslateX, Value::VNum(200.0));
-    rt.set_prop(p, PropKey::TranslateY, Value::VNum(300.0));
+    rt.set_prop(p, PropKey::TranslateX, Epx(200.0));
+    rt.set_prop(p, PropKey::TranslateY, Epx(300.0));
     rt.set_prop(p, PropKey::Rotate, Value::VNum(30.0));
     let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
     let mut input = Input::new();

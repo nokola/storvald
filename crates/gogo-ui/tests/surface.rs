@@ -301,8 +301,8 @@ fn a_surface_s_name_goes_where_any_node_is_asked_for() {
     let mut fx = Fx::new("View v { Layers l {\n Surface photo draw=picture, width=10, height=10\n Panel plate width=10, height=10\n} }");
     let photo: PictureSurface = PictureSurface::find(&fx.page, "photo").unwrap();
     let plate: NodeId = fx.id("plate");
-    fx.rt.set_prop(photo, PropKey::Width, Value::VNum(40.0));
-    fx.rt.set_prop(plate, PropKey::Width, Value::VNum(30.0));
+    fx.rt.set_prop(photo, PropKey::Width, Epx(40.0));
+    fx.rt.set_prop(plate, PropKey::Width, Epx(30.0));
     fx.frame(400.0, 800.0);
     assert_eq!((fx.kept.rects()[photo.index()].w, fx.rect("plate").w), (Epx(40.0), Epx(30.0)), "each got the width written by its name");
     assert_eq!(fx.kept.look().ident(&fx.page, photo, PropKey::Draw), Some("picture"), "what a frame reads of it");

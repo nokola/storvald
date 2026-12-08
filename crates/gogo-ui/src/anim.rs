@@ -239,16 +239,18 @@ pub fn lerp(a: f32, b: f32, t: f32) -> f32 {
 pub fn lerp_value(a: Value, b: Value, t: f32) -> Value {
     match (a, b) {
         (Value::VNum(x), Value::VNum(y)) => Value::VNum(lerp(x, y, t)),
+        (Value::VLen(x), Value::VLen(y)) => Value::VLen(x.lerp(y, t)),
         // Authored colors mix in premultiplied Oklab (the one law,
         // `crate::color`) — the same math the gradient shader runs.
         (Value::VColor(x), Value::VColor(y)) => Value::VColor(crate::color::mix_rgba(x, y, t)),
         (Value::VSize(aw, ah), Value::VSize(bw, bh)) => Value::VSize(match (aw, bw) {
-            (Some(x), Some(y)) => Some(lerp(x, y, t)),
+            (Some(x), Some(y)) => Some(x.lerp(y, t)),
             _ => bw,
         }, match (ah, bh) {
-            (Some(x), Some(y)) => Some(lerp(x, y, t)),
+            (Some(x), Some(y)) => Some(x.lerp(y, t)),
             _ => bh,
         }),
+        (Value::VPair(ax, ay), Value::VPair(bx, by)) => Value::VPair(lerp(ax, bx, t), lerp(ay, by, t)),
         _ => {
             if t >= 1.0 { b } else { a }
         }
@@ -565,8 +567,8 @@ impl Player {
             let word = page.str(t.channel);
             let Some(channels) = Channel::parse(word) else {
                 let Some((key, _)) = prop_lane(word) else { continue };
-                let dv = |v: Value| crate::runtime::deref(page, variant, v);
-                let shown = get_pval(plive, t.node, key).unwrap_or(if key.is_color() && !word.ends_with(".a") { Value::VColor(Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT) } else { Value::VNum(0.0) });
+                let dv = |v: Value| crate::runtime::deref(page, variant, v).for_key(key);
+                let shown = get_pval(plive, t.node, key).unwrap_or(if key.is_color() && !word.ends_with(".a") { Value::VColor(Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT) } else { Value::VNum(0.0).for_key(key) });
                 let base_held = pheld.iter().any(|h| h.0 == t.node && h.1 == key);
                 let first = !ptracks.iter().any(|x| x.node == t.node && x.key == key);
                 let t_from = t.from.map(dv);

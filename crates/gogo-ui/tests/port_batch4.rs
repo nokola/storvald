@@ -167,8 +167,8 @@ fn widget_scoped_styles_shadow_and_stay_inside() {
     let res = resolve(page, &rt);
     let t_id = page.find("c/t").expect("c/t");
     let out_id = page.find("out").expect("out");
-    assert_eq!(res.num(page, t_id, PropKey::FontSize), Some(10.0), "inside the body the scoped style wins");
-    assert_eq!(res.num(page, out_id, PropKey::FontSize), Some(20.0), "outside, the page style");
+    assert_eq!(res.length(page, t_id, PropKey::FontSize), Some(Epx(10.0)), "inside the body the scoped style wins");
+    assert_eq!(res.length(page, out_id, PropKey::FontSize), Some(Epx(20.0)), "outside, the page style");
 }
 
 /// GP32: a scoped-only style is unknown outside its widget (the scope is

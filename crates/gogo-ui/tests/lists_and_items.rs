@@ -220,9 +220,9 @@ fn full(id: i64, done: bool, off: bool, alpha: f32, size: i64, vis: &str, w: f32
         ("done", ItemValue::Bool(done)),
         ("off", ItemValue::Bool(off)),
         ("alpha", ItemValue::Num(alpha)),
-        ("size", ItemValue::Int(size)),
+        ("size", ItemValue::Len(Epx(size as f32))),
         ("vis", ItemValue::Str(vis.to_string())),
-        ("w", ItemValue::Num(w)),
+        ("w", ItemValue::Len(Epx(w))),
         ("tint", ItemValue::Color(Color_Straight_Srgb_4xU8_RGBA([255, 0, 0, 255]))),
     ]
 }
@@ -242,8 +242,8 @@ fn an_items_field_feeds_a_bool_a_number_a_word_and_a_size() {
     assert!(!rt.has(a[0], DISABLED) && rt.has(b[0], DISABLED), "`disabled=` follows `off`");
     let look = resolve_animated(&page, &mut rt);
     assert_eq!(look.num(&page, a[1], PropKey::Opacity), Some(0.5));
-    assert_eq!(look.num(&page, a[1], PropKey::FontSize), Some(30.0));
-    assert_eq!(look.num(&page, b[1], PropKey::FontSize), Some(15.0));
+    assert_eq!(look.length(&page, a[1], PropKey::FontSize), Some(Epx(30.0)));
+    assert_eq!(look.length(&page, b[1], PropKey::FontSize), Some(Epx(15.0)));
     let kept = KeptFrame::fresh(&page, look, VIEW, &FixedAdvance);
     assert_eq!(kept.rects()[a[2].index()].w, Epx(120.0), "`width=` follows `w`");
     assert_eq!(kept.rects()[b[2].index()].w, Epx(40.0));
@@ -283,6 +283,10 @@ fn item_data_of_the_wrong_type_is_refused_whole() {
         ("vis", ItemValue::Str("maybe".to_string())),
         ("vis", ItemValue::Int(1)),
         ("w", ItemValue::Bool(true)),
+        // A length property takes a length: a plain number says no unit.
+        ("w", ItemValue::Num(10.0)),
+        ("size", ItemValue::Int(15)),
+        ("size", ItemValue::Num(15.0)),
         ("tint", ItemValue::Str("red".to_string())),
     ];
     for (field, bad) in wrong {

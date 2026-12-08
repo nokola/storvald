@@ -1370,6 +1370,56 @@ impl PropKey {
         )
     }
 
+    /// Keys whose number is a length in epx: `width=120` compiles to
+    /// `Value::VLen`, and code writes `Epx(120.0)`.
+    ///
+    /// Not here: a number that is no length (opacity, an angle, a scale,
+    /// a fraction, a control's value, `border_dash=` and `dash=` in
+    /// multiples of the thickness, `window=` in a picture's pixels), and
+    /// `cols=`, whose bare number is a count (its list's numbers are
+    /// track widths, lengths all the same).
+    pub fn is_length(self) -> bool {
+        matches!(
+            self,
+            PropKey::FontSize
+                | PropKey::Spacing
+                | PropKey::CornerRadius
+                | PropKey::CornerRadiusTopLeft
+                | PropKey::CornerRadiusTopRight
+                | PropKey::CornerRadiusBottomRight
+                | PropKey::CornerRadiusBottomLeft
+                | PropKey::Thickness
+                | PropKey::BorderThickness
+                | PropKey::RowHeight
+                | PropKey::TranslateX
+                | PropKey::TranslateY
+                | PropKey::Width
+                | PropKey::Height
+                | PropKey::MinWidth
+                | PropKey::MinHeight
+                | PropKey::MaxWidth
+                | PropKey::MaxHeight
+                | PropKey::MarginLeft
+                | PropKey::MarginTop
+                | PropKey::MarginRight
+                | PropKey::MarginBottom
+                | PropKey::Margin
+                | PropKey::PaddingLeft
+                | PropKey::PaddingTop
+                | PropKey::PaddingRight
+                | PropKey::PaddingBottom
+                | PropKey::Padding
+                | PropKey::Size
+                | PropKey::MinSize
+        )
+    }
+
+    /// Keys whose `220x110` is two lengths (`Value::VSize`). One number
+    /// for both sides (`size=44`) is a length like any other.
+    pub fn is_length_pair(self) -> bool {
+        matches!(self, PropKey::Size | PropKey::MinSize)
+    }
+
     pub fn is_placement(self) -> bool {
         matches!(
             self,
@@ -1609,8 +1659,15 @@ impl Color_Straight_Srgb_4xU8_RGBA {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Value {
     VBool(bool),
-    /// A bare number; lengths are epx.
+    /// A plain number: an opacity, an angle, a scale, a control's value.
+    /// Never a length (`VLen`).
     VNum(f32),
+    /// A length, for a key that takes one (`PropKey::is_length`):
+    /// `width=120` in a file, `Epx(120.0)` from code.
+    ///
+    /// Needed apart from `VNum` so a plain number, or a length of another
+    /// unit, cannot be written where epx is read.
+    VLen(Epx),
     VColor(Color_Straight_Srgb_4xU8_RGBA),
     /// Both halves of a variant-flipping color word (`surface`, `text`,
     /// … — `page::MODE_COLORS`): compile keeps the pair, `runtime::deref`
@@ -1632,8 +1689,17 @@ pub enum Value {
     VRef { name: StrId, opacity: Option<f32> },
     /// A bare word: enum member, handler name, `fill`/`hug`, `natural`…
     VIdent(StrId),
-    /// `220x110`; a component is `None` when omitted (`220x`).
-    VSize(Option<f32>, Option<f32>),
+    /// `220x110` for `size=` and `min_size=`: two lengths; a component
+    /// is `None` when omitted (`220x`).
+    VSize(Option<Epx>, Option<Epx>),
+    /// `0.5x0.5` for a key whose pair is not lengths (`pivot=`, a
+    /// gradient's `from=`/`to=`), and for a pair no key names yet (a
+    /// theme's entry). Both numbers are there: a pair with one omitted
+    /// (`220x`) is a `VSize`, the only kind that reads one.
+    ///
+    /// Needed with no `Option` inside: a second variant as big as
+    /// `VSize` would grow every `Value` from 16 bytes to 20.
+    VPair(f32, f32),
     /// `fill(2)` / `hug(2)` / `go(name)` / `play(name)` / `emit(name)`.
     VCall { name: StrId, args: (u32, u32) },
     /// `[a, b, c]` — a range in `Page::values`.
@@ -1663,7 +1729,50 @@ impl Value {
             Value::VNum(n) => Some(n),
             _ => None,
         }
-    }}
+    }
+
+    /// The length inside a `VLen`, if that's what this value is.
+    pub fn as_len(self) -> Option<Epx> {
+        match self {
+            Value::VLen(length) => Some(length),
+            _ => None,
+        }
+    }
+
+    /// This value as `key` holds it: a plain number or pair becomes a
+    /// length for a key that takes lengths; anything else stays.
+    ///
+    /// Needed for a value that was made with no key: a theme's entry
+    /// (`theme { gap = 8 }`) names no property, so it is a plain number
+    /// until a property reads it. A number written in a file for a
+    /// length is epx: this is the ONE place that rule turns a plain
+    /// number into a length.
+    pub fn for_key(self, key: PropKey) -> Value {
+        match self {
+            Value::VNum(n) if key.is_length() => Value::VLen(Epx(n)),
+            Value::VPair(w, h) if key.is_length_pair() => Value::VSize(Some(Epx(w)), Some(Epx(h))),
+            _ => self,
+        }
+    }
+}
+
+impl From<Epx> for Value {
+    fn from(length: Epx) -> Value {
+        Value::VLen(length)
+    }
+}
+
+impl From<f32> for Value {
+    fn from(number: f32) -> Value {
+        Value::VNum(number)
+    }
+}
+
+impl From<bool> for Value {
+    fn from(is_on: bool) -> Value {
+        Value::VBool(is_on)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Prop {

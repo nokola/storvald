@@ -442,7 +442,7 @@ pub mod collage {
 /// Recipe "How do I place something from where layout put a node?"
 /// (`ui/fit_page.gogo`).
 pub mod fit {
-    use turbodot::gogo::{PropKey, RectEpx, Value};
+    use turbodot::gogo::{PropKey, RectEpx};
     use turbodot::prelude::*;
 
     use crate::AppState;
@@ -464,7 +464,7 @@ pub mod fit {
             let room: RectEpx = layout.rect(NAMES.room);
             if room != self.fitted_for {
                 self.fitted_for = room;
-                host.ui.runtime.set_prop(NAMES.picture, PropKey::Width, Value::VNum(room.w.min(room.h).0));
+                host.ui.runtime.set_prop(NAMES.picture, PropKey::Width, room.w.min(room.h));
             }
         }
     }

@@ -511,8 +511,8 @@ impl<A: App> Ui<A> {
         b.relayout(size, px_per_epx, self.program.assets());
         let bar = b.kept.rects()[names.bar.index()];
         let at: PointEpx = gogo_ui::input::edit_bar_anchor(field_rect, bar.w, bar.h, Px(size.0 as f32) / px_per_epx);
-        b.runtime.set_prop(names.bar, PropKey::MarginLeft, Value::VNum(at.x.0));
-        b.runtime.set_prop(names.bar, PropKey::MarginTop, Value::VNum(at.y.0));
+        b.runtime.set_prop(names.bar, PropKey::MarginLeft, at.x);
+        b.runtime.set_prop(names.bar, PropKey::MarginTop, at.y);
         b.relayout(size, px_per_epx, self.program.assets());
     }
 

@@ -355,6 +355,12 @@ pub enum ItemValue {
     Str(String),
     Int(i64),
     Num(f32),
+    /// A length, for a field a length property reads
+    /// (`width=$item.w`): `PropKey::is_length`.
+    ///
+    /// Needed as its own kind so a row's width is written in epx, as
+    /// code writes any length: a plain number there is refused.
+    Len(Epx),
     Bool(bool),
     Color(Color_Straight_Srgb_4xU8_RGBA),
     /// The font of a row's text (`font=$item.<field>`): a key a text
@@ -505,6 +511,7 @@ fn item_fits(key: PropKey, field: &str, v: &ItemValue) -> Result<(), String> {
         ItemValue::Str(_) => "text",
         ItemValue::Int(_) => "a whole number",
         ItemValue::Num(_) => "a number",
+        ItemValue::Len(_) => "a length",
         ItemValue::Bool(_) => "true or false",
         ItemValue::Color(_) => "a color",
         ItemValue::Font(_) => "a font",
@@ -520,10 +527,12 @@ fn item_fits(key: PropKey, field: &str, v: &ItemValue) -> Result<(), String> {
             ItemValue::Str(s) => Err(format!("field `{field}` is `{s}` where `{}=` takes {}", key.word(), words.join("/"))),
             _ => Err(format!("field `{field}` is {is} where `{}=` takes {}", key.word(), words.join("/"))),
         };
+    } else if key.is_length() && key.is_placement() {
+        ("a length (`ItemValue::Len`) or a size word", matches!(v, ItemValue::Len(_) | ItemValue::Str(_)))
+    } else if key.is_length() {
+        ("a length (`ItemValue::Len`)", matches!(v, ItemValue::Len(_)))
     } else if key.is_number() {
         ("a number", number)
-    } else if key.is_placement() {
-        ("a number or a size word", number || matches!(v, ItemValue::Str(_)))
     } else if key == PropKey::Font {
         ("a font (`ItemValue::Font`)", matches!(v, ItemValue::Font(_)))
     } else if matches!(key, PropKey::Text | PropKey::PlaceholderText | PropKey::AccessibilityName | PropKey::Source) {
@@ -1464,13 +1473,13 @@ impl Runtime {
                     let laid_out: Option<&RectEpx> = self.last_rects.get(node.index());
                     placement_value(&r.placement[node.index()], key)
                         .or_else(|| match key {
-                            PropKey::Width => laid_out.map(|b| Value::VNum(b.w.0)),
-                            PropKey::Height => laid_out.map(|b| Value::VNum(b.h.0)),
+                            PropKey::Width => laid_out.map(|b| Value::VLen(b.w)),
+                            PropKey::Height => laid_out.map(|b| Value::VLen(b.h)),
                             _ => None,
                         })
-                        .unwrap_or(Value::VNum(0.0))
+                        .unwrap_or(Value::VNum(0.0).for_key(key))
                 } else {
-                    r.prop(page, node, key).unwrap_or(Value::VNum(0.0))
+                    r.prop(page, node, key).unwrap_or(Value::VNum(0.0).for_key(key))
                 };
                 plive.push((node, key, v));
             }
@@ -2285,6 +2294,7 @@ impl Runtime {
                 }
                 ItemValue::Int(v) => self.set_prop(node, key, Value::VNum(*v as f32)),
                 ItemValue::Num(v) => self.set_prop(node, key, Value::VNum(*v)),
+                ItemValue::Len(length) => self.set_prop(node, key, Value::VLen(*length)),
                 ItemValue::Bool(b) => self.set_prop(node, key, Value::VBool(*b)),
                 ItemValue::Color(c) => self.set_prop(node, key, Value::VColor(*c)),
                 ItemValue::Font(Some(font)) => {
@@ -2792,13 +2802,29 @@ impl Runtime {
 
     /// A code write: `text=`, `visibility=`, `value=`… Replaces an earlier
     /// write of the same key; a same-value write changes nothing.
+    ///
+    /// `value` is a `Value`, or what becomes one: `Epx(120.0)` for a
+    /// length (`PropKey::is_length`), a plain number for a key that
+    /// takes one, `true`/`false`.
+    ///
+    /// WARNING: stops the program when the value's kind is not the
+    /// key's: a plain number for a length key
+    /// (`set_prop(node, PropKey::Width, 120.0)`), or a length for a key
+    /// that takes none. Write `set_prop(node, PropKey::Width, Epx(120.0))`.
     #[inline]
-    pub fn set_prop(&mut self, node: impl NodeName, key: PropKey, value: Value) {
-        self.set_prop_by_id(node.node(), key, value)
+    pub fn set_prop(&mut self, node: impl NodeName, key: PropKey, value: impl Into<Value>) {
+        self.set_prop_by_id(node.node(), key, value.into())
     }
 
     /// What `set_prop` does, by the id of the node.
     fn set_prop_by_id(&mut self, node: NodeId, key: PropKey, value: Value) {
+        match value {
+            Value::VNum(_) if key.is_length() => panic!("`{key:?}` takes a length, and got a plain number: write `set_prop(node, PropKey::{key:?}, Epx(..))`"),
+            Value::VLen(_) if !key.is_length() => panic!("`{key:?}` takes no length, and got one: write a plain number, `set_prop(node, PropKey::{key:?}, 0.5)`"),
+            Value::VPair(..) if key.is_length_pair() => panic!("`{key:?}` takes two lengths, and got a plain pair: write `Value::VSize(Some(Epx(..)), Some(Epx(..)))`"),
+            Value::VSize(..) if !key.is_length_pair() => panic!("`{key:?}` takes no pair of lengths, and got one: write `Value::VPair(..)`"),
+            _ => {}
+        }
         // `disabled` and `selected` are STATES. The file's word is read
         // once, at build, into the node's starting state, so a write that
         // only stored the value changed nothing on screen. The write sets
@@ -2892,9 +2918,12 @@ impl Runtime {
     /// before the next frame slides from this value: a bar shown faded out
     /// and then faded in is `set_prop_instant(opacity, 0)` +
     /// `set_prop(opacity, 1)`. Without a rule it is `set_prop`.
+    ///
+    /// WARNING: stops the program for a value of the wrong kind, as
+    /// `set_prop`.
     #[inline]
-    pub fn set_prop_instant(&mut self, node: impl NodeName, key: PropKey, value: Value) {
-        self.set_prop_instant_by_id(node.node(), key, value)
+    pub fn set_prop_instant(&mut self, node: impl NodeName, key: PropKey, value: impl Into<Value>) {
+        self.set_prop_instant_by_id(node.node(), key, value.into())
     }
 
     /// What `set_prop_instant` does, by the id of the node.
@@ -3183,7 +3212,9 @@ impl Runtime {
                     // Followed here, so the `tick` owes that control nothing.
                     self.value_follow.retain(|n| *n != f.node);
                 }
-                _ => self.set_prop(f.node, f.key, Value::VNum(shown)),
+                // A control's number followed into a length property
+                // (`width`) is that many epx.
+                _ => self.set_prop(f.node, f.key, Value::VNum(shown).for_key(f.key)),
             }
         }
     }
@@ -4925,7 +4956,7 @@ impl Resolved {
             .override_of(node, key)
             .or_else(|| page.prop(node, key))
             .or_else(|| page.kind_default(page.nodes[node].kind, key, self.variant))?;
-        Some(deref(page, self.variant, raw))
+        Some(deref(page, self.variant, raw).for_key(key))
     }
 
     #[inline]
@@ -5011,13 +5042,13 @@ impl Resolved {
         self.num_by_id(page, node.node(), key)
     }
 
-    /// A length property of `node`, as epx.
+    /// A length property of `node` (`PropKey::is_length`), as epx.
     ///
-    /// Needed as the one place a page's plain number becomes a length:
-    /// a number written for a length property is epx by gogo's rule.
+    /// Returns `None` for a key that holds no length, and for a length
+    /// key that holds a word (`width=fill`).
     #[inline]
     pub fn length(&self, page: &Page, node: impl NodeName, key: PropKey) -> Option<Epx> {
-        self.num_by_id(page, node.node(), key).map(Epx)
+        self.prop_by_id(page, node.node(), key)?.as_len()
     }
 
     /// What `num` does, by the id of the node.
@@ -5111,15 +5142,12 @@ impl Resolved {
     /// The theme's default of `key` for `node`'s kind (a `theme { }`
     /// block's defaults are kept on Label too).
     fn kind_default_of(&self, page: &Page, node: NodeId, key: PropKey) -> Option<Value> {
-        page.kind_default(page.nodes[node].kind, key, self.variant).or_else(|| page.kind_default(Kind::Label, key, self.variant)).map(|v| deref(page, self.variant, v))
+        page.kind_default(page.nodes[node].kind, key, self.variant).or_else(|| page.kind_default(Kind::Label, key, self.variant)).map(|v| deref(page, self.variant, v).for_key(key))
     }
 
     /// `font_size=`: own, inherited, or the kind default.
     pub fn font_size(&self, page: &Page, node: NodeId) -> Option<Epx> {
-        match self.inherited(page, node, PropKey::FontSize)? {
-            Value::VNum(n) => Some(Epx(n)),
-            _ => None,
-        }
+        self.inherited(page, node, PropKey::FontSize)?.as_len()
     }
 
     /// `font_color=`: own, inherited, or the kind default.
@@ -5658,14 +5686,13 @@ fn fold_seats_and_motion(page: &Page, rt: &Runtime, r: &mut Resolved) {
 /// Writes one motion word's number into the node's transform; any other
 /// key or a non-number is left alone.
 fn set_motion_word(m: &mut Motion, key: PropKey, value: Value) {
-    let Value::VNum(n) = value else { return };
-    match key {
-        PropKey::Scale => m.scale = [n, n],
-        PropKey::ScaleX => m.scale[0] = n,
-        PropKey::ScaleY => m.scale[1] = n,
-        PropKey::TranslateX => m.translate.x = Epx(n),
-        PropKey::TranslateY => m.translate.y = Epx(n),
-        PropKey::Rotate => m.rotate = n,
+    match (key, value) {
+        (PropKey::Scale, Value::VNum(n)) => m.scale = [n, n],
+        (PropKey::ScaleX, Value::VNum(n)) => m.scale[0] = n,
+        (PropKey::ScaleY, Value::VNum(n)) => m.scale[1] = n,
+        (PropKey::TranslateX, Value::VLen(length)) => m.translate.x = length,
+        (PropKey::TranslateY, Value::VLen(length)) => m.translate.y = length,
+        (PropKey::Rotate, Value::VNum(n)) => m.rotate = n,
         _ => {}
     }
 }
@@ -5695,7 +5722,8 @@ fn kind_visual_default(page: &Page, r: &Resolved, node: NodeId, key: PropKey) ->
 fn motion_default(key: PropKey) -> Option<Value> {
     match key {
         PropKey::Scale | PropKey::ScaleX | PropKey::ScaleY => Some(Value::VNum(1.0)),
-        PropKey::TranslateX | PropKey::TranslateY | PropKey::Rotate => Some(Value::VNum(0.0)),
+        PropKey::TranslateX | PropKey::TranslateY => Some(Value::VLen(Epx::ZERO)),
+        PropKey::Rotate => Some(Value::VNum(0.0)),
         PropKey::RevealX | PropKey::RevealY => Some(Value::VNum(1.0)),
         _ => None,
     }
@@ -5764,7 +5792,7 @@ pub fn animatable(key: PropKey) -> bool {
 fn standing_value(page: &Page, r: &Resolved, node: NodeId, key: PropKey) -> Option<Value> {
     if key.is_placement() {
         let edge: bool = matches!(key, PropKey::MarginLeft | PropKey::MarginTop | PropKey::MarginRight | PropKey::MarginBottom | PropKey::PaddingLeft | PropKey::PaddingTop | PropKey::PaddingRight | PropKey::PaddingBottom);
-        placement_value(&r.placement[node.index()], key).or_else(|| edge.then_some(Value::VNum(0.0)))
+        placement_value(&r.placement[node.index()], key).or_else(|| edge.then_some(Value::VLen(Epx::ZERO)))
     } else {
         r.prop(page, node, key).or_else(|| motion_default(key)).or_else(|| kind_visual_default(page, r, node, key))
     }
@@ -5772,8 +5800,7 @@ fn standing_value(page: &Page, r: &Resolved, node: NodeId, key: PropKey) -> Opti
 
 /// A placement field as a prop value (`None` where the file did not speak).
 fn placement_value(p: &Placement, key: PropKey) -> Option<Value> {
-    // A length goes back to the plain number a page's value holds.
-    let num = |length: Epx| Value::VNum(length.0);
+    let num = |length: Epx| Value::VLen(length);
     let len = |l: Len| match l {
         Len::Exact(n) => Some(num(n)),
         _ => None,

@@ -89,7 +89,7 @@ fn grid_track_list_parses_every_value_kind() {
     let cols = c.page.prop(g, PropKey::Cols).expect("cols prop");
     let items: Vec<Value> = c.page.list(cols).to_vec();
     assert_eq!(items.len(), 4, "{items:?}");
-    assert!(matches!(items[0], Value::VNum(n) if n == 80.0), "{items:?}");
+    assert!(matches!(items[0], Value::VLen(n) if n == Epx(80.0)), "{items:?}");
     assert!(matches!(items[1], Value::VIdent(w) if c.page.str(w) == "hug"), "{items:?}");
     assert!(matches!(items[2], Value::VCall { name, .. } if c.page.str(name) == "fill"), "{items:?}");
     assert!(matches!(items[3], Value::VRef { .. }), "{items:?}");
@@ -523,7 +523,7 @@ fn fixed_size_cells_pack_at_their_own_pitch() {
     for n in ["a", "b", "c", "d"] {
         let id = page.find(n).unwrap();
         rt.set_prop(id, PropKey::FullRow, Value::VBool(false));
-        rt.set_prop(id, PropKey::Size, Value::VSize(Some(66.0), Some(66.0)));
+        rt.set_prop(id, PropKey::Size, Value::VSize(Some(Epx(66.0)), Some(Epx(66.0))));
     }
     let r = relay(&page, &rt, 400.0, 400.0);
     let a = rect(&page, &r, "a");
