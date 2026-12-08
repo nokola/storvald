@@ -2527,35 +2527,45 @@ impl<A: App> Program<A> {
             if state.layout != page.layouts {
                 *state = PageWarming { layout: page.layouts, ..PageWarming::default() };
             }
+            if state.is_text_shaped && state.are_pictures_loaded {
+                continue;
+            }
+            state.pieces += 1;
             if !state.are_pictures_loaded {
                 let (uploaded, is_one_to_come): (usize, bool) = pictures.load_ahead(&mut assets.images, renderer, &gpu.device, &gpu.queue, |wanted| stack.wanted_images_of(id, wanted));
                 has_written |= uploaded != 0;
                 state.are_pictures_loaded = !is_one_to_come;
                 is_more_left |= is_one_to_come;
             }
-            if state.is_text_shaped {
-                continue;
-            }
-            if has_shaped {
+            if !state.is_text_shaped && has_shaped {
                 // One page's texts a piece: this page's come next.
                 is_more_left = true;
                 continue;
             }
-            has_shaped = true;
-            has_written = true;
-            let text: &mut TextEngine = &mut assets.text.borrow_mut();
-            let locale: Option<&Locale> = assets.locale.as_deref();
-            // Page's own list, then the list of its node drawn above
-            // its child pages: `text_next` counts through both.
-            let own: usize = page.draws.len();
-            let (list, from): (&[Draw], usize) = if state.text_next < own { (&page.draws, state.text_next) } else { (&page.top_draws, state.text_next - own) };
-            let base: usize = if state.text_next < own { 0 } else { own };
-            match renderer.warm_text(&gpu.device, &gpu.queue, list, &page.page, from, *epx, text, locale, until) {
-                gogo_wgpu::Warmed::All if base == 0 && !page.top_draws.is_empty() => state.text_next = own,
-                gogo_wgpu::Warmed::All | gogo_wgpu::Warmed::Full => state.is_text_shaped = true,
-                gogo_wgpu::Warmed::UpTo(next) => state.text_next = base + next,
+            if !state.is_text_shaped {
+                has_shaped = true;
+                has_written = true;
+                let text: &mut TextEngine = &mut assets.text.borrow_mut();
+                let locale: Option<&Locale> = assets.locale.as_deref();
+                // Page's own list, then the list of its node drawn above
+                // its child pages: `text_next` counts through both.
+                let own: usize = page.draws.len();
+                let (list, from): (&[Draw], usize) = if state.text_next < own { (&page.draws, state.text_next) } else { (&page.top_draws, state.text_next - own) };
+                let base: usize = if state.text_next < own { 0 } else { own };
+                match renderer.warm_text(&gpu.device, &gpu.queue, list, &page.page, from, *epx, text, locale, until) {
+                    gogo_wgpu::Warmed::All if base == 0 && !page.top_draws.is_empty() => state.text_next = own,
+                    gogo_wgpu::Warmed::All | gogo_wgpu::Warmed::Full => state.is_text_shaped = true,
+                    gogo_wgpu::Warmed::UpTo(next) => state.text_next = base + next,
+                }
+                is_more_left |= !state.is_text_shaped;
             }
-            is_more_left |= !state.is_text_shaped;
+            if state.is_text_shaped && state.are_pictures_loaded {
+                // Once a layout of a marked page: where a slow first
+                // open is looked for, this line says the page was warm.
+                let root: &gogo_ui::page::Node = &page.page.nodes[NodeId::new(0)];
+                let name: &str = if root.name == gogo_ui::NO_STR { "a page" } else { page.page.str(root.name) };
+                log::info!("TURBODOT_WARM {name} is warm after {} pieces", state.pieces);
+            }
         }
         if has_written {
             // No frame is drawn while the user rests: without this the
@@ -3426,6 +3436,8 @@ struct PageWarming {
     text_next: usize,
     is_text_shaped: bool,
     are_pictures_loaded: bool,
+    /// Pieces that worked on page since that layout, for the log.
+    pieces: u32,
 }
 
 /// True when page `id` is drawn this frame: it is in the draw order,

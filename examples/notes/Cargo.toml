@@ -26,6 +26,8 @@ serde = { version = "1.0.229", features = ["derive"] }
 turbodot = { path = "../../crates/turbodot", default-features = false }
 
 [dev-dependencies]
+# The text engine's count of its work, for the tests of a page warmed
+# ahead of its first open.
 gogo-text = { path = "../../crates/gogo-text" }
 # A renderer of the test's own, for the test of a host that draws pages
 # of its own beside the program's.
