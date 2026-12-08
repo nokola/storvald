@@ -10,7 +10,7 @@ View homePage background=$back {
         AdBanner adRow width=fill {
             // The app's own plate, shown while no ad is loaded.
             Row plate width=fill, height=fill, background=$adPlate {
-                Label free text="Free version, with ads.", font_color=$ink, width=fill, padding=8
+                Label free text="Free version, with ads.", font_color=$ink, width=fill, padding=8, valign=center
                 Button buyAdFree .Plain text="Buy ad-free"
             }
             when ad_loaded plate.visibility = gone
