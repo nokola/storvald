@@ -31,9 +31,39 @@ use std::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssi
 macro_rules! length_unit {
     ($(#[$doc:meta])* $unit:ident) => {
         $(#[$doc])*
-        #[derive(Clone, Copy, Debug, Default, PartialEq, PartialOrd)]
+        #[derive(Clone, Copy, Debug, Default, PartialEq)]
         #[repr(transparent)]
         pub struct $unit(pub f32);
+
+        /// Written out, not derived: a derived `<` goes through
+        /// `partial_cmp`, two compares where the number's own `<` is
+        /// one. Lengths are compared in every layout and draw loop.
+        impl PartialOrd for $unit {
+            #[inline]
+            fn partial_cmp(&self, other: &$unit) -> Option<std::cmp::Ordering> {
+                self.0.partial_cmp(&other.0)
+            }
+
+            #[inline]
+            fn lt(&self, other: &$unit) -> bool {
+                self.0 < other.0
+            }
+
+            #[inline]
+            fn le(&self, other: &$unit) -> bool {
+                self.0 <= other.0
+            }
+
+            #[inline]
+            fn gt(&self, other: &$unit) -> bool {
+                self.0 > other.0
+            }
+
+            #[inline]
+            fn ge(&self, other: &$unit) -> bool {
+                self.0 >= other.0
+            }
+        }
 
         impl $unit {
             pub const ZERO: $unit = $unit(0.0);
