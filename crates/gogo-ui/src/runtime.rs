@@ -4956,7 +4956,13 @@ impl Resolved {
             .override_of(node, key)
             .or_else(|| page.prop(node, key))
             .or_else(|| page.kind_default(page.nodes[node].kind, key, self.variant))?;
-        Some(deref(page, self.variant, raw).for_key(key))
+        // A theme entry has no key, so its number is plain: it becomes a
+        // length here, at the property that reads it. Only a `$ref` pays
+        // for the check: a value written for the key has its kind
+        // already, and this read runs for every node in every layout and
+        // draw.
+        let shown: Value = deref(page, self.variant, raw);
+        Some(if matches!(raw, Value::VRef { .. }) { shown.for_key(key) } else { shown })
     }
 
     #[inline]
