@@ -4330,7 +4330,7 @@ fn static_nodes(page: &Page, from: usize) -> Vec<bool> {
 /// node's skipped loops read from.
 fn declared_value(page: &Page, variant: StrId, node: NodeId, key: PropKey) -> Option<Value> {
     let raw = page.prop(node, key).or_else(|| page.kind_default(page.nodes[node].kind, key, variant))?;
-    Some(deref(page, variant, raw))
+    Some(shown_for_key(page, variant, raw, key))
 }
 
 /// What a static node's skipped loops fill in (B36-DES stage 1): the
@@ -4956,13 +4956,7 @@ impl Resolved {
             .override_of(node, key)
             .or_else(|| page.prop(node, key))
             .or_else(|| page.kind_default(page.nodes[node].kind, key, self.variant))?;
-        // A theme entry has no key, so its number is plain: it becomes a
-        // length here, at the property that reads it. Only a `$ref` pays
-        // for the check: a value written for the key has its kind
-        // already, and this read runs for every node in every layout and
-        // draw.
-        let shown: Value = deref(page, self.variant, raw);
-        Some(if matches!(raw, Value::VRef { .. }) { shown.for_key(key) } else { shown })
+        Some(shown_for_key(page, self.variant, raw, key))
     }
 
     #[inline]
@@ -5133,7 +5127,7 @@ impl Resolved {
         loop {
             let own = self.override_of(n, key).or_else(|| page.prop(n, key));
             if let Some(v) = own {
-                return Some(deref(page, self.variant, v));
+                return Some(shown_for_key(page, self.variant, v, key));
             }
             // Placed: a seated Label takes its host's font words, the
             // way the addon's theme propagation follows the live tree.
@@ -5148,7 +5142,7 @@ impl Resolved {
     /// The theme's default of `key` for `node`'s kind (a `theme { }`
     /// block's defaults are kept on Label too).
     fn kind_default_of(&self, page: &Page, node: NodeId, key: PropKey) -> Option<Value> {
-        page.kind_default(page.nodes[node].kind, key, self.variant).or_else(|| page.kind_default(Kind::Label, key, self.variant)).map(|v| deref(page, self.variant, v).for_key(key))
+        page.kind_default(page.nodes[node].kind, key, self.variant).or_else(|| page.kind_default(Kind::Label, key, self.variant)).map(|v| shown_for_key(page, self.variant, v, key))
     }
 
     /// `font_size=`: own, inherited, or the kind default.
@@ -5302,6 +5296,25 @@ pub fn deref(page: &Page, variant: StrId, v: Value) -> Value {
     match (v, opacity) {
         (Value::VColor(c), Some(o)) => Value::VColor(c.with_opacity(o)),
         _ => v,
+    }
+}
+
+/// A value as written for `key`, as the property shows it: a `$ref`
+/// followed through the theme, a color pair as the active variant's half.
+///
+/// Needed because a theme entry names no property (`$gap = 8`), so its
+/// number is plain until a property reads it: a length key turns it into
+/// a length here.
+///
+/// Only a `$ref` and a color pair pay for `deref`: any other value was
+/// compiled for its key and is shown as it is. This read runs for every
+/// node in every layout and draw.
+#[inline]
+pub(crate) fn shown_for_key(page: &Page, variant: StrId, raw: Value, key: PropKey) -> Value {
+    match raw {
+        Value::VRef { .. } => deref(page, variant, raw).for_key(key),
+        Value::VColorPair { .. } => deref(page, variant, raw),
+        _ => raw,
     }
 }
 

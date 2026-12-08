@@ -2224,15 +2224,18 @@ fn corner_set(page: &Page, res: &Resolved, id: NodeId) -> [Epx; 4] {
     let mut c: [Epx; 4] = [Epx::ZERO; 4];
     let node = &page.nodes[id];
     let apply = |c: &mut [Epx; 4], key: PropKey, value: Value| {
-        let Some(v): Option<Epx> = crate::runtime::deref(page, res.variant, value).for_key(key).as_len() else { return };
-        match key {
-            PropKey::CornerRadius => *c = [v; 4],
-            PropKey::CornerRadiusTopLeft => c[0] = v,
-            PropKey::CornerRadiusTopRight => c[1] = v,
-            PropKey::CornerRadiusBottomRight => c[2] = v,
-            PropKey::CornerRadiusBottomLeft => c[3] = v,
-            _ => {}
-        }
+        // The key first: most of a node's properties are no corner, and
+        // those are not looked up in the theme.
+        let corners: &mut [Epx] = match key {
+            PropKey::CornerRadius => &mut c[..],
+            PropKey::CornerRadiusTopLeft => &mut c[0..1],
+            PropKey::CornerRadiusTopRight => &mut c[1..2],
+            PropKey::CornerRadiusBottomRight => &mut c[2..3],
+            PropKey::CornerRadiusBottomLeft => &mut c[3..4],
+            _ => return,
+        };
+        let Some(v): Option<Epx> = crate::runtime::shown_for_key(page, res.variant, value, key).as_len() else { return };
+        corners.fill(v);
     };
     for p in &page.props[node.props.0 as usize..(node.props.0 + node.props.1) as usize] {
         apply(&mut c, p.key, p.value);

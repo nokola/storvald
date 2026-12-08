@@ -1449,6 +1449,7 @@ impl<'a> Lay<'a> {
     }
 
     /// The room `id` hands its children: its rect less padding and border.
+    #[inline]
     fn inner_of(&self, id: NodeId, rect: RectEpx) -> RectEpx {
         let inset = self.inner_inset(id);
         rect.inset(EdgesEpx { left: inset[0], top: inset[1], right: inset[2], bottom: inset[3] })

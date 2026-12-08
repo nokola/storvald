@@ -221,6 +221,29 @@ fn numeric_theme_value_feeds_font_size_through_a_chain() {
     assert_eq!(fx.kept.look().length(&fx.page, t, PropKey::FontSize), Some(Epx(14.0)));
 }
 
+/// A font size that comes down the tree reads a `$value` as a length too:
+/// the Label's own `font_size=$x`, a box above it, and a `theme` block's.
+#[test]
+fn numeric_theme_value_feeds_an_inherited_font_size() {
+    let src = "$rowFont = 14
+$big = 30
+View v {
+    theme font_size=$big
+    Label own text=\"x\", font_size=$rowFont
+    Column above {
+        theme font_size=$rowFont
+        Label under text=\"x\"
+    }
+    Label themed text=\"x\"
+}
+";
+    let fx = Fx::new(src);
+    let look = fx.kept.look();
+    assert_eq!(look.font_size(&fx.page, fx.id("own")), Some(Epx(14.0)));
+    assert_eq!(look.font_size(&fx.page, fx.id("under")), Some(Epx(14.0)));
+    assert_eq!(look.font_size(&fx.page, fx.id("themed")), Some(Epx(30.0)));
+}
+
 /// `_theme_and_styles` 2500-2512 (`theme.number-length`,
 /// `theme.number-minsize`): a numeric `$value` feeds a LENGTH prop
 /// (`min_width=$rowFont`) like an inline number — placement bakes at
