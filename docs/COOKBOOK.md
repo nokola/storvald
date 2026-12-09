@@ -2009,6 +2009,10 @@ one call:
 - `host.device.now_secs()` is the program's clock, and
   `host.device.last_input_secs()` the clock at the user's last touch,
   key or wheel turn.
+- `host.device.rest_secs()` is how long the user has rested: the
+  seconds since that last input, and 0 while a finger is on the screen
+  or a mouse button is held. Work that must not run under a finger
+  waits on it: a finger held still sends no input.
 
 `host.device` is a field of the host, like `host.ui` and `host.app`, so
 a page reads the screen while it holds its nodes for writing:

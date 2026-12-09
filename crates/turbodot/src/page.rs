@@ -81,7 +81,8 @@ pub struct Host<'a, A = ()> {
     /// Facts of the device: today's date, its language, its memory, its
     /// OS, whether its screen takes fingers. Read where used; each call
     /// asks the device. Program's screen and clock are read through it
-    /// too (`screen`, `safe`, `now_secs`, `last_input_secs`).
+    /// too (`screen`, `safe`, `now_secs`, `last_input_secs`,
+    /// `rest_secs`).
     pub device: DeviceRef<'a>,
     /// Program's language: switches every page to another, says which
     /// one shows.

@@ -52,8 +52,9 @@
 //!   clock through its host's device: `host.device.screen()` (size in
 //!   device pixels, device pixels per epx, which way a phone is held),
 //!   `host.device.safe()` (the safe edges `padding=safe` uses),
-//!   `host.device.now_secs()`, `host.device.last_input_secs()`. The
-//!   state's host has the same four.
+//!   `host.device.now_secs()`, `host.device.last_input_secs()`,
+//!   `host.device.rest_secs()` (0 while a finger is down). The state's
+//!   host has the same five.
 //! - A page whose file is picked while the program runs, as a gallery of
 //!   an app's pages picks one by its name, is a [`FileOnlyPage`]:
 //!   `host.nav.go(FileOnlyPage::new(&ui::help_page::PAGE))`. It has no

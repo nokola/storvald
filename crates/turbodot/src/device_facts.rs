@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use crate::screen::{EdgesEpx, Screen, SizeEpx};
-use gogo_ui::{Epx, PxPerEpx};
+use gogo_ui::{Epx, MOUSE_ID, Phase, PxPerEpx};
 
 /// A day of the calendar (`DeviceFacts::local_date`): `month` 1 to 12,
 /// `day` 1 to 31.
@@ -189,6 +189,20 @@ impl<'a> DeviceRef<'a> {
     pub fn last_input_secs(&self) -> f64 {
         self.facts.last_input_secs
     }
+
+    /// How long user has rested, in seconds: time since program's last
+    /// input (`last_input_secs`), and 0 while a finger is on the screen
+    /// or a mouse button is held.
+    ///
+    /// Needed by work that must not run under a finger: a texture made
+    /// ahead a frame at a time, which a stroke begun meanwhile would
+    /// wait for. `last_input_secs` alone misses a finger held still: it
+    /// sends no sample.
+    ///
+    /// Gotcha: before first input it counts from program's start.
+    pub fn rest_secs(&self) -> f64 {
+        self.facts.rest_secs()
+    }
 }
 
 /// What a call into a page or into program's state reads of the program
@@ -211,6 +225,12 @@ pub(crate) struct ProgramFacts {
     pub(crate) now_secs: f64,
     /// Clock at program's last input (`Program::last_input_secs`).
     pub(crate) last_input_secs: f64,
+    /// Fingers down, a bit each. A finger numbered 32 or more shares bit
+    /// 31: that risks a bit cleared early, never one that stays set.
+    pub(crate) fingers_down: u32,
+    /// True while a button of the mouse is held: program sets it with
+    /// its own set of the mouse's buttons.
+    pub(crate) is_mouse_held: bool,
 }
 
 impl ProgramFacts {
@@ -218,7 +238,29 @@ impl ProgramFacts {
     /// an empty screen at one device pixel per epx, clock at 0.
     pub(crate) fn new() -> ProgramFacts {
         let no_edges: EdgesEpx = EdgesEpx::default();
-        ProgramFacts { device: None, screen: Screen::of_view(SizeEpx { w: Epx(0.0), h: Epx(0.0) }, PxPerEpx(1.0), no_edges), safe: no_edges, now_secs: 0.0, last_input_secs: 0.0 }
+        ProgramFacts { device: None, screen: Screen::of_view(SizeEpx { w: Epx(0.0), h: Epx(0.0) }, PxPerEpx(1.0), no_edges), safe: no_edges, now_secs: 0.0, last_input_secs: 0.0, fingers_down: 0, is_mouse_held: false }
+    }
+
+    /// `DeviceRef::rest_secs`.
+    pub(crate) fn rest_secs(&self) -> f64 {
+        if self.fingers_down != 0 || self.is_mouse_held {
+            return 0.0;
+        }
+        self.now_secs - self.last_input_secs
+    }
+
+    /// Counts a sample of a finger: down from its `Down` to its `Up` or
+    /// `Cancel`. The mouse is not counted here (`is_mouse_held`).
+    pub(crate) fn note_finger(&mut self, id: u64, phase: Phase) {
+        if id == MOUSE_ID {
+            return;
+        }
+        let bit: u32 = 1 << id.min(31);
+        match phase {
+            Phase::Down => self.fingers_down |= bit,
+            Phase::Up | Phase::Cancel => self.fingers_down &= !bit,
+            Phase::Move => {}
+        }
     }
 }
 

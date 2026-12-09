@@ -82,7 +82,7 @@ fn android_main(app: turbodot::android::AndroidApp) {
 mod tests {
     use turbodot::Program;
     use turbodot::prelude::*;
-    use turbodot::gogo::{Phase, PxPerDp, RectEpx, Visibility};
+    use turbodot::gogo::{Buttons, Mods, Phase, PxPerDp, RectEpx, Visibility};
     use turbodot::orientation::DeviceOrientation;
     use turbodot::screen::{EdgesEpx, Screen, SizeEpx};
 
@@ -4166,6 +4166,37 @@ mod tests {
         program.set_now_secs(12.0);
         program.note_input();
         assert_eq!(program.last_input_secs(), 12.0, "and so is a key the host kept for itself");
+    }
+
+    /// The user's rest counts from the last input, and is 0 while a
+    /// finger is down or a mouse button is held, also when the finger
+    /// sends no sample for a long time.
+    #[test]
+    fn the_users_rest_is_zero_while_a_finger_or_a_mouse_button_is_down() {
+        let mut program: Program<Heard> = hearing_program();
+        program.frame(SIZE_EPX, 0.5);
+        assert_eq!(program.rest_secs(), 0.5, "no input yet: from the program's start");
+
+        let at: PointEpx = PointEpx::new(10.0, 10.0);
+        program.touch_finger(Phase::Down, at, 7.0, 3);
+        program.frame(SIZE_EPX, 2.0);
+        program.frame(SIZE_EPX, 2.0);
+        assert_eq!(program.rest_secs(), 0.0, "a finger held still for 4 s is no rest");
+        // A second finger comes and goes: the first is still down.
+        program.touch_finger(Phase::Down, at, 7.1, 4);
+        program.touch_finger(Phase::Cancel, at, 7.2, 4);
+        assert_eq!(program.rest_secs(), 0.0);
+        program.touch_finger(Phase::Up, at, 7.3, 3);
+        assert_eq!(program.rest_secs(), 0.0, "the lift is the last input");
+        program.frame(SIZE_EPX, 0.25);
+        assert_eq!(program.rest_secs(), 0.25);
+
+        program.mouse_button(Buttons::PRIMARY, true, at, 8.0, Mods::NONE);
+        program.frame(SIZE_EPX, 1.0);
+        assert_eq!(program.rest_secs(), 0.0, "a held mouse button is no rest");
+        program.mouse_button(Buttons::PRIMARY, false, at, 8.5, Mods::NONE);
+        program.frame(SIZE_EPX, 0.5);
+        assert_eq!(program.rest_secs(), 0.5);
     }
 
     /// With no screen of host's, state and a page read one made of the

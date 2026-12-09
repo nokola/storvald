@@ -159,7 +159,7 @@ pub struct AppHost<'a, A = ()> {
     pub platform: AppPlatform<'a>,
     /// Facts of the device: today's date, its language, its memory.
     /// Program's screen and clock are read through it too (`screen`,
-    /// `safe`, `now_secs`, `last_input_secs`).
+    /// `safe`, `now_secs`, `last_input_secs`, `rest_secs`).
     pub device: DeviceRef<'a>,
     /// Program's language: switches every page to another, says which
     /// one shows.

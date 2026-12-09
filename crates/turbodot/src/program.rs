@@ -1541,12 +1541,14 @@ impl<A: App> Program<A> {
     /// Returns false when no page took the sample.
     pub fn pointer(&mut self, touch: Touch) -> bool {
         self.facts.last_input_secs = self.facts.now_secs;
+        self.facts.note_finger(touch.id, touch.phase);
         // The mouse's buttons and place follow every sample of it, also
         // one a host that keeps the buttons itself hands on here: a
         // captured mouse reads them (`mouse_button` after a press that
         // began uncaptured, the `Cancel` when a Surface takes the mouse).
         if touch.id == MOUSE_ID {
             self.mouse_buttons = if touch.phase == Phase::Up { Buttons::NONE } else { touch.buttons };
+            self.facts.is_mouse_held = !self.mouse_buttons.is_none();
             self.mouse_at = touch.at;
         }
         if !self.stack.get(self.top()).kept.is_laid_out() {
@@ -1607,6 +1609,7 @@ impl<A: App> Program<A> {
     pub fn mouse_button(&mut self, button: Buttons, is_down: bool, at: PointEpx, t: f64, mods: Mods) -> bool {
         let before: Buttons = self.mouse_buttons;
         self.mouse_buttons = if is_down { before.with(button) } else { before.without(button) };
+        self.facts.is_mouse_held = !self.mouse_buttons.is_none();
         let Some(phase) = Phase::of_mouse_buttons(before, self.mouse_buttons) else { return false };
         if self.captured.is_some() {
             self.to_captured(CapturedMouse::Press(phase), t, mods);
@@ -2602,6 +2605,13 @@ impl<A: App> Program<A> {
     /// input.
     pub fn last_input_secs(&self) -> f64 {
         self.facts.last_input_secs
+    }
+
+    /// How long user has rested, in seconds: time since last input, and
+    /// 0 while a finger is on the screen or a mouse button is held
+    /// (`DeviceRef::rest_secs`, what a page and state read).
+    pub fn rest_secs(&self) -> f64 {
+        self.facts.rest_secs()
     }
 
     /// Counts an input host kept for itself as program's last input: a
