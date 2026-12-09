@@ -1174,19 +1174,27 @@ pub(crate) fn event_action(page: &Page, node: NodeId, event: &str) -> Option<Act
 /// path's `gone`/`hidden` pair, so a repeat's template and unshown rows
 /// and a presence mark are skipped exactly like a `visibility=` word).
 fn reachable(page: &Page, rt: &Runtime, res: &Resolved, node: NodeId) -> bool {
-    if !rt.takes_keys(page, node) || rt.disabled(page, node) {
-        return false;
-    }
-    // Placed parents: a seated box is reachable under its host, not
-    // under the parent that wrote it (B25).
-    let mut n = node;
+    rt.takes_keys(page, node) && !rt.disabled(page, node) && !is_out_of_sight(page, res, node)
+}
+
+/// Whether `node` is not shown: gone or hidden by its own line, or
+/// inside a box that is.
+///
+/// Needed because a hidden Panel's Button reads neither gone nor hidden
+/// on its own line: a check of the Button alone would let a key reach
+/// it, and a held Button go on repeating out of sight.
+///
+/// The walk follows PLACED parents: a seated box is shown under its
+/// host, not under the parent that wrote it (B25).
+fn is_out_of_sight(page: &Page, res: &Resolved, node: NodeId) -> bool {
+    let mut n: NodeId = node;
     loop {
         if res.gone(page, n) || res.hidden(page, n) {
-            return false;
-        }
-        let p = res.placed_parent(page, n);
-        if p == NO_NODE {
             return true;
+        }
+        let p: NodeId = res.placed_parent(page, n);
+        if p == NO_NODE {
+            return false;
         }
         n = p;
     }
@@ -3539,7 +3547,8 @@ impl Input {
     /// event for each that fell due in the `dt` seconds just past (a
     /// frame that came late counts every repeat it missed). A Button
     /// whose press ended (lift, cancel) stops before it counts, and so
-    /// does one that turned disabled, gone or hidden under the finger.
+    /// does one that turned disabled, gone or hidden under the finger,
+    /// by its own line or by a box around it (a toolbar that hides).
     ///
     /// The second check is needed because a still finger sends no
     /// samples: the press itself ends only at the finger's next sample,
@@ -3549,7 +3558,7 @@ impl Input {
     /// Returns true while a Button repeats: the frames must keep coming.
     fn tick_autorepeats(&mut self, page: &Page, res: &Resolved, rt: &mut Runtime, dt: f32) -> bool {
         let presses: &Held<Press> = &self.presses;
-        let is_dead = |n: NodeId| rt.disabled(page, n) || res.gone(page, n) || res.hidden(page, n);
+        let is_dead = |n: NodeId| rt.disabled(page, n) || is_out_of_sight(page, res, n);
         self.autorepeats.retain(|a| !is_dead(a.node) && presses.iter().any(|p| p.id == a.finger && p.node == a.node && p.release_owed));
         for i in 0..self.autorepeats.len() {
             let mut a: Autorepeat = self.autorepeats[i];

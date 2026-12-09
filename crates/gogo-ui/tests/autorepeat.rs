@@ -14,7 +14,7 @@ use gogo_ui::input::{EventKind, Input, Phase, Touch};
 use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{Action, NodeId};
 use gogo_ui::runtime::{DISABLED, resolve_animated};
-use gogo_ui::{KeptFrame, Page, Runtime, Severity, compile, has_errors};
+use gogo_ui::{KeptFrame, Page, Runtime, Severity, Visibility, compile, has_errors};
 use gogo_ui::PointEpx;
 
 const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
@@ -62,7 +62,12 @@ impl Fx {
 
     /// A finger on the Button's middle.
     fn finger(&mut self, phase: Phase) {
-        let t = Touch { phase, at: PointEpx::new(50.0, 50.0), t: self.now, id: 1, ..Touch::PLAIN };
+        self.finger_at(phase, PointEpx::new(50.0, 50.0));
+    }
+
+    /// A finger at `at`.
+    fn finger_at(&mut self, phase: Phase, at: PointEpx) {
+        let t = Touch { phase, at, t: self.now, id: 1, ..Touch::PLAIN };
         let _ = self.input.touch(&self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, t);
     }
 
@@ -169,6 +174,69 @@ fn a_button_turned_off_under_a_still_finger_stops_repeating() {
         let (count, is_moving) = fx.frame(1.0);
         assert!(count == 0 && !is_moving, "{way}: no repeat once the Button is {way}, and no frame asked for: {count} {is_moving}");
     }
+}
+
+/// The repeats stop when a box around the Button turns gone or hidden
+/// under a finger held still: a toolbar that hides while its undo button
+/// is held. The Button's own line still reads visible.
+#[test]
+fn a_button_in_a_panel_that_hides_stops_repeating() {
+    let src: &str = "View page {
+    Panel bar width=200, height=200, halign=left, valign=top {
+        Panel inner width=fill, height=fill {
+            Button step width=100, height=100, halign=left, valign=top, on:press=Step,
+                autorepeat_after_sec=0.2, autorepeat_per_sec=10, on:autorepeat=Step
+        }
+    }
+}
+";
+    for (way, visibility) in [("gone", Visibility::Gone), ("hidden", Visibility::SpaceOnly)] {
+        let mut fx = Fx::new(src);
+        let bar: NodeId = fx.page.find("bar").unwrap();
+        fx.finger(Phase::Down);
+        assert_eq!(fx.run(0.35, 1.0 / 60.0), 2, "{way}: due at 0.2 and 0.3 s");
+        fx.rt.set_visibility(&mut fx.page, bar, visibility);
+        let (count, is_moving) = fx.frame(1.0);
+        assert!(count == 0 && !is_moving, "{way}: no repeat once the Panel around the Button is {way}, and no frame asked for: {count} {is_moving}");
+    }
+}
+
+/// One widget placed twice: its Button repeats where the line that
+/// places it writes the pace, and only taps where the line does not. The
+/// pace is no `$param`: a word the widget does not name passes to its
+/// root, the Button.
+///
+/// Needed because a `$param` for the pace has no "no repeat" default, so
+/// an app would write the same widget twice, once with the repeat.
+#[test]
+fn a_widgets_button_repeats_where_its_placement_writes_the_pace() {
+    let widget: &str = "widget IconButton $label=\"\" {
+    signal tapped, pressed, repeated
+    Button width=100, height=100, text=$label, on:activate=emit(tapped), on:press=emit(pressed), on:autorepeat=emit(repeated)
+}
+";
+    let src: String = format!("{widget}View page {{
+    IconButton step label=\"undo\", halign=left, valign=top, autorepeat_after_sec=0.2, autorepeat_per_sec=10,
+        on:pressed=Step, on:repeated=Step
+    IconButton plain label=\"back\", halign=right, valign=top, on:tapped=Back
+}}
+");
+    let mut fx = Fx::new(&src);
+    fx.finger(Phase::Down);
+    assert_eq!(fx.run(0.35, 1.0 / 60.0), 2, "the placement with a pace repeats: due at 0.2 and 0.3 s");
+    fx.finger(Phase::Up);
+    // The other placement, at the view's right edge: held, it never repeats.
+    let on_plain: PointEpx = PointEpx::new(350.0, 50.0);
+    fx.finger_at(Phase::Down, on_plain);
+    let (count, is_moving) = fx.frame(1.0);
+    assert!(count == 0 && !is_moving, "the placement with no pace does not repeat: {count} {is_moving}");
+    fx.finger_at(Phase::Up, on_plain);
+    // A pace nobody hears is refused where it is placed, as on a Button's own line.
+    let unheard: String = format!("{widget}View page {{
+    IconButton step label=\"undo\", autorepeat_after_sec=0.2, autorepeat_per_sec=10, on:pressed=Step
+}}
+");
+    assert!(error_text(&unheard).contains("no line hears it"), "{}", error_text(&unheard));
 }
 
 /// The words take theme values (`$name`), as any number word does: one
