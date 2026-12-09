@@ -1369,8 +1369,15 @@ impl UiRenderer {
                     // says nothing about what shows. The batch turns to the
                     // atlas at the first glyph that shows - text that is all
                     // outside must not split the batch around it.
+                    //
+                    // The engine is asked for the lines in the rows that
+                    // show alone: a long text's other lines get no quad
+                    // here, and their letters are not drawn.
                     glyphs.clear();
-                    text.shape_into(s, size, max_w, font_key, Px(x), Px(y), box_w, h, &mut glyphs);
+                    match Self::rows_in_view(self.cull, &rot, &swing, current, screen) {
+                        Some((top, bottom)) => text.shape_visible_into(s, size, max_w, font_key, Px(x), Px(y), box_w, h, Px(top), Px(bottom), &mut glyphs),
+                        None => text.shape_into(s, size, max_w, font_key, Px(x), Px(y), box_w, h, &mut glyphs),
+                    }
                     if let Some(start) = text_start {
                         text_secs += start.elapsed().as_secs_f32();
                     }
@@ -1655,6 +1662,27 @@ impl UiRenderer {
         };
         let (right, bottom) = ((x + w).min(screen.w as f32), (y + h).min(screen.h as f32));
         rect[0] >= right || rect[0] + rect[2] <= x || rect[1] >= bottom || rect[1] + rect[3] <= y
+    }
+
+    /// The rows of the screen a quad can show in, top and bottom in
+    /// device px: those of `clip`, the scissor it would be drawn under,
+    /// or the whole screen's when there is none.
+    ///
+    /// Needed to ask the text engine for the lines of a text that show
+    /// (`gogo_text::TextEngine::shape_visible_into`), by the rule
+    /// `quad_is_outside` drops a glyph's quad by.
+    ///
+    /// Returns `None` when no rows can be told: `cull` is off, or the
+    /// quad is turned or swung, so it is not drawn where it was laid
+    /// out.
+    fn rows_in_view(cull: bool, rot: &[f32; 4], swing: &[f32; 4], clip: Option<[u32; 4]>, screen: WholeSizePx) -> Option<(f32, f32)> {
+        if !cull || *rot != NO_ROT || swing[3] > 0.0 {
+            return None;
+        }
+        Some(match clip {
+            Some(c) => (c[1] as f32, ((c[1] + c[3]) as f32).min(screen.h as f32)),
+            None => (0.0, screen.h as f32),
+        })
     }
 
     fn close_batch(&mut self, first: &mut u32, scissor: Option<[u32; 4]>, tex: TexId, pixel: bool) {

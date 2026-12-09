@@ -909,3 +909,47 @@ fn two_boxes_that_share_an_edge_leave_no_seam() {
     assert_eq!(at(&pixels, 20, 10), WHITE, "a box a fifth of a pixel high keeps one row");
     assert_eq!((at(&pixels, 20, 9), at(&pixels, 20, 11)), ([0; 4], [0; 4]), "and only one");
 }
+
+/// A text of thirty lines, a word a line: the last ten are digits, which
+/// no line above has.
+const PAGE_TALL_TEXT: &str = r#"
+View card {
+    Label hello text="aa bb aa bb aa bb aa bb aa bb aa bb aa bb aa bb aa bb aa bb 11 22 33 44 55 66 77 88 99 00", font_size=14, font_color=#FFFFFF, wrap=true, width=30, halign=left, valign=top
+}
+"#;
+
+/// Of a text taller than the screen only the lines that show are
+/// shaped, and only their letters are drawn; the picture is the one with
+/// every line shaped.
+///
+/// Needed for a file's text in a window: red when the renderer asks the
+/// text engine for the whole text, whose every letter is then drawn and
+/// whose every quad is made before the frame, to be thrown away glyph by
+/// glyph.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn a_text_taller_than_the_screen_shapes_the_lines_in_view_alone() {
+    let (device, queue) = device();
+    let text: RefCell<TextEngine> = engine();
+    let mut ui: UiRenderer = UiRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm, None);
+    let (page, draws) = laid_out(PAGE_TALL_TEXT, TILE, &text);
+    let _ = text.borrow_mut().take_work();
+    let tile: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_to_texture(&device, &queue, &draws, &page, &mut text.borrow_mut(), None, PxPerEpx(1.0), PointEpx::ZERO, TILE);
+    let work: TextWork = text.borrow_mut().take_work();
+    assert_eq!((work.texts_laid_out, work.shapes_to_draw), (0, 1), "laid out by the layout's measure, shaped once: {work:?}");
+    assert!((2..=6).contains(&work.letters_drawn), "a and b, each at a few parts of a pixel, and no digit: {work:?}");
+    assert!((8..=20).contains(&ui.quad_count()), "the letters of the lines in view: {} quads", ui.quad_count());
+    let pixels: Vec<u8> = read_back(&device, &queue, &tile);
+    assert!(white_pixels(&pixels, RectEpx::new(0.0, 0.0, TILE.w as f32, TILE.h as f32)) > 20, "the letters are drawn");
+
+    // With every line shaped: more letters drawn, the same picture.
+    let whole_text: RefCell<TextEngine> = engine();
+    let mut whole: UiRenderer = UiRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm, None);
+    whole.debug_set_culling(false);
+    let (whole_page, whole_draws) = laid_out(PAGE_TALL_TEXT, TILE, &whole_text);
+    let _ = whole_text.borrow_mut().take_work();
+    let want: Tex_Tile_Premul_Srgb_4xU8_RGBA = whole.render_to_texture(&device, &queue, &whole_draws, &whole_page, &mut whole_text.borrow_mut(), None, PxPerEpx(1.0), PointEpx::ZERO, TILE);
+    let whole_work: TextWork = whole_text.borrow_mut().take_work();
+    assert!(whole_work.letters_drawn >= work.letters_drawn + 10 && whole.quad_count() == 60, "the digits under the screen's end are drawn too: {whole_work:?}, {} quads", whole.quad_count());
+    assert!(pixels == read_back(&device, &queue, &want), "the picture with every line shaped");
+}

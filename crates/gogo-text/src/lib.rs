@@ -29,6 +29,14 @@
 //! stack: a text box then shows exactly the emoji the keyboard offered,
 //! on every Android version and from every phone maker.
 //!
+//! A long text is LAID OUT once: its letters turned into glyphs, the
+//! costly step. The engine keeps that lay-out (`LAYOUT_KEPT_FROM_BYTES`),
+//! and the text's measure at any width, the width of its longest word
+//! and its glyph quads all read it; another width only breaks its lines
+//! again. Quads are made line by line, and for the lines a caller says
+//! show (`TextEngine::shape_visible_into`): a long text costs what is in
+//! view, and a text with no line in view costs a lookup.
+//!
 //! Faces arrive two ways: the page fonts at construction, and later by
 //! key. A later face is a file's bytes (`add_face`: the file is parsed
 //! when it is added, so a host adds it when the key is first needed and
@@ -44,12 +52,13 @@ use std::hash::{Hash, Hasher};
 use std::num::NonZeroU32;
 use std::ops::Range;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::time::Instant;
 
 use gogo_ui::layout::TextMeasure;
 use gogo_ui::{Epx, FontKey, ImageKey, Px, PxPerEpx, SizeEpx, SizePx, WholeSizePx};
 
 mod parley_parts;
-use parley_parts::Face;
+use parley_parts::{Face, KeptLayout, Lines};
 
 /// The gap between two lines of a label, in epx: none above the first
 /// line, none below the last.
@@ -108,6 +117,39 @@ impl TextPx {
 /// Emptying costs one re-shape per visible string on the next frame, far
 /// below a frame.
 pub const CACHE_CAP: usize = 4096;
+
+/// The length from which a text's lay-out is kept: a text of this many
+/// bytes or more is laid out once for all its measures and its draw. A
+/// shorter text is laid out for each of them, in the engine's own
+/// layout.
+///
+/// Needed as a limit because a kept lay-out is a copy of `parley`'s
+/// layout, about 20 allocations. For a label of a few words that is
+/// three times what laying it out a second time allocates: kept for
+/// every text, a list page's first frame went from 1,000 allocations to
+/// 3,000. For a sentence or more the copy is small beside the lay-out
+/// it saves.
+pub const LAYOUT_KEPT_FROM_BYTES: usize = 64;
+
+/// Lay-outs the engine keeps before it drops them all.
+///
+/// Needed as a limit for the same reason as `CACHE_CAP`. A lay-out is
+/// far bigger than a kept size, about 60 bytes for each byte of text and
+/// 1 KB besides, so this limit is lower.
+///
+/// Dropping them costs no frame by itself: a text on screen is drawn
+/// from its kept quads and measured from its kept size. A text is laid
+/// out again when it is next measured at a new width, or when more of
+/// its lines come into view.
+pub const LAYOUTS_KEPT: usize = 1024;
+
+/// Bytes of text the kept lay-outs may be of, together, before the
+/// engine drops them all: about 15 MB of lay-outs.
+///
+/// Needed beside `LAYOUTS_KEPT` because one long text's lay-out is as
+/// big as a thousand labels'. A text longer than this is still kept, by
+/// itself, until the next text is laid out.
+pub const LAYOUT_TEXT_BYTES_KEPT: usize = 256 * 1024;
 
 /// Faux bold: how far the coverage grows on every side, in pixels per
 /// pixel of font size. 0.6 px at a 24 px face.
@@ -704,16 +746,50 @@ impl Atlas {
 #[derive(Clone, Copy, Debug)]
 struct KeptMeasure {
     size: SizePx,
+    /// How many lines the text has at the measured width; 0 for a
+    /// `TextEngine::narrowest_wrap` answer, which counts none.
+    lines: u32,
     /// See `TextEngine::is_settled`.
     is_settled: bool,
 }
 
-/// A text's shaped quads as the engine keeps them, the pen at the
-/// origin. Their uvs are into atlas pages: a page emptied for new glyphs
+/// Where one line's quads are in `KeptShape::quads`.
+#[derive(Clone, Copy, Debug)]
+struct LineQuads {
+    first: u32,
+    count: u32,
+}
+
+impl LineQuads {
+    /// A line whose quads are not made.
+    const NOT_MADE: LineQuads = LineQuads { first: u32::MAX, count: 0 };
+
+    fn is_made(self) -> bool {
+        self.first != u32::MAX
+    }
+}
+
+/// A text's glyph quads as the engine keeps them, the pen at the origin:
+/// the quads of the lines made so far.
+///
+/// A line is made when a caller first asks for it
+/// (`TextEngine::shape_visible_into`). Needed so a long text with a few
+/// lines in view has quads, and letters drawn, for those lines alone.
+///
+/// The quads' uvs are into atlas pages: a page emptied for new glyphs
 /// drops every kept shape that names it.
 #[derive(Clone, Debug)]
 struct KeptShape {
+    /// A line's quads lie together; the lines in the order they were
+    /// made.
     quads: Vec<GlyphQuad>,
+    /// Each line's quads in `quads`, for a text of two lines or more.
+    /// Empty for a text of one line: its quads are all of `quads`.
+    lines: Vec<LineQuads>,
+    /// How many lines the text has at this width.
+    line_count: u32,
+    /// How many of them are made.
+    lines_made: u32,
     /// See `TextEngine::is_settled`.
     is_settled: bool,
     /// Whether a quad names a big glyph. Such a shape tells its big
@@ -726,6 +802,53 @@ struct KeptShape {
     letter_pages: u64,
     /// `letter_pages`, of the emoji atlas.
     emoji_pages: u64,
+}
+
+impl KeptShape {
+    /// A shape of a text of `line_count` lines, none made.
+    fn new(line_count: u32, is_settled: bool) -> KeptShape {
+        let lines: Vec<LineQuads> = if line_count > 1 { vec![LineQuads::NOT_MADE; line_count as usize] } else { Vec::new() };
+        KeptShape { quads: Vec::new(), lines, line_count, lines_made: 0, is_settled, has_big_glyph: false, letter_pages: 0, emoji_pages: 0 }
+    }
+
+    fn is_line_made(&self, line: u32) -> bool {
+        match self.lines.get(line as usize) {
+            Some(quads) => quads.is_made(),
+            // A text of one line, or of none.
+            None => self.lines_made == self.line_count,
+        }
+    }
+
+    /// Whether every line of `asked` is made.
+    fn has_lines(&self, asked: &Range<u32>) -> bool {
+        self.lines_made == self.line_count || asked.clone().all(|line| self.is_line_made(line))
+    }
+
+    /// Notes that `line` is made: its quads are those from `first` to
+    /// the end of `quads`.
+    fn note_line_made(&mut self, line: u32, first: usize) {
+        let count: u32 = (self.quads.len() - first) as u32;
+        if let Some(quads) = self.lines.get_mut(line as usize) {
+            *quads = LineQuads { first: first as u32, count };
+        }
+        self.lines_made += 1;
+    }
+
+    /// Appends the quads of the lines `asked` to `out`, moved by
+    /// (`dx`, `dy`). Every line of `asked` is made, and `asked` ends at
+    /// the text's last line or before.
+    fn append_to(&self, asked: &Range<u32>, dx: Px, dy: Px, out: &mut Vec<GlyphQuad>) {
+        let moved = |q: &GlyphQuad| GlyphQuad { x: q.x + dx, y: q.y + dy, ..*q };
+        let is_whole: bool = asked.start == 0 && asked.end == self.line_count && self.lines_made == self.line_count;
+        if is_whole || self.lines.is_empty() {
+            out.extend(self.quads.iter().map(moved));
+            return;
+        }
+        for line in asked.clone() {
+            let at: LineQuads = self.lines[line as usize];
+            out.extend(self.quads[at.first as usize..(at.first + at.count) as usize].iter().map(moved));
+        }
+    }
 }
 
 /// Marks the big glyphs `quads` name as shaped now: they are the last
@@ -746,23 +869,32 @@ fn note_big_glyphs_shaped(big_glyphs: &mut HashMap<BigGlyphId, KeptBigGlyph>, cl
 /// how often each ran, and for how long.
 ///
 /// Needed to see where a slow frame's text time goes, and whether a text
-/// is shaped more than once. A text is shaped when it is measured and
-/// again when it is drawn: each shows here as a count.
+/// is laid out more than once.
 ///
 /// A step is counted only when it ran. A text the engine has measured or
 /// shaped before costs a lookup and counts nothing, so a frame that
 /// shows nothing new reads all zeros.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TextWork {
-    /// Texts shaped to measure them (`measure`, `narrowest_wrap`): each
-    /// a text, size, width and font not measured before.
-    pub shapes_to_measure: u32,
-    pub seconds_shaping_to_measure: f32,
-    /// Texts shaped to draw them (`shape`, `shape_into`): each a text not
-    /// shaped before, or one whose kept shape went with its page or with
-    /// a big glyph.
+    /// Texts laid out: their letters turned into glyphs and their lines
+    /// broken, the costliest step. A long text (`LAYOUT_KEPT_FROM_BYTES`)
+    /// once in one size and font, at its first measure or draw,
+    /// whichever asks first, and again only after its kept lay-out was
+    /// dropped (`LAYOUTS_KEPT`). A shorter text once for each measure at
+    /// a new width, for its narrowest width and for its draw.
+    pub texts_laid_out: u32,
+    pub seconds_laying_out: f32,
+    /// Kept lay-outs whose lines were broken again: for a measure or a
+    /// draw at another width. No letter is turned into a glyph for it.
+    pub lines_broken_again: u32,
+    pub seconds_breaking_lines: f32,
+    /// Texts whose glyph quads were made to draw them (`shape`,
+    /// `shape_into`, `shape_visible_into`): each a text not drawn before,
+    /// one more of whose lines came into view, or one whose kept shape
+    /// was dropped with its page or with a big glyph.
     pub shapes_to_draw: u32,
-    /// Time of those shapes, without the letters they drew.
+    /// Time of making those quads, without the lay-outs and without the
+    /// letters drawn for them.
     pub seconds_shaping_to_draw: f32,
     /// Letters drawn into an atlas or as a big glyph: at first sight, and
     /// again after their page was emptied or their big glyph dropped.
@@ -812,6 +944,12 @@ pub struct TextEngine {
     measure_cache: HashMap<u64, KeptMeasure>,
     /// Keyed by a hash of (text, size, width, font, box_w, halign).
     shape_cache: HashMap<u64, KeptShape>,
+    /// A long text's lay-out (`LAYOUT_KEPT_FROM_BYTES`), keyed by a hash
+    /// of (text, size, font): the measures and the shapes of that text
+    /// at every width read it (`take_layout`).
+    layouts: HashMap<u64, KeptLayout>,
+    /// The bytes of the texts `layouts` holds (`LAYOUT_TEXT_BYTES_KEPT`).
+    layout_text_bytes: usize,
     /// The big glyphs kept: the ones a slot or a kept shape may name.
     big_glyphs: HashMap<BigGlyphId, KeptBigGlyph>,
     /// The bytes of all `big_glyphs`' texels.
@@ -897,6 +1035,8 @@ impl TextEngine {
     fn forget_unsettled_texts(&mut self) {
         self.measure_cache.retain(|_, kept| kept.is_settled);
         self.shape_cache.retain(|_, kept| kept.is_settled);
+        self.layouts.retain(|_, kept| kept.is_settled);
+        self.layout_text_bytes = self.layouts.values().map(KeptLayout::text_bytes).sum();
     }
 
     /// The one glyph of `ch` at `font_size` px with the pen at the origin:
@@ -1023,43 +1163,121 @@ impl TextEngine {
     /// frame that shows only cached text allocates nothing.
     #[allow(clippy::too_many_arguments)]
     pub fn shape_into(&mut self, text: &str, size: TextPx, max_width: Option<Px>, font: Option<&str>, x: Px, y: Px, box_w: Px, halign: u8, out: &mut Vec<GlyphQuad>) {
+        self.shape_lines_into(text, size, max_width, font, x, y, box_w, halign, None, out);
+    }
+
+    /// `shape_into` for the lines that show alone: the lines of `text`
+    /// that reach into the rows from `from_y` to `to_y`, which are in
+    /// the coordinates of `y`.
+    ///
+    /// Needed for a text longer than what shows of it (a file in a
+    /// scrolled box, a row of a list below the screen's end): its other
+    /// lines get no quad, and their letters are not drawn. A wall of
+    /// text then costs what is in view, on its first frame and on every
+    /// frame after. A line is made when it first comes into view, and
+    /// kept.
+    ///
+    /// One line above and one below the rows are made too, because a
+    /// letter's ink may reach out of its line. Ink that reaches further
+    /// (marks stacked on a letter over several lines) is cut where its
+    /// own line is more than one line outside the rows.
+    #[allow(clippy::too_many_arguments)]
+    pub fn shape_visible_into(&mut self, text: &str, size: TextPx, max_width: Option<Px>, font: Option<&str>, x: Px, y: Px, box_w: Px, halign: u8, from_y: Px, to_y: Px, out: &mut Vec<GlyphQuad>) {
+        self.shape_lines_into(text, size, max_width, font, x, y, box_w, halign, Some((from_y, to_y)), out);
+    }
+
+    /// `shape_into`, for every line of the text or, with `rows`, for the
+    /// lines that reach into those rows (`shape_visible_into`).
+    #[allow(clippy::too_many_arguments)]
+    fn shape_lines_into(&mut self, text: &str, size: TextPx, max_width: Option<Px>, font: Option<&str>, x: Px, y: Px, box_w: Px, halign: u8, rows: Option<(Px, Px)>, out: &mut Vec<GlyphQuad>) {
         let (dx, dy) = (x.round(), y.round());
-        let key = cache_key(text, size, max_width, font, box_w, halign);
-        if let Some(kept) = self.shape_cache.get(&key) {
-            out.extend(kept.quads.iter().map(|q| GlyphQuad { x: q.x + dx, y: q.y + dy, ..*q }));
-            if kept.has_big_glyph {
-                note_big_glyphs_shaped(&mut self.big_glyphs, &mut self.big_glyph_clock, &kept.quads);
-            }
-            self.letters.note_used(kept.letter_pages, self.frame);
-            self.emoji.note_used(kept.emoji_pages, self.frame);
+        // The lines asked for, by number. The end may be past the
+        // text's last line: how many lines it has is not known yet.
+        let band: Range<u32> = match rows {
+            Some((from_y, to_y)) => self.lines_between(size, font, from_y - dy, to_y - dy),
+            None => 0..u32::MAX,
+        };
+        if band.is_empty() {
             return;
         }
-        let kept: KeptShape = self.shape_uncached(text, size, max_width, font, box_w, halign);
+        let key = cache_key(text, size, max_width, font, box_w, halign);
+        if let Some(kept) = self.shape_cache.get(&key) {
+            let asked: Range<u32> = band.start.min(kept.line_count)..band.end.min(kept.line_count);
+            if kept.has_lines(&asked) {
+                if !asked.is_empty() {
+                    kept.append_to(&asked, dx, dy, out);
+                }
+                if kept.has_big_glyph {
+                    note_big_glyphs_shaped(&mut self.big_glyphs, &mut self.big_glyph_clock, &kept.quads);
+                }
+                self.letters.note_used(kept.letter_pages, self.frame);
+                self.emoji.note_used(kept.emoji_pages, self.frame);
+                return;
+            }
+        }
+        if rows.is_some() {
+            // The line count from the text's measure, which a renderer
+            // asked for already: a text with no line in the rows is then
+            // not laid out to learn that.
+            let line_count: u32 = self.measured(text, size, max_width, font).lines;
+            if band.start >= line_count {
+                return;
+            }
+        }
+        let (layout_key, layout): (u64, KeptLayout) = self.take_layout(text, size, font, Lines::At(max_width));
+        let line_count: u32 = layout.line_count();
+        let asked: Range<u32> = band.start.min(line_count)..band.end.min(line_count);
+        if asked.is_empty() && rows.is_some() {
+            // No line of the text shows: nothing is made or kept for it.
+            self.keep_layout(layout_key, layout);
+            return;
+        }
+        // A kept shape with another line count is of other fonts: made anew.
+        let mut kept: KeptShape = match self.shape_cache.remove(&key) {
+            Some(kept) if kept.line_count == line_count => kept,
+            _ => KeptShape::new(line_count, layout.is_settled),
+        };
+        // The pages of the lines made before show in this frame: none of
+        // them is emptied for a letter of the lines made now.
+        self.letters.note_used(kept.letter_pages, self.frame);
+        self.emoji.note_used(kept.emoji_pages, self.frame);
+        let started: Instant = Instant::now();
+        let letter_seconds_before: f32 = self.work.seconds_drawing_letters;
+        self.make_lines(&layout, text, size, font, box_w, halign, asked.clone(), &mut kept);
+        self.work.shapes_to_draw += 1;
+        self.work.seconds_shaping_to_draw += (started.elapsed().as_secs_f32() - (self.work.seconds_drawing_letters - letter_seconds_before)).max(0.0);
+        self.keep_layout(layout_key, layout);
+        // A big glyph a line found drawn is shaped now, like one it drew.
+        if kept.has_big_glyph {
+            note_big_glyphs_shaped(&mut self.big_glyphs, &mut self.big_glyph_clock, &kept.quads);
+        }
+        kept.append_to(&asked, dx, dy, out);
         if self.shape_cache.len() >= CACHE_CAP {
             self.shape_cache.clear();
         }
-        out.extend(kept.quads.iter().map(|q| GlyphQuad { x: q.x + dx, y: q.y + dy, ..*q }));
         self.shape_cache.insert(key, kept);
     }
 
-    /// Shapes `text` into quads with the pen at the origin, and notes
-    /// which atlas pages and big glyphs they use.
-    fn shape_uncached(&mut self, text: &str, size: TextPx, max_width: Option<Px>, font: Option<&str>, box_w: Px, halign: u8) -> KeptShape {
-        let mut out: Vec<GlyphQuad> = Vec::new();
-        let is_settled: bool = self.shape_pass(text, size, max_width, font, box_w, halign, &mut out);
-        // A big glyph this run found drawn is shaped now, like one it
-        // drew.
-        note_big_glyphs_shaped(&mut self.big_glyphs, &mut self.big_glyph_clock, &out);
-        let has_big_glyph: bool = out.iter().any(|quad| quad.big_glyph.is_some());
-        let (mut letter_pages, mut emoji_pages): (u64, u64) = (0, 0);
-        for quad in out.iter().filter(|quad| quad.big_glyph.is_none()) {
-            if quad.color {
-                emoji_pages |= page_bit(quad.page);
-            } else {
-                letter_pages |= page_bit(quad.page);
-            }
+    /// The lines of a text that reach into the rows from `from` to `to`,
+    /// both counted from the text's top: each line whose own rows meet
+    /// them, and one line more above and below
+    /// (`shape_visible_into`).
+    ///
+    /// Returns the lines by number. The end may be past the text's last
+    /// line. Every line when a number is no number (NaN): such rows say
+    /// nothing about what shows.
+    fn lines_between(&self, size: TextPx, font: Option<&str>, from: Px, to: Px) -> Range<u32> {
+        let line_height: f32 = self.metrics(font).line_height(size).0;
+        if from.0.is_nan() || to.0.is_nan() || line_height.is_nan() || line_height <= 0.0 {
+            return 0..u32::MAX;
         }
-        KeptShape { quads: out, is_settled, has_big_glyph, letter_pages, emoji_pages }
+        if to <= from {
+            return 0..0;
+        }
+        let first: f32 = (from.0 / line_height).floor() - 1.0;
+        let end: f32 = (to.0 / line_height).ceil() + 1.0;
+        // `as` stops at the type's ends: a far place is line 0 or the last.
+        (first.max(0.0) as u32)..(end.max(0.0) as u32)
     }
 
     /// The host's raster of `cluster` packed into the color atlas; `None`

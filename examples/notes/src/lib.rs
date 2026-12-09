@@ -349,7 +349,7 @@ mod tests {
         frame(&mut program, 0.016);
         prepare_frame(&mut program, &mut renderer, &gpu);
         let work: gogo_text::TextWork = program.assets().text.borrow_mut().take_work();
-        assert_eq!((work.shapes_to_measure, work.shapes_to_draw, work.letters_drawn), (0, 0, 0), "{work:?}");
+        assert_eq!((work.texts_laid_out, work.shapes_to_draw, work.letters_drawn), (0, 0, 0), "{work:?}");
         assert_eq!(program.assets().images.pending_count(), to_decode, "no picture is decoded in the frame");
         assert_eq!(renderer.debug_atlas_texels_written(), texels_sent, "no letter goes to the GPU");
         assert!(program.ui().draws.len() > 0 && renderer.quad_count() > 0);
