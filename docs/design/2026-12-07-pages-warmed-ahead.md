@@ -98,8 +98,11 @@ Warming runs in that slot, before the app's own idle work
   texture at the piece's end.
 - **Pictures.** It sends every picture the page's draw list names that
   the renderer does not have to the decode thread, also one no line
-  marks `loading=lazy`, and uploads the ones the thread has finished
-  (`PictureLoader::load_ahead`). No decode runs on the loop's thread.
+  marks `loading=lazy` (`PictureLoader::request_ahead`). No decode runs
+  on the loop's thread. A piece uploads the ones the thread has
+  finished for its 2 ms, one at least
+  (`PictureLoader::upload_decoded`). A drawn frame uploads none of
+  them: it uploads only pictures its own draw commands name.
 - **The GPU.** What the piece wrote is submitted at its end
   (`Queue::submit` of an empty list). No frame is drawn while the user
   rests, so without it the letters and pictures would reach the GPU in
@@ -158,8 +161,9 @@ pictures: they come from warming.
   shapes a draw list's texts from command `from` until the time
   `until`; `Warmed::All`, `Warmed::UpTo(next)`, `Warmed::Full`;
 - `TextEngine::work()`: the engine's work counters, left in place;
-- `PictureLoader::load_ahead(..)`: pictures sent to the decode thread
-  and the finished ones uploaded;
+- `PictureLoader::request_ahead(..)`: pictures sent to the decode
+  thread; `PictureLoader::upload_decoded(.., until)`: the finished ones
+  uploaded until the time `until`, one at least;
 - `Program::warm_piece(renderer, gpu) -> bool`: one piece, true while
   more is left; the loop calls it in `do_idle_piece` before
   `Program::idle_work`;

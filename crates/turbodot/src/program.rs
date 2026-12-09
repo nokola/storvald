@@ -2334,13 +2334,14 @@ impl<A: App> Program<A> {
         self.has_freed_a_page = true;
     }
 
-    /// True while pictures marked `loading=lazy` are being decoded.
+    /// True while pictures marked `loading=lazy` are being decoded, or
+    /// last frame left a decoded one it draws for the next frame.
     ///
     /// Needed by a loop that draws no frame while nothing moves: it
-    /// keeps drawing until they land, or they show only at next touch.
+    /// keeps drawing until they show, or they show only at next touch.
     #[cfg(feature = "gpu")]
     pub fn is_loading_pictures(&self) -> bool {
-        self.pictures.is_decoding()
+        self.pictures.is_loading()
     }
 
     /// Marks every picture as not on the GPU: ones from files, ones
@@ -2487,9 +2488,11 @@ impl<A: App> Program<A> {
     /// that are alive, laid out and not drawn: texts of a page's draw
     /// list are shaped and their letters drawn for `WARM_PIECE_TIME`
     /// (`UiRenderer::warm_text`), and the pictures the list names are
-    /// decoded on the decode thread and uploaded
-    /// (`PictureLoader::load_ahead`). What a piece wrote goes to the
-    /// GPU at its end.
+    /// decoded on the decode thread (`PictureLoader::request_ahead`).
+    /// A piece uploads decoded pictures for `WARM_PIECE_TIME` too, one
+    /// at least (`PictureLoader::upload_decoded`): ones of these pages,
+    /// and ones a frame left because it did not draw them. What a piece
+    /// wrote goes to the GPU at its end.
     ///
     /// Needed so such a page's first drawn frame shapes no text, draws
     /// no letter and decodes no picture. A loop that waits for the user
@@ -2512,7 +2515,7 @@ impl<A: App> Program<A> {
         let Program { objects, stack, parent_of, kept_off_screen, warming, pictures, assets, px_per_epx, .. } = self;
         let mut is_more_left: bool = false;
         let mut has_shaped: bool = false;
-        let mut has_written: bool = false;
+        let mut has_written: bool = pictures.upload_decoded(&mut assets.images, renderer, &gpu.device, &gpu.queue, until) != 0;
         for index in 0..objects.len() {
             if !objects[index].as_ref().is_some_and(|object| object.hints_preload()) {
                 continue;
@@ -2538,8 +2541,7 @@ impl<A: App> Program<A> {
             }
             state.pieces += 1;
             if !state.are_pictures_loaded {
-                let (uploaded, is_one_to_come): (usize, bool) = pictures.load_ahead(&mut assets.images, renderer, &gpu.device, &gpu.queue, |wanted| stack.wanted_images_of(id, wanted));
-                has_written |= uploaded != 0;
+                let is_one_to_come: bool = pictures.request_ahead(&assets.images, |wanted| stack.wanted_images_of(id, wanted));
                 state.are_pictures_loaded = !is_one_to_come;
                 is_more_left |= is_one_to_come;
             }
@@ -2579,7 +2581,9 @@ impl<A: App> Program<A> {
             // the frame of the user's next touch.
             gpu.queue.submit(std::iter::empty());
         }
-        is_more_left
+        // Decoded pictures no page here waits for (a frame left them,
+        // their page is drawn by now): next piece uploads more.
+        is_more_left || pictures.has_decoded()
     }
 
     /// Program's clock, in seconds: sum of every frame's `dt`, unless
@@ -3429,10 +3433,12 @@ impl<A: App> Program<A> {
     }
 }
 
-/// How long one piece of warming shapes texts (`Program::warm_piece`).
+/// How long one piece of warming uploads decoded pictures and shapes
+/// texts (`Program::warm_piece`).
 ///
 /// Needed so a touch that comes during a piece waits this long at most,
-/// plus one text (the user's ruling of 2026-12-07).
+/// plus one picture's upload and one text (the user's ruling of
+/// 2026-12-07).
 #[cfg(feature = "gpu")]
 const WARM_PIECE_TIME: std::time::Duration = std::time::Duration::from_millis(2);
 

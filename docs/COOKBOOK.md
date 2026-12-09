@@ -2708,8 +2708,9 @@ What TurboDot does with a marked page that is alive and not drawn:
   pieces of 2 ms, a few milliseconds apart, and stops at an input: a
   touch waits for one piece at most.
 - It decodes the page's pictures on the decode thread, also the ones
-  no line marks `loading=lazy`, and uploads them. No frame decodes a
-  picture of a marked page that is not drawn.
+  no line marks `loading=lazy`, and uploads them in the same 2 ms
+  pieces. No frame decodes or uploads a picture of a marked page that
+  is not drawn.
 - When the page is laid out again (the language changed, the phone was
   turned, the page's code wrote to it), it warms what is new.
 
@@ -4019,8 +4020,11 @@ Scroll {
 - The file's existence is still checked at build time — a typo'd path fails
   the build loudly, lazy or not. Only the decode moves off the main thread.
 - A lazy image draws EMPTY until its pixels land, usually a few frames
-  later. Its size is read from the file header before the page first
-  shows, so `aspect=natural` tiles have their final size from the start —
+  later. TurboDot uploads decoded pictures for 4 ms a frame, and only
+  ones that frame draws: a page full of them fills in over several
+  frames and holds none. Its size is read from the file header before
+  the page first shows, so `aspect=natural` tiles have their final size
+  from the start —
   nothing moves when the pixels arrive. Decoding is the host program's
   work (gogo-ui only carries the `loading=lazy` word to it), so code that
   needs the pixels themselves (a screenshot, a reveal gate) asks the host

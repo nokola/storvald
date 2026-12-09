@@ -8,7 +8,8 @@
 //! - [`PictureLoader`] (cargo feature `gpu`) decodes and uploads a
 //!   picture in the first frame a page draws it. A picture every line
 //!   marks `loading=lazy` is decoded on a thread of its own and shows a
-//!   frame or more later, so a page full of them holds no frame.
+//!   frame or more later, so a page full of them holds no frame: a
+//!   frame uploads decoded ones for a few ms, and only ones it draws.
 //! - A picture every line marks `release=unused` leaves the GPU once no
 //!   live page names it, and is decoded again at its next show.
 //!
@@ -112,8 +113,9 @@ pub use loader::{LazyPictures, PictureLoader};
 
 #[cfg(feature = "gpu")]
 mod loader {
+    use std::collections::VecDeque;
     use std::sync::mpsc::{self, Receiver, Sender};
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     use gogo_ui::{ImageKey, WholeSizePx};
     use gogo_wgpu::UiRenderer;
@@ -160,6 +162,15 @@ mod loader {
         /// for its memory.
         wanted: Vec<ImageKey>,
         lazy_decoder: LazyDecoder,
+        /// Pictures the decode thread finished that are not uploaded
+        /// yet, oldest first.
+        ///
+        /// Needed because a decoded picture waits for a frame that
+        /// draws it, or for a piece of warming (`upload_decoded`).
+        decoded: VecDeque<Landed>,
+        /// Last frame left a decoded picture its draw commands name:
+        /// its time for late pictures ran out.
+        is_drawn_picture_left: bool,
         /// By key index: a live page names the picture. Kept for its
         /// memory.
         live: Vec<bool>,
@@ -168,7 +179,7 @@ mod loader {
     }
 
     impl PictureLoader {
-        /// Decodes and uploads every picture this frame's draw commands
+        /// Decodes and uploads the pictures this frame's draw commands
         /// name that the renderer does not have yet. `add_wanted` adds
         /// the keys those commands name (`PageStack::wanted_images`).
         /// Call it before the renderer prepares the pages.
@@ -178,22 +189,58 @@ mod loader {
         /// place.
         ///
         /// A lazy picture sent to the thread stays "to decode" until its
-        /// pixels are uploaded here, in a later frame.
+        /// pixels are uploaded here, in a later frame. Decoded lazy
+        /// pictures are uploaded for `LATE_PICTURES_TIME_PER_FRAME`, one
+        /// at least; the others come in next frames. A decoded picture
+        /// these commands do not name is left for a piece of warming
+        /// (`upload_decoded`): a page made ahead costs no frame its
+        /// pictures.
         ///
         /// Returns how many pictures it uploaded.
         pub fn upload_for_draws(&mut self, images: &mut ImageTable, renderer: &mut UiRenderer, device: &wgpu::Device, queue: &wgpu::Queue, lazy: LazyPictures, add_wanted: impl FnOnce(&mut Vec<ImageKey>)) -> usize {
+            // A frame that shows everything waits for no later frame.
+            let until: Option<Instant> = (lazy == LazyPictures::OnThread).then(|| Instant::now() + LATE_PICTURES_TIME_PER_FRAME);
+            self.upload_for_draws_until(images, renderer, device, queue, lazy, until, add_wanted)
+        }
+
+        /// `upload_for_draws`, with the time decoded lazy pictures are
+        /// uploaded until. `None`: all of them.
+        #[allow(clippy::too_many_arguments)]
+        fn upload_for_draws_until(&mut self, images: &mut ImageTable, renderer: &mut UiRenderer, device: &wgpu::Device, queue: &wgpu::Queue, lazy: LazyPictures, until: Option<Instant>, add_wanted: impl FnOnce(&mut Vec<ImageKey>)) -> usize {
+            self.is_drawn_picture_left = false;
             if images.pending_count() == 0 {
                 return 0;
             }
-            let mut uploaded: usize = self.upload_landed(images, renderer, device, queue);
+            self.take_decoded();
             self.wanted.clear();
             add_wanted(&mut self.wanted);
+            let mut uploaded: usize = 0;
+            // Decoded pictures these commands name, oldest first.
+            let mut at: usize = 0;
+            while at < self.decoded.len() {
+                if !self.wanted.contains(&self.decoded[at].key) {
+                    at += 1;
+                    continue;
+                }
+                if uploaded != 0 && until.is_some_and(|until| Instant::now() >= until) {
+                    self.is_drawn_picture_left = true;
+                    break;
+                }
+                let Some(landed) = self.decoded.remove(at) else { break };
+                uploaded += upload_one(images, renderer, device, queue, landed);
+            }
             for i in 0..self.wanted.len() {
                 let key: ImageKey = self.wanted[i];
                 let Some(bytes) = images.pending_bytes(key) else { continue };
                 if lazy == LazyPictures::OnThread && images.is_lazy(key) {
-                    // Sent once; it uploads above when it lands.
+                    // Sent once; uploaded above, once it is decoded.
                     self.lazy_decoder.request(key, bytes);
+                    continue;
+                }
+                // Wanted in this frame. Decoded ahead and left above
+                // (time ran out): uploaded now, no second decode.
+                if let Some(landed) = self.decoded.iter().position(|landed| landed.key == key).and_then(|at| self.decoded.remove(at)) {
+                    uploaded += upload_one(images, renderer, device, queue, landed);
                     continue;
                 }
                 images.take_pending(key);
@@ -206,58 +253,67 @@ mod loader {
             uploaded
         }
 
-        /// Uploads every picture the decode thread finished since last
-        /// call.
+        /// Moves what the decode thread finished since last call to the
+        /// pictures that wait for their upload (`decoded`). Never waits.
+        fn take_decoded(&mut self) {
+            self.lazy_decoder.take_decoded(&mut self.decoded);
+        }
+
+        /// Uploads pictures the decode thread finished, oldest first,
+        /// until `until`: one at least, whichever page names it.
+        ///
+        /// Needed for the pictures of pages made ahead of their first
+        /// showing: no frame draws them, so no frame uploads them
+        /// (`upload_for_draws`). A loop that waits for the user calls
+        /// it between waits, a piece of warming at a time
+        /// (`Program::warm_piece`): a touch that comes meanwhile waits
+        /// for one piece.
         ///
         /// Returns how many it uploaded.
-        fn upload_landed(&mut self, images: &mut ImageTable, renderer: &mut UiRenderer, device: &wgpu::Device, queue: &wgpu::Queue) -> usize {
+        pub fn upload_decoded(&mut self, images: &mut ImageTable, renderer: &mut UiRenderer, device: &wgpu::Device, queue: &wgpu::Queue, until: Instant) -> usize {
+            self.take_decoded();
             let mut uploaded: usize = 0;
-            for landed in self.lazy_decoder.take_decoded() {
-                let Some(_) = images.take_pending(landed.key) else { continue };
-                let Some((width, height, rgba)) = landed.pixels else { continue };
-                let upload_start: Instant = Instant::now();
-                images.upload_image(renderer, device, queue, landed.key, &rgba, WholeSizePx::new(width, height));
-                log::info!(
-                    "TURBODOT_PICTURE lazy {} {width}x{height} decoded in {} ms on the decode thread, uploaded in {:.1} ms, {} ms after the request",
-                    images.name(landed.key),
-                    landed.decode_ms,
-                    upload_start.elapsed().as_secs_f64() * 1000.0,
-                    landed.sent_at.elapsed().as_millis()
-                );
-                uploaded += 1;
+            while let Some(landed) = self.decoded.pop_front() {
+                uploaded += upload_one(images, renderer, device, queue, landed);
+                if uploaded != 0 && Instant::now() >= until {
+                    break;
+                }
             }
             uploaded
         }
 
-        /// Loads pictures ahead of the frame that first draws them, with
-        /// no decode on the caller's thread: uploads what the decode
-        /// thread finished, and sends it every picture `add_wanted`
-        /// names that the renderer does not have, also one no line
-        /// marks `loading=lazy`.
+        /// True while a decoded picture waits for `upload_decoded`.
+        pub fn has_decoded(&self) -> bool {
+            !self.decoded.is_empty()
+        }
+
+        /// Sends the decode thread every picture `add_wanted` names
+        /// that the renderer does not have, also one no line marks
+        /// `loading=lazy`. No decode and no upload on caller's thread.
         ///
         /// Needed for a page made ahead of its first showing
         /// (`Page::HINT_PRELOAD`): its first frame then decodes
         /// nothing. Called between frames, again and again until it
-        /// returns false: each call is short.
+        /// returns false, with `upload_decoded` before it: each call is
+        /// short.
         ///
-        /// Returns the pictures uploaded by this call, and whether a
-        /// picture `add_wanted` named is still to come.
-        pub fn load_ahead(&mut self, images: &mut ImageTable, renderer: &mut UiRenderer, device: &wgpu::Device, queue: &wgpu::Queue, add_wanted: impl FnOnce(&mut Vec<ImageKey>)) -> (usize, bool) {
+        /// Returns whether a picture `add_wanted` named is still to
+        /// come: on the thread, or decoded and not uploaded.
+        pub fn request_ahead(&mut self, images: &ImageTable, add_wanted: impl FnOnce(&mut Vec<ImageKey>)) -> bool {
             if images.pending_count() == 0 {
-                return (0, false);
+                return false;
             }
-            let uploaded: usize = self.upload_landed(images, renderer, device, queue);
             self.wanted.clear();
             add_wanted(&mut self.wanted);
             let mut is_one_to_come: bool = false;
             for i in 0..self.wanted.len() {
                 let key: ImageKey = self.wanted[i];
                 let Some(bytes) = images.pending_bytes(key) else { continue };
-                // Sent once; a later call uploads it.
+                // Sent once; a later `upload_decoded` uploads it.
                 self.lazy_decoder.request(key, bytes);
                 is_one_to_come = true;
             }
-            (uploaded, is_one_to_come)
+            is_one_to_come
         }
 
         /// Frees the GPU copy of every `release=unused` picture no live
@@ -286,14 +342,44 @@ mod loader {
             self.freed.len()
         }
 
-        /// True while pictures are out on the decode thread.
+        /// True while pictures are out on the decode thread, or last
+        /// frame left a decoded one that its draw commands name.
         ///
         /// Needed by a loop that sleeps while nothing moves: it must keep
-        /// drawing frames until they land, or they show only at the next
-        /// touch.
-        pub fn is_decoding(&self) -> bool {
-            self.lazy_decoder.is_decoding()
+        /// drawing frames until they are uploaded, or they show only at
+        /// the next touch.
+        pub fn is_loading(&self) -> bool {
+            self.lazy_decoder.is_decoding() || self.is_drawn_picture_left
         }
+    }
+
+    /// How long a frame uploads decoded lazy pictures its draw commands
+    /// name: one at least, the others in next frames.
+    ///
+    /// Needed so a page full of lazy pictures holds no frame: on a
+    /// OnePlus A0001 one upload is about 1 ms, and a frame that
+    /// uploaded all that were decoded (10 to 16, once 50) took 25 to
+    /// 55 ms, once 317.
+    const LATE_PICTURES_TIME_PER_FRAME: Duration = Duration::from_millis(4);
+
+    /// Uploads one decoded picture, unless it was uploaded meanwhile
+    /// (a frame that wanted it at once decoded it itself) or did not
+    /// decode.
+    ///
+    /// Returns how many it uploaded: 1 or 0.
+    fn upload_one(images: &mut ImageTable, renderer: &mut UiRenderer, device: &wgpu::Device, queue: &wgpu::Queue, landed: Landed) -> usize {
+        let Some(_) = images.take_pending(landed.key) else { return 0 };
+        let Some((width, height, rgba)) = landed.pixels else { return 0 };
+        let upload_start: Instant = Instant::now();
+        images.upload_image(renderer, device, queue, landed.key, &rgba, WholeSizePx::new(width, height));
+        log::info!(
+            "TURBODOT_PICTURE lazy {} {width}x{height} decoded in {} ms on the decode thread, uploaded in {:.1} ms, {} ms after the request",
+            images.name(landed.key),
+            landed.decode_ms,
+            upload_start.elapsed().as_secs_f64() * 1000.0,
+            landed.sent_at.elapsed().as_millis()
+        );
+        1
     }
 
     /// One picture to decode: its key and its file bytes.
@@ -354,12 +440,13 @@ mod loader {
             }
         }
 
-        /// Every picture decoded since last call. Never waits.
-        fn take_decoded(&mut self) -> Vec<Landed> {
-            let Some((_, receiver)) = &self.worker else { return Vec::new() };
-            let landed: Vec<Landed> = receiver.try_iter().collect();
-            self.in_flight -= landed.len();
-            landed
+        /// Adds every picture decoded since last call to `out`, in the
+        /// order they were asked for. Never waits.
+        fn take_decoded(&mut self, out: &mut VecDeque<Landed>) {
+            let Some((_, receiver)) = &self.worker else { return };
+            let before: usize = out.len();
+            out.extend(receiver.try_iter());
+            self.in_flight -= out.len() - before;
         }
 
         fn is_decoding(&self) -> bool {
@@ -404,13 +491,20 @@ mod loader {
         }
 
         /// Waits (test only) until `count` pictures have landed, 5 s cap.
-        fn take_all(decoder: &mut LazyDecoder, count: usize) -> Vec<Landed> {
-            let deadline: Instant = Instant::now() + std::time::Duration::from_secs(5);
-            let mut all: Vec<Landed> = Vec::new();
+        fn take_all(decoder: &mut LazyDecoder, count: usize) -> VecDeque<Landed> {
+            let deadline: Instant = Instant::now() + Duration::from_secs(5);
+            let mut all: VecDeque<Landed> = VecDeque::new();
             while all.len() < count && Instant::now() < deadline {
-                all.extend(decoder.take_decoded());
+                decoder.take_decoded(&mut all);
                 std::thread::yield_now();
             }
+            all
+        }
+
+        /// What the decode thread finished since last call.
+        fn take_now(decoder: &mut LazyDecoder) -> VecDeque<Landed> {
+            let mut all: VecDeque<Landed> = VecDeque::new();
+            decoder.take_decoded(&mut all);
             all
         }
 
@@ -421,7 +515,7 @@ mod loader {
         fn a_lazy_picture_is_sent_once_and_decoding_lasts_until_it_lands() {
             let mut decoder: LazyDecoder = LazyDecoder::default();
             assert!(!decoder.is_decoding(), "nothing sent yet");
-            assert!(decoder.take_decoded().is_empty(), "no thread before the first request");
+            assert!(take_now(&mut decoder).is_empty(), "no thread before the first request");
             let (first, second): (ImageKey, ImageKey) = (ImageKey::from_index(3), ImageKey::from_index(7));
             let file: &'static [u8] = png_bytes();
             for _frame in 0..3 {
@@ -429,14 +523,14 @@ mod loader {
                 decoder.request(second, file);
             }
             assert!(decoder.is_decoding(), "two pictures on the thread");
-            let landed: Vec<Landed> = take_all(&mut decoder, 2);
+            let landed: VecDeque<Landed> = take_all(&mut decoder, 2);
             assert_eq!(landed.len(), 2, "each picture decoded once, however many frames named it");
             assert_eq!((landed[0].key, landed[1].key), (first, second), "the order they were asked in");
             let (width, height, rgba) = landed[1].pixels.as_ref().expect("the png decodes");
             assert_eq!((*width, *height, &rgba[..8]), (2, 2, &[255, 0, 0, 255, 0, 255, 0, 255][..]));
             assert!(!decoder.is_decoding(), "both taken");
-            std::thread::sleep(std::time::Duration::from_millis(20));
-            assert!(decoder.take_decoded().is_empty(), "nothing sent twice");
+            std::thread::sleep(Duration::from_millis(20));
+            assert!(take_now(&mut decoder).is_empty(), "nothing sent twice");
 
             // Freed picture is sent again at its next show.
             decoder.forget(first);
@@ -463,13 +557,13 @@ mod loader {
             let frame = |loader: &mut PictureLoader, images: &mut ImageTable, renderer: &mut UiRenderer, lazy: LazyPictures| -> usize { loader.upload_for_draws(images, renderer, &gpu.device, &gpu.queue, lazy, |wanted| wanted.push(key)) };
             let frames_until_uploaded = |loader: &mut PictureLoader, images: &mut ImageTable, renderer: &mut UiRenderer| {
                 assert_eq!(frame(loader, images, renderer, LazyPictures::OnThread), 0, "the frame that first names it uploads nothing");
-                assert!(loader.is_decoding() && images.pending_bytes(key).is_some(), "on the thread, still to decode");
-                let deadline: Instant = Instant::now() + std::time::Duration::from_secs(5);
+                assert!(loader.is_loading() && images.pending_bytes(key).is_some(), "on the thread, still to decode");
+                let deadline: Instant = Instant::now() + Duration::from_secs(5);
                 while frame(loader, images, renderer, LazyPictures::OnThread) == 0 {
                     assert!(Instant::now() < deadline, "the picture never landed");
                     std::thread::yield_now();
                 }
-                assert!(!loader.is_decoding() && images.pending_bytes(key).is_none(), "uploaded");
+                assert!(!loader.is_loading() && images.pending_bytes(key).is_none(), "uploaded");
             };
             frames_until_uploaded(&mut loader, &mut images, &mut renderer);
             assert_eq!(frame(&mut loader, &mut images, &mut renderer, LazyPictures::OnThread), 0, "uploaded once");
@@ -483,13 +577,92 @@ mod loader {
             assert_eq!(frame(&mut loader, &mut images, &mut renderer, LazyPictures::Now), 1, "decoded in the frame that asks for everything now");
         }
 
+        /// Three lazy pictures, decoded and not uploaded: two a page
+        /// made ahead names, one a page on screen names too.
+        ///
+        /// - A frame uploads the one its draw commands name and leaves
+        ///   the two others: they cost that frame nothing.
+        /// - A frame whose time for late pictures is over uploads one
+        ///   picture it draws and keeps frames coming for the next.
+        /// - A piece of warming whose time is over uploads one, oldest
+        ///   first, and says more wait.
+        ///
+        /// Ignored unless asked for: needs a GPU adapter.
+        #[test]
+        #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+        fn a_frame_uploads_only_pictures_it_draws_and_a_warm_piece_one_at_least() {
+            let gpu: crate::gpu::Gpu = crate::gpu::Gpu::new().expect("this test needs a GPU adapter");
+            let mut renderer: UiRenderer = UiRenderer::new(&gpu.device, wgpu::TextureFormat::Rgba8Unorm, None);
+            let names: [&str; 3] = ["res://assets/a.png", "res://assets/b.png", "res://assets/c.png"];
+            let keys = gogo_ui::Images::from_names(names);
+            let [a, b, c]: [ImageKey; 3] = names.map(|name| keys.get(name).expect("the key"));
+            let mut images: ImageTable = ImageTable::new(keys, vec![Some(png_bytes()); 3], vec![true; 3], vec![Some(WholeSizePx::new(2, 2)); 3]);
+            let mut loader: PictureLoader = PictureLoader::default();
+            let past: Instant = Instant::now();
+
+            // A page made ahead names all three: all go to the thread.
+            assert!(loader.request_ahead(&images, |wanted| wanted.extend([a, b, c])), "three to come");
+            let deadline: Instant = Instant::now() + Duration::from_secs(5);
+            while loader.decoded.len() < 3 {
+                assert!(Instant::now() < deadline, "the pictures never landed");
+                loader.take_decoded();
+                std::thread::yield_now();
+            }
+            assert!(!loader.is_loading(), "all three decoded: no frame is needed for them");
+
+            // A frame that draws b alone.
+            assert_eq!(loader.upload_for_draws(&mut images, &mut renderer, &gpu.device, &gpu.queue, LazyPictures::OnThread, |wanted| wanted.push(b)), 1);
+            assert!(images.pending_bytes(b).is_none(), "the frame uploaded the picture it draws");
+            assert!(images.pending_bytes(a).is_some() && images.pending_bytes(c).is_some(), "and left the two it does not draw");
+            assert!(!loader.is_loading() && loader.has_decoded(), "they wait for a piece of warming, and keep no frame coming");
+
+            // A frame that draws a and c, its time for late pictures over.
+            assert_eq!(loader.upload_for_draws_until(&mut images, &mut renderer, &gpu.device, &gpu.queue, LazyPictures::OnThread, Some(past), |wanted| wanted.extend([a, c])), 1, "one at least");
+            assert!(images.pending_bytes(a).is_none() && images.pending_bytes(c).is_some(), "the older one first");
+            assert!(loader.is_loading(), "frames keep coming for the one it left");
+
+            // A piece of warming, its time over: the one that is left.
+            assert_eq!(loader.upload_decoded(&mut images, &mut renderer, &gpu.device, &gpu.queue, past), 1);
+            assert!(images.pending_bytes(c).is_none() && !loader.has_decoded());
+            assert!(!loader.request_ahead(&images, |wanted| wanted.extend([a, b, c])), "none to come");
+        }
+
+        /// A piece of warming whose time is over uploads one of two
+        /// decoded pictures, and the next piece the other.
+        ///
+        /// Ignored unless asked for: needs a GPU adapter.
+        #[test]
+        #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+        fn a_warm_piece_whose_time_is_over_uploads_one_picture() {
+            let gpu: crate::gpu::Gpu = crate::gpu::Gpu::new().expect("this test needs a GPU adapter");
+            let mut renderer: UiRenderer = UiRenderer::new(&gpu.device, wgpu::TextureFormat::Rgba8Unorm, None);
+            let names: [&str; 2] = ["res://assets/a.png", "res://assets/b.png"];
+            let keys = gogo_ui::Images::from_names(names);
+            let [a, b]: [ImageKey; 2] = names.map(|name| keys.get(name).expect("the key"));
+            let mut images: ImageTable = ImageTable::new(keys, vec![Some(png_bytes()); 2], vec![true; 2], vec![Some(WholeSizePx::new(2, 2)); 2]);
+            let mut loader: PictureLoader = PictureLoader::default();
+            let past: Instant = Instant::now();
+            assert!(loader.request_ahead(&images, |wanted| wanted.extend([a, b])));
+            let deadline: Instant = Instant::now() + Duration::from_secs(5);
+            while loader.decoded.len() < 2 {
+                assert!(Instant::now() < deadline, "the pictures never landed");
+                loader.take_decoded();
+                std::thread::yield_now();
+            }
+            assert_eq!(loader.upload_decoded(&mut images, &mut renderer, &gpu.device, &gpu.queue, past), 1);
+            assert!(images.pending_bytes(a).is_none() && images.pending_bytes(b).is_some(), "the older one");
+            assert!(loader.has_decoded() && loader.request_ahead(&images, |wanted| wanted.extend([a, b])), "one waits: the page is not warm yet");
+            assert_eq!(loader.upload_decoded(&mut images, &mut renderer, &gpu.device, &gpu.queue, past), 1);
+            assert!(!loader.has_decoded() && !loader.request_ahead(&images, |wanted| wanted.extend([a, b])));
+        }
+
         /// File that does not decode still lands, with no pixels, so a
         /// loop is not kept awake for it for good.
         #[test]
         fn a_picture_that_does_not_decode_still_lands() {
             let mut decoder: LazyDecoder = LazyDecoder::default();
             decoder.request(ImageKey::from_index(0), b"no picture");
-            let landed: Vec<Landed> = take_all(&mut decoder, 1);
+            let landed: VecDeque<Landed> = take_all(&mut decoder, 1);
             assert_eq!(landed.len(), 1);
             assert!(landed[0].pixels.is_none());
             assert!(!decoder.is_decoding());
