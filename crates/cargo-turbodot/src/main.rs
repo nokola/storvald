@@ -1,4 +1,5 @@
-//! `cargo turbodot`: builds a TurboDot app for Android.
+//! `cargo turbodot`: builds a TurboDot app for Android, and installs it
+//! on a device.
 //!
 //! Reads the app's facts in its `Cargo.toml`
 //! (`[package.metadata.turbodot.android]`), writes the Android project
@@ -13,6 +14,7 @@
 //! cargo turbodot android apk --variant dev [--variant before] [options] [-- <cargo build args>]
 //! cargo turbodot android bundle --variant store [options] [-- <cargo build args>]
 //! cargo turbodot android project [options]
+//! cargo turbodot android install --variant dev [--apk <file>] [--serial <id>] [--no-start]
 //! ```
 
 mod facts;
@@ -25,16 +27,19 @@ use std::process::ExitCode;
 use facts::App;
 
 const USAGE: &str = "\
-cargo turbodot: builds a TurboDot app for Android
+cargo turbodot: builds a TurboDot app for Android, and installs it
 
 Usage:
   cargo turbodot android apk --variant <name>... [options] [-- <cargo build args>]
   cargo turbodot android bundle --variant <name>... [options] [-- <cargo build args>]
   cargo turbodot android project [options]
+  cargo turbodot android install --variant <name> [install options]
 
   apk       builds an APK per variant: target/turbodot/<package>/out/<variant>.apk
   bundle    builds an app bundle per variant (for the store): out/<variant>.aab
   project   writes the Android project only: target/turbodot/<package>/
+  install   installs one variant's APK on the connected device and starts
+            it; builds nothing (`apk` first)
 
 Options:
   --variant <name>         a variant of the app's facts (repeat for more)
@@ -49,11 +54,19 @@ Options:
   --test-ads               Google's test ad units in place of the app's
   -h, --help               this text
 
+Install options (with -p and --manifest-path):
+  --apk <file>             the APK to install (default: the variant's
+                           out/<variant>.apk); refused when it is not the
+                           variant's app
+  --serial <id>            the device, when more than one is connected
+  --no-start               install only
+
 Everything after `--` goes to `cargo build` (for example
 `-- --profile release-dev --no-default-features`).
 
 Needs ANDROID_HOME, ANDROID_NDK_HOME, a JDK for Gradle, and cargo-ndk
-(`cargo install cargo-ndk`).
+(`cargo install cargo-ndk`). `install` needs ANDROID_HOME alone: its
+platform-tools (adb) and a build-tools folder (aapt2).
 ";
 
 /// What the tool is asked to make.
@@ -62,6 +75,7 @@ enum Command {
     Apk,
     Bundle,
     Project,
+    Install,
 }
 
 /// The command line, read.
@@ -76,6 +90,13 @@ struct Options {
     version_name: Option<String>,
     is_test_ads: bool,
     cargo_args: Vec<String>,
+    /// `install`: the APK to install, when it is not the variant's
+    /// `out/<variant>.apk`.
+    apk: Option<PathBuf>,
+    /// `install`: the device's serial number, as `adb devices` lists it.
+    serial: Option<String>,
+    /// `install`: whether the app is started after it is installed.
+    is_started: bool,
 }
 
 /// What a command line asks for: the work, or the help text.
@@ -117,9 +138,11 @@ fn parse_args(args: &[String]) -> Result<Parsed, String> {
         Some("apk") => Command::Apk,
         Some("bundle") => Command::Bundle,
         Some("project") => Command::Project,
-        Some(other) => return Err(format!("unknown command `{other}`: apk, bundle or project")),
-        None => return Err("no command: apk, bundle or project".to_string()),
+        Some("install") => Command::Install,
+        Some(other) => return Err(format!("unknown command `{other}`: apk, bundle, project or install")),
+        None => return Err("no command: apk, bundle, project or install".to_string()),
     };
+    let is_install: bool = command == Command::Install;
     let mut options = Options {
         command,
         variants: Vec::new(),
@@ -130,6 +153,9 @@ fn parse_args(args: &[String]) -> Result<Parsed, String> {
         version_name: None,
         is_test_ads: false,
         cargo_args: cargo_args.to_vec(),
+        apk: None,
+        serial: None,
+        is_started: true,
     };
     while let Some(word) = words.next() {
         let mut value = |name: &str| words.next().cloned().ok_or_else(|| format!("`{name}` needs a value"));
@@ -144,7 +170,21 @@ fn parse_args(args: &[String]) -> Result<Parsed, String> {
             }
             "--version-name" => options.version_name = Some(value("--version-name")?),
             "--test-ads" => options.is_test_ads = true,
+            "--apk" if is_install => options.apk = Some(PathBuf::from(value("--apk")?)),
+            "--serial" if is_install => options.serial = Some(value("--serial")?),
+            "--no-start" if is_install => options.is_started = false,
+            "--apk" | "--serial" | "--no-start" => return Err(format!("`{word}` is an option of `install`")),
             other => return Err(format!("unknown option `{other}` (cargo's own go after `--`)")),
+        }
+    }
+    if is_install {
+        // An install builds nothing: a build's option here would be read
+        // by nobody.
+        if !options.abis.is_empty() || options.version_code.is_some() || options.version_name.is_some() || options.is_test_ads || !options.cargo_args.is_empty() {
+            return Err("`install` builds nothing: it takes --variant, -p, --manifest-path, --apk, --serial and --no-start".to_string());
+        }
+        if options.variants.len() != 1 {
+            return Err("`install` installs one variant: one `--variant <name>`".to_string());
         }
     }
     if options.abis.is_empty() {
@@ -185,7 +225,8 @@ fn main() -> ExitCode {
 }
 
 /// Makes what `options` asks for: the project, then, unless `project` was
-/// asked, the Rust and the APKs or bundles.
+/// asked, the Rust and the APKs or bundles. `install` makes nothing: it
+/// reads the app's facts and installs the variant's APK.
 fn run(options: &Options) -> Result<(), String> {
     let first_triple: &str = steps::triple_of(&options.abis[0])?;
     let metadata: serde_json::Value = steps::cargo_metadata(options.manifest_path.as_deref(), first_triple)?;
@@ -202,6 +243,12 @@ fn run(options: &Options) -> Result<(), String> {
             let known: Vec<&str> = app.android.variants.iter().map(|variant| variant.name.as_str()).collect();
             return Err(format!("`{}` has no variant `{name}`; it has: {}", app.package, known.join(", ")));
         }
+    }
+    if options.command == Command::Install {
+        let variant: &facts::Variant = app.android.variants.iter().find(|variant| variant.name == options.variants[0]).expect("checked above");
+        let installed: PathBuf = steps::install(&app, variant, options.apk.as_deref(), options.serial.as_deref(), options.is_started)?;
+        println!("== TURBODOT INSTALLED {} from {}", variant.id, installed.display());
+        return Ok(());
     }
     let version_code: u32 = match options.version_code {
         Some(code) => code,
@@ -266,6 +313,25 @@ mod tests {
         assert!(parse_args(&args("ios apk")).unwrap_err().contains("ios"));
         assert!(parse_args(&args("android project --variant dev")).unwrap_err().contains("every variant"));
         assert!(parse_args(&args("android apk --variant")).unwrap_err().contains("needs a value"));
+    }
+
+    #[test]
+    fn install_takes_one_variant_and_no_build_option() {
+        let Parsed::Run(options) = parse_args(&args("android install --variant dev --apk build/app.apk --serial abc123 --no-start")).unwrap() else {
+            panic!("not a run")
+        };
+        assert_eq!(options.command, Command::Install);
+        assert_eq!(options.variants, ["dev"]);
+        assert_eq!(options.apk.as_deref(), Some(std::path::Path::new("build/app.apk")));
+        assert_eq!(options.serial.as_deref(), Some("abc123"));
+        assert!(!options.is_started);
+        let Parsed::Run(plain) = parse_args(&args("android install --variant dev")).unwrap() else { panic!("not a run") };
+        assert!(plain.is_started && plain.apk.is_none() && plain.serial.is_none(), "the variant's own APK, started");
+        assert!(parse_args(&args("android install")).unwrap_err().contains("one variant"));
+        assert!(parse_args(&args("android install --variant dev --variant before")).unwrap_err().contains("one variant"));
+        assert!(parse_args(&args("android install --variant dev -t arm64-v8a")).unwrap_err().contains("builds nothing"));
+        assert!(parse_args(&args("android install --variant dev -- --release")).unwrap_err().contains("builds nothing"));
+        assert!(parse_args(&args("android apk --variant dev --serial abc123")).unwrap_err().contains("option of `install`"));
     }
 
     #[test]

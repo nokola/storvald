@@ -1,12 +1,12 @@
-//! The steps that run other programs: `cargo metadata`, cargo-ndk and
-//! Gradle.
+//! The steps that run other programs: `cargo metadata`, cargo-ndk,
+//! Gradle, and for an install the Android SDK's aapt2 and adb.
 
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::facts::{App, Signing};
+use crate::facts::{App, Signing, Variant};
 
 /// A GNU build id in every native library, which the linker Android's
 /// NDK ships writes none of by default.
@@ -224,9 +224,114 @@ pub fn gradle(dir: &Path, variants: &[String], is_bundle: bool) -> Result<Vec<Pa
     Ok(outputs)
 }
 
+/// The Android SDK's folder: `ANDROID_HOME`, else `ANDROID_SDK_ROOT`.
+fn sdk_dir() -> Result<PathBuf, String> {
+    std::env::var_os("ANDROID_HOME").or_else(|| std::env::var_os("ANDROID_SDK_ROOT")).map(PathBuf::from).ok_or_else(|| "ANDROID_HOME is not set: the Android SDK's folder, which holds adb and aapt2".to_string())
+}
+
+/// A program's file name on this OS: `adb.exe` on Windows.
+fn exe(name: &str) -> String {
+    if cfg!(windows) { format!("{name}.exe") } else { name.to_string() }
+}
+
+/// The newest of the SDK's build-tools versions, by their numbers:
+/// "36.0.0" is newer than "9.0.0", which a sort by letters puts last.
+///
+/// Returns `None` when no name is a version.
+fn newest_version<'a>(names: &[&'a str]) -> Option<&'a str> {
+    let numbers = |name: &str| -> Option<Vec<u32>> { name.split('.').map(|part| part.parse::<u32>().ok()).collect() };
+    names.iter().copied().filter_map(|name| numbers(name).map(|key| (key, name))).max_by(|a, b| a.0.cmp(&b.0)).map(|(_, name)| name)
+}
+
+/// aapt2 of the SDK's newest build-tools.
+fn aapt2(sdk: &Path) -> Result<PathBuf, String> {
+    let tools: PathBuf = sdk.join("build-tools");
+    let names: Vec<String> = fs::read_dir(&tools).map_err(|e| format!("{}: {e}", tools.display()))?.filter_map(Result::ok).filter_map(|entry| entry.file_name().into_string().ok()).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let newest: &str = newest_version(&names).ok_or_else(|| format!("{} holds no build-tools version: install one with the SDK manager", tools.display()))?;
+    Ok(tools.join(newest).join(exe("aapt2")))
+}
+
+/// The application id inside an APK, as aapt2 reads it.
+fn apk_id(aapt2: &Path, apk: &Path) -> Result<String, String> {
+    let output = Command::new(aapt2).args(["dump", "packagename"]).arg(apk).output().map_err(|e| format!("running {}: {e}", aapt2.display()))?;
+    if !output.status.success() {
+        return Err(format!("aapt2 could not read {}:\n{}", apk.display(), String::from_utf8_lossy(&output.stderr)));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+/// What `am start -n` takes to start the app: the variant's id, then
+/// the launcher activity's class by its full name. The class keeps its
+/// name in every variant; the id is the variant's own.
+fn component_of(variant: &Variant, activity: &str) -> String {
+    format!("{}/{activity}", variant.id)
+}
+
+/// Installs `variant`'s APK on the connected device (the one named
+/// `serial`, when several are), and starts the app when `is_started`. The
+/// APK is `apk`, else the one `apk` built: `out/<variant>.apk`.
+///
+/// Needed so an app keeps no install script of its own that knows the
+/// project's folders, the variant's id and the activity's name: they are
+/// the app's facts, which this tool reads.
+///
+/// Refuses an APK that is not the variant's app: an install over another
+/// app of the phone (a store build's id) is never what `--variant dev`
+/// asked for.
+///
+/// Returns the APK it installed, or a message naming what stopped it.
+pub fn install(app: &App, variant: &Variant, apk: Option<&Path>, serial: Option<&str>, is_started: bool) -> Result<PathBuf, String> {
+    let apk: PathBuf = match apk {
+        Some(path) => path.to_path_buf(),
+        None => app.project_dir().join("out").join(format!("{}.apk", variant.name)),
+    };
+    if !apk.is_file() {
+        return Err(format!("no APK at {}: build it first (`cargo turbodot android apk --variant {}`)", apk.display(), variant.name));
+    }
+    let sdk: PathBuf = sdk_dir()?;
+    let found: String = apk_id(&aapt2(&sdk)?, &apk)?;
+    if found != variant.id {
+        return Err(format!("{} is the app `{found}`, and variant `{}` is `{}`: not installed", apk.display(), variant.name, variant.id));
+    }
+    let adb: PathBuf = sdk.join("platform-tools").join(exe("adb"));
+    let adb_for_device = || -> Command {
+        let mut command: Command = Command::new(&adb);
+        if let Some(serial) = serial {
+            command.args(["-s", serial]);
+        }
+        command
+    };
+    println!("== adb install {} ({found})", apk.display());
+    let status = adb_for_device().args(["install", "-r"]).arg(&apk).status().map_err(|e| format!("running {}: {e}", adb.display()))?;
+    if !status.success() {
+        return Err(format!("adb install failed ({status})"));
+    }
+    if is_started {
+        let status = adb_for_device().args(["shell", "am", "start", "-n", &component_of(variant, &app.android.activity)]).status().map_err(|e| format!("running {}: {e}", adb.display()))?;
+        if !status.success() {
+            return Err(format!("the app is installed, and adb could not start it ({status})"));
+        }
+    }
+    Ok(apk)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_newest_build_tools_are_picked_by_number() {
+        assert_eq!(newest_version(&["9.0.0", "36.0.0", "34.0.0"]), Some("36.0.0"));
+        assert_eq!(newest_version(&["35.0.0", "35.0.1", "notes.txt"]), Some("35.0.1"));
+        assert_eq!(newest_version(&["notes.txt"]), None);
+    }
+
+    #[test]
+    fn a_variant_starts_by_its_own_id_and_the_apps_activity() {
+        let before = Variant { name: "before".to_string(), id: "com.example.notes.before".to_string(), app_name: "Notes before".to_string(), signing: Signing::Debug, ads: None };
+        assert_eq!(component_of(&before, "com.example.notes.MainActivity"), "com.example.notes.before/com.example.notes.MainActivity");
+    }
 
     #[test]
     fn the_build_id_goes_in_once() {

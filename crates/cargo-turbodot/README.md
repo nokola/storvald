@@ -52,7 +52,13 @@ Then build:
 cargo turbodot android apk --variant dev
 ```
 
-That makes `target/turbodot/notes/out/dev.apk`, ready for `adb install`. The tool writes the `MainActivity` class itself.
+That makes `target/turbodot/notes/out/dev.apk`. The tool writes the `MainActivity` class itself.
+
+Then put it on the connected phone and start it:
+
+```text
+cargo turbodot android install --variant dev
+```
 
 A fact the tool doesn't know stops it, so a misspelled fact never builds an app without it:
 
@@ -65,14 +71,23 @@ cargo-turbodot: error: .../notes/Cargo.toml: [package.metadata.turbodot.android]
 - `cargo turbodot android apk --variant <name>...` builds an APK per variant: `out/<variant>.apk`.
 - `cargo turbodot android bundle --variant <name>...` builds an app bundle per variant, for the store: `out/<variant>.aab`.
 - `cargo turbodot android project` writes the Android project only, to look at.
+- `cargo turbodot android install --variant <name>` installs the variant's APK on the connected device and starts it. It builds nothing: run `apk` first.
 
-Their options:
+The build commands' options:
 
 - `-t <abi>`: `arm64-v8a` (the default), `armeabi-v7a`, `x86_64`, `x86`; repeat it for more.
 - `-p <package>`: the app's crate, when the workspace has more than one with facts.
 - `--version-code <n>` and `--version-name <text>`: the store's numbers. The code is `major*10000 + minor*100 + patch` of the crate's version unless given.
 - `--test-ads`: Google's test ad units in place of the app's.
 - Everything after `--` goes to `cargo build`, e.g. `-- --release --no-default-features`.
+
+`install` takes `--variant` (one), `-p`, and:
+
+- `--apk <file>`: the APK to install, when it is not the variant's `out/<variant>.apk` (a copy kept under another name). An APK that is not the variant's app is refused, so `--variant dev` can never install over another app of the phone.
+- `--serial <id>`: the device, when more than one is connected (`adb devices` lists them).
+- `--no-start`: install only.
+
+It needs `ANDROID_HOME` alone: the SDK's `platform-tools` (adb) and one `build-tools` folder (aapt2).
 
 ## Every fact
 
