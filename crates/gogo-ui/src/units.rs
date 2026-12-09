@@ -23,6 +23,8 @@ use std::fmt;
 use std::iter::Sum;
 use std::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssign};
 
+use crate::input::Tool;
+
 /// Writes one unit of length: the type, its arithmetic, its `f32`
 /// helpers.
 ///
@@ -273,8 +275,8 @@ length_unit! {
     /// precision does not shrink with it. Apart from `Px` because pixels
     /// differ in size from screen to screen.
     ///
-    /// How many motor units a device pixel is: the host's `MpxPerPx`,
-    /// which differs for a finger and a mouse.
+    /// How many motor units a device pixel is: `MpxPerPx::of`, which
+    /// differs for a finger and a mouse.
     Mpx
 }
 
@@ -351,6 +353,35 @@ unit_scale! {
     /// Motor units one device pixel is, for one kind of pointer:
     /// `Px * MpxPerPx` gives `Mpx`, `Mpx / MpxPerPx` gives `Px`.
     MpxPerPx: Px => Mpx
+}
+
+/// Motor units a finger covers per density unit, where a mouse covers
+/// one.
+///
+/// Needed because a finger is the coarser pointer: the same travel on
+/// the glass is this many times more of a hand's motion. Measured for
+/// touch screens by a paint app's stroke speed. A pen takes the
+/// finger's until it is measured.
+pub const FINGER_MPX_PER_DP: f32 = 5.1;
+
+impl MpxPerPx {
+    /// Motor units one device pixel is under a pointer of kind `tool`,
+    /// on a screen of `density`.
+    ///
+    /// Needed as the one place the motor unit's size is written: a
+    /// host and an app that each wrote it differ in the last bits.
+    ///
+    /// One motor unit is one density unit under a mouse, and
+    /// `FINGER_MPX_PER_DP` times shorter under a finger, a pen or its
+    /// eraser.
+    #[inline]
+    pub fn of(density: PxPerDp, tool: Tool) -> MpxPerPx {
+        let mouse: f32 = 1.0 / density.0;
+        match tool {
+            Tool::Mouse => MpxPerPx(mouse),
+            Tool::Finger | Tool::Pen | Tool::Eraser => MpxPerPx(mouse * FINGER_MPX_PER_DP),
+        }
+    }
 }
 
 /// Writes a unit's place, size, rectangle and edges.
@@ -768,6 +799,9 @@ mod tests {
         assert_eq!(Px(36.0) / Epx(12.0), scale);
         assert_eq!(RectEpx::new(1.0, 2.0, 10.0, 20.0) * scale, RectPx::new(3.0, 6.0, 30.0, 60.0));
         assert_eq!(PointPx::new(30.0, 60.0) / scale, PointEpx::new(10.0, 20.0));
+        // A finger's motor unit: 5.1 to a density unit, 3 pixels each.
+        assert_eq!(MpxPerPx::of(PxPerDp(3.0), Tool::Mouse), MpxPerPx(1.0 / 3.0));
+        assert_eq!(MpxPerPx::of(PxPerDp(3.0), Tool::Finger), MpxPerPx(1.0 / 3.0 * FINGER_MPX_PER_DP));
         let finger: MpxPerPx = MpxPerPx(1.7);
         assert_eq!(Px(10.0) * finger, Mpx(17.0));
         assert_eq!(Mpx(17.0) / finger, Px(10.0));

@@ -23,16 +23,7 @@ use gogo_ui::{Dp, Epx, MpxPerPx, Mpx, Px, PxPerDp, PxPerEpx, ScreenClass, SizeDp
 #[cfg(feature = "window")]
 use crate::orientation::{resolve_orientation_and_notch, OrientationAndNotch, WholeRectPx, SetOrientation};
 
-pub use gogo_ui::{EdgesEpx, PointEpx, SizeEpx};
-
-/// Motor units a finger covers per density unit, where a mouse covers
-/// one.
-///
-/// Needed because a finger is the coarser pointer: the same travel on
-/// the glass is this many times more of a hand's motion. FanRust's
-/// shipped factor for a touch device. A pen takes the finger's until it
-/// is measured.
-pub const FINGER_MPX_PER_DP: f32 = 5.1;
+pub use gogo_ui::{EdgesEpx, FINGER_MPX_PER_DP, PointEpx, SizeEpx};
 
 /// Epx a length in density units takes, in a view grown `at_least_scale`
 /// times.
@@ -140,15 +131,11 @@ impl Screen {
     ///
     /// Needed for a length that follows the hand, not the eye: how far
     /// a pointer must travel before a drag starts, how fast a stroke
-    /// is. One motor unit is one density unit under a mouse, and
-    /// `FINGER_MPX_PER_DP` times shorter under a finger, a pen or its
-    /// eraser.
+    /// is. The unit's size is gogo's (`MpxPerPx::of`); the screen adds
+    /// its density.
+    #[inline]
     pub fn mpx_per_px(&self, tool: Tool) -> MpxPerPx {
-        let mouse: f32 = 1.0 / self.density.0;
-        match tool {
-            Tool::Mouse => MpxPerPx(mouse),
-            Tool::Finger | Tool::Pen | Tool::Eraser => MpxPerPx(mouse * FINGER_MPX_PER_DP),
-        }
+        MpxPerPx::of(self.density, tool)
     }
 
     /// Device pixels from motor units, for a pointer of kind `tool`.
