@@ -1,4 +1,4 @@
-# `first_frame_of_list_page` at commit 592b907bb50965048cc07b6d2fca909c690af55e: instructions by function, 17016716 in all.
+# `first_frame_of_list_page` at commit 9d3afbf2f3505acdf416ed28a8989b1f9885ea97: instructions by function, 17017250 in all.
 # A function's own code only: what it calls is counted at the called function.
 1547203 <gogo_ui::page::Page>::kind_default::{closure#0}
 1280270 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -61,7 +61,7 @@
 49686 <gogo_ui::layout::Lay>::text_extent
 47894 <harfrust::shaper_font::ShaperFont>::default_nominal_glyph
 47430 <gogo_ui::layout::Lay>::stack_min
-47118 <gogo_text::TextEngine>::measure
+47393 <gogo_text::TextEngine>::measure
 46096 <icu_segmenter::provider::v1::BreakState as zerovec::ule::AsULE>::from_unaligned
 45896 <gogo_text::parley_parts::ParleyParts>::build
 43709 <gogo_ui::tree::PlacedTree>::build
@@ -119,10 +119,10 @@
 17170 <parley::context::LayoutContext<()>>::ranged_builder
 17136 gogo_ui::layout::free_axis
 16564 <core::iter::adapters::map::Map<core::slice::iter::Iter<parley::resolve::ResolvedStyle<()>>, parley::shape::shape_text<()>::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>, <alloc::vec::Vec<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>>>::extend_trusted<core::iter::adapters::map::Map<core::slice::iter::Iter<parley::resolve::ResolvedStyle<()>>, parley::shape::shape_text<()>::{closure#0}>>::{closure#0}>::{closure#0}>
+16207 <hashbrown::map::HashMap<u64, gogo_text::KeptMeasure, std::hash::random::RandomState>>::insert
 16160 <fontique::collection::Inner>::fallback_families::<fontique::fallback::FallbackKey>
 16160 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeInstanceId, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeInstanceKey, parley_engine::shape::shaper::shape_segment<parley::shape::FontSelector<()>>::{closure#0}::{closure#1}>
 16092 gogo_ui::runtime::own_word
-15948 <hashbrown::map::HashMap<u64, gogo_text::KeptMeasure, std::hash::random::RandomState>>::insert
 15756 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeInstanceId, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeInstanceKey, <parley_engine::shape::shaper::Shaper>::font_metrics::{closure#1}>
 15352 <read_fonts::model::font::Font>::feature_variations
 15352 core::ptr::drop_glue::<parley_engine::shape::reshape::CachedFragment>
