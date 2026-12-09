@@ -1698,25 +1698,6 @@ pub enum Value {
     VRef { name: StrId, opacity: Option<f32> },
     /// A bare word: enum member, handler name, `fill`/`hug`, `natural`…
     VIdent(StrId),
-    /// A word of its key's closed set (`halign=left`, `visibility=gone`):
-    /// the word's place in `PropKey::closed_words`.
-    ///
-    /// Needed apart from `VIdent` because that one names a text of its
-    /// page: a write from code has no page to put the word in. A file's
-    /// line and a code write both store this, so a reader compares one
-    /// form. Read it with `Value::word`.
-    ///
-    /// WARNING: the number means nothing without its key.
-    VWord(u8),
-    /// `fill` or `fill(n)` written from code for `width=`, `height=`
-    /// or `size=`: a share of the room left, by weight.
-    ///
-    /// Needed apart from `VCall` because that one keeps its number in
-    /// its page's values. A file's line still stores the word or the
-    /// call; `Placement::write` is the one reader of both.
-    VFill(f32),
-    /// `hug` (weight 0) or `hug(n)` written from code, as `VFill`.
-    VHug(f32),
     /// `220x110` for `size=` and `min_size=`: two lengths; a component
     /// is `None` when omitted (`220x`).
     VSize(Option<Epx>, Option<Epx>),
@@ -1748,6 +1729,25 @@ pub enum Value {
     /// through the path a slider's number takes: no name is compared, and
     /// an engine makes the handler with no call of its own.
     VPick(u16),
+    /// A word of its key's closed set (`halign=left`, `visibility=gone`):
+    /// the word's place in `PropKey::closed_words`.
+    ///
+    /// Needed apart from `VIdent` because that one names a text of its
+    /// page: a write from code has no page to put the word in. A file's
+    /// line and a code write both store this, so a reader compares one
+    /// form. Read it with `Value::word`.
+    ///
+    /// WARNING: the number means nothing without its key.
+    VWord(u8),
+    /// `fill` or `fill(n)` written from code for `width=`, `height=`
+    /// or `size=`: a share of the room left, by weight.
+    ///
+    /// Needed apart from `VCall` because that one keeps its number in
+    /// its page's values. A file's line still stores the word or the
+    /// call; `Placement::write` is the one reader of both.
+    VFill(f32),
+    /// `hug` (weight 0) or `hug(n)` written from code, as `VFill`.
+    VHug(f32),
 }
 
 impl Value {

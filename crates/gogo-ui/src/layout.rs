@@ -44,6 +44,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::locale::Locale;
 use crate::page::*;
+use crate::prop::{self, Allow, Bars, Cells, PropValue};
 use crate::frame::Frame;
 use crate::runtime::{ResolveChanges, Resolved};
 use crate::tree::Children;
@@ -1579,7 +1580,7 @@ impl<'a> Lay<'a> {
         let spacing = self.spacing(id);
         let children: Vec<NodeId> = self.visible_children(id).collect();
         let sizes: Vec<(Epx, Epx)> = children.iter().map(|c| self.size_at(*c, None)).collect();
-        if self.res.ident(self.page, id, PropKey::Orientation) == Some("vertical") {
+        if prop::Axis::read(self.res, self.page, id, PropKey::Orientation) == Some(prop::Axis::Vertical) {
             // `orientation=vertical` (GPAR97, WrapPanel's other axis):
             // items run DOWN and wrap into columns — the same packing,
             // transposed (a column is as wide as its widest item).
@@ -1669,7 +1670,7 @@ impl<'a> Lay<'a> {
         // meaning. Capped at the lattice width: a name wider than the
         // screen gets its own row and its content clips or wraps there,
         // like any oversized cell.
-        let natural = self.res.ident(self.page, id, PropKey::Cells) == Some("natural");
+        let natural = Cells::read(self.res, self.page, id, PropKey::Cells) == Some(Cells::Natural);
         let mut out: Vec<(NodeId, RectEpx)> = Vec::new();
         let mut x = Epx::ZERO;
         let mut in_row = 0usize;
@@ -1755,7 +1756,7 @@ impl<'a> Lay<'a> {
     /// px on the phone theme, 4 epx here.
     fn scroll_bars(&self, id: NodeId, inner: RectEpx) -> (Epx, Epx) {
         let (sx, sy) = self.scroll_axes(id);
-        if let Some(held) = lane_by_word(self.res.ident(self.page, id, PropKey::Bars)) {
+        if let Some(held) = lane_of(Bars::read(self.res, self.page, id, PropKey::Bars)) {
             let lane: Epx = if held { SCROLL_BAR_EPX } else { Epx(0.0) };
             return (if sx { lane } else { Epx(0.0) }, if sy { lane } else { Epx(0.0) });
         }
@@ -1801,7 +1802,7 @@ impl<'a> Lay<'a> {
         let horizontal = list_is_row(self.page, id);
         // bars= (D138): the words a Scroll takes; an overflowing axis
         // reserves the bar's lane unless `never` (the AUTO mode).
-        let held: bool = match lane_by_word(self.res.ident(self.page, id, PropKey::Bars)) {
+        let held: bool = match lane_of(Bars::read(self.res, self.page, id, PropKey::Bars)) {
             Some(held) => held,
             None => {
                 let probe = self.stack_min(id, Axis::Y, if horizontal { None } else { Some(inner.w) });
@@ -2207,11 +2208,11 @@ pub fn scroll_axes_of(page: &Page, res: &Resolved, id: NodeId) -> (bool, bool) {
             // down; statics pan with the rows either way.
             return if list_is_row(page, id) { (true, false) } else { (false, true) };
         }
-        if let Some(allow) = res.ident(page, id, PropKey::Allow) {
+        if let Some(allow) = Allow::read(res, page, id, PropKey::Allow) {
             return match allow {
-                "horizontal" => (true, false),
-                "both" => (true, true),
-                _ => (false, true),
+                Allow::Horizontal => (true, false),
+                Allow::Both => (true, true),
+                Allow::Vertical => (false, true),
             };
         }
         // D138: no `allow=` — the sizing triad infers. A hug axis is
@@ -3390,11 +3391,11 @@ mod tests {
 ///
 /// Returns `None` for no word or `auto`: the lane is held while the
 /// content overflows, which the caller measures.
-fn lane_by_word(mode: Option<&str>) -> Option<bool> {
+fn lane_of(mode: Option<Bars>) -> Option<bool> {
     match mode {
-        Some("never") => Some(false),
-        Some("always") | Some("reserve") => Some(true),
-        _ => None,
+        Some(Bars::Never) => Some(false),
+        Some(Bars::Always | Bars::Reserve) => Some(true),
+        Some(Bars::Auto) | None => None,
     }
 }
 

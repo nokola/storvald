@@ -327,6 +327,23 @@ impl PropValue for Sizing {
     }
 }
 
+/// The place in `key`'s closed set of a word stored as a text of its
+/// page (`Value::VIdent`): a theme's entry, a word written through
+/// `set_prop_raw`.
+///
+/// Needed apart from a word enum's read so the read a frame makes for
+/// every node stays one compare of a number: this is the rare form.
+///
+/// Returns `None` for a value that is no word, and for a word that is
+/// not of the set.
+#[cold]
+#[inline(never)]
+pub(crate) fn place_of_page_word(value: Value, page: &Page, key: PropKey) -> Option<u8> {
+    let Value::VIdent(id) = value else { return None };
+    let word: &str = page.str(id);
+    key.closed_words()?.iter().position(|one| *one == word).map(|place| place as u8)
+}
+
 /// Gives an enum the words of a key's closed set, in the set's order:
 /// `PropKey::closed_words` of each key it is written to.
 ///
@@ -343,16 +360,21 @@ macro_rules! words_of {
         }
 
         impl PropValue for $word_enum {
+            /// WARNING: the stored number is the variant's own, so the
+            /// enum must list its variants in its words' order
+            /// (`every_word_enum_has_its_keys_words_in_order`).
             #[inline]
             fn into_value(self) -> Value {
-                let place: usize = Self::ALL.iter().position(|one| *one == self).expect("every variant is listed");
-                Value::VWord(place as u8)
+                Value::VWord(self as u8)
             }
 
+            #[inline]
             fn from_value(value: Value, page: &Page, key: PropKey) -> Option<$word_enum> {
-                let word: &str = value.word(page, key)?;
-                let place: usize = Self::WORDS.iter().position(|one| *one == word)?;
-                Some(Self::ALL[place])
+                let place: u8 = match value {
+                    Value::VWord(place) => place,
+                    other => place_of_page_word(other, page, key)?,
+                };
+                Self::ALL.get(place as usize).copied()
             }
         }
     };
@@ -628,6 +650,11 @@ mod tests {
         for (key, words) in cases {
             assert_eq!(key.closed_words(), Some(words), "{key:?}");
         }
+        // A word is stored as its variant's own number.
+        assert_eq!((Halign::Right as u8, Valign::Bottom as u8, Visibility::Gone as u8, Fit::Distort as u8), (2, 2, 2, 2));
+        assert_eq!((TextFit::Stretch as u8, TextFlip::Both as u8, Allow::Both as u8, Bars::Reserve as u8, Cells::Natural as u8), (1, 3, 2, 3, 1));
+        assert_eq!((Axis::Vertical as u8, Select::Off as u8, GradientKind::Conic as u8, GradientRepeat::Mirror as u8), (1, 2, 2, 2));
+        assert_eq!((Loading::Eager as u8, Sampling::Pixel as u8, MouseButtons::Any as u8), (1, 1, 1));
     }
 
     /// Every key with a closed set of more than one word has a typed
@@ -650,6 +677,10 @@ mod tests {
         assert_eq!(Halign::Right.into_value(), Value::VWord(2));
         assert_eq!(page.prop(a, PropKey::Visibility), Some(Visibility::Gone.into_value()), "a file's line stores what code stores");
         assert_eq!(Halign::from_value(Value::VWord(2), &page, PropKey::Halign), Some(Halign::Right));
+        assert_eq!(Halign::from_value(Value::VWord(3), &page, PropKey::Halign), None, "past the set");
+        let mut with_word: Page = page.clone();
+        let center = with_word.intern("center");
+        assert_eq!(Halign::from_value(Value::VIdent(center), &with_word, PropKey::Halign), Some(Halign::Center), "a word of the page reads too");
         assert_eq!(Sizing::Fill(2.0).into_value(), Value::VFill(2.0));
         assert_eq!(Sizing::from(Epx(120.0)).into_value(), Value::VLen(Epx(120.0)));
         assert_eq!(Sizing::from_value(Value::VHug(0.0), &page, PropKey::Width), Some(Sizing::HUG));

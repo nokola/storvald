@@ -4,6 +4,7 @@
 //! layout and draw passes read only the `Resolved` result.
 
 use crate::prop;
+use crate::prop::PropValue;
 
 use std::sync::Arc;
 
@@ -5242,7 +5243,7 @@ impl Resolved {
                 return true;
             }
         }
-        self.ident(page, node, PropKey::Visibility) == Some("gone")
+        Visibility::read(self, page, node, PropKey::Visibility) == Some(Visibility::Gone)
     }
 
     /// The parent `n` is LAID OUT and DRAWN under: its seat host while a
@@ -5313,7 +5314,7 @@ impl Resolved {
 
     /// What `hidden` does, by the id of the node.
     fn hidden_by_id(&self, page: &Page, node: NodeId) -> bool {
-        !self.hiding.contains(&node) && self.ident(page, node, PropKey::Visibility) == Some("space_only")
+        !self.hiding.contains(&node) && Visibility::read(self, page, node, PropKey::Visibility) == Some(Visibility::SpaceOnly)
     }
 }
 
@@ -6931,7 +6932,7 @@ fn own_word(page: &Page, rt: &Runtime, r: &Resolved, id: NodeId) -> bool {
             Auto::Presence(baked) => r.presence.iter().find(|(n, _)| *n == id).map(|(_, b)| *b).unwrap_or(baked),
             _ => true,
         }
-        && !matches!(r.ident(page, id, PropKey::Visibility), Some("gone") | Some("space_only"))
+        && !matches!(Visibility::read(r, page, id, PropKey::Visibility), Some(Visibility::Gone | Visibility::SpaceOnly))
 }
 
 /// Does any node sit under a different placed parent in `now` than in

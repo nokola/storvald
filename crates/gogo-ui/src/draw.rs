@@ -7,6 +7,7 @@ use crate::anim::Motion;
 use crate::frame::Frame;
 use crate::layout::{CHECK_BOX_EPX, DEFAULT_FONT_SIZE, LookCopy, MARK_TEXT_GAP, RectEpx, SCROLL_BAR_EPX, TOGGLE_PILL};
 use crate::page::*;
+use crate::prop::{Bars, GradientRepeat, Halign, PropValue, TextFit, TextFlip, Valign};
 use crate::runtime::{DISABLED, ResolveChanges, Resolved, SELECTED};
 use crate::tree::PlacedTree;
 use crate::units::*;
@@ -472,12 +473,20 @@ fn mul_alpha(c: Color_Straight_Srgb_4xU8_RGBA, opacity: f32) -> Color_Straight_S
 
 fn text_align(page: &Page, res: &Resolved, id: NodeId, key: PropKey, default: TextAlign) -> TextAlign {
     // Per-axis words (the compile G0057 fence refuses the rest at load).
-    let horizontal = key == PropKey::TextHalign;
-    match (res.ident(page, id, key), horizontal) {
-        (Some("left"), true) | (Some("top"), false) => TextAlign::Start,
-        (Some("center"), _) => TextAlign::Center,
-        (Some("right"), true) | (Some("bottom"), false) => TextAlign::End,
-        _ => default,
+    if key == PropKey::TextHalign {
+        match Halign::read(res, page, id, key) {
+            Some(Halign::Left) => TextAlign::Start,
+            Some(Halign::Center) => TextAlign::Center,
+            Some(Halign::Right) => TextAlign::End,
+            None => default,
+        }
+    } else {
+        match Valign::read(res, page, id, key) {
+            Some(Valign::Top) => TextAlign::Start,
+            Some(Valign::Center) => TextAlign::Center,
+            Some(Valign::Bottom) => TextAlign::End,
+            None => default,
+        }
     }
 }
 
@@ -883,16 +892,12 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
         }
         Kind::Gradient => {
             let stops = res.prop(page, id, PropKey::Stops).map(|v| page.list(v).to_vec()).unwrap_or_default();
-            let kind = match res.ident(page, id, PropKey::GradientFill) {
-                Some("radial") => GradientKind::Radial,
-                Some("conic") => GradientKind::Conic,
-                _ => GradientKind::Linear,
-            };
-            let repeat_word: Option<&str> = res.ident(page, id, PropKey::GradientRepeat);
-            let mirror = repeat_word == Some("mirror");
+            let kind: GradientKind = GradientKind::read(res, page, id, PropKey::GradientFill).unwrap_or(GradientKind::Linear);
+            let repeat: Option<GradientRepeat> = GradientRepeat::read(res, page, id, PropKey::GradientRepeat);
+            let mirror = repeat == Some(GradientRepeat::Mirror);
             // `repeat=repeat|mirror` with a `from=`/`to=` span: the span
             // is one PERIOD and the ramp tiles across the box.
-            let tiles = matches!(repeat_word, Some("mirror") | Some("repeat"));
+            let tiles = matches!(repeat, Some(GradientRepeat::Mirror | GradientRepeat::Repeat));
             // No `angle=`: left → right (Godot's fill_from (0,0) → fill_to
             // (1,0)), which is 90 on the compass.
             let mut angle = res.num(page, id, PropKey::Angle).unwrap_or(90.0);
@@ -1030,12 +1035,8 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
             };
             if src != NO_IMAGE {
                 let tint = color(PropKey::Color).unwrap_or(mul_alpha(Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 255]), opacity));
-                let fit = match res.ident(page, id, PropKey::Fit) {
-                    Some("cover") => Fit::Cover,
-                    Some("distort") => Fit::Distort,
-                    _ => Fit::Contain,
-                };
-                let sampling = if res.ident(page, id, PropKey::Sampling) == Some("pixel") { Sampling::Pixel } else { Sampling::Smooth };
+                let fit: Fit = Fit::read(res, page, id, PropKey::Fit).unwrap_or(Fit::Contain);
+                let sampling: Sampling = Sampling::read(res, page, id, PropKey::Sampling).unwrap_or(Sampling::Smooth);
                 match page.atlas_slice(src) {
                     // An atlas slice: its picture through windows (a
                     // slice is already a part of its picture, so the
@@ -1050,12 +1051,12 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
         }
         Kind::Label => {
             if let Some(Value::VText { text, key }) = res.prop(page, id, PropKey::Text) {
-                if res.ident(page, id, PropKey::TextFit) == Some("stretch") {
-                    let flip = match res.ident(page, id, PropKey::TextFlip) {
-                        Some("horizontal") => (true, false),
-                        Some("vertical") => (false, true),
-                        Some("both") => (true, true),
-                        _ => (false, false),
+                if TextFit::read(res, page, id, PropKey::TextFit) == Some(TextFit::Stretch) {
+                    let flip = match TextFlip::read(res, page, id, PropKey::TextFlip) {
+                        Some(TextFlip::Horizontal) => (true, false),
+                        Some(TextFlip::Vertical) => (false, true),
+                        Some(TextFlip::Both) => (true, true),
+                        Some(TextFlip::NoFlip) | None => (false, false),
                     };
                     push_shown(out, Draw::TextStretch { rect: text_rect, text, key, color: text_color(), font: res.font(page, id).unwrap_or(NO_STR), flip });
                 } else {
@@ -1154,7 +1155,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
     for c in res.paint_children(page, id) {
         walk(page, res, rects, c, opacity, skip, out, patch.as_deref_mut(), child_xf);
     }
-    if matches!(node.kind, Kind::Scroll | Kind::List) && res.ident(page, id, PropKey::Bars) != Some("never") {
+    if matches!(node.kind, Kind::Scroll | Kind::List) && Bars::read(res, page, id, PropKey::Bars) != Some(Bars::Never) {
         // Godot's auto scroll bars: a gray grabber in the right column /
         // bottom row, as long as the viewport's share of the content —
         // which is the UNION of the children's rects (a Scroll's one
@@ -1184,7 +1185,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
         let offset: PointEpx = res.scroll.get(id.index()).copied().unwrap_or(PointEpx::ZERO);
         // `bars=always` shows a bar on every axis the box scrolls, with
         // nothing to scroll too: the grabber then fills its lane.
-        let (always_x, always_y) = if res.ident(page, id, PropKey::Bars) == Some("always") { crate::layout::scroll_axes_of(page, res, id) } else { (false, false) };
+        let (always_x, always_y) = if Bars::read(res, page, id, PropKey::Bars) == Some(Bars::Always) { crate::layout::scroll_axes_of(page, res, id) } else { (false, false) };
         if content_h > rect.h || (always_y && rect.h > Epx(0.0)) {
             let len: Epx = rect.h.scaled_by(rect.h, content_h.max(rect.h)).max(Epx(8.0)).min(rect.h);
             let travel: Epx = content_h - rect.h;
