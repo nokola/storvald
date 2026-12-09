@@ -140,6 +140,16 @@ pub(crate) enum Lines {
     AsKept,
 }
 
+impl Lines {
+    /// The width a text with no kept lay-out is laid out at.
+    fn width(self) -> Option<Px> {
+        match self {
+            Lines::At(width) => width,
+            Lines::AsKept => None,
+        }
+    }
+}
+
 /// The key of a text's kept lay-out: a hash over the text, its size and
 /// its font, no allocation.
 fn layout_key(text: &str, size: TextPx, font: Option<&str>) -> u64 {
@@ -412,13 +422,14 @@ impl ParleyParts {
     /// almost every text is drawn whole by its own face.
     ///
     /// Returns whether the text is settled (`is_settled`).
-    fn lay_out(&mut self, text: &str, font_size: f32, line_height: f32, max_width: Option<f32>, face: Option<&Face>) -> bool {
-        self.build(text, font_size, line_height, max_width, face, &[]);
+    #[allow(clippy::too_many_arguments)]
+    fn lay_out(&mut self, text: &str, font_size: f32, line_height: f32, max_width: Option<f32>, face: Option<&Face>, breaks_inside_words: bool) -> bool {
+        self.build(text, font_size, line_height, max_width, face, breaks_inside_words, &[]);
         let (is_settled, is_glyph_missing): (bool, bool) = self.is_settled(face);
         if is_glyph_missing && !self.device_families.is_empty() {
             let families: Vec<u32> = self.families_of_missing_letters(text);
             if !families.is_empty() {
-                self.build(text, font_size, line_height, max_width, face, &families);
+                self.build(text, font_size, line_height, max_width, face, breaks_inside_words, &families);
             }
         }
         is_settled
@@ -431,9 +442,12 @@ impl ParleyParts {
     /// A tab is laid out as one space: `parley` has no tab stops, and
     /// draws a tab as the box of a missing letter.
     ///
-    /// Lines are broken at `max_width`: where a word ends, and inside a
-    /// word wider than the width. `None`: one line per paragraph.
-    fn build(&mut self, text: &str, font_size: f32, line_height: f32, max_width: Option<f32>, face: Option<&Face>, device_families: &[u32]) {
+    /// Lines are broken at `max_width`, where a word ends; `None`: one
+    /// line per paragraph. `breaks_inside_words`: a word wider than the
+    /// width is broken too, at this width and at any the layout's lines
+    /// are broken at later.
+    #[allow(clippy::too_many_arguments)]
+    fn build(&mut self, text: &str, font_size: f32, line_height: f32, max_width: Option<f32>, face: Option<&Face>, breaks_inside_words: bool, device_families: &[u32]) {
         let without_tabs: String;
         let text: &str = if text.contains('\t') {
             without_tabs = text.replace('\t', " ");
@@ -465,7 +479,12 @@ impl ParleyParts {
         // than the width, and only this one leaves the breaks inside
         // words out of the layout's narrowest width. Needed so one
         // lay-out answers `TextEngine::narrowest_wrap` too.
-        builder.push_default(StyleProperty::OverflowWrap(OverflowWrap::BreakWord));
+        //
+        // `Normal` for a layout that is never broken inside a word: with
+        // the other two the line breaker notes a place to break before
+        // every letter, which a label of one line pays for nothing (2 %
+        // of a page's first frame).
+        builder.push_default(StyleProperty::OverflowWrap(if breaks_inside_words { OverflowWrap::BreakWord } else { OverflowWrap::Normal }));
         builder.build_into(&mut self.layout, text);
         // Every line starts at the box's left edge; `halign` then shifts
         // it (`shape_pass`). A right-to-left line (Arabic, Urdu, Hebrew)
@@ -768,13 +787,39 @@ impl TextEngine {
     /// `max_width` (`ParleyParts::build`).
     ///
     /// Returns whether the text is settled (`ParleyParts::is_settled`).
-    fn lay_out(&mut self, text: &str, size: TextPx, max_width: Option<Px>, font: Option<&str>) -> bool {
+    fn lay_out(&mut self, text: &str, size: TextPx, max_width: Option<Px>, font: Option<&str>, breaks_inside_words: bool) -> bool {
         let line_height: Px = self.metrics(font).line_height(size);
         // Not `self.face`: the face is read while `self.parley` is
         // written.
         let face: Option<&Face> = font.and_then(|f| self.faces.get(split_style(f).0)).or(self.default_face.as_ref());
         // `parley` takes plain numbers: device pixels here.
-        self.parley.lay_out(text, size.font_size.0, line_height.0, max_width.map(|width| width.0), face)
+        self.parley.lay_out(text, size.font_size.0, line_height.0, max_width.map(|width| width.0), face, breaks_inside_words)
+    }
+
+    /// Reads the lay-out of `text`, its lines broken as `lines` asks:
+    /// calls `read` with it. Used by the measures.
+    ///
+    /// Needed beside `take_layout` for the short text
+    /// (`LAYOUT_KEPT_FROM_BYTES`), which most texts are: it is laid out
+    /// into the engine's own layout and read there, with no key hashed
+    /// and nothing moved.
+    ///
+    /// Returns what `read` returned, and whether the text is settled
+    /// (`ParleyParts::is_settled`).
+    fn read_layout<R>(&mut self, text: &str, size: TextPx, font: Option<&str>, lines: Lines, read: impl FnOnce(&Layout<()>) -> R) -> (R, bool) {
+        if text.len() < LAYOUT_KEPT_FROM_BYTES {
+            let width: Option<Px> = lines.width();
+            let started: Instant = Instant::now();
+            let is_settled: bool = self.lay_out(text, size, width, font, width.is_some());
+            self.work.texts_laid_out += 1;
+            self.work.seconds_laying_out += started.elapsed().as_secs_f32();
+            return (read(&self.parley.layout), is_settled);
+        }
+        let (key, layout): (u64, KeptLayout) = self.take_layout(text, size, font, lines);
+        let answer: R = read(&layout.layout);
+        let is_settled: bool = layout.is_settled;
+        self.keep_layout(key, layout);
+        (answer, is_settled)
     }
 
     /// Takes the lay-out of `text` out of the engine, its lines broken
@@ -793,8 +838,10 @@ impl TextEngine {
     ///
     /// Returns the lay-out and its key for `keep_layout`.
     pub(crate) fn take_layout(&mut self, text: &str, size: TextPx, font: Option<&str>, lines: Lines) -> (u64, KeptLayout) {
-        let key: u64 = layout_key(text, size, font);
-        if let Some(mut kept) = self.layouts.remove(&key) {
+        let is_kept: bool = text.len() >= LAYOUT_KEPT_FROM_BYTES;
+        // A short text has no kept lay-out: no key is hashed for it.
+        let key: u64 = if is_kept { layout_key(text, size, font) } else { 0 };
+        if let Some(mut kept) = if is_kept { self.layouts.remove(&key) } else { None } {
             self.layout_text_bytes -= kept.text_bytes;
             if let Lines::At(width) = lines {
                 // Bits, so a width that is no number equals itself.
@@ -808,16 +855,13 @@ impl TextEngine {
             }
             return (key, kept);
         }
-        let width: Option<Px> = match lines {
-            Lines::At(width) => width,
-            Lines::AsKept => None,
-        };
+        let width: Option<Px> = lines.width();
         let started: Instant = Instant::now();
-        let is_settled: bool = self.lay_out(text, size, width, font);
+        // A kept lay-out's lines may be broken at any width later.
+        let is_settled: bool = self.lay_out(text, size, width, font, is_kept || width.is_some());
         // A long text's is a copy the size of the text: the engine's own
         // layout keeps its buffers for the next text. A short text's is
         // the engine's own layout itself, so it allocates nothing.
-        let is_kept: bool = text.len() >= LAYOUT_KEPT_FROM_BYTES;
         let layout: Layout<()> = if is_kept { self.parley.layout.clone() } else { std::mem::take(&mut self.parley.layout) };
         self.work.texts_laid_out += 1;
         self.work.seconds_laying_out += started.elapsed().as_secs_f32();
@@ -854,15 +898,15 @@ impl TextEngine {
         if let Some(kept) = self.measure_cache.get(&key) {
             return *kept;
         }
-        let (layout_key, layout): (u64, KeptLayout) = self.take_layout(text, size, font, Lines::At(max_width));
-        let is_settled: bool = layout.is_settled;
-        let mut w: f32 = 0.0;
-        let mut lines: f32 = 0.0;
-        for line in layout.layout.lines() {
-            w = w.max(line_width(&line));
-            lines += 1.0;
-        }
-        self.keep_layout(layout_key, layout);
+        let ((w, lines), is_settled): ((f32, f32), bool) = self.read_layout(text, size, font, Lines::At(max_width), |layout| {
+            let mut w: f32 = 0.0;
+            let mut lines: f32 = 0.0;
+            for line in layout.lines() {
+                w = w.max(line_width(&line));
+                lines += 1.0;
+            }
+            (w, lines)
+        });
         let h: Px = self.metrics(font).block_height(size, lines);
         let kept: KeptMeasure = KeptMeasure { size: SizePx { w: Px(w.ceil()), h }, lines: lines as u32, is_settled };
         if self.measure_cache.len() >= CACHE_CAP {
@@ -888,10 +932,8 @@ impl TextEngine {
         // Read from the text's one lay-out, however its lines are
         // broken: the widest run of letters with no place between them
         // where a line may end, the spaces a line would end on left out.
-        let (layout_key, layout): (u64, KeptLayout) = self.take_layout(text, size, font, Lines::AsKept);
-        let is_settled: bool = layout.is_settled;
-        let w: Px = Px(layout.layout.calculate_content_widths().min.ceil());
-        self.keep_layout(layout_key, layout);
+        let (w, is_settled): (f32, bool) = self.read_layout(text, size, font, Lines::AsKept, |layout| layout.calculate_content_widths().min);
+        let w: Px = Px(w.ceil());
         if self.measure_cache.len() >= CACHE_CAP {
             self.measure_cache.clear();
         }
@@ -1128,18 +1170,18 @@ mod tests {
         let face: Option<Face> = e.default_face.clone();
         let arabic: &str = "\u{639}\u{631}\u{628}\u{64a}";
 
-        e.parley.lay_out(arabic, 24.0, 30.0, None, face.as_ref());
+        e.parley.lay_out(arabic, 24.0, 30.0, None, face.as_ref(), false);
         assert!(e.parley.is_settled(face.as_ref()).1, "Roboto has no Arabic letter: boxes");
 
         e.parley.scan_folders(&["C:/Windows/Fonts"]);
         assert!(e.parley.device_families.len() > 10, "{} families", e.parley.device_families.len());
         let first_scan: Vec<String> = e.parley.device_families.clone();
 
-        assert!(!e.parley.lay_out(arabic, 24.0, 30.0, None, face.as_ref()), "another font's glyphs: not settled");
+        assert!(!e.parley.lay_out(arabic, 24.0, 30.0, None, face.as_ref(), false), "another font's glyphs: not settled");
         assert!(!e.parley.is_settled(face.as_ref()).1, "a letter is still a box");
         assert_eq!(e.parley.device_family_of.len(), 4, "each missing letter was looked up once");
 
-        assert!(e.parley.lay_out("Latin", 24.0, 30.0, None, face.as_ref()), "Roboto draws it whole");
+        assert!(e.parley.lay_out("Latin", 24.0, 30.0, None, face.as_ref(), false), "Roboto draws it whole");
         assert_eq!(e.parley.device_family_of.len(), 4, "no letter of it was looked up");
 
         // The families come in one order, whatever order `fontique` lists
@@ -1163,7 +1205,7 @@ mod tests {
         let default: Face = e.default_face.clone().expect("the default face");
         let icon_face: Option<Face> = e.faces.get("icons").cloned();
 
-        e.parley.lay_out("Clock", 24.0, 30.0, None, icon_face.as_ref());
+        e.parley.lay_out("Clock", 24.0, 30.0, None, icon_face.as_ref(), false);
         let mut drawn_by: Vec<FaceId> = Vec::new();
         for line in e.parley.layout.lines() {
             for_each_glyph(&line, |placed| drawn_by.push(FaceId::of(placed.run.font())));
