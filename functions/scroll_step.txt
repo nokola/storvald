@@ -1,4 +1,4 @@
-# `scroll_step` at commit 5ce9f6c6ed045e4b53e178fb33c31d1436a4dd7d: instructions by function, 3319020 in all.
+# `scroll_step` at commit b246837d40547b3d7db479c6a3765d59097a35bc: instructions by function, 3319024 in all.
 # A function's own code only: what it calls is counted at the called function.
 690513 gogo_ui::draw::walk'2
 636741 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -71,11 +71,11 @@
 86 __memset_avx2_unaligned_erms
 83 gogo_ui::runtime::compose_anim
 80 <gogo_ui::input::Input>::touch
+75 <turbodot::program::Program<storvald_perf::AppState>>::pointer
 75 gogo_ui::layout::scroll_axes_of
 74 <gogo_ui::draw::DrawCache>::run
 74 gogo_ui::runtime::compose_anim::{closure#0}
 72 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
-71 <turbodot::program::Program<storvald_perf::AppState>>::pointer
 69 <gogo_ui::layout::LayoutCache>::remember_part
 69 <turbodot::pages::PageStack>::next_autorepeats
 68 gogo_ui::input::apply_accum

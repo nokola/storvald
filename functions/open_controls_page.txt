@@ -1,4 +1,4 @@
-# `open_controls_page` at commit 5ce9f6c6ed045e4b53e178fb33c31d1436a4dd7d: instructions by function, 127550 in all.
+# `open_controls_page` at commit b246837d40547b3d7db479c6a3765d59097a35bc: instructions by function, 127558 in all.
 # A function's own code only: what it calls is counted at the called function.
 27339 __memcpy_avx_unaligned_erms
 11818 <gogo_ui::tree::PlacedTree>::build
@@ -53,7 +53,7 @@
 165 __rustc::__rust_alloc
 161 <gogo_ui::runtime::Runtime>::play_action
 160 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
-150 <turbodot::program::Program<storvald_perf::AppState>>::pointer
+158 <turbodot::program::Program<storvald_perf::AppState>>::pointer
 140 <gogo_ui::input::Input>::touch
 133 <gogo_ui::input::Input>::grant
 131 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
