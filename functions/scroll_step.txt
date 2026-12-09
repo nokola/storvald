@@ -1,6 +1,6 @@
-# `scroll_step` at commit 9e831b67e1432dc0954fcbfbd33e8a6992abc89f: instructions by function, 3322984 in all.
+# `scroll_step` at commit f0182e0ddf971b03ca104975c79f187b60c3f15a: instructions by function, 3319020 in all.
 # A function's own code only: what it calls is counted at the called function.
-663668 gogo_ui::draw::walk'2
+690513 gogo_ui::draw::walk'2
 636741 <gogo_ui::page::Page>::kind_default::{closure#0}
 529684 <gogo_ui::runtime::Resolved>::override_of_by_id
 413841 <gogo_ui::page::Page>::prop_by_id
@@ -9,7 +9,6 @@
 74174 <gogo_ui::layout::LookCopy>::diff
 63664 __memcpy_avx_unaligned_erms
 42483 gogo_ui::runtime::resolve_into
-40033 gogo_ui::draw::clips
 28564 <gogo_ui::layout::Lay>::show_under
 25326 gogo_ui::runtime::resolve_into::{closure#46}
 23079 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
@@ -21,6 +20,7 @@
 13838 gogo_ui::draw::own_opacity
 12745 gogo_ui::runtime::deref
 12476 <gogo_ui::runtime::Resolved>::follow
+12180 gogo_ui::draw::shows_a_part
 11658 <gogo_ui::runtime::Resolved>::push_override
 11443 core::slice::sort::shared::smallsort::small_sort_network::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 10686 core::slice::sort::unstable::quicksort::quicksort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>'2
@@ -40,9 +40,8 @@
 3882 <gogo_ui::runtime::Runtime>::set_screen
 3838 gogo_ui::input::scroll_range
 3215 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
-3015 <gogo_ui::prop::TextFit as gogo_ui::prop::PropValue>::read
-2180 __memcmp_avx2_movbe
-1611 gogo_ui::draw::walk
+2178 __memcmp_avx2_movbe
+1672 gogo_ui::draw::walk
 1608 <(gogo_ui::page::NodeId, gogo_ui::page::Prop) as core::slice::cmp::SlicePartialEq<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>>::equal_same_length
 1413 gogo_ui::runtime::settle_seats
 1412 core::slice::sort::unstable::ipnsort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>

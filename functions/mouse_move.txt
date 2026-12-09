@@ -1,7 +1,7 @@
-# `mouse_move` at commit 9e831b67e1432dc0954fcbfbd33e8a6992abc89f: instructions by function, 113824 in all.
+# `mouse_move` at commit f0182e0ddf971b03ca104975c79f187b60c3f15a: instructions by function, 113868 in all.
 # A function's own code only: what it calls is counted at the called function.
 16180 gogo_ui::runtime::resolve_into
-15216 gogo_ui::draw::walk'2
+15604 gogo_ui::draw::walk'2
 14458 <gogo_ui::page::Page>::kind_default::{closure#0}
 10220 <gogo_ui::runtime::Resolved>::prop_by_id
 9180 <gogo_ui::page::Page>::prop_by_id
@@ -11,20 +11,21 @@
 4378 gogo_ui::draw::hit_laid_at
 2906 __memcpy_avx_unaligned_erms
 1752 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
-1722 gogo_ui::draw::hit
-1678 gogo_ui::draw::clips
+1718 gogo_ui::draw::hit
 1656 <gogo_ui::runtime::Runtime>::set_screen
 1110 <gogo_ui::draw::DrawCache>::patch
 906 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 840 <gogo_ui::runtime::Resolved>::gone_by_id
+798 gogo_ui::draw::clips
 792 <gogo_ui::runtime::Runtime>::write_state
 792 gogo_ui::runtime::when_writes
-594 gogo_ui::draw::walk
+655 gogo_ui::draw::walk
+480 gogo_ui::draw::shows_a_part
 438 <gogo_ui::runtime::Runtime>::end_state_anims
 438 gogo_ui::runtime::settle_seats
 416 <gogo_ui::input::Input>::apply_hover
 402 gogo_ui::runtime::find_rule
-341 __memcmp_avx2_movbe
+340 __memcmp_avx2_movbe
 302 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::anim::Channel, f32)>>::retain::<gogo_ui::runtime::resolve_into::{closure#0}>
 288 <gogo_ui::runtime::Resolved>::color_by_id
 277 gogo_ui::runtime::kind_visual_default

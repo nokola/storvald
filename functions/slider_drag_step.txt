@@ -1,6 +1,6 @@
-# `slider_drag_step` at commit 9e831b67e1432dc0954fcbfbd33e8a6992abc89f: instructions by function, 62948 in all.
+# `slider_drag_step` at commit f0182e0ddf971b03ca104975c79f187b60c3f15a: instructions by function, 62918 in all.
 # A function's own code only: what it calls is counted at the called function.
-13992 gogo_ui::draw::walk'2
+14261 gogo_ui::draw::walk'2
 5988 <gogo_ui::page::Page>::kind_default::{closure#0}
 5535 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
 5467 <gogo_ui::runtime::Resolved>::prop_by_id
@@ -14,9 +14,8 @@
 906 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 704 <gogo_ui::draw::DrawCache>::patch
 684 gogo_ui::input::event_action
-622 gogo_ui::draw::clips
-611 gogo_ui::draw::walk
-556 __memcmp_avx2_movbe
+672 gogo_ui::draw::walk
+562 __memcmp_avx2_movbe
 438 gogo_ui::runtime::settle_seats
 335 <gogo_ui::runtime::Runtime>::tick
 310 <gogo_ui::input::Input>::touch_press
@@ -31,6 +30,7 @@
 190 <turbodot::pages::PageUi>::frame
 189 gogo_ui::runtime::resolve_into::{closure#46}
 182 <gogo_ui::layout::LayoutCache>::patch
+180 gogo_ui::draw::shows_a_part
 178 <gogo_ui::draw::DrawCache>::emit
 167 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 161 <turbodot::pages::PageUi>::relayout
@@ -55,6 +55,7 @@
 82 gogo_ui::runtime::ladder_node
 80 <gogo_ui::input::Input>::touch
 77 <core::iter::adapters::chain::Chain<core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>, core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::traits::iterator::Iterator::any::check<&(gogo_ui::page::NodeId, gogo_ui::page::Prop), gogo_ui::layout::keys_differ<gogo_ui::layout::mark_differing::{closure#1}>::{closure#1}>::{closure#0}, core::ops::control_flow::ControlFlow<()>>
+76 gogo_ui::draw::clips
 74 <core::iter::adapters::chain::Chain<core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>, core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::traits::iterator::Iterator::any::check<&(gogo_ui::page::NodeId, gogo_ui::page::Prop), gogo_ui::layout::keys_differ<gogo_ui::layout::mark_differing::{closure#0}>::{closure#1}>::{closure#0}, core::ops::control_flow::ControlFlow<()>>
 74 <gogo_ui::draw::DrawCache>::run
 74 gogo_ui::runtime::compose_anim::{closure#0}

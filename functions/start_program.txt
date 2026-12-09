@@ -1,4 +1,4 @@
-# `start_program` at commit 9e831b67e1432dc0954fcbfbd33e8a6992abc89f: instructions by function, 707710 in all.
+# `start_program` at commit f0182e0ddf971b03ca104975c79f187b60c3f15a: instructions by function, 707656 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
 27627 _int_malloc
@@ -36,8 +36,8 @@
 4508 __libc_malloc2
 4155 <fontique::family_name::NameKey>::from_str
 3948 <fontique::charmap::Charmap>::map::<char>
+3665 gogo_ui::draw::walk'2
 3443 harfrust::ot::lookup::glyph_class_uncached
-3342 gogo_ui::draw::walk'2
 3200 <parley::layout::line::GlyphRunIter<()> as core::iter::traits::iterator::Iterator>::next
 3136 gogo_ui::runtime::resolve_into
 3070 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
@@ -78,8 +78,8 @@
 1080 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 1068 <swash::metrics::MetricsProxy>::from_font
 1061 harfrust::tag::tags_from_language
-1059 __memcmp_avx2_movbe
 1056 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
+1053 __memcmp_avx2_movbe
 994 <read_fonts::tables::layout::ChainedSequenceContextFormat3>::seq_lookup_records
 984 <parley_engine::shape::shaped_text::FontMetrics>::from_harfrust_font
 967 <gogo_ui::layout::Lay>::size_at_flag'2
@@ -113,6 +113,7 @@
 672 <harfrust::buffer::Buffer>::set_glyph_flags
 660 <fontique::collection::Inner>::family
 658 <gogo_ui::layout::Lay>::content_min'2
+655 gogo_ui::draw::walk
 650 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
 647 <gogo_ui::layout::Lay>::place_children'2
 647 free
@@ -122,10 +123,8 @@
 624 gogo_text::cache_key
 604 <parley::layout::line_break::LineBoxMetrics>::add_style
 602 <harfrust::ot::map::OtMapBuilder>::add_lookups
-594 gogo_ui::draw::walk
 588 <harfrust::buffer::GlyphInfo>::init_unicode_props
 584 <fontique::collection::query::Query>::first_available_font
-582 gogo_ui::draw::clips
 582 unlink_chunk.isra.0
 570 harfrust::ot::lookup::build::build_lookup
 559 <harfrust::shaper_font::ShaperFont>::new
@@ -256,6 +255,7 @@
 183 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeDataKey, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeDataKey, parley_engine::shape::shaper::shape_segment<parley::shape::FontSelector<()>>::{closure#0}::{closure#0}>
 180 <read_fonts::model::font::blob::Blob as core::ops::deref::Deref>::deref
 180 <read_fonts::tables::layout::FeatureList>::get
+180 gogo_ui::draw::shows_a_part
 177 <harfrust::ot::lookup::build::Source>::class_pairs
 175 <read_fonts::tables::gpos::Gpos>::script_list
 175 <read_fonts::tables::gsub::Gsub>::script_list
@@ -503,7 +503,7 @@
 35 <read_fonts::model::font::tables::Tables>::gsub_data
 35 <read_fonts::tables::gsub::MultipleSubstFormat1>::sequence_offsets_byte_range
 35 <std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<read_fonts::model::font::cache::TableCache<read_fonts::model::font::cache::MetricsTable>>>::initialize<<std::sync::once_lock::OnceLock<read_fonts::model::font::cache::TableCache<read_fonts::model::font::cache::MetricsTable>>>::get_or_init<<read_fonts::model::font::SharedFont>::h_metric_records::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}
-34 0x0000000004e16680
+34 0x0000000004e17680
 34 alloc::sync::arcinner_layout_for_value_layout
 34 core::ptr::drop_glue::<gogo_ui::layout::Tables>
 33 <fontique::collection::Collection>::register_fonts
@@ -519,7 +519,6 @@
 31 <read_fonts::tables::gpos::PairPosFormat2>::class_def1
 31 <u32 as core::fmt::Display>::fmt
 31 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
-30 <gogo_ui::prop::TextFit as gogo_ui::prop::PropValue>::read
 30 <gogo_ui::runtime::Runtime>::take_settled_arrangements
 30 <harfrust::ot::LayoutTable>::get_required_language_feature
 29 <std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<alloc::boxed::Box<dyn core::any::Any + core::marker::Send + core::marker::Sync>>>::initialize<<std::sync::once_lock::OnceLock<alloc::boxed::Box<dyn core::any::Any + core::marker::Send + core::marker::Sync>>>::get_or_init<read_fonts::model::font::interop::_get_or_init_shaping_data<harfrust::shaper_font::layout_cache::{closure#0}>::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}
