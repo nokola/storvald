@@ -196,7 +196,7 @@ impl PageUi {
         for (i, n) in window.into_iter().enumerate() {
             self.page.values[first as usize + i] = Value::VNum(n as f32);
         }
-        self.runtime.set_prop(node, PropKey::Window, Value::VList(first, 4));
+        self.runtime.set_prop_raw(node, PropKey::Window, Value::VList(first, 4));
     }
 
     /// Takes the picture off `surface`, a `Surface draw=picture` of

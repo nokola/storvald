@@ -14,6 +14,7 @@
 //!
 //! Decodes png and jpeg. Cargo features `webp` and `bmp` add those.
 
+use gogo_ui::prop::{Loading, PropValue};
 use gogo_ui::reload::{BuildTables, BuiltPage};
 use gogo_ui::{ImageKey, Images, Kind, PropKey, Value, WholeSizePx};
 
@@ -76,6 +77,7 @@ fn other_format_size(_bytes: &[u8]) -> Option<WholeSizePx> {
 fn lazy_pictures(images: &Images, pages: &[BuiltPage<'_>]) -> Vec<bool> {
     let mut is_lazy: Vec<bool> = vec![false; images.len()];
     let mut is_shown_at_once: Vec<bool> = vec![false; images.len()];
+    let lazy: Value = Loading::Lazy.into_value();
     for built in pages {
         let page = built.page;
         for node in page.nodes {
@@ -91,7 +93,7 @@ fn lazy_pictures(images: &Images, pages: &[BuiltPage<'_>]) -> Vec<bool> {
                 _ => None,
             });
             let Some(source) = source else { continue };
-            let says_lazy: bool = props.iter().any(|p| matches!((p.key, p.value), (PropKey::Loading, Value::VIdent(word)) if page.strings.get(word.index()) == Some(&"lazy")));
+            let says_lazy: bool = props.iter().any(|p| p.key == PropKey::Loading && p.value == lazy);
             if says_lazy {
                 is_lazy[source.index()] = true;
             } else {

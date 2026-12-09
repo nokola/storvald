@@ -3,6 +3,7 @@
 //! `when` response, a pose — slides there from what shows; the rules that
 //! make it snap instead (the first value, a hidden node, `set_prop_instant`,
 //! `go_instant`); and the load checks (gogo-spec.md "Transitions").
+use gogo_ui::prop;
 use gogo_ui::page::{ArrangementId, NodeId, PropKey, Value};
 use gogo_ui::runtime::{Resolved, Runtime, resolve_animated};
 use gogo_ui::{Compiled, Page, compile};
@@ -52,14 +53,14 @@ fn a_code_write_slides_and_a_write_mid_slide_turns_around() {
     let mut rt = Runtime::new(&page);
     let r = resolve_animated(&page, &mut rt);
     assert!(near(num(&page, &r, bar, PropKey::Opacity), 0.0));
-    rt.set_prop(bar, PropKey::Opacity, Value::VNum(1.0));
+    rt.set_prop(bar, prop::OPACITY, 1.0);
     let r = resolve_animated(&page, &mut rt);
     assert!(near(num(&page, &r, bar, PropKey::Opacity), 0.0), "starts where it shows");
     assert!(rt.is_moving(), "a slide is motion for the idle gate");
     rt.tick(&mut page, 0.5);
     let r = resolve_animated(&page, &mut rt);
     assert!(near(num(&page, &r, bar, PropKey::Opacity), 0.5));
-    rt.set_prop(bar, PropKey::Opacity, Value::VNum(0.0));
+    rt.set_prop(bar, prop::OPACITY, 0.0);
     let r = resolve_animated(&page, &mut rt);
     assert!(near(num(&page, &r, bar, PropKey::Opacity), 0.5), "turns around from 0.5, no jump");
     rt.tick(&mut page, 0.5);
@@ -82,7 +83,7 @@ fn the_group_sugar_names_each_property_and_margin_is_four_edges() {
     assert_eq!(keys, vec![PropKey::MarginLeft, PropKey::MarginTop, PropKey::MarginRight, PropKey::MarginBottom, PropKey::Opacity]);
     let mut rt = Runtime::new(&page);
     resolve_animated(&page, &mut rt);
-    rt.set_prop(bar, PropKey::MarginLeft, Epx(100.0));
+    rt.set_prop(bar, prop::MARGIN_LEFT, Epx(100.0));
     let r = resolve_animated(&page, &mut rt);
     assert!(near_epx(margin_left(&r, bar), Epx(0.0)), "an unset margin slides from 0");
     rt.tick(&mut page, 0.25);
@@ -110,19 +111,19 @@ fn set_prop_instant_snaps_and_a_following_write_slides_from_it() {
     let bar = page.find("bar").unwrap();
     let mut rt = Runtime::new(&page);
     resolve_animated(&page, &mut rt);
-    rt.set_prop_instant(bar, PropKey::Opacity, Value::VNum(0.8));
+    rt.set_prop_instant(bar, prop::OPACITY, 0.8);
     let r = resolve_animated(&page, &mut rt);
     assert!(near(num(&page, &r, bar, PropKey::Opacity), 0.8), "no slide");
     assert!(!rt.is_moving());
-    rt.set_prop_instant(bar, PropKey::Opacity, Value::VNum(0.2));
-    rt.set_prop(bar, PropKey::Opacity, Value::VNum(1.0));
+    rt.set_prop_instant(bar, prop::OPACITY, 0.2);
+    rt.set_prop(bar, prop::OPACITY, 1.0);
     let r = resolve_animated(&page, &mut rt);
     assert!(near(num(&page, &r, bar, PropKey::Opacity), 0.2), "the slide starts at the instant value, not at 0.8");
     rt.tick(&mut page, 0.5);
     let r = resolve_animated(&page, &mut rt);
     assert!(near(num(&page, &r, bar, PropKey::Opacity), 0.6));
     // An instant write mid-slide stops it where told.
-    rt.set_prop_instant(bar, PropKey::Opacity, Value::VNum(1.0));
+    rt.set_prop_instant(bar, prop::OPACITY, 1.0);
     let r = resolve_animated(&page, &mut rt);
     assert!(near(num(&page, &r, bar, PropKey::Opacity), 1.0));
     assert!(!rt.is_moving());
@@ -141,7 +142,7 @@ fn the_first_value_and_a_hidden_node_never_slide() {
     assert!(near(num(&page, &r, bar, PropKey::Opacity), 0.3), "the first look lands as is");
     rt.set_visible(&mut page, bar, false);
     resolve_animated(&page, &mut rt);
-    rt.set_prop(bar, PropKey::Opacity, Value::VNum(0.9));
+    rt.set_prop(bar, prop::OPACITY, 0.9);
     let r = resolve_animated(&page, &mut rt);
     assert!(near(num(&page, &r, bar, PropKey::Opacity), 0.9), "hidden: nothing to watch");
     assert!(!rt.is_moving());

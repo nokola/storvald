@@ -23,12 +23,13 @@
 //!
 //! Dialect: Godot's bare-root snippets (`Check c …`) sit under a `View`
 //! here (the Rust root rule, G7003); `res://` and `on:` words unchanged.
+use gogo_ui::prop;
 use gogo_ui::compile;
 use gogo_ui::KeptFrame;
 use gogo_ui::draw::{Draw, draw};
 use gogo_ui::input::{Event, EventKind, EventList, Input, Phase, Touch};
 use gogo_ui::layout::{FixedAdvance, RectEpx};
-use gogo_ui::page::{Action, Kind, NO_CHOICE, PropKey, Color_Straight_Srgb_4xU8_RGBA, Value};
+use gogo_ui::page::{Action, Kind, NO_CHOICE, Color_Straight_Srgb_4xU8_RGBA, Value};
 use gogo_ui::runtime::{HELD, Runtime, SELECTED, resolve};
 use gogo_ui::{Compiled, Page};
 use gogo_ui::PointEpx;
@@ -91,12 +92,12 @@ impl Fx {
     fn fill_alpha(&self, name: &str) -> u8 {
         let f = self.lay();
         let (res, _) = (f.look(), f.rects());
-        res.color(&self.page, self.id(name), PropKey::Color).map_or(0, |c| c.0[3])
+        res.get(&self.page, self.id(name), prop::COLOR).map_or(0, |c| c.0[3])
     }
     fn opacity(&self, name: &str) -> f32 {
         let f = self.lay();
         let (res, _) = (f.look(), f.rects());
-        res.num(&self.page, self.id(name), PropKey::Opacity).unwrap_or(1.0)
+        res.get(&self.page, self.id(name), prop::OPACITY).unwrap_or(1.0)
     }
 }
 
@@ -414,7 +415,7 @@ fn host_with_its_own_when_builds() {
     assert!(fx.page.find("lookA/dot").is_some());
     let f = fx.lay();
     let (res, _) = (f.look(), f.rects());
-    assert_eq!(res.color(&fx.page, fx.id("a"), PropKey::Background), Some(Color_Straight_Srgb_4xU8_RGBA([0, 255, 0, 255])), "the host's own response applies");
+    assert_eq!(res.get(&fx.page, fx.id("a"), prop::BACKGROUND), Some(Color_Straight_Srgb_4xU8_RGBA([0, 255, 0, 255])), "the host's own response applies");
 }
 
 /// `_widget_host_when_tests` 13895-13903 (override-replaces): the host's

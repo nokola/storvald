@@ -5,11 +5,11 @@
 //! an anim outranks a `when` while it plays and its end pose stands until
 //! the next writer, the D63 one-writer guard (G4003) refuses the static
 //! conflict at build, and `modulate.a` is not a gogo word.
+use gogo_ui::prop;
 use gogo_ui::anim::{Channel, Finish};
 use gogo_ui::KeptFrame;
 use gogo_ui::draw::{Draw, draw};
 use gogo_ui::layout::{FixedAdvance, RectEpx};
-use gogo_ui::page::{PropKey, Value};
 use gogo_ui::runtime::{HELD, Runtime, resolve, resolve_animated};
 use gogo_ui::{Compiled, Page, compile};
 
@@ -154,7 +154,7 @@ fn an_anim_outranks_a_when_while_it_plays_and_holds_until_the_next_writer() {
     // A code write is a writer too.
     rt.play_id(&page, pop, Finish::Nothing);
     rt.tick(&mut p, 0.3);
-    rt.set_prop(b, PropKey::Scale, Value::VNum(1.0));
+    rt.set_prop(b, prop::SCALE, 1.0);
     let res = resolve_animated(&page, &mut rt);
     assert_eq!(res.motion[b.index()].scale, [1.0, 1.0], "{:?}", res.motion[b.index()]);
 }

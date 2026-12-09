@@ -7,6 +7,8 @@
 //! `reloader_off.rs` (feature off).
 mod reload_kit;
 
+use gogo_ui::prop;
+
 use gogo_ui::reload::{BuiltShape, ShapeChange, Why, same_shape, swap};
 use gogo_ui::runtime::{Item, ItemKey, ItemValue, Runtime, SELECTED, resolve};
 use gogo_ui::{AnimName, ArrangementId, ImageKey, Kind, NodeId, Page, PropKey, StrId, ThemeName, Value};
@@ -110,7 +112,7 @@ fn the_runtimes_state_carries_over_a_reload() {
     let mut old_page: Page = kit.page("page.gogo");
     let (col, list, go, title) = (old_page.find("col").unwrap(), old_page.find("list").unwrap(), old_page.find("go").unwrap(), old_page.find("title").unwrap());
     let mut old = Runtime::new(&old_page);
-    old.set_prop_instant(col, PropKey::Spacing, Epx(4.0));
+    old.set_prop_instant(col, prop::SPACING, Epx(4.0));
     old.set_scroll(list, PointEpx::new(0.0, 321.0));
     old.set_state(go, SELECTED, true);
     old.set_text(&mut old_page, title, "hello from before");
@@ -325,7 +327,7 @@ fn a_page_with_a_picture_sheet_reloads_with_the_builds_slices() {
     let mut page: Page = kit.page("page.gogo");
     let mut rt = Runtime::new(&page);
     let (pic, other) = (page.find("pic").unwrap(), page.find("other").unwrap());
-    rt.set_prop(pic, PropKey::Source, Value::VImage(cells[5]));
+    rt.set_prop(pic, prop::SOURCE, cells[5]);
     let rect_before: [u16; 4] = page.atlas_slice(cells[5]).unwrap().rect;
     assert_eq!(rect_before, [16, 16, 16, 16], "cell 5 of a grid four wide");
 

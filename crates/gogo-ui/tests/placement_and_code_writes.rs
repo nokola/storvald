@@ -3,6 +3,8 @@
 //! write used to miss (`max_length`, `select`) and the checks a seat
 //! written from code gets.
 
+use gogo_ui::prop;
+
 use gogo_ui::KeptFrame;
 use gogo_ui::compile;
 use gogo_ui::input::{Input, Key, Mods, Phase, Touch};
@@ -67,7 +69,7 @@ fn assert_same_from_code(own: &str, word: &str, value: &str, write: impl Fn(&mut
     let mut rt = runtime(&plain);
     let rest = (rect(&plain, &mut rt, "q"), rect(&plain, &mut rt, "t"));
     let (key, v) = write(&mut plain);
-    rt.set_prop(plain.find("q").unwrap(), key, v);
+    rt.set_prop_raw(plain.find("q").unwrap(), key, v);
     let code = (rect(&plain, &mut rt, "q"), rect(&plain, &mut rt, "t"));
     assert_ne!(line, rest, "`{word}={value}` on the line changes the box (or the test proves nothing)");
     assert_eq!(code, line, "`{word}` written from code gives what `{word}={value}` gives on the line (at rest: {rest:?})");
@@ -141,12 +143,12 @@ fn placement_words_written_from_code_read_as_on_the_line() {
     let mut capped = page(&host("width=fill, height=80"));
     let mut rt = runtime(&capped);
     let fill = Value::VIdent(capped.intern("fill"));
-    rt.set_prop(capped.find("q").unwrap(), PropKey::MaxWidth, fill);
+    rt.set_prop_raw(capped.find("q").unwrap(), PropKey::MaxWidth, fill);
     assert_eq!(rect(&capped, &mut rt, "q").w, Epx(360.0));
     // A number from code over a `safe` side is the whole margin.
     let lifted = page(&host("width=100, height=80, valign=bottom, margin_bottom=safe"));
     let mut rt = runtime(&lifted);
-    rt.set_prop(lifted.find("q").unwrap(), PropKey::MarginBottom, Epx(0.0));
+    rt.set_prop(lifted.find("q").unwrap(), prop::MARGIN_BOTTOM, Epx(0.0));
     assert_eq!(rect(&lifted, &mut rt, "q").y, Epx(600.0 - 80.0));
 }
 
@@ -192,24 +194,24 @@ fn a_code_write_of_max_length_caps_typing_paste_and_the_phone_keyboard() {
     assert_eq!(in_file.text(), "abc", "the file's cap");
 
     let mut typed = Field::new("");
-    typed.rt.set_prop(typed.field, PropKey::MaxLength, Value::VNum(3.0));
+    typed.rt.set_prop_raw(typed.field, PropKey::MaxLength, Value::VNum(3.0));
     typed.type_text("abcdef");
     assert_eq!(typed.text(), "abc", "typing stops at the cap code wrote");
 
     let mut pasted = Field::new("");
-    pasted.rt.set_prop(pasted.field, PropKey::MaxLength, Value::VNum(3.0));
+    pasted.rt.set_prop_raw(pasted.field, PropKey::MaxLength, Value::VNum(3.0));
     pasted.input.paste(&mut pasted.page, &mut pasted.rt, "abcdef");
     assert_eq!(pasted.text(), "abc", "a paste is cut at the cap code wrote");
 
     let mut phone = Field::new("");
-    phone.rt.set_prop(phone.field, PropKey::MaxLength, Value::VNum(3.0));
+    phone.rt.set_prop_raw(phone.field, PropKey::MaxLength, Value::VNum(3.0));
     phone.input.ime_replace(&mut phone.page, &mut phone.rt, "abcdef", 0, 0);
     assert_eq!(phone.text(), "abc", "the phone keyboard's text is cut at the cap code wrote");
 
     // A cap code takes away again: the file's word counts again.
     let mut back = Field::new(", max_length=5");
-    back.rt.set_prop(back.field, PropKey::MaxLength, Value::VNum(2.0));
-    back.rt.clear_prop(back.field, PropKey::MaxLength);
+    back.rt.set_prop_raw(back.field, PropKey::MaxLength, Value::VNum(2.0));
+    back.rt.clear_prop(back.field, prop::MAX_LENGTH);
     back.type_text("abcdefgh");
     assert_eq!(back.text(), "abcde");
 }
@@ -250,7 +252,7 @@ impl Rows {
 
     fn write_select(&mut self, word: &str) {
         let w = self.page.intern(word);
-        self.rt.set_prop(self.list, PropKey::Select, Value::VIdent(w));
+        self.rt.set_prop_raw(self.list, PropKey::Select, Value::VIdent(w));
         // The selection follows the new mode at the next tick.
         self.rt.tick(&mut self.page, 0.0);
     }
@@ -295,7 +297,7 @@ fn seat_from_code(name: &str) -> RectEpx {
     let mut page = page(SEATS);
     let mut rt = Runtime::new(&page);
     let word = page.intern(name);
-    rt.set_prop(page.find("q").unwrap(), PropKey::SeatOf, Value::VIdent(word));
+    rt.set_prop_raw(page.find("q").unwrap(), PropKey::SeatOf, Value::VIdent(word));
     rect(&page, &mut rt, "q")
 }
 

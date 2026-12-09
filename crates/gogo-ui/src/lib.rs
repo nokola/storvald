@@ -32,6 +32,7 @@ pub mod locale;
 pub mod page;
 pub mod parser;
 pub mod popup;
+pub mod prop;
 mod placement;
 pub mod reload;
 pub mod repeat;

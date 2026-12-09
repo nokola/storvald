@@ -21,12 +21,13 @@
 //! and List, a label rewritten in place, a viewport change (the full
 //! road, asserted). The effect page's Button flip must lay out nothing
 //! and re-emit under a hundred commands.
+use gogo_ui::prop;
 use gogo_ui::draw::DrawStats;
 use gogo_ui::KeptFrame;
 use gogo_ui::layout::LayoutStats;
 use gogo_ui::page::State;
 use gogo_ui::runtime::{DISABLED, FOCUSED, FOCUS_WITHIN, HELD, HOVERED, Item, ItemValue, Resolved, Runtime, SELECTED, resolve_animated};
-use gogo_ui::{ArrangementId, BASE, CompileOptions, Draw, Finish, FixedAdvance, Kind, NO_NODE, NO_STR, NodeId, Page, PropKey, RectEpx, Value, compile, compile_file_with, draw, has_errors, layout};
+use gogo_ui::{ArrangementId, BASE, CompileOptions, Draw, Finish, FixedAdvance, Kind, NO_NODE, NO_STR, NodeId, Page, PropKey, RectEpx, compile, compile_file_with, draw, has_errors, layout};
 use std::path::{Path, PathBuf};
 use gogo_ui::PointEpx;
 
@@ -638,17 +639,17 @@ fn run_script(name: &str, page: Page) -> (usize, usize) {
     // node with children hidden (the ancestor fold over static children).
     let first_static: Option<NodeId> = (0..n).map(NodeId::from_index).find(|id| roads.rt_ret.is_static(*id));
     if let Some(s) = first_static {
-        roads.step("write opacity on a static node", |_, rt| rt.set_prop(s, PropKey::Opacity, Value::VNum(0.5)));
-        roads.step("write a color on the same node", |_, rt| rt.set_prop(s, PropKey::Color, Value::VColor(gogo_ui::Color_Straight_Srgb_4xU8_RGBA([1, 2, 3, 128]))));
-        roads.step("take the opacity write back", |_, rt| rt.clear_prop(s, PropKey::Opacity));
-        roads.step("take the color write back", |_, rt| rt.clear_prop(s, PropKey::Color));
+        roads.step("write opacity on a static node", |_, rt| rt.set_prop(s, prop::OPACITY, 0.5));
+        roads.step("write a color on the same node", |_, rt| rt.set_prop(s, prop::COLOR, gogo_ui::Color_Straight_Srgb_4xU8_RGBA([1, 2, 3, 128])));
+        roads.step("take the opacity write back", |_, rt| rt.clear_prop(s, prop::OPACITY));
+        roads.step("take the color write back", |_, rt| rt.clear_prop(s, prop::COLOR));
         assert!(roads.rt_ret.is_static(s), "{name}: the node is static again once its writes are gone");
     }
     let static_parent: Option<NodeId> = (0..n).map(NodeId::from_index).find(|id| roads.rt_ret.is_static(*id) && roads.page().nodes[*id].children.1 > 0);
     if let Some(p) = static_parent {
         roads.step("hide a static parent", |page, rt| rt.set_visible(page, p, false));
         roads.step("show it again", |page, rt| rt.set_visible(page, p, true));
-        roads.step("take the visibility write back", |_, rt| rt.clear_prop(p, PropKey::Visibility));
+        roads.step("take the visibility write back", |_, rt| rt.clear_prop(p, prop::VISIBILITY));
     }
     // Stage (3), the steps layout cares about. A scroll offset on every
     // Scroll and List (the Scroll re-places its children, nothing else),

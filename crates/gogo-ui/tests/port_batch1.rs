@@ -4,6 +4,7 @@
 //! headers (`repeat=forever`, `speed=`, `autoreverse=`), `key` timing,
 //! `rotate` in the draw list, `stop` and `take_finished`, entrances
 //! under a gone ancestor.
+use gogo_ui::prop;
 use gogo_ui::anim::Finish;
 use gogo_ui::KeptFrame;
 use gogo_ui::draw::{Draw, draw};
@@ -240,12 +241,12 @@ fn show_replays_the_entrance_only_on_a_real_flip() {
     rt.show(&mut page, p, true);
     rt.tick(&mut page, 0.25);
     let r = resolve_animated(&page, &mut rt);
-    let shown = r.num(&page, p, PropKey::Opacity).unwrap_or(1.0);
+    let shown = r.get(&page, p, prop::OPACITY).unwrap_or(1.0);
     assert!((shown - 0.75).abs() < 1e-3, "the second show did not restart the entrance: {shown}");
     rt.show(&mut page, p, false);
     rt.show(&mut page, p, true);
     rt.tick(&mut page, 0.1);
     let r = resolve_animated(&page, &mut rt);
-    let replay = r.num(&page, p, PropKey::Opacity).unwrap_or(1.0);
+    let replay = r.get(&page, p, prop::OPACITY).unwrap_or(1.0);
     assert!((replay - 0.1).abs() < 1e-3, "a real flip replays from the start: {replay}");
 }

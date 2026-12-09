@@ -4,6 +4,7 @@
 //! `draw=gpu`) and there is no default. A Surface has no size of its own and holds no
 //! child. Its name in a build has a type by its `draw=`. A picture from
 //! code belongs in a Surface: an Image names a file.
+use gogo_ui::prop;
 use gogo_ui::draw::{Draw, Fit, Sampling};
 use gogo_ui::input::{EventKind, EventList, Input, Phase, Touch};
 use gogo_ui::layout::{FixedAdvance, RectEpx, TextMeasure};
@@ -164,7 +165,7 @@ impl TextMeasure for KnowsOnePicture {
 fn a_surface_does_not_take_its_picture_s_size() {
     let mut fx = Fx::new("View v { Layers l width=fill, height=fill {\n Image file source=\"\", size=hug, halign=left, valign=top\n Surface made draw=picture, size=hug, halign=left, valign=top\n} }");
     let (file, made): (NodeId, PictureSurface) = (fx.id("file"), PictureSurface::find(&fx.page, "made").unwrap());
-    fx.rt.set_prop(file, PropKey::Source, Value::VImage(ImageKey::new(7)));
+    fx.rt.set_prop(file, prop::SOURCE, ImageKey::new(7));
     fx.rt.set_picture(made, ImageKey::new(7));
     fx.rt.tick(&mut fx.page, 0.0);
     fx.kept.frame_retained(&mut fx.rt, &fx.page, RectEpx::new(0.0, 0.0, 400.0, 800.0), &KnowsOnePicture, &mut fx.draws, None);
@@ -208,7 +209,7 @@ fn a_picture_surface_with_aspect_natural_takes_its_picture_s_shape() {
     fx.rt.set_picture(tile, ImageKey::new(7));
     fx.rt.set_picture(wide, ImageKey::new(7));
     let file: NodeId = fx.id("file");
-    fx.rt.set_prop(file, PropKey::Source, Value::VImage(ImageKey::new(7)));
+    fx.rt.set_prop(file, prop::SOURCE, ImageKey::new(7));
     fx.rt.tick(&mut fx.page, 0.0);
     fx.kept.frame_retained(&mut fx.rt, &fx.page, RectEpx::new(0.0, 0.0, 400.0, 800.0), &KnowsOnePicture, &mut fx.draws, None);
     assert_eq!((fx.rect("tile").w, fx.rect("tile").h), (Epx(75.0), Epx(50.0)));
@@ -230,10 +231,10 @@ fn a_window_gives_its_shape_to_aspect_natural_and_hug() {
     fx.rt.set_picture(tile, ImageKey::new(7));
     fx.rt.set_picture(coded, ImageKey::new(7));
     let file: NodeId = fx.id("file");
-    fx.rt.set_prop(file, PropKey::Source, Value::VImage(ImageKey::new(7)));
+    fx.rt.set_prop(file, prop::SOURCE, ImageKey::new(7));
     let first: u32 = fx.page.values.len() as u32;
     fx.page.values.extend([Value::VNum(0.0), Value::VNum(0.0), Value::VNum(150.0), Value::VNum(50.0)]);
-    fx.rt.set_prop(coded, PropKey::Window, Value::VList(first, 4));
+    fx.rt.set_prop_raw(coded, PropKey::Window, Value::VList(first, 4));
     fx.rt.tick(&mut fx.page, 0.0);
     fx.kept.frame_retained(&mut fx.rt, &fx.page, RectEpx::new(0.0, 0.0, 400.0, 800.0), &KnowsOnePicture, &mut fx.draws, None);
     assert_eq!((fx.rect("tile").w, fx.rect("tile").h), (Epx(25.0), Epx(50.0)), "a 50 x 100 window, 50 high");
@@ -244,7 +245,7 @@ fn a_window_gives_its_shape_to_aspect_natural_and_hug() {
     // lays the Surface out again.
     let second: u32 = fx.page.values.len() as u32;
     fx.page.values.extend([Value::VNum(0.0), Value::VNum(0.0), Value::VNum(100.0), Value::VNum(100.0)]);
-    fx.rt.set_prop(coded, PropKey::Window, Value::VList(second, 4));
+    fx.rt.set_prop_raw(coded, PropKey::Window, Value::VList(second, 4));
     fx.rt.tick(&mut fx.page, 0.0);
     fx.kept.frame_retained(&mut fx.rt, &fx.page, RectEpx::new(0.0, 0.0, 400.0, 800.0), &KnowsOnePicture, &mut fx.draws, None);
     assert_eq!((fx.rect("coded").w, fx.rect("coded").h), (Epx(50.0), Epx(50.0)), "a 100 x 100 window, 50 high");
@@ -301,12 +302,12 @@ fn a_surface_s_name_goes_where_any_node_is_asked_for() {
     let mut fx = Fx::new("View v { Layers l {\n Surface photo draw=picture, width=10, height=10\n Panel plate width=10, height=10\n} }");
     let photo: PictureSurface = PictureSurface::find(&fx.page, "photo").unwrap();
     let plate: NodeId = fx.id("plate");
-    fx.rt.set_prop(photo, PropKey::Width, Epx(40.0));
-    fx.rt.set_prop(plate, PropKey::Width, Epx(30.0));
+    fx.rt.set_prop(photo, prop::WIDTH, Epx(40.0));
+    fx.rt.set_prop(plate, prop::WIDTH, Epx(30.0));
     fx.frame(400.0, 800.0);
     assert_eq!((fx.kept.rects()[photo.index()].w, fx.rect("plate").w), (Epx(40.0), Epx(30.0)), "each got the width written by its name");
-    assert_eq!(fx.kept.look().ident(&fx.page, photo, PropKey::Draw), Some("picture"), "what a frame reads of it");
-    assert!(matches!(fx.page.prop(photo, PropKey::Draw), Some(Value::VIdent(_))), "the file's own word");
+    assert_eq!(fx.kept.look().prop(&fx.page, photo, PropKey::Draw).and_then(|word| word.word(&fx.page, PropKey::Draw)), Some("picture"), "what a frame reads of it");
+    assert!(matches!(fx.page.prop(photo, PropKey::Draw), Some(Value::VWord(_))), "the file's own word");
     assert!(fx.page.is_under(photo, fx.id("l")) && fx.page.is_under(plate, fx.id("l")));
     assert!(!fx.kept.look().gone(&fx.page, photo));
     fx.rt.set_visible(&mut fx.page, photo, false);
@@ -845,7 +846,7 @@ fn a_captured_mouse_s_events_go_to_its_surface() {
     let world: NodeId = quiet.id("world");
     assert!(input.captured_mouse(&quiet.page, &mut quiet.rt, quiet.kept.frame(), world, at, CapturedMouse::Move { dx: 1.0, dy: 1.0 }, Buttons::NONE, 0.0, Mods::NONE).is_empty());
     assert_eq!(input.captured_mouse(&quiet.page, &mut quiet.rt, quiet.kept.frame(), world, at, CapturedMouse::Press(Phase::Down), Buttons::PRIMARY, 0.0, Mods::NONE).len(), 1);
-    quiet.rt.set_prop(world, PropKey::Disabled, Value::VBool(true));
+    quiet.rt.set_prop(world, prop::DISABLED, true);
     quiet.frame(400.0, 800.0);
     assert!(input.captured_mouse(&quiet.page, &mut quiet.rt, quiet.kept.frame(), world, at, CapturedMouse::Press(Phase::Down), Buttons::PRIMARY, 0.0, Mods::NONE).is_empty());
 

@@ -10,6 +10,8 @@
 //! (`Awake`), a PC's loop WAITS for an OS event, and Android's parks in
 //! the device's wait (`Device::wait_for_user_activity`).
 
+use gogo_ui::prop;
+
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -511,8 +513,8 @@ impl<A: App> Ui<A> {
         b.relayout(size, px_per_epx, self.program.assets());
         let bar = b.kept.rects()[names.bar.index()];
         let at: PointEpx = gogo_ui::input::edit_bar_anchor(field_rect, bar.w, bar.h, Px(size.w as f32) / px_per_epx);
-        b.runtime.set_prop(names.bar, PropKey::MarginLeft, at.x);
-        b.runtime.set_prop(names.bar, PropKey::MarginTop, at.y);
+        b.runtime.set_prop(names.bar, prop::MARGIN_LEFT, at.x);
+        b.runtime.set_prop(names.bar, prop::MARGIN_TOP, at.y);
         b.relayout(size, px_per_epx, self.program.assets());
     }
 

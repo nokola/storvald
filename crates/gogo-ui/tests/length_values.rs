@@ -5,6 +5,8 @@
 //! Needed because a plain number says no unit: written from code for a
 //! width, pixels would be read as epx with no error.
 
+use gogo_ui::prop;
+
 use gogo_ui::KeptFrame;
 use gogo_ui::anim::lerp_value;
 use gogo_ui::compile;
@@ -52,10 +54,10 @@ fn a_themes_number_is_a_length_at_a_length_property_and_plain_at_another() {
     let look = resolve(&p, &rt);
     let c: NodeId = node(&p, "c");
     assert_eq!(look.prop(&p, c, PropKey::Spacing), Some(Value::VLen(Epx(8.0))));
-    assert_eq!(look.length(&p, c, PropKey::Spacing), Some(Epx(8.0)));
-    assert_eq!(look.num(&p, c, PropKey::Spacing), None, "a length is not read as a plain number");
-    assert_eq!(look.num(&p, c, PropKey::Opacity), Some(0.5));
-    assert_eq!(look.length(&p, c, PropKey::Opacity), None, "a plain number is not read as a length");
+    assert_eq!(look.get(&p, c, prop::SPACING), Some(Epx(8.0)));
+    assert_eq!(look.prop(&p, c, PropKey::Spacing).and_then(Value::as_num), None, "a length is not read as a plain number");
+    assert_eq!(look.get(&p, c, prop::OPACITY), Some(0.5));
+    assert_eq!(look.prop(&p, c, PropKey::Opacity).and_then(Value::as_len), None, "a plain number is not read as a length");
     let kept: KeptFrame = KeptFrame::fresh(&p, look, VIEW, &FixedAdvance);
     assert_eq!(kept.rects()[c.index()].w, Epx(8.0), "`width=$gap` lays out 8 epx wide");
 }
@@ -67,12 +69,12 @@ fn a_code_write_of_a_length_sizes_the_node() {
     let p: Page = page("View v {\n Rectangle r width=120, height=10, corner_radius=2, halign=left, valign=top, color=#FF0000\n}");
     let mut rt: Runtime = Runtime::new(&p);
     let r: NodeId = node(&p, "r");
-    rt.set_prop(r, PropKey::Width, Epx(250.0));
-    rt.set_prop(r, PropKey::CornerRadius, Epx(6.0));
-    rt.set_prop(r, PropKey::Opacity, 0.25);
+    rt.set_prop(r, prop::WIDTH, Epx(250.0));
+    rt.set_prop(r, prop::CORNER_RADIUS, Epx(6.0));
+    rt.set_prop(r, prop::OPACITY, 0.25);
     let look = resolve_animated(&p, &mut rt);
-    assert_eq!(look.length(&p, r, PropKey::CornerRadius), Some(Epx(6.0)));
-    assert_eq!(look.num(&p, r, PropKey::Opacity), Some(0.25));
+    assert_eq!(look.get(&p, r, prop::CORNER_RADIUS), Some(Epx(6.0)));
+    assert_eq!(look.get(&p, r, prop::OPACITY), Some(0.25));
     let kept: KeptFrame = KeptFrame::fresh(&p, look, VIEW, &FixedAdvance);
     assert_eq!(kept.rects()[r.index()].w, Epx(250.0));
 }
@@ -84,7 +86,7 @@ fn a_code_write_of_a_length_sizes_the_node() {
 fn a_plain_number_written_to_a_length_property_stops_the_program() {
     let p: Page = page("View v {\n Rectangle r width=120, height=10, color=#FF0000\n}");
     let mut rt: Runtime = Runtime::new(&p);
-    rt.set_prop(node(&p, "r"), PropKey::Width, 250.0);
+    rt.set_prop_raw(node(&p, "r"), PropKey::Width, 250.0);
 }
 
 /// A length written to a property that takes none stops the program.
@@ -93,7 +95,7 @@ fn a_plain_number_written_to_a_length_property_stops_the_program() {
 fn a_length_written_to_a_plain_property_stops_the_program() {
     let p: Page = page("View v {\n Rectangle r width=120, height=10, color=#FF0000\n}");
     let mut rt: Runtime = Runtime::new(&p);
-    rt.set_prop(node(&p, "r"), PropKey::Opacity, Epx(1.0));
+    rt.set_prop_raw(node(&p, "r"), PropKey::Opacity, Epx(1.0));
 }
 
 /// A slide between two lengths passes through lengths; a length and a

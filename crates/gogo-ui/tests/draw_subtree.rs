@@ -2,10 +2,10 @@
 //! of entries `draw` gives it — so a text callout's bake draws through the
 //! screen's walk — starting at full opacity (an ancestor's `opacity=` is
 //! the screen's, not the subtree's), and empty for a node with no rect.
+use gogo_ui::prop;
 use gogo_ui::draw::{Draw, draw, draw_subtree};
 use gogo_ui::KeptFrame;
 use gogo_ui::layout::{FixedAdvance, RectEpx};
-use gogo_ui::page::{PropKey, Value};
 use gogo_ui::runtime::{Runtime, resolve_animated};
 use gogo_ui::{Compiled, NodeId, compile};
 
@@ -36,7 +36,7 @@ fn a_subtree_is_the_screen_walks_run_for_that_node() {
     let mut rt = Runtime::new(&c.page);
     // Rotation is MOTION — a code write (the callout's `set_geometry` road)
     // or a `when` response — and only the animated resolve carries it.
-    rt.set_prop(named(&c, "plate"), PropKey::Rotate, Value::VNum(30.0));
+    rt.set_prop(named(&c, "plate"), prop::ROTATE, 30.0);
     let f = KeptFrame::fresh(&c.page, resolve_animated(&c.page, &mut rt), RectEpx::new(0.0, 0.0, 200.0, 200.0), &FixedAdvance);
     let full: Vec<Draw> = draw(&c.page, f.frame());
     let whole: Vec<Draw> = draw_subtree(&c.page, f.frame(), NodeId::new(0));

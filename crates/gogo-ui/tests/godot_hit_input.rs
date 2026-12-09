@@ -18,10 +18,11 @@
 //! - `ihint.once-per-node` (8757): press-miss hint session bookkeeping (GP42 LATER).
 //! - `ioverlay.added/active/banner-gated/removed` (8767-8774): input overlay child node (GP43 CUT dev overlays).
 //! - `ioverlay.empty-banner/-top/-inside` (8791-8796): overlay banner plate rect (GP43 CUT dev overlays).
+use gogo_ui::prop;
 use gogo_ui::draw::hit;
 use gogo_ui::KeptFrame;
 use gogo_ui::layout::{FixedAdvance, RectEpx};
-use gogo_ui::page::{Page, PropKey};
+use gogo_ui::page::Page;
 use gogo_ui::runtime::{Runtime, resolve};
 use gogo_ui::{Compiled, Input, Phase, Severity, Touch, compile};
 use gogo_ui::{EdgesEpx, Epx, PointEpx};
@@ -90,7 +91,7 @@ impl Fx {
     fn interactive(&self, name: &str) -> Option<bool> {
         let f = self.lay();
         let (res, _) = (f.look(), f.rects());
-        res.bool(&self.page, self.id(name), PropKey::Interactive)
+        res.get(&self.page, self.id(name), prop::INTERACTIVE)
     }
 
     fn touch(&mut self, phase: Phase, x: f32, y: f32, t: f64) {

@@ -22,6 +22,8 @@
 //! hovers): the box under the cursor and EVERY ancestor light, and a
 //! press holds the hovered look until release. Coordinates are epx.
 
+use crate::prop;
+
 use crate::draw::hit;
 use crate::frame::Frame;
 use crate::layout::{DEFAULT_FONT_SIZE, RectEpx, SLIDER_KNOB_EPX, TOGGLE_PILL, TextMeasure};
@@ -1936,10 +1938,8 @@ impl Input {
             match rt.popup_hold(page, popup) {
                 None | Some(crate::runtime::PopupHold::NotBacks) => {}
                 Some(crate::runtime::PopupHold::Code) => {
-                    let gone: StrId = page.intern_lookup("gone");
-                    debug_assert!(gone != NO_STR, "a Popup that code showed, in a page whose file never writes `gone`: write `visibility=gone` on the Popup's line");
-                    if gone != NO_STR {
-                        rt.set_prop(popup, PropKey::Visibility, Value::VIdent(gone));
+                    if let Some(gone) = PropKey::Visibility.word_value("gone") {
+                        rt.set_prop_raw(popup, PropKey::Visibility, gone);
                         return Some(EventList::new());
                     }
                 }
@@ -1990,9 +1990,9 @@ impl Input {
             }
         }
         match p.kind {
-            Kind::Slider => rt.set_prop(p.node, PropKey::Value, Value::VNum(p.value_from)),
+            Kind::Slider => rt.set_prop(p.node, prop::VALUE, p.value_from),
             Kind::Toggle => {
-                rt.set_prop(p.node, PropKey::Value, Value::VNum(p.value_from));
+                rt.set_prop(p.node, prop::VALUE, p.value_from);
                 rt.set_state(p.node, SELECTED, p.value_from >= 0.5);
             }
             _ => {}
@@ -2396,7 +2396,7 @@ impl Input {
             _ => max,
         };
         if v != was {
-            rt.set_prop(f, PropKey::Value, Value::VNum(v));
+            rt.set_prop(f, prop::VALUE, v);
             self.push_event(page, rt, events, f, EventKind::Change(Value::VNum(v)), event_action(page, f, "change"));
         }
     }
@@ -2406,7 +2406,7 @@ impl Input {
     /// live, `change(bool)` once per genuine transition.
     fn set_toggle(&mut self, page: &Page, rt: &mut Runtime, res: &Resolved, f: NodeId, on: bool, events: &mut EventList) {
         let was = toggle_on(rt, res, page, f);
-        rt.set_prop(f, PropKey::Value, Value::VNum(if on { 1.0 } else { 0.0 }));
+        rt.set_prop(f, prop::VALUE, if on { 1.0 } else { 0.0 });
         rt.set_state(f, SELECTED, on);
         if on != was {
             self.push_event(page, rt, events, f, EventKind::Change(Value::VBool(on)), event_action(page, f, "change"));
@@ -3117,7 +3117,7 @@ impl Input {
                     // set_param no-change guard, GPAR6): a press on the
                     // current value says nothing.
                     if v != value_from {
-                        rt.set_prop(node, PropKey::Value, Value::VNum(v));
+                        rt.set_prop(node, prop::VALUE, v);
                         self.push_event(page, rt, &mut events, node, EventKind::Edit(Value::VNum(v)), event_action(page, node, "edit"));
                     }
                 }
@@ -3223,7 +3223,7 @@ impl Input {
                     // One `edit` per crossed step, none for a same-value
                     // sample (GPAR6).
                     if v != value_of(rt, res, page, p.node) {
-                        rt.set_prop(p.node, PropKey::Value, Value::VNum(v));
+                        rt.set_prop(p.node, prop::VALUE, v);
                         self.push_event(page, rt, &mut events, p.node, EventKind::Edit(Value::VNum(v)), event_action(page, p.node, "edit"));
                     }
                 } else if p.kind == Kind::Toggle && !p.panning && (p.toggle_moved || (t.at.x - p.start.x).abs() >= TOGGLE_DRAG_THRESHOLD_EPX) {
@@ -3231,7 +3231,7 @@ impl Input {
                     // flips live as it crosses the middle.
                     p.toggle_moved = true;
                     let f = toggle_fraction(res, rects, p.node, t.at.x);
-                    rt.set_prop(p.node, PropKey::Value, Value::VNum(f));
+                    rt.set_prop(p.node, prop::VALUE, f);
                     rt.set_state(p.node, SELECTED, f >= 0.5);
                 } else if p.kind == Kind::Input && self.drag_handle.is_some() && !p.panning && self.focus == Some(p.node) {
                     // A handle drag moves ITS end; the selection never
@@ -3434,7 +3434,7 @@ impl Input {
                         // A drag settles to the side the knob is on; a tap goes
                         // to the other end.
                         let on = if p.toggle_moved { f >= 0.5 } else { !was };
-                        rt.set_prop(p.node, PropKey::Value, Value::VNum(if on { 1.0 } else { 0.0 }));
+                        rt.set_prop(p.node, prop::VALUE, if on { 1.0 } else { 0.0 });
                         rt.set_state(p.node, SELECTED, on);
                         if on != was {
                             self.push_event(page, rt, &mut events, p.node, EventKind::Change(Value::VBool(on)), event_action(page, p.node, "change"));
@@ -4118,7 +4118,7 @@ mod tests {
             assert_eq!(value_of(&fx.rt, &res, &fx.page, s), 35.0, "the declared value sits on a step");
             assert_eq!(res.slider_value(&fx.page, s), 35.0, "and the knob draws there");
         }
-        fx.rt.set_prop(s, PropKey::Value, Value::VNum(47.9));
+        fx.rt.set_prop(s, prop::VALUE, 47.9);
         {
             let f = fx.lay();
             let (res, _) = (f.look(), f.rects());

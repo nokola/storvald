@@ -3,11 +3,13 @@
 //! file's, a written value against a kind's default. Also the theme
 //! words every control follows, and a state written from code.
 
+use gogo_ui::prop;
+
 use gogo_ui::KeptFrame;
 use gogo_ui::compile;
 use gogo_ui::draw::{Draw, draw};
 use gogo_ui::layout::{FixedAdvance, RectEpx};
-use gogo_ui::page::{Color_Straight_Srgb_4xU8_RGBA, NodeId, Page, PropKey, Value};
+use gogo_ui::page::{Color_Straight_Srgb_4xU8_RGBA, NodeId, Page};
 use gogo_ui::runtime::{DISABLED, HELD, Runtime, SELECTED, resolve, resolve_animated};
 use gogo_ui::Epx;
 
@@ -58,7 +60,7 @@ fn a_nodes_own_when_beats_its_styles_when() {
     let b = node(&p, "b");
     let mut rt = Runtime::new(&p);
     rt.set_state(b, HELD, true);
-    assert_eq!(resolve(&p, &rt).color(&p, b, PropKey::Background), Some(GREEN), "the node's own response shows");
+    assert_eq!(resolve(&p, &rt).get(&p, b, prop::BACKGROUND), Some(GREEN), "the node's own response shows");
 }
 
 /// Between two styles the one worn later wins, whichever was declared
@@ -69,7 +71,7 @@ fn the_style_worn_later_wins_between_two_styles() {
     let b = node(&p, "b");
     let mut rt = Runtime::new(&p);
     rt.set_state(b, HELD, true);
-    assert_eq!(resolve(&p, &rt).color(&p, b, PropKey::Background), Some(BLUE), "`.B` is worn after `.A`");
+    assert_eq!(resolve(&p, &rt).get(&p, b, prop::BACKGROUND), Some(BLUE), "`.B` is worn after `.A`");
 }
 
 /// The states still rank as before: `disabled` over `held` whatever the
@@ -82,10 +84,10 @@ fn state_rank_and_line_order_still_decide_the_rest() {
     let mut rt = Runtime::new(&p);
     rt.set_state(b, HELD, true);
     rt.set_state(b, DISABLED, true);
-    assert_eq!(resolve(&p, &rt).color(&p, b, PropKey::Background), Some(RED), "the style's `disabled` outranks the node's own `held`");
+    assert_eq!(resolve(&p, &rt).get(&p, b, prop::BACKGROUND), Some(RED), "the style's `disabled` outranks the node's own `held`");
     rt.go_id(gogo_ui::page::ArrangementId::from_index(0));
     rt.set_screen(&p, gogo_ui::page::Orientation::Landscape, gogo_ui::page::ScreenClass::LandscapeSmall);
-    assert_eq!(resolve(&p, &rt).color(&p, q, PropKey::Background), Some(BLUE), "equal rank: the later line");
+    assert_eq!(resolve(&p, &rt).get(&p, q, prop::BACKGROUND), Some(BLUE), "equal rank: the later line");
 }
 
 /// `theme { font_color = … }` is the page's text color.
@@ -122,8 +124,8 @@ fn a_style_on_a_widget_line_is_refused() {
     let p = page("style Big corner_radius=7\nwidget W {\n Panel .Big width=10, height=10\n}\nwidget X {\n Panel width=10, height=10\n}\nView v { W w\n X x .Big }");
     let rt = Runtime::new(&p);
     let look = resolve(&p, &rt);
-    assert_eq!(look.length(&p, node(&p, "w"), PropKey::CornerRadius), Some(Epx(7.0)), "on the first node of the body");
-    assert_eq!(look.length(&p, node(&p, "x"), PropKey::CornerRadius), Some(Epx(7.0)), "on the instance line");
+    assert_eq!(look.get(&p, node(&p, "w"), prop::CORNER_RADIUS), Some(Epx(7.0)), "on the first node of the body");
+    assert_eq!(look.get(&p, node(&p, "x"), prop::CORNER_RADIUS), Some(Epx(7.0)), "on the instance line");
 }
 
 /// `theme { accent = … }` reaches the marks gogo draws itself: a Check's
@@ -188,9 +190,9 @@ fn a_code_write_of_disabled_sets_the_state() {
     let p = page("View v { Button b text=\"x\" }");
     let b = node(&p, "b");
     let mut rt = Runtime::new(&p);
-    rt.set_prop(b, PropKey::Disabled, Value::VBool(true));
+    rt.set_prop(b, prop::DISABLED, true);
     assert!(rt.has(b, DISABLED), "the write disables the button");
-    rt.set_prop(b, PropKey::Disabled, Value::VBool(false));
+    rt.set_prop(b, prop::DISABLED, false);
     assert!(!rt.has(b, DISABLED), "and enables it again");
 }
 
@@ -203,11 +205,11 @@ fn a_code_write_of_selected_sets_the_state() {
     let (agree, small, large) = (node(&p, "agree"), node(&p, "small"), node(&p, "large"));
     let mut rt = Runtime::new(&p);
     assert!(rt.has(small, SELECTED) && !rt.has(large, SELECTED), "the file's pick");
-    rt.set_prop(agree, PropKey::SelectedProp, Value::VBool(true));
+    rt.set_prop(agree, prop::SELECTED, true);
     assert!(rt.has(agree, SELECTED), "the write ticks the Check");
-    rt.set_prop(agree, PropKey::SelectedProp, Value::VBool(false));
+    rt.set_prop(agree, prop::SELECTED, false);
     assert!(!rt.has(agree, SELECTED), "and clears it again");
-    rt.set_prop(large, PropKey::SelectedProp, Value::VBool(true));
+    rt.set_prop(large, prop::SELECTED, true);
     assert!(rt.has(large, SELECTED), "the write picks the Radio");
     assert!(!rt.has(small, SELECTED), "and the Radio picked before lets go");
 }

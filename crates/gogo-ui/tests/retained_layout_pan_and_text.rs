@@ -7,9 +7,10 @@
 //! of a 100-row list placed 407 boxes and made 422 allocations a step;
 //! a number rewritten on a fixed-width label beside a dragged slider
 //! placed 109 of its page's 115 boxes.
+use gogo_ui::prop;
 use gogo_ui::layout::LayoutStats;
 use gogo_ui::runtime::{Item, ItemValue, Resolved, Runtime, resolve_animated};
-use gogo_ui::{FixedAdvance, NodeId, Page, PropKey, RectEpx, compile, has_errors, layout};
+use gogo_ui::{FixedAdvance, NodeId, Page, RectEpx, compile, has_errors, layout};
 use gogo_ui::{Epx, PointEpx};
 
 const VIEWPORT: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
@@ -194,7 +195,7 @@ fn a_pan_and_a_change_in_one_frame_agree_with_a_full_layout() {
     host.frame("a shorter label in the strip and a pan above it");
     // A pan beside a change that has nothing to do with it.
     host.rt.set_scroll(list, PointEpx::new(0.0, 21.0));
-    host.rt.set_prop(value, PropKey::Width, Epx(64.0));
+    host.rt.set_prop(value, prop::WIDTH, Epx(64.0));
     host.frame("a pan of the list and a wider label in the line");
     // Rows come and go under a List that stands scrolled.
     host.set_rows(3);

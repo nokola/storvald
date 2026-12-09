@@ -23,10 +23,11 @@
 //! ENGINE (not ported):
 //! - `arr.reload-ok`, `arr.reload-keeps-pose`, `arr.reload-reseeds-style-when`
 //!   (6856-6865): hot reload re-tracks the scene tree; here the shell swaps pages.
+use gogo_ui::prop;
 use gogo_ui::input::{Input, Phase, Touch};
 use gogo_ui::KeptFrame;
 use gogo_ui::layout::{FixedAdvance, RectEpx, layout};
-use gogo_ui::page::{Len, NO_NODE, NodeId, PropKey};
+use gogo_ui::page::{Len, NO_NODE, NodeId};
 use gogo_ui::runtime::{BASE, HELD, Resolved, Runtime, SELECTED, resolve, resolve_animated};
 use gogo_ui::{Compiled, Diagnostic, Orientation, Page, ScreenClass, Severity, compile};
 use gogo_ui::{Epx, PointEpx};
@@ -66,7 +67,7 @@ fn lay(page: &Page, rt: &Runtime) -> KeptFrame {
 
 /// The shown opacity of a node: the `when`/tween override, else 1.
 fn opacity(page: &Page, res: &Resolved, node: NodeId) -> f32 {
-    res.num(page, node, PropKey::Opacity).unwrap_or(1.0)
+    res.get(page, node, prop::OPACITY).unwrap_or(1.0)
 }
 
 fn near(a: f32, b: f32) -> bool {

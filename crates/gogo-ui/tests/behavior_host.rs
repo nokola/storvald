@@ -5,10 +5,12 @@
 //! runtime keeps the gesture law (`held`, `edit`/`change`, restore on
 //! cancel, the declared edges); the behavior is the pointer math.
 
+use gogo_ui::prop;
+
 use gogo_ui::input::{Event, EventKind, EventList, Input, Key, Mods, Phase, Touch};
 use gogo_ui::KeptFrame;
 use gogo_ui::layout::{FixedAdvance, RectEpx};
-use gogo_ui::page::{NodeId, Page, PropKey, Value};
+use gogo_ui::page::{NodeId, Page, Value};
 use gogo_ui::runtime::{HELD, Runtime, resolve};
 use gogo_ui::{Behavior, BehaviorSpec, Claim, CompileOptions, Cx, KEYS_ARROWS, KeyAction, Payload, compile_with};
 use gogo_ui::{Epx, PointEpx};
@@ -111,7 +113,7 @@ impl Fx {
 
     fn value(&self, node: NodeId) -> f32 {
         let res = resolve(&self.page, &self.rt);
-        res.num(&self.page, node, PropKey::Value).unwrap_or(f32::NAN)
+        res.get(&self.page, node, prop::VALUE).unwrap_or(f32::NAN)
     }
 }
 

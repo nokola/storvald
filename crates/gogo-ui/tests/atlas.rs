@@ -4,12 +4,13 @@
 //! slice becomes (a window into its picture; nine for a 9-slice; a
 //! trimmed slice placed inside its untrimmed box), layout's natural size,
 //! slices set by code, the errors, and that no hot type grew.
+use gogo_ui::prop;
 use std::collections::HashMap;
 
 use gogo_ui::KeptFrame;
 use gogo_ui::draw::{Draw, Fit, Sampling, draw};
 use gogo_ui::layout::{FixedAdvance, RectEpx};
-use gogo_ui::page::{ImageKey, ImageSlice, NO_IMAGE, PropKey, Value};
+use gogo_ui::page::{ImageKey, ImageSlice, NO_IMAGE, Value};
 use gogo_ui::runtime::{Runtime, resolve};
 use gogo_ui::{Compiled, CompileOptions, compile_with};
 use gogo_ui::Epx;
@@ -187,7 +188,7 @@ fn a_slice_set_by_code_draws_like_a_written_one() {
     let mut c = ok("atlas animals source=\"res://s/animals.png\", cell=80x80\nView v { Image i 40x40, source=\"\" }");
     let i = c.page.find("i").unwrap();
     let mut rt = Runtime::new(&c.page);
-    rt.set_prop(i, PropKey::Source, Value::VImage(ImageKey::from_slice_index(53)));
+    rt.set_prop(i, prop::SOURCE, ImageKey::from_slice_index(53));
     let f = KeptFrame::fresh(&c.page, resolve(&c.page, &rt), RectEpx::new(0.0, 0.0, 200.0, 200.0), &FixedAdvance);
     let d = draw(&c.page, f.frame());
     let window = d.iter().find_map(|d| if let Draw::Image { window, .. } = d { *window } else { None });

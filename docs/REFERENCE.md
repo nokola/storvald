@@ -976,8 +976,8 @@ View v {
   An atlas line sits at the top level of a file; its slices can be named
   anywhere below, and in a theme value (`$icon = toolbar.play`) or a
   widget param (`Tile icon=toolbar.play`).
-- **Code sets slices like pictures**: `rt.set_prop(img, PropKey::Source,
-  Value::VImage(atlas::ANIMALS[3]))` — on a repeat's slots too (a
+- **Code sets slices like pictures**: `rt.set_prop(img, prop::SOURCE,
+  atlas::ANIMALS[3])` — on a repeat's slots too (a
   repeat item carries no picture; the page's code writes each slot's
   Image).
 - **Checked at build time**: the picture is read (its header only) to
@@ -1040,7 +1040,7 @@ another kind G2002. The words:
 | `autorepeat_speed_up_sec=0.9` | With `autorepeat_per_sec=[from, to]`, and only then: seconds the pace takes to go from `from` to `to`. The waits while speeding up are a whole number, so the speed-up ends within one wait of the written time. |
 | `touch_target=off` | Marks a deliberately small interactive control. Accepted and read by nothing yet: the Rust crate has no touch-target lint. |
 | `mouse_buttons=any` | On a box with `on:pointer=` or `on:pointer_multi=`: a press of any mouse button reaches its code, and the sample's `buttons` says which are down (a painting that pans with the middle button). Unwritten, or `primary`: the primary button alone, as a control takes it; a press of another button lands nowhere, its moves and its lift included. Beside such a wire alone (G0088). A Surface that has the mouse (`capture_mouse=`) hears every button whatever this word says. |
-| `keyboard_target=off` | Takes a control out of keyboard focus (the WP app-bar pattern): Tab and the arrows skip it and it never shows a focus indicator. Code may write it (`set_prop` with the word `off`) to take a control out of the Tab order without disabling it; `clear_prop` gives the file's word back. A control switched off while it has the focus keeps its place — Tab goes on from it — and answers no key. |
+| `keyboard_target=off` | Takes a control out of keyboard focus (the WP app-bar pattern): Tab and the arrows skip it and it never shows a focus indicator. Code may write it (`set_prop_raw` with the word `off`) to take a control out of the Tab order without disabling it; `clear_prop` gives the file's word back. A control switched off while it has the focus keeps its place — Tab goes on from it — and answers no key. |
 | `interactive=true/false` | THE input switch: `true` claims input for this control, `false` makes it hit-invisible (unlike `disabled`, no restyle). Per control — never the subtree. Interactive controls answer input by default, everything else is transparent; see Input. |
 | `overlay=true` | THE layout-negotiation switch (D139), completing the node-role trio: `interactive=` is a control's relationship to input routing, `overlay=` to layout negotiation, `visibility=` to rendering presence. It cuts exactly one thing — the box's upward size contribution: no ancestor hug/minimum (and no scroll range) counts it. Everything else is untouched: placement (signed margins may hang it past the parent), draw order (declaration order, as always), clipping (a `Scroll` viewport still cuts it — a box that must beat a scroller is a popup, a different concept), hit-testing (hit order is draw order, last declared wins), focus, event routing. For boxes that sit on a parent without sizing it: touch-slop surfaces, finger pucks, drag markers, badges. Free parents only — permanent law, not a v1 gap: a flowed child holds a SEAT it can't refuse, and `Column { Layers { content ... overlay } }` already spells that case. The overlay's own inside still checks: its children validate against ITS box; a nested overlay is exempt only at its own parent boundary. Refused: with `visibility=space_only` (a seat-holder is not an overlay — a hidden overlay is `gone`), and `fill` on an axis the parent hugs with no non-overlay child (nothing determines the size). |
 | `color` | The fill of nodes that OWN a plain color (`Rectangle`, `Circle`) — their fill *is* their color; it is also an `Arc`'s stroke and the filled part of a `Slider`'s track. On anything else it's an error that points to the right channel: text is `font_color=`, fill is `background=`, a `Gradient` paints its `stops=`, whole-control fade is `opacity=`. |
@@ -1511,7 +1511,7 @@ Tiles gallery cols=2 {
 
 - `cols=N` (required — the count every `span=` is checked against) splits the
   Tiles' width into N equal units; it is a LIVE property, so code can
-  re-pack the mosaic (`rt.set_prop(tiles, PropKey::Cols, Value::VNum(3.0))`).
+  re-pack the mosaic (`rt.set_prop(tiles, prop::COLS, 3)`).
 - `spacing=N` puts N between the columns and between the rows, as on a
   Column or a Grid; with none written the cells touch. A cell of two
   units covers the gutter between them.
@@ -2538,7 +2538,7 @@ List picker select=many, spacing=4 {
 - **`select=`** — `one` (default), `many`, or `off` (activation/focus
   without selection — menus; gogo's shipped opt-out word). Closed set
   (G0057). Code may write the mode
-  (`rt.set_prop(list, PropKey::Select, …)`): the next tap follows it at
+  (`rt.set_prop(list, prop::SELECT, Select::Many)`): the next tap follows it at
   once, and at the next `tick` the selection does too: `off` lets every
   row go, `one` keeps the first selected row in the List's order.
 - **One handler on the List**: `List picker on:activate=pick` — a row
@@ -2623,8 +2623,8 @@ Button dangerRow .GalleryItem { when held background=#B00020 }  // node-level ov
   `rt.set_state(node, DISABLED, true)`
   and `rt.set_state(node, SELECTED, true)` flip a state at once and
   `rt.has(node, SELECTED)` reads one. A write of the file's word does the
-  same: `rt.set_prop(node, PropKey::Disabled, Value::VBool(true))` sets
-  the disabled state, and `PropKey::SelectedProp` the selected one.
+  same: `rt.set_prop(node, prop::DISABLED, true)` sets the disabled
+  state, and `prop::SELECTED` the selected one.
 - **`disabled` cascades** (D133 — the WPF IsEnabled law): effective = own
   OR any ancestor's own, no opt-out; re-enabling the ancestor restores each
   descendant's OWN flag, and `when disabled` fires on the effective value,
@@ -2948,7 +2948,7 @@ catches big PORTRAIT tablets, because `lotsOfSpace` covers both shapes.
   side: `bar.margin_bottom = 0`, over a line that says
   `margin_bottom=safe`, puts `bar` on the screen's edge with no inset.
 - **A seat written from code is checked like a file's**:
-  `rt.set_prop(node, PropKey::SeatOf, Value::VIdent(name))` moves `node`
+  `rt.set_prop_raw(node, PropKey::SeatOf, Value::VIdent(name))` moves `node`
   into the seat called `name` (`home` = back where its line put it). A
   name that is no declared seat, or a seat inside `node`, stops a debug
   build with a message; a release build leaves `node` at home.
@@ -3534,7 +3534,7 @@ where epx is asked does not build.
 
 | Type | What one is | Where you meet it |
 |---|---|---|
-| `Epx` | gogo's layout unit, sized for the eye | everything a page lays out: `layout.rect(node)`, a pointer sample's `at`, `set_prop(node, PropKey::Width, Epx(120.0))` |
+| `Epx` | gogo's layout unit, sized for the eye | everything a page lays out: `layout.rect(node)`, a pointer sample's `at`, `set_prop(node, prop::WIDTH, Epx(120.0))` |
 | `Px` | a device pixel | a pointer sample's `window_px`, the text engine, the renderer, a texture's size |
 | `Mpx` | the motor unit, sized for the hand | how far a pointer moved, when the answer must not change with the screen or with a view drawn smaller |
 | `Dp` | the OS's density unit (Android's dp, a desktop's logical pixel) | the notch, an ad's size, `Screen::size_dp()` |
@@ -3581,22 +3581,96 @@ The screen has the common ones as calls: `px_from_epx`, `epx_from_px`,
 each `Dp` they move.
 
 **A property's value.** A number written for a length property is a
-`Value::VLen(Epx)`, in a file and from code: `width=120` in a `.gogo`
-file, `set_prop(node, PropKey::Width, Epx(120.0))` in Rust. Read it
-back with `rt.length(page, node, PropKey::Width)`. Opacity, angles,
-scales and a control's value stay plain numbers (`Value::VNum`).
+length, in a file and from code: `width=120` in a `.gogo` file,
+`set_prop(node, prop::WIDTH, Epx(120.0))` in Rust. Opacity, angles,
+scales and a control's value are plain numbers. A plain number written
+for a length does not build: see "Properties from code" below.
 
-- **WARNING:** `set_prop` with a plain number for a length property, or
-  with a length for a plain one, stops the program with a message that
-  names the property. The check runs when the call does, not when the
-  program builds.
-- A row's field from an item follows the same rule: a length field
-  takes `ItemValue::Len(Epx(..))`.
+- A row's field from an item is checked when `set_items` runs, not
+  when the program builds: a length field takes
+  `ItemValue::Len(Epx(..))`.
 
 **`.0` reads the bare number.** Needed only where a length goes to
 something with no unit: a GPU buffer, a sine. Before you reach for it,
 divide by a length of the same unit: `sample.step.x / DRAG_EPX_PER_COUNT`
 is a plain number, and it says what the number means.
+
+## Properties from code (`prop`)
+
+Code writes a property through its key in `gogo_ui::prop` (TurboDot's
+prelude brings `prop` in). A key is named as the file writes its word,
+in capitals: `halign=` is `prop::HALIGN`, `scale.x` is `prop::SCALE_X`.
+A key knows what its property holds.
+
+```rust
+    // A key says what its property holds: a length, a plain number, a
+    // word. A value of another kind does not build.
+    host.rt.set_prop(title, prop::WIDTH, Sizing::FILL);
+    host.rt.set_prop(title, prop::OPACITY, 0.5);
+    host.rt.set_prop(title, prop::HALIGN, Halign::Right);
+    host.frame(0.0);
+    assert_eq!(host.kept.look().get(&host.page, title, prop::OPACITY), Some(0.5));
+    host.rt.clear_prop(title, prop::OPACITY);
+```
+
+| Call | What it does |
+|---|---|
+| `rt.set_prop(node, key, value)` | Writes the property. The write wins over the file, and slides when the property has a `transition`. |
+| `rt.set_prop_instant(node, key, value)` | The same write, landing at once. |
+| `rt.clear_prop(node, key)` | Takes the write back: the file's value shows again. |
+| `look.get(page, node, key)` | Reads what the property shows now, as the key's type. `look` is the page's resolved look (`kept.look()`). `None`: nothing wrote the property. |
+
+**What each key holds.**
+
+| Holds | Keys | You write |
+|---|---|---|
+| `Epx` | `FONT_SIZE`, `SPACING`, `THICKNESS`, `BORDER_THICKNESS`, `ROW_HEIGHT`, `CORNER_RADIUS` and its four corners (`CORNER_RADIUS_TOP_LEFT`), `MARGIN` and `PADDING` and their four sides (`MARGIN_LEFT`), `MIN_WIDTH`, `MIN_HEIGHT`, `MAX_WIDTH`, `MAX_HEIGHT`, `TRANSLATE_X`, `TRANSLATE_Y` | `Epx(12.0)` |
+| `Sizing` | `WIDTH`, `HEIGHT` | `Epx(120.0)`, `Sizing::FILL`, `Sizing::Fill(2.0)` for `fill(2)`, `Sizing::HUG` |
+| `SizeEpx` | `SIZE`, `MIN_SIZE` | `SizeEpx::new(48.0, 48.0)` |
+| `f32` | `OPACITY`, `DISABLED_OPACITY`, `COLOR_A`, `SCALE`, `SCALE_X`, `SCALE_Y`, `ROTATE`, `ANGLE`, `SWEEP`, `ARC_FROM`, `REVEAL_X`, `REVEAL_Y`, `VALUE`, `MIN`, `MAX`, `STEP`, `AUTOREPEAT_AFTER_SEC`, `AUTOREPEAT_SPEED_UP_SEC`, `stop_offset(n)` | `0.5` |
+| `u32` | `COLS`, `COL_SPAN`, `ROW_SPAN`, `SPAN`, `MAX_LENGTH` | `3` |
+| `bool` | `DISABLED`, `SELECTED`, `TOGGLE`, `OVERLAY`, `INTERACTIVE`, `WRAP`, `CLIP_TEXT`, `CLIP_CONTENTS`, `FULL_ROW`, `TAP_PULSE`, `CAPTURE_MOUSE`, `DEPTH` | `true` |
+| `Color_Straight_Srgb_4xU8_RGBA` | `BACKGROUND`, `COLOR`, `BORDER_COLOR`, `FONT_COLOR`, `SELECTION_COLOR`, `stop_color(n)` | a color |
+| `ImageKey` | `SOURCE` | a picture's key, an atlas slice (`atlas::ANIMALS[3]`) |
+| `(f32, f32)` | `PIVOT`, `FROM`, `TO` | `(0.5, 0.5)`, a point of the box |
+| a word | `HALIGN` and `HORIZONTAL_ALIGNMENT` (`Halign`), `VALIGN` and `VERTICAL_ALIGNMENT` (`Valign`), `VISIBILITY` (`Visibility`), `FIT` (`Fit`), `TEXT_FIT` (`TextFit`), `TEXT_FLIP` (`TextFlip`), `ALLOW` (`Allow`), `BARS` (`Bars`), `CELLS` (`Cells`), `ORIENTATION` (`Axis`), `SELECT` (`Select`), `FILL` (`GradientKind`), `REPEAT` (`GradientRepeat`), `LOADING` (`Loading`), `SAMPLING` (`Sampling`), `MOUSE_BUTTONS` (`MouseButtons`) | `Halign::Right` |
+
+- A word's enum is in `prop` too, and its cases are the file's words:
+  `visibility=space_only` is `Visibility::SpaceOnly`. The file's word
+  `none` is `TextFit::NoFit`, `TextFlip::NoFlip` and
+  `GradientRepeat::NoRepeat`.
+- `from=` holds two kinds: a point of the box on a Gradient
+  (`prop::FROM`), an angle on an Arc (`prop::ARC_FROM`).
+- A gradient's stops are calls, counted from 1: `prop::stop_color(3)`
+  is the file's `stop3.color`.
+
+**A value of another kind does not build.** A plain number written for
+a width:
+
+```text
+error[E0277]: this property holds `Sizing`, and `{float}` is not one
+  |
+5 |     rt.set_prop(node, prop::WIDTH, 120.0);
+  |                                    ^^^^^ write a `Sizing` here
+  |
+  = note: a length is written `Epx(120.0)`; a plain number (`0.5`) has no unit
+```
+
+**A property with no key in `prop`.** Its value has no one Rust type: a
+widget's own parameter, a list (`stops=`, `dash=`, `border_dash=`,
+`areas=`, `autorepeat_per_sec=`), `window=`, `aspect=`, `automatic=`,
+`seat=`, `side=`, `align=`, `touch_target=`, `keyboard_target=`,
+`release=`, `draw=`, and the words `safe` (a margin, a padding) and
+`fill` (`max_width`, `max_height`). Code writes one as gogo stores it:
+`rt.set_prop_raw(node, PropKey::SeatOf, Value::VIdent(name))`
+(`set_prop_raw_instant` lands at once), and reads one with
+`look.prop(page, node, PropKey::SeatOf)`. A text has `set_text`, a font
+`set_font`.
+
+- **WARNING:** `set_prop_raw` with a value of the wrong kind (a plain
+  number for a length) stops the program with a message that names the
+  property. The check runs when the call does, not when the program
+  builds.
 
 ## Host API (the `gogo-ui` crate)
 
@@ -3701,7 +3775,8 @@ glide freezes mid-flight until the next input.
 | `rt.set_ad_loaded(&page, ad_banner, true)` | An ad is loaded in that `AdBanner` box: its `ad_loaded` state, which `when ad_loaded` in its block reads. |
 | `rt.set_theme_variant(&page, name)`, `rt.theme_color`, `rt.theme_number` | Switch the theme variant; read a theme value from code. |
 | `rt.set_locale`, `rt.translate`, `rt.set_key`, `rt.set_text`, `rt.text_of` | Languages and texts (see Translations). |
-| `rt.set_prop` / `set_prop_instant` / `clear_prop` | Write any property from code: sliding by its `transition`, at once, and taking the write back. |
+| `rt.set_prop` / `set_prop_instant` / `clear_prop` | Write a property from code through its typed key (`prop::WIDTH`): sliding by its `transition`, at once, and taking the write back. See "Properties from code". |
+| `rt.set_prop_raw` / `set_prop_raw_instant` | The same two writes for a property with no typed key, given as gogo stores it (`PropKey`, `Value`). |
 | `rt.set_font(page, node, &key)` / `clear_font(node)` | Write a node's font from code, and take the write back. `key` is a `FontKey`: a text engine hands one out for a face it holds (`gogo-text`'s `add_face`, `add_system_face`, `face_key`), so a text no face is under cannot be written this way. `key.styled(is_bold, is_italic)` is the same face drawn bold or italic. |
 | `rt.set_visibility` | Write one of the three `visibility=` words: `Visibility::Visible`, `SpaceOnly` (the room kept, nothing drawn), `Gone`. |
 | `rt.set_visible`, `rt.show` | Show or hide a node. Both play its `on:show`/`on:hide` anims: `show` at once, `set_visible` on the next frame. |

@@ -9,9 +9,11 @@
 //! frame loop's idle gate asks it AFTER the layout pass, where glides
 //! are armed.
 
+use gogo_ui::prop;
+
 use gogo_ui::compile;
 use gogo_ui::layout::{FixedAdvance, RectEpx, layout};
-use gogo_ui::page::{NodeId, Page, PropKey, Value};
+use gogo_ui::page::{NodeId, Page};
 use gogo_ui::runtime::{Runtime, resolve_animated};
 
 const BARS: &str = "widget Bar $value=0, $min=0, $max=10 {\n    behavior slider by $value in $min..$max\n    state_builtin focused, held\n    transition duration=0.2\n    Layers width=fill, height=20 {\n        slot track width=fill, height=fill {\n            slot progress automatic=length by $value in $min..$max { Rectangle width=fill, height=fill, color=#FF0000FF }\n        }\n        Label lab text=$value\n    }\n}\nView v {\n    Column width=fill {\n        repeat rows capacity=2 { Bar b width=fill }\n    }\n}\n";
@@ -90,8 +92,8 @@ fn a_rows_fill_reads_the_live_range() {
     let mut fx = Fx::new();
     let root1 = fx.page.find("rows/1/b").unwrap();
     let progress1 = fx.page.find("rows/1/b/progress").unwrap();
-    fx.rt.set_prop(root1, PropKey::Min, Value::VNum(0.0));
-    fx.rt.set_prop(root1, PropKey::Max, Value::VNum(1.0));
+    fx.rt.set_prop(root1, prop::MIN, 0.0);
+    fx.rt.set_prop(root1, prop::MAX, 1.0);
     fx.rt.set_value(&mut fx.page, root1, 0.7);
     fx.shown(progress1);
     fx.rt.tick(&mut fx.page, 0.3);

@@ -45,6 +45,8 @@ fn is_word(page: &Page, v: Value, word: &str) -> bool {
 fn size_of(page: &Page, v: Value) -> Result<Len, PlacementSlip> {
     match v {
         Value::VLen(length) => Ok(Len::Exact(length)),
+        Value::VFill(weight) => Ok(Len::Fill(weight)),
+        Value::VHug(weight) => Ok(Len::Hug(weight)),
         Value::VIdent(id) => {
             let word: &str = page.str(id);
             if word.eq_ignore_ascii_case("fill") {
@@ -94,15 +96,13 @@ fn length_of(page: &Page, v: Value) -> Result<Epx, PlacementSlip> {
 /// `start`/`end` wait for right-to-left layouts (G14), where margins and
 /// direction turn together.
 fn align_of(page: &Page, v: Value, horizontal: bool) -> Result<Align, PlacementSlip> {
-    if let Value::VIdent(id) = v {
-        match (page.str(id), horizontal) {
-            ("left", true) | ("top", false) => return Ok(Align::Start),
-            ("center", _) => return Ok(Align::Center),
-            ("right", true) | ("bottom", false) => return Ok(Align::End),
-            _ => {}
-        }
+    let key: PropKey = if horizontal { PropKey::Halign } else { PropKey::Valign };
+    match (v.word(page, key), horizontal) {
+        (Some("left"), true) | (Some("top"), false) => Ok(Align::Start),
+        (Some("center"), _) => Ok(Align::Center),
+        (Some("right"), true) | (Some("bottom"), false) => Ok(Align::End),
+        _ => Err(PlacementSlip::Alignment),
     }
-    Err(PlacementSlip::Alignment)
 }
 
 impl Placement {

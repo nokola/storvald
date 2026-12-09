@@ -12,11 +12,13 @@
 //! CONTINUOUS slider (the stock 1.0-when-step-0 unit would jump a 0..1
 //! effect slider end to end); a stepped instance steps by `step=`.
 
+use gogo_ui::prop;
+
 use gogo_ui::compile;
 use gogo_ui::KeptFrame;
 use gogo_ui::input::{Event, EventKind, EventList, Input, Key, Mods, Phase, Touch};
 use gogo_ui::layout::{FixedAdvance, RectEpx};
-use gogo_ui::page::{NodeId, Page, PropKey, Value};
+use gogo_ui::page::{NodeId, Page, Value};
 use gogo_ui::runtime::{DISABLED, Resolved, Runtime, resolve};
 use gogo_ui::PointEpx;
 
@@ -52,7 +54,7 @@ impl Fx {
 
     fn value(&self, node: NodeId) -> f32 {
         let res = resolve(&self.page, &self.rt);
-        res.num(&self.page, node, PropKey::Value).unwrap_or(f32::NAN)
+        res.get(&self.page, node, prop::VALUE).unwrap_or(f32::NAN)
     }
 
     fn res(&self) -> Resolved {

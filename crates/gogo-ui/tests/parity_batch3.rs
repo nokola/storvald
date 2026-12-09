@@ -5,6 +5,7 @@
 //! of the per-rule pins (`godot_*.rs`, un-ignored with E4); these cover
 //! the rest and the two design calls (one hex form, one child in
 //! `empty { }`).
+use gogo_ui::prop;
 use gogo_ui::page::{Len, PropKey, Color_Straight_Srgb_4xU8_RGBA, State, Value};
 use gogo_ui::runtime::{BASE, HELD, Runtime, resolve_animated};
 use gogo_ui::{Compiled, compile};
@@ -41,12 +42,12 @@ fn base_is_the_rest_end_of_a_builtin_flip_and_home_mirrors_it() {
     resolve_animated(&page, &mut rt);
     rt.tick(&mut page, 0.5);
     let r = resolve_animated(&page, &mut rt);
-    assert_eq!(r.color(&page, b, PropKey::Background), Some(Color_Straight_Srgb_4xU8_RGBA([99, 99, 99, 255])), "half way up after 0.5 s of the 1 s rule");
+    assert_eq!(r.get(&page, b, prop::BACKGROUND), Some(Color_Straight_Srgb_4xU8_RGBA([99, 99, 99, 255])), "half way up after 0.5 s of the 1 s rule");
     rt.set_state(b, HELD, false);
     resolve_animated(&page, &mut rt);
     rt.tick(&mut page, 0.5);
     let r = resolve_animated(&page, &mut rt);
-    assert_eq!(r.color(&page, b, PropKey::Background), Some(Color_Straight_Srgb_4xU8_RGBA([33, 33, 33, 255])), "the release mirrors the entering rule");
+    assert_eq!(r.get(&page, b, prop::BACKGROUND), Some(Color_Straight_Srgb_4xU8_RGBA([33, 33, 33, 255])), "the release mirrors the entering rule");
 
     let c = ok("arrangement wide\ntransition base -> wide duration=1, easing=linear\nwhen wide { bar.width = 300 }\nView v { Panel bar width=100, height=20, halign=left, valign=top }");
     let mut page = c.page;
@@ -182,7 +183,7 @@ fn the_suffix_at_the_slot_sets_the_alpha() {
             rt.variant = page.intern_lookup(v);
         }
         let r = resolve_animated(&page, &mut rt);
-        r.color(&page, n, PropKey::Background).unwrap()
+        r.get(&page, n, prop::BACKGROUND).unwrap()
     }
     let a = |o: f32| (o * 255.0).round() as u8;
     assert_eq!(bg("View v { Panel p background=#00000080/0.5 }", "p", None), Color_Straight_Srgb_4xU8_RGBA([0, 0, 0, a(0.5)]), "a pasted 8-digit hex takes the suffix");
@@ -229,5 +230,5 @@ fn a_child_response_times_by_the_declaring_scope() {
     resolve_animated(&page, &mut rt);
     rt.tick(&mut page, 0.5);
     let r = resolve_animated(&page, &mut rt);
-    assert_eq!(r.color(&page, flash, PropKey::Color), Some(Color_Straight_Srgb_4xU8_RGBA([99, 99, 99, 255])), "half way, timed by b's own rule");
+    assert_eq!(r.get(&page, flash, prop::COLOR), Some(Color_Straight_Srgb_4xU8_RGBA([99, 99, 99, 255])), "half way, timed by b's own rule");
 }

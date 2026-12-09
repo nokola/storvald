@@ -44,11 +44,12 @@
 //! - reg.create / reg.bad-script-not-registered (11052, 11073): GDScript
 //!   factory door. `_store_guard_tests` (all 3): asset-store packaging
 //!   files (LICENSE, plugin.cfg, host-name scan).
+use gogo_ui::prop;
 use gogo_ui::compile::CompileOptions;
 use gogo_ui::KeptFrame;
 use gogo_ui::draw::{Draw, draw};
 use gogo_ui::layout::{FixedAdvance, RectEpx};
-use gogo_ui::page::{Align, Kind, PropKey, Color_Straight_Srgb_4xU8_RGBA};
+use gogo_ui::page::{Align, Kind, Color_Straight_Srgb_4xU8_RGBA};
 use gogo_ui::runtime::{Runtime, resolve};
 use gogo_ui::{Compiled, NodeId, Page, compile, compile_with};
 use gogo_ui::Epx;
@@ -105,7 +106,7 @@ fn view_fixture_builds_with_its_include_and_a_broken_file_does_not() {
     let f = lay(&page, &rt, 400.0, 800.0);
     let (res, _) = (f.look(), f.rects());
     let swatch = id(&page, "swatch");
-    assert_eq!(res.color(&page, swatch, PropKey::Color), Some(Color_Straight_Srgb_4xU8_RGBA([0xEB, 0x64, 0x28, 0xFF])), "the include's $swatchTest reaches the swatch");
+    assert_eq!(res.get(&page, swatch, prop::COLOR), Some(Color_Straight_Srgb_4xU8_RGBA([0xEB, 0x64, 0x28, 0xFF])), "the include's $swatchTest reaches the swatch");
     assert!(res.gone(&page, gogo_ui::NodeId::new(0)), "the root's `visibility=gone` holds");
     let root = res.placement[0];
     assert_eq!(root.valign, Align::End, "{root:?}");
@@ -126,7 +127,7 @@ fn panel_root_component_is_the_styled_box() {
     let rt = Runtime::new(&page);
     let f = lay(&page, &rt, 400.0, 300.0);
     let (res, rects) = (f.look(), f.rects());
-    assert_eq!(res.color(&page, gogo_ui::NodeId::new(0), PropKey::Background), Some(Color_Straight_Srgb_4xU8_RGBA([0x11, 0x22, 0x33, 0xFF])));
+    assert_eq!(res.get(&page, gogo_ui::NodeId::new(0), prop::BACKGROUND), Some(Color_Straight_Srgb_4xU8_RGBA([0x11, 0x22, 0x33, 0xFF])));
     assert_eq!(res.placement[0].padding, [Epx(8.0), Epx(8.0), Epx(8.0), Epx(8.0)], "{:?}", res.placement[0]);
     assert_eq!((rects[0].w, rects[0].h), (Epx(120.0), Epx(40.0)), "{rects:?}");
 }
@@ -399,8 +400,8 @@ fn button_minimum_follows_a_live_child_and_skips_a_gone_one() {
     let mut rt = Runtime::new(&page);
     let block = id(&page, "block");
     assert_eq!(size(&page, lay(&page, &rt, 600.0, 400.0).rects(), "grows"), (Epx(120.0), Epx(30.0)));
-    rt.set_prop(block, PropKey::Width, Epx(150.0));
-    rt.set_prop(block, PropKey::Height, Epx(40.0));
+    rt.set_prop(block, prop::WIDTH, Epx(150.0));
+    rt.set_prop(block, prop::HEIGHT, Epx(40.0));
     assert_eq!(size(&page, lay(&page, &rt, 600.0, 400.0).rects(), "grows"), (Epx(150.0), Epx(40.0)));
     rt.set_visible(&mut page, block, false);
     assert_eq!(size(&page, lay(&page, &rt, 600.0, 400.0).rects(), "grows"), (Epx(0.0), Epx(0.0)), "a gone child leaves no minimum behind");
@@ -524,9 +525,9 @@ fn view_root_minimum_answers_live_and_forgets_a_transient() {
     let fixed = ok("View vFixed width=300 {\n    Rectangle vWide 500x50, halign=left, valign=top\n}\n");
     assert_eq!(floor(&fixed.page, &Runtime::new(&fixed.page)), (Epx(300.0), Epx(50.0)), "an exact axis is owned by the declared size");
     let block = id(&page, "vBlock");
-    rt.set_prop(block, PropKey::Height, Epx(3742.0));
+    rt.set_prop(block, prop::HEIGHT, Epx(3742.0));
     assert_eq!(floor(&page, &rt).1, Epx(3742.0));
-    rt.set_prop(block, PropKey::Height, Epx(80.0));
+    rt.set_prop(block, prop::HEIGHT, Epx(80.0));
     assert_eq!(floor(&page, &rt).1, Epx(80.0), "a settled child leaves no trace");
     // The root's own declared floor stays 0 throughout.
     assert_eq!((resolve(&page, &rt).placement[0].min_width, resolve(&page, &rt).placement[0].min_height), (Epx(0.0), Epx(0.0)));

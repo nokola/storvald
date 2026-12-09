@@ -12,10 +12,11 @@
 //! runtime's, the kept rects a plain `layout` of that look, and the kept
 //! draw list a plain `draw` of that frame, so the savings cannot change
 //! what shows.
+use gogo_ui::prop;
 use gogo_ui::draw::{Draw, DrawStats};
 use gogo_ui::layout::LayoutStats;
 use gogo_ui::runtime::{HELD, Runtime, SELECTED};
-use gogo_ui::{ArrangementId, Finish, FixedAdvance, KeptFrame, NodeId, Page, PropKey, RectEpx, Value, compile, draw, has_errors, layout};
+use gogo_ui::{ArrangementId, Finish, FixedAdvance, KeptFrame, NodeId, Page, RectEpx, compile, draw, has_errors, layout};
 use gogo_ui::PointEpx;
 use gogo_ui::{Epx};
 
@@ -108,8 +109,8 @@ fn a_frame_that_moves_one_box_compares_the_same_nodes_whatever_the_hidden_part_h
         let handle: NodeId = host.id("handle");
         let mut last: (u32, u32) = (0, 0);
         for step in 0..4 {
-            host.rt.set_prop(handle, PropKey::MarginLeft, Epx(10.0 + step as f32 * 3.0));
-            host.rt.set_prop(handle, PropKey::MarginTop, Epx(20.0 + step as f32));
+            host.rt.set_prop(handle, prop::MARGIN_LEFT, Epx(10.0 + step as f32 * 3.0));
+            host.rt.set_prop(handle, prop::MARGIN_TOP, Epx(20.0 + step as f32));
             let (layout, draw): (LayoutStats, DrawStats) = host.frame("a margin move");
             assert!(!layout.full && !draw.full, "a margin move took the full road: {layout:?} {draw:?}");
             assert_eq!(layout.placed, 1, "a margin move placed {} boxes", layout.placed);
@@ -131,7 +132,7 @@ fn a_part_shown_and_hidden_again_shows_what_a_plain_layout_and_walk_show() {
     let press: NodeId = host.id("press");
     let strip: NodeId = host.id("strip");
     let row: NodeId = host.id("hl3");
-    host.rt.set_prop(handle, PropKey::MarginLeft, Epx(30.0));
+    host.rt.set_prop(handle, prop::MARGIN_LEFT, Epx(30.0));
     host.frame("the handle moved while the part is hidden");
     // A write on a node of the hidden part, then the part shows.
     host.rt.set_text(&mut host.page, row, "written while hidden");
@@ -140,9 +141,9 @@ fn a_part_shown_and_hidden_again_shows_what_a_plain_layout_and_walk_show() {
     host.frame("the part shows");
     host.rt.set_text(&mut host.page, row, "written in place");
     host.frame("a shown label written in place");
-    host.rt.set_prop(handle, PropKey::MarginLeft, Epx(60.0));
+    host.rt.set_prop(handle, prop::MARGIN_LEFT, Epx(60.0));
     host.frame("the handle moved while the part shows");
-    host.rt.set_prop(handle, PropKey::Opacity, Value::VNum(0.5));
+    host.rt.set_prop(handle, prop::OPACITY, 0.5);
     host.frame("the handle dims");
     // A `when` with no transition: the button's words change and no
     // write, tween or anim stands on it.
@@ -155,15 +156,15 @@ fn a_part_shown_and_hidden_again_shows_what_a_plain_layout_and_walk_show() {
     // A written word away from the value it had at the press, and back:
     // a copy of the look that kept the writes of that frame would call
     // the way back no change.
-    host.rt.set_prop(handle, PropKey::Opacity, Value::VNum(0.8));
+    host.rt.set_prop(handle, prop::OPACITY, 0.8);
     host.frame("the handle dims less");
-    host.rt.set_prop(handle, PropKey::Opacity, Value::VNum(0.5));
+    host.rt.set_prop(handle, prop::OPACITY, 0.5);
     host.frame("the handle as dim as before");
     // A state bit, a scroll offset and a write in one frame.
     host.rt.set_state(press, HELD, true);
     host.rt.scroll[strip.index()] = PointEpx::new(0.0, 12.0);
     host.rt.dirty = true;
-    host.rt.set_prop(handle, PropKey::MarginTop, Epx(90.0));
+    host.rt.set_prop(handle, prop::MARGIN_TOP, Epx(90.0));
     let (_, draw): (LayoutStats, DrawStats) = host.frame("a press, a pan and a move");
     assert!(!draw.full, "a press, a pan and a move walked the whole page: {draw:?}");
     // The press's color on its way: a tween stands on the button.
@@ -188,7 +189,7 @@ fn a_part_shown_and_hidden_again_shows_what_a_plain_layout_and_walk_show() {
     host.frame("the part hides again");
     host.rt.scroll[strip.index()] = PointEpx::new(0.0, 0.0);
     host.rt.dirty = true;
-    host.rt.clear_prop(handle, PropKey::MarginLeft);
+    host.rt.clear_prop(handle, prop::MARGIN_LEFT);
     host.frame("a write taken back and the pan undone");
     host.rt.set_visible(&mut host.page, hidden_part, true);
     host.rt.set_text(&mut host.page, row, "written as it shows");
@@ -220,14 +221,14 @@ fn an_anim_a_pulse_a_raise_and_a_seat_show_what_a_plain_walk_shows() {
     host.frame("the pulse ended");
     host.rt.set_raise(handle, 1);
     host.frame("the handle raised");
-    host.rt.set_prop(handle, PropKey::MarginLeft, Epx(12.0));
+    host.rt.set_prop(handle, prop::MARGIN_LEFT, Epx(12.0));
     host.frame("the raised handle moved");
     host.rt.set_raise(handle, 0);
     host.frame("the raise taken back");
     host.rt.go_id(ArrangementId::new(0));
     host.frame("the title sits in the seat");
     assert_eq!(host.rt.resolved().seat[title.index()], host.id("spot"), "the arrangement moved the title into the seat");
-    host.rt.set_prop(handle, PropKey::MarginLeft, Epx(40.0));
+    host.rt.set_prop(handle, prop::MARGIN_LEFT, Epx(40.0));
     host.frame("the handle moved while the title sits in the seat");
     host.rt.go_id(gogo_ui::BASE);
     host.frame("the title back home");
@@ -272,12 +273,12 @@ fn a_kept_frame_handed_another_runtime_copies_its_look_whole() {
     let second_title: NodeId = second.id("title");
     // The second runtime is at the same count of resolves as the first,
     // on a look that differs from it.
-    second.rt.set_prop(second_title, PropKey::Opacity, Value::VNum(0.5));
+    second.rt.set_prop(second_title, prop::OPACITY, 0.5);
     second.frame("the second page's title dims");
-    first.rt.set_prop(first_handle, PropKey::MarginLeft, Epx(30.0));
+    first.rt.set_prop(first_handle, prop::MARGIN_LEFT, Epx(30.0));
     first.frame("the first page's handle moves");
     // The first host's kept frame follows the second runtime's next resolve.
-    second.rt.set_prop(second_title, PropKey::Opacity, Value::VNum(0.6));
+    second.rt.set_prop(second_title, prop::OPACITY, 0.6);
     first.kept.frame_retained(&mut second.rt, &second.page, VIEWPORT, &FixedAdvance, &mut first.draws, None);
     assert!(first.kept.look() == second.rt.resolved(), "a kept frame followed another runtime's resolve as if it were its own");
 }

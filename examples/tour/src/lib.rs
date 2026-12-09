@@ -442,7 +442,7 @@ pub mod collage {
 /// Recipe "How do I place something from where layout put a node?"
 /// (`ui/fit_page.gogo`).
 pub mod fit {
-    use turbodot::gogo::{PropKey, RectEpx};
+    use turbodot::gogo::RectEpx;
     use turbodot::prelude::*;
 
     use crate::AppState;
@@ -464,7 +464,7 @@ pub mod fit {
             let room: RectEpx = layout.rect(NAMES.room);
             if room != self.fitted_for {
                 self.fitted_for = room;
-                host.ui.runtime.set_prop(NAMES.picture, PropKey::Width, room.w.min(room.h));
+                host.ui.runtime.set_prop(NAMES.picture, prop::WIDTH, room.w.min(room.h));
             }
         }
     }
@@ -1099,7 +1099,7 @@ pub mod built_names {
 mod tests {
     use std::sync::Arc;
 
-    use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA, EventList, Mods, PropKey, RectEpx, Touch};
+    use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA, EventList, Mods, RectEpx, Touch};
     use turbodot::prelude::*;
     use turbodot::screen::{EdgesEpx, Screen, SizeEpx};
     use turbodot::{FixedDeviceFacts, PlatformAsk, Program, SavedPages};
@@ -1503,7 +1503,7 @@ mod tests {
     fn code_plays_and_stops_one_lamps_copy_of_the_widgets_anim() {
         let mut host: Hosted = Hosted::new(&ui::lamps_page::PAGE);
         let is_dimming = |host: &Hosted, lamp: LampNames| -> bool { host.rt.is_playing_in(&host.page, &lamp, LampAnim::Dim) };
-        let bulb_opacity = |host: &Hosted, lamp: LampNames| -> f32 { host.kept.look().num(&host.page, lamp.bulb, PropKey::Opacity).unwrap_or(1.0) };
+        let bulb_opacity = |host: &Hosted, lamp: LampNames| -> f32 { host.kept.look().get(&host.page, lamp.bulb, prop::OPACITY).unwrap_or(1.0) };
 
         // A tap on the desk lamp plays its copy, and no other.
         host.tap(LAMPS.desk_lamp.root, 1.0);

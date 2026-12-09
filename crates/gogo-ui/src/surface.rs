@@ -46,10 +46,10 @@ impl SurfaceDraw {
         if page.nodes.get(node.index())?.kind != Kind::Surface {
             return None;
         }
-        match page.prop(node, PropKey::Draw)? {
-            Value::VIdent(word) if page.str(word) == "picture" => Some(SurfaceDraw::Picture),
-            Value::VIdent(word) if page.str(word) == "commands" => Some(SurfaceDraw::Commands),
-            Value::VIdent(word) if page.str(word) == "gpu" => Some(SurfaceDraw::Gpu),
+        match page.prop(node, PropKey::Draw)?.word(page, PropKey::Draw)? {
+            "picture" => Some(SurfaceDraw::Picture),
+            "commands" => Some(SurfaceDraw::Commands),
+            "gpu" => Some(SurfaceDraw::Gpu),
             _ => None,
         }
     }

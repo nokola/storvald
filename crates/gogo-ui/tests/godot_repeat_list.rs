@@ -28,11 +28,12 @@
 //! - `repeat.view-hook-set-items` (12692-12700): `rebuild_into`'s
 //!   `on_built` hook ordering.
 //! - `list.root-class` (12781): the root's GDScript class.
+use gogo_ui::prop;
 use gogo_ui::draw::{Draw, draw};
 use gogo_ui::KeptFrame;
 use gogo_ui::input::{Event, EventKind, EventList, Input, Phase, Touch};
 use gogo_ui::layout::{FixedAdvance, RectEpx, layout};
-use gogo_ui::page::{Action, Kind, NodeId, PropKey, palette_color};
+use gogo_ui::page::{Action, Kind, NodeId, palette_color};
 use gogo_ui::layout::starved;
 use gogo_ui::runtime::{DISABLED, FOCUSED, HELD, Item, ItemKey, ItemValue, Runtime, SELECTED, resolve};
 use gogo_ui::{Page, compile};
@@ -136,7 +137,7 @@ impl Fx {
         ev
     }
     fn opacity(&self, node: NodeId) -> f32 {
-        resolve(&self.page, &self.rt).num(&self.page, node, PropKey::Opacity).unwrap_or(1.0)
+        resolve(&self.page, &self.rt).get(&self.page, node, prop::OPACITY).unwrap_or(1.0)
     }
 }
 

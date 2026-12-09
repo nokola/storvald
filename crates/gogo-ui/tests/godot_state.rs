@@ -23,11 +23,12 @@
 //! - `state.padded-copies` (6056): per-state theme StyleBox copies.
 //! - `explain.compiled/filter/regime/engine-default/dead-safe`
 //!   (6609-6615): readout prints anchors, grow, mouse_filter, live Control.
+use gogo_ui::prop;
 use gogo_ui::draw::{DEFAULT_BUTTON_BACKGROUND, DEFAULT_TEXT_COLOR, Draw, draw, hit};
 use gogo_ui::KeptFrame;
 use gogo_ui::input::{Input, Phase, Touch};
 use gogo_ui::layout::{FixedAdvance, RectEpx};
-use gogo_ui::page::{Align, PropKey, Color_Straight_Srgb_4xU8_RGBA, State};
+use gogo_ui::page::{Align, PropKey, Color_Straight_Srgb_4xU8_RGBA, State, Value};
 use gogo_ui::runtime::{DISABLED, HELD, HOVERED, Resolved, Runtime, SELECTED, resolve, resolve_animated};
 use gogo_ui::{Compiled, Page, Severity, compile};
 use gogo_ui::{Epx, PointEpx};
@@ -98,7 +99,7 @@ impl Fx {
     }
     fn background(&mut self, name: &str) -> Option<Color_Straight_Srgb_4xU8_RGBA> {
         let id = self.id(name);
-        self.res().color(&self.page, id, PropKey::Background)
+        self.res().get(&self.page, id, prop::BACKGROUND)
     }
     fn text_alpha(&mut self, word: &str) -> u8 {
         let list = self.draws();
@@ -374,10 +375,10 @@ fn font_color_response_hands_back_to_the_default() {
         })
     };
     fx.rt.set_state(ink, HELD, true);
-    assert_eq!(fx.res().color(&fx.page, ink, PropKey::FontColor), rgba(0xFF0000FF));
+    assert_eq!(fx.res().get(&fx.page, ink, prop::FONT_COLOR), rgba(0xFF0000FF));
     assert_eq!(text_color(&mut fx), rgba(0xFF0000FF));
     fx.rt.set_state(ink, HELD, false);
-    assert_eq!(fx.res().color(&fx.page, ink, PropKey::FontColor), None);
+    assert_eq!(fx.res().get(&fx.page, ink, prop::FONT_COLOR), None);
     assert_eq!(text_color(&mut fx), Some(DEFAULT_TEXT_COLOR));
 }
 
@@ -539,11 +540,11 @@ fn held_response_drives_a_named_child() {
     fx.rt.set_state(b, HELD, true);
     let res = fx.res();
     assert!(!res.gone(&fx.page, flash), "visible while held");
-    assert_eq!(res.num(&fx.page, flash, PropKey::Opacity), Some(0.5));
+    assert_eq!(res.get(&fx.page, flash, prop::OPACITY), Some(0.5));
     fx.rt.set_state(b, HELD, false);
     let res = fx.res();
     assert!(res.gone(&fx.page, flash), "gone again");
-    assert_eq!(res.num(&fx.page, flash, PropKey::Opacity), None);
+    assert_eq!(res.get(&fx.page, flash, prop::OPACITY), None);
 }
 
 /// `_state_tests` 6245-6267 (`state.child-widget-ok`, `-isolated`,
@@ -746,7 +747,7 @@ fn explain_facts_aspect_and_disabled_cascade() {
     let dbtn = fx.id("dbtn");
     let dgrp = fx.id("dgrp");
     let res = fx.res();
-    assert_eq!(res.num(&fx.page, ratio, PropKey::Aspect), Some(1.78));
+    assert_eq!(res.prop(&fx.page, ratio, PropKey::Aspect), Some(Value::VNum(1.78)));
     assert!(fx.rt.disabled(&fx.page, dbtn) && !fx.rt.has(dbtn, DISABLED), "inherited from dgrp");
     assert!(fx.rt.has(dgrp, DISABLED), "own");
 }

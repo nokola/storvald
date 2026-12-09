@@ -12,6 +12,7 @@
 //! the key (an Input's caret claims Left/Right). The FOCUSED bit is
 //! D129 VISIBLE focus: a key grant shows the ring, a tap parks focus
 //! with no ring — except on an Input, whose caret always warrants one.
+use gogo_ui::prop;
 use gogo_ui::draw::{Draw, draw};
 use gogo_ui::KeptFrame;
 use gogo_ui::input::{EventKind, EventList, Input, Key, Mods, Phase, Touch};
@@ -75,7 +76,7 @@ impl Fx {
     }
     fn value(&self, name: &str) -> f32 {
         let res = resolve(&self.page, &self.rt);
-        res.num(&self.page, self.id(name), PropKey::Value).unwrap_or(-1.0)
+        res.get(&self.page, self.id(name), prop::VALUE).unwrap_or(-1.0)
     }
     fn draws(&self) -> Vec<Draw> {
         let f = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);

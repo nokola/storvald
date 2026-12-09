@@ -3,12 +3,14 @@
 //! `transition … anim=` names, the order an `each` runs in, where a step
 //! starts, and the words an anim line takes.
 
+use gogo_ui::prop;
+
 use gogo_ui::KeptFrame;
 use gogo_ui::anim::Finish;
 use gogo_ui::compile;
 use gogo_ui::input::{EventList, Input, Phase, Touch};
 use gogo_ui::layout::{FixedAdvance, RectEpx};
-use gogo_ui::page::{ArrangementId, BASE, Kind, NodeId, Page, PropKey, StrId};
+use gogo_ui::page::{ArrangementId, BASE, Kind, NodeId, Page, StrId};
 use gogo_ui::runtime::{Hook, Resolved, Runtime, resolve, resolve_animated};
 use gogo_ui::{Epx, PointEpx};
 
@@ -77,7 +79,7 @@ impl Fx {
 
     fn opacity(&mut self, node: NodeId) -> f32 {
         let look = self.look();
-        look.num(&self.page, node, PropKey::Opacity).unwrap_or(1.0)
+        look.get(&self.page, node, prop::OPACITY).unwrap_or(1.0)
     }
 }
 
@@ -175,12 +177,12 @@ fn a_host_plays_one_hook_and_a_hide_puts_back_what_it_moved() {
     fx.tick(0.1);
     let look = fx.look();
     assert!(fx.rt.is_hook_playing(&fx.page, p, Hook::Hide) && !look.gone(&fx.page, p), "half way: still shown");
-    assert!(look.motion[p.index()].translate.x > Epx(0.0) && look.num(&fx.page, p, PropKey::Opacity).unwrap_or(1.0) < 1.0, "moved and see-through");
+    assert!(look.motion[p.index()].translate.x > Epx(0.0) && look.get(&fx.page, p, prop::OPACITY).unwrap_or(1.0) < 1.0, "moved and see-through");
     fx.tick(0.15);
     assert!(!fx.rt.is_hook_playing(&fx.page, p, Hook::Hide), "anim over");
     let look = fx.look();
     assert!(!look.gone(&fx.page, p), "node was not hidden: it is laid out as before");
-    assert_eq!((look.motion[p.index()].translate.x, look.num(&fx.page, p, PropKey::Opacity).unwrap_or(1.0)), (Epx(0.0), 1.0), "what the hide moved is back");
+    assert_eq!((look.motion[p.index()].translate.x, look.get(&fx.page, p, prop::OPACITY).unwrap_or(1.0)), (Epx(0.0), 1.0), "what the hide moved is back");
     assert_eq!(look.motion[q.index()].translate.y, Epx(40.0), "what another anim left stays");
 
     // Shown again mid way: its way out stops, and with no `on:show` to
@@ -190,7 +192,7 @@ fn a_host_plays_one_hook_and_a_hide_puts_back_what_it_moved() {
     assert!(!fx.rt.play_hook(&fx.page, p, Hook::Show), "node has no `on:show`");
     let look = fx.look();
     assert!(!fx.rt.is_hook_playing(&fx.page, p, Hook::Hide), "its way out stopped");
-    assert_eq!((look.motion[p.index()].translate.x, look.num(&fx.page, p, PropKey::Opacity).unwrap_or(1.0)), (Epx(0.0), 1.0), "as before the hide");
+    assert_eq!((look.motion[p.index()].translate.x, look.get(&fx.page, p, prop::OPACITY).unwrap_or(1.0)), (Epx(0.0), 1.0), "as before the hide");
 }
 
 /// Host that says it draws the root's translate and opacity itself gets
@@ -280,7 +282,7 @@ fn a_roots_anim_that_host_draws_replaces_what_was_written_on_the_root() {
     let mut kept: KeptFrame = KeptFrame::default();
     let mut draws: Vec<gogo_ui::Draw> = Vec::new();
     fx.rt.is_root_posed_by_host = true;
-    fx.rt.set_prop(v, PropKey::Opacity, gogo_ui::page::Value::VNum(0.0));
+    fx.rt.set_prop(v, prop::OPACITY, 0.0);
     // Where root is drawn and how solid, once host has laid its pose
     // over the page's picture: (x shift, opacity). Page is laid out
     // again only when the runtime asks, as a host does it.
@@ -290,7 +292,7 @@ fn a_roots_anim_that_host_draws_replaces_what_was_written_on_the_root() {
         }
         let pose: gogo_ui::DrawnShift = fx.rt.root_pose();
         let look = kept.frame().look();
-        (look.motion[v.index()].translate.x + pose.offset_x, look.num(&fx.page, v, PropKey::Opacity).unwrap_or(1.0) * pose.opacity)
+        (look.motion[v.index()].translate.x + pose.offset_x, look.get(&fx.page, v, prop::OPACITY).unwrap_or(1.0) * pose.opacity)
     };
     assert_eq!(drawn(&mut fx), (Epx(40.0), 0.0), "as written while no anim has the root");
 
@@ -472,7 +474,7 @@ fn a_later_step_on_a_property_starts_at_its_own_from() {
     let round = fx.anim("round");
     fx.rt.play_id(&fx.page, round, Finish::Nothing);
     fx.tick(1.25);
-    let got = fx.look().length(&fx.page, x, PropKey::CornerRadius).unwrap();
+    let got = fx.look().get(&fx.page, x, prop::CORNER_RADIUS).unwrap();
     assert!((got - Epx(5.0)).abs() < Epx(0.001), "a quarter into the second step, counted from its `from=0`: {got}");
 }
 

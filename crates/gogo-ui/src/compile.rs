@@ -5721,13 +5721,14 @@ impl<'a> Compiler<'a> {
                     // stripping is not ported — it matched Godot editor
                     // labels ("Word (Smart)"), a surface Rust doesn't
                     // have; underscores are part of the word.
-                    let canon = words.iter().copied().find(|w| w.eq_ignore_ascii_case(self.page.str(id)));
-                    if let Some(w) = canon {
-                        if w != self.page.str(id) {
-                            value = Value::VIdent(self.intern(w));
-                        }
+                    // Stored as the word's place in the set (`VWord`): a
+                    // code write has no page to put a word in, and a
+                    // file's line stores what code stores.
+                    let place: Option<usize> = words.iter().position(|w| w.eq_ignore_ascii_case(self.page.str(id)));
+                    if let Some(place) = place {
+                        value = Value::VWord(place as u8);
                     }
-                    canon.is_some()
+                    place.is_some()
                 }
                 Value::VRef { .. } | Value::VItem(_) => true,
                 _ => false,
@@ -6956,10 +6957,7 @@ impl<'a> Compiler<'a> {
         // A Surface says how the program's code fills it, and takes the
         // words of that way of drawing alone.
         if kind == Kind::Surface {
-            let word: Option<&str> = tmp.props.iter().rev().find(|pr| pr.key == PropKey::Draw).and_then(|pr| match pr.value {
-                Value::VIdent(word) => Some(self.page.str(word)),
-                _ => None,
-            });
+            let word: Option<&str> = tmp.props.iter().rev().find(|pr| pr.key == PropKey::Draw).and_then(|pr| pr.value.word(&self.page, PropKey::Draw));
             let draw: Option<crate::surface::SurfaceDraw> = match word {
                 Some("picture") => Some(crate::surface::SurfaceDraw::Picture),
                 Some("commands") => Some(crate::surface::SurfaceDraw::Commands),
@@ -7002,10 +7000,7 @@ impl<'a> Compiler<'a> {
         // each frame moves it to its place (`popup::seat_popups`).
         if kind == Kind::Popup {
             let word_of = |key: PropKey| -> Option<Option<&str>> {
-                tmp.props.iter().rev().find(|pr| pr.key == key).map(|pr| match pr.value {
-                    Value::VIdent(word) => Some(self.page.str(word)),
-                    _ => None,
-                })
+                tmp.props.iter().rev().find(|pr| pr.key == key).map(|pr| pr.value.word(&self.page, key))
             };
             let side: Option<Option<&str>> = word_of(PropKey::Side);
             let align: Option<Option<&str>> = word_of(PropKey::Align);
@@ -7039,7 +7034,7 @@ impl<'a> Compiler<'a> {
             let natural = matches!(av, Value::VIdent(w) if self.page.str(w) == "natural");
             // A picture has a shape: an Image's file, or the one code
             // hands a `Surface draw=picture`.
-            let is_picture_surface: bool = kind == Kind::Surface && tmp.props.iter().rev().find(|pr| pr.key == PropKey::Draw).is_some_and(|pr| matches!(pr.value, Value::VIdent(word) if self.page.str(word) == "picture"));
+            let is_picture_surface: bool = kind == Kind::Surface && tmp.props.iter().rev().find(|pr| pr.key == PropKey::Draw).is_some_and(|pr| pr.value.word(&self.page, PropKey::Draw) == Some("picture"));
             match av {
                 Value::VNum(x) if x <= 0.0 => {
                     self.error("G1017", n.line, "`aspect=` wants a positive ratio (width/height)");
@@ -7979,7 +7974,7 @@ impl<'a> Compiler<'a> {
         // so (above); `keyboard_target=off` is the deliberate opt-out
         // (the addon's focus_mode=none + lint pair).
         node.focusable = (node.focusable || matches!(node.kind, Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio | Kind::ListItem | Kind::Slider | Kind::Input))
-            && !props.iter().any(|p| p.key == PropKey::KeyboardTarget && matches!(p.value, Value::VIdent(w) if self.page.str(w) == "off"));
+            && !props.iter().any(|p| p.key == PropKey::KeyboardTarget && p.value.word(&self.page, PropKey::KeyboardTarget) == Some("off"));
         let id = NodeId::from_index(self.page.nodes.len());
         if let Some((root, min, max, state)) = driver {
             self.pending_drivers.push((id, root, min, max, state));
@@ -9534,7 +9529,7 @@ impl<'a> Compiler<'a> {
             let mut a = self.page.nodes[i].parent;
             while a != NO_NODE {
                 if self.page.nodes[a].kind == Kind::List {
-                    off = matches!(self.page.prop(a, PropKey::Select), Some(Value::VIdent(w)) if self.page.str(w) == "off");
+                    off = self.page.prop(a, PropKey::Select).and_then(|v| v.word(&self.page, PropKey::Select)) == Some("off");
                     break;
                 }
                 a = self.page.nodes[a].parent;

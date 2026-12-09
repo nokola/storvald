@@ -8,11 +8,13 @@
 //! live; a write while the finger holds the control lands DIRECT, the
 //! release's settle glides by the control's feel.
 
+use gogo_ui::prop;
+
 use gogo_ui::compile;
 use gogo_ui::KeptFrame;
 use gogo_ui::input::{Event, EventKind, EventList, Input, Key, Mods, Phase, Touch};
 use gogo_ui::layout::{FixedAdvance, RectEpx};
-use gogo_ui::page::{NodeId, Page, PropKey, Value};
+use gogo_ui::page::{NodeId, Page, Value};
 use gogo_ui::runtime::{Resolved, Runtime, SELECTED, resolve, resolve_animated};
 use gogo_ui::PointEpx;
 
@@ -50,7 +52,7 @@ impl Fx {
 
     fn value(&self, node: NodeId) -> f32 {
         let res = self.res();
-        res.num(&self.page, node, PropKey::Value).unwrap_or(f32::NAN)
+        res.get(&self.page, node, prop::VALUE).unwrap_or(f32::NAN)
     }
 
     fn res(&self) -> Resolved {

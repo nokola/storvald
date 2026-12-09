@@ -17,6 +17,7 @@
 //! Nothing here needs a window or a GPU. The calls that write a picture to
 //! the GPU or draw a page to a texture need the cargo feature `gpu`.
 
+
 use std::cell::RefCell;
 use std::sync::Arc;
 
@@ -1636,6 +1637,7 @@ pub(crate) fn plain_touch(phase: Phase, at: PointEpx, t: f64, finger: u64) -> To
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gogo_ui::prop;
 
     /// A page with two Images whose pictures its code writes.
     const TWO_IMAGES: &str = "View root {\n    Image first width=10, height=10\n    Image second width=10, height=10\n}\n";
@@ -1661,7 +1663,7 @@ mod tests {
         let mut page: PageUi = PageUi::new(compiled.page);
         let (first, second): (NodeId, NodeId) = (page.page.find("first").expect("first"), page.page.find("second").expect("second"));
         let write_then_lay_out = |page: &mut PageUi, node: NodeId, picture: ImageKey| -> bool {
-            page.runtime.set_prop(node, PropKey::Source, Value::VImage(picture));
+            page.runtime.set_prop(node, prop::SOURCE, picture);
             page.relayout(WholeSizePx::new(100, 100), PxPerEpx(1.0), &assets);
             assets.take_layout_news() & PICTURE_LET_GO != 0
         };

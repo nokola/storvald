@@ -22,10 +22,11 @@
 //! Godot's `custom_minimum_size` checks in `_pose_size_tests` are ported
 //! as the box the user sees (the stamp IS the rendered size there), and
 //! the stamp-timing trio as the glide the stamp exists to allow.
+use gogo_ui::prop;
 use gogo_ui::input::{Input, Phase, Touch};
 use gogo_ui::KeptFrame;
 use gogo_ui::layout::{FixedAdvance, RectEpx};
-use gogo_ui::page::{NodeId, PropKey};
+use gogo_ui::page::NodeId;
 use gogo_ui::runtime::{Runtime, resolve, resolve_animated};
 use gogo_ui::{Compiled, EventKind, Orientation, Page, ScreenClass, compile};
 use gogo_ui::{Epx, PointEpx};
@@ -652,7 +653,7 @@ fn reveal_pose_tweens_the_layout_space() {
     assert!(r[hello.index()].h > Epx(0.0) && r[hello.index()].h < nat, "reveal.tween-midway: {:?}", r[hello.index()]);
     let f = frame(&mut rt, &mut page, 0.3);
     let (res, r) = (f.look(), f.rects());
-    assert!(near(r[hello.index()].h, nat, Epx(0.01)) && res.num(&page, hello, PropKey::Opacity) == Some(1.0), "reveal.open/open-min: {:?} opacity {:?}", r[hello.index()], res.num(&page, hello, PropKey::Opacity));
+    assert!(near(r[hello.index()].h, nat, Epx(0.01)) && res.get(&page, hello, prop::OPACITY) == Some(1.0), "reveal.open/open-min: {:?} opacity {:?}", r[hello.index()], res.get(&page, hello, prop::OPACITY));
     rt.go_id(gogo_ui::BASE);
     let f = frame(&mut rt, &mut page, 0.3);
     let (_, r) = (f.look(), f.rects());

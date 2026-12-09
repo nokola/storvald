@@ -26,13 +26,14 @@
 //! - gradient.instances-independent 8300: GradientTexture2D object identity.
 //! - gradient.conic-cpu 8361: ImageTexture fallback for engines without
 //!   FILL_CONIC.
+use gogo_ui::prop;
 use std::path::PathBuf;
 
 use gogo_ui::anim::Finish;
 use gogo_ui::KeptFrame;
 use gogo_ui::draw::{Draw, GradientKind, draw};
 use gogo_ui::layout::{FixedAdvance, RectEpx};
-use gogo_ui::page::{PropKey, Color_Straight_Srgb_4xU8_RGBA, Value};
+use gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA;
 use gogo_ui::runtime::{HOVERED, Runtime, resolve};
 use gogo_ui::{BuildOptions, Compiled, Diagnostic, Page, build_pages, compile, has_errors};
 use gogo_ui::Epx;
@@ -707,7 +708,7 @@ fn stops_are_live_per_stop_properties() {
     let c = ok("View v { Gradient g width=100, height=100, stops=[white, black] }");
     let mut rt = Runtime::new(&c.page);
     let g = c.page.find("g").unwrap();
-    rt.set_prop(g, PropKey::StopColor(1), Value::VColor(Color_Straight_Srgb_4xU8_RGBA([0xE5, 0x14, 0x00, 0xFF])));
+    rt.set_prop(g, prop::stop_color(1), Color_Straight_Srgb_4xU8_RGBA([0xE5, 0x14, 0x00, 0xFF]));
     let f = KeptFrame::fresh(&c.page, resolve(&c.page, &rt), RectEpx::new(0.0, 0.0, 200.0, 200.0), &FixedAdvance);
     let list = gradients(&draw(&c.page, f.frame()));
     assert_eq!(list[0].stops[0].1, Color_Straight_Srgb_4xU8_RGBA([0xE5, 0x14, 0x00, 0xFF]), "{list:#?}");

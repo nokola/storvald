@@ -529,8 +529,20 @@ where the file's word is read: the last write first, the file after. A
 List's selection follows a written `select` at the next `tick`, the
 frame door that holds the page: `off` holds nothing, `one` the first
 selected row. A seat written from code is checked where its name is
-looked up, since `set_prop` holds no page: a debug build stops with a
-message, a release build leaves the node at home.
+looked up, since `set_prop_raw` holds no page: a debug build stops with
+a message, a release build leaves the node at home.
+
+Typed keys (decided 2026-12-08). Code writes a property through a key
+that carries the type of its value (`prop::WIDTH` holds a `Sizing`,
+`prop::OPACITY` an `f32`, `prop::HALIGN` a `Halign`), so a value of the
+wrong kind is a build error where it was a stop at run time. A typed
+write has no page at hand, so no value it stores may need one: a word of
+a key's closed set is stored as its place in that set (`Value::VWord`),
+by the compiler too, and a written `fill` or `hug` holds its own weight
+(`Value::VFill`, `Value::VHug`). A file's line and a code write of the
+same word are then one stored value. A key whose value has no one type
+(a widget's own parameter, a list, a seat) keeps the write that is
+checked at run time, `set_prop_raw`.
 
 Lists and items (decided 2026-11-11). An item's field may feed any
 property; the build cannot know an item's types, so `set_items` checks

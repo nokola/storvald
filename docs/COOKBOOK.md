@@ -1486,8 +1486,9 @@ The file says which keys the widget takes.
 ## How do I disable a control (and style it)?
 
 Write `disabled=true` in the file, or flip it from code with
-`rt.set_state(node, DISABLED, true)` (a `set_prop` of `PropKey::Disabled`
-sets the same state); style the look in the shared style:
+`rt.set_state(node, DISABLED, true)`
+(`rt.set_prop(node, prop::DISABLED, true)` sets the same state); style
+the look in the shared style:
 
 ```kdl
 style ToolButton background=$chrome {
@@ -1597,7 +1598,7 @@ wins over the file until the code takes it back:
 ```rust
     // Any property the file could write, code can write. A code write
     // wins over the file until `clear_prop` takes it back.
-    host.rt.set_prop(title, PropKey::Width, Epx(200.0));
+    host.rt.set_prop(title, prop::WIDTH, Epx(200.0));
 ```
 
 The file declares the floors and the content fills whatever box it gets:
@@ -3010,7 +3011,7 @@ fn after_layout(&mut self, host: &mut Host<'_, AppState>, layout: &Layout<'_>) {
     let room: RectEpx = layout.rect(NAMES.room);
     if room != self.fitted_for {
         self.fitted_for = room;
-        host.ui.runtime.set_prop(NAMES.picture, PropKey::Width, room.w.min(room.h));
+        host.ui.runtime.set_prop(NAMES.picture, prop::WIDTH, room.w.min(room.h));
     }
 }
 ```
@@ -3633,15 +3634,15 @@ View page {
 ```rust partial
 // Every write slides from where the box shows now; a write mid-slide
 // turns around. `tab_x` and `y` are lengths (`Epx`).
-rt.set_prop(NAMES.underline, PropKey::MarginLeft, tab_x);
+rt.set_prop(NAMES.underline, prop::MARGIN_LEFT, tab_x);
 
 // Show the bar floating in: land the start values at once, then write
 // the end values.
-rt.set_prop_instant(NAMES.command_bar, PropKey::MarginTop, y - Epx(28.0));
-rt.set_prop_instant(NAMES.command_bar, PropKey::Opacity, 0.0);
+rt.set_prop_instant(NAMES.command_bar, prop::MARGIN_TOP, y - Epx(28.0));
+rt.set_prop_instant(NAMES.command_bar, prop::OPACITY, 0.0);
 rt.set_visible(page, NAMES.command_bar, true);
-rt.set_prop(NAMES.command_bar, PropKey::MarginTop, y);
-rt.set_prop(NAMES.command_bar, PropKey::Opacity, 1.0);
+rt.set_prop(NAMES.command_bar, prop::MARGIN_TOP, y);
+rt.set_prop(NAMES.command_bar, prop::OPACITY, 1.0);
 ```
 
 A re-layout (rotation, a new size) that re-seats the bar should use
@@ -3952,7 +3953,7 @@ Scroll {
 
 A span that can't fit the row's remainder wraps whole to the next row (the
 tail stays empty — first-fit, no reshuffling). `cols=` is live: set it from
-code (`rt.set_prop(tiles, PropKey::Cols, Value::VNum(3.0))`) and the mosaic
+code (`rt.set_prop(tiles, prop::COLS, 3)`) and the mosaic
 re-packs — a switch between small and large tiles
 is that one write. Air between tiles is `spacing=` on the Tiles
 (`Tiles cols=3, spacing=6`): the gap between the columns and between the
@@ -4067,7 +4068,7 @@ ui/stickers.gogo:5: error G2016: `animals` has 54 cells — `animals[0]` to `ani
 
 When code picks the cell (a picker filled from a table), write the
 tiles once and let the page's code set each one:
-`rt.set_prop(tile, PropKey::Source, Value::VImage(atlas::ANIMALS[i]))`.
+`rt.set_prop(tile, prop::SOURCE, atlas::ANIMALS[i])`.
 Every atlas is a typed constant in the build's `atlas` module.
 
 - Pieces of different sizes? Name them instead of numbering them:

@@ -36,11 +36,12 @@
 //! fixture is inlined WITHOUT its `anim releasePop { slot.thumb.… }` block
 //! (the `slot.` anim lane is GP32-owed and fails G0063; no check in this
 //! batch reads it).
+use gogo_ui::prop;
 use gogo_ui::draw::{Draw, SLIDER_FILL, SLIDER_TRACK, TOGGLE_OFF, draw};
 use gogo_ui::KeptFrame;
 use gogo_ui::input::{Event, EventKind, EventList, Input, Phase, Touch};
 use gogo_ui::layout::{FixedAdvance, RectEpx, TOGGLE_PILL};
-use gogo_ui::page::{Action, Kind, PropKey, Color_Straight_Srgb_4xU8_RGBA, Value};
+use gogo_ui::page::{Action, Kind, Color_Straight_Srgb_4xU8_RGBA, Value};
 use gogo_ui::runtime::{DISABLED, HELD, Runtime, SELECTED, resolve};
 use gogo_ui::{Compiled, Diagnostic, Page, compile};
 use gogo_ui::{Epx, PointEpx};
@@ -324,7 +325,7 @@ fn render_autowire_by_name_and_code_writes_stay_silent() {
     let change = ev.iter().find(|e| matches!(e.kind, EventKind::Change(_))).unwrap_or_else(|| panic!("{ev:?}"));
     assert_eq!(change.node, s);
     assert_eq!(change.action, None, "auto-wired by the node's own name: {change:?}");
-    fx.rt.set_prop(s, PropKey::Value, Value::VNum(42.0));
+    fx.rt.set_prop(s, prop::VALUE, 42.0);
     assert_eq!(fx.value("sizeSlider"), 42.0, "the write shows");
 }
 
@@ -523,7 +524,7 @@ fn conformance_two_sliders_one_trace() {
         ev.extend(fx.touch(Phase::Move, org.x + Epx(146.0), org.y + Epx(10.0), t0 + 0.1));
         ev.extend(fx.touch(Phase::Move, org.x + Epx(192.0), org.y + Epx(10.0), t0 + 0.2));
         ev.extend(fx.touch(Phase::Up, org.x + Epx(192.0), org.y + Epx(10.0), t0 + 0.3));
-        fx.rt.set_prop(node, PropKey::Value, Value::VNum(30.0));
+        fx.rt.set_prop(node, prop::VALUE, 30.0);
         assert_eq!(fx.value(name), 30.0, "the code reset shows");
         fx.rt.set_state(node, DISABLED, true);
         ev.extend(fx.touch(Phase::Down, org.x + Epx(100.0), org.y + Epx(10.0), t0 + 1.0));
@@ -549,8 +550,8 @@ fn conformance_code_write_snaps_from_min() {
     let mut fx = Fx::new("View v { Column c { Slider pn min=5, max=25, step=10, value=5; Slider pc min=5, max=25, step=10, value=5 } }");
     let pn = fx.node("pn");
     let pc = fx.node("pc");
-    fx.rt.set_prop(pn, PropKey::Value, Value::VNum(12.0));
-    fx.rt.set_prop(pc, PropKey::Value, Value::VNum(12.0));
+    fx.rt.set_prop(pn, prop::VALUE, 12.0);
+    fx.rt.set_prop(pc, prop::VALUE, 12.0);
     assert_eq!(fx.value("pn"), 15.0);
     assert_eq!(fx.value("pc"), 15.0);
 }
@@ -610,12 +611,12 @@ fn toggle_min_height_is_a_finger_target() {
 fn toggle_code_writes_derive_selected_and_value() {
     let mut fx = toggle_fx();
     let mute = fx.node("mute");
-    fx.rt.set_prop(mute, PropKey::Value, Value::VNum(1.0));
+    fx.rt.set_prop(mute, prop::VALUE, 1.0);
     assert!(fx.rt.has(mute, SELECTED), "selected derives from value=1");
     fx.rt.set_state(mute, SELECTED, false);
     let f = fx.lay();
     let (res, _) = (f.look(), f.rects());
-    assert_eq!(res.num(&fx.page, mute, PropKey::Value), Some(0.0), "the bool write writes the value");
+    assert_eq!(res.get(&fx.page, mute, prop::VALUE), Some(0.0), "the bool write writes the value");
 }
 
 /// `_toggle_tests` 4647-4671 (`tgl.tap-on`, `tgl.tap-off`,
@@ -631,7 +632,7 @@ fn toggle_tap_and_drag_settle_by_side() {
     let ev = fx.tap(Epx(22.0), Epx(11.0), 0.0);
     assert!(fx.rt.has(mute, SELECTED));
     assert_eq!(trace(&ev).iter().filter(|w| w.starts_with("change:")).count(), 1, "one flip per tap: {ev:?}");
-    assert_eq!(fx.lay().look().num(&fx.page, mute, PropKey::Value), Some(1.0));
+    assert_eq!(fx.lay().look().get(&fx.page, mute, prop::VALUE), Some(1.0));
     let ev = fx.tap(Epx(22.0), Epx(11.0), 1.0);
     assert!(!fx.rt.has(mute, SELECTED));
     assert_eq!(trace(&ev), vec!["change:false", "activate"], "{ev:?}");
@@ -640,13 +641,13 @@ fn toggle_tap_and_drag_settle_by_side() {
     fx.touch(Phase::Move, Epx(40.0), Epx(11.0), 2.1);
     assert!(fx.rt.has(mute, SELECTED), "flips live mid-drag");
     let ev = fx.touch(Phase::Up, Epx(40.0), Epx(11.0), 2.2);
-    assert_eq!(fx.lay().look().num(&fx.page, mute, PropKey::Value), Some(1.0));
+    assert_eq!(fx.lay().look().get(&fx.page, mute, prop::VALUE), Some(1.0));
     assert_eq!(trace(&ev).iter().filter(|w| w.starts_with("change:")).count(), 1, "{ev:?}");
     // Drag left but lift right of the midpoint: stays on, no report.
     fx.touch(Phase::Down, Epx(40.0), Epx(11.0), 3.0);
     fx.touch(Phase::Move, Epx(30.0), Epx(11.0), 3.1);
     let ev = fx.touch(Phase::Up, Epx(30.0), Epx(11.0), 3.2);
-    assert_eq!(fx.lay().look().num(&fx.page, mute, PropKey::Value), Some(1.0));
+    assert_eq!(fx.lay().look().get(&fx.page, mute, prop::VALUE), Some(1.0));
     assert!(fx.rt.has(mute, SELECTED));
     assert!(!ev.iter().any(|e| matches!(e.kind, EventKind::Change(_))), "no flip after a real drag that lands where it started: {ev:?}");
 }
@@ -1052,22 +1053,22 @@ View v { Column c halign=left, valign=top { Spinner sp; Spinner sp2 { when busy 
     assert!(err.contains("declared state"), "{err}");
     rt.set_custom(&page, sp, "busy", true).unwrap();
     let res = resolve(&page, &rt);
-    assert_eq!(res.num(&page, sp, PropKey::Opacity), Some(0.5), "the root's own `when busy` responds");
+    assert_eq!(res.get(&page, sp, prop::OPACITY), Some(0.5), "the root's own `when busy` responds");
     // a DESCENDANT's `when broken` watches the control root
     rt.set_custom(&page, sp, "broken", true).unwrap();
     let res = resolve(&page, &rt);
-    assert_eq!(res.num(&page, tag, PropKey::Opacity), Some(0.25), "a when anywhere in the control responds");
+    assert_eq!(res.get(&page, tag, prop::OPACITY), Some(0.25), "a when anywhere in the control responds");
     // clearing unwinds; the second instance never moved
     rt.set_custom(&page, sp, "busy", false).unwrap();
     rt.set_custom(&page, sp, "broken", false).unwrap();
     let res = resolve(&page, &rt);
-    assert_eq!(res.num(&page, sp, PropKey::Opacity), None, "cleared");
+    assert_eq!(res.get(&page, sp, prop::OPACITY), None, "cleared");
     // the instance-site `when busy` binds to that instance's root
     let sp2 = page.find("sp2").unwrap();
     rt.set_custom(&page, sp2, "busy", true).unwrap();
     let res = resolve(&page, &rt);
-    assert_eq!(res.num(&page, sp2, PropKey::Opacity), Some(0.75), "instance-site when");
-    assert_eq!(res.num(&page, sp, PropKey::Opacity), None, "sp stays at rest");
+    assert_eq!(res.get(&page, sp2, prop::OPACITY), Some(0.75), "instance-site when");
+    assert_eq!(res.get(&page, sp, prop::OPACITY), None, "sp stays at rest");
     // outside any control the word is still an unknown state
     let d = diags("View v { Panel p { when busy opacity=0.5 } }");
     assert!(has_code(&d, "G0036"), "{d:#?}");

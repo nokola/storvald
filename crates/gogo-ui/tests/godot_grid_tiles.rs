@@ -12,6 +12,7 @@
 //! `Runtime::set_prop` here; `x.visible = false` is `Runtime::set_visible`
 //! (gone). Godot sized a detached container with `g.size = …`; here the
 //! grid gets `width=`/`height=` at the top-left of a View.
+use gogo_ui::prop;
 use gogo_ui::layout::{FixedAdvance, RectEpx, TextMeasure, layout};
 use gogo_ui::page::{PropKey, Value};
 use gogo_ui::runtime::{Runtime, resolve};
@@ -480,7 +481,7 @@ fn tiles_lattice_units_full_row_span_wrap_and_cols_flip() {
     assert_eq!(rect(&page, &r, "w"), RectEpx::new(0.0, 56.0, 200.0, 25.0), "{r:?}");
     assert_eq!(rect(&page, &r, "c"), RectEpx::new(0.0, 81.0, 100.0, 20.0), "{r:?}");
     assert_eq!(rect(&page, &r, "t").h, Epx(101.0), "{r:?}");
-    rt.set_prop(t, PropKey::Cols, Value::VNum(4.0));
+    rt.set_prop_raw(t, PropKey::Cols, Value::VNum(4.0));
     let r = relay(&page, &rt, 400.0, 400.0);
     let a = rect(&page, &r, "a");
     assert!(a == RectEpx::new(0.0, 16.0, 50.0, 40.0) && rect(&page, &r, "b").x == Epx(50.0) && rect(&page, &r, "w").x == Epx(100.0), "{r:?}");
@@ -522,15 +523,15 @@ fn fixed_size_cells_pack_at_their_own_pitch() {
     let mut rt = Runtime::new(&page);
     for n in ["a", "b", "c", "d"] {
         let id = page.find(n).unwrap();
-        rt.set_prop(id, PropKey::FullRow, Value::VBool(false));
-        rt.set_prop(id, PropKey::Size, Value::VSize(Some(Epx(66.0)), Some(Epx(66.0))));
+        rt.set_prop(id, prop::FULL_ROW, false);
+        rt.set_prop(id, prop::SIZE, SizeEpx { w: Epx(66.0), h: Epx(66.0) });
     }
     let r = relay(&page, &rt, 400.0, 400.0);
     let a = rect(&page, &r, "a");
     assert!(a == RectEpx::new(0.0, 0.0, 66.0, 66.0) && rect(&page, &r, "b").x == Epx(66.0) && rect(&page, &r, "d").x == Epx(198.0), "{r:?}");
     let a_id = page.find("a").unwrap();
-    rt.set_prop(a_id, PropKey::Size, Value::VSize(None, None));
-    rt.set_prop(a_id, PropKey::FullRow, Value::VBool(true));
+    rt.set_prop_raw(a_id, PropKey::Size, Value::VSize(None, None));
+    rt.set_prop(a_id, prop::FULL_ROW, true);
     let r = relay(&page, &rt, 400.0, 400.0);
     let a = rect(&page, &r, "a");
     assert!((a.w, a.h) == (Epx(300.0), Epx(20.0)), "{a:?}");
@@ -565,7 +566,7 @@ fn natural_cells_pack_at_their_own_width_and_wrap() {
     assert_eq!(rect(&page, &r, "t").h, Epx(76.0), "{r:?}");
     let t = page.find("t").unwrap();
     let lattice = page.intern("lattice");
-    rt.set_prop(t, PropKey::Cells, Value::VIdent(lattice));
+    rt.set_prop_raw(t, PropKey::Cells, Value::VIdent(lattice));
     let r = relay(&page, &rt, 400.0, 400.0);
     assert_eq!(rect(&page, &r, "a"), RectEpx::new(0.0, 16.0, 100.0, 20.0), "back on the lattice: {r:?}");
     assert_eq!(rect(&page, &r, "b"), RectEpx::new(0.0, 36.0, 200.0, 30.0), "span=2 counts again: {r:?}");

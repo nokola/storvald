@@ -30,6 +30,7 @@
 //!   (pointer routing, contract signals, `set_fraction`, the `script`
 //!   line itself). Rust controls have no attached script — code-behind is
 //!   Rust code (gogo-design.md §7 "Names become code").
+use gogo_ui::prop;
 use gogo_ui::diag::Diagnostic;
 use gogo_ui::KeptFrame;
 use gogo_ui::draw::{Draw, draw, hit};
@@ -579,10 +580,10 @@ fn custom_state_when_applies_while_dragging() {
     let vol = page.find("vol").unwrap();
     rt.set_custom(&page, vol, "dragging", true).unwrap();
     let res = resolve(&page, &rt);
-    assert_eq!(res.num(&page, vol, PropKey::Opacity), Some(0.4), "the raised state restyles the root");
+    assert_eq!(res.get(&page, vol, prop::OPACITY), Some(0.4), "the raised state restyles the root");
     rt.set_custom(&page, vol, "dragging", false).unwrap();
     let res = resolve(&page, &rt);
-    assert_eq!(res.num(&page, vol, PropKey::Opacity), None, "cleared");
+    assert_eq!(res.get(&page, vol, prop::OPACITY), None, "cleared");
 }
 
 /// `ctl.disabled-beats-custom` 3500-3501 (its expressible half): a
@@ -599,7 +600,7 @@ fn instance_line_when_disabled_applies() {
     let mut rt = Runtime::new(p);
     rt.set_state(w, DISABLED, true);
     let res = resolve(p, &rt);
-    assert_eq!(res.num(p, w, PropKey::Opacity), Some(0.1), "whens {:?}", p.whens);
+    assert_eq!(res.get(p, w, prop::OPACITY), Some(0.1), "whens {:?}", p.whens);
 }
 
 /// `ctl.presence-ok`, `ctl.presence-initial-off` 3529-3532: a
@@ -932,7 +933,7 @@ fn a_number_property_follows_the_value() {
     let mut page = c.page;
     let (root, glow, half) = (find(&page, "d"), find(&page, "d/glow"), find(&page, "d/half"));
     let mut rt = Runtime::new(&page);
-    let opacity = |page: &Page, rt: &Runtime, n: NodeId| lay(page, rt).look().num(page, n, PropKey::Opacity);
+    let opacity = |page: &Page, rt: &Runtime, n: NodeId| lay(page, rt).look().get(page, n, prop::OPACITY);
     assert_eq!(opacity(&page, &rt, glow), Some(0.25), "the start value");
     assert_eq!(opacity(&page, &rt, half), Some(0.5), "0.25 rounds to the nearer half upward");
     rt.set_value(&mut page, root, 0.8);
@@ -950,11 +951,11 @@ fn a_plain_write_of_the_value_moves_its_readers_at_the_next_tick() {
     let mut page = c.page;
     let root = find(&page, "f");
     let mut rt = Runtime::new(&page);
-    rt.set_prop(root, PropKey::Value, Value::VNum(60.0));
+    rt.set_prop(root, prop::VALUE, 60.0);
     rt.tick(&mut page, 0.016);
     assert_eq!(shown_texts(&page, &mut rt), vec!["60".to_string()]);
     // The same value again owes nothing: the list of controls to follow stays empty.
-    rt.set_prop(root, PropKey::Value, Value::VNum(60.0));
+    rt.set_prop(root, prop::VALUE, 60.0);
     assert!(rt.value_follow.is_empty(), "{:?}", rt.value_follow);
 }
 
@@ -1003,7 +1004,7 @@ fn a_control_inside_a_control_follows_the_outer_value() {
     let (outer, inner) = (find(&page, "p"), find(&page, "p/inner"));
     let mut rt = Runtime::new(&page);
     rt.set_value(&mut page, outer, 40.0);
-    assert_eq!(lay(&page, &rt).look().num(&page, inner, PropKey::Value), Some(40.0), "the inner control's value");
+    assert_eq!(lay(&page, &rt).look().get(&page, inner, prop::VALUE), Some(40.0), "the inner control's value");
     assert_eq!(shown_texts(&page, &mut rt), vec!["40".to_string()], "and the inner control's label");
 }
 
@@ -1037,7 +1038,7 @@ fn a_slot_region_clips_only_what_reaches_past_it() {
     assert!(clips_well("Layers 10x10, halign=left, valign=top {\n    Rectangle width=80, height=5, overlay=true, halign=left, valign=top, color=#FF0000FF\n   }", &nothing), "a box past the edge one level deeper");
     assert!(clips_well("Label text=\"hi\"", &nothing), "text");
     assert!(clips_well("Input box width=fill, height=fill", &nothing), "a text box: its selection handles hang below it");
-    let moved = |p: &Page, rt: &mut Runtime| rt.set_prop(find(p, "c/mark"), PropKey::TranslateX, Epx(55.0));
+    let moved = |p: &Page, rt: &mut Runtime| rt.set_prop(find(p, "c/mark"), prop::TRANSLATE_X, Epx(55.0));
     assert!(clips_well("Rectangle mark 10x10, halign=left, valign=top, color=#FF0000FF", &moved), "a box moved from where it is laid out");
     assert!(!clips_well("Rectangle mark 10x10, halign=left, valign=top, color=#FF0000FF", &nothing), "the same box at rest: no clip");
 

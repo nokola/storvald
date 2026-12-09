@@ -21,6 +21,7 @@
 //! - `parse.node-path` (231): AST carries no source path.
 //! - `cookbook.border-padding-float`'s `border_width_left == 1` clause
 //!   (2318): Godot stylebox paints whole-px borders; Rust keeps the float.
+use gogo_ui::prop;
 use gogo_ui::ast::{AstItem, AstNode, AstValue, Document};
 use gogo_ui::KeptFrame;
 use gogo_ui::draw::{Draw, Fit, draw, hit};
@@ -187,15 +188,15 @@ fn resolver_basics_stack_build() {
     let l = lay("View v {\n Column panel spacing=8 {\n  Label title text=\"Hi\", vertical_alignment=center\n  Slider vol min=1, max=300, value=80\n  Rectangle fill\n }\n}\n");
     let panel = l.id("panel");
     assert_eq!(l.page.nodes[panel.index()].kind, Kind::Column);
-    assert_eq!(l.kept.look().length(&l.page, panel, PropKey::Spacing), Some(Epx(8.0)));
+    assert_eq!(l.kept.look().get(&l.page, panel, prop::SPACING), Some(Epx(8.0)));
     for name in ["panel", "title", "vol", "fill"] {
         assert!(l.page.find(name).is_some(), "named {name}");
     }
     let title = l.id("title");
     assert!(matches!(l.kept.look().prop(&l.page, title, PropKey::Text), Some(Value::VText { text, .. }) if l.page.str(text) == "Hi"));
     let vol = l.id("vol");
-    assert_eq!((l.kept.look().num(&l.page, vol, PropKey::Min), l.kept.look().num(&l.page, vol, PropKey::Max), l.kept.look().slider_value(&l.page, vol)), (Some(1.0), Some(300.0), 80.0));
-    assert_eq!(l.kept.look().ident(&l.page, title, PropKey::TextValign), Some("center"));
+    assert_eq!((l.kept.look().get(&l.page, vol, prop::MIN), l.kept.look().get(&l.page, vol, prop::MAX), l.kept.look().slider_value(&l.page, vol)), (Some(1.0), Some(300.0), 80.0));
+    assert_eq!(l.kept.look().get(&l.page, title, prop::VERTICAL_ALIGNMENT), Some(prop::Valign::Center));
 }
 
 /// `_resolver_basics` 277-285 (pins.ok, grow, anchor, margin): a centered,
@@ -458,9 +459,9 @@ fn cookbook_center_inside_a_column() {
 #[test]
 fn cookbook_text_alignment_and_wrap() {
     let l = lay("View v {\n Column c {\n  Label caption text=\"fullscreen\", font_size=12, horizontal_alignment=center\n  Label rowLabel text=\"save + share\", font_size=15, min_height=48, vertical_alignment=center\n  Label blurb text=\"A longer description that wraps onto several lines\",\n   font_size=13, min_width=180, wrap=true\n }\n}\n");
-    assert_eq!(l.kept.look().ident(&l.page, l.id("caption"), PropKey::TextHalign), Some("center"));
-    assert_eq!(l.kept.look().ident(&l.page, l.id("rowLabel"), PropKey::TextValign), Some("center"));
-    assert_eq!(l.kept.look().bool(&l.page, l.id("blurb"), PropKey::Wrap), Some(true));
+    assert_eq!(l.kept.look().get(&l.page, l.id("caption"), prop::HORIZONTAL_ALIGNMENT), Some(prop::Halign::Center));
+    assert_eq!(l.kept.look().get(&l.page, l.id("rowLabel"), prop::VERTICAL_ALIGNMENT), Some(prop::Valign::Center));
+    assert_eq!(l.kept.look().get(&l.page, l.id("blurb"), prop::WRAP), Some(true));
     assert!(has("View v { Label b text=\"x\", autowrap_mode=word_smart }", "G0041"), "the Godot key is refused with the fix");
 }
 

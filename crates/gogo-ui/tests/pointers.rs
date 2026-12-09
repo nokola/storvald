@@ -13,7 +13,7 @@ use gogo_ui::input::{Buttons, EventKind, EventList, HoverPhase, Input, Mods, Pha
 use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{NodeId, Value};
 use gogo_ui::runtime::{DISABLED, HELD, HOVERED, Runtime, resolve};
-use gogo_ui::{MOUSE_ID, Page, compile};
+use gogo_ui::{MOUSE_ID, Page, compile, prop};
 use gogo_ui::{Epx, PointEpx, PointPx, Px, PxPerEpx};
 
 struct Fx {
@@ -447,7 +447,7 @@ fn a_second_finger_puts_a_slider_inside_back_where_the_finger_found_it() {
     let mut fx = Fx::new(HANDLES);
     let s: NodeId = fx.id("s");
     let slider: RectEpx = fx.rect("s");
-    let value = |fx: &Fx| resolve(&fx.page, &fx.rt).num(&fx.page, s, gogo_ui::page::PropKey::Value).unwrap();
+    let value = |fx: &Fx| resolve(&fx.page, &fx.rt).get(&fx.page, s, prop::VALUE).unwrap();
     let y: Epx = slider.y + Epx(20.0);
     fx.finger(Phase::Down, slider.x + Epx(40.0), y, 0.0, 1);
     fx.finger(Phase::Move, slider.x + Epx(150.0), y, 0.1, 1);
@@ -534,7 +534,7 @@ fn signals(page: &Page, events: &EventList) -> Vec<String> {
 fn a_second_finger_ends_a_behavior_s_drag_inside_the_box_once() {
     let mut fx = Fx::new(&format!("{SLIDER_PHONE}View v {{ Panel ground width=400, height=600, halign=left, valign=top, interactive=true, on:pointer_multi=fingers {{ SliderPhone s value=2, valign=top, on:drag_started=drag_started, on:drag_ended=drag_ended }} }}"));
     let s: NodeId = fx.id("s");
-    let value = |fx: &Fx| resolve(&fx.page, &fx.rt).num(&fx.page, s, gogo_ui::page::PropKey::Value).unwrap();
+    let value = |fx: &Fx| resolve(&fx.page, &fx.rt).get(&fx.page, s, prop::VALUE).unwrap();
     let down = fx.finger(Phase::Down, Epx(200.0), Epx(30.0), 0.0, 1);
     assert_eq!(signals(&fx.page, &down), ["drag_started"]);
     assert_eq!(value(&fx), 5.0);

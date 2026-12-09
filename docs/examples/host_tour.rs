@@ -11,13 +11,16 @@
 //! (`build_pages`) and gets its names as generated code; the docs show
 //! that form beside these.
 
+use gogo_ui::prop;
+use gogo_ui::prop::{Halign, Sizing};
+
 use std::sync::{Arc, Mutex};
 
 use gogo_ui::layout::FixedAdvance;
 use gogo_ui::locale::Keys;
 use gogo_ui::reload::{Reloader, Sources};
 use gogo_ui::runtime::{Item, ItemKey, ItemValue};
-use gogo_ui::{ArrangementId, Behavior, BehaviorSpec, Claim, Color_Straight_Srgb_4xU8_RGBA, CommandSurface, Compiled, CompileOptions, Cx, Draw, EdgesEpx, Epx, Event, EventKind, EventList, Finish, ImageKey, Input, KEYS_ARROWS, KeptFrame, KeyAction, KeyId, Locale, NO_KEY, NO_STR, NodeId, Orientation, Page, Payload, Phase, PictureSurface, PointEpx, PointerSample, PropKey, RectEpx, Runtime, ScreenClass, StrId, SurfaceCommands, TextAlign, Touch, Value, compile, compile_with, has_errors};
+use gogo_ui::{ArrangementId, Behavior, BehaviorSpec, Claim, Color_Straight_Srgb_4xU8_RGBA, CommandSurface, Compiled, CompileOptions, Cx, Draw, EdgesEpx, Epx, Event, EventKind, EventList, Finish, ImageKey, Input, KEYS_ARROWS, KeptFrame, KeyAction, KeyId, Locale, NO_KEY, NO_STR, NodeId, Orientation, Page, Payload, Phase, PictureSurface, PointEpx, PointerSample, RectEpx, Runtime, ScreenClass, StrId, SurfaceCommands, TextAlign, Touch, Value, compile, compile_with, has_errors};
 
 /// Compiles a page from text and prints what the compiler says.
 ///
@@ -160,7 +163,7 @@ fn events_tour(host: &mut Hosted) {
     assert!(committed.is_some(), "a drag commits one value: {events:?}");
 
     // Code writes a value the same way a finger would have left it.
-    host.rt.set_prop(slider, PropKey::Value, Value::VNum(42.0));
+    host.rt.set_prop(slider, prop::VALUE, 42.0);
     host.frame(0.0);
     assert_eq!(host.kept.look().slider_value(&host.page, slider), 42.0);
 }
@@ -184,10 +187,10 @@ fn arrangement_tour(host: &mut Hosted) {
     let expanded = ArrangementId::from_index(host.page.arrangements.iter().position(|a| host.page.str(*a) == "expanded").expect("arrangement expanded"));
     host.rt.go_id(expanded);
     host.frame(1.0);
-    assert_eq!(host.kept.look().length(&host.page, menu, PropKey::Spacing), Some(Epx(24.0)));
+    assert_eq!(host.kept.look().get(&host.page, menu, prop::SPACING), Some(Epx(24.0)));
     host.rt.go_id(gogo_ui::BASE); // back to what the page declares
     host.frame(1.0);
-    assert_eq!(host.kept.look().length(&host.page, menu, PropKey::Spacing), Some(Epx(12.0)));
+    assert_eq!(host.kept.look().get(&host.page, menu, prop::SPACING), Some(Epx(12.0)));
 }
 
 fn writes_tour(host: &mut Hosted) {
@@ -197,10 +200,20 @@ fn writes_tour(host: &mut Hosted) {
     assert_eq!(host.rt.text_of(&host.page, title), Some("Paint 2"));
     // Any property the file could write, code can write. A code write
     // wins over the file until `clear_prop` takes it back.
-    host.rt.set_prop(title, PropKey::Width, Epx(200.0));
+    host.rt.set_prop(title, prop::WIDTH, Epx(200.0));
     host.frame(0.0);
     assert_eq!(host.kept.rects()[title.index()].w, Epx(200.0));
-    host.rt.clear_prop(title, PropKey::Width);
+    host.rt.clear_prop(title, prop::WIDTH);
+    // A key says what its property holds: a length, a plain number, a
+    // word. A value of another kind does not build.
+    host.rt.set_prop(title, prop::WIDTH, Sizing::FILL);
+    host.rt.set_prop(title, prop::OPACITY, 0.5);
+    host.rt.set_prop(title, prop::HALIGN, Halign::Right);
+    host.frame(0.0);
+    assert_eq!(host.kept.look().get(&host.page, title, prop::OPACITY), Some(0.5));
+    host.rt.clear_prop(title, prop::OPACITY);
+    host.rt.clear_prop(title, prop::HALIGN);
+    host.rt.clear_prop(title, prop::WIDTH);
     // Hidden nodes take no space and no touches.
     host.rt.set_visible(&mut host.page, title, false);
     host.frame(0.0);
@@ -309,7 +322,7 @@ fn reload_tour(host: &mut Hosted) {
     // With the feature off the calls above did nothing.
     if reload.is_on() {
         let menu: NodeId = host.page.find("menu").expect("menu");
-        assert_eq!(host.kept.look().length(&host.page, menu, PropKey::Spacing), Some(Epx(20.0)));
+        assert_eq!(host.kept.look().get(&host.page, menu, prop::SPACING), Some(Epx(20.0)));
     }
 }
 

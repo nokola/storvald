@@ -3,6 +3,7 @@
 //! `change` ONCE per genuine change (gogo_value_events.gd's
 //! changed-means-CHANGED law), arrows move the caret. The soft-keyboard
 //! raising is the device half and stays open (the tracker row).
+use gogo_ui::prop;
 use gogo_ui::draw::{Draw, draw};
 use gogo_ui::KeptFrame;
 use gogo_ui::input::{EventKind, EventList, Input, Key, MOUSE_ID, Mods, Phase, SEL_HANDLE_EPX, Touch, sel_handle_rect};
@@ -569,7 +570,7 @@ fn backspace_removes_a_whole_emoji() {
 fn selection_color_paints_the_highlight_and_handles() {
     let mut fx = Fx::new();
     let field = fx.page.find("field").unwrap();
-    fx.rt.set_prop(field, PropKey::SelectionColor, Value::VColor(Color_Straight_Srgb_4xU8_RGBA([255, 0, 0, 128])));
+    fx.rt.set_prop(field, prop::SELECTION_COLOR, Color_Straight_Srgb_4xU8_RGBA([255, 0, 0, 128]));
     fx.tap("field", 0.0);
     for c in "hello".chars() {
         fx.key(Key::Char(c));

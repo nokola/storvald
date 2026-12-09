@@ -5,8 +5,9 @@
 //! in the paint order: a child page of TurboDot is drawn right after the
 //! commands of the box it sits in, so what the file writes after that box
 //! is drawn over it.
+use gogo_ui::prop;
 use gogo_ui::layout::{FixedAdvance, RectEpx};
-use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, Draw, KeptFrame, NodeId, Page, PropKey, Runtime, Value, compile, has_errors};
+use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, Draw, KeptFrame, NodeId, Page, Runtime, compile, has_errors};
 
 const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
 
@@ -115,7 +116,7 @@ fn the_runs_follow_a_frame_that_draws_only_what_changed() {
     // The empty box gets a plate of its own: one command more before
     // the last plate.
     let empty: NodeId = fx.node("empty");
-    fx.rt.set_prop(empty, PropKey::Background, Value::VColor(Color_Straight_Srgb_4xU8_RGBA([9, 9, 9, 255])));
+    fx.rt.set_prop(empty, prop::BACKGROUND, Color_Straight_Srgb_4xU8_RGBA([9, 9, 9, 255]));
     fx.frame();
     assert!(!fx.rt.debug_draw_stats().full, "the frame drew only what changed");
     assert_eq!(fx.plates_of("empty"), [[9, 9, 9, 255]]);

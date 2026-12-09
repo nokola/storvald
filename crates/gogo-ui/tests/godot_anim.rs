@@ -22,6 +22,7 @@
 //! - Dialect (decided 2026-08-31, E1): the fixtures' `modulate.a` lanes are
 //!   spelled `opacity` — `modulate.a` is a Godot engine word and G0075 in
 //!   Rust; the anim writes the same opacity a declaration or `when` writes.
+use gogo_ui::prop;
 use gogo_ui::anim::{Easing, Finish, Mode, Motion};
 use gogo_ui::KeptFrame;
 use gogo_ui::draw::{Draw, draw};
@@ -523,7 +524,7 @@ fn hidden_target_is_reset_when_the_anim_ends() {
     rt.play_id(&page, off, Finish::Nothing);
     rt.tick(&mut page, 0.1);
     let hidden = page.intern("hidden");
-    rt.set_prop(b, PropKey::Visibility, Value::VIdent(hidden));
+    rt.set_prop_raw(b, PropKey::Visibility, Value::VIdent(hidden));
     rt.tick(&mut page, 0.2);
     assert!(!rt.is_playing_id(off));
     assert_eq!(rt.motion[b.index()], Motion::IDENTITY, "{:?}", rt.motion[b.index()]);
@@ -739,10 +740,10 @@ fn flash_style_paints_on_held_and_restores_on_release() {
     let mut rt = Runtime::new(&page);
     rt.set_state(b, HELD, true);
     let r = resolve(&page, &rt);
-    assert_eq!(r.color(&page, b, PropKey::Background), Some(Color_Straight_Srgb_4xU8_RGBA([0xE5, 0x14, 0x00, 0xFF])));
+    assert_eq!(r.get(&page, b, prop::BACKGROUND), Some(Color_Straight_Srgb_4xU8_RGBA([0xE5, 0x14, 0x00, 0xFF])));
     rt.set_state(b, HELD, false);
     let r = resolve(&page, &rt);
-    assert_eq!(r.color(&page, b, PropKey::Background).map(|c| c.0[3]), Some(0), "{:?}", r.color(&page, b, PropKey::Background));
+    assert_eq!(r.get(&page, b, prop::BACKGROUND).map(|c| c.0[3]), Some(0), "{:?}", r.get(&page, b, prop::BACKGROUND));
 }
 
 /// `_apply_style_tests` 5670-5673 (applystyle.for-ok): a `for=Button`
@@ -876,7 +877,7 @@ fn a_hide_anim_restores_its_displaced_descendant_on_finish() {
     rt.tick(&mut page, 0.2);
     assert!(near_epx(rt.motion[child].translate.x, Epx(0.0), Epx(0.001)), "hide-finish restores the child: {:?}", rt.motion[child]);
     let res = resolve(&page, &rt);
-    assert!(res.hidden(&page, host) || res.ident(&page, host, PropKey::Visibility) == Some("gone"), "the host hid");
+    assert!(res.hidden(&page, host) || res.get(&page, host, prop::VISIBILITY) == Some(gogo_ui::Visibility::Gone), "the host hid");
 }
 
 /// GP19 (gogo_visibility_fx.gd): `on:show`/`on:hide` fire on ANY writer

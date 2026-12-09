@@ -3,6 +3,8 @@
 //! `when` responses onto the base props in the spec's priority order; the
 //! layout and draw passes read only the `Resolved` result.
 
+use crate::prop;
+
 use std::sync::Arc;
 
 use crate::anim::{Channel, Easing, Finish, Motion, Player, Tween, get_pval, lerp_value, prop_lane};
@@ -1208,7 +1210,7 @@ impl Runtime {
                 Value::VList(..) | Value::VCall { .. } => continue,
                 other => other,
             };
-            rt.set_prop_instant(*node, prop.key, value);
+            rt.set_prop_raw_instant(*node, prop.key, value);
         }
         rt.list_sel = list_sel.clone();
         rt.dirty = true;
@@ -1611,11 +1613,8 @@ impl Runtime {
 
     fn visible_now(&self, page: &Page, node: NodeId) -> bool {
         let word = self.writes.iter().rev().find(|(n, p)| *n == node && p.key == PropKey::Visibility).map(|(_, p)| p.value).or_else(|| page.prop(node, PropKey::Visibility));
-        match word {
-            Some(Value::VIdent(w)) => {
-                let s = page.str(w);
-                s != "gone" && s != "hidden"
-            }
+        match word.and_then(|v| v.word(page, PropKey::Visibility)) {
+            Some(s) => s != "gone" && s != "hidden",
             _ => true,
         }
     }
@@ -2149,10 +2148,7 @@ impl Runtime {
     /// else `one`.
     fn select_mode<'p>(&self, page: &'p Page, list: NodeId) -> &'p str {
         let written: Option<Value> = self.writes.iter().rev().find(|(n, p)| *n == list && p.key == PropKey::Select).map(|(_, p)| p.value);
-        match written.or_else(|| page.prop(list, PropKey::Select)) {
-            Some(Value::VIdent(w)) => page.str(w),
-            _ => "one",
-        }
+        written.or_else(|| page.prop(list, PropKey::Select)).and_then(|v| v.word(page, PropKey::Select)).unwrap_or("one")
     }
 
     /// Brings a List's selection in line with its `select` mode after
@@ -2285,21 +2281,28 @@ impl Runtime {
                     if key == PropKey::Text {
                         self.set_text(page, node, s);
                     } else {
-                        let id = page.intern(s);
-                        // A word key (`visibility=`, `halign=`) and a size
-                        // word (`width=fill`) take a bare word, not text.
-                        let word: bool = key.closed_words().is_some() || key.is_placement();
-                        self.set_prop(node, key, if word { Value::VIdent(id) } else { Value::VText { text: id, key: NO_KEY } });
+                        // A word key (`visibility=`, `halign=`) takes a
+                        // word of its closed set, and a size word
+                        // (`width=fill`) a bare word: neither is text.
+                        let value: Value = match key.word_value(s) {
+                            Some(word) => word,
+                            None => {
+                                let id = page.intern(s);
+                                let word: bool = key.closed_words().is_some() || key.is_placement();
+                                if word { Value::VIdent(id) } else { Value::VText { text: id, key: NO_KEY } }
+                            }
+                        };
+                        self.set_prop_raw(node, key, value);
                     }
                 }
-                ItemValue::Int(v) => self.set_prop(node, key, Value::VNum(*v as f32)),
-                ItemValue::Num(v) => self.set_prop(node, key, Value::VNum(*v)),
-                ItemValue::Len(length) => self.set_prop(node, key, Value::VLen(*length)),
-                ItemValue::Bool(b) => self.set_prop(node, key, Value::VBool(*b)),
-                ItemValue::Color(c) => self.set_prop(node, key, Value::VColor(*c)),
+                ItemValue::Int(v) => self.set_prop_raw(node, key, Value::VNum(*v as f32)),
+                ItemValue::Num(v) => self.set_prop_raw(node, key, Value::VNum(*v)),
+                ItemValue::Len(length) => self.set_prop_raw(node, key, Value::VLen(*length)),
+                ItemValue::Bool(b) => self.set_prop_raw(node, key, Value::VBool(*b)),
+                ItemValue::Color(c) => self.set_prop_raw(node, key, Value::VColor(*c)),
                 ItemValue::Font(Some(font)) => {
                     let text: StrId = page.intern(font.as_str());
-                    self.set_prop(node, key, Value::VText { text, key: NO_KEY });
+                    self.set_prop_raw(node, key, Value::VText { text, key: NO_KEY });
                 }
                 // A row is reused: the font an item before wrote is taken
                 // off, and the row shows the font its file says.
@@ -2800,8 +2803,13 @@ impl Runtime {
         moving
     }
 
-    /// A code write: `text=`, `visibility=`, `value=`… Replaces an earlier
-    /// write of the same key; a same-value write changes nothing.
+    /// A code write of a stored value, for a key with no constant in
+    /// `prop`: a widget's own parameter, a list (`stops=`), a seat
+    /// (`PropKey::SeatOf`). Replaces an earlier write of the same key; a
+    /// same-value write changes nothing.
+    ///
+    /// Needed because such a key's value has no one Rust type for
+    /// `set_prop` to check.
     ///
     /// `value` is a `Value`, or what becomes one: `Epx(120.0)` for a
     /// length (`PropKey::is_length`), a plain number for a key that
@@ -2809,14 +2817,31 @@ impl Runtime {
     ///
     /// WARNING: stops the program when the value's kind is not the
     /// key's: a plain number for a length key
-    /// (`set_prop(node, PropKey::Width, 120.0)`), or a length for a key
-    /// that takes none. Write `set_prop(node, PropKey::Width, Epx(120.0))`.
+    /// (`set_prop_raw(node, PropKey::Width, 120.0)`), or a length for a
+    /// key that takes none. The check runs when the call does.
     #[inline]
-    pub fn set_prop(&mut self, node: impl NodeName, key: PropKey, value: impl Into<Value>) {
+    pub fn set_prop_raw(&mut self, node: impl NodeName, key: PropKey, value: impl Into<Value>) {
         self.set_prop_by_id(node.node(), key, value.into())
     }
 
-    /// What `set_prop` does, by the id of the node.
+    /// A code write to a property, through a key that knows its value's
+    /// type: `rt.set_prop(node, prop::WIDTH, Epx(120.0))`,
+    /// `rt.set_prop(node, prop::OPACITY, 0.5)`,
+    /// `rt.set_prop(node, prop::HALIGN, Halign::Left)`. Replaces an
+    /// earlier write of the same key; a same-value write changes nothing.
+    ///
+    /// Needed so a value of the wrong kind does not build: a plain
+    /// number for a length, a color for an opacity, a word its key does
+    /// not take.
+    ///
+    /// A key with no constant in `prop` (a widget's own parameter, a
+    /// list) goes through `set_prop_raw`.
+    #[inline]
+    pub fn set_prop<T: crate::prop::PropValue>(&mut self, node: impl NodeName, key: crate::prop::Key<T>, value: impl crate::prop::WriteAs<T>) {
+        self.write_prop_by_id(node.node(), key.key(), value.write_as().into_value())
+    }
+
+    /// What `set_prop_raw` does, by the id of the node.
     fn set_prop_by_id(&mut self, node: NodeId, key: PropKey, value: Value) {
         match value {
             Value::VNum(_) if key.is_length() => panic!("`{key:?}` takes a length, and got a plain number: write `set_prop(node, PropKey::{key:?}, Epx(..))`"),
@@ -2825,6 +2850,12 @@ impl Runtime {
             Value::VSize(..) if !key.is_length_pair() => panic!("`{key:?}` takes no pair of lengths, and got one: write `Value::VPair(..)`"),
             _ => {}
         }
+        self.write_prop_by_id(node, key, value)
+    }
+
+    /// Stores a code write whose value is of its key's kind: the typed
+    /// call's by its key's type, the untyped call's by its check.
+    fn write_prop_by_id(&mut self, node: NodeId, key: PropKey, value: Value) {
         // `disabled` and `selected` are STATES. The file's word is read
         // once, at build, into the node's starting state, so a write that
         // only stored the value changed nothing on screen. The write sets
@@ -2912,27 +2943,41 @@ impl Runtime {
         }
     }
 
-    /// A code write that lands at once, even where a property rule
-    /// (`transition commandBar.opacity duration=0.4`) would slide it — the
-    /// `go_instant` of property writes. A `set_prop` of the same property
-    /// before the next frame slides from this value: a bar shown faded out
-    /// and then faded in is `set_prop_instant(opacity, 0)` +
-    /// `set_prop(opacity, 1)`. Without a rule it is `set_prop`.
+    /// `set_prop_raw` that lands at once, even where a property rule
+    /// (`transition commandBar.opacity duration=0.4`) would slide it: the
+    /// `go_instant` of property writes. A write of the same property
+    /// before the next frame slides from this value. Without a rule it is
+    /// `set_prop_raw`.
     ///
     /// WARNING: stops the program for a value of the wrong kind, as
-    /// `set_prop`.
+    /// `set_prop_raw`.
     #[inline]
-    pub fn set_prop_instant(&mut self, node: impl NodeName, key: PropKey, value: impl Into<Value>) {
-        self.set_prop_instant_by_id(node.node(), key, value.into())
+    pub fn set_prop_raw_instant(&mut self, node: impl NodeName, key: PropKey, value: impl Into<Value>) {
+        self.set_prop_instant_by_id(node.node(), key, value.into(), true)
     }
 
-    /// What `set_prop_instant` does, by the id of the node.
-    fn set_prop_instant_by_id(&mut self, node: NodeId, key: PropKey, value: Value) {
+    /// `set_prop` that lands at once, even where a property rule would
+    /// slide it: a bar shown faded out and then faded in is
+    /// `set_prop_instant(bar, prop::OPACITY, 0.0)` and then
+    /// `set_prop(bar, prop::OPACITY, 1.0)`. Without a rule it is
+    /// `set_prop`.
+    #[inline]
+    pub fn set_prop_instant<T: crate::prop::PropValue>(&mut self, node: impl NodeName, key: crate::prop::Key<T>, value: impl crate::prop::WriteAs<T>) {
+        self.set_prop_instant_by_id(node.node(), key.key(), value.write_as().into_value(), false)
+    }
+
+    /// What the two instant writes do, by the id of the node.
+    /// `is_checked`: the untyped call's value is checked against its key.
+    fn set_prop_instant_by_id(&mut self, node: NodeId, key: PropKey, value: Value, is_checked: bool) {
         match self.instant_props.iter_mut().find(|(n, k, _)| *n == node && *k == key) {
             Some(e) => e.2 = value,
             None => self.instant_props.push((node, key, value)),
         }
-        self.set_prop(node, key, value);
+        if is_checked {
+            self.set_prop_by_id(node, key, value);
+        } else {
+            self.write_prop_by_id(node, key, value);
+        }
         // A same-value write changes no write, but a slide toward it must
         // still stop.
         self.dirty = true;
@@ -2942,9 +2987,11 @@ impl Runtime {
     /// again (the shipped "fixed_w = -1 = unset" — a Tiles cell that was a
     /// 72x72 square becomes a full row with no width of its own). A key
     /// never written is a no-op.
+    ///
+    /// `key`: a constant of `prop` (`prop::WIDTH`) or a `PropKey`.
     #[inline]
-    pub fn clear_prop(&mut self, node: impl NodeName, key: PropKey) {
-        self.clear_prop_by_id(node.node(), key)
+    pub fn clear_prop(&mut self, node: impl NodeName, key: impl Into<PropKey>) {
+        self.clear_prop_by_id(node.node(), key.into())
     }
 
     /// What `clear_prop` does, by the id of the node.
@@ -2979,7 +3026,7 @@ impl Runtime {
     /// What `set_font` does, by the id of the node.
     fn set_font_by_id(&mut self, page: &mut Page, node: NodeId, key: &FontKey) {
         let text: StrId = page.intern(key.as_str());
-        self.set_prop(node, PropKey::Font, Value::VText { text, key: NO_KEY });
+        self.set_prop_raw(node, PropKey::Font, Value::VText { text, key: NO_KEY });
     }
 
     /// Takes `set_font` back: `node` shows its text in the font its
@@ -3018,7 +3065,7 @@ impl Runtime {
             self.owned_text[node] = id;
             id
         };
-        self.set_prop(node, PropKey::Text, Value::VText { text: id, key: NO_KEY });
+        self.set_prop_raw(node, PropKey::Text, Value::VText { text: id, key: NO_KEY });
     }
 
     /// The text `node` shows: code's last `set_text`, else the declared
@@ -3045,7 +3092,7 @@ impl Runtime {
 
     /// What `set_key` does, by the id of the node.
     fn set_key_by_id<K: KeyName>(&mut self, node: NodeId, key: K) {
-        self.set_prop(node, PropKey::Text, Value::VText { text: NO_STR, key: key.id() });
+        self.set_prop_raw(node, PropKey::Text, Value::VText { text: NO_STR, key: key.id() });
     }
 
     /// Switches the language: every keyed text re-measures and redraws in
@@ -3097,8 +3144,7 @@ impl Runtime {
             self.held.retain(|h| !placed_under_in(seat, page, h.0, node));
             self.held_props.retain(|h| !placed_under_in(seat, page, h.0, node));
         }
-        let word = page.intern(visibility.word());
-        self.set_prop(node, PropKey::Visibility, Value::VIdent(word));
+        self.set_prop_raw(node, PropKey::Visibility, PropKey::Visibility.word_value(visibility.word()).expect("a word of the closed set"));
     }
 
     /// Says whether program shows ads now. While it does not, every
@@ -3170,7 +3216,7 @@ impl Runtime {
     /// The automatic slots' fractions follow on the next
     /// `resolve_animated`, gliding by the control's default feel.
     pub fn set_value(&mut self, page: &mut Page, root: NodeId, v: f32) {
-        self.set_prop(root, PropKey::Value, Value::VNum(v));
+        self.set_prop(root, prop::VALUE, v);
         self.follow_value(page, root, v);
         // Followed here, so the `tick` owes this control nothing.
         self.value_follow.retain(|n| *n != root);
@@ -3207,14 +3253,14 @@ impl Runtime {
                     self.set_text(page, f.node, text);
                 }
                 PropKey::Value => {
-                    self.set_prop(f.node, f.key, Value::VNum(shown));
+                    self.set_prop_raw(f.node, f.key, Value::VNum(shown));
                     self.follow_value_with(page, f.node, shown, text);
                     // Followed here, so the `tick` owes that control nothing.
                     self.value_follow.retain(|n| *n != f.node);
                 }
                 // A control's number followed into a length property
                 // (`width`) is that many epx.
-                _ => self.set_prop(f.node, f.key, Value::VNum(shown).for_key(f.key)),
+                _ => self.set_prop_raw(f.node, f.key, Value::VNum(shown).for_key(f.key)),
             }
         }
     }
@@ -3224,7 +3270,7 @@ impl Runtime {
     /// the automatic slots see it), and the properties written `$value`
     /// in the control's body follow at the next `tick`.
     pub fn set_value_deferred(&mut self, root: NodeId, v: f32) {
-        self.set_prop(root, PropKey::Value, Value::VNum(v));
+        self.set_prop(root, prop::VALUE, v);
     }
 
     #[inline]
@@ -3290,7 +3336,7 @@ impl Runtime {
                 if self.toggle.get(node.index()).copied().unwrap_or(false) {
                     let wrong_side = self.writes.iter().any(|(n, p)| *n == node && p.key == PropKey::Value && matches!(p.value, Value::VNum(v) if (v >= 0.5) != on));
                     if wrong_side {
-                        self.set_prop(node, PropKey::Value, Value::VNum(if on { 1.0 } else { 0.0 }));
+                        self.set_prop(node, prop::VALUE, if on { 1.0 } else { 0.0 });
                     }
                 }
             }
@@ -3355,7 +3401,7 @@ impl Runtime {
 
     /// What `takes_keys` does, by the id of the node.
     fn takes_keys_by_id(&self, page: &Page, node: NodeId) -> bool {
-        page.nodes[node].focusable && !self.writes.iter().any(|(n, w)| *n == node && w.key == PropKey::KeyboardTarget && matches!(w.value, Value::VIdent(word) if page.str(word) == "off"))
+        page.nodes[node].focusable && !self.writes.iter().any(|(n, w)| *n == node && w.key == PropKey::KeyboardTarget && w.value.word(page, PropKey::KeyboardTarget) == Some("off"))
     }
 
     /// EFFECTIVE `disabled`: the node's own flag or any PLACED ancestor's
@@ -4120,7 +4166,7 @@ impl Runtime {
         if !self.capture_surfaces.contains(&surface) {
             self.capture_surfaces.push(surface);
         }
-        self.set_prop(surface, PropKey::CaptureMouse, Value::VBool(is_captured));
+        self.set_prop(surface, prop::CAPTURE_MOUSE, is_captured);
     }
 
     /// Takes the next `Surface draw=commands` whose draw commands code
@@ -4160,7 +4206,7 @@ impl Runtime {
     /// `picture` is a key of the host's image table; the host hands the
     /// renderer the texture under that key.
     pub fn set_picture(&mut self, surface: crate::surface::PictureSurface, picture: ImageKey) {
-        self.set_prop(surface.node(), PropKey::Source, Value::VImage(picture));
+        self.set_prop(surface.node(), prop::SOURCE, picture);
     }
 
     /// Switches the retained layout and draw list (B36-DES stage 3) —
@@ -4358,10 +4404,7 @@ impl DeclaredLook {
         let mut look = DeclaredLook { variant, own_visible: Vec::with_capacity(n), opacity: Vec::with_capacity(n), color_a: Vec::with_capacity(n) };
         for i in 0..n {
             let id = NodeId::from_index(i);
-            let word: Option<&str> = match declared_value(page, variant, id, PropKey::Visibility) {
-                Some(Value::VIdent(w)) => Some(page.str(w)),
-                _ => None,
-            };
+            let word: Option<&str> = declared_value(page, variant, id, PropKey::Visibility).and_then(|v| v.word(page, PropKey::Visibility));
             look.own_visible.push(!matches!(word, Some("gone") | Some("space_only")));
             look.opacity.push(match declared_value(page, variant, id, PropKey::Opacity) {
                 Some(Value::VNum(o)) => o,
@@ -4949,7 +4992,7 @@ impl Resolved {
     }
 
     /// What `prop` does, by the id of the node.
-    fn prop_by_id(&self, page: &Page, node: NodeId, key: PropKey) -> Option<Value> {
+    pub(crate) fn prop_by_id(&self, page: &Page, node: NodeId, key: PropKey) -> Option<Value> {
         #[cfg(test)]
         note_key_read(key);
         let raw = self
@@ -4960,12 +5003,12 @@ impl Resolved {
     }
 
     #[inline]
-    pub fn color(&self, page: &Page, node: impl NodeName, key: PropKey) -> Option<Color_Straight_Srgb_4xU8_RGBA> {
+    pub(crate) fn color(&self, page: &Page, node: impl NodeName, key: PropKey) -> Option<Color_Straight_Srgb_4xU8_RGBA> {
         self.color_by_id(page, node.node(), key)
     }
 
     /// What `color` does, by the id of the node.
-    fn color_by_id(&self, page: &Page, node: NodeId, key: PropKey) -> Option<Color_Straight_Srgb_4xU8_RGBA> {
+    pub(crate) fn color_by_id(&self, page: &Page, node: NodeId, key: PropKey) -> Option<Color_Straight_Srgb_4xU8_RGBA> {
         let mut c = match self.prop(page, node, key) {
             Some(Value::VColor(c)) => c,
             Some(Value::VStop { color, .. }) => color,
@@ -5038,8 +5081,20 @@ impl Resolved {
     }
 
     #[inline]
-    pub fn num(&self, page: &Page, node: impl NodeName, key: PropKey) -> Option<f32> {
+    pub(crate) fn num(&self, page: &Page, node: impl NodeName, key: PropKey) -> Option<f32> {
         self.num_by_id(page, node.node(), key)
+    }
+
+    /// A property of `node` as its key's type:
+    /// `res.get(page, node, prop::OPACITY)` is an `Option<f32>`,
+    /// `res.get(page, node, prop::HALIGN)` an `Option<Halign>`.
+    ///
+    /// Returns `None` when nothing wrote the property, and when what is
+    /// stored is not of the type (`width=fill` read through a key of
+    /// lengths).
+    #[inline]
+    pub fn get<T: crate::prop::PropValue>(&self, page: &Page, node: impl NodeName, key: crate::prop::Key<T>) -> Option<T> {
+        T::read(self, page, node.node(), key.key())
     }
 
     /// A length property of `node` (`PropKey::is_length`), as epx.
@@ -5047,7 +5102,7 @@ impl Resolved {
     /// Returns `None` for a key that holds no length, and for a length
     /// key that holds a word (`width=fill`).
     #[inline]
-    pub fn length(&self, page: &Page, node: impl NodeName, key: PropKey) -> Option<Epx> {
+    pub(crate) fn length(&self, page: &Page, node: impl NodeName, key: PropKey) -> Option<Epx> {
         self.prop_by_id(page, node.node(), key)?.as_len()
     }
 
@@ -5060,20 +5115,17 @@ impl Resolved {
     }
 
     #[inline]
-    pub fn ident<'p>(&self, page: &'p Page, node: impl NodeName, key: PropKey) -> Option<&'p str> {
+    pub(crate) fn ident<'p>(&self, page: &'p Page, node: impl NodeName, key: PropKey) -> Option<&'p str> {
         self.ident_by_id(page, node.node(), key)
     }
 
     /// What `ident` does, by the id of the node.
     fn ident_by_id<'p>(&self, page: &'p Page, node: NodeId, key: PropKey) -> Option<&'p str> {
-        match self.prop(page, node, key)? {
-            Value::VIdent(id) => Some(page.str(id)),
-            _ => None,
-        }
+        self.prop(page, node, key)?.word(page, key)
     }
 
     #[inline]
-    pub fn bool(&self, page: &Page, node: impl NodeName, key: PropKey) -> Option<bool> {
+    pub(crate) fn bool(&self, page: &Page, node: impl NodeName, key: PropKey) -> Option<bool> {
         self.bool_by_id(page, node.node(), key)
     }
 

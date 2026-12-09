@@ -150,8 +150,8 @@ pub const NO_NODE: NodeId = NodeId(u32::MAX);
 /// `Surface` (`PictureSurface`, `CommandSurface`, `GpuSurface`).
 ///
 /// Needed so code writes a Surface's name where any node is asked for,
-/// with no `.node()` after it: `runtime.set_prop(NAMES.picture,
-/// PropKey::Width, ...)` beside `runtime.set_prop(NAMES.plate, ...)`.
+/// with no `.node()` after it: `runtime.set_prop_raw(NAMES.picture,
+/// PropKey::Width, ...)` beside `runtime.set_prop_raw(NAMES.plate, ...)`.
 ///
 /// A call that needs one kind of node (the text of a Label, the value of
 /// a Slider) takes a `NodeId`: a Surface is never one, and the build says
@@ -1326,6 +1326,15 @@ impl PropKey {
         }
     }
 
+    /// `word` as this key stores it: its place in the key's closed set.
+    ///
+    /// Returns `None` for a key with no closed set, and for a word that
+    /// is not of the set (letters compare as written, lower case).
+    pub fn word_value(self, word: &str) -> Option<Value> {
+        let place: usize = self.closed_words()?.iter().position(|w| *w == word)?;
+        Some(Value::VWord(place as u8))
+    }
+
     /// The word a key is written as (`PropKey::FontColor` → `font_color`);
     /// `Other` has no fixed spelling and gives "".
     ///
@@ -1689,6 +1698,25 @@ pub enum Value {
     VRef { name: StrId, opacity: Option<f32> },
     /// A bare word: enum member, handler name, `fill`/`hug`, `natural`…
     VIdent(StrId),
+    /// A word of its key's closed set (`halign=left`, `visibility=gone`):
+    /// the word's place in `PropKey::closed_words`.
+    ///
+    /// Needed apart from `VIdent` because that one names a text of its
+    /// page: a write from code has no page to put the word in. A file's
+    /// line and a code write both store this, so a reader compares one
+    /// form. Read it with `Value::word`.
+    ///
+    /// WARNING: the number means nothing without its key.
+    VWord(u8),
+    /// `fill` or `fill(n)` written from code for `width=`, `height=`
+    /// or `size=`: a share of the room left, by weight.
+    ///
+    /// Needed apart from `VCall` because that one keeps its number in
+    /// its page's values. A file's line still stores the word or the
+    /// call; `Placement::write` is the one reader of both.
+    VFill(f32),
+    /// `hug` (weight 0) or `hug(n)` written from code, as `VFill`.
+    VHug(f32),
     /// `220x110` for `size=` and `min_size=`: two lengths; a component
     /// is `None` when omitted (`220x`).
     VSize(Option<Epx>, Option<Epx>),
@@ -1727,6 +1755,21 @@ impl Value {
     pub fn as_num(self) -> Option<f32> {
         match self {
             Value::VNum(n) => Some(n),
+            _ => None,
+        }
+    }
+
+    /// The word this value holds for `key`: a word of the key's closed
+    /// set (`VWord`), or a bare word of the page (`VIdent`: a theme's
+    /// entry, a key with no closed set).
+    ///
+    /// Needed as the one read of a word, so a reader never matches one
+    /// of the two forms and misses the other.
+    #[inline]
+    pub fn word<'p>(self, page: &'p Page, key: PropKey) -> Option<&'p str> {
+        match self {
+            Value::VWord(place) => key.closed_words().and_then(|words| words.get(place as usize).copied()),
+            Value::VIdent(id) => Some(page.str(id)),
             _ => None,
         }
     }

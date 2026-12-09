@@ -3,11 +3,12 @@
 //! `play()`), `repeat x capacity=N` builds N addressable items that code shows
 //! by count and that lay out as their parent's children, and `on:pointer=`
 //! hands the raw finger to the host in the node's own space.
+use gogo_ui::prop;
 use gogo_ui::anim::Finish;
 use gogo_ui::KeptFrame;
 use gogo_ui::input::{EventKind, Input, Phase, Touch};
 use gogo_ui::layout::{FixedAdvance, RectEpx, layout};
-use gogo_ui::page::{Action, PropKey, Value};
+use gogo_ui::page::{Action, Value};
 use gogo_ui::runtime::{Runtime, resolve};
 use gogo_ui::{Compiled, compile};
 use gogo_ui::{Epx, PointEpx};
@@ -167,8 +168,8 @@ fn widget_scoped_styles_shadow_and_stay_inside() {
     let res = resolve(page, &rt);
     let t_id = page.find("c/t").expect("c/t");
     let out_id = page.find("out").expect("out");
-    assert_eq!(res.length(page, t_id, PropKey::FontSize), Some(Epx(10.0)), "inside the body the scoped style wins");
-    assert_eq!(res.length(page, out_id, PropKey::FontSize), Some(Epx(20.0)), "outside, the page style");
+    assert_eq!(res.get(page, t_id, prop::FONT_SIZE), Some(Epx(10.0)), "inside the body the scoped style wins");
+    assert_eq!(res.get(page, out_id, prop::FONT_SIZE), Some(Epx(20.0)), "outside, the page style");
 }
 
 /// GP32: a scoped-only style is unknown outside its widget (the scope is

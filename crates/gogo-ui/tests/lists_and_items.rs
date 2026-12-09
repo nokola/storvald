@@ -3,6 +3,8 @@
 //! what an item's fields may feed, which row an item keeps, and two
 //! warnings that fired on correct files.
 
+use gogo_ui::prop;
+
 use gogo_ui::KeptFrame;
 use gogo_ui::compile;
 use gogo_ui::draw::{Draw, draw};
@@ -241,9 +243,9 @@ fn an_items_field_feeds_a_bool_a_number_a_word_and_a_size() {
     assert!(rt.has(a[0], SELECTED) && !rt.has(b[0], SELECTED), "`selected=` follows `done`");
     assert!(!rt.has(a[0], DISABLED) && rt.has(b[0], DISABLED), "`disabled=` follows `off`");
     let look = resolve_animated(&page, &mut rt);
-    assert_eq!(look.num(&page, a[1], PropKey::Opacity), Some(0.5));
-    assert_eq!(look.length(&page, a[1], PropKey::FontSize), Some(Epx(30.0)));
-    assert_eq!(look.length(&page, b[1], PropKey::FontSize), Some(Epx(15.0)));
+    assert_eq!(look.get(&page, a[1], prop::OPACITY), Some(0.5));
+    assert_eq!(look.get(&page, a[1], prop::FONT_SIZE), Some(Epx(30.0)));
+    assert_eq!(look.get(&page, b[1], prop::FONT_SIZE), Some(Epx(15.0)));
     let kept = KeptFrame::fresh(&page, look, VIEW, &FixedAdvance);
     assert_eq!(kept.rects()[a[2].index()].w, Epx(120.0), "`width=` follows `w`");
     assert_eq!(kept.rects()[b[2].index()].w, Epx(40.0));

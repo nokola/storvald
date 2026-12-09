@@ -5,11 +5,13 @@
 //! shift, the rotation center AND the hit walk's moved rects — look and
 //! touch agree by construction.
 
+use gogo_ui::prop;
+
 use gogo_ui::compile;
 use gogo_ui::KeptFrame;
 use gogo_ui::draw::{Draw, draw, hit};
 use gogo_ui::layout::{FixedAdvance, RectEpx};
-use gogo_ui::page::{Color_Straight_Srgb_4xU8_RGBA, PropKey, Value};
+use gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA;
 use gogo_ui::runtime::{Runtime, resolve};
 use gogo_ui::{ArrangementId, NodeId, Page};
 use gogo_ui::{Epx, PointEpx};
@@ -41,7 +43,7 @@ fn scale_holds_the_pivot_point_still() {
     let page = c.page;
     let p = page.find("p").unwrap();
     let mut rt = Runtime::new(&page);
-    rt.set_prop(p, PropKey::Scale, Value::VNum(2.0));
+    rt.set_prop(p, prop::SCALE, 2.0);
     let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
     let draws = draw(&page, f.frame());
     assert_eq!(quad_of(&draws, Color_Straight_Srgb_4xU8_RGBA([255, 0, 0, 255])), RectEpx::new(0.0, 0.0, 200.0, 100.0), "the top-left corner held");
@@ -53,7 +55,7 @@ fn scale_holds_the_pivot_point_still() {
     let page = c.page;
     let p = page.find("p").unwrap();
     let mut rt = Runtime::new(&page);
-    rt.set_prop(p, PropKey::Scale, Value::VNum(2.0));
+    rt.set_prop(p, prop::SCALE, 2.0);
     let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
     let draws = draw(&page, f.frame());
     assert_eq!(quad_of(&draws, Color_Straight_Srgb_4xU8_RGBA([255, 0, 0, 255])), RectEpx::new(-50.0, -25.0, 200.0, 100.0), "no pivot = about the center");
@@ -68,7 +70,7 @@ fn rotate_turns_about_the_pivot() {
     let page = c.page;
     let p = page.find("p").unwrap();
     let mut rt = Runtime::new(&page);
-    rt.set_prop(p, PropKey::Rotate, Value::VNum(30.0));
+    rt.set_prop(p, prop::ROTATE, 30.0);
     let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
     let draws = draw(&page, f.frame());
     let (cx, cy) = draws
@@ -91,7 +93,7 @@ fn hit_follows_the_pivot() {
     let page = c.page;
     let b = page.find("b").unwrap();
     let mut rt = Runtime::new(&page);
-    rt.set_prop(b, PropKey::Scale, Value::VNum(2.0));
+    rt.set_prop(b, prop::SCALE, 2.0);
     let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
     assert_eq!(hit(&page, f.frame(), PointEpx::new(150.0, 75.0), false), Some(b), "the grown half takes the tap");
 }
@@ -109,7 +111,7 @@ fn hit_follows_rotation() {
     let page = c.page;
     let b = page.find("b").unwrap();
     let mut rt = Runtime::new(&page);
-    rt.set_prop(b, PropKey::Rotate, Value::VNum(90.0));
+    rt.set_prop(b, prop::ROTATE, 90.0);
     let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
     // Turned 90 deg about the center (50, 25): the picture stands tall,
     // x in 25..75, y in -25..75.
@@ -123,7 +125,7 @@ fn hit_follows_rotation() {
     let page = c.page;
     let b = page.find("b").unwrap();
     let mut rt = Runtime::new(&page);
-    rt.set_prop(b, PropKey::Rotate, Value::VNum(90.0));
+    rt.set_prop(b, prop::ROTATE, 90.0);
     let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
     assert_eq!(hit(&page, f.frame(), PointEpx::new(-25.0, 50.0), false), Some(b), "swung across the hinge");
     assert_eq!(hit(&page, f.frame(), PointEpx::new(60.0, 25.0), false), None, "the old footprint is empty");
@@ -154,7 +156,7 @@ fn a_node_inside_a_turned_node_takes_the_tap_where_it_is_drawn() {
     let page: Page = c.page;
     let (p, b): (NodeId, NodeId) = (page.find("p").unwrap(), page.find("b").unwrap());
     let mut rt = Runtime::new(&page);
-    rt.set_prop(p, PropKey::Rotate, Value::VNum(90.0));
+    rt.set_prop(p, prop::ROTATE, 90.0);
     let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
     let (x, y): (Epx, Epx) = drawn_point_after_quarter_turn(&f, b, p);
     assert_eq!(hit(&page, f.frame(), PointEpx { x, y }, false), Some(b), "inside the turned picture of the button");
@@ -178,7 +180,7 @@ fn a_node_seated_under_a_turned_node_takes_the_tap_where_it_is_drawn() {
     assert!(b.index() < socket.index(), "the button's number is lower than its seat's");
     let mut rt = Runtime::new(&page);
     rt.go_instant_id(ArrangementId::new(0));
-    rt.set_prop(p, PropKey::Rotate, Value::VNum(90.0));
+    rt.set_prop(p, prop::ROTATE, 90.0);
     let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
     assert!(f.frame().rects()[p].contains(PointEpx { x: f.frame().rects()[b].x + Epx(1.0), y: f.frame().rects()[b].y + Epx(1.0) }), "the button sits in the Panel: {:?} in {:?}", f.frame().rects()[b], f.frame().rects()[p]);
     let (x, y): (Epx, Epx) = drawn_point_after_quarter_turn(&f, b, p);
@@ -234,8 +236,8 @@ fn a_button_inside_a_moved_box_fires_on_a_lift_where_it_is_drawn() {
     let page: Page = c.page;
     let (p, b): (NodeId, NodeId) = (page.find("p").unwrap(), page.find("b").unwrap());
     let mut rt = Runtime::new(&page);
-    rt.set_prop(p, PropKey::TranslateX, Epx(200.0));
-    rt.set_prop(p, PropKey::TranslateY, Epx(300.0));
+    rt.set_prop(p, prop::TRANSLATE_X, Epx(200.0));
+    rt.set_prop(p, prop::TRANSLATE_Y, Epx(300.0));
     let mut input = Input::new();
     // Drawn at 200..300 x 300..350; laid out at 0..100 x 0..50.
     assert_eq!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, Epx(250.0), Epx(325.0)), (Phase::Up, Epx(252.0), Epx(326.0))]), ["press", "activate", "release"], "a tap on the drawn button fires it");
@@ -259,7 +261,7 @@ fn a_button_inside_a_turned_box_fires_on_a_lift_where_it_is_drawn() {
     let page: Page = c.page;
     let (p, b): (NodeId, NodeId) = (page.find("p").unwrap(), page.find("b").unwrap());
     let mut rt = Runtime::new(&page);
-    rt.set_prop(p, PropKey::Rotate, Value::VNum(90.0));
+    rt.set_prop(p, prop::ROTATE, 90.0);
     let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
     let (x, y): (Epx, Epx) = drawn_point_after_quarter_turn(&f, b, p);
     let mut input = Input::new();
@@ -279,7 +281,7 @@ fn a_scaled_button_fires_on_a_lift_in_its_grown_part() {
     let page: Page = c.page;
     let b: NodeId = page.find("b").unwrap();
     let mut rt = Runtime::new(&page);
-    rt.set_prop(b, PropKey::Scale, Value::VNum(2.0));
+    rt.set_prop(b, prop::SCALE, 2.0);
     let mut input = Input::new();
     assert_eq!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, Epx(150.0), Epx(75.0)), (Phase::Up, Epx(150.0), Epx(75.0))]), ["activate"]);
 }
@@ -294,9 +296,9 @@ fn a_button_in_a_turned_box_inside_a_moved_box_fires_where_it_is_drawn() {
     let page: Page = c.page;
     let (outer, p, b): (NodeId, NodeId, NodeId) = (page.find("outer").unwrap(), page.find("p").unwrap(), page.find("b").unwrap());
     let mut rt = Runtime::new(&page);
-    rt.set_prop(outer, PropKey::TranslateX, Epx(150.0));
-    rt.set_prop(outer, PropKey::TranslateY, Epx(200.0));
-    rt.set_prop(p, PropKey::Rotate, Value::VNum(90.0));
+    rt.set_prop(outer, prop::TRANSLATE_X, Epx(150.0));
+    rt.set_prop(outer, prop::TRANSLATE_Y, Epx(200.0));
+    rt.set_prop(p, prop::ROTATE, 90.0);
     let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
     let (x, y): (Epx, Epx) = drawn_point_after_quarter_turn(&f, b, p);
     let (x, y): (Epx, Epx) = (x + Epx(150.0), y + Epx(200.0));
@@ -316,7 +318,7 @@ fn a_button_turned_about_its_corner_fires_on_a_lift_where_it_is_drawn() {
     let page: Page = c.page;
     let b: NodeId = page.find("b").unwrap();
     let mut rt = Runtime::new(&page);
-    rt.set_prop(b, PropKey::Rotate, Value::VNum(90.0));
+    rt.set_prop(b, prop::ROTATE, 90.0);
     let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
     assert_eq!(hit(&page, f.frame(), PointEpx::new(-25.0, 50.0), false), Some(b), "the fixture: turned across the corner");
     let mut input = Input::new();
@@ -345,7 +347,7 @@ View v { Button b text=\"x\", width=100, height=50, halign=left, valign=top }", 
     rt.play_id(&page, open, Finish::Nothing);
     rt.tick(&mut page, 0.5);
     let b = page.find("b").unwrap();
-    rt.set_prop(b, PropKey::Scale, Value::VNum(1.5));
+    rt.set_prop(b, prop::SCALE, 1.5);
     let f = KeptFrame::fresh(&page, resolve_animated(&page, &mut rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
     // Swung to x 0..50, then grown about (25, 25): x -12.5..62.5.
     assert_eq!(hit(&page, f.frame(), PointEpx::new(55.0, 25.0), false), Some(b), "the fixture: the hit test finds it at 55");
@@ -381,8 +383,8 @@ View v { Button b text=\"x\", width=100, height=50, halign=right, valign=bottom
     let (p, b): (NodeId, NodeId) = (page.find("p").unwrap(), page.find("b").unwrap());
     let mut rt = Runtime::new(&page);
     rt.go_instant_id(ArrangementId::new(0));
-    rt.set_prop(p, PropKey::Scale, Value::VNum(2.0));
-    rt.set_prop(b, PropKey::TranslateX, Epx(40.0));
+    rt.set_prop(p, prop::SCALE, 2.0);
+    rt.set_prop(b, prop::TRANSLATE_X, Epx(40.0));
     let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
     // By number: the move, then the scale: drawn at x 80..280.
     assert_eq!(hit(&page, f.frame(), PointEpx::new(250.0, 50.0), false), Some(b), "the fixture: the hit test finds it at 250");

@@ -18,6 +18,7 @@
 //!   `radial.real-input-claims` / `real-input-releases` (4095-4105): the
 //!   fixture script `knob_behavior.gd` drives the gesture (script-backed
 //!   control input, `_gui_input` / viewport `push_input`).
+use gogo_ui::prop;
 use gogo_ui::draw::{Draw, draw};
 use gogo_ui::KeptFrame;
 use gogo_ui::layout::{FixedAdvance, RectEpx};
@@ -109,9 +110,9 @@ impl Fx {
         self.page.find(name).unwrap_or_else(|| panic!("no node {name:?}"))
     }
 
-    fn color(&self, name: &str, key: PropKey) -> Color_Straight_Srgb_4xU8_RGBA {
+    fn color(&self, name: &str, key: prop::Key<Color_Straight_Srgb_4xU8_RGBA>) -> Color_Straight_Srgb_4xU8_RGBA {
         let id = self.id(name);
-        self.kept.look().color(&self.page, id, key).unwrap_or_else(|| panic!("{name} has no {key:?}: {:?}", self.page.node_props(id)))
+        self.kept.look().get(&self.page, id, key).unwrap_or_else(|| panic!("{name} has no {:?}: {:?}", key.key(), self.page.node_props(id)))
     }
 
     fn rect(&self, name: &str) -> RectEpx {
@@ -162,7 +163,7 @@ impl Fx {
 #[test]
 fn theme_ref_chains_and_unused_styles_stay_quiet() {
     let fx = Fx::new("$accent = #E51400FF\n$accent2 = $accent\nstyle Big min_height=36, tap=true\nView v { Rectangle swatch color=$accent2 }\n");
-    assert_eq!(fx.color("swatch", PropKey::Color), rgb(0xE51400));
+    assert_eq!(fx.color("swatch", prop::COLOR), rgb(0xE51400));
 }
 
 /// `_theme_and_styles` 2453-2492 (`variant.inactive-uses-default`,
@@ -173,11 +174,11 @@ fn theme_ref_chains_and_unused_styles_stay_quiet() {
 #[test]
 fn variant_blocks_override_only_while_active() {
     let vsrc = "$accent = #E51400FF\ntheme dark {\n    $accent = #00FF00FF\n}\nView v { Rectangle swatch color=$accent }\n";
-    assert_eq!(Fx::new(vsrc).color("swatch", PropKey::Color), rgb(0xE51400), "inactive uses the default");
-    assert_eq!(Fx::with_variant(vsrc, "dark").color("swatch", PropKey::Color), rgb(0x00FF00), "active overrides");
-    assert_eq!(Fx::with_variant(vsrc, "light").color("swatch", PropKey::Color), rgb(0xE51400), "an undefined variant falls back");
+    assert_eq!(Fx::new(vsrc).color("swatch", prop::COLOR), rgb(0xE51400), "inactive uses the default");
+    assert_eq!(Fx::with_variant(vsrc, "dark").color("swatch", prop::COLOR), rgb(0x00FF00), "active overrides");
+    assert_eq!(Fx::with_variant(vsrc, "light").color("swatch", prop::COLOR), rgb(0xE51400), "an undefined variant falls back");
     let defblock = Fx::new("theme {\n    $accent = #00FF00FF\n}\nView v { Rectangle swatch color=$accent }\n");
-    assert_eq!(defblock.color("swatch", PropKey::Color), rgb(0x00FF00));
+    assert_eq!(defblock.color("swatch", prop::COLOR), rgb(0x00FF00));
 }
 
 /// `gogo.set_theme_variant` (gogo.gd:237-248, GP38): the host seam that
@@ -189,13 +190,13 @@ fn set_theme_variant_is_the_host_seam() {
     let mut fx = Fx::new(vsrc);
     fx.rt.set_theme_variant(&fx.page, "dark");
     fx.kept = KeptFrame::fresh(&fx.page, resolve(&fx.page, &fx.rt), RectEpx::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
-    assert_eq!(fx.color("swatch", PropKey::Color), rgb(0x00FF00), "the flip reads dark");
+    assert_eq!(fx.color("swatch", prop::COLOR), rgb(0x00FF00), "the flip reads dark");
     fx.rt.set_theme_variant(&fx.page, "");
     fx.kept = KeptFrame::fresh(&fx.page, resolve(&fx.page, &fx.rt), RectEpx::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
-    assert_eq!(fx.color("swatch", PropKey::Color), rgb(0xE51400), "empty = defaults only");
+    assert_eq!(fx.color("swatch", prop::COLOR), rgb(0xE51400), "empty = defaults only");
     fx.rt.set_theme_variant(&fx.page, "sepia");
     fx.kept = KeptFrame::fresh(&fx.page, resolve(&fx.page, &fx.rt), RectEpx::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
-    assert_eq!(fx.color("swatch", PropKey::Color), rgb(0xE51400), "an undefined variant keeps the defaults");
+    assert_eq!(fx.color("swatch", prop::COLOR), rgb(0xE51400), "an undefined variant keeps the defaults");
 }
 
 /// `_theme_and_styles` 2494-2498 (`variant.bare-entry-errors`,
@@ -218,7 +219,7 @@ fn theme_entry_shape_errors() {
 fn numeric_theme_value_feeds_font_size_through_a_chain() {
     let fx = Fx::new("$rowFont = 14\n$rowFont2 = $rowFont\nView v { Label t text=\"x\", font_size=$rowFont2 }\n");
     let t = fx.id("t");
-    assert_eq!(fx.kept.look().length(&fx.page, t, PropKey::FontSize), Some(Epx(14.0)));
+    assert_eq!(fx.kept.look().get(&fx.page, t, prop::FONT_SIZE), Some(Epx(14.0)));
 }
 
 /// A font size that comes down the tree reads a `$value` as a length too:
@@ -291,7 +292,7 @@ fn node_body_theme_takes_any_key() {
     let c = ok("View v { Button b text=\"x\" {\n    theme font_size=12\n} }\n");
     assert!(c.diags.is_empty(), "{:#?}", c.diags);
     let fx = Fx::new("View v { Button b text=\"x\" {\n    theme font_size=12\n} }\n");
-    assert_eq!(fx.kept.look().length(&fx.page, fx.id("b"), PropKey::FontSize), Some(Epx(12.0)));
+    assert_eq!(fx.kept.look().get(&fx.page, fx.id("b"), prop::FONT_SIZE), Some(Epx(12.0)));
 }
 
 /// `_theme_and_styles` 2546-2547 (`theme-override.missing-font`): a font
@@ -352,10 +353,10 @@ fn variant_block_font_applies_while_active() {
 #[test]
 fn dark_block_palette_override_flips_at_use() {
     let src = "theme dark {\n    red = #112233\n}\nView v { Row w { Rectangle r color=red\n Rectangle d color=danger } }\n";
-    assert_eq!(Fx::new(src).color("r", PropKey::Color), rgb(0xFF6347), "light keeps the built-in");
+    assert_eq!(Fx::new(src).color("r", prop::COLOR), rgb(0xFF6347), "light keeps the built-in");
     let dark = Fx::with_variant(src, "dark");
-    assert_eq!(dark.color("r", PropKey::Color), rgb(0x112233));
-    assert_eq!(dark.color("d", PropKey::Color), rgb(0x112233), "the alias follows the dark override");
+    assert_eq!(dark.color("r", prop::COLOR), rgb(0x112233));
+    assert_eq!(dark.color("d", prop::COLOR), rgb(0x112233), "the alias follows the dark override");
 }
 
 /// `_theme_and_styles` 2598-2626 (`export.ok`, `export.vars`,
@@ -371,8 +372,8 @@ fn color_vars_and_palette_overrides_read_back() {
     assert_eq!(fx.theme("accentVar"), Value::VColor(rgb(0xE51400)));
     assert_eq!(fx.theme("alias"), Value::VColor(rgb_a(0xE51400, alpha_of(0.5))));
     assert_eq!(fx.theme("notColor"), Value::VNum(12.0), "a number is not a color");
-    assert_eq!(fx.color("r", PropKey::Color), rgb(0xAA0000), "token override");
-    assert_eq!(fx.color("b", PropKey::Color), rgb(0x6495ED), "built-in token untouched");
+    assert_eq!(fx.color("r", prop::COLOR), rgb(0xAA0000), "token override");
+    assert_eq!(fx.color("b", prop::COLOR), rgb(0x6495ED), "built-in token untouched");
 }
 
 /// `_theme_and_styles` 2628-2635 (`theme.doc-unknown-prop`,
@@ -411,10 +412,10 @@ fn style_props_apply_and_local_props_win() {
 #[test]
 fn palette_words_are_values_in_color_positions() {
     let fx = Fx::new("View v { Row r {\n    Rectangle a color=red\n    Rectangle b color=danger\n    Rectangle c color=text_muted\n    Button e background=silver, text=\"x\" {\n        when held background=white\n    }\n} }\n");
-    assert_eq!(fx.color("a", PropKey::Color), rgb(0xFF6347));
-    assert_eq!(fx.color("b", PropKey::Color), rgb(0xFF6347), "danger follows red");
-    assert_eq!(fx.color("c", PropKey::Color), rgb(0x708090), "text_muted follows gray");
-    assert_eq!(fx.color("e", PropKey::Background), rgb(0xDCDCDC));
+    assert_eq!(fx.color("a", prop::COLOR), rgb(0xFF6347));
+    assert_eq!(fx.color("b", prop::COLOR), rgb(0xFF6347), "danger follows red");
+    assert_eq!(fx.color("c", prop::COLOR), rgb(0x708090), "text_muted follows gray");
+    assert_eq!(fx.color("e", prop::BACKGROUND), rgb(0xDCDCDC));
 }
 
 /// `_palette_tests` 2670-2672, 2733-2765 (`palette.mode-token-light-default`,
@@ -431,18 +432,18 @@ fn palette_words_are_values_in_color_positions() {
 #[test]
 fn mode_tokens_flip_under_dark() {
     let dsrc = "View v { Row r {\n    Rectangle s color=surface\n    Rectangle m color=text_muted\n} }\n";
-    assert_eq!(Fx::new(dsrc).color("s", PropKey::Color), rgb(0xFBFAF7), "light default");
+    assert_eq!(Fx::new(dsrc).color("s", prop::COLOR), rgb(0xFBFAF7), "light default");
     let dark = Fx::with_variant(dsrc, "dark");
-    assert_eq!(dark.color("s", PropKey::Color), rgb(0x1E1F22));
-    assert_eq!(dark.color("m", PropKey::Color), rgb(0x9AA3AD));
-    assert_eq!(Fx::with_variant(dsrc, "night").color("s", PropKey::Color), rgb(0xFBFAF7), "any other variant reads light");
+    assert_eq!(dark.color("s", prop::COLOR), rgb(0x1E1F22));
+    assert_eq!(dark.color("m", prop::COLOR), rgb(0x9AA3AD));
+    assert_eq!(Fx::with_variant(dsrc, "night").color("s", prop::COLOR), rgb(0xFBFAF7), "any other variant reads light");
     let dover = Fx::with_variant("theme dark {\n    surface = #141414\n}\nView v { Rectangle s color=surface }\n", "dark");
-    assert_eq!(dover.color("s", PropKey::Color), rgb(0x141414));
+    assert_eq!(dover.color("s", prop::COLOR), rgb(0x141414));
     let psrc = "theme {\n    surface = #223344\n}\nView v { Rectangle s color=surface }\n";
-    assert_eq!(Fx::new(psrc).color("s", PropKey::Color), rgb(0x223344));
-    assert_eq!(Fx::with_variant(psrc, "dark").color("s", PropKey::Color), rgb(0x223344), "a plain override replaces the pair for all modes");
+    assert_eq!(Fx::new(psrc).color("s", prop::COLOR), rgb(0x223344));
+    assert_eq!(Fx::with_variant(psrc, "dark").color("s", prop::COLOR), rgb(0x223344), "a plain override replaces the pair for all modes");
     let rsrc = "theme {\n    $ground = surface\n}\nView v { Rectangle s color=$ground }\n";
-    assert_eq!(Fx::with_variant(rsrc, "dark").color("s", PropKey::Color), rgb(0x1E1F22), "a $value carries the pair through the ref");
+    assert_eq!(Fx::with_variant(rsrc, "dark").color("s", prop::COLOR), rgb(0x1E1F22), "a $value carries the pair through the ref");
     assert!(codes("View v { Gradient g stops=[surface@0, white@1], width=10, height=10 }").contains(&"G2008".to_string()), "a mode word in stops= is refused");
 }
 
@@ -452,7 +453,7 @@ fn mode_tokens_flip_under_dark() {
 #[test]
 fn font_color_takes_a_palette_word() {
     let fx = Fx::new("View v { Label f text=\"y\", font_color=text }\n");
-    assert_eq!(fx.color("f", PropKey::FontColor), rgb(0x2E3338));
+    assert_eq!(fx.color("f", prop::FONT_COLOR), rgb(0x2E3338));
 }
 
 /// `_palette_tests` 2689-2707 (`palette.override-wins`,
@@ -461,8 +462,8 @@ fn font_color_takes_a_palette_word() {
 #[test]
 fn theme_block_overrides_palette_words() {
     let fx = Fx::new("theme {\n    red = #112233\n    black = #101010\n}\nView v { Row r {\n    Rectangle a color=red\n    Rectangle c color=black\n} }\n");
-    assert_eq!(fx.color("a", PropKey::Color), rgb(0x112233));
-    assert_eq!(fx.color("c", PropKey::Color), rgb(0x101010));
+    assert_eq!(fx.color("a", prop::COLOR), rgb(0x112233));
+    assert_eq!(fx.color("c", prop::COLOR), rgb(0x101010));
 }
 
 /// `_palette_tests` 2689-2703 (`palette.alias-follows-override`) and
@@ -473,10 +474,10 @@ fn theme_block_overrides_palette_words() {
 #[test]
 fn aliases_follow_an_override_of_their_word() {
     let fx = Fx::new("theme {\n    red = #112233\n}\nView v { Rectangle b color=danger }\n");
-    assert_eq!(fx.color("b", PropKey::Color), rgb(0x112233));
+    assert_eq!(fx.color("b", prop::COLOR), rgb(0x112233));
     let remap = Fx::new("theme {\n    red = #AA0000\n    accent = purple\n}\nView v { Row r { Rectangle ac color=accent\n Rectangle d color=danger } }\n");
-    assert_eq!(remap.color("ac", PropKey::Color), rgb(0x9370DB));
-    assert_eq!(remap.color("d", PropKey::Color), rgb(0xAA0000), "danger follows red's override");
+    assert_eq!(remap.color("ac", prop::COLOR), rgb(0x9370DB));
+    assert_eq!(remap.color("d", prop::COLOR), rgb(0xAA0000), "danger follows red's override");
 }
 
 /// `_palette_tests` 2709-2723 (`palette.alias-remap`): a semantic token
@@ -484,7 +485,7 @@ fn aliases_follow_an_override_of_their_word() {
 #[test]
 fn semantic_token_remaps_to_another_word() {
     let fx = Fx::new("theme {\n    accent = purple\n}\nView v { Rectangle a color=accent }\n");
-    assert_eq!(fx.color("a", PropKey::Color), rgb(0x9370DB));
+    assert_eq!(fx.color("a", prop::COLOR), rgb(0x9370DB));
 }
 
 /// `_palette_tests` 2709-2725 (`palette.alias-to-ref`): a semantic token
@@ -495,7 +496,7 @@ fn semantic_token_remaps_to_another_word() {
 #[ignore = "NEW: Godot `theme { info = $brand }` follows the $token vs Rust G6004 (a palette override cannot point at a theme $value)"]
 fn semantic_token_remaps_to_a_theme_ref() {
     let fx = Fx::new("$brand = #00FF00FF\ntheme {\n    info = $brand\n}\nView v { Rectangle b color=info }\n");
-    assert_eq!(fx.color("b", PropKey::Color), rgb(0x00FF00));
+    assert_eq!(fx.color("b", prop::COLOR), rgb(0x00FF00));
 }
 
 /// `_palette_tests` 2727-2745 (`palette.dark-literals-stay`): the `dark`
@@ -503,7 +504,7 @@ fn semantic_token_remaps_to_a_theme_ref() {
 #[test]
 fn dark_variant_keeps_literal_words() {
     let fx = Fx::with_variant("View v { Rectangle r color=red }\n", "dark");
-    assert_eq!(fx.color("r", PropKey::Color), rgb(0xFF6347));
+    assert_eq!(fx.color("r", prop::COLOR), rgb(0xFF6347));
 }
 
 /// `_palette_tests` 2767-2798 (`palette.transparent`,
@@ -515,12 +516,12 @@ fn dark_variant_keeps_literal_words() {
 #[test]
 fn transparent_and_the_opacity_suffix() {
     let fx = Fx::new("$brand = #00FF00FF\ntheme {\n    danger = red/0.5\n}\nView v { Row r {\n    Rectangle a color=transparent\n    Rectangle b color=black/0.5\n    Rectangle c color=#FF6347/0.25\n    Rectangle d color=$brand/0.5\n    Rectangle e color=danger\n    Rectangle f color=danger/0.8\n    Button g text=\"x\" {\n        when held background=white/0.2\n    }\n} }\n");
-    assert_eq!(fx.color("a", PropKey::Color), Color_Straight_Srgb_4xU8_RGBA([0, 0, 0, 0]));
-    assert_eq!(fx.color("b", PropKey::Color), rgb_a(0x000000, alpha_of(0.5)));
-    assert_eq!(fx.color("c", PropKey::Color), rgb_a(0xFF6347, alpha_of(0.25)));
-    assert_eq!(fx.color("d", PropKey::Color), rgb_a(0x00FF00, alpha_of(0.5)));
-    assert_eq!(fx.color("e", PropKey::Color), rgb_a(0xFF6347, alpha_of(0.5)), "override carries its suffix");
-    assert_eq!(fx.color("f", PropKey::Color), rgb_a(0xFF6347, alpha_of(0.8)), "use site wins");
+    assert_eq!(fx.color("a", prop::COLOR), Color_Straight_Srgb_4xU8_RGBA([0, 0, 0, 0]));
+    assert_eq!(fx.color("b", prop::COLOR), rgb_a(0x000000, alpha_of(0.5)));
+    assert_eq!(fx.color("c", prop::COLOR), rgb_a(0xFF6347, alpha_of(0.25)));
+    assert_eq!(fx.color("d", prop::COLOR), rgb_a(0x00FF00, alpha_of(0.5)));
+    assert_eq!(fx.color("e", prop::COLOR), rgb_a(0xFF6347, alpha_of(0.5)), "override carries its suffix");
+    assert_eq!(fx.color("f", prop::COLOR), rgb_a(0xFF6347, alpha_of(0.8)), "use site wins");
 }
 
 /// `_palette_tests` 2800-2802 (`palette.err-opacity-range`): `red/2` is
@@ -709,7 +710,7 @@ fn uses_path_never_carries_a_key() {
 #[test]
 fn color_opacity_suffix_is_intact_beside_the_key_suffix() {
     let fx = Fx::new("View v { Rectangle rr color=#FF0000/0.5 }\n");
-    assert_eq!(fx.color("rr", PropKey::Color), rgb_a(0xFF0000, alpha_of(0.5)));
+    assert_eq!(fx.color("rr", prop::COLOR), rgb_a(0xFF0000, alpha_of(0.5)));
 }
 
 // ---------------------------------------------------------- _pigment_alpha_tests
@@ -943,7 +944,7 @@ fn arc_primitive_builds_with_its_props() {
     let arc = build("View v { Arc a 48x48, from=-90, sweep=180, thickness=3, color=#FF0000FF }\n");
     assert!(arc.diags.is_empty(), "{:#?}", arc.diags);
     let fx = Fx::new("View v { Arc a 48x48, from=-90, sweep=180, thickness=3, color=#FF0000FF }\n");
-    assert_eq!(fx.color("a", PropKey::Color), rgb(0xFF0000));
+    assert_eq!(fx.color("a", prop::COLOR), rgb(0xFF0000));
 }
 
 /// `_radial_tests` 3993-3997 (`radial.wedge-inside`, `radial.wedge-outside`,

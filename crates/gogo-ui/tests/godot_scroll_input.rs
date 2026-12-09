@@ -19,6 +19,7 @@
 //! - `fvis.authored-replaces-ring` 9668, `fring.default-injected` .. `fring.shape-composes`
 //!   9689-9716: the engine focus StyleBox ring.
 //! - `input.twin-first` 9830-9859: engine touch-emulation dispatch order.
+use gogo_ui::prop;
 use gogo_ui::input::{EventKind, EventList, FLING_BOOST, Input, Phase, SCROLL_DEADZONE_EPX, Touch};
 use gogo_ui::KeptFrame;
 use gogo_ui::layout::{FixedAdvance, RectEpx, SCROLL_BAR_EPX, scroll_axes_of};
@@ -102,7 +103,7 @@ impl Fx {
     fn background(&self, name: &str) -> Option<[u8; 4]> {
         let f = self.lay();
         let (res, _) = (f.look(), f.rects());
-        res.color(&self.page, self.id(name), PropKey::Background).map(|c: Color_Straight_Srgb_4xU8_RGBA| c.0)
+        res.get(&self.page, self.id(name), prop::BACKGROUND).map(|c: Color_Straight_Srgb_4xU8_RGBA| c.0)
     }
 
     /// A real flick up the list: the finger crosses the deadzone fast and
@@ -527,7 +528,7 @@ fn reduced_motion_lands_a_timed_response_in_one_frame() {
     let _ = resolve_animated(&fx.page, &mut fx.rt);
     fx.rt.tick(&mut fx.page, 0.016);
     let res = resolve_animated(&fx.page, &mut fx.rt);
-    let bg = res.color(&fx.page, rb, PropKey::Background).map(|c| c.0);
+    let bg = res.get(&fx.page, rb, prop::BACKGROUND).map(|c| c.0);
     assert_eq!(bg, Some([255, 0, 0, 255]), "under reduced motion the tween lands at once");
 }
 
@@ -584,9 +585,9 @@ fn focused_state_drives_the_authored_response_and_clears_on_exit() {
     let mut fx = Fx::new("View v { Input field { when focused opacity=0.5 } }");
     let f = fx.id("field");
     fx.rt.set_state(f, FOCUSED, true);
-    assert_eq!(fx.lay().look().num(&fx.page, f, PropKey::Opacity), Some(0.5));
+    assert_eq!(fx.lay().look().get(&fx.page, f, prop::OPACITY), Some(0.5));
     fx.rt.set_state(f, FOCUSED, false);
-    assert_ne!(fx.lay().look().num(&fx.page, f, PropKey::Opacity), Some(0.5));
+    assert_ne!(fx.lay().look().get(&fx.page, f, prop::OPACITY), Some(0.5));
     ok("View v { Column c { Button r text=\"x\"; Button q text=\"y\", corner_radius=12 } }");
     ok(FOCUS_WITHIN);
 }
@@ -738,7 +739,7 @@ fn a_toggle_value_write_pumps_while_its_knob_travels() {
     let mut fx = Fx::new("View v { Toggle mute }");
     let t = fx.id("mute");
     let _ = resolve_animated(&fx.page, &mut fx.rt);
-    fx.rt.set_prop(t, PropKey::Value, Value::VNum(1.0));
+    fx.rt.set_prop(t, prop::VALUE, 1.0);
     fx.rt.set_state(t, SELECTED, true);
     let _ = resolve_animated(&fx.page, &mut fx.rt);
     assert!(fx.rt.animating(), "the knob is on its way: the page pumps");
@@ -747,14 +748,14 @@ fn a_toggle_value_write_pumps_while_its_knob_travels() {
     let mut fx = Fx::new("View v { Toggle mute { transition duration=0 } }");
     let t = fx.id("mute");
     let _ = resolve_animated(&fx.page, &mut fx.rt);
-    fx.rt.set_prop(t, PropKey::Value, Value::VNum(1.0));
+    fx.rt.set_prop(t, prop::VALUE, 1.0);
     fx.rt.set_state(t, SELECTED, true);
     let _ = resolve_animated(&fx.page, &mut fx.rt);
     assert!(!fx.rt.animating(), "`duration=0` in the Toggle's block: the knob jumps, nothing pumps");
     let mut fx = Fx::new("View v { Toggle mute background=#000000FF { when selected background=#FF0000FF\n transition any -> selected duration=0.12 } }");
     let t = fx.id("mute");
     let _ = resolve_animated(&fx.page, &mut fx.rt);
-    fx.rt.set_prop(t, PropKey::Value, Value::VNum(1.0));
+    fx.rt.set_prop(t, prop::VALUE, 1.0);
     fx.rt.set_state(t, SELECTED, true);
     let _ = resolve_animated(&fx.page, &mut fx.rt);
     assert!(fx.rt.animating(), "the file's transition glides the flip");

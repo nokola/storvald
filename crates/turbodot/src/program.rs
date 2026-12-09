@@ -1,6 +1,8 @@
 //! A program's pages with no window: back stack, page cache, pages on
 //! their way in and out.
 
+use gogo_ui::prop;
+
 use std::any::TypeId;
 use std::cell::RefCell;
 use std::path::Path;
@@ -9,7 +11,7 @@ use std::sync::Arc;
 use gogo_text::TextEngine;
 use gogo_ui::page::StaticPage;
 use gogo_ui::reload::{BuildTables, Reloader, Sources};
-use gogo_ui::{Buttons, CapturedMouse, Draw, Event, EventList, Hook, ImageKey, Key, Locale, MOUSE_ID, Mods, NO_NODE, NodeId, NodeName, Orientation, Phase, PropKey, PointPx, RectEpx, ScreenClass, Touch, Value};
+use gogo_ui::{Buttons, CapturedMouse, Draw, Event, EventList, Hook, ImageKey, Key, Locale, MOUSE_ID, Mods, NO_NODE, NodeId, NodeName, Orientation, Phase, PointPx, RectEpx, ScreenClass, Touch};
 
 use crate::app::{App, AppHost, AppPlatform};
 use crate::device_facts::{DeviceFacts, DeviceRef, NO_DEVICE, ProgramFacts};
@@ -1491,7 +1493,7 @@ impl<A: App> Program<A> {
                 };
                 // Written at every new picture: the Surface may have
                 // shown a texture in between (`set_picture_texture`).
-                page_ui.runtime.set_prop(node, PropKey::Source, Value::VImage(key));
+                page_ui.runtime.set_prop(node, prop::SOURCE, key);
                 if assets.images.set_size(key, WholeSizePx::new(width, height)) {
                     page_ui.runtime.dirty = true;
                 }
@@ -2454,7 +2456,7 @@ impl<A: App> Program<A> {
                 };
                 // Written at every new texture: the Surface may have
                 // shown pixels in between (`set_picture`).
-                page_ui.runtime.set_prop(node, PropKey::Source, Value::VImage(key));
+                page_ui.runtime.set_prop(node, prop::SOURCE, key);
                 // The texture's size, for a Surface that takes its
                 // picture's shape (`aspect=natural`): laid out again
                 // below, in this frame.

@@ -10,6 +10,8 @@
 
 mod reload_kit;
 
+use gogo_ui::prop;
+
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -125,7 +127,7 @@ fn a_save_reaches_an_open_page_once_and_keeps_its_state() {
     let mut page: Page = reload.open(kit.built("page.gogo"));
     let mut rt = Runtime::new(&page);
     let (col, list) = (page.find("col").unwrap(), page.find("list").unwrap());
-    rt.set_prop_instant(col, PropKey::Spacing, Epx(4.0));
+    rt.set_prop_instant(col, prop::SPACING, Epx(4.0));
     rt.set_scroll(list, PointEpx::new(0.0, 321.0));
 
     // A save nobody marked is not looked at: `refresh` costs a compare.
@@ -262,7 +264,7 @@ fn a_page_the_host_compiled_follows_its_file_through_any_edit() {
     reload.follow(&mut page, "other.gogo");
     assert_eq!(reload.refresh(&mut page, &mut rt), Ok(false));
     let col = page.find("col").unwrap();
-    rt.set_prop_instant(col, PropKey::Spacing, Epx(4.0));
+    rt.set_prop_instant(col, prop::SPACING, Epx(4.0));
 
     // The same nodes: the state carries.
     kit.edit("other.gogo", "#0000FFFF", "#00FF00FF");

@@ -4,6 +4,8 @@
 //! written from code, `wrap=` on the press controls, and the plate words
 //! of an Input.
 
+use gogo_ui::prop;
+
 use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{PropKey, Value};
 use gogo_ui::runtime::{HELD, Runtime, SELECTED};
@@ -184,7 +186,7 @@ fn a_toggle_set_from_code_or_by_a_key_glides_too() {
         let t = fx.id("t");
         let off: Epx = fx.knob_x();
         match flip {
-            "value" => fx.rt.set_prop(t, PropKey::Value, Value::VNum(1.0)),
+            "value" => fx.rt.set_prop(t, prop::VALUE, 1.0),
             "selected" => fx.rt.set_state(t, SELECTED, true),
             _ => {
                 fx.key(Key::Tab);
@@ -229,7 +231,7 @@ fn a_toggles_own_transition_times_its_knob() {
 fn a_knob_that_is_not_shown_does_not_travel() {
     let mut fx = Fx::new("View v { Panel p visibility=gone { Toggle t text=\"x\", halign=left, valign=top } }");
     let (p, t) = (fx.id("p"), fx.id("t"));
-    fx.rt.set_prop(t, PropKey::Value, Value::VNum(1.0));
+    fx.rt.set_prop(t, prop::VALUE, 1.0);
     fx.frame(FRAME);
     assert!(!fx.rt.animating(), "nothing travels on a page that shows no Toggle");
     fx.rt.set_visible(&mut fx.page, p, true);
@@ -330,7 +332,7 @@ fn keyboard_target_written_from_code_takes_a_control_out_of_the_tab_order() {
     let (b, never) = (fx.id("b"), fx.id("never"));
     assert_eq!(fx.walk(Key::Tab, 4), ["a", "b", "z", "a"]);
     let off = Value::VIdent(fx.page.intern("off"));
-    fx.rt.set_prop(b, PropKey::KeyboardTarget, off);
+    fx.rt.set_prop_raw(b, PropKey::KeyboardTarget, off);
     fx.frame(0.0);
     assert_eq!(fx.walk(Key::Tab, 3), ["z", "a", "z"], "Tab skips `b`");
     fx.tap("b");
@@ -354,7 +356,7 @@ fn a_focused_control_switched_off_answers_no_key_and_tab_moves_on() {
     let b = fx.id("b");
     assert_eq!(fx.walk(Key::Tab, 2), ["a", "b"]);
     let off = Value::VIdent(fx.page.intern("off"));
-    fx.rt.set_prop(b, PropKey::KeyboardTarget, off);
+    fx.rt.set_prop_raw(b, PropKey::KeyboardTarget, off);
     fx.frame(0.0);
     let events: EventList = fx.key(Key::Enter);
     assert!(events.is_empty(), "Enter on a control that is no keyboard target does nothing: {events:?}");

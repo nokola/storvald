@@ -74,7 +74,7 @@ fn about(alpha: u8, fraction: f32) -> bool {
 fn set_visibility(page: &mut Page, rt: &mut Runtime, name: &str, word: &str) {
     let node = page.find(name).unwrap();
     let id = page.intern(word);
-    rt.set_prop(node, PropKey::Visibility, Value::VIdent(id));
+    rt.set_prop_raw(node, PropKey::Visibility, Value::VIdent(id));
 }
 
 const BLUE: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0x44, 0x88, 0xCC, 0xFF]);
