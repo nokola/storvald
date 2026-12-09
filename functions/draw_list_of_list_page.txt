@@ -1,4 +1,4 @@
-# `draw_list_of_list_page` at commit 9a3ffa7f53960882c649c466ed20739dccbc99d7: instructions by function, 2684077 in all.
+# `draw_list_of_list_page` at commit 9e831b67e1432dc0954fcbfbd33e8a6992abc89f: instructions by function, 2683672 in all.
 # A function's own code only: what it calls is counted at the called function.
 637994 gogo_ui::draw::walk'2
 557058 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -6,7 +6,7 @@
 373618 <gogo_ui::page::Page>::prop_by_id
 338601 <gogo_ui::runtime::Resolved>::prop_by_id
 97355 <gogo_ui::runtime::Resolved>::written_from
-40438 gogo_ui::draw::clips
+40033 gogo_ui::draw::clips
 22998 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
 21559 <gogo_ui::runtime::Resolved>::kind_default_of
 20016 <gogo_ui::runtime::Resolved>::gone_by_id

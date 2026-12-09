@@ -1,11 +1,11 @@
-# `text_change` at commit 9a3ffa7f53960882c649c466ed20739dccbc99d7: instructions by function, 68979 in all.
+# `text_change` at commit 9e831b67e1432dc0954fcbfbd33e8a6992abc89f: instructions by function, 69252 in all.
 # A function's own code only: what it calls is counted at the called function.
 13943 gogo_ui::draw::walk'2
-8150 <gogo_ui::page::Page>::kind_default::{closure#0}
-6468 <gogo_ui::runtime::Resolved>::override_of_by_id
-5585 <gogo_ui::page::Page>::prop_by_id
+8249 <gogo_ui::page::Page>::kind_default::{closure#0}
+6532 <gogo_ui::runtime::Resolved>::override_of_by_id
+5635 <gogo_ui::page::Page>::prop_by_id
 5535 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
-5271 <gogo_ui::runtime::Resolved>::prop_by_id
+5327 <gogo_ui::runtime::Resolved>::prop_by_id
 2987 __memcpy_avx_unaligned_erms
 2058 gogo_ui::runtime::resolve_into
 1752 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
@@ -14,7 +14,7 @@
 1194 <gogo_ui::runtime::Resolved>::written_from
 906 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 711 <gogo_ui::draw::DrawCache>::patch
-620 gogo_ui::draw::clips
+624 gogo_ui::draw::clips
 611 gogo_ui::draw::walk
 580 <gogo_ui::layout::LookCopy>::diff
 493 <gogo_ui::layout::LayoutCache>::patch

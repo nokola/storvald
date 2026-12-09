@@ -1,4 +1,4 @@
-# `open_controls_page` at commit 9a3ffa7f53960882c649c466ed20739dccbc99d7: instructions by function, 127506 in all.
+# `open_controls_page` at commit 9e831b67e1432dc0954fcbfbd33e8a6992abc89f: instructions by function, 127502 in all.
 # A function's own code only: what it calls is counted at the called function.
 27341 __memcpy_avx_unaligned_erms
 11818 <gogo_ui::tree::PlacedTree>::build
@@ -33,7 +33,7 @@
 523 <gogo_ui::input::Input>::touch_press
 438 gogo_ui::runtime::settle_seats
 438 realloc
-380 gogo_ui::draw::clips
+376 gogo_ui::draw::clips
 338 gogo_ui::draw::moved_rects
 336 <alloc::raw_vec::RawVec<char>>::grow_one
 336 _int_realloc

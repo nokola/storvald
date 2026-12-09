@@ -1,4 +1,4 @@
-# `start_program` at commit 9a3ffa7f53960882c649c466ed20739dccbc99d7: instructions by function, 707716 in all.
+# `start_program` at commit 9e831b67e1432dc0954fcbfbd33e8a6992abc89f: instructions by function, 707710 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
 27627 _int_malloc
@@ -124,8 +124,8 @@
 602 <harfrust::ot::map::OtMapBuilder>::add_lookups
 594 gogo_ui::draw::walk
 588 <harfrust::buffer::GlyphInfo>::init_unicode_props
-588 gogo_ui::draw::clips
 584 <fontique::collection::query::Query>::first_available_font
+582 gogo_ui::draw::clips
 582 unlink_chunk.isra.0
 570 harfrust::ot::lookup::build::build_lookup
 559 <harfrust::shaper_font::ShaperFont>::new

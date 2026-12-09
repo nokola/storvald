@@ -1,4 +1,4 @@
-# `slider_drag_step` at commit 9a3ffa7f53960882c649c466ed20739dccbc99d7: instructions by function, 62954 in all.
+# `slider_drag_step` at commit 9e831b67e1432dc0954fcbfbd33e8a6992abc89f: instructions by function, 62948 in all.
 # A function's own code only: what it calls is counted at the called function.
 13992 gogo_ui::draw::walk'2
 5988 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -14,7 +14,7 @@
 906 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 704 <gogo_ui::draw::DrawCache>::patch
 684 gogo_ui::input::event_action
-628 gogo_ui::draw::clips
+622 gogo_ui::draw::clips
 611 gogo_ui::draw::walk
 556 __memcmp_avx2_movbe
 438 gogo_ui::runtime::settle_seats

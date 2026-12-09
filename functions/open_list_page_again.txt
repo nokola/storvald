@@ -1,4 +1,4 @@
-# `open_list_page_again` at commit 9a3ffa7f53960882c649c466ed20739dccbc99d7: instructions by function, 1833715 in all.
+# `open_list_page_again` at commit 9e831b67e1432dc0954fcbfbd33e8a6992abc89f: instructions by function, 1833711 in all.
 # A function's own code only: what it calls is counted at the called function.
 252467 _int_malloc
 159222 <gogo_ui::runtime::Watchers>::extend
@@ -86,7 +86,7 @@
 549 <gogo_ui::runtime::Runtime>::set_screen
 529 <gogo_ui::input::Input>::touch_press
 528 gogo_ui::draw::hit_laid_at
-380 gogo_ui::draw::clips
+376 gogo_ui::draw::clips
 338 gogo_ui::draw::moved_rects
 320 <gogo_ui::runtime::Resolved>::gone_by_id
 312 <alloc::raw_vec::RawVec<gogo_ui::page::When>>::grow_one
