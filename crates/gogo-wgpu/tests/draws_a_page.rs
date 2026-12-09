@@ -790,6 +790,40 @@ fn a_big_glyph_stretched_over_a_box_covers_the_box() {
     assert!(left <= 1 && top <= 1 && (198..200).contains(&right) && (148..150).contains(&bottom), "the ink reaches the box's edges and stays inside: {left}..{right} x {top}..{bottom}");
 }
 
+/// One letter stretched over a Label 100 by 60 in the tile's middle,
+/// inside a box turned 30 degrees: the letter's corners turn out of the
+/// Label's unturned rectangle (rows 98 to 158).
+const PAGE_TURNED_STRETCHED_LETTER: &str = r#"
+View card {
+    Layers turned width=100, height=60, halign=center, valign=center, rotate=30 {
+        Label hello text="W", text_fit=stretch, font_color=#FFFFFF, width=100, height=60, halign=left, valign=top
+    }
+}
+"#;
+
+/// A stretched glyph in a turned box is drawn whole: its ink reaches
+/// past the rectangle its Label has before the turn.
+///
+/// Red when the Label clips to its own rectangle: a clip is a
+/// screen-straight rectangle that does not turn, so a turned speech
+/// bubble's round side ended in a straight line and its tail lost its
+/// tip.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn a_stretched_glyph_in_a_turned_box_is_not_cut_at_its_unturned_rectangle() {
+    let (device, queue) = device();
+    let mut ui: UiRenderer = UiRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm, None);
+    let text: RefCell<TextEngine> = engine();
+    let (pixels, label) = drawn_tile_of(PAGE_TURNED_STRETCHED_LETTER, BIG_TILE, &mut ui, &device, &queue, &text);
+    assert_eq!((label.x, label.y, label.w, label.h), (Epx(78.0), Epx(98.0), Epx(100.0), Epx(60.0)));
+    let inked_rows: Vec<u32> = (0..BIG_TILE.h).filter(|&y| (0..BIG_TILE.w).any(|x| pixels[((y * BIG_TILE.w + x) * 4 + 3) as usize] > 0)).collect();
+    let (top, bottom): (u32, u32) = (*inked_rows.first().expect("ink"), *inked_rows.last().expect("ink"));
+    // The W's two upper corners turn to rows 77 and 127, its lower
+    // points to about row 178: 20 rows above and below the unturned
+    // rectangle.
+    assert!(top < 90 && bottom > 166, "the turned letter's ink reaches past rows 98 to 158 of its unturned rectangle: rows {top} to {bottom}");
+}
+
 /// The texture of a big glyph is freed once the text engine dropped the
 /// glyph, and its slot serves the next one: a letter shown at a new
 /// size every frame, as in a box resized by a drag, ends with a steady

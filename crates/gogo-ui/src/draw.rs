@@ -519,7 +519,11 @@ fn authored_disabled_opacity(page: &Page, id: NodeId) -> bool {
 /// out through a NEGATIVE margin (a badge, the app-bar labels — "stick
 /// out on purpose") and an `overlay=true` one (outside the box's
 /// accounting by declaration). A Label with a written size always cuts —
-/// only the renderer can measure its text. A box that shows only a part
+/// only the renderer can measure its text. A `text_fit=stretch` Label is
+/// the one that does not: its glyph's ink is pulled over the Label's
+/// rectangle, so nothing pokes past, and a clip is a screen-straight
+/// rectangle that does not turn with a turned box: it cut a turned speech
+/// bubble where its unturned rectangle ends. A box that shows only a part
 /// of itself (`reveal_x`/`reveal_y` under 1) cuts what it holds at that
 /// part (`shows_a_part`).
 ///
@@ -532,7 +536,7 @@ pub(crate) fn clips(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId) 
     let written_x = pl.max_width.is_some() || pl.max_width_fill || matches!(pl.width, Len::Exact(_));
     let written_y = pl.max_height.is_some() || pl.max_height_fill || matches!(pl.height, Len::Exact(_));
     let written_overflow = (written_x || written_y)
-        && (node.kind == Kind::Label || {
+        && ((node.kind == Kind::Label && TextFit::read(res, page, id, PropKey::TextFit) != Some(TextFit::Stretch)) || node.kind != Kind::Label && {
             let own = rects[id];
             let neg = |m: Option<Epx>| m.map_or(false, |v| v < Epx::ZERO);
             // Placed children: what is laid out inside this box decides

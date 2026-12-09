@@ -725,6 +725,10 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
       its children, G0074.) Remedies: put the exact size on a Scroll
       around the content, `hug` the axis, or shrink the content. A part
       that is MEANT to hang off its box is `overlay=true`.
+      A Label with `text_fit=stretch` is not cut: its one glyph is
+      pulled over the Label's rectangle, so nothing hangs out. (A cut
+      is a screen-straight rectangle: it does not turn with a turned
+      box, and a turned speech bubble lost its tail's tip to it.)
     - **On `Scroll` the axes settle from three sources** (D138; D125's
       triad rule grown up): `allow=vertical|horizontal|both` names the pan
       axes outright and owns BOTH axes when present (listed axes scroll,

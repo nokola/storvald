@@ -45,6 +45,12 @@ fn a_stretched_label_draws_one_glyph_over_its_box() {
     assert_eq!(*flip, (true, false));
     assert_eq!(color.0, [255, 0, 0, 255]);
     assert!(!d.iter().any(|x| matches!(x, Draw::Text { .. })), "stretched text is not also drawn as text");
+    // No clip, though the Label has a written size: the glyph fills the
+    // rect, and a clip would cut a turned bubble along its unturned rect.
+    assert!(!d.iter().any(|x| matches!(x, Draw::ClipPush(_))), "a stretched Label does not clip: {d:?}");
+    let page_plain = ok("View v { Label l text=\"0\", width=200, height=100 }");
+    let (d_plain, _) = draws(&page_plain, &Runtime::new(&page_plain));
+    assert!(d_plain.iter().any(|x| matches!(x, Draw::ClipPush(_))), "a Label of plain text with a written size still clips: {d_plain:?}");
 
     // `text_flip=` alone (fit unset) changes nothing: text stays text.
     let page = ok("View v { Label l text=\"0\", text_flip=both, width=200, height=100 }");
