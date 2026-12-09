@@ -1,4 +1,4 @@
-# `slider_drag_step` at commit 1feda5a3dafbe37249e89609421b66ff4bff925e: instructions by function, 62895 in all.
+# `slider_drag_step` at commit 2ad49ceb3533bd373c62b59f99c6699160ff7631: instructions by function, 62895 in all.
 # A function's own code only: what it calls is counted at the called function.
 14261 gogo_ui::draw::walk'2
 5988 <gogo_ui::page::Page>::kind_default::{closure#0}
