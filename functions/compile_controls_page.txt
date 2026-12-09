@@ -1,12 +1,12 @@
-# `compile_controls_page` at commit 9d3afbf2f3505acdf416ed28a8989b1f9885ea97: instructions by function, 3215476 in all.
+# `compile_controls_page` at commit daadb32b9edc0afafefa46e9d42fb383e57d5ecb: instructions by function, 3214953 in all.
 # A function's own code only: what it calls is counted at the called function.
 280946 _int_malloc
 206504 <gogo_ui::page::PropKey>::from_word
 169628 gogo_ui::lexer::lex
 162318 <gogo_ui::compile::Compiler>::node_inner'2
-156080 _int_free_merge_chunk
+156074 _int_free_merge_chunk
 139865 <gogo_ui::lexer::Lexer>::dotted_word
-134874 __memcmp_avx2_movbe
+134431 __memcmp_avx2_movbe
 132661 __memcpy_avx_unaligned_erms
 117589 <gogo_ui::parser::Parser>::items'2
 116351 <alloc::vec::Vec<char> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<char, core::iter::adapters::filter::Filter<core::str::iter::Chars, gogo_ui::lexer::lex::{closure#0}>>>::from_iter
@@ -81,8 +81,8 @@
 1860 gogo_ui::runtime::deref
 1731 <gogo_ui::compile::Compiler>::node_inner
 1725 <gogo_ui::surface::SurfaceDraw>::of_by_id
-1679 <hashbrown::map::HashMap<alloc::string::String, gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA, std::hash::random::RandomState>>::insert
 1634 <hashbrown::raw::RawTable<(alloc::string::String, f32)>>::reserve_rehash::<hashbrown::map::make_hasher<alloc::string::String, f32, std::hash::random::RandomState>::{closure#0}>
+1610 <hashbrown::map::HashMap<alloc::string::String, gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA, std::hash::random::RandomState>>::insert
 1569 <alloc::vec::Vec<alloc::string::String> as core::clone::Clone>::clone
 1467 <alloc::vec::Vec<alloc::vec::Vec<gogo_ui::page::NodeId>> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<alloc::vec::Vec<gogo_ui::page::NodeId>, core::iter::adapters::map::Map<core::slice::iter::Iter<alloc::vec::Vec<gogo_ui::compile::WhenTmp>>, <gogo_ui::compile::Compiler>::finish::{closure#17}>>>::from_iter
 1457 core::ptr::drop_glue::<gogo_ui::compile::Compiled>
@@ -108,8 +108,8 @@
 510 <alloc::vec::Vec<(alloc::string::String, gogo_ui::ast::AstValue)> as core::clone::Clone>::clone
 504 <gogo_ui::ast::AstValue as core::clone::Clone>::clone'2
 481 <hashbrown::raw::RawTable<(alloc::string::String, ())>>::reserve_rehash::<hashbrown::map::make_hasher<alloc::string::String, (), std::hash::random::RandomState>::{closure#0}>
-470 <hashbrown::map::HashMap<alloc::string::String, (gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA, gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA), std::hash::random::RandomState>>::insert
 465 <gogo_ui::compile::Compiler>::easing_spec
+465 <hashbrown::map::HashMap<alloc::string::String, (gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA, gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA), std::hash::random::RandomState>>::insert
 460 core::ptr::drop_glue::<gogo_ui::compile::StyleDef>
 450 core::ptr::drop_glue::<gogo_ui::ast::AstValue>'2
 423 <gogo_ui::anim::Channel>::parse

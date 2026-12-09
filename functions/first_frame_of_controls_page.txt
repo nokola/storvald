@@ -1,4 +1,4 @@
-# `first_frame_of_controls_page` at commit 9d3afbf2f3505acdf416ed28a8989b1f9885ea97: instructions by function, 4173629 in all.
+# `first_frame_of_controls_page` at commit daadb32b9edc0afafefa46e9d42fb383e57d5ecb: instructions by function, 4173583 in all.
 # A function's own code only: what it calls is counted at the called function.
 403474 <gogo_ui::page::Page>::kind_default::{closure#0}
 315542 <gogo_ui::page::Page>::prop_by_id
@@ -54,7 +54,7 @@
 15438 <gogo_ui::layout::Lay>::text_extent
 15252 <parley_engine::shape::shaped_text::FontMetrics>::from_harfrust_font
 15031 <gogo_ui::layout::Lay>::place_children'2
-14396 <gogo_text::TextEngine>::measure
+14370 <gogo_text::TextEngine>::measure
 14098 <harfrust::shaper_font::ShaperFont>::default_glyph_h_advances
 13469 harfrust::ot::layout::substitute_start_with_digest
 13036 <gogo_text::parley_parts::ParleyParts>::build
@@ -123,7 +123,7 @@
 5075 <hashbrown::raw::RawTable<(u64, gogo_text::KeptMeasure)>>::reserve_rehash::<hashbrown::map::make_hasher<u64, gogo_text::KeptMeasure, std::hash::random::RandomState>::{closure#0}>
 4960 <fontique::collection::Inner>::fallback_families::<fontique::fallback::FallbackKey>
 4960 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeInstanceId, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeInstanceKey, parley_engine::shape::shaper::shape_segment<parley::shape::FontSelector<()>>::{closure#0}::{closure#1}>
-4871 <hashbrown::map::HashMap<u64, gogo_text::KeptMeasure, std::hash::random::RandomState>>::insert
+4847 <hashbrown::map::HashMap<u64, gogo_text::KeptMeasure, std::hash::random::RandomState>>::insert
 4836 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeInstanceId, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeInstanceKey, <parley_engine::shape::shaper::Shaper>::font_metrics::{closure#1}>
 4712 <read_fonts::model::font::Font>::feature_variations
 4712 core::ptr::drop_glue::<parley_engine::shape::reshape::CachedFragment>
@@ -293,8 +293,8 @@
 181 <gogo_ui::runtime::Resolved>::follow
 178 gogo_ui::runtime::compose_anim
 173 <gogo_ui::runtime::Runtime>::is_hook_playing_by_id
+172 <turbodot::pages::PageUi>::frame
 168 <alloc::raw_vec::RawVec<gogo_ui::draw::Draw>>::grow_one
-168 <turbodot::pages::PageUi>::frame
 166 <gogo_ui::layout::Lay>::place_children
 166 <gogo_ui::layout::LayoutCache>::run
 166 gogo_ui::runtime::kind_visual_default

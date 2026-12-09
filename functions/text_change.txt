@@ -1,4 +1,4 @@
-# `text_change` at commit 9d3afbf2f3505acdf416ed28a8989b1f9885ea97: instructions by function, 68975 in all.
+# `text_change` at commit daadb32b9edc0afafefa46e9d42fb383e57d5ecb: instructions by function, 68979 in all.
 # A function's own code only: what it calls is counted at the called function.
 13943 gogo_ui::draw::walk'2
 8150 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -32,7 +32,7 @@
 240 <gogo_ui::runtime::Resolved>::gone_by_id
 204 gogo_ui::draw::own_opacity
 192 <gogo_ui::layout::LookCopy>::follow
-186 <turbodot::pages::PageUi>::frame
+190 <turbodot::pages::PageUi>::frame
 178 <gogo_ui::draw::DrawCache>::emit
 172 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&u64>
 161 <turbodot::pages::PageUi>::relayout

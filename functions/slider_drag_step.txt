@@ -1,4 +1,4 @@
-# `slider_drag_step` at commit 9d3afbf2f3505acdf416ed28a8989b1f9885ea97: instructions by function, 62943 in all.
+# `slider_drag_step` at commit daadb32b9edc0afafefa46e9d42fb383e57d5ecb: instructions by function, 62954 in all.
 # A function's own code only: what it calls is counted at the called function.
 13992 gogo_ui::draw::walk'2
 5988 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -16,7 +16,7 @@
 684 gogo_ui::input::event_action
 628 gogo_ui::draw::clips
 611 gogo_ui::draw::walk
-549 __memcmp_avx2_movbe
+556 __memcmp_avx2_movbe
 438 gogo_ui::runtime::settle_seats
 335 <gogo_ui::runtime::Runtime>::tick
 310 <gogo_ui::input::Input>::touch_press
@@ -28,8 +28,8 @@
 200 roundf
 192 <gogo_ui::layout::LookCopy>::follow
 192 <gogo_ui::runtime::Resolved>::color_by_id
+190 <turbodot::pages::PageUi>::frame
 189 gogo_ui::runtime::resolve_into::{closure#46}
-186 <turbodot::pages::PageUi>::frame
 182 <gogo_ui::layout::LayoutCache>::patch
 178 <gogo_ui::draw::DrawCache>::emit
 167 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write

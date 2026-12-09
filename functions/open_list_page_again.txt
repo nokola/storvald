@@ -1,4 +1,4 @@
-# `open_list_page_again` at commit 9d3afbf2f3505acdf416ed28a8989b1f9885ea97: instructions by function, 1833583 in all.
+# `open_list_page_again` at commit daadb32b9edc0afafefa46e9d42fb383e57d5ecb: instructions by function, 1833715 in all.
 # A function's own code only: what it calls is counted at the called function.
 252467 _int_malloc
 159222 <gogo_ui::runtime::Watchers>::extend
@@ -7,7 +7,7 @@
 106320 <gogo_ui::runtime::Runtime>::set_items_by_id::{closure#1}
 83250 <gogo_ui::runtime::Runtime>::grow_pool
 74074 <gogo_ui::page::Page>::clone_subtree
-71254 __memcmp_avx2_movbe
+71382 __memcmp_avx2_movbe
 63408 _int_free_merge_chunk
 49917 malloc
 42232 free
@@ -68,7 +68,7 @@
 1651 <gogo_ui::tree::PlacedTree>::build
 1590 <gogo_ui::page::Page>::prop_by_id
 1419 <gogo_ui::runtime::Resolved>::override_of_by_id
-1416 <gogo_ui::runtime::Runtime>::new
+1418 <gogo_ui::runtime::Runtime>::new
 1356 gogo_ui::input::event_action
 1325 gogo_ui::runtime::resolve
 1236 __rustc::__rust_alloc_zeroed
@@ -143,10 +143,10 @@
 46 <gogo_ui::runtime::Runtime>::show_empties
 40 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::ops::range::Range<u32>, <gogo_ui::page::NodeId>::new>, gogo_ui::runtime::new_pool::{closure#0}>>>::from_iter
 37 <turbodot::page::Nav<storvald_perf::AppState>>::go::<storvald_perf::pages::ListPage, turbodot::page::AsPage>
+37 <turbodot::pages::PagePlatform>::apply
 36 <gogo_ui::runtime::Resolved>::hidden_by_id
 36 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::read_handler_names
 36 <turbodot::program::Program<storvald_perf::AppState>>::order_top_with_children
-35 <turbodot::pages::PagePlatform>::apply
 34 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop
 32 <alloc::vec::Vec<(gogo_ui::page::NodeId, alloc::vec::Vec<gogo_ui::page::NodeId>)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(gogo_ui::page::NodeId, alloc::vec::Vec<gogo_ui::page::NodeId>), core::iter::adapters::map::Map<core::slice::iter::Iter<gogo_ui::runtime::Pool>, gogo_ui::runtime::resolve_ladder::{closure#0}>>>::from_iter
 28 <gogo_ui::input::Input>::release
