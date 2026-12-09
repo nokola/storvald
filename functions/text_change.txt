@@ -1,4 +1,4 @@
-# `text_change` at commit 2bbd1f5dab1cbdaf9cdb2ddf2159be5fcdefbb81: instructions by function, 68911 in all.
+# `text_change` at commit 1feda5a3dafbe37249e89609421b66ff4bff925e: instructions by function, 68926 in all.
 # A function's own code only: what it calls is counted at the called function.
 14224 gogo_ui::draw::walk'2
 8150 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -19,7 +19,7 @@
 493 <gogo_ui::layout::LayoutCache>::patch
 438 gogo_ui::runtime::settle_seats
 360 _int_malloc
-336 __memcmp_avx2_movbe
+337 __memcmp_avx2_movbe
 321 <gogo_ui::runtime::Resolved>::kind_default_of
 312 gogo_text::cache_key
 283 <gogo_ui::layout::Lay>::size_at_flag
@@ -37,17 +37,17 @@
 161 <turbodot::pages::PageUi>::relayout
 160 <gogo_ui::runtime::Resolved>::color_by_id
 150 gogo_ui::draw::shows_a_part
+142 <gogo_text::TextEngine>::measured
 140 roundf
-136 <gogo_text::TextEngine>::measure
 126 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 126 gogo_ui::runtime::resolve_into::{closure#46}
 125 <gogo_ui::layout::LayoutCache>::run
 124 <gogo_ui::input::Input>::tick
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 120 <alloc::raw_vec::RawVecInner>::finish_grow
+120 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
 120 gogo_ui::runtime::deref
 118 gogo_ui::runtime::shown_for_key
-112 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
 100 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 94 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 93 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::layout::Memo)>>::extend_trusted::<core::iter::adapters::map::Map<alloc::vec::drain::Drain<gogo_ui::layout::Memo>, <gogo_ui::layout::LayoutCache>::patch::{closure#3}>>

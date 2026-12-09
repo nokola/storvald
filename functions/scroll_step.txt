@@ -1,4 +1,4 @@
-# `scroll_step` at commit 2bbd1f5dab1cbdaf9cdb2ddf2159be5fcdefbb81: instructions by function, 3319036 in all.
+# `scroll_step` at commit 1feda5a3dafbe37249e89609421b66ff4bff925e: instructions by function, 3319046 in all.
 # A function's own code only: what it calls is counted at the called function.
 690513 gogo_ui::draw::walk'2
 636741 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -7,7 +7,7 @@
 383793 <gogo_ui::runtime::Resolved>::prop_by_id
 97355 <gogo_ui::runtime::Resolved>::written_from
 74174 <gogo_ui::layout::LookCopy>::diff
-63676 __memcpy_avx_unaligned_erms
+63678 __memcpy_avx_unaligned_erms
 42483 gogo_ui::runtime::resolve_into
 28564 <gogo_ui::layout::Lay>::show_under
 25326 gogo_ui::runtime::resolve_into::{closure#46}
@@ -40,7 +40,7 @@
 3882 <gogo_ui::runtime::Runtime>::set_screen
 3838 gogo_ui::input::scroll_range
 3215 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
-2178 __memcmp_avx2_movbe
+2186 __memcmp_avx2_movbe
 1672 gogo_ui::draw::walk
 1608 <(gogo_ui::page::NodeId, gogo_ui::page::Prop) as core::slice::cmp::SlicePartialEq<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>>::equal_same_length
 1413 gogo_ui::runtime::settle_seats

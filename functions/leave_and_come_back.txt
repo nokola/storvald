@@ -1,10 +1,10 @@
-# `leave_and_come_back` at commit 2bbd1f5dab1cbdaf9cdb2ddf2159be5fcdefbb81: instructions by function, 124657 in all.
+# `leave_and_come_back` at commit 1feda5a3dafbe37249e89609421b66ff4bff925e: instructions by function, 124565 in all.
 # A function's own code only: what it calls is counted at the called function.
 22314 <gogo_ui::runtime::Runtime>::set_screen
 10593 _int_free_merge_chunk
 7823 free
 6498 <gogo_ui::runtime::Runtime>::tick
-5884 __memcmp_avx2_movbe
+5792 __memcmp_avx2_movbe
 5004 <turbodot::program::Program<storvald_perf::AppState>>::frame
 4909 <gogo_ui::runtime::Runtime>::is_hook_playing_by_id
 4507 gogo_ui::runtime::resolve_into
