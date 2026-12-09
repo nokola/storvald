@@ -5123,13 +5123,14 @@ impl Resolved {
     /// The place of `node`'s word in `key`'s closed set (`halign=right`
     /// is 2).
     ///
-    /// Needed as the one read behind every word enum, kept out of line:
-    /// a frame's draw walk reads a dozen word keys, and each read folded
-    /// into the walk grows it past what the compiler keeps in one piece.
+    /// Needed as the one read behind every word enum: the stored number
+    /// is compared as it is, and a word kept as a text of its page (the
+    /// rare form) is looked up in a function of its own, so this read
+    /// stays a call and a compare where it is folded in.
     ///
     /// Returns `None` when nothing wrote the property, and for a word
     /// that is not of the set.
-    #[inline(never)]
+    #[inline]
     pub(crate) fn word_place_by_id(&self, page: &Page, node: NodeId, key: PropKey) -> Option<u8> {
         match self.prop_by_id(page, node, key)? {
             Value::VWord(place) => Some(place),
