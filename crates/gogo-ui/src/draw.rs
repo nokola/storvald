@@ -471,6 +471,16 @@ fn mul_alpha(c: Color_Straight_Srgb_4xU8_RGBA, opacity: f32) -> Color_Straight_S
     c
 }
 
+/// A node's color for `key`, with the opacity its draw walk carries.
+///
+/// Needed as a function marked to fold into the walk: the walk asks it
+/// up to five times a node, and as a call of its own each ask cost
+/// about ten instructions more.
+#[inline(always)]
+fn tinted(page: &Page, res: &Resolved, id: NodeId, key: PropKey, opacity: f32) -> Option<Color_Straight_Srgb_4xU8_RGBA> {
+    res.color(page, id, key).map(|c| mul_alpha(c, opacity))
+}
+
 fn text_align(page: &Page, res: &Resolved, id: NodeId, key: PropKey, default: TextAlign) -> TextAlign {
     // Per-axis words (the compile G0057 fence refuses the rest at load).
     if key == PropKey::TextHalign {
@@ -686,7 +696,6 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
     // not — and an anim that owns the channel on top of everything. The
     // ancestors' product multiplies down the tree; nothing else does.
     let opacity = opacity * own_opacity(page, res, id);
-    let color = |key: PropKey| res.color(page, id, key).map(|c| mul_alpha(c, opacity));
     let corner: Epx = res.length(page, id, PropKey::CornerRadius).unwrap_or(Epx::ZERO);
     // Per-corner radii: the file-order walk decides — the uniform
     // `corner_radius=` writes all four, a per-corner key after it wins
@@ -713,7 +722,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
         }
     };
     let border: Epx = res.length(page, id, PropKey::BorderThickness).unwrap_or(Epx::ZERO);
-    let border_color = color(PropKey::BorderColor).unwrap_or(Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT);
+    let border_color = tinted(page, res, id, PropKey::BorderColor, opacity).unwrap_or(Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT);
     // Text color is `font_color=` alone — `color=` on a text box is refused
     // at build (G2002), so no fallback reads it.
     let text_color = || res.font_color(page, id).map(|c| mul_alpha(c, opacity)).unwrap_or(mul_alpha(DEFAULT_TEXT_COLOR, opacity));
@@ -765,7 +774,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
     // or ARE their fill (Rectangle, Circle, Gradient).
     let paints_own_plate = matches!(node.kind, Kind::View | Kind::Panel | Kind::ListItem | Kind::Slot | Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio | Kind::Rectangle | Kind::Circle | Kind::Gradient | Kind::Slider | Kind::Input);
     if !paints_own_plate {
-        if let Some(bg) = color(PropKey::Background) {
+        if let Some(bg) = tinted(page, res, id, PropKey::Background, opacity) {
             plate_quad(out, rect, bg, border, border_color);
         } else if border > Epx(0.0) {
             plate_quad(out, rect, Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT, border, border_color);
@@ -776,7 +785,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
         Kind::View | Kind::Panel | Kind::ListItem | Kind::Slot => {
             // The plate: View/Panel start on the blank slate — transparent
             // unless the file speaks `background=`.
-            if let Some(bg) = color(PropKey::Background) {
+            if let Some(bg) = tinted(page, res, id, PropKey::Background, opacity) {
                 plate_quad(out, rect, bg, border, border_color);
             } else if border > Epx(0.0) {
                 plate_quad(out, rect, Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT, border, border_color);
@@ -786,7 +795,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
             // Only a Button has a plate by default; a native mark draws its
             // box/ring/pill and nothing behind it.
             let native_mark = node.kind != Kind::Button && !templated;
-            let bg = color(PropKey::Background).or_else(|| if templated || native_mark { None } else { Some(mul_alpha(DEFAULT_BUTTON_BACKGROUND, opacity)) });
+            let bg = tinted(page, res, id, PropKey::Background, opacity).or_else(|| if templated || native_mark { None } else { Some(mul_alpha(DEFAULT_BUTTON_BACKGROUND, opacity)) });
             if let Some(bg) = bg {
                 plate_quad(out, rect, bg, border, border_color);
             } else if border > Epx(0.0) {
@@ -856,11 +865,11 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
             // A Rectangle with no color is white (Godot's ColorRect default;
             // the swatch squares in new_painting rely on it). A Circle with
             // none draws nothing (gogo_circle.gd).
-            let c = color(PropKey::Color).unwrap_or(mul_alpha(DEFAULT_TEXT_COLOR, opacity));
+            let c = tinted(page, res, id, PropKey::Color, opacity).unwrap_or(mul_alpha(DEFAULT_TEXT_COLOR, opacity));
             plate_quad(out, rect, c, border, border_color);
         }
         Kind::Circle => {
-            let c = color(PropKey::Color).unwrap_or(Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT);
+            let c = tinted(page, res, id, PropKey::Color, opacity).unwrap_or(Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT);
             // A Circle in a non-square box is a CENTERED DISC — bounding
             // square min(width, height), centered both axes (shipped
             // semantics, gogo_circle.gd `_draw`). Needed because the
@@ -879,7 +888,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
             }
         }
         Kind::Arc => {
-            let c = color(PropKey::Color).unwrap_or(Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT);
+            let c = tinted(page, res, id, PropKey::Color, opacity).unwrap_or(Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT);
             let from = res.num(page, id, PropKey::From).unwrap_or(0.0);
             let sweep = res.num(page, id, PropKey::Sweep).unwrap_or(360.0);
             let thickness: Epx = res.length(page, id, PropKey::Thickness).unwrap_or(Epx(1.0));
@@ -1034,7 +1043,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                 _ => NO_IMAGE,
             };
             if src != NO_IMAGE {
-                let tint = color(PropKey::Color).unwrap_or(mul_alpha(Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 255]), opacity));
+                let tint = tinted(page, res, id, PropKey::Color, opacity).unwrap_or(mul_alpha(Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 255]), opacity));
                 let fit: Fit = Fit::read(res, page, id, PropKey::Fit).unwrap_or(Fit::Contain);
                 let sampling: Sampling = Sampling::read(res, page, id, PropKey::Sampling).unwrap_or(Sampling::Smooth);
                 match page.atlas_slice(src) {
@@ -1081,8 +1090,8 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
             let value = res.slider_value(page, id);
             let t = if max > min { ((value - min) / (max - min)).clamp(0.0, 1.0) } else { 0.0 };
             let track = RectEpx { x: rect.x, y: rect.y + (rect.h - SLIDER_TRACK_EPX) / 2.0, w: rect.w, h: SLIDER_TRACK_EPX };
-            let track_color = color(PropKey::Background).unwrap_or(mul_alpha(SLIDER_TRACK, opacity));
-            let fill = color(PropKey::Color).unwrap_or(mul_alpha(SLIDER_FILL, opacity));
+            let track_color = tinted(page, res, id, PropKey::Background, opacity).unwrap_or(mul_alpha(SLIDER_TRACK, opacity));
+            let fill = tinted(page, res, id, PropKey::Color, opacity).unwrap_or(mul_alpha(SLIDER_FILL, opacity));
             // `slot.track.corner_radius=` (a for= style) lands on the
             // node's corner word; unset keeps the stadium end.
             let track_corner = if corner > Epx(0.0) { corner } else { SLIDER_TRACK_EPX / 2.0 };
@@ -1093,7 +1102,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
         }
         Kind::Input => {
             // Godot's default LineEdit plate: (0.1, 0.1, 0.1) at 0.6, no border.
-            let bg = color(PropKey::Background).unwrap_or(mul_alpha(Color_Straight_Srgb_4xU8_RGBA([0x1A, 0x1A, 0x1A, 0x99]), opacity));
+            let bg = tinted(page, res, id, PropKey::Background, opacity).unwrap_or(mul_alpha(Color_Straight_Srgb_4xU8_RGBA([0x1A, 0x1A, 0x1A, 0x99]), opacity));
             plate_quad(out, rect, bg, border, border_color);
             // The selection highlight, under the glyphs
             // (`selection_color=`; unset = white at 25% over the dark
@@ -1104,7 +1113,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                         Some(Value::VText { text, key }) => (text, key),
                         _ => (NO_STR, NO_KEY),
                     };
-                    let sel_color = color(PropKey::SelectionColor).unwrap_or(mul_alpha(Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 64]), opacity));
+                    let sel_color = tinted(page, res, id, PropKey::SelectionColor, opacity).unwrap_or(mul_alpha(Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 64]), opacity));
                     out.push(Draw::Selection { rect: text_rect.inset(EdgesEpx::new(8.0, 0.0, 8.0, 0.0)), text: stext, key: skey, font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), font: res.font(page, id).unwrap_or(NO_STR), lo, hi, color: sel_color });
                     // Touch-born selections get drag circles, in the
                     // highlight's color made opaque (a faint wash works

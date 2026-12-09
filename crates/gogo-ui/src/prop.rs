@@ -376,6 +376,11 @@ macro_rules! words_of {
                 };
                 Self::ALL.get(place as usize).copied()
             }
+
+            #[inline]
+            fn read(res: &Resolved, page: &Page, node: NodeId, key: PropKey) -> Option<$word_enum> {
+                Self::ALL.get(res.word_place_by_id(page, node, key)? as usize).copied()
+            }
         }
     };
 }

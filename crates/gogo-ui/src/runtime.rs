@@ -5120,6 +5120,23 @@ impl Resolved {
         self.ident_by_id(page, node.node(), key)
     }
 
+    /// The place of `node`'s word in `key`'s closed set (`halign=right`
+    /// is 2).
+    ///
+    /// Needed as the one read behind every word enum, kept out of line:
+    /// a frame's draw walk reads a dozen word keys, and each read folded
+    /// into the walk grows it past what the compiler keeps in one piece.
+    ///
+    /// Returns `None` when nothing wrote the property, and for a word
+    /// that is not of the set.
+    #[inline(never)]
+    pub(crate) fn word_place_by_id(&self, page: &Page, node: NodeId, key: PropKey) -> Option<u8> {
+        match self.prop_by_id(page, node, key)? {
+            Value::VWord(place) => Some(place),
+            other => crate::prop::place_of_page_word(other, page, key),
+        }
+    }
+
     /// What `ident` does, by the id of the node.
     fn ident_by_id<'p>(&self, page: &'p Page, node: NodeId, key: PropKey) -> Option<&'p str> {
         self.prop(page, node, key)?.word(page, key)
