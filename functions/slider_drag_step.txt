@@ -1,6 +1,6 @@
-# `slider_drag_step` at commit beabe4977cf6813bf73a02bce0199788bfce1e84: instructions by function, 63085 in all.
+# `slider_drag_step` at commit 592b907bb50965048cc07b6d2fca909c690af55e: instructions by function, 62943 in all.
 # A function's own code only: what it calls is counted at the called function.
-13905 gogo_ui::draw::walk'2
+13992 gogo_ui::draw::walk'2
 5988 <gogo_ui::page::Page>::kind_default::{closure#0}
 5535 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
 5467 <gogo_ui::runtime::Resolved>::prop_by_id
@@ -15,16 +15,15 @@
 704 <gogo_ui::draw::DrawCache>::patch
 684 gogo_ui::input::event_action
 628 gogo_ui::draw::clips
-605 gogo_ui::draw::walk
-541 __memcmp_avx2_movbe
+611 gogo_ui::draw::walk
+549 __memcmp_avx2_movbe
 438 gogo_ui::runtime::settle_seats
 335 <gogo_ui::runtime::Runtime>::tick
 310 <gogo_ui::input::Input>::touch_press
-306 <gogo_ui::runtime::Resolved>::word_place_by_id
+280 <gogo_ui::runtime::Resolved>::gone_by_id
 261 <turbodot::program::Program<storvald_perf::AppState>>::frame
 258 <gogo_ui::runtime::Resolved>::follow
 240 <gogo_ui::runtime::Resolved>::snap_slider
-224 <gogo_ui::runtime::Resolved>::gone_by_id
 204 gogo_ui::draw::own_opacity
 200 roundf
 192 <gogo_ui::layout::LookCopy>::follow
@@ -97,9 +96,9 @@
 22 <turbodot::pages::PageStack>::get_mut
 21 <gogo_ui::runtime::Runtime>::follow_value_with
 19 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter::Filter<core::iter::adapters::copied::Copied<core::slice::iter::Iter<gogo_ui::page::NodeId>>, <gogo_ui::layout::LayoutCache>::patch::{closure#0}>>
+18 <gogo_ui::runtime::Resolved>::hidden_by_id
 13 <&mut core::iter::traits::iterator::Iterator::any::check<&(gogo_ui::page::NodeId, gogo_ui::page::Prop), gogo_ui::layout::keys_differ<gogo_ui::layout::mark_differing::{closure#0}>::{closure#1}>::{closure#0} as core::ops::function::FnMut<((), &(gogo_ui::page::NodeId, gogo_ui::page::Prop))>>::call_mut
 13 <turbodot::pages::PageStack>::touched_by
-11 <gogo_ui::runtime::Resolved>::hidden_by_id
 11 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::after_layout
 9 <&mut core::iter::traits::iterator::Iterator::any::check<&(gogo_ui::page::NodeId, gogo_ui::page::Prop), gogo_ui::layout::keys_differ<gogo_ui::layout::inherits>::{closure#1}>::{closure#0} as core::ops::function::FnMut<((), &(gogo_ui::page::NodeId, gogo_ui::page::Prop))>>::call_mut
 8 <(gogo_ui::page::NodeId, gogo_ui::page::Prop) as core::slice::cmp::SlicePartialEq<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>>::equal_same_length
