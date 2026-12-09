@@ -2549,13 +2549,18 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         let first = self.window.is_none();
         if first {
-            let mut attrs = Window::default_attributes().with_title(self.options.title.as_str());
+            // Made hidden, shown below once it has its size. Needed on
+            // Windows, where a window made shown is on screen at a size
+            // Windows picks before it gets the size asked for here: a
+            // start showed a big window, then a smaller one in its place.
+            let mut attrs = Window::default_attributes().with_title(self.options.title.as_str()).with_visible(false);
             if let Some(shot) = &self.options.shot {
                 attrs = attrs.with_inner_size(PhysicalSize::new(shot.size.w, shot.size.h)).with_resizable(false);
             } else if let Some(size) = self.options.window_size {
                 attrs = attrs.with_inner_size(LogicalSize::new(size.w.0 as f64, size.h.0 as f64));
             }
             let window = Arc::new(event_loop.create_window(attrs).expect("window"));
+            window.set_visible(true);
             // Dead keys / IME composition reach the pages as commits.
             window.set_ime_allowed(true);
             log::info!("TURBODOT_BOOT window at {} ms", self.boot.elapsed().as_millis());
