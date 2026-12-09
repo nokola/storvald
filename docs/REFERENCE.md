@@ -3579,7 +3579,7 @@ not build, and neither does `Epx(1.0) + Px(1.0)`.
 The screen has the common ones as calls: `px_from_epx`, `epx_from_px`,
 `mpx_from_px(px, tool)`, `px_from_mpx(mpx, tool)`. One `Mpx` is one
 `Dp` under a mouse; a finger, a pen and an eraser count 5.1 `Mpx` for
-each `Dp` they move (`FINGER_MPX_PER_DP`). Code with a density and no
+each `Dp` they move (gogo's `FINGER_MPX_PER_DP`). Code with a density and no
 screen asks gogo itself: `MpxPerPx::of(density, tool)`.
 
 **Dead zones.** A pressed pointer travels a little before its travel

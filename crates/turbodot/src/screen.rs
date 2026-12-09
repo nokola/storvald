@@ -23,7 +23,7 @@ use gogo_ui::{DeadZone, Dp, Epx, MpxPerPx, Mpx, Px, PxPerDp, PxPerEpx, ScreenCla
 #[cfg(feature = "window")]
 use crate::orientation::{resolve_orientation_and_notch, OrientationAndNotch, WholeRectPx, SetOrientation};
 
-pub use gogo_ui::{EdgesEpx, FINGER_MPX_PER_DP, PointEpx, SizeEpx};
+pub use gogo_ui::{EdgesEpx, PointEpx, SizeEpx};
 
 /// Epx a length in density units takes, in a view grown `at_least_scale`
 /// times.

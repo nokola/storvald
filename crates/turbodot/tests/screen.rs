@@ -4,9 +4,9 @@
 //! that is not cutout evidence, the pretend notch and the keyboard's lift.
 
 use turbodot::android::InsetsReading;
-use turbodot::gogo::{DeadZone, Dp, Epx, Mpx, Px, PxPerDp, PxPerEpx, ScreenClass, Tool, WholeSizePx};
+use turbodot::gogo::{DeadZone, Dp, Epx, FINGER_MPX_PER_DP, Mpx, Px, PxPerDp, PxPerEpx, ScreenClass, Tool, WholeSizePx};
 use turbodot::orientation::{DeviceOrientation, SetOrientation};
-use turbodot::screen::{EdgesEpx, FINGER_MPX_PER_DP, Screen, ScreenReadings, ScreenService, SizeEpx, UiScale};
+use turbodot::screen::{EdgesEpx, Screen, ScreenReadings, ScreenService, SizeEpx, UiScale};
 
 /// The smallest view of an app made for phones down to 4".
 const AT_LEAST: UiScale = UiScale::AtLeast { standing: SizeEpx { w: Epx(320.0), h: Epx(568.0) }, lying: SizeEpx { w: Epx(711.111), h: Epx(400.0) } };
