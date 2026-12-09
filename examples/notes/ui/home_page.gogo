@@ -25,7 +25,9 @@ View homePage background=$back, padding=16, on:uncover=play(homeBack) {
                 }
             }
         }
-        Row spacing=8 {
+        // A Flow, not a Row: on a phone's narrow screen the buttons
+        // that do not fit go to a second line.
+        Flow spacing=8, width=fill {
             Button addNote .Plain text="Add note"
             Button openSettings .Plain text="Settings"
             Button clearNotes .Plain text="Drop all"

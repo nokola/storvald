@@ -488,6 +488,34 @@ mod tests {
         assert_eq!(program.layer_ui::<ToastPage>().expect("the toast").text_of(TOAST.message), Some("Notes, a TurboDot example"), "and told the toast what to say");
     }
 
+    /// On a phone's screen, 360 epx wide, every button of the home page
+    /// is whole inside the page's padding: the ones that do not fit
+    /// the first line are on a second.
+    ///
+    /// Needed because the buttons were one Row, laid out for a PC's
+    /// window: on a phone the menu's button was cut at the screen's
+    /// right edge.
+    #[test]
+    fn the_home_pages_buttons_fit_a_phones_width() {
+        const PHONE_EPX: SizeEpx = SizeEpx::new(360.0, 640.0);
+        const PADDING_EPX: f32 = 16.0;
+        let mut program: Program<AppState> = Program::new(&crate::ui::BUILT, AppState::default(), HomePage).expect("the pages can be shown");
+        program.frame(PHONE_EPX, 0.0);
+        let layout = program.ui().layout().expect("laid out");
+        let buttons: [(&str, RectEpx); 5] = [
+            ("Add note", layout.rect(HOME.add_note)),
+            ("Settings", layout.rect(HOME.open_settings)),
+            ("Drop all", layout.rect(HOME.clear_notes)),
+            ("Paper", layout.rect(HOME.open_paper)),
+            ("More", layout.rect(HOME.more)),
+        ];
+        for (name, rect) in buttons {
+            assert!(rect.x.0 >= PADDING_EPX && rect.x.0 + rect.w.0 <= PHONE_EPX.w.0 - PADDING_EPX, "{name} is inside the page: {rect:?}");
+            assert!(rect.y.0 + rect.h.0 <= PHONE_EPX.h.0 - PADDING_EPX, "{name} is above the page's bottom: {rect:?}");
+        }
+        assert!(buttons[4].1.y > buttons[0].1.y, "the menu's button is on a second line: {buttons:?}");
+    }
+
     #[test]
     fn the_program_opens_on_the_notes_with_the_settings_page_made_ahead() {
         let program: Program<AppState> = started(AppState::default());
