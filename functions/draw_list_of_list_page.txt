@@ -1,6 +1,6 @@
-# `draw_list_of_list_page` at commit d7264d000312d6c7ccf3108672e5bce1d9bcbbb5: instructions by function, 2691271 in all.
+# `draw_list_of_list_page` at commit 2629e5e05067b6ab7ca47291429559780f7ed2aa: instructions by function, 2691185 in all.
 # A function's own code only: what it calls is counted at the called function.
-635442 gogo_ui::draw::walk'2
+639000 gogo_ui::draw::walk'2
 557058 <gogo_ui::page::Page>::kind_default::{closure#0}
 478099 <gogo_ui::runtime::Resolved>::override_of_by_id
 373618 <gogo_ui::page::Page>::prop_by_id
@@ -9,20 +9,20 @@
 40438 gogo_ui::draw::clips
 22998 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
 21559 <gogo_ui::runtime::Resolved>::kind_default_of
-20436 <gogo_ui::runtime::Resolved>::gone_by_id
+20016 <gogo_ui::runtime::Resolved>::gone_by_id
 13838 gogo_ui::draw::own_opacity
 12745 gogo_ui::runtime::deref
 10302 gogo_ui::draw::walk::{closure#3}
 9781 gogo_ui::runtime::shown_for_key
 9760 <gogo_ui::runtime::Resolved>::color_by_id
-8484 gogo_ui::draw::text_align
 8080 <gogo_ui::runtime::Resolved>::font
-7733 <gogo_ui::runtime::Resolved>::hidden_by_id
+8080 gogo_ui::draw::text_align
 7095 gogo_ui::draw::push_shown
+6100 gogo_ui::draw::walk::{closure#0}
 6060 <gogo_ui::runtime::Resolved>::font_size
-4221 <gogo_ui::runtime::Resolved>::ident_by_id
 4100 roundf
-1532 gogo_ui::draw::walk
+3015 <gogo_ui::prop::TextFit as gogo_ui::prop::PropValue>::read
+1550 gogo_ui::draw::walk
 438 realloc
 324 _int_realloc
 280 <alloc::raw_vec::RawVecInner>::finish_grow
@@ -31,7 +31,7 @@
 122 _int_malloc
 106 gogo_ui::draw::walk::{closure#2}
 54 _int_free_merge_chunk
-53 storvald_perf::counts::counted::<storvald_perf::scenarios::draw_list_of_list_page::{closure#0}>::{closure#0}
+54 storvald_perf::counts::counted::<storvald_perf::scenarios::draw_list_of_list_page::{closure#0}>::{closure#0}
 34 _int_free_maybe_trim
 33 gogo_ui::draw::draw
 30 __rustc::__rust_realloc

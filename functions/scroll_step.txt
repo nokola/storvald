@@ -1,23 +1,23 @@
-# `scroll_step` at commit d7264d000312d6c7ccf3108672e5bce1d9bcbbb5: instructions by function, 3332649 in all.
+# `scroll_step` at commit 2629e5e05067b6ab7ca47291429559780f7ed2aa: instructions by function, 3330905 in all.
 # A function's own code only: what it calls is counted at the called function.
-659488 gogo_ui::draw::walk'2
+665082 gogo_ui::draw::walk'2
 636741 <gogo_ui::page::Page>::kind_default::{closure#0}
 529684 <gogo_ui::runtime::Resolved>::override_of_by_id
 413841 <gogo_ui::page::Page>::prop_by_id
 383793 <gogo_ui::runtime::Resolved>::prop_by_id
 97355 <gogo_ui::runtime::Resolved>::written_from
-77768 <gogo_ui::layout::LookCopy>::diff
-63676 __memcpy_avx_unaligned_erms
+74174 <gogo_ui::layout::LookCopy>::diff
+63664 __memcpy_avx_unaligned_erms
 42483 gogo_ui::runtime::resolve_into
 40438 gogo_ui::draw::clips
 28564 <gogo_ui::layout::Lay>::show_under
 25326 gogo_ui::runtime::resolve_into::{closure#46}
 23079 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
 21559 <gogo_ui::runtime::Resolved>::kind_default_of
-20486 <gogo_ui::runtime::Resolved>::gone_by_id
+20065 <gogo_ui::runtime::Resolved>::gone_by_id
 19181 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
 18612 <gogo_ui::draw::DrawCache>::patch
-14701 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
+14677 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 13838 gogo_ui::draw::own_opacity
 12745 gogo_ui::runtime::deref
 12476 <gogo_ui::runtime::Resolved>::follow
@@ -30,34 +30,34 @@
 9781 gogo_ui::runtime::shown_for_key
 9760 <gogo_ui::runtime::Resolved>::color_by_id
 9240 <gogo_ui::page::Value as core::cmp::PartialEq>::eq
-8484 gogo_ui::draw::text_align
 8080 <gogo_ui::runtime::Resolved>::font
-7752 <gogo_ui::runtime::Resolved>::hidden_by_id
+8080 gogo_ui::draw::text_align
 7070 gogo_ui::draw::push_shown
+6100 gogo_ui::draw::walk::{closure#0}
 6060 <gogo_ui::runtime::Resolved>::font_size
 5829 gogo_ui::runtime::push_tail
-4221 <gogo_ui::runtime::Resolved>::ident_by_id
 4140 roundf
-4096 <gogo_ui::layout::LookCopy>::follow
+4098 <gogo_ui::layout::LookCopy>::follow
 3882 <gogo_ui::runtime::Runtime>::set_screen
 3838 gogo_ui::input::scroll_range
-3267 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
-2181 __memcmp_avx2_movbe
+3215 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
+3015 <gogo_ui::prop::TextFit as gogo_ui::prop::PropValue>::read
+2184 __memcmp_avx2_movbe
+1614 gogo_ui::draw::walk
 1608 <(gogo_ui::page::NodeId, gogo_ui::page::Prop) as core::slice::cmp::SlicePartialEq<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>>::equal_same_length
-1591 gogo_ui::draw::walk
 1413 gogo_ui::runtime::settle_seats
 1412 core::slice::sort::unstable::ipnsort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 1161 <turbodot::pages::PageUi>::relayout
 1080 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::StrId, <gogo_ui::page::StrId as core::cmp::PartialOrd>::lt>'2
 650 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::StrId, <gogo_ui::page::StrId as core::cmp::PartialOrd>::lt>
-438 <gogo_ui::layout::LayoutCache>::patch
+427 <gogo_ui::layout::LayoutCache>::patch
 275 <gogo_ui::input::Input>::touch_press
 261 <turbodot::program::Program<storvald_perf::AppState>>::frame
 252 <gogo_ui::runtime::Runtime>::tick
-216 <gogo_ui::draw::DrawCache>::emit
+207 <gogo_ui::draw::DrawCache>::emit
 186 <turbodot::pages::PageUi>::frame
 167 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
-151 <gogo_ui::draw::DrawCache>::remember
+152 <gogo_ui::draw::DrawCache>::remember
 136 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 133 <gogo_ui::input::Input>::tick
 126 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
@@ -69,7 +69,7 @@
 94 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 93 <gogo_ui::runtime::Runtime>::resolve_retained
 93 <gogo_ui::runtime::Runtime>::root_pose
-91 <gogo_ui::runtime::Runtime>::frame_retained
+90 <gogo_ui::runtime::Runtime>::frame_retained
 86 __memset_avx2_unaligned_erms
 83 gogo_ui::runtime::compose_anim
 80 <gogo_ui::input::Input>::touch
@@ -82,8 +82,8 @@
 69 <turbodot::pages::PageStack>::next_autorepeats
 68 gogo_ui::input::apply_accum
 66 <gogo_ui::runtime::Runtime>::compose_motion
+66 gogo_ui::layout::diff_pairs::<f32>
 64 <turbodot::pages::PageStack>::next_settled_arrangements
-63 gogo_ui::layout::diff_pairs::<f32>
 61 <gogo_ui::layout::LookCopy>::take
 61 <turbodot::pages::PageStack>::pointer_to
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
@@ -93,18 +93,19 @@
 52 <turbodot::pages::PageUi>::root_pose
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
 44 <turbodot::pages::PageStack>::one_and_other_slots
-42 gogo_ui::layout::diff_pairs::<bool>
+44 gogo_ui::layout::diff_pairs::<bool>
 41 storvald_perf::counts::counted::<storvald_perf::scenarios::scroll_step::{closure#1}>::{closure#0}
 40 <alloc::vec::Vec<gogo_ui::anim::Player> as core::ops::drop::Drop>::drop
 40 core::slice::sort::stable::driftsort_main::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt, alloc::vec::Vec<gogo_ui::page::NodeId>>
 34 core::ptr::drop_glue::<gogo_ui::layout::Tables>
 31 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
-29 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 28 core::slice::sort::stable::quicksort::quicksort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
+25 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 24 gogo_ui::layout::sym_diff_nodes
 22 <turbodot::pages::PageStack>::get
 22 <turbodot::pages::PageStack>::get_mut
 21 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
+18 <gogo_ui::runtime::Resolved>::hidden_by_id
 17 core::slice::sort::shared::smallsort::small_sort_general_with_scratch::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 15 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop
 13 <turbodot::pages::PageStack>::touched_by
