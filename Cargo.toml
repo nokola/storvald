@@ -11,3 +11,12 @@ version = "0.6.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/nokola/storvald"
+
+# Outside crates are optimized in debug builds too; the crates of this
+# repository stay unoptimized, so they build fast and step in a debugger.
+# Needed because a debug program was too slow to judge by hand: text
+# shaping, shader compiling and letter drawing are all outside crates, and
+# unoptimized they made the first show of a long text take 0.2 s, four
+# times what it takes this way. Costs one longer first build.
+[profile.dev.package."*"]
+opt-level = 3
