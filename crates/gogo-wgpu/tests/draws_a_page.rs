@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 use gogo_text::{ATLAS_PAGES_KEPT, AtlasSent, BIG_GLYPH_KEPT_BYTES, BigGlyph, EpxMeasure, GlyphQuad, TextEngine, TextPx, TextWork};
 use gogo_ui::layout::RectEpx;
 use gogo_ui::runtime::{Runtime, resolve};
-use gogo_ui::{Compiled, Draw, ImageKey, KeptFrame, Page, compile, draw, has_errors};
+use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, Compiled, Draw, ImageKey, KeptFrame, Page, compile, draw, has_errors};
 use gogo_wgpu::{PrepareStage, PrepareTimings, Tex_Tile_Premul_Srgb_4xU8_RGBA, UiRenderer, Warmed};
 use gogo_ui::{Epx, PointEpx, Px, PxPerEpx, WholeSizePx};
 
@@ -824,4 +824,54 @@ fn the_texture_of_a_big_glyph_the_engine_dropped_is_freed() {
     let (want, _) = drawn_tile_of(&page(23), BIG_TILE, &mut fresh, &device, &queue, &text);
     assert!(last == want, "a slot used again holds the new size's letter");
     assert!(last.chunks_exact(4).filter(|pixel| *pixel == [255; 4]).count() > 4000, "and the letter is drawn");
+}
+
+/// Two boxes that share an edge leave no row and no column between them
+/// part open, wherever the edge falls inside a pixel. A box thinner than
+/// half a pixel is still drawn.
+///
+/// Needed because the renderer snaps a box to whole pixels: with only
+/// its start snapped, the first box ended inside a pixel, drawn as part
+/// cover, and the second started at the next whole pixel. What lay under
+/// showed through as a hairline (a crop page's picture, left of its crop
+/// rectangle).
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn two_boxes_that_share_an_edge_leave_no_seam() {
+    const WHITE: [u8; 4] = [255; 4];
+    let (device, queue) = device();
+    let mut ui: UiRenderer = UiRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm, None);
+    let text: RefCell<TextEngine> = engine();
+    let compiled: Compiled = compile(PAGE, &|_| None);
+    assert!(!has_errors(&compiled.diags), "{:?}", compiled.diags);
+    let page: Page = compiled.page;
+    let white = |x: f32, y: f32, w: f32, h: f32| -> Draw {
+        Draw::Quad { rect: RectEpx::new(x, y, w, h), color: Color_Straight_Srgb_4xU8_RGBA::opaque(0xFFFFFF), corner: Epx(0.0), border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT }
+    };
+    let mut drawn = |draws: &[Draw]| -> Vec<u8> {
+        let tile: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_to_texture(&device, &queue, draws, &page, &mut text.borrow_mut(), None, PxPerEpx(1.0), PointEpx::ZERO, TILE);
+        read_back(&device, &queue, &tile)
+    };
+    let at = |pixels: &[u8], x: u32, y: u32| -> [u8; 4] {
+        let i: usize = ((y * TILE.w + x) * 4) as usize;
+        [pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]]
+    };
+    // The shared edge in each quarter of a pixel, and on its middle.
+    for edge in [10.125_f32, 10.5, 10.625, 10.875] {
+        let pixels: Vec<u8> = drawn(&[
+            // One above the other.
+            white(0.0, 0.0, 40.0, edge),
+            white(0.0, edge, 40.0, 40.0 - edge),
+            // Side by side.
+            white(50.0, 0.0, edge, 40.0),
+            white(50.0 + edge, 0.0, 40.0 - edge, 40.0),
+        ]);
+        for i in 0..40 {
+            assert_eq!(at(&pixels, 20, i), WHITE, "row {i} of the two boxes one above the other, edge at {edge}");
+            assert_eq!(at(&pixels, 50 + i, 20), WHITE, "column {i} of the two boxes side by side, edge at {edge}");
+        }
+    }
+    let pixels: Vec<u8> = drawn(&[white(0.0, 10.3, 40.0, 0.2)]);
+    assert_eq!(at(&pixels, 20, 10), WHITE, "a box a fifth of a pixel high keeps one row");
+    assert_eq!((at(&pixels, 20, 9), at(&pixels, 20, 11)), ([0; 4], [0; 4]), "and only one");
 }

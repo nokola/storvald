@@ -1224,7 +1224,32 @@ impl UiRenderer {
         // its fractions: each node is rounded once, from its true
         // position. Rounding node by node down the tree would add the
         // errors up.
+        //
+        // `px` keeps the size's fraction: for what shares no edge with a
+        // neighbour and must keep its shape or its measure (text, a
+        // circle, an arc).
         let px = |r: &RectEpx| [(to_px(r.x)).round(), (to_px(r.y)).round(), to_px(r.w), to_px(r.h)];
+        // `px_box` snaps a box's far edges too, each from its true
+        // place: two boxes that share an edge in epx share it in
+        // pixels.
+        //
+        // Needed because a far edge left inside a pixel is drawn as part
+        // cover, and the next box starts at the next whole pixel: the
+        // row between them stays part open, and what lies under shows
+        // as a hairline.
+        //
+        // A box thinner than half a pixel keeps one pixel: it must not
+        // vanish.
+        let whole = |near: Epx, size: Epx| -> (f32, f32) {
+            let start: f32 = to_px(near).round();
+            let end: f32 = to_px(near + size).round();
+            (start, if size > Epx::ZERO { (end - start).max(1.0) } else { 0.0 })
+        };
+        let px_box = |r: &RectEpx| -> [f32; 4] {
+            let (x, w): (f32, f32) = whole(r.x, r.w);
+            let (y, h): (f32, f32) = whole(r.y, r.h);
+            [x, y, w, h]
+        };
         // The scratch stacks step out of self for the pass (push_quad and
         // close_batch borrow self) and go back at its end.
         let mut clips: Vec<[u32; 4]> = std::mem::take(&mut self.clips);
@@ -1278,10 +1303,10 @@ impl UiRenderer {
                     }
                 }
                 Draw::Quad { rect, color, corner, border, border_color } => {
-                    self.push_quad(current, Quad { rect: px(rect), color: color.to_f32(), border_color: border_color.to_f32(), params: [to_px(*corner), to_px(*border), KIND_RECT, 0.0], uv: NO_UV, rot, wedge, swing, eye });
+                    self.push_quad(current, Quad { rect: px_box(rect), color: color.to_f32(), border_color: border_color.to_f32(), params: [to_px(*corner), to_px(*border), KIND_RECT, 0.0], uv: NO_UV, rot, wedge, swing, eye });
                 }
                 Draw::QuadCorners { rect, color, corners, border, border_color } => {
-                    self.push_quad(current, Quad { rect: px(rect), color: color.to_f32(), border_color: border_color.to_f32(), params: [0.0, to_px(*border), KIND_RECT4, 0.0], uv: [to_px(corners[0]), to_px(corners[1]), to_px(corners[2]), to_px(corners[3])], rot, wedge, swing, eye });
+                    self.push_quad(current, Quad { rect: px_box(rect), color: color.to_f32(), border_color: border_color.to_f32(), params: [0.0, to_px(*border), KIND_RECT4, 0.0], uv: [to_px(corners[0]), to_px(corners[1]), to_px(corners[2]), to_px(corners[3])], rot, wedge, swing, eye });
                 }
                 Draw::Arc { rect, color, from, sweep, thickness, dash } => {
                     // uv: the dash mask (offset, dash, period) in radians —
@@ -1310,7 +1335,7 @@ impl UiRenderer {
                     // to the right): a quarter turn back. uv: the row, the
                     // slot count, then the tiling period (start, length in
                     // run units; 0 length = no tiling).
-                    let r = px(rect);
+                    let r = px_box(rect);
                     if self.cull && Self::quad_is_outside(&r, &rot, &swing, current, screen) {
                         self.culled += 1;
                         continue;
@@ -1445,7 +1470,7 @@ impl UiRenderer {
                     // drawing and not the drawing.
                     debug_assert!(rot == NO_ROT && swing[3] <= 0.0, "Surface `{}` is `draw=gpu` and is turned (`rotate`, or a swing) by itself or by a node above it: the program's own draw calls run in a viewport, which cannot be turned. Turn what you draw in your own code, or draw into a texture and show it with `draw=picture`", page.str(page.nodes[*surface].name));
                     self.close_batch(&mut batch_first, current, current_tex, current_pixel);
-                    let r = px(rect);
+                    let r = px_box(rect);
                     let (clip_left, clip_top, clip_right, clip_bottom): (f32, f32, f32, f32) = match current {
                         Some(clip) => (clip[0] as f32, clip[1] as f32, (clip[0] + clip[2]) as f32, (clip[1] + clip[3]) as f32),
                         None => (0.0, 0.0, screen.w as f32, screen.h as f32),
@@ -1471,7 +1496,7 @@ impl UiRenderer {
                     // texture is a draw call of its own, and the ones
                     // scrolled out were a third of a frame's CPU on a
                     // phone of 2014.
-                    if self.cull && Self::quad_is_outside(&px(rect), &rot, &swing, current, screen) {
+                    if self.cull && Self::quad_is_outside(&px_box(rect), &rot, &swing, current, screen) {
                         self.culled += 1;
                         continue;
                     }
@@ -1482,7 +1507,7 @@ impl UiRenderer {
                         current_pixel = pixel;
                     }
                     let t = &self.textures[tex as usize];
-                    let r = px(rect);
+                    let r = px_box(rect);
                     let (tw, th) = (t.width as f32, t.height as f32);
                     // The window is the picture the fit maps (the whole
                     // texture when unset); its uv corners are the
@@ -1508,7 +1533,7 @@ impl UiRenderer {
                 }
                 Draw::ClipPush(rect) => {
                     self.close_batch(&mut batch_first, current, current_tex, current_pixel);
-                    let r = px(rect);
+                    let r = px_box(rect);
                     let x = r[0].max(0.0).floor() as u32;
                     let y = r[1].max(0.0).floor() as u32;
                     let right = (r[0] + r[2]).min(screen.w as f32).ceil() as u32;
