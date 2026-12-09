@@ -531,12 +531,29 @@ fn authored_disabled_opacity(page: &Page, id: NodeId) -> bool {
 /// disagree (GPAR37): draw pushes the clip and `hit` rejects a point a
 /// clipping ancestor cut — a button's clipped half takes no taps.
 pub(crate) fn clips(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId) -> bool {
+    clips_knowing(page, res, rects, id, || is_stretched_label(page, res, id))
+}
+
+/// Whether a Label is `text_fit=stretch`: its one glyph pulled over its
+/// rectangle.
+fn is_stretched_label(page: &Page, res: &Resolved, id: NodeId) -> bool {
+    TextFit::read(res, page, id, PropKey::TextFit) == Some(TextFit::Stretch)
+}
+
+/// `clips`, for a caller that knows the Label's `text_fit=` already:
+/// `is_stretched` is asked only for a Label with a written size.
+///
+/// Needed because a property's read is about 270 instructions, and the
+/// draw walk reads a Label's `text_fit=` for the Label's own draw: asked
+/// a second time here, a page of forty sized Labels drew its first frame
+/// 0.3 % slower.
+fn clips_knowing(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, is_stretched: impl FnOnce() -> bool) -> bool {
     let node = &page.nodes[id];
     let pl = &res.placement[id];
     let written_x = pl.max_width.is_some() || pl.max_width_fill || matches!(pl.width, Len::Exact(_));
     let written_y = pl.max_height.is_some() || pl.max_height_fill || matches!(pl.height, Len::Exact(_));
     let written_overflow = (written_x || written_y)
-        && ((node.kind == Kind::Label && TextFit::read(res, page, id, PropKey::TextFit) != Some(TextFit::Stretch)) || node.kind != Kind::Label && {
+        && ((node.kind == Kind::Label && !is_stretched()) || node.kind != Kind::Label && {
             let own = rects[id];
             let neg = |m: Option<Epx>| m.map_or(false, |v| v < Epx::ZERO);
             // Placed children: what is laid out inside this box decides
@@ -736,7 +753,10 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
     // A templated Check/Radio/Toggle (a body of its own) is a blank toggle
     // surface: no chrome unless the file paints it.
     let templated = node.kind.is_press_surface() && node.kind != Kind::Button && page.has_body(id);
-    let clip = clips(page, res, rects, id);
+    // A Label's `text_fit=`, read once for the clip rule and for the
+    // Label's own draw below.
+    let is_stretched: bool = node.kind == Kind::Label && is_stretched_label(page, res, id);
+    let clip = clips_knowing(page, res, rects, id, || is_stretched);
     if let Some(p) = patch.as_deref_mut() {
         p.clip[id.index()] = clip;
     }
@@ -1064,7 +1084,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
         }
         Kind::Label => {
             if let Some(Value::VText { text, key }) = res.prop(page, id, PropKey::Text) {
-                if TextFit::read(res, page, id, PropKey::TextFit) == Some(TextFit::Stretch) {
+                if is_stretched {
                     let flip = match TextFlip::read(res, page, id, PropKey::TextFlip) {
                         Some(TextFlip::Horizontal) => (true, false),
                         Some(TextFlip::Vertical) => (false, true),
