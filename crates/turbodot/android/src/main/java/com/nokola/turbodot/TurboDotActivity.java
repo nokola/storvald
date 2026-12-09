@@ -26,6 +26,10 @@ public class TurboDotActivity extends GameActivity {
 	private PlatformServices plugin;
 	private boolean wasRecreated;
 
+	/** True once an activity of this process has started the native loop
+	 *  (GameActivity.onCreate). */
+	private static boolean hasStartedNativeLoop;
+
 	/** True when Android made this activity again from its saved state:
 	 *  it ended the app in the background, and the user came back.
 	 *
@@ -38,6 +42,21 @@ public class TurboDotActivity extends GameActivity {
 
 	@Override
 	protected void onCreate(Bundle savedInstanceState) {
+		// A second activity in a process whose native loop runs: the
+		// process ends here, and Android starts this activity again in a
+		// new process, because it was not shown yet.
+		// Needed because GameActivity.onCreate first ends the native code
+		// of the activity before, and waits for its loop to return, which
+		// the winit loop never does: Android's main thread hung there and
+		// the user got "isn't responding". Android makes a second activity
+		// before the first one's onDestroy (which ends the process) at a
+		// start that clears the task: Samsung's relaunch after an update
+		// of the app, `am start --activity-clear-task`.
+		// Before super, like the kill in onDestroy: super is the wait.
+		if (hasStartedNativeLoop) {
+			android.os.Process.killProcess(android.os.Process.myPid());
+		}
+		hasStartedNativeLoop = true;
 		// Before super: super starts the native thread, which may ask.
 		wasRecreated = savedInstanceState != null;
 		// super first: it starts the native thread, and the plugin must not

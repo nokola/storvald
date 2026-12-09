@@ -182,7 +182,8 @@ impl<'a> DeviceRef<'a> {
     }
 
     /// Clock (`now_secs`) at program's last input: a touch sample, a
-    /// key, a wheel turn, back, text of the keyboard.
+    /// key, a wheel turn, back, text of the keyboard. 0 before first
+    /// input.
     ///
     /// Needed by work that waits for user to rest: an undo history
     /// compressed only a second after last touch.
@@ -199,7 +200,8 @@ impl<'a> DeviceRef<'a> {
     /// wait for. `last_input_secs` alone misses a finger held still: it
     /// sends no sample.
     ///
-    /// Gotcha: before first input it counts from program's start.
+    /// Gotcha: before first input it counts from program's start. Work
+    /// that need not wait then reads `last_input_secs() == 0.0`.
     pub fn rest_secs(&self) -> f64 {
         self.facts.rest_secs()
     }
