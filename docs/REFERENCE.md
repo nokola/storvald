@@ -1636,7 +1636,8 @@ Layers screen {
 with **no input tuning**:
 
 - A drag starting on any child — including plain buttons — pans the list once
-  it travels past the deadzone (16 epx), and the child's press is
+  it travels past the pan dead zone (16 dp under a finger, 4 under a
+  mouse: "Dead zones" below), and the child's press is
   cancelled: `activate` only
   ever fires for genuine taps. **The direction the finger commits to
   decides who gets it** (decided 2026-08-30): once past the deadzone the
@@ -3536,7 +3537,7 @@ where epx is asked does not build.
 |---|---|---|
 | `Epx` | gogo's layout unit, sized for the eye | everything a page lays out: `layout.rect(node)`, a pointer sample's `at`, `set_prop(node, prop::WIDTH, Epx(120.0))` |
 | `Px` | a device pixel | a pointer sample's `window_px`, the text engine, the renderer, a texture's size |
-| `Mpx` | the motor unit, sized for the hand | how far a pointer moved, when the answer must not change with the screen or with a view drawn smaller |
+| `Mpx` | the motor unit, sized for the hand | how fast a pointer moves (a stroke's speed), the same on every screen and in a view drawn smaller |
 | `Dp` | the OS's density unit (Android's dp, a desktop's logical pixel) | the notch, an ad's size, `Screen::size_dp()` |
 
 **Shapes.** `PointEpx`, `SizeEpx`, `RectEpx`, `EdgesEpx`, and the same
@@ -3580,6 +3581,30 @@ The screen has the common ones as calls: `px_from_epx`, `epx_from_px`,
 `Dp` under a mouse; a finger, a pen and an eraser count 5.1 `Mpx` for
 each `Dp` they move (`FINGER_MPX_PER_DP`). Code with a density and no
 screen asks gogo itself: `MpxPerPx::of(density, tool)`.
+
+**Dead zones.** A pressed pointer travels a little before its travel
+counts. How far is one table, `DeadZone`, read by gogo's controls and
+by a page's own gesture code alike:
+
+| `DeadZone` | The question | Finger, pen | Mouse |
+|---|---|---|---|
+| `Pan` | when does a `Scroll` or `List` take the press from the child under it | 16 | 4 |
+| `Drag` | when does a `Toggle`'s knob, or a handle, start to follow the pointer | 6 | 2 |
+| `Tap` | how near the press must a lift be to count as a tap | 12 | 4 |
+
+The lengths are in `Dp`: a finger rolls the same way on the glass
+whatever the view's scale. A mouse's are shorter because a pressed
+mouse hardly moves. A page asks its screen, with the sample's tool:
+`host.device.screen().dead_zone(DeadZone::Tap, sample.tool)` is an
+`Epx`. A widget's code asks its runtime, which gives the same answer:
+`cx.rt.dead_zone(DeadZone::Drag, sample.tool)`. A behavior reads
+`cx.drag_dead_zone`. When a pan's dead zone
+ends, the content moves by the travel after it, with no jump to the
+pointer; a knob or a handle is at the pointer.
+
+A dead zone is not written in `Mpx`. That unit measures speed and
+counts a finger's travel 5.1 times a mouse's, so a dead zone in it
+would be longer for a mouse than for a finger.
 
 **A property's value.** A number written for a length property is a
 length, in a file and from code: `width=120` in a `.gogo` file,

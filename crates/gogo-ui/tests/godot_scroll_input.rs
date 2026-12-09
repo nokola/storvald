@@ -20,13 +20,13 @@
 //!   9689-9716: the engine focus StyleBox ring.
 //! - `input.twin-first` 9830-9859: engine touch-emulation dispatch order.
 use gogo_ui::prop;
-use gogo_ui::input::{EventKind, EventList, FLING_BOOST, Input, Phase, SCROLL_DEADZONE_EPX, Touch};
+use gogo_ui::input::{DeadZone, EventKind, EventList, FLING_BOOST, Input, Phase, Tool, Touch};
 use gogo_ui::KeptFrame;
 use gogo_ui::layout::{FixedAdvance, RectEpx, SCROLL_BAR_EPX, scroll_axes_of};
 use gogo_ui::page::{Kind, NodeId, PropKey, Color_Straight_Srgb_4xU8_RGBA, Value};
 use gogo_ui::runtime::{FOCUSED, HELD, HOVERED, Runtime, SELECTED, resolve, resolve_animated};
 use gogo_ui::{Compiled, Page, compile};
-use gogo_ui::{Epx, PointEpx};
+use gogo_ui::{Buttons, Dp, Epx, EpxPerDp, PointEpx};
 
 const GREEN: [u8; 4] = [0, 255, 0, 255];
 
@@ -149,7 +149,8 @@ fn scroll_content_takes_the_viewport_width_and_keeps_a_declared_one() {
 /// the raw `scroll_deadzone` px escape hatch is not a word (G2001).
 #[test]
 fn deadzone_is_sixteen_epx_and_the_release_glide_is_boosted_twice() {
-    assert_eq!(SCROLL_DEADZONE_EPX, Epx(16.0));
+    assert_eq!(DeadZone::Pan.dp(Tool::Finger), Dp(16.0));
+    assert_eq!(Fx::new(TALL_LIST).rt.dead_zone(DeadZone::Pan, Tool::Finger), Epx(16.0), "one epx a density unit until a host says");
     assert_eq!(FLING_BOOST, 2.0);
     let mut fx = Fx::new(TALL_LIST);
     fx.touch(Phase::Down, Epx(50.0), Epx(80.0), 0.0);
@@ -170,6 +171,38 @@ fn deadzone_is_sixteen_epx_and_the_release_glide_is_boosted_twice() {
     assert!(speed > Epx(1900.0) && speed <= Epx(2000.0), "boosted release speed: {speed}");
     // The px escape hatch is gone with the raw register.
     assert!(codes("View v { Scroll s scroll_deadzone=24 { Column c { Rectangle r 40x600 } } }").contains(&"G2001".to_string()));
+}
+
+/// A mouse's pan starts after 4 density units where a finger's starts
+/// after 16, and a dead zone follows the view's epx per density unit.
+///
+/// Needed because a pressed mouse hardly moves where a finger rolls: with
+/// the finger's length a list dragged by a mouse stood still for 16 epx.
+/// And a view drawn smaller has more epx on the same glass.
+#[test]
+fn a_mouse_pans_after_four_and_a_view_drawn_smaller_has_a_longer_dead_zone() {
+    assert_eq!((DeadZone::Pan.dp(Tool::Mouse), DeadZone::Drag.dp(Tool::Mouse), DeadZone::Tap.dp(Tool::Mouse)), (Dp(4.0), Dp(2.0), Dp(4.0)));
+    assert_eq!((DeadZone::Drag.dp(Tool::Finger), DeadZone::Tap.dp(Tool::Finger), DeadZone::Pan.dp(Tool::Pen)), (Dp(6.0), Dp(12.0), Dp(16.0)));
+    let mut fx = Fx::new(TALL_LIST);
+    mouse(&mut fx, Phase::Down, 80.0, 0.0);
+    mouse(&mut fx, Phase::Move, 76.0, 0.01);
+    assert_eq!(fx.scroll("sv"), PointEpx::new(0.0, 0.0), "4 epx of a mouse's travel is still a press");
+    mouse(&mut fx, Phase::Move, 75.0, 0.02);
+    assert_eq!(fx.scroll("sv").y, Epx(1.0), "one more epx pans, from where the dead zone ended");
+
+    let mut fx = Fx::new(TALL_LIST);
+    fx.rt.epx_per_dp = EpxPerDp(1.25);
+    fx.touch(Phase::Down, Epx(50.0), Epx(80.0), 0.0);
+    fx.touch(Phase::Move, Epx(50.0), Epx(60.0), 0.01);
+    assert_eq!(fx.scroll("sv"), PointEpx::new(0.0, 0.0), "16 density units are 20 epx in a view of 1.25 epx each");
+    fx.touch(Phase::Move, Epx(50.0), Epx(59.0), 0.02);
+    assert_eq!(fx.scroll("sv").y, Epx(1.0));
+}
+
+/// A mouse's sample on `fx`'s page at (50, `y`), primary button down.
+fn mouse(fx: &mut Fx, phase: Phase, y: f32, t: f64) -> EventList {
+    let f = fx.lay();
+    fx.input.touch(&fx.page, &mut fx.rt, f.frame(), &FixedAdvance, Touch::mouse(phase, PointEpx::new(50.0, y), t, Buttons::PRIMARY))
 }
 
 // ---------------------------------------------------------------- _scroll_hug_tests

@@ -35,8 +35,6 @@ use crate::page::Behavior as Behavior_;
 use crate::runtime::{FOCUS_WITHIN, FOCUSED, HELD, HOVERED, Resolved, Runtime, SELECTED};
 use crate::units::*;
 
-/// Pan starts after this much travel (spec: 16 epx).
-pub const SCROLL_DEADZONE_EPX: Epx = Epx(16.0);
 /// Release-velocity amplifier (spec `fling_boost=2`).
 pub const FLING_BOOST: f32 = 2.0;
 /// Exponential decay per second (spec `fling_friction=1.5`).
@@ -64,8 +62,6 @@ pub const SPRING_DAMPING: f32 = 24.0;
 pub const GLIDE_MAX_STEP: f32 = 0.01;
 /// Finger epx → shown epx at the edge, softening toward a quarter of the viewport.
 pub const OVERSCROLL_GIVE: f32 = 0.5;
-/// A Toggle finger wobble below this stays a tap.
-pub const TOGGLE_DRAG_THRESHOLD_EPX: Epx = Epx(6.0);
 const VELOCITY_SAMPLES: usize = 12;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,6 +105,46 @@ pub enum HoverPhase {
     /// Pointer that was over the box is gone from it: over another box,
     /// off the page, off the window.
     Left,
+}
+
+/// How far a pressed pointer travels before its travel counts: one
+/// kind per question a control asks.
+///
+/// Needed as one table so every control, gogo's and a program's own,
+/// gives a finger and a mouse the same answers. A pressed finger rolls
+/// on the glass; a mouse hardly moves. So a mouse's lengths are
+/// shorter.
+///
+/// In `Dp`: the length on the glass stays when a host draws its view
+/// smaller. `Runtime::dead_zone` gives it in epx.
+///
+/// Not the motor unit (`Mpx`): that one measures speed, and counts a
+/// finger's travel 5.1 times a mouse's. A dead zone written in it
+/// would be longer for a mouse than for a finger.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeadZone {
+    /// A `Scroll` or `List` takes the press from the child under it.
+    /// Its content then moves by the travel AFTER this length: no
+    /// jump to the pointer.
+    Pan,
+    /// A thing set from the pointer's place (a `Toggle`'s knob, a
+    /// handle) starts to follow it, and is then AT the pointer.
+    Drag,
+    /// A lift this near the press is a tap.
+    Tap,
+}
+
+impl DeadZone {
+    /// This dead zone's length under a pointer of kind `tool`. A pen
+    /// and its eraser take the finger's until they are measured.
+    pub const fn dp(self, tool: Tool) -> Dp {
+        let is_mouse: bool = matches!(tool, Tool::Mouse);
+        match self {
+            DeadZone::Pan => Dp(if is_mouse { 4.0 } else { 16.0 }),
+            DeadZone::Drag => Dp(if is_mouse { 2.0 } else { 6.0 }),
+            DeadZone::Tap => Dp(if is_mouse { 4.0 } else { 12.0 }),
+        }
+    }
 }
 
 /// What touches the screen.
@@ -1433,12 +1469,16 @@ pub struct Cx {
     /// The control's own box.
     pub width: Epx,
     pub height: Epx,
+    /// How far the pointer of this press travels before a thing
+    /// follows it (`DeadZone::Drag`): a mouse's is shorter than a
+    /// finger's. A key's or a wheel's call reads a finger's.
+    pub drag_dead_zone: Epx,
     slots: [RectEpx; BEHAVIOR_SLOTS],
     out: Option<f32>,
 }
 
 impl Cx {
-    fn new(rects: &[RectEpx], b: &Behavior_, value: f32) -> Cx {
+    fn new(rects: &[RectEpx], b: &Behavior_, value: f32, drag_dead_zone: Epx) -> Cx {
         let r = rects[b.root];
         let mut slots = [RectEpx::ZERO; BEHAVIOR_SLOTS];
         for (i, s) in b.slots.iter().enumerate() {
@@ -1447,7 +1487,7 @@ impl Cx {
                 slots[i] = RectEpx { x: sr.x - r.x, y: sr.y - r.y, w: sr.w, h: sr.h };
             }
         }
-        Cx { value, min: b.min, max: b.max, step: b.step, key_unit: b.key_unit, width: r.w, height: r.h, slots, out: None }
+        Cx { value, min: b.min, max: b.max, step: b.step, key_unit: b.key_unit, width: r.w, height: r.h, drag_dead_zone, slots, out: None }
     }
 
     /// The value now — a write earlier in the same call shows.
@@ -1587,7 +1627,7 @@ impl Behavior for ToggleBehavior {
 
     fn moved(&mut self, cx: &mut Cx, at: PointEpx) {
         let x: Epx = at.x;
-        if !self.moved && (x - self.press_x).abs() < TOGGLE_DRAG_THRESHOLD_EPX {
+        if !self.moved && (x - self.press_x).abs() < cx.drag_dead_zone {
             return;
         }
         self.moved = true;
@@ -1772,6 +1812,7 @@ impl Input {
         self.px_per_epx = px_per_epx;
     }
 
+
     /// True while any pointer presses on this page.
     pub fn is_pressed(&self) -> bool {
         !self.presses.is_empty()
@@ -1880,7 +1921,7 @@ impl Input {
     /// seam); one landing on the current value says nothing.
     fn run_key_action(&mut self, page: &Page, rt: &mut Runtime, res: &Resolved, rects: &[RectEpx], b: &Behavior_, mi: u16, action: KeyAction, events: &mut EventList) -> bool {
         let was = b_value_of(rt, res, page, b);
-        let mut cx = Cx::new(rects, b, was);
+        let mut cx = Cx::new(rects, b, was, rt.dead_zone(DeadZone::Drag, Tool::Finger));
         if !self.registry.get(mi).key(&mut cx, action) {
             return false;
         }
@@ -3040,7 +3081,7 @@ impl Input {
                     match self.registry.find(page.str(b.name)) {
                         Some(mi) if !caught => {
                             value_from = b_value_of(rt, res, page, &b);
-                            let mut cx = Cx::new(rects, &b, value_from);
+                            let mut cx = Cx::new(rects, &b, value_from, rt.dead_zone(DeadZone::Drag, t.tool));
                             let r = rects[b.root];
                             if self.registry.get(mi).began(&mut cx, t.at - r.origin()) == Claim::Take {
                                 registered = mi;
@@ -3166,7 +3207,7 @@ impl Input {
                 if !p.panning && p.scroll.is_some() {
                     let dx: Epx = (t.at.x - p.start.x).abs();
                     let dy: Epx = (t.at.y - p.start.y).abs();
-                    if (t.at - p.start).length() > SCROLL_DEADZONE_EPX {
+                    if (t.at - p.start).length() > rt.dead_zone(DeadZone::Pan, t.tool) {
                         // Decided once, by the direction the finger committed
                         // to: a Slider keeps a sideways drag (its own axis), a
                         // Toggle keeps a drag it already started, otherwise the
@@ -3214,7 +3255,7 @@ impl Input {
                     // sample (GPAR6, same as the built-in below).
                     let b = live_behavior(page, res, bi);
                     let shown = b_value_of(rt, res, page, &b);
-                    let mut cx = Cx::new(rects, &b, shown);
+                    let mut cx = Cx::new(rects, &b, shown, rt.dead_zone(DeadZone::Drag, t.tool));
                     let r = rects[b.root];
                     self.registry.get(p.registered).moved(&mut cx, t.at - r.origin());
                     self.land_behavior_write(page, rt, &mut events, &b, shown, &cx, true);
@@ -3226,7 +3267,7 @@ impl Input {
                         rt.set_prop(p.node, prop::VALUE, v);
                         self.push_event(page, rt, &mut events, p.node, EventKind::Edit(Value::VNum(v)), event_action(page, p.node, "edit"));
                     }
-                } else if p.kind == Kind::Toggle && !p.panning && (p.toggle_moved || (t.at.x - p.start.x).abs() >= TOGGLE_DRAG_THRESHOLD_EPX) {
+                } else if p.kind == Kind::Toggle && !p.panning && (p.toggle_moved || (t.at.x - p.start.x).abs() >= rt.dead_zone(DeadZone::Drag, t.tool)) {
                     // Past the wobble the knob follows the finger; `selected`
                     // flips live as it crosses the middle.
                     p.toggle_moved = true;
@@ -3377,7 +3418,7 @@ impl Input {
                 if let Some(bi) = p.behavior {
                     let b = live_behavior(page, res, bi);
                     let shown = b_value_of(rt, res, page, &b);
-                    let mut cx = Cx::new(rects, &b, shown);
+                    let mut cx = Cx::new(rects, &b, shown, rt.dead_zone(DeadZone::Drag, t.tool));
                     let r = rects[b.root];
                     self.registry.get(p.registered).ended(&mut cx, t.at - r.origin());
                     let v = self.land_behavior_write(page, rt, &mut events, &b, shown, &cx, false);
@@ -3538,7 +3579,7 @@ impl Input {
         let on_field: Option<Press> = self.presses.iter().find(|p| p.kind == Kind::Input && self.focus == Some(p.node)).copied();
         if let Some(p) = on_field {
             if p.id != MOUSE_ID && !p.panning {
-                if (p.last - p.start).length() <= SCROLL_DEADZONE_EPX {
+                if (p.last - p.start).length() <= rt.dead_zone(DeadZone::Pan, Tool::Finger) {
                     let before = self.hold;
                     self.hold += dt;
                     if before < LONG_PRESS_S && self.hold >= LONG_PRESS_S {

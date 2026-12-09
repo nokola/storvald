@@ -107,7 +107,7 @@ unit is asked does not build.
 | Unit | What one is | Where it is used |
 |---|---|---|
 | `Epx` | An effective pixel, sized for the eye: it looks about the same size on every screen. | Layout: every length in a `.gogo` file (`width=120`) and in a page's code. |
-| `Mpx` | The motor unit, sized for the hand. A finger is the coarser pointer: TurboDot counts its travel 5.1 times a mouse's. | How far a pointer moved: when a drag starts, how fast a stroke is. |
+| `Mpx` | The motor unit, sized for the hand. A finger is the coarser pointer: TurboDot counts its travel 5.1 times a mouse's. | How fast a pointer moves: a stroke's speed. |
 | `Px` | A device pixel: one dot of the screen. | Textures, the renderer, the text engine. |
 | `Dp` | The OS's density unit: Android's dp, a desktop's logical pixel. | What the OS reports: a notch's height, an ad's size. |
 

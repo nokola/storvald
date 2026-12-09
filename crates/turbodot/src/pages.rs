@@ -25,7 +25,7 @@ use gogo_text::{EpxMeasure, TextEngine};
 use gogo_ui::page::StaticPage;
 use gogo_ui::reload::{Refused, Reloader};
 use gogo_ui::{ArrangementId, Buttons, Draw, Event, EventList, ImageKey, Images, Input, KeptFrame, Key, Kind, Locale, MOUSE_ID, Mods, NodeId, NodeName, Orientation, Page, Phase, PropKey, RectEpx, Runtime, ScreenClass, Touch, Value, hit};
-use gogo_ui::{EdgesEpx, Epx, PointEpx, Px, PxPerEpx, WholeSizePx};
+use gogo_ui::{EdgesEpx, Epx, EpxPerDp, PointEpx, Px, PxPerEpx, WholeSizePx};
 #[cfg(feature = "ads")]
 use gogo_ui::{SizeEpx, SizePx};
 
@@ -451,6 +451,10 @@ pub struct PagePlatform {
     pub safe: EdgesEpx,
     pub orientation: Orientation,
     pub class: ScreenClass,
+    /// Epx one density unit is in the view (`Screen::at_least_scale`):
+    /// what a dead zone's length follows (`gogo_ui::DeadZone`). 1
+    /// until a host says.
+    pub epx_per_dp: EpxPerDp,
     /// The language table; `None` = the texts as the files have them.
     pub locale: Option<Arc<Locale>>,
     /// Whether program shows ads now: an `AdBanner` box takes its
@@ -465,6 +469,7 @@ impl PagePlatform {
             safe,
             orientation,
             class,
+            epx_per_dp: EpxPerDp::ONE,
             locale,
             #[cfg(feature = "ads")]
             shows_ads: false,
@@ -490,6 +495,8 @@ impl PagePlatform {
             runtime.dirty = true;
         }
         runtime.set_screen(page, self.orientation, self.class);
+        // Moves no box: not a reason to lay out again.
+        runtime.epx_per_dp = self.epx_per_dp;
         if !is_same_locale(&runtime.locale, &self.locale) {
             runtime.set_locale(self.locale.clone());
         }
@@ -514,6 +521,7 @@ impl PagePlatform {
             safe,
             orientation: self.orientation,
             class: self.class,
+            epx_per_dp: self.epx_per_dp,
             locale: self.locale.clone(),
             #[cfg(feature = "ads")]
             shows_ads: self.shows_ads,

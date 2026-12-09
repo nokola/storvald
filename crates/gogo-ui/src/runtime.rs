@@ -692,6 +692,13 @@ pub struct Runtime {
     pub locale: Option<Arc<Locale>>,
     /// Safe-area insets in epx (left, top, right, bottom) for `padding=safe`.
     pub safe: EdgesEpx,
+    /// Epx one density unit is in the view the page is laid out for. 1
+    /// until a host says.
+    ///
+    /// Needed by a host that draws its view smaller than the screen's
+    /// density (more epx on a small screen): a dead zone keeps its
+    /// length on the glass there (`dead_zone`). Changes no layout.
+    pub epx_per_dp: crate::units::EpxPerDp,
     /// Whether program shows ads now (`set_shows_ads`). False: every
     /// `AdBanner` box is gone.
     pub(crate) shows_ads: bool,
@@ -951,6 +958,19 @@ pub struct Runtime {
 }
 
 impl Runtime {
+    /// Dead zone `zone` in epx on this page, under a pointer of kind
+    /// `tool`: how far a pressed pointer travels before a pan or a
+    /// drag starts, or how near its lift must be for a tap
+    /// (`DeadZone::dp`, times `epx_per_dp`).
+    ///
+    /// Needed as one call for gogo's own controls and for a widget's
+    /// or a page's gesture code, so all answer a finger and a mouse
+    /// alike.
+    #[inline]
+    pub fn dead_zone(&self, zone: crate::input::DeadZone, tool: crate::input::Tool) -> Epx {
+        zone.dp(tool) * self.epx_per_dp
+    }
+
     pub fn new(page: &Page) -> Runtime {
         Runtime {
             arrangement: BASE,
@@ -983,6 +1003,7 @@ impl Runtime {
             is_root_posed_by_host: false,
             locale: None,
             safe: EdgesEpx::ZERO,
+            epx_per_dp: crate::units::EpxPerDp::ONE,
             shows_ads: false,
             writes: Vec::new(),
             changes: Vec::new(),
@@ -1079,6 +1100,7 @@ impl Runtime {
             scroll,
             locale,
             safe,
+            epx_per_dp,
             shows_ads,
             is_root_posed_by_host,
             writes,
@@ -1163,6 +1185,7 @@ impl Runtime {
         rt.remake_rows(old_page, new_page, pools)?;
         rt.set_locale(locale.clone());
         rt.safe = *safe;
+        rt.epx_per_dp = *epx_per_dp;
         rt.shows_ads = *shows_ads;
         rt.is_root_posed_by_host = *is_root_posed_by_host;
         rt.scroll = scroll.clone();

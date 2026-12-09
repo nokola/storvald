@@ -24,7 +24,7 @@ use crate::platform::{PickedImage, Platform, PlatformAsk, PlatformAsks, SaveFail
 use crate::restore::{Restorable, Restorer, SaveHost, SavedFile, SavedPage, SavedPages, WaitingAsk};
 use crate::screen::{EdgesEpx, Screen, SizeEpx};
 use crate::script_fonts::ScriptFont;
-use gogo_ui::{Epx, PointEpx, PxPerEpx, WholeSizePx};
+use gogo_ui::{Epx, EpxPerDp, PointEpx, PxPerEpx, WholeSizePx};
 
 /// Root of a page: first node of its file.
 const ROOT: NodeId = NodeId::new(0);
@@ -1415,6 +1415,7 @@ impl<A: App> Program<A> {
         self.px_per_epx = screen.px_per_epx;
         let view: SizeEpx = screen.view_epx;
         self.platform.set_screen_and_insets(safe, Orientation::from_view(view), ScreenClass::from_view(view));
+        self.platform.epx_per_dp = EpxPerDp(screen.at_least_scale);
     }
 
     /// Screen every page is laid out against, as state and pages read

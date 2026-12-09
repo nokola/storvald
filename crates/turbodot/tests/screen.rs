@@ -4,7 +4,7 @@
 //! that is not cutout evidence, the pretend notch and the keyboard's lift.
 
 use turbodot::android::InsetsReading;
-use turbodot::gogo::{Dp, Epx, Mpx, Px, PxPerDp, PxPerEpx, ScreenClass, Tool, WholeSizePx};
+use turbodot::gogo::{DeadZone, Dp, Epx, Mpx, Px, PxPerDp, PxPerEpx, ScreenClass, Tool, WholeSizePx};
 use turbodot::orientation::{DeviceOrientation, SetOrientation};
 use turbodot::screen::{EdgesEpx, FINGER_MPX_PER_DP, Screen, ScreenReadings, ScreenService, SizeEpx, UiScale};
 
@@ -210,6 +210,28 @@ fn a_screen_converts_motor_units_by_the_pointers_kind() {
     assert!((s.px_from_mpx(Mpx(17.0), Tool::Finger) - Px(10.0)).abs() < Px(1e-3));
     assert!((s.mpx_from_px(Px(30.0), Tool::Mouse) - Mpx(10.0)).abs() < Mpx(1e-3));
     assert!((s.mpx_from_px(Px(10.0), Tool::Finger) - Mpx(17.0)).abs() < Mpx(1e-3));
+}
+
+/// A dead zone has one length on the glass: 16 density units for a
+/// finger's pan, 4 for a mouse's. In a view drawn smaller, where a
+/// density unit is more than one epx, it is that many more epx.
+///
+/// Needed because a dead zone follows how a finger rolls on the glass,
+/// not what the eye reads: written in epx it would shrink on a small
+/// phone, where the view is drawn smaller.
+#[test]
+fn a_dead_zone_keeps_its_length_on_the_glass_in_a_view_drawn_smaller() {
+    let plain: Screen = Screen::of_view(SizeEpx { w: Epx(360.0), h: Epx(800.0) }, PxPerEpx(3.0), EdgesEpx::default());
+    assert_eq!((plain.dead_zone(DeadZone::Pan, Tool::Finger), plain.dead_zone(DeadZone::Pan, Tool::Mouse)), (Epx(16.0), Epx(4.0)));
+    assert_eq!((plain.dead_zone(DeadZone::Drag, Tool::Pen), plain.dead_zone(DeadZone::Tap, Tool::Finger)), (Epx(6.0), Epx(12.0)));
+    // 300 dp wide, grown to 320 epx: a density unit is 320 / 300 epx.
+    let mut screens = ScreenService::new(true, AT_LEAST);
+    assert!(screens.recalculate_if_needed(&readings(900, 1800, 3.0, None)));
+    let grown: Screen = *screens.screen();
+    assert!(near_epx(grown.dead_zone(DeadZone::Pan, Tool::Finger), Epx(16.0 * 320.0 / 300.0)), "{:?}", grown.dead_zone(DeadZone::Pan, Tool::Finger));
+    // The same 48 device pixels on both screens.
+    assert!((grown.px_from_epx(grown.dead_zone(DeadZone::Pan, Tool::Finger)) - Px(48.0)).abs() < Px(1e-3));
+    assert!((plain.px_from_epx(plain.dead_zone(DeadZone::Pan, Tool::Finger)) - Px(48.0)).abs() < Px(1e-3));
 }
 
 /// A screen measured in the open is the one the loop's service measures

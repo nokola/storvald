@@ -430,7 +430,8 @@ impl<A: App> Ui<A> {
     /// assets' language: the screen class and turn from the view's size.
     fn set_screen(&mut self, screen: &Screen, safe: EdgesEpx) -> PagePlatform {
         let view: SizeEpx = screen.view_epx;
-        let platform: PagePlatform = PagePlatform::new(safe, gogo_ui::Orientation::from_view(view), gogo_ui::ScreenClass::from_view(view), self.program.assets().locale.clone());
+        let mut platform: PagePlatform = PagePlatform::new(safe, gogo_ui::Orientation::from_view(view), gogo_ui::ScreenClass::from_view(view), self.program.assets().locale.clone());
+        platform.epx_per_dp = gogo_ui::EpxPerDp(screen.at_least_scale);
         self.program.set_screen(screen, safe);
         platform
     }

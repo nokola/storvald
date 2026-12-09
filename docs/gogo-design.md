@@ -438,7 +438,9 @@ Changed:
   host-class rules go.
 - `Scroll`: one kind, finger pan built in.
 - Input routing: innermost interactive node gets the touch. Past the
-  16-epx deadzone the drag's dominant direction decides once: a Slider
+  pan dead zone (16 dp under a finger, 4 under a mouse; one table,
+  `DeadZone`, decided 2026-12-08) the drag's dominant direction decides
+  once: a Slider
   keeps a sideways drag, a Toggle keeps one it already started, otherwise
   the innermost Scroll/List that scrolls that way and has room takes the
   gesture and the press is cancelled; nothing scrolls that way = the

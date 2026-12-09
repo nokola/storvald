@@ -333,6 +333,25 @@ impl Default for PxPerEpx {
     }
 }
 
+unit_scale! {
+    /// Epx one density unit takes in a view: `Dp * EpxPerDp` gives
+    /// `Epx`. Above 1 when a host draws its view smaller to fit more
+    /// epx in; else 1.
+    EpxPerDp: Dp => Epx
+}
+
+impl EpxPerDp {
+    /// One epx per density unit: a view drawn at the screen's own
+    /// density, a host that has not said yet.
+    pub const ONE: EpxPerDp = EpxPerDp(1.0);
+}
+
+impl Default for EpxPerDp {
+    fn default() -> EpxPerDp {
+        EpxPerDp::ONE
+    }
+}
+
 length_unit! {
     /// A length in the OS's density unit: Android's dp, a desktop's
     /// logical pixel.

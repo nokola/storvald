@@ -19,7 +19,7 @@
 #[cfg(feature = "window")]
 use crate::android::InsetsReading;
 use crate::orientation::DeviceOrientation;
-use gogo_ui::{Dp, Epx, MpxPerPx, Mpx, Px, PxPerDp, PxPerEpx, ScreenClass, SizeDp, Tool, WholeSizePx};
+use gogo_ui::{DeadZone, Dp, Epx, MpxPerPx, Mpx, Px, PxPerDp, PxPerEpx, ScreenClass, SizeDp, Tool, WholeSizePx};
 #[cfg(feature = "window")]
 use crate::orientation::{resolve_orientation_and_notch, OrientationAndNotch, WholeRectPx, SetOrientation};
 
@@ -129,13 +129,27 @@ impl Screen {
 
     /// Motor units one device pixel is under a pointer of kind `tool`.
     ///
-    /// Needed for a length that follows the hand, not the eye: how far
-    /// a pointer must travel before a drag starts, how fast a stroke
-    /// is. The unit's size is gogo's (`MpxPerPx::of`); the screen adds
-    /// its density.
+    /// Needed for a speed that follows the hand, not the eye: how fast
+    /// a stroke is. The unit's size is gogo's (`MpxPerPx::of`); the
+    /// screen adds its density. Not for how far a pointer travels
+    /// before a drag starts: `dead_zone`.
     #[inline]
     pub fn mpx_per_px(&self, tool: Tool) -> MpxPerPx {
         MpxPerPx::of(self.density, tool)
+    }
+
+    /// Dead zone `zone` in epx on this screen, under a pointer of kind
+    /// `tool`: how far a pressed pointer travels before a pan or a
+    /// drag starts, or how near its lift must be for a tap.
+    ///
+    /// Needed by a page's or the state's own gesture code, so it
+    /// answers a finger and a mouse as gogo's controls do
+    /// (`gogo_ui::DeadZone`). The length on the glass stays when a
+    /// small screen's view is drawn smaller. A widget's code, with no
+    /// screen at hand, asks its runtime the same (`Runtime::dead_zone`).
+    #[inline]
+    pub fn dead_zone(&self, zone: DeadZone, tool: Tool) -> Epx {
+        epx_of_dp(zone.dp(tool), self.at_least_scale)
     }
 
     /// Device pixels from motor units, for a pointer of kind `tool`.
