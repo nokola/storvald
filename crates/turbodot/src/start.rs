@@ -1549,7 +1549,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// Whether the GPU's thread wakes this loop when it is done
     /// (`gpu_thread_wakes_loop`).
     fn is_woken_by_gpu_thread(&self) -> bool {
-        gpu_thread_wakes_loop(cfg!(target_os = "android"), self.wake.is_some(), self.options.shot.is_some())
+        gpu_thread_wakes_loop(self.wake.is_some(), self.options.shot.is_some())
     }
 
     /// Adopts the GPU when its thread is done.
@@ -2585,8 +2585,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         // (`IdleWait.noteSignalQueued`).
         let is_answer_due: bool = !cfg!(target_os = "android") && self.ui.program.is_waiting_for_answer();
         // A GPU that is still starting keeps the loop awake where
-        // nothing wakes a waiting loop when its thread is done. On a PC
-        // the thread wakes it (`gpu_thread_wakes_loop`).
+        // nothing wakes a waiting loop when its thread is done: a
+        // scripted run, a loop with no waker (`gpu_thread_wakes_loop`).
         let is_gpu_starting: bool = self.gfx_rx.is_some();
         let is_woken_for_gpu: bool = self.is_woken_by_gpu_thread();
         let is_program_busy: bool = self.ui.is_program_busy() || self.hooks.needs_frames(&self.ui.program) || self.is_earlier_run_pending || is_answer_due || (is_gpu_starting && !is_woken_for_gpu);
@@ -2598,10 +2598,15 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         if cfg!(target_os = "android") && can_draw && may_sleep {
             self.park();
         }
-        // A PC with no GPU yet and no CPU frames has nothing to draw
+        // A loop with no GPU yet and no CPU frames has nothing to draw
         // with: whatever moves, it waits for the GPU's thread to wake it.
         // Not while a page waits for the device's answer, which the
         // loop's next turn brings.
+        //
+        // A PC waits in its idle wait. Android has none: its loop asks
+        // for no next frame (below) and sleeps in winit's own wait for
+        // the OS's next event, which still takes a new surface from
+        // the OS; `park` would not, and is not used here.
         let has_nothing_to_draw_with: bool = is_gpu_starting && is_woken_for_gpu && !self.draws_on_cpu() && !is_answer_due;
         self.idle_wait = !cfg!(target_os = "android") && (may_sleep || has_nothing_to_draw_with);
         // A PC's wait does the state's idle work too: a piece now, the
@@ -2613,7 +2618,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             self.idle_piece_at = Some(Instant::now() + IDLE_PIECE_GAP);
         }
         if let Some(window) = &self.window {
-            if !self.idle_wait && self.draw_retry_at().is_none() {
+            if !self.idle_wait && !has_nothing_to_draw_with && self.draw_retry_at().is_none() {
                 window.request_redraw();
             }
         }
@@ -2784,11 +2789,11 @@ impl TouchRun {
 /// Needed because a loop that the thread does not wake has to turn
 /// without rest until the GPU is there, to look for it.
 ///
-/// A PC's loop with a waker (`Loop::run`) is woken. Android's loop is
-/// not: it keeps the turns it had. A scripted run (`--shot`) is not:
-/// it always turns. A loop with no waker cannot be.
-fn gpu_thread_wakes_loop(on_android: bool, has_waker: bool, is_scripted_run: bool) -> bool {
-    !on_android && has_waker && !is_scripted_run
+/// A loop with a waker (`Loop::run`) is woken, on every system. A
+/// scripted run (`--shot`) is not: it always turns. A loop with no
+/// waker cannot be.
+fn gpu_thread_wakes_loop(has_waker: bool, is_scripted_run: bool) -> bool {
+    has_waker && !is_scripted_run
 }
 
 /// Returns `WaitUntil` for a time to wake at, `Wait` on Android and for
@@ -3396,15 +3401,14 @@ pub(crate) mod tests {
         assert_eq!(gogo_key(NamedKey::Escape, Mods::NONE), None, "Escape goes back: the loop's, not a page's");
     }
 
-    /// The GPU's thread wakes a PC's loop that has a waker. Android's
-    /// loop, a scripted run and a loop with no waker turn until the GPU
-    /// is there, as they did.
+    /// The GPU's thread wakes a loop that has a waker. A scripted run
+    /// and a loop with no waker turn until the GPU is there, as they
+    /// did.
     #[test]
-    fn the_gpu_thread_wakes_a_pcs_loop_alone() {
-        assert!(gpu_thread_wakes_loop(false, true, false));
-        assert!(!gpu_thread_wakes_loop(true, true, false), "Android's loop keeps its turns");
-        assert!(!gpu_thread_wakes_loop(false, false, false), "nothing to wake it with");
-        assert!(!gpu_thread_wakes_loop(false, true, true), "a `--shot` run always turns");
+    fn the_gpu_thread_wakes_a_loop_that_has_a_waker() {
+        assert!(gpu_thread_wakes_loop(true, false));
+        assert!(!gpu_thread_wakes_loop(false, false), "nothing to wake it with");
+        assert!(!gpu_thread_wakes_loop(true, true), "a `--shot` run always turns");
     }
 
     /// Windows starts on Direct3D 12 alone only when nobody named a
