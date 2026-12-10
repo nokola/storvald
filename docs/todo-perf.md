@@ -312,6 +312,77 @@ ideas, and what the code says:
       the GPU's).
     - Neither says anything about the switch to the card or about the
       two pictures being equal.
+  - MEASURED 2026-12-10, the small one. The user the same day: "do the
+    small experiment 1 first. try both ways - with out sheets in vs
+    vello_cpu drawing glyphs". A program outside the repository,
+    release build, this PC (16 threads): Storvald's first page is
+    built and laid out with no window, and its draw list (6 boxes, 2
+    of them with round corners, 2 clips, 10 texts of about 2,000
+    letters) is drawn by vello_cpu 0.5.0 into a picture. Each number
+    is the median of 7 starts of the program; "later" is the median of
+    100 more frames in each start.
+
+    | Letters | 1650x1080: first frame | later frame | 3300x2160: first frame | later frame |
+    |---|---|---|---|---|
+    | none, the boxes alone | 0.7 ms | 0.4 ms | 2.9 ms | 2.6 ms |
+    | the engine's letter sheets copied in | 3.9 ms | 1.1 ms | 10.2 ms | 5.7 ms |
+    | vello_cpu draws each glyph, on one thread | 5.9 ms | 4.2 ms | 10.9 ms | 9.0 ms |
+    | the same with 2 more threads | 3.2 ms | 2.2 ms | 6.7 ms | 5.5 ms |
+    | vello_cpu's own kept glyph pictures | 14.0 ms | 2.4 ms | 18.4 ms | 6.5 ms |
+
+    - The three vello_cpu glyph rows leave out 2 ms of the first
+      frame: the program lays every text out a second time for them,
+      which a real build would not do (the engine would hand over the
+      lay-out it has).
+    - **The engine's sheets, first frame of 3.9 ms**: 1.7 ms is the
+      engine drawing 262 letters into its sheets and 0.5 ms its
+      shaping, both of which the GPU's first frame pays today and
+      would then find done; 0.8 ms is the copy of 1,823 letters; 0.6
+      ms is vello_cpu's boxes. The copy loop is plain, one pixel at a
+      time: at the double size it is 3.3 of the 5.7 ms.
+    - **Against the GPU's picture** of the same page
+      (`Gpu::draw_program`), of 1,782,000 pixels. With the engine's
+      sheets: 32 pixels differ by more than 8 of 255, none by more
+      than 32, the biggest difference is 13. With vello_cpu's glyphs:
+      63,584 differ by more than 8, 17,491 by more than 32, 747 by
+      more than 96. So with the sheets the CPU's picture is the GPU's
+      to the eye, boxes and letters; with vello_cpu's glyphs every
+      letter changes a little when the GPU's frame replaces it. Where
+      the 32 pixels are was not looked at.
+    - **Threads**: more threads do nothing for the sheets' way (3.8
+      to 3.9 ms with 0, 2, 4 and 8), because the boxes are 0.4 ms of
+      it. For vello_cpu's glyphs 2 more threads are the best at the
+      window's size and 4 at the double size; 8 are slower than 4.
+      Making vello_cpu's context and the picture takes 1.0 ms with no
+      thread, 1.1 with 4, 1.3 with 8.
+    - **vello_cpu's kept glyph pictures** are off by default and its
+      own text calls them "highly experimental"; the first frame fills
+      them, which is its 14 ms.
+    - **What this page does not have**, so nothing is known of them:
+      borders, gradients, pictures, circles, arcs, turned and swung
+      boxes, wedge clips.
+    - **A limit of the sheets' way as tried**: the letters are copied
+      in after all the boxes, so a box drawn over a text (a dialog
+      over a page) would come out under the letters. A real build
+      draws in the list's order. Two ways, neither tried: vello_cpu
+      renders the list in parts into one picture (its
+      `TargetInit::SrcOver` keeps what is there), or the letters are
+      handed to it as pictures.
+    - **Not measured**: the picture shown in the window (that is the
+      one-day program), the size the crate adds to the exe, a phone,
+      another PC.
+    - Claude's reading, PROPOSED, the user's to rule:
+      - A CPU frame's time is no obstacle: 4 ms at the window's size,
+        against the 430 ms a start waits for the GPU's first frame.
+      - The engine's sheets are the way for the letters: the same
+        picture as the GPU's, and the letter work is work the GPU's
+        frame needs anyway. vello_cpu's glyphs are drawn a second
+        time by the engine for the GPU and look different.
+      - Open point 3 is more open than Claude wrote it: its "written
+        here" rested on a jump at the switch, and for plain and round
+        boxes this page shows none with vello_cpu. Borders, gradients,
+        arcs and pictures would have to be tried the same way before
+        either is picked.
   - DECIDED 2026-12-09 (the user), open point 1: "perf: order above,
     we may not need cpu first frame after if we find things fast
     enough. Having window show up with clear screen to solid color
