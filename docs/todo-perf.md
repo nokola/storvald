@@ -141,7 +141,7 @@ What is NOT the cost, by the same measures: a page's start is about
 | PF9: What the program itself reads before its first frame | P3 | <span style='color:red'>TODO</span> | MEASURE | not known |
 | PF10: A phone's start | P3 | <span style='color:orange'>LATER</span> | DESIGN | not looked at here |
 | PF11: Speed work that is not a start | P3 | <span style='color:red'>TODO</span> | CARRIED | see the entry |
-| PF12: The first frames on Windows' software adapter, the graphics card's after | P1 | <span style='color:red'>TODO</span> the user's idea 2026-12-09; not tried | DESIGN | no page until the card's driver has made its device, 240 ms and more |
+| PF12: The first frames on Windows' software adapter, the graphics card's after | P1 | <span style='color:red'>TODO</span> the user's idea 2026-12-09; tried 2026-12-10: the page at 206 ms on the software adapter, 483 on the card; the switch is not built | DESIGN | no page until the card's driver has made its device, 240 ms and more |
 
 ## The pasted ideas, each checked against TurboDot
 
@@ -501,6 +501,34 @@ ideas, and what the code says:
   Check: PF1's script: the page's first picture, and the switch with
   no jump in the picture.
   DESIGN, confidence medium.
+  - TRIED 2026-12-10 (the user: "let's try the software device -
+    curious what perf would be like. and I'd like to run the .exe by
+    myself to feel it"). Two trial programs, built outside the
+    repository: Storvald's window as it is, and the same with wgpu's
+    Direct3D 12 code changed by eight lines to list the software
+    adapter alone, so no device is made on the card. No switch to the
+    card: the software program draws every frame on the CPU for as
+    long as it runs. PF1's script, 9 starts each, ms from the process's
+    making:
+
+    | Step | On the card | On the software adapter |
+    |---|---|---|
+    | the window shown, in the page's color | 42 | 42 |
+    | the GPU instance and surface | 83 | 85 |
+    | the adapter picked | 333 (250 after the step before) | 102 (17) |
+    | the device made | 401 (68) | 128 (25) |
+    | the renderer made (the shader compiled) | 467 (66) | 196 (68) |
+    | **the first frame: the page on screen** | **483** (15) | **206** (10) |
+    | the first start of a newly built program | 1193 | 257 |
+
+  - So the page comes 277 ms sooner. Claude's guess was 120 to 190;
+    the shader's compile (68 ms) and the wait for the window before
+    the GPU's start (85 ms) are the two steps still in it, and both
+    are PF6's and PF4's to shorten for either adapter. With both, by
+    the same numbers, about 100 ms.
+  - Not measured: a frame's time while the software adapter draws (a
+    scroll, a page's slide); the user tries it by hand. Not built: the
+    switch to the card, and everything "What it needs" lists.
 
 ## What is out there
 
