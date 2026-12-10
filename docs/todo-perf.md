@@ -56,6 +56,45 @@ it costs today.
 
 ## Where a start's time goes today
 
+**Measured 2026-12-09 with `scripts/start-times.ps1` (PF1)**, release
+builds, the user's PC (RTX 4070, Direct3D 12). Every time is in ms from
+the moment Windows made the process; the median of 9 starts, with the
+least and the most; a tenth start, the first, is left out.
+
+| | notepad.exe (the old one, `System32`) | `storvald.exe` |
+|---|---|---|
+| the window shown | 49 (47 to 51) | 41 (40 to 43), empty |
+| ready | 69 (65 to 70): its first wait for input | 473 (469 to 485): its page on screen |
+
+`storvald.exe`'s 473 ms, step by step (TurboDot's start lines as they
+arrive):
+
+| At | Step | It took |
+|---|---|---|
+| 20 | Windows has loaded the program; `main` starts | 20 |
+| 42 | the window is shown, empty | 22 |
+| 65 | TurboDot's line `window` | 23 |
+| 84 | the GPU instance and the window's surface | 19 |
+| 328 | Direct3D's adapter picked | 244 |
+| 393 | the GPU device made | 65 |
+| 458 | the renderer made, the GPU taken into use | 66 |
+| 473 | the first frame: the page on screen | 15 |
+
+- The window is on screen sooner than notepad.exe's. What is late is
+  the page: 404 ms after notepad.exe is ready.
+- Of those 404 ms the three GPU steps are 375: the adapter 244 (PF5),
+  the device 65, the renderer 66 (PF6).
+- Loading the program (20 ms) and making the window (22 ms) together
+  take less than notepad.exe's whole start. PF7 and PF8 can win a few
+  ms each, not more.
+- The first start of a newly built program is slower: its page at
+  1090 ms, the adapter step alone 785 ms. A start after a reboot was
+  not measured.
+- A TurboDot program never gives Windows' mark for "waits for input"
+  (`WaitForInputIdle`), so its "ready" is the first frame's line.
+
+The tables below are the older measures, kept as they were written.
+
 `storvald.exe`, a release build, on the user's PC (RTX 4070, Direct3D
 12), measured 2026-12-09:
 
@@ -91,11 +130,11 @@ What is NOT the cost, by the same measures: a page's start is about
 
 | Title | Pri | Status | Class | If left as-is (what the user hits) |
 |---|---|---|---|---|
-| PF1: One clock for a start, and notepad.exe's time beside it | P1 | <span style='color:red'>TODO</span> | MEASURE | nobody can say how far from the goal a start is |
+| PF1: One clock for a start, and notepad.exe's time beside it | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-09: `scripts/start-times.ps1`; notepad.exe ready at 69 ms, Storvald's page at 473 ms | MEASURE | nobody can say how far from the goal a start is |
 | PF2: The window shows the page's background color at once | P2 | <span style='color:red'>TODO</span> the user 2026-12-09: "may be enough" in place of PF3 | DESIGN | an empty window in the system's color for half a second |
 | PF3: The first frame is drawn on the CPU | P1 | <span style='color:orange'>LATER</span> the user 2026-12-09: only if the start is not fast enough after PF4 to PF6 and PF2 | DESIGN | no page for half a second at each start |
 | PF4: The GPU starts on a thread of its own, from the program's first line | P1 | <span style='color:red'>TODO</span> | DESIGN | the window, the page and the GPU are made one after another |
-| PF5: Direct3D's adapter step takes 250 to 300 ms | P1 | <span style='color:red'>TODO</span> | MEASURE | half of the wait for the first GPU frame |
+| PF5: Direct3D's adapter step takes 250 to 300 ms | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-09, measured: it is ONE device, on the graphics card, 234 to 245 ms in the card's driver; nothing to cut, only to move off the main thread (PF4) | MEASURE | half of the wait for the first GPU frame |
 | PF6: The renderer's shader is compiled at every start on Direct3D 12 | P2 | <span style='color:red'>TODO</span> | MEASURE | 66 to 70 ms of each start |
 | PF7: The release build has no profile of its own | P2 | <span style='color:red'>TODO</span> | MEASURE | a 14.8 MB program; a first start after a reboot reads more of it than it has to |
 | PF8: What winit costs before the window is there | P3 | <span style='color:red'>TODO</span> | MEASURE | 30 to 90 ms before anything is on screen |
@@ -128,7 +167,7 @@ ideas, and what the code says:
 
 ## The points
 
-- P1 · <span style='color:red'>TODO</span> · **PF1: One clock for a start, and notepad.exe's time beside it.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **PF1: One clock for a start, and notepad.exe's time beside it.**
   Today two clocks: TurboDot's own (from its first line, `TURBODOT_BOOT
   … at N ms`) and a script that reads the window from outside. They
   give 69 to 88 ms and 29 to 51 ms for the same window. notepad.exe was
@@ -143,6 +182,23 @@ ideas, and what the code says:
   Check: the script's table for `storvald.exe` and notepad.exe on one
   PC.
   MEASURE, confidence high.
+  - DONE 2026-12-09 (the user: "yes, start perf run. I changed the
+    notepad alias - original one is in c:\windows\System32\notepad.exe"):
+    `scripts/start-times.ps1` starts a program N times, reads the
+    process's creation time from Windows, and sets against it the
+    window's first shown moment (read from outside), Windows' mark for
+    the first wait for input, and each line the program prints to
+    stderr as it arrives. `crates/storvald/examples/start_lines.rs` is
+    `storvald.exe` with TurboDot's start lines printed, because
+    `storvald.exe` sets no logger. The numbers are in "Where a start's
+    time goes today".
+  - The two older clocks, explained: the outside one began when the
+    starting call returned, 4 to 10 ms after the process was made; the
+    inside one begins about 26 ms after it. Both are replaced by the
+    table.
+  - Not measured: a start after a reboot; `storvald.exe`'s own first
+    frame (it prints nothing; its window is shown at the same 41 ms as
+    the example's 42); another PC.
 
 - P2 · <span style='color:red'>TODO</span> · **PF2: The window shows the page's background color at once.**
   The window is shown 30 to 50 ms after the start and stays in the
@@ -236,8 +292,11 @@ ideas, and what the code says:
   Check: PF1's script; the start lines show the GPU's steps on the
   other thread.
   DESIGN, confidence medium.
+  - What it can win, by PF1's and PF5's numbers of 2026-12-09: the 45
+    ms in which the main thread makes the window, and no more: the
+    driver's 240 ms stay 240 on any thread.
 
-- P1 · <span style='color:red'>TODO</span> · **PF5: Direct3D's adapter step takes 250 to 300 ms.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **PF5: Direct3D's adapter step takes 250 to 300 ms.**
   wgpu's Direct3D 12 code makes a GPU device on EVERY adapter the PC
   lists, to read what each can do, before it picks one
   (`wgpu-hal/src/dx12/adapter.rs`: `expose` calls `create_device`). A
@@ -257,6 +316,36 @@ ideas, and what the code says:
   Windows; wgpu has no Direct3D 11.
   Check: PF1's script; the adapter step's own line.
   MEASURE, confidence medium.
+  - DONE 2026-12-09, measured, nothing to build. A program of 40 lines
+    made a device on each adapter the PC lists, with Windows' own
+    calls and no wgpu, 4 starts:
+
+    | | Time |
+    |---|---|
+    | Direct3D's adapter list (2 adapters) | 17 ms |
+    | a Direct3D 12 device on the graphics card (RTX 4070) | 234 to 245 ms |
+    | a Direct3D 12 device on Windows' software adapter | 4 ms (13 when it is the first) |
+    | a second device on either | 0.2 ms |
+    | a Direct3D 11 device on the graphics card, its own program | 241 to 251 ms |
+    | the first start of a newly built program, Direct3D 12 | 800 ms |
+
+  - So Claude's proposal is withdrawn: asking one adapter saves the
+    4 ms of the software adapter. The step IS the card's driver making
+    its first device in a process, and it costs the same through
+    Direct3D 11 (Zed's road) and, by the measure of 2026-11-12, through
+    Vulkan (266 ms in its instance) and OpenGL (182 and 100 ms).
+  - What it means for the goal, on this PC: **no GPU picture can be on
+    screen before about 300 ms**, whatever TurboDot does. The start has
+    20 ms of loading, 17 of Direct3D's list, 240 of the driver, 65 of
+    wgpu's device step (not looked into yet), then a frame. With the
+    GPU on its own thread (PF4) and the shader not compiled at each
+    start (PF6) the page would come at about 350 to 370 ms in place of
+    473. Claude's guess of "about 200" before this measure was wrong.
+  - Only two things put something on screen sooner: the window in the
+    page's background color (PF2, at about 42 ms), and a first frame
+    drawn on the CPU (PF3).
+  - Not measured: another PC. A chip's own graphics may make its
+    device much faster than this card's driver.
 
 - P2 · <span style='color:red'>TODO</span> · **PF6: The renderer's shader is compiled at every start on Direct3D 12.**
   66 ms (2026-11-12) and 70 ms (2026-12-09) for one shader and two

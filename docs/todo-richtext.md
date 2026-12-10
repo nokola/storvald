@@ -71,7 +71,7 @@ For goal 5, PROPOSED by Claude, not agreed:
 
 | Title | Pri | Status | Class | If left as-is (what the user hits) |
 |---|---|---|---|---|
-| RT1: How a rich text is written in a `.gogo` file | P1 | <span style='color:deepskyblue'>DECIDED</span> way C, `text=rich"…"` (the user 2026-12-09) | DESIGN | no bold word, link or picture in a sentence; a sentence is several Labels in a Row that do not wrap as one |
+| RT1: How a rich text is written in a `.gogo` file | P1 | <span style='color:deepskyblue'>DECIDED</span> way C, `text=rich"…"`, one quote or three and more for every string, `**bold**`, `{$value}`, `Run`, `[words](name)` (the user 2026-12-09); open: `*italic*`, counts | DESIGN | no bold word, link or picture in a sentence; a sentence is several Labels in a Row that do not wrap as one |
 | RT2: How one paragraph is kept in memory | P1 | <span style='color:red'>TODO</span> | DESIGN | every later part (lay-out, draw, taps, code) is built on it |
 | RT3: How a sentence with parts is translated | P1 | <span style='color:red'>TODO</span> | DESIGN | a sentence cut into pieces is translated piece by piece and reads wrong in languages with another word order |
 | RT4: A picture or a widget inside a line | P2 | <span style='color:red'>TODO</span> | DESIGN | "Press ✓ to save" with the app's own picture cannot be written |
@@ -80,7 +80,7 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:red'>TODO</span> the user 2026-12-09: gigabytes are left room for, megabytes are built | DESIGN | a big file is laid out whole before its first line shows |
 | RT8: Editing | P3 | <span style='color:orange'>LATER</span> | DESIGN | an Input is one line of plain text |
 | RT9: Markdown and other text made at run time | P2 | <span style='color:red'>TODO</span> | DESIGN | a Markdown file and an AI's reply show their stars |
-| RT10: A tap on a part of a text | P2 | <span style='color:red'>TODO</span> | DESIGN | a link in a sentence is a Button between two Labels |
+| RT10: A tap on a part of a text | P2 | <span style='color:red'>TODO</span> the user 2026-12-09: a `Run` takes `url=` for a hyperlink; the rest not ruled | DESIGN | a link in a sentence is a Button between two Labels |
 | RT11: Order of building | P2 | <span style='color:red'>TODO</span> | DESIGN | — |
 
 ## The points
@@ -254,6 +254,39 @@ For goal 5, PROPOSED by Claude, not agreed:
       `rich#"Say "hi" now"#`. Not proposed: quotes alone are what C#,
       Swift, Kotlin and Python writers know, and gogo's `#` already
       starts a color.
+  - DECIDED 2026-12-09 (the user), open point 10: "quote rule - yes
+    either one or 3 or more, supported for every string, and several
+    lines supported - all as you suggested".
+  - DECIDED 2026-12-09 (the user), open points 3 and 4: "**bold**
+    {$value} - ok". `*italic*` was not named and stays open.
+  - DECIDED 2026-12-09 (the user), open points 5 and 7, after asking
+    what a `Run` and `[words](name)` are: "Run and hyperlink support
+    as you suggested - sounds good". So the keyword is `Run`: a child
+    line that draws nothing and gives the words the sentence marks
+    with its name a look, states and a tap. And `[words](name)` marks
+    those words in the sentence. Hyperlinks: RT10.
+  - What RT1 holds now, in one place:
+
+    ```kdl
+    Label terms wrap=true,
+          text=rich"""
+              By continuing you accept the [terms of use](terms).
+              Saved to **{$file_name}** {draft}.
+          """/acceptTerms {
+        Run terms .Link url="https://example.com/terms"/termsUrl
+        Badge draft text="Draft"/draft
+    }
+    ```
+
+    - `rich` before a string: the string is read for marks.
+    - A string opens with one quote, or with three or more, and ends
+      at as many; this holds for every string. Three or more may go
+      over several lines; a line end with the next line's indent is
+      one space.
+    - `{$value}` shows a value, never read for marks. `{name}` is the
+      place of the child `name`, a box in the line. `[words](name)`
+      gives words the `Run` named `name`. `**words**` is bold.
+    - Still open: `*italic*`, counts (point 6).
 
 - P1 · <span style='color:red'>TODO</span> · **RT2: How one paragraph is kept in memory.**
   Today a Label's text is one string id in the draw command
@@ -531,6 +564,21 @@ For goal 5, PROPOSED by Claude, not agreed:
     (`on:run_activate=`).
   Check: a tap test on a link that is broken over two lines.
   DESIGN, confidence medium.
+  - The user, 2026-12-09: "maybe hyperlink support too?". PROPOSED by
+    Claude the same day and DECIDED (the user: "Run and hyperlink
+    support as you suggested - sounds good"): a `Run` takes `url=`.
+    - `Run terms .Link url="https://example.com/terms"/termsUrl`: a tap
+      opens the address in the system's browser, with no handler in
+      code (TurboDot's `open_url`, `crates/turbodot/src/app.rs`).
+    - The address is a string with a key, so a language can have a
+      page of its own.
+    - `on:activate=` stays for what happens inside the app. Both on
+      one `Run` is a build error.
+    - The address is not written in the sentence (`[terms](https://…)`
+      is not read): every translation would repeat it, and the
+      parenthesis would mean two things.
+    - Not ruled: the finger's 44 epx, the handler for a run made in
+      Rust, a look for a link already opened.
 
 - P2 · <span style='color:red'>TODO</span> · **RT11: Order of building.**
   PROPOSED by Claude, not agreed. Each is one unit with its own tests:

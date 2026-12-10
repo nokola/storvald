@@ -24,3 +24,8 @@ turbodot = { path = "../turbodot", version = "0.6.0", features = ["hot-reload"] 
 # With no feature on, TurboDot builds gogo's language alone.
 [build-dependencies]
 turbodot = { path = "../turbodot", version = "0.6.0", default-features = false }
+
+# `examples/start_lines.rs` prints TurboDot's start lines through it, for
+# `scripts/start-times.ps1`. Version: the one TurboDot uses.
+[dev-dependencies]
+log = "0.4.34"
