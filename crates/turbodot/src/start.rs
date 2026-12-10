@@ -12,7 +12,7 @@
 
 use gogo_ui::prop;
 
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -282,6 +282,36 @@ enum GpuThreadEnd<P> {
     /// of its own, and on Windows only the main thread reaches the
     /// window.
     StartAgainWithEveryBackend,
+}
+
+/// The window's surface for one GPU start (`Loop::create_gfx_core`),
+/// with the window's size in device pixels.
+///
+/// Needed because a start on Direct3D 12 alone begins before the window
+/// is made (`Loop::start_gpu_before_window`): its thread makes the
+/// adapter and the device with no surface and takes the surface after
+/// them.
+enum StartSurface {
+    /// A surface the main thread made before the GPU's thread started.
+    /// None on the switch to GL, whose surface the main thread makes at
+    /// adopt (`Gfx::attach_surface`).
+    Made(Option<wgpu::Surface<'static>>, PhysicalSize<u32>),
+    /// The window is made while the GPU starts: the main thread sends
+    /// its surface once it has one (`Loop::start_gpu`). A sender dropped
+    /// with nothing sent: the window refused its surface.
+    Coming(Receiver<(wgpu::Surface<'static>, PhysicalSize<u32>)>),
+}
+
+/// The main thread's ends of a GPU start that began before the window
+/// was made (`Loop::start_gpu_before_window`).
+struct GpuBeforeWindow {
+    /// The GPU thread's instance, sent as soon as it is made.
+    ///
+    /// Needed because a surface is made by the instance its device comes
+    /// from, and on Windows only the main thread reaches the window.
+    instance: Receiver<wgpu::Instance>,
+    /// Takes the window's surface and size for the GPU's thread.
+    surface: Sender<(wgpu::Surface<'static>, PhysicalSize<u32>)>,
 }
 
 /// What a GPU bring-up needs besides the window, instance, surface and
@@ -648,6 +678,9 @@ pub struct Loop<A: App, H: Hooks<A>> {
     boot: Instant,
     window: Option<Arc<Window>>,
     gfx_rx: Option<Receiver<GpuThreadEnd<PartsOf<A, H>>>>,
+    /// A GPU start that began before the window was made, until the
+    /// window's surface is handed to it (`start_gpu`).
+    gpu_before_window: Option<GpuBeforeWindow>,
     gfx: Option<Gfx>,
     gpu_refused: bool,
     /// Windows: a start on Direct3D 12 alone gave no GPU, so the next
@@ -800,6 +833,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             boot: Instant::now(),
             window: None,
             gfx_rx: None,
+            gpu_before_window: None,
             gfx: None,
             gpu_refused: false,
             has_dx12_alone_failed: false,
@@ -866,6 +900,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// (`Program::on_page_file_saved`), and so does an app's
     /// `Cx::waker`.
     pub fn run(mut self, event_loop: EventLoop<()>) {
+        // First: the driver's slow start runs while the window is made.
+        self.start_gpu_before_window();
         self.wake = Some(event_loop.create_proxy());
         let proxy = event_loop.create_proxy();
         self.ui.program.on_page_file_saved(move || {
@@ -1136,10 +1172,12 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     }
 
     /// The GPU start, off the main thread: adapter, device, the app's GPU
-    /// parts. `size` is the window's, read on the main thread.
+    /// parts. `start_surface` holds the window's surface and size, both
+    /// read on the main thread; one that is still coming is waited for
+    /// once the device is made.
     ///
-    /// Never touches the window: `surface` (made on the main thread, None on
-    /// the switch to GL) is only asked for its formats here, and the main
+    /// Never touches the window: the surface (made on the main thread, None
+    /// on the switch to GL) is only asked for its formats here, and the main
     /// thread configures it at adopt (`Gfx::attach_surface`). Needed
     /// because the user may leave the app during this start, and Android
     /// frees the window then; a configure here crashed inside libEGL on the
@@ -1149,7 +1187,11 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     ///
     /// Returns the core, `UseGl` when this phone's Vulkan driver cannot be
     /// trusted with pixels, or `Refused` when a step failed.
-    fn create_gfx_core<G: GpuStartHooks>(instance: wgpu::Instance, surface: Option<wgpu::Surface<'static>>, size: PhysicalSize<u32>, opts: &GpuBoot, boot: Instant, hooks: &mut G) -> GpuStart<G::Parts> {
+    fn create_gfx_core<G: GpuStartHooks>(instance: wgpu::Instance, start_surface: StartSurface, opts: &GpuBoot, boot: Instant, hooks: &mut G) -> GpuStart<G::Parts> {
+        let (mut surface, mut size, coming): (Option<wgpu::Surface<'static>>, PhysicalSize<u32>, Option<Receiver<(wgpu::Surface<'static>, PhysicalSize<u32>)>>) = match start_surface {
+            StartSurface::Made(surface, size) => (surface, size, None),
+            StartSurface::Coming(coming) => (None, PhysicalSize::new(1, 1), Some(coming)),
+        };
         let request = |compatible_surface: Option<&wgpu::Surface<'static>>| pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions { compatible_surface, ..Default::default() }));
         // A surface whose window Android already freed can match no adapter;
         // the phone's one GPU is then asked for without it.
@@ -1223,6 +1265,21 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         });
         hooks.device_made(&device, &adapter_line);
 
+        // A start that began before the window: the main thread made the
+        // window's surface while the adapter and the device were made here.
+        if let Some(coming) = coming {
+            match coming.recv() {
+                Ok((made, window_size)) => {
+                    surface = Some(made);
+                    size = window_size;
+                }
+                Err(_) => {
+                    log::warn!("TURBODOT_BOOT gpu refused: the window gave no surface");
+                    return GpuStart::Refused;
+                }
+            }
+        }
+
         // The surface's own answer when there is one to ask: none on the
         // switch to GL, and a surface whose window is gone may list nothing.
         let caps: Option<wgpu::SurfaceCapabilities> = surface.as_ref().map(|s| s.get_capabilities(&adapter)).filter(|c| !c.formats.is_empty());
@@ -1268,20 +1325,95 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// theme background, as with any refused GPU).
     fn start_on_gl<G: GpuStartHooks>(size: PhysicalSize<u32>, opts: &GpuBoot, boot: Instant, hooks: &mut G) -> Option<(GfxCore, G::Parts)> {
         let instance = gpu_start::instance(Some(wgpu::Backends::GL), opts.gl_debug_calls);
-        match Self::create_gfx_core(instance, None, size, opts, boot, hooks) {
+        match Self::create_gfx_core(instance, StartSurface::Made(None, size), opts, boot, hooks) {
             GpuStart::Ready(core, parts) => Some((*core, parts)),
             // GL is never sent back for another backend: no check applies to it.
             GpuStart::UseGl | GpuStart::Refused | GpuStart::UseEveryBackend => None,
         }
     }
 
+    /// Starts the GPU's thread before the window is made, when the start
+    /// asks for Direct3D 12 alone (`starts_on_dx12_alone`). Every other
+    /// start waits for its window (`start_gpu`).
+    ///
+    /// Needed because the driver takes about 300 ms to make its adapter
+    /// and its device, and on Direct3D 12 neither needs the window: the
+    /// window is made and shown meanwhile.
+    ///
+    /// The thread makes the instance and sends it to the main thread at
+    /// once; the main thread makes the window's surface with it and
+    /// sends that back (`start_gpu`).
+    fn start_gpu_before_window(&mut self) {
+        let backends: Option<wgpu::Backends> = self.options.start_backends();
+        if !starts_on_dx12_alone(cfg!(target_os = "windows"), backends, wgpu::Backends::from_env(), self.options.shot.is_some(), self.has_dx12_alone_failed) {
+            return;
+        }
+        let (instance_tx, instance_rx) = mpsc::channel();
+        let (surface_tx, surface_rx) = mpsc::channel();
+        self.gpu_before_window = Some(GpuBeforeWindow { instance: instance_rx, surface: surface_tx });
+        let gl_debug_calls: gpu_start::GlDebugCalls = self.options.gl_debug_calls;
+        let boot: Instant = self.boot;
+        self.spawn_gpu_thread(true, move || {
+            let instance: wgpu::Instance = gpu_start::instance(Some(wgpu::Backends::DX12), gl_debug_calls);
+            log::info!("TURBODOT_BOOT gpu instance at {} ms", boot.elapsed().as_millis());
+            let _ = instance_tx.send(instance.clone());
+            (instance, StartSurface::Coming(surface_rx))
+        });
+    }
+
+    /// Makes the window's surface with the instance of a GPU thread that
+    /// started before the window, and sends it to that thread. A window
+    /// that refuses its surface leaves the GPU refused.
+    ///
+    /// Needed because a surface is made by the instance its device comes
+    /// from, and on Windows only the main thread reaches the window.
+    ///
+    /// Returns false when that thread ended before it made an instance:
+    /// the GPU then starts as it does with the window made first.
+    fn hand_surface_to_gpu_thread(&mut self, before: GpuBeforeWindow, window: &Arc<Window>) -> bool {
+        // Waits for the instance, which the thread makes in its first
+        // 20 ms: a window takes longer.
+        let Ok(instance) = before.instance.recv() else {
+            log::warn!("TURBODOT_BOOT the GPU's thread ended with no instance — starting the GPU again");
+            self.gfx_rx = None;
+            return false;
+        };
+        // wgpu-hal panics (not Err) when a window is refused, as in
+        // `start_gpu`. The surface's sender is dropped with `before`:
+        // the thread then ends refused.
+        match catch_panic(|| instance.create_surface(window.clone())) {
+            Ok(Ok(surface)) => {
+                log::info!("TURBODOT_BOOT gpu surface at {} ms", self.boot.elapsed().as_millis());
+                let _ = before.surface.send((surface, window.inner_size()));
+            }
+            Ok(Err(e)) => {
+                log::warn!("TURBODOT_BOOT gpu refused: surface: {e}");
+                self.gpu_refused = true;
+                self.gfx_rx = None;
+            }
+            Err(_) => {
+                log::warn!("TURBODOT_BOOT gpu refused: surface creation panicked (window in use by the CPU API?)");
+                self.gpu_refused = true;
+                self.gfx_rx = None;
+            }
+        }
+        true
+    }
+
     /// Instance and surface on the main thread (the window handle is only
-    /// reachable there on Windows), the slow rest on a thread.
+    /// reachable there on Windows), the slow rest on a thread. A start
+    /// that began before the window (`start_gpu_before_window`) gets the
+    /// window's surface here and nothing else.
     ///
     /// On Windows with no backend named, the instance is Direct3D 12
     /// alone; when that gives no GPU, `adopt_gpu_if_ready` calls this
     /// once more and the instance holds every backend.
     fn start_gpu(&mut self, window: Arc<Window>) {
+        if let Some(before) = self.gpu_before_window.take() {
+            if self.hand_surface_to_gpu_thread(before, &window) {
+                return;
+            }
+        }
         let backends: Option<wgpu::Backends> = self.options.start_backends();
         let is_dx12_alone: bool = starts_on_dx12_alone(cfg!(target_os = "windows"), backends, wgpu::Backends::from_env(), self.options.shot.is_some(), self.has_dx12_alone_failed);
         let mut instance = gpu_start::instance(if is_dx12_alone { Some(wgpu::Backends::DX12) } else { backends }, self.options.gl_debug_calls);
@@ -1312,6 +1444,20 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             }
         };
         log::info!("TURBODOT_BOOT gpu surface at {} ms", self.boot.elapsed().as_millis());
+        // Read here: the thread never touches the window (`create_gfx_core`).
+        let size: PhysicalSize<u32> = window.inner_size();
+        self.spawn_gpu_thread(is_dx12_alone, move || (instance, StartSurface::Made(Some(surface), size)));
+    }
+
+    /// Starts the GPU's thread. `instance_and_surface` runs first on it;
+    /// the adapter, the device and the app's GPU parts are made there
+    /// after it, and what they ended as comes back through `gfx_rx`
+    /// (`adopt_gpu_if_ready`).
+    ///
+    /// Needed as the one place both starts go through: a start before
+    /// the window makes its instance on the thread, a start after it
+    /// brings an instance and a surface made on the main thread.
+    fn spawn_gpu_thread(&mut self, is_dx12_alone: bool, instance_and_surface: impl FnOnce() -> (wgpu::Instance, StartSurface) + Send + 'static) {
         let (tx, rx) = mpsc::channel();
         self.gfx_rx = Some(rx);
         let mut gpu_hooks: H::GpuStart = self.hooks.gpu_start();
@@ -1325,13 +1471,19 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             depth_format: self.ui.program.depth_format(),
         };
         let boot = self.boot;
-        // Read here: the thread never touches the window (`create_gfx_core`).
-        let size: PhysicalSize<u32> = window.inner_size();
         std::thread::Builder::new()
             .name("turbodot-gpu".into())
             .spawn(move || {
                 gpu_hooks.thread_started();
-                let end: GpuThreadEnd<PartsOf<A, H>> = match Self::create_gfx_core(instance, Some(surface), size, &opts, boot, &mut gpu_hooks) {
+                let (instance, start_surface): (wgpu::Instance, StartSurface) = instance_and_surface();
+                // For the switch to GL, which makes no surface here. A
+                // start before the window is Direct3D 12's, never sent
+                // to GL.
+                let size: PhysicalSize<u32> = match &start_surface {
+                    StartSurface::Made(_, size) => *size,
+                    StartSurface::Coming(_) => PhysicalSize::new(1, 1),
+                };
+                let end: GpuThreadEnd<PartsOf<A, H>> = match Self::create_gfx_core(instance, start_surface, &opts, boot, &mut gpu_hooks) {
                     GpuStart::Ready(core, parts) => GpuThreadEnd::Core(Some((*core, parts))),
                     // Direct3D 12 alone gave no GPU: every backend is
                     // tried before the window is left without one. The
@@ -2912,7 +3064,7 @@ pub(crate) mod tests {
     #[test]
     fn the_known_bad_driver_test_sends_a_good_vulkan_gpu_to_gl() {
         let opts = |known_bad_driver_test: bool| GpuBoot { shot: false, known_bad_driver_test, gl_debug_calls: gpu_start::GlDebugCalls::On, gpu_features: wgpu::Features::empty(), is_dx12_alone: false, dx12_refuse_test: false, depth_format: None };
-        let on_vulkan = |opts: &GpuBoot| Loop::<(), NoHooks>::create_gfx_core(gpu_start::instance(Some(wgpu::Backends::VULKAN), gpu_start::GlDebugCalls::On), None, PhysicalSize::new(64, 64), opts, Instant::now(), &mut NoParts);
+        let on_vulkan = |opts: &GpuBoot| Loop::<(), NoHooks>::create_gfx_core(gpu_start::instance(Some(wgpu::Backends::VULKAN), gpu_start::GlDebugCalls::On), StartSurface::Made(None, PhysicalSize::new(64, 64)), opts, Instant::now(), &mut NoParts);
         if !matches!(on_vulkan(&opts(false)), GpuStart::Ready(..)) {
             eprintln!("SKIP: no Vulkan GPU off the known-bad list — the known-bad test pin did not run");
             return;
@@ -2935,7 +3087,7 @@ pub(crate) mod tests {
         let features: wgpu::Features = wgpu::Features::IMMEDIATES;
         let opts: GpuBoot = GpuBoot { shot: false, known_bad_driver_test: false, gl_debug_calls: gpu_start::GlDebugCalls::On, gpu_features: features, is_dx12_alone: false, dx12_refuse_test: false, depth_format: None };
         let instance: wgpu::Instance = gpu_start::instance(None, gpu_start::GlDebugCalls::On);
-        let core: GfxCore = match Loop::<(), NoHooks>::create_gfx_core(instance, None, PhysicalSize::new(64, 64), &opts, Instant::now(), &mut NoParts) {
+        let core: GfxCore = match Loop::<(), NoHooks>::create_gfx_core(instance, StartSurface::Made(None, PhysicalSize::new(64, 64)), &opts, Instant::now(), &mut NoParts) {
             GpuStart::Ready(core, ()) => *core,
             _ => {
                 eprintln!("SKIP: no usable GPU adapter — the device request pin did not run");
@@ -2944,6 +3096,22 @@ pub(crate) mod tests {
         };
         assert_eq!(core.device.limits(), core.adapter.limits(), "the adapter's own limits");
         assert!(core.device.features().contains(features), "the app's features");
+    }
+
+    /// A GPU start that began before its window ends refused when the
+    /// window gives no surface (the main thread dropped its sender), and
+    /// does not wait for one for good.
+    #[test]
+    fn a_gpu_start_before_the_window_is_refused_when_no_surface_comes() {
+        let opts: GpuBoot = GpuBoot { shot: false, known_bad_driver_test: false, gl_debug_calls: gpu_start::GlDebugCalls::On, gpu_features: wgpu::Features::empty(), is_dx12_alone: false, dx12_refuse_test: false, depth_format: None };
+        let instance: wgpu::Instance = gpu_start::instance(None, gpu_start::GlDebugCalls::On);
+        if !matches!(Loop::<(), NoHooks>::create_gfx_core(instance.clone(), StartSurface::Made(None, PhysicalSize::new(64, 64)), &opts, Instant::now(), &mut NoParts), GpuStart::Ready(..)) {
+            eprintln!("SKIP: no usable GPU adapter — the start before the window did not run");
+            return;
+        }
+        let (sender, coming) = mpsc::channel();
+        drop(sender);
+        assert!(matches!(Loop::<(), NoHooks>::create_gfx_core(instance, StartSurface::Coming(coming), &opts, Instant::now(), &mut NoParts), GpuStart::Refused), "no surface came");
     }
 
     /// A PC window of `size_px` at 2 px per epx, as measured.
