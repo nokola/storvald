@@ -128,7 +128,7 @@ if ($Log) { Set-Content -Path $Log -Value "== START TIMES $(Get-Date -Format s),
 # A start of something small first: the first call pays for this script's own loading.
 [void][StartClock]::Run("$env:SystemRoot\System32\cmd.exe", 'none', '', 300)
 
-$steps = @('main', 'cpu frame', 'window', 'gpu instance', 'adapter', 'gpu device', 'gpu adopted', 'first gpu frame')
+$steps = @('main', 'cpu frame', 'on screen', 'window', 'gpu instance', 'adapter', 'gpu device', 'gpu adopted', 'first gpu frame')
 foreach ($program in $programs) {
     Write-Line "=== $($program.Name)"
     $shown = @(); $idle = @(); $marks = @{}
@@ -138,8 +138,18 @@ foreach ($program in $programs) {
         $result = [StartClock]::Run($program.Exe, $program.Class, $program.Last, $timeout)
         $row = 'run {0,2}: window shown {1,6:F1}' -f $run, $result.Shown
         if ($result.Idle -ge 0) { $row += '  first wait for input {0,6:F1}' -f $result.Idle }
+        # TurboDot writes `on screen` after the fact, right before its
+        # line `window`: its time here is that line's arrival less the
+        # two lines' distance on TurboDot's own clock.
+        $onScreenMs = $null
         foreach ($line in $result.Lines) {
             $step = $null
+            if ($line.Value -match 'TURBODOT_BOOT on screen at (\d+) ms') { $onScreenMs = [double]$Matches[1]; continue }
+            if ($null -ne $onScreenMs -and $line.Value -match 'TURBODOT_BOOT window at (\d+) ms') {
+                $onScreenAt = $line.Key - ([double]$Matches[1] - $onScreenMs)
+                $row += '  on screen {0:F1}' -f $onScreenAt
+                if ($run -gt 1) { if (-not $marks.ContainsKey('on screen')) { $marks['on screen'] = @() }; $marks['on screen'] += $onScreenAt }
+            }
             if ($line.Value -match '^START_LINES main') { $step = 'main' }
             elseif ($line.Value -match 'TURBODOT_BOOT (cpu frame|window|gpu instance|gpu device|gpu adopted|first gpu frame) at \d+ ms') { $step = $Matches[1] }
             elseif ($line.Value -match 'TURBODOT_GPU .*\(adapter at \d+ ms\)') { $step = 'adapter' }

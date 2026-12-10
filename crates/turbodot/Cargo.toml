@@ -92,4 +92,4 @@ winit = { version = "0.30.13", features = ["android-game-activity"], optional = 
 vello_cpu = { version = "0.5.0", default-features = false, features = ["std", "u8_pipeline"], optional = true }
 # The window's color before its first frame (`window_color`). Version:
 # the one winit builds with, so no second copy is compiled.
-windows-sys = { version = "0.52.0", default-features = false, features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"], optional = true }
+windows-sys = { version = "0.52.0", default-features = false, features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"], optional = true }

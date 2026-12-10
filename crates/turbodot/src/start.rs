@@ -2865,9 +2865,19 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
             if self.draws_on_cpu() {
                 self.redraw_cpu(true);
             }
+            // Off the screen until its picture or its color is in it:
+            // Windows erases a window 20 ms after it puts it on screen.
+            #[cfg(target_os = "windows")]
+            let is_cloaked: bool = window_color::cloak(&window);
             window.set_visible(true);
             #[cfg(target_os = "windows")]
-            window_color::first_picture_is_shown();
+            {
+                window_color::first_picture_is_shown();
+                if is_cloaked {
+                    let on_screen_at: Instant = window_color::uncloak(&window);
+                    log::info!("TURBODOT_BOOT on screen at {} ms", on_screen_at.duration_since(self.boot).as_millis());
+                }
+            }
             // Dead keys / IME composition reach the pages as commits.
             window.set_ime_allowed(true);
             log::info!("TURBODOT_BOOT window at {} ms", self.boot.elapsed().as_millis());
