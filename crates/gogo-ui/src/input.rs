@@ -3181,7 +3181,9 @@ impl Input {
             }
             Phase::Move => {
                 let Some(mut p) = *press else { return events };
-                let dead = |n: NodeId| rt.disabled(page, n) || res.gone(page, n) || res.hidden(page, n);
+                // Out of sight counts the boxes around the node: a Panel
+                // that hides takes its Button's press with it.
+                let dead = |n: NodeId| rt.disabled(page, n) || is_out_of_sight(page, res, n);
                 if p.panning {
                     // The Scroll owns the gesture now: only ITS death ends it;
                     // the child the finger landed on may hide under the pan.
@@ -3410,7 +3412,9 @@ impl Input {
                 // Released inside = inside the pressed node's OWN rect (a dialog
                 // opening under the finger does not turn the tap into a miss),
                 // where it is drawn, as the press took it (GPAR50).
-                let inside = crate::draw::drawn_contains(page, f, p.node, t.at) && !(rt.disabled(page, p.node) || res.gone(page, p.node) || res.hidden(page, p.node));
+                // No tap on a node that is out of sight, by its own line
+                // or by a box around it that hid under the finger.
+                let inside = crate::draw::drawn_contains(page, f, p.node, t.at) && !(rt.disabled(page, p.node) || is_out_of_sight(page, res, p.node));
                 // `tap_pulse=true`: the press feedback plays on the completed
                 // tap (the shipped `button.Pressed += Fx.TapPulse` hook —
                 // Godot's `pressed` fires on release, inside), a turnstile
@@ -4349,6 +4353,37 @@ mod tests {
         assert!(!fx.input.is_pressed(), "disabling mid-drag ends the gesture");
         assert!(!fx.rt.has(s, HELD));
         assert_eq!(value_of(&fx.rt, fx.lay().look(), &fx.page, s), 0.0, "the pre-drag value is back");
+    }
+
+    /// A press ends when a box around the pressed node hides, as it does
+    /// when the node itself hides: the lift is no tap on a Button nobody
+    /// sees, and a move ends the press at once.
+    #[test]
+    fn a_press_ends_when_a_box_around_the_node_hides() {
+        const PAGE: &str = "View v { Panel band halign=left, valign=top { Button b width=100, height=40 } }";
+        let mut fx = Fx::new(PAGE);
+        let b = fx.page.find("b").unwrap();
+        let band = fx.page.find("band").unwrap();
+        fx.touch(Phase::Down, Epx(10.0), Epx(10.0), 0.0);
+        assert!(fx.rt.has(b, HELD));
+        fx.rt.set_visible(&mut fx.page, band, false);
+        let ev = fx.touch(Phase::Up, Epx(10.0), Epx(10.0), 0.1);
+        assert!(!ev.iter().any(|e| matches!(e.kind, EventKind::Activate)), "a lift over a hidden Panel's Button is no tap: {ev:?}");
+
+        let mut fx = Fx::new(PAGE);
+        let b = fx.page.find("b").unwrap();
+        let band = fx.page.find("band").unwrap();
+        fx.touch(Phase::Down, Epx(10.0), Epx(10.0), 0.0);
+        fx.rt.set_visible(&mut fx.page, band, false);
+        fx.touch(Phase::Move, Epx(12.0), Epx(10.0), 0.1);
+        assert!(!fx.input.is_pressed(), "a move after the Panel hid ends the press");
+        assert!(!fx.rt.has(b, HELD));
+
+        // Shown, the same press taps: the check above is the hiding's.
+        let mut fx = Fx::new(PAGE);
+        fx.touch(Phase::Down, Epx(10.0), Epx(10.0), 0.0);
+        let ev = fx.touch(Phase::Up, Epx(10.0), Epx(10.0), 0.1);
+        assert!(ev.iter().any(|e| matches!(e.kind, EventKind::Activate)), "{ev:?}");
     }
 
     /// A node holds one finger at a time: second finger on a held button
