@@ -405,6 +405,61 @@ ideas, and what the code says:
         boxes this page shows none with vello_cpu. Borders, gradients,
         arcs and pictures would have to be tried the same way before
         either is picked.
+  - TRIAL BUILT 2026-12-10. The user the same day: "build The CPU
+    first frame (PF3) - I'd like to test it out compared to the current
+    release/storvald.exe". Built in a copy of the repository at
+    `9530b1f`, outside it; nothing of it is in the repository. The
+    program is `target\trial\storvald_cpu_first.exe` and its changes
+    are `target\trial\cpu_first_frame.diff` beside it.
+    - **What it does.** When the window is made and before it is
+      shown, the pages are laid out at the window's size and drawn on
+      the CPU: boxes by vello_cpu 0.5.0, letters copied from the text
+      engine's sheets, in the draw list's order (letters a later box
+      covers are copied in before that box is drawn). The window
+      copies that picture into itself each time Windows erases it,
+      which Windows does twice while it shows the window. The GPU's
+      first frame replaces it and the picture is freed.
+    - **Measured** with PF1's script, 9 starts, ms from the process's
+      making, beside the release build of the same commit:
+
+      | | release `storvald.exe` | the trial |
+      |---|---|---|
+      | the window shown | 41, in the page's color | 53 (52 to 71), with the page in it |
+      | the page on screen | 419 | 53 |
+      | the GPU's first frame | 419 | 421 |
+
+      notepad.exe: its window at 49, ready at 69. The CPU frame takes
+      10 ms before the window is shown: the pages laid out 2.5 ms, the
+      picture and vello_cpu's context made 2.8 ms, the texts shaped
+      and their letters drawn by the engine 3.0 ms, the boxes rendered
+      0.9 ms, the letters copied in 0.9 ms. The GPU's own first frame
+      then takes 10 ms, not 15: its letters are drawn already.
+    - **Checked by a start line**: Windows asked for the erase twice
+      while the window was shown and took all 1,080 rows of the
+      picture. What is on the glass, and the moment the GPU's frame
+      replaces the picture, are the user's to look at.
+    - **The exe** is 0.8 MB bigger (15.7 MB, from 14.8).
+    - **A first way that was dropped**: the picture as the window
+      class's brush (`CreatePatternBrush`). Not timed apart: the timing
+      that looked slow had a picture file's writing in it.
+    - **Left out of the trial**, each for the real build to settle:
+      - Only the first picture is drawn on the CPU. A tap or a key in
+        the 370 ms before the GPU's first frame is handled and shows
+        with that frame, not sooner.
+      - Not drawn on the CPU: pictures, gradients, arcs, stretched
+        text, carets and selections, turned, swung and wedge-clipped
+        boxes, surfaces an app draws with the GPU. A page with any of
+        them shows them when the GPU's frame comes.
+      - The pages get a frame before the app's GPU hooks have run, and
+        before the pages a user left are opened again; a program that
+        opens another page then would show the first page for 370 ms.
+        Storvald has neither.
+      - A window made bigger before the GPU's frame keeps the picture
+        at its first size.
+      - Windows only.
+    - Switch for a side-by-side look in one program: with the variable
+      `TURBODOT_TRIAL_NO_CPU_FRAME` set, the trial starts as the
+      release build does.
   - DECIDED 2026-12-09 (the user), open point 1: "perf: order above,
     we may not need cpu first frame after if we find things fast
     enough. Having window show up with clear screen to solid color
