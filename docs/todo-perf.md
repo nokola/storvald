@@ -175,15 +175,16 @@ What is NOT the cost, by the same measures: a page's start is about
 | PF3: The first frame is drawn on the CPU | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-10: on Windows the CPU draws every frame until the GPU's first; a window comes on screen at 44 ms with its page in it (first written as "opens at 52 ms with its page in it", which was wrong: see the entry's CORRECTED line) (`DrawWith::CpuThenGpuOnWindows`, the default); what the CPU does not draw yet is PF14; was TODO DECIDED 2026-12-10 (the user, after running the trial): "let's keep it"; the start option's shape is being agreed; was LATER the user 2026-12-09: only if the start is not fast enough after PF4 to PF6 and PF2 | DESIGN | no page for half a second at each start |
 | PF4: The GPU starts on a thread of its own, from the program's first line | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-10 (the user 2026-12-09: "go for 1 for now"): on Direct3D 12 the GPU's thread starts before the window is made; the first frame is 35 ms sooner; in one start of five the window is shown 10 to 18 ms later; was TODO | DESIGN | the window, the page and the GPU are made one after another |
 | PF5: Direct3D's adapter step takes 250 to 300 ms | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-09, measured: it is ONE device, on the graphics card, 234 to 245 ms in the card's driver; nothing to cut, only to move off the main thread (PF4) | MEASURE | half of the wait for the first GPU frame |
-| PF6: The renderer's shader is compiled at every start on Direct3D 12 | P2 | <span style='color:red'>TODO</span> PENDING - the user's pick of a way for the renderer's own shader (63 ms); 2026-12-10: wgpu's two shaders of its own are no longer compiled, 25 ms of each start | MEASURE | 66 to 70 ms of each start |
+| PF6: The renderer's shader is compiled at every start on Direct3D 12 | P2 | <span style='color:orange'>LATER</span> 2026-12-10 (the user: "can stay open for now - good enough at this time, but may need attention later"); was TODO PENDING - the user's pick of a way for the renderer's own shader (63 ms); 2026-12-10: wgpu's two shaders of its own are no longer compiled, 25 ms of each start | MEASURE | 66 to 70 ms of each start |
 | PF7: The release build has no profile of its own | P2 | <span style='color:red'>TODO</span> | MEASURE | a 14.8 MB program; a first start after a reboot reads more of it than it has to |
 | PF8: What winit costs before the window is there | P3 | <span style='color:red'>TODO</span> | MEASURE | 30 to 90 ms before anything is on screen |
 | PF9: What the program itself reads before its first frame | P3 | <span style='color:red'>TODO</span> | MEASURE | not known |
 | PF10: A phone's start | P3 | <span style='color:orange'>LATER</span> | DESIGN | not looked at here |
 | PF11: Speed work that is not a start | P3 | <span style='color:red'>TODO</span> | CARRIED | see the entry |
-| PF13: wgpu makes a table of 1,000,000 view slots at each start | P3 | <span style='color:red'>TODO</span> found 2026-12-10; PROPOSED, the user's to rule | DESIGN | 11 ms of each start on Direct3D 12 |
+| PF13: wgpu makes a table of 1,000,000 view slots at each start | P3 | <span style='color:orange'>LATER</span> 2026-12-10 (the user: "can stay open for now - good enough at this time, but may need attention later"); was TODO found 2026-12-10; PROPOSED, the user's to rule | DESIGN | 11 ms of each start on Direct3D 12 |
+| PF16: A phone's loop turns without rest while its GPU starts | P3 | <span style='color:red'>TODO</span> counted 2026-12-10 on the OnePlus; PROPOSED, the user's to rule | DESIGN | one of a phone's cores is busy for the 0.2 s of each start that its GPU takes to start |
 | PF15: The loop turns without rest while the GPU starts | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-10: the GPU's thread wakes the loop; 17 turns where there were 14,000, the GPU's first frame 9 ms sooner; was TODO found 2026-12-10; PROPOSED, the user's to rule | DESIGN | one CPU core is busy for the 350 ms of each start on a PC |
-| PF14: The CPU does not draw pictures, gradients, arcs, carets, or anything turned | P2 | <span style='color:red'>TODO</span> | DESIGN | a page with any of them shows them only with the GPU's first frame, 370 ms after the rest |
+| PF14: The CPU does not draw pictures, gradients, arcs, carets, or anything turned | P2 | <span style='color:orange'>LATER</span> 2026-12-10 (the user: "can stay open for now - good enough at this time, but may need attention later"); was TODO | DESIGN | a page with any of them shows them only with the GPU's first frame, 370 ms after the rest |
 | PF12: The first frames on Windows' software adapter, the graphics card's after | P1 | <span style='color:gray'>CUT</span> the user 2026-12-10, after trying it: "software adapter drag is super slow, stick to card"; was TODO the user's idea 2026-12-09; tried 2026-12-10: the page at 206 ms on the software adapter, 483 on the card; the switch is not built | DESIGN | no page until the card's driver has made its device, 240 ms and more |
 
 ## The pasted ideas, each checked against TurboDot
@@ -628,6 +629,8 @@ ideas, and what the code says:
       `put_procedure_in`, `copy_first_in`, `class_brush`,
       `PROC_BEFORE`, `is_showing_pictures`, `is_cloaked`,
       `uncloaked_at`.
+    - SEEN 2026-12-10 (the user, `storvald.exe`): "white flash gone,
+      window ok".
   - DECIDED 2026-12-09 (the user), open point 1: "perf: order above,
     we may not need cpu first frame after if we find things fast
     enough. Having window show up with clear screen to solid color
@@ -756,7 +759,7 @@ ideas, and what the code says:
   - Not measured: another PC. A chip's own graphics may make its
     device much faster than this card's driver.
 
-- P2 · <span style='color:red'>TODO</span> · **PF6: The renderer's shader is compiled at every start on Direct3D 12.**
+- P2 · <span style='color:orange'>LATER</span> · **PF6: The renderer's shader is compiled at every start on Direct3D 12.**
   66 ms (2026-11-12) and 70 ms (2026-12-09) for one shader and two
   pipelines. On Vulkan and OpenGL the driver keeps the compiled form
   (3 to 5 ms after the first start). wgpu's default compiler for
@@ -821,6 +824,8 @@ ideas, and what the code says:
     the whole 63 ms without a second place that has to write the
     shader out the same way, and a changed shader or a new wgpu misses
     the file and compiles as today.
+  - LATER 2026-12-10 (the user): "PF14, PF13, PF6 can stay open for
+    now - good enough at this time, but may need attention later".
 
 - P2 · <span style='color:red'>TODO</span> · **PF7: The release build has no profile of its own.**
   The workspace's `Cargo.toml` has a profile for debug builds only.
@@ -877,6 +882,29 @@ ideas, and what the code says:
     optimize the outside crates (335 s before). The user 2026-12-09:
     "Github keep as is".
   CARRIED.
+
+- P3 · <span style='color:red'>TODO</span> · **PF16: A phone's loop turns without rest while its GPU starts.**
+  PF15 gave a PC's loop a wake from the GPU's thread and left
+  Android's loop as it was (`gpu_thread_wakes_loop`): there a starting
+  GPU still keeps the loop awake, and each turn asks for the next.
+  Counted 2026-12-10 (the user: "cound the android loop turns") on the
+  OnePlus One (Adreno 330, GL), FanRust's dev app at Storvald
+  `24f3a8b`, from the count PF15 put in the start line `first gpu
+  frame`: 3,793, 3,856 and 3,350 turns in three warm starts, between
+  the window (44 to 60 ms) and the GPU taken into use (265 to 303 ms);
+  13,915 turns in the start right after the install, which takes the
+  GPU into use at 899 ms.
+  USER SEES: nothing named; one of the phone's four cores is busy for
+  some 0.2 s of every start, while the GPU's thread makes the device
+  and the renderer.
+  PROPOSED (Claude), not agreed, not built: the same wake on Android,
+  where winit's loop waits for the OS's next event. To check first:
+  that a touch in that time, which a phone's loop reads from the
+  device at a frame's start, is still taken at the GPU's first frame;
+  and the start's time on the OnePlus, the build before and after in
+  turns.
+  Check: the count in the start line: a few turns.
+  DESIGN, confidence medium.
 
 - P3 · <span style='color:lightgreen'>DONE</span> · **PF15: The loop turns without rest while the GPU starts.**
   From the window's showing to the GPU's first frame TurboDot's loop
@@ -942,7 +970,7 @@ ideas, and what the code says:
     - Names, Claude's: `gpu_thread_wakes_loop`,
       `is_woken_by_gpu_thread`, `CpuFrames::turns`.
 
-- P2 · <span style='color:red'>TODO</span> · **PF14: The CPU does not draw pictures, gradients, arcs, carets, or anything turned.**
+- P2 · <span style='color:orange'>LATER</span> · **PF14: The CPU does not draw pictures, gradients, arcs, carets, or anything turned.**
   The CPU's renderer (`cpu_frame.rs`, PF3) draws boxes with square and
   round corners and borders, circles, letters and clips. It leaves out:
   pictures, gradients, arcs, stretched text, carets and selections,
@@ -972,8 +1000,12 @@ ideas, and what the code says:
   them, as `the_cpu_draws_both_pages_as_the_gpu_does` does for
   Storvald's two.
   DESIGN, confidence medium.
+  - LATER 2026-12-10 (the user): "PF14, PF13, PF6 can stay open for
+    now - good enough at this time, but may need attention later".
+  - SEEN 2026-12-10 (the user, FanRust's PC program with the CPU's
+    frames): "fanrust looks good enough, for now".
 
-- P3 · <span style='color:red'>TODO</span> · **PF13: wgpu makes a table of 1,000,000 view slots at each start.**
+- P3 · <span style='color:orange'>LATER</span> · **PF13: wgpu makes a table of 1,000,000 view slots at each start.**
   Found 2026-12-10 while PF6 was measured. On Direct3D 12 wgpu makes
   one table for every texture and buffer view a program can have bound
   at once, as big as the device's limit `max_non_sampler_bindings`.
@@ -988,6 +1020,8 @@ ideas, and what the code says:
   app's own GPU code sees.
   Check: PF1's script, the device step.
   DESIGN, confidence medium.
+  - LATER 2026-12-10 (the user): "PF14, PF13, PF6 can stay open for
+    now - good enough at this time, but may need attention later".
 
 - P1 · <span style='color:gray'>CUT</span> · **PF12: The first frames on Windows' software adapter, the graphics card's after.**
   The user, 2026-12-09, on PF5's table: "what happens if we use The
