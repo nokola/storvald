@@ -1,4 +1,4 @@
-# `first_frame_of_list_page` at commit c914adf25e88db5952e7ffbb2120da23513f4599: instructions by function, 17004092 in all.
+# `first_frame_of_list_page` at commit ac39f20fba3fbd13f025e787d5516ddb193f26f1: instructions by function, 17004346 in all.
 # A function's own code only: what it calls is counted at the called function.
 1547203 <gogo_ui::page::Page>::kind_default::{closure#0}
 1280270 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -58,7 +58,7 @@
 53382 <harfrust::buffer::Buffer>::sync
 49692 <parley_engine::shape::shaped_text::FontMetrics>::from_harfrust_font
 49686 <gogo_ui::layout::Lay>::text_extent
-49563 <gogo_text::TextEngine>::measured
+49629 <gogo_text::TextEngine>::measured
 47894 <harfrust::shaper_font::ShaperFont>::default_nominal_glyph
 47430 <gogo_ui::layout::Lay>::stack_min
 46096 <icu_segmenter::provider::v1::BreakState as zerovec::ule::AsULE>::from_unaligned
@@ -92,7 +92,7 @@
 25856 <parley::shape::FontSelector<()> as parley_engine::shape::shaper::FontSelector>::begin_segment
 25480 <gogo_ui::layout::Lay>::seat
 25452 <fontique::collection::Inner>::sync_shared
-24822 __memcmp_avx2_movbe
+24830 __memcmp_avx2_movbe
 24770 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
 24635 gogo_ui::runtime::resolve_into::{closure#46}
 24240 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
@@ -121,7 +121,7 @@
 16160 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeInstanceId, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeInstanceKey, parley_engine::shape::shaper::shape_segment<parley::shape::FontSelector<()>>::{closure#0}::{closure#1}>
 16092 gogo_ui::runtime::own_word
 15756 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeInstanceId, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeInstanceKey, <parley_engine::shape::shaper::Shaper>::font_metrics::{closure#1}>
-15535 <hashbrown::map::HashMap<u64, gogo_text::KeptMeasure, std::hash::random::RandomState>>::insert
+15715 <hashbrown::map::HashMap<u64, gogo_text::KeptMeasure, std::hash::random::RandomState>>::insert
 15352 <read_fonts::model::font::Font>::feature_variations
 15352 core::ptr::drop_glue::<parley_engine::shape::reshape::CachedFragment>
 14544 <harfrust::plan::ShapePlanKey>::matches
