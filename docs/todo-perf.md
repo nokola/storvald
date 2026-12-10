@@ -92,8 +92,8 @@ What is NOT the cost, by the same measures: a page's start is about
 | Title | Pri | Status | Class | If left as-is (what the user hits) |
 |---|---|---|---|---|
 | PF1: One clock for a start, and notepad.exe's time beside it | P1 | <span style='color:red'>TODO</span> | MEASURE | nobody can say how far from the goal a start is |
-| PF2: The window shows the page's background color at once | P2 | <span style='color:red'>TODO</span> | DESIGN | an empty window in the system's color for half a second |
-| PF3: The first frame is drawn on the CPU | P1 | <span style='color:red'>TODO</span> | DESIGN | no page for half a second at each start |
+| PF2: The window shows the page's background color at once | P2 | <span style='color:red'>TODO</span> the user 2026-12-09: "may be enough" in place of PF3 | DESIGN | an empty window in the system's color for half a second |
+| PF3: The first frame is drawn on the CPU | P1 | <span style='color:orange'>LATER</span> the user 2026-12-09: only if the start is not fast enough after PF4 to PF6 and PF2 | DESIGN | no page for half a second at each start |
 | PF4: The GPU starts on a thread of its own, from the program's first line | P1 | <span style='color:red'>TODO</span> | DESIGN | the window, the page and the GPU are made one after another |
 | PF5: Direct3D's adapter step takes 250 to 300 ms | P1 | <span style='color:red'>TODO</span> | MEASURE | half of the wait for the first GPU frame |
 | PF6: The renderer's shader is compiled at every start on Direct3D 12 | P2 | <span style='color:red'>TODO</span> | MEASURE | 66 to 70 ms of each start |
@@ -155,8 +155,11 @@ ideas, and what the code says:
   Check: a start's first shown picture has the page's background color
   at every pixel.
   DESIGN, confidence high.
+  - The user, 2026-12-09: "Having window show up with clear screen to
+    solid color that's the app bg color before GPU is up may be
+    enough". Its place in the order: after PF4 to PF6.
 
-- P1 · <span style='color:red'>TODO</span> · **PF3: The first frame is drawn on the CPU.**
+- P1 · <span style='color:orange'>LATER</span> · **PF3: The first frame is drawn on the CPU.**
   The user's idea (2026-12-09): "eventually we may pre-fill the window
   with software renderer". Today the page is drawn by the GPU alone
   (`gogo-wgpu`); gogo's draw list (`Draw` in `crates/gogo-ui`) names no
@@ -207,6 +210,13 @@ ideas, and what the code says:
   Check: PF1's script shows the page's first picture; a test draws each
   example page with both renderers and compares.
   DESIGN, confidence medium.
+  - DECIDED 2026-12-09 (the user), open point 1: "perf: order above,
+    we may not need cpu first frame after if we find things fast
+    enough. Having window show up with clear screen to solid color
+    that's the app bg color before GPU is up may be enough". So the
+    order is PF1, then PF4 to PF6, then PF2; this point is built only
+    if a start is still not fast enough after those. Open points 2
+    and 3 wait with it.
 
 - P1 · <span style='color:red'>TODO</span> · **PF4: The GPU starts on a thread of its own, from the program's first line.**
   Today `start.rs` makes the window, then on the same thread the GPU

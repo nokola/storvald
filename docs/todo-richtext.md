@@ -71,13 +71,13 @@ For goal 5, PROPOSED by Claude, not agreed:
 
 | Title | Pri | Status | Class | If left as-is (what the user hits) |
 |---|---|---|---|---|
-| RT1: How a rich text is written in a `.gogo` file | P1 | <span style='color:red'>TODO</span> | DESIGN | no bold word, link or picture in a sentence; a sentence is several Labels in a Row that do not wrap as one |
+| RT1: How a rich text is written in a `.gogo` file | P1 | <span style='color:deepskyblue'>DECIDED</span> way C, `text=rich"…"` (the user 2026-12-09) | DESIGN | no bold word, link or picture in a sentence; a sentence is several Labels in a Row that do not wrap as one |
 | RT2: How one paragraph is kept in memory | P1 | <span style='color:red'>TODO</span> | DESIGN | every later part (lay-out, draw, taps, code) is built on it |
 | RT3: How a sentence with parts is translated | P1 | <span style='color:red'>TODO</span> | DESIGN | a sentence cut into pieces is translated piece by piece and reads wrong in languages with another word order |
 | RT4: A picture or a widget inside a line | P2 | <span style='color:red'>TODO</span> | DESIGN | "Press ✓ to save" with the app's own picture cannot be written |
 | RT5: Rich text from Rust | P2 | <span style='color:red'>TODO</span> | DESIGN | a reply or a file read at run time shows as plain text |
 | RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:red'>TODO</span> | DESIGN | a hover on a link, or one new word, lays a whole text out again |
-| RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:red'>TODO</span> | DESIGN | a big file is laid out whole before its first line shows |
+| RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:red'>TODO</span> the user 2026-12-09: gigabytes are left room for, megabytes are built | DESIGN | a big file is laid out whole before its first line shows |
 | RT8: Editing | P3 | <span style='color:orange'>LATER</span> | DESIGN | an Input is one line of plain text |
 | RT9: Markdown and other text made at run time | P2 | <span style='color:red'>TODO</span> | DESIGN | a Markdown file and an AI's reply show their stars |
 | RT10: A tap on a part of a text | P2 | <span style='color:red'>TODO</span> | DESIGN | a link in a sentence is a Button between two Labels |
@@ -85,7 +85,7 @@ For goal 5, PROPOSED by Claude, not agreed:
 
 ## The points
 
-- P1 · <span style='color:red'>TODO</span> · **RT1: How a rich text is written in a `.gogo` file.**
+- P1 · <span style='color:deepskyblue'>DECIDED</span> · **RT1: How a rich text is written in a `.gogo` file.**
   gogo today: a displayed text is a quoted string with an optional
   translation key (`text="new stroke"/newStroke`); `{` opens a node's
   children; `[ ]` is a list value; `$name` is a value of the page or a
@@ -226,6 +226,34 @@ For goal 5, PROPOSED by Claude, not agreed:
   part with no place, a mark with no end), and a picture test of the
   sentence above at three widths.
   DESIGN, confidence medium.
+  - DECIDED 2026-12-09 (the user): "I like way C you proposed,
+    thanks!" and "I like the text=rich"..." as well". So: one sentence
+    with named places, the parts as children (open point 1), spelled
+    with the word `rich` before the string (open point 2). The bracket
+    block and a property of its own are not picked.
+  - Not ruled one by one, and taken as way C's example shows them
+    until the user says otherwise: `**bold**` (point 3), a value
+    straight in the sentence as `{$name}` (point 4), the keyword `Run`
+    (point 5), `[words](name)` for a look on words (point 7).
+  - The user's idea the same day, open point 10: "perhaps allow also
+    rich""..."" and rich"""...""" any number of quotes to encode "
+    without escaping". PROPOSED by Claude on it, not agreed:
+    - **One quote, or three and more; never two.** `""` is the empty
+      string today, so two quotes cannot open a text. C# has the same
+      rule for the same reason.
+    - A string opened with N quotes ends at N quotes. Fewer than N
+      quotes inside it are text. Nothing else changes: `\n`, `\{` and
+      the `/key` after it stay as they are.
+    - **For every string, not for `rich` alone.** `text="""Say "hi"
+      now"""/sayHi` reads the same way. One rule for a string's ends,
+      and `rich` stays one word with one meaning.
+    - **A string of three or more quotes may go over several lines**; a
+      line end with the next line's indent is one space. This is the
+      long sentence's spelling, with no bracket block.
+    - The other spelling for the same need is Rust's own:
+      `rich#"Say "hi" now"#`. Not proposed: quotes alone are what C#,
+      Swift, Kotlin and Python writers know, and gogo's `#` already
+      starts a color.
 
 - P1 · <span style='color:red'>TODO</span> · **RT2: How one paragraph is kept in memory.**
   Today a Label's text is one string id in the draw command
@@ -449,6 +477,7 @@ For goal 5, PROPOSED by Claude, not agreed:
   Open, the user's to rule:
   8. Is a gigabyte file a case to build for now, or one the API must
      only leave room for? PROPOSED: leave room, build for megabytes.
+     DECIDED 2026-12-09 (the user): "gigabytes leave room: yes".
   9. The tree, when it comes: a rope crate with a second tree,
      `gpui_sum_tree`, or a small tree of our own (a few hundred lines,
      no new dependency). Needs a trial.
