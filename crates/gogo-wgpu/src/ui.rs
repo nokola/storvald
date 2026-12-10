@@ -123,6 +123,93 @@ const NO_WEDGE: [f32; 4] = [0.0, 0.0, 0.0, -1.0];
 const NO_SWING: [f32; 4] = [0.0, 1.0, 0.0, 0.0];
 const NO_EYE: [f32; 4] = [0.0; 4];
 
+/// The fourth number of a quad's mask (`Quad::wedge`) at and under which
+/// the mask is a turned clip (`TurnedClip::mask`). A wedge has 0 or more
+/// there, and no mask has -1 (`NO_WEDGE`).
+const TURNED_CLIP_MASK_W: f32 = -2.0;
+
+/// A clip pushed inside a turn (`Draw::ClipPush` after a
+/// `Draw::RotatePush`): its rectangle in the turned box's own axes, in
+/// device px before the turn, and the turn it was pushed under.
+///
+/// Needed because a scissor has screen-straight sides: a Scroll in a
+/// card turned by 20 degrees was cut along the rectangle the Scroll had
+/// before the turn.
+///
+/// Mechanism: the scissor takes the screen-straight box around the
+/// turned rectangle (`bounds`), and each quad under the clip carries
+/// the rectangle in its mask slot (`mask`). Only the `turned_clip`
+/// pipeline of a `PipelinePair` reads it there, so a frame with no such
+/// clip runs the shaders it ran before.
+///
+/// A box turned again INSIDE the clip is cut by the scissor's box
+/// alone: its quads turn about another center, and the mask is in the
+/// clip's axes. A wedge inside the clip keeps its own mask and loses
+/// the clip's.
+#[derive(Clone, Copy, PartialEq)]
+struct TurnedClip {
+    /// x, y, width, height.
+    rect: [f32; 4],
+    /// sin, cos, center x, center y, as `Quad::rot`.
+    rot: [f32; 4],
+}
+
+impl TurnedClip {
+    /// What a quad under this clip carries in its mask slot: the
+    /// rectangle's center x and y, its half width, and its half height
+    /// as `TURNED_CLIP_MASK_W - half height` (ui_turned_clip.wgsl reads
+    /// it back).
+    fn mask(&self) -> [f32; 4] {
+        let [x, y, w, h] = self.rect;
+        [x + w * 0.5, y + h * 0.5, w * 0.5, TURNED_CLIP_MASK_W - h * 0.5]
+    }
+
+    /// The screen-straight box around the turned rectangle: left, top,
+    /// right, bottom.
+    fn bounds(&self) -> [f32; 4] {
+        let [sin, cos, cx, cy] = self.rot;
+        let [x, y, w, h] = self.rect;
+        let mut bounds: [f32; 4] = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+        for (px, py) in [(x, y), (x + w, y), (x, y + h), (x + w, y + h)] {
+            // The vertex stage's own turn (ui.wgsl `vs_main`).
+            let (rx, ry): (f32, f32) = (px - cx, py - cy);
+            let (tx, ty): (f32, f32) = (cx + rx * cos - ry * sin, cy + rx * sin + ry * cos);
+            bounds = [bounds[0].min(tx), bounds[1].min(ty), bounds[2].max(tx), bounds[3].max(ty)];
+        }
+        bounds
+    }
+
+    /// This clip inside `outer`, a clip of the same turn: the part of
+    /// the rectangle both have.
+    fn within(&self, outer: &TurnedClip) -> TurnedClip {
+        let x0: f32 = self.rect[0].max(outer.rect[0]);
+        let y0: f32 = self.rect[1].max(outer.rect[1]);
+        let x1: f32 = (self.rect[0] + self.rect[2]).min(outer.rect[0] + outer.rect[2]);
+        let y1: f32 = (self.rect[1] + self.rect[3]).min(outer.rect[1] + outer.rect[3]);
+        TurnedClip { rect: [x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0)], rot: self.rot }
+    }
+}
+
+/// ui.wgsl's `vs_main` and `fs_main`, as written there: the two lines
+/// `turned_clip_shader` turns into plain functions.
+const VS_MAIN_HEAD: &str = "@vertex\nfn vs_main(@builtin(vertex_index) vi: u32, q: Quad) -> VsOut {";
+const FS_MAIN_HEAD: &str = "@fragment\nfn fs_main(in: VsOut) -> @location(0) vec4<f32> {";
+
+/// The shader of a `PipelinePair`'s `turned_clip` pipeline: ui.wgsl
+/// with its `vs_main` as the function `place` and its `fs_main` as the
+/// function `shade`, and ui_turned_clip.wgsl's two entry points after
+/// them.
+///
+/// Needed so the clip's shader draws every kind of quad with ui.wgsl's
+/// own code, with no second copy of it to keep the same, and so ui.wgsl
+/// itself stays as it is for every other quad.
+fn turned_clip_shader() -> String {
+    let base: String = include_str!("ui.wgsl").replace("\r\n", "\n");
+    let placed: String = base.replacen(VS_MAIN_HEAD, "fn place(vi: u32, q: Quad) -> VsOut {", 1);
+    let shaded: String = placed.replacen(FS_MAIN_HEAD, "fn shade(in: VsOut) -> vec4<f32> {", 1);
+    shaded + include_str!("ui_turned_clip.wgsl")
+}
+
 /// The largest size (device px) a `text_fit=stretch` glyph is rasterized
 /// at: near the rect's larger side below this, so only the squashed axis
 /// loses detail; a page-sized bubble stretches a glyph of this size
@@ -175,6 +262,10 @@ struct Batch {
     /// Every quad of it is one `fs_plain` draws (`UiRenderer::quad_is_plain`),
     /// so it takes a `PipelinePair`'s `plain` pipeline.
     plain: bool,
+    /// Every quad of it is under a clip inside a turned box
+    /// (`TurnedClip`), so it takes a `PipelinePair`'s `turned_clip`
+    /// pipeline.
+    turned_clip: bool,
     /// A `Surface draw=gpu`'s place, by its index in
     /// `UiRenderer::gpu_places`: no quads, the program's own draw calls
     /// run here instead.
@@ -196,6 +287,19 @@ struct Batch {
 struct PipelinePair {
     full: wgpu::RenderPipeline,
     plain: wgpu::RenderPipeline,
+    /// For quads under a clip inside a turned box (`TurnedClip`): `full`
+    /// with the clip's mask. `None` until a frame has such a clip
+    /// (`UiRenderer::make_turned_clip_pipelines`), so a program with
+    /// none never compiles it.
+    turned_clip: Option<wgpu::RenderPipeline>,
+}
+
+/// Which pipeline of a `PipelinePair` a batch takes.
+#[derive(Clone, Copy, PartialEq)]
+enum PipelineOf {
+    Full,
+    Plain,
+    TurnedClip,
 }
 
 /// The quad classes `UiRenderer::debug_set_class_log` counts per frame, in
@@ -307,6 +411,16 @@ pub struct UiRenderer {
     module: wgpu::ShaderModule,
     pipeline_layout: wgpu::PipelineLayout,
     tile_pipelines: Option<PipelinePair>,
+    /// The shader of the `turned_clip` pipelines (`turned_clip_shader`);
+    /// `None` until the first frame with a clip inside a turned box.
+    turned_clip_module: Option<wgpu::ShaderModule>,
+    /// This frame has a clip inside a turned box (`TurnedClip`), from
+    /// the clip's push on. Until then no quad of the frame is asked for
+    /// a turned clip's mask, and a frame with none never is.
+    has_turned_clip: bool,
+    /// `prepare_pass`'s scratch stack beside `clips`: for each clip
+    /// pushed, the turned clip it is, or `None` for a scissor alone.
+    turned_clips: Vec<Option<TurnedClip>>,
     screen_buffer: wgpu::Buffer,
     screen_bind: wgpu::BindGroup,
     /// The size the screen uniform holds on the GPU: written only when
@@ -488,6 +602,9 @@ impl UiRenderer {
             module,
             pipeline_layout,
             tile_pipelines: None,
+            turned_clip_module: None,
+            has_turned_clip: false,
+            turned_clips: Vec::new(),
             screen_buffer,
             screen_bind,
             screen_written: None,
@@ -543,7 +660,28 @@ impl UiRenderer {
     /// format, or a tile's — and the depth format of its pass (`None`:
     /// the pass has no depth buffer).
     fn make_pipelines(device: &wgpu::Device, module: &wgpu::ShaderModule, layout: &wgpu::PipelineLayout, format: wgpu::TextureFormat, depth_format: Option<wgpu::TextureFormat>) -> PipelinePair {
-        PipelinePair { full: Self::make_pipeline(device, module, layout, format, depth_format, "fs_main"), plain: Self::make_pipeline(device, module, layout, format, depth_format, "fs_plain") }
+        PipelinePair { full: Self::make_pipeline(device, module, layout, format, depth_format, "vs_main", "fs_main"), plain: Self::make_pipeline(device, module, layout, format, depth_format, "vs_main", "fs_plain"), turned_clip: None }
+    }
+
+    /// Makes the `turned_clip` pipeline of the screen's pair, and of the
+    /// tile's pair if there is one, where it is not made yet.
+    ///
+    /// Needed at the first frame that has a clip inside a turned box,
+    /// and not before: the shader's compile is that frame's, and a
+    /// program with no such clip never pays it.
+    fn make_turned_clip_pipelines(&mut self, device: &wgpu::Device) {
+        if self.pipelines.turned_clip.is_some() && self.tile_pipelines.as_ref().is_none_or(|tile: &PipelinePair| tile.turned_clip.is_some()) {
+            return;
+        }
+        let module: &wgpu::ShaderModule = self.turned_clip_module.get_or_insert_with(|| device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("ui turned clip"), source: wgpu::ShaderSource::Wgsl(turned_clip_shader().into()) }));
+        if self.pipelines.turned_clip.is_none() {
+            self.pipelines.turned_clip = Some(Self::make_pipeline(device, module, &self.pipeline_layout, self.target_format, self.depth_format, "vs_turned_clip", "fs_turned_clip"));
+        }
+        if let Some(tile) = self.tile_pipelines.as_mut() {
+            if tile.turned_clip.is_none() {
+                tile.turned_clip = Some(Self::make_pipeline(device, module, &self.pipeline_layout, Self::TILE_FORMAT, None, "vs_turned_clip", "fs_turned_clip"));
+            }
+        }
     }
 
     /// A pipeline that writes depth 1.0, the far end, over all of the
@@ -564,16 +702,16 @@ impl UiRenderer {
         })
     }
 
-    /// One UI pipeline for one target format, with `fragment_entry` of
-    /// ui.wgsl as its fragment stage. With a `depth_format` it names
+    /// One UI pipeline for one target format, with `vertex_entry` and
+    /// `fragment_entry` of `module` as its two stages. With a `depth_format` it names
     /// that format and leaves depth alone: gogo draws in paint order.
-    fn make_pipeline(device: &wgpu::Device, module: &wgpu::ShaderModule, layout: &wgpu::PipelineLayout, format: wgpu::TextureFormat, depth_format: Option<wgpu::TextureFormat>, fragment_entry: &str) -> wgpu::RenderPipeline {
+    fn make_pipeline(device: &wgpu::Device, module: &wgpu::ShaderModule, layout: &wgpu::PipelineLayout, format: wgpu::TextureFormat, depth_format: Option<wgpu::TextureFormat>, vertex_entry: &str, fragment_entry: &str) -> wgpu::RenderPipeline {
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("ui"),
             layout: Some(layout),
             vertex: wgpu::VertexState {
                 module,
-                entry_point: Some("vs_main"),
+                entry_point: Some(vertex_entry),
                 compilation_options: Default::default(),
                 buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: std::mem::size_of::<Quad>() as u64,
@@ -1059,6 +1197,9 @@ impl UiRenderer {
         text.start_frame();
         self.free_dropped_big_glyphs(device, text);
         self.prepare_pass(device, pages, px_per_epx, screen, text, locale);
+        if self.has_turned_clip {
+            self.make_turned_clip_pipelines(device);
+        }
         self.stage_ends(PrepareStage::Pass);
         self.stage_begins(PrepareStage::Atlas);
         self.sync_atlas(queue, text);
@@ -1214,6 +1355,7 @@ impl UiRenderer {
         let to_px = |length: Epx| -> f32 { (length * px_per_epx).0 };
         self.quads.clear();
         self.batches.clear();
+        self.has_turned_clip = false;
         self.gpu_places.clear();
         self.skipped = 0;
         self.culled = 0;
@@ -1256,6 +1398,12 @@ impl UiRenderer {
         let mut rots: Vec<[f32; 4]> = std::mem::take(&mut self.rots);
         let mut wedges: Vec<[f32; 4]> = std::mem::take(&mut self.wedges);
         let mut swings: Vec<([f32; 4], [f32; 4])> = std::mem::take(&mut self.swings);
+        let mut turned: Vec<Option<TurnedClip>> = std::mem::take(&mut self.turned_clips);
+        turned.clear();
+        // The mask of the innermost clip inside a turned box, for a
+        // quad of that same turn; `NO_WEDGE` with none. A wedge's mask
+        // goes over it.
+        let mut clip_mask: [f32; 4] = NO_WEDGE;
         let mut glyphs: Vec<gogo_text::GlyphQuad> = std::mem::take(&mut self.glyphs);
         let mut surface_draws: Vec<Draw> = std::mem::take(&mut self.surface_draws);
         clips.clear();
@@ -1489,7 +1637,7 @@ impl UiRenderer {
                     let is_viewport_legal: bool = r[2] <= self.max_viewport_px && r[3] <= self.max_viewport_px;
                     if right > left && bottom > top && is_viewport_legal {
                         self.gpu_places.push(SurfacePlace { page: page as *const Page as usize, surface: *surface, rect_px: RectPx::new(r[0], r[1], r[2], r[3]), visible_px: [left as u32, top as u32, (right - left) as u32, (bottom - top) as u32], px_per_epx, opacity: *alpha, target_format: self.target_format, depth_format: self.depth_format, has_depth: has_depth && self.depth_format.is_some() });
-                        self.batches.push(Batch { first: batch_first, count: 0, scissor: current, tex: ATLAS, pixel: false, plain: false, gpu_surface: Some((self.gpu_places.len() - 1) as u32) });
+                        self.batches.push(Batch { first: batch_first, count: 0, scissor: current, tex: ATLAS, pixel: false, plain: false, turned_clip: false, gpu_surface: Some((self.gpu_places.len() - 1) as u32) });
                     }
                 }
                 Draw::Image { rect, image, tint, fit, window, sampling } => {
@@ -1541,10 +1689,29 @@ impl UiRenderer {
                 Draw::ClipPush(rect) => {
                     self.close_batch(&mut batch_first, current, current_tex, current_pixel);
                     let r = px_box(rect);
-                    let x = r[0].max(0.0).floor() as u32;
-                    let y = r[1].max(0.0).floor() as u32;
-                    let right = (r[0] + r[2]).min(screen.w as f32).ceil() as u32;
-                    let bottom = (r[1] + r[3]).min(screen.h as f32).ceil() as u32;
+                    // A clip inside a turn is turned with it
+                    // (`TurnedClip`): the scissor takes the box around
+                    // it. Sin 0 with cos 1 is no turn.
+                    let mut bounds: [f32; 4] = [r[0], r[1], r[0] + r[2], r[1] + r[3]];
+                    if rot[0] != 0.0 || rot[1] < 0.0 {
+                        let mut own = TurnedClip { rect: r, rot };
+                        if let Some(outer) = turned.iter().rev().flatten().next().filter(|outer: &&TurnedClip| outer.rot == rot) {
+                            own = own.within(outer);
+                        }
+                        bounds = own.bounds();
+                        turned.push(Some(own));
+                        self.has_turned_clip = true;
+                    } else {
+                        turned.push(None);
+                    }
+                    clip_mask = Self::turned_clip_mask(&turned, rot);
+                    if wedges.is_empty() {
+                        wedge = clip_mask;
+                    }
+                    let x = bounds[0].max(0.0).floor() as u32;
+                    let y = bounds[1].max(0.0).floor() as u32;
+                    let right = bounds[2].min(screen.w as f32).ceil() as u32;
+                    let bottom = bounds[3].min(screen.h as f32).ceil() as u32;
                     let mut clip = [x, y, right.saturating_sub(x), bottom.saturating_sub(y)];
                     if let Some(outer) = current {
                         let x2 = clip[0].max(outer[0]);
@@ -1559,12 +1726,21 @@ impl UiRenderer {
                 Draw::ClipPop => {
                     self.close_batch(&mut batch_first, current, current_tex, current_pixel);
                     clips.pop();
+                    turned.pop();
                     current = clips.last().copied();
+                    clip_mask = Self::turned_clip_mask(&turned, rot);
+                    if wedges.is_empty() {
+                        wedge = clip_mask;
+                    }
                 }
                 Draw::RotatePush { angle, cx, cy } => {
                     let (sin, cos) = angle.to_radians().sin_cos();
                     rots.push([sin, cos, to_px(*cx), to_px(*cy)]);
                     rot = *rots.last().unwrap();
+                    clip_mask = Self::turned_clip_mask(&turned, rot);
+                    if wedges.is_empty() {
+                        wedge = clip_mask;
+                    }
                 }
                 Draw::WedgePush { cx, cy, from, span } => {
                     // The mask discards fragments outside the wedge; a
@@ -1575,11 +1751,15 @@ impl UiRenderer {
                 }
                 Draw::WedgePop => {
                     wedges.pop();
-                    wedge = wedges.last().copied().unwrap_or(NO_WEDGE);
+                    wedge = wedges.last().copied().unwrap_or(clip_mask);
                 }
                 Draw::RotatePop => {
                     rots.pop();
                     rot = rots.last().copied().unwrap_or(NO_ROT);
+                    clip_mask = Self::turned_clip_mask(&turned, rot);
+                    if wedges.is_empty() {
+                        wedge = clip_mask;
+                    }
                 }
                 Draw::SwingPush { angle, pivot_x, cx, cy, focal } => {
                     // A nested swing keeps only the innermost (the page
@@ -1616,6 +1796,7 @@ impl UiRenderer {
         self.rots = rots;
         self.wedges = wedges;
         self.swings = swings;
+        self.turned_clips = turned;
         self.glyphs = glyphs;
         if let Some(timings) = self.timings.as_mut() {
             timings.text_shaped(text_secs);
@@ -1711,6 +1892,10 @@ impl UiRenderer {
     /// glyph, or a rect without a border (square or rounded corners),
     /// outside any wedge mask.
     ///
+    /// WARNING: it does not look for a turned clip's mask
+    /// (`quad_is_under_turned_clip`); `push_batch_split_by_plain` asks
+    /// that first, in a frame that has such a clip.
+    ///
     /// Needed because `fs_plain` has no code for a border, a circle, a
     /// gradient, an arc, per-corner radii or a wedge mask: such a quad sent
     /// to it would draw as a flat rect.
@@ -1721,6 +1906,23 @@ impl UiRenderer {
         let kind: f32 = q.params[2];
         let borderless_rect: bool = kind == KIND_RECT && q.params[1] == 0.0;
         q.wedge[3] < 0.0 && (kind == KIND_IMAGE || kind == KIND_GLYPH || borderless_rect)
+    }
+
+    /// Whether `q` carries a turned clip in its mask slot
+    /// (`TurnedClip::mask`): only a `PipelinePair`'s `turned_clip`
+    /// pipeline cuts it.
+    fn quad_is_under_turned_clip(q: &Quad) -> bool {
+        q.wedge[3] <= TURNED_CLIP_MASK_W
+    }
+
+    /// The mask a quad turned by `rot` gets from the clips pushed so
+    /// far (`turned`): the innermost turned clip's, when that clip was
+    /// pushed under the same turn; `NO_WEDGE` otherwise.
+    fn turned_clip_mask(turned: &[Option<TurnedClip>], rot: [f32; 4]) -> [f32; 4] {
+        match turned.iter().rev().flatten().next() {
+            Some(clip) if clip.rot == rot => clip.mask(),
+            _ => NO_WEDGE,
+        }
     }
 
     /// Notes, per quad class, the quads of this frame and the share of the
@@ -1764,17 +1966,26 @@ impl UiRenderer {
         self.classes_line = Some(line.join("; "));
     }
 
-    /// One batch per run of plain / not plain quads in `first..end`, in
-    /// draw order, so each run takes its own pipeline of a `PipelinePair`.
+    /// One batch per run of quads of one pipeline (plain, under a turned
+    /// clip, or neither) in `first..end`, in draw order, so each run
+    /// takes its own pipeline of a `PipelinePair`.
     fn push_batch_split_by_plain(&mut self, first: u32, end: u32, scissor: Option<[u32; 4]>, tex: TexId, pixel: bool) {
+        // (plain, under a turned clip). A frame with no turned clip so
+        // far asks each quad the one question it was asked before there
+        // were such clips.
+        let has_turned_clip: bool = self.has_turned_clip;
+        let pipeline_of = |q: &Quad| -> (bool, bool) {
+            let is_turned: bool = has_turned_clip && Self::quad_is_under_turned_clip(q);
+            (!is_turned && Self::quad_is_plain(q), is_turned)
+        };
         let mut run_first: u32 = first;
-        let mut run_plain: bool = Self::quad_is_plain(&self.quads[first as usize]);
+        let mut run: (bool, bool) = pipeline_of(&self.quads[first as usize]);
         for i in first + 1..=end {
-            let plain: bool = i < end && Self::quad_is_plain(&self.quads[i as usize]);
-            if i == end || plain != run_plain {
-                self.batches.push(Batch { first: run_first, count: i - run_first, scissor, tex, pixel, plain: run_plain, gpu_surface: None });
+            let next: (bool, bool) = if i < end { pipeline_of(&self.quads[i as usize]) } else { run };
+            if i == end || next != run {
+                self.batches.push(Batch { first: run_first, count: i - run_first, scissor, tex, pixel, plain: run.0, turned_clip: run.1, gpu_surface: None });
                 run_first = i;
-                run_plain = plain;
+                run = next;
             }
         }
     }
@@ -1830,7 +2041,7 @@ impl UiRenderer {
             return 0;
         }
         let mut draw_calls: u32 = 0;
-        let mut plain_set: bool = false;
+        let mut pipeline_set: PipelineOf = PipelineOf::Full;
         let bind = |pass: &mut wgpu::RenderPass<'_>| {
             pass.set_pipeline(&pipelines.full);
             pass.set_bind_group(0, &self.screen_bind, &[]);
@@ -1864,7 +2075,7 @@ impl UiRenderer {
                     // whole target and this renderer's pipeline again.
                     pass.set_viewport(0.0, 0.0, self.screen.w as f32, self.screen.h as f32, 0.0, 1.0);
                     bind(pass);
-                    plain_set = false;
+                    pipeline_set = PipelineOf::Full;
                 }
                 continue;
             }
@@ -1873,10 +2084,22 @@ impl UiRenderer {
                 Some(_) => continue,
                 None => pass.set_scissor_rect(0, 0, self.screen.w, self.screen.h),
             }
-            let plain: bool = b.plain && !full_only;
-            if plain != plain_set {
-                pass.set_pipeline(if plain { &pipelines.plain } else { &pipelines.full });
-                plain_set = plain;
+            let wanted: PipelineOf = if b.turned_clip {
+                PipelineOf::TurnedClip
+            } else if b.plain && !full_only {
+                PipelineOf::Plain
+            } else {
+                PipelineOf::Full
+            };
+            if wanted != pipeline_set {
+                pass.set_pipeline(match wanted {
+                    PipelineOf::Plain => &pipelines.plain,
+                    // Made by the `prepare` of this frame; without it
+                    // the quads draw uncut inside the scissor's box.
+                    PipelineOf::TurnedClip => pipelines.turned_clip.as_ref().unwrap_or(&pipelines.full),
+                    PipelineOf::Full => &pipelines.full,
+                });
+                pipeline_set = wanted;
             }
             let t = &self.textures[b.tex as usize];
             pass.set_bind_group(1, if b.pixel { &t.bind_group_pixel } else { &t.bind_group }, &[]);
@@ -1917,6 +2140,9 @@ impl UiRenderer {
         self.prepare_pages(device, queue, &[(shifted.as_slice(), page)], px_per_epx, size, text, locale);
         if self.tile_pipelines.is_none() {
             self.tile_pipelines = Some(Self::make_pipelines(device, &self.module, &self.pipeline_layout, Self::TILE_FORMAT, None));
+        }
+        if self.has_turned_clip {
+            self.make_turned_clip_pipelines(device);
         }
         let tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("ui tile"),
@@ -2261,6 +2487,56 @@ fn fill_map(map: &mut [u8], positions: &[f32]) {
             }
         }
         *slot = pair.min(255) as u8;
+    }
+}
+
+#[cfg(test)]
+mod turned_clip_tests {
+    use super::*;
+
+    /// The turned clip's shader has ui.wgsl's two entry points as plain
+    /// functions, once each, and its own two entry points.
+    ///
+    /// Needed because the two are found by their first lines as text: a
+    /// change to either line in ui.wgsl would leave the shader with two
+    /// `vs_main` or none, and the first clip inside a turned box would
+    /// stop the program.
+    #[test]
+    fn the_turned_clip_shader_takes_both_of_ui_wgsls_stages_as_functions() {
+        let base: String = include_str!("ui.wgsl").replace("\r\n", "\n");
+        assert_eq!(base.matches(VS_MAIN_HEAD).count(), 1, "ui.wgsl's `vs_main` line");
+        assert_eq!(base.matches(FS_MAIN_HEAD).count(), 1, "ui.wgsl's `fs_main` line");
+        let shader: String = turned_clip_shader();
+        assert_eq!(shader.matches("fn place(vi: u32, q: Quad) -> VsOut {").count(), 1);
+        assert_eq!(shader.matches("fn shade(in: VsOut) -> vec4<f32> {").count(), 1);
+        assert_eq!(shader.matches("fn vs_main(").count(), 0);
+        assert_eq!(shader.matches("fn fs_main(").count(), 0);
+        assert_eq!(shader.matches("fn vs_turned_clip(").count(), 1);
+        assert_eq!(shader.matches("fn fs_turned_clip(").count(), 1);
+    }
+
+    /// A turned clip's mask is told from a wedge and from no mask by
+    /// its fourth number, whatever the clip's size.
+    #[test]
+    fn a_turned_clips_mask_is_told_from_a_wedge_and_from_none() {
+        let rot: [f32; 4] = [0.5, 0.866, 10.0, 10.0];
+        for rect in [[0.0, 0.0, 0.0, 0.0], [5.0, 7.0, 100.0, 40.0], [-50.0, -60.0, 3000.0, 2000.0]] {
+            let mask: [f32; 4] = TurnedClip { rect, rot }.mask();
+            assert!(mask[3] <= TURNED_CLIP_MASK_W, "{mask:?}");
+            assert_eq!([mask[0], mask[1], mask[2], TURNED_CLIP_MASK_W - mask[3]], [rect[0] + rect[2] * 0.5, rect[1] + rect[3] * 0.5, rect[2] * 0.5, rect[3] * 0.5]);
+        }
+        assert!(NO_WEDGE[3] > TURNED_CLIP_MASK_W && NO_WEDGE[3] < 0.0);
+    }
+
+    /// The scissor's box of a clip turned a quarter about its own
+    /// center is the rectangle with its sides swapped.
+    #[test]
+    fn a_turned_clips_scissor_is_the_box_around_the_turned_rectangle() {
+        let quarter: TurnedClip = TurnedClip { rect: [100.0, 100.0, 200.0, 100.0], rot: [1.0, 0.0, 200.0, 150.0] };
+        let bounds: [f32; 4] = quarter.bounds();
+        for (got, want) in bounds.iter().zip([150.0, 50.0, 250.0, 250.0]) {
+            assert!((got - want).abs() < 0.001, "{bounds:?}");
+        }
     }
 }
 

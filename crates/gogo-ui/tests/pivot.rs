@@ -393,3 +393,30 @@ View v { Button b text=\"x\", width=100, height=50, halign=right, valign=bottom
     assert_eq!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, Epx(100.0), Epx(50.0)), (Phase::Up, Epx(250.0), Epx(50.0))]), ["activate"]);
     assert!(press_kinds(&page, &mut rt, &mut input, &[(Phase::Down, Epx(100.0), Epx(50.0)), (Phase::Up, Epx(60.0), Epx(50.0))]).is_empty(), "a lift at 60 is a slide-off");
 }
+
+/// A clip inside a turned box takes touches where it is drawn: inside
+/// the turned rectangle, and nowhere outside it.
+///
+/// Needed because the renderer turns such a clip with its box: a check
+/// against the rectangle before the turn would take a tap on a corner
+/// that shows nothing, and refuse one on a part that shows.
+#[test]
+fn a_clip_inside_a_turned_box_takes_touches_where_it_is_drawn() {
+    let c = compile("View v { Panel card width=200, height=200, halign=center, valign=center, clip_contents=true { Rectangle ink width=400, height=400, interactive=true } }", &|_| None);
+    assert!(!gogo_ui::has_errors(&c.diags), "{:#?}", c.diags);
+    let page: Page = c.page;
+    let (card, ink): (NodeId, NodeId) = (page.find("card").unwrap(), page.find("ink").unwrap());
+    let mut rt = Runtime::new(&page);
+    rt.set_prop(card, prop::ROTATE, 45.0);
+    let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
+    assert_eq!(f.frame().rects()[card], RectEpx::new(100.0, 100.0, 200.0, 200.0), "the fixture: the card in the middle");
+    // The card turned by 45 degrees about (200, 200) is a diamond whose
+    // tips are 141 from the center.
+    assert_eq!(hit(&page, f.frame(), PointEpx::new(200.0, 330.0), false), Some(ink), "under the diamond's lower tip: outside the card's rectangle before the turn, inside the turned one");
+    assert_ne!(hit(&page, f.frame(), PointEpx::new(295.0, 295.0), false), Some(ink), "a corner of the rectangle before the turn: the turned card does not reach it");
+    // Not turned, the same two points the other way round.
+    let rt = Runtime::new(&page);
+    let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
+    assert_ne!(hit(&page, f.frame(), PointEpx::new(200.0, 330.0), false), Some(ink));
+    assert_eq!(hit(&page, f.frame(), PointEpx::new(295.0, 295.0), false), Some(ink));
+}

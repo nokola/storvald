@@ -953,3 +953,67 @@ fn a_text_taller_than_the_screen_shapes_the_lines_in_view_alone() {
     assert!(whole_work.letters_drawn >= work.letters_drawn + 10 && whole.quad_count() == 60, "the digits under the screen's end are drawn too: {whole_work:?}, {} quads", whole.quad_count());
     assert!(pixels == read_back(&device, &queue, &want), "the picture with every line shaped");
 }
+
+/// A card that clips, 200 px a side in the middle of a 400 px tile,
+/// with white ink twice its size inside it.
+const PAGE_CLIPPING_CARD: &str = r#"
+View card background=#000000 {
+    Panel hello width=200, height=200, halign=center, valign=center, clip_contents=true {
+        Rectangle ink width=400, height=400, color=#FFFFFF
+    }
+}
+"#;
+
+/// The tile the clipping card is drawn on.
+const CARD_TILE: WholeSizePx = WholeSizePx::new(400, 400);
+
+/// `PAGE_CLIPPING_CARD` on `CARD_TILE`, its card turned by `angle`
+/// degrees about its center; the pixels, and whether a pixel is white.
+fn clipping_card_tile(angle: f32, device: &wgpu::Device, queue: &wgpu::Queue) -> Vec<u8> {
+    let compiled: Compiled = compile(PAGE_CLIPPING_CARD, &|_| None);
+    assert!(!has_errors(&compiled.diags), "{:?}", compiled.diags);
+    let page: Page = compiled.page;
+    let mut runtime: Runtime = Runtime::new(&page);
+    runtime.set_prop(page.find("hello").expect("the card"), gogo_ui::prop::ROTATE, angle);
+    let text: RefCell<TextEngine> = engine();
+    let screen: RectEpx = RectEpx::new(0.0, 0.0, CARD_TILE.w as f32, CARD_TILE.h as f32);
+    let measure = EpxMeasure { engine: &text, px_per_epx: PxPerEpx(1.0), font: None, images: &[] };
+    let kept: KeptFrame = KeptFrame::fresh(&page, resolve(&page, &runtime), screen, &measure);
+    let draws: Vec<Draw> = draw(&page, kept.frame());
+    let mut ui: UiRenderer = UiRenderer::new(device, wgpu::TextureFormat::Rgba8Unorm, None);
+    let tile: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_to_texture(device, queue, &draws, &page, &mut text.borrow_mut(), None, PxPerEpx(1.0), PointEpx::ZERO, CARD_TILE);
+    read_back(device, queue, &tile)
+}
+
+/// The red of the pixel at (`x`, `y`) of a `CARD_TILE` picture.
+fn card_red(pixels: &[u8], x: u32, y: u32) -> u8 {
+    pixels[((y * CARD_TILE.w + x) * 4) as usize]
+}
+
+/// A clip inside a turned box cuts along the turned box's sides.
+///
+/// Needed because a scissor has screen-straight sides: the card turned
+/// by 45 degrees was cut along the square it was before the turn, so
+/// its four tips were missing and its ink showed in the corners the
+/// turned card does not reach.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn a_clip_inside_a_turned_box_cuts_along_the_turned_sides() {
+    let (device, queue) = device();
+    let turned: Vec<u8> = clipping_card_tile(45.0, &device, &queue);
+    // The card turned about (200, 200) is a diamond with its tips 141 px
+    // from the center.
+    assert_eq!(card_red(&turned, 200, 330), 0xFF, "ink under the lower tip: outside the square before the turn, inside the turned card");
+    assert_eq!(card_red(&turned, 200, 70), 0xFF, "ink under the upper tip");
+    assert_eq!(card_red(&turned, 295, 295), 0x00, "no ink in a corner of the square before the turn");
+    assert_eq!(card_red(&turned, 105, 105), 0x00, "no ink in the opposite corner");
+    assert_eq!(card_red(&turned, 200, 200), 0xFF, "ink in the middle");
+    // A side of the diamond runs through (270, 270): half covered, the
+    // ramp a turned side has.
+    let on_the_side: u8 = card_red(&turned, 270, 271);
+    assert!(on_the_side > 0x10 && on_the_side < 0xF0, "a turned side is a ramp, not a step: {on_the_side}");
+    // Not turned, the same card is cut by the scissor, as before.
+    let straight: Vec<u8> = clipping_card_tile(0.0, &device, &queue);
+    assert_eq!(card_red(&straight, 200, 330), 0x00, "no ink under the square");
+    assert_eq!(card_red(&straight, 295, 295), 0xFF, "ink in the square's corner");
+}

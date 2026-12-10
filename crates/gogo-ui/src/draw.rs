@@ -760,9 +760,6 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
     if let Some(p) = patch.as_deref_mut() {
         p.clip[id.index()] = clip;
     }
-    if clip {
-        out.push(Draw::ClipPush(rect));
-    }
     // GP33 `automatic=arc`: the wedge [from, from + fraction x sweep] is
     // the mask this slot's content shows through — content-independent
     // (a Gradient ring under it reveals by value the same way), and hits
@@ -781,6 +778,12 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
     let rotated = motion.rotate != 0.0;
     if rotated {
         out.push(Draw::RotatePush { angle: motion.rotate, cx: rect.x + rect.w * pivot.0, cy: rect.y + rect.h * pivot.1 });
+    }
+    // After the node's own turn: a box that turns is cut along its
+    // turned sides, as the renderer cuts a clip inside a turn and as
+    // `hit` reads it.
+    if clip {
+        out.push(Draw::ClipPush(rect));
     }
     // The `tap_pulse` turnstile (and an anim's `swing` lane): a door on
     // its left edge, the camera on the box's center.
@@ -1235,14 +1238,14 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
     if swung {
         out.push(Draw::SwingPop);
     }
+    if clip {
+        out.push(Draw::ClipPop);
+    }
     if rotated {
         out.push(Draw::RotatePop);
     }
     if wedge {
         out.push(Draw::WedgePop);
-    }
-    if clip {
-        out.push(Draw::ClipPop);
     }
     if let Some(from) = scaled_from {
         // One factor for the scalar sizes because under a one-axis
@@ -1488,9 +1491,11 @@ pub fn hit(page: &Page, f: Frame<'_>, at: PointEpx, any: bool) -> Option<NodeId>
     // node's containment test reads the screen point turned back about
     // the nearest rotating ancestor-or-self — the renderer applies only
     // the INNERMOST rotate bracket per quad (ui.rs keeps a stack, uses
-    // the top), so nearest-wins here IS the picture. Clip and wedge
-    // checks keep the raw screen point: scissors and wedge masks cut in
-    // screen space, rotation or not. Zero cost while nothing rotates.
+    // the top), so nearest-wins here IS the picture. A clip is turned
+    // with the box it is in (the renderer's turned clip), so its check
+    // reads the clipping box's turned-back point too. A wedge check
+    // keeps the raw screen point: a wedge mask cuts in screen space,
+    // rotation or not. Zero cost while nothing rotates.
     if !res.motion.iter().any(|m| m.rotate != 0.0) {
         return hit_laid_at(page, res, rects, at, any, None);
     }
@@ -1659,8 +1664,8 @@ thread_local! {
 }
 
 /// `pts` = the per-node un-rotated screen point (see `hit`); `None` when
-/// nothing rotates — the node containment reads it, everything else
-/// (clips, wedges, ancestors) stays on the raw screen point.
+/// nothing rotates — the node containment and a clipping ancestor's
+/// check read it, wedges stay on the raw screen point.
 fn hit_laid_at(page: &Page, res: &Resolved, rects: &[RectEpx], at: PointEpx, any: bool, pts: Option<&[PointEpx]>) -> Option<NodeId> {
     if page.nodes.is_empty() {
         return None;
@@ -1710,8 +1715,11 @@ fn hit_laid_at(page: &Page, res: &Resolved, rects: &[RectEpx], at: PointEpx, any
             }
             // A clipping ancestor cuts input at its own rectangle the
             // same way it cuts pixels (GPAR37) — Scroll viewports,
-            // `clip_contents=true` and written-size overflow alike.
-            if clips(page, res, rects, parent) && !rects[parent].contains(at) {
+            // `clip_contents=true` and written-size overflow alike. Its
+            // own turned-back point: inside a turned box the clip is
+            // turned with it.
+            let at_for_clip: PointEpx = pts.and_then(|p| p.get(parent.index()).copied()).unwrap_or(at);
+            if clips(page, res, rects, parent) && !rects[parent].contains(at_for_clip) {
                 ok = false;
                 break;
             }

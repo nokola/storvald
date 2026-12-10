@@ -3202,7 +3202,7 @@ can't stomp it, and hover/press state survives. The vocabulary:
 |------|-------|
 | `translate.x` / `translate.y` | epx |
 | `scale` (uniform) / `scale.x`/`.y` | about the box's center unless `pivot=` says otherwise — the WP "pop from the center" |
-| `rotate` | degrees, about the same point |
+| `rotate` | degrees, about the same point. A box that clips (a Scroll, a List, `clip_contents=true`) turns its clip with it: its content is cut along the turned sides, and takes touches inside them. This holds for a clipping box inside a turned box too |
 | `opacity` | the one dual citizen — also a static style prop |
 
 Two things write this channel: anim steps (transient flourishes) and `when`
