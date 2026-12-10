@@ -1,14 +1,14 @@
-# `mouse_move` at commit 5caa184b02244f341d7e24a153ce96893bf6237d: instructions by function, 113869 in all.
+# `mouse_move` at commit 34c2535993ed1230abdd7afb4c8008ca46951a77: instructions by function, 113972 in all.
 # A function's own code only: what it calls is counted at the called function.
 16180 gogo_ui::runtime::resolve_into
-15604 gogo_ui::draw::walk'2
+15617 gogo_ui::draw::walk'2
 14458 <gogo_ui::page::Page>::kind_default::{closure#0}
 10220 <gogo_ui::runtime::Resolved>::prop_by_id
 9180 <gogo_ui::page::Page>::prop_by_id
 8729 <gogo_ui::runtime::Resolved>::override_of_by_id
 5535 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
 5352 gogo_ui::draw::moved_rects
-4378 gogo_ui::draw::hit_laid_at
+4466 gogo_ui::draw::hit_laid_at
 2906 __memcpy_avx_unaligned_erms
 1752 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1718 gogo_ui::draw::hit
@@ -19,7 +19,7 @@
 798 gogo_ui::draw::clips
 792 <gogo_ui::runtime::Runtime>::write_state
 792 gogo_ui::runtime::when_writes
-655 gogo_ui::draw::walk
+657 gogo_ui::draw::walk
 480 gogo_ui::draw::shows_a_part
 438 <gogo_ui::runtime::Runtime>::end_state_anims
 438 gogo_ui::runtime::settle_seats

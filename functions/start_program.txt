@@ -1,4 +1,4 @@
-# `start_program` at commit 5caa184b02244f341d7e24a153ce96893bf6237d: instructions by function, 707503 in all.
+# `start_program` at commit 34c2535993ed1230abdd7afb4c8008ca46951a77: instructions by function, 707501 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
 27627 _int_malloc
@@ -37,7 +37,7 @@
 4155 <fontique::family_name::NameKey>::from_str
 3948 <fontique::charmap::Charmap>::map::<char>
 3752 <parley::builder::RangedBuilder<()>>::build_into::<&str>
-3665 gogo_ui::draw::walk'2
+3675 gogo_ui::draw::walk'2
 3443 harfrust::ot::lookup::glyph_class_uncached
 3288 <parley::layout::line::GlyphRunIter<()> as core::iter::traits::iterator::Iterator>::next
 3136 gogo_ui::runtime::resolve_into
@@ -78,7 +78,7 @@
 1068 <swash::metrics::MetricsProxy>::from_font
 1061 harfrust::tag::tags_from_language
 1056 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
-1037 __memcmp_avx2_movbe
+1023 __memcmp_avx2_movbe
 994 <read_fonts::tables::layout::ChainedSequenceContextFormat3>::seq_lookup_records
 984 <parley_engine::shape::shaped_text::FontMetrics>::from_harfrust_font
 967 <gogo_ui::layout::Lay>::size_at_flag'2
@@ -114,7 +114,7 @@
 672 <harfrust::buffer::Buffer>::set_glyph_flags
 660 <fontique::collection::Inner>::family
 658 <gogo_ui::layout::Lay>::content_min'2
-655 gogo_ui::draw::walk
+657 gogo_ui::draw::walk
 650 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
 647 <gogo_ui::layout::Lay>::place_children'2
 647 free
