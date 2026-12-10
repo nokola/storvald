@@ -1,4 +1,4 @@
-# `start_program` at commit 34c2535993ed1230abdd7afb4c8008ca46951a77: instructions by function, 707501 in all.
+# `start_program` at commit 0bae873d11bce8fe2ffdd0d3634bdefb5ef91614: instructions by function, 707515 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
 27627 _int_malloc
@@ -78,7 +78,7 @@
 1068 <swash::metrics::MetricsProxy>::from_font
 1061 harfrust::tag::tags_from_language
 1056 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
-1023 __memcmp_avx2_movbe
+1037 __memcmp_avx2_movbe
 994 <read_fonts::tables::layout::ChainedSequenceContextFormat3>::seq_lookup_records
 984 <parley_engine::shape::shaped_text::FontMetrics>::from_harfrust_font
 967 <gogo_ui::layout::Lay>::size_at_flag'2
