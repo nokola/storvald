@@ -153,7 +153,7 @@ What is NOT the cost, by the same measures: a page's start is about
 |---|---|---|---|---|
 | PF1: One clock for a start, and notepad.exe's time beside it | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-09: `scripts/start-times.ps1`; notepad.exe ready at 69 ms, Storvald's page at 473 ms | MEASURE | nobody can say how far from the goal a start is |
 | PF2: The window shows the page's background color at once | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-09 (the user: "go for 1 for now"): Windows fills the window with the first page's color as it shows it, at 40 ms; the user looked 2026-12-10: "yes looks good" | DESIGN | an empty window in the system's color for half a second |
-| PF3: The first frame is drawn on the CPU | P1 | <span style='color:orange'>LATER</span> the user 2026-12-09: only if the start is not fast enough after PF4 to PF6 and PF2 | DESIGN | no page for half a second at each start |
+| PF3: The first frame is drawn on the CPU | P1 | <span style='color:red'>TODO</span> DECIDED 2026-12-10 (the user, after running the trial): "let's keep it"; the start option's shape is being agreed; was LATER the user 2026-12-09: only if the start is not fast enough after PF4 to PF6 and PF2 | DESIGN | no page for half a second at each start |
 | PF4: The GPU starts on a thread of its own, from the program's first line | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-10 (the user 2026-12-09: "go for 1 for now"): on Direct3D 12 the GPU's thread starts before the window is made; the first frame is 35 ms sooner; in one start of five the window is shown 10 to 18 ms later; was TODO | DESIGN | the window, the page and the GPU are made one after another |
 | PF5: Direct3D's adapter step takes 250 to 300 ms | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-09, measured: it is ONE device, on the graphics card, 234 to 245 ms in the card's driver; nothing to cut, only to move off the main thread (PF4) | MEASURE | half of the wait for the first GPU frame |
 | PF6: The renderer's shader is compiled at every start on Direct3D 12 | P2 | <span style='color:red'>TODO</span> PENDING - the user's pick of a way for the renderer's own shader (63 ms); 2026-12-10: wgpu's two shaders of its own are no longer compiled, 25 ms of each start | MEASURE | 66 to 70 ms of each start |
@@ -262,7 +262,7 @@ ideas, and what the code says:
   - SEEN by the user 2026-12-10, asked whether the window opens dark
     and stays dark until the page appears: "yes looks good".
 
-- P1 · <span style='color:orange'>LATER</span> · **PF3: The first frame is drawn on the CPU.**
+- P1 · <span style='color:red'>TODO</span> · **PF3: The first frame is drawn on the CPU.**
   The user's idea (2026-12-09): "eventually we may pre-fill the window
   with software renderer". Today the page is drawn by the GPU alone
   (`gogo-wgpu`); gogo's draw list (`Draw` in `crates/gogo-ui`) names no
@@ -460,6 +460,55 @@ ideas, and what the code says:
     - Switch for a side-by-side look in one program: with the variable
       `TURBODOT_TRIAL_NO_CPU_FRAME` set, the trial starts as the
       release build does.
+  - DECIDED 2026-12-10 (the user, after running the trial beside the
+    release build): "love the cpu_first trial - no jumps when switched
+    with gpu frame, instant start, awesome. let's keep it." So this
+    point is built, with vello_cpu for the boxes and the engine's
+    sheets for the letters, as the trial has them. That settles open
+    point 3 for now and answers open point 2 for Storvald's first
+    page: the user saw no jump.
+  - The user's proposal the same day, not yet ruled: "I propose to
+    have these as options at start (enum): GPU_ONLY, SOFTWARE_ONLY,
+    SOFTWARE_HYRDRATE_THEN_GPU (the default on Windows - same as the
+    trial). thoughts?"
+  - Claude's answer the same day, PROPOSED, the user's to rule:
+    - **Yes to one enum of three.** A fourth pair of the two switches
+      (no GPU and no CPU) means nothing, so an enum says it better
+      than two booleans.
+    - **Names.** `StartOptions::draw_with: DrawWith`, with `Gpu`,
+      `CpuThenGpu` and `Cpu`. "CPU" and not "software", because
+      Windows' "software adapter" was tried and cut here (PF12) and
+      the two would be taken for each other; "then" and not "hydrate",
+      which is a web word for another thing.
+    - **`CpuThenGpu` means: the CPU draws every frame until the GPU's
+      first frame is ready.** The trial draws only the first picture,
+      so a tap in the 370 ms before the GPU's frame shows late. With
+      every frame drawn, a GPU that never comes (a PC with no usable
+      one, which today keeps a window in one color) leaves the
+      program running on the CPU. So `Cpu` is `CpuThenGpu` with no GPU
+      started, the same road, and not a second mechanism.
+    - **`Cpu` is the big one.** It is right only when the CPU draws
+      everything the GPU draws: pictures, gradients, arcs, carets and
+      selections, turned and swung boxes. It also has no answer for a
+      page an app draws with its own GPU code. PROPOSED: the enum gets
+      `Gpu` and `CpuThenGpu` first, and `Cpu` when a test that draws
+      every example page both ways and compares them is green; a
+      variant that draws half a page would be a defect with a name.
+    - **`Gpu` stays for apps whose first page is their own GPU
+      drawing** (FanRust's canvas): a CPU frame there shows the
+      controls around an empty middle.
+    - **The default.** `CpuThenGpu` on Windows. Elsewhere `Gpu` until
+      the CPU's road to the window is built there; `CpuThenGpu` asked
+      for on such a system starts as `Gpu` and says so in one start
+      line.
+    - **A command line switch** beside the option (`--draw-with=cpu`,
+      `gpu`, `cpu-then-gpu`), so the three can be tried on any program
+      with no rebuild.
+    - **Open in the real build, to raise when it comes**: the pages
+      get their first frame before the app's GPU hooks have run and
+      before the pages a user left are opened again; a window made
+      bigger before the GPU's frame; a swung box, which vello_cpu has
+      no drawing for.
   - DECIDED 2026-12-09 (the user), open point 1: "perf: order above,
     we may not need cpu first frame after if we find things fast
     enough. Having window show up with clear screen to solid color
