@@ -93,6 +93,27 @@ arrive):
 - A TurboDot program never gives Windows' mark for "waits for input"
   (`WaitForInputIdle`), so its "ready" is the first frame's line.
 
+**Measured 2026-12-10, after PF4 and PF6's first part**, the same
+script and PC, the median of 9 starts:
+
+| At | Step | It took |
+|---|---|---|
+| 19 | Windows has loaded the program; `main` starts | 19 |
+| about 30 | the GPU's thread starts, in `Loop::run` | |
+| 41 | the window is shown, in the first page's color | |
+| 48 | the GPU instance, on the GPU's thread | 18 |
+| 296 | Direct3D's adapter picked | 248 |
+| 337 | the GPU device made | 41 |
+| 404 | the renderer made, the GPU taken into use | 67 |
+| 419 | the first frame: the page on screen | 15 |
+
+- The page is on screen 52 to 62 ms sooner than the day before (471
+  and 481 ms in two rounds of the same session, before the changes).
+- What is left of the wait: the driver's adapter 248 ms and its
+  command queue 27 ms (nothing to cut in either), our fragment
+  shader's compile 50 ms and the two smaller ones 13 ms (PF6), a
+  table of view slots 11 ms (PF13), the first frame 15 ms.
+
 The tables below are the older measures, kept as they were written.
 
 `storvald.exe`, a release build, on the user's PC (RTX 4070, Direct3D
@@ -133,14 +154,15 @@ What is NOT the cost, by the same measures: a page's start is about
 | PF1: One clock for a start, and notepad.exe's time beside it | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-09: `scripts/start-times.ps1`; notepad.exe ready at 69 ms, Storvald's page at 473 ms | MEASURE | nobody can say how far from the goal a start is |
 | PF2: The window shows the page's background color at once | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-09 (the user: "go for 1 for now"): Windows fills the window with the first page's color as it shows it, at 40 ms; the user looked 2026-12-10: "yes looks good" | DESIGN | an empty window in the system's color for half a second |
 | PF3: The first frame is drawn on the CPU | P1 | <span style='color:orange'>LATER</span> the user 2026-12-09: only if the start is not fast enough after PF4 to PF6 and PF2 | DESIGN | no page for half a second at each start |
-| PF4: The GPU starts on a thread of its own, from the program's first line | P1 | <span style='color:red'>TODO</span> | DESIGN | the window, the page and the GPU are made one after another |
+| PF4: The GPU starts on a thread of its own, from the program's first line | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-10 (the user 2026-12-09: "go for 1 for now"): on Direct3D 12 the GPU's thread starts before the window is made; the first frame is 35 ms sooner; in one start of five the window is shown 10 to 18 ms later; was TODO | DESIGN | the window, the page and the GPU are made one after another |
 | PF5: Direct3D's adapter step takes 250 to 300 ms | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-09, measured: it is ONE device, on the graphics card, 234 to 245 ms in the card's driver; nothing to cut, only to move off the main thread (PF4) | MEASURE | half of the wait for the first GPU frame |
-| PF6: The renderer's shader is compiled at every start on Direct3D 12 | P2 | <span style='color:red'>TODO</span> | MEASURE | 66 to 70 ms of each start |
+| PF6: The renderer's shader is compiled at every start on Direct3D 12 | P2 | <span style='color:red'>TODO</span> PENDING - the user's pick of a way for the renderer's own shader (63 ms); 2026-12-10: wgpu's two shaders of its own are no longer compiled, 25 ms of each start | MEASURE | 66 to 70 ms of each start |
 | PF7: The release build has no profile of its own | P2 | <span style='color:red'>TODO</span> | MEASURE | a 14.8 MB program; a first start after a reboot reads more of it than it has to |
 | PF8: What winit costs before the window is there | P3 | <span style='color:red'>TODO</span> | MEASURE | 30 to 90 ms before anything is on screen |
 | PF9: What the program itself reads before its first frame | P3 | <span style='color:red'>TODO</span> | MEASURE | not known |
 | PF10: A phone's start | P3 | <span style='color:orange'>LATER</span> | DESIGN | not looked at here |
 | PF11: Speed work that is not a start | P3 | <span style='color:red'>TODO</span> | CARRIED | see the entry |
+| PF13: wgpu makes a table of 1,000,000 view slots at each start | P3 | <span style='color:red'>TODO</span> found 2026-12-10; PROPOSED, the user's to rule | DESIGN | 11 ms of each start on Direct3D 12 |
 | PF12: The first frames on Windows' software adapter, the graphics card's after | P1 | <span style='color:gray'>CUT</span> the user 2026-12-10, after trying it: "software adapter drag is super slow, stick to card"; was TODO the user's idea 2026-12-09; tried 2026-12-10: the page at 206 ms on the software adapter, 483 on the card; the switch is not built | DESIGN | no page until the card's driver has made its device, 240 ms and more |
 
 ## The pasted ideas, each checked against TurboDot
@@ -391,7 +413,7 @@ ideas, and what the code says:
     if a start is still not fast enough after those. Open points 2
     and 3 wait with it.
 
-- P1 · <span style='color:red'>TODO</span> · **PF4: The GPU starts on a thread of its own, from the program's first line.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **PF4: The GPU starts on a thread of its own, from the program's first line.**
   Today `start.rs` makes the window, then on the same thread the GPU
   instance, the surface, the adapter, the device and the renderer, one
   after another.
@@ -419,6 +441,46 @@ ideas, and what the code says:
   - What it can win, by PF1's and PF5's numbers of 2026-12-09: the 45
     ms in which the main thread makes the window, and no more: the
     driver's 240 ms stay 240 on any thread.
+  - DONE 2026-12-10 (the user 2026-12-09, of the color, the thread and
+    the shader: "go for 1 for now"). When a start asks for Direct3D 12
+    alone (Windows, no backend named), the GPU's thread starts in
+    `Loop::run`, before the window is made. It makes the instance, the
+    adapter and the device with no surface. The main thread makes the
+    window's surface with the thread's instance and sends it; the
+    thread takes it before it makes the renderer, so the format, the
+    app's GPU hooks and the adopt are as they were. Every other start
+    keeps the window first: a backend named by the build, the command
+    line or `WGPU_BACKEND`, a `--shot` run, the second start after
+    Direct3D 12 alone gave no GPU, Android, a Mac, Linux.
+    - Measured with PF1's script, the build before and the build
+      after in turns in one session, 9 starts each: the first frame at
+      481 and 471 ms before, at 440 and 439 ms after (436 and 442 in a
+      second pair): 35 ms sooner. The thread starts about 10 ms after
+      `main`'s first line: the pages are built and the event loop is
+      made before `run`.
+    - A VISIBLE DIFFERENCE: the window is shown at 40 to 43 ms in four
+      starts of five, as before, and at 47 to 60 ms in the fifth (13
+      of 72 starts; none of 36 before). Not known why; most likely the
+      two threads load Windows' libraries at the same time.
+    - The other order, tried the same way: the thread started when the
+      window is made, before it is shown. The window is never late
+      (38 to 42 ms in 36 starts) and the first frame is at 452 and 456
+      ms: 20 ms sooner, not 35. Claude's pick is the first order,
+      because the page is what a start waits for; the user's to turn.
+      With a CPU-drawn first frame (PF3) the window's time is the
+      page's time, and the second order is the one to take then.
+    - Starting the thread 3 ms sooner still, before the event loop is
+      made, showed no gain in 9 starts and was left out.
+    - Still not known: whether Vulkan, OpenGL, Android and a Mac allow
+      the same order. A phone's start is PF10.
+    - Checks: the test
+      `a_gpu_start_before_the_window_is_refused_when_no_surface_comes`
+      (a start whose window gives no surface ends refused and does not
+      wait for good); the start lines show `gpu instance` before
+      `window`. Storvald's and FanRust's full tests.
+    - Names, Claude's: `StartSurface` (`Made`, `Coming`),
+      `GpuBeforeWindow`, `start_gpu_before_window`,
+      `hand_surface_to_gpu_thread`, `spawn_gpu_thread`.
 
 - P1 · <span style='color:lightgreen'>DONE</span> · **PF5: Direct3D's adapter step takes 250 to 300 ms.**
   wgpu's Direct3D 12 code makes a GPU device on EVERY adapter the PC
@@ -493,6 +555,49 @@ ideas, and what the code says:
     the user nothing while the CPU frame shows.
   Check: the renderer's own line in a start.
   MEASURE, confidence medium.
+  - MEASURED 2026-12-10, in a copy of the fork's Direct3D 12 code with
+    a line printed at each step (outside the repository), 4 starts:
+
+    | Step | What | It took |
+    |---|---|---|
+    | the device | the driver's command queue | 27 ms |
+    | the device | wgpu's table of view slots (PF13) | 11 ms |
+    | the device | two shaders of wgpu's own, for its check of indirect calls | 5 and 18 ms |
+    | the renderer | `fs_main`, the fragment shader of every box, letter and picture | 50 ms |
+    | the renderer | `vs_main` | 8 ms |
+    | the renderer | `fs_plain` | 5 ms |
+    | the renderer | the two pipelines themselves | 1 ms each |
+
+    Writing the shader out for Microsoft's compiler is 0.2 ms; its
+    compile is the whole cost.
+  - DONE 2026-12-10, a first part: wgpu's check of indirect draw and
+    dispatch calls is off (`InstanceFlags::VALIDATION_INDIRECT_CALL`,
+    in `gpu_start::instance`), so its two shaders are not compiled.
+    The device step is 41 ms, from 66; the first frame is at 419 ms,
+    from 436 to 442. Neither TurboDot nor FanRust makes an indirect
+    call. What an app that makes one loses is written at
+    `gpu_start::instance`: no check of the indirect buffer's numbers,
+    and on Direct3D 12 its shaders read `vertex_index` and
+    `instance_index` without the buffer's first vertex and first
+    instance. PROPOSED: a start option turns the check on when a first
+    app needs it; not built.
+  - The ways for the renderer's own shader, tried or sized 2026-12-10.
+    The user's to pick:
+
+    | Way | A start wins | What it takes |
+    |---|---|---|
+    | The compiled bytes are kept in a file after the first start | about 60 ms on every start but the first | a change in the fork (its Direct3D 12 code keeps compiled shaders only while the program runs), a folder to keep the file in, the user's push and publish of the fork |
+    | The shader is compiled when the crate is built | about 60 ms on every start | the fork's code that writes the shader out, run at build time with the same options, and Microsoft's compiler on every PC that builds; upstream calls the hand-over "not fully functional" |
+    | Microsoft's newer compiler shipped beside the program | 18 ms (45 ms for the three shaders, from 63) | two libraries of Microsoft's beside every program; tried with the Windows kit's |
+    | The old compiler told to skip its optimizing | 30 ms | a change in the fork; a shader a third bigger with nothing optimized, whose cost in each frame was not measured; tried |
+    | The two pipelines made on two threads at once | about 6 ms | a few lines here; not tried |
+
+    The old compiler's optimization levels 0 and 3 give the same bytes
+    in the same time as its default.
+    PROPOSED by Claude: the first way. It is the only one that takes
+    the whole 63 ms without a second place that has to write the
+    shader out the same way, and a changed shader or a new wgpu misses
+    the file and compiles as today.
 
 - P2 · <span style='color:red'>TODO</span> · **PF7: The release build has no profile of its own.**
   The workspace's `Cargo.toml` has a profile for debug builds only.
@@ -549,6 +654,22 @@ ideas, and what the code says:
     optimize the outside crates (335 s before). The user 2026-12-09:
     "Github keep as is".
   CARRIED.
+
+- P3 · <span style='color:red'>TODO</span> · **PF13: wgpu makes a table of 1,000,000 view slots at each start.**
+  Found 2026-12-10 while PF6 was measured. On Direct3D 12 wgpu makes
+  one table for every texture and buffer view a program can have bound
+  at once, as big as the device's limit `max_non_sampler_bindings`.
+  TurboDot asks for the adapter's own limits
+  (`gpu_start::device_descriptor`), and this card's is 1,000,000.
+  Measured in the copy of the fork's code: the table takes 11 ms at
+  1,000,000 slots, 1.4 ms at 100,000 and 0.5 ms at 10,000.
+  USER SEES: 11 ms of each start on Direct3D 12.
+  PROPOSED by Claude, the user's to rule: TurboDot asks for 100,000
+  (or the adapter's own when that is less), and a start option raises
+  it for an app that binds more. Not built: it changes a limit an
+  app's own GPU code sees.
+  Check: PF1's script, the device step.
+  DESIGN, confidence medium.
 
 - P1 · <span style='color:gray'>CUT</span> · **PF12: The first frames on Windows' software adapter, the graphics card's after.**
   The user, 2026-12-09, on PF5's table: "what happens if we use The
