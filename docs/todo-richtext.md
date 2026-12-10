@@ -1,0 +1,589 @@
+# Rich text — how a text with looks, pictures and widgets is written, kept and laid out (2026-12-09)
+
+**Why this file exists.** A Label shows one text in one font, one size
+and one color. The user wants rich text, and opened this talk on
+2026-12-09 with five goals and one idea for the written form. This file
+holds the goals, every idea with what speaks for and against it, and
+the points the user has to rule on. It serves the rule that a design
+change is agreed with the user before it is built: every point the user
+has not agreed to is marked PROPOSED and stays unbuilt.
+
+**How it was produced.** From the user's message of 2026-12-09 (quoted
+below) and the design text of 2026-12-08 (a Label made of `Run`
+children; kept outside this repository until agreed). Read the same day:
+gogo's value kinds and its Translations section in
+[REFERENCE.md](REFERENCE.md); the text engine (`crates/gogo-text`); the
+draw command for a text (`Draw::Text` in `crates/gogo-ui/src/draw.rs`);
+the source of parley 0.14, the engine's library (`builder.rs`,
+`inline_box.rs`, `editing/`); Zed's source on GitHub for its rope, its
+text runs and its display layers. NOT done: nothing is built, nothing
+is measured for this file, no library was tried.
+
+**Sources of truth.**
+- gogo's grammar: [gogo-spec.md](gogo-spec.md), [REFERENCE.md](REFERENCE.md).
+- What the engine does today: `crates/gogo-text/src/lib.rs` and
+  `parley_parts.rs` (a text of 64 bytes or more keeps its lay-out,
+  breaks its lines again at a new width, and makes glyphs only for the
+  lines in view).
+- The start and frame costs this must not raise: [todo-perf.md](todo-perf.md)
+  and `perf/expected_counts.txt`.
+
+Statuses: <span style='color:red'>TODO</span> /
+<span style='color:lightgreen'>DONE</span> /
+<span style='color:deepskyblue'>DECIDED</span> /
+<span style='color:orange'>LATER</span> (deliberate future work) /
+<span style='color:gray'>CUT</span> (decided against).
+Flip TODO→DONE keeping the original text; the resolution goes in an indented
+sub-line. A point marked PROPOSED is Claude's and not agreed.
+
+## The goals
+
+The user, 2026-12-09:
+
+1. "Fast - high performance, low/no alloc, fast startup"
+2. "rust-y ergonomics - easy to read/write/maintain, no hidden state.
+   both in gogo and in rust"
+3. "Support for short texts e.g. labels with color embedded images etc.
+   Support for large texts (MBs+ maybe GB), including editing
+   potentially. Support embedded images and widgets/controls"
+4. "Great translation support"
+5. "potentially others I missed"
+
+For goal 5, PROPOSED by Claude, not agreed:
+
+6. **A plain Label costs what it costs today.** The same draw command,
+   the same counts in `perf/expected_counts.txt`, a page's file with no
+   rich text compiles to the same bytes.
+7. **Text a program did not write never turns into a look, a widget or
+   a handler.** A file name with a star in it, or a reply from a
+   server, shows its letters. Marks are read only in what the author
+   wrote in a `.gogo` file or built in Rust.
+8. **A text that grows lays out its last paragraph alone** (a reply
+   that arrives word by word).
+9. **Mistakes are build errors.** A place with no part, a part with no
+   place, a translation that lost a place: the build says so.
+10. **Right-to-left and mixed text stay right.** An English file name
+    inside an Arabic sentence does not scramble the sentence.
+11. **Nothing built now closes off** selecting and copying a text, a
+    screen reader reading a sentence as one, and an editor.
+
+## Overview
+
+| Title | Pri | Status | Class | If left as-is (what the user hits) |
+|---|---|---|---|---|
+| RT1: How a rich text is written in a `.gogo` file | P1 | <span style='color:red'>TODO</span> | DESIGN | no bold word, link or picture in a sentence; a sentence is several Labels in a Row that do not wrap as one |
+| RT2: How one paragraph is kept in memory | P1 | <span style='color:red'>TODO</span> | DESIGN | every later part (lay-out, draw, taps, code) is built on it |
+| RT3: How a sentence with parts is translated | P1 | <span style='color:red'>TODO</span> | DESIGN | a sentence cut into pieces is translated piece by piece and reads wrong in languages with another word order |
+| RT4: A picture or a widget inside a line | P2 | <span style='color:red'>TODO</span> | DESIGN | "Press ✓ to save" with the app's own picture cannot be written |
+| RT5: Rich text from Rust | P2 | <span style='color:red'>TODO</span> | DESIGN | a reply or a file read at run time shows as plain text |
+| RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:red'>TODO</span> | DESIGN | a hover on a link, or one new word, lays a whole text out again |
+| RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:red'>TODO</span> | DESIGN | a big file is laid out whole before its first line shows |
+| RT8: Editing | P3 | <span style='color:orange'>LATER</span> | DESIGN | an Input is one line of plain text |
+| RT9: Markdown and other text made at run time | P2 | <span style='color:red'>TODO</span> | DESIGN | a Markdown file and an AI's reply show their stars |
+| RT10: A tap on a part of a text | P2 | <span style='color:red'>TODO</span> | DESIGN | a link in a sentence is a Button between two Labels |
+| RT11: Order of building | P2 | <span style='color:red'>TODO</span> | DESIGN | — |
+
+## The points
+
+- P1 · <span style='color:red'>TODO</span> · **RT1: How a rich text is written in a `.gogo` file.**
+  gogo today: a displayed text is a quoted string with an optional
+  translation key (`text="new stroke"/newStroke`); `{` opens a node's
+  children; `[ ]` is a list value; `$name` is a value of the page or a
+  widget parameter; a brace inside a string is a brace. Strings have no
+  places for values and do not span lines ("Not in v1" in REFERENCE.md).
+  USER SEES: today, two Labels and a Button in a Row where one sentence
+  with a bold word and a link is meant.
+
+  Six ways. The same sentence in each: a bold file name, a "Draft"
+  badge, a link with a folder picture, a progress bar.
+
+  **Way A, the user's idea (2026-12-09): the sentence in brackets, each
+  part written where it stands.**
+
+  ```kdl
+  Label saved wrap=true, font_size=16, font_color=$ink [
+      Saved to **{file_name}** [Draft](Badge bg=$surface) in your
+      [{Icon("folder", size=14)} {folder_name}](Link on_click=open_docs, color=$accent)
+      folder. Progress: {ProgressBar(value=0.75, width=60, height=12)}
+  ]
+  ```
+
+  - For: it reads as the sentence it shows, in reading order. Nothing is
+    cut into pieces. `**`, `[words](…)` and `{value}` are known from
+    Markdown and from format strings. A link that holds a picture and a
+    name nests with no extra line.
+  - Against, 1: **a translator's sentence would carry the parts' looks
+    and handlers** (`Badge bg=$surface`, `on_click=open_docs`,
+    `ProgressBar(value=0.75, …)`). Thirty languages would repeat them,
+    and a translator can break them. The build could cut them out and
+    number the places (`[Draft]{1} … {4}`), but numbers move when the
+    English sentence is edited. Names are needed anyway.
+  - Against, 2: **a node gets a second spelling.** `ProgressBar(value=0.75,
+    width=60)` beside gogo's `ProgressBar bar value=0.75, 60x12`. A node
+    written inside the sentence has no name (code cannot reach it), no
+    `when` states and no children.
+  - Against, 3: **`[Draft](Badge …)` does not say whether Badge is a box
+    or a look on letters.** A box (padding, round corners) is never
+    split between two lines; a look on letters is. The spelling is the
+    same for both.
+  - Against, 4: a text with no quotes needs new reading rules (what a
+    line end and the indent mean, where the translation key goes), and
+    brackets get a second and a third meaning beside the list value.
+
+  **Way B (Claude, 2026-12-08): `Run` children.**
+
+  ```kdl
+  Label saved wrap=true, font_size=16, font_color=$ink {
+      Run text="Saved to "
+      Run text=$file_name, bold=true
+      Run text=" in your "
+      Run docs .Link text=$folder_name, on:activate=OpenDocs
+      Run text=" folder."
+  }
+  ```
+
+  - For: no new grammar. Every piece is a node: a name, a style, `when`
+    states, a handler, reached from code.
+  - Against: the sentence is cut into pieces and no longer reads as a
+    sentence. A translator gets pieces. Spaces live at the ends of
+    strings. It is the longest to write.
+
+  **Way C (Claude, 2026-12-09, PROPOSED): one sentence with named
+  places, the parts as children.** Way A's sentence, way B's parts.
+
+  ```kdl
+  Label saved wrap=true, font_size=16, font_color=$ink,
+        text=rich"Saved to **{$file_name}** {draft} in your [{folder_icon} {$folder_name}](docs) folder. Progress: {progress}"/saved_to {
+      Badge draft text="Draft"/draft, fill=$surface
+      Run docs .Link on:activate=OpenDocs
+      Icon folder_icon source=folder, size=14
+      ProgressBar progress value=0.75, 60x12
+  }
+  ```
+
+  - `{$file_name}` shows a value. Its text is never read for marks.
+  - `{draft}` is the place of the child named `draft`: a box in the
+    line, never split.
+  - `[words](docs)` gives its words the look and the handler of the
+    `Run` named `docs`. The words break between lines as any words.
+  - `**words**` is bold; nothing else of Markdown is read (open point 3).
+  - The German text of `saved_to` is one sentence with the same names in
+    its own order: `"**{$file_name}** wurde im Ordner [{folder_icon}
+    {$folder_name}](docs) gespeichert {draft}. Fortschritt: {progress}"`.
+  - For: the sentence reads as a sentence; a translator gets one
+    sentence with names only; every part is an ordinary node with one
+    spelling; a box and a look are told apart by their spelling (`{x}`
+    against `[words](x)`); the build checks names both ways.
+  - Against: two places to read, the sentence and the parts under it.
+    A sentence with many parts is a long line (open point 2).
+
+  **Way D: marks inside an ordinary `text=`** (`text="Saved to
+  **notes.md**"`). Against: what the stars mean is hidden in a plain
+  string, and a user's own text with a star changes its look. Way C's
+  word `rich` before the string is what makes it visible.
+
+  **Way E: nested parts, as WPF's `TextBlock` or Flutter's `TextSpan`**
+  (`Bold { … }`, `Link { Icon; "words" }`). For: nests to any depth.
+  Against: the longest form, and a tree of small parts in memory that
+  has to be made flat before it is laid out. A translator gets pieces.
+
+  **Way F: Markdown read at run time** (`Markdown text=$reply`). Right
+  for text that arrives at run time (RT9). Not for a label an author
+  writes: no widget, no handler, no build check.
+
+  | | Reads as a sentence | One translated sentence | Parts are ordinary nodes | New grammar | Untrusted text stays plain |
+  |---|---|---|---|---|---|
+  | A, the user's | yes | no (carries looks) | no (second spelling) | much | by rule |
+  | B, `Run` children | no | no | yes | none | yes |
+  | C, sentence + parts | yes | yes | yes | little | yes |
+  | D, marks in `text=` | yes | yes | no | little | NO |
+  | E, nested parts | no | no | yes | some | yes |
+  | F, Markdown at run time | yes | yes | no | none | yes, no widgets |
+
+  PROPOSED by Claude, not agreed: way C for what an author writes, way F
+  for text made at run time, and way B's `Run` children still legal for
+  a Label built row by row.
+
+  Open, the user's to rule:
+  1. Way A, B or C (or another).
+  2. How the sentence is spelled when it is long. Three spellings of the
+     same thing: the word `rich` before a string (above); the user's
+     bracket block over several lines, with names in place of the
+     parts; a property of its own (`rich="…"`). A block needs a rule for
+     line ends (PROPOSED: a line end with its indent is one space).
+  3. Marks beside `{place}` and `[words](name)`: `**bold**` and
+     `*italic*` only (PROPOSED), or none (bold is `[words](b)` with a
+     `Run b bold=true`), or more of Markdown.
+  4. A value straight in the sentence (`{$file_name}`), or every value
+     through a named `Run`.
+  5. The keyword for a look on letters: `Run` (WPF's word) or `Span`
+     (the web's). PROPOSED: `Run`.
+  Seen elsewhere: Slint, the one other UI language with a compiler,
+  writes a marked text as `@markdown("…")` on a `StyledText` (since
+  2026). The marks are announced by a word before the string, as way
+  C's `rich` does; it has links, and no widget in a line.
+  Check: the compiler's tests for each error (a place with no part, a
+  part with no place, a mark with no end), and a picture test of the
+  sentence above at three widths.
+  DESIGN, confidence medium.
+
+- P1 · <span style='color:red'>TODO</span> · **RT2: How one paragraph is kept in memory.**
+  Today a Label's text is one string id in the draw command
+  (`Draw::Text { text: StrId, key: KeyId, font_size, color, … }`), and
+  the engine's input is one string, one font, one size.
+  USER SEES: nothing by itself; every other point rests on it.
+
+  Three forms:
+
+  - **A tree of parts** (Flutter's `TextSpan`, WPF's Inlines). Nesting
+    is natural. Each part is an allocation, a walk follows pointers, and
+    the tree is made flat for the shaper anyway.
+  - **One string and a list of runs** (the user's "flat buffer +
+    attribute spans"; Zed's `TextRun`, Apple's attributed string,
+    Android's spans). A run is "the next N bytes have look K". Two
+    arrays, no pointers; a compiled page hands them out as static data
+    with no allocation; a key for the engine's kept lay-outs is a hash
+    of the two arrays. An insert moves the later runs, which is cheap
+    inside ONE paragraph and costly for a whole long text (so RT7 keeps
+    a long text as many paragraphs).
+  - **The marked string itself, read at every use.** Smallest, and read
+    again at every lay-out. Not proposed.
+
+  PROPOSED by Claude, not agreed: the second form, for ONE paragraph:
+
+  ```rust
+  // A sketch, not built. Every name is a proposal.
+  pub struct RichText {
+      text: String,             // a box in the line is U+FFFC, one char
+      runs: Vec<TextRun>,       // in order, covering the whole text
+      boxes: Vec<InlineBox>,    // one per U+FFFC, in order
+  }
+  pub struct TextRun { len: u32, look: LookId }   // 8 bytes
+  ```
+
+  - A **look** is a row of a table the page owns (font, size, weight,
+    slant, color, underline, background, handler). A run names its look
+    by a 16-bit id, so a run is 8 bytes and two runs with one look share
+    it.
+  - This is the input parley takes as it is: `StyleRunBuilder` takes a
+    table of styles and `(style, range)` runs, and `InlineBox` is a box
+    at the byte of a U+FFFC (`parley-0.14.0/src/builder.rs`,
+    `inline_box.rs`). No tree is built on the way.
+  - A borrowed form (`RichStr<'a>`: a `&str` and two slices) is what the
+    compiler's static data and a caller's own buffers are handed over
+    as, the way `&str` stands beside `String`.
+  - A plain Label keeps `Draw::Text` and its string id. A rich one gets
+    a draw command of its own, so the plain road pays nothing.
+  Check: the perf suite's counts for the pages without rich text stay
+  as `perf/expected_counts.txt` has them; a rich Label's steady frame
+  allocates nothing.
+  DESIGN, confidence high for the form, medium for the names.
+
+- P1 · <span style='color:red'>TODO</span> · **RT3: How a sentence with parts is translated.**
+  Today a string carries a key (`"new stroke"/newStroke`), the literal
+  is the English text, and a build checks that every displayed string
+  has a key (`G8002`).
+  USER SEES: with a sentence in pieces, "Saved to" / "in your" /
+  "folder." are three keys, and a language that puts the file name
+  first cannot say it.
+  The user, 2026-12-09: "gogo translation is quite good already imo at
+  least. but open to options". So what is there stays: the literal is
+  the English text, the key follows the string (`/key`), one language
+  is a table of (key, text), and the build checks for missing keys.
+  What follows adds to it and replaces none of it.
+  PROPOSED by Claude, not agreed:
+  - The unit is the whole sentence with its names. A translation holds
+    the same names, in any order. The translation check fails a
+    translation that lost a name or has one the English lacks.
+  - A translation holds no look, no handler and no size: only words,
+    `{names}`, `[words](names)` and `**`.
+  - A value put into a place is kept apart from the words around it for
+    the reading direction (Unicode's isolate marks, added by the
+    engine), so a Latin file name in an Arabic sentence stays whole.
+    parley keeps to such marks and adds none itself, so adding them is
+    gogo's.
+  - A part's own text is its own key (`Badge draft text="Draft"/draft`).
+  Open, the user's to rule:
+  6. **Counts.** "1 file" / "2 files" has two forms in English and up
+     to six in other languages. gogo has no form for it today.
+     Options: leave it to Rust code (a key per form, picked in code, as
+     today); a small form in the sentence that picks by the language's
+     count rule; a whole message format (Fluent, ICU). PROPOSED: not in
+     the first build, and the sentence's grammar keeps `{name: …}` free
+     for it. What a count rule would be built on: `icu_plurals` (the
+     Unicode project's own). What was looked at and is not proposed:
+     Fluent for Rust reads its files at run time and has no form for a
+     part of a sentence that is a link; `mf2` has one and is a year old
+     with one author.
+  7. Unicode's message format of 2025 writes a part of a sentence as
+     `{#link}words{/link}`. It is the one standard spelling for what
+     this file writes `[words](link)`. Shorter and known from Markdown
+     against a standard that translators' tools will come to know.
+     PROPOSED: `[words](link)`, the user's own spelling.
+  Check: a translation file with a lost place fails the translation
+  check; a picture test of one sentence in a right-to-left language.
+  DESIGN, confidence medium.
+
+- P2 · <span style='color:red'>TODO</span> · **RT4: A picture or a widget inside a line.**
+  parley lays a box of a given width and height into a line as one
+  letter that is never split (`InlineBox`: width, height, baseline),
+  and reports where it put it.
+  USER SEES: today an icon in a sentence is an Image between two Labels.
+  PROPOSED by Claude, not agreed:
+  - A child of a rich Label that the sentence names with `{name}` is a
+    box in the line. It is an ordinary node: measured first at its own
+    size, placed by the Label where the line put it, drawn and hit as
+    any child.
+  - Its size is its own (`60x12`, `size=14`, or hug). `fill` is a build
+    error: a line has no width to share before it is broken.
+  - It sits on the line's baseline; a taller box makes its line taller.
+    A word for sitting in the middle of the letters is open.
+  - Two kinds of embedding, as in Zed's editor (inlays inside a line,
+    blocks between lines): a box IN a line here, and a whole row
+    BETWEEN paragraphs in a long text (RT7), which is the place for a
+    table, a code block or a big picture.
+  Check: a picture test of a sentence with an icon and a progress bar
+  at three widths; a tap test on the bar inside the sentence.
+  DESIGN, confidence medium.
+
+- P2 · <span style='color:red'>TODO</span> · **RT5: Rich text from Rust.**
+  Today: `Runtime::set_text(page, node, "…")` writes a literal and
+  `set_key` shows a translated key.
+  USER SEES: a reply or a file read at run time is plain text.
+  PROPOSED by Claude, not agreed (a sketch; no name is settled):
+
+  ```rust
+  // The caller owns the buffer and fills it again without allocating.
+  let mut text: RichText = RichText::new();
+  text.push("Saved to ");
+  text.push_with("notes.md", looks.bold);
+  text.push(" in your ");
+  text.push_with("Documents", looks.link.with_id(DOCS_LINK));
+  rt.set_rich(&mut page, NAMES.reply, &text);
+  ```
+
+  - No state between calls: `push_with` takes the look; nothing is
+    "begun" and "ended".
+  - A look comes from a `style` in the `.gogo` file by its name, so
+    code does not describe fonts and colors a second time.
+  - `rt.append_text(page, node, "word ")` grows the last run; only the
+    last paragraph is laid out again.
+  - A value for a place of a sentence written in gogo is a plain
+    `set_text` on the page's value, as today.
+  Check: a test that fills one buffer twice and counts no allocation
+  the second time.
+  DESIGN, confidence medium.
+
+- P1 · <span style='color:red'>TODO</span> · **RT6: What the engine keeps, and what a look may cost.**
+  Today (built 2026-12-09): a text of 64 bytes or more keeps one
+  lay-out and breaks its lines again at a new width; glyphs are made
+  for the lines in view; a shorter text is laid out at each question
+  into the engine's own scratch lay-out.
+  USER SEES: a first show of a wall of text is most of a frame, and a
+  word added to a long reply lays the whole reply out again.
+  PROPOSED by Claude, not agreed:
+  - **Looks are of two kinds.** Font, size, weight, slant and spacing
+    change the glyphs: they are part of the kept lay-out's key. Color,
+    underline, strike, background and opacity only paint: they are read
+    from the run when the quads are made. A hover that recolors a link
+    lays out nothing.
+  - **The kept unit is the paragraph** (a text cut at its line ends). A
+    text that grows lays out its last paragraph.
+  - **A short label gets a small kept form of its own** (its size and
+    its glyph places, no copy of parley's lay-out), so it is laid out
+    once and not at every question. This is the piece left open on
+    2026-12-09 ("Wait for rich text", the user).
+  - Kept lay-outs live for as long as a frame used them (Zed keeps two
+    frames' worth and drops what the last frame did not use) or under
+    the caps of today. Open; needs a measure.
+  - The cut into paragraphs is the engine's own work. No text library
+    in Rust that was looked at lays out by paragraph (parley's own
+    editor lays its whole text out at every change).
+  Check: the engine's own counts (`TextEngine::take_work`): a hover
+  counts 0 texts laid out; a word added to a 200-paragraph text counts
+  1; a label shown twice counts 1.
+  DESIGN, confidence high.
+
+- P2 · <span style='color:red'>TODO</span> · **RT7: A long text: megabytes, maybe gigabytes.**
+  The user's goal 3: "Support for large texts (MBs+ maybe GB),
+  including editing potentially."
+  USER SEES: today a text is one string laid out whole.
+  What the sizes ask for:
+
+  | Size | What works |
+  |---|---|
+  | a label, a paragraph | RT2's one string and runs |
+  | kilobytes to a few megabytes (a Markdown file, a long reply) | a list of blocks, each a paragraph (RT2) or a row with a node; only blocks in view are laid out; a block not seen yet has a guessed height |
+  | hundreds of megabytes and more | the file is mapped, not read; the text is pieces that point into the file; a paragraph is made only for lines in view; line ends are counted in the background |
+
+  - One string with one run list does NOT stretch to a long text: an
+    insert in the middle moves every later byte and every later run.
+  - **A rope** is a balanced tree whose leaves are small pieces of the
+    text and whose inner nodes hold sums (bytes, lines). An insert and
+    "which piece holds line N" cost a walk down the tree. Zed's is a
+    tree of chunks of up to 128 bytes, each with a bit per byte for
+    line ends and tabs, and sums of bytes, letters, lines and the
+    longest line. The Rust crates `ropey`, `crop` and `jumprope` are
+    ropes of plain text.
+  - A rope crate keeps TEXT only. Heights, runs and rows with nodes
+    need a second tree kept in step with it. Zed's own tree takes any
+    item with any sum, which is the tool for "blocks with their bytes,
+    their lines and their heights" in one tree. It is a crate of its
+    own since 2026 (`gpui_sum_tree`, Apache-2.0). Zed's rope and its
+    text buffer are GPL and not published: not for use here.
+  - No editor in Rust that was looked at opens a file of gigabytes
+    without reading it whole: Zed refuses a file of 6 GB or more,
+    Helix reads the whole file into its rope. See "What is out there".
+  - A gigabyte of text is ten to twenty million lines. A struct per
+    line would cost more memory than the text. So in a file that big a
+    leaf is a PIECE of many lines, and a paragraph exists only near the
+    view.
+  PROPOSED by Claude, not agreed:
+  - The long text is a type of its own (a document), not a Label with a
+    long string. It is asked by range ("the blocks between y1 and y2",
+    "the bytes of block N"), never handed out whole, so what is under
+    it can change with no change to callers.
+  - Built first: a list of blocks, for the Markdown view and a reply
+    (kilobytes to megabytes).
+  - Built when a program needs it: the tree and the mapped file.
+  Open, the user's to rule:
+  8. Is a gigabyte file a case to build for now, or one the API must
+     only leave room for? PROPOSED: leave room, build for megabytes.
+  9. The tree, when it comes: a rope crate with a second tree,
+     `gpui_sum_tree`, or a small tree of our own (a few hundred lines,
+     no new dependency). Needs a trial.
+  Check: open a 10 MB text and time its first screen; scroll to its
+  end; the engine's counts show only the blocks in view laid out.
+  DESIGN, confidence medium.
+
+- P3 · <span style='color:orange'>LATER</span> · **RT8: Editing.**
+  Today an Input is one line of plain text; a key in it allocates 3 to
+  7 times (the field's text is copied to a list of letters at every
+  key).
+  USER SEES: no editor for a long or a rich text.
+  Not designed. What the points above must leave room for:
+  - A caret and a selection are places in a block that stay right when
+    text is put in before them (Zed calls them anchors).
+  - A key changes one paragraph, and one paragraph is laid out again.
+  - Composed input (an IME), undo as a list of small changes, copy and
+    paste of a piece with its looks.
+  - parley has an editor for one plain text (`PlainEditor`: caret
+    moves, selection, composed input). It lays its whole text out, so
+    it fits a field, not a long text.
+  DESIGN.
+
+- P2 · <span style='color:red'>TODO</span> · **RT9: Markdown and other text made at run time.**
+  USER SEES: Storvald's own window shows a Markdown file and an AI's
+  reply with their stars and pound signs.
+  PROPOSED by Claude 2026-12-08, not agreed: Markdown is not a part of
+  the language. A reader outside gogo turns a Markdown text into blocks
+  (RT7) with runs (RT2); TurboDot gets a widget that shows them, with
+  its looks in a `style` an app can change. A reply that grows adds to
+  the last block. No widget and no handler can come out of such a text
+  (goal 7); a link reports its address to one handler.
+  The readers looked at: `pulldown-cmark` (hands out the pieces one by
+  one with their places in the source, no tree in memory) and, for a
+  reply that arrives in pieces, `mdstream` (built on it; says which
+  blocks are final and which may still change). Not tried.
+  Check: a picture test of a Markdown file with a heading, a list, a
+  code block and a link; a reply fed word by word counts one paragraph
+  laid out a word.
+  DESIGN, confidence medium.
+
+- P2 · <span style='color:red'>TODO</span> · **RT10: A tap on a part of a text.**
+  USER SEES: a link in a sentence is a Button between two Labels today.
+  PROPOSED by Claude 2026-12-08, not agreed:
+  - A `Run` with `on:activate=` is pressed as a Button is: `hovered`,
+    `held`, `disabled` and `focused` are its states, Tab reaches it.
+  - A finger counts on the run's letters on every line the run is on.
+    Under a finger the place that counts grows toward 44 epx high where
+    the lines around it leave room; under a mouse it is the letters.
+  - A run made in Rust reports its id to one handler of the Label
+    (`on:run_activate=`).
+  Check: a tap test on a link that is broken over two lines.
+  DESIGN, confidence medium.
+
+- P2 · <span style='color:red'>TODO</span> · **RT11: Order of building.**
+  PROPOSED by Claude, not agreed. Each is one unit with its own tests:
+  1. The engine: paragraphs kept, the two kinds of looks, a short
+     label's small kept form (RT6). No change to the language.
+  2. One paragraph with runs through the engine and the renderer (RT2),
+     reached from Rust first (RT5).
+  3. The written form (RT1) with translation (RT3).
+  4. Taps (RT10), then boxes in a line (RT4).
+  5. Blocks and the Markdown widget (RT7, RT9); Storvald's window shows
+     its files and replies with it.
+  6. Later: the tree and the mapped file (RT7), editing (RT8).
+  DESIGN.
+
+## What is out there
+
+Read on the web 2026-12-09 (crates.io, each project's own source and
+change list). A row says what was read; nothing here was tried.
+
+How others keep one styled paragraph. All but one keep a string and a
+list of runs, which is RT2's form:
+
+| Who | The form | A link | A widget in a line |
+|---|---|---|---|
+| Zed (gpui 0.3) | a string and `TextRun`s; a run holds its length, a whole font, a color, a background, an underline | a list of byte ranges and one handler that gets the range's number | no (its editor has inlays and blocks of its own) |
+| egui 0.38 | `LayoutJob`: a string and sections of (byte range, format) | no | no |
+| iced 0.14 | a list of `Span`s, each with its own string | a span's `link`, one handler | no |
+| Floem | a string and a list of attributes, pushed to parley's builder | — | — |
+| Masonry 0.5 (Xilem) | a string and ONE style; "we currently do not support inline rich text" | no | no |
+| Slint 1.19 | `StyledText` with `@markdown("…")`, read by the compiler or at run time | yes | no |
+| Makepad | `TextFlow`: runs and widgets drawn in one flow | yes | yes |
+| Blitz 0.3 beta (Dioxus) | HTML's own tree, laid out with parley's boxes in a line | yes | yes; the fullest example of parley's `InlineBox` in use |
+| parley itself | `attributed_text` in its repository (a text and ranges with attributes), not published | — | — |
+
+Text libraries:
+
+| Crate | State | For this file |
+|---|---|---|
+| parley 0.14.0 | the newest; runs, boxes in a line (a U+FFFC the caller writes), boxes that text flows around (the caller places them), an editor for one plain text | the engine's library already; nothing newer to move to |
+| cosmic-text 0.19.0 | lays out only the lines in view of a long text; no box in a line found in its source | not proposed: a second text library for one feature the engine has since 2026-12-09 |
+| harfrust 0.16.2 | the shaper under parley and cosmic-text; `rustybuzz` is archived and points to it | nothing to do |
+
+A long text:
+
+| Crate | State | For this file |
+|---|---|---|
+| ropey 1.6.1 (2.0 in beta since 2025) | a rope of text; 1.x counts in letters, 2.0 in bytes; keeps line counts | text only |
+| crop 0.4.3 | a rope of text, counts in bytes, keeps line counts | text only |
+| jumprope 1.1.2 | a rope of text, no lines | no |
+| lapce-xi-rope 0.4.0 | xi's rope kept alive by Lapce; has spans that follow edits | the one rope with runs; one project uses it |
+| gpui_sum_tree 0.3.0 | Zed's tree, Apache-2.0, alone on crates.io; needs `heapless` and `rayon` | RT7's open point 9 |
+| piece tables (`piece-tree`, `qem`, others) | each with tens of downloads | not to build on |
+| loro 1.20, yrs 0.28 | text with marks for two people editing at once | not needed |
+
+Markdown: `pulldown-cmark` 0.13.6 (88 million downloads in 90 days),
+`comrak` 1.4.0 (builds a tree), `mdstream` 0.4.0 (pieces of a reply).
+
+Translation: `fluent-bundle` 0.16.0 (reads its files at run time; no
+part-of-a-sentence form in Rust), `icu_plurals` 2.4.0 (count rules),
+`mf2` 3.0.0 (Unicode's message format of 2025, with parts of a
+sentence; young), `rust-i18n` 4.2.4 (`%{name}`, no counts).
+
+What stands out:
+- Everybody keeps a paragraph as a string and runs. Nobody keeps a
+  tree but the HTML one.
+- Only two put a widget into a line (Makepad, Blitz). parley has the
+  box for it since 0.13.
+- No library lays out by paragraph or edits a rich text. That part is
+  ours to build whatever is picked.
+- Nothing adopted opens a gigabyte file without reading it whole.
+
+## Verified clean
+
+Read 2026-12-09 and found to fit, so nobody reads them again for this:
+
+- parley 0.14 takes runs with their own font, size and weight
+  (`RangedBuilder::push`, `StyleRunBuilder::push_style_run`), boxes in
+  a line (`push_inline_box`), and breaks the lines of a built lay-out
+  again at another width. No second text library is needed for RT2,
+  RT4 and RT6.
+- parley's color type is the caller's (`Brush`); the engine uses none
+  (`Layout<()>`), so a color already stays out of a kept lay-out.
+- The docs tests read five named files (`README.md`, `gogo-spec.md`,
+  `REFERENCE.md`, `COOKBOOK.md`, `gogo-errors.md`); the sketches in
+  this file are not compiled.

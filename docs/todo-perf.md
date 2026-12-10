@@ -1,0 +1,403 @@
+# Perf — a start as fast as notepad.exe, and what else costs time (2026-12-09)
+
+**Why this file exists.** A TurboDot program's window shows its page
+about half a second after the program starts. The user wants "speeds as
+fast as legacy notepad.exe" (2026-12-09) and brought a list of ideas for
+it. This file holds the goal, where the time goes today, each idea
+checked against TurboDot's code, and the points the user has to rule
+on. It serves the rule that a design change is agreed with the user
+before it is built: every point the user has not agreed to is marked
+PROPOSED and stays unbuilt. Other speed work that is not about a start
+is listed at the end, so one file answers "what is slow".
+
+**How it was produced.** From the user's messages of 2026-12-09 and the
+list of ideas pasted there (quoted in "The pasted ideas"). Read the
+same day: TurboDot's start (`crates/turbodot/src/start.rs`,
+`gpu_start.rs`), the renderer's making (`crates/gogo-wgpu/src/ui.rs`),
+the text engine's fonts (`crates/gogo-text/src/parley_parts.rs`), the
+workspace's `Cargo.toml`, and the wgpu fork's Direct3D 12 code
+(`wgpu-hal/src/dx12/adapter.rs`, `wgpu-types/src/backend.rs`,
+`features.rs`, `shader.rs`). Checked on the web the same day: Zed's
+and Sublime Text's start, Microsoft's rule for GDI and a flip-model
+swap chain, softbuffer, and the crates named in "What is out there".
+The numbers are from two earlier measures (2026-11-12 and 2026-12-09)
+on one PC (RTX 4070). NOT done: nothing was built or measured for this
+file; notepad.exe was not timed; no Mac, no Linux PC; a phone's start
+is not looked at here.
+
+**Sources of truth.**
+- TurboDot's start lines: `TURBODOT_BOOT … at N ms` in `start.rs`.
+- The perf suite: `perf/expected_counts.txt` and the `perf-data`
+  branch (instruction and allocation counts per push; it has no GPU and
+  no window, so it does not see a start's GPU part).
+- Rich text, which shares the mapped file and the CPU-drawn letters:
+  [todo-richtext.md](todo-richtext.md).
+- Pictures with no window and no GPU, a second use of a CPU renderer:
+  AD9 in [todo-ai-dev.md](todo-ai-dev.md).
+
+Statuses: <span style='color:red'>TODO</span> /
+<span style='color:lightgreen'>DONE</span> /
+<span style='color:deepskyblue'>DECIDED</span> /
+<span style='color:orange'>LATER</span> (deliberate future work) /
+<span style='color:gray'>CUT</span> (decided against).
+Flip TODO→DONE keeping the original text; the resolution goes in an indented
+sub-line. A point marked PROPOSED is Claude's and not agreed.
+
+## The goal
+
+The user, 2026-12-09: "eventually we may pre-fill the window with
+software renderer. I'm looking for speeds as fast as legacy
+notepad.exe".
+
+PROPOSED by Claude as the goal's wording, not agreed: **from the
+program's start to its page on screen, with taps working, in the time
+notepad.exe takes on the same PC**; and a frame after that costs what
+it costs today.
+
+## Where a start's time goes today
+
+`storvald.exe`, a release build, on the user's PC (RTX 4070, Direct3D
+12), measured 2026-12-09:
+
+| Step | Time | On which thread |
+|---|---|---|
+| the window made and shown, empty | shown 29 to 51 ms after the start (read from outside); TurboDot's own line says 69 to 88 ms | main |
+| Direct3D's adapter picked | 250 to 300 ms | main |
+| the GPU device made | 78 ms | main |
+| the renderer made (one shader compiled, two pipelines) | 70 ms | main |
+| the first frame (page built, laid out, drawn) | 25 ms | main |
+| the page on screen | 520 to 570 ms after the start | |
+
+The two clocks for the window do not agree; PF1 makes one clock.
+
+The same steps per GPU API, with no window, measured 2026-11-12 (wgpu
+30, the same PC), in ms:
+
+| API | instance | adapter | device | renderer | sum |
+|---|---|---|---|---|---|
+| Direct3D 12 | 19 | 252 | 78 | 66 | 415 |
+| Vulkan | 266 | 7 | 44 | 3 | 320 |
+| OpenGL | 182 | 0.4 | 100 | 4.5 | 288 |
+
+With a window Direct3D 12 was first on the screen of the three (398 ms
+against 595 for Vulkan), which is why TurboDot starts on it. The user's
+own trial the same day: a window with CPU drawing showed its first
+frame at 59 ms.
+
+What is NOT the cost, by the same measures: a page's start is about
+0.1 ms; the text engine with one font is 0.3 ms.
+
+## Overview
+
+| Title | Pri | Status | Class | If left as-is (what the user hits) |
+|---|---|---|---|---|
+| PF1: One clock for a start, and notepad.exe's time beside it | P1 | <span style='color:red'>TODO</span> | MEASURE | nobody can say how far from the goal a start is |
+| PF2: The window shows the page's background color at once | P2 | <span style='color:red'>TODO</span> | DESIGN | an empty window in the system's color for half a second |
+| PF3: The first frame is drawn on the CPU | P1 | <span style='color:red'>TODO</span> | DESIGN | no page for half a second at each start |
+| PF4: The GPU starts on a thread of its own, from the program's first line | P1 | <span style='color:red'>TODO</span> | DESIGN | the window, the page and the GPU are made one after another |
+| PF5: Direct3D's adapter step takes 250 to 300 ms | P1 | <span style='color:red'>TODO</span> | MEASURE | half of the wait for the first GPU frame |
+| PF6: The renderer's shader is compiled at every start on Direct3D 12 | P2 | <span style='color:red'>TODO</span> | MEASURE | 66 to 70 ms of each start |
+| PF7: The release build has no profile of its own | P2 | <span style='color:red'>TODO</span> | MEASURE | a 14.8 MB program; a first start after a reboot reads more of it than it has to |
+| PF8: What winit costs before the window is there | P3 | <span style='color:red'>TODO</span> | MEASURE | 30 to 90 ms before anything is on screen |
+| PF9: What the program itself reads before its first frame | P3 | <span style='color:red'>TODO</span> | MEASURE | not known |
+| PF10: A phone's start | P3 | <span style='color:orange'>LATER</span> | DESIGN | not looked at here |
+| PF11: Speed work that is not a start | P3 | <span style='color:red'>TODO</span> | CARRIED | see the entry |
+
+## The pasted ideas, each checked against TurboDot
+
+The user pasted a text of advice on 2026-12-09 ("To get Win32-like
+instant startup (~15–40 ms) in a custom Rust UI framework…"). Its
+ideas, and what the code says:
+
+| The idea | TurboDot today | What follows |
+|---|---|---|
+| Show the window before any GPU call | the window is made hidden, sized, and shown before the GPU starts (`start.rs`, `resumed`); it is empty | PF2 |
+| Draw frame 1 on the CPU and present it through the system's own call | not there | PF3 |
+| Make the GPU device on a background thread | on the main thread, after the window | PF4 |
+| "the exact pattern used by Zed and Sublime Text" | NOT so, checked 2026-12-09: Zed's Windows code has no CPU drawing; it draws its first frame with Direct3D 11. Sublime Text draws on the CPU ALL the time on Windows by default (its own docs: "Windows and Linux machines will use software") | the pattern is real for Sublime, as "CPU always", not as "CPU first" |
+| Bundle a font; do not read the system's fonts at a start | so already: the engine is made with `system_fonts: false`, an app hands its font as bytes in the program or as a mapped file; the system's fonts are read only when an app asks (21 ms, 72 families) | nothing |
+| One shader for everything | so already: one shader (`ui.wgsl`), two pipelines, and one small one for the depth clear | nothing |
+| Keep compiled pipelines on disk | wgpu has this for Vulkan only (`PIPELINE_CACHE`: "Unimplemented Platforms: DX12, Metal"); on Direct3D 12 the shader is compiled at every start | PF6 |
+| Draw letters only when they are needed | so already: a letter is drawn when a text first shows it | nothing |
+| Load nothing that is not on the first screen | a page's start is 0.1 ms; what `storvald.exe` reads before its first frame is not measured | PF9 |
+| Map an opened file, do not read it whole | fonts are mapped already (`memmap2`); a text file's view is rich text's part | [todo-richtext.md](todo-richtext.md) RT7 |
+| No heavy libraries loaded before `main` | not measured; Direct3D 12's start loads the system's shader compiler | PF6, PF9 |
+| `opt-level = "z"`, `lto`, `codegen-units = 1`, `strip` | the workspace has no `[profile.release]`: Cargo's defaults (speed first, no link-time pass, 16 units) | PF7; `"z"` is argued against there |
+| Raw Win32 in place of winit ("~10–20 ms") | winit 0.30 | PF8 |
+| A window with no redirection surface (`WS_EX_NOREDIRECTIONBITMAP`) | not set; winit has `with_no_redirection_bitmap` | it takes away the surface a CPU-drawn frame is shown on, so it is one or the other (PF3) |
+
+## The points
+
+- P1 · <span style='color:red'>TODO</span> · **PF1: One clock for a start, and notepad.exe's time beside it.**
+  Today two clocks: TurboDot's own (from its first line, `TURBODOT_BOOT
+  … at N ms`) and a script that reads the window from outside. They
+  give 69 to 88 ms and 29 to 51 ms for the same window. notepad.exe was
+  not timed.
+  USER SEES: nothing; without it no later step can be called a gain.
+  PROPOSED by Claude, not agreed: one script that starts a program N
+  times and reports, from the moment Windows made the process: the
+  window shown, the first picture of the page, the first GPU frame. A
+  first start after a reboot and a later start are reported apart. The
+  same script times notepad.exe (its window shown and its being ready
+  for a key). The numbers go into this file.
+  Check: the script's table for `storvald.exe` and notepad.exe on one
+  PC.
+  MEASURE, confidence high.
+
+- P2 · <span style='color:red'>TODO</span> · **PF2: The window shows the page's background color at once.**
+  The window is shown 30 to 50 ms after the start and stays in the
+  system's color until the first frame, 520 to 570 ms after the start.
+  USER SEES: an empty light or dark rectangle for half a second, then
+  the page.
+  PROPOSED by Claude, not agreed: the window is filled with the page's
+  background color before it is shown. A few lines, and the first step
+  of PF3: it needs the same road from CPU pixels to the window.
+  Check: a start's first shown picture has the page's background color
+  at every pixel.
+  DESIGN, confidence high.
+
+- P1 · <span style='color:red'>TODO</span> · **PF3: The first frame is drawn on the CPU.**
+  The user's idea (2026-12-09): "eventually we may pre-fill the window
+  with software renderer". Today the page is drawn by the GPU alone
+  (`gogo-wgpu`); gogo's draw list (`Draw` in `crates/gogo-ui`) names no
+  GPU, and the letters are drawn on the CPU already (swash).
+  USER SEES: no page for half a second at each start.
+  The parts:
+  - **A CPU renderer for the draw list**: fills, round corners,
+    borders, gradients, pictures, letters, clips. A crate of its own
+    beside `gogo-wgpu`.
+  - **A road from CPU pixels to the window.** On Windows that is GDI.
+    Microsoft's rule, read 2026-12-09: after a flip-model swap chain
+    has presented to a window, GDI no longer works on that window.
+    Direct3D 12 has only flip-model swap chains. So the order is fixed:
+    CPU frames first, then the GPU, and never back. That GDI first and
+    a swap chain after is allowed is not written anywhere found; it
+    needs a trial of 50 lines before anything is designed on it.
+  - **The switch**: the GPU's first frame replaces the CPU's. If the
+    two pictures differ, the user sees a jump.
+  - **It is a real frame.** The page is built and laid out, taps and
+    keys work from the first picture. Not a picture saved at the last
+    exit, which would show old content.
+  For: the page is there as soon as the window is; the same renderer
+  gives pictures with no GPU and no window (AD9 in todo-ai-dev.md, and
+  tests on a machine with no GPU); a PC whose GPU refuses to start
+  still shows the program.
+  Against: a second renderer to keep equal to the first, pixel for
+  pixel, for as long as both live; what it cannot draw (a page drawn
+  by an app's own GPU code, a turned or swung quad) shows as a plain
+  color until the GPU is there.
+  Open, the user's to rule:
+  1. The order: first make the GPU's own start short (PF4, PF5, PF6:
+     no new renderer, nothing to keep equal), then the CPU frame; or
+     the CPU frame first. PROPOSED: PF1, then PF4 to PF6, then this,
+     because those three may take the wait from 520 ms to about 200,
+     and they stay a gain with the CPU frame too.
+  2. How equal the two pictures have to be: the same to the pixel
+     (a test compares them for every example page), or close.
+  3. Whether the CPU renderer is written here or taken from a crate
+     ("What is out there"). The crate would be vello_cpu. Written here
+     it is the renderer's own shader (`ui.wgsl`, 294 lines) done again
+     on the CPU: the same math for a corner and an edge, so the same
+     pixels, and gogo's draw list has few shapes (boxes with corners
+     and borders, gradients, pictures, letters from the engine's own
+     CPU-drawn sheets, arcs). PROPOSED: written here, because a jump
+     at the switch is what a user would see of a crate's other way of
+     drawing an edge; iced's list of 14 differences after its move to
+     vello_cpu is that cost. A trial of both on one page settles it.
+  Check: PF1's script shows the page's first picture; a test draws each
+  example page with both renderers and compares.
+  DESIGN, confidence medium.
+
+- P1 · <span style='color:red'>TODO</span> · **PF4: The GPU starts on a thread of its own, from the program's first line.**
+  Today `start.rs` makes the window, then on the same thread the GPU
+  instance, the surface, the adapter, the device and the renderer, one
+  after another.
+  USER SEES: the steps' times add up.
+  PROPOSED by Claude, not agreed: a thread started at the program's
+  first line makes the instance, the adapter, the device and the
+  renderer's shader, none of which needs the window on Direct3D 12.
+  The main thread makes the window and builds the page meanwhile. The
+  surface is made when both are there. Without PF3 this takes off the
+  time the two overlap (the window's 30 to 90 ms and the page's 25);
+  with PF3 it is what lets the CPU frame show while the GPU starts.
+  Not known: whether OpenGL and Vulkan, Android and a Mac allow the
+  same order (a Mac wants its window calls on the main thread; Android
+  has no window before it resumes).
+  Check: PF1's script; the start lines show the GPU's steps on the
+  other thread.
+  DESIGN, confidence medium.
+
+- P1 · <span style='color:red'>TODO</span> · **PF5: Direct3D's adapter step takes 250 to 300 ms.**
+  wgpu's Direct3D 12 code makes a GPU device on EVERY adapter the PC
+  lists, to read what each can do, before it picks one
+  (`wgpu-hal/src/dx12/adapter.rs`: `expose` calls `create_device`). A
+  PC with a graphics card, a chip's own graphics and Windows' software
+  adapter may pay three times. How many adapters the user's PC lists,
+  and the time for each, is not measured.
+  USER SEES: half of the wait for the first GPU frame.
+  PROPOSED by Claude, not agreed: measure first (the adapters and the
+  ms for each). If most of it is adapters that are not picked, the
+  fork (`turbodot-wgpu`) asks only the adapter Windows names first for
+  speed, and the others only when that one fails.
+  Upstream knows it (an open issue: enumeration "creates a real
+  `ID3D12Device` on each" adapter; an open request filters by an
+  adapter's id). wgpu 31 can also be handed a device made by the
+  caller (`device_from_raw`), a second way to the same end.
+  Also to measure: Direct3D 11's device. Zed draws with Direct3D 11 on
+  Windows; wgpu has no Direct3D 11.
+  Check: PF1's script; the adapter step's own line.
+  MEASURE, confidence medium.
+
+- P2 · <span style='color:red'>TODO</span> · **PF6: The renderer's shader is compiled at every start on Direct3D 12.**
+  66 ms (2026-11-12) and 70 ms (2026-12-09) for one shader and two
+  pipelines. On Vulkan and OpenGL the driver keeps the compiled form
+  (3 to 5 ms after the first start). wgpu's default compiler for
+  Direct3D 12 is the old one (`Dx12Compiler::Fxc`: "old, slow and
+  unmaintained") unless the newer one's library is shipped beside the
+  program.
+  USER SEES: 70 ms of each start.
+  Ways, none tried:
+  - The shader is compiled when the crate is built and handed over
+    compiled (`create_shader_module_passthrough` takes `dxil` and
+    `hlsl`). Upstream's word of 2026-10: "aren't fully functional
+    yet"; its docs warn about bindings outside Vulkan. A trial first.
+  - The compiled bytes are kept in a file beside the program after the
+    first start, in the fork (upstream keeps them only while the
+    program runs).
+  - The newer compiler (a library to ship, or linked in:
+    `Dx12Compiler::StaticDxc`).
+  - With PF4, the compile runs beside the window's making and costs
+    the user nothing while the CPU frame shows.
+  Check: the renderer's own line in a start.
+  MEASURE, confidence medium.
+
+- P2 · <span style='color:red'>TODO</span> · **PF7: The release build has no profile of its own.**
+  The workspace's `Cargo.toml` has a profile for debug builds only.
+  A release build is Cargo's default: speed first, no link-time pass,
+  16 units. `storvald.exe` is 14.8 MB.
+  USER SEES: a first start after a reboot reads the program from the
+  disk; a smaller program is read sooner. Not measured.
+  PROPOSED by Claude, not agreed: measure a link-time pass and one
+  unit (`lto`, `codegen-units = 1`): the size, PF1's times, and the
+  perf suite's counts. They often make a program smaller AND faster.
+  Argued against: the pasted `opt-level = "z"`. It makes every frame's
+  code slower to make the file smaller; the perf suite's instruction
+  counts would rise on every scenario. `strip` changes little on
+  Windows, where the names are in a file beside the program.
+  Check: the size, PF1's script, `perf/expected_counts.txt`.
+  MEASURE, confidence high.
+
+- P3 · <span style='color:red'>TODO</span> · **PF8: What winit costs before the window is there.**
+  The window is shown 30 to 50 ms after the start by one clock and 69
+  to 88 by the other. What of it is Windows loading the program, what
+  is winit's event loop, and what is the window's making is not
+  measured. The pasted advice puts winit's own share at 10 to 20 ms.
+  USER SEES: the time before anything is on screen.
+  PROPOSED by Claude, not agreed: measure it. Leaving winit for raw
+  Win32 would mean TurboDot's own window code on every system it runs
+  on; not proposed for 10 to 20 ms before the larger steps are done.
+  Check: PF1's script with a line before and after each of the three.
+  MEASURE, confidence medium.
+
+- P3 · <span style='color:red'>TODO</span> · **PF9: What the program itself reads before its first frame.**
+  Not measured: the files `storvald.exe` reads, the libraries Windows
+  loads for it before `main`, and the pictures it decodes, before its
+  first frame.
+  USER SEES: not known.
+  Check: a list of the files and libraries with their ms.
+  MEASURE.
+
+- P3 · <span style='color:orange'>LATER</span> · **PF10: A phone's start.**
+  Not looked at for this file. A phone shows the app's own start
+  picture while the app starts, and its GPU start is another road.
+  DESIGN.
+
+- P3 · <span style='color:red'>TODO</span> · **PF11: Speed work that is not a start.**
+  Carried here so one file lists it; each was seen before this file
+  and is not measured again:
+  - A drawn frame on OpenGL allocates about 100 times, all inside
+    wgpu's calls; a page's own code allocates nothing.
+  - A short label is laid out again at each question (its size, its
+    draw); a long text is laid out once. Waits for rich text
+    ([todo-richtext.md](todo-richtext.md) RT6).
+  - A frame that shows letters for the first time draws them and sends
+    their texture's rows to the GPU in that frame.
+  - GitHub's Windows test job takes 516 to 520 s since debug builds
+    optimize the outside crates (335 s before). The user 2026-12-09:
+    "Github keep as is".
+  CARRIED.
+
+## What is out there
+
+Crates and programs looked at on 2026-12-09 for PF3 and PF8. Filled in
+from the survey of that day; a row says what was read, not what was
+tried.
+
+CPU renderers:
+
+| Crate | State | For PF3 |
+|---|---|---|
+| vello_cpu 0.5.0 | Linebender's; a release about every month; fills, paths, gradients, pictures, glyphs, clips, layers; SIMD, threads as an option. On its makers' chart about 4 times tiny-skia's speed on one thread. iced moved to it in 2026-11 and lists 14 places where its picture differs from its GPU one | the strongest crate; draws shapes its own way, so not pixel-equal to `gogo-wgpu` |
+| tiny-skia 0.12.0 | Skia's CPU part in Rust; one release in two years; no text; "20-100% slower than Skia" by its own README | slower, and slow to change |
+| skia-safe 0.158.0 | Skia itself; 3 to 8 MB added; a C++ build or a downloaded library | too heavy for a start that is to be small |
+| Slint's software renderer | "should not be used directly"; GPL or a paid license | no |
+| raqote, forma, zeno | old, archived, or masks only | no |
+| anyrender 0.16.0 | one API over vello_cpu, vello_gpu, Skia and tiny-skia | not needed: gogo's draw list is that API already |
+
+From CPU pixels to the window:
+
+| Crate | State | For PF3 |
+|---|---|---|
+| softbuffer 0.4.8 | Windows (GDI), macOS, Wayland, X11; Android, iOS and the web as a second tier. An open request would move its Windows road to a flip-model swap chain, after which a GPU swap chain on the same window is not known to work | fits today; the open request is a reason to keep the few GDI calls in our own hands |
+| pixels 0.17.2 | built on wgpu | no help |
+| minifb 0.29.0 | brings its own window | no |
+
+Windows:
+
+| Crate | State | For PF8 |
+|---|---|---|
+| winit 0.30.13 | stable; 0.31 in beta for a year (its Windows part a crate of its own, `winit-win32`) | stays |
+| tao 0.38, sdl3 0.23, baseview 0.4 | alive | no reason found to move |
+| windows-sys 0.101 | raw Win32 | PF8's measure decides |
+
+What other frameworks do at a start:
+
+| Who | At a start |
+|---|---|
+| Zed (gpui) | GPU only (Direct3D 11 on Windows), a window with no redirection surface |
+| Sublime Text | CPU drawing always, by default, on Windows and Linux |
+| iced | GPU, and vello_cpu when the GPU fails. One report: 1.5 s to a window with wgpu, "instantly" with the CPU renderer |
+| Slint | GPU (OpenGL), its CPU renderer when that fails |
+| egui (eframe), Xilem, Floem, Makepad, Dioxus | GPU; a CPU renderer, where there is one, is for a PC with no GPU |
+| Vello, issue 485 (open since 2024) | proposes this file's PF3 for its own shaders: a phone's cold start of 1.7 s against 140 ms |
+
+wgpu 31 on Direct3D 12, as upstream has it: a device made on each
+adapter (an open issue, and an open request to ask for one adapter by
+its id); the old shader compiler by default; no compiled form kept
+between starts; shaders handed over compiled are "not fully functional
+yet" by a maintainer's word (2026-10).
+
+What stands out:
+- **Nobody found draws a CPU frame first and a GPU frame after.**
+  Everywhere the CPU renderer is for a GPU that failed. PF3 would be
+  new ground; the only report of the idea is an open proposal.
+- On Windows the switch works one way only: GDI first, the swap chain
+  after.
+- Nobody publishes how long winit's window, a first CPU present or a
+  Direct3D 12 device take. PF1's script is the only way to know.
+- The GPU start's own costs (PF5, PF6) are known upstream and open
+  there. A fix in the fork is ours to make.
+
+## Verified clean
+
+Read 2026-12-09 and found to be as fast as the pasted advice asks:
+
+- No system font is read at a start (`Collection::new(CollectionOptions
+  { shared: false, system_fonts: false })` in
+  `crates/gogo-text/src/parley_parts.rs`).
+- One shader and two pipelines for every draw command
+  (`crates/gogo-wgpu/src/ui.rs`, `ui.wgsl`).
+- A letter is drawn when a text first shows it; nothing is drawn ahead
+  at a start.
+- The window is shown at its own size once (made hidden, shown after
+  it is sized).
