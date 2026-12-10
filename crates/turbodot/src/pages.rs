@@ -24,7 +24,7 @@ use std::sync::Arc;
 use gogo_text::{EpxMeasure, TextEngine};
 use gogo_ui::page::StaticPage;
 use gogo_ui::reload::{Refused, Reloader};
-use gogo_ui::{ArrangementId, Buttons, Draw, Event, EventList, ImageKey, Images, Input, KeptFrame, Key, Kind, Locale, MOUSE_ID, Mods, NodeId, NodeName, Orientation, Page, Phase, PropKey, RectEpx, Runtime, ScreenClass, Touch, Value, hit};
+use gogo_ui::{ArrangementId, Buttons, Color_Straight_Srgb_4xU8_RGBA, Draw, Event, EventList, ImageKey, Images, Input, KeptFrame, Key, Kind, Locale, MOUSE_ID, Mods, NodeId, NodeName, Orientation, Page, Phase, PropKey, RectEpx, Resolved, Runtime, ScreenClass, Touch, Value, hit, resolve};
 use gogo_ui::{EdgesEpx, Epx, EpxPerDp, PointEpx, Px, PxPerEpx, WholeSizePx};
 #[cfg(feature = "ads")]
 use gogo_ui::{SizeEpx, SizePx};
@@ -930,6 +930,28 @@ impl PageUi {
         let (size_px, px_per_epx, _) = self.laid_out_for;
         let whole: RectEpx = self.viewport.unwrap_or(RectEpx::at(PointEpx::ZERO, size_px.to_size_px() / px_per_epx));
         rect.x <= whole.x + COVER_SLACK_EPX && rect.y <= whole.y + COVER_SLACK_EPX && rect.x + rect.w >= whole.x + whole.w - COVER_SLACK_EPX && rect.y + rect.h >= whole.y + whole.h - COVER_SLACK_EPX
+    }
+
+    /// Color of root's `background=` when it is opaque.
+    ///
+    /// Needed by a start on a PC: the window is filled with first page's
+    /// color before any frame is drawn (`window_color`), so this reads
+    /// the page as its file wrote it and needs no frame.
+    ///
+    /// Does not look at root's size or corners, as `covers_viewport`
+    /// does: before first frame root has no size.
+    ///
+    /// WARNING: works out every node's look and allocates for it. Call
+    /// it once at a start, never in a frame.
+    ///
+    /// Returns None for root with no `background=` and for one that
+    /// lets what is under it show through.
+    pub fn root_background(&self) -> Option<Color_Straight_Srgb_4xU8_RGBA> {
+        let look: Resolved = resolve(&self.page, &self.runtime);
+        match look.prop(&self.page, NodeId::new(0), PropKey::Background) {
+            Some(Value::VColor(color)) if color.0[3] == u8::MAX => Some(color),
+            _ => None,
+        }
     }
 
     /// True when a `Surface` of the page covers page's whole rectangle:

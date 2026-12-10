@@ -10,7 +10,7 @@
 #![cfg(feature = "ui")]
 
 use gogo_text::TextEngine;
-use gogo_ui::{Buttons, Event, EventKind, EventList, HoverPhase, ImageKey, Images, MOUSE_ID, Mods, NodeId, Orientation, Page, Phase, PointerSample, PointPx, RectEpx, ScreenClass, Tool, Touch, compile, has_errors};
+use gogo_ui::{Buttons, Color_Straight_Srgb_4xU8_RGBA, Event, EventKind, EventList, HoverPhase, ImageKey, Images, MOUSE_ID, Mods, NodeId, Orientation, Page, Phase, PointerSample, PointPx, RectEpx, ScreenClass, Tool, Touch, compile, has_errors};
 use turbodot::pages::{PageUi, ImageTable, PageId, PagePlatform, PageStack, UiAssets};
 use gogo_ui::{EdgesEpx, Epx, PointEpx, Px, PxPerEpx, SizeEpx, WholeSizePx};
 
@@ -85,6 +85,19 @@ fn the_outline_gives_each_node_its_kind_its_name_and_its_rectangle() {
     assert_eq!(lines, ["View bottom x=0 y=0 w=400 h=300", "  Button wide x=0 y=0 w=300 h=200"], "{outline}");
     let wide: RectEpx = stack.get(id).layout().expect("laid out").rect(stack.get(id).node("wide"));
     assert_eq!((wide.x, wide.y, wide.w, wide.h), (Epx(0.0), Epx(0.0), Epx(300.0), Epx(200.0)));
+}
+
+/// Root's opaque `background=` is read with no frame drawn: a window is
+/// filled with it before its first frame.
+#[test]
+fn a_page_names_its_roots_opaque_background_before_any_frame() {
+    let mut stack: PageStack = PageStack::new();
+    let opaque: PageId = stack.add(PageUi::new(page("View card background=#17181C, corner_radius=12")));
+    let no_background: PageId = stack.add(PageUi::new(page(TOP)));
+    let see_through: PageId = stack.add(PageUi::new(page("View sheet background=black/0.6")));
+    assert_eq!(stack.get(opaque).root_background(), Some(Color_Straight_Srgb_4xU8_RGBA([0x17, 0x18, 0x1C, 0xFF])));
+    assert_eq!(stack.get(no_background).root_background(), None);
+    assert_eq!(stack.get(see_through).root_background(), None);
 }
 
 /// Page covers its viewport when root paints an opaque plate with square

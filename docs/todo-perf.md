@@ -131,7 +131,7 @@ What is NOT the cost, by the same measures: a page's start is about
 | Title | Pri | Status | Class | If left as-is (what the user hits) |
 |---|---|---|---|---|
 | PF1: One clock for a start, and notepad.exe's time beside it | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-09: `scripts/start-times.ps1`; notepad.exe ready at 69 ms, Storvald's page at 473 ms | MEASURE | nobody can say how far from the goal a start is |
-| PF2: The window shows the page's background color at once | P2 | <span style='color:red'>TODO</span> the user 2026-12-09: "may be enough" in place of PF3 | DESIGN | an empty window in the system's color for half a second |
+| PF2: The window shows the page's background color at once | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-09 (the user: "go for 1 for now"): Windows fills the window with the first page's color as it shows it, at 40 ms; the user's eyes are the last check | DESIGN | an empty window in the system's color for half a second |
 | PF3: The first frame is drawn on the CPU | P1 | <span style='color:orange'>LATER</span> the user 2026-12-09: only if the start is not fast enough after PF4 to PF6 and PF2 | DESIGN | no page for half a second at each start |
 | PF4: The GPU starts on a thread of its own, from the program's first line | P1 | <span style='color:red'>TODO</span> | DESIGN | the window, the page and the GPU are made one after another |
 | PF5: Direct3D's adapter step takes 250 to 300 ms | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-09, measured: it is ONE device, on the graphics card, 234 to 245 ms in the card's driver; nothing to cut, only to move off the main thread (PF4) | MEASURE | half of the wait for the first GPU frame |
@@ -153,7 +153,7 @@ ideas, and what the code says:
 |---|---|---|
 | Show the window before any GPU call | the window is made hidden, sized, and shown before the GPU starts (`start.rs`, `resumed`); it is empty | PF2 |
 | Draw frame 1 on the CPU and present it through the system's own call | not there | PF3 |
-| Make the GPU device on a background thread | on the main thread, after the window | PF4 |
+| Make the GPU device on a background thread | so already, in part (corrected 2026-12-09: Claude first wrote "on the main thread"): the instance and the window's surface are made on the main thread after the window, then a thread makes the adapter, the device and the renderer | PF4 |
 | "the exact pattern used by Zed and Sublime Text" | NOT so, checked 2026-12-09: Zed's Windows code has no CPU drawing; it draws its first frame with Direct3D 11. Sublime Text draws on the CPU ALL the time on Windows by default (its own docs: "Windows and Linux machines will use software") | the pattern is real for Sublime, as "CPU always", not as "CPU first" |
 | Bundle a font; do not read the system's fonts at a start | so already: the engine is made with `system_fonts: false`, an app hands its font as bytes in the program or as a mapped file; the system's fonts are read only when an app asks (21 ms, 72 families) | nothing |
 | One shader for everything | so already: one shader (`ui.wgsl`), two pipelines, and one small one for the depth clear | nothing |
@@ -201,7 +201,7 @@ ideas, and what the code says:
     frame (it prints nothing; its window is shown at the same 41 ms as
     the example's 42); another PC.
 
-- P2 · <span style='color:red'>TODO</span> · **PF2: The window shows the page's background color at once.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **PF2: The window shows the page's background color at once.**
   The window is shown 30 to 50 ms after the start and stays in the
   system's color until the first frame, 520 to 570 ms after the start.
   USER SEES: an empty light or dark rectangle for half a second, then
@@ -215,6 +215,28 @@ ideas, and what the code says:
   - The user, 2026-12-09: "Having window show up with clear screen to
     solid color that's the app bg color before GPU is up may be
     enough". Its place in the order: after PF4 to PF6.
+  - DECIDED 2026-12-09 (the user, after PF5's measure): "go for 1 for
+    now": this point first, then the GPU's start and the shader.
+  - DONE 2026-12-09. `crates/turbodot/src/window_color.rs`: before the
+    window is shown, its window class gets a brush in the color;
+    Windows then erases the window with it inside the call that shows
+    it. At the first GPU frame the brush is taken off again and freed,
+    so a running program is erased as before.
+    - The color is the first page's own `background=` when it is
+      opaque (`PageUi::root_background`, read from the page with no
+      frame drawn), else `StartOptions::background`. An app writes
+      nothing for it.
+    - Why a brush: winit's window class has none, so Windows erased
+      nothing. Checked with a probe window of such a class: inside the
+      show call Windows sends its erase message, and its own handler
+      answers "not erased" with no brush and "erased" with one.
+    - PF1's script, 9 starts: the window is shown at 40 ms (39 to 41;
+      41 before), the first frame at 471 ms (473 before).
+    - Windows only. Another system's window is as it was.
+    - NOT checked by a machine: the color on the screen. Reading a
+      window's pixels from another program gave no usable values. The
+      user's eyes are the check: `storvald.exe` opens in its dark page
+      color and stays so until its page appears.
 
 - P1 · <span style='color:orange'>LATER</span> · **PF3: The first frame is drawn on the CPU.**
   The user's idea (2026-12-09): "eventually we may pre-fill the window
@@ -279,6 +301,13 @@ ideas, and what the code says:
   Today `start.rs` makes the window, then on the same thread the GPU
   instance, the surface, the adapter, the device and the renderer, one
   after another.
+  CORRECTED 2026-12-09, read again while building PF2: only the window,
+  the GPU instance and the surface are made on the main thread. The
+  adapter, the device and the renderer are made on a thread started
+  after them (`start.rs`, the `spawn` before `adopt_gpu_if_ready`), and
+  the main thread's loop runs meanwhile. What is left of this point:
+  that thread starts 70 ms into a start, after the window; started at
+  `main`'s first line it would be 50 ms sooner.
   USER SEES: the steps' times add up.
   PROPOSED by Claude, not agreed: a thread started at the program's
   first line makes the instance, the adapter, the device and the

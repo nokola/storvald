@@ -210,6 +210,8 @@ pub mod script_fonts;
 mod start;
 #[cfg(feature = "window")]
 pub mod start_options;
+#[cfg(feature = "window")]
+mod window_color;
 
 /// gogo, the UI language pages are written in, under TurboDot's own name:
 /// client has one dependency line and names no gogo crate.

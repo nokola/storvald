@@ -25,7 +25,9 @@ pub struct StartOptions {
     /// own scale (`UiScale::Density`); None for the system's choice. A
     /// shot's `--size` wins. A phone's window is its screen.
     pub window_size: Option<SizeEpx>,
-    /// The color behind the pages, where none draws.
+    /// The color behind the pages, where none draws. On Windows also the
+    /// window's color before its first frame, when the first page's root
+    /// has no opaque `background=` of its own.
     pub background: wgpu::Color,
     /// How big an epx is.
     pub ui_scale: UiScale,

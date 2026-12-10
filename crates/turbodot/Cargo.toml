@@ -25,7 +25,7 @@ gpu = ["ui", "dep:gogo-wgpu", "dep:image", "dep:log", "dep:png", "dep:pollster",
 # Pages in a window: the loop (`Loop`) and `start`; on a phone the
 # engine's Android side (`android`, `panic`) and `start_on_android`.
 # Takes `gpu` with it.
-window = ["gpu", "dep:winit", "dep:jni", "dep:jiff", "dep:arboard", "dep:android_logger"]
+window = ["gpu", "dep:winit", "dep:jni", "dep:jiff", "dep:arboard", "dep:android_logger", "dep:windows-sys"]
 # Pages may name `.webp` pictures. png and jpeg need no feature.
 webp = ["dep:image", "image/webp"]
 # Pages may name `.bmp` pictures.
@@ -42,7 +42,6 @@ billing = []
 # A program you ship leaves the feature off; the same code then reloads
 # nothing.
 hot-reload = ["gogo-ui/hot-reload"]
-
 # With `default-features = false` only gogo's language is built: that is
 # what a build script takes for `turbodot::build::pages`, so it compiles
 # no text engine, no window and no GPU crate (`tests/manifest.rs` holds
@@ -85,3 +84,8 @@ jni = { version = "0.22.4", optional = true }
 # Sends the engine's log lines to the phone's log (`start_on_android`).
 android_logger = { version = "0.15.1", optional = true }
 winit = { version = "0.30.13", features = ["android-game-activity"], optional = true }
+
+# The window's color before its first frame (`window_color`). Version:
+# the one winit builds with, so no second copy is compiled.
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.52.0", default-features = false, features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"], optional = true }

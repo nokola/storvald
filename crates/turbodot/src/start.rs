@@ -42,6 +42,7 @@ use crate::orientation::SetOrientation;
 use crate::panic::{self, catch_panic};
 use crate::screen::{EdgesEpx, Screen, ScreenReadings, ScreenService, SizeEpx};
 use crate::start_options::{Shot, StartOptions};
+use crate::window_color;
 use gogo_ui::{Epx, PointEpx, Px, PxPerDp, PxPerEpx, SizePx, WholeSizePx};
 
 /// How far a touchpad's scroll goes for one notch of a mouse wheel.
@@ -1076,6 +1077,20 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         None
     }
 
+    /// The color a PC's window is filled with until its first frame:
+    /// first page's own `background=` when it is opaque, else the color
+    /// behind the pages (`StartOptions::background`).
+    ///
+    /// Needed so the window is the program's color from its first
+    /// moment on screen, with no line in the app for it.
+    fn color_before_first_frame(&self) -> [u8; 3] {
+        if let Some(color) = self.ui.program.first_page_background() {
+            return [color.0[0], color.0[1], color.0[2]];
+        }
+        let behind: wgpu::Color = self.options.background;
+        [behind.r, behind.g, behind.b].map(|part: f64| (part.clamp(0.0, 1.0) * 255.0).round() as u8)
+    }
+
     /// The loop's own stack. `None` for the program: it has no stack to
     /// hand out, a caller goes through its functions.
     fn stack_of(&mut self, owner: Owner) -> Option<&mut PageStack> {
@@ -2026,6 +2041,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         let present_ms = present_start.elapsed().as_secs_f32() * 1000.0;
         if self.frames_drawn == 0 {
             log::info!("TURBODOT_BOOT first gpu frame at {} ms", self.boot.elapsed().as_millis());
+            if let Some(window) = &self.window {
+                window_color::stop_filling(window);
+            }
             self.with_hooks(|h, cx| h.first_frame_drawn(cx));
             if self.options.tests.panic {
                 panic!("--panic-test: deliberate panic on the first GPU frame");
@@ -2560,6 +2578,8 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
                 attrs = attrs.with_inner_size(LogicalSize::new(size.w.0 as f64, size.h.0 as f64));
             }
             let window = Arc::new(event_loop.create_window(attrs).expect("window"));
+            // Before the window is shown: Windows erases it as it shows it.
+            window_color::fill(&window, self.color_before_first_frame());
             window.set_visible(true);
             // Dead keys / IME composition reach the pages as commits.
             window.set_ime_allowed(true);
