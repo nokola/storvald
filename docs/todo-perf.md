@@ -133,6 +133,12 @@ script and PC, the median of 9 starts:
   restart of the PC).
 - What the CPU does not draw comes with the GPU's first frame (PF14).
 
+**Measured 2026-12-10, step by step (PF8, PF9)**: a table of every
+step from the program's making to the window's last call is under
+PF8. In short: Windows loads the program in 11 ms, winit makes its
+event loop and its window in 15, the first frame is laid out and drawn
+in 9, and the page is on screen at about 40 ms.
+
 The tables below are the older measures, kept as they were written.
 
 `storvald.exe`, a release build, on the user's PC (RTX 4070, Direct3D
@@ -176,13 +182,13 @@ What is NOT the cost, by the same measures: a page's start is about
 | PF4: The GPU starts on a thread of its own, from the program's first line | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-10 (the user 2026-12-09: "go for 1 for now"): on Direct3D 12 the GPU's thread starts before the window is made; the first frame is 35 ms sooner; in one start of five the window is shown 10 to 18 ms later; was TODO | DESIGN | the window, the page and the GPU are made one after another |
 | PF5: Direct3D's adapter step takes 250 to 300 ms | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-09, measured: it is ONE device, on the graphics card, 234 to 245 ms in the card's driver; nothing to cut, only to move off the main thread (PF4) | MEASURE | half of the wait for the first GPU frame |
 | PF6: The renderer's shader is compiled at every start on Direct3D 12 | P2 | <span style='color:orange'>LATER</span> 2026-12-10 (the user: "can stay open for now - good enough at this time, but may need attention later"); was TODO PENDING - the user's pick of a way for the renderer's own shader (63 ms); 2026-12-10: wgpu's two shaders of its own are no longer compiled, 25 ms of each start | MEASURE | 66 to 70 ms of each start |
-| PF7: The release build has no profile of its own | P2 | <span style='color:red'>TODO</span> | MEASURE | a 14.8 MB program; a first start after a reboot reads more of it than it has to |
-| PF8: What winit costs before the window is there | P3 | <span style='color:red'>TODO</span> | MEASURE | 30 to 90 ms before anything is on screen |
-| PF9: What the program itself reads before its first frame | P3 | <span style='color:red'>TODO</span> | MEASURE | not known |
+| PF7: The release build has no profile of its own | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-10, measured: a link-time pass makes the program 6 % smaller and a warm start no faster; nothing changed; was TODO | MEASURE | a 14.8 MB program; a first start after a reboot reads more of it than it has to |
+| PF8: What winit costs before the window is there | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-10, measured: 15 ms, its event loop 3 and its window 12; was TODO | MEASURE | 30 to 90 ms before anything is on screen |
+| PF9: What the program itself reads before its first frame | P3 | <span style='color:red'>TODO</span> PENDING - the files Windows and the driver read, which need a tracing tool with administrator rights; measured 2026-12-10: 28 libraries before `main` in 11 ms, one font file in 0.3 ms | MEASURE | not known |
 | PF10: A phone's start | P3 | <span style='color:orange'>LATER</span> | DESIGN | not looked at here |
 | PF11: Speed work that is not a start | P3 | <span style='color:red'>TODO</span> | CARRIED | see the entry |
 | PF13: wgpu makes a table of 1,000,000 view slots at each start | P3 | <span style='color:orange'>LATER</span> 2026-12-10 (the user: "can stay open for now - good enough at this time, but may need attention later"); was TODO found 2026-12-10; PROPOSED, the user's to rule | DESIGN | 11 ms of each start on Direct3D 12 |
-| PF16: A phone's loop turns without rest while its GPU starts | P3 | <span style='color:red'>TODO</span> counted 2026-12-10 on the OnePlus; PROPOSED, the user's to rule | DESIGN | one of a phone's cores is busy for the 0.2 s of each start that its GPU takes to start |
+| PF16: A phone's loop turns without rest while its GPU starts | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-10: the GPU's thread wakes the loop on every system; 2 turns on the OnePlus where there were 3,400 to 4,300; was TODO counted 2026-12-10 on the OnePlus; PROPOSED, the user's to rule | DESIGN | one of a phone's cores is busy for the 0.2 s of each start that its GPU takes to start |
 | PF15: The loop turns without rest while the GPU starts | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-10: the GPU's thread wakes the loop; 17 turns where there were 14,000, the GPU's first frame 9 ms sooner; was TODO found 2026-12-10; PROPOSED, the user's to rule | DESIGN | one CPU core is busy for the 350 ms of each start on a PC |
 | PF14: The CPU does not draw pictures, gradients, arcs, carets, or anything turned | P2 | <span style='color:orange'>LATER</span> 2026-12-10 (the user: "can stay open for now - good enough at this time, but may need attention later"); was TODO | DESIGN | a page with any of them shows them only with the GPU's first frame, 370 ms after the rest |
 | PF12: The first frames on Windows' software adapter, the graphics card's after | P1 | <span style='color:gray'>CUT</span> the user 2026-12-10, after trying it: "software adapter drag is super slow, stick to card"; was TODO the user's idea 2026-12-09; tried 2026-12-10: the page at 206 ms on the software adapter, 483 on the card; the switch is not built | DESIGN | no page until the card's driver has made its device, 240 ms and more |
@@ -827,7 +833,7 @@ ideas, and what the code says:
   - LATER 2026-12-10 (the user): "PF14, PF13, PF6 can stay open for
     now - good enough at this time, but may need attention later".
 
-- P2 · <span style='color:red'>TODO</span> · **PF7: The release build has no profile of its own.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **PF7: The release build has no profile of its own.**
   The workspace's `Cargo.toml` has a profile for debug builds only.
   A release build is Cargo's default: speed first, no link-time pass,
   16 units. `storvald.exe` is 14.8 MB.
@@ -842,8 +848,29 @@ ideas, and what the code says:
   Windows, where the names are in a file beside the program.
   Check: the size, PF1's script, `perf/expected_counts.txt`.
   MEASURE, confidence high.
+  - MEASURED 2026-12-10 (the user: "also take the PF7 to PF9 start
+    measures"). Three builds of `start_lines.exe` from one source, by
+    Cargo's own switches (`CARGO_PROFILE_RELEASE_LTO`,
+    `..._CODEGEN_UNITS`), started in turns 12 times each, medians:
 
-- P3 · <span style='color:red'>TODO</span> · **PF8: What winit costs before the window is there.**
+    | | as today | a thin link-time pass | a full one, one unit |
+    |---|---|---|---|
+    | the program's size | 15.62 MB | 16.11 MB | 14.68 MB |
+    | its build, from nothing | 1 min 21 s | 1 min 43 s | 4 min 14 s |
+    | `main` starts | 11.4 ms | 11.4 | 11.5 |
+    | the first frame drawn on the CPU | 36.3 ms | 36.0 | 35.6 |
+    | the GPU's first frame | 397.8 ms | 395.9 | 395.5 |
+
+    A warm start is no faster: the differences are inside one build's
+    own spread (392 to 409 ms). The full pass makes the program 6 %
+    smaller and its build three times as long; the thin one makes it
+    3 % bigger. Nothing was changed.
+  - **Not measured**: a start after a reboot, where a smaller file is
+    read sooner; the perf suite's instruction counts, which run on
+    GitHub's Linux machine alone. A link-time pass for the frames'
+    speed is another question than this entry's, not asked.
+
+- P3 · <span style='color:lightgreen'>DONE</span> · **PF8: What winit costs before the window is there.**
   The window is shown 30 to 50 ms after the start by one clock and 69
   to 88 by the other. What of it is Windows loading the program, what
   is winit's event loop, and what is the window's making is not
@@ -854,6 +881,30 @@ ideas, and what the code says:
   on; not proposed for 10 to 20 ms before the larger steps are done.
   Check: PF1's script with a line before and after each of the three.
   MEASURE, confidence medium.
+  - MEASURED 2026-12-10, with a line printed at each step in a copy of
+    the repository (not kept), 12 starts, medians in ms from the moment
+    Windows made the process:
+
+    | At | Step | It took |
+    |---|---|---|
+    | 11.4 | Windows has loaded the program; `main` starts | 11.4 |
+    | 11.8 | the pages, the text engine and the symbol font are there | 0.4 |
+    | 14.8 | winit's event loop is made | 3.0 |
+    | 15.3 | the app's data folder, TurboDot's loop, the GPU's thread started | 0.5 |
+    | 27.1 | winit's window is made, not shown | 11.8 |
+    | 36.3 | the first frame is laid out and drawn on the CPU | 9.2 |
+    | about 40 | the window is on screen with its page | 3 |
+    | 58.3 | the call that shows the window returns | 18 |
+    | 63.5 | Windows' input method is allowed for the window | 5 |
+
+    winit's own share before the first frame is 15 ms: its event loop 3
+    and its window 12. Windows' loading is 11, the first frame 9, and
+    all the rest of the program's own start under 1 ms. The 23 ms after
+    the page is on screen are on the main thread while the GPU starts
+    on its own.
+  - Leaving winit for window code of TurboDot's own could win a part
+    of those 15 ms on Windows. Not proposed: what winit does in them
+    was not looked into, and the page is on screen at 40 ms.
 
 - P3 · <span style='color:red'>TODO</span> · **PF9: What the program itself reads before its first frame.**
   Not measured: the files `storvald.exe` reads, the libraries Windows
@@ -862,6 +913,26 @@ ideas, and what the code says:
   USER SEES: not known.
   Check: a list of the files and libraries with their ms.
   MEASURE.
+  - MEASURED 2026-12-10, what could be without administrator rights:
+    - **Libraries before `main`**: the program names 28 (Windows' own:
+      kernel32, user32, gdi32, shell32, dwmapi, imm32, dwrite, ole32,
+      combase, opengl32, setupapi and the C runtime's). Windows loads
+      them, and whatever they name, in the 11.4 ms before `main`; the
+      share of each was not timed. `opengl32.dll` and `setupapi.dll`
+      are loaded for a start that draws with Direct3D 12 and uses
+      neither.
+    - **Libraries by the time the window is up** (1.5 s): 72, of them
+      the graphics card's driver 106 MB and 86 MB of address space
+      (`nvgpucomp64.dll`, `nvwgf2umx.dll`) and Microsoft's shader
+      compiler 4.5 MB (`d3dcompiler_47.dll`). They come with the GPU's
+      start, on its thread (PF5, PF6).
+    - **Files the program's own code reads**: one, the system's symbol
+      font (`seguisym.ttf`), 0.3 ms; it makes its data folder in 0.3
+      ms. Its pages and its fonts are inside the program. It decodes
+      no picture before its first frame.
+  - PENDING: the files Windows and the driver read for it (a list with
+    their ms needs Windows' tracing, which asks for administrator
+    rights; this session has none).
 
 - P3 · <span style='color:orange'>LATER</span> · **PF10: A phone's start.**
   Not looked at for this file. A phone shows the app's own start
@@ -883,7 +954,7 @@ ideas, and what the code says:
     "Github keep as is".
   CARRIED.
 
-- P3 · <span style='color:red'>TODO</span> · **PF16: A phone's loop turns without rest while its GPU starts.**
+- P3 · <span style='color:lightgreen'>DONE</span> · **PF16: A phone's loop turns without rest while its GPU starts.**
   PF15 gave a PC's loop a wake from the GPU's thread and left
   Android's loop as it was (`gpu_thread_wakes_loop`): there a starting
   GPU still keeps the loop awake, and each turn asks for the next.
@@ -905,6 +976,37 @@ ideas, and what the code says:
   turns.
   Check: the count in the start line: a few turns.
   DESIGN, confidence medium.
+  - DECIDED 2026-12-10 (the user): "fix pf16, on all platforms. before
+    starting - is it a different codepath than windows?"
+  - The answer given: the same loop code (`Loop::redraw`), another
+    line at fault. A PC's loop has an idle wait, and PF15 used it.
+    Android's has none: it parks, which it may do only with a surface
+    that can draw, or it asks for the next frame at every frame's end.
+  - DONE 2026-12-10 (`start.rs`). The GPU's thread wakes the loop on
+    every system (`gpu_thread_wakes_loop` no longer asks which system
+    it is on). A loop with no GPU yet and no CPU frames asks for no
+    next frame: Android's then sleeps in winit's own wait, which still
+    takes a new surface from the OS; `park` is not used for it. A
+    `--shot` run and a loop with no waker turn as they did.
+    - **Measured** on the OnePlus One (Adreno 330, GL), FanRust's dev
+      app, the build before and this one installed in turns, twice
+      each, three warm starts an install (the start right after an
+      install is not counted):
+
+      | | before | after |
+      |---|---|---|
+      | the loop's turns before the GPU is taken into use | 3,381 to 4,304 | 2 |
+      | the GPU taken into use, median of 6 | 286 ms (280 to 293) | 276 (265 to 286) |
+      | the GPU's first frame, median of 6 | 997 ms (963 to 1,038) | 985 (949 to 1,020) |
+
+      Nothing comes later. No panic in 16 starts.
+    - A PC is as PF15 left it: its rule lost only the question of the
+      system.
+    - Check: `the_gpu_thread_wakes_a_loop_that_has_a_waker`; the count
+      in the start line on the phone.
+    - **Not checked**: a touch in the 0.2 s before the GPU is taken
+      into use (it waits in the phone's touch log for the first
+      frame, by the code; no script sent one); the S24; a Mac, Linux.
 
 - P3 · <span style='color:lightgreen'>DONE</span> · **PF15: The loop turns without rest while the GPU starts.**
   From the window's showing to the GPU's first frame TurboDot's loop
