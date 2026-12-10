@@ -37,6 +37,16 @@ pub enum GlDebugCalls {
 /// `BAD_ATTRIBUTE` (OnePlus A0001, Adreno 330); wgpu-hal retries only over
 /// robustness levels, so the whole GL backend comes up empty and program
 /// would show nothing. Release build never asks. Validation stays on.
+///
+/// wgpu's check of indirect draw and dispatch calls is off
+/// (`InstanceFlags::VALIDATION_INDIRECT_CALL`). Needed because wgpu
+/// compiles two shaders for that check each time a device is made, 23 ms
+/// of every start on Direct3D 12, and the engine makes no indirect call.
+///
+/// WARNING: an app that draws or dispatches with an indirect buffer gets
+/// no check of that buffer's numbers, and on Direct3D 12 its shaders
+/// read `vertex_index` and `instance_index` without the buffer's first
+/// vertex and first instance.
 pub fn instance(backends: Option<wgpu::Backends>, gl_debug_calls: GlDebugCalls) -> wgpu::Instance {
     let backends: Option<wgpu::Backends> = backends.or_else(wgpu::Backends::from_env);
     let describe = |flags: Option<wgpu::InstanceFlags>| {
@@ -47,6 +57,7 @@ pub fn instance(backends: Option<wgpu::Backends>, gl_debug_calls: GlDebugCalls) 
         if let Some(f) = flags {
             desc.flags = f;
         }
+        desc.flags -= wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL;
         if gl_debug_calls == GlDebugCalls::Off {
             desc.backend_options.gl.debug_fns = wgpu::GlDebugFns::Disabled;
         }
