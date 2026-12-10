@@ -1,4 +1,4 @@
-# `first_frame_of_controls_page` at commit e71af852849f7843fb1a73c30c754e77d6ec1ab6: instructions by function, 4169226 in all.
+# `first_frame_of_controls_page` at commit 24f3a8bd7325cb663e31d68bb07a32154dc21074: instructions by function, 4169066 in all.
 # A function's own code only: what it calls is counted at the called function.
 403474 <gogo_ui::page::Page>::kind_default::{closure#0}
 315542 <gogo_ui::page::Page>::prop_by_id
@@ -51,7 +51,7 @@
 16668 harfrust::normalize::normalize
 15438 <gogo_ui::layout::Lay>::text_extent
 15252 <parley_engine::shape::shaped_text::FontMetrics>::from_harfrust_font
-15165 <gogo_text::TextEngine>::measured
+15078 <gogo_text::TextEngine>::measured
 15074 <parley::layout::data::LayoutData<()>>::process_shaped_run
 15031 <gogo_ui::layout::Lay>::place_children'2
 14098 <harfrust::shaper_font::ShaperFont>::default_glyph_h_advances
@@ -122,9 +122,9 @@
 5075 <hashbrown::raw::RawTable<(u64, gogo_text::KeptMeasure)>>::reserve_rehash::<hashbrown::map::make_hasher<u64, gogo_text::KeptMeasure, std::hash::random::RandomState>::{closure#0}>
 4960 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeInstanceId, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeInstanceKey, parley_engine::shape::shaper::shape_segment<parley::shape::FontSelector<()>>::{closure#0}::{closure#1}>
 4836 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeInstanceId, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeInstanceKey, <parley_engine::shape::shaper::Shaper>::font_metrics::{closure#1}>
-4767 <hashbrown::map::HashMap<u64, gogo_text::KeptMeasure, std::hash::random::RandomState>>::insert
 4712 <read_fonts::model::font::Font>::feature_variations
 4712 core::ptr::drop_glue::<parley_engine::shape::reshape::CachedFragment>
+4694 <hashbrown::map::HashMap<u64, gogo_text::KeptMeasure, std::hash::random::RandomState>>::insert
 4616 realloc
 4518 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 4464 <harfrust::plan::ShapePlanKey>::matches
