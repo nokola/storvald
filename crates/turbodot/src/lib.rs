@@ -212,6 +212,11 @@ mod start;
 pub mod start_options;
 #[cfg(feature = "window")]
 mod window_color;
+#[cfg(all(feature = "gpu", target_os = "windows"))]
+mod cpu_frame;
+#[cfg(all(feature = "gpu", target_os = "windows"))]
+#[doc(hidden)]
+pub use cpu_frame::{debug_cpu_picture, debug_cpu_picture_of_lists};
 
 /// gogo, the UI language pages are written in, under TurboDot's own name:
 /// client has one dependency line and names no gogo crate.
@@ -267,7 +272,7 @@ pub use plain_start::start_on_android;
 #[cfg(feature = "window")]
 pub use start::Loop;
 #[cfg(feature = "window")]
-pub use start_options::StartOptions;
+pub use start_options::{DrawWith, StartOptions};
 
 /// What a file with a page needs: `use turbodot::prelude::*;`.
 #[cfg(feature = "ui")]

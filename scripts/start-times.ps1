@@ -128,7 +128,7 @@ if ($Log) { Set-Content -Path $Log -Value "== START TIMES $(Get-Date -Format s),
 # A start of something small first: the first call pays for this script's own loading.
 [void][StartClock]::Run("$env:SystemRoot\System32\cmd.exe", 'none', '', 300)
 
-$steps = @('main', 'window', 'gpu instance', 'adapter', 'gpu device', 'gpu adopted', 'first gpu frame')
+$steps = @('main', 'cpu frame', 'window', 'gpu instance', 'adapter', 'gpu device', 'gpu adopted', 'first gpu frame')
 foreach ($program in $programs) {
     Write-Line "=== $($program.Name)"
     $shown = @(); $idle = @(); $marks = @{}
@@ -141,7 +141,7 @@ foreach ($program in $programs) {
         foreach ($line in $result.Lines) {
             $step = $null
             if ($line.Value -match '^START_LINES main') { $step = 'main' }
-            elseif ($line.Value -match 'TURBODOT_BOOT (window|gpu instance|gpu device|gpu adopted|first gpu frame) at \d+ ms') { $step = $Matches[1] }
+            elseif ($line.Value -match 'TURBODOT_BOOT (cpu frame|window|gpu instance|gpu device|gpu adopted|first gpu frame) at \d+ ms') { $step = $Matches[1] }
             elseif ($line.Value -match 'TURBODOT_GPU .*\(adapter at \d+ ms\)') { $step = 'adapter' }
             if ($step) {
                 $row += '  {0} {1:F1}' -f $step, $line.Key

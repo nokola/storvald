@@ -459,3 +459,56 @@ fn a_held_button_repeats_through_the_page_stack() {
     stack.frame(1.0, SIZE, EPX, &platform(), &assets);
     assert!(stack.next_autorepeats(0).is_none(), "no repeat after the lift");
 }
+
+
+/// A label at the top left of a dark page.
+#[cfg(all(feature = "gpu", target_os = "windows"))]
+const LABEL_ALONE: &str = r#"
+View page background=#101010 {
+    Layers all width=fill, height=fill {
+        Label words text="MMMM MMMM", font_size=40, font_color=#FFFFFF, halign=left, valign=top
+    }
+}
+"#;
+
+/// The same label with a red box drawn after it, over it.
+#[cfg(all(feature = "gpu", target_os = "windows"))]
+const LABEL_UNDER_A_BOX: &str = r#"
+View page background=#101010 {
+    Layers all width=fill, height=fill {
+        Label words text="MMMM MMMM", font_size=40, font_color=#FFFFFF, halign=left, valign=top
+        Panel cover background=#FF0000, width=390, height=120, halign=left, valign=top
+    }
+}
+"#;
+
+/// A page drawn on the CPU, as a window's frames are before its GPU's
+/// first (`DrawWith::CpuThenGpuOnWindows`): the pixels of its top left
+/// 380 by 100, as [red, green, blue].
+#[cfg(all(feature = "gpu", target_os = "windows"))]
+fn cpu_drawn_top_left(source: &str) -> Vec<[u8; 3]> {
+    let assets: UiAssets = assets();
+    let mut stack: PageStack = PageStack::new();
+    stack.add(PageUi::new(page(source)));
+    stack.frame(0.0, SIZE, EPX, &platform(), &assets);
+    let lists: Vec<(&[gogo_ui::Draw], &Page)> = stack.draws().into_iter().map(|(draws, page, _)| (draws, page)).collect();
+    let picture: turbodot::Picture = turbodot::debug_cpu_picture_of_lists(&lists, &mut assets.text.borrow_mut(), None, EPX, SIZE);
+    assert_eq!((picture.width, picture.height), (SIZE.w, SIZE.h));
+    (0..100).flat_map(|y| (0..380).map(move |x| (x, y))).map(|(x, y)| { let pixel: [u8; 4] = picture.at(x, y); [pixel[0], pixel[1], pixel[2]] }).collect()
+}
+
+/// The CPU draws a page's letters over its background, and a box drawn
+/// after a text over that text's letters, as the list orders them. It
+/// copies letters in after its boxes, so the order is its own work.
+#[cfg(all(feature = "gpu", target_os = "windows"))]
+#[test]
+fn the_cpu_draws_a_box_over_the_letters_drawn_before_it() {
+    let alone: Vec<[u8; 3]> = cpu_drawn_top_left(LABEL_ALONE);
+    let white: usize = alone.iter().filter(|pixel| **pixel == [0xFF, 0xFF, 0xFF]).count();
+    assert!(white > 200, "the label's letters show over the page: {white} white pixels");
+    assert!(alone.iter().filter(|pixel| **pixel == [0x10, 0x10, 0x10]).count() > 20_000, "the page's own color around them");
+
+    let covered: Vec<[u8; 3]> = cpu_drawn_top_left(LABEL_UNDER_A_BOX);
+    let not_red: usize = covered.iter().filter(|pixel| **pixel != [0xFF, 0x00, 0x00]).count();
+    assert_eq!(not_red, 0, "the box covers every letter under it");
+}

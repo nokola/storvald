@@ -61,11 +61,15 @@ pub trait Hooks<A: App>: 'static {
     /// The GPU is adopted: the pages are laid out at the screen's size and
     /// the pictures of their first frame are uploaded. `parts` is what
     /// [`GpuStartHooks::build_parts`] built with this device.
+    ///
+    /// WARNING: on Windows, with `DrawWith::CpuThenGpuOnWindows`, frames
+    /// come before this call (`before_pages`, `after_pages`): the CPU
+    /// draws them while the GPU starts. With `DrawWith::Gpu` none does.
     fn gpu_ready(&mut self, cx: &mut Cx<'_, A>, parts: <Self::GpuStart as GpuStartHooks>::Parts) {
         let _ = (cx, parts);
     }
 
-    /// The first frame is on the screen.
+    /// The GPU's first frame is on the screen.
     ///
     /// Used for GPU work that would slow the start down if it ran beside
     /// it (an app's GPU pipelines built on a thread).

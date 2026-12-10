@@ -41,7 +41,7 @@ use crate::hooks::{Cx, CxGpu, CxParts, FrameFacts, FrameNumbers, FramePart, GpuS
 use crate::orientation::SetOrientation;
 use crate::panic::{self, catch_panic};
 use crate::screen::{EdgesEpx, Screen, ScreenReadings, ScreenService, SizeEpx};
-use crate::start_options::{Shot, StartOptions};
+use crate::start_options::{DrawWith, Shot, StartOptions};
 use crate::window_color;
 use gogo_ui::{Epx, PointEpx, Px, PxPerDp, PxPerEpx, SizePx, WholeSizePx};
 
@@ -312,6 +312,36 @@ struct GpuBeforeWindow {
     instance: Receiver<wgpu::Instance>,
     /// Takes the window's surface and size for the GPU's thread.
     surface: Sender<(wgpu::Surface<'static>, PhysicalSize<u32>)>,
+}
+
+/// The least time between two frames drawn on the CPU.
+///
+/// Needed because nothing paces them: a GPU frame waits for the screen,
+/// a CPU frame is done when it is copied into the window.
+const CPU_FRAME_GAP: Duration = Duration::from_millis(16);
+
+/// The loop's frames drawn on the CPU, until the GPU's first frame
+/// (`DrawWith::CpuThenGpuOnWindows`).
+#[derive(Default)]
+struct CpuFrames {
+    #[cfg(target_os = "windows")]
+    renderer: Option<crate::cpu_frame::CpuRenderer>,
+    /// When the last one was drawn.
+    last_at: Option<Instant>,
+    /// How many were drawn.
+    count: u32,
+}
+
+/// What the pages' part of a frame hands the part that draws it
+/// (`Loop::frame_ui`).
+struct UiFrame {
+    px_per_epx: PxPerEpx,
+    is_animating: bool,
+    /// The state's part and the pages' part, for the frame's numbers.
+    app: FramePart,
+    pages_frame: FramePart,
+    ui_start: Instant,
+    ui_allocs_at: u64,
 }
 
 /// What a GPU bring-up needs besides the window, instance, surface and
@@ -681,6 +711,7 @@ pub struct Loop<A: App, H: Hooks<A>> {
     /// A GPU start that began before the window was made, until the
     /// window's surface is handed to it (`start_gpu`).
     gpu_before_window: Option<GpuBeforeWindow>,
+    cpu: CpuFrames,
     gfx: Option<Gfx>,
     gpu_refused: bool,
     /// Windows: a start on Direct3D 12 alone gave no GPU, so the next
@@ -834,6 +865,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             window: None,
             gfx_rx: None,
             gpu_before_window: None,
+            cpu: CpuFrames::default(),
             gfx: None,
             gpu_refused: false,
             has_dx12_alone_failed: false,
@@ -1976,6 +2008,121 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         }
     }
 
+    /// Whether the CPU draws the frames until the GPU's first
+    /// (`DrawWith::CpuThenGpuOnWindows`): on Windows, and not in a
+    /// `--shot` run, whose picture is the GPU's.
+    fn draws_on_cpu(&self) -> bool {
+        cfg!(target_os = "windows") && self.options.draw_with == DrawWith::CpuThenGpuOnWindows && self.options.shot.is_none()
+    }
+
+    /// The pages' part of a frame, the same whoever draws it: the
+    /// screen measured, the hooks' frame, the state's, the pages' laid
+    /// out and their draw lists made.
+    ///
+    /// `screen` is the window's size in device pixels.
+    fn frame_ui(&mut self, screen: WholeSizePx, window: &Window) -> UiFrame {
+        let ui_start = Instant::now();
+        let ui_allocs_at: u64 = alloc_count::allocations();
+        let readings: ScreenReadings = self.screen_readings(screen, window);
+        self.last_readings = Some(readings);
+        let screen_changed: bool = self.screen_service.recalculate_if_needed(&readings);
+        if screen_changed {
+            // Every page lays out again against the new screen.
+            for (_, p) in self.ui.stack.iter_mut() {
+                p.runtime.dirty = true;
+            }
+        }
+        let px_per_epx: PxPerEpx = self.screen_service.screen().px_per_epx;
+        let safe: EdgesEpx = self.screen_service.screen().safe_with_ime_lift(self.insets);
+        let dt: f32 = self.ui.frame_dt();
+        // The hooks' frame before the pages': the
+        // clock, the screen, the insets, the keyboard state. The screen is
+        // copied out for the call (the hooks borrow the loop).
+        let screen_now: Screen = *self.screen_service.screen();
+        let now_secs: f64 = self.boot.elapsed().as_secs_f64();
+        let keyboard_shown: bool = self.keyboard_shown;
+        let app_start = Instant::now();
+        let app_allocs_at: u64 = alloc_count::allocations();
+        let facts = FrameFacts { dt, now_secs, size_px: screen, screen: &screen_now, screen_changed, safe, keyboard_shown };
+        // The program has the frame's screen before the hooks' frame,
+        // and before its state and its pages hear that it changed; both
+        // hear it before their frame.
+        let platform: PagePlatform = self.ui.set_screen(&screen_now, safe);
+        self.with_hooks(|h, cx| h.before_pages(cx, &facts));
+        if screen_changed {
+            self.ui.program.screen_changed();
+            // A turn's new layout settles over the next frames (the
+            // insets come after the size), and the device may sleep
+            // again once the turn is handled.
+            self.keep_frames_for(FRAMES_AFTER_SCREEN_CHANGE_SECS);
+            self.device.confirm_handled_orientation_change();
+        }
+        self.ui.program.app_frame(dt);
+        let app: FramePart = part_since(app_start, app_allocs_at);
+        let pages_frame_start = Instant::now();
+        let pages_frame_allocs_at: u64 = alloc_count::allocations();
+        let is_animating: bool = self.ui.frame_pages(dt, screen, px_per_epx, &platform);
+        self.with_hooks(|h, cx| h.after_pages(cx));
+        self.ui.sync_edit_bar(screen, px_per_epx);
+        let pages_frame: FramePart = part_since(pages_frame_start, pages_frame_allocs_at);
+        UiFrame { px_per_epx, is_animating, app, pages_frame, ui_start, ui_allocs_at }
+    }
+
+    /// One frame drawn on the CPU and copied into the window, while the
+    /// GPU has drawn none (`draws_on_cpu`).
+    ///
+    /// `is_before_show`: the window is not shown yet, and the picture is
+    /// handed to Windows to copy in as it shows the window. Every later
+    /// frame is copied in here.
+    ///
+    /// At most one in `CPU_FRAME_GAP`: a call sooner draws nothing.
+    ///
+    /// WARNING: does not draw everything (`cpu_frame::NotDrawn`); the
+    /// first frame's start line names what it left out.
+    #[cfg(target_os = "windows")]
+    fn redraw_cpu(&mut self, is_before_show: bool) {
+        let Some(window) = self.window.clone() else { return };
+        if self.is_suspended || self.cpu.last_at.is_some_and(|at| at.elapsed() < CPU_FRAME_GAP) {
+            return;
+        }
+        let size: PhysicalSize<u32> = window.inner_size();
+        // A minimized window has no pixels.
+        if size.width == 0 || size.height == 0 {
+            return;
+        }
+        let start: Instant = Instant::now();
+        let screen: WholeSizePx = WholeSizePx::new(size.width, size.height);
+        let ui_frame: UiFrame = self.frame_ui(screen, &window);
+        let laid_out_ms: f32 = start.elapsed().as_secs_f32() * 1000.0;
+        // What the GPU's frame clears to, where no page draws.
+        let behind: wgpu::Color = self.options.background;
+        let background: [u8; 3] = [behind.r, behind.g, behind.b].map(|part: f64| (part.clamp(0.0, 1.0) * 255.0).round() as u8);
+        let draw_start: Instant = Instant::now();
+        let renderer: &mut crate::cpu_frame::CpuRenderer = self.cpu.renderer.get_or_insert_with(crate::cpu_frame::CpuRenderer::new);
+        let facts: crate::cpu_frame::CpuFrameFacts = {
+            let lists = FrameLists { ui: &self.ui };
+            let assets: &UiAssets = self.ui.program.assets();
+            renderer.draw(&lists, &mut assets.text.borrow_mut(), assets.locale.as_deref(), ui_frame.px_per_epx, screen, background)
+        };
+        let drawn_ms: f32 = draw_start.elapsed().as_secs_f32() * 1000.0;
+        let Some((bgrx, width, height)) = renderer.picture() else { return };
+        if is_before_show {
+            window_color::show_with_picture(&window, bgrx, width, height);
+        } else {
+            window_color::copy_picture(&window, bgrx, width, height);
+        }
+        self.cpu.last_at = Some(Instant::now());
+        if self.cpu.count == 0 {
+            let left_out: String = facts.not_drawn.line().map_or(String::new(), |kinds| format!("; not drawn until the GPU's frame: {kinds}"));
+            log::info!("TURBODOT_BOOT cpu frame at {} ms: {width}x{height}, laid out {laid_out_ms:.1} ms, drawn {drawn_ms:.1} ms, {} letters{left_out}", self.boot.elapsed().as_millis(), facts.letters);
+        }
+        self.cpu.count += 1;
+    }
+
+    /// No CPU frames off Windows (`draws_on_cpu` is false there).
+    #[cfg(not(target_os = "windows"))]
+    fn redraw_cpu(&mut self, _is_before_show: bool) {}
+
     fn redraw_gpu(&mut self) {
         let Some(window) = self.window.clone() else { return };
         let frame_start = Instant::now();
@@ -2058,50 +2205,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
 
         let shot: Option<Shot> = self.options.shot.clone();
         let screen: WholeSizePx = WholeSizePx::new(gfx.core.config.width, gfx.core.config.height);
-        let ui_start = Instant::now();
-        let ui_allocs_at: u64 = alloc_count::allocations();
-        let readings: ScreenReadings = self.screen_readings(screen, &window);
-        self.last_readings = Some(readings);
-        let screen_changed: bool = self.screen_service.recalculate_if_needed(&readings);
-        if screen_changed {
-            // Every page lays out again against the new screen.
-            for (_, p) in self.ui.stack.iter_mut() {
-                p.runtime.dirty = true;
-            }
-        }
-        let px_per_epx: PxPerEpx = self.screen_service.screen().px_per_epx;
-        let safe: EdgesEpx = self.screen_service.screen().safe_with_ime_lift(self.insets);
-        let dt: f32 = self.ui.frame_dt();
-        // The hooks' frame before the pages': the
-        // clock, the screen, the insets, the keyboard state. The screen is
-        // copied out for the call (the hooks borrow the loop).
-        let screen_now: Screen = *self.screen_service.screen();
-        let now_secs: f64 = self.boot.elapsed().as_secs_f64();
-        let keyboard_shown: bool = self.keyboard_shown;
-        let app_start = Instant::now();
-        let app_allocs_at: u64 = alloc_count::allocations();
-        let facts = FrameFacts { dt, now_secs, size_px: screen, screen: &screen_now, screen_changed, safe, keyboard_shown };
-        // The program has the frame's screen before the hooks' frame,
-        // and before its state and its pages hear that it changed; both
-        // hear it before their frame.
-        let platform: PagePlatform = self.ui.set_screen(&screen_now, safe);
-        self.with_hooks(|h, cx| h.before_pages(cx, &facts));
-        if screen_changed {
-            self.ui.program.screen_changed();
-            // A turn's new layout settles over the next frames (the
-            // insets come after the size), and the device may sleep
-            // again once the turn is handled.
-            self.keep_frames_for(FRAMES_AFTER_SCREEN_CHANGE_SECS);
-            self.device.confirm_handled_orientation_change();
-        }
-        self.ui.program.app_frame(dt);
-        let app: FramePart = part_since(app_start, app_allocs_at);
-        let pages_frame_start = Instant::now();
-        let pages_frame_allocs_at: u64 = alloc_count::allocations();
-        let is_animating: bool = self.ui.frame_pages(dt, screen, px_per_epx, &platform);
-        self.with_hooks(|h, cx| h.after_pages(cx));
-        self.ui.sync_edit_bar(screen, px_per_epx);
-        let pages_frame: FramePart = part_since(pages_frame_start, pages_frame_allocs_at);
+        let UiFrame { px_per_epx, is_animating, app, pages_frame, ui_start, ui_allocs_at }: UiFrame = self.frame_ui(screen, &window);
         let Some(gfx) = self.gfx.as_mut() else { return };
         let pictures_start = Instant::now();
         let pictures_allocs_at: u64 = alloc_count::allocations();
@@ -2192,10 +2296,15 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         gfx.core.queue.present(frame);
         let present_ms = present_start.elapsed().as_secs_f32() * 1000.0;
         if self.frames_drawn == 0 {
-            log::info!("TURBODOT_BOOT first gpu frame at {} ms", self.boot.elapsed().as_millis());
+            log::info!("TURBODOT_BOOT first gpu frame at {} ms, after {} frames drawn on the CPU", self.boot.elapsed().as_millis(), self.cpu.count);
             if let Some(window) = &self.window {
+                #[cfg(target_os = "windows")]
+                window_color::stop_showing_pictures(window);
                 window_color::stop_filling(window);
             }
+            // The GPU draws from here on: the CPU's picture and its
+            // renderer are freed.
+            self.cpu = CpuFrames::default();
             self.with_hooks(|h, cx| h.first_frame_drawn(cx));
             if self.options.tests.panic {
                 panic!("--panic-test: deliberate panic on the first GPU frame");
@@ -2311,7 +2420,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         }
         // The device's answers to the pages that asked.
         self.device_asks.hand_answers(&*self.device, &mut self.ui.program, &platform_events);
-        if self.is_earlier_run_pending && self.frames_drawn >= 2 {
+        // The second frame: the GPU's, or the CPU's on a PC whose GPU
+        // never started, which has no other.
+        if self.is_earlier_run_pending && (self.frames_drawn >= 2 || (self.gpu_refused && self.cpu.count >= 2)) {
             self.is_earlier_run_pending = false;
             self.device_asks.hand_kept_answer(&*self.device, &mut self.ui.program);
             self.hand_shared_image();
@@ -2414,6 +2525,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         }
         if self.gfx.is_some() {
             self.redraw_gpu();
+        } else if self.draws_on_cpu() {
+            self.redraw_cpu(false);
         }
         // Idle at the frame's end: Android parks in the device's wait
         // until user activity; the desktop WAITS for an OS event instead
@@ -2451,7 +2564,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         // loop for it. Android's answer wakes the park itself
         // (`IdleWait.noteSignalQueued`).
         let is_answer_due: bool = !cfg!(target_os = "android") && self.ui.program.is_waiting_for_answer();
-        let is_program_busy: bool = self.ui.is_program_busy() || self.hooks.needs_frames(&self.ui.program) || self.is_earlier_run_pending || is_answer_due;
+        // A GPU that is still starting keeps the loop awake: nothing
+        // wakes a waiting loop when its thread is done.
+        let is_program_busy: bool = self.ui.is_program_busy() || self.hooks.needs_frames(&self.ui.program) || self.is_earlier_run_pending || is_answer_due || self.gfx_rx.is_some();
         // The state and the pages are asked last, by a loop that would
         // sleep: their word now, after every page's frame, where one may
         // have started work of the state's or of another page's
@@ -2478,7 +2593,19 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// When a frame that could not draw is tried again, if one is pending:
     /// the loop sleeps until then instead of redrawing at once.
     fn draw_retry_at(&self) -> Option<Instant> {
-        self.gfx.as_ref().and_then(|g| g.retry.at)
+        self.gfx.as_ref().and_then(|g| g.retry.at).or_else(|| self.cpu_frame_due_at())
+    }
+
+    /// When the next CPU frame may be drawn, while that is later than
+    /// now, on a PC whose GPU never started: the loop sleeps until then.
+    /// None while a GPU is still starting, whose end the loop must not
+    /// sleep through, and None for a loop that waits for the OS's next
+    /// event, which wants no frame.
+    fn cpu_frame_due_at(&self) -> Option<Instant> {
+        if self.gfx.is_some() || !self.gpu_refused || !self.draws_on_cpu() || self.idle_wait {
+            return None;
+        }
+        self.cpu.last_at.map(|at| at + CPU_FRAME_GAP).filter(|due| *due > Instant::now())
     }
 }
 
@@ -2732,11 +2859,18 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
             let window = Arc::new(event_loop.create_window(attrs).expect("window"));
             // Before the window is shown: Windows erases it as it shows it.
             window_color::fill(&window, self.color_before_first_frame());
+            self.window = Some(window.clone());
+            // The first frame, drawn on the CPU before the window is
+            // shown: Windows copies it in as it shows the window.
+            if self.draws_on_cpu() {
+                self.redraw_cpu(true);
+            }
             window.set_visible(true);
+            #[cfg(target_os = "windows")]
+            window_color::first_picture_is_shown();
             // Dead keys / IME composition reach the pages as commits.
             window.set_ime_allowed(true);
             log::info!("TURBODOT_BOOT window at {} ms", self.boot.elapsed().as_millis());
-            self.window = Some(window);
         }
         let window = self.window.clone().expect("window");
         event_loop.set_control_flow(control_flow_between_frames(cfg!(target_os = "android"), false, None));

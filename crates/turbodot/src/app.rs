@@ -29,8 +29,12 @@ use crate::platform::{PlatformAsk, PlatformAsks, SharedImage};
 /// (`Page::paused`, …): state first, then pages.
 pub trait App: Sized + 'static {
     /// GPU that pages are drawn with is there. Called once, before
-    /// first frame, and before pages come back after OS ended program
-    /// (`Restorable`).
+    /// GPU's first frame, and before pages come back after OS ended
+    /// program (`Restorable`).
+    ///
+    /// WARNING: on Windows, with `DrawWith::CpuThenGpuOnWindows`, state
+    /// and pages have frames before this call, drawn by CPU while GPU
+    /// starts. With `DrawWith::Gpu` they have none.
     ///
     /// Needed for state that lives on the GPU: a painting's texture, a
     /// game's world. State keeps clones of `gpu.device` and

@@ -5,6 +5,8 @@
 //! window at 28 ms`) are printed nowhere.
 //!
 //! Same pages and same window as `storvald.exe`; follows no page file.
+//! `--draw-with gpu` starts it with the GPU alone, `--draw-with
+//! cpu-then-gpu` with the CPU drawing first (`turbodot::DrawWith`).
 //!
 //! Build: `cargo build -p storvald --release --example start_lines`.
 
@@ -36,5 +38,9 @@ fn main() {
     log::set_logger(&StartLines).expect("no logger set before this one");
     log::set_max_level(log::LevelFilter::Info);
     let program: Program<AppState> = storvald::program(false).expect("Storvald's pages");
-    turbodot::start(StartOptions::window("Storvald", storvald::WINDOW_SIZE_EPX), program).expect("a window");
+    // `--draw-with gpu` or `--draw-with cpu-then-gpu`: a start timed each
+    // way with one program.
+    let args: Vec<String> = std::env::args().collect();
+    let options: StartOptions = StartOptions { draw_with: StartOptions::from_args(&args).draw_with, ..StartOptions::window("Storvald", storvald::WINDOW_SIZE_EPX) };
+    turbodot::start(options, program).expect("a window");
 }

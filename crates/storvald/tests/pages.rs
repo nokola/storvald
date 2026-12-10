@@ -273,3 +273,41 @@ fn the_program_has_the_edit_bar_its_build_compiled() {
     assert!(std::ptr::eq(bar.page, &gogo_edit_bar::PAGE), "the build's own page");
     assert_eq!([bar.bar, bar.cut, bar.copy, bar.paste, bar.all], [names.bar, names.cut, names.copy, names.paste, names.all]);
 }
+
+
+/// The CPU draws Storvald's two pages as the GPU does: a window that
+/// opens with a CPU-drawn page (`DrawWith::CpuThenGpuOnWindows`) shows
+/// no jump when the GPU's first frame replaces it.
+///
+/// Of a picture's pixels at most one in two thousand may differ by more
+/// than 32 of 255 in a channel: an edge's last shade, never a letter or
+/// a box out of place.
+#[cfg(target_os = "windows")]
+#[test]
+fn the_cpu_draws_both_pages_as_the_gpu_does() {
+    /// How many pixels of `cpu` are more than 32 of 255 away from `gpu`
+    /// in a channel.
+    fn far_apart(cpu: &Picture, gpu: &Picture) -> usize {
+        assert_eq!((cpu.width, cpu.height), (gpu.width, gpu.height));
+        (0..cpu.height).flat_map(|y| (0..cpu.width).map(move |x| (x, y))).filter(|&(x, y)| {
+            let (ours, theirs): ([u8; 4], [u8; 4]) = (cpu.at(x, y), gpu.at(x, y));
+            (0..3).any(|channel| ours[channel].abs_diff(theirs[channel]) > 32)
+        }).count()
+    }
+
+    let mut program: Program<AppState> = shown();
+    let gpu: Gpu = Gpu::new().expect("this test needs a GPU adapter");
+    let pixels: usize = (WINDOW_SIZE_EPX.w.0 * WINDOW_SIZE_EPX.h.0) as usize;
+
+    let by_gpu: Picture = gpu.draw_program(&mut program).expect("the skills page is drawn");
+    let by_cpu: Picture = turbodot::debug_cpu_picture(&mut program).expect("the skills page is drawn on the CPU");
+    let far: usize = far_apart(&by_cpu, &by_gpu);
+    assert!(far <= pixels / 2000, "the skills page: {far} of {pixels} pixels are far from the GPU's");
+
+    program.tap(SKILLS.about_button, 1.0);
+    let_the_slides_end(&mut program);
+    let by_gpu: Picture = gpu.draw_program(&mut program).expect("the about page is drawn");
+    let by_cpu: Picture = turbodot::debug_cpu_picture(&mut program).expect("the about page is drawn on the CPU");
+    let far: usize = far_apart(&by_cpu, &by_gpu);
+    assert!(far <= pixels / 2000, "the about page: {far} of {pixels} pixels are far from the GPU's");
+}

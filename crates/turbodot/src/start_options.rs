@@ -55,8 +55,64 @@ pub struct StartOptions {
     /// same every time, and must not take an answer meant for the user's
     /// own run.
     pub hears_earlier_runs: bool,
+    /// Who draws the window's frames (`--draw-with gpu|cpu-then-gpu`).
+    pub draw_with: DrawWith,
     /// The checks a dev run turns on.
     pub tests: StartTests,
+}
+
+/// Who draws a window's frames.
+///
+/// Needed because a graphics card's driver takes about 300 ms to start,
+/// and a page is laid out and drawn on the CPU in 10: with the CPU
+/// drawing first, a window opens with its page in it.
+///
+/// A `--shot` run draws with the GPU alone whatever this says: its
+/// picture is the GPU's.
+///
+/// `Cpu`, the CPU alone with no GPU started, is not here because the CPU
+/// cannot draw everything yet. A page's parts it leaves out show with
+/// the GPU's first frame, and with no GPU they would never show. Left to
+/// do before `Cpu` can be added: pictures, gradients, arcs, stretched
+/// text, carets and selections, boxes and texts that are turned, swung
+/// or wedge-clipped, letters too big for a sheet, and a page an app
+/// draws with its own GPU code, which the CPU has no way to draw at all.
+/// A test that draws every example page both ways and finds them equal
+/// comes first.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DrawWith {
+    /// The GPU alone. Until its first frame the window has its first
+    /// page's color on Windows, and nothing elsewhere.
+    ///
+    /// For an app whose first page is its own GPU drawing: a CPU frame
+    /// would show the controls around an empty middle.
+    Gpu,
+    /// On Windows the CPU draws every frame until the GPU's first frame
+    /// is ready, and the GPU every frame from then on; a PC whose GPU
+    /// never starts keeps the CPU. On every other system this is `Gpu`:
+    /// the CPU's road to a window is built for Windows alone.
+    ///
+    /// WARNING: on Windows the pages get frames before the GPU is there
+    /// (`Hooks::gpu_ready`, `App::gpu_ready`), where `Gpu` gives them
+    /// none. The CPU does not draw everything (`Cpu` above): what it
+    /// leaves out shows with the GPU's first frame, and one start line
+    /// names it.
+    #[default]
+    CpuThenGpuOnWindows,
+    // Cpu: see the enum's own text.
+}
+
+impl DrawWith {
+    /// The value a `--draw-with` name stands for: `gpu`, `cpu-then-gpu`.
+    ///
+    /// Returns None for any other name: the default.
+    pub fn named(name: &str) -> Option<DrawWith> {
+        match name {
+            "gpu" => Some(DrawWith::Gpu),
+            "cpu-then-gpu" => Some(DrawWith::CpuThenGpuOnWindows),
+            _ => None,
+        }
+    }
 }
 
 impl StartOptions {
@@ -67,6 +123,7 @@ impl StartOptions {
         StartOptions {
             ui_scale: UiScale::Density,
             backends: flag_value(args, "--backend").as_deref().and_then(backends_named),
+            draw_with: flag_value(args, "--draw-with").as_deref().and_then(DrawWith::named).unwrap_or_default(),
             hears_earlier_runs: shot.is_none(),
             shot,
             tests: StartTests {
@@ -95,8 +152,9 @@ impl StartOptions {
 impl Default for StartOptions {
     /// A window titled "TurboDot" on black, of the system's size, an epx
     /// at the screen's density, the engine's backends with GL's debug
-    /// calls on and no features of the app's, no shot, earlier runs heard
-    /// and no checks.
+    /// calls on and no features of the app's, the CPU drawing until the
+    /// GPU's first frame on Windows, no shot, earlier runs heard and no
+    /// checks.
     fn default() -> StartOptions {
         StartOptions {
             title: "TurboDot".to_string(),
@@ -108,6 +166,7 @@ impl Default for StartOptions {
             gpu_features: wgpu::Features::empty(),
             shot: None,
             hears_earlier_runs: true,
+            draw_with: DrawWith::default(),
             tests: StartTests::default(),
         }
     }
