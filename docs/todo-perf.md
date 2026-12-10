@@ -131,7 +131,7 @@ What is NOT the cost, by the same measures: a page's start is about
 | Title | Pri | Status | Class | If left as-is (what the user hits) |
 |---|---|---|---|---|
 | PF1: One clock for a start, and notepad.exe's time beside it | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-09: `scripts/start-times.ps1`; notepad.exe ready at 69 ms, Storvald's page at 473 ms | MEASURE | nobody can say how far from the goal a start is |
-| PF2: The window shows the page's background color at once | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-09 (the user: "go for 1 for now"): Windows fills the window with the first page's color as it shows it, at 40 ms; the user's eyes are the last check | DESIGN | an empty window in the system's color for half a second |
+| PF2: The window shows the page's background color at once | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-09 (the user: "go for 1 for now"): Windows fills the window with the first page's color as it shows it, at 40 ms; the user looked 2026-12-10: "yes looks good" | DESIGN | an empty window in the system's color for half a second |
 | PF3: The first frame is drawn on the CPU | P1 | <span style='color:orange'>LATER</span> the user 2026-12-09: only if the start is not fast enough after PF4 to PF6 and PF2 | DESIGN | no page for half a second at each start |
 | PF4: The GPU starts on a thread of its own, from the program's first line | P1 | <span style='color:red'>TODO</span> | DESIGN | the window, the page and the GPU are made one after another |
 | PF5: Direct3D's adapter step takes 250 to 300 ms | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-09, measured: it is ONE device, on the graphics card, 234 to 245 ms in the card's driver; nothing to cut, only to move off the main thread (PF4) | MEASURE | half of the wait for the first GPU frame |
@@ -141,7 +141,7 @@ What is NOT the cost, by the same measures: a page's start is about
 | PF9: What the program itself reads before its first frame | P3 | <span style='color:red'>TODO</span> | MEASURE | not known |
 | PF10: A phone's start | P3 | <span style='color:orange'>LATER</span> | DESIGN | not looked at here |
 | PF11: Speed work that is not a start | P3 | <span style='color:red'>TODO</span> | CARRIED | see the entry |
-| PF12: The first frames on Windows' software adapter, the graphics card's after | P1 | <span style='color:red'>TODO</span> the user's idea 2026-12-09; tried 2026-12-10: the page at 206 ms on the software adapter, 483 on the card; the switch is not built | DESIGN | no page until the card's driver has made its device, 240 ms and more |
+| PF12: The first frames on Windows' software adapter, the graphics card's after | P1 | <span style='color:gray'>CUT</span> the user 2026-12-10, after trying it: "software adapter drag is super slow, stick to card"; was TODO the user's idea 2026-12-09; tried 2026-12-10: the page at 206 ms on the software adapter, 483 on the card; the switch is not built | DESIGN | no page until the card's driver has made its device, 240 ms and more |
 
 ## The pasted ideas, each checked against TurboDot
 
@@ -237,6 +237,8 @@ ideas, and what the code says:
       window's pixels from another program gave no usable values. The
       user's eyes are the check: `storvald.exe` opens in its dark page
       color and stays so until its page appears.
+  - SEEN by the user 2026-12-10, asked whether the window opens dark
+    and stays dark until the page appears: "yes looks good".
 
 - P1 · <span style='color:orange'>LATER</span> · **PF3: The first frame is drawn on the CPU.**
   The user's idea (2026-12-09): "eventually we may pre-fill the window
@@ -289,6 +291,27 @@ ideas, and what the code says:
   Check: PF1's script shows the page's first picture; a test draws each
   example page with both renderers and compares.
   DESIGN, confidence medium.
+  - The user, 2026-12-10, after the software adapter's trial: "what
+    would it take to do the vello_cpu as experiment?". Claude's answer
+    the same day, PROPOSED, nothing built:
+    - **A small one first, about two hours.** A program with no window
+      of its own work: Storvald's first page is built and laid out,
+      and its draw list is drawn by vello_cpu into a picture a hundred
+      times. It says how long one frame takes at the window's size, on
+      one thread and on several, and writes one picture to a file to
+      see what comes out wrong. Outside the repository; it downloads
+      vello_cpu and the crates it brings.
+    - **Then one to try by hand, about a day.** A window loop of its
+      own, the CPU's pixels shown through GDI, the mouse and the wheel
+      handed to the pages, every frame drawn by vello_cpu. Left out:
+      turned and swung boxes, dashed arcs, wedge clips.
+    - **The open part is the letters.** Either the engine's own
+      CPU-drawn letter sheets are copied into the picture (our look,
+      a copy loop of our own), or vello_cpu draws the glyphs itself
+      from the engine's runs (its road, and letters that differ from
+      the GPU's).
+    - Neither says anything about the switch to the card or about the
+      two pictures being equal.
   - DECIDED 2026-12-09 (the user), open point 1: "perf: order above,
     we may not need cpu first frame after if we find things fast
     enough. Having window show up with clear screen to solid color
@@ -456,7 +479,7 @@ ideas, and what the code says:
     "Github keep as is".
   CARRIED.
 
-- P1 · <span style='color:red'>TODO</span> · **PF12: The first frames on Windows' software adapter, the graphics card's after.**
+- P1 · <span style='color:gray'>CUT</span> · **PF12: The first frames on Windows' software adapter, the graphics card's after.**
   The user, 2026-12-09, on PF5's table: "what happens if we use The
   software adapter that costs 4 ms? and switch it when gpu ready?".
   Windows lists a second Direct3D 12 adapter on every PC, "Microsoft
@@ -529,6 +552,12 @@ ideas, and what the code says:
   - Not measured: a frame's time while the software adapter draws (a
     scroll, a page's slide); the user tries it by hand. Not built: the
     switch to the card, and everything "What it needs" lists.
+  - CUT 2026-12-10 (the user, after running the trial program): "software
+    adapter drag is super slow, stick to card". Claude's note the same
+    day: the trial program stays on the software adapter for as long as
+    it runs; in the design above it would draw only until the card is
+    ready, about a third of a second. Told to the user; the ruling
+    stands unless the user says otherwise.
 
 ## What is out there
 
