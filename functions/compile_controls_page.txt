@@ -1,4 +1,4 @@
-# `compile_controls_page` at commit 6b2fa2a1c3dd381fe1fc98019caad05572f623ee: instructions by function, 3217948 in all.
+# `compile_controls_page` at commit c122c0d20afd51d720749478bd921a4aa792d2b9: instructions by function, 3217943 in all.
 # A function's own code only: what it calls is counted at the called function.
 280946 _int_malloc
 206504 <gogo_ui::page::PropKey>::from_word
@@ -82,7 +82,7 @@
 1731 <gogo_ui::compile::Compiler>::node_inner
 1725 <gogo_ui::surface::SurfaceDraw>::of_by_id
 1634 <hashbrown::raw::RawTable<(alloc::string::String, f32)>>::reserve_rehash::<hashbrown::map::make_hasher<alloc::string::String, f32, std::hash::random::RandomState>::{closure#0}>
-1608 <hashbrown::map::HashMap<alloc::string::String, gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA, std::hash::random::RandomState>>::insert
+1603 <hashbrown::map::HashMap<alloc::string::String, gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA, std::hash::random::RandomState>>::insert
 1569 <alloc::vec::Vec<alloc::string::String> as core::clone::Clone>::clone
 1467 <alloc::vec::Vec<alloc::vec::Vec<gogo_ui::page::NodeId>> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<alloc::vec::Vec<gogo_ui::page::NodeId>, core::iter::adapters::map::Map<core::slice::iter::Iter<alloc::vec::Vec<gogo_ui::compile::WhenTmp>>, <gogo_ui::compile::Compiler>::finish::{closure#17}>>>::from_iter
 1457 core::ptr::drop_glue::<gogo_ui::compile::Compiled>
