@@ -330,6 +330,9 @@ struct CpuFrames {
     last_at: Option<Instant>,
     /// How many were drawn.
     count: u32,
+    /// How many times the loop's frame ran while no GPU drew, a CPU
+    /// frame drawn in it or not: the GPU's first frame prints it.
+    turns: u32,
 }
 
 /// What the pages' part of a frame hands the part that draws it
@@ -805,7 +808,8 @@ pub struct Loop<A: App, H: Hooks<A>> {
     /// not wait.
     idle_piece_at: Option<Instant>,
     /// The event loop's proxy, set by `Loop::run`: an app's wake from
-    /// another thread (`Cx::waker`) ends an idle wait.
+    /// another thread (`Cx::waker`) ends an idle wait, and so does the
+    /// GPU's thread when it is done (`spawn_gpu_thread`).
     wake: Option<winit::event_loop::EventLoopProxy<()>>,
     /// The four-finger tap, one door of the developer's switch
     /// (`Hooks::debug_switch`).
@@ -932,9 +936,11 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// (`Program::on_page_file_saved`), and so does an app's
     /// `Cx::waker`.
     pub fn run(mut self, event_loop: EventLoop<()>) {
-        // First: the driver's slow start runs while the window is made.
-        self.start_gpu_before_window();
+        // Before the GPU's start: its thread wakes the loop with it.
         self.wake = Some(event_loop.create_proxy());
+        // First of the work: the driver's slow start runs while the
+        // window is made.
+        self.start_gpu_before_window();
         let proxy = event_loop.create_proxy();
         self.ui.program.on_page_file_saved(move || {
             let _ = proxy.send_event(());
@@ -1503,6 +1509,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             depth_format: self.ui.program.depth_format(),
         };
         let boot = self.boot;
+        let wake: Option<winit::event_loop::EventLoopProxy<()>> = if self.is_woken_by_gpu_thread() { self.wake.clone() } else { None };
         std::thread::Builder::new()
             .name("turbodot-gpu".into())
             .spawn(move || {
@@ -1531,8 +1538,18 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                     GpuStart::UseGl => GpuThreadEnd::Core(Self::start_on_gl(size, &opts, boot, &mut gpu_hooks)),
                 };
                 let _ = tx.send(end);
+                // After the send: the loop's next frame finds the GPU.
+                if let Some(wake) = wake {
+                    let _ = wake.send_event(());
+                }
             })
             .expect("gpu thread");
+    }
+
+    /// Whether the GPU's thread wakes this loop when it is done
+    /// (`gpu_thread_wakes_loop`).
+    fn is_woken_by_gpu_thread(&self) -> bool {
+        gpu_thread_wakes_loop(cfg!(target_os = "android"), self.wake.is_some(), self.options.shot.is_some())
     }
 
     /// Adopts the GPU when its thread is done.
@@ -2296,7 +2313,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         gfx.core.queue.present(frame);
         let present_ms = present_start.elapsed().as_secs_f32() * 1000.0;
         if self.frames_drawn == 0 {
-            log::info!("TURBODOT_BOOT first gpu frame at {} ms, after {} frames drawn on the CPU", self.boot.elapsed().as_millis(), self.cpu.count);
+            log::info!("TURBODOT_BOOT first gpu frame at {} ms, after {} frames drawn on the CPU in {} turns of the loop", self.boot.elapsed().as_millis(), self.cpu.count, self.cpu.turns);
             if let Some(window) = &self.window {
                 #[cfg(target_os = "windows")]
                 window_color::stop_showing_pictures(window);
@@ -2523,6 +2540,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         if self.gfx.is_none() && !self.gpu_refused {
             self.adopt_gpu_if_ready();
         }
+        if self.gfx.is_none() {
+            self.cpu.turns += 1;
+        }
         if self.gfx.is_some() {
             self.redraw_gpu();
         } else if self.draws_on_cpu() {
@@ -2564,9 +2584,12 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         // loop for it. Android's answer wakes the park itself
         // (`IdleWait.noteSignalQueued`).
         let is_answer_due: bool = !cfg!(target_os = "android") && self.ui.program.is_waiting_for_answer();
-        // A GPU that is still starting keeps the loop awake: nothing
-        // wakes a waiting loop when its thread is done.
-        let is_program_busy: bool = self.ui.is_program_busy() || self.hooks.needs_frames(&self.ui.program) || self.is_earlier_run_pending || is_answer_due || self.gfx_rx.is_some();
+        // A GPU that is still starting keeps the loop awake where
+        // nothing wakes a waiting loop when its thread is done. On a PC
+        // the thread wakes it (`gpu_thread_wakes_loop`).
+        let is_gpu_starting: bool = self.gfx_rx.is_some();
+        let is_woken_for_gpu: bool = self.is_woken_by_gpu_thread();
+        let is_program_busy: bool = self.ui.is_program_busy() || self.hooks.needs_frames(&self.ui.program) || self.is_earlier_run_pending || is_answer_due || (is_gpu_starting && !is_woken_for_gpu);
         // The state and the pages are asked last, by a loop that would
         // sleep: their word now, after every page's frame, where one may
         // have started work of the state's or of another page's
@@ -2575,12 +2598,18 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         if cfg!(target_os = "android") && can_draw && may_sleep {
             self.park();
         }
-        self.idle_wait = !cfg!(target_os = "android") && may_sleep;
+        // A PC with no GPU yet and no CPU frames has nothing to draw
+        // with: whatever moves, it waits for the GPU's thread to wake it.
+        // Not while a page waits for the device's answer, which the
+        // loop's next turn brings.
+        let has_nothing_to_draw_with: bool = is_gpu_starting && is_woken_for_gpu && !self.draws_on_cpu() && !is_answer_due;
+        self.idle_wait = !cfg!(target_os = "android") && (may_sleep || has_nothing_to_draw_with);
         // A PC's wait does the state's idle work too: a piece now, the
         // next ones from `new_events`, `IDLE_PIECE_GAP` apart, until none
-        // is left or an OS event ends the wait.
+        // is left or an OS event ends the wait. Not while the GPU
+        // starts: the state has not been told of a GPU yet.
         self.idle_piece_at = None;
-        if self.idle_wait && self.draw_retry_at().is_none() && self.do_idle_piece() {
+        if self.idle_wait && !is_gpu_starting && self.draw_retry_at().is_none() && self.do_idle_piece() {
             self.idle_piece_at = Some(Instant::now() + IDLE_PIECE_GAP);
         }
         if let Some(window) = &self.window {
@@ -2597,12 +2626,21 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     }
 
     /// When the next CPU frame may be drawn, while that is later than
-    /// now, on a PC whose GPU never started: the loop sleeps until then.
-    /// None while a GPU is still starting, whose end the loop must not
-    /// sleep through, and None for a loop that waits for the OS's next
-    /// event, which wants no frame.
+    /// now and no GPU draws: the loop sleeps until then.
+    ///
+    /// Needed because nothing else paces a loop that draws on the CPU:
+    /// without it the loop turns without rest, one CPU core busy, from
+    /// the window's showing to the GPU's first frame.
+    ///
+    /// None for a loop that waits for the OS's next event, which wants
+    /// no frame; while a GPU is starting whose thread does not wake the
+    /// loop (`gpu_thread_wakes_loop`), whose end the loop must not sleep
+    /// through; and while a page waits for the device's answer, which
+    /// the loop's next turn brings.
     fn cpu_frame_due_at(&self) -> Option<Instant> {
-        if self.gfx.is_some() || !self.gpu_refused || !self.draws_on_cpu() || self.idle_wait {
+        let is_gpu_end_unheard: bool = self.gfx_rx.is_some() && !self.is_woken_by_gpu_thread();
+        let is_answer_due: bool = !cfg!(target_os = "android") && self.ui.program.is_waiting_for_answer();
+        if self.gfx.is_some() || !self.draws_on_cpu() || self.idle_wait || is_gpu_end_unheard || is_answer_due {
             return None;
         }
         self.cpu.last_at.map(|at| at + CPU_FRAME_GAP).filter(|due| *due > Instant::now())
@@ -2741,6 +2779,18 @@ impl TouchRun {
 /// `request_redraw` and `new_events` asks for the redraw at that time;
 /// or a PC's waiting loop does the state's next piece of idle work then.
 ///
+/// Whether the GPU's thread wakes the loop when it is done.
+///
+/// Needed because a loop that the thread does not wake has to turn
+/// without rest until the GPU is there, to look for it.
+///
+/// A PC's loop with a waker (`Loop::run`) is woken. Android's loop is
+/// not: it keeps the turns it had. A scripted run (`--shot`) is not:
+/// it always turns. A loop with no waker cannot be.
+fn gpu_thread_wakes_loop(on_android: bool, has_waker: bool, is_scripted_run: bool) -> bool {
+    !on_android && has_waker && !is_scripted_run
+}
+
 /// Returns `WaitUntil` for a time to wake at, `Wait` on Android and for
 /// a desktop idle wait, `Poll` otherwise.
 fn control_flow_between_frames(on_android: bool, idle_wait: bool, wake_at: Option<Instant>) -> ControlFlow {
@@ -3344,6 +3394,17 @@ pub(crate) mod tests {
         assert_eq!(gogo_key(NamedKey::Space, Mods::NONE), Some(gogo_ui::Key::Char(' ')));
         assert_eq!(gogo_key(NamedKey::F5, Mods::NONE), None);
         assert_eq!(gogo_key(NamedKey::Escape, Mods::NONE), None, "Escape goes back: the loop's, not a page's");
+    }
+
+    /// The GPU's thread wakes a PC's loop that has a waker. Android's
+    /// loop, a scripted run and a loop with no waker turn until the GPU
+    /// is there, as they did.
+    #[test]
+    fn the_gpu_thread_wakes_a_pcs_loop_alone() {
+        assert!(gpu_thread_wakes_loop(false, true, false));
+        assert!(!gpu_thread_wakes_loop(true, true, false), "Android's loop keeps its turns");
+        assert!(!gpu_thread_wakes_loop(false, false, false), "nothing to wake it with");
+        assert!(!gpu_thread_wakes_loop(false, true, true), "a `--shot` run always turns");
     }
 
     /// Windows starts on Direct3D 12 alone only when nobody named a
