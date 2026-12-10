@@ -182,7 +182,7 @@ What is NOT the cost, by the same measures: a page's start is about
 | PF10: A phone's start | P3 | <span style='color:orange'>LATER</span> | DESIGN | not looked at here |
 | PF11: Speed work that is not a start | P3 | <span style='color:red'>TODO</span> | CARRIED | see the entry |
 | PF13: wgpu makes a table of 1,000,000 view slots at each start | P3 | <span style='color:red'>TODO</span> found 2026-12-10; PROPOSED, the user's to rule | DESIGN | 11 ms of each start on Direct3D 12 |
-| PF15: The loop turns without rest while the GPU starts | P3 | <span style='color:red'>TODO</span> found 2026-12-10; PROPOSED, the user's to rule | DESIGN | one CPU core is busy for the 350 ms of each start on a PC |
+| PF15: The loop turns without rest while the GPU starts | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-10: the GPU's thread wakes the loop; 17 turns where there were 14,000, the GPU's first frame 9 ms sooner; was TODO found 2026-12-10; PROPOSED, the user's to rule | DESIGN | one CPU core is busy for the 350 ms of each start on a PC |
 | PF14: The CPU does not draw pictures, gradients, arcs, carets, or anything turned | P2 | <span style='color:red'>TODO</span> | DESIGN | a page with any of them shows them only with the GPU's first frame, 370 ms after the rest |
 | PF12: The first frames on Windows' software adapter, the graphics card's after | P1 | <span style='color:gray'>CUT</span> the user 2026-12-10, after trying it: "software adapter drag is super slow, stick to card"; was TODO the user's idea 2026-12-09; tried 2026-12-10: the page at 206 ms on the software adapter, 483 on the card; the switch is not built | DESIGN | no page until the card's driver has made its device, 240 ms and more |
 
@@ -878,7 +878,7 @@ ideas, and what the code says:
     "Github keep as is".
   CARRIED.
 
-- P3 · <span style='color:red'>TODO</span> · **PF15: The loop turns without rest while the GPU starts.**
+- P3 · <span style='color:lightgreen'>DONE</span> · **PF15: The loop turns without rest while the GPU starts.**
   From the window's showing to the GPU's first frame TurboDot's loop
   on a PC never waits (`ControlFlow::Poll`, `start.rs`): it has to
   look whether the GPU's thread is done (`adopt_gpu_if_ready`), and
@@ -896,6 +896,51 @@ ideas, and what the code says:
   Check: a count of the loop's turns between the window and the GPU's
   first frame: at most one a CPU frame.
   DESIGN, confidence high.
+  - DECIDED 2026-12-10 (the user): "is that loop maxing the cpu? kind
+    of like while true {}?", then "let's fix it. but make sure it's
+    not adding latency".
+  - DONE 2026-12-10, built as proposed (`start.rs`).
+    - The GPU's thread wakes the loop right after it sends what it
+      made (`spawn_gpu_thread`, with the loop's own waker). The loop's
+      next frame takes the GPU into use and draws with it.
+    - Until then a loop that draws on the CPU sleeps to the next CPU
+      frame's time (`cpu_frame_due_at`), or to the OS's next event when
+      nothing moves. A loop with the GPU alone (`DrawWith::Gpu`) has
+      nothing to draw with and waits for the wake.
+    - Kept as they were (`gpu_thread_wakes_loop`): Android's loop, a
+      `--shot` run, and a loop with no waker turn until the GPU is
+      there. Android's turns were not counted.
+    - A page that waits for the device's answer still gets the loop's
+      next turn at once, in this time too.
+    - The state's idle work (`App::idle_work`) does not run while the
+      GPU starts: it could now, in a loop that sleeps, before the app
+      is told of a GPU.
+    - **Measured** with the build before and this one in turns, 15
+      rounds, on one clock, medians (least to most):
+
+      | | before | after |
+      |---|---|---|
+      | the page on screen | 39.2 ms (37.4 to 46.6) | 37.7 (36.2 to 39.4) |
+      | the GPU taken into use | 390.1 (384.3 to 433.1) | 381.2 (376.2 to 409.9) |
+      | the GPU's first frame | 399.9 (393.5 to 442.7) | 390.5 (386.0 to 420.4) |
+      | the process's CPU time at that frame, all threads | 719 ms (641 to 766) | 438 (375 to 500) |
+      | the loop's turns before that frame | about 14,000 | 17 (17 to 19) |
+      | frames drawn on the CPU | 19 (18 to 21) | 18 (18 to 20) |
+
+      With `--draw-with gpu`, 12 rounds: the GPU's first frame 398.7
+      ms before and 390.4 after; CPU time 703 ms and 398; one turn.
+      So nothing comes later, and the GPU's frame comes 8 to 9 ms
+      sooner: the driver's threads have the core the loop kept busy.
+    - The start line `first gpu frame` ends with the count now: `...
+      after 18 frames drawn on the CPU in 17 turns of the loop`.
+    - Check: `the_gpu_thread_wakes_a_pcs_loop_alone` (the rule); the
+      line's count, read by the timing above. No test opens a real
+      window. Storvald's tests 1,982 and 1,702 (1,981 and 1,701 and
+      the new one), FanRust's 2,675.
+    - **Not checked**: a click or a key in the first 400 ms (no
+      script may send one); a PC with two cores; a phone.
+    - Names, Claude's: `gpu_thread_wakes_loop`,
+      `is_woken_by_gpu_thread`, `CpuFrames::turns`.
 
 - P2 · <span style='color:red'>TODO</span> · **PF14: The CPU does not draw pictures, gradients, arcs, carets, or anything turned.**
   The CPU's renderer (`cpu_frame.rs`, PF3) draws boxes with square and
