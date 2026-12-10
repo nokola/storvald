@@ -153,7 +153,7 @@ What is NOT the cost, by the same measures: a page's start is about
 |---|---|---|---|---|
 | PF1: One clock for a start, and notepad.exe's time beside it | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-09: `scripts/start-times.ps1`; notepad.exe ready at 69 ms, Storvald's page at 473 ms | MEASURE | nobody can say how far from the goal a start is |
 | PF2: The window shows the page's background color at once | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-09 (the user: "go for 1 for now"): Windows fills the window with the first page's color as it shows it, at 40 ms; the user looked 2026-12-10: "yes looks good" | DESIGN | an empty window in the system's color for half a second |
-| PF3: The first frame is drawn on the CPU | P1 | <span style='color:red'>TODO</span> DECIDED 2026-12-10 (the user, after running the trial): "let's keep it"; the start option's shape is being agreed; was LATER the user 2026-12-09: only if the start is not fast enough after PF4 to PF6 and PF2 | DESIGN | no page for half a second at each start |
+| PF3: The first frame is drawn on the CPU | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-10: on Windows the CPU draws every frame until the GPU's first; a window opens at 52 ms with its page in it (`DrawWith::CpuThenGpuOnWindows`, the default); what the CPU does not draw yet is PF14; was TODO DECIDED 2026-12-10 (the user, after running the trial): "let's keep it"; the start option's shape is being agreed; was LATER the user 2026-12-09: only if the start is not fast enough after PF4 to PF6 and PF2 | DESIGN | no page for half a second at each start |
 | PF4: The GPU starts on a thread of its own, from the program's first line | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-10 (the user 2026-12-09: "go for 1 for now"): on Direct3D 12 the GPU's thread starts before the window is made; the first frame is 35 ms sooner; in one start of five the window is shown 10 to 18 ms later; was TODO | DESIGN | the window, the page and the GPU are made one after another |
 | PF5: Direct3D's adapter step takes 250 to 300 ms | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-09, measured: it is ONE device, on the graphics card, 234 to 245 ms in the card's driver; nothing to cut, only to move off the main thread (PF4) | MEASURE | half of the wait for the first GPU frame |
 | PF6: The renderer's shader is compiled at every start on Direct3D 12 | P2 | <span style='color:red'>TODO</span> PENDING - the user's pick of a way for the renderer's own shader (63 ms); 2026-12-10: wgpu's two shaders of its own are no longer compiled, 25 ms of each start | MEASURE | 66 to 70 ms of each start |
@@ -163,6 +163,7 @@ What is NOT the cost, by the same measures: a page's start is about
 | PF10: A phone's start | P3 | <span style='color:orange'>LATER</span> | DESIGN | not looked at here |
 | PF11: Speed work that is not a start | P3 | <span style='color:red'>TODO</span> | CARRIED | see the entry |
 | PF13: wgpu makes a table of 1,000,000 view slots at each start | P3 | <span style='color:red'>TODO</span> found 2026-12-10; PROPOSED, the user's to rule | DESIGN | 11 ms of each start on Direct3D 12 |
+| PF14: The CPU does not draw pictures, gradients, arcs, carets, or anything turned | P2 | <span style='color:red'>TODO</span> | DESIGN | a page with any of them shows them only with the GPU's first frame, 370 ms after the rest |
 | PF12: The first frames on Windows' software adapter, the graphics card's after | P1 | <span style='color:gray'>CUT</span> the user 2026-12-10, after trying it: "software adapter drag is super slow, stick to card"; was TODO the user's idea 2026-12-09; tried 2026-12-10: the page at 206 ms on the software adapter, 483 on the card; the switch is not built | DESIGN | no page until the card's driver has made its device, 240 ms and more |
 
 ## The pasted ideas, each checked against TurboDot
@@ -262,7 +263,7 @@ ideas, and what the code says:
   - SEEN by the user 2026-12-10, asked whether the window opens dark
     and stays dark until the page appears: "yes looks good".
 
-- P1 · <span style='color:red'>TODO</span> · **PF3: The first frame is drawn on the CPU.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **PF3: The first frame is drawn on the CPU.**
   The user's idea (2026-12-09): "eventually we may pre-fill the window
   with software renderer". Today the page is drawn by the GPU alone
   (`gogo-wgpu`); gogo's draw list (`Draw` in `crates/gogo-ui`) names no
@@ -509,6 +510,69 @@ ideas, and what the code says:
       before the pages a user left are opened again; a window made
       bigger before the GPU's frame; a swung box, which vello_cpu has
       no drawing for.
+  - DECIDED 2026-12-10 (the user): "All 3 changes, per your
+    recommendation. Keep cpu out of the enum since it's not
+    implemented yet. Add comment with //Cpu in the enum and explain why
+    it's left out in the enum comment snd what's left to do (gradients
+    etc) to have it run. Fanrust on windows will use cputhengpu,
+    android will use gpu. I wonder whether to call enum
+    cputhengpuonwindows? Less hidden state".
+  - DONE 2026-12-10, built in the repository.
+    - **The option.** `StartOptions::draw_with: DrawWith`, with `Gpu`
+      and `CpuThenGpuOnWindows` (the default everywhere), and
+      `--draw-with gpu|cpu-then-gpu` in `StartOptions::from_args`. The
+      name is the user's: on any other system the variant is `Gpu`,
+      and it says so. No default that differs by system, no variant
+      that exists on one system only. Its one cost: it is renamed the
+      day a second system gets the CPU's road. `Cpu` is a comment in
+      the enum, with what is left to do before it can be added.
+    - **Every frame, not the first alone.** While the GPU has drawn
+      no frame, each of the loop's frames is laid out as always and
+      drawn on the CPU, at most one in 16 ms: 20 to 22 of them in a
+      start. The first is drawn before the window is shown and copied
+      in by the window as Windows erases it; the later ones are copied
+      in as they are drawn. A click or a key in that time is laid out
+      and drawn in the next of these frames (by the code; not looked at
+      by eyes). The GPU's first frame ends it and frees the picture.
+    - **A PC whose GPU never starts** keeps the CPU's frames: the
+      program runs, where it kept a window of one color. Tried with a
+      switch put in for the try and taken out again: frames while
+      something moves, none when nothing does, 0.2 s of CPU time in 4
+      s.
+    - **Where it is.** `crates/turbodot/src/cpu_frame.rs` (the
+      renderer), `window_color.rs` (the window's side), `start.rs`
+      (`frame_ui`, the pages' part of a frame, now the same code for
+      both; `redraw_cpu`). vello_cpu 0.5.0 is a dependency on Windows
+      alone, with no text, no PNG and no threads of its own.
+    - **Measured** with PF1's script, 9 starts: the window shown at
+      52 ms (51 to 69) with the page in it; the GPU's first frame at
+      421 ms, as before. The CPU's first frame takes 9 ms: laid out
+      2.5, drawn 6. With `--draw-with gpu` the page comes with the
+      GPU's first frame, as before this change (not timed again).
+    - **A VISIBLE DIFFERENCE for an app with hooks**: with
+      `CpuThenGpuOnWindows` its pages, its state and its hooks'
+      `before_pages` and `after_pages` get frames before
+      `Hooks::gpu_ready` and `App::gpu_ready`, where they got none.
+      Written at the option and at both calls.
+    - **Left as it is**: the pages a user left are opened again when
+      the GPU is ready, after CPU frames of the first page. Only a
+      phone opens pages again, and a phone draws with the GPU alone.
+    - **Checks.** `the_cpu_draws_both_pages_as_the_gpu_does`
+      (Storvald's two pages by both: at most one pixel in two thousand
+      differs by more than 32 of 255);
+      `the_cpu_draws_a_box_over_the_letters_drawn_before_it` (red with
+      the ordering taken out, tried);
+      `what_was_not_drawn_is_named_by_kind`. Storvald's tests: 1,981 in
+      the workspace, 1,701 in the packages. FanRust's 2,675, and its
+      Android code compiled against this build.
+    - **Not checked**: a click, a key or a resize before the GPU's
+      first frame as eyes see it; another PC; a start after a reboot.
+    - **Names, Claude's**: `cpu_frame` (`CpuRenderer`, `NotDrawn`,
+      `CpuFrameFacts`, `debug_cpu_picture`,
+      `debug_cpu_picture_of_lists`), `CpuFrames`, `UiFrame`,
+      `frame_ui`, `redraw_cpu`, `draws_on_cpu`, `cpu_frame_due_at`,
+      `CPU_FRAME_GAP`, `show_with_picture`, `first_picture_is_shown`,
+      `copy_picture`, `stop_showing_pictures`, `DrawWith::named`.
   - DECIDED 2026-12-09 (the user), open point 1: "perf: order above,
     we may not need cpu first frame after if we find things fast
     enough. Having window show up with clear screen to solid color
@@ -758,6 +822,37 @@ ideas, and what the code says:
     optimize the outside crates (335 s before). The user 2026-12-09:
     "Github keep as is".
   CARRIED.
+
+- P2 · <span style='color:red'>TODO</span> · **PF14: The CPU does not draw pictures, gradients, arcs, carets, or anything turned.**
+  The CPU's renderer (`cpu_frame.rs`, PF3) draws boxes with square and
+  round corners and borders, circles, letters and clips. It leaves out:
+  pictures, gradients, arcs, stretched text, carets and selections,
+  every box and text inside a turn, a swing or a wedge clip, letters
+  too big for a sheet, and a surface an app draws with its own GPU
+  code. Each start names what it left out in one line (`TURBODOT_BOOT
+  cpu frame ... not drawn until the GPU's frame: 3 pictures`).
+  USER SEES: a page with an icon, a gradient or a spinner opens with
+  those parts missing and gets them 370 ms later, when the GPU's first
+  frame comes. FanRust on Windows, seen in its start line: its boxes
+  and 10 letters at 19 to 35 ms, its 7 pictures and its canvas with
+  the GPU's first frame at about 480 ms.
+  What each takes, none started:
+  - Pictures: the decoded pixels are made for the GPU on a decode
+    thread; the CPU needs a road to them, and vello_cpu draws them.
+  - Gradients, arcs, turned boxes: vello_cpu has them; each has to
+    come out as the shader's does.
+  - Carets and selections: the text engine's own places for them, as
+    the GPU renderer asks.
+  - A swung box: vello_cpu has no drawing in perspective.
+  - A surface an app draws with its own GPU code: no CPU drawing at
+    all; `DrawWith::Gpu` is for such a page.
+  It is also what stands between `DrawWith` and a `Cpu` variant, the
+  CPU alone with no GPU started (the user 2026-12-10: "Keep cpu out of
+  the enum since it's not implemented yet").
+  Check: a test that draws every example page both ways and compares
+  them, as `the_cpu_draws_both_pages_as_the_gpu_does` does for
+  Storvald's two.
+  DESIGN, confidence medium.
 
 - P3 · <span style='color:red'>TODO</span> · **PF13: wgpu makes a table of 1,000,000 view slots at each start.**
   Found 2026-12-10 while PF6 was measured. On Direct3D 12 wgpu makes
