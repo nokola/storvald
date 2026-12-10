@@ -114,6 +114,25 @@ script and PC, the median of 9 starts:
   shader's compile 50 ms and the two smaller ones 13 ms (PF6), a
   table of view slots 11 ms (PF13), the first frame 15 ms.
 
+**Measured 2026-12-10, after PF3 and its correction**, the same
+script and PC, the median of 9 starts:
+
+| At | Step | It took |
+|---|---|---|
+| 11 | Windows has loaded the program; `main` starts | 11 |
+| 32 | the GPU instance, on the GPU's thread | |
+| 41 | the first frame is drawn on the CPU | |
+| 44 | the window is on screen, its page in it | 3 |
+| 280 | Direct3D's adapter picked | 248 |
+| 326 | the GPU device made | 46 |
+| 395 | the renderer made, the GPU taken into use | 69 |
+| 405 | the GPU's first frame | 10 |
+
+- The page is on screen at 44 ms (43 to 50). notepad.exe was ready at
+  69 ms the day before (not timed again on this day, after a
+  restart of the PC).
+- What the CPU does not draw comes with the GPU's first frame (PF14).
+
 The tables below are the older measures, kept as they were written.
 
 `storvald.exe`, a release build, on the user's PC (RTX 4070, Direct3D
@@ -153,7 +172,7 @@ What is NOT the cost, by the same measures: a page's start is about
 |---|---|---|---|---|
 | PF1: One clock for a start, and notepad.exe's time beside it | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-09: `scripts/start-times.ps1`; notepad.exe ready at 69 ms, Storvald's page at 473 ms | MEASURE | nobody can say how far from the goal a start is |
 | PF2: The window shows the page's background color at once | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-09 (the user: "go for 1 for now"): Windows fills the window with the first page's color as it shows it, at 40 ms; the user looked 2026-12-10: "yes looks good" | DESIGN | an empty window in the system's color for half a second |
-| PF3: The first frame is drawn on the CPU | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-10: on Windows the CPU draws every frame until the GPU's first; a window opens at 52 ms with its page in it (`DrawWith::CpuThenGpuOnWindows`, the default); what the CPU does not draw yet is PF14; was TODO DECIDED 2026-12-10 (the user, after running the trial): "let's keep it"; the start option's shape is being agreed; was LATER the user 2026-12-09: only if the start is not fast enough after PF4 to PF6 and PF2 | DESIGN | no page for half a second at each start |
+| PF3: The first frame is drawn on the CPU | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-10: on Windows the CPU draws every frame until the GPU's first; a window comes on screen at 44 ms with its page in it (first written as "opens at 52 ms with its page in it", which was wrong: see the entry's CORRECTED line) (`DrawWith::CpuThenGpuOnWindows`, the default); what the CPU does not draw yet is PF14; was TODO DECIDED 2026-12-10 (the user, after running the trial): "let's keep it"; the start option's shape is being agreed; was LATER the user 2026-12-09: only if the start is not fast enough after PF4 to PF6 and PF2 | DESIGN | no page for half a second at each start |
 | PF4: The GPU starts on a thread of its own, from the program's first line | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-10 (the user 2026-12-09: "go for 1 for now"): on Direct3D 12 the GPU's thread starts before the window is made; the first frame is 35 ms sooner; in one start of five the window is shown 10 to 18 ms later; was TODO | DESIGN | the window, the page and the GPU are made one after another |
 | PF5: Direct3D's adapter step takes 250 to 300 ms | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-09, measured: it is ONE device, on the graphics card, 234 to 245 ms in the card's driver; nothing to cut, only to move off the main thread (PF4) | MEASURE | half of the wait for the first GPU frame |
 | PF6: The renderer's shader is compiled at every start on Direct3D 12 | P2 | <span style='color:red'>TODO</span> PENDING - the user's pick of a way for the renderer's own shader (63 ms); 2026-12-10: wgpu's two shaders of its own are no longer compiled, 25 ms of each start | MEASURE | 66 to 70 ms of each start |
@@ -163,6 +182,7 @@ What is NOT the cost, by the same measures: a page's start is about
 | PF10: A phone's start | P3 | <span style='color:orange'>LATER</span> | DESIGN | not looked at here |
 | PF11: Speed work that is not a start | P3 | <span style='color:red'>TODO</span> | CARRIED | see the entry |
 | PF13: wgpu makes a table of 1,000,000 view slots at each start | P3 | <span style='color:red'>TODO</span> found 2026-12-10; PROPOSED, the user's to rule | DESIGN | 11 ms of each start on Direct3D 12 |
+| PF15: The loop turns without rest while the GPU starts | P3 | <span style='color:red'>TODO</span> found 2026-12-10; PROPOSED, the user's to rule | DESIGN | one CPU core is busy for the 350 ms of each start on a PC |
 | PF14: The CPU does not draw pictures, gradients, arcs, carets, or anything turned | P2 | <span style='color:red'>TODO</span> | DESIGN | a page with any of them shows them only with the GPU's first frame, 370 ms after the rest |
 | PF12: The first frames on Windows' software adapter, the graphics card's after | P1 | <span style='color:gray'>CUT</span> the user 2026-12-10, after trying it: "software adapter drag is super slow, stick to card"; was TODO the user's idea 2026-12-09; tried 2026-12-10: the page at 206 ms on the software adapter, 483 on the card; the switch is not built | DESIGN | no page until the card's driver has made its device, 240 ms and more |
 
@@ -573,6 +593,41 @@ ideas, and what the code says:
       `frame_ui`, `redraw_cpu`, `draws_on_cpu`, `cpu_frame_due_at`,
       `CPU_FRAME_GAP`, `show_with_picture`, `first_picture_is_shown`,
       `copy_picture`, `stop_showing_pictures`, `DrawWith::named`.
+  - CORRECTED 2026-12-10 (the user: "I occasionally see white flash").
+    "The window shown at 52 ms with the page in it" above was wrong.
+    The time was Windows' own mark that a window is visible. A line
+    printed at each message inside the call that shows the window
+    (taken out again) gave the real order, in ms from the call's
+    start: the window is made the active one at 2 to 6, it gets the
+    keyboard at 10 to 15, and the erase that copied the page in comes
+    at 17 to 21. So the window was on screen white for 17 to 21
+    ms of every start, with the CPU's frames and with the color alone
+    (PF2) the same. The erase did copy the page in, in 40 starts of
+    40.
+    - **Fixed.** The window is shown cloaked (`DWMWA_CLOAK`), which
+      keeps it off the screen. The window's procedure copies the
+      first picture in, or fills the class's color, at the first
+      message that finds the window ready for drawing, and takes the
+      cloak off there: 2 to 4 ms into the call. A window with the
+      color alone (`DrawWith::Gpu`) gets the procedure too, for this.
+    - **A new start line**, `TURBODOT_BOOT on screen at N ms`, and a
+      step `on screen` in `scripts/start-times.ps1`.
+    - **Measured**, 9 starts: on screen with its page at 44 ms (43 to
+      50); Windows' visible mark at 43 ms; the GPU's first frame at
+      405 ms. Before: visible at 42 ms, its page 17 to 21 ms later.
+    - **A possible VISIBLE DIFFERENCE, the user's eyes**: a window
+      that comes out of a cloak may come without Windows' opening
+      animation. Not seen by Claude either way.
+    - Checks: the cloak holds when the line that takes it off is
+      taken out (Windows reports the window cloaked, tried), and is
+      off after every start, with the CPU's frames and with the GPU
+      alone (Windows reports it, read by a script). No test opens a
+      real window. Storvald's tests 1,981 and 1,701, FanRust's 2,675:
+      the counts they had.
+    - Names, Claude's: `cloak`, `uncloak`, `set_cloaked`,
+      `put_procedure_in`, `copy_first_in`, `class_brush`,
+      `PROC_BEFORE`, `is_showing_pictures`, `is_cloaked`,
+      `uncloaked_at`.
   - DECIDED 2026-12-09 (the user), open point 1: "perf: order above,
     we may not need cpu first frame after if we find things fast
     enough. Having window show up with clear screen to solid color
@@ -822,6 +877,25 @@ ideas, and what the code says:
     optimize the outside crates (335 s before). The user 2026-12-09:
     "Github keep as is".
   CARRIED.
+
+- P3 · <span style='color:red'>TODO</span> · **PF15: The loop turns without rest while the GPU starts.**
+  From the window's showing to the GPU's first frame TurboDot's loop
+  on a PC never waits (`ControlFlow::Poll`, `start.rs`): it has to
+  look whether the GPU's thread is done (`adopt_gpu_if_ready`), and
+  nothing wakes a waiting loop when that thread ends. Counted
+  2026-12-10 while looking for the white flash (PF3): about 14,000
+  paint messages in the 330 ms between the window and the GPU's first
+  frame, each a turn of the loop that draws nothing. It was so before
+  the CPU's frames too, without the paint messages.
+  USER SEES: nothing on a PC with cores to spare; one core is busy for
+  the 350 ms of each start, on battery too.
+  PROPOSED (Claude), not agreed, not built: the GPU's thread wakes the
+  loop when it is done (the loop's own waker, `Cx::waker`'s road), and
+  until then the loop sleeps to the next CPU frame's time
+  (`cpu_frame_due_at`, which today is for a refused GPU alone).
+  Check: a count of the loop's turns between the window and the GPU's
+  first frame: at most one a CPU frame.
+  DESIGN, confidence high.
 
 - P2 · <span style='color:red'>TODO</span> · **PF14: The CPU does not draw pictures, gradients, arcs, carets, or anything turned.**
   The CPU's renderer (`cpu_frame.rs`, PF3) draws boxes with square and
