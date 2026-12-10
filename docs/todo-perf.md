@@ -141,6 +141,7 @@ What is NOT the cost, by the same measures: a page's start is about
 | PF9: What the program itself reads before its first frame | P3 | <span style='color:red'>TODO</span> | MEASURE | not known |
 | PF10: A phone's start | P3 | <span style='color:orange'>LATER</span> | DESIGN | not looked at here |
 | PF11: Speed work that is not a start | P3 | <span style='color:red'>TODO</span> | CARRIED | see the entry |
+| PF12: The first frames on Windows' software adapter, the graphics card's after | P1 | <span style='color:red'>TODO</span> the user's idea 2026-12-09; not tried | DESIGN | no page until the card's driver has made its device, 240 ms and more |
 
 ## The pasted ideas, each checked against TurboDot
 
@@ -425,6 +426,52 @@ ideas, and what the code says:
     optimize the outside crates (335 s before). The user 2026-12-09:
     "Github keep as is".
   CARRIED.
+
+- P1 · <span style='color:red'>TODO</span> · **PF12: The first frames on Windows' software adapter, the graphics card's after.**
+  The user, 2026-12-09, on PF5's table: "what happens if we use The
+  software adapter that costs 4 ms? and switch it when gpu ready?".
+  Windows lists a second Direct3D 12 adapter on every PC, "Microsoft
+  Basic Render Driver": Direct3D drawn by the CPU. A device on it took
+  4 ms (13 when it was the first) where the graphics card's took 234 to
+  245 (PF5).
+  USER SEES: today no page for 473 ms.
+  Claude's view, 2026-12-09, not tried:
+  - It is PF3's idea with Microsoft's CPU renderer in place of one
+    written here. TurboDot's own renderer and its own shader draw the
+    first frames, so no second renderer is written and none has to be
+    kept equal. The two pictures come from one shader; whether they
+    are the same to the pixel needs a look.
+  - Still on the way to that first frame: Direct3D's list (17 ms), the
+    software device (4 to 13), wgpu's device step (65 ms on the card,
+    not known here), the shader's compile (66 ms, CPU work on either
+    device, so PF6 counts double), the first frame drawn by the CPU
+    (not known). A guess, not a measure: the page at 120 to 190 ms,
+    against 473 today, about 350 with PF4 and PF6 alone, and perhaps
+    60 to 80 with a CPU renderer of our own that needs no Direct3D.
+  - What it needs:
+    - **wgpu asks the software adapter alone first.** Today its
+      adapter step makes a device on every adapter before it returns,
+      the card's 240 ms among them. A change in the fork (PF5's
+      withdrawn proposal, for this other reason).
+    - **The card's device is made on another thread meanwhile** (PF4).
+    - **Everything on the GPU is made twice**: the renderer's
+      pipelines, the letters' sheets, every picture, the window's swap
+      chain. First on the software device, then on the card's. It is
+      the road a lost device would take, which TurboDot has only as a
+      start-again today.
+    - **An app's own GPU drawing** (a canvas kept in textures) either
+      waits for the card or moves with the rest. The app has to say
+      which.
+  - Its limits: Windows only (a Mac, Linux and Android have no such
+    adapter to count on). A second swap chain on the window after the
+    first is released is the usual road when a device changes; not
+    tried here.
+  Open, the user's to rule: a trial that measures the software
+  adapter's own steps (device, renderer, first frame at the window's
+  size) before anything is designed on it.
+  Check: PF1's script: the page's first picture, and the switch with
+  no jump in the picture.
+  DESIGN, confidence medium.
 
 ## What is out there
 
