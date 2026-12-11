@@ -11,7 +11,9 @@ use std::sync::Arc;
 use gogo_text::TextEngine;
 use gogo_ui::page::StaticPage;
 use gogo_ui::reload::{BuildTables, Reloader, Sources};
-use gogo_ui::{Buttons, CapturedMouse, Color_Straight_Srgb_4xU8_RGBA, Draw, Event, EventList, Hook, ImageKey, Key, Locale, MOUSE_ID, Mods, NO_NODE, NodeId, NodeName, Orientation, Phase, PointPx, RectEpx, ScreenClass, Touch};
+#[cfg(feature = "window")]
+use gogo_ui::Color_Straight_Srgb_4xU8_RGBA;
+use gogo_ui::{Buttons, CapturedMouse, Draw, Event, EventList, Hook, ImageKey, Key, Locale, MOUSE_ID, Mods, NO_NODE, NodeId, NodeName, Orientation, Phase, PointPx, RectEpx, ScreenClass, Touch};
 
 use crate::app::{App, AppHost, AppPlatform};
 use crate::device_facts::{DeviceFacts, DeviceRef, NO_DEVICE, ProgramFacts};
@@ -2177,21 +2179,22 @@ impl<A: App> Program<A> {
         self.platform_asks.waiting_photo.is_some() || self.platform_asks.waiting_save.is_some()
     }
 
-    /// Page and field that hold the text caret: where an on-screen
-    /// keyboard types. `None`: no field of a drawn page is being edited.
-    /// Field of a page that another page covers does not count: user
-    /// cannot see what a key would change.
-    ///
     /// Color of first page's root, as its file wrote it.
     ///
     /// Needed by a start on a PC: the window is filled with this color
     /// before its first frame (`window_color`).
     ///
     /// Returns None when first page's root has no opaque `background=`.
+    #[cfg(feature = "window")]
     pub(crate) fn first_page_background(&self) -> Option<Color_Straight_Srgb_4xU8_RGBA> {
         self.back_stack.first().and_then(|&id| self.stack.get(id).root_background())
     }
 
+    /// Page and field that hold the text caret: where an on-screen
+    /// keyboard types. `None`: no field of a drawn page is being edited.
+    /// Field of a page that another page covers does not count: user
+    /// cannot see what a key would change.
+    ///
     /// Needed by a host that shows a keyboard: up when this names a
     /// field, down on `None`, and its text read again (`ime_text`) when
     /// this names another field.

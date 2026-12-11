@@ -55,6 +55,7 @@ pub(crate) struct NotDrawn {
 impl NotDrawn {
     /// The kinds that were not drawn with their counts, as a line's
     /// words; None when everything was drawn.
+    #[cfg(any(feature = "window", test))]
     pub(crate) fn line(&self) -> Option<String> {
         let kinds: [(&str, u32); 8] = [
             ("pictures", self.pictures),

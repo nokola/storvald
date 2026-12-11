@@ -3366,6 +3366,91 @@ pub(crate) mod tests {
         assert_eq!(device.times.load(std::sync::atomic::Ordering::Relaxed), 1, "the back went to the device with no frame between");
     }
 
+    /// A device that keeps the text a field copied, as a system
+    /// clipboard does.
+    #[derive(Default)]
+    struct KeepsClipboard {
+        text: std::sync::Mutex<Option<String>>,
+    }
+
+    impl crate::DeviceFacts for KeepsClipboard {
+        fn local_date(&self) -> crate::LocalDate {
+            crate::LocalDate { year: 2026, month: 12, day: 10 }
+        }
+    }
+
+    impl Device for KeepsClipboard {
+        fn name(&self) -> &'static str {
+            "test device"
+        }
+
+        fn data_dir(&self) -> std::path::PathBuf {
+            std::env::temp_dir()
+        }
+
+        fn select_image(&self) {}
+
+        fn capture_camera(&self) {}
+
+        fn save_image_to_gallery(&self, _file_name: &str, _mime_type: &str, _album: &str, _bytes: &[u8]) {}
+
+        fn save_image_to_chosen_place(&self, _file_name: &str, _mime_type: &str, _bytes: &[u8]) {}
+
+        fn clipboard_set(&self, text: &str) {
+            *self.text.lock().unwrap() = Some(text.to_string());
+        }
+
+        fn clipboard_get(&self) -> Option<String> {
+            self.text.lock().unwrap().clone()
+        }
+    }
+
+    /// Ctrl+C then Ctrl+V in a field of a program's page doubles the
+    /// field's text, and Ctrl+X moves all of it to the clipboard.
+    ///
+    /// Needed because gogo reads and writes no clipboard: the loop
+    /// carries a field's text between the program and its device. A
+    /// loop that stopped carrying it leaves the three keys dead in every
+    /// TurboDot window.
+    #[test]
+    fn ctrl_c_then_ctrl_v_doubles_a_fields_text() {
+        use winit::keyboard::Key as WinitKey;
+        let device: Arc<KeepsClipboard> = Arc::new(KeepsClipboard::default());
+        let options: StartOptions = StartOptions { hears_earlier_runs: false, ..StartOptions::default() };
+        let mut app: Loop<(), NoHooks> = Loop::new(device.clone(), options, test_program(), NoHooks);
+        let screen: Screen = test_screen(SIZE_PX);
+        app.ui.frame(0.016, SIZE_PX, &screen, EdgesEpx::default());
+        // Inside the field: 8 epx of padding, a gap of 120 and 8 of
+        // spacing above it; it is 320 by 40.
+        let at: PointEpx = PointEpx { x: Epx(20.0), y: Epx(150.0) };
+        app.ui.program.pointer(Touch::mouse(Phase::Down, at, 0.0, Buttons::PRIMARY));
+        app.ui.program.pointer(Touch::mouse(Phase::Up, at, 0.1, Buttons::NONE));
+        assert!(app.ui.program.has_focus(), "the tap gave the field the keyboard");
+        for c in "hello".chars() {
+            app.key(gogo_ui::Key::Char(c), Mods::NONE);
+        }
+        let field_text = |app: &Loop<(), NoHooks>| -> String { app.ui.program.ime_text().expect("the field holds the caret").0 };
+        let clipboard = |device: &KeepsClipboard| -> Option<String> { device.text.lock().unwrap().clone() };
+        assert_eq!(field_text(&app), "hello");
+
+        app.ui.program.select_all();
+        app.mods = Mods::CTRL;
+        app.key_raw(WinitKey::Character("c".into()));
+        assert_eq!(clipboard(&device).as_deref(), Some("hello"), "Ctrl+C: the selection is on the device's clipboard");
+        assert_eq!(field_text(&app), "hello", "a copy changes no text");
+
+        // The caret to the end, so the paste adds and replaces nothing.
+        app.key(gogo_ui::Key::End, Mods::NONE);
+        // Windows sends Ctrl+V as a control character (22).
+        app.key_raw(WinitKey::Character("\u{16}".into()));
+        assert_eq!(field_text(&app), "hellohello", "Ctrl+V: the clipboard's text after the field's");
+
+        app.ui.program.select_all();
+        app.key_raw(WinitKey::Character("x".into()));
+        assert_eq!(field_text(&app), "", "Ctrl+X: the field is empty");
+        assert_eq!(clipboard(&device).as_deref(), Some("hellohello"), "and its text is on the clipboard");
+    }
+
     /// Key pressed with the keyboard on no page goes to the hooks, and
     /// still counts as program's last input.
     #[test]
