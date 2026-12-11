@@ -1,4 +1,4 @@
-# `leave_and_come_back` at commit c32c8146d7fd5937e30c7e4578cc06dd94e3d5aa: instructions by function, 124608 in all.
+# `leave_and_come_back` at commit c791c59e2e9832356b4cc852e0688c5113b041fe: instructions by function, 124609 in all.
 # A function's own code only: what it calls is counted at the called function.
 22314 <gogo_ui::runtime::Runtime>::set_screen
 10593 _int_free_merge_chunk
@@ -61,7 +61,7 @@
 238 <gogo_ui::anim::Easing>::parse
 222 <gogo_ui::draw::DrawCache>::run
 213 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
-208 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
+209 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 201 <gogo_ui::runtime::Runtime>::compose_motion
 200 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 198 <turbodot::program::Program<storvald_perf::AppState>>::back_once

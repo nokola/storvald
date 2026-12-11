@@ -1,4 +1,4 @@
-# `scroll_step` at commit c32c8146d7fd5937e30c7e4578cc06dd94e3d5aa: instructions by function, 3319860 in all.
+# `scroll_step` at commit c791c59e2e9832356b4cc852e0688c5113b041fe: instructions by function, 3319862 in all.
 # A function's own code only: what it calls is counted at the called function.
 691324 gogo_ui::draw::walk'2
 636741 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -40,7 +40,7 @@
 3882 <gogo_ui::runtime::Runtime>::set_screen
 3838 gogo_ui::input::scroll_range
 3215 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
-2187 __memcmp_avx2_movbe
+2188 __memcmp_avx2_movbe
 1674 gogo_ui::draw::walk
 1608 <(gogo_ui::page::NodeId, gogo_ui::page::Prop) as core::slice::cmp::SlicePartialEq<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>>::equal_same_length
 1413 gogo_ui::runtime::settle_seats
@@ -64,7 +64,7 @@
 117 gogo_ui::layout::list_is_row
 100 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 100 gogo_ui::draw::walk::{closure#1}
-94 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
+95 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 93 <gogo_ui::runtime::Runtime>::resolve_retained
 93 <gogo_ui::runtime::Runtime>::root_pose
 90 <gogo_ui::runtime::Runtime>::frame_retained

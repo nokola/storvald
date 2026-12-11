@@ -1,4 +1,4 @@
-# `text_change` at commit c32c8146d7fd5937e30c7e4578cc06dd94e3d5aa: instructions by function, 68928 in all.
+# `text_change` at commit c791c59e2e9832356b4cc852e0688c5113b041fe: instructions by function, 68929 in all.
 # A function's own code only: what it calls is counted at the called function.
 14232 gogo_ui::draw::walk'2
 8150 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -49,7 +49,7 @@
 120 gogo_ui::runtime::deref
 118 gogo_ui::runtime::shown_for_key
 100 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
-94 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
+95 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 93 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::layout::Memo)>>::extend_trusted::<core::iter::adapters::map::Map<alloc::vec::drain::Drain<gogo_ui::layout::Memo>, <gogo_ui::layout::LayoutCache>::patch::{closure#3}>>
 93 <gogo_ui::runtime::Runtime>::resolve_retained
 93 <gogo_ui::runtime::Runtime>::root_pose

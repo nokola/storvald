@@ -1,4 +1,4 @@
-# `start_program` at commit c32c8146d7fd5937e30c7e4578cc06dd94e3d5aa: instructions by function, 707507 in all.
+# `start_program` at commit c791c59e2e9832356b4cc852e0688c5113b041fe: instructions by function, 707481 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
 27627 _int_malloc
@@ -168,12 +168,12 @@
 392 <parley::resolve::ResolveContext>::resolve_property::<()>
 388 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeInstanceId, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeInstanceKey, parley_engine::shape::shaper::shape_segment<parley::shape::FontSelector<()>>::{closure#0}::{closure#1}>
 384 <fontique::family_name::FamilyNameMap>::get
-384 core::slice::memchr::memchr_aligned
 384 gogo_ui::font_style::split_style
 379 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
 378 <gogo_ui::draw::DrawCache>::emit
 360 <fontique::collection::query::QueryState>::clear
 360 <harfrust::ot::map::LookupCollector>::add
+358 core::slice::memchr::memchr_aligned
 352 <hashbrown::raw::RawTable<(u64, gogo_text::KeptMeasure)>>::reserve_rehash::<hashbrown::map::make_hasher<u64, gogo_text::KeptMeasure, std::hash::random::RandomState>::{closure#0}>
 350 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
 349 <read_fonts::model::font::Font>::feature_variations

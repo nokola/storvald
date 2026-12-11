@@ -1,4 +1,4 @@
-# `open_controls_page` at commit c32c8146d7fd5937e30c7e4578cc06dd94e3d5aa: instructions by function, 128719 in all.
+# `open_controls_page` at commit c791c59e2e9832356b4cc852e0688c5113b041fe: instructions by function, 128693 in all.
 # A function's own code only: what it calls is counted at the called function.
 27341 __memcpy_avx_unaligned_erms
 11818 <gogo_ui::tree::PlacedTree>::build
@@ -76,7 +76,6 @@
 68 <turbodot::program::Program<storvald_perf::AppState>>::page_that_takes
 68 __rustc::__rust_dealloc
 67 <turbodot::page::Plain<storvald_perf::pages::FirstPage, storvald_perf::ui::first_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::handle
-66 core::slice::memchr::memchr_aligned
 63 <gogo_ui::runtime::Runtime>::disabled::<gogo_ui::page::NodeId>
 62 __libc_calloc2
 62 __rustc::__rust_no_alloc_shim_is_unstable_v2
@@ -90,6 +89,7 @@
 51 _int_free_chunk
 48 <alloc::vec::Vec<bool> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<bool, core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>>::from_iter
 48 __cxa_thread_atexit_impl
+40 core::slice::memchr::memchr_aligned
 38 pthread_mutex_lock@@GLIBC_2.2.5
 37 <turbodot::page::Nav<storvald_perf::AppState>>::go::<storvald_perf::pages::ControlsPage, turbodot::page::AsPage>
 37 <turbodot::pages::PagePlatform>::apply
