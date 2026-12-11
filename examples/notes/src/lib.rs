@@ -94,7 +94,7 @@ mod tests {
     use crate::toast_page::{TOAST_SEC, ToastPage};
     use crate::paper_page::{LINE, LINE_EVERY_TEXELS, PAPER, PAPER_SIDE_TEXELS, PaperPage};
     use crate::settings_page::{MADE_PICTURE_COLOR, MADE_PICTURE_SIDE_PX, SettingsPage};
-    use crate::ui::{answer_part, asking_page, clear_page, dropped_page, edit_page, footer_page, home_page, settings_page, stacked_page, tags_page, toast_page};
+    use crate::ui::{answer_part, asking_page, clear_page, dropped_page, edit_page, footer_page, home_page, settings_page, sheet_layer, stacked_page, tags_page, toast_page};
 
     const HOME: home_page::Names = home_page::NAMES;
     const CLEAR: clear_page::Names = clear_page::NAMES;
@@ -3258,6 +3258,50 @@ mod tests {
         assert_eq!(program.app().page_log, Vec::<&str>::new(), "a paste commits nothing");
         program.with_page::<StackedPage>(|_, host| host.nav.remove_child_page(STACKED.child_box));
         assert_eq!(program.app().page_log, ["field change", "field left"]);
+    }
+
+    /// `sheet_layer.gogo` as a layer: a dark sheet that takes every
+    /// touch, as a dialog's, gone until `show`.
+    #[derive(Default)]
+    struct SheetLayer;
+    impl SheetLayer {
+        fn show(&mut self, host: &mut Host<AppState>) {
+            host.ui.set_visible(sheet_layer::NAMES.sheet, true);
+        }
+    }
+    impl Page<AppState> for SheetLayer {
+        const PAGE: &'static BuiltPage = &sheet_layer::PAGE;
+        type Handler = sheet_layer::Handler;
+        fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<sheet_layer::Handler>) {}
+    }
+
+    /// A layer that shows a node taking touches over a field takes the
+    /// field's caret, and the field commits; a toast that takes no touch
+    /// there takes nothing.
+    ///
+    /// Needed because a layer never opens over a page: under its dialog
+    /// the keyboard stayed up and typed into a field the user could no
+    /// longer reach.
+    #[test]
+    fn a_layers_sheet_over_a_field_takes_its_caret() {
+        let mut program: Program<AppState> = started(AppState::default());
+        program.add_layer(SheetLayer);
+        program.go(FieldPart);
+        let_the_slides_end(&mut program);
+        frame(&mut program, 0.016);
+        program.tap(EDIT.note_text, 1.0);
+        program.paste("milk");
+        program.app_mut().page_log.clear();
+
+        program.with_page::<ToastPage>(|toast, host| toast.say(host, "Saved"));
+        frame(&mut program, 0.016);
+        assert!(program.caret_holder().is_some(), "a toast takes no touch over the field: the caret stays");
+        assert_eq!(program.app().page_log, Vec::<&str>::new(), "and nothing committed");
+
+        program.with_page::<SheetLayer>(|sheet, host| sheet.show(host));
+        frame(&mut program, 0.016);
+        assert_eq!(program.caret_holder(), None, "the sheet took the caret");
+        assert_eq!(program.app().page_log, ["field change"], "the field committed");
     }
 
     /// A page that another page opens over keeps a button's focus: when

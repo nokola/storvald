@@ -1902,6 +1902,10 @@ impl<A: 'static> Nav<A> {
     /// goes to the page under it, whatever layer's `TAKES_EVERY_TOUCH`
     /// says. Back is not asked of it. It lives as long as the program.
     /// Another page reaches it with `Host::with_page`.
+    ///
+    /// A node of it that takes touches, shown over a field that holds the
+    /// caret, takes that caret (a dialog's dark sheet): the field commits,
+    /// as when a page opens over its page.
     pub fn add_layer<P: IntoPage<A, Kind>, Kind>(&mut self, page: P) {
         self.requests.push(Request::Layer(page.into_page_object().0));
     }

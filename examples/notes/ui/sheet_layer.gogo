@@ -1,0 +1,8 @@
+// Layer for the check of a field under a layer's dialog: a dark sheet
+// over the whole window that takes every touch, gone until a test shows
+// it.
+uses "look.gogo"
+
+View sheetLayer {
+    Panel sheet width=fill, height=fill, background=black/0.6, interactive=true, visibility=gone
+}

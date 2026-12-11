@@ -1305,9 +1305,12 @@ View settingsPage .SlidingPage background=#17181C {
   tap beside its field would: a field whose text the user changed since
   tapping it commits, and the page hears that `change` before its
   `left`. A page that another page opens over does the same, before its
-  `covered`: a field holds the caret only on the page on top. A page
-  that comes back, cached or uncovered, has no caret, so a phone's
-  keyboard stays down until the user taps a field.
+  `covered`: a field holds the caret only on the page on top. A layer
+  (`add_layer`) that shows a node taking touches over the field, such
+  as a dialog's dark sheet, takes the caret the same way; a toast that
+  takes no touch there does not. A page that comes back, cached or
+  uncovered, has no caret, so a phone's keyboard stays down until the
+  user taps a field.
 
 ---
 

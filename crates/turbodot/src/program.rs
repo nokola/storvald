@@ -137,7 +137,8 @@ enum FocusToDrop {
     /// Any node's: a page that leaves, or a child page taken out of its
     /// box.
     Any,
-    /// A field's, with its caret: a page that another page opens over.
+    /// A field's, with its caret: a page that another page opens over,
+    /// or a field that a layer's dialog shows over.
     ///
     /// A button keeps its focus: a tap parks focus on the button tapped,
     /// and keys go on from the button that opened a dialog when the
@@ -1086,6 +1087,7 @@ impl<A: App> Program<A> {
                 self.assets.note_layout_ran();
             }
             is_moving = is_written_moving | is_a_call_owed;
+            is_moving |= self.take_caret_from_under_layers();
         }
         if news & crate::pages::SURFACE_ASKS != 0 {
             self.draw_surfaces();
@@ -1097,6 +1099,40 @@ impl<A: App> Program<A> {
             self.has_freed_a_page = true;
         }
         is_moving
+    }
+
+    /// Takes the caret from a field when a layer (`add_layer`) shows a
+    /// node that takes touches over the field's middle: a dialog's dark
+    /// sheet. The field commits, as when a page opens over its page.
+    ///
+    /// Needed because a layer never opens over a page, it shows and hides
+    /// its own nodes: under its dialog the keyboard stayed up and typed
+    /// into a field the user could no longer reach. A toast or a progress
+    /// strip that takes no touch there takes nothing.
+    ///
+    /// Looked at after a frame's layouts only: a layer shows a node by a
+    /// layout. A program with no layer, or no field that holds the
+    /// caret, pays two compares.
+    ///
+    /// Returns true when it took the caret: next frame draws field with
+    /// none.
+    fn take_caret_from_under_layers(&mut self) -> bool {
+        if self.layers.is_empty() {
+            return false;
+        }
+        let Some((id, field)) = self.caret_holder() else { return false };
+        let Some(middle) = self.stack.get(id).layout().map(|layout| layout.rect(field).center()) else { return false };
+        let Some(at) = self.stack.order.iter().position(|page| *page == id) else { return false };
+        let is_under_a_layer: bool = self.stack.order[at + 1..].iter().any(|above| {
+            let page_ui: &PageUi = self.stack.get(*above);
+            self.layers.contains(above) && page_ui.covers(middle) && page_ui.hit(middle).is_some()
+        });
+        if !is_under_a_layer {
+            return false;
+        }
+        self.drop_focus_with_children(id, FocusToDrop::Caret);
+        self.carry_out_requests();
+        true
     }
 
     /// One frame of each page kept off screen whose keeping page is
