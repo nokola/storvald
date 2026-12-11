@@ -1301,6 +1301,11 @@ View settingsPage .SlidingPage background=#17181C {
   once it is off screen. A main screen hides its bars in `covered`,
   shows them again in `show`, and shows its ad banner in `arrived`, when
   nothing slides over it any more.
+- The page that leaves lets go of the caret as it starts to leave, as a
+  tap beside its field would: a field whose text the user changed since
+  tapping it commits, and the page hears that `change` before its
+  `left`. A cached page comes back with no caret, so a phone's keyboard
+  stays down until the user taps a field.
 
 ---
 
@@ -2635,8 +2640,9 @@ What TurboDot does:
 - The child page shows and hides with its box, and moves and fades with
   it. A box that is gone or hidden draws no child page, and that page
   takes no touch.
-- `remove_child_page` calls the child page's `left`, then frees it. A page
-  set in a box that holds one takes its place the same way. A child
+- `remove_child_page` calls the child page's `left`, then frees it. A
+  field of the child page commits first, as on a page that leaves. A
+  page set in a box that holds one takes its place the same way. A child
   page nobody takes out lives as long as its parent page.
 - A run that sets no child page makes nothing of it: no nodes, no
   struct, no picture.

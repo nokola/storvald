@@ -82,7 +82,7 @@ fn android_main(app: turbodot::android::AndroidApp) {
 mod tests {
     use turbodot::Program;
     use turbodot::prelude::*;
-    use turbodot::gogo::{Buttons, Mods, Phase, PxPerDp, RectEpx, Visibility};
+    use turbodot::gogo::{Buttons, EventKind, Mods, Phase, PxPerDp, RectEpx, Visibility};
     use turbodot::orientation::DeviceOrientation;
     use turbodot::screen::{EdgesEpx, Screen, SizeEpx};
 
@@ -3172,6 +3172,46 @@ mod tests {
         program.with_page::<StackedPage>(|_, host| host.nav.set_child_page(STACKED.child_box, SheetPart));
         assert_eq!(program.live_page_count(), live_before, "one child page in the box, not two");
         assert_eq!(program.app().page_log, ["part left", "part left"], "the one set first heard `left` when the second took its box");
+    }
+
+    /// `edit_page.gogo` as a child page: notes its field's commits and
+    /// its `left`.
+    struct FieldPart;
+    impl Page<AppState> for FieldPart {
+        const PAGE: &'static BuiltPage = &edit_page::PAGE;
+        type Handler = edit_page::Handler;
+        fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<edit_page::Handler>) {
+            if matches!(event.kind, EventKind::Change(_)) {
+                host.app.page_log.push("part change");
+            }
+        }
+        fn left(&mut self, host: &mut Host<AppState>) {
+            host.app.page_log.push("part left");
+        }
+    }
+
+    /// A child page taken out of its box while its field holds text
+    /// typed since the field took the caret commits that text first: it
+    /// hears the field's `change`, then its `left`, as a page that leaves
+    /// does.
+    ///
+    /// Needed because a child page is freed at once: text the user typed
+    /// would be lost with no word to the page's code.
+    #[test]
+    fn a_child_page_taken_out_of_its_box_commits_its_field_first() {
+        let mut program: Program<AppState> = stacked();
+        program.with_page::<StackedPage>(|_, host| host.nav.set_child_page(STACKED.child_box, FieldPart));
+        frame(&mut program, 0.016);
+        program.app_mut().page_log.clear();
+        let at: PointEpx = program.child_page_ui(STACKED.child_box).expect("the child page").layout().expect("laid out").rect(EDIT.note_text).center();
+        assert!(program.touch_finger(Phase::Down, at, 1.0, 1));
+        assert!(program.touch_finger(Phase::Up, at, 1.05, 1));
+        let (_, field) = program.caret_holder().expect("the child page's field took the caret");
+        assert_eq!(field, EDIT.note_text);
+        program.paste("milk");
+        assert_eq!(program.app().page_log, Vec::<&str>::new(), "a paste commits nothing");
+        program.with_page::<StackedPage>(|_, host| host.nav.remove_child_page(STACKED.child_box));
+        assert_eq!(program.app().page_log, ["part change", "part left"]);
     }
 
     /// Child pages of two boxes with nothing drawn between them have one

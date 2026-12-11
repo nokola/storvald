@@ -3630,6 +3630,113 @@ pub(crate) mod tests {
         assert_eq!(changes(), 1, "nothing typed since: nothing to commit");
     }
 
+    /// The loop's test page as a page of the program that notes its
+    /// first field's commits and its `left`, cached when it is left.
+    struct CachedFieldPage {
+        seen: Arc<std::sync::Mutex<Vec<&'static str>>>,
+    }
+
+    impl crate::CachedPage<()> for CachedFieldPage {
+        const PAGE: &'static crate::BuiltPage = &ui::loop_test_page::PAGE;
+        // The test page has no background: the program's first page
+        // shows under it.
+        const KIND: crate::PageKind = crate::PageKind::Overlay;
+        type Handler = ui::loop_test_page::Handler;
+
+        fn handle(&mut self, _host: &mut crate::Host<'_, ()>, event: crate::PageEvent<ui::loop_test_page::Handler>) {
+            if event.handler == ui::loop_test_page::Handler::Field && matches!(event.kind, EventKind::Change(_)) {
+                self.seen.lock().unwrap().push("change");
+            }
+        }
+
+        fn left(&mut self, _host: &mut crate::Host<'_, ()>) {
+            self.seen.lock().unwrap().push("left");
+        }
+
+        fn reopened(&mut self, _fresh: CachedFieldPage) {}
+    }
+
+    /// A cached page that was left with the caret in its field holds no
+    /// caret when it opens again, so the keyboard stays down until the
+    /// field is tapped. The keyboard goes down at Back.
+    ///
+    /// Needed because a keyboard that rose by itself at a page's open
+    /// covers half the page the user came to read.
+    #[test]
+    fn a_cached_page_left_with_the_caret_opens_again_with_none() {
+        let device: Arc<NotesKeyboard> = Arc::new(NotesKeyboard::default());
+        let seen: Arc<std::sync::Mutex<Vec<&'static str>>> = Arc::default();
+        let mut app: Loop<(), NoHooks> = keyboard_loop(&device);
+        app.ui.program.go(CachedFieldPage { seen: seen.clone() });
+        settle(&mut app);
+        tap_the_field(&mut app, 1.0);
+        app.redraw();
+        assert!(app.ui.program.caret_holder().is_some());
+        assert_eq!(device.shown().last(), Some(&true));
+        app.back_key();
+        app.redraw();
+        assert_eq!(device.shown().last(), Some(&false), "Back took the keyboard down");
+        settle(&mut app);
+        assert_eq!(app.ui.program.cached_page_count(), 1, "the page was cached");
+        let calls: usize = device.shown().len();
+        app.ui.program.go(CachedFieldPage { seen: seen.clone() });
+        settle(&mut app);
+        app.redraw();
+        assert_eq!(app.ui.program.caret_holder(), None, "the page came back with no caret");
+        assert_eq!(device.shown().len(), calls, "and nothing raised the keyboard");
+        tap_the_field(&mut app, 2.0);
+        app.redraw();
+        assert_eq!(device.shown().last(), Some(&true), "a tap does");
+    }
+
+    /// A page that leaves while its field holds text typed since the
+    /// field took the caret commits that text: its page hears the
+    /// field's `change`, then its `left`. A cached page and a page that
+    /// is freed alike; text not changed commits nothing.
+    ///
+    /// Needed because the user who typed a name and pressed Back expects
+    /// it kept, as a tap beside the field keeps it: without the commit
+    /// the page's code never heard the text.
+    #[test]
+    fn a_leaving_page_hears_its_fields_change_before_its_left() {
+        let device: Arc<NotesKeyboard> = Arc::new(NotesKeyboard::default());
+        let seen: Arc<std::sync::Mutex<Vec<&'static str>>> = Arc::default();
+        let mut app: Loop<(), NoHooks> = keyboard_loop(&device);
+        app.ui.program.go(CachedFieldPage { seen: seen.clone() });
+        settle(&mut app);
+        tap_the_field(&mut app, 1.0);
+        app.redraw();
+        device.push_text("");
+        device.push_text("kept");
+        app.redraw();
+        assert_eq!(*seen.lock().unwrap(), Vec::<&str>::new(), "typing commits nothing");
+        app.back_key();
+        settle(&mut app);
+        assert_eq!(*seen.lock().unwrap(), ["change", "left"], "the text committed before the page left");
+
+        // Opened again, tapped, left with nothing typed: no commit.
+        app.ui.program.go(CachedFieldPage { seen: seen.clone() });
+        settle(&mut app);
+        tap_the_field(&mut app, 2.0);
+        app.redraw();
+        app.back_key();
+        settle(&mut app);
+        assert_eq!(*seen.lock().unwrap(), ["change", "left", "left"], "nothing typed: nothing committed");
+
+        // A page that is freed when it leaves.
+        let freed: Arc<std::sync::Mutex<Vec<EventKind>>> = Arc::default();
+        app.ui.program.go(NotesFieldEvents { seen: freed.clone() });
+        settle(&mut app);
+        tap_the_field(&mut app, 3.0);
+        app.redraw();
+        device.push_text("");
+        device.push_text("also kept");
+        app.redraw();
+        app.back_key();
+        let changes: usize = freed.lock().unwrap().iter().filter(|kind| matches!(kind, EventKind::Change(_))).count();
+        assert_eq!(changes, 1, "a freed page hears the commit too");
+    }
+
     /// A finger's tap inside the test page's field (8 epx of padding, a
     /// gap of 120 and 8 of spacing above it; it is 320 by 40).
     fn tap_the_field(app: &mut Loop<(), NoHooks>, time_secs: f64) {

@@ -744,7 +744,9 @@ pub trait Page<A = ()>: Sized + 'static {
     /// page is freed.
     ///
     /// Page with no `on:hide` hears it before page under it hears
-    /// `show`.
+    /// `show`. Field that holds the caret lets go of it when page starts
+    /// to leave: page hears its `change` before `left` when its text
+    /// changed since field took the caret.
     ///
     /// Needed as page's last call with `host`: what page took for
     /// itself in program's state goes back here. `Drop` has no `host`.

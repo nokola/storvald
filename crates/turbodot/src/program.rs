@@ -1792,7 +1792,8 @@ impl<A: App> Program<A> {
     }
 
     /// Takes the child page out of box `node` of page `parent` and frees
-    /// it, with its own child pages. Each hears `left` first.
+    /// it, with its own child pages. Each hears `left` first, after its
+    /// field's commit, as a leaving page does (`start_leave`).
     ///
     /// Needed with the `left` call: it is a page's last call with
     /// `host`, where it gives back what it took in program's state.
@@ -1801,6 +1802,7 @@ impl<A: App> Program<A> {
             return; // asking page was freed before its request's turn
         }
         let Some(child) = self.child_at(parent, node) else { return };
+        self.drop_focus_with_children(child);
         self.call_with_children(child, |page, host| page.left(host));
         self.free(child);
     }
@@ -3098,11 +3100,13 @@ impl<A: App> Program<A> {
         true
     }
 
-    /// Page `id` starts its way out: its root plays its `on:hide`. Page
+    /// Page `id` starts its way out: its field lets go of the caret
+    /// (`drop_focus_with_children`), its root plays its `on:hide`. Page
     /// whose root has none is off screen at once (`end_leave`).
     ///
     /// Returns true while page is on its way out.
     fn start_leave(&mut self, id: PageId) -> bool {
+        self.drop_focus_with_children(id);
         let page_ui: &mut PageUi = self.stack.get_mut(id);
         page_ui.runtime.play_hook(&page_ui.page, ROOT, Hook::Hide);
         if self.note_way(id, Way::Leaves) {
@@ -3111,6 +3115,31 @@ impl<A: App> Program<A> {
         self.on_their_way.retain(|moving| moving.page != id);
         self.end_leave(id);
         false
+    }
+
+    /// Takes keyboard focus from page `id` and its child pages, as a tap
+    /// beside a field does: field whose text changed since it took the
+    /// caret commits, and its page hears the `change`.
+    ///
+    /// Needed when a page leaves: cached page would come back with its
+    /// caret, and an on-screen keyboard would rise with no tap. A page
+    /// hears an edit it never committed with Enter, before its `left`.
+    fn drop_focus_with_children(&mut self, id: PageId) {
+        let page_ui: &mut PageUi = self.stack.get_mut(id);
+        if page_ui.input.focused().is_some() {
+            let events: EventList = page_ui.input.focus_on(&page_ui.page, &mut page_ui.runtime, page_ui.kept.frame(), None);
+            // Not `hand_events`: a leave is carried out among requests,
+            // and what page asks now is carried out after them.
+            for event in events.iter() {
+                self.call(id, |page, host| page.handle(host, event));
+            }
+        }
+        for i in 0..self.child_order.len() {
+            let child: PageId = self.child_order[i];
+            if self.parent_of[child.index()].is_some_and(|(parent, _)| parent == id) {
+                self.drop_focus_with_children(child);
+            }
+        }
     }
 
     /// Page `id` is off screen for good: its `left`, then cached page
