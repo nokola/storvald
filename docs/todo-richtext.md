@@ -76,7 +76,7 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT3: How a sentence with parts is translated | P1 | <span style='color:red'>TODO</span> | DESIGN | a sentence cut into pieces is translated piece by piece and reads wrong in languages with another word order |
 | RT4: A picture or a widget inside a line | P2 | <span style='color:red'>TODO</span> | DESIGN | "Press ✓ to save" with the app's own picture cannot be written |
 | RT5: Rich text from Rust | P2 | <span style='color:red'>TODO</span> | DESIGN | a reply or a file read at run time shows as plain text |
-| RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); built 2026-12-11: a short label laid out once for its measures and its draw, a lay-out that answers every width that breaks its lines the same, `#bold` and `#italic` out of a lay-out's key; PENDING - the user's pick of what a long text keeps (open point 12: a group of paragraphs of a few KB, PROPOSED); was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
+| RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); built 2026-12-11: a short label laid out once for its measures and its draw, a lay-out that answers every width that breaks its lines the same, `#bold` and `#italic` out of a lay-out's key; the user 2026-12-11 picked groups of paragraphs of a few KB (open point 12); PENDING - building them; was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
 | RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:red'>TODO</span> the user 2026-12-09: gigabytes are left room for, megabytes are built | DESIGN | a big file is laid out whole before its first line shows |
 | RT8: Editing | P3 | <span style='color:orange'>LATER</span> | DESIGN | an Input is one line of plain text |
 | RT9: Markdown and other text made at run time | P2 | <span style='color:red'>TODO</span> | DESIGN | a Markdown file and an AI's reply show their stars |
@@ -551,6 +551,8 @@ For goal 5, PROPOSED by Claude, not agreed:
     - The other choices: a paragraph each (above: slower and 12
       allocations a paragraph for short lines), or the whole text as
       today (a word added lays all of it out: 240 ms for 1 MB).
+    - DECIDED 2026-12-11 (the user): "yes, groups of paragraphs per
+      your recommendation".
   - On the user's "paragraph by paragraph vs screen" (Claude
     2026-12-11): the two are not one or the other. A paragraph, or a
     group, is what can be laid out alone; the screen says which ones
