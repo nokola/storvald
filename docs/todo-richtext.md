@@ -76,7 +76,7 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT3: How a sentence with parts is translated | P1 | <span style='color:red'>TODO</span> | DESIGN | a sentence cut into pieces is translated piece by piece and reads wrong in languages with another word order |
 | RT4: A picture or a widget inside a line | P2 | <span style='color:red'>TODO</span> | DESIGN | "Press ✓ to save" with the app's own picture cannot be written |
 | RT5: Rich text from Rust | P2 | <span style='color:red'>TODO</span> | DESIGN | a reply or a file read at run time shows as plain text |
-| RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); PENDING - a timing of a long text laid out whole against paragraph by paragraph (the user's question), then the build; was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
+| RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); PENDING - the user's pick of what a long text keeps (open point 12: a group of paragraphs of a few KB, PROPOSED); building the short label's kept form and the looks that only paint; was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
 | RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:red'>TODO</span> the user 2026-12-09: gigabytes are left room for, megabytes are built | DESIGN | a big file is laid out whole before its first line shows |
 | RT8: Editing | P3 | <span style='color:orange'>LATER</span> | DESIGN | an Input is one line of plain text |
 | RT9: Markdown and other text made at run time | P2 | <span style='color:red'>TODO</span> | DESIGN | a Markdown file and an AI's reply show their stars |
@@ -492,6 +492,76 @@ For goal 5, PROPOSED by Claude, not agreed:
     - `#bold` and `#italic` at the end of a font key only paint (a
       thicker or a slanted raster), yet they are hashed into the keys
       of the kept lay-out and of the measure.
+  - Measured 2026-12-11 by Claude, for the user's question: this PC,
+    a release build, parley 0.14 called as the engine calls it, 16 px
+    Roboto, lines 900 px wide, the median of 5 runs (a scratch program,
+    not in the repository). Three kinds of text, all Storvald's own:
+    its docs as written (a line end every 50 bytes), the same docs with
+    each block as one paragraph (309 bytes, as a long reply), and its
+    Rust source (54 bytes a line). "Kept" is a copy of parley's
+    lay-out, as the engine keeps one.
+
+    | 1 MB of text | whole, kept | a paragraph each, kept | groups of 4 KB, kept | groups of 16 KB, kept | the first screen alone (50 lines) |
+    |---|---|---|---|---|---|
+    | docs as written | 263 ms, 88 allocations | 305 ms, 212,000 | 234 ms, 3,900 | 220 ms, 1,400 | 0.40 ms |
+    | docs, long paragraphs | 236 ms, 88 | 227 ms, 43,000 | 207 ms, 4,800 | 206 ms, 2,500 | 0.84 ms |
+    | Rust source | 243 ms, 88 | 278 ms, 223,000 | 214 ms, 3,400 | 204 ms, 1,100 | 0.42 ms |
+
+    | 100 KB of text | whole, kept | a paragraph each, kept | groups of 4 KB, kept | groups of 16 KB, kept | the first screen alone |
+    |---|---|---|---|---|---|
+    | docs as written | 21.3 ms | 29.4 ms | 21.7 ms | 22.1 ms | 0.43 ms |
+    | docs, long paragraphs | 20.7 ms | 23.6 ms | 20.4 ms | 20.5 ms | 0.85 ms |
+    | Rust source | 20.1 ms | 25.7 ms | 19.9 ms | 19.5 ms | 0.44 ms |
+
+    - A kept lay-out holds about 40 bytes for each byte of text: 41 MB
+      for 1 MB, whole or in groups; 58 MB with a paragraph each, for
+      short lines.
+    - A kept lay-out per paragraph costs about 12 allocations a
+      paragraph.
+    - Lines broken again at another width, 1 MB: 14 to 15 ms whole, 17
+      to 24 ms with a paragraph each.
+    - The narrowest width of a text already laid out (the longest
+      word): 3 ms for 1 MB, 1.3 % of its lay-out.
+    - Hashing 1 MB: 0.2 ms whole; cut at its line ends and each
+      paragraph hashed, 0.4 to 1.1 ms.
+    - Today's engine, a measure of 1 MB in a new engine: 248 to 271 ms.
+    - Laid out paragraph by paragraph, every text had as many lines as
+      laid out whole.
+    - Not measured: a phone; a text in another script than Latin.
+    What it says: the user was right for short lines. A kept lay-out
+    for each paragraph costs 14 to 38 % more time than the whole text
+    when lines are short (code, docs as written), and no more for long
+    paragraphs. Groups of paragraphs of a few KB cost the same as the
+    whole text at 100 KB and 11 to 16 % less at 1 MB. The first screen
+    alone costs a 280th to a 660th of the whole of 1 MB.
+  - PROPOSED by Claude 2026-12-11, not agreed, the user's to rule (open
+    point 12): a long text keeps a lay-out per GROUP of paragraphs of
+    a few KB, not per paragraph.
+    - A group ends at a line end the text itself picks: past 2 KB, a
+      paragraph whose hash ends in chosen bits ends it; past 16 KB, any
+      line end. So an edit moves no later group's end, and lays out its
+      own group alone.
+    - The text's last paragraph is a group of its own: a reply that
+      grows word by word lays out that paragraph alone. Once a line end
+      follows it, it joins a group, which is laid out once.
+    - A paragraph is never cut, since where its lines break depends on
+      all of it: a paragraph longer than 16 KB is a group by itself.
+    - Against: a word put into the middle lays out up to 16 KB (about
+      4 ms on this PC) where a paragraph each lays out one paragraph.
+    - The other choices: a paragraph each (above: slower and 12
+      allocations a paragraph for short lines), or the whole text as
+      today (a word added lays all of it out: 240 ms for 1 MB).
+  - On the user's "paragraph by paragraph vs screen" (Claude
+    2026-12-11): the two are not one or the other. A paragraph, or a
+    group, is what can be laid out alone; the screen says which ones
+    are laid out first. A Label sizes its box to its text, so it needs
+    every line's height and lays all of its text out at its first
+    show, as today. Laying out the screen alone needs the heights of
+    the rest guessed (a scroll bar that changes size as you scroll):
+    that is RT7's list of blocks. A code view that does not wrap
+    (RT12) is the exception: a line of code is one line on screen, so
+    its heights are known with no lay-out, and its first screen can be
+    laid out alone under an exact scroll bar.
 
 - P2 · <span style='color:red'>TODO</span> · **RT7: A long text: megabytes, maybe gigabytes.**
   The user's goal 3: "Support for large texts (MBs+ maybe GB),
