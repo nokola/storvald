@@ -553,6 +553,43 @@ For goal 5, PROPOSED by Claude, not agreed:
       today (a word added lays all of it out: 240 ms for 1 MB).
     - DECIDED 2026-12-11 (the user): "yes, groups of paragraphs per
       your recommendation".
+    - PLAN 2026-12-11 (Claude, the build's shape, not started):
+      - Cut (`crates/gogo-text`): a text under 2 KB is one group. Else
+        the text's last paragraph is a group of its own, and the rest
+        is cut at line ends: past 2 KB a paragraph of n bytes ends its
+        group when its hash mod 2,048 is under n (groups about 4 KB);
+        past 16 KB any line end does. A paragraph is never cut. A `\r`
+        before a cut's `\n` belongs to no group.
+      - Checked in parley 0.14: an empty text is one line, and a text
+        ending in a line end has one more, so the groups' lines add up
+        to the whole text's.
+      - Direction: every group gets the whole text's reading direction
+        (its first letter that has one, isolates skipped, as parley's
+        `default_level`), set with `RangedBuilder::set_base_direction`,
+        so a cut never changes how a paragraph reads. The letter's
+        direction from `icu_properties` 2.4.0 (`CodePointMapData::<
+        BidiClass>`), added as parley's engine has it: `cargo add -p
+        gogo-text icu_properties@2.4.0 --no-default-features -F
+        compiled_data`, with a comment line in the Cargo.toml.
+      - Kept: each group's lay-out (today's `KeptLayout`) in a map keyed
+        by a hash of (group text, size, face, direction), shared by every
+        text that has the group; per text a `KeptText` (its groups'
+        bytes, keys and first lines, inline for the first group, and the
+        text's `Breaks`, line count, settled). An edit cuts the new text
+        and lays out only the groups not kept. A group is re-broken when
+        its own `Breaks` do not answer the text's width. Caps as today,
+        over the groups; a text being laid out keeps its own groups.
+      - Draw: a line's group found from the groups' first lines; the
+        group's lay-out taken out while its lines are made, and its own
+        text handed to `make_line` for the clusters.
+      - Counts: `texts_laid_out` counts groups laid out.
+      - Tests: the cut (sizes, an edit changes at most two groups); a
+        word added to a 200-paragraph text lays out 1; a word put in the
+        middle lays out its group; grouped answers (size, narrowest
+        width, quads) equal one lay-out of the whole text, through a
+        hidden test switch that lays long texts out whole, on Storvald's
+        own source, prose, CRLF, empty lines, tabs, and a first paragraph
+        in Hebrew (red without the direction); the direction function.
   - On the user's "paragraph by paragraph vs screen" (Claude
     2026-12-11): the two are not one or the other. A paragraph, or a
     group, is what can be laid out alone; the screen says which ones
