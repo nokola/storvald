@@ -63,13 +63,15 @@ png = { version = "0.18.1", optional = true }
 pollster = { version = "1.0.1", optional = true }
 # What a page keeps to come back after the OS ended the program
 # (`Restorable`), written as JSON a person can read (`SavedPages`).
-serde = { version = "1.0.229", features = ["derive"], optional = true }
+serde = { version = "1.0.230", features = ["derive"], optional = true }
 serde_json = { version = "1.0.154", optional = true }
 # The engine is the one that picks wgpu's backends: the default set here.
 # turbodot-wgpu is wgpu 31.0.1 with changes to its GL backend (fewer GPU
-# jobs a frame, two crashes fixed); its library keeps the name `wgpu`.
+# jobs a frame, two crashes fixed) and one to its Direct3D 12 backend (a
+# resized window's last frame is not stretched); its library keeps the
+# name `wgpu`.
 # Every crate of a program must name this same wgpu, or their types differ.
-wgpu = { package = "turbodot-wgpu", version = "31.0.2", optional = true }
+wgpu = { package = "turbodot-wgpu", version = "31.0.3", optional = true }
 winit = { version = "0.30.13", optional = true }
 
 # The desktop clipboard (`device::DesktopDevice`); Android's goes through
