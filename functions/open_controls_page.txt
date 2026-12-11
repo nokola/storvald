@@ -1,4 +1,4 @@
-# `open_controls_page` at commit 5ca2ac30d630b0d7c6bfcc65f482789bcf1ae0b2: instructions by function, 129038 in all.
+# `open_controls_page` at commit c32c8146d7fd5937e30c7e4578cc06dd94e3d5aa: instructions by function, 128719 in all.
 # A function's own code only: what it calls is counted at the called function.
 27341 __memcpy_avx_unaligned_erms
 11818 <gogo_ui::tree::PlacedTree>::build
@@ -34,14 +34,14 @@
 438 gogo_ui::runtime::settle_seats
 438 realloc
 400 <gogo_ui::runtime::Resolved>::gone_by_id
-393 <gogo_ui::runtime::Runtime>::write_state
 338 gogo_ui::draw::moved_rects
 336 <alloc::raw_vec::RawVec<char>>::grow_one
 336 _int_realloc
 304 gogo_ui::draw::clips
 267 <turbodot::program::Program<storvald_perf::AppState>>::make
+265 <gogo_ui::runtime::Runtime>::write_state
 224 <gogo_ui::runtime::Runtime>::state_active_by_id
-214 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
+215 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 208 <gogo_ui::runtime::Runtime>::play_id
 204 _int_free_merge_chunk
 192 gogo_ui::draw::hit
@@ -52,14 +52,13 @@
 168 <turbodot::pages::PageUi>::new
 165 __rustc::__rust_alloc
 161 <gogo_ui::runtime::Runtime>::play_action
-160 <gogo_ui::input::Input>::grant
 160 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
 158 <turbodot::program::Program<storvald_perf::AppState>>::pointer
 140 <gogo_ui::input::Input>::touch
+133 <gogo_ui::input::Input>::grant
 131 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 130 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::dealloc
 127 gogo_ui::input::is_out_of_sight
-126 <gogo_ui::input::Input>::blur
 120 gogo_ui::draw::shows_a_part
 118 <gogo_ui::anim::Easing>::parse
 105 gogo_ui::runtime::static_nodes
@@ -91,18 +90,17 @@
 51 _int_free_chunk
 48 <alloc::vec::Vec<bool> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<bool, core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>>::from_iter
 48 __cxa_thread_atexit_impl
-45 <turbodot::program::Program<storvald_perf::AppState>>::drop_focus_with_children
-40 <gogo_ui::input::Input>::focus_on
 38 pthread_mutex_lock@@GLIBC_2.2.5
-37 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop
 37 <turbodot::page::Nav<storvald_perf::AppState>>::go::<storvald_perf::pages::ControlsPage, turbodot::page::AsPage>
 37 <turbodot::pages::PagePlatform>::apply
 37 _dl_find_dso_for_object
 36 <turbodot::page::Plain<storvald_perf::pages::ControlsPage, storvald_perf::ui::controls_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::read_handler_names
 36 <turbodot::program::Program<storvald_perf::AppState>>::order_top_with_children
 36 __rustc::__rust_alloc_zeroed
+34 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop
 32 <alloc::vec::Vec<(gogo_ui::page::NodeId, alloc::vec::Vec<gogo_ui::page::NodeId>)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(gogo_ui::page::NodeId, alloc::vec::Vec<gogo_ui::page::NodeId>), core::iter::adapters::map::Map<core::slice::iter::Iter<gogo_ui::runtime::Pool>, gogo_ui::runtime::resolve_ladder::{closure#0}>>>::from_iter
 30 __rustc::__rust_realloc
+29 <turbodot::program::Program<storvald_perf::AppState>>::drop_focus_with_children
 28 <gogo_ui::input::Input>::release
 28 <gogo_ui::input::Input>::start_autorepeat
 28 pthread_mutex_unlock@@GLIBC_2.2.5
@@ -121,6 +119,7 @@
 24 <alloc::raw_vec::RawVec<turbodot::program::PageOnItsWay>>::grow_one
 23 std::sys::thread_local::destructors::linux_like::register
 22 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::anim::Player>, gogo_ui::runtime::resolve_ladder::{closure#1}>, gogo_ui::runtime::resolve_ladder::{closure#2}>>>::from_iter
+20 <gogo_ui::input::Input>::blur
 18 <gogo_ui::runtime::Resolved>::hidden_by_id
 18 <turbodot::pages::PageStack>::touched_by
 15 <gogo_ui::runtime::Runtime>::takes_keys_by_id
