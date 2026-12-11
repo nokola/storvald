@@ -60,7 +60,7 @@ use gogo_ui::layout::TextMeasure;
 use gogo_ui::{Epx, FontKey, ImageKey, Px, PxPerEpx, SizeEpx, SizePx, WholeSizePx};
 
 mod parley_parts;
-use parley_parts::{Face, KeptLayout, Lines, TakenText, TextPlaces};
+use parley_parts::{face_in, face_of, layout_key, Face, KeptLayout, Lines, TakenText, TextPlaces};
 
 /// The gap between two lines of a label, in epx: none above the first
 /// line, none below the last.
@@ -990,13 +990,15 @@ pub struct TextEngine {
     work: TextWork,
 }
 
-/// Stands where the text alignment goes in the cache key of a
-/// `TextEngine::narrowest_wrap` answer. Needed so that answer never shares
-/// an entry with a `measure` of the same text: alignments are 0, 1 and 2.
-const NARROWEST_WRAP_KEY: u8 = u8::MAX;
+/// Stands where the width goes in the key of a
+/// `TextEngine::narrowest_wrap` answer (`key_with`).
+///
+/// Needed so that answer never shares an entry with a `measure` of the
+/// same text: no width is this number (`width_bits`).
+const NARROWEST_WRAP_KEY: u64 = 1 << 33;
 
-/// A hasher for a key that is a hash already (`cache_key`,
-/// `layout_key`): the key is its own hash.
+/// A hasher for a key that is a hash already (`layout_key`,
+/// `key_with`): the key is its own hash.
 ///
 /// Needed because a layout asks the engine for the same measures again
 /// at every pass, and hashing their 64-bit key a second time took about
@@ -1024,17 +1026,24 @@ impl Hasher for KeyIsItsHash {
 /// A map keyed by a 64-bit hash (`KeyIsItsHash`).
 type HashKeyed<V> = HashMap<u64, V, BuildHasherDefault<KeyIsItsHash>>;
 
-/// The measure / shape cache key: a hash over the request, no allocation.
-fn cache_key(text: &str, size: TextPx, max_width: Option<Px>, font: Option<&str>, box_w: Px, halign: u8) -> u64 {
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    text.hash(&mut h);
-    size.font_size.0.to_bits().hash(&mut h);
-    size.line_gap.0.to_bits().hash(&mut h);
-    max_width.map_or(-1.0, |width| width.0).to_bits().hash(&mut h);
-    font.unwrap_or("").hash(&mut h);
-    box_w.0.to_bits().hash(&mut h);
-    halign.hash(&mut h);
-    h.finish()
+/// A key made of another key and one number more: a text's measure or
+/// shape keyed by its lay-out's key (`layout_key`) and its width.
+///
+/// Needed so a call hashes its text once, however many keys it reads:
+/// a label's hash costs about 100 instructions, this about 10.
+fn key_with(key: u64, more: u64) -> u64 {
+    // splitmix64's mix: each bit of both numbers moves every bit of the
+    // key, as a map keyed by it needs (`KeyIsItsHash`).
+    let mut mixed: u64 = key ^ more.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    mixed ^ (mixed >> 31)
+}
+
+/// A width as `key_with` takes it: its bits, and a number no `f32`'s
+/// bits are for no width.
+fn width_bits(width: Option<Px>) -> u64 {
+    width.map_or(1 << 32, |width| u64::from(width.0.to_bits()))
 }
 
 impl TextEngine {
@@ -1185,7 +1194,7 @@ impl TextEngine {
 
     /// The face `font` names (its style suffix ignored), else the default.
     fn face(&self, font: Option<&str>) -> Option<&Face> {
-        font.and_then(|f| self.faces.get(split_style(f).0)).or(self.default_face.as_ref())
+        face_in(&self.faces, &self.default_face, face_of(font))
     }
 
     /// (bold, italic) as the key's suffix spells them.
@@ -1255,7 +1264,13 @@ impl TextEngine {
         if band.is_empty() {
             return;
         }
-        let key = cache_key(text, size, max_width, font, box_w, halign);
+        let (face_key, is_bold, is_italic): (Option<&str>, bool, bool) = font.map_or((None, false, false), |font| {
+            let (face_key, is_bold, is_italic) = split_style(font);
+            (Some(face_key), is_bold, is_italic)
+        });
+        let text_key: u64 = layout_key(text, size, face_key);
+        let drawn_as: u64 = u64::from(box_w.0.to_bits()) | u64::from(halign) << 32 | u64::from(is_bold) << 40 | u64::from(is_italic) << 41;
+        let key: u64 = key_with(key_with(text_key, width_bits(max_width)), drawn_as);
         if let Some(kept) = self.shape_cache.get(&key) {
             let asked: Range<u32> = band.start.min(kept.line_count)..band.end.min(kept.line_count);
             if kept.has_lines(&asked) {
@@ -1274,12 +1289,12 @@ impl TextEngine {
             // The line count from the text's measure, which a renderer
             // asked for already: a text with no line in the rows is then
             // not laid out to learn that.
-            let line_count: u32 = self.measured(text, size, max_width, font).lines;
+            let line_count: u32 = self.measured_keyed(text_key, text, size, max_width, face_key).lines;
             if band.start >= line_count {
                 return;
             }
         }
-        let taken: TakenText = self.take_text(text, size, font, Lines::At(max_width), false);
+        let taken: TakenText = self.take_text(text_key, text, size, face_key, Lines::At(max_width), false);
         let line_count: u32 = taken.line_count();
         let asked: Range<u32> = band.start.min(line_count)..band.end.min(line_count);
         if asked.is_empty() && rows.is_some() {

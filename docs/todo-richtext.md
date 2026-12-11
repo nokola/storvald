@@ -650,6 +650,34 @@ For goal 5, PROPOSED by Claude, not agreed:
       and a list page's first frame made 207 allocations more (1,009
       to 1,216). The shared buffers, the hash taken as it is, and a run's
       font found with no map took both back.
+    - GitHub's perf job went red at `2c51e17` (Valgrind's instruction
+      counts): a list page's first frame +3.38 % (17,004,778 to
+      17,579,324), the controls page's +3.17 %, `start_program`
+      +3.07 %. The perf program measures its texts and draws none, so
+      it paid for the places a draw reads and saw nothing of the
+      draw's gain; and the places cost more than they had to. By
+      function (`functions/` on branch `perf-data`): `parley`'s walk
+      of a line's runs +206K and of their glyphs +183K, `place_line`
+      +91K, a second hash of each text +69K, a font's key split into
+      face and style several times a measure +19K.
+    - Fixed 2026-12-11 by Claude: a line's runs are walked once, not
+      twice; whether a short text's own font drew it whole
+      (`is_settled`) is read off its places, not off one more walk of
+      its layout; a call hashes its text once, and the keys of its
+      measure, narrowest width and shape are made of that hash
+      (`key_with`); a font's key is split once a call. Measured as
+      above, `2c51e17` and the fix in turns, the same hour:
+
+      | 137 labels | `2c51e17` | fix |
+      |---|---|---|
+      | the layout's measures, first show | 762 to 769 µs | 718 to 726 µs |
+      | the layout's measures, then the renderer's measure and draw | 973 to 981 µs | 909 to 911 µs |
+      | the renderer's measure and draw alone | 200 to 202 µs | 180 to 182 µs |
+      | the layout's measures again, ten times, all kept | 82 to 84 µs | 60 to 61 µs |
+
+      Allocations the same in each row; the perf program's exact
+      counts did not move. GitHub's instruction counts of the fix:
+      PENDING - read after its push.
 
 - P2 · <span style='color:red'>TODO</span> · **RT7: A long text: megabytes, maybe gigabytes.**
   The user's goal 3: "Support for large texts (MBs+ maybe GB),

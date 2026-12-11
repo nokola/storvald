@@ -30,7 +30,8 @@ use swash::FontRef;
 
 use gogo_ui::{FontKey, Px, SizePx};
 
-use super::{cache_key, embolden, page_bit, split_style, straight_from_premultiplied, Atlas, FaceMetrics, GlyphQuad, HashKeyed, KeptMeasure, KeptShape, Slot, TextEngine, TextPx, TextWork, ATLAS_GLYPH_MAX_PX, ATLAS_PAGE_SIDE, BOLD_GROW_PER_PX, CACHE_CAP, COLOR_ATLAS_PAGE_SIDE, LAYOUTS_KEPT, LAYOUT_KEPT_FROM_BYTES, LAYOUT_TEXT_BYTES_KEPT, NARROWEST_WRAP_KEY, SHORT_TEXT_GLYPHS_AT_START, SHORT_TEXT_GLYPHS_KEPT};
+use super::{embolden, page_bit, split_style, straight_from_premultiplied, Atlas, FaceMetrics, GlyphQuad, HashKeyed, KeptMeasure, KeptShape, Slot, TextEngine, TextPx, TextWork, ATLAS_GLYPH_MAX_PX, ATLAS_PAGE_SIDE, BOLD_GROW_PER_PX, CACHE_CAP, COLOR_ATLAS_PAGE_SIDE, LAYOUTS_KEPT, LAYOUT_KEPT_FROM_BYTES, LAYOUT_TEXT_BYTES_KEPT, NARROWEST_WRAP_KEY, SHORT_TEXT_GLYPHS_AT_START, SHORT_TEXT_GLYPHS_KEPT};
+use super::{key_with, width_bits};
 
 /// Names one font: a font file's bytes as the engine holds them, and the
 /// font's number in that file (0 unless the file is a collection).
@@ -248,6 +249,11 @@ impl RunFonts {
         number
     }
 
+    /// The face of the font numbered `number`.
+    fn face(&self, number: u32) -> FaceId {
+        self.fonts[number as usize].face
+    }
+
     /// Whether the font numbered `number` is an emoji font: one with
     /// color palettes or color bitmap strikes.
     fn is_color(&self, number: u32) -> bool {
@@ -411,14 +417,23 @@ pub(crate) fn face_of(font: Option<&str>) -> Option<&str> {
 }
 
 /// The key of a text's kept lay-out: a hash over the text, its size and
-/// its face (`face_of`), no allocation.
-fn layout_key(text: &str, size: TextPx, font: Option<&str>) -> u64 {
+/// its face (`face_of`), no allocation. A text's other keys are made of
+/// it (`key_with`).
+pub(crate) fn layout_key(text: &str, size: TextPx, font: Option<&str>) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     text.hash(&mut h);
     size.font_size.0.to_bits().hash(&mut h);
     size.line_gap.0.to_bits().hash(&mut h);
     font.unwrap_or("").hash(&mut h);
     h.finish()
+}
+
+/// The face `face_key` names (`face_of`) in `faces`, else `default`.
+///
+/// Needed apart from `TextEngine::face` by the engine's calls that read
+/// a face while they write `TextEngine::parley`.
+pub(crate) fn face_in<'f>(faces: &'f HashMap<String, Face>, default: &'f Option<Face>, face_key: Option<&str>) -> Option<&'f Face> {
+    face_key.and_then(|key| faces.get(key)).or(default.as_ref())
 }
 
 /// `TextEngine`'s `parley` state: the fonts, and what a layout reuses.
@@ -668,15 +683,47 @@ impl ParleyParts {
         false
     }
 
+    /// `lay_out` for a short text: lays `text` out and adds the places
+    /// of its glyphs to the short texts' buffers (`TextPlaces`). `at`:
+    /// the width its lines are broken at.
+    ///
+    /// Needed apart from `lay_out` so a short text's lines are walked
+    /// once: whether it is settled is read off its places, not off one
+    /// more walk of the layout (`is_settled`).
+    ///
+    /// Returns its places, with no narrowest width.
+    #[allow(clippy::too_many_arguments)]
+    fn lay_out_places(&mut self, text: &str, font_size: f32, line_height: f32, at: Option<Px>, face: Option<&Face>, breaks_inside_words: bool) -> TextPlaces {
+        let max_width: Option<f32> = at.map(|at| at.0);
+        self.build(text, font_size, line_height, max_width, face, breaks_inside_words, &[]);
+        let (lines_before, glyphs_before): (usize, usize) = (self.short_lines.len(), self.short_glyphs.len());
+        let (mut places, is_glyph_missing): (TextPlaces, bool) = self.places(at, face);
+        if is_glyph_missing && !self.device_families.is_empty() {
+            let families: Vec<u32> = self.families_of_missing_letters(text);
+            if !families.is_empty() {
+                self.short_lines.truncate(lines_before);
+                self.short_glyphs.truncate(glyphs_before);
+                self.build(text, font_size, line_height, max_width, face, breaks_inside_words, &families);
+                places = self.places(at, face).0;
+                // The face lacked a letter, whichever font draws it now.
+                places.is_settled = false;
+            }
+        }
+        places
+    }
+
     /// The places of every glyph of `self.layout`, whose lines were
     /// broken at `at`, added to the short texts' buffers
     /// (`TextPlaces`).
-    fn places(&mut self, at: Option<Px>, is_settled: bool, narrowest: Option<f32>) -> TextPlaces {
+    ///
+    /// Returns them, with no narrowest width, and whether a glyph is
+    /// missing (`is_settled`).
+    fn places(&mut self, at: Option<Px>, face: Option<&Face>) -> (TextPlaces, bool) {
         if self.short_glyphs.capacity() == 0 {
             self.short_glyphs.reserve(SHORT_TEXT_GLYPHS_AT_START);
             self.short_lines.reserve(SHORT_TEXT_GLYPHS_AT_START / 8);
         }
-        let first_line: usize = self.short_lines.len();
+        let (first_line, first_glyph): (usize, usize) = (self.short_lines.len(), self.short_glyphs.len());
         let mut breaks: Breaks = Breaks { at, widest: 0.0, is_any_wrapped: false };
         let is_rtl: bool = self.layout.is_rtl();
         for line in self.layout.lines() {
@@ -684,7 +731,20 @@ impl ParleyParts {
             let place: LinePlace = place_line(&line, is_rtl, &mut self.run_fonts, &mut self.short_glyphs);
             self.short_lines.push(place);
         }
-        TextPlaces { breaks, is_settled, narrowest, first_line: first_line as u32, line_count: (self.short_lines.len() - first_line) as u32 }
+        // `is_settled`, read off the places: a run's glyphs are of one
+        // font, so a font is checked where it changes.
+        let face: Option<FaceId> = face.map(|face| face.id);
+        let (mut is_settled, mut is_glyph_missing): (bool, bool) = (face.is_some(), false);
+        let mut checked_font: Option<u32> = None;
+        for glyph in &self.short_glyphs[first_glyph..] {
+            is_glyph_missing |= glyph.id == 0;
+            if checked_font != Some(glyph.font) {
+                is_settled &= face == Some(self.run_fonts.face(glyph.font));
+                checked_font = Some(glyph.font);
+            }
+        }
+        let places: TextPlaces = TextPlaces { breaks, is_settled: is_settled && !is_glyph_missing, narrowest: None, first_line: first_line as u32, line_count: (self.short_lines.len() - first_line) as u32 };
+        (places, is_glyph_missing)
     }
 
     /// Lays `text` out into `self.layout`, in `face`, then the default
@@ -900,15 +960,14 @@ fn place_line(line: &Line<'_, ()>, is_rtl: bool, fonts: &mut RunFonts, glyphs: &
     let start: f32 = line_start(line, is_rtl);
     let first_glyph: usize = glyphs.len();
     let (mut ascent, mut descent): (f32, f32) = (0.0, 0.0);
+    // One walk of the line's runs: each walk costs a scan of its
+    // clusters inside `parley`.
     for item in line.items() {
         let PositionedLayoutItem::GlyphRun(glyph_run) = item else { continue };
-        let metrics = glyph_run.run().font_metrics();
+        let run: &Run<'_, ()> = glyph_run.run();
+        let metrics = run.font_metrics();
         ascent = ascent.max(metrics.ascent);
         descent = descent.max(metrics.descent);
-    }
-    'line: for item in line.items() {
-        let PositionedLayoutItem::GlyphRun(glyph_run) = item else { continue };
-        let run: &Run<'_, ()> = glyph_run.run();
         let font: u32 = fonts.number_of(run);
         let baseline: f32 = glyph_run.baseline();
         let mut placed = glyph_run.positioned_glyphs();
@@ -921,10 +980,10 @@ fn place_line(line: &Line<'_, ()>, is_rtl: bool, fonts: &mut RunFonts, glyphs: &
         }
         // The run's clusters hold the same glyphs in the same order:
         // they tell which text each glyph stands for.
-        for cluster in run.visual_clusters() {
+        'run: for cluster in run.visual_clusters() {
             let range: Range<usize> = cluster.text_range();
             for _ in cluster.glyphs() {
-                let Some(glyph) = placed.next() else { break 'line };
+                let Some(glyph) = placed.next() else { break 'run };
                 glyphs.push(GlyphPlace { x: glyph.x - start, y: glyph.y - baseline, cluster_start: range.start as u32, cluster_len: (range.end - range.start).min(u16::MAX as usize) as u16, id: glyph.id as u16, font });
             }
         }
@@ -1105,14 +1164,15 @@ impl TextEngine {
     }
 
     /// Lays `text` out into `self.parley.layout`, its lines broken at
-    /// `max_width` (`ParleyParts::build`).
+    /// `max_width` (`ParleyParts::build`), in the face `face_key` names
+    /// (`face_of`).
     ///
     /// Returns whether the text is settled (`ParleyParts::is_settled`).
-    fn lay_out(&mut self, text: &str, size: TextPx, max_width: Option<Px>, font: Option<&str>, breaks_inside_words: bool) -> bool {
-        let line_height: Px = self.metrics(font).line_height(size);
+    fn lay_out(&mut self, text: &str, size: TextPx, max_width: Option<Px>, face_key: Option<&str>, breaks_inside_words: bool) -> bool {
         // Not `self.face`: the face is read while `self.parley` is
         // written.
-        let face: Option<&Face> = font.and_then(|f| self.faces.get(split_style(f).0)).or(self.default_face.as_ref());
+        let face: Option<&Face> = face_in(&self.faces, &self.default_face, face_key);
+        let line_height: Px = face.map_or(FaceMetrics::FALLBACK, |face| face.metrics).line_height(size);
         // `parley` takes plain numbers: device pixels here.
         self.parley.lay_out(text, size.font_size.0, line_height.0, max_width.map(|width| width.0), face, breaks_inside_words)
     }
@@ -1134,12 +1194,14 @@ impl TextEngine {
     /// The lay-out is out of the engine while the caller reads it,
     /// because drawing its letters writes the engine. The caller hands
     /// it back with `give_back`.
-    pub(crate) fn take_text(&mut self, text: &str, size: TextPx, font: Option<&str>, lines: Lines, needs_narrowest: bool) -> TakenText {
+    ///
+    /// `key`: the text's `layout_key`; `face_key`: its face (`face_of`).
+    pub(crate) fn take_text(&mut self, key: u64, text: &str, size: TextPx, face_key: Option<&str>, lines: Lines, needs_narrowest: bool) -> TakenText {
         if text.len() >= LAYOUT_KEPT_FROM_BYTES {
-            let (key, kept): (u64, KeptLayout) = self.take_layout(text, size, font, lines);
+            let kept: KeptLayout = self.take_layout(key, text, size, face_key, lines);
             return TakenText::Layout(key, kept);
         }
-        TakenText::Places(self.short_text(text, size, font, lines, needs_narrowest))
+        TakenText::Places(self.short_text(key, text, size, face_key, lines, needs_narrowest))
     }
 
     /// `take_text` for a short text (`LAYOUT_KEPT_FROM_BYTES`): its kept
@@ -1148,8 +1210,7 @@ impl TextEngine {
     /// Needed apart from `take_text` by the measures, which read a short
     /// text's places with no `TakenText`: that is as big as a long
     /// text's lay-out, and moving it costs more than the answer.
-    fn short_text(&mut self, text: &str, size: TextPx, font: Option<&str>, lines: Lines, needs_narrowest: bool) -> TextPlaces {
-        let key: u64 = layout_key(text, size, face_of(font));
+    fn short_text(&mut self, key: u64, text: &str, size: TextPx, face_key: Option<&str>, lines: Lines, needs_narrowest: bool) -> TextPlaces {
         let mut width: Option<Px> = lines.width();
         let mut narrowest: Option<f32> = None;
         if let Some(kept) = self.short_texts.get(&key).copied() {
@@ -1173,14 +1234,18 @@ impl TextEngine {
             self.short_texts.reserve(SHORT_TEXT_GLYPHS_AT_START / 16);
         }
         let started: Instant = Instant::now();
-        let is_settled: bool = self.lay_out(text, size, width, font, width.is_some());
+        // Not `self.face`: the face is read while `self.parley` is
+        // written.
+        let face: Option<&Face> = face_in(&self.faces, &self.default_face, face_key);
+        let line_height: Px = face.map_or(FaceMetrics::FALLBACK, |face| face.metrics).line_height(size);
+        let mut places: TextPlaces = self.parley.lay_out_places(text, size.font_size.0, line_height.0, width, face, width.is_some());
         // A wrapping text's narrowest width costs about 1 % of its
         // lay-out, and a wrapping label that fills its row asks for it
         // right after its measure.
         if narrowest.is_none() && (needs_narrowest || width.is_some()) {
             narrowest = Some(self.parley.layout.calculate_content_widths().min);
         }
-        let places: TextPlaces = self.parley.places(width, is_settled, narrowest);
+        places.narrowest = narrowest;
         self.short_texts.insert(key, places);
         self.work.texts_laid_out += 1;
         self.work.seconds_laying_out += started.elapsed().as_secs_f32();
@@ -1198,8 +1263,7 @@ impl TextEngine {
     /// `take_text` for a long text (`LAYOUT_KEPT_FROM_BYTES`): its kept
     /// lay-out, its lines broken again when they are not the ones asked
     /// for, or a new lay-out.
-    fn take_layout(&mut self, text: &str, size: TextPx, font: Option<&str>, lines: Lines) -> (u64, KeptLayout) {
-        let key: u64 = layout_key(text, size, face_of(font));
+    fn take_layout(&mut self, key: u64, text: &str, size: TextPx, face_key: Option<&str>, lines: Lines) -> KeptLayout {
         if let Some(mut kept) = self.layouts.remove(&key) {
             self.layout_text_bytes -= kept.text_bytes;
             if let Lines::At(width) = lines {
@@ -1211,19 +1275,19 @@ impl TextEngine {
                     self.work.seconds_breaking_lines += started.elapsed().as_secs_f32();
                 }
             }
-            return (key, kept);
+            return kept;
         }
         let width: Option<Px> = lines.width();
         let started: Instant = Instant::now();
         // A kept lay-out's lines may be broken at any width later.
-        let is_settled: bool = self.lay_out(text, size, width, font, true);
+        let is_settled: bool = self.lay_out(text, size, width, face_key, true);
         // A copy the size of the text: the engine's own layout keeps its
         // buffers for the next text.
         let layout: Layout<()> = self.parley.layout.clone();
         let breaks: Breaks = Breaks::of(&layout, width);
         self.work.texts_laid_out += 1;
         self.work.seconds_laying_out += started.elapsed().as_secs_f32();
-        (key, KeptLayout { layout, breaks, is_settled, text_bytes: text.len() })
+        KeptLayout { layout, breaks, is_settled, text_bytes: text.len() }
     }
 
     /// Hands a long text's lay-out back to the engine (`take_layout`).
@@ -1246,20 +1310,27 @@ impl TextEngine {
     /// The kept measure of `text` at `max_width`: its size and its line
     /// count. Measures the text when none is kept.
     pub(crate) fn measured(&mut self, text: &str, size: TextPx, max_width: Option<Px>, font: Option<&str>) -> KeptMeasure {
-        let key = cache_key(text, size, max_width, face_of(font), Px::ZERO, 0);
+        let face_key: Option<&str> = face_of(font);
+        self.measured_keyed(layout_key(text, size, face_key), text, size, max_width, face_key)
+    }
+
+    /// `measured`, with the text's `layout_key` and its face (`face_of`)
+    /// known: a caller that has them hashes the text once.
+    pub(crate) fn measured_keyed(&mut self, text_key: u64, text: &str, size: TextPx, max_width: Option<Px>, face_key: Option<&str>) -> KeptMeasure {
+        let key: u64 = key_with(text_key, width_bits(max_width));
         if let Some(kept) = self.measure_cache.get(&key) {
             return *kept;
         }
         let (w, lines, is_settled): (f32, u32, bool) = if text.len() < LAYOUT_KEPT_FROM_BYTES {
-            let places: TextPlaces = self.short_text(text, size, font, Lines::At(max_width), false);
+            let places: TextPlaces = self.short_text(text_key, text, size, face_key, Lines::At(max_width), false);
             (places.breaks.widest, places.line_count, places.is_settled)
         } else {
-            let (key, kept): (u64, KeptLayout) = self.take_layout(text, size, font, Lines::At(max_width));
+            let kept: KeptLayout = self.take_layout(text_key, text, size, face_key, Lines::At(max_width));
             let answer: (f32, u32, bool) = (kept.breaks.widest, kept.layout.len() as u32, kept.is_settled);
-            self.keep_layout(key, kept);
+            self.keep_layout(text_key, kept);
             answer
         };
-        let h: Px = self.metrics(font).block_height(size, lines as f32);
+        let h: Px = face_in(&self.faces, &self.default_face, face_key).map_or(FaceMetrics::FALLBACK, |face| face.metrics).block_height(size, lines as f32);
         let kept: KeptMeasure = KeptMeasure { size: SizePx { w: Px(w.ceil()), h }, lines, is_settled };
         if self.measure_cache.len() >= CACHE_CAP {
             self.measure_cache.clear();
@@ -1277,7 +1348,9 @@ impl TextEngine {
     pub fn narrowest_wrap(&mut self, text: &str, size: TextPx, font: Option<&str>) -> Px {
         // The answer shares the measure cache under a key of its own: a
         // text alignment no `measure` asks with (it asks with 0).
-        let key = cache_key(text, size, None, face_of(font), Px::ZERO, NARROWEST_WRAP_KEY);
+        let face_key: Option<&str> = face_of(font);
+        let text_key: u64 = layout_key(text, size, face_key);
+        let key: u64 = key_with(text_key, NARROWEST_WRAP_KEY);
         if let Some(kept) = self.measure_cache.get(&key) {
             return kept.size.w;
         }
@@ -1285,12 +1358,12 @@ impl TextEngine {
         // broken: the widest run of letters with no place between them
         // where a line may end, the spaces a line would end on left out.
         let (w, is_settled): (f32, bool) = if text.len() < LAYOUT_KEPT_FROM_BYTES {
-            let places: TextPlaces = self.short_text(text, size, font, Lines::AsKept, true);
+            let places: TextPlaces = self.short_text(text_key, text, size, face_key, Lines::AsKept, true);
             (places.narrowest.unwrap_or(0.0), places.is_settled)
         } else {
-            let (key, kept): (u64, KeptLayout) = self.take_layout(text, size, font, Lines::AsKept);
+            let kept: KeptLayout = self.take_layout(text_key, text, size, face_key, Lines::AsKept);
             let answer: (f32, bool) = (kept.layout.calculate_content_widths().min, kept.is_settled);
-            self.keep_layout(key, kept);
+            self.keep_layout(text_key, kept);
             answer
         };
         let w: Px = Px(w.ceil());
@@ -1550,6 +1623,15 @@ mod tests {
         assert!(!e.parley.is_settled(face.as_ref()).1, "a letter is still a box");
         assert_eq!(e.parley.device_family_of.len(), 4, "each missing letter was looked up once");
 
+        // A short text's places: the boxes' places are dropped, the
+        // scanned family's are kept.
+        let (lines_before, glyphs_before): (usize, usize) = (e.parley.short_lines.len(), e.parley.short_glyphs.len());
+        let places: TextPlaces = e.parley.lay_out_places(arabic, 24.0, 30.0, None, face.as_ref(), false);
+        assert!(!places.is_settled, "another font's glyphs: not settled");
+        assert_eq!(places.first_line as usize, lines_before, "no line of the boxes is kept");
+        let placed: &[GlyphPlace] = &e.parley.short_glyphs[glyphs_before..];
+        assert!(!placed.is_empty() && placed.iter().all(|glyph| glyph.id != 0), "no box is kept: {placed:?}");
+
         assert!(e.parley.lay_out("Latin", 24.0, 30.0, None, face.as_ref(), false), "Roboto draws it whole");
         assert_eq!(e.parley.device_family_of.len(), 4, "no letter of it was looked up");
 
@@ -1574,8 +1656,8 @@ mod tests {
         let default: Face = e.default_face.clone().expect("the default face");
         let icon_face: Option<Face> = e.faces.get("icons").cloned();
 
-        e.parley.lay_out("Clock", 24.0, 30.0, None, icon_face.as_ref(), false);
-        e.parley.places(None, false, None);
+        let places: TextPlaces = e.parley.lay_out_places("Clock", 24.0, 30.0, None, icon_face.as_ref(), false);
+        assert!(!places.is_settled, "another face's glyphs: not settled");
         let drawn_by: Vec<FaceId> = e.parley.short_glyphs.iter().map(|glyph| e.parley.run_fonts.fonts[glyph.font as usize].face).collect();
         assert_eq!(drawn_by, vec![default.id; 5], "each letter of Clock, by the default face");
         assert!(e.parley.device_family_of.is_empty(), "no letter was looked up in the scanned families");
