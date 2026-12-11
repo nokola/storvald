@@ -1,4 +1,4 @@
-# `first_frame_of_controls_page` at commit 47dc4995dc21da49fe6b28ad785d256ba98b470a: instructions by function, 4169402 in all.
+# `first_frame_of_controls_page` at commit 5ca2ac30d630b0d7c6bfcc65f482789bcf1ae0b2: instructions by function, 4169417 in all.
 # A function's own code only: what it calls is counted at the called function.
 403474 <gogo_ui::page::Page>::kind_default::{closure#0}
 315542 <gogo_ui::page::Page>::prop_by_id
@@ -51,7 +51,7 @@
 16668 harfrust::normalize::normalize
 15438 <gogo_ui::layout::Lay>::text_extent
 15252 <parley_engine::shape::shaped_text::FontMetrics>::from_harfrust_font
-15168 <gogo_text::TextEngine>::measured
+15176 <gogo_text::TextEngine>::measured
 15074 <parley::layout::data::LayoutData<()>>::process_shaped_run
 15031 <gogo_ui::layout::Lay>::place_children'2
 14098 <harfrust::shaper_font::ShaperFont>::default_glyph_h_advances
@@ -122,7 +122,7 @@
 5075 <hashbrown::raw::RawTable<(u64, gogo_text::KeptMeasure)>>::reserve_rehash::<hashbrown::map::make_hasher<u64, gogo_text::KeptMeasure, std::hash::random::RandomState>::{closure#0}>
 4960 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeInstanceId, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeInstanceKey, parley_engine::shape::shaper::shape_segment<parley::shape::FontSelector<()>>::{closure#0}::{closure#1}>
 4836 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeInstanceId, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeInstanceKey, <parley_engine::shape::shaper::Shaper>::font_metrics::{closure#1}>
-4759 <hashbrown::map::HashMap<u64, gogo_text::KeptMeasure, std::hash::random::RandomState>>::insert
+4766 <hashbrown::map::HashMap<u64, gogo_text::KeptMeasure, std::hash::random::RandomState>>::insert
 4712 <read_fonts::model::font::Font>::feature_variations
 4712 core::ptr::drop_glue::<parley_engine::shape::reshape::CachedFragment>
 4616 realloc
