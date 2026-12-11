@@ -1,4 +1,4 @@
-# `text_change` at commit 2c51e171e97c958db2d8737f86754ac6ed445a59: instructions by function, 68724 in all.
+# `text_change` at commit 6b206dbcf201eb5038e32a5b40ecc909d715c715: instructions by function, 68448 in all.
 # A function's own code only: what it calls is counted at the called function.
 14232 gogo_ui::draw::walk'2
 8150 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -10,8 +10,8 @@
 2058 gogo_ui::runtime::resolve_into
 1752 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1668 <gogo_ui::runtime::Runtime>::set_screen
-1205 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 1194 <gogo_ui::runtime::Resolved>::written_from
+947 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 906 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 711 <gogo_ui::draw::DrawCache>::patch
 674 gogo_ui::draw::walk
@@ -19,12 +19,12 @@
 493 <gogo_ui::layout::LayoutCache>::patch
 438 gogo_ui::runtime::settle_seats
 360 _int_malloc
-334 __memcmp_avx2_movbe
+336 __memcmp_avx2_movbe
 321 <gogo_ui::runtime::Resolved>::kind_default_of
-312 gogo_text::cache_key
 283 <gogo_ui::layout::Lay>::size_at_flag
 261 <turbodot::program::Program<storvald_perf::AppState>>::frame
 258 <gogo_ui::runtime::Resolved>::follow
+256 gogo_text::parley_parts::layout_key
 252 <gogo_ui::runtime::Runtime>::tick
 250 <gogo_ui::layout::Lay>::text_extent
 242 <gogo_ui::layout::Lay>::content_min
@@ -33,18 +33,18 @@
 192 <gogo_ui::layout::LookCopy>::follow
 190 <turbodot::pages::PageUi>::frame
 178 <gogo_ui::draw::DrawCache>::emit
+170 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
 161 <turbodot::pages::PageUi>::relayout
 160 <gogo_ui::runtime::Resolved>::color_by_id
-150 <gogo_text::TextEngine>::measured
 150 gogo_ui::draw::shows_a_part
 140 roundf
+136 <gogo_text::TextEngine>::measured_keyed
 126 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 126 gogo_ui::runtime::resolve_into::{closure#46}
 125 <gogo_ui::layout::LayoutCache>::run
 124 <gogo_ui::input::Input>::tick
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 120 <alloc::raw_vec::RawVecInner>::finish_grow
-120 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
 120 gogo_ui::runtime::deref
 118 gogo_ui::runtime::shown_for_key
 100 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
