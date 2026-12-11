@@ -1,4 +1,4 @@
-# `open_list_page` at commit 0bae873d11bce8fe2ffdd0d3634bdefb5ef91614: instructions by function, 1830735 in all.
+# `open_list_page` at commit 69e6a366911607930010083665ae07d86bb6d98b: instructions by function, 1830735 in all.
 # A function's own code only: what it calls is counted at the called function.
 247463 _int_malloc
 159222 <gogo_ui::runtime::Watchers>::extend
