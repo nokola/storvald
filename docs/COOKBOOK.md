@@ -1304,8 +1304,10 @@ View settingsPage .SlidingPage background=#17181C {
 - The page that leaves lets go of the caret as it starts to leave, as a
   tap beside its field would: a field whose text the user changed since
   tapping it commits, and the page hears that `change` before its
-  `left`. A cached page comes back with no caret, so a phone's keyboard
-  stays down until the user taps a field.
+  `left`. A page that another page opens over does the same, before its
+  `covered`: a field holds the caret only on the page on top. A page
+  that comes back, cached or uncovered, has no caret, so a phone's
+  keyboard stays down until the user taps a field.
 
 ---
 

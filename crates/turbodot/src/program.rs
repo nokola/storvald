@@ -3121,15 +3121,19 @@ impl<A: App> Program<A> {
     /// beside a field does: field whose text changed since it took the
     /// caret commits, and its page hears the `change`.
     ///
-    /// Needed when a page leaves: cached page would come back with its
-    /// caret, and an on-screen keyboard would rise with no tap. A page
-    /// hears an edit it never committed with Enter, before its `left`.
+    /// Needed when a page leaves, and when another page opens over it:
+    /// a field holds the caret only on page on top. Else a cached page,
+    /// or one a fullscreen page covered, comes back with its caret and
+    /// an on-screen keyboard rises with no tap; under a dialog, typing
+    /// goes into field under it. Page hears an edit it never committed
+    /// with Enter, before its `left` or `covered`.
     fn drop_focus_with_children(&mut self, id: PageId) {
         let page_ui: &mut PageUi = self.stack.get_mut(id);
         if page_ui.input.focused().is_some() {
             let events: EventList = page_ui.input.focus_on(&page_ui.page, &mut page_ui.runtime, page_ui.kept.frame(), None);
-            // Not `hand_events`: a leave is carried out among requests,
-            // and what page asks now is carried out after them.
+            // Not `hand_events`: a leave or an open is carried out among
+            // requests, or right before them (`Program::go`), and what
+            // page asks now is carried out after them.
             for event in events.iter() {
                 self.call(id, |page, host| page.handle(host, event));
             }
@@ -3156,14 +3160,16 @@ impl<A: App> Program<A> {
         }
     }
 
-    /// Opens `fresh` over page on screen, which hears `covered` first,
-    /// with its child pages (`Page::covered`).
+    /// Opens `fresh` over page on screen, which lets go of the caret
+    /// (`drop_focus_with_children`) and hears `covered` first, with its
+    /// child pages (`Page::covered`).
     ///
     /// Needed for `Nav::go` and `Program::go` only: `Nav::replace` opens
     /// a page in place of the one on screen, and the page under that one
     /// is still covered.
     fn open_over_top(&mut self, fresh: Box<dyn PageObject<A>>, arrival: Arrival) {
         if let Some(&under) = self.back_stack.last() {
+            self.drop_focus_with_children(under);
             self.call_with_children(under, |page, host| page.covered(host));
         }
         self.open(fresh, arrival);

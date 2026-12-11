@@ -2011,14 +2011,16 @@ mod tests {
         program.dismiss_edit_bar();
         assert_eq!(program.edit_bar_raised(), None);
 
-        // Page covered by another: its field holds no caret for the
-        // host, so the keyboard goes down. Back in view: it does again.
+        // Page covered by another lets go of the caret, so the keyboard
+        // goes down. Back in view: no field holds it until a tap.
         program.go(SettingsPage::new(0));
         let_the_slides_end(&mut program);
         assert_eq!((program.caret_holder(), program.ime_text()), (None, None), "the edit page is covered");
         program.back();
         let_the_slides_end(&mut program);
-        assert_eq!(program.caret_holder(), Some((page, EDIT.note_text)));
+        assert_eq!(program.caret_holder(), None, "back in view: no caret until a tap");
+        program.tap(EDIT.note_text, 4.0);
+        assert_eq!(program.caret_holder(), Some((page, EDIT.note_text)), "a tap gives it back");
 
         // What user typed is the note.
         program.tap(EDIT.save_note, 5.0);
@@ -3174,20 +3176,64 @@ mod tests {
         assert_eq!(program.app().page_log, ["part left", "part left"], "the one set first heard `left` when the second took its box");
     }
 
-    /// `edit_page.gogo` as a child page: notes its field's commits and
-    /// its `left`.
+    /// `edit_page.gogo` with no code of the edit page's: notes its
+    /// field's commits, its `covered` and its `left`. A page of the back
+    /// stack, or a child page.
     struct FieldPart;
     impl Page<AppState> for FieldPart {
         const PAGE: &'static BuiltPage = &edit_page::PAGE;
         type Handler = edit_page::Handler;
+        fn covered(&mut self, host: &mut Host<AppState>) {
+            host.app.page_log.push("field covered");
+        }
         fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<edit_page::Handler>) {
             if matches!(event.kind, EventKind::Change(_)) {
-                host.app.page_log.push("part change");
+                host.app.page_log.push("field change");
             }
         }
         fn left(&mut self, host: &mut Host<AppState>) {
-            host.app.page_log.push("part left");
+            host.app.page_log.push("field left");
         }
+    }
+
+    /// A page that another page opens over lets go of the caret, under
+    /// a dialog (an overlay page) and under a fullscreen page alike: a
+    /// field whose text the user changed commits first, and the page
+    /// hears that `change` before its `covered`. No caret comes back
+    /// when the page on top leaves.
+    ///
+    /// Needed because under a dialog the keyboard stayed up and typed
+    /// into the field under it, and when a fullscreen page left the
+    /// keyboard rose again with no tap.
+    #[test]
+    fn a_page_opened_over_a_field_takes_its_caret() {
+        let mut program: Program<AppState> = started(AppState::default());
+        program.go(FieldPart);
+        let_the_slides_end(&mut program);
+        frame(&mut program, 0.016);
+        let field_log = |program: &Program<AppState>| -> Vec<&'static str> { program.app().page_log.iter().copied().filter(|line| line.starts_with("field")).collect() };
+
+        program.tap(EDIT.note_text, 1.0);
+        assert!(program.caret_holder().is_some());
+        program.paste("milk");
+        program.go(ClearPage);
+        assert_eq!(program.caret_holder(), None, "under a dialog no field holds the caret");
+        assert_eq!(field_log(&program), ["field change", "field covered"]);
+        program.back();
+        let_the_slides_end(&mut program);
+        frame(&mut program, 0.016);
+        assert_eq!(program.caret_holder(), None, "the dialog left: no caret came back");
+
+        program.tap(EDIT.note_text, 2.0);
+        program.paste(" and eggs");
+        program.go(StackedPage);
+        let_the_slides_end(&mut program);
+        frame(&mut program, 0.016);
+        program.back();
+        let_the_slides_end(&mut program);
+        frame(&mut program, 0.016);
+        assert_eq!(program.caret_holder(), None, "the fullscreen page left: no caret came back");
+        assert_eq!(field_log(&program), ["field change", "field covered", "field change", "field covered"]);
     }
 
     /// A child page taken out of its box while its field holds text
@@ -3211,7 +3257,7 @@ mod tests {
         program.paste("milk");
         assert_eq!(program.app().page_log, Vec::<&str>::new(), "a paste commits nothing");
         program.with_page::<StackedPage>(|_, host| host.nav.remove_child_page(STACKED.child_box));
-        assert_eq!(program.app().page_log, ["part change", "part left"]);
+        assert_eq!(program.app().page_log, ["field change", "field left"]);
     }
 
     /// Child pages of two boxes with nothing drawn between them have one

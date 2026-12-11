@@ -620,6 +620,10 @@ pub trait Page<A = ()>: Sized + 'static {
     /// `Nav::replace` puts over it in place of another is no new call:
     /// this page is still covered.
     ///
+    /// Field that holds the caret lets go of it first, as on a tap beside
+    /// it: page hears its `change` before this call when its text changed
+    /// since field took the caret. Page comes back with no caret.
+    ///
     /// Needed for what belongs to this page alone and must not show
     /// under a page over it: a main screen's bars, its ad banner.
     ///
