@@ -3558,12 +3558,76 @@ pub(crate) mod tests {
 
     /// A loop over `device` with the test page laid out.
     fn keyboard_loop(device: &Arc<NotesKeyboard>) -> Loop<(), NoHooks> {
+        keyboard_loop_of(device, test_program())
+    }
+
+    /// A loop over `device` and `program`, its pages laid out and
+    /// standing still.
+    fn keyboard_loop_of(device: &Arc<NotesKeyboard>, program: Program<()>) -> Loop<(), NoHooks> {
         let options: StartOptions = StartOptions { hears_earlier_runs: false, ..StartOptions::default() };
-        let mut app: Loop<(), NoHooks> = Loop::new(device.clone(), options, test_program(), NoHooks);
+        let mut app: Loop<(), NoHooks> = Loop::new(device.clone(), options, program, NoHooks);
         app.screen_service.recalculate_if_needed(&ScreenReadings { size_px: SIZE_PX, density: PxPerDp(2.0), set_orientation: SetOrientation::Sensor, insets: None });
-        let screen: Screen = *app.screen_service.screen();
-        app.ui.frame(0.016, SIZE_PX, &screen, EdgesEpx::default());
+        settle(&mut app);
         app
+    }
+
+    /// Half a second of the program's frames: a page that came in or
+    /// left has stopped sliding.
+    fn settle(app: &mut Loop<(), NoHooks>) {
+        let screen: Screen = *app.screen_service.screen();
+        for _ in 0..32 {
+            app.ui.frame(0.016, SIZE_PX, &screen, EdgesEpx::default());
+        }
+    }
+
+    /// The loop's test page as a page of the program that notes what
+    /// happens to its first field.
+    struct NotesFieldEvents {
+        seen: Arc<std::sync::Mutex<Vec<EventKind>>>,
+    }
+
+    impl crate::Page<()> for NotesFieldEvents {
+        const PAGE: &'static crate::BuiltPage = &ui::loop_test_page::PAGE;
+        // The test page has no background: the program's first page
+        // shows under it.
+        const KIND: crate::PageKind = crate::PageKind::Overlay;
+        type Handler = ui::loop_test_page::Handler;
+
+        fn handle(&mut self, _host: &mut crate::Host<'_, ()>, event: crate::PageEvent<ui::loop_test_page::Handler>) {
+            if event.handler == ui::loop_test_page::Handler::Field {
+                self.seen.lock().unwrap().push(event.kind);
+            }
+        }
+    }
+
+    /// The keyboard's Done key commits the field's text as Enter does:
+    /// its page hears one change, and a second Done with nothing typed
+    /// between hears none.
+    ///
+    /// Needed because a phone's keyboard has no Enter of its own in a
+    /// one-line field: Done is how the user says the text is finished.
+    #[test]
+    fn the_keyboards_done_key_commits_the_field_as_enter_does() {
+        let device: Arc<NotesKeyboard> = Arc::new(NotesKeyboard::default());
+        let seen: Arc<std::sync::Mutex<Vec<EventKind>>> = Arc::default();
+        let mut program: Program<()> = test_program();
+        program.go(NotesFieldEvents { seen: seen.clone() });
+        let mut app: Loop<(), NoHooks> = keyboard_loop_of(&device, program);
+        let changes = || -> usize { seen.lock().unwrap().iter().filter(|kind| matches!(kind, EventKind::Change(_))).count() };
+        tap_the_field(&mut app, 1.0);
+        app.redraw();
+        device.push_text("");
+        device.push_text("done");
+        app.redraw();
+        assert_eq!(caret_field_text(&app), "done");
+        assert_eq!(changes(), 0, "typing edits; it commits nothing");
+        // Android's EditorInfo.IME_ACTION_DONE is 6.
+        device.events.lock().unwrap().push(PlatformEvent::ImeAction { action: 6 });
+        app.redraw();
+        assert_eq!(changes(), 1, "Done commits the text");
+        device.events.lock().unwrap().push(PlatformEvent::ImeAction { action: 6 });
+        app.redraw();
+        assert_eq!(changes(), 1, "nothing typed since: nothing to commit");
     }
 
     /// A finger's tap inside the test page's field (8 epx of padding, a
