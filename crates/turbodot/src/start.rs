@@ -3451,6 +3451,270 @@ pub(crate) mod tests {
         assert_eq!(clipboard(&device).as_deref(), Some("hellohello"), "and its text is on the clipboard");
     }
 
+    /// A device that notes what the loop asks of the on-screen keyboard
+    /// and hands the loop the events a test queued.
+    #[derive(Default)]
+    struct NotesKeyboard {
+        /// Each `show_soft_keyboard` call's word, in order.
+        shown: std::sync::Mutex<Vec<bool>>,
+        /// Each `ime_seed` call's text and selection, in order.
+        seeds: std::sync::Mutex<Vec<(String, usize, usize)>>,
+        events: std::sync::Mutex<Vec<PlatformEvent>>,
+    }
+
+    impl NotesKeyboard {
+        fn shown(&self) -> Vec<bool> {
+            self.shown.lock().unwrap().clone()
+        }
+
+        fn seeds(&self) -> Vec<(String, usize, usize)> {
+            self.seeds.lock().unwrap().clone()
+        }
+
+        /// The keyboard's whole text with the caret after its last
+        /// letter, as Android hands it: counted in UTF-16 units.
+        fn push_text(&self, text: &str) {
+            let end: usize = text.encode_utf16().count();
+            self.events.lock().unwrap().push(PlatformEvent::ImeState { text: text.to_string(), start: end, end, dismissed: false });
+        }
+    }
+
+    impl crate::DeviceFacts for NotesKeyboard {
+        fn local_date(&self) -> crate::LocalDate {
+            crate::LocalDate { year: 2026, month: 12, day: 10 }
+        }
+    }
+
+    impl Device for NotesKeyboard {
+        fn name(&self) -> &'static str {
+            "test device"
+        }
+
+        fn data_dir(&self) -> std::path::PathBuf {
+            std::env::temp_dir()
+        }
+
+        fn select_image(&self) {}
+
+        fn capture_camera(&self) {}
+
+        fn save_image_to_gallery(&self, _file_name: &str, _mime_type: &str, _album: &str, _bytes: &[u8]) {}
+
+        fn save_image_to_chosen_place(&self, _file_name: &str, _mime_type: &str, _bytes: &[u8]) {}
+
+        fn drain_events(&self) -> Vec<PlatformEvent> {
+            std::mem::take(&mut *self.events.lock().unwrap())
+        }
+
+        fn show_soft_keyboard(&self, is_shown: bool) {
+            self.shown.lock().unwrap().push(is_shown);
+        }
+
+        fn ime_seed(&self, text: &str, start: usize, end: usize) {
+            self.seeds.lock().unwrap().push((text.to_string(), start, end));
+        }
+    }
+
+    /// A loop over `device` with the test page laid out.
+    fn keyboard_loop(device: &Arc<NotesKeyboard>) -> Loop<(), NoHooks> {
+        let options: StartOptions = StartOptions { hears_earlier_runs: false, ..StartOptions::default() };
+        let mut app: Loop<(), NoHooks> = Loop::new(device.clone(), options, test_program(), NoHooks);
+        app.screen_service.recalculate_if_needed(&ScreenReadings { size_px: SIZE_PX, density: PxPerDp(2.0), set_orientation: SetOrientation::Sensor, insets: None });
+        let screen: Screen = *app.screen_service.screen();
+        app.ui.frame(0.016, SIZE_PX, &screen, EdgesEpx::default());
+        app
+    }
+
+    /// A finger's tap inside the test page's field (8 epx of padding, a
+    /// gap of 120 and 8 of spacing above it; it is 320 by 40).
+    fn tap_the_field(app: &mut Loop<(), NoHooks>, time_secs: f64) {
+        tap_at(app, PointEpx { x: Epx(20.0), y: Epx(150.0) }, time_secs);
+    }
+
+    /// A finger's tap at `at` of the loop's window.
+    fn tap_at(app: &mut Loop<(), NoHooks>, at: PointEpx, time_secs: f64) {
+        let window_px: PointPx = at * app.px_per_epx();
+        for (phase, at_secs) in [(Phase::Down, time_secs), (Phase::Up, time_secs + 0.05)] {
+            app.forward_touch(PlatformTouch { phase, finger: 0, window_px, time_secs: at_secs, pressure: 1.0, tool: gogo_ui::Tool::Finger });
+        }
+    }
+
+    /// The text of the field that holds the caret.
+    fn caret_field_text(app: &Loop<(), NoHooks>) -> String {
+        app.ui.program.ime_text().expect("a field holds the caret").0
+    }
+
+    /// The on-screen keyboard comes up, with the field's text, when a
+    /// field takes the caret, and goes down when no field holds it; a
+    /// frame in which the caret did not move asks nothing.
+    ///
+    /// Needed because a phone has no other way to type into a field, and
+    /// a loop that asked at every frame raised a keyboard again that the
+    /// user had closed.
+    #[test]
+    fn the_keyboard_comes_up_when_a_field_takes_the_caret_and_goes_down_when_none_holds_it() {
+        let device: Arc<NotesKeyboard> = Arc::new(NotesKeyboard::default());
+        let mut app: Loop<(), NoHooks> = keyboard_loop(&device);
+        app.redraw();
+        assert_eq!(device.shown(), Vec::<bool>::new(), "no caret, no call");
+        tap_the_field(&mut app, 1.0);
+        app.redraw();
+        assert_eq!(device.shown().last(), Some(&true), "the field took the caret: up");
+        assert_eq!(device.seeds(), vec![(String::new(), 0, 0)], "and the keyboard is handed the field's text, empty here");
+        let calls: usize = device.shown().len();
+        app.redraw();
+        app.redraw();
+        assert_eq!(device.shown().len(), calls, "the caret stood still: nothing asked");
+        // A tap on the page beside the field takes the caret out of it.
+        tap_at(&mut app, PointEpx { x: Epx(20.0), y: Epx(60.0) }, 2.0);
+        assert_eq!(app.ui.program.caret_holder(), None);
+        app.redraw();
+        assert_eq!(device.shown().last(), Some(&false), "no field holds the caret: down");
+        assert_eq!(device.shown().len(), calls + 1);
+    }
+
+    /// The keyboard's text is written into the field once the keyboard
+    /// has answered with the text it was handed, with the caret counted
+    /// in letters where Android counts UTF-16 units.
+    ///
+    /// Needed because the keyboard edits a whole text, not keys: its
+    /// every edit comes as the text it now holds.
+    #[test]
+    fn the_keyboards_text_is_written_into_the_field() {
+        let device: Arc<NotesKeyboard> = Arc::new(NotesKeyboard::default());
+        let mut app: Loop<(), NoHooks> = keyboard_loop(&device);
+        tap_the_field(&mut app, 1.0);
+        app.redraw();
+        device.push_text("");
+        device.push_text("hi \u{1F600}");
+        app.redraw();
+        // Four letters; the face is two UTF-16 units, so Android's caret
+        // said 5.
+        assert_eq!(app.ui.program.ime_text(), Some(("hi \u{1F600}".to_string(), 4, 4)));
+        assert_eq!(device.seeds().len(), 1, "typing hands the keyboard nothing back");
+    }
+
+    /// A text the keyboard sends before it answered with the text it was
+    /// handed is dropped: it was on its way from the field the caret
+    /// left. Every eighth drop hands the keyboard the field's text again.
+    ///
+    /// Needed because the keyboard's edits come late: one sent for the
+    /// field before would overwrite the field the caret is in now.
+    #[test]
+    fn a_text_from_before_the_caret_moved_is_dropped() {
+        let device: Arc<NotesKeyboard> = Arc::new(NotesKeyboard::default());
+        let mut app: Loop<(), NoHooks> = keyboard_loop(&device);
+        tap_the_field(&mut app, 1.0);
+        app.redraw();
+        for _ in 0..8 {
+            device.push_text("the field before");
+        }
+        app.redraw();
+        assert_eq!(caret_field_text(&app), "", "none of the eight landed");
+        assert_eq!(device.seeds(), vec![(String::new(), 0, 0); 2], "the eighth drop handed the keyboard the field's text again");
+        // The answer, then an edit of this field.
+        device.push_text("");
+        device.push_text("a");
+        app.redraw();
+        assert_eq!(caret_field_text(&app), "a");
+    }
+
+    /// Tab on a hardware keyboard moves the caret to the next field, and
+    /// a text the on-screen keyboard sent for the field before, which
+    /// comes behind the Tab in the same frame, does not land in the new
+    /// field.
+    ///
+    /// Needed because a frame hands the loop all of the keyboard's
+    /// events at once: the Tab moves the caret in the middle of them.
+    #[test]
+    fn a_text_behind_a_tab_does_not_land_in_the_next_field() {
+        let device: Arc<NotesKeyboard> = Arc::new(NotesKeyboard::default());
+        let mut app: Loop<(), NoHooks> = keyboard_loop(&device);
+        tap_the_field(&mut app, 1.0);
+        app.redraw();
+        device.push_text("");
+        device.push_text("first");
+        app.redraw();
+        let first_field = app.ui.program.caret_holder();
+        // Android's key code of Tab is 61.
+        device.events.lock().unwrap().push(PlatformEvent::HardwareKey { code: 61, meta: 0, unicode: 0 });
+        device.push_text("first!");
+        app.redraw();
+        assert!(app.ui.program.caret_holder().is_some() && app.ui.program.caret_holder() != first_field, "the caret is in the second field");
+        assert_eq!(caret_field_text(&app), "", "the text sent for the first field was dropped");
+        assert_eq!(device.seeds().last(), Some(&(String::new(), 0, 0)), "the keyboard was handed the second field's text");
+    }
+
+    /// A keyboard that never answers with the text it was handed is
+    /// believed after 32 dropped texts.
+    ///
+    /// Needed because some keyboards do not answer a text they are
+    /// handed: without an end to the drops such a field could never be
+    /// typed in.
+    #[test]
+    fn a_keyboard_that_never_answers_is_believed_after_32_drops() {
+        let device: Arc<NotesKeyboard> = Arc::new(NotesKeyboard::default());
+        let mut app: Loop<(), NoHooks> = keyboard_loop(&device);
+        tap_the_field(&mut app, 1.0);
+        app.redraw();
+        for _ in 0..32 {
+            device.push_text("x");
+        }
+        app.redraw();
+        assert_eq!(caret_field_text(&app), "", "32 dropped");
+        device.push_text("xy");
+        app.redraw();
+        assert_eq!(caret_field_text(&app), "xy", "the 33rd lands");
+    }
+
+    /// A keyboard the user closed with Back stays down while the caret
+    /// stands in its field, and a tap on the field brings it up again.
+    ///
+    /// Needed because the caret stays in the field when Back closes the
+    /// keyboard: a loop that asked by where the caret is raised the
+    /// keyboard again at the next frame.
+    #[test]
+    fn a_keyboard_closed_with_back_stays_down_until_the_field_is_tapped() {
+        let device: Arc<NotesKeyboard> = Arc::new(NotesKeyboard::default());
+        let mut app: Loop<(), NoHooks> = keyboard_loop(&device);
+        tap_the_field(&mut app, 1.0);
+        app.redraw();
+        assert!(app.keyboard_shown);
+        let calls: usize = device.shown().len();
+        device.events.lock().unwrap().push(PlatformEvent::ImeVisibility { visible: false });
+        app.redraw();
+        app.redraw();
+        assert!(!app.keyboard_shown, "the loop knows the keyboard is down");
+        assert!(app.ui.program.caret_holder().is_some(), "the caret is still in the field");
+        assert_eq!(device.shown().len(), calls, "and nothing raised it again");
+        tap_the_field(&mut app, 2.0);
+        assert_eq!(device.shown().len(), calls + 1, "the tap asks once");
+        assert_eq!(device.shown().last(), Some(&true));
+        assert!(app.keyboard_shown);
+    }
+
+    /// A change the field made itself (here: all of its text selected)
+    /// is handed to the keyboard at the next frame.
+    ///
+    /// Needed because the keyboard holds its own copy of the text and
+    /// the selection: left with the old one, its next edit would put the
+    /// old selection back.
+    #[test]
+    fn a_change_made_in_the_field_is_handed_to_the_keyboard() {
+        let device: Arc<NotesKeyboard> = Arc::new(NotesKeyboard::default());
+        let mut app: Loop<(), NoHooks> = keyboard_loop(&device);
+        tap_the_field(&mut app, 1.0);
+        app.redraw();
+        device.push_text("");
+        device.push_text("hello");
+        app.redraw();
+        assert_eq!(device.seeds().len(), 1);
+        app.ui.program.select_all();
+        app.redraw();
+        assert_eq!(device.seeds().last(), Some(&("hello".to_string(), 0, 5)));
+        assert_eq!(device.seeds().len(), 2);
+    }
+
     /// Key pressed with the keyboard on no page goes to the hooks, and
     /// still counts as program's last input.
     #[test]

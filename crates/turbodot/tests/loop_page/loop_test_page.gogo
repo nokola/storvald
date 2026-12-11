@@ -1,6 +1,6 @@
 // The loop's own tests (`src/start.rs`) show this page: a field the edit
-// bar docks above, a picture decoded on a thread, and an arrangement a
-// shot's `--go` flips.
+// bar docks above, a picture decoded on a thread, an arrangement a
+// shot's `--go` flips, and a second field for Tab to move the caret to.
 
 // Google's Roboto, beside this page so the crate's package carries it: a
 // field lays its text out with it.
@@ -23,5 +23,7 @@ View loopTestPage {
         gap 120
         Input field width=320, height=40
         Image lazyPicture source="res://tests/loop_page/lazy.png", size=hug, loading=lazy
+        // Below everything else: no place above it changes.
+        Input secondField width=320, height=40
     }
 }
