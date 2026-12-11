@@ -1,4 +1,4 @@
-# `first_frame_of_list_page_again` at commit c791c59e2e9832356b4cc852e0688c5113b041fe: instructions by function, 8221565 in all.
+# `first_frame_of_list_page_again` at commit 2c51e171e97c958db2d8737f86754ac6ed445a59: instructions by function, 8180700 in all.
 # A function's own code only: what it calls is counted at the called function.
 1547302 <gogo_ui::page::Page>::kind_default::{closure#0}
 1280313 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -6,8 +6,8 @@
 898225 <gogo_ui::runtime::Resolved>::prop_by_id
 691326 gogo_ui::draw::walk'2
 272673 <gogo_ui::runtime::Resolved>::written_from
-260234 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
-234141 __memcpy_avx_unaligned_erms
+238014 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
+234143 __memcpy_avx_unaligned_erms
 187819 gogo_ui::runtime::resolve_into
 104332 <gogo_ui::layout::Lay>::place_stack'2
 99663 <gogo_ui::runtime::Resolved>::gone_by_id
@@ -26,10 +26,9 @@
 43709 <gogo_ui::tree::PlacedTree>::build
 39675 gogo_ui::runtime::ladder_node
 36736 <gogo_ui::layout::Lay>::bare_image_in_column
-34744 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&u64>
 33286 gogo_ui::runtime::ladder_motion_and_seat
+30434 <gogo_text::TextEngine>::measured
 28916 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
-27254 <gogo_text::TextEngine>::measured
 25480 <gogo_ui::layout::Lay>::seat
 24770 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
 24635 gogo_ui::runtime::resolve_into::{closure#46}
@@ -44,6 +43,7 @@
 13398 <gogo_ui::layout::Lay>::put_fitted
 13005 gogo_ui::runtime::deref
 12928 <gogo_ui::layout::Lay>::text_of
+12928 gogo_ui::font_style::split_style
 12220 roundf
 12180 gogo_ui::draw::shows_a_part
 11700 <gogo_ui::runtime::Resolved>::push_override
@@ -77,7 +77,7 @@
 2844 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
 2760 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
 2376 _int_free_maybe_trim
-2215 __memcmp_avx2_movbe
+2204 __memcmp_avx2_movbe
 1683 _int_free_chunk
 1674 gogo_ui::draw::walk
 1595 <gogo_ui::draw::DrawCache>::emit
@@ -109,7 +109,7 @@
 172 <turbodot::pages::PageUi>::frame
 168 <alloc::raw_vec::RawVec<gogo_ui::draw::Draw>>::grow_one
 168 <alloc::raw_vec::RawVec<gogo_ui::page::When>>::grow_one
-166 0x0000000004e1c680
+166 0x0000000004e25680
 166 <gogo_ui::layout::Lay>::place_children
 166 <gogo_ui::layout::LayoutCache>::run
 166 gogo_ui::runtime::kind_visual_default
