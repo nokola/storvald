@@ -3260,6 +3260,27 @@ mod tests {
         assert_eq!(program.app().page_log, ["field change", "field left"]);
     }
 
+    /// A page that another page opens over keeps a button's focus: when
+    /// the page on top leaves, keys go on from the button that opened it.
+    ///
+    /// Needed so a keyboard user who opened a dialog with a button is
+    /// back on that button when the dialog closes.
+    #[test]
+    fn a_page_opened_over_a_button_leaves_it_its_focus() {
+        let mut program: Program<AppState> = started(AppState::default());
+        program.go(FieldPart);
+        let_the_slides_end(&mut program);
+        frame(&mut program, 0.016);
+        program.tap(EDIT.add_photo, 1.0);
+        assert!(program.has_focus() && program.caret_holder().is_none(), "the tap parked focus on the button, with no caret");
+        program.go(ClearPage);
+        program.back();
+        let_the_slides_end(&mut program);
+        frame(&mut program, 0.016);
+        let focused = program.ui().input.focused().expect("a node of the page has focus");
+        assert_eq!(focused, EDIT.add_photo, "the button kept its focus");
+    }
+
     /// Child pages of two boxes with nothing drawn between them have one
     /// place in the paint order: each is drawn once, the one set first
     /// under the one set later.

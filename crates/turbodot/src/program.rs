@@ -131,6 +131,22 @@ enum Arrival {
     InPlace,
 }
 
+/// What focus `Program::drop_focus_with_children` takes from a page.
+#[derive(Clone, Copy)]
+enum FocusToDrop {
+    /// Any node's: a page that leaves, or a child page taken out of its
+    /// box.
+    Any,
+    /// A field's, with its caret: a page that another page opens over.
+    ///
+    /// A button keeps its focus: a tap parks focus on the button tapped,
+    /// and keys go on from the button that opened a dialog when the
+    /// dialog leaves. Blurring it would cost 364 instructions at each
+    /// page a button opens (0.28 % of opening the perf suite's controls
+    /// page).
+    Caret,
+}
+
 /// One page on its way in or out, for as long as its root's anim for
 /// that way plays.
 #[derive(Clone, Copy, Debug)]
@@ -1802,7 +1818,7 @@ impl<A: App> Program<A> {
             return; // asking page was freed before its request's turn
         }
         let Some(child) = self.child_at(parent, node) else { return };
-        self.drop_focus_with_children(child);
+        self.drop_focus_with_children(child, FocusToDrop::Any);
         self.call_with_children(child, |page, host| page.left(host));
         self.free(child);
     }
@@ -3106,7 +3122,7 @@ impl<A: App> Program<A> {
     ///
     /// Returns true while page is on its way out.
     fn start_leave(&mut self, id: PageId) -> bool {
-        self.drop_focus_with_children(id);
+        self.drop_focus_with_children(id, FocusToDrop::Any);
         let page_ui: &mut PageUi = self.stack.get_mut(id);
         page_ui.runtime.play_hook(&page_ui.page, ROOT, Hook::Hide);
         if self.note_way(id, Way::Leaves) {
@@ -3119,7 +3135,8 @@ impl<A: App> Program<A> {
 
     /// Takes keyboard focus from page `id` and its child pages, as a tap
     /// beside a field does: field whose text changed since it took the
-    /// caret commits, and its page hears the `change`.
+    /// caret commits, and its page hears the `change`. `which` says
+    /// whether any node lets go of it, or a field alone.
     ///
     /// Needed when a page leaves, and when another page opens over it:
     /// a field holds the caret only on page on top. Else a cached page,
@@ -3127,9 +3144,13 @@ impl<A: App> Program<A> {
     /// an on-screen keyboard rises with no tap; under a dialog, typing
     /// goes into field under it. Page hears an edit it never committed
     /// with Enter, before its `left` or `covered`.
-    fn drop_focus_with_children(&mut self, id: PageId) {
+    fn drop_focus_with_children(&mut self, id: PageId, which: FocusToDrop) {
         let page_ui: &mut PageUi = self.stack.get_mut(id);
-        if page_ui.input.focused().is_some() {
+        let is_dropped: bool = match which {
+            FocusToDrop::Any => page_ui.input.focused().is_some(),
+            FocusToDrop::Caret => page_ui.runtime.caret.is_some(),
+        };
+        if is_dropped {
             let events: EventList = page_ui.input.focus_on(&page_ui.page, &mut page_ui.runtime, page_ui.kept.frame(), None);
             // Not `hand_events`: a leave or an open is carried out among
             // requests, or right before them (`Program::go`), and what
@@ -3141,7 +3162,7 @@ impl<A: App> Program<A> {
         for i in 0..self.child_order.len() {
             let child: PageId = self.child_order[i];
             if self.parent_of[child.index()].is_some_and(|(parent, _)| parent == id) {
-                self.drop_focus_with_children(child);
+                self.drop_focus_with_children(child, which);
             }
         }
     }
@@ -3162,14 +3183,14 @@ impl<A: App> Program<A> {
 
     /// Opens `fresh` over page on screen, which lets go of the caret
     /// (`drop_focus_with_children`) and hears `covered` first, with its
-    /// child pages (`Page::covered`).
+    /// child pages (`Page::covered`). A button of it keeps its focus.
     ///
     /// Needed for `Nav::go` and `Program::go` only: `Nav::replace` opens
     /// a page in place of the one on screen, and the page under that one
     /// is still covered.
     fn open_over_top(&mut self, fresh: Box<dyn PageObject<A>>, arrival: Arrival) {
         if let Some(&under) = self.back_stack.last() {
-            self.drop_focus_with_children(under);
+            self.drop_focus_with_children(under, FocusToDrop::Caret);
             self.call_with_children(under, |page, host| page.covered(host));
         }
         self.open(fresh, arrival);
