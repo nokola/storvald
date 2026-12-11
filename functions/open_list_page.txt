@@ -1,4 +1,4 @@
-# `open_list_page` at commit 99cfa0529b77667ed87425cbe27821a6f4d30ba3: instructions by function, 1830735 in all.
+# `open_list_page` at commit a09dfac7f7d1f8b7e2fe1c1086cee64c4942f370: instructions by function, 1830741 in all.
 # A function's own code only: what it calls is counted at the called function.
 247463 _int_malloc
 159222 <gogo_ui::runtime::Watchers>::extend
@@ -132,12 +132,12 @@
 70 <turbodot::program::Program<storvald_perf::AppState>>::tap::<gogo_ui::page::NodeId>
 68 <turbodot::page::Plain<storvald_perf::pages::FirstPage, storvald_perf::ui::first_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::handle
 68 <turbodot::program::Program<storvald_perf::AppState>>::page_that_takes
+66 core::slice::memchr::memchr_aligned
 63 <gogo_ui::runtime::Runtime>::disabled::<gogo_ui::page::NodeId>
 62 <alloc::vec::Vec<gogo_ui::runtime::Item> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::runtime::Item, core::iter::adapters::map::Map<core::ops::range::Range<usize>, <storvald_perf::pages::ListPage as turbodot::page::Page<storvald_perf::AppState>>::show::{closure#0}>>>::from_iter
 62 __libc_calloc2
 62 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 62 gogo_ui::runtime::compose_anim
-60 core::slice::memchr::memchr_aligned
 58 core::slice::sort::shared::smallsort::insertion_sort_shift_left::<(gogo_ui::page::NodeId, usize), <[(gogo_ui::page::NodeId, usize)]>::sort_unstable_by_key<usize, gogo_ui::draw::drawn_rect::{closure#1}>::{closure#0}>
 57 <turbodot::pages::PageStack>::add
 55 <gogo_ui::runtime::Runtime>::set_visibility_by_id

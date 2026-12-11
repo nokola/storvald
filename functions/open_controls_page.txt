@@ -1,4 +1,4 @@
-# `open_controls_page` at commit 99cfa0529b77667ed87425cbe27821a6f4d30ba3: instructions by function, 128668 in all.
+# `open_controls_page` at commit a09dfac7f7d1f8b7e2fe1c1086cee64c4942f370: instructions by function, 128674 in all.
 # A function's own code only: what it calls is counted at the called function.
 27341 __memcpy_avx_unaligned_erms
 11818 <gogo_ui::tree::PlacedTree>::build
@@ -76,13 +76,13 @@
 68 <turbodot::program::Program<storvald_perf::AppState>>::page_that_takes
 68 __rustc::__rust_dealloc
 67 <turbodot::page::Plain<storvald_perf::pages::FirstPage, storvald_perf::ui::first_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::handle
+66 core::slice::memchr::memchr_aligned
 63 <gogo_ui::runtime::Runtime>::disabled::<gogo_ui::page::NodeId>
 62 __libc_calloc2
 62 __rustc::__rust_no_alloc_shim_is_unstable_v2
 62 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 62 gogo_ui::runtime::compose_anim
 62 unlink_chunk.isra.0
-60 core::slice::memchr::memchr_aligned
 58 core::slice::sort::shared::smallsort::insertion_sort_shift_left::<(gogo_ui::page::NodeId, usize), <[(gogo_ui::page::NodeId, usize)]>::sort_unstable_by_key<usize, gogo_ui::draw::drawn_rect::{closure#1}>::{closure#0}>
 57 <turbodot::pages::PageStack>::add
 55 gogo_ui::input::scroll_ancestor
