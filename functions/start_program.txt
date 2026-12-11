@@ -1,4 +1,4 @@
-# `start_program` at commit cca4375fef768d9eae19d718b30c24926c0f0b75: instructions by function, 707526 in all.
+# `start_program` at commit 47dc4995dc21da49fe6b28ad785d256ba98b470a: instructions by function, 707512 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
 27627 _int_malloc
@@ -78,7 +78,7 @@
 1068 <swash::metrics::MetricsProxy>::from_font
 1061 harfrust::tag::tags_from_language
 1056 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
-1037 __memcmp_avx2_movbe
+1023 __memcmp_avx2_movbe
 994 <read_fonts::tables::layout::ChainedSequenceContextFormat3>::seq_lookup_records
 984 <parley_engine::shape::shaped_text::FontMetrics>::from_harfrust_font
 967 <gogo_ui::layout::Lay>::size_at_flag'2
@@ -501,7 +501,7 @@
 35 <read_fonts::model::font::tables::Tables>::gsub_data
 35 <read_fonts::tables::gsub::MultipleSubstFormat1>::sequence_offsets_byte_range
 35 <std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<read_fonts::model::font::cache::TableCache<read_fonts::model::font::cache::MetricsTable>>>::initialize<<std::sync::once_lock::OnceLock<read_fonts::model::font::cache::TableCache<read_fonts::model::font::cache::MetricsTable>>>::get_or_init<<read_fonts::model::font::SharedFont>::h_metric_records::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}
-34 0x0000000004e1b680
+34 0x0000000004e1c680
 34 alloc::sync::arcinner_layout_for_value_layout
 34 core::ptr::drop_glue::<gogo_ui::layout::Tables>
 33 <fontique::collection::Collection>::register_fonts
