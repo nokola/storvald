@@ -76,12 +76,14 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT3: How a sentence with parts is translated | P1 | <span style='color:red'>TODO</span> | DESIGN | a sentence cut into pieces is translated piece by piece and reads wrong in languages with another word order |
 | RT4: A picture or a widget inside a line | P2 | <span style='color:red'>TODO</span> | DESIGN | "Press ✓ to save" with the app's own picture cannot be written |
 | RT5: Rich text from Rust | P2 | <span style='color:red'>TODO</span> | DESIGN | a reply or a file read at run time shows as plain text |
-| RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:red'>TODO</span> | DESIGN | a hover on a link, or one new word, lays a whole text out again |
+| RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); PENDING - a timing of a long text laid out whole against paragraph by paragraph (the user's question), then the build; was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
 | RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:red'>TODO</span> the user 2026-12-09: gigabytes are left room for, megabytes are built | DESIGN | a big file is laid out whole before its first line shows |
 | RT8: Editing | P3 | <span style='color:orange'>LATER</span> | DESIGN | an Input is one line of plain text |
 | RT9: Markdown and other text made at run time | P2 | <span style='color:red'>TODO</span> | DESIGN | a Markdown file and an AI's reply show their stars |
 | RT10: A tap on a part of a text | P2 | <span style='color:red'>TODO</span> the user 2026-12-09: a `Run` takes `url=` for a hyperlink; the rest not ruled | DESIGN | a link in a sentence is a Button between two Labels |
 | RT11: Order of building | P2 | <span style='color:red'>TODO</span> | DESIGN | — |
+| RT12: Storvald as a viewer and an editor of code and rich text | P2 | <span style='color:red'>TODO</span> the user 2026-12-11: "Not sure when exactly"; kept in view for every point | DESIGN | Storvald's window cannot show a source file to read, select and copy from |
+| RT13: Pictures and previews inside code | P3 | <span style='color:red'>TODO</span> the user 2026-12-11: an idea, its spelling "likely not final"; kept in view for every point | DESIGN | a comment that names a picture shows as its letters |
 
 ## The points
 
@@ -464,6 +466,32 @@ For goal 5, PROPOSED by Claude, not agreed:
   counts 0 texts laid out; a word added to a 200-paragraph text counts
   1; a label shown twice counts 1.
   DESIGN, confidence high.
+  - DECIDED 2026-12-11 (the user): "yes, build RT6 as proposed". The
+    same message: "also curious abotu paragraph by paragraph vs
+    screen. and afaik paragraph by paragraph layout can take quite
+    some time for long text vs "lay out everything" first time, but
+    I'm not sure. likely multiple investigations needed".
+  - Found 2026-12-11 by Claude, reading the engine and parley 0.14
+    before the build:
+    - parley gives a whole text ONE reading direction, from its first
+      letter that has one (`parley_engine` 0.14, `analysis.rs`,
+      `paragraph_level`). Laid out paragraph by paragraph, each
+      paragraph gets its own, as Unicode's rule for bidirectional
+      text says. Visible: an Arabic paragraph after an English one
+      then reads right to left.
+    - A wrapping label is laid out up to four times at its first
+      show: the layout's measure at the room it has, the renderer's
+      measure at its box's width, the draw, and the narrowest width
+      of a `fill` label (`gogo-ui` `layout.rs` `text_extent`;
+      `gogo-wgpu` `ui.rs`). A label of one line twice.
+    - A lay-out at a width A answers any width from its widest line
+      up to A with the same lines: a line that fits at A fits there,
+      and no more words fit than at A (lines are filled word by word).
+      So the layout's measure and the renderer's draw can share one
+      lay-out.
+    - `#bold` and `#italic` at the end of a font key only paint (a
+      thicker or a slanted raster), yet they are hashed into the keys
+      of the kept lay-out and of the measure.
 
 - P2 · <span style='color:red'>TODO</span> · **RT7: A long text: megabytes, maybe gigabytes.**
   The user's goal 3: "Support for large texts (MBs+ maybe GB),
@@ -591,6 +619,54 @@ For goal 5, PROPOSED by Claude, not agreed:
   5. Blocks and the Markdown widget (RT7, RT9); Storvald's window shows
      its files and replies with it.
   6. Later: the tree and the mapped file (RT7), editing (RT8).
+  DESIGN.
+
+- P2 · <span style='color:red'>TODO</span> · **RT12: Storvald as a viewer and an editor of code and rich text.**
+  The user, 2026-12-11: "I'm also thinking of using storvald as
+  potential viewer and copy/paste of code text and/or editor of code
+  or rich text. Not sure when exactly. but something to consider
+  during analysis." And: "let's track all of these and keep them in
+  mind while designing and analyzing."
+  USER SEES: Storvald's window cannot show a source file to read,
+  select and copy from, and nothing edits more than one line.
+  What it asks of the other points (Claude 2026-12-11, PROPOSED, not
+  agreed):
+  - RT6 and RT7: a source file is thousands of short lines, each a
+    paragraph. Every timing of a long text is made on code as well as
+    on prose.
+  - RT8: an editor of code is a long text with a caret. RT8's places
+    that stay right when text is put in before them, and one
+    paragraph laid out again per key, hold for code as for prose.
+  - A selection runs over many lines and paragraphs; a copy gives
+    plain text for code and the looks too for rich text (goal 11).
+  - Code's colors (a keyword blue, a comment green) are looks that
+    only paint (RT6): coloring a file lays nothing out again.
+  - The engine lays a tab out as one space (`ParleyParts::build` in
+    `crates/gogo-text/src/parley_parts.rs`); code needs tab stops.
+  - A face whose letters are all one width, and long lines that do
+    not wrap and scroll sideways.
+  Check: open Storvald's largest source file and time its first
+  screen; select 100 lines and copy them.
+  DESIGN.
+
+- P3 · <span style='color:red'>TODO</span> · **RT13: Pictures and previews inside code.**
+  The user, 2026-12-11: "another idea I have - code with embedded
+  images e.g. // img src="abc.jpg" in rust code (this is example,
+  likely not final) may be displaying the image inline or to the side
+  etc. or even html previews."
+  USER SEES: a comment that names a picture shows as its letters.
+  What it asks of the other points (Claude 2026-12-11, PROPOSED, not
+  agreed):
+  - Three places for a picture: in a line (RT4's box in a line),
+    between two lines (RT4's row between paragraphs, which Zed calls
+    a block), and beside the text, in a column that scrolls with its
+    line.
+  - The viewer's own reader of the code finds the comment, as RT9's
+    Markdown reader finds a link: the file names a picture, and
+    never makes a widget or runs a handler by itself (goal 7). A
+    preview of HTML is a row between lines that holds a page.
+  - The file stays as it is: the picture is shown, never written into
+    the text, so a copy gives the comment's letters.
   DESIGN.
 
 ## What is out there
