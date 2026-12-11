@@ -25,7 +25,7 @@ gpu = ["ui", "dep:gogo-wgpu", "dep:image", "dep:log", "dep:png", "dep:pollster",
 # Pages in a window: the loop (`Loop`) and `start`; on a phone the
 # engine's Android side (`android`, `panic`) and `start_on_android`.
 # Takes `gpu` with it.
-window = ["gpu", "dep:winit", "dep:jni", "dep:jiff", "dep:arboard", "dep:android_logger", "dep:windows-sys"]
+window = ["gpu", "dep:winit", "dep:jni", "dep:jiff", "dep:arboard", "dep:android_logger", "dep:windows-sys", "dep:windows"]
 # Pages may name `.webp` pictures. png and jpeg need no feature.
 webp = ["dep:image", "image/webp"]
 # Pages may name `.bmp` pictures.
@@ -90,6 +90,12 @@ winit = { version = "0.30.13", features = ["android-game-activity"], optional = 
 # (`DrawWith::CpuThenGpuOnWindows`): boxes only, the letters are the text
 # engine's own. No text, no PNG and no threads of its own.
 vello_cpu = { version = "0.5.0", default-features = false, features = ["std", "u8_pipeline"], optional = true }
+# The color a Direct3D 12 swapchain shows where its last frame does not
+# cover the window (`window_color::color_behind_frames`): one call on the
+# swapchain wgpu hands out, which is this crate's type. Version: the one
+# turbodot-wgpu builds with, so the types are the same and no second copy
+# is compiled.
+windows = { version = "0.62", default-features = false, features = ["Win32_Graphics_Dxgi"], optional = true }
 # The window's color before its first frame (`window_color`). Version:
 # the one winit builds with, so no second copy is compiled.
 windows-sys = { version = "0.52.0", default-features = false, features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"], optional = true }

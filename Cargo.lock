@@ -2668,6 +2668,7 @@ dependencies = [
  "serde_json",
  "turbodot-wgpu",
  "vello_cpu",
+ "windows",
  "windows-sys 0.52.0",
  "winit",
 ]

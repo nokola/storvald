@@ -409,6 +409,39 @@ unsafe extern "system" fn picture_proc(hwnd: isize, message: u32, wparam: usize,
 #[cfg(not(target_os = "windows"))]
 pub(crate) fn stop_filling(_window: &Window) {}
 
+/// Sets the color `surface`'s swapchain shows where its last frame does
+/// not cover the window.
+///
+/// Needed while a window is resized: turbodot-wgpu makes a window's
+/// Direct3D 12 swapchain unscaled, so the last frame keeps its size
+/// until the next one, and the strip a growing window uncovers would be
+/// black for that time.
+///
+/// Does nothing on another backend than Direct3D 12, and before the
+/// surface's first configure: there is no swapchain yet.
+///
+/// The color shows with the next frame presented.
+#[cfg(target_os = "windows")]
+pub(crate) fn color_behind_frames(surface: &wgpu::Surface<'static>, rgb: [u8; 3]) {
+    use windows::Win32::Graphics::Dxgi::DXGI_RGBA;
+
+    // SAFETY: the swapchain is told a color and nothing else: no
+    // resource of wgpu's is destroyed or put in a state wgpu does not
+    // know.
+    let Some(dx12_surface) = (unsafe { surface.as_hal::<wgpu::hal::api::Dx12>() }) else { return };
+    let Some(swapchain) = dx12_surface.swap_chain() else { return };
+    let [r, g, b]: [f32; 3] = rgb.map(|part: u8| f32::from(part) / 255.0);
+    let color = DXGI_RGBA { r, g, b, a: 1.0 };
+    // SAFETY: `swapchain` is wgpu's live swapchain, and `color` lives
+    // through the call.
+    if let Err(e) = unsafe { swapchain.SetBackgroundColor(&color) } {
+        log::warn!("TURBODOT_SURFACE the swapchain's background color was refused: {e}");
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub(crate) fn color_behind_frames(_surface: &wgpu::Surface<'static>, _rgb: [u8; 3]) {}
+
 /// Windows' form of a color: red in the lowest byte.
 #[cfg(any(target_os = "windows", test))]
 fn colorref(rgb: [u8; 3]) -> u32 {

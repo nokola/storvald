@@ -140,6 +140,10 @@ struct Gfx {
     /// the next frame configures again before it acquires, and draws
     /// nothing until one takes.
     needs_configure: bool,
+    /// The surface's swapchain was told the color to show where a frame
+    /// does not cover the window (`window_color::color_behind_frames`).
+    /// A new surface has a new swapchain, which was not.
+    is_surface_colored: bool,
     /// When a frame that could not draw is tried again.
     retry: DrawRetry,
     /// The depth buffer of a program whose pages ask for one
@@ -179,7 +183,7 @@ pub(crate) fn configure_surface(device: &wgpu::Device, surface: &wgpu::Surface<'
 
 impl Gfx {
     fn new(core: GfxCore) -> Gfx {
-        Gfx { core, needs_configure: true, retry: DrawRetry::new(), depth: None }
+        Gfx { core, needs_configure: true, is_surface_colored: false, retry: DrawRetry::new(), depth: None }
     }
 
     /// Makes the depth buffer for this frame's pass when the program's
@@ -214,7 +218,10 @@ impl Gfx {
             // wgpu-hal panics (not Err) when Android refuses the window, as
             // in `start_gpu`.
             match catch_panic(|| self.core.instance.create_surface(window)) {
-                Ok(Ok(surface)) => self.core.surface = Some(surface),
+                Ok(Ok(surface)) => {
+                    self.core.surface = Some(surface);
+                    self.is_surface_colored = false;
+                }
                 Ok(Err(e)) => {
                     log::warn!("TURBODOT_SURFACE new surface refused: {e}");
                     return;
@@ -1151,13 +1158,18 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         None
     }
 
-    /// The color a PC's window is filled with until its first frame:
-    /// first page's own `background=` when it is opaque, else the color
-    /// behind the pages (`StartOptions::background`).
+    /// The color a PC's window shows where no frame covers it: all of it
+    /// until its first frame, and the strip a resize uncovers until the
+    /// next frame. First page's own `background=` when it is opaque,
+    /// else the color behind the pages (`StartOptions::background`).
     ///
     /// Needed so the window is the program's color from its first
-    /// moment on screen, with no line in the app for it.
-    fn color_before_first_frame(&self) -> [u8; 3] {
+    /// moment on screen and through a resize, with no line in the app
+    /// for it.
+    ///
+    /// The first page's color also after the program went to another
+    /// page.
+    fn color_with_no_frame(&self) -> [u8; 3] {
         if let Some(color) = self.ui.program.first_page_background() {
             return [color.0[0], color.0[1], color.0[2]];
         }
@@ -2223,6 +2235,17 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         let shot: Option<Shot> = self.options.shot.clone();
         let screen: WholeSizePx = WholeSizePx::new(gfx.core.config.width, gfx.core.config.height);
         let UiFrame { px_per_epx, is_animating, app, pages_frame, ui_start, ui_allocs_at }: UiFrame = self.frame_ui(screen, &window);
+        // Once a surface, here: its swapchain exists (a frame of it was
+        // just acquired), and this frame's present shows the color.
+        if self.gfx.as_ref().is_some_and(|gfx| !gfx.is_surface_colored) {
+            let color: [u8; 3] = self.color_with_no_frame();
+            if let Some(gfx) = self.gfx.as_mut() {
+                if let Some(surface) = gfx.core.surface.as_ref() {
+                    window_color::color_behind_frames(surface, color);
+                }
+                gfx.is_surface_colored = true;
+            }
+        }
         let Some(gfx) = self.gfx.as_mut() else { return };
         let pictures_start = Instant::now();
         let pictures_allocs_at: u64 = alloc_count::allocations();
@@ -2796,6 +2819,21 @@ fn gpu_thread_wakes_loop(has_waker: bool, is_scripted_run: bool) -> bool {
     has_waker && !is_scripted_run
 }
 
+/// Whether a resize step draws its frame before the step is over, ahead
+/// of the redraw request that follows it.
+///
+/// Needed on Windows, where a window dragged by an edge shows, until the
+/// next frame, its last frame at the old size and the window's color in
+/// the strip it grew by: drawn inside the step, the next frame is there
+/// sooner (0.2 ms in a measured drag, and the strip showed less to the
+/// eye).
+///
+/// Not before the GPU's first frame: a start's frames keep their own
+/// order. Not on other systems: not seen there.
+fn draws_inside_resize_step(is_windows: bool, gpu_frames_drawn: u64) -> bool {
+    is_windows && gpu_frames_drawn > 0
+}
+
 /// Returns `WaitUntil` for a time to wake at, `Wait` on Android and for
 /// a desktop idle wait, `Poll` otherwise.
 fn control_flow_between_frames(on_android: bool, idle_wait: bool, wake_at: Option<Instant>) -> ControlFlow {
@@ -2913,7 +2951,7 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
             }
             let window = Arc::new(event_loop.create_window(attrs).expect("window"));
             // Before the window is shown: Windows erases it as it shows it.
-            window_color::fill(&window, self.color_before_first_frame());
+            window_color::fill(&window, self.color_with_no_frame());
             self.window = Some(window.clone());
             // The first frame, drawn on the CPU before the window is
             // shown: Windows copies it in as it shows the window.
@@ -3078,6 +3116,9 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
                     if let Some(surface) = gfx.core.surface.as_ref() {
                         gfx.needs_configure = !configure_surface(&gfx.core.device, surface, &gfx.core.config);
                     }
+                }
+                if draws_inside_resize_step(cfg!(target_os = "windows"), self.frames_drawn) {
+                    self.redraw();
                 }
             }
             WindowEvent::RedrawRequested => {
@@ -3758,6 +3799,15 @@ pub(crate) mod tests {
         assert!(gpu_thread_wakes_loop(true, false));
         assert!(!gpu_thread_wakes_loop(false, false), "nothing to wake it with");
         assert!(!gpu_thread_wakes_loop(true, true), "a `--shot` run always turns");
+    }
+
+    /// A resize step draws its own frame on Windows once the GPU has
+    /// drawn one, and nowhere else.
+    #[test]
+    fn a_resize_step_draws_its_frame_on_windows_once_the_gpu_draws() {
+        assert!(draws_inside_resize_step(true, 1));
+        assert!(!draws_inside_resize_step(true, 0), "a start's frames keep their own order");
+        assert!(!draws_inside_resize_step(false, 1), "not seen on another system");
     }
 
     /// Windows starts on Direct3D 12 alone only when nobody named a
