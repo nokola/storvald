@@ -547,9 +547,8 @@ fn a_face_added_later_shapes_under_its_key() {
 
 /// `take_work` counts each costly step when it ran, and nothing for a
 /// text the engine has seen: a new short text is laid out once to
-/// measure it and once more to draw it, and each of its letters is drawn
-/// once. (A long text is laid out once for both:
-/// `a_text_is_laid_out_once_for_its_measures_and_its_draw`.)
+/// measure it, its draw reads that lay-out, and each of its letters is
+/// drawn once.
 ///
 /// Needed so a host can see a text laid out more often than that: every
 /// count here is a lookup that found nothing.
@@ -564,7 +563,7 @@ fn the_work_counts_each_lay_out_each_shape_and_each_letter_drawn() {
     assert!(work.seconds_laying_out > 0.0);
     e.shape("Hello", px(24.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
     let work = e.take_work();
-    assert_eq!((work.texts_laid_out, work.lines_broken_again, work.shapes_to_draw, work.pages_added), (1, 0, 1, 1), "the draw lays the short text out once more, and its letters make the atlas's first page");
+    assert_eq!((work.texts_laid_out, work.lines_broken_again, work.shapes_to_draw, work.pages_added), (0, 0, 1, 1), "the draw reads the measure's lay-out, and its letters make the atlas's first page");
     assert!((4..=5).contains(&work.letters_drawn), "H, e, l, o, and the second l when it sits at another part of a pixel: {}", work.letters_drawn);
     e.measure("Hello", px(24.0), None, None);
     e.shape("Hello", px(24.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
@@ -988,7 +987,9 @@ fn work_of_showing(e: &mut TextEngine, text: &str) -> (u32, u32, u32) {
 /// A long text (`LAYOUT_KEPT_FROM_BYTES`) shown for the first time is
 /// laid out once, whoever asks first: its measure, the width of its
 /// longest word, a measure at the width it is drawn at and its draw all
-/// read one lay-out. Another width breaks that lay-out's lines again.
+/// read one lay-out. The renderer's width, a hair narrower than the
+/// layout's, breaks its lines the same, and they are not broken again.
+/// A width that breaks them otherwise breaks that lay-out's lines again.
 ///
 /// Red when one of them lays the text out by itself: a file's text was
 /// laid out four times in the frame that first showed it, which was most
@@ -1006,7 +1007,7 @@ fn a_text_is_laid_out_once_for_its_measures_and_its_draw() {
     let drawn: SizePx = e.measure(text, px(20.0), Some(Px(160.0)), None);
     let quads: Vec<GlyphQuad> = e.shape(text, px(20.0), Some(Px(160.0)), None, Px(0.0), Px(0.0), Px(160.0), 0);
     let work: TextWork = e.take_work();
-    assert_eq!((work.texts_laid_out, work.lines_broken_again, work.shapes_to_draw), (1, 1, 1), "one lay-out; the renderer's width breaks its lines again: {work:?}");
+    assert_eq!((work.texts_laid_out, work.lines_broken_again, work.shapes_to_draw), (1, 0, 1), "one lay-out, its lines broken once: {work:?}");
     assert!(measured == drawn && measured.h > Px(60.0), "the precondition: the text wraps to several lines: {measured:?}");
 
     let narrow: SizePx = e.measure(text, px(20.0), Some(Px(100.0)), None);
@@ -1022,6 +1023,132 @@ fn a_text_is_laid_out_once_for_its_measures_and_its_draw() {
     let alone: Vec<GlyphQuad> = engine().shape(text, px(20.0), Some(Px(160.0)), None, Px(0.0), Px(0.0), Px(160.0), 0);
     assert_eq!(quads.iter().map(place).collect::<Vec<_>>(), alone.iter().map(place).collect::<Vec<_>>());
     assert!(quads.len() > 40, "{} quads", quads.len());
+}
+
+/// A short text (`LAYOUT_KEPT_FROM_BYTES`) shown for the first time is
+/// laid out once too: its measure at the room a layout gives it, the
+/// width of its longest word, the renderer's measure at its box a hair
+/// narrower and its draw all read where its glyphs sit. A width that
+/// breaks its lines otherwise lays it out again.
+///
+/// Red when the draw lays the text out by itself: every label of a page
+/// was laid out twice at its first show, and a wrapping label up to four
+/// times.
+#[test]
+fn a_short_text_is_laid_out_once_for_its_measures_and_its_draw() {
+    let mut e = engine();
+    let text: &str = "hello wonderful world, and more";
+    assert!(text.len() < LAYOUT_KEPT_FROM_BYTES, "the precondition: a short text");
+    e.take_work();
+    // As a layout asks, then a renderer: the layout's wrap width is a
+    // hair wider than the box the renderer draws in.
+    let measured: SizePx = e.measure(text, px(20.0), Some(Px(160.01)), None);
+    let narrowest: Px = e.narrowest_wrap(text, px(20.0), None);
+    let drawn: SizePx = e.measure(text, px(20.0), Some(Px(160.0)), None);
+    let quads: Vec<GlyphQuad> = e.shape(text, px(20.0), Some(Px(160.0)), None, Px(0.0), Px(0.0), Px(160.0), 0);
+    let work: TextWork = e.take_work();
+    assert_eq!((work.texts_laid_out, work.shapes_to_draw), (1, 1), "one lay-out: {work:?}");
+    assert!(measured == drawn && measured.h > Px(40.0), "the precondition: the text wraps: {measured:?}");
+
+    // A label of one line, measured with no wrap as a layout does, then
+    // drawn.
+    e.measure("Save", px(20.0), None, None);
+    e.shape("Save", px(20.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
+    assert_eq!(e.take_work().texts_laid_out, 1, "a label of one line");
+
+    let narrow: SizePx = e.measure(text, px(20.0), Some(Px(100.0)), None);
+    assert_eq!(e.take_work().texts_laid_out, 1, "a width that breaks its lines otherwise lays it out again");
+    assert!(narrow.h > measured.h, "more lines at the narrower width");
+
+    // Each answer is the one an engine gives that lays the text out for
+    // that question alone.
+    let place = |quad: &GlyphQuad| (quad.x, quad.y, quad.w, quad.h);
+    assert_eq!(engine().measure(text, px(20.0), Some(Px(100.0)), None), narrow);
+    assert_eq!(engine().narrowest_wrap(text, px(20.0), None), narrowest);
+    let alone: Vec<GlyphQuad> = engine().shape(text, px(20.0), Some(Px(160.0)), None, Px(0.0), Px(0.0), Px(160.0), 0);
+    assert_eq!(quads.iter().map(place).collect::<Vec<_>>(), alone.iter().map(place).collect::<Vec<_>>());
+}
+
+/// Drops every measure, shape and lay-out `e` kept: a locale set and set
+/// back.
+fn forget_texts(e: &mut TextEngine) {
+    e.set_locale("de");
+    e.set_locale("en-US");
+}
+
+/// What the engine kept of a text laid out at one width answers a
+/// question at another width as a lay-out at that width does: the same
+/// size and the same glyphs, for every pair of 37 widths and no width,
+/// for short and long texts, with line ends of their own, with wide gaps
+/// at the ends of lines, and for widths narrower than a word.
+///
+/// Needed because the engine answers a width that breaks a kept text's
+/// lines the same with no new lay-out and no new breaking of its lines:
+/// red when it answers a width that breaks them otherwise.
+#[test]
+fn a_kept_lay_out_answers_another_width_as_a_lay_out_at_it_does() {
+    let texts: [&str; 4] = [
+        "hello wonderful world, and more",
+        "one two\nthree four five six\nseven",
+        "a  b   c    d     wide gaps between words",
+        "hello wonderful world, and some more words after them, enough to be long",
+    ];
+    assert!(texts[3].len() >= LAYOUT_KEPT_FROM_BYTES && texts[0].len() < LAYOUT_KEPT_FROM_BYTES, "the precondition: short texts and a long one");
+    let size: TextPx = px(20.0);
+    let widths: Vec<Option<Px>> = std::iter::once(None).chain((4..41).map(|step| Some(Px(step as f32 * 9.5)))).collect();
+    // A quad's place and size, and a text's size with its quads.
+    type QuadPlace = (i32, i32, i32, i32);
+    type Answer = (SizePx, Vec<QuadPlace>);
+    let place = |quad: &GlyphQuad| -> QuadPlace { (quad.x.0 as i32, quad.y.0 as i32, quad.w.0 as i32, quad.h.0 as i32) };
+    let mut alone: TextEngine = engine();
+    let mut e: TextEngine = engine();
+    for text in texts {
+        let answers_alone: Vec<Answer> = widths
+            .iter()
+            .map(|width| {
+                forget_texts(&mut alone);
+                let size_alone: SizePx = alone.measure(text, size, *width, None);
+                (size_alone, alone.shape(text, size, *width, None, Px(0.0), Px(0.0), Px(0.0), 0).iter().map(place).collect())
+            })
+            .collect();
+        for first in &widths {
+            for (asked, answer_alone) in widths.iter().zip(&answers_alone) {
+                forget_texts(&mut e);
+                e.measure(text, size, *first, None);
+                let measured: SizePx = e.measure(text, size, *asked, None);
+                let shaped: Vec<QuadPlace> = e.shape(text, size, *asked, None, Px(0.0), Px(0.0), Px(0.0), 0).iter().map(place).collect();
+                assert_eq!(&(measured, shaped), answer_alone, "{text:?} laid out at {first:?}, asked at {asked:?}");
+            }
+        }
+    }
+}
+
+/// A label that turns bold or italic (`#bold`, `#italic` on its font
+/// key) is not laid out again: those draw its letters thicker or
+/// slanted, where they were. Its letters are drawn anew.
+///
+/// Red when the style is in the key of a lay-out or a measure: a label
+/// that turned bold at a hover was laid out again.
+#[test]
+fn a_label_that_turns_bold_is_not_laid_out_again() {
+    let mut e = engine();
+    let key: &str = "assets/Fonts/Roboto Regular.ttf";
+    let bold: String = styled_key(key, true, false);
+    let italic: String = styled_key(key, false, true);
+    let long: &str = "hello wonderful world, and some more words after them, enough to be long";
+    for text in ["Save changes?", long] {
+        e.take_work();
+        let plain: SizePx = e.measure(text, px(20.0), Some(Px(200.0)), Some(key));
+        e.shape(text, px(20.0), Some(Px(200.0)), Some(key), Px(0.0), Px(0.0), Px(200.0), 0);
+        assert_eq!(e.take_work().texts_laid_out, 1, "the precondition: {text:?} laid out");
+        for styled in [&bold, &italic] {
+            assert_eq!(e.measure(text, px(20.0), Some(Px(200.0)), Some(styled)), plain, "{styled}: the same size");
+            assert_eq!(e.take_work(), TextWork::default(), "{styled}: its measure is a lookup");
+            e.shape(text, px(20.0), Some(Px(200.0)), Some(styled), Px(0.0), Px(0.0), Px(200.0), 0);
+            let work: TextWork = e.take_work();
+            assert!(work.texts_laid_out == 0 && work.shapes_to_draw == 1 && work.letters_drawn > 0, "{text:?} {styled}: shaped and drawn, not laid out: {work:?}");
+        }
+    }
 }
 
 /// Of a long text only the lines that show get quads, and only their
@@ -1109,19 +1236,19 @@ fn a_font_added_later_leaves_alone_the_texts_their_own_font_drew_whole() {
     let with_a_missing_letter: &str = "Hi \u{0633}";
     assert!(!e.has_glyph('\u{0633}'), "the precondition: Roboto has no Arabic");
     let (laid_out, shaped, _) = work_of_showing(&mut e, own);
-    assert_eq!((laid_out, shaped), (3, 1), "the precondition: a new short text is laid out for its size, for its narrowest width and for its draw");
+    assert_eq!((laid_out, shaped), (2, 1), "the precondition: a new short text is laid out for its size and for its narrowest width; its draw reads the lay-out");
     work_of_showing(&mut e, with_a_missing_letter);
 
     // Another Roboto file as a fallback: it has no Arabic either.
     assert!(e.add_fallback_font_file(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/Fonts/Roboto Bold.ttf"))));
     assert_eq!(work_of_showing(&mut e, own), (0, 0, 0), "a text of one font is kept over a font added");
-    assert_eq!(work_of_showing(&mut e, with_a_missing_letter), (3, 1, 0), "a text with a missing letter is laid out and shaped again; its letters are in the atlas");
+    assert_eq!(work_of_showing(&mut e, with_a_missing_letter), (2, 1, 0), "a text with a missing letter is laid out and shaped again; its letters are in the atlas");
     assert_eq!(work_of_showing(&mut e, with_a_missing_letter), (0, 0, 0), "and kept from then on");
 
     e.load_system_fonts();
     assert_eq!(work_of_showing(&mut e, own), (0, 0, 0), "a text of one font is kept over the device's fonts");
     let (measured, shaped, _) = work_of_showing(&mut e, with_a_missing_letter);
-    assert_eq!((measured, shaped), (3, 1), "a text with a missing letter is laid out and shaped again after the device's fonts");
+    assert_eq!((measured, shaped), (2, 1), "a text with a missing letter is laid out and shaped again after the device's fonts");
 }
 
 /// A text with a letter another font drew is measured and shaped again
@@ -1139,7 +1266,7 @@ fn a_font_added_later_has_a_text_with_a_fallback_letter_shaped_again() {
     work_of_showing(&mut e, with_a_fallback_letter);
     assert!(e.add_fallback_font_file(Path::new("C:/Windows/Fonts/seguiemj.ttf")));
     assert_eq!(work_of_showing(&mut e, "Hi"), (0, 0, 0), "a text of one font is kept");
-    assert_eq!(work_of_showing(&mut e, with_a_fallback_letter), (3, 1, 0), "a text with a letter of another font is laid out and shaped again");
+    assert_eq!(work_of_showing(&mut e, with_a_fallback_letter), (2, 1, 0), "a text with a letter of another font is laid out and shaped again");
 }
 
 /// The texel of a big glyph at column `x` of row `y`: its bytes.

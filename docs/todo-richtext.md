@@ -76,7 +76,7 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT3: How a sentence with parts is translated | P1 | <span style='color:red'>TODO</span> | DESIGN | a sentence cut into pieces is translated piece by piece and reads wrong in languages with another word order |
 | RT4: A picture or a widget inside a line | P2 | <span style='color:red'>TODO</span> | DESIGN | "Press ✓ to save" with the app's own picture cannot be written |
 | RT5: Rich text from Rust | P2 | <span style='color:red'>TODO</span> | DESIGN | a reply or a file read at run time shows as plain text |
-| RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); PENDING - the user's pick of what a long text keeps (open point 12: a group of paragraphs of a few KB, PROPOSED); building the short label's kept form and the looks that only paint; was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
+| RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); built 2026-12-11: a short label laid out once for its measures and its draw, a lay-out that answers every width that breaks its lines the same, `#bold` and `#italic` out of a lay-out's key; PENDING - the user's pick of what a long text keeps (open point 12: a group of paragraphs of a few KB, PROPOSED); was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
 | RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:red'>TODO</span> the user 2026-12-09: gigabytes are left room for, megabytes are built | DESIGN | a big file is laid out whole before its first line shows |
 | RT8: Editing | P3 | <span style='color:orange'>LATER</span> | DESIGN | an Input is one line of plain text |
 | RT9: Markdown and other text made at run time | P2 | <span style='color:red'>TODO</span> | DESIGN | a Markdown file and an AI's reply show their stars |
@@ -562,6 +562,55 @@ For goal 5, PROPOSED by Claude, not agreed:
     (RT12) is the exception: a line of code is one line on screen, so
     its heights are known with no lay-out, and its first screen can be
     laid out alone under an exact scroll bar.
+  - Built 2026-12-11 by Claude, the parts that do not wait on open
+    point 12 (`crates/gogo-text`):
+    - A short text keeps where its glyphs sit, line by line
+      (`TextPlaces`), in two buffers all short texts share: its
+      measures and its draw read one lay-out. A wrapping label was laid
+      out up to four times at its first show, a label of one line
+      twice; each is laid out once.
+    - A lay-out answers every width that breaks its lines the same
+      (`Breaks::answers`): the renderer's measure and draw, at a box a
+      hair narrower than the room the layout measured at, lay nothing
+      out and break no line again, for a short text and a long one.
+    - `#bold` and `#italic` are out of the keys of a lay-out and of a
+      measure: a label that turns bold is drawn anew, not laid out
+      again. A color never was in them: a hover that changes a button's
+      look lays out no text and shapes none.
+    - The engine's maps keyed by a text's hash take that hash as it is,
+      not hashed a second time: a kept answer costs about 100
+      instructions less.
+    - Not built: a paragraph, or a group of them, as the unit a long
+      text keeps (open point 12).
+    - Tests, each red with its rule broken: in `crates/gogo-text/tests/text_engine.rs`
+      `a_short_text_is_laid_out_once_for_its_measures_and_its_draw`,
+      `a_kept_lay_out_answers_another_width_as_a_lay_out_at_it_does`
+      (38 widths by 38 and four texts: the same size and the same
+      glyphs as a lay-out at the width asked), and
+      `a_label_that_turns_bold_is_not_laid_out_again`; in the notes
+      example `a_hover_lays_out_no_text`.
+    - Measured 2026-12-11 by Claude: this PC, a release build, the
+      engine alone, 137 labels (the perf program's 69 texts, 60 list
+      rows, and 8 sentences that wrap at 200 px), the median of 300
+      runs, three rounds of each:
+
+      | 137 labels | before (Storvald `c791c59`) | after |
+      |---|---|---|
+      | the layout's measures, first show | 796 to 805 µs, 284 allocations | 781 to 788 µs, 268 |
+      | the layout's measures, then the renderer's measure and draw | 2,044 to 2,052 µs, 922 | 982 to 1,008 µs, 622 |
+      | the renderer's measure and draw alone | 1,234 to 1,245 µs, 638 | 206 µs, 354 |
+      | the layout's measures again, ten times, all kept | 110 to 113 µs | 84 µs |
+
+    - The perf program's exact counts (`perf/expected_counts.txt`):
+      `start_program` allocations 244 to 248, the shared buffers and
+      the list of fonts made at a program's first text; no other count
+      moved. The perf program measures its texts and draws none, so
+      its counts do not show the draw's gain.
+    - Tried first and dropped: each short text's places in lists of
+      their own. The layout's measures cost 16 % more (906 to 919 µs)
+      and a list page's first frame made 207 allocations more (1,009
+      to 1,216). The shared buffers, the hash taken as it is, and a run's
+      font found with no map took both back.
 
 - P2 · <span style='color:red'>TODO</span> · **RT7: A long text: megabytes, maybe gigabytes.**
   The user's goal 3: "Support for large texts (MBs+ maybe GB),

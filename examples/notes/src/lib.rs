@@ -282,6 +282,27 @@ mod tests {
         assert_eq!(again.letters_drawn, 0, "{again:?}");
     }
 
+    /// A hover that changes a button's look lays out no text and shapes
+    /// none: the frame after it draws the button's text from what the
+    /// text engine kept.
+    ///
+    /// Needed for every `when hovered` look: red when a hover lays the
+    /// page's texts out again or shapes them again.
+    #[test]
+    fn a_hover_lays_out_no_text() {
+        let mut program: Program<AppState> = started(AppState::default());
+        frame(&mut program, 0.016);
+        let before: turbodot::Picture = turbodot::debug_cpu_picture(&mut program).expect("drawn on the CPU");
+        let _ = program.assets().text.borrow_mut().take_work();
+        let over_add_note: PointEpx = program.ui().layout().expect("laid out").rect(HOME.add_note).center();
+        assert!(program.hover(over_add_note), "the precondition: the home page is under the mouse");
+        frame(&mut program, 0.016);
+        let hovered: turbodot::Picture = turbodot::debug_cpu_picture(&mut program).expect("drawn on the CPU");
+        let work: gogo_text::TextWork = program.assets().text.borrow_mut().take_work();
+        assert!(hovered.pixels.Bytes != before.pixels.Bytes, "the precondition: the button shows its hovered look");
+        assert_eq!((work.texts_laid_out, work.lines_broken_again, work.shapes_to_draw, work.letters_drawn), (0, 0, 0, 0), "{work:?}");
+    }
+
     /// The settings page's file as a part of the home page, marked to
     /// be warmed.
     struct WarmedPart;

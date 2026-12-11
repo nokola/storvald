@@ -947,6 +947,9 @@ ideas, and what the code says:
   - A short label is laid out again at each question (its size, its
     draw); a long text is laid out once. Waits for rich text
     ([todo-richtext.md](todo-richtext.md) RT6).
+    - DONE 2026-12-11 (RT6): a short label is laid out once for its
+      measures and its draw; the numbers are in
+      [todo-richtext.md](todo-richtext.md) RT6.
   - A frame that shows letters for the first time draws them and sends
     their texture's rows to the GPU in that frame.
   - GitHub's Windows test job takes 516 to 520 s since debug builds

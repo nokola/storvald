@@ -29,13 +29,15 @@
 //! stack: a text box then shows exactly the emoji the keyboard offered,
 //! on every Android version and from every phone maker.
 //!
-//! A long text is LAID OUT once: its letters turned into glyphs, the
-//! costly step. The engine keeps that lay-out (`LAYOUT_KEPT_FROM_BYTES`),
+//! A text is LAID OUT once: its letters turned into glyphs, the costly
+//! step. The engine keeps a long text's lay-out (`LAYOUT_KEPT_FROM_BYTES`),
 //! and the text's measure at any width, the width of its longest word
 //! and its glyph quads all read it; another width only breaks its lines
-//! again. Quads are made line by line, and for the lines a caller says
-//! show (`TextEngine::shape_visible_into`): a long text costs what is in
-//! view, and a text with no line in view costs a lookup.
+//! again. A short text keeps where its glyphs sit (`TextPlaces`), which
+//! its measures and its draw read. Quads are made line by line, and for
+//! the lines a caller says show (`TextEngine::shape_visible_into`): a
+//! long text costs what is in view, and a text with no line in view
+//! costs a lookup.
 //!
 //! Faces arrive two ways: the page fonts at construction, and later by
 //! key. A later face is a file's bytes (`add_face`: the file is parsed
@@ -48,7 +50,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::hash::{Hash, Hasher};
+use std::hash::{BuildHasherDefault, Hash, Hasher};
 use std::num::NonZeroU32;
 use std::ops::Range;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -58,7 +60,7 @@ use gogo_ui::layout::TextMeasure;
 use gogo_ui::{Epx, FontKey, ImageKey, Px, PxPerEpx, SizeEpx, SizePx, WholeSizePx};
 
 mod parley_parts;
-use parley_parts::{Face, KeptLayout, Lines};
+use parley_parts::{Face, KeptLayout, Lines, TakenText, TextPlaces};
 
 /// The gap between two lines of a label, in epx: none above the first
 /// line, none below the last.
@@ -119,16 +121,17 @@ impl TextPx {
 pub const CACHE_CAP: usize = 4096;
 
 /// The length from which a text's lay-out is kept: a text of this many
-/// bytes or more is laid out once for all its measures and its draw. A
-/// shorter text is laid out for each of them, in the engine's own
-/// layout.
+/// bytes or more keeps a copy of `parley`'s lay-out, whose lines can be
+/// broken again at any width. A shorter text keeps where its glyphs sit
+/// (`TextPlaces`), and is laid out again for a width that breaks its
+/// lines otherwise.
 ///
-/// Needed as a limit because a kept lay-out is a copy of `parley`'s
-/// layout, about 20 allocations. For a label of a few words that is
-/// three times what laying it out a second time allocates: kept for
-/// every text, a list page's first frame went from 1,000 allocations to
-/// 3,000. For a sentence or more the copy is small beside the lay-out
-/// it saves.
+/// Needed as a limit because a copy of `parley`'s layout is about 20
+/// allocations. For a label of a few words that is three times what
+/// laying it out a second time allocates: kept for every text, a list
+/// page's first frame went from 1,000 allocations to 3,000. A short
+/// text's places go into buffers all short texts share. For a sentence
+/// or more the copy is small beside the lay-out it saves.
 pub const LAYOUT_KEPT_FROM_BYTES: usize = 64;
 
 /// Lay-outs the engine keeps before it drops them all.
@@ -142,6 +145,23 @@ pub const LAYOUT_KEPT_FROM_BYTES: usize = 64;
 /// out again when it is next measured at a new width, or when more of
 /// its lines come into view.
 pub const LAYOUTS_KEPT: usize = 1024;
+
+/// Glyphs the short texts' places may hold, together
+/// (`TextPlaces`), before the engine drops them all: about 2.5 MB.
+///
+/// Needed because a short text laid out again at another width leaves
+/// its earlier places behind in the engine's buffer.
+///
+/// Dropping them costs no frame by itself, as `LAYOUTS_KEPT`.
+pub const SHORT_TEXT_GLYPHS_KEPT: usize = 128 * 1024;
+
+/// Room the short texts' buffers take at their first use: glyphs, and
+/// lines and texts in proportion (about 100 KB in all).
+///
+/// Needed so the places of a page's texts go into buffers allocated
+/// once, not into ones that grow text by text: grown from nothing, a
+/// list page's first frame made 16 allocations more.
+const SHORT_TEXT_GLYPHS_AT_START: usize = 4096;
 
 /// Bytes of text the kept lay-outs may be of, together, before the
 /// engine drops them all: about 15 MB of lay-outs.
@@ -877,11 +897,12 @@ fn note_big_glyphs_shaped(big_glyphs: &mut HashMap<BigGlyphId, KeptBigGlyph>, cl
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TextWork {
     /// Texts laid out: their letters turned into glyphs and their lines
-    /// broken, the costliest step. A long text (`LAYOUT_KEPT_FROM_BYTES`)
-    /// once in one size and font, at its first measure or draw,
-    /// whichever asks first, and again only after its kept lay-out was
-    /// dropped (`LAYOUTS_KEPT`). A shorter text once for each measure at
-    /// a new width, for its narrowest width and for its draw.
+    /// broken, the costliest step. Once in one size and face, at a text's
+    /// first measure or draw, whichever asks first, and again only after
+    /// what the engine kept of it was dropped (`LAYOUTS_KEPT`,
+    /// `CACHE_CAP`). A short text (`LAYOUT_KEPT_FROM_BYTES`) also at a
+    /// width that breaks its lines otherwise, and for its narrowest width
+    /// when none of its lay-outs was at a width.
     pub texts_laid_out: u32,
     pub seconds_laying_out: f32,
     /// Kept lay-outs whose lines were broken again: for a measure or a
@@ -941,13 +962,17 @@ pub struct TextEngine {
     /// engine serves every page, and their `StrId`s overlap, so the text
     /// itself is hashed, not its id. A 64-bit collision would return a
     /// wrong size for one string in ~10^19; accepted.
-    measure_cache: HashMap<u64, KeptMeasure>,
+    measure_cache: HashKeyed<KeptMeasure>,
     /// Keyed by a hash of (text, size, width, font, box_w, halign).
-    shape_cache: HashMap<u64, KeptShape>,
+    shape_cache: HashKeyed<KeptShape>,
     /// A long text's lay-out (`LAYOUT_KEPT_FROM_BYTES`), keyed by a hash
-    /// of (text, size, font): the measures and the shapes of that text
-    /// at every width read it (`take_layout`).
-    layouts: HashMap<u64, KeptLayout>,
+    /// of (text, size, face): the measures and the shapes of that text
+    /// at every width read it (`take_text`).
+    layouts: HashKeyed<KeptLayout>,
+    /// A short text's glyph places, keyed as `layouts`: its measures and
+    /// its shapes at every width that breaks its lines the same read
+    /// them (`take_text`).
+    short_texts: HashKeyed<TextPlaces>,
     /// The bytes of the texts `layouts` holds (`LAYOUT_TEXT_BYTES_KEPT`).
     layout_text_bytes: usize,
     /// The big glyphs kept: the ones a slot or a kept shape may name.
@@ -969,6 +994,35 @@ pub struct TextEngine {
 /// `TextEngine::narrowest_wrap` answer. Needed so that answer never shares
 /// an entry with a `measure` of the same text: alignments are 0, 1 and 2.
 const NARROWEST_WRAP_KEY: u8 = u8::MAX;
+
+/// A hasher for a key that is a hash already (`cache_key`,
+/// `layout_key`): the key is its own hash.
+///
+/// Needed because a layout asks the engine for the same measures again
+/// at every pass, and hashing their 64-bit key a second time took about
+/// 100 instructions of each answer.
+#[derive(Default)]
+struct KeyIsItsHash(u64);
+
+impl Hasher for KeyIsItsHash {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        // Not a `u64`: folded in, so any key still hashes.
+        for byte in bytes {
+            self.0 = self.0.rotate_left(8) ^ u64::from(*byte);
+        }
+    }
+
+    fn write_u64(&mut self, key: u64) {
+        self.0 = key;
+    }
+}
+
+/// A map keyed by a 64-bit hash (`KeyIsItsHash`).
+type HashKeyed<V> = HashMap<u64, V, BuildHasherDefault<KeyIsItsHash>>;
 
 /// The measure / shape cache key: a hash over the request, no allocation.
 fn cache_key(text: &str, size: TextPx, max_width: Option<Px>, font: Option<&str>, box_w: Px, halign: u8) -> u64 {
@@ -1036,6 +1090,7 @@ impl TextEngine {
         self.measure_cache.retain(|_, kept| kept.is_settled);
         self.shape_cache.retain(|_, kept| kept.is_settled);
         self.layouts.retain(|_, kept| kept.is_settled);
+        self.short_texts.retain(|_, kept| kept.is_settled);
         self.layout_text_bytes = self.layouts.values().map(KeptLayout::text_bytes).sum();
     }
 
@@ -1224,18 +1279,18 @@ impl TextEngine {
                 return;
             }
         }
-        let (layout_key, layout): (u64, KeptLayout) = self.take_layout(text, size, font, Lines::At(max_width));
-        let line_count: u32 = layout.line_count();
+        let taken: TakenText = self.take_text(text, size, font, Lines::At(max_width), false);
+        let line_count: u32 = taken.line_count();
         let asked: Range<u32> = band.start.min(line_count)..band.end.min(line_count);
         if asked.is_empty() && rows.is_some() {
             // No line of the text shows: nothing is made or kept for it.
-            self.keep_layout(layout_key, layout);
+            self.give_back(taken);
             return;
         }
         // A kept shape with another line count is of other fonts: made anew.
         let mut kept: KeptShape = match self.shape_cache.remove(&key) {
             Some(kept) if kept.line_count == line_count => kept,
-            _ => KeptShape::new(line_count, layout.is_settled),
+            _ => KeptShape::new(line_count, taken.is_settled()),
         };
         // The pages of the lines made before show in this frame: none of
         // them is emptied for a letter of the lines made now.
@@ -1243,10 +1298,10 @@ impl TextEngine {
         self.emoji.note_used(kept.emoji_pages, self.frame);
         let started: Instant = Instant::now();
         let letter_seconds_before: f32 = self.work.seconds_drawing_letters;
-        self.make_lines(&layout, text, size, font, box_w, halign, asked.clone(), &mut kept);
+        self.make_lines(&taken, text, size, font, box_w, halign, asked.clone(), &mut kept);
         self.work.shapes_to_draw += 1;
         self.work.seconds_shaping_to_draw += (started.elapsed().as_secs_f32() - (self.work.seconds_drawing_letters - letter_seconds_before)).max(0.0);
-        self.keep_layout(layout_key, layout);
+        self.give_back(taken);
         // A big glyph a line found drawn is shaped now, like one it drew.
         if kept.has_big_glyph {
             note_big_glyphs_shaped(&mut self.big_glyphs, &mut self.big_glyph_clock, &kept.quads);
