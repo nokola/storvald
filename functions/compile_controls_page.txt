@@ -1,12 +1,12 @@
-# `compile_controls_page` at commit 48e6a0c3e890a1c7afbbfa1e4fd905cb36d68950: instructions by function, 2980484 in all.
+# `compile_controls_page` at commit 48e6a0c3e890a1c7afbbfa1e4fd905cb36d68950: instructions by function, 2980383 in all.
 # A function's own code only: what it calls is counted at the called function.
 273275 _int_malloc
-230892 __memcpy_avx_unaligned_erms
+230890 __memcpy_avx_unaligned_erms
 206504 <gogo_ui::page::PropKey>::from_word
 181618 gogo_ui::lexer::lex
 165086 <gogo_ui::compile::Compiler>::node_inner'2
-153765 _int_free_merge_chunk
-135453 __memcmp_avx2_movbe
+153771 _int_free_merge_chunk
+135431 __memcmp_avx2_movbe
 110374 <gogo_ui::parser::Parser>::items'2
 108804 free
 77334 <gogo_ui::page::Page>::intern
@@ -89,7 +89,7 @@
 1746 <gogo_ui::compile::Compiler>::node_inner
 1725 <gogo_ui::surface::SurfaceDraw>::of_by_id
 1634 <hashbrown::raw::RawTable<(alloc::string::String, f32)>>::reserve_rehash::<hashbrown::map::make_hasher<alloc::string::String, f32, std::hash::random::RandomState>::{closure#0}>
-1610 <hashbrown::map::HashMap<alloc::string::String, gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA, std::hash::random::RandomState>>::insert
+1571 <hashbrown::map::HashMap<alloc::string::String, gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA, std::hash::random::RandomState>>::insert
 1569 <alloc::vec::Vec<alloc::string::String> as core::clone::Clone>::clone
 1511 core::ptr::drop_glue::<gogo_ui::compile::Compiled>
 1467 <alloc::vec::Vec<alloc::vec::Vec<gogo_ui::page::NodeId>> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<alloc::vec::Vec<gogo_ui::page::NodeId>, core::iter::adapters::map::Map<core::slice::iter::Iter<alloc::vec::Vec<gogo_ui::compile::WhenTmp>>, <gogo_ui::compile::Compiler>::finish::{closure#17}>>>::from_iter
@@ -124,11 +124,11 @@
 410 <alloc::vec::Vec<gogo_ui::page::KindDefault>>::retain::<<gogo_ui::compile::Compiler>::theme::{closure#1}>
 410 <gogo_ui::compile::Compiler>::theme
 390 core::ptr::drop_glue::<gogo_ui::ast::AstValue>'2
-374 <gogo_ui::compile::Compiler>::palette_lookup
 370 <alloc::vec::Vec<gogo_ui::ast::AstItem> as core::ops::drop::Drop>::drop
 356 <gogo_ui::anim::Easing>::parse
 345 alloc::fmt::format::format_inner
 338 <gogo_ui::ast::AstNode>::stamp_origin
+330 <gogo_ui::compile::Compiler>::palette_lookup
 321 <gogo_ui::parser::Parser>::call
 318 <alloc::vec::Vec<gogo_ui::ast::AstNode> as core::clone::Clone>::clone
 315 <gogo_ui::compile::Compiler>::anim_ref
