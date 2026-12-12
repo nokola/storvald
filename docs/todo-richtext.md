@@ -75,17 +75,17 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT2: How one paragraph is kept in memory | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): one string and runs, each rich text with its own looks; built 2026-12-12 overnight (RT11 step 2); GitHub's counts of the fix (`958f2c5`) within 0.1 % but one; starting the program 0.35 % dearer and a plain label's draw 5 % slower accepted by the user 2026-12-12; was TODO | DESIGN | every later part (lay-out, draw, taps, code) is built on it |
 | RT3: How a sentence with parts is translated | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, counts not in this build; built 2026-12-12 overnight (step 3); PENDING - a picture test in a right-to-left language (no font for it yet); was TODO | DESIGN | a sentence cut into pieces is translated piece by piece and reads wrong in languages with another word order |
 | RT4: A picture or a widget inside a line | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; built 2026-12-12 overnight (step 4); PENDING - a box in a rich text code writes, a box written more than once, GitHub's run; was TODO | DESIGN | "Press ✓ to save" with the app's own picture cannot be written |
-| RT5: Rich text from Rust | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): with RT2, looks in each rich text; built 2026-12-12 overnight (step 2): `set_rich`, `append_rich`, `rich_of`; a look by a style's name built overnight (step 3): `style_look`; GitHub's run of it red for `set_screen`, fixed in step 4; GitHub's run after the fix green (`2480e57`); `TextLook` renamed `TextFormat` (the user's idea) and a format that names its style (`TextFormat::of_style`) built 2026-12-12; PENDING - GitHub's run; was TODO | DESIGN | a reply or a file read at run time shows as plain text |
+| RT5: Rich text from Rust | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): with RT2, looks in each rich text; built 2026-12-12 overnight (step 2): `set_rich`, `append_rich`, `rich_of`; a look by a style's name built overnight (step 3): `style_look`; GitHub's run of it red for `set_screen`, fixed in step 4; GitHub's run after the fix green (`2480e57`); `TextLook` renamed `TextFormat` (the user's idea) and a format that names its style (`TextFormat::of_style`) built 2026-12-12, GitHub's run green (`1c57e09`); was TODO | DESIGN | a reply or a file read at run time shows as plain text |
 | RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); built 2026-12-11: a short label laid out once for its measures and its draw, a lay-out that answers every width that breaks its lines the same, `#bold` and `#italic` out of a lay-out's key; the user 2026-12-11 picked groups of paragraphs of a few KB (open point 12), built 2026-12-11; PENDING - how long kept lay-outs live: measured 2026-12-11 (today's rule makes a scroll of a long text wait 229 ms); the user 2026-12-12: build the proposed rule (drop by use), built 2026-12-12; GitHub's run of `6f3c2fc` green; was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
 | RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the list of blocks, built with RT9 overnight (step 5); the user 2026-12-09: gigabytes are left room for, megabytes are built; was TODO | DESIGN | a big file is laid out whole before its first line shows |
 | RT8: Editing | P3 | <span style='color:orange'>LATER</span> | DESIGN | an Input is one line of plain text |
-| RT9: Markdown and other text made at run time | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, `pulldown-cmark`; to build overnight (step 5); the reader in gogo, its feature on by default (the user 2026-12-12); the formats' defaults in gogo (the user 2026-12-12); was TODO | DESIGN | a Markdown file and an AI's reply show their stars |
-| RT10: A tap on a part of a text | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; the user 2026-12-09: a `Run` takes `url=` for a hyperlink; built 2026-12-12 overnight (step 4); GitHub's runs read, the list page's open accepted (the user 2026-12-12); `url=` with `on:activate=` and `event.prevent_default()` built 2026-12-12; PENDING - Tab and Enter on a `Run`, `on:run_activate=`, GitHub's run; was TODO | DESIGN | a link in a sentence is a Button between two Labels |
+| RT9: Markdown and other text made at run time | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, `pulldown-cmark`; the reader in gogo, its feature on by default; the formats' defaults in gogo; the reader built 2026-12-12 (`read_markdown`, `Blocks`, `write_rich`); PENDING - the view of the blocks in view, a press on a link, the `.gogo` spelling, GitHub's run; was TODO | DESIGN | a Markdown file and an AI's reply show their stars |
+| RT10: A tap on a part of a text | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; the user 2026-12-09: a `Run` takes `url=` for a hyperlink; built 2026-12-12 overnight (step 4); GitHub's runs read, the list page's open accepted (the user 2026-12-12); `url=` with `on:activate=` and `event.prevent_default()` built 2026-12-12, GitHub's run green (`1c57e09`); PENDING - Tab and Enter on a `Run`, `on:run_activate=`; was TODO | DESIGN | a link in a sentence is a Button between two Labels |
 | RT11: Order of building | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): steps 2 to 5 in order, built overnight 2026-12-12; was TODO | DESIGN | — |
 | RT12: Storvald as a viewer and an editor of code and rich text | P2 | <span style='color:red'>TODO</span> the user 2026-12-11: "Not sure when exactly"; kept in view for every point | DESIGN | Storvald's window cannot show a source file to read, select and copy from |
 | RT13: Pictures and previews inside code | P3 | <span style='color:red'>TODO</span> the user 2026-12-11: an idea, its spelling "likely not final"; kept in view for every point | DESIGN | a comment that names a picture shows as its letters |
 | RT14: Bold and italic are drawn, not laid out | P3 | <span style='color:red'>TODO</span> the user 2026-12-12: "ok for now", look into it if needed | DESIGN | bold words sit a little tighter than a font's own bold face would set them |
-| RT15: A value's isolate marks in the text code reads | P3 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the ideal way, isolation in the layout; built 2026-12-12 (`TextFormat::is_isolated`); PENDING - GitHub's run; was TODO | DESIGN | `text_of` returns two invisible letters around a sentence's value; a test that compares words fails |
+| RT15: A value's isolate marks in the text code reads | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the ideal way, isolation in the layout; built 2026-12-12 (`TextFormat::is_isolated`), GitHub's run green (`1c57e09`); was TODO | DESIGN | `text_of` returns two invisible letters around a sentence's value; a test that compares words fails |
 
 ## The points
 
@@ -716,6 +716,25 @@ For goal 5, PROPOSED by Claude, not agreed:
     the hovered one bounces; written twice it stays G2035, whose help
     says so. An anim code plays on such a box (`play(spin)`) plays at
     every place at once.
+  - DECIDED by Claude 2026-12-12 (the user away), for the user's
+    review, found before building a box written more than once:
+    - **The compiler makes a copy of the child for each `{name}` after
+      the first**, named `name#2`, `name#3` (a name a `.gogo` file cannot
+      write, and a page's `NAMES` leaves out); the sentence lays the k-th
+      `{name}` out as the k-th. Each copy is laid out, drawn and placed
+      as any child: nothing new a frame. The other way, one node drawn
+      at several places, needs a place for each in the frame, and the
+      draw, the hit and the kept draw list would each learn of it. The
+      user sees the same: the picture at every place. Unlike "laid out
+      once": each copy is measured, as small as a picture's measure is.
+    - **A write from code reaches `name` alone**, the first place: give
+      each place its own child to change one. A `$token` or a style in
+      the file reaches every copy, which the compiler made from the same
+      lines.
+    - **A translation writes a box as many times as the English does**
+      (`check_translation`): the copies are made from the English, and
+      the build sees no translation. A value and a `Run` may still be
+      written any number of times.
   - Built 2026-12-12 by Claude (overnight, step 4): a box in a line, as
     decided above.
     - A sentence's `{name}` lays the Label's child `name` into its line
@@ -764,7 +783,7 @@ For goal 5, PROPOSED by Claude, not agreed:
     - PENDING - a box in a rich text code writes; a box written more than
       once.
 
-- P2 · <span style='color:red'>TODO</span> · **RT5: Rich text from Rust.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **RT5: Rich text from Rust.**
   Today: `Runtime::set_text(page, node, "…")` writes a literal and
   `set_key` shows a translated key.
   USER SEES: a reply or a file read at run time is plain text.
@@ -1569,6 +1588,22 @@ For goal 5, PROPOSED by Claude, not agreed:
       a press on a Markdown link (a run code makes has no press yet,
       RT10's `on:run_activate=`), the `.gogo` spelling with `Run`
       children per part, a code font of the theme.
+  - Built 2026-12-12 by Claude (`78e296d`), as decided above:
+    `gogo_ui::Blocks` and `BlockKind`; `gogo_ui::markdown::read_markdown`
+    and `MarkdownFormats` (feature `markdown`, on by default);
+    `Blocks::write_rich` for a Label. Docs: REFERENCE.md "Markdown
+    (`gogo_ui::markdown`)", its example cut from
+    `docs/examples/host_tour.rs` (`markdown_tour`); README.md and the
+    crate's description name the one dependency. Tests:
+    `crates/gogo-ui/tests/markdown.rs` (6), the `Blocks` example. 6 rules
+    broken one at a time, each red.
+    Storvald's full run 2,116 passed, its packages run 1,796 and FanRust's
+    2,787, all passed; clippy has nothing on the changed lines (one new
+    warning elsewhere: `cargo-turbodot`'s `enum Parsed` grew past
+    clippy's 224 bytes, a line this step did not touch).
+    - PENDING - the view that lays out only the blocks in view (RT7); a
+      press on a Markdown link; the `.gogo` spelling; Storvald's window
+      showing its files and replies with it; GitHub's run.
 
 - P2 · <span style='color:red'>TODO</span> · **RT10: A tap on a part of a text.**
   USER SEES: a link in a sentence is a Button between two Labels today.
@@ -1808,6 +1843,13 @@ For goal 5, PROPOSED by Claude, not agreed:
       tests that wrote a `PageEvent` field by field call
       `PageEvent::new`), all passed; clippy has nothing on the changed
       lines.
+    - GitHub's run of `1c57e09` (2026-12-12): perf green, every count
+      within 0.1 % of `732777c`'s run (a first frame of the controls page
+      +0.092 %, of the list page +0.073 %, opening the list page +0.067 %,
+      compiling the controls page −0.068 %, starting the program
+      +0.041 %; a still frame and a slid frame the same). Windows' and
+      the packages' test jobs passed (Linux and macOS red as before,
+      SV119).
 
 - P2 · <span style='color:red'>TODO</span> · **RT12: Storvald as a viewer and an editor of code and rich text.**
   The user, 2026-12-11: "I'm also thinking of using storvald as
@@ -1873,7 +1915,7 @@ For goal 5, PROPOSED by Claude, not agreed:
     investigate later if needed" (the overnight decision: color,
     underline, background, bold and italic only paint).
 
-- P3 · <span style='color:red'>TODO</span> · **RT15: A value's isolate marks in the text code reads.**
+- P3 · <span style='color:lightgreen'>DONE</span> · **RT15: A value's isolate marks in the text code reads.**
   Today a sentence's `{$name}` is kept apart from the words around it
   by two invisible letters, U+2068 before it and U+2069 after it (RT1,
   step 3), and they are part of the text. For
