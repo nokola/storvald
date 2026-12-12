@@ -24,16 +24,109 @@ use std::time::Instant;
 use parley::fontique::{Blob, Collection, CollectionOptions, FamilyId, FamilyInfo, FontInfo, FontInfoOverride, FontStyle, FontWeight, FontWidth, Language, SourceCache};
 use icu_properties::props::BidiClass;
 use icu_properties::CodePointMapData;
-use parley::{Alignment, AlignmentOptions, BaseDirection, BreakReason, FontContext, FontData, FontFamily, FontFamilyName, Glyph, Layout, LayoutContext, Line, LineHeight, OverflowWrap, PositionedLayoutItem, Run, StyleProperty};
+use parley::{Alignment, AlignmentOptions, BaseDirection, Brush, BreakReason, FontContext, FontData, FontFamily, FontFamilyName, Glyph, Layout, LayoutContext, Line, LineHeight, OverflowWrap, PositionedLayoutItem, Run, StyleProperty, TextStyle};
 use swash::scale::image::{Content, Image};
 use swash::scale::{Render, ScaleContext, Source, StrikeWith};
 use swash::zeno::{Angle, Format, Transform, Vector};
 use swash::FontRef;
 
-use gogo_ui::{FontKey, Px, SizePx};
+use gogo_ui::{FontKey, LookId, Px, SizePx};
 
 use super::{embolden, page_bit, split_style, straight_from_premultiplied, Atlas, FaceMetrics, GlyphQuad, HashKeyed, KeptMeasure, KeptShape, Slot, TextEngine, TextPx, TextWork, ATLAS_GLYPH_MAX_PX, ATLAS_PAGE_SIDE, BOLD_GROW_PER_PX, CACHE_CAP, COLOR_ATLAS_PAGE_SIDE, CUT_TEXTS_KEPT, GROUPS_FROM_BYTES, LAYOUTS_KEPT, LAYOUT_KEPT_FROM_BYTES, LAYOUT_TEXT_BYTES_KEPT, NARROWEST_WRAP_KEY, SHORT_TEXT_GLYPHS_AT_START, SHORT_TEXT_GLYPHS_KEPT};
-use super::{key_with, width_bits};
+use super::{key_with, width_bits, RichInLabel, RunRect};
+
+/// What a laid-out run's style carries as `parley`'s brush: the place of
+/// its look in a rich text's table (`gogo_ui::LookId`), 0 for a plain
+/// text's.
+///
+/// Needed so a glyph knows its run's look when its line is made, with no
+/// search of the runs by the glyph's bytes.
+pub(crate) type RunLook = u16;
+
+/// A brush the engine lays a text out with, read as the look of a
+/// glyph's run: none (`()`) for a plain text, a `RunLook` for a rich
+/// one.
+///
+/// Needed so one `place_line` places the lines of both lay-outs
+/// (`KeptParley`).
+pub(crate) trait RunBrush: Brush {
+    fn look(&self) -> RunLook;
+}
+
+impl RunBrush for () {
+    fn look(&self) -> RunLook {
+        0
+    }
+}
+
+impl RunBrush for RunLook {
+    fn look(&self) -> RunLook {
+        *self
+    }
+}
+
+/// `parley`'s lay-out of a kept text: a plain text's, whose runs carry no
+/// look, or a rich text's, whose runs carry theirs (`RunLook`).
+///
+/// Needed as two because a look in every run made every plain lay-out
+/// about 2 % slower (1 MB in groups: 222 to 227 ms on a PC): a plain text
+/// pays nothing for rich text.
+#[derive(Clone)]
+pub(crate) enum KeptParley {
+    Plain(Layout<()>),
+    Rich(Layout<RunLook>),
+}
+
+impl KeptParley {
+    /// How many lines, as they are broken now.
+    fn len(&self) -> usize {
+        match self {
+            KeptParley::Plain(layout) => layout.len(),
+            KeptParley::Rich(layout) => layout.len(),
+        }
+    }
+
+    /// Its lines' heights added up.
+    fn height(&self) -> f32 {
+        match self {
+            KeptParley::Plain(layout) => layout.height(),
+            KeptParley::Rich(layout) => layout.height(),
+        }
+    }
+
+    fn break_all_lines(&mut self, width: Option<f32>) {
+        match self {
+            KeptParley::Plain(layout) => layout.break_all_lines(width),
+            KeptParley::Rich(layout) => layout.break_all_lines(width),
+        }
+    }
+
+    /// Where its lines are broken now; `at` is the width they were
+    /// broken at.
+    fn breaks(&self, at: Option<Px>) -> Breaks {
+        match self {
+            KeptParley::Plain(layout) => Breaks::of(layout, at),
+            KeptParley::Rich(layout) => Breaks::of(layout, at),
+        }
+    }
+
+    /// The narrowest width it folds to (`TextEngine::narrowest_wrap`).
+    fn narrowest(&self) -> f32 {
+        match self {
+            KeptParley::Plain(layout) => layout.calculate_content_widths().min,
+            KeptParley::Rich(layout) => layout.calculate_content_widths().min,
+        }
+    }
+
+    /// The place of its line `index`, the line's glyphs appended to
+    /// `glyphs` (`place_line`); `None` past its last line.
+    fn place_line(&self, index: usize, fonts: &mut RunFonts, glyphs: &mut Vec<GlyphPlace>) -> Option<LinePlace> {
+        match self {
+            KeptParley::Plain(layout) => layout.get(index).map(|line| place_line(&line, layout.is_rtl(), fonts, glyphs)),
+            KeptParley::Rich(layout) => layout.get(index).map(|line| place_line(&line, layout.is_rtl(), fonts, glyphs)),
+        }
+    }
+}
 
 /// Names one font: a font file's bytes as the engine holds them, and the
 /// font's number in that file (0 unless the file is a collection).
@@ -107,7 +200,7 @@ struct SwashFace {
 /// lay-out; a measure or a draw at a width that breaks its lines
 /// otherwise breaks them again, which turns no letter into a glyph.
 pub(crate) struct KeptLayout {
-    layout: Layout<()>,
+    layout: KeptParley,
     /// Where its lines are broken now.
     breaks: Breaks,
     /// See `ParleyParts::is_settled`.
@@ -152,7 +245,7 @@ pub(crate) struct Breaks {
 impl Breaks {
     /// Where the lines of `layout` are broken; `at` is the width they
     /// were broken at.
-    fn of(layout: &Layout<()>, at: Option<Px>) -> Breaks {
+    fn of<B: Brush>(layout: &Layout<B>, at: Option<Px>) -> Breaks {
         let mut breaks: Breaks = Breaks { at, widest: 0.0, is_any_wrapped: false };
         for line in layout.lines() {
             breaks.note_line(&line);
@@ -160,7 +253,7 @@ impl Breaks {
         breaks
     }
 
-    fn note_line(&mut self, line: &Line<'_, ()>) {
+    fn note_line<B: Brush>(&mut self, line: &Line<'_, B>) {
         self.widest = self.widest.max(line_width(line));
         self.is_any_wrapped |= matches!(line.break_reason(), BreakReason::Regular | BreakReason::Emergency);
     }
@@ -229,7 +322,7 @@ pub(crate) struct RunFonts {
 impl RunFonts {
     /// The number of `run`'s font: a new one the first time the font,
     /// with its coordinates, is seen.
-    fn number_of(&mut self, run: &Run<'_, ()>) -> u32 {
+    fn number_of<B: Brush>(&mut self, run: &Run<'_, B>) -> u32 {
         let face: FaceId = FaceId::of(run.font());
         let coords_hash: u64 = if run.normalized_coords().is_empty() {
             0
@@ -248,6 +341,8 @@ impl RunFonts {
             Some(number) => number as u32,
             None => {
                 let swash: Option<SwashFace> = self.swash_face(run.font());
+                // A glyph names its font in 16 bits (`GlyphPlace::font`).
+                assert!(self.fonts.len() < u16::MAX as usize, "the engine draws with at most 65,535 fonts");
                 self.fonts.push(RunFont { font: run.font().clone(), face, coords: run.normalized_coords().iter().map(|coord| coord.to_bits()).collect(), coords_hash, swash });
                 (self.fonts.len() - 1) as u32
             }
@@ -300,7 +395,9 @@ pub(crate) struct GlyphPlace {
     cluster_len: u16,
     id: u16,
     /// Its font in `RunFonts`.
-    font: u32,
+    font: u16,
+    /// Its run's look (`RunLook`).
+    look: RunLook,
 }
 
 impl GlyphPlace {
@@ -319,6 +416,11 @@ pub(crate) struct LinePlace {
     /// sits between them.
     ascent: f32,
     descent: f32,
+    /// Where `parley` put its baseline, down from the top of its lay-out:
+    /// a rich text's lines are placed by it, each as tall as its runs
+    /// need. A plain text's lines are placed by the engine's own rule
+    /// (`TextEngine::make_line`).
+    baseline: f32,
     /// Its glyphs: `glyph_count` of them from `first_glyph`.
     first_glyph: u32,
     glyph_count: u32,
@@ -344,6 +446,9 @@ pub(crate) struct TextPlaces {
     /// The narrowest width the text folds to
     /// (`TextEngine::narrowest_wrap`), once a lay-out told it.
     narrowest: Option<f32>,
+    /// Its lines' heights added up, as `parley` set them: a rich text's
+    /// measure reads it.
+    height: f32,
     /// Its lines: `line_count` of them from `first_line` in
     /// `ParleyParts::short_lines`.
     first_line: u32,
@@ -516,6 +621,34 @@ pub(crate) fn layout_key(text: &str, size: TextPx, font: Option<&str>) -> u64 {
     h.finish()
 }
 
+/// The keys of a rich text: the key of its lay-out, a hash over its
+/// letters, its runs, the label's size and face and each look's face and
+/// size; and a hash over each look's bold, italic, underline and
+/// background, which its drawn quads and rects are also keyed by. No
+/// allocation.
+///
+/// Needed in two because a look that only paints changes no lay-out: a
+/// link turned bold is drawn anew, not laid out again. Colors are in
+/// neither: a renderer tints the quads by their look.
+pub(crate) fn rich_keys(rich: &RichInLabel<'_>) -> (u64, u64) {
+    let mut laid: std::collections::hash_map::DefaultHasher = std::collections::hash_map::DefaultHasher::new();
+    let mut painted: std::collections::hash_map::DefaultHasher = std::collections::hash_map::DefaultHasher::new();
+    // Never a plain text's key (`layout_key`): a rich text's lay-out
+    // carries its looks.
+    b"rich".hash(&mut laid);
+    rich.rich.text().hash(&mut laid);
+    rich.size.font_size.0.to_bits().hash(&mut laid);
+    rich.size.line_gap.0.to_bits().hash(&mut laid);
+    face_of(rich.font).unwrap_or("").hash(&mut laid);
+    rich.rich.runs().hash(&mut laid);
+    for look in rich.rich.looks() {
+        rich.face_of(look).unwrap_or("").hash(&mut laid);
+        rich.size_of(look).font_size.0.to_bits().hash(&mut laid);
+        (rich.style_of(look), look.is_underlined, look.background.is_some()).hash(&mut painted);
+    }
+    (laid.finish(), painted.finish())
+}
+
 /// The face `face_key` names (`face_of`) in `faces`, else `default`.
 ///
 /// Needed apart from `TextEngine::face` by the engine's calls that read
@@ -668,6 +801,13 @@ pub(crate) struct ParleyParts {
     /// A letter → the first of `device_families` that has it (its index),
     /// or `None` when none has: looked up once per letter.
     device_family_of: HashMap<char, Option<u32>>,
+    /// `layouts` and `layout` for a rich text, whose runs carry their
+    /// look (`KeptParley`).
+    rich_layouts: LayoutContext<RunLook>,
+    rich_layout: Layout<RunLook>,
+    /// `build_rich`'s list: each look's style in the lay-out's table, kept
+    /// so a rich lay-out allocates no list once it has grown.
+    look_styles: Vec<u16>,
 }
 
 impl ParleyParts {
@@ -678,6 +818,8 @@ impl ParleyParts {
             fonts: FontContext { collection: Collection::new(CollectionOptions { shared: false, system_fonts: false }), source_cache: SourceCache::default() },
             layouts: LayoutContext::new(),
             layout: Layout::new(),
+            rich_layouts: LayoutContext::new(),
+            rich_layout: Layout::new(),
             scaler: ScaleContext::new(),
             run_fonts: RunFonts::default(),
             short_lines: Vec::new(),
@@ -690,6 +832,7 @@ impl ParleyParts {
             fallback_families: Vec::new(),
             device_families: Vec::new(),
             device_family_of: HashMap::new(),
+            look_styles: Vec::new(),
         }
     }
 
@@ -780,16 +923,10 @@ impl ParleyParts {
     }
 
     /// The device families (`device_family_with`) that have the letters
-    /// `self.layout` drew as boxes, each once, in the text's order.
-    fn families_of_missing_letters(&mut self, text: &str) -> Vec<u32> {
-        let mut letters: Vec<char> = Vec::new();
-        for line in self.layout.lines() {
-            for_each_glyph(&line, |placed| {
-                if placed.glyph.id == 0 {
-                    letters.extend(text[placed.cluster.clone()].chars());
-                }
-            });
-        }
+    /// `self.layout`, or `self.rich_layout` for `is_rich`, drew as boxes,
+    /// each once, in the text's order.
+    fn families_of_missing_letters(&mut self, text: &str, is_rich: bool) -> Vec<u32> {
+        let letters: Vec<char> = if is_rich { missing_letters(&self.rich_layout, text) } else { missing_letters(&self.layout, text) };
         let mut families: Vec<u32> = Vec::new();
         for ch in letters {
             if let Some(family) = self.device_family_with(ch) {
@@ -886,16 +1023,17 @@ impl ParleyParts {
     #[allow(clippy::too_many_arguments)]
     fn lay_out_places(&mut self, text: &str, font_size: f32, line_height: f32, at: Option<Px>, face: Option<&Face>, breaks_inside_words: bool) -> TextPlaces {
         let max_width: Option<f32> = at.map(|at| at.0);
+        let faces: &[FaceId] = face.map_or(&[], |face| std::slice::from_ref(&face.id));
         self.build(text, font_size, line_height, max_width, face, breaks_inside_words, BaseDirection::Auto, &[]);
         let (lines_before, glyphs_before): (usize, usize) = (self.short_lines.len(), self.short_glyphs.len());
-        let (mut places, is_glyph_missing): (TextPlaces, bool) = self.places(at, face);
+        let (mut places, is_glyph_missing): (TextPlaces, bool) = self.places(at, faces, false);
         if is_glyph_missing && !self.device_families.is_empty() {
-            let families: Vec<u32> = self.families_of_missing_letters(text);
+            let families: Vec<u32> = self.families_of_missing_letters(text, false);
             if !families.is_empty() {
                 self.short_lines.truncate(lines_before);
                 self.short_glyphs.truncate(glyphs_before);
                 self.build(text, font_size, line_height, max_width, face, breaks_inside_words, BaseDirection::Auto, &families);
-                places = self.places(at, face).0;
+                places = self.places(at, faces, false).0;
                 // The face lacked a letter, whichever font draws it now.
                 places.is_settled = false;
             }
@@ -909,32 +1047,25 @@ impl ParleyParts {
     ///
     /// Returns them, with no narrowest width, and whether a glyph is
     /// missing (`is_settled`).
-    fn places(&mut self, at: Option<Px>, face: Option<&Face>) -> (TextPlaces, bool) {
+    fn places(&mut self, at: Option<Px>, faces: &[FaceId], is_rich: bool) -> (TextPlaces, bool) {
         if self.short_glyphs.capacity() == 0 {
             self.short_glyphs.reserve(SHORT_TEXT_GLYPHS_AT_START);
             self.short_lines.reserve(SHORT_TEXT_GLYPHS_AT_START / 8);
         }
         let (first_line, first_glyph): (usize, usize) = (self.short_lines.len(), self.short_glyphs.len());
-        let mut breaks: Breaks = Breaks { at, widest: 0.0, is_any_wrapped: false };
-        let is_rtl: bool = self.layout.is_rtl();
-        for line in self.layout.lines() {
-            breaks.note_line(&line);
-            let place: LinePlace = place_line(&line, is_rtl, &mut self.run_fonts, &mut self.short_glyphs);
-            self.short_lines.push(place);
-        }
+        let (breaks, height): (Breaks, f32) = if is_rich { place_lines(&self.rich_layout, at, &mut self.run_fonts, &mut self.short_lines, &mut self.short_glyphs) } else { place_lines(&self.layout, at, &mut self.run_fonts, &mut self.short_lines, &mut self.short_glyphs) };
         // `is_settled`, read off the places: a run's glyphs are of one
         // font, so a font is checked where it changes.
-        let face: Option<FaceId> = face.map(|face| face.id);
-        let (mut is_settled, mut is_glyph_missing): (bool, bool) = (face.is_some(), false);
-        let mut checked_font: Option<u32> = None;
+        let (mut is_settled, mut is_glyph_missing): (bool, bool) = (!faces.is_empty(), false);
+        let mut checked_font: Option<u16> = None;
         for glyph in &self.short_glyphs[first_glyph..] {
             is_glyph_missing |= glyph.id == 0;
             if checked_font != Some(glyph.font) {
-                is_settled &= face == Some(self.run_fonts.face(glyph.font));
+                is_settled &= faces.contains(&self.run_fonts.face(u32::from(glyph.font)));
                 checked_font = Some(glyph.font);
             }
         }
-        let places: TextPlaces = TextPlaces { breaks, is_settled: is_settled && !is_glyph_missing, narrowest: None, first_line: first_line as u32, line_count: (self.short_lines.len() - first_line) as u32 };
+        let places: TextPlaces = TextPlaces { breaks, is_settled: is_settled && !is_glyph_missing, narrowest: None, height, first_line: first_line as u32, line_count: (self.short_lines.len() - first_line) as u32 };
         (places, is_glyph_missing)
     }
 
@@ -956,9 +1087,9 @@ impl ParleyParts {
     #[allow(clippy::too_many_arguments)]
     fn lay_out(&mut self, text: &str, font_size: f32, line_height: f32, max_width: Option<f32>, face: Option<&Face>, breaks_inside_words: bool, direction: BaseDirection) -> bool {
         self.build(text, font_size, line_height, max_width, face, breaks_inside_words, direction, &[]);
-        let (is_settled, is_glyph_missing): (bool, bool) = self.is_settled(face);
+        let (is_settled, is_glyph_missing): (bool, bool) = self.is_settled(face.map_or(&[], |face| std::slice::from_ref(&face.id)), false);
         if is_glyph_missing && !self.device_families.is_empty() {
-            let families: Vec<u32> = self.families_of_missing_letters(text);
+            let families: Vec<u32> = self.families_of_missing_letters(text, false);
             if !families.is_empty() {
                 self.build(text, font_size, line_height, max_width, face, breaks_inside_words, direction, &families);
             }
@@ -1025,6 +1156,134 @@ impl ParleyParts {
         self.layout.break_all_lines(max_width);
     }
 
+    /// `lay_out_places` for a rich text: lays it out with each run in its
+    /// look's face and size (`build_rich`), and adds the places of its
+    /// glyphs to the short texts' buffers.
+    ///
+    /// Returns its places, with no narrowest width.
+    #[allow(clippy::too_many_arguments)]
+    fn lay_out_places_rich(&mut self, rich: &RichInLabel<'_>, faces: &HashMap<String, Face>, default: &Option<Face>, at: Option<Px>, breaks_inside_words: bool) -> TextPlaces {
+        let max_width: Option<f32> = at.map(|at| at.0);
+        let own_faces: Vec<FaceId> = rich_faces(rich, faces, default);
+        self.build_rich(rich, faces, default, max_width, breaks_inside_words, BaseDirection::Auto, &[]);
+        let (lines_before, glyphs_before): (usize, usize) = (self.short_lines.len(), self.short_glyphs.len());
+        let (mut places, is_glyph_missing): (TextPlaces, bool) = self.places(at, &own_faces, true);
+        if is_glyph_missing && !self.device_families.is_empty() {
+            let families: Vec<u32> = self.families_of_missing_letters(rich.rich.text(), true);
+            if !families.is_empty() {
+                self.short_lines.truncate(lines_before);
+                self.short_glyphs.truncate(glyphs_before);
+                self.build_rich(rich, faces, default, max_width, breaks_inside_words, BaseDirection::Auto, &families);
+                places = self.places(at, &own_faces, true).0;
+                places.is_settled = false;
+            }
+        }
+        places
+    }
+
+    /// `lay_out` for a rich text (`build_rich`).
+    ///
+    /// Returns whether the text is settled: every glyph of it is a glyph
+    /// of the label's face or of a look's.
+    fn lay_out_rich(&mut self, rich: &RichInLabel<'_>, faces: &HashMap<String, Face>, default: &Option<Face>, max_width: Option<f32>, breaks_inside_words: bool) -> bool {
+        self.build_rich(rich, faces, default, max_width, breaks_inside_words, BaseDirection::Auto, &[]);
+        let (is_settled, is_glyph_missing): (bool, bool) = self.is_settled(&rich_faces(rich, faces, default), true);
+        if is_glyph_missing && !self.device_families.is_empty() {
+            let families: Vec<u32> = self.families_of_missing_letters(rich.rich.text(), true);
+            if !families.is_empty() {
+                self.build_rich(rich, faces, default, max_width, breaks_inside_words, BaseDirection::Auto, &families);
+            }
+        }
+        is_settled
+    }
+
+    /// One `parley` layout of a rich text into `self.rich_layout`: the label's
+    /// own face and size as the root style, each look a style made of it,
+    /// each run in its look's style (`RunLook` as its brush).
+    ///
+    /// A run whose look has a face of its own names that face first, then
+    /// the faces every layout names after a text's own (`build`). A run
+    /// whose look has a size of its own gets that size's line height, so
+    /// its lines are as tall as it needs. The root style keeps every line
+    /// at least the label's own line height.
+    #[allow(clippy::too_many_arguments)]
+    fn build_rich(&mut self, rich: &RichInLabel<'_>, faces: &HashMap<String, Face>, default: &Option<Face>, max_width: Option<f32>, breaks_inside_words: bool, direction: BaseDirection, device_families: &[u32]) {
+        let text: &str = rich.rich.text();
+        let without_tabs: String;
+        let text: &str = if text.contains('\t') {
+            without_tabs = text.replace('\t', " ");
+            &without_tabs
+        } else {
+            text
+        };
+        let label_face: Option<&Face> = face_in(faces, default, face_of(rich.font));
+        let label_line_height: f32 = label_face.map_or(FaceMetrics::FALLBACK, |face| face.metrics).line_height(rich.size).0;
+        let (default_family, fallback, device): (Option<&str>, &[String], &[String]) = (self.default_family.as_deref(), &self.fallback_families, &self.device_families);
+        let looks: &[gogo_ui::TextLook] = rich.rich.looks();
+        let look_faces: Vec<Option<&Face>> = looks.iter().map(|look| look.font.as_ref().map(|font| face_in(faces, default, Some(split_style(font.as_str()).0)))).map(Option::flatten).collect();
+        let look_families: Vec<Option<FontFamily<'_>>> = looks.iter().zip(&look_faces).map(|(look, face)| look.font.as_ref().map(|_| family_list(*face, default_family, fallback, device, device_families))).collect();
+        // Every field written out: `parley`'s default style is of
+        // `'static` families, and the families here borrow the faces.
+        let base: TextStyle<'static, 'static, RunLook> = TextStyle::default();
+        let root: TextStyle<'_, 'static, RunLook> = TextStyle {
+            font_family: family_list(label_face, default_family, fallback, device, device_families),
+            font_size: rich.size.font_size.0,
+            font_width: base.font_width,
+            font_style: base.font_style,
+            // The face's own weight, so no bold is made up for it.
+            font_weight: label_face.map_or(base.font_weight, |face| FontWeight::new(face.weight)),
+            font_variations: base.font_variations,
+            font_features: base.font_features,
+            locale: self.language,
+            brush: 0,
+            has_underline: base.has_underline,
+            underline_offset: base.underline_offset,
+            underline_size: base.underline_size,
+            underline_brush: base.underline_brush,
+            has_strikethrough: base.has_strikethrough,
+            strikethrough_offset: base.strikethrough_offset,
+            strikethrough_size: base.strikethrough_size,
+            strikethrough_brush: base.strikethrough_brush,
+            line_height: LineHeight::Absolute(label_line_height),
+            vertical_align: base.vertical_align,
+            word_spacing: base.word_spacing,
+            letter_spacing: base.letter_spacing,
+            word_break: base.word_break,
+            line_break: base.line_break,
+            // As `build`'s, for the same reasons.
+            overflow_wrap: if breaks_inside_words { OverflowWrap::BreakWord } else { OverflowWrap::Normal },
+            text_wrap_mode: base.text_wrap_mode,
+            white_space_collapse: base.white_space_collapse,
+            collapsed_space: base.collapsed_space,
+        };
+        let mut builder = self.rich_layouts.style_run_builder(&mut self.fonts, 1.0, false);
+        builder.set_base_direction(direction);
+        builder.reserve(looks.len() + 1, rich.rich.runs().len());
+        let root_style: u16 = builder.push_style(root, None);
+        self.look_styles.clear();
+        for (index, look) in looks.iter().enumerate() {
+            let face: Option<&Face> = if look.font.is_some() { look_faces[index] } else { label_face };
+            let size: TextPx = rich.size_of(look);
+            let line_height: f32 = face.map_or(FaceMetrics::FALLBACK, |face| face.metrics).line_height(size).0;
+            let is_laid_out: bool = look.is_laid_out();
+            let properties = [
+                Some(StyleProperty::Brush(index as RunLook)),
+                look_families[index].clone().map(StyleProperty::FontFamily),
+                face.filter(|_| look.font.is_some()).map(|face| StyleProperty::FontWeight(FontWeight::new(face.weight))),
+                is_laid_out.then_some(StyleProperty::FontSize(size.font_size.0)),
+                is_laid_out.then_some(StyleProperty::LineHeight(LineHeight::Absolute(line_height))),
+            ];
+            self.look_styles.push(builder.push_modified_style(root_style, None, properties.into_iter().flatten()));
+        }
+        for (bytes, look) in rich.rich.spans() {
+            builder.push_style_run(self.look_styles[look.index()], bytes);
+        }
+        builder.build_into(&mut self.rich_layout, text);
+        // As `build`'s: every line starts at the box's left edge.
+        self.rich_layout.set_alignment(Alignment::Left, AlignmentOptions::default());
+        self.rich_layout.break_all_lines(max_width);
+    }
+
     /// Whether the text in `self.layout` is settled: every glyph of it
     /// is a glyph of `face`. And whether a glyph is missing: a letter no
     /// font of the layout had, drawn as a box.
@@ -1033,20 +1292,56 @@ impl ParleyParts {
     /// face first, so a text that face drew whole comes out the same
     /// with any number of fonts added. A glyph from another face, or the
     /// box of a letter no face had, may come out of the new font.
-    fn is_settled(&self, face: Option<&Face>) -> (bool, bool) {
-        let (mut is_settled, mut is_glyph_missing): (bool, bool) = (face.is_some(), false);
-        for line in self.layout.lines() {
+    fn is_settled(&self, faces: &[FaceId], is_rich: bool) -> (bool, bool) {
+        if is_rich { settled_in(&self.rich_layout, faces) } else { settled_in(&self.layout, faces) }
+    }
+}
+
+/// `ParleyParts::is_settled` of the text in `layout`.
+fn settled_in<B: Brush>(layout: &Layout<B>, faces: &[FaceId]) -> (bool, bool) {
+    {
+        let (mut is_settled, mut is_glyph_missing): (bool, bool) = (!faces.is_empty(), false);
+        for line in layout.lines() {
             for item in line.items() {
                 let PositionedLayoutItem::GlyphRun(glyph_run) = item else { continue };
                 let is_missing: bool = glyph_run.glyphs().any(|glyph| glyph.id == 0);
                 is_glyph_missing |= is_missing;
-                if is_missing || face.is_none_or(|face| FaceId::of(glyph_run.run().font()) != face.id) {
+                if is_missing || !faces.contains(&FaceId::of(glyph_run.run().font())) {
                     is_settled = false;
                 }
             }
         }
         (is_settled, is_glyph_missing)
     }
+}
+
+/// The families a layout names for text in `face`: the face's, the
+/// default face's when the text is in another, the fallback files', and
+/// the device families `device_families` names by index (`build`).
+fn family_list<'f>(face: Option<&'f Face>, default_family: Option<&'f str>, fallback: &'f [String], device: &'f [String], device_families: &[u32]) -> FontFamily<'f> {
+    let default: Option<&str> = default_family.filter(|default| face.is_some_and(|face| face.family != *default));
+    match face {
+        Some(face) if default.is_none() && fallback.is_empty() && device_families.is_empty() => FontFamily::named(&face.family),
+        _ => {
+            let device = device_families.iter().map(|index| device[*index as usize].as_str());
+            let names: Vec<FontFamilyName<'f>> = face.map(|face| face.family.as_str()).into_iter().chain(default).chain(fallback.iter().map(String::as_str)).chain(device).map(FontFamilyName::named).collect();
+            FontFamily::List(Cow::Owned(names))
+        }
+    }
+}
+
+/// The faces a rich text's glyphs may come from and still be settled
+/// (`ParleyParts::is_settled`): the label's and each look's. None when
+/// the label has no face.
+fn rich_faces(rich: &RichInLabel<'_>, faces: &HashMap<String, Face>, default: &Option<Face>) -> Vec<FaceId> {
+    let Some(label_face) = face_in(faces, default, face_of(rich.font)) else { return Vec::new() };
+    let mut ids: Vec<FaceId> = vec![label_face.id];
+    for look in rich.rich.looks() {
+        if let Some(face) = look.font.as_ref().and_then(|font| face_in(faces, default, Some(split_style(font.as_str()).0))) {
+            ids.push(face.id);
+        }
+    }
+    ids
 }
 
 /// A font's vertical metrics as its file carries them, or
@@ -1066,7 +1361,7 @@ fn face_metrics(data: &[u8], index: u32) -> FaceMetrics {
 
 /// The width of `line` as a label counts it: without the space a
 /// wrapped line ends on, with the spaces a paragraph ends on.
-fn line_width(line: &Line<'_, ()>) -> f32 {
+fn line_width<B: Brush>(line: &Line<'_, B>) -> f32 {
     let metrics = line.metrics();
     match line.break_reason() {
         BreakReason::Regular | BreakReason::Emergency => metrics.advance - metrics.hanging_advance,
@@ -1081,7 +1376,7 @@ fn line_width(line: &Line<'_, ()>) -> f32 {
 /// line's LEFT end, so the line's letters start that space further
 /// right: the hanging space is left out of the start as it is out of
 /// `line_width`.
-fn line_start(line: &Line<'_, ()>, is_rtl: bool) -> f32 {
+fn line_start<B: Brush>(line: &Line<'_, B>, is_rtl: bool) -> f32 {
     let metrics = line.metrics();
     let hanging: f32 = if is_rtl { metrics.advance - line_width(line) } else { 0.0 };
     metrics.offset + metrics.inline_min_coord + hanging
@@ -1129,10 +1424,10 @@ struct PlacedGlyph {
 
 /// Calls `each` with every glyph of `line`, left to right, at its place
 /// in the layout.
-fn for_each_glyph(line: &Line<'_, ()>, mut each: impl FnMut(PlacedGlyph)) {
+fn for_each_glyph<B: Brush>(line: &Line<'_, B>, mut each: impl FnMut(PlacedGlyph)) {
     for item in line.items() {
         let PositionedLayoutItem::GlyphRun(glyph_run) = item else { continue };
-        let run: &Run<'_, ()> = glyph_run.run();
+        let run: &Run<'_, B> = glyph_run.run();
         let mut placed = glyph_run.positioned_glyphs();
         // The run's clusters hold the same glyphs in the same order:
         // they tell which text each glyph stands for.
@@ -1151,7 +1446,7 @@ fn for_each_glyph(line: &Line<'_, ()>, mut each: impl FnMut(PlacedGlyph)) {
 /// left.
 ///
 /// Returns the line's place; its glyphs start where `glyphs` ended.
-fn place_line(line: &Line<'_, ()>, is_rtl: bool, fonts: &mut RunFonts, glyphs: &mut Vec<GlyphPlace>) -> LinePlace {
+fn place_line<B: RunBrush>(line: &Line<'_, B>, is_rtl: bool, fonts: &mut RunFonts, glyphs: &mut Vec<GlyphPlace>) -> LinePlace {
     let start: f32 = line_start(line, is_rtl);
     let first_glyph: usize = glyphs.len();
     let (mut ascent, mut descent): (f32, f32) = (0.0, 0.0);
@@ -1159,17 +1454,18 @@ fn place_line(line: &Line<'_, ()>, is_rtl: bool, fonts: &mut RunFonts, glyphs: &
     // clusters inside `parley`.
     for item in line.items() {
         let PositionedLayoutItem::GlyphRun(glyph_run) = item else { continue };
-        let run: &Run<'_, ()> = glyph_run.run();
+        let run: &Run<'_, B> = glyph_run.run();
         let metrics = run.font_metrics();
         ascent = ascent.max(metrics.ascent);
         descent = descent.max(metrics.descent);
         let font: u32 = fonts.number_of(run);
         let baseline: f32 = glyph_run.baseline();
+        let look: RunLook = glyph_run.style().brush.look();
         let mut placed = glyph_run.positioned_glyphs();
         if !fonts.is_color(font) {
             // Only an emoji painter reads the text a glyph stands for.
             for glyph in placed {
-                glyphs.push(GlyphPlace { x: glyph.x - start, y: glyph.y - baseline, cluster_start: 0, cluster_len: 0, id: glyph.id as u16, font });
+                glyphs.push(GlyphPlace { x: glyph.x - start, y: glyph.y - baseline, cluster_start: 0, cluster_len: 0, id: glyph.id as u16, font: font as u16, look });
             }
             continue;
         }
@@ -1179,11 +1475,47 @@ fn place_line(line: &Line<'_, ()>, is_rtl: bool, fonts: &mut RunFonts, glyphs: &
             let range: Range<usize> = cluster.text_range();
             for _ in cluster.glyphs() {
                 let Some(glyph) = placed.next() else { break 'run };
-                glyphs.push(GlyphPlace { x: glyph.x - start, y: glyph.y - baseline, cluster_start: range.start as u32, cluster_len: (range.end - range.start).min(u16::MAX as usize) as u16, id: glyph.id as u16, font });
+                glyphs.push(GlyphPlace { x: glyph.x - start, y: glyph.y - baseline, cluster_start: range.start as u32, cluster_len: (range.end - range.start).min(u16::MAX as usize) as u16, id: glyph.id as u16, font: font as u16, look });
             }
         }
     }
-    LinePlace { width: line_width(line), ascent, descent, first_glyph: first_glyph as u32, glyph_count: (glyphs.len() - first_glyph) as u32 }
+    LinePlace { width: line_width(line), ascent, descent, baseline: line.metrics().baseline, first_glyph: first_glyph as u32, glyph_count: (glyphs.len() - first_glyph) as u32 }
+}
+
+/// The places of every line of `layout`, whose lines were broken at
+/// `at`, added to `lines` and their glyphs to `glyphs`
+/// (`ParleyParts::places`).
+///
+/// Needed as one body for a plain text's lay-out and a rich text's
+/// (`KeptParley`).
+///
+/// Returns where the lines were broken, and their heights added up.
+fn place_lines<B: RunBrush>(layout: &Layout<B>, at: Option<Px>, fonts: &mut RunFonts, lines: &mut Vec<LinePlace>, glyphs: &mut Vec<GlyphPlace>) -> (Breaks, f32) {
+    let mut breaks: Breaks = Breaks { at, widest: 0.0, is_any_wrapped: false };
+    let is_rtl: bool = layout.is_rtl();
+    for line in layout.lines() {
+        breaks.note_line(&line);
+        let place: LinePlace = place_line(&line, is_rtl, fonts, glyphs);
+        lines.push(place);
+    }
+    (breaks, layout.height())
+}
+
+/// The letters of `text` that `layout` drew as boxes, in the text's
+/// order (`ParleyParts::families_of_missing_letters`).
+///
+/// Needed as one body for a plain text's lay-out and a rich text's
+/// (`KeptParley`).
+fn missing_letters<B: Brush>(layout: &Layout<B>, text: &str) -> Vec<char> {
+    let mut letters: Vec<char> = Vec::new();
+    for line in layout.lines() {
+        for_each_glyph(&line, |placed| {
+            if placed.glyph.id == 0 {
+                letters.extend(text[placed.cluster.clone()].chars());
+            }
+        });
+    }
+    letters
 }
 
 impl TextEngine {
@@ -1383,7 +1715,10 @@ impl TextEngine {
     /// lines may be broken at any width later.
     ///
     /// Returns whether the text is settled (`ParleyParts::is_settled`).
-    fn lay_out(&mut self, text: &str, size: TextPx, max_width: Option<Px>, face_key: Option<&str>, direction: BaseDirection) -> bool {
+    fn lay_out(&mut self, text: &str, size: TextPx, max_width: Option<Px>, face_key: Option<&str>, direction: BaseDirection, rich: Option<&RichInLabel<'_>>) -> bool {
+        if let Some(rich) = rich {
+            return self.parley.lay_out_rich(rich, &self.faces, &self.default_face, max_width.map(|width| width.0), true);
+        }
         // Not `self.face`: the face is read while `self.parley` is
         // written.
         let face: Option<&Face> = face_in(&self.faces, &self.default_face, face_key);
@@ -1407,12 +1742,15 @@ impl TextEngine {
     ///
     /// The caller hands it back with `give_back`.
     ///
-    /// `key`: the text's `layout_key`; `face_key`: its face (`face_of`).
-    pub(crate) fn take_text(&mut self, key: u64, text: &str, size: TextPx, face_key: Option<&str>, lines: Lines, needs_narrowest: bool) -> TakenText {
+    /// `key`: the text's `layout_key`; `face_key`: its face (`face_of`);
+    /// `rich`: the rich text `text` is the letters of, whose key `key` is
+    /// (`rich_keys`).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn take_text(&mut self, key: u64, text: &str, size: TextPx, face_key: Option<&str>, lines: Lines, needs_narrowest: bool, rich: Option<&RichInLabel<'_>>) -> TakenText {
         if text.len() >= LAYOUT_KEPT_FROM_BYTES {
-            return TakenText::Long(self.take_long(key, text, size, face_key, lines));
+            return TakenText::Long(self.take_long(key, text, size, face_key, lines, rich));
         }
-        TakenText::Places(self.short_text(key, text, size, face_key, lines, needs_narrowest))
+        TakenText::Places(self.short_text(key, text, size, face_key, lines, needs_narrowest, rich))
     }
 
     /// `take_text` for a short text (`LAYOUT_KEPT_FROM_BYTES`): its kept
@@ -1421,7 +1759,8 @@ impl TextEngine {
     /// Needed apart from `take_text` by the measures: they read a short
     /// text's places as they are, with no `TakenText` made and moved
     /// around them.
-    fn short_text(&mut self, key: u64, text: &str, size: TextPx, face_key: Option<&str>, lines: Lines, needs_narrowest: bool) -> TextPlaces {
+    #[allow(clippy::too_many_arguments)]
+    fn short_text(&mut self, key: u64, text: &str, size: TextPx, face_key: Option<&str>, lines: Lines, needs_narrowest: bool, rich: Option<&RichInLabel<'_>>) -> TextPlaces {
         let mut width: Option<Px> = lines.width();
         let mut narrowest: Option<f32> = None;
         if let Some(kept) = self.short_texts.get(&key).copied() {
@@ -1449,12 +1788,15 @@ impl TextEngine {
         // written.
         let face: Option<&Face> = face_in(&self.faces, &self.default_face, face_key);
         let line_height: Px = face.map_or(FaceMetrics::FALLBACK, |face| face.metrics).line_height(size);
-        let mut places: TextPlaces = self.parley.lay_out_places(text, size.font_size.0, line_height.0, width, face, width.is_some());
+        let mut places: TextPlaces = match rich {
+            Some(rich) => self.parley.lay_out_places_rich(rich, &self.faces, &self.default_face, width, width.is_some()),
+            None => self.parley.lay_out_places(text, size.font_size.0, line_height.0, width, face, width.is_some()),
+        };
         // A wrapping text's narrowest width costs about 1 % of its
         // lay-out, and a wrapping label that fills its row asks for it
         // right after its measure.
         if narrowest.is_none() && (needs_narrowest || width.is_some()) {
-            narrowest = Some(self.parley.layout.calculate_content_widths().min);
+            narrowest = Some(if rich.is_some() { self.parley.rich_layout.calculate_content_widths().min } else { self.parley.layout.calculate_content_widths().min });
         }
         places.narrowest = narrowest;
         self.short_texts.insert(key, places);
@@ -1475,9 +1817,11 @@ impl TextEngine {
     /// (`GROUPS_FROM_BYTES`), a kept group's lines broken again when they
     /// are not the ones asked for, a group not kept laid out.
     ///
+    /// A rich text is one group, however long: its runs are not cut.
+    ///
     /// The caller hands it back with `give_back_long`.
-    fn take_long(&mut self, key: u64, text: &str, size: TextPx, face_key: Option<&str>, lines: Lines) -> LongText {
-        let mut groups: Groups = if text.len() < GROUPS_FROM_BYTES || self.is_laying_out_whole {
+    fn take_long(&mut self, key: u64, text: &str, size: TextPx, face_key: Option<&str>, lines: Lines, rich: Option<&RichInLabel<'_>>) -> LongText {
+        let mut groups: Groups = if text.len() < GROUPS_FROM_BYTES || self.is_laying_out_whole || rich.is_some() {
             Groups::One(TextGroup { key, bytes: 0..text.len(), first_line: 0 })
         } else {
             match self.text_groups.remove(&key) {
@@ -1514,7 +1858,7 @@ impl TextEngine {
                 {
                     let started: Instant = Instant::now();
                     kept.layout.break_all_lines(width.map(|width| width.0));
-                    kept.breaks = Breaks::of(&kept.layout, width);
+                    kept.breaks = kept.layout.breaks(width);
                     self.layouts_changes += 1;
                     self.work.lines_broken_again += 1;
                     self.work.seconds_breaking_lines += started.elapsed().as_secs_f32();
@@ -1531,11 +1875,11 @@ impl TextEngine {
                     Groups::Many(_) => *direction.get_or_insert_with(|| text_direction(text)),
                 };
                 let started: Instant = Instant::now();
-                let is_group_settled: bool = self.lay_out(&text[bytes.clone()], size, width, face_key, direction);
+                let is_group_settled: bool = self.lay_out(&text[bytes.clone()], size, width, face_key, direction, rich);
                 // A copy the size of the text: the engine's own layout keeps
                 // its buffers for the next text.
-                let layout: Layout<()> = self.parley.layout.clone();
-                let group_breaks: Breaks = Breaks::of(&layout, width);
+                let layout: KeptParley = if rich.is_some() { KeptParley::Rich(self.parley.rich_layout.clone()) } else { KeptParley::Plain(self.parley.layout.clone()) };
+                let group_breaks: Breaks = layout.breaks(width);
                 let answer: (u32, Breaks, bool) = (layout.len() as u32, group_breaks, is_group_settled);
                 self.layout_text_bytes += bytes.len();
                 self.layouts.insert(group_key, KeptLayout { layout, breaks: group_breaks, is_settled: is_group_settled, text_bytes: bytes.len(), used_in_frame: self.frame });
@@ -1677,12 +2021,13 @@ impl TextEngine {
     /// scroll.
     ///
     /// A text of groups notes its use on its cut, one lookup, not on each
-    /// group. One whose cut was dropped is cut again.
-    pub(crate) fn note_drawn(&mut self, key: u64, text: &str, size: TextPx, face_key: Option<&str>) {
+    /// group. One whose cut was dropped is cut again. `is_rich`: a rich
+    /// text, one group however long (`take_long`).
+    pub(crate) fn note_drawn(&mut self, key: u64, text: &str, size: TextPx, face_key: Option<&str>, is_rich: bool) {
         if text.len() < LAYOUT_KEPT_FROM_BYTES || self.frame == 0 {
             return;
         }
-        if text.len() < GROUPS_FROM_BYTES || self.is_laying_out_whole {
+        if text.len() < GROUPS_FROM_BYTES || self.is_laying_out_whole || is_rich {
             if let Some(kept) = self.layouts.get_mut(&key) {
                 kept.used_in_frame = self.frame;
             }
@@ -1708,26 +2053,34 @@ impl TextEngine {
     /// count. Measures the text when none is kept.
     pub(crate) fn measured(&mut self, text: &str, size: TextPx, max_width: Option<Px>, font: Option<&str>) -> KeptMeasure {
         let face_key: Option<&str> = face_of(font);
-        self.measured_keyed(layout_key(text, size, face_key), text, size, max_width, face_key)
+        self.measured_keyed(layout_key(text, size, face_key), text, size, max_width, face_key, None)
     }
 
     /// `measured`, with the text's `layout_key` and its face (`face_of`)
-    /// known: a caller that has them hashes the text once.
-    pub(crate) fn measured_keyed(&mut self, text_key: u64, text: &str, size: TextPx, max_width: Option<Px>, face_key: Option<&str>) -> KeptMeasure {
+    /// known: a caller that has them hashes the text once. `rich`: as
+    /// `take_text` takes it.
+    pub(crate) fn measured_keyed(&mut self, text_key: u64, text: &str, size: TextPx, max_width: Option<Px>, face_key: Option<&str>, rich: Option<&RichInLabel<'_>>) -> KeptMeasure {
         let key: u64 = key_with(text_key, width_bits(max_width));
         if let Some(kept) = self.measure_cache.get(&key) {
             return *kept;
         }
-        let (w, lines, is_settled): (f32, u32, bool) = if text.len() < LAYOUT_KEPT_FROM_BYTES {
-            let places: TextPlaces = self.short_text(text_key, text, size, face_key, Lines::At(max_width), false);
-            (places.breaks.widest, places.line_count, places.is_settled)
+        // The lines' heights added up: read for a rich text, whose lines
+        // are as tall as their runs need.
+        let (w, lines, height, is_settled): (f32, u32, f32, bool) = if text.len() < LAYOUT_KEPT_FROM_BYTES {
+            let places: TextPlaces = self.short_text(text_key, text, size, face_key, Lines::At(max_width), false, rich);
+            (places.breaks.widest, places.line_count, places.height, places.is_settled)
         } else {
-            let long: LongText = self.take_long(text_key, text, size, face_key, Lines::At(max_width));
-            let answer: (f32, u32, bool) = (long.breaks.widest, long.line_count, long.is_settled);
+            let long: LongText = self.take_long(text_key, text, size, face_key, Lines::At(max_width), rich);
+            let height: f32 = if rich.is_some() { long.groups.as_slice().iter().filter_map(|group| self.layouts.get(&group.key)).map(|kept| kept.layout.height()).sum() } else { 0.0 };
+            let answer: (f32, u32, f32, bool) = (long.breaks.widest, long.line_count, height, long.is_settled);
             self.give_back_long(long);
             answer
         };
-        let h: Px = face_in(&self.faces, &self.default_face, face_key).map_or(FaceMetrics::FALLBACK, |face| face.metrics).block_height(size, lines as f32);
+        let h: Px = match rich {
+            // No gap below the last line, as `block_height` counts it.
+            Some(_) => Px((height - size.line_gap.0).max(0.0)),
+            None => face_in(&self.faces, &self.default_face, face_key).map_or(FaceMetrics::FALLBACK, |face| face.metrics).block_height(size, lines as f32),
+        };
         let kept: KeptMeasure = KeptMeasure { size: SizePx { w: Px(w.ceil()), h }, lines, is_settled };
         if self.measure_cache.len() >= CACHE_CAP {
             self.measure_cache.clear();
@@ -1754,14 +2107,24 @@ impl TextEngine {
         // Read from the text's one lay-out, however its lines are
         // broken: the widest run of letters with no place between them
         // where a line may end, the spaces a line would end on left out.
+        self.narrowest_keyed(text_key, text, size, face_key, None)
+    }
+
+    /// `narrowest_wrap`, with the text's key and face known; `rich`: as
+    /// `take_text` takes it.
+    fn narrowest_keyed(&mut self, text_key: u64, text: &str, size: TextPx, face_key: Option<&str>, rich: Option<&RichInLabel<'_>>) -> Px {
+        let key: u64 = key_with(text_key, NARROWEST_WRAP_KEY);
+        if let Some(kept) = self.measure_cache.get(&key) {
+            return kept.size.w;
+        }
         let (w, is_settled): (f32, bool) = if text.len() < LAYOUT_KEPT_FROM_BYTES {
-            let places: TextPlaces = self.short_text(text_key, text, size, face_key, Lines::AsKept, true);
+            let places: TextPlaces = self.short_text(text_key, text, size, face_key, Lines::AsKept, true, rich);
             (places.narrowest.unwrap_or(0.0), places.is_settled)
         } else {
-            let long: LongText = self.take_long(text_key, text, size, face_key, Lines::AsKept);
+            let long: LongText = self.take_long(text_key, text, size, face_key, Lines::AsKept, rich);
             // The widest of the groups' own: no word reaches from one
             // paragraph into the next.
-            let narrowest: f32 = long.groups.as_slice().iter().filter_map(|group| self.layouts.get(&group.key)).map(|kept| kept.layout.calculate_content_widths().min).fold(0.0, f32::max);
+            let narrowest: f32 = long.groups.as_slice().iter().filter_map(|group| self.layouts.get(&group.key)).map(|kept| kept.layout.narrowest()).fold(0.0, f32::max);
             let answer: (f32, bool) = (narrowest, long.is_settled);
             self.give_back_long(long);
             answer
@@ -1772,6 +2135,20 @@ impl TextEngine {
         }
         self.measure_cache.insert(key, KeptMeasure { size: SizePx { w, h: Px::ZERO }, lines: 0, is_settled });
         w
+    }
+
+    /// `measure` for a rich text: width and height in device pixels, each
+    /// run in its look's font and size (`RichInLabel`). A line is as tall
+    /// as its runs need.
+    pub fn measure_rich(&mut self, rich: RichInLabel<'_>, max_width: Option<Px>) -> SizePx {
+        let (text_key, _): (u64, u64) = rich_keys(&rich);
+        self.measured_keyed(text_key, rich.rich.text(), rich.size, max_width, face_of(rich.font), Some(&rich)).size
+    }
+
+    /// `narrowest_wrap` for a rich text.
+    pub fn narrowest_wrap_rich(&mut self, rich: RichInLabel<'_>) -> Px {
+        let (text_key, _): (u64, u64) = rich_keys(&rich);
+        self.narrowest_keyed(text_key, rich.rich.text(), rich.size, face_of(rich.font), Some(&rich))
     }
 
     /// Makes the quads of those lines `lines` of `taken` that `kept`
@@ -1816,9 +2193,8 @@ impl TextEngine {
                     }
                     let group: &TextGroup = &groups[group_index];
                     let Some(kept_layout) = self.layouts.get(&group.key) else { break };
-                    let Some(line) = kept_layout.layout.get((line_index - group.first_line) as usize) else { break };
                     line_glyphs.clear();
-                    let place: LinePlace = place_line(&line, kept_layout.layout.is_rtl(), &mut self.parley.run_fonts, &mut line_glyphs);
+                    let Some(place) = kept_layout.layout.place_line((line_index - group.first_line) as usize, &mut self.parley.run_fonts, &mut line_glyphs) else { break };
                     (place, &line_glyphs[..], &text[group.bytes.clone()])
                 }
             };
@@ -1826,15 +2202,41 @@ impl TextEngine {
         }
         self.parley.short_glyphs = short_glyphs;
         self.parley.line_glyphs = line_glyphs;
-        for quad in &kept.quads[first_new_quad..] {
-            if quad.big_glyph.is_some() {
-                kept.has_big_glyph = true;
-            } else if quad.color {
-                kept.emoji_pages |= page_bit(quad.page);
-            } else {
-                kept.letter_pages |= page_bit(quad.page);
-            }
+        kept.note_pages(first_new_quad);
+    }
+
+    /// `make_lines` for a rich text: the quads of every line of `taken`,
+    /// each glyph in its run's look, and the looks' underlines and
+    /// backgrounds (`make_rich_line`). A rich text is one lay-out
+    /// (`take_long`), and every line of it is made at once.
+    ///
+    /// Needed apart from `make_lines`: a branch for rich lines in its loop
+    /// made a plain label's draw 6 % slower (137 labels, 173 to 183 us on
+    /// a PC).
+    pub(crate) fn make_rich_lines(&mut self, taken: &TakenText, rich: &RichInLabel<'_>, box_w: Px, halign: u8, kept: &mut KeptShape) {
+        let text: &str = rich.rich.text();
+        let first_new_quad: usize = kept.quads.len();
+        // As `make_lines`' buffers.
+        let short_glyphs: Vec<GlyphPlace> = std::mem::take(&mut self.parley.short_glyphs);
+        let mut line_glyphs: Vec<GlyphPlace> = std::mem::take(&mut self.parley.line_glyphs);
+        for line_index in 0..taken.line_count() {
+            let (line, glyphs): (LinePlace, &[GlyphPlace]) = match taken {
+                TakenText::Places(places) => {
+                    let Some(line) = places.line(line_index, &self.parley.short_lines) else { break };
+                    (line, &short_glyphs[line.first_glyph as usize..(line.first_glyph + line.glyph_count) as usize])
+                }
+                TakenText::Long(long) => {
+                    let Some(kept_layout) = long.groups.as_slice().first().and_then(|group| self.layouts.get(&group.key)) else { break };
+                    line_glyphs.clear();
+                    let Some(place) = kept_layout.layout.place_line(line_index as usize, &mut self.parley.run_fonts, &mut line_glyphs) else { break };
+                    (place, &line_glyphs[..])
+                }
+            };
+            self.make_rich_line(line, glyphs, line_index, text, rich, box_w.0, halign, kept);
         }
+        self.parley.short_glyphs = short_glyphs;
+        self.parley.line_glyphs = line_glyphs;
+        kept.note_pages(first_new_quad);
     }
 
     /// Makes the quads of the line `line_index` of a text: `line`, whose
@@ -1860,7 +2262,7 @@ impl TextEngine {
             let glyph_y: i32 = glyph.y as i32;
             let run_font: &RunFont = &self.parley.run_fonts.fonts[glyph.font as usize];
             let key: GlyphKey = GlyphKey { face: run_font.face, glyph: glyph.id, font_size_bits: size.font_size.0.to_bits(), x_quarter, is_italic, coords: run_font.coords_hash };
-            let Some(slot) = self.slot(key, bold, glyph.font, &text[glyph.cluster()]) else { continue };
+            let Some(slot) = self.slot(key, bold, u32::from(glyph.font), &text[glyph.cluster()]) else { continue };
             if slot.width == 0 || slot.height == 0 {
                 continue;
             }
@@ -1882,9 +2284,100 @@ impl TextEngine {
                 color: slot.color,
                 page: slot.page,
                 big_glyph: slot.big_glyph,
+                look: LookId::FIRST,
             });
         }
         kept.note_line_made(line_index, first_quad);
+    }
+
+    /// `make_line` for a line of a rich text: each glyph in its run's
+    /// look (its size, bold, italic), the line placed where `parley` put
+    /// its baseline, and the looks' underlines and backgrounds made too
+    /// (`make_run_rects`).
+    ///
+    /// Needed apart from `make_line`: one loop for both made a plain
+    /// label's draw 10 % slower (137 labels, 174 to 192 us on a PC).
+    #[allow(clippy::too_many_arguments)]
+    fn make_rich_line(&mut self, line: LinePlace, glyphs: &[GlyphPlace], line_index: u32, text: &str, rich: &RichInLabel<'_>, box_w: f32, halign: u8, kept: &mut KeptShape) {
+        let first_quad: usize = kept.quads.len();
+        let shift: f32 = match halign {
+            1 => ((box_w - line.width) / 2.0).max(0.0),
+            2 => (box_w - line.width).max(0.0),
+            _ => 0.0,
+        };
+        // `parley`'s baseline: each line as tall as its runs need, every
+        // run on one baseline. Half a gap up, as `make_line`'s rows.
+        let baseline_y: f32 = line.baseline - rich.size.line_gap.0 / 2.0;
+        for glyph in glyphs {
+            let look: &gogo_ui::TextLook = rich.rich.look(LookId::new(glyph.look));
+            let (bold, is_italic): (bool, bool) = rich.style_of(look);
+            let (glyph_x, x_quarter): (i32, u8) = quarter_pixel(glyph.x);
+            let glyph_y: i32 = glyph.y as i32;
+            let run_font: &RunFont = &self.parley.run_fonts.fonts[glyph.font as usize];
+            let key: GlyphKey = GlyphKey { face: run_font.face, glyph: glyph.id, font_size_bits: rich.size_of(look).font_size.0.to_bits(), x_quarter, is_italic, coords: run_font.coords_hash };
+            let Some(slot) = self.slot(key, bold, u32::from(glyph.font), &text[glyph.cluster()]) else { continue };
+            if slot.width == 0 || slot.height == 0 {
+                continue;
+            }
+            // As `make_line`'s: before the next glyph is packed.
+            if slot.big_glyph.is_none() {
+                let atlas: &mut Atlas = if slot.color { &mut self.emoji } else { &mut self.letters };
+                atlas.note_used(page_bit(slot.page), self.frame);
+            }
+            kept.quads.push(GlyphQuad {
+                x: Px(shift.round() + glyph_x as f32 + slot.left as f32),
+                y: Px(baseline_y.round() + glyph_y as f32 - slot.top as f32),
+                w: Px(slot.width as f32),
+                h: Px(slot.height as f32),
+                uv: [slot.u0, slot.v0, slot.u1, slot.v1],
+                color: slot.color,
+                page: slot.page,
+                big_glyph: slot.big_glyph,
+                look: LookId::new(glyph.look),
+            });
+        }
+        self.make_run_rects(line, glyphs, line_index, baseline_y, shift, rich, kept);
+        kept.note_line_made(line_index, first_quad);
+    }
+
+    /// Makes the underlines and backgrounds of the line `line_index` of a
+    /// rich text (`RunRect`): one per run of glyphs of one look that has
+    /// either, from its first glyph to the next run's (the line's end for
+    /// the last). `baseline_y`: the line's baseline, as its quads are
+    /// placed; `shift`: the line's `halign` shift.
+    ///
+    /// Both are placed by the run's own font at its look's size: an
+    /// underline where the font says, a background from the font's top
+    /// to its bottom. So a small run's background in a line with a big
+    /// word is as tall as its own letters.
+    #[allow(clippy::too_many_arguments)]
+    fn make_run_rects(&self, line: LinePlace, glyphs: &[GlyphPlace], line_index: u32, baseline_y: f32, shift: f32, rich: &RichInLabel<'_>, kept: &mut KeptShape) {
+        let mut start: usize = 0;
+        while start < glyphs.len() {
+            let look_id: RunLook = glyphs[start].look;
+            let end: usize = glyphs[start..].iter().position(|glyph| glyph.look != look_id).map_or(glyphs.len(), |count| start + count);
+            let look: &gogo_ui::TextLook = rich.rich.look(LookId::new(look_id));
+            let (from, to): (f32, f32) = (glyphs[start].x, glyphs.get(end).map_or(line.width, |next| next.x));
+            let run_font: &RunFont = &self.parley.run_fonts.fonts[glyphs[start].font as usize];
+            if (look.is_underlined || look.background.is_some())
+                && to > from
+                && let Some(face) = run_font.swash
+            {
+                let font_ref: FontRef = FontRef { data: run_font.font.data.data(), offset: face.offset, key: face.key };
+                let metrics = font_ref.metrics(&run_font.coords).scale(rich.size_of(look).font_size.0);
+                let (x, w): (Px, Px) = (Px((shift.round() + from).round()), Px((to - from).round().max(1.0)));
+                if look.background.is_some() {
+                    let top: f32 = (baseline_y - metrics.ascent).round();
+                    kept.rects.push(RunRect { x, y: Px(top), w, h: Px((baseline_y + metrics.descent).round() - top), look: LookId::new(look_id), is_background: true, line: line_index });
+                }
+                if look.is_underlined {
+                    // swash's offset is up from the baseline: below it is
+                    // less than 0.
+                    kept.rects.push(RunRect { x, y: Px((baseline_y - metrics.underline_offset).round()), w, h: Px(metrics.stroke_size.round().max(1.0)), look: LookId::new(look_id), is_background: false, line: line_index });
+                }
+            }
+            start = end;
+        }
     }
 
     /// The slot of one glyph of the font numbered `font` in
@@ -2126,14 +2619,14 @@ mod tests {
         let arabic: &str = "\u{639}\u{631}\u{628}\u{64a}";
 
         e.parley.lay_out(arabic, 24.0, 30.0, None, face.as_ref(), false, BaseDirection::Auto);
-        assert!(e.parley.is_settled(face.as_ref()).1, "Roboto has no Arabic letter: boxes");
+        assert!(e.parley.is_settled(face.as_ref().map_or(&[], |face| std::slice::from_ref(&face.id)), false).1, "Roboto has no Arabic letter: boxes");
 
         e.parley.scan_folders(&["C:/Windows/Fonts"]);
         assert!(e.parley.device_families.len() > 10, "{} families", e.parley.device_families.len());
         let first_scan: Vec<String> = e.parley.device_families.clone();
 
         assert!(!e.parley.lay_out(arabic, 24.0, 30.0, None, face.as_ref(), false, BaseDirection::Auto), "another font's glyphs: not settled");
-        assert!(!e.parley.is_settled(face.as_ref()).1, "a letter is still a box");
+        assert!(!e.parley.is_settled(face.as_ref().map_or(&[], |face| std::slice::from_ref(&face.id)), false).1, "a letter is still a box");
         assert_eq!(e.parley.device_family_of.len(), 4, "each missing letter was looked up once");
 
         // A short text's places: the boxes' places are dropped, the

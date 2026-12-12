@@ -72,10 +72,10 @@ For goal 5, PROPOSED by Claude, not agreed:
 | Title | Pri | Status | Class | If left as-is (what the user hits) |
 |---|---|---|---|---|
 | RT1: How a rich text is written in a `.gogo` file | P1 | <span style='color:deepskyblue'>DECIDED</span> way C, `text=rich"…"`, one quote or three and more for every string, `**bold**`, `{$value}`, `Run`, `[words](name)` (the user 2026-12-09); `*italic*` (the user 2026-12-12); counts not in the first build (RT3) | DESIGN | no bold word, link or picture in a sentence; a sentence is several Labels in a Row that do not wrap as one |
-| RT2: How one paragraph is kept in memory | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): one string and runs, each rich text with its own looks; to build overnight 2026-12-12 (RT11 step 2); was TODO | DESIGN | every later part (lay-out, draw, taps, code) is built on it |
+| RT2: How one paragraph is kept in memory | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): one string and runs, each rich text with its own looks; built 2026-12-12 overnight (RT11 step 2); PENDING - GitHub's run; was TODO | DESIGN | every later part (lay-out, draw, taps, code) is built on it |
 | RT3: How a sentence with parts is translated | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, counts not in this build; to build overnight (step 3); was TODO | DESIGN | a sentence cut into pieces is translated piece by piece and reads wrong in languages with another word order |
 | RT4: A picture or a widget inside a line | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; to build overnight (step 4); was TODO | DESIGN | "Press ✓ to save" with the app's own picture cannot be written |
-| RT5: Rich text from Rust | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): with RT2, looks in each rich text; to build overnight (step 2); was TODO | DESIGN | a reply or a file read at run time shows as plain text |
+| RT5: Rich text from Rust | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): with RT2, looks in each rich text; built 2026-12-12 overnight (step 2): `set_rich`, `append_rich`, `rich_of`; PENDING - a look by a style's name (step 3), GitHub's run; was TODO | DESIGN | a reply or a file read at run time shows as plain text |
 | RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); built 2026-12-11: a short label laid out once for its measures and its draw, a lay-out that answers every width that breaks its lines the same, `#bold` and `#italic` out of a lay-out's key; the user 2026-12-11 picked groups of paragraphs of a few KB (open point 12), built 2026-12-11; PENDING - how long kept lay-outs live: measured 2026-12-11 (today's rule makes a scroll of a long text wait 229 ms); the user 2026-12-12: build the proposed rule (drop by use), built 2026-12-12; GitHub's run of `6f3c2fc` green; was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
 | RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the list of blocks, built with RT9 overnight (step 5); the user 2026-12-09: gigabytes are left room for, megabytes are built; was TODO | DESIGN | a big file is laid out whole before its first line shows |
 | RT8: Editing | P3 | <span style='color:orange'>LATER</span> | DESIGN | an Input is one line of plain text |
@@ -379,6 +379,73 @@ For goal 5, PROPOSED by Claude, not agreed:
       from the run's own font: an underline where the font says, a
       background from the font's top to its bottom.
 
+  - Built 2026-12-12 by Claude (overnight, RT11 step 2), with RT5:
+    - `gogo-ui`: `RichText` (owned) and `RichStr` (borrowed, checked by
+      `RichStr::new`), `TextRun { len, look }` (8 bytes), `LookId`, and
+      `TextLook` with `TextLook::PLAIN`, the label's own look. A rich
+      text is `Value::VRich(RichId)`, kept in `Page::rich_texts`, drawn
+      as `Draw::RichText`. The layout measures it with its looks
+      (`TextMeasure::measure_rich`, `narrowest_wrap_rich`; a measure that
+      has neither measures its plain letters).
+    - `gogo-text`: `shape_rich_into` hands out the glyphs, each with its
+      run's look (`GlyphQuad::look`), and the underlines and backgrounds
+      as `RunRect`s. `RichInLabel` is a rich text in its label's size,
+      font and scale. A look's size and font are laid out; its color,
+      underline, background, bold and italic only paint and stay out of
+      the lay-out's key (`rich_keys`).
+    - Plain texts keep a `parley` lay-out whose runs carry no look; a
+      rich text has a lay-out type of its own (`KeptParley`): a look in
+      every run made every plain lay-out about 2 % slower. Rich lines
+      are made by a loop of their own (`make_rich_lines`): one loop for
+      both made a plain label's draw 6 to 10 % slower.
+    - Both renderers draw it: `gogo-wgpu` (the backgrounds, then the
+      underlines, then the glyphs, each tinted by its look) and
+      TurboDot's CPU frame.
+    - Public API added: the types above, `Runtime::set_rich`,
+      `append_rich` and `rich_of`. Breaks: `GlyphQuad` has a new field,
+      `look` (a `GlyphQuad` built field by field no longer compiles);
+      `Value` and `Draw` have a new variant each (a `match` with no `_`
+      arm no longer compiles); `TextMeasure` has two new methods, with
+      bodies. Storvald's own got their arms; FanRust builds unchanged.
+    - Docs: REFERENCE.md "Rich text from code (`RichText`)", its example
+      cut from `docs/examples/host_tour.rs` (`rich_tour`).
+    - Measured 2026-12-12 by Claude on this PC, release, the code before
+      (`a26cf74`) and after, run in turns: labels six rounds, long texts
+      two:
+
+      | case | before | after |
+      |---|---|---|
+      | 137 labels, the layout's measures at a first show | 736 to 743 µs | 711 to 720 µs |
+      | the same with the renderer's measures and draw | 912 to 923 µs | 900 to 910 µs |
+      | the renderer's draw alone, after the layout's measures | 172 to 174 µs | 181 to 182 µs |
+      | the layout's measures again ×10, all kept | 67 µs | 58 µs |
+      | 1 MB of docs in groups, first measure | 224 ms | 210 to 215 ms |
+      | 1 MB of Rust source in groups, first measure | 217 ms | 204 to 206 ms |
+      | 1 MB of docs whole, first measure | 258 to 259 ms | 244 to 248 ms |
+      | 100 KB of docs in groups, first measure | 21.3 ms | 20.5 to 20.7 ms |
+
+      Allocations the same in every row. A word added to a long text or
+      put into it, the same time. The perf suite's counts the same as
+      `perf/expected_counts.txt`.
+    - **A difference flagged for the user**: a plain label's draw alone
+      is about 5 % slower (8 µs for 137 labels on a PC), while a page's
+      first show, which measures and then draws, is 1.5 % faster. Kept
+      apart already: rich lines and rich lay-outs. Tried and not kept:
+      the rich functions never inlined (no gain). What is left on that
+      road is a field more in a line's place (`LinePlace::baseline`)
+      and where the code lands: one build measured 177 µs and 184 µs in
+      two sessions.
+    - Tests: `crates/gogo-text/tests/rich_text.rs` (11),
+      `crates/gogo-ui/tests/rich_text.rs` (9),
+      `crates/gogo-ui/tests/rich_allocations.rs` (RT5's check: a buffer
+      filled and written again 100 times allocates nothing), `rich.rs`'s
+      own (4), a GPU picture test
+      (`a_rich_label_draws_each_run_in_its_look`) and a CPU one
+      (`the_cpu_draws_each_run_of_a_rich_label_in_its_look`). 21 rules
+      broken one at a time, each red.
+    - Storvald's full run 2,045 passed and 1 failed (a wrong test of `RichStr::new`, fixed); its packages run after the fix 1,737 and FanRust's 2,724, all passed; `a_rich_text_folds_to_its_widest_word_in_its_own_size`, added after them, run alone.
+    - PENDING - GitHub's run.
+
 - P1 · <span style='color:red'>TODO</span> · **RT3: How a sentence with parts is translated.**
   Today a string carries a key (`"new stroke"/newStroke`), the literal
   is the English text, and a build checks that every displayed string
@@ -491,6 +558,15 @@ For goal 5, PROPOSED by Claude, not agreed:
     text words for a `Run`, and code reads them by the same name then.
     In step 2 code writes a look itself, its colors from the theme:
     `TextLook { color: rt.theme_color(&page, THEME::accent), is_underlined: true, ..TextLook::default() }`.
+  - Built 2026-12-12 by Claude (overnight, step 2), with RT2:
+    `rt.set_rich(&mut page, node, text.as_rich_str())` writes a Label's
+    rich text into the page's own copy, in place after its first write;
+    `rt.append_rich(&mut page, node, "word")` adds to the last run;
+    `rt.rich_of(&page, node)` reads it; `set_text` after it shows plain
+    text again. The check above is `rich_allocations.rs`: after two
+    writes (the first adds the page's copy, the second gives room to the
+    list of texts rewritten in a frame), 100 fills, writes and frames
+    allocate nothing. PENDING - a look by a style's name (step 3).
 
 - P1 · <span style='color:lightgreen'>DONE</span> · **RT6: What the engine keeps, and what a look may cost.**
   Today (built 2026-12-09): a text of 64 bytes or more keeps one

@@ -512,3 +512,42 @@ fn the_cpu_draws_a_box_over_the_letters_drawn_before_it() {
     let not_red: usize = covered.iter().filter(|pixel| **pixel != [0xFF, 0x00, 0x00]).count();
     assert_eq!(not_red, 0, "the box covers every letter under it");
 }
+
+/// A dark page whose label code gives a rich text.
+#[cfg(all(feature = "gpu", target_os = "windows"))]
+const RICH_LABEL: &str = r#"
+View page background=#101010 {
+    Layers all width=fill, height=fill {
+        Label words text="plain", font_size=40, font_color=#FFFFFF, halign=left, valign=top
+    }
+}
+"#;
+
+/// The CPU draws a rich label as the GPU does: each run's letters in its
+/// look's color, and a run's background under its letters.
+///
+/// Red when the CPU leaves rich text out, or tints every letter by the
+/// label's color.
+#[cfg(all(feature = "gpu", target_os = "windows"))]
+#[test]
+fn the_cpu_draws_each_run_of_a_rich_label_in_its_look() {
+    let assets: UiAssets = assets();
+    let mut stack: PageStack = PageStack::new();
+    let id: PageId = stack.add(PageUi::new(page(RICH_LABEL)));
+    let mut rich: gogo_ui::RichText = gogo_ui::RichText::new();
+    rich.push("MM ");
+    rich.push_with("MM", &gogo_ui::TextLook { color: Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0xFF0000)), ..gogo_ui::TextLook::PLAIN });
+    rich.push(" ");
+    rich.push_with("MM", &gogo_ui::TextLook { background: Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0x0000FF)), ..gogo_ui::TextLook::PLAIN });
+    let words: NodeId = node(&stack, id, "words");
+    let page_ui: &mut PageUi = stack.get_mut(id);
+    page_ui.runtime.set_rich(&mut page_ui.page, words, rich.as_rich_str());
+    stack.frame(0.0, SIZE, EPX, &platform(), &assets);
+    let lists: Vec<(&[gogo_ui::Draw], &Page)> = stack.draws().into_iter().map(|(draws, page, _)| (draws, page)).collect();
+    let picture: turbodot::Picture = turbodot::debug_cpu_picture_of_lists(&lists, &mut assets.text.borrow_mut(), None, EPX, SIZE);
+    let pixels: Vec<[u8; 3]> = (0..100).flat_map(|y| (0..380).map(move |x| (x, y))).map(|(x, y)| { let pixel: [u8; 4] = picture.at(x, y); [pixel[0], pixel[1], pixel[2]] }).collect();
+    let count = |color: [u8; 3]| pixels.iter().filter(|pixel| **pixel == color).count();
+    assert!(count([0xFF, 0xFF, 0xFF]) > 200, "white letters, the label's color");
+    assert!(count([0xFF, 0x00, 0x00]) > 200, "red letters, a run's color");
+    assert!(count([0x00, 0x00, 0xFF]) > 300, "a run's blue background");
+}

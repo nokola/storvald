@@ -46,11 +46,20 @@ use crate::locale::Locale;
 use crate::page::*;
 use crate::prop::{self, Allow, Bars, Cells, PropValue};
 use crate::frame::Frame;
+use crate::rich::RichStr;
 use crate::runtime::{ResolveChanges, Resolved};
 use crate::tree::Children;
 
 pub use crate::units::RectEpx;
 use crate::units::*;
+
+/// What a node shows as words (`Lay::text_extent`): letters in
+/// one look, or a rich text.
+#[derive(Clone, Copy)]
+enum ShownText<'a> {
+    Plain(&'a str),
+    Rich(RichStr<'a>),
+}
 
 /// Text measurement the caller supplies (the crate never shapes text).
 pub trait TextMeasure {
@@ -71,6 +80,19 @@ pub trait TextMeasure {
     /// also knows the scripts written without spaces.
     fn narrowest_wrap(&self, text: &str, font_size: Epx, font: Option<&str>) -> Epx {
         text.split_whitespace().map(|word| self.measure(word, font_size, None, font).w).fold(Epx::ZERO, Epx::max)
+    }
+    /// `measure` for a rich text (`Value::VRich`): `font_size` and `font`
+    /// are the label's, for a run whose look has none of its own.
+    ///
+    /// This default measures the letters as plain text, in the label's
+    /// font and size. A measure that shapes text answers with each look's
+    /// font and size.
+    fn measure_rich(&self, rich: RichStr<'_>, font_size: Epx, max_width: Option<Epx>, font: Option<&str>) -> SizeEpx {
+        self.measure(rich.text(), font_size, max_width, font)
+    }
+    /// `narrowest_wrap` for a rich text, as `measure_rich` is `measure`.
+    fn narrowest_wrap_rich(&self, rich: RichStr<'_>, font_size: Epx, font: Option<&str>) -> Epx {
+        self.narrowest_wrap(rich.text(), font_size, font)
     }
     /// A bitmap's own size in its own pixels, for `aspect=natural`
     /// (`None` = unknown). `key` is the build-wide image id
@@ -710,6 +732,14 @@ impl<'a> Lay<'a> {
         }
     }
 
+    /// The rich text the node shows (`Value::VRich`).
+    fn rich_of(&self, id: NodeId) -> Option<RichStr<'a>> {
+        match self.res.prop(self.page, id, PropKey::Text)? {
+            Value::VRich(rich) => Some(self.page.rich(rich)),
+            _ => None,
+        }
+    }
+
     fn font_key(&self, id: NodeId) -> Option<&'a str> {
         self.res.font(self.page, id).map(|f| self.page.str(f))
     }
@@ -900,7 +930,7 @@ impl<'a> Lay<'a> {
     ///
     /// Needed so a Label and the press controls (Button, Check, Radio,
     /// Toggle) fold their text by one rule.
-    fn text_extent(&self, id: NodeId, text: &str, avail_w: Option<Epx>, taken: Epx) -> (Epx, Epx) {
+    fn text_extent(&self, id: NodeId, text: ShownText<'_>, avail_w: Option<Epx>, taken: Epx) -> (Epx, Epx) {
         let wrap = self.res.bool(self.page, id, PropKey::Wrap).unwrap_or(false);
         let p = self.placement(id);
         let room: Option<Epx> = avail_w.map(|w| (w - taken).max(Epx(0.0)));
@@ -936,12 +966,22 @@ impl<'a> Lay<'a> {
         // that fits exactly folds to two lines (D112, the
         // "Red Eyes Fix" chip).
         let bound = bound.map(|b| b + WRAP_SLACK_EPX);
-        let SizeEpx { w, h } = self.text.measure(text, self.font_size(id), bound, self.font_key(id));
+        let SizeEpx { w, h } = match text {
+            ShownText::Plain(text) => self.text.measure(text, self.font_size(id), bound, self.font_key(id)),
+            ShownText::Rich(rich) => self.text.measure_rich(rich, self.font_size(id), bound, self.font_key(id)),
+        };
         // A wrapping text that FILLS its width bends to the box but
         // never below Godot's autowrap minimum, the longest word
         // (GPAR77): a hug Row's leftover then shows a sliver, not
         // nothing.
-        let w = if wrap && matches!(p.width, Len::Fill(_)) { self.text.narrowest_wrap(text, self.font_size(id), self.font_key(id)) } else { w };
+        let w = if wrap && matches!(p.width, Len::Fill(_)) {
+            match text {
+                ShownText::Plain(text) => self.text.narrowest_wrap(text, self.font_size(id), self.font_key(id)),
+                ShownText::Rich(rich) => self.text.narrowest_wrap_rich(rich, self.font_size(id), self.font_key(id)),
+            }
+        } else {
+            w
+        };
         (w, h)
     }
 
@@ -951,7 +991,11 @@ impl<'a> Lay<'a> {
         let inner_w = avail_w.map(|w| (w - inset[0] - inset[2]).max(Epx(0.0)));
         let (cw, ch) = match node.kind {
             Kind::Label => {
-                let (w, h) = self.text_extent(id, self.text_of(id).unwrap_or(""), avail_w, inset[0] + inset[2]);
+                let shown: ShownText<'_> = match self.rich_of(id) {
+                    Some(rich) => ShownText::Rich(rich),
+                    None => ShownText::Plain(self.text_of(id).unwrap_or("")),
+                };
+                let (w, h) = self.text_extent(id, shown, avail_w, inset[0] + inset[2]);
                 // A `clip_text=true` label demands no width — it cuts
                 // itself to whatever it gets (the effect captions in
                 // tiles).
@@ -996,7 +1040,7 @@ impl<'a> Lay<'a> {
                 let beside: Epx = if marked { mark_w + if text.is_some() { MARK_TEXT_GAP } else { Epx(0.0) } } else { Epx(0.0) };
                 let (mut w, mut h) = (Epx::ZERO, Epx::ZERO);
                 if let Some(text) = text {
-                    let (tw, th) = self.text_extent(id, text, avail_w, inset[0] + inset[2] + beside);
+                    let (tw, th) = self.text_extent(id, ShownText::Plain(text), avail_w, inset[0] + inset[2] + beside);
                     w = tw;
                     h = th;
                 }

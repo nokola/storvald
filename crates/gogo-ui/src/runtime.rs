@@ -17,6 +17,7 @@ use crate::font_style::FontKey;
 use crate::page::*;
 use crate::reload::{ShapeChange, Why, first_changed_node};
 use crate::repeat::RepeatName;
+use crate::rich::{NO_RICH, RichStr, RichText};
 use crate::tree::{Children, PlacedTree};
 use crate::units::*;
 
@@ -892,6 +893,14 @@ pub struct Runtime {
     /// each time — `Page::strings` would grow without bound and every
     /// `intern` scans it.
     pub owned_text: Vec<StrId>,
+    /// Per node: the rich text a code `set_rich` owns (`NO_RICH` = none
+    /// yet), written again in place by the next `set_rich`, so a label
+    /// whose rich text changes every frame adds none to the page.
+    ///
+    /// Empty until code first writes a rich text, then as long as the
+    /// last node that has one needs: a page with no rich text pays no
+    /// allocation for it, at its start or when its list grows rows.
+    owned_rich: Vec<RichId>,
     /// The current look (B36-DES stage 2): what the last
     /// `resolve_retained` left, kept between frames and patched in
     /// place by the next one — so a flip re-resolves the nodes it
@@ -1037,6 +1046,7 @@ impl Runtime {
             edit_bar: None,
             motion: vec![Motion::IDENTITY; page.nodes.len()],
             owned_text: vec![NO_STR; page.nodes.len()],
+            owned_rich: Vec::new(),
             resolved: Resolved::default(),
             retained: Retained::new(page),
             static_node: static_nodes(page, 0),
@@ -1115,6 +1125,7 @@ impl Runtime {
             knobs: _,
             auto_rest: _,
             owned_text: _,
+            owned_rich: _,
             // Reset — derived again by the next resolve, layout and draw.
             dirty: _,
             last_seat: _,
@@ -1225,6 +1236,10 @@ impl Runtime {
         }
         for (node, prop) in writes {
             if from_items.contains(&(*node, prop.key)) {
+                continue;
+            }
+            if let Value::VRich(rich) = prop.value {
+                rt.set_rich(new_page, *node, old_page.rich(rich));
                 continue;
             }
             let value = match prop.value {
@@ -2872,6 +2887,7 @@ impl Runtime {
             Value::VLen(_) if !key.is_length() => panic!("`{key:?}` takes no length, and got one: write a plain number, `set_prop(node, PropKey::{key:?}, 0.5)`"),
             Value::VPair(..) if key.is_length_pair() => panic!("`{key:?}` takes two lengths, and got a plain pair: write `Value::VSize(Some(Epx(..)), Some(Epx(..)))`"),
             Value::VSize(..) if !key.is_length_pair() => panic!("`{key:?}` takes no pair of lengths, and got one: write `Value::VPair(..)`"),
+            Value::VRich(_) if key != PropKey::Text => panic!("`{key:?}` takes no rich text: a rich text is a Label's `text=`, written with `set_rich`"),
             _ => {}
         }
         self.write_prop_by_id(node, key, value)
@@ -3101,6 +3117,92 @@ impl Runtime {
         let written: Option<Value> = self.writes.iter().rev().find(|(n, p)| *n == node && p.key == PropKey::Text).map(|(_, p)| p.value);
         match written.or_else(|| page.prop(node, PropKey::Text))? {
             Value::VText { text, .. } => Some(page.str(text)),
+            Value::VRich(rich) => Some(page.rich(rich).text()),
+            _ => None,
+        }
+    }
+
+    /// Shows `rich` on the Label `node`: its letters in runs of looks
+    /// (`RichText`, `TextLook`). The first write gives the node a rich
+    /// text of its own in the page; later writes copy into it, in the
+    /// room it has. A write of the same rich text changes nothing.
+    ///
+    /// Needed beside `set_text` for words in more than one look: a bold
+    /// file name, a link's color, a word in another font. The letters are
+    /// shown as written, never read for marks: a file name with a star in
+    /// it shows its star.
+    ///
+    /// A rich text written again with no more letters, runs and looks
+    /// than the node's had allocates nothing.
+    ///
+    /// WARNING: stops the program for a node that is not a Label: no
+    /// other kind shows a rich text yet.
+    #[inline]
+    pub fn set_rich(&mut self, page: &mut Page, node: impl NodeName, rich: RichStr<'_>) {
+        self.set_rich_by_id(page, node.node(), rich)
+    }
+
+    /// What `set_rich` does, by the id of the node.
+    fn set_rich_by_id(&mut self, page: &mut Page, node: NodeId, rich: RichStr<'_>) {
+        assert!(page.nodes[node].kind == Kind::Label, "`set_rich` shows a rich text on a Label, and node {node:?} is a {:?}", page.nodes[node].kind);
+        let owned: RichId = self.owned_rich.get(node.index()).copied().unwrap_or(NO_RICH);
+        let id: RichId = if owned != NO_RICH {
+            if page.rich(owned) == rich && self.writes.iter().rev().find(|(n, p)| *n == node && p.key == PropKey::Text).is_some_and(|(_, p)| p.value == Value::VRich(owned)) {
+                return;
+            }
+            page.rich_texts[owned].copy_from(rich);
+            self.dirty = true;
+            // The look keeps the same id: the retained layout learns of
+            // the new letters from this list alone.
+            self.pending_rewrites.push(node);
+            owned
+        } else {
+            page.rich_texts.push(RichText::from(rich));
+            let id: RichId = RichId::from_index(page.rich_texts.len() - 1);
+            if self.owned_rich.len() <= node.index() {
+                self.owned_rich.resize(node.index() + 1, NO_RICH);
+            }
+            self.owned_rich[node] = id;
+            id
+        };
+        self.set_prop_raw(node, PropKey::Text, Value::VRich(id));
+    }
+
+    /// Adds `text` to the last run of the rich text `node` shows, in that
+    /// run's look (`RichText::append`); to a Label with no rich text of
+    /// its own, starts one in the label's own look.
+    ///
+    /// Needed for a reply that arrives word by word: code hands over the
+    /// new words alone, and the page copies no letter it has.
+    ///
+    /// WARNING: stops the program for a node that is not a Label.
+    #[inline]
+    pub fn append_rich(&mut self, page: &mut Page, node: impl NodeName, text: &str) {
+        self.append_rich_by_id(page, node.node(), text)
+    }
+
+    /// What `append_rich` does, by the id of the node.
+    fn append_rich_by_id(&mut self, page: &mut Page, node: NodeId, text: &str) {
+        let owned: RichId = self.owned_rich.get(node.index()).copied().unwrap_or(NO_RICH);
+        if owned == NO_RICH {
+            let mut started: RichText = RichText::new();
+            started.append(text);
+            return self.set_rich_by_id(page, node, started.as_rich_str());
+        }
+        if !text.is_empty() {
+            page.rich_texts[owned].append(text);
+            self.dirty = true;
+            self.pending_rewrites.push(node);
+        }
+        self.set_prop_raw(node, PropKey::Text, Value::VRich(owned));
+    }
+
+    /// The rich text `node` shows: code's last `set_rich`, unless a
+    /// `set_text` or `set_key` came after it.
+    pub fn rich_of<'a>(&self, page: &'a Page, node: impl NodeName) -> Option<RichStr<'a>> {
+        let node: NodeId = node.node();
+        match self.writes.iter().rev().find(|(n, p)| *n == node && p.key == PropKey::Text).map(|(_, p)| p.value)? {
+            Value::VRich(rich) => Some(page.rich(rich)),
             _ => None,
         }
     }

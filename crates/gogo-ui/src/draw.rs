@@ -89,6 +89,15 @@ pub enum Draw {
     /// key (`NO_KEY` = none). The renderer shows `locale::display(page,
     /// locale, text, key)` — the same string layout measured.
     Text { rect: RectEpx, text: StrId, key: KeyId, font_size: Epx, color: Color_Straight_Srgb_4xU8_RGBA, halign: TextAlign, valign: TextAlign, wrap: bool, font: StrId },
+    /// A Label that shows a rich text (`Value::VRich`): `rich` is the
+    /// page's (`Page::rich`). `font_size`, `color` and `font` are the
+    /// label's own, for a run whose look has none; `color`'s alpha fades
+    /// every look's color too. `scale` multiplies every size a look has
+    /// of its own, as a scaled node's `font_size` is multiplied.
+    ///
+    /// Needed apart from `Text` so a plain label pays nothing for looks:
+    /// its command, its shape and its counts stay as they are.
+    RichText { rect: RectEpx, rich: RichId, font_size: Epx, scale: f32, color: Color_Straight_Srgb_4xU8_RGBA, halign: TextAlign, valign: TextAlign, wrap: bool, font: StrId },
     /// A Label with `text_fit=stretch`: the text's ONE glyph, its ink box
     /// stretched to fill `rect` (each axis its own stretch), mirrored by
     /// `flip` (horizontal, vertical). The renderer rasterizes the glyph
@@ -162,6 +171,7 @@ impl Draw {
             Draw::Gradient { rect, kind, angle, corner, period, stops } => Draw::Gradient { rect: mv(rect), kind: *kind, angle: *angle, corner: *corner, period: *period, stops: *stops },
             Draw::GradientStop { pos, color } => Draw::GradientStop { pos: *pos, color: fade(color) },
             Draw::Text { rect, text, key, font_size, color, halign, valign, wrap, font } => Draw::Text { rect: mv(rect), text: *text, key: *key, font_size: *font_size, color: fade(color), halign: *halign, valign: *valign, wrap: *wrap, font: *font },
+            Draw::RichText { rect, rich, font_size, scale, color, halign, valign, wrap, font } => Draw::RichText { rect: mv(rect), rich: *rich, font_size: *font_size, scale: *scale, color: fade(color), halign: *halign, valign: *valign, wrap: *wrap, font: *font },
             Draw::TextStretch { rect, text, key, color, font, flip } => Draw::TextStretch { rect: mv(rect), text: *text, key: *key, color: fade(color), font: *font, flip: *flip },
             Draw::Caret { rect, text, key, font_size, font, index, color } => Draw::Caret { rect: mv(rect), text: *text, key: *key, font_size: *font_size, font: *font, index: *index, color: fade(color) },
             Draw::Selection { rect, text, key, font_size, font, lo, hi, color } => Draw::Selection { rect: mv(rect), text: *text, key: *key, font_size: *font_size, font: *font, lo: *lo, hi: *hi, color: fade(color) },
@@ -194,7 +204,7 @@ impl Draw {
         let clear = |c: &Color_Straight_Srgb_4xU8_RGBA| c.0[3] == 0;
         match self {
             Draw::Quad { color, border, border_color, .. } | Draw::QuadCorners { color, border, border_color, .. } | Draw::Circle { color, border, border_color, .. } => clear(color) && (*border <= Epx(0.0) || clear(border_color)),
-            Draw::Arc { color, .. } | Draw::Text { color, .. } | Draw::TextStretch { color, .. } => clear(color),
+            Draw::Arc { color, .. } | Draw::Text { color, .. } | Draw::RichText { color, .. } | Draw::TextStretch { color, .. } => clear(color),
             Draw::Image { tint, .. } => clear(tint),
             _ => false,
         }
@@ -1109,6 +1119,22 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                     });
                 }
             }
+            // A rich text is drawn as one whatever `text_fit=` says: a
+            // stretched label shows one glyph, and a rich text has looks
+            // for more than one.
+            if let Some(Value::VRich(rich)) = res.prop(page, id, PropKey::Text) {
+                push_shown(out, Draw::RichText {
+                    rect: text_rect,
+                    rich,
+                    font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE),
+                    scale: 1.0,
+                    color: text_color(),
+                    halign: text_align(page, res, id, PropKey::TextHalign, TextAlign::Start),
+                    valign: text_align(page, res, id, PropKey::TextValign, TextAlign::Start),
+                    wrap: res.bool(page, id, PropKey::Wrap).unwrap_or(false),
+                    font: res.font(page, id).unwrap_or(NO_STR),
+                });
+            }
         }
         Kind::Slider => {
             // Track + thumb from `value`/`min`/`max` (the drag is not wired yet).
@@ -1263,6 +1289,10 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                 }
                 Draw::Circle { border, .. } => *border *= k,
                 Draw::Text { font_size, .. } => *font_size *= k,
+                Draw::RichText { font_size, scale, .. } => {
+                    *font_size *= k;
+                    *scale *= k;
+                }
                 Draw::Caret { font_size, .. } => *font_size *= k,
                 Draw::Selection { font_size, .. } => *font_size *= k,
                 Draw::SelHandles { font_size, .. } => *font_size *= k,

@@ -7,7 +7,7 @@
 //! second engine's letters with the same renderer. A sixth draws letters
 //! new to the atlas and counts the texels of it the renderer sent. Three
 //! more draw letters too big for the atlas, each from a texture of its
-//! own.
+//! own. One draws a rich text, each run in its look.
 //!
 //! Needed because nothing else in this repository runs the shader: the
 //! unit tests cover the gradient tables only, and a renderer whose quads
@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 use gogo_text::{ATLAS_PAGES_KEPT, AtlasSent, BIG_GLYPH_KEPT_BYTES, BigGlyph, EpxMeasure, GlyphQuad, TextEngine, TextPx, TextWork};
 use gogo_ui::layout::RectEpx;
 use gogo_ui::runtime::{Runtime, resolve};
-use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, Compiled, Draw, ImageKey, KeptFrame, Page, compile, draw, has_errors};
+use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, Compiled, Draw, ImageKey, KeptFrame, Page, RichText, TextLook, compile, draw, has_errors};
 use gogo_wgpu::{PrepareStage, PrepareTimings, Tex_Tile_Premul_Srgb_4xU8_RGBA, UiRenderer, Warmed};
 use gogo_ui::{Epx, PointEpx, Px, PxPerEpx, WholeSizePx};
 
@@ -1016,4 +1016,72 @@ fn a_clip_inside_a_turned_box_cuts_along_the_turned_sides() {
     let straight: Vec<u8> = clipping_card_tile(0.0, &device, &queue);
     assert_eq!(card_red(&straight, 200, 330), 0x00, "no ink under the square");
     assert_eq!(card_red(&straight, 295, 295), 0xFF, "ink in the square's corner");
+}
+
+/// A Label on a black plate, for a rich text code writes on it.
+const PAGE_RICH: &str = r#"
+View card {
+    Panel plate width=300, height=60, halign=left, valign=top, background=#000000 {
+        Label hello text="plain", font_size=32, font_color=#FFFFFF, halign=left, valign=center
+    }
+}
+"#;
+
+/// A rich label draws each run in its look: letters in the label's
+/// white and in a run's red, and a run's blue background with its white
+/// underline under its letters.
+///
+/// Red when the renderer tints every letter by the label's color, or
+/// leaves out the rects of a run's background and underline.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn a_rich_label_draws_each_run_in_its_look() {
+    const RICH_TILE: WholeSizePx = WholeSizePx::new(320, 80);
+    let compiled: Compiled = compile(PAGE_RICH, &|_| None);
+    assert!(!has_errors(&compiled.diags), "{:?}", compiled.diags);
+    let mut page: Page = compiled.page;
+    let text: RefCell<TextEngine> = engine();
+    let mut runtime: Runtime = Runtime::new(&page);
+    let hello = page.find("hello").expect("the label");
+    let mut rich: RichText = RichText::new();
+    rich.push("Hi ");
+    rich.push_with("Red", &TextLook { color: Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0xFF0000)), ..TextLook::PLAIN });
+    rich.push(" ");
+    rich.push_with("Blue", &TextLook { background: Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0x0000FF)), is_underlined: true, ..TextLook::PLAIN });
+    runtime.set_rich(&mut page, hello, rich.as_rich_str());
+    let screen: RectEpx = RectEpx::new(0.0, 0.0, RICH_TILE.w as f32, RICH_TILE.h as f32);
+    let measure = EpxMeasure { engine: &text, px_per_epx: PxPerEpx(1.0), font: None, images: &[] };
+    let kept: KeptFrame = KeptFrame::fresh(&page, resolve(&page, &runtime), screen, &measure);
+    let draws: Vec<Draw> = draw(&page, kept.frame());
+    assert!(draws.iter().any(|draw| matches!(draw, Draw::RichText { .. })), "{draws:#?}");
+    let (device, queue) = device();
+    let mut ui: UiRenderer = UiRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm, None);
+    let tile: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_to_texture(&device, &queue, &draws, &page, &mut text.borrow_mut(), None, PxPerEpx(1.0), PointEpx::ZERO, RICH_TILE);
+    let pixels: Vec<u8> = read_back(&device, &queue, &tile);
+    let at = |x: u32, y: u32| -> [u8; 4] {
+        let i: usize = ((y * RICH_TILE.w + x) * 4) as usize;
+        [pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]]
+    };
+    let every = || (0..RICH_TILE.h).flat_map(|y| (0..RICH_TILE.w).map(move |x| (x, y)));
+    let count = |color: [u8; 4]| every().filter(|&(x, y)| at(x, y) == color).count();
+    assert!(count([0xFF, 0xFF, 0xFF, 0xFF]) > 40, "white letters");
+    assert!(count([0xFF, 0x00, 0x00, 0xFF]) > 20, "red letters");
+    let blue: Vec<(u32, u32)> = every().filter(|&(x, y)| at(x, y) == [0x00, 0x00, 0xFF, 0xFF]).collect();
+    assert!(blue.len() > 200, "a blue background: {} pixels", blue.len());
+    let (left, right): (u32, u32) = (blue.iter().map(|p| p.0).min().unwrap_or(0), blue.iter().map(|p| p.0).max().unwrap_or(0));
+    let (top, bottom): (u32, u32) = (blue.iter().map(|p| p.1).min().unwrap_or(0), blue.iter().map(|p| p.1).max().unwrap_or(0));
+    // The underline: one white row across most of the blue, which no
+    // letter of "Blue" has.
+    let longest_white_row: u32 = (top..=bottom)
+        .map(|y| {
+            let (mut longest, mut run): (u32, u32) = (0, 0);
+            for x in left..=right {
+                run = if at(x, y) == [0xFF, 0xFF, 0xFF, 0xFF] { run + 1 } else { 0 };
+                longest = longest.max(run);
+            }
+            longest
+        })
+        .max()
+        .unwrap_or(0);
+    assert!(longest_white_row * 10 > (right - left) * 7, "an underline across the run: {longest_white_row} of {} pixels", right - left);
 }

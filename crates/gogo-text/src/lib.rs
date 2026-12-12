@@ -41,6 +41,12 @@
 //! long text costs what is in view, and a text with no line in view
 //! costs a lookup.
 //!
+//! A rich text (`RichInLabel`) is laid out with each run in its look's
+//! font and size; a line is as tall as its runs need. Its quads name
+//! their run's look (`GlyphQuad::look`), and its underlines and
+//! backgrounds come beside them (`RunRect`). Colors, underlines,
+//! backgrounds, bold and italic only paint: no lay-out is keyed by them.
+//!
 //! Faces arrive two ways: the page fonts at construction, and later by
 //! key. A later face is a file's bytes (`add_face`: the file is parsed
 //! when it is added, so a host adds it when the key is first needed and
@@ -59,10 +65,10 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::time::Instant;
 
 use gogo_ui::layout::TextMeasure;
-use gogo_ui::{Epx, FontKey, ImageKey, Px, PxPerEpx, SizeEpx, SizePx, WholeSizePx};
+use gogo_ui::{Epx, FontKey, ImageKey, LookId, Px, PxPerEpx, RichStr, SizeEpx, SizePx, TextLook, WholeSizePx};
 
 mod parley_parts;
-use parley_parts::{face_in, face_of, layout_key, Face, KeptCut, KeptLayout, Lines, TakenText, TextPlaces};
+use parley_parts::{face_in, face_of, layout_key, rich_keys, Face, KeptCut, KeptLayout, Lines, TakenText, TextPlaces};
 
 /// The gap between two lines of a label, in epx: none above the first
 /// line, none below the last.
@@ -363,6 +369,83 @@ pub struct GlyphQuad {
     /// The glyph is a big one (`BigGlyph`): the uv is into that glyph's
     /// own raster (`TextEngine::big_glyph`), not into an atlas.
     pub big_glyph: Option<BigGlyphId>,
+    /// The look of the run the glyph is of, in the rich text it was
+    /// shaped from (`TextEngine::shape_rich_into`): a renderer tints the
+    /// glyph by that look's color. `LookId::FIRST` for a plain text's.
+    pub look: LookId,
+}
+
+/// A rectangle a run's look fills beside its letters: a background
+/// behind them, or an underline. In device pixels, as `GlyphQuad`.
+///
+/// Needed apart from the glyphs because a renderer fills it with no
+/// texture, and fills every background of a text before its letters.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RunRect {
+    pub x: Px,
+    pub y: Px,
+    pub w: Px,
+    pub h: Px,
+    /// The look whose `background` or color fills it.
+    pub look: LookId,
+    /// A background (the look's `background`), else an underline (the
+    /// look's color).
+    pub is_background: bool,
+    /// The line of the text it is on.
+    line: u32,
+}
+
+/// A rich text as a label shows it: its runs and looks, and the label's
+/// own size and font for a run whose look has none
+/// (`TextEngine::measure_rich`, `TextEngine::shape_rich_into`).
+///
+/// Needed as one value because a measure and a draw must hand the engine
+/// the same: else a look's size could be turned into device pixels two
+/// ways, and the label measured at one size and drawn at another.
+#[derive(Clone, Copy, Debug)]
+pub struct RichInLabel<'a> {
+    pub rich: RichStr<'a>,
+    /// The label's own size (`TextPx::from_epx`).
+    pub size: TextPx,
+    /// The label's own font key.
+    pub font: Option<&'a str>,
+    /// The screen's, for a look's own size in epx.
+    pub px_per_epx: PxPerEpx,
+    /// What a look's own size is multiplied by: 1, or a scaled node's
+    /// factor (`gogo_ui::Draw::RichText`).
+    pub scale: f32,
+}
+
+impl RichInLabel<'_> {
+    /// The size `look`'s letters are drawn at: its own, in device pixels
+    /// cut down to a whole pixel as `TextPx::from_epx` cuts, else the
+    /// label's. The gap between lines is always the label's.
+    pub(crate) fn size_of(&self, look: &TextLook) -> TextPx {
+        match look.font_size {
+            Some(font_size) => TextPx { font_size: (font_size * self.scale * self.px_per_epx).floor().max(Px(1.0)), line_gap: self.size.line_gap },
+            None => self.size,
+        }
+    }
+
+    /// The face key `look`'s letters are in (`face_of`): its own, else
+    /// the label's.
+    pub(crate) fn face_of<'s>(&'s self, look: &'s TextLook) -> Option<&'s str> {
+        match &look.font {
+            Some(font) => Some(split_style(font.as_str()).0),
+            None => face_of(self.font),
+        }
+    }
+
+    /// (bold, italic) `look` draws in: its own, its font key's style
+    /// ending, or the label's.
+    pub(crate) fn style_of(&self, look: &TextLook) -> (bool, bool) {
+        let (label_bold, label_italic): (bool, bool) = TextEngine::style(self.font);
+        let (font_bold, font_italic): (bool, bool) = look.font.as_ref().map_or((false, false), |font| {
+            let (_, is_bold, is_italic) = split_style(font.as_str());
+            (is_bold, is_italic)
+        });
+        (label_bold || font_bold || look.is_bold, label_italic || font_italic || look.is_italic)
+    }
 }
 
 /// Names one big glyph (`BigGlyph`). No two big glyphs of a process have
@@ -845,13 +928,39 @@ struct KeptShape {
     letter_pages: u64,
     /// `letter_pages`, of the emoji atlas.
     emoji_pages: u64,
+    /// A rich text's underlines and backgrounds, the pen at the origin, of
+    /// the lines made so far; empty for a plain text.
+    rects: Vec<RunRect>,
 }
 
 impl KeptShape {
     /// A shape of a text of `line_count` lines, none made.
     fn new(line_count: u32, is_settled: bool) -> KeptShape {
         let lines: Vec<LineQuads> = if line_count > 1 { vec![LineQuads::NOT_MADE; line_count as usize] } else { Vec::new() };
-        KeptShape { quads: Vec::new(), lines, line_count, lines_made: 0, is_settled, has_big_glyph: false, letter_pages: 0, emoji_pages: 0 }
+        KeptShape { quads: Vec::new(), lines, line_count, lines_made: 0, is_settled, has_big_glyph: false, letter_pages: 0, emoji_pages: 0, rects: Vec::new() }
+    }
+
+    /// Notes the pages and big glyphs of the quads from `first` on: the
+    /// ones made last (`TextEngine::make_lines`).
+    ///
+    /// Needed so each draw of a kept text marks the atlas pages its
+    /// letters are on as used, without walking its quads again.
+    fn note_pages(&mut self, first: usize) {
+        for quad in &self.quads[first..] {
+            if quad.big_glyph.is_some() {
+                self.has_big_glyph = true;
+            } else if quad.color {
+                self.emoji_pages |= page_bit(quad.page);
+            } else {
+                self.letter_pages |= page_bit(quad.page);
+            }
+        }
+    }
+
+    /// Appends the rects of the lines `asked` to `out`, moved by
+    /// (`dx`, `dy`).
+    fn append_rects_to(&self, asked: &Range<u32>, dx: Px, dy: Px, out: &mut Vec<RunRect>) {
+        out.extend(self.rects.iter().filter(|rect| asked.contains(&rect.line)).map(|rect| RunRect { x: rect.x + dx, y: rect.y + dy, ..*rect }));
     }
 
     fn is_line_made(&self, line: u32) -> bool {
@@ -1338,7 +1447,7 @@ impl TextEngine {
                 }
                 self.letters.note_used(kept.letter_pages, self.frame);
                 self.emoji.note_used(kept.emoji_pages, self.frame);
-                self.note_drawn(text_key, text, size, face_key);
+                self.note_drawn(text_key, text, size, face_key, false);
                 return;
             }
         }
@@ -1346,12 +1455,12 @@ impl TextEngine {
             // The line count from the text's measure, which a renderer
             // asked for already: a text with no line in the rows is then
             // not laid out to learn that.
-            let line_count: u32 = self.measured_keyed(text_key, text, size, max_width, face_key).lines;
+            let line_count: u32 = self.measured_keyed(text_key, text, size, max_width, face_key, None).lines;
             if band.start >= line_count {
                 return;
             }
         }
-        let taken: TakenText = self.take_text(text_key, text, size, face_key, Lines::At(max_width), false);
+        let taken: TakenText = self.take_text(text_key, text, size, face_key, Lines::At(max_width), false, None);
         let line_count: u32 = taken.line_count();
         let asked: Range<u32> = band.start.min(line_count)..band.end.min(line_count);
         if asked.is_empty() && rows.is_some() {
@@ -1379,6 +1488,60 @@ impl TextEngine {
             note_big_glyphs_shaped(&mut self.big_glyphs, &mut self.big_glyph_clock, &kept.quads);
         }
         kept.append_to(&asked, dx, dy, out);
+        if self.shape_cache.len() >= CACHE_CAP {
+            self.shape_cache.clear();
+        }
+        self.shape_cache.insert(key, kept);
+    }
+
+    /// `shape_into` for a rich text: its glyph quads appended to `glyphs`,
+    /// each naming its run's look (`GlyphQuad::look`), and its
+    /// underlines and backgrounds to `rects`, the pen at (x, y), the
+    /// top-left of the text's box. `halign`: 0 start, 1 center, 2 end
+    /// within `box_w`.
+    ///
+    /// Every line of the text is made at its first draw, not only the
+    /// lines in view: a rich text is a paragraph, and a long text with
+    /// looks is a list of them (docs/todo-richtext.md, RT7).
+    ///
+    /// A rich text drawn again with other colors reads its kept quads:
+    /// a renderer tints each quad by its look, so a hover that recolors a
+    /// run shapes nothing.
+    #[allow(clippy::too_many_arguments)]
+    pub fn shape_rich_into(&mut self, rich: RichInLabel<'_>, max_width: Option<Px>, x: Px, y: Px, box_w: Px, halign: u8, glyphs: &mut Vec<GlyphQuad>, rects: &mut Vec<RunRect>) {
+        let (dx, dy) = (x.round(), y.round());
+        let (text_key, paint_key): (u64, u64) = rich_keys(&rich);
+        let face_key: Option<&str> = face_of(rich.font);
+        let text: &str = rich.rich.text();
+        let drawn_as: u64 = key_with(paint_key, u64::from(box_w.0.to_bits()) | u64::from(halign) << 32);
+        let key: u64 = key_with(key_with(text_key, width_bits(max_width)), drawn_as);
+        if let Some(kept) = self.shape_cache.get(&key) {
+            let every_line: Range<u32> = 0..kept.line_count;
+            kept.append_to(&every_line, dx, dy, glyphs);
+            kept.append_rects_to(&every_line, dx, dy, rects);
+            if kept.has_big_glyph {
+                note_big_glyphs_shaped(&mut self.big_glyphs, &mut self.big_glyph_clock, &kept.quads);
+            }
+            self.letters.note_used(kept.letter_pages, self.frame);
+            self.emoji.note_used(kept.emoji_pages, self.frame);
+            self.note_drawn(text_key, text, rich.size, face_key, true);
+            return;
+        }
+        let taken: TakenText = self.take_text(text_key, text, rich.size, face_key, Lines::At(max_width), false, Some(&rich));
+        let line_count: u32 = taken.line_count();
+        let every_line: Range<u32> = 0..line_count;
+        let mut kept: KeptShape = KeptShape::new(line_count, taken.is_settled());
+        let started: Instant = Instant::now();
+        let letter_seconds_before: f32 = self.work.seconds_drawing_letters;
+        self.make_rich_lines(&taken, &rich, box_w, halign, &mut kept);
+        self.work.shapes_to_draw += 1;
+        self.work.seconds_shaping_to_draw += (started.elapsed().as_secs_f32() - (self.work.seconds_drawing_letters - letter_seconds_before)).max(0.0);
+        self.give_back(taken);
+        if kept.has_big_glyph {
+            note_big_glyphs_shaped(&mut self.big_glyphs, &mut self.big_glyph_clock, &kept.quads);
+        }
+        kept.append_to(&every_line, dx, dy, glyphs);
+        kept.append_rects_to(&every_line, dx, dy, rects);
         if self.shape_cache.len() >= CACHE_CAP {
             self.shape_cache.clear();
         }
@@ -1560,6 +1723,18 @@ impl TextMeasure for EpxMeasure<'_> {
     fn narrowest_wrap(&self, text: &str, font_size: Epx, font: Option<&str>) -> Epx {
         let mut e = self.engine.borrow_mut();
         e.narrowest_wrap(text, TextPx::from_epx(font_size, self.px_per_epx), font.or(self.font.as_deref())) / self.px_per_epx
+    }
+
+    fn measure_rich(&self, rich: RichStr<'_>, font_size: Epx, max_width: Option<Epx>, font: Option<&str>) -> SizeEpx {
+        let mut e = self.engine.borrow_mut();
+        let in_label: RichInLabel<'_> = RichInLabel { rich, size: TextPx::from_epx(font_size, self.px_per_epx), font: font.or(self.font.as_deref()), px_per_epx: self.px_per_epx, scale: 1.0 };
+        e.measure_rich(in_label, max_width.map(|w| w * self.px_per_epx)) / self.px_per_epx
+    }
+
+    fn narrowest_wrap_rich(&self, rich: RichStr<'_>, font_size: Epx, font: Option<&str>) -> Epx {
+        let mut e = self.engine.borrow_mut();
+        let in_label: RichInLabel<'_> = RichInLabel { rich, size: TextPx::from_epx(font_size, self.px_per_epx), font: font.or(self.font.as_deref()), px_per_epx: self.px_per_epx, scale: 1.0 };
+        e.narrowest_wrap_rich(in_label) / self.px_per_epx
     }
 
     fn image_size(&self, key: ImageKey) -> Option<SizePx> {

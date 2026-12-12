@@ -25,7 +25,7 @@ use gogo_ui::{Epx, PointEpx, Px, PxPerEpx, RectEpx, RectPx, WholeSizePx};
 use gogo_ui::locale::Locale;
 use gogo_ui::page::{NO_STR, NodeId, Page};
 use gogo_ui::ImageKey;
-use gogo_text::{ATLAS_PAGES_KEPT, Atlas, AtlasPart, AtlasSent, BigGlyph, BigGlyphId, GlyphQuad, TextEngine, TextPx, TextWork};
+use gogo_text::{ATLAS_PAGES_KEPT, Atlas, AtlasPart, AtlasSent, BigGlyph, BigGlyphId, GlyphQuad, RichInLabel, RunRect, TextEngine, TextPx, TextWork};
 
 /// What a `Draw::Text` whose rectangle is `width_px` wide is shaped
 /// with: its wrap width, its box width and its alignment, as
@@ -450,6 +450,8 @@ pub struct UiRenderer {
     wedges: Vec<[f32; 4]>,
     swings: Vec<([f32; 4], [f32; 4])>,
     glyphs: Vec<gogo_text::GlyphQuad>,
+    /// One rich label's underlines and backgrounds.
+    run_rects: Vec<RunRect>,
     /// The commands of the `Surface draw=commands` being walked, moved to
     /// where the Surface is and faded with it. Kept so a frame with such
     /// a Surface allocates nothing once warm.
@@ -622,6 +624,7 @@ impl UiRenderer {
             wedges: Vec::new(),
             swings: Vec::new(),
             glyphs: Vec::new(),
+            run_rects: Vec::new(),
             surface_draws: Vec::new(),
             screen: WholeSizePx::new(1, 1),
             textures: Vec::new(),
@@ -1274,6 +1277,18 @@ impl UiRenderer {
                         let _ = self.glyph_source(device, text, glyph, [0.0; 4]);
                     }
                 }
+                Draw::RichText { rect, rich, font_size, scale, halign, wrap, font, .. } => {
+                    let font_key: Option<&str> = if *font == NO_STR { None } else { Some(page.str(*font)) };
+                    let in_label: RichInLabel<'_> = RichInLabel { rich: page.rich(*rich), size: TextPx::from_epx(*font_size, px_per_epx), font: font_key, px_per_epx, scale: *scale };
+                    let (max_w, box_w, h) = text_shape_box(rect.w * px_per_epx, *wrap, *halign);
+                    let _ = text.measure_rich(in_label, max_w);
+                    glyphs.clear();
+                    self.run_rects.clear();
+                    text.shape_rich_into(in_label, max_w, Px(0.0), Px(0.0), box_w, h, &mut glyphs, &mut self.run_rects);
+                    for glyph in &glyphs {
+                        let _ = self.glyph_source(device, text, glyph, [0.0; 4]);
+                    }
+                }
                 Draw::TextStretch { rect, text: text_id, key, font, .. } => {
                     let s: &str = gogo_ui::locale::display(page, locale, *text_id, *key);
                     let font_key: Option<&str> = if *font == NO_STR { None } else { Some(page.str(*font)) };
@@ -1405,6 +1420,7 @@ impl UiRenderer {
         // goes over it.
         let mut clip_mask: [f32; 4] = NO_WEDGE;
         let mut glyphs: Vec<gogo_text::GlyphQuad> = std::mem::take(&mut self.glyphs);
+        let mut run_rects: Vec<RunRect> = std::mem::take(&mut self.run_rects);
         let mut surface_draws: Vec<Draw> = std::mem::take(&mut self.surface_draws);
         clips.clear();
         rots.clear();
@@ -1536,6 +1552,53 @@ impl UiRenderer {
                             continue;
                         }
                         let Some((tex, kind, tint)) = self.glyph_source(device, text, g, color) else { continue };
+                        if current_tex != tex || current_pixel {
+                            self.close_batch(&mut batch_first, current, current_tex, current_pixel);
+                            current_tex = tex;
+                            current_pixel = false;
+                        }
+                        self.quads.push(Quad { rect: glyph_rect, color: tint, border_color: [0.0; 4], params: [0.0, 0.0, kind, 0.0], uv: g.uv, rot, wedge, swing, eye });
+                    }
+                }
+                Draw::RichText { rect, rich, font_size, scale, color, halign, valign, wrap, font } => {
+                    let text_start: Option<Instant> = text_is_timed.then(Instant::now);
+                    let rich = page.rich(*rich);
+                    let font_key: Option<&str> = if *font == NO_STR { None } else { Some(page.str(*font)) };
+                    let r = px(rect);
+                    // The size `gogo_text::EpxMeasure` measured the label
+                    // at: both ask `TextPx::from_epx`.
+                    let in_label: RichInLabel<'_> = RichInLabel { rich, size: TextPx::from_epx(*font_size, px_per_epx), font: font_key, px_per_epx, scale: *scale };
+                    let (max_w, box_w, h) = text_shape_box(Px(r[2]), *wrap, *halign);
+                    let th: f32 = text.measure_rich(in_label, max_w).h.0;
+                    let y = match valign {
+                        TextAlign::Start => r[1],
+                        TextAlign::Center => r[1] + (r[3] - th) / 2.0,
+                        TextAlign::End => r[1] + r[3] - th,
+                    };
+                    glyphs.clear();
+                    run_rects.clear();
+                    text.shape_rich_into(in_label, max_w, Px(r[0]), Px(y), box_w, h, &mut glyphs, &mut run_rects);
+                    if let Some(start) = text_start {
+                        text_secs += start.elapsed().as_secs_f32();
+                    }
+                    // Under the letters: every background, then every
+                    // underline. A plain quad, with no texture.
+                    for is_background in [true, false] {
+                        for run_rect in run_rects.iter().filter(|run_rect| run_rect.is_background == is_background) {
+                            let look = rich.look(run_rect.look);
+                            let fill = if is_background { look.background_in(*color) } else { Some(look.color_in(*color)) };
+                            let Some(fill) = fill else { continue };
+                            self.push_quad(current, Quad { rect: [run_rect.x.0, run_rect.y.0, run_rect.w.0, run_rect.h.0], color: fill.to_f32(), border_color: [0.0; 4], params: [0.0, 0.0, KIND_RECT, 0.0], uv: NO_UV, rot, wedge, swing, eye });
+                        }
+                    }
+                    // As a plain text's letters, each tinted by its look.
+                    for g in &glyphs {
+                        let glyph_rect: [f32; 4] = [g.x.0, g.y.0, g.w.0, g.h.0];
+                        if self.cull && Self::quad_is_outside(&glyph_rect, &rot, &swing, current, screen) {
+                            self.culled += 1;
+                            continue;
+                        }
+                        let Some((tex, kind, tint)) = self.glyph_source(device, text, g, rich.look(g.look).color_in(*color).to_f32()) else { continue };
                         if current_tex != tex || current_pixel {
                             self.close_batch(&mut batch_first, current, current_tex, current_pixel);
                             current_tex = tex;
@@ -1798,6 +1861,7 @@ impl UiRenderer {
         self.swings = swings;
         self.turned_clips = turned;
         self.glyphs = glyphs;
+        self.run_rects = run_rects;
         if let Some(timings) = self.timings.as_mut() {
             timings.text_shaped(text_secs);
         }

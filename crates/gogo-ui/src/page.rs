@@ -128,6 +128,11 @@ id_newtype! {
     ArrangementId
 }
 id_newtype! {
+    /// A rich text of a page: its index in `Page::rich_texts`
+    /// (`Value::VRich`).
+    RichId
+}
+id_newtype! {
     /// An image the pages show (`Image source="…"`): its index in the
     /// build's `IMAGES` table — one id space for the WHOLE build — and in
     /// every host table over images (file bytes, header sizes, GPU
@@ -1688,6 +1693,14 @@ pub enum Value {
     /// literal (`locale::display`). A code-set key (`Runtime::set_key`)
     /// carries `text: NO_STR` — its English lives in the build's `KEYS`.
     VText { text: StrId, key: KeyId },
+    /// A displayed rich text (`Page::rich_texts`): letters in runs of
+    /// looks. Written by code (`Runtime::set_rich`); a file writes none
+    /// yet.
+    ///
+    /// Needed as a value of its own, not as a text, so a reader that
+    /// shows letters in one look never meets one by mistake: a Label's
+    /// layout and draw read both.
+    VRich(RichId),
     /// An image (`source=`): the build-wide id of its path (`Images`).
     /// Its own kind, not text, so a path is never translated and a draw
     /// hands the renderer an index, not a string to hash. `NO_IMAGE` for
@@ -2659,6 +2672,9 @@ pub struct Page {
     /// draw=commands` nodes, one list per Surface that has some
     /// (`Page::surface_commands`). Empty on a page as built.
     pub(crate) surface_lists: Vec<crate::surface::SurfaceList>,
+    /// The page's rich texts, by `RichId`: each one a node's own, written
+    /// by code (`Runtime::set_rich`). Empty on a page as built.
+    pub rich_texts: Vec<crate::rich::RichText>,
 }
 
 /// The claimable key GROUPS of a widget's `keys` line (GP26) —
@@ -2778,6 +2794,7 @@ impl Page {
             file_nodes: s.nodes.len() as u32,
             follows: crate::reload::Follows::of_built(s),
             surface_lists: Vec::new(),
+            rich_texts: Vec::new(),
         }
     }
 
@@ -2932,6 +2949,11 @@ impl Page {
 
     pub fn str(&self, id: StrId) -> &str {
         &self.strings[id]
+    }
+
+    /// The rich text `id` names (`Value::VRich`).
+    pub fn rich(&self, id: RichId) -> crate::rich::RichStr<'_> {
+        self.rich_texts[id].as_rich_str()
     }
 
     pub fn intern(&mut self, s: &str) -> StrId {

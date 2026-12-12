@@ -3704,6 +3704,48 @@ widget's own parameter, a list (`stops=`, `dash=`, `border_dash=`,
   property. The check runs when the call does, not when the program
   builds.
 
+## Rich text from code (`RichText`)
+
+A Label shows its text in one font, one size and one color. A rich text
+shows its letters in runs, each run in a **look** of its own: a bold
+file name, a link's color and underline, a word in another font or
+size. Code builds one and writes it on a Label:
+
+```rust
+let link: TextLook = TextLook { color: Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0x2060FF)), is_underlined: true, ..TextLook::PLAIN };
+let mut text: RichText = RichText::new();
+text.push("Saved to ");
+text.push_with("notes.md", &link);
+host.rt.set_rich(&mut host.page, title, text.as_rich_str());
+```
+
+- **A look** (`TextLook`) holds `font`, `font_size`, `is_bold`,
+  `is_italic`, `color`, `is_underlined` and `background`. `None` and
+  `false` are the label's own: a look with no color draws in the label's
+  `font_color`. `TextLook::PLAIN` is the label's look itself, and
+  `push` adds text in it.
+- **The rich text carries its looks.** `push_with` finds an equal look in
+  the text's own table, or adds it there; no page and no style is needed.
+  A look by a style's name comes with the written form of rich text.
+- **No look is read from the letters.** A file name with a star in it
+  shows its star: the runs say the looks, nothing else does.
+- **Filled again in place.** `text.clear()` keeps the room the text has,
+  and `set_rich` copies into the room the label's rich text already has
+  in the page.
+- **Words that arrive one by one**: `rt.append_rich(&mut page, node, "word")`
+  adds them to the last run, in its look.
+- **A size or a font of its own is laid out; the rest only paints.** A
+  run in a bigger size makes its line taller. A run turned to another
+  color, underlined, given a background, or made bold or italic lays out
+  nothing again: a hover that recolors a link costs a draw.
+- **A Label alone shows a rich text.** `set_rich` on another kind stops
+  the program. `set_text` after it shows the plain text again, and
+  `rt.rich_of(&page, node)` reads the rich text a node shows.
+- **A borrowed rich text** (`RichStr::new(text, runs, looks)`) is checked
+  when it is made, and is `None` unless its runs (`TextRun { len, look }`)
+  cover the text, none of them empty, each ending on a letter's edge and
+  naming a look it has.
+
 ## Host API (the `gogo-ui` crate)
 
 gogo does the middle of a UI. The program around it — the **host** —
@@ -3807,6 +3849,7 @@ glide freezes mid-flight until the next input.
 | `rt.set_ad_loaded(&page, ad_banner, true)` | An ad is loaded in that `AdBanner` box: its `ad_loaded` state, which `when ad_loaded` in its block reads. |
 | `rt.set_theme_variant(&page, name)`, `rt.theme_color`, `rt.theme_number` | Switch the theme variant; read a theme value from code. |
 | `rt.set_locale`, `rt.translate`, `rt.set_key`, `rt.set_text`, `rt.text_of` | Languages and texts (see Translations). |
+| `rt.set_rich` / `append_rich` / `rich_of` | A Label's rich text: letters in runs of looks (see "Rich text from code"). |
 | `rt.set_prop` / `set_prop_instant` / `clear_prop` | Write a property from code through its typed key (`prop::WIDTH`): sliding by its `transition`, at once, and taking the write back. See "Properties from code". |
 | `rt.set_prop_raw` / `set_prop_raw_instant` | The same two writes for a property with no typed key, given as gogo stores it (`PropKey`, `Value`). |
 | `rt.set_font(page, node, &key)` / `clear_font(node)` | Write a node's font from code, and take the write back. `key` is a `FontKey`: a text engine hands one out for a face it holds (`gogo-text`'s `add_face`, `add_system_face`, `face_key`), so a text no face is under cannot be written this way. `key.styled(is_bold, is_italic)` is the same face drawn bold or italic. |

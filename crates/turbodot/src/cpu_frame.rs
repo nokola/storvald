@@ -18,7 +18,7 @@
 //! surfaces, letters too big for a sheet. They show with the GPU's first
 //! frame.
 
-use gogo_text::{Atlas, GlyphQuad, TextEngine, TextPx};
+use gogo_text::{Atlas, GlyphQuad, RichInLabel, RunRect, TextEngine, TextPx};
 use gogo_ui::draw::{Draw, TextAlign};
 use gogo_ui::locale::Locale;
 use gogo_ui::page::{NO_STR, Page};
@@ -109,6 +109,8 @@ pub(crate) struct CpuRenderer {
     waiting: Vec<Letter>,
     waiting_boxes: Vec<[i32; 4]>,
     quads: Vec<GlyphQuad>,
+    /// One rich label's underlines and backgrounds.
+    run_rects: Vec<RunRect>,
     facts: CpuFrameFacts,
 }
 
@@ -145,7 +147,7 @@ fn rounded(r: [f32; 4], radii: [f32; 4], inset: f32) -> RoundedRect {
 
 impl CpuRenderer {
     pub(crate) fn new() -> CpuRenderer {
-        CpuRenderer { ctx: None, resources: Resources::new(), picture: None, background: [0; 3], scale: 1.0, clips: Vec::new(), waiting: Vec::new(), waiting_boxes: Vec::new(), quads: Vec::new(), facts: CpuFrameFacts::default() }
+        CpuRenderer { ctx: None, resources: Resources::new(), picture: None, background: [0; 3], scale: 1.0, clips: Vec::new(), waiting: Vec::new(), waiting_boxes: Vec::new(), quads: Vec::new(), run_rects: Vec::new(), facts: CpuFrameFacts::default() }
     }
 
     /// The last frame's picture: its bytes in Windows' order, its width
@@ -298,6 +300,51 @@ impl CpuRenderer {
                         self.add_letter(*quad, color.0, clip);
                     }
                     self.quads = quads;
+                }
+                Draw::RichText { rect, rich, font_size, scale: look_scale, color, halign, valign, wrap, font } => {
+                    // As a plain text above, each run in its look.
+                    let rich = page.rich(*rich);
+                    let font_key: Option<&str> = if *font == NO_STR { None } else { Some(page.str(*font)) };
+                    let r: [f32; 4] = px(rect, scale);
+                    let in_label: RichInLabel<'_> = RichInLabel { rich, size: TextPx::from_epx(*font_size, px_per_epx), font: font_key, px_per_epx, scale: *look_scale };
+                    let max_w: Option<Px> = if *wrap { Some(Px(r[2])) } else { None };
+                    let align: u8 = match (*wrap, *halign) {
+                        (false, TextAlign::Start) => 0,
+                        (_, halign) => halign as u8,
+                    };
+                    let text_height: f32 = text.measure_rich(in_label, max_w).h.0;
+                    let y: f32 = match valign {
+                        TextAlign::Start => r[1],
+                        TextAlign::Center => r[1] + (r[3] - text_height) / 2.0,
+                        TextAlign::End => r[1] + r[3] - text_height,
+                    };
+                    let clip: [i32; 4] = self.clip();
+                    let mut quads: Vec<GlyphQuad> = std::mem::take(&mut self.quads);
+                    let mut run_rects: Vec<RunRect> = std::mem::take(&mut self.run_rects);
+                    quads.clear();
+                    run_rects.clear();
+                    text.shape_rich_into(in_label, max_w, Px(r[0]), Px(y), Px(r[2]), align, &mut quads, &mut run_rects);
+                    // Under the letters: every background, then every
+                    // underline.
+                    for is_background in [true, false] {
+                        for run_rect in run_rects.iter().filter(|run_rect| run_rect.is_background == is_background) {
+                            let look = rich.look(run_rect.look);
+                            let fill = if is_background { look.background_in(*color) } else { Some(look.color_in(*color)) };
+                            if let Some(fill) = fill {
+                                self.fill_box([run_rect.x.0, run_rect.y.0, run_rect.w.0, run_rect.h.0], [0.0; 4], fill.0, 0.0, [0; 4], text);
+                            }
+                        }
+                    }
+                    self.waiting_boxes.push([i32::MAX, i32::MAX, i32::MIN, i32::MIN]);
+                    for quad in &quads {
+                        if quad.big_glyph.is_some() {
+                            self.facts.not_drawn.big_letters += 1;
+                            continue;
+                        }
+                        self.add_letter(*quad, rich.look(quad.look).color_in(*color).0, clip);
+                    }
+                    self.quads = quads;
+                    self.run_rects = run_rects;
                 }
                 Draw::Image { .. } => self.facts.not_drawn.pictures += 1,
                 Draw::Arc { .. } => self.facts.not_drawn.arcs += 1,
