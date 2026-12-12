@@ -1,10 +1,10 @@
-# `draw_list_of_list_page` at commit 213f4dae6a82a8c50926c4fda06d979564bbc2a1: instructions by function, 2704080 in all.
+# `draw_list_of_list_page` at commit 958f2c51f439421b0b55727b66ade54c8b9b573b: instructions by function, 2680719 in all.
 # A function's own code only: what it calls is counted at the called function.
-667255 gogo_ui::draw::walk'2
+665847 gogo_ui::draw::walk'2
 557058 <gogo_ui::page::Page>::kind_default::{closure#0}
-489142 <gogo_ui::runtime::Resolved>::override_of_by_id
-373671 <gogo_ui::page::Page>::prop_by_id
-347247 <gogo_ui::runtime::Resolved>::prop_by_id
+478099 <gogo_ui::runtime::Resolved>::override_of_by_id
+373618 <gogo_ui::page::Page>::prop_by_id
+338601 <gogo_ui::runtime::Resolved>::prop_by_id
 97355 <gogo_ui::runtime::Resolved>::written_from
 22998 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
 21559 <gogo_ui::runtime::Resolved>::kind_default_of
@@ -12,8 +12,8 @@
 13838 gogo_ui::draw::own_opacity
 12745 gogo_ui::runtime::deref
 12180 gogo_ui::draw::shows_a_part
-11992 gogo_ui::runtime::shown_for_key
 10302 gogo_ui::draw::walk::{closure#2}
+9781 gogo_ui::runtime::shown_for_key
 9760 <gogo_ui::runtime::Resolved>::color_by_id
 8080 <gogo_ui::runtime::Resolved>::font
 8080 gogo_ui::draw::text_align

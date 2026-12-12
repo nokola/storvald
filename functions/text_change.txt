@@ -1,11 +1,11 @@
-# `text_change` at commit 213f4dae6a82a8c50926c4fda06d979564bbc2a1: instructions by function, 68834 in all.
+# `text_change` at commit 958f2c51f439421b0b55727b66ade54c8b9b573b: instructions by function, 68458 in all.
 # A function's own code only: what it calls is counted at the called function.
-14242 gogo_ui::draw::walk'2
+14235 gogo_ui::draw::walk'2
 8150 <gogo_ui::page::Page>::kind_default::{closure#0}
-6633 <gogo_ui::runtime::Resolved>::override_of_by_id
+6468 <gogo_ui::runtime::Resolved>::override_of_by_id
 5585 <gogo_ui::page::Page>::prop_by_id
 5535 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
-5400 <gogo_ui::runtime::Resolved>::prop_by_id
+5271 <gogo_ui::runtime::Resolved>::prop_by_id
 2987 __memcpy_avx_unaligned_erms
 2058 gogo_ui::runtime::resolve_into
 1752 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
@@ -21,8 +21,8 @@
 360 _int_malloc
 337 __memcmp_avx2_movbe
 321 <gogo_ui::runtime::Resolved>::kind_default_of
+296 <gogo_ui::layout::Lay>::content_min
 283 <gogo_ui::layout::Lay>::size_at_flag
-274 <gogo_ui::layout::Lay>::content_min
 262 <gogo_ui::layout::Lay>::text_extent
 261 <turbodot::program::Program<storvald_perf::AppState>>::frame
 258 <gogo_ui::runtime::Resolved>::follow
@@ -36,7 +36,6 @@
 174 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
 161 <turbodot::pages::PageUi>::relayout
 160 <gogo_ui::runtime::Resolved>::color_by_id
-151 gogo_ui::runtime::shown_for_key
 150 gogo_ui::draw::shows_a_part
 140 roundf
 136 <gogo_text::TextEngine>::measured_keyed
@@ -47,6 +46,7 @@
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 120 <alloc::raw_vec::RawVecInner>::finish_grow
 120 gogo_ui::runtime::deref
+118 gogo_ui::runtime::shown_for_key
 100 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 95 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 93 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::layout::Memo)>>::extend_trusted::<core::iter::adapters::map::Map<alloc::vec::drain::Drain<gogo_ui::layout::Memo>, <gogo_ui::layout::LayoutCache>::patch::{closure#3}>>
@@ -67,7 +67,6 @@
 66 <gogo_ui::runtime::Runtime>::compose_motion
 66 gogo_ui::layout::diff_pairs::<f32>
 66 malloc
-64 <gogo_ui::layout::Lay>::text_of
 64 <turbodot::pages::PageStack>::next_settled_arrangements
 64 gogo_ui::font_style::split_style
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
