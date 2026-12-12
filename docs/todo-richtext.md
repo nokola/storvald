@@ -71,16 +71,16 @@ For goal 5, PROPOSED by Claude, not agreed:
 
 | Title | Pri | Status | Class | If left as-is (what the user hits) |
 |---|---|---|---|---|
-| RT1: How a rich text is written in a `.gogo` file | P1 | <span style='color:deepskyblue'>DECIDED</span> way C, `text=rich"…"`, one quote or three and more for every string, `**bold**`, `{$value}`, `Run`, `[words](name)` (the user 2026-12-09); `*italic*` (the user 2026-12-12); counts not in the first build (RT3); built 2026-12-12 overnight (RT11 step 3); PENDING - `{name}` and taps on a `Run` (step 4), GitHub's perf run after `Kind::Run` moved | DESIGN | no bold word, link or picture in a sentence; a sentence is several Labels in a Row that do not wrap as one |
+| RT1: How a rich text is written in a `.gogo` file | P1 | <span style='color:deepskyblue'>DECIDED</span> way C, `text=rich"…"`, one quote or three and more for every string, `**bold**`, `{$value}`, `Run`, `[words](name)` (the user 2026-12-09); `*italic*` (the user 2026-12-12); counts not in the first build (RT3); built 2026-12-12 overnight (RT11 step 3); taps on a `Run` built overnight (step 4, RT10); PENDING - `{name}` (step 4, RT4) | DESIGN | no bold word, link or picture in a sentence; a sentence is several Labels in a Row that do not wrap as one |
 | RT2: How one paragraph is kept in memory | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): one string and runs, each rich text with its own looks; built 2026-12-12 overnight (RT11 step 2); GitHub's counts of the fix (`958f2c5`) within 0.1 % but one; PENDING - the user's word on starting the program 0.35 % dearer; was TODO | DESIGN | every later part (lay-out, draw, taps, code) is built on it |
 | RT3: How a sentence with parts is translated | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, counts not in this build; built 2026-12-12 overnight (step 3); PENDING - a picture test in a right-to-left language (no font for it yet); was TODO | DESIGN | a sentence cut into pieces is translated piece by piece and reads wrong in languages with another word order |
 | RT4: A picture or a widget inside a line | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; to build overnight (step 4); was TODO | DESIGN | "Press ✓ to save" with the app's own picture cannot be written |
-| RT5: Rich text from Rust | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): with RT2, looks in each rich text; built 2026-12-12 overnight (step 2): `set_rich`, `append_rich`, `rich_of`; a look by a style's name built overnight (step 3): `style_look`; PENDING - GitHub's run of the style look; was TODO | DESIGN | a reply or a file read at run time shows as plain text |
+| RT5: Rich text from Rust | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): with RT2, looks in each rich text; built 2026-12-12 overnight (step 2): `set_rich`, `append_rich`, `rich_of`; a look by a style's name built overnight (step 3): `style_look`; GitHub's run of it red for `set_screen`, fixed in step 4; PENDING - GitHub's run after the fix; was TODO | DESIGN | a reply or a file read at run time shows as plain text |
 | RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); built 2026-12-11: a short label laid out once for its measures and its draw, a lay-out that answers every width that breaks its lines the same, `#bold` and `#italic` out of a lay-out's key; the user 2026-12-11 picked groups of paragraphs of a few KB (open point 12), built 2026-12-11; PENDING - how long kept lay-outs live: measured 2026-12-11 (today's rule makes a scroll of a long text wait 229 ms); the user 2026-12-12: build the proposed rule (drop by use), built 2026-12-12; GitHub's run of `6f3c2fc` green; was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
 | RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the list of blocks, built with RT9 overnight (step 5); the user 2026-12-09: gigabytes are left room for, megabytes are built; was TODO | DESIGN | a big file is laid out whole before its first line shows |
 | RT8: Editing | P3 | <span style='color:orange'>LATER</span> | DESIGN | an Input is one line of plain text |
 | RT9: Markdown and other text made at run time | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, `pulldown-cmark`; to build overnight (step 5); was TODO | DESIGN | a Markdown file and an AI's reply show their stars |
-| RT10: A tap on a part of a text | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; the user 2026-12-09: a `Run` takes `url=` for a hyperlink; to build overnight (step 4); was TODO | DESIGN | a link in a sentence is a Button between two Labels |
+| RT10: A tap on a part of a text | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; the user 2026-12-09: a `Run` takes `url=` for a hyperlink; built 2026-12-12 overnight (step 4); PENDING - Tab and Enter on a `Run`, `on:run_activate=`, GitHub's run; was TODO | DESIGN | a link in a sentence is a Button between two Labels |
 | RT11: Order of building | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): steps 2 to 5 in order, built overnight 2026-12-12; was TODO | DESIGN | — |
 | RT12: Storvald as a viewer and an editor of code and rich text | P2 | <span style='color:red'>TODO</span> the user 2026-12-11: "Not sure when exactly"; kept in view for every point | DESIGN | Storvald's window cannot show a source file to read, select and copy from |
 | RT13: Pictures and previews inside code | P3 | <span style='color:red'>TODO</span> the user 2026-12-11: an idea, its spelling "likely not final"; kept in view for every point | DESIGN | a comment that names a picture shows as its letters |
@@ -389,6 +389,10 @@ For goal 5, PROPOSED by Claude, not agreed:
       the Linux build off. PENDING - GitHub's run after it.
     - PENDING - `{name}` (step 4, RT4); `url=` and taps on a `Run`
       (step 4, RT10); GitHub's perf run after `Kind::Run` moved.
+    - GitHub's run of `fd95f68` (2026-12-12), `Kind::Run` at the end of
+      the kinds: the three frames came back below what they cost before
+      step 3 (under RT5). `url=` and taps on a `Run` built (step 4,
+      under RT10). PENDING - `{name}` (step 4, RT4).
 
 - P1 · <span style='color:red'>TODO</span> · **RT2: How one paragraph is kept in memory.**
   Today a Label's text is one string id in the draw command
@@ -716,6 +720,19 @@ For goal 5, PROPOSED by Claude, not agreed:
     allocations (3,255 to 3,263, for its one style with text words)
     and about 2,500 more instructions (0.13 % of compiling it, counted on this PC with the single-step counter).
     PENDING - GitHub's run.
+  - GitHub's run of `fd95f68` (2026-12-12): the frames after a small
+    change came back below what they cost before step 3 (a mouse move
+    −0.65 %, a slider step −1.19 %, a text change −1.10 %): moving
+    `Kind::Run` to the end of the kinds did set the Linux build right.
+    Compiling the controls page +0.09 %, its allocations 3,255 to 3,263,
+    as counted here. The perf job was red for three others: a still
+    frame and a slid frame +24 instructions each (+0.68 %, +0.57 %), and
+    leaving a page and coming back +626 (+0.50 %). All three are
+    `set_screen`, which every frame looks the screen's words up among
+    the page's strings, and the style look made the page's strings
+    more. `set_screen` asked for the screen it already has now returns
+    at once (step 4's commit, under RT10). Windows' and the packages'
+    test jobs passed. PENDING - GitHub's run after it.
 
 - P1 · <span style='color:lightgreen'>DONE</span> · **RT6: What the engine keeps, and what a look may cost.**
   Today (built 2026-12-09): a text of 64 bytes or more keeps one
@@ -1361,6 +1378,57 @@ For goal 5, PROPOSED by Claude, not agreed:
     nothing. The grown place counts only off every letter. For that the
     frame keeps the place of every run of a Label that has a link, not
     of the links alone; a Label with no link still keeps none.
+  - Built 2026-12-12 by Claude (overnight, step 4): a press on a `Run`
+    with `on:activate=` or `url=`, as decided above.
+    - `Run guide .Link, url="https://…"/guideUrl` opens its address with
+      no handler in code: TurboDot calls `open_url` on the `Run`'s
+      `activate`; a host of its own reads `rt.url_of(&page, run)`. The
+      address takes a key like any text.
+    - Where the runs sit comes from the text engine after layout
+      (`TextMeasure::rich_places`): one rectangle a run a line, for
+      every run of a Label with a link. A line's rectangles reach
+      halfway to the lines above and below, so a mouse between two
+      lines of one link still finds it. They are found again only when
+      the Label's size, its text box, its sentence or the text engine
+      changed: a frame that moves no letter of a link asks nothing.
+    - A press lifted on the sentence's other words takes nothing, by the
+      rule a press follows.
+    - `Program::tap(run)` taps the middle of a `Run`'s first line.
+    - Fixed on the way: with TurboDot's `ads` feature, a page measured a
+      rich text as its plain letters (a run in a bigger size did not make
+      its line taller), since step 2. `set_screen` asked for the screen
+      it has returns at once (GitHub's run of `fd95f68`, under RT5).
+    - Breaks: `TextLook` has a new field `tap`; `gogo_text::RunRect`'s
+      `is_background` is `kind: RunRectKind` (`Background`, `Underline`,
+      `Place`); `TextMeasure::rich_places` is new (its default finds
+      nothing); `gogo_ui::draw::hit_reaching` is new; `Kind::Run` is a
+      press surface; `PropKey::Url` is new; `text_shape_box` moved from
+      gogo-wgpu to gogo-text; `Resolved::tap_places` is new.
+    - Docs: REFERENCE.md "Rich text in a `.gogo` file" (a `Run` can be
+      pressed), the kinds table and the look's fields; gogo-errors.md
+      G2032; gogo-spec.md's rich text row; gogo-design.md's kind words.
+    - Tests: `run_taps.rs` (8), gogo-text's
+      `a_text_with_a_link_hands_out_the_places_of_its_runs`, TurboDot's
+      `a_rich_label_is_as_tall_as_its_biggest_run`, the tour's
+      `a_link_in_the_help_pages_sentence_opens_a_page_or_an_address`
+      (the help page has both kinds of link), the reload test
+      `a_reload_that_adds_a_screen_word_poses_the_page_for_its_screen`.
+      22 rules broken one at a time, each red. Storvald's full run
+      2,094 passed, its packages run 1,778 and FanRust's 2,767, all
+      passed.
+    - Measured on this PC, the perf suite's scenarios counted by
+      single-stepping them, against the code before this step: a still
+      frame 3,535 to 1,837 instructions (−48 %), a slid frame 4,116 to
+      2,418 (−41 %), leaving a page and coming back 98,661 to 76,037
+      (−23 %), all from `set_screen`; a mouse move −0.69 %, a slider step
+      −1.28 %, a text change −1.19 %; a scroll step +0.06 % (3,348,153
+      to 3,350,288, in the draw's walk and the layout's compare of looks,
+      which this step does not change: where the compiler put things);
+      starting the program +0.03 %. The hit's walk over nodes on a page
+      with no link is compiled on its own and costs what it did (4,404
+      in a mouse move). Allocations: the perf suite's counts the same.
+    - PENDING - Tab and Enter on a `Run`; `on:run_activate=` for a run
+      made in Rust; GitHub's run.
 
 - P2 · <span style='color:red'>TODO</span> · **RT11: Order of building.**
   PROPOSED by Claude, not agreed. Each is one unit with its own tests:
