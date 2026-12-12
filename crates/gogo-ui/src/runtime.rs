@@ -17,7 +17,7 @@ use crate::font_style::FontKey;
 use crate::page::*;
 use crate::reload::{ShapeChange, Why, first_changed_node};
 use crate::repeat::RepeatName;
-use crate::rich::{LookId, NO_RICH, RichStr, RichText, TextLook};
+use crate::rich::{FormatId, NO_RICH, RichStr, RichText, TextFormat};
 use crate::tree::{Children, PlacedTree};
 use crate::units::*;
 
@@ -228,8 +228,8 @@ pub trait ThemeName: Copy {
     fn id(self) -> StrId;
 }
 
-/// A page build's typed name of a style that gives text a look (`enum
-/// TextStyle` in the generated module), for `Runtime::style_look`: a
+/// A page build's typed name of a style that gives text a format (`enum
+/// TextStyle` in the generated module), for `Runtime::style_format`: a
 /// renamed style is a rustc error.
 pub trait TextStyleName: Copy {
     fn id(self) -> StrId;
@@ -927,19 +927,19 @@ pub struct Runtime {
     /// Per sentence of the page (`Page::sentences`): what it was last
     /// built for. Empty until the first frame road.
     sentences_built: Vec<SentenceBuilt>,
-    /// The resolve the sentences' looks were last checked after
+    /// The resolve the sentences' formats were last checked after
     /// (`ResolveChanges::serial`).
     sentences_checked: u64,
-    /// The look of each `Run` of the sentence being built
+    /// The format of each `Run` of the sentence being built
     /// (`build_sentences`), by the name its sentence gives it. Kept so
     /// a build allocates nothing.
-    run_looks: Vec<(StrId, TextLook)>,
+    run_formats: Vec<(StrId, TextFormat)>,
     /// The face key of each `font=` a `Run` writes, made once
-    /// (`run_look`).
+    /// (`run_format`).
     run_fonts: Vec<(StrId, FontKey)>,
     /// The places the text engine handed out for one Label
     /// (`place_taps`), kept so a frame allocates nothing.
-    tap_scratch: Vec<(LookId, RectEpx)>,
+    tap_scratch: Vec<(FormatId, RectEpx)>,
     /// A key of everything the `Run` places in `Resolved::tap_places`
     /// were found from: each Label with a link, its size and text box,
     /// its sentence's build, and the text engine. `None` before the
@@ -1100,7 +1100,7 @@ impl Runtime {
             sentence_words: 0,
             sentences_built: Vec::new(),
             sentences_checked: u64::MAX,
-            run_looks: Vec::new(),
+            run_formats: Vec::new(),
             run_fonts: Vec::new(),
             tap_scratch: Vec::new(),
             tap_key: None,
@@ -1193,7 +1193,7 @@ impl Runtime {
             // Reset — derived again by the next resolve, layout and draw.
             sentences_built: _,
             sentences_checked: _,
-            run_looks: _,
+            run_formats: _,
             run_fonts: _,
             tap_scratch: _,
             tap_key: _,
@@ -3206,17 +3206,17 @@ impl Runtime {
         }
     }
 
-    /// Shows `rich` on the Label `node`: its letters in runs of looks
-    /// (`RichText`, `TextLook`). The first write gives the node a rich
+    /// Shows `rich` on the Label `node`: its letters in runs of formats
+    /// (`RichText`, `TextFormat`). The first write gives the node a rich
     /// text of its own in the page; later writes copy into it, in the
     /// room it has. A write of the same rich text changes nothing.
     ///
-    /// Needed beside `set_text` for words in more than one look: a bold
+    /// Needed beside `set_text` for words in more than one format: a bold
     /// file name, a link's color, a word in another font. The letters are
     /// shown as written, never read for marks: a file name with a star in
     /// it shows its star.
     ///
-    /// A rich text written again with no more letters, runs and looks
+    /// A rich text written again with no more letters, runs and formats
     /// than the node's had allocates nothing.
     ///
     /// WARNING: stops the program for a node that is not a Label: no
@@ -3253,8 +3253,8 @@ impl Runtime {
     }
 
     /// Adds `text` to the last run of the rich text `node` shows, in that
-    /// run's look (`RichText::append`); to a Label with no rich text of
-    /// its own, starts one in the label's own look.
+    /// run's format (`RichText::append`); to a Label with no rich text of
+    /// its own, starts one in the label's own format.
     ///
     /// Needed for a reply that arrives word by word: code hands over the
     /// new words alone, and the page copies no letter it has.
@@ -3899,14 +3899,14 @@ impl Runtime {
     }
 
     /// Builds each sentence of `page` (`Page::sentences`) whose words or
-    /// looks changed since it was last built: into its rich text, in the
-    /// shown language, each `Run`'s look as the last resolve left it. A
+    /// formats changed since it was last built: into its rich text, in the
+    /// shown language, each `Run`'s format as the last resolve left it. A
     /// built sentence's Label is noted as rewritten, so the layout
     /// measures it again.
     ///
     /// Needed in the frame road, between the resolve and the layout:
     /// the words follow the language, the theme and the page's values,
-    /// and the looks follow their `Run`s' `when`s, so a frame never draws
+    /// and the formats follow their `Run`s' `when`s, so a frame never draws
     /// a sentence of the frame before.
     ///
     /// A translation that does not stand for its English sentence
@@ -3931,10 +3931,10 @@ impl Runtime {
         self.sentences_checked = serial;
         for index in 0..page.sentences.len() {
             let sentence: Sentence = page.sentences[index];
-            let looks: u64 = self.fill_run_looks(page, &sentence);
+            let formats: u64 = self.fill_run_formats(page, &sentence);
             let built: SentenceBuilt = self.sentences_built[index];
             let has_new_words: bool = built.words != self.sentence_words;
-            if !has_new_words && built.looks == looks {
+            if !has_new_words && built.formats == formats {
                 continue;
             }
             let mut rich: RichText = std::mem::take(&mut page.rich_texts[sentence.rich.index()]);
@@ -3947,38 +3947,38 @@ impl Runtime {
                     Some(_) => built.is_translated,
                     None => false,
                 };
-                let run_looks: &[(StrId, TextLook)] = &self.run_looks;
-                let run_look = |name: &str| run_looks.iter().find(|(run, _)| page.str(*run) == name).map_or(TextLook::PLAIN, |(_, look)| look.clone());
+                let run_formats: &[(StrId, TextFormat)] = &self.run_formats;
+                let run_format = |name: &str| run_formats.iter().find(|(run, _)| page.str(*run) == name).map_or(TextFormat::PLAIN, |(_, format)| format.clone());
                 let value = |name: &str| self.sentence_value(page, &sentence, name);
                 // A box in the line: the Label's child of that name that
                 // is no `Run` (the build checked there is one).
                 let child = |name: &str| page.children(sentence.label).find(|child| page.nodes[*child].kind != Kind::Run && page.str(page.nodes[*child].name) == name);
                 let shown: &str = if is_translated { translation.unwrap_or(english) } else { english };
-                let read: Result<(), crate::sentence::SentenceError> = crate::sentence::build_sentence(&mut rich, shown, run_look, value, child);
+                let read: Result<(), crate::sentence::SentenceError> = crate::sentence::build_sentence(&mut rich, shown, run_format, value, child);
                 // The build checked the English sentence: only a
                 // translation can fail to read here, and it shows the
                 // English one.
                 if read.is_err() && is_translated {
-                    let _ = crate::sentence::build_sentence(&mut rich, english, run_look, value, child);
+                    let _ = crate::sentence::build_sentence(&mut rich, english, run_format, value, child);
                     false
                 } else {
                     is_translated
                 }
             };
             page.rich_texts[sentence.rich.index()] = rich;
-            self.sentences_built[index] = SentenceBuilt { words: self.sentence_words, looks, is_translated };
+            self.sentences_built[index] = SentenceBuilt { words: self.sentence_words, formats, is_translated };
             self.resolve_changes.rewritten.push(sentence.label);
         }
     }
 
-    /// Fills `run_looks` with the look of each `Run` `sentence` names, as
+    /// Fills `run_formats` with the format of each `Run` `sentence` names, as
     /// the last resolve left it.
     ///
-    /// Returns a key of those looks: two equal keys, the same looks.
-    fn fill_run_looks(&mut self, page: &Page, sentence: &Sentence) -> u64 {
+    /// Returns a key of those formats: two equal keys, the same formats.
+    fn fill_run_formats(&mut self, page: &Page, sentence: &Sentence) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        self.run_looks.clear();
+        self.run_formats.clear();
         let (first, count): (u32, u32) = sentence.runs;
         for &(name, run) in &page.sentence_runs[first as usize..(first + count) as usize] {
             let font: Option<StrId> = match self.resolved.prop(page, run, PropKey::Font) {
@@ -3998,16 +3998,16 @@ impl Runtime {
             let tap: Option<NodeId> = (self.resolved.prop(page, run, PropKey::Url).is_some() || crate::input::event_action(page, run, "activate").is_some()).then_some(run);
             (font, font_size.map(|size| size.0.to_bits()), is_bold, is_italic, is_underlined, color.map(|c| c.0), background.map(|c| c.0), tap).hash(&mut hasher);
             let font: Option<FontKey> = font.map(|font| self.run_font(page, font));
-            self.run_looks.push((name, TextLook { font, font_size, is_bold, is_italic, color, is_underlined, background, tap }));
+            self.run_formats.push((name, TextFormat { font, font_size, is_bold, is_italic, color, is_underlined, background, tap }));
         }
         hasher.finish()
     }
 
-    /// The look a `.gogo` style gives text, in the shown theme variant:
+    /// The format a `.gogo` style gives text, in the shown theme variant:
     /// `style Link font_color=$accent, underline=true` read as a
-    /// `TextLook`, for a rich text code writes (`set_rich`).
+    /// `TextFormat`, for a rich text code writes (`set_rich`).
     ///
-    /// Needed so code's text takes its looks from the theme, as a
+    /// Needed so code's text takes its formats from the theme, as a
     /// sentence's `Run` does: a theme that recolors links recolors the
     /// ones code writes.
     ///
@@ -4015,26 +4015,26 @@ impl Runtime {
     /// `background`, `bold`, `italic`, `underline`), its `extends=`
     /// parent's first; its `when` blocks are not read. Allocates only the
     /// first time a font is named.
-    pub fn style_look<S: TextStyleName>(&mut self, page: &Page, style: S) -> TextLook {
+    pub fn style_format<S: TextStyleName>(&mut self, page: &Page, style: S) -> TextFormat {
         let name: StrId = style.id();
-        let Some(&StyleLook { words: (first, count), .. }) = page.style_looks.iter().find(|look| look.name == name) else {
-            panic!("`style_look` reads a style of this page, `{}` is none of them", page.str(name));
+        let Some(&StyleFormat { words: (first, count), .. }) = page.style_formats.iter().find(|format| format.name == name) else {
+            panic!("`style_format` reads a style of this page, `{}` is none of them", page.str(name));
         };
-        let mut look: TextLook = TextLook::PLAIN;
-        for &(key, value) in &page.style_look_words[first as usize..(first + count) as usize] {
+        let mut format: TextFormat = TextFormat::PLAIN;
+        for &(key, value) in &page.style_format_words[first as usize..(first + count) as usize] {
             let value: Value = deref(page, self.variant, value);
             match (key, value) {
-                (PropKey::Font, Value::VText { text, .. } | Value::VIdent(text)) => look.font = Some(self.run_font(page, text)),
-                (PropKey::FontSize, value) => look.font_size = value.as_len(),
-                (PropKey::FontColor, Value::VColor(color)) => look.color = Some(color),
-                (PropKey::Background, Value::VColor(color)) => look.background = Some(color),
-                (PropKey::Bold, Value::VBool(is_on)) => look.is_bold = is_on,
-                (PropKey::Italic, Value::VBool(is_on)) => look.is_italic = is_on,
-                (PropKey::Underline, Value::VBool(is_on)) => look.is_underlined = is_on,
+                (PropKey::Font, Value::VText { text, .. } | Value::VIdent(text)) => format.font = Some(self.run_font(page, text)),
+                (PropKey::FontSize, value) => format.font_size = value.as_len(),
+                (PropKey::FontColor, Value::VColor(color)) => format.color = Some(color),
+                (PropKey::Background, Value::VColor(color)) => format.background = Some(color),
+                (PropKey::Bold, Value::VBool(is_on)) => format.is_bold = is_on,
+                (PropKey::Italic, Value::VBool(is_on)) => format.is_italic = is_on,
+                (PropKey::Underline, Value::VBool(is_on)) => format.is_underlined = is_on,
                 _ => {}
             }
         }
-        look
+        format
     }
 
     /// The address a `Run`'s `url=` opens, in the shown language: `None`
@@ -4079,7 +4079,7 @@ impl Runtime {
     /// Needed because only the text engine knows where a run's words
     /// fall: a hit asks the frame instead.
     ///
-    /// A page with no such `Run` reads each sentence's looks and asks
+    /// A page with no such `Run` reads each sentence's formats and asks
     /// nothing; a frame that changed none of the things the places come
     /// from (`tap_key`) asks nothing either.
     fn place_taps(&mut self, page: &Page, text: &dyn TextMeasure, rects: &[RectEpx]) {
@@ -4090,7 +4090,7 @@ impl Runtime {
             let Some(shown) = self.tap_shown(page, sentence, rects) else { continue };
             has_taps = true;
             let built: SentenceBuilt = self.sentences_built.get(index).copied().unwrap_or(SentenceBuilt::NEVER);
-            (index, built.words, built.looks).hash(&mut hasher);
+            (index, built.words, built.formats).hash(&mut hasher);
             [shown.font_size.0, shown.rect.x.0, shown.rect.y.0, shown.rect.w.0, shown.rect.h.0].map(f32::to_bits).hash(&mut hasher);
             (shown.halign as u8, shown.valign as u8, shown.is_wrapped, shown.font).hash(&mut hasher);
         }
@@ -4107,14 +4107,14 @@ impl Runtime {
         self.tap_key = Some(key);
         let mut places: Vec<TapPlace> = std::mem::take(&mut self.resolved.tap_places);
         places.clear();
-        let mut found: Vec<(LookId, RectEpx)> = std::mem::take(&mut self.tap_scratch);
+        let mut found: Vec<(FormatId, RectEpx)> = std::mem::take(&mut self.tap_scratch);
         for sentence in &page.sentences {
             let Some(shown) = self.tap_shown(page, sentence, rects) else { continue };
             let rich: RichStr<'_> = shown.rich;
             found.clear();
             text.rich_places(shown, &mut found);
-            for &(look, place) in &found {
-                places.push(TapPlace { run: rich.look(look).tap.unwrap_or(NO_NODE), label: sentence.label, rect: place });
+            for &(format, place) in &found {
+                places.push(TapPlace { run: rich.format(format).tap.unwrap_or(NO_NODE), label: sentence.label, rect: place });
             }
         }
         self.tap_scratch = found;
@@ -4130,7 +4130,7 @@ impl Runtime {
     /// Returns `None` for a sentence with no `Run` that can be pressed.
     fn tap_shown<'p>(&'p self, page: &'p Page, sentence: &Sentence, rects: &[RectEpx]) -> Option<ShownRich<'p>> {
         let rich: RichStr<'p> = page.rich(sentence.rich);
-        if !rich.looks().iter().any(|look| look.tap.is_some()) {
+        if !rich.formats().iter().any(|format| format.tap.is_some()) {
             return None;
         }
         let label: NodeId = sentence.label;
@@ -5339,16 +5339,16 @@ pub struct TapPlace {
 struct SentenceBuilt {
     /// `Runtime::sentence_words` when it was built.
     words: u64,
-    /// The key of its `Run`s' looks when it was built
-    /// (`Runtime::fill_run_looks`).
-    looks: u64,
+    /// The key of its `Run`s' formats when it was built
+    /// (`Runtime::fill_run_formats`).
+    formats: u64,
     /// It shows the translation of the shown language, not the English.
     is_translated: bool,
 }
 
 impl SentenceBuilt {
     /// A sentence never built.
-    const NEVER: SentenceBuilt = SentenceBuilt { words: u64::MAX, looks: 0, is_translated: false };
+    const NEVER: SentenceBuilt = SentenceBuilt { words: u64::MAX, formats: 0, is_translated: false };
 }
 
 /// In `Resolved::tail_newest` and `tail_older`: no entry.

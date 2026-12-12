@@ -67,8 +67,8 @@ pub mod loop_test_page {
             sentences: &[],
             sentence_runs: &[],
             sentence_values: &[],
-            style_looks: &[],
-            style_look_words: &[],
+            style_formats: &[],
+            style_format_words: &[],
             slices: &super::super::SLICES,
         };
     }
@@ -131,7 +131,7 @@ pub mod gogo_edit_bar {
     use super::gogo_ui;
     use gogo_ui::page::*;
 
-    /// The page's styles that give text a look, for `Runtime::style_look`.
+    /// The page's styles that give text a format, for `Runtime::style_format`.
     #[allow(clippy::enum_variant_names, non_camel_case_types, dead_code)]
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     #[repr(u32)]
@@ -184,8 +184,8 @@ pub mod gogo_edit_bar {
             sentences: &[],
             sentence_runs: &[],
             sentence_values: &[],
-            style_looks: &[StyleLook { name: StrId::new(18), words: (0, 3) }],
-            style_look_words: &[(FontSize, VLen(Epx(14.0))), (FontColor, VColor(Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 255]))), (Background, VColor(Color_Straight_Srgb_4xU8_RGBA([51, 51, 51, 245])))],
+            style_formats: &[StyleFormat { name: StrId::new(18), words: (0, 3) }],
+            style_format_words: &[(FontSize, VLen(Epx(14.0))), (FontColor, VColor(Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 255]))), (Background, VColor(Color_Straight_Srgb_4xU8_RGBA([51, 51, 51, 245])))],
             slices: &super::super::SLICES,
         };
     }

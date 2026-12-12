@@ -29,8 +29,8 @@ WPF spelling is an unknown type: G7011, with the nearest gogo names):
 | `Panel` | styled box + padding (blank canvas until told) |
 | `Scroll` | touch-pannable scrolling (see Scroll) |
 | `gap` | space in a stack: `gap 8`, `gap fill` — structure word, never named |
-| `Label` | display text; with `text=rich"…"`, a sentence whose words take looks (see Rich text in a `.gogo` file) |
-| `Run` | inside a Label: the look a sentence's `[words](name)` take — takes no room, draws nothing of its own; with `on:activate=` or `url=` a press on the words presses it |
+| `Label` | display text; with `text=rich"…"`, a sentence whose words take formats (see Rich text in a `.gogo` file) |
+| `Run` | inside a Label: the format a sentence's `[words](name)` take — takes no room, draws nothing of its own; with `on:activate=` or `url=` a press on the words presses it |
 | `Input` | single-line text entry |
 | `Image` | bitmaps; Uniform fit, centered box (see Image) |
 | `Rectangle` | one cheap solid fill — guaranteed |
@@ -3732,7 +3732,7 @@ widget's own parameter, a list (`stops=`, `dash=`, `border_dash=`,
 A file name in bold, or a link in the middle of a sentence, used to take
 several Labels in a Row, which do not wrap as one text. `rich` before a
 Label's string makes it a **sentence**: its words wrap as one text, and
-marks in it give words their looks.
+marks in it give words their formats.
 
 ```kdl
 $file_name = "notes.md"
@@ -3747,13 +3747,13 @@ View saved {
 ```
 
 - `**words**` is bold, `*words*` italic, `***words***` both.
-- `[words](name)` gives the words the look of the Label's `Run` named
+- `[words](name)` gives the words the format of the Label's `Run` named
   `name`. A `Run` takes `font=`, `font_size=`, `font_color=`,
   `background=`, `bold=`, `italic=` and `underline=`; it takes no room
   and draws nothing of its own. A style works on it as on any node
   (`Run docs .Link`), and so does code
   (`rt.set_prop(docs, prop::FONT_COLOR, red)`): the words show the new
-  look at the next frame.
+  format at the next frame.
 - **A `Run` can be pressed, as a Button is.** `on:activate=openDocs`
   runs a handler when its words are tapped or clicked.
   `url="https://example.com/terms"` opens the address in the system's
@@ -3807,7 +3807,7 @@ View saved {
 - **The frame road builds a sentence**, in the shown language, before it
   lays the page out: `frame_retained` takes the page as `&mut Page`.
   `rt.text_of(&page, node)` reads the sentence's letters, and
-  `rt.rich_of(&page, node)` its runs and looks.
+  `rt.rich_of(&page, node)` its runs and formats.
 - Not built yet: a sentence in a row of a `repeat` (`G2031`; code
   writes a row's rich text with `set_rich`), and a box in a rich text
   code writes.
@@ -3822,33 +3822,33 @@ View saved {
 ## Rich text from code (`RichText`)
 
 A Label shows its text in one font, one size and one color. A rich text
-shows its letters in runs, each run in a **look** of its own: a bold
+shows its letters in runs, each run in a **format** of its own: a bold
 file name, a link's color and underline, a word in another font or
 size. Code builds one and writes it on a Label:
 
 ```rust
-let link: TextLook = TextLook { color: Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0x2060FF)), is_underlined: true, ..TextLook::PLAIN };
+let link: TextFormat = TextFormat { color: Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0x2060FF)), is_underlined: true, ..TextFormat::PLAIN };
 let mut text: RichText = RichText::new();
 text.push("Saved to ");
 text.push_with("notes.md", &link);
 host.rt.set_rich(&mut host.page, title, text.as_rich_str());
 ```
 
-- **A look** (`TextLook`) holds `font`, `font_size`, `is_bold`,
+- **A format** (`TextFormat`) holds `font`, `font_size`, `is_bold`,
   `is_italic`, `color`, `is_underlined` and `background`. `None` and
-  `false` are the label's own: a look with no color draws in the label's
-  `font_color`. `TextLook::PLAIN` is the label's look itself, and
+  `false` are the label's own: a format with no color draws in the label's
+  `font_color`. `TextFormat::PLAIN` is the label's format itself, and
   `push` adds text in it. Its `tap` is the `Run` a press on the words
   presses: a sentence fills it, and code leaves it `None`.
-- **The rich text carries its looks.** `push_with` finds an equal look in
+- **The rich text carries its formats.** `push_with` finds an equal format in
   the text's own table, or adds it there; no page and no style is needed.
-- **No look is read from the letters.** A file name with a star in it
-  shows its star: the runs say the looks, nothing else does.
+- **No format is read from the letters.** A file name with a star in it
+  shows its star: the runs say the formats, nothing else does.
 - **Filled again in place.** `text.clear()` keeps the room the text has,
   and `set_rich` copies into the room the label's rich text already has
   in the page.
 - **Words that arrive one by one**: `rt.append_rich(&mut page, node, "word")`
-  adds them to the last run, in its look.
+  adds them to the last run, in its format.
 - **A size or a font of its own is laid out; the rest only paints.** A
   run in a bigger size makes its line taller. A run turned to another
   color, underlined, given a background, or made bold or italic lays out
@@ -3856,18 +3856,18 @@ host.rt.set_rich(&mut host.page, title, text.as_rich_str());
 - **A Label alone shows a rich text.** `set_rich` on another kind stops
   the program. `set_text` after it shows the plain text again, and
   `rt.rich_of(&page, node)` reads the rich text a node shows.
-- **A borrowed rich text** (`RichStr::new(text, runs, looks)`) is checked
-  when it is made, and is `None` unless its runs (`TextRun { len, look }`)
+- **A borrowed rich text** (`RichStr::new(text, runs, formats)`) is checked
+  when it is made, and is `None` unless its runs (`TextRun { len, format }`)
   cover the text, none of them empty, each ending on a letter's edge and
-  naming a look it has.
+  naming a format it has.
 
-**A look from a style.** A look code writes itself is the same in every
-theme. `style_look` reads one from a style of the page's file, in the
+**A format from a style.** A format code writes itself is the same in every
+theme. `style_format` reads one from a style of the page's file, in the
 shown theme variant, so a theme that recolors links recolors the links
 code writes too:
 
 ```rust
-let link: TextLook = host.ui.style_look(ui::help_page::TextStyle::Link);
+let link: TextFormat = host.ui.style_format(ui::help_page::TextStyle::Link);
 let mut text: RichText = RichText::new();
 text.push("Read the ");
 text.push_with("guide", &link);
@@ -3875,12 +3875,12 @@ host.ui.set_rich(ui::help_page::NAMES.help_title, text.as_rich_str());
 ```
 
 - A build writes `enum TextStyle` for a page with styles that give text
-  a look: a style with no `for=` and at least one of `font`,
+  a format: a style with no `for=` and at least one of `font`,
   `font_size`, `font_color`, `background`, `bold`, `italic` and
   `underline`. Its other words are not read.
 - A style's `extends=` parent gives the words the style does not
   write. Its `when` blocks are not read: code's text has no states.
-- A host of its own calls `rt.style_look(&page, TextStyle::Link)`.
+- A host of its own calls `rt.style_format(&page, TextStyle::Link)`.
 
 ## Host API (the `gogo-ui` crate)
 
@@ -3986,8 +3986,8 @@ glide freezes mid-flight until the next input.
 | `rt.set_ad_loaded(&page, ad_banner, true)` | An ad is loaded in that `AdBanner` box: its `ad_loaded` state, which `when ad_loaded` in its block reads. |
 | `rt.set_theme_variant(&page, name)`, `rt.theme_color`, `rt.theme_number` | Switch the theme variant; read a theme value from code. |
 | `rt.set_locale`, `rt.translate`, `rt.set_key`, `rt.set_text`, `rt.text_of` | Languages and texts (see Translations). |
-| `rt.set_rich` / `append_rich` / `rich_of` | A Label's rich text: letters in runs of looks (see "Rich text from code"). |
-| `rt.style_look` | The look a style of the page gives text, for a rich text code writes (see "Rich text from code"). |
+| `rt.set_rich` / `append_rich` / `rich_of` | A Label's rich text: letters in runs of formats (see "Rich text from code"). |
+| `rt.style_format` | The format a style of the page gives text, for a rich text code writes (see "Rich text from code"). |
 | `rt.set_theme_text(&mut page, Theme::name, "…")` | Writes a page value's text: every sentence's `{$name}` and every `text=$name` shows it from the next frame (see "Rich text in a `.gogo` file"). |
 | `rt.set_prop` / `set_prop_instant` / `clear_prop` | Write a property from code through its typed key (`prop::WIDTH`): sliding by its `transition`, at once, and taking the write back. See "Properties from code". |
 | `rt.set_prop_raw` / `set_prop_raw_instant` | The same two writes for a property with no typed key, given as gogo stores it (`PropKey`, `Value`). |

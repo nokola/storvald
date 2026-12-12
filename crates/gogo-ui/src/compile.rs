@@ -862,7 +862,7 @@ fn wrong_kind(key: PropKey, kind: Kind) -> String {
     let draws_nothing = !legal(kind, PropKey::Background) && !legal(kind, PropKey::Color) && kind != Kind::Gradient && !kind_words(kind).is_empty();
     let is_press = matches!(kind, Kind::Button | Kind::Check | Kind::Radio | Kind::Toggle | Kind::ListItem);
     match key {
-        _ if kind == Kind::Run => format!("`{word}=` on a Run — a Run is a look on its Label's words, and takes `font=`, `font_size=`, `font_color=`, `background=`, `bold=`, `italic=`, `underline=` and `url=`; the Label takes the box's words"),
+        _ if kind == Kind::Run => format!("`{word}=` on a Run — a Run is a format on its Label's words, and takes `font=`, `font_size=`, `font_color=`, `background=`, `bold=`, `italic=`, `underline=` and `url=`; the Label takes the box's words"),
         PropKey::Url => format!("`url=` is a Run's word: the address a press on the words a Label's `text=rich\"…\"` marks with `[words](name)` opens — a {name} opens an address from code, with its `on:activate=`"),
         PropKey::Bold | PropKey::Italic | PropKey::Underline => format!("`{word}=` is a Run's word, for the words a Label's `text=rich\"…\"` marks with `[words](name)` — a sentence's own `**bold**` and `*italic*` need no Run"),
         PropKey::ClipText if matches!(kind, Kind::Button | Kind::Check | Kind::Radio | Kind::Toggle) => format!("`clip_text=` cuts a Label's text — a {name} folds its own text with `wrap=true`; to cut it, give the {name} a Label (`{name} {{ Label text=\"…\", clip_text=true }}`)"),
@@ -5664,12 +5664,12 @@ impl<'a> Compiler<'a> {
     /// Needed after the arena is laid: a Run's id is known only then, and
     /// a sentence may name a Run written below the line it is on.
     /// Keeps each plain style's text words in the page
-    /// (`Page::style_looks`).
+    /// (`Page::style_formats`).
     ///
-    /// Needed so code reads a style's look by its name
-    /// (`Runtime::style_look`).
-    fn place_style_looks(&mut self) {
-        // The words a `TextLook` holds, matched as written: cheaper than
+    /// Needed so code reads a style's format by its name
+    /// (`Runtime::style_format`).
+    fn place_style_formats(&mut self) {
+        // The words a `TextFormat` holds, matched as written: cheaper than
         // reading every word of every style as a property.
         fn text_word(word: &str) -> Option<PropKey> {
             match word {
@@ -5719,20 +5719,20 @@ impl<'a> Compiler<'a> {
         for (name, words) in found {
             // A word that does not compile is reported where the style is
             // worn; here it is left out, and nothing is reported twice.
-            let first: u32 = self.page.style_look_words.len() as u32;
+            let first: u32 = self.page.style_format_words.len() as u32;
             for (key, value, line) in words {
                 let reported: usize = self.diags.len();
                 let value: Value = self.value(&value, line, Some(key));
                 if self.diags.len() == reported {
-                    self.page.style_look_words.to_mut().push((key, value));
+                    self.page.style_format_words.to_mut().push((key, value));
                 } else {
                     self.diags.truncate(reported);
                 }
             }
-            let count: u32 = self.page.style_look_words.len() as u32 - first;
+            let count: u32 = self.page.style_format_words.len() as u32 - first;
             if count > 0 {
                 let name: StrId = self.intern(&name);
-                self.page.style_looks.to_mut().push(StyleLook { name, words: (first, count) });
+                self.page.style_formats.to_mut().push(StyleFormat { name, words: (first, count) });
             }
         }
     }
@@ -5772,7 +5772,7 @@ impl<'a> Compiler<'a> {
                         let name: StrId = self.intern(name);
                         self.page.sentence_runs.push((name, run));
                     }
-                    None => self.error("G2027", sentence.line, format!("`[…]({name})` names no `Run` of this Label — write `Run {name}` inside it, with the look its words take (`font_color=`, `underline=true`)")),
+                    None => self.error("G2027", sentence.line, format!("`[…]({name})` names no `Run` of this Label — write `Run {name}` inside it, with the format its words take (`font_color=`, `underline=true`)")),
                 }
             }
             self.check_line_boxes(label, &sentence.children, sentence.line);
@@ -5795,7 +5795,7 @@ impl<'a> Compiler<'a> {
                 values: (first_value, self.page.sentence_values.len() as u32 - first_value),
             });
         }
-        // A Run its Label's sentence does not name gives no words a look.
+        // A Run its Label's sentence does not name gives no words a format.
         for index in 0..self.page.nodes.len() {
             let id: NodeId = NodeId::from_index(index);
             if self.page.nodes[id].kind != Kind::Run {
@@ -5807,7 +5807,7 @@ impl<'a> Compiler<'a> {
             // it is written.
             if !is_named && self.page.nodes[id].name != NO_STR && parent != NO_NODE && self.page.nodes[parent].kind == Kind::Label {
                 let name: String = self.page.str(self.page.nodes[id].name).to_string();
-                self.error("G2028", self.page.nodes[id].line, format!("`Run {name}` gives no words a look — its Label's `text=rich\"…\"` writes `[words]({name})` for the words it marks"));
+                self.error("G2028", self.page.nodes[id].line, format!("`Run {name}` gives no words a format — its Label's `text=rich\"…\"` writes `[words]({name})` for the words it marks"));
             }
         }
         self.page.rich_texts = self.page.sentences.iter().map(|_| crate::rich::RichText::new()).collect();
@@ -5901,7 +5901,7 @@ impl<'a> Compiler<'a> {
         }
         // `rich"…"`: a Label's sentence, written on the Label's line.
         // Needed apart: a `when` or a style that swapped it would swap
-        // the sentence's names and looks under it.
+        // the sentence's names and formats under it.
         if let AstValue::Rich { text, key: term, line } = &p.value {
             if key != PropKey::Text || kind != Some(Kind::Label) || self.in_when > 0 {
                 self.error("G2025", p.line, format!("`rich\"…\"` is a Label's `text=`, written on the Label's own line — `{}=` here takes a plain string", p.key));
@@ -6697,7 +6697,7 @@ impl<'a> Compiler<'a> {
         // sits in.
         if kind == Kind::Run {
             if n.name.is_none() {
-                self.error("G2028", n.line, "a `Run` needs a name: `Run docs .Link` — its Label's sentence gives words its look with `[words](docs)`");
+                self.error("G2028", n.line, "a `Run` needs a name: `Run docs .Link` — its Label's sentence gives words its format with `[words](docs)`");
             }
             if parent_kind != Some(Kind::Label) {
                 self.error("G2028", n.line, format!("a `Run` sits inside the Label whose `text=rich\"…\"` names it — here it sits in a {}", parent_name(parent_kind)));
@@ -7168,7 +7168,7 @@ impl<'a> Compiler<'a> {
         self.stops_ctx = None;
         tmp.props.extend(subtree_defaults);
         // A Run takes no room, draws nothing and takes no touch: it is a
-        // look on its Label's words.
+        // format for its Label's words.
         if kind == Kind::Run {
             let gone: Value = self.value(&AstValue::Ident { word: Visibility::Gone.word().to_string(), opacity: None, pos: None }, n.line, Some(PropKey::Visibility));
             tmp.props.push(Prop { key: PropKey::Visibility, value: gone });
@@ -7441,7 +7441,7 @@ impl<'a> Compiler<'a> {
                 _ => None,
             });
             if let Some(c) = child {
-                self.error("G2028", c.line, format!("a `Run` holds nothing — it is a look on its Label's words, not a box; put `{}` beside the Label", c.type_word));
+                self.error("G2028", c.line, format!("a `Run` holds nothing — it formats its Label's words, it is not a box; put `{}` beside the Label", c.type_word));
             }
         }
         for c in &n.children {
@@ -9921,7 +9921,7 @@ impl<'a> Compiler<'a> {
             }
         }
         self.place_sentences();
-        self.place_style_looks();
+        self.place_style_formats();
         for (node, key, root, step) in std::mem::take(&mut self.pending_follows) {
             if let Some(rid) = self.page.find(&root) {
                 // A widget's root reading its own value has nothing to

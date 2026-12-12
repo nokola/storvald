@@ -91,11 +91,11 @@ pub enum Draw {
     Text { rect: RectEpx, text: StrId, key: KeyId, font_size: Epx, color: Color_Straight_Srgb_4xU8_RGBA, halign: TextAlign, valign: TextAlign, wrap: bool, font: StrId },
     /// A Label that shows a rich text (`Value::VRich`): `rich` is the
     /// page's (`Page::rich`). `font_size`, `color` and `font` are the
-    /// label's own, for a run whose look has none; `color`'s alpha fades
-    /// every look's color too. `scale` multiplies every size a look has
+    /// label's own, for a run whose format has none; `color`'s alpha fades
+    /// every format's color too. `scale` multiplies every size a format has
     /// of its own, as a scaled node's `font_size` is multiplied.
     ///
-    /// Needed apart from `Text` so a plain label pays nothing for looks:
+    /// Needed apart from `Text` so a plain label pays nothing for formats:
     /// its command, its shape and its counts stay as they are.
     RichText { rect: RectEpx, rich: RichId, font_size: Epx, scale: f32, color: Color_Straight_Srgb_4xU8_RGBA, halign: TextAlign, valign: TextAlign, wrap: bool, font: StrId },
     /// A Label with `text_fit=stretch`: the text's ONE glyph, its ink box
@@ -1132,7 +1132,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                 }
             }
             // A rich text is drawn as one whatever `text_fit=` says: a
-            // stretched label shows one glyph, and a rich text has looks
+            // stretched label shows one glyph, and a rich text has formats
             // for more than one.
             if let Some(Value::VRich(rich)) = shown {
                 push_shown(out, Draw::RichText {

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use gogo_ui::layout::{FixedAdvance, RectEpx, ShownRich, TextMeasure};
 use gogo_ui::locale::Locale;
 use gogo_ui::page::Action;
-use gogo_ui::rich::{LookId, RichStr};
+use gogo_ui::rich::{FormatId, RichStr};
 use gogo_ui::runtime::{HELD, HOVERED, Runtime};
 use gogo_ui::{Buttons, Color_Straight_Srgb_4xU8_RGBA, Draw, EventKind, EventList, Input, KeptFrame, KeyId, NodeId, Page, Phase, Touch, compile};
 use gogo_ui::{Epx, PointEpx, SizeEpx, prop};
@@ -188,13 +188,13 @@ fn a_finger_takes_a_link_a_little_off_its_letters() {
     assert_eq!(fx.activates(&tapped), vec![("privacy".to_string(), None)], "a finger reaches it");
 }
 
-/// A mouse over a `Run`'s words hovers it: its `when hovered` look shows
+/// A mouse over a `Run`'s words hovers it: its `when hovered` format shows
 /// on those words at the next frame; held while pressed.
 ///
-/// Red when a run takes no states, or its new look does not reach the
+/// Red when a run takes no states, or its new format does not reach the
 /// sentence.
 #[test]
-fn a_mouse_over_a_run_hovers_it_and_its_look_shows() {
+fn a_mouse_over_a_run_hovers_it_and_its_format_shows() {
     let mut fx: Fx = Fx::new(PAGE);
     let legal: NodeId = fx.id("legal");
     let run: NodeId = fx.id("terms");
@@ -204,7 +204,7 @@ fn a_mouse_over_a_run_hovers_it_and_its_look_shows() {
     assert!(fx.rt.has(run, HOVERED), "the run is hovered");
     let rich: RichStr<'_> = fx.rt.rich_of(&fx.page, legal).expect("a rich text");
     let red: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA::opaque(0xFF0000);
-    let link_color: Option<Color_Straight_Srgb_4xU8_RGBA> = rich.spans().find(|(bytes, _)| &rich.text()[bytes.clone()] == "terms of use").map(|(_, look)| rich.look(look).color).expect("the link's words");
+    let link_color: Option<Color_Straight_Srgb_4xU8_RGBA> = rich.spans().find(|(bytes, _)| &rich.text()[bytes.clone()] == "terms of use").map(|(_, format)| rich.format(format).color).expect("the link's words");
     assert_eq!(link_color, Some(red));
     fx.touch(Touch::mouse(Phase::Down, over, 0.0, Buttons::PRIMARY));
     assert!(fx.rt.has(run, HELD), "the run is held while pressed");
@@ -233,7 +233,7 @@ impl TextMeasure for CountingPlaces {
         FixedAdvance.narrowest_wrap_rich(rich, font_size, font)
     }
 
-    fn rich_places(&self, shown: ShownRich<'_>, places: &mut Vec<(LookId, RectEpx)>) {
+    fn rich_places(&self, shown: ShownRich<'_>, places: &mut Vec<(FormatId, RectEpx)>) {
         self.asked.set(self.asked.get() + 1);
         FixedAdvance.rich_places(shown, places);
     }

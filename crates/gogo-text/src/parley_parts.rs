@@ -30,60 +30,60 @@ use swash::scale::{Render, ScaleContext, Source, StrikeWith};
 use swash::zeno::{Angle, Format, Transform, Vector};
 use swash::FontRef;
 
-use gogo_ui::{FontKey, LookId, Px, SizePx};
+use gogo_ui::{FontKey, FormatId, Px, SizePx};
 
 use super::{embolden, page_bit, split_style, straight_from_premultiplied, Atlas, FaceMetrics, GlyphQuad, HashKeyed, KeptMeasure, KeptShape, Slot, TextEngine, TextPx, TextWork, ATLAS_GLYPH_MAX_PX, ATLAS_PAGE_SIDE, BOLD_GROW_PER_PX, CACHE_CAP, COLOR_ATLAS_PAGE_SIDE, CUT_TEXTS_KEPT, GROUPS_FROM_BYTES, LAYOUTS_KEPT, LAYOUT_KEPT_FROM_BYTES, LAYOUT_TEXT_BYTES_KEPT, NARROWEST_WRAP_KEY, SHORT_TEXT_GLYPHS_AT_START, SHORT_TEXT_GLYPHS_KEPT};
 use super::{key_with, width_bits, RichInLabel, RunRect, RunRectKind};
 
 /// What a laid-out run's style carries as `parley`'s brush: the place of
-/// its look in a rich text's table (`gogo_ui::LookId`), 0 for a plain
+/// its format in a rich text's table (`gogo_ui::FormatId`), 0 for a plain
 /// text's.
 ///
-/// Needed so a glyph knows its run's look when its line is made, with no
+/// Needed so a glyph knows its run's format when its line is made, with no
 /// search of the runs by the glyph's bytes.
-pub(crate) type RunLook = u16;
+pub(crate) type RunFormat = u16;
 
-/// A brush the engine lays a text out with, read as the look of a
-/// glyph's run: none (`()`) for a plain text, a `RunLook` for a rich
+/// A brush the engine lays a text out with, read as the format of a
+/// glyph's run: none (`()`) for a plain text, a `RunFormat` for a rich
 /// one.
 ///
 /// Needed so one `place_line` places the lines of both lay-outs
 /// (`KeptParley`).
 pub(crate) trait RunBrush: Brush {
     /// Whether the lay-out is a rich text's. A plain text's places skip
-    /// what only a rich text reads (a run's look, a line's baseline, the
+    /// what only a rich text reads (a run's format, a line's baseline, the
     /// lines' height), so a plain label pays nothing for rich text.
     const IS_RICH: bool;
 
-    fn look(&self) -> RunLook;
+    fn format(&self) -> RunFormat;
 }
 
 impl RunBrush for () {
     const IS_RICH: bool = false;
 
-    fn look(&self) -> RunLook {
+    fn format(&self) -> RunFormat {
         0
     }
 }
 
-impl RunBrush for RunLook {
+impl RunBrush for RunFormat {
     const IS_RICH: bool = true;
 
-    fn look(&self) -> RunLook {
+    fn format(&self) -> RunFormat {
         *self
     }
 }
 
 /// `parley`'s lay-out of a kept text: a plain text's, whose runs carry no
-/// look, or a rich text's, whose runs carry theirs (`RunLook`).
+/// format, or a rich text's, whose runs carry theirs (`RunFormat`).
 ///
-/// Needed as two because a look in every run made every plain lay-out
+/// Needed as two because a format in every run made every plain lay-out
 /// about 2 % slower (1 MB in groups: 222 to 227 ms on a PC): a plain text
 /// pays nothing for rich text.
 #[derive(Clone)]
 pub(crate) enum KeptParley {
     Plain(Layout<()>),
-    Rich(Layout<RunLook>),
+    Rich(Layout<RunFormat>),
 }
 
 impl KeptParley {
@@ -405,8 +405,8 @@ pub(crate) struct GlyphPlace {
     id: u16,
     /// Its font in `RunFonts`.
     font: u16,
-    /// Its run's look (`RunLook`).
-    look: RunLook,
+    /// Its run's format (`RunFormat`).
+    format: RunFormat,
 }
 
 /// `GlyphPlace::font` of a box in a line, not a glyph (`gogo_ui::LineBox`):
@@ -644,19 +644,19 @@ pub(crate) fn layout_key(text: &str, size: TextPx, font: Option<&str>) -> u64 {
 }
 
 /// The keys of a rich text: the key of its lay-out, a hash over its
-/// letters, its runs, the label's size and face and each look's face and
-/// size; and a hash over each look's bold, italic, underline and
+/// letters, its runs, the label's size and face and each format's face and
+/// size; and a hash over each format's bold, italic, underline and
 /// background, which its drawn quads and rects are also keyed by. No
 /// allocation.
 ///
-/// Needed in two because a look that only paints changes no lay-out: a
+/// Needed in two because a format that only paints changes no lay-out: a
 /// link turned bold is drawn anew, not laid out again. Colors are in
-/// neither: a renderer tints the quads by their look.
+/// neither: a renderer tints the quads by their format.
 pub(crate) fn rich_keys(rich: &RichInLabel<'_>) -> (u64, u64) {
     let mut laid: std::collections::hash_map::DefaultHasher = std::collections::hash_map::DefaultHasher::new();
     let mut painted: std::collections::hash_map::DefaultHasher = std::collections::hash_map::DefaultHasher::new();
     // Never a plain text's key (`layout_key`): a rich text's lay-out
-    // carries its looks.
+    // carries its formats.
     b"rich".hash(&mut laid);
     rich.rich.text().hash(&mut laid);
     rich.size.font_size.0.to_bits().hash(&mut laid);
@@ -666,10 +666,10 @@ pub(crate) fn rich_keys(rich: &RichInLabel<'_>) -> (u64, u64) {
     for line_box in rich.rich.boxes() {
         (line_box.at, line_box.size.w.0.to_bits(), line_box.size.h.0.to_bits(), line_box.is_centered).hash(&mut laid);
     }
-    for look in rich.rich.looks() {
-        rich.face_of(look).unwrap_or("").hash(&mut laid);
-        rich.size_of(look).font_size.0.to_bits().hash(&mut laid);
-        (rich.style_of(look), look.is_underlined, look.background.is_some(), look.tap.is_some()).hash(&mut painted);
+    for format in rich.rich.formats() {
+        rich.face_of(format).unwrap_or("").hash(&mut laid);
+        rich.size_of(format).font_size.0.to_bits().hash(&mut laid);
+        (rich.style_of(format), format.is_underlined, format.background.is_some(), format.tap.is_some()).hash(&mut painted);
     }
     (laid.finish(), painted.finish())
 }
@@ -827,12 +827,12 @@ pub(crate) struct ParleyParts {
     /// or `None` when none has: looked up once per letter.
     device_family_of: HashMap<char, Option<u32>>,
     /// `layouts` and `layout` for a rich text, whose runs carry their
-    /// look (`KeptParley`).
-    rich_layouts: LayoutContext<RunLook>,
-    rich_layout: Layout<RunLook>,
-    /// `build_rich`'s list: each look's style in the lay-out's table, kept
+    /// format (`KeptParley`).
+    rich_layouts: LayoutContext<RunFormat>,
+    rich_layout: Layout<RunFormat>,
+    /// `build_rich`'s list: each format's style in the lay-out's table, kept
     /// so a rich lay-out allocates no list once it has grown.
-    look_styles: Vec<u16>,
+    format_styles: Vec<u16>,
 }
 
 impl ParleyParts {
@@ -857,7 +857,7 @@ impl ParleyParts {
             fallback_families: Vec::new(),
             device_families: Vec::new(),
             device_family_of: HashMap::new(),
-            look_styles: Vec::new(),
+            format_styles: Vec::new(),
         }
     }
 
@@ -1189,7 +1189,7 @@ impl ParleyParts {
     }
 
     /// `lay_out_places` for a rich text: lays it out with each run in its
-    /// look's face and size (`build_rich`), and adds the places of its
+    /// format's face and size (`build_rich`), and adds the places of its
     /// glyphs to the short texts' buffers.
     ///
     /// Returns its places, with no narrowest width.
@@ -1216,7 +1216,7 @@ impl ParleyParts {
     /// `lay_out` for a rich text (`build_rich`).
     ///
     /// Returns whether the text is settled: every glyph of it is a glyph
-    /// of the label's face or of a look's.
+    /// of the label's face or of a format's.
     fn lay_out_rich(&mut self, rich: &RichInLabel<'_>, faces: &HashMap<String, Face>, default: &Option<Face>, max_width: Option<f32>, breaks_inside_words: bool) -> bool {
         self.build_rich(rich, faces, default, max_width, breaks_inside_words, BaseDirection::Auto, &[]);
         let (is_settled, is_glyph_missing): (bool, bool) = self.is_settled(&rich_faces(rich, faces, default), true);
@@ -1230,12 +1230,12 @@ impl ParleyParts {
     }
 
     /// One `parley` layout of a rich text into `self.rich_layout`: the label's
-    /// own face and size as the root style, each look a style made of it,
-    /// each run in its look's style (`RunLook` as its brush).
+    /// own face and size as the root style, each format a style made of it,
+    /// each run in its format's style (`RunFormat` as its brush).
     ///
-    /// A run whose look has a face of its own names that face first, then
+    /// A run whose format has a face of its own names that face first, then
     /// the faces every layout names after a text's own (`build`). A run
-    /// whose look has a size of its own gets that size's line height, so
+    /// whose format has a size of its own gets that size's line height, so
     /// its lines are as tall as it needs. The root style keeps every line
     /// at least the label's own line height.
     #[allow(clippy::too_many_arguments)]
@@ -1251,13 +1251,13 @@ impl ParleyParts {
         let label_face: Option<&Face> = face_in(faces, default, face_of(rich.font));
         let label_line_height: f32 = label_face.map_or(FaceMetrics::FALLBACK, |face| face.metrics).line_height(rich.size).0;
         let (default_family, fallback, device): (Option<&str>, &[String], &[String]) = (self.default_family.as_deref(), &self.fallback_families, &self.device_families);
-        let looks: &[gogo_ui::TextLook] = rich.rich.looks();
-        let look_faces: Vec<Option<&Face>> = looks.iter().map(|look| look.font.as_ref().map(|font| face_in(faces, default, Some(split_style(font.as_str()).0)))).map(Option::flatten).collect();
-        let look_families: Vec<Option<FontFamily<'_>>> = looks.iter().zip(&look_faces).map(|(look, face)| look.font.as_ref().map(|_| family_list(*face, default_family, fallback, device, device_families))).collect();
+        let formats: &[gogo_ui::TextFormat] = rich.rich.formats();
+        let format_faces: Vec<Option<&Face>> = formats.iter().map(|format| format.font.as_ref().map(|font| face_in(faces, default, Some(split_style(font.as_str()).0)))).map(Option::flatten).collect();
+        let format_families: Vec<Option<FontFamily<'_>>> = formats.iter().zip(&format_faces).map(|(format, face)| format.font.as_ref().map(|_| family_list(*face, default_family, fallback, device, device_families))).collect();
         // Every field written out: `parley`'s default style is of
         // `'static` families, and the families here borrow the faces.
-        let base: TextStyle<'static, 'static, RunLook> = TextStyle::default();
-        let root: TextStyle<'_, 'static, RunLook> = TextStyle {
+        let base: TextStyle<'static, 'static, RunFormat> = TextStyle::default();
+        let root: TextStyle<'_, 'static, RunFormat> = TextStyle {
             font_family: family_list(label_face, default_family, fallback, device, device_families),
             font_size: rich.size.font_size.0,
             font_width: base.font_width,
@@ -1290,25 +1290,25 @@ impl ParleyParts {
         };
         let mut builder = self.rich_layouts.style_run_builder(&mut self.fonts, 1.0, false);
         builder.set_base_direction(direction);
-        builder.reserve(looks.len() + 1, rich.rich.runs().len());
+        builder.reserve(formats.len() + 1, rich.rich.runs().len());
         let root_style: u16 = builder.push_style(root, None);
-        self.look_styles.clear();
-        for (index, look) in looks.iter().enumerate() {
-            let face: Option<&Face> = if look.font.is_some() { look_faces[index] } else { label_face };
-            let size: TextPx = rich.size_of(look);
+        self.format_styles.clear();
+        for (index, format) in formats.iter().enumerate() {
+            let face: Option<&Face> = if format.font.is_some() { format_faces[index] } else { label_face };
+            let size: TextPx = rich.size_of(format);
             let line_height: f32 = face.map_or(FaceMetrics::FALLBACK, |face| face.metrics).line_height(size).0;
-            let is_laid_out: bool = look.is_laid_out();
+            let is_laid_out: bool = format.is_laid_out();
             let properties = [
-                Some(StyleProperty::Brush(index as RunLook)),
-                look_families[index].clone().map(StyleProperty::FontFamily),
-                face.filter(|_| look.font.is_some()).map(|face| StyleProperty::FontWeight(FontWeight::new(face.weight))),
+                Some(StyleProperty::Brush(index as RunFormat)),
+                format_families[index].clone().map(StyleProperty::FontFamily),
+                face.filter(|_| format.font.is_some()).map(|face| StyleProperty::FontWeight(FontWeight::new(face.weight))),
                 is_laid_out.then_some(StyleProperty::FontSize(size.font_size.0)),
                 is_laid_out.then_some(StyleProperty::LineHeight(LineHeight::Absolute(line_height))),
             ];
-            self.look_styles.push(builder.push_modified_style(root_style, None, properties.into_iter().flatten()));
+            self.format_styles.push(builder.push_modified_style(root_style, None, properties.into_iter().flatten()));
         }
-        for (bytes, look) in rich.rich.spans() {
-            builder.push_style_run(self.look_styles[look.index()], bytes);
+        for (bytes, format) in rich.rich.spans() {
+            builder.push_style_run(self.format_styles[format.index()], bytes);
         }
         // A box in a line: one letter as big as its node, never broken.
         let box_scale: f32 = rich.scale * rich.px_per_epx.0;
@@ -1369,13 +1369,13 @@ fn family_list<'f>(face: Option<&'f Face>, default_family: Option<&'f str>, fall
 }
 
 /// The faces a rich text's glyphs may come from and still be settled
-/// (`ParleyParts::is_settled`): the label's and each look's. None when
+/// (`ParleyParts::is_settled`): the label's and each format's. None when
 /// the label has no face.
 fn rich_faces(rich: &RichInLabel<'_>, faces: &HashMap<String, Face>, default: &Option<Face>) -> Vec<FaceId> {
     let Some(label_face) = face_in(faces, default, face_of(rich.font)) else { return Vec::new() };
     let mut ids: Vec<FaceId> = vec![label_face.id];
-    for look in rich.rich.looks() {
-        if let Some(face) = look.font.as_ref().and_then(|font| face_in(faces, default, Some(split_style(font.as_str()).0))) {
+    for format in rich.rich.formats() {
+        if let Some(face) = format.font.as_ref().and_then(|font| face_in(faces, default, Some(split_style(font.as_str()).0))) {
             ids.push(face.id);
         }
     }
@@ -1507,12 +1507,12 @@ fn place_line<B: RunBrush>(line: &Line<'_, B>, is_rtl: bool, fonts: &mut RunFont
         descent = descent.max(metrics.descent);
         let font: u32 = fonts.number_of(run);
         let baseline: f32 = glyph_run.baseline();
-        let look: RunLook = if B::IS_RICH { glyph_run.style().brush.look() } else { 0 };
+        let format: RunFormat = if B::IS_RICH { glyph_run.style().brush.format() } else { 0 };
         let mut placed = glyph_run.positioned_glyphs();
         if !fonts.is_color(font) {
             // Only an emoji painter reads the text a glyph stands for.
             for glyph in placed {
-                glyphs.push(GlyphPlace { x: glyph.x - start, y: glyph.y - baseline, cluster_start: 0, cluster_len: 0, id: glyph.id as u16, font: font as u16, look });
+                glyphs.push(GlyphPlace { x: glyph.x - start, y: glyph.y - baseline, cluster_start: 0, cluster_len: 0, id: glyph.id as u16, font: font as u16, format });
             }
             continue;
         }
@@ -1522,7 +1522,7 @@ fn place_line<B: RunBrush>(line: &Line<'_, B>, is_rtl: bool, fonts: &mut RunFont
             let range: Range<usize> = cluster.text_range();
             for _ in cluster.glyphs() {
                 let Some(glyph) = placed.next() else { break 'run };
-                glyphs.push(GlyphPlace { x: glyph.x - start, y: glyph.y - baseline, cluster_start: range.start as u32, cluster_len: (range.end - range.start).min(u16::MAX as usize) as u16, id: glyph.id as u16, font: font as u16, look });
+                glyphs.push(GlyphPlace { x: glyph.x - start, y: glyph.y - baseline, cluster_start: range.start as u32, cluster_len: (range.end - range.start).min(u16::MAX as usize) as u16, id: glyph.id as u16, font: font as u16, format });
             }
         }
     }
@@ -1539,7 +1539,7 @@ fn place_line<B: RunBrush>(line: &Line<'_, B>, is_rtl: bool, fonts: &mut RunFont
 #[cold]
 #[inline(never)]
 fn push_line_box(glyphs: &mut Vec<GlyphPlace>, placed: &parley::PositionedInlineBox, start: f32, baseline: f32) {
-    glyphs.push(GlyphPlace { x: placed.x - start, y: placed.y - baseline, cluster_start: 0, cluster_len: 0, id: placed.id as u16, font: BOX_FONT, look: 0 });
+    glyphs.push(GlyphPlace { x: placed.x - start, y: placed.y - baseline, cluster_start: 0, cluster_len: 0, id: placed.id as u16, font: BOX_FONT, format: 0 });
 }
 
 /// The places of every line of `layout`, whose lines were broken at
@@ -2201,7 +2201,7 @@ impl TextEngine {
     }
 
     /// `measure` for a rich text: width and height in device pixels, each
-    /// run in its look's font and size (`RichInLabel`). A line is as tall
+    /// run in its format's font and size (`RichInLabel`). A line is as tall
     /// as its runs need.
     pub fn measure_rich(&mut self, rich: RichInLabel<'_>, max_width: Option<Px>) -> SizePx {
         let (text_key, _): (u64, u64) = rich_keys(&rich);
@@ -2269,7 +2269,7 @@ impl TextEngine {
     }
 
     /// `make_lines` for a rich text: the quads of every line of `taken`,
-    /// each glyph in its run's look, and the looks' underlines and
+    /// each glyph in its run's format, and the formats' underlines and
     /// backgrounds (`make_rich_line`). A rich text is one lay-out
     /// (`take_long`), and every line of it is made at once.
     ///
@@ -2347,15 +2347,15 @@ impl TextEngine {
                 color: slot.color,
                 page: slot.page,
                 big_glyph: slot.big_glyph,
-                look: LookId::FIRST,
+                format: FormatId::FIRST,
             });
         }
         kept.note_line_made(line_index, first_quad);
     }
 
     /// `make_line` for a line of a rich text: each glyph in its run's
-    /// look (its size, bold, italic), the line placed where `parley` put
-    /// its baseline, and the looks' underlines and backgrounds made too
+    /// format (its size, bold, italic), the line placed where `parley` put
+    /// its baseline, and the formats' underlines and backgrounds made too
     /// (`make_run_rects`).
     ///
     /// Needed apart from `make_line`: one loop for both made a plain
@@ -2377,15 +2377,15 @@ impl TextEngine {
                 // Where its node is placed: read by a layout
                 // (`TextMeasure::rich_boxes`), never drawn.
                 let size = rich.rich.boxes()[glyph.id as usize].size;
-                kept.rects.push(RunRect { x: Px(shift.round() + glyph.x), y: Px(baseline_y.round() + glyph.y), w: Px(size.w.0 * box_scale), h: Px(size.h.0 * box_scale), look: LookId::FIRST, kind: RunRectKind::LineBox(glyph.id), line: line_index });
+                kept.rects.push(RunRect { x: Px(shift.round() + glyph.x), y: Px(baseline_y.round() + glyph.y), w: Px(size.w.0 * box_scale), h: Px(size.h.0 * box_scale), format: FormatId::FIRST, kind: RunRectKind::LineBox(glyph.id), line: line_index });
                 continue;
             }
-            let look: &gogo_ui::TextLook = rich.rich.look(LookId::new(glyph.look));
-            let (bold, is_italic): (bool, bool) = rich.style_of(look);
+            let format: &gogo_ui::TextFormat = rich.rich.format(FormatId::new(glyph.format));
+            let (bold, is_italic): (bool, bool) = rich.style_of(format);
             let (glyph_x, x_quarter): (i32, u8) = quarter_pixel(glyph.x);
             let glyph_y: i32 = glyph.y as i32;
             let run_font: &RunFont = &self.parley.run_fonts.fonts[glyph.font as usize];
-            let key: GlyphKey = GlyphKey { face: run_font.face, glyph: glyph.id, font_size_bits: rich.size_of(look).font_size.0.to_bits(), x_quarter, is_italic, coords: run_font.coords_hash };
+            let key: GlyphKey = GlyphKey { face: run_font.face, glyph: glyph.id, font_size_bits: rich.size_of(format).font_size.0.to_bits(), x_quarter, is_italic, coords: run_font.coords_hash };
             let Some(slot) = self.slot(key, bold, u32::from(glyph.font), &text[glyph.cluster()]) else { continue };
             if slot.width == 0 || slot.height == 0 {
                 continue;
@@ -2404,7 +2404,7 @@ impl TextEngine {
                 color: slot.color,
                 page: slot.page,
                 big_glyph: slot.big_glyph,
-                look: LookId::new(glyph.look),
+                format: FormatId::new(glyph.format),
             });
         }
         self.make_run_rects(line, glyphs, line_index, baseline_y, shift, rich, kept);
@@ -2412,18 +2412,18 @@ impl TextEngine {
     }
 
     /// Makes the underlines and backgrounds of the line `line_index` of a
-    /// rich text (`RunRect`): one per run of glyphs of one look that has
+    /// rich text (`RunRect`): one per run of glyphs of one format that has
     /// either, from its first glyph to the next run's (the line's end for
     /// the last). `baseline_y`: the line's baseline, as its quads are
     /// placed; `shift`: the line's `halign` shift.
     ///
-    /// Both are placed by the run's own font at its look's size: an
+    /// Both are placed by the run's own font at its format's size: an
     /// underline where the font says, a background from the font's top
     /// to its bottom. So a small run's background in a line with a big
     /// word is as tall as its own letters.
     #[allow(clippy::too_many_arguments)]
     fn make_run_rects(&self, line: LinePlace, glyphs: &[GlyphPlace], line_index: u32, baseline_y: f32, shift: f32, rich: &RichInLabel<'_>, kept: &mut KeptShape) {
-        let has_taps: bool = rich.rich.looks().iter().any(|look| look.tap.is_some());
+        let has_taps: bool = rich.rich.formats().iter().any(|format| format.tap.is_some());
         let mut start: usize = 0;
         while start < glyphs.len() {
             // A box in a line belongs to the run of glyphs before it: a
@@ -2432,9 +2432,9 @@ impl TextEngine {
                 start += 1;
                 continue;
             }
-            let look_id: RunLook = glyphs[start].look;
-            let end: usize = glyphs[start..].iter().position(|glyph| !glyph.is_box() && glyph.look != look_id).map_or(glyphs.len(), |count| start + count);
-            let look: &gogo_ui::TextLook = rich.rich.look(LookId::new(look_id));
+            let format_id: RunFormat = glyphs[start].format;
+            let end: usize = glyphs[start..].iter().position(|glyph| !glyph.is_box() && glyph.format != format_id).map_or(glyphs.len(), |count| start + count);
+            let format: &gogo_ui::TextFormat = rich.rich.format(FormatId::new(format_id));
             let (from, to): (f32, f32) = (glyphs[start].x, glyphs.get(end).map_or(line.width, |next| next.x));
             // Where a press on the words counts, their whole line high:
             // every run of a text with a run that can be pressed, so a
@@ -2442,24 +2442,24 @@ impl TextEngine {
             if has_taps && to > from {
                 let (x, w): (Px, Px) = (Px((shift.round() + from).round()), Px((to - from).round().max(1.0)));
                 let top: f32 = (baseline_y - line.ascent).round();
-                kept.rects.push(RunRect { x, y: Px(top), w, h: Px((baseline_y + line.descent).round() - top), look: LookId::new(look_id), kind: RunRectKind::Place, line: line_index });
+                kept.rects.push(RunRect { x, y: Px(top), w, h: Px((baseline_y + line.descent).round() - top), format: FormatId::new(format_id), kind: RunRectKind::Place, line: line_index });
             }
             let run_font: &RunFont = &self.parley.run_fonts.fonts[glyphs[start].font as usize];
-            if (look.is_underlined || look.background.is_some())
+            if (format.is_underlined || format.background.is_some())
                 && to > from
                 && let Some(face) = run_font.swash
             {
                 let font_ref: FontRef = FontRef { data: run_font.font.data.data(), offset: face.offset, key: face.key };
-                let metrics = font_ref.metrics(&run_font.coords).scale(rich.size_of(look).font_size.0);
+                let metrics = font_ref.metrics(&run_font.coords).scale(rich.size_of(format).font_size.0);
                 let (x, w): (Px, Px) = (Px((shift.round() + from).round()), Px((to - from).round().max(1.0)));
-                if look.background.is_some() {
+                if format.background.is_some() {
                     let top: f32 = (baseline_y - metrics.ascent).round();
-                    kept.rects.push(RunRect { x, y: Px(top), w, h: Px((baseline_y + metrics.descent).round() - top), look: LookId::new(look_id), kind: RunRectKind::Background, line: line_index });
+                    kept.rects.push(RunRect { x, y: Px(top), w, h: Px((baseline_y + metrics.descent).round() - top), format: FormatId::new(format_id), kind: RunRectKind::Background, line: line_index });
                 }
-                if look.is_underlined {
+                if format.is_underlined {
                     // swash's offset is up from the baseline: below it is
                     // less than 0.
-                    kept.rects.push(RunRect { x, y: Px((baseline_y - metrics.underline_offset).round()), w, h: Px(metrics.stroke_size.round().max(1.0)), look: LookId::new(look_id), kind: RunRectKind::Underline, line: line_index });
+                    kept.rects.push(RunRect { x, y: Px((baseline_y - metrics.underline_offset).round()), w, h: Px(metrics.stroke_size.round().max(1.0)), format: FormatId::new(format_id), kind: RunRectKind::Underline, line: line_index });
                 }
             }
             start = end;

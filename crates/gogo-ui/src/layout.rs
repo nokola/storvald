@@ -47,7 +47,7 @@ use crate::page::*;
 use crate::prop::{self, Allow, Bars, Cells, PropValue};
 use crate::frame::Frame;
 use crate::draw::TextAlign;
-use crate::rich::{LineBox, LookId, RichStr};
+use crate::rich::{FormatId, LineBox, RichStr};
 use crate::runtime::{ResolveChanges, Resolved};
 use crate::tree::Children;
 
@@ -55,7 +55,7 @@ pub use crate::units::RectEpx;
 use crate::units::*;
 
 /// What a node shows as words (`Lay::text_extent`): letters in
-/// one look, or a rich text.
+/// one format, or a rich text.
 #[derive(Clone, Copy)]
 enum ShownText<'a> {
     Plain(&'a str),
@@ -83,10 +83,10 @@ pub trait TextMeasure {
         text.split_whitespace().map(|word| self.measure(word, font_size, None, font).w).fold(Epx::ZERO, Epx::max)
     }
     /// `measure` for a rich text (`Value::VRich`): `font_size` and `font`
-    /// are the label's, for a run whose look has none of its own.
+    /// are the label's, for a run whose format has none of its own.
     ///
     /// This default measures the letters as plain text, in the label's
-    /// font and size. A measure that shapes text answers with each look's
+    /// font and size. A measure that shapes text answers with each format's
     /// font and size.
     fn measure_rich(&self, rich: RichStr<'_>, font_size: Epx, max_width: Option<Epx>, font: Option<&str>) -> SizeEpx {
         self.measure(rich.text(), font_size, max_width, font)
@@ -94,7 +94,7 @@ pub trait TextMeasure {
     /// `narrowest_wrap` for a rich text, as `measure_rich` is `measure`.
     /// Where the runs of a rich text sit as a Label draws it: for each
     /// run, one rectangle for each line it is on, its line's height, with
-    /// its look, pushed to `places`. Asked only for a text with a look
+    /// its format, pushed to `places`. Asked only for a text with a format
     /// with a `tap`.
     ///
     /// Needed for a press on a part of a text: a `Run` with
@@ -103,7 +103,7 @@ pub trait TextMeasure {
     ///
     /// This default pushes nothing, so no part of a text takes a press. A
     /// measure that lays text out answers.
-    fn rich_places(&self, _shown: ShownRich<'_>, _places: &mut Vec<(LookId, RectEpx)>) {}
+    fn rich_places(&self, _shown: ShownRich<'_>, _places: &mut Vec<(FormatId, RectEpx)>) {}
 
     /// Where the boxes in a rich text's lines sit as a Label draws it
     /// (`RichStr::boxes`, sizes filled in): each box's node with its room
@@ -172,14 +172,14 @@ pub fn ad_banner_rect(page: &Page, res: &Resolved, node: NodeId, rect: RectEpx) 
 #[derive(Clone, Copy, Debug)]
 pub struct ShownRich<'a> {
     pub rich: RichStr<'a>,
-    /// The Label's own size, for a run whose look has none.
+    /// The Label's own size, for a run whose format has none.
     pub font_size: Epx,
     /// The Label's text box: its rectangle inside its padding and border.
     pub rect: RectEpx,
     pub halign: TextAlign,
     pub valign: TextAlign,
     pub is_wrapped: bool,
-    /// The Label's own font, for a run whose look has none.
+    /// The Label's own font, for a run whose format has none.
     pub font: Option<&'a str>,
 }
 
@@ -284,7 +284,7 @@ impl TextMeasure for FixedAdvance {
 
     /// Lays the letters out as `measure` does, from the text box's top
     /// left whatever its alignment: each word on the line it fits.
-    fn rich_places(&self, shown: ShownRich<'_>, places: &mut Vec<(LookId, RectEpx)>) {
+    fn rich_places(&self, shown: ShownRich<'_>, places: &mut Vec<(FormatId, RectEpx)>) {
         let advance: Epx = shown.font_size * 0.55;
         let line_h: Epx = shown.font_size * 1.25;
         let text: &str = shown.rich.text();
@@ -311,7 +311,7 @@ impl TextMeasure for FixedAdvance {
             }
         }
         let mut letter: usize = 0;
-        for (bytes, look) in shown.rich.spans() {
+        for (bytes, format) in shown.rich.spans() {
             let count: usize = text[bytes].chars().count();
             let mut first: usize = letter;
             while first < letter + count {
@@ -319,7 +319,7 @@ impl TextMeasure for FixedAdvance {
                 let last: usize = (first..letter + count).take_while(|index| at[*index].0 == line_of).last().unwrap_or(first);
                 let (x0, x1): (f32, f32) = (at[first].1 as f32, at[last].1 as f32 + 1.0);
                 let rect: RectEpx = RectEpx::new(shown.rect.x.0 + (x0 * advance).0, shown.rect.y.0 + (line_of as f32 * line_h).0, ((x1 - x0) * advance).0, line_h.0);
-                places.push((look, rect));
+                places.push((format, rect));
                 first = last + 1;
             }
             letter += count;
@@ -1443,7 +1443,7 @@ impl<'a> Lay<'a> {
             }
             Kind::Grid => self.grid_min(id, inner_w),
             Kind::GridRow => (Epx::ZERO, Epx::ZERO),
-            // A Run is a look on its Label's words: no room of its own.
+            // A Run formats its Label's words: no room of its own.
             Kind::Gap | Kind::Skip | Kind::Run => (Epx::ZERO, Epx::ZERO),
             Kind::Image => self.image_min(id, avail_w),
             // A `Surface draw=picture` with `aspect=natural` takes the

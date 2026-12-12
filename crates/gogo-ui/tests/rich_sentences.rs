@@ -1,13 +1,13 @@
 //! A Label's `text=rich"…"`: the sentence read for its marks at build
 //! (`crate::sentence`), its `Run`s and values found, and the sentence
-//! built by the frame road in the shown language, each word in its look.
+//! built by the frame road in the shown language, each word in its format.
 
 use std::sync::Arc;
 
 use gogo_ui::draw::Draw;
 use gogo_ui::layout::RectEpx;
 use gogo_ui::locale::Locale;
-use gogo_ui::rich::{RichStr, TextLook};
+use gogo_ui::rich::{RichStr, TextFormat};
 use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, CompileOptions, FixedAdvance, KeptFrame, NodeId, Page, Runtime, StrId, ThemeName, compile, compile_with, prop};
 
 const SCREEN: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 300.0);
@@ -57,24 +57,24 @@ fn frame(kept: &mut KeptFrame, rt: &mut Runtime, page: &mut Page) -> Vec<Draw> {
     draws
 }
 
-/// The words of a rich text, each with its look.
-fn words(rich: RichStr<'_>) -> Vec<(String, TextLook)> {
-    rich.spans().map(|(bytes, look)| (rich.text()[bytes].to_string(), rich.look(look).clone())).collect()
+/// The words of a rich text, each with its format.
+fn words(rich: RichStr<'_>) -> Vec<(String, TextFormat)> {
+    rich.spans().map(|(bytes, format)| (rich.text()[bytes].to_string(), rich.format(format).clone())).collect()
 }
 
-/// The look of `[your docs](docs)`.
-fn link() -> TextLook {
-    TextLook { color: Some(BLUE), is_underlined: true, ..TextLook::PLAIN }
+/// The format of `[your docs](docs)`.
+fn link() -> TextFormat {
+    TextFormat { color: Some(BLUE), is_underlined: true, ..TextFormat::PLAIN }
 }
 
 /// A sentence shows its words: a value kept apart by isolate marks, a
-/// bold mark bold, and the words a `Run` names in the `Run`'s look. The
+/// bold mark bold, and the words a `Run` names in the `Run`'s format. The
 /// Label draws it as a rich text, and the `Run` draws nothing.
 ///
-/// Red when the frame road builds no sentence, a mark or a `Run`'s look
+/// Red when the frame road builds no sentence, a mark or a `Run`'s format
 /// is lost, or the `Run` takes room or draws.
 #[test]
-fn a_sentence_shows_its_words_in_their_looks() {
+fn a_sentence_shows_its_words_in_their_formats() {
     let mut page: Page = built(PAGE);
     let mut rt: Runtime = Runtime::new(&page);
     let mut kept: KeptFrame = KeptFrame::default();
@@ -83,11 +83,11 @@ fn a_sentence_shows_its_words_in_their_looks() {
     assert_eq!(rt.text_of(&page, saved), Some("Saved to \u{2068}notes.md\u{2069} in your docs."));
     let rich: RichStr<'_> = rt.rich_of(&page, saved).expect("a rich text");
     assert_eq!(words(rich), vec![
-        ("Saved to ".to_string(), TextLook::PLAIN),
-        ("\u{2068}notes.md\u{2069}".to_string(), TextLook { is_bold: true, ..TextLook::PLAIN }),
-        (" in ".to_string(), TextLook::PLAIN),
+        ("Saved to ".to_string(), TextFormat::PLAIN),
+        ("\u{2068}notes.md\u{2069}".to_string(), TextFormat { is_bold: true, ..TextFormat::PLAIN }),
+        (" in ".to_string(), TextFormat::PLAIN),
         ("your docs".to_string(), link()),
-        (".".to_string(), TextLook::PLAIN),
+        (".".to_string(), TextFormat::PLAIN),
     ]);
     assert_eq!(draws.iter().filter(|draw| matches!(draw, Draw::RichText { .. })).count(), 1);
     let docs: NodeId = id(&page, "docs");
@@ -156,12 +156,12 @@ fn a_sentence_shows_its_translation_and_falls_back_to_english() {
     assert_eq!(rt.text_of(&page, saved), Some("Saved to \u{2068}notes.md\u{2069} in your docs."), "the translation lost `[…](docs)`");
 }
 
-/// A `Run`'s look written by code shows at the next frame.
+/// A `Run`'s format written by code shows at the next frame.
 ///
 /// Red when a sentence is built again only for new words, not for a
-/// `Run` whose look changed.
+/// `Run` whose format changed.
 #[test]
-fn a_runs_new_look_shows_at_the_next_frame() {
+fn a_runs_new_format_shows_at_the_next_frame() {
     let mut page: Page = built(PAGE);
     let mut rt: Runtime = Runtime::new(&page);
     let mut kept: KeptFrame = KeptFrame::default();
@@ -171,7 +171,7 @@ fn a_runs_new_look_shows_at_the_next_frame() {
     rt.set_prop(docs, prop::FONT_COLOR, red);
     let _ = frame(&mut kept, &mut rt, &mut page);
     let rich: RichStr<'_> = rt.rich_of(&page, saved).expect("a rich text");
-    assert_eq!(words(rich)[3], ("your docs".to_string(), TextLook { color: Some(red), is_underlined: true, ..TextLook::PLAIN }));
+    assert_eq!(words(rich)[3], ("your docs".to_string(), TextFormat { color: Some(red), is_underlined: true, ..TextFormat::PLAIN }));
 }
 
 /// The diagnostics of `source`, by code.
@@ -224,18 +224,18 @@ fn a_sentences_key_carries_the_sentence_as_written() {
     assert_eq!(english, vec![("savedTo".to_string(), KEYS[0].1.to_string())]);
 }
 
-/// The look of a `.Link` style is a `Run`'s too: a style written on a
-/// `Run` gives the words its look.
+/// The format of a `.Link` style is a `Run`'s too: a style written on a
+/// `Run` gives the words its format.
 ///
 /// Red when a style on a `Run` is lost.
 #[test]
-fn a_style_gives_a_run_its_look() {
+fn a_style_gives_a_run_its_format() {
     let mut page: Page = built("style Link font_color=#2060FF, underline=true\nView v { Label saved text=rich\"go to [docs](docs)\" { Run docs .Link } }");
     let mut rt: Runtime = Runtime::new(&page);
     let mut kept: KeptFrame = KeptFrame::default();
     let _ = frame(&mut kept, &mut rt, &mut page);
     let rich: RichStr<'_> = rt.rich_of(&page, id(&page, "saved")).expect("a rich text");
-    assert_eq!(words(rich), vec![("go to ".to_string(), TextLook::PLAIN), ("docs".to_string(), link())]);
+    assert_eq!(words(rich), vec![("go to ".to_string(), TextFormat::PLAIN), ("docs".to_string(), link())]);
 }
 
 /// A page value code wrote is written again into the page a hot reload

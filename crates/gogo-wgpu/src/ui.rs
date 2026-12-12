@@ -1570,20 +1570,20 @@ impl UiRenderer {
                     // underline. A plain quad, with no texture.
                     for kind in [RunRectKind::Background, RunRectKind::Underline] {
                         for run_rect in run_rects.iter().filter(|run_rect| run_rect.kind == kind) {
-                            let look = rich.look(run_rect.look);
-                            let fill = if kind == RunRectKind::Background { look.background_in(*color) } else { Some(look.color_in(*color)) };
+                            let format = rich.format(run_rect.format);
+                            let fill = if kind == RunRectKind::Background { format.background_in(*color) } else { Some(format.color_in(*color)) };
                             let Some(fill) = fill else { continue };
                             self.push_quad(current, Quad { rect: [run_rect.x.0, run_rect.y.0, run_rect.w.0, run_rect.h.0], color: fill.to_f32(), border_color: [0.0; 4], params: [0.0, 0.0, KIND_RECT, 0.0], uv: NO_UV, rot, wedge, swing, eye });
                         }
                     }
-                    // As a plain text's letters, each tinted by its look.
+                    // As a plain text's letters, each tinted by its format.
                     for g in &glyphs {
                         let glyph_rect: [f32; 4] = [g.x.0, g.y.0, g.w.0, g.h.0];
                         if self.cull && Self::quad_is_outside(&glyph_rect, &rot, &swing, current, screen) {
                             self.culled += 1;
                             continue;
                         }
-                        let Some((tex, kind, tint)) = self.glyph_source(device, text, g, rich.look(g.look).color_in(*color).to_f32()) else { continue };
+                        let Some((tex, kind, tint)) = self.glyph_source(device, text, g, rich.format(g.format).color_in(*color).to_f32()) else { continue };
                         if current_tex != tex || current_pixel {
                             self.close_batch(&mut batch_first, current, current_tex, current_pixel);
                             current_tex = tex;

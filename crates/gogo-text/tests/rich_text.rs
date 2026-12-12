@@ -1,4 +1,4 @@
-//! Rich texts on real fonts: runs of looks laid out, measured and drawn
+//! Rich texts on real fonts: runs of formats laid out, measured and drawn
 //! (`TextEngine::measure_rich`, `TextEngine::shape_rich_into`).
 //!
 //! Needed as a file of its own, outside `src`, because every test here
@@ -8,7 +8,7 @@
 
 use gogo_text::{EpxMeasure, GROUPS_FROM_BYTES, GlyphQuad, LAYOUT_KEPT_FROM_BYTES, RichInLabel, RunRect, RunRectKind, TextEngine, TextPx, TextWork};
 use gogo_ui::layout::ShownRich;
-use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, Epx, FontKey, LineBox, LookId, NodeId, Px, PxPerEpx, RectEpx, RichStr, RichText, SizeEpx, SizePx, TextAlign, TextLook, TextMeasure, TextRun};
+use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, Epx, FontKey, LineBox, FormatId, NodeId, Px, PxPerEpx, RectEpx, RichStr, RichText, SizeEpx, SizePx, TextAlign, TextFormat, TextMeasure, TextRun};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::{Cell, RefCell};
 
@@ -90,7 +90,7 @@ fn draw_rich(e: &mut TextEngine, rich: RichInLabel<'_>, max_width: Option<Px>, b
     (glyphs, rects)
 }
 
-/// Where a quad sits and what it shows, its look left out.
+/// Where a quad sits and what it shows, its format left out.
 fn place(quad: &GlyphQuad) -> (Px, Px, Px, Px, [u32; 4], bool, u32) {
     (quad.x, quad.y, quad.w, quad.h, quad.uv.map(f32::to_bits), quad.color, quad.page)
 }
@@ -104,9 +104,9 @@ fn lines_of_words(lines: usize) -> String {
     (0..lines).map(|line| format!("line {line} of words that wrap at a narrow width and go on\n")).collect()
 }
 
-/// A rich text whose looks only paint (a color), cut in the middle of a
+/// A rich text whose formats only paint (a color), cut in the middle of a
 /// word and at a space, measures and draws as its letters do in a plain
-/// label: one lay-out rule for both, and a look that paints moves no
+/// label: one lay-out rule for both, and a format that paints moves no
 /// letter. At three widths and four lengths: a label, a wrapping
 /// sentence, a text past `LAYOUT_KEPT_FROM_BYTES`, and one past
 /// `GROUPS_FROM_BYTES`.
@@ -114,8 +114,8 @@ fn lines_of_words(lines: usize) -> String {
 /// Red when a rich text's lines sit by another rule than a plain text's,
 /// or a run's end splits the shaping (the kerned "Wa" moves apart).
 #[test]
-fn a_rich_text_whose_looks_only_paint_sits_as_its_plain_text() {
-    let red: TextLook = TextLook { color: Some(color(0xFF0000)), ..TextLook::PLAIN };
+fn a_rich_text_whose_formats_only_paint_sits_as_its_plain_text() {
+    let red: TextFormat = TextFormat { color: Some(color(0xFF0000)), ..TextFormat::PLAIN };
     let long: String = lines_of_words(3);
     let longer: String = lines_of_words(GROUPS_FROM_BYTES / 40);
     assert!(longer.len() > GROUPS_FROM_BYTES);
@@ -145,31 +145,31 @@ fn a_rich_text_whose_looks_only_paint_sits_as_its_plain_text() {
     }
 }
 
-/// Each glyph names its run's look, so a renderer tints it.
+/// Each glyph names its run's format, so a renderer tints it.
 ///
-/// Red when the looks are lost on the way to the quads: every letter
+/// Red when the formats are lost on the way to the quads: every letter
 /// shows in the label's color.
 #[test]
-fn each_glyph_names_its_runs_look() {
+fn each_glyph_names_its_runs_format() {
     let (mut e, _) = engine();
-    let red: TextLook = TextLook { color: Some(color(0xFF0000)), ..TextLook::PLAIN };
+    let red: TextFormat = TextFormat { color: Some(color(0xFF0000)), ..TextFormat::PLAIN };
     let mut rich: RichText = RichText::new();
     rich.push("ab");
     rich.push_with("cd", &red);
     rich.push("e");
     let (glyphs, _) = draw_rich(&mut e, in_label(rich.as_rich_str()), None, Px(0.0));
-    let looks: Vec<LookId> = glyphs.iter().map(|glyph| glyph.look).collect();
-    assert_eq!(looks, [0, 0, 1, 1, 0].map(LookId::new));
-    // The same letters and looks, cut elsewhere: a lay-out of their own.
+    let formats: Vec<FormatId> = glyphs.iter().map(|glyph| glyph.format).collect();
+    assert_eq!(formats, [0, 0, 1, 1, 0].map(FormatId::new));
+    // The same letters and formats, cut elsewhere: a lay-out of their own.
     let mut cut_elsewhere: RichText = RichText::new();
     cut_elsewhere.push("a");
     cut_elsewhere.push_with("bcd", &red);
     cut_elsewhere.push("e");
     let (glyphs, _) = draw_rich(&mut e, in_label(cut_elsewhere.as_rich_str()), None, Px(0.0));
-    let looks: Vec<LookId> = glyphs.iter().map(|glyph| glyph.look).collect();
-    assert_eq!(looks, [0, 1, 1, 1, 0].map(LookId::new));
+    let formats: Vec<FormatId> = glyphs.iter().map(|glyph| glyph.format).collect();
+    assert_eq!(formats, [0, 1, 1, 1, 0].map(FormatId::new));
     let plain: Vec<GlyphQuad> = e.shape("abcde", px(20.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
-    assert!(plain.iter().all(|glyph| glyph.look == LookId::FIRST), "a plain text's glyphs name the first look");
+    assert!(plain.iter().all(|glyph| glyph.format == FormatId::FIRST), "a plain text's glyphs name the first format");
 }
 
 /// A run in a bigger size makes its own line taller, and only that one:
@@ -181,7 +181,7 @@ fn each_glyph_names_its_runs_look() {
 #[test]
 fn a_bigger_run_makes_its_line_taller_and_the_others_keep_theirs() {
     let (mut e, _) = engine();
-    let big: TextLook = TextLook { font_size: Some(Epx(40.0)), ..TextLook::PLAIN };
+    let big: TextFormat = TextFormat { font_size: Some(Epx(40.0)), ..TextFormat::PLAIN };
     let mut rich: RichText = RichText::new();
     rich.push("one two three four ");
     rich.push_with("BIG", &big);
@@ -199,9 +199,9 @@ fn a_bigger_run_makes_its_line_taller_and_the_others_keep_theirs() {
     let first_line: usize = plain_glyphs.iter().take_while(|glyph| glyph.y < Px(20.0)).count();
     assert_eq!(first_line, 11);
     assert_eq!(glyphs[..first_line].iter().map(place).collect::<Vec<_>>(), plain_glyphs[..first_line].iter().map(place).collect::<Vec<_>>(), "the first line sits as a plain text's");
-    let big_glyphs: Vec<&GlyphQuad> = glyphs.iter().filter(|glyph| glyph.look == LookId::new(1)).collect();
+    let big_glyphs: Vec<&GlyphQuad> = glyphs.iter().filter(|glyph| glyph.format == FormatId::new(1)).collect();
     assert_eq!(big_glyphs.len(), 3);
-    let tallest_small: Px = glyphs.iter().filter(|glyph| glyph.look == LookId::FIRST).map(|glyph| glyph.h).fold(Px(0.0), Px::max);
+    let tallest_small: Px = glyphs.iter().filter(|glyph| glyph.format == FormatId::FIRST).map(|glyph| glyph.h).fold(Px(0.0), Px::max);
     assert!(big_glyphs.iter().all(|glyph| glyph.h > tallest_small), "the big word's letters are drawn at its size");
     let first_line_bottom: Px = glyphs[..first_line].iter().map(|glyph| glyph.y + glyph.h).fold(Px(0.0), Px::max);
     assert!(big_glyphs.iter().all(|glyph| glyph.y >= first_line_bottom), "the big word stays below the line above it");
@@ -212,14 +212,14 @@ fn a_bigger_run_makes_its_line_taller_and_the_others_keep_theirs() {
 /// down by what that line grew, so the text's lines stack inside its
 /// measured height.
 ///
-/// Red when a look's size only scales the drawn letters (they overlap
+/// Red when a format's size only scales the drawn letters (they overlap
 /// at the label's advances), or when a rich text's lines are placed at
 /// the label's own line height (the next line rides up into the tall
 /// one, out of step with the measure).
 #[test]
 fn a_run_in_its_own_size_is_laid_out_in_it() {
     let (mut e, _) = engine();
-    let big: TextLook = TextLook { font_size: Some(Epx(40.0)), ..TextLook::PLAIN };
+    let big: TextFormat = TextFormat { font_size: Some(Epx(40.0)), ..TextFormat::PLAIN };
     let mut alone: RichText = RichText::new();
     alone.push_with("BIG word", &big);
     assert_eq!(e.measure_rich(in_label(alone.as_rich_str()), None), e.measure("BIG word", px(40.0), None, None), "a run alone measures as a label of its size");
@@ -238,66 +238,66 @@ fn a_run_in_its_own_size_is_laid_out_in_it() {
     assert_eq!(next(&glyphs), moved, "\"next\" sits a grown line lower than in the plain text");
 }
 
-/// A look that only paints changes no lay-out: a run turned to another
+/// A format that only paints changes no lay-out: a run turned to another
 /// color, underlined, given a background or made bold or italic lays
 /// nothing out again. A color alone is not even shaped again: a renderer
-/// tints the kept quads by their look.
+/// tints the kept quads by their format.
 ///
-/// Red when a paint look is in the lay-out's key: a hover that recolors
+/// Red when a paint format is in the lay-out's key: a hover that recolors
 /// a link lays its sentence out again.
 #[test]
-fn a_look_that_only_paints_lays_nothing_out_again() {
+fn a_format_that_only_paints_lays_nothing_out_again() {
     let (mut e, _) = engine();
     let laid_and_shaped = |work: TextWork| (work.texts_laid_out, work.shapes_to_draw);
-    let sentence = |look: &TextLook| {
+    let sentence = |format: &TextFormat| {
         let mut rich: RichText = RichText::new();
         rich.push("By continuing you accept the ");
-        rich.push_with("terms of use", look);
+        rich.push_with("terms of use", format);
         rich.push(".");
         rich
     };
     let width: Option<Px> = Some(Px(200.0));
-    let link: RichText = sentence(&TextLook { color: Some(color(0x2060FF)), ..TextLook::PLAIN });
+    let link: RichText = sentence(&TextFormat { color: Some(color(0x2060FF)), ..TextFormat::PLAIN });
     let _ = e.measure_rich(in_label(link.as_rich_str()), width);
     let _ = draw_rich(&mut e, in_label(link.as_rich_str()), width, Px(200.0));
     assert_eq!(laid_and_shaped(e.take_work()), (1, 1), "the first show lays out once and shapes once");
-    let hovered: RichText = sentence(&TextLook { color: Some(color(0xFF8000)), ..TextLook::PLAIN });
+    let hovered: RichText = sentence(&TextFormat { color: Some(color(0xFF8000)), ..TextFormat::PLAIN });
     let _ = e.measure_rich(in_label(hovered.as_rich_str()), width);
     let _ = draw_rich(&mut e, in_label(hovered.as_rich_str()), width, Px(200.0));
     assert_eq!(laid_and_shaped(e.take_work()), (0, 0), "another color: the kept quads");
-    for look in [
-        TextLook { is_underlined: true, ..TextLook::PLAIN },
-        TextLook { background: Some(color(0xFFFF00)), ..TextLook::PLAIN },
-        TextLook { is_bold: true, ..TextLook::PLAIN },
-        TextLook { is_italic: true, ..TextLook::PLAIN },
+    for format in [
+        TextFormat { is_underlined: true, ..TextFormat::PLAIN },
+        TextFormat { background: Some(color(0xFFFF00)), ..TextFormat::PLAIN },
+        TextFormat { is_bold: true, ..TextFormat::PLAIN },
+        TextFormat { is_italic: true, ..TextFormat::PLAIN },
     ] {
-        let rich: RichText = sentence(&look);
-        assert_eq!(e.measure_rich(in_label(rich.as_rich_str()), width), e.measure_rich(in_label(link.as_rich_str()), width), "{look:?} keeps the size");
+        let rich: RichText = sentence(&format);
+        assert_eq!(e.measure_rich(in_label(rich.as_rich_str()), width), e.measure_rich(in_label(link.as_rich_str()), width), "{format:?} keeps the size");
         let _ = draw_rich(&mut e, in_label(rich.as_rich_str()), width, Px(200.0));
-        assert_eq!(laid_and_shaped(e.take_work()), (0, 1), "{look:?}: drawn anew, laid out never");
+        assert_eq!(laid_and_shaped(e.take_work()), (0, 1), "{format:?}: drawn anew, laid out never");
     }
-    let bigger: RichText = sentence(&TextLook { font_size: Some(Epx(24.0)), ..TextLook::PLAIN });
+    let bigger: RichText = sentence(&TextFormat { font_size: Some(Epx(24.0)), ..TextFormat::PLAIN });
     let _ = e.measure_rich(in_label(bigger.as_rich_str()), width);
     assert_eq!(e.take_work().texts_laid_out, 1, "a size of its own is laid out");
 }
 
-/// A run's look draws its letters bold or in another face: bold thickens
+/// A run's format draws its letters bold or in another face: bold thickens
 /// each letter as a `#bold` font key does, and a face of its own lays the
 /// run out in that face's advances.
 ///
-/// Red when a look's bold or face is not read: the run looks like the
+/// Red when a format's bold or face is not read: the run formats like the
 /// rest of the label.
 #[test]
 fn a_run_is_drawn_bold_or_in_its_own_face() {
     let (mut e, bold_key) = engine();
     let mut rich: RichText = RichText::new();
     rich.push("H");
-    rich.push_with("H", &TextLook { is_bold: true, ..TextLook::PLAIN });
+    rich.push_with("H", &TextFormat { is_bold: true, ..TextFormat::PLAIN });
     let (glyphs, _) = draw_rich(&mut e, in_label(rich.as_rich_str()), None, Px(0.0));
     assert_eq!(glyphs[1].w, glyphs[0].w + Px(2.0), "20 px bold grows a pixel on each side: {glyphs:?}");
     let in_bold_face = |text: &str| {
         let mut rich: RichText = RichText::new();
-        rich.push_with(text, &TextLook { font: Some(bold_key.clone()), ..TextLook::PLAIN });
+        rich.push_with(text, &TextFormat { font: Some(bold_key.clone()), ..TextFormat::PLAIN });
         rich
     };
     let words: &str = "The quick brown fox";
@@ -317,39 +317,39 @@ fn an_underline_and_a_background_cover_their_run() {
     let (mut e, _) = engine();
     let mut rich: RichText = RichText::new();
     rich.push("Read the ");
-    rich.push_with("terms", &TextLook { is_underlined: true, ..TextLook::PLAIN });
+    rich.push_with("terms", &TextFormat { is_underlined: true, ..TextFormat::PLAIN });
     rich.push(" and the ");
-    rich.push_with("notes", &TextLook { background: Some(color(0xFFFF00)), ..TextLook::PLAIN });
+    rich.push_with("notes", &TextFormat { background: Some(color(0xFFFF00)), ..TextFormat::PLAIN });
     rich.push(" now");
     let (glyphs, rects) = draw_rich(&mut e, in_label(rich.as_rich_str()), None, Px(0.0));
     assert_eq!(rects.len(), 2, "{rects:?}");
-    let of_look = |look: u16| glyphs.iter().filter(move |glyph| glyph.look == LookId::new(look));
+    let of_format = |format: u16| glyphs.iter().filter(move |glyph| glyph.format == FormatId::new(format));
     let underline: RunRect = rects[0];
-    assert!(underline.kind == RunRectKind::Underline && underline.look == LookId::new(1));
-    let terms_left: Px = of_look(1).map(|glyph| glyph.x).fold(Px(f32::MAX), Px::min);
-    let terms_right: Px = of_look(1).map(|glyph| glyph.x + glyph.w).fold(Px(0.0), Px::max);
-    let terms_bottom: Px = of_look(1).map(|glyph| glyph.y + glyph.h).fold(Px(0.0), Px::max);
+    assert!(underline.kind == RunRectKind::Underline && underline.format == FormatId::new(1));
+    let terms_left: Px = of_format(1).map(|glyph| glyph.x).fold(Px(f32::MAX), Px::min);
+    let terms_right: Px = of_format(1).map(|glyph| glyph.x + glyph.w).fold(Px(0.0), Px::max);
+    let terms_bottom: Px = of_format(1).map(|glyph| glyph.y + glyph.h).fold(Px(0.0), Px::max);
     assert!((underline.x - terms_left).abs() <= Px(2.0) && (underline.x + underline.w - terms_right).abs() <= Px(3.0), "the underline spans the word: {underline:?}, letters {terms_left}..{terms_right}");
     assert!(underline.y >= terms_bottom - Px(2.0) && underline.y <= terms_bottom + Px(4.0), "just under the letters: {underline:?}, bottom {terms_bottom}");
     assert!(underline.h >= Px(1.0) && underline.h <= Px(3.0));
     let background: RunRect = rects[1];
-    assert!(background.kind == RunRectKind::Background && background.look == LookId::new(2));
-    for glyph in of_look(2) {
+    assert!(background.kind == RunRectKind::Background && background.format == FormatId::new(2));
+    for glyph in of_format(2) {
         assert!(glyph.x >= background.x - Px(1.0) && glyph.x + glyph.w <= background.x + background.w + Px(1.0), "{glyph:?} inside {background:?}");
         assert!(glyph.y >= background.y && glyph.y + glyph.h <= background.y + background.h + Px(1.0), "{glyph:?} inside {background:?}");
     }
 }
 
-/// A label's scale (a node scaled by an anim) multiplies a look's own
+/// A label's scale (a node scaled by an anim) multiplies a format's own
 /// size: a run of 20 epx in a label scaled twice is drawn as one of 40.
 ///
 /// Red when the scale is left out: the run stays small while the label
 /// around it grows.
 #[test]
-fn a_scaled_label_scales_its_looks_sizes() {
+fn a_scaled_label_scales_its_formats_sizes() {
     let (mut e, _) = engine();
     let mut sized: RichText = RichText::new();
-    sized.push_with("Hello", &TextLook { font_size: Some(Epx(20.0)), ..TextLook::PLAIN });
+    sized.push_with("Hello", &TextFormat { font_size: Some(Epx(20.0)), ..TextFormat::PLAIN });
     let scaled: RichInLabel<'_> = RichInLabel { scale: 2.0, size: px(40.0), ..in_label(sized.as_rich_str()) };
     let mut plain: RichText = RichText::new();
     plain.push("Hello");
@@ -370,7 +370,7 @@ fn a_long_rich_text_is_one_lay_out() {
     let (mut e, _) = engine();
     let mut rich: RichText = RichText::new();
     rich.push(&lines_of_words(GROUPS_FROM_BYTES / 40));
-    rich.push_with("the end", &TextLook { is_underlined: true, ..TextLook::PLAIN });
+    rich.push_with("the end", &TextFormat { is_underlined: true, ..TextFormat::PLAIN });
     assert!(rich.text().len() > GROUPS_FROM_BYTES);
     let _ = e.measure_rich(in_label(rich.as_rich_str()), Some(Px(300.0)));
     let work: TextWork = e.take_work();
@@ -386,7 +386,7 @@ fn a_long_rich_text_is_one_lay_out() {
 #[test]
 fn a_rich_label_drawn_again_allocates_nothing() {
     let (mut e, _) = engine();
-    let link: TextLook = TextLook { color: Some(color(0x2060FF)), is_underlined: true, ..TextLook::PLAIN };
+    let link: TextFormat = TextFormat { color: Some(color(0x2060FF)), is_underlined: true, ..TextFormat::PLAIN };
     let mut rich: RichText = RichText::new();
     let fill = |rich: &mut RichText| {
         rich.clear();
@@ -420,7 +420,7 @@ fn a_rich_label_drawn_again_allocates_nothing() {
 /// than its own: the plain text's laid out before it.
 #[test]
 fn a_rich_text_folds_to_its_widest_word_in_its_own_size() {
-    let big: TextLook = TextLook { font_size: Some(Epx(40.0)), ..TextLook::PLAIN };
+    let big: TextFormat = TextFormat { font_size: Some(Epx(40.0)), ..TextFormat::PLAIN };
     for words in ["a few small words and ", "a few small words, then more of them, and more after that, and "] {
         let (mut e, _) = engine();
         let mut rich: RichText = RichText::new();
@@ -456,14 +456,14 @@ fn a_text_with_a_link_hands_out_the_places_of_its_runs() {
     let line: Epx = measure.measure("Read", size, None, None).h;
     let mut rich: RichText = RichText::new();
     rich.push("Read the ");
-    rich.push_with("terms of use", &TextLook { tap: Some(NodeId::from_index(5)), is_underlined: true, ..TextLook::PLAIN });
+    rich.push_with("terms of use", &TextFormat { tap: Some(NodeId::from_index(5)), is_underlined: true, ..TextFormat::PLAIN });
     rich.push(" now.");
     let shown = |rich: RichStr<'static>| ShownRich { rich, font_size: size, rect: RectEpx { x: Epx(10.0), y: Epx(5.0), w: (short + long) / 2.0, h: Epx(300.0) }, halign: TextAlign::Start, valign: TextAlign::Start, is_wrapped: true, font: None };
     let rich: RichStr<'static> = Box::leak(Box::new(rich)).as_rich_str();
-    let mut places: Vec<(LookId, RectEpx)> = Vec::new();
+    let mut places: Vec<(FormatId, RectEpx)> = Vec::new();
     measure.rich_places(shown(rich), &mut places);
-    let link: Vec<RectEpx> = places.iter().filter(|(look, _)| *look == LookId::new(1)).map(|(_, place)| *place).collect();
-    let plain: Vec<RectEpx> = places.iter().filter(|(look, _)| *look == LookId::new(0)).map(|(_, place)| *place).collect();
+    let link: Vec<RectEpx> = places.iter().filter(|(format, _)| *format == FormatId::new(1)).map(|(_, place)| *place).collect();
+    let plain: Vec<RectEpx> = places.iter().filter(|(format, _)| *format == FormatId::new(0)).map(|(_, place)| *place).collect();
     assert_eq!(link.len(), 2, "the link on two lines: {places:?}");
     assert_eq!(plain.len(), 2, "\"Read the \" and \" now.\": {places:?}");
     let near = |a: Epx, b: Epx| (a - b).abs() <= Epx(0.5);
@@ -476,7 +476,7 @@ fn a_text_with_a_link_hands_out_the_places_of_its_runs() {
     }
     let mut no_link: RichText = RichText::new();
     no_link.push("Read the ");
-    no_link.push_with("terms", &TextLook { is_underlined: true, ..TextLook::PLAIN });
+    no_link.push_with("terms", &TextFormat { is_underlined: true, ..TextFormat::PLAIN });
     let no_link: RichStr<'static> = Box::leak(Box::new(no_link)).as_rich_str();
     places.clear();
     measure.rich_places(shown(no_link), &mut places);
@@ -503,8 +503,8 @@ fn a_box_in_a_line_takes_its_room_and_sits_on_the_baseline() {
     let measure: EpxMeasure<'_> = EpxMeasure { engine: &engine, px_per_epx: PxPerEpx(2.0), font: None, images: &[] };
     let size: Epx = Epx(20.0);
     let text: &'static str = "Press \u{FFFC} now";
-    static RUNS: [TextRun; 1] = [TextRun { len: 13, look: LookId::FIRST }];
-    static LOOKS: [TextLook; 1] = [TextLook::PLAIN];
+    static RUNS: [TextRun; 1] = [TextRun { len: 13, format: FormatId::FIRST }];
+    static LOOKS: [TextFormat; 1] = [TextFormat::PLAIN];
     let rich: RichStr<'static> = RichStr::new(text, &RUNS, &LOOKS).expect("a rich text");
     let with = |w: f32, h: f32, is_centered: bool| -> &'static [LineBox] { Box::leak(Box::new([LineBox { at: 6, node: NodeId::from_index(3), size: SizeEpx::new(w, h), is_centered }])) };
     let shown = |boxes: &'static [LineBox], width: f32, is_wrapped: bool| ShownRich { rich: rich.with_boxes(boxes), font_size: size, rect: RectEpx::new(0.0, 0.0, width, 300.0), halign: TextAlign::Start, valign: TextAlign::Start, is_wrapped, font: None };

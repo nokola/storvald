@@ -1323,7 +1323,7 @@ View page {
 ## G2026 — a sentence that does not read
 
 Every mark letter in a rich string is a mark: `**` and `*` open and end
-bold and italic, `[` and `]` hold words a `Run` gives a look, `{` and `}`
+bold and italic, `[` and `]` hold words a `Run` gives a format, `{` and `}`
 hold a place. A mark with no end, or a letter that marks nothing (a star
 in "2 * 3"), does not read. A letter meant as itself is escaped: `\*`,
 `\[`, `\]`, `\{`, `\}`.
@@ -1346,7 +1346,7 @@ View page {
 
 ## G2027 — `[…](name)` names no `Run` of the Label
 
-`[words](docs)` gives its words the look of the `Run` named `docs`,
+`[words](docs)` gives its words the format of the `Run` named `docs`,
 written inside the Label. With no such `Run` the words would have no
 look to take.
 
@@ -1370,11 +1370,11 @@ View page {
 
 ## G2028 — a `Run` with no name, outside a Label, holding a child, or naming no words
 
-A `Run` is a look on a sentence's words: `font=`, `font_size=`,
+A `Run` is a format on a sentence's words: `font=`, `font_size=`,
 `font_color=`, `background=`, `bold=`, `italic=` and `underline=`. It
 sits inside the Label whose sentence names it with `[words](name)`, and
 it holds nothing; it takes no room and draws nothing of its own. A `Run`
-the sentence does not name would give no words its look.
+the sentence does not name would give no words its format.
 
 Wrong:
 
@@ -1587,7 +1587,7 @@ View page {
 ## G2036 — a child of a sentence's Label that the sentence does not name
 
 A Label whose text is a sentence lays its children into its words where
-`{name}` says, and its `Run`s give words their looks. A child the
+`{name}` says, and its `Run`s give words their formats. A child the
 sentence does not name has no place: write `{name}` where it sits, or
 move it beside the Label.
 

@@ -301,12 +301,12 @@ impl CpuRenderer {
                     }
                     self.quads = quads;
                 }
-                Draw::RichText { rect, rich, font_size, scale: look_scale, color, halign, valign, wrap, font } => {
-                    // As a plain text above, each run in its look.
+                Draw::RichText { rect, rich, font_size, scale: format_scale, color, halign, valign, wrap, font } => {
+                    // As a plain text above, each run in its format.
                     let rich = page.rich(*rich);
                     let font_key: Option<&str> = if *font == NO_STR { None } else { Some(page.str(*font)) };
                     let r: [f32; 4] = px(rect, scale);
-                    let in_label: RichInLabel<'_> = RichInLabel { rich, size: TextPx::from_epx(*font_size, px_per_epx), font: font_key, px_per_epx, scale: *look_scale };
+                    let in_label: RichInLabel<'_> = RichInLabel { rich, size: TextPx::from_epx(*font_size, px_per_epx), font: font_key, px_per_epx, scale: *format_scale };
                     let max_w: Option<Px> = if *wrap { Some(Px(r[2])) } else { None };
                     let align: u8 = match (*wrap, *halign) {
                         (false, TextAlign::Start) => 0,
@@ -328,8 +328,8 @@ impl CpuRenderer {
                     // underline.
                     for kind in [RunRectKind::Background, RunRectKind::Underline] {
                         for run_rect in run_rects.iter().filter(|run_rect| run_rect.kind == kind) {
-                            let look = rich.look(run_rect.look);
-                            let fill = if kind == RunRectKind::Background { look.background_in(*color) } else { Some(look.color_in(*color)) };
+                            let format = rich.format(run_rect.format);
+                            let fill = if kind == RunRectKind::Background { format.background_in(*color) } else { Some(format.color_in(*color)) };
                             if let Some(fill) = fill {
                                 self.fill_box([run_rect.x.0, run_rect.y.0, run_rect.w.0, run_rect.h.0], [0.0; 4], fill.0, 0.0, [0; 4], text);
                             }
@@ -341,7 +341,7 @@ impl CpuRenderer {
                             self.facts.not_drawn.big_letters += 1;
                             continue;
                         }
-                        self.add_letter(*quad, rich.look(quad.look).color_in(*color).0, clip);
+                        self.add_letter(*quad, rich.format(quad.format).color_in(*color).0, clip);
                     }
                     self.quads = quads;
                     self.run_rects = run_rects;

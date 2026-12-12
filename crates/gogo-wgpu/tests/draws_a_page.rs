@@ -7,7 +7,7 @@
 //! second engine's letters with the same renderer. A sixth draws letters
 //! new to the atlas and counts the texels of it the renderer sent. Three
 //! more draw letters too big for the atlas, each from a texture of its
-//! own. One draws a rich text, each run in its look.
+//! own. One draws a rich text, each run in its format.
 //!
 //! Needed because nothing else in this repository runs the shader: the
 //! unit tests cover the gradient tables only, and a renderer whose quads
@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 use gogo_text::{ATLAS_PAGES_KEPT, AtlasSent, BIG_GLYPH_KEPT_BYTES, BigGlyph, EpxMeasure, GlyphQuad, TextEngine, TextPx, TextWork};
 use gogo_ui::layout::RectEpx;
 use gogo_ui::runtime::{Runtime, resolve};
-use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, Compiled, Draw, ImageKey, KeptFrame, Page, RichText, TextLook, compile, draw, has_errors};
+use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, Compiled, Draw, ImageKey, KeptFrame, Page, RichText, TextFormat, compile, draw, has_errors};
 use gogo_wgpu::{PrepareStage, PrepareTimings, Tex_Tile_Premul_Srgb_4xU8_RGBA, UiRenderer, Warmed};
 use gogo_ui::{Epx, PointEpx, Px, PxPerEpx, WholeSizePx};
 
@@ -1027,7 +1027,7 @@ View card {
 }
 "#;
 
-/// A rich label draws each run in its look: letters in the label's
+/// A rich label draws each run in its format: letters in the label's
 /// white and in a run's red, and a run's blue background with its white
 /// underline under its letters.
 ///
@@ -1035,7 +1035,7 @@ View card {
 /// leaves out the rects of a run's background and underline.
 #[test]
 #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
-fn a_rich_label_draws_each_run_in_its_look() {
+fn a_rich_label_draws_each_run_in_its_format() {
     const RICH_TILE: WholeSizePx = WholeSizePx::new(320, 80);
     let compiled: Compiled = compile(PAGE_RICH, &|_| None);
     assert!(!has_errors(&compiled.diags), "{:?}", compiled.diags);
@@ -1045,9 +1045,9 @@ fn a_rich_label_draws_each_run_in_its_look() {
     let hello = page.find("hello").expect("the label");
     let mut rich: RichText = RichText::new();
     rich.push("Hi ");
-    rich.push_with("Red", &TextLook { color: Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0xFF0000)), ..TextLook::PLAIN });
+    rich.push_with("Red", &TextFormat { color: Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0xFF0000)), ..TextFormat::PLAIN });
     rich.push(" ");
-    rich.push_with("Blue", &TextLook { background: Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0x0000FF)), is_underlined: true, ..TextLook::PLAIN });
+    rich.push_with("Blue", &TextFormat { background: Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0x0000FF)), is_underlined: true, ..TextFormat::PLAIN });
     runtime.set_rich(&mut page, hello, rich.as_rich_str());
     let screen: RectEpx = RectEpx::new(0.0, 0.0, RICH_TILE.w as f32, RICH_TILE.h as f32);
     let measure = EpxMeasure { engine: &text, px_per_epx: PxPerEpx(1.0), font: None, images: &[] };

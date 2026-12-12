@@ -2,15 +2,15 @@
 // it while it waits, so that open has no slow frame.
 uses "look.gogo"
 
-// A link's look, for the sentence below and for text code writes
-// (`style_look`).
+// A link's format, for the sentence below and for text code writes
+// (`style_format`).
 style Link font_color=#8AB4F8, underline=true
 
 View helpPage background=$back, padding=16 {
     Column spacing=10, width=fill {
         Label helpTitle text="Help", font_size=24, font_color=$ink
         // A sentence with marks: `**…**` is bold, and `[…](settings)`
-        // gives its words the look of the `Run` named `settings`. A tap
+        // gives its words the format of the `Run` named `settings`. A tap
         // on them opens the settings page; one on the guide's words
         // opens its address in the system's browser.
         Label helpBody font_color=$ink, wrap=true, width=fill, text=rich"""

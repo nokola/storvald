@@ -523,7 +523,7 @@ View page background=#101010 {
 }
 "#;
 
-/// A rich label is laid out by its runs' looks: a run twice the label's
+/// A rich label is laid out by its runs' formats: a run twice the label's
 /// size makes the label taller. In every build of TurboDot: with the
 /// `ads` feature, a page measures its text through the measure that also
 /// knows the ad banner's size.
@@ -539,7 +539,7 @@ fn a_rich_label_is_as_tall_as_its_biggest_run() {
     let plain: f32 = stack.get(id).layout().expect("laid out").rect(words).h.0;
     let mut rich: gogo_ui::RichText = gogo_ui::RichText::new();
     rich.push("plain ");
-    rich.push_with("big", &gogo_ui::TextLook { font_size: Some(gogo_ui::Epx(80.0)), ..gogo_ui::TextLook::PLAIN });
+    rich.push_with("big", &gogo_ui::TextFormat { font_size: Some(gogo_ui::Epx(80.0)), ..gogo_ui::TextFormat::PLAIN });
     let page_ui: &mut PageUi = stack.get_mut(id);
     page_ui.runtime.set_rich(&mut page_ui.page, words, rich.as_rich_str());
     stack.frame(0.0, SIZE, EPX, &platform(), &assets);
@@ -576,21 +576,21 @@ View page background=#101010 {
 }
 
 /// The CPU draws a rich label as the GPU does: each run's letters in its
-/// look's color, and a run's background under its letters.
+/// format's color, and a run's background under its letters.
 ///
 /// Red when the CPU leaves rich text out, or tints every letter by the
 /// label's color.
 #[cfg(all(feature = "gpu", target_os = "windows"))]
 #[test]
-fn the_cpu_draws_each_run_of_a_rich_label_in_its_look() {
+fn the_cpu_draws_each_run_of_a_rich_label_in_its_format() {
     let assets: UiAssets = assets();
     let mut stack: PageStack = PageStack::new();
     let id: PageId = stack.add(PageUi::new(page(RICH_LABEL)));
     let mut rich: gogo_ui::RichText = gogo_ui::RichText::new();
     rich.push("MM ");
-    rich.push_with("MM", &gogo_ui::TextLook { color: Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0xFF0000)), ..gogo_ui::TextLook::PLAIN });
+    rich.push_with("MM", &gogo_ui::TextFormat { color: Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0xFF0000)), ..gogo_ui::TextFormat::PLAIN });
     rich.push(" ");
-    rich.push_with("MM", &gogo_ui::TextLook { background: Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0x0000FF)), ..gogo_ui::TextLook::PLAIN });
+    rich.push_with("MM", &gogo_ui::TextFormat { background: Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0x0000FF)), ..gogo_ui::TextFormat::PLAIN });
     let words: NodeId = node(&stack, id, "words");
     let page_ui: &mut PageUi = stack.get_mut(id);
     page_ui.runtime.set_rich(&mut page_ui.page, words, rich.as_rich_str());

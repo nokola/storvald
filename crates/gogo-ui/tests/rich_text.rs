@@ -1,15 +1,15 @@
 //! A rich text written by code on a Label (`Runtime::set_rich`): the
-//! page keeps it, the layout measures it with its looks
+//! page keeps it, the layout measures it with its formats
 //! (`TextMeasure::measure_rich`), and the draw list hands it to the
 //! renderer as a command of its own (`Draw::RichText`).
 
 use gogo_ui::draw::Draw;
 use gogo_ui::layout::{RectEpx, TextMeasure};
-use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, Epx, KeptFrame, NodeId, Page, RichId, RichStr, RichText, Runtime, SizeEpx, TextLook, Value, PropKey};
+use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, Epx, KeptFrame, NodeId, Page, RichId, RichStr, RichText, Runtime, SizeEpx, TextFormat, Value, PropKey};
 
 /// Measures a text as `FixedAdvance` does on one line, and a rich text
-/// run by run, each in its look's own size: so a label measured as its
-/// plain letters is told from one measured with its looks.
+/// run by run, each in its format's own size: so a label measured as its
+/// plain letters is told from one measured with its formats.
 struct RunMeasure;
 
 impl TextMeasure for RunMeasure {
@@ -19,8 +19,8 @@ impl TextMeasure for RunMeasure {
 
     fn measure_rich(&self, rich: RichStr<'_>, font_size: Epx, _max_width: Option<Epx>, _font: Option<&str>) -> SizeEpx {
         let mut size: SizeEpx = SizeEpx { w: Epx::ZERO, h: font_size * 1.25 };
-        for (bytes, look) in rich.spans() {
-            let run_size: Epx = rich.look(look).font_size.unwrap_or(font_size);
+        for (bytes, format) in rich.spans() {
+            let run_size: Epx = rich.format(format).font_size.unwrap_or(font_size);
             size.w += rich.text()[bytes].chars().count() as f32 * run_size * 0.5;
             size.h = size.h.max(run_size * 1.25);
         }
@@ -57,7 +57,7 @@ fn rich_draws(draws: &[Draw]) -> Vec<RichId> {
 }
 
 fn saved_to(file: &str) -> RichText {
-    let bold: TextLook = TextLook { is_bold: true, ..TextLook::PLAIN };
+    let bold: TextFormat = TextFormat { is_bold: true, ..TextFormat::PLAIN };
     let mut rich: RichText = RichText::new();
     rich.push("Saved to ");
     rich.push_with(file, &bold);
@@ -87,20 +87,20 @@ fn a_label_shows_the_rich_text_code_wrote() {
     assert_eq!(rt.rich_of(&page, words), Some(rich.as_rich_str()));
 }
 
-/// The layout measures a rich label with its looks: a run in a bigger
+/// The layout measures a rich label with its formats: a run in a bigger
 /// size makes the label wider than its letters in the label's size.
 ///
 /// Red when the layout measures the plain letters: the label is cut to
 /// the width of its small letters.
 #[test]
-fn a_rich_label_is_measured_with_its_looks() {
+fn a_rich_label_is_measured_with_its_formats() {
     let mut page: Page = page();
     let mut rt: Runtime = Runtime::new(&page);
     let words: NodeId = id(&page, "words");
     let mut kept: KeptFrame = fresh_kept(&page, &rt);
     let mut rich: RichText = RichText::new();
     rich.push("ab");
-    rich.push_with("cd", &TextLook { font_size: Some(Epx(30.0)), ..TextLook::PLAIN });
+    rich.push_with("cd", &TextFormat { font_size: Some(Epx(30.0)), ..TextFormat::PLAIN });
     rt.set_rich(&mut page, words, rich.as_rich_str());
     let _ = frame(&mut kept, &mut rt, &mut page);
     let rect: RectEpx = kept.frame().rects()[words.index()];
@@ -154,10 +154,10 @@ fn the_last_write_of_text_or_rich_text_shows() {
     assert_eq!(rich_draws(&draws).len(), 1, "the rich text shows again");
 }
 
-/// `append_rich` adds words to the last run, in its look, and starts a
+/// `append_rich` adds words to the last run, in its format, and starts a
 /// rich text on a Label that has none.
 ///
-/// Red when the words take another look than the run they follow.
+/// Red when the words take another format than the run they follow.
 #[test]
 fn append_rich_grows_the_last_run() {
     let mut page: Page = page();
@@ -213,14 +213,14 @@ fn a_hot_reload_carries_a_rich_text() {
     assert_eq!(rich_draws(&draws).len(), 1);
 }
 
-/// A look's color is faded by the label's alpha, and a look with none
+/// A format's color is faded by the label's alpha, and a format with none
 /// takes the label's color.
 #[test]
-fn a_looks_color_fades_with_its_label() {
+fn a_formats_color_fades_with_its_label() {
     let label: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 128]);
-    let red: TextLook = TextLook { color: Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0xFF0000)), background: Some(Color_Straight_Srgb_4xU8_RGBA([0, 0, 255, 128])), ..TextLook::PLAIN };
+    let red: TextFormat = TextFormat { color: Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0xFF0000)), background: Some(Color_Straight_Srgb_4xU8_RGBA([0, 0, 255, 128])), ..TextFormat::PLAIN };
     assert_eq!(red.color_in(label), Color_Straight_Srgb_4xU8_RGBA([255, 0, 0, 128]));
     assert_eq!(red.background_in(label), Some(Color_Straight_Srgb_4xU8_RGBA([0, 0, 255, 64])));
-    assert_eq!(TextLook::PLAIN.color_in(label), label);
-    assert_eq!(TextLook::PLAIN.background_in(label), None);
+    assert_eq!(TextFormat::PLAIN.color_in(label), label);
+    assert_eq!(TextFormat::PLAIN.background_in(label), None);
 }

@@ -41,9 +41,9 @@
 //! long text costs what is in view, and a text with no line in view
 //! costs a lookup.
 //!
-//! A rich text (`RichInLabel`) is laid out with each run in its look's
+//! A rich text (`RichInLabel`) is laid out with each run in its format's
 //! font and size; a line is as tall as its runs need. Its quads name
-//! their run's look (`GlyphQuad::look`), and its underlines and
+//! their run's format (`GlyphQuad::format`), and its underlines and
 //! backgrounds come beside them (`RunRect`). Colors, underlines,
 //! backgrounds, bold and italic only paint: no lay-out is keyed by them.
 //!
@@ -66,7 +66,7 @@ use std::time::Instant;
 
 use gogo_ui::layout::{RectEpx, ShownRich, TextMeasure};
 use gogo_ui::TextAlign;
-use gogo_ui::{Epx, FontKey, ImageKey, LookId, Px, PxPerEpx, RichStr, SizeEpx, SizePx, TextLook, WholeSizePx};
+use gogo_ui::{Epx, FontKey, FormatId, ImageKey, Px, PxPerEpx, RichStr, SizeEpx, SizePx, TextFormat, WholeSizePx};
 
 mod parley_parts;
 use parley_parts::{face_in, face_of, layout_key, rich_keys, Face, KeptCut, KeptLayout, Lines, TakenText, TextPlaces};
@@ -370,13 +370,13 @@ pub struct GlyphQuad {
     /// The glyph is a big one (`BigGlyph`): the uv is into that glyph's
     /// own raster (`TextEngine::big_glyph`), not into an atlas.
     pub big_glyph: Option<BigGlyphId>,
-    /// The look of the run the glyph is of, in the rich text it was
+    /// The format of the run the glyph is of, in the rich text it was
     /// shaped from (`TextEngine::shape_rich_into`): a renderer tints the
-    /// glyph by that look's color. `LookId::FIRST` for a plain text's.
-    pub look: LookId,
+    /// glyph by that format's color. `FormatId::FIRST` for a plain text's.
+    pub format: FormatId,
 }
 
-/// A rectangle of a run's look beside its letters: a background behind
+/// A rectangle of a run's format beside its letters: a background behind
 /// them, an underline, or the place a press on them counts. In device
 /// pixels, as `GlyphQuad`.
 ///
@@ -388,8 +388,8 @@ pub struct RunRect {
     pub y: Px,
     pub w: Px,
     pub h: Px,
-    /// The look it belongs to.
-    pub look: LookId,
+    /// The format it belongs to.
+    pub format: FormatId,
     pub kind: RunRectKind,
     /// The line of the text it is on.
     line: u32,
@@ -398,12 +398,12 @@ pub struct RunRect {
 /// What a `RunRect` is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RunRectKind {
-    /// Behind the letters, in the look's `background`.
+    /// Behind the letters, in the format's `background`.
     Background,
-    /// Under the letters, in the look's color.
+    /// Under the letters, in the format's color.
     Underline,
     /// Where the letters of a run sit, as tall as their line, in a text
-    /// with a look with a `tap`: read by a hit
+    /// with a format with a `tap`: read by a hit
     /// (`TextMeasure::rich_places`), never drawn.
     Place,
     /// Where the box numbered so in the text's boxes sits
@@ -428,12 +428,12 @@ pub fn text_shape_box(width_px: Px, is_wrapped: bool, halign: TextAlign) -> (Opt
     (max_width, width_px, halign)
 }
 
-/// A rich text as a label shows it: its runs and looks, and the label's
-/// own size and font for a run whose look has none
+/// A rich text as a label shows it: its runs and formats, and the label's
+/// own size and font for a run whose format has none
 /// (`TextEngine::measure_rich`, `TextEngine::shape_rich_into`).
 ///
 /// Needed as one value because a measure and a draw must hand the engine
-/// the same: else a look's size could be turned into device pixels two
+/// the same: else a format's size could be turned into device pixels two
 /// ways, and the label measured at one size and drawn at another.
 #[derive(Clone, Copy, Debug)]
 pub struct RichInLabel<'a> {
@@ -442,42 +442,42 @@ pub struct RichInLabel<'a> {
     pub size: TextPx,
     /// The label's own font key.
     pub font: Option<&'a str>,
-    /// The screen's, for a look's own size in epx.
+    /// The screen's, for a format's own size in epx.
     pub px_per_epx: PxPerEpx,
-    /// What a look's own size is multiplied by: 1, or a scaled node's
+    /// What a format's own size is multiplied by: 1, or a scaled node's
     /// factor (`gogo_ui::Draw::RichText`).
     pub scale: f32,
 }
 
 impl RichInLabel<'_> {
-    /// The size `look`'s letters are drawn at: its own, in device pixels
+    /// The size `format`'s letters are drawn at: its own, in device pixels
     /// cut down to a whole pixel as `TextPx::from_epx` cuts, else the
     /// label's. The gap between lines is always the label's.
-    pub(crate) fn size_of(&self, look: &TextLook) -> TextPx {
-        match look.font_size {
+    pub(crate) fn size_of(&self, format: &TextFormat) -> TextPx {
+        match format.font_size {
             Some(font_size) => TextPx { font_size: (font_size * self.scale * self.px_per_epx).floor().max(Px(1.0)), line_gap: self.size.line_gap },
             None => self.size,
         }
     }
 
-    /// The face key `look`'s letters are in (`face_of`): its own, else
+    /// The face key `format`'s letters are in (`face_of`): its own, else
     /// the label's.
-    pub(crate) fn face_of<'s>(&'s self, look: &'s TextLook) -> Option<&'s str> {
-        match &look.font {
+    pub(crate) fn face_of<'s>(&'s self, format: &'s TextFormat) -> Option<&'s str> {
+        match &format.font {
             Some(font) => Some(split_style(font.as_str()).0),
             None => face_of(self.font),
         }
     }
 
-    /// (bold, italic) `look` draws in: its own, its font key's style
+    /// (bold, italic) `format` draws in: its own, its font key's style
     /// ending, or the label's.
-    pub(crate) fn style_of(&self, look: &TextLook) -> (bool, bool) {
+    pub(crate) fn style_of(&self, format: &TextFormat) -> (bool, bool) {
         let (label_bold, label_italic): (bool, bool) = TextEngine::style(self.font);
-        let (font_bold, font_italic): (bool, bool) = look.font.as_ref().map_or((false, false), |font| {
+        let (font_bold, font_italic): (bool, bool) = format.font.as_ref().map_or((false, false), |font| {
             let (_, is_bold, is_italic) = split_style(font.as_str());
             (is_bold, is_italic)
         });
-        (label_bold || font_bold || look.is_bold, label_italic || font_italic || look.is_italic)
+        (label_bold || font_bold || format.is_bold, label_italic || font_italic || format.is_italic)
     }
 }
 
@@ -1532,17 +1532,17 @@ impl TextEngine {
     }
 
     /// `shape_into` for a rich text: its glyph quads appended to `glyphs`,
-    /// each naming its run's look (`GlyphQuad::look`), and its
+    /// each naming its run's format (`GlyphQuad::format`), and its
     /// underlines and backgrounds to `rects`, the pen at (x, y), the
     /// top-left of the text's box. `halign`: 0 start, 1 center, 2 end
     /// within `box_w`.
     ///
     /// Every line of the text is made at its first draw, not only the
     /// lines in view: a rich text is a paragraph, and a long text with
-    /// looks is a list of them (docs/todo-richtext.md, RT7).
+    /// formats is a list of them (docs/todo-richtext.md, RT7).
     ///
     /// A rich text drawn again with other colors reads its kept quads:
-    /// a renderer tints each quad by its look, so a hover that recolors a
+    /// a renderer tints each quad by its format, so a hover that recolors a
     /// run shapes nothing.
     #[allow(clippy::too_many_arguments)]
     pub fn shape_rich_into(&mut self, rich: RichInLabel<'_>, max_width: Option<Px>, x: Px, y: Px, box_w: Px, halign: u8, glyphs: &mut Vec<GlyphQuad>, rects: &mut Vec<RunRect>) {
@@ -1800,7 +1800,7 @@ impl TextMeasure for EpxMeasure<'_> {
 
     /// Shapes the text as a renderer draws it (`shape_shown`), and hands
     /// out the places of its runs.
-    fn rich_places(&self, shown: ShownRich<'_>, places: &mut Vec<(LookId, RectEpx)>) {
+    fn rich_places(&self, shown: ShownRich<'_>, places: &mut Vec<(FormatId, RectEpx)>) {
         let scale: f32 = self.px_per_epx.0;
         self.shape_shown(shown, |rects| {
             // Lines tile: a line's places reach halfway to the line above
@@ -1812,7 +1812,7 @@ impl TextMeasure for EpxMeasure<'_> {
                 let below: Option<&RunRect> = rects[index + 1..].iter().filter(is_place).find(|other| other.line != rect.line);
                 let top: f32 = above.map_or(rect.y.0, |above| (above.y.0 + above.h.0 + rect.y.0) / 2.0);
                 let bottom: f32 = below.map_or(rect.y.0 + rect.h.0, |below| (rect.y.0 + rect.h.0 + below.y.0) / 2.0);
-                places.push((rect.look, RectEpx::new(rect.x.0 / scale, top / scale, rect.w.0 / scale, (bottom - top) / scale)));
+                places.push((rect.format, RectEpx::new(rect.x.0 / scale, top / scale, rect.w.0 / scale, (bottom - top) / scale)));
             }
         });
     }

@@ -569,7 +569,7 @@ pub enum Kind {
     /// node's rectangle on `side=` and kept inside the page
     /// (`crate::popup`). Shown and hidden with `visibility=`.
     Popup,
-    /// `Run name …` inside a Label whose text is `rich"…"`: the look the
+    /// `Run name …` inside a Label whose text is `rich"…"`: the format the
     /// sentence's `[words](name)` take (a font, a size, a color, bold,
     /// italic, an underline, a background). Takes no room and draws
     /// nothing of its own. Last of the kinds, so the numbers of the kinds
@@ -1569,7 +1569,7 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         // `text_fit`/`text_flip`: a Label alone stretches a glyph over
         // its box (a Button's text stays text).
         Kind::Label => &[BOX, PLATE, PADDING, TEXT, &[PropKey::TextFit, PropKey::TextFlip]],
-        // A Run has no box: its words are a look on the sentence's words.
+        // A Run has no box: it formats some of the sentence's words.
         Kind::Run => &[&[PropKey::Font, PropKey::FontSize, PropKey::FontColor, PropKey::Background, PropKey::Bold, PropKey::Italic, PropKey::Underline, PropKey::Url]],
         Kind::Button => &[BOX, PLATE, PADDING, TEXT, PRESS, &[PropKey::ToggleMode, PropKey::SelectedProp, PropKey::AutorepeatAfterSec, PropKey::AutorepeatPerSec, PropKey::AutorepeatSpeedUpSec]],
         Kind::Image => &[BOX, PLATE, &[PropKey::Source, PropKey::Fit, PropKey::Loading, PropKey::Release, PropKey::Window, PropKey::Sampling]],
@@ -1721,11 +1721,11 @@ pub enum Value {
     /// carries `text: NO_STR` — its English lives in the build's `KEYS`.
     VText { text: StrId, key: KeyId },
     /// A displayed rich text (`Page::rich_texts`): letters in runs of
-    /// looks. Written by code (`Runtime::set_rich`); a file writes none
+    /// formats. Written by code (`Runtime::set_rich`); a file writes none
     /// yet.
     ///
     /// Needed as a value of its own, not as a text, so a reader that
-    /// shows letters in one look never meets one by mistake: a Label's
+    /// shows letters in one format never meets one by mistake: a Label's
     /// layout and draw read both.
     VRich(RichId),
     /// An image (`source=`): the build-wide id of its path (`Images`).
@@ -2600,10 +2600,10 @@ pub struct StaticPage {
     pub sentence_runs: &'static [(StrId, NodeId)],
     /// See `Page::sentence_values`.
     pub sentence_values: &'static [(StrId, Value)],
-    /// See `Page::style_looks`.
-    pub style_looks: &'static [StyleLook],
-    /// See `Page::style_look_words`.
-    pub style_look_words: &'static [(PropKey, Value)],
+    /// See `Page::style_formats`.
+    pub style_formats: &'static [StyleFormat],
+    /// See `Page::style_format_words`.
+    pub style_format_words: &'static [(PropKey, Value)],
     /// The build's atlas slices (`SLICES`, one table every page points
     /// at), so a slice id set by code draws on any page.
     pub slices: &'static [ImageSlice],
@@ -2723,27 +2723,27 @@ pub struct Page {
     /// parameter as the instance gave it, or a page value
     /// (`Value::VRef`) code may write (`Sentence::values`).
     pub sentence_values: Vec<(StrId, Value)>,
-    /// Each style that gives text a look, by name, for
-    /// `Runtime::style_look`. Borrowed from the build's page: opening a
+    /// Each style that gives text a format, by name, for
+    /// `Runtime::style_format`. Borrowed from the build's page: opening a
     /// page copies nothing.
-    pub style_looks: std::borrow::Cow<'static, [StyleLook]>,
-    /// The text words of `style_looks` (`StyleLook::words`).
-    pub style_look_words: std::borrow::Cow<'static, [(PropKey, Value)]>,
+    pub style_formats: std::borrow::Cow<'static, [StyleFormat]>,
+    /// The text words of `style_formats` (`StyleFormat::words`).
+    pub style_format_words: std::borrow::Cow<'static, [(PropKey, Value)]>,
 }
 
 /// A style's text words (`font`, `font_size`, `font_color`,
 /// `background`, `bold`, `italic`, `underline`), kept for code that
-/// writes a rich text (`Runtime::style_look`).
+/// writes a rich text (`Runtime::style_format`).
 ///
-/// Needed so code gives its words the looks a `.gogo` theme names: a
+/// Needed so code gives its words the formats a `.gogo` theme names: a
 /// theme that recolors links recolors the links code writes.
 ///
 /// Only a style with no `for=` and at least one text word is kept; its
 /// `when` blocks are not.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct StyleLook {
+pub struct StyleFormat {
     pub name: StrId,
-    /// Its words, `Page::style_look_words[words.0..words.0 + words.1]`.
+    /// Its words, `Page::style_format_words[words.0..words.0 + words.1]`.
     pub words: (u32, u32),
 }
 
@@ -2889,8 +2889,8 @@ impl Page {
             sentences: s.sentences.to_vec(),
             sentence_runs: s.sentence_runs.to_vec(),
             sentence_values: s.sentence_values.to_vec(),
-            style_looks: std::borrow::Cow::Borrowed(s.style_looks),
-            style_look_words: std::borrow::Cow::Borrowed(s.style_look_words),
+            style_formats: std::borrow::Cow::Borrowed(s.style_formats),
+            style_format_words: std::borrow::Cow::Borrowed(s.style_format_words),
         }
     }
 

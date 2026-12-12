@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 #[cfg(feature = "gpu")]
 use gogo_ui::page::{PropKey, Value};
-use gogo_ui::rich::{RichStr, TextLook};
+use gogo_ui::rich::{RichStr, TextFormat};
 use gogo_ui::runtime::{Item, ItemKey, Resolved};
 use gogo_ui::{CommandSurface, EventList, FontKey, Kind, Mods, NO_NODE, NO_STR, NodeId, NodeName, PictureSurface, RectEpx, RepeatName, TextStyleName, ThemeName, Visibility};
 
@@ -83,14 +83,14 @@ impl PageUi {
     }
 
     /// Writes the rich text `node`, a Label, shows: letters in runs of
-    /// looks. Written in place after its first write.
+    /// formats. Written in place after its first write.
     #[inline]
     pub fn set_rich(&mut self, node: impl NodeName, rich: RichStr<'_>) {
         self.runtime.set_rich(&mut self.page, node, rich);
     }
 
     /// Adds `text` to the last run of the rich text `node` shows, in that
-    /// run's look: for words that arrive one by one.
+    /// run's format: for words that arrive one by one.
     #[inline]
     pub fn append_rich(&mut self, node: impl NodeName, text: &str) {
         self.runtime.append_rich(&mut self.page, node, text);
@@ -103,13 +103,13 @@ impl PageUi {
         self.runtime.rich_of(&self.page, node)
     }
 
-    /// The look a style of page's file gives text, in the shown theme
+    /// The format a style of page's file gives text, in the shown theme
     /// variant: `ui::<file>::TextStyle::Link` for a rich text code writes.
     ///
     /// Allocates only the first time a font is named.
     #[inline]
-    pub fn style_look(&mut self, style: impl TextStyleName) -> TextLook {
-        self.runtime.style_look(&self.page, style)
+    pub fn style_format(&mut self, style: impl TextStyleName) -> TextFormat {
+        self.runtime.style_format(&self.page, style)
     }
 
     /// Writes the text of a page value (`$name = "…"` in page's file):

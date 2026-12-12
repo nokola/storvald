@@ -20,7 +20,7 @@ use gogo_ui::layout::FixedAdvance;
 use gogo_ui::locale::Keys;
 use gogo_ui::reload::{Reloader, Sources};
 use gogo_ui::runtime::{Item, ItemKey, ItemValue};
-use gogo_ui::{ArrangementId, Behavior, BehaviorSpec, Claim, Color_Straight_Srgb_4xU8_RGBA, CommandSurface, Compiled, CompileOptions, Cx, Draw, EdgesEpx, Epx, Event, EventKind, EventList, Finish, ImageKey, Input, KEYS_ARROWS, KeptFrame, KeyAction, KeyId, Locale, NO_KEY, NO_STR, NodeId, Orientation, Page, Payload, Phase, PictureSurface, PointEpx, PointerSample, RectEpx, RichText, Runtime, ScreenClass, StrId, SurfaceCommands, TextAlign, TextLook, Touch, Value, compile, compile_with, has_errors};
+use gogo_ui::{ArrangementId, Behavior, BehaviorSpec, Claim, Color_Straight_Srgb_4xU8_RGBA, CommandSurface, Compiled, CompileOptions, Cx, Draw, EdgesEpx, Epx, Event, EventKind, EventList, Finish, ImageKey, Input, KEYS_ARROWS, KeptFrame, KeyAction, KeyId, Locale, NO_KEY, NO_STR, NodeId, Orientation, Page, Payload, Phase, PictureSurface, PointEpx, PointerSample, RectEpx, RichText, Runtime, ScreenClass, StrId, SurfaceCommands, TextAlign, TextFormat, Touch, Value, compile, compile_with, has_errors};
 
 /// Compiles a page from text and prints what the compiler says.
 ///
@@ -225,8 +225,8 @@ fn writes_tour(host: &mut Hosted) {
 
 fn rich_tour(host: &mut Hosted) {
     let title: NodeId = host.page.find("title").expect("title");
-    // A look's `None` is the label's own: its font, size and color.
-    let link: TextLook = TextLook { color: Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0x2060FF)), is_underlined: true, ..TextLook::PLAIN };
+    // A format's `None` is the label's own: its font, size and color.
+    let link: TextFormat = TextFormat { color: Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0x2060FF)), is_underlined: true, ..TextFormat::PLAIN };
     let mut text: RichText = RichText::new();
     text.push("Saved to ");
     text.push_with("notes.md", &link);
@@ -238,7 +238,7 @@ fn rich_tour(host: &mut Hosted) {
     text.push("Saved to ");
     text.push_with("draft.md", &link);
     host.rt.set_rich(&mut host.page, title, text.as_rich_str());
-    // Words that arrive one by one take the look of the last run.
+    // Words that arrive one by one take the format of the last run.
     host.rt.append_rich(&mut host.page, title, " and copied");
     assert_eq!(host.rt.text_of(&host.page, title), Some("Saved to draft.md and copied"));
     host.frame(0.0);

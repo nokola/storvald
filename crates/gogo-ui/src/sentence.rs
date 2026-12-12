@@ -4,13 +4,13 @@
 //! (`build_sentence`).
 //!
 //! The marks: `**bold**`, `*italic*`, `[words](name)` (the words take
-//! the look of the Label's `Run` named `name`), `{$name}` (a value's
+//! the format of the Label's `Run` named `name`), `{$name}` (a value's
 //! text) and `{name}` (the place of the Label's child `name`). Every
 //! mark letter is a mark: a `*`, `[`, `]`, `{` or `}` meant as a letter
 //! is written `\*`, `\[`, `\]`, `\{`, `\}`.
 
 use crate::page::NodeId;
-use crate::rich::{RichText, TextLook};
+use crate::rich::{RichText, TextFormat};
 
 /// One piece of a sentence, in the order it reads (`read_sentence`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,7 +29,7 @@ pub enum SentencePiece<'a> {
 pub struct SentenceMarks<'a> {
     pub is_bold: bool,
     pub is_italic: bool,
-    /// `[words](name)`: the `Run` the words take their look from.
+    /// `[words](name)`: the `Run` the words take their format from.
     pub run: Option<&'a str>,
 }
 
@@ -72,7 +72,7 @@ fn part_end(sentence: &str, open: usize) -> Result<(usize, &str, usize), Sentenc
             b'[' => return error(at, "a `[` inside `[…](name)` — a part holds no part; write `\\[` for a bracket"),
             b']' => {
                 let Some(inner) = sentence[at + 1..].strip_prefix('(') else {
-                    return error(at, "a `]` with no `(name)` after it — `[words](name)` gives words the look of the `Run` named `name`; write `\\]` for a bracket");
+                    return error(at, "a `]` with no `(name)` after it — `[words](name)` gives words the format of the `Run` named `name`; write `\\]` for a bracket");
                 };
                 let Some(close) = inner.find(')') else {
                     return error(at + 1, "a `(` with no `)` after `[…]`");
@@ -82,7 +82,7 @@ fn part_end(sentence: &str, open: usize) -> Result<(usize, &str, usize), Sentenc
                     return error(at + 2, format!("`({name})` after `[…]` names no `Run` — a name is letters, digits and `_`"));
                 }
                 if at == open + 1 {
-                    return error(open, format!("`[](…)` holds no words — `[words]({name})` gives words a look"));
+                    return error(open, format!("`[](…)` holds no words — `[words]({name})` gives words a format"));
                 }
                 return Ok((at, name, at + 2 + close + 1));
             }
@@ -253,7 +253,7 @@ pub fn check_translation(english: &str, translated: &str) -> Result<(), String> 
 }
 
 /// Builds `sentence` into `out`, emptied first: its letters in the
-/// looks its marks give. `run_look(name)` is the look of the `Run`
+/// formats its marks give. `run_format(name)` is the format of the `Run`
 /// named `name`; `value(name)` the text of the value `name`, kept apart
 /// from the words around it by Unicode's isolate marks (U+2068, U+2069),
 /// so a Latin file name in an Arabic sentence stays whole; `child(name)`
@@ -265,23 +265,23 @@ pub fn check_translation(english: &str, translated: &str) -> Result<(), String> 
 ///
 /// Returns an error, with `out` holding the sentence up to it, when the
 /// sentence does not read.
-pub(crate) fn build_sentence<'v>(out: &mut RichText, sentence: &str, run_look: impl Fn(&str) -> TextLook, value: impl Fn(&str) -> &'v str, child: impl Fn(&str) -> Option<NodeId>) -> Result<(), SentenceError> {
+pub(crate) fn build_sentence<'v>(out: &mut RichText, sentence: &str, run_format: impl Fn(&str) -> TextFormat, value: impl Fn(&str) -> &'v str, child: impl Fn(&str) -> Option<NodeId>) -> Result<(), SentenceError> {
     out.clear();
     read_sentence(sentence, |piece, marks| {
-        let mut look: TextLook = marks.run.map_or(TextLook::PLAIN, &run_look);
-        look.is_bold |= marks.is_bold;
-        look.is_italic |= marks.is_italic;
+        let mut format: TextFormat = marks.run.map_or(TextFormat::PLAIN, &run_format);
+        format.is_bold |= marks.is_bold;
+        format.is_italic |= marks.is_italic;
         match piece {
-            SentencePiece::Text(text) => out.push_with(text, &look),
+            SentencePiece::Text(text) => out.push_with(text, &format),
             SentencePiece::Value(name) => {
-                out.push_with("\u{2068}", &look);
-                out.push_with(value(name), &look);
-                out.push_with("\u{2069}", &look);
+                out.push_with("\u{2068}", &format);
+                out.push_with(value(name), &format);
+                out.push_with("\u{2069}", &format);
             }
             // A name that is no child is a build error (G2029).
             SentencePiece::Child(name) => {
                 if let Some(node) = child(name) {
-                    out.push_box(node, &look);
+                    out.push_box(node, &format);
                 }
             }
         }
@@ -304,7 +304,7 @@ mod tests {
     }
 
     #[test]
-    fn marks_give_bold_italic_and_a_runs_look() {
+    fn marks_give_bold_italic_and_a_runs_format() {
         use SentencePiece::*;
         assert_eq!(pieces("Saved to **{$file}** in [your *own* docs](docs)."), vec![
             (Text("Saved to "), false, false, None),
@@ -365,19 +365,19 @@ mod tests {
     }
 
     #[test]
-    fn a_sentence_is_built_in_its_looks_and_values_are_kept_apart() {
-        let link: TextLook = TextLook { is_underlined: true, ..TextLook::PLAIN };
+    fn a_sentence_is_built_in_its_formats_and_values_are_kept_apart() {
+        let link: TextFormat = TextFormat { is_underlined: true, ..TextFormat::PLAIN };
         let mut out: RichText = RichText::new();
-        build_sentence(&mut out, "Saved to **{$file}** in [docs](docs).", |run| if run == "docs" { link.clone() } else { TextLook::PLAIN }, |name| if name == "file" { "notes.md" } else { "" }, |_| None).expect("reads");
+        build_sentence(&mut out, "Saved to **{$file}** in [docs](docs).", |run| if run == "docs" { link.clone() } else { TextFormat::PLAIN }, |name| if name == "file" { "notes.md" } else { "" }, |_| None).expect("reads");
         assert_eq!(out.text(), "Saved to \u{2068}notes.md\u{2069} in docs.");
         let rich = out.as_rich_str();
-        let looks: Vec<(String, TextLook)> = rich.spans().map(|(bytes, look)| (rich.text()[bytes].to_string(), rich.look(look).clone())).collect();
-        assert_eq!(looks, vec![
-            ("Saved to ".to_string(), TextLook::PLAIN),
-            ("\u{2068}notes.md\u{2069}".to_string(), TextLook { is_bold: true, ..TextLook::PLAIN }),
-            (" in ".to_string(), TextLook::PLAIN),
+        let formats: Vec<(String, TextFormat)> = rich.spans().map(|(bytes, format)| (rich.text()[bytes].to_string(), rich.format(format).clone())).collect();
+        assert_eq!(formats, vec![
+            ("Saved to ".to_string(), TextFormat::PLAIN),
+            ("\u{2068}notes.md\u{2069}".to_string(), TextFormat { is_bold: true, ..TextFormat::PLAIN }),
+            (" in ".to_string(), TextFormat::PLAIN),
             ("docs".to_string(), link.clone()),
-            (".".to_string(), TextLook::PLAIN),
+            (".".to_string(), TextFormat::PLAIN),
         ]);
     }
 }

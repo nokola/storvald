@@ -431,7 +431,7 @@ impl gogo_ui::layout::TextMeasure for PageMeasure<'_> {
     }
 
     #[inline]
-    fn rich_places(&self, shown: gogo_ui::layout::ShownRich<'_>, places: &mut Vec<(gogo_ui::LookId, RectEpx)>) {
+    fn rich_places(&self, shown: gogo_ui::layout::ShownRich<'_>, places: &mut Vec<(gogo_ui::FormatId, RectEpx)>) {
         self.text.rich_places(shown, places);
     }
 

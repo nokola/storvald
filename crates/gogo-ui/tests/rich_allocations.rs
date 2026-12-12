@@ -9,7 +9,7 @@ use std::cell::Cell;
 
 use gogo_ui::draw::Draw;
 use gogo_ui::layout::RectEpx;
-use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, FixedAdvance, KeptFrame, NodeId, Page, RichText, Runtime, TextLook, prop};
+use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, FixedAdvance, KeptFrame, NodeId, Page, RichText, Runtime, TextFormat, prop};
 
 thread_local! {
     /// Allocations of this thread since a count was started; `None`
@@ -57,8 +57,8 @@ fn allocations(work: impl FnOnce()) -> usize {
     COUNT.with(|c| c.replace(None)).expect("the count was started above")
 }
 
-/// Fills `text` again with a sentence that names `file` in `link`'s look.
-fn fill(text: &mut RichText, file: &str, link: &TextLook) {
+/// Fills `text` again with a sentence that names `file` in `link`'s format.
+fn fill(text: &mut RichText, file: &str, link: &TextFormat) {
     text.clear();
     text.push("Saved to ");
     text.push_with(file, link);
@@ -82,7 +82,7 @@ fn a_rich_text_filled_and_written_again_allocates_nothing() {
     let screen: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 300.0);
     let mut kept: KeptFrame = KeptFrame::fresh(&page, gogo_ui::resolve(&page, &rt), screen, &FixedAdvance);
     let mut draws: Vec<Draw> = Vec::new();
-    let link: TextLook = TextLook { color: Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0x2060FF)), is_underlined: true, ..TextLook::PLAIN };
+    let link: TextFormat = TextFormat { color: Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0x2060FF)), is_underlined: true, ..TextFormat::PLAIN };
     let mut text: RichText = RichText::new();
     // The first two writes make the room: the first adds the label's
     // rich text to the page, the second is the first written in place
@@ -108,8 +108,8 @@ fn a_rich_text_filled_and_written_again_allocates_nothing() {
 }
 
 /// A page with a sentence (`text=rich"…"`) draws a steady frame with no
-/// allocation, and builds the sentence again for a `Run`'s new look
-/// with none, once it has been built in each look before.
+/// allocation, and builds the sentence again for a `Run`'s new format
+/// with none, once it has been built in each format before.
 ///
 /// Red when the frame road builds a sentence that did not change, or a
 /// sentence built again lets go of its room.
@@ -124,7 +124,7 @@ fn a_sentence_built_again_allocates_nothing() {
     let mut kept: KeptFrame = KeptFrame::default();
     let mut draws: Vec<Draw> = Vec::new();
     let (red, blue): (Color_Straight_Srgb_4xU8_RGBA, Color_Straight_Srgb_4xU8_RGBA) = (Color_Straight_Srgb_4xU8_RGBA::opaque(0xFF0000), Color_Straight_Srgb_4xU8_RGBA::opaque(0x2060FF));
-    // The first frames make the room: the sentence in each look, the
+    // The first frames make the room: the sentence in each format, the
     // lists a write and a frame are noted in.
     for color in [red, blue, red, blue] {
         rt.set_prop(docs, prop::FONT_COLOR, color);
@@ -143,7 +143,7 @@ fn a_sentence_built_again_allocates_nothing() {
             draws.clear();
             kept.frame_retained(&mut rt, &mut page, screen, &FixedAdvance, &mut draws, None);
         });
-        assert_eq!(count, 0, "round {round}: a Run's new look");
+        assert_eq!(count, 0, "round {round}: a Run's new format");
     }
     let rich = rt.rich_of(&page, page.find("saved").expect("saved")).expect("a rich text");
     assert_eq!(rich.text(), "Saved to now in your docs");
