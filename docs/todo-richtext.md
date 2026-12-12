@@ -1539,6 +1539,36 @@ For goal 5, PROPOSED by Claude, not agreed:
     DECIDED (the user): the formats' defaults are gogo's, a `.gogo`
     file changes them by `Run` children named after the parts, code
     fills a `MarkdownFormats`; the view as answered.
+  - DECIDED by Claude 2026-12-12 (the user away), for the user's
+    review, found while building the reader:
+    - **`Blocks` is one string, one list of runs and one table of
+      formats for every block**, each block its start in them; a block
+      reads as a `RichStr`. A file of megabytes is thousands of blocks:
+      a `RichText` a block would allocate thousands of times.
+    - **gogo's formats come from the text's size and color**
+      (`MarkdownFormats::new(font_size, color)`): a format's size is
+      written in epx, so a heading twice the size needs the text's size.
+      A format of a part goes on top of the block's (`overlay`): a bold
+      word in a heading is the heading's size and bold. A part's format
+      that names a style takes the style whole.
+    - **A Label shows a short text whole**: `Blocks::write_rich` writes
+      one rich text, an empty line between blocks, a line break between
+      items of a list, "• " or "1. " before an item (four spaces a level
+      deeper), "▍ " before a quote's words, "———" for a rule. Before the
+      view, this is how a reply shows.
+    - **What shows as its source**: a table, raw HTML, math. A picture
+      shows its words (its file is not read). Strikethrough shows plain
+      (a format has no strikethrough yet). A task's box is "☐ " or
+      "☑ ". A footnote's mark is "[name]".
+    - **gogo-ui's first dependency**: `pulldown-cmark` 0.13.6, its own
+      default features off (no HTML writer), behind gogo-ui's `markdown`
+      feature, on by default. README.md and the crate's description said
+      "no dependencies"; they say now that its one is Markdown's, and how
+      to turn it off. A difference flagged for the user.
+    - Not in this build: the view that lays out only the blocks in view,
+      a press on a Markdown link (a run code makes has no press yet,
+      RT10's `on:run_activate=`), the `.gogo` spelling with `Run`
+      children per part, a code font of the theme.
 
 - P2 · <span style='color:red'>TODO</span> · **RT10: A tap on a part of a text.**
   USER SEES: a link in a sentence is a Button between two Labels today.
