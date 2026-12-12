@@ -1,4 +1,4 @@
-# `text_change` at commit 2f77bc8c3390a519af4a1d070ac618df6cc71548: instructions by function, 68449 in all.
+# `text_change` at commit 6f3c2fc7b60bce5706daea5a1cbdb5acf543d71e: instructions by function, 68447 in all.
 # A function's own code only: what it calls is counted at the called function.
 14232 gogo_ui::draw::walk'2
 8150 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -38,7 +38,7 @@
 160 <gogo_ui::runtime::Resolved>::color_by_id
 150 gogo_ui::draw::shows_a_part
 140 roundf
-136 <gogo_text::TextEngine>::measured_keyed
+134 <gogo_text::TextEngine>::measured_keyed
 126 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 126 gogo_ui::runtime::resolve_into::{closure#46}
 125 <gogo_ui::layout::LayoutCache>::run

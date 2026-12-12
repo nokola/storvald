@@ -1,4 +1,4 @@
-# `first_frame_of_list_page_again` at commit 2f77bc8c3390a519af4a1d070ac618df6cc71548: instructions by function, 8116518 in all.
+# `first_frame_of_list_page_again` at commit 6f3c2fc7b60bce5706daea5a1cbdb5acf543d71e: instructions by function, 8116134 in all.
 # A function's own code only: what it calls is counted at the called function.
 1547302 <gogo_ui::page::Page>::kind_default::{closure#0}
 1280313 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -29,7 +29,7 @@
 34340 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
 33286 gogo_ui::runtime::ladder_motion_and_seat
 28916 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
-28624 <gogo_text::TextEngine>::measured_keyed
+28220 <gogo_text::TextEngine>::measured_keyed
 25480 <gogo_ui::layout::Lay>::seat
 24770 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
 24635 gogo_ui::runtime::resolve_into::{closure#46}
@@ -77,7 +77,7 @@
 2844 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
 2760 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
 2376 _int_free_maybe_trim
-2194 __memcmp_avx2_movbe
+2214 __memcmp_avx2_movbe
 1683 _int_free_chunk
 1674 gogo_ui::draw::walk
 1595 <gogo_ui::draw::DrawCache>::emit
@@ -109,7 +109,7 @@
 172 <turbodot::pages::PageUi>::frame
 168 <alloc::raw_vec::RawVec<gogo_ui::draw::Draw>>::grow_one
 168 <alloc::raw_vec::RawVec<gogo_ui::page::When>>::grow_one
-166 0x0000000004e2a680
+166 0x0000000004e2b680
 166 <gogo_ui::layout::Lay>::place_children
 166 <gogo_ui::layout::LayoutCache>::run
 166 gogo_ui::runtime::kind_visual_default

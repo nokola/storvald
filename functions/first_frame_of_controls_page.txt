@@ -1,4 +1,4 @@
-# `first_frame_of_controls_page` at commit 2f77bc8c3390a519af4a1d070ac618df6cc71548: instructions by function, 4119286 in all.
+# `first_frame_of_controls_page` at commit 6f3c2fc7b60bce5706daea5a1cbdb5acf543d71e: instructions by function, 4119828 in all.
 # A function's own code only: what it calls is counted at the called function.
 403474 <gogo_ui::page::Page>::kind_default::{closure#0}
 315542 <gogo_ui::page::Page>::prop_by_id
@@ -45,7 +45,7 @@
 18476 <smallvec::SmallVec<[fontique::collection::query::QueryFont; 1]> as core::iter::traits::collect::Extend<fontique::collection::query::QueryFont>>::extend::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<fontique::font::FontInfo>>, fontique::matching::match_fonts::{closure#1}>, fontique::collection::query::load_bucket::{closure#0}>>
 17909 <<harfrust::ot::lookup::gpos::PairKern2 as harfrust::ot::lookup::IntoKind>::FNS::APPLY_SHARING::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32, &mut harfrust::ot::lookup::gpos::SecondGlyph)>>::call_once
 17657 <gogo_ui::layout::Lay>::content_min'2
-16864 core::str::converts::from_utf8
+17608 core::str::converts::from_utf8
 16668 harfrust::normalize::normalize
 15872 gogo_text::parley_parts::layout_key
 15438 <gogo_ui::layout::Lay>::text_extent
@@ -61,7 +61,7 @@
 12772 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GposTable>
 12708 <gogo_text::parley_parts::ParleyParts>::places
 12680 <alloc::raw_vec::RawVecInner>::finish_grow
-12569 <gogo_text::TextEngine>::measured_keyed
+12383 <gogo_text::TextEngine>::measured_keyed
 12028 parley::layout::style_metrics::resolve_style_metrics::<()>
 11904 <parlance::font_family::ParseCssList as core::iter::traits::iterator::Iterator>::next
 11904 <parley::resolve::ResolveContext>::resolve_font_family
@@ -110,7 +110,7 @@
 6220 roundf
 6076 <fontique::collection::Inner>::fallback_families::<fontique::fallback::FallbackKey>
 6076 <parley::resolve::ResolveContext>::resolve_property::<()>
-6048 __memcmp_avx2_movbe
+6032 __memcmp_avx2_movbe
 5952 <fontique::family_name::FamilyNameMap>::get
 5828 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
 5750 <gogo_ui::layout::Lay>::reveal
@@ -319,7 +319,7 @@
 90 harfrust::ot::lookup::gsub::apply_ligature::<2>
 88 <turbodot::pages::PageStack>::one_and_other_slots
 78 <[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search_by::<<[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search::{closure#0}>
-74 0x0000000004e2a680
+74 0x0000000004e2b680
 74 gogo_ui::runtime::compose_anim::{closure#0}
 73 <gogo_ui::runtime::Runtime>::end_state_anims
 69 <turbodot::pages::PageStack>::next_autorepeats
