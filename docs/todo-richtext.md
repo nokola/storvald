@@ -76,7 +76,7 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT3: How a sentence with parts is translated | P1 | <span style='color:red'>TODO</span> | DESIGN | a sentence cut into pieces is translated piece by piece and reads wrong in languages with another word order |
 | RT4: A picture or a widget inside a line | P2 | <span style='color:red'>TODO</span> | DESIGN | "Press ✓ to save" with the app's own picture cannot be written |
 | RT5: Rich text from Rust | P2 | <span style='color:red'>TODO</span> | DESIGN | a reply or a file read at run time shows as plain text |
-| RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); built 2026-12-11: a short label laid out once for its measures and its draw, a lay-out that answers every width that breaks its lines the same, `#bold` and `#italic` out of a lay-out's key; the user 2026-12-11 picked groups of paragraphs of a few KB (open point 12), built 2026-12-11; PENDING - how long kept lay-outs live: measured 2026-12-11 (today's rule makes a scroll of a long text wait 229 ms); the user 2026-12-12: build the proposed rule (drop by use), being built; was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
+| RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); built 2026-12-11: a short label laid out once for its measures and its draw, a lay-out that answers every width that breaks its lines the same, `#bold` and `#italic` out of a lay-out's key; the user 2026-12-11 picked groups of paragraphs of a few KB (open point 12), built 2026-12-11; PENDING - how long kept lay-outs live: measured 2026-12-11 (today's rule makes a scroll of a long text wait 229 ms); the user 2026-12-12: build the proposed rule (drop by use), built 2026-12-12; PENDING - GitHub's run of the push; was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
 | RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:red'>TODO</span> the user 2026-12-09: gigabytes are left room for, megabytes are built | DESIGN | a big file is laid out whole before its first line shows |
 | RT8: Editing | P3 | <span style='color:orange'>LATER</span> | DESIGN | an Input is one line of plain text |
 | RT9: Markdown and other text made at run time | P2 | <span style='color:red'>TODO</span> | DESIGN | a Markdown file and an AI's reply show their stars |
@@ -836,6 +836,70 @@ For goal 5, PROPOSED by Claude, not agreed:
       - The comments of `LAYOUTS_KEPT` and `LAYOUT_TEXT_BYTES_KEPT` are
         corrected with it to the bytes above.
     - DECIDED 2026-12-12 (the user): "yes, build the proposed rule".
+  - Built 2026-12-12 by Claude, lay-outs dropped by use (the rule
+    above; `crates/gogo-text`):
+    - Each kept lay-out, and each long text's kept cut, notes the frame
+      a text last used it (`used_in_frame`): laid out, read, or drawn
+      from quads made of it. A draw from kept quads notes its use with
+      one lookup (`note_drawn`): on the lay-out of a text of one group,
+      on the cut of a text of several, whose groups take it when room is
+      made.
+    - Past `LAYOUTS_KEPT` or `LAYOUT_TEXT_BYTES_KEPT` the lay-outs used
+      longest ago go first, down to three quarters of each limit, so new
+      texts laid out one after another at a limit walk the lay-outs once
+      every few hundred. None goes that a text used in this frame or the
+      frame before, nor one of the text being laid out.
+    - The cuts follow the same rule at `CUT_TEXTS_KEPT`. A text drawn
+      from its kept quads whose cut was dropped is cut again, so its use
+      is noted while it shows.
+    - Before a host's first `start_frame` nothing counts as used: past a
+      limit every lay-out but the new text's goes, as before.
+    - Public API: `CUT_TEXTS_KEPT` is public, as the other limits are;
+      `TextWork::texts_cut` counts texts cut into groups (a cut hashes
+      the text's bytes about twice). A caller that builds a `TextWork`
+      field by field no longer compiles; none in Storvald or FanRust
+      does.
+    - The comments of `LAYOUTS_KEPT` and `LAYOUT_TEXT_BYTES_KEPT` give
+      the bytes measured above.
+    - Measured 2026-12-12 by Claude: as above, the bench program built
+      on the code before and after, run in turns, two rounds each:
+
+      | case | before | after |
+      |---|---|---|
+      | 1 MB drawn in three frames, a status line laid out, the text scrolled two lines | 222 to 229 ms, 255 groups laid out | 0.26 to 0.28 ms, none |
+      | the status line's measure, after 1 MB drawn | 2.68 to 2.72 ms | 0.033 to 0.035 ms |
+      | two texts of 160 KB side by side, scrolled a line a frame | 67 ms a frame, 84 groups laid out a frame | 0.10 to 0.11 ms, none |
+      | 200 paragraphs drawn from kept quads, a frame | 0.470 to 0.486 ms | 0.456 to 0.484 ms |
+      | 1 MB drawn from kept quads, a frame | 0.199 to 0.200 ms | 0.199 ms |
+      | 2,000 labels laid out one a frame, past `LAYOUTS_KEPT` | 0.0166 to 0.0167 ms a label, 24,001 allocations | 0.0166 to 0.0167 ms, 24,003 |
+      | 20 words typed at the end of 1 MB, one a frame, its first screen drawn | 1.664 to 1.667 ms a word, 769 allocations | 1.643 to 1.650 ms, 751 |
+
+    - Allocations: 2 once per engine, the two lists the engine makes
+      room with, kept (`room_own`, `room_old`); before, a drop for a
+      text of several groups made a list of them, so typing into a text
+      past a limit allocates one less a key. Memory: 16 KB more for
+      1,024 labels kept (0.3 %), the frame number each lay-out holds.
+    - Tests in `tests/text_engine.rs`, each red with its rule broken
+      (12 rules broken one at a time, each red where expected):
+      `a_long_text_on_screen_keeps_its_lay_outs_when_a_label_is_laid_out`
+      (red: no use kept from this frame and the one before; no note on
+      a draw from kept quads; a cut's use not given to its groups),
+      `two_long_texts_on_screen_keep_each_others_lay_outs` (red: the
+      same, and a call answered from a text's kept cut counting as no
+      use), `past_the_kept_lay_outs_the_ones_used_longest_ago_are_dropped`
+      (red: newest first; a lay-out made, or one measured again, counting
+      as no use), `before_a_first_frame_a_limit_drops_every_other_lay_out`
+      (red: lay-outs before a first frame counting as used),
+      `a_long_text_on_screen_keeps_its_cut_when_many_texts_are_cut`
+      (red: every cut dropped at the limit),
+      `a_long_text_back_on_screen_is_cut_again_and_keeps_its_lay_outs`
+      (red: no cut made again on a draw), and
+      `a_text_measured_before_a_frame_starts_keeps_its_lay_outs_through_it`
+      (red: only the frame being drawn counting). The text's own groups
+      kept: `a_word_added_to_a_long_text_lays_out_its_last_paragraph`
+      (red when not).
+    - Storvald's tests 2,021, each package alone 1,722; FanRust's
+      2,698; all passed.
 
 - P2 · <span style='color:red'>TODO</span> · **RT7: A long text: megabytes, maybe gigabytes.**
   The user's goal 3: "Support for large texts (MBs+ maybe GB),

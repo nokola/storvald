@@ -146,19 +146,22 @@ pub const LAYOUT_KEPT_FROM_BYTES: usize = 64;
 pub const GROUPS_FROM_BYTES: usize = 2 * 1024;
 
 /// Long texts whose cut into groups the engine keeps
-/// (`TextEngine::text_groups`) before it drops them all.
+/// (`TextEngine::text_groups`) before it drops the cuts no text used in
+/// this frame or the frame before (`TextEngine::start_frame`).
 ///
 /// Needed because a text edited a key at a time is a new text at each
 /// key, and the cut of each, 32 bytes a group, would pile up. A text
 /// whose cut was dropped is cut again, which hashes its bytes about
-/// twice, when it is next measured or drawn anew.
-const CUT_TEXTS_KEPT: usize = 64;
+/// twice, when it is next measured or drawn.
+pub const CUT_TEXTS_KEPT: usize = 64;
 
-/// Lay-outs the engine keeps before it drops them all.
+/// Lay-outs the engine keeps before it drops some: the ones used longest
+/// ago first, and never one a text used in this frame or the frame
+/// before (`TextEngine::start_frame`).
 ///
 /// Needed as a limit for the same reason as `CACHE_CAP`. A lay-out is
-/// far bigger than a kept size, about 60 bytes for each byte of text and
-/// 1 KB besides, so this limit is lower.
+/// far bigger than a kept size, about 40 bytes for each byte of text and
+/// 500 bytes besides, so this limit is lower.
 ///
 /// Dropping them costs no frame by itself: a text on screen is drawn
 /// from its kept quads and measured from its kept size. A text is laid
@@ -184,11 +187,11 @@ pub const SHORT_TEXT_GLYPHS_KEPT: usize = 128 * 1024;
 const SHORT_TEXT_GLYPHS_AT_START: usize = 4096;
 
 /// Bytes of text the kept lay-outs may be of, together, before the
-/// engine drops them all: about 15 MB of lay-outs.
+/// engine drops some (`LAYOUTS_KEPT`): about 10 MB of lay-outs.
 ///
 /// Needed beside `LAYOUTS_KEPT` because one long text's lay-out is as
-/// big as a thousand labels'. A text longer than this is still kept, by
-/// itself, until the next text is laid out.
+/// big as a thousand labels'. What texts on screen use is kept past it:
+/// two files of 160 KB side by side hold about 13 MB while they show.
 pub const LAYOUT_TEXT_BYTES_KEPT: usize = 256 * 1024;
 
 /// Faux bold: how far the coverage grows on every side, in pixels per
@@ -930,6 +933,10 @@ pub struct TextWork {
     /// draw at another width. No letter is turned into a glyph for it.
     pub lines_broken_again: u32,
     pub seconds_breaking_lines: f32,
+    /// Long texts cut into groups (`GROUPS_FROM_BYTES`): at a text's
+    /// first lay-out, and again after its cut was dropped
+    /// (`CUT_TEXTS_KEPT`). A cut hashes the text's bytes about twice.
+    pub texts_cut: u32,
     /// Texts whose glyph quads were made to draw them (`shape`,
     /// `shape_into`, `shape_visible_into`): each a text not drawn before,
     /// one more of whose lines came into view, or one whose kept shape
@@ -976,7 +983,9 @@ pub struct TextEngine {
     /// Family names the scan found, sorted, each once.
     system_families: Vec<String>,
     /// Goes up by one at each `start_frame`. A page a text used in this
-    /// frame (`AtlasPage::used_in_frame`) is not emptied.
+    /// frame (`AtlasPage::used_in_frame`) is not emptied, and a lay-out a
+    /// text used in this frame or the frame before
+    /// (`KeptLayout::used_in_frame`) is not dropped.
     frame: u64,
     /// Keyed by a hash of (text, size, width, font) — no String is built
     /// to look a measure up (a page lays out every animated frame). The
@@ -1010,6 +1019,12 @@ pub struct TextEngine {
     is_laying_out_whole: bool,
     /// The bytes of the texts `layouts` holds (`LAYOUT_TEXT_BYTES_KEPT`).
     layout_text_bytes: usize,
+    /// `make_room_for`'s lists, kept so a drop allocates nothing once they
+    /// have grown: the keys of the groups of the text being laid out, and
+    /// the frame each lay-out that may go was last used in, with its
+    /// text's bytes.
+    room_own: Vec<u64>,
+    room_old: Vec<(u64, usize)>,
     /// The big glyphs kept: the ones a slot or a kept shape may name.
     big_glyphs: HashMap<BigGlyphId, KeptBigGlyph>,
     /// The bytes of all `big_glyphs`' texels.
@@ -1190,7 +1205,8 @@ impl TextEngine {
     /// `BIG_GLYPH_KEPT_BYTES`: the one shaped longest ago first, and
     /// never one a text shaped since the call before this one. From the
     /// call on, an atlas page a text of the frame uses is not emptied
-    /// for new glyphs (`ATLAS_PAGES_KEPT`).
+    /// for new glyphs (`ATLAS_PAGES_KEPT`), and a lay-out a text of this
+    /// frame or of the frame before used is not dropped (`LAYOUTS_KEPT`).
     ///
     /// Needed because the engine cannot tell by itself what is still
     /// shown, and a box resized by a drag leaves a big glyph behind per
@@ -1201,6 +1217,10 @@ impl TextEngine {
     ///
     /// WARNING: without this call no big glyph is ever dropped and no
     /// page is emptied: an atlas whose pages are full gets more.
+    ///
+    /// Before a first call no lay-out counts as used: past a limit every
+    /// lay-out but the ones of the text being laid out is dropped, so a
+    /// host that only measures holds no more than the limits.
     ///
     /// A dropped glyph's id is dead: the kept shapes that name it are
     /// dropped with it, and the glyph is drawn again, under a new id,
@@ -1318,6 +1338,7 @@ impl TextEngine {
                 }
                 self.letters.note_used(kept.letter_pages, self.frame);
                 self.emoji.note_used(kept.emoji_pages, self.frame);
+                self.note_drawn(text_key, text, size, face_key);
                 return;
             }
         }

@@ -8,7 +8,7 @@
 //! file out of the package (`exclude`), so `cargo test` on a downloaded
 //! package runs only what the package can feed.
 
-use gogo_text::{ATLAS_GLYPH_MAX_PX, ATLAS_PAGE_SIDE, ATLAS_PAGES_KEPT, Atlas, AtlasPart, AtlasSent, BIG_GLYPH_KEPT_BYTES, BigGlyph, BigGlyphId, COLOR_ATLAS_PAGE_SIDE, EpxMeasure, GROUPS_FROM_BYTES, LAYOUT_KEPT_FROM_BYTES, LAYOUT_TEXT_BYTES_KEPT, FaceMetrics, GlyphQuad, HostColorGlyph, TextEngine, TextPx, TextWork, styled_key};
+use gogo_text::{ATLAS_GLYPH_MAX_PX, ATLAS_PAGE_SIDE, ATLAS_PAGES_KEPT, Atlas, AtlasPart, AtlasSent, BIG_GLYPH_KEPT_BYTES, BigGlyph, BigGlyphId, COLOR_ATLAS_PAGE_SIDE, CUT_TEXTS_KEPT, EpxMeasure, GROUPS_FROM_BYTES, LAYOUTS_KEPT, LAYOUT_KEPT_FROM_BYTES, LAYOUT_TEXT_BYTES_KEPT, FaceMetrics, GlyphQuad, HostColorGlyph, TextEngine, TextPx, TextWork, styled_key};
 use gogo_ui::{Epx, FontKey, Px, PxPerEpx, SizeEpx, SizePx};
 use gogo_ui::layout::TextMeasure;
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -1650,4 +1650,248 @@ fn a_long_text_draws_as_laid_out_whole_after_its_groups_changed() {
         assert!(!b.is_empty(), "{step}: the precondition: lines drawn");
         assert_eq!(format!("{a:?}"), format!("{b:?}"), "{step}");
     }
+}
+
+/// Draws rows 0 to 1000 px of `text`, 16 px at lines 900 px, scrolled
+/// down by `scroll` px.
+fn draw_scrolled(e: &mut TextEngine, text: &str, scroll: f32) -> Vec<GlyphQuad> {
+    let mut quads: Vec<GlyphQuad> = Vec::new();
+    e.shape_visible_into(text, px(16.0), Some(Px(900.0)), None, Px(0.0), Px(-scroll), Px(900.0), 0, Px(0.0), Px(1000.0), &mut quads);
+    quads
+}
+
+/// A label of 64 bytes or more (`LAYOUT_KEPT_FROM_BYTES`): the engine
+/// keeps its lay-out.
+fn kept_label(page: &str, number: usize) -> String {
+    let label: String = format!("{page} label number {number:04}, long enough for the engine to keep its lay-out.");
+    assert!(label.len() >= LAYOUT_KEPT_FROM_BYTES && label.len() < GROUPS_FROM_BYTES);
+    label
+}
+
+/// A long text on screen keeps its lay-outs when another text is laid
+/// out past `LAYOUT_TEXT_BYTES_KEPT`, after two frames that drew it from
+/// its kept quads, which read no lay-out: its next scroll lays nothing
+/// out.
+///
+/// Red when a limit drops every lay-out but the new text's: a status line
+/// laid out beside a file of 1 MB has the file laid out whole at its next
+/// scroll, about 220 ms on a PC. Red too when a draw from kept quads
+/// counts as no use.
+#[test]
+fn a_long_text_on_screen_keeps_its_lay_outs_when_a_label_is_laid_out() {
+    let mut e = engine();
+    let text: String = paragraphs(800);
+    assert!(text.len() > LAYOUT_TEXT_BYTES_KEPT, "the precondition: {} bytes, more than the engine keeps", text.len());
+    e.start_frame();
+    e.measure(&text, px(16.0), Some(Px(900.0)), None);
+    assert!(!draw_scrolled(&mut e, &text, 0.0).is_empty(), "the precondition: the first screen is drawn");
+    for _ in 0..2 {
+        e.start_frame();
+        draw_scrolled(&mut e, &text, 0.0);
+    }
+    e.take_work();
+    e.measure("A status line of seventy bytes or so, which says what the app does now.", px(16.0), Some(Px(300.0)), None);
+    assert_eq!(e.take_work().texts_laid_out, 1, "the precondition: the status line is laid out");
+    draw_scrolled(&mut e, &text, 40.0);
+    let work: TextWork = e.take_work();
+    assert_eq!(work.shapes_to_draw, 1, "the precondition: the scroll brings new lines into view");
+    assert_eq!(work.texts_laid_out, 0, "the scroll reads the kept groups");
+}
+
+/// Two long texts on screen that pass `LAYOUT_TEXT_BYTES_KEPT` together
+/// keep each other's lay-outs: scrolled side by side a line a frame, they
+/// lay nothing out, nor after a status line laid out in a later frame.
+/// Their scrolls read no group's lay-out, only what their last call found
+/// (`KeptCut`): that counts as using the groups.
+///
+/// Red when a limit drops every lay-out but the new text's: each text
+/// lays the other out again at every new line, and two files of 160 KB
+/// scroll at 70 ms a frame on a PC. Red too when a scroll answered from
+/// its kept cut counts as no use.
+#[test]
+fn two_long_texts_on_screen_keep_each_others_lay_outs() {
+    let mut e = engine();
+    let a: String = paragraphs(450);
+    let b: String = a.to_uppercase();
+    assert!(a.len() < LAYOUT_TEXT_BYTES_KEPT && a.len() + b.len() > LAYOUT_TEXT_BYTES_KEPT, "the precondition: {} bytes each", a.len());
+    e.start_frame();
+    for text in [&a, &b] {
+        e.measure(text, px(16.0), Some(Px(900.0)), None);
+        draw_scrolled(&mut e, text, 0.0);
+    }
+    e.take_work();
+    for frame in 1..=3 {
+        e.start_frame();
+        for text in [&a, &b] {
+            draw_scrolled(&mut e, text, 20.0 * frame as f32);
+        }
+    }
+    let work: TextWork = e.take_work();
+    assert_eq!(work.shapes_to_draw, 6, "the precondition: every scroll brings a new line into view");
+    assert_eq!(work.texts_laid_out, 0, "the scrolls read the kept groups");
+    e.start_frame();
+    e.measure("A status line of seventy bytes or so, which says what the app does now.", px(16.0), Some(Px(300.0)), None);
+    for text in [&a, &b] {
+        draw_scrolled(&mut e, text, 80.0);
+    }
+    let work: TextWork = e.take_work();
+    assert_eq!((work.shapes_to_draw, work.texts_laid_out), (2, 1), "the status line laid out alone");
+}
+
+/// Past `LAYOUTS_KEPT` the lay-outs used longest ago are dropped first:
+/// a page of labels counts as used when it is laid out, and when it is
+/// measured again at another width.
+///
+/// Red when a limit drops every lay-out: a page shown again at a new
+/// width lays out every paragraph, 2.7 ms for 50 on a PC against 0.03 ms
+/// to break their lines again. Red too when a lay-out made, or one
+/// measured again, does not count as used then.
+#[test]
+fn past_the_kept_lay_outs_the_ones_used_longest_ago_are_dropped() {
+    const { assert!(2 * 400 < LAYOUTS_KEPT && 3 * 400 > LAYOUTS_KEPT, "the precondition: three pages pass the limit, two do not") };
+    // Measures a page of 400 labels at `width`, two frames after the
+    // page before.
+    let page = |e: &mut TextEngine, name: &str, width: f32| -> TextWork {
+        e.start_frame();
+        e.start_frame();
+        e.take_work();
+        for number in 0..400 {
+            e.measure(&kept_label(name, number), px(16.0), Some(Px(width)), None);
+        }
+        e.take_work()
+    };
+    let mut e = engine();
+    page(&mut e, "First", 300.0);
+    page(&mut e, "Second", 300.0);
+    assert_eq!(page(&mut e, "First", 350.0).lines_broken_again, 400, "the precondition: the first page measured again");
+    page(&mut e, "Third", 300.0);
+    assert_eq!(page(&mut e, "First", 400.0).texts_laid_out, 0, "the first page, measured again after the second was laid out, kept");
+    assert_eq!(page(&mut e, "Second", 400.0).texts_laid_out, 400, "the second page dropped");
+
+    let mut e = engine();
+    for (name, width) in [("First", 300.0), ("Second", 300.0), ("First", 350.0), ("Third", 300.0), ("Fourth", 300.0)] {
+        page(&mut e, name, width);
+    }
+    assert_eq!(page(&mut e, "Third", 400.0).texts_laid_out, 0, "the third page, laid out after the first was measured again, kept");
+    assert_eq!(page(&mut e, "First", 400.0).texts_laid_out, 400, "the first page dropped");
+}
+
+/// Before a first `start_frame` no lay-out counts as used: past
+/// `LAYOUTS_KEPT` every lay-out but the new text's is dropped, so a host
+/// that only measures holds no more than the limits.
+///
+/// Red when a lay-out made before any frame counts as used: the engine
+/// keeps every lay-out it ever made.
+#[test]
+fn before_a_first_frame_a_limit_drops_every_other_lay_out() {
+    let mut e = engine();
+    for number in 0..=LAYOUTS_KEPT {
+        e.measure(&kept_label("A", number), px(16.0), Some(Px(300.0)), None);
+    }
+    e.take_work();
+    e.measure(&kept_label("A", LAYOUTS_KEPT), px(16.0), Some(Px(400.0)), None);
+    let last: TextWork = e.take_work();
+    assert_eq!((last.texts_laid_out, last.lines_broken_again), (0, 1), "the label that passed the limit kept its lay-out");
+    e.measure(&kept_label("A", 0), px(16.0), Some(Px(400.0)), None);
+    assert_eq!(e.take_work().texts_laid_out, 1, "the first label laid out again");
+}
+
+/// Cuts `CUT_TEXTS_KEPT` texts of a little more than `GROUPS_FROM_BYTES`
+/// into a group each.
+fn cut_many_texts(e: &mut TextEngine) -> usize {
+    let mut bytes: usize = 0;
+    for number in 0..CUT_TEXTS_KEPT {
+        let text: String = format!("{number:02} {}", "word ".repeat(GROUPS_FROM_BYTES / 5 + 10));
+        bytes += text.len();
+        e.measure(&text, px(16.0), Some(Px(900.0)), None);
+    }
+    assert_eq!(e.take_work().texts_cut, CUT_TEXTS_KEPT as u32, "the precondition: every text is cut");
+    bytes
+}
+
+/// A long text on screen keeps its cut into groups when `CUT_TEXTS_KEPT`
+/// other texts are cut: its next draw from kept quads cuts nothing.
+///
+/// Red when the engine drops every cut at the limit: a text on screen is
+/// cut again, its bytes hashed about twice, after every few dozen keys
+/// typed in a long text elsewhere.
+#[test]
+fn a_long_text_on_screen_keeps_its_cut_when_many_texts_are_cut() {
+    let mut e = engine();
+    let text: String = paragraphs(250);
+    e.start_frame();
+    e.measure(&text, px(16.0), Some(Px(900.0)), None);
+    draw_scrolled(&mut e, &text, 0.0);
+    e.start_frame();
+    draw_scrolled(&mut e, &text, 0.0);
+    e.take_work();
+    cut_many_texts(&mut e);
+    e.start_frame();
+    draw_scrolled(&mut e, &text, 0.0);
+    let work: TextWork = e.take_work();
+    assert_eq!((work.shapes_to_draw, work.texts_cut), (0, 0), "drawn from its kept quads and its kept cut");
+}
+
+/// A long text back on screen after its cut was dropped, drawn from its
+/// kept quads, is cut again, so it keeps its lay-outs while it shows:
+/// after another text passes `LAYOUT_TEXT_BYTES_KEPT`, its next scroll
+/// lays nothing out.
+///
+/// Red when a draw from kept quads notes nothing for a text with no cut:
+/// its lay-outs, used longest ago, go first, and the scroll lays it out
+/// whole.
+#[test]
+fn a_long_text_back_on_screen_is_cut_again_and_keeps_its_lay_outs() {
+    let mut e = engine();
+    let text: String = paragraphs(250);
+    let other: String = paragraphs(170).to_uppercase();
+    e.start_frame();
+    e.measure(&text, px(16.0), Some(Px(900.0)), None);
+    draw_scrolled(&mut e, &text, 0.0);
+    e.start_frame();
+    e.start_frame();
+    e.take_work();
+    let cut_bytes: usize = cut_many_texts(&mut e);
+    assert!(text.len() + cut_bytes < LAYOUT_TEXT_BYTES_KEPT && text.len() + cut_bytes + other.len() > LAYOUT_TEXT_BYTES_KEPT, "the precondition: {} + {cut_bytes} + {} bytes", text.len(), other.len());
+    e.start_frame();
+    e.start_frame();
+    draw_scrolled(&mut e, &text, 0.0);
+    let back: TextWork = e.take_work();
+    assert_eq!((back.shapes_to_draw, back.texts_laid_out, back.texts_cut), (0, 0, 1), "back from its kept quads, cut again");
+    e.start_frame();
+    draw_scrolled(&mut e, &text, 0.0);
+    e.measure(&other, px(16.0), Some(Px(900.0)), None);
+    e.take_work();
+    draw_scrolled(&mut e, &text, 40.0);
+    let work: TextWork = e.take_work();
+    assert_eq!(work.shapes_to_draw, 1, "the precondition: the scroll brings new lines into view");
+    assert_eq!(work.texts_laid_out, 0, "the scroll reads the kept groups");
+}
+
+/// A long text measured before a frame starts, as a page's measures run
+/// before a renderer's `start_frame`, keeps its lay-outs through that
+/// frame: a label laid out past `LAYOUT_TEXT_BYTES_KEPT` while the frame
+/// is drawn drops nothing of it, and its next measure lays nothing out.
+///
+/// Red when only the frame being drawn counts: a long text measured at a
+/// new width every frame and not drawn (below a list's end, while a
+/// window is resized) loses its lay-outs to any label of the frame, and
+/// is laid out whole at every measure.
+#[test]
+fn a_text_measured_before_a_frame_starts_keeps_its_lay_outs_through_it() {
+    let mut e = engine();
+    let text: String = paragraphs(800);
+    assert!(text.len() > LAYOUT_TEXT_BYTES_KEPT, "the precondition: {} bytes, more than the engine keeps", text.len());
+    e.start_frame();
+    e.measure(&text, px(16.0), Some(Px(900.0)), None);
+    // The next frame: its measures, then the renderer's `start_frame`.
+    e.measure(&text, px(16.0), Some(Px(600.0)), None);
+    e.start_frame();
+    e.take_work();
+    e.measure("A status line of seventy bytes or so, which says what the app does now.", px(16.0), Some(Px(300.0)), None);
+    assert_eq!(e.take_work().texts_laid_out, 1, "the precondition: the status line is laid out");
+    e.measure(&text, px(16.0), Some(Px(700.0)), None);
+    let work: TextWork = e.take_work();
+    assert!(work.lines_broken_again > 0, "the precondition: the text is measured at a new width");
+    assert_eq!(work.texts_laid_out, 0, "the measure breaks the kept groups' lines again");
 }

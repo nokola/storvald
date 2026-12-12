@@ -114,6 +114,10 @@ pub(crate) struct KeptLayout {
     pub(crate) is_settled: bool,
     /// The text's length (`LAYOUT_TEXT_BYTES_KEPT`).
     text_bytes: usize,
+    /// `TextEngine::frame` when a text last laid it out, read it, or was
+    /// drawn from quads made of it (`TextEngine::note_drawn`): the ones
+    /// used longest ago are dropped first (`make_room_for`).
+    used_in_frame: u64,
 }
 
 impl KeptLayout {
@@ -425,6 +429,11 @@ pub(crate) struct KeptCut {
     line_count: u32,
     breaks: Breaks,
     is_settled: bool,
+    /// `TextEngine::frame` when a call on the text last ended, or the
+    /// text was drawn from its kept quads (`TextEngine::note_drawn`): its
+    /// groups' lay-outs take it when the engine makes room
+    /// (`make_room_for`).
+    used_in_frame: u64,
 }
 
 /// A long text's groups: one, kept inline, for a text under
@@ -1217,6 +1226,8 @@ impl TextEngine {
             layouts_changes: 0,
             is_laying_out_whole: false,
             layout_text_bytes: 0,
+            room_own: Vec::new(),
+            room_old: Vec::new(),
             big_glyphs: HashMap::new(),
             big_glyph_bytes: 0,
             big_glyph_clock: 0,
@@ -1480,7 +1491,10 @@ impl TextEngine {
                     }
                     Groups::Many(cut.groups)
                 }
-                None => Groups::Many(groups_of(text, size, face_key)),
+                None => {
+                    self.work.texts_cut += 1;
+                    Groups::Many(groups_of(text, size, face_key))
+                }
             }
         };
         let width: Option<Px> = lines.width();
@@ -1494,6 +1508,7 @@ impl TextEngine {
         for index in 0..groups.as_slice().len() {
             let group_key: u64 = groups.as_slice()[index].key;
             let (group_lines, group_breaks, is_group_settled): (u32, Breaks, bool) = if let Some(kept) = self.layouts.get_mut(&group_key) {
+                kept.used_in_frame = self.frame;
                 if let Lines::At(width) = lines
                     && !kept.breaks.answers(width)
                 {
@@ -1523,7 +1538,7 @@ impl TextEngine {
                 let group_breaks: Breaks = Breaks::of(&layout, width);
                 let answer: (u32, Breaks, bool) = (layout.len() as u32, group_breaks, is_group_settled);
                 self.layout_text_bytes += bytes.len();
-                self.layouts.insert(group_key, KeptLayout { layout, breaks: group_breaks, is_settled: is_group_settled, text_bytes: bytes.len() });
+                self.layouts.insert(group_key, KeptLayout { layout, breaks: group_breaks, is_settled: is_group_settled, text_bytes: bytes.len(), used_in_frame: self.frame });
                 self.work.texts_laid_out += 1;
                 self.work.seconds_laying_out += started.elapsed().as_secs_f32();
                 answer
@@ -1539,14 +1554,21 @@ impl TextEngine {
 
     /// Drops kept lay-outs before the groups of a long text that are not
     /// kept are laid out, when those would take the engine past
-    /// `LAYOUTS_KEPT` or `LAYOUT_TEXT_BYTES_KEPT`: every lay-out but the
-    /// text's own. `groups`: the text's groups, every one before
+    /// `LAYOUTS_KEPT` or `LAYOUT_TEXT_BYTES_KEPT`: the ones used longest
+    /// ago first (`KeptLayout::used_in_frame`), down to three quarters of
+    /// each limit. `groups`: the text's groups, every one before
     /// `first_missing` kept.
     ///
-    /// Needed so a text being laid out keeps its own groups: a long text
-    /// edited at a key has all of them but one kept, from the text before.
-    /// A text past the limits by itself is still kept whole, until another
-    /// text is laid out.
+    /// Needed so a text on screen keeps its lay-outs, however big: none a
+    /// text used in this frame or the frame before is dropped
+    /// (`kept_since_frame`). Dropped, a long text is laid out whole again
+    /// at its next scroll, 220 ms for 1 MB on a PC, and two texts that
+    /// pass the limits together lay each other out again at every new
+    /// line. The text's own groups stay too: a long text edited at a key
+    /// has all of them but one kept, from the text before.
+    ///
+    /// Down to three quarters so that texts laid out one after another at
+    /// a limit walk the lay-outs once every few hundred, not at each.
     fn make_room_for(&mut self, groups: &[TextGroup], first_missing: usize) {
         let (mut missing, mut missing_bytes): (usize, usize) = (0, 0);
         for group in &groups[first_missing..] {
@@ -1558,23 +1580,65 @@ impl TextEngine {
         if self.layouts.len() + missing <= LAYOUTS_KEPT && self.layout_text_bytes + missing_bytes <= LAYOUT_TEXT_BYTES_KEPT {
             return;
         }
-        self.layouts_changes += 1;
-        if groups.len() == 1 {
-            self.layouts.clear();
-            self.layout_text_bytes = 0;
-            return;
-        }
-        let mut own: Vec<u64> = groups.iter().map(|group| group.key).collect();
-        own.sort_unstable();
-        let mut own_bytes: usize = 0;
-        self.layouts.retain(|key, kept| {
-            let is_own: bool = own.binary_search(key).is_ok();
-            if is_own {
-                own_bytes += kept.text_bytes;
+        let kept_since: u64 = self.kept_since_frame();
+        // A text drawn from its kept quads noted its use on its cut
+        // alone (`note_drawn`): its groups take it here.
+        for cut in self.text_groups.values() {
+            if cut.used_in_frame >= kept_since {
+                for group in &cut.groups {
+                    if let Some(kept) = self.layouts.get_mut(&group.key) {
+                        kept.used_in_frame = kept.used_in_frame.max(cut.used_in_frame);
+                    }
+                }
             }
-            is_own
+        }
+        let own: &mut Vec<u64> = &mut self.room_own;
+        own.clear();
+        own.extend(groups.iter().map(|group| group.key));
+        own.sort_unstable();
+        let old: &mut Vec<(u64, usize)> = &mut self.room_old;
+        old.clear();
+        // Room for every lay-out at once: grown a step at a time, the list
+        // allocated about ten times on its way to a thousand.
+        old.reserve(self.layouts.len());
+        for (key, kept) in &self.layouts {
+            if kept.used_in_frame < kept_since && own.binary_search(key).is_err() {
+                old.push((kept.used_in_frame, kept.text_bytes));
+            }
+        }
+        old.sort_unstable_by_key(|(frame, _)| *frame);
+        let count_at_most: usize = (LAYOUTS_KEPT / 4 * 3).saturating_sub(missing);
+        let bytes_at_most: usize = (LAYOUT_TEXT_BYTES_KEPT / 4 * 3).saturating_sub(missing_bytes);
+        let (mut count, mut bytes): (usize, usize) = (self.layouts.len(), self.layout_text_bytes);
+        // The last frame whose lay-outs go; every one of that frame goes.
+        let mut dropped_to: Option<u64> = None;
+        for (frame, text_bytes) in old.iter() {
+            if count <= count_at_most && bytes <= bytes_at_most {
+                break;
+            }
+            count -= 1;
+            bytes -= text_bytes;
+            dropped_to = Some(*frame);
+        }
+        let Some(dropped_to) = dropped_to else { return };
+        self.layouts_changes += 1;
+        let mut kept_bytes: usize = 0;
+        self.layouts.retain(|key, kept| {
+            let is_dropped: bool = kept.used_in_frame <= dropped_to && kept.used_in_frame < kept_since && own.binary_search(key).is_err();
+            if !is_dropped {
+                kept_bytes += kept.text_bytes;
+            }
+            !is_dropped
         });
-        self.layout_text_bytes = own_bytes;
+        self.layout_text_bytes = kept_bytes;
+    }
+
+    /// The first frame whose uses keep a lay-out or a cut from being
+    /// dropped: the frame before this one too, because a page's measures
+    /// run before a renderer's `start_frame`. Before a first
+    /// `start_frame`, none (`u64::MAX`).
+    fn kept_since_frame(&self) -> u64 {
+        if self.frame == 0 { u64::MAX } else { self.frame - 1 }
     }
 
     /// Hands a long text back to the engine (`take_long`): the cut of a
@@ -1582,12 +1646,57 @@ impl TextEngine {
     /// (`CUT_TEXTS_KEPT`).
     fn give_back_long(&mut self, long: LongText) {
         if let Groups::Many(groups) = long.groups {
-            if self.text_groups.len() >= CUT_TEXTS_KEPT {
-                self.text_groups.clear();
-            }
             let checked_at: u64 = if long.do_breaks_hold { self.layouts_changes } else { u64::MAX };
-            self.text_groups.insert(long.key, KeptCut { groups, checked_at, line_count: long.line_count, breaks: long.breaks, is_settled: long.is_settled });
+            let cut: KeptCut = KeptCut { groups, checked_at, line_count: long.line_count, breaks: long.breaks, is_settled: long.is_settled, used_in_frame: self.frame };
+            self.keep_cut(long.key, cut);
         }
+    }
+
+    /// Keeps a long text's cut under its `layout_key`. Past
+    /// `CUT_TEXTS_KEPT` cuts, the ones no text used in this frame or the
+    /// frame before are dropped first.
+    ///
+    /// Needed so a text on screen keeps its cut: its draws from kept quads
+    /// note their use there (`note_drawn`), and one that lost it is cut
+    /// again.
+    fn keep_cut(&mut self, key: u64, cut: KeptCut) {
+        if self.text_groups.len() >= CUT_TEXTS_KEPT {
+            let kept_since: u64 = self.kept_since_frame();
+            self.text_groups.retain(|_, cut| cut.used_in_frame >= kept_since);
+        }
+        self.text_groups.insert(key, cut);
+    }
+
+    /// Notes that a text was drawn from its kept quads in this frame: the
+    /// lay-outs its quads were made of count as used (`make_room_for`).
+    /// `key`: the text's `layout_key`; `face_key`: its face (`face_of`).
+    ///
+    /// Needed because such a draw reads no lay-out: a text that shows
+    /// unmoved for frames would look unused, lose its lay-outs to a
+    /// status line laid out elsewhere, and be laid out whole at its next
+    /// scroll.
+    ///
+    /// A text of groups notes its use on its cut, one lookup, not on each
+    /// group. One whose cut was dropped is cut again.
+    pub(crate) fn note_drawn(&mut self, key: u64, text: &str, size: TextPx, face_key: Option<&str>) {
+        if text.len() < LAYOUT_KEPT_FROM_BYTES || self.frame == 0 {
+            return;
+        }
+        if text.len() < GROUPS_FROM_BYTES || self.is_laying_out_whole {
+            if let Some(kept) = self.layouts.get_mut(&key) {
+                kept.used_in_frame = self.frame;
+            }
+            return;
+        }
+        if let Some(cut) = self.text_groups.get_mut(&key) {
+            cut.used_in_frame = self.frame;
+            return;
+        }
+        self.work.texts_cut += 1;
+        let groups: Vec<TextGroup> = groups_of(text, size, face_key);
+        // No call checked it: the next one walks its groups (`take_long`).
+        let cut: KeptCut = KeptCut { groups, checked_at: u64::MAX, line_count: 0, breaks: Breaks { at: None, widest: 0.0, is_any_wrapped: false }, is_settled: false, used_in_frame: self.frame };
+        self.keep_cut(key, cut);
     }
 
     /// Width and height in device pixels.
