@@ -1,0 +1,237 @@
+//! A long text cut into blocks, each a rich text of its own: a paragraph,
+//! a heading, an item of a list, a block of code (docs/todo-richtext.md,
+//! RT7, RT9).
+//!
+//! Needed because a long text is not laid out whole: a view lays out the
+//! blocks in view, one rich text each. A Markdown file or an AI's reply
+//! is read into blocks (`markdown::read_markdown`).
+//!
+//! Kept as one string and two lists for every block, not a `RichText` a
+//! block: a file of megabytes is thousands of blocks, and one allocation
+//! a block would be thousands. The blocks share one table of formats.
+
+use crate::rich::{FormatId, RichStr, RichText, TextFormat, TextRun};
+
+/// What a block is: how a view lays it out, and what it draws beside its
+/// words (a bullet, a number, a quote's bar).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlockKind {
+    /// Words.
+    Paragraph,
+    /// A heading, its level 1 to 6.
+    Heading(u8),
+    /// Words inside a quote, `depth` quotes deep (1 or more).
+    Quote(u8),
+    /// An item of a list, `depth` lists deep (1 or more): its number in a
+    /// numbered list, else `None` (a bullet).
+    ListItem { depth: u8, number: Option<u64> },
+    /// Lines of code, as written.
+    Code,
+    /// A rule across the text: no words.
+    Rule,
+}
+
+/// Where one block starts in the shared letters and runs: it ends where
+/// the next one starts.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Block {
+    kind: BlockKind,
+    text_start: u32,
+    runs_start: u32,
+}
+
+/// A long text as blocks, each a rich text (`Blocks::block`).
+///
+/// ```
+/// use gogo_ui::{BlockKind, Blocks, TextFormat};
+/// let mut blocks: Blocks = Blocks::new();
+/// blocks.push_block(BlockKind::Heading(1));
+/// blocks.push_with("Notes", &TextFormat { is_bold: true, ..TextFormat::PLAIN });
+/// blocks.push_block(BlockKind::Paragraph);
+/// blocks.push("Saved today.");
+/// assert_eq!(blocks.len(), 2);
+/// assert_eq!(blocks.block(1).1.text(), "Saved today.");
+/// ```
+///
+/// `clear` keeps what the parts allocated: blocks filled again with as
+/// many letters, runs and formats allocate nothing.
+#[derive(Clone, Debug, Default)]
+pub struct Blocks {
+    text: String,
+    runs: Vec<TextRun>,
+    formats: Vec<TextFormat>,
+    blocks: Vec<Block>,
+}
+
+impl Blocks {
+    pub fn new() -> Blocks {
+        Blocks::default()
+    }
+
+    /// Empties the blocks, keeping their room.
+    pub fn clear(&mut self) {
+        self.text.clear();
+        self.runs.clear();
+        self.formats.clear();
+        self.blocks.clear();
+    }
+
+    pub fn len(&self) -> usize {
+        self.blocks.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.blocks.is_empty()
+    }
+
+    /// Starts a block of `kind`: the words pushed next go into it.
+    ///
+    /// WARNING: stops the program past 4 GB of letters or of runs.
+    pub fn push_block(&mut self, kind: BlockKind) {
+        let text_start: u32 = u32::try_from(self.text.len()).expect("blocks of 4 GB of letters or less");
+        let runs_start: u32 = u32::try_from(self.runs.len()).expect("blocks of 4 G runs or less");
+        self.blocks.push(Block { kind, text_start, runs_start });
+    }
+
+    /// Adds `text` to the last block, in the label's own format.
+    pub fn push(&mut self, text: &str) {
+        self.push_with(text, &TextFormat::PLAIN);
+    }
+
+    /// Adds `text` to the last block in `format`, as `RichText::push_with`
+    /// adds it: a format equal to one the blocks have is that one, and
+    /// text in the format of the block's last run makes that run longer.
+    ///
+    /// WARNING: stops the program when no block was started
+    /// (`push_block`), and past 65,536 formats.
+    pub fn push_with(&mut self, text: &str, format: &TextFormat) {
+        if text.is_empty() {
+            return;
+        }
+        let id: FormatId = self.format_id(format);
+        self.push_run(text, id, !format.is_isolated);
+    }
+
+    /// Adds `text` to the last run of the last block, in its format: a
+    /// reply that arrives word by word. To a block with no words yet, in
+    /// the label's own format.
+    ///
+    /// WARNING: stops the program when no block was started.
+    pub fn append(&mut self, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        match self.last_run() {
+            Some(format) => self.push_run(text, format, true),
+            None => self.push(text),
+        }
+    }
+
+    /// Block `index`: its kind and its words as a rich text, with the
+    /// formats of every block (a run names its format by its place).
+    ///
+    /// WARNING: stops the program for an index past the last block.
+    pub fn block(&self, index: usize) -> (BlockKind, RichStr<'_>) {
+        let block: Block = self.blocks[index];
+        let (text_end, runs_end): (usize, usize) = match self.blocks.get(index + 1) {
+            Some(next) => (next.text_start as usize, next.runs_start as usize),
+            None => (self.text.len(), self.runs.len()),
+        };
+        let rich: RichStr<'_> = RichStr::from_parts(&self.text[block.text_start as usize..text_end], &self.runs[block.runs_start as usize..runs_end], &self.formats);
+        (block.kind, rich)
+    }
+
+    /// Every block in order, as `block` gives it.
+    pub fn iter(&self) -> impl Iterator<Item = (BlockKind, RichStr<'_>)> + '_ {
+        (0..self.blocks.len()).map(|index| self.block(index))
+    }
+
+    /// Writes the blocks into `out`, emptied first, as one rich text a
+    /// Label shows: a line break after an item of a list, an empty line
+    /// after every other block; a bullet or a number before an item, a
+    /// bar before a quote's words, a line of dashes for a rule.
+    ///
+    /// Needed for a short text, a reply of a few paragraphs, which a Label
+    /// shows whole: a long one is a view's, a few blocks at a time.
+    pub fn write_rich(&self, out: &mut RichText) {
+        out.clear();
+        let mut previous: Option<BlockKind> = None;
+        for (kind, rich) in self.iter() {
+            if let Some(before) = previous {
+                let is_list: bool = matches!(before, BlockKind::ListItem { .. }) && matches!(kind, BlockKind::ListItem { .. });
+                out.push(if is_list { "\n" } else { "\n\n" });
+            }
+            previous = Some(kind);
+            match kind {
+                BlockKind::ListItem { depth, number } => {
+                    for _ in 1..depth {
+                        out.push("    ");
+                    }
+                    match number {
+                        Some(number) => {
+                            let mut digits: [u8; 24] = [0; 24];
+                            out.push(number_text(number, &mut digits));
+                            out.push(". ");
+                        }
+                        None => out.push("• "),
+                    }
+                }
+                BlockKind::Quote(depth) => {
+                    for _ in 0..depth {
+                        out.push("▍ ");
+                    }
+                }
+                BlockKind::Rule => out.push("———"),
+                BlockKind::Paragraph | BlockKind::Heading(_) | BlockKind::Code => {}
+            }
+            for (bytes, format) in rich.spans() {
+                out.push_with(&rich.text()[bytes], rich.format(format));
+            }
+        }
+    }
+
+    /// The format of the last block's last run: `None` when that block
+    /// has no words yet.
+    fn last_run(&self) -> Option<FormatId> {
+        let block: &Block = self.blocks.last().expect("a block started with `push_block`");
+        (self.runs.len() as u32 > block.runs_start).then(|| self.runs[self.runs.len() - 1].format)
+    }
+
+    /// `format`'s place in the shared table, added at its end when the
+    /// table has no equal format.
+    fn format_id(&mut self, format: &TextFormat) -> FormatId {
+        if let Some(place) = self.formats.iter().position(|kept| kept == format) {
+            return FormatId::new(place as u16);
+        }
+        assert!(self.formats.len() <= u16::MAX as usize, "blocks have at most 65,536 formats");
+        self.formats.push(format.clone());
+        FormatId::new((self.formats.len() - 1) as u16)
+    }
+
+    /// Adds `text` in `format` to the last block: to its last run when
+    /// that run is in `format` and `may_grow`, else as a run of its own.
+    fn push_run(&mut self, text: &str, format: FormatId, may_grow: bool) {
+        let block_runs: u32 = self.blocks.last().expect("a block started with `push_block`").runs_start;
+        let len: u32 = u32::try_from(text.len()).expect("a run of 4 GB or less");
+        let has_run: bool = self.runs.len() as u32 > block_runs;
+        match self.runs.last_mut() {
+            Some(last) if has_run && may_grow && last.format == format => last.len = last.len.checked_add(len).expect("a run of 4 GB or less"),
+            _ => self.runs.push(TextRun { len, format }),
+        }
+        self.text.push_str(text);
+    }
+}
+
+/// `number` in decimal digits, written into `digits`.
+fn number_text(mut number: u64, digits: &mut [u8; 24]) -> &str {
+    let mut at: usize = digits.len();
+    loop {
+        at -= 1;
+        digits[at] = b'0' + (number % 10) as u8;
+        number /= 10;
+        if number == 0 {
+            break;
+        }
+    }
+    std::str::from_utf8(&digits[at..]).expect("ASCII digits")
+}

@@ -3902,6 +3902,44 @@ host.ui.set_rich(ui::help_page::NAMES.help_title, text.as_rich_str());
   are now: a copy, which a theme change leaves as it is. A host of its
   own calls `rt.style_format(&page, TextStyle::Link)`.
 
+## Markdown (`gogo_ui::markdown`)
+
+A Markdown file or an AI's reply shows its stars and its hashes as
+letters. `read_markdown` reads it into **blocks**: a heading, a
+paragraph, an item of a list, a quote, a block of code, a rule. Each block
+is a rich text whose words are bold, italic, code or a link. A Label
+shows a short text whole:
+
+```rust
+let formats: MarkdownFormats = MarkdownFormats::new(Epx(15.0), Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020));
+let mut blocks: Blocks = Blocks::new();
+read_markdown("Saved **notes.md**.\n\n- one\n- two", &formats, &mut blocks);
+let mut text: RichText = RichText::new();
+blocks.write_rich(&mut text);
+host.rt.set_rich(&mut host.page, title, text.as_rich_str());
+```
+
+- **`MarkdownFormats::new(font_size, color)` is gogo's**, made from the
+  text's own size and color so it reads in any theme: headings bold and
+  bigger by a browser's ratios (2, 1.5, 1.17, 1, 0.83 and 0.67 of the
+  text's size), code on a tint of the text's color, a link underlined in
+  the text's color, a quote dimmer. Change a field, or name a style of the
+  file: `formats.link = TextFormat::of_style(TextStyle::Link)`.
+- **A part's format goes on top of its block's**: a bold word in a
+  heading is the heading's size, and bold.
+- **`Blocks::write_rich`** writes one rich text: an empty line between
+  blocks, a line break between items of a list, "• " or "1. " before an
+  item, "▍ " before a quote's words, "———" for a rule.
+- **A reply that arrives word by word**: `blocks.append("word")` grows the
+  last block, in its last run's format.
+- A table, raw HTML and math show their source; a picture its words; a
+  task's box "☐ " or "☑ ". Not built yet: a view that lays out only the
+  blocks in view, for a long file; a press on a Markdown link; a `.gogo`
+  spelling.
+- Behind the `markdown` feature, on by default: a program with
+  `default-features = false` builds no `pulldown-cmark`, gogo-ui's one
+  dependency.
+
 ## Host API (the `gogo-ui` crate)
 
 gogo does the middle of a UI. The program around it — the **host** —

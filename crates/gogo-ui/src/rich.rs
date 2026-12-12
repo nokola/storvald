@@ -232,6 +232,13 @@ impl<'a> RichStr<'a> {
         RichStr { boxes, ..self }
     }
 
+    /// A rich text this crate made, whose runs cover its text
+    /// (`Blocks::block`): checked in a debug build alone.
+    pub(crate) fn from_parts(text: &'a str, runs: &'a [TextRun], formats: &'a [TextFormat]) -> RichStr<'a> {
+        debug_assert!(RichStr::new(text, runs, formats).is_some(), "runs that cover the text, each naming a format it has");
+        RichStr { text, runs, formats, boxes: &[] }
+    }
+
     /// The letters, with no format: what a screen reader reads and a copy
     /// takes as plain text.
     pub fn text(self) -> &'a str {

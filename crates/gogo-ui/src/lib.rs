@@ -17,6 +17,7 @@
 pub mod anim;
 pub mod ast;
 pub mod atlas;
+pub mod blocks;
 pub mod choice;
 pub mod color;
 pub mod compile;
@@ -29,6 +30,8 @@ pub mod input;
 pub mod layout;
 pub mod lexer;
 pub mod locale;
+#[cfg(feature = "markdown")]
+pub mod markdown;
 pub mod page;
 pub mod parser;
 pub mod popup;
@@ -60,6 +63,7 @@ pub use anim::{Easing, Finish, Motion};
 pub use runtime::{Resolved, Runtime, resolve, resolve_animated};
 pub use popup::{PopupAlign, PopupSide};
 pub use repeat::{RepeatName, RepeatNames, RowNames};
+pub use blocks::{BlockKind, Blocks};
 pub use rich::{FormatId, LineBox, RichStr, RichText, TextFormat, TextRun};
 pub use surface::{CommandSurface, GpuSurface, PictureSurface, SurfaceAsk, SurfaceCommands, SurfaceDraw};
 pub use units::{Dp, EdgesEpx, EdgesPx, Epx, EpxPerDp, FINGER_MPX_PER_DP, Mpx, MpxPerPx, PointEpx, PointPx, Px, PxPerDp, PxPerEpx, RectEpx, RectPx, SizeDp, SizeEpx, SizePx, WholeSizePx};

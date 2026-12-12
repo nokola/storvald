@@ -18,9 +18,10 @@ use std::sync::{Arc, Mutex};
 
 use gogo_ui::layout::FixedAdvance;
 use gogo_ui::locale::Keys;
+use gogo_ui::markdown::{MarkdownFormats, read_markdown};
 use gogo_ui::reload::{Reloader, Sources};
 use gogo_ui::runtime::{Item, ItemKey, ItemValue};
-use gogo_ui::{ArrangementId, Behavior, BehaviorSpec, Claim, Color_Straight_Srgb_4xU8_RGBA, CommandSurface, Compiled, CompileOptions, Cx, Draw, EdgesEpx, Epx, Event, EventKind, EventList, Finish, ImageKey, Input, KEYS_ARROWS, KeptFrame, KeyAction, KeyId, Locale, NO_KEY, NO_STR, NodeId, Orientation, Page, Payload, Phase, PictureSurface, PointEpx, PointerSample, RectEpx, RichText, Runtime, ScreenClass, StrId, SurfaceCommands, TextAlign, TextFormat, Touch, Value, compile, compile_with, has_errors};
+use gogo_ui::{ArrangementId, Behavior, BehaviorSpec, Blocks, Claim, Color_Straight_Srgb_4xU8_RGBA, CommandSurface, Compiled, CompileOptions, Cx, Draw, EdgesEpx, Epx, Event, EventKind, EventList, Finish, ImageKey, Input, KEYS_ARROWS, KeptFrame, KeyAction, KeyId, Locale, NO_KEY, NO_STR, NodeId, Orientation, Page, Payload, Phase, PictureSurface, PointEpx, PointerSample, RectEpx, RichText, Runtime, ScreenClass, StrId, SurfaceCommands, TextAlign, TextFormat, Touch, Value, compile, compile_with, has_errors};
 
 /// Compiles a page from text and prints what the compiler says.
 ///
@@ -243,6 +244,20 @@ fn rich_tour(host: &mut Hosted) {
     assert_eq!(host.rt.text_of(&host.page, title), Some("Saved to draft.md and copied"));
     host.frame(0.0);
     assert!(host.draws.iter().any(|draw| matches!(draw, Draw::RichText { .. })));
+    host.rt.set_text(&mut host.page, title, "Paint");
+    host.frame(0.0);
+}
+
+fn markdown_tour(host: &mut Hosted) {
+    let title: NodeId = host.page.find("title").expect("title");
+    // gogo's formats for Markdown in the label's size and color.
+    let formats: MarkdownFormats = MarkdownFormats::new(Epx(15.0), Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020));
+    let mut blocks: Blocks = Blocks::new();
+    read_markdown("Saved **notes.md**.\n\n- one\n- two", &formats, &mut blocks);
+    let mut text: RichText = RichText::new();
+    blocks.write_rich(&mut text);
+    host.rt.set_rich(&mut host.page, title, text.as_rich_str());
+    assert_eq!(host.rt.text_of(&host.page, title), Some("Saved notes.md.\n\n• one\n• two"));
     host.rt.set_text(&mut host.page, title, "Paint");
     host.frame(0.0);
 }
@@ -567,6 +582,7 @@ pub fn tour() {
     arrangement_tour(&mut host);
     writes_tour(&mut host);
     rich_tour(&mut host);
+    markdown_tour(&mut host);
     theme_tour(&mut host);
     locale_tour(&mut host, &keys);
     reload_tour(&mut host);

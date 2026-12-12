@@ -1,0 +1,141 @@
+//! Markdown read into blocks (`gogo_ui::markdown::read_markdown`), and
+//! blocks written as one rich text a Label shows (`Blocks::write_rich`).
+#![cfg(feature = "markdown")]
+
+use gogo_ui::markdown::{MarkdownFormats, read_markdown};
+use gogo_ui::rich::{RichText, TextFormat};
+use gogo_ui::{BlockKind, Blocks, Color_Straight_Srgb_4xU8_RGBA, Epx};
+
+fn ink() -> Color_Straight_Srgb_4xU8_RGBA {
+    Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020)
+}
+
+fn formats() -> MarkdownFormats {
+    MarkdownFormats::new(Epx(15.0), ink())
+}
+
+/// Each block's kind, and its words with their formats.
+fn read(source: &str) -> Vec<(BlockKind, Vec<(String, TextFormat)>)> {
+    let mut blocks: Blocks = Blocks::new();
+    read_markdown(source, &formats(), &mut blocks);
+    blocks.iter().map(|(kind, rich)| (kind, rich.spans().map(|(bytes, format)| (rich.text()[bytes].to_string(), rich.format(format).clone())).collect())).collect()
+}
+
+fn words(text: &str, format: &TextFormat) -> (String, TextFormat) {
+    (text.to_string(), format.clone())
+}
+
+/// A heading, a paragraph with bold, code and a link, a list with a
+/// numbered list in it, a quote, a block of code and a rule: one block
+/// each, the words in the formats their marks give.
+///
+/// Red when a block is lost or merged, a list's depth or number is
+/// wrong, or a mark gives its words no format.
+#[test]
+fn markdown_reads_into_blocks_with_their_formats() {
+    let f: MarkdownFormats = formats();
+    let plain: TextFormat = TextFormat::PLAIN;
+    let bold: TextFormat = TextFormat { is_bold: true, ..TextFormat::PLAIN };
+    let source: &str = "# Notes\n\nSaved **notes.md** with `cargo`, see [the guide](https://example.com).\n\n- one\n- two\n  1. first\n  2. second\n\n> quoted *words*\n\n```\nlet a = 1;\nlet b = 2;\n```\n\n---\n";
+    let blocks = read(source);
+    let kinds: Vec<BlockKind> = blocks.iter().map(|(kind, _)| *kind).collect();
+    assert_eq!(kinds, vec![
+        BlockKind::Heading(1),
+        BlockKind::Paragraph,
+        BlockKind::ListItem { depth: 1, number: None },
+        BlockKind::ListItem { depth: 1, number: None },
+        BlockKind::ListItem { depth: 2, number: Some(1) },
+        BlockKind::ListItem { depth: 2, number: Some(2) },
+        BlockKind::Quote(1),
+        BlockKind::Code,
+        BlockKind::Rule,
+    ]);
+    assert_eq!(blocks[0].1, vec![words("Notes", &f.headings[0])]);
+    assert_eq!(blocks[1].1, vec![words("Saved ", &plain), words("notes.md", &bold), words(" with ", &plain), words("cargo", &f.code), words(", see ", &plain), words("the guide", &f.link), words(".", &plain)]);
+    assert_eq!(blocks[2].1, vec![words("one", &plain)]);
+    assert_eq!(blocks[5].1, vec![words("second", &plain)]);
+    assert_eq!(blocks[6].1, vec![words("quoted ", &f.quote), words("words", &TextFormat { is_italic: true, ..f.quote.clone() })]);
+    assert_eq!(blocks[7].1, vec![words("let a = 1;\nlet b = 2;", &f.code)]);
+    assert!(blocks[8].1.is_empty(), "a rule has no words");
+}
+
+/// gogo's formats follow the text's size and color: a heading 1 twice the
+/// size and bold, code on a tint of the color, a quote dimmer.
+///
+/// Red when a format stops following the text it is in.
+#[test]
+fn gogo_formats_follow_the_texts_size_and_color() {
+    let f: MarkdownFormats = MarkdownFormats::new(Epx(20.0), Color_Straight_Srgb_4xU8_RGBA::opaque(0xFFFFFF));
+    assert_eq!((f.headings[0].font_size, f.headings[0].is_bold), (Some(Epx(40.0)), true));
+    assert_eq!(f.headings[3].font_size, Some(Epx(20.0)));
+    assert_eq!(f.code.background, Some(Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 31])));
+    assert_eq!(f.quote.color, Some(Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 178])));
+    assert!(f.link.is_underlined && f.link.color.is_none(), "a link in the text's own color");
+}
+
+/// A table shows its source, in one paragraph.
+///
+/// Red when a table's cells are read as words, or lost.
+#[test]
+fn a_table_shows_its_source() {
+    let blocks = read("Before.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nAfter.\n");
+    let texts: Vec<(BlockKind, String)> = blocks.iter().map(|(kind, words)| (*kind, words.iter().map(|(text, _)| text.as_str()).collect())).collect();
+    assert_eq!(texts, vec![
+        (BlockKind::Paragraph, "Before.".to_string()),
+        (BlockKind::Paragraph, "| a | b |\n|---|---|\n| 1 | 2 |".to_string()),
+        (BlockKind::Paragraph, "After.".to_string()),
+    ]);
+}
+
+/// A reply that arrives word by word grows its last block's last run, in
+/// its format; a new block starts with no words.
+///
+/// Red when appended words make a run of their own, or go into the block
+/// before.
+#[test]
+fn a_reply_that_arrives_word_by_word_grows_its_last_block() {
+    let bold: TextFormat = TextFormat { is_bold: true, ..TextFormat::PLAIN };
+    let mut blocks: Blocks = Blocks::new();
+    blocks.push_block(BlockKind::Paragraph);
+    blocks.push("Saved ");
+    blocks.push_with("notes", &bold);
+    blocks.append(".md");
+    blocks.push_block(BlockKind::Paragraph);
+    blocks.append("Next");
+    let (_, first) = blocks.block(0);
+    assert_eq!(first.text(), "Saved notes.md");
+    assert_eq!(first.runs().len(), 2);
+    assert_eq!(first.format(first.runs()[1].format), &bold);
+    let (_, second) = blocks.block(1);
+    assert_eq!((second.text(), second.runs().len()), ("Next", 1));
+    assert_eq!(second.format(second.runs()[0].format), &TextFormat::PLAIN);
+}
+
+/// Blocks written as one rich text a Label shows: an empty line between
+/// blocks, a line break between items of a list, a bullet, a quote's
+/// bar, a rule's dashes; each run keeps its format.
+///
+/// Red when a block's words or format are lost in the writing.
+#[test]
+fn blocks_write_one_rich_text_a_label_shows() {
+    let mut blocks: Blocks = Blocks::new();
+    read_markdown("# Notes\n\nText **here**.\n\n- one\n- two\n\n> quoted\n\n---\n", &formats(), &mut blocks);
+    let mut rich: RichText = RichText::new();
+    blocks.write_rich(&mut rich);
+    let shown = rich.as_rich_str();
+    assert_eq!(shown.text(), "Notes\n\nText here.\n\n• one\n• two\n\n▍ quoted\n\n———");
+    let here: Vec<TextFormat> = shown.spans().filter(|(bytes, _)| &shown.text()[bytes.clone()] == "here").map(|(_, format)| shown.format(format).clone()).collect();
+    assert_eq!(here, vec![TextFormat { is_bold: true, ..TextFormat::PLAIN }]);
+}
+
+/// A list with an empty line between its items, whose items are
+/// paragraphs, is still one block an item, the item's paragraph in it.
+///
+/// Red when an item's paragraph starts a block of its own.
+#[test]
+fn an_item_of_a_list_with_empty_lines_is_one_block() {
+    let blocks = read("- one\n\n- two\n");
+    let kinds: Vec<BlockKind> = blocks.iter().map(|(kind, _)| *kind).collect();
+    assert_eq!(kinds, vec![BlockKind::ListItem { depth: 1, number: None }, BlockKind::ListItem { depth: 1, number: None }]);
+    assert_eq!(blocks[0].1, vec![words("one", &TextFormat::PLAIN)]);
+}

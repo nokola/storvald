@@ -59,7 +59,7 @@ The language crate, `gogo-ui`, does the middle of a UI. It compiles a page
 (at build time, into static data), lays it out for a screen size, takes
 touches and keys, and answers with a list of draw commands. 
 
-It owns no window and no GPU, and it has no dependencies: the program that hosts it
+It owns no window and no GPU, and its one dependency reads Markdown (`pulldown-cmark`, behind the `markdown` feature, on by default): the program that hosts it
 measures text and paints the commands. Two more crates here do those two ends for a host that wants them:
 `gogo-text` measures and shapes text, and `gogo-wgpu` paints the commands
 with wgpu. Neither owns a window either, so the three fit inside an app, a
@@ -145,7 +145,7 @@ Source, [examples/window/src/main.rs](examples/window/src/main.rs), contains the
 
 | Path | What |
 |---|---|
-| `crates/gogo-ui` | the language: lexer, parser, compiler, layout, input, draw list, hot reload. Pure Rust, no dependencies. |
+| `crates/gogo-ui` | the language: lexer, parser, compiler, layout, input, draw list, hot reload, Markdown. Pure Rust; its one dependency, `pulldown-cmark`, reads Markdown and can be turned off. |
 | `crates/gogo-text` | text for a gogo UI: measures and shapes it and rasterizes glyphs into two atlases, each big glyph by itself (parley + swash). No GPU, no window. |
 | `crates/gogo-wgpu` | draws a gogo draw list with wgpu, into a render pass the host began. No window. |
 | `examples/window` | a page in a window, reloaded when its file is saved: the three crates together |
