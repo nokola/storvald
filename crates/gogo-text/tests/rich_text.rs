@@ -541,3 +541,37 @@ fn a_box_in_a_line_takes_its_room_and_sits_on_the_baseline() {
     measure.rich_boxes(shown(with(40.0, 12.0, false), (press + Epx(20.0)).0, true), &mut boxes);
     assert!(boxes[0].1.x <= Epx(0.5) && boxes[0].1.y > Epx(12.0), "on the second line's start: {:?}", boxes[0].1);
 }
+
+/// A run whose format is isolated lays out as its letters between U+2068
+/// and U+2069 do, with no mark in the rich text's own letters; with no
+/// isolation, the "!" after a Latin file name in a Hebrew sentence goes
+/// to the name's other side.
+///
+/// Red when the engine lays an isolated run out with no isolation, or the
+/// marks it adds shift a run's bytes.
+#[test]
+fn an_isolated_run_keeps_its_direction_apart_with_no_mark_in_its_letters() {
+    let (mut e, _) = engine();
+    let (before, after): (&str, &str) = ("\u{5e9}\u{5dc}\u{5d5}\u{5dd} ", " \u{5e2}\u{5d5}\u{5dc}\u{5dd}");
+    // A size of its own, so a run whose bytes the marks shift wrongly
+    // lays other letters out big.
+    let big: TextFormat = TextFormat { font_size: Some(Epx(30.0)), ..TextFormat::PLAIN };
+    let isolated: TextFormat = TextFormat { is_isolated: true, ..big.clone() };
+    let mut rich: RichText = RichText::new();
+    rich.push(before);
+    rich.push_with("notes.md!", &isolated);
+    rich.push(after);
+    assert_eq!(rich.as_rich_str().text(), format!("{before}notes.md!{after}"), "no mark in the letters");
+    let mut marked: RichText = RichText::new();
+    marked.push(before);
+    marked.push_with("\u{2068}notes.md!\u{2069}", &big);
+    marked.push(after);
+    let mut plain: RichText = RichText::new();
+    plain.push(before);
+    plain.push_with("notes.md!", &big);
+    plain.push(after);
+    let places = |e: &mut TextEngine, rich: &RichText| -> Vec<(Px, Px, Px, Px)> { draw_rich(e, in_label(rich.as_rich_str()), None, Px(1000.0)).0.iter().map(|quad| (quad.x, quad.y, quad.w, quad.h)).collect() };
+    let isolated_places: Vec<(Px, Px, Px, Px)> = places(&mut e, &rich);
+    assert_eq!(isolated_places, places(&mut e, &marked), "laid out as the letters with their marks");
+    assert_ne!(isolated_places, places(&mut e, &plain), "isolation keeps the \"!\" after the name");
+}

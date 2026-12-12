@@ -4046,7 +4046,7 @@ impl Runtime {
             let tap: Option<NodeId> = (self.resolved.prop(page, run, PropKey::Url).is_some() || crate::input::event_action(page, run, "activate").is_some()).then_some(run);
             (font, font_size.map(|size| size.0.to_bits()), is_bold, is_italic, is_underlined, color.map(|c| c.0), background.map(|c| c.0), tap).hash(&mut hasher);
             let font: Option<FontKey> = font.map(|font| self.run_font(page, font));
-            self.run_formats.push((name, TextFormat { font, font_size, is_bold, is_italic, color, is_underlined, background, tap, style: None }));
+            self.run_formats.push((name, TextFormat { font, font_size, is_bold, is_italic, color, is_underlined, background, is_isolated: false, tap, style: None }));
         }
         hasher.finish()
     }

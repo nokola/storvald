@@ -3800,9 +3800,10 @@ View saved {
   ```
 - `{$name}` shows a value's text: a page value (`$name = "…"` at the top
   of the file) or a parameter of the widget the Label is in. Its text is
-  never read for marks, and Unicode's isolate marks keep it apart from
-  the words around it, so a Latin file name in an Arabic sentence stays
-  whole. Code writes a page value with
+  never read for marks, and its run is kept apart from the words around
+  it in its reading direction (`TextFormat::is_isolated`, as HTML's
+  `<bdi>`), so a Latin file name in an Arabic sentence stays whole;
+  `text_of` returns the words alone. Code writes a page value with
   `rt.set_theme_text(&mut page, Theme::file_name, "draft.md")`: every
   sentence and every `text=$file_name` shows it from the next frame. A
   write lays the page out whole, as a new language does; a text that
@@ -3851,7 +3852,9 @@ host.rt.set_rich(&mut host.page, title, text.as_rich_str());
   `false` are the label's own: a format with no color draws in the label's
   `font_color`. `TextFormat::PLAIN` is the label's format itself, and
   `push` adds text in it. Its `tap` is the `Run` a press on the words
-  presses: a sentence fills it, and code leaves it `None`.
+  presses: a sentence fills it, and code leaves it `None`. With
+  `is_isolated` the run keeps its reading direction apart from the words
+  around it (a user's name in a chat line), with no mark in the letters.
 - **The rich text carries its formats.** `push_with` finds an equal format in
   the text's own table, or adds it there; no page and no style is needed.
 - **No format is read from the letters.** A file name with a star in it

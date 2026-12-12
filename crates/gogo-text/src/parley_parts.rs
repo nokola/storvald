@@ -30,7 +30,7 @@ use swash::scale::{Render, ScaleContext, Source, StrikeWith};
 use swash::zeno::{Angle, Format, Transform, Vector};
 use swash::FontRef;
 
-use gogo_ui::{FontKey, FormatId, Px, SizePx};
+use gogo_ui::{FontKey, FormatId, Px, RichStr, SizePx};
 
 use super::{embolden, page_bit, split_style, straight_from_premultiplied, Atlas, FaceMetrics, GlyphQuad, HashKeyed, KeptMeasure, KeptShape, Slot, TextEngine, TextPx, TextWork, ATLAS_GLYPH_MAX_PX, ATLAS_PAGE_SIDE, BOLD_GROW_PER_PX, CACHE_CAP, COLOR_ATLAS_PAGE_SIDE, CUT_TEXTS_KEPT, GROUPS_FROM_BYTES, LAYOUTS_KEPT, LAYOUT_KEPT_FROM_BYTES, LAYOUT_TEXT_BYTES_KEPT, NARROWEST_WRAP_KEY, SHORT_TEXT_GLYPHS_AT_START, SHORT_TEXT_GLYPHS_KEPT};
 use super::{key_with, width_bits, RichInLabel, RunRect, RunRectKind};
@@ -669,6 +669,7 @@ pub(crate) fn rich_keys(rich: &RichInLabel<'_>) -> (u64, u64) {
     for format in rich.rich.formats() {
         rich.face_of(format).unwrap_or("").hash(&mut laid);
         rich.size_of(format).font_size.0.to_bits().hash(&mut laid);
+        format.is_isolated.hash(&mut laid);
         (rich.style_of(format), format.is_underlined, format.background.is_some(), format.tap.is_some()).hash(&mut painted);
     }
     (laid.finish(), painted.finish())
@@ -743,6 +744,53 @@ fn ends_group(paragraph: &[u8]) -> bool {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     paragraph.hash(&mut hasher);
     hasher.finish() % GROUP_END_ODDS_BYTES < paragraph.len() as u64
+}
+
+/// The bytes of U+2068 and U+2069 around an isolated run.
+const ISOLATE_MARKS_BYTES: usize = 6;
+
+/// The letters `parley` lays `rich` out from: its own, or, when a run's
+/// format is isolated (`TextFormat::is_isolated`) or a letter is a tab, a
+/// copy in `scratch` with each isolated run between U+2068 and U+2069 and
+/// each tab a space.
+///
+/// Needed so isolation is the lay-out's alone: the page's letters,
+/// `text_of` and a copy hold no mark, and the bidi rules still keep a
+/// value's direction apart from the words around it, as HTML's `<bdi>`
+/// does. A tab is a space as in a plain text (`build`).
+fn laid_out_letters<'s>(rich: RichStr<'s>, scratch: &'s mut String) -> &'s str {
+    let text: &'s str = rich.text();
+    if !rich.formats().iter().any(|format| format.is_isolated) && !text.contains('\t') {
+        return text;
+    }
+    scratch.clear();
+    for (bytes, format) in rich.spans() {
+        let is_isolated: bool = rich.format(format).is_isolated;
+        if is_isolated {
+            scratch.push('\u{2068}');
+        }
+        scratch.extend(text[bytes].chars().map(|letter| if letter == '\t' { ' ' } else { letter }));
+        if is_isolated {
+            scratch.push('\u{2069}');
+        }
+    }
+    scratch.as_str()
+}
+
+/// Where byte `at` of `rich`'s letters sits in the letters it is laid out
+/// from (`laid_out_letters`): after the marks of the isolated runs before
+/// it, and after the first mark of the run it is in.
+fn laid_out_at(rich: RichStr<'_>, at: usize) -> usize {
+    let mut shift: usize = 0;
+    for (bytes, format) in rich.spans() {
+        if bytes.start > at {
+            break;
+        }
+        if rich.format(format).is_isolated {
+            shift += if at < bytes.end { ISOLATE_MARKS_BYTES / 2 } else { ISOLATE_MARKS_BYTES };
+        }
+    }
+    at + shift
 }
 
 /// The reading direction `parley` gives `text` laid out whole: that of
@@ -833,6 +881,9 @@ pub(crate) struct ParleyParts {
     /// `build_rich`'s list: each format's style in the lay-out's table, kept
     /// so a rich lay-out allocates no list once it has grown.
     format_styles: Vec<u16>,
+    /// The letters of a rich text with an isolated run, as it is laid out
+    /// (`laid_out_letters`), kept so a lay-out allocates them once.
+    isolated_letters: String,
 }
 
 impl ParleyParts {
@@ -858,6 +909,7 @@ impl ParleyParts {
             device_families: Vec::new(),
             device_family_of: HashMap::new(),
             format_styles: Vec::new(),
+            isolated_letters: String::new(),
         }
     }
 
@@ -1240,14 +1292,8 @@ impl ParleyParts {
     /// at least the label's own line height.
     #[allow(clippy::too_many_arguments)]
     fn build_rich(&mut self, rich: &RichInLabel<'_>, faces: &HashMap<String, Face>, default: &Option<Face>, max_width: Option<f32>, breaks_inside_words: bool, direction: BaseDirection, device_families: &[u32]) {
-        let text: &str = rich.rich.text();
-        let without_tabs: String;
-        let text: &str = if text.contains('\t') {
-            without_tabs = text.replace('\t', " ");
-            &without_tabs
-        } else {
-            text
-        };
+        let mut letters: String = std::mem::take(&mut self.isolated_letters);
+        let text: &str = laid_out_letters(rich.rich, &mut letters);
         let label_face: Option<&Face> = face_in(faces, default, face_of(rich.font));
         let label_line_height: f32 = label_face.map_or(FaceMetrics::FALLBACK, |face| face.metrics).line_height(rich.size).0;
         let (default_family, fallback, device): (Option<&str>, &[String], &[String]) = (self.default_family.as_deref(), &self.fallback_families, &self.device_families);
@@ -1307,16 +1353,21 @@ impl ParleyParts {
             ];
             self.format_styles.push(builder.push_modified_style(root_style, None, properties.into_iter().flatten()));
         }
+        // An isolated run takes its two marks into its style's bytes.
+        let mut shift: usize = 0;
         for (bytes, format) in rich.rich.spans() {
-            builder.push_style_run(self.format_styles[format.index()], bytes);
+            let marks: usize = if formats[format.index()].is_isolated { ISOLATE_MARKS_BYTES } else { 0 };
+            builder.push_style_run(self.format_styles[format.index()], bytes.start + shift..bytes.end + shift + marks);
+            shift += marks;
         }
         // A box in a line: one letter as big as its node, never broken.
         let box_scale: f32 = rich.scale * rich.px_per_epx.0;
         for (index, line_box) in rich.rich.boxes().iter().enumerate() {
             let vertical_align: VerticalAlign = if line_box.is_centered { VerticalAlign::MIDDLE } else { VerticalAlign::BASELINE };
-            builder.push_inline_box(InlineBox { id: index as u64, index: line_box.at as usize, width: line_box.size.w.0 * box_scale, height: line_box.size.h.0 * box_scale, baseline: None, vertical_align });
+            builder.push_inline_box(InlineBox { id: index as u64, index: laid_out_at(rich.rich, line_box.at as usize), width: line_box.size.w.0 * box_scale, height: line_box.size.h.0 * box_scale, baseline: None, vertical_align });
         }
         builder.build_into(&mut self.rich_layout, text);
+        self.isolated_letters = letters;
         // As `build`'s: every line starts at the box's left edge.
         self.rich_layout.set_alignment(Alignment::Left, AlignmentOptions::default());
         self.rich_layout.break_all_lines(max_width);
@@ -2277,7 +2328,9 @@ impl TextEngine {
     /// made a plain label's draw 6 % slower (137 labels, 173 to 183 us on
     /// a PC).
     pub(crate) fn make_rich_lines(&mut self, taken: &TakenText, rich: &RichInLabel<'_>, box_w: Px, halign: u8, kept: &mut KeptShape) {
-        let text: &str = rich.rich.text();
+        // The letters the glyphs' bytes count in: the lay-out's own.
+        let mut letters: String = std::mem::take(&mut self.parley.isolated_letters);
+        let text: &str = laid_out_letters(rich.rich, &mut letters);
         let first_new_quad: usize = kept.quads.len();
         // As `make_lines`' buffers.
         let short_glyphs: Vec<GlyphPlace> = std::mem::take(&mut self.parley.short_glyphs);
@@ -2297,6 +2350,7 @@ impl TextEngine {
             };
             self.make_rich_line(line, glyphs, line_index, text, rich, box_w.0, halign, kept);
         }
+        self.parley.isolated_letters = letters;
         self.parley.short_glyphs = short_glyphs;
         self.parley.line_glyphs = line_glyphs;
         kept.note_pages(first_new_quad);

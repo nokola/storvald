@@ -254,8 +254,8 @@ pub fn check_translation(english: &str, translated: &str) -> Result<(), String> 
 
 /// Builds `sentence` into `out`, emptied first: its letters in the
 /// formats its marks give. `run_format(name)` is the format of the `Run`
-/// named `name`; `value(name)` the text of the value `name`, kept apart
-/// from the words around it by Unicode's isolate marks (U+2068, U+2069),
+/// named `name`; `value(name)` the text of the value `name`, in a run of
+/// its own kept apart from the words around it (`TextFormat::is_isolated`),
 /// so a Latin file name in an Arabic sentence stays whole; `child(name)`
 /// the Label's child `name` that a `{name}` lays into the line as a box.
 ///
@@ -274,9 +274,8 @@ pub(crate) fn build_sentence<'v>(out: &mut RichText, sentence: &str, run_format:
         match piece {
             SentencePiece::Text(text) => out.push_with(text, &format),
             SentencePiece::Value(name) => {
-                out.push_with("\u{2068}", &format);
+                format.is_isolated = true;
                 out.push_with(value(name), &format);
-                out.push_with("\u{2069}", &format);
             }
             // A name that is no child is a build error (G2029).
             SentencePiece::Child(name) => {
@@ -369,12 +368,12 @@ mod tests {
         let link: TextFormat = TextFormat { is_underlined: true, ..TextFormat::PLAIN };
         let mut out: RichText = RichText::new();
         build_sentence(&mut out, "Saved to **{$file}** in [docs](docs).", |run| if run == "docs" { link.clone() } else { TextFormat::PLAIN }, |name| if name == "file" { "notes.md" } else { "" }, |_| None).expect("reads");
-        assert_eq!(out.text(), "Saved to \u{2068}notes.md\u{2069} in docs.");
+        assert_eq!(out.text(), "Saved to notes.md in docs.");
         let rich = out.as_rich_str();
         let formats: Vec<(String, TextFormat)> = rich.spans().map(|(bytes, format)| (rich.text()[bytes].to_string(), rich.format(format).clone())).collect();
         assert_eq!(formats, vec![
             ("Saved to ".to_string(), TextFormat::PLAIN),
-            ("\u{2068}notes.md\u{2069}".to_string(), TextFormat { is_bold: true, ..TextFormat::PLAIN }),
+            ("notes.md".to_string(), TextFormat { is_bold: true, is_isolated: true, ..TextFormat::PLAIN }),
             (" in ".to_string(), TextFormat::PLAIN),
             ("docs".to_string(), link.clone()),
             (".".to_string(), TextFormat::PLAIN),

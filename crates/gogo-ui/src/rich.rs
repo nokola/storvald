@@ -42,6 +42,15 @@ pub struct TextFormat {
     /// Filled behind the run's letters, from its font's top to its
     /// bottom, on every line the run is on.
     pub background: Option<Color_Straight_Srgb_4xU8_RGBA>,
+    /// Kept apart from the words around it in its reading direction, as
+    /// Unicode's isolate and HTML's `<bdi>` keep it: a Latin file name in
+    /// an Arabic sentence stays whole. A sentence's `{$value}` is.
+    ///
+    /// Needed in the format so the letters hold no mark: the text engine
+    /// isolates the run where it lays the text out, and `text_of`, a copy
+    /// and a screen reader read the letters alone. A run in an isolated
+    /// format never grows into the run before it.
+    pub is_isolated: bool,
     /// The `Run` a press on these letters presses: a sentence's
     /// `[words](name)` whose `Run` has `on:activate=` or `url=`.
     ///
@@ -59,7 +68,7 @@ pub struct TextFormat {
 
 impl TextFormat {
     /// The label's own format: nothing of its own.
-    pub const PLAIN: TextFormat = TextFormat { font: None, font_size: None, is_bold: false, is_italic: false, color: None, is_underlined: false, background: None, tap: None, style: None };
+    pub const PLAIN: TextFormat = TextFormat { font: None, font_size: None, is_bold: false, is_italic: false, color: None, is_underlined: false, background: None, is_isolated: false, tap: None, style: None };
 
     /// The format the style `style` of a page's file gives text, in the
     /// theme shown at each frame: `TextFormat::of_style(TextStyle::Link)`.
@@ -315,7 +324,7 @@ impl RichText {
             return;
         }
         let id: FormatId = self.format_id(format);
-        self.push_run(text, id);
+        self.push_run(text, id, !format.is_isolated);
     }
 
     /// Its boxes, to fill in the room the layout gave each
@@ -348,7 +357,7 @@ impl RichText {
             Some(last) => {
                 if !text.is_empty() {
                     let format: FormatId = last.format;
-                    self.push_run(text, format);
+                    self.push_run(text, format, true);
                 }
             }
             None => self.push(text),
@@ -388,10 +397,12 @@ impl RichText {
         FormatId((self.formats.len() - 1) as u16)
     }
 
-    fn push_run(&mut self, text: &str, format: FormatId) {
+    /// Adds `text` in `format`: to the last run when it is in `format`
+    /// and `may_grow`, else as a run of its own.
+    fn push_run(&mut self, text: &str, format: FormatId, may_grow: bool) {
         let len: u32 = u32::try_from(text.len()).expect("a run of 4 GB or less");
         match self.runs.last_mut() {
-            Some(last) if last.format == format => last.len = last.len.checked_add(len).expect("a run of 4 GB or less"),
+            Some(last) if may_grow && last.format == format => last.len = last.len.checked_add(len).expect("a run of 4 GB or less"),
             _ => self.runs.push(TextRun { len, format }),
         }
         self.text.push_str(text);
@@ -444,6 +455,19 @@ mod tests {
         assert!(RichStr::new("héllo", &[run(2), run(4)], &formats).is_none(), "a run ends inside é");
         assert!(RichStr::new("héllo", &[run(0), run(6)], &formats).is_none(), "an empty run");
         assert!(RichStr::new("héllo", &[TextRun { len: 6, format: FormatId(1) }], &formats).is_none(), "a format the table lacks");
+    }
+
+    /// Text in an isolated format is a run of its own, even after a run in
+    /// the same format: two values side by side stay two isolates. Text
+    /// appended to it grows it.
+    #[test]
+    fn an_isolated_run_never_grows_into_the_run_before_it() {
+        let isolated: TextFormat = TextFormat { is_isolated: true, ..TextFormat::PLAIN };
+        let mut text: RichText = RichText::new();
+        text.push_with("a", &isolated);
+        text.push_with("b", &isolated);
+        text.append("c");
+        assert_eq!(text.as_rich_str().runs(), &[TextRun { len: 1, format: FormatId(0) }, TextRun { len: 2, format: FormatId(0) }]);
     }
 
     /// `append` grows the last run in its format; on an empty rich text it

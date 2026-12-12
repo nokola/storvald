@@ -80,11 +80,11 @@ fn a_sentence_shows_its_words_in_their_formats() {
     let mut kept: KeptFrame = KeptFrame::default();
     let saved: NodeId = id(&page, "saved");
     let draws: Vec<Draw> = frame(&mut kept, &mut rt, &mut page);
-    assert_eq!(rt.text_of(&page, saved), Some("Saved to \u{2068}notes.md\u{2069} in your docs."));
+    assert_eq!(rt.text_of(&page, saved), Some("Saved to notes.md in your docs."));
     let rich: RichStr<'_> = rt.rich_of(&page, saved).expect("a rich text");
     assert_eq!(words(rich), vec![
         ("Saved to ".to_string(), TextFormat::PLAIN),
-        ("\u{2068}notes.md\u{2069}".to_string(), TextFormat { is_bold: true, ..TextFormat::PLAIN }),
+        ("notes.md".to_string(), TextFormat { is_bold: true, is_isolated: true, ..TextFormat::PLAIN }),
         (" in ".to_string(), TextFormat::PLAIN),
         ("your docs".to_string(), link()),
         (".".to_string(), TextFormat::PLAIN),
@@ -110,7 +110,7 @@ fn a_page_value_code_writes_shows_in_the_sentence() {
     let file_name: PageValue = PageValue(page.intern_lookup("file_name"));
     rt.set_theme_text(&mut page, file_name, "a much longer name.md");
     let _ = frame(&mut kept, &mut rt, &mut page);
-    assert_eq!(rt.text_of(&page, saved), Some("Saved to \u{2068}a much longer name.md\u{2069} in your docs."));
+    assert_eq!(rt.text_of(&page, saved), Some("Saved to a much longer name.md in your docs."));
     assert_eq!(rt.text_of(&page, plain), Some("a much longer name.md"));
     assert!(kept.frame().rects()[plain.index()].w > short, "the plain Label is laid out again");
 }
@@ -148,12 +148,12 @@ fn a_sentence_shows_its_translation_and_falls_back_to_english() {
     let key = gogo_ui::KeyId::from_index(0);
     rt.set_locale(Some(Arc::new(Locale::build(&KEYS, &[(key, "**{$file_name}** liegt in [deinen Dokumenten](docs).")]))));
     let _ = frame(&mut kept, &mut rt, &mut page);
-    assert_eq!(rt.text_of(&page, saved), Some("\u{2068}notes.md\u{2069} liegt in deinen Dokumenten."));
+    assert_eq!(rt.text_of(&page, saved), Some("notes.md liegt in deinen Dokumenten."));
     let rich: RichStr<'_> = rt.rich_of(&page, saved).expect("a rich text");
     assert_eq!(words(rich)[2], ("deinen Dokumenten".to_string(), link()));
     rt.set_locale(Some(Arc::new(Locale::build(&KEYS, &[(key, "**{$file_name}** liegt hier.")]))));
     let _ = frame(&mut kept, &mut rt, &mut page);
-    assert_eq!(rt.text_of(&page, saved), Some("Saved to \u{2068}notes.md\u{2069} in your docs."), "the translation lost `[…](docs)`");
+    assert_eq!(rt.text_of(&page, saved), Some("Saved to notes.md in your docs."), "the translation lost `[…](docs)`");
 }
 
 /// A `Run`'s format written by code shows at the next frame.
@@ -253,5 +253,5 @@ fn a_hot_reload_carries_a_page_value() {
     let mut kept: KeptFrame = KeptFrame::default();
     let _ = frame(&mut kept, &mut rt, &mut new_page);
     assert_eq!(rt.text_of(&new_page, id(&new_page, "plain")), Some("draft.md"));
-    assert_eq!(rt.text_of(&new_page, id(&new_page, "saved")), Some("Saved to \u{2068}draft.md\u{2069} in your docs."));
+    assert_eq!(rt.text_of(&new_page, id(&new_page, "saved")), Some("Saved to draft.md in your docs."));
 }
