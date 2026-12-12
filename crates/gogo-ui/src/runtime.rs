@@ -3950,13 +3950,16 @@ impl Runtime {
                 let run_looks: &[(StrId, TextLook)] = &self.run_looks;
                 let run_look = |name: &str| run_looks.iter().find(|(run, _)| page.str(*run) == name).map_or(TextLook::PLAIN, |(_, look)| look.clone());
                 let value = |name: &str| self.sentence_value(page, &sentence, name);
+                // A box in the line: the Label's child of that name that
+                // is no `Run` (the build checked there is one).
+                let child = |name: &str| page.children(sentence.label).find(|child| page.nodes[*child].kind != Kind::Run && page.str(page.nodes[*child].name) == name);
                 let shown: &str = if is_translated { translation.unwrap_or(english) } else { english };
-                let read: Result<(), crate::sentence::SentenceError> = crate::sentence::build_sentence(&mut rich, shown, run_look, value);
+                let read: Result<(), crate::sentence::SentenceError> = crate::sentence::build_sentence(&mut rich, shown, run_look, value, child);
                 // The build checked the English sentence: only a
                 // translation can fail to read here, and it shows the
                 // English one.
                 if read.is_err() && is_translated {
-                    let _ = crate::sentence::build_sentence(&mut rich, english, run_look, value);
+                    let _ = crate::sentence::build_sentence(&mut rich, english, run_look, value, child);
                     false
                 } else {
                     is_translated
@@ -4043,6 +4046,30 @@ impl Runtime {
         match deref(page, self.variant, self.resolved.prop(page, node.node(), PropKey::Url)?) {
             Value::VText { text, key } => Some(crate::locale::display(page, self.locale.as_deref(), text, key)),
             _ => None,
+        }
+    }
+
+    /// Writes into each sentence's rich text the room each box in its
+    /// lines took at the last layout (`LayoutCache::box_room`).
+    ///
+    /// Needed because a renderer and a hit lay a Label's words out from
+    /// the page's rich text: with the layout's sizes they break its lines
+    /// where the layout did, around boxes of the same size.
+    ///
+    /// A page with no box in a line reads each sentence's boxes, none.
+    fn size_line_boxes(&self, page: &mut Page) {
+        for index in 0..page.sentences.len() {
+            let rich: usize = page.sentences[index].rich.index();
+            let count: usize = page.rich_texts.get(rich).map_or(0, |text| text.as_rich_str().boxes().len());
+            for at in 0..count {
+                let node: NodeId = page.rich_texts[rich].as_rich_str().boxes()[at].node;
+                // A `gone` box takes no room. Its Label may have no box
+                // left to place, which would keep the room it had.
+                let room: crate::layout::BoxRoom = if self.resolved.gone(page, node) { crate::layout::BoxRoom::default() } else { self.retained_layout.box_room(node) };
+                let line_box: &mut crate::rich::LineBox = &mut page.rich_texts[rich].boxes_mut()[at];
+                line_box.size = room.size;
+                line_box.is_centered = room.is_centered;
+            }
         }
     }
 
@@ -4532,14 +4559,22 @@ impl Runtime {
     pub fn frame_retained(&mut self, page: &mut Page, viewport: RectEpx, text: &dyn TextMeasure, rects: &mut Vec<RectEpx>, draws: &mut Vec<Draw>, split: Option<(NodeId, &mut Vec<Draw>)>) {
         self.resolve_retained(page);
         self.build_sentences(page);
-        let page: &Page = page;
         rects.clear();
         rects.extend_from_slice(self.layout_retained(page, viewport, text));
+        // A page with no sentence has no box in a line and no link: one
+        // check a frame.
+        let has_sentences: bool = !page.sentences.is_empty();
+        if has_sentences {
+            self.size_line_boxes(page);
+        }
+        let page: &Page = page;
         self.glide_in_place(rects);
         if !page.popups.is_empty() {
             crate::popup::seat_popups(page, &self.resolved, viewport, rects);
         }
-        self.place_taps(page, text, rects);
+        if has_sentences {
+            self.place_taps(page, text, rects);
+        }
         self.compose_motion();
         match split {
             Some((top, above)) => {

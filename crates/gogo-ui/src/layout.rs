@@ -47,7 +47,7 @@ use crate::page::*;
 use crate::prop::{self, Allow, Bars, Cells, PropValue};
 use crate::frame::Frame;
 use crate::draw::TextAlign;
-use crate::rich::{LookId, RichStr};
+use crate::rich::{LineBox, LookId, RichStr};
 use crate::runtime::{ResolveChanges, Resolved};
 use crate::tree::Children;
 
@@ -104,6 +104,16 @@ pub trait TextMeasure {
     /// This default pushes nothing, so no part of a text takes a press. A
     /// measure that lays text out answers.
     fn rich_places(&self, _shown: ShownRich<'_>, _places: &mut Vec<(LookId, RectEpx)>) {}
+
+    /// Where the boxes in a rich text's lines sit as a Label draws it
+    /// (`RichStr::boxes`, sizes filled in): each box's node with its room
+    /// in the line, its margins in, pushed to `boxes`.
+    ///
+    /// Needed to place a sentence's `{name}` child where its line put it.
+    ///
+    /// This default pushes nothing, so a box's node stays unplaced. A
+    /// measure that lays text out answers.
+    fn rich_boxes(&self, _shown: ShownRich<'_>, _boxes: &mut Vec<(NodeId, RectEpx)>) {}
 
     fn narrowest_wrap_rich(&self, rich: RichStr<'_>, font_size: Epx, font: Option<&str>) -> Epx {
         self.narrowest_wrap(rich.text(), font_size, font)
@@ -177,7 +187,101 @@ pub struct ShownRich<'a> {
 /// 1.25 em line height, word wrap.
 pub struct FixedAdvance;
 
+impl FixedAdvance {
+    /// A rich text with boxes laid out as `measure` lays words out: a box
+    /// is a word as wide as it (`LineBox::size`), and a line as tall as
+    /// its tallest box, which sits at the line's bottom, or in its middle
+    /// when centered. `max_width`: where lines break, `None` for one line.
+    ///
+    /// Returns the text's size; each box's node and room, from the
+    /// text's top left at `origin`, pushed to `boxes` when given.
+    fn lay_out_boxes(&self, rich: RichStr<'_>, font_size: Epx, max_width: Option<Epx>, origin: PointEpx, boxes: Option<&mut Vec<(NodeId, RectEpx)>>) -> SizeEpx {
+        let advance: Epx = font_size * 0.55;
+        let line_h: Epx = font_size * 1.25;
+        let line_boxes: &[LineBox] = rich.boxes();
+        // Each box's number, line and left; each line's height.
+        let mut placed: Vec<(usize, usize, Epx)> = Vec::new();
+        let mut heights: Vec<Epx> = vec![line_h];
+        let (mut line, mut line_w, mut widest): (usize, Epx, Epx) = (0, Epx::ZERO, Epx::ZERO);
+        let mut word_start: usize = 0;
+        for word in rich.text().split(' ') {
+            let mut word_boxes: Vec<(usize, Epx)> = Vec::new();
+            let mut w: Epx = Epx::ZERO;
+            for (offset, letter) in word.char_indices() {
+                let found: Option<usize> = (letter == '\u{FFFC}').then(|| line_boxes.iter().position(|line_box| line_box.at as usize == word_start + offset)).flatten();
+                match found {
+                    Some(index) => {
+                        word_boxes.push((index, w));
+                        w += line_boxes[index].size.w;
+                    }
+                    None => w += advance,
+                }
+            }
+            let mut left: Epx = if line_w > Epx::ZERO { line_w + advance } else { Epx::ZERO };
+            if line_w > Epx::ZERO && max_width.is_some_and(|max_w| left + w > max_w) {
+                widest = widest.max(line_w);
+                line += 1;
+                heights.push(line_h);
+                left = Epx::ZERO;
+            }
+            for (index, x) in word_boxes {
+                heights[line] = heights[line].max(line_boxes[index].size.h);
+                placed.push((index, line, left + x));
+            }
+            line_w = left + w;
+            word_start += word.len() + 1;
+        }
+        widest = widest.max(line_w);
+        if let Some(boxes) = boxes {
+            for (index, on_line, x) in placed {
+                let line_box: LineBox = line_boxes[index];
+                let top: Epx = heights[..on_line].iter().fold(Epx::ZERO, |sum, h| sum + *h);
+                let room: Epx = heights[on_line] - line_box.size.h;
+                let y: Epx = top + if line_box.is_centered { room / 2.0 } else { room };
+                boxes.push((line_box.node, RectEpx { x: origin.x + x, y: origin.y + y, w: line_box.size.w, h: line_box.size.h }));
+            }
+        }
+        let h: Epx = heights.iter().fold(Epx::ZERO, |sum, h| sum + *h);
+        SizeEpx { w: max_width.map_or(widest, |max_w| widest.min(max_w)), h }
+    }
+}
+
 impl TextMeasure for FixedAdvance {
+    fn measure_rich(&self, rich: RichStr<'_>, font_size: Epx, max_width: Option<Epx>, font: Option<&str>) -> SizeEpx {
+        if rich.boxes().is_empty() {
+            return self.measure(rich.text(), font_size, max_width, font);
+        }
+        self.lay_out_boxes(rich, font_size, max_width, PointEpx::ZERO, None)
+    }
+
+    fn narrowest_wrap_rich(&self, rich: RichStr<'_>, font_size: Epx, font: Option<&str>) -> Epx {
+        if rich.boxes().is_empty() {
+            return self.narrowest_wrap(rich.text(), font_size, font);
+        }
+        // Each word alone on its line: the widest one.
+        let mut widest: Epx = Epx::ZERO;
+        let mut word_start: usize = 0;
+        for word in rich.text().split(' ') {
+            let w: Epx = word
+                .char_indices()
+                .map(|(offset, letter)| match (letter == '\u{FFFC}').then(|| rich.boxes().iter().find(|line_box| line_box.at as usize == word_start + offset)).flatten() {
+                    Some(line_box) => line_box.size.w,
+                    None => font_size * 0.55,
+                })
+                .fold(Epx::ZERO, |sum, w| sum + w);
+            widest = widest.max(w);
+            word_start += word.len() + 1;
+        }
+        widest
+    }
+
+    /// Lays the boxes out as `measure_rich` does, from the text box's top
+    /// left whatever its alignment.
+    fn rich_boxes(&self, shown: ShownRich<'_>, boxes: &mut Vec<(NodeId, RectEpx)>) {
+        let max_width: Option<Epx> = shown.is_wrapped.then_some(shown.rect.w);
+        self.lay_out_boxes(shown.rich, shown.font_size, max_width, PointEpx { x: shown.rect.x, y: shown.rect.y }, Some(boxes));
+    }
+
     /// Lays the letters out as `measure` does, from the text box's top
     /// left whatever its alignment: each word on the line it fits.
     fn rich_places(&self, shown: ShownRich<'_>, places: &mut Vec<(LookId, RectEpx)>) {
@@ -422,7 +526,29 @@ struct Lay<'a> {
     is_placed: Vec<bool>,
     /// Sets of `StackLists` no stack holds now, kept between runs.
     spare_stack_lists: Vec<StackLists>,
+    /// Per node: the room it took as a box in a sentence's line, as the
+    /// line was laid out with it (`place_line_boxes`); zero for a node
+    /// that is no such box. Empty on a page with no box in a line.
+    box_room: Vec<BoxRoom>,
+    /// Where the text engine put a Label's boxes, kept so placing them
+    /// allocates nothing (`place_line_boxes`).
+    box_places: Vec<(NodeId, RectEpx)>,
 }
+
+/// The room a box took in a sentence's line: its size, margins in, and
+/// whether it sat in the middle of the letters (`LineBox`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct BoxRoom {
+    pub size: SizeEpx,
+    pub is_centered: bool,
+}
+
+/// How many boxes in a line a measure fills in on the stack
+/// (`Lay::with_line_boxes`); a text with more fills a list.
+const LINE_BOXES_ON_STACK: usize = 8;
+
+/// A box with no node: what the stack's room holds before it is filled.
+const NO_LINE_BOX: LineBox = LineBox { at: 0, node: NO_NODE, size: SizeEpx::ZERO, is_centered: false };
 
 /// The tables a layout pass fills (`Lay`) and its caller keeps between
 /// passes, so a second pass allocates nothing.
@@ -433,6 +559,8 @@ struct Tables {
     memo: Vec<Vec<Memo>>,
     is_placed: Vec<bool>,
     spare_stack_lists: Vec<StackLists>,
+    box_room: Vec<BoxRoom>,
+    box_places: Vec<(NodeId, RectEpx)>,
 }
 
 /// The tables a plain `layout` works in, kept by a caller that lays out
@@ -469,6 +597,7 @@ pub fn layout_into<'b>(page: &Page, res: &Resolved, viewport: RectEpx, text: &dy
     tables.written.resize(n, [false; 2]);
     tables.is_placed.clear();
     tables.is_placed.resize(n, false);
+    tables.box_room.clear();
     tables.memo.iter_mut().for_each(Vec::clear);
     tables.memo.resize_with(n, Vec::new);
     let mut lay = Lay::new(page, res, text, tables);
@@ -525,13 +654,13 @@ enum Axis {
 
 impl<'a> Lay<'a> {
     fn new(page: &'a Page, res: &'a Resolved, text: &'a dyn TextMeasure, tables: Tables) -> Lay<'a> {
-        let Tables { rects, written, memo, is_placed, spare_stack_lists } = tables;
-        Lay { page, res, text, rects, written, memo: RefCell::new(memo), measured: Cell::new(0), is_placed, spare_stack_lists }
+        let Tables { rects, written, memo, is_placed, spare_stack_lists, box_room, box_places } = tables;
+        Lay { page, res, text, rects, written, memo: RefCell::new(memo), measured: Cell::new(0), is_placed, spare_stack_lists, box_room, box_places }
     }
 
     /// The tables back, for a caller that keeps them.
     fn into_tables(self) -> Tables {
-        Tables { rects: self.rects, written: self.written, memo: self.memo.into_inner(), is_placed: self.is_placed, spare_stack_lists: self.spare_stack_lists }
+        Tables { rects: self.rects, written: self.written, memo: self.memo.into_inner(), is_placed: self.is_placed, spare_stack_lists: self.spare_stack_lists, box_room: self.box_room, box_places: self.box_places }
     }
 
     /// Writes the rect a box gives `id`. Every rect of the pass is
@@ -1047,7 +1176,7 @@ impl<'a> Lay<'a> {
         let bound = bound.map(|b| b + WRAP_SLACK_EPX);
         let SizeEpx { w, h } = match text {
             ShownText::Plain(text) => self.text.measure(text, self.font_size(id), bound, self.font_key(id)),
-            ShownText::Rich(rich) => self.text.measure_rich(rich, self.font_size(id), bound, self.font_key(id)),
+            ShownText::Rich(rich) => self.measure_rich(id, rich, bound),
         };
         // A wrapping text that FILLS its width bends to the box but
         // never below Godot's autowrap minimum, the longest word
@@ -1056,12 +1185,122 @@ impl<'a> Lay<'a> {
         let w = if wrap && matches!(p.width, Len::Fill(_)) {
             match text {
                 ShownText::Plain(text) => self.text.narrowest_wrap(text, self.font_size(id), self.font_key(id)),
-                ShownText::Rich(rich) => self.text.narrowest_wrap_rich(rich, self.font_size(id), self.font_key(id)),
+                ShownText::Rich(rich) => self.narrowest_wrap_rich(id, rich),
             }
         } else {
             w
         };
         (w, h)
+    }
+
+    /// `rich`'s boxes with the room their nodes take in the line: each
+    /// node measured at its own size, its margins in, none for a `gone`
+    /// one; in `room` when they fit, else in `spill`.
+    ///
+    /// Needed before the text engine lays a sentence's lines out: a box
+    /// is as big as the node it holds.
+    fn fill_line_boxes<'b>(&self, rich: RichStr<'_>, room: &'b mut [LineBox; LINE_BOXES_ON_STACK], spill: &'b mut Vec<LineBox>) -> &'b [LineBox] {
+        let boxes: &[LineBox] = rich.boxes();
+        let filled: &mut [LineBox] = if boxes.len() <= LINE_BOXES_ON_STACK {
+            room[..boxes.len()].copy_from_slice(boxes);
+            &mut room[..boxes.len()]
+        } else {
+            spill.clear();
+            spill.extend_from_slice(boxes);
+            spill.as_mut_slice()
+        };
+        for line_box in filled.iter_mut() {
+            line_box.is_centered = self.placement(line_box.node).valign == Align::Center;
+            line_box.size = if self.gone(line_box.node) {
+                SizeEpx::ZERO
+            } else {
+                let (w, h) = self.child_extent(line_box.node, None);
+                SizeEpx { w, h }
+            };
+        }
+        filled
+    }
+
+    /// `id`'s rich text measured, its boxes filled in when it has some
+    /// (`fill_line_boxes`), at `bound`.
+    ///
+    /// Kept out of `text_extent` so a plain Label's measure does not
+    /// carry the rich text's code.
+    #[inline(never)]
+    fn measure_rich(&self, id: NodeId, rich: RichStr<'_>, bound: Option<Epx>) -> SizeEpx {
+        if rich.boxes().is_empty() {
+            return self.text.measure_rich(rich, self.font_size(id), bound, self.font_key(id));
+        }
+        self.with_line_boxes(rich, |rich| self.text.measure_rich(rich, self.font_size(id), bound, self.font_key(id)))
+    }
+
+    /// `narrowest_wrap` of `id`'s rich text, as `measure_rich` measures
+    /// it.
+    #[inline(never)]
+    fn narrowest_wrap_rich(&self, id: NodeId, rich: RichStr<'_>) -> Epx {
+        if rich.boxes().is_empty() {
+            return self.text.narrowest_wrap_rich(rich, self.font_size(id), self.font_key(id));
+        }
+        self.with_line_boxes(rich, |rich| self.text.narrowest_wrap_rich(rich, self.font_size(id), self.font_key(id)))
+    }
+
+    /// `ask` of `rich` with its boxes filled in (`fill_line_boxes`).
+    ///
+    /// Kept out of `text_extent` so a text with no box pays nothing for
+    /// the room on the stack.
+    #[inline(never)]
+    fn with_line_boxes<R>(&self, rich: RichStr<'_>, ask: impl FnOnce(RichStr<'_>) -> R) -> R {
+        let mut room: [LineBox; LINE_BOXES_ON_STACK] = [NO_LINE_BOX; LINE_BOXES_ON_STACK];
+        let mut spill: Vec<LineBox> = Vec::new();
+        let filled: &[LineBox] = self.fill_line_boxes(rich, &mut room, &mut spill);
+        ask(rich.with_boxes(filled))
+    }
+
+    /// Places the boxes `id`'s sentence lays into its lines where the
+    /// text engine put them, inside `inner`, `id`'s text box; with
+    /// `only`, that box alone. Each box's node keeps its own size, its
+    /// margins inside its room, and the room is kept (`box_room`).
+    ///
+    /// Needed apart from the other roads that place a child: a box sits
+    /// where its words put it, not where its parent's room does.
+    ///
+    /// Returns false for a Label with no box in its lines.
+    fn place_line_boxes(&mut self, id: NodeId, inner: RectEpx, only: Option<NodeId>) -> bool {
+        // A rich text, read as it is: a box's place needs no language.
+        let Some(Value::VRich(rich)) = self.res.prop(self.page, id, PropKey::Text) else { return false };
+        let rich: RichStr<'a> = self.page.rich(rich);
+        if rich.boxes().is_empty() {
+            return false;
+        }
+        let mut room: [LineBox; LINE_BOXES_ON_STACK] = [NO_LINE_BOX; LINE_BOXES_ON_STACK];
+        let mut spill: Vec<LineBox> = Vec::new();
+        let filled: &[LineBox] = self.fill_line_boxes(rich, &mut room, &mut spill);
+        let (halign, valign) = crate::draw::label_text_align(self.page, self.res, id);
+        let shown: ShownRich<'_> = ShownRich { rich: rich.with_boxes(filled), font_size: self.font_size(id), rect: inner, halign, valign, is_wrapped: self.res.bool(self.page, id, PropKey::Wrap).unwrap_or(false), font: self.font_key(id) };
+        let mut places: Vec<(NodeId, RectEpx)> = std::mem::take(&mut self.box_places);
+        places.clear();
+        self.text.rich_boxes(shown, &mut places);
+        // Made for a page's first box: a page with none keeps no table.
+        if self.box_room.len() != self.page.nodes.len() {
+            self.box_room.clear();
+            self.box_room.resize(self.page.nodes.len(), BoxRoom::default());
+        }
+        for line_box in filled {
+            self.box_room[line_box.node] = BoxRoom { size: line_box.size, is_centered: line_box.is_centered };
+        }
+        for &(node, room) in &places {
+            if only.is_some_and(|child| child != node) || self.gone(node) {
+                continue;
+            }
+            let m = self.margins(node);
+            let (w, h) = self.size_at(node, None);
+            let rect: RectEpx = self.put_fitted(node, RectEpx { x: room.x + m[0].unwrap_or(Epx::ZERO), y: room.y + m[1].unwrap_or(Epx::ZERO), w, h });
+            let p: Placement = *self.placement(node);
+            self.written[node] = [matches!(p.width, Len::Exact(_)), matches!(p.height, Len::Exact(_))];
+            self.place_children(node, rect);
+        }
+        self.box_places = places;
+        true
     }
 
     fn content_min(&self, id: NodeId, avail_w: Option<Epx>) -> (Epx, Epx) {
@@ -1582,7 +1821,16 @@ impl<'a> Lay<'a> {
         let inner = self.inner_of(id, rect);
         let kind = self.node(id).kind;
         if places_each_child_alone(kind) {
-            for c in self.visible_children(id) {
+            let mut children = self.visible_children(id);
+            let Some(first) = children.next() else { return };
+            // A Label's children may sit in its words. Asked past the
+            // first child: a Label with none reads no text here, and a
+            // read is a cost every Label's place would pay.
+            if kind == Kind::Label && self.place_line_boxes(id, inner, None) {
+                return;
+            }
+            self.place_alone(id, inner, first);
+            for c in children {
                 self.place_alone(id, inner, c);
             }
             return;
@@ -2913,6 +3161,12 @@ impl Default for LayoutCache {
 }
 
 impl LayoutCache {
+    /// The room `node` took as a box in a sentence's line at the last
+    /// layout (`BoxRoom`); zero for a node that is no such box.
+    pub(crate) fn box_room(&self, node: NodeId) -> BoxRoom {
+        self.tables.box_room.get(node.index()).copied().unwrap_or_default()
+    }
+
     /// The switch: off = every run is the full road (for the equivalence
     /// pin and for bisecting a layout that differs between the roads).
     pub fn set_on(&mut self, on: bool) {
@@ -2975,6 +3229,7 @@ impl LayoutCache {
         tables.written.resize(n, [false; 2]);
         tables.is_placed.clear();
         tables.is_placed.resize(n, false);
+        tables.box_room.clear();
         tables.memo.resize_with(n, Vec::new);
         for m in &mut tables.memo {
             m.clear();
@@ -3205,7 +3460,10 @@ impl LayoutCache {
                     lay.place_children(node, frame);
                 } else if !lay.gone(child) {
                     let inner: RectEpx = lay.inner_of(node, frame);
-                    lay.place_alone(node, inner, child);
+                    // A box in a line sits where its words put it.
+                    if !(lay.node(node).kind == Kind::Label && lay.place_line_boxes(node, inner, Some(child))) {
+                        lay.place_alone(node, inner, child);
+                    }
                 }
             }
             placed += lay.show_under(node, child, true, &mut self.pans, &mut self.parts, &mut self.rects);

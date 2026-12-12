@@ -547,6 +547,34 @@ fn a_rich_label_is_as_tall_as_its_biggest_run() {
     assert!(tall > plain * 1.5, "{plain} epx, then {tall} epx");
 }
 
+/// A box in a sentence's line sits after the words before it, on the
+/// text engine's lines: in every build of TurboDot, the `ads` feature's
+/// measure too.
+///
+/// Red when a page's measure hands out no box: the box's node keeps the
+/// zero rectangle.
+#[test]
+fn a_box_in_a_sentence_sits_after_the_words_before_it() {
+    let assets: UiAssets = assets();
+    let mut stack: PageStack = PageStack::new();
+    let id: PageId = stack.add(PageUi::new(page(r#"
+View page background=#101010 {
+    Layers all width=fill, height=fill {
+        Label words halign=left, valign=top, font_size=20, text=rich"Press {save} now." {
+            Rectangle save 16x16, color=#FF0000
+        }
+    }
+}
+"#)));
+    stack.frame(0.0, SIZE, EPX, &platform(), &assets);
+    let (words, save): (NodeId, NodeId) = (node(&stack, id, "words"), node(&stack, id, "save"));
+    let layout = stack.get(id).layout().expect("laid out");
+    let (label, square): (RectEpx, RectEpx) = (layout.rect(words), layout.rect(save));
+    assert_eq!((square.w, square.h), (Epx(16.0), Epx(16.0)));
+    assert!(square.x > label.x + Epx(40.0) && square.x + square.w < label.x + label.w - Epx(30.0), "after \"Press \", before \" now.\": {square:?} in {label:?}");
+    assert!(square.y >= label.y && square.y + square.h <= label.y + label.h + Epx(1.0), "inside its line: {square:?} in {label:?}");
+}
+
 /// The CPU draws a rich label as the GPU does: each run's letters in its
 /// look's color, and a run's background under its letters.
 ///

@@ -24,7 +24,7 @@ use std::time::Instant;
 use parley::fontique::{Blob, Collection, CollectionOptions, FamilyId, FamilyInfo, FontInfo, FontInfoOverride, FontStyle, FontWeight, FontWidth, Language, SourceCache};
 use icu_properties::props::BidiClass;
 use icu_properties::CodePointMapData;
-use parley::{Alignment, AlignmentOptions, BaseDirection, Brush, BreakReason, FontContext, FontData, FontFamily, FontFamilyName, Glyph, Layout, LayoutContext, Line, LineHeight, OverflowWrap, PositionedLayoutItem, Run, StyleProperty, TextStyle};
+use parley::{Alignment, AlignmentOptions, BaseDirection, Brush, BreakReason, FontContext, FontData, FontFamily, FontFamilyName, Glyph, InlineBox, Layout, LayoutContext, Line, LineHeight, OverflowWrap, PositionedLayoutItem, Run, StyleProperty, TextStyle, VerticalAlign};
 use swash::scale::image::{Content, Image};
 use swash::scale::{Render, ScaleContext, Source, StrikeWith};
 use swash::zeno::{Angle, Format, Transform, Vector};
@@ -409,7 +409,20 @@ pub(crate) struct GlyphPlace {
     look: RunLook,
 }
 
+/// `GlyphPlace::font` of a box in a line, not a glyph (`gogo_ui::LineBox`):
+/// its `id` is the box's number in its rich text's boxes, its `y` its
+/// top from the baseline.
+///
+/// Needed so a line's boxes come with its glyphs, in their order, with
+/// no list of their own.
+const BOX_FONT: u16 = u16::MAX;
+
 impl GlyphPlace {
+    /// Whether it is a box in the line, not a glyph (`BOX_FONT`).
+    fn is_box(&self) -> bool {
+        self.font == BOX_FONT
+    }
+
     /// The bytes of the text the glyph stands for.
     fn cluster(&self) -> Range<usize> {
         self.cluster_start as usize..self.cluster_start as usize + self.cluster_len as usize
@@ -650,6 +663,9 @@ pub(crate) fn rich_keys(rich: &RichInLabel<'_>) -> (u64, u64) {
     rich.size.line_gap.0.to_bits().hash(&mut laid);
     face_of(rich.font).unwrap_or("").hash(&mut laid);
     rich.rich.runs().hash(&mut laid);
+    for line_box in rich.rich.boxes() {
+        (line_box.at, line_box.size.w.0.to_bits(), line_box.size.h.0.to_bits(), line_box.is_centered).hash(&mut laid);
+    }
     for look in rich.rich.looks() {
         rich.face_of(look).unwrap_or("").hash(&mut laid);
         rich.size_of(look).font_size.0.to_bits().hash(&mut laid);
@@ -1067,12 +1083,19 @@ impl ParleyParts {
         // font, so a font is checked where it changes.
         let (mut is_settled, mut is_glyph_missing): (bool, bool) = (!faces.is_empty(), false);
         let mut checked_font: Option<u16> = None;
-        for glyph in &self.short_glyphs[first_glyph..] {
+        let mut check = |glyph: &GlyphPlace| {
             is_glyph_missing |= glyph.id == 0;
             if checked_font != Some(glyph.font) {
                 is_settled &= faces.contains(&self.run_fonts.face(u32::from(glyph.font)));
                 checked_font = Some(glyph.font);
             }
+        };
+        // A box in a line, a rich text's alone, is no glyph: a plain
+        // text's loop does not ask.
+        if is_rich {
+            self.short_glyphs[first_glyph..].iter().filter(|glyph| !glyph.is_box()).for_each(&mut check);
+        } else {
+            self.short_glyphs[first_glyph..].iter().for_each(&mut check);
         }
         let places: TextPlaces = TextPlaces { breaks, is_settled: is_settled && !is_glyph_missing, narrowest: None, height, first_line: first_line as u32, line_count: (self.short_lines.len() - first_line) as u32 };
         (places, is_glyph_missing)
@@ -1287,6 +1310,12 @@ impl ParleyParts {
         for (bytes, look) in rich.rich.spans() {
             builder.push_style_run(self.look_styles[look.index()], bytes);
         }
+        // A box in a line: one letter as big as its node, never broken.
+        let box_scale: f32 = rich.scale * rich.px_per_epx.0;
+        for (index, line_box) in rich.rich.boxes().iter().enumerate() {
+            let vertical_align: VerticalAlign = if line_box.is_centered { VerticalAlign::MIDDLE } else { VerticalAlign::BASELINE };
+            builder.push_inline_box(InlineBox { id: index as u64, index: line_box.at as usize, width: line_box.size.w.0 * box_scale, height: line_box.size.h.0 * box_scale, baseline: None, vertical_align });
+        }
         builder.build_into(&mut self.rich_layout, text);
         // As `build`'s: every line starts at the box's left edge.
         self.rich_layout.set_alignment(Alignment::Left, AlignmentOptions::default());
@@ -1462,7 +1491,16 @@ fn place_line<B: RunBrush>(line: &Line<'_, B>, is_rtl: bool, fonts: &mut RunFont
     // One walk of the line's runs: each walk costs a scan of its
     // clusters inside `parley`.
     for item in line.items() {
-        let PositionedLayoutItem::GlyphRun(glyph_run) = item else { continue };
+        let PositionedLayoutItem::GlyphRun(glyph_run) = item else {
+            // Only a rich text has boxes (`build_rich`): a plain text's
+            // loop is compiled with no code for one.
+            if B::IS_RICH
+                && let PositionedLayoutItem::InlineBox(placed) = &item
+            {
+                push_line_box(glyphs, placed, start, line.metrics().baseline);
+            }
+            continue;
+        };
         let run: &Run<'_, B> = glyph_run.run();
         let metrics = run.font_metrics();
         ascent = ascent.max(metrics.ascent);
@@ -1490,6 +1528,18 @@ fn place_line<B: RunBrush>(line: &Line<'_, B>, is_rtl: bool, fonts: &mut RunFont
     }
     let baseline: f32 = if B::IS_RICH { line.metrics().baseline } else { 0.0 };
     LinePlace { width: line_width(line), ascent, descent, baseline, first_glyph: first_glyph as u32, glyph_count: (glyphs.len() - first_glyph) as u32 }
+}
+
+/// Adds a box in a line to its line's glyphs, as a glyph of `BOX_FONT`:
+/// `placed` by `parley`, the line starting at `start` with its baseline
+/// at `baseline`.
+///
+/// Kept out of `place_line`'s loop: every line of every text passes it,
+/// and boxes are rare.
+#[cold]
+#[inline(never)]
+fn push_line_box(glyphs: &mut Vec<GlyphPlace>, placed: &parley::PositionedInlineBox, start: f32, baseline: f32) {
+    glyphs.push(GlyphPlace { x: placed.x - start, y: placed.y - baseline, cluster_start: 0, cluster_len: 0, id: placed.id as u16, font: BOX_FONT, look: 0 });
 }
 
 /// The places of every line of `layout`, whose lines were broken at
@@ -2321,7 +2371,15 @@ impl TextEngine {
         // `parley`'s baseline: each line as tall as its runs need, every
         // run on one baseline. Half a gap up, as `make_line`'s rows.
         let baseline_y: f32 = line.baseline - rich.size.line_gap.0 / 2.0;
+        let box_scale: f32 = rich.scale * rich.px_per_epx.0;
         for glyph in glyphs {
+            if glyph.is_box() {
+                // Where its node is placed: read by a layout
+                // (`TextMeasure::rich_boxes`), never drawn.
+                let size = rich.rich.boxes()[glyph.id as usize].size;
+                kept.rects.push(RunRect { x: Px(shift.round() + glyph.x), y: Px(baseline_y.round() + glyph.y), w: Px(size.w.0 * box_scale), h: Px(size.h.0 * box_scale), look: LookId::FIRST, kind: RunRectKind::LineBox(glyph.id), line: line_index });
+                continue;
+            }
             let look: &gogo_ui::TextLook = rich.rich.look(LookId::new(glyph.look));
             let (bold, is_italic): (bool, bool) = rich.style_of(look);
             let (glyph_x, x_quarter): (i32, u8) = quarter_pixel(glyph.x);
@@ -2368,8 +2426,14 @@ impl TextEngine {
         let has_taps: bool = rich.rich.looks().iter().any(|look| look.tap.is_some());
         let mut start: usize = 0;
         while start < glyphs.len() {
+            // A box in a line belongs to the run of glyphs before it: a
+            // run that holds one covers it.
+            if glyphs[start].is_box() {
+                start += 1;
+                continue;
+            }
             let look_id: RunLook = glyphs[start].look;
-            let end: usize = glyphs[start..].iter().position(|glyph| glyph.look != look_id).map_or(glyphs.len(), |count| start + count);
+            let end: usize = glyphs[start..].iter().position(|glyph| !glyph.is_box() && glyph.look != look_id).map_or(glyphs.len(), |count| start + count);
             let look: &gogo_ui::TextLook = rich.rich.look(LookId::new(look_id));
             let (from, to): (f32, f32) = (glyphs[start].x, glyphs.get(end).map_or(line.width, |next| next.x));
             // Where a press on the words counts, their whole line high:

@@ -1396,17 +1396,20 @@ View page {
 }
 ```
 
-## G2029 — `{name}` puts a child in a sentence's line
+## G2029 — a sentence's `{name}` names no child of its Label
 
-`{name}` is the place of a child of the Label inside the sentence's line:
-a picture or a widget between its words. This build does not place one
-yet; write the child beside the Label.
+`{name}` lays the Label's child `name` into the sentence's line: a
+picture, a Button or a widget between the words. With no child of that
+name, the line has nothing to lay there. A value's text is `{$name}`,
+with a dollar sign.
 
 Wrong:
 
 ```kdl error=G2029
 View page {
-    Label saved text=rich"Saved {done}"
+    Label saved text=rich"Saved {done}" {
+        Rectangle check 12x12, color=#40C057
+    }
 }
 ```
 
@@ -1414,8 +1417,7 @@ Fix:
 
 ```kdl
 View page {
-    Row {
-        Label saved text=rich"Saved"
+    Label saved text=rich"Saved {done}" {
         Rectangle done 12x12, color=#40C057
     }
 }
@@ -1500,6 +1502,111 @@ Fix:
 View page {
     Label legal text=rich"Read the [terms](terms)." {
         Run terms url="https://example.com/terms"
+    }
+}
+```
+
+## G2033 — a box in a sentence's line with `fill`
+
+A box in a line (`{name}`) takes its own size: a line has no room to
+share before its words are laid out, so `fill` has nothing to fill.
+Give the box a size, or let it hug what it holds.
+
+Wrong:
+
+```kdl error=G2033
+View page {
+    Label saved text=rich"Saved {done}" {
+        Rectangle done width=fill, height=12, color=#40C057
+    }
+}
+```
+
+Fix:
+
+```kdl
+View page {
+    Label saved text=rich"Saved {done}" {
+        Rectangle done 12x12, color=#40C057
+    }
+}
+```
+
+## G2034 — a box in a sentence's line with `valign=top` or `bottom`
+
+A box in a line sits on the line's baseline, as a letter does, or with
+`valign=center` in the middle of the small letters. A line has no top
+or bottom for it until its words are laid out.
+
+Wrong:
+
+```kdl error=G2034
+View page {
+    Label saved text=rich"Saved {done}" {
+        Rectangle done 12x12, valign=top, color=#40C057
+    }
+}
+```
+
+Fix:
+
+```kdl
+View page {
+    Label saved text=rich"Saved {done}" {
+        Rectangle done 12x12, valign=center, color=#40C057
+    }
+}
+```
+
+## G2035 — a sentence's `{name}` written twice
+
+A box is one node, and a node sits in one place. A second place in the
+line takes a second child.
+
+Wrong:
+
+```kdl error=G2035
+View page {
+    Label saved text=rich"{done} Saved {done}" {
+        Rectangle done 12x12, color=#40C057
+    }
+}
+```
+
+Fix:
+
+```kdl
+View page {
+    Label saved text=rich"{done} Saved {again}" {
+        Rectangle done 12x12, color=#40C057
+        Rectangle again 12x12, color=#40C057
+    }
+}
+```
+
+## G2036 — a child of a sentence's Label that the sentence does not name
+
+A Label whose text is a sentence lays its children into its words where
+`{name}` says, and its `Run`s give words their looks. A child the
+sentence does not name has no place: write `{name}` where it sits, or
+move it beside the Label.
+
+Wrong:
+
+```kdl error=G2036
+View page {
+    Label saved text=rich"Saved" {
+        Rectangle done 12x12, color=#40C057
+    }
+}
+```
+
+Fix:
+
+```kdl
+View page {
+    Label saved text=rich"Saved {done}" {
+        Rectangle done 12x12, color=#40C057
     }
 }
 ```

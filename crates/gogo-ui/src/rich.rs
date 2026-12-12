@@ -15,7 +15,7 @@ use std::ops::Range;
 
 use crate::font_style::FontKey;
 use crate::page::{Color_Straight_Srgb_4xU8_RGBA, NodeId, RichId};
-use crate::units::Epx;
+use crate::units::{Epx, SizeEpx};
 
 /// How the letters of a run of a rich text are drawn.
 ///
@@ -107,6 +107,30 @@ pub struct TextRun {
     pub look: LookId,
 }
 
+/// A box in a line: a node laid into a rich text's line as one letter
+/// that never breaks, U+FFFC in the text. A sentence's `{name}` makes
+/// one for the Label's child `name` (docs/todo-richtext.md, RT4).
+///
+/// Needed in the rich text so the text engine lays the box out with the
+/// words around it, and a translation moves it with them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LineBox {
+    /// The byte its U+FFFC sits at in the text.
+    pub at: u32,
+    /// The node drawn in the box: a child of the Label.
+    pub node: NodeId,
+    /// Its room in the line, its margins in it. A page's rich text keeps
+    /// zero here: the layout fills a copy in before it measures
+    /// (`RichStr::with_boxes`).
+    pub size: SizeEpx,
+    /// Its middle at the middle of the small letters (`valign=center`);
+    /// else its bottom on the line's baseline.
+    pub is_centered: bool,
+}
+
+/// The letter a box stands for in a rich text's letters.
+pub const LINE_BOX_LETTER: &str = "\u{FFFC}";
+
 /// No rich text: a node that owns none (`Runtime::set_rich`).
 pub(crate) const NO_RICH: RichId = RichId::new(u32::MAX);
 
@@ -121,6 +145,7 @@ pub struct RichStr<'a> {
     text: &'a str,
     runs: &'a [TextRun],
     looks: &'a [TextLook],
+    boxes: &'a [LineBox],
 }
 
 impl<'a> RichStr<'a> {
@@ -144,7 +169,22 @@ impl<'a> RichStr<'a> {
                 return None;
             }
         }
-        (end == text.len()).then_some(RichStr { text, runs, looks })
+        (end == text.len()).then_some(RichStr { text, runs, looks, boxes: &[] })
+    }
+
+    /// This rich text with `boxes` in its lines: the same boxes, sizes
+    /// filled in.
+    ///
+    /// Needed by a layout, which knows a box's size only once it measured
+    /// the box's node, and hands the text engine the text with it.
+    ///
+    /// WARNING: stops the program when a box does not sit on a U+FFFC of
+    /// the text.
+    pub fn with_boxes(self, boxes: &'a [LineBox]) -> RichStr<'a> {
+        for line_box in boxes {
+            assert!(self.text.get(line_box.at as usize..).is_some_and(|rest| rest.starts_with(LINE_BOX_LETTER)), "a box in a line sits on a U+FFFC of its text");
+        }
+        RichStr { boxes, ..self }
     }
 
     /// The letters, with no look: what a screen reader reads and a copy
@@ -159,6 +199,11 @@ impl<'a> RichStr<'a> {
 
     pub fn looks(self) -> &'a [TextLook] {
         self.looks
+    }
+
+    /// The boxes in its lines, in the order of their letters.
+    pub fn boxes(self) -> &'a [LineBox] {
+        self.boxes
     }
 
     /// The look `id` names.
@@ -204,6 +249,7 @@ pub struct RichText {
     text: String,
     runs: Vec<TextRun>,
     looks: Vec<TextLook>,
+    boxes: Vec<LineBox>,
 }
 
 impl RichText {
@@ -216,6 +262,7 @@ impl RichText {
         self.text.clear();
         self.runs.clear();
         self.looks.clear();
+        self.boxes.clear();
     }
 
     /// Adds `text` in the label's own look (`TextLook::PLAIN`).
@@ -233,6 +280,20 @@ impl RichText {
         }
         let id: LookId = self.look_id(look);
         self.push_run(text, id);
+    }
+
+    /// Its boxes, to fill in the room the layout gave each
+    /// (`Runtime::frame_retained`).
+    pub(crate) fn boxes_mut(&mut self) -> &mut [LineBox] {
+        &mut self.boxes
+    }
+
+    /// Adds a box for `node` in `look`: one letter in the line, as wide
+    /// and as tall as the layout measures `node`.
+    pub(crate) fn push_box(&mut self, node: NodeId, look: &TextLook) {
+        let at: u32 = u32::try_from(self.text.len()).expect("a text of 4 GB or less");
+        self.push_with(LINE_BOX_LETTER, look);
+        self.boxes.push(LineBox { at, node, size: SizeEpx::ZERO, is_centered: false });
     }
 
     /// Adds `text` to the last run, in its look; to an empty rich text, in
@@ -261,10 +322,12 @@ impl RichText {
         // A look's font is a shared key: a clone allocates nothing.
         self.looks.clear();
         self.looks.extend(from.looks.iter().cloned());
+        self.boxes.clear();
+        self.boxes.extend_from_slice(from.boxes);
     }
 
     pub fn as_rich_str(&self) -> RichStr<'_> {
-        RichStr { text: &self.text, runs: &self.runs, looks: &self.looks }
+        RichStr { text: &self.text, runs: &self.runs, looks: &self.looks, boxes: &self.boxes }
     }
 
     /// The letters, with no look.

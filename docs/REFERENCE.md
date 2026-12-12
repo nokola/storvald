@@ -3768,6 +3768,23 @@ View saved {
   `when hovered { font_color=#FF0000 }` recolors its words, and a
   recolor lays nothing out. Not built yet: Tab and Enter on a `Run`,
   and a press on a run code makes.
+- `{name}` lays the Label's child `name` into the line: a picture, a
+  Button or a widget between the words, as one letter that never
+  breaks. It keeps its own size (`12x12`, or it hugs what it holds;
+  `fill` does not build, `G2033`), and its margins count in the line.
+  Its bottom sits on the line's baseline as a letter's does;
+  `valign=center` puts its middle in the middle of the small letters.
+  A taller box makes its line taller, and a box that is `gone` takes no
+  room. It is drawn and pressed where its line put it, as any child is,
+  and a translation moves it with its words.
+
+  ```kdl
+  View note {
+      Label tip wrap=true, width=fill, text=rich"Press {save} to keep your work." {
+          Image save source="res://icons/save.png", size=16, valign=center
+      }
+  }
+  ```
 - `{$name}` shows a value's text: a page value (`$name = "…"` at the top
   of the file) or a parameter of the widget the Label is in. Its text is
   never read for marks, and Unicode's isolate marks keep it apart from
@@ -3791,13 +3808,16 @@ View saved {
   lays the page out: `frame_retained` takes the page as `&mut Page`.
   `rt.text_of(&page, node)` reads the sentence's letters, and
   `rt.rich_of(&page, node)` its runs and looks.
-- Not built yet: `{name}`, a child of the Label in the line (`G2029`),
-  and a sentence in a row of a `repeat` (`G2031`; code writes a row's rich
-  text with `set_rich`).
+- Not built yet: a sentence in a row of a `repeat` (`G2031`; code
+  writes a row's rich text with `set_rich`), and a box in a rich text
+  code writes.
 - Errors: `G2025` (`rich"…"` anywhere but a Label's own `text=`),
   `G2027` (no `Run` for a `[…](name)`), `G2028` (a `Run` with no name,
-  outside a Label, or naming no words), `G2030` (a value with no text),
-  `G2032` (a `Run` with both `url=` and `on:activate=`).
+  outside a Label, or naming no words), `G2029` (a `{name}` that names no
+  child), `G2030` (a value with no text), `G2032` (a `Run` with both
+  `url=` and `on:activate=`), `G2033` to `G2036` (a box with `fill`, with
+  `valign=top` or `bottom`, named twice, or a child the sentence does not
+  name).
 
 ## Rich text from code (`RichText`)
 

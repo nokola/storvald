@@ -1187,6 +1187,9 @@ struct PendingSentence {
     /// Its `{$name}` values, compiled where the line is: a widget's
     /// parameter is in scope there.
     values: Vec<(StrId, Value)>,
+    /// The names its `{name}` boxes give, in order, a name each time it
+    /// is written.
+    children: Vec<String>,
     line: u32,
 }
 
@@ -5632,9 +5635,6 @@ impl<'a> Compiler<'a> {
         if let Err(e) = read {
             self.error("G2026", line, format!("this sentence does not read: {}", e.message));
         }
-        for child in &children {
-            self.error("G2029", line, format!("`{{{child}}}` puts a child of the Label in the line, which this build does not do yet — write the child beside the Label"));
-        }
         let mut compiled: Vec<(StrId, Value)> = Vec::new();
         for name in &values {
             let value: Value = self.value(&AstValue::Ref { name: name.clone(), opacity: None, pos: None }, line, Some(PropKey::Text));
@@ -5653,7 +5653,7 @@ impl<'a> Compiler<'a> {
             Some(term) => self.key(term, english, line),
         };
         let index: usize = self.pending_sentences.len();
-        self.pending_sentences.push(PendingSentence { english: english_id, key, runs, values: compiled, line });
+        self.pending_sentences.push(PendingSentence { english: english_id, key, runs, values: compiled, children, line });
         Value::VRich(RichId::from_index(index))
     }
 
@@ -5775,6 +5775,7 @@ impl<'a> Compiler<'a> {
                     None => self.error("G2027", sentence.line, format!("`[…]({name})` names no `Run` of this Label — write `Run {name}` inside it, with the look its words take (`font_color=`, `underline=true`)")),
                 }
             }
+            self.check_line_boxes(label, &sentence.children, sentence.line);
             let first_value: u32 = self.page.sentence_values.len() as u32;
             for &(name, value) in &sentence.values {
                 if let Value::VRef { name: token, .. } = value
@@ -5810,6 +5811,46 @@ impl<'a> Compiler<'a> {
             }
         }
         self.page.rich_texts = self.page.sentences.iter().map(|_| crate::rich::RichText::new()).collect();
+    }
+
+    /// Checks the boxes a sentence lays into its line: each `{name}` of
+    /// `names` is a child of `label` that is no `Run`, named once, sized
+    /// by itself, on the baseline or in the middle of the letters; and
+    /// every such child of `label` is named.
+    ///
+    /// Needed at build: a box that is not there, or one with no place in
+    /// the line, would show nothing or stretch the line, with no word of
+    /// why.
+    fn check_line_boxes(&mut self, label: NodeId, names: &[String], line: u32) {
+        if label == NO_NODE {
+            return;
+        }
+        let children: Vec<NodeId> = self.page.children(label).filter(|child| self.page.nodes[*child].kind != Kind::Run).collect();
+        for (index, name) in names.iter().enumerate() {
+            if names[..index].contains(name) {
+                self.error("G2035", line, format!("`{{{name}}}` is written twice — a box sits in one place in the line; write a second child for a second place"));
+                continue;
+            }
+            let Some(&child) = children.iter().find(|child| self.page.str(self.page.nodes[**child].name) == name) else {
+                self.error("G2029", line, format!("`{{{name}}}` names no child of this Label — write the box inside the Label (`Image {name} source=…`); `{{$name}}` shows a value's text"));
+                continue;
+            };
+            let placement: Placement = self.page.nodes[child].placement;
+            let child_line: u32 = self.page.nodes[child].line;
+            if matches!(placement.width, Len::Fill(_)) || matches!(placement.height, Len::Fill(_)) {
+                self.error("G2033", child_line, format!("`{name}` sits in a line, and `fill` takes the room a line has — a line has none to share before its words are laid out; give it a size (`24x24`) or let it hug"));
+            }
+            if matches!(placement.valign, Align::Start | Align::End) {
+                self.error("G2034", child_line, format!("`{name}` sits in a line: on the baseline as a letter does, or with `valign=center` in the middle of the letters — a line has no top or bottom for it until its words are laid out"));
+            }
+        }
+        for child in children {
+            let name: &str = self.page.str(self.page.nodes[child].name);
+            if !names.iter().any(|written| written == name) {
+                let name: String = if name.is_empty() { self.page.str(self.page.nodes[child].type_name).to_string() } else { name.to_string() };
+                self.error("G2036", self.page.nodes[child].line, format!("`{name}` is inside a Label whose text is a sentence, and the sentence does not name it — write `{{{name}}}` where it sits in the line, or move it beside the Label"));
+            }
+        }
     }
 
     fn prop_checked(&mut self, p: &AstProp, kind: Option<Kind>) -> Option<Prop> {

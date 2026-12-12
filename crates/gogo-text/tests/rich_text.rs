@@ -8,7 +8,7 @@
 
 use gogo_text::{EpxMeasure, GROUPS_FROM_BYTES, GlyphQuad, LAYOUT_KEPT_FROM_BYTES, RichInLabel, RunRect, RunRectKind, TextEngine, TextPx, TextWork};
 use gogo_ui::layout::ShownRich;
-use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, Epx, FontKey, LookId, NodeId, Px, PxPerEpx, RectEpx, RichStr, RichText, SizePx, TextAlign, TextLook, TextMeasure};
+use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, Epx, FontKey, LineBox, LookId, NodeId, Px, PxPerEpx, RectEpx, RichStr, RichText, SizeEpx, SizePx, TextAlign, TextLook, TextMeasure, TextRun};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::{Cell, RefCell};
 
@@ -486,4 +486,58 @@ fn a_text_with_a_link_hands_out_the_places_of_its_runs() {
     places.clear();
     assert_eq!(allocations(|| measure.rich_places(shown(rich), &mut places)), 0);
     assert_eq!(places.len(), count);
+}
+
+/// A box in a line takes its room there: its bottom on the letters'
+/// baseline, or with `is_centered` its middle at the middle of the small
+/// letters; a box taller than the letters makes its line taller; no
+/// glyph is drawn for its letter (U+FFFC); and the box moves to the
+/// next line whole.
+///
+/// Red when a box is shaped as a letter, sits off the baseline, or is
+/// left out of its line's height.
+#[test]
+fn a_box_in_a_line_takes_its_room_and_sits_on_the_baseline() {
+    let (e, _) = engine();
+    let engine: RefCell<TextEngine> = RefCell::new(e);
+    let measure: EpxMeasure<'_> = EpxMeasure { engine: &engine, px_per_epx: PxPerEpx(2.0), font: None, images: &[] };
+    let size: Epx = Epx(20.0);
+    let text: &'static str = "Press \u{FFFC} now";
+    static RUNS: [TextRun; 1] = [TextRun { len: 13, look: LookId::FIRST }];
+    static LOOKS: [TextLook; 1] = [TextLook::PLAIN];
+    let rich: RichStr<'static> = RichStr::new(text, &RUNS, &LOOKS).expect("a rich text");
+    let with = |w: f32, h: f32, is_centered: bool| -> &'static [LineBox] { Box::leak(Box::new([LineBox { at: 6, node: NodeId::from_index(3), size: SizeEpx::new(w, h), is_centered }])) };
+    let shown = |boxes: &'static [LineBox], width: f32, is_wrapped: bool| ShownRich { rich: rich.with_boxes(boxes), font_size: size, rect: RectEpx::new(0.0, 0.0, width, 300.0), halign: TextAlign::Start, valign: TextAlign::Start, is_wrapped, font: None };
+    let line: Epx = measure.measure("Press now", size, None, None).h;
+    // On the baseline: its bottom where "P" ends.
+    let small: &'static [LineBox] = with(12.0, 12.0, false);
+    let mut boxes: Vec<(NodeId, RectEpx)> = Vec::new();
+    measure.rich_boxes(shown(small, 400.0, false), &mut boxes);
+    assert_eq!(boxes.len(), 1, "{boxes:?}");
+    let (node, place): (NodeId, RectEpx) = boxes[0];
+    assert_eq!(node, NodeId::from_index(3));
+    assert_eq!((place.w, place.h), (Epx(12.0), Epx(12.0)));
+    let press: Epx = measure.measure("Press", size, None, None).w;
+    assert!(place.x > press && place.x < press + Epx(8.0), "after \"Press \": {place:?}, \"Press\" {press}");
+    let mut glyphs: Vec<GlyphQuad> = Vec::new();
+    let mut rects: Vec<RunRect> = Vec::new();
+    let in_label: RichInLabel<'_> = RichInLabel { rich: rich.with_boxes(small), size: TextPx::from_epx(size, PxPerEpx(2.0)), font: None, px_per_epx: PxPerEpx(2.0), scale: 1.0 };
+    engine.borrow_mut().shape_rich_into(in_label, None, Px(0.0), Px(0.0), Px(800.0), 0, &mut glyphs, &mut rects);
+    assert_eq!(glyphs.len(), 8, "\"Pressnow\", no glyph for the box's letter: {glyphs:?}");
+    let p_bottom: f32 = (glyphs[0].y + glyphs[0].h).0 / 2.0;
+    assert!(((place.y + place.h).0 - p_bottom).abs() <= 1.0, "on the baseline: {place:?}, \"P\" ends at {p_bottom}");
+    assert!((measure.measure_rich(rich.with_boxes(small), size, None, None).h - line).abs() <= Epx(1.0), "a small box keeps the line's height");
+    // Centered: its middle at the middle of "o" and "w".
+    boxes.clear();
+    measure.rich_boxes(shown(with(12.0, 12.0, true), 400.0, false), &mut boxes);
+    let o: &GlyphQuad = &glyphs[6];
+    let o_middle: f32 = (o.y + o.h / 2.0).0 / 2.0;
+    assert!(((boxes[0].1.y + boxes[0].1.h / 2.0).0 - o_middle).abs() <= 2.0, "in the middle of the small letters: {:?}, \"o\" at {o_middle}", boxes[0].1);
+    // Tall: the line grows.
+    let tall: Epx = measure.measure_rich(rich.with_boxes(with(12.0, 60.0, false)), size, None, None).h;
+    assert!(tall >= Epx(60.0), "a tall box's line is as tall as it: {tall}");
+    // Narrow: the box goes to the second line whole, at its start.
+    boxes.clear();
+    measure.rich_boxes(shown(with(40.0, 12.0, false), (press + Epx(20.0)).0, true), &mut boxes);
+    assert!(boxes[0].1.x <= Epx(0.5) && boxes[0].1.y > Epx(12.0), "on the second line's start: {:?}", boxes[0].1);
 }

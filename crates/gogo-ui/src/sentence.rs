@@ -9,6 +9,7 @@
 //! mark letter is a mark: a `*`, `[`, `]`, `{` or `}` meant as a letter
 //! is written `\*`, `\[`, `\]`, `\{`, `\}`.
 
+use crate::page::NodeId;
 use crate::rich::{RichText, TextLook};
 
 /// One piece of a sentence, in the order it reads (`read_sentence`).
@@ -255,7 +256,8 @@ pub fn check_translation(english: &str, translated: &str) -> Result<(), String> 
 /// looks its marks give. `run_look(name)` is the look of the `Run`
 /// named `name`; `value(name)` the text of the value `name`, kept apart
 /// from the words around it by Unicode's isolate marks (U+2068, U+2069),
-/// so a Latin file name in an Arabic sentence stays whole.
+/// so a Latin file name in an Arabic sentence stays whole; `child(name)`
+/// the Label's child `name` that a `{name}` lays into the line as a box.
 ///
 /// Needed by the running program for the sentence of the shown
 /// language. `out` keeps its room: built again, it allocates nothing
@@ -263,7 +265,7 @@ pub fn check_translation(english: &str, translated: &str) -> Result<(), String> 
 ///
 /// Returns an error, with `out` holding the sentence up to it, when the
 /// sentence does not read.
-pub(crate) fn build_sentence<'v>(out: &mut RichText, sentence: &str, run_look: impl Fn(&str) -> TextLook, value: impl Fn(&str) -> &'v str) -> Result<(), SentenceError> {
+pub(crate) fn build_sentence<'v>(out: &mut RichText, sentence: &str, run_look: impl Fn(&str) -> TextLook, value: impl Fn(&str) -> &'v str, child: impl Fn(&str) -> Option<NodeId>) -> Result<(), SentenceError> {
     out.clear();
     read_sentence(sentence, |piece, marks| {
         let mut look: TextLook = marks.run.map_or(TextLook::PLAIN, &run_look);
@@ -276,9 +278,12 @@ pub(crate) fn build_sentence<'v>(out: &mut RichText, sentence: &str, run_look: i
                 out.push_with(value(name), &look);
                 out.push_with("\u{2069}", &look);
             }
-            // A child's place in the line is not built yet: a build
-            // refuses a sentence that names one.
-            SentencePiece::Child(_) => {}
+            // A name that is no child is a build error (G2029).
+            SentencePiece::Child(name) => {
+                if let Some(node) = child(name) {
+                    out.push_box(node, &look);
+                }
+            }
         }
     })
 }
@@ -363,7 +368,7 @@ mod tests {
     fn a_sentence_is_built_in_its_looks_and_values_are_kept_apart() {
         let link: TextLook = TextLook { is_underlined: true, ..TextLook::PLAIN };
         let mut out: RichText = RichText::new();
-        build_sentence(&mut out, "Saved to **{$file}** in [docs](docs).", |run| if run == "docs" { link.clone() } else { TextLook::PLAIN }, |name| if name == "file" { "notes.md" } else { "" }).expect("reads");
+        build_sentence(&mut out, "Saved to **{$file}** in [docs](docs).", |run| if run == "docs" { link.clone() } else { TextLook::PLAIN }, |name| if name == "file" { "notes.md" } else { "" }, |_| None).expect("reads");
         assert_eq!(out.text(), "Saved to \u{2068}notes.md\u{2069} in docs.");
         let rich = out.as_rich_str();
         let looks: Vec<(String, TextLook)> = rich.spans().map(|(bytes, look)| (rich.text()[bytes].to_string(), rich.look(look).clone())).collect();

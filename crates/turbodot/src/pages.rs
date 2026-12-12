@@ -435,6 +435,10 @@ impl gogo_ui::layout::TextMeasure for PageMeasure<'_> {
         self.text.rich_places(shown, places);
     }
 
+    fn rich_boxes(&self, shown: gogo_ui::layout::ShownRich<'_>, boxes: &mut Vec<(gogo_ui::NodeId, RectEpx)>) {
+        self.text.rich_boxes(shown, boxes);
+    }
+
     #[inline]
     fn image_size(&self, key: ImageKey) -> Option<SizePx> {
         self.text.image_size(key)
