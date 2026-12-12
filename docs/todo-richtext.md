@@ -1454,6 +1454,17 @@ For goal 5, PROPOSED by Claude, not agreed:
       in a mouse move). Allocations: the perf suite's counts the same.
     - PENDING - Tab and Enter on a `Run`; `on:run_activate=` for a run
       made in Rust; GitHub's run.
+    - GitHub's run of `2480e57` (2026-12-12): a still frame 3,569 to
+      1,643 instructions (−54 %), a slid frame −46 %, leaving a page and
+      coming back −20 %, a mouse move −0.97 %, a slider step −1.76 %, a
+      text change −1.63 %. The perf job was red for opening the list page
+      +0.39 % (and again +0.39 %): `memcmp` +7,010, the only function
+      that moved. `url` went into the table of property words before two
+      older words, and a lookup that reads the table in order compares
+      one more word; my notes of 2026-11-24 (D145) say new words go last.
+      `url` is last now (step 4's next commit). Windows' and the
+      packages' test jobs passed. PENDING - GitHub's run after it; Tab
+      and Enter on a `Run`; `on:run_activate=`.
 
 - P2 · <span style='color:red'>TODO</span> · **RT11: Order of building.**
   PROPOSED by Claude, not agreed. Each is one unit with its own tests:
