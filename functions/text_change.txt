@@ -1,4 +1,4 @@
-# `text_change` at commit 732777cd838d4e3f8ad8266a7c9dffc72381ab84: instructions by function, 67428 in all.
+# `text_change` at commit 1c57e09e9704e2efce3268efa18075f49b3038fb: instructions by function, 67437 in all.
 # A function's own code only: what it calls is counted at the called function.
 14986 gogo_ui::draw::walk'2
 8150 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -45,7 +45,7 @@
 120 <alloc::raw_vec::RawVecInner>::finish_grow
 120 gogo_ui::runtime::deref
 118 gogo_ui::runtime::shown_for_key
-109 <gogo_ui::runtime::Runtime>::frame_retained
+114 <gogo_ui::runtime::Runtime>::frame_retained
 100 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 95 <gogo_ui::runtime::Runtime>::resolve_retained
 95 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
@@ -93,9 +93,9 @@
 33 <turbodot::pages::PageStack>::get_mut
 31 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 30 <gogo_ui::runtime::Resolved>::font_size
+29 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 29 gogo_ui::runtime::push_tail
 28 floorf
-25 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 24 gogo_ui::layout::sym_diff_nodes
 24 storvald_perf::counts::counted::<storvald_perf::scenarios::text_change::{closure#0}>::{closure#0}
 19 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter::Filter<core::iter::adapters::copied::Copied<core::slice::iter::Iter<gogo_ui::page::NodeId>>, <gogo_ui::layout::LayoutCache>::patch::{closure#0}>>

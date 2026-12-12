@@ -1,4 +1,4 @@
-# `leave_and_come_back` at commit 732777cd838d4e3f8ad8266a7c9dffc72381ab84: instructions by function, 98811 in all.
+# `leave_and_come_back` at commit 1c57e09e9704e2efce3268efa18075f49b3038fb: instructions by function, 98838 in all.
 # A function's own code only: what it calls is counted at the called function.
 10300 _int_free_merge_chunk
 7814 free
@@ -49,7 +49,7 @@
 375 <gogo_ui::layout::LayoutCache>::run
 363 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 354 <gogo_ui::layout::LookCopy>::diff
-327 <gogo_ui::runtime::Runtime>::frame_retained
+342 <gogo_ui::runtime::Runtime>::frame_retained
 327 <gogo_ui::runtime::Runtime>::play_action
 324 <gogo_ui::layout::LookCopy>::follow
 322 core::ptr::drop_glue::<gogo_ui::runtime::Runtime>
@@ -83,7 +83,7 @@
 98 <turbodot::program::Program<storvald_perf::AppState>>::free
 90 <gogo_ui::page::Page>::prop_by_id
 88 <turbodot::pages::PageStack>::get_mut
-75 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
+87 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 72 gogo_ui::layout::sym_diff_nodes
 70 core::ptr::drop_glue::<gogo_ui::layout::LayoutCache>
 66 core::ptr::drop_glue::<gogo_ui::layout::LookCopy>
