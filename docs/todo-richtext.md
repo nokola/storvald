@@ -863,6 +863,20 @@ For goal 5, PROPOSED by Claude, not agreed:
   - The user, 2026-12-12 midday: "B fix sounds good". DECIDED (the
     user): a format may name its style, and the runtime reads it again
     when the theme changes.
+  - DECIDED by Claude 2026-12-12 (the user away), for the user's
+    review, found before building it:
+    - **A format that names its style takes every word from the style**
+      (`TextFormat::of_style(TextStyle::Link)`): code adds no word of its
+      own to it, and a link that is also bold is a style of the file
+      (`style BoldLink extends=Link, bold=true`). Else a theme change
+      could not tell a word code wrote from one the style gave.
+    - **The page's copy holds the style's words**, read when code writes
+      the rich text (`set_rich`) and again at the first frame after the
+      theme variant changes. A renderer reads words, never a style. A
+      page with no theme change pays one compare a frame.
+    - **`style_format` stays**, a reader of a style's words as they are
+      now (a copy, for code that wants the color itself); a rich text
+      that follows the theme uses `of_style`.
 
 - P1 · <span style='color:lightgreen'>DONE</span> · **RT6: What the engine keeps, and what a look may cost.**
   Today (built 2026-12-09): a text of 64 bytes or more keeps one
