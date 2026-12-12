@@ -1261,7 +1261,7 @@ mod tests {
         let_the_slides_end(&mut program);
         let mut words: Vec<(String, TextFormat)> = Vec::new();
         assert!(program.with_page::<HelpPage>(|_, host| {
-            let link: TextFormat = host.ui.style_format(ui::help_page::TextStyle::Link);
+            let link: TextFormat = TextFormat::of_style(ui::help_page::TextStyle::Link);
             let mut text: RichText = RichText::new();
             text.push("Read the ");
             text.push_with("guide", &link);
@@ -1269,7 +1269,8 @@ mod tests {
             let shown: RichStr<'_> = host.ui.rich_of(ui::help_page::NAMES.help_title).expect("a rich text");
             words = shown.spans().map(|(bytes, format)| (shown.text()[bytes].to_string(), shown.format(format).clone())).collect();
         }));
-        let link: TextFormat = TextFormat { color: Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0x8AB4F8)), is_underlined: true, ..TextFormat::PLAIN };
+        // The page holds the style's words beside the style it follows.
+        let link: TextFormat = TextFormat { color: Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0x8AB4F8)), is_underlined: true, ..TextFormat::of_style(ui::help_page::TextStyle::Link) };
         assert_eq!(words, vec![("Read the ".to_string(), TextFormat::PLAIN), ("guide".to_string(), link)]);
     }
 

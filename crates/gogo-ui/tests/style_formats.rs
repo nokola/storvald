@@ -1,8 +1,9 @@
 //! Code reads the format a `.gogo` style gives text (`Runtime::style_format`),
 //! for a rich text it writes (`Runtime::set_rich`).
 
-use gogo_ui::rich::TextFormat;
-use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, Page, Runtime, StrId, TextStyleName, compile};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
+use gogo_ui::rich::{RichText, TextFormat};
+use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, Draw, KeptFrame, NodeId, Page, Runtime, StrId, TextStyleName, compile};
 
 /// Styles that give text a format, one that extends another, and two the
 /// page keeps no format for: one for a control, one with no text word.
@@ -54,6 +55,36 @@ fn code_reads_the_format_a_style_gives_text() {
     assert_eq!(rt.style_format(&page, style(&page, "Note")), TextFormat { background: Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0xFFF4C0)), ..TextFormat::PLAIN });
     rt.set_theme_variant(&page, "dark");
     assert_eq!(rt.style_format(&page, style(&page, "Link")).color, Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0x8AB4F8)));
+}
+
+/// A rich text whose format names a style shows the style's words, and
+/// the dark ones from the first frame after the theme turns dark.
+///
+/// Red when the page keeps code's empty format, or a theme change leaves
+/// the old color.
+#[test]
+fn a_rich_text_in_a_styles_format_follows_the_theme() {
+    let mut page: Page = built(PAGE);
+    let mut rt: Runtime = Runtime::new(&page);
+    let label: NodeId = page.find("l").expect("the Label `l`");
+    let link: TextFormat = TextFormat::of_style(style(&page, "Link"));
+    let mut text: RichText = RichText::new();
+    text.push("Read the ");
+    text.push_with("guide", &link);
+    rt.set_rich(&mut page, label, text.as_rich_str());
+    let link_color = |rt: &Runtime, page: &Page| rt.rich_of(page, label).expect("a rich text").formats().iter().find(|format| format.style.is_some()).map(|format| (format.color, format.is_underlined));
+    let blue: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA::opaque(0x2060FF);
+    let dark: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA::opaque(0x8AB4F8);
+    assert_eq!(link_color(&rt, &page), Some((Some(blue), true)), "the style's words, read at the write");
+    let mut kept: KeptFrame = KeptFrame::default();
+    let mut draws: Vec<Draw> = Vec::new();
+    let view: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 300.0);
+    kept.frame_retained(&mut rt, &mut page, view, &FixedAdvance, &mut draws, None);
+    rt.set_theme_variant(&page, "dark");
+    kept.frame_retained(&mut rt, &mut page, view, &FixedAdvance, &mut draws, None);
+    assert_eq!(link_color(&rt, &page), Some((Some(dark), true)), "the dark words, read again at the frame");
+    rt.set_rich(&mut page, label, text.as_rich_str());
+    assert_eq!(link_color(&rt, &page), Some((Some(dark), true)), "written again: the shown variant's words");
 }
 
 /// The page keeps a format only for a style that can give one: a style for

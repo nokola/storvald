@@ -3874,25 +3874,30 @@ host.rt.set_rich(&mut host.page, title, text.as_rich_str());
   naming a format it has.
 
 **A format from a style.** A format code writes itself is the same in every
-theme. `style_format` reads one from a style of the page's file, in the
-shown theme variant, so a theme that recolors links recolors the links
-code writes too:
+theme. `TextFormat::of_style` names a style of the page's file instead:
+the page reads the style's words when the rich text is written, and again
+when the theme variant changes, so a theme that recolors links recolors
+the links code writes too:
 
 ```rust
-let link: TextFormat = host.ui.style_format(ui::help_page::TextStyle::Link);
+let link: TextFormat = TextFormat::of_style(ui::help_page::TextStyle::Link);
 let mut text: RichText = RichText::new();
 text.push("Read the ");
 text.push_with("guide", &link);
 host.ui.set_rich(ui::help_page::NAMES.help_title, text.as_rich_str());
 ```
 
+- Every word comes from the style: a link that is also bold is a style
+  of the file, `style BoldLink extends=Link, bold=true`.
 - A build writes `enum TextStyle` for a page with styles that give text
   a format: a style with no `for=` and at least one of `font`,
   `font_size`, `font_color`, `background`, `bold`, `italic` and
   `underline`. Its other words are not read.
 - A style's `extends=` parent gives the words the style does not
   write. Its `when` blocks are not read: code's text has no states.
-- A host of its own calls `rt.style_format(&page, TextStyle::Link)`.
+- `host.ui.style_format(TextStyle::Link)` reads a style's words as they
+  are now: a copy, which a theme change leaves as it is. A host of its
+  own calls `rt.style_format(&page, TextStyle::Link)`.
 
 ## Host API (the `gogo-ui` crate)
 
@@ -3999,7 +4004,7 @@ glide freezes mid-flight until the next input.
 | `rt.set_theme_variant(&page, name)`, `rt.theme_color`, `rt.theme_number` | Switch the theme variant; read a theme value from code. |
 | `rt.set_locale`, `rt.translate`, `rt.set_key`, `rt.set_text`, `rt.text_of` | Languages and texts (see Translations). |
 | `rt.set_rich` / `append_rich` / `rich_of` | A Label's rich text: letters in runs of formats (see "Rich text from code"). |
-| `rt.style_format` | The format a style of the page gives text, for a rich text code writes (see "Rich text from code"). |
+| `rt.style_format` | The format a style of the page gives text, as it is now: a copy. A rich text that follows the theme names its style, `TextFormat::of_style` (see "Rich text from code"). |
 | `rt.set_theme_text(&mut page, Theme::name, "…")` | Writes a page value's text: every sentence's `{$name}` and every `text=$name` shows it from the next frame (see "Rich text in a `.gogo` file"). |
 | `rt.set_prop` / `set_prop_instant` / `clear_prop` | Write a property from code through its typed key (`prop::WIDTH`): sliding by its `transition`, at once, and taking the write back. See "Properties from code". |
 | `rt.set_prop_raw` / `set_prop_raw_instant` | The same two writes for a property with no typed key, given as gogo stores it (`PropKey`, `Value`). |

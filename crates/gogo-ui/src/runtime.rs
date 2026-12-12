@@ -930,6 +930,9 @@ pub struct Runtime {
     /// The resolve the sentences' formats were last checked after
     /// (`ResolveChanges::serial`).
     sentences_checked: u64,
+    /// The theme variant the formats of code's rich texts that name a
+    /// style were last read in (`TextFormat::of_style`).
+    styled_variant: StrId,
     /// The format of each `Run` of the sentence being built
     /// (`build_sentences`), by the name its sentence gives it. Kept so
     /// a build allocates nothing.
@@ -1101,6 +1104,7 @@ impl Runtime {
             sentences_built: Vec::new(),
             sentences_checked: u64::MAX,
             run_formats: Vec::new(),
+            styled_variant: NO_STR,
             run_fonts: Vec::new(),
             tap_scratch: Vec::new(),
             tap_key: None,
@@ -1193,6 +1197,7 @@ impl Runtime {
             // Reset — derived again by the next resolve, layout and draw.
             sentences_built: _,
             sentences_checked: _,
+            styled_variant: _,
             run_formats: _,
             run_fonts: _,
             tap_scratch: _,
@@ -3231,7 +3236,7 @@ impl Runtime {
         assert!(page.nodes[node].kind == Kind::Label, "`set_rich` shows a rich text on a Label, and node {node:?} is a {:?}", page.nodes[node].kind);
         let owned: RichId = self.owned_rich.get(node.index()).copied().unwrap_or(NO_RICH);
         let id: RichId = if owned != NO_RICH {
-            if page.rich(owned) == rich && self.writes.iter().rev().find(|(n, p)| *n == node && p.key == PropKey::Text).is_some_and(|(_, p)| p.value == Value::VRich(owned)) {
+            if crate::rich::is_written_as(page.rich(owned), rich) && self.writes.iter().rev().find(|(n, p)| *n == node && p.key == PropKey::Text).is_some_and(|(_, p)| p.value == Value::VRich(owned)) {
                 return;
             }
             page.rich_texts[owned].copy_from(rich);
@@ -3249,7 +3254,50 @@ impl Runtime {
             self.owned_rich[node] = id;
             id
         };
+        self.read_styles(page, id);
         self.set_prop_raw(node, PropKey::Text, Value::VRich(id));
+    }
+
+    /// Fills each format of the rich text `id` that names a style with the
+    /// words the style gives in the shown theme variant
+    /// (`TextFormat::of_style`).
+    ///
+    /// Needed so the page's copy holds words a renderer reads: a renderer
+    /// knows no style.
+    ///
+    /// Returns whether any format names a style.
+    fn read_styles(&mut self, page: &mut Page, id: RichId) -> bool {
+        let mut has_style: bool = false;
+        for index in 0..page.rich_texts[id].as_rich_str().formats().len() {
+            let format: &TextFormat = &page.rich_texts[id].as_rich_str().formats()[index];
+            let Some(style) = format.style else { continue };
+            let tap: Option<NodeId> = format.tap;
+            let mut read: TextFormat = self.style_format_by_name(page, style);
+            read.style = Some(style);
+            read.tap = tap;
+            page.rich_texts[id].formats_mut()[index] = read;
+            has_style = true;
+        }
+        has_style
+    }
+
+    /// Reads the styles of every rich text code wrote again, in the theme
+    /// variant now shown, and marks the Labels whose text had one to be
+    /// laid out again.
+    ///
+    /// Needed so a theme change recolors code's text as it recolors a
+    /// sentence's `Run`s (`TextFormat::of_style`).
+    #[cold]
+    #[inline(never)]
+    fn read_styles_again(&mut self, page: &mut Page) {
+        self.styled_variant = self.variant;
+        for node in 0..self.owned_rich.len() {
+            let id: RichId = self.owned_rich[node];
+            if id != NO_RICH && self.read_styles(page, id) {
+                self.dirty = true;
+                self.pending_rewrites.push(NodeId::new(node as u32));
+            }
+        }
     }
 
     /// Adds `text` to the last run of the rich text `node` shows, in that
@@ -3998,7 +4046,7 @@ impl Runtime {
             let tap: Option<NodeId> = (self.resolved.prop(page, run, PropKey::Url).is_some() || crate::input::event_action(page, run, "activate").is_some()).then_some(run);
             (font, font_size.map(|size| size.0.to_bits()), is_bold, is_italic, is_underlined, color.map(|c| c.0), background.map(|c| c.0), tap).hash(&mut hasher);
             let font: Option<FontKey> = font.map(|font| self.run_font(page, font));
-            self.run_formats.push((name, TextFormat { font, font_size, is_bold, is_italic, color, is_underlined, background, tap }));
+            self.run_formats.push((name, TextFormat { font, font_size, is_bold, is_italic, color, is_underlined, background, tap, style: None }));
         }
         hasher.finish()
     }
@@ -4016,7 +4064,11 @@ impl Runtime {
     /// parent's first; its `when` blocks are not read. Allocates only the
     /// first time a font is named.
     pub fn style_format<S: TextStyleName>(&mut self, page: &Page, style: S) -> TextFormat {
-        let name: StrId = style.id();
+        self.style_format_by_name(page, style.id())
+    }
+
+    /// What `style_format` does, by the id of the style's name.
+    fn style_format_by_name(&mut self, page: &Page, name: StrId) -> TextFormat {
         let Some(&StyleFormat { words: (first, count), .. }) = page.style_formats.iter().find(|format| format.name == name) else {
             panic!("`style_format` reads a style of this page, `{}` is none of them", page.str(name));
         };
@@ -4557,6 +4609,11 @@ impl Runtime {
     /// the second buffer; no retained road there, the full walk each frame
     /// as before. Call after `tick` and the input tick; clears `dirty`.
     pub fn frame_retained(&mut self, page: &mut Page, viewport: RectEpx, text: &dyn TextMeasure, rects: &mut Vec<RectEpx>, draws: &mut Vec<Draw>, split: Option<(NodeId, &mut Vec<Draw>)>) {
+        // Before the resolve, so the Labels it marks are laid out this
+        // frame.
+        if self.styled_variant != self.variant {
+            self.read_styles_again(page);
+        }
         self.resolve_retained(page);
         self.build_sentences(page);
         rects.clear();

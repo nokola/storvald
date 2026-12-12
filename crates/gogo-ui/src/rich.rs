@@ -14,7 +14,8 @@
 use std::ops::Range;
 
 use crate::font_style::FontKey;
-use crate::page::{Color_Straight_Srgb_4xU8_RGBA, NodeId, RichId};
+use crate::page::{Color_Straight_Srgb_4xU8_RGBA, NodeId, RichId, StrId};
+use crate::runtime::TextStyleName;
 use crate::units::{Epx, SizeEpx};
 
 /// How the letters of a run of a rich text are drawn.
@@ -47,11 +48,29 @@ pub struct TextFormat {
     /// Needed in the format so two links of the same color are two places:
     /// each has a format of its own. It neither lays out nor paints.
     pub tap: Option<NodeId>,
+    /// The style of the page's file this format follows (`of_style`): its
+    /// words are the style's, read when the rich text is written on a
+    /// Label and again when the theme changes.
+    ///
+    /// Needed so code's text follows the theme as a sentence's `Run`
+    /// does: a theme that turns dark recolors the links code wrote.
+    pub style: Option<StrId>,
 }
 
 impl TextFormat {
     /// The label's own format: nothing of its own.
-    pub const PLAIN: TextFormat = TextFormat { font: None, font_size: None, is_bold: false, is_italic: false, color: None, is_underlined: false, background: None, tap: None };
+    pub const PLAIN: TextFormat = TextFormat { font: None, font_size: None, is_bold: false, is_italic: false, color: None, is_underlined: false, background: None, tap: None, style: None };
+
+    /// The format the style `style` of a page's file gives text, in the
+    /// theme shown at each frame: `TextFormat::of_style(TextStyle::Link)`.
+    ///
+    /// Needed so code's text follows the theme: the page reads the style's
+    /// words when the rich text is written (`Runtime::set_rich`) and again
+    /// when the theme variant changes. Every word comes from the style; a
+    /// link that is also bold is a style of the file that extends it.
+    pub fn of_style(style: impl TextStyleName) -> TextFormat {
+        TextFormat { style: Some(style.id()), ..TextFormat::PLAIN }
+    }
 
     /// Whether the format moves letters: a font or a size of its own.
     pub fn is_laid_out(&self) -> bool {
@@ -133,6 +152,23 @@ pub const LINE_BOX_LETTER: &str = "\u{FFFC}";
 
 /// No rich text: a node that owns none (`Runtime::set_rich`).
 pub(crate) const NO_RICH: RichId = RichId::new(u32::MAX);
+
+/// Whether `kept`, a rich text as a page holds it, is `written` as code
+/// wrote it: a format that names a style is the same when it names the
+/// same style, whatever words the style gave it.
+///
+/// Needed so writing the same rich text again changes nothing: the page's
+/// copy holds the style's words, code's has none.
+pub(crate) fn is_written_as(kept: RichStr<'_>, written: RichStr<'_>) -> bool {
+    kept.text == written.text
+        && kept.runs == written.runs
+        && kept.boxes == written.boxes
+        && kept.formats.len() == written.formats.len()
+        && kept.formats.iter().zip(written.formats).all(|(kept, written)| match written.style {
+            Some(style) => kept.style == Some(style) && kept.tap == written.tap,
+            None => kept == written,
+        })
+}
 
 /// A rich text borrowed: its text, its runs and its formats, checked to fit
 /// together (`RichStr::new`).
@@ -286,6 +322,12 @@ impl RichText {
     /// (`Runtime::frame_retained`).
     pub(crate) fn boxes_mut(&mut self) -> &mut [LineBox] {
         &mut self.boxes
+    }
+
+    /// Its formats, to fill in the words of the ones that name a style
+    /// (`Runtime::set_rich`).
+    pub(crate) fn formats_mut(&mut self) -> &mut [TextFormat] {
+        &mut self.formats
     }
 
     /// Adds a box for `node` in `format`: one letter in the line, as wide
