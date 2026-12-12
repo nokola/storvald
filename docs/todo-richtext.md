@@ -75,17 +75,17 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT2: How one paragraph is kept in memory | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): one string and runs, each rich text with its own looks; built 2026-12-12 overnight (RT11 step 2); GitHub's counts of the fix (`958f2c5`) within 0.1 % but one; starting the program 0.35 % dearer and a plain label's draw 5 % slower accepted by the user 2026-12-12; was TODO | DESIGN | every later part (lay-out, draw, taps, code) is built on it |
 | RT3: How a sentence with parts is translated | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, counts not in this build; built 2026-12-12 overnight (step 3); PENDING - a picture test in a right-to-left language (no font for it yet); was TODO | DESIGN | a sentence cut into pieces is translated piece by piece and reads wrong in languages with another word order |
 | RT4: A picture or a widget inside a line | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; built 2026-12-12 overnight (step 4); PENDING - a box in a rich text code writes, a box written more than once, GitHub's run; was TODO | DESIGN | "Press ✓ to save" with the app's own picture cannot be written |
-| RT5: Rich text from Rust | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): with RT2, looks in each rich text; built 2026-12-12 overnight (step 2): `set_rich`, `append_rich`, `rich_of`; a look by a style's name built overnight (step 3): `style_look`; GitHub's run of it red for `set_screen`, fixed in step 4; GitHub's run after the fix green (`2480e57`); `TextLook` to be renamed `TextFormat` (the user's idea 2026-12-12); a format that names its style (the user 2026-12-12); PENDING - both built; was TODO | DESIGN | a reply or a file read at run time shows as plain text |
+| RT5: Rich text from Rust | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): with RT2, looks in each rich text; built 2026-12-12 overnight (step 2): `set_rich`, `append_rich`, `rich_of`; a look by a style's name built overnight (step 3): `style_look`; GitHub's run of it red for `set_screen`, fixed in step 4; GitHub's run after the fix green (`2480e57`); `TextLook` renamed `TextFormat` (the user's idea) and a format that names its style (`TextFormat::of_style`) built 2026-12-12; PENDING - GitHub's run; was TODO | DESIGN | a reply or a file read at run time shows as plain text |
 | RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); built 2026-12-11: a short label laid out once for its measures and its draw, a lay-out that answers every width that breaks its lines the same, `#bold` and `#italic` out of a lay-out's key; the user 2026-12-11 picked groups of paragraphs of a few KB (open point 12), built 2026-12-11; PENDING - how long kept lay-outs live: measured 2026-12-11 (today's rule makes a scroll of a long text wait 229 ms); the user 2026-12-12: build the proposed rule (drop by use), built 2026-12-12; GitHub's run of `6f3c2fc` green; was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
 | RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the list of blocks, built with RT9 overnight (step 5); the user 2026-12-09: gigabytes are left room for, megabytes are built; was TODO | DESIGN | a big file is laid out whole before its first line shows |
 | RT8: Editing | P3 | <span style='color:orange'>LATER</span> | DESIGN | an Input is one line of plain text |
 | RT9: Markdown and other text made at run time | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, `pulldown-cmark`; to build overnight (step 5); the reader in gogo, its feature on by default (the user 2026-12-12); the formats' defaults in gogo (the user 2026-12-12); was TODO | DESIGN | a Markdown file and an AI's reply show their stars |
-| RT10: A tap on a part of a text | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; the user 2026-12-09: a `Run` takes `url=` for a hyperlink; built 2026-12-12 overnight (step 4); GitHub's runs read, the list page's open accepted (the user 2026-12-12); PENDING - Tab and Enter on a `Run`, `on:run_activate=`, `url=` with `on:activate=` and `event.prevent_default()`; was TODO | DESIGN | a link in a sentence is a Button between two Labels |
+| RT10: A tap on a part of a text | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; the user 2026-12-09: a `Run` takes `url=` for a hyperlink; built 2026-12-12 overnight (step 4); GitHub's runs read, the list page's open accepted (the user 2026-12-12); `url=` with `on:activate=` and `event.prevent_default()` built 2026-12-12; PENDING - Tab and Enter on a `Run`, `on:run_activate=`, GitHub's run; was TODO | DESIGN | a link in a sentence is a Button between two Labels |
 | RT11: Order of building | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): steps 2 to 5 in order, built overnight 2026-12-12; was TODO | DESIGN | — |
 | RT12: Storvald as a viewer and an editor of code and rich text | P2 | <span style='color:red'>TODO</span> the user 2026-12-11: "Not sure when exactly"; kept in view for every point | DESIGN | Storvald's window cannot show a source file to read, select and copy from |
 | RT13: Pictures and previews inside code | P3 | <span style='color:red'>TODO</span> the user 2026-12-11: an idea, its spelling "likely not final"; kept in view for every point | DESIGN | a comment that names a picture shows as its letters |
 | RT14: Bold and italic are drawn, not laid out | P3 | <span style='color:red'>TODO</span> the user 2026-12-12: "ok for now", look into it if needed | DESIGN | bold words sit a little tighter than a font's own bold face would set them |
-| RT15: A value's isolate marks in the text code reads | P3 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the ideal way, isolation in the layout, built now; was TODO | DESIGN | `text_of` returns two invisible letters around a sentence's value; a test that compares words fails |
+| RT15: A value's isolate marks in the text code reads | P3 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the ideal way, isolation in the layout; built 2026-12-12 (`TextFormat::is_isolated`); PENDING - GitHub's run; was TODO | DESIGN | `text_of` returns two invisible letters around a sentence's value; a test that compares words fails |
 
 ## The points
 
@@ -754,7 +754,15 @@ For goal 5, PROPOSED by Claude, not agreed:
     - Storvald's full run 2,105 passed, its packages run 1,787 and
       FanRust's 2,777, all passed; clippy has nothing on the changed
       lines.
-    - PENDING - a box in a rich text code writes; GitHub's run.
+    - GitHub's run of `732777c` (2026-12-12): perf green, every count
+      within 0.1 % of `1478579`'s run: a first frame of the list page
+      +0.045 %, of the controls page +0.049 %, compiling the controls page
+      +0.009 %, starting the program +0.031 %, a text change +0.071 %;
+      opening the list page −0.39 % (the `memcmp` of `2480e57`'s run went
+      away), leaving a page and coming back −0.70 %. Windows' and the
+      packages' test jobs passed (Linux and macOS red as before, SV119).
+    - PENDING - a box in a rich text code writes; a box written more than
+      once.
 
 - P2 · <span style='color:red'>TODO</span> · **RT5: Rich text from Rust.**
   Today: `Runtime::set_text(page, node, "…")` writes a literal and
@@ -850,6 +858,12 @@ For goal 5, PROPOSED by Claude, not agreed:
     `QTextCharFormat`); "look" was gogo's own. `TextStyle` stays the
     name of a page's styles that format text. PENDING - built after
     RT4's commit.
+    - Built 2026-12-12 by Claude (`c10faf5`): every name above, in 32
+      files of code, tests, examples and docs; the test file
+      `style_looks.rs` is `style_formats.rs`; TurboDot's generated test
+      page written again. "Look" stays where it means a frame's resolved
+      look (`KeptFrame::look`, `LookCopy`, a control's default look).
+      Breaks: every name above.
   - Found 2026-12-12 by Claude, explaining `style_look` to the user: a
     look code reads from a style is a copy, its colors those of the
     theme variant shown when it was read. Switched to `dark` after it,
@@ -877,6 +891,13 @@ For goal 5, PROPOSED by Claude, not agreed:
     - **`style_format` stays**, a reader of a style's words as they are
       now (a copy, for code that wants the color itself); a rich text
       that follows the theme uses `of_style`.
+  - Built 2026-12-12 by Claude (`edd9db9`): `TextFormat::of_style` and
+    the field `TextFormat::style`; `set_rich` reads the style's words
+    into the page's copy, and the first frame after a theme change reads
+    them again. Test `a_rich_text_in_a_styles_format_follows_the_theme`
+    (2 rules broken one at a time, each red); the tour's example and
+    REFERENCE.md use `of_style`. Breaks: `TextFormat` has a new field
+    (a literal with no `..` no longer compiles).
 
 - P1 · <span style='color:lightgreen'>DONE</span> · **RT6: What the engine keeps, and what a look may cost.**
   Today (built 2026-12-09): a text of 64 bytes or more keeps one
@@ -1693,6 +1714,17 @@ For goal 5, PROPOSED by Claude, not agreed:
     `handle` keeps its shape: `PageEvent` gets a lifetime that a
     signature need not write. A host of its own reads `url_of` and
     picks its order.
+  - Built 2026-12-12 by Claude (`e760017`, `7eafd63`): G2032 retired;
+    a page's handlers run first, then TurboDot opens the address unless
+    one of them called `event.prevent_default()`. The tour's guide link
+    has a handler that keeps the address closed with no network (test
+    `a_link_with_a_handler_opens_its_address_unless_the_handler_keeps_it_closed`,
+    2 rules broken one at a time, each red). Breaks: `PageEvent` has a
+    lifetime and a field of TurboDot's own, so code that hands a page an
+    event itself makes it with `PageEvent::new(handler, kind, node)`
+    (FanRust's four tests that wrote it field by field call it now).
+    Not built: a widget's own code cannot keep the address closed (it
+    gets no page event); a page's handler of the widget's signal can.
 
 - P2 · <span style='color:red'>TODO</span> · **RT11: Order of building.**
   PROPOSED by Claude, not agreed. Each is one unit with its own tests:
@@ -1734,6 +1766,18 @@ For goal 5, PROPOSED by Claude, not agreed:
     box written more than once (RT4); isolation in the layout (RT15);
     Markdown and its view (RT9, RT7); a box in a rich text code writes
     (RT4).
+    - Claude, 2026-12-12 afternoon: isolation (RT15) moved before a box
+      written more than once (RT4), and Markdown's reader before it too:
+      a box drawn at several places needs a place for each in the frame,
+      more work than thought; isolation and the reader are what the
+      user asked for first.
+    - Built 2026-12-12 afternoon and pushed together: `TextFormat`
+      (RT5), `url=` with `on:activate=` (RT10), a format that names its
+      style (RT5), isolation in the layout (RT15). Storvald's full run
+      2,109 passed, its packages run 1,789 and FanRust's 2,780 (its four
+      tests that wrote a `PageEvent` field by field call
+      `PageEvent::new`), all passed; clippy has nothing on the changed
+      lines.
 
 - P2 · <span style='color:red'>TODO</span> · **RT12: Storvald as a viewer and an editor of code and rich text.**
   The user, 2026-12-11: "I'm also thinking of using storvald as
@@ -1834,6 +1878,34 @@ For goal 5, PROPOSED by Claude, not agreed:
     do it? what's ideal correct long-term case?"
   - The user, 2026-12-12 midday: "do the ideal long term way now".
     DECIDED (the user): way B, built now.
+  - DECIDED by Claude 2026-12-12 (the user away), for the user's
+    review, found before building way B:
+    - **Isolation is a word of a format**, `TextFormat::is_isolated`, so
+      code isolates a user's name in a chat line as a sentence isolates
+      `{$name}`. A run whose format is isolated never grows into the run
+      before it: two values side by side stay two isolates.
+    - **The text engine adds the two marks in its own copy of the
+      letters** when it lays a rich text out (and when it makes its
+      lines, which read the same copy): the page's letters, `text_of`
+      and `rich_of` hold none. A rich text with no isolated run is laid
+      out from its own letters, as before.
+    - **Isolation does not make a text "laid out"** (`is_laid_out`, a
+      font or a size): a sentence with a value is still measured as its
+      plain letters, which the marks never widened; the lay-out's key
+      (`rich_keys`) counts it.
+  - Built 2026-12-12 by Claude (`19e51e2`): `TextFormat::is_isolated`;
+    a sentence's value is a run in an isolated format; the text engine
+    lays such a run out between U+2068 and U+2069 in its own copy of the
+    letters (`laid_out_letters`), and makes its lines from the same copy.
+    `text_of` of "Saved to **{$file_name}**" is "Saved to notes.md".
+    Tests: gogo-text's
+    `an_isolated_run_keeps_its_direction_apart_with_no_mark_in_its_letters`
+    (a Hebrew sentence: laid out as the letters with their marks, and
+    the "!" moves without them), `rich.rs`'s
+    `an_isolated_run_never_grows_into_the_run_before_it`, the sentence
+    tests' letters with no mark. 4 rules broken one at a time, each red.
+    Breaks: `TextFormat` has a new field; `text_of` and `rich_of` of a
+    sentence with a value return no marks.
 
 ## What is out there
 
