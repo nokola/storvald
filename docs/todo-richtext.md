@@ -351,6 +351,33 @@ For goal 5, PROPOSED by Claude, not agreed:
     compiler hands it out as static data; a `.gogo` style is copied in
     by its name. The other choices were the page's table and a table
     of the engine's.
+  - DECIDED by Claude 2026-12-12 (overnight), for the user's review,
+    found while building step 2:
+    - **A rich text is a value of its own** (`Value::VRich`), written to
+      `text=` as a plain text is; the page keeps the rich texts
+      (`Page::rich_texts`), as it keeps its strings. A rich text shows on
+      a Label only in this build: `set_rich` on another kind stops the
+      program, as a write of the wrong kind does today.
+    - **A look's `None` is the label's own**: no font, no size, no color
+      in a look means the label's. Bold and italic add to the label's.
+    - **A rich text is laid out whole, however long**: it is not cut
+      into groups of paragraphs (RT6). A long text with looks is RT7's
+      list of blocks, each block a rich paragraph.
+    - **A rich text makes the quads of all its lines at its first
+      draw**, not only of the lines in view: a paragraph is short, and
+      a long text is blocks (RT7).
+    - **A line of a rich text is as tall as its runs need**: every run
+      sits on one baseline, and a bigger run makes its line taller
+      (`parley`'s own rule, CSS's). A plain text keeps the engine's rule
+      of today (every line one height), so no plain label moves a pixel.
+    - **Color, underline and background only paint**: a look that
+      changes them changes no lay-out. Bold and italic too (the engine's
+      bold and italic are drawn, not laid out). Font and size lay out.
+    - **An underline and a background are rectangles the engine hands
+      out beside the glyphs** (`RunRect`): a renderer fills them, the
+      backgrounds and underlines under the letters. Their place comes
+      from the run's own font: an underline where the font says, a
+      background from the font's top to its bottom.
 
 - P1 · <span style='color:red'>TODO</span> · **RT3: How a sentence with parts is translated.**
   Today a string carries a key (`"new stroke"/newStroke`), the literal
@@ -456,6 +483,14 @@ For goal 5, PROPOSED by Claude, not agreed:
   DESIGN, confidence medium.
   - DECIDED 2026-12-12 (the user): built with RT2 (step 2), the looks
     in each rich text (RT2). The names are Claude's.
+  - DECIDED by Claude 2026-12-12 (overnight), for the user's review,
+    found while building step 2: **a look by a style's name waits for
+    step 3.** A `.gogo` style is spent at build time today: its words
+    are copied onto the nodes that wear it, and nothing of it is kept
+    for code to read by name. Step 3 makes the compiler keep a style's
+    text words for a `Run`, and code reads them by the same name then.
+    In step 2 code writes a look itself, its colors from the theme:
+    `TextLook { color: rt.theme_color(&page, THEME::accent), is_underlined: true, ..TextLook::default() }`.
 
 - P1 · <span style='color:lightgreen'>DONE</span> · **RT6: What the engine keeps, and what a look may cost.**
   Today (built 2026-12-09): a text of 64 bytes or more keeps one
