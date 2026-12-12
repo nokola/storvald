@@ -74,7 +74,7 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT1: How a rich text is written in a `.gogo` file | P1 | <span style='color:deepskyblue'>DECIDED</span> way C, `text=rich"…"`, one quote or three and more for every string, `**bold**`, `{$value}`, `Run`, `[words](name)` (the user 2026-12-09); `*italic*` (the user 2026-12-12); counts not in the first build (RT3); built 2026-12-12 overnight (RT11 step 3); taps on a `Run` and `{name}` built overnight (step 4, RT10 and RT4) | DESIGN | no bold word, link or picture in a sentence; a sentence is several Labels in a Row that do not wrap as one |
 | RT2: How one paragraph is kept in memory | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): one string and runs, each rich text with its own looks; built 2026-12-12 overnight (RT11 step 2); GitHub's counts of the fix (`958f2c5`) within 0.1 % but one; starting the program 0.35 % dearer and a plain label's draw 5 % slower accepted by the user 2026-12-12; was TODO | DESIGN | every later part (lay-out, draw, taps, code) is built on it |
 | RT3: How a sentence with parts is translated | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, counts not in this build; built 2026-12-12 overnight (step 3); PENDING - a picture test in a right-to-left language (no font for it yet); was TODO | DESIGN | a sentence cut into pieces is translated piece by piece and reads wrong in languages with another word order |
-| RT4: A picture or a widget inside a line | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; built 2026-12-12 overnight (step 4); PENDING - a box in a rich text code writes, a box written more than once, GitHub's run; was TODO | DESIGN | "Press ✓ to save" with the app's own picture cannot be written |
+| RT4: A picture or a widget inside a line | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; built 2026-12-12 overnight (step 4); a box written more than once and a box in a rich text code writes built 2026-12-12; PENDING - GitHub's run; was TODO | DESIGN | "Press ✓ to save" with the app's own picture cannot be written |
 | RT5: Rich text from Rust | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): with RT2, looks in each rich text; built 2026-12-12 overnight (step 2): `set_rich`, `append_rich`, `rich_of`; a look by a style's name built overnight (step 3): `style_look`; GitHub's run of it red for `set_screen`, fixed in step 4; GitHub's run after the fix green (`2480e57`); `TextLook` renamed `TextFormat` (the user's idea) and a format that names its style (`TextFormat::of_style`) built 2026-12-12, GitHub's run green (`1c57e09`); was TODO | DESIGN | a reply or a file read at run time shows as plain text |
 | RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); built 2026-12-11: a short label laid out once for its measures and its draw, a lay-out that answers every width that breaks its lines the same, `#bold` and `#italic` out of a lay-out's key; the user 2026-12-11 picked groups of paragraphs of a few KB (open point 12), built 2026-12-11; PENDING - how long kept lay-outs live: measured 2026-12-11 (today's rule makes a scroll of a long text wait 229 ms); the user 2026-12-12: build the proposed rule (drop by use), built 2026-12-12; GitHub's run of `6f3c2fc` green; was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
 | RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the list of blocks, built with RT9 overnight (step 5); the user 2026-12-09: gigabytes are left room for, megabytes are built; was TODO | DESIGN | a big file is laid out whole before its first line shows |
@@ -736,8 +736,9 @@ For goal 5, PROPOSED by Claude, not agreed:
       the build sees no translation. A value and a `Run` may still be
       written any number of times.
   - Built 2026-12-12 by Claude (`76f81cb`), as decided above: the
-    compiler's copies (`save#2`), the k-th `{save}` laid out as the k-th, a page's
-    `NAMES` without the copies, `check_translation` counting boxes, G2035
+    compiler's copies (`save#2`), the k-th `{save}` laid out as the k-th,
+    a page's `NAMES` without the copies, `check_translation` counting
+    boxes, G2035
     for a box that can be pressed or focused or has a `when` or an `on:`
     line. Docs: REFERENCE.md's `{name}` bullet, gogo-errors.md G2035.
     Tests: `line_boxes.rs`'s `a_picture_written_twice_sits_at_each_place`
@@ -745,6 +746,62 @@ For goal 5, PROPOSED by Claude, not agreed:
     `a_translation_writes_a_box_as_often_as_the_english` and
     `each_place_of_a_box_is_its_own_child`. 5 rules broken one at a time,
     each red. PENDING - the full test run; GitHub's run.
+    - Storvald's full run 2,119 passed, its packages run 1,799. FanRust's
+      run stopped at one failure, the text page's restore test (SV99), a
+      checksum of the painting after a keep: alone it passed three times
+      in three, and FanRust's whole run again passed 2,790 of 2,790. The
+      test can fail when the whole run loads the PC; PENDING - look at
+      what it waits for.
+
+  - DECIDED by Claude 2026-12-12 (the user away), for the user's
+    review, a box in a rich text code writes:
+    - **Code places a Label's child with `RichText::push_box(child)`**
+      (`push_box_with(child, &format)` gives the box's letter a format):
+      any child of the Label in the `.gogo` file that is no `Run`, by the
+      id code has for it.
+    - **A Label's child sits in its line or nowhere.** A child that no
+      box of the shown text places is `gone`: not drawn, pressed or
+      reached by Tab. One Label can hold a check mark and a cross, and
+      code's text shows one of them. Unlike before: a child of a Label
+      whose text had no box was laid over the Label; no `.gogo` file in
+      Storvald or FanRust has one.
+    - **Every Label's child is checked as a box**: `fill` (G2033) and
+      `valign=top` or `bottom` (G2034) do not build in a Label of a
+      plain text either.
+    - **`set_rich` stops the program** for a box that holds no child of
+      the Label, holds a `Run`, or holds a child another box holds (a
+      child has one place), as it does for a node that is no Label.
+    - The other way, not taken: a child no box places stays laid over
+      the Label, and code hides it by hand. The check mark and the cross
+      would both show until it did.
+  - Built 2026-12-12 by Claude (`eaa4feb`), as decided above. The
+    compiler lists every Label that holds a box (`Page::box_labels`,
+    rows cloned since too). A resolve writes `gone` on each child no box
+    places, after code's writes (`hide_unplaced`), so a page with no
+    such Label pays one length check. The frame road writes the boxes'
+    room into code's text as into a sentence's.
+    - Found while building, and fixed: the kept layout did not place a
+      Label's children again when its text changed and its size held,
+      so a box stayed where it was while its words moved. It showed on
+      every code text that moves a box, and on a sentence in a Label of
+      a written size whose words a `Run`'s `bold` moves. A Label in
+      `Page::box_labels` whose text alone changed now places its
+      children again.
+    - Breaks: `RichText::push_box(node, format)` (inside the crate) is
+      `push_box_with(node, format)`, and `push_box(node)` is public;
+      `StaticPage` and `Page` gained `box_labels`; G2033 and G2034 are
+      about any Label's child.
+    - Docs: REFERENCE.md "A picture in the line" under "Rich text from
+      code", its example cut from `docs/examples/host_tour.rs`
+      (`rich_tour`); gogo-errors.md G2033 and G2034.
+    - Tests: `line_boxes.rs`'s
+      `a_text_code_writes_places_the_pictures_it_names`,
+      `a_child_no_box_places_is_not_pressed_or_reached_by_tab`,
+      `a_labels_child_needs_a_place_in_a_line_whoever_writes_the_text`,
+      `a_box_of_a_node_outside_the_label_stops_the_program`,
+      `a_child_in_two_boxes_stops_the_program`. 5 rules broken one at a
+      time, each red.
+    - PENDING - the full test run; GitHub's run.
   - Built 2026-12-12 by Claude (overnight, step 4): a box in a line, as
     decided above.
     - A sentence's `{name}` lays the Label's child `name` into its line
@@ -792,6 +849,8 @@ For goal 5, PROPOSED by Claude, not agreed:
       packages' test jobs passed (Linux and macOS red as before, SV119).
     - PENDING - a box in a rich text code writes; a box written more than
       once.
+      - Both built 2026-12-12: a box written more than once (`76f81cb`),
+        a box in a rich text code writes (`eaa4feb`), below.
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **RT5: Rich text from Rust.**
   Today: `Runtime::set_text(page, node, "…")` writes a literal and
@@ -1614,6 +1673,18 @@ For goal 5, PROPOSED by Claude, not agreed:
     - PENDING - the view that lays out only the blocks in view (RT7); a
       press on a Markdown link; the `.gogo` spelling; Storvald's window
       showing its files and replies with it; GitHub's run.
+    - GitHub's run of `57d5d27` (2026-12-12): the perf job red. A slid
+      frame +0.31 % (2,286 to 2,293 instructions) and leaving a page and
+      coming back +0.20 % (98,838 to 99,036), both in glibc's `memcmp`
+      alone (+7, +210): the class of `fd95f68`'s rise (RT10, PENDING -
+      the user's call). Below the line, one change in gogo's own code:
+      the compare of a `Placement` went out of line, as the new modules
+      moved what the compiler inlines (a slice compare of
+      `[Option<Epx>; 4]` +8,844 instructions in a scroll step,
+      `LookCopy::diff` −2,814: +0.18 %). Fixed in `a773045`:
+      `Placement`'s compare written out, each margin on its own. Windows'
+      and the packages' test jobs passed (Linux and macOS red as before,
+      SV119).
 
 - P2 · <span style='color:red'>TODO</span> · **RT10: A tap on a part of a text.**
   USER SEES: a link in a sentence is a Button between two Labels today.
