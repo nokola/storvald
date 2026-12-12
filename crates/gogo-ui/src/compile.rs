@@ -5884,28 +5884,23 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    /// Lists every Label that holds a child that is no `Run`
-    /// (`Page::box_labels`), and checks each such child of a Label whose
-    /// text is no sentence as a box code may lay into its line
+    /// Checks each box of a Label whose text is no sentence
+    /// (`Page::box_labels`) as a box code may lay into its line
     /// (`RichText::push_box`).
     ///
     /// Needed because a Label's child sits in its line or nowhere, so it
     /// needs a place in a line whoever writes the text. A sentence's
     /// boxes are checked with the sentence (`check_line_boxes`).
-    fn list_box_labels(&mut self) {
-        for index in 0..self.page.nodes.len() {
-            let id: NodeId = NodeId::from_index(index);
-            let parent: NodeId = self.page.nodes[id].parent;
-            if parent == NO_NODE || self.page.nodes[parent].kind != Kind::Label || self.page.nodes[id].kind == Kind::Run {
+    fn check_boxes_for_code(&mut self) {
+        for label in self.page.box_labels.clone() {
+            if self.page.sentences.iter().any(|sentence| sentence.label == label) {
                 continue;
             }
-            if !self.page.box_labels.contains(&parent) {
-                self.page.box_labels.push(parent);
-            }
-            if !self.page.sentences.iter().any(|sentence| sentence.label == parent) {
-                let written: &str = self.page.str(self.page.nodes[id].name);
-                let name: String = if written.is_empty() { self.page.str(self.page.nodes[id].type_name).to_string() } else { written.to_string() };
-                self.check_box_place(id, &name);
+            let boxes: Vec<NodeId> = self.page.children(label).filter(|child| self.page.nodes[*child].kind != Kind::Run).collect();
+            for child in boxes {
+                let written: &str = self.page.str(self.page.nodes[child].name);
+                let name: String = if written.is_empty() { self.page.str(self.page.nodes[child].type_name).to_string() } else { written.to_string() };
+                self.check_box_place(child, &name);
             }
         }
     }
@@ -7510,7 +7505,7 @@ impl<'a> Compiler<'a> {
                 self.error("G2028", c.line, format!("a `Run` holds nothing — it formats its Label's words, it is not a box; put `{}` beside the Label", c.type_word));
             }
         }
-        let box_places: Vec<String> = if kind == Kind::Label { sentence_boxes(n) } else { Vec::new() };
+        let box_places: Vec<String> = if kind == Kind::Label && !n.children.is_empty() { sentence_boxes(n) } else { Vec::new() };
         for c in &n.children {
             match c {
                 AstItem::Node(c) if c.type_word == "when" || c.type_word == "transition" || c.type_word == "theme" => {}
@@ -7666,7 +7661,7 @@ impl<'a> Compiler<'a> {
                     // A box the Label's sentence writes more than once: a
                     // copy for each place after the first (`save#2`, …),
                     // laid out, drawn and placed as any child.
-                    if let Some(name) = &c.name {
+                    if !box_places.is_empty() && let Some(name) = &c.name {
                         let places: usize = box_places.iter().filter(|written| *written == name).count();
                         for place in 2..=places {
                             let copy: AstNode = AstNode { name: Some(format!("{name}#{place}")), ..c.clone() };
@@ -8428,7 +8423,8 @@ impl<'a> Compiler<'a> {
         // whole (a row keeps every node's offset from its root). The order
         // among a repeat's children is invisible: only `empty { }` shows,
         // and only until rows arrive.
-        let is_repeat: bool = self.page.nodes[id].kind == Kind::Repeat;
+        let kind: Kind = self.page.nodes[id].kind;
+        let is_repeat: bool = kind == Kind::Repeat;
         if is_repeat {
             children.sort_by_key(|c| c.node.kind != Kind::Empty);
         }
@@ -8442,6 +8438,9 @@ impl<'a> Compiler<'a> {
             slots.push((cid, child.children));
         }
         self.page.nodes[id].children = (first, count);
+        if kind == Kind::Label && (first..first + count).any(|child| self.page.nodes[child as usize].kind != Kind::Run) {
+            self.page.box_labels.push(id);
+        }
         if is_repeat && slots.len() > 1 {
             slots.rotate_right(1); // the template (last) lays out first
         }
@@ -9999,7 +9998,7 @@ impl<'a> Compiler<'a> {
             }
         }
         self.place_sentences();
-        self.list_box_labels();
+        self.check_boxes_for_code();
         self.place_style_formats();
         for (node, key, root, step) in std::mem::take(&mut self.pending_follows) {
             if let Some(rid) = self.page.find(&root) {

@@ -2709,8 +2709,8 @@ pub struct Page {
     /// where a frame seats them (`crate::popup`), and no walk of its
     /// nodes.
     pub popups: Vec<NodeId>,
-    /// Every Label that holds a child that is no `Run`, in node order,
-    /// then those of rows cloned since.
+    /// Every Label that holds a child that is no `Run`, in the order the
+    /// compiler placed them, then those of rows cloned since.
     ///
     /// Needed as a list so a page with no such Label pays one length
     /// check a resolve, where a child no box of its Label's text places
