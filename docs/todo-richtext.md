@@ -72,7 +72,7 @@ For goal 5, PROPOSED by Claude, not agreed:
 | Title | Pri | Status | Class | If left as-is (what the user hits) |
 |---|---|---|---|---|
 | RT1: How a rich text is written in a `.gogo` file | P1 | <span style='color:deepskyblue'>DECIDED</span> way C, `text=rich"…"`, one quote or three and more for every string, `**bold**`, `{$value}`, `Run`, `[words](name)` (the user 2026-12-09); `*italic*` (the user 2026-12-12); counts not in the first build (RT3); built 2026-12-12 overnight (RT11 step 3); taps on a `Run` built overnight (step 4, RT10); PENDING - `{name}` (step 4, RT4) | DESIGN | no bold word, link or picture in a sentence; a sentence is several Labels in a Row that do not wrap as one |
-| RT2: How one paragraph is kept in memory | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): one string and runs, each rich text with its own looks; built 2026-12-12 overnight (RT11 step 2); GitHub's counts of the fix (`958f2c5`) within 0.1 % but one; PENDING - the user's word on starting the program 0.35 % dearer; was TODO | DESIGN | every later part (lay-out, draw, taps, code) is built on it |
+| RT2: How one paragraph is kept in memory | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): one string and runs, each rich text with its own looks; built 2026-12-12 overnight (RT11 step 2); GitHub's counts of the fix (`958f2c5`) within 0.1 % but one; starting the program 0.35 % dearer and a plain label's draw 5 % slower accepted by the user 2026-12-12; was TODO | DESIGN | every later part (lay-out, draw, taps, code) is built on it |
 | RT3: How a sentence with parts is translated | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, counts not in this build; built 2026-12-12 overnight (step 3); PENDING - a picture test in a right-to-left language (no font for it yet); was TODO | DESIGN | a sentence cut into pieces is translated piece by piece and reads wrong in languages with another word order |
 | RT4: A picture or a widget inside a line | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; to build overnight (step 4); was TODO | DESIGN | "Press ✓ to save" with the app's own picture cannot be written |
 | RT5: Rich text from Rust | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): with RT2, looks in each rich text; built 2026-12-12 overnight (step 2): `set_rich`, `append_rich`, `rich_of`; a look by a style's name built overnight (step 3): `style_look`; GitHub's run of it red for `set_screen`, fixed in step 4; PENDING - GitHub's run after the fix; was TODO | DESIGN | a reply or a file read at run time shows as plain text |
@@ -394,7 +394,7 @@ For goal 5, PROPOSED by Claude, not agreed:
       step 3 (under RT5). `url=` and taps on a `Run` built (step 4,
       under RT10). PENDING - `{name}` (step 4, RT4).
 
-- P1 · <span style='color:red'>TODO</span> · **RT2: How one paragraph is kept in memory.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **RT2: How one paragraph is kept in memory.**
   Today a Label's text is one string id in the draw command
   (`Draw::Text { text: StrId, key: KeyId, font_size, color, … }`), and
   the engine's input is one string, one font, one size.
@@ -537,6 +537,8 @@ For goal 5, PROPOSED by Claude, not agreed:
       road is a field more in a line's place (`LinePlace::baseline`)
       and where the code lands: one build measured 177 µs and 184 µs in
       two sessions.
+      - DECIDED 2026-12-12 (the user): accepted ("plain label draw
+        alone - accept cost").
     - Tests: `crates/gogo-text/tests/rich_text.rs` (11),
       `crates/gogo-ui/tests/rich_text.rs` (9),
       `crates/gogo-ui/tests/rich_allocations.rs` (RT5's check: a buffer
@@ -562,6 +564,8 @@ For goal 5, PROPOSED by Claude, not agreed:
       style builder moves 170 more. Not chased: 2,500 instructions once
       a start.
     - PENDING - the user's word on starting the program 0.35 % dearer.
+      - DECIDED 2026-12-12 (the user): accepted ("start program cost -
+        accept").
 
 - P1 · <span style='color:red'>TODO</span> · **RT3: How a sentence with parts is translated.**
   Today a string carries a key (`"new stroke"/newStroke`), the literal
@@ -1335,6 +1339,26 @@ For goal 5, PROPOSED by Claude, not agreed:
     view are laid out; a reply that grows adds to its last block;
     Storvald's window uses it. The other choices were a small reader of
     Storvald's own and a plan with no build.
+  - DECIDED by Claude 2026-12-12 (overnight), for the user's review,
+    found before building step 5:
+    - **The list of blocks is gogo's** (`gogo_ui::Blocks`: each block a
+      kind and a rich text, asked by number, the last one grown in
+      place); **the Markdown reader is TurboDot's**, behind a feature
+      `markdown`, so a program with no Markdown builds no
+      `pulldown-cmark`.
+    - **Kinds of block**: paragraph, heading 1 to 6, quote, list item (its
+      depth, its number or a bullet), code block, rule. A table, a
+      picture and raw HTML show their source text as a paragraph in this
+      build: a table and a big picture are RT7's rows between
+      paragraphs, later.
+    - **Looks come from the program**, as one value (`MarkdownLooks`: a
+      look for each heading, code, a quote, a link), with a default; a
+      program fills it from its styles with `style_look` (RT5). A widget
+      in TurboDot cannot name a page's own `TextStyle`.
+    - **Only blocks in view are laid out**: gogo's `List` and `repeat`
+      measure every row, so the view keeps a few rows and gives them the
+      blocks in view as the reader scrolls, with a guessed height for
+      the blocks above and below. Built after the reader.
 
 - P2 · <span style='color:red'>TODO</span> · **RT10: A tap on a part of a text.**
   USER SEES: a link in a sentence is a Button between two Labels today.
@@ -1465,6 +1489,20 @@ For goal 5, PROPOSED by Claude, not agreed:
       `url` is last now (step 4's next commit). Windows' and the
       packages' test jobs passed. PENDING - GitHub's run after it; Tab
       and Enter on a `Run`; `on:run_activate=`.
+    - GitHub's run of `0060cfd` (`url` last, 2026-12-12): green, and the
+      list page's open did not come back (1,833,454 instructions, +0.39 %
+      on `fd95f68`): `url`'s place was not the cause. `memcmp` fell in
+      every other scenario (a still frame −286, a first frame of the
+      list page −2,884) and rose only in the list page's two opens
+      (+7,010, +6,734). On this PC the open runs the same calls and 527
+      fewer instructions of gogo's own code. Not found: no change of
+      step 4 compares more strings there. Maybe where the open's strings
+      sit in memory (glibc's `memcmp` takes a longer road near a page's
+      edge, and step 4 made two structs bigger), not proven. PENDING -
+      the user's call: look further (a Linux machine with Valgrind would
+      say which call), or accept it.
+      - DECIDED 2026-12-12 (the user): accepted ("accept list page open
+        costs").
 
 - P2 · <span style='color:red'>TODO</span> · **RT11: Order of building.**
   PROPOSED by Claude, not agreed. Each is one unit with its own tests:
