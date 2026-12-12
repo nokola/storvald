@@ -71,17 +71,17 @@ For goal 5, PROPOSED by Claude, not agreed:
 
 | Title | Pri | Status | Class | If left as-is (what the user hits) |
 |---|---|---|---|---|
-| RT1: How a rich text is written in a `.gogo` file | P1 | <span style='color:deepskyblue'>DECIDED</span> way C, `text=rich"…"`, one quote or three and more for every string, `**bold**`, `{$value}`, `Run`, `[words](name)` (the user 2026-12-09); open: `*italic*`, counts | DESIGN | no bold word, link or picture in a sentence; a sentence is several Labels in a Row that do not wrap as one |
-| RT2: How one paragraph is kept in memory | P1 | <span style='color:red'>TODO</span> | DESIGN | every later part (lay-out, draw, taps, code) is built on it |
-| RT3: How a sentence with parts is translated | P1 | <span style='color:red'>TODO</span> | DESIGN | a sentence cut into pieces is translated piece by piece and reads wrong in languages with another word order |
-| RT4: A picture or a widget inside a line | P2 | <span style='color:red'>TODO</span> | DESIGN | "Press ✓ to save" with the app's own picture cannot be written |
-| RT5: Rich text from Rust | P2 | <span style='color:red'>TODO</span> | DESIGN | a reply or a file read at run time shows as plain text |
-| RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); built 2026-12-11: a short label laid out once for its measures and its draw, a lay-out that answers every width that breaks its lines the same, `#bold` and `#italic` out of a lay-out's key; the user 2026-12-11 picked groups of paragraphs of a few KB (open point 12), built 2026-12-11; PENDING - how long kept lay-outs live: measured 2026-12-11 (today's rule makes a scroll of a long text wait 229 ms); the user 2026-12-12: build the proposed rule (drop by use), built 2026-12-12; PENDING - GitHub's run of the push; was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
-| RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:red'>TODO</span> the user 2026-12-09: gigabytes are left room for, megabytes are built | DESIGN | a big file is laid out whole before its first line shows |
+| RT1: How a rich text is written in a `.gogo` file | P1 | <span style='color:deepskyblue'>DECIDED</span> way C, `text=rich"…"`, one quote or three and more for every string, `**bold**`, `{$value}`, `Run`, `[words](name)` (the user 2026-12-09); `*italic*` (the user 2026-12-12); counts not in the first build (RT3) | DESIGN | no bold word, link or picture in a sentence; a sentence is several Labels in a Row that do not wrap as one |
+| RT2: How one paragraph is kept in memory | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): one string and runs, each rich text with its own looks; to build overnight 2026-12-12 (RT11 step 2); was TODO | DESIGN | every later part (lay-out, draw, taps, code) is built on it |
+| RT3: How a sentence with parts is translated | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, counts not in this build; to build overnight (step 3); was TODO | DESIGN | a sentence cut into pieces is translated piece by piece and reads wrong in languages with another word order |
+| RT4: A picture or a widget inside a line | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; to build overnight (step 4); was TODO | DESIGN | "Press ✓ to save" with the app's own picture cannot be written |
+| RT5: Rich text from Rust | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): with RT2, looks in each rich text; to build overnight (step 2); was TODO | DESIGN | a reply or a file read at run time shows as plain text |
+| RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); built 2026-12-11: a short label laid out once for its measures and its draw, a lay-out that answers every width that breaks its lines the same, `#bold` and `#italic` out of a lay-out's key; the user 2026-12-11 picked groups of paragraphs of a few KB (open point 12), built 2026-12-11; PENDING - how long kept lay-outs live: measured 2026-12-11 (today's rule makes a scroll of a long text wait 229 ms); the user 2026-12-12: build the proposed rule (drop by use), built 2026-12-12; GitHub's run of `6f3c2fc` green; was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
+| RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the list of blocks, built with RT9 overnight (step 5); the user 2026-12-09: gigabytes are left room for, megabytes are built; was TODO | DESIGN | a big file is laid out whole before its first line shows |
 | RT8: Editing | P3 | <span style='color:orange'>LATER</span> | DESIGN | an Input is one line of plain text |
-| RT9: Markdown and other text made at run time | P2 | <span style='color:red'>TODO</span> | DESIGN | a Markdown file and an AI's reply show their stars |
-| RT10: A tap on a part of a text | P2 | <span style='color:red'>TODO</span> the user 2026-12-09: a `Run` takes `url=` for a hyperlink; the rest not ruled | DESIGN | a link in a sentence is a Button between two Labels |
-| RT11: Order of building | P2 | <span style='color:red'>TODO</span> | DESIGN | — |
+| RT9: Markdown and other text made at run time | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, `pulldown-cmark`; to build overnight (step 5); was TODO | DESIGN | a Markdown file and an AI's reply show their stars |
+| RT10: A tap on a part of a text | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; the user 2026-12-09: a `Run` takes `url=` for a hyperlink; to build overnight (step 4); was TODO | DESIGN | a link in a sentence is a Button between two Labels |
+| RT11: Order of building | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): steps 2 to 5 in order, built overnight 2026-12-12; was TODO | DESIGN | — |
 | RT12: Storvald as a viewer and an editor of code and rich text | P2 | <span style='color:red'>TODO</span> the user 2026-12-11: "Not sure when exactly"; kept in view for every point | DESIGN | Storvald's window cannot show a source file to read, select and copy from |
 | RT13: Pictures and previews inside code | P3 | <span style='color:red'>TODO</span> the user 2026-12-11: an idea, its spelling "likely not final"; kept in view for every point | DESIGN | a comment that names a picture shows as its letters |
 
@@ -289,6 +289,8 @@ For goal 5, PROPOSED by Claude, not agreed:
       place of the child `name`, a box in the line. `[words](name)`
       gives words the `Run` named `name`. `**words**` is bold.
     - Still open: `*italic*`, counts (point 6).
+  - DECIDED 2026-12-12 (the user), asked before a night of building:
+    `*italic*` is read in a rich string, beside `**bold**` (point 3).
 
 - P1 · <span style='color:red'>TODO</span> · **RT2: How one paragraph is kept in memory.**
   Today a Label's text is one string id in the draw command
@@ -341,6 +343,14 @@ For goal 5, PROPOSED by Claude, not agreed:
   as `perf/expected_counts.txt` has them; a rich Label's steady frame
   allocates nothing.
   DESIGN, confidence high for the form, medium for the names.
+  - DECIDED 2026-12-12 (the user): the second form, one string and a
+    list of runs, as proposed. Asked where the looks live, the user
+    picked "in each rich text": a rich text carries its own small table
+    of looks (font, size, bold, italic, color, underline, background),
+    so it stands alone from Rust and in a test with no page; the
+    compiler hands it out as static data; a `.gogo` style is copied in
+    by its name. The other choices were the page's table and a table
+    of the engine's.
 
 - P1 · <span style='color:red'>TODO</span> · **RT3: How a sentence with parts is translated.**
   Today a string carries a key (`"new stroke"/newStroke`), the literal
@@ -386,6 +396,12 @@ For goal 5, PROPOSED by Claude, not agreed:
   Check: a translation file with a lost place fails the translation
   check; a picture test of one sentence in a right-to-left language.
   DESIGN, confidence medium.
+  - DECIDED 2026-12-12 (the user): as proposed: the whole sentence is
+    the unit; its names in any order; the translation check fails a
+    translation that lost a name or has one more; a value is kept
+    apart from the words around it by Unicode's isolate marks. Counts
+    (point 6) are not in this build; point 7 is `[words](name)`, as RT1
+    has it.
 
 - P2 · <span style='color:red'>TODO</span> · **RT4: A picture or a widget inside a line.**
   parley lays a box of a given width and height into a line as one
@@ -408,6 +424,8 @@ For goal 5, PROPOSED by Claude, not agreed:
   Check: a picture test of a sentence with an icon and a progress bar
   at three widths; a tap test on the bar inside the sentence.
   DESIGN, confidence medium.
+  - DECIDED 2026-12-12 (the user): as proposed. A word for sitting in
+    the middle of the letters is Claude's to pick.
 
 - P2 · <span style='color:red'>TODO</span> · **RT5: Rich text from Rust.**
   Today: `Runtime::set_text(page, node, "…")` writes a literal and
@@ -436,8 +454,10 @@ For goal 5, PROPOSED by Claude, not agreed:
   Check: a test that fills one buffer twice and counts no allocation
   the second time.
   DESIGN, confidence medium.
+  - DECIDED 2026-12-12 (the user): built with RT2 (step 2), the looks
+    in each rich text (RT2). The names are Claude's.
 
-- P1 · <span style='color:red'>TODO</span> · **RT6: What the engine keeps, and what a look may cost.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **RT6: What the engine keeps, and what a look may cost.**
   Today (built 2026-12-09): a text of 64 bytes or more keeps one
   lay-out and breaks its lines again at a new width; glyphs are made
   for the lines in view; a shorter text is laid out at each question
@@ -900,6 +920,16 @@ For goal 5, PROPOSED by Claude, not agreed:
       (red when not).
     - Storvald's tests 2,021, each package alone 1,722; FanRust's
       2,698; all passed.
+    - GitHub's run of `6f3c2fc` (2026-12-12): the perf job green, no
+      instruction count moved past 0.11 % (opening the list page +0.10 %
+      and +0.11 %, the most); Windows and the packages green; Linux and
+      macOS red, as since before 2026-12-06.
+  - DONE 2026-12-12 (Claude): every point of the proposal is built and
+    its three checks pass (`a_hover_lays_out_no_text`,
+    `a_word_added_to_a_long_text_lays_out_its_last_paragraph`,
+    `a_short_text_is_laid_out_once_for_its_measures_and_its_draw`). The
+    looks of a run come with RT2: there, too, a look that only paints
+    stays out of the lay-out's key.
 
 - P2 · <span style='color:red'>TODO</span> · **RT7: A long text: megabytes, maybe gigabytes.**
   The user's goal 3: "Support for large texts (MBs+ maybe GB),
@@ -959,6 +989,10 @@ For goal 5, PROPOSED by Claude, not agreed:
     of text would hold about 400 MB. So "only blocks in view are laid
     out" is what keeps a long text's memory in bounds too, not only its
     first screen's time.
+  - DECIDED 2026-12-12 (the user, "Build as proposed" for RT9 and RT7
+    together): the long text is a type of its own, asked by range; the
+    list of blocks is built now, for the Markdown view and a reply; the
+    tree and the mapped file wait for a program that needs them.
 
 - P3 · <span style='color:orange'>LATER</span> · **RT8: Editing.**
   Today an Input is one line of plain text; a key in it allocates 3 to
@@ -993,6 +1027,12 @@ For goal 5, PROPOSED by Claude, not agreed:
   code block and a link; a reply fed word by word counts one paragraph
   laid out a word.
   DESIGN, confidence medium.
+  - DECIDED 2026-12-12 (the user): "Build as proposed": `pulldown-cmark`
+    (its latest version) turns Markdown into blocks with runs; a
+    TurboDot widget shows them, its looks in a `style`; only blocks in
+    view are laid out; a reply that grows adds to its last block;
+    Storvald's window uses it. The other choices were a small reader of
+    Storvald's own and a plan with no build.
 
 - P2 · <span style='color:red'>TODO</span> · **RT10: A tap on a part of a text.**
   USER SEES: a link in a sentence is a Button between two Labels today.
@@ -1021,6 +1061,11 @@ For goal 5, PROPOSED by Claude, not agreed:
       parenthesis would mean two things.
     - Not ruled: the finger's 44 epx, the handler for a run made in
       Rust, a look for a link already opened.
+  - DECIDED 2026-12-12 (the user): as proposed: a `Run` with
+    `on:activate=` is pressed as a Button is; under a finger its place
+    grows toward 44 epx where the lines leave room; a run made in Rust
+    reports its id to one `on:run_activate=` handler. Not asked: a look
+    for a link already opened (Claude's, overnight).
 
 - P2 · <span style='color:red'>TODO</span> · **RT11: Order of building.**
   PROPOSED by Claude, not agreed. Each is one unit with its own tests:
@@ -1034,6 +1079,19 @@ For goal 5, PROPOSED by Claude, not agreed:
      its files and replies with it.
   6. Later: the tree and the mapped file (RT7), editing (RT8).
   DESIGN.
+  - DECIDED 2026-12-12 (the user): steps 2 to 5 in this order, built
+    overnight 2026-12-12, each one unit with its own tests, pushed to
+    Storvald when checked. Step 1 (RT6) is DONE.
+  - The user, 2026-12-12, before a night away: "I'll be out for the
+    night - let's discuss as much as possible now so you can build
+    all/most stuff independently over the next 8 hours. and if anything
+    missed - immediately add it to tracker to survive compact for
+    decision when I wake up, do as you propose, then when I'm back we
+    can discuss and undo or keep some decisions".
+    So, for the night: a fork found while building is decided by
+    Claude, written here at once as "DECIDED by Claude 2026-12-12
+    (overnight), for the user's review", and built; the user keeps or
+    undoes it in the morning.
 
 - P2 · <span style='color:red'>TODO</span> · **RT12: Storvald as a viewer and an editor of code and rich text.**
   The user, 2026-12-11: "I'm also thinking of using storvald as
