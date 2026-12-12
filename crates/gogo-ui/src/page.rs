@@ -1280,9 +1280,12 @@ pub const WORDS: &[(&str, PropKey)] = &[
     ("bold", PropKey::Bold),
     ("italic", PropKey::Italic),
     ("underline", PropKey::Underline),
-    ("url", PropKey::Url),
     ("side", PropKey::Side),
     ("align", PropKey::Align),
+    // New words go last: a lookup at run time reads this list in order,
+    // and a word put before others makes each of theirs compare once
+    // more.
+    ("url", PropKey::Url),
 ];
 
 impl PropKey {
