@@ -735,6 +735,16 @@ For goal 5, PROPOSED by Claude, not agreed:
       (`check_translation`): the copies are made from the English, and
       the build sees no translation. A value and a `Run` may still be
       written any number of times.
+  - Built 2026-12-12 by Claude (`76f81cb`), as decided above: the
+    compiler's copies (`save#2`), the k-th `{save}` laid out as the k-th, a page's
+    `NAMES` without the copies, `check_translation` counting boxes, G2035
+    for a box that can be pressed or focused or has a `when` or an `on:`
+    line. Docs: REFERENCE.md's `{name}` bullet, gogo-errors.md G2035.
+    Tests: `line_boxes.rs`'s `a_picture_written_twice_sits_at_each_place`
+    and the G2035 cases, `sentence.rs`'s
+    `a_translation_writes_a_box_as_often_as_the_english` and
+    `each_place_of_a_box_is_its_own_child`. 5 rules broken one at a time,
+    each red. PENDING - the full test run; GitHub's run.
   - Built 2026-12-12 by Claude (overnight, step 4): a box in a line, as
     decided above.
     - A sentence's `{name}` lays the Label's child `name` into its line
