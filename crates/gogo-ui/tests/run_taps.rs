@@ -13,7 +13,7 @@ use gogo_ui::locale::Locale;
 use gogo_ui::page::Action;
 use gogo_ui::rich::{FormatId, RichStr};
 use gogo_ui::runtime::{HELD, HOVERED, Runtime};
-use gogo_ui::{Buttons, Color_Straight_Srgb_4xU8_RGBA, Draw, EventKind, EventList, Input, KeptFrame, KeyId, NodeId, Page, Phase, Touch, compile};
+use gogo_ui::{Buttons, Color_Straight_Srgb_4xU8_RGBA, Draw, EventKind, EventList, Input, KeptFrame, KeyId, NodeId, Page, Phase, Touch, compile, has_errors};
 use gogo_ui::{Epx, PointEpx, SizeEpx, prop};
 
 const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
@@ -268,14 +268,14 @@ fn a_still_frame_asks_nothing_and_a_new_width_finds_the_links_again() {
     assert_eq!(fx.activates(&events), vec![("privacy".to_string(), None)], "\"privacy\" moved up to the first line");
 }
 
-/// A `Run` with both `url=` and `on:activate=` is a build error, and so is
-/// `url=` on another kind.
+/// A `Run` takes both `url=` and `on:activate=` (its handler runs, then
+/// the address opens), and `url=` on another kind is a build error.
 ///
-/// Red when either builds.
+/// Red when a `Run` with both does not build, or a Label takes `url=`.
 #[test]
-fn a_run_takes_one_thing_to_do_and_url_is_a_runs_word() {
+fn a_run_takes_an_address_and_a_handler_and_url_is_a_runs_word() {
     let both = compile("View v { Label l text=rich\"see [docs](docs)\" { Run docs url=\"https://example.com\", on:activate=openDocs } }", &|_| None);
-    assert!(both.diags.iter().any(|diag| diag.code == "G2032"), "{:#?}", both.diags);
+    assert!(!has_errors(&both.diags), "{:#?}", both.diags);
     let label = compile("View v { Label l text=\"x\", url=\"https://example.com\" }", &|_| None);
     assert!(label.diags.iter().any(|diag| diag.code == "G2002"), "{:#?}", label.diags);
 }

@@ -43,6 +43,8 @@ pub struct AppState {
     /// down to up, in radians.
     pub yaw_rad: f32,
     pub pitch_rad: f32,
+    /// True while the device has no network. A test sets it.
+    pub is_offline: bool,
 }
 
 /// Shortest time between two saves of a drawing that keeps changing.
@@ -383,7 +385,7 @@ pub mod help {
 
     use crate::AppState;
     use crate::settings::SettingsPage;
-    use crate::ui::help_page::{Handler, PAGE};
+    use crate::ui::help_page::{Handler, NAMES, PAGE};
 
     pub struct HelpPage;
 
@@ -399,6 +401,15 @@ pub mod help {
                 Handler::CloseHelp => host.nav.back(),
                 // A tap on the words "settings" in the sentence.
                 Handler::OpenSettings => host.nav.go(SettingsPage),
+                // A tap on the words "guide": its address opens after this
+                // handler, unless the handler keeps it closed. With no
+                // network the page says so instead.
+                Handler::OpenGuide => {
+                    if host.app.is_offline {
+                        event.prevent_default();
+                        host.ui.set_text(NAMES.help_title, "Help: the guide needs a network");
+                    }
+                }
             }
         }
 
@@ -1217,6 +1228,26 @@ mod tests {
         program.tap(HELP.settings, 3.0);
         let_the_slides_end(&mut program);
         assert!(program.is_drawn::<crate::settings::SettingsPage>());
+    }
+
+    /// A tap on "guide" runs its handler, then opens its address; with no
+    /// network the handler keeps the address closed and says so.
+    ///
+    /// Red when the handler of a `Run` with `url=` is not run, or
+    /// `prevent_default` leaves the address to open.
+    #[test]
+    fn a_link_with_a_handler_opens_its_address_unless_the_handler_keeps_it_closed() {
+        const HELP: ui::help_page::Names = ui::help_page::NAMES;
+        let mut program: Program<AppState> = started();
+        program.go(HelpPage);
+        let_the_slides_end(&mut program);
+        program.app_mut().is_offline = true;
+        program.tap(HELP.guide, 2.0);
+        assert_eq!(program.take_platform_ask(), None, "no network: the address stays closed");
+        assert!(program.with_page::<HelpPage>(|_, host| assert_eq!(host.ui.text_of(HELP.help_title), Some("Help: the guide needs a network"))));
+        program.app_mut().is_offline = false;
+        program.tap(HELP.guide, 3.0);
+        assert_eq!(program.take_platform_ask(), Some(PlatformAsk::OpenUrl { url: "https://example.com/guide".to_string() }));
     }
 
     /// Code writes a rich text in the format of the help page's `style

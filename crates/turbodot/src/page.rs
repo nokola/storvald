@@ -2,7 +2,7 @@
 
 use std::any::{Any, TypeId};
 use std::borrow::Cow;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use gogo_text::TextEngine;
 use gogo_ui::{ChildPageName, CommandSurface, Event, EventKind, FontKey, HandlerName, Kind, NodeId, Signals, StaticPage, StrId, SurfaceCommands, WidgetSet};
@@ -52,13 +52,48 @@ pub enum PageKind {
 /// arm stops build. With node id compares, a new button does nothing and
 /// nothing says so.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct PageEvent<H> {
+pub struct PageEvent<'a, H> {
     pub handler: H,
     /// What happened, with its value: slider's new value, finger's place.
     pub kind: EventKind,
     /// Node it happened on. In a list: the row's own node;
     /// `PageUi::row_key` gives the item.
     pub node: NodeId,
+    /// Set by `prevent_default`.
+    default: DefaultAction<'a>,
+}
+
+impl<'a, H> PageEvent<'a, H> {
+    fn new(handler: H, kind: EventKind, node: NodeId, prevented: &'a Cell<bool>) -> PageEvent<'a, H> {
+        PageEvent { handler, kind, node, default: DefaultAction(prevented) }
+    }
+
+    /// Keeps TurboDot from what it does after this handler returns: it
+    /// opens the address of a pressed `Run` with `url=`.
+    ///
+    /// Needed so a handler can ask first ("You are leaving the app"), or
+    /// say there is no network, and open the address later itself
+    /// (`host.platform.open_url`) or not at all. A handler that does not
+    /// call it lets the address open.
+    ///
+    /// Does nothing on an event TurboDot does nothing after.
+    pub fn prevent_default(&self) {
+        self.default.0.set(true);
+    }
+}
+
+/// Whether a handler kept TurboDot from what it does after it
+/// (`PageEvent::prevent_default`).
+///
+/// Equal to any other: it is no part of what the user did, so two
+/// events of one press compare equal.
+#[derive(Clone, Copy, Debug)]
+struct DefaultAction<'a>(&'a Cell<bool>);
+
+impl PartialEq for DefaultAction<'_> {
+    fn eq(&self, _other: &DefaultAction<'_>) -> bool {
+        true
+    }
 }
 
 /// What a page gets with every call.
@@ -1266,11 +1301,13 @@ fn keep_backdrop_signal<H: HandlerName + 'static>(kept: &mut dyn Any, root: Node
 ///
 /// A signal comes as `EventKind::Activate`: a child page's on the box it
 /// is in, the backdrop page's on the page's root.
-fn hear_signals_of<H: HandlerName + 'static>(kept: &mut dyn Any, takes_input: bool, mut handle: impl FnMut(PageEvent<H>)) {
+fn hear_signals_of<H: HandlerName + 'static>(kept: &mut dyn Any, takes_input: bool, mut handle: impl FnMut(PageEvent<'_, H>)) {
     let kept: &mut Vec<(NodeId, H)> = kept.downcast_mut().expect("the list this page's signals are kept in");
+    // A signal has nothing TurboDot does after its handler.
+    let prevented: Cell<bool> = Cell::new(false);
     for (node, handler) in kept.drain(..) {
         if takes_input {
-            handle(PageEvent { handler, kind: EventKind::Activate, node });
+            handle(PageEvent::new(handler, EventKind::Activate, node, &prevented));
         }
     }
 }
@@ -1346,19 +1383,19 @@ impl<H: HandlerName> HandlerTable<H> {
 }
 
 /// Opens the address of a `Run` with `url=` that `event` pressed, with
-/// what the device opens it with (`Platform::open_url`).
+/// what the device opens it with (`Platform::open_url`), after the
+/// handlers it reached, unless one of them called
+/// `PageEvent::prevent_default`.
 ///
 /// Needed so a link in a sentence opens with no handler in code (a
-/// press on a `[words](name)` whose `Run` has `url=`).
-///
-/// Returns whether `event` was such a press.
-fn open_run_url<A>(host: &mut Host<'_, A>, event: &Event) -> bool {
-    if event.kind != EventKind::Activate || host.ui.page.nodes[event.node.index()].kind != Kind::Run {
-        return false;
+/// press on a `[words](name)` whose `Run` has `url=`), and a handler of
+/// the same `Run` can keep it closed.
+fn open_run_url<A>(host: &mut Host<'_, A>, event: &Event, prevented: &Cell<bool>) {
+    if prevented.get() || event.kind != EventKind::Activate || host.ui.page.nodes[event.node.index()].kind != Kind::Run {
+        return;
     }
-    let Some(url) = host.ui.runtime.url_of(&host.ui.page, event.node) else { return false };
+    let Some(url) = host.ui.runtime.url_of(&host.ui.page, event.node) else { return };
     host.platform.open_url(url);
-    true
 }
 
 pub(crate) struct Plain<P, H>(pub P, pub HandlerTable<H>);
@@ -1413,18 +1450,16 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
             return;
         }
         let mut heard: Signals<P::Handler> = Signals::new();
+        // The handlers first, then what TurboDot does after them.
+        let prevented: Cell<bool> = Cell::new(false);
         if route_to_widgets(self.0.widgets(), host, event, &mut heard) {
             for handler in heard.drain() {
-                self.0.handle(host, PageEvent { handler, kind: event.kind, node: event.node });
+                self.0.handle(host, PageEvent::new(handler, event.kind, event.node, &prevented));
             }
-            return;
+        } else if let Some(handler) = self.1.handler_of(host.ui, event) {
+            self.0.handle(host, PageEvent::new(handler, event.kind, event.node, &prevented));
         }
-        if open_run_url(host, event) {
-            return;
-        }
-        if let Some(handler) = self.1.handler_of(host.ui, event) {
-            self.0.handle(host, PageEvent { handler, kind: event.kind, node: event.node });
-        }
+        open_run_url(host, event, &prevented);
     }
     fn loaded(&mut self, host: &mut Host<'_, A>) {
         load_widgets::<P::Handler>(self.0.widgets(), host, std::any::type_name::<P>());
@@ -1554,18 +1589,16 @@ impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
             return;
         }
         let mut heard: Signals<P::Handler> = Signals::new();
+        // The handlers first, then what TurboDot does after them.
+        let prevented: Cell<bool> = Cell::new(false);
         if route_to_widgets(self.0.widgets(), host, event, &mut heard) {
             for handler in heard.drain() {
-                self.0.handle(host, PageEvent { handler, kind: event.kind, node: event.node });
+                self.0.handle(host, PageEvent::new(handler, event.kind, event.node, &prevented));
             }
-            return;
+        } else if let Some(handler) = self.1.handler_of(host.ui, event) {
+            self.0.handle(host, PageEvent::new(handler, event.kind, event.node, &prevented));
         }
-        if open_run_url(host, event) {
-            return;
-        }
-        if let Some(handler) = self.1.handler_of(host.ui, event) {
-            self.0.handle(host, PageEvent { handler, kind: event.kind, node: event.node });
-        }
+        open_run_url(host, event, &prevented);
     }
     fn loaded(&mut self, host: &mut Host<'_, A>) {
         load_widgets::<P::Handler>(self.0.widgets(), host, std::any::type_name::<P>());

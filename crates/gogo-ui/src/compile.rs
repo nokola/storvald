@@ -6702,11 +6702,6 @@ impl<'a> Compiler<'a> {
             if parent_kind != Some(Kind::Label) {
                 self.error("G2028", n.line, format!("a `Run` sits inside the Label whose `text=rich\"…\"` names it — here it sits in a {}", parent_name(parent_kind)));
             }
-            // A press on the words does one thing: opens the address, or
-            // calls the code.
-            if n.props.iter().any(|p| p.key == "url") && n.props.iter().any(|p| p.key == "on:activate") {
-                self.error("G2032", n.line, "a `Run` with `url=` opens its address when pressed, and one with `on:activate=` calls code — write one of them; code that opens the address itself drops `url=`");
-            }
         }
         if kind == Kind::Seat {
             // A seat is an EMPTY, NAMED socket in a container (the

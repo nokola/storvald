@@ -199,7 +199,6 @@ pub const REGISTRY: &[(&str, &str)] = &[
     ("G2029", "a sentence's `{name}` names no child of its Label"),
     ("G2030", "`{$name}` in a sentence names a value that holds no text"),
     ("G2031", "a sentence in a row of a `repeat`, not built yet"),
-    ("G2032", "a `Run` with both `url=` and `on:activate=`"),
     ("G2033", "a box in a sentence's line with `fill`"),
     ("G2034", "a box in a sentence's line with `valign=top` or `bottom`"),
     ("G2035", "a sentence's `{name}` written twice"),
@@ -294,4 +293,4 @@ pub const SHARED_WITH_ADDON: &[&str] = &[
 /// `Surface`. G5013 ("a `$value` that nothing moves") lived only while
 /// the widget redesign was being built (2026-11-28) and is cited in its
 /// notes with that meaning.
-pub const RETIRED: &[&str] = &["G0010", "G0042", "G0043", "G0053", "G0080", "G1007", "G1008", "G1012", "G5013", "G5104", "G7013"];
+pub const RETIRED: &[&str] = &["G0010", "G0042", "G0043", "G0053", "G0080", "G1007", "G1008", "G1012", "G2032", "G5013", "G5104", "G7013"];

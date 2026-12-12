@@ -3761,7 +3761,20 @@ View saved {
   host of its own reads `rt.url_of(&page, run)` on the `Run`'s
   `activate`. The address takes a key like any text
   (`url="https://…"/termsUrl`), so a language can open a page of its
-  own. A press counts on the words' letters, on every line they are on.
+  own. With both, the handler runs first, then the address opens, unless
+  the handler calls `event.prevent_default()`, to ask first or to say
+  there is no network:
+
+  ```rust
+  Handler::OpenGuide => {
+      if host.app.is_offline {
+          event.prevent_default();
+          host.ui.set_text(NAMES.help_title, "Help: the guide needs a network");
+      }
+  }
+  ```
+
+  A press counts on the words' letters, on every line they are on.
   A finger also counts a little off them, up to 44 epx high around the
   line; a finger on the sentence's other words takes nothing. `hovered`
   and `held` are the `Run`'s states, so
@@ -3814,8 +3827,7 @@ View saved {
 - Errors: `G2025` (`rich"…"` anywhere but a Label's own `text=`),
   `G2027` (no `Run` for a `[…](name)`), `G2028` (a `Run` with no name,
   outside a Label, or naming no words), `G2029` (a `{name}` that names no
-  child), `G2030` (a value with no text), `G2032` (a `Run` with both
-  `url=` and `on:activate=`), `G2033` to `G2036` (a box with `fill`, with
+  child), `G2030` (a value with no text), `G2033` to `G2036` (a box with `fill`, with
   `valign=top` or `bottom`, named twice, or a child the sentence does not
   name).
 
