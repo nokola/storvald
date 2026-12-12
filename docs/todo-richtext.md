@@ -1352,6 +1352,15 @@ For goal 5, PROPOSED by Claude, not agreed:
     - Built first: a press with a mouse and a finger, hover, held,
       `activate` and `url=`. After them: Tab and Enter, and
       `on:run_activate=` for a run made in Rust.
+  - DECIDED by Claude 2026-12-12 (overnight), for the user's review,
+    found while building step 4: **words that are no link keep a
+    finger's reach off theirs.** In "Read the [terms of use](terms)",
+    broken after "terms", the grown place of "of use" on the second line
+    reached up over "Read" on the first, so a finger on "Read" opened the
+    terms. Now a finger on any letters takes those words: a link's, or
+    nothing. The grown place counts only off every letter. For that the
+    frame keeps the place of every run of a Label that has a link, not
+    of the links alone; a Label with no link still keeps none.
 
 - P2 · <span style='color:red'>TODO</span> · **RT11: Order of building.**
   PROPOSED by Claude, not agreed. Each is one unit with its own tests:
