@@ -38,6 +38,7 @@ pub mod reload;
 pub mod repeat;
 pub mod rich;
 pub mod runtime;
+pub mod sentence;
 pub mod surface;
 pub mod tree;
 pub mod units;
@@ -53,7 +54,8 @@ pub use input::{Behavior, Buttons, CapturedMouse, Claim, Cx, DeadZone, Event, Ev
 pub use layout::{FixedAdvance, LayoutBuffers, TextMeasure, layout, layout_into};
 pub use locale::{KeyName, Keys, Locale};
 pub use runtime::{AnimName, ArrangementName, WidgetAnimName, WidgetArrangementName, HandlerName, HasAnims, HasArrangements, Hook, ThemeName};
-pub use page::{ArrangementId, BASE, BEHAVIOR_SLOTS, ChildPageBox, ChildPageName, WidgetArrangements, BUILTIN_BEHAVIORS, BehaviorSpec, ImageKey, ImageSlice, Images, Kind, KeyId, KEYS_ARROWS, KEYS_ENTER, KEYS_HOME_END, KEYS_SPACE, NO_IMAGE, NO_KEY, NO_NODE, NO_STR, NodeId, NodeName, Orientation, Page, Payload, PropKey, Color_Straight_Srgb_4xU8_RGBA, RichId, ScreenClass, StaticPage, StrId, Value, Visibility};
+pub use page::{ArrangementId, BASE, BEHAVIOR_SLOTS, ChildPageBox, ChildPageName, WidgetArrangements, BUILTIN_BEHAVIORS, BehaviorSpec, ImageKey, ImageSlice, Images, Kind, KeyId, KEYS_ARROWS, KEYS_ENTER, KEYS_HOME_END, KEYS_SPACE, NO_IMAGE, NO_KEY, NO_NODE, NO_STR, NodeId, NodeName, Orientation, Page, Payload, PropKey, Color_Straight_Srgb_4xU8_RGBA, RichId, ScreenClass, Sentence, StaticPage, StrId, Value, Visibility};
+pub use sentence::{SentenceError, SentenceMarks, SentencePiece, check_translation, read_sentence};
 pub use anim::{Easing, Finish, Motion};
 pub use runtime::{Resolved, Runtime, resolve, resolve_animated};
 pub use popup::{PopupAlign, PopupSide};

@@ -53,7 +53,7 @@ impl Fx {
     /// the host's answers.
     fn frame_with(&mut self, width: f32, height: f32, measure: &dyn TextMeasure) {
         self.rt.tick(&mut self.page, 0.0);
-        self.kept.frame_retained(&mut self.rt, &self.page, RectEpx::new(0.0, 0.0, width, height), measure, &mut self.draws, None);
+        self.kept.frame_retained(&mut self.rt, &mut self.page, RectEpx::new(0.0, 0.0, width, height), measure, &mut self.draws, None);
     }
 
     fn frame(&mut self, width: f32, height: f32) {

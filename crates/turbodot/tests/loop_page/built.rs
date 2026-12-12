@@ -64,6 +64,9 @@ pub mod loop_test_page {
             bind_sites: &[],
             drivers: &[],
             value_follows: &[],
+            sentences: &[],
+            sentence_runs: &[],
+            sentence_values: &[],
             slices: &super::super::SLICES,
         };
     }
@@ -162,6 +165,9 @@ pub mod gogo_edit_bar {
             bind_sites: &[],
             drivers: &[],
             value_follows: &[],
+            sentences: &[],
+            sentence_runs: &[],
+            sentence_values: &[],
             slices: &super::super::SLICES,
         };
     }

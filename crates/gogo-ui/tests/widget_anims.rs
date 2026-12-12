@@ -69,7 +69,7 @@ impl Fx {
 
     fn frame(&mut self, dt: f32) {
         self.rt.tick(&mut self.page, dt);
-        self.kept.frame_retained(&mut self.rt, &self.page, VIEW, &FixedAdvance, &mut self.draws, None);
+        self.kept.frame_retained(&mut self.rt, &mut self.page, VIEW, &FixedAdvance, &mut self.draws, None);
     }
 
     /// Frames of a 60 Hz screen until `seconds` have passed.

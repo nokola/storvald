@@ -204,7 +204,7 @@ impl App {
         let measure = EpxMeasure { engine: &self.text, px_per_epx, font: None, images: &[] };
         let viewport: RectEpx = RectEpx::at(PointEpx::ZERO, size.to_size_px() / px_per_epx);
         ui.draws.clear();
-        ui.kept.frame_retained(&mut ui.runtime, &ui.page, viewport, &measure, &mut ui.draws, None);
+        ui.kept.frame_retained(&mut ui.runtime, &mut ui.page, viewport, &measure, &mut ui.draws, None);
         is_animating |= ui.runtime.is_moving();
 
         // 3. Draw.
@@ -344,7 +344,7 @@ mod tests {
         let text: RefCell<TextEngine> = RefCell::new(TextEngine::new([(FONT_KEY, font)]));
         let mut ui: Ui = Ui::new();
         let measure = EpxMeasure { engine: &text, px_per_epx: PxPerEpx(1.0), font: None, images: &[] };
-        ui.kept.frame_retained(&mut ui.runtime, &ui.page, RectEpx::new(0.0, 0.0, 420.0, 640.0), &measure, &mut ui.draws, None);
+        ui.kept.frame_retained(&mut ui.runtime, &mut ui.page, RectEpx::new(0.0, 0.0, 420.0, 640.0), &measure, &mut ui.draws, None);
         assert!(!ui.draws.is_empty(), "the page draws something");
         let button: NodeId = ui.page.find("tapButton").expect("the page names the button");
         let counter: NodeId = ui.page.find("counter").expect("the page names the counter");

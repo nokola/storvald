@@ -82,7 +82,7 @@ impl Host {
     /// file's head. Returns what the kept layout and the kept draw list
     /// did.
     fn frame(&mut self, what: &str) -> (LayoutStats, DrawStats) {
-        self.kept.frame_retained(&mut self.rt, &self.page, VIEWPORT, &FixedAdvance, &mut self.draws, None);
+        self.kept.frame_retained(&mut self.rt, &mut self.page, VIEWPORT, &FixedAdvance, &mut self.draws, None);
         // Before the checks: they lay the page out a second time.
         let stats: (LayoutStats, DrawStats) = (self.rt.debug_layout_stats(), self.rt.debug_draw_stats());
         self.check(what);
@@ -279,6 +279,6 @@ fn a_kept_frame_handed_another_runtime_copies_its_look_whole() {
     first.frame("the first page's handle moves");
     // The first host's kept frame follows the second runtime's next resolve.
     second.rt.set_prop(second_title, prop::OPACITY, 0.6);
-    first.kept.frame_retained(&mut second.rt, &second.page, VIEWPORT, &FixedAdvance, &mut first.draws, None);
+    first.kept.frame_retained(&mut second.rt, &mut second.page, VIEWPORT, &FixedAdvance, &mut first.draws, None);
     assert!(first.kept.look() == second.rt.resolved(), "a kept frame followed another runtime's resolve as if it were its own");
 }

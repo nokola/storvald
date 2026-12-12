@@ -41,7 +41,7 @@ impl Fx {
 
     fn frame(&mut self) {
         self.rt.tick(&mut self.page, 0.0);
-        self.kept.frame_retained(&mut self.rt, &self.page, VIEW, &FixedAdvance, &mut self.draws, None);
+        self.kept.frame_retained(&mut self.rt, &mut self.page, VIEW, &FixedAdvance, &mut self.draws, None);
     }
 
     fn node(&self, name: &str) -> NodeId {
@@ -137,7 +137,7 @@ fn a_frame_drawn_with_the_split_has_no_runs() {
     let mut above: Vec<Draw> = Vec::new();
     fx.rt.tick(&mut fx.page, 0.0);
     let last: NodeId = fx.node("last");
-    fx.kept.frame_retained(&mut fx.rt, &fx.page, VIEW, &FixedAdvance, &mut fx.draws, Some((last, &mut above)));
+    fx.kept.frame_retained(&mut fx.rt, &mut fx.page, VIEW, &FixedAdvance, &mut fx.draws, Some((last, &mut above)));
     assert_eq!(fx.rt.draw_run(&fx.page, fx.node("first")), None);
     fx.frame();
     assert_eq!(fx.plates_of("first"), [RED], "the next frame without the split has them again");

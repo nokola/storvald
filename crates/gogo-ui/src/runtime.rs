@@ -17,7 +17,7 @@ use crate::font_style::FontKey;
 use crate::page::*;
 use crate::reload::{ShapeChange, Why, first_changed_node};
 use crate::repeat::RepeatName;
-use crate::rich::{NO_RICH, RichStr, RichText};
+use crate::rich::{NO_RICH, RichStr, RichText, TextLook};
 use crate::tree::{Children, PlacedTree};
 use crate::units::*;
 
@@ -901,6 +901,29 @@ pub struct Runtime {
     /// last node that has one needs: a page with no rich text pays no
     /// allocation for it, at its start or when its list grows rows.
     owned_rich: Vec<RichId>,
+    /// Each page value code wrote (`set_theme_text`), and the page's own
+    /// string its text is in, written in place after its first write.
+    theme_texts: Vec<(StrId, StrId)>,
+    /// Counts code's writes of page values (`set_theme_text`): a resolve
+    /// that saw another count lays out again whole, as for a new
+    /// language.
+    theme_writes: u64,
+    /// Counts what changes a sentence's words: the language, the theme
+    /// variant, a page value written (`build_sentences`).
+    sentence_words: u64,
+    /// Per sentence of the page (`Page::sentences`): what it was last
+    /// built for. Empty until the first frame road.
+    sentences_built: Vec<SentenceBuilt>,
+    /// The resolve the sentences' looks were last checked after
+    /// (`ResolveChanges::serial`).
+    sentences_checked: u64,
+    /// The look of each `Run` of the sentence being built
+    /// (`build_sentences`), by the name its sentence gives it. Kept so
+    /// a build allocates nothing.
+    run_looks: Vec<(StrId, TextLook)>,
+    /// The face key of each `font=` a `Run` writes, made once
+    /// (`run_look`).
+    run_fonts: Vec<(StrId, FontKey)>,
     /// The current look (B36-DES stage 2): what the last
     /// `resolve_retained` left, kept between frames and patched in
     /// place by the next one — so a flip re-resolves the nodes it
@@ -1047,6 +1070,13 @@ impl Runtime {
             motion: vec![Motion::IDENTITY; page.nodes.len()],
             owned_text: vec![NO_STR; page.nodes.len()],
             owned_rich: Vec::new(),
+            theme_texts: Vec::new(),
+            theme_writes: 0,
+            sentence_words: 0,
+            sentences_built: Vec::new(),
+            sentences_checked: u64::MAX,
+            run_looks: Vec::new(),
+            run_fonts: Vec::new(),
             resolved: Resolved::default(),
             retained: Retained::new(page),
             static_node: static_nodes(page, 0),
@@ -1126,7 +1156,16 @@ impl Runtime {
             auto_rest: _,
             owned_text: _,
             owned_rich: _,
+            // Carried after the new runtime is made: written again into
+            // the new page's own values.
+            theme_texts: _,
+            theme_writes: _,
+            sentence_words: _,
             // Reset — derived again by the next resolve, layout and draw.
+            sentences_built: _,
+            sentences_checked: _,
+            run_looks: _,
+            run_fonts: _,
             dirty: _,
             last_seat: _,
             resolved: _,
@@ -1232,6 +1271,14 @@ impl Runtime {
                     let node: NodeId = root.offset(site.node_off);
                     from_items.insert((node, old_page.props[(old_page.nodes[node].props.0 + site.prop_off) as usize].key));
                 }
+            }
+        }
+        // A page value code wrote: the new page's own entry is written
+        // again, while it still has one.
+        for (name, slot) in &self.theme_texts {
+            let name: StrId = reintern(old_page, new_page, *name);
+            if new_page.theme.iter().any(|entry| entry.name == name) {
+                rt.set_theme_text_by_id(new_page, name, old_page.str(*slot));
             }
         }
         for (node, prop) in writes {
@@ -3118,6 +3165,12 @@ impl Runtime {
         match written.or_else(|| page.prop(node, PropKey::Text))? {
             Value::VText { text, .. } => Some(page.str(text)),
             Value::VRich(rich) => Some(page.rich(rich).text()),
+            // `text=$name`: the page value's text, as code last wrote it
+            // (`set_theme_text`).
+            value @ Value::VRef { .. } => match deref(page, self.variant, value) {
+                Value::VText { text, .. } => Some(page.str(text)),
+                _ => None,
+            },
             _ => None,
         }
     }
@@ -3198,10 +3251,12 @@ impl Runtime {
     }
 
     /// The rich text `node` shows: code's last `set_rich`, unless a
-    /// `set_text` or `set_key` came after it.
+    /// `set_text` or `set_key` came after it; with no write, the sentence
+    /// its file writes (`text=rich"…"`), as the last frame built it.
     pub fn rich_of<'a>(&self, page: &'a Page, node: impl NodeName) -> Option<RichStr<'a>> {
         let node: NodeId = node.node();
-        match self.writes.iter().rev().find(|(n, p)| *n == node && p.key == PropKey::Text).map(|(_, p)| p.value)? {
+        let written: Option<Value> = self.writes.iter().rev().find(|(n, p)| *n == node && p.key == PropKey::Text).map(|(_, p)| p.value);
+        match written.or_else(|| page.prop(node, PropKey::Text))? {
             Value::VRich(rich) => Some(page.rich(rich)),
             _ => None,
         }
@@ -3226,6 +3281,7 @@ impl Runtime {
     /// nothing per node is rewritten). `None` = literals as written.
     pub fn set_locale(&mut self, locale: Option<Arc<Locale>>) {
         self.locale = locale;
+        self.sentence_words += 1;
         self.dirty = true;
     }
 
@@ -3759,7 +3815,182 @@ impl Runtime {
         let v = if variant.is_empty() { NO_STR } else { page.intern_lookup(variant) };
         if self.variant != v {
             self.variant = v;
+            self.sentence_words += 1;
             self.dirty = true;
+        }
+    }
+
+    /// Writes the text of the page value `name` (`$name = "…"` at the top
+    /// of a file): every sentence's `{$name}` and every `text=$name` shows
+    /// `text` from the next frame.
+    ///
+    /// Needed for words the program knows only when it runs: a file's
+    /// name, a person's name.
+    ///
+    /// A write costs one whole resolve and layout, as a new language
+    /// does: a text that changes every frame is `set_text` or `set_rich`
+    /// on its node. The same text written again changes nothing, and a
+    /// text no longer than the longest written before allocates nothing.
+    #[inline]
+    pub fn set_theme_text<T: ThemeName>(&mut self, page: &mut Page, name: T, text: &str) {
+        self.set_theme_text_by_id(page, name.id(), text)
+    }
+
+    /// What `set_theme_text` does, by the name's id.
+    fn set_theme_text_by_id(&mut self, page: &mut Page, name: StrId, text: &str) {
+        assert!(page.theme.iter().any(|entry| entry.name == name), "`set_theme_text` writes a page value the page has (`${} = \"…\"`)", page.str(name));
+        match self.theme_texts.iter().find(|(written, _)| *written == name) {
+            Some(&(_, slot)) => {
+                if page.strings[slot] == text {
+                    return;
+                }
+                // The slot is the value's own, pushed on its first write
+                // below, so `to_mut` copies nothing here.
+                let own: &mut String = page.strings[slot].to_mut();
+                own.clear();
+                own.push_str(text);
+            }
+            None => {
+                if page.strings.is_empty() {
+                    page.strings.push(std::borrow::Cow::Borrowed(""));
+                }
+                page.strings.push(std::borrow::Cow::Owned(text.to_string()));
+                let slot: StrId = StrId::from_index(page.strings.len() - 1);
+                self.theme_texts.push((name, slot));
+                for entry in page.theme.iter_mut().filter(|entry| entry.name == name) {
+                    entry.value = Value::VText { text: slot, key: NO_KEY };
+                }
+            }
+        }
+        self.theme_writes += 1;
+        self.sentence_words += 1;
+        self.dirty = true;
+    }
+
+    /// Builds each sentence of `page` (`Page::sentences`) whose words or
+    /// looks changed since it was last built: into its rich text, in the
+    /// shown language, each `Run`'s look as the last resolve left it. A
+    /// built sentence's Label is noted as rewritten, so the layout
+    /// measures it again.
+    ///
+    /// Needed in the frame road, between the resolve and the layout:
+    /// the words follow the language, the theme and the page's values,
+    /// and the looks follow their `Run`s' `when`s, so a frame never draws
+    /// a sentence of the frame before.
+    ///
+    /// A translation that does not stand for its English sentence
+    /// (`crate::sentence::check_translation`) shows the English one.
+    ///
+    /// Allocates nothing once each sentence has been built at its
+    /// longest, but for the check of a new language's translations.
+    fn build_sentences(&mut self, page: &mut Page) {
+        if page.sentences.is_empty() {
+            return;
+        }
+        if self.sentences_built.len() != page.sentences.len() {
+            self.sentences_built.clear();
+            self.sentences_built.resize(page.sentences.len(), SentenceBuilt::NEVER);
+        }
+        let serial: u64 = self.resolve_changes.serial;
+        // No resolve since the last check, and no new words: nothing of
+        // any sentence can have changed.
+        if serial == self.sentences_checked && self.sentences_built.iter().all(|built| built.words == self.sentence_words) {
+            return;
+        }
+        self.sentences_checked = serial;
+        for index in 0..page.sentences.len() {
+            let sentence: Sentence = page.sentences[index];
+            let looks: u64 = self.fill_run_looks(page, &sentence);
+            let built: SentenceBuilt = self.sentences_built[index];
+            let has_new_words: bool = built.words != self.sentence_words;
+            if !has_new_words && built.looks == looks {
+                continue;
+            }
+            let mut rich: RichText = std::mem::take(&mut page.rich_texts[sentence.rich.index()]);
+            let is_translated: bool = {
+                let page: &Page = page;
+                let english: &str = page.str(sentence.english);
+                let translation: Option<&str> = if sentence.key == NO_KEY { None } else { self.locale.as_deref().and_then(|locale| locale.text(sentence.key)) };
+                let is_translated: bool = match translation {
+                    Some(translated) if has_new_words => crate::sentence::check_translation(english, translated).is_ok(),
+                    Some(_) => built.is_translated,
+                    None => false,
+                };
+                let run_looks: &[(StrId, TextLook)] = &self.run_looks;
+                let run_look = |name: &str| run_looks.iter().find(|(run, _)| page.str(*run) == name).map_or(TextLook::PLAIN, |(_, look)| look.clone());
+                let value = |name: &str| self.sentence_value(page, &sentence, name);
+                let shown: &str = if is_translated { translation.unwrap_or(english) } else { english };
+                let read: Result<(), crate::sentence::SentenceError> = crate::sentence::build_sentence(&mut rich, shown, run_look, value);
+                // The build checked the English sentence: only a
+                // translation can fail to read here, and it shows the
+                // English one.
+                if read.is_err() && is_translated {
+                    let _ = crate::sentence::build_sentence(&mut rich, english, run_look, value);
+                    false
+                } else {
+                    is_translated
+                }
+            };
+            page.rich_texts[sentence.rich.index()] = rich;
+            self.sentences_built[index] = SentenceBuilt { words: self.sentence_words, looks, is_translated };
+            self.resolve_changes.rewritten.push(sentence.label);
+        }
+    }
+
+    /// Fills `run_looks` with the look of each `Run` `sentence` names, as
+    /// the last resolve left it.
+    ///
+    /// Returns a key of those looks: two equal keys, the same looks.
+    fn fill_run_looks(&mut self, page: &Page, sentence: &Sentence) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        self.run_looks.clear();
+        let (first, count): (u32, u32) = sentence.runs;
+        for &(name, run) in &page.sentence_runs[first as usize..(first + count) as usize] {
+            let font: Option<StrId> = match self.resolved.prop(page, run, PropKey::Font) {
+                Some(Value::VText { text, .. } | Value::VIdent(text)) => Some(text),
+                _ => None,
+            };
+            let font_size: Option<Epx> = self.resolved.prop(page, run, PropKey::FontSize).and_then(|value| value.as_len());
+            let is_on = |key: PropKey| self.resolved.prop(page, run, key) == Some(Value::VBool(true));
+            let color_of = |key: PropKey| match self.resolved.prop(page, run, key) {
+                Some(Value::VColor(color)) => Some(color),
+                _ => None,
+            };
+            let (is_bold, is_italic, is_underlined): (bool, bool, bool) = (is_on(PropKey::Bold), is_on(PropKey::Italic), is_on(PropKey::Underline));
+            let (color, background) = (color_of(PropKey::FontColor), color_of(PropKey::Background));
+            (font, font_size.map(|size| size.0.to_bits()), is_bold, is_italic, is_underlined, color.map(|c| c.0), background.map(|c| c.0)).hash(&mut hasher);
+            let font: Option<FontKey> = font.map(|font| self.run_font(page, font));
+            self.run_looks.push((name, TextLook { font, font_size, is_bold, is_italic, color, is_underlined, background }));
+        }
+        hasher.finish()
+    }
+
+    /// The face key of a `Run`'s `font=`, made on its first use and kept.
+    ///
+    /// Needed so a sentence built again with a `Run` in its own font
+    /// allocates nothing.
+    fn run_font(&mut self, page: &Page, font: StrId) -> FontKey {
+        if let Some((_, key)) = self.run_fonts.iter().find(|(written, _)| *written == font) {
+            return key.clone();
+        }
+        // A `.gogo` file's font is a face the build gave the text engine
+        // under that key, as a Label's own `font=` is.
+        let key: FontKey = FontKey::of_face_in_engine(page.str(font));
+        self.run_fonts.push((font, key.clone()));
+        key
+    }
+
+    /// The text `sentence` shows for its `{$name}`: its value in the
+    /// shown variant and language; empty for a value that holds none.
+    fn sentence_value<'a>(&'a self, page: &'a Page, sentence: &Sentence, name: &str) -> &'a str {
+        let (first, count): (u32, u32) = sentence.values;
+        let Some(&(_, value)) = page.sentence_values[first as usize..(first + count) as usize].iter().find(|(written, _)| page.str(*written) == name) else {
+            return "";
+        };
+        match deref(page, self.variant, value) {
+            Value::VText { text, key } => crate::locale::display(page, self.locale.as_deref(), text, key),
+            _ => "",
         }
     }
 
@@ -4137,8 +4368,10 @@ impl Runtime {
     /// road — the page without that subtree into `draws`, the subtree into
     /// the second buffer; no retained road there, the full walk each frame
     /// as before. Call after `tick` and the input tick; clears `dirty`.
-    pub fn frame_retained(&mut self, page: &Page, viewport: RectEpx, text: &dyn TextMeasure, rects: &mut Vec<RectEpx>, draws: &mut Vec<Draw>, split: Option<(NodeId, &mut Vec<Draw>)>) {
+    pub fn frame_retained(&mut self, page: &mut Page, viewport: RectEpx, text: &dyn TextMeasure, rects: &mut Vec<RectEpx>, draws: &mut Vec<Draw>, split: Option<(NodeId, &mut Vec<Draw>)>) {
         self.resolve_retained(page);
+        self.build_sentences(page);
+        let page: &Page = page;
         rects.clear();
         rects.extend_from_slice(self.layout_retained(page, viewport, text));
         self.glide_in_place(rects);
@@ -4685,6 +4918,8 @@ struct Retained {
     /// order) as the last resolve saw it.
     seen_widget_arrangements: Vec<ArrangementId>,
     seen_mask_on: bool,
+    /// `Runtime::theme_writes` as the last resolve saw it.
+    seen_theme_writes: u64,
     /// The last resolve moved a seat: the `when disabled` watchers re-run
     /// next time, because `disabled` reads placed parents from
     /// `last_seat` — one resolve late, on every road.
@@ -4724,6 +4959,7 @@ impl Retained {
             seen_customs: Vec::new(),
             seen_widget_arrangements: Vec::new(),
             seen_mask_on: true,
+            seen_theme_writes: 0,
             seat_moved: false,
             laddered: 0,
             outbid: Vec::new(),
@@ -4879,6 +5115,24 @@ pub struct Resolved {
     /// The language keyed text shows (copied from the Runtime; one Arc
     /// bump per pass, no allocation).
     pub locale: Option<Arc<Locale>>,
+}
+
+/// What a sentence (`Page::sentences`) was last built for
+/// (`Runtime::build_sentences`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct SentenceBuilt {
+    /// `Runtime::sentence_words` when it was built.
+    words: u64,
+    /// The key of its `Run`s' looks when it was built
+    /// (`Runtime::fill_run_looks`).
+    looks: u64,
+    /// It shows the translation of the shown language, not the English.
+    is_translated: bool,
+}
+
+impl SentenceBuilt {
+    /// A sentence never built.
+    const NEVER: SentenceBuilt = SentenceBuilt { words: u64::MAX, looks: 0, is_translated: false };
 }
 
 /// In `Resolved::tail_newest` and `tail_older`: no entry.
@@ -6239,6 +6493,8 @@ pub fn resolve_animated(page: &Page, rt: &mut Runtime) -> Resolved {
 /// - the theme variant changed (every declared color re-derefs; the
 ///   static look table is rebuilt);
 /// - the locale changed;
+/// - code wrote a page value (`set_theme_text`): a `text=$name` Label
+///   measures its new text;
 /// - the static mask was switched.
 /// Everything else — a state, custom-state, arrangement or screen flip,
 /// a code write or its clearing, a tick — is found by diffing the
@@ -6250,7 +6506,7 @@ fn full_rebuild_needed(rt: &Runtime, r: &Resolved, n: usize) -> bool {
         (Some(a), Some(b)) => Arc::ptr_eq(a, b),
         _ => false,
     };
-    !t.on || !t.valid || r.placement.len() != n || r.override_span.len() != n || r.states.len() != n || t.ladder_placement.len() != n || t.watchers.by_owner.len() != n || r.variant != rt.variant || !same_locale || t.seen_mask_on != rt.static_mask_on
+    !t.on || !t.valid || r.placement.len() != n || r.override_span.len() != n || r.states.len() != n || t.ladder_placement.len() != n || t.watchers.by_owner.len() != n || r.variant != rt.variant || !same_locale || t.seen_mask_on != rt.static_mask_on || t.seen_theme_writes != rt.theme_writes
 }
 
 /// The retained resolve's body (`Runtime::resolve_retained`): `r` is the
@@ -6878,6 +7134,7 @@ fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
     rt.retained.seen_widget_arrangements.clear();
     rt.retained.seen_widget_arrangements.extend(rt.widget_poses.iter().map(|p| p.arrangement));
     rt.retained.seen_mask_on = rt.static_mask_on;
+    rt.retained.seen_theme_writes = rt.theme_writes;
     rt.retained.tail_touched = touched;
     rt.retained.touched = prev_touched;
     rt.retained.reach = reach;

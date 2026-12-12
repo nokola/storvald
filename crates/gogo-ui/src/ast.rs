@@ -12,6 +12,9 @@ pub enum AstValue {
     /// must point its errors at itself, not at the `areas=` word
     /// (GPAR99).
     Str { text: String, key: Option<String>, line: u32 },
+    /// `rich"…"/key`: a Label's sentence with marks, its letters as
+    /// written (`crate::sentence`). `line` as `Str`'s.
+    Rich { text: String, key: Option<String>, line: u32 },
     Ref { name: String, opacity: Option<f32>, pos: Option<f32> },
     /// A named call argument (`arc(from=-135, sweep=270)`) — the grammar
     /// production (GPAR32); which calls READ the names is each call

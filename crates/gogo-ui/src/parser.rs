@@ -460,6 +460,7 @@ impl<'a> Parser<'a> {
             Tok::Size { w, h } => AstValue::Size { w, h },
             Tok::Color { rgba, opacity, pos } => AstValue::Color { rgba, opacity, pos },
             Tok::Str { text, key } => AstValue::Str { text, key, line },
+            Tok::Rich { text, key } => AstValue::Rich { text, key, line },
             Tok::Ref { name, opacity, pos } => AstValue::Ref { name, opacity, pos },
             Tok::LBracket => {
                 let mut items = Vec::new();
@@ -508,6 +509,7 @@ fn describe(tok: &Tok) -> String {
         Tok::Style(s) => format!("`.{s}`"),
         Tok::Ref { name, .. } => format!("`${name}`"),
         Tok::Str { text, .. } => format!("\"{text}\""),
+        Tok::Rich { text, .. } => format!("rich\"{text}\""),
         Tok::Num { value, .. } => format!("`{value}`"),
         Tok::Size { .. } => "a size".to_string(),
         Tok::Color { .. } => "a color".to_string(),

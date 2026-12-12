@@ -80,7 +80,7 @@ impl Fx {
 
     fn frame(&mut self, dt: f32) {
         self.rt.tick(&mut self.page, dt);
-        self.kept.frame_retained(&mut self.rt, &self.page, VIEW, &FixedAdvance, &mut self.draws, None);
+        self.kept.frame_retained(&mut self.rt, &mut self.page, VIEW, &FixedAdvance, &mut self.draws, None);
         assert!(self.kept.look() == self.rt.resolved(), "the host's copy of the look differs from the runtime's look");
         let plain_rects: Vec<RectEpx> = layout(&self.page, self.rt.resolved(), VIEW, &FixedAdvance);
         let kept_rects: Vec<RectEpx> = self.rt.layout_retained(&self.page, VIEW, &FixedAdvance).to_vec();

@@ -1432,6 +1432,9 @@ pub fn emit_rust_among(page: &Page, module: &str, code: &WidgetCode<'_>, pages: 
     out.push_str(&format!("            bind_sites: {},\n", slice(&page.bind_sites)));
     out.push_str(&format!("            drivers: {},\n", slice(&page.drivers)));
     out.push_str(&format!("            value_follows: {},\n", slice(&page.value_follows)));
+    out.push_str(&format!("            sentences: {},\n", slice(&page.sentences)));
+    out.push_str(&format!("            sentence_runs: {},\n", slice(&page.sentence_runs)));
+    out.push_str(&format!("            sentence_values: {},\n", slice(&page.sentence_values)));
     // The build's one slice table (`build_pages` emits it beside
     // `IMAGES`): every page points at it, so a slice id code sets draws
     // on any page and no page copies it.

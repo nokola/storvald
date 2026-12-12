@@ -812,7 +812,7 @@ impl PageUi {
         // its first layout, and a new scale lays every page out again.
         self.input.set_px_per_epx(px_per_epx);
         let measure = assets.page_measure(px_per_epx);
-        self.kept.frame_retained(&mut self.runtime, &self.page, viewport, &measure, &mut self.draws, self.above_children.map(|top| (top, &mut self.top_draws)));
+        self.kept.frame_retained(&mut self.runtime, &mut self.page, viewport, &measure, &mut self.draws, self.above_children.map(|top| (top, &mut self.top_draws)));
         self.is_layout_new = true;
         self.layouts = self.layouts.wrapping_add(1);
         let surface_asks: u8 = if self.runtime.has_surface_to_draw() { SURFACE_ASKS } else { 0 };

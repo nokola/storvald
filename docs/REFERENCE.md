@@ -29,7 +29,8 @@ WPF spelling is an unknown type: G7011, with the nearest gogo names):
 | `Panel` | styled box + padding (blank canvas until told) |
 | `Scroll` | touch-pannable scrolling (see Scroll) |
 | `gap` | space in a stack: `gap 8`, `gap fill` — structure word, never named |
-| `Label` | display text |
+| `Label` | display text; with `text=rich"…"`, a sentence whose words take looks (see Rich text in a `.gogo` file) |
+| `Run` | inside a Label: the look a sentence's `[words](name)` take — takes no room, draws nothing of its own |
 | `Input` | single-line text entry |
 | `Image` | bitmaps; Uniform fit, centered box (see Image) |
 | `Rectangle` | one cheap solid fill — guaranteed |
@@ -3726,6 +3727,63 @@ widget's own parameter, a list (`stops=`, `dash=`, `border_dash=`,
   property. The check runs when the call does, not when the program
   builds.
 
+## Rich text in a `.gogo` file (`rich"…"`)
+
+A file name in bold, or a link in the middle of a sentence, used to take
+several Labels in a Row, which do not wrap as one text. `rich` before a
+Label's string makes it a **sentence**: its words wrap as one text, and
+marks in it give words their looks.
+
+```kdl
+$file_name = "notes.md"
+
+View saved {
+    Label status wrap=true, width=fill, text=rich"""
+            Saved to **{$file_name}** in [your documents](docs).
+        """/savedTo {
+        Run docs font_color=#2060FF, underline=true
+    }
+}
+```
+
+- `**words**` is bold, `*words*` italic, `***words***` both.
+- `[words](name)` gives the words the look of the Label's `Run` named
+  `name`. A `Run` takes `font=`, `font_size=`, `font_color=`,
+  `background=`, `bold=`, `italic=` and `underline=`; it takes no room
+  and draws nothing of its own. A style works on it as on any node
+  (`Run docs .Link`), and so does code
+  (`rt.set_prop(docs, prop::FONT_COLOR, red)`): the words show the new
+  look at the next frame.
+- `{$name}` shows a value's text: a page value (`$name = "…"` at the top
+  of the file) or a parameter of the widget the Label is in. Its text is
+  never read for marks, and Unicode's isolate marks keep it apart from
+  the words around it, so a Latin file name in an Arabic sentence stays
+  whole. Code writes a page value with
+  `rt.set_theme_text(&mut page, Theme::file_name, "draft.md")`: every
+  sentence and every `text=$file_name` shows it from the next frame. A
+  write lays the page out whole, as a new language does; a text that
+  changes every frame is `set_text` or `set_rich`.
+- **Every mark letter is a mark.** A star meant as a star is `\*`, and
+  so are `\[`, `\]`, `\{` and `\}`. A mark with no end does not build
+  (`G2026`).
+- **One sentence, one translation.** `/savedTo` keys the whole sentence:
+  the key's English is the sentence as written, marks and names in it. A
+  translation keeps the names, in any order:
+  `**{$file_name}** liegt in [deinen Dokumenten](docs).` A program's
+  translation test calls `gogo_ui::check_translation(english, translated)`;
+  a translation that lost a name, or has one more, shows the English
+  sentence when the program runs.
+- **The frame road builds a sentence**, in the shown language, before it
+  lays the page out: `frame_retained` takes the page as `&mut Page`.
+  `rt.text_of(&page, node)` reads the sentence's letters, and
+  `rt.rich_of(&page, node)` its runs and looks.
+- Not built yet: `{name}`, a child of the Label in the line (`G2029`),
+  and a sentence in a row of a `repeat` (`G2031`; code writes a row's rich
+  text with `set_rich`).
+- Errors: `G2025` (`rich"…"` anywhere but a Label's own `text=`),
+  `G2027` (no `Run` for a `[…](name)`), `G2028` (a `Run` with no name,
+  outside a Label, or naming no words), `G2030` (a value with no text).
+
 ## Rich text from code (`RichText`)
 
 A Label shows its text in one font, one size and one color. A rich text
@@ -3839,7 +3897,7 @@ filled; only what changed is redone:
         // Lays the page out and fills `draws`. `FixedAdvance` measures
         // text as if every letter had one width; a real host passes its
         // own `TextMeasure`.
-        self.kept.frame_retained(&mut self.rt, &self.page, self.screen, &FixedAdvance, &mut self.draws, None);
+        self.kept.frame_retained(&mut self.rt, &mut self.page, self.screen, &FixedAdvance, &mut self.draws, None);
         moving | self.rt.is_moving()
     }
 ```
@@ -3872,6 +3930,7 @@ glide freezes mid-flight until the next input.
 | `rt.set_theme_variant(&page, name)`, `rt.theme_color`, `rt.theme_number` | Switch the theme variant; read a theme value from code. |
 | `rt.set_locale`, `rt.translate`, `rt.set_key`, `rt.set_text`, `rt.text_of` | Languages and texts (see Translations). |
 | `rt.set_rich` / `append_rich` / `rich_of` | A Label's rich text: letters in runs of looks (see "Rich text from code"). |
+| `rt.set_theme_text(&mut page, Theme::name, "…")` | Writes a page value's text: every sentence's `{$name}` and every `text=$name` shows it from the next frame (see "Rich text in a `.gogo` file"). |
 | `rt.set_prop` / `set_prop_instant` / `clear_prop` | Write a property from code through its typed key (`prop::WIDTH`): sliding by its `transition`, at once, and taking the write back. See "Properties from code". |
 | `rt.set_prop_raw` / `set_prop_raw_instant` | The same two writes for a property with no typed key, given as gogo stores it (`PropKey`, `Value`). |
 | `rt.set_font(page, node, &key)` / `clear_font(node)` | Write a node's font from code, and take the write back. `key` is a `FontKey`: a text engine hands one out for a face it holds (`gogo-text`'s `add_face`, `add_system_face`, `face_key`), so a text no face is under cannot be written this way. `key.styled(is_bold, is_italic)` is the same face drawn bold or italic. |

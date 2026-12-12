@@ -1130,7 +1130,8 @@ impl<'a> Lay<'a> {
             }
             Kind::Grid => self.grid_min(id, inner_w),
             Kind::GridRow => (Epx::ZERO, Epx::ZERO),
-            Kind::Gap | Kind::Skip => (Epx::ZERO, Epx::ZERO),
+            // A Run is a look on its Label's words: no room of its own.
+            Kind::Gap | Kind::Skip | Kind::Run => (Epx::ZERO, Epx::ZERO),
             Kind::Image => self.image_min(id, avail_w),
             // A `Surface draw=picture` with `aspect=natural` takes the
             // shape of the picture code handed it, as an Image takes its

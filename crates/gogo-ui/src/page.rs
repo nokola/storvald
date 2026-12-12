@@ -517,6 +517,11 @@ pub enum Kind {
     Grid,
     Tiles,
     Label,
+    /// `Run name …` inside a Label whose text is `rich"…"`: the look the
+    /// sentence's `[words](name)` take (a font, a size, a color, bold,
+    /// italic, an underline, a background). Takes no room and draws
+    /// nothing of its own.
+    Run,
     Button,
     Image,
     Rectangle,
@@ -781,6 +786,7 @@ pub const KIND_WORDS: &[(&str, Kind)] = &[
     ("Grid", Kind::Grid),
     ("Tiles", Kind::Tiles),
     ("Label", Kind::Label),
+    ("Run", Kind::Run),
     ("Button", Kind::Button),
     ("Image", Kind::Image),
     ("Rectangle", Kind::Rectangle),
@@ -1143,6 +1149,13 @@ pub enum PropKey {
     /// while every other such box keeps the right and the middle button
     /// out of code that knows only the primary one.
     MouseButtons,
+    /// `bold=true` on a `Run`: its words drawn bold.
+    Bold,
+    /// `italic=true` on a `Run`: its words drawn italic.
+    Italic,
+    /// `underline=true` on a `Run`: a line under its words, in their
+    /// color.
+    Underline,
     Other(StrId),
 }
 
@@ -1259,6 +1272,9 @@ pub const WORDS: &[(&str, PropKey)] = &[
     ("depth", PropKey::Depth),
     ("capture_mouse", PropKey::CaptureMouse),
     ("mouse_buttons", PropKey::MouseButtons),
+    ("bold", PropKey::Bold),
+    ("italic", PropKey::Italic),
+    ("underline", PropKey::Underline),
     ("side", PropKey::Side),
     ("align", PropKey::Align),
 ];
@@ -1294,7 +1310,7 @@ impl PropKey {
     /// Keys that are true or false: `overlay=maybe` is refused (G0078)
     /// where it would read as "not an overlay" with a clean build.
     pub fn is_bool(self) -> bool {
-        matches!(self, PropKey::Overlay | PropKey::Interactive | PropKey::Wrap | PropKey::ClipText | PropKey::ClipContents | PropKey::Disabled | PropKey::SelectedProp | PropKey::FullRow | PropKey::ToggleMode | PropKey::CaptureMouse)
+        matches!(self, PropKey::Overlay | PropKey::Interactive | PropKey::Wrap | PropKey::ClipText | PropKey::ClipContents | PropKey::Disabled | PropKey::SelectedProp | PropKey::FullRow | PropKey::ToggleMode | PropKey::CaptureMouse | PropKey::Bold | PropKey::Italic | PropKey::Underline)
     }
 
     /// The words a word key takes, when the set is closed (`halign=`,
@@ -1544,6 +1560,8 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         // `text_fit`/`text_flip`: a Label alone stretches a glyph over
         // its box (a Button's text stays text).
         Kind::Label => &[BOX, PLATE, PADDING, TEXT, &[PropKey::TextFit, PropKey::TextFlip]],
+        // A Run has no box: its words are a look on the sentence's words.
+        Kind::Run => &[&[PropKey::Font, PropKey::FontSize, PropKey::FontColor, PropKey::Background, PropKey::Bold, PropKey::Italic, PropKey::Underline]],
         Kind::Button => &[BOX, PLATE, PADDING, TEXT, PRESS, &[PropKey::ToggleMode, PropKey::SelectedProp, PropKey::AutorepeatAfterSec, PropKey::AutorepeatPerSec, PropKey::AutorepeatSpeedUpSec]],
         Kind::Image => &[BOX, PLATE, &[PropKey::Source, PropKey::Fit, PropKey::Loading, PropKey::Release, PropKey::Window, PropKey::Sampling]],
         // The three picture words are a `draw=picture` Surface's alone,
@@ -2567,6 +2585,12 @@ pub struct StaticPage {
     /// See `Behavior` (GP52/GP53).
     pub behaviors: &'static [Behavior],
     pub value_follows: &'static [ValueFollow],
+    /// See `Page::sentences`.
+    pub sentences: &'static [Sentence],
+    /// See `Page::sentence_runs`.
+    pub sentence_runs: &'static [(StrId, NodeId)],
+    /// See `Page::sentence_values`.
+    pub sentence_values: &'static [(StrId, Value)],
     /// The build's atlas slices (`SLICES`, one table every page points
     /// at), so a slice id set by code draws on any page.
     pub slices: &'static [ImageSlice],
@@ -2672,9 +2696,39 @@ pub struct Page {
     /// draw=commands` nodes, one list per Surface that has some
     /// (`Page::surface_commands`). Empty on a page as built.
     pub(crate) surface_lists: Vec<crate::surface::SurfaceList>,
-    /// The page's rich texts, by `RichId`: each one a node's own, written
-    /// by code (`Runtime::set_rich`). Empty on a page as built.
+    /// The page's rich texts, by `RichId`: first one for each of the
+    /// page's sentences (`Sentence::rich`, empty until the running program
+    /// builds it), then a node's own that code wrote (`Runtime::set_rich`).
     pub rich_texts: Vec<crate::rich::RichText>,
+    /// Every Label's `text=rich"…"`, in the order the file writes them:
+    /// sentence `n` is built into rich text `n`.
+    pub sentences: Vec<Sentence>,
+    /// The `Run` each sentence's `[words](name)` names, by name
+    /// (`Sentence::runs`).
+    pub sentence_runs: Vec<(StrId, NodeId)>,
+    /// The value each sentence's `{$name}` shows, by name: a widget's
+    /// parameter as the instance gave it, or a page value
+    /// (`Value::VRef`) code may write (`Sentence::values`).
+    pub sentence_values: Vec<(StrId, Value)>,
+}
+
+/// A Label's `text=rich"…"`: the sentence as written and what its names
+/// stand for. The running program builds it, in the shown language, into
+/// the page's rich text `rich` (`Runtime::frame_retained`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sentence {
+    pub label: NodeId,
+    /// The sentence as written, its marks and escapes in it: the English
+    /// one, and what a translation of it is checked against
+    /// (`crate::sentence::check_translation`).
+    pub english: StrId,
+    /// Its translation key; `NO_KEY` when it stays English.
+    pub key: KeyId,
+    pub rich: RichId,
+    /// Its `Run`s, `Page::sentence_runs[runs.0..runs.0 + runs.1]`.
+    pub runs: (u32, u32),
+    /// Its values, `Page::sentence_values[values.0..values.0 + values.1]`.
+    pub values: (u32, u32),
 }
 
 /// The claimable key GROUPS of a widget's `keys` line (GP26) —
@@ -2794,7 +2848,12 @@ impl Page {
             file_nodes: s.nodes.len() as u32,
             follows: crate::reload::Follows::of_built(s),
             surface_lists: Vec::new(),
-            rich_texts: Vec::new(),
+            // One empty rich text a sentence: nothing is allocated for a
+            // page with none.
+            rich_texts: s.sentences.iter().map(|_| crate::rich::RichText::new()).collect(),
+            sentences: s.sentences.to_vec(),
+            sentence_runs: s.sentence_runs.to_vec(),
+            sentence_values: s.sentence_values.to_vec(),
         }
     }
 

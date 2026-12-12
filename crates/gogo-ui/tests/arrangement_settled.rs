@@ -80,7 +80,7 @@ impl Fx {
     /// Returns the flips that landed in it.
     fn frame(&mut self, dt: f32) -> EventList {
         self.rt.tick(&mut self.page, dt);
-        self.kept.frame_retained(&mut self.rt, &self.page, VIEW, &FixedAdvance, &mut self.draws, None);
+        self.kept.frame_retained(&mut self.rt, &mut self.page, VIEW, &FixedAdvance, &mut self.draws, None);
         self.rt.take_settled_arrangements(&self.page)
     }
 

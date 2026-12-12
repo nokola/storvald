@@ -43,7 +43,7 @@ impl Fx {
     /// One frame of a window `width` x `height` epx.
     fn frame(&mut self, width: f32, height: f32) {
         self.rt.tick(&mut self.page, 0.0);
-        self.kept.frame_retained(&mut self.rt, &self.page, RectEpx::new(0.0, 0.0, width, height), &FixedAdvance, &mut self.draws, None);
+        self.kept.frame_retained(&mut self.rt, &mut self.page, RectEpx::new(0.0, 0.0, width, height), &FixedAdvance, &mut self.draws, None);
     }
 
     fn id(&self, name: &str) -> NodeId {
@@ -168,7 +168,7 @@ fn a_surface_does_not_take_its_picture_s_size() {
     fx.rt.set_prop(file, prop::SOURCE, ImageKey::new(7));
     fx.rt.set_picture(made, ImageKey::new(7));
     fx.rt.tick(&mut fx.page, 0.0);
-    fx.kept.frame_retained(&mut fx.rt, &fx.page, RectEpx::new(0.0, 0.0, 400.0, 800.0), &KnowsOnePicture, &mut fx.draws, None);
+    fx.kept.frame_retained(&mut fx.rt, &mut fx.page, RectEpx::new(0.0, 0.0, 400.0, 800.0), &KnowsOnePicture, &mut fx.draws, None);
     assert_eq!((fx.rect("file").w, fx.rect("file").h), (Epx(300.0), Epx(200.0)), "the Image hugs its picture");
     assert_eq!((fx.rect("made").w, fx.rect("made").h), (Epx(0.0), Epx(0.0)), "the Surface has no size of its own");
 }
@@ -201,7 +201,7 @@ fn a_picture_surface_with_aspect_natural_takes_its_picture_s_shape() {
     let mut fx = Fx::new(src);
     let (tile, wide): (PictureSurface, PictureSurface) = (PictureSurface::find(&fx.page, "tile").unwrap(), PictureSurface::find(&fx.page, "wide").unwrap());
     fx.rt.tick(&mut fx.page, 0.0);
-    fx.kept.frame_retained(&mut fx.rt, &fx.page, RectEpx::new(0.0, 0.0, 400.0, 800.0), &KnowsOnePicture, &mut fx.draws, None);
+    fx.kept.frame_retained(&mut fx.rt, &mut fx.page, RectEpx::new(0.0, 0.0, 400.0, 800.0), &KnowsOnePicture, &mut fx.draws, None);
     assert_eq!(fx.rect("tile").w, Epx(0.0), "no picture yet: no shape to follow");
     assert_eq!(fx.rect("wide").h, Epx(0.0), "no picture yet: no shape to follow");
 
@@ -211,7 +211,7 @@ fn a_picture_surface_with_aspect_natural_takes_its_picture_s_shape() {
     let file: NodeId = fx.id("file");
     fx.rt.set_prop(file, prop::SOURCE, ImageKey::new(7));
     fx.rt.tick(&mut fx.page, 0.0);
-    fx.kept.frame_retained(&mut fx.rt, &fx.page, RectEpx::new(0.0, 0.0, 400.0, 800.0), &KnowsOnePicture, &mut fx.draws, None);
+    fx.kept.frame_retained(&mut fx.rt, &mut fx.page, RectEpx::new(0.0, 0.0, 400.0, 800.0), &KnowsOnePicture, &mut fx.draws, None);
     assert_eq!((fx.rect("tile").w, fx.rect("tile").h), (Epx(75.0), Epx(50.0)));
     assert_eq!((fx.rect("file").w, fx.rect("file").h), (Epx(75.0), Epx(50.0)), "the same as an Image with that picture");
     assert_eq!((fx.rect("wide").w, fx.rect("wide").h), (Epx(300.0), Epx(200.0)));
@@ -236,7 +236,7 @@ fn a_window_gives_its_shape_to_aspect_natural_and_hug() {
     fx.page.values.extend([Value::VNum(0.0), Value::VNum(0.0), Value::VNum(150.0), Value::VNum(50.0)]);
     fx.rt.set_prop_raw(coded, PropKey::Window, Value::VList(first, 4));
     fx.rt.tick(&mut fx.page, 0.0);
-    fx.kept.frame_retained(&mut fx.rt, &fx.page, RectEpx::new(0.0, 0.0, 400.0, 800.0), &KnowsOnePicture, &mut fx.draws, None);
+    fx.kept.frame_retained(&mut fx.rt, &mut fx.page, RectEpx::new(0.0, 0.0, 400.0, 800.0), &KnowsOnePicture, &mut fx.draws, None);
     assert_eq!((fx.rect("tile").w, fx.rect("tile").h), (Epx(25.0), Epx(50.0)), "a 50 x 100 window, 50 high");
     assert_eq!((fx.rect("coded").w, fx.rect("coded").h), (Epx(150.0), Epx(50.0)), "a 150 x 50 window code wrote");
     assert_eq!((fx.rect("file").w, fx.rect("file").h), (Epx(50.0), Epx(100.0)), "an Image hugs its window");
@@ -247,7 +247,7 @@ fn a_window_gives_its_shape_to_aspect_natural_and_hug() {
     fx.page.values.extend([Value::VNum(0.0), Value::VNum(0.0), Value::VNum(100.0), Value::VNum(100.0)]);
     fx.rt.set_prop_raw(coded, PropKey::Window, Value::VList(second, 4));
     fx.rt.tick(&mut fx.page, 0.0);
-    fx.kept.frame_retained(&mut fx.rt, &fx.page, RectEpx::new(0.0, 0.0, 400.0, 800.0), &KnowsOnePicture, &mut fx.draws, None);
+    fx.kept.frame_retained(&mut fx.rt, &mut fx.page, RectEpx::new(0.0, 0.0, 400.0, 800.0), &KnowsOnePicture, &mut fx.draws, None);
     assert_eq!((fx.rect("coded").w, fx.rect("coded").h), (Epx(50.0), Epx(50.0)), "a 100 x 100 window, 50 high");
 }
 

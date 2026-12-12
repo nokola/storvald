@@ -54,7 +54,7 @@ fn a_sheet_hidden_at_play_first_draws_one_height_below_its_seat() {
     let mut page = c.page;
     let mut rt = Runtime::new(&page);
     let (mut rects, mut draws): (Vec<RectEpx>, Vec<Draw>) = (Vec::new(), Vec::new());
-    rt.frame_retained(&page, view(), &FixedAdvance, &mut rects, &mut draws, None);
+    rt.frame_retained(&mut page, view(), &FixedAdvance, &mut rects, &mut draws, None);
     assert!(quad(&draws, RED).is_none(), "hidden at rest");
     let sheet: NodeId = page.find("sheet").unwrap();
     rt.set_visible(&mut page, sheet, true);
@@ -62,19 +62,19 @@ fn a_sheet_hidden_at_play_first_draws_one_height_below_its_seat() {
     rt.play_id(&page, slide, Finish::Nothing);
     // The frame the sheet appears: its first layout, the `%` resolved in
     // the glide — and this same call's list shows it below the screen.
-    rt.frame_retained(&page, view(), &FixedAdvance, &mut rects, &mut draws, None);
+    rt.frame_retained(&mut page, view(), &FixedAdvance, &mut rects, &mut draws, None);
     let first: RectEpx = quad(&draws, RED).expect("the sheet draws once shown");
     assert!((first.y - Epx(400.0)).abs() < Epx(0.5), "first drawn frame one sheet-height below the seat (y 400): {first:?}");
     same_as_fresh(&page, &mut rt, &rects, &draws);
     rt.tick(&mut page, 0.5);
-    rt.frame_retained(&page, view(), &FixedAdvance, &mut rects, &mut draws, None);
+    rt.frame_retained(&mut page, view(), &FixedAdvance, &mut rects, &mut draws, None);
     let mid: RectEpx = quad(&draws, RED).unwrap();
     assert!(mid.y > Epx(300.5) && mid.y < Epx(399.5), "mid-slide: {mid:?}");
     same_as_fresh(&page, &mut rt, &rects, &draws);
     for _ in 0..12 {
         rt.tick(&mut page, 0.1);
     }
-    rt.frame_retained(&page, view(), &FixedAdvance, &mut rects, &mut draws, None);
+    rt.frame_retained(&mut page, view(), &FixedAdvance, &mut rects, &mut draws, None);
     let end: RectEpx = quad(&draws, RED).unwrap();
     assert!((end.y - Epx(300.0)).abs() < Epx(0.5), "at rest at its seat: {end:?}");
     same_as_fresh(&page, &mut rt, &rects, &draws);
@@ -92,7 +92,7 @@ fn the_split_road_draws_the_page_and_the_top_subtree_apart() {
     let top: NodeId = page.find("top").unwrap();
     rt.set_visible(&mut page, sheet, true);
     let (mut rects, mut draws, mut above): (Vec<RectEpx>, Vec<Draw>, Vec<Draw>) = (Vec::new(), Vec::new(), Vec::new());
-    rt.frame_retained(&page, view(), &FixedAdvance, &mut rects, &mut draws, Some((top, &mut above)));
+    rt.frame_retained(&mut page, view(), &FixedAdvance, &mut rects, &mut draws, Some((top, &mut above)));
     assert!(quad(&draws, RED).is_some() && quad(&draws, GREEN).is_none(), "the page without `top`: {draws:?}");
     assert!(quad(&above, GREEN).is_some() && quad(&above, RED).is_none(), "`top` alone: {above:?}");
     let fresh = KeptFrame::fresh(&page, resolve(&page, &rt), view(), &FixedAdvance);

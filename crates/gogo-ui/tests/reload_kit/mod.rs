@@ -63,6 +63,9 @@ pub fn as_built(page: &Page, slices: &'static [ImageSlice]) -> &'static StaticPa
         drivers: leak(&page.drivers),
         behaviors: leak(&page.behaviors),
         value_follows: leak(&page.value_follows),
+        sentences: leak(&page.sentences),
+        sentence_runs: leak(&page.sentence_runs),
+        sentence_values: leak(&page.sentence_values),
         slices,
     }))
 }

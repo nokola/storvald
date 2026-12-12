@@ -70,7 +70,7 @@ impl KeptFrame {
     /// (`Resolved::follow`) when this frame holds the look of the
     /// resolve before, else copied whole (`clone_from`, buffers reused).
     /// `split`: the `above_children` road, see there.
-    pub fn frame_retained(&mut self, rt: &mut Runtime, page: &Page, viewport: RectEpx, text: &dyn TextMeasure, draws: &mut Vec<Draw>, split: Option<(NodeId, &mut Vec<Draw>)>) {
+    pub fn frame_retained(&mut self, rt: &mut Runtime, page: &mut Page, viewport: RectEpx, text: &dyn TextMeasure, draws: &mut Vec<Draw>, split: Option<(NodeId, &mut Vec<Draw>)>) {
         rt.frame_retained(page, viewport, text, Arc::make_mut(&mut self.rects), draws, split);
         let changes: &ResolveChanges = rt.resolve_changes();
         let from: &Resolved = rt.resolved();

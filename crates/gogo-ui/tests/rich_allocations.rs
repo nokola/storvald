@@ -2,15 +2,14 @@
 //! its own buffer again (`RichText::clear`) and the page copies it into
 //! the label's own rich text (`Runtime::set_rich`).
 //!
-//! One test in this file, on purpose: its allocator belongs to the whole
-//! test program.
+//! The allocator counts per thread, so the tests run side by side.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
 use gogo_ui::draw::Draw;
 use gogo_ui::layout::RectEpx;
-use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, FixedAdvance, KeptFrame, NodeId, Page, RichText, Runtime, TextLook};
+use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, FixedAdvance, KeptFrame, NodeId, Page, RichText, Runtime, TextLook, prop};
 
 thread_local! {
     /// Allocations of this thread since a count was started; `None`
@@ -92,7 +91,7 @@ fn a_rich_text_filled_and_written_again_allocates_nothing() {
         fill(&mut text, file, &link);
         rt.set_rich(&mut page, words, text.as_rich_str());
         draws.clear();
-        kept.frame_retained(&mut rt, &page, screen, &FixedAdvance, &mut draws, None);
+        kept.frame_retained(&mut rt, &mut page, screen, &FixedAdvance, &mut draws, None);
     }
     for round in 0..100 {
         let file: &str = if round % 2 == 0 { "draft.md" } else { "notes.md" };
@@ -102,8 +101,50 @@ fn a_rich_text_filled_and_written_again_allocates_nothing() {
         });
         assert_eq!(count, 0, "round {round}: a fill and a write allocate nothing");
         draws.clear();
-        kept.frame_retained(&mut rt, &page, screen, &FixedAdvance, &mut draws, None);
+        kept.frame_retained(&mut rt, &mut page, screen, &FixedAdvance, &mut draws, None);
         assert_eq!(page.rich_texts.len(), 1, "one rich text for the label");
     }
     assert_eq!(rt.text_of(&page, words), Some("Saved to notes.md just now"));
+}
+
+/// A page with a sentence (`text=rich"…"`) draws a steady frame with no
+/// allocation, and builds the sentence again for a `Run`'s new look
+/// with none, once it has been built in each look before.
+///
+/// Red when the frame road builds a sentence that did not change, or a
+/// sentence built again lets go of its room.
+#[test]
+fn a_sentence_built_again_allocates_nothing() {
+    let compiled = gogo_ui::compile("View v { Label saved text=rich\"Saved to **now** in [your docs](docs)\" { Run docs underline=true } }", &|_: &str| None::<String>);
+    assert!(!gogo_ui::has_errors(&compiled.diags), "{:#?}", compiled.diags);
+    let mut page: Page = compiled.page;
+    let docs: NodeId = page.find("docs").expect("docs");
+    let mut rt: Runtime = Runtime::new(&page);
+    let screen: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 300.0);
+    let mut kept: KeptFrame = KeptFrame::default();
+    let mut draws: Vec<Draw> = Vec::new();
+    let (red, blue): (Color_Straight_Srgb_4xU8_RGBA, Color_Straight_Srgb_4xU8_RGBA) = (Color_Straight_Srgb_4xU8_RGBA::opaque(0xFF0000), Color_Straight_Srgb_4xU8_RGBA::opaque(0x2060FF));
+    // The first frames make the room: the sentence in each look, the
+    // lists a write and a frame are noted in.
+    for color in [red, blue, red, blue] {
+        rt.set_prop(docs, prop::FONT_COLOR, color);
+        draws.clear();
+        kept.frame_retained(&mut rt, &mut page, screen, &FixedAdvance, &mut draws, None);
+    }
+    let steady: usize = allocations(|| {
+        draws.clear();
+        kept.frame_retained(&mut rt, &mut page, screen, &FixedAdvance, &mut draws, None);
+    });
+    assert_eq!(steady, 0, "a steady frame");
+    for round in 0..20 {
+        let color: Color_Straight_Srgb_4xU8_RGBA = if round % 2 == 0 { red } else { blue };
+        let count: usize = allocations(|| {
+            rt.set_prop(docs, prop::FONT_COLOR, color);
+            draws.clear();
+            kept.frame_retained(&mut rt, &mut page, screen, &FixedAdvance, &mut draws, None);
+        });
+        assert_eq!(count, 0, "round {round}: a Run's new look");
+    }
+    let rich = rt.rich_of(&page, page.find("saved").expect("saved")).expect("a rich text");
+    assert_eq!(rich.text(), "Saved to now in your docs");
 }

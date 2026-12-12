@@ -108,7 +108,7 @@ impl Shown {
     fn frame(&mut self) {
         self.rt.tick(&mut self.page, FRAME_SECONDS);
         if self.rt.dirty {
-            self.kept.frame_retained(&mut self.rt, &self.page, VIEW, &FixedAdvance, &mut self.draws, None);
+            self.kept.frame_retained(&mut self.rt, &mut self.page, VIEW, &FixedAdvance, &mut self.draws, None);
         }
     }
 

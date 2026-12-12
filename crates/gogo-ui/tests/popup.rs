@@ -66,7 +66,7 @@ impl Fx {
     /// One frame of the 320 x 680 window.
     fn frame(&mut self) {
         self.rt.tick(&mut self.page, 0.0);
-        self.kept.frame_retained(&mut self.rt, &self.page, RectEpx { x: Epx(0.0), y: Epx(0.0), w: Epx(W), h: Epx(H) }, &FixedAdvance, &mut self.draws, None);
+        self.kept.frame_retained(&mut self.rt, &mut self.page, RectEpx { x: Epx(0.0), y: Epx(0.0), w: Epx(W), h: Epx(H) }, &FixedAdvance, &mut self.draws, None);
     }
 
     fn id(&self, name: &str) -> NodeId {

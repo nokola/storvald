@@ -41,7 +41,7 @@ fn id(page: &Page, name: &str) -> NodeId {
 }
 
 /// One frame of the host's road: the rects and the draw list.
-fn frame(kept: &mut KeptFrame, rt: &mut Runtime, page: &Page) -> Vec<Draw> {
+fn frame(kept: &mut KeptFrame, rt: &mut Runtime, page: &mut Page) -> Vec<Draw> {
     let mut draws: Vec<Draw> = Vec::new();
     kept.frame_retained(rt, page, RectEpx::new(0.0, 0.0, 400.0, 300.0), &RunMeasure, &mut draws, None);
     draws
@@ -78,7 +78,7 @@ fn a_label_shows_the_rich_text_code_wrote() {
     let mut kept: KeptFrame = fresh_kept(&page, &rt);
     let rich: RichText = saved_to("notes.md");
     rt.set_rich(&mut page, words, rich.as_rich_str());
-    let draws: Vec<Draw> = frame(&mut kept, &mut rt, &page);
+    let draws: Vec<Draw> = frame(&mut kept, &mut rt, &mut page);
     let shown: Vec<RichId> = rich_draws(&draws);
     assert_eq!(shown.len(), 1, "{draws:#?}");
     assert_eq!(page.rich(shown[0]), rich.as_rich_str());
@@ -102,7 +102,7 @@ fn a_rich_label_is_measured_with_its_looks() {
     rich.push("ab");
     rich.push_with("cd", &TextLook { font_size: Some(Epx(30.0)), ..TextLook::PLAIN });
     rt.set_rich(&mut page, words, rich.as_rich_str());
-    let _ = frame(&mut kept, &mut rt, &page);
+    let _ = frame(&mut kept, &mut rt, &mut page);
     let rect: RectEpx = kept.frame().rects()[words.index()];
     // 2 letters at 10 and 2 at 30, half a size each.
     assert_eq!((rect.w, rect.h), (Epx(40.0), Epx(37.5)), "{rect:?}");
@@ -122,10 +122,10 @@ fn a_rich_text_written_again_is_written_in_place_and_laid_out_again() {
     let words: NodeId = id(&page, "words");
     let mut kept: KeptFrame = fresh_kept(&page, &rt);
     rt.set_rich(&mut page, words, saved_to("a.md").as_rich_str());
-    let _ = frame(&mut kept, &mut rt, &page);
+    let _ = frame(&mut kept, &mut rt, &mut page);
     let short: Epx = kept.frame().rects()[words.index()].w;
     rt.set_rich(&mut page, words, saved_to("a much longer name.md").as_rich_str());
-    let draws: Vec<Draw> = frame(&mut kept, &mut rt, &page);
+    let draws: Vec<Draw> = frame(&mut kept, &mut rt, &mut page);
     assert_eq!(page.rich_texts.len(), 1, "one rich text for the node");
     assert_eq!(page.rich(rich_draws(&draws)[0]).text(), "Saved to a much longer name.md");
     let long: Epx = kept.frame().rects()[words.index()].w;
@@ -146,11 +146,11 @@ fn the_last_write_of_text_or_rich_text_shows() {
     let rich: RichText = saved_to("notes.md");
     rt.set_rich(&mut page, words, rich.as_rich_str());
     rt.set_text(&mut page, words, "plain again");
-    let draws: Vec<Draw> = frame(&mut kept, &mut rt, &page);
+    let draws: Vec<Draw> = frame(&mut kept, &mut rt, &mut page);
     assert!(rich_draws(&draws).is_empty());
     assert_eq!(rt.rich_of(&page, words), None);
     rt.set_rich(&mut page, words, rich.as_rich_str());
-    let draws: Vec<Draw> = frame(&mut kept, &mut rt, &page);
+    let draws: Vec<Draw> = frame(&mut kept, &mut rt, &mut page);
     assert_eq!(rich_draws(&draws).len(), 1, "the rich text shows again");
 }
 

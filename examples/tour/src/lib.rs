@@ -991,7 +991,7 @@ pub mod built_names {
             }
             // `FixedAdvance` measures text as if every letter had one
             // width: no font is needed.
-            self.kept.frame_retained(&mut self.rt, &self.page, RectEpx::at(PointEpx::ZERO, SCREEN_EPX), &FixedAdvance, &mut self.draws, None);
+            self.kept.frame_retained(&mut self.rt, &mut self.page, RectEpx::at(PointEpx::ZERO, SCREEN_EPX), &FixedAdvance, &mut self.draws, None);
         }
 
         /// A finger down and up at the middle of `node`, at `t` seconds.
@@ -1179,6 +1179,21 @@ mod tests {
             let_the_slides_end(&mut program);
             assert_eq!(program.cached_page_count(), 1, "kept after open {open}: no second page is made");
         }
+    }
+
+    /// The help page's text is a sentence with marks (`text=rich"""…"""`):
+    /// its letters show, the marks read and not shown.
+    ///
+    /// Red when the program's frame road builds no sentence, or a page
+    /// a build emits loses its sentences.
+    #[test]
+    fn the_help_page_shows_its_sentence() {
+        let mut program: Program<AppState> = started();
+        program.go(HelpPage);
+        let_the_slides_end(&mut program);
+        let mut text: String = String::new();
+        assert!(program.with_page::<HelpPage>(|_, host| text = host.ui.text_of(ui::help_page::NAMES.help_body).unwrap_or("").to_string()));
+        assert_eq!(text, "Add a note with the first button. Pick a language in the settings.");
     }
 
     /// A tap on the splash's button, and the frame in which the home page

@@ -5,8 +5,14 @@ uses "look.gogo"
 View helpPage background=$back, padding=16 {
     Column spacing=10, width=fill {
         Label helpTitle text="Help", font_size=24, font_color=$ink
-        Label helpBody text="Add a note with the first button. Pick a language in the settings.",
-            font_color=$ink, wrap=true, width=fill
+        // A sentence with marks: `**…**` is bold, and `[…](settings)`
+        // gives its words the look of the `Run` named `settings`.
+        Label helpBody font_color=$ink, wrap=true, width=fill, text=rich"""
+                Add a note with the **first button**.
+                Pick a language in the [settings](settings).
+            """ {
+            Run settings font_color=#8AB4F8, underline=true
+        }
         Button closeHelp .Plain text="Close"
     }
 }

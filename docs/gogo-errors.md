@@ -1296,6 +1296,187 @@ View page {
 One `autorepeat_per_sec=` number keeps the pace even and takes no
 `autorepeat_speed_up_sec=`.
 
+## G2025 — `rich"…"` anywhere but a Label's own `text=`
+
+`rich` before a string makes it a sentence with marks: `**bold**`,
+`*italic*`, `[words](name)` and `{$value}`. A Label shows one, from the
+`text=` on its own line. A Button's text, a page value, a style or a
+`when` takes a plain string: a style or a `when` that swapped a sentence
+would swap its names and looks under it.
+
+Wrong:
+
+```kdl error=G2025
+View page {
+    Button save text=rich"Save **now**"
+}
+```
+
+Fix (the Button's text plain, or the sentence on a Label):
+
+```kdl
+View page {
+    Label saved text=rich"Saved **now**"
+}
+```
+
+## G2026 — a sentence that does not read
+
+Every mark letter in a rich string is a mark: `**` and `*` open and end
+bold and italic, `[` and `]` hold words a `Run` gives a look, `{` and `}`
+hold a place. A mark with no end, or a letter that marks nothing (a star
+in "2 * 3"), does not read. A letter meant as itself is escaped: `\*`,
+`\[`, `\]`, `\{`, `\}`.
+
+Wrong:
+
+```kdl error=G2026
+View page {
+    Label sum text=rich"2 * 3 is **six"
+}
+```
+
+Fix:
+
+```kdl
+View page {
+    Label sum text=rich"2 \* 3 is **six**"
+}
+```
+
+## G2027 — `[…](name)` names no `Run` of the Label
+
+`[words](docs)` gives its words the look of the `Run` named `docs`,
+written inside the Label. With no such `Run` the words would have no
+look to take.
+
+Wrong:
+
+```kdl error=G2027
+View page {
+    Label saved text=rich"Saved in [your docs](docs)"
+}
+```
+
+Fix:
+
+```kdl
+View page {
+    Label saved text=rich"Saved in [your docs](docs)" {
+        Run docs font_color=#2060FF, underline=true
+    }
+}
+```
+
+## G2028 — a `Run` with no name, outside a Label, holding a child, or naming no words
+
+A `Run` is a look on a sentence's words: `font=`, `font_size=`,
+`font_color=`, `background=`, `bold=`, `italic=` and `underline=`. It
+sits inside the Label whose sentence names it with `[words](name)`, and
+it holds nothing; it takes no room and draws nothing of its own. A `Run`
+the sentence does not name would give no words its look.
+
+Wrong:
+
+```kdl error=G2028
+View page {
+    Label saved text=rich"Saved in your docs" {
+        Run docs font_color=#2060FF
+    }
+}
+```
+
+Fix (the sentence names the words):
+
+```kdl
+View page {
+    Label saved text=rich"Saved in [your docs](docs)" {
+        Run docs font_color=#2060FF
+    }
+}
+```
+
+## G2029 — `{name}` puts a child in a sentence's line
+
+`{name}` is the place of a child of the Label inside the sentence's line:
+a picture or a widget between its words. This build does not place one
+yet; write the child beside the Label.
+
+Wrong:
+
+```kdl error=G2029
+View page {
+    Label saved text=rich"Saved {done}"
+}
+```
+
+Fix:
+
+```kdl
+View page {
+    Row {
+        Label saved text=rich"Saved"
+        Rectangle done 12x12, color=#40C057
+    }
+}
+```
+
+## G2030 — `{$name}` names a value that holds no text
+
+`{$name}` shows a value's text in the sentence: a page value
+(`$file_name = "notes.md"` at the top of the file) or a parameter of the
+widget the Label is in. A number or a color has no words to show.
+
+Wrong:
+
+```kdl error=G2030
+$count = 3
+View page {
+    Label files text=rich"{$count} files"
+}
+```
+
+Fix (a page value that holds text; code writes it with
+`Runtime::set_theme_text`):
+
+```kdl
+$count = "3"
+View page {
+    Label files text=rich"{$count} files"
+}
+```
+
+## G2031 — a sentence in a row of a `repeat`
+
+The rows of a `repeat` share their line's words, so a sentence written in
+a row would show the first row's words and values in every row. This
+build does not do it yet. Code writes a row's rich text instead
+(`Runtime::set_rich`), or the row shows plain text.
+
+Wrong:
+
+```kdl error=G2031
+View page {
+    Column todo {
+        repeat tasks by $item.id {
+            Label title text=rich"**Due** today"/dueToday
+        }
+    }
+}
+```
+
+Fix:
+
+```kdl
+View page {
+    Column todo {
+        repeat tasks by $item.id {
+            Label title text="Due today"/dueToday
+        }
+    }
+}
+```
+
 ## G3002 — an automatic slot property assigned
 
 `automatic=` couples the slot to the widget's value — the value

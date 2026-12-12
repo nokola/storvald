@@ -18,6 +18,10 @@ pub enum Tok {
     /// `$name` with an optional attached path (`$task.id`) and `/opacity`.
     Ref { name: String, opacity: Option<f32>, pos: Option<f32> },
     Str { text: String, key: Option<String> },
+    /// `rich"…"`: a sentence read for its marks (`crate::sentence`). Its
+    /// letters are kept as written, escapes included: the sentence's
+    /// reader turns them into letters, so `\*` is a star and `*` a mark.
+    Rich { text: String, key: Option<String> },
     /// A number with its unit (`""`, `epx`, `px`, `%`).
     Num { value: f32, unit: String },
     Size { w: Option<f32>, h: Option<f32> },
@@ -188,7 +192,7 @@ impl<'a> Lexer<'a> {
                     self.pos += 2;
                 }
                 '-' if self.peek_at(1).is_ascii_digit() || self.peek_at(1) == '.' => self.number(),
-                '"' => self.string(),
+                '"' => self.string(false),
                 '#' => self.color(),
                 '$' => self.reference(),
                 '.' if self.peek_at(1) == '.' => {
@@ -380,6 +384,12 @@ impl<'a> Lexer<'a> {
 
     fn ident(&mut self) {
         let word = self.dotted_word();
+        // `rich"…"`: the word touching a quote marks the string as a
+        // sentence with marks, as Rust's `b"…"` marks bytes.
+        if word == "rich" && self.peek() == '"' {
+            self.string(true);
+            return;
+        }
         // `animals[12]`: the bracket touching the word makes it an index,
         // never a list (a list always follows `=`, `,` or a space).
         if self.peek() == '[' {
@@ -430,7 +440,7 @@ impl<'a> Lexer<'a> {
     ///
     /// A string of three or more quotes may go over several lines
     /// (`fold_lines`). Its token carries the line it starts on.
-    fn string(&mut self) {
+    fn string(&mut self, is_rich: bool) {
         let line: u32 = self.line;
         let mut quotes: usize = 0;
         while self.peek_at(quotes) == '"' {
@@ -445,7 +455,9 @@ impl<'a> Lexer<'a> {
             let raw: String = self.string_body(quotes);
             if quotes >= 3 { fold_lines(raw) } else { raw }
         };
-        let text: String = self.unescape(raw);
+        // A rich string's escapes are its reader's: `\*` must stay told
+        // apart from `*`.
+        let text: String = if is_rich { raw } else { self.unescape(raw) };
         // `/key` — a translation term id; may start with a digit.
         let key = if self.peek() == '/' && is_ident_char(self.peek_at(1)) {
             self.pos += 1;
@@ -453,7 +465,8 @@ impl<'a> Lexer<'a> {
         } else {
             None
         };
-        self.tokens.push(Token { tok: Tok::Str { text, key }, line });
+        let tok: Tok = if is_rich { Tok::Rich { text, key } } else { Tok::Str { text, key } };
+        self.tokens.push(Token { tok, line });
     }
 
     /// The letters of a string up to its closing quotes, `quotes` of

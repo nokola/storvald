@@ -862,6 +862,8 @@ fn wrong_kind(key: PropKey, kind: Kind) -> String {
     let draws_nothing = !legal(kind, PropKey::Background) && !legal(kind, PropKey::Color) && kind != Kind::Gradient && !kind_words(kind).is_empty();
     let is_press = matches!(kind, Kind::Button | Kind::Check | Kind::Radio | Kind::Toggle | Kind::ListItem);
     match key {
+        _ if kind == Kind::Run => format!("`{word}=` on a Run — a Run is a look on its Label's words, and takes `font=`, `font_size=`, `font_color=`, `background=`, `bold=`, `italic=` and `underline=`; the Label takes the box's words"),
+        PropKey::Bold | PropKey::Italic | PropKey::Underline => format!("`{word}=` is a Run's word, for the words a Label's `text=rich\"…\"` marks with `[words](name)` — a sentence's own `**bold**` and `*italic*` need no Run"),
         PropKey::ClipText if matches!(kind, Kind::Button | Kind::Check | Kind::Radio | Kind::Toggle) => format!("`clip_text=` cuts a Label's text — a {name} folds its own text with `wrap=true`; to cut it, give the {name} a Label (`{name} {{ Label text=\"…\", clip_text=true }}`)"),
         PropKey::Wrap | PropKey::ClipText if kind == Kind::Input => format!("`{word}=` is a Label's word — an Input shows one line of text"),
         PropKey::TextHalign | PropKey::TextValign if kind == Kind::Input => format!("`{word}=` places a Label's text in its box — an Input's text starts at its left edge, centered top to bottom"),
@@ -1082,6 +1084,10 @@ pub struct Compiler<'a> {
     /// (node, property, control root path, rounding step) rows awaiting
     /// arena lookups — `Page::value_follows`.
     pending_follows: Vec<(NodeId, PropKey, String, f32)>,
+    /// Every Label's `text=rich"…"` read at its line (`sentence`), in the
+    /// file's order: sentence `n` is the Label whose `text=` holds rich
+    /// text `n`. Its `Run`s are found when the arena's ids exist.
+    pending_sentences: Vec<PendingSentence>,
     fills: Vec<Fills>,
     /// Per widget instance being expanded, the innermost last: what its
     /// placement's `on:<signal>=` words wire (`Wiring`). Set aside with
@@ -1169,6 +1175,20 @@ fn key_group_words(mask: u8) -> String {
     words.join(", ")
 }
 
+/// A Label's sentence read at its line (`Compiler::sentence`), kept
+/// until the arena's ids exist, when its `Run`s are found among the
+/// Label's children.
+struct PendingSentence {
+    english: StrId,
+    key: KeyId,
+    /// The names its `[words](name)` give, each once, in order.
+    runs: Vec<String>,
+    /// Its `{$name}` values, compiled where the line is: a widget's
+    /// parameter is in scope there.
+    values: Vec<(StrId, Value)>,
+    line: u32,
+}
+
 fn spell(v: &AstValue) -> String {
     let suffixes = |opacity: &Option<f32>, pos: &Option<f32>| {
         let mut s = String::new();
@@ -1185,6 +1205,7 @@ fn spell(v: &AstValue) -> String {
         AstValue::Num { value, unit } => format!("{value}{unit}"),
         AstValue::Color { rgba, opacity, pos } => format!("#{:02X}{:02X}{:02X}{:02X}{}", rgba[0], rgba[1], rgba[2], rgba[3], suffixes(opacity, pos)),
         AstValue::Str { text, .. } => format!("\"{text}\""),
+        AstValue::Rich { text, .. } => format!("rich\"{text}\""),
         AstValue::Ref { name, opacity, pos } => format!("${name}{}", suffixes(opacity, pos)),
         AstValue::Named { name, value } => format!("{name}={}", spell(value)),
         AstValue::Ident { word, opacity, pos } => format!("{word}{}", suffixes(opacity, pos)),
@@ -1324,6 +1345,7 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         pending_drivers: Vec::new(),
         pending_behaviors: Vec::new(),
         pending_follows: Vec::new(),
+        pending_sentences: Vec::new(),
         choice_depth: 0,
         fills: Vec::new(),
         wirings: Vec::new(),
@@ -1472,6 +1494,7 @@ fn untranslated_in_value(v: &AstValue, found: &mut Vec<(u32, String)>) {
                 found.push((*line, text.clone()));
             }
         }
+        AstValue::Rich { text, key: None, line } if text.chars().any(char::is_alphabetic) => found.push((*line, text.clone())),
         AstValue::List(items) => items.iter().for_each(|i| untranslated_in_value(i, found)),
         AstValue::Call { args, .. } => args.iter().for_each(|a| untranslated_in_value(a, found)),
         AstValue::Named { value, .. } => untranslated_in_value(value, found),
@@ -5292,6 +5315,10 @@ impl<'a> Compiler<'a> {
                 let c = opacity.map_or(c, |o| c.with_opacity(o));
                 self.stop_value(c, *pos, key, line)
             }
+            AstValue::Rich { .. } => {
+                self.error("G2025", line, "`rich\"…\"` is a Label's `text=`, written on the Label's own line — a theme value, a widget's parameter or a list takes a plain string");
+                Value::VText { text: self.intern(""), key: NO_KEY }
+            }
             AstValue::Str { text, key: term, .. } => {
                 // Asset paths carry gogo's `res://` scheme, always: the
                 // prefix says in the file itself "resolved against the
@@ -5580,6 +5607,136 @@ impl<'a> Compiler<'a> {
         }
     }
 
+    /// A Label's `text=rich"…"/key`: the sentence read for its marks, its
+    /// values compiled where the line is (a widget's parameter is in scope
+    /// here), its key taken, and the sentence kept until the arena's ids
+    /// exist (`place_sentences`).
+    ///
+    /// Returns what the Label's `text=` holds: the rich text the sentence
+    /// is built into, its number among the file's sentences.
+    fn sentence(&mut self, english: &str, term: Option<&str>, line: u32) -> Value {
+        let mut runs: Vec<String> = Vec::new();
+        let mut values: Vec<String> = Vec::new();
+        let mut children: Vec<String> = Vec::new();
+        let read = crate::sentence::read_sentence(english, |piece, marks| {
+            match piece {
+                crate::sentence::SentencePiece::Value(name) if !values.iter().any(|v| v == name) => values.push(name.to_string()),
+                crate::sentence::SentencePiece::Child(name) => children.push(name.to_string()),
+                _ => {}
+            }
+            if let Some(run) = marks.run.filter(|run| !runs.iter().any(|r| r == run)) {
+                runs.push(run.to_string());
+            }
+        });
+        if let Err(e) = read {
+            self.error("G2026", line, format!("this sentence does not read: {}", e.message));
+        }
+        for child in &children {
+            self.error("G2029", line, format!("`{{{child}}}` puts a child of the Label in the line, which this build does not do yet — write the child beside the Label"));
+        }
+        let mut compiled: Vec<(StrId, Value)> = Vec::new();
+        for name in &values {
+            let value: Value = self.value(&AstValue::Ref { name: name.clone(), opacity: None, pos: None }, line, Some(PropKey::Text));
+            match crate::runtime::deref(&self.page, NO_STR, value) {
+                // A page value not defined yet is `place_sentences`' to
+                // report, with the theme complete.
+                Value::VText { .. } | Value::VRef { .. } => {}
+                _ => self.error("G2030", line, format!("`{{${name}}}` shows text, and `${name}` holds none — a sentence shows a page value or a widget's parameter that holds text")),
+            }
+            let name: StrId = self.intern(name);
+            compiled.push((name, value));
+        }
+        let english_id: StrId = self.intern(english);
+        let key: KeyId = match term {
+            Some("_") | None => NO_KEY,
+            Some(term) => self.key(term, english, line),
+        };
+        let index: usize = self.pending_sentences.len();
+        self.pending_sentences.push(PendingSentence { english: english_id, key, runs, values: compiled, line });
+        Value::VRich(RichId::from_index(index))
+    }
+
+    /// Ties each sentence read at its line (`pending_sentences`) to its
+    /// Label and to the `Run`s it names, now that the arena's ids exist,
+    /// and checks every `Run` is named by its Label's sentence.
+    ///
+    /// Needed after the arena is laid: a Run's id is known only then, and
+    /// a sentence may name a Run written below the line it is on.
+    fn place_sentences(&mut self) {
+        let pending: Vec<PendingSentence> = std::mem::take(&mut self.pending_sentences);
+        let has_runs: bool = self.page.nodes.iter().any(|node| node.kind == Kind::Run);
+        if pending.is_empty() && !has_runs {
+            return;
+        }
+        // The Label of each sentence: the one whose `text=` holds its
+        // rich text.
+        let mut labels: Vec<NodeId> = vec![NO_NODE; pending.len()];
+        for index in 0..self.page.nodes.len() {
+            let id: NodeId = NodeId::from_index(index);
+            if let Some(Value::VRich(rich)) = self.page.prop(id, PropKey::Text)
+                && let Some(label) = labels.get_mut(rich.index())
+            {
+                *label = id;
+            }
+        }
+        for (index, sentence) in pending.into_iter().enumerate() {
+            let label: NodeId = labels[index];
+            let mut above: NodeId = label;
+            while above != NO_NODE {
+                if self.page.nodes[above].kind == Kind::Repeat {
+                    self.error("G2031", sentence.line, "a `rich\"…\"` sentence in a row of a `repeat` is not built yet — each row would show the first row's sentence; code writes a row's rich text with `Runtime::set_rich`");
+                    break;
+                }
+                above = self.page.nodes[above].parent;
+            }
+            let first_run: u32 = self.page.sentence_runs.len() as u32;
+            for name in &sentence.runs {
+                let found: Option<NodeId> = if label == NO_NODE { None } else { self.page.children(label).find(|child| self.page.nodes[*child].kind == Kind::Run && self.page.str(self.page.nodes[*child].name) == name) };
+                match found {
+                    Some(run) => {
+                        let name: StrId = self.intern(name);
+                        self.page.sentence_runs.push((name, run));
+                    }
+                    None => self.error("G2027", sentence.line, format!("`[…]({name})` names no `Run` of this Label — write `Run {name}` inside it, with the look its words take (`font_color=`, `underline=true`)")),
+                }
+            }
+            let first_value: u32 = self.page.sentence_values.len() as u32;
+            for &(name, value) in &sentence.values {
+                if let Value::VRef { name: token, .. } = value
+                    && !self.page.theme.iter().any(|entry| entry.name == token)
+                {
+                    let word: String = self.page.str(token).to_string();
+                    self.error("G6001", sentence.line, format!("`${word}` is not a theme value or widget parameter — a sentence's `{{${word}}}` shows a page value (`${word} = \"…\"` at the top of the file) or a parameter of the widget it is in"));
+                }
+                self.page.sentence_values.push((name, value));
+            }
+            self.page.sentences.push(Sentence {
+                label,
+                english: sentence.english,
+                key: sentence.key,
+                rich: RichId::from_index(index),
+                runs: (first_run, self.page.sentence_runs.len() as u32 - first_run),
+                values: (first_value, self.page.sentence_values.len() as u32 - first_value),
+            });
+        }
+        // A Run its Label's sentence does not name gives no words a look.
+        for index in 0..self.page.nodes.len() {
+            let id: NodeId = NodeId::from_index(index);
+            if self.page.nodes[id].kind != Kind::Run {
+                continue;
+            }
+            let parent: NodeId = self.page.nodes[id].parent;
+            let is_named: bool = self.page.sentences.iter().any(|sentence| sentence.label == parent && self.page.sentence_runs[sentence.runs.0 as usize..(sentence.runs.0 + sentence.runs.1) as usize].iter().any(|(_, run)| *run == id));
+            // A Run outside a Label, or with no name, was refused where
+            // it is written.
+            if !is_named && self.page.nodes[id].name != NO_STR && parent != NO_NODE && self.page.nodes[parent].kind == Kind::Label {
+                let name: String = self.page.str(self.page.nodes[id].name).to_string();
+                self.error("G2028", self.page.nodes[id].line, format!("`Run {name}` gives no words a look — its Label's `text=rich\"…\"` writes `[words]({name})` for the words it marks"));
+            }
+        }
+        self.page.rich_texts = self.page.sentences.iter().map(|_| crate::rich::RichText::new()).collect();
+    }
+
     fn prop_checked(&mut self, p: &AstProp, kind: Option<Kind>) -> Option<Prop> {
         let outer: u16 = self.enter_origin(p.origin);
         let prop: Option<Prop> = self.prop_checked_inner(p, kind);
@@ -5625,6 +5782,17 @@ impl<'a> Compiler<'a> {
             if !self.check_prop_kind(&p.key, key, kind, p.line, self.in_when > 0) {
                 return None;
             }
+        }
+        // `rich"…"`: a Label's sentence, written on the Label's line.
+        // Needed apart: a `when` or a style that swapped it would swap
+        // the sentence's names and looks under it.
+        if let AstValue::Rich { text, key: term, line } = &p.value {
+            if key != PropKey::Text || kind != Some(Kind::Label) || self.in_when > 0 {
+                self.error("G2025", p.line, format!("`rich\"…\"` is a Label's `text=`, written on the Label's own line — `{}=` here takes a plain string", p.key));
+                return None;
+            }
+            let value: Value = self.sentence(text, term.as_deref(), *line);
+            return Some(Prop { key, value });
         }
         // A Button's autorepeat is read when the finger lands, once: a
         // `when` response would change nothing of a repeat under way.
@@ -6409,6 +6577,16 @@ impl<'a> Compiler<'a> {
         if kind == Kind::Tiles {
             self.tiles_structure(n);
         }
+        // A Run is found by its name, from the sentence of the Label it
+        // sits in.
+        if kind == Kind::Run {
+            if n.name.is_none() {
+                self.error("G2028", n.line, "a `Run` needs a name: `Run docs .Link` — its Label's sentence gives words its look with `[words](docs)`");
+            }
+            if parent_kind != Some(Kind::Label) {
+                self.error("G2028", n.line, format!("a `Run` sits inside the Label whose `text=rich\"…\"` names it — here it sits in a {}", parent_name(parent_kind)));
+            }
+        }
         if kind == Kind::Seat {
             // A seat is an EMPTY, NAMED socket in a container (the
             // shipped fences, GPAR73): it holds only what a `when` moves
@@ -6868,6 +7046,12 @@ impl<'a> Compiler<'a> {
         }
         self.stops_ctx = None;
         tmp.props.extend(subtree_defaults);
+        // A Run takes no room, draws nothing and takes no touch: it is a
+        // look on its Label's words.
+        if kind == Kind::Run {
+            let gone: Value = self.value(&AstValue::Ident { word: Visibility::Gone.word().to_string(), opacity: None, pos: None }, n.line, Some(PropKey::Visibility));
+            tmp.props.push(Prop { key: PropKey::Visibility, value: gone });
+        }
         // A control in a widget's body with no `on:` line sends nothing: a
         // page hears a widget only through its signals.
         if own_on == 0 && !self.wirings.is_empty() && matches!(kind, Kind::Button | Kind::Check | Kind::Toggle | Kind::Slider | Kind::Input) {
@@ -7128,6 +7312,15 @@ impl<'a> Compiler<'a> {
             });
             if let Some(c) = child {
                 self.error("G7014", c.line, format!("`{}` holds no children — it draws itself and nothing inside it; put `{}` beside it in a `Layers` (the two stack), or use a `Panel`, which draws a plate and holds content", kind_name(kind), c.type_word));
+            }
+        }
+        if kind == Kind::Run {
+            let child: Option<&AstNode> = n.children.iter().find_map(|c| match c {
+                AstItem::Node(c) if !matches!(c.type_word.as_str(), "when" | "transition" | "theme") => Some(c),
+                _ => None,
+            });
+            if let Some(c) = child {
+                self.error("G2028", c.line, format!("a `Run` holds nothing — it is a look on its Label's words, not a box; put `{}` beside the Label", c.type_word));
             }
         }
         for c in &n.children {
@@ -9606,6 +9799,7 @@ impl<'a> Compiler<'a> {
                 self.page.drivers.push(AutoDriver { node, root: rid, min, max, state: sid });
             }
         }
+        self.place_sentences();
         for (node, key, root, step) in std::mem::take(&mut self.pending_follows) {
             if let Some(rid) = self.page.find(&root) {
                 // A widget's root reading its own value has nothing to

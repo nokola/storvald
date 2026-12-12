@@ -79,7 +79,7 @@ impl Hosted {
         // Lays the page out and fills `draws`. `FixedAdvance` measures
         // text as if every letter had one width; a real host passes its
         // own `TextMeasure`.
-        self.kept.frame_retained(&mut self.rt, &self.page, self.screen, &FixedAdvance, &mut self.draws, None);
+        self.kept.frame_retained(&mut self.rt, &mut self.page, self.screen, &FixedAdvance, &mut self.draws, None);
         moving | self.rt.is_moving()
     }
 

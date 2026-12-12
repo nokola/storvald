@@ -557,6 +557,9 @@ keys! {
     OVERLAY: bool = Overlay;
     INTERACTIVE: bool = Interactive;
     WRAP: bool = Wrap;
+    BOLD: bool = Bold;
+    ITALIC: bool = Italic;
+    UNDERLINE: bool = Underline;
     CLIP_TEXT: bool = ClipText;
     CLIP_CONTENTS: bool = ClipContents;
     FULL_ROW: bool = FullRow;
