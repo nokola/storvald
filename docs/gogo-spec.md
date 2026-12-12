@@ -163,7 +163,7 @@ painting) is in REFERENCE.md, "Host API".
 
 | Kind   | Syntax                  | Notes |
 |--------|-------------------------|-------|
-| string | `"Paint"`, `"new stroke"/newStroke` | Escapes: `\"` `\\` `\n` `\t`. No interpolation in v1. Optional `/key` suffix = translation term (see below). |
+| string | `"Paint"`, `"new stroke"/newStroke`, `"""Say "hi" now"""` | Opened with one quote, or with three or more, and ended at as many; `""` is the empty string. Three or more may go over several lines: a line end with the next line's indent is one space, an empty line is a line break, the line ends after the opening and before the closing quotes are dropped. Escapes: `\"` `\\` `\n` `\t` `\{` `\}` `\*` `\[` `\]`. No interpolation in a plain string. Optional `/key` suffix = translation term (see below). |
 | path   | `"res://icons/undo.png"` | A string on a resource property (`source=`, `font=`), scheme always written (G0071 — a bare word could be a label or a path). `res://` is an asset under the build's resource root, checked and embedded at build time. An `Image`'s `source=` names such a file and nothing else (G2023): a picture the program's code makes goes in a `Surface draw=picture`. `""` = no picture. Never translated — `/key` on a path is an error. |
 | slice  | `animals[12]`, `toolbar.play`, `bubble` | An **atlas slice** on `source=` (and in a theme value or widget param that feeds one): a grid cell by number, a named slice, or a whole-picture atlas — see Atlases. A bare word on `source=` always names an atlas (a path is quoted); `[n]` touches the name, no space. |
 | number | `36`, `0.5`, `-4`       | A number on a *length* property is **epx** (effective pixels, density-independent); the suffix `epx` may be written. There is no device-pixel unit: `px` is refused (G0038). `%` is legal only where a rule names it (an anim's `from=`/`to=`, `key_unit=`). On a scalar property (e.g. `Slider.value`) `px` and `%` are refused the same way; `epx` there is accepted and means nothing. |
@@ -1640,7 +1640,7 @@ Grid cols=[80, hug, fill(2)] {         // tracks: the sizing triad, as a LIST
 ```
 
 **Areas form** — placement by NAME (CSS grid-template-areas; one quoted
-string per row, CSS's own spelling, because gogo strings are single-line):
+string per row, CSS's own spelling):
 
 ```kdl
 Grid cols=[hug, fill],
@@ -1724,9 +1724,9 @@ Row/Column/Grid into one container (taxes the 90% case; CSS's flex-vs-grid
 confusion — the triad already unifies the right layer, vocabulary);
 fractional halign/valign for boundary pins (parked — tracks state ratios as
 ratios, `fill(1.618)` self-documents where `halign=0.2764` needs a comment
-and an accurate author); multi-line strings for a single areas block
-(single-line string law keeps unterminated-string errors crisp and the
-highlighter stateless — the list-of-strings spelling is CSS's own).
+and an accurate author); one string of several lines for a whole areas
+block (the list-of-strings spelling is CSS's own, and a row stays one
+string).
 
 ### Tiles (D94 — designed and built 2026-07-12)
 

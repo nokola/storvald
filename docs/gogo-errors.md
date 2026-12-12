@@ -49,14 +49,17 @@ Column menu {
 
 ## G0003 — unterminated string
 
-A `"` was opened and the line ended before the closing `"`. Strings
-never span lines; close it or split the text.
+A string was opened and its line, or the file, ended before it closed.
+A string of one quote ends on its line: close it there, or open it with
+three quotes (`"""`), which may go over several lines and end at three
+quotes in a row.
 
 ## G0004 — unknown escape
 
 Inside a string, `\` starts an escape and the letter after it is not
-one gogo knows (`\n`, `\t`, `\"`, `\\`). For a literal backslash write
-`\\`.
+one gogo knows: `\n`, `\t`, `\"`, `\\`, and the marks of a rich
+string, `\{`, `\}`, `\*`, `\[` and `\]`, each its own letter. For a
+literal backslash write `\\`.
 
 ## G0005 — one hex color form
 
@@ -780,6 +783,31 @@ View page {
         on:pointer=ground_pressed, mouse_buttons=any
 }
 ```
+
+## G0089 — more quotes in a row than opened the string
+
+A string opened with three quotes ends at three quotes in a row, and
+fewer are text. Four in a row can be read two ways: three that end it
+after a quote of text, or four of text. gogo guesses neither.
+
+Wrong (the quote after "hi" touches the three that end the string):
+
+```kdl error=G0089
+View page {
+    Label quote text="""She said "hi""""
+}
+```
+
+Fix (that quote written as an escape):
+
+```kdl
+View page {
+    Label quote text="""She said "hi\""""
+}
+```
+
+Four quotes in a row inside the text, away from its end, take a string
+opened and closed with five.
 
 ## G1002 — grid track bookkeeping
 

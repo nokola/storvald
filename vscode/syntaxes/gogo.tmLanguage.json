@@ -213,6 +213,7 @@
       "comment": "Values that are not bare words — what a node line can also carry as a positional argument (`Circle 8x8`, `gap 12`, `uses \"path\"`).",
       "patterns": [
         { "include": "#path-string" },
+        { "include": "#string-of-three" },
         { "include": "#string" },
         { "include": "#color" },
         { "include": "#ref" },
@@ -240,6 +241,21 @@
         "1": { "name": "constant.other.scheme.gogo" }
       }
     },
+    "string-of-three": {
+      "comment": "A string opened with three quotes or more ends at as many, may go over several lines, and takes the same `/key` suffix.",
+      "begin": "(\"{3,})",
+      "end": "(\\1)(?!\")(?:(/)([A-Za-z0-9_]+))?",
+      "name": "string.quoted.triple.gogo",
+      "beginCaptures": {
+        "1": { "name": "punctuation.definition.string.begin.gogo" }
+      },
+      "endCaptures": {
+        "1": { "name": "punctuation.definition.string.end.gogo" },
+        "2": { "name": "punctuation.separator.translation-key.gogo" },
+        "3": { "name": "entity.name.tag.translation-key.gogo" }
+      },
+      "patterns": [ { "include": "#escape" } ]
+    },
     "string": {
       "comment": "`\"text\"/key` — the optional suffix is the translation key (`/_` = stays English).",
       "match": "(\")((?:[^\"\\\\]|\\\\.)*)(\")(?:(/)([A-Za-z0-9_]+))?",
@@ -254,7 +270,7 @@
     },
     "escape": {
       "patterns": [
-        { "match": "\\\\[nt\"\\\\]", "name": "constant.character.escape.gogo" },
+        { "match": "\\\\[nt\"\\\\{}*\\[\\]]", "name": "constant.character.escape.gogo" },
         { "match": "\\\\.", "name": "invalid.illegal.escape.gogo" }
       ]
     },

@@ -60,6 +60,53 @@ pub fn lex(source: &str, diags: &mut Vec<Diagnostic>) -> Vec<Token> {
     lx.tokens
 }
 
+/// The letters of a string of three or more quotes that goes over
+/// several lines, as one text: a line end with the next line's indent is
+/// one space, and an empty line is a line break (`\n`).
+///
+/// Needed so a long sentence can be written over several lines and read
+/// as it would be said, its indent no part of it.
+///
+/// A line end right after the opening quotes is dropped, and so is the
+/// last one, with its indent, before the closing quotes. Spaces at the
+/// end of a line are dropped. A string on one line is as written.
+fn fold_lines(raw: &str) -> String {
+    if !raw.contains('\n') {
+        return raw.to_string();
+    }
+    let mut lines: Vec<&str> = raw.split('\n').collect();
+    let has_opening_line_end: bool = lines[0].trim().is_empty();
+    if has_opening_line_end {
+        lines.remove(0);
+    }
+    let has_closing_line_end: bool = lines.len() > 1 && lines[lines.len() - 1].trim().is_empty();
+    if has_closing_line_end {
+        lines.pop();
+    }
+    let last: usize = lines.len() - 1;
+    let mut text: String = String::with_capacity(raw.len());
+    // At the text's start, and after a line break: no space before the
+    // next line's words.
+    let mut is_after_break: bool = true;
+    for (index, line) in lines.iter().enumerate() {
+        // The words on the opening line keep what follows the quotes; a
+        // line under it starts after its indent.
+        let line: &str = if index == 0 && !has_opening_line_end { line } else { line.trim_start() };
+        let line: &str = if index < last || has_closing_line_end { line.trim_end() } else { line };
+        if line.is_empty() {
+            text.push('\n');
+            is_after_break = true;
+            continue;
+        }
+        if !is_after_break {
+            text.push(' ');
+        }
+        text.push_str(line);
+        is_after_break = false;
+    }
+    text
+}
+
 fn is_ident_start(c: char) -> bool {
     c.is_ascii_alphabetic() || c == '_'
 }
@@ -374,41 +421,31 @@ impl<'a> Lexer<'a> {
         self.push(Tok::Num { value, unit });
     }
 
+    /// A string: opened with one quote, or with three or more, and ended
+    /// at as many. `""` is the empty string. Fewer quotes in a row than
+    /// opened it are text, so `"""Say "hi" now"""` needs no escape.
+    ///
+    /// Needed for every string, so a string's ends have one rule
+    /// wherever it is written.
+    ///
+    /// A string of three or more quotes may go over several lines
+    /// (`fold_lines`). Its token carries the line it starts on.
     fn string(&mut self) {
-        self.pos += 1;
-        let mut text = String::new();
-        loop {
-            let c = self.peek();
-            match c {
-                '\0' | '\n' => {
-                    self.error("G0003", "unterminated string".to_string());
-                    break;
-                }
-                '"' => {
-                    self.pos += 1;
-                    break;
-                }
-                '\\' => {
-                    self.pos += 1;
-                    let e = self.peek();
-                    text.push(match e {
-                        'n' => '\n',
-                        't' => '\t',
-                        '"' => '"',
-                        '\\' => '\\',
-                        other => {
-                            self.error("G0004", format!("unknown escape `\\{other}`"));
-                            other
-                        }
-                    });
-                    self.pos += 1;
-                }
-                _ => {
-                    text.push(c);
-                    self.pos += 1;
-                }
-            }
+        let line: u32 = self.line;
+        let mut quotes: usize = 0;
+        while self.peek_at(quotes) == '"' {
+            quotes += 1;
         }
+        // `""`: the empty string, and never the start of one.
+        let raw: String = if quotes == 2 {
+            self.pos += 2;
+            String::new()
+        } else {
+            self.pos += quotes;
+            let raw: String = self.string_body(quotes);
+            if quotes >= 3 { fold_lines(&raw) } else { raw }
+        };
+        let text: String = self.unescape(&raw);
         // `/key` — a translation term id; may start with a digit.
         let key = if self.peek() == '/' && is_ident_char(self.peek_at(1)) {
             self.pos += 1;
@@ -416,7 +453,95 @@ impl<'a> Lexer<'a> {
         } else {
             None
         };
-        self.push(Tok::Str { text, key });
+        self.tokens.push(Token { tok: Tok::Str { text, key }, line });
+    }
+
+    /// The letters of a string up to its closing quotes, `quotes` of
+    /// them, which it steps over. Escapes are kept as written
+    /// (`unescape`), so an escaped quote ends nothing.
+    fn string_body(&mut self, quotes: usize) -> String {
+        let mut raw: String = String::new();
+        loop {
+            let c: char = self.peek();
+            match c {
+                '\0' => {
+                    self.error("G0003", "unterminated string".to_string());
+                    return raw;
+                }
+                '\r' if self.peek_at(1) == '\n' => self.pos += 1,
+                // A string of one quote stays on its line: the line end
+                // is left for the line it ends.
+                '\n' if quotes == 1 => {
+                    self.error("G0003", "unterminated string — a string of one quote ends on its line; one of three quotes (`\"\"\"`) may go over several".to_string());
+                    return raw;
+                }
+                '\n' => {
+                    raw.push('\n');
+                    self.line += 1;
+                    self.pos += 1;
+                }
+                '\\' if !matches!(self.peek_at(1), '\0' | '\n' | '\r') => {
+                    raw.push('\\');
+                    raw.push(self.peek_at(1));
+                    self.pos += 2;
+                }
+                '"' if quotes == 1 => {
+                    self.pos += 1;
+                    return raw;
+                }
+                '"' => {
+                    let mut run: usize = 0;
+                    while self.peek_at(run) == '"' {
+                        run += 1;
+                    }
+                    self.pos += run;
+                    if run == quotes {
+                        return raw;
+                    }
+                    if run > quotes {
+                        self.error("G0089", format!("{run} quotes in a row inside a string opened with {quotes} — write a quote next to the end as `\\\"`, or open and close the string with {} quotes", run + 1));
+                        return raw;
+                    }
+                    raw.extend(std::iter::repeat_n('"', run));
+                }
+                _ => {
+                    raw.push(c);
+                    self.pos += 1;
+                }
+            }
+        }
+    }
+
+    /// A string's letters with its escapes turned into the letters they
+    /// stand for: `\n`, `\t`, `\"`, `\\`, and the marks of a rich
+    /// string, `\{`, `\}`, `\*`, `\[`, `\]`, which are their own
+    /// letters in every string.
+    fn unescape(&mut self, raw: &str) -> String {
+        if !raw.contains('\\') {
+            return raw.to_string();
+        }
+        let mut text: String = String::with_capacity(raw.len());
+        let mut chars = raw.chars();
+        while let Some(c) = chars.next() {
+            if c != '\\' {
+                text.push(c);
+                continue;
+            }
+            let Some(e) = chars.next() else {
+                self.error("G0004", "a `\\` at the end of a string escapes nothing — write `\\\\` for a backslash".to_string());
+                break;
+            };
+            text.push(match e {
+                'n' => '\n',
+                't' => '\t',
+                '"' | '\\' | '{' | '}' | '*' | '[' | ']' => e,
+                other => {
+                    self.error("G0004", format!("unknown escape `\\{other}`"));
+                    other
+                }
+            });
+        }
+        text
     }
 
     fn color(&mut self) {

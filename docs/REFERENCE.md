@@ -102,7 +102,7 @@ WidgetType name .StyleName property=value, property=value { children }
 
 | Kind   | Syntax | Notes |
 |--------|--------|-------|
-| string | `"Paint"`, `"new stroke"/newStroke` | Escapes: `\"` `\\` `\n` `\t`. `/key` marks a translation term: the literal is the English source text, the key indexes the locale tables (see Translations). |
+| string | `"Paint"`, `"new stroke"/newStroke`, `"""Say "hi" now"""` | Opened with one quote, or with three or more, and ended at as many: fewer quotes in a row inside are text. `""` is the empty string. A string of three or more quotes may go over several lines (below). Escapes: `\"` `\\` `\n` `\t`, and `\{` `\}` `\*` `\[` `\]`, each its own letter. `/key` marks a translation term: the literal is the English source text, the key indexes the locale tables (see Translations). |
 | number | `36`, `0.5`, `-4`, `36epx` | A number on a **length property is epx** (the suffix may be written). There is no device-pixel unit: `36px` is build error G0038, and so is `%` on a property. The compiler does not check where `epx` is written: on a number that is not a length (`opacity=0.5epx`) it reads as the bare number. |
 | bool   | `true`, `false` | |
 | color  | `#RRGGBB`, `#RRGGBBAA`, `red`, `black/0.5`, `white@0.24` | Alpha **last** (as in CSS). Porting WPF `#AARRGGBB`: move the alpha pair to the end. Bare palette names are legal in any color position, and every color spelling takes `/opacity` — the final alpha as a 0..1 number (see Named colors). Inside a Gradient's `stops=` an entry may also carry `@position` (0..1, after any `/opacity`) — see Gradient. |
@@ -112,6 +112,28 @@ WidgetType name .StyleName property=value, property=value { children }
 | call   | `play(appear)`, `go(expanded)`, `toggle(expanded)`, `emit(saved)`, `fill(2)` | Callees on `on:` keys: `play` = anim trigger, `go` = arrangement flip, `toggle` = flip between the pose and base, `emit` = raise a signal of the widget the node is in. On `width`/`height` and grid tracks: `fill(n)` weighted sizing (n may be fractional). |
 | list   | `[80, hug, fill(2)]` | Values in brackets; newlines free inside. Only Grid's `cols=`/`areas=`, Gradient's `stops=`, `border_dash=`, an Arc's `dash=` and an Image's `window=` take one (everything else is fenced, G0040). |
 | path   | `listBrush.translate.x` | **Attached** dots fuse into one token: anim line targets and dotted `when` keys. A dot after whitespace is style application (`.ToolButton`). |
+
+A string of three or more quotes over several lines reads as one text,
+its indent no part of it:
+
+```kdl
+Label terms wrap=true, text="""
+    By continuing you accept
+    the terms of use.
+
+    Your pictures stay on this phone.
+"""/acceptTerms
+```
+
+- A line end, with the next line's indent, is one space: "By continuing
+  you accept the terms of use."
+- An empty line is a line break (`\n`): the second sentence starts a new
+  line.
+- The line end right after the opening quotes is dropped, and so is the
+  last one, with its indent, before the closing quotes. Spaces at the end
+  of a line are dropped.
+- A string of one quote ends on its line (`G0003`). More quotes in a row
+  than opened a string is `G0089`: open and close it with one more.
 
 ## Directives
 
@@ -4077,7 +4099,7 @@ String interpolation, expressions (the call forms gogo reads are `play()`,
 `angle(...)`), required parameters, block comments, general
 arrays (the list kind exists but only Grid's `cols=`/`areas=`, Gradient's
 `stops=`, `border_dash=`, an Arc's `dash=` and an Image's `window=` accept
-one), multiline strings, a `%` unit for sizes (a `%` is read in two places
+one), a `%` unit for sizes (a `%` is read in two places
 only: an anim's `translate.x`/`translate.y` ends, as a share of the node's
 own width or height, and a behavior's `key_unit=`), `Slider orientation=`,
 multiline `Input`, true ellipses (Circle draws from the short side).
