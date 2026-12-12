@@ -1,10 +1,10 @@
-# `first_frame_of_list_page_again` at commit 48e6a0c3e890a1c7afbbfa1e4fd905cb36d68950: instructions by function, 8127307 in all.
+# `first_frame_of_list_page_again` at commit 0b76f48aff6ebc64fc9b1365b4a43f62f430e9ea: instructions by function, 8126898 in all.
 # A function's own code only: what it calls is counted at the called function.
 1547302 <gogo_ui::page::Page>::kind_default::{closure#0}
 1280313 <gogo_ui::runtime::Resolved>::override_of_by_id
 1054218 <gogo_ui::page::Page>::prop_by_id
 898225 <gogo_ui::runtime::Resolved>::prop_by_id
-693878 gogo_ui::draw::walk'2
+693472 gogo_ui::draw::walk'2
 272673 <gogo_ui::runtime::Resolved>::written_from
 245905 __memcpy_avx_unaligned_erms
 187832 gogo_ui::runtime::resolve_into
@@ -32,7 +32,7 @@
 28624 <gogo_text::TextEngine>::measured_keyed
 25480 <gogo_ui::layout::Lay>::seat
 24770 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
-24635 gogo_ui::runtime::resolve_into::{closure#46}
+24635 gogo_ui::runtime::resolve_into::{closure#45}
 23760 <alloc::raw_vec::RawVecInner>::finish_grow
 23393 gogo_ui::runtime::shown_for_key
 20650 <gogo_ui::layout::Lay>::reveal
@@ -76,7 +76,7 @@
 2760 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
 2400 _int_free_maybe_trim
 1700 _int_free_chunk
-1679 gogo_ui::draw::walk
+1678 gogo_ui::draw::walk
 1604 <gogo_ui::draw::DrawCache>::emit
 1535 alloc_perturb
 1505 gogo_ui::runtime::settle_seats
@@ -94,14 +94,14 @@
 344 <gogo_ui::runtime::Runtime>::tick
 336 <alloc::raw_vec::RawVec<bool>>::grow_one
 332 <gogo_ui::runtime::Resolved as core::clone::Clone>::clone_from
-299 <gogo_ui::draw::DrawCache>::patch
+296 <gogo_ui::draw::DrawCache>::patch
 242 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 200 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 199 gogo_ui::runtime::compose_anim
 191 <gogo_ui::runtime::Resolved>::follow
 190 <gogo_ui::runtime::Runtime>::resolve_retained
 188 <gogo_ui::draw::DrawCache>::remember
-183 <gogo_ui::layout::LayoutCache>::patch
+184 <gogo_ui::layout::LayoutCache>::patch
 173 <gogo_ui::runtime::Runtime>::is_hook_playing_by_id
 170 0x0000000004f96680
 170 <turbodot::pages::PageUi>::frame
@@ -147,7 +147,7 @@
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
 48 <alloc::raw_vec::RawVec<gogo_ui::atlas::Json>>::grow_one
 46 <gogo_ui::runtime::Runtime>::set_screen
-44 <alloc::vec::drain::Drain<(gogo_ui::page::NodeId, gogo_ui::page::State, gogo_ui::page::StrId, alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::anim::Channel, f32, bool)>, alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, gogo_ui::page::Value, bool)>)> as core::iter::traits::iterator::Iterator>::partition::<alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::page::State, gogo_ui::page::StrId, alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::anim::Channel, f32, bool)>, alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, gogo_ui::page::Value, bool)>)>, <gogo_ui::runtime::Runtime>::end_state_anims::{closure#0}>
+44 <alloc::vec::drain::Drain<gogo_ui::runtime::StateAnim> as core::iter::traits::iterator::Iterator>::partition::<alloc::vec::Vec<gogo_ui::runtime::StateAnim>, <gogo_ui::runtime::Runtime>::end_state_anims::{closure#0}>
 44 <gogo_ui::anim::Easing>::apply
 44 <turbodot::pages::PageStack>::get
 44 <turbodot::pages::PageStack>::get_mut
@@ -158,7 +158,7 @@
 35 <gogo_ui::layout::Lay>::place_alone
 34 gogo_ui::anim::ease_in
 32 <gogo_ui::anim::Player>::resolve_pending_percent
-26 core::ptr::drop_glue::<alloc::vec::drain::Drain<(gogo_ui::page::NodeId, gogo_ui::page::State, gogo_ui::page::StrId, alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::anim::Channel, f32, bool)>, alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, gogo_ui::page::Value, bool)>)>>
+26 core::ptr::drop_glue::<alloc::vec::drain::Drain<gogo_ui::runtime::StateAnim>>
 25 <alloc::vec::Vec<&gogo_ui::page::Transition> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<&gogo_ui::page::Transition, core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::page::Transition>, gogo_ui::runtime::find_rule::{closure#3}>>>::from_iter
 24 <alloc::raw_vec::RawVec<gogo_ui::rich::RichText>>::grow_one
 24 gogo_ui::layout::sym_diff_nodes

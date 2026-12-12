@@ -1,6 +1,6 @@
-# `text_change` at commit 48e6a0c3e890a1c7afbbfa1e4fd905cb36d68950: instructions by function, 67449 in all.
+# `text_change` at commit 0b76f48aff6ebc64fc9b1365b4a43f62f430e9ea: instructions by function, 67433 in all.
 # A function's own code only: what it calls is counted at the called function.
-14986 gogo_ui::draw::walk'2
+14981 gogo_ui::draw::walk'2
 8150 <gogo_ui::page::Page>::kind_default::{closure#0}
 6468 <gogo_ui::runtime::Resolved>::override_of_by_id
 5585 <gogo_ui::page::Page>::prop_by_id
@@ -12,10 +12,10 @@
 1194 <gogo_ui::runtime::Resolved>::written_from
 947 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 920 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
-711 <gogo_ui::draw::DrawCache>::patch
-679 gogo_ui::draw::walk
+698 <gogo_ui::draw::DrawCache>::patch
+678 gogo_ui::draw::walk
 576 <gogo_ui::layout::LookCopy>::diff
-499 <gogo_ui::layout::LayoutCache>::patch
+502 <gogo_ui::layout::LayoutCache>::patch
 438 gogo_ui::runtime::settle_seats
 360 _int_malloc
 321 <gogo_ui::runtime::Resolved>::kind_default_of
@@ -38,7 +38,7 @@
 140 roundf
 136 <gogo_text::TextEngine>::measured_keyed
 126 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
-126 gogo_ui::runtime::resolve_into::{closure#46}
+126 gogo_ui::runtime::resolve_into::{closure#45}
 125 <gogo_ui::layout::LayoutCache>::run
 124 <gogo_ui::input::Input>::tick
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
