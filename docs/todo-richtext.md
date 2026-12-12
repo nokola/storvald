@@ -71,10 +71,10 @@ For goal 5, PROPOSED by Claude, not agreed:
 
 | Title | Pri | Status | Class | If left as-is (what the user hits) |
 |---|---|---|---|---|
-| RT1: How a rich text is written in a `.gogo` file | P1 | <span style='color:deepskyblue'>DECIDED</span> way C, `text=rich"…"`, one quote or three and more for every string, `**bold**`, `{$value}`, `Run`, `[words](name)` (the user 2026-12-09); `*italic*` (the user 2026-12-12); counts not in the first build (RT3); built 2026-12-12 overnight (RT11 step 3); taps on a `Run` built overnight (step 4, RT10); PENDING - `{name}` (step 4, RT4) | DESIGN | no bold word, link or picture in a sentence; a sentence is several Labels in a Row that do not wrap as one |
+| RT1: How a rich text is written in a `.gogo` file | P1 | <span style='color:deepskyblue'>DECIDED</span> way C, `text=rich"…"`, one quote or three and more for every string, `**bold**`, `{$value}`, `Run`, `[words](name)` (the user 2026-12-09); `*italic*` (the user 2026-12-12); counts not in the first build (RT3); built 2026-12-12 overnight (RT11 step 3); taps on a `Run` and `{name}` built overnight (step 4, RT10 and RT4) | DESIGN | no bold word, link or picture in a sentence; a sentence is several Labels in a Row that do not wrap as one |
 | RT2: How one paragraph is kept in memory | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): one string and runs, each rich text with its own looks; built 2026-12-12 overnight (RT11 step 2); GitHub's counts of the fix (`958f2c5`) within 0.1 % but one; starting the program 0.35 % dearer and a plain label's draw 5 % slower accepted by the user 2026-12-12; was TODO | DESIGN | every later part (lay-out, draw, taps, code) is built on it |
 | RT3: How a sentence with parts is translated | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, counts not in this build; built 2026-12-12 overnight (step 3); PENDING - a picture test in a right-to-left language (no font for it yet); was TODO | DESIGN | a sentence cut into pieces is translated piece by piece and reads wrong in languages with another word order |
-| RT4: A picture or a widget inside a line | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; to build overnight (step 4); was TODO | DESIGN | "Press ✓ to save" with the app's own picture cannot be written |
+| RT4: A picture or a widget inside a line | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; built 2026-12-12 overnight (step 4); PENDING - a box in a rich text code writes, a box written more than once, GitHub's run; was TODO | DESIGN | "Press ✓ to save" with the app's own picture cannot be written |
 | RT5: Rich text from Rust | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): with RT2, looks in each rich text; built 2026-12-12 overnight (step 2): `set_rich`, `append_rich`, `rich_of`; a look by a style's name built overnight (step 3): `style_look`; GitHub's run of it red for `set_screen`, fixed in step 4; GitHub's run after the fix green (`2480e57`); `TextLook` to be renamed `TextFormat` (the user's idea 2026-12-12); a format that names its style (the user 2026-12-12); PENDING - both built; was TODO | DESIGN | a reply or a file read at run time shows as plain text |
 | RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); built 2026-12-11: a short label laid out once for its measures and its draw, a lay-out that answers every width that breaks its lines the same, `#bold` and `#italic` out of a lay-out's key; the user 2026-12-11 picked groups of paragraphs of a few KB (open point 12), built 2026-12-11; PENDING - how long kept lay-outs live: measured 2026-12-11 (today's rule makes a scroll of a long text wait 229 ms); the user 2026-12-12: build the proposed rule (drop by use), built 2026-12-12; GitHub's run of `6f3c2fc` green; was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
 | RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the list of blocks, built with RT9 overnight (step 5); the user 2026-12-09: gigabytes are left room for, megabytes are built; was TODO | DESIGN | a big file is laid out whole before its first line shows |
@@ -395,6 +395,7 @@ For goal 5, PROPOSED by Claude, not agreed:
       the kinds: the three frames came back below what they cost before
       step 3 (under RT5). `url=` and taps on a `Run` built (step 4,
       under RT10). PENDING - `{name}` (step 4, RT4).
+    - `{name}` built (step 4, under RT4).
 
 - P1 · <span style='color:lightgreen'>DONE</span> · **RT2: How one paragraph is kept in memory.**
   Today a Label's text is one string id in the draw command
@@ -715,6 +716,45 @@ For goal 5, PROPOSED by Claude, not agreed:
     the hovered one bounces; written twice it stays G2035, whose help
     says so. An anim code plays on such a box (`play(spin)`) plays at
     every place at once.
+  - Built 2026-12-12 by Claude (overnight, step 4): a box in a line, as
+    decided above.
+    - A sentence's `{name}` lays the Label's child `name` into its line
+      as parley's inline box: one U+FFFC letter in the text, which
+      `RichText` and `RichStr` keep as boxes (`LineBox`).
+    - The layout measures each box's node at its own size, margins in,
+      before it measures the Label, and places the node where the text
+      engine put the box (`TextMeasure::rich_boxes`), all of a Label's
+      boxes with one question. It keeps the room each box took, and the
+      frame road writes that room into the page's rich text, so a
+      renderer and a hit break the lines where the layout did.
+    - Breaks: `RichStr` and `RichText` carry boxes (`RichStr::boxes`,
+      `RichStr::with_boxes`, `LineBox`, `LINE_BOX_LETTER`);
+      `TextMeasure::rich_boxes` is new (its default places nothing);
+      `gogo_text::RunRectKind::LineBox` is new; G2029 now means a
+      `{name}` that names no child (it meant "not built yet"); G2033 to
+      G2036 are new. A Label whose text is a sentence takes no child the
+      sentence does not name (G2036): such a child was placed in the
+      Label's room before.
+    - Docs: REFERENCE.md "Rich text in a `.gogo` file" (a box in a line,
+      with an example) and its list of errors; gogo-errors.md G2029 and
+      G2033 to G2036; gogo-spec.md's rich text row.
+    - Tests: `line_boxes.rs` (9), gogo-text's
+      `a_box_in_a_line_takes_its_room_and_sits_on_the_baseline`,
+      TurboDot's `a_box_in_a_sentence_sits_after_the_words_before_it`.
+      16 rules broken one at a time, each red.
+    - Measured 2026-12-12 on this PC, the perf suite's scenarios counted
+      by single-stepping them, against `0060cfd`: a first frame of the
+      list page 16,795,982 to 16,796,646 instructions (+0.004 %), of the
+      controls page +14, compiling the controls page +102 (+0.005 %),
+      opening a page +10; starting the program −8, a mouse move, a slider
+      step, a text change, a scroll step and leaving a page and coming
+      back each 13 to 33 fewer; a still frame, a slid frame and the list
+      page's draw the same. A page with no sentence pays one check a
+      frame.
+    - Storvald's full run 2,105 passed, its packages run 1,787 and
+      FanRust's 2,777, all passed; clippy has nothing on the changed
+      lines.
+    - PENDING - a box in a rich text code writes; GitHub's run.
 
 - P2 · <span style='color:red'>TODO</span> · **RT5: Rich text from Rust.**
   Today: `Runtime::set_text(page, node, "…")` writes a literal and
