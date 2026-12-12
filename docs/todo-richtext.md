@@ -1326,6 +1326,32 @@ For goal 5, PROPOSED by Claude, not agreed:
     grows toward 44 epx where the lines leave room; a run made in Rust
     reports its id to one `on:run_activate=` handler. Not asked: a look
     for a link already opened (Claude's, overnight).
+  - DECIDED by Claude 2026-12-12 (overnight), for the user's review,
+    found before building step 4:
+    - **A `Run` that can be pressed is a press surface whose place is
+      its words' letters**, one rectangle for each line they are on. A
+      hit, a hover, a press and a release read those rectangles as a
+      Button's read its own one; `hovered`, `held` and `disabled` are the
+      `Run`'s states, so `when hovered { font_color=… }` on a `Run`
+      recolors its words, and a recolor lays nothing out.
+    - **The rectangles come from the text engine after layout**
+      (`TextMeasure::rich_places`), asked only for a Label whose text
+      holds a `Run` that can be pressed, and kept in the frame's look:
+      a hit needs no text engine, and a page with no such `Run` pays
+      nothing.
+    - **Each such `Run`'s words get a look of their own** (`TextLook`
+      has a new field, `tap`), so two links of the same color are still
+      two places. A look's `tap` neither lays out nor paints.
+    - **Under a finger a run's place grows to 44 epx high**, centered on
+      its line; where two grown places overlap, the run whose letters
+      are nearer the finger wins. Under a mouse it is the letters.
+    - **`url=`**: a release on the words is the `Run`'s `activate`, as
+      for any press surface; a host opens the `Run`'s address when it
+      has one, and TurboDot does (`open_url`), with no handler in code.
+      `url=` and `on:activate=` on one `Run` is a build error.
+    - Built first: a press with a mouse and a finger, hover, held,
+      `activate` and `url=`. After them: Tab and Enter, and
+      `on:run_activate=` for a run made in Rust.
 
 - P2 · <span style='color:red'>TODO</span> · **RT11: Order of building.**
   PROPOSED by Claude, not agreed. Each is one unit with its own tests:
