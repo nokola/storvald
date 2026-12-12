@@ -649,6 +649,31 @@ For goal 5, PROPOSED by Claude, not agreed:
   DESIGN, confidence medium.
   - DECIDED 2026-12-12 (the user): as proposed. A word for sitting in
     the middle of the letters is Claude's to pick.
+  - DECIDED by Claude 2026-12-12 (overnight), for the user's review,
+    found before building step 4's second half:
+    - **The word for the middle of the letters is the box's own
+      `valign=center`.** With no `valign=` the box's bottom sits on the
+      line's baseline, as a letter's does. `valign=center` puts its
+      middle at the middle of the small letters, as CSS's
+      `vertical-align: middle` does (parley's `VerticalAlign::MIDDLE`).
+      `valign=top` or `bottom` on a box in a line is a build error: a
+      line has no top for it until the line is made.
+    - **A box takes its margins into the line**: `margin_left=4` keeps
+      4 epx between the words before it and the box.
+    - **`{name}` names a child of the Label that is not a `Run`**: a
+      picture, a Button, a widget. A child the sentence does not name,
+      a name that is no such child, and a child named twice are build
+      errors, each with its own code. `fill` on a box is a build error
+      too (G2033 to G2036).
+    - **A box that is `gone` takes no room in the line**; one that is
+      `hidden` keeps its room, as everywhere.
+    - **A translation keeps every `{name}`** in any order, as it keeps
+      `{$value}`: the box moves with its words.
+    - **The text engine hands out where each box sits after layout**
+      (`TextMeasure::rich_boxes`), and the layout places the child
+      there; a box is laid out, drawn and pressed as any child.
+    - **A rich text code writes has no boxes yet**: a box needs a node
+      to draw, which only a `.gogo` file makes.
 
 - P2 · <span style='color:red'>TODO</span> · **RT5: Rich text from Rust.**
   Today: `Runtime::set_text(page, node, "…")` writes a literal and
