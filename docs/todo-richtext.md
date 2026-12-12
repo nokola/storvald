@@ -71,9 +71,9 @@ For goal 5, PROPOSED by Claude, not agreed:
 
 | Title | Pri | Status | Class | If left as-is (what the user hits) |
 |---|---|---|---|---|
-| RT1: How a rich text is written in a `.gogo` file | P1 | <span style='color:deepskyblue'>DECIDED</span> way C, `text=rich"…"`, one quote or three and more for every string, `**bold**`, `{$value}`, `Run`, `[words](name)` (the user 2026-12-09); `*italic*` (the user 2026-12-12); counts not in the first build (RT3) | DESIGN | no bold word, link or picture in a sentence; a sentence is several Labels in a Row that do not wrap as one |
-| RT2: How one paragraph is kept in memory | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): one string and runs, each rich text with its own looks; built 2026-12-12 overnight (RT11 step 2); PENDING - GitHub's run; was TODO | DESIGN | every later part (lay-out, draw, taps, code) is built on it |
-| RT3: How a sentence with parts is translated | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, counts not in this build; to build overnight (step 3); was TODO | DESIGN | a sentence cut into pieces is translated piece by piece and reads wrong in languages with another word order |
+| RT1: How a rich text is written in a `.gogo` file | P1 | <span style='color:deepskyblue'>DECIDED</span> way C, `text=rich"…"`, one quote or three and more for every string, `**bold**`, `{$value}`, `Run`, `[words](name)` (the user 2026-12-09); `*italic*` (the user 2026-12-12); counts not in the first build (RT3); built 2026-12-12 overnight (RT11 step 3); PENDING - `{name}` and taps on a `Run` (step 4), GitHub's run of `dcf016b` | DESIGN | no bold word, link or picture in a sentence; a sentence is several Labels in a Row that do not wrap as one |
+| RT2: How one paragraph is kept in memory | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): one string and runs, each rich text with its own looks; built 2026-12-12 overnight (RT11 step 2); GitHub's counts of the fix (`958f2c5`) within 0.1 % but one; PENDING - the user's word on starting the program 0.35 % dearer; was TODO | DESIGN | every later part (lay-out, draw, taps, code) is built on it |
+| RT3: How a sentence with parts is translated | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, counts not in this build; built 2026-12-12 overnight (step 3); PENDING - a picture test in a right-to-left language (no font for it yet), GitHub's run of `dcf016b`; was TODO | DESIGN | a sentence cut into pieces is translated piece by piece and reads wrong in languages with another word order |
 | RT4: A picture or a widget inside a line | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; to build overnight (step 4); was TODO | DESIGN | "Press ✓ to save" with the app's own picture cannot be written |
 | RT5: Rich text from Rust | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): with RT2, looks in each rich text; built 2026-12-12 overnight (step 2): `set_rich`, `append_rich`, `rich_of`; PENDING - a look by a style's name (step 3), GitHub's run; was TODO | DESIGN | a reply or a file read at run time shows as plain text |
 | RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); built 2026-12-11: a short label laid out once for its measures and its draw, a lay-out that answers every width that breaks its lines the same, `#bold` and `#italic` out of a lay-out's key; the user 2026-12-11 picked groups of paragraphs of a few KB (open point 12), built 2026-12-11; PENDING - how long kept lay-outs live: measured 2026-12-11 (today's rule makes a scroll of a long text wait 229 ms); the user 2026-12-12: build the proposed rule (drop by use), built 2026-12-12; GitHub's run of `6f3c2fc` green; was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
@@ -336,6 +336,43 @@ For goal 5, PROPOSED by Claude, not agreed:
       it, U+2069 after it), so `text_of` returns them with it.
     - **`{name}`, a child in the line, is a build error until step 4**
       (RT4) builds it.
+  - Built 2026-12-12 by Claude (overnight, RT11 step 3), with RT3:
+    - Strings (`ca60330`): one quote, or three and more, for every
+      string; three and more over several lines; `\{ \} \* \[ \]`
+      escapes in every string; G0089. Tests: `strings.rs` (7).
+    - Sentences (`92244e8`): `rich"…"` is a token of its own, read by
+      `crates/gogo-ui/src/sentence.rs` with no allocation. `Run` is a
+      kind (`Kind::Run`), with three new words, `bold`, `italic` and
+      `underline`. The page keeps each sentence (`Page::sentences`,
+      `sentence_runs`, `sentence_values`), and the frame road builds it
+      into its rich text (`frame_retained`, which takes `&mut Page`).
+      `rt.set_theme_text` writes a page value. Build errors G2025 to
+      G2031. The tour's help page shows a sentence.
+    - The lexer reads the source in place (`dcf016b`). With the strings,
+      compiling the perf suite's controls page cost 0.59 % more
+      instructions on GitHub, all of it in the lexer. Reading in place,
+      lexing that page costs 38 % fewer instructions than before the
+      strings (597,000 to 369,000 on this PC), and compiling it makes
+      262 fewer allocations (3,517 to 3,255).
+    - Breaks: `Runtime::frame_retained` and `KeptFrame::frame_retained`
+      take `&mut Page`; `StaticPage` has three new fields (a build's
+      pages are emitted again); `Kind::Run`, `PropKey::Bold`, `Italic`,
+      `Underline`, `Tok::Rich` and `AstValue::Rich` are new variants;
+      `Runtime::text_of` returns the text a `text=$name` Label shows (it
+      returned `None`); `rich_of` reads a sentence's rich text too.
+    - Docs: REFERENCE.md "Rich text in a `.gogo` file (`rich"…"`)",
+      gogo-errors.md G0089 and G2025 to G2031, the VS Code grammar
+      (0.2.6, not published).
+    - Tests: `rich_sentences.rs` (10), `lexer_letters.rs` (6),
+      `sentence.rs`'s own (5), `rich_allocations.rs` (a sentence built
+      again allocates nothing), the tour's
+      `the_help_page_shows_its_sentence`. 21 rules broken one at a time,
+      each red (15 of sentences, 6 of the lexer).
+    - Storvald's full run 2,078 passed, its packages run 1,766 and
+      FanRust's 2,754, all passed. The perf suite's counts the same but
+      the compile's allocations above.
+    - PENDING - `{name}`, a box in the line (step 4, RT4); `url=` and
+      taps on a `Run` (step 4, RT10); GitHub's run of `dcf016b`.
 
 - P1 · <span style='color:red'>TODO</span> · **RT2: How one paragraph is kept in memory.**
   Today a Label's text is one string id in the draw command
@@ -490,6 +527,21 @@ For goal 5, PROPOSED by Claude, not agreed:
       broken one at a time, each red.
     - Storvald's full run 2,045 passed and 1 failed (a wrong test of `RichStr::new`, fixed); its packages run after the fix 1,737 and FanRust's 2,724, all passed; `a_rich_text_folds_to_its_widest_word_in_its_own_size`, added after them, run alone.
     - PENDING - GitHub's run.
+    - GitHub's run of `213f4da` (2026-12-12): the perf job red. Counts
+      rose up to 0.94 % (a list page's draw +0.89 %, its first frame
+      again +0.94 %, a scroll step +0.72 %): a Label's `text=` was read
+      twice, in the draw and in the layout, and a plain lay-out read
+      what only a rich one needs. Fixed in `958f2c5`; GitHub's run of
+      it puts those counts within 0.1 % of `6f3c2fc`, the run before
+      step 2 (a list page's draw +0.02 %, a scroll step +0.02 %). Its
+      perf job was red for the strings of step 3 (RT1, fixed in
+      `dcf016b`).
+    - **A difference flagged for the user**: starting the program costs
+      0.35 % more instructions on GitHub than before step 2 (709,835 to
+      712,314). Most of it is copying (`memcpy` +2,000); `parley`'s
+      style builder moves 170 more. Not chased: 2,500 instructions once
+      a start.
+    - PENDING - the user's word on starting the program 0.35 % dearer.
 
 - P1 · <span style='color:red'>TODO</span> · **RT3: How a sentence with parts is translated.**
   Today a string carries a key (`"new stroke"/newStroke`), the literal
@@ -541,6 +593,15 @@ For goal 5, PROPOSED by Claude, not agreed:
     apart from the words around it by Unicode's isolate marks. Counts
     (point 6) are not in this build; point 7 is `[words](name)`, as RT1
     has it.
+  - Built 2026-12-12 by Claude (overnight, RT11 step 3), with RT1 (its
+    "Built" lines): a sentence is one key; a translation is read by the
+    reader of the English sentence, and `check_translation` fails one
+    that lost a name, has one more or a mark with no end; such a
+    translation shows the English sentence when the program runs; a
+    value is kept apart by isolate marks.
+    PENDING - the picture test of one sentence in a right-to-left
+    language: Storvald's assets have Roboto alone, with no Arabic or
+    Hebrew letters; GitHub's run of `dcf016b`.
 
 - P2 · <span style='color:red'>TODO</span> · **RT4: A picture or a widget inside a line.**
   parley lays a box of a given width and height into a line as one
