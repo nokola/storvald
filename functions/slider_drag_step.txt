@@ -1,4 +1,4 @@
-# `slider_drag_step` at commit 6f3c2fc7b60bce5706daea5a1cbdb5acf543d71e: instructions by function, 62902 in all.
+# `slider_drag_step` at commit 213f4dae6a82a8c50926c4fda06d979564bbc2a1: instructions by function, 62912 in all.
 # A function's own code only: what it calls is counted at the called function.
 14270 gogo_ui::draw::walk'2
 5988 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -6,7 +6,7 @@
 5467 <gogo_ui::runtime::Resolved>::prop_by_id
 5068 <gogo_ui::runtime::Resolved>::override_of_by_id
 4513 <gogo_ui::page::Page>::prop_by_id
-3231 __memcpy_avx_unaligned_erms
+3241 __memcpy_avx_unaligned_erms
 2257 gogo_ui::runtime::resolve_into
 1752 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1656 <gogo_ui::runtime::Runtime>::set_screen

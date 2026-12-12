@@ -1,11 +1,11 @@
-# `text_change` at commit 6f3c2fc7b60bce5706daea5a1cbdb5acf543d71e: instructions by function, 68447 in all.
+# `text_change` at commit 213f4dae6a82a8c50926c4fda06d979564bbc2a1: instructions by function, 68834 in all.
 # A function's own code only: what it calls is counted at the called function.
-14232 gogo_ui::draw::walk'2
+14242 gogo_ui::draw::walk'2
 8150 <gogo_ui::page::Page>::kind_default::{closure#0}
-6468 <gogo_ui::runtime::Resolved>::override_of_by_id
+6633 <gogo_ui::runtime::Resolved>::override_of_by_id
 5585 <gogo_ui::page::Page>::prop_by_id
 5535 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
-5271 <gogo_ui::runtime::Resolved>::prop_by_id
+5400 <gogo_ui::runtime::Resolved>::prop_by_id
 2987 __memcpy_avx_unaligned_erms
 2058 gogo_ui::runtime::resolve_into
 1752 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
@@ -22,23 +22,24 @@
 337 __memcmp_avx2_movbe
 321 <gogo_ui::runtime::Resolved>::kind_default_of
 283 <gogo_ui::layout::Lay>::size_at_flag
+274 <gogo_ui::layout::Lay>::content_min
+262 <gogo_ui::layout::Lay>::text_extent
 261 <turbodot::program::Program<storvald_perf::AppState>>::frame
 258 <gogo_ui::runtime::Resolved>::follow
 256 gogo_text::parley_parts::layout_key
 252 <gogo_ui::runtime::Runtime>::tick
-250 <gogo_ui::layout::Lay>::text_extent
-242 <gogo_ui::layout::Lay>::content_min
 240 <gogo_ui::runtime::Resolved>::gone_by_id
 204 gogo_ui::draw::own_opacity
 192 <gogo_ui::layout::LookCopy>::follow
 190 <turbodot::pages::PageUi>::frame
 178 <gogo_ui::draw::DrawCache>::emit
-170 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
+174 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
 161 <turbodot::pages::PageUi>::relayout
 160 <gogo_ui::runtime::Resolved>::color_by_id
+151 gogo_ui::runtime::shown_for_key
 150 gogo_ui::draw::shows_a_part
 140 roundf
-134 <gogo_text::TextEngine>::measured_keyed
+136 <gogo_text::TextEngine>::measured_keyed
 126 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 126 gogo_ui::runtime::resolve_into::{closure#46}
 125 <gogo_ui::layout::LayoutCache>::run
@@ -46,7 +47,6 @@
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 120 <alloc::raw_vec::RawVecInner>::finish_grow
 120 gogo_ui::runtime::deref
-118 gogo_ui::runtime::shown_for_key
 100 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 95 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 93 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::layout::Memo)>>::extend_trusted::<core::iter::adapters::map::Map<alloc::vec::drain::Drain<gogo_ui::layout::Memo>, <gogo_ui::layout::LayoutCache>::patch::{closure#3}>>

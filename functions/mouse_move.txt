@@ -1,4 +1,4 @@
-# `mouse_move` at commit 6f3c2fc7b60bce5706daea5a1cbdb5acf543d71e: instructions by function, 113973 in all.
+# `mouse_move` at commit 213f4dae6a82a8c50926c4fda06d979564bbc2a1: instructions by function, 113971 in all.
 # A function's own code only: what it calls is counted at the called function.
 16180 gogo_ui::runtime::resolve_into
 15617 gogo_ui::draw::walk'2
@@ -9,7 +9,7 @@
 5535 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
 5352 gogo_ui::draw::moved_rects
 4466 gogo_ui::draw::hit_laid_at
-2906 __memcpy_avx_unaligned_erms
+2904 __memcpy_avx_unaligned_erms
 1752 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1718 gogo_ui::draw::hit
 1656 <gogo_ui::runtime::Runtime>::set_screen
