@@ -22,7 +22,9 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use parley::fontique::{Blob, Collection, CollectionOptions, FamilyId, FamilyInfo, FontInfo, FontInfoOverride, FontStyle, FontWeight, FontWidth, Language, SourceCache};
-use parley::{Alignment, AlignmentOptions, BreakReason, FontContext, FontData, FontFamily, FontFamilyName, Glyph, Layout, LayoutContext, Line, LineHeight, OverflowWrap, PositionedLayoutItem, Run, StyleProperty};
+use icu_properties::props::BidiClass;
+use icu_properties::CodePointMapData;
+use parley::{Alignment, AlignmentOptions, BaseDirection, BreakReason, FontContext, FontData, FontFamily, FontFamilyName, Glyph, Layout, LayoutContext, Line, LineHeight, OverflowWrap, PositionedLayoutItem, Run, StyleProperty};
 use swash::scale::image::{Content, Image};
 use swash::scale::{Render, ScaleContext, Source, StrikeWith};
 use swash::zeno::{Angle, Format, Transform, Vector};
@@ -30,7 +32,7 @@ use swash::FontRef;
 
 use gogo_ui::{FontKey, Px, SizePx};
 
-use super::{embolden, page_bit, split_style, straight_from_premultiplied, Atlas, FaceMetrics, GlyphQuad, HashKeyed, KeptMeasure, KeptShape, Slot, TextEngine, TextPx, TextWork, ATLAS_GLYPH_MAX_PX, ATLAS_PAGE_SIDE, BOLD_GROW_PER_PX, CACHE_CAP, COLOR_ATLAS_PAGE_SIDE, LAYOUTS_KEPT, LAYOUT_KEPT_FROM_BYTES, LAYOUT_TEXT_BYTES_KEPT, NARROWEST_WRAP_KEY, SHORT_TEXT_GLYPHS_AT_START, SHORT_TEXT_GLYPHS_KEPT};
+use super::{embolden, page_bit, split_style, straight_from_premultiplied, Atlas, FaceMetrics, GlyphQuad, HashKeyed, KeptMeasure, KeptShape, Slot, TextEngine, TextPx, TextWork, ATLAS_GLYPH_MAX_PX, ATLAS_PAGE_SIDE, BOLD_GROW_PER_PX, CACHE_CAP, COLOR_ATLAS_PAGE_SIDE, CUT_TEXTS_KEPT, GROUPS_FROM_BYTES, LAYOUTS_KEPT, LAYOUT_KEPT_FROM_BYTES, LAYOUT_TEXT_BYTES_KEPT, NARROWEST_WRAP_KEY, SHORT_TEXT_GLYPHS_AT_START, SHORT_TEXT_GLYPHS_KEPT};
 use super::{key_with, width_bits};
 
 /// Names one font: a font file's bytes as the engine holds them, and the
@@ -95,9 +97,10 @@ struct SwashFace {
     is_color: bool,
 }
 
-/// A long text's lay-out as the engine keeps it
-/// (`LAYOUT_KEPT_FROM_BYTES`): `parley`'s glyphs of the text in one size
-/// and font, and its lines as they were last broken.
+/// The lay-out of a long text (`LAYOUT_KEPT_FROM_BYTES`), or of one of
+/// its groups (`GROUPS_FROM_BYTES`), as the engine keeps it: `parley`'s
+/// glyphs of the text in one size and font, and its lines as they were
+/// last broken.
 ///
 /// Needed so a long text is laid out once. Its measure at any width,
 /// the width of its longest word and its glyph quads all read this one
@@ -353,19 +356,16 @@ impl TextPlaces {
     }
 }
 
-/// A text's lay-out, out of the engine while a caller reads it
-/// (`TextEngine::take_text`), because drawing its letters writes the
-/// engine. The caller hands it back with `TextEngine::give_back`.
-///
-/// As big as a long text's lay-out: a draw takes one, and a measure
-/// reads a short text's places without it (`TextEngine::short_text`).
-#[allow(clippy::large_enum_variant)]
+/// A text's lay-out as a caller reads it (`TextEngine::take_text`), its
+/// lines broken as the caller asked. The caller hands it back with
+/// `TextEngine::give_back`.
 pub(crate) enum TakenText {
     /// A short text's places: a copy of what `TextEngine::short_texts`
     /// keeps.
     Places(TextPlaces),
-    /// A long text's lay-out, under its key in `TextEngine::layouts`.
-    Layout(u64, KeptLayout),
+    /// A long text's groups, whose lay-outs stay in
+    /// `TextEngine::layouts`.
+    Long(LongText),
 }
 
 impl TakenText {
@@ -373,7 +373,7 @@ impl TakenText {
     pub(crate) fn line_count(&self) -> u32 {
         match self {
             TakenText::Places(places) => places.line_count,
-            TakenText::Layout(_, kept) => kept.layout.len() as u32,
+            TakenText::Long(long) => long.line_count,
         }
     }
 
@@ -381,9 +381,88 @@ impl TakenText {
     pub(crate) fn is_settled(&self) -> bool {
         match self {
             TakenText::Places(places) => places.is_settled,
-            TakenText::Layout(_, kept) => kept.is_settled,
+            TakenText::Long(long) => long.is_settled,
         }
     }
+}
+
+/// A long text (`LAYOUT_KEPT_FROM_BYTES`) as a caller reads it
+/// (`TextEngine::take_long`): its groups, each laid out and kept in
+/// `TextEngine::layouts`, their lines broken as the caller asked.
+///
+/// Needed apart from the lay-outs because a group's lay-out serves every
+/// text that has the group: where a group's lines start in this text is
+/// this text's own, and holds while the caller reads it.
+pub(crate) struct LongText {
+    /// The text's `layout_key`.
+    key: u64,
+    groups: Groups,
+    line_count: u32,
+    /// Where the lines are broken, when `do_breaks_hold`.
+    breaks: Breaks,
+    /// `breaks` tells how every group's lines are broken: false after a
+    /// `Lines::AsKept` call that found them broken at several widths, or
+    /// broke none, and no caller reads it then.
+    do_breaks_hold: bool,
+    /// Every group is settled (`ParleyParts::is_settled`).
+    is_settled: bool,
+}
+
+/// The groups of a long text of several (`GROUPS_FROM_BYTES`) as the
+/// engine keeps them between calls (`TextEngine::text_groups`): the
+/// text's cut, and what its last call found.
+///
+/// Needed so a call on a text whose groups no call changed since reads
+/// what the last call found, with no walk of the groups: a text of 1 MB
+/// has about 250, and a scroll that brings a line into view asks again.
+pub(crate) struct KeptCut {
+    groups: Vec<TextGroup>,
+    /// `TextEngine::layouts_changes` when the last call ended, or
+    /// `u64::MAX` when its `breaks` did not hold: while it is the count of
+    /// now, the groups' first lines, `line_count`, `breaks` and
+    /// `is_settled` hold.
+    checked_at: u64,
+    line_count: u32,
+    breaks: Breaks,
+    is_settled: bool,
+}
+
+/// A long text's groups: one, kept inline, for a text under
+/// `GROUPS_FROM_BYTES`.
+///
+/// Needed so a long text of one group costs no allocation.
+enum Groups {
+    One(TextGroup),
+    Many(Vec<TextGroup>),
+}
+
+impl Groups {
+    fn as_slice(&self) -> &[TextGroup] {
+        match self {
+            Groups::One(group) => std::slice::from_ref(group),
+            Groups::Many(groups) => groups,
+        }
+    }
+
+    fn as_mut_slice(&mut self) -> &mut [TextGroup] {
+        match self {
+            Groups::One(group) => std::slice::from_mut(group),
+            Groups::Many(groups) => groups,
+        }
+    }
+}
+
+/// One group of a long text (`cut_into_groups`).
+#[derive(Clone, Debug)]
+pub(crate) struct TextGroup {
+    /// The key of its lay-out in `TextEngine::layouts` (`groups_of`);
+    /// for a text of one group, the text's `layout_key`.
+    key: u64,
+    /// Its bytes in the text.
+    bytes: Range<usize>,
+    /// The line of the text its first line is, as its lines are broken
+    /// now: set at each `TextEngine::take_long`.
+    first_line: u32,
 }
 
 /// How a caller of `TextEngine::take_text` needs the lines broken.
@@ -434,6 +513,109 @@ pub(crate) fn layout_key(text: &str, size: TextPx, font: Option<&str>) -> u64 {
 /// a face while they write `TextEngine::parley`.
 pub(crate) fn face_in<'f>(faces: &'f HashMap<String, Face>, default: &'f Option<Face>, face_key: Option<&str>) -> Option<&'f Face> {
     face_key.and_then(|key| faces.get(key)).or(default.as_ref())
+}
+
+/// A group of a long text ends no sooner than this many bytes from its
+/// start (`cut_into_groups`).
+const GROUP_BYTES_AT_LEAST: usize = 2 * 1024;
+
+/// Past `GROUP_BYTES_AT_LEAST`, a paragraph of n bytes ends its group
+/// with odds of n in this many (`cut_into_groups`): a group is then about
+/// twice `GROUP_BYTES_AT_LEAST`.
+const GROUP_END_ODDS_BYTES: u64 = 2 * 1024;
+
+/// Past this many bytes, any line end ends a group (`cut_into_groups`).
+///
+/// Needed so a group stays a few KB when no paragraph's hash ends it.
+const GROUP_BYTES_AT_MOST: usize = 16 * 1024;
+
+/// Cuts a long text into the groups of paragraphs it is laid out and
+/// kept by (`GROUPS_FROM_BYTES`), and calls `each` with their bytes in
+/// the text, in order.
+///
+/// Needed so an edit lays out its own group alone. A group's end is
+/// picked by the paragraph at that end, not by where the group starts:
+/// past `GROUP_BYTES_AT_LEAST`, a paragraph whose hash falls under its
+/// length ends its group. So an edit moves the end of its own group and
+/// mostly of no other, and the other groups keep their text and their
+/// kept lay-out. The text's last paragraph is a group of its own: a text
+/// that grows at its end lays out that paragraph alone.
+///
+/// Gotchas: a paragraph is never cut, since where its lines break
+/// depends on all of it. Only `\n` cuts: a text whose lines end in
+/// `\r` alone is one group. An edit that makes a group shorter may end
+/// it at a later paragraph, and move the next group's end too, for a
+/// group or two.
+///
+/// The line end at a cut is in no group: a text that ends in a line end
+/// has one line more, so the groups' lines add up to the text's.
+fn cut_into_groups(text: &str, mut each: impl FnMut(Range<usize>)) {
+    let Some(last_line_end) = text.rfind('\n') else {
+        each(0..text.len());
+        return;
+    };
+    let bytes: &[u8] = text.as_bytes();
+    let (mut group_start, mut paragraph_start): (usize, usize) = (0, 0);
+    for (line_end, _) in text[..=last_line_end].match_indices('\n') {
+        let paragraph: &[u8] = &bytes[paragraph_start..line_end];
+        paragraph_start = line_end + 1;
+        let group_bytes: usize = line_end - group_start;
+        if line_end == last_line_end || group_bytes >= GROUP_BYTES_AT_MOST || (group_bytes >= GROUP_BYTES_AT_LEAST && ends_group(paragraph)) {
+            // A `\r` before a cut's `\n` is part of the line end.
+            let group_end: usize = if line_end > 0 && bytes[line_end - 1] == b'\r' { line_end - 1 } else { line_end };
+            each(group_start..group_end);
+            group_start = line_end + 1;
+        }
+    }
+    each(last_line_end + 1..text.len());
+}
+
+/// Whether `paragraph` ends its group (`cut_into_groups`): with odds of
+/// its length in `GROUP_END_ODDS_BYTES`, read off its hash.
+fn ends_group(paragraph: &[u8]) -> bool {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    paragraph.hash(&mut hasher);
+    hasher.finish() % GROUP_END_ODDS_BYTES < paragraph.len() as u64
+}
+
+/// The reading direction `parley` gives `text` laid out whole: that of
+/// its first letter that has one, the letters inside an isolate (U+2066
+/// to U+2069) skipped; left to right when no letter has one. The rule
+/// of `parley_engine` 0.14's `default_level`.
+///
+/// Needed so a text cut into groups (`cut_into_groups`) reads as it does
+/// whole: a group laid out alone takes the direction of its own first
+/// letter, and an English paragraph after a Hebrew one would read left
+/// to right.
+fn text_direction(text: &str) -> BaseDirection {
+    let classes = CodePointMapData::<BidiClass>::new();
+    let mut isolates: u32 = 0;
+    for letter in text.chars() {
+        let class: BidiClass = classes.get(letter);
+        if class == BidiClass::RightToLeftIsolate || class == BidiClass::LeftToRightIsolate || class == BidiClass::FirstStrongIsolate {
+            isolates += 1;
+        } else if class == BidiClass::PopDirectionalIsolate {
+            isolates = isolates.saturating_sub(1);
+        } else if class == BidiClass::ParagraphSeparator {
+            isolates = 0;
+        } else if isolates == 0 && class == BidiClass::LeftToRight {
+            return BaseDirection::Ltr;
+        } else if isolates == 0 && (class == BidiClass::RightToLeft || class == BidiClass::ArabicLetter) {
+            return BaseDirection::Rtl;
+        }
+    }
+    BaseDirection::Ltr
+}
+
+/// The groups of a long text of `GROUPS_FROM_BYTES` or more
+/// (`cut_into_groups`), each with the key of its lay-out: a hash of its
+/// text, `size`, its face and the text's reading direction
+/// (`text_direction`).
+fn groups_of(text: &str, size: TextPx, face_key: Option<&str>) -> Vec<TextGroup> {
+    let direction: u64 = if text_direction(text) == BaseDirection::Rtl { 2 } else { 1 };
+    let mut groups: Vec<TextGroup> = Vec::new();
+    cut_into_groups(text, |bytes| groups.push(TextGroup { key: key_with(layout_key(&text[bytes.clone()], size, face_key), direction), bytes, first_line: 0 }));
+    groups
 }
 
 /// `TextEngine`'s `parley` state: the fonts, and what a layout reuses.
@@ -695,7 +877,7 @@ impl ParleyParts {
     #[allow(clippy::too_many_arguments)]
     fn lay_out_places(&mut self, text: &str, font_size: f32, line_height: f32, at: Option<Px>, face: Option<&Face>, breaks_inside_words: bool) -> TextPlaces {
         let max_width: Option<f32> = at.map(|at| at.0);
-        self.build(text, font_size, line_height, max_width, face, breaks_inside_words, &[]);
+        self.build(text, font_size, line_height, max_width, face, breaks_inside_words, BaseDirection::Auto, &[]);
         let (lines_before, glyphs_before): (usize, usize) = (self.short_lines.len(), self.short_glyphs.len());
         let (mut places, is_glyph_missing): (TextPlaces, bool) = self.places(at, face);
         if is_glyph_missing && !self.device_families.is_empty() {
@@ -703,7 +885,7 @@ impl ParleyParts {
             if !families.is_empty() {
                 self.short_lines.truncate(lines_before);
                 self.short_glyphs.truncate(glyphs_before);
-                self.build(text, font_size, line_height, max_width, face, breaks_inside_words, &families);
+                self.build(text, font_size, line_height, max_width, face, breaks_inside_words, BaseDirection::Auto, &families);
                 places = self.places(at, face).0;
                 // The face lacked a letter, whichever font draws it now.
                 places.is_settled = false;
@@ -758,15 +940,18 @@ impl ParleyParts {
     /// script; naming a phone's 170 families costs every layout, and
     /// almost every text is drawn whole by its own face.
     ///
+    /// `direction`: the reading direction of its paragraphs; `Auto`:
+    /// that of its first letter that has one (`text_direction`).
+    ///
     /// Returns whether the text is settled (`is_settled`).
     #[allow(clippy::too_many_arguments)]
-    fn lay_out(&mut self, text: &str, font_size: f32, line_height: f32, max_width: Option<f32>, face: Option<&Face>, breaks_inside_words: bool) -> bool {
-        self.build(text, font_size, line_height, max_width, face, breaks_inside_words, &[]);
+    fn lay_out(&mut self, text: &str, font_size: f32, line_height: f32, max_width: Option<f32>, face: Option<&Face>, breaks_inside_words: bool, direction: BaseDirection) -> bool {
+        self.build(text, font_size, line_height, max_width, face, breaks_inside_words, direction, &[]);
         let (is_settled, is_glyph_missing): (bool, bool) = self.is_settled(face);
         if is_glyph_missing && !self.device_families.is_empty() {
             let families: Vec<u32> = self.families_of_missing_letters(text);
             if !families.is_empty() {
-                self.build(text, font_size, line_height, max_width, face, breaks_inside_words, &families);
+                self.build(text, font_size, line_height, max_width, face, breaks_inside_words, direction, &families);
             }
         }
         is_settled
@@ -782,9 +967,9 @@ impl ParleyParts {
     /// Lines are broken at `max_width`, where a word ends; `None`: one
     /// line per paragraph. `breaks_inside_words`: a word wider than the
     /// width is broken too, at this width and at any the layout's lines
-    /// are broken at later.
+    /// are broken at later. `direction`: as `lay_out` takes it.
     #[allow(clippy::too_many_arguments)]
-    fn build(&mut self, text: &str, font_size: f32, line_height: f32, max_width: Option<f32>, face: Option<&Face>, breaks_inside_words: bool, device_families: &[u32]) {
+    fn build(&mut self, text: &str, font_size: f32, line_height: f32, max_width: Option<f32>, face: Option<&Face>, breaks_inside_words: bool, direction: BaseDirection, device_families: &[u32]) {
         let without_tabs: String;
         let text: &str = if text.contains('\t') {
             without_tabs = text.replace('\t', " ");
@@ -804,6 +989,7 @@ impl ParleyParts {
             }
         };
         let mut builder = self.layouts.ranged_builder(&mut self.fonts, text, 1.0, false);
+        builder.set_base_direction(direction);
         builder.push_default(StyleProperty::FontFamily(family));
         builder.push_default(StyleProperty::FontSize(font_size));
         builder.push_default(StyleProperty::LineHeight(LineHeight::Absolute(line_height)));
@@ -1027,6 +1213,9 @@ impl TextEngine {
             shape_cache: HashKeyed::default(),
             layouts: HashKeyed::default(),
             short_texts: HashKeyed::default(),
+            text_groups: HashKeyed::default(),
+            layouts_changes: 0,
+            is_laying_out_whole: false,
             layout_text_bytes: 0,
             big_glyphs: HashMap::new(),
             big_glyph_bytes: 0,
@@ -1044,6 +1233,16 @@ impl TextEngine {
     /// font later.
     pub fn without_fonts() -> TextEngine {
         TextEngine::new(std::iter::empty::<(&str, Vec<u8>)>())
+    }
+
+    /// Test only: lays every long text out whole, as one group
+    /// (`GROUPS_FROM_BYTES`).
+    ///
+    /// Needed by the tests that check a text cut into groups measures and
+    /// draws as the same text laid out whole does.
+    #[doc(hidden)]
+    pub fn lay_out_long_texts_whole(&mut self) {
+        self.is_laying_out_whole = true;
     }
 
     /// Adds a face that `font=` or a draw can name by `key`; `bytes` is a
@@ -1152,6 +1351,7 @@ impl TextEngine {
         self.measure_cache.clear();
         self.shape_cache.clear();
         self.layouts.clear();
+        self.layouts_changes += 1;
         self.forget_short_texts();
         self.layout_text_bytes = 0;
     }
@@ -1163,23 +1363,26 @@ impl TextEngine {
         self.parley.short_glyphs.clear();
     }
 
-    /// Lays `text` out into `self.parley.layout`, its lines broken at
-    /// `max_width` (`ParleyParts::build`), in the face `face_key` names
-    /// (`face_of`).
+    /// Lays a long text, or one of its groups, out into
+    /// `self.parley.layout`, its lines broken at `max_width`
+    /// (`ParleyParts::build`), in the face `face_key` names (`face_of`),
+    /// reading in `direction`.
+    ///
+    /// Breaks inside a word wider than a width too: a kept lay-out's
+    /// lines may be broken at any width later.
     ///
     /// Returns whether the text is settled (`ParleyParts::is_settled`).
-    fn lay_out(&mut self, text: &str, size: TextPx, max_width: Option<Px>, face_key: Option<&str>, breaks_inside_words: bool) -> bool {
+    fn lay_out(&mut self, text: &str, size: TextPx, max_width: Option<Px>, face_key: Option<&str>, direction: BaseDirection) -> bool {
         // Not `self.face`: the face is read while `self.parley` is
         // written.
         let face: Option<&Face> = face_in(&self.faces, &self.default_face, face_key);
         let line_height: Px = face.map_or(FaceMetrics::FALLBACK, |face| face.metrics).line_height(size);
         // `parley` takes plain numbers: device pixels here.
-        self.parley.lay_out(text, size.font_size.0, line_height.0, max_width.map(|width| width.0), face, breaks_inside_words)
+        self.parley.lay_out(text, size.font_size.0, line_height.0, max_width.map(|width| width.0), face, true, direction)
     }
 
-    /// Takes the lay-out of `text` out of the engine, its lines broken
-    /// as `lines` asks. Used by every measure and shape that the engine
-    /// has no kept answer for.
+    /// The lay-out of `text`, its lines broken as `lines` asks. Used by
+    /// every measure and shape that the engine has no kept answer for.
     ///
     /// Needed so a text is laid out once, whoever asks first: what the
     /// engine kept of it is handed out as it is when its lines are the
@@ -1191,15 +1394,12 @@ impl TextEngine {
     /// text folds to (`TextPlaces::narrowest`). A short text that does
     /// not know it yet is laid out again for it, at the width it was.
     ///
-    /// The lay-out is out of the engine while the caller reads it,
-    /// because drawing its letters writes the engine. The caller hands
-    /// it back with `give_back`.
+    /// The caller hands it back with `give_back`.
     ///
     /// `key`: the text's `layout_key`; `face_key`: its face (`face_of`).
     pub(crate) fn take_text(&mut self, key: u64, text: &str, size: TextPx, face_key: Option<&str>, lines: Lines, needs_narrowest: bool) -> TakenText {
         if text.len() >= LAYOUT_KEPT_FROM_BYTES {
-            let kept: KeptLayout = self.take_layout(key, text, size, face_key, lines);
-            return TakenText::Layout(key, kept);
+            return TakenText::Long(self.take_long(key, text, size, face_key, lines));
         }
         TakenText::Places(self.short_text(key, text, size, face_key, lines, needs_narrowest))
     }
@@ -1207,9 +1407,9 @@ impl TextEngine {
     /// `take_text` for a short text (`LAYOUT_KEPT_FROM_BYTES`): its kept
     /// places, or the places of a new lay-out, which the engine keeps.
     ///
-    /// Needed apart from `take_text` by the measures, which read a short
-    /// text's places with no `TakenText`: that is as big as a long
-    /// text's lay-out, and moving it costs more than the answer.
+    /// Needed apart from `take_text` by the measures: they read a short
+    /// text's places as they are, with no `TakenText` made and moved
+    /// around them.
     fn short_text(&mut self, key: u64, text: &str, size: TextPx, face_key: Option<&str>, lines: Lines, needs_narrowest: bool) -> TextPlaces {
         let mut width: Option<Px> = lines.width();
         let mut narrowest: Option<f32> = None;
@@ -1253,53 +1453,141 @@ impl TextEngine {
     }
 
     /// Hands a lay-out back to the engine (`take_text`). A short text's
-    /// places stayed where they are kept.
+    /// places, and a long text's lay-outs, stayed where they are kept.
     pub(crate) fn give_back(&mut self, taken: TakenText) {
-        if let TakenText::Layout(key, kept) = taken {
-            self.keep_layout(key, kept);
+        if let TakenText::Long(long) = taken {
+            self.give_back_long(long);
         }
     }
 
-    /// `take_text` for a long text (`LAYOUT_KEPT_FROM_BYTES`): its kept
-    /// lay-out, its lines broken again when they are not the ones asked
-    /// for, or a new lay-out.
-    fn take_layout(&mut self, key: u64, text: &str, size: TextPx, face_key: Option<&str>, lines: Lines) -> KeptLayout {
-        if let Some(mut kept) = self.layouts.remove(&key) {
-            self.layout_text_bytes -= kept.text_bytes;
-            if let Lines::At(width) = lines {
-                if !kept.breaks.answers(width) {
+    /// `take_text` for a long text (`LAYOUT_KEPT_FROM_BYTES`): its groups
+    /// (`GROUPS_FROM_BYTES`), a kept group's lines broken again when they
+    /// are not the ones asked for, a group not kept laid out.
+    ///
+    /// The caller hands it back with `give_back_long`.
+    fn take_long(&mut self, key: u64, text: &str, size: TextPx, face_key: Option<&str>, lines: Lines) -> LongText {
+        let mut groups: Groups = if text.len() < GROUPS_FROM_BYTES || self.is_laying_out_whole {
+            Groups::One(TextGroup { key, bytes: 0..text.len(), first_line: 0 })
+        } else {
+            match self.text_groups.remove(&key) {
+                Some(cut) => {
+                    let is_answer: bool = match lines {
+                        Lines::At(width) => cut.breaks.answers(width),
+                        Lines::AsKept => true,
+                    };
+                    if cut.checked_at == self.layouts_changes && is_answer {
+                        return LongText { key, groups: Groups::Many(cut.groups), line_count: cut.line_count, breaks: cut.breaks, do_breaks_hold: true, is_settled: cut.is_settled };
+                    }
+                    Groups::Many(cut.groups)
+                }
+                None => Groups::Many(groups_of(text, size, face_key)),
+            }
+        };
+        let width: Option<Px> = lines.width();
+        let mut line_count: u32 = 0;
+        let mut breaks: Breaks = Breaks { at: width, widest: 0.0, is_any_wrapped: false };
+        let mut is_settled: bool = true;
+        // The text's reading direction (`text_direction`), read when a
+        // group of a text of several is laid out.
+        let mut direction: Option<BaseDirection> = None;
+        let mut is_room_made: bool = false;
+        for index in 0..groups.as_slice().len() {
+            let group_key: u64 = groups.as_slice()[index].key;
+            let (group_lines, group_breaks, is_group_settled): (u32, Breaks, bool) = if let Some(kept) = self.layouts.get_mut(&group_key) {
+                if let Lines::At(width) = lines
+                    && !kept.breaks.answers(width)
+                {
                     let started: Instant = Instant::now();
                     kept.layout.break_all_lines(width.map(|width| width.0));
                     kept.breaks = Breaks::of(&kept.layout, width);
+                    self.layouts_changes += 1;
                     self.work.lines_broken_again += 1;
                     self.work.seconds_breaking_lines += started.elapsed().as_secs_f32();
                 }
-            }
-            return kept;
+                (kept.layout.len() as u32, kept.breaks, kept.is_settled)
+            } else {
+                if !is_room_made {
+                    self.make_room_for(groups.as_slice(), index);
+                    is_room_made = true;
+                }
+                let bytes: Range<usize> = groups.as_slice()[index].bytes.clone();
+                let direction: BaseDirection = match groups {
+                    Groups::One(_) => BaseDirection::Auto,
+                    Groups::Many(_) => *direction.get_or_insert_with(|| text_direction(text)),
+                };
+                let started: Instant = Instant::now();
+                let is_group_settled: bool = self.lay_out(&text[bytes.clone()], size, width, face_key, direction);
+                // A copy the size of the text: the engine's own layout keeps
+                // its buffers for the next text.
+                let layout: Layout<()> = self.parley.layout.clone();
+                let group_breaks: Breaks = Breaks::of(&layout, width);
+                let answer: (u32, Breaks, bool) = (layout.len() as u32, group_breaks, is_group_settled);
+                self.layout_text_bytes += bytes.len();
+                self.layouts.insert(group_key, KeptLayout { layout, breaks: group_breaks, is_settled: is_group_settled, text_bytes: bytes.len() });
+                self.work.texts_laid_out += 1;
+                self.work.seconds_laying_out += started.elapsed().as_secs_f32();
+                answer
+            };
+            groups.as_mut_slice()[index].first_line = line_count;
+            line_count += group_lines;
+            breaks.widest = breaks.widest.max(group_breaks.widest);
+            breaks.is_any_wrapped |= group_breaks.is_any_wrapped;
+            is_settled &= is_group_settled;
         }
-        let width: Option<Px> = lines.width();
-        let started: Instant = Instant::now();
-        // A kept lay-out's lines may be broken at any width later.
-        let is_settled: bool = self.lay_out(text, size, width, face_key, true);
-        // A copy the size of the text: the engine's own layout keeps its
-        // buffers for the next text.
-        let layout: Layout<()> = self.parley.layout.clone();
-        let breaks: Breaks = Breaks::of(&layout, width);
-        self.work.texts_laid_out += 1;
-        self.work.seconds_laying_out += started.elapsed().as_secs_f32();
-        KeptLayout { layout, breaks, is_settled, text_bytes: text.len() }
+        LongText { key, groups, line_count, breaks, do_breaks_hold: matches!(lines, Lines::At(_)), is_settled }
     }
 
-    /// Hands a long text's lay-out back to the engine (`take_layout`).
-    /// Drops every other kept lay-out first when they are too many or of
-    /// too much text (`LAYOUTS_KEPT`, `LAYOUT_TEXT_BYTES_KEPT`).
-    fn keep_layout(&mut self, key: u64, kept: KeptLayout) {
-        if self.layouts.len() >= LAYOUTS_KEPT || self.layout_text_bytes + kept.text_bytes > LAYOUT_TEXT_BYTES_KEPT {
+    /// Drops kept lay-outs before the groups of a long text that are not
+    /// kept are laid out, when those would take the engine past
+    /// `LAYOUTS_KEPT` or `LAYOUT_TEXT_BYTES_KEPT`: every lay-out but the
+    /// text's own. `groups`: the text's groups, every one before
+    /// `first_missing` kept.
+    ///
+    /// Needed so a text being laid out keeps its own groups: a long text
+    /// edited at a key has all of them but one kept, from the text before.
+    /// A text past the limits by itself is still kept whole, until another
+    /// text is laid out.
+    fn make_room_for(&mut self, groups: &[TextGroup], first_missing: usize) {
+        let (mut missing, mut missing_bytes): (usize, usize) = (0, 0);
+        for group in &groups[first_missing..] {
+            if !self.layouts.contains_key(&group.key) {
+                missing += 1;
+                missing_bytes += group.bytes.len();
+            }
+        }
+        if self.layouts.len() + missing <= LAYOUTS_KEPT && self.layout_text_bytes + missing_bytes <= LAYOUT_TEXT_BYTES_KEPT {
+            return;
+        }
+        self.layouts_changes += 1;
+        if groups.len() == 1 {
             self.layouts.clear();
             self.layout_text_bytes = 0;
+            return;
         }
-        self.layout_text_bytes += kept.text_bytes;
-        self.layouts.insert(key, kept);
+        let mut own: Vec<u64> = groups.iter().map(|group| group.key).collect();
+        own.sort_unstable();
+        let mut own_bytes: usize = 0;
+        self.layouts.retain(|key, kept| {
+            let is_own: bool = own.binary_search(key).is_ok();
+            if is_own {
+                own_bytes += kept.text_bytes;
+            }
+            is_own
+        });
+        self.layout_text_bytes = own_bytes;
+    }
+
+    /// Hands a long text back to the engine (`take_long`): the cut of a
+    /// text of several groups is kept for its next lay-out or measure
+    /// (`CUT_TEXTS_KEPT`).
+    fn give_back_long(&mut self, long: LongText) {
+        if let Groups::Many(groups) = long.groups {
+            if self.text_groups.len() >= CUT_TEXTS_KEPT {
+                self.text_groups.clear();
+            }
+            let checked_at: u64 = if long.do_breaks_hold { self.layouts_changes } else { u64::MAX };
+            self.text_groups.insert(long.key, KeptCut { groups, checked_at, line_count: long.line_count, breaks: long.breaks, is_settled: long.is_settled });
+        }
     }
 
     /// Width and height in device pixels.
@@ -1325,9 +1613,9 @@ impl TextEngine {
             let places: TextPlaces = self.short_text(text_key, text, size, face_key, Lines::At(max_width), false);
             (places.breaks.widest, places.line_count, places.is_settled)
         } else {
-            let kept: KeptLayout = self.take_layout(text_key, text, size, face_key, Lines::At(max_width));
-            let answer: (f32, u32, bool) = (kept.breaks.widest, kept.layout.len() as u32, kept.is_settled);
-            self.keep_layout(text_key, kept);
+            let long: LongText = self.take_long(text_key, text, size, face_key, Lines::At(max_width));
+            let answer: (f32, u32, bool) = (long.breaks.widest, long.line_count, long.is_settled);
+            self.give_back_long(long);
             answer
         };
         let h: Px = face_in(&self.faces, &self.default_face, face_key).map_or(FaceMetrics::FALLBACK, |face| face.metrics).block_height(size, lines as f32);
@@ -1361,9 +1649,12 @@ impl TextEngine {
             let places: TextPlaces = self.short_text(text_key, text, size, face_key, Lines::AsKept, true);
             (places.narrowest.unwrap_or(0.0), places.is_settled)
         } else {
-            let kept: KeptLayout = self.take_layout(text_key, text, size, face_key, Lines::AsKept);
-            let answer: (f32, bool) = (kept.layout.calculate_content_widths().min, kept.is_settled);
-            self.keep_layout(text_key, kept);
+            let long: LongText = self.take_long(text_key, text, size, face_key, Lines::AsKept);
+            // The widest of the groups' own: no word reaches from one
+            // paragraph into the next.
+            let narrowest: f32 = long.groups.as_slice().iter().filter_map(|group| self.layouts.get(&group.key)).map(|kept| kept.layout.calculate_content_widths().min).fold(0.0, f32::max);
+            let answer: (f32, bool) = (narrowest, long.is_settled);
+            self.give_back_long(long);
             answer
         };
         let w: Px = Px(w.ceil());
@@ -1393,23 +1684,36 @@ impl TextEngine {
         // here, one line at a time.
         let short_glyphs: Vec<GlyphPlace> = std::mem::take(&mut self.parley.short_glyphs);
         let mut line_glyphs: Vec<GlyphPlace> = std::mem::take(&mut self.parley.line_glyphs);
+        // A long text's group of the line: lines come in order, so the
+        // search goes on from the group of the line before.
+        let mut group_index: usize = match taken {
+            TakenText::Long(long) => long.groups.as_slice().partition_point(|group| group.first_line <= lines.start).saturating_sub(1),
+            TakenText::Places(_) => 0,
+        };
         for line_index in lines {
             if kept.is_line_made(line_index) {
                 continue;
             }
-            let (line, glyphs): (LinePlace, &[GlyphPlace]) = match taken {
+            // The line, its glyphs, and the text their clusters are in.
+            let (line, glyphs, glyphs_text): (LinePlace, &[GlyphPlace], &str) = match taken {
                 TakenText::Places(places) => {
                     let Some(line) = places.line(line_index, &self.parley.short_lines) else { break };
-                    (line, &short_glyphs[line.first_glyph as usize..(line.first_glyph + line.glyph_count) as usize])
+                    (line, &short_glyphs[line.first_glyph as usize..(line.first_glyph + line.glyph_count) as usize], text)
                 }
-                TakenText::Layout(_, kept_layout) => {
-                    let Some(line) = kept_layout.layout.get(line_index as usize) else { break };
+                TakenText::Long(long) => {
+                    let groups: &[TextGroup] = long.groups.as_slice();
+                    while groups.get(group_index + 1).is_some_and(|next| next.first_line <= line_index) {
+                        group_index += 1;
+                    }
+                    let group: &TextGroup = &groups[group_index];
+                    let Some(kept_layout) = self.layouts.get(&group.key) else { break };
+                    let Some(line) = kept_layout.layout.get((line_index - group.first_line) as usize) else { break };
                     line_glyphs.clear();
                     let place: LinePlace = place_line(&line, kept_layout.layout.is_rtl(), &mut self.parley.run_fonts, &mut line_glyphs);
-                    (place, &line_glyphs[..])
+                    (place, &line_glyphs[..], &text[group.bytes.clone()])
                 }
             };
-            self.make_line(line, glyphs, line_index, text, size, (bold, is_italic), line_height, box_w.0, halign, kept);
+            self.make_line(line, glyphs, line_index, glyphs_text, size, (bold, is_italic), line_height, box_w.0, halign, kept);
         }
         self.parley.short_glyphs = short_glyphs;
         self.parley.line_glyphs = line_glyphs;
@@ -1425,7 +1729,8 @@ impl TextEngine {
     }
 
     /// Makes the quads of the line `line_index` of a text: `line`, whose
-    /// glyphs are `glyphs` (`make_lines`). `style`: (faux bold, faux
+    /// glyphs are `glyphs` (`make_lines`). `text`: the text their
+    /// clusters are in, a long text's group. `style`: (faux bold, faux
     /// italic).
     #[allow(clippy::too_many_arguments)]
     fn make_line(&mut self, line: LinePlace, glyphs: &[GlyphPlace], line_index: u32, text: &str, size: TextPx, style: (bool, bool), line_height: f32, box_w: f32, halign: u8, kept: &mut KeptShape) {
@@ -1601,6 +1906,105 @@ mod tests {
         }
     }
 
+    /// The groups of `text` (`cut_into_groups`), as text.
+    fn groups_of_text(text: &str) -> Vec<&str> {
+        let mut groups: Vec<&str> = Vec::new();
+        cut_into_groups(text, |bytes| groups.push(&text[bytes]));
+        groups
+    }
+
+    /// Lines of 10 to 90 bytes, words of letters, the same at every run:
+    /// `bytes` of them or a line more.
+    fn lines_of_words(bytes: usize) -> String {
+        let mut text: String = String::new();
+        let mut seed: u64 = 1;
+        while text.len() < bytes {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            let line_bytes: u64 = 10 + (seed >> 33) % 81;
+            for index in 0..line_bytes {
+                let letter: u8 = if index % 6 == 5 { b' ' } else { b'a' + ((seed >> (index % 40)) % 26) as u8 };
+                text.push(letter as char);
+            }
+            text.push('\n');
+        }
+        text
+    }
+
+    /// A long text is cut into groups of a few KB at its line ends only:
+    /// the groups joined at the line ends cut are the text, and its last
+    /// paragraph is a group of its own.
+    #[test]
+    fn a_long_text_is_cut_at_line_ends_into_groups_of_a_few_kb() {
+        let words: String = lines_of_words(100_000);
+        let crlf: String = words.replace('\n', "\r\n");
+        // Paragraphs of 3 KB: each ends its group.
+        let long_paragraphs: String = format!("{}\n", "word ".repeat(600)).repeat(20);
+        let cases: [(&str, &str, &str); 3] = [("lines of words", &words, "\n"), ("CRLF", &crlf, "\r\n"), ("long paragraphs", &long_paragraphs, "\n")];
+        for (name, text, line_end) in cases {
+            let groups: Vec<&str> = groups_of_text(text);
+            assert_eq!(groups.join(line_end), text, "{name}: the groups joined at the line ends cut");
+            assert_eq!(groups.last().copied(), Some(""), "{name}: the last paragraph, after the text's last line end, is a group");
+            // All but the last two: the last paragraph's group and the
+            // group the paragraph before it ends.
+            for group in &groups[..groups.len() - 2] {
+                assert!(group.len() + line_end.len() > GROUP_BYTES_AT_LEAST && group.len() <= GROUP_BYTES_AT_MOST + 100, "{name}: a group of {} bytes", group.len());
+            }
+            let mean: usize = text.len() / groups.len();
+            assert!((GROUP_BYTES_AT_LEAST..3 * GROUP_BYTES_AT_LEAST).contains(&mean), "{name}: {mean} bytes a group on average");
+        }
+        assert_eq!(groups_of_text("no line end"), ["no line end"]);
+        assert_eq!(groups_of_text("a\nb"), ["a", "b"], "the last paragraph is a group even in a short text");
+    }
+
+    /// An edit moves the end of its own group and mostly of no other: the
+    /// groups it leaves are laid out again, the rest are kept.
+    #[test]
+    fn an_edit_changes_one_or_two_groups_of_a_long_text() {
+        let text: String = lines_of_words(100_000);
+        let before: Vec<&str> = groups_of_text(&text);
+        let mut changed_counts: Vec<usize> = Vec::new();
+        for at in (500..text.len()).step_by(2_477) {
+            let line_start: usize = text[..at].rfind('\n').map_or(0, |end| end + 1);
+            let line_end: usize = text[line_start..].find('\n').map_or(text.len(), |end| line_start + end + 1);
+            let edits: [String; 3] = [
+                format!("{}word {}", &text[..line_start], &text[line_start..]),
+                format!("{}{}", &text[..line_start], &text[line_end..]),
+                format!("{}\n{}", &text[..line_start + 4], &text[line_start + 4..]),
+            ];
+            for edited in &edits {
+                let after: Vec<&str> = groups_of_text(edited);
+                changed_counts.push(after.iter().filter(|group| !before.contains(group)).count());
+            }
+        }
+        let most: usize = changed_counts.iter().copied().max().unwrap_or(0);
+        let mean: f32 = changed_counts.iter().sum::<usize>() as f32 / changed_counts.len() as f32;
+        let histogram: Vec<usize> = (0..=most).map(|count| changed_counts.iter().filter(|changed| **changed == count).count()).collect();
+        // On this text 121 edits of 123 change one group, 2 change two.
+        assert!(most <= 2 && mean < 1.1, "{} edits: groups changed {histogram:?} (by count of groups), {mean:.2} on average", changed_counts.len());
+    }
+
+    /// A text reads in the direction of its first letter that has one,
+    /// as `parley` reads a whole text (`text_direction`).
+    #[test]
+    fn a_text_reads_in_the_direction_of_its_first_letter_that_has_one() {
+        let rows: [(&str, BaseDirection); 9] = [
+            ("abc \u{5e9}\u{5dc}\u{5d5}\u{5dd}", BaseDirection::Ltr),
+            ("\u{5e9}\u{5dc}\u{5d5}\u{5dd} abc", BaseDirection::Rtl),
+            ("123, \u{5e9}\u{5dc}\u{5d5}\u{5dd}", BaseDirection::Rtl),
+            ("\u{639}\u{631}\u{628}\u{64a} abc", BaseDirection::Rtl),
+            ("123 !?", BaseDirection::Ltr),
+            ("", BaseDirection::Ltr),
+            // The letters inside an isolate are skipped.
+            ("\u{2067}abc\u{2069} \u{5e9}\u{5dc}", BaseDirection::Rtl),
+            ("\u{2066}\u{5e9}\u{5dc}\u{2069} abc", BaseDirection::Ltr),
+            // An isolate left open ends with its paragraph.
+            ("\u{2067}abc\n\u{5e9}\u{5dc}", BaseDirection::Rtl),
+        ];
+        for (text, direction) in rows {
+            assert_eq!(text_direction(text), direction, "{text:?}");
+        }
+    }
+
     /// The font folders' road, which Android takes, on a PC: a letter the
     /// page font lacks is drawn by the first scanned family that has it,
     /// and a text the page font draws whole names no other family.
@@ -1612,14 +2016,14 @@ mod tests {
         let face: Option<Face> = e.default_face.clone();
         let arabic: &str = "\u{639}\u{631}\u{628}\u{64a}";
 
-        e.parley.lay_out(arabic, 24.0, 30.0, None, face.as_ref(), false);
+        e.parley.lay_out(arabic, 24.0, 30.0, None, face.as_ref(), false, BaseDirection::Auto);
         assert!(e.parley.is_settled(face.as_ref()).1, "Roboto has no Arabic letter: boxes");
 
         e.parley.scan_folders(&["C:/Windows/Fonts"]);
         assert!(e.parley.device_families.len() > 10, "{} families", e.parley.device_families.len());
         let first_scan: Vec<String> = e.parley.device_families.clone();
 
-        assert!(!e.parley.lay_out(arabic, 24.0, 30.0, None, face.as_ref(), false), "another font's glyphs: not settled");
+        assert!(!e.parley.lay_out(arabic, 24.0, 30.0, None, face.as_ref(), false, BaseDirection::Auto), "another font's glyphs: not settled");
         assert!(!e.parley.is_settled(face.as_ref()).1, "a letter is still a box");
         assert_eq!(e.parley.device_family_of.len(), 4, "each missing letter was looked up once");
 
@@ -1632,7 +2036,7 @@ mod tests {
         let placed: &[GlyphPlace] = &e.parley.short_glyphs[glyphs_before..];
         assert!(!placed.is_empty() && placed.iter().all(|glyph| glyph.id != 0), "no box is kept: {placed:?}");
 
-        assert!(e.parley.lay_out("Latin", 24.0, 30.0, None, face.as_ref(), false), "Roboto draws it whole");
+        assert!(e.parley.lay_out("Latin", 24.0, 30.0, None, face.as_ref(), false, BaseDirection::Auto), "Roboto draws it whole");
         assert_eq!(e.parley.device_family_of.len(), 4, "no letter of it was looked up");
 
         // The families come in one order, whatever order `fontique` lists

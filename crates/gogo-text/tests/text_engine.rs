@@ -8,7 +8,7 @@
 //! file out of the package (`exclude`), so `cargo test` on a downloaded
 //! package runs only what the package can feed.
 
-use gogo_text::{ATLAS_GLYPH_MAX_PX, ATLAS_PAGE_SIDE, ATLAS_PAGES_KEPT, Atlas, AtlasPart, AtlasSent, BIG_GLYPH_KEPT_BYTES, BigGlyph, BigGlyphId, COLOR_ATLAS_PAGE_SIDE, EpxMeasure, LAYOUT_KEPT_FROM_BYTES, FaceMetrics, GlyphQuad, HostColorGlyph, TextEngine, TextPx, TextWork, styled_key};
+use gogo_text::{ATLAS_GLYPH_MAX_PX, ATLAS_PAGE_SIDE, ATLAS_PAGES_KEPT, Atlas, AtlasPart, AtlasSent, BIG_GLYPH_KEPT_BYTES, BigGlyph, BigGlyphId, COLOR_ATLAS_PAGE_SIDE, EpxMeasure, GROUPS_FROM_BYTES, LAYOUT_KEPT_FROM_BYTES, LAYOUT_TEXT_BYTES_KEPT, FaceMetrics, GlyphQuad, HostColorGlyph, TextEngine, TextPx, TextWork, styled_key};
 use gogo_ui::{Epx, FontKey, Px, PxPerEpx, SizeEpx, SizePx};
 use gogo_ui::layout::TextMeasure;
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -1490,4 +1490,164 @@ fn a_tab_is_one_space_wide() {
     assert_eq!(e.measure("a\tb", size, None, None), e.measure("a b", size, None, None));
     let with_tab: Vec<GlyphQuad> = e.shape("a\tb", size, None, None, Px(0.0), Px(0.0), Px(0.0), 0);
     assert_eq!(with_tab.len(), 2, "the tab draws nothing: {with_tab:?}");
+}
+
+/// Paragraphs of words, the same at every run: `count` of them, of 100
+/// to 600 bytes each.
+fn paragraphs(count: usize) -> String {
+    let mut text: String = String::new();
+    let mut seed: u64 = 7;
+    let mut next = |below: u64| -> u64 {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 33) % below
+    };
+    for paragraph in 0..count {
+        if paragraph > 0 {
+            text.push('\n');
+        }
+        let start: usize = text.len();
+        let bytes: usize = 100 + next(501) as usize;
+        while text.len() - start < bytes {
+            for _ in 0..1 + next(9) {
+                text.push((b'a' + next(26) as u8) as char);
+            }
+            text.push_str(if next(8) == 0 { ". " } else { " " });
+        }
+        text.pop();
+        text.push('.');
+    }
+    text
+}
+
+/// A word added to a long text (`GROUPS_FROM_BYTES`) lays out one
+/// group, its last paragraph (a group of its own, as
+/// `a_long_text_is_cut_at_line_ends_into_groups_of_a_few_kb` checks),
+/// and its draw lays out nothing more. The text is longer than
+/// `LAYOUT_TEXT_BYTES_KEPT`: a text being laid out keeps its own groups
+/// when the engine drops others.
+///
+/// Red when a long text is kept whole: a reply that grows word by word
+/// is laid out whole at every word, about 240 ms for 1 MB on a PC.
+#[test]
+fn a_word_added_to_a_long_text_lays_out_its_last_paragraph() {
+    let mut e = engine();
+    let text: String = paragraphs(800);
+    assert!(text.len() > LAYOUT_TEXT_BYTES_KEPT, "the precondition: {} bytes, more than the engine keeps", text.len());
+    let (size, width): (TextPx, Option<Px>) = (px(16.0), Some(Px(900.0)));
+    e.take_work();
+    e.measure(&text, size, width, None);
+    let groups: u32 = e.take_work().texts_laid_out;
+    assert!(groups as usize > text.len() / (4 * GROUPS_FROM_BYTES), "the precondition: laid out as {groups} groups");
+
+    let grown: String = format!("{text} word");
+    e.measure(&grown, size, width, None);
+    assert_eq!(e.take_work().texts_laid_out, 1, "the last paragraph alone");
+    let mut quads: Vec<GlyphQuad> = Vec::new();
+    e.shape_visible_into(&grown, size, width, None, Px(0.0), Px(0.0), Px(900.0), 0, Px(0.0), Px(1000.0), &mut quads);
+    assert!(!quads.is_empty(), "the first screen is drawn");
+    assert_eq!(e.take_work().texts_laid_out, 0, "the draw reads the kept groups");
+}
+
+/// A word put into the middle of a long text lays out the group it is
+/// in, and at most the next (`GROUPS_FROM_BYTES`).
+#[test]
+fn a_word_put_in_the_middle_of_a_long_text_lays_out_its_group() {
+    let mut e = engine();
+    let text: String = paragraphs(200);
+    let (size, width): (TextPx, Option<Px>) = (px(16.0), Some(Px(900.0)));
+    e.take_work();
+    e.measure(&text, size, width, None);
+    let groups: u32 = e.take_work().texts_laid_out;
+    assert!(groups > 10, "the precondition: laid out as {groups} groups");
+    let middle: usize = text[..text.len() / 2].rfind(' ').expect("a space");
+    let edited: String = format!("{} word{}", &text[..middle], &text[middle..]);
+    e.measure(&edited, size, width, None);
+    let laid_out: u32 = e.take_work().texts_laid_out;
+    assert!((1..=2).contains(&laid_out), "{laid_out} groups laid out");
+}
+
+/// A long text cut into groups (`GROUPS_FROM_BYTES`) measures and draws
+/// as the same text laid out whole: the same size at every width, the
+/// same narrowest width, the same quads.
+///
+/// Red when a group reads in its own first letter's direction: a text
+/// whose first paragraph is Hebrew reads right to left laid out whole,
+/// and its later groups, laid out alone, would read left to right.
+#[test]
+fn a_text_cut_into_groups_measures_and_draws_as_laid_out_whole() {
+    let source: &str = include_str!("../src/parley_parts.rs");
+    let source: &str = &source[..source[..24_000].rfind('\n').expect("a line end")];
+    let prose: String = paragraphs(60);
+    let texts: [(&str, String); 6] = [
+        ("Storvald's own source", source.to_string()),
+        ("prose", prose.clone()),
+        ("prose, CRLF", prose.replace('\n', "\r\n")),
+        ("prose, empty lines between paragraphs", prose.replace('\n', "\n\n\n")),
+        ("source, tabs", source.replace("    ", "\t")),
+        ("prose, Hebrew first", format!("\u{5e9}\u{5dc}\u{5d5}\u{5dd} \u{5e2}\u{5d5}\u{5dc}\u{5dd}.\n{prose}")),
+    ];
+    let size: TextPx = px(16.0);
+    let widths: [Option<Px>; 3] = [None, Some(Px(300.0)), Some(Px(900.0))];
+    for (name, text) in &texts {
+        let mut grouped: TextEngine = engine();
+        let mut whole: TextEngine = engine();
+        whole.lay_out_long_texts_whole();
+        for width in widths {
+            assert_eq!(grouped.measure(text, size, width, None), whole.measure(text, size, width, None), "{name}: the size at {width:?}");
+        }
+        let (groups, wholes): (u32, u32) = (grouped.take_work().texts_laid_out, whole.take_work().texts_laid_out);
+        assert!(groups > 1 && wholes == 1, "{name}: the precondition: {groups} groups, laid out whole {wholes} times");
+        assert_eq!(grouped.narrowest_wrap(text, size, None), whole.narrowest_wrap(text, size, None), "{name}: the narrowest width");
+        for width in widths {
+            let box_w: Px = width.unwrap_or(Px(0.0));
+            let from_groups: Vec<GlyphQuad> = grouped.shape(text, size, width, None, Px(0.0), Px(0.0), box_w, 0);
+            let from_whole: Vec<GlyphQuad> = whole.shape(text, size, width, None, Px(0.0), Px(0.0), box_w, 0);
+            assert_eq!(from_groups.len(), from_whole.len(), "{name}: the quads at {width:?}");
+            for (index, (a, b)) in from_groups.iter().zip(&from_whole).enumerate() {
+                assert_eq!(format!("{a:?}"), format!("{b:?}"), "{name}: quad {index} at {width:?}");
+            }
+        }
+    }
+}
+
+/// A long text answered from what its last call found (`KeptCut`) draws
+/// as laid out whole after another text broke their shared groups' lines
+/// at another width, and after another text's lay-out dropped its groups:
+/// both make its groups checked again. A narrowest width read in between,
+/// off groups broken at two widths, does not count as a check.
+#[test]
+fn a_long_text_draws_as_laid_out_whole_after_its_groups_changed() {
+    let text: String = paragraphs(60);
+    // Every group of `text`: a `\r` before the cut at its last line end
+    // is in no group.
+    let last_line_end: usize = text.rfind('\n').expect("a line end");
+    let sharing_all: String = format!("{}\r{}", &text[..last_line_end], &text[last_line_end..]);
+    // Shares no group with `text`: it starts with the same paragraphs
+    // in lower case.
+    let big: String = paragraphs(800).to_uppercase();
+    let size: TextPx = px(16.0);
+    let w: Option<Px> = Some(Px(900.0));
+    let mut grouped: TextEngine = engine();
+    let mut whole: TextEngine = engine();
+    whole.lay_out_long_texts_whole();
+    let mut drawn: [Vec<Vec<GlyphQuad>>; 2] = [Vec::new(), Vec::new()];
+    for (e, drawn) in [&mut grouped, &mut whole].into_iter().zip(drawn.iter_mut()) {
+        e.measure(&text, size, w, None);
+        e.measure(&sharing_all, size, Some(Px(300.0)), None);
+        // Reads the groups as they are: one broken at 300 px, the rest
+        // at 900.
+        e.narrowest_wrap(&text, size, None);
+        let mut quads: Vec<GlyphQuad> = Vec::new();
+        e.shape_visible_into(&text, size, w, None, Px(0.0), Px(0.0), Px(900.0), 0, Px(0.0), Px(300.0), &mut quads);
+        drawn.push(quads);
+        e.measure(&big, size, w, None);
+        let mut quads: Vec<GlyphQuad> = Vec::new();
+        e.shape_visible_into(&text, size, w, None, Px(0.0), Px(0.0), Px(900.0), 0, Px(300.0), Px(1200.0), &mut quads);
+        drawn.push(quads);
+    }
+    let [from_groups, from_whole] = drawn;
+    for (step, (a, b)) in ["after the shared groups were broken at 300 px", "after the big text dropped the groups"].iter().zip(from_groups.iter().zip(&from_whole)) {
+        assert!(!b.is_empty(), "{step}: the precondition: lines drawn");
+        assert_eq!(format!("{a:?}"), format!("{b:?}"), "{step}");
+    }
 }

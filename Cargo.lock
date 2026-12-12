@@ -752,6 +752,7 @@ version = "0.6.0"
 dependencies = [
  "fontique",
  "gogo-ui",
+ "icu_properties",
  "memmap2",
  "parley",
  "swash",

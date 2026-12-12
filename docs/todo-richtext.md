@@ -76,7 +76,7 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT3: How a sentence with parts is translated | P1 | <span style='color:red'>TODO</span> | DESIGN | a sentence cut into pieces is translated piece by piece and reads wrong in languages with another word order |
 | RT4: A picture or a widget inside a line | P2 | <span style='color:red'>TODO</span> | DESIGN | "Press ✓ to save" with the app's own picture cannot be written |
 | RT5: Rich text from Rust | P2 | <span style='color:red'>TODO</span> | DESIGN | a reply or a file read at run time shows as plain text |
-| RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); built 2026-12-11: a short label laid out once for its measures and its draw, a lay-out that answers every width that breaks its lines the same, `#bold` and `#italic` out of a lay-out's key; the user 2026-12-11 picked groups of paragraphs of a few KB (open point 12); PENDING - building them; was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
+| RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); built 2026-12-11: a short label laid out once for its measures and its draw, a lay-out that answers every width that breaks its lines the same, `#bold` and `#italic` out of a lay-out's key; the user 2026-12-11 picked groups of paragraphs of a few KB (open point 12), built 2026-12-11; PENDING - how long kept lay-outs live (open, needs a measure); was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
 | RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:red'>TODO</span> the user 2026-12-09: gigabytes are left room for, megabytes are built | DESIGN | a big file is laid out whole before its first line shows |
 | RT8: Editing | P3 | <span style='color:orange'>LATER</span> | DESIGN | an Input is one line of plain text |
 | RT9: Markdown and other text made at run time | P2 | <span style='color:red'>TODO</span> | DESIGN | a Markdown file and an AI's reply show their stars |
@@ -676,8 +676,95 @@ For goal 5, PROPOSED by Claude, not agreed:
       | the layout's measures again, ten times, all kept | 82 to 84 µs | 60 to 61 µs |
 
       Allocations the same in each row; the perf program's exact
-      counts did not move. GitHub's instruction counts of the fix:
-      PENDING - read after its push.
+      counts did not move. GitHub's instruction counts of the fix
+      (`6b206db`, the job green): a list page's first frame 17,579,324
+      to 16,880,016 (-3.98 %; -0.73 % against `c791c59`, before RT6),
+      the controls page's 4,302,175 to 4,120,199 (-4.23 %; -1.2 %),
+      `start_program` 729,194 to 709,767 (-2.66 %; +0.32 %, the shared
+      buffers made at a program's first text, as its 4 allocations
+      more).
+  - Built 2026-12-11 by Claude, groups of paragraphs (open point 12, as
+    the PLAN above says; `crates/gogo-text`):
+    - A text of 2 KB or more (`GROUPS_FROM_BYTES`) is cut into groups at
+      its line ends (`cut_into_groups`). A group's lay-out is kept by a
+      hash of its text, size, face and the text's reading direction,
+      and serves every text that has the group. A text's cut is kept
+      (`KeptCut`, for 64 texts); a call on a text whose groups no call
+      changed since reads what its last call found, with no walk of
+      its groups.
+    - Every group reads in the whole text's direction (`text_direction`,
+      parley's own rule), from `icu_properties` 2.4.0, the version and
+      switches parley's engine has: no crate more is built.
+    - A text being laid out keeps its own groups when the engine drops
+      lay-outs to make room (`LAYOUTS_KEPT`, `LAYOUT_TEXT_BYTES_KEPT`).
+    - `TextWork::texts_laid_out` counts groups.
+    - Found while building, against the PLAN's "an edit changes at most
+      two groups": an edit that makes a group shorter may end it at a
+      later paragraph, and move the next group's end too, for a group
+      or two. On 100 KB of generated lines, 121 edits of 123 (a word
+      put in, a line taken out, a line split) changed one group, 2
+      changed two, none more.
+    - Measured 2026-12-11 by Claude: this PC, a release build, the
+      engine alone, 16 px Roboto, lines 900 px, Storvald's own docs and
+      Rust source; the same engine with groups and with every text one
+      group (`lay_out_long_texts_whole`); the median of 5 runs (1 MB)
+      and 15 (100 KB):
+
+      | 1 MB | whole | groups |
+      |---|---|---|
+      | docs: first measure | 249 to 262 ms, 230 allocations | 219 to 235 ms, 4,007 (255 groups) |
+      | docs: a word added at the end | 262 to 278 ms | 1.26 to 1.28 ms |
+      | docs: a word put in the middle | 263 to 282 ms | 2.28 to 2.38 ms |
+      | docs: measured again at 600 px | 13.7 to 14.2 ms, 79 allocations | 10.7 ms, 1,729 |
+      | docs: the first screen drawn after a word added | 1.31 to 1.39 ms | 1.42 to 1.46 ms |
+      | Rust: first measure | 253 to 271 ms, 377 allocations | 212 to 226 ms, 3,817 to 3,876 (264 to 265 groups: the source changed between the runs) |
+      | Rust: a word added at the end | 262 to 278 ms | 1.33 ms |
+      | Rust: a word put in the middle | 262 to 281 ms | 2.10 to 2.24 ms |
+      | Rust: measured again at 600 px | 13.8 to 14.1 ms, 79 allocations | 14.0 to 14.8 ms, 1,627 |
+      | Rust: the first screen drawn after a word added | 1.36 to 1.42 ms | 1.44 to 1.50 ms |
+
+      | 100 KB | whole | groups |
+      |---|---|---|
+      | docs: first measure | 21.4 to 23.2 ms | 20.7 to 22.0 ms (26 groups) |
+      | docs: a word added at the end | 22.7 to 23.8 ms | 0.16 to 0.17 ms |
+      | docs: a word put in the middle | 22.7 to 23.8 ms | 2.0 to 2.2 ms |
+      | Rust: first measure | 20.8 to 22.8 ms | 19.9 to 21.6 ms (26 groups) |
+      | Rust: a word added at the end | 22.1 to 24.2 ms | 0.15 to 0.16 ms |
+      | Rust: a word put in the middle | 22.1 to 23.5 ms | 0.64 to 1.03 ms |
+      | the first screen drawn after a word added, both | 1.11 to 1.25 ms | 1.13 to 1.21 ms |
+
+    - A group costs about 15 allocations at its first lay-out and about
+      6 when its lines are broken again (inside parley), at no more
+      time.
+    - Not found why: at 1 MB the first screen's draw makes its quads in
+      0.29 ms against 0.23 to 0.25 whole (21 runs each); the walk of
+      the groups was not it (255 lookups, a few µs), and its code per
+      line is a lookup and a slice more. 100 KB draws the same.
+    - Tests, each red with its rule broken. In `parley_parts.rs`, run
+      in the published package too (no font):
+      `a_long_text_is_cut_at_line_ends_into_groups_of_a_few_kb` (red: a
+      line end kept in its group; the last paragraph in a group with
+      others; groups ended by length alone),
+      `an_edit_changes_one_or_two_groups_of_a_long_text` (red: groups
+      ended by length alone),
+      `a_text_reads_in_the_direction_of_its_first_letter_that_has_one`.
+      In `tests/text_engine.rs`:
+      `a_word_added_to_a_long_text_lays_out_its_last_paragraph` (280
+      KB, past `LAYOUT_TEXT_BYTES_KEPT`; red: the text's own groups
+      dropped to make room; a line read from the wrong group),
+      `a_word_put_in_the_middle_of_a_long_text_lays_out_its_group`
+      (red: texts kept whole),
+      `a_text_cut_into_groups_measures_and_draws_as_laid_out_whole`
+      (Storvald's own source, prose, CRLF, empty lines, tabs, a Hebrew
+      first paragraph; three widths: the same size, narrowest width and
+      quads; red: no direction set, a line end kept in its group, a line
+      read from the wrong group), and
+      `a_long_text_draws_as_laid_out_whole_after_its_groups_changed`
+      (red: no new check after another text broke a shared group's
+      lines, or after lay-outs were dropped to make room; a narrowest
+      width read off groups at two widths taken as a check; no check).
+    - Left in RT6: how long kept lay-outs live (the point above,
+      "Open; needs a measure").
 
 - P2 · <span style='color:red'>TODO</span> · **RT7: A long text: megabytes, maybe gigabytes.**
   The user's goal 3: "Support for large texts (MBs+ maybe GB),

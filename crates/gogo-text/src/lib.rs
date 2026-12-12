@@ -33,7 +33,9 @@
 //! step. The engine keeps a long text's lay-out (`LAYOUT_KEPT_FROM_BYTES`),
 //! and the text's measure at any width, the width of its longest word
 //! and its glyph quads all read it; another width only breaks its lines
-//! again. A short text keeps where its glyphs sit (`TextPlaces`), which
+//! again. A text of a few KB or more is kept as groups of paragraphs
+//! (`GROUPS_FROM_BYTES`): an edit lays out the group it is in. A short
+//! text keeps where its glyphs sit (`TextPlaces`), which
 //! its measures and its draw read. Quads are made line by line, and for
 //! the lines a caller says show (`TextEngine::shape_visible_into`): a
 //! long text costs what is in view, and a text with no line in view
@@ -60,7 +62,7 @@ use gogo_ui::layout::TextMeasure;
 use gogo_ui::{Epx, FontKey, ImageKey, Px, PxPerEpx, SizeEpx, SizePx, WholeSizePx};
 
 mod parley_parts;
-use parley_parts::{face_in, face_of, layout_key, Face, KeptLayout, Lines, TakenText, TextPlaces};
+use parley_parts::{face_in, face_of, layout_key, Face, KeptCut, KeptLayout, Lines, TakenText, TextPlaces};
 
 /// The gap between two lines of a label, in epx: none above the first
 /// line, none below the last.
@@ -133,6 +135,24 @@ pub const CACHE_CAP: usize = 4096;
 /// text's places go into buffers all short texts share. For a sentence
 /// or more the copy is small beside the lay-out it saves.
 pub const LAYOUT_KEPT_FROM_BYTES: usize = 64;
+
+/// The length from which a long text is cut into GROUPS of paragraphs
+/// of a few KB, each laid out and kept on its own
+/// (`parley_parts::cut_into_groups`).
+///
+/// Needed so an edit lays out the group it is in, not the whole text: a
+/// word added to a text of 1 MB otherwise lays all of it out again,
+/// about 240 ms on a PC. A shorter text is one group.
+pub const GROUPS_FROM_BYTES: usize = 2 * 1024;
+
+/// Long texts whose cut into groups the engine keeps
+/// (`TextEngine::text_groups`) before it drops them all.
+///
+/// Needed because a text edited a key at a time is a new text at each
+/// key, and the cut of each, 32 bytes a group, would pile up. A text
+/// whose cut was dropped is cut again, which hashes its bytes about
+/// twice, when it is next measured or drawn anew.
+const CUT_TEXTS_KEPT: usize = 64;
 
 /// Lay-outs the engine keeps before it drops them all.
 ///
@@ -902,7 +922,8 @@ pub struct TextWork {
     /// what the engine kept of it was dropped (`LAYOUTS_KEPT`,
     /// `CACHE_CAP`). A short text (`LAYOUT_KEPT_FROM_BYTES`) also at a
     /// width that breaks its lines otherwise, and for its narrowest width
-    /// when none of its lay-outs was at a width.
+    /// when none of its lay-outs was at a width. Each group of a long
+    /// text laid out counts one (`GROUPS_FROM_BYTES`).
     pub texts_laid_out: u32,
     pub seconds_laying_out: f32,
     /// Kept lay-outs whose lines were broken again: for a measure or a
@@ -965,14 +986,28 @@ pub struct TextEngine {
     measure_cache: HashKeyed<KeptMeasure>,
     /// Keyed by a hash of (text, size, width, font, box_w, halign).
     shape_cache: HashKeyed<KeptShape>,
-    /// A long text's lay-out (`LAYOUT_KEPT_FROM_BYTES`), keyed by a hash
-    /// of (text, size, face): the measures and the shapes of that text
-    /// at every width read it (`take_text`).
+    /// The lay-out of a long text (`LAYOUT_KEPT_FROM_BYTES`), or of one
+    /// of its groups (`GROUPS_FROM_BYTES`), keyed by a hash of (its text,
+    /// size, face, and a group's reading direction): the measures and
+    /// the shapes of the text at every width read them (`take_text`). A
+    /// group's lay-out serves every text that has the group.
     layouts: HashKeyed<KeptLayout>,
-    /// A short text's glyph places, keyed as `layouts`: its measures and
-    /// its shapes at every width that breaks its lines the same read
-    /// them (`take_text`).
+    /// A short text's glyph places, keyed by the text's `layout_key`: its
+    /// measures and its shapes at every width that breaks its lines the
+    /// same read them (`take_text`).
     short_texts: HashKeyed<TextPlaces>,
+    /// The groups of a long text of several (`GROUPS_FROM_BYTES`), each
+    /// its bytes and the key of its lay-out in `layouts`, keyed by the
+    /// text's `layout_key`: a text is cut once (`CUT_TEXTS_KEPT`).
+    text_groups: HashKeyed<KeptCut>,
+    /// Goes up by one when a kept lay-out is dropped or its lines are
+    /// broken again. A long text whose groups were checked at the count
+    /// of now needs no new check (`KeptCut`): a lay-out added changes no
+    /// group a text had kept.
+    layouts_changes: u64,
+    /// Test only: a long text is one group
+    /// (`TextEngine::lay_out_long_texts_whole`).
+    is_laying_out_whole: bool,
     /// The bytes of the texts `layouts` holds (`LAYOUT_TEXT_BYTES_KEPT`).
     layout_text_bytes: usize,
     /// The big glyphs kept: the ones a slot or a kept shape may name.
@@ -1099,6 +1134,7 @@ impl TextEngine {
         self.measure_cache.retain(|_, kept| kept.is_settled);
         self.shape_cache.retain(|_, kept| kept.is_settled);
         self.layouts.retain(|_, kept| kept.is_settled);
+        self.layouts_changes += 1;
         self.short_texts.retain(|_, kept| kept.is_settled);
         self.layout_text_bytes = self.layouts.values().map(KeptLayout::text_bytes).sum();
     }

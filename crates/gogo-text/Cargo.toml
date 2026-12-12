@@ -27,3 +27,8 @@ memmap2 = "0.9.12"
 # system package: without the switch the build stops unless
 # fontconfig's build files are installed. Version: the one parley uses.
 fontique = { version = "0.14.0", default-features = false, features = ["fontconfig-dlopen"] }
+# The reading direction of a letter: a long text cut into groups reads
+# in its first letter's direction, as parley reads the whole text.
+# Version and switches: the ones parley's engine uses, so no new
+# crate is built.
+icu_properties = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
