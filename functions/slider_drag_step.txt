@@ -1,4 +1,4 @@
-# `slider_drag_step` at commit 1c57e09e9704e2efce3268efa18075f49b3038fb: instructions by function, 61845 in all.
+# `slider_drag_step` at commit 57d5d2729afd3fa022f9c4768941a03f71fdc71e: instructions by function, 61874 in all.
 # A function's own code only: what it calls is counted at the called function.
 15022 gogo_ui::draw::walk'2
 5988 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -9,7 +9,7 @@
 3243 __memcpy_avx_unaligned_erms
 2262 gogo_ui::runtime::resolve_into
 1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
-1060 <gogo_ui::layout::LookCopy>::diff
+1042 <gogo_ui::layout::LookCopy>::diff
 920 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 704 <gogo_ui::draw::DrawCache>::patch
 690 gogo_ui::input::event_action
@@ -20,7 +20,7 @@
 280 <gogo_ui::runtime::Resolved>::gone_by_id
 268 <gogo_ui::runtime::Resolved>::follow
 261 <turbodot::program::Program<storvald_perf::AppState>>::frame
-249 __memcmp_avx2_movbe
+256 __memcmp_avx2_movbe
 240 <gogo_ui::runtime::Resolved>::snap_slider
 204 gogo_ui::draw::own_opacity
 200 roundf
@@ -81,6 +81,7 @@
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
 50 gogo_ui::draw::walk::{closure#1}
 46 <gogo_ui::runtime::Runtime>::set_screen
+44 <core::option::Option<gogo_ui::units::Epx> as core::slice::cmp::SlicePartialEq<core::option::Option<gogo_ui::units::Epx>>>::equal_same_length
 43 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop
 42 gogo_ui::layout::diff_pairs::<bool>
 41 storvald_perf::counts::counted::<storvald_perf::scenarios::slider_drag_step::{closure#1}>::{closure#0}
@@ -90,8 +91,8 @@
 32 <gogo_ui::runtime::Resolved>::num_by_id
 31 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 30 gogo_ui::input::value_of
-29 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 29 gogo_ui::runtime::push_tail
+25 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 24 gogo_ui::layout::sym_diff_nodes
 22 <turbodot::pages::PageStack>::get
 22 <turbodot::pages::PageStack>::get_mut

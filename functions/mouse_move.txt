@@ -1,7 +1,7 @@
-# `mouse_move` at commit 1c57e09e9704e2efce3268efa18075f49b3038fb: instructions by function, 112914 in all.
+# `mouse_move` at commit 57d5d2729afd3fa022f9c4768941a03f71fdc71e: instructions by function, 112909 in all.
 # A function's own code only: what it calls is counted at the called function.
 16369 gogo_ui::draw::walk'2
-16186 gogo_ui::runtime::resolve_into
+16185 gogo_ui::runtime::resolve_into
 14458 <gogo_ui::page::Page>::kind_default::{closure#0}
 10220 <gogo_ui::runtime::Resolved>::prop_by_id
 9180 <gogo_ui::page::Page>::prop_by_id
@@ -92,7 +92,7 @@
 35 storvald_perf::counts::counted::<storvald_perf::scenarios::mouse_move::{closure#0}>::{closure#0}
 33 <turbodot::pages::PageStack>::get
 31 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
-29 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
+25 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 24 gogo_ui::layout::sym_diff_nodes
 22 <turbodot::pages::PageStack>::get_mut
 19 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter::Filter<core::iter::adapters::copied::Copied<core::slice::iter::Iter<gogo_ui::page::NodeId>>, <gogo_ui::layout::LayoutCache>::patch::{closure#0}>>
