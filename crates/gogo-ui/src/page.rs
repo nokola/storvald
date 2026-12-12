@@ -862,7 +862,7 @@ pub enum Align {
 /// Where and how big, per the spec's Placement section. Margins/caps are
 /// `None` when the file did not speak them (the difference between "inset
 /// 0" and "unbound" matters for pins).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug)]
 pub struct Placement {
     pub halign: Align,
     pub valign: Align,
@@ -883,6 +883,43 @@ pub struct Placement {
     pub padding_safe: [bool; 4],
     /// Per edge: `margin_<edge>=safe`.
     pub margin_safe: [bool; 4],
+}
+
+/// Compares two placements field by field, each value of an array on
+/// its own.
+///
+/// Needed so the compare runs in the caller's code: the retained layout
+/// compares a node's placement each time a resolve names the node
+/// (`LookCopy::diff`), and a derived compare hands a margin's four values
+/// to a slice compare the compiler may keep out of line. In GitHub's perf
+/// run of 57d5d27 it did, and a scroll step cost 6,030 more instructions.
+impl PartialEq for Placement {
+    #[inline]
+    fn eq(&self, other: &Placement) -> bool {
+        // Every field named: a field added to `Placement` does not
+        // compile until it is compared here.
+        let Placement { halign, valign, width, height, min_width, min_height, max_width, max_height, max_width_fill, max_height_fill, margin, padding, padding_safe, margin_safe } = self;
+        *halign == other.halign
+            && *valign == other.valign
+            && *width == other.width
+            && *height == other.height
+            && *min_width == other.min_width
+            && *min_height == other.min_height
+            && *max_width == other.max_width
+            && *max_height == other.max_height
+            && *max_width_fill == other.max_width_fill
+            && *max_height_fill == other.max_height_fill
+            && margin[0] == other.margin[0]
+            && margin[1] == other.margin[1]
+            && margin[2] == other.margin[2]
+            && margin[3] == other.margin[3]
+            && padding[0] == other.padding[0]
+            && padding[1] == other.padding[1]
+            && padding[2] == other.padding[2]
+            && padding[3] == other.padding[3]
+            && *padding_safe == other.padding_safe
+            && *margin_safe == other.margin_safe
+    }
 }
 
 impl Placement {
