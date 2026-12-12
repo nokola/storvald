@@ -71,11 +71,11 @@ For goal 5, PROPOSED by Claude, not agreed:
 
 | Title | Pri | Status | Class | If left as-is (what the user hits) |
 |---|---|---|---|---|
-| RT1: How a rich text is written in a `.gogo` file | P1 | <span style='color:deepskyblue'>DECIDED</span> way C, `text=rich"…"`, one quote or three and more for every string, `**bold**`, `{$value}`, `Run`, `[words](name)` (the user 2026-12-09); `*italic*` (the user 2026-12-12); counts not in the first build (RT3); built 2026-12-12 overnight (RT11 step 3); PENDING - `{name}` and taps on a `Run` (step 4), GitHub's run of `dcf016b` | DESIGN | no bold word, link or picture in a sentence; a sentence is several Labels in a Row that do not wrap as one |
+| RT1: How a rich text is written in a `.gogo` file | P1 | <span style='color:deepskyblue'>DECIDED</span> way C, `text=rich"…"`, one quote or three and more for every string, `**bold**`, `{$value}`, `Run`, `[words](name)` (the user 2026-12-09); `*italic*` (the user 2026-12-12); counts not in the first build (RT3); built 2026-12-12 overnight (RT11 step 3); PENDING - `{name}` and taps on a `Run` (step 4), GitHub's perf run after `Kind::Run` moved | DESIGN | no bold word, link or picture in a sentence; a sentence is several Labels in a Row that do not wrap as one |
 | RT2: How one paragraph is kept in memory | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): one string and runs, each rich text with its own looks; built 2026-12-12 overnight (RT11 step 2); GitHub's counts of the fix (`958f2c5`) within 0.1 % but one; PENDING - the user's word on starting the program 0.35 % dearer; was TODO | DESIGN | every later part (lay-out, draw, taps, code) is built on it |
-| RT3: How a sentence with parts is translated | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, counts not in this build; built 2026-12-12 overnight (step 3); PENDING - a picture test in a right-to-left language (no font for it yet), GitHub's run of `dcf016b`; was TODO | DESIGN | a sentence cut into pieces is translated piece by piece and reads wrong in languages with another word order |
+| RT3: How a sentence with parts is translated | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, counts not in this build; built 2026-12-12 overnight (step 3); PENDING - a picture test in a right-to-left language (no font for it yet); was TODO | DESIGN | a sentence cut into pieces is translated piece by piece and reads wrong in languages with another word order |
 | RT4: A picture or a widget inside a line | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; to build overnight (step 4); was TODO | DESIGN | "Press ✓ to save" with the app's own picture cannot be written |
-| RT5: Rich text from Rust | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): with RT2, looks in each rich text; built 2026-12-12 overnight (step 2): `set_rich`, `append_rich`, `rich_of`; PENDING - a look by a style's name (step 3), GitHub's run; was TODO | DESIGN | a reply or a file read at run time shows as plain text |
+| RT5: Rich text from Rust | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): with RT2, looks in each rich text; built 2026-12-12 overnight (step 2): `set_rich`, `append_rich`, `rich_of`; a look by a style's name built overnight (step 3): `style_look`; PENDING - GitHub's run of the style look; was TODO | DESIGN | a reply or a file read at run time shows as plain text |
 | RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); built 2026-12-11: a short label laid out once for its measures and its draw, a lay-out that answers every width that breaks its lines the same, `#bold` and `#italic` out of a lay-out's key; the user 2026-12-11 picked groups of paragraphs of a few KB (open point 12), built 2026-12-11; PENDING - how long kept lay-outs live: measured 2026-12-11 (today's rule makes a scroll of a long text wait 229 ms); the user 2026-12-12: build the proposed rule (drop by use), built 2026-12-12; GitHub's run of `6f3c2fc` green; was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
 | RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the list of blocks, built with RT9 overnight (step 5); the user 2026-12-09: gigabytes are left room for, megabytes are built; was TODO | DESIGN | a big file is laid out whole before its first line shows |
 | RT8: Editing | P3 | <span style='color:orange'>LATER</span> | DESIGN | an Input is one line of plain text |
@@ -373,6 +373,22 @@ For goal 5, PROPOSED by Claude, not agreed:
       the compile's allocations above.
     - PENDING - `{name}`, a box in the line (step 4, RT4); `url=` and
       taps on a `Run` (step 4, RT10); GitHub's run of `dcf016b`.
+    - GitHub's run of `dcf016b` (2026-12-12): compiling the controls
+      page costs 8.1 % fewer instructions (3,237,511 to 2,974,194) and
+      7.5 % fewer allocations. The perf job was red for the frames after
+      a small change: a mouse move +0.71 %, a slider step +1.28 %, a text
+      change +1.17 %, each about 800 instructions more, all of it in the
+      draw's walk over nodes (`draw::walk`, +747). On this PC, built by
+      Windows' compiler from the same code, the same function went the
+      other way (−767), counted with the perf suite's own scenarios: its
+      loop over the nodes to draw keeps a value in a register in one
+      build and reads it from memory in the other. It is where the
+      compiler put things, not more work. `Kind::Run` moved to the end
+      of the kinds, so every kind keeps the number it had before step 3
+      (it sat after `Label` and moved the 26 after it by one), in case that set
+      the Linux build off. PENDING - GitHub's run after it.
+    - PENDING - `{name}` (step 4, RT4); `url=` and taps on a `Run`
+      (step 4, RT10); GitHub's perf run after `Kind::Run` moved.
 
 - P1 · <span style='color:red'>TODO</span> · **RT2: How one paragraph is kept in memory.**
   Today a Label's text is one string id in the draw command
@@ -602,6 +618,9 @@ For goal 5, PROPOSED by Claude, not agreed:
     PENDING - the picture test of one sentence in a right-to-left
     language: Storvald's assets have Roboto alone, with no Arabic or
     Hebrew letters; GitHub's run of `dcf016b`.
+    GitHub's run of `dcf016b`: tests on Windows and the packages run
+    green (Linux and macOS red as before, SV119). PENDING - the picture
+    test in a right-to-left language.
 
 - P2 · <span style='color:red'>TODO</span> · **RT4: A picture or a widget inside a line.**
   parley lays a box of a given width and height into a line as one
@@ -673,6 +692,30 @@ For goal 5, PROPOSED by Claude, not agreed:
     writes (the first adds the page's copy, the second gives room to the
     list of texts rewritten in a frame), 100 fills, writes and frames
     allocate nothing. PENDING - a look by a style's name (step 3).
+  - Built 2026-12-12 by Claude (overnight, step 3): a look by a style's
+    name. `rt.style_look(&page, TextStyle::Link)` (on TurboDot
+    `host.ui.style_look(TextStyle::Link)`) reads a style's text words in
+    the shown theme variant; a build writes `enum TextStyle` for a page
+    with such styles. Decided by Claude, for the user's review:
+    - A style gives a look when it has no `for=` and at least one of
+      `font`, `font_size`, `font_color`, `background`, `bold`, `italic`
+      and `underline`; its other words are not read.
+    - Its `extends=` parent gives the words it does not write. Its
+      `when` blocks are not read: code's text has no states.
+    - A word that does not compile is reported where the style is
+      worn, once, and left out of the look.
+    - TurboDot's `PageUi` has `set_rich`, `append_rich`, `rich_of`,
+      `style_look` and `set_theme_text` (they were reached through
+      `host.ui.runtime`), and its prelude `RichText`, `RichStr` and
+      `TextLook`.
+    Tests: `style_looks.rs` (3), the tour's
+    `code_writes_a_rich_text_in_the_look_of_a_style`, whose lines
+    REFERENCE.md shows; 6 rules broken one at a time, each red. Perf:
+    opening a page copies nothing new (the page borrows the build's
+    lists); compiling the perf suite's controls page makes 8 more
+    allocations (3,255 to 3,263, for its one style with text words)
+    and about 2,500 more instructions (0.13 % of compiling it, counted on this PC with the single-step counter).
+    PENDING - GitHub's run.
 
 - P1 · <span style='color:lightgreen'>DONE</span> · **RT6: What the engine keeps, and what a look may cost.**
   Today (built 2026-12-09): a text of 64 bytes or more keeps one
