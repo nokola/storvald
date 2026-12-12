@@ -70,9 +70,9 @@ pub fn lex(source: &str, diags: &mut Vec<Diagnostic>) -> Vec<Token> {
 /// A line end right after the opening quotes is dropped, and so is the
 /// last one, with its indent, before the closing quotes. Spaces at the
 /// end of a line are dropped. A string on one line is as written.
-fn fold_lines(raw: &str) -> String {
+fn fold_lines(raw: String) -> String {
     if !raw.contains('\n') {
-        return raw.to_string();
+        return raw;
     }
     let mut lines: Vec<&str> = raw.split('\n').collect();
     let has_opening_line_end: bool = lines[0].trim().is_empty();
@@ -443,9 +443,9 @@ impl<'a> Lexer<'a> {
         } else {
             self.pos += quotes;
             let raw: String = self.string_body(quotes);
-            if quotes >= 3 { fold_lines(&raw) } else { raw }
+            if quotes >= 3 { fold_lines(raw) } else { raw }
         };
-        let text: String = self.unescape(&raw);
+        let text: String = self.unescape(raw);
         // `/key` — a translation term id; may start with a digit.
         let key = if self.peek() == '/' && is_ident_char(self.peek_at(1)) {
             self.pos += 1;
@@ -516,9 +516,11 @@ impl<'a> Lexer<'a> {
     /// stand for: `\n`, `\t`, `\"`, `\\`, and the marks of a rich
     /// string, `\{`, `\}`, `\*`, `\[`, `\]`, which are their own
     /// letters in every string.
-    fn unescape(&mut self, raw: &str) -> String {
+    ///
+    /// Returns `raw` itself when it holds no escape: no letter is copied.
+    fn unescape(&mut self, raw: String) -> String {
         if !raw.contains('\\') {
-            return raw.to_string();
+            return raw;
         }
         let mut text: String = String::with_capacity(raw.len());
         let mut chars = raw.chars();

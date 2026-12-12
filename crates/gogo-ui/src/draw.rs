@@ -1096,7 +1096,10 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
             }
         }
         Kind::Label => {
-            if let Some(Value::VText { text, key }) = res.prop(page, id, PropKey::Text) {
+            // `text=` read once: a plain text and a rich one are one
+            // word's two values.
+            let shown: Option<Value> = res.prop(page, id, PropKey::Text);
+            if let Some(Value::VText { text, key }) = shown {
                 if is_stretched {
                     let flip = match TextFlip::read(res, page, id, PropKey::TextFlip) {
                         Some(TextFlip::Horizontal) => (true, false),
@@ -1122,7 +1125,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
             // A rich text is drawn as one whatever `text_fit=` says: a
             // stretched label shows one glyph, and a rich text has looks
             // for more than one.
-            if let Some(Value::VRich(rich)) = res.prop(page, id, PropKey::Text) {
+            if let Some(Value::VRich(rich)) = shown {
                 push_shown(out, Draw::RichText {
                     rect: text_rect,
                     rich,

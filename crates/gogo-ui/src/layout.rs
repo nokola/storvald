@@ -732,11 +732,16 @@ impl<'a> Lay<'a> {
         }
     }
 
-    /// The rich text the node shows (`Value::VRich`).
-    fn rich_of(&self, id: NodeId) -> Option<RichStr<'a>> {
-        match self.res.prop(self.page, id, PropKey::Text)? {
-            Value::VRich(rich) => Some(self.page.rich(rich)),
-            _ => None,
+    /// What a Label shows as words: its text in the shown language, or
+    /// its rich text (`Value::VRich`); empty with neither.
+    ///
+    /// Needed as one read of `text=`: a Label is measured often, and a
+    /// read for each of the two values was a cost every plain label paid.
+    fn shown_text(&self, id: NodeId) -> ShownText<'a> {
+        match self.res.prop(self.page, id, PropKey::Text) {
+            Some(Value::VText { text, key }) => ShownText::Plain(crate::locale::display(self.page, self.res.locale.as_deref(), text, key)),
+            Some(Value::VRich(rich)) => ShownText::Rich(self.page.rich(rich)),
+            _ => ShownText::Plain(""),
         }
     }
 
@@ -991,11 +996,7 @@ impl<'a> Lay<'a> {
         let inner_w = avail_w.map(|w| (w - inset[0] - inset[2]).max(Epx(0.0)));
         let (cw, ch) = match node.kind {
             Kind::Label => {
-                let shown: ShownText<'_> = match self.rich_of(id) {
-                    Some(rich) => ShownText::Rich(rich),
-                    None => ShownText::Plain(self.text_of(id).unwrap_or("")),
-                };
-                let (w, h) = self.text_extent(id, shown, avail_w, inset[0] + inset[2]);
+                let (w, h) = self.text_extent(id, self.shown_text(id), avail_w, inset[0] + inset[2]);
                 // A `clip_text=true` label demands no width — it cuts
                 // itself to whatever it gets (the effect captions in
                 // tiles).

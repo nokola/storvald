@@ -50,16 +50,25 @@ pub(crate) type RunLook = u16;
 /// Needed so one `place_line` places the lines of both lay-outs
 /// (`KeptParley`).
 pub(crate) trait RunBrush: Brush {
+    /// Whether the lay-out is a rich text's. A plain text's places skip
+    /// what only a rich text reads (a run's look, a line's baseline, the
+    /// lines' height), so a plain label pays nothing for rich text.
+    const IS_RICH: bool;
+
     fn look(&self) -> RunLook;
 }
 
 impl RunBrush for () {
+    const IS_RICH: bool = false;
+
     fn look(&self) -> RunLook {
         0
     }
 }
 
 impl RunBrush for RunLook {
+    const IS_RICH: bool = true;
+
     fn look(&self) -> RunLook {
         *self
     }
@@ -419,7 +428,7 @@ pub(crate) struct LinePlace {
     /// Where `parley` put its baseline, down from the top of its lay-out:
     /// a rich text's lines are placed by it, each as tall as its runs
     /// need. A plain text's lines are placed by the engine's own rule
-    /// (`TextEngine::make_line`).
+    /// (`TextEngine::make_line`), and their baseline is 0, never read.
     baseline: f32,
     /// Its glyphs: `glyph_count` of them from `first_glyph`.
     first_glyph: u32,
@@ -447,7 +456,7 @@ pub(crate) struct TextPlaces {
     /// (`TextEngine::narrowest_wrap`), once a lay-out told it.
     narrowest: Option<f32>,
     /// Its lines' heights added up, as `parley` set them: a rich text's
-    /// measure reads it.
+    /// measure reads it. 0 for a plain text.
     height: f32,
     /// Its lines: `line_count` of them from `first_line` in
     /// `ParleyParts::short_lines`.
@@ -1460,7 +1469,7 @@ fn place_line<B: RunBrush>(line: &Line<'_, B>, is_rtl: bool, fonts: &mut RunFont
         descent = descent.max(metrics.descent);
         let font: u32 = fonts.number_of(run);
         let baseline: f32 = glyph_run.baseline();
-        let look: RunLook = glyph_run.style().brush.look();
+        let look: RunLook = if B::IS_RICH { glyph_run.style().brush.look() } else { 0 };
         let mut placed = glyph_run.positioned_glyphs();
         if !fonts.is_color(font) {
             // Only an emoji painter reads the text a glyph stands for.
@@ -1479,7 +1488,8 @@ fn place_line<B: RunBrush>(line: &Line<'_, B>, is_rtl: bool, fonts: &mut RunFont
             }
         }
     }
-    LinePlace { width: line_width(line), ascent, descent, baseline: line.metrics().baseline, first_glyph: first_glyph as u32, glyph_count: (glyphs.len() - first_glyph) as u32 }
+    let baseline: f32 = if B::IS_RICH { line.metrics().baseline } else { 0.0 };
+    LinePlace { width: line_width(line), ascent, descent, baseline, first_glyph: first_glyph as u32, glyph_count: (glyphs.len() - first_glyph) as u32 }
 }
 
 /// The places of every line of `layout`, whose lines were broken at
@@ -1489,7 +1499,8 @@ fn place_line<B: RunBrush>(line: &Line<'_, B>, is_rtl: bool, fonts: &mut RunFont
 /// Needed as one body for a plain text's lay-out and a rich text's
 /// (`KeptParley`).
 ///
-/// Returns where the lines were broken, and their heights added up.
+/// Returns where the lines were broken, and their heights added up for
+/// a rich text's lay-out (0 for a plain one: nothing reads it).
 fn place_lines<B: RunBrush>(layout: &Layout<B>, at: Option<Px>, fonts: &mut RunFonts, lines: &mut Vec<LinePlace>, glyphs: &mut Vec<GlyphPlace>) -> (Breaks, f32) {
     let mut breaks: Breaks = Breaks { at, widest: 0.0, is_any_wrapped: false };
     let is_rtl: bool = layout.is_rtl();
@@ -1498,7 +1509,7 @@ fn place_lines<B: RunBrush>(layout: &Layout<B>, at: Option<Px>, fonts: &mut RunF
         let place: LinePlace = place_line(&line, is_rtl, fonts, glyphs);
         lines.push(place);
     }
-    (breaks, layout.height())
+    (breaks, if B::IS_RICH { layout.height() } else { 0.0 })
 }
 
 /// The letters of `text` that `layout` drew as boxes, in the text's
