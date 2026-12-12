@@ -76,7 +76,7 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT3: How a sentence with parts is translated | P1 | <span style='color:red'>TODO</span> | DESIGN | a sentence cut into pieces is translated piece by piece and reads wrong in languages with another word order |
 | RT4: A picture or a widget inside a line | P2 | <span style='color:red'>TODO</span> | DESIGN | "Press ✓ to save" with the app's own picture cannot be written |
 | RT5: Rich text from Rust | P2 | <span style='color:red'>TODO</span> | DESIGN | a reply or a file read at run time shows as plain text |
-| RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); built 2026-12-11: a short label laid out once for its measures and its draw, a lay-out that answers every width that breaks its lines the same, `#bold` and `#italic` out of a lay-out's key; the user 2026-12-11 picked groups of paragraphs of a few KB (open point 12), built 2026-12-11; PENDING - how long kept lay-outs live (open, needs a measure); was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
+| RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); built 2026-12-11: a short label laid out once for its measures and its draw, a lay-out that answers every width that breaks its lines the same, `#bold` and `#italic` out of a lay-out's key; the user 2026-12-11 picked groups of paragraphs of a few KB (open point 12), built 2026-12-11; PENDING - how long kept lay-outs live: measured 2026-12-11 (today's rule makes a scroll of a long text wait 229 ms), a rule PROPOSED; was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
 | RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:red'>TODO</span> the user 2026-12-09: gigabytes are left room for, megabytes are built | DESIGN | a big file is laid out whole before its first line shows |
 | RT8: Editing | P3 | <span style='color:orange'>LATER</span> | DESIGN | an Input is one line of plain text |
 | RT9: Markdown and other text made at run time | P2 | <span style='color:red'>TODO</span> | DESIGN | a Markdown file and an AI's reply show their stars |
@@ -765,6 +765,76 @@ For goal 5, PROPOSED by Claude, not agreed:
       width read off groups at two widths taken as a check; no check).
     - Left in RT6: how long kept lay-outs live (the point above,
       "Open; needs a measure").
+  - Measured 2026-12-11 by Claude, how long kept lay-outs live (the
+    point above, "Open; needs a measure"): this PC, a release build, the
+    engine alone, 16 px Roboto, Storvald's own docs; heap bytes counted
+    by the bench program's allocator; times the median of 15 runs (5 for
+    1 MB and for two texts side by side).
+    - What kept lay-outs hold:
+
+      | texts | text | held | freed when the lay-outs were dropped |
+      |---|---|---|---|
+      | 1,024 labels of 64 to 200 bytes, lines 300 px | 72 KB | 4.5 MB | 3.3 MB: 47 bytes a byte of text, 3.3 KB a label |
+      | 200 paragraphs of 100 to 600 bytes, lines 900 px | 47 KB | 2.2 MB | 1.9 MB: 42 bytes a byte, about 10 KB a paragraph |
+      | 100 KB of docs (26 groups) | 100 KB | 5.9 MB | 4.0 MB: 41 bytes a byte |
+      | 1 MB of docs (255 groups) | 1 MB | 42.5 MB | 40.4 MB: 40 bytes a byte |
+
+      "Held" counts the engine's own buffers grown for the texts too.
+      Today's 256 KB of text (`LAYOUT_TEXT_BYTES_KEPT`) is then about 10
+      MB of lay-outs; its comment says 15 MB, and `LAYOUTS_KEPT`'s says
+      60 bytes a byte of text and 1 KB besides.
+    - What a dropped lay-out costs when it is needed again:
+
+      | case | kept | dropped |
+      |---|---|---|
+      | 50 paragraphs (12 KB) measured at 900 px, then at 600 px (a phone turned) | 0.053 ms, 15 allocations, none laid out | 2.76 ms, 600 allocations, 50 laid out |
+      | 1 MB of docs drawn, then scrolled two lines (40 px) | 0.26 ms, none laid out | 229 ms, 255 groups laid out |
+
+    - Today a text past 256 KB loses its lay-outs to the next text of 64
+      bytes or more laid out anywhere. A status line of 71 bytes
+      measured between the draw and the scroll above took the scroll
+      from 0.26 ms to 229 ms, and the status line's own measure from 0.06
+      ms to 2.2 ms (the 40 MB freed). 100 KB is under the limit: the same
+      status line drops nothing (the scroll 0.06 ms either way).
+    - Two texts that together pass 256 KB drop each other's lay-outs at
+      every new line: two of 160 KB side by side, both scrolled 40 px a
+      frame for 10 frames, 70 ms a frame, every group of both laid out
+      again every frame (84 a frame). Two of 100 KB: 0.075 ms a frame,
+      none laid out.
+    - USER SEES today: a long file (past 256 KB) on screen, and a status
+      line or a hover tip of 64 bytes or more that changes: the next
+      scroll of the file stops the app for a quarter of a second on this
+      PC. Two files of 160 KB side by side (a diff) scroll at 14 frames a
+      second.
+    - PROPOSED by Claude, not agreed: keep today's limits, and drop by
+      use, as the atlas's pages and big glyphs are already dropped. When
+      a lay-out would take the engine past `LAYOUTS_KEPT` or
+      `LAYOUT_TEXT_BYTES_KEPT`, the lay-outs used longest ago are dropped
+      first, and never one that a text drawn or measured in this frame
+      or the frame before used. The frame before too, because a page's
+      measures run before the renderer's `start_frame`.
+      - A text drawn from its kept quads counts as used. A text of groups
+        notes its use on its kept cut (one lookup), not on each group.
+      - Before a host's first `start_frame` nothing counts as used: a
+        host that only measures (a test, the perf program) keeps today's
+        rule.
+      - The status line then drops nothing of the long text on screen,
+        and the two files side by side keep both: what shows is kept
+        however big, as an atlas whose pages all show gets one more (two
+        files of 160 KB: about 13 MB of lay-outs while they show).
+      - Off screen, lay-outs stay while under the limits: a page shown
+        again at a new width breaks its paragraphs' lines again (0.05 ms)
+        and does not lay them out (2.8 ms).
+      - Not proposed, Zed's rule (keep what the last two frames used,
+        drop the rest): a text off screen for two frames is laid out
+        again when it next needs a line, so a page shown again at a new
+        width lays out every paragraph (2.8 ms for 50), and a long text
+        scrolled after it was hidden lays out whole (229 ms at 1 MB).
+      - Not measured: the rule's own cost, a note of use for each long
+        text drawn in a frame and a walk of the lay-outs when a limit is
+        reached. Measured when built.
+      - The comments of `LAYOUTS_KEPT` and `LAYOUT_TEXT_BYTES_KEPT` are
+        corrected with it to the bytes above.
 
 - P2 · <span style='color:red'>TODO</span> · **RT7: A long text: megabytes, maybe gigabytes.**
   The user's goal 3: "Support for large texts (MBs+ maybe GB),
@@ -818,6 +888,12 @@ For goal 5, PROPOSED by Claude, not agreed:
   Check: open a 10 MB text and time its first screen; scroll to its
   end; the engine's counts show only the blocks in view laid out.
   DESIGN, confidence medium.
+  - Measured 2026-12-11 by Claude (RT6, how long kept lay-outs live):
+    a kept lay-out holds about 40 bytes for each byte of its text. A 1
+    MB text laid out whole, in groups, holds 40 MB; at that rate 10 MB
+    of text would hold about 400 MB. So "only blocks in view are laid
+    out" is what keeps a long text's memory in bounds too, not only its
+    first screen's time.
 
 - P3 · <span style='color:orange'>LATER</span> · **RT8: Editing.**
   Today an Input is one line of plain text; a key in it allocates 3 to
