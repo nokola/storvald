@@ -802,6 +802,34 @@ For goal 5, PROPOSED by Claude, not agreed:
       `a_child_in_two_boxes_stops_the_program`. 5 rules broken one at a
       time, each red.
     - PENDING - the full test run; GitHub's run.
+    - Storvald's full run 2,125 passed, its packages run 1,805 and
+      FanRust's 2,796, all passed; clippy 437 warnings, none on a changed
+      line.
+    - GitHub's run of `48e6a0c` (2026-12-12): a scroll step back to
+      3,320,157 instructions (−0.19 %, `Placement`'s compare, RT9); a
+      slid frame and leaving a page back below their lines (`memcmp` down
+      again). The perf job red for compiling the controls page +0.202 %
+      (+6,006): the compiler asked every child of every node whether its
+      Label writes it twice (`node_inner` +2,543), and walked every node
+      for the Labels that hold a box (`finish` +1,956). Fixed in
+      `1654d05`: a Label's sentence is read for boxes only when the Label
+      has children, a child's name only when the sentence writes a box,
+      and a Label that holds a box is listed where its children are
+      placed. On this PC, against `48e6a0c`: compiling the controls page
+      −0.31 %, opening it −0.12 %, the first frames as they were.
+      Windows' and the packages' test jobs passed (Linux and macOS red as
+      before, SV119).
+    - Tidied in `75cb00a` with the fix above (the user, 2026-12-12: "also
+      fix clippy warnings along the way and leave code cleaner in
+      general"): gogo-ui's library from 148 clippy warnings to 15, the
+      workspace from 437 to 307. Most were `if`s inside `if`s, now one
+      `if a && let Some(b) = …`; also a state anim read by field
+      (`StateAnim`) where it was read by place in a tuple, one helper for
+      a `when` block's prop where four call sites raised `in_when` by
+      hand, and a `match` whose arms sat at its own depth. One index loop
+      is kept on purpose (`Lay::inner_inset`): a zip of its arrays was
+      not inlined where every node is measured, and cost a first frame
+      0.14 %.
   - Built 2026-12-12 by Claude (overnight, step 4): a box in a line, as
     decided above.
     - A sentence's `{name}` lays the Label's child `name` into its line
