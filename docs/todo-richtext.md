@@ -76,7 +76,7 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT3: How a sentence with parts is translated | P1 | <span style='color:red'>TODO</span> | DESIGN | a sentence cut into pieces is translated piece by piece and reads wrong in languages with another word order |
 | RT4: A picture or a widget inside a line | P2 | <span style='color:red'>TODO</span> | DESIGN | "Press ✓ to save" with the app's own picture cannot be written |
 | RT5: Rich text from Rust | P2 | <span style='color:red'>TODO</span> | DESIGN | a reply or a file read at run time shows as plain text |
-| RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); built 2026-12-11: a short label laid out once for its measures and its draw, a lay-out that answers every width that breaks its lines the same, `#bold` and `#italic` out of a lay-out's key; the user 2026-12-11 picked groups of paragraphs of a few KB (open point 12), built 2026-12-11; PENDING - how long kept lay-outs live: measured 2026-12-11 (today's rule makes a scroll of a long text wait 229 ms), a rule PROPOSED; was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
+| RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); built 2026-12-11: a short label laid out once for its measures and its draw, a lay-out that answers every width that breaks its lines the same, `#bold` and `#italic` out of a lay-out's key; the user 2026-12-11 picked groups of paragraphs of a few KB (open point 12), built 2026-12-11; PENDING - how long kept lay-outs live: measured 2026-12-11 (today's rule makes a scroll of a long text wait 229 ms); the user 2026-12-12: build the proposed rule (drop by use), being built; was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
 | RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:red'>TODO</span> the user 2026-12-09: gigabytes are left room for, megabytes are built | DESIGN | a big file is laid out whole before its first line shows |
 | RT8: Editing | P3 | <span style='color:orange'>LATER</span> | DESIGN | an Input is one line of plain text |
 | RT9: Markdown and other text made at run time | P2 | <span style='color:red'>TODO</span> | DESIGN | a Markdown file and an AI's reply show their stars |
@@ -835,6 +835,7 @@ For goal 5, PROPOSED by Claude, not agreed:
         reached. Measured when built.
       - The comments of `LAYOUTS_KEPT` and `LAYOUT_TEXT_BYTES_KEPT` are
         corrected with it to the bytes above.
+    - DECIDED 2026-12-12 (the user): "yes, build the proposed rule".
 
 - P2 · <span style='color:red'>TODO</span> · **RT7: A long text: megabytes, maybe gigabytes.**
   The user's goal 3: "Support for large texts (MBs+ maybe GB),
