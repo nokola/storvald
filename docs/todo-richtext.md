@@ -291,6 +291,51 @@ For goal 5, PROPOSED by Claude, not agreed:
     - Still open: `*italic*`, counts (point 6).
   - DECIDED 2026-12-12 (the user), asked before a night of building:
     `*italic*` is read in a rich string, beside `**bold**` (point 3).
+  - DECIDED by Claude 2026-12-12 (overnight), for the user's review,
+    found before building step 3:
+    - **A string of three or more quotes over several lines**: a line
+      end right after the opening quotes is dropped, and so is the last
+      line end, with its indent, before the closing quotes. Spaces at the
+      end of a line are dropped. An empty line is a line break in the
+      text (`\n`). Every other line end, with the next line's indent, is
+      one space (as RT1 has it).
+    - **`\{`, `\}`, `\*`, `\[` and `\]` are escapes in every string**,
+      each its own letter. RT1 took `\{` as one that exists; it did not.
+      In a plain string they change nothing, so a string that gets
+      `rich` before it keeps its meaning.
+    - **In a rich string every mark letter is a mark**: a `*`, `[`, `]`,
+      `{` or `}` that opens or closes nothing is a build error that names
+      its escape. Markdown's rule (a star with a space after it is a
+      star) is not used: one rule, checked at build.
+    - **`***words***` is bold and italic**; marks nest; a mark ends
+      before the sentence ends and before the `]` of a part it is in.
+    - **A sentence's built rich text lives in the page**, beside the
+      ones code writes (`Page::rich_texts`), so a renderer reads both
+      one way. `frame_retained` takes the page as `&mut Page` and builds
+      a sentence again when its language, the theme variant, a value it
+      shows or a look of its `Run`s changed (a breaking change: every
+      host's call writes `&mut page`). The other way was to keep built
+      sentences in the runtime and hand them to every renderer beside
+      the page.
+    - **`{$name}` shows a widget's parameter, else a value of the page**
+      (`$name = "…"` at the top of a file). Code writes a page value with
+      `rt.set_theme_text(&mut page, THEME::name, "…")`, and every
+      sentence and every `text=$name` that shows it follows at the next
+      frame. A write costs one whole resolve: a text that changes every
+      frame is `set_text` or `set_rich`.
+    - **A `Run`'s words**: `font=`, `font_size=`, `font_color=`,
+      `background=`, and new ones, `bold=`, `italic=` and `underline=`
+      (`true` or `false`). A `Run` is a child of a Label whose text is
+      `rich`, and nowhere else; it takes no room and draws nothing.
+    - **A translation that does not read** (a name lost or added, a
+      mark with no end) shows the English sentence when the program
+      runs. A program's translation test calls
+      `gogo_ui::check_translation(english, translated)`: the build does
+      not see translation files.
+    - **A value is kept apart by Unicode's isolate marks** (U+2068 before
+      it, U+2069 after it), so `text_of` returns them with it.
+    - **`{name}`, a child in the line, is a build error until step 4**
+      (RT4) builds it.
 
 - P1 · <span style='color:red'>TODO</span> · **RT2: How one paragraph is kept in memory.**
   Today a Label's text is one string id in the draw command
