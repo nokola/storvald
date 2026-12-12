@@ -138,10 +138,8 @@ impl Locale {
     /// for a key this build does not know.
     #[inline]
     pub fn text(&self, key: KeyId) -> Option<&str> {
-        if let Some(&(start, len)) = self.over.get(key.index()) {
-            if len > 0 {
-                return Some(&self.arena[start as usize..(start + len) as usize]);
-            }
+        if let Some(&(start, len)) = self.over.get(key.index()) && len > 0 {
+            return Some(&self.arena[start as usize..(start + len) as usize]);
         }
         self.english.get(key.index()).map(|(_, e)| *e)
     }
@@ -184,10 +182,8 @@ impl Locale {
 /// another.
 #[inline]
 pub fn display<'a>(page: &'a Page, locale: Option<&'a Locale>, text: StrId, key: KeyId) -> &'a str {
-    if key != NO_KEY {
-        if let Some(s) = locale.and_then(|l| l.text(key)) {
-            return s;
-        }
+    if key != NO_KEY && let Some(s) = locale.and_then(|l| l.text(key)) {
+        return s;
     }
     if text == NO_STR { "" } else { page.str(text) }
 }

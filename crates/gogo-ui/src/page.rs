@@ -1843,7 +1843,7 @@ impl Value {
     /// Needed as the one read of a word, so a reader never matches one
     /// of the two forms and misses the other.
     #[inline]
-    pub fn word<'p>(self, page: &'p Page, key: PropKey) -> Option<&'p str> {
+    pub fn word(self, page: &Page, key: PropKey) -> Option<&str> {
         match self {
             Value::VWord(place) => key.closed_words().and_then(|words| words.get(place as usize).copied()),
             Value::VIdent(id) => Some(page.str(id)),
@@ -3260,10 +3260,8 @@ impl Page {
                 self.props[d.props.0 as usize..(d.props.0 + d.props.1) as usize].iter().rev().find(|p| p.key == key).map(|p| p.value)
             })
         };
-        if variant != NO_STR {
-            if let Some(v) = find(variant) {
-                return Some(v);
-            }
+        if variant != NO_STR && let Some(v) = find(variant) {
+            return Some(v);
         }
         find(NO_STR)
     }

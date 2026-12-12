@@ -319,10 +319,8 @@ pub(crate) fn first_changed_node(old: &Page, new: &Page, from: usize, to: usize)
         }
         if a.kind == Kind::Surface {
             let node: NodeId = NodeId::from_index(index);
-            if let (Some(old_draw), Some(new_draw)) = (crate::surface::SurfaceDraw::of(old, node), crate::surface::SurfaceDraw::of(new, node)) {
-                if old_draw != new_draw {
-                    return Some(ShapeChange::Draw { name: old_name.to_string(), old: old_draw, new: new_draw });
-                }
+            if let (Some(old_draw), Some(new_draw)) = (crate::surface::SurfaceDraw::of(old, node), crate::surface::SurfaceDraw::of(new, node)) && old_draw != new_draw {
+                return Some(ShapeChange::Draw { name: old_name.to_string(), old: old_draw, new: new_draw });
             }
             if old.is_depth_surface(node) != new.is_depth_surface(node) {
                 return Some(ShapeChange::Depth { name: old_name.to_string() });

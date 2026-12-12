@@ -2121,13 +2121,11 @@ impl Input {
         // D129 modality edge: ANY key press means keyboard driving — a
         // parked (ringless) owner gets its ring and its chain lights, in
         // place, even when the key itself does nothing.
-        if let Some(f) = self.focus {
-            if !self.focus_visible {
-                self.focus_visible = true;
-                rt.set_state(f, FOCUSED, true);
-                set_chain(page, rt, f, FOCUS_WITHIN, true);
-                rt.dirty = true;
-            }
+        if let Some(f) = self.focus && !self.focus_visible {
+            self.focus_visible = true;
+            rt.set_state(f, FOCUSED, true);
+            set_chain(page, rt, f, FOCUS_WITHIN, true);
+            rt.dirty = true;
         }
         let focus_kind = self.focus.map(|f| page.nodes[f].kind);
         let in_field = focus_kind == Some(Kind::Input);
@@ -2135,18 +2133,12 @@ impl Input {
         // key groups its spec owns (the compile fence keeps a `keys`
         // claim off them, so no second owner); a refused action goes on
         // to traversal.
-        if let Some(f) = self.focus {
-            if hears_keys(page, rt, f) {
-                if let Some(bi) = page.behaviors.iter().position(|b| b.root == f) {
-                    let b = live_behavior(page, res, bi as u32);
-                    if let Some(mi) = self.registry.find(page.str(b.name)) {
-                        let owned = self.registry.get(mi).spec().keys;
-                        if let Some(action) = key_action(k, owned) {
-                            if self.run_key_action(page, rt, res, rects, &b, mi, action, &mut events) {
-                                return events;
-                            }
-                        }
-                    }
+        if let Some(f) = self.focus && hears_keys(page, rt, f) && let Some(bi) = page.behaviors.iter().position(|b| b.root == f) {
+            let b = live_behavior(page, res, bi as u32);
+            if let Some(mi) = self.registry.find(page.str(b.name)) {
+                let owned = self.registry.get(mi).spec().keys;
+                if let Some(action) = key_action(k, owned) && self.run_key_action(page, rt, res, rects, &b, mi, action, &mut events) {
+                    return events;
                 }
             }
         }
@@ -2157,20 +2149,18 @@ impl Input {
         // no claim bit — always the way off. The claim rides the
         // INSTANCE ROOT id (an instance wears its body root's kind, so
         // there is no kind to test).
-        if let Some(f) = self.focus {
-            if hears_keys(page, rt, f) {
-                let mask = page.key_claim(f);
-                let claimed = match k {
-                    Key::Left | Key::Right | Key::Up | Key::Down => mask & crate::page::KEYS_ARROWS != 0,
-                    Key::Home | Key::End => mask & crate::page::KEYS_HOME_END != 0,
-                    Key::Enter => mask & crate::page::KEYS_ENTER != 0,
-                    Key::Char(' ') => mask & crate::page::KEYS_SPACE != 0,
-                    _ => false,
-                };
-                if claimed {
-                    self.push_event(page, rt, &mut events, f, EventKind::Key { key: k, mods }, event_action(page, f, "key"));
-                    return events;
-                }
+        if let Some(f) = self.focus && hears_keys(page, rt, f) {
+            let mask = page.key_claim(f);
+            let claimed = match k {
+                Key::Left | Key::Right | Key::Up | Key::Down => mask & crate::page::KEYS_ARROWS != 0,
+                Key::Home | Key::End => mask & crate::page::KEYS_HOME_END != 0,
+                Key::Enter => mask & crate::page::KEYS_ENTER != 0,
+                Key::Char(' ') => mask & crate::page::KEYS_SPACE != 0,
+                _ => false,
+            };
+            if claimed {
+                self.push_event(page, rt, &mut events, f, EventKind::Key { key: k, mods }, event_action(page, f, "key"));
+                return events;
             }
         }
         match k {
@@ -2486,10 +2476,8 @@ impl Input {
                 self.push_event(page, rt, events, f, EventKind::Activate, event_action(page, f, "activate"));
             }
             Kind::ListItem => {
-                if let Some(list) = list_ancestor(page, f) {
-                    if rt.tap_select(page, list, f) {
-                        self.push_event(page, rt, events, list, EventKind::Change(Value::VIdent(page.nodes[f].name)), event_action(page, list, "change"));
-                    }
+                if let Some(list) = list_ancestor(page, f) && rt.tap_select(page, list, f) {
+                    self.push_event(page, rt, events, list, EventKind::Change(Value::VIdent(page.nodes[f].name)), event_action(page, list, "change"));
                 }
                 self.push_event(page, rt, events, f, EventKind::Activate, event_action(page, f, "activate"));
             }
@@ -2896,7 +2884,7 @@ impl Input {
                 continue;
             }
             let score = ahead + 2.0 * ((ex * dy).abs() + (ey * dx).abs());
-            if best.map_or(true, |(b, _)| score < b) {
+            if best.is_none_or(|(b, _)| score < b) {
                 best = Some((score, n));
             }
         }
@@ -2909,7 +2897,7 @@ impl Input {
     pub fn select_all(&mut self, page: &Page, rt: &mut Runtime) -> bool {
         let Some(f) = self.focus.filter(|f| page.nodes[*f].kind == Kind::Input) else { return false };
         let len = input_text(page, rt, f).chars().count();
-        self.anchor = Some(0).filter(|_| len > 0);
+        self.anchor = (len > 0).then_some(0);
         self.caret = len;
         self.touch_sel = true;
         self.publish(rt, f);
@@ -2957,25 +2945,21 @@ impl Input {
                 // adjusts that end and never reaches the page (the bar
                 // stays up; adjusting is not dismissing).
                 let mut grabbed: Option<(NodeId, bool)> = None;
-                if let Some(f) = self.focus.filter(|f| page.nodes[*f].kind == Kind::Input) {
-                    if rt.sel_handles {
-                        if let Some((lo, hi)) = self.selection() {
-                            let bottom = rects[f].y + rects[f].h;
-                            let xlo = x_from_index(page, rt, res, rects, measure, f, lo);
-                            let xhi = x_from_index(page, rt, res, rects, measure, f, hi);
-                            let grab = |x: Epx| {
-                                let r = sel_handle_rect(bottom, x, SEL_HANDLE_EPX);
-                                RectEpx { x: r.x - SEL_HANDLE_GRAB_EPX, y: r.y - SEL_HANDLE_GRAB_EPX, w: r.w + 2.0 * SEL_HANDLE_GRAB_EPX, h: r.h + 2.0 * SEL_HANDLE_GRAB_EPX }.contains(t.at)
-                            };
-                            grabbed = match (grab(xlo), grab(xhi)) {
-                                // Both in reach (a short selection): the nearer end.
-                                (true, true) => Some((f, (t.at.x - xhi).abs() <= (t.at.x - xlo).abs())),
-                                (false, true) => Some((f, true)),
-                                (true, false) => Some((f, false)),
-                                (false, false) => None,
-                            };
-                        }
-                    }
+                if let Some(f) = self.focus.filter(|f| page.nodes[*f].kind == Kind::Input) && rt.sel_handles && let Some((lo, hi)) = self.selection() {
+                    let bottom = rects[f].y + rects[f].h;
+                    let xlo = x_from_index(page, rt, res, rects, measure, f, lo);
+                    let xhi = x_from_index(page, rt, res, rects, measure, f, hi);
+                    let grab = |x: Epx| {
+                        let r = sel_handle_rect(bottom, x, SEL_HANDLE_EPX);
+                        RectEpx { x: r.x - SEL_HANDLE_GRAB_EPX, y: r.y - SEL_HANDLE_GRAB_EPX, w: r.w + 2.0 * SEL_HANDLE_GRAB_EPX, h: r.h + 2.0 * SEL_HANDLE_GRAB_EPX }.contains(t.at)
+                    };
+                    grabbed = match (grab(xlo), grab(xhi)) {
+                        // Both in reach (a short selection): the nearer end.
+                        (true, true) => Some((f, (t.at.x - xhi).abs() <= (t.at.x - xlo).abs())),
+                        (false, true) => Some((f, true)),
+                        (true, false) => Some((f, false)),
+                        (false, false) => None,
+                    };
                 }
                 if let Some((f, hi_end)) = grabbed {
                     if self.is_held(f) {
@@ -3126,7 +3110,7 @@ impl Input {
                     if dbl {
                         let chars: Vec<char> = input_text(page, rt, node).chars().collect();
                         let (lo, hi) = word_at(&chars, idx);
-                        self.anchor = Some(lo).filter(|_| lo != hi);
+                        self.anchor = (lo != hi).then_some(lo);
                         self.caret = hi;
                         self.touch_sel = t.id != MOUSE_ID;
                     } else {
@@ -3197,7 +3181,7 @@ impl Input {
                 if p.panning {
                     // The Scroll owns the gesture now: only ITS death ends it;
                     // the child the finger landed on may hide under the pan.
-                    if p.scroll.map_or(false, dead) {
+                    if p.scroll.is_some_and(dead) {
                         *press = None;
                         return events;
                     }
@@ -3324,22 +3308,20 @@ impl Input {
                     }
                     self.publish(rt, p.node);
                     rt.dirty = true;
-                } else if p.panning {
-                    if let Some(scroll) = p.scroll {
-                        let axes = scroll_axes(page, res, scroll);
-                        let range = scroll_range(page, res, rects, scroll);
-                        // An enabled axis with no travel takes no pan
-                        // (GP36): a diagonal drag on a vertical list must
-                        // not rubber-band sideways.
-                        let axes = (axes.0 && range[0] > Epx(0.0), axes.1 && range[1] > Epx(0.0));
-                        if axes.0 {
-                            p.accum[0] -= delta.x;
-                        }
-                        if axes.1 {
-                            p.accum[1] -= delta.y;
-                        }
-                        apply_accum(rt, rects, scroll, range, axes, &mut p.accum);
+                } else if p.panning && let Some(scroll) = p.scroll {
+                    let axes = scroll_axes(page, res, scroll);
+                    let range = scroll_range(page, res, rects, scroll);
+                    // An enabled axis with no travel takes no pan
+                    // (GP36): a diagonal drag on a vertical list must
+                    // not rubber-band sideways.
+                    let axes = (axes.0 && range[0] > Epx(0.0), axes.1 && range[1] > Epx(0.0));
+                    if axes.0 {
+                        p.accum[0] -= delta.x;
                     }
+                    if axes.1 {
+                        p.accum[1] -= delta.y;
+                    }
+                    apply_accum(rt, rects, scroll, range, axes, &mut p.accum);
                 }
                 if p.kind.is_press_surface() && p.kind != Kind::Toggle && !p.panning && !p.caught_fling {
                     // Slide-off clears the press, slide-back re-arms it. The
@@ -3474,10 +3456,8 @@ impl Input {
                         // tap — `many` toggles, `off` nothing. `change` on
                         // the LIST first, then the row's `activate` (the
                         // toggling-surface order above).
-                        if let Some(list) = list_ancestor(page, p.node) {
-                            if rt.tap_select(page, list, p.node) {
-                                self.push_event(page, rt, &mut events, list, EventKind::Change(Value::VIdent(page.nodes[p.node].name)), event_action(page, list, "change"));
-                            }
+                        if let Some(list) = list_ancestor(page, p.node) && rt.tap_select(page, list, p.node) {
+                            self.push_event(page, rt, &mut events, list, EventKind::Change(Value::VIdent(page.nodes[p.node].name)), event_action(page, list, "change"));
                         }
                         self.push_event(page, rt, &mut events, p.node, EventKind::Activate, event_action(page, p.node, "activate"));
                     }
@@ -3600,22 +3580,18 @@ impl Input {
         // the word it landed on and raises the edit bar.
         // One pointer per node, so at most one press is on the field.
         let on_field: Option<Press> = self.presses.iter().find(|p| p.kind == Kind::Input && self.focus == Some(p.node)).copied();
-        if let Some(p) = on_field {
-            if p.id != MOUSE_ID && !p.panning {
-                if (p.last - p.start).length() <= rt.dead_zone(DeadZone::Pan, Tool::Finger) {
-                    let before = self.hold;
-                    self.hold += dt;
-                    if before < LONG_PRESS_S && self.hold >= LONG_PRESS_S {
-                        let chars: Vec<char> = input_text(page, rt, p.node).chars().collect();
-                        let (lo, hi) = word_at(&chars, self.press_index);
-                        self.anchor = Some(lo).filter(|_| lo != hi);
-                        self.caret = hi;
-                        self.touch_sel = true;
-                        self.publish(rt, p.node);
-                        rt.edit_bar = Some(p.node);
-                        rt.dirty = true;
-                    }
-                }
+        if let Some(p) = on_field && p.id != MOUSE_ID && !p.panning && (p.last - p.start).length() <= rt.dead_zone(DeadZone::Pan, Tool::Finger) {
+            let before = self.hold;
+            self.hold += dt;
+            if before < LONG_PRESS_S && self.hold >= LONG_PRESS_S {
+                let chars: Vec<char> = input_text(page, rt, p.node).chars().collect();
+                let (lo, hi) = word_at(&chars, self.press_index);
+                self.anchor = (lo != hi).then_some(lo);
+                self.caret = hi;
+                self.touch_sel = true;
+                self.publish(rt, p.node);
+                rt.edit_bar = Some(p.node);
+                rt.dirty = true;
             }
         }
         // A page reuse forgot the focus owner on the Runtime's side

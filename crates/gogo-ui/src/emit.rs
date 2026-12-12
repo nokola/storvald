@@ -1549,10 +1549,8 @@ pub fn emit_rust_among(page: &Page, module: &str, code: &WidgetCode<'_>, pages: 
     {
         let mut slot_types: Vec<String> = Vec::new();
         for (repeat, _) in repeat_templates(page) {
-            if repeat_owner(page, page.str(page.nodes[repeat].name)).is_none() {
-                if let Ok(RowShape::Slot { ty, .. }) = row_shape(page, repeat) {
-                    slot_types.push(ty);
-                }
+            if repeat_owner(page, page.str(page.nodes[repeat].name)).is_none() && let Ok(RowShape::Slot { ty, .. }) = row_shape(page, repeat) {
+                slot_types.push(ty);
             }
         }
         let mut picks: Vec<(String, String, Vec<String>)> = Vec::new();
@@ -1864,10 +1862,8 @@ fn check_code_reached(page: &Page, entries: &[(String, NameEntry)], code: &Widge
     walk(entries, code, &mut reached);
     let inside: Vec<bool> = inside_code(page, code);
     for (repeat, prefix) in repeat_templates(page) {
-        if !inside[repeat.index()] {
-            if let Ok(row) = row_entries(page, repeat, &prefix) {
-                walk(&row, code, &mut reached);
-            }
+        if !inside[repeat.index()] && let Ok(row) = row_entries(page, repeat, &prefix) {
+            walk(&row, code, &mut reached);
         }
     }
     for (index, node) in page.nodes.iter().enumerate() {
@@ -2268,10 +2264,8 @@ fn widget_handlers(page: &Page, root: NodeId, slots: &[CodeSlot], code: &WidgetC
     }
     for slot in slots {
         for (decl, wire) in wiring_of(page, slot.root, code) {
-            if matches!(wire.action, Action::Named(_)) {
-                if let Some(v) = wired_variant(page, wire, &decl, false) {
-                    add_variant(&mut list, v, &level)?;
-                }
+            if matches!(wire.action, Action::Named(_)) && let Some(v) = wired_variant(page, wire, &decl, false) {
+                add_variant(&mut list, v, &level)?;
             }
         }
     }

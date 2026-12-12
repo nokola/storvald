@@ -812,7 +812,7 @@ pub struct Runtime {
     /// who flipped, the condition entered, the anim, and what it displaced
     /// at play start — the condition's end restores the displaced
     /// channels (gogo_states.gd `_cancel_state_anim`).
-    state_anims: Vec<(NodeId, State, StrId, Vec<(NodeId, Channel, f32, bool)>, Vec<(NodeId, PropKey, Value, bool)>)>,
+    state_anims: Vec<StateAnim>,
     /// Anims that ended on their own since the last `take_finished`
     /// (one entry per anim that ran out since the last take, however
     /// many times it did: a page nobody takes the list from keeps a list
@@ -2303,10 +2303,8 @@ impl Runtime {
         let Some((_, sel)) = self.list_sel.iter().find(|(n, _)| *n == list) else { return Vec::new() };
         let mut out: Vec<ItemKey> = Vec::new();
         for row in self.list_rows(page, list) {
-            if let Some(k) = self.item_key(page, row) {
-                if sel.contains(k) && !out.contains(k) {
-                    out.push(k.clone());
-                }
+            if let Some(k) = self.item_key(page, row) && sel.contains(k) && !out.contains(k) {
+                out.push(k.clone());
             }
         }
         for k in sel {
@@ -2727,12 +2725,12 @@ impl Runtime {
     /// timing, here they snap (no shipped page glides one yet). A channel
     /// a LIVE player owns is that player's; it is left alone.
     fn end_state_anims(&mut self, who: NodeId, state: State) {
-        let ended: Vec<(NodeId, State, StrId, Vec<(NodeId, Channel, f32, bool)>, Vec<(NodeId, PropKey, Value, bool)>)> = {
-            let (out, keep) = self.state_anims.drain(..).partition(|e| e.0 == who && e.1 == state);
+        let ended: Vec<StateAnim> = {
+            let (out, keep) = self.state_anims.drain(..).partition(|e| e.who == who && e.state == state);
             self.state_anims = keep;
             out
         };
-        for (_, _, anim, displaced, displaced_props) in ended {
+        for StateAnim { anim, displaced, displaced_props, .. } in ended {
             for p in self.players.iter_mut().filter(|p| p.anim == anim) {
                 p.stop(false, &mut self.motion, &mut self.prop_anim);
             }
@@ -2903,10 +2901,8 @@ impl Runtime {
                     self.held_props.retain(|h| !(h.0 == node && h.1 == key));
                     let v = get_pval(&self.prop_anim, node, key);
                     self.prop_anim.retain(|e| !(e.0 == node && e.1 == key));
-                    if let Some(v) = v {
-                        if self.shown_with_ancestors(page, node) {
-                            self.held_props.push((node, key, v));
-                        }
+                    if let Some(v) = v && self.shown_with_ancestors(page, node) {
+                        self.held_props.push((node, key, v));
                     }
                 }
             }
@@ -2991,15 +2987,13 @@ impl Runtime {
         }
         // GP37: `selected` DERIVES from a Toggle's value — a code write
         // of `value=1` selects (the shipped tgl.derive-on).
-        if key == PropKey::Value && self.toggle.get(node.index()).copied().unwrap_or(false) {
-            if let Value::VNum(v) = value {
-                let on = v >= 0.5;
-                if self.has(node, SELECTED) != on {
-                    let s = &mut self.states[node];
-                    if on { *s |= SELECTED } else { *s &= !SELECTED }
-                    self.dirty = true;
-                    self.changes.push(if on { (node, None, Some(State::Selected)) } else { (node, Some(State::Selected), None) });
-                }
+        if key == PropKey::Value && self.toggle.get(node.index()).copied().unwrap_or(false) && let Value::VNum(v) = value {
+            let on = v >= 0.5;
+            if self.has(node, SELECTED) != on {
+                let s = &mut self.states[node];
+                if on { *s |= SELECTED } else { *s &= !SELECTED }
+                self.dirty = true;
+                self.changes.push(if on { (node, None, Some(State::Selected)) } else { (node, Some(State::Selected), None) });
             }
         }
         // A code write is the next writer: a held anim end on that
@@ -3471,7 +3465,7 @@ impl Runtime {
         if sid == NO_STR || !page.custom_states.iter().any(|(n, s)| *n == root && *s == sid) {
             return Err(format!("`{state}` is not a declared state of `{name}` — its `state` line names them"));
         }
-        let has = self.customs.iter().any(|e| *e == (root, sid));
+        let has = self.customs.contains(&(root, sid));
         if has == on {
             return Ok(());
         }
@@ -3488,7 +3482,7 @@ impl Runtime {
     /// Reads a declared custom state back (`set_custom` is the write).
     pub fn custom(&self, page: &Page, root: NodeId, state: &str) -> bool {
         let sid = page.intern_lookup(state);
-        sid != NO_STR && self.customs.iter().any(|e| *e == (root, sid))
+        sid != NO_STR && self.customs.contains(&(root, sid))
     }
 
     /// Writes a control's value from code, and everything that shows it
@@ -3907,7 +3901,7 @@ impl Runtime {
         }
         self.tweens.iter().any(|t| page.is_under(t.node, root)) // declared on purpose: the instance's own nodes, as its widget's body wrote them
             || self.rect_tweens.iter().any(|t| page.is_under(t.0, root)) // declared on purpose: as above, a seat elsewhere changes nothing
-            || self.state_anims.iter().any(|s| s.0 == root && self.is_playing_id(s.2))
+            || self.state_anims.iter().any(|s| s.who == root && self.is_playing_id(s.anim))
     }
 
     /// Selects the active theme variant (the shipped
@@ -4744,10 +4738,8 @@ impl Runtime {
                 continue;
             }
             let is_current: bool = page.surface_list(node).is_some_and(|list| list.is_written && !list.is_stale && list.size == rect.size());
-            if !is_current {
-                if let Some(surface) = crate::surface::CommandSurface::of(page, node) {
-                    self.surface_asks.push(crate::surface::SurfaceAsk { surface, width: rect.w, height: rect.h });
-                }
+            if !is_current && let Some(surface) = crate::surface::CommandSurface::of(page, node) {
+                self.surface_asks.push(crate::surface::SurfaceAsk { surface, width: rect.w, height: rect.h });
             }
         }
     }
@@ -4973,6 +4965,7 @@ impl Runtime {
 ///   presence loops write it);
 /// - it is not a `repeat`, a repeat's direct child (the template root,
 ///   a pool slot's root, the `empty` content) or a repeat template.
+///
 /// Slot notes: a slot restyle on an instance line is stamped at compile
 /// time, so slot nodes bake like any other; a run-time slot change is a
 /// code write or a `set_items` — the promotion case, `Runtime::written`.
@@ -5445,6 +5438,25 @@ impl SentenceBuilt {
     const NEVER: SentenceBuilt = SentenceBuilt { words: u64::MAX, formats: 0, is_translated: false };
 }
 
+/// An anim a `transition … anim=` rule plays while its condition holds
+/// (`Runtime::state_anims`), with what it took over when it started.
+///
+/// Needed so the condition's end can give back what the anim took: each
+/// channel and prop lane, with the value it had and whether it was held.
+#[derive(Clone, Debug)]
+struct StateAnim {
+    /// The node whose condition flipped.
+    who: NodeId,
+    /// The condition entered.
+    state: State,
+    anim: StrId,
+    /// The motion channels it took over: the value each had, and whether
+    /// it was held.
+    displaced: Vec<(NodeId, Channel, f32, bool)>,
+    /// The prop lanes it took over, the same way.
+    displaced_props: Vec<(NodeId, PropKey, Value, bool)>,
+}
+
 /// In `Resolved::tail_newest` and `tail_older`: no entry.
 const NO_TAIL_ENTRY: u32 = u32::MAX;
 
@@ -5719,10 +5731,8 @@ impl Resolved {
             _ => return None,
         };
         // `color.a = 0.5` in a `when`: the fill keeps its hue, alpha alone moves.
-        if key == PropKey::Color {
-            if let Some(Value::VNum(a)) = self.override_of(node, PropKey::ColorA) {
-                c = c.with_opacity(a);
-            }
+        if key == PropKey::Color && let Some(Value::VNum(a)) = self.override_of(node, PropKey::ColorA) {
+            c = c.with_opacity(a);
         }
         Some(c)
     }
@@ -6249,7 +6259,7 @@ fn resolve_ladder(page: &Page, rt: &Runtime) -> Resolved {
     let mut auto: Vec<(NodeId, f32)> = Vec::new();
     for d in &page.drivers {
         if d.state != NO_STR {
-            r.presence.push((d.node, rt.customs.iter().any(|e| *e == (d.root, d.state))));
+            r.presence.push((d.node, rt.customs.contains(&(d.root, d.state))));
             continue;
         }
         let shown = if let Some(g) = rt.auto_glides.iter().find(|g| g.node == d.node) {
@@ -6375,8 +6385,7 @@ fn settle_seats(page: &Page, rt: &Runtime, seat: &mut [NodeId], outbid: &mut Vec
     // no node between it and the root (`crate::popup`). Written after
     // the claims are settled: the root is no seat, and any number of
     // Popups sit on it.
-    for at in 0..page.popups.len() {
-        let popup: NodeId = page.popups[at];
+    for &popup in &page.popups {
         if popup.index() < seat.len() {
             seat[popup] = NodeId::new(0);
         }
@@ -6447,16 +6456,13 @@ fn seat_claim_rank(page: &Page, rt: &Runtime, node: NodeId) -> (u8, u32) {
 /// ladder half per node (`ladder_motion_and_seat`) and applies the tail
 /// as it pushes it.
 fn fold_seats_and_motion(page: &Page, rt: &Runtime, r: &mut Resolved) {
-    for i in 0..page.nodes.len() {
-        r.seat[i] = NO_NODE;
-    }
-    for i in 0..page.nodes.len() {
-        let id = NodeId::from_index(i);
+    r.seat[..page.nodes.len()].fill(NO_NODE);
+    for id in page.node_ids() {
         if rt.is_static(id) {
             continue;
         }
         for p in page.node_props(id) {
-            set_motion_word(&mut r.motion[i], p.key, p.value);
+            set_motion_word(&mut r.motion[id], p.key, p.value);
         }
     }
     for (id, p) in &r.overrides {
@@ -6811,6 +6817,7 @@ pub fn resolve_animated(page: &Page, rt: &mut Runtime) -> Resolved {
 /// - code wrote a page value (`set_theme_text`): a `text=$name` Label
 ///   measures its new text;
 /// - the static mask was switched.
+///
 /// Everything else — a state, custom-state, arrangement or screen flip,
 /// a code write or its clearing, a tick — is found by diffing the
 /// runtime against what the last resolve saw (`gather_reach`).
@@ -6872,16 +6879,12 @@ fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
         if matches!(to, Some(State::WidgetArrangement(a)) if rt.instant_widget_flips.contains(&(*who, *a))) {
             continue;
         }
-        if to.is_some() {
-            if let Some(rule) = find_rule(page, *who, *from, *to) {
-                if rule.anim != NO_STR {
-                    rt.end_state_anims(*who, to.unwrap());
-                    rt.play_id(page, rule.anim, Finish::Nothing);
-                    let displaced = rt.players.last().map(|p| p.owned_bases()).unwrap_or_default();
-                    let displaced_props = rt.players.last().map(|p| p.owned_bases_props()).unwrap_or_default();
-                    rt.state_anims.push((*who, to.unwrap(), rule.anim, displaced, displaced_props));
-                }
-            }
+        if let Some(state) = *to && let Some(rule) = find_rule(page, *who, *from, *to) && rule.anim != NO_STR {
+            rt.end_state_anims(*who, state);
+            rt.play_id(page, rule.anim, Finish::Nothing);
+            let displaced = rt.players.last().map(|p| p.owned_bases()).unwrap_or_default();
+            let displaced_props = rt.players.last().map(|p| p.owned_bases_props()).unwrap_or_default();
+            rt.state_anims.push(StateAnim { who: *who, state, anim: rule.anim, displaced, displaced_props });
         }
     }
     let n = page.nodes.len();
@@ -7056,7 +7059,7 @@ fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
     r.auto.clear();
     for d in &page.drivers {
         if d.state != NO_STR {
-            r.presence.push((d.node, rt.customs.iter().any(|e| *e == (d.root, d.state))));
+            r.presence.push((d.node, rt.customs.contains(&(d.root, d.state))));
             continue;
         }
         let shown = if let Some(g) = rt.auto_glides.iter().find(|g| g.node == d.node) {

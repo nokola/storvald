@@ -40,7 +40,7 @@ fn srgb_from_linear(c: f32) -> u8 {
 pub fn oklab_pm_from_rgba(c: Color_Straight_Srgb_4xU8_RGBA) -> OklabPm {
     let (r, g, b) = (linear_from_srgb(c.0[0]), linear_from_srgb(c.0[1]), linear_from_srgb(c.0[2]));
     let l = (0.412_221_47 * r + 0.536_332_54 * g + 0.051_445_995 * b).cbrt();
-    let m = (0.211_903_5 * r + 0.680_699_55 * g + 0.107_396_96 * b).cbrt();
+    let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b).cbrt();
     let s = (0.088_302_46 * r + 0.281_718_84 * g + 0.629_978_7 * b).cbrt();
     let alpha = c.0[3] as f32 / 255.0;
     OklabPm([

@@ -305,14 +305,12 @@ fn slot_contract(body: &AstNode, widgets: &HashMap<String, WidgetDef>) -> Vec<(S
     let mut out = Vec::new();
     let mut stack = vec![body];
     while let Some(n) = stack.pop() {
-        if n.type_word == "slot" {
-            if let Some(name) = &n.name {
-                let auto = n.props.iter().find(|p| p.key == "automatic").map(|p| match &p.value {
-                    AstValue::Call { name, .. } => name.clone(),
-                    v => v.as_ident().unwrap_or("").to_string(),
-                }).unwrap_or_default();
-                out.push((name.clone(), auto));
-            }
+        if n.type_word == "slot" && let Some(name) = &n.name {
+            let auto = n.props.iter().find(|p| p.key == "automatic").map(|p| match &p.value {
+                AstValue::Call { name, .. } => name.clone(),
+                v => v.as_ident().unwrap_or("").to_string(),
+            }).unwrap_or_default();
+            out.push((name.clone(), auto));
         }
         for c in &n.children {
             if let AstItem::Node(k) = c {
@@ -788,7 +786,7 @@ fn nearest_word<'w>(word: &str, candidates: &[&'w str]) -> Option<&'w str> {
     for c in candidates {
         let d = edit_distance(word, c);
         let close = d <= 2 || (word.len() >= 3 && c.starts_with(word));
-        if close && best.map_or(true, |(bd, _)| d < bd) {
+        if close && best.is_none_or(|(bd, _)| d < bd) {
             best = Some((d, c));
         }
     }
@@ -1915,11 +1913,9 @@ impl<'a> Compiler<'a> {
                 let picture = self.image_key(&src, line);
                 self.with_images(|im| im.release_lines.push((picture, release)));
                 let Some(WholeSizePx { w, h }) = self.picture_size_of(&src, line, "`from=`") else { return };
-                if let Some(WholeSizePx { w: mw, h: mh }) = import.size {
-                    if (mw, mh) != (w, h) {
-                        self.error("G2017", line, format!("`{json}` was made for a {mw}x{mh} picture, but `{src}` is {w}x{h} — export the atlas again"));
-                        return;
-                    }
+                if let Some(WholeSizePx { w: mw, h: mh }) = import.size && (mw, mh) != (w, h) {
+                    self.error("G2017", line, format!("`{json}` was made for a {mw}x{mh} picture, but `{src}` is {w}x{h} — export the atlas again"));
+                    return;
                 }
                 for f in &import.frames {
                     let slice_name = crate::atlas::slice_name(&f.file);
@@ -2008,10 +2004,8 @@ impl<'a> Compiler<'a> {
     /// file two pages use or with its words in another order.
     fn atlas_said(&mut self, name: &str, said: u64) {
         self.with_images(|im| {
-            if let Some(a) = im.atlases.iter_mut().find(|a| a.name == name) {
-                if !a.said.contains(&said) {
-                    a.said.push(said);
-                }
+            if let Some(a) = im.atlases.iter_mut().find(|a| a.name == name) && !a.said.contains(&said) {
+                a.said.push(said);
             }
         });
     }
@@ -2085,11 +2079,9 @@ impl<'a> Compiler<'a> {
             self.error("G2014", s.line, format!("`slice {sname}` needs `x=`, `y=` and `size=` — where it sits in the picture"));
             return None;
         };
-        if let Some(WholeSizePx { w: pw, h: ph }) = size {
-            if x + w > pw || y + h > ph {
-                self.error("G2014", s.line, format!("`slice {sname}` ({x}, {y}, {w}x{h}) reaches past the {pw}x{ph} picture `{src}`"));
-                return None;
-            }
+        if let Some(WholeSizePx { w: pw, h: ph }) = size && (x + w > pw || y + h > ph) {
+            self.error("G2014", s.line, format!("`slice {sname}` ({x}, {y}, {w}x{h}) reaches past the {pw}x{ph} picture `{src}`"));
+            return None;
         }
         let edge = self.edge_bands(&edge_props, w, h, "the slice")?;
         Some((sname, ImageSlice { picture, rect: [x as u16, y as u16, w as u16, h as u16], edge, untrimmed: [0; 4] }))
@@ -2165,10 +2157,8 @@ impl<'a> Compiler<'a> {
         // Atlases too, so a theme value may name a slice whatever the
         // order of the lines (a `uses` file's atlases arrive at its line).
         for item in &doc.items {
-            if let AstItem::Node(n) = item {
-                if n.type_word == "atlas" {
-                    self.atlas(n);
-                }
+            if let AstItem::Node(n) = item && n.type_word == "atlas" {
+                self.atlas(n);
             }
         }
         // The widgets this file declares: (name, does it take input or
@@ -2396,12 +2386,10 @@ impl<'a> Compiler<'a> {
             }
             // The enum is written in the build's file, where the `use`
             // lines of the app's code do not reach.
-            if let Some(ty) = &decl.ty {
-                if !RUST_OWN_TYPES.contains(&ty.as_str()) && !ty.contains("::") {
-                    // A widget's `code` line is written the same way.
-                    let like: &str = if whose == "widget" { ", as the `code` line names the struct" } else { "" };
-                    self.error("G5012", b.line, format!("`signal {}({ty})`: a type that is not Rust's own is written by its full path{like} — `{}(crate::model::{ty})`", decl.name, decl.name));
-                }
+            if let Some(ty) = &decl.ty && !RUST_OWN_TYPES.contains(&ty.as_str()) && !ty.contains("::") {
+                // A widget's `code` line is written the same way.
+                let like: &str = if whose == "widget" { ", as the `code` line names the struct" } else { "" };
+                self.error("G5012", b.line, format!("`signal {}({ty})`: a type that is not Rust's own is written by its full path{like} — `{}(crate::model::{ty})`", decl.name, decl.name));
             }
             signals.push(decl);
         }
@@ -2741,7 +2729,7 @@ impl<'a> Compiler<'a> {
                         }
                         continue;
                     }
-                    match self.color_value(value, *line) {
+                    match self.color_value(value) {
                         Some(c) => {
                             if is_dark_block {
                                 self.palette_dark.insert(key.clone(), c);
@@ -2764,7 +2752,7 @@ impl<'a> Compiler<'a> {
                     // built-in's. A widget with neither has nothing to
                     // check: style its nodes by name.
                     let kind = Kind::from_word(&kn.type_word);
-                    let user_widget = kind.is_none() && self.widgets.get(&kn.type_word).map_or(false, |d| d.has_contract());
+                    let user_widget = kind.is_none() && self.widgets.get(&kn.type_word).is_some_and(|d| d.has_contract());
                     if kind.is_none() && !user_widget {
                         self.error("G3006", kn.line, format!("`{}` takes no theme entry — an entry defaults a built-in kind (`Slider`, `Button`) or a widget that takes input or declares `$value`", kn.type_word));
                         continue;
@@ -2816,10 +2804,8 @@ impl<'a> Compiler<'a> {
                     // one control with another's slot words.
                     for sname in &kn.styles {
                         let target = self.find_style(sname).and_then(|sd| sd.for_target.clone());
-                        if let Some(t) = target {
-                            if t != kn.type_word {
-                                self.error("G3006", kn.line, format!("style `{sname}` is for {t} — this entry defaults {}", kn.type_word));
-                            }
+                        if let Some(t) = target && t != kn.type_word {
+                            self.error("G3006", kn.line, format!("style `{sname}` is for {t} — this entry defaults {}", kn.type_word));
                         }
                     }
                     self.theme_entry_kinds.push((kn.type_word.clone(), variant));
@@ -2924,7 +2910,7 @@ impl<'a> Compiler<'a> {
                 Some(word) if Kind::from_word(word).is_some() => for_target = Some(word.to_string()),
                 // A declared `widget` is a legal `for=` target — its
                 // contract is checkable, unlike a plain widget's body.
-                Some(word) if self.widgets.get(word).map_or(false, |d| d.has_contract()) => {
+                Some(word) if self.widgets.get(word).is_some_and(|d| d.has_contract()) => {
                     for_target = Some(word.to_string());
                 }
                 Some(word) if self.widgets.contains_key(word) => {
@@ -2984,13 +2970,11 @@ impl<'a> Compiler<'a> {
             for p in std::mem::take(&mut props) {
                 if !p.key.starts_with("slot.") {
                     kept.push(p);
-                } else if let Some(t) = &slot_target {
-                    if let Some((slot, ap)) = self.slot_path(&p, t, false) {
-                        if slot.is_empty() {
-                            kept.push(ap);
-                        } else {
-                            slot_props.push((slot, ap));
-                        }
+                } else if let Some(t) = &slot_target && let Some((slot, ap)) = self.slot_path(&p, t, false) {
+                    if slot.is_empty() {
+                        kept.push(ap);
+                    } else {
+                        slot_props.push((slot, ap));
                     }
                 }
             }
@@ -3118,11 +3102,9 @@ impl<'a> Compiler<'a> {
             SlotTarget::Widget(..) => (slot_name.to_string(), prop_word.to_string()),
         };
         let mut value = p.value.clone();
-        if out_key == "size" {
-            if let AstValue::Num { value: v, .. } = &value {
-                // `slot.thumb.size=8` — a bare number is a square (customization spec §3.4).
-                value = AstValue::Size { w: Some(*v), h: Some(*v) };
-            }
+        if out_key == "size" && let AstValue::Num { value: v, .. } = &value {
+            // `slot.thumb.size=8` — a bare number is a square (customization spec §3.4).
+            value = AstValue::Size { w: Some(*v), h: Some(*v) };
         }
         Some((out_slot, AstProp { key: out_key, value, line: p.line, origin: p.origin }))
     }
@@ -3420,12 +3402,8 @@ impl<'a> Compiler<'a> {
     /// its cell; weights belong on `cols=` tracks and row heights.
     fn cell_weight_check(&mut self, cell: &AstNode) {
         for p in &cell.props {
-            if p.key == "width" || p.key == "height" {
-                if let AstValue::Call { name, args } = &p.value {
-                    if name == "fill" && !matches!(args.as_slice(), [AstValue::Num { value, .. }] if *value == 1.0) {
-                        self.error("G1002", p.line, "a `fill(n)` weight is inert on a grid cell — a cell fills its cell; weights belong on `cols=` tracks and row heights");
-                    }
-                }
+            if (p.key == "width" || p.key == "height") && let AstValue::Call { name, args } = &p.value && name == "fill" && !matches!(args.as_slice(), [AstValue::Num { value, .. }] if *value == 1.0) {
+                self.error("G1002", p.line, "a `fill(n)` weight is inert on a grid cell — a cell fills its cell; weights belong on `cols=` tracks and row heights");
             }
         }
     }
@@ -3589,11 +3567,11 @@ impl<'a> Compiler<'a> {
             }
         }
         let mut new_children = kept;
-        for r in 0..nrows {
+        for (r, spec) in row_specs.iter().enumerate().take(nrows) {
             let mut row = AstNode { type_word: "row".to_string(), line: n.line, ..Default::default() };
-            match row_specs[r] {
+            match *spec {
                 Len::Exact(v) => row.props.push(AstProp { key: "height".to_string(), value: AstValue::Num { value: v.0, unit: String::new() }, line: n.line, origin: n.origin }),
-                Len::Fill(w) if w == 1.0 => row.props.push(AstProp { key: "height".to_string(), value: AstValue::Ident { word: "fill".to_string(), opacity: None, pos: None }, line: n.line, origin: n.origin }),
+                Len::Fill(1.0) => row.props.push(AstProp { key: "height".to_string(), value: AstValue::Ident { word: "fill".to_string(), opacity: None, pos: None }, line: n.line, origin: n.origin }),
                 Len::Fill(w) => row.props.push(AstProp { key: "height".to_string(), value: AstValue::Call { name: "fill".to_string(), args: vec![AstValue::Num { value: w, unit: String::new() }] }, line: n.line, origin: n.origin }),
                 _ => {}
             }
@@ -3698,15 +3676,11 @@ impl<'a> Compiler<'a> {
                     self.error("G1002", fp.line, "`full_row=true` takes the whole row — `span=` says nothing beside it");
                 }
             }
-            if let Some(sp) = span {
-                if let Some(s) = sp.value.as_num() {
-                    if s < 1.0 || s.fract() != 0.0 {
-                        self.error("G1002", sp.line, format!("`span=` is a whole number of columns, at least 1 — got `{}`", spell(&sp.value)));
-                    } else if let Some(cols) = cols {
-                        if s as usize > cols {
-                            self.error("G1002", sp.line, format!("`span={}` exceeds the lattice — this Tiles has cols={cols}", s as usize));
-                        }
-                    }
+            if let Some(sp) = span && let Some(s) = sp.value.as_num() {
+                if s < 1.0 || s.fract() != 0.0 {
+                    self.error("G1002", sp.line, format!("`span=` is a whole number of columns, at least 1 — got `{}`", spell(&sp.value)));
+                } else if let Some(cols) = cols && s as usize > cols {
+                    self.error("G1002", sp.line, format!("`span={}` exceeds the lattice — this Tiles has cols={cols}", s as usize));
                 }
             }
         }
@@ -3988,11 +3962,9 @@ impl<'a> Compiler<'a> {
         // GP52/GP53: one owner per key group — the behavior answers the
         // groups its spec owns, so a `keys` claim on them would be a
         // second owner. Refused, never a precedence.
-        if let Some((_, spec)) = &behavior {
-            if keys_mask & spec.keys != 0 {
-                self.error("G0082", n.line, format!("the `{}` behavior already owns {} — drop them from `keys`", spec.name, key_group_words(keys_mask & spec.keys)));
-                keys_mask &= !spec.keys;
-            }
+        if let Some((_, spec)) = &behavior && keys_mask & spec.keys != 0 {
+            self.error("G0082", n.line, format!("the `{}` behavior already owns {} — drop them from `keys`", spec.name, key_group_words(keys_mask & spec.keys)));
+            keys_mask &= !spec.keys;
         }
         self.widgets.insert(name, WidgetDef { params: n.params.clone(), body: bodies[0].clone(), anims, host, props, whens, transitions, styles, states, state_builtins, arrangements, signals, code, takes_input, holds_value, keys: keys_mask, behavior, line: n.line });
     }
@@ -4365,10 +4337,8 @@ impl<'a> Compiler<'a> {
                         self.error("G0062", step.line, "a group with no steps plays nothing — give it lanes or delete it");
                     }
                     // Group names are `after=` anchors: anim-flat, unique.
-                    if let Some(name) = &target {
-                        if !st.names.insert(name.clone()) {
-                            self.error("G0062", step.line, format!("two groups named `{name}` — group names are `after=` anchors, unique within an anim"));
-                        }
+                    if let Some(name) = &target && !st.names.insert(name.clone()) {
+                        self.error("G0062", step.line, format!("two groups named `{name}` — group names are `after=` anchors, unique within an anim"));
                     }
                     let offset = step.props.iter().find(|p| p.key == "offset").and_then(|p| p.value.as_num()).unwrap_or(0.0);
                     if let Some(anchor) = step.props.iter().find(|p| p.key == "after").and_then(|p| p.value.as_ident()).map(str::to_string) {
@@ -4571,38 +4541,38 @@ impl<'a> Compiler<'a> {
                         sl
                     } else {
                         match path.split_once('.') {
-                        // Inside an `each` the fan-out names the target:
-                        // paths stay BARE, a prefix is refused.
-                        _ if st.each_of.is_some() && Channel::parse(path).is_some() => (String::new(), path.to_string()),
-                        Some((n, rest)) if Channel::parse(rest).is_some() => {
-                            if st.each_of.is_some() {
-                                self.error("G0062", step.line, format!("`{path}`: the `each` already names the target — write the property bare (`{rest}`)"));
+                            // Inside an `each` the fan-out names the target:
+                            // paths stay BARE, a prefix is refused.
+                            _ if st.each_of.is_some() && Channel::parse(path).is_some() => (String::new(), path.to_string()),
+                            Some((n, rest)) if Channel::parse(rest).is_some() => {
+                                if st.each_of.is_some() {
+                                    self.error("G0062", step.line, format!("`{path}`: the `each` already names the target — write the property bare (`{rest}`)"));
+                                    continue;
+                                }
+                                (n.to_string(), rest.to_string())
+                            }
+                            // GP40 prop lanes: `<node>.<prop word>[.a]` — any
+                            // word a `transition` rule can move (checked below,
+                            // once the node and its kind are known). Bare inside
+                            // `each`, like the motion words.
+                            Some((n, rest)) if prop_lane(rest).is_some() => {
+                                if st.each_of.is_some() {
+                                    self.error("G0062", step.line, format!("`{path}`: the `each` already names the target — write the property bare (`{rest}`)"));
+                                    continue;
+                                }
+                                (n.to_string(), rest.to_string())
+                            }
+                            _ if st.each_of.is_some() && prop_lane(path).is_some() => (String::new(), path.to_string()),
+                            _ => {
+                                if path.ends_with(".modulate.a") || path == "modulate.a" {
+                                    self.error("G0075", step.line, "`modulate.a` is a Godot engine word — write `opacity`");
+                                } else if Channel::parse(path).is_some() || prop_lane(path).is_some() {
+                                    self.error("G0063", step.line, format!("`{path}` needs a node: `<node>.{path}` (bare paths only inside `each`)"));
+                                } else {
+                                    self.error("G0063", step.line, format!("`{path}`: want `<node>.` + a motion word (`translate.x|translate.y|scale|scale.x|scale.y|rotate|opacity`) or an animatable property word (`background`, `corner_radius`, `stop_1_color.a`…)"));
+                                }
                                 continue;
                             }
-                            (n.to_string(), rest.to_string())
-                        }
-                        // GP40 prop lanes: `<node>.<prop word>[.a]` — any
-                        // word a `transition` rule can move (checked below,
-                        // once the node and its kind are known). Bare inside
-                        // `each`, like the motion words.
-                        Some((n, rest)) if prop_lane(rest).is_some() => {
-                            if st.each_of.is_some() {
-                                self.error("G0062", step.line, format!("`{path}`: the `each` already names the target — write the property bare (`{rest}`)"));
-                                continue;
-                            }
-                            (n.to_string(), rest.to_string())
-                        }
-                        _ if st.each_of.is_some() && prop_lane(path).is_some() => (String::new(), path.to_string()),
-                        _ => {
-                            if path.ends_with(".modulate.a") || path == "modulate.a" {
-                                self.error("G0075", step.line, "`modulate.a` is a Godot engine word — write `opacity`");
-                            } else if Channel::parse(path).is_some() || prop_lane(path).is_some() {
-                                self.error("G0063", step.line, format!("`{path}` needs a node: `<node>.{path}` (bare paths only inside `each`)"));
-                            } else {
-                                self.error("G0063", step.line, format!("`{path}`: want `<node>.` + a motion word (`translate.x|translate.y|scale|scale.x|scale.y|rotate|opacity`) or an animatable property word (`background`, `corner_radius`, `stop_1_color.a`…)"));
-                            }
-                            continue;
-                        }
                         }
                     };
                     let found = if node_name.is_empty() {
@@ -4677,11 +4647,9 @@ impl<'a> Compiler<'a> {
                     scopes.push(step);
                     let autoreverse = scopes.iter().rev().find_map(|s| s.props.iter().find(|p| p.key == "autoreverse").map(|p| p.value == AstValue::Bool(true))).unwrap_or(false);
                     if !keys.is_empty() {
-                        if let Some((key, false)) = plane {
-                            if key.is_color() {
-                                self.error("G0064", step.line, "`key` children carry numbers — a color lane spells its segments as chained steps (`then <node>.background to=…`)");
-                                continue;
-                            }
+                        if let Some((key, false)) = plane && key.is_color() {
+                            self.error("G0064", step.line, "`key` children carry numbers — a color lane spells its segments as chained steps (`then <node>.background to=…`)");
+                            continue;
                         }
                         if num("duration").is_some() {
                             self.error("G0064", step.line, "`duration=` beside `key` children — the keys own the timeline; the last key's `t` is the length");
@@ -5039,15 +5007,11 @@ impl<'a> Compiler<'a> {
             (None, Some(to)) => self.error("G0034", n.line, format!("`transition -> {to}`: say where from — `any -> {to}`")),
             _ => {}
         }
-        if let Some(from) = n.args.first().and_then(|a| a.as_ident()) {
-            if let Some(f) = self.endpoint(from, n.line, node) {
-                t.from = f;
-            }
+        if let Some(from) = n.args.first().and_then(|a| a.as_ident()) && let Some(f) = self.endpoint(from, n.line, node) {
+            t.from = f;
         }
-        if let Some(to) = n.arrows.first() {
-            if let Some(tt) = self.endpoint(to, n.line, node) {
-                t.to = tt;
-            }
+        if let Some(to) = n.arrows.first() && let Some(tt) = self.endpoint(to, n.line, node) {
+            t.to = tt;
         }
         // `base` across from one of a widget's own arrangements is that
         // instance with no arrangement on, not the page's `base`.
@@ -5060,10 +5024,8 @@ impl<'a> Compiler<'a> {
         // One end an arrangement of the widget and the other a state or
         // a word of the page: no flip goes from one to the other, so the
         // rule would time nothing.
-        if let (Some(from), Some(to)) = (t.from, t.to) {
-            if matches!(from, State::WidgetArrangement(_)) != matches!(to, State::WidgetArrangement(_)) {
-                self.error("G0034", n.line, format!("`transition {} -> {}` times nothing — both ends are arrangements of the widget (a name, `base` or `any`), or neither is", state_word(&self.page, from), state_word(&self.page, to)));
-            }
+        if let (Some(from), Some(to)) = (t.from, t.to) && matches!(from, State::WidgetArrangement(_)) != matches!(to, State::WidgetArrangement(_)) {
+            self.error("G0034", n.line, format!("`transition {} -> {}` times nothing — both ends are arrangements of the widget (a name, `base` or `any`), or neither is", state_word(&self.page, from), state_word(&self.page, to)));
         }
         for p in &n.props {
             match p.key.as_str() {
@@ -5126,7 +5088,7 @@ impl<'a> Compiler<'a> {
                 }
             }
             _ => {
-                let id = self.page.strings.iter().position(|s| s == word).map(|i| StrId::from_index(i));
+                let id = self.page.strings.iter().position(|s| s == word).map(StrId::from_index);
                 match id.and_then(|id| self.page.arrangements.iter().position(|a| *a == id)) {
                     Some(i) => State::Arrangement(ArrangementId::from_index(i)),
                     None => {
@@ -5232,7 +5194,7 @@ impl<'a> Compiler<'a> {
     }
 
     /// A color from a hex, palette word or `$ref` (the ref stays live).
-    fn color_value(&mut self, v: &AstValue, line: u32) -> Option<Color_Straight_Srgb_4xU8_RGBA> {
+    fn color_value(&mut self, v: &AstValue) -> Option<Color_Straight_Srgb_4xU8_RGBA> {
         match v {
             AstValue::Color { rgba, opacity, .. } => {
                 let c = Color_Straight_Srgb_4xU8_RGBA(*rgba);
@@ -5243,9 +5205,9 @@ impl<'a> Compiler<'a> {
                 Some(opacity.map_or(c, |o| c.with_opacity(o)))
             }
             AstValue::Ref { name, .. } => {
-                let Some((depth, p)) = self.param_in_scope(name) else { return None };
+                let (depth, p) = self.param_in_scope(name)?;
                 let above: Vec<HashMap<String, AstValue>> = self.scopes.drain(depth..).collect();
-                let c = self.color_value(&p, line);
+                let c = self.color_value(&p);
                 self.scopes.extend(above);
                 c
             }
@@ -5307,10 +5269,8 @@ impl<'a> Compiler<'a> {
         loop {
             let AstValue::Ref { name, .. } = &v else { return None };
             let depth: usize = self.scopes[..top].iter().rposition(|s| s.contains_key(name.as_str()))?;
-            if name == "value" {
-                if let Some(Some(root)) = self.scope_roots.get(depth) {
-                    return Some(root.clone());
-                }
+            if name == "value" && let Some(Some(root)) = self.scope_roots.get(depth) {
+                return Some(root.clone());
             }
             v = self.scopes[depth][name.as_str()].clone();
             top = depth;
@@ -5386,12 +5346,10 @@ impl<'a> Compiler<'a> {
                 // binding: a per-item value `set_items` fills at clone
                 // time (GPAR108) — compiled here so the undefined-$ref
                 // check never meets it.
-                if let Some(b) = &self.repeat_binding {
-                    if name == b || (name.starts_with(b.as_str()) && name.as_bytes().get(b.len()) == Some(&b'.')) {
-                        let field = if name.len() > b.len() { name[b.len() + 1..].to_string() } else { String::new() };
-                        let id = self.intern(&field);
-                        return Value::VItem(id);
-                    }
+                if let Some(b) = &self.repeat_binding && (name == b || (name.starts_with(b.as_str()) && name.as_bytes().get(b.len()) == Some(&b'.'))) {
+                    let field = if name.len() > b.len() { name[b.len() + 1..].to_string() } else { String::new() };
+                    let id = self.intern(&field);
+                    return Value::VItem(id);
                 }
                 // A widget param in scope substitutes; else a theme ref.
                 if let Some((depth, p)) = self.param_in_scope(name) {
@@ -5412,10 +5370,8 @@ impl<'a> Compiler<'a> {
                     // value is compiled: `Inner value=$value` inside
                     // another control reads the outer value to start
                     // with, and what Inner's body shows is Inner's.
-                    if name == "value" {
-                        if let Some(Some(root)) = self.scope_roots.get(depth) {
-                            self.value_read = Some(root.clone());
-                        }
+                    if name == "value" && let Some(Some(root)) = self.scope_roots.get(depth) {
+                        self.value_read = Some(root.clone());
                     }
                     if let (Value::VNum(_), Some(o)) = (inner, opacity) {
                         self.error("G0039", line, format!("`/{o}` on `${name}` — a `/opacity` suffix fades a color, and `${name}` holds a number"));
@@ -5428,10 +5384,8 @@ impl<'a> Compiler<'a> {
                     return self.ref_stop(v, *pos, name, line);
                 }
                 let id = self.intern(name);
-                if let Some(o) = opacity {
-                    if let Value::VNum(_) = crate::runtime::deref(&self.page, NO_STR, Value::VRef { name: id, opacity: None }) {
-                        self.error("G0039", line, format!("`/{o}` on `${name}` — a `/opacity` suffix fades a color, and `${name}` holds a number"));
-                    }
+                if let Some(o) = opacity && let Value::VNum(_) = crate::runtime::deref(&self.page, NO_STR, Value::VRef { name: id, opacity: None }) {
+                    self.error("G0039", line, format!("`/{o}` on `${name}` — a `/opacity` suffix fades a color, and `${name}` holds a number"));
                 }
                 let v = Value::VRef { name: id, opacity: *opacity };
                 self.ref_stop(v, *pos, name, line)
@@ -5564,6 +5518,26 @@ impl<'a> Compiler<'a> {
                 Value::VList(first, count)
             }
         }
+    }
+
+    /// `prop` of a `when` block's response.
+    ///
+    /// Needed so the checks that guard a node's own look let a response
+    /// through (`in_when`): a `when` may fade a color to nothing.
+    fn when_prop(&mut self, p: &AstProp, kind: Kind) -> Option<Prop> {
+        self.in_when += 1;
+        let prop: Option<Prop> = self.prop(p, kind);
+        self.in_when -= 1;
+        prop
+    }
+
+    /// `prop_unchecked` of a `when` block's response aimed at a child
+    /// (`when_prop`).
+    fn when_prop_unchecked(&mut self, p: &AstProp) -> Option<Prop> {
+        self.in_when += 1;
+        let prop: Option<Prop> = self.prop_unchecked(p);
+        self.in_when -= 1;
+        prop
     }
 
     fn prop(&mut self, p: &AstProp, kind: Kind) -> Option<Prop> {
@@ -5930,11 +5904,9 @@ impl<'a> Compiler<'a> {
         // GP40 step 4: `stop_<n>_color`/`_offset` are the LIVE half of a
         // Gradient's stops (a `when` response or a code write) — the
         // declared look has ONE spelling, `stops=`.
-        if let Some(PropKey::StopColor(_) | PropKey::StopOffset(_)) = PropKey::from_word(&p.key) {
-            if self.in_when == 0 && kind == Some(Kind::Gradient) {
-                self.error("G2005", p.line, format!("`{}=` writes a stop LIVE (a `when` response, or code) — the declared look is spelled in `stops=`", p.key));
-                return None;
-            }
+        if let Some(PropKey::StopColor(_) | PropKey::StopOffset(_)) = PropKey::from_word(&p.key) && self.in_when == 0 && kind == Some(Kind::Gradient) {
+            self.error("G2005", p.line, format!("`{}=` writes a stop LIVE (a `when` response, or code) — the declared look is spelled in `stops=`", p.key));
+            return None;
         }
         match p.key.as_str() {
             "anchors" | "offset_left" | "offset_top" | "offset_right" | "offset_bottom" | "size_flags_horizontal" | "size_flags_vertical" => {
@@ -5960,10 +5932,8 @@ impl<'a> Compiler<'a> {
             _ => {}
         }
         let key = self.prop_key(&p.key);
-        if let Some(kind) = kind {
-            if !self.check_prop_kind(&p.key, key, kind, p.line, self.in_when > 0) {
-                return None;
-            }
+        if let Some(kind) = kind && !self.check_prop_kind(&p.key, key, kind, p.line, self.in_when > 0) {
+            return None;
         }
         // `rich"…"`: a Label's sentence, written on the Label's line.
         // Needed apart: a `when` or a style that swapped it would swap
@@ -6033,27 +6003,19 @@ impl<'a> Compiler<'a> {
         }
         // A `$value` that holds a color or a text is no number either; a
         // name the theme does not have is the undefined-`$ref` check's.
-        if key.is_number() {
-            if let Value::VRef { .. } = value {
-                if !matches!(crate::runtime::deref(&self.page, NO_STR, value), Value::VNum(_) | Value::VRef { .. }) {
-                    self.error("G0058", p.line, format!("`{}=` wants a number — `{}` holds none", p.key, spell(&p.value)));
-                    return None;
-                }
-            }
+        if key.is_number() && let Value::VRef { .. } = value && !matches!(crate::runtime::deref(&self.page, NO_STR, value), Value::VNum(_) | Value::VRef { .. }) {
+            self.error("G0058", p.line, format!("`{}=` wants a number — `{}` holds none", p.key, spell(&p.value)));
+            return None;
         }
         // Alpha 00 under non-zero color channels is a pigment that can
         // never paint, spelled as if it were a color — the classic
         // source is a WPF/XAML #AARRGGBB literal copied verbatim (gogo
         // hex is #RRGGBBAA, alpha LAST). STATIC pigment only: `when` and
         // anim endpoints keep alpha-0 values (G2004, GPAR62).
-        if self.in_when == 0 && matches!(key, PropKey::Background | PropKey::BorderColor) {
-            if let AstValue::Color { rgba, opacity: None, pos: None } = &p.value {
-                if rgba[3] == 0 && (rgba[0] != 0 || rgba[1] != 0 || rgba[2] != 0) {
-                    let from_xaml = format!("#{:02X}{:02X}{:02X}{:02X}", rgba[1], rgba[2], rgba[3], rgba[0]);
-                    self.error("G2004", p.line, format!("`{}=#{:02X}{:02X}{:02X}00` is an invisible pigment — alpha 00 with color in the channels; gogo hex is #RRGGBBAA, alpha LAST (a XAML #AARRGGBB literal reads this way — if this color came from XAML it spells `{from_xaml}` here; deliberate invisibility is `#00000000` or `opacity=0`)", p.key, rgba[0], rgba[1], rgba[2]));
-                    return None;
-                }
-            }
+        if self.in_when == 0 && matches!(key, PropKey::Background | PropKey::BorderColor) && let AstValue::Color { rgba, opacity: None, pos: None } = &p.value && rgba[3] == 0 && (rgba[0] != 0 || rgba[1] != 0 || rgba[2] != 0) {
+            let from_xaml = format!("#{:02X}{:02X}{:02X}{:02X}", rgba[1], rgba[2], rgba[3], rgba[0]);
+            self.error("G2004", p.line, format!("`{}=#{:02X}{:02X}{:02X}00` is an invisible pigment — alpha 00 with color in the channels; gogo hex is #RRGGBBAA, alpha LAST (a XAML #AARRGGBB literal reads this way — if this color came from XAML it spells `{from_xaml}` here; deliberate invisibility is `#00000000` or `opacity=0`)", p.key, rgba[0], rgba[1], rgba[2]));
+            return None;
         }
         // Word-valued keys are CLOSED sets — without this fence a typo
         // (`when held halign=top`, `visibility=maybe`) compiles clean and
@@ -6136,16 +6098,14 @@ impl<'a> Compiler<'a> {
         // number shows at its step ("10.2", never 10.234235). A theme
         // number (`$x = 5`, `text=$x`) is read here too: a Label draws
         // text, and a number left as a reference would draw nothing.
-        if key == PropKey::Text {
-            if let Value::VNum(n) = crate::runtime::deref(&self.page, NO_STR, value) {
-                let digits: String = match (&self.prop_follow, round_step) {
-                    (Some((_, step)), _) => crate::page::value_text(n, *step),
-                    (None, Some(step)) => crate::page::value_text(n, step),
-                    (None, None) if n.fract() == 0.0 => format!("{}", n as i64),
-                    (None, None) => format!("{n}"),
-                };
-                value = Value::VText { text: self.intern(&digits), key: NO_KEY };
-            }
+        if key == PropKey::Text && let Value::VNum(n) = crate::runtime::deref(&self.page, NO_STR, value) {
+            let digits: String = match (&self.prop_follow, round_step) {
+                (Some((_, step)), _) => crate::page::value_text(n, *step),
+                (None, Some(step)) => crate::page::value_text(n, step),
+                (None, None) if n.fract() == 0.0 => format!("{}", n as i64),
+                (None, None) => format!("{n}"),
+            };
+            value = Value::VText { text: self.intern(&digits), key: NO_KEY };
         }
         Some(Prop { key, value })
     }
@@ -6217,10 +6177,8 @@ impl<'a> Compiler<'a> {
             };
             if let Some(p) = pos {
                 positioned += 1;
-                if let Some(q) = prev {
-                    if p < q && decreasing.is_none() {
-                        decreasing = Some((q, p));
-                    }
+                if let Some(q) = prev && p < q && decreasing.is_none() {
+                    decreasing = Some((q, p));
                 }
                 prev = Some(p);
             }
@@ -6273,21 +6231,17 @@ impl<'a> Compiler<'a> {
         }
         // With `repeat=mirror` the ramp folds at the middle: stop
         // positions live in 0..0.5, the mirror paints the way back.
-        if find("repeat").and_then(|p| p.value.as_ident()) == Some("mirror") {
-            if let Some(sp) = find("stops") {
-                if let AstValue::List(items) = &sp.value {
-                    for it in items {
-                        let pos = match it {
-                            AstValue::Ref { pos, .. } => *pos,
-                            AstValue::Ident { pos, .. } => *pos,
-                            AstValue::Color { pos, .. } => *pos,
-                            _ => None,
-                        };
-                        if pos.map(|p| p > 0.5).unwrap_or(false) {
-                            self.error("G2005", sp.line, "`repeat=mirror` folds the ramp at the middle — stop positions stop at 0.5 (the mirror paints the way back)");
-                            break;
-                        }
-                    }
+        if find("repeat").and_then(|p| p.value.as_ident()) == Some("mirror") && let Some(sp) = find("stops") && let AstValue::List(items) = &sp.value {
+            for it in items {
+                let pos = match it {
+                    AstValue::Ref { pos, .. } => *pos,
+                    AstValue::Ident { pos, .. } => *pos,
+                    AstValue::Color { pos, .. } => *pos,
+                    _ => None,
+                };
+                if pos.map(|p| p > 0.5).unwrap_or(false) {
+                    self.error("G2005", sp.line, "`repeat=mirror` folds the ramp at the middle — stop positions stop at 0.5 (the mirror paints the way back)");
+                    break;
                 }
             }
         }
@@ -6363,10 +6317,8 @@ impl<'a> Compiler<'a> {
             }
             // A `for=` widget fills its host's body and nothing else —
             // anywhere else its `when` lines would answer the wrong node.
-            if let Some(host) = def.host {
-                if parent_kind != Some(host) {
-                    self.error("G5001", n.line, format!("`{}` is `for={:?}` — it fills a {:?}'s body; instantiate it as the direct body: `{:?} name {{ {} … }}`", n.type_word, host, host, host, n.type_word));
-                }
+            if let Some(host) = def.host && parent_kind != Some(host) {
+                self.error("G5001", n.line, format!("`{}` is `for={:?}` — it fills a {:?}'s body; instantiate it as the direct body: `{:?} name {{ {} … }}`", n.type_word, host, host, host, n.type_word));
             }
             let wired: Vec<Wire> = self.placement_wiring(n, &def);
             let mut scope = HashMap::new();
@@ -6419,15 +6371,13 @@ impl<'a> Compiler<'a> {
             }
             // Bare children go to the widget's default slot. With none,
             // they are built nowhere.
-            if default_slots.is_empty() {
-                if let Some(first) = fills.default.iter().find_map(|i| if let AstItem::Node(k) = i { Some(k) } else { None }) {
-                    let way: String = if slot_names.is_empty() {
-                        format!("`{}` takes no content: its body declares no `slot`", n.type_word)
-                    } else {
-                        format!("`{}` has no default slot (a bare `slot` line in its body) — fill one of its named slots: {}", n.type_word, slot_names.iter().map(|s| format!("`slot {s} {{ … }}`")).collect::<Vec<_>>().join(", "))
-                    };
-                    self.error("G5004", first.line, format!("`{}` here would never show — {way}", first.type_word));
-                }
+            if default_slots.is_empty() && let Some(first) = fills.default.iter().find_map(|i| if let AstItem::Node(k) = i { Some(k) } else { None }) {
+                let way: String = if slot_names.is_empty() {
+                    format!("`{}` takes no content: its body declares no `slot`", n.type_word)
+                } else {
+                    format!("`{}` has no default slot (a bare `slot` line in its body) — fill one of its named slots: {}", n.type_word, slot_names.iter().map(|s| format!("`slot {s} {{ … }}`")).collect::<Vec<_>>().join(", "))
+                };
+                self.error("G5004", first.line, format!("`{}` here would never show — {way}", first.type_word));
             }
             // An instance-line `when` may answer with `slot.` paths —
             // rewritten onto their real addresses with the same check a
@@ -6911,76 +6861,71 @@ impl<'a> Compiler<'a> {
             } else {
                 self.resolve_style(s, n.line)
             };
-            match resolved {
-                Some(def) => {
-                    if let Some(target) = &def.for_target {
-                        // An instance-worn style is worn by the INSTANCE
-                        // (`Fader f .Thin`) — the body root underneath
-                        // keeps its own kind word.
-                        let worn_on = if *from_instance { instance.map_or(n.type_word.as_str(), |i| i.type_word.as_str()) } else { n.type_word.as_str() };
-                        if target != worn_on {
-                            self.error("G3006", n.line, format!("style `{s}` is for {target} — applied here to {worn_on}"));
-                        }
+            if let Some(def) = resolved {
+                if let Some(target) = &def.for_target {
+                    // An instance-worn style is worn by the INSTANCE
+                    // (`Fader f .Thin`) — the body root underneath
+                    // keeps its own kind word.
+                    let worn_on = if *from_instance { instance.map_or(n.type_word.as_str(), |i| i.type_word.as_str()) } else { n.type_word.as_str() };
+                    if target != worn_on {
+                        self.error("G3006", n.line, format!("style `{s}` is for {target} — applied here to {worn_on}"));
                     }
-                    if !def.slot_props.is_empty() {
-                        if let Some(w) = self.slot_writes.last_mut() {
-                            for (slot, p) in &def.slot_props {
-                                w.entry(slot.clone()).or_default().push(p.clone());
-                            }
-                        }
+                }
+                if !def.slot_props.is_empty() && let Some(w) = self.slot_writes.last_mut() {
+                    for (slot, p) in &def.slot_props {
+                        w.entry(slot.clone()).or_default().push(p.clone());
                     }
-                    // GP40 step 2: a PLAIN style's contract states check
-                    // where the style is APPLIED — only here is the
-                    // wearer's contract known (`for=` styles checked at
-                    // their declaration; a plain box has no contract, so
-                    // its wear stays unchecked). A declared custom state
-                    // also feeds the D2 advisory.
-                    if def.for_target.is_none() && !def.whens.is_empty() {
-                        let wearer: Option<(String, Option<(Vec<String>, Vec<String>)>)> = if *from_instance {
-                            self.widget_stack.last().and_then(|w| self.widgets.get(w)).filter(|d| d.has_contract()).map(|d| (self.widget_stack.last().cloned().unwrap_or_default(), Some((d.states.clone(), d.state_builtins.clone()))))
-                        } else if kind.is_press_surface() || matches!(kind, Kind::Slider | Kind::Input) {
-                            Some((n.type_word.clone(), None))
-                        } else {
-                            None
-                        };
-                        if let Some((type_word, contract)) = wearer {
-                            for w in &def.whens {
-                                let words: Vec<String> = when_words(w).map(str::to_string).collect();
-                                for word in words {
-                                    let view_word = word.starts_with("screen.") || self.page.arrangements.iter().any(|a| self.page.str(*a) == word);
-                                    let control_word = CONTROL_STATE_WORDS.contains(&word.as_str());
-                                    match &contract {
-                                        Some((states, builtins)) => {
-                                            let declared = states.iter().any(|x| x == &word) || builtins.iter().any(|x| x == &word);
-                                            if (control_word || !view_word) && !declared {
-                                                let mut avail: Vec<String> = builtins.iter().chain(states.iter()).map(|x| format!("`{x}`")).collect();
-                                                if avail.is_empty() {
-                                                    avail.push("none".to_string());
-                                                }
-                                                self.error_in(w.origin, "G0036", w.line, format!("'{word}' isn't available on `{type_word}` — its contract raises {} (worn via style `{s}`)", avail.join(", ")));
-                                            } else if declared && !control_word {
-                                                self.d2_lands.push((s.clone(), word.clone(), type_word.clone(), def.line));
+                }
+                // GP40 step 2: a PLAIN style's contract states check
+                // where the style is APPLIED — only here is the
+                // wearer's contract known (`for=` styles checked at
+                // their declaration; a plain box has no contract, so
+                // its wear stays unchecked). A declared custom state
+                // also feeds the D2 advisory.
+                if def.for_target.is_none() && !def.whens.is_empty() {
+                    let wearer: Option<(String, Option<(Vec<String>, Vec<String>)>)> = if *from_instance {
+                        self.widget_stack.last().and_then(|w| self.widgets.get(w)).filter(|d| d.has_contract()).map(|d| (self.widget_stack.last().cloned().unwrap_or_default(), Some((d.states.clone(), d.state_builtins.clone()))))
+                    } else if kind.is_press_surface() || matches!(kind, Kind::Slider | Kind::Input) {
+                        Some((n.type_word.clone(), None))
+                    } else {
+                        None
+                    };
+                    if let Some((type_word, contract)) = wearer {
+                        for w in &def.whens {
+                            let words: Vec<String> = when_words(w).map(str::to_string).collect();
+                            for word in words {
+                                let view_word = word.starts_with("screen.") || self.page.arrangements.iter().any(|a| self.page.str(*a) == word);
+                                let control_word = CONTROL_STATE_WORDS.contains(&word.as_str());
+                                match &contract {
+                                    Some((states, builtins)) => {
+                                        let declared = states.iter().any(|x| x == &word) || builtins.iter().any(|x| x == &word);
+                                        if (control_word || !view_word) && !declared {
+                                            let mut avail: Vec<String> = builtins.iter().chain(states.iter()).map(|x| format!("`{x}`")).collect();
+                                            if avail.is_empty() {
+                                                avail.push("none".to_string());
                                             }
+                                            self.error_in(w.origin, "G0036", w.line, format!("'{word}' isn't available on `{type_word}` — its contract raises {} (worn via style `{s}`)", avail.join(", ")));
+                                        } else if declared && !control_word {
+                                            self.d2_lands.push((s.clone(), word.clone(), type_word.clone(), def.line));
                                         }
-                                        None => {
-                                            if !control_word && !view_word {
-                                                self.error_in(w.origin, "G0036", w.line, format!("'{word}' isn't available on `{type_word}` — a built-in raises `held`, `hovered`, `focused`, `focus_within`, `selected`, `disabled` (worn via style `{s}`)"));
-                                            }
+                                    }
+                                    None => {
+                                        if !control_word && !view_word {
+                                            self.error_in(w.origin, "G0036", w.line, format!("'{word}' isn't available on `{type_word}` — a built-in raises `held`, `hovered`, `focused`, `focus_within`, `selected`, `disabled` (worn via style `{s}`)"));
                                         }
                                     }
                                 }
                             }
                         }
                     }
-                    if *from_entry && !entry_line_keys.is_empty() {
-                        all_props.extend(def.props.iter().filter(|p| !entry_line_keys.contains(&p.key)).cloned());
-                    } else {
-                        all_props.extend(def.props.iter().cloned());
-                    }
-                    style_whens.extend(def.whens);
-                    style_transitions.extend(def.transitions);
                 }
-                None => {}
+                if *from_entry && !entry_line_keys.is_empty() {
+                    all_props.extend(def.props.iter().filter(|p| !entry_line_keys.contains(&p.key)).cloned());
+                } else {
+                    all_props.extend(def.props.iter().cloned());
+                }
+                style_whens.extend(def.whens);
+                style_transitions.extend(def.transitions);
             }
         }
         all_props.extend(n.props.iter().cloned());
@@ -6992,28 +6937,26 @@ impl<'a> Compiler<'a> {
             self.size_pair_guard(&i.props, &i.args, posed_name.as_deref());
         }
         for c in &n.children {
-            if let AstItem::Node(t) = c {
-                if t.type_word == "theme" {
-                    // `theme font=…` inside a block: a default for this subtree
-                    // (font inherits down the draw walk). A variant block
-                    // here (`theme dark { }`) would be a silent no-op.
-                    if t.name.is_some() || !t.children.is_empty() || !t.args.is_empty() {
-                        self.error("G3006", t.line, "a theme override inside a node is props on one line: `theme font=$x` — theme variants (`theme dark { $name = value }`) go at the top of the file");
+            if let AstItem::Node(t) = c && t.type_word == "theme" {
+                // `theme font=…` inside a block: a default for this subtree
+                // (font inherits down the draw walk). A variant block
+                // here (`theme dark { }`) would be a silent no-op.
+                if t.name.is_some() || !t.children.is_empty() || !t.args.is_empty() {
+                    self.error("G3006", t.line, "a theme override inside a node is props on one line: `theme font=$x` — theme variants (`theme dark { $name = value }`) go at the top of the file");
+                    continue;
+                }
+                // A subtree's text defaults: the words flow down to
+                // the text inside (`Resolved::inherited`), so they are
+                // legal on any box here — checked against Label's row,
+                // the kind that shows text.
+                for p in &t.props {
+                    let key = PropKey::from_word(&p.key);
+                    if !matches!(key, Some(PropKey::Font | PropKey::FontSize | PropKey::FontColor)) {
+                        self.error("G3006", p.line, format!("`theme {}=` inside a block sets a text default for everything under it — the words are `font`, `font_size`, `font_color`", p.key));
                         continue;
                     }
-                    // A subtree's text defaults: the words flow down to
-                    // the text inside (`Resolved::inherited`), so they are
-                    // legal on any box here — checked against Label's row,
-                    // the kind that shows text.
-                    for p in &t.props {
-                        let key = PropKey::from_word(&p.key);
-                        if !matches!(key, Some(PropKey::Font | PropKey::FontSize | PropKey::FontColor)) {
-                            self.error("G3006", p.line, format!("`theme {}=` inside a block sets a text default for everything under it — the words are `font`, `font_size`, `font_color`", p.key));
-                            continue;
-                        }
-                        if let Some(prop) = self.prop(p, Kind::Label) {
-                            subtree_defaults.push(prop);
-                        }
+                    if let Some(prop) = self.prop(p, Kind::Label) {
+                        subtree_defaults.push(prop);
                     }
                 }
             }
@@ -7077,7 +7020,7 @@ impl<'a> Compiler<'a> {
             all_props = kept;
         }
         if signals {
-            self.error("G5010", n.line, format!("the `signals` word is gone — a node in a widget raises the widget's signal by its own line (`on:activate=emit(<signal>)`, the signal on the widget's `signal` line), and the line that places the widget wires it (`on:<signal>=<Handler>`)"));
+            self.error("G5010", n.line, "the `signals` word is gone — a node in a widget raises the widget's signal by its own line (`on:activate=emit(<signal>)`, the signal on the widget's `signal` line), and the line that places the widget wires it (`on:<signal>=<Handler>`)".to_string());
         }
         // Positional size arg: `Button 44x44`.
         for a in n.args.iter().chain(instance.iter().flat_map(|i| i.args.iter())) {
@@ -7101,12 +7044,8 @@ impl<'a> Compiler<'a> {
             // line's own words, so the wearer's write wins the
             // later-wins read (body default < style < instance line,
             // approved 2026-09-02).
-            if let Some(name) = &n.name {
-                if let Some(w) = self.slot_writes.last_mut() {
-                    if let Some(list) = w.remove(name) {
-                        all_props.extend(list);
-                    }
-                }
+            if let Some(name) = &n.name && let Some(w) = self.slot_writes.last_mut() && let Some(list) = w.remove(name) {
+                all_props.extend(list);
             }
             tmp.node.auto = self.automatic(n, parent_kind);
             // A position slot rides its content's size: `width=fill`
@@ -7149,14 +7088,12 @@ impl<'a> Compiler<'a> {
             }
             // A signal of the child page, wired to a handler of this page:
             // no event of the box itself.
-            if kind == Kind::ChildPage {
-                if let Some(signal) = p.key.strip_prefix("on:").filter(|word| !EVENTS.contains(word)) {
-                    on_seen += 1;
-                    if let Some(handler) = self.child_page_wire(n, signal, p, child_page_signals.as_ref()) {
-                        tmp.handlers.push(handler);
-                    }
-                    continue;
+            if kind == Kind::ChildPage && let Some(signal) = p.key.strip_prefix("on:").filter(|word| !EVENTS.contains(word)) {
+                on_seen += 1;
+                if let Some(handler) = self.child_page_wire(n, signal, p, child_page_signals.as_ref()) {
+                    tmp.handlers.push(handler);
                 }
+                continue;
             }
             if let Some(action) = p.key.strip_prefix("on:") {
                 let is_own: bool = on_seen < own_on;
@@ -7337,16 +7274,12 @@ impl<'a> Compiler<'a> {
             }
             // `depth=` is written out: the build reads it off the line to
             // know whether the program has a depth buffer.
-            if let Some(depth) = tmp.props.iter().rev().find(|pr| pr.key == PropKey::Depth) {
-                if !matches!(depth.value, Value::VBool(_)) {
-                    self.error("G7018", n.line, "`depth=` is written out as `true` or `false` — whether the program has a depth buffer is fixed when the program is built, so no name and no row's field can say it");
-                }
+            if let Some(depth) = tmp.props.iter().rev().find(|pr| pr.key == PropKey::Depth) && !matches!(depth.value, Value::VBool(_)) {
+                self.error("G7018", n.line, "`depth=` is written out as `true` or `false` — whether the program has a depth buffer is fixed when the program is built, so no name and no row's field can say it");
             }
             for (key, of) in [(PropKey::Fit, crate::surface::SurfaceDraw::Picture), (PropKey::Window, crate::surface::SurfaceDraw::Picture), (PropKey::Sampling, crate::surface::SurfaceDraw::Picture), (PropKey::ClipContents, crate::surface::SurfaceDraw::Commands), (PropKey::Depth, crate::surface::SurfaceDraw::Gpu)] {
-                if let (Some(draw), true) = (draw, tmp.props.iter().any(|pr| pr.key == key)) {
-                    if draw != of {
-                        self.error("G7016", n.line, format!("`{}=` belongs to a `draw={}` Surface — this one says `draw={}`", key.word(), of.word(), draw.word()));
-                    }
+                if let (Some(draw), true) = (draw, tmp.props.iter().any(|pr| pr.key == key)) && draw != of {
+                    self.error("G7016", n.line, format!("`{}=` belongs to a `draw={}` Surface — this one says `draw={}`", key.word(), of.word(), draw.word()));
                 }
             }
         }
@@ -7808,11 +7741,9 @@ impl<'a> Compiler<'a> {
         // Only a widget with a value or states can drive the geometry (the
         // shipped needs-a-control fence): elsewhere the coupling would
         // read as working and drive nothing.
-        if let Some(w) = self.widget_stack.last() {
-            if self.widgets.get(w).map_or(false, |d| !d.has_contract()) {
-                self.error("G5107", kind_prop.line, "`automatic=` is automatic geometry — it needs the widget's value or its states to drive it: declare `$value` on the widget (`widget Gauge $value=0, $min=0, $max=1`), or a `state` line for `automatic=presence`");
-                return Auto::NoAuto;
-            }
+        if let Some(w) = self.widget_stack.last() && self.widgets.get(w).is_some_and(|d| !d.has_contract()) {
+            self.error("G5107", kind_prop.line, "`automatic=` is automatic geometry — it needs the widget's value or its states to drive it: declare `$value` on the widget (`widget Gauge $value=0, $min=0, $max=1`), or a `state` line for `automatic=presence`");
+            return Auto::NoAuto;
         }
         // The kind word, with the radial kinds' parenthesized config.
         let (kind, cfg): (String, Vec<(String, AstValue)>) = match &kind_prop.value {
@@ -8135,12 +8066,10 @@ impl<'a> Compiler<'a> {
                     return false;
                 };
                 let inner_ty: Option<&str> = def.signals.iter().find(|s| s.name == signal).and_then(|s| s.ty.as_deref());
-                if let Some(outer_ty) = decl.ty.as_deref() {
-                    if inner_ty != Some(outer_ty) {
-                        let inner_shown: String = inner_ty.map_or("no value".to_string(), |t| format!("`{t}`"));
-                        self.error("G5007", p.line, format!("`on:{signal}=emit({outer})`: `{outer}` carries `{outer_ty}`, and `{signal}` carries {inner_shown} — a signal passed on keeps its value's type"));
-                        return false;
-                    }
+                if let Some(outer_ty) = decl.ty.as_deref() && inner_ty != Some(outer_ty) {
+                    let inner_shown: String = inner_ty.map_or("no value".to_string(), |t| format!("`{t}`"));
+                    self.error("G5007", p.line, format!("`on:{signal}=emit({outer})`: `{outer}` carries `{outer_ty}`, and `{signal}` carries {inner_shown} — a signal passed on keeps its value's type"));
+                    return false;
                 }
                 true
             }
@@ -8918,15 +8847,8 @@ impl<'a> Compiler<'a> {
                 // reads; anything else has no contract here (a control
                 // instance's paths were rewritten before this runs).
                 if builtin_slots(kind).is_some() {
-                    if let Some((_, ap)) = self.slot_path(p, &SlotTarget::Builtin(kind, format!("{kind:?}")), true) {
-                        if let Some(prop) = {
-                            self.in_when += 1;
-                            let r = self.prop(&ap, kind);
-                            self.in_when -= 1;
-                            r
-                        } {
-                            props.push(prop);
-                        }
+                    if let Some((_, ap)) = self.slot_path(p, &SlotTarget::Builtin(kind, format!("{kind:?}")), true) && let Some(prop) = self.when_prop(&ap, kind) {
+                        props.push(prop);
                     }
                 } else {
                     self.error("G3002", p.line, format!("`{}`: slot paths restyle a widget's slots — nothing here declares slots", p.key));
@@ -8935,20 +8857,10 @@ impl<'a> Compiler<'a> {
             }
             if let Some((node_name, prop_name)) = split_target(&p.key) {
                 let ap = AstProp { key: prop_name.to_string(), value: p.value.clone(), line: p.line, origin: p.origin };
-                if let Some(prop) = {
-                    self.in_when += 1;
-                    let r = self.prop_unchecked(&ap);
-                    self.in_when -= 1;
-                    r
-                } {
+                if let Some(prop) = self.when_prop_unchecked(&ap) {
                     descendants.push((node_name.to_string(), prop, prop_name.to_string(), p.line));
                 }
-            } else if let Some(prop) = {
-                self.in_when += 1;
-                let r = self.prop(p, kind);
-                self.in_when -= 1;
-                r
-            } {
+            } else if let Some(prop) = self.when_prop(p, kind) {
                 props.push(prop);
             }
         }
@@ -9029,10 +8941,8 @@ impl<'a> Compiler<'a> {
             if align == Align::Center && matches!(len, Len::Fill(_)) && cap.is_none() {
                 self.error("G1011", line, format!("`{align_word}=center` with `{word}=fill`: fill leaves nothing to position (use `hug`, or a `max_{word}` cap)"));
             }
-            if let Some(max) = cap {
-                if floor > max {
-                    self.error("G1013", line, format!("`min_{word}` above `max_{word}`"));
-                }
+            if let Some(max) = cap && floor > max {
+                self.error("G1013", line, format!("`min_{word}` above `max_{word}`"));
             }
             if near.is_some() && far.is_some() && matches!(len, Len::Exact(_)) {
                 self.error("G1006", line, format!("both {side_word} margins and an exact `{word}` over-constrain the axis"));
@@ -9375,12 +9285,7 @@ impl<'a> Compiler<'a> {
                 };
                 let kind = self.page.nodes[id].kind;
                 let ap = AstProp { key: prop_name.to_string(), value: value.clone(), line: *l, origin: crate::ast::ORIGIN_UNSET };
-                if let Some(prop) = {
-                    self.in_when += 1;
-                    let r = self.prop(&ap, kind);
-                    self.in_when -= 1;
-                    r
-                } {
+                if let Some(prop) = self.when_prop(&ap, kind) {
                     screen_writes.push((id, prop.key, state, *l));
                     if prop.key == PropKey::SeatOf {
                         match self.seat_move_ok(id, &prop, *l) {
@@ -10511,7 +10416,7 @@ mod tests {
 impl Page {
     /// A string id if the string is interned (tests, name lookups).
     pub fn intern_lookup(&self, s: &str) -> StrId {
-        self.strings.iter().position(|x| x == s).map(|i| StrId::from_index(i)).unwrap_or(NO_STR)
+        self.strings.iter().position(|x| x == s).map(StrId::from_index).unwrap_or(NO_STR)
     }
 }
 

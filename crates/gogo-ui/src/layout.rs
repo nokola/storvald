@@ -829,7 +829,7 @@ impl<'a> Lay<'a> {
             Len::Exact(n) if fy.is_some() => n.max(p.min_height),
             _ => placed.h,
         };
-        RectEpx { x: shown.x, y: shown.y, w, h: h }
+        RectEpx { x: shown.x, y: shown.y, w, h }
     }
 
     /// `reveal` for a box that shows `fx` of itself across and `fy` down
@@ -907,6 +907,11 @@ impl<'a> Lay<'a> {
     }
 
     /// Padding plus border, per edge (left, top, right, bottom).
+    // An index loop: it compiles small enough to be inlined where every
+    // node is measured and placed (`content_min`, `place_children`); a
+    // zip of the three arrays did not, and cost a first frame 0.14 %
+    // more (2026-12-12).
+    #[allow(clippy::needless_range_loop)]
     fn inner_inset(&self, id: NodeId) -> [Epx; 4] {
         let mut pad = self.placement(id).padding;
         for i in 0..4 {
@@ -1796,7 +1801,7 @@ impl<'a> Lay<'a> {
             }
             None => (x, y, w, h),
         };
-        let rect: RectEpx = self.put_fitted(id, RectEpx { x, y, w, h: h });
+        let rect: RectEpx = self.put_fitted(id, RectEpx { x, y, w, h });
         // What this box hands its own children: a written size or cap is
         // the author's number; a box that merely fills passes on what it
         // was given; a hug box is sized by content, not by a number.
@@ -1935,7 +1940,7 @@ impl<'a> Lay<'a> {
             } else {
                 let (_, min_h) = self.size_final(*c, main_size);
                 let (y, h) = free_axis(inner.y, inner.h, p.height, p.valign, None, None, min_h, p.min_height, p.max_height, p.max_height_fill, self.written[id][1]);
-                RectEpx { x: main_pos, y, w: main_size, h: h }
+                RectEpx { x: main_pos, y, w: main_size, h }
             };
             let rect: RectEpx = self.put_fitted(*c, rect);
             self.place_children(*c, rect);
@@ -1975,7 +1980,7 @@ impl<'a> Lay<'a> {
                         h
                     };
                     let (cx, cw) = free_axis(x, col.height, p.width, p.halign, None, None, w, p.min_width, p.max_width, false, false);
-                    let rect = RectEpx { x: cx, y, w: cw, h: h };
+                    let rect = RectEpx { x: cx, y, w: cw, h };
                     let rect: RectEpx = self.put_fitted(c, rect);
                     self.place_children(c, rect);
                     y += h + spacing;
@@ -2075,7 +2080,7 @@ impl<'a> Lay<'a> {
                 row_h = Epx(0.0);
             }
             let (_, h) = self.size_final(c, w);
-            out.push((c, RectEpx { x, y, w, h: h }));
+            out.push((c, RectEpx { x, y, w, h }));
             row_h = row_h.max(h);
             x += w + spacing;
             in_row += 1;
@@ -2112,7 +2117,7 @@ impl<'a> Lay<'a> {
             // heights are content truth, `height=fill` does not stretch a
             // cell to the row.
             let h = own_h;
-            let rect = RectEpx { x: inner.x + r.x, y: inner.y + r.y, w: r.w, h: h };
+            let rect = RectEpx { x: inner.x + r.x, y: inner.y + r.y, w: r.w, h };
             let rect: RectEpx = self.put_fitted(c, rect);
             self.place_children(c, rect);
         }
@@ -2150,7 +2155,7 @@ impl<'a> Lay<'a> {
             let h = if sy { inner.h.max(min_h) } else { inner.h };
             // Where the Scroll stands at offset 0: its pan comes off
             // the rects shown (`Lay::panned`).
-            let frame = RectEpx { x: inner.x, y: inner.y, w, h: h };
+            let frame = RectEpx { x: inner.x, y: inner.y, w, h };
             // On an axis that does not pan, the viewport is as hard as a
             // number the author wrote, so content that fills that axis
             // stays on screen. Only what cannot bend (a Label's text) pokes
@@ -2523,10 +2528,8 @@ fn free_axis(start: Epx, extent: Epx, len: Len, align: Align, m_near: Option<Epx
         Len::Hug(_) => content,
     };
     let cap = if cap_fill { Some(filled) } else { cap };
-    if let Some(cap) = cap {
-        if !matches!(len, Len::Exact(_)) {
-            size = size.min(cap);
-        }
+    if let Some(cap) = cap && !matches!(len, Len::Exact(_)) {
+        size = size.min(cap);
     }
     size = size.max(floor);
     if matches!(len, Len::Unset | Len::Fill(_)) && cap.is_none() {
@@ -2930,10 +2933,8 @@ impl LookCopy {
             let new = &res.overrides[ns as usize..(ns + nl) as usize];
             if old != new {
                 mark_differing(id, old, new, layout_only, out, retexted.as_deref_mut());
-                if let Some(inh) = inherited.as_deref_mut() {
-                    if keys_differ(old, new, inherits) {
-                        inh.push(id);
-                    }
+                if let Some(inh) = inherited.as_deref_mut() && keys_differ(old, new, inherits) {
+                    inh.push(id);
                 }
             }
         }
@@ -2970,10 +2971,8 @@ impl LookCopy {
             }
             if self.old_group != self.new_group {
                 mark_differing(node, &self.old_group, &self.new_group, layout_only, out, retexted.as_deref_mut());
-                if let Some(inh) = inherited.as_deref_mut() {
-                    if keys_differ(&self.old_group, &self.new_group, inherits) {
-                        inh.push(node);
-                    }
+                if let Some(inh) = inherited.as_deref_mut() && keys_differ(&self.old_group, &self.new_group, inherits) {
+                    inh.push(node);
                 }
             }
         }
@@ -3455,8 +3454,7 @@ impl LayoutCache {
         // gives it) — every placed child, the repeat slots not shown too
         // (`PlacedTree::all_subtree`): a slot that left keeps no rect.
         let mut placed: u32 = 0;
-        for k in 0..restarts.len() {
-            let Restart { node, child } = restarts[k];
+        for &Restart { node, child } in &restarts {
             for d in res.tree.all_subtree(if child == NO_NODE { node } else { child }) {
                 if d != node {
                     lay.rects[d] = RectEpx::ZERO;
@@ -3845,7 +3843,7 @@ fn offscreen_walk(page: &Page, res: &Resolved, rects: &[RectEpx], vp: RectEpx, i
     let r = rects[id];
     if r.w > Epx(0.0) && r.h > Epx(0.0) {
         let m = res.placement[id].margin;
-        let neg = |m: Option<Epx>| m.map_or(false, |v| v < Epx::ZERO);
+        let neg = |m: Option<Epx>| m.is_some_and(|v| v < Epx::ZERO);
         let left = r.x + r.w <= vp.x;
         let right = r.x >= vp.x + vp.w;
         let top = r.y + r.h <= vp.y;

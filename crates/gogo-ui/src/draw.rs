@@ -574,7 +574,7 @@ fn clips_knowing(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, is_
     let written_overflow = (written_x || written_y)
         && ((node.kind == Kind::Label && !is_stretched()) || node.kind != Kind::Label && {
             let own = rects[id];
-            let neg = |m: Option<Epx>| m.map_or(false, |v| v < Epx::ZERO);
+            let neg = |m: Option<Epx>| m.is_some_and(|v| v < Epx::ZERO);
             // Placed children: what is laid out inside this box decides
             // whether it clips, seat moves included (B25).
             res.children(page, id).any(|c| {
@@ -1172,22 +1172,20 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
             // The selection highlight, under the glyphs
             // (`selection_color=`; unset = white at 25% over the dark
             // chrome).
-            if let Some((sn, lo, hi)) = res.selection {
-                if sn == id {
-                    let (stext, skey) = match res.prop(page, id, PropKey::Text) {
-                        Some(Value::VText { text, key }) => (text, key),
-                        _ => (NO_STR, NO_KEY),
-                    };
-                    let sel_color = tinted(page, res, id, PropKey::SelectionColor, opacity).unwrap_or(mul_alpha(Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 64]), opacity));
-                    out.push(Draw::Selection { rect: text_rect.inset(EdgesEpx::new(8.0, 0.0, 8.0, 0.0)), text: stext, key: skey, font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), font: res.font(page, id).unwrap_or(NO_STR), lo, hi, color: sel_color });
-                    // Touch-born selections get drag circles, in the
-                    // highlight's color made opaque (a faint wash works
-                    // under glyphs, not as a grabbable dot).
-                    if res.sel_handles {
-                        let mut hc = sel_color;
-                        hc.0[3] = 0xFF;
-                        out.push(Draw::SelHandles { rect: text_rect.inset(EdgesEpx::new(8.0, 0.0, 8.0, 0.0)), text: stext, key: skey, font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), font: res.font(page, id).unwrap_or(NO_STR), lo, hi, color: hc });
-                    }
+            if let Some((sn, lo, hi)) = res.selection && sn == id {
+                let (stext, skey) = match res.prop(page, id, PropKey::Text) {
+                    Some(Value::VText { text, key }) => (text, key),
+                    _ => (NO_STR, NO_KEY),
+                };
+                let sel_color = tinted(page, res, id, PropKey::SelectionColor, opacity).unwrap_or(mul_alpha(Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 64]), opacity));
+                out.push(Draw::Selection { rect: text_rect.inset(EdgesEpx::new(8.0, 0.0, 8.0, 0.0)), text: stext, key: skey, font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), font: res.font(page, id).unwrap_or(NO_STR), lo, hi, color: sel_color });
+                // Touch-born selections get drag circles, in the
+                // highlight's color made opaque (a faint wash works
+                // under glyphs, not as a grabbable dot).
+                if res.sel_handles {
+                    let mut hc = sel_color;
+                    hc.0[3] = 0xFF;
+                    out.push(Draw::SelHandles { rect: text_rect.inset(EdgesEpx::new(8.0, 0.0, 8.0, 0.0)), text: stext, key: skey, font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), font: res.font(page, id).unwrap_or(NO_STR), lo, hi, color: hc });
                 }
             }
             let mut field_is_empty = true;
@@ -1197,23 +1195,19 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
             }
             // `placeholder_text=` shows while the field is empty, at half
             // the ink's alpha (Godot's LineEdit look; GPAR112).
-            if field_is_empty {
-                if let Some(Value::VText { text, key }) = res.prop(page, id, PropKey::PlaceholderText) {
-                    let mut dim = text_color();
-                    dim.0[3] = (dim.0[3] as f32 * 0.5) as u8;
-                    push_shown(out, Draw::Text { rect: text_rect.inset(EdgesEpx::new(8.0, 0.0, 8.0, 0.0)), text, key, font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), color: dim, halign: TextAlign::Start, valign: TextAlign::Center, wrap: false, font: res.font(page, id).unwrap_or(NO_STR) });
-                }
+            if field_is_empty && let Some(Value::VText { text, key }) = res.prop(page, id, PropKey::PlaceholderText) {
+                let mut dim = text_color();
+                dim.0[3] = (dim.0[3] as f32 * 0.5) as u8;
+                push_shown(out, Draw::Text { rect: text_rect.inset(EdgesEpx::new(8.0, 0.0, 8.0, 0.0)), text, key, font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), color: dim, halign: TextAlign::Start, valign: TextAlign::Center, wrap: false, font: res.font(page, id).unwrap_or(NO_STR) });
             }
             // The caret, focused fields only (GPAR112); an empty field
             // carries the interned empty string (id 0).
-            if let Some((cn, index)) = res.caret {
-                if cn == id {
-                    let (ctext, ckey) = match res.prop(page, id, PropKey::Text) {
-                        Some(Value::VText { text, key }) => (text, key),
-                        _ => (NO_STR, NO_KEY),
-                    };
-                    out.push(Draw::Caret { rect: text_rect.inset(EdgesEpx::new(8.0, 0.0, 8.0, 0.0)), text: ctext, key: ckey, font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), font: res.font(page, id).unwrap_or(NO_STR), index, color: text_color() });
-                }
+            if let Some((cn, index)) = res.caret && cn == id {
+                let (ctext, ckey) = match res.prop(page, id, PropKey::Text) {
+                    Some(Value::VText { text, key }) => (text, key),
+                    _ => (NO_STR, NO_KEY),
+                };
+                out.push(Draw::Caret { rect: text_rect.inset(EdgesEpx::new(8.0, 0.0, 8.0, 0.0)), text: ctext, key: ckey, font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), font: res.font(page, id).unwrap_or(NO_STR), index, color: text_color() });
             }
         }
         _ => {}
@@ -1312,7 +1306,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
             }
         }
     }
-    if let Some(p) = patch.as_deref_mut() {
+    if let Some(p) = patch {
         p.span[id.index()].1 = out.len() as u32;
     }
 }
@@ -2149,8 +2143,7 @@ impl DrawCache {
             self.dirty[c.index()] = true;
             self.marked.push(*c);
         }
-        for k in 0..inherited.len() {
-            let root: NodeId = inherited[k];
+        for &root in &inherited {
             if root.index() >= n {
                 continue;
             }
@@ -2168,8 +2161,7 @@ impl DrawCache {
         // of tiles cost tiles × children each frame.
         self.clip_asked.clear();
         self.clip_asked.resize(n, false);
-        for k in 0..changed.len() {
-            let c: NodeId = changed[k];
+        for &c in &changed {
             let p: NodeId = res.placed_parent(page, c);
             if p == NO_NODE || p.index() >= n {
                 continue;

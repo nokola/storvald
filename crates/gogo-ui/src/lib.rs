@@ -101,10 +101,8 @@ fn used_files(dir: &Path) -> Vec<PathBuf> {
             } else if p.extension().is_some_and(|x| x == "gogo") {
                 let Ok(text) = std::fs::read_to_string(&p) else { continue };
                 for line in text.lines() {
-                    if let Some(rel) = line.trim().strip_prefix("uses ").and_then(|r| r.trim().strip_prefix('"')).and_then(|r| r.split('"').next()) {
-                        if let Ok(c) = d.join(rel).canonicalize() {
-                            used.push(c);
-                        }
+                    if let Some(rel) = line.trim().strip_prefix("uses ").and_then(|r| r.trim().strip_prefix('"')).and_then(|r| r.split('"').next()) && let Ok(c) = d.join(rel).canonicalize() {
+                        used.push(c);
                     }
                 }
             }
@@ -228,10 +226,8 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
     let read_asset = |key: &str| -> Result<Vec<u8>, String> {
         let rel = key.strip_prefix("res://").ok_or_else(|| format!("`{key}` is not a `res://` path"))?;
         let file = res_root.join(rel);
-        if let Some(marker) = options.ignore_marker {
-            if let Some(ignore) = ignore_file_above(&file, res_root, marker) {
-                return Err(format!("it sits under {} — delete the marker to ship that folder", ignore.display()));
-            }
+        if let Some(marker) = options.ignore_marker && let Some(ignore) = ignore_file_above(&file, res_root, marker) {
+            return Err(format!("it sits under {} — delete the marker to ship that folder", ignore.display()));
         }
         std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))
     };
@@ -396,10 +392,8 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
         // embed anyway, so a fenced asset is an ERROR on the page that
         // names it — the marker says "not yet"; a silent embed would ship
         // art nobody decided on.
-        if let Some(marker) = options.ignore_marker {
-            if let Some(ignore) = ignore_file_above(&file, res_root, marker) {
-                return Err(format!("asset `{key}` sits under {} — delete the marker to ship that folder\n", ignore.display()));
-            }
+        if let Some(marker) = options.ignore_marker && let Some(ignore) = ignore_file_above(&file, res_root, marker) {
+            return Err(format!("asset `{key}` sits under {} — delete the marker to ship that folder\n", ignore.display()));
         }
         Ok(match options.embed_paths {
             EmbedPaths::Absolute => format!("{:?}", file.canonicalize().unwrap_or(file).display().to_string().trim_start_matches("\\\\?\\")),
