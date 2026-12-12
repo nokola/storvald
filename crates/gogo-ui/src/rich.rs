@@ -14,7 +14,7 @@
 use std::ops::Range;
 
 use crate::font_style::FontKey;
-use crate::page::{Color_Straight_Srgb_4xU8_RGBA, NodeId, RichId, StrId};
+use crate::page::{Color_Straight_Srgb_4xU8_RGBA, NodeId, NodeName, RichId, StrId};
 use crate::runtime::TextStyleName;
 use crate::units::{Epx, SizeEpx};
 
@@ -346,12 +346,37 @@ impl RichText {
         &mut self.formats
     }
 
+    /// Adds a box for `node` in the label's own format: one letter in the
+    /// line, as wide and as tall as the layout measures `node`.
+    ///
+    /// Needed for a picture or a widget between the words of a text code
+    /// writes: "Saved ✓" with the app's own check mark. `node` is a child
+    /// of the Label the text is shown on (`Runtime::set_rich`), written in
+    /// its `.gogo` file; a child that no box places is not shown.
+    ///
+    /// ```
+    /// use gogo_ui::NodeId;
+    /// use gogo_ui::rich::RichText;
+    /// let check: NodeId = NodeId::from_index(2);
+    /// let mut text: RichText = RichText::new();
+    /// text.push("Saved ");
+    /// text.push_box(check);
+    /// assert_eq!(text.as_rich_str().text(), "Saved \u{FFFC}");
+    /// assert_eq!(text.as_rich_str().boxes()[0].node, check);
+    /// ```
+    pub fn push_box(&mut self, node: impl NodeName) {
+        self.push_box_with(node, &TextFormat::PLAIN);
+    }
+
     /// Adds a box for `node` in `format`: one letter in the line, as wide
     /// and as tall as the layout measures `node`.
-    pub(crate) fn push_box(&mut self, node: NodeId, format: &TextFormat) {
+    ///
+    /// Needed for a box among words of another size: the letter's font
+    /// and size set the line it sits on, as a heading's do.
+    pub fn push_box_with(&mut self, node: impl NodeName, format: &TextFormat) {
         let at: u32 = u32::try_from(self.text.len()).expect("a text of 4 GB or less");
         self.push_with(LINE_BOX_LETTER, format);
-        self.boxes.push(LineBox { at, node, size: SizeEpx::ZERO, is_centered: false });
+        self.boxes.push(LineBox { at, node: node.node(), size: SizeEpx::ZERO, is_centered: false });
     }
 
     /// Adds `text` to the last run, in its format; to an empty rich text, in

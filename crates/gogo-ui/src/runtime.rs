@@ -3224,8 +3224,13 @@ impl Runtime {
     /// A rich text written again with no more letters, runs and formats
     /// than the node's had allocates nothing.
     ///
-    /// WARNING: stops the program for a node that is not a Label: no
-    /// other kind shows a rich text yet.
+    /// A box in the text (`RichText::push_box`) shows a child of the
+    /// Label in the line; a child no box places is not shown.
+    ///
+    /// WARNING: stops the program for a node that is not a Label (no
+    /// other kind shows a rich text yet), and for a box that holds no
+    /// child of the Label, holds a `Run`, or holds a child another box
+    /// holds.
     #[inline]
     pub fn set_rich(&mut self, page: &mut Page, node: impl NodeName, rich: RichStr<'_>) {
         self.set_rich_by_id(page, node.node(), rich)
@@ -3234,6 +3239,9 @@ impl Runtime {
     /// What `set_rich` does, by the id of the node.
     fn set_rich_by_id(&mut self, page: &mut Page, node: NodeId, rich: RichStr<'_>) {
         assert!(page.nodes[node].kind == Kind::Label, "`set_rich` shows a rich text on a Label, and node {node:?} is a {:?}", page.nodes[node].kind);
+        if !rich.boxes().is_empty() {
+            Self::check_code_boxes(page, node, rich);
+        }
         let owned: RichId = self.owned_rich.get(node.index()).copied().unwrap_or(NO_RICH);
         let id: RichId = if owned != NO_RICH {
             if crate::rich::is_written_as(page.rich(owned), rich) && self.writes.iter().rev().find(|(n, p)| *n == node && p.key == PropKey::Text).is_some_and(|(_, p)| p.value == Value::VRich(owned)) {
@@ -3256,6 +3264,23 @@ impl Runtime {
         };
         self.read_styles(page, id);
         self.set_prop_raw(node, PropKey::Text, Value::VRich(id));
+    }
+
+    /// Stops the program for a box of `rich` that the Label `label` cannot
+    /// show: one that holds no child of `label`, holds a `Run`, or holds a
+    /// child another box holds.
+    ///
+    /// Needed at the write, where the mistake is: a node from elsewhere
+    /// on the page would be placed in two places, and a child in two
+    /// boxes in one of them.
+    #[cold]
+    #[inline(never)]
+    fn check_code_boxes(page: &Page, label: NodeId, rich: RichStr<'_>) {
+        for (index, line_box) in rich.boxes().iter().enumerate() {
+            let node: NodeId = line_box.node;
+            assert!(node.index() < page.nodes.len() && page.declared_parent(node) == label && page.nodes[node].kind != Kind::Run, "a box in a rich text holds a child of its Label that is no `Run`, and node {node:?} is not one of Label {label:?}");
+            assert!(!rich.boxes()[..index].iter().any(|before| before.node == node), "a rich text places node {node:?} in two boxes: give each place a child of its own");
+        }
     }
 
     /// Fills each format of the rich text `id` that names a style with the
@@ -4111,17 +4136,29 @@ impl Runtime {
     /// A page with no box in a line reads each sentence's boxes, none.
     fn size_line_boxes(&self, page: &mut Page) {
         for index in 0..page.sentences.len() {
-            let rich: usize = page.sentences[index].rich.index();
-            let count: usize = page.rich_texts.get(rich).map_or(0, |text| text.as_rich_str().boxes().len());
-            for at in 0..count {
-                let node: NodeId = page.rich_texts[rich].as_rich_str().boxes()[at].node;
-                // A `gone` box takes no room. Its Label may have no box
-                // left to place, which would keep the room it had.
-                let room: crate::layout::BoxRoom = if self.resolved.gone(page, node) { crate::layout::BoxRoom::default() } else { self.retained_layout.box_room(node) };
-                let line_box: &mut crate::rich::LineBox = &mut page.rich_texts[rich].boxes_mut()[at];
-                line_box.size = room.size;
-                line_box.is_centered = room.is_centered;
+            self.size_boxes(page, page.sentences[index].rich.index());
+        }
+        // Code's rich texts (`RichText::push_box`).
+        for at in 0..page.box_labels.len() {
+            let owned: RichId = self.owned_rich.get(page.box_labels[at].index()).copied().unwrap_or(NO_RICH);
+            if owned != NO_RICH {
+                self.size_boxes(page, owned.index());
             }
+        }
+    }
+
+    /// Writes into the page's rich text `rich` the room each of its boxes
+    /// took at the last layout (`size_line_boxes`).
+    fn size_boxes(&self, page: &mut Page, rich: usize) {
+        let count: usize = page.rich_texts.get(rich).map_or(0, |text| text.as_rich_str().boxes().len());
+        for at in 0..count {
+            let node: NodeId = page.rich_texts[rich].as_rich_str().boxes()[at].node;
+            // A `gone` box takes no room. Its Label may have no box
+            // left to place, which would keep the room it had.
+            let room: crate::layout::BoxRoom = if self.resolved.gone(page, node) { crate::layout::BoxRoom::default() } else { self.retained_layout.box_room(node) };
+            let line_box: &mut crate::rich::LineBox = &mut page.rich_texts[rich].boxes_mut()[at];
+            line_box.size = room.size;
+            line_box.is_centered = room.is_centered;
         }
     }
 
@@ -4621,7 +4658,7 @@ impl Runtime {
         // A page with no sentence has no box in a line and no link: one
         // check a frame.
         let has_sentences: bool = !page.sentences.is_empty();
-        if has_sentences {
+        if has_sentences || !page.box_labels.is_empty() {
             self.size_line_boxes(page);
         }
         let page: &Page = page;
@@ -6203,6 +6240,9 @@ fn resolve_ladder(page: &Page, rt: &Runtime) -> Resolved {
             r.push_override(*id, *p);
         }
     }
+    if !page.box_labels.is_empty() {
+        hide_unplaced(page, &mut r, &mut Vec::new());
+    }
     // GP33: the driver — each control's live value maps onto its
     // automatic slots' shown fraction (a glide in flight shows its eased
     // value); a presence slot follows its custom state on the control.
@@ -6998,6 +7038,9 @@ fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
         }
         touched.push(*id);
     }
+    if !page.box_labels.is_empty() {
+        hide_unplaced(page, r, &mut touched);
+    }
     let mut seat_claims: Vec<(NodeId, NodeId)> = std::mem::take(&mut rt.retained.seat_claims);
     settle_seats(page, rt, &mut r.seat, &mut outbid, &mut seat_claims);
     rt.retained.seat_claims = seat_claims;
@@ -7629,6 +7672,37 @@ fn seat_table_moved(last: &[NodeId], now: &[NodeId]) -> bool {
 /// seat word re-parents, a motion word sets the transform — over the
 /// node's ladder look. Placement keys never come here (they apply to
 /// `Resolved::placement`).
+/// Writes `gone` on each child of a Label in `page.box_labels` that no
+/// box of its Label's shown text places, after the code writes, and
+/// names it in `touched`.
+///
+/// Needed because a Label's child sits in its line or nowhere: code's
+/// text places the children it names (`RichText::push_box`), a plain
+/// text none, and a child left out must not be drawn, pressed or reached
+/// by Tab. Written as `gone`, every road that asks `gone` skips it, and
+/// a child that comes back plays its `on:show`.
+fn hide_unplaced(page: &Page, r: &mut Resolved, touched: &mut Vec<NodeId>) {
+    let gone: Prop = Prop { key: PropKey::Visibility, value: Visibility::Gone.into_value() };
+    for &label in &page.box_labels {
+        let rich: RichId = match r.prop(page, label, PropKey::Text) {
+            Some(Value::VRich(rich)) => rich,
+            _ => NO_RICH,
+        };
+        // A sentence places every child, in every language (G2036,
+        // `check_translation`); its boxes are built later in the frame.
+        if rich != NO_RICH && page.sentences.iter().any(|sentence| sentence.rich == rich) {
+            continue;
+        }
+        for child in page.children(label) {
+            let is_placed: bool = rich != NO_RICH && page.rich(rich).boxes().iter().any(|line_box| line_box.node == child);
+            if page.nodes[child].kind != Kind::Run && !is_placed {
+                r.push_override(child, gone);
+                touched.push(child);
+            }
+        }
+    }
+}
+
 fn push_tail(page: &Page, r: &mut Resolved, id: NodeId, p: Prop) {
     r.push_override(id, p);
     match p.key {

@@ -1445,6 +1445,7 @@ pub fn emit_rust_among(page: &Page, module: &str, code: &WidgetCode<'_>, pages: 
     out.push_str(&format!("            custom_states: {},\n", slice(&page.custom_states)));
     out.push_str(&format!("            key_claims: {},\n", slice(&page.key_claims)));
     out.push_str(&format!("            popups: {},\n", slice(&page.popups)));
+    out.push_str(&format!("            box_labels: {},\n", slice(&page.box_labels)));
     out.push_str(&format!("            has_backdrop: {},\n", page.has_backdrop));
     out.push_str(&format!("            backdrop_in: {:?},\n", page.backdrop_in));
     out.push_str(&format!("            backdrop_page: {:?},\n", page.backdrop_page));

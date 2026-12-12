@@ -3404,6 +3404,15 @@ impl LayoutCache {
                 a = res.placed_parent(page, a);
             }
         }
+        // A Label whose text alone changed, its size held, places its
+        // children again: a box in its line moves with its words.
+        if !page.box_labels.is_empty() {
+            for c in &retexted {
+                if changed.binary_search(c).is_err() && page.box_labels.contains(c) {
+                    restarts.push(Restart { node: *c, child: NO_NODE });
+                }
+            }
+        }
         // 5. The root's own rect, worked out again: it fills the viewport
         // but grows to its content, so a change under it can move it. If
         // it moved, every child of it is placed again.

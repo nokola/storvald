@@ -323,7 +323,7 @@ pub(crate) fn build_sentence<'v>(out: &mut RichText, sentence: &str, run_format:
                 }
                 count += 1;
                 if let Some(node) = child(name, place) {
-                    out.push_box(node, &format);
+                    out.push_box_with(node, &format);
                 }
             }
         }

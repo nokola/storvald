@@ -2621,6 +2621,8 @@ pub struct StaticPage {
     pub key_claims: &'static [(NodeId, u8)],
     /// Every `Popup` of the file, in the file's order.
     pub popups: &'static [NodeId],
+    /// See `Page::box_labels`.
+    pub box_labels: &'static [NodeId],
     /// See `Page::has_backdrop`.
     pub has_backdrop: bool,
     /// See `Page::backdrop_in`.
@@ -2707,6 +2709,13 @@ pub struct Page {
     /// where a frame seats them (`crate::popup`), and no walk of its
     /// nodes.
     pub popups: Vec<NodeId>,
+    /// Every Label that holds a child that is no `Run`, in node order,
+    /// then those of rows cloned since.
+    ///
+    /// Needed as a list so a page with no such Label pays one length
+    /// check a resolve, where a child no box of its Label's text places
+    /// is made `gone` (`RichText::push_box`), and no walk of its nodes.
+    pub box_labels: Vec<NodeId>,
     /// True when file says `backdrop` in its `page` block: page is drawn
     /// on the program's backdrop page (a painting, a game's world).
     ///
@@ -2910,6 +2919,7 @@ impl Page {
             custom_states: s.custom_states.to_vec(),
             key_claims: s.key_claims.to_vec(),
             popups: s.popups.to_vec(),
+            box_labels: s.box_labels.to_vec(),
             has_backdrop: s.has_backdrop,
             backdrop_in: s.backdrop_in,
             backdrop_page: s.backdrop_page,
@@ -3014,6 +3024,12 @@ impl Page {
         if !self.popups.is_empty() {
             let popups: Vec<NodeId> = self.popups.iter().filter(|n| **n >= src && **n < end).map(|n| shift(*n)).collect();
             self.popups.extend(popups);
+        }
+        // A cloned row's Labels that hold a box are listed like the
+        // template's, with the same one compare for a page with none.
+        if !self.box_labels.is_empty() {
+            let labels: Vec<NodeId> = self.box_labels.iter().filter(|n| **n >= src && **n < end).map(|n| shift(*n)).collect();
+            self.box_labels.extend(labels);
         }
         let behaviors: Vec<Behavior> = self.behaviors.iter().filter(|b| b.root >= src && b.root < end).map(|b| Behavior { root: shift(b.root), slots: b.slots.map(|n| if n == NO_NODE { NO_NODE } else { shift(n) }), ..*b }).collect();
         self.behaviors.extend(behaviors);

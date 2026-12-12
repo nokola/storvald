@@ -1,6 +1,7 @@
 //! A box in a sentence's line: a sentence's `{name}` lays the Label's
 //! child `name` into its words, as one letter that never breaks
-//! (docs/todo-richtext.md, RT4).
+//! (docs/todo-richtext.md, RT4). Code lays one into a text it writes
+//! with `RichText::push_box`.
 //!
 //! `FixedAdvance` lays the letters out: 8.25 epx a letter at the default
 //! size, 18.75 epx a line, from the text box's top left; a box is a word
@@ -12,7 +13,8 @@ use std::sync::Arc;
 use gogo_ui::layout::{FixedAdvance, RectEpx, ShownRich, TextMeasure};
 use gogo_ui::locale::Locale;
 use gogo_ui::runtime::Runtime;
-use gogo_ui::{Draw, Epx, EventKind, EventList, Input, KeptFrame, KeyId, NodeId, Page, Phase, PointEpx, RichStr, SizeEpx, Touch, compile, prop};
+use gogo_ui::input::{Key, Mods};
+use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, Draw, Epx, EventKind, EventList, Input, KeptFrame, KeyId, NodeId, Page, Phase, PointEpx, RichStr, RichText, SizeEpx, Touch, compile, prop};
 
 const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
 /// One letter of `FixedAdvance` at the default size.
@@ -287,4 +289,141 @@ View v {
     assert_ne!(rich.boxes()[0].node, rich.boxes()[1].node, "each place its own node");
     let module: String = gogo_ui::emit::emit_rust(&fx.page, "note_page").expect("emits");
     assert_eq!(module.matches("pub save").count(), 1, "code reaches `save`; the copy has no name of its own");
+}
+
+/// A Label whose text code writes, holding two pictures: none shows until
+/// a text places it.
+const CODE_PAGE: &str = r#"
+View v {
+    Column col halign=left, valign=top {
+        Label status width=400, text="Saving" {
+            Rectangle check 12x12, color=#00FF00
+            Rectangle cross 12x12, color=#FF0000
+        }
+    }
+}
+"#;
+
+const GREEN: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA::opaque(0x00FF00);
+const RED: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA::opaque(0xFF0000);
+
+impl Fx {
+    /// Where `name` sits from the Label `label`'s top left.
+    fn in_label(&self, label: &str, name: &str) -> RectEpx {
+        let (of_label, of): (RectEpx, RectEpx) = (self.rect(label), self.rect(name));
+        RectEpx { x: of.x - of_label.x, y: of.y - of_label.y, w: of.w, h: of.h }
+    }
+
+    /// Whether the last frame draws a plate of `color`.
+    fn draws(&self, color: Color_Straight_Srgb_4xU8_RGBA) -> bool {
+        self.draws.iter().any(|draw| matches!(draw, Draw::Quad { color: drawn, .. } if *drawn == color))
+    }
+
+    /// `text` with `node` after it, written on the Label `label`.
+    fn write_with_box(&mut self, label: &str, text: &str, node: &str) {
+        let (label, node): (NodeId, NodeId) = (self.id(label), self.id(node));
+        let mut rich: RichText = RichText::new();
+        rich.push(text);
+        rich.push_box(node);
+        self.rt.set_rich(&mut self.page, label, rich.as_rich_str());
+        self.frame();
+    }
+}
+
+/// A text code writes places the pictures it names in its line, and
+/// none other: a child no box places is not drawn. A box moves with its
+/// words when the Label keeps its size.
+///
+/// Red when a child no box places is drawn, a box keeps its place when
+/// its words move, or the page's text keeps no room for a box.
+#[test]
+fn a_text_code_writes_places_the_pictures_it_names() {
+    let mut fx: Fx = Fx::new(CODE_PAGE);
+    assert!(!fx.draws(GREEN) && !fx.draws(RED), "a plain text places no picture");
+    fx.write_with_box("status", "Saved ", "check");
+    // "Saved " is 6 letters.
+    assert_eq!(fx.in_label("status", "check"), RectEpx::new(6.0 * LETTER, LINE - 12.0, 12.0, 12.0));
+    assert!(fx.draws(GREEN) && !fx.draws(RED), "the text places `check` alone");
+    let rich: RichStr<'_> = fx.rt.rich_of(&fx.page, fx.id("status")).expect("code's text");
+    assert_eq!(rich.boxes()[0].size, SizeEpx::new(12.0, 12.0), "the page's text has the room the layout gave the box");
+    // More words before it, the Label as wide and as tall as before.
+    fx.write_with_box("status", "Saved again ", "check");
+    assert_eq!(fx.in_label("status", "check"), RectEpx::new(12.0 * LETTER, LINE - 12.0, 12.0, 12.0));
+    fx.write_with_box("status", "Not saved ", "cross");
+    assert_eq!(fx.in_label("status", "cross"), RectEpx::new(10.0 * LETTER, LINE - 12.0, 12.0, 12.0));
+    assert!(fx.draws(RED) && !fx.draws(GREEN), "the new text places `cross` alone");
+    let status: NodeId = fx.id("status");
+    fx.rt.set_text(&mut fx.page, status, "Saving");
+    fx.frame();
+    assert!(!fx.draws(GREEN) && !fx.draws(RED), "a plain text again places none");
+}
+
+/// A Button no box places is not pressed where it would sit and is not
+/// reached by Tab; placed by code's text, it is.
+///
+/// Red when a child no box places takes a press or a Tab.
+#[test]
+fn a_child_no_box_places_is_not_pressed_or_reached_by_tab() {
+    let mut fx: Fx = Fx::new(r#"
+View v {
+    Column col halign=left, valign=top {
+        Label status width=400, text="Saving" {
+            Button retry 30x16, on:activate=retryPressed
+        }
+        Button other 30x16
+    }
+}
+"#);
+    let (retry, other): (NodeId, NodeId) = (fx.id("retry"), fx.id("other"));
+    let status: RectEpx = fx.rect("status");
+    let at: PointEpx = PointEpx { x: status.x + Epx(5.0), y: status.y + Epx(5.0) };
+    let mut events: EventList = fx.input.touch(&fx.page, &mut fx.rt, fx.kept.frame(), &FixedAdvance, Touch { phase: Phase::Down, at, t: 1.0, id: 1, ..Touch::PLAIN });
+    fx.frame();
+    events.extend(fx.input.touch(&fx.page, &mut fx.rt, fx.kept.frame(), &FixedAdvance, Touch { phase: Phase::Up, at, t: 1.05, id: 1, ..Touch::PLAIN }));
+    assert!(!events.iter().any(|event| event.node == retry), "{events:?}");
+    fx.input.key(&mut fx.page, &mut fx.rt, fx.kept.frame(), Key::Tab, Mods::NONE);
+    assert_eq!(fx.input.focused(), Some(other), "Tab passes the Button no box places");
+    fx.write_with_box("status", "Saving failed ", "retry");
+    fx.input.key(&mut fx.page, &mut fx.rt, fx.kept.frame(), Key::Tab, Mods::NONE);
+    assert_eq!(fx.input.focused(), Some(retry), "placed, the Button is reached");
+}
+
+/// A Label's child sits in its line whoever writes the text: sized
+/// `fill`, or at a line's top or bottom, it does not build in a Label of
+/// a plain text either.
+///
+/// Red when such a child builds.
+#[test]
+fn a_labels_child_needs_a_place_in_a_line_whoever_writes_the_text() {
+    let with = |child: &str| format!("View v {{ Label status text=\"Saving\" {{ {child} }} }}");
+    assert!(errors(&with("Rectangle check width=fill, height=12")).iter().any(|code| code == "G2033"));
+    assert!(errors(&with("Rectangle check 12x12, valign=bottom")).iter().any(|code| code == "G2034"));
+    assert_eq!(errors(&with("Rectangle check 12x12, valign=center")), Vec::<String>::new());
+}
+
+/// A box that holds a node outside the Label stops the program at the
+/// write, where the mistake is.
+///
+/// Red when the write takes it.
+#[test]
+#[should_panic(expected = "a box in a rich text holds a child of its Label")]
+fn a_box_of_a_node_outside_the_label_stops_the_program() {
+    let mut fx: Fx = Fx::new(&CODE_PAGE.replace("valign=top {", "valign=top {\n        Rectangle elsewhere 12x12"));
+    fx.write_with_box("status", "Saved ", "elsewhere");
+}
+
+/// A child in two boxes of one text stops the program at the write: a
+/// child has one place.
+///
+/// Red when the write takes it.
+#[test]
+#[should_panic(expected = "in two boxes")]
+fn a_child_in_two_boxes_stops_the_program() {
+    let mut fx: Fx = Fx::new(CODE_PAGE);
+    let (status, check): (NodeId, NodeId) = (fx.id("status"), fx.id("check"));
+    let mut rich: RichText = RichText::new();
+    rich.push_box(check);
+    rich.push(" and ");
+    rich.push_box(check);
+    fx.rt.set_rich(&mut fx.page, status, rich.as_rich_str());
 }

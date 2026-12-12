@@ -110,7 +110,9 @@ anim appear {
 }
 View menuPage {
     Column menu halign=center, valign=center, spacing=12 {
-        Label title text="Paint"/appTitle, font_size=24, font_color=$ink
+        Label title text="Paint"/appTitle, font_size=24, font_color=$ink {
+            Rectangle saved 16x16, color=#20A020, valign=center
+        }
         Button startButton text="Start"/start, min_width=160, min_height=44
         Button quitButton text="Quit"/quit, min_width=160, min_height=44, on:activate=QuitPressed
         Slider sizeSlider min=1, max=300, value=80, width=160
@@ -244,6 +246,16 @@ fn rich_tour(host: &mut Hosted) {
     assert_eq!(host.rt.text_of(&host.page, title), Some("Saved to draft.md and copied"));
     host.frame(0.0);
     assert!(host.draws.iter().any(|draw| matches!(draw, Draw::RichText { .. })));
+    // A picture between the words: `saved`, the Label's child in the
+    // file, sits where `push_box` puts it. A child no box places is not
+    // shown.
+    let saved: NodeId = host.page.find("saved").expect("saved");
+    text.clear();
+    text.push("Saved ");
+    text.push_box(saved);
+    host.rt.set_rich(&mut host.page, title, text.as_rich_str());
+    host.frame(0.0);
+    assert!(host.kept.rects()[saved.index()].w > Epx(0.0));
     host.rt.set_text(&mut host.page, title, "Paint");
     host.frame(0.0);
 }

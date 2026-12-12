@@ -5852,14 +5852,7 @@ impl<'a> Compiler<'a> {
                 self.error("G2029", line, format!("`{{{name}}}` names no child of this Label — write the box inside the Label (`Image {name} source=…`); `{{$name}}` shows a value's text"));
                 continue;
             };
-            let placement: Placement = self.page.nodes[child].placement;
-            let child_line: u32 = self.page.nodes[child].line;
-            if matches!(placement.width, Len::Fill(_)) || matches!(placement.height, Len::Fill(_)) {
-                self.error("G2033", child_line, format!("`{name}` sits in a line, and `fill` takes the room a line has — a line has none to share before its words are laid out; give it a size (`24x24`) or let it hug"));
-            }
-            if matches!(placement.valign, Align::Start | Align::End) {
-                self.error("G2034", child_line, format!("`{name}` sits in a line: on the baseline as a letter does, or with `valign=center` in the middle of the letters — a line has no top or bottom for it until its words are laid out"));
-            }
+            self.check_box_place(child, name);
             if names.iter().filter(|written| *written == name).count() > 1 && !self.does_nothing_by_itself(child) {
                 self.error("G2035", line, format!("`{{{name}}}` is written more than once, and `{name}` can be pressed, focused or changed by a `when` or an `on:` line — each place would do it alone; write a child for each place (`{name}` and `{name}Again`)"));
             }
@@ -5871,6 +5864,48 @@ impl<'a> Compiler<'a> {
             if !names.iter().any(|named| named == written) {
                 let name: String = if name.is_empty() { self.page.str(self.page.nodes[child].type_name).to_string() } else { name.to_string() };
                 self.error("G2036", self.page.nodes[child].line, format!("`{name}` is inside a Label whose text is a sentence, and the sentence does not name it — write `{{{name}}}` where it sits in the line, or move it beside the Label"));
+            }
+        }
+    }
+
+    /// Checks that `child`, a box in a Label's line, has a place there:
+    /// sized by itself, on the baseline or in the middle of the letters.
+    ///
+    /// Needed at build: a box sized `fill` or set at a line's top would
+    /// stretch its line or show nowhere, with no word of why.
+    fn check_box_place(&mut self, child: NodeId, name: &str) {
+        let placement: Placement = self.page.nodes[child].placement;
+        let child_line: u32 = self.page.nodes[child].line;
+        if matches!(placement.width, Len::Fill(_)) || matches!(placement.height, Len::Fill(_)) {
+            self.error("G2033", child_line, format!("`{name}` sits in a line, and `fill` takes the room a line has — a line has none to share before its words are laid out; give it a size (`24x24`) or let it hug"));
+        }
+        if matches!(placement.valign, Align::Start | Align::End) {
+            self.error("G2034", child_line, format!("`{name}` sits in a line: on the baseline as a letter does, or with `valign=center` in the middle of the letters — a line has no top or bottom for it until its words are laid out"));
+        }
+    }
+
+    /// Lists every Label that holds a child that is no `Run`
+    /// (`Page::box_labels`), and checks each such child of a Label whose
+    /// text is no sentence as a box code may lay into its line
+    /// (`RichText::push_box`).
+    ///
+    /// Needed because a Label's child sits in its line or nowhere, so it
+    /// needs a place in a line whoever writes the text. A sentence's
+    /// boxes are checked with the sentence (`check_line_boxes`).
+    fn list_box_labels(&mut self) {
+        for index in 0..self.page.nodes.len() {
+            let id: NodeId = NodeId::from_index(index);
+            let parent: NodeId = self.page.nodes[id].parent;
+            if parent == NO_NODE || self.page.nodes[parent].kind != Kind::Label || self.page.nodes[id].kind == Kind::Run {
+                continue;
+            }
+            if !self.page.box_labels.contains(&parent) {
+                self.page.box_labels.push(parent);
+            }
+            if !self.page.sentences.iter().any(|sentence| sentence.label == parent) {
+                let written: &str = self.page.str(self.page.nodes[id].name);
+                let name: String = if written.is_empty() { self.page.str(self.page.nodes[id].type_name).to_string() } else { written.to_string() };
+                self.check_box_place(id, &name);
             }
         }
     }
@@ -9964,6 +9999,7 @@ impl<'a> Compiler<'a> {
             }
         }
         self.place_sentences();
+        self.list_box_labels();
         self.place_style_formats();
         for (node, key, root, step) in std::mem::take(&mut self.pending_follows) {
             if let Some(rid) = self.page.find(&root) {

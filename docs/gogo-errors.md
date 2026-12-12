@@ -1479,11 +1479,13 @@ View page {
 }
 ```
 
-## G2033 — a box in a sentence's line with `fill`
+## G2033 — a box in a Label's line with `fill`
 
-A box in a line (`{name}`) takes its own size: a line has no room to
-share before its words are laid out, so `fill` has nothing to fill.
-Give the box a size, or let it hug what it holds.
+A box in a line takes its own size: a line has no room to share before
+its words are laid out, so `fill` has nothing to fill. Give the box a
+size, or let it hug what it holds. Every child of a Label is a box in
+its line, whoever writes the text: a sentence's `{name}` places it, and
+so does code's `RichText::push_box`.
 
 Wrong:
 
@@ -1505,7 +1507,7 @@ View page {
 }
 ```
 
-## G2034 — a box in a sentence's line with `valign=top` or `bottom`
+## G2034 — a box in a Label's line with `valign=top` or `bottom`
 
 A box in a line sits on the line's baseline, as a letter does, or with
 `valign=center` in the middle of the small letters. A line has no top

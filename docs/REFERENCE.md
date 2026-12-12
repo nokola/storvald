@@ -3829,8 +3829,7 @@ View saved {
   `rt.text_of(&page, node)` reads the sentence's letters, and
   `rt.rich_of(&page, node)` its runs and formats.
 - Not built yet: a sentence in a row of a `repeat` (`G2031`; code
-  writes a row's rich text with `set_rich`), and a box in a rich text
-  code writes.
+  writes a row's rich text with `set_rich`).
 - Errors: `G2025` (`rich"…"` anywhere but a Label's own `text=`),
   `G2027` (no `Run` for a `[…](name)`), `G2028` (a `Run` with no name,
   outside a Label, or naming no words), `G2029` (a `{name}` that names no
@@ -3881,6 +3880,32 @@ host.rt.set_rich(&mut host.page, title, text.as_rich_str());
   when it is made, and is `None` unless its runs (`TextRun { len, format }`)
   cover the text, none of them empty, each ending on a letter's edge and
   naming a format it has.
+
+**A picture in the line.** `push_box` lays a child of the Label into the
+text, as a sentence's `{name}` does: a picture or a widget between the
+words, written inside the Label in the `.gogo` file
+(`Label title … { Rectangle saved 16x16, valign=center }`):
+
+```rust
+let saved: NodeId = host.page.find("saved").expect("saved");
+text.clear();
+text.push("Saved ");
+text.push_box(saved);
+host.rt.set_rich(&mut host.page, title, text.as_rich_str());
+```
+
+- **A Label's child sits in its line or nowhere.** A child that no box of
+  the shown text places is not drawn, pressed or reached by Tab. One
+  Label can hold a check mark and a cross, and code's text shows one of
+  them. A plain text places none.
+- The box is laid out as a sentence's is: at its own size, on the
+  baseline or with `valign=center` in the middle of the letters. `fill`,
+  `valign=top` and `valign=bottom` do not build on any Label's child
+  (`G2033`, `G2034`). `push_box_with(node, &format)` gives the box's
+  letter a format, whose size sets the line, as a heading's does.
+- **A child has one place.** `set_rich` stops the program for a box that
+  holds no child of the Label, holds a `Run`, or holds a child another
+  box holds: give each place its own child.
 
 **A format from a style.** A format code writes itself is the same in every
 theme. `TextFormat::of_style` names a style of the page's file instead:
