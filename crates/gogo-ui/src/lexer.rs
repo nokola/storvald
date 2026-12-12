@@ -2,6 +2,8 @@
 //! Value suffixes (`/opacity`, `/key`, `@pos`) are attached here so the
 //! parser sees one token per value.
 
+use std::borrow::Cow;
+
 use crate::diag::Diagnostic;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -49,7 +51,13 @@ pub struct Token {
 }
 
 struct Lexer<'a> {
-    chars: Vec<char>,
+    /// The source, read in place, by byte.
+    ///
+    /// Needed so a word, or a run of a string's letters, is copied as one
+    /// slice: every mark of the grammar is one ASCII byte.
+    text: &'a str,
+    /// A byte offset into `text`. It steps over a letter of more than one
+    /// byte by the letter's length, so a letter is never read from inside.
     pos: usize,
     line: u32,
     tokens: Vec<Token>,
@@ -58,8 +66,8 @@ struct Lexer<'a> {
 
 pub fn lex(source: &str, diags: &mut Vec<Diagnostic>) -> Vec<Token> {
     // WORD JOINERs are stripped before lexing; NBSP is whitespace (spec).
-    let chars: Vec<char> = source.chars().filter(|c| *c != '\u{2060}').collect();
-    let mut lx = Lexer { chars, pos: 0, line: 1, tokens: Vec::new(), diags };
+    let text: Cow<str> = if source.contains('\u{2060}') { Cow::Owned(source.replace('\u{2060}', "")) } else { Cow::Borrowed(source) };
+    let mut lx = Lexer { text: &text, pos: 0, line: 1, tokens: Vec::new(), diags };
     lx.run();
     lx.tokens
 }
@@ -119,13 +127,44 @@ fn is_ident_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
 }
 
+/// `is_ident_char` for each byte, so a word's end is found with one read
+/// a byte. Needed because the test on its own costs a chain of compares
+/// a byte, and words are most of a `.gogo` file.
+const IS_WORD_BYTE: [bool; 256] = {
+    let mut table: [bool; 256] = [false; 256];
+    let mut byte: usize = 0;
+    while byte < 256 {
+        table[byte] = (byte as u8).is_ascii_alphanumeric() || byte == b'_' as usize;
+        byte += 1;
+    }
+    table
+};
+
 impl<'a> Lexer<'a> {
     fn peek(&self) -> char {
-        self.chars.get(self.pos).copied().unwrap_or('\0')
+        self.char_at(self.pos)
     }
 
+    /// The letter `offset` bytes past the cursor.
+    ///
+    /// `offset` counts bytes: use it only past ASCII letters, as the
+    /// grammar's marks are.
     fn peek_at(&self, offset: usize) -> char {
-        self.chars.get(self.pos + offset).copied().unwrap_or('\0')
+        self.char_at(self.pos + offset)
+    }
+
+    /// The letter starting at byte `at`.
+    ///
+    /// Needed so the rules read letters while the cursor counts bytes.
+    ///
+    /// Returns `'\0'` past the end, and U+FFFD inside a letter of more
+    /// than one byte, which no rule of the grammar matches.
+    fn char_at(&self, at: usize) -> char {
+        match self.text.as_bytes().get(at) {
+            None => '\0',
+            Some(&b) if b < 0x80 => b as char,
+            Some(_) => self.text.get(at..).and_then(|rest| rest.chars().next()).unwrap_or('\u{FFFD}'),
+        }
     }
 
     fn push(&mut self, tok: Tok) {
@@ -137,7 +176,7 @@ impl<'a> Lexer<'a> {
     }
 
     fn run(&mut self) {
-        while self.pos < self.chars.len() {
+        while self.pos < self.text.len() {
             let c = self.peek();
             match c {
                 '\n' => {
@@ -145,11 +184,9 @@ impl<'a> Lexer<'a> {
                     self.line += 1;
                     self.pos += 1;
                 }
-                ' ' | '\t' | '\r' | '\u{00A0}' => self.pos += 1,
+                ' ' | '\t' | '\r' | '\u{00A0}' => self.pos += c.len_utf8(),
                 '/' if self.peek_at(1) == '/' => {
-                    while self.pos < self.chars.len() && self.peek() != '\n' {
-                        self.pos += 1;
-                    }
+                    self.pos = self.text[self.pos..].find('\n').map_or(self.text.len(), |at| self.pos + at);
                 }
                 ';' => {
                     self.push(Tok::Newline);
@@ -214,7 +251,7 @@ impl<'a> Lexer<'a> {
                 _ if is_ident_start(c) => self.ident(),
                 _ => {
                     self.error("G0001", format!("unexpected character `{c}`"));
-                    self.pos += 1;
+                    self.pos += c.len_utf8();
                 }
             }
         }
@@ -222,15 +259,14 @@ impl<'a> Lexer<'a> {
     }
 
     fn prev_is_ident(&self) -> bool {
-        self.pos > 0 && is_ident_char(self.chars[self.pos - 1])
+        self.pos > 0 && is_ident_char(self.text.as_bytes()[self.pos - 1] as char)
     }
 
     fn word(&mut self) -> String {
         let start = self.pos;
-        while is_ident_char(self.peek()) {
-            self.pos += 1;
-        }
-        self.chars[start..self.pos].iter().collect()
+        let rest: &[u8] = &self.text.as_bytes()[start..];
+        self.pos += rest.iter().position(|&b| !IS_WORD_BYTE[b as usize]).unwrap_or(rest.len());
+        self.text[start..self.pos].to_string()
     }
 
     /// `[12]` right after `word`, up to and including the `]`.
@@ -240,7 +276,8 @@ impl<'a> Lexer<'a> {
         while self.peek().is_ascii_digit() {
             self.pos += 1;
         }
-        let digits: String = self.chars[start..self.pos].iter().collect();
+        let text: &'a str = self.text;
+        let digits: &str = &text[start..self.pos];
         if digits.is_empty() || self.peek() != ']' {
             self.error("G2016", format!("`{word}[` — an atlas cell is a whole number in brackets right after the atlas name: `{word}[12]`"));
             // Skip to the `]` on this line so the rest of the line still parses.
@@ -337,7 +374,8 @@ impl<'a> Lexer<'a> {
         while self.peek().is_ascii_digit() || (self.peek() == '.' && self.peek_at(1) != '.') {
             self.pos += 1;
         }
-        let text: String = self.chars[start..self.pos].iter().collect();
+        let source: &'a str = self.text;
+        let text: &str = &source[start..self.pos];
         let shape_ok = text.starts_with(|c: char| c.is_ascii_digit()) && text.matches('.').count() <= 1;
         match text.parse::<f32>() {
             Ok(v) if shape_ok => Some(v),
@@ -354,12 +392,13 @@ impl<'a> Lexer<'a> {
     /// both silently. `None` = refused (already reported).
     fn unit_suffix(&mut self, what: &str, example: &str) -> Option<f32> {
         let start = self.pos;
-        let mark = self.chars[start - 1];
+        let mark = self.text.as_bytes()[start - 1] as char;
         let v = self.digits()?;
         if (0.0..=1.0).contains(&v) {
             return Some(v);
         }
-        let text: String = self.chars[start..self.pos].iter().collect();
+        let source: &'a str = self.text;
+        let text: &str = &source[start..self.pos];
         self.error(if mark == '/' { "G0007" } else { "G0008" }, format!("`{mark}{text}` — {what} is 0..1 after `{mark}` ({example})"));
         None
     }
@@ -447,17 +486,17 @@ impl<'a> Lexer<'a> {
             quotes += 1;
         }
         // `""`: the empty string, and never the start of one.
-        let raw: String = if quotes == 2 {
+        let (raw, is_escaped): (String, bool) = if quotes == 2 {
             self.pos += 2;
-            String::new()
+            (String::new(), false)
         } else {
             self.pos += quotes;
-            let raw: String = self.string_body(quotes);
-            if quotes >= 3 { fold_lines(raw) } else { raw }
+            let (raw, is_escaped): (String, bool) = self.string_body(quotes);
+            (if quotes >= 3 { fold_lines(raw) } else { raw }, is_escaped)
         };
         // A rich string's escapes are its reader's: `\*` must stay told
         // apart from `*`.
-        let text: String = if is_rich { raw } else { self.unescape(raw) };
+        let text: String = if is_rich || !is_escaped { raw } else { self.unescape(raw) };
         // `/key` — a translation term id; may start with a digit.
         let key = if self.peek() == '/' && is_ident_char(self.peek_at(1)) {
             self.pos += 1;
@@ -470,37 +509,53 @@ impl<'a> Lexer<'a> {
     }
 
     /// The letters of a string up to its closing quotes, `quotes` of
-    /// them, which it steps over. Escapes are kept as written
-    /// (`unescape`), so an escaped quote ends nothing.
-    fn string_body(&mut self, quotes: usize) -> String {
+    /// them, which it steps over, and whether they hold an escape.
+    /// Escapes are kept as written (`unescape`), so an escaped quote ends
+    /// nothing.
+    fn string_body(&mut self, quotes: usize) -> (String, bool) {
+        let text: &'a str = self.text;
         let mut raw: String = String::new();
+        let mut is_escaped: bool = false;
         loop {
-            let c: char = self.peek();
-            match c {
+            // Letters no rule reads are copied as one slice.
+            let plain: usize = text.as_bytes()[self.pos..]
+                .iter()
+                .position(|b| matches!(b, b'"' | b'\\' | b'\n' | b'\r' | b'\0'))
+                .unwrap_or(text.len() - self.pos);
+            raw.push_str(&text[self.pos..self.pos + plain]);
+            self.pos += plain;
+            match self.peek() {
                 '\0' => {
                     self.error("G0003", "unterminated string".to_string());
-                    return raw;
+                    return (raw, is_escaped);
                 }
                 '\r' if self.peek_at(1) == '\n' => self.pos += 1,
                 // A string of one quote stays on its line: the line end
                 // is left for the line it ends.
                 '\n' if quotes == 1 => {
                     self.error("G0003", "unterminated string — a string of one quote ends on its line; one of three quotes (`\"\"\"`) may go over several".to_string());
-                    return raw;
+                    return (raw, is_escaped);
                 }
                 '\n' => {
                     raw.push('\n');
                     self.line += 1;
                     self.pos += 1;
                 }
-                '\\' if !matches!(self.peek_at(1), '\0' | '\n' | '\r') => {
+                // `unescape` reads every `\`, and reports one at a line's
+                // end, which escapes nothing.
+                '\\' => {
                     raw.push('\\');
-                    raw.push(self.peek_at(1));
-                    self.pos += 2;
+                    self.pos += 1;
+                    is_escaped = true;
+                    let escaped: char = self.peek();
+                    if !matches!(escaped, '\0' | '\n' | '\r') {
+                        raw.push(escaped);
+                        self.pos += escaped.len_utf8();
+                    }
                 }
                 '"' if quotes == 1 => {
                     self.pos += 1;
-                    return raw;
+                    return (raw, is_escaped);
                 }
                 '"' => {
                     let mut run: usize = 0;
@@ -509,15 +564,16 @@ impl<'a> Lexer<'a> {
                     }
                     self.pos += run;
                     if run == quotes {
-                        return raw;
+                        return (raw, is_escaped);
                     }
                     if run > quotes {
                         self.error("G0089", format!("{run} quotes in a row inside a string opened with {quotes} — write a quote next to the end as `\\\"`, or open and close the string with {} quotes", run + 1));
-                        return raw;
+                        return (raw, is_escaped);
                     }
-                    raw.extend(std::iter::repeat_n('"', run));
+                    raw.push_str(&text[self.pos - run..self.pos]);
                 }
-                _ => {
+                // A `\r` with no line end after it is a letter.
+                c => {
                     raw.push(c);
                     self.pos += 1;
                 }
@@ -565,10 +621,11 @@ impl<'a> Lexer<'a> {
         while self.peek().is_ascii_hexdigit() {
             self.pos += 1;
         }
-        let hex: String = self.chars[start..self.pos].iter().collect();
+        let source: &'a str = self.text;
+        let hex: &str = &source[start..self.pos];
         let rgba = match hex.len() {
             6 | 8 => {
-                let v = u32::from_str_radix(&hex, 16).unwrap_or(0);
+                let v = u32::from_str_radix(hex, 16).unwrap_or(0);
                 if hex.len() == 6 {
                     [(v >> 16) as u8, (v >> 8) as u8, v as u8, 0xFF]
                 } else {
