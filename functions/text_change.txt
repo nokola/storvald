@@ -1,4 +1,4 @@
-# `text_change` at commit 57d5d2729afd3fa022f9c4768941a03f71fdc71e: instructions by function, 67463 in all.
+# `text_change` at commit 48e6a0c3e890a1c7afbbfa1e4fd905cb36d68950: instructions by function, 67449 in all.
 # A function's own code only: what it calls is counted at the called function.
 14986 gogo_ui::draw::walk'2
 8150 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -7,15 +7,15 @@
 5535 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
 5271 <gogo_ui::runtime::Resolved>::prop_by_id
 3047 __memcpy_avx_unaligned_erms
-2063 gogo_ui::runtime::resolve_into
+2066 gogo_ui::runtime::resolve_into
 1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1194 <gogo_ui::runtime::Resolved>::written_from
 947 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 920 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 711 <gogo_ui::draw::DrawCache>::patch
 679 gogo_ui::draw::walk
-560 <gogo_ui::layout::LookCopy>::diff
-492 <gogo_ui::layout::LayoutCache>::patch
+576 <gogo_ui::layout::LookCopy>::diff
+499 <gogo_ui::layout::LayoutCache>::patch
 438 gogo_ui::runtime::settle_seats
 360 _int_malloc
 321 <gogo_ui::runtime::Resolved>::kind_default_of
@@ -44,8 +44,8 @@
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 120 <alloc::raw_vec::RawVecInner>::finish_grow
 120 gogo_ui::runtime::deref
+118 <gogo_ui::runtime::Runtime>::frame_retained
 118 gogo_ui::runtime::shown_for_key
-114 <gogo_ui::runtime::Runtime>::frame_retained
 100 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 95 <gogo_ui::runtime::Runtime>::resolve_retained
 95 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
@@ -80,7 +80,6 @@
 50 gogo_ui::draw::walk::{closure#1}
 48 <alloc::raw_vec::RawVec<char>>::grow_one
 46 <gogo_ui::runtime::Runtime>::set_screen
-44 <core::option::Option<gogo_ui::units::Epx> as core::slice::cmp::SlicePartialEq<core::option::Option<gogo_ui::units::Epx>>>::equal_same_length
 44 <turbodot::pages::PageStack>::one_and_other_slots
 42 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 42 gogo_ui::layout::diff_pairs::<bool>

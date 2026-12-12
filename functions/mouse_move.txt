@@ -1,7 +1,7 @@
-# `mouse_move` at commit 57d5d2729afd3fa022f9c4768941a03f71fdc71e: instructions by function, 112909 in all.
+# `mouse_move` at commit 48e6a0c3e890a1c7afbbfa1e4fd905cb36d68950: instructions by function, 112914 in all.
 # A function's own code only: what it calls is counted at the called function.
 16369 gogo_ui::draw::walk'2
-16185 gogo_ui::runtime::resolve_into
+16188 gogo_ui::runtime::resolve_into
 14458 <gogo_ui::page::Page>::kind_default::{closure#0}
 10220 <gogo_ui::runtime::Resolved>::prop_by_id
 9180 <gogo_ui::page::Page>::prop_by_id
@@ -48,8 +48,8 @@
 125 <gogo_ui::layout::LayoutCache>::run
 124 <gogo_ui::input::Input>::tick
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
-118 <gogo_ui::layout::LookCopy>::diff
-114 <gogo_ui::runtime::Runtime>::frame_retained
+118 <gogo_ui::runtime::Runtime>::frame_retained
+116 <gogo_ui::layout::LookCopy>::diff
 111 gogo_ui::input::event_action
 110 <gogo_ui::runtime::Resolved>::kind_default_of
 108 <gogo_ui::layout::LookCopy>::follow
