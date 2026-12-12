@@ -3806,7 +3806,6 @@ host.rt.set_rich(&mut host.page, title, text.as_rich_str());
   `push` adds text in it.
 - **The rich text carries its looks.** `push_with` finds an equal look in
   the text's own table, or adds it there; no page and no style is needed.
-  A look by a style's name comes with the written form of rich text.
 - **No look is read from the letters.** A file name with a star in it
   shows its star: the runs say the looks, nothing else does.
 - **Filled again in place.** `text.clear()` keeps the room the text has,
@@ -3826,6 +3825,27 @@ host.rt.set_rich(&mut host.page, title, text.as_rich_str());
   cover the text, none of them empty, each ending on a letter's edge and
   naming a look it has.
 
+**A look from a style.** A look code writes itself is the same in every
+theme. `style_look` reads one from a style of the page's file, in the
+shown theme variant, so a theme that recolors links recolors the links
+code writes too:
+
+```rust
+let link: TextLook = host.ui.style_look(ui::help_page::TextStyle::Link);
+let mut text: RichText = RichText::new();
+text.push("Read the ");
+text.push_with("guide", &link);
+host.ui.set_rich(ui::help_page::NAMES.help_title, text.as_rich_str());
+```
+
+- A build writes `enum TextStyle` for a page with styles that give text
+  a look: a style with no `for=` and at least one of `font`,
+  `font_size`, `font_color`, `background`, `bold`, `italic` and
+  `underline`. Its other words are not read.
+- A style's `extends=` parent gives the words the style does not
+  write. Its `when` blocks are not read: code's text has no states.
+- A host of its own calls `rt.style_look(&page, TextStyle::Link)`.
+
 ## Host API (the `gogo-ui` crate)
 
 gogo does the middle of a UI. The program around it — the **host** —
@@ -3838,8 +3858,9 @@ program the tests compile and run.
 `build.rs`, turns every `.gogo` page in a folder into one Rust file. Per
 page it holds a module with `PAGE`, `NAMES` (every named node, a Surface
 with the type of its `draw=`), the enum
-`Handler`, and the enums `Arrangement`, `Anim` and `Theme` where the page
-declares arrangements, anims or theme values; for the whole build,
+`Handler`, and the enums `Arrangement`, `Anim`, `Theme` and `TextStyle`
+where the page declares arrangements, anims, theme values or styles that
+give text a look; for the whole build,
 `KEYS` with `enum Key`, the embedded `IMAGES` and `FONTS`, and the
 atlases. `IMAGES` and `FONTS` are statics: a program holds each file's
 bytes once, however many of its crates name the tables. A page with an
@@ -3930,6 +3951,7 @@ glide freezes mid-flight until the next input.
 | `rt.set_theme_variant(&page, name)`, `rt.theme_color`, `rt.theme_number` | Switch the theme variant; read a theme value from code. |
 | `rt.set_locale`, `rt.translate`, `rt.set_key`, `rt.set_text`, `rt.text_of` | Languages and texts (see Translations). |
 | `rt.set_rich` / `append_rich` / `rich_of` | A Label's rich text: letters in runs of looks (see "Rich text from code"). |
+| `rt.style_look` | The look a style of the page gives text, for a rich text code writes (see "Rich text from code"). |
 | `rt.set_theme_text(&mut page, Theme::name, "…")` | Writes a page value's text: every sentence's `{$name}` and every `text=$name` shows it from the next frame (see "Rich text in a `.gogo` file"). |
 | `rt.set_prop` / `set_prop_instant` / `clear_prop` | Write a property from code through its typed key (`prop::WIDTH`): sliding by its `transition`, at once, and taking the write back. See "Properties from code". |
 | `rt.set_prop_raw` / `set_prop_raw_instant` | The same two writes for a property with no typed key, given as gogo stores it (`PropKey`, `Value`). |

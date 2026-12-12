@@ -2,6 +2,10 @@
 // it while it waits, so that open has no slow frame.
 uses "look.gogo"
 
+// A link's look, for the sentence below and for text code writes
+// (`style_look`).
+style Link font_color=#8AB4F8, underline=true
+
 View helpPage background=$back, padding=16 {
     Column spacing=10, width=fill {
         Label helpTitle text="Help", font_size=24, font_color=$ink
@@ -11,7 +15,7 @@ View helpPage background=$back, padding=16 {
                 Add a note with the **first button**.
                 Pick a language in the [settings](settings).
             """ {
-            Run settings font_color=#8AB4F8, underline=true
+            Run settings .Link
         }
         Button closeHelp .Plain text="Close"
     }

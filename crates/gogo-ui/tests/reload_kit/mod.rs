@@ -66,6 +66,8 @@ pub fn as_built(page: &Page, slices: &'static [ImageSlice]) -> &'static StaticPa
         sentences: leak(&page.sentences),
         sentence_runs: leak(&page.sentence_runs),
         sentence_values: leak(&page.sentence_values),
+        style_looks: leak(&page.style_looks),
+        style_look_words: leak(&page.style_look_words),
         slices,
     }))
 }

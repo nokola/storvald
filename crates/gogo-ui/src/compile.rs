@@ -5662,6 +5662,80 @@ impl<'a> Compiler<'a> {
     ///
     /// Needed after the arena is laid: a Run's id is known only then, and
     /// a sentence may name a Run written below the line it is on.
+    /// Keeps each plain style's text words in the page
+    /// (`Page::style_looks`).
+    ///
+    /// Needed so code reads a style's look by its name
+    /// (`Runtime::style_look`).
+    fn place_style_looks(&mut self) {
+        // The words a `TextLook` holds, matched as written: cheaper than
+        // reading every word of every style as a property.
+        fn text_word(word: &str) -> Option<PropKey> {
+            match word {
+                "font" => Some(PropKey::Font),
+                "font_size" => Some(PropKey::FontSize),
+                "font_color" => Some(PropKey::FontColor),
+                "background" => Some(PropKey::Background),
+                "bold" => Some(PropKey::Bold),
+                "italic" => Some(PropKey::Italic),
+                "underline" => Some(PropKey::Underline),
+                _ => None,
+            }
+        }
+        // A style's text words as written, each with its line.
+        type Words = Vec<(PropKey, AstValue, u32)>;
+        // Each style's text words, read where the styles are kept: only a
+        // style that has some is copied out.
+        let mut found: Vec<(String, Words)> = Vec::new();
+        for (name, def) in &self.styles {
+            if def.for_target.is_some() {
+                continue;
+            }
+            let mut words: Words = Vec::new();
+            // The style first, then its parents: a word already taken is
+            // the nearer style's, as where the style is worn.
+            let mut next: Option<&StyleDef> = Some(def);
+            let mut steps: usize = 0;
+            while let Some(style) = next {
+                for prop in &style.props {
+                    let Some(key) = text_word(&prop.key) else { continue };
+                    if !words.iter().any(|(taken, _, _)| *taken == key) {
+                        words.push((key, prop.value.clone(), prop.line));
+                    }
+                }
+                steps += 1;
+                // A chain that comes back to a style is reported where
+                // the style is worn; here it stops.
+                next = style.extends.as_deref().filter(|_| steps <= self.styles.len()).and_then(|parent| self.styles.get(parent));
+            }
+            if !words.is_empty() {
+                found.push((name.clone(), words));
+            }
+        }
+        // A map keeps no order: by name, so a build emits the same page
+        // twice.
+        found.sort_by(|a, b| a.0.cmp(&b.0));
+        for (name, words) in found {
+            // A word that does not compile is reported where the style is
+            // worn; here it is left out, and nothing is reported twice.
+            let first: u32 = self.page.style_look_words.len() as u32;
+            for (key, value, line) in words {
+                let reported: usize = self.diags.len();
+                let value: Value = self.value(&value, line, Some(key));
+                if self.diags.len() == reported {
+                    self.page.style_look_words.to_mut().push((key, value));
+                } else {
+                    self.diags.truncate(reported);
+                }
+            }
+            let count: u32 = self.page.style_look_words.len() as u32 - first;
+            if count > 0 {
+                let name: StrId = self.intern(&name);
+                self.page.style_looks.to_mut().push(StyleLook { name, words: (first, count) });
+            }
+        }
+    }
+
     fn place_sentences(&mut self) {
         let pending: Vec<PendingSentence> = std::mem::take(&mut self.pending_sentences);
         let has_runs: bool = self.page.nodes.iter().any(|node| node.kind == Kind::Run);
@@ -9800,6 +9874,7 @@ impl<'a> Compiler<'a> {
             }
         }
         self.place_sentences();
+        self.place_style_looks();
         for (node, key, root, step) in std::mem::take(&mut self.pending_follows) {
             if let Some(rid) = self.page.find(&root) {
                 // A widget's root reading its own value has nothing to

@@ -1196,6 +1196,29 @@ mod tests {
         assert_eq!(text, "Add a note with the first button. Pick a language in the settings.");
     }
 
+    /// Code writes a rich text in the look of the help page's `style
+    /// Link`: the look the page's sentence gives its link.
+    ///
+    /// Red when a build emits no `TextStyle`, or the look loses a word.
+    #[test]
+    fn code_writes_a_rich_text_in_the_look_of_a_style() {
+        let mut program: Program<AppState> = started();
+        program.go(HelpPage);
+        let_the_slides_end(&mut program);
+        let mut words: Vec<(String, TextLook)> = Vec::new();
+        assert!(program.with_page::<HelpPage>(|_, host| {
+            let link: TextLook = host.ui.style_look(ui::help_page::TextStyle::Link);
+            let mut text: RichText = RichText::new();
+            text.push("Read the ");
+            text.push_with("guide", &link);
+            host.ui.set_rich(ui::help_page::NAMES.help_title, text.as_rich_str());
+            let shown: RichStr<'_> = host.ui.rich_of(ui::help_page::NAMES.help_title).expect("a rich text");
+            words = shown.spans().map(|(bytes, look)| (shown.text()[bytes].to_string(), shown.look(look).clone())).collect();
+        }));
+        let link: TextLook = TextLook { color: Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0x8AB4F8)), is_underlined: true, ..TextLook::PLAIN };
+        assert_eq!(words, vec![("Read the ".to_string(), TextLook::PLAIN), ("guide".to_string(), link)]);
+    }
+
     /// A tap on the splash's button, and the frame in which the home page
     /// hears its signal.
     fn press_start(program: &mut Program<AppState>) {

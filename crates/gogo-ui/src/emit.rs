@@ -435,6 +435,25 @@ fn emit_theme(page: &Page, out: &mut String) {
     out.push_str("    impl gogo_ui::ThemeName for Theme {\n        fn id(self) -> gogo_ui::StrId {\n            gogo_ui::StrId::from_index(self as usize)\n        }\n    }\n\n");
 }
 
+/// The page's styles that give text a look as code: `enum TextStyle`
+/// (one variant per style, `#[repr(u32)]` = the name's string id), for
+/// `Runtime::style_look`.
+///
+/// Needed so code names a style the page has: a renamed style is a
+/// rustc error, not a look that silently falls back to the label's.
+fn emit_text_styles(page: &Page, out: &mut String) {
+    if page.style_looks.is_empty() {
+        return;
+    }
+    out.push_str("    /// The page's styles that give text a look, for `Runtime::style_look`.\n");
+    out.push_str("    #[allow(clippy::enum_variant_names, non_camel_case_types, dead_code)]\n    #[derive(Clone, Copy, Debug, PartialEq, Eq)]\n    #[repr(u32)]\n    pub enum TextStyle {\n");
+    for style in page.style_looks.iter() {
+        out.push_str(&format!("        {} = {},\n", key_variant(page.str(style.name)), style.name.index()));
+    }
+    out.push_str("    }\n\n");
+    out.push_str("    impl gogo_ui::TextStyleName for TextStyle {\n        fn id(self) -> gogo_ui::StrId {\n            gogo_ui::StrId::from_index(self as usize)\n        }\n    }\n\n");
+}
+
 /// The page's arrangements as code: `enum Arrangement` (one variant per
 /// declared name, `#[repr(u32)]` = the index `when <name>` poses match),
 /// plus `Base` (the rest pose) — `Runtime::go(Arrangement::Wide)` cannot
@@ -1397,6 +1416,7 @@ pub fn emit_rust_among(page: &Page, module: &str, code: &WidgetCode<'_>, pages: 
     out.push_str("    use super::gogo_ui;\n    use gogo_ui::page::*;\n\n");
     emit_arrangements(page, &mut out);
     emit_theme(page, &mut out);
+    emit_text_styles(page, &mut out);
     emit_anims(page, &mut out).map_err(|e| format!("{module}: {e}"))?;
     // The page's data in a module of its own, with the words its
     // literal writes bare (`Radio`, `Size`, `VNum`, `Epx`): a type of the
@@ -1435,6 +1455,8 @@ pub fn emit_rust_among(page: &Page, module: &str, code: &WidgetCode<'_>, pages: 
     out.push_str(&format!("            sentences: {},\n", slice(&page.sentences)));
     out.push_str(&format!("            sentence_runs: {},\n", slice(&page.sentence_runs)));
     out.push_str(&format!("            sentence_values: {},\n", slice(&page.sentence_values)));
+    out.push_str(&format!("            style_looks: {},\n", slice(&page.style_looks)));
+    out.push_str(&format!("            style_look_words: {},\n", slice(&page.style_look_words)));
     // The build's one slice table (`build_pages` emits it beside
     // `IMAGES`): every page points at it, so a slice id code sets draws
     // on any page and no page copies it.

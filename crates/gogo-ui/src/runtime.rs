@@ -228,6 +228,13 @@ pub trait ThemeName: Copy {
     fn id(self) -> StrId;
 }
 
+/// A page build's typed name of a style that gives text a look (`enum
+/// TextStyle` in the generated module), for `Runtime::style_look`: a
+/// renamed style is a rustc error.
+pub trait TextStyleName: Copy {
+    fn id(self) -> StrId;
+}
+
 /// Hook of a node: the anim its `on:show`, `on:hide` or `on:uncover`
 /// plays.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3964,6 +3971,40 @@ impl Runtime {
             self.run_looks.push((name, TextLook { font, font_size, is_bold, is_italic, color, is_underlined, background }));
         }
         hasher.finish()
+    }
+
+    /// The look a `.gogo` style gives text, in the shown theme variant:
+    /// `style Link font_color=$accent, underline=true` read as a
+    /// `TextLook`, for a rich text code writes (`set_rich`).
+    ///
+    /// Needed so code's text takes its looks from the theme, as a
+    /// sentence's `Run` does: a theme that recolors links recolors the
+    /// ones code writes.
+    ///
+    /// Reads the style's text words (`font`, `font_size`, `font_color`,
+    /// `background`, `bold`, `italic`, `underline`), its `extends=`
+    /// parent's first; its `when` blocks are not read. Allocates only the
+    /// first time a font is named.
+    pub fn style_look<S: TextStyleName>(&mut self, page: &Page, style: S) -> TextLook {
+        let name: StrId = style.id();
+        let Some(&StyleLook { words: (first, count), .. }) = page.style_looks.iter().find(|look| look.name == name) else {
+            panic!("`style_look` reads a style of this page, `{}` is none of them", page.str(name));
+        };
+        let mut look: TextLook = TextLook::PLAIN;
+        for &(key, value) in &page.style_look_words[first as usize..(first + count) as usize] {
+            let value: Value = deref(page, self.variant, value);
+            match (key, value) {
+                (PropKey::Font, Value::VText { text, .. } | Value::VIdent(text)) => look.font = Some(self.run_font(page, text)),
+                (PropKey::FontSize, value) => look.font_size = value.as_len(),
+                (PropKey::FontColor, Value::VColor(color)) => look.color = Some(color),
+                (PropKey::Background, Value::VColor(color)) => look.background = Some(color),
+                (PropKey::Bold, Value::VBool(is_on)) => look.is_bold = is_on,
+                (PropKey::Italic, Value::VBool(is_on)) => look.is_italic = is_on,
+                (PropKey::Underline, Value::VBool(is_on)) => look.is_underlined = is_on,
+                _ => {}
+            }
+        }
+        look
     }
 
     /// The face key of a `Run`'s `font=`, made on its first use and kept.

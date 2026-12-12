@@ -6,8 +6,9 @@ use std::sync::Arc;
 
 #[cfg(feature = "gpu")]
 use gogo_ui::page::{PropKey, Value};
+use gogo_ui::rich::{RichStr, TextLook};
 use gogo_ui::runtime::{Item, ItemKey, Resolved};
-use gogo_ui::{CommandSurface, EventList, FontKey, Kind, Mods, NO_NODE, NO_STR, NodeId, NodeName, PictureSurface, RectEpx, RepeatName, Visibility};
+use gogo_ui::{CommandSurface, EventList, FontKey, Kind, Mods, NO_NODE, NO_STR, NodeId, NodeName, PictureSurface, RectEpx, RepeatName, TextStyleName, ThemeName, Visibility};
 
 use crate::pages::{CodePicture, PageUi};
 use gogo_ui::{Epx, PointEpx, WholeSizePx};
@@ -79,6 +80,43 @@ impl PageUi {
     /// Text `node` shows: last `set_text`, else `text=` from its file.
     pub fn text_of(&self, node: NodeId) -> Option<&str> {
         self.runtime.text_of(&self.page, node)
+    }
+
+    /// Writes the rich text `node`, a Label, shows: letters in runs of
+    /// looks. Written in place after its first write.
+    #[inline]
+    pub fn set_rich(&mut self, node: impl NodeName, rich: RichStr<'_>) {
+        self.runtime.set_rich(&mut self.page, node, rich);
+    }
+
+    /// Adds `text` to the last run of the rich text `node` shows, in that
+    /// run's look: for words that arrive one by one.
+    #[inline]
+    pub fn append_rich(&mut self, node: impl NodeName, text: &str) {
+        self.runtime.append_rich(&mut self.page, node, text);
+    }
+
+    /// The rich text `node` shows: one code wrote, or a sentence of its
+    /// file (`text=rich"…"`).
+    #[inline]
+    pub fn rich_of(&self, node: impl NodeName) -> Option<RichStr<'_>> {
+        self.runtime.rich_of(&self.page, node)
+    }
+
+    /// The look a style of page's file gives text, in the shown theme
+    /// variant: `ui::<file>::TextStyle::Link` for a rich text code writes.
+    ///
+    /// Allocates only the first time a font is named.
+    #[inline]
+    pub fn style_look(&mut self, style: impl TextStyleName) -> TextLook {
+        self.runtime.style_look(&self.page, style)
+    }
+
+    /// Writes the text of a page value (`$name = "…"` in page's file):
+    /// every sentence and every `text=$name` shows it from the next frame.
+    #[inline]
+    pub fn set_theme_text(&mut self, name: impl ThemeName, text: &str) {
+        self.runtime.set_theme_text(&mut self.page, name, text);
     }
 
     /// Shows a picture made in code in `surface`, a `Surface

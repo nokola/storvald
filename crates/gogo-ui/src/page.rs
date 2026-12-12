@@ -517,11 +517,6 @@ pub enum Kind {
     Grid,
     Tiles,
     Label,
-    /// `Run name …` inside a Label whose text is `rich"…"`: the look the
-    /// sentence's `[words](name)` take (a font, a size, a color, bold,
-    /// italic, an underline, a background). Takes no room and draws
-    /// nothing of its own.
-    Run,
     Button,
     Image,
     Rectangle,
@@ -574,6 +569,12 @@ pub enum Kind {
     /// node's rectangle on `side=` and kept inside the page
     /// (`crate::popup`). Shown and hidden with `visibility=`.
     Popup,
+    /// `Run name …` inside a Label whose text is `rich"…"`: the look the
+    /// sentence's `[words](name)` take (a font, a size, a color, bold,
+    /// italic, an underline, a background). Takes no room and draws
+    /// nothing of its own. Last of the kinds, so the numbers of the kinds
+    /// before it stay as they were: a `match` on them compiles as before.
+    Run,
 }
 
 /// `automatic=` on a slot line, solved at compile time (no code-behind
@@ -2591,6 +2592,10 @@ pub struct StaticPage {
     pub sentence_runs: &'static [(StrId, NodeId)],
     /// See `Page::sentence_values`.
     pub sentence_values: &'static [(StrId, Value)],
+    /// See `Page::style_looks`.
+    pub style_looks: &'static [StyleLook],
+    /// See `Page::style_look_words`.
+    pub style_look_words: &'static [(PropKey, Value)],
     /// The build's atlas slices (`SLICES`, one table every page points
     /// at), so a slice id set by code draws on any page.
     pub slices: &'static [ImageSlice],
@@ -2710,6 +2715,28 @@ pub struct Page {
     /// parameter as the instance gave it, or a page value
     /// (`Value::VRef`) code may write (`Sentence::values`).
     pub sentence_values: Vec<(StrId, Value)>,
+    /// Each style that gives text a look, by name, for
+    /// `Runtime::style_look`. Borrowed from the build's page: opening a
+    /// page copies nothing.
+    pub style_looks: std::borrow::Cow<'static, [StyleLook]>,
+    /// The text words of `style_looks` (`StyleLook::words`).
+    pub style_look_words: std::borrow::Cow<'static, [(PropKey, Value)]>,
+}
+
+/// A style's text words (`font`, `font_size`, `font_color`,
+/// `background`, `bold`, `italic`, `underline`), kept for code that
+/// writes a rich text (`Runtime::style_look`).
+///
+/// Needed so code gives its words the looks a `.gogo` theme names: a
+/// theme that recolors links recolors the links code writes.
+///
+/// Only a style with no `for=` and at least one text word is kept; its
+/// `when` blocks are not.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StyleLook {
+    pub name: StrId,
+    /// Its words, `Page::style_look_words[words.0..words.0 + words.1]`.
+    pub words: (u32, u32),
 }
 
 /// A Label's `text=rich"…"`: the sentence as written and what its names
@@ -2854,6 +2881,8 @@ impl Page {
             sentences: s.sentences.to_vec(),
             sentence_runs: s.sentence_runs.to_vec(),
             sentence_values: s.sentence_values.to_vec(),
+            style_looks: std::borrow::Cow::Borrowed(s.style_looks),
+            style_look_words: std::borrow::Cow::Borrowed(s.style_look_words),
         }
     }
 
