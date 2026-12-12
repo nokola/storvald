@@ -30,7 +30,7 @@ WPF spelling is an unknown type: G7011, with the nearest gogo names):
 | `Scroll` | touch-pannable scrolling (see Scroll) |
 | `gap` | space in a stack: `gap 8`, `gap fill` — structure word, never named |
 | `Label` | display text; with `text=rich"…"`, a sentence whose words take looks (see Rich text in a `.gogo` file) |
-| `Run` | inside a Label: the look a sentence's `[words](name)` take — takes no room, draws nothing of its own |
+| `Run` | inside a Label: the look a sentence's `[words](name)` take — takes no room, draws nothing of its own; with `on:activate=` or `url=` a press on the words presses it |
 | `Input` | single-line text entry |
 | `Image` | bitmaps; Uniform fit, centered box (see Image) |
 | `Rectangle` | one cheap solid fill — guaranteed |
@@ -3754,6 +3754,20 @@ View saved {
   (`Run docs .Link`), and so does code
   (`rt.set_prop(docs, prop::FONT_COLOR, red)`): the words show the new
   look at the next frame.
+- **A `Run` can be pressed, as a Button is.** `on:activate=openDocs`
+  runs a handler when its words are tapped or clicked.
+  `url="https://example.com/terms"` opens the address in the system's
+  browser, with no handler in code: TurboDot does it (`open_url`), and a
+  host of its own reads `rt.url_of(&page, run)` on the `Run`'s
+  `activate`. The address takes a key like any text
+  (`url="https://…"/termsUrl`), so a language can open a page of its
+  own. A press counts on the words' letters, on every line they are on.
+  A finger also counts a little off them, up to 44 epx high around the
+  line; a finger on the sentence's other words takes nothing. `hovered`
+  and `held` are the `Run`'s states, so
+  `when hovered { font_color=#FF0000 }` recolors its words, and a
+  recolor lays nothing out. Not built yet: Tab and Enter on a `Run`,
+  and a press on a run code makes.
 - `{$name}` shows a value's text: a page value (`$name = "…"` at the top
   of the file) or a parameter of the widget the Label is in. Its text is
   never read for marks, and Unicode's isolate marks keep it apart from
@@ -3782,7 +3796,8 @@ View saved {
   text with `set_rich`).
 - Errors: `G2025` (`rich"…"` anywhere but a Label's own `text=`),
   `G2027` (no `Run` for a `[…](name)`), `G2028` (a `Run` with no name,
-  outside a Label, or naming no words), `G2030` (a value with no text).
+  outside a Label, or naming no words), `G2030` (a value with no text),
+  `G2032` (a `Run` with both `url=` and `on:activate=`).
 
 ## Rich text from code (`RichText`)
 
@@ -3803,7 +3818,8 @@ host.rt.set_rich(&mut host.page, title, text.as_rich_str());
   `is_italic`, `color`, `is_underlined` and `background`. `None` and
   `false` are the label's own: a look with no color draws in the label's
   `font_color`. `TextLook::PLAIN` is the label's look itself, and
-  `push` adds text in it.
+  `push` adds text in it. Its `tap` is the `Run` a press on the words
+  presses: a sentence fills it, and code leaves it `None`.
 - **The rich text carries its looks.** `push_with` finds an equal look in
   the text's own table, or adds it there; no page and no style is needed.
 - **No look is read from the letters.** A file name with a star in it

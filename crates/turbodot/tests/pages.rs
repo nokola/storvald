@@ -523,6 +523,30 @@ View page background=#101010 {
 }
 "#;
 
+/// A rich label is laid out by its runs' looks: a run twice the label's
+/// size makes the label taller. In every build of TurboDot: with the
+/// `ads` feature, a page measures its text through the measure that also
+/// knows the ad banner's size.
+///
+/// Red when a page measures a rich label as its plain letters.
+#[test]
+fn a_rich_label_is_as_tall_as_its_biggest_run() {
+    let assets: UiAssets = assets();
+    let mut stack: PageStack = PageStack::new();
+    let id: PageId = stack.add(PageUi::new(page(RICH_LABEL)));
+    stack.frame(0.0, SIZE, EPX, &platform(), &assets);
+    let words: NodeId = node(&stack, id, "words");
+    let plain: f32 = stack.get(id).layout().expect("laid out").rect(words).h.0;
+    let mut rich: gogo_ui::RichText = gogo_ui::RichText::new();
+    rich.push("plain ");
+    rich.push_with("big", &gogo_ui::TextLook { font_size: Some(gogo_ui::Epx(80.0)), ..gogo_ui::TextLook::PLAIN });
+    let page_ui: &mut PageUi = stack.get_mut(id);
+    page_ui.runtime.set_rich(&mut page_ui.page, words, rich.as_rich_str());
+    stack.frame(0.0, SIZE, EPX, &platform(), &assets);
+    let tall: f32 = stack.get(id).layout().expect("laid out").rect(words).h.0;
+    assert!(tall > plain * 1.5, "{plain} epx, then {tall} epx");
+}
+
 /// The CPU draws a rich label as the GPU does: each run's letters in its
 /// look's color, and a run's background under its letters.
 ///

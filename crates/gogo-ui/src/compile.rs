@@ -862,7 +862,8 @@ fn wrong_kind(key: PropKey, kind: Kind) -> String {
     let draws_nothing = !legal(kind, PropKey::Background) && !legal(kind, PropKey::Color) && kind != Kind::Gradient && !kind_words(kind).is_empty();
     let is_press = matches!(kind, Kind::Button | Kind::Check | Kind::Radio | Kind::Toggle | Kind::ListItem);
     match key {
-        _ if kind == Kind::Run => format!("`{word}=` on a Run — a Run is a look on its Label's words, and takes `font=`, `font_size=`, `font_color=`, `background=`, `bold=`, `italic=` and `underline=`; the Label takes the box's words"),
+        _ if kind == Kind::Run => format!("`{word}=` on a Run — a Run is a look on its Label's words, and takes `font=`, `font_size=`, `font_color=`, `background=`, `bold=`, `italic=`, `underline=` and `url=`; the Label takes the box's words"),
+        PropKey::Url => format!("`url=` is a Run's word: the address a press on the words a Label's `text=rich\"…\"` marks with `[words](name)` opens — a {name} opens an address from code, with its `on:activate=`"),
         PropKey::Bold | PropKey::Italic | PropKey::Underline => format!("`{word}=` is a Run's word, for the words a Label's `text=rich\"…\"` marks with `[words](name)` — a sentence's own `**bold**` and `*italic*` need no Run"),
         PropKey::ClipText if matches!(kind, Kind::Button | Kind::Check | Kind::Radio | Kind::Toggle) => format!("`clip_text=` cuts a Label's text — a {name} folds its own text with `wrap=true`; to cut it, give the {name} a Label (`{name} {{ Label text=\"…\", clip_text=true }}`)"),
         PropKey::Wrap | PropKey::ClipText if kind == Kind::Input => format!("`{word}=` is a Label's word — an Input shows one line of text"),
@@ -6659,6 +6660,11 @@ impl<'a> Compiler<'a> {
             }
             if parent_kind != Some(Kind::Label) {
                 self.error("G2028", n.line, format!("a `Run` sits inside the Label whose `text=rich\"…\"` names it — here it sits in a {}", parent_name(parent_kind)));
+            }
+            // A press on the words does one thing: opens the address, or
+            // calls the code.
+            if n.props.iter().any(|p| p.key == "url") && n.props.iter().any(|p| p.key == "on:activate") {
+                self.error("G2032", n.line, "a `Run` with `url=` opens its address when pressed, and one with `on:activate=` calls code — write one of them; code that opens the address itself drops `url=`");
             }
         }
         if kind == Kind::Seat {

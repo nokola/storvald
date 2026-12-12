@@ -199,6 +199,7 @@ pub const REGISTRY: &[(&str, &str)] = &[
     ("G2029", "`{name}` puts a child in a sentence's line, not built yet"),
     ("G2030", "`{$name}` in a sentence names a value that holds no text"),
     ("G2031", "a sentence in a row of a `repeat`, not built yet"),
+    ("G2032", "a `Run` with both `url=` and `on:activate=`"),
     ("G3002", "an automatic (value-driven) slot property assigned — the control drives it"),
     ("G3005", "one target posed from both screen vocabularies — a class and an orientation can hold at once; compose or pick one"),
     ("G3006", "style targeting / theme-entry shape — `for=`/`extends=` misuse, `theme` in a node, a named/wired/placed/duplicate entry"),

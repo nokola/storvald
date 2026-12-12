@@ -838,7 +838,7 @@ impl Kind {
 
     /// A press surface: `held` / `activate` live here.
     pub fn is_press_surface(self) -> bool {
-        matches!(self, Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio | Kind::ListItem)
+        matches!(self, Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio | Kind::ListItem | Kind::Run)
     }
 }
 
@@ -1157,6 +1157,10 @@ pub enum PropKey {
     /// `underline=true` on a `Run`: a line under its words, in their
     /// color.
     Underline,
+    /// `url="https://…"` on a `Run`: a press on its words opens the
+    /// address in the system's browser (a host's `activate` of the
+    /// `Run`).
+    Url,
     Other(StrId),
 }
 
@@ -1276,6 +1280,7 @@ pub const WORDS: &[(&str, PropKey)] = &[
     ("bold", PropKey::Bold),
     ("italic", PropKey::Italic),
     ("underline", PropKey::Underline),
+    ("url", PropKey::Url),
     ("side", PropKey::Side),
     ("align", PropKey::Align),
 ];
@@ -1562,7 +1567,7 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         // its box (a Button's text stays text).
         Kind::Label => &[BOX, PLATE, PADDING, TEXT, &[PropKey::TextFit, PropKey::TextFlip]],
         // A Run has no box: its words are a look on the sentence's words.
-        Kind::Run => &[&[PropKey::Font, PropKey::FontSize, PropKey::FontColor, PropKey::Background, PropKey::Bold, PropKey::Italic, PropKey::Underline]],
+        Kind::Run => &[&[PropKey::Font, PropKey::FontSize, PropKey::FontColor, PropKey::Background, PropKey::Bold, PropKey::Italic, PropKey::Underline, PropKey::Url]],
         Kind::Button => &[BOX, PLATE, PADDING, TEXT, PRESS, &[PropKey::ToggleMode, PropKey::SelectedProp, PropKey::AutorepeatAfterSec, PropKey::AutorepeatPerSec, PropKey::AutorepeatSpeedUpSec]],
         Kind::Image => &[BOX, PLATE, &[PropKey::Source, PropKey::Fit, PropKey::Loading, PropKey::Release, PropKey::Window, PropKey::Sampling]],
         // The three picture words are a `draw=picture` Surface's alone,

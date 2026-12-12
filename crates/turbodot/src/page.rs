@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 
 use gogo_text::TextEngine;
-use gogo_ui::{ChildPageName, CommandSurface, Event, EventKind, FontKey, HandlerName, NodeId, Signals, StaticPage, StrId, SurfaceCommands, WidgetSet};
+use gogo_ui::{ChildPageName, CommandSurface, Event, EventKind, FontKey, HandlerName, Kind, NodeId, Signals, StaticPage, StrId, SurfaceCommands, WidgetSet};
 
 use crate::pages::{PageId, PageUi};
 use crate::page_ui::Layout;
@@ -1345,6 +1345,22 @@ impl<H: HandlerName> HandlerTable<H> {
     }
 }
 
+/// Opens the address of a `Run` with `url=` that `event` pressed, with
+/// what the device opens it with (`Platform::open_url`).
+///
+/// Needed so a link in a sentence opens with no handler in code (a
+/// press on a `[words](name)` whose `Run` has `url=`).
+///
+/// Returns whether `event` was such a press.
+fn open_run_url<A>(host: &mut Host<'_, A>, event: &Event) -> bool {
+    if event.kind != EventKind::Activate || host.ui.page.nodes[event.node.index()].kind != Kind::Run {
+        return false;
+    }
+    let Some(url) = host.ui.runtime.url_of(&host.ui.page, event.node) else { return false };
+    host.platform.open_url(url);
+    true
+}
+
 pub(crate) struct Plain<P, H>(pub P, pub HandlerTable<H>);
 
 impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
@@ -1401,6 +1417,9 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
             for handler in heard.drain() {
                 self.0.handle(host, PageEvent { handler, kind: event.kind, node: event.node });
             }
+            return;
+        }
+        if open_run_url(host, event) {
             return;
         }
         if let Some(handler) = self.1.handler_of(host.ui, event) {
@@ -1539,6 +1558,9 @@ impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
             for handler in heard.drain() {
                 self.0.handle(host, PageEvent { handler, kind: event.kind, node: event.node });
             }
+            return;
+        }
+        if open_run_url(host, event) {
             return;
         }
         if let Some(handler) = self.1.handler_of(host.ui, event) {

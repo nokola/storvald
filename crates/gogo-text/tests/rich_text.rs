@@ -6,10 +6,11 @@
 //! and a crates.io package does not carry them (`Cargo.toml`'s
 //! `exclude`).
 
-use gogo_text::{GROUPS_FROM_BYTES, GlyphQuad, LAYOUT_KEPT_FROM_BYTES, RichInLabel, RunRect, TextEngine, TextPx, TextWork};
-use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, Epx, FontKey, LookId, Px, PxPerEpx, RichStr, RichText, SizePx, TextLook};
+use gogo_text::{EpxMeasure, GROUPS_FROM_BYTES, GlyphQuad, LAYOUT_KEPT_FROM_BYTES, RichInLabel, RunRect, RunRectKind, TextEngine, TextPx, TextWork};
+use gogo_ui::layout::ShownRich;
+use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, Epx, FontKey, LookId, NodeId, Px, PxPerEpx, RectEpx, RichStr, RichText, SizePx, TextAlign, TextLook, TextMeasure};
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 /// The tests' allocator: counts a thread's allocations while that thread
 /// asks (`allocations`).
@@ -324,7 +325,7 @@ fn an_underline_and_a_background_cover_their_run() {
     assert_eq!(rects.len(), 2, "{rects:?}");
     let of_look = |look: u16| glyphs.iter().filter(move |glyph| glyph.look == LookId::new(look));
     let underline: RunRect = rects[0];
-    assert!(!underline.is_background && underline.look == LookId::new(1));
+    assert!(underline.kind == RunRectKind::Underline && underline.look == LookId::new(1));
     let terms_left: Px = of_look(1).map(|glyph| glyph.x).fold(Px(f32::MAX), Px::min);
     let terms_right: Px = of_look(1).map(|glyph| glyph.x + glyph.w).fold(Px(0.0), Px::max);
     let terms_bottom: Px = of_look(1).map(|glyph| glyph.y + glyph.h).fold(Px(0.0), Px::max);
@@ -332,7 +333,7 @@ fn an_underline_and_a_background_cover_their_run() {
     assert!(underline.y >= terms_bottom - Px(2.0) && underline.y <= terms_bottom + Px(4.0), "just under the letters: {underline:?}, bottom {terms_bottom}");
     assert!(underline.h >= Px(1.0) && underline.h <= Px(3.0));
     let background: RunRect = rects[1];
-    assert!(background.is_background && background.look == LookId::new(2));
+    assert!(background.kind == RunRectKind::Background && background.look == LookId::new(2));
     for glyph in of_look(2) {
         assert!(glyph.x >= background.x - Px(1.0) && glyph.x + glyph.w <= background.x + background.w + Px(1.0), "{glyph:?} inside {background:?}");
         assert!(glyph.y >= background.y && glyph.y + glyph.h <= background.y + background.h + Px(1.0), "{glyph:?} inside {background:?}");
@@ -430,4 +431,59 @@ fn a_rich_text_folds_to_its_widest_word_in_its_own_size() {
         let _ = e.narrowest_wrap("an unrelated plain sentence of other words", px(20.0), None);
         assert_eq!(e.narrowest_wrap_rich(in_label(rich.as_rich_str())), big_word, "{words:.12}");
     }
+}
+
+/// A text with a link hands out the place of each of its runs on each
+/// line, in epx from the page's top left: the link's on both lines it is
+/// broken over, about as tall as its line, the words before it ending
+/// where it starts, and each line's places meeting the next line's with
+/// no gap. A text with no link hands out none, and asking again
+/// allocates nothing.
+///
+/// Red when a link loses a line, a place is in pixels, the other words
+/// have no place, a mouse between two lines finds nothing, or a text
+/// with no link pays for places.
+#[test]
+fn a_text_with_a_link_hands_out_the_places_of_its_runs() {
+    let (e, _) = engine();
+    let engine: RefCell<TextEngine> = RefCell::new(e);
+    let measure: EpxMeasure<'_> = EpxMeasure { engine: &engine, px_per_epx: PxPerEpx(2.0), font: None, images: &[] };
+    let size: Epx = Epx(20.0);
+    // As wide as "Read the terms of" less half a word: the link breaks
+    // after "terms".
+    let short: Epx = measure.measure("Read the terms", size, None, None).w;
+    let long: Epx = measure.measure("Read the terms of", size, None, None).w;
+    let line: Epx = measure.measure("Read", size, None, None).h;
+    let mut rich: RichText = RichText::new();
+    rich.push("Read the ");
+    rich.push_with("terms of use", &TextLook { tap: Some(NodeId::from_index(5)), is_underlined: true, ..TextLook::PLAIN });
+    rich.push(" now.");
+    let shown = |rich: RichStr<'static>| ShownRich { rich, font_size: size, rect: RectEpx { x: Epx(10.0), y: Epx(5.0), w: (short + long) / 2.0, h: Epx(300.0) }, halign: TextAlign::Start, valign: TextAlign::Start, is_wrapped: true, font: None };
+    let rich: RichStr<'static> = Box::leak(Box::new(rich)).as_rich_str();
+    let mut places: Vec<(LookId, RectEpx)> = Vec::new();
+    measure.rich_places(shown(rich), &mut places);
+    let link: Vec<RectEpx> = places.iter().filter(|(look, _)| *look == LookId::new(1)).map(|(_, place)| *place).collect();
+    let plain: Vec<RectEpx> = places.iter().filter(|(look, _)| *look == LookId::new(0)).map(|(_, place)| *place).collect();
+    assert_eq!(link.len(), 2, "the link on two lines: {places:?}");
+    assert_eq!(plain.len(), 2, "\"Read the \" and \" now.\": {places:?}");
+    let near = |a: Epx, b: Epx| (a - b).abs() <= Epx(0.5);
+    assert!(near(plain[0].x, Epx(10.0)) && near(plain[0].y, Epx(5.0)), "the first words at the text's top left: {plain:?}");
+    assert!(near(plain[0].x + plain[0].w, link[0].x), "\"terms\" starts where \"Read the \" ends: {places:?}");
+    assert!(near(link[1].x, Epx(10.0)), "\"of use\" at the second line's start: {link:?}");
+    assert!(link[1].y == link[0].y + link[0].h, "the lines meet: {link:?}");
+    for place in &places {
+        assert!((place.1.h - line).abs() <= Epx(2.0), "as tall as a line ({line}): {place:?}");
+    }
+    let mut no_link: RichText = RichText::new();
+    no_link.push("Read the ");
+    no_link.push_with("terms", &TextLook { is_underlined: true, ..TextLook::PLAIN });
+    let no_link: RichStr<'static> = Box::leak(Box::new(no_link)).as_rich_str();
+    places.clear();
+    measure.rich_places(shown(no_link), &mut places);
+    assert!(places.is_empty(), "{places:?}");
+    measure.rich_places(shown(rich), &mut places);
+    let count: usize = places.len();
+    places.clear();
+    assert_eq!(allocations(|| measure.rich_places(shown(rich), &mut places)), 0);
+    assert_eq!(places.len(), count);
 }

@@ -46,7 +46,8 @@ use crate::locale::Locale;
 use crate::page::*;
 use crate::prop::{self, Allow, Bars, Cells, PropValue};
 use crate::frame::Frame;
-use crate::rich::RichStr;
+use crate::draw::TextAlign;
+use crate::rich::{LookId, RichStr};
 use crate::runtime::{ResolveChanges, Resolved};
 use crate::tree::Children;
 
@@ -91,6 +92,19 @@ pub trait TextMeasure {
         self.measure(rich.text(), font_size, max_width, font)
     }
     /// `narrowest_wrap` for a rich text, as `measure_rich` is `measure`.
+    /// Where the runs of a rich text sit as a Label draws it: for each
+    /// run, one rectangle for each line it is on, its line's height, with
+    /// its look, pushed to `places`. Asked only for a text with a look
+    /// with a `tap`.
+    ///
+    /// Needed for a press on a part of a text: a `Run` with
+    /// `on:activate=` or `url=` is pressed where its words are drawn, and
+    /// the other words keep a finger's reach off theirs.
+    ///
+    /// This default pushes nothing, so no part of a text takes a press. A
+    /// measure that lays text out answers.
+    fn rich_places(&self, _shown: ShownRich<'_>, _places: &mut Vec<(LookId, RectEpx)>) {}
+
     fn narrowest_wrap_rich(&self, rich: RichStr<'_>, font_size: Epx, font: Option<&str>) -> Epx {
         self.narrowest_wrap(rich.text(), font_size, font)
     }
@@ -143,11 +157,71 @@ pub fn ad_banner_rect(page: &Page, res: &Resolved, node: NodeId, rect: RectEpx) 
     rect.inset(EdgesEpx::from_array(inset))
 }
 
+/// A rich text as a Label draws it (`Draw::RichText`), for
+/// `TextMeasure::rich_places`.
+#[derive(Clone, Copy, Debug)]
+pub struct ShownRich<'a> {
+    pub rich: RichStr<'a>,
+    /// The Label's own size, for a run whose look has none.
+    pub font_size: Epx,
+    /// The Label's text box: its rectangle inside its padding and border.
+    pub rect: RectEpx,
+    pub halign: TextAlign,
+    pub valign: TextAlign,
+    pub is_wrapped: bool,
+    /// The Label's own font, for a run whose look has none.
+    pub font: Option<&'a str>,
+}
+
 /// A fixed-advance fake for tests and headless layout: 0.55 em per char,
 /// 1.25 em line height, word wrap.
 pub struct FixedAdvance;
 
 impl TextMeasure for FixedAdvance {
+    /// Lays the letters out as `measure` does, from the text box's top
+    /// left whatever its alignment: each word on the line it fits.
+    fn rich_places(&self, shown: ShownRich<'_>, places: &mut Vec<(LookId, RectEpx)>) {
+        let advance: Epx = shown.font_size * 0.55;
+        let line_h: Epx = shown.font_size * 1.25;
+        let text: &str = shown.rich.text();
+        // Where each letter sits: its line and its column.
+        let mut at: Vec<(u32, u32)> = Vec::with_capacity(text.len());
+        let (mut line, mut column): (u32, u32) = (0, 0);
+        for (index, word) in text.split(' ').enumerate() {
+            let letters: u32 = word.chars().count() as u32;
+            let with_space: u32 = if column > 0 { column + 1 + letters } else { letters };
+            if shown.is_wrapped && column > 0 && with_space as f32 * advance > shown.rect.w {
+                line += 1;
+                column = 0;
+            }
+            if index > 0 && column > 0 {
+                at.push((line, column));
+                column += 1;
+            } else if index > 0 {
+                // A space at the start of a line takes no room.
+                at.push((line, column));
+            }
+            for _ in word.chars() {
+                at.push((line, column));
+                column += 1;
+            }
+        }
+        let mut letter: usize = 0;
+        for (bytes, look) in shown.rich.spans() {
+            let count: usize = text[bytes].chars().count();
+            let mut first: usize = letter;
+            while first < letter + count {
+                let line_of: u32 = at[first].0;
+                let last: usize = (first..letter + count).take_while(|index| at[*index].0 == line_of).last().unwrap_or(first);
+                let (x0, x1): (f32, f32) = (at[first].1 as f32, at[last].1 as f32 + 1.0);
+                let rect: RectEpx = RectEpx::new(shown.rect.x.0 + (x0 * advance).0, shown.rect.y.0 + (line_of as f32 * line_h).0, ((x1 - x0) * advance).0, line_h.0);
+                places.push((look, rect));
+                first = last + 1;
+            }
+            letter += count;
+        }
+    }
+
     fn measure(&self, text: &str, font_size: Epx, max_width: Option<Epx>, _font: Option<&str>) -> SizeEpx {
         let advance: Epx = font_size * 0.55;
         let line_h: Epx = font_size * 1.25;

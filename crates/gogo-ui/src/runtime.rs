@@ -11,13 +11,13 @@ use std::sync::Arc;
 use crate::anim::{Channel, Easing, Finish, Motion, Player, Tween, get_pval, lerp_value, prop_lane};
 use crate::choice::{Choice, PickName};
 use crate::draw::{Draw, DrawCache, DrawStats};
-use crate::layout::{LayoutCache, LayoutStats, RectEpx, TextMeasure};
+use crate::layout::{LayoutCache, LayoutStats, RectEpx, ShownRich, TextMeasure};
 use crate::locale::{KeyName, Locale};
 use crate::font_style::FontKey;
 use crate::page::*;
 use crate::reload::{ShapeChange, Why, first_changed_node};
 use crate::repeat::RepeatName;
-use crate::rich::{NO_RICH, RichStr, RichText, TextLook};
+use crate::rich::{LookId, NO_RICH, RichStr, RichText, TextLook};
 use crate::tree::{Children, PlacedTree};
 use crate::units::*;
 
@@ -546,7 +546,7 @@ fn item_fits(key: PropKey, field: &str, v: &ItemValue) -> Result<(), String> {
         ("a number", number)
     } else if key == PropKey::Font {
         ("a font (`ItemValue::Font`)", matches!(v, ItemValue::Font(_)))
-    } else if matches!(key, PropKey::Text | PropKey::PlaceholderText | PropKey::AccessibilityName | PropKey::Source) {
+    } else if matches!(key, PropKey::Text | PropKey::PlaceholderText | PropKey::AccessibilityName | PropKey::Source | PropKey::Url) {
         ("text", matches!(v, ItemValue::Str(_)))
     } else {
         return Ok(());
@@ -652,6 +652,12 @@ pub struct Runtime {
     pub variant: StrId,
     /// Active `screen.<class>` words.
     pub screen: Vec<StrId>,
+    /// The screen `set_screen` was last told of, its words found in this
+    /// page: `None` before the first call and after a hot reload.
+    ///
+    /// Needed so the call of every frame, with the same screen, looks no
+    /// word up in the page's strings.
+    screen_asked: Option<(Orientation, ScreenClass)>,
     /// Per node: the state bits above.
     pub states: Vec<u8>,
     /// Per node: scroll offset (Scroll nodes). Code writes it through
@@ -931,6 +937,17 @@ pub struct Runtime {
     /// The face key of each `font=` a `Run` writes, made once
     /// (`run_look`).
     run_fonts: Vec<(StrId, FontKey)>,
+    /// The places the text engine handed out for one Label
+    /// (`place_taps`), kept so a frame allocates nothing.
+    tap_scratch: Vec<(LookId, RectEpx)>,
+    /// A key of everything the `Run` places in `Resolved::tap_places`
+    /// were found from: each Label with a link, its size and text box,
+    /// its sentence's build, and the text engine. `None` before the
+    /// first frame.
+    ///
+    /// Needed so a frame that moves no letter of a link asks the text
+    /// engine nothing.
+    tap_key: Option<u64>,
     /// The current look (B36-DES stage 2): what the last
     /// `resolve_retained` left, kept between frames and patched in
     /// place by the next one — so a flip re-resolves the nodes it
@@ -1015,6 +1032,7 @@ impl Runtime {
             arrangement: BASE,
             variant: NO_STR,
             screen: Vec::new(),
+            screen_asked: None,
             // The file's start states (`selected=true`, `disabled=true`, a
             // `choice`'s `value=`).
             states: page.nodes.iter().map(|n| n.initial_states).collect(),
@@ -1084,6 +1102,8 @@ impl Runtime {
             sentences_checked: u64::MAX,
             run_looks: Vec::new(),
             run_fonts: Vec::new(),
+            tap_scratch: Vec::new(),
+            tap_key: None,
             resolved: Resolved::default(),
             retained: Retained::new(page),
             static_node: static_nodes(page, 0),
@@ -1143,6 +1163,8 @@ impl Runtime {
             arrangement,
             variant,
             screen,
+            // Reset — the new page's strings are looked up again.
+            screen_asked: _,
             states,
             scroll,
             locale,
@@ -1173,6 +1195,8 @@ impl Runtime {
             sentences_checked: _,
             run_looks: _,
             run_fonts: _,
+            tap_scratch: _,
+            tap_key: _,
             dirty: _,
             last_seat: _,
             resolved: _,
@@ -3966,9 +3990,12 @@ impl Runtime {
             };
             let (is_bold, is_italic, is_underlined): (bool, bool, bool) = (is_on(PropKey::Bold), is_on(PropKey::Italic), is_on(PropKey::Underline));
             let (color, background) = (color_of(PropKey::FontColor), color_of(PropKey::Background));
-            (font, font_size.map(|size| size.0.to_bits()), is_bold, is_italic, is_underlined, color.map(|c| c.0), background.map(|c| c.0)).hash(&mut hasher);
+            // A `Run` with `url=` or `on:activate=` is pressed where its
+            // words are drawn.
+            let tap: Option<NodeId> = (self.resolved.prop(page, run, PropKey::Url).is_some() || crate::input::event_action(page, run, "activate").is_some()).then_some(run);
+            (font, font_size.map(|size| size.0.to_bits()), is_bold, is_italic, is_underlined, color.map(|c| c.0), background.map(|c| c.0), tap).hash(&mut hasher);
             let font: Option<FontKey> = font.map(|font| self.run_font(page, font));
-            self.run_looks.push((name, TextLook { font, font_size, is_bold, is_italic, color, is_underlined, background }));
+            self.run_looks.push((name, TextLook { font, font_size, is_bold, is_italic, color, is_underlined, background, tap }));
         }
         hasher.finish()
     }
@@ -4005,6 +4032,95 @@ impl Runtime {
             }
         }
         look
+    }
+
+    /// The address a `Run`'s `url=` opens, in the shown language: `None`
+    /// for a node with none.
+    ///
+    /// Needed by a host that opens a link a press on a sentence's words
+    /// reaches (an `activate` of the `Run`).
+    pub fn url_of<'a>(&'a self, page: &'a Page, node: impl NodeName) -> Option<&'a str> {
+        match deref(page, self.variant, self.resolved.prop(page, node.node(), PropKey::Url)?) {
+            Value::VText { text, key } => Some(crate::locale::display(page, self.locale.as_deref(), text, key)),
+            _ => None,
+        }
+    }
+
+    /// Finds where each `Run` that can be pressed sits, as its Label was
+    /// just laid out, for a hit to read (`Resolved::tap_places`).
+    ///
+    /// Needed because only the text engine knows where a run's words
+    /// fall: a hit asks the frame instead.
+    ///
+    /// A page with no such `Run` reads each sentence's looks and asks
+    /// nothing; a frame that changed none of the things the places come
+    /// from (`tap_key`) asks nothing either.
+    fn place_taps(&mut self, page: &Page, text: &dyn TextMeasure, rects: &[RectEpx]) {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        let mut has_taps: bool = false;
+        for (index, sentence) in page.sentences.iter().enumerate() {
+            let Some(shown) = self.tap_shown(page, sentence, rects) else { continue };
+            has_taps = true;
+            let built: SentenceBuilt = self.sentences_built.get(index).copied().unwrap_or(SentenceBuilt::NEVER);
+            (index, built.words, built.looks).hash(&mut hasher);
+            [shown.font_size.0, shown.rect.x.0, shown.rect.y.0, shown.rect.w.0, shown.rect.h.0].map(f32::to_bits).hash(&mut hasher);
+            (shown.halign as u8, shown.valign as u8, shown.is_wrapped, shown.font).hash(&mut hasher);
+        }
+        if !has_taps {
+            self.resolved.tap_places.clear();
+            self.tap_key = None;
+            return;
+        }
+        text.identity().hash(&mut hasher);
+        let key: u64 = hasher.finish();
+        if self.tap_key == Some(key) && !self.resolved.tap_places.is_empty() {
+            return;
+        }
+        self.tap_key = Some(key);
+        let mut places: Vec<TapPlace> = std::mem::take(&mut self.resolved.tap_places);
+        places.clear();
+        let mut found: Vec<(LookId, RectEpx)> = std::mem::take(&mut self.tap_scratch);
+        for sentence in &page.sentences {
+            let Some(shown) = self.tap_shown(page, sentence, rects) else { continue };
+            let rich: RichStr<'_> = shown.rich;
+            found.clear();
+            text.rich_places(shown, &mut found);
+            for &(look, place) in &found {
+                places.push(TapPlace { run: rich.look(look).tap.unwrap_or(NO_NODE), label: sentence.label, rect: place });
+            }
+        }
+        self.tap_scratch = found;
+        self.resolved.tap_places = places;
+    }
+
+    /// How `sentence`'s Label shows its text, as a draw places it: inside
+    /// its padding and border, in its Label's own space.
+    ///
+    /// Needed by `place_taps` twice: once for its key, once to ask the
+    /// text engine.
+    ///
+    /// Returns `None` for a sentence with no `Run` that can be pressed.
+    fn tap_shown<'p>(&'p self, page: &'p Page, sentence: &Sentence, rects: &[RectEpx]) -> Option<ShownRich<'p>> {
+        let rich: RichStr<'p> = page.rich(sentence.rich);
+        if !rich.looks().iter().any(|look| look.tap.is_some()) {
+            return None;
+        }
+        let label: NodeId = sentence.label;
+        let rect: RectEpx = *rects.get(label.index())?;
+        let res: &Resolved = &self.resolved;
+        let border: Epx = res.length(page, label, PropKey::BorderThickness).unwrap_or(Epx::ZERO);
+        let pad: [Epx; 4] = res.placement[label].padding;
+        let (halign, valign) = crate::draw::label_text_align(page, res, label);
+        Some(ShownRich {
+            rich,
+            font_size: res.font_size(page, label).unwrap_or(crate::layout::DEFAULT_FONT_SIZE),
+            rect: RectEpx::new(0.0, 0.0, rect.w.0, rect.h.0).inset(EdgesEpx::from_array(pad.map(|side| side + border))),
+            halign,
+            valign,
+            is_wrapped: res.bool(page, label, PropKey::Wrap).unwrap_or(false),
+            font: res.font(page, label).map(|font| page.str(font)),
+        })
     }
 
     /// The face key of a `Run`'s `font=`, made on its first use and kept.
@@ -4236,6 +4352,10 @@ impl Runtime {
     /// screen.*` re-poses at once, instantly (no transition, like a
     /// rotation). A word the page never mentions is simply not active.
     pub fn set_screen(&mut self, page: &Page, orientation: Orientation, class: ScreenClass) {
+        if self.screen_asked == Some((orientation, class)) {
+            return;
+        }
+        self.screen_asked = Some((orientation, class));
         let mut words: Vec<StrId> = Vec::new();
         for w in [orientation.word(), class.word()] {
             let id = page.intern_lookup(w);
@@ -4419,6 +4539,7 @@ impl Runtime {
         if !page.popups.is_empty() {
             crate::popup::seat_popups(page, &self.resolved, viewport, rects);
         }
+        self.place_taps(page, text, rects);
         self.compose_motion();
         match split {
             Some((top, above)) => {
@@ -5156,6 +5277,25 @@ pub struct Resolved {
     /// The language keyed text shows (copied from the Runtime; one Arc
     /// bump per pass, no allocation).
     pub locale: Option<Arc<Locale>>,
+    /// Where each `Run` that can be pressed sits, as the last frame laid
+    /// its Label out (`TapPlace`). Empty on a page with none.
+    pub tap_places: Vec<TapPlace>,
+}
+
+/// One rectangle of the words of a run of a sentence that has a `Run`
+/// that can be pressed (`on:activate=` or `url=`): its letters on one
+/// line, from the line's top to its bottom, in its Label's own space (the
+/// Label's top left at 0, 0).
+///
+/// Needed so a hit finds a part of a text with no text engine at hand:
+/// the frame keeps where its runs sat.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TapPlace {
+    /// The `Run` a press here presses; `NO_NODE` on words that are no
+    /// link, which keep a finger's reach off theirs.
+    pub run: NodeId,
+    pub label: NodeId,
+    pub rect: RectEpx,
 }
 
 /// What a sentence (`Page::sentences`) was last built for
@@ -5216,6 +5356,7 @@ impl Clone for Resolved {
         self.selection = from.selection;
         self.sel_handles = from.sel_handles;
         self.locale.clone_from(&from.locale);
+        self.tap_places.clone_from(&from.tap_places);
     }
 }
 
@@ -5282,6 +5423,7 @@ impl Resolved {
         self.caret = from.caret;
         self.selection = from.selection;
         self.sel_handles = from.sel_handles;
+        self.tap_places.clone_from(&from.tap_places);
         let same_locale: bool = match (&self.locale, &from.locale) {
             (None, None) => true,
             (Some(a), Some(b)) => Arc::ptr_eq(a, b),
@@ -5951,7 +6093,7 @@ impl Resolved {
 }
 
 fn resolve_ladder(page: &Page, rt: &Runtime) -> Resolved {
-    let mut r = Resolved { anim_owned: vec![0; page.nodes.len()], anim_owned_props: Vec::new(), placement: Vec::with_capacity(page.nodes.len()), overrides: Vec::new(), override_span: Vec::with_capacity(page.nodes.len()), override_tail: 0, tail_newest: Vec::new(), tail_older: Vec::new(), variant: rt.variant, scroll: rt.scroll.clone(), safe: rt.safe, shows_ads: rt.shows_ads, motion: vec![Motion::IDENTITY; page.nodes.len()], seat: vec![NO_NODE; page.nodes.len()], states: rt.states.clone(), raised: rt.raised.clone(), locale: rt.locale.clone(), repeat_rows: rt.pools.iter().map(|p| (p.repeat, p.live.iter().map(|s| p.slots[*s as usize]).collect())).collect(), tree: PlacedTree::default(), hiding: rt.players.iter().filter(|p| !p.stopped).filter_map(|p| match p.finish { Finish::HideWhen(n) => Some(n), _ => None }).collect(), auto: Vec::new(), presence: Vec::new(), knob: Vec::new(), caret: rt.caret, selection: rt.selection, sel_handles: rt.sel_handles };
+    let mut r = Resolved { anim_owned: vec![0; page.nodes.len()], anim_owned_props: Vec::new(), placement: Vec::with_capacity(page.nodes.len()), overrides: Vec::new(), override_span: Vec::with_capacity(page.nodes.len()), override_tail: 0, tail_newest: Vec::new(), tail_older: Vec::new(), variant: rt.variant, scroll: rt.scroll.clone(), safe: rt.safe, shows_ads: rt.shows_ads, motion: vec![Motion::IDENTITY; page.nodes.len()], seat: vec![NO_NODE; page.nodes.len()], states: rt.states.clone(), raised: rt.raised.clone(), locale: rt.locale.clone(), repeat_rows: rt.pools.iter().map(|p| (p.repeat, p.live.iter().map(|s| p.slots[*s as usize]).collect())).collect(), tree: PlacedTree::default(), hiding: rt.players.iter().filter(|p| !p.stopped).filter_map(|p| match p.finish { Finish::HideWhen(n) => Some(n), _ => None }).collect(), auto: Vec::new(), presence: Vec::new(), knob: Vec::new(), caret: rt.caret, selection: rt.selection, sel_handles: rt.sel_handles, tap_places: Vec::new() };
     for i in 0..page.nodes.len() {
         let id = NodeId::from_index(i);
         let span_start: u32 = r.overrides.len() as u32;

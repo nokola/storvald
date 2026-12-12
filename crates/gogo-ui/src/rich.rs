@@ -14,7 +14,7 @@
 use std::ops::Range;
 
 use crate::font_style::FontKey;
-use crate::page::{Color_Straight_Srgb_4xU8_RGBA, RichId};
+use crate::page::{Color_Straight_Srgb_4xU8_RGBA, NodeId, RichId};
 use crate::units::Epx;
 
 /// How the letters of a run of a rich text are drawn.
@@ -41,11 +41,17 @@ pub struct TextLook {
     /// Filled behind the run's letters, from its font's top to its
     /// bottom, on every line the run is on.
     pub background: Option<Color_Straight_Srgb_4xU8_RGBA>,
+    /// The `Run` a press on these letters presses: a sentence's
+    /// `[words](name)` whose `Run` has `on:activate=` or `url=`.
+    ///
+    /// Needed in the look so two links of the same color are two places:
+    /// each has a look of its own. It neither lays out nor paints.
+    pub tap: Option<NodeId>,
 }
 
 impl TextLook {
     /// The label's own look: nothing of its own.
-    pub const PLAIN: TextLook = TextLook { font: None, font_size: None, is_bold: false, is_italic: false, color: None, is_underlined: false, background: None };
+    pub const PLAIN: TextLook = TextLook { font: None, font_size: None, is_bold: false, is_italic: false, color: None, is_underlined: false, background: None, tap: None };
 
     /// Whether the look moves letters: a font or a size of its own.
     pub fn is_laid_out(&self) -> bool {

@@ -421,6 +421,21 @@ impl gogo_ui::layout::TextMeasure for PageMeasure<'_> {
     }
 
     #[inline]
+    fn measure_rich(&self, rich: gogo_ui::RichStr<'_>, font_size: Epx, max_width: Option<Epx>, font: Option<&str>) -> SizeEpx {
+        self.text.measure_rich(rich, font_size, max_width, font)
+    }
+
+    #[inline]
+    fn narrowest_wrap_rich(&self, rich: gogo_ui::RichStr<'_>, font_size: Epx, font: Option<&str>) -> Epx {
+        self.text.narrowest_wrap_rich(rich, font_size, font)
+    }
+
+    #[inline]
+    fn rich_places(&self, shown: gogo_ui::layout::ShownRich<'_>, places: &mut Vec<(gogo_ui::LookId, RectEpx)>) {
+        self.text.rich_places(shown, places);
+    }
+
+    #[inline]
     fn image_size(&self, key: ImageKey) -> Option<SizePx> {
         self.text.image_size(key)
     }

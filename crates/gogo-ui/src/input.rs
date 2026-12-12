@@ -1187,7 +1187,10 @@ fn reachable(page: &Page, rt: &Runtime, res: &Resolved, node: NodeId) -> bool {
 /// The walk follows PLACED parents: a seated box is shown under its
 /// host, not under the parent that wrote it (B25).
 fn is_out_of_sight(page: &Page, res: &Resolved, node: NodeId) -> bool {
-    let mut n: NodeId = node;
+    // A `Run` is shown where its Label is (the one it is written in: a
+    // `Run` takes no seat): its own line says `gone`, as it takes no
+    // room of its own.
+    let mut n: NodeId = if page.nodes[node].kind == Kind::Run { page.declared_parent(node) } else { node };
     loop {
         if res.gone(page, n) || res.hidden(page, n) {
             return true;
@@ -2991,7 +2994,9 @@ impl Input {
                 // press reaching THIS machine is off the bar by
                 // construction, and any such press dismisses it (the
                 // press then runs its normal course).
-                let hit_node = hit(page, f, t.at, false);
+                // A finger's place on a `Run` is grown to a finger's size.
+                let reach: Epx = if t.tool == Tool::Finger { crate::draw::TAP_REACH_EPX } else { Epx::ZERO };
+                let hit_node = crate::draw::hit_reaching(page, f, t.at, false, reach);
                 // Two fingers on a box with `on:pointer_multi=`, or on
                 // nodes inside it, are both that box's: a pinch on a
                 // photo works with a finger on a handle drawn on it. The
@@ -3455,7 +3460,7 @@ impl Input {
                     // Order on every toggling surface: `change` first, then
                     // `activate` (Godot's BaseButton emits toggled before
                     // pressed) — an activate handler reads the new value.
-                    Kind::Button if inside => {
+                    Kind::Button | Kind::Run if inside => {
                         if res.bool(page, p.node, PropKey::ToggleMode).unwrap_or(false) {
                             let on = !rt.has(p.node, SELECTED);
                             rt.set_state(p.node, SELECTED, on);

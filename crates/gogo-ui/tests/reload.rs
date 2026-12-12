@@ -11,7 +11,7 @@ use gogo_ui::prop;
 
 use gogo_ui::reload::{BuiltShape, ShapeChange, Why, same_shape, swap};
 use gogo_ui::runtime::{Item, ItemKey, ItemValue, Runtime, SELECTED, resolve};
-use gogo_ui::{AnimName, ArrangementId, ImageKey, Kind, NodeId, Page, PropKey, StrId, ThemeName, Value};
+use gogo_ui::{AnimName, ArrangementId, ImageKey, Kind, NodeId, Orientation, Page, PropKey, ScreenClass, StrId, ThemeName, Value};
 use reload_kit::{Kit, build, png};
 use gogo_ui::{EdgesEpx, PointEpx};
 use gogo_ui::{Epx};
@@ -132,6 +132,26 @@ fn the_runtimes_state_carries_over_a_reload() {
     assert_eq!(rt.safe, EdgesEpx::new(1.0, 2.0, 3.0, 4.0));
     assert!(rt.dirty, "the next frame lays out");
     assert_eq!(look.prop(&fresh, title, PropKey::FontColor), Some(Value::VColor(gogo_ui::Color_Straight_Srgb_4xU8_RGBA([0, 255, 0, 255]))), "the edit shows");
+}
+
+/// A reload that adds a `when screen.…` line poses the page for the
+/// screen it is on, though the host tells it the same screen again.
+///
+/// Red when `set_screen` keeps, across a reload, its answer for the old
+/// page, whose strings had no such word.
+#[test]
+fn a_reload_that_adds_a_screen_word_poses_the_page_for_its_screen() {
+    let kit = plain();
+    let old_page: Page = kit.page("page.gogo");
+    let mut old = Runtime::new(&old_page);
+    old.set_screen(&old_page, Orientation::Landscape, ScreenClass::LandscapeSmall);
+    kit.edit("page.gogo", "Label title text=\"Icon Size\"/iconSize, font_color=$accent", "Label title text=\"Icon Size\"/iconSize, font_color=$accent {\n            when screen.landscape { font_size=30 }\n        }");
+    let mut fresh = kit.recompile("page.gogo").unwrap();
+    let title: NodeId = fresh.find("title").unwrap();
+    let mut rt = old.carried_to(&old_page, &mut fresh).unwrap();
+    rt.set_screen(&fresh, Orientation::Landscape, ScreenClass::LandscapeSmall);
+    let look = resolve(&fresh, &rt);
+    assert_eq!(look.prop(&fresh, title, PropKey::FontSize), Some(Value::VLen(Epx(30.0))));
 }
 
 // ----- list rows -----------------------------------------------------------

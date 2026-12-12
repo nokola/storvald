@@ -18,7 +18,7 @@
 //! surfaces, letters too big for a sheet. They show with the GPU's first
 //! frame.
 
-use gogo_text::{Atlas, GlyphQuad, RichInLabel, RunRect, TextEngine, TextPx};
+use gogo_text::{Atlas, GlyphQuad, RichInLabel, RunRect, RunRectKind, TextEngine, TextPx};
 use gogo_ui::draw::{Draw, TextAlign};
 use gogo_ui::locale::Locale;
 use gogo_ui::page::{NO_STR, Page};
@@ -326,10 +326,10 @@ impl CpuRenderer {
                     text.shape_rich_into(in_label, max_w, Px(r[0]), Px(y), Px(r[2]), align, &mut quads, &mut run_rects);
                     // Under the letters: every background, then every
                     // underline.
-                    for is_background in [true, false] {
-                        for run_rect in run_rects.iter().filter(|run_rect| run_rect.is_background == is_background) {
+                    for kind in [RunRectKind::Background, RunRectKind::Underline] {
+                        for run_rect in run_rects.iter().filter(|run_rect| run_rect.kind == kind) {
                             let look = rich.look(run_rect.look);
-                            let fill = if is_background { look.background_in(*color) } else { Some(look.color_in(*color)) };
+                            let fill = if kind == RunRectKind::Background { look.background_in(*color) } else { Some(look.color_in(*color)) };
                             if let Some(fill) = fill {
                                 self.fill_box([run_rect.x.0, run_rect.y.0, run_rect.w.0, run_rect.h.0], [0.0; 4], fill.0, 0.0, [0; 4], text);
                             }

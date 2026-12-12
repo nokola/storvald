@@ -282,7 +282,11 @@ fn page_handlers(page: &Page, code: &WidgetCode<'_>, pages: &[(String, Vec<Signa
             continue;
         }
         let value_control = matches!(node.kind, Kind::Slider | Kind::Input);
-        if (node.kind.is_press_surface() || value_control) && node.name != NO_STR && !page.str(node.name).contains('/') {
+        // A `Run`'s name is the name its sentence's `[words](name)` gives
+        // its words, not a call: it is pressed only with `on:activate=`
+        // or `url=` written on it.
+        let is_named_press: bool = node.kind.is_press_surface() && node.kind != Kind::Run;
+        if (is_named_press || value_control) && node.name != NO_STR && !page.str(node.name).contains('/') {
             let wired = if value_control { change } else { activate };
             let has_line = page.handlers[node.handlers.0 as usize..(node.handlers.0 + node.handlers.1) as usize].iter().any(|h| h.event == wired);
             if !has_line {

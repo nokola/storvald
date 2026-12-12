@@ -25,23 +25,8 @@ use gogo_ui::{Epx, PointEpx, Px, PxPerEpx, RectEpx, RectPx, WholeSizePx};
 use gogo_ui::locale::Locale;
 use gogo_ui::page::{NO_STR, NodeId, Page};
 use gogo_ui::ImageKey;
-use gogo_text::{ATLAS_PAGES_KEPT, Atlas, AtlasPart, AtlasSent, BigGlyph, BigGlyphId, GlyphQuad, RichInLabel, RunRect, TextEngine, TextPx, TextWork};
+use gogo_text::{ATLAS_PAGES_KEPT, Atlas, AtlasPart, AtlasSent, BigGlyph, BigGlyphId, GlyphQuad, RichInLabel, RunRect, RunRectKind, TextEngine, TextPx, TextWork, text_shape_box};
 
-/// What a `Draw::Text` whose rectangle is `width_px` wide is shaped
-/// with: its wrap width, its box width and its alignment, as
-/// `TextEngine::shape_into` takes them.
-///
-/// Needed in one place: `UiRenderer::warm_text` must ask the engine for
-/// the very shape a frame's walk asks for, or the frame shapes the text
-/// a second time.
-fn text_shape_box(width_px: Px, wrap: bool, halign: TextAlign) -> (Option<Px>, Px, u8) {
-    let max_width: Option<Px> = if wrap { Some(width_px) } else { None };
-    let halign: u8 = match (wrap, halign) {
-        (false, TextAlign::Start) => 0,
-        (_, halign) => halign as u8,
-    };
-    (max_width, width_px, halign)
-}
 
 /// Where `UiRenderer::warm_text` stopped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1583,10 +1568,10 @@ impl UiRenderer {
                     }
                     // Under the letters: every background, then every
                     // underline. A plain quad, with no texture.
-                    for is_background in [true, false] {
-                        for run_rect in run_rects.iter().filter(|run_rect| run_rect.is_background == is_background) {
+                    for kind in [RunRectKind::Background, RunRectKind::Underline] {
+                        for run_rect in run_rects.iter().filter(|run_rect| run_rect.kind == kind) {
                             let look = rich.look(run_rect.look);
-                            let fill = if is_background { look.background_in(*color) } else { Some(look.color_in(*color)) };
+                            let fill = if kind == RunRectKind::Background { look.background_in(*color) } else { Some(look.color_in(*color)) };
                             let Some(fill) = fill else { continue };
                             self.push_quad(current, Quad { rect: [run_rect.x.0, run_rect.y.0, run_rect.w.0, run_rect.h.0], color: fill.to_f32(), border_color: [0.0; 4], params: [0.0, 0.0, KIND_RECT, 0.0], uv: NO_UV, rot, wedge, swing, eye });
                         }

@@ -491,6 +491,15 @@ fn tinted(page: &Page, res: &Resolved, id: NodeId, key: PropKey, opacity: f32) -
     res.color(page, id, key).map(|c| mul_alpha(c, opacity))
 }
 
+/// How a Label lines its text up in its box, across and down, as the
+/// walk draws it: start, center or end, `Start` where it writes nothing.
+///
+/// Needed by a hit on a link (`Runtime::place_taps`), which finds the
+/// words where the walk drew them.
+pub(crate) fn label_text_align(page: &Page, res: &Resolved, id: NodeId) -> (TextAlign, TextAlign) {
+    (text_align(page, res, id, PropKey::TextHalign, TextAlign::Start), text_align(page, res, id, PropKey::TextValign, TextAlign::Start))
+}
+
 fn text_align(page: &Page, res: &Resolved, id: NodeId, key: PropKey, default: TextAlign) -> TextAlign {
     // Per-axis words (the compile G0057 fence refuses the rest at load).
     if key == PropKey::TextHalign {
@@ -1510,9 +1519,21 @@ pub(crate) fn wedge_contains(from_center: PointEpx, from_deg: f32, span_deg: f32
     (dx.atan2(-dy).to_degrees() - from_deg).rem_euclid(360.0) <= span_deg
 }
 
+/// How high a finger's place on a `Run` grows, centered on its line,
+/// where no nearer `Run` is: the height a finger needs (the shipped 44
+/// epx a Toggle keeps, `TOGGLE_TOUCH_EPX`).
+pub const TAP_REACH_EPX: Epx = Epx(44.0);
+
 /// The node under `at` on the DRAWN frame `f`; `any` = count the
-/// boxes that take no input too.
+/// boxes that take no input too. A `Run` counts where its letters are:
+/// a mouse's reach (`hit_reaching` with no reach).
 pub fn hit(page: &Page, f: Frame<'_>, at: PointEpx, any: bool) -> Option<NodeId> {
+    hit_reaching(page, f, at, any, Epx::ZERO)
+}
+
+/// `hit`, a `Run`'s place grown toward `reach` high on its line: a
+/// finger's (`TAP_REACH_EPX`).
+pub fn hit_reaching(page: &Page, f: Frame<'_>, at: PointEpx, any: bool, reach: Epx) -> Option<NodeId> {
     let (res, rects): (&Resolved, &[RectEpx]) = (f.look(), f.rects());
     // The finger lands on the DRAWN picture: while an anim moves a box,
     // the un-moved layout rects would take taps where controls WILL be,
@@ -1530,7 +1551,7 @@ pub fn hit(page: &Page, f: Frame<'_>, at: PointEpx, any: bool) -> Option<NodeId>
     // keeps the raw screen point: a wedge mask cuts in screen space,
     // rotation or not. Zero cost while nothing rotates.
     if !res.motion.iter().any(|m| m.rotate != 0.0) {
-        return hit_laid_at(page, res, rects, at, any, None);
+        return hit_laid_at(page, res, rects, at, any, reach, None);
     }
     TURNED_POINTS.with(|kept| {
         let mut pts = kept.borrow_mut();
@@ -1558,7 +1579,7 @@ pub fn hit(page: &Page, f: Frame<'_>, at: PointEpx, any: bool) -> Option<NodeId>
                 }
             }
         }
-        hit_laid_at(page, res, rects, at, any, Some(&pts))
+        hit_laid_at(page, res, rects, at, any, reach, Some(&pts))
     })
 }
 
@@ -1664,6 +1685,14 @@ pub(crate) fn drawn_contains(page: &Page, f: Frame<'_>, node: NodeId, at: PointE
     if node.index() >= rects.len() {
         return false;
     }
+    // A `Run` is drawn where its letters are, a finger's reach around
+    // them, by the rule a press follows: a lift near a link's words
+    // still takes it, a lift on other words does not. Its Label is the
+    // one it is written in: a `Run` takes no seat.
+    if page.nodes[node].kind == Kind::Run {
+        let label: NodeId = page.declared_parent(node);
+        return tap_at(res, label, drawn_rect(page, res, rects, label), at, TAP_REACH_EPX) == Some(node);
+    }
     let mut turner: NodeId = node;
     while turner != NO_NODE && res.motion.get(turner.index()).is_none_or(|m| m.rotate == 0.0) {
         turner = res.tree.parent(turner);
@@ -1699,7 +1728,25 @@ thread_local! {
 /// `pts` = the per-node un-rotated screen point (see `hit`); `None` when
 /// nothing rotates — the node containment and a clipping ancestor's
 /// check read it, wedges stay on the raw screen point.
-fn hit_laid_at(page: &Page, res: &Resolved, rects: &[RectEpx], at: PointEpx, any: bool, pts: Option<&[PointEpx]>) -> Option<NodeId> {
+fn hit_laid_at(page: &Page, res: &Resolved, rects: &[RectEpx], at: PointEpx, any: bool, reach: Epx, pts: Option<&[PointEpx]>) -> Option<NodeId> {
+    // A page with no `Run` that can be pressed walks its nodes without
+    // asking each one for a link: a mouse move hits every frame it moves.
+    if res.tap_places.is_empty() {
+        hit_walk::<false>(page, res, rects, at, any, reach, pts)
+    } else {
+        hit_walk::<true>(page, res, rects, at, any, reach, pts)
+    }
+}
+
+/// `hit_laid_at`'s walk; `HAS_TAPS`: the page keeps places of `Run`s
+/// that can be pressed (`Resolved::tap_places`).
+///
+/// Kept out of its caller so each of the two walks is compiled on its
+/// own: the one with no link is the walk a page with no link always
+/// had.
+#[allow(clippy::too_many_arguments)]
+#[inline(never)]
+fn hit_walk<const HAS_TAPS: bool>(page: &Page, res: &Resolved, rects: &[RectEpx], at: PointEpx, any: bool, reach: Epx, pts: Option<&[PointEpx]>) -> Option<NodeId> {
     if page.nodes.is_empty() {
         return None;
     }
@@ -1709,18 +1756,25 @@ fn hit_laid_at(page: &Page, res: &Resolved, rects: &[RectEpx], at: PointEpx, any
     for &id in res.tree.paint_order().iter().rev() {
         let i = id.index();
         let turned_back: PointEpx = pts.and_then(|p| p.get(i).copied()).unwrap_or(at);
-        if !rects[i].contains(turned_back) {
-            continue;
-        }
-        let node = &page.nodes[i];
-        // `interactive=true` claims input (the catcher plate), `false`
-        // makes a control hit-invisible; else input-taking kinds — plus
-        // a `behavior slider` instance root (GP52): its WHOLE row is
-        // the gesture surface, paint or no paint under the finger.
-        let interactive = res.bool(page, id, PropKey::Interactive);
-        let takes_input = any || interactive == Some(true) || (interactive != Some(false) && (node.kind.is_press_surface() || matches!(node.kind, Kind::Scroll | Kind::List | Kind::Slider | Kind::Input) || page.behaviors.iter().any(|b| b.root == id)));
-        if !takes_input {
-            continue;
+        // A Label's `Run` that can be pressed answers for the Label, read
+        // before the Label's own rectangle: a finger's grown place may
+        // stand out of it.
+        let run: Option<NodeId> = if HAS_TAPS && page.nodes[i].kind == Kind::Label { tap_at(res, id, rects[i], turned_back, reach) } else { None };
+        if run.is_none() {
+            if !rects[i].contains(turned_back) {
+                continue;
+            }
+            // Read past the rectangle: the walk passes most nodes by.
+            let node = &page.nodes[i];
+            // `interactive=true` claims input (the catcher plate), `false`
+            // makes a control hit-invisible; else input-taking kinds — plus
+            // a `behavior slider` instance root (GP52): its WHOLE row is
+            // the gesture surface, paint or no paint under the finger.
+            let interactive = res.bool(page, id, PropKey::Interactive);
+            let takes_input = any || interactive == Some(true) || (interactive != Some(false) && (node.kind.is_press_surface() || matches!(node.kind, Kind::Scroll | Kind::List | Kind::Slider | Kind::Input) || page.behaviors.iter().any(|b| b.root == id)));
+            if !takes_input {
+                continue;
+            }
         }
         // Hidden/gone, or inside a hidden/gone ancestor, or outside a Scroll ancestor's clip.
         let mut ok = true;
@@ -1759,10 +1813,51 @@ fn hit_laid_at(page: &Page, res: &Resolved, rects: &[RectEpx], at: PointEpx, any
             a = parent;
         }
         if ok {
-            return Some(id);
+            return Some(run.unwrap_or(id));
         }
     }
     None
+}
+
+/// The `Run` of `label` (drawn at `label_rect`) under `at`: the one whose
+/// letters hold it, else the one whose letters are nearest, its place
+/// grown toward `reach` high on its line where no other words are.
+/// `None` on words that are no link, and off every run.
+///
+/// Needed so a finger on a link one line tall still finds it, the nearer
+/// of two links on lines next to each other wins, and a finger on other
+/// words takes no link.
+fn tap_at(res: &Resolved, label: NodeId, label_rect: RectEpx, at: PointEpx, reach: Epx) -> Option<NodeId> {
+    let local: PointEpx = PointEpx { x: at.x - label_rect.x, y: at.y - label_rect.y };
+    let mut best: Option<(Epx, NodeId)> = None;
+    for place in res.tap_places.iter().filter(|place| place.label == label) {
+        let Some(distance) = tap_distance(place.rect, local, if place.run == NO_NODE { Epx::ZERO } else { reach }) else { continue };
+        // On letters: those words, a link or not.
+        if distance == Epx::ZERO {
+            return Some(place.run).filter(|run| *run != NO_NODE);
+        }
+        if best.is_none_or(|(nearest, _)| distance < nearest) {
+            best = Some((distance, place.run));
+        }
+    }
+    best.map(|(_, run)| run)
+}
+
+/// How far above or below the letters `rect` the point `local` is, when
+/// the place grown toward `reach` high holds it; `None` when it does not.
+fn tap_distance(rect: RectEpx, local: PointEpx, reach: Epx) -> Option<Epx> {
+    if local.x < rect.x || local.x >= rect.x + rect.w {
+        return None;
+    }
+    let distance: Epx = if local.y < rect.y {
+        rect.y - local.y
+    } else if local.y >= rect.y + rect.h {
+        local.y - (rect.y + rect.h)
+    } else {
+        Epx::ZERO
+    };
+    let grow: Epx = ((reach - rect.h) / 2.0).max(Epx::ZERO);
+    (distance == Epx::ZERO || distance <= grow).then_some(distance)
 }
 
 // ----- the retained road (B36-DES stage 3) --------------------------------

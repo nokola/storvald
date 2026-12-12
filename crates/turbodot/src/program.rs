@@ -1936,14 +1936,25 @@ impl<A: App> Program<A> {
         })
     }
 
-    /// Press and lift at middle of `node` of page on screen, 0.05 s apart.
+    /// Press and lift at middle of `node` of page on screen, 0.05 s apart;
+    /// on a `Run`, at middle of its words' first line.
     ///
-    /// Needed so a test says "tap second row", not where the row happens
-    /// to sit.
+    /// Needed so a test says "tap second row" or "tap the terms link",
+    /// not where the row or the words happen to sit.
+    ///
+    /// WARNING: on a `Run` that cannot be pressed (no `on:activate=` and
+    /// no `url=`) it stops the program: its words have no place kept.
     pub fn tap(&mut self, node: impl NodeName, t: f64) {
         let node: NodeId = node.node();
-        let r: RectEpx = self.ui().layout().expect("`Program::tap` needs a frame first: the page on screen was never laid out").rect(node);
-        let at: PointEpx = r.center();
+        let ui: &PageUi = self.ui();
+        let layout = ui.layout().expect("`Program::tap` needs a frame first: the page on screen was never laid out");
+        let at: PointEpx = if ui.page.nodes[node.index()].kind == gogo_ui::Kind::Run {
+            let place = ui.kept.frame().look().tap_places.iter().find(|place| place.run == node).expect("`Program::tap` on a `Run` needs one with `on:activate=` or `url=`");
+            let label: RectEpx = layout.rect(place.label);
+            PointEpx { x: label.x + place.rect.x + place.rect.w / 2.0, y: label.y + place.rect.y + place.rect.h / 2.0 }
+        } else {
+            layout.rect(node).center()
+        };
         self.touch(Phase::Down, at, t);
         self.touch(Phase::Up, at, t + 0.05);
     }

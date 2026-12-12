@@ -382,6 +382,7 @@ pub mod help {
     use turbodot::prelude::*;
 
     use crate::AppState;
+    use crate::settings::SettingsPage;
     use crate::ui::help_page::{Handler, PAGE};
 
     pub struct HelpPage;
@@ -396,6 +397,8 @@ pub mod help {
         fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
             match event.handler {
                 Handler::CloseHelp => host.nav.back(),
+                // A tap on the words "settings" in the sentence.
+                Handler::OpenSettings => host.nav.go(SettingsPage),
             }
         }
 
@@ -1193,7 +1196,27 @@ mod tests {
         let_the_slides_end(&mut program);
         let mut text: String = String::new();
         assert!(program.with_page::<HelpPage>(|_, host| text = host.ui.text_of(ui::help_page::NAMES.help_body).unwrap_or("").to_string()));
-        assert_eq!(text, "Add a note with the first button. Pick a language in the settings.");
+        assert_eq!(text, "Add a note with the first button. Pick a language in the settings. Read the guide on the web.");
+    }
+
+    /// A tap on a link in the help page's sentence: "settings" opens the
+    /// settings page by its handler, "guide" asks the device to open its
+    /// address, with no handler in code.
+    ///
+    /// Red when a `Run` takes no press in a program, or a `url=` press
+    /// reaches no device.
+    #[test]
+    fn a_link_in_the_help_pages_sentence_opens_a_page_or_an_address() {
+        const HELP: ui::help_page::Names = ui::help_page::NAMES;
+        let mut program: Program<AppState> = started();
+        program.go(HelpPage);
+        let_the_slides_end(&mut program);
+        program.tap(HELP.guide, 2.0);
+        assert_eq!(program.take_platform_ask(), Some(PlatformAsk::OpenUrl { url: "https://example.com/guide".to_string() }));
+        assert!(program.is_drawn::<HelpPage>(), "the address opens outside the program");
+        program.tap(HELP.settings, 3.0);
+        let_the_slides_end(&mut program);
+        assert!(program.is_drawn::<crate::settings::SettingsPage>());
     }
 
     /// Code writes a rich text in the look of the help page's `style

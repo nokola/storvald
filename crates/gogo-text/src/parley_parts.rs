@@ -33,7 +33,7 @@ use swash::FontRef;
 use gogo_ui::{FontKey, LookId, Px, SizePx};
 
 use super::{embolden, page_bit, split_style, straight_from_premultiplied, Atlas, FaceMetrics, GlyphQuad, HashKeyed, KeptMeasure, KeptShape, Slot, TextEngine, TextPx, TextWork, ATLAS_GLYPH_MAX_PX, ATLAS_PAGE_SIDE, BOLD_GROW_PER_PX, CACHE_CAP, COLOR_ATLAS_PAGE_SIDE, CUT_TEXTS_KEPT, GROUPS_FROM_BYTES, LAYOUTS_KEPT, LAYOUT_KEPT_FROM_BYTES, LAYOUT_TEXT_BYTES_KEPT, NARROWEST_WRAP_KEY, SHORT_TEXT_GLYPHS_AT_START, SHORT_TEXT_GLYPHS_KEPT};
-use super::{key_with, width_bits, RichInLabel, RunRect};
+use super::{key_with, width_bits, RichInLabel, RunRect, RunRectKind};
 
 /// What a laid-out run's style carries as `parley`'s brush: the place of
 /// its look in a rich text's table (`gogo_ui::LookId`), 0 for a plain
@@ -653,7 +653,7 @@ pub(crate) fn rich_keys(rich: &RichInLabel<'_>) -> (u64, u64) {
     for look in rich.rich.looks() {
         rich.face_of(look).unwrap_or("").hash(&mut laid);
         rich.size_of(look).font_size.0.to_bits().hash(&mut laid);
-        (rich.style_of(look), look.is_underlined, look.background.is_some()).hash(&mut painted);
+        (rich.style_of(look), look.is_underlined, look.background.is_some(), look.tap.is_some()).hash(&mut painted);
     }
     (laid.finish(), painted.finish())
 }
@@ -1576,6 +1576,8 @@ impl TextEngine {
             big_glyph_clock: 0,
             big_glyphs_checked_at: 0,
             work: TextWork::default(),
+            place_glyphs: Vec::new(),
+            place_rects: Vec::new(),
         }
     }
 
@@ -2363,12 +2365,21 @@ impl TextEngine {
     /// word is as tall as its own letters.
     #[allow(clippy::too_many_arguments)]
     fn make_run_rects(&self, line: LinePlace, glyphs: &[GlyphPlace], line_index: u32, baseline_y: f32, shift: f32, rich: &RichInLabel<'_>, kept: &mut KeptShape) {
+        let has_taps: bool = rich.rich.looks().iter().any(|look| look.tap.is_some());
         let mut start: usize = 0;
         while start < glyphs.len() {
             let look_id: RunLook = glyphs[start].look;
             let end: usize = glyphs[start..].iter().position(|glyph| glyph.look != look_id).map_or(glyphs.len(), |count| start + count);
             let look: &gogo_ui::TextLook = rich.rich.look(LookId::new(look_id));
             let (from, to): (f32, f32) = (glyphs[start].x, glyphs.get(end).map_or(line.width, |next| next.x));
+            // Where a press on the words counts, their whole line high:
+            // every run of a text with a run that can be pressed, so a
+            // hit knows which words are no link.
+            if has_taps && to > from {
+                let (x, w): (Px, Px) = (Px((shift.round() + from).round()), Px((to - from).round().max(1.0)));
+                let top: f32 = (baseline_y - line.ascent).round();
+                kept.rects.push(RunRect { x, y: Px(top), w, h: Px((baseline_y + line.descent).round() - top), look: LookId::new(look_id), kind: RunRectKind::Place, line: line_index });
+            }
             let run_font: &RunFont = &self.parley.run_fonts.fonts[glyphs[start].font as usize];
             if (look.is_underlined || look.background.is_some())
                 && to > from
@@ -2379,12 +2390,12 @@ impl TextEngine {
                 let (x, w): (Px, Px) = (Px((shift.round() + from).round()), Px((to - from).round().max(1.0)));
                 if look.background.is_some() {
                     let top: f32 = (baseline_y - metrics.ascent).round();
-                    kept.rects.push(RunRect { x, y: Px(top), w, h: Px((baseline_y + metrics.descent).round() - top), look: LookId::new(look_id), is_background: true, line: line_index });
+                    kept.rects.push(RunRect { x, y: Px(top), w, h: Px((baseline_y + metrics.descent).round() - top), look: LookId::new(look_id), kind: RunRectKind::Background, line: line_index });
                 }
                 if look.is_underlined {
                     // swash's offset is up from the baseline: below it is
                     // less than 0.
-                    kept.rects.push(RunRect { x, y: Px((baseline_y - metrics.underline_offset).round()), w, h: Px(metrics.stroke_size.round().max(1.0)), look: LookId::new(look_id), is_background: false, line: line_index });
+                    kept.rects.push(RunRect { x, y: Px((baseline_y - metrics.underline_offset).round()), w, h: Px(metrics.stroke_size.round().max(1.0)), look: LookId::new(look_id), kind: RunRectKind::Underline, line: line_index });
                 }
             }
             start = end;

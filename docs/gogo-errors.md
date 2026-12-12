@@ -1477,6 +1477,33 @@ View page {
 }
 ```
 
+## G2032 — a `Run` with both `url=` and `on:activate=`
+
+A tap on a `Run`'s words does one thing: `url=` opens an address in the
+system's browser, `on:activate=` runs a handler in code. With both, a
+reader cannot tell which one a tap does. Keep the one you mean; a
+handler that also opens a page calls the host's `open_url` itself.
+
+Wrong:
+
+```kdl error=G2032
+View page {
+    Label legal text=rich"Read the [terms](terms)." {
+        Run terms url="https://example.com/terms", on:activate=openTerms
+    }
+}
+```
+
+Fix:
+
+```kdl
+View page {
+    Label legal text=rich"Read the [terms](terms)." {
+        Run terms url="https://example.com/terms"
+    }
+}
+```
+
 ## G3002 — an automatic slot property assigned
 
 `automatic=` couples the slot to the widget's value — the value

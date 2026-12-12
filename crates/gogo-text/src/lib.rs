@@ -64,7 +64,8 @@ use std::ops::Range;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::time::Instant;
 
-use gogo_ui::layout::TextMeasure;
+use gogo_ui::layout::{RectEpx, ShownRich, TextMeasure};
+use gogo_ui::TextAlign;
 use gogo_ui::{Epx, FontKey, ImageKey, LookId, Px, PxPerEpx, RichStr, SizeEpx, SizePx, TextLook, WholeSizePx};
 
 mod parley_parts;
@@ -375,8 +376,9 @@ pub struct GlyphQuad {
     pub look: LookId,
 }
 
-/// A rectangle a run's look fills beside its letters: a background
-/// behind them, or an underline. In device pixels, as `GlyphQuad`.
+/// A rectangle of a run's look beside its letters: a background behind
+/// them, an underline, or the place a press on them counts. In device
+/// pixels, as `GlyphQuad`.
 ///
 /// Needed apart from the glyphs because a renderer fills it with no
 /// texture, and fills every background of a text before its letters.
@@ -386,13 +388,40 @@ pub struct RunRect {
     pub y: Px,
     pub w: Px,
     pub h: Px,
-    /// The look whose `background` or color fills it.
+    /// The look it belongs to.
     pub look: LookId,
-    /// A background (the look's `background`), else an underline (the
-    /// look's color).
-    pub is_background: bool,
+    pub kind: RunRectKind,
     /// The line of the text it is on.
     line: u32,
+}
+
+/// What a `RunRect` is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunRectKind {
+    /// Behind the letters, in the look's `background`.
+    Background,
+    /// Under the letters, in the look's color.
+    Underline,
+    /// Where the letters of a run sit, as tall as their line, in a text
+    /// with a look with a `tap`: read by a hit
+    /// (`TextMeasure::rich_places`), never drawn.
+    Place,
+}
+
+/// The width a text is broken at, the width of the box it is placed in,
+/// and its alignment there, for a Label `width_px` wide: what a
+/// renderer shapes a Label's text with (`shape_into`, `shape_rich_into`).
+///
+/// Needed in one place: a renderer's warm-up, its frame's walk and a hit
+/// that looks for a text's places (`EpxMeasure::rich_places`) must ask
+/// the engine the very same shape, or the text is shaped a second time.
+pub fn text_shape_box(width_px: Px, is_wrapped: bool, halign: TextAlign) -> (Option<Px>, Px, u8) {
+    let max_width: Option<Px> = if is_wrapped { Some(width_px) } else { None };
+    let halign: u8 = match (is_wrapped, halign) {
+        (false, TextAlign::Start) => 0,
+        (_, halign) => halign as u8,
+    };
+    (max_width, width_px, halign)
 }
 
 /// A rich text as a label shows it: its runs and looks, and the label's
@@ -1147,6 +1176,10 @@ pub struct TextEngine {
     big_glyphs_checked_at: u64,
     /// What `take_work` returns.
     work: TextWork,
+    /// The glyphs and rectangles a search for a text's places shapes
+    /// into (`EpxMeasure::rich_places`), kept so it allocates nothing.
+    place_glyphs: Vec<GlyphQuad>,
+    place_rects: Vec<RunRect>,
 }
 
 /// Stands where the width goes in the key of a
@@ -1729,6 +1762,41 @@ impl TextMeasure for EpxMeasure<'_> {
         let mut e = self.engine.borrow_mut();
         let in_label: RichInLabel<'_> = RichInLabel { rich, size: TextPx::from_epx(font_size, self.px_per_epx), font: font.or(self.font.as_deref()), px_per_epx: self.px_per_epx, scale: 1.0 };
         e.measure_rich(in_label, max_width.map(|w| w * self.px_per_epx)) / self.px_per_epx
+    }
+
+    /// Shapes the text as a renderer draws it (`text_shape_box`), and
+    /// hands out the places of its runs. A renderer that drew it already
+    /// left its shaping kept.
+    fn rich_places(&self, shown: ShownRich<'_>, places: &mut Vec<(LookId, RectEpx)>) {
+        let mut e = self.engine.borrow_mut();
+        let in_label: RichInLabel<'_> = RichInLabel { rich: shown.rich, size: TextPx::from_epx(shown.font_size, self.px_per_epx), font: shown.font.or(self.font.as_deref()), px_per_epx: self.px_per_epx, scale: 1.0 };
+        let scale: f32 = self.px_per_epx.0;
+        let (x, y, w, h): (f32, f32, f32, f32) = (shown.rect.x.0 * scale, shown.rect.y.0 * scale, shown.rect.w.0 * scale, shown.rect.h.0 * scale);
+        let (max_w, box_w, halign): (Option<Px>, Px, u8) = text_shape_box(Px(w), shown.is_wrapped, shown.halign);
+        let text_h: f32 = e.measure_rich(in_label, max_w).h.0;
+        let top: f32 = match shown.valign {
+            TextAlign::Start => y,
+            TextAlign::Center => y + (h - text_h) / 2.0,
+            TextAlign::End => y + h - text_h,
+        };
+        let mut glyphs: Vec<GlyphQuad> = std::mem::take(&mut e.place_glyphs);
+        let mut rects: Vec<RunRect> = std::mem::take(&mut e.place_rects);
+        glyphs.clear();
+        rects.clear();
+        e.shape_rich_into(in_label, max_w, Px(x), Px(top), box_w, halign, &mut glyphs, &mut rects);
+        // Lines tile: a line's places reach halfway to the line above and
+        // the line below, so a mouse between two lines of one link still
+        // finds it. Place rects come line by line, in order.
+        let is_place = |rect: &&RunRect| rect.kind == RunRectKind::Place;
+        for (index, rect) in rects.iter().enumerate().filter(|(_, rect)| rect.kind == RunRectKind::Place) {
+            let above: Option<&RunRect> = rects[..index].iter().rev().filter(is_place).find(|other| other.line != rect.line);
+            let below: Option<&RunRect> = rects[index + 1..].iter().filter(is_place).find(|other| other.line != rect.line);
+            let top: f32 = above.map_or(rect.y.0, |above| (above.y.0 + above.h.0 + rect.y.0) / 2.0);
+            let bottom: f32 = below.map_or(rect.y.0 + rect.h.0, |below| (rect.y.0 + rect.h.0 + below.y.0) / 2.0);
+            places.push((rect.look, RectEpx::new(rect.x.0 / scale, top / scale, rect.w.0 / scale, (bottom - top) / scale)));
+        }
+        e.place_glyphs = glyphs;
+        e.place_rects = rects;
     }
 
     fn narrowest_wrap_rich(&self, rich: RichStr<'_>, font_size: Epx, font: Option<&str>) -> Epx {

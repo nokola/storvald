@@ -10,12 +10,16 @@ View helpPage background=$back, padding=16 {
     Column spacing=10, width=fill {
         Label helpTitle text="Help", font_size=24, font_color=$ink
         // A sentence with marks: `**…**` is bold, and `[…](settings)`
-        // gives its words the look of the `Run` named `settings`.
+        // gives its words the look of the `Run` named `settings`. A tap
+        // on them opens the settings page; one on the guide's words
+        // opens its address in the system's browser.
         Label helpBody font_color=$ink, wrap=true, width=fill, text=rich"""
                 Add a note with the **first button**.
                 Pick a language in the [settings](settings).
+                Read the [guide](guide) on the web.
             """ {
-            Run settings .Link
+            Run settings .Link, on:activate=openSettings
+            Run guide .Link, url="https://example.com/guide"
         }
         Button closeHelp .Plain text="Close"
     }
