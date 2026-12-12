@@ -1488,6 +1488,24 @@ fn untranslated_in_item(item: &AstItem, found: &mut Vec<(u32, String)>) {
     }
 }
 
+/// The names a Label's `text=rich"…"` writes as boxes (`{name}`), a name
+/// each time it is written; none for a Label with no sentence, or one
+/// that does not read (its error is the sentence's).
+///
+/// Needed before the Label's children are built: a box written more than
+/// once gets a copy for each place after the first.
+fn sentence_boxes(n: &AstNode) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    if let Some(AstValue::Rich { text, .. }) = n.props.iter().find(|p| p.key == "text").map(|p| &p.value) {
+        let _ = crate::sentence::read_sentence(text, |piece, _| {
+            if let crate::sentence::SentencePiece::Child(name) = piece {
+                names.push(name.to_string());
+            }
+        });
+    }
+    names
+}
+
 fn untranslated_in_value(v: &AstValue, found: &mut Vec<(u32, String)>) {
     match v {
         AstValue::Str { text, key: None, line } => {
@@ -5828,7 +5846,6 @@ impl<'a> Compiler<'a> {
         let children: Vec<NodeId> = self.page.children(label).filter(|child| self.page.nodes[*child].kind != Kind::Run).collect();
         for (index, name) in names.iter().enumerate() {
             if names[..index].contains(name) {
-                self.error("G2035", line, format!("`{{{name}}}` is written twice — a box sits in one place in the line; write a second child for a second place"));
                 continue;
             }
             let Some(&child) = children.iter().find(|child| self.page.str(self.page.nodes[**child].name) == name) else {
@@ -5843,14 +5860,33 @@ impl<'a> Compiler<'a> {
             if matches!(placement.valign, Align::Start | Align::End) {
                 self.error("G2034", child_line, format!("`{name}` sits in a line: on the baseline as a letter does, or with `valign=center` in the middle of the letters — a line has no top or bottom for it until its words are laid out"));
             }
+            if names.iter().filter(|written| *written == name).count() > 1 && !self.does_nothing_by_itself(child) {
+                self.error("G2035", line, format!("`{{{name}}}` is written more than once, and `{name}` can be pressed, focused or changed by a `when` or an `on:` line — each place would do it alone; write a child for each place (`{name}` and `{name}Again`)"));
+            }
         }
         for child in children {
             let name: &str = self.page.str(self.page.nodes[child].name);
-            if !names.iter().any(|written| written == name) {
+            // A copy for a second place (`save#2`) is the compiler's.
+            let written: &str = name.split_once('#').map_or(name, |(base, _)| base);
+            if !names.iter().any(|named| named == written) {
                 let name: String = if name.is_empty() { self.page.str(self.page.nodes[child].type_name).to_string() } else { name.to_string() };
                 self.error("G2036", self.page.nodes[child].line, format!("`{name}` is inside a Label whose text is a sentence, and the sentence does not name it — write `{{{name}}}` where it sits in the line, or move it beside the Label"));
             }
         }
+    }
+
+    /// Whether nothing happens to `node` and the nodes in it by
+    /// themselves: none can be pressed or focused, and none has a `when`
+    /// or an `on:` line.
+    ///
+    /// Needed for a box a sentence writes more than once: its copies are
+    /// one picture at several places, and a press or a hover on one would
+    /// change that one alone.
+    fn does_nothing_by_itself(&self, node: NodeId) -> bool {
+        std::iter::once(node).chain(self.page.descendants(node)).all(|id| {
+            let n: &Node = &self.page.nodes[id];
+            !n.kind.is_press_surface() && !n.focusable && n.whens.1 == 0 && n.handlers.1 == 0
+        })
     }
 
     fn prop_checked(&mut self, p: &AstProp, kind: Option<Kind>) -> Option<Prop> {
@@ -7439,6 +7475,7 @@ impl<'a> Compiler<'a> {
                 self.error("G2028", c.line, format!("a `Run` holds nothing — it formats its Label's words, it is not a box; put `{}` beside the Label", c.type_word));
             }
         }
+        let box_places: Vec<String> = if kind == Kind::Label { sentence_boxes(n) } else { Vec::new() };
         for c in &n.children {
             match c {
                 AstItem::Node(c) if c.type_word == "when" || c.type_word == "transition" || c.type_word == "theme" => {}
@@ -7591,6 +7628,17 @@ impl<'a> Compiler<'a> {
                 AstItem::Node(c) => {
                     let child = self.node(c, Some(kind), None);
                     tmp.children.push(child);
+                    // A box the Label's sentence writes more than once: a
+                    // copy for each place after the first (`save#2`, …),
+                    // laid out, drawn and placed as any child.
+                    if let Some(name) = &c.name {
+                        let places: usize = box_places.iter().filter(|written| *written == name).count();
+                        for place in 2..=places {
+                            let copy: AstNode = AstNode { name: Some(format!("{name}#{place}")), ..c.clone() };
+                            let child = self.node(&copy, Some(kind), None);
+                            tmp.children.push(child);
+                        }
+                    }
                 }
                 AstItem::Assign { key, line, .. } => {
                     self.error("G0022", *line, format!("`{key} = …` is only legal inside a `when` block"));

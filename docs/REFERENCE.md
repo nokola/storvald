@@ -3789,7 +3789,13 @@ View saved {
   `valign=center` puts its middle in the middle of the small letters.
   A taller box makes its line taller, and a box that is `gone` takes no
   room. It is drawn and pressed where its line put it, as any child is,
-  and a translation moves it with its words.
+  and a translation moves it with its words. A picture may be written
+  more than once (`rich"Press {save} to save, not {save} to wait"`): the
+  build makes a copy for each place after the first (`save#2`), and a
+  write from code reaches `save`, the first. A box that can be pressed,
+  or has a `when` or an `on:` line, is written once (`G2035`): give each
+  place its own child. A translation writes a box as often as the
+  English does.
 
   ```kdl
   View note {
@@ -3829,7 +3835,7 @@ View saved {
   `G2027` (no `Run` for a `[…](name)`), `G2028` (a `Run` with no name,
   outside a Label, or naming no words), `G2029` (a `{name}` that names no
   child), `G2030` (a value with no text), `G2033` to `G2036` (a box with `fill`, with
-  `valign=top` or `bottom`, named twice, or a child the sentence does not
+  `valign=top` or `bottom`, one that can be pressed written twice, or a child the sentence does not
   name).
 
 ## Rich text from code (`RichText`)

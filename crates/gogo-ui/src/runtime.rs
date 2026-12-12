@@ -4000,7 +4000,7 @@ impl Runtime {
                 let value = |name: &str| self.sentence_value(page, &sentence, name);
                 // A box in the line: the Label's child of that name that
                 // is no `Run` (the build checked there is one).
-                let child = |name: &str| page.children(sentence.label).find(|child| page.nodes[*child].kind != Kind::Run && page.str(page.nodes[*child].name) == name);
+                let child = |name: &str, place: usize| page.children(sentence.label).find(|child| page.nodes[*child].kind != Kind::Run && crate::sentence::is_box_place(page.str(page.nodes[*child].name), name, place));
                 let shown: &str = if is_translated { translation.unwrap_or(english) } else { english };
                 let read: Result<(), crate::sentence::SentenceError> = crate::sentence::build_sentence(&mut rich, shown, run_format, value, child);
                 // The build checked the English sentence: only a

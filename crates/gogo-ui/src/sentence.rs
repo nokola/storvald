@@ -249,7 +249,24 @@ pub fn check_translation(english: &str, translated: &str) -> Result<(), String> 
     if let Some(added) = ours.iter().find(|name| !theirs.contains(name)) {
         return Err(format!("the translation has {}, which the English sentence does not", added.spelled()));
     }
+    let english_boxes: Vec<&str> = boxes_of(english);
+    let translated_boxes: Vec<&str> = boxes_of(translated);
+    if let Some(name) = english_boxes.iter().find(|name| english_boxes.iter().filter(|n| n == name).count() != translated_boxes.iter().filter(|n| n == name).count()) {
+        return Err(format!("the translation writes `{{{name}}}` {} times, the English sentence {} — a box is written as often as in the English, which the build made its copies for", translated_boxes.iter().filter(|n| *n == name).count(), english_boxes.iter().filter(|n| *n == name).count()));
+    }
     Ok(())
+}
+
+/// The names `sentence` writes as boxes, each time it writes one; none
+/// when it does not read.
+fn boxes_of(sentence: &str) -> Vec<&str> {
+    let mut boxes: Vec<&str> = Vec::new();
+    let _ = read_sentence(sentence, |piece, _| {
+        if let SentencePiece::Child(name) = piece {
+            boxes.push(name);
+        }
+    });
+    boxes
 }
 
 /// Builds `sentence` into `out`, emptied first: its letters in the
@@ -265,8 +282,29 @@ pub fn check_translation(english: &str, translated: &str) -> Result<(), String> 
 ///
 /// Returns an error, with `out` holding the sentence up to it, when the
 /// sentence does not read.
-pub(crate) fn build_sentence<'v>(out: &mut RichText, sentence: &str, run_format: impl Fn(&str) -> TextFormat, value: impl Fn(&str) -> &'v str, child: impl Fn(&str) -> Option<NodeId>) -> Result<(), SentenceError> {
+/// The boxes of a sentence whose places are counted
+/// (`build_sentence`): a box written past them is laid out at its first
+/// place's copy.
+const BOXES_COUNTED: usize = 16;
+
+/// Whether `written`, a child's name, is the child for the `place`-th
+/// `{name}` of a sentence: `name` for the first, `name#2` for the second.
+///
+/// Needed to find the copies the compiler made for a box written more
+/// than once, with no name made for the search.
+pub(crate) fn is_box_place(written: &str, name: &str, place: usize) -> bool {
+    if place == 1 {
+        return written == name;
+    }
+    written.strip_prefix(name).and_then(|rest| rest.strip_prefix('#')).and_then(|digits| digits.parse::<usize>().ok()) == Some(place)
+}
+
+pub(crate) fn build_sentence<'v>(out: &mut RichText, sentence: &str, run_format: impl Fn(&str) -> TextFormat, value: impl Fn(&str) -> &'v str, child: impl Fn(&str, usize) -> Option<NodeId>) -> Result<(), SentenceError> {
     out.clear();
+    // The boxes written so far, to count each one's place: the third
+    // `{save}` is `save#3`.
+    let mut written: [&str; BOXES_COUNTED] = [""; BOXES_COUNTED];
+    let mut count: usize = 0;
     read_sentence(sentence, |piece, marks| {
         let mut format: TextFormat = marks.run.map_or(TextFormat::PLAIN, &run_format);
         format.is_bold |= marks.is_bold;
@@ -279,7 +317,12 @@ pub(crate) fn build_sentence<'v>(out: &mut RichText, sentence: &str, run_format:
             }
             // A name that is no child is a build error (G2029).
             SentencePiece::Child(name) => {
-                if let Some(node) = child(name) {
+                let place: usize = 1 + written[..count.min(BOXES_COUNTED)].iter().filter(|before| **before == name).count();
+                if count < BOXES_COUNTED {
+                    written[count] = name;
+                }
+                count += 1;
+                if let Some(node) = child(name, place) {
                     out.push_box(node, &format);
                 }
             }
@@ -290,6 +333,27 @@ pub(crate) fn build_sentence<'v>(out: &mut RichText, sentence: &str, run_format:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A translation writes a box as often as the English does, the build
+    /// having made the copies from the English; a value any number of
+    /// times.
+    #[test]
+    fn a_translation_writes_a_box_as_often_as_the_english() {
+        assert!(check_translation("Press {save} or {save}.", "Drücke {save} oder {save}.").is_ok());
+        assert!(check_translation("Press {save} or {save}.", "Drücke {save}.").is_err());
+        assert!(check_translation("Press {save}.", "Drücke {save} {save}.").is_err());
+        assert!(check_translation("Saved {$name}.", "{$name}: {$name} gespeichert.").is_ok());
+    }
+
+    /// The child for each place of a box: `save`, then `save#2`, `save#3`.
+    #[test]
+    fn each_place_of_a_box_is_its_own_child() {
+        assert!(is_box_place("save", "save", 1));
+        assert!(is_box_place("save#2", "save", 2));
+        assert!(!is_box_place("save#2", "save", 1));
+        assert!(!is_box_place("save", "save", 2));
+        assert!(!is_box_place("saved#2", "save", 2));
+    }
 
     /// The pieces of `sentence`, each as `(piece, bold, italic, run)`.
     fn pieces(sentence: &str) -> Vec<(SentencePiece<'_>, bool, bool, Option<&str>)> {
@@ -367,7 +431,7 @@ mod tests {
     fn a_sentence_is_built_in_its_formats_and_values_are_kept_apart() {
         let link: TextFormat = TextFormat { is_underlined: true, ..TextFormat::PLAIN };
         let mut out: RichText = RichText::new();
-        build_sentence(&mut out, "Saved to **{$file}** in [docs](docs).", |run| if run == "docs" { link.clone() } else { TextFormat::PLAIN }, |name| if name == "file" { "notes.md" } else { "" }, |_| None).expect("reads");
+        build_sentence(&mut out, "Saved to **{$file}** in [docs](docs).", |run| if run == "docs" { link.clone() } else { TextFormat::PLAIN }, |name| if name == "file" { "notes.md" } else { "" }, |_, _| None).expect("reads");
         assert_eq!(out.text(), "Saved to notes.md in docs.");
         let rich = out.as_rich_str();
         let formats: Vec<(String, TextFormat)> = rich.spans().map(|(bytes, format)| (rich.text()[bytes].to_string(), rich.format(format).clone())).collect();

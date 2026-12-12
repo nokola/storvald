@@ -1531,17 +1531,20 @@ View page {
 }
 ```
 
-## G2035 — a sentence's `{name}` written twice
+## G2035 — a box a sentence writes more than once that can be pressed
 
-A box is one node, and a node sits in one place. A second place in the
-line takes a second child.
+A picture can sit at several places in one sentence: the build makes a
+copy of it for each place after the first. A box that can be pressed or
+focused, or that a `when` or an `on:` line changes, cannot: a press or a
+hover on one place would show on that place alone, and code's handler
+could not tell which was pressed. Give each place its own child.
 
 Wrong:
 
 ```kdl error=G2035
 View page {
-    Label saved text=rich"{done} Saved {done}" {
-        Rectangle done 12x12, color=#40C057
+    Label saved text=rich"{undo} to go back, {undo} again for more" {
+        Button undo text="Undo", on:activate=undoOnce
     }
 }
 ```
@@ -1550,9 +1553,9 @@ Fix:
 
 ```kdl
 View page {
-    Label saved text=rich"{done} Saved {again}" {
-        Rectangle done 12x12, color=#40C057
-        Rectangle again 12x12, color=#40C057
+    Label saved text=rich"{undo} to go back, {undoMore} again for more" {
+        Button undo text="Undo", on:activate=undoOnce
+        Button undoMore text="Undo", on:activate=undoOnce
     }
 }
 ```

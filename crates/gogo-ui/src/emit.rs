@@ -826,7 +826,9 @@ fn name_entries(page: &Page, prefix: &str) -> Result<Vec<(String, NameEntry)>, S
                 None => continue,
             }
         };
-        if local.contains('/') || local.starts_with('#') || local.is_empty() {
+        // `#1/…`: an unnamed instance; `save#2`: a copy the compiler made
+        // for a box a sentence writes twice, which code reaches by `save`.
+        if local.contains('/') || local.contains('#') || local.is_empty() {
             continue;
         }
         let field = field_name(local);

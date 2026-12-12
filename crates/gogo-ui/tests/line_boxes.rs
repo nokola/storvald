@@ -243,8 +243,9 @@ fn a_translation_moves_a_box_with_its_words() {
     assert_eq!(fx.in_note("save").x, Epx(0.0));
 }
 
-/// A box in a line that is not there, written twice, sized `fill`, at
-/// the line's top, or a child the sentence does not name, does not build.
+/// A box in a line that is not there, sized `fill`, at the line's top, a
+/// Button or a picture with a `when` written twice, or a child the
+/// sentence does not name, does not build; a picture written twice does.
 ///
 /// Red when any of them builds.
 #[test]
@@ -254,7 +255,36 @@ fn a_box_that_has_no_place_in_its_line_does_not_build() {
     assert!(has(with("Press {save} now.", "Rectangle keep 12x12"), "G2029"));
     assert!(has(with("Press {save} now.", "Rectangle save width=fill, height=12"), "G2033"));
     assert!(has(with("Press {save} now.", "Rectangle save 12x12, valign=top"), "G2034"));
-    assert!(has(with("Press {save} or {save} now.", "Rectangle save 12x12"), "G2035"));
+    assert!(has(with("Press {save} or {save} now.", "Button save 24x24"), "G2035"));
+    assert!(has(with("Press {save} or {save} now.", "Rectangle save 12x12 { when hovered { color=#FF0000 } }"), "G2035"));
+    assert_eq!(errors(&with("Press {save} or {save} now.", "Rectangle save 12x12")), Vec::<String>::new());
     assert!(has(with("Press now.", "Rectangle save 12x12"), "G2036"));
     assert_eq!(errors(&with("Press {save} now.", "Rectangle save 12x12, valign=center")), Vec::<String>::new());
+}
+
+/// A picture a sentence writes twice sits at both places: the build made
+/// a copy for the second (`note#2`'s `save#2`), of the same size, further
+/// along the line; a page's names leave the copy out.
+///
+/// Red when the second place shows nothing, or both sit at one place.
+#[test]
+fn a_picture_written_twice_sits_at_each_place() {
+    let fx: Fx = Fx::new(r#"
+View v {
+    Column col halign=left, valign=top {
+        Label note wrap=true, width=400, text=rich"Press {save} to save, not {save} to wait." {
+            Rectangle save 12x12
+        }
+    }
+}
+"#);
+    // "Press " is 6 letters; then the first box, 12 epx, and " to save,
+    // not ", 14 letters.
+    assert_eq!(fx.in_note("save"), RectEpx::new(6.0 * LETTER, LINE - 12.0, 12.0, 12.0));
+    assert_eq!(fx.in_note("save#2"), RectEpx::new(20.0 * LETTER + 12.0, LINE - 12.0, 12.0, 12.0));
+    let rich = fx.rt.rich_of(&fx.page, fx.id("note")).expect("a sentence");
+    assert_eq!(rich.boxes().len(), 2);
+    assert_ne!(rich.boxes()[0].node, rich.boxes()[1].node, "each place its own node");
+    let module: String = gogo_ui::emit::emit_rust(&fx.page, "note_page").expect("emits");
+    assert_eq!(module.matches("pub save").count(), 1, "code reaches `save`; the copy has no name of its own");
 }

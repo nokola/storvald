@@ -201,7 +201,7 @@ pub const REGISTRY: &[(&str, &str)] = &[
     ("G2031", "a sentence in a row of a `repeat`, not built yet"),
     ("G2033", "a box in a sentence's line with `fill`"),
     ("G2034", "a box in a sentence's line with `valign=top` or `bottom`"),
-    ("G2035", "a sentence's `{name}` written twice"),
+    ("G2035", "a box a sentence writes more than once that can be pressed, focused or changed by itself"),
     ("G2036", "a child of a sentence's Label that the sentence does not name"),
     ("G3002", "an automatic (value-driven) slot property assigned — the control drives it"),
     ("G3005", "one target posed from both screen vocabularies — a class and an orientation can hold at once; compose or pick one"),
