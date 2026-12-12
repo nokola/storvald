@@ -64,8 +64,21 @@ pub struct PageEvent<'a, H> {
 }
 
 impl<'a, H> PageEvent<'a, H> {
-    fn new(handler: H, kind: EventKind, node: NodeId, prevented: &'a Cell<bool>) -> PageEvent<'a, H> {
-        PageEvent { handler, kind, node, default: DefaultAction(prevented) }
+    /// An event code makes and hands to a page's `handle` itself: a
+    /// test's, or a host's of its own.
+    ///
+    /// Needed because a page event has a field of TurboDot's own (what
+    /// `prevent_default` keeps from happening). TurboDot does nothing after
+    /// the handler of an event made here, so `prevent_default` on it
+    /// changes nothing.
+    pub fn new(handler: H, kind: EventKind, node: NodeId) -> PageEvent<'a, H> {
+        PageEvent { handler, kind, node, default: DefaultAction(None) }
+    }
+
+    /// An event TurboDot hands to a handler, then reads `prevented` to know
+    /// whether to do what it does after it.
+    fn with_default(handler: H, kind: EventKind, node: NodeId, prevented: &'a Cell<bool>) -> PageEvent<'a, H> {
+        PageEvent { handler, kind, node, default: DefaultAction(Some(prevented)) }
     }
 
     /// Keeps TurboDot from what it does after this handler returns: it
@@ -78,7 +91,9 @@ impl<'a, H> PageEvent<'a, H> {
     ///
     /// Does nothing on an event TurboDot does nothing after.
     pub fn prevent_default(&self) {
-        self.default.0.set(true);
+        if let Some(prevented) = self.default.0 {
+            prevented.set(true);
+        }
     }
 }
 
@@ -88,7 +103,7 @@ impl<'a, H> PageEvent<'a, H> {
 /// Equal to any other: it is no part of what the user did, so two
 /// events of one press compare equal.
 #[derive(Clone, Copy, Debug)]
-struct DefaultAction<'a>(&'a Cell<bool>);
+struct DefaultAction<'a>(Option<&'a Cell<bool>>);
 
 impl PartialEq for DefaultAction<'_> {
     fn eq(&self, _other: &DefaultAction<'_>) -> bool {
@@ -1307,7 +1322,7 @@ fn hear_signals_of<H: HandlerName + 'static>(kept: &mut dyn Any, takes_input: bo
     let prevented: Cell<bool> = Cell::new(false);
     for (node, handler) in kept.drain(..) {
         if takes_input {
-            handle(PageEvent::new(handler, EventKind::Activate, node, &prevented));
+            handle(PageEvent::with_default(handler, EventKind::Activate, node, &prevented));
         }
     }
 }
@@ -1454,10 +1469,10 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
         let prevented: Cell<bool> = Cell::new(false);
         if route_to_widgets(self.0.widgets(), host, event, &mut heard) {
             for handler in heard.drain() {
-                self.0.handle(host, PageEvent::new(handler, event.kind, event.node, &prevented));
+                self.0.handle(host, PageEvent::with_default(handler, event.kind, event.node, &prevented));
             }
         } else if let Some(handler) = self.1.handler_of(host.ui, event) {
-            self.0.handle(host, PageEvent::new(handler, event.kind, event.node, &prevented));
+            self.0.handle(host, PageEvent::with_default(handler, event.kind, event.node, &prevented));
         }
         open_run_url(host, event, &prevented);
     }
@@ -1593,10 +1608,10 @@ impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
         let prevented: Cell<bool> = Cell::new(false);
         if route_to_widgets(self.0.widgets(), host, event, &mut heard) {
             for handler in heard.drain() {
-                self.0.handle(host, PageEvent::new(handler, event.kind, event.node, &prevented));
+                self.0.handle(host, PageEvent::with_default(handler, event.kind, event.node, &prevented));
             }
         } else if let Some(handler) = self.1.handler_of(host.ui, event) {
-            self.0.handle(host, PageEvent::new(handler, event.kind, event.node, &prevented));
+            self.0.handle(host, PageEvent::with_default(handler, event.kind, event.node, &prevented));
         }
         open_run_url(host, event, &prevented);
     }
