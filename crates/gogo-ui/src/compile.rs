@@ -1486,6 +1486,10 @@ fn untranslated_in_item(item: &AstItem, found: &mut Vec<(u32, String)>) {
     }
 }
 
+/// A widget's states, as its contract declares them: its own (`state`)
+/// and the built-in ones it takes (`state_builtin`).
+type ContractStates = (Vec<String>, Vec<String>);
+
 /// The names a Label's `text=rich"…"` writes as boxes (`{name}`), a name
 /// each time it is written; none for a Label with no sentence, or one
 /// that does not read (its error is the sentence's).
@@ -6883,7 +6887,7 @@ impl<'a> Compiler<'a> {
                 // its wear stays unchecked). A declared custom state
                 // also feeds the D2 advisory.
                 if def.for_target.is_none() && !def.whens.is_empty() {
-                    let wearer: Option<(String, Option<(Vec<String>, Vec<String>)>)> = if *from_instance {
+                    let wearer: Option<(String, Option<ContractStates>)> = if *from_instance {
                         self.widget_stack.last().and_then(|w| self.widgets.get(w)).filter(|d| d.has_contract()).map(|d| (self.widget_stack.last().cloned().unwrap_or_default(), Some((d.states.clone(), d.state_builtins.clone()))))
                     } else if kind.is_press_surface() || matches!(kind, Kind::Slider | Kind::Input) {
                         Some((n.type_word.clone(), None))
