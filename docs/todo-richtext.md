@@ -2211,6 +2211,44 @@ For goal 5, PROPOSED by Claude, not agreed:
         Label: the spelling of A, in the place gogo already has for an
         app's looks. A Label's own `Run h2` wins over its style's, word
         by word, as a node's own words win over its style's.
+      - The user, 2026-12-13: "Rt9 - I'm thinking new format or style
+        keyword. The markdown style surface is large enough imo for it.
+        How do we do global styles in gogo like accent colors or light
+        dark theme?" Answered from REFERENCE.md "Themes", "Named colors"
+        and "Theme type defaults": `$tokens` with `theme dark { … }`
+        blocks, the built-in color names that flip under `dark`, page
+        defaults (`theme { font_size = 15 }`), and every control of a kind
+        (`theme { Button .AppButton }`); nothing holds Markdown's parts.
+        PROPOSED by Claude 2026-12-13, not agreed, in place of the
+        `for=Label` style above: a keyword of its own, `markdown`, for
+        the looks of Markdown's parts, given to every Label and Document
+        by a page default and to one node by a word:
+        ```
+        markdown Reader {
+            h2 font_size=22, font_color=$accent
+            link font_color=$accent, underline=false
+            code font="res://fonts/Mono.ttf"
+            code_block background=$codeTint, corner_radius=4
+        }
+        theme { markdown = Reader }
+        Document changelog markdown=Plain
+        ```
+        Why a keyword and not a style: the parts are text looks (`h1` to
+        `h6`, `code`, `link`, `quote`) and block looks a `Run` cannot
+        hold (a block of code's plate, a quote's bar, a list's bullet and
+        room, a rule, the room between blocks, pictures and tables
+        later); a style holds `when` and `transition` only. Why not
+        `format`: code's word for one run's look is `TextFormat`, and
+        this is many parts and blocks. A part is a line inside the
+        block, from a closed list the build checks (an unknown part
+        lists the real ones). `$tokens` in it follow the theme variant.
+        Forks for the user: (1) the word: `markdown` (Claude's pick) or
+        `format`; (2) `Run h2` on a Label and a Document: kept as a
+        one-node change (A, the user's earlier pick), or dropped once
+        `markdown` exists (one way to do one thing; a one-off is
+        `markdown Notes extends=Reader { h2 font_size=20 }`), Claude
+        leans to dropping; (3) block looks in the same block (Claude's
+        pick) or a second keyword. Not built.
     - "Why a picture ![]() no longer build? Am I missing something?"
       It never built in a file: before `c61253e`, `![logo](logo.png)` was
       refused ("`(logo.png)` after `[…]` names no `Run`"). What changed
