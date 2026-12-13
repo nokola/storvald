@@ -77,9 +77,9 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT4: A picture or a widget inside a line | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; built 2026-12-12 overnight (step 4); a box written more than once and a box in a rich text code writes built 2026-12-12; GitHub's runs of `48e6a0c` and `0b76f48` read (a compile's rise fixed in `1654d05`, the list page's open in `5d3bf10`); was TODO | DESIGN | "Press ✓ to save" with the app's own picture cannot be written |
 | RT5: Rich text from Rust | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): with RT2, looks in each rich text; built 2026-12-12 overnight (step 2): `set_rich`, `append_rich`, `rich_of`; a look by a style's name built overnight (step 3): `style_look`; GitHub's run of it red for `set_screen`, fixed in step 4; GitHub's run after the fix green (`2480e57`); `TextLook` renamed `TextFormat` (the user's idea) and a format that names its style (`TextFormat::of_style`) built 2026-12-12, GitHub's run green (`1c57e09`); was TODO | DESIGN | a reply or a file read at run time shows as plain text |
 | RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); built 2026-12-11: a short label laid out once for its measures and its draw, a lay-out that answers every width that breaks its lines the same, `#bold` and `#italic` out of a lay-out's key; the user 2026-12-11 picked groups of paragraphs of a few KB (open point 12), built 2026-12-11; PENDING - how long kept lay-outs live: measured 2026-12-11 (today's rule makes a scroll of a long text wait 229 ms); the user 2026-12-12: build the proposed rule (drop by use), built 2026-12-12; GitHub's run of `6f3c2fc` green; was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
-| RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the list of blocks, built with RT9 overnight (step 5); the user 2026-12-09: gigabytes are left room for, megabytes are built; was TODO | DESIGN | a big file is laid out whole before its first line shows |
+| RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the list of blocks, built with RT9 overnight (step 5); the user 2026-12-09: gigabytes are left room for, megabytes are built; the user 2026-12-13: a `Document` kind "sounds good", the other shapes asked for (PROPOSED in the entry); was TODO | DESIGN | a big file is laid out whole before its first line shows |
 | RT8: Editing | P3 | <span style='color:orange'>LATER</span> | DESIGN | an Input is one line of plain text |
-| RT9: Markdown and other text made at run time | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, `pulldown-cmark`; the reader in gogo, its feature on by default; the formats' defaults in gogo; the reader built 2026-12-12 (`read_markdown`, `Blocks`, `write_rich`); a Label that shows Markdown (`markdown=true`, `set_markdown`) built 2026-12-12 (`7278c91`); a press on a link built 2026-12-12 (`7bb5932`); GitHub's run of `fa57a44`: tests passed, perf red, causes in todo-perf.md PF17; PENDING - the view of the blocks in view, a theme word for code's font, one mark language for a file and code built 2026-12-12 (the user's yes), GitHub's run green (`cad5f43`); was TODO | DESIGN | a Markdown file and an AI's reply show their stars |
+| RT9: Markdown and other text made at run time | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, `pulldown-cmark`; the reader in gogo, its feature on by default; the formats' defaults in gogo; the reader built 2026-12-12 (`read_markdown`, `Blocks`, `write_rich`); a Label that shows Markdown (`markdown=true`, `set_markdown`) built 2026-12-12 (`7278c91`); a press on a link built 2026-12-12 (`7bb5932`); GitHub's run of `fa57a44`: tests passed, perf red, causes in todo-perf.md PF17; PENDING - the view of the blocks in view, a theme word for code's font, one mark language for a file and code built 2026-12-12 (the user's yes), GitHub's run green (`cad5f43`); the user's review 2026-12-13: `Run h2` hides what it does, a picture in a file (PROPOSED in the entry); was TODO | DESIGN | a Markdown file and an AI's reply show their stars |
 | RT10: A tap on a part of a text | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; the user 2026-12-09: a `Run` takes `url=` for a hyperlink; built 2026-12-12 overnight (step 4); GitHub's runs read, the list page's open accepted (the user 2026-12-12); `url=` with `on:activate=` and `event.prevent_default()` built 2026-12-12, GitHub's run green (`1c57e09`); links code writes and `on:run_activate=` built 2026-12-12 (`7bb5932`); GitHub's run of `5176b98`: tests passed, perf red, cause in todo-perf.md PF17; PENDING - Tab and Enter on a `Run`, a look for code's links, a link and its address in one call built 2026-12-12 (`7188476`); was TODO | DESIGN | a link in a sentence is a Button between two Labels |
 | RT11: Order of building | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): steps 2 to 5 in order, built overnight 2026-12-12; was TODO | DESIGN | — |
 | RT12: Storvald as a viewer and an editor of code and rich text | P2 | <span style='color:red'>TODO</span> the user 2026-12-11: "Not sure when exactly"; kept in view for every point | DESIGN | Storvald's window cannot show a source file to read, select and copy from |
@@ -1616,6 +1616,74 @@ For goal 5, PROPOSED by Claude, not agreed:
       that the file never declares as gogo's. `Run code font=$mono`
       already does it where the reader sees it. Proposed: no theme word;
       a Markdown Label's `Run code` gives code its font.
+    - The user, 2026-12-13: "Document control sounds good. What are other
+      options considering long term ergonomics, ideal case, performance,
+      selection, editing?"
+      PROPOSED by Claude 2026-12-13, not agreed. The other shapes:
+      - **Label grows up**: a Label with a long text lays out only what
+        is in view. Against: a Label that turns into a scroller past
+        some length; `height=hug` of 10 MB needs every height.
+      - **B above, a Scroll of Labels.**
+      - **A List of blocks**, a template for each kind of block: a List
+        already lays out only the rows in view (D121); a code block's
+        template could hold a copy Button. For: every block's look is
+        plain gogo. Against: a selection across rows needs the rows to
+        talk to each other (Flutter's `SelectionArea`), and a row that
+        scrolls out is dropped with its part of the selection; nodes for
+        every block in view; Enter in a paragraph removes one row and
+        adds two.
+      - **The program keeps the text, the view asks by range** (a trait:
+        how many blocks, a block's text, a guessed height): for a file of
+        gigabytes or an editor with its own rope. Goes with any shape.
+      - Claude's pick: A, one `Document` that lays out its text blocks
+        itself, so one selection and one caret cover them all, and whose
+        other blocks (a picture, a table, a code block's copy Button)
+        are nodes from a template, each laid out as one block, as Apple's
+        TextKit 2 (views for attachments) and WPF (`BlockUIContainer`)
+        do. It keeps its own text by default; the range API leaves room
+        for a program's.
+      Choices inside A, each with Claude's pick:
+      - Scrolling: it scrolls itself and takes statics (a header above
+        the text that scrolls with it), as a List does (D121).
+      - Reading: one fast pass finds where blocks end; a block's marks
+        are read when it first comes into view.
+      - Heights: a block laid out keeps its height; others are guessed
+        from their letters and the width; the line at the top of the
+        view stays still when a guess above it is corrected (browsers'
+        scroll anchoring). Sums in a list for megabytes; a tree when an
+        edit in a long text must move them.
+      - Memory: lay-outs only near the view (RT6 measured 40 bytes kept
+        for a byte laid out: 1 MB laid out whole holds 40 MB).
+      - Selection: two places in the SOURCE text (a byte newtype), not in
+        laid-out lines, so selecting all of 10 MB and copying it lays
+        nothing out. Copy gives the words as shown (no stars), as a
+        browser does; code may ask for the source. Mouse: drag, double
+        click a word, triple click a paragraph, shift click; touch: a
+        long press and two handles.
+      - Editing: the source text is the truth. An edit changes the
+        source; only the blocks it touches are read and laid out again;
+        undo is a list of source changes; a caret and a selection are
+        anchors that move with edits (Zed's word). Plain and code text
+        first (RT8); Markdown edited in place later (the block with the
+        caret shows its marks, as Typora and Obsidian do). The other
+        model, blocks as the truth (WPF's `RichTextBox`, ProseMirror),
+        makes Markdown an export and needs an editor of structure.
+      - Looks: the same slot words as a Label (RT9, the user's review
+        2026-12-13).
+      - Code: `set_markdown` and `set_text` (the call says Markdown or
+        plain: a log with stars must not turn italic); a call that adds
+        to the last block, for a reply that grows; the selection;
+        scrolling to a place; a link's press on `on:run_activate=`.
+      - Name: `Document`. The docs call a `.gogo` file "a document" in a
+        few places ("document-level" styles): those would say "file".
+      - Build order: a read-only view of megabytes (blocks, guessed
+        heights, scroll, links, looks); selection and copy; pictures
+        (RT9, C) and other blocks; editing (RT8); the tree and the mapped
+        file when a program needs gigabytes.
+      Check (added): a 10 MB Markdown file's first screen timed; a scroll
+      to its end with only blocks in view laid out; select all and copy
+      with no lay-out; a reply fed word by word lays out one paragraph a
+      frame.
 
 - P3 · <span style='color:orange'>LATER</span> · **RT8: Editing.**
   Today an Input is one line of plain text; a key in it allocates 3 to
@@ -1978,6 +2046,64 @@ For goal 5, PROPOSED by Claude, not agreed:
       compiling the controls page +0.060 %); leaving a page and coming
       back −0.34 %. Windows' and the packages' test jobs passed (Linux and
       macOS red as before, SV119).
+  - The user's review 2026-12-13 of the build above:
+    - "Hmm "run h2..." feels like hidden action at distance. Options?"
+      What goes wrong: a `Run` is a part of the sentence that the text
+      points at (`[words](name)`); `Run h2` is the look of every
+      second-level heading, and only its name says so. A `Run` named
+      `code` for `[see the code](code)` also restyles every piece of
+      code in the Label.
+      PROPOSED by Claude 2026-12-13, not agreed:
+      - A. Keep `Run h2`: nothing new; the name carries the meaning.
+      - B. **Slot words, as the built-in Slider's**: `Label notes
+        slot.h2.font_size=22, slot.link.font_color=$accent`, in a
+        `for=Label` style too, and `theme { Label .Notes }` for every
+        Label. For: gogo's one way to restyle a part of a control
+        (D109); the build checks the part and the word (G3002 lists
+        them); a theme gives every Markdown text the app's look, which
+        also answers the code-font question under RT7
+        (`slot.code.font=$mono` in the theme's Label style); a `when` on
+        the Label can change a part (`when selected
+        slot.link.font_color=white`, for a picked row); `Run code` is a
+        plain `Run` again. Against: a Slider's slots are boxes, these
+        are letters (text words only); several words on one part repeat
+        its prefix (a style holds them); code changes a part through a
+        `$token`, not by setting a `Run`'s word as today (a setter later
+        if a program needs one).
+      - C. A line word in the Label's body: `format h2 font_size=22`
+        (lowercase, like `when`). For: reads as what it does. Against: a
+        second way to restyle a part beside `slot.`.
+      - D. Theme only: `theme { h2 font_size=22 }`. Against: set far
+        from the Label, and one look for every Label.
+      - Claude's pick: B.
+    - "Why a picture ![]() no longer build? Am I missing something?"
+      It never built in a file: before `c61253e`, `![logo](logo.png)` was
+      refused ("`(logo.png)` after `[…]` names no `Run`"). What changed
+      is that a file's text now reads Markdown's other marks; a picture
+      is the one mark still refused, so an author does not see the word
+      "logo" where a picture was meant. Code's Markdown shows the
+      picture's words, as before. What a picture needs that is not
+      there: a box with no node (a picture in a line is a node today,
+      RT4); a size (Markdown gives none, and the size is known only once
+      the picture is loaded); a loader for the address (`res://` and
+      files load today; a web address is new, and loading it tells that
+      server the text was read, which is why mail programs block such
+      pictures).
+      PROPOSED by Claude 2026-12-13, not agreed:
+      - A. Keep: a file refuses it, code shows its words.
+      - B. A file only: the build turns `![logo](res://…)` into a
+        `{name}` box with an `Image` it makes. Saves one line over what
+        works today; a node the file never wrote, with no name for code.
+      - C. **A picture as a part of the text**: the text keeps a picture
+        box (address, words, size once loaded); TurboDot loads `res://`
+        and files; a picture alone on its line is a block; a web address
+        loads only when the program turns it on and gives the loader.
+        Works in a file and in code's Markdown, which is what a README or
+        a help page needs. Built with the `Document` (RT7).
+      - Claude's pick: C with the `Document`; a file refuses a picture
+        until then (a refused text that later builds breaks no program).
+    - "Fanrust - I push": FanRust's commits are the user's to push.
+    - The `Document` question: under RT7.
 
 - P2 · <span style='color:red'>TODO</span> · **RT10: A tap on a part of a text.**
   USER SEES: a link in a sentence is a Button between two Labels today.
