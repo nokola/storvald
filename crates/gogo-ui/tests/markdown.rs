@@ -3,7 +3,7 @@
 #![cfg(feature = "markdown")]
 
 use gogo_ui::markdown::{MarkdownFormats, read_markdown};
-use gogo_ui::rich::{LinkId, RichText, Tap, TextFormat};
+use gogo_ui::rich::{FormatId, LinkId, RichText, Tap, TextFormat};
 use gogo_ui::{BlockKind, Blocks, Color_Straight_Srgb_4xU8_RGBA, Epx};
 
 fn ink() -> Color_Straight_Srgb_4xU8_RGBA {
@@ -14,11 +14,19 @@ fn formats() -> MarkdownFormats {
     MarkdownFormats::new(Epx(15.0), ink())
 }
 
-/// Each block's kind, and its words with their formats.
+/// Each block's kind, and its words with their formats, a link's with
+/// its link (`Blocks::write_block`).
 fn read(source: &str) -> Vec<(BlockKind, Vec<(String, TextFormat)>)> {
     let mut blocks: Blocks = Blocks::new();
     read_markdown(source, &formats(), &mut blocks);
-    blocks.iter().map(|(kind, rich)| (kind, rich.spans().map(|(bytes, format)| (rich.text()[bytes].to_string(), rich.format(format).clone())).collect())).collect()
+    let mut block: RichText = RichText::new();
+    (0..blocks.len())
+        .map(|index| {
+            blocks.write_block(index, &mut block);
+            let rich = block.as_rich_str();
+            (blocks.block(index).0, rich.spans().map(|(bytes, format)| (rich.text()[bytes].to_string(), rich.format(format).clone())).collect())
+        })
+        .collect()
 }
 
 fn words(text: &str, format: &TextFormat) -> (String, TextFormat) {
@@ -141,19 +149,23 @@ fn an_item_of_a_list_with_empty_lines_is_one_block() {
 }
 
 /// Each link gets an id, its place among the links from 0, and keeps its
-/// address; a bold word inside a link is the same link. Written on a
-/// Label, the links keep their ids and addresses.
+/// address; a bold word inside a link is the same link. A block written
+/// alone and the blocks written on a Label keep the links' ids and
+/// addresses.
 ///
 /// Red when a link's words press nothing, two links share an id, or
-/// `write_rich` drops the addresses.
+/// `write_block` or `write_rich` drops the addresses.
 #[test]
 fn a_markdown_link_has_an_id_and_its_address() {
     let mut blocks: Blocks = Blocks::new();
     read_markdown("Read [the **guide**](https://example.com/guide) or [why](https://example.com/why).", &formats(), &mut blocks);
-    let (_, rich) = blocks.block(0);
+    let mut block: RichText = RichText::new();
+    blocks.write_block(0, &mut block);
+    let rich = block.as_rich_str();
     let taps: Vec<(&str, Option<Tap>)> = rich.spans().map(|(bytes, format)| (&rich.text()[bytes], rich.format(format).tap)).collect();
     let link = |id: u32| Some(Tap::Link(LinkId(id)));
     assert_eq!(taps, vec![("Read ", None), ("the ", link(0)), ("guide", link(0)), (" or ", None), ("why", link(1)), (".", None)]);
+    assert_eq!(rich.link_url(LinkId(1)), Some("https://example.com/why"));
     assert_eq!(blocks.link_url(LinkId(0)), Some("https://example.com/guide"));
     assert_eq!(blocks.link_url(LinkId(1)), Some("https://example.com/why"));
     assert_eq!(blocks.link_url(LinkId(2)), None);
@@ -164,4 +176,29 @@ fn a_markdown_link_has_an_id_and_its_address() {
     read_markdown("[only](https://example.com/only)", &formats(), &mut blocks);
     assert_eq!(blocks.link_url(LinkId(0)), Some("https://example.com/only"));
     assert_eq!(blocks.link_url(LinkId(1)), None);
+}
+
+/// A text with more links than a rich text has formats reads, a
+/// paragraph a link, each link with its own id and address, and its
+/// blocks keep a format for each look, not one for each link.
+///
+/// Red when a link's id goes into its format again: the formats grow
+/// with the links, and past 65,536 the program stops.
+#[test]
+fn a_text_with_70000_links_reads_with_few_formats() {
+    let mut source: String = String::new();
+    for _ in 0..70_000 {
+        source.push_str("[a](u)\n\n");
+    }
+    let mut blocks: Blocks = Blocks::new();
+    read_markdown(&source, &formats(), &mut blocks);
+    let (_, rich) = blocks.block(0);
+    assert!(rich.formats().len() <= 2, "{} formats", rich.formats().len());
+    assert_eq!(blocks.len(), 70_000);
+    assert_eq!(blocks.link_url(LinkId(69_999)), Some("u"));
+    let mut block: RichText = RichText::new();
+    blocks.write_block(69_999, &mut block);
+    let last: FormatId = block.as_rich_str().runs()[0].format;
+    assert_eq!(block.as_rich_str().format(last).tap, Some(Tap::Link(LinkId(69_999))));
+    assert_eq!(block.as_rich_str().link_url(LinkId(69_999)), Some("u"));
 }

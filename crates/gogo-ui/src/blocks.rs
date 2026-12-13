@@ -68,6 +68,20 @@ pub struct Blocks {
     /// Each box (`push_box_with`): the byte its letter sits at in `text`,
     /// and its node, in the order of the text.
     boxes: Vec<(u32, NodeId)>,
+    /// Each run that is a link's words (`push_link`): its place in `runs`,
+    /// and the link, in the order of the runs.
+    ///
+    /// Needed apart from the formats: a link in a format of its own made
+    /// a format for every link, so a file of 10 MB with a link a paragraph
+    /// held 25,000 formats, each new run searched them all (1.3 s to read
+    /// it), and a file with more than 65,536 links stopped the program.
+    link_runs: Vec<(u32, LinkId)>,
+    /// Whether some address was set out of the order of the links' ids
+    /// (`set_link_url`): link `n` is not the `n`-th set, or was set twice.
+    ///
+    /// Needed so `link_url` finds a link by its place while it is not: a
+    /// press on one of a long text's 25,000 links searches none of them.
+    are_links_out_of_id_order: bool,
 }
 
 impl Blocks {
@@ -84,6 +98,8 @@ impl Blocks {
         self.links.clear();
         self.urls.clear();
         self.boxes.clear();
+        self.link_runs.clear();
+        self.are_links_out_of_id_order = false;
     }
 
     pub fn len(&self) -> usize {
@@ -111,6 +127,8 @@ impl Blocks {
     /// Adds `text` to the last block in `format`, as `RichText::push_with`
     /// adds it: a format equal to one the blocks have is that one, and
     /// text in the format of the block's last run makes that run longer.
+    /// A format that presses a link (`Tap::Link`) adds the words of that
+    /// link (`push_link`).
     ///
     /// WARNING: stops the program when no block was started
     /// (`push_block`), and past 65,536 formats.
@@ -118,16 +136,38 @@ impl Blocks {
         if text.is_empty() {
             return;
         }
+        if let Some(Tap::Link(link)) = format.tap {
+            return self.push_link(text, link, format);
+        }
         let id: FormatId = self.format_id(format);
-        self.push_run(text, id, !format.is_isolated);
+        let may_grow: bool = !format.is_isolated && !self.is_last_run_a_link();
+        self.push_run(text, id, may_grow);
     }
 
     /// Adds `text` to the last block as words of the link `link`, in
-    /// `format`, as `RichText::push_link` adds them.
+    /// `format`, as `RichText::push_link` adds them. The link is kept
+    /// beside the run, not in its format (`link_runs`): `block` shows its
+    /// words without it, `write_block` and `write_rich` with it.
     ///
     /// WARNING: stops the program when no block was started.
     pub fn push_link(&mut self, text: &str, link: LinkId, format: &TextFormat) {
-        self.push_with(text, &TextFormat { tap: Some(Tap::Link(link)), ..format.clone() });
+        if text.is_empty() {
+            return;
+        }
+        let id: FormatId = self.format_id(&TextFormat { tap: None, ..format.clone() });
+        // A link's words grow only the run of the same link.
+        let is_same_link: bool = self.is_last_run_a_link() && self.link_runs.last().is_some_and(|&(_, kept)| kept == link);
+        let runs_before: usize = self.runs.len();
+        self.push_run(text, id, !format.is_isolated && is_same_link);
+        if self.runs.len() > runs_before {
+            self.link_runs.push(((self.runs.len() - 1) as u32, link));
+        }
+    }
+
+    /// Whether the last run is a link's words (`link_runs`), so plain words
+    /// after it start a run of their own.
+    fn is_last_run_a_link(&self) -> bool {
+        self.link_runs.last().is_some_and(|&(run, _)| run as usize + 1 == self.runs.len())
     }
 
     /// Adds `text` to the last block as words of the link `link` to the
@@ -149,6 +189,9 @@ impl Blocks {
     pub fn set_link_url(&mut self, link: LinkId, url: &str) {
         let start: u32 = u32::try_from(self.urls.len()).expect("addresses of 4 GB or less");
         let len: u32 = u32::try_from(url.len()).expect("an address of 4 GB or less");
+        if link.0 as usize != self.links.len() {
+            self.are_links_out_of_id_order = true;
+        }
         self.urls.push_str(url);
         self.links.push((link, start, len));
     }
@@ -171,8 +214,12 @@ impl Blocks {
 
     /// The address of the link `link` (`set_link_url`); `None` for a link
     /// with none.
+    ///
+    /// Found at once when every link was set once, in the order of its id,
+    /// as a Markdown text sets them (`are_links_out_of_id_order`);
+    /// searched for, the last one set first, otherwise.
     pub fn link_url(&self, link: LinkId) -> Option<&str> {
-        let &(_, start, len) = self.links.iter().rev().find(|(kept, _, _)| *kept == link)?;
+        let &(_, start, len) = if self.are_links_out_of_id_order { self.links.iter().rev().find(|(kept, _, _)| *kept == link)? } else { self.links.get(link.0 as usize)? };
         Some(&self.urls[start as usize..(start + len) as usize])
     }
 
@@ -192,17 +239,95 @@ impl Blocks {
     }
 
     /// Block `index`: its kind and its words as a rich text, with the
-    /// formats of every block (a run names its format by its place).
+    /// formats of every block (a run names its format by its place). A
+    /// link's words show in their format, without the link: `write_block`
+    /// gives the block with its links.
     ///
     /// WARNING: stops the program for an index past the last block.
     pub fn block(&self, index: usize) -> (BlockKind, RichStr<'_>) {
         let block: Block = self.blocks[index];
-        let (text_end, runs_end): (usize, usize) = match self.blocks.get(index + 1) {
-            Some(next) => (next.text_start as usize, next.runs_start as usize),
-            None => (self.text.len(), self.runs.len()),
-        };
+        let (text_end, runs_end): (usize, usize) = self.ends(index);
         let rich: RichStr<'_> = RichStr::from_parts(&self.text[block.text_start as usize..text_end], &self.runs[block.runs_start as usize..runs_end], &self.formats);
         (block.kind, rich)
+    }
+
+    /// Writes block `index` into `out`, emptied first, as a rich text of
+    /// its own: its words, each link's words pressing their link, with
+    /// the link's address, and its boxes.
+    ///
+    /// Needed by a view that lays out and draws a long text a block at a
+    /// time (`Document`): the block's formats are its own, and a press on
+    /// a link's words finds the link.
+    ///
+    /// WARNING: stops the program for an index past the last block.
+    pub fn write_block(&self, index: usize, out: &mut RichText) {
+        out.clear();
+        let block: Block = self.blocks[index];
+        let mut next_box: usize = self.boxes.partition_point(|(at, _)| *at < block.text_start);
+        let first_link: usize = self.link_runs.partition_point(|(run, _)| *run < block.runs_start);
+        let mut next_link: usize = first_link;
+        self.push_words(index, out, &mut next_box, &mut next_link);
+        let mut set: Option<LinkId> = None;
+        for &(_, link) in &self.link_runs[first_link..next_link] {
+            if set != Some(link)
+                && let Some(url) = self.link_url(link)
+            {
+                out.set_link_url(link, url);
+            }
+            set = Some(link);
+        }
+    }
+
+    /// Where block `index` ends: its letters' end in `text`, its runs' in
+    /// `runs`.
+    fn ends(&self, index: usize) -> (usize, usize) {
+        match self.blocks.get(index + 1) {
+            Some(next) => (next.text_start as usize, next.runs_start as usize),
+            None => (self.text.len(), self.runs.len()),
+        }
+    }
+
+    /// Adds block `index`'s words to `out`: each run in its format, a
+    /// link's words pressing their link (`Tap::Link`), a box at its letter.
+    /// `next_box` and `next_link` are where `boxes` and `link_runs` are
+    /// read from, at or before the block's first; each is left past the
+    /// block's last.
+    fn push_words(&self, index: usize, out: &mut RichText, next_box: &mut usize, next_link: &mut usize) {
+        let block: Block = self.blocks[index];
+        let (_, runs_end): (usize, usize) = self.ends(index);
+        let mut start: usize = block.text_start as usize;
+        for run_index in block.runs_start as usize..runs_end {
+            let run: TextRun = self.runs[run_index];
+            let end: usize = start + run.len as usize;
+            while self.link_runs.get(*next_link).is_some_and(|(run, _)| (*run as usize) < run_index) {
+                *next_link += 1;
+            }
+            let link: Option<LinkId> = match self.link_runs.get(*next_link) {
+                Some(&(run, link)) if run as usize == run_index => {
+                    *next_link += 1;
+                    Some(link)
+                }
+                _ => None,
+            };
+            let plain: &TextFormat = &self.formats[run.format.index()];
+            let pressed: TextFormat;
+            let format: &TextFormat = match link {
+                Some(link) => {
+                    pressed = TextFormat { tap: Some(Tap::Link(link)), ..plain.clone() };
+                    &pressed
+                }
+                None => plain,
+            };
+            let mut from: usize = start;
+            while let Some(&(at, node)) = self.boxes.get(*next_box).filter(|(at, _)| (*at as usize) < end) {
+                out.push_with(&self.text[from..at as usize], format);
+                out.push_box_with(node, format);
+                from = at as usize + LINE_BOX_LETTER.len();
+                *next_box += 1;
+            }
+            out.push_with(&self.text[from..end], format);
+            start = end;
+        }
     }
 
     /// Every block in order, as `block` gives it.
@@ -223,11 +348,12 @@ impl Blocks {
     pub fn write_rich(&self, out: &mut RichText) {
         out.clear();
         let mut previous: Option<BlockKind> = None;
-        // The next box to hand on, by its place in `boxes`.
+        // The next box and the next link's run to hand on, by their places
+        // in `boxes` and `link_runs`.
         let mut next_box: usize = 0;
+        let mut next_link: usize = 0;
         for index in 0..self.blocks.len() {
-            let (kind, rich): (BlockKind, RichStr<'_>) = self.block(index);
-            let text_start: usize = self.blocks[index].text_start as usize;
+            let kind: BlockKind = self.blocks[index].kind;
             if let Some(before) = previous {
                 let is_list: bool = matches!(before, BlockKind::ListItem { .. }) && matches!(kind, BlockKind::ListItem { .. });
                 out.push(if is_list { "\n" } else { "\n\n" });
@@ -255,18 +381,7 @@ impl Blocks {
                 BlockKind::Rule => out.push("———"),
                 BlockKind::Paragraph | BlockKind::Heading(_) | BlockKind::Code => {}
             }
-            for (bytes, format) in rich.spans() {
-                let format: &TextFormat = rich.format(format);
-                let end: usize = text_start + bytes.end;
-                let mut from: usize = text_start + bytes.start;
-                while let Some(&(at, node)) = self.boxes.get(next_box).filter(|(at, _)| (*at as usize) < end) {
-                    out.push_with(&self.text[from..at as usize], format);
-                    out.push_box_with(node, format);
-                    from = at as usize + LINE_BOX_LETTER.len();
-                    next_box += 1;
-                }
-                out.push_with(&self.text[from..end], format);
-            }
+            self.push_words(index, out, &mut next_box, &mut next_link);
         }
         for &(link, start, len) in &self.links {
             out.set_link_url(link, &self.urls[start as usize..(start + len) as usize]);
