@@ -2371,6 +2371,33 @@ For goal 5, PROPOSED by Claude, not agreed:
           for: the marks a file's `rich"…"` and code's Markdown share
           (D300 in FanRust's decisions). PENDING - the user's word on the
           name; not built.
+      - The user, 2026-12-13: "Markdown word - it's not only for markdown,
+        also for rich text. We may add more extensions to it later. And
+        it is restyling text. What other words or combination of words
+        can we use?" Agreed: the block restyles the parts of any rich
+        text, a file's `rich"…"` as much as code's Markdown, and will
+        take more parts. Words looked at, each as the block's keyword,
+        the page default and a node's word:
+        - `prose` (`prose Reader { … }`, `theme { prose = Reader }`,
+          `Document readme prose=Plain`): short; Tailwind's word for
+          exactly this, the looks of written content's headings, links,
+          code, quotes and lists, whatever wrote it. A web word: a reader
+          who does not know it learns it from the block's lines.
+        - `typography`: a designer's word (Material, Tailwind's plugin);
+          reads as "text looks" at once. Long on a node's line, and it
+          suggests the body text too, which stays `font=` and
+          `font_size=` (a `body` part could join it later).
+        - `text_theme`: Flutter's `TextTheme`, named text roles. Clashes
+          with gogo's `theme` (variants): `theme { text_theme = Reader }`.
+        - `typeset`: how a text is set, its looks and its room; a rarer
+          word.
+        - `text_looks`, `rich_look`, `text_parts`: two words where gogo's
+          keywords are one; `parts` names what is restyled, not that it
+          is a look.
+        - `text_style`: taken by the code (`enum TextStyle`, one run's
+          look).
+        Claude's pick: `prose`, then `typography`. PENDING - the user's
+        word; not built.
     - "Why a picture ![]() no longer build? Am I missing something?"
       It never built in a file: before `c61253e`, `![logo](logo.png)` was
       refused ("`(logo.png)` after `[…]` names no `Run`"). What changed
