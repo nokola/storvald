@@ -1,7 +1,8 @@
 //! The native look of a `Check` (one with no body of its own): its box's
 //! edge in its text color, so it shows on a light plate as on a dark one;
 //! checked, an accent box with a white check mark; a box no bigger than
-//! the Check (docs/todo-richtext.md, RT25).
+//! the Check (docs/todo-richtext.md, RT25). A native `Radio`'s ring
+//! follows the same rule.
 
 use gogo_ui::draw::{CHECK_MARK_LINE_SHARE, Draw, draw};
 use gogo_ui::layout::{FixedAdvance, RectEpx};
@@ -17,9 +18,39 @@ View v {
         Check off text="Off", font_color=#202020
         Check on text="On", selected=true
         Check small 12x12, selected=true
+        choice size value=picked {
+            Radio unpicked text="Unpicked", font_color=#202020
+            Radio picked text="Picked", font_color=#202020
+        }
     }
 }
 "#;
+
+/// The circles drawn inside `rect`: fill, edge color, width.
+fn circles_in(draws: &[Draw], rect: RectEpx) -> Vec<(Color_Straight_Srgb_4xU8_RGBA, Color_Straight_Srgb_4xU8_RGBA, Epx)> {
+    draws
+        .iter()
+        .filter_map(|draw| match draw {
+            Draw::Circle { rect: at, color, border_color, .. } if at.x >= rect.x && at.y >= rect.y && at.right() <= rect.right() && at.bottom() <= rect.bottom() => Some((*color, *border_color, at.w)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// An unpicked Radio's ring is edged in its text color and empty; a
+/// picked one's ring is accent, around its accent dot.
+///
+/// Red when the ring is white whatever the text color: on a light plate
+/// an unpicked Radio does not show.
+#[test]
+fn a_native_radio_draws_its_ring_in_its_text_color() {
+    const ACCENT: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0x20, 0x60, 0xFF, 0xFF]);
+    const CLEAR: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT;
+    let (page, draws, rects) = drawn();
+    let rect_of = |name: &str| rects[page.find(name).expect("the Radio").index()];
+    assert_eq!(circles_in(&draws, rect_of("unpicked")), vec![(CLEAR, Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020), Epx(20.0))], "a ring in the text's color, no dot");
+    assert_eq!(circles_in(&draws, rect_of("picked")), vec![(CLEAR, ACCENT, Epx(20.0)), (ACCENT, CLEAR, Epx(10.0))], "an accent ring and its dot");
+}
 
 /// The page's draw list and the rect of each node.
 fn drawn() -> (Page, Vec<Draw>, Vec<RectEpx>) {

@@ -897,7 +897,11 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                         }
                     }
                     Kind::Radio => {
-                        push_shown(out, Draw::Circle { rect: mark, color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT, border: MARK_BORDER_EPX, border_color: white });
+                        // The ring in the Radio's text color, as a Check's
+                        // box: it shows on a light plate as on a dark one;
+                        // picked, the ring is accent, as its dot.
+                        let edge: Color_Straight_Srgb_4xU8_RGBA = if selected { accent } else { text_color() };
+                        push_shown(out, Draw::Circle { rect: mark, color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT, border: MARK_BORDER_EPX, border_color: edge });
                         if selected {
                             let inset = (CHECK_BOX_EPX - RADIO_DOT_EPX) / 2.0;
                             push_shown(out, Draw::Circle { rect: mark.inset(EdgesEpx { left: inset, top: inset, right: inset, bottom: inset }), color: accent, border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });

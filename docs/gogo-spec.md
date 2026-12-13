@@ -2066,8 +2066,9 @@ Sizes are epx. `accent` and `gray` are the palette's words.
   selected, the box is all `accent` with a white check mark in it
   (`Draw::CheckMark`; decided 2026-12-13, docs/todo-richtext.md RT25).
   Mark, then 8 of air, then the text.
-- **Radio** — a 20 ring, same outline; selected draws an `accent` 10
-  dot. Same mark-then-text run.
+- **Radio** — a 20 ring, edged 1.5 in the Radio's text color as a
+  Check's box is; selected, the ring is `accent` around an `accent` 10
+  dot (decided 2026-12-13). Same mark-then-text run.
 - **Toggle** — a 44×22 pill, `gray` off / `accent` on, with a white 18
   knob at the off/on end. A bare Toggle's BOX is at least 44 tall — a
   finger target — with the pill centered in it; the drag reads x only,
