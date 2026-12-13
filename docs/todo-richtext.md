@@ -1917,6 +1917,68 @@ For goal 5, PROPOSED by Claude, not agreed:
           first frame, +0.41 % that undoes step 1's −0.40 % (where the
           compiler put one function's code, [todo-perf.md](todo-perf.md)
           PF17); a still frame −1.32 %.
+      - Step 3, pictures (RT9's C) and other blocks: PROPOSED by Claude
+        2026-12-13, not agreed. Text themes (RT9) came first, built
+        2026-12-13, so a picture's looks have a home. What a picture
+        needs that is not there: a box in a line with no node, a size
+        before it loads, and a loader for an address that is no
+        `res://`. A README shows how it reads:
+        ```markdown
+        ![Storvald](docs/logo.png)
+
+        Build status: ![ci](https://img.shields.io/badge/ci-passing-green)
+        ```
+        - P1. **A picture alone in its paragraph is a block of its own**,
+          as wide as it is, scaled down to the text's width, never up. A
+          picture among words is a box in their line, at its size, scaled
+          down to the width; its line grows taller, as a `{name}` box's
+          does. Both in a Document and on a Label.
+        - P2. **Before its size is known, its words show** in its place
+          (the `logo` of `![logo](…)`), as a browser shows a picture that
+          has not loaded. Once the size is known its block is laid out
+          again: a Document keeps what the reader looks at still, as for
+          a corrected guess. A picture the build holds (`res://`) has its
+          size when the program starts, so it never moves the text.
+        - P3. **Which addresses load**:
+          - `res://`: a picture the build holds. The build also takes
+            every `res://` picture named in a `.md` file under its
+            `res_root`, so a help folder of Markdown files with pictures
+            needs no list in code.
+          - A file: an absolute path loads as written; a relative one
+            (`docs/logo.png`) against the folder code gives with the
+            text: `set_markdown_in(readme, &text, folder)`. With no
+            folder, a relative path shows its words.
+          - The web (`https://`): off unless the program turns it on and
+            gives the loader (`ui.load_web_pictures(fetch)`, a function
+            the program writes; TurboDot has no web client). Off by
+            default because a web picture tells its server the text was
+            read, which is why mail programs block them.
+          - A file is read and decoded on a thread of its own, as a
+            `loading=lazy` picture is: no frame waits for it.
+        - P4. **Its looks are the text theme's**, a new `picture` line:
+          `picture max_width=480, max_height=360, corner_radius=8,
+          halign=center` (a block picture's place; `left` unwritten, as
+          GitHub shows one).
+        - P5. **A picture far from the view lets its pixels go**, and is
+          decoded again when it comes back; its size stays, so nothing
+          moves. Needed for a long text with many pictures.
+        - P6. **Selected and copied as its words**: a copy gives `logo`,
+          `selected_source` gives `![logo](docs/logo.png)` as written. A
+          picture inside a link (`[![ci](…)](https://…)`) is pressed as
+          the link.
+        - P7. **A file's text** (`text=rich"""…"""`) takes a `res://`
+          picture, held by the build; another address does not build,
+          because the file's author can name the file. (Today any
+          picture in a file's text is refused.)
+        - P8. **Other blocks, after pictures**: a table as a grid, its
+          cells' words wrapping, its columns as wide as their words ask
+          and the width allows, its first row bold, its looks a `table`
+          line of the text theme (`border_color=`, `header_background=`,
+          `padding=`); `~~words~~` drawn with a line through them (a new
+          `TextFormat` word). A task's box stays "☐ "/"☑ " letters; raw
+          HTML and math keep showing their source.
+        - Claude's picks: all of P1 to P8, pictures first and tables
+          after, each its own commit. PENDING - the user's word.
 
 - P3 · <span style='color:orange'>LATER</span> · **RT8: Editing.**
   Today an Input is one line of plain text; a key in it allocates 3 to
