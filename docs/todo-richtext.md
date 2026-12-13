@@ -3217,6 +3217,18 @@ For goal 5, PROPOSED by Claude, not agreed:
     if selected (e.g. from system fonts or bundled font)". Afterwards
     means after RT18 (the outline bold) and RT20 (the tour's Text page)
     are built. Talked over together with RT19 (room kept for bold).
+  - PROPOSED by Claude 2026-12-13, not agreed, for the talk: a font key
+    names one file today, so a bold face has nowhere to come from. A
+    `font_family` block names a family's faces once
+    (`font_family Reader { regular = "res://…Regular.ttf", bold =
+    "res://…Bold.ttf", italic = …, bold_italic = … }`, then
+    `theme { font = Reader }`); a system family loaded by code brings
+    its bold and italic members with it. `bold=true` and Markdown's `**`
+    then draw the family's bold face, laid out in it (its own widths);
+    a family with no bold member keeps the outline bold (RT18). Cost: a
+    text whose bold is a real face is laid out again when a word turns
+    bold (a hover); drawn bold stays paint only. Later, the same block
+    can name more weights (`medium`, `light`) for a `font_weight=`.
 
 - P3 · <span style='color:lightgreen'>DONE</span> · **RT15: A value's isolate marks in the text code reads.**
   Today a sentence's `{$name}` is kept apart from the words around it
@@ -3404,6 +3416,13 @@ For goal 5, PROPOSED by Claude, not agreed:
   Check: a Row of two tabs; picking the first keeps the second where
   it was.
   DESIGN, confidence medium.
+  - PROPOSED by Claude 2026-12-13, not agreed, for the talk: a Label
+    word `bold_room=true`. The Label is as wide as its words in bold,
+    bold or not; its words sit in that room at its `halign`. A tab
+    style writes it once: `style Tab bold_room=true { when selected
+    bold=true }`. Cost: one more measure of such a Label, kept with its
+    lay-out. Not needed while bold is drawn (RT18): drawn bold never
+    changes a width.
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **RT20: Rich text has no recipe, no example to run and no card.**
   REFERENCE.md describes every rich-text feature, and the docs test
