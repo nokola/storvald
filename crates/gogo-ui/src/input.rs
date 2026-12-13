@@ -936,6 +936,10 @@ impl<T: Copy> Held<T> {
     fn take_any(&mut self) -> Option<T> {
         self.first.take().or_else(|| self.more.pop())
     }
+
+    fn iter_mut(&mut self) -> impl Iterator<Item = &mut T> {
+        self.first.iter_mut().chain(self.more.iter_mut())
+    }
 }
 
 /// One keyboard event, in gogo's vocabulary — the shell maps the OS
@@ -1247,7 +1251,7 @@ fn set_chain(page: &Page, rt: &mut Runtime, node: NodeId, bit: u8, on: bool) {
 fn scroll_ancestor(page: &Page, res: &Resolved, node: NodeId) -> Option<NodeId> {
     let mut n = res.placed_parent(page, node);
     while n != NO_NODE {
-        if matches!(page.nodes[n].kind, Kind::Scroll | Kind::List) {
+        if page.nodes[n].kind.is_scroller() {
             return Some(n);
         }
         n = res.placed_parent(page, n);
@@ -1284,7 +1288,7 @@ fn within(page: &Page, res: &Resolved, node: NodeId, root: NodeId) -> bool {
 fn scroll_taker(page: &Page, res: &Resolved, rects: &[RectEpx], node: NodeId, vertical: bool) -> Option<NodeId> {
     let mut n = node;
     while n != NO_NODE {
-        if matches!(page.nodes[n].kind, Kind::Scroll | Kind::List) {
+        if page.nodes[n].kind.is_scroller() {
             let axes = scroll_axes(page, res, n);
             let range = scroll_range(page, res, rects, n);
             if (if vertical { axes.1 } else { axes.0 }) && (if vertical { range[1] } else { range[0] }) > Epx(0.0) {
@@ -1302,6 +1306,10 @@ fn scroll_taker(page: &Page, res: &Resolved, rects: &[RectEpx], node: NodeId, ve
 /// box, or a List's whole stacked body (a `repeat` stands for its rows;
 /// statics move with them, one doctrine both ways).
 fn scroll_range(page: &Page, res: &Resolved, rects: &[RectEpx], scroll: NodeId) -> [Epx; 2] {
+    // A Document's text is no node: its lay-out knows how far it goes.
+    if page.nodes[scroll].kind == Kind::Document {
+        return [Epx::ZERO, page.documents.iter().find(|view| view.node == scroll).map_or(Epx::ZERO, |view| view.scroll_range)];
+    }
     let viewport = rects[scroll];
     let (mut lo, mut hi): ([Epx; 2], [Epx; 2]) = ([Epx(f32::MAX); 2], [Epx(f32::MIN); 2]);
     let mut any = false;
@@ -2917,6 +2925,9 @@ impl Input {
 
     /// Feeds one touch sample; returns the events it completed.
     pub fn touch(&mut self, page: &Page, rt: &mut Runtime, f: Frame<'_>, measure: &dyn TextMeasure, t: Touch) -> EventList {
+        if !rt.scroll_shifts.is_empty() {
+            self.follow_scroll_shifts(rt);
+        }
         let rects: &[RectEpx] = f.rects();
         // The frame must be THIS page's layout: every arm below indexes
         // `rects` by node. A host that forgot the rects (a hidden child
@@ -3136,11 +3147,11 @@ impl Input {
                     *press = Some(Press { node, kind, id: t.id, start: t.at, scroll: None, panning: false, last: t.at, last_px: t.window_px, last_t: t.t, samples: Samples::EMPTY, caught_fling: caught, accum: [Epx(0.0); 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw, started_on_descendant, link: None });
                     return events;
                 }
-                let scroll = if matches!(kind, Kind::Scroll | Kind::List) { Some(node) } else { scroll_ancestor(page, res, node) };
+                let scroll = if kind.is_scroller() { Some(node) } else { scroll_ancestor(page, res, node) };
                 let pressed = (kind.is_press_surface() || kind == Kind::Slider || behavior.is_some()) && !caught;
-                // A hit on a Label is a press on a link code wrote there:
-                // the press keeps which one.
-                let link: Option<LinkId> = if kind == Kind::Label && !caught { crate::draw::link_at(page, f, node, t.at, reach) } else { None };
+                // A hit on a Label or a Document is a press on a link of its
+                // text: the press keeps which one.
+                let link: Option<LinkId> = if matches!(kind, Kind::Label | Kind::Document) && !caught { crate::draw::link_at(page, f, node, t.at, reach) } else { None };
                 if pressed {
                     rt.set_state(node, HELD, true);
                     if let Some(action) = event_action(page, node, "press") {
@@ -3520,7 +3531,7 @@ impl Input {
                     }
                     // A lift on the link the press took, a finger's reach
                     // around its words, as a `Run`'s.
-                    Kind::Label => {
+                    Kind::Label | Kind::Document => {
                         if let Some(link) = p.link && crate::draw::link_at(page, f, p.node, t.at, crate::draw::TAP_REACH_EPX) == Some(link) && !(rt.disabled(page, p.node) || is_out_of_sight(page, res, p.node)) {
                             self.push_event(page, rt, &mut events, p.node, EventKind::RunActivate(link), event_action(page, p.node, "run_activate"));
                         }
@@ -3588,6 +3599,28 @@ impl Input {
         !self.autorepeats.is_empty()
     }
 
+    /// Moves each drag and glide on a Document by what the Document moved
+    /// its offset to keep what it shows still
+    /// (`Runtime::lay_out_documents`), and forgets those moves.
+    ///
+    /// Needed before a finger's move and before a glide's step: a drag's
+    /// next move would pull the view back by as much, and a glide would
+    /// take the move for code's and stand down.
+    #[cold]
+    #[inline(never)]
+    fn follow_scroll_shifts(&mut self, rt: &mut Runtime) {
+        for &(node, by) in &rt.scroll_shifts {
+            for press in self.presses.iter_mut().filter(|press| press.scroll == Some(node)) {
+                press.accum[1] += by;
+            }
+            for fling in self.flings.iter_mut().filter(|fling| fling.scroll == node) {
+                fling.accum[1] += by;
+                fling.shown = rt.scroll[node];
+            }
+        }
+        rt.scroll_shifts.clear();
+    }
+
     /// Advances a fling / edge spring by `dt` seconds, and counts the
     /// repeats of the Buttons held down (`tick_autorepeats`); true while
     /// something still moves. A scroll offset code moved since the last
@@ -3623,6 +3656,9 @@ impl Input {
             self.focus_visible = false;
             self.anchor = None;
             self.committed.clear();
+        }
+        if !rt.scroll_shifts.is_empty() {
+            self.follow_scroll_shifts(rt);
         }
         // Code-set offsets (`Runtime::set_scroll`) clamp to the content
         // range here, once the node is idle: a pan or glide on it owns

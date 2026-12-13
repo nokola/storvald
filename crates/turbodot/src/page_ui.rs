@@ -8,7 +8,7 @@ use std::sync::Arc;
 use gogo_ui::page::{PropKey, Value};
 use gogo_ui::rich::{RichStr, TextFormat};
 use gogo_ui::runtime::{Item, ItemKey, Resolved};
-use gogo_ui::{CommandSurface, EventList, FontKey, Kind, Mods, NO_NODE, NO_STR, NodeId, NodeName, PictureSurface, RectEpx, RepeatName, TextStyleName, ThemeName, Visibility};
+use gogo_ui::{CommandSurface, EventList, FontKey, Mods, NO_NODE, NO_STR, NodeId, NodeName, PictureSurface, RectEpx, RepeatName, TextStyleName, ThemeName, Visibility};
 
 use crate::pages::{CodePicture, PageUi};
 use gogo_ui::{Epx, PointEpx, WholeSizePx};
@@ -89,12 +89,19 @@ impl PageUi {
         self.runtime.set_rich(&mut self.page, node, rich);
     }
 
-    /// As `Runtime::set_markdown`: shows Markdown on a Label, each part in
-    /// the format of the Label's `Run` of that part (`Run h1`). Read before
-    /// the next frame's layout: the text shows in that frame, and
-    /// `text_of` returns the old text until then.
+    /// As `Runtime::set_markdown`: shows Markdown on a Label or a
+    /// Document, each part in the format of the node's `Run` of that part
+    /// (`Run h1`). Read before the next frame's layout: the text shows in
+    /// that frame, and `text_of` returns the old text until then.
     pub fn set_markdown(&mut self, node: impl NodeName, source: &str) {
         self.runtime.set_markdown(&self.page, node, source);
+    }
+
+    /// As `Runtime::append_markdown`: adds Markdown to the end of the text
+    /// a Document or a Label shows, for a reply that arrives a few words at
+    /// a time.
+    pub fn append_markdown(&mut self, node: impl NodeName, more: &str) {
+        self.runtime.append_markdown(&self.page, node, more);
     }
 
     /// Adds `text` to the last run of the rich text `node` shows, in that
@@ -585,7 +592,7 @@ impl PageUi {
         let look: &Resolved = self.kept.look();
         let mut node: NodeId = gogo_ui::hit(&self.page, self.kept.frame(), at, true)?;
         while node != NO_NODE {
-            if matches!(self.page.nodes[node.index()].kind, Kind::Scroll | Kind::List) {
+            if self.page.nodes[node.index()].kind.is_scroller() {
                 let offset: PointEpx = self.runtime.scroll_of(node);
                 self.runtime.set_scroll(node, PointEpx { x: offset.x, y: (offset.y - notches * WHEEL_NOTCH_EPX).max(Epx::ZERO) });
                 return Some(events);

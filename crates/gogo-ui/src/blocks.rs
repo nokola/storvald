@@ -30,6 +30,9 @@ pub enum BlockKind {
     Code,
     /// A rule across the text: no words.
     Rule,
+    /// A line of plain text, as written: a Document shows plain text
+    /// (`Runtime::set_text`) a block a line, with no room between lines.
+    Line,
 }
 
 /// Where one block starts in the shared letters and runs: it ends where
@@ -251,6 +254,28 @@ impl Blocks {
         (block.kind, rich)
     }
 
+    /// Block `index`'s kind.
+    ///
+    /// WARNING: stops the program for an index past the last block.
+    pub fn kind(&self, index: usize) -> BlockKind {
+        self.blocks[index].kind
+    }
+
+    /// Whether block `index` shows as block `other_index` of `other`
+    /// does: the same kind, letters and runs, each run in an equal format.
+    ///
+    /// Needed so a text read again keeps the laid-out height of each block
+    /// it left as it was (`Document`): a reply that grows changes its
+    /// last block, not the ones before.
+    pub(crate) fn is_same_block(&self, index: usize, other: &Blocks, other_index: usize) -> bool {
+        let (kind, rich): (BlockKind, RichStr<'_>) = self.block(index);
+        let (other_kind, other_rich): (BlockKind, RichStr<'_>) = other.block(other_index);
+        kind == other_kind
+            && rich.text() == other_rich.text()
+            && rich.runs().len() == other_rich.runs().len()
+            && rich.runs().iter().zip(other_rich.runs()).all(|(run, other_run)| run.len == other_run.len && rich.format(run.format) == other_rich.format(other_run.format))
+    }
+
     /// Writes block `index` into `out`, emptied first, as a rich text of
     /// its own: its words, each link's words pressing their link, with
     /// the link's address, and its boxes.
@@ -336,8 +361,8 @@ impl Blocks {
     }
 
     /// Writes the blocks into `out`, emptied first, as one rich text a
-    /// Label shows: a line break after an item of a list, an empty line
-    /// after every other block; a bullet or a number before an item, a
+    /// Label shows: a line break between two items of a list and between
+    /// two lines, an empty line between other blocks; a bullet or a number before an item, a
     /// bar before a quote's words, a line of dashes for a rule.
     ///
     /// Needed for a short text, a reply of a few paragraphs, which a Label
@@ -355,8 +380,8 @@ impl Blocks {
         for index in 0..self.blocks.len() {
             let kind: BlockKind = self.blocks[index].kind;
             if let Some(before) = previous {
-                let is_list: bool = matches!(before, BlockKind::ListItem { .. }) && matches!(kind, BlockKind::ListItem { .. });
-                out.push(if is_list { "\n" } else { "\n\n" });
+                let is_tight: bool = matches!((before, kind), (BlockKind::ListItem { .. }, BlockKind::ListItem { .. }) | (BlockKind::Line, BlockKind::Line));
+                out.push(if is_tight { "\n" } else { "\n\n" });
             }
             previous = Some(kind);
             match kind {
@@ -379,7 +404,7 @@ impl Blocks {
                     }
                 }
                 BlockKind::Rule => out.push("———"),
-                BlockKind::Paragraph | BlockKind::Heading(_) | BlockKind::Code => {}
+                BlockKind::Paragraph | BlockKind::Heading(_) | BlockKind::Code | BlockKind::Line => {}
             }
             self.push_words(index, out, &mut next_box, &mut next_link);
         }
@@ -421,7 +446,7 @@ impl Blocks {
 }
 
 /// `number` in decimal digits, written into `digits`.
-fn number_text(mut number: u64, digits: &mut [u8; 24]) -> &str {
+pub(crate) fn number_text(mut number: u64, digits: &mut [u8; 24]) -> &str {
     let mut at: usize = digits.len();
     loop {
         at -= 1;

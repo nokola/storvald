@@ -263,7 +263,7 @@ pub const REGISTRY: &[(&str, &str)] = &[
     ("G9011", "a List row's root is a `ListItem`"),
     ("G9013", "`ListItem` belongs at a List repeat's root; a List has no slots"),
     ("G9014", "a `when selected` below the row's root never fires (warning)"),
-    ("G9015", "a viewport List its ancestors provably starve (warning)"),
+    ("G9015", "a viewport List or a Document its ancestors provably starve (warning)"),
     ("G9016", "a List declares one `empty { }` zero-items view, at the List level"),
     ("G9017", "`layout` block rules — inside a List, a closed kind set, rows only"),
     ("G9018", "a `repeat` inside another repeat's row"),

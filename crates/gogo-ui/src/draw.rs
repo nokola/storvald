@@ -403,7 +403,7 @@ fn dash_quads(out: &mut Vec<Draw>, rect: RectEpx, border: Epx, color: Color_Stra
 ///
 /// Needed so the rule is spelled once: a new kind of box that pushed its
 /// own quad straight onto the list would bring the wasted layers back.
-fn push_shown(out: &mut Vec<Draw>, d: Draw) {
+pub(crate) fn push_shown(out: &mut Vec<Draw>, d: Draw) {
     if !d.draws_nothing() {
         out.push(d);
     }
@@ -476,7 +476,7 @@ fn push_slice(out: &mut Vec<Draw>, rect: RectEpx, s: &ImageSlice, tint: Color_St
     push_shown(out, Draw::Image { rect: RectEpx { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, image: s.picture, tint, fit: Fit::Distort, window: Some(window), sampling });
 }
 
-fn mul_alpha(c: Color_Straight_Srgb_4xU8_RGBA, opacity: f32) -> Color_Straight_Srgb_4xU8_RGBA {
+pub(crate) fn mul_alpha(c: Color_Straight_Srgb_4xU8_RGBA, opacity: f32) -> Color_Straight_Srgb_4xU8_RGBA {
     let mut c = c;
     c.0[3] = (c.0[3] as f32 * opacity).round().clamp(0.0, 255.0) as u8;
     c
@@ -589,7 +589,7 @@ fn clips_knowing(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, is_
                 px || py
             })
         });
-    matches!(node.kind, Kind::Scroll | Kind::List) || (node.kind == Kind::Slot && slot_content_leaves(page, res, rects, rects[id], id)) || res.bool(page, id, PropKey::ClipContents).unwrap_or(false) || (node.kind == Kind::Label && res.bool(page, id, PropKey::ClipText).unwrap_or(false)) || written_overflow || shows_a_part(page, res, id)
+    node.kind.is_scroller() || (node.kind == Kind::Slot && slot_content_leaves(page, res, rects, rects[id], id)) || res.bool(page, id, PropKey::ClipContents).unwrap_or(false) || (node.kind == Kind::Label && res.bool(page, id, PropKey::ClipText).unwrap_or(false)) || written_overflow || shows_a_part(page, res, id)
 }
 
 /// Does anything inside the slot region `region` (rect `own`) reach past
@@ -1149,6 +1149,16 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                 });
             }
         }
+        // The blocks of its text in view, as its lay-out listed them
+        // (`Runtime::lay_out_documents`), at the offset that lay-out
+        // settled on.
+        Kind::Document => {
+            if let Some(view) = page.documents.iter().find(|view| view.node == id) {
+                let origin: PointEpx = PointEpx { x: rect.x + view.text_origin.x, y: rect.y + view.text_origin.y - view.scroll };
+                let look: crate::document::DocumentLook = crate::document::DocumentLook { font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), font: res.font(page, id).unwrap_or(NO_STR), color: text_color(), opacity };
+                crate::document::push_draws(view, origin, &look, out);
+            }
+        }
         Kind::Slider => {
             // Track + thumb from `value`/`min`/`max` (the drag is not wired yet).
             let min = res.num(page, id, PropKey::Min).unwrap_or(0.0);
@@ -1224,7 +1234,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
     for c in res.paint_children(page, id) {
         walk(page, res, rects, c, opacity, skip, out, patch.as_deref_mut(), child_xf);
     }
-    if matches!(node.kind, Kind::Scroll | Kind::List) && Bars::read(res, page, id, PropKey::Bars) != Some(Bars::Never) {
+    if node.kind.is_scroller() && Bars::read(res, page, id, PropKey::Bars) != Some(Bars::Never) {
         // Godot's auto scroll bars: a gray grabber in the right column /
         // bottom row, as long as the viewport's share of the content —
         // which is the UNION of the children's rects (a Scroll's one
@@ -1249,9 +1259,17 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                 fold(c);
             }
         }
-        let (content_w, content_h): (Epx, Epx) = if any { (hi[0] - lo[0], hi[1] - lo[1]) } else { (Epx::ZERO, Epx::ZERO) };
+        let (content_w, mut content_h): (Epx, Epx) = if any { (hi[0] - lo[0], hi[1] - lo[1]) } else { (Epx::ZERO, Epx::ZERO) };
         let grabber = mul_alpha(SCROLL_GRABBER, opacity);
-        let offset: PointEpx = res.scroll.get(id.index()).copied().unwrap_or(PointEpx::ZERO);
+        let mut offset: PointEpx = res.scroll.get(id.index()).copied().unwrap_or(PointEpx::ZERO);
+        // A Document's text is no node: its content goes as far down as
+        // its lay-out found, at the offset that lay-out settled on.
+        if node.kind == Kind::Document
+            && let Some(view) = page.documents.iter().find(|view| view.node == id)
+        {
+            content_h = rect.h + view.scroll_range;
+            offset.y = view.scroll;
+        }
         // `bars=always` shows a bar on every axis the box scrolls, with
         // nothing to scroll too: the grabber then fills its lane.
         let (always_x, always_y) = if Bars::read(res, page, id, PropKey::Bars) == Some(Bars::Always) { crate::layout::scroll_axes_of(page, res, id) } else { (false, false) };
@@ -1775,7 +1793,7 @@ fn hit_walk<const HAS_TAPS: bool>(page: &Page, res: &Resolved, rects: &[RectEpx]
             // a `behavior slider` instance root (GP52): its WHOLE row is
             // the gesture surface, paint or no paint under the finger.
             let interactive = res.bool(page, id, PropKey::Interactive);
-            let takes_input = any || interactive == Some(true) || (interactive != Some(false) && (node.kind.is_press_surface() || matches!(node.kind, Kind::Scroll | Kind::List | Kind::Slider | Kind::Input) || page.behaviors.iter().any(|b| b.root == id)));
+            let takes_input = any || interactive == Some(true) || (interactive != Some(false) && (node.kind.is_press_surface() || node.kind.is_scroller() || matches!(node.kind, Kind::Slider | Kind::Input) || page.behaviors.iter().any(|b| b.root == id)));
             if !takes_input {
                 continue;
             }
@@ -2196,7 +2214,7 @@ impl DrawCache {
             // A Scroll's or List's bar is as long as its children's
             // rects say (a List's rows sit under a `repeat`).
             let bar_owner: NodeId = if page.nodes[p].kind == Kind::Repeat { res.placed_parent(page, p) } else { p };
-            if bar_owner != NO_NODE && bar_owner.index() < n && matches!(page.nodes[bar_owner].kind, Kind::Scroll | Kind::List) && self.rect_changed.binary_search(&c).is_ok() {
+            if bar_owner != NO_NODE && bar_owner.index() < n && page.nodes[bar_owner].kind.is_scroller() && self.rect_changed.binary_search(&c).is_ok() {
                 self.dirty[bar_owner.index()] = true;
                 self.marked.push(bar_owner);
             }

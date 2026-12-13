@@ -18,6 +18,7 @@ pub mod anim;
 pub mod ast;
 pub mod atlas;
 pub mod blocks;
+pub(crate) mod document;
 pub mod choice;
 pub mod color;
 pub mod compile;

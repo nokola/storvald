@@ -1916,6 +1916,17 @@ to the goals rather than to muscle memory from WPF or an engine (`Label`,
   one first (`Input::hide_top_popup`). It is no part of its parent's
   look: a Check with only a Popup in it keeps its native mark. Not the
   file's root (G7019).
+- **`Document`** — a long text code writes (`set_markdown`, `set_text`,
+  `append_markdown`), laid out a few blocks at a time (design:
+  docs/todo-richtext.md, RT7). It scrolls itself, as a List does, and
+  takes the room its parent gives. Only the blocks in its view, and half
+  a view around it, are laid out; the others have a height guessed from
+  their letters, and a guess above the view that is corrected moves the
+  offset by as much, so what shows stays still. Its `Run`s format the
+  parts of its Markdown (`h1` to `h6`, `code`, `link`, `quote`; any other
+  name is G2028); its other children are statics, stacked above the text
+  and scrolled with it. It takes no `text=` (G2002). A link in it is
+  pressed as on a Label (`on:run_activate=`).
 - **`AdBanner`** — the box an ad banner sits on. The banner is a view
   the platform draws over the window, so gogo draws none of it: the host
   says how big a banner is for a width (`TextMeasure::ad_banner_size`)

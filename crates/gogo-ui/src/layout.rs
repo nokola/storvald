@@ -389,7 +389,7 @@ pub const SCROLL_BAR_EPX: Epx = Epx(4.0);
 /// boxes — a cell's parent is the Grid, a repeat's items take the host's
 /// slots — see `placing_parent_kind`.
 pub fn is_container(kind: Kind) -> bool {
-    matches!(kind, Kind::Row | Kind::Column | Kind::Choice | Kind::Panel | Kind::ListItem | Kind::Grid | Kind::Scroll | Kind::Flow | Kind::Tiles | Kind::List)
+    matches!(kind, Kind::Row | Kind::Column | Kind::Choice | Kind::Panel | Kind::ListItem | Kind::Grid | Kind::Scroll | Kind::Flow | Kind::Tiles | Kind::List | Kind::Document)
 }
 
 /// An Image sized on both axes with no alignment written is an exact
@@ -1406,6 +1406,10 @@ impl<'a> Lay<'a> {
                     (w, h)
                 }
             }
+            // Viewport doctrine, as a List's (D121/D127): its statics size
+            // the box; its text is the viewport's business, past the
+            // parent's offer.
+            Kind::Document => self.stack_min(id, Axis::Y, inner_w),
             Kind::Row => self.stack_min(id, Axis::X, inner_w),
             Kind::Flow => self.flow_min(id, inner_w),
             Kind::Tiles => self.tiles_min(id, inner_w),
@@ -1843,6 +1847,7 @@ impl<'a> Lay<'a> {
         match kind {
             Kind::Column | Kind::Choice => self.place_stack(id, inner, Axis::Y),
             Kind::List => self.place_list(id, inner),
+            Kind::Document => self.place_document(id, inner),
             Kind::Row => self.place_stack(id, inner, Axis::X),
             Kind::Flow => self.place_flow(id, inner),
             Kind::Tiles => self.place_tiles(id, inner),
@@ -2196,6 +2201,16 @@ impl<'a> Lay<'a> {
             RectEpx { x: inner.x, y: inner.y, w: inner.w, h: h.max(inner.h) }
         };
         self.place_stack(id, frame, Axis::Y);
+    }
+
+    /// A Document is its own viewport, as a List is (D121): its statics
+    /// stack at the top of its content, above its text, and pan with it.
+    /// Its text is no node: its blocks are laid out after the layout, under
+    /// the statics (`Runtime::lay_out_documents`).
+    fn place_document(&mut self, id: NodeId, inner: RectEpx) {
+        let w: Epx = (inner.w - document_lane(self.page, self.res, id)).max(Epx(0.0));
+        let h: Epx = self.stack_min(id, Axis::Y, Some(w)).1;
+        self.place_stack(id, RectEpx { x: inner.x, y: inner.y, w, h }, Axis::Y);
     }
 
     /// Minimum of a List's non-repeating content: visible non-row
@@ -2573,6 +2588,10 @@ fn shown_from(align: Align, hidden: Epx) -> Epx {
 /// the triad (a hug axis is content-sized, nothing to scroll). The one
 /// rule for layout and input.
 pub fn scroll_axes_of(page: &Page, res: &Resolved, id: NodeId) -> (bool, bool) {
+        // A Document scrolls down its text, its statics with it.
+        if page.nodes[id].kind == Kind::Document {
+            return (false, true);
+        }
         if page.nodes[id].kind == Kind::List {
             // A List self-scrolls on its layout's axis (D121/D128): a
             // `layout Row` strip pans sideways, everything else scrolls
@@ -2621,14 +2640,25 @@ pub fn scroll_axes_of(page: &Page, res: &Resolved, id: NodeId) -> (bool, bool) {
 /// all of them. `place_children` branches on it, so the retained road
 /// can trust it: under such a box a change re-places its own child only.
 fn places_each_child_alone(kind: Kind) -> bool {
-    !matches!(kind, Kind::Column | Kind::Choice | Kind::List | Kind::Row | Kind::Flow | Kind::Tiles | Kind::Grid | Kind::Scroll)
+    !matches!(kind, Kind::Column | Kind::Choice | Kind::List | Kind::Row | Kind::Flow | Kind::Tiles | Kind::Grid | Kind::Scroll | Kind::Document)
 }
 
-/// How far a Scroll or a List moves what it holds, left and up: its
+/// The width a Document keeps on its right for its scroll bar: none with
+/// `bars=never`, else the bar's, whether or not the text is longer than
+/// the view.
+///
+/// Needed the same in the layout, the Document's lay-out and its draw.
+/// Kept with a short text too, so a reply that grows past the view does
+/// not lay every block out again at a new width when its bar shows.
+pub(crate) fn document_lane(page: &Page, res: &Resolved, id: NodeId) -> Epx {
+    if Bars::read(res, page, id, PropKey::Bars) == Some(Bars::Never) { Epx(0.0) } else { SCROLL_BAR_EPX }
+}
+
+/// How far a Scroll, a List or a Document moves what it holds, left and up: its
 /// offset (`Resolved::scroll`) on each axis it pans, zero on the other.
 /// Zero for a box of any other kind.
 fn pan_of(page: &Page, res: &Resolved, id: NodeId) -> PointEpx {
-    if !matches!(page.nodes[id].kind, Kind::Scroll | Kind::List) {
+    if !page.nodes[id].kind.is_scroller() {
         return PointEpx::ZERO;
     }
     let offset: PointEpx = res.scroll.get(id.index()).copied().unwrap_or(PointEpx::ZERO);

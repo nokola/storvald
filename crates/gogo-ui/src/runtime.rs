@@ -978,6 +978,18 @@ pub struct Runtime {
     markdown_blocks: crate::blocks::Blocks,
     #[cfg(feature = "markdown")]
     markdown_rich: RichText,
+    /// The text code wrote on each Document (`set_markdown`, `set_text`),
+    /// read into its view on the page (`Page::documents`) before the next
+    /// layout, and again when the formats of its parts change. Empty on a
+    /// page whose code writes none.
+    document_sources: Vec<DocumentSource>,
+    /// The rich text a Document's block is measured in when it is laid out
+    /// but not shown, kept for its room.
+    document_scratch: RichText,
+    /// Each move a Document made of its offset to keep what it shows
+    /// still (`lay_out_documents`), for the input's next tick to move a
+    /// drag or a glide on it by as much.
+    pub(crate) scroll_shifts: Vec<(NodeId, Epx)>,
     /// The current look (B36-DES stage 2): what the last
     /// `resolve_retained` left, kept between frames and patched in
     /// place by the next one — so a flip re-resolves the nodes it
@@ -1144,6 +1156,9 @@ impl Runtime {
             markdown_blocks: crate::blocks::Blocks::new(),
             #[cfg(feature = "markdown")]
             markdown_rich: RichText::new(),
+            document_sources: Vec::new(),
+            document_scratch: RichText::new(),
+            scroll_shifts: Vec::new(),
             resolved: Resolved::default(),
             retained: Retained::new(page),
             static_node: static_nodes(page, 0),
@@ -1247,6 +1262,9 @@ impl Runtime {
             markdown_blocks: _,
             #[cfg(feature = "markdown")]
             markdown_rich: _,
+            document_sources: _,
+            document_scratch: _,
+            scroll_shifts: _,
             dirty: _,
             last_seat: _,
             resolved: _,
@@ -3219,6 +3237,9 @@ impl Runtime {
     /// node may show the same words); later writes rewrite that slot in
     /// place. A same-text write changes nothing.
     pub fn set_text(&mut self, page: &mut Page, node: NodeId, text: &str) {
+        if page.nodes[node].kind == Kind::Document {
+            return self.set_document_source(node, text, false);
+        }
         if !self.markdown_sources.is_empty() {
             self.forget_markdown(node);
         }
@@ -3298,11 +3319,12 @@ impl Runtime {
         self.set_rich_by_id(page, node, rich)
     }
 
-    /// Shows `source`, Markdown, on the Label `node`: its headings, lists,
-    /// quotes, code and links in formats (`markdown::read_markdown`). Each
-    /// part takes the format the Label's `Run` of that part gives
-    /// (`Run h1 font_size=28`), over gogo's, which follow the Label's own
-    /// size and color.
+    /// Shows `source`, Markdown, on the Label or the Document `node`: its
+    /// headings, lists, quotes, code and links in formats
+    /// (`markdown::read_markdown`). Each part takes the format the node's
+    /// `Run` of that part gives (`Run h1 font_size=28`), over gogo's, which
+    /// follow the node's own size and color. A Label lays the whole text
+    /// out; a Document the blocks in its view.
     ///
     /// Needed for text made at run time, a Markdown file or an AI's reply,
     /// shown as it reads and not with its stars. Its marks are a file's
@@ -3318,7 +3340,8 @@ impl Runtime {
     /// The same text written again changes nothing. `set_text` or
     /// `set_rich` after it shows that text, and the Markdown is dropped.
     ///
-    /// WARNING: stops the program for a node that is not a Label.
+    /// WARNING: stops the program for a node that is not a Label or a
+    /// Document.
     #[cfg(feature = "markdown")]
     pub fn set_markdown(&mut self, page: &Page, node: impl NodeName, source: &str) {
         self.set_markdown_by_id(page, node.node(), source)
@@ -3327,7 +3350,10 @@ impl Runtime {
     /// What `set_markdown` does, by the id of the node.
     #[cfg(feature = "markdown")]
     fn set_markdown_by_id(&mut self, page: &Page, node: NodeId, source: &str) {
-        assert!(page.nodes[node].kind == Kind::Label, "`set_markdown` shows Markdown on a Label, and node {node:?} is a {:?}", page.nodes[node].kind);
+        if page.nodes[node].kind == Kind::Document {
+            return self.set_document_source(node, source, true);
+        }
+        assert!(page.nodes[node].kind == Kind::Label, "`set_markdown` shows Markdown on a Label or a Document, and node {node:?} is a {:?}", page.nodes[node].kind);
         match self.markdown_sources.iter_mut().find(|kept| kept.label == node) {
             Some(kept) if kept.source == source => return,
             Some(kept) => {
@@ -3349,6 +3375,182 @@ impl Runtime {
     #[inline(never)]
     fn forget_markdown(&mut self, label: NodeId) {
         self.markdown_sources.retain(|kept| kept.label != label);
+    }
+
+    /// Adds `more`, Markdown, to the end of the text the Document or the
+    /// Label `node` shows (`set_markdown`): read with the rest before the
+    /// next frame's layout. A Document lays out again only the blocks whose
+    /// words changed; a Label lays its whole text out again. On a Document
+    /// that shows plain text (`set_text`), the whole text reads as
+    /// Markdown from then on.
+    ///
+    /// Needed for a reply that arrives a few words at a time: code hands
+    /// over the new words alone.
+    ///
+    /// WARNING: stops the program for a node that is not a Label or a
+    /// Document.
+    #[cfg(feature = "markdown")]
+    pub fn append_markdown(&mut self, page: &Page, node: impl NodeName, more: &str) {
+        let node: NodeId = node.node();
+        if more.is_empty() {
+            return;
+        }
+        if page.nodes[node].kind == Kind::Document {
+            let Some(kept) = self.document_sources.iter_mut().find(|kept| kept.node == node) else { return self.set_document_source(node, more, true) };
+            kept.source.push_str(more);
+            kept.is_markdown = true;
+            kept.is_owed = true;
+        } else {
+            let Some(kept) = self.markdown_sources.iter_mut().find(|kept| kept.label == node) else { return self.set_markdown_by_id(page, node, more) };
+            kept.source.push_str(more);
+            kept.is_owed = true;
+        }
+        self.dirty = true;
+    }
+
+    /// Keeps `source` as the text the Document `node` shows, Markdown or
+    /// plain, for the next frame to read (`read_documents`). The same text
+    /// written again changes nothing.
+    fn set_document_source(&mut self, node: NodeId, source: &str, is_markdown: bool) {
+        match self.document_sources.iter_mut().find(|kept| kept.node == node) {
+            Some(kept) if kept.source == source && kept.is_markdown == is_markdown => return,
+            Some(kept) => {
+                kept.source.clear();
+                kept.source.push_str(source);
+                kept.is_markdown = is_markdown;
+                kept.is_owed = true;
+            }
+            None => self.document_sources.push(DocumentSource {
+                node,
+                source: source.to_string(),
+                is_markdown,
+                is_owed: true,
+                #[cfg(feature = "markdown")]
+                formats: None,
+            }),
+        }
+        self.dirty = true;
+    }
+
+    /// Reads the text code wrote on each Document since the last frame
+    /// into its view (`Page::documents`), and again a Markdown text whose
+    /// parts' formats changed: a theme turned dark, code changed its
+    /// `Run h1`.
+    ///
+    /// Needed in the frame road between the resolve and the layout: the
+    /// formats are the ones this frame resolved, and the blocks are laid
+    /// out in the same frame.
+    fn read_documents(&mut self, page: &mut Page) {
+        let mut sources: Vec<DocumentSource> = std::mem::take(&mut self.document_sources);
+        for kept in sources.iter_mut() {
+            #[cfg(feature = "markdown")]
+            {
+                if kept.is_markdown {
+                    let formats: crate::markdown::MarkdownFormats = self.markdown_formats(page, kept.node);
+                    if kept.formats.as_ref() != Some(&formats) {
+                        kept.formats = Some(formats);
+                        kept.is_owed = true;
+                    }
+                }
+            }
+            if !kept.is_owed {
+                continue;
+            }
+            kept.is_owed = false;
+            let at: usize = match page.documents.iter().position(|view| view.node == kept.node) {
+                Some(at) => at,
+                None => {
+                    page.documents.push(crate::document::DocumentView::new(kept.node));
+                    page.documents.len() - 1
+                }
+            };
+            let view: &mut crate::document::DocumentView = &mut page.documents[at];
+            let blocks: &mut crate::blocks::Blocks = view.start_read();
+            #[cfg(feature = "markdown")]
+            let code_plate: Option<Color_Straight_Srgb_4xU8_RGBA> = match kept.formats.as_ref().filter(|_| kept.is_markdown) {
+                Some(formats) => {
+                    crate::markdown::read_markdown(&kept.source, formats, blocks);
+                    formats.code.background
+                }
+                None => {
+                    crate::document::read_plain(&kept.source, blocks);
+                    None
+                }
+            };
+            #[cfg(not(feature = "markdown"))]
+            let code_plate: Option<Color_Straight_Srgb_4xU8_RGBA> = {
+                crate::document::read_plain(&kept.source, blocks);
+                None
+            };
+            view.end_read(code_plate);
+            self.resolve_changes.rewritten.push(kept.node);
+        }
+        self.document_sources = sources;
+    }
+
+    /// Lays out the blocks in view of each Document that shows
+    /// (`DocumentView::lay_out`), at the width and the offset the layout
+    /// gave it, and moves its offset by what keeps its view still.
+    ///
+    /// Needed in the frame road after the layout, which gives a Document
+    /// its size and places its statics, and before the draw, which draws
+    /// the blocks this lists.
+    fn lay_out_documents(&mut self, page: &mut Page, text: &dyn TextMeasure, rects: &[RectEpx]) {
+        let mut views: Vec<crate::document::DocumentView> = std::mem::take(&mut page.documents);
+        let mut scratch: RichText = std::mem::take(&mut self.document_scratch);
+        let mut found: Vec<(FormatId, RectEpx)> = std::mem::take(&mut self.tap_scratch);
+        for view in views.iter_mut() {
+            let node: NodeId = view.node;
+            let Some(&rect) = rects.get(node.index()) else { continue };
+            let res: &Resolved = &self.resolved;
+            if res.gone(&*page, node) || res.hidden(&*page, node) {
+                continue;
+            }
+            let border: Epx = res.length(page, node, PropKey::BorderThickness).unwrap_or(Epx::ZERO);
+            let pad: [Epx; 4] = res.placement[node].padding;
+            let lane: Epx = crate::layout::document_lane(page, res, node);
+            let inner: RectEpx = RectEpx {
+                x: rect.x + pad[0] + border,
+                y: rect.y + pad[1] + border,
+                w: (rect.w - pad[0] - pad[2] - border * 2.0 - lane).max(Epx::ZERO),
+                h: (rect.h - pad[1] - pad[3] - border * 2.0).max(Epx::ZERO),
+            };
+            let font_size: Epx = res.font_size(page, node).unwrap_or(crate::layout::DEFAULT_FONT_SIZE);
+            let spacing: Epx = res.length(page, node, PropKey::Spacing).unwrap_or(font_size * crate::document::SPACING_EM);
+            // The statics' bottom, from the top of the content: the layout
+            // placed them moved up by the offset the resolve took.
+            let placed_at: Epx = res.scroll.get(node.index()).map_or(Epx::ZERO, |offset| offset.y);
+            let mut statics_bottom: Option<Epx> = None;
+            for child in res.children(page, node) {
+                if page.nodes[child].kind == Kind::Run || res.gone(page, child) {
+                    continue;
+                }
+                let bottom: Epx = rects[child].bottom() + placed_at - inner.y;
+                statics_bottom = Some(statics_bottom.map_or(bottom, |was| was.max(bottom)));
+            }
+            let text_top: Epx = statics_bottom.map_or(Epx::ZERO, |bottom| bottom + spacing);
+            let font: StrId = res.font(page, node).unwrap_or(NO_STR);
+            let scroll: Epx = self.scroll.get(node.index()).map_or(Epx::ZERO, |offset| offset.y);
+            let at: crate::document::ViewPlace<'_> = crate::document::ViewPlace {
+                measure: crate::document::Measure { width: inner.w, font_size, font, spacing },
+                font: (font != NO_STR).then(|| &*page.strings[font]),
+                view_height: inner.h,
+                scroll,
+                text_top,
+            };
+            let laid: crate::document::LaidOut = view.lay_out(&at, text, &mut page.rich_texts, &mut scratch, &mut found);
+            view.text_origin = PointEpx { x: inner.x - rect.x, y: inner.y - rect.y + text_top };
+            if laid.scroll != scroll {
+                self.scroll[node].y = laid.scroll;
+                self.scroll_shifts.push((node, laid.scroll - scroll));
+            }
+            if laid.is_changed {
+                self.resolve_changes.rewritten.push(node);
+            }
+        }
+        page.documents = views;
+        self.document_scratch = scratch;
+        self.tap_scratch = found;
     }
 
     /// Reads the Markdown of each Label `set_markdown` wrote since the
@@ -4405,15 +4607,20 @@ impl Runtime {
     /// The address the link `link` of the rich text `label` shows opens:
     /// one code wrote (`RichText::set_link_url`), one Markdown wrote
     /// (`set_markdown`), or one the Label's file text writes
-    /// (`[words](https://…)`). `None` for a link with none, and for a Label
-    /// that shows no rich text.
+    /// (`[words](https://…)`); on a Document, one its Markdown wrote.
+    /// `None` for a link with none, and for a Label that shows no rich
+    /// text.
     ///
     /// Needed by a host that opens a link a press on a Label's words reaches
     /// (`EventKind::RunActivate`); TurboDot opens it by itself. Read off
     /// what the Label shows (`rich_of`), so a link Markdown wrote this
     /// frame has its address before the next frame's resolve.
     pub fn link_url<'a>(&self, page: &'a Page, label: impl NodeName, link: LinkId) -> Option<&'a str> {
-        self.rich_of(page, label)?.link_url(link)
+        let node: NodeId = label.node();
+        if page.nodes.get(node.index()).is_some_and(|shown| shown.kind == Kind::Document) {
+            return page.documents.iter().find(|view| view.node == node)?.link_url(link);
+        }
+        self.rich_of(page, node)?.link_url(link)
     }
 
     /// Writes into each sentence's rich text the room each box in its
@@ -4481,6 +4688,14 @@ impl Runtime {
         if !self.link_labels.is_empty() {
             self.rich_writes.hash(&mut hasher);
         }
+        for view in page.documents.iter().filter(|view| !view.taps.is_empty()) {
+            has_taps = true;
+            view.node.hash(&mut hasher);
+            view.taps_serial.hash(&mut hasher);
+            view.scroll.0.to_bits().hash(&mut hasher);
+            view.text_origin.x.0.to_bits().hash(&mut hasher);
+            view.text_origin.y.0.to_bits().hash(&mut hasher);
+        }
         if !has_taps {
             self.resolved.tap_places.clear();
             self.tap_key = None;
@@ -4505,6 +4720,12 @@ impl Runtime {
             for &(format, place) in &found {
                 places.push(TapPlace { tap: rich.format(format).tap, label, rect: place });
             }
+        }
+        // A Document's, kept from the text's top-left: moved to where the
+        // text sits in the Document at its offset.
+        for view in &page.documents {
+            let (dx, dy): (Epx, Epx) = (view.text_origin.x, view.text_origin.y - view.scroll);
+            places.extend(view.taps.iter().map(|place| TapPlace { rect: RectEpx { x: place.rect.x + dx, y: place.rect.y + dy, ..place.rect }, ..*place }));
         }
         self.tap_scratch = found;
         self.resolved.tap_places = places;
@@ -4966,8 +5187,14 @@ impl Runtime {
         if !self.markdown_sources.is_empty() {
             self.write_markdowns(page);
         }
+        if !self.document_sources.is_empty() {
+            self.read_documents(page);
+        }
         rects.clear();
         rects.extend_from_slice(self.layout_retained(page, viewport, text));
+        if !page.documents.is_empty() {
+            self.lay_out_documents(page, text, rects);
+        }
         // A page with no sentence has no box in a line and no link: one
         // check a frame.
         let has_sentences: bool = !page.sentences.is_empty();
@@ -4979,7 +5206,7 @@ impl Runtime {
         if !page.popups.is_empty() {
             crate::popup::seat_popups(page, &self.resolved, viewport, rects);
         }
-        if has_sentences || !self.link_labels.is_empty() {
+        if has_sentences || !self.link_labels.is_empty() || !page.documents.is_empty() {
             self.place_taps(page, text, rects);
         }
         self.compose_motion();
@@ -5787,6 +6014,21 @@ struct MarkdownSource {
     /// Written since the last frame: the frame reads it.
     #[cfg(feature = "markdown")]
     is_owed: bool,
+}
+
+/// The text code wrote on a Document (`Runtime::set_markdown`,
+/// `Runtime::set_text`).
+#[derive(Clone, Debug)]
+struct DocumentSource {
+    node: NodeId,
+    source: String,
+    /// Markdown (`set_markdown`), else plain text (`set_text`).
+    is_markdown: bool,
+    /// Written since the last frame: the frame reads it.
+    is_owed: bool,
+    /// The formats of its parts it was last read in: others read it again.
+    #[cfg(feature = "markdown")]
+    formats: Option<crate::markdown::MarkdownFormats>,
 }
 
 /// What a sentence (`Page::sentences`) was last built for

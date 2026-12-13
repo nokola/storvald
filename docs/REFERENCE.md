@@ -4072,9 +4072,13 @@ host.rt.set_rich(&mut host.page, title, text.as_rich_str());
   Label TurboDot opens the address with no code. The Label's
   `on:run_activate=` handler hears the press first and can keep it closed
   (`event.prevent_default()`).
+- **`Blocks::write_block(index, &mut text)`** writes one block as a rich
+  text of its own, its links in it. `Blocks::block(index)` gives a block's
+  words and formats without its links: a link is kept beside its words,
+  not in a format of its own, so a text of many links keeps a few formats.
 - A table, raw HTML and math show their source; a picture its words; a
-  task's box "☐ " or "☑ ". Not built yet: a view that lays out only the
-  blocks in view, for a long file; a theme word for code's font.
+  task's box "☐ " or "☑ ". A long file shows on a `Document` (below),
+  which lays out only the blocks in its view.
 - Behind the `markdown` feature, on by default: a program with
   `default-features = false` builds no `pulldown-cmark`, gogo-ui's one
   dependency.
@@ -4119,6 +4123,88 @@ host.rt.set_markdown(&host.page, notes, "## Notes\n\nSee [the guide](https://exa
   and the Markdown is dropped. A `text=` in the file shows as written
   until code writes.
 - G2037 refuses a part's `Run` with `url=`, `on:activate=` or a `when`.
+
+## A long text: `Document`
+
+A **Document** shows a long text that code writes: a Markdown file, a log,
+an AI's reply that grows a few words at a time. It is made of:
+
+- its **text**, cut into **blocks**: a heading, a paragraph, an item of a
+  list, a quote, a block of code, a rule; plain text is a block a line;
+- its **statics**, the nodes its file writes inside it (a title above the
+  text), which scroll with the text;
+- its parts' `Run`s (`Run h1 font_size=28`), as a Label's;
+- its scroll bar.
+
+**A long text on a Label freezes the page.** Someone opens a changelog of
+10 MB on a Label. The Label lays every line out before it shows the first:
+the screen stays still for seconds, and the lay-out holds about 400 MB. A
+Document lays out the blocks near its view only. It guesses the height of
+every other block from its letters, and lays a block out before it comes
+into view. The line you look at stays where it is when a guess above it
+turns out wrong.
+
+```gogo
+View readerPage {
+    Document readme width=fill, height=fill, padding=12 {
+        Label title text="Changes", font_size=24
+        Run h1 font_size=28
+        Run link font_color=#2060FF, underline=false
+    }
+}
+```
+
+Code writes its text (in TurboDot, `host.ui.set_markdown(NAMES.readme,
+&text)`):
+
+```rust
+let readme: NodeId = host.page.find("readme").expect("readme");
+host.rt.set_markdown(&host.page, readme, "# Read me\n\nA long text, a block at a time.");
+// A reply that arrives a few words at a time: the new words alone.
+host.rt.append_markdown(&host.page, readme, " More words.");
+host.frame(0.0);
+```
+
+- **Three calls write its text.** `set_markdown` reads Markdown, each part
+  in its `Run`'s format over gogo's (see "Markdown on a Label" above).
+  `set_text` shows plain text, a block a line, its stars and hashes as
+  letters: a log, a file of code. `append_markdown` adds words to the end:
+  only the blocks the new words changed are laid out again. The text is
+  read before the next frame's layout, and read again when a part's
+  format changes (a theme turned dark, code wrote a `Run h1` word).
+- **What is laid out**: the blocks in view, and half a view above and
+  below it. A block not laid out has a guessed height: half an em a
+  letter, 1.25 ems a line. A guess above the view that is corrected moves
+  the offset by as much, so nothing you see moves; a drag or a glide on
+  the Document goes on from there.
+- **It scrolls itself, as a List does.** Never wrap a Document in a
+  `Scroll`. It takes the room its parent gives, and its statics are its
+  least size. `bars=` takes a Scroll's words. The bar's lane is kept even
+  while the text is shorter than the view (`bars=never` keeps none), so a
+  reply that grows past the view is not laid out again at another width
+  when its bar shows.
+- **Its statics** stack at the top, in the order the file writes them,
+  with `spacing=` between the last one and the text.
+- **Its looks**: `font=`, `font_size=`, `font_color=`, and `spacing=`, the
+  room between two blocks (0.75 em unwritten): a third of it between two
+  items of a list, half as much again above a heading, none between two
+  lines of plain text. A block of code sits on a plate of code's tint, a
+  quote has a bar for each quote it is in, an item of a list has its
+  bullet or its number in the room it moves in by, and a rule is a line.
+- **A link is pressed as on a Label**: the Document's `on:run_activate=`
+  hears the press first, then TurboDot opens the link's address;
+  `Runtime::link_url(&page, readme, LinkId(0))` reads it.
+- **Errors**: a `Run` named other than a part is G2028; `text=` is G2002
+  (code writes a Document's text; a short text a file writes is a
+  Label's); `on:hover=`, `on:wheel=` and `on:pointer=` are G0072, as on a
+  Scroll.
+- **Not built yet**: selecting and copying its text, pictures in it, a
+  text its file writes, and a file of gigabytes (docs/todo-richtext.md,
+  RT7).
+
+You can now show a Markdown file of megabytes, a log that grows, or an
+AI's reply word by word, with the first lines on screen at the next
+frame.
 
 ## Host API (the `gogo-ui` crate)
 

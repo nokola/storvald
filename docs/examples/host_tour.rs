@@ -119,6 +119,9 @@ View menuPage {
         Label notes wrap=true, width=160, font_color=$ink {
             Run link font_color=#2060FF, underline=false
         }
+        Document readme width=160, height=120, font_color=$ink {
+            Run h1 font_size=20
+        }
     }
     when expanded {
         menu.spacing = 24
@@ -281,6 +284,22 @@ fn markdown_tour(host: &mut Hosted) {
     host.rt.set_markdown(&host.page, notes, "## Notes\n\nSee [the guide](https://example.com/guide).");
     host.frame(0.0);
     assert_eq!(host.rt.text_of(&host.page, notes), Some("Notes\n\nSee the guide."));
+}
+
+fn document_tour(host: &mut Hosted) {
+    // A long text: the Document lays out the blocks in its view, and
+    // scrolls by itself.
+    let readme: NodeId = host.page.find("readme").expect("readme");
+    host.rt.set_markdown(&host.page, readme, "# Read me\n\nA long text, a block at a time.");
+    // A reply that arrives a few words at a time: the new words alone.
+    host.rt.append_markdown(&host.page, readme, " More words.");
+    host.frame(0.0);
+    let shows = |host: &Hosted, words: &str| host.draws.iter().any(|draw| matches!(draw, Draw::RichText { rich, .. } if host.page.rich(*rich).text() == words));
+    assert!(shows(host, "A long text, a block at a time. More words."));
+    // Plain text, a log or a file of code: a block a line.
+    host.rt.set_text(&mut host.page, readme, "line one\nline two");
+    host.frame(0.0);
+    assert!(shows(host, "line two"));
 }
 
 fn theme_tour(host: &mut Hosted) {
@@ -604,6 +623,7 @@ pub fn tour() {
     writes_tour(&mut host);
     rich_tour(&mut host);
     markdown_tour(&mut host);
+    document_tour(&mut host);
     theme_tour(&mut host);
     locale_tour(&mut host, &keys);
     reload_tour(&mut host);

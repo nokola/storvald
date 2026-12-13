@@ -1,0 +1,634 @@
+//! A long text shown a few blocks at a time: the `Document` kind
+//! (docs/todo-richtext.md, RT7).
+//!
+//! Needed because a Label lays its whole text out before its first line
+//! shows: a Markdown file of 1 MB laid out whole holds about 40 MB, one of
+//! 10 MB about 400 MB. A Document keeps its text as blocks (`Blocks`),
+//! lays out only the blocks near its view, and guesses the height of the
+//! others from their letters and its width.
+//!
+//! What a Document shows is kept on its page (`Page::documents`), as a
+//! Surface's commands are: the draw and a press read it there. The running
+//! program reads a new text before the layout (`Runtime::read_documents`)
+//! and lays out the blocks in view after it (`Runtime::lay_out_documents`).
+
+use crate::blocks::{BlockKind, Blocks, number_text};
+use crate::draw::{Draw, TextAlign};
+use crate::layout::{ShownRich, TextMeasure};
+use crate::page::{Color_Straight_Srgb_4xU8_RGBA, NO_STR, NodeId, RichId, StrId};
+use crate::rich::{FormatId, NO_RICH, RichText};
+use crate::runtime::TapPlace;
+use crate::units::{Epx, PointEpx, RectEpx};
+
+/// How far an item of a list moves in for each list it is in, in ems of
+/// the Document's font size: its bullet or its number sits in that room.
+const LIST_INDENT_EM: f32 = 1.6;
+
+/// The room between an item's bullet or number and its words, in ems.
+const MARKER_GAP_EM: f32 = 0.4;
+
+/// How far a quote's words move in for each quote they are in, in ems.
+const QUOTE_INDENT_EM: f32 = 1.0;
+
+/// The width of a quote's bar.
+const QUOTE_BAR: Epx = Epx(3.0);
+
+/// The room around a block of code's lines, inside its plate.
+const CODE_PAD: Epx = Epx(8.0);
+
+/// The corners of a block of code's plate.
+const CODE_CORNER: Epx = Epx(4.0);
+
+/// The height of a rule.
+const RULE_HEIGHT: Epx = Epx(1.0);
+
+/// The room between two blocks when the file writes no `spacing=`, in ems.
+pub(crate) const SPACING_EM: f32 = 0.75;
+
+/// A letter's width, in ems, for the height of a block not laid out yet,
+/// guessed from its letters.
+const GUESS_LETTER_EM: f32 = 0.5;
+
+/// A line's height, in ems, for a guessed height.
+const GUESS_LINE_EM: f32 = 1.25;
+
+/// How much of the view's height above it and below it is laid out with
+/// it.
+///
+/// Needed so a scroll of half a view shows blocks already laid out, and a
+/// guessed height is corrected before its block comes into view.
+const AROUND_VIEW: f32 = 0.5;
+
+/// How many times one frame lays out the blocks in view again after it
+/// corrected a guess.
+///
+/// Needed because a corrected height moves the blocks under it: blocks
+/// that were below the view can come into it. Each round lays out at most
+/// what a view and a half holds, so a few rounds settle any view.
+const LAY_OUT_ROUNDS: usize = 4;
+
+/// How near the end of its range a Document's offset counts as at its
+/// end: a scroll bar dragged to the bottom lands within it.
+const END_SLACK: Epx = Epx(0.5);
+
+/// How much of the text's color a quote's bar and a rule keep, of 255.
+const LINE_SHARE: u32 = 77;
+
+/// A heading's size against the Document's, as gogo's formats make it
+/// (`MarkdownFormats::new`), for a guessed height.
+const HEADING_RATIOS: [f32; 6] = [2.0, 1.5, 1.17, 1.0, 0.83, 0.67];
+
+/// What a Document's blocks' heights depend on, besides their words:
+/// another width, font, size or room between blocks lays every block out
+/// again.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Measure {
+    /// The width of the text: the Document's inside, less a scroll bar's
+    /// lane.
+    pub(crate) width: Epx,
+    pub(crate) font_size: Epx,
+    pub(crate) font: StrId,
+    pub(crate) spacing: Epx,
+}
+
+impl Measure {
+    /// Before the first frame: no height was laid out for it.
+    const NONE: Measure = Measure { width: Epx(-1.0), font_size: Epx(0.0), font: NO_STR, spacing: Epx(0.0) };
+}
+
+/// Where a Document stands this frame, for its blocks' lay-out
+/// (`DocumentView::lay_out`).
+pub(crate) struct ViewPlace<'a> {
+    pub(crate) measure: Measure,
+    /// The Document's font, by its key, for a run whose format has none.
+    pub(crate) font: Option<&'a str>,
+    /// The height of the Document's inside: how much of the text shows.
+    pub(crate) view_height: Epx,
+    /// How far the Document's content moved up.
+    pub(crate) scroll: Epx,
+    /// Where the text starts below the top of the content: under the
+    /// Document's statics.
+    pub(crate) text_top: Epx,
+}
+
+/// What `DocumentView::lay_out` did.
+pub(crate) struct LaidOut {
+    /// The offset that keeps what shows at the top of the view where it
+    /// was, after guessed heights above it were corrected.
+    pub(crate) scroll: Epx,
+    /// The blocks shown, or where they sit, changed: the Document is
+    /// drawn again.
+    pub(crate) is_changed: bool,
+}
+
+/// A block in a Document's view, as drawn.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ShownBlock {
+    pub(crate) index: u32,
+    pub(crate) kind: BlockKind,
+    /// The block's words, in a rich text of the page's
+    /// (`Page::rich_texts`).
+    pub(crate) rich: RichId,
+    /// An item's bullet or number, in a rich text of the page's;
+    /// `NO_RICH` for every other block.
+    pub(crate) marker: RichId,
+    /// Where the words sit, from the text's top-left.
+    pub(crate) words: RectEpx,
+    /// The whole block: a block of code's plate, the height of a quote's
+    /// bars, a rule.
+    pub(crate) plate: RectEpx,
+}
+
+/// What a Document shows, and where, kept between frames on its page.
+#[derive(Clone, Debug)]
+pub(crate) struct DocumentView {
+    pub(crate) node: NodeId,
+    pub(crate) blocks: Blocks,
+    /// The blocks the read before made: a block the new read left as it
+    /// was keeps its laid-out height.
+    before: Blocks,
+    /// Each block's height, laid out or guessed.
+    heights: Vec<Epx>,
+    /// Whether each block's height was laid out for `measure`, not
+    /// guessed.
+    is_laid_out: Vec<bool>,
+    /// Where each block's top sits below the text's top, and last, where
+    /// the text ends.
+    tops: Vec<Epx>,
+    /// The first of `tops` that may be stale.
+    tops_from: usize,
+    /// What the laid-out heights were laid out for.
+    measure: Measure,
+    /// The heights not laid out are owed a guess: after a read, or for
+    /// another `measure`.
+    is_guess_owed: bool,
+    /// The blocks were read again since the last lay-out: every shown
+    /// block's words are written again.
+    is_read: bool,
+    /// The color of a block of code's plate: the background code's format
+    /// gives (`MarkdownFormats::code`), drawn in place of each run's.
+    pub(crate) code_plate: Option<Color_Straight_Srgb_4xU8_RGBA>,
+    pub(crate) shown: Vec<ShownBlock>,
+    /// `shown` of the frame before, kept so a frame allocates nothing.
+    shown_before: Vec<ShownBlock>,
+    /// The page's rich texts this Document used and no block shows now.
+    free: Vec<RichId>,
+    /// Where each run of the shown blocks' words sits, from the text's
+    /// top-left, and what a press there presses: a link's words, and the
+    /// other words that keep a finger's reach off them.
+    pub(crate) taps: Vec<TapPlace>,
+    /// Counts the times `taps` was made again: part of the key of the
+    /// page's press places (`Runtime::place_taps`).
+    pub(crate) taps_serial: u64,
+    /// Where the text's top-left sits in the Document's own space, with
+    /// its content at offset 0: inside its padding and border, under its
+    /// statics.
+    pub(crate) text_origin: PointEpx,
+    /// The offset the shown blocks were placed for: the draw reads this,
+    /// not the look's offset, which learns of a correction a frame later.
+    pub(crate) scroll: Epx,
+    /// How far the content can move up: its height less the view's.
+    pub(crate) scroll_range: Epx,
+    /// The height of the content: the statics, the room after them, the
+    /// text.
+    pub(crate) content_height: Epx,
+}
+
+impl DocumentView {
+    pub(crate) fn new(node: NodeId) -> DocumentView {
+        DocumentView {
+            node,
+            blocks: Blocks::new(),
+            before: Blocks::new(),
+            heights: Vec::new(),
+            is_laid_out: Vec::new(),
+            tops: vec![Epx::ZERO],
+            tops_from: 0,
+            measure: Measure::NONE,
+            is_guess_owed: true,
+            is_read: true,
+            code_plate: None,
+            shown: Vec::new(),
+            shown_before: Vec::new(),
+            free: Vec::new(),
+            taps: Vec::new(),
+            taps_serial: 0,
+            text_origin: PointEpx::ZERO,
+            scroll: Epx::ZERO,
+            scroll_range: Epx::ZERO,
+            content_height: Epx::ZERO,
+        }
+    }
+
+    /// The blocks to read a new text into, emptied: the old ones are kept
+    /// for `end_read` to compare.
+    pub(crate) fn start_read(&mut self) -> &mut Blocks {
+        std::mem::swap(&mut self.blocks, &mut self.before);
+        self.blocks.clear();
+        &mut self.blocks
+    }
+
+    /// After a read: each block equal to the one at its place before keeps
+    /// its laid-out height; every other one is owed a guess.
+    pub(crate) fn end_read(&mut self, code_plate: Option<Color_Straight_Srgb_4xU8_RGBA>) {
+        let n: usize = self.blocks.len();
+        self.is_laid_out.resize(n, false);
+        self.heights.resize(n, Epx::ZERO);
+        let mut first_new: usize = n;
+        for index in 0..n {
+            let is_kept: bool = self.is_laid_out[index] && index < self.before.len() && self.blocks.is_same_block(index, &self.before, index);
+            if !is_kept {
+                self.is_laid_out[index] = false;
+                first_new = first_new.min(index);
+            }
+        }
+        self.tops.resize(n + 1, Epx::ZERO);
+        self.tops_from = self.tops_from.min(first_new);
+        self.code_plate = code_plate;
+        self.is_guess_owed = true;
+        self.is_read = true;
+    }
+
+    /// Lays out the blocks in view, and around it, that are not laid out
+    /// yet, keeping what shows at the top of the view still, and lists the
+    /// blocks to draw (`shown`) with their words written into the page's
+    /// rich texts.
+    ///
+    /// Needed once a frame, after the layout gave the Document its size:
+    /// a guess is corrected before its block shows, and the text above the
+    /// view can grow or shrink without moving what the reader looks at.
+    ///
+    /// `scratch` holds a block measured but not shown; `found` the places
+    /// of a block's runs, as the text engine hands them out.
+    pub(crate) fn lay_out(&mut self, at: &ViewPlace<'_>, text: &dyn TextMeasure, rich_texts: &mut Vec<RichText>, scratch: &mut RichText, found: &mut Vec<(FormatId, RectEpx)>) -> LaidOut {
+        let n: usize = self.blocks.len();
+        let mut is_changed: bool = self.is_read;
+        if at.measure != self.measure {
+            self.is_laid_out.iter_mut().for_each(|is_laid_out| *is_laid_out = false);
+            self.measure = at.measure;
+            self.is_guess_owed = true;
+            is_changed = true;
+        }
+        if self.is_guess_owed {
+            self.guess_heights();
+            self.is_guess_owed = false;
+            self.tops_from = 0;
+        }
+        self.fix_tops();
+        // Scrolled to its end, the Document stays at its end: a guess
+        // corrected near the end, or a reply that grew, does not leave
+        // the last words below the view. Only for a text that scrolled:
+        // one that fit its view keeps its start in view as it grows.
+        let range_before: Epx = self.scroll_range;
+        let is_at_end: bool = n > 0 && range_before > Epx::ZERO && at.scroll >= range_before - END_SLACK;
+        // Else what shows at the top of the view stays where it is: the
+        // first block in view whose height was laid out, so a guess above
+        // it that is corrected moves nothing the reader sees.
+        let view_top: Epx = at.scroll - at.text_top;
+        let anchor: Option<(usize, Epx)> = if !is_at_end && n > 0 && view_top > Epx::ZERO {
+            let first: usize = self.block_at(view_top);
+            let laid_out: Option<usize> = (first..n).take_while(|index| self.tops[*index] < view_top + at.view_height).find(|index| self.is_laid_out[*index]);
+            let anchor: usize = laid_out.unwrap_or(first);
+            Some((anchor, self.tops[anchor]))
+        } else {
+            None
+        };
+        let mut top: Epx = view_top;
+        for _ in 0..LAY_OUT_ROUNDS {
+            self.fix_tops();
+            if is_at_end {
+                top = view_top + (self.range_for(at) - range_before);
+            } else if let Some((anchor, was_at)) = anchor {
+                top = view_top + (self.tops[anchor] - was_at);
+            }
+            let from: Epx = (top - at.view_height * AROUND_VIEW).max(Epx::ZERO);
+            let to: Epx = top + at.view_height * (1.0 + AROUND_VIEW);
+            let mut has_laid_out: bool = false;
+            let mut index: usize = if n == 0 { 0 } else { self.block_at(from) };
+            while index < n && self.tops[index] < to {
+                if !self.is_laid_out[index] {
+                    self.heights[index] = self.measure_block(index, at, text, scratch);
+                    self.is_laid_out[index] = true;
+                    self.tops_from = self.tops_from.min(index + 1);
+                    has_laid_out = true;
+                }
+                index += 1;
+            }
+            if !has_laid_out {
+                break;
+            }
+            is_changed = true;
+        }
+        self.fix_tops();
+        if is_at_end {
+            top = view_top + (self.range_for(at) - range_before);
+        } else if let Some((anchor, was_at)) = anchor {
+            top = view_top + (self.tops[anchor] - was_at);
+        }
+        let scroll: Epx = top + at.text_top;
+        self.content_height = at.text_top + self.tops[n];
+        self.scroll_range = self.range_for(at);
+        is_changed |= scroll != self.scroll;
+        self.scroll = scroll;
+        let is_read: bool = self.is_read;
+        self.is_read = false;
+        if self.show(top, at, rich_texts, is_read) {
+            is_changed = true;
+            self.place_taps(at, rich_texts, text, found);
+        }
+        LaidOut { scroll, is_changed }
+    }
+
+    /// How far the content can move up with the heights as they stand: its
+    /// height less the view's.
+    fn range_for(&self, at: &ViewPlace<'_>) -> Epx {
+        (at.text_top + self.tops[self.blocks.len()] - at.view_height).max(Epx::ZERO)
+    }
+
+    /// Lists the blocks the view from `top` shows (`shown`): a block shown
+    /// the frame before keeps its rich texts, a new one is written into
+    /// one this Document no longer uses or a new one of the page's.
+    ///
+    /// Returns whether the list changed.
+    fn show(&mut self, top: Epx, at: &ViewPlace<'_>, rich_texts: &mut Vec<RichText>, is_read: bool) -> bool {
+        std::mem::swap(&mut self.shown, &mut self.shown_before);
+        self.shown.clear();
+        let n: usize = self.blocks.len();
+        let bottom: Epx = top + at.view_height;
+        // The blocks in view, `first..end`.
+        let first: usize = if n == 0 { 0 } else { self.block_at(top.max(Epx::ZERO)) };
+        let mut end: usize = first;
+        while end < n && bottom > Epx::ZERO && self.tops[end] < bottom {
+            end += 1;
+        }
+        // A block that left the view, or every block after a read, gives
+        // its rich texts back before a new block takes one.
+        let mut is_changed: bool = false;
+        for shown in self.shown_before.iter_mut() {
+            if is_read || !(first..end).contains(&(shown.index as usize)) {
+                for rich in [shown.rich, shown.marker] {
+                    if rich != NO_RICH {
+                        self.free.push(rich);
+                    }
+                }
+                shown.rich = NO_RICH;
+                shown.marker = NO_RICH;
+                is_changed = true;
+            }
+        }
+        let mut before: usize = 0;
+        for index in first..end {
+            while before < self.shown_before.len() && (self.shown_before[before].index as usize) < index {
+                before += 1;
+            }
+            let kept: Option<ShownBlock> = self.shown_before.get(before).copied().filter(|shown| shown.index as usize == index && shown.rich != NO_RICH);
+            let (words, plate): (RectEpx, RectEpx) = self.block_rects(index);
+            let block: ShownBlock = match kept {
+                Some(shown) => ShownBlock { words, plate, ..shown },
+                None => {
+                    let kind: BlockKind = self.blocks.kind(index);
+                    let rich: RichId = self.take_rich(rich_texts);
+                    self.write_words(index, &mut rich_texts[rich.index()]);
+                    let marker: RichId = match kind {
+                        BlockKind::ListItem { number, .. } => {
+                            let marker: RichId = self.take_rich(rich_texts);
+                            write_marker(number, &mut rich_texts[marker.index()]);
+                            marker
+                        }
+                        _ => NO_RICH,
+                    };
+                    is_changed = true;
+                    ShownBlock { index: index as u32, kind, rich, marker, words, plate }
+                }
+            };
+            self.shown.push(block);
+        }
+        is_changed || self.shown.iter().zip(&self.shown_before).any(|(now, was)| now.words != was.words)
+    }
+
+    /// A rich text of the page's for a block's words: one this Document
+    /// no longer uses, else a new one.
+    fn take_rich(&mut self, rich_texts: &mut Vec<RichText>) -> RichId {
+        match self.free.pop() {
+            Some(rich) => rich,
+            None => {
+                rich_texts.push(RichText::new());
+                RichId::from_index(rich_texts.len() - 1)
+            }
+        }
+    }
+
+    /// Lists where the runs of the shown blocks' words sit (`taps`), when
+    /// a shown block has a link: a press finds the link there.
+    fn place_taps(&mut self, at: &ViewPlace<'_>, rich_texts: &[RichText], text: &dyn TextMeasure, found: &mut Vec<(FormatId, RectEpx)>) {
+        self.taps.clear();
+        self.taps_serial += 1;
+        for shown in &self.shown {
+            let rich = rich_texts[shown.rich.index()].as_rich_str();
+            if !rich.formats().iter().any(|format| format.tap.is_some()) {
+                continue;
+            }
+            found.clear();
+            text.rich_places(ShownRich { rich, font_size: at.measure.font_size, rect: shown.words, halign: TextAlign::Start, valign: TextAlign::Start, is_wrapped: true, font: at.font }, found);
+            for &(format, place) in found.iter() {
+                self.taps.push(TapPlace { tap: rich.format(format).tap, label: self.node, rect: place });
+            }
+        }
+    }
+
+    /// The index of the block at `y` below the text's top: the last one
+    /// that starts at or above it.
+    fn block_at(&self, y: Epx) -> usize {
+        let n: usize = self.blocks.len();
+        self.tops[..n].partition_point(|top| *top <= y).saturating_sub(1)
+    }
+
+    /// Brings `tops` up to date from `tops_from` on.
+    fn fix_tops(&mut self) {
+        let n: usize = self.blocks.len();
+        if self.tops_from > n {
+            return;
+        }
+        let spacing: Epx = self.measure.spacing;
+        for index in self.tops_from.max(1)..=n {
+            let gap: Epx = if index < n { gap_between(self.blocks.kind(index - 1), self.blocks.kind(index), spacing) } else { Epx::ZERO };
+            self.tops[index] = self.tops[index - 1] + self.heights[index - 1] + gap;
+        }
+        self.tops_from = n + 1;
+    }
+
+    /// Guesses the height of each block not laid out, from its letters,
+    /// its kind and the width.
+    fn guess_heights(&mut self) {
+        for index in 0..self.blocks.len() {
+            if !self.is_laid_out[index] {
+                self.heights[index] = self.guess(index);
+            }
+        }
+    }
+
+    /// Block `index`'s height guessed from its letters: as many lines as
+    /// its letters fill at half an em each, a line 1.25 ems tall.
+    fn guess(&self, index: usize) -> Epx {
+        let (kind, rich) = self.blocks.block(index);
+        let size: Epx = match kind {
+            BlockKind::Heading(level) => self.measure.font_size * HEADING_RATIOS[(level.clamp(1, 6) - 1) as usize],
+            _ => self.measure.font_size,
+        };
+        let line: Epx = size * GUESS_LINE_EM;
+        let per_line: usize = (self.words_width(kind) / (size * GUESS_LETTER_EM)).floor().max(1.0) as usize;
+        let lines_of = |letters: usize| letters.div_ceil(per_line).max(1);
+        match kind {
+            BlockKind::Rule => RULE_HEIGHT,
+            BlockKind::Code => line * rich.text().split('\n').map(|row| lines_of(row.len())).sum::<usize>() as f32 + CODE_PAD * 2.0,
+            _ => line * lines_of(rich.text().len()) as f32,
+        }
+    }
+
+    /// Block `index`'s height laid out by the text engine: its words in the
+    /// width they take.
+    fn measure_block(&self, index: usize, at: &ViewPlace<'_>, text: &dyn TextMeasure, scratch: &mut RichText) -> Epx {
+        let kind: BlockKind = self.blocks.kind(index);
+        if kind == BlockKind::Rule {
+            return RULE_HEIGHT;
+        }
+        self.write_words(index, scratch);
+        let height: Epx = if scratch.text().is_empty() {
+            // An empty line is one line tall.
+            text.measure(" ", at.measure.font_size, None, at.font).h
+        } else {
+            text.measure_rich(scratch.as_rich_str(), at.measure.font_size, Some(self.words_width(kind)), at.font).h
+        };
+        if kind == BlockKind::Code { height + CODE_PAD * 2.0 } else { height }
+    }
+
+    /// Writes block `index`'s words into `out`, as drawn: a block of code's
+    /// runs with no background of their own, its plate shows behind them.
+    fn write_words(&self, index: usize, out: &mut RichText) {
+        self.blocks.write_block(index, out);
+        if self.blocks.kind(index) == BlockKind::Code {
+            for format in out.formats_mut() {
+                format.background = None;
+            }
+        }
+    }
+
+    /// How far a block of `kind`'s words move in from the text's left.
+    fn indent(&self, kind: BlockKind) -> Epx {
+        let em: Epx = self.measure.font_size;
+        match kind {
+            BlockKind::ListItem { depth, .. } => em * LIST_INDENT_EM * f32::from(depth.max(1)),
+            BlockKind::Quote(depth) => em * QUOTE_INDENT_EM * f32::from(depth.max(1)),
+            BlockKind::Code => CODE_PAD,
+            BlockKind::Paragraph | BlockKind::Heading(_) | BlockKind::Rule | BlockKind::Line => Epx::ZERO,
+        }
+    }
+
+    /// The width a block of `kind`'s words take.
+    fn words_width(&self, kind: BlockKind) -> Epx {
+        let right: Epx = if kind == BlockKind::Code { CODE_PAD } else { Epx::ZERO };
+        (self.measure.width - self.indent(kind) - right).max(Epx(1.0))
+    }
+
+    /// Block `index`'s words and its whole block, from the text's top-left.
+    fn block_rects(&self, index: usize) -> (RectEpx, RectEpx) {
+        let kind: BlockKind = self.blocks.kind(index);
+        let (top, height): (Epx, Epx) = (self.tops[index], self.heights[index]);
+        let plate: RectEpx = RectEpx { x: Epx::ZERO, y: top, w: self.measure.width, h: height };
+        let pad: Epx = if kind == BlockKind::Code { CODE_PAD } else { Epx::ZERO };
+        let words: RectEpx = RectEpx { x: self.indent(kind), y: top + pad, w: self.words_width(kind), h: (height - pad * 2.0).max(Epx::ZERO) };
+        (words, plate)
+    }
+
+    /// Whether a block holds the link `link`'s address: `None` for a link
+    /// the text has none for.
+    pub(crate) fn link_url(&self, link: crate::rich::LinkId) -> Option<&str> {
+        self.blocks.link_url(link)
+    }
+}
+
+/// The room above a block of `kind` that follows one of `before`: none
+/// between two lines of plain text, a third of `spacing` between two
+/// items of a list, half as much again above a heading.
+fn gap_between(before: BlockKind, kind: BlockKind, spacing: Epx) -> Epx {
+    match (before, kind) {
+        (BlockKind::Line, BlockKind::Line) => Epx::ZERO,
+        (BlockKind::ListItem { .. }, BlockKind::ListItem { .. }) => spacing / 3.0,
+        (_, BlockKind::Heading(_)) => spacing * 1.5,
+        _ => spacing,
+    }
+}
+
+/// Writes an item's bullet, or its number and a dot, into `out`.
+fn write_marker(number: Option<u64>, out: &mut RichText) {
+    out.clear();
+    match number {
+        Some(number) => {
+            let mut digits: [u8; 24] = [0; 24];
+            out.push(number_text(number, &mut digits));
+            out.push(".");
+        }
+        None => out.push("•"),
+    }
+}
+
+/// Reads `source`, plain text, into `out`, emptied first: a block a line
+/// (`BlockKind::Line`), its letters as written, a `\r` before a line's end
+/// dropped.
+pub(crate) fn read_plain(source: &str, out: &mut Blocks) {
+    out.clear();
+    for line in source.split('\n') {
+        out.push_block(BlockKind::Line);
+        out.push(line.strip_suffix('\r').unwrap_or(line));
+    }
+}
+
+/// How a Document draws its blocks: its own text's words, and the colors
+/// of what it draws beside them.
+pub(crate) struct DocumentLook {
+    pub(crate) font_size: Epx,
+    pub(crate) font: StrId,
+    /// The text's color, the node's opacity in it.
+    pub(crate) color: Color_Straight_Srgb_4xU8_RGBA,
+    /// The node's opacity, for a block of code's plate.
+    pub(crate) opacity: f32,
+}
+
+/// Pushes the draws of `view`'s shown blocks onto `out`, the text's
+/// top-left at `origin` on screen: a block of code's plate, a quote's
+/// bars, a rule, an item's bullet or number, and each block's words.
+pub(crate) fn push_draws(view: &DocumentView, origin: PointEpx, look: &DocumentLook, out: &mut Vec<Draw>) {
+    let moved = |rect: RectEpx| RectEpx { x: rect.x + origin.x, y: rect.y + origin.y, ..rect };
+    let [red, green, blue, alpha]: [u8; 4] = look.color.0;
+    let line: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([red, green, blue, ((u32::from(alpha) * LINE_SHARE + 127) / 255) as u8]);
+    let no_border: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT;
+    let em: Epx = look.font_size;
+    for shown in &view.shown {
+        let plate: RectEpx = moved(shown.plate);
+        let words: RectEpx = moved(shown.words);
+        match shown.kind {
+            BlockKind::Code => {
+                if let Some(color) = view.code_plate {
+                    crate::draw::push_shown(out, Draw::Quad { rect: plate, color: crate::draw::mul_alpha(color, look.opacity), corner: CODE_CORNER, border: Epx::ZERO, border_color: no_border });
+                }
+            }
+            BlockKind::Quote(depth) => {
+                for level in 0..depth.max(1) {
+                    let bar: RectEpx = RectEpx { x: plate.x + em * QUOTE_INDENT_EM * f32::from(level), y: plate.y, w: QUOTE_BAR, h: plate.h };
+                    crate::draw::push_shown(out, Draw::Quad { rect: bar, color: line, corner: Epx::ZERO, border: Epx::ZERO, border_color: no_border });
+                }
+            }
+            BlockKind::Rule => {
+                crate::draw::push_shown(out, Draw::Quad { rect: plate, color: line, corner: Epx::ZERO, border: Epx::ZERO, border_color: no_border });
+                continue;
+            }
+            BlockKind::ListItem { .. } => {
+                let room: Epx = em * (LIST_INDENT_EM - MARKER_GAP_EM);
+                let marker: RectEpx = RectEpx { x: words.x - em * LIST_INDENT_EM, y: words.y, w: room, h: words.h };
+                crate::draw::push_shown(out, Draw::RichText { rect: marker, rich: shown.marker, font_size: look.font_size, scale: 1.0, color: look.color, halign: TextAlign::End, valign: TextAlign::Start, wrap: false, font: look.font });
+            }
+            BlockKind::Paragraph | BlockKind::Heading(_) | BlockKind::Line => {}
+        }
+        crate::draw::push_shown(out, Draw::RichText { rect: words, rich: shown.rich, font_size: look.font_size, scale: 1.0, color: look.color, halign: TextAlign::Start, valign: TextAlign::Start, wrap: true, font: look.font });
+    }
+}

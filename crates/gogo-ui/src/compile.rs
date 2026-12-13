@@ -871,6 +871,9 @@ fn wrong_kind(key: PropKey, kind: Kind) -> String {
     let is_press = matches!(kind, Kind::Button | Kind::Check | Kind::Radio | Kind::Toggle | Kind::ListItem);
     match key {
         _ if kind == Kind::Run => format!("`{word}=` on a Run — a Run is a format on its Label's words, and takes `font=`, `font_size=`, `font_color=`, `background=`, `bold=`, `italic=`, `underline=` and `url=`; the Label takes the box's words"),
+        // Its text is code's, as long as a file: `text=` would be a
+        // Label's text, laid out whole.
+        PropKey::Text | PropKey::Wrap | PropKey::ClipText | PropKey::TextHalign | PropKey::TextValign if kind == Kind::Document => format!("`{word}=` on a Document — code writes a Document's text (`set_markdown`, `set_text`), and its lines wrap at its width; a short text a file writes is a Label's"),
         PropKey::Url => format!("`url=` is a Run's word: the address a press on the words a Label's `text=rich\"…\"` marks with `[words](name)` opens — a {name} opens an address from code, with its `on:activate=`"),
         PropKey::Bold | PropKey::Italic | PropKey::Underline => format!("`{word}=` is a Run's word, for the words a Label's `text=rich\"…\"` marks with `[words](name)` — a sentence's own `**bold**` and `*italic*` need no Run"),
         PropKey::ClipText if matches!(kind, Kind::Button | Kind::Check | Kind::Radio | Kind::Toggle) => format!("`clip_text=` cuts a Label's text — a {name} folds its own text with `wrap=true`; to cut it, give the {name} a Label (`{name} {{ Label text=\"…\", clip_text=true }}`)"),
@@ -6793,8 +6796,16 @@ impl<'a> Compiler<'a> {
             if n.name.is_none() {
                 self.error("G2028", n.line, "a `Run` needs a name: `Run docs .Link` — its Label's sentence gives words its format with `[words](docs)`");
             }
-            if parent_kind != Some(Kind::Label) {
-                self.error("G2028", n.line, format!("a `Run` sits inside the Label whose `text=rich\"…\"` names it — here it sits in a {}", parent_name(parent_kind)));
+            // In a Document a `Run` formats a part of its Markdown: no
+            // sentence of the file names it.
+            if parent_kind == Some(Kind::Document) {
+                if let Some(name) = &n.name
+                    && !MARKDOWN_PARTS.contains(&name.as_str())
+                {
+                    self.error("G2028", n.line, format!("`Run {name}` in a Document formats no words — a Document's `Run` formats a part of its Markdown: `h1` to `h6`, `code`, `link` or `quote`"));
+                }
+            } else if parent_kind != Some(Kind::Label) {
+                self.error("G2028", n.line, format!("a `Run` sits inside the Label whose `text=rich\"…\"` names it, or in a Document — here it sits in a {}", parent_name(parent_kind)));
             }
         }
         if kind == Kind::Seat {
@@ -8031,7 +8042,7 @@ impl<'a> Compiler<'a> {
     /// Layers) or scrolls past it. (A margin there is G1014, checked once
     /// the tree is built: `places_its_children`.)
     fn container_child_guard(&mut self, n: &AstNode, p: &Placement, parent_kind: Option<Kind>, kind: Kind) {
-        let container = matches!(parent_kind, Some(k) if matches!(k, Kind::Column | Kind::Row | Kind::Flow | Kind::Grid | Kind::GridRow | Kind::Tiles | Kind::List | Kind::Scroll));
+        let container = matches!(parent_kind, Some(k) if matches!(k, Kind::Column | Kind::Row | Kind::Flow | Kind::Grid | Kind::GridRow | Kind::Tiles | Kind::List | Kind::Scroll | Kind::Document));
         if !container || kind == Kind::Gap {
             return;
         }
@@ -8057,7 +8068,7 @@ impl<'a> Compiler<'a> {
             return;
         }
         let main: Option<usize> = match parent_kind {
-            Some(Kind::Column) | Some(Kind::List) => Some(1),
+            Some(Kind::Column) | Some(Kind::List) | Some(Kind::Document) => Some(1),
             Some(Kind::Row) => Some(0),
             _ => None,
         };
@@ -8565,16 +8576,16 @@ impl<'a> Compiler<'a> {
             "activate" if !kind.is_press_surface() && kind != Kind::List => {
                 self.error("G0072", line, format!("`on:{event}` fires only on a press surface (Button, Check, Toggle, Radio, ListItem) or the List that owns them — a {kind:?} never emits it"));
             }
-            "pointer" | "pointer_multi" if kind.is_press_surface() || matches!(kind, Kind::Scroll | Kind::Slider | Kind::Input) => {
+            "pointer" | "pointer_multi" if kind.is_press_surface() || matches!(kind, Kind::Scroll | Kind::Document | Kind::Slider | Kind::Input) => {
                 self.error("G0072", line, format!("`on:{event}` takes the raw finger, so a {kind:?}'s own gestures would never fire — put the pointer surface on a passive box (Layers, Panel)"));
             }
-            "run_activate" if kind != Kind::Label => {
-                self.error("G0072", line, format!("`on:run_activate` fires only on a Label: a press on the words of a link code wrote in its rich text (`RichText::push_link`) — a {kind:?} never emits it"));
+            "run_activate" if !matches!(kind, Kind::Label | Kind::Document) => {
+                self.error("G0072", line, format!("`on:run_activate` fires only on a Label or a Document: a press on the words of a link of its text (`RichText::push_link`, a Markdown link) — a {kind:?} never emits it"));
             }
             "autorepeat" if kind != Kind::Button => {
                 self.error("G0072", line, format!("`on:autorepeat` fires only on a Button that repeats while held (`autorepeat_after_sec=`, `autorepeat_per_sec=`) — a {kind:?} never emits it"));
             }
-            "hover" | "wheel" if kind.is_press_surface() || matches!(kind, Kind::Scroll | Kind::List | Kind::Slider | Kind::Input) => {
+            "hover" | "wheel" if kind.is_press_surface() || kind.is_scroller() || matches!(kind, Kind::Slider | Kind::Input) => {
                 self.error("G0072", line, format!("`on:{event}` is for a box the program's code handles itself, and a {kind:?} has its own answer to the mouse — put it on a passive box (Layers, Panel)"));
             }
             _ => {}
@@ -9895,6 +9906,41 @@ impl<'a> Compiler<'a> {
                     }
                     a = an.parent;
                 }
+            }
+        }
+        // G9015 (advisory) for a Document, as for a viewport List: its
+        // least size is its statics', so a Scroll or an anchored or hug
+        // stack above it, or its own `height=hug`, leaves its text no room.
+        for i in 0..self.page.nodes.len() {
+            if self.page.nodes[i].kind != Kind::Document {
+                continue;
+            }
+            let (line, own) = (self.page.nodes[i].line, self.page.nodes[i].placement);
+            if matches!(own.height, Len::Hug(_)) {
+                self.warning_at(i, "G9015", line, "a Document's own size is its statics', not its text's — `height=hug` leaves its text no room; give it `height=` or `height=fill`, it scrolls by itself");
+                continue;
+            }
+            if matches!(own.height, Len::Exact(_)) || own.min_height > Epx(0.0) {
+                continue;
+            }
+            let mut a = self.page.nodes[i].parent;
+            while a != NO_NODE {
+                let an = &self.page.nodes[a];
+                if matches!(an.placement.height, Len::Exact(_)) || an.placement.min_height > Epx(0.0) {
+                    break;
+                }
+                if an.kind == Kind::Scroll {
+                    self.warning_at(i, "G9015", line, "a Document inside a Scroll gets its least size — its statics' — and its text has no room; give the Document a `height=`, it scrolls by itself");
+                    break;
+                }
+                if an.kind.is_stack() && (an.placement.valign != Align::AlignUnset || matches!(an.placement.height, Len::Hug(_))) {
+                    self.warning_at(i, "G9015", line, "an anchored or hug ancestor asks this Document for its least size — its statics' — and its text has no room; write `height=` on the Document");
+                    break;
+                }
+                if an.parent == NO_NODE {
+                    break;
+                }
+                a = an.parent;
             }
         }
         // Default looks (D122): a BARE row shows selection, the press and

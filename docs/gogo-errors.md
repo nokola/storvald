@@ -2925,7 +2925,7 @@ List picker {
 }
 ```
 
-## G9015 — a viewport List its ancestors provably starve (warning)
+## G9015 — a viewport List or a Document its ancestors provably starve (warning)
 
 A Scroll, or an anchored/hug stack chain, hands the viewport List its
 minimum — near zero — and the rows vanish. Write `height=` on the List
@@ -2945,6 +2945,27 @@ Fix:
 ```kdl
 Column menu valign=center {
     List picker height=hug { empty { }; repeat tasks by $item.id { ListItem { Label text=$item.title } } }
+}
+```
+
+A Document starves the same way: its least size is its statics' (the
+nodes written inside it), and its own `height=hug` is that size too, so
+its text has no room. Give it a `height=`, or `height=fill` in a sized
+parent; it scrolls by itself.
+
+Warns:
+
+```kdl warning=G9015
+Column reader valign=center {
+    Document readme
+}
+```
+
+Fix:
+
+```kdl
+Column reader valign=center {
+    Document readme height=400
 }
 ```
 

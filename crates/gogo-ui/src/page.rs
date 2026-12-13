@@ -575,6 +575,12 @@ pub enum Kind {
     /// nothing of its own. Last of the kinds, so the numbers of the kinds
     /// before it stay as they were: a `match` on them compiles as before.
     Run,
+    /// `Document`: a long text code writes (`Runtime::set_markdown`,
+    /// `Runtime::set_text`), laid out a few blocks at a time and scrolled
+    /// by itself, as a List is (`crate::document`). Its `Run h1` …
+    /// children format the parts of its Markdown; its other children
+    /// stack above the text and scroll with it.
+    Document,
 }
 
 /// `automatic=` on a slot line, solved at compile time (no code-behind
@@ -788,6 +794,7 @@ pub const KIND_WORDS: &[(&str, Kind)] = &[
     ("Tiles", Kind::Tiles),
     ("Label", Kind::Label),
     ("Run", Kind::Run),
+    ("Document", Kind::Document),
     ("Button", Kind::Button),
     ("Image", Kind::Image),
     ("Rectangle", Kind::Rectangle),
@@ -834,6 +841,11 @@ impl Kind {
     /// Children place freely (halign/valign + margins).
     pub fn is_free(self) -> bool {
         matches!(self, Kind::View | Kind::Layers | Kind::Panel | Kind::Button | Kind::ListItem | Kind::Slot | Kind::Seat | Kind::Empty | Kind::Popup | Kind::AdBanner)
+    }
+
+    /// A box that scrolls what it holds: a Scroll, a List, a Document.
+    pub fn is_scroller(self) -> bool {
+        matches!(self, Kind::Scroll | Kind::List | Kind::Document)
     }
 
     /// A press surface: `held` / `activate` live here.
@@ -1629,6 +1641,9 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         Kind::Toggle => &[BOX, PLATE, PADDING, TEXT, PRESS, &[PropKey::SelectedProp, PropKey::Value]],
         Kind::Choice => &[BOX, &[PropKey::Value, PropKey::Spacing]],
         Kind::List => &[BOX, PLATE, PADDING, &[PropKey::Select, PropKey::Spacing, PropKey::Bars]],
+        // Its words' size and color, and the room between its blocks; its
+        // font is a box's word.
+        Kind::Document => &[BOX, PLATE, PADDING, &[PropKey::FontSize, PropKey::FontColor, PropKey::Spacing, PropKey::Bars]],
         Kind::ListItem => &[BOX, PLATE, PADDING, PRESS, &[PropKey::SelectedProp]],
         Kind::Slot => &[BOX, PLATE, PADDING, &[PropKey::Automatic]],
         Kind::Seat | Kind::GridRow => &[BOX],
@@ -2759,6 +2774,9 @@ pub struct Page {
     /// draw=commands` nodes, one list per Surface that has some
     /// (`Page::surface_commands`). Empty on a page as built.
     pub(crate) surface_lists: Vec<crate::surface::SurfaceList>,
+    /// What each Document code wrote a text on shows (`crate::document`),
+    /// one view per such Document. Empty on a page as built.
+    pub(crate) documents: Vec<crate::document::DocumentView>,
     /// The page's rich texts, by `RichId`: first one for each of the
     /// page's sentences (`Sentence::rich`, empty until the running program
     /// builds it), then a node's own that code wrote (`Runtime::set_rich`).
@@ -2939,6 +2957,7 @@ impl Page {
             file_nodes: s.nodes.len() as u32,
             follows: crate::reload::Follows::of_built(s),
             surface_lists: Vec::new(),
+            documents: Vec::new(),
             // One empty rich text a sentence: nothing is allocated for a
             // page with none.
             rich_texts: s.sentences.iter().map(|_| crate::rich::RichText::new()).collect(),

@@ -178,6 +178,24 @@ fn a_markdown_link_has_an_id_and_its_address() {
     assert_eq!(blocks.link_url(LinkId(1)), None);
 }
 
+/// A link whose words look like the words beside it (the link's format
+/// with no underline) keeps its words apart: the words before it and
+/// after it are no link.
+///
+/// Red when plain words grow a link's run, or a link's words grow the
+/// plain run before them.
+#[test]
+fn a_link_that_looks_plain_keeps_its_words_apart() {
+    let plain_links: MarkdownFormats = MarkdownFormats { link: TextFormat::PLAIN, ..formats() };
+    let mut blocks: Blocks = Blocks::new();
+    read_markdown("before [link](u) after", &plain_links, &mut blocks);
+    let mut block: RichText = RichText::new();
+    blocks.write_block(0, &mut block);
+    let rich = block.as_rich_str();
+    let taps: Vec<(&str, Option<Tap>)> = rich.spans().map(|(bytes, format)| (&rich.text()[bytes], rich.format(format).tap)).collect();
+    assert_eq!(taps, vec![("before ", None), ("link", Some(Tap::Link(LinkId(0)))), (" after", None)]);
+}
+
 /// A text with more links than a rich text has formats reads, a
 /// paragraph a link, each link with its own id and address, and its
 /// blocks keep a format for each look, not one for each link.
