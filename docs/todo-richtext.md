@@ -79,8 +79,8 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); built 2026-12-11: a short label laid out once for its measures and its draw, a lay-out that answers every width that breaks its lines the same, `#bold` and `#italic` out of a lay-out's key; the user 2026-12-11 picked groups of paragraphs of a few KB (open point 12), built 2026-12-11; PENDING - how long kept lay-outs live: measured 2026-12-11 (today's rule makes a scroll of a long text wait 229 ms); the user 2026-12-12: build the proposed rule (drop by use), built 2026-12-12; GitHub's run of `6f3c2fc` green; was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
 | RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the list of blocks, built with RT9 overnight (step 5); the user 2026-12-09: gigabytes are left room for, megabytes are built; was TODO | DESIGN | a big file is laid out whole before its first line shows |
 | RT8: Editing | P3 | <span style='color:orange'>LATER</span> | DESIGN | an Input is one line of plain text |
-| RT9: Markdown and other text made at run time | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, `pulldown-cmark`; the reader in gogo, its feature on by default; the formats' defaults in gogo; the reader built 2026-12-12 (`read_markdown`, `Blocks`, `write_rich`); a Label that shows Markdown (`markdown=true`, `set_markdown`) built 2026-12-12 (`7278c91`); a press on a link built 2026-12-12 (`7bb5932`); GitHub's run of `fa57a44`: tests passed, perf red, causes in todo-perf.md PF17; PENDING - the view of the blocks in view, a theme word for code's font; was TODO | DESIGN | a Markdown file and an AI's reply show their stars |
-| RT10: A tap on a part of a text | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; the user 2026-12-09: a `Run` takes `url=` for a hyperlink; built 2026-12-12 overnight (step 4); GitHub's runs read, the list page's open accepted (the user 2026-12-12); `url=` with `on:activate=` and `event.prevent_default()` built 2026-12-12, GitHub's run green (`1c57e09`); links code writes and `on:run_activate=` built 2026-12-12 (`7bb5932`); GitHub's run of `5176b98`: tests passed, perf red, cause in todo-perf.md PF17; PENDING - Tab and Enter on a `Run`, a look for code's links; was TODO | DESIGN | a link in a sentence is a Button between two Labels |
+| RT9: Markdown and other text made at run time | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, `pulldown-cmark`; the reader in gogo, its feature on by default; the formats' defaults in gogo; the reader built 2026-12-12 (`read_markdown`, `Blocks`, `write_rich`); a Label that shows Markdown (`markdown=true`, `set_markdown`) built 2026-12-12 (`7278c91`); a press on a link built 2026-12-12 (`7bb5932`); GitHub's run of `fa57a44`: tests passed, perf red, causes in todo-perf.md PF17; PENDING - the view of the blocks in view, a theme word for code's font, one mark language for a file and code (PROPOSED 2026-12-12); was TODO | DESIGN | a Markdown file and an AI's reply show their stars |
+| RT10: A tap on a part of a text | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; the user 2026-12-09: a `Run` takes `url=` for a hyperlink; built 2026-12-12 overnight (step 4); GitHub's runs read, the list page's open accepted (the user 2026-12-12); `url=` with `on:activate=` and `event.prevent_default()` built 2026-12-12, GitHub's run green (`1c57e09`); links code writes and `on:run_activate=` built 2026-12-12 (`7bb5932`); GitHub's run of `5176b98`: tests passed, perf red, cause in todo-perf.md PF17; PENDING - Tab and Enter on a `Run`, a look for code's links, a link and its address in one call (PROPOSED 2026-12-12); was TODO | DESIGN | a link in a sentence is a Button between two Labels |
 | RT11: Order of building | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): steps 2 to 5 in order, built overnight 2026-12-12; was TODO | DESIGN | — |
 | RT12: Storvald as a viewer and an editor of code and rich text | P2 | <span style='color:red'>TODO</span> the user 2026-12-11: "Not sure when exactly"; kept in view for every point | DESIGN | Storvald's window cannot show a source file to read, select and copy from |
 | RT13: Pictures and previews inside code | P3 | <span style='color:red'>TODO</span> the user 2026-12-11: an idea, its spelling "likely not final"; kept in view for every point | DESIGN | a comment that names a picture shows as its letters |
@@ -1841,6 +1841,54 @@ For goal 5, PROPOSED by Claude, not agreed:
       and the packages' test jobs passed (Linux and macOS red as before,
       SV119).
 
+  - The user, 2026-12-12 evening, on the review list: "A Label shows
+    Markdown only from code. You can't write Markdown text into a .gogo
+    file. hmm. why not? I thought we had examples with gogo rendering
+    rich"..." test". On G2037's `text=rich"…"` beside `markdown=true`:
+    "why not accept extended markdown of sorts with the {name} and other
+    styles? pros/cons? ergonomics and performance important". On
+    `set_markdown` read at the next frame: "maybe we name it
+    set_markdown_next_frame then with this explanation in doc comment".
+    - PROPOSED by Claude 2026-12-12, not agreed: **one mark language.**
+      - The same marks mean the same in a file's `rich"…"` and in code's
+        `set_markdown`: bold, italic, links, escapes, and Markdown's
+        blocks (headings, lists, quotes, code). A file's `rich"""…"""`
+        may hold blocks.
+      - Names belong to the file: `{name}`, `{$value}` and
+        `[words](name)` are read only in a file, where the build checks
+        them. In text that arrives at run time they show as written, and
+        a link's target is always an address. A reply or a file the user
+        opens does not know the page, and must not run its handlers or
+        show its values.
+      - `[words](https://…)` in a file links to the address with no
+        `Run`; a bare name still names a `Run`.
+      - `markdown=true` goes: any Label takes `set_markdown`, and `Run`s
+        named `h1` to `h6`, `code`, `link` and `quote` format those parts
+        on any Label. G2037 keeps only a part `Run` with `url=`,
+        `on:activate=` or a `when`. A file's `rich"…"` and a later
+        `set_markdown` on one Label: the later write shows, as with
+        `text=` and `set_text`.
+      - Speed: a one-paragraph sentence (nearly every Label) stays on
+        gogo's own reader, which allocates nothing. A text with a block
+        mark is read by pulldown-cmark at the build and at a language
+        change. A test table reads each input with both readers and
+        compares, so the two cannot drift apart. Without the `markdown`
+        feature, a file text with blocks does not build.
+      - Against: a text with blocks is one translation key, so a
+        translator gets the whole text; a long help text belongs in a
+        `.md` file per language, which code reads.
+    - PROPOSED by Claude 2026-12-12, not agreed: **keep the name
+      `set_markdown`**, with a doc comment that says when it is read and
+      what `text_of` and `rich_of` return until then. Against
+      `set_markdown_next_frame`: the text is not a frame late. It is read
+      before the next frame's layout and shows in that frame, as a
+      `set_text` does; only a read back before that frame sees the old
+      text. A sentence's value, `set_theme_text` and a `Run`'s
+      `set_prop` work the same way (the frame builds them), so a suffix
+      on one call would say the others are immediate. It waits for the
+      frame so a reply that grows word by word is read once a frame, not
+      at every word.
+
 - P2 · <span style='color:red'>TODO</span> · **RT10: A tap on a part of a text.**
   USER SEES: a link in a sentence is a Button between two Labels today.
   PROPOSED by Claude 2026-12-08, not agreed:
@@ -2093,6 +2141,19 @@ For goal 5, PROPOSED by Claude, not agreed:
       job red for leaving a page and coming back +0.27 % (98,762 to
       99,027): glibc's freeing of memory and `memcmp`, gogo's own code
       +12. Kept for the round's end ([todo-perf.md](todo-perf.md) PF17).
+
+  - The user, 2026-12-12 evening, on links code writes taking their
+    address in a call of its own (`set_link_url`): "why not single
+    call?"
+    - PROPOSED by Claude 2026-12-12, not agreed: add
+      `push_link_to(words, LinkId, url, &format)`, one call for a link of
+      one format with an address. It is `push_link` then `set_link_url`,
+      so nothing new is kept and it costs nothing more. The two calls
+      stay for a link of several formats (a bold word inside), which has
+      one address. Not taken: the address in `TextFormat` (each format
+      would hold a string, and formats are compared at every push);
+      `LinkId`s handed out by the text (a handler matches a link by an
+      id code chose).
 
 - P2 · <span style='color:red'>TODO</span> · **RT11: Order of building.**
   PROPOSED by Claude, not agreed. Each is one unit with its own tests:
