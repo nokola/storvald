@@ -34,7 +34,7 @@ use swash::FontRef;
 
 use gogo_ui::{FontKey, FormatId, Px, RichStr, SizePx};
 
-use super::{embolden, page_bit, split_style, straight_from_premultiplied, Atlas, FaceMetrics, GlyphQuad, HashKeyed, KeptMeasure, KeptShape, Slot, TextEngine, TextPx, TextWork, ATLAS_GLYPH_MAX_PX, ATLAS_PAGE_SIDE, BOLD_GROW_PER_PX, CACHE_CAP, COLOR_ATLAS_PAGE_SIDE, CUT_TEXTS_KEPT, GROUPS_FROM_BYTES, LAYOUTS_KEPT, LAYOUT_KEPT_FROM_BYTES, LAYOUT_TEXT_BYTES_KEPT, NARROWEST_WRAP_KEY, SHORT_TEXT_GLYPHS_AT_START, SHORT_TEXT_GLYPHS_KEPT};
+use super::{page_bit, split_style, straight_from_premultiplied, Atlas, FaceMetrics, GlyphQuad, HashKeyed, KeptMeasure, KeptShape, Slot, TextEngine, TextPx, TextWork, ATLAS_GLYPH_MAX_PX, ATLAS_PAGE_SIDE, BOLD_GROW_PER_PX, CACHE_CAP, COLOR_ATLAS_PAGE_SIDE, CUT_TEXTS_KEPT, GROUPS_FROM_BYTES, LAYOUTS_KEPT, LAYOUT_KEPT_FROM_BYTES, LAYOUT_TEXT_BYTES_KEPT, NARROWEST_WRAP_KEY, SHORT_TEXT_GLYPHS_AT_START, SHORT_TEXT_GLYPHS_KEPT};
 use super::{key_with, width_bits, RichInLabel, RunRect, RunRectKind};
 
 /// What a laid-out run's style carries as `parley`'s brush: the place of
@@ -2710,22 +2710,35 @@ impl TextEngine {
 
     /// Draws one glyph with swash: a color outline, else a color
     /// bitmap, else the hinted outline, at the key's quarter pixel.
-    fn swash_image(&mut self, key: GlyphKey, font: u32) -> Option<Image> {
+    ///
+    /// A faux `bold` thickens the outline before it is drawn (FreeType's
+    /// way): a stroke gets thicker by twice `BOLD_GROW_PER_PX` of the
+    /// size, and holes such as an "e"'s stay open. swash grows a letter
+    /// right and up only, so the letter keeps its baseline; the drawing
+    /// moves left by half its extra width, as the letter's advance stays
+    /// the regular one. Color glyphs are never thickened.
+    fn swash_image(&mut self, key: GlyphKey, bold: bool, font: u32) -> Option<Image> {
         let run_font: &RunFont = &self.parley.run_fonts.fonts[font as usize];
         let face: SwashFace = run_font.swash?;
         let font_ref: FontRef = FontRef { data: run_font.font.data.data(), offset: face.offset, key: face.key };
-        let mut scaler = self.parley.scaler.builder(font_ref).size(f32::from_bits(key.font_size_bits)).hint(true).normalized_coords(run_font.coords.iter().copied()).build();
+        let font_size: f32 = f32::from_bits(key.font_size_bits);
+        let mut scaler = self.parley.scaler.builder(font_ref).size(font_size).hint(true).normalized_coords(run_font.coords.iter().copied()).build();
+        // swash moves every point right and up by the strength, then out
+        // of its stroke by the strength: a stroke's right side moves twice
+        // the strength, its left side stays.
+        let strength: f32 = if bold { font_size * BOLD_GROW_PER_PX } else { 0.0 };
         Render::new(&[Source::ColorOutline(0), Source::ColorBitmap(StrikeWith::BestFit), Source::Outline])
             .format(Format::Alpha)
-            .offset(Vector::new(f32::from(key.x_quarter) * 0.25, 0.0))
+            .offset(Vector::new(f32::from(key.x_quarter) * 0.25 - strength, 0.0))
             .transform(if key.is_italic { Some(Transform::skew(Angle::from_degrees(14.0), Angle::from_degrees(0.0))) } else { None })
+            .embolden(strength)
             .render(&mut scaler, key.glyph)
     }
 
     fn rasterize(&mut self, key: GlyphKey, bold: bool, font: u32) -> Option<Slot> {
-        let img: Image = self.swash_image(key, font)?;
-        let (mut w, mut h) = (img.placement.width, img.placement.height);
-        let (mut left, mut top) = (img.placement.left, img.placement.top);
+        let img: Image = self.swash_image(key, bold, font)?;
+        let (w, h) = (img.placement.width, img.placement.height);
+        let (left, top) = (img.placement.left, img.placement.top);
         if img.content == Content::Color {
             // A color bitmap or COLRv0 layers (swash hands RGBA rows):
             // the color atlas, never emboldened.
@@ -2745,17 +2758,9 @@ impl TextEngine {
         if w == 0 || h == 0 {
             return Some(Slot::without_ink(false));
         }
-        let mut data: Cow<[u8]> = Cow::Borrowed(&img.data);
-        if bold {
-            let grow: u32 = (f32::from_bits(key.font_size_bits) * BOLD_GROW_PER_PX).round().max(1.0) as u32;
-            data = Cow::Owned(embolden(&img.data, w, h, grow));
-            w += 2 * grow;
-            h += 2 * grow;
-            left -= grow as i32;
-            top += grow as i32;
-        }
+        let data: &[u8] = &img.data;
         if w.max(h) > ATLAS_GLYPH_MAX_PX {
-            return Some(self.keep_big_glyph(&data, w, h, left, top, false));
+            return Some(self.keep_big_glyph(data, w, h, left, top, false));
         }
         let (page, px, py): (usize, u32, u32) = self.pack(false, w + 1, h + 1);
         let side: u32 = self.letters.side;

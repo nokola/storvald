@@ -297,7 +297,9 @@ fn a_run_is_drawn_bold_or_in_its_own_face() {
     rich.push("H");
     rich.push_with("H", &TextFormat { is_bold: true, ..TextFormat::PLAIN });
     let (glyphs, _) = draw_rich(&mut e, in_label(rich.as_rich_str()), None, Px(0.0));
-    assert_eq!(glyphs[1].w, glyphs[0].w + Px(2.0), "20 px bold grows a pixel on each side: {glyphs:?}");
+    let (plain, bold) = (&glyphs[0], &glyphs[1]);
+    assert_eq!((bold.w - plain.w, bold.h - plain.h), (Px(1.0), Px(1.0)), "20 px bold's strokes are a pixel thicker: {glyphs:?}");
+    assert_eq!(bold.y + bold.h, plain.y + plain.h, "bold keeps its baseline: {glyphs:?}");
     let in_bold_face = |text: &str| {
         let mut rich: RichText = RichText::new();
         rich.push_with(text, &TextFormat { font: Some(bold_key.clone()), ..TextFormat::PLAIN });

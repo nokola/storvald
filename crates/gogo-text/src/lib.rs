@@ -52,8 +52,8 @@
 //! when it is added, so a host adds it when the key is first needed and
 //! still starts fast) or an OS family after the one system scan
 //! (`load_system_fonts` + `add_system_face`). A font key may end in a
-//! style suffix (`styled_key`): `#bold` thickens the coverage and
-//! `#italic` skews it. Both are faux styles, for a face that has no bold
+//! style suffix (`styled_key`): `#bold` thickens the letters' outlines
+//! and `#italic` skews them. Both are faux styles, for a face that has no bold
 //! or italic member of its own.
 
 use std::cell::RefCell;
@@ -201,8 +201,9 @@ const SHORT_TEXT_GLYPHS_AT_START: usize = 4096;
 /// two files of 160 KB side by side hold about 13 MB while they show.
 pub const LAYOUT_TEXT_BYTES_KEPT: usize = 256 * 1024;
 
-/// Faux bold: how far the coverage grows on every side, in pixels per
-/// pixel of font size. 0.6 px at a 24 px face.
+/// Faux bold: how far each side of a letter's stroke grows, in pixels
+/// per pixel of font size. 0.6 px at a 24 px face, so its strokes are
+/// 1.2 px thicker.
 ///
 /// Needed as a share of the size so that `#bold` looks equally heavy at
 /// every font size.
@@ -1712,30 +1713,6 @@ impl TextEngine {
     pub fn warm(&mut self, chars: &str, font_size: Px, font: Option<&str>) {
         let _ = self.shape(chars, TextPx::one_line(font_size), None, font, Px::ZERO, Px::ZERO, Px::ZERO, 0);
     }
-}
-
-/// Faux bold: the coverage mask grown by `grow` pixels on every side (a
-/// square max filter — FreeType's EmboldenXY on the raster instead of the
-/// outline). The result is `(w + 2·grow) × (h + 2·grow)`.
-fn embolden(mask: &[u8], w: u32, h: u32, grow: u32) -> Vec<u8> {
-    let (w2, h2) = (w + 2 * grow, h + 2 * grow);
-    let mut out = vec![0u8; (w2 * h2) as usize];
-    // Output (x, y) is source (x − grow, y − grow); its neighbours within
-    // `grow` are the source pixels in [x − 2·grow, x], clipped to the mask.
-    for y in 0..h2 {
-        let (sy0, sy1) = (y.saturating_sub(2 * grow), y.min(h - 1));
-        for x in 0..w2 {
-            let (sx0, sx1) = (x.saturating_sub(2 * grow), x.min(w - 1));
-            let mut best: u8 = 0;
-            for sy in sy0..=sy1 {
-                for sx in sx0..=sx1 {
-                    best = best.max(mask[(sy * w + sx) as usize]);
-                }
-            }
-            out[(y * w2 + x) as usize] = best;
-        }
-    }
-    out
 }
 
 /// `gogo-ui`'s `TextMeasure` answered by a `TextEngine`: epx in, epx out,

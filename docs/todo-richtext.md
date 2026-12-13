@@ -88,7 +88,7 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT15: A value's isolate marks in the text code reads | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the ideal way, isolation in the layout; built 2026-12-12 (`TextFormat::is_isolated`), GitHub's run green (`1c57e09`); was TODO | DESIGN | `text_of` returns two invisible letters around a sentence's value; a test that compares words fails |
 | RT16: A Label's first Markdown shows a frame late | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13; <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build the fix; found 2026-12-13 while checking pictures; was TODO | BUG | for one frame after code first shows Markdown on a Label, the Label keeps its old words and size |
 | RT17: A Row is as tall as its wrapping Label measured with no width | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13; <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build the fix; found 2026-12-13 while checking pictures; GitHub's run of `42825b3`: tests passed, perf red (a page's first frame 3 to 7 % dearer), cause in todo-perf.md PF17; was TODO | BUG | a Label with a picture in a Row stands as tall as the whole picture, with empty room under the smaller picture it shows |
-| RT18: Drawn bold smears small letters | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): the outline bold, FanRust's text tool included; found 2026-12-13 in Storvald's skills page | BUG | at 14 px a bold word's letters are a pixel taller and wider all round, the holes in "e" and "a" filled in |
+| RT18: Drawn bold smears small letters | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13; <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): the outline bold, FanRust's text tool included; found 2026-12-13 in Storvald's skills page; was TODO | BUG | at 14 px a bold word's letters are a pixel taller and wider all round, the holes in "e" and "a" filled in |
 | RT19: A word that turns bold keeps its width | P2 | <span style='color:red'>TODO</span> the user 2026-12-13: an idea, to be talked over after RT18 and RT20 are built, with RT14 | DESIGN | with a real bold face, a tab whose words turn bold when picked grows, and pushes or overlaps the tab beside it |
 | RT20: Rich text has no recipe, no example to run and no card | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build the tour's Text page, the recipes and the cards | DOC | a reader learns rich text, Markdown, text themes and the Document only from REFERENCE.md; nothing shows them running |
 | RT21: Code in Markdown is not in a monospace font | P3 | <span style='color:red'>TODO</span> PROPOSED by Claude 2026-12-13, not agreed | DESIGN | in Storvald's skills page, columns lined up with spaces inside a code block do not line up |
@@ -3347,7 +3347,7 @@ For goal 5, PROPOSED by Claude, not agreed:
     packages run 1,889, FanRust's 2,877; clippy clean on changed
     lines.
 
-- P2 · <span style='color:red'>TODO</span> · **RT18: Drawn bold smears small letters.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **RT18: Drawn bold smears small letters.**
   Today a bold word is the regular letters' pixels spread out by
   `round(size × BOLD_GROW_PER_PX)` pixels, at least 1, on every side
   (`embolden` in `crates/gogo-text/src/lib.rs`, called from
@@ -3367,6 +3367,20 @@ For goal 5, PROPOSED by Claude, not agreed:
   BUG, confidence high.
   - DECIDED 2026-12-13 (the user): "Yes, do outline bold, fanrust
     change is ok too".
+  - DONE 2026-12-13 (Claude): a faux bold letter's outline is thickened
+    before it is drawn (`swash_image`, `parley_parts.rs`), at the same
+    strength (`BOLD_GROW_PER_PX`): each side of a stroke 0.6 px at 24 px.
+    swash grows a letter right and up, so it keeps its baseline; it is
+    drawn half its extra width to the left, as its advance stays the
+    regular one. The raster spread (`embolden`) is gone. Seen: Storvald's
+    bold reads clean. FanRust's text tool: bold is thinner below 40 px
+    (at 14 px 0.7 px against 2 px), about as heavy from 40 px up, and no
+    longer sinks below the baseline. Check:
+    `a_faux_bold_letter_keeps_its_baseline` (`tests/text_engine.rs`), red
+    with the spread (its bottom a pixel lower); bold's pixel sizes written
+    again in 2 tests. Storvald's full run 2,231, packages 1,905, FanRust's
+    2,896, all passed; the count file unchanged; clippy clean on changed
+    lines, and 2 older warnings in `tests/text_engine.rs` fixed.
 
 - P2 · <span style='color:red'>TODO</span> · **RT19: A word that turns bold keeps its width.**
   The user, 2026-12-13: "a 'reserve space for bold' that can ensure

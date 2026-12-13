@@ -511,8 +511,8 @@ fn measures_wraps_and_rasterizes() {
     assert_eq!(other.atlas().part_to_send(0, packed).0, whole(1024), "a second engine with the same two glyphs");
 }
 
-/// A style suffix on the font key is a faux style: bold grows the
-/// coverage, italic skews it — the same glyph, its own atlas slot.
+/// A style suffix on the font key is a faux style: bold thickens the
+/// outline, italic skews it — the same glyph, its own atlas slot.
 #[test]
 fn a_style_suffix_fakes_bold_and_italic() {
     let mut e = engine();
@@ -520,11 +520,30 @@ fn a_style_suffix_fakes_bold_and_italic() {
     let plain = e.glyph("H", Px(24.0), Some(key)).unwrap();
     let bold = e.glyph("H", Px(24.0), Some(&styled_key(key, true, false))).unwrap();
     let italic = e.glyph("H", Px(24.0), Some(&styled_key(key, false, true))).unwrap();
-    // 24 px → 1 px of growth each side.
-    assert_eq!(bold.w, plain.w + Px(2.0), "bold {bold:?} vs {plain:?}");
-    assert_eq!(bold.h, plain.h + Px(2.0));
+    // 24 px → strokes 1.2 px thicker; the letter grows up from its
+    // baseline, two rows of pixels here.
+    assert_eq!(bold.h, plain.h + Px(2.0), "bold {bold:?} vs {plain:?}");
+    assert_eq!(bold.y + bold.h, plain.y + plain.h, "bold keeps its baseline");
+    assert_ne!(bold.uv, plain.uv, "bold is its own slot");
     assert!(italic.w > plain.w, "the skew widens the ink box: {italic:?} vs {plain:?}");
     assert_eq!(e.measure("Hi", px(24.0), None, Some(key)), e.measure("Hi", px(24.0), None, Some(&styled_key(key, true, false))), "bold keeps the advances");
+}
+
+/// A faux bold letter grows up from its baseline, its strokes thicker by
+/// a share of the size: at 14 px no more than a row of pixels taller.
+///
+/// Red when bold spreads the drawn pixels out on every side: small
+/// letters sink below their baseline and smear, an "e"'s hole filled.
+#[test]
+fn a_faux_bold_letter_keeps_its_baseline() {
+    let mut e = engine();
+    let key = "assets/Fonts/Roboto Regular.ttf";
+    for ch in ["H", "e", "o", "x"] {
+        let plain = e.glyph(ch, Px(14.0), Some(key)).unwrap();
+        let bold = e.glyph(ch, Px(14.0), Some(&styled_key(key, true, false))).unwrap();
+        assert_eq!(bold.y + bold.h, plain.y + plain.h, "{ch}: bold keeps its baseline: {bold:?} vs {plain:?}");
+        assert!(bold.h > plain.h && bold.h <= plain.h + Px(1.0), "{ch}: 0.7 px taller is one row more: {bold:?} vs {plain:?}");
+    }
 }
 
 /// A face added by key after construction shapes under that key.
@@ -1341,8 +1360,8 @@ fn a_glyph_too_big_for_the_atlas_is_kept_by_itself() {
     assert!(in_the_atlas >= 5 && big >= 5, "the precondition: glyphs on both sides of the limit, {in_the_atlas} and {big}");
     assert!(e.atlas().page_count() == 1 && !e.atlas().part_to_send(0, AtlasSent::default()).0.is_empty(), "the small ones went into the atlas");
 
-    // A faux bold big glyph is kept at its grown size: 8 px more on
-    // every side at 320 px.
+    // A faux bold big glyph is kept at its grown size: its strokes 16 px
+    // thicker at 320 px.
     let key: &str = "assets/Fonts/Roboto Regular.ttf";
     let plain: GlyphQuad = e.glyph("H", Px(320.0), Some(key)).expect("ink");
     let bold: GlyphQuad = e.glyph("H", Px(320.0), Some(&styled_key(key, true, false))).expect("ink");
@@ -1464,10 +1483,10 @@ fn a_big_emoji_is_kept_by_itself_in_color() {
     assert_eq!(e.color_atlas().page_count(), 0, "nothing went into the color atlas");
     check_big_glyph(&e, &quads[0]);
     let emoji: BigGlyph = e.big_glyph(check_big_glyph(&e, &quads[1])).expect("kept");
-    assert!(emoji.texels.chunks_exact(4).any(|texel| texel[3] >= 250 && (texel[0] != texel[1] || texel[1] != texel[2])), "the emoji's own colors");
+    assert!(emoji.texels.as_chunks::<4>().0.iter().any(|texel| texel[3] >= 250 && (texel[0] != texel[1] || texel[1] != texel[2])), "the emoji's own colors");
     // Straight color: a half-covered yellow texel still has a strong
     // red; premultiplied, no color is above the alpha.
-    assert!(emoji.texels.chunks_exact(4).any(|texel| (1..200).contains(&texel[3]) && texel[..3].iter().any(|color| *color > texel[3])), "straight color, not premultiplied");
+    assert!(emoji.texels.as_chunks::<4>().0.iter().any(|texel| (1..200).contains(&texel[3]) && texel[..3].iter().any(|color| *color > texel[3])), "straight color, not premultiplied");
 
     e.set_host_color_glyph_painter(Some(Box::new(|_: &str, _: Px| Some(HostColorGlyph { width: 300, height: 200, left: 0, top: 200, rgba: [0, 255, 0, 255].repeat(300 * 200) }))));
     let host: Vec<GlyphQuad> = e.shape("a\u{1F600}", px(40.0), None, None, Px(0.0), Px(0.0), Px(0.0), 0);
