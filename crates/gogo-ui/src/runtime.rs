@@ -964,6 +964,17 @@ pub struct Runtime {
     /// theme's styles read again): part of `tap_key`, so the words of a
     /// link code wrote again are placed again.
     rich_writes: u64,
+    /// The Markdown code wrote on each Label (`set_markdown`), kept so the
+    /// frame reads it in the shown theme, and again when the theme
+    /// changes. Empty on a page whose code writes none.
+    markdown_sources: Vec<MarkdownSource>,
+    /// `sentence_words` when the Markdown was last read: another count
+    /// reads every Markdown Label again.
+    markdown_words: u64,
+    /// The blocks and the rich text a Markdown read fills, kept for their
+    /// room.
+    markdown_blocks: crate::blocks::Blocks,
+    markdown_rich: RichText,
     /// The current look (B36-DES stage 2): what the last
     /// `resolve_retained` left, kept between frames and patched in
     /// place by the next one — so a flip re-resolves the nodes it
@@ -1123,6 +1134,10 @@ impl Runtime {
             tap_key: None,
             link_labels: Vec::new(),
             rich_writes: 0,
+            markdown_sources: Vec::new(),
+            markdown_words: 0,
+            markdown_blocks: crate::blocks::Blocks::new(),
+            markdown_rich: RichText::new(),
             resolved: Resolved::default(),
             retained: Retained::new(page),
             static_node: static_nodes(page, 0),
@@ -1219,6 +1234,10 @@ impl Runtime {
             tap_key: _,
             link_labels: _,
             rich_writes: _,
+            markdown_sources: _,
+            markdown_words: _,
+            markdown_blocks: _,
+            markdown_rich: _,
             dirty: _,
             last_seat: _,
             resolved: _,
@@ -3191,6 +3210,9 @@ impl Runtime {
     /// node may show the same words); later writes rewrite that slot in
     /// place. A same-text write changes nothing.
     pub fn set_text(&mut self, page: &mut Page, node: NodeId, text: &str) {
+        if !self.markdown_sources.is_empty() {
+            self.forget_markdown(node);
+        }
         let owned = self.owned_text[node];
         let id = if owned != NO_STR {
             if page.strings[owned] == text {
@@ -3260,7 +3282,149 @@ impl Runtime {
     /// holds.
     #[inline]
     pub fn set_rich(&mut self, page: &mut Page, node: impl NodeName, rich: RichStr<'_>) {
-        self.set_rich_by_id(page, node.node(), rich)
+        let node: NodeId = node.node();
+        if !self.markdown_sources.is_empty() {
+            self.forget_markdown(node);
+        }
+        self.set_rich_by_id(page, node, rich)
+    }
+
+    /// Shows `source`, Markdown, on the Label `node`: its headings, lists,
+    /// quotes, code and links in formats (`markdown::read_markdown`). Each
+    /// part takes the format the Label's `Run` of that part gives
+    /// (`Run h1 font_size=28`), over gogo's, which follow the Label's own
+    /// size and color. Read in the next frame, and again when the theme
+    /// variant changes.
+    ///
+    /// Needed for text made at run time, a Markdown file or an AI's reply,
+    /// shown as it reads and not with its stars: the Label's `.gogo` line
+    /// says `markdown=true` and names its parts' formats.
+    ///
+    /// The same text written again changes nothing. `set_text` or
+    /// `set_rich` after it shows that text, and the Markdown is dropped.
+    ///
+    /// WARNING: stops the program for a node that is not a Label.
+    #[cfg(feature = "markdown")]
+    pub fn set_markdown(&mut self, page: &Page, node: impl NodeName, source: &str) {
+        self.set_markdown_by_id(page, node.node(), source)
+    }
+
+    /// What `set_markdown` does, by the id of the node.
+    #[cfg(feature = "markdown")]
+    fn set_markdown_by_id(&mut self, page: &Page, node: NodeId, source: &str) {
+        assert!(page.nodes[node].kind == Kind::Label, "`set_markdown` shows Markdown on a Label, and node {node:?} is a {:?}", page.nodes[node].kind);
+        match self.markdown_sources.iter_mut().find(|kept| kept.label == node) {
+            Some(kept) if kept.source == source => return,
+            Some(kept) => {
+                kept.source.clear();
+                kept.source.push_str(source);
+                kept.is_owed = true;
+            }
+            None => self.markdown_sources.push(MarkdownSource { label: node, source: source.to_string(), is_owed: true }),
+        }
+        self.dirty = true;
+    }
+
+    /// Drops the Markdown code wrote on `label` (`set_markdown`): another
+    /// write of its text came after it.
+    ///
+    /// Needed so a theme change does not write the old Markdown over the
+    /// text code wrote since.
+    #[cold]
+    #[inline(never)]
+    fn forget_markdown(&mut self, label: NodeId) {
+        self.markdown_sources.retain(|kept| kept.label != label);
+    }
+
+    /// Reads the Markdown of each Label `set_markdown` wrote since the
+    /// last frame, or of every one when the words changed (the theme
+    /// variant, the language, a page value), into its rich text, and notes
+    /// its Label as rewritten.
+    ///
+    /// Needed in the frame road, between the resolve and the layout: the
+    /// parts' formats are the `Run`s' as this frame resolved them, and the
+    /// layout measures the new letters in the same frame.
+    #[cfg(feature = "markdown")]
+    fn write_markdowns(&mut self, page: &mut Page) {
+        let has_new_words: bool = self.markdown_words != self.sentence_words;
+        if !has_new_words && !self.markdown_sources.iter().any(|kept| kept.is_owed) {
+            return;
+        }
+        self.markdown_words = self.sentence_words;
+        let mut sources: Vec<MarkdownSource> = std::mem::take(&mut self.markdown_sources);
+        let mut blocks: crate::blocks::Blocks = std::mem::take(&mut self.markdown_blocks);
+        let mut rich: RichText = std::mem::take(&mut self.markdown_rich);
+        for kept in sources.iter_mut().filter(|kept| kept.is_owed || has_new_words) {
+            kept.is_owed = false;
+            let formats: crate::markdown::MarkdownFormats = self.markdown_formats(page, kept.label);
+            crate::markdown::read_markdown(&kept.source, &formats, &mut blocks);
+            blocks.write_rich(&mut rich);
+            self.set_rich_by_id(page, kept.label, rich.as_rich_str());
+        }
+        self.markdown_sources = sources;
+        self.markdown_blocks = blocks;
+        self.markdown_rich = rich;
+        // This frame's resolve has taken its rewrites: the layout reads
+        // these from the frame's list.
+        self.resolve_changes.rewritten.append(&mut self.pending_rewrites);
+    }
+
+    /// The formats of Markdown on `label`: gogo's for the Label's size and
+    /// color, each word of a part's `Run` (`Run h1 bold=false`) in place of
+    /// gogo's.
+    #[cfg(feature = "markdown")]
+    fn markdown_formats(&mut self, page: &Page, label: NodeId) -> crate::markdown::MarkdownFormats {
+        let font_size: Epx = self.resolved.font_size(page, label).unwrap_or(crate::layout::DEFAULT_FONT_SIZE);
+        let color: Color_Straight_Srgb_4xU8_RGBA = self.resolved.font_color(page, label).unwrap_or(crate::draw::DEFAULT_TEXT_COLOR);
+        let mut formats: crate::markdown::MarkdownFormats = crate::markdown::MarkdownFormats::new(font_size, color);
+        for run in page.children(label) {
+            if page.nodes[run].kind != Kind::Run {
+                continue;
+            }
+            let part: &mut TextFormat = match page.str(page.nodes[run].name) {
+                "h1" => &mut formats.headings[0],
+                "h2" => &mut formats.headings[1],
+                "h3" => &mut formats.headings[2],
+                "h4" => &mut formats.headings[3],
+                "h5" => &mut formats.headings[4],
+                "h6" => &mut formats.headings[5],
+                "code" => &mut formats.code,
+                "link" => &mut formats.link,
+                "quote" => &mut formats.quote,
+                _ => continue,
+            };
+            self.write_run_words(page, run, part);
+        }
+        formats
+    }
+
+    /// Writes into `format` each word the `Run` `run` has, as this frame
+    /// resolved it, in place of the format's own.
+    #[cfg(feature = "markdown")]
+    fn write_run_words(&mut self, page: &Page, run: NodeId, format: &mut TextFormat) {
+        let prop = |key: PropKey| self.resolved.prop(page, run, key);
+        if let Some(Value::VText { text, .. } | Value::VIdent(text)) = prop(PropKey::Font) {
+            format.font = Some(self.run_font(page, text));
+        }
+        let prop = |key: PropKey| self.resolved.prop(page, run, key);
+        if let Some(size) = prop(PropKey::FontSize).and_then(|value| value.as_len()) {
+            format.font_size = Some(size);
+        }
+        if let Some(Value::VColor(color)) = prop(PropKey::FontColor) {
+            format.color = Some(color);
+        }
+        if let Some(Value::VColor(color)) = prop(PropKey::Background) {
+            format.background = Some(color);
+        }
+        if let Some(Value::VBool(is_on)) = prop(PropKey::Bold) {
+            format.is_bold = is_on;
+        }
+        if let Some(Value::VBool(is_on)) = prop(PropKey::Italic) {
+            format.is_italic = is_on;
+        }
+        if let Some(Value::VBool(is_on)) = prop(PropKey::Underline) {
+            format.is_underlined = is_on;
+        }
     }
 
     /// What `set_rich` does, by the id of the node.
@@ -3389,7 +3553,11 @@ impl Runtime {
     /// WARNING: stops the program for a node that is not a Label.
     #[inline]
     pub fn append_rich(&mut self, page: &mut Page, node: impl NodeName, text: &str) {
-        self.append_rich_by_id(page, node.node(), text)
+        let node: NodeId = node.node();
+        if !self.markdown_sources.is_empty() {
+            self.forget_markdown(node);
+        }
+        self.append_rich_by_id(page, node, text)
     }
 
     /// What `append_rich` does, by the id of the node.
@@ -3432,6 +3600,9 @@ impl Runtime {
 
     /// What `set_key` does, by the id of the node.
     fn set_key_by_id<K: KeyName>(&mut self, node: NodeId, key: K) {
+        if !self.markdown_sources.is_empty() {
+            self.forget_markdown(node);
+        }
         self.set_prop_raw(node, PropKey::Text, Value::VText { text: NO_STR, key: key.id() });
     }
 
@@ -4742,6 +4913,10 @@ impl Runtime {
         }
         self.resolve_retained(page);
         self.build_sentences(page);
+        #[cfg(feature = "markdown")]
+        if !self.markdown_sources.is_empty() {
+            self.write_markdowns(page);
+        }
         rects.clear();
         rects.extend_from_slice(self.layout_retained(page, viewport, text));
         // A page with no sentence has no box in a line and no link: one
@@ -5521,6 +5696,15 @@ pub struct TapPlace {
     pub tap: Option<Tap>,
     pub label: NodeId,
     pub rect: RectEpx,
+}
+
+/// Markdown code wrote on a Label (`Runtime::set_markdown`).
+#[derive(Clone, Debug)]
+struct MarkdownSource {
+    label: NodeId,
+    source: String,
+    /// Written since the last frame: the frame reads it.
+    is_owed: bool,
 }
 
 /// What a sentence (`Page::sentences`) was last built for

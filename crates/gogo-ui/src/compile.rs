@@ -93,6 +93,10 @@ pub struct CompileOptions<'a> {
 /// a widget with a `keys` line claimed. `arrangement_settled` is a flip
 /// of an arrangement that has landed: on the root of a widget's body the
 /// widget's own, on the page's root the page's (G0087).
+/// The parts of Markdown a Markdown Label's `Run`s give a format
+/// (`markdown=true`, G2037): headings 1 to 6, code, a link and a quote.
+pub const MARKDOWN_PARTS: &[&str] = &["h1", "h2", "h3", "h4", "h5", "h6", "code", "link", "quote"];
+
 const EVENTS: &[&str] = &["activate", "press", "release", "change", "edit", "show", "hide", "uncover", "pointer", "pointer_multi", "hover", "wheel", "key", "arrangement_settled", "autorepeat", "run_activate"];
 
 /// Is `word` an event of a node (`on:<word>=`)? Not a widget's signal:
@@ -866,6 +870,7 @@ fn wrong_kind(key: PropKey, kind: Kind) -> String {
     match key {
         _ if kind == Kind::Run => format!("`{word}=` on a Run — a Run is a format on its Label's words, and takes `font=`, `font_size=`, `font_color=`, `background=`, `bold=`, `italic=`, `underline=` and `url=`; the Label takes the box's words"),
         PropKey::Url => format!("`url=` is a Run's word: the address a press on the words a Label's `text=rich\"…\"` marks with `[words](name)` opens — a {name} opens an address from code, with its `on:activate=`"),
+        PropKey::Markdown => format!("`markdown=` is a Label's word: code writes Markdown on it (`set_markdown`) — a {name} shows its text as written"),
         PropKey::Bold | PropKey::Italic | PropKey::Underline => format!("`{word}=` is a Run's word, for the words a Label's `text=rich\"…\"` marks with `[words](name)` — a sentence's own `**bold**` and `*italic*` need no Run"),
         PropKey::ClipText if matches!(kind, Kind::Button | Kind::Check | Kind::Radio | Kind::Toggle) => format!("`clip_text=` cuts a Label's text — a {name} folds its own text with `wrap=true`; to cut it, give the {name} a Label (`{name} {{ Label text=\"…\", clip_text=true }}`)"),
         PropKey::Wrap | PropKey::ClipText if kind == Kind::Input => format!("`{word}=` is a Label's word — an Input shows one line of text"),
@@ -5737,6 +5742,41 @@ impl<'a> Compiler<'a> {
         }
     }
 
+    /// Refuses on each Markdown Label (`markdown=true`) what its file
+    /// cannot give it (G2037): a child that is no `Run` of a part
+    /// (`MARKDOWN_PARTS`), a part's `Run` that can be pressed or has
+    /// states, and a `text=rich"…"` beside it.
+    ///
+    /// Needed because code writes the Label's text and the reader formats
+    /// it: a `Run` of another name, a press or a state would do nothing,
+    /// with a clean build.
+    fn check_markdown_labels(&mut self) {
+        for index in 0..self.page.nodes.len() {
+            let label: NodeId = NodeId::from_index(index);
+            if self.page.nodes[label].kind != Kind::Label || self.page.prop(label, PropKey::Markdown) != Some(Value::VBool(true)) {
+                continue;
+            }
+            if let Some(Value::VRich(_)) = self.page.prop(label, PropKey::Text) {
+                self.error("G2037", self.page.nodes[label].line, "`markdown=true` beside `text=rich\"…\"` — code writes this Label's Markdown (`set_markdown`); a text the file writes with marks goes on a Label of its own");
+            }
+            let children: Vec<NodeId> = self.page.children(label).collect();
+            for child in children {
+                let node: &Node = &self.page.nodes[child];
+                let (line, name) = (node.line, self.page.str(node.name).to_string());
+                if node.kind != Kind::Run {
+                    let kind: &str = kind_name(node.kind);
+                    self.error("G2037", line, format!("`{kind} {name}` inside a Markdown Label — a Markdown Label (`markdown=true`) holds `Run`s that format its parts, nothing else"));
+                } else if !MARKDOWN_PARTS.contains(&name.as_str()) {
+                    self.error("G2037", line, format!("`Run {name}` names no part of Markdown — a Markdown Label's `Run`s are `h1` to `h6`, `code`, `link` and `quote`"));
+                } else if self.page.prop(child, PropKey::Url).is_some() || crate::input::event_action(&self.page, child, "activate").is_some() {
+                    self.error("G2037", line, format!("`Run {name}` gives a part its format and takes no press — a press on a Markdown link is the Label's `on:run_activate=`, and the link's address is the one its Markdown writes"));
+                } else if node.whens.1 != 0 {
+                    self.error("G2037", line, format!("`Run {name}` has a `when` — a part's words are no node and have no states: its format is the same in every state"));
+                }
+            }
+        }
+    }
+
     fn place_sentences(&mut self) {
         let pending: Vec<PendingSentence> = std::mem::take(&mut self.pending_sentences);
         let has_runs: bool = self.page.nodes.iter().any(|node| node.kind == Kind::Run);
@@ -5802,6 +5842,10 @@ impl<'a> Compiler<'a> {
                 continue;
             }
             let parent: NodeId = self.page.nodes[id].parent;
+            // A Markdown Label's `Run`s format its parts: G2037 checks them.
+            if parent != NO_NODE && self.page.prop(parent, PropKey::Markdown) == Some(Value::VBool(true)) {
+                continue;
+            }
             let is_named: bool = self.page.sentences.iter().any(|sentence| sentence.label == parent && self.page.sentence_runs[sentence.runs.0 as usize..(sentence.runs.0 + sentence.runs.1) as usize].iter().any(|(_, run)| *run == id));
             // A Run outside a Label, or with no name, was refused where
             // it is written.
@@ -9919,6 +9963,7 @@ impl<'a> Compiler<'a> {
             }
         }
         self.place_sentences();
+        self.check_markdown_labels();
         self.check_boxes_for_code();
         self.place_style_formats();
         for (node, key, root, step) in std::mem::take(&mut self.pending_follows) {

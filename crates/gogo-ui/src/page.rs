@@ -1198,6 +1198,9 @@ pub enum PropKey {
     /// address in the system's browser (a host's `activate` of the
     /// `Run`).
     Url,
+    /// `markdown=true` on a Label: code writes Markdown on it
+    /// (`Runtime::set_markdown`), and its `Run`s format the parts.
+    Markdown,
     Other(StrId),
 }
 
@@ -1323,6 +1326,7 @@ pub const WORDS: &[(&str, PropKey)] = &[
     // and a word put before others makes each of theirs compare once
     // more.
     ("url", PropKey::Url),
+    ("markdown", PropKey::Markdown),
 ];
 
 impl PropKey {
@@ -1356,7 +1360,7 @@ impl PropKey {
     /// Keys that are true or false: `overlay=maybe` is refused (G0078)
     /// where it would read as "not an overlay" with a clean build.
     pub fn is_bool(self) -> bool {
-        matches!(self, PropKey::Overlay | PropKey::Interactive | PropKey::Wrap | PropKey::ClipText | PropKey::ClipContents | PropKey::Disabled | PropKey::SelectedProp | PropKey::FullRow | PropKey::ToggleMode | PropKey::CaptureMouse | PropKey::Bold | PropKey::Italic | PropKey::Underline)
+        matches!(self, PropKey::Overlay | PropKey::Interactive | PropKey::Wrap | PropKey::ClipText | PropKey::ClipContents | PropKey::Disabled | PropKey::SelectedProp | PropKey::FullRow | PropKey::ToggleMode | PropKey::CaptureMouse | PropKey::Bold | PropKey::Italic | PropKey::Underline | PropKey::Markdown)
     }
 
     /// The words a word key takes, when the set is closed (`halign=`,
@@ -1605,7 +1609,7 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         Kind::Tiles => &[BOX, PLATE, PADDING, &[PropKey::Cols, PropKey::Cells, PropKey::Spacing]],
         // `text_fit`/`text_flip`: a Label alone stretches a glyph over
         // its box (a Button's text stays text).
-        Kind::Label => &[BOX, PLATE, PADDING, TEXT, &[PropKey::TextFit, PropKey::TextFlip]],
+        Kind::Label => &[BOX, PLATE, PADDING, TEXT, &[PropKey::TextFit, PropKey::TextFlip, PropKey::Markdown]],
         // A Run has no box: it formats some of the sentence's words.
         Kind::Run => &[&[PropKey::Font, PropKey::FontSize, PropKey::FontColor, PropKey::Background, PropKey::Bold, PropKey::Italic, PropKey::Underline, PropKey::Url]],
         Kind::Button => &[BOX, PLATE, PADDING, TEXT, PRESS, &[PropKey::ToggleMode, PropKey::SelectedProp, PropKey::AutorepeatAfterSec, PropKey::AutorepeatPerSec, PropKey::AutorepeatSpeedUpSec]],

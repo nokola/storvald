@@ -4000,6 +4000,9 @@ host.rt.set_rich(&mut host.page, title, text.as_rich_str());
   item, "▍ " before a quote's words, "———" for a rule.
 - **A reply that arrives word by word**: `blocks.append("word")` grows the
   last block, in its last run's format.
+- **A Label that shows Markdown.** A Label whose line says
+  `markdown=true` takes Markdown from code, and its `Run`s format the
+  parts (shown below).
 - **A link opens its address when pressed.** Each link gets an id, its
   place among the links from 0 (`LinkId(0)`), and keeps its address
   (`blocks.link_url(LinkId(0))`). `write_rich` hands both on, so on a
@@ -4008,10 +4011,46 @@ host.rt.set_rich(&mut host.page, title, text.as_rich_str());
   (`event.prevent_default()`).
 - A table, raw HTML and math show their source; a picture its words; a
   task's box "☐ " or "☑ ". Not built yet: a view that lays out only the
-  blocks in view, for a long file; a `.gogo` spelling.
+  blocks in view, for a long file; a theme word for code's font.
 - Behind the `markdown` feature, on by default: a program with
   `default-features = false` builds no `pulldown-cmark`, gogo-ui's one
   dependency.
+
+**A Label that shows Markdown.** `markdown=true` on a Label says that code
+writes Markdown on it. Its `Run`s, named after the parts, give each part a
+format:
+
+```gogo
+View notesPage {
+    Label notes markdown=true, wrap=true, width=fill {
+        Run h1 font_size=28
+        Run link font_color=#2060FF, underline=false
+    }
+}
+```
+
+Code writes the Markdown with `set_markdown` (in TurboDot,
+`host.ui.set_markdown(NAMES.notes, &text)`):
+
+```rust
+let notes: NodeId = host.page.find("notes").expect("notes");
+host.rt.set_markdown(&host.page, notes, "## Notes\n\nSee [the guide](https://example.com/guide).");
+```
+
+- **The parts** are `h1` to `h6`, `code`, `link` and `quote`. Each word a
+  part's `Run` writes replaces gogo's: `Run h1 bold=false` makes a heading
+  plain. A part with no `Run` takes gogo's format, made from the Label's
+  own size and color.
+- **Read in the next frame**, and again when the theme variant changes,
+  so a part's `font_color=$accent` follows the theme.
+- A link opens its address when pressed; the Label's `on:run_activate=`
+  hears the press first.
+- `set_text`, `set_rich` or `set_key` after it shows that text instead,
+  and the Markdown is dropped. A `text=` in the file shows as written
+  until code writes.
+- G2037 refuses what the file cannot give a Markdown Label: a child that
+  is no part's `Run`, a part's `Run` with `url=`, `on:activate=` or a
+  `when`, and `text=rich"…"` beside `markdown=true`.
 
 ## Host API (the `gogo-ui` crate)
 

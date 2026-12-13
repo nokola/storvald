@@ -1590,6 +1590,39 @@ View page {
 }
 ```
 
+## G2037 — a Markdown Label's child, `Run` or text that its file cannot give it
+
+A Label with `markdown=true` shows Markdown code writes (`set_markdown`).
+Its file gives it formats, nothing else: a `Run` for each part it changes,
+named `h1` to `h6`, `code`, `link` or `quote`.
+
+Wrong:
+
+```kdl error=G2037
+View page {
+    Label notes markdown=true {
+        Run title font_size=30
+    }
+}
+```
+
+Fix:
+
+```kdl
+View page {
+    Label notes markdown=true {
+        Run h1 font_size=30
+    }
+}
+```
+
+Also refused: a child that is no `Run` (a picture in Markdown is not
+built yet); a part's `Run` with `url=` or `on:activate=` (a press on a
+Markdown link is the Label's `on:run_activate=`, and the address is the
+one the Markdown writes); a part's `Run` with a `when` (a part's words
+are no node and have no states); `text=rich"…"` beside `markdown=true`
+(a text the file writes with marks goes on a Label of its own).
+
 ## G3002 — an automatic slot property assigned
 
 `automatic=` couples the slot to the widget's value — the value

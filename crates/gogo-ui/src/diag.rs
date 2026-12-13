@@ -203,6 +203,7 @@ pub const REGISTRY: &[(&str, &str)] = &[
     ("G2034", "a box in a Label's line with `valign=top` or `bottom`"),
     ("G2035", "a box a sentence writes more than once that can be pressed, focused or changed by itself"),
     ("G2036", "a child of a sentence's Label that the sentence does not name"),
+    ("G2037", "a Markdown Label's child, `Run` or text that its file cannot give it"),
     ("G3002", "an automatic (value-driven) slot property assigned — the control drives it"),
     ("G3005", "one target posed from both screen vocabularies — a class and an orientation can hold at once; compose or pick one"),
     ("G3006", "style targeting / theme-entry shape — `for=`/`extends=` misuse, `theme` in a node, a named/wired/placed/duplicate entry"),

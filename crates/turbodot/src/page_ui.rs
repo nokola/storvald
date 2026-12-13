@@ -89,6 +89,12 @@ impl PageUi {
         self.runtime.set_rich(&mut self.page, node, rich);
     }
 
+    /// As `Runtime::set_markdown`: shows Markdown on a Label whose
+    /// `.gogo` line says `markdown=true`, each part in its `Run`'s format.
+    pub fn set_markdown(&mut self, node: impl NodeName, source: &str) {
+        self.runtime.set_markdown(&self.page, node, source);
+    }
+
     /// Adds `text` to the last run of the rich text `node` shows, in that
     /// run's format: for words that arrive one by one.
     #[inline]
