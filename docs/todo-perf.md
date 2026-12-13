@@ -1325,6 +1325,22 @@ ideas, and what the code says:
     - Every other count under the line.
     - Windows' and the packages' test jobs passed; the test job on Linux
       and macOS red as before (SV119).
+  - GitHub's run of `907479d` (2026-12-13: tables and a line through
+    words in Markdown, P8 of [todo-richtext.md](todo-richtext.md) RT7),
+    against `42825b3`:
+    - Leaving a page and coming back +0.45 % (99,073 to 99,516), the
+      job's red: `memcmp` +233, glibc's freeing of memory about +190
+      (`unlink_chunk` +100, `_int_free_merge_chunk` +46), the move of a
+      frame's rectangles (`Arc::make_mut`) +12, dropping a `Blocks` +6
+      (its new list of a table's columns), `frame_retained` +3.
+    - A slid frame +0.31 % (2,288 to 2,295): `memcmp` +7 alone.
+    - Not found further: which compare got longer. A guess to check at
+      the pass: `TextFormat` has one field more (`is_struck_through`), and
+      a rich text finds an equal format in its table by comparing whole
+      formats.
+    - Every other count under the line.
+    - Windows' and the packages' test jobs passed; the test job on Linux
+      and macOS red as before (SV119).
 
 ## What is out there
 
