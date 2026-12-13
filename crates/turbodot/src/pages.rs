@@ -260,17 +260,17 @@ impl ImageTable {
 /// costs one decode when that state shows it.
 pub fn mark_page_pictures(page: &Page, runtime: &Runtime, live: &mut [bool]) {
     let mut mark = |value: Value| {
-        if let Value::VImage(key) = gogo_ui::runtime::deref(page, runtime.variant, value) {
-            if let Some(is_live) = live.get_mut(page.picture_of(key).index()) {
-                *is_live = true;
-            }
+        if let Value::VImage(key) = gogo_ui::runtime::deref(page, runtime.variant, value)
+            && let Some(is_live) = live.get_mut(page.picture_of(key).index())
+        {
+            *is_live = true;
         }
     };
     for (i, node) in page.nodes.iter().enumerate() {
-        if node.kind == Kind::Image {
-            if let Some(value) = page.prop(NodeId::new(i as u32), PropKey::Source) {
-                mark(value);
-            }
+        if node.kind == Kind::Image
+            && let Some(value) = page.prop(NodeId::new(i as u32), PropKey::Source)
+        {
+            mark(value);
         }
     }
     for (_, prop) in &runtime.writes {
@@ -1174,6 +1174,37 @@ impl HostPages for PageStack {
     }
 }
 
+/// What `PageStack::for_each_draws` calls with each page: its draw
+/// commands, the page that owns their texts, and its pose.
+pub type PageDrawsFn<'f, 'a> = dyn FnMut(&[Draw], &'a Page, Option<PagePose>) + 'f;
+
+/// Adds to `out` the key of every picture `page` shows this frame, each
+/// once: a picture node's (`Draw::Image`), and one in a text's line
+/// (Markdown's `![words](res://…)` on a Label or a Document).
+///
+/// Needed so a picture the build holds is uploaded in the first frame
+/// that shows it: a picture only a text names comes in no `Draw::Image`,
+/// and it would never reach the GPU.
+fn add_drawn_pictures(page: &PageUi, out: &mut Vec<ImageKey>) {
+    for draw in &page.draws {
+        match draw {
+            Draw::Image { image, .. } => {
+                if !out.contains(image) {
+                    out.push(*image);
+                }
+            }
+            Draw::RichText { rich, .. } => {
+                for line_box in page.page.rich(*rich).boxes() {
+                    if line_box.is_picture() && !out.contains(&line_box.image) {
+                        out.push(line_box.image);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 impl Default for PageStack {
     fn default() -> PageStack {
         PageStack::new()
@@ -1278,13 +1309,7 @@ impl PageStack {
     #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
     pub(crate) fn wanted_images_of(&self, id: PageId, out: &mut Vec<ImageKey>) {
         let Some(page) = self.pages[id.0].as_ref() else { return };
-        for draw in &page.draws {
-            if let Draw::Image { image, .. } = draw {
-                if !out.contains(image) {
-                    out.push(*image);
-                }
-            }
-        }
+        add_drawn_pictures(page, out);
     }
 
     /// Adds to `out` the key of every picture of a text page `id` shows
@@ -1432,7 +1457,7 @@ impl PageStack {
     /// Calls `f` with the draw commands of each page in draw order, with
     /// the page that owns their texts and with its pose. Allocates
     /// nothing, so a frame goes this way.
-    pub fn for_each_draws<'a>(&'a self, f: &mut dyn FnMut(&[Draw], &'a Page, Option<PagePose>)) {
+    pub fn for_each_draws<'a>(&'a self, f: &mut PageDrawsFn<'_, 'a>) {
         for page in self.order.iter().filter_map(|id| self.pages[id.0].as_ref()) {
             f(page.draws.as_slice(), &page.page, page.pose);
         }
@@ -1440,7 +1465,7 @@ impl PageStack {
 
     /// `for_each_draws` for the `above_children` commands of the pages
     /// that have some.
-    pub fn for_each_top_draws<'a>(&'a self, f: &mut dyn FnMut(&[Draw], &'a Page, Option<PagePose>)) {
+    pub fn for_each_top_draws<'a>(&'a self, f: &mut PageDrawsFn<'_, 'a>) {
         for page in self.order.iter().filter_map(|id| self.pages[id.0].as_ref()).filter(|page| !page.top_draws.is_empty()) {
             f(page.top_draws.as_slice(), &page.page, page.pose);
         }
@@ -1461,13 +1486,7 @@ impl PageStack {
     pub fn wanted_images(&self, out: &mut Vec<ImageKey>) {
         for id in &self.order {
             let Some(page) = self.pages[id.0].as_ref() else { continue };
-            for draw in &page.draws {
-                if let Draw::Image { image, .. } = draw {
-                    if !out.contains(image) {
-                        out.push(*image);
-                    }
-                }
-            }
+            add_drawn_pictures(page, out);
         }
     }
 
@@ -1478,10 +1497,12 @@ impl PageStack {
         for id in &self.order {
             let Some(page) = self.pages[id.0].as_ref() else { continue };
             for draw in &page.draws {
-                if let Draw::Image { image, .. } = draw {
-                    if assets.images.is_lazy(*image) && assets.images.pending_bytes(*image).is_some() && !seen.contains(image) {
-                        seen.push(*image);
-                    }
+                if let Draw::Image { image, .. } = draw
+                    && assets.images.is_lazy(*image)
+                    && assets.images.pending_bytes(*image).is_some()
+                    && !seen.contains(image)
+                {
+                    seen.push(*image);
                 }
             }
         }
