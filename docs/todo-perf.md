@@ -1277,6 +1277,19 @@ ideas, and what the code says:
       page +0.11 %: under the line, not looked at.
     - Windows' and the packages' test jobs passed; the test job on Linux
       and macOS red as before (SV119).
+  - GitHub's run of `282c043` (2026-12-13: selecting and copying a
+    Document's text, step 2 of RT7), against `46c75c2`:
+    - A still frame −1.32 % (1,667 to 1,645) and a slid frame −0.95 %
+      (2,317 to 2,295): the check for a Document's moved offsets now
+      asked in a glide's step alone (`Input::tick_flings`), under the
+      counts before step 1 (1,661 and 2,304).
+    - The list page's second first frame +0.41 % (8,095,095 to
+      8,128,459), the job's red: `tree::Children::next` +34,563, back to
+      the 86,922 it had at `cad5f43`, before step 1; step 1's −0.40 % was
+      where the compiler put that function's code, not work saved.
+      Against `cad5f43` the frame is +0.009 %. Nothing to do.
+    - Windows' and the packages' test jobs passed; the test job on Linux
+      and macOS red as before (SV119).
 
 ## What is out there
 

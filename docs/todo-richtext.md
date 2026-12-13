@@ -1909,6 +1909,14 @@ For goal 5, PROPOSED by Claude, not agreed:
           after (a release build on the PC); a compare of each text's
           letters made it 118 ms, so a text's own letters are told by
           their address in the source.
+        - Storvald's full run 2,174 passed, its packages run 1,852 and
+          FanRust's 2,844, all passed; clippy has nothing on the changed
+          lines; 32 rules broken one at a time, each red. GitHub's run of
+          `282c043`: Windows' and the packages' tests passed, Linux and
+          macOS red as before (SV119); perf red on the list page's second
+          first frame, +0.41 % that undoes step 1's −0.40 % (where the
+          compiler put one function's code, [todo-perf.md](todo-perf.md)
+          PF17); a still frame −1.32 %.
 
 - P3 · <span style='color:orange'>LATER</span> · **RT8: Editing.**
   Today an Input is one line of plain text; a key in it allocates 3 to
