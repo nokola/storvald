@@ -406,6 +406,27 @@ impl RichText {
         self.push_with(text, &TextFormat { tap: Some(Tap::Link(link)), ..format.clone() });
     }
 
+    /// Adds `text` as words of the link `link` to the address `url`, in
+    /// `format`: `push_link` and `set_link_url` in one call.
+    ///
+    /// Needed for the usual link, words in one format that open an
+    /// address: "Read the guide" opening a web page. A link whose words
+    /// take two formats (a bold word inside) is two `push_link`s with one
+    /// id, and one `set_link_url`.
+    ///
+    /// ```
+    /// use gogo_ui::rich::{LinkId, RichText, TextFormat};
+    /// let mut text: RichText = RichText::new();
+    /// text.push_link_to("the guide", LinkId(0), "https://example.com/guide", &TextFormat::PLAIN);
+    /// assert_eq!(text.as_rich_str().link_url(LinkId(0)), Some("https://example.com/guide"));
+    /// ```
+    ///
+    /// WARNING: stops the program past 4 GB of addresses.
+    pub fn push_link_to(&mut self, text: &str, link: LinkId, url: &str, format: &TextFormat) {
+        self.push_link(text, link, format);
+        self.set_link_url(link, url);
+    }
+
     /// Gives the link `link` an address: after the page's handlers of a
     /// press on its words, TurboDot opens it, unless a handler called
     /// `PageEvent::prevent_default` (what a `Run`'s `url=` does).

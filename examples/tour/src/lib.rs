@@ -1284,8 +1284,7 @@ mod tests {
         assert!(program.with_page::<HelpPage>(|_, host| {
             let mut text: RichText = RichText::new();
             text.push("Help: read the ");
-            text.push_link("notes", LinkId(0), &TextFormat::of_style(ui::help_page::TextStyle::Link));
-            text.set_link_url(LinkId(0), "https://example.com/notes");
+            text.push_link_to("notes", LinkId(0), "https://example.com/notes", &TextFormat::of_style(ui::help_page::TextStyle::Link));
             host.ui.set_rich(HELP.help_title, text.as_rich_str());
         }));
         frame(&mut program, 0.016);

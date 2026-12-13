@@ -125,6 +125,17 @@ impl Blocks {
         self.push_with(text, &TextFormat { tap: Some(Tap::Link(link)), ..format.clone() });
     }
 
+    /// Adds `text` to the last block as words of the link `link` to the
+    /// address `url`, in `format`, as `RichText::push_link_to` adds them:
+    /// `push_link` and `set_link_url` in one call.
+    ///
+    /// WARNING: stops the program when no block was started, and past
+    /// 4 GB of addresses.
+    pub fn push_link_to(&mut self, text: &str, link: LinkId, url: &str, format: &TextFormat) {
+        self.push_link(text, link, format);
+        self.set_link_url(link, url);
+    }
+
     /// Gives the link `link` an address, as `RichText::set_link_url` does:
     /// `write_rich` hands it on, and a view of blocks reads it with
     /// `link_url`. Set again, the last address counts.

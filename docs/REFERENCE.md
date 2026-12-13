@@ -3909,19 +3909,23 @@ host.rt.set_rich(&mut host.page, title, text.as_rich_str());
   holds no child of the Label, holds a `Run`, or holds a child another
   box holds: give each place its own child.
 
-**A link in the words.** `push_link` makes words a link, with an id code
-picks: a press on them sends the Label's `on:run_activate=` handler that
-id. `set_link_url` gives a link an address: TurboDot opens it after the
-page's handlers, unless one of them calls `event.prevent_default()`, as
-for a `Run`'s `url=`:
+**A link in the words.** `push_link_to(words, id, url, &format)` makes
+words a link to an address, with an id code picks. A press on them sends
+the Label's `on:run_activate=` handler that id; then TurboDot opens the
+address, unless a handler called `event.prevent_default()`, as for a
+`Run`'s `url=`:
 
 ```rust
 let mut text: RichText = RichText::new();
 text.push("Help: read the ");
-text.push_link("notes", LinkId(0), &TextFormat::of_style(ui::help_page::TextStyle::Link));
-text.set_link_url(LinkId(0), "https://example.com/notes");
+text.push_link_to("notes", LinkId(0), "https://example.com/notes", &TextFormat::of_style(ui::help_page::TextStyle::Link));
 host.ui.set_rich(HELP.help_title, text.as_rich_str());
 ```
+
+`push_link(words, id, &format)` makes a link with no address, for a press
+code handles alone ("Not sent. Try again"). A link whose words take two
+formats (a bold word inside) is two `push_link`s with one id, and one
+`set_link_url(id, url)`.
 
 A Label hears the press with `on:run_activate=`; the build makes
 `Handler::Retry(LinkId)`, with the id of the link pressed:
