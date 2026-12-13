@@ -1776,7 +1776,7 @@ For goal 5, PROPOSED by Claude, not agreed:
           rich texts, a part's `Run`, the build's words and warnings);
           `markdown.rs` (a text of 70,000 links, a link that looks
           plain). 23 rules broken one at a time, each red.
-        - Storvald's full run 2,164 passed, its packages run 1,843 and FanRust's 2,834, all passed; the perf suite's allocation counts passed; clippy has nothing on the changed lines (it found one needless clone, dropped). PENDING - GitHub's run.
+        - Storvald's full run 2,164 passed, its packages run 1,843 and FanRust's 2,834, all passed; the perf suite's allocation counts passed; clippy has nothing on the changed lines (it found one needless clone, dropped). GitHub's run of `46c75c2`: Windows' and the packages' tests passed, Linux and macOS red as before (SV119); perf red, a still frame 6 instructions dearer, cause in [todo-perf.md](todo-perf.md) PF17.
         - Found while building, not changed (the user's to rule): on a
           Label, code's Markdown (`set_markdown`) is read again for a
           theme, a language or a page value, but not when code writes a

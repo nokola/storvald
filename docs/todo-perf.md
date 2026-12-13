@@ -1259,6 +1259,24 @@ ideas, and what the code says:
       under the line, not looked at.
   - Windows' and the packages' test jobs passed in both runs; the test
     job on Linux and macOS red as before (SV119).
+  - GitHub's run of `46c75c2` (2026-12-13: the `Document`, a long text
+    a few blocks at a time, [todo-richtext.md](todo-richtext.md) RT7),
+    against `cad5f43`:
+    - A still frame +0.36 % (1,661 to 1,667) and a slid frame +0.56 %
+      (2,304 to 2,317): `Input::tick` +6 in each frame, its new check for
+      the offsets a Document's lay-out moved (`Runtime::scroll_shifts`),
+      asked at every tick; the slid frame's `memcmp` +7, not found. To
+      try: the check asked only while a glide goes on, and the list
+      emptied by the next frame's lay-out of the Documents.
+    - Leaving a page and coming back +0.29 % (99,251 to 99,538): the
+      same `Input::tick` +6 in each of its frames (+84), glibc's freeing
+      of memory about +150 (a page's list of Documents, the `Runtime`'s
+      three new fields), `frame_retained` +30 (the frame road's two
+      checks for Documents).
+    - Opening the controls page +0.16 %, drawing the list of the list
+      page +0.11 %: under the line, not looked at.
+    - Windows' and the packages' test jobs passed; the test job on Linux
+      and macOS red as before (SV119).
 
 ## What is out there
 
