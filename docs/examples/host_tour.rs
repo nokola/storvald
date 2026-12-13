@@ -284,7 +284,7 @@ fn markdown_tour(host: &mut Hosted) {
     // Code writes Markdown on any Label, and the Label's `Run`s named
     // after the parts format them.
     let notes: NodeId = host.page.find("notes").expect("notes");
-    host.rt.set_markdown(&host.page, notes, "## Notes\n\nSee [the guide](https://example.com/guide).");
+    host.rt.set_markdown(&mut host.page, notes, "## Notes\n\nSee [the guide](https://example.com/guide).");
     host.frame(0.0);
     assert_eq!(host.rt.text_of(&host.page, notes), Some("Notes\n\nSee the guide."));
 }
@@ -293,9 +293,9 @@ fn document_tour(host: &mut Hosted) {
     // A long text: the Document lays out the blocks in its view, and
     // scrolls by itself.
     let readme: NodeId = host.page.find("readme").expect("readme");
-    host.rt.set_markdown(&host.page, readme, "# Read me\n\nA long text, a block at a time.");
+    host.rt.set_markdown(&mut host.page, readme, "# Read me\n\nA long text, a block at a time.");
     // A reply that arrives a few words at a time: the new words alone.
-    host.rt.append_markdown(&host.page, readme, " More words.");
+    host.rt.append_markdown(&mut host.page, readme, " More words.");
     host.frame(0.0);
     let shows = |host: &Hosted, words: &str| host.draws.iter().any(|draw| matches!(draw, Draw::RichText { rich, .. } if host.page.rich(*rich).text() == words));
     assert!(shows(host, "A long text, a block at a time. More words."));

@@ -81,7 +81,7 @@ fn red() -> Color_Straight_Srgb_4xU8_RGBA {
 fn markdown_on_a_label_shows_each_part_in_its_text_themes_looks() {
     let mut fx: Fx = Fx::new();
     let notes: NodeId = fx.notes();
-    fx.rt.set_markdown(&fx.page, notes, NOTES);
+    fx.rt.set_markdown(&mut fx.page, notes, NOTES);
     fx.frame();
     assert_eq!(fx.rt.text_of(&fx.page, notes), Some("Notes\n\nSee why.\n\nMore"));
     // Laid out in that same frame: the next frame finds nothing to move.
@@ -105,7 +105,7 @@ fn markdown_on_a_label_shows_each_part_in_its_text_themes_looks() {
 fn a_theme_change_reads_the_markdown_again() {
     let mut fx: Fx = Fx::new();
     let notes: NodeId = fx.notes();
-    fx.rt.set_markdown(&fx.page, notes, NOTES);
+    fx.rt.set_markdown(&mut fx.page, notes, NOTES);
     fx.frame();
     fx.rt.set_theme_variant(&fx.page, "dark");
     fx.frame();
@@ -120,7 +120,7 @@ fn a_theme_change_reads_the_markdown_again() {
 fn a_text_written_after_the_markdown_stays() {
     let mut fx: Fx = Fx::new();
     let notes: NodeId = fx.notes();
-    fx.rt.set_markdown(&fx.page, notes, NOTES);
+    fx.rt.set_markdown(&mut fx.page, notes, NOTES);
     fx.frame();
     fx.rt.set_text(&mut fx.page, notes, "Saved.");
     fx.frame();
@@ -332,9 +332,28 @@ fn a_files_markdown_text_is_checked_as_a_sentence_is() {
 fn markdown_code_writes_reads_no_names() {
     let mut fx: Fx = Fx::new();
     let notes: NodeId = fx.notes();
-    fx.rt.set_markdown(&fx.page, notes, "Press {save} or [here](link)");
+    fx.rt.set_markdown(&mut fx.page, notes, "Press {save} or [here](link)");
     fx.frame();
     assert_eq!(fx.rt.text_of(&fx.page, notes), Some("Press {save} or here"));
     assert_eq!(fx.format_of("here").tap, Some(Tap::Link(LinkId(0))));
     assert_eq!(fx.rt.link_url(&fx.page, notes, LinkId(0)), Some("link"));
+}
+
+/// A Label's first Markdown shows in the frame after `set_markdown`, at
+/// its size, as `set_text` does: no frame shows the old words.
+///
+/// Red when that frame lays the Label out with its old text.
+#[test]
+fn a_labels_first_markdown_shows_in_the_next_frame() {
+    let c = compile("View v {\n    Column col halign=left, valign=top {\n        Label notes text=\"Hi\", font_size=20\n    }\n}\n", &|_| None);
+    assert!(!has_errors(&c.diags), "{:#?}", c.diags);
+    let rt: Runtime = Runtime::new(&c.page);
+    let mut fx: Fx = Fx { page: c.page, rt, kept: KeptFrame::default(), draws: Vec::new() };
+    fx.frame();
+    let notes: NodeId = fx.notes();
+    fx.rt.set_markdown(&mut fx.page, notes, "Hello **there** friend");
+    fx.frame();
+    // 18 letters of 11 epx: the Markdown's words, not `Hi`.
+    assert_eq!(fx.kept.rects()[notes.index()].w, Epx(18.0 * 11.0));
+    assert_eq!(fx.rt.rich_of(&fx.page, notes).map(|rich| rich.text().to_string()).as_deref(), Some("Hello there friend"));
 }

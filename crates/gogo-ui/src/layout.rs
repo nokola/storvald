@@ -632,7 +632,8 @@ impl Iterator for VisibleChildren<'_> {
 ///
 /// A stack takes a set (`Lay::spare_stack_lists`), places its children,
 /// each of which may take a set of its own, and hands its set back: a
-/// page keeps as many sets as it is deep in stacks.
+/// page keeps as many sets as it is deep in stacks. A Row measuring how
+/// tall it stands takes one the same way (`row_cross`).
 #[derive(Default)]
 struct StackLists {
     children: Vec<NodeId>,
@@ -670,8 +671,9 @@ struct Lay<'a> {
     /// placed (a child that is `gone`, a repeat slot not shown) keeps
     /// the zero rect, and a pan must not move that.
     is_placed: Vec<bool>,
-    /// Sets of `StackLists` no stack holds now, kept between runs.
-    spare_stack_lists: Vec<StackLists>,
+    /// Sets of `StackLists` no stack holds now, kept between runs. In a
+    /// cell: a Row's measure (`row_cross`) takes one with `&self`.
+    spare_stack_lists: RefCell<Vec<StackLists>>,
     /// Per node: the room it took as a box in a sentence's line, as the
     /// line was laid out with it (`place_line_boxes`); zero for a node
     /// that is no such box. Empty on a page with no box in a line.
@@ -801,12 +803,12 @@ enum Axis {
 impl<'a> Lay<'a> {
     fn new(page: &'a Page, res: &'a Resolved, text: &'a dyn TextMeasure, tables: Tables) -> Lay<'a> {
         let Tables { rects, written, memo, is_placed, spare_stack_lists, box_room, box_places } = tables;
-        Lay { page, res, text, rects, written, memo: RefCell::new(memo), measured: Cell::new(0), is_placed, spare_stack_lists, box_room, box_places }
+        Lay { page, res, text, rects, written, memo: RefCell::new(memo), measured: Cell::new(0), is_placed, spare_stack_lists: RefCell::new(spare_stack_lists), box_room, box_places }
     }
 
     /// The tables back, for a caller that keeps them.
     fn into_tables(self) -> Tables {
-        Tables { rects: self.rects, written: self.written, memo: self.memo.into_inner(), is_placed: self.is_placed, spare_stack_lists: self.spare_stack_lists, box_room: self.box_room, box_places: self.box_places }
+        Tables { rects: self.rects, written: self.written, memo: self.memo.into_inner(), is_placed: self.is_placed, spare_stack_lists: self.spare_stack_lists.into_inner(), box_room: self.box_room, box_places: self.box_places }
     }
 
     /// Writes the rect a box gives `id`. Every rect of the pass is
@@ -1816,7 +1818,67 @@ impl<'a> Lay<'a> {
             }
             cross = cross.max(x);
         }
+        if axis == Axis::X {
+            cross = self.row_cross(id, inner_w, main, spacing);
+        }
         if axis == Axis::Y { (cross, main) } else { (main, cross) }
+    }
+
+    /// How tall Row `id`'s children stand: each as tall as it is at the
+    /// width the Row gives it, its fill children sharing what is left of
+    /// the Row's inside width (`place_stack`'s split). `inner_w`: the width
+    /// the Row is offered inside its padding, `None` for none; `main`:
+    /// its children's own widths and the room between them.
+    ///
+    /// Needed because a wrapping Label's height follows its width: asked
+    /// with no width, it answers one line of words and each picture at
+    /// its whole size. A Row stood one line tall under a Label that folds,
+    /// or as tall as a whole picture the Label shows smaller.
+    ///
+    /// Gotcha: a child whose width follows its height (`aspect=` with
+    /// `height=fill`) is counted at its own width here; `place_stack`
+    /// gives it the width the Row's height makes.
+    fn row_cross(&self, id: NodeId, inner_w: Option<Epx>, main: Epx, spacing: Epx) -> Epx {
+        let p: Placement = *self.placement(id);
+        let hug_w: bool = matches!(p.width, Len::Hug(_)) || (matches!(p.width, Len::Unset) && p.halign != Align::AlignUnset);
+        // The inside width `place_stack` splits: its children's own for
+        // a Row as wide as they are, its written width, else the room.
+        let extent: Epx = match (inner_w, p.width) {
+            (None, _) => main,
+            (Some(_), Len::Exact(n)) => {
+                let inset = self.inner_inset(id);
+                (n.max(p.min_width) - inset[0] - inset[2]).max(Epx::ZERO)
+            }
+            (Some(room), _) if hug_w => main.min(room),
+            (Some(room), _) => room,
+        };
+        let mut lists: StackLists = self.spare_stack_lists.borrow_mut().pop().unwrap_or_default();
+        lists.children.clear();
+        lists.children.extend(self.visible_children(id));
+        lists.slots.clear();
+        for c in &lists.children {
+            let node = self.node(*c);
+            let slot: (Epx, f32) = if node.kind == Kind::Gap {
+                if node.gap_fill { (Epx::ZERO, node.gap) } else { (Epx(node.gap), 0.0) }
+            } else {
+                (self.main_min(*c, Axis::X, None), self.fill_weight(*c, Axis::X))
+            };
+            lists.slots.push(slot);
+        }
+        star_split(extent - spacing * lists.children.len().saturating_sub(1) as f32, &lists.slots, &mut lists.sizes, &mut lists.is_fixed);
+        let mut cross: Epx = Epx::ZERO;
+        for (i, &c) in lists.children.iter().enumerate() {
+            if self.node(c).kind == Kind::Gap {
+                continue;
+            }
+            // `hug(n)`: the box hugs its content inside its slot. Asked at
+            // the width `place_stack` asks it at, so the answer is kept
+            // for that (no box is shorter at a wider width).
+            let w: Epx = if matches!(self.placement(c).width, Len::Hug(n) if n > 0.0) { lists.slots[i].0.min(lists.sizes[i]) } else { lists.sizes[i] };
+            cross = cross.max(self.size_final(c, w).1);
+        }
+        self.spare_stack_lists.borrow_mut().push(lists);
+        cross
     }
 
     fn flow_min(&self, id: NodeId, inner_w: Option<Epx>) -> (Epx, Epx) {
@@ -2032,7 +2094,7 @@ impl<'a> Lay<'a> {
 
     fn place_stack(&mut self, id: NodeId, inner: RectEpx, axis: Axis) {
         let spacing = self.spacing(id);
-        let mut lists: StackLists = self.spare_stack_lists.pop().unwrap_or_default();
+        let mut lists: StackLists = self.spare_stack_lists.get_mut().pop().unwrap_or_default();
         lists.children.clear();
         lists.children.extend(self.visible_children(id));
         let extent = if axis == Axis::Y { inner.h } else { inner.w };
@@ -2109,7 +2171,7 @@ impl<'a> Lay<'a> {
             self.place_children(*c, rect);
             cursor += size + spacing;
         }
-        self.spare_stack_lists.push(lists);
+        self.spare_stack_lists.get_mut().push(lists);
     }
 
     fn place_flow(&mut self, id: NodeId, inner: RectEpx) {

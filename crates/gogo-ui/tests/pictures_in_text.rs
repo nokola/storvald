@@ -219,7 +219,7 @@ fn markdown_keeps_a_pictures_words_and_shows_it_once_known() {
 fn a_labels_markdown_shows_its_pictures() {
     let mut fx: Fx = Fx::new();
     let notes: NodeId = fx.id("notes");
-    fx.rt.set_markdown(&fx.page, notes, "![A map](res://maps/north.png) and ![a lake](res://lake.png)");
+    fx.rt.set_markdown(&mut fx.page, notes, "![A map](res://maps/north.png) and ![a lake](res://lake.png)");
     fx.frame();
     let (words, pictures) = fx.label();
     assert_eq!(words, "\u{FFFC} and a lake");
@@ -237,7 +237,7 @@ fn a_loading_picture_shows_its_words_then_itself() {
     let mut fx: Fx = Fx::new();
     let notes: NodeId = fx.id("notes");
     fx.text.land("lake.png", FoundPicture::Loading);
-    fx.rt.set_markdown_in(&fx.page, notes, "Our ![lake](lake.png).", Path::new("trips"));
+    fx.rt.set_markdown_in(&mut fx.page, notes, "Our ![lake](lake.png).", Path::new("trips"));
     fx.frame();
     assert_eq!(fx.label().0, "Our lake.");
     assert!(fx.text.folders.borrow().iter().all(|folder| folder.as_deref() == Some(Path::new("trips"))));
@@ -266,7 +266,7 @@ fn a_documents_picture_alone_is_a_block_as_wide_as_the_text_at_most() {
     let doc: NodeId = fx.id("doc");
     fx.text.land("wide.png", FoundPicture::Ready { image: ImageKey::new(8), size: WholeSizePx::new(1000, 500) });
     fx.text.land("late.png", FoundPicture::Loading);
-    fx.rt.set_markdown_in(&fx.page, doc, "Intro\n\n![Wide](wide.png)\n\n![Late](late.png)\n\nEnd.", Path::new("notes"));
+    fx.rt.set_markdown_in(&mut fx.page, doc, "Intro\n\n![Wide](wide.png)\n\n![Late](late.png)\n\nEnd.", Path::new("notes"));
     fx.frame();
     let folders: Vec<Option<PathBuf>> = fx.text.folders.borrow().clone();
     assert!(!folders.is_empty() && folders.iter().all(|folder| folder.as_deref() == Some(Path::new("notes"))), "{folders:?}");
@@ -283,7 +283,7 @@ fn a_documents_picture_alone_is_a_block_as_wide_as_the_text_at_most() {
     assert!(moved.y > end.y + Epx(90.0), "the late picture's block took its height: {end:?} then {moved:?}");
 
     let framed: NodeId = fx.id("framed");
-    fx.rt.set_markdown(&fx.page, framed, "![A map](res://maps/north.png)");
+    fx.rt.set_markdown(&mut fx.page, framed, "![A map](res://maps/north.png)");
     fx.frame();
     let map: (String, RectEpx, TextAlign) = fx.texts().into_iter().find(|(words, rect, _)| words == "\u{FFFC}" && rect.y > Epx(400.0)).expect("the framed map shows");
     assert_eq!(map.2, TextAlign::Center, "the text theme's `picture halign=center`");
@@ -302,7 +302,7 @@ fn a_picture_copies_as_its_words() {
     let mut fx: Fx = Fx::new();
     let doc: NodeId = fx.id("doc");
     let source: &str = "Intro\n\nOur ![A big map](res://maps/north.png) here.\n\n![Map](res://maps/north.png)\n\nEnd.";
-    fx.rt.set_markdown(&fx.page, doc, source);
+    fx.rt.set_markdown(&mut fx.page, doc, source);
     fx.frame();
     let line: RectEpx = fx.texts().into_iter().find(|(words, _, _)| words.starts_with("Our")).expect("the line shows").1;
     // `FixedAdvance` finds a letter 11 epx wide in 20 epx text, a
@@ -383,9 +383,9 @@ fn another_picture_or_another_look_lays_a_block_out_again() {
             _ => None,
         }).expect("the picture shows")
     };
-    rt.set_markdown(&page, doc, "Intro\n\n![A](a.png)");
+    rt.set_markdown(&mut page, doc, "Intro\n\n![A](a.png)");
     assert!((picture_height(&mut rt, &mut page) - Epx(25.0)).0.abs() < 0.01, "400 by 200 at most 50 wide");
-    rt.set_markdown(&page, doc, "Intro\n\n![A](b.png)");
+    rt.set_markdown(&mut page, doc, "Intro\n\n![A](b.png)");
     assert!((picture_height(&mut rt, &mut page) - Epx(50.0)).0.abs() < 0.01, "the same words, another picture: 50 by 50");
     rt.set_theme_variant(&page, "dark");
     assert!((picture_height(&mut rt, &mut page) - Epx(100.0)).0.abs() < 0.01, "the dark theme's text theme: 100 by 100, at most 100 high");
@@ -414,6 +414,31 @@ fn a_picture_never_holds_a_wrapping_label_wider_than_its_longest_word() {
     kept.frame_retained(&mut rt, &mut page, VIEW, &text, &mut draws, None);
     let at: RectEpx = kept.rects()[notes.index()];
     assert!((at.w - Epx(55.0)).0.abs() < 0.01, "`trip.` 55 epx: {at:?}");
+}
+
+/// A Row stands as tall as its Label's picture shows, made smaller to the
+/// Label's width, not as tall as the whole picture.
+///
+/// Red when a Row is as tall as its Label measured with no width: empty
+/// room under the picture.
+#[test]
+fn a_row_is_as_tall_as_its_labels_picture_shows() {
+    let c = compile("View v {\n    Row row width=400, valign=top {\n        Rectangle dot 20x20, color=#FF0000\n        Label notes wrap=true, width=fill, font_size=20\n    }\n}\n", &|_| None);
+    assert!(!has_errors(&c.diags), "{:#?}", c.diags);
+    let (mut page, text): (Page, Pictures) = (c.page, Pictures::new());
+    let mut rt: Runtime = Runtime::new(&page);
+    let (mut kept, mut draws): (KeptFrame, Vec<Draw>) = (KeptFrame::default(), Vec::new());
+    let notes: NodeId = page.find("notes").expect("notes");
+    let mut rich: RichText = RichText::new();
+    rich.push("Our ");
+    rich.push_picture(MAP, SizeEpx::new(1000.0, 500.0), Epx::ZERO, &TextFormat::PLAIN);
+    rich.push(" trip.");
+    rt.set_rich(&mut page, notes, rich.as_rich_str());
+    rt.tick(&mut page, 0.0);
+    kept.frame_retained(&mut rt, &mut page, VIEW, &text, &mut draws, None);
+    let (at, row): (RectEpx, RectEpx) = (kept.rects()[notes.index()], kept.rects()[page.find("row").expect("row").index()]);
+    // 380 epx: `Our`, the picture 380 by 190, `trip.` a line each.
+    assert!((at.w - Epx(380.0)).0.abs() < 0.01 && (row.h - Epx(25.0 + 190.0 + 25.0)).0.abs() < 0.01, "{at:?} in {row:?}");
 }
 
 /// The error codes of `src`'s diagnostics.

@@ -13,7 +13,7 @@ open_controls_page nodes_placed 0
 open_controls_page nodes_measured 0
 first_frame_of_controls_page allocations 386
 first_frame_of_controls_page nodes_placed 115
-first_frame_of_controls_page nodes_measured 229
+first_frame_of_controls_page nodes_measured 253
 open_list_page allocations 2561
 open_list_page nodes_placed 0
 open_list_page nodes_measured 0

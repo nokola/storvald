@@ -211,7 +211,7 @@ fn paragraphs(count: u32) -> String {
 fn a_long_document_lays_out_only_the_blocks_near_its_view() {
     let mut fx: Fx = Fx::new(PAGE);
     let doc: NodeId = fx.id("doc");
-    fx.rt.set_markdown(&fx.page, doc, &paragraphs(10_000));
+    fx.rt.set_markdown(&mut fx.page, doc, &paragraphs(10_000));
     let measured: u32 = fx.measured(1);
     assert!((5..60).contains(&measured), "the paragraphs near a 300 epx view: {measured}");
     let shown: Vec<(String, RectEpx)> = fx.texts().into_iter().filter(|(text, _)| text.starts_with("Paragraph")).collect();
@@ -232,7 +232,7 @@ fn a_long_document_lays_out_only_the_blocks_near_its_view() {
 fn a_document_scrolled_to_its_end_shows_its_last_block() {
     let mut fx: Fx = Fx::new(PAGE);
     let doc: NodeId = fx.id("doc");
-    fx.rt.set_markdown(&fx.page, doc, &paragraphs(10_000));
+    fx.rt.set_markdown(&mut fx.page, doc, &paragraphs(10_000));
     fx.frame();
     fx.scroll_to(1.0e9);
     // The input clamps the offset to the end, then frames settle the
@@ -254,7 +254,7 @@ fn a_document_scrolled_to_its_end_shows_its_last_block() {
 fn a_document_keeps_what_shows_still_when_a_guess_above_is_corrected() {
     let mut fx: Fx = Fx::new(PAGE);
     let doc: NodeId = fx.id("doc");
-    fx.rt.set_markdown(&fx.page, doc, &paragraphs(10_000));
+    fx.rt.set_markdown(&mut fx.page, doc, &paragraphs(10_000));
     fx.frame();
     fx.scroll_to(200_000.0);
     fx.frame();
@@ -280,7 +280,7 @@ fn a_document_keeps_what_shows_still_when_a_guess_above_is_corrected() {
 fn a_drag_keeps_the_words_under_the_finger_while_guesses_are_corrected() {
     let mut fx: Fx = Fx::new(PAGE);
     let doc: NodeId = fx.id("doc");
-    fx.rt.set_markdown(&fx.page, doc, &paragraphs(10_000));
+    fx.rt.set_markdown(&mut fx.page, doc, &paragraphs(10_000));
     fx.frame();
     fx.scroll_to(200_000.0);
     fx.frame();
@@ -315,7 +315,7 @@ fn a_drag_keeps_the_words_under_the_finger_while_guesses_are_corrected() {
 fn a_glide_goes_on_while_guesses_are_corrected() {
     let mut fx: Fx = Fx::new(PAGE);
     let doc: NodeId = fx.id("doc");
-    fx.rt.set_markdown(&fx.page, doc, &paragraphs(10_000));
+    fx.rt.set_markdown(&mut fx.page, doc, &paragraphs(10_000));
     fx.frame();
     fx.scroll_to(200_000.0);
     fx.frame();
@@ -357,7 +357,7 @@ fn a_glide_goes_on_while_guesses_are_corrected() {
 fn a_document_keeps_few_rich_texts_however_far_it_scrolls() {
     let mut fx: Fx = Fx::new(PAGE);
     let doc: NodeId = fx.id("doc");
-    fx.rt.set_markdown(&fx.page, doc, &paragraphs(2_000));
+    fx.rt.set_markdown(&mut fx.page, doc, &paragraphs(2_000));
     fx.frame();
     let first: usize = fx.page.rich_texts.len();
     for step in 1..=40 {
@@ -365,7 +365,7 @@ fn a_document_keeps_few_rich_texts_however_far_it_scrolls() {
         fx.frame();
     }
     for round in 0..20 {
-        fx.rt.set_markdown(&fx.page, doc, &paragraphs(2_000 + round));
+        fx.rt.set_markdown(&mut fx.page, doc, &paragraphs(2_000 + round));
         fx.frame();
     }
     assert!(fx.page.rich_texts.len() <= first + 12, "{first} rich texts at the first frame, {} after", fx.page.rich_texts.len());
@@ -381,7 +381,7 @@ fn a_document_keeps_few_rich_texts_however_far_it_scrolls() {
 fn a_link_in_a_document_is_pressed_where_it_shows() {
     let mut fx: Fx = Fx::new(PAGE);
     let doc: NodeId = fx.id("doc");
-    fx.rt.set_markdown(&fx.page, doc, &("Read [why](https://example.com/why) now.\n\n".to_string() + &paragraphs(20)));
+    fx.rt.set_markdown(&mut fx.page, doc, &("Read [why](https://example.com/why) now.\n\n".to_string() + &paragraphs(20)));
     fx.frame();
     let words: RectEpx = fx.rect_of("Read why").expect("the paragraph shows");
     // "Read " is 5 letters of 8.25 epx: "why" starts at 41.25.
@@ -433,9 +433,9 @@ fn plain_text_on_a_document_shows_a_line_a_block() {
 fn a_reply_that_grows_lays_out_its_last_block_again() {
     let mut fx: Fx = Fx::new(PAGE);
     let doc: NodeId = fx.id("doc");
-    fx.rt.set_markdown(&fx.page, doc, "First paragraph.\n\nSecond paragraph.\n\nThe last one");
+    fx.rt.set_markdown(&mut fx.page, doc, "First paragraph.\n\nSecond paragraph.\n\nThe last one");
     fx.frame();
-    fx.rt.append_markdown(&fx.page, doc, " grows");
+    fx.rt.append_markdown(&mut fx.page, doc, " grows");
     assert_eq!(fx.measured(1), 1, "the last paragraph alone");
     assert!(fx.rect_of("The last one grows").is_some());
 }
@@ -450,15 +450,15 @@ fn a_reply_that_grows_lays_out_its_last_block_again() {
 fn a_reply_that_grows_at_the_end_keeps_its_end_in_view() {
     let mut fx: Fx = Fx::new(PAGE);
     let doc: NodeId = fx.id("doc");
-    fx.rt.set_markdown(&fx.page, doc, "Short.");
+    fx.rt.set_markdown(&mut fx.page, doc, "Short.");
     fx.frame();
-    fx.rt.append_markdown(&fx.page, doc, &("\n\n".to_string() + &paragraphs(30)));
+    fx.rt.append_markdown(&mut fx.page, doc, &("\n\n".to_string() + &paragraphs(30)));
     fx.frame();
     assert!(fx.rect_of("Short.").is_some(), "a reply that fit its view keeps its start in view");
     fx.scroll_to(1.0e9);
     fx.frame();
     fx.frame();
-    fx.rt.append_markdown(&fx.page, doc, "The newest words.");
+    fx.rt.append_markdown(&mut fx.page, doc, "The newest words.");
     fx.frame();
     let view: RectEpx = fx.kept.rects()[doc.index()];
     let newest: RectEpx = fx.rect_of("The newest words.").expect("the newest words show");
@@ -472,7 +472,7 @@ fn a_reply_that_grows_at_the_end_keeps_its_end_in_view() {
 fn a_documents_text_theme_formats_its_headings() {
     let mut fx: Fx = Fx::new(PAGE);
     let doc: NodeId = fx.id("doc");
-    fx.rt.set_markdown(&fx.page, doc, "# Big\n\nWords.");
+    fx.rt.set_markdown(&mut fx.page, doc, "# Big\n\nWords.");
     fx.frame();
     let heading: RichStr<'_> = fx
         .draws
@@ -557,7 +557,7 @@ fn a_mouse_drag_selects_words_on_a_document() {
 fn double_and_triple_clicks_select_a_word_and_a_block() {
     let mut fx: Fx = Fx::new(PAGE);
     let doc: NodeId = fx.id("doc");
-    fx.rt.set_markdown(&fx.page, doc, "Some **bold** words here.\n\nNext `code` block.");
+    fx.rt.set_markdown(&mut fx.page, doc, "Some **bold** words here.\n\nNext `code` block.");
     fx.frame();
     let bold: PointEpx = fx.letter("Some bold", 6);
     fx.click(bold, 1.0, Mods::NONE);
@@ -591,7 +591,7 @@ fn ctrl_a_selects_a_document_and_a_copy_has_its_words() {
     let mut fx: Fx = Fx::new(PAGE);
     let doc: NodeId = fx.id("doc");
     let source: &str = "- one\n- two\n\nFish &amp; chips.";
-    fx.rt.set_markdown(&fx.page, doc, source);
+    fx.rt.set_markdown(&mut fx.page, doc, source);
     fx.frame();
     fx.click(fx.letter("one", 1), 1.0, Mods::NONE);
     fx.input.key(&mut fx.page, &mut fx.rt, fx.kept.frame(), Key::Char('a'), Mods::CTRL);
@@ -614,17 +614,17 @@ fn ctrl_a_selects_a_document_and_a_copy_has_its_words() {
 fn a_selection_stays_while_a_reply_grows() {
     let mut fx: Fx = Fx::new(PAGE);
     let doc: NodeId = fx.id("doc");
-    fx.rt.set_markdown(&fx.page, doc, "Hello there, reader.");
+    fx.rt.set_markdown(&mut fx.page, doc, "Hello there, reader.");
     fx.frame();
     let there: PointEpx = fx.letter("Hello", 7);
     fx.click(there, 1.0, Mods::NONE);
     fx.click(there, 0.1, Mods::NONE);
     assert_eq!(fx.selected().as_deref(), Some("there"));
-    fx.rt.append_markdown(&fx.page, doc, " More words.\n\nAnd more.");
+    fx.rt.append_markdown(&mut fx.page, doc, " More words.\n\nAnd more.");
     fx.frame();
     assert_eq!(fx.selected().as_deref(), Some("there"));
     assert_eq!(fx.highlights().len(), 1, "still marked");
-    fx.rt.set_markdown(&fx.page, doc, "Another text.");
+    fx.rt.set_markdown(&mut fx.page, doc, "Another text.");
     fx.frame();
     assert_eq!(fx.selected(), None);
     assert!(fx.highlights().is_empty());
@@ -681,7 +681,7 @@ fn a_long_press_selects_a_word_with_handles_to_drag() {
 fn a_drag_past_the_bottom_scrolls_and_selects_on() {
     let mut fx: Fx = Fx::new(PAGE);
     let doc: NodeId = fx.id("doc");
-    fx.rt.set_markdown(&fx.page, doc, &paragraphs(50));
+    fx.rt.set_markdown(&mut fx.page, doc, &paragraphs(50));
     fx.frame();
     let view: RectEpx = fx.kept.rects()[doc.index()];
     fx.mouse(Phase::Down, fx.letter("Paragraph 0 ", 0), 1.0, Mods::NONE);
@@ -727,7 +727,7 @@ fn the_back_key_drops_a_documents_selection() {
 fn a_selection_marks_a_block_once_while_it_scrolls() {
     let mut fx: Fx = Fx::new(PAGE);
     let doc: NodeId = fx.id("doc");
-    fx.rt.set_markdown(&fx.page, doc, &paragraphs(50));
+    fx.rt.set_markdown(&mut fx.page, doc, &paragraphs(50));
     fx.frame();
     fx.click(fx.letter("Paragraph 0 ", 1), 1.0, Mods::NONE);
     fx.input.key(&mut fx.page, &mut fx.rt, fx.kept.frame(), Key::Char('a'), Mods::CTRL);

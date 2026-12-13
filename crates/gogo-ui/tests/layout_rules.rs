@@ -123,6 +123,22 @@ fn a_wrapping_fill_label_keeps_room_for_its_longest_word() {
     assert_eq!(r.h, Epx(3.0 * LINE), "one word per line at that width");
 }
 
+/// A Row stands as tall as its wrapping Label folds at the width the Row
+/// gives it: a written width less the box beside it, or a Row as wide as
+/// its children, where the Label is as wide as its longest word; a Column
+/// wider than the Row gives it that height.
+///
+/// Red when a Row is as tall as its Label's words on one line: the folded
+/// lines stick out below it.
+#[test]
+fn a_row_is_as_tall_as_its_wrapping_label_folds() {
+    // 100 epx for the Label: `hello`, `wonderful`, `world` a line each.
+    let mut written = Fx::new("View v {\n Column c width=400, halign=left, valign=top {\n Row r width=120, halign=left {\n Rectangle k width=20, height=10\n Label t text=\"hello wonderful world\", wrap=true, width=fill\n }\n }\n}");
+    assert_eq!((written.rect("t").h, written.rect("r").h), (Epx(3.0 * LINE), Epx(3.0 * LINE)));
+    let mut hugging = Fx::new("View v {\n Column c width=400, halign=left, valign=top {\n Row r halign=left {\n Rectangle k width=20, height=10\n Label t text=\"hello wonderful world\", wrap=true, width=fill\n }\n }\n}");
+    assert_eq!((hugging.rect("t").w, hugging.rect("r").h), (Epx(9.0 * LETTER), Epx(3.0 * LINE)), "`wonderful` is 9 letters");
+}
+
 /// In a box with a written width the same label takes that width, as any
 /// box that fills a written box does, and its text folds there: a text
 /// box dragged narrower than a word.

@@ -4222,7 +4222,7 @@ Code writes the Markdown with `set_markdown` (in TurboDot,
 
 ```rust
 let notes: NodeId = host.page.find("notes").expect("notes");
-host.rt.set_markdown(&host.page, notes, "## Notes\n\nSee [the guide](https://example.com/guide).");
+host.rt.set_markdown(&mut host.page, notes, "## Notes\n\nSee [the guide](https://example.com/guide).");
 ```
 
 - **The parts** are `h1` to `h6`, `code`, `link` and `quote`, and a
@@ -4249,7 +4249,7 @@ host.rt.set_markdown(&host.page, notes, "## Notes\n\nSee [the guide](https://exa
 **Pictures in Markdown.** A help text shows a map with
 `![The map](res://assets/map.png)`; a note the user opened shows the
 photo beside it with `![Our lake](lake.jpg)`. Code shows such a note
-with the folder its pictures sit in: `set_markdown_in(&page, notes,
+with the folder its pictures sit in: `set_markdown_in(&mut page, notes,
 &text, folder)` (in TurboDot, `host.ui.set_markdown_in(NAMES.notes,
 &text, folder)`).
 
@@ -4270,9 +4270,8 @@ with the folder its pictures sit in: `set_markdown_in(&page, notes,
   `max_height=`, its shape kept; never bigger. `corner_radius=` rounds
   it. It sits on the line's baseline, as a word. It adds nothing to the
   narrowest width a wrapping text folds to: a wrapping Label that fills
-  a Row as wide as its children is as wide as its longest word. For
-  now a Row stands as tall as such a Label's whole picture, though the
-  Label shows it smaller (the Row measures its children with no width).
+  a Row as wide as its children is as wide as its longest word, and the
+  Row as tall as the picture the Label shows.
 - **A copy gives its words**, and a picture inside a link is pressed as
   the link: `[![Logo](logo.png)](https://example.com)`.
 - **The host finds it.** gogo asks its `TextMeasure`:
@@ -4329,9 +4328,9 @@ Code writes its text (in TurboDot, `host.ui.set_markdown(NAMES.readme,
 
 ```rust
 let readme: NodeId = host.page.find("readme").expect("readme");
-host.rt.set_markdown(&host.page, readme, "# Read me\n\nA long text, a block at a time.");
+host.rt.set_markdown(&mut host.page, readme, "# Read me\n\nA long text, a block at a time.");
 // A reply that arrives a few words at a time: the new words alone.
-host.rt.append_markdown(&host.page, readme, " More words.");
+host.rt.append_markdown(&mut host.page, readme, " More words.");
 host.frame(0.0);
 ```
 

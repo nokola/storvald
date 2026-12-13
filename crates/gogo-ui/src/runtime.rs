@@ -3341,7 +3341,8 @@ impl Runtime {
     /// text's writer does not know the page.
     ///
     /// Read before the next frame's layout, so the new text shows in that
-    /// frame; `text_of` and `rich_of` return the old text until then. A
+    /// frame; `text_of` and `rich_of` return the old text until the next
+    /// `tick`, then an empty rich text until the frame writes it. A
     /// reply that grows word by word, written at every word, is read once a
     /// frame. Read again when the theme variant changes.
     ///
@@ -3351,7 +3352,7 @@ impl Runtime {
     /// WARNING: stops the program for a node that is not a Label or a
     /// Document.
     #[cfg(feature = "markdown")]
-    pub fn set_markdown(&mut self, page: &Page, node: impl NodeName, source: &str) {
+    pub fn set_markdown(&mut self, page: &mut Page, node: impl NodeName, source: &str) {
         self.set_markdown_by_id(page, node.node(), source, None)
     }
 
@@ -3362,14 +3363,14 @@ impl Runtime {
     /// Needed for a Markdown file the user opens: its pictures sit beside
     /// it. With `set_markdown` a relative path shows the picture's words.
     #[cfg(feature = "markdown")]
-    pub fn set_markdown_in(&mut self, page: &Page, node: impl NodeName, source: &str, folder: &Path) {
+    pub fn set_markdown_in(&mut self, page: &mut Page, node: impl NodeName, source: &str, folder: &Path) {
         self.set_markdown_by_id(page, node.node(), source, Some(folder))
     }
 
     /// What `set_markdown` and `set_markdown_in` do, by the id of the
     /// node.
     #[cfg(feature = "markdown")]
-    fn set_markdown_by_id(&mut self, page: &Page, node: NodeId, source: &str, folder: Option<&Path>) {
+    fn set_markdown_by_id(&mut self, page: &mut Page, node: NodeId, source: &str, folder: Option<&Path>) {
         if page.nodes[node].kind == Kind::Document {
             return self.set_document_source(node, source, true, folder);
         }
@@ -3386,7 +3387,24 @@ impl Runtime {
             }
             None => self.markdown_sources.push(MarkdownSource { label: node, source: source.to_string(), folder: folder.map(Path::to_path_buf), is_owed: true, theme: NO_STR, is_loading: false }),
         }
+        self.show_own_rich(page, node);
         self.dirty = true;
+    }
+
+    /// Makes Label `node` show a rich text of its own from the next
+    /// resolve, empty when it showed another text: the one the frame fills
+    /// with Markdown in place (`write_markdowns`).
+    ///
+    /// Needed so a Label's first Markdown shows in the frame after
+    /// `set_markdown`: the frame writes Markdown after its resolve, and
+    /// that frame's layout reads only a rich text the Label already shows.
+    #[cfg(feature = "markdown")]
+    fn show_own_rich(&mut self, page: &mut Page, node: NodeId) {
+        let owned: RichId = self.owned_rich.get(node.index()).copied().unwrap_or(NO_RICH);
+        let is_shown: bool = owned != NO_RICH && self.writes.iter().rev().find(|(n, p)| *n == node && p.key == PropKey::Text).is_some_and(|(_, p)| p.value == Value::VRich(owned));
+        if !is_shown {
+            self.set_rich_by_id(page, node, RichText::new().as_rich_str());
+        }
     }
 
     /// Whether a text of `page` waits for a picture that was loading when
@@ -3426,7 +3444,7 @@ impl Runtime {
     /// WARNING: stops the program for a node that is not a Label or a
     /// Document.
     #[cfg(feature = "markdown")]
-    pub fn append_markdown(&mut self, page: &Page, node: impl NodeName, more: &str) {
+    pub fn append_markdown(&mut self, page: &mut Page, node: impl NodeName, more: &str) {
         let node: NodeId = node.node();
         if more.is_empty() {
             return;

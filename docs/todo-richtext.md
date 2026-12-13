@@ -86,8 +86,8 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT13: Pictures and previews inside code | P3 | <span style='color:red'>TODO</span> the user 2026-12-11: an idea, its spelling "likely not final"; kept in view for every point | DESIGN | a comment that names a picture shows as its letters |
 | RT14: Bold and italic are drawn, not laid out | P3 | <span style='color:red'>TODO</span> the user 2026-12-12: "ok for now", look into it if needed | DESIGN | bold words sit a little tighter than a font's own bold face would set them |
 | RT15: A value's isolate marks in the text code reads | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the ideal way, isolation in the layout; built 2026-12-12 (`TextFormat::is_isolated`), GitHub's run green (`1c57e09`); was TODO | DESIGN | `text_of` returns two invisible letters around a sentence's value; a test that compares words fails |
-| RT16: A Label's first Markdown shows a frame late | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build the fix; found 2026-12-13 while checking pictures; was TODO | BUG | for one frame after code first shows Markdown on a Label, the Label keeps its old words and size |
-| RT17: A Row is as tall as its wrapping Label measured with no width | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build the fix; found 2026-12-13 while checking pictures; was TODO | BUG | a Label with a picture in a Row stands as tall as the whole picture, with empty room under the smaller picture it shows |
+| RT16: A Label's first Markdown shows a frame late | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13; <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build the fix; found 2026-12-13 while checking pictures; was TODO | BUG | for one frame after code first shows Markdown on a Label, the Label keeps its old words and size |
+| RT17: A Row is as tall as its wrapping Label measured with no width | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13; <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build the fix; found 2026-12-13 while checking pictures; was TODO | BUG | a Label with a picture in a Row stands as tall as the whole picture, with empty room under the smaller picture it shows |
 
 ## The points
 
@@ -3196,7 +3196,7 @@ For goal 5, PROPOSED by Claude, not agreed:
     Breaks: `TextFormat` has a new field; `text_of` and `rich_of` of a
     sentence with a value return no marks.
 
-- P2 · <span style='color:red'>TODO</span> · **RT16: A Label's first Markdown shows a frame late.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **RT16: A Label's first Markdown shows a frame late.**
   `Runtime::write_markdowns` writes a Label's Markdown in the frame,
   after that frame's resolve. The first write makes the Label's own
   rich text (`set_rich_by_id`, a new `RichId`) and sets its `text=` for
@@ -3215,8 +3215,16 @@ For goal 5, PROPOSED by Claude, not agreed:
   layout as a later write does. PENDING - the user's word.
   BUG, confidence high.
   - DECIDED 2026-12-13 (the user): "Build the fixes, then p8".
+  - DONE 2026-12-13 (Claude): `set_markdown`, `set_markdown_in` and
+    `append_markdown` take `&mut Page`, as `set_text` and `set_rich`
+    do (a break), and make a Label show a rich text of its own at once
+    (`show_own_rich`): the frame's Markdown write is then a change in
+    place, which that frame's layout reads. Between `tick` and the
+    frame, `rich_of` gives that rich text empty. Check:
+    `a_labels_first_markdown_shows_in_the_next_frame`
+    (`tests/markdown_labels.rs`), red with the fix taken out.
 
-- P2 · <span style='color:red'>TODO</span> · **RT17: A Row is as tall as its wrapping Label measured with no width.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **RT17: A Row is as tall as its wrapping Label measured with no width.**
   A Row asks each child its size with no width (`stack_min`,
   `layout.rs`), and a wrapping Label that fills it answers its longest
   word's width and its height on one line, words and pictures at their
@@ -3237,6 +3245,23 @@ For goal 5, PROPOSED by Claude, not agreed:
   FanRust's rows change where a Label folds. PENDING - the user's word.
   BUG, confidence high.
   - DECIDED 2026-12-13 (the user): "Build the fixes, then p8".
+  - DONE 2026-12-13 (Claude): a Row's height is each child's at the
+    width the Row gives it (`row_cross`, `layout.rs`): its room split as
+    `place_stack` splits it, a written width less its padding, or its
+    children's own widths for a Row as wide as they are. Seen: a
+    wrapping Label that folds in a Row makes the Row as tall as its
+    lines (it stuck out below); one with a picture makes it as tall as
+    the picture it shows. FanRust's settings rows and Storvald's list
+    keep their heights: their Labels get the room, one line. Checks:
+    `a_row_is_as_tall_as_its_wrapping_label_folds`
+    (`tests/layout_rules.rs`), `a_row_is_as_tall_as_its_labels_picture_shows`
+    (`tests/pictures_in_text.rs`). Each of RT16's and RT17's rules
+    broken alone went red (2 runs; the first found 4 green: 2 tests
+    made to see them, an `overlay` check that no Row can need went, a
+    `hug(n)` child's width that changes no height kept so `place_stack`
+    finds its answer kept). Storvald's full run 2,212 (the count gate passed once its count was written again: the controls page's first frame measures 253 nodes, 229 before, as a Row asks each child at the width it gives it; its allocations stay 386) passed, its
+    packages run 1,889, FanRust's 2,877; clippy clean on changed
+    lines.
 
 ## What is out there
 

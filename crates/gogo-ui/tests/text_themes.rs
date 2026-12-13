@@ -41,7 +41,7 @@ impl Fx {
     /// frame.
     fn show(&mut self, name: &str, markdown: &str) {
         let node: NodeId = self.id(name);
-        self.rt.set_markdown(&self.page, node, markdown);
+        self.rt.set_markdown(&mut self.page, node, markdown);
         self.frame();
     }
 

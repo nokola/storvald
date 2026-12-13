@@ -95,21 +95,21 @@ impl PageUi {
     /// frame's layout: the text shows in that frame, and `text_of` returns
     /// the old text until then.
     pub fn set_markdown(&mut self, node: impl NodeName, source: &str) {
-        self.runtime.set_markdown(&self.page, node, source);
+        self.runtime.set_markdown(&mut self.page, node, source);
     }
 
     /// As `Runtime::set_markdown_in`: `set_markdown`, with the folder a
     /// picture's relative path is read against (a Markdown file the user
     /// opened, its pictures beside it).
     pub fn set_markdown_in(&mut self, node: impl NodeName, source: &str, folder: &std::path::Path) {
-        self.runtime.set_markdown_in(&self.page, node, source, folder);
+        self.runtime.set_markdown_in(&mut self.page, node, source, folder);
     }
 
     /// As `Runtime::append_markdown`: adds Markdown to the end of the text
     /// a Document or a Label shows, for a reply that arrives a few words at
     /// a time.
     pub fn append_markdown(&mut self, node: impl NodeName, more: &str) {
-        self.runtime.append_markdown(&self.page, node, more);
+        self.runtime.append_markdown(&mut self.page, node, more);
     }
 
     /// As `Runtime::selected_places`: where the selection of the Document
