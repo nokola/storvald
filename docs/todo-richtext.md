@@ -1987,6 +1987,33 @@ For goal 5, PROPOSED by Claude, not agreed:
           program turns off to load none; a download and a picture are
           capped (bytes, pixels) so a picture from the web cannot take
           the program's memory. P1, P2, P4 to P8 as proposed.
+        - DECIDED 2026-12-13 (the user): the web client is `ureq` with
+          rustls's `aws-lc-rs` crypto ("Go with ureq and aws per your
+          recommendation"). The user asked for a client with post-quantum
+          key exchange, a Rust-only one first, then about a build for the
+          web (wasm), the OS's own web client and `reqwest`. What Claude
+          found:
+          - `ring`, the crypto Claude first built in, has no post-quantum
+            key exchange; rustls marks its provider old (0.23.48) and took
+            it out on its main branch 2026-12-05. It moves either way.
+          - `aws-lc-rs`: rustls's default, post-quantum on
+            (X25519MLKEM768), every target; a C library.
+          - Rust only: `rustls-graviola` (no C, post-quantum; x86_64 and
+            aarch64 only, refuses older CPUs, not audited); the RustCrypto
+            providers have no post-quantum or say "do not use in
+            production"; the rest are one person's, and young.
+          - The OS's own web client: post-quantum by default on Apple only
+            (iOS and macOS 26); Windows has it off until an admin turns it
+            on, Android not yet. Worth another look when both turn it on.
+          - `reqwest`: `aws-lc-rs` by default too, but a whole async stack
+            (`tokio`, `hyper`) for one thread that downloads pictures one
+            at a time.
+          - In a browser (wasm; TurboDot does not build for it today) no
+            TLS crate runs: the browser's `fetch` downloads, post-quantum
+            where the browser has it, and a picture from another site
+            shows only when its server allows it (CORS), else its words.
+            So a download function a target, the browser's when TurboDot
+            builds for wasm.
 
 - P3 · <span style='color:orange'>LATER</span> · **RT8: Editing.**
   Today an Input is one line of plain text; a key in it allocates 3 to
