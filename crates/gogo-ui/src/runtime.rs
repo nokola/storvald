@@ -422,10 +422,13 @@ struct Pool {
     /// Per slot, during one `set_items`: an item of the call took it.
     /// Kept here for its capacity, like `scratch`.
     taken: Vec<bool>,
-    /// The slots that hold a key, sorted by that key, during one
-    /// `set_items` whose items came in another order than the rows shown.
-    /// Kept here for its capacity, like `scratch`.
-    by_key: Vec<u32>,
+    /// During one `set_items`: first each item, its index in the low half
+    /// and where its key field sits in its record in the high half
+    /// (`NO_FIELD`: nowhere), sorted by key to find two items with one
+    /// key; then, when the items came in another order than the rows
+    /// shown, the slots that hold a key, sorted by that key. Kept here for
+    /// its capacity, like `scratch`.
+    by_key: Vec<u64>,
     /// The repeat's `empty { }` children (found once — the per-call scan
     /// would allocate).
     empties: Vec<NodeId>,
@@ -448,6 +451,9 @@ fn new_pool(page: &Page, repeat: NodeId) -> Pool {
     }
     Pool { repeat, slots: Vec::new(), live: Vec::new(), keyed: Vec::new(), scratch: Vec::new(), taken: Vec::new(), by_key: Vec::new(), empties }
 }
+
+/// In `Pool::by_key`'s high half: an item with no key field.
+const NO_FIELD: u32 = u32::MAX;
 
 /// The key leaf of `item` (validated by `set_items` before use).
 fn key_leaf<'a>(page: &'a Page, by: StrId, item: &'a Item) -> &'a ItemValue {
@@ -568,21 +574,18 @@ fn item_refusal(page: &Page, info: &RepeatInfo, item: &Item) -> Option<String> {
     for si in s0..s0 + sc {
         let site: BindSite = page.bind_sites[si as usize];
         let fname: &str = page.str(site.field);
-        let has_field: bool = match item {
-            Item::Record(r) => !fname.is_empty() && r.iter().any(|(k, _)| *k == fname),
-            Item::Value(_) => fname.is_empty(),
+        let value: Option<&ItemValue> = match item {
+            Item::Record(r) if !fname.is_empty() => r.iter().find(|(k, _)| *k == fname).map(|(_, v)| v),
+            Item::Record(_) => None,
+            Item::Value(v) => fname.is_empty().then_some(v),
         };
-        if !has_field {
+        let Some(value) = value else {
             return Some(if fname.is_empty() { "structures don't bind whole — bind a field (`$item.<field>`)".to_string() } else { format!("no field `{fname}`") });
-        }
+        };
         // The field is of the type its property takes. Checked when the
         // items arrive, because the build cannot know an item's types.
         let node: NodeId = info.template.offset(site.node_off);
         let key: PropKey = page.props[(page.nodes[node].props.0 + site.prop_off) as usize].key;
-        let value: &ItemValue = match item {
-            Item::Record(r) => &r.iter().find(|(k, _)| *k == fname).expect("the field is there, checked above").1,
-            Item::Value(v) => v,
-        };
         if let Err(why) = item_fits(key, fname, value) {
             return Some(why);
         }
@@ -2055,13 +2058,29 @@ impl Runtime {
         }
         // Keys first; every refusal returns before anything mutates, so
         // the last good rows stand.
-        let leaf = |i: usize| -> Result<&ItemValue, String> {
+        //
+        // Each item's key field is found once, and kept with the item's
+        // index (`Pool::by_key`): the checks and the sort below read each
+        // key many times over, and a search by name compares strings.
+        let pi = self.pool_of(page, repeat);
+        let by_name: &str = page.str(info.by);
+        let mut order: Vec<u64> = std::mem::take(&mut self.pools[pi].by_key);
+        order.clear();
+        order.extend(items.iter().enumerate().map(|(i, item)| {
+            let at: u32 = match item {
+                Item::Record(r) if info.by != NO_STR => r.iter().position(|(k, _)| k == by_name).map_or(NO_FIELD, |at| at as u32),
+                _ => NO_FIELD,
+            };
+            (u64::from(at) << 32) | i as u64
+        }));
+        let leaf = |entry: u64| -> Result<&ItemValue, String> {
+            let (i, at): (usize, u32) = (entry as u32 as usize, (entry >> 32) as u32);
             match (&items[i], info.by) {
                 (Item::Value(v), by) if by == NO_STR => Ok(v),
                 (Item::Record(_), by) if by == NO_STR => Err(format!("G9102: repeat `{}` refused items — `by $item` keys the item itself; a record keys by field (`by $item.<field>`)", page.str(page.nodes[repeat].name))),
-                (Item::Record(r), by) => match r.iter().find(|(k, _)| *k == page.str(by)) {
-                    Some((_, v)) => Ok(v),
-                    None => Err(format!("G9102: repeat `{}` refused items — item {i} has no `{}` field", page.str(page.nodes[repeat].name), page.str(by))),
+                (Item::Record(r), by) => match at {
+                    NO_FIELD => Err(format!("G9102: repeat `{}` refused items — item {i} has no `{}` field", page.str(page.nodes[repeat].name), page.str(by))),
+                    at => Ok(&r[at as usize].1),
                 },
                 (Item::Value(_), by) => Err(format!("G9102: repeat `{}` refused items — `by` walks `{}` into a plain value; field access needs a record", page.str(page.nodes[repeat].name), page.str(by))),
             }
@@ -2070,10 +2089,10 @@ impl Runtime {
         // the items before it is reported first, as when the items were
         // read one by one.
         let mut stop: Option<(usize, String)> = None;
-        for i in 0..items.len() {
-            let wrong: Option<String> = match leaf(i) {
+        for (i, &entry) in order.iter().enumerate() {
+            let wrong: Option<String> = match leaf(entry) {
                 Err(why) => Some(why),
-                Ok(ItemValue::Str(_)) | Ok(ItemValue::Int(_)) if i > 0 && std::mem::discriminant(leaf(0)?) != std::mem::discriminant(leaf(i)?) => Some(format!("G9102: repeat `{}` refused items — mixed key types (strings and whole numbers)", page.str(page.nodes[repeat].name))),
+                Ok(ItemValue::Str(_)) | Ok(ItemValue::Int(_)) if i > 0 && std::mem::discriminant(leaf(order[0])?) != std::mem::discriminant(leaf(entry)?) => Some(format!("G9102: repeat `{}` refused items — mixed key types (strings and whole numbers)", page.str(page.nodes[repeat].name))),
                 Ok(ItemValue::Str(_)) | Ok(ItemValue::Int(_)) => None,
                 Ok(ItemValue::Num(_)) => Some(format!("G9102: repeat `{}` refused items — item {i}'s key is a float; keys are strings or whole numbers", page.str(page.nodes[repeat].name))),
                 Ok(_) => Some(format!("G9102: repeat `{}` refused items — item {i}'s key must be a string or a whole number", page.str(page.nodes[repeat].name))),
@@ -2087,29 +2106,29 @@ impl Runtime {
         // neighbours compared. Reading every pair took a second for 1000
         // rows in a debug build.
         let checked: usize = stop.as_ref().map_or(items.len(), |(i, _)| *i);
-        let pi = self.pool_of(page, repeat);
-        let mut order: Vec<u32> = std::mem::take(&mut self.pools[pi].by_key);
-        order.clear();
-        order.extend(0..checked as u32);
-        let leaf_cmp = |x: u32, y: u32| -> std::cmp::Ordering {
-            match (leaf(x as usize), leaf(y as usize)) {
+        order.truncate(checked);
+        let leaf_cmp = |x: u64, y: u64| -> std::cmp::Ordering {
+            match (leaf(x), leaf(y)) {
                 (Ok(ItemValue::Int(a)), Ok(ItemValue::Int(b))) => a.cmp(b),
                 (Ok(ItemValue::Str(a)), Ok(ItemValue::Str(b))) => a.as_str().cmp(b.as_str()),
                 _ => std::cmp::Ordering::Equal,
             }
         };
-        order.sort_unstable_by(|x, y| leaf_cmp(*x, *y).then(x.cmp(y)));
+        // An entry's low half is its item's index: items with one key
+        // keep their order.
+        order.sort_unstable_by(|x, y| leaf_cmp(*x, *y).then((*x as u32).cmp(&(*y as u32))));
         // Of every pair that shares a key, the one whose second item
         // comes first in the list.
-        let mut twice: Option<(u32, u32)> = None;
+        let mut twice: Option<(u64, u64)> = None;
         for pair in order.windows(2) {
-            if leaf_cmp(pair[0], pair[1]) == std::cmp::Ordering::Equal && twice.is_none_or(|(_, i)| pair[1] < i) {
+            if leaf_cmp(pair[0], pair[1]) == std::cmp::Ordering::Equal && twice.is_none_or(|(_, i)| (pair[1] as u32) < (i as u32)) {
                 twice = Some((pair[0], pair[1]));
             }
         }
         self.pools[pi].by_key = order;
         if let Some((j, i)) = twice {
-            let v: &ItemValue = leaf(i as usize)?;
+            let v: &ItemValue = leaf(i)?;
+            let (j, i): (u32, u32) = (j as u32, i as u32);
             return Err(format!("G9103: repeat `{}` refused items — duplicate key {v:?} (items {j} and {i}); every row keys uniquely", page.str(page.nodes[repeat].name)));
         }
         if let Some((_, why)) = stop {
@@ -2129,7 +2148,7 @@ impl Runtime {
         // takes a free row.
         let mut next: Vec<u32> = std::mem::take(&mut self.pools[pi].scratch);
         let mut taken: Vec<bool> = std::mem::take(&mut self.pools[pi].taken);
-        let mut by_key: Vec<u32> = std::mem::take(&mut self.pools[pi].by_key);
+        let mut by_key: Vec<u64> = std::mem::take(&mut self.pools[pi].by_key);
         next.clear();
         taken.clear();
         taken.resize(self.pools[pi].slots.len(), false);
@@ -2147,11 +2166,11 @@ impl Runtime {
                 // Another order: the rows that hold a key, sorted once,
                 // and one search per item.
                 if !sorted {
-                    by_key.extend((0..pool.slots.len() as u32).filter(|s| pool.keyed[*s as usize].is_some()));
-                    by_key.sort_unstable_by(|x, y| key_order(key_of(*x), key_of(*y)));
+                    by_key.extend((0..pool.slots.len() as u32).filter(|s| pool.keyed[*s as usize].is_some()).map(u64::from));
+                    by_key.sort_unstable_by(|x, y| key_order(key_of(*x as u32), key_of(*y as u32)));
                     sorted = true;
                 }
-                found = by_key.binary_search_by(|s| leaf_order(key_of(*s), lv)).ok().map(|at| by_key[at]);
+                found = by_key.binary_search_by(|s| leaf_order(key_of(*s as u32), lv)).ok().map(|at| by_key[at] as u32);
             }
             match found.filter(|s| !taken[*s as usize]) {
                 Some(s) => {
