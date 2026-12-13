@@ -1,20 +1,20 @@
-# `leave_and_come_back` at commit 282c043682fd6d56cfef56658294cb9eb4570c10: instructions by function, 99695 in all.
+# `leave_and_come_back` at commit 6c774b0b5734f512416471a35cbff9e6036a27e6: instructions by function, 99486 in all.
 # A function's own code only: what it calls is counted at the called function.
-10579 _int_free_merge_chunk
-7823 free
+10493 _int_free_merge_chunk
+7820 free
 6498 <gogo_ui::runtime::Runtime>::tick
 5057 <turbodot::program::Program<storvald_perf::AppState>>::frame
 4909 <gogo_ui::runtime::Runtime>::is_hook_playing_by_id
 4531 gogo_ui::runtime::resolve_into
 3673 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
-3216 _int_free_maybe_trim
+3192 _int_free_maybe_trim
 3128 <gogo_ui::anim::Player>::apply_at
 2488 <turbodot::pages::PageUi>::frame
 2330 __memcpy_avx_unaligned_erms
-2278 _int_free_chunk
-2114 __memcmp_avx2_movbe
+2261 _int_free_chunk
+2091 __memcmp_avx2_movbe
 2086 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
-2015 unlink_chunk.isra.0
+1971 unlink_chunk.isra.0
 1968 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 1855 <gogo_ui::runtime::Runtime>::root_pose
 1689 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::dealloc
@@ -32,7 +32,7 @@
 861 core::ptr::drop_glue::<gogo_ui::runtime::Retained>
 857 <turbodot::pages::PageStack>::next_settled_arrangements
 810 <gogo_ui::runtime::Runtime>::take_settled_arrangements
-757 core::ptr::drop_glue::<gogo_ui::page::Page>
+760 core::ptr::drop_glue::<gogo_ui::page::Page>
 744 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
 726 <turbodot::pages::PageStack>::one_and_other_slots
 644 <gogo_ui::runtime::Runtime>::set_screen
@@ -40,13 +40,13 @@
 617 <alloc::vec::Vec<gogo_ui::anim::Player> as core::ops::drop::Drop>::drop
 573 <gogo_ui::runtime::Resolved>::follow
 560 roundf
-552 <gogo_ui::layout::LayoutCache>::patch
+546 <gogo_ui::layout::LayoutCache>::patch
 520 <turbodot::pages::PageUi>::root_pose
 501 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 439 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 422 <gogo_ui::runtime::Runtime>::play_hook_on_drawn_nodes
 418 <turbodot::pages::PageStack>::get
-414 <gogo_ui::runtime::Runtime>::frame_retained
+405 <gogo_ui::runtime::Runtime>::frame_retained
 375 <gogo_ui::layout::LayoutCache>::run
 363 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 348 <gogo_ui::layout::LookCopy>::diff
