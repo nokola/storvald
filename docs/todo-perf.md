@@ -1341,6 +1341,28 @@ ideas, and what the code says:
     - Every other count under the line.
     - Windows' and the packages' test jobs passed; the test job on Linux
       and macOS red as before (SV119).
+  - GitHub's run of `0cd4137` (2026-12-13: a Markdown task is a `Check`,
+    [todo-richtext.md](todo-richtext.md) RT25), against `1fc477a`:
+    - Cause, read from the counts: every page has one node more
+      (`nodes_placed` +1 in every first frame; a program's start 6 to
+      7). It is the hidden `Check` the build makes on every page, the
+      one a task's Checks are cloned from (`Page::task_templates`),
+      made whether the page ever shows a task or not.
+    - Opening the controls page +1.19 % (129,808 to 131,351) and 68 to
+      70 allocations, the job's red; leaving a page and coming back
+      +0.96 %; a list page's first frame again +0.62 %; a slid frame
+      +0.61 % (2,290 to 2,304); a program's start +0.46 % and 248 to
+      250 allocations; building the controls page +0.31 %.
+    - A still frame the same (1,647). A slider's drag step -1.01 %, a
+      change of text -0.96 %.
+    - For the pass: make the hidden `Check` only for a page that can
+      show a task. The build cannot tell today: code writes Markdown on
+      any Label (`set_markdown`). Ways to weigh: make it at run time
+      when a text first holds a task (the page's `Check` look must then
+      be read at run time), or keep it out of the placed tree until
+      then.
+    - Windows' and the packages' test jobs passed; the test job on Linux
+      and macOS red as before (SV119).
 
 ## What is out there
 
