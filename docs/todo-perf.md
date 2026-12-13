@@ -1290,6 +1290,19 @@ ideas, and what the code says:
       Against `cad5f43` the frame is +0.009 %. Nothing to do.
     - Windows' and the packages' test jobs passed; the test job on Linux
       and macOS red as before (SV119).
+  - GitHub's run of `6c774b0` (2026-12-13: text themes,
+    [todo-richtext.md](todo-richtext.md) RT9), against `282c043`:
+    - Compiling the controls page +0.21 % (2,980,194 to 2,986,460), the
+      job's red: `Compiler::prop_checked` +6,388, the check every
+      property passes for a `text_theme=` (`key == PropKey::TextTheme`,
+      a compare of the whole key, a key with a name in it) with the
+      pick's work inline. To do with the next code commit: `matches!`
+      on the key alone, the pick's work in a `#[cold]` function.
+    - Every frame and open under the line or lower: a still frame and a
+      slid frame the same (1,645 and 2,295); the list page's second
+      first frame −0.55 %.
+    - Windows' and the packages' test jobs passed; the test job on Linux
+      and macOS red as before (SV119).
 
 ## What is out there
 
