@@ -1731,6 +1731,30 @@ For goal 5, PROPOSED by Claude, not agreed:
       - A press on a Markdown link: built 2026-12-12 by Claude with RT10's
         links code writes (`7bb5932`). Each link gets an id from 0 and
         keeps its address; on a Label TurboDot opens it with no code.
+  - DECIDED by Claude 2026-12-12 (the user away), for the user's review,
+    found before building the `.gogo` spelling of a Markdown text:
+    - **A Label says it shows Markdown with `markdown=true`**, and code
+      writes the Markdown: `host.ui.set_markdown(NAMES.reply, &reply)`.
+      `set_text` stays plain: a call that reads marks says so where it
+      is called.
+    - **No Markdown string in a `.gogo` file**: a text an author writes is
+      `rich"…"`, which has bold, italic, links, values and pictures and is
+      translated whole. Markdown is for text made at run time (RT9's
+      title), so there is one way to write an author's text.
+    - **`Run` children named after the parts** (`h1` to `h6`, `code`,
+      `link`, `quote`) give the parts their formats, over gogo's
+      defaults, as decided above. Each word a `Run` writes replaces the
+      default's: `Run h1 bold=false` makes a heading plain. A `Run` with
+      another name, or with `url=` or `on:activate=`, does not build on a
+      Markdown Label (G2037), nor does `text=rich"…"` beside
+      `markdown=true`: a press on a Markdown link is the Label's
+      `on:run_activate=`.
+    - **A theme change reads the parts' formats again**: the Label keeps
+      the Markdown code wrote, and reads it again in the new theme, as a
+      style's format in code's text is read again.
+    - gogo's defaults follow the Label's own size and color at the write.
+    - Not in this build: a theme word for a code font (`Run code font=…`
+      in a style file does it meanwhile); a picture in Markdown.
     - GitHub's run of `57d5d27` (2026-12-12): the perf job red. A slid
       frame +0.31 % (2,286 to 2,293 instructions) and leaving a page and
       coming back +0.20 % (98,838 to 99,036), both in glibc's `memcmp`
