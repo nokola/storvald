@@ -2398,6 +2398,24 @@ For goal 5, PROPOSED by Claude, not agreed:
           look).
         Claude's pick: `prose`, then `typography`. PENDING - the user's
         word; not built.
+      - The user, 2026-12-13: "Maybe text_theme and theme keywords? E.g.
+        text_theme test ... theme .. text = test". Claude's answer: the
+        shape is the one proposed (a named set, a page default that picks
+        it, a node's word that overrides it), but `text =` cannot pick
+        it: inside a theme block `text = #E8E6E1` already sets the
+        built-in `text` color (a mode token), and on a node `text=` is
+        its content, so a node could not pick a set with the same word a
+        page default does (every theme entry is spelled as the node's
+        word: `font`, `font_size`, `font_color`). `text_theme` works with
+        `text_theme` as its entry and node word too:
+        `text_theme Reader { … }`, `theme { text_theme = Reader }`,
+        `Document readme text_theme=Plain` (Flutter's
+        `ThemeData.textTheme`). Its risk: `text_theme dark { … }` reads
+        as a dark variant that switches by itself; the build would refuse
+        a text theme named as a theme variant, its message naming
+        `theme dark { text_theme = … }`. Claude's order: `prose`, then
+        `text_theme` with that guard. PENDING - the user's word; not
+        built.
     - "Why a picture ![]() no longer build? Am I missing something?"
       It never built in a file: before `c61253e`, `![logo](logo.png)` was
       refused ("`(logo.png)` after `[…]` names no `Run`"). What changed
