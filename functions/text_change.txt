@@ -1,4 +1,4 @@
-# `text_change` at commit 0b76f48aff6ebc64fc9b1365b4a43f62f430e9ea: instructions by function, 67433 in all.
+# `text_change` at commit 5176b98bb3ae917042c47c87def0900c8d76c87f: instructions by function, 67436 in all.
 # A function's own code only: what it calls is counted at the called function.
 14981 gogo_ui::draw::walk'2
 8150 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -42,9 +42,9 @@
 125 <gogo_ui::layout::LayoutCache>::run
 124 <gogo_ui::input::Input>::tick
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
+121 <gogo_ui::runtime::Runtime>::frame_retained
 120 <alloc::raw_vec::RawVecInner>::finish_grow
 120 gogo_ui::runtime::deref
-118 <gogo_ui::runtime::Runtime>::frame_retained
 118 gogo_ui::runtime::shown_for_key
 100 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 95 <gogo_ui::runtime::Runtime>::resolve_retained
