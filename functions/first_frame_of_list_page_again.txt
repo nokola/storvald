@@ -1,4 +1,4 @@
-# `first_frame_of_list_page_again` at commit 907479dad8fe342f421ecdc110fed4c16f7efd00: instructions by function, 8652591 in all.
+# `first_frame_of_list_page_again` at commit 84c2138ffecfca7e17cf406c4d400f45d71a4feb: instructions by function, 8652589 in all.
 # A function's own code only: what it calls is counted at the called function.
 1606900 <gogo_ui::page::Page>::kind_default::{closure#0}
 1318799 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -6,7 +6,7 @@
 931937 <gogo_ui::runtime::Resolved>::prop_by_id
 695496 gogo_ui::draw::walk'2
 272673 <gogo_ui::runtime::Resolved>::written_from
-245925 __memcpy_avx_unaligned_erms
+245923 __memcpy_avx_unaligned_erms
 187832 gogo_ui::runtime::resolve_into
 176866 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 175855 <gogo_ui::layout::Lay>::size_at_flag'2
