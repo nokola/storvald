@@ -77,9 +77,9 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT4: A picture or a widget inside a line | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; built 2026-12-12 overnight (step 4); a box written more than once and a box in a rich text code writes built 2026-12-12; GitHub's runs of `48e6a0c` and `0b76f48` read (a compile's rise fixed in `1654d05`, the list page's open in `5d3bf10`); was TODO | DESIGN | "Press ✓ to save" with the app's own picture cannot be written |
 | RT5: Rich text from Rust | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): with RT2, looks in each rich text; built 2026-12-12 overnight (step 2): `set_rich`, `append_rich`, `rich_of`; a look by a style's name built overnight (step 3): `style_look`; GitHub's run of it red for `set_screen`, fixed in step 4; GitHub's run after the fix green (`2480e57`); `TextLook` renamed `TextFormat` (the user's idea) and a format that names its style (`TextFormat::of_style`) built 2026-12-12, GitHub's run green (`1c57e09`); was TODO | DESIGN | a reply or a file read at run time shows as plain text |
 | RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); built 2026-12-11: a short label laid out once for its measures and its draw, a lay-out that answers every width that breaks its lines the same, `#bold` and `#italic` out of a lay-out's key; the user 2026-12-11 picked groups of paragraphs of a few KB (open point 12), built 2026-12-11; PENDING - how long kept lay-outs live: measured 2026-12-11 (today's rule makes a scroll of a long text wait 229 ms); the user 2026-12-12: build the proposed rule (drop by use), built 2026-12-12; GitHub's run of `6f3c2fc` green; was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
-| RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the list of blocks, built with RT9 overnight (step 5); the user 2026-12-09: gigabytes are left room for, megabytes are built; the user 2026-12-13: a `Document` kind "sounds good", the other shapes asked for (PROPOSED in the entry); was TODO | DESIGN | a big file is laid out whole before its first line shows |
+| RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the list of blocks, built with RT9 overnight (step 5); the user 2026-12-09: gigabytes are left room for, megabytes are built; the user 2026-12-13: a `Document` kind "sounds good", the other shapes asked for, then "yes per your proposal, build"; PENDING - the `Document`, being built; was TODO | DESIGN | a big file is laid out whole before its first line shows |
 | RT8: Editing | P3 | <span style='color:orange'>LATER</span> | DESIGN | an Input is one line of plain text |
-| RT9: Markdown and other text made at run time | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, `pulldown-cmark`; the reader in gogo, its feature on by default; the formats' defaults in gogo; the reader built 2026-12-12 (`read_markdown`, `Blocks`, `write_rich`); a Label that shows Markdown (`markdown=true`, `set_markdown`) built 2026-12-12 (`7278c91`); a press on a link built 2026-12-12 (`7bb5932`); GitHub's run of `fa57a44`: tests passed, perf red, causes in todo-perf.md PF17; PENDING - the view of the blocks in view, a theme word for code's font, one mark language for a file and code built 2026-12-12 (the user's yes), GitHub's run green (`cad5f43`); the user's review 2026-12-13: `Run h2` hides what it does, a picture in a file (PROPOSED in the entry); was TODO | DESIGN | a Markdown file and an AI's reply show their stars |
+| RT9: Markdown and other text made at run time | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, `pulldown-cmark`; the reader in gogo, its feature on by default; the formats' defaults in gogo; the reader built 2026-12-12 (`read_markdown`, `Blocks`, `write_rich`); a Label that shows Markdown (`markdown=true`, `set_markdown`) built 2026-12-12 (`7278c91`); a press on a link built 2026-12-12 (`7bb5932`); GitHub's run of `fa57a44`: tests passed, perf red, causes in todo-perf.md PF17; PENDING - the view of the blocks in view, a theme word for code's font, one mark language for a file and code built 2026-12-12 (the user's yes), GitHub's run green (`cad5f43`); the user's review 2026-12-13: `Run h2` stays (the user: A), a style that holds it PROPOSED; a picture as a part of the text DECIDED (the user: "build c"), PENDING - built with the `Document`; was TODO | DESIGN | a Markdown file and an AI's reply show their stars |
 | RT10: A tap on a part of a text | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; the user 2026-12-09: a `Run` takes `url=` for a hyperlink; built 2026-12-12 overnight (step 4); GitHub's runs read, the list page's open accepted (the user 2026-12-12); `url=` with `on:activate=` and `event.prevent_default()` built 2026-12-12, GitHub's run green (`1c57e09`); links code writes and `on:run_activate=` built 2026-12-12 (`7bb5932`); GitHub's run of `5176b98`: tests passed, perf red, cause in todo-perf.md PF17; PENDING - Tab and Enter on a `Run`, a look for code's links, a link and its address in one call built 2026-12-12 (`7188476`); was TODO | DESIGN | a link in a sentence is a Button between two Labels |
 | RT11: Order of building | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): steps 2 to 5 in order, built overnight 2026-12-12; was TODO | DESIGN | — |
 | RT12: Storvald as a viewer and an editor of code and rich text | P2 | <span style='color:red'>TODO</span> the user 2026-12-11: "Not sure when exactly"; kept in view for every point | DESIGN | Storvald's window cannot show a source file to read, select and copy from |
@@ -1684,6 +1684,10 @@ For goal 5, PROPOSED by Claude, not agreed:
       to its end with only blocks in view laid out; select all and copy
       with no lay-out; a reply fed word by word lays out one paragraph a
       frame.
+      - DECIDED 2026-12-13 (the user): "Document - yes per your proposal,
+        build". Looks: the user kept `Run h2` (RT9, the review of
+        2026-12-13), so a `Document`'s parts are its `Run h1` … children,
+        as a Label's are, not slot words.
 
 - P3 · <span style='color:orange'>LATER</span> · **RT8: Editing.**
   Today an Input is one line of plain text; a key in it allocates 3 to
@@ -2076,6 +2080,17 @@ For goal 5, PROPOSED by Claude, not agreed:
       - D. Theme only: `theme { h2 font_size=22 }`. Against: set far
         from the Label, and one look for every Label.
       - Claude's pick: B.
+      - DECIDED 2026-12-13 (the user): "1 go with A. Although how do I
+        restyle all h2 in the app from one .gogo?" `Run h2` stays.
+        Today there is no way: each Label writes its own `Run h2`, a
+        `$token` in a shared file gives them one value
+        (`Run h2 font_size=$h2Size`) but not one line.
+        PROPOSED by Claude 2026-12-13, not agreed: a `for=Label` style
+        may hold a part's `Run` (`style Doc for=Label { Run h2
+        font_size=22 }`), and `theme { Label .Doc }` gives it to every
+        Label: the spelling of A, in the place gogo already has for an
+        app's looks. A Label's own `Run h2` wins over its style's, word
+        by word, as a node's own words win over its style's.
     - "Why a picture ![]() no longer build? Am I missing something?"
       It never built in a file: before `c61253e`, `![logo](logo.png)` was
       refused ("`(logo.png)` after `[…]` names no `Run`"). What changed
@@ -2102,6 +2117,7 @@ For goal 5, PROPOSED by Claude, not agreed:
         a help page needs. Built with the `Document` (RT7).
       - Claude's pick: C with the `Document`; a file refuses a picture
         until then (a refused text that later builds breaks no program).
+      - DECIDED 2026-12-13 (the user): "2 build c".
     - "Fanrust - I push": FanRust's commits are the user's to push.
     - The `Document` question: under RT7.
 
