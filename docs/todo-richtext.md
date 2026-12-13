@@ -77,9 +77,9 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT4: A picture or a widget inside a line | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; built 2026-12-12 overnight (step 4); a box written more than once and a box in a rich text code writes built 2026-12-12; GitHub's runs of `48e6a0c` and `0b76f48` read (a compile's rise fixed in `1654d05`, the list page's open in `5d3bf10`); was TODO | DESIGN | "Press ✓ to save" with the app's own picture cannot be written |
 | RT5: Rich text from Rust | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): with RT2, looks in each rich text; built 2026-12-12 overnight (step 2): `set_rich`, `append_rich`, `rich_of`; a look by a style's name built overnight (step 3): `style_look`; GitHub's run of it red for `set_screen`, fixed in step 4; GitHub's run after the fix green (`2480e57`); `TextLook` renamed `TextFormat` (the user's idea) and a format that names its style (`TextFormat::of_style`) built 2026-12-12, GitHub's run green (`1c57e09`); was TODO | DESIGN | a reply or a file read at run time shows as plain text |
 | RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); built 2026-12-11: a short label laid out once for its measures and its draw, a lay-out that answers every width that breaks its lines the same, `#bold` and `#italic` out of a lay-out's key; the user 2026-12-11 picked groups of paragraphs of a few KB (open point 12), built 2026-12-11; PENDING - how long kept lay-outs live: measured 2026-12-11 (today's rule makes a scroll of a long text wait 229 ms); the user 2026-12-12: build the proposed rule (drop by use), built 2026-12-12; GitHub's run of `6f3c2fc` green; was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
-| RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the list of blocks, built with RT9 overnight (step 5); the user 2026-12-09: gigabytes are left room for, megabytes are built; the user 2026-12-13: a `Document` kind "sounds good", the other shapes asked for, then "yes per your proposal, build"; PENDING - the `Document`, being built; was TODO | DESIGN | a big file is laid out whole before its first line shows |
+| RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the list of blocks, built with RT9 overnight (step 5); the user 2026-12-09: gigabytes are left room for, megabytes are built; the user 2026-12-13: a `Document` kind "sounds good", the other shapes asked for, then "yes per your proposal, build"; the read-only `Document` built 2026-12-13 (step 1); PENDING - selecting and copying, pictures (RT9, C) and other blocks, editing (RT8); was TODO | DESIGN | a big file is laid out whole before its first line shows |
 | RT8: Editing | P3 | <span style='color:orange'>LATER</span> | DESIGN | an Input is one line of plain text |
-| RT9: Markdown and other text made at run time | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, `pulldown-cmark`; the reader in gogo, its feature on by default; the formats' defaults in gogo; the reader built 2026-12-12 (`read_markdown`, `Blocks`, `write_rich`); a Label that shows Markdown (`markdown=true`, `set_markdown`) built 2026-12-12 (`7278c91`); a press on a link built 2026-12-12 (`7bb5932`); GitHub's run of `fa57a44`: tests passed, perf red, causes in todo-perf.md PF17; PENDING - the view of the blocks in view, a theme word for code's font, one mark language for a file and code built 2026-12-12 (the user's yes), GitHub's run green (`cad5f43`); the user's review 2026-12-13: `Run h2` stays (the user: A), a style that holds it PROPOSED; a picture as a part of the text DECIDED (the user: "build c"), PENDING - built with the `Document`; was TODO | DESIGN | a Markdown file and an AI's reply show their stars |
+| RT9: Markdown and other text made at run time | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, `pulldown-cmark`; the reader in gogo, its feature on by default; the formats' defaults in gogo; the reader built 2026-12-12 (`read_markdown`, `Blocks`, `write_rich`); a Label that shows Markdown (`markdown=true`, `set_markdown`) built 2026-12-12 (`7278c91`); a press on a link built 2026-12-12 (`7bb5932`); GitHub's run of `fa57a44`: tests passed, perf red, causes in todo-perf.md PF17; the view of the blocks in view built 2026-12-13 (the `Document`, RT7); PENDING - a theme word for code's font, one mark language for a file and code built 2026-12-12 (the user's yes), GitHub's run green (`cad5f43`); the user's review 2026-12-13: `Run h2` stays (the user: A), a style that holds it PROPOSED; a picture as a part of the text DECIDED (the user: "build c"), PENDING - built with the `Document`; was TODO | DESIGN | a Markdown file and an AI's reply show their stars |
 | RT10: A tap on a part of a text | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; the user 2026-12-09: a `Run` takes `url=` for a hyperlink; built 2026-12-12 overnight (step 4); GitHub's runs read, the list page's open accepted (the user 2026-12-12); `url=` with `on:activate=` and `event.prevent_default()` built 2026-12-12, GitHub's run green (`1c57e09`); links code writes and `on:run_activate=` built 2026-12-12 (`7bb5932`); GitHub's run of `5176b98`: tests passed, perf red, cause in todo-perf.md PF17; PENDING - Tab and Enter on a `Run`, a look for code's links, a link and its address in one call built 2026-12-12 (`7188476`); was TODO | DESIGN | a link in a sentence is a Button between two Labels |
 | RT11: Order of building | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): steps 2 to 5 in order, built overnight 2026-12-12; was TODO | DESIGN | — |
 | RT12: Storvald as a viewer and an editor of code and rich text | P2 | <span style='color:red'>TODO</span> the user 2026-12-11: "Not sure when exactly"; kept in view for every point | DESIGN | Storvald's window cannot show a source file to read, select and copy from |
@@ -1688,6 +1688,101 @@ For goal 5, PROPOSED by Claude, not agreed:
         build". Looks: the user kept `Run h2` (RT9, the review of
         2026-12-13), so a `Document`'s parts are its `Run h1` … children,
         as a Label's are, not slot words.
+      - Built 2026-12-13 by Claude, step 1 of the build order: a
+        read-only view of megabytes.
+        - First, the blocks a long text is read into (`ec9716d`): a link
+          was a format of its own, so a text of 10 MB with a link a
+          paragraph made 25,000 formats, each new run searched them all,
+          and a text with more than 65,536 links stopped the program. A
+          link is now kept beside its run (`Blocks::link_runs`). Measured
+          on the PC, release build, 10 MB of Markdown (196,784 blocks):
+          `read_markdown` 1.32 s before, 99 ms after; pulldown-cmark's own
+          parse of it is 80 ms.
+        - `Document` (`crates/gogo-ui/src/document.rs`): code writes its
+          text (`set_markdown`, `set_text`, the new `append_markdown`); it
+          keeps the text as blocks and lays out the blocks in view and half
+          a view above and below; every other block's height is guessed
+          (half an em a letter, 1.25 ems a line). A guess corrected above
+          the view moves the offset by as much, so what shows stays
+          still, and a drag or a glide on the Document moves with it
+          (`Runtime::scroll_shifts`). Scrolled to its end, it stays at its
+          end. It scrolls itself, as a List does; its other children are
+          statics above the text; its `Run h1` … format its parts; a link
+          in it is pressed and opened as on a Label (`on:run_activate=`,
+          `link_url`). The blocks in view are drawn from a few of the
+          page's rich texts, given back when a block leaves the view.
+        - DECIDED by Claude while building, for the user's review:
+          1. **The whole text is read at once**, not "a block's marks read
+             when it first comes into view" as proposed: 10 MB reads in
+             99 ms, 80 ms of it pulldown-cmark's parse, which finding the
+             blocks' ends needs anyway; reading the marks later would save
+             about 20 ms.
+          2. **The bar's lane is kept while the text is shorter than the
+             view** (`bars=never` keeps none): a reply that grows past the
+             view is not laid out again 4 epx narrower when its bar shows.
+             Visible: a short text sits 4 epx short of the right edge.
+          3. **Room between blocks**: `spacing=`, 0.75 em unwritten; a
+             third of it between two items of a list, half as much again
+             above a heading, none between two lines of plain text.
+          4. **Plain text is a block a line** (`BlockKind::Line`, a new
+             kind of block), its stars and hashes letters.
+          5. **A Document takes no `text=`** (G2002, with its own message):
+             its text is code's. A text a file writes stays a Label's.
+          6. **The draw reads the offset the Document's lay-out settled
+             on**, not the look's, which learns of a correction a frame
+             later: a correction shows in the frame it is made.
+          7. **Scrolled to its end, a Document stays at its end** when a
+             guess near the end is corrected or its text grows: a reader
+             at the bottom of a reply sees its newest words, as in a chat.
+             Only for a text that scrolled: a reply that still fits its
+             view keeps its start in view. Found by this build's test: a
+             Document scrolled to its end showed its last paragraph just
+             under the view once the guesses near the end were corrected.
+          8. **G9015 also for a Document**: inside a Scroll, under an
+             anchored or hug stack, or with its own `height=hug`, its text
+             has no room (its own size is its statics').
+          9. `on:hover=`, `on:wheel=` and `on:pointer=` on a Document are
+             G0072, as on a Scroll; `on:run_activate=` is heard.
+          10. **`Blocks::block` gives a block's words without its links**;
+              the new `Blocks::write_block` gives one block as a rich text
+              with its links and their addresses.
+          11. Its looks: an item of a list moves in 1.6 em a list, its
+              bullet or number in that room; a quote 1 em a quote, a 3 epx
+              bar each, in the text's color at 30 %; a block of code on a
+              plate of code's tint, 8 epx of room, 4 epx corners, its runs'
+              own backgrounds dropped; a rule a line 1 epx tall.
+        - Names: `Document`, `Kind::is_scroller`,
+          `Runtime::append_markdown`, `PageUi::append_markdown`,
+          `Blocks::write_block`, `Blocks::kind`, `BlockKind::Line`,
+          `layout::document_lane`; inside the crate `DocumentView`,
+          `ViewPlace`, `Measure`, `LaidOut`, `ShownBlock`, `DocumentLook`,
+          `read_plain`, `Runtime::read_documents`,
+          `Runtime::lay_out_documents`, `Runtime::scroll_shifts`.
+        - Breaks: `Kind` has `Document` (a `match` on it needs an arm);
+          `BlockKind` has `Line`; `Blocks::block` drops the links;
+          `set_markdown`, `set_text` and `link_url` answer for a Document;
+          G2028's, G0072's and G9015's words name the Document.
+        - Limits: an offset is an `f32`: 10 MB is about 8 million epx
+          tall, where an offset moves in steps of about 1 epx (the tree
+          for gigabytes, later, keeps them in `f64`). A Document's text is
+          not read back (`text_of` answers for a Label).
+        - Not built yet, the next steps: selecting and copying its text;
+          pictures (RT9, C) and other blocks; editing (RT8); gigabytes.
+        - Tests: `documents.rs` (12: the blocks near the view alone, the
+          end reached, the view still when a guess above is corrected, a
+          drag and a glide that go on while guesses are corrected, a link
+          pressed where it shows, plain text, a reply that grows lays out
+          its last block, a reply at the end keeps its end in view, few
+          rich texts, a part's `Run`, the build's words and warnings);
+          `markdown.rs` (a text of 70,000 links, a link that looks
+          plain). 23 rules broken one at a time, each red.
+        - Storvald's full run 2,164 passed, its packages run 1,843 and FanRust's 2,834, all passed; the perf suite's allocation counts passed; clippy has nothing on the changed lines (it found one needless clone, dropped). PENDING - GitHub's run.
+        - Found while building, not changed (the user's to rule): on a
+          Label, code's Markdown (`set_markdown`) is read again for a
+          theme, a language or a page value, but not when code writes a
+          part's `Run` (`set_prop(h1, FONT_SIZE, …)`): the heading keeps
+          its old size. Checked 2026-12-13. A Document reads its parts'
+          formats every frame and has no such gap. TODO.
 
 - P3 · <span style='color:orange'>LATER</span> · **RT8: Editing.**
   Today an Input is one line of plain text; a key in it allocates 3 to
