@@ -257,6 +257,10 @@ struct Batch {
     gpu_surface: Option<u32>,
 }
 
+/// What draws a `draw=gpu` Surface's own pictures into a pass, at its
+/// place: the code's draw, which `record` calls at the Surface's turn.
+type GpuDraw<'d> = dyn FnMut(&SurfacePlace, &mut wgpu::RenderPass<'_>) + 'd;
+
 /// The two pipelines ONE target format is drawn through: `full` runs
 /// `fs_main`, which draws every kind of quad; `plain` runs `fs_plain`,
 /// which draws an image, a glyph or a rect without a border, with the
@@ -665,10 +669,10 @@ impl UiRenderer {
         if self.pipelines.turned_clip.is_none() {
             self.pipelines.turned_clip = Some(Self::make_pipeline(device, module, &self.pipeline_layout, self.target_format, self.depth_format, "vs_turned_clip", "fs_turned_clip"));
         }
-        if let Some(tile) = self.tile_pipelines.as_mut() {
-            if tile.turned_clip.is_none() {
-                tile.turned_clip = Some(Self::make_pipeline(device, module, &self.pipeline_layout, Self::TILE_FORMAT, None, "vs_turned_clip", "fs_turned_clip"));
-            }
+        if let Some(tile) = self.tile_pipelines.as_mut()
+            && tile.turned_clip.is_none()
+        {
+            tile.turned_clip = Some(Self::make_pipeline(device, module, &self.pipeline_layout, Self::TILE_FORMAT, None, "vs_turned_clip", "fs_turned_clip"));
         }
     }
 
@@ -850,10 +854,10 @@ impl UiRenderer {
         }
         let key: ImageKey = external.key;
         let (_, entry) = self.make_texture(device, 1, 1, wgpu::TextureFormat::Rgba8Unorm);
-        if let Some(slot) = self.slot(key) {
-            if slot != ATLAS {
-                self.textures[slot as usize] = entry;
-            }
+        if let Some(slot) = self.slot(key)
+            && slot != ATLAS
+        {
+            self.textures[slot as usize] = entry;
         }
         self.externals[image.0 as usize].texture = None;
     }
@@ -1617,6 +1621,12 @@ impl UiRenderer {
                         }
                         self.quads.push(Quad { rect: glyph_rect, color: tint, border_color: [0.0; 4], params: [0.0, 0.0, kind, 0.0], uv: g.uv, rot, wedge, swing, eye });
                     }
+                    // Over the letters: each line through them
+                    // (`~~words~~`), in its format's color.
+                    for run_rect in run_rects.iter().filter(|run_rect| run_rect.kind == RunRectKind::Strikethrough) {
+                        let fill = rich.format(run_rect.format).color_in(*color);
+                        self.push_quad(current, Quad { rect: [run_rect.x.0, run_rect.y.0, run_rect.w.0, run_rect.h.0], color: fill.to_f32(), border_color: [0.0; 4], params: [0.0, 0.0, KIND_RECT, 0.0], uv: NO_UV, rot, wedge, swing, eye });
+                    }
                 }
                 Draw::TextStretch { rect, text: text_id, key, color, font, flip } => {
                     let r = px(rect);
@@ -2111,7 +2121,7 @@ impl UiRenderer {
     /// drawn only with `draw_gpu` (the screen: the code's pipelines are
     /// made for its format; a tile skips them). Returns the draw calls
     /// made.
-    fn record(&self, pass: &mut wgpu::RenderPass<'_>, pipelines: &PipelinePair, full_only: bool, mut draw_gpu: Option<&mut dyn FnMut(&SurfacePlace, &mut wgpu::RenderPass<'_>)>) -> u32 {
+    fn record(&self, pass: &mut wgpu::RenderPass<'_>, pipelines: &PipelinePair, full_only: bool, mut draw_gpu: Option<&mut GpuDraw<'_>>) -> u32 {
         if self.batches.is_empty() {
             return 0;
         }
@@ -2600,7 +2610,7 @@ mod turned_clip_tests {
             assert!(mask[3] <= TURNED_CLIP_MASK_W, "{mask:?}");
             assert_eq!([mask[0], mask[1], mask[2], TURNED_CLIP_MASK_W - mask[3]], [rect[0] + rect[2] * 0.5, rect[1] + rect[3] * 0.5, rect[2] * 0.5, rect[3] * 0.5]);
         }
-        assert!(NO_WEDGE[3] > TURNED_CLIP_MASK_W && NO_WEDGE[3] < 0.0);
+        const { assert!(NO_WEDGE[3] > TURNED_CLIP_MASK_W && NO_WEDGE[3] < 0.0) };
     }
 
     /// The scissor's box of a clip turned a quarter about its own

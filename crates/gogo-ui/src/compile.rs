@@ -790,6 +790,7 @@ fn part_in_words(part: TextPart) -> (&'static str, &'static str) {
         TextPart::Rule => ("rules", "height=2"),
         TextPart::List => ("lists", "bullet=\"–\""),
         TextPart::Picture => ("pictures", "max_width=480"),
+        TextPart::Table => ("tables", "border_color=#CCCCCC"),
         TextPart::Text => ("blocks", "spacing=12"),
     }
 }
@@ -5340,7 +5341,7 @@ impl<'a> Compiler<'a> {
     /// (GPAR30 — `font_color=accent` used to fall through to the white
     /// default with a clean build).
     fn is_color_key(key: PropKey) -> bool {
-        matches!(key, PropKey::Background | PropKey::Color | PropKey::BorderColor | PropKey::Stops | PropKey::FontColor | PropKey::SelectionColor | PropKey::StopColor(_))
+        matches!(key, PropKey::Background | PropKey::Color | PropKey::BorderColor | PropKey::Stops | PropKey::FontColor | PropKey::SelectionColor | PropKey::StopColor(_) | PropKey::HeaderBackground)
     }
 
     /// A palette word's bytes for one mode, following override links and

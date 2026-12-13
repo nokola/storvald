@@ -3635,7 +3635,7 @@ impl Runtime {
         let mut looks: crate::document::BlockLooks = crate::document::BlockLooks { code_plate: code_background, ..crate::document::BlockLooks::GOGO };
         let Some(theme) = theme else { return looks };
         looks.picture = self.picture_looks(page, Some(theme));
-        for part in [TextPart::CodeBlock, TextPart::QuoteBar, TextPart::Rule, TextPart::List, TextPart::Text] {
+        for part in [TextPart::CodeBlock, TextPart::QuoteBar, TextPart::Rule, TextPart::List, TextPart::Table, TextPart::Text] {
             for &(key, value) in theme.words(page, part) {
                 let value: Value = shown_for_key(page, self.variant, value, key);
                 let color: Option<Color_Straight_Srgb_4xU8_RGBA> = match value {
@@ -3656,6 +3656,9 @@ impl Runtime {
                             looks.bullet = text;
                         }
                     }
+                    (TextPart::Table, PropKey::BorderColor) => looks.table.border = color,
+                    (TextPart::Table, PropKey::HeaderBackground) => looks.table.header_background = color,
+                    (TextPart::Table, PropKey::Padding) => looks.table.padding = value.as_len(),
                     (TextPart::Text, PropKey::Spacing) => looks.spacing = value.as_len(),
                     _ => {}
                 }
@@ -3780,6 +3783,7 @@ impl Runtime {
                     code_pad: looks.code_pad,
                     rule_height: looks.rule_height,
                     list_indent: looks.list_indent.unwrap_or(font_size * crate::document::LIST_INDENT_EM),
+                    table_pad: looks.table.padding.unwrap_or(font_size * crate::document::TABLE_PAD_EM),
                 },
                 font: (font != NO_STR).then(|| &*page.strings[font]),
                 bullet: if looks.bullet == NO_STR { crate::document::BULLET } else { &page.strings[looks.bullet] },
@@ -4841,7 +4845,7 @@ impl Runtime {
             let tap: Option<Tap> = (self.resolved.prop(page, run, PropKey::Url).is_some() || crate::input::event_action(page, run, "activate").is_some()).then_some(Tap::Run(run));
             (font, font_size.map(|size| size.0.to_bits()), is_bold, is_italic, is_underlined, color.map(|c| c.0), background.map(|c| c.0), tap).hash(&mut hasher);
             let font: Option<FontKey> = font.map(|font| self.run_font(page, font));
-            self.run_formats.push((name, TextFormat { font, font_size, is_bold, is_italic, color, is_underlined, background, is_isolated: false, tap, style: None }));
+            self.run_formats.push((name, TextFormat { font, font_size, is_bold, is_italic, color, is_underlined, is_struck_through: false, background, is_isolated: false, tap, style: None }));
         }
         hasher.finish()
     }

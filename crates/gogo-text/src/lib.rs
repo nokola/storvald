@@ -402,6 +402,9 @@ pub enum RunRectKind {
     Background,
     /// Under the letters, in the format's color.
     Underline,
+    /// Through the letters, in the format's color, drawn over them
+    /// (`TextFormat::is_struck_through`).
+    Strikethrough,
     /// Where the letters of a run sit, as tall as their line, in a text
     /// with a format with a `tap`: read by a hit
     /// (`TextMeasure::rich_places`), never drawn.
@@ -544,7 +547,7 @@ struct KeptBigGlyph {
 /// engine keeps straight color (a renderer's image quads premultiply on
 /// sample).
 fn straight_from_premultiplied(rgba: &mut [u8]) {
-    for texel in rgba.chunks_exact_mut(4) {
+    for texel in rgba.as_chunks_mut::<4>().0 {
         let a = texel[3] as u32;
         if a != 0 && a != 255 {
             for c in &mut texel[..3] {
@@ -851,12 +854,12 @@ impl Atlas {
     /// Panics on a slot larger than a page; `ATLAS_GLYPH_MAX_PX` keeps
     /// every glyph far smaller.
     fn pack(&mut self, w: u32, h: u32, frame: u64) -> Packed {
-        if let Some(page) = self.pages.get_mut(self.filling) {
-            if let Some((x, y)) = page.shelf.pack(w, h) {
-                page.version = next_atlas_version();
-                page.used_in_frame = frame;
-                return Packed { page: self.filling, x, y, change: PageChange::None };
-            }
+        if let Some(page) = self.pages.get_mut(self.filling)
+            && let Some((x, y)) = page.shelf.pack(w, h)
+        {
+            page.version = next_atlas_version();
+            page.used_in_frame = frame;
+            return Packed { page: self.filling, x, y, change: PageChange::None };
         }
         let unused: Option<usize> = if self.pages.len() < ATLAS_PAGES_KEPT { None } else { self.pages.iter().enumerate().filter(|(_, page)| page.used_in_frame < frame).min_by_key(|(_, page)| page.used_in_frame).map(|(index, _)| index) };
         let change: PageChange = match unused {
@@ -1416,6 +1419,9 @@ impl TextEngine {
     /// Shapes `text` into glyph quads with the pen at (x, y) = the top-left
     /// of the text box; rasterizes new glyphs into the atlas. `halign`:
     /// 0 start, 1 center, 2 end within `box_w` (when wrapping).
+    // The words of `shape_into`, which a renderer calls with each label's
+    // place and box; a struct of them would be built at every call.
+    #[allow(clippy::too_many_arguments)]
     pub fn shape(&mut self, text: &str, size: TextPx, max_width: Option<Px>, font: Option<&str>, x: Px, y: Px, box_w: Px, halign: u8) -> Vec<GlyphQuad> {
         let mut out: Vec<GlyphQuad> = Vec::new();
         self.shape_into(text, size, max_width, font, x, y, box_w, halign, &mut out);

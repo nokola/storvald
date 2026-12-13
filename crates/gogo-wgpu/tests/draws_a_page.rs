@@ -675,7 +675,7 @@ fn a_turned_label_draws_the_same_wherever_its_letters_sit() {
     assert!(first_h.uv[0] * 2048.0 < 2.0 && inner_h.uv[0] * 2048.0 > 100.0, "the precondition: the label's first letter at the page's corner in one engine, inside in the other: {first_h:?} {inner_h:?}");
     // A texel's place in the texture moves where a sample between texels
     // rounds: 1 of 255 in a pixel or two is that, not an edge.
-    let differing: usize = at_corner.chunks_exact(4).zip(inside.chunks_exact(4)).filter(|(a, b)| a.iter().zip(b.iter()).any(|(p, q)| p.abs_diff(*q) > ROUNDING_OF_255)).count();
+    let differing: usize = at_corner.as_chunks::<4>().0.iter().zip(inside.as_chunks::<4>().0).filter(|(a, b)| a.iter().zip(b.iter()).any(|(p, q)| p.abs_diff(*q) > ROUNDING_OF_255)).count();
     assert!(white_pixels(&inside, RectEpx::new(0.0, 0.0, TILE.w as f32, TILE.h as f32)) > 20, "the precondition: the turned letters are drawn");
     assert_eq!(differing, 0, "pixels that differ by more than {ROUNDING_OF_255} of 255 between the two engines' turned labels");
 }
@@ -857,7 +857,7 @@ fn the_texture_of_a_big_glyph_the_engine_dropped_is_freed() {
     let mut fresh: UiRenderer = UiRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm, None);
     let (want, _) = drawn_tile_of(&page(23), BIG_TILE, &mut fresh, &device, &queue, &text);
     assert!(last == want, "a slot used again holds the new size's letter");
-    assert!(last.chunks_exact(4).filter(|pixel| *pixel == [255; 4]).count() > 4000, "and the letter is drawn");
+    assert!(last.as_chunks::<4>().0.iter().filter(|pixel| **pixel == [255; 4]).count() > 4000, "and the letter is drawn");
 }
 
 /// Two boxes that share an edge leave no row and no column between them
@@ -1084,4 +1084,56 @@ fn a_rich_label_draws_each_run_in_its_format() {
         .max()
         .unwrap_or(0);
     assert!(longest_white_row * 10 > (right - left) * 7, "an underline across the run: {longest_white_row} of {} pixels", right - left);
+}
+
+/// A run struck through (`~~words~~`) draws a line through its letters in
+/// their color: a row of red across most of the word, between its
+/// letters' top and bottom.
+///
+/// Red when the renderer leaves out the line through a run.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn a_struck_run_draws_a_line_through_its_letters() {
+    const RICH_TILE: WholeSizePx = WholeSizePx::new(320, 80);
+    let compiled: Compiled = compile(PAGE_RICH, &|_| None);
+    assert!(!has_errors(&compiled.diags), "{:?}", compiled.diags);
+    let mut page: Page = compiled.page;
+    let text: RefCell<TextEngine> = engine();
+    let mut runtime: Runtime = Runtime::new(&page);
+    let hello = page.find("hello").expect("the label");
+    let mut rich: RichText = RichText::new();
+    rich.push("Hi ");
+    rich.push_with("Gone", &TextFormat { color: Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0xFF0000)), is_struck_through: true, ..TextFormat::PLAIN });
+    runtime.set_rich(&mut page, hello, rich.as_rich_str());
+    let screen: RectEpx = RectEpx::new(0.0, 0.0, RICH_TILE.w as f32, RICH_TILE.h as f32);
+    let measure = EpxMeasure { engine: &text, px_per_epx: PxPerEpx(1.0), font: None, images: &[] };
+    let kept: KeptFrame = KeptFrame::fresh(&page, resolve(&page, &runtime), screen, &measure);
+    let draws: Vec<Draw> = draw(&page, kept.frame());
+    let (device, queue) = device();
+    let mut ui: UiRenderer = UiRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm, None);
+    let tile: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_to_texture(&device, &queue, &draws, &page, &mut text.borrow_mut(), None, PxPerEpx(1.0), PointEpx::ZERO, RICH_TILE);
+    let pixels: Vec<u8> = read_back(&device, &queue, &tile);
+    let at = |x: u32, y: u32| -> [u8; 4] {
+        let i: usize = ((y * RICH_TILE.w + x) * 4) as usize;
+        [pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]]
+    };
+    const RED: [u8; 4] = [0xFF, 0x00, 0x00, 0xFF];
+    let red: Vec<(u32, u32)> = (0..RICH_TILE.h).flat_map(|y| (0..RICH_TILE.w).map(move |x| (x, y))).filter(|&(x, y)| at(x, y) == RED).collect();
+    assert!(red.len() > 40, "red letters: {} pixels", red.len());
+    let (left, right): (u32, u32) = (red.iter().map(|p| p.0).min().unwrap_or(0), red.iter().map(|p| p.0).max().unwrap_or(0));
+    let (top, bottom): (u32, u32) = (red.iter().map(|p| p.1).min().unwrap_or(0), red.iter().map(|p| p.1).max().unwrap_or(0));
+    // No row of "Gone"'s letters runs red across the word: only a line
+    // through them does.
+    let longest_red_row: u32 = (top + 2..bottom.saturating_sub(1))
+        .map(|y| {
+            let (mut longest, mut run): (u32, u32) = (0, 0);
+            for x in left..=right {
+                run = if at(x, y) == RED { run + 1 } else { 0 };
+                longest = longest.max(run);
+            }
+            longest
+        })
+        .max()
+        .unwrap_or(0);
+    assert!(longest_red_row * 10 > (right - left) * 7, "a line through the run: {longest_red_row} of {} pixels", right - left);
 }

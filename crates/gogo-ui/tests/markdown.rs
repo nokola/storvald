@@ -4,7 +4,7 @@
 
 use gogo_ui::markdown::{MarkdownFormats, read_markdown};
 use gogo_ui::rich::{FormatId, LinkId, RichText, Tap, TextFormat};
-use gogo_ui::{BlockKind, Blocks, Color_Straight_Srgb_4xU8_RGBA, Epx};
+use gogo_ui::{BlockKind, Blocks, Color_Straight_Srgb_4xU8_RGBA, Epx, TextAlign};
 
 fn ink() -> Color_Straight_Srgb_4xU8_RGBA {
     Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020)
@@ -81,17 +81,98 @@ fn gogo_formats_follow_the_texts_size_and_color() {
     assert!(f.link.is_underlined && f.link.color.is_none(), "a link in the text's own color");
 }
 
-/// A table shows its source, in one paragraph.
+/// A table reads a block a row, its cells' words with a tab between
+/// them: its head row bold, a short row filled out with empty cells, a
+/// tab inside a cell's words a space. Its columns keep their alignments
+/// (`:-:` centered, `--:` at the right); a second table keeps its own.
 ///
-/// Red when a table's cells are read as words, or lost.
+/// Red when a table shows its source, a row's cells run together, a
+/// cell's tab splits it in two, a tab after the table is a space, or a
+/// table takes another's columns.
 #[test]
-fn a_table_shows_its_source() {
-    let blocks = read("Before.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nAfter.\n");
+fn a_table_reads_a_block_a_row_with_a_tab_between_its_cells() {
+    let source: &str = "Before.\n\n| a | b | c |\n|---|:-:|--:|\n| 1 | **2** |\n| x\ty | z | w |\n\n| one |\n|--:|\n| two |\n\n```\na\tb\n```\n";
+    let blocks = read(source);
     let texts: Vec<(BlockKind, String)> = blocks.iter().map(|(kind, words)| (*kind, words.iter().map(|(text, _)| text.as_str()).collect())).collect();
+    let row = |is_head: bool, words: &str| (BlockKind::TableRow { is_head }, words.to_string());
     assert_eq!(texts, vec![
         (BlockKind::Paragraph, "Before.".to_string()),
-        (BlockKind::Paragraph, "| a | b |\n|---|---|\n| 1 | 2 |".to_string()),
-        (BlockKind::Paragraph, "After.".to_string()),
+        row(true, "a\tb\tc"),
+        row(false, "1\t2\t"),
+        row(false, "x y\tz\tw"),
+        row(true, "one"),
+        row(false, "two"),
+        (BlockKind::Code, "a\tb".to_string()),
+    ]);
+    let bold: TextFormat = TextFormat { is_bold: true, ..TextFormat::PLAIN };
+    assert_eq!(blocks[1].1[0], words("a", &bold), "the head row is bold");
+    assert_eq!(blocks[2].1[..2], [words("1\t", &TextFormat::PLAIN), words("2", &bold)], "a tab in the words' format");
+    let mut table: Blocks = Blocks::new();
+    read_markdown(source, &formats(), &mut table);
+    assert_eq!(table.table_columns(2), &[TextAlign::Start, TextAlign::Center, TextAlign::End]);
+    assert_eq!(table.table_columns(5), &[TextAlign::End], "the second table's own column");
+    assert!(table.table_columns(0).is_empty(), "a paragraph is no row");
+}
+
+/// A table first in an item of a list leaves the item's next paragraph a
+/// block of its own; a table in a quote keeps the quote's look; a table
+/// with a head row alone leaves the next paragraph plain.
+///
+/// Red when the paragraph's words join the table's last row, a quoted
+/// table's words show as plain words, or the words after a head row are
+/// bold.
+#[test]
+fn a_table_in_an_item_or_a_quote_keeps_its_place() {
+    let blocks = read("- | a |\n  |---|\n  | 1 |\n\n  after\n");
+    let texts: Vec<(BlockKind, String)> = blocks.iter().map(|(kind, words)| (*kind, words.iter().map(|(text, _)| text.as_str()).collect())).collect();
+    assert_eq!(texts.last(), Some(&(BlockKind::Paragraph, "after".to_string())), "{texts:?}");
+    assert!(texts.iter().any(|(kind, words)| *kind == (BlockKind::TableRow { is_head: false }) && words == "1"), "{texts:?}");
+    let quoted = read("> | a |\n> |---|\n> | 1 |\n");
+    assert_eq!(quoted[1].1, vec![words("1", &formats().quote)], "{quoted:?}");
+    let head_alone = read("| a |\n|---|\n\nAfter.\n");
+    assert_eq!(head_alone[1].1, vec![words("After.", &TextFormat::PLAIN)], "a head row with no row after it ends: {head_alone:?}");
+}
+
+/// A Label shows a table a line a row, its cells' words with a bar
+/// between them, its rows with no empty line between them; the head row
+/// bold, the bars not.
+///
+/// Red when a Label shows a table's tabs, an empty line between its rows,
+/// or its bars bold.
+#[test]
+fn a_labels_table_is_a_line_a_row_with_a_bar_between_its_cells() {
+    let mut blocks: Blocks = Blocks::new();
+    read_markdown("Text.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n\nAfter.", &formats(), &mut blocks);
+    let mut rich: RichText = RichText::new();
+    blocks.write_rich(&mut rich);
+    let shown = rich.as_rich_str();
+    assert_eq!(shown.text(), "Text.\n\na  |  b\n1  |  2\n3  |  4\n\nAfter.");
+    let format_of = |words: &str| shown.spans().find(|(bytes, _)| &shown.text()[bytes.clone()] == words).map(|(_, format)| shown.format(format).clone());
+    assert_eq!(format_of("a"), Some(TextFormat { is_bold: true, ..TextFormat::PLAIN }));
+    assert!(shown.spans().filter(|(bytes, _)| shown.text()[bytes.clone()].contains('|')).all(|(_, format)| !shown.format(format).is_bold), "the bars are not bold");
+}
+
+/// `~~words~~` draws a line through its words: their format says so, and
+/// the words around them have none. A part whose own format has a line
+/// through (`MarkdownFormats::link`) draws it on its words.
+///
+/// Red when strikethrough reads as plain words, its line reaches the
+/// words after it, or a part's own line through is dropped.
+#[test]
+fn strikethrough_marks_its_words_with_a_line_through() {
+    let struck_links: MarkdownFormats = MarkdownFormats { link: TextFormat { is_struck_through: true, ..TextFormat::PLAIN }, ..formats() };
+    let mut blocks: Blocks = Blocks::new();
+    read_markdown("a [gone](u) link", &struck_links, &mut blocks);
+    let (_, rich) = blocks.block(0);
+    let gone: Vec<bool> = rich.spans().filter(|(bytes, _)| &rich.text()[bytes.clone()] == "gone").map(|(_, format)| rich.format(format).is_struck_through).collect();
+    assert_eq!(gone, vec![true], "the link's own line through");
+    let blocks = read("keep ~~gone **now**~~ here");
+    let struck: TextFormat = TextFormat { is_struck_through: true, ..TextFormat::PLAIN };
+    assert_eq!(blocks[0].1, vec![
+        words("keep ", &TextFormat::PLAIN),
+        words("gone ", &struck),
+        words("now", &TextFormat { is_bold: true, ..struck.clone() }),
+        words(" here", &TextFormat::PLAIN),
     ]);
 }
 

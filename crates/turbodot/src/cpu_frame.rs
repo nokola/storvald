@@ -325,8 +325,11 @@ impl CpuRenderer {
                     run_rects.clear();
                     text.shape_rich_into(in_label, max_w, Px(r[0]), Px(y), Px(r[2]), align, &mut quads, &mut run_rects);
                     // Under the letters: every background, then every
-                    // underline.
-                    for kind in [RunRectKind::Background, RunRectKind::Underline] {
+                    // underline, then each line through words
+                    // (`~~words~~`). The letters are copied in after the
+                    // boxes, so a line through them is under them too: in
+                    // their own color it looks the same.
+                    for kind in [RunRectKind::Background, RunRectKind::Underline, RunRectKind::Strikethrough] {
                         for run_rect in run_rects.iter().filter(|run_rect| run_rect.kind == kind) {
                             let format = rich.format(run_rect.format);
                             let fill = if kind == RunRectKind::Background { format.background_in(*color) } else { Some(format.color_in(*color)) };
@@ -508,7 +511,7 @@ pub fn debug_cpu_picture_of_lists(lists: &dyn DrawLists, text: &mut TextEngine, 
     renderer.draw(lists, text, locale, px_per_epx, size, [0; 3]);
     let (bgrx, width, height): (&[u8], u32, u32) = renderer.picture().expect("drawn above");
     let mut bytes: Vec<u8> = bgrx.to_vec();
-    for pixel in bytes.chunks_exact_mut(4) {
+    for pixel in bytes.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
     }
     Picture { width, height, pixels: Buf_Straight_Srgb_4xU8_RGBA { Bytes: bytes.into_boxed_slice() } }

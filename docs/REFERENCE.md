@@ -372,6 +372,7 @@ text_theme Reader spacing=12 {
     rule color=#CCCCCC, height=2
     list indent=28, bullet="–"
     picture max_width=480, corner_radius=6, halign=center
+    table border_color=#CCCCCC, header_background=#F2F2F2, padding=6
 }
 
 theme {
@@ -403,8 +404,9 @@ and a file's `rich"…"` text in Reader's looks.
   language, with no translation key (`bullet="o"/ring` does not build).
 - **A Label shows its text whole**, as one rich text: its headings, code,
   links and quotes take the text theme's words, its lists the `bullet=`,
-  and its pictures their size and corners. The blocks' own looks
-  (`code_block`, `quote_bar`, `rule`, `indent=`, `spacing=`, a picture's
+  and its pictures their size and corners. A table shows a line a row,
+  "  |  " between its cells. The blocks' own looks (`code_block`,
+  `quote_bar`, `rule`, `table`, `indent=`, `spacing=`, a picture's
   `halign=`) are a Document's, which draws each block apart.
 
 | line | gives a look to | its words |
@@ -418,6 +420,7 @@ and a file's `rich"…"` text in Reader's looks.
 | `rule` | a rule (a Document's) | `color`, `height` |
 | `list` | an item of a list | `indent` (a Document's), `bullet` |
 | `picture` | a picture (`![words](address)`) | `max_width`, `max_height`, `corner_radius`, `halign` (a Document's: where a picture alone in its paragraph sits) |
+| `table` | a table (a Document's) | `border_color` (its lines), `header_background` (behind its head row), `padding` (around a cell's words) |
 | the `text_theme` line | the room between blocks (a Document's) | `extends`, `spacing` |
 
 **A text theme is never named like a theme variant.** `theme dark {
@@ -4023,7 +4026,8 @@ host.rt.set_rich(&mut host.page, title, text.as_rich_str());
 ```
 
 - **A format** (`TextFormat`) holds `font`, `font_size`, `is_bold`,
-  `is_italic`, `color`, `is_underlined` and `background`. `None` and
+  `is_italic`, `color`, `is_underlined`, `is_struck_through` (a line
+  through the words) and `background`. `None` and
   `false` are the label's own: a format with no color draws in the label's
   `font_color`. `TextFormat::PLAIN` is the label's format itself, and
   `push` adds text in it. Its `tap` is what a press on the words
@@ -4196,9 +4200,18 @@ host.rt.set_rich(&mut host.page, title, text.as_rich_str());
   picture by its address, and take a `PictureBox` (its key, its size,
   its corners) or `None`, which keeps the words. On a Label and a
   Document gogo asks the host (below).
-- A table, raw HTML and math show their source; a task's box "☐ " or
-  "☑ ". A long file shows on a `Document` (below), which lays out only
-  the blocks in its view.
+- **A table reads a block a row** (`BlockKind::TableRow { is_head }`),
+  its cells' words with a tab between them, so a copy gives
+  tab-separated rows. Its head row is bold. `blocks.table_columns(index)`
+  gives a row's columns' alignments: `:-:` centered (`TextAlign::Center`),
+  `--:` at the right (`TextAlign::End`). `write_rich` writes a row a
+  line, "  |  " between its cells; a Document lays a table out as a grid
+  (below).
+- **`~~words~~` draws a line through its words**, in their color
+  (`TextFormat::is_struck_through`).
+- Raw HTML and math show their source; a task's box "☐ " or "☑ ". A long
+  file shows on a `Document` (below), which lays out only the blocks in
+  its view.
 - Behind the `markdown` feature, on by default: a program with
   `default-features = false` builds no `pulldown-cmark`, gogo-ui's one
   dependency.
@@ -4294,7 +4307,8 @@ A **Document** shows a long text that code writes: a Markdown file, a log,
 an AI's reply that grows a few words at a time. It is made of:
 
 - its **text**, cut into **blocks**: a heading, a paragraph, an item of a
-  list, a quote, a block of code, a rule; plain text is a block a line;
+  list, a quote, a block of code, a rule, a row of a table; plain text is
+  a block a line;
 - its **statics**, the nodes its file writes inside it (a title above the
   text), which scroll with the text;
 - its **text theme**, which gives its parts and its blocks their looks
@@ -4363,12 +4377,20 @@ host.frame(0.0);
   each quote it is in, an item of a list has its bullet or its number in
   the room it moves in by (1.6 em unwritten), and a rule is a line: each
   in its text theme's looks.
+- **A table is a grid**: a line around each cell (the text's color,
+  dimmer, unwritten), 0.35 em of room around a cell's words, its head row
+  bold on its `header_background=` (no plate unwritten): its text theme's
+  `table` line. Each column is as wide as its widest cell's words on one
+  line, when they all fit; else each is its longest word wide and they
+  share the room left as each would be wider, as a web page lays a table
+  out. A cell's words wrap in their column, at the column's alignment. A
+  picture in a cell is made smaller to its column.
 - **A link is pressed as on a Label**: the Document's `on:run_activate=`
   hears the press first, then TurboDot opens the link's address;
   `Runtime::link_url(&page, readme, LinkId(0))` reads it.
 - **The reader selects its words with the mouse**: a press and a drag.
-  A double click selects a word, a triple click its block, a shift click
-  moves the selection's end there. A drag past the Document's top or
+  A double click selects a word, a triple click its block (in a table,
+  its cell), a shift click moves the selection's end there. A drag past the Document's top or
   bottom scrolls it, and the selection follows. The mouse's drag
   selects; the wheel and the bar scroll.
 - **With a finger, a drag scrolls.** A finger held still on a word for
@@ -4378,8 +4400,10 @@ host.frame(0.0);
 - **A pressed Document has the keyboard**: Ctrl+A selects its whole
   text, Ctrl+C copies it, and Escape (the back key on a phone) drops the
   selection before it goes back. A copy gives the words as they show: no
-  stars and no bullets, a line break between two items of a list or two
-  lines of plain text, an empty line between other blocks.
+  stars and no bullets, a line break between two items of a list, two
+  lines of plain text or two rows of a table, a tab between a row's
+  cells (a spreadsheet takes a table pasted as one), an empty line
+  between other blocks.
 - **`selection_color=`** paints the highlight; unwritten, the text's
   color at a quarter, which shows on a light page and on a dark one.
 - **A picture alone in its paragraph is a block**, as wide as the text at

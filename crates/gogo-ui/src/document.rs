@@ -25,7 +25,7 @@ use crate::draw::{Draw, TextAlign};
 use crate::input::SEL_HANDLE_EPX;
 use crate::layout::{FoundPicture, ShownRich, TextMeasure};
 use crate::page::{Color_Straight_Srgb_4xU8_RGBA, NO_STR, NodeId, RichId, StrId};
-use crate::rich::{FormatId, LINE_BOX_LETTER, NO_RICH, RichText};
+use crate::rich::{FormatId, LINE_BOX_LETTER, LineBox, NO_RICH, RichStr, RichText};
 use crate::runtime::TapPlace;
 use crate::units::{Epx, PointEpx, RectEpx};
 
@@ -167,11 +167,13 @@ pub(crate) struct Measure {
     pub(crate) rule_height: Epx,
     /// How far an item of a list moves in for each list it is in.
     pub(crate) list_indent: Epx,
+    /// The room around a table cell's words, inside its lines.
+    pub(crate) table_pad: Epx,
 }
 
 impl Measure {
     /// Before the first frame: no height was laid out for it.
-    const NONE: Measure = Measure { width: Epx(-1.0), font_size: Epx(0.0), font: NO_STR, spacing: Epx(0.0), code_pad: Epx(0.0), rule_height: Epx(0.0), list_indent: Epx(0.0) };
+    const NONE: Measure = Measure { width: Epx(-1.0), font_size: Epx(0.0), font: NO_STR, spacing: Epx(0.0), code_pad: Epx(0.0), rule_height: Epx(0.0), list_indent: Epx(0.0), table_pad: Epx(0.0) };
 }
 
 /// The looks of a Document's blocks besides their words' formats: its
@@ -208,12 +210,44 @@ pub(crate) struct BlockLooks {
     /// How its pictures show: their size, corners, and where one alone in
     /// its paragraph sits.
     pub(crate) picture: PictureLooks,
+    /// How its tables show: their lines, their head row's plate, the room
+    /// in a cell.
+    pub(crate) table: TableLooks,
 }
 
 impl BlockLooks {
     /// gogo's looks, for a Document whose text theme writes none.
-    pub(crate) const GOGO: BlockLooks = BlockLooks { spacing: None, code_plate: None, code_corner: CODE_CORNER, code_pad: CODE_PAD, quote_bar: None, quote_bar_width: QUOTE_BAR, rule: None, rule_height: RULE_HEIGHT, list_indent: None, bullet: NO_STR, picture: PictureLooks::GOGO };
+    pub(crate) const GOGO: BlockLooks = BlockLooks { spacing: None, code_plate: None, code_corner: CODE_CORNER, code_pad: CODE_PAD, quote_bar: None, quote_bar_width: QUOTE_BAR, rule: None, rule_height: RULE_HEIGHT, list_indent: None, bullet: NO_STR, picture: PictureLooks::GOGO, table: TableLooks::GOGO };
 }
+
+/// How a Document's tables show: a text theme's `table` line
+/// (`text_theme Reader { table border_color=#CCC, padding=8 }`), else
+/// gogo's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct TableLooks {
+    /// The lines between and around the cells; `None` for the text's
+    /// color, dimmer (`LINE_SHARE`).
+    pub(crate) border: Option<Color_Straight_Srgb_4xU8_RGBA>,
+    /// Behind the cells of the head row; `None` for nothing.
+    pub(crate) header_background: Option<Color_Straight_Srgb_4xU8_RGBA>,
+    /// The room around a cell's words, inside its lines; `None` for
+    /// `TABLE_PAD_EM` of the font size.
+    pub(crate) padding: Option<Epx>,
+}
+
+impl TableLooks {
+    pub(crate) const GOGO: TableLooks = TableLooks { border: None, header_background: None, padding: None };
+}
+
+/// How thick a table's lines are.
+const TABLE_BORDER: Epx = Epx(1.0);
+
+/// The room around a table cell's words, in ems of the font size, when
+/// the text theme writes none.
+pub(crate) const TABLE_PAD_EM: f32 = 0.35;
+
+/// A table's columns not worked out yet (`DocumentView::columns`).
+const NO_COLUMNS: (u32, u32) = (u32::MAX, u32::MAX);
 
 /// Where a Document stands this frame, for its blocks' lay-out
 /// (`DocumentView::lay_out`).
@@ -246,7 +280,8 @@ pub(crate) struct LaidOut {
     pub(crate) is_changed: bool,
 }
 
-/// A block in a Document's view, as drawn.
+/// A block in a Document's view, as drawn: a whole block, or a cell of a
+/// table row, each cell on its own.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ShownBlock {
     pub(crate) index: u32,
@@ -268,6 +303,13 @@ pub(crate) struct ShownBlock {
     /// The bytes of its words the marks were made for; `NOT_MARKED` when
     /// none were.
     marked: (u32, u32),
+    /// Its bytes of its block's letters, from the block's start: all of
+    /// them, or a table cell's.
+    letters: (u32, u32),
+    /// Where its words sit across their width: a table cell's as its
+    /// column says, a picture alone in its paragraph as its text theme
+    /// says.
+    halign: TextAlign,
 }
 
 /// What a Document shows, and where, kept between frames on its page.
@@ -343,6 +385,19 @@ pub(crate) struct DocumentView {
     /// the bottom of its first letter and of its last; `None` for an end
     /// not in view, or when the selection has no handles.
     handles: [Option<PointEpx>; 2],
+    /// Each table's columns, by its place among the tables: these of
+    /// `column_places`, `NO_COLUMNS` until worked out for `measure`.
+    ///
+    /// Needed apart from the rows' heights: every row of a table takes
+    /// its columns from all its rows' words, worked out once.
+    columns: Vec<(u32, u32)>,
+    /// Each worked-out column's words' left, from the text's left, and
+    /// width.
+    column_places: Vec<(Epx, Epx)>,
+    /// `columns` and `column_places` of the read before, kept so a read
+    /// allocates nothing (`keep_same_tables`).
+    columns_before: Vec<(u32, u32)>,
+    column_places_before: Vec<(Epx, Epx)>,
 }
 
 impl DocumentView {
@@ -375,6 +430,10 @@ impl DocumentView {
             are_marks_stale: false,
             saw_loading: Cell::new(false),
             handles: [None, None],
+            columns: Vec::new(),
+            column_places: Vec::new(),
+            columns_before: Vec::new(),
+            column_places_before: Vec::new(),
         }
     }
 
@@ -388,14 +447,23 @@ impl DocumentView {
     }
 
     /// After a read: each block equal to the one at its place before keeps
-    /// its laid-out height; every other one is owed a guess.
+    /// its laid-out height, a table's rows when the whole table is; every
+    /// other one is owed a guess.
     pub(crate) fn end_read(&mut self) {
         let n: usize = self.blocks.len();
         self.is_laid_out.resize(n, false);
         self.heights.resize(n, Epx::ZERO);
+        self.keep_same_tables();
         let mut first_new: usize = n;
         for index in 0..n {
-            let is_kept: bool = self.is_laid_out[index] && index < self.before.len() && self.blocks.is_same_block(index, &self.before, index);
+            let is_kept: bool = self.is_laid_out[index]
+                && index < self.before.len()
+                && match self.blocks.table_of(index) {
+                    // A row laid out is in a table whose columns were
+                    // worked out: kept, they say the table is the same.
+                    Some(table) => self.columns.get(table).is_some_and(|kept| *kept != NO_COLUMNS),
+                    None => self.blocks.is_same_block(index, &self.before, index),
+                };
             if !is_kept {
                 self.is_laid_out[index] = false;
                 first_new = first_new.min(index);
@@ -405,6 +473,32 @@ impl DocumentView {
         self.tops_from = self.tops_from.min(first_new);
         self.is_guess_owed = true;
         self.is_read = true;
+    }
+
+    /// Keeps the columns of each table the read left as it was
+    /// (`Blocks::is_same_table`); every other table's are worked out again
+    /// when one of its rows is laid out.
+    ///
+    /// Needed so a reply that grows below a table does not lay the table
+    /// out again at each word: its rows keep their heights, and the scroll
+    /// bar stays still.
+    fn keep_same_tables(&mut self) {
+        std::mem::swap(&mut self.columns, &mut self.columns_before);
+        std::mem::swap(&mut self.column_places, &mut self.column_places_before);
+        self.columns.clear();
+        self.column_places.clear();
+        for table in 0..self.blocks.table_count() {
+            let kept: Option<(u32, u32)> = self.blocks.is_same_table(table, &self.before).and_then(|before| self.columns_before.get(before).copied()).filter(|kept| *kept != NO_COLUMNS);
+            let columns: (u32, u32) = match kept {
+                Some((first, end)) => {
+                    let start: usize = self.column_places.len();
+                    self.column_places.extend_from_slice(&self.column_places_before[first as usize..end as usize]);
+                    (start as u32, self.column_places.len() as u32)
+                }
+                None => NO_COLUMNS,
+            };
+            self.columns.push(columns);
+        }
     }
 
     /// Takes `looks` for its blocks.
@@ -424,10 +518,13 @@ impl DocumentView {
             self.is_read = true;
         }
         if looks.picture != self.looks.picture {
-            // Other sizes of pictures: every block is laid out again.
+            // Other sizes of pictures: every block is laid out again, each
+            // table in columns worked out again.
             self.is_read = true;
             self.is_laid_out.iter_mut().for_each(|is_laid_out| *is_laid_out = false);
             self.is_guess_owed = true;
+            self.columns.clear();
+            self.column_places.clear();
         }
         self.looks = looks;
         true
@@ -452,6 +549,17 @@ impl DocumentView {
                 self.is_laid_out[index] = false;
             }
         }
+        // A picture in a cell can widen its column: its table's columns
+        // are worked out again, and all its rows laid out in them.
+        for table in 0..self.columns.len() {
+            let rows: std::ops::Range<usize> = self.blocks.table_rows(table);
+            if rows.clone().any(|row| !self.blocks.pictures_of(row).is_empty()) {
+                self.columns[table] = NO_COLUMNS;
+                for row in rows {
+                    self.is_laid_out[row] = false;
+                }
+            }
+        }
         self.is_guess_owed = true;
         self.is_read = true;
     }
@@ -472,6 +580,8 @@ impl DocumentView {
         let mut is_changed: bool = self.is_read;
         if at.measure != self.measure {
             self.is_laid_out.iter_mut().for_each(|is_laid_out| *is_laid_out = false);
+            self.columns.clear();
+            self.column_places.clear();
             self.measure = at.measure;
             self.is_guess_owed = true;
             self.are_marks_stale = true;
@@ -515,7 +625,8 @@ impl DocumentView {
             let mut index: usize = if n == 0 { 0 } else { self.block_at(from) };
             while index < n && self.tops[index] < to {
                 if !self.is_laid_out[index] {
-                    self.heights[index] = self.measure_block(index, at, text, scratch);
+                    let height: Epx = self.measure_block(index, at, text, scratch);
+                    self.heights[index] = height;
                     self.is_laid_out[index] = true;
                     self.tops_from = self.tops_from.min(index + 1);
                     has_laid_out = true;
@@ -586,15 +697,15 @@ impl DocumentView {
         }
         let mut before: usize = 0;
         for index in first..end {
-            while before < self.shown_before.len() && (self.shown_before[before].index as usize) < index {
-                before += 1;
-            }
-            let kept: Option<ShownBlock> = self.shown_before.get(before).copied().filter(|shown| shown.index as usize == index && shown.rich != NO_RICH);
+            let kind: BlockKind = self.blocks.kind(index);
             let (words, plate): (RectEpx, RectEpx) = self.block_rects(index);
-            let block: ShownBlock = match kept {
+            if let BlockKind::TableRow { .. } = kind {
+                is_changed |= self.show_row(index, plate, at, text, rich_texts, &mut before);
+                continue;
+            }
+            let block: ShownBlock = match self.shown_before_at(&mut before, index, 0) {
                 Some(shown) => ShownBlock { words, plate, ..shown },
                 None => {
-                    let kind: BlockKind = self.blocks.kind(index);
                     let rich: RichId = self.take_rich(rich_texts);
                     self.write_words(index, at, text, &mut rich_texts[rich.index()]);
                     let marker: RichId = match kind {
@@ -606,12 +717,62 @@ impl DocumentView {
                         _ => NO_RICH,
                     };
                     is_changed = true;
-                    ShownBlock { index: index as u32, kind, rich, marker, words, plate, marks: (0, 0), marked: NOT_MARKED }
+                    let letters: (u32, u32) = (0, (self.blocks.letters_end(index) - self.blocks.letters_start(index)) as u32);
+                    ShownBlock { index: index as u32, kind, rich, marker, words, plate, marks: (0, 0), marked: NOT_MARKED, letters, halign: self.halign_of(kind) }
                 }
             };
             self.shown.push(block);
         }
         is_changed || self.shown.iter().zip(&self.shown_before).any(|(now, was)| now.words != was.words)
+    }
+
+    /// Lists each cell of table row `index` as a shown block of its own,
+    /// in `row`, the row's rectangle: a cell shown the frame before keeps
+    /// its rich text, a new one is written into one.
+    ///
+    /// Needed apart from a block's words: each cell wraps in its own
+    /// column, and takes a press, a link and a selection on its own.
+    ///
+    /// Returns whether a cell was written.
+    fn show_row(&mut self, index: usize, row: RectEpx, at: &ViewPlace<'_>, text: &dyn TextMeasure, rich_texts: &mut Vec<RichText>, before: &mut usize) -> bool {
+        let kind: BlockKind = self.blocks.kind(index);
+        let (start, end): (usize, usize) = (self.blocks.letters_start(index), self.blocks.letters_end(index));
+        let count: usize = self.blocks.table_columns(index).len();
+        let mut is_written: bool = false;
+        let mut from: usize = 0;
+        for column in 0..count {
+            if start + from > end {
+                break;
+            }
+            let to: usize = self.blocks.letters()[start + from..end].find('\t').map_or(end - start, |tab| from + tab);
+            let words: RectEpx = self.cell_words(index, column, row);
+            let shown: ShownBlock = match self.shown_before_at(before, index, from as u32) {
+                Some(kept) => ShownBlock { words, plate: row, ..kept },
+                None => {
+                    let rich: RichId = self.take_rich(rich_texts);
+                    self.write_cell_words(index, from, to, at, text, &mut rich_texts[rich.index()]);
+                    is_written = true;
+                    let halign: TextAlign = self.blocks.table_columns(index)[column];
+                    ShownBlock { index: index as u32, kind, rich, marker: NO_RICH, words, plate: row, marks: (0, 0), marked: NOT_MARKED, letters: (from as u32, to as u32), halign }
+                }
+            };
+            self.shown.push(shown);
+            from = to + 1;
+        }
+        is_written
+    }
+
+    /// The block shown the frame before for block `index`'s letters from
+    /// byte `from` on, a whole block's or a cell's, when it still holds
+    /// its rich text; `before` moves on past the ones ahead of it.
+    ///
+    /// Needed so a block that stays in view keeps its written words: a
+    /// scroll writes no rich text again.
+    fn shown_before_at(&self, before: &mut usize, index: usize, from: u32) -> Option<ShownBlock> {
+        while self.shown_before.get(*before).is_some_and(|shown| (shown.index as usize, shown.letters.0) < (index, from)) {
+            *before += 1;
+        }
+        self.shown_before.get(*before).copied().filter(|shown| shown.index as usize == index && shown.letters.0 == from && shown.rich != NO_RICH)
     }
 
     /// A rich text of the page's for a block's words: one this Document
@@ -637,7 +798,7 @@ impl DocumentView {
                 continue;
             }
             found.clear();
-            text.rich_places(ShownRich { rich, font_size: at.measure.font_size, rect: shown.words, halign: self.halign_of(shown.kind), valign: TextAlign::Start, is_wrapped: true, font: at.font }, found);
+            text.rich_places(ShownRich { rich, font_size: at.measure.font_size, rect: shown.words, halign: shown.halign, valign: TextAlign::Start, is_wrapped: true, font: at.font }, found);
             for &(format, place) in found.iter() {
                 self.taps.push(TapPlace { tap: rich.format(format).tap, label: self.node, rect: place });
             }
@@ -688,6 +849,9 @@ impl DocumentView {
             let line_box: crate::rich::LineBox = crate::rich::LineBox { at: 0, node: crate::page::NO_NODE, size: shown.size, is_centered: false, image: shown.image, corner: shown.corner };
             return crate::rich::picture_box_size(&line_box, Some(self.words_width(kind))).h;
         }
+        if let BlockKind::TableRow { .. } = kind {
+            return self.measure.font_size * GUESS_LINE_EM + self.row_frame(index);
+        }
         let size: Epx = match kind {
             BlockKind::Heading(level) => self.measure.font_size * HEADING_RATIOS[(level.clamp(1, 6) - 1) as usize],
             _ => self.measure.font_size,
@@ -704,10 +868,13 @@ impl DocumentView {
 
     /// Block `index`'s height laid out by the text engine: its words in the
     /// width they take.
-    fn measure_block(&self, index: usize, at: &ViewPlace<'_>, text: &dyn TextMeasure, scratch: &mut RichText) -> Epx {
+    fn measure_block(&mut self, index: usize, at: &ViewPlace<'_>, text: &dyn TextMeasure, scratch: &mut RichText) -> Epx {
         let kind: BlockKind = self.blocks.kind(index);
         if kind == BlockKind::Rule {
             return self.measure.rule_height;
+        }
+        if let BlockKind::TableRow { .. } = kind {
+            return self.measure_row(index, at, text, scratch);
         }
         self.write_words(index, at, text, scratch);
         let height: Epx = if scratch.text().is_empty() {
@@ -742,6 +909,131 @@ impl DocumentView {
         }
     }
 
+    /// Table row `index`'s height: its tallest cell's words, at least a
+    /// line, each in its column's width, with the room and the lines
+    /// around them (`row_frame`).
+    fn measure_row(&mut self, index: usize, at: &ViewPlace<'_>, text: &dyn TextMeasure, scratch: &mut RichText) -> Epx {
+        let Some(table) = self.blocks.table_of(index) else { return Epx::ZERO };
+        let (first, end): (usize, usize) = self.table_columns(table, at, text, scratch);
+        let mut tallest: Epx = text.measure(" ", at.measure.font_size, None, at.font).h;
+        for (column, (from, to)) in self.blocks.cells_of(index).enumerate().take(end - first) {
+            if from == to {
+                continue;
+            }
+            self.write_cell_words(index, from, to, at, text, scratch);
+            tallest = tallest.max(text.measure_rich(scratch.as_rich_str(), at.measure.font_size, Some(self.column_places[first + column].1), at.font).h);
+        }
+        tallest + self.row_frame(index)
+    }
+
+    /// The height table row `index` takes besides its words: the line
+    /// above it, the room above and below its words, and the line below
+    /// the table's last row.
+    fn row_frame(&self, index: usize) -> Epx {
+        TABLE_BORDER + self.measure.table_pad * 2.0 + if self.is_table_end(index) { TABLE_BORDER } else { Epx::ZERO }
+    }
+
+    /// Whether table row `index` is its table's last: a line below it
+    /// closes the table.
+    fn is_table_end(&self, index: usize) -> bool {
+        !(index + 1 < self.blocks.len() && self.blocks.kind(index + 1) == (BlockKind::TableRow { is_head: false }))
+    }
+
+    /// Where the words of cell `column` of table row `index` sit, from the
+    /// text's top-left, in `row`, the row's rectangle: in its column,
+    /// inside the lines and the room around them.
+    fn cell_words(&self, index: usize, column: usize, row: RectEpx) -> RectEpx {
+        let pad: Epx = self.measure.table_pad;
+        let kept: Option<(u32, u32)> = self.blocks.table_of(index).and_then(|table| self.columns.get(table).copied()).filter(|kept| *kept != NO_COLUMNS);
+        let (x, w): (Epx, Epx) = match kept {
+            Some((first, _)) => self.column_places[first as usize + column],
+            // A row shown before its table was laid out (`table_columns`):
+            // the columns share the width.
+            None => {
+                let step: Epx = (self.measure.width - TABLE_BORDER) / self.blocks.table_columns(index).len().max(1) as f32;
+                (TABLE_BORDER + pad + step * column as f32, (step - TABLE_BORDER - pad * 2.0).max(Epx::ZERO))
+            }
+        };
+        RectEpx { x, y: row.y + TABLE_BORDER + pad, w, h: (row.h - self.row_frame(index)).max(Epx::ZERO) }
+    }
+
+    /// Where table `table`'s columns sit (`column_places`), worked out
+    /// once for `measure`: each as wide as its widest cell on one line
+    /// when they all fit the text's width; else each its narrowest, and a
+    /// share of the room left as it would be wider on one line, as a web
+    /// page lays a table out.
+    ///
+    /// Returns the table's columns in `column_places`.
+    fn table_columns(&mut self, table: usize, at: &ViewPlace<'_>, text: &dyn TextMeasure, scratch: &mut RichText) -> (usize, usize) {
+        if self.columns.len() <= table {
+            self.columns.resize(table + 1, NO_COLUMNS);
+        }
+        let kept: (u32, u32) = self.columns[table];
+        if kept != NO_COLUMNS {
+            return (kept.0 as usize, kept.1 as usize);
+        }
+        let rows: std::ops::Range<usize> = self.blocks.table_rows(table);
+        let count: usize = self.blocks.table_columns(rows.start).len();
+        let start: usize = self.column_places.len();
+        // First each column's narrowest width and its width on one line.
+        self.column_places.resize(start + count, (Epx::ZERO, Epx::ZERO));
+        for row in rows {
+            for (column, (from, to)) in self.blocks.cells_of(row).enumerate().take(count) {
+                if from == to {
+                    continue;
+                }
+                self.write_cell_words(row, from, to, at, text, scratch);
+                let (narrowest, natural): (Epx, Epx) = cell_widths(scratch, at, text);
+                let place: &mut (Epx, Epx) = &mut self.column_places[start + column];
+                place.0 = place.0.max(narrowest);
+                place.1 = place.1.max(natural).max(place.0);
+            }
+        }
+        let pad: Epx = self.measure.table_pad;
+        let room: Epx = (self.measure.width - TABLE_BORDER * (count as f32 + 1.0) - pad * 2.0 * count as f32).max(Epx::ZERO);
+        let (least, most): (Epx, Epx) = self.column_places[start..].iter().fold((Epx::ZERO, Epx::ZERO), |(least, most), place| (least + place.0, most + place.1));
+        let share: f32 = if most <= room {
+            1.0
+        } else if least >= room || most <= least {
+            0.0
+        } else {
+            ((room - least) / (most - least)).clamp(0.0, 1.0)
+        };
+        let mut x: Epx = TABLE_BORDER + pad;
+        for place in &mut self.column_places[start..] {
+            let w: Epx = place.0 + (place.1 - place.0) * share;
+            *place = (x, w);
+            x += w + pad * 2.0 + TABLE_BORDER;
+        }
+        self.columns[table] = (start as u32, (start + count) as u32);
+        (start, start + count)
+    }
+
+    /// Writes the words of block `index` from byte `from` to `to` of its
+    /// letters, one table cell, into `out`, as `write_words` writes a
+    /// block.
+    fn write_cell_words(&self, index: usize, from: usize, to: usize, at: &ViewPlace<'_>, text: &dyn TextMeasure, out: &mut RichText) {
+        let pictures = |address: &str| {
+            let found: FoundPicture = text.find_picture(address, at.folder);
+            if found == FoundPicture::Loading {
+                self.saw_loading.set(true);
+            }
+            self.looks.picture.picture_box(found)
+        };
+        self.blocks.write_cell_with(index, from, to, out, &pictures);
+    }
+
+    /// The width of table row `index`, from the text's left: from its
+    /// first line to its last; the text's width before its columns are
+    /// worked out.
+    fn row_width(&self, index: usize) -> Epx {
+        let last: Option<(Epx, Epx)> = self.blocks.table_of(index).and_then(|table| self.columns.get(table)).filter(|kept| **kept != NO_COLUMNS && kept.1 > kept.0).map(|kept| self.column_places[kept.1 as usize - 1]);
+        match last {
+            Some((x, w)) => x + w + self.measure.table_pad + TABLE_BORDER,
+            None => self.measure.width,
+        }
+    }
+
     /// How far a block of `kind`'s words move in from the text's left.
     fn indent(&self, kind: BlockKind) -> Epx {
         let em: Epx = self.measure.font_size;
@@ -749,7 +1041,7 @@ impl DocumentView {
             BlockKind::ListItem { depth, .. } => self.measure.list_indent * f32::from(depth.max(1)),
             BlockKind::Quote(depth) => em * QUOTE_INDENT_EM * f32::from(depth.max(1)),
             BlockKind::Code => self.measure.code_pad,
-            BlockKind::Paragraph | BlockKind::Heading(_) | BlockKind::Rule | BlockKind::Line | BlockKind::Picture => Epx::ZERO,
+            BlockKind::Paragraph | BlockKind::Heading(_) | BlockKind::Rule | BlockKind::Line | BlockKind::Picture | BlockKind::TableRow { .. } => Epx::ZERO,
         }
     }
 
@@ -760,18 +1052,18 @@ impl DocumentView {
         if kind == BlockKind::Picture { self.looks.picture.halign } else { TextAlign::Start }
     }
 
-    /// Where byte `letter` of block `index`'s letters, from the block's
-    /// start, sits in its words as written into `rich`: a picture shown
-    /// in its words' place is one letter (U+FFFC), so a byte after it
-    /// moves. A byte inside a shown picture's words is its letter's end;
-    /// at their start, its letter's start.
+    /// Where byte `letter` of `shown`'s letters, from their start, sits in
+    /// its words as written into `rich`: a picture shown in its words'
+    /// place is one letter (U+FFFC), so a byte after it moves. A byte
+    /// inside a shown picture's words is its letter's end; at their start,
+    /// its letter's start.
     ///
     /// Needed by a selection: its places are bytes of the blocks' letters,
     /// and the text engine knows the words as written.
-    fn written_at(&self, index: usize, letter: usize, rich: &RichText) -> usize {
-        let start: usize = self.blocks.letters_start(index);
+    fn written_at(&self, shown: &ShownBlock, letter: usize, rich: &RichText) -> usize {
+        let (start, end): (usize, usize) = self.letters_of(shown);
         let mut shift: isize = 0;
-        for picture in self.blocks.pictures_of(index) {
+        for picture in self.blocks.pictures_in(start, end) {
             let (from, to): (usize, usize) = (picture.start as usize - start, picture.end as usize - start);
             if letter < from {
                 break;
@@ -791,13 +1083,13 @@ impl DocumentView {
         (letter as isize + shift).max(0) as usize
     }
 
-    /// `written_at` the other way: the byte of block `index`'s letters,
-    /// from the block's start, of byte `written` of its words as written
-    /// into `rich`. A shown picture's letter's end is its words' end.
-    fn letter_at(&self, index: usize, written: usize, rich: &RichText) -> usize {
-        let start: usize = self.blocks.letters_start(index);
+    /// `written_at` the other way: the byte of `shown`'s letters, from
+    /// their start, of byte `written` of its words as written into `rich`.
+    /// A shown picture's letter's end is its words' end.
+    fn letter_at(&self, shown: &ShownBlock, written: usize, rich: &RichText) -> usize {
+        let (start, end): (usize, usize) = self.letters_of(shown);
         let mut shift: isize = 0;
-        for picture in self.blocks.pictures_of(index) {
+        for picture in self.blocks.pictures_in(start, end) {
             let (from, to): (usize, usize) = (picture.start as usize - start, picture.end as usize - start);
             let at: usize = (from as isize + shift) as usize;
             if written < at {
@@ -817,6 +1109,13 @@ impl DocumentView {
         (written as isize - shift).max(0) as usize
     }
 
+    /// Where `shown`'s letters start and end in the blocks' letters: its
+    /// block's, or its cell's.
+    fn letters_of(&self, shown: &ShownBlock) -> (usize, usize) {
+        let start: usize = self.blocks.letters_start(shown.index as usize);
+        (start + shown.letters.0 as usize, start + shown.letters.1 as usize)
+    }
+
     /// The width a block of `kind`'s words take.
     fn words_width(&self, kind: BlockKind) -> Epx {
         let right: Epx = if kind == BlockKind::Code { self.measure.code_pad } else { Epx::ZERO };
@@ -827,6 +1126,10 @@ impl DocumentView {
     fn block_rects(&self, index: usize) -> (RectEpx, RectEpx) {
         let kind: BlockKind = self.blocks.kind(index);
         let (top, height): (Epx, Epx) = (self.tops[index], self.heights[index]);
+        if let BlockKind::TableRow { .. } = kind {
+            let row: RectEpx = RectEpx { x: Epx::ZERO, y: top, w: self.row_width(index), h: height };
+            return (row, row);
+        }
         let plate: RectEpx = RectEpx { x: Epx::ZERO, y: top, w: self.measure.width, h: height };
         let pad: Epx = if kind == BlockKind::Code { self.measure.code_pad } else { Epx::ZERO };
         let words: RectEpx = RectEpx { x: self.indent(kind), y: top + pad, w: self.words_width(kind), h: (height - pad * 2.0).max(Epx::ZERO) };
@@ -893,25 +1196,27 @@ impl DocumentView {
     /// below them is in the nearest one. `None` when no block shows.
     fn unit_at(&self, point: PointEpx, unit: SelectUnit, at: &ViewPlace<'_>, rich_texts: &[RichText], text: &dyn TextMeasure) -> Option<(usize, usize)> {
         let after: usize = self.shown.partition_point(|shown| shown.plate.y <= point.y);
-        let shown: &ShownBlock = self.shown.get(after.saturating_sub(1))?;
-        let index: usize = shown.index as usize;
-        let (start, end): (usize, usize) = (self.blocks.letters_start(index), self.blocks.letters_end(index));
-        if unit == SelectUnit::Block {
-            return Some((start, end));
+        let mut place: usize = after.saturating_sub(1);
+        // A table row's cells share its top: the cell under the point, the
+        // first one when the point is left of every cell.
+        while place > 0 && place < self.shown.len() && self.shown[place - 1].index == self.shown[place].index && point.x < self.shown[place].words.x - self.measure.table_pad {
+            place -= 1;
         }
-        if start == end {
-            return Some((start, start));
+        let shown: &ShownBlock = self.shown.get(place)?;
+        let (start, end): (usize, usize) = self.letters_of(shown);
+        if unit == SelectUnit::Block || start == end {
+            return Some((if unit == SelectUnit::Block { start } else { end }, end));
         }
         let written: &RichText = &rich_texts[shown.rich.index()];
-        let rich: ShownRich<'_> = ShownRich { rich: written.as_rich_str(), font_size: at.measure.font_size, rect: shown.words, halign: self.halign_of(shown.kind), valign: TextAlign::Start, is_wrapped: true, font: at.font };
+        let rich: ShownRich<'_> = ShownRich { rich: written.as_rich_str(), font_size: at.measure.font_size, rect: shown.words, halign: shown.halign, valign: TextAlign::Start, is_wrapped: true, font: at.font };
         // Above the first block shown, the start of its first line.
         let point: PointEpx = if point.y < shown.words.y { PointEpx { x: shown.words.x, y: shown.words.y } } else { point };
         if unit == SelectUnit::Word {
             let word: std::ops::Range<usize> = text.rich_word_at(rich, point);
-            let (from, to): (usize, usize) = (self.letter_at(index, word.start, written), self.letter_at(index, word.end, written));
+            let (from, to): (usize, usize) = (self.letter_at(shown, word.start, written), self.letter_at(shown, word.end, written));
             return Some((start + from.min(end - start), start + to.min(end - start)));
         }
-        let letter: usize = start + self.letter_at(index, text.rich_index_at(rich, point), written).min(end - start);
+        let letter: usize = start + self.letter_at(shown, text.rich_index_at(rich, point), written).min(end - start);
         Some((letter, letter))
     }
 
@@ -928,7 +1233,7 @@ impl DocumentView {
         self.handles = [None, None];
         for place in 0..self.shown.len() {
             let shown: ShownBlock = self.shown[place];
-            let (start, end): (usize, usize) = (self.blocks.letters_start(shown.index as usize), self.blocks.letters_end(shown.index as usize));
+            let (start, end): (usize, usize) = self.letters_of(&shown);
             let wanted: (u32, u32) = match selected {
                 Some((from, to)) if from < end && to > start => ((from.max(start) - start) as u32, (to.min(end) - start) as u32),
                 _ => NOT_MARKED,
@@ -939,16 +1244,17 @@ impl DocumentView {
                     self.marks.extend_from_slice(&self.marks_before[shown.marks.0 as usize..shown.marks.1 as usize]);
                 } else {
                     let written: &RichText = &rich_texts[shown.rich.index()];
-                    let rich: ShownRich<'_> = ShownRich { rich: written.as_rich_str(), font_size: at.measure.font_size, rect: RectEpx { x: Epx::ZERO, y: Epx::ZERO, ..shown.words }, halign: self.halign_of(shown.kind), valign: TextAlign::Start, is_wrapped: true, font: at.font };
-                    let index: usize = shown.index as usize;
-                    let bytes: std::ops::Range<usize> = self.written_at(index, wanted.0 as usize, written)..self.written_at(index, wanted.1 as usize, written);
+                    let rich: ShownRich<'_> = ShownRich { rich: written.as_rich_str(), font_size: at.measure.font_size, rect: RectEpx { x: Epx::ZERO, y: Epx::ZERO, ..shown.words }, halign: shown.halign, valign: TextAlign::Start, is_wrapped: true, font: at.font };
+                    let bytes: std::ops::Range<usize> = self.written_at(&shown, wanted.0 as usize, written)..self.written_at(&shown, wanted.1 as usize, written);
                     text.rich_range_rects(rich, bytes, &mut self.marks);
                 }
             }
             let marks: &[RectEpx] = &self.marks[first..];
             if has_handles && let Some((from, to)) = selected {
                 let origin: PointEpx = PointEpx { x: shown.words.x, y: shown.words.y };
-                if (start..end).contains(&from)
+                // A selection from the tab before a cell starts in the cell.
+                let tab: usize = usize::from(shown.letters.0 > 0);
+                if (start - tab..end).contains(&from)
                     && let Some(first_mark) = marks.first()
                 {
                     self.handles[0] = Some(PointEpx { x: origin.x + first_mark.x, y: origin.y + first_mark.bottom() });
@@ -976,8 +1282,10 @@ impl DocumentView {
 
     /// The words of the blocks' letters `from` to `to`, as a copy hands
     /// them on: as shown, with no bullet, no number and no mark; a line
-    /// break between two lines of plain text or two items of a list, an
-    /// empty line between other blocks. A rule gives nothing.
+    /// break between two lines of plain text, two items of a list or two
+    /// rows of a table, an empty line between other blocks; a tab between
+    /// two cells of a row, so a spreadsheet takes a table pasted as one. A
+    /// rule gives nothing.
     pub(crate) fn selected_words(&self, from: usize, to: usize) -> String {
         let mut out: String = String::new();
         if from >= to || self.blocks.is_empty() {
@@ -995,7 +1303,7 @@ impl DocumentView {
                 continue;
             }
             if let Some(before) = before {
-                let is_tight: bool = matches!((before, kind), (BlockKind::Line, BlockKind::Line) | (BlockKind::ListItem { .. }, BlockKind::ListItem { .. }));
+                let is_tight: bool = matches!((before, kind), (BlockKind::Line, BlockKind::Line) | (BlockKind::ListItem { .. }, BlockKind::ListItem { .. }) | (BlockKind::TableRow { .. }, BlockKind::TableRow { is_head: false }));
                 out.push_str(if is_tight { "\n" } else { "\n\n" });
             }
             out.push_str(&letters[from.max(start)..to.min(end).max(from.max(start))]);
@@ -1043,11 +1351,32 @@ fn is_picture_shown(rich: &RichText, at: usize) -> bool {
 /// items of a list, half as much again above a heading.
 fn gap_between(before: BlockKind, kind: BlockKind, spacing: Epx) -> Epx {
     match (before, kind) {
-        (BlockKind::Line, BlockKind::Line) => Epx::ZERO,
+        (BlockKind::Line, BlockKind::Line) | (BlockKind::TableRow { .. }, BlockKind::TableRow { is_head: false }) => Epx::ZERO,
         (BlockKind::ListItem { .. }, BlockKind::ListItem { .. }) => spacing / 3.0,
         (_, BlockKind::Heading(_)) => spacing * 1.5,
         _ => spacing,
     }
+}
+
+/// A table cell's words, written into `rich`: the narrowest width they
+/// fold to, each picture in them 0 wide (a picture is made smaller to any
+/// width), and their width on one line.
+fn cell_widths(rich: &RichText, at: &ViewPlace<'_>, text: &dyn TextMeasure) -> (Epx, Epx) {
+    let words: RichStr<'_> = rich.as_rich_str();
+    let natural: Epx = text.measure_rich(words, at.measure.font_size, None, at.font).w;
+    let narrowest: Epx = if words.boxes().iter().any(|line_box| line_box.is_picture()) { narrowest_with_pictures(words, at, text) } else { text.narrowest_wrap_rich(words, at.measure.font_size, at.font) };
+    (narrowest, natural)
+}
+
+/// `narrowest_wrap_rich` of `words` with each picture 0 wide.
+#[cold]
+#[inline(never)]
+fn narrowest_with_pictures(words: RichStr<'_>, at: &ViewPlace<'_>, text: &dyn TextMeasure) -> Epx {
+    let mut boxes: Vec<LineBox> = words.boxes().to_vec();
+    for line_box in boxes.iter_mut().filter(|line_box| line_box.is_picture()) {
+        line_box.size.w = Epx::ZERO;
+    }
+    text.narrowest_wrap_rich(words.with_boxes(&boxes), at.measure.font_size, at.font)
 }
 
 /// Writes an item's bullet, or its number and a dot, into `out`.
@@ -1094,7 +1423,8 @@ pub(crate) struct DocumentLook {
 
 /// Pushes the draws of `view`'s shown blocks onto `out`, the text's
 /// top-left at `origin` on screen: a block of code's plate, a quote's
-/// bars, a rule, an item's bullet or number, and each block's words.
+/// bars, a rule, an item's bullet or number, a table's lines and its head
+/// row's plate, and each block's words.
 pub(crate) fn push_draws(view: &DocumentView, origin: PointEpx, look: &DocumentLook, out: &mut Vec<Draw>) {
     let moved = |rect: RectEpx| RectEpx { x: rect.x + origin.x, y: rect.y + origin.y, ..rect };
     let [red, green, blue, alpha]: [u8; 4] = look.color.0;
@@ -1102,6 +1432,7 @@ pub(crate) fn push_draws(view: &DocumentView, origin: PointEpx, look: &DocumentL
     let looks: &BlockLooks = &view.looks;
     let quote_bar: Color_Straight_Srgb_4xU8_RGBA = looks.quote_bar.map_or(line, |color| crate::draw::mul_alpha(color, look.opacity));
     let rule: Color_Straight_Srgb_4xU8_RGBA = looks.rule.map_or(line, |color| crate::draw::mul_alpha(color, look.opacity));
+    let table_line: Color_Straight_Srgb_4xU8_RGBA = looks.table.border.map_or(line, |color| crate::draw::mul_alpha(color, look.opacity));
     let no_border: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT;
     let em: Epx = look.font_size;
     let list_indent: Epx = view.measure.list_indent;
@@ -1129,12 +1460,29 @@ pub(crate) fn push_draws(view: &DocumentView, origin: PointEpx, look: &DocumentL
                 let marker: RectEpx = RectEpx { x: words.x - list_indent, y: words.y, w: room, h: words.h };
                 crate::draw::push_shown(out, Draw::RichText { rect: marker, rich: shown.marker, font_size: look.font_size, scale: 1.0, color: look.color, halign: TextAlign::End, valign: TextAlign::Start, wrap: false, font: look.font });
             }
+            BlockKind::TableRow { is_head } => {
+                let thin = |rect: RectEpx| Draw::Quad { rect, color: table_line, corner: Epx::ZERO, border: Epx::ZERO, border_color: no_border };
+                // A row's first cell draws what the row has once: the head's
+                // plate, the line above and the one at the left, and below
+                // a table's last row its closing line.
+                if shown.letters.0 == 0 {
+                    if is_head && let Some(color) = looks.table.header_background {
+                        crate::draw::push_shown(out, Draw::Quad { rect: plate, color: crate::draw::mul_alpha(color, look.opacity), corner: Epx::ZERO, border: Epx::ZERO, border_color: no_border });
+                    }
+                    crate::draw::push_shown(out, thin(RectEpx { h: TABLE_BORDER, ..plate }));
+                    crate::draw::push_shown(out, thin(RectEpx { w: TABLE_BORDER, ..plate }));
+                    if view.is_table_end(shown.index as usize) {
+                        crate::draw::push_shown(out, thin(RectEpx { y: plate.bottom() - TABLE_BORDER, h: TABLE_BORDER, ..plate }));
+                    }
+                }
+                crate::draw::push_shown(out, thin(RectEpx { x: words.right() + view.measure.table_pad, w: TABLE_BORDER, ..plate }));
+            }
             BlockKind::Paragraph | BlockKind::Heading(_) | BlockKind::Line | BlockKind::Picture => {}
         }
         for mark in &view.marks[shown.marks.0 as usize..shown.marks.1 as usize] {
             crate::draw::push_shown(out, Draw::Quad { rect: RectEpx { x: words.x + mark.x, y: words.y + mark.y, ..*mark }, color: look.selection, corner: Epx::ZERO, border: Epx::ZERO, border_color: no_border });
         }
-        crate::draw::push_shown(out, Draw::RichText { rect: words, rich: shown.rich, font_size: look.font_size, scale: 1.0, color: look.color, halign: view.halign_of(shown.kind), valign: TextAlign::Start, wrap: true, font: look.font });
+        crate::draw::push_shown(out, Draw::RichText { rect: words, rich: shown.rich, font_size: look.font_size, scale: 1.0, color: look.color, halign: shown.halign, valign: TextAlign::Start, wrap: true, font: look.font });
     }
     // A finger's selection: a handle hangs under each end, in the
     // highlight's color made solid, as an Input's.
@@ -1150,6 +1498,7 @@ pub(crate) fn push_draws(view: &DocumentView, origin: PointEpx, look: &DocumentL
 mod tests {
     use super::*;
     use crate::page::ImageKey;
+    use crate::runtime::TapPlace;
     use crate::units::{SizeEpx, WholeSizePx};
 
     /// `FixedAdvance` that finds every picture 100 by 300 pixels.
@@ -1185,7 +1534,7 @@ mod tests {
         crate::markdown::read_markdown_mapped(&text, &formats, blocks, sources);
         view.end_read();
         let at: ViewPlace<'_> = ViewPlace {
-            measure: Measure { width: Epx(400.0), font_size: Epx(20.0), font: NO_STR, spacing: Epx(15.0), code_pad: CODE_PAD, rule_height: RULE_HEIGHT, list_indent: Epx(32.0) },
+            measure: Measure { width: Epx(400.0), font_size: Epx(20.0), font: NO_STR, spacing: Epx(15.0), code_pad: CODE_PAD, rule_height: RULE_HEIGHT, list_indent: Epx(32.0), table_pad: Epx(7.0) },
             font: None,
             bullet: BULLET,
             folder: None,
@@ -1199,5 +1548,333 @@ mod tests {
         assert_eq!(view.blocks.kind(picture), BlockKind::Picture);
         assert!(!view.is_laid_out[picture], "far below the view");
         assert_eq!(view.heights[picture], Epx(300.0), "100 by 300 in a text 400 wide");
+    }
+
+    /// A Document read from Markdown and laid out once, in a view 600
+    /// tall, at 20 epx: 11 a letter and 25 a line (`FixedAdvance`), 7 of
+    /// room in a table's cell.
+    struct Laid {
+        view: DocumentView,
+        rich_texts: Vec<RichText>,
+        scratch: RichText,
+        found: Vec<(FormatId, RectEpx)>,
+        width: f32,
+    }
+
+    impl Laid {
+        fn new(markdown: &str, width: f32, text: &dyn TextMeasure) -> Laid {
+            let mut view: DocumentView = DocumentView::new(NodeId::from_index(0));
+            let formats: crate::markdown::MarkdownFormats = crate::markdown::MarkdownFormats::new(Epx(20.0), Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020));
+            let (blocks, sources): (&mut Blocks, &mut SourceMap) = view.start_read();
+            crate::markdown::read_markdown_mapped(markdown, &formats, blocks, sources);
+            view.end_read();
+            let mut laid: Laid = Laid { view, rich_texts: Vec::new(), scratch: RichText::new(), found: Vec::new(), width };
+            laid.lay_out(text);
+            laid
+        }
+
+        fn at(&self) -> ViewPlace<'static> {
+            ViewPlace {
+                measure: Measure { width: Epx(self.width), font_size: Epx(20.0), font: NO_STR, spacing: Epx(15.0), code_pad: CODE_PAD, rule_height: RULE_HEIGHT, list_indent: Epx(32.0), table_pad: Epx(7.0) },
+                font: None,
+                bullet: BULLET,
+                folder: None,
+                view_height: Epx(600.0),
+                scroll: Epx::ZERO,
+                text_top: Epx::ZERO,
+            }
+        }
+
+        fn lay_out(&mut self, text: &dyn TextMeasure) -> LaidOut {
+            let at: ViewPlace<'static> = self.at();
+            self.view.lay_out(&at, text, &mut self.rich_texts, &mut self.scratch, &mut self.found)
+        }
+
+        /// Each shown table cell: where its words sit, their alignment,
+        /// and the words.
+        fn cells(&self) -> Vec<(RectEpx, TextAlign, &str)> {
+            self.view.shown.iter().filter(|shown| matches!(shown.kind, BlockKind::TableRow { .. })).map(|shown| (shown.words, shown.halign, self.rich_texts[shown.rich.index()].text())).collect()
+        }
+
+        /// Where `words` start and end in the blocks' letters.
+        fn letters_of(&self, words: &str) -> (usize, usize) {
+            let start: usize = self.view.blocks.letters().find(words).unwrap_or_else(|| panic!("no {words:?}"));
+            (start, start + words.len())
+        }
+    }
+
+    /// A table whose cells fit the width has each column as wide as its
+    /// widest cell's words on one line, inside its lines and room: a row
+    /// a line high, a line above each row and below the last. Its head
+    /// row is bold, a `--:` column at the right, and the table only as
+    /// wide as its columns. Laid out again, it keeps its cells' rich
+    /// texts.
+    ///
+    /// Red when a table shows as one paragraph, its columns share the
+    /// width evenly, a row's height leaves out its lines or room, or a
+    /// frame writes its cells again.
+    #[test]
+    fn a_tables_columns_are_as_wide_as_their_widest_cell() {
+        let mut laid: Laid = Laid::new("| name | n |\n|---|--:|\n| apple | 1 |\n| kiwi | 22 |\n\nAfter.", 400.0, &crate::layout::FixedAdvance);
+        assert_eq!(laid.view.heights[..3], [Epx(40.0), Epx(40.0), Epx(41.0)], "a line, its room above and below, the line above; the last row's line below");
+        assert_eq!(laid.view.tops[3], Epx(121.0 + 15.0), "the room between blocks after the table");
+        let cells: Vec<(RectEpx, TextAlign, &str)> = laid.cells();
+        assert_eq!(cells.len(), 6);
+        assert_eq!(cells[0], (RectEpx::new(8.0, 8.0, 55.0, 25.0), TextAlign::Start, "name"), "after the line at the left and the room");
+        assert_eq!(cells[5], (RectEpx::new(78.0, 88.0, 22.0, 25.0), TextAlign::End, "22"), "past the first column, its room and the line between");
+        assert_eq!(laid.view.shown[0].plate, RectEpx::new(0.0, 0.0, 108.0, 40.0), "the row as wide as its columns");
+        assert_eq!(laid.view.column_places.len(), 2, "worked out once for the whole table");
+        let head: RichStr<'_> = laid.rich_texts[laid.view.shown[0].rich.index()].as_rich_str();
+        assert!(head.format(head.runs()[0].format).is_bold, "the head row is bold");
+        let riches: Vec<RichId> = laid.view.shown.iter().map(|shown| shown.rich).collect();
+        let again: LaidOut = laid.lay_out(&crate::layout::FixedAdvance);
+        assert!(!again.is_changed, "nothing changed");
+        assert_eq!(laid.view.shown.iter().map(|shown| shown.rich).collect::<Vec<RichId>>(), riches, "each cell keeps its rich text");
+    }
+
+    /// A table too wide for the text gives each column its narrowest
+    /// width, its longest word, and shares the room left as a column would
+    /// be wider on one line: a long cell's words wrap, a short cell keeps
+    /// its width, and the table fills the width. A table laid out wider
+    /// first is worked out again for the new width.
+    ///
+    /// Red when the columns run past the text, a short column is squeezed
+    /// under its word, a wrapped cell's row stays a line high, or a new
+    /// width keeps the old columns.
+    #[test]
+    fn a_tables_columns_share_the_width_when_too_wide() {
+        let mut laid: Laid = Laid::new("| a | b |\n|---|---|\n| one two three four five six | x |", 400.0, &crate::layout::FixedAdvance);
+        assert_eq!(laid.cells()[2].0.w, Epx(297.0), "on one line in 400");
+        laid.width = 200.0;
+        laid.lay_out(&crate::layout::FixedAdvance);
+        let cells: Vec<(RectEpx, TextAlign, &str)> = laid.cells();
+        // 200, less 3 lines and 4 rooms of 7: 169 to share; the first
+        // column 55 to 297 wide, the second 11.
+        assert!((cells[2].0.w - Epx(158.0)).0.abs() < 0.01, "{:?}", cells[2]);
+        assert_eq!(cells[3].0.w, Epx(11.0));
+        assert_eq!(laid.view.heights[1], Epx(50.0 + 16.0), "two lines, the room, a line above and below");
+        assert!((laid.view.shown[2].plate.w - Epx(200.0)).0.abs() < 0.01, "the table fills the width");
+    }
+
+    /// A picture in a cell counts 0 wide in its column's narrowest width,
+    /// as a picture is made smaller to any width: a column with a picture
+    /// wider than the text takes the room, and the picture is made smaller
+    /// to it.
+    ///
+    /// Red when a picture's whole width is its column's narrowest: the
+    /// table runs past the text.
+    #[test]
+    fn a_picture_in_a_cell_is_made_smaller_to_its_column() {
+        let laid: Laid = Laid::new("| ![p](p.png) |\n|---|\n| x |", 60.0, &TallPictures);
+        let cells: Vec<(RectEpx, TextAlign, &str)> = laid.cells();
+        assert!((cells[0].0.w - Epx(44.0)).0.abs() < 0.01, "60, less 2 lines and 2 rooms of 7: {:?}", cells[0]);
+        assert!((laid.view.heights[0] - Epx(132.0 + 15.0)).0.abs() < 0.01, "100 by 300 made 44 wide, and the frame: {:?}", laid.view.heights[0]);
+    }
+
+    /// A table the read left as it was keeps its laid-out rows and its
+    /// columns; a table with a row more or less, or a cell's other words,
+    /// is laid out again, each row in the new columns, a row whose words
+    /// did not change too.
+    ///
+    /// Red when a reply that grows below a table lays the table out again,
+    /// or a row of a changed table keeps its height from the old columns.
+    #[test]
+    fn a_table_read_again_keeps_its_rows_only_when_left_as_it_was() {
+        let table: &str = "| h | h |\n|---|---|\n| one two three | 2 |";
+        let mut laid: Laid = Laid::new(&format!("{table}\n\nAfter."), 200.0, &crate::layout::FixedAdvance);
+        assert_eq!(laid.view.heights[1], Epx(41.0), "one line, as the last row");
+        let read_again = |laid: &mut Laid, markdown: &str| {
+            let formats: crate::markdown::MarkdownFormats = crate::markdown::MarkdownFormats::new(Epx(20.0), Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020));
+            let (blocks, sources): (&mut Blocks, &mut SourceMap) = laid.view.start_read();
+            crate::markdown::read_markdown_mapped(markdown, &formats, blocks, sources);
+            laid.view.end_read();
+        };
+        read_again(&mut laid, &format!("{table}\n\nAfter. More."));
+        assert_eq!(laid.view.is_laid_out[..2], [true, true], "the table's rows stay laid out");
+        assert_ne!(laid.view.columns[0], NO_COLUMNS, "and its columns");
+        laid.lay_out(&crate::layout::FixedAdvance);
+        assert_eq!(laid.view.heights[1], Epx(41.0));
+        // A row less: the row before it is the last now, with the line
+        // below.
+        read_again(&mut laid, &format!("{table}\n| x | y |\n\nAfter."));
+        laid.lay_out(&crate::layout::FixedAdvance);
+        assert_eq!(laid.view.heights[1], Epx(40.0), "no longer the last row");
+        read_again(&mut laid, &format!("{table}\n\nAfter."));
+        laid.lay_out(&crate::layout::FixedAdvance);
+        assert_eq!(laid.view.heights[1], Epx(41.0), "the last row again");
+        // A row more, its second cell wide: the first column narrows to
+        // 72, and "one two three" takes three lines.
+        read_again(&mut laid, &format!("{table}\n| x | wide wide wide wide wide wide |\n\nAfter."));
+        assert!(!laid.view.is_laid_out[1], "the table changed");
+        laid.lay_out(&crate::layout::FixedAdvance);
+        assert_eq!(laid.view.heights[1], Epx(75.0 + 15.0), "three lines, no longer the last row");
+        // The same rows, the last one's words longer: its column 108
+        // wide, two words a line, nine lines.
+        read_again(&mut laid, &format!("{table}\n| x | wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide |\n\nAfter."));
+        laid.lay_out(&crate::layout::FixedAdvance);
+        assert_eq!(laid.view.heights[2], Epx(225.0 + 16.0), "other words, the same rows");
+    }
+
+    /// A picture that lands in a cell widens its column, and narrows the
+    /// others: its table is worked out again, each row laid out again in
+    /// the new columns, a row with no picture too.
+    ///
+    /// Red when a table keeps the columns it had while its picture loaded,
+    /// or a row with no picture keeps its height from them.
+    #[test]
+    fn a_picture_that_lands_in_a_cell_lays_its_table_out_again() {
+        let pictures: LandingPictures = LandingPictures { is_landed: Cell::new(false) };
+        let mut laid: Laid = Laid::new("| ![p](p.png) | h |\n|---|---|\n| x | aa bb cc dd |", 120.0, &pictures);
+        // 89 to share: "p" 11, the words 22 to 121 wide, 78 of it.
+        assert_eq!(laid.view.heights[1], Epx(50.0 + 16.0), "the words on two lines while the picture loads");
+        assert!(laid.view.is_picture_loading());
+        pictures.is_landed.set(true);
+        laid.view.pictures_landed();
+        laid.lay_out(&pictures);
+        // The picture 11 to 100 wide now: 37.5 of it, the words 51.5.
+        assert!((laid.cells()[0].0.w - Epx(37.51)).0.abs() < 0.01, "{:?}", laid.cells()[0]);
+        assert_eq!(laid.view.heights[1], Epx(100.0 + 16.0), "a word a line in the narrower column");
+    }
+
+    /// Other picture looks (a text theme's `picture max_width=`) work a
+    /// table's columns out again.
+    ///
+    /// Red when a table keeps the columns its pictures had before.
+    #[test]
+    fn other_picture_looks_work_a_tables_columns_out_again() {
+        let mut laid: Laid = Laid::new("| ![p](p.png) |\n|---|\n| x |", 60.0, &TallPictures);
+        assert!((laid.cells()[0].0.w - Epx(44.0)).0.abs() < 0.01, "{:?}", laid.cells()[0]);
+        laid.view.set_looks(BlockLooks { picture: PictureLooks { max_width: Some(Epx(20.0)), ..PictureLooks::GOGO }, ..BlockLooks::GOGO });
+        laid.lay_out(&TallPictures);
+        assert_eq!(laid.cells()[0].0.w, Epx(20.0), "a picture 20 wide at most");
+    }
+
+    /// `FixedAdvance` that finds every picture loading until it lands, then
+    /// 100 by 300 pixels.
+    struct LandingPictures {
+        is_landed: Cell<bool>,
+    }
+
+    impl TextMeasure for LandingPictures {
+        fn measure(&self, text: &str, font_size: Epx, max_width: Option<Epx>, font: Option<&str>) -> SizeEpx {
+            crate::layout::FixedAdvance.measure(text, font_size, max_width, font)
+        }
+        fn measure_rich(&self, rich: crate::rich::RichStr<'_>, font_size: Epx, max_width: Option<Epx>, font: Option<&str>) -> SizeEpx {
+            crate::layout::FixedAdvance.measure_rich(rich, font_size, max_width, font)
+        }
+        fn narrowest_wrap_rich(&self, rich: crate::rich::RichStr<'_>, font_size: Epx, font: Option<&str>) -> Epx {
+            crate::layout::FixedAdvance.narrowest_wrap_rich(rich, font_size, font)
+        }
+        fn find_picture(&self, _address: &str, _folder: Option<&Path>) -> FoundPicture {
+            if self.is_landed.get() { FoundPicture::Ready { image: ImageKey::new(1), size: WholeSizePx::new(100, 300) } } else { FoundPicture::Loading }
+        }
+    }
+
+    /// A press in a table's cell finds its words in that cell: a word in
+    /// the second column is that word, a press left of every cell the
+    /// first cell's start. Marks are made per cell, each from its own
+    /// words' top-left, and a selection's handles hang under its first
+    /// and last letters. A selection from the tab before a cell starts at
+    /// the cell, its handle and its place in the source.
+    ///
+    /// Red when a press in a cell selects in the row's first cell, a
+    /// cell's marks sit in another cell, a handle goes missing, or the
+    /// selected source starts with the bar before the cell.
+    #[test]
+    fn a_press_and_a_selection_find_their_cell() {
+        let mut laid: Laid = Laid::new("| alpha | beta |\n|---|---|\n| gamma | delta |", 400.0, &crate::layout::FixedAdvance);
+        let at: ViewPlace<'static> = laid.at();
+        let text: &dyn TextMeasure = &crate::layout::FixedAdvance;
+        let (gamma, delta): ((usize, usize), (usize, usize)) = (laid.letters_of("gamma"), laid.letters_of("delta"));
+        // The body row's words start 48 down; its second column 78 in.
+        assert_eq!(laid.view.unit_at(PointEpx { x: Epx(90.0), y: Epx(55.0) }, SelectUnit::Word, &at, &laid.rich_texts, text), Some(delta));
+        assert_eq!(laid.view.unit_at(PointEpx { x: Epx(30.0), y: Epx(55.0) }, SelectUnit::Word, &at, &laid.rich_texts, text), Some(gamma));
+        assert_eq!(laid.view.unit_at(PointEpx { x: Epx(2.0), y: Epx(55.0) }, SelectUnit::Letter, &at, &laid.rich_texts, text), Some((gamma.0, gamma.0)));
+        assert_eq!(laid.view.unit_at(PointEpx { x: Epx(90.0), y: Epx(55.0) }, SelectUnit::Block, &at, &laid.rich_texts, text), Some(delta), "a cell is its own block");
+        laid.view.mark(Some((gamma.0, delta.1)), true, &at, &laid.rich_texts, text);
+        let marks_of = |place: usize| -> Vec<RectEpx> {
+            let shown: ShownBlock = laid.view.shown[place];
+            laid.view.marks[shown.marks.0 as usize..shown.marks.1 as usize].to_vec()
+        };
+        assert_eq!(marks_of(2), vec![RectEpx::new(0.0, 0.0, 55.0, 25.0)], "gamma");
+        assert_eq!(marks_of(3), vec![RectEpx::new(0.0, 0.0, 55.0, 25.0)], "delta");
+        assert!(marks_of(0).is_empty() && marks_of(1).is_empty(), "the head row is not selected");
+        assert_eq!(laid.view.handles, [Some(PointEpx { x: Epx(8.0), y: Epx(73.0) }), Some(PointEpx { x: Epx(133.0), y: Epx(73.0) })]);
+        laid.view.mark(Some((gamma.1, delta.1)), true, &at, &laid.rich_texts, text);
+        assert_eq!(laid.view.handles[0], Some(PointEpx { x: Epx(78.0), y: Epx(73.0) }), "from the tab before delta");
+        // In the source too: past the bar before delta's cell.
+        let bar: usize = "| alpha | beta |\n|---|---|\n| gamma | delta |".rfind("| delta").unwrap_or(0);
+        assert!(laid.view.sources.source_at(gamma.1, false).0 > bar, "{:?}", laid.view.sources.source_at(gamma.1, false));
+    }
+
+    /// A table's row far below the view is guessed a line high, with its
+    /// lines and the room around its words: the scroll bar counts a table
+    /// nearly as tall as it shows.
+    ///
+    /// Red when a row's guess leaves out its lines and room.
+    #[test]
+    fn a_rows_guess_counts_its_lines_and_room() {
+        let mut text: String = String::new();
+        for index in 0..60 {
+            text.push_str(&format!("Paragraph {index} of the text.\n\n"));
+        }
+        text.push_str("| a |\n|---|\n| 1 |\n");
+        let laid: Laid = Laid::new(&text, 400.0, &crate::layout::FixedAdvance);
+        let head: usize = laid.view.blocks.len() - 2;
+        assert!(!laid.view.is_laid_out[head], "far below the view");
+        assert_eq!(laid.view.heights[head..], [Epx(25.0 + 15.0), Epx(25.0 + 16.0)]);
+    }
+
+    /// A table copies as tab-separated rows, a line each, an empty line
+    /// before and after the table: a spreadsheet takes it as a table.
+    ///
+    /// Red when a copy joins a table's cells with no tab, or puts an
+    /// empty line between its rows.
+    #[test]
+    fn a_table_copies_as_tab_separated_rows() {
+        let laid: Laid = Laid::new("Before.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n\nAfter.", 400.0, &crate::layout::FixedAdvance);
+        let all: usize = laid.view.blocks.letters().len();
+        assert_eq!(laid.view.selected_words(0, all), "Before.\n\na\tb\n1\t2\n3\t4\n\nAfter.");
+    }
+
+    /// A link in a table's cell is pressed where its cell draws it.
+    ///
+    /// Red when a cell's links are not listed, or listed where the row's
+    /// first cell would draw them.
+    #[test]
+    fn a_link_in_a_cell_is_pressed_in_its_cell() {
+        let laid: Laid = Laid::new("| a | [go](u) |\n|---|---|\n| 1 | 2 |", 400.0, &crate::layout::FixedAdvance);
+        let links: Vec<&TapPlace> = laid.view.taps.iter().filter(|place| place.tap.is_some()).collect();
+        assert_eq!(links.len(), 1, "{:?}", laid.view.taps);
+        assert_eq!(links[0].tap, Some(crate::rich::Tap::Link(crate::rich::LinkId(0))));
+        assert_eq!(links[0].rect, RectEpx::new(8.0 + 11.0 + 14.0 + 1.0, 8.0, 22.0, 25.0), "in the second column");
+    }
+
+    /// A table draws a line above each row, at its left, at each cell's
+    /// right and below its last row, in its text theme's `border_color=`;
+    /// its head row on its `header_background=`, under the lines.
+    ///
+    /// Red when a line goes missing or is drawn twice, or the head's plate
+    /// is not the head row's.
+    #[test]
+    fn a_table_draws_its_lines_and_its_heads_plate() {
+        let mut laid: Laid = Laid::new("| a | b |\n|---|---|\n| 1 | 2 |", 400.0, &crate::layout::FixedAdvance);
+        let (line, plate): (Color_Straight_Srgb_4xU8_RGBA, Color_Straight_Srgb_4xU8_RGBA) = (Color_Straight_Srgb_4xU8_RGBA::opaque(0xFF0000), Color_Straight_Srgb_4xU8_RGBA::opaque(0x00FF00));
+        laid.view.set_looks(BlockLooks { table: TableLooks { border: Some(line), header_background: Some(plate), padding: None }, ..BlockLooks::GOGO });
+        laid.lay_out(&crate::layout::FixedAdvance);
+        let look: DocumentLook = DocumentLook { font_size: Epx(20.0), font: NO_STR, color: Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020), opacity: 1.0, selection: Color_Straight_Srgb_4xU8_RGBA::opaque(0x0000FF) };
+        let mut draws: Vec<Draw> = Vec::new();
+        push_draws(&laid.view, PointEpx { x: Epx(10.0), y: Epx(20.0) }, &look, &mut draws);
+        let quads_in = |color: Color_Straight_Srgb_4xU8_RGBA| -> Vec<RectEpx> { draws.iter().filter_map(|draw| match draw { Draw::Quad { rect, color: drawn, .. } if *drawn == color => Some(*rect), _ => None }).collect() };
+        // Each row: above, left, and right of each of its 2 cells; below
+        // the last.
+        let lines: Vec<RectEpx> = quads_in(line);
+        assert_eq!(lines.len(), 2 * 4 + 1, "{lines:?}");
+        assert!(lines.contains(&RectEpx::new(10.0, 20.0 + 40.0 + 41.0 - 1.0, 53.0, 1.0)), "below the last row: {lines:?}");
+        assert!(lines.contains(&RectEpx::new(10.0 + 8.0 + 11.0 + 7.0, 20.0, 1.0, 40.0)), "between the head's cells: {lines:?}");
+        assert_eq!(quads_in(plate), vec![RectEpx::new(10.0, 20.0, 53.0, 40.0)], "the head row's plate");
+        let plate_at: usize = draws.iter().position(|draw| matches!(draw, Draw::Quad { color, .. } if *color == plate)).unwrap_or(usize::MAX);
+        let first_line_at: usize = draws.iter().position(|draw| matches!(draw, Draw::Quad { color, .. } if *color == line)).unwrap_or(0);
+        assert!(plate_at < first_line_at, "the plate under the lines");
     }
 }

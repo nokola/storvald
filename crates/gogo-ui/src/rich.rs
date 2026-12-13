@@ -26,9 +26,9 @@ use crate::units::{Epx, SizeEpx};
 ///
 /// A font and a size change where letters sit: a text whose formats change
 /// them is laid out again. The rest only paints: a color, an underline,
-/// a background, bold and italic (the text engine's bold and italic are
-/// drawn, not laid out), so a hover that recolors a link lays out
-/// nothing.
+/// a line through, a background, bold and italic (the text engine's bold
+/// and italic are drawn, not laid out), so a hover that recolors a link
+/// lays out nothing.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TextFormat {
     /// A face a text engine handed out (`FontKey`); its style ending
@@ -39,6 +39,9 @@ pub struct TextFormat {
     pub is_italic: bool,
     pub color: Option<Color_Straight_Srgb_4xU8_RGBA>,
     pub is_underlined: bool,
+    /// A line through the letters, in their color: Markdown's
+    /// `~~words~~`.
+    pub is_struck_through: bool,
     /// Filled behind the run's letters, from its font's top to its
     /// bottom, on every line the run is on.
     pub background: Option<Color_Straight_Srgb_4xU8_RGBA>,
@@ -69,7 +72,7 @@ pub struct TextFormat {
 
 impl TextFormat {
     /// The label's own format: nothing of its own.
-    pub const PLAIN: TextFormat = TextFormat { font: None, font_size: None, is_bold: false, is_italic: false, color: None, is_underlined: false, background: None, is_isolated: false, tap: None, style: None };
+    pub const PLAIN: TextFormat = TextFormat { font: None, font_size: None, is_bold: false, is_italic: false, color: None, is_underlined: false, is_struck_through: false, background: None, is_isolated: false, tap: None, style: None };
 
     /// The format the style `style` of a page's file gives text, in the
     /// theme shown at each frame: `TextFormat::of_style(TextStyle::Link)`.

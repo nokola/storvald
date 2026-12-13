@@ -148,7 +148,7 @@ pub(crate) fn read_markdown_in_file(source: &str, formats: &MarkdownFormats, nam
 /// What `read_markdown` and `read_markdown_in_file` do.
 fn read<'a>(source: &'a str, formats: &'a MarkdownFormats, names: Option<&'a mut dyn FileNames>, out: &'a mut Blocks, sources: Option<&'a mut SourceMap>) -> Result<(), SentenceError> {
     out.clear();
-    let mut reader: Reader<'a> = Reader { out, formats, source, names, sources, at: 0, is_exact: false, error: None, base: Base::Plain, quote_depth: 0, lists: [None; LISTS_KEPT], list_depth: 0, is_item_open: false, strong: 0, emphasis: 0, links: 0, link: None, run_link: None, link_count: 0, written: [""; BOXES_COUNTED], box_count: 0, is_in_code_block: false, is_newline_owed: false, skips_to_table_end: false, picture: None, picture_depth: 0, picture_words: String::new() };
+    let mut reader: Reader<'a> = Reader { out, formats, source, names, sources, at: 0, is_exact: false, error: None, base: Base::Plain, quote_depth: 0, lists: [None; LISTS_KEPT], list_depth: 0, is_item_open: false, strong: 0, emphasis: 0, strikes: 0, links: 0, link: None, run_link: None, link_count: 0, written: [""; BOXES_COUNTED], box_count: 0, is_in_code_block: false, is_newline_owed: false, table_cells: 0, is_table_head: false, picture: None, picture_depth: 0, picture_words: String::new() };
     let options: Options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
     for (event, bytes) in Parser::new_ext(source, options).into_offset_iter() {
         reader.read(event, bytes);
@@ -197,6 +197,8 @@ struct Reader<'a> {
     is_item_open: bool,
     strong: u32,
     emphasis: u32,
+    /// How many `~~` are open around the words being read.
+    strikes: u32,
     links: u32,
     /// The link whose words are being read: the outermost one open.
     link: Option<LinkId>,
@@ -213,8 +215,10 @@ struct Reader<'a> {
     /// A block of code's last line end, held back: written before its
     /// next line, dropped at its end.
     is_newline_owed: bool,
-    /// Inside a table, shown as its source: its events are skipped.
-    skips_to_table_end: bool,
+    /// The cells of the table row being read, so far; 0 outside a table.
+    table_cells: u32,
+    /// The table's head row is being read: its words are bold.
+    is_table_head: bool,
     /// The picture whose words are being read (`![words](address)`): its
     /// address, and where it starts and ends in the source.
     picture: Option<(CowStr<'a>, std::ops::Range<usize>)>,
@@ -227,12 +231,6 @@ struct Reader<'a> {
 
 impl<'a> Reader<'a> {
     fn read(&mut self, event: Event<'a>, bytes: std::ops::Range<usize>) {
-        if self.skips_to_table_end {
-            if matches!(event, Event::End(TagEnd::Table)) {
-                self.skips_to_table_end = false;
-            }
-            return;
-        }
         if self.sources.is_some() {
             self.note_event(&event, &bytes);
         }
@@ -320,19 +318,36 @@ impl<'a> Reader<'a> {
                 self.base = Base::Plain;
                 self.is_item_open = true;
             }
-            Tag::Table(_) => {
+            Tag::Table(aligns) => {
                 self.is_item_open = false;
-                self.out.push_block(BlockKind::Paragraph);
-                self.base = Base::Plain;
-                // A table shows its source: its own letters.
-                let source: &'a str = self.source;
-                self.at = bytes.start;
-                self.is_exact = true;
-                self.push_words(source[bytes].trim_end_matches('\n'), &TextFormat::PLAIN);
-                self.skips_to_table_end = true;
+                // In a quote, its words take a quote's look, as a
+                // paragraph's do.
+                self.base = if self.quote_depth > 0 { Base::Quote } else { Base::Plain };
+                self.out.push_table(aligns.iter().map(|align| match align {
+                    pulldown_cmark::Alignment::Center => crate::draw::TextAlign::Center,
+                    pulldown_cmark::Alignment::Right => crate::draw::TextAlign::End,
+                    pulldown_cmark::Alignment::Left | pulldown_cmark::Alignment::None => crate::draw::TextAlign::Start,
+                }));
+            }
+            Tag::TableHead | Tag::TableRow => {
+                self.is_table_head = matches!(tag, Tag::TableHead);
+                self.out.push_block(BlockKind::TableRow { is_head: self.is_table_head });
+                self.table_cells = 0;
+            }
+            Tag::TableCell => {
+                // A tab between two cells: a copy hands the row on as
+                // its cells, a tab apart.
+                if self.table_cells > 0 {
+                    if let Some(sources) = &mut self.sources {
+                        sources.note(self.out.letters().len(), bytes.start, false);
+                    }
+                    self.out.push("\t");
+                }
+                self.table_cells += 1;
             }
             Tag::Emphasis => self.emphasis += 1,
             Tag::Strong => self.strong += 1,
+            Tag::Strikethrough => self.strikes += 1,
             Tag::Link { dest_url, .. } => {
                 if self.links == 0 {
                     // In a file's text a name is a `Run`'s; at run time
@@ -364,7 +379,7 @@ impl<'a> Reader<'a> {
                 self.picture_depth = 1;
                 self.picture_words.clear();
             }
-            // A strikethrough and the rest show their words as they are.
+            // Raw HTML and the rest show their words as they are.
             _ => {}
         }
     }
@@ -375,6 +390,8 @@ impl<'a> Reader<'a> {
                 self.out.mark_picture_block();
                 self.base = if self.quote_depth > 0 { Base::Quote } else { Base::Plain };
             }
+            TagEnd::TableHead => self.is_table_head = false,
+            TagEnd::Table => self.table_cells = 0,
             TagEnd::Heading(_) | TagEnd::HtmlBlock => self.base = if self.quote_depth > 0 { Base::Quote } else { Base::Plain },
             TagEnd::BlockQuote(_) => self.quote_depth = self.quote_depth.saturating_sub(1),
             TagEnd::CodeBlock => {
@@ -386,6 +403,7 @@ impl<'a> Reader<'a> {
             TagEnd::Item => self.is_item_open = false,
             TagEnd::Emphasis => self.emphasis = self.emphasis.saturating_sub(1),
             TagEnd::Strong => self.strong = self.strong.saturating_sub(1),
+            TagEnd::Strikethrough => self.strikes = self.strikes.saturating_sub(1),
             TagEnd::Link => {
                 self.links = self.links.saturating_sub(1);
                 if self.links == 0 {
@@ -465,7 +483,17 @@ impl<'a> Reader<'a> {
         if let Some(sources) = &mut self.sources {
             sources.note(self.out.letters().len(), self.at, self.is_exact);
         }
-        self.out.push_with(text, format);
+        if self.table_cells > 0 && text.contains('\t') {
+            // A tab in a cell is a space: a row's tabs part its cells.
+            for (at, piece) in text.split('\t').enumerate() {
+                if at > 0 {
+                    self.out.push_with(" ", format);
+                }
+                self.out.push_with(piece, format);
+            }
+        } else {
+            self.out.push_with(text, format);
+        }
         if self.is_exact {
             self.at += text.len();
         }
@@ -620,8 +648,9 @@ impl<'a> Reader<'a> {
                 }
             }
         }
-        format.is_bold |= self.strong > 0;
+        format.is_bold |= self.strong > 0 || self.is_table_head;
         format.is_italic |= self.emphasis > 0;
+        format.is_struck_through |= self.strikes > 0;
         format
     }
 }
@@ -649,7 +678,7 @@ fn place_in(source: &str, text: &str) -> Option<usize> {
 }
 
 /// Puts `over`'s own words on `format`: each field `over` has, and its
-/// bold, italic and underline added. A format that names a style takes
+/// bold, italic, underline and line through added. A format that names a style takes
 /// that style whole (`TextFormat::of_style`).
 fn overlay(format: &mut TextFormat, over: &TextFormat) {
     if over.style.is_some() {
@@ -665,4 +694,5 @@ fn overlay(format: &mut TextFormat, over: &TextFormat) {
     format.is_bold |= over.is_bold;
     format.is_italic |= over.is_italic;
     format.is_underlined |= over.is_underlined;
+    format.is_struck_through |= over.is_struck_through;
 }

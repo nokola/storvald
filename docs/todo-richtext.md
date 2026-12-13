@@ -77,7 +77,7 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT4: A picture or a widget inside a line | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; built 2026-12-12 overnight (step 4); a box written more than once and a box in a rich text code writes built 2026-12-12; GitHub's runs of `48e6a0c` and `0b76f48` read (a compile's rise fixed in `1654d05`, the list page's open in `5d3bf10`); was TODO | DESIGN | "Press ✓ to save" with the app's own picture cannot be written |
 | RT5: Rich text from Rust | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): with RT2, looks in each rich text; built 2026-12-12 overnight (step 2): `set_rich`, `append_rich`, `rich_of`; a look by a style's name built overnight (step 3): `style_look`; GitHub's run of it red for `set_screen`, fixed in step 4; GitHub's run after the fix green (`2480e57`); `TextLook` renamed `TextFormat` (the user's idea) and a format that names its style (`TextFormat::of_style`) built 2026-12-12, GitHub's run green (`1c57e09`); was TODO | DESIGN | a reply or a file read at run time shows as plain text |
 | RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); built 2026-12-11: a short label laid out once for its measures and its draw, a lay-out that answers every width that breaks its lines the same, `#bold` and `#italic` out of a lay-out's key; the user 2026-12-11 picked groups of paragraphs of a few KB (open point 12), built 2026-12-11; PENDING - how long kept lay-outs live: measured 2026-12-11 (today's rule makes a scroll of a long text wait 229 ms); the user 2026-12-12: build the proposed rule (drop by use), built 2026-12-12; GitHub's run of `6f3c2fc` green; was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
-| RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the list of blocks, built with RT9 overnight (step 5); the user 2026-12-09: gigabytes are left room for, megabytes are built; the user 2026-12-13: a `Document` kind "sounds good", the other shapes asked for, then "yes per your proposal, build"; the read-only `Document` built 2026-12-13 (step 1); selecting and copying built 2026-12-13 (step 2); pictures built 2026-12-13 (step 3, P1 to P7); PENDING - other blocks (P8), editing (RT8); was TODO | DESIGN | a big file is laid out whole before its first line shows |
+| RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the list of blocks, built with RT9 overnight (step 5); the user 2026-12-09: gigabytes are left room for, megabytes are built; the user 2026-12-13: a `Document` kind "sounds good", the other shapes asked for, then "yes per your proposal, build"; the read-only `Document` built 2026-12-13 (step 1); selecting and copying built 2026-12-13 (step 2); pictures built 2026-12-13 (step 3, P1 to P7); PENDING - other blocks (P8), editing (RT8); tables and a line through words built 2026-12-13 (P8); was TODO | DESIGN | a big file is laid out whole before its first line shows |
 | RT8: Editing | P3 | <span style='color:orange'>LATER</span> | DESIGN | an Input is one line of plain text |
 | RT9: Markdown and other text made at run time | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, `pulldown-cmark`; the reader in gogo, its feature on by default; the formats' defaults in gogo; the reader built 2026-12-12 (`read_markdown`, `Blocks`, `write_rich`); a Label that shows Markdown (`markdown=true`, `set_markdown`) built 2026-12-12 (`7278c91`); a press on a link built 2026-12-12 (`7bb5932`); GitHub's run of `fa57a44`: tests passed, perf red, causes in todo-perf.md PF17; the view of the blocks in view built 2026-12-13 (the `Document`, RT7); PENDING - a theme word for code's font, one mark language for a file and code built 2026-12-12 (the user's yes), GitHub's run green (`cad5f43`); the user's review 2026-12-13: `Run h2` stays (the user: A), a style that holds it PROPOSED; a picture as a part of the text DECIDED (the user: "build c"), built 2026-12-13 with the `Document` (RT7 step 3), the web client `ureq` with `aws-lc-rs` (the user); the looks' keyword `text_theme` DECIDED 2026-12-13 (the user) and built 2026-12-13, part `Run`s gone (the user: "Drop it"), code's font is a text theme's `code font=`; was TODO | DESIGN | a Markdown file and an AI's reply show their stars |
 | RT10: A tap on a part of a text | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; the user 2026-12-09: a `Run` takes `url=` for a hyperlink; built 2026-12-12 overnight (step 4); GitHub's runs read, the list page's open accepted (the user 2026-12-12); `url=` with `on:activate=` and `event.prevent_default()` built 2026-12-12, GitHub's run green (`1c57e09`); links code writes and `on:run_activate=` built 2026-12-12 (`7bb5932`); GitHub's run of `5176b98`: tests passed, perf red, cause in todo-perf.md PF17; PENDING - Tab and Enter on a `Run`, a look for code's links, a link and its address in one call built 2026-12-12 (`7188476`); was TODO | DESIGN | a link in a sentence is a Button between two Labels |
@@ -87,7 +87,7 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT14: Bold and italic are drawn, not laid out | P3 | <span style='color:red'>TODO</span> the user 2026-12-12: "ok for now", look into it if needed | DESIGN | bold words sit a little tighter than a font's own bold face would set them |
 | RT15: A value's isolate marks in the text code reads | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the ideal way, isolation in the layout; built 2026-12-12 (`TextFormat::is_isolated`), GitHub's run green (`1c57e09`); was TODO | DESIGN | `text_of` returns two invisible letters around a sentence's value; a test that compares words fails |
 | RT16: A Label's first Markdown shows a frame late | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13; <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build the fix; found 2026-12-13 while checking pictures; was TODO | BUG | for one frame after code first shows Markdown on a Label, the Label keeps its old words and size |
-| RT17: A Row is as tall as its wrapping Label measured with no width | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13; <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build the fix; found 2026-12-13 while checking pictures; was TODO | BUG | a Label with a picture in a Row stands as tall as the whole picture, with empty room under the smaller picture it shows |
+| RT17: A Row is as tall as its wrapping Label measured with no width | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13; <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build the fix; found 2026-12-13 while checking pictures; GitHub's run of `42825b3`: tests passed, perf red (a page's first frame 3 to 7 % dearer), cause in todo-perf.md PF17; was TODO | BUG | a Label with a picture in a Row stands as tall as the whole picture, with empty room under the smaller picture it shows |
 
 ## The points
 
@@ -2018,7 +2018,8 @@ For goal 5, PROPOSED by Claude, not agreed:
             builds for wasm.
         - Built 2026-12-13 by Claude: pictures, P1 to P7. PENDING - P8
           (tables, strikethrough), its own commit; RT17, a picture's Label
-          in a Row as tall as its whole picture.
+          in a Row as tall as its whole picture. RT17 built 2026-12-13
+          (`42825b3`); P8 built 2026-12-13 (below).
           - DECIDED 2026-12-13 (the user): RT16's and RT17's fixes first,
             then P8 ("Build the fixes, then p8").
           - Markdown's reader keeps a picture's words and its address
@@ -2132,6 +2133,81 @@ For goal 5, PROPOSED by Claude, not agreed:
           `TextMeasure::find_picture` and `pictures_serial` (with
           defaults), `Runtime::set_markdown_in`, `is_picture_loading`,
           `PageUi::set_markdown_in`, `Program::on_text_picture_landed`.
+        - Built 2026-12-13 by Claude: P8, tables and a line through words.
+          - Markdown's reader: a table is a block a row
+            (`BlockKind::TableRow { is_head }`), its cells' words a tab
+            apart, a tab inside a cell's words a space; its head row
+            bold; each table's columns' alignments kept beside the blocks
+            (`Blocks::table_columns`: `:-:` centered, `--:` at the right).
+            `~~words~~` is `TextFormat::is_struck_through`.
+          - A Label shows a row a line, "  |  " between its cells, no
+            empty line between two rows.
+          - A Document lays a table out as a grid: each cell a rich text
+            of its own, in its column, at its column's alignment. The
+            columns are worked out once a table, from all its rows' words:
+            each as wide as its widest cell on one line when they all fit;
+            else each its longest word, and the room left shared as each
+            would be wider, as a web page lays a table out. A line above
+            each row, at its left, right of each cell and below the last
+            row; the head row on `header_background=`. A press, a link, a
+            selection's marks and handles work per cell; a copy gives
+            tab-separated rows.
+          - The text theme's `table` line: `border_color=`,
+            `header_background=` (a palette word too), `padding=`.
+          - gogo-text makes the line through (`RunRectKind::Strikethrough`,
+            at the font's own place for it); gogo-wgpu draws it over the
+            letters, TurboDot's CPU frame under them in their color.
+          - Found and fixed while checking, each a difference a user can
+            see: a reply that grows below a table laid the whole table out
+            again at each word, its rows out of view back to guessed
+            heights, so the scroll bar jumped; a table read again keeps
+            its rows and columns now when the whole table is the same.
+            Other picture looks (`picture max_width=`) kept a table's old
+            columns. A table in a quote showed its words plain; they take
+            the quote's look now, as GitHub shows them.
+          - Checked: 11 tests in `document.rs`, 4 in `tests/markdown.rs`
+            (one, "a table shows its source", replaced), 1 in
+            `tests/text_themes.rs` and 2 of its refusals, 1 in gogo-text's
+            `tests/rich_text.rs` and a case in another, 1 GPU picture test
+            in gogo-wgpu, 1 CPU picture test in TurboDot. 57 rules broken
+            one at a time, then 7 again: the first run found 7 green, each
+            given a test, and the compiler's list of words a palette word
+            is a color on was missing `header_background`. Storvald's full run 2,229 passed, its packages run 1,904, FanRust's 2,894, all passed, the count file unchanged; clippy clean on changed lines. After the run, clippy's 12 older warnings in five of the files P8 touched were fixed, and those crates' tests (the GPU's too) and the count gate run again, passed.
+          - Not checked by a test: `header_background` in
+            `PropKey::is_color` (no node takes the word, so no animation or
+            item value reaches it); the GPU's line drawn over the letters
+            rather than under (the same color, so no pixel differs).
+        - DECIDED by Claude 2026-12-13 while building, for the user's
+          review:
+          - A row is one block, its cells a tab apart in its letters: a
+            copy and `selected_words` give tab-separated rows, which a
+            spreadsheet takes as a table.
+          - gogo's looks with no `table` line: lines 1 epx in the text's
+            color, dimmer (as a quote's bar and a rule); 0.35 em of room
+            around a cell's words; no plate under the head row, which is
+            bold.
+          - A table only as wide as its columns when they fit, as GitHub
+            shows one; it fills the width when they do not.
+          - A triple click in a cell selects that cell's words, not its
+            row.
+          - A picture in a cell counts 0 wide in its column's narrowest
+            width, as one alone in its paragraph does.
+          - A table in a quote takes the quote's look on its words, with
+            no bar beside its rows.
+          - A long table's columns come from all its rows once, when one
+            of its rows first comes into view: a table of thousands of
+            rows measures each of its cells then, once.
+          - A Label shows no column alignment: it lays its text out as one.
+          - No `.gogo` word strikes through (a `Run` has no
+            `strikethrough=`, a text theme no such word): Markdown's `~~`
+            and `TextFormat` alone, as agreed. PROPOSED, not built: a
+            `strikethrough=` on a `Run` and a text theme's parts, if
+            wanted.
+        - Breaks: `BlockKind` gains `TableRow { is_head }`,
+          `RunRectKind` gains `Strikethrough` (a match on either must name
+          it); `TextFormat` gains `is_struck_through` (a literal of it must
+          write it); `TextPart` gains `Table` (`TextPart::ALL` has 16);
+          `PropKey` gains `HeaderBackground`. New: `Blocks::table_columns`.
 
 - P3 · <span style='color:orange'>LATER</span> · **RT8: Editing.**
   Today an Input is one line of plain text; a key in it allocates 3 to

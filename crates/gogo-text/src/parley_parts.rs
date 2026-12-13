@@ -648,8 +648,9 @@ pub(crate) fn layout_key(text: &str, size: TextPx, font: Option<&str>) -> u64 {
 
 /// The keys of a rich text: the key of its lay-out, a hash over its
 /// letters, its runs, the label's size and face and each format's face and
-/// size; and a hash over each format's bold, italic, underline and
-/// background, which its drawn quads and rects are also keyed by. No
+/// size; and a hash over each format's bold, italic, underline, line
+/// through and background, which its drawn quads and rects are also keyed
+/// by. No
 /// allocation.
 ///
 /// Needed in two because a format that only paints changes no lay-out: a
@@ -673,7 +674,7 @@ pub(crate) fn rich_keys(rich: &RichInLabel<'_>) -> (u64, u64) {
         rich.face_of(format).unwrap_or("").hash(&mut laid);
         rich.size_of(format).font_size.0.to_bits().hash(&mut laid);
         format.is_isolated.hash(&mut laid);
-        (rich.style_of(format), format.is_underlined, format.background.is_some(), format.tap.is_some()).hash(&mut painted);
+        (rich.style_of(format), format.is_underlined, format.is_struck_through, format.background.is_some(), format.tap.is_some()).hash(&mut painted);
     }
     (laid.finish(), painted.finish())
 }
@@ -1034,10 +1035,10 @@ impl ParleyParts {
         let letters: Vec<char> = if is_rich { missing_letters(&self.rich_layout, text) } else { missing_letters(&self.layout, text) };
         let mut families: Vec<u32> = Vec::new();
         for ch in letters {
-            if let Some(family) = self.device_family_with(ch) {
-                if !families.contains(&family) {
-                    families.push(family);
-                }
+            if let Some(family) = self.device_family_with(ch)
+                && !families.contains(&family)
+            {
+                families.push(family);
             }
         }
         families
@@ -2623,7 +2624,7 @@ impl TextEngine {
                 kept.rects.push(RunRect { x, y: Px(top), w, h: Px((baseline_y + line.descent).round() - top), format: FormatId::new(format_id), kind: RunRectKind::Place, line: line_index });
             }
             let run_font: &RunFont = &self.parley.run_fonts.fonts[glyphs[start].font as usize];
-            if (format.is_underlined || format.background.is_some())
+            if (format.is_underlined || format.is_struck_through || format.background.is_some())
                 && to > from
                 && let Some(face) = run_font.swash
             {
@@ -2638,6 +2639,11 @@ impl TextEngine {
                     // swash's offset is up from the baseline: below it is
                     // less than 0.
                     kept.rects.push(RunRect { x, y: Px((baseline_y - metrics.underline_offset).round()), w, h: Px(metrics.stroke_size.round().max(1.0)), format: FormatId::new(format_id), kind: RunRectKind::Underline, line: line_index });
+                }
+                if format.is_struck_through {
+                    // Up from the baseline too, near the middle of a
+                    // small letter.
+                    kept.rects.push(RunRect { x, y: Px((baseline_y - metrics.strikeout_offset).round()), w, h: Px(metrics.stroke_size.round().max(1.0)), format: FormatId::new(format_id), kind: RunRectKind::Strikethrough, line: line_index });
                 }
             }
             start = end;

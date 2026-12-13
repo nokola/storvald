@@ -241,6 +241,48 @@ View v {
     assert!(fx.draws.iter().any(|draw| matches!(draw, Draw::RichText { rich, .. } if fx.page.rich(*rich).text() == "–")), "the text theme's bullet");
 }
 
+/// A Document's tables take their text theme's `table` line: their lines
+/// in `border_color=`, the head row on `header_background=`, `padding=`
+/// of room around a cell's words; gogo's lines are the text's color,
+/// dimmer, with no plate under the head. A palette word is a color there.
+///
+/// Red when a word of `table` is read by nothing, or a palette word on
+/// `header_background=` paints nothing.
+#[test]
+fn a_documents_tables_take_their_text_themes_looks() {
+    let mut fx: Fx = Fx::new(
+        r#"
+text_theme Reader {
+    table border_color=#FF0000, header_background=#00FF00, padding=10
+}
+View v {
+    Column c valign=top {
+        Document doc height=700, text_theme=Reader
+    }
+}
+"#,
+    );
+    fx.show("doc", "| a | b |\n|---|---|\n| 1 | 2 |");
+    let plates: Vec<(RectEpx, Epx)> = fx.quads_in(0x00FF00);
+    assert_eq!(plates.len(), 1, "the head row's plate");
+    assert_eq!(fx.quads_in(0xFF0000).len(), 9, "above and left of each row, right of each cell, below the last");
+    let (format, a): (TextFormat, RectEpx) = fx.drawn_block("a");
+    assert!(format.is_bold, "the head row is bold");
+    assert_eq!((a.x - plates[0].0.x, a.y - plates[0].0.y), (Epx(11.0), Epx(11.0)), "the line and the room");
+    let mut named: Fx = Fx::new("text_theme Named { table header_background=accent }\nView v {\n    Column c valign=top {\n        Document doc height=700, text_theme=Named\n    }\n}\n");
+    named.show("doc", "| a |\n|---|\n| 1 |");
+    let accent: Color_Straight_Srgb_4xU8_RGBA = gogo_ui::page::palette_color("accent").expect("the palette's accent");
+    assert!(named.draws.iter().any(|draw| matches!(draw, Draw::Quad { color, .. } if *color == accent)), "a palette word on the head's plate");
+    let mut plain: Fx = Fx::new("View v {\n    Column c valign=top {\n        Document doc height=700\n    }\n}\n");
+    plain.show("doc", "| a | b |\n|---|---|\n| 1 | 2 |");
+    let (format, a): (TextFormat, RectEpx) = plain.drawn_block("a");
+    assert!(format.is_bold, "gogo's head row is bold too");
+    let lines: Vec<RectEpx> = plain.draws.iter().filter_map(|draw| match draw { Draw::Quad { rect, color, .. } if rect.w.min(rect.h) == Epx(1.0) && color.0[3] < 255 => Some(*rect), _ => None }).collect();
+    assert_eq!(lines.len(), 9, "gogo's lines, dimmer than the text");
+    let left: Epx = lines.iter().map(|line| line.x).fold(Epx(f32::MAX), Epx::min);
+    assert!((a.x - left - Epx(1.0 + 15.0 * 0.35)).0.abs() < 0.01, "a line and 0.35 em of room at 15 epx: {a:?} from {left:?}");
+}
+
 /// A Document's own `spacing=` is the room under its statics, as a
 /// Column's is between its children; the room between its blocks is its
 /// text theme's, gogo's without one.
@@ -333,6 +375,8 @@ fn a_text_themes_line_out_of_shape_is_refused() {
         ("text_theme T { code_block padding=8x4 }", "takes one length"),
         ("text_theme T { quote_bar width=fill }", "takes one length"),
         ("text_theme T { list bullet=5 }", "the letters before an item"),
+        ("text_theme T { table color=#FF0000 }", "no word of a text theme's `table`"),
+        ("text_theme T { table padding=8x4 }", "takes one length"),
     ] {
         let src: String = format!("{block}{view}");
         assert!(codes(&src).contains(&"G6009".to_string()), "{block}: {:?}", codes(&src));

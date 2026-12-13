@@ -1222,6 +1222,9 @@ pub enum PropKey {
     /// `bullet="–"` in a text theme's `list` line: the letters before an
     /// item of a list with no number.
     Bullet,
+    /// `header_background=#EEEEEE` in a text theme's `table` line: behind
+    /// the cells of a table's head row.
+    HeaderBackground,
     Other(StrId),
 }
 
@@ -1350,6 +1353,7 @@ pub const WORDS: &[(&str, PropKey)] = &[
     ("text_theme", PropKey::TextTheme),
     ("indent", PropKey::Indent),
     ("bullet", PropKey::Bullet),
+    ("header_background", PropKey::HeaderBackground),
 ];
 
 impl PropKey {
@@ -1377,7 +1381,7 @@ impl PropKey {
     /// moves alpha alone, and whose anim layer stores `VNum` alphas for
     /// `compose_anim` to put on the ladder's hue.
     pub fn is_color(self) -> bool {
-        matches!(self, PropKey::Background | PropKey::Color | PropKey::BorderColor | PropKey::FontColor | PropKey::SelectionColor | PropKey::StopColor(_))
+        matches!(self, PropKey::Background | PropKey::Color | PropKey::BorderColor | PropKey::FontColor | PropKey::SelectionColor | PropKey::StopColor(_) | PropKey::HeaderBackground)
     }
 
     /// Keys that are true or false: `overlay=maybe` is refused (G0078)
@@ -2846,12 +2850,13 @@ pub enum TextPart {
     Rule,
     List,
     Picture,
+    Table,
     Text,
 }
 
 impl TextPart {
     /// Every part, in the order of `TextThemeDef::parts`.
-    pub const ALL: [TextPart; 15] = [TextPart::H1, TextPart::H2, TextPart::H3, TextPart::H4, TextPart::H5, TextPart::H6, TextPart::Code, TextPart::Link, TextPart::Quote, TextPart::CodeBlock, TextPart::QuoteBar, TextPart::Rule, TextPart::List, TextPart::Picture, TextPart::Text];
+    pub const ALL: [TextPart; 16] = [TextPart::H1, TextPart::H2, TextPart::H3, TextPart::H4, TextPart::H5, TextPart::H6, TextPart::Code, TextPart::Link, TextPart::Quote, TextPart::CodeBlock, TextPart::QuoteBar, TextPart::Rule, TextPart::List, TextPart::Picture, TextPart::Table, TextPart::Text];
 
     /// How many parts there are.
     pub const COUNT: usize = TextPart::ALL.len();
@@ -2877,6 +2882,7 @@ impl TextPart {
             TextPart::Rule => "rule",
             TextPart::List => "list",
             TextPart::Picture => "picture",
+            TextPart::Table => "table",
             TextPart::Text => "",
         }
     }
@@ -2897,6 +2903,7 @@ impl TextPart {
             TextPart::Rule => &[PropKey::Color, PropKey::Height],
             TextPart::List => &[PropKey::Indent, PropKey::Bullet],
             TextPart::Picture => &[PropKey::MaxWidth, PropKey::MaxHeight, PropKey::CornerRadius, PropKey::Halign],
+            TextPart::Table => &[PropKey::BorderColor, PropKey::HeaderBackground, PropKey::Padding],
             TextPart::Text => &[PropKey::Spacing],
         }
     }

@@ -603,3 +603,45 @@ fn the_cpu_draws_each_run_of_a_rich_label_in_its_format() {
     assert!(count([0xFF, 0x00, 0x00]) > 200, "red letters, a run's color");
     assert!(count([0x00, 0x00, 0xFF]) > 300, "a run's blue background");
 }
+
+/// The CPU draws a line through struck words (`~~words~~`), as the GPU
+/// does: a row of their red across most of the word, between its letters'
+/// top and bottom.
+///
+/// Red when the CPU leaves out the line through a run.
+#[cfg(all(feature = "gpu", target_os = "windows"))]
+#[test]
+fn the_cpu_draws_a_line_through_struck_words() {
+    const RED: [u8; 3] = [0xFF, 0x00, 0x00];
+    let assets: UiAssets = assets();
+    let mut stack: PageStack = PageStack::new();
+    let id: PageId = stack.add(PageUi::new(page(RICH_LABEL)));
+    let mut rich: gogo_ui::RichText = gogo_ui::RichText::new();
+    rich.push("Hi ");
+    rich.push_with("Gone", &gogo_ui::TextFormat { color: Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0xFF0000)), is_struck_through: true, ..gogo_ui::TextFormat::PLAIN });
+    let words: NodeId = node(&stack, id, "words");
+    let page_ui: &mut PageUi = stack.get_mut(id);
+    page_ui.runtime.set_rich(&mut page_ui.page, words, rich.as_rich_str());
+    stack.frame(0.0, SIZE, EPX, &platform(), &assets);
+    let lists: Vec<(&[gogo_ui::Draw], &Page)> = stack.draws().into_iter().map(|(draws, page, _)| (draws, page)).collect();
+    let picture: turbodot::Picture = turbodot::debug_cpu_picture_of_lists(&lists, &mut assets.text.borrow_mut(), None, EPX, SIZE);
+    let at = |x: u32, y: u32| -> [u8; 3] { let pixel: [u8; 4] = picture.at(x, y); [pixel[0], pixel[1], pixel[2]] };
+    let red: Vec<(u32, u32)> = (0..100).flat_map(|y| (0..380).map(move |x| (x, y))).filter(|&(x, y)| at(x, y) == RED).collect();
+    assert!(red.len() > 100, "red letters: {} pixels", red.len());
+    let (left, right): (u32, u32) = (red.iter().map(|p| p.0).min().unwrap_or(0), red.iter().map(|p| p.0).max().unwrap_or(0));
+    let (top, bottom): (u32, u32) = (red.iter().map(|p| p.1).min().unwrap_or(0), red.iter().map(|p| p.1).max().unwrap_or(0));
+    // No row of "Gone"'s letters runs red across the word: only a line
+    // through them does.
+    let longest_red_row: u32 = (top + 2..bottom.saturating_sub(1))
+        .map(|y| {
+            let (mut longest, mut run): (u32, u32) = (0, 0);
+            for x in left..=right {
+                run = if at(x, y) == RED { run + 1 } else { 0 };
+                longest = longest.max(run);
+            }
+            longest
+        })
+        .max()
+        .unwrap_or(0);
+    assert!(longest_red_row * 10 > (right - left) * 7, "a line through the run: {longest_red_row} of {} pixels", right - left);
+}

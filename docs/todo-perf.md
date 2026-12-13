@@ -1303,6 +1303,28 @@ ideas, and what the code says:
       first frame −0.55 %.
     - Windows' and the packages' test jobs passed; the test job on Linux
       and macOS red as before (SV119).
+  - GitHub's run of `42825b3` (2026-12-13: a Label's first Markdown in
+    its frame, a Row as tall as its children at their widths,
+    [todo-richtext.md](todo-richtext.md) RT16 and RT17), against
+    `760c232`:
+    - The list page's first frame +3.29 % (16,870,751 to 17,425,349),
+      its second first frame +6.87 % (8,096,170 to 8,652,170), the
+      controls page's +3.54 % (4,119,100 to 4,265,077), the job's red.
+      The controls page measures 253 nodes, 229 before (the count file
+      was written with the fix). All in RT17's road to a Row's height,
+      in the list page's second first frame: `Lay::size_at` +82,990,
+      `stack_min` +108,943, `main_min` +50,643, `star_split` +37,324,
+      and the properties they read (`kind_default` +59,598,
+      `override_of_by_id` +38,486). Every Row with a width now splits it
+      among its children and measures each at its share, though a
+      child's height changes with its width only when it wraps (a
+      wrapping Label, a Document). To try: the split and the measures
+      only for a Row with such a child, the others as tall as their
+      tallest child as before; and the split kept for `place_stack`,
+      which works it out again.
+    - Every other count under the line.
+    - Windows' and the packages' test jobs passed; the test job on Linux
+      and macOS red as before (SV119).
 
 ## What is out there
 

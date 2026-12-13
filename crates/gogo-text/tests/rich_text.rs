@@ -239,8 +239,8 @@ fn a_run_in_its_own_size_is_laid_out_in_it() {
 }
 
 /// A format that only paints changes no lay-out: a run turned to another
-/// color, underlined, given a background or made bold or italic lays
-/// nothing out again. A color alone is not even shaped again: a renderer
+/// color, struck through, underlined, given a background or made bold or
+/// italic lays nothing out again. A color alone is not even shaped again: a renderer
 /// tints the kept quads by their format.
 ///
 /// Red when a paint format is in the lay-out's key: a hover that recolors
@@ -265,7 +265,10 @@ fn a_format_that_only_paints_lays_nothing_out_again() {
     let _ = e.measure_rich(in_label(hovered.as_rich_str()), width);
     let _ = draw_rich(&mut e, in_label(hovered.as_rich_str()), width, Px(200.0));
     assert_eq!(laid_and_shaped(e.take_work()), (0, 0), "another color: the kept quads");
+    // Struck through first: after a color alone, only its own word keeps
+    // the kept quads from being drawn without its line.
     for format in [
+        TextFormat { is_struck_through: true, ..TextFormat::PLAIN },
         TextFormat { is_underlined: true, ..TextFormat::PLAIN },
         TextFormat { background: Some(color(0xFFFF00)), ..TextFormat::PLAIN },
         TextFormat { is_bold: true, ..TextFormat::PLAIN },
@@ -338,6 +341,34 @@ fn an_underline_and_a_background_cover_their_run() {
         assert!(glyph.x >= background.x - Px(1.0) && glyph.x + glyph.w <= background.x + background.w + Px(1.0), "{glyph:?} inside {background:?}");
         assert!(glyph.y >= background.y && glyph.y + glyph.h <= background.y + background.h + Px(1.0), "{glyph:?} inside {background:?}");
     }
+}
+
+/// A line through words (`~~words~~`) crosses its run's letters, between
+/// their top and their bottom, from its first letter to its last; words
+/// with none have no line.
+///
+/// Red when the line is not made, sits under or over the letters, or
+/// reaches the words beside them.
+#[test]
+fn a_line_through_crosses_its_runs_letters() {
+    let (mut e, _) = engine();
+    let mut rich: RichText = RichText::new();
+    // No letter below the baseline: a line under the words is below them.
+    rich.push("keep ");
+    rich.push_with("note", &TextFormat { is_struck_through: true, ..TextFormat::PLAIN });
+    rich.push(" here");
+    let (glyphs, rects) = draw_rich(&mut e, in_label(rich.as_rich_str()), None, Px(0.0));
+    assert_eq!(rects.len(), 1, "{rects:?}");
+    let line: RunRect = rects[0];
+    assert!(line.kind == RunRectKind::Strikethrough && line.format == FormatId::new(1), "{line:?}");
+    let note = || glyphs.iter().filter(|glyph| glyph.format == FormatId::new(1));
+    let left: Px = note().map(|glyph| glyph.x).fold(Px(f32::MAX), Px::min);
+    let right: Px = note().map(|glyph| glyph.x + glyph.w).fold(Px(0.0), Px::max);
+    let top: Px = note().map(|glyph| glyph.y).fold(Px(f32::MAX), Px::min);
+    let bottom: Px = note().map(|glyph| glyph.y + glyph.h).fold(Px(0.0), Px::max);
+    assert!((line.x - left).abs() <= Px(2.0) && (line.x + line.w - right).abs() <= Px(3.0), "the line spans the word: {line:?}, letters {left}..{right}");
+    assert!(line.y > top && line.y + line.h < bottom, "through the letters: {line:?}, letters {top}..{bottom}");
+    assert!(line.h >= Px(1.0) && line.h <= Px(3.0));
 }
 
 /// A label's scale (a node scaled by an anim) multiplies a format's own

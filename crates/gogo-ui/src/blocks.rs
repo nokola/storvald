@@ -40,6 +40,40 @@ pub enum BlockKind {
     /// until the picture's size is known, then the picture, as wide as
     /// the text at most.
     Picture,
+    /// A row of a table (`| a | b |`): its cells' words, a tab between
+    /// two cells, as many cells as its table has columns
+    /// (`Blocks::table_columns`). `is_head`: the table's first row, its
+    /// words bold.
+    TableRow { is_head: bool },
+}
+
+/// What a Label shows between two cells of a table's row: it lays its
+/// text out as one, with no columns.
+pub(crate) const TABLE_CELL_GAP: &str = "  |  ";
+
+/// Adds `text` to `out` in `format`, each tab in it as `tab` when given.
+fn push_text(out: &mut RichText, text: &str, format: &TextFormat, tab: Option<&str>) {
+    match tab {
+        Some(tab) if text.contains('\t') => {
+            for (at, piece) in text.split('\t').enumerate() {
+                if at > 0 {
+                    out.push_with(tab, format);
+                }
+                out.push_with(piece, format);
+            }
+        }
+        _ => out.push_with(text, format),
+    }
+}
+
+/// A table of a text's (Markdown's `| a | b |`): its rows are the blocks
+/// from `first_block` on, while they are rows, each starting a table only
+/// when it is a head; its columns' alignments, `aligns` in
+/// `Blocks::table_aligns`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct BlockTable {
+    first_block: u32,
+    aligns: (u32, u32),
 }
 
 /// A picture as a text shows it in place of its words: its key, its own
@@ -303,6 +337,10 @@ pub struct Blocks {
     /// Needed so `link_url` finds a link by its place while it is not: a
     /// press on one of a long text's 25,000 links searches none of them.
     are_links_out_of_id_order: bool,
+    /// Each table (`push_table`), in the order of the text.
+    tables: Vec<BlockTable>,
+    /// Each table's columns' alignments, the tables one after another.
+    table_aligns: Vec<TextAlign>,
 }
 
 impl Blocks {
@@ -322,6 +360,66 @@ impl Blocks {
         self.pictures.clear();
         self.link_runs.clear();
         self.are_links_out_of_id_order = false;
+        self.tables.clear();
+        self.table_aligns.clear();
+    }
+
+    /// Starts a table whose columns sit as `aligns` says: the next block
+    /// is its head row (`BlockKind::TableRow`), and the rows after it are
+    /// its own.
+    ///
+    /// WARNING: stops the program past 4 G blocks or columns.
+    pub fn push_table(&mut self, aligns: impl Iterator<Item = TextAlign>) {
+        let first_block: u32 = u32::try_from(self.blocks.len()).expect("4 G blocks or less");
+        let start: u32 = u32::try_from(self.table_aligns.len()).expect("4 G columns or less");
+        self.table_aligns.extend(aligns);
+        let end: u32 = u32::try_from(self.table_aligns.len()).expect("4 G columns or less");
+        self.tables.push(BlockTable { first_block, aligns: (start, end) });
+    }
+
+    /// The table block `index` is a row of, by its place among the tables;
+    /// `None` for a block that is no row.
+    pub(crate) fn table_of(&self, index: usize) -> Option<usize> {
+        if !matches!(self.blocks.get(index)?.kind, BlockKind::TableRow { .. }) {
+            return None;
+        }
+        self.tables.partition_point(|table| table.first_block as usize <= index).checked_sub(1)
+    }
+
+    /// The columns' alignments of the table block `index` is a row of:
+    /// as many as each of its rows has cells. Empty for a block that is
+    /// no row.
+    pub fn table_columns(&self, index: usize) -> &[TextAlign] {
+        match self.table_of(index) {
+            Some(table) => {
+                let (start, end): (u32, u32) = self.tables[table].aligns;
+                &self.table_aligns[start as usize..end as usize]
+            }
+            None => &[],
+        }
+    }
+
+    /// The blocks that are the rows of table `table`, head first.
+    pub(crate) fn table_rows(&self, table: usize) -> std::ops::Range<usize> {
+        let first: usize = self.tables[table].first_block as usize;
+        let mut end: usize = first + 1;
+        while end < self.blocks.len() && self.blocks[end].kind == (BlockKind::TableRow { is_head: false }) {
+            end += 1;
+        }
+        first..end.min(self.blocks.len())
+    }
+
+    /// Where each cell of row `index` sits in its letters, from the
+    /// block's start: the words between two tabs.
+    pub(crate) fn cells_of(&self, index: usize) -> impl Iterator<Item = (usize, usize)> + '_ {
+        let start: usize = self.letters_start(index);
+        let letters: &str = &self.text[start..self.letters_end(index)];
+        let mut from: usize = 0;
+        letters.split('\t').map(move |cell| {
+            let at: (usize, usize) = (from, from + cell.len());
+            from += cell.len() + 1;
+            at
+        })
     }
 
     pub fn len(&self) -> usize {
@@ -483,7 +581,13 @@ impl Blocks {
 
     /// The pictures of block `index`, in the order of its words.
     pub(crate) fn pictures_of(&self, index: usize) -> &[BlockPicture] {
-        let (start, end): (usize, usize) = (self.letters_start(index), self.letters_end(index));
+        self.pictures_in(self.letters_start(index), self.letters_end(index))
+    }
+
+    /// The pictures whose words start in bytes `start` to `end` of
+    /// `letters`, in the order of the words: a block's, or a table
+    /// cell's.
+    pub(crate) fn pictures_in(&self, start: usize, end: usize) -> &[BlockPicture] {
         let first: usize = self.pictures.partition_point(|picture| (picture.start as usize) < start);
         let last: usize = self.pictures.partition_point(|picture| (picture.start as usize) < end);
         &self.pictures[first..last.max(first)]
@@ -567,6 +671,9 @@ impl Blocks {
     /// Needed so a text read again keeps the laid-out height of each block
     /// it left as it was (`Document`): a reply that grows changes its
     /// last block, not the ones before.
+    ///
+    /// WARNING: a table's row the same alone is not enough to keep it:
+    /// another row's words can move its columns (`is_same_table`).
     pub(crate) fn is_same_block(&self, index: usize, other: &Blocks, other_index: usize) -> bool {
         let (kind, rich): (BlockKind, RichStr<'_>) = self.block(index);
         let (other_kind, other_rich): (BlockKind, RichStr<'_>) = other.block(other_index);
@@ -575,6 +682,24 @@ impl Blocks {
             && rich.runs().len() == other_rich.runs().len()
             && rich.runs().iter().zip(other_rich.runs()).all(|(run, other_run)| run.len == other_run.len && rich.format(run.format) == other_rich.format(other_run.format))
             && self.are_same_pictures(index, other, other_index)
+    }
+
+    /// Whether table `table` lays out as the table at the same place in
+    /// `other` does: the same rows, each with the same words. Its columns'
+    /// alignments move no word to another line.
+    ///
+    /// Returns `other`'s place for the table among its tables; `None` when
+    /// it is not the same.
+    pub(crate) fn is_same_table(&self, table: usize, other: &Blocks) -> Option<usize> {
+        let rows: std::ops::Range<usize> = self.table_rows(table);
+        let other_table: usize = other.table_of(rows.start)?;
+        let is_same: bool = other.table_rows(other_table) == rows && rows.clone().all(|row| self.is_same_block(row, other, row));
+        is_same.then_some(other_table)
+    }
+
+    /// How many tables the text has.
+    pub(crate) fn table_count(&self) -> usize {
+        self.tables.len()
     }
 
     /// Whether block `index`'s pictures are block `other_index`'s of
@@ -611,7 +736,34 @@ impl Blocks {
         let first_link: usize = self.link_runs.partition_point(|(run, _)| *run < block.runs_start);
         let mut next_link: usize = first_link;
         let mut next: Nexts = Nexts { next_box: &mut next_box, next_picture: &mut next_picture, next_link: &mut next_link };
-        self.push_words(index, out, &mut next, pictures);
+        self.push_words(index, (block.text_start as usize, usize::MAX), out, &mut next, pictures, None);
+        let mut set: Option<LinkId> = None;
+        for &(_, link) in &self.link_runs[first_link..next_link] {
+            if set != Some(link)
+                && let Some(url) = self.link_url(link)
+            {
+                out.set_link_url(link, url);
+            }
+            set = Some(link);
+        }
+    }
+
+    /// `write_block_with` of the words of block `index` from byte `from`
+    /// to `to` of its letters, from the block's start: one cell of a
+    /// table's row (`cells_of`).
+    ///
+    /// Needed by a Document, which lays each cell of a row out in its
+    /// column.
+    pub(crate) fn write_cell_with(&self, index: usize, from: usize, to: usize, out: &mut RichText, pictures: &dyn Fn(&str) -> Option<PictureBox>) {
+        out.clear();
+        let block: Block = self.blocks[index];
+        let (lo, hi): (usize, usize) = (block.text_start as usize + from, block.text_start as usize + to);
+        let mut next_box: usize = self.boxes.partition_point(|(at, _)| (*at as usize) < lo);
+        let mut next_picture: usize = self.pictures.partition_point(|picture| (picture.start as usize) < lo);
+        let first_link: usize = self.link_runs.partition_point(|(run, _)| *run < block.runs_start);
+        let mut next_link: usize = first_link;
+        let mut next: Nexts = Nexts { next_box: &mut next_box, next_picture: &mut next_picture, next_link: &mut next_link };
+        self.push_words(index, (lo, hi), out, &mut next, pictures, None);
         let mut set: Option<LinkId> = None;
         for &(_, link) in &self.link_runs[first_link..next_link] {
             if set != Some(link)
@@ -632,18 +784,29 @@ impl Blocks {
         }
     }
 
-    /// Adds block `index`'s words to `out`: each run in its format, a
-    /// link's words pressing their link (`Tap::Link`), a box at its letter,
-    /// a picture `pictures` knows in its words' place. `next` holds where
-    /// `boxes`, `pictures` and `link_runs` are read from, at or before the
-    /// block's first; each is left past the block's last.
-    fn push_words(&self, index: usize, out: &mut RichText, next: &mut Nexts<'_>, pictures: &dyn Fn(&str) -> Option<PictureBox>) {
+    /// Adds block `index`'s words from byte `range.0` to `range.1` of
+    /// `letters` (past its end: to the block's end) to `out`: each run in
+    /// its format, a link's words pressing their link (`Tap::Link`), a box
+    /// at its letter, a picture `pictures` knows in its words' place, and
+    /// each tab as `tab` when given (a Label's table row). `next` holds
+    /// where `boxes`, `pictures` and `link_runs` are read from, at or
+    /// before the range's first; each is left past its last.
+    fn push_words(&self, index: usize, range: (usize, usize), out: &mut RichText, next: &mut Nexts<'_>, pictures: &dyn Fn(&str) -> Option<PictureBox>, tab: Option<&str>) {
         let block: Block = self.blocks[index];
         let (_, runs_end): (usize, usize) = self.ends(index);
+        let (lo, hi): (usize, usize) = range;
         let mut start: usize = block.text_start as usize;
         for run_index in block.runs_start as usize..runs_end {
             let run: TextRun = self.runs[run_index];
-            let end: usize = start + run.len as usize;
+            let run_end: usize = start + run.len as usize;
+            if start >= hi {
+                break;
+            }
+            if run_end <= lo {
+                start = run_end;
+                continue;
+            }
+            let end: usize = run_end.min(hi);
             while self.link_runs.get(*next.next_link).is_some_and(|(run, _)| (*run as usize) < run_index) {
                 *next.next_link += 1;
             }
@@ -663,7 +826,7 @@ impl Blocks {
                 }
                 None => plain,
             };
-            let mut from: usize = start;
+            let mut from: usize = start.max(lo);
             loop {
                 let next_box: Option<(u32, NodeId)> = self.boxes.get(*next.next_box).copied().filter(|(at, _)| (*at as usize) < end);
                 let next_picture: Option<BlockPicture> = self.pictures.get(*next.next_picture).copied().filter(|picture| (picture.start as usize) < end);
@@ -691,8 +854,8 @@ impl Blocks {
                     _ => break,
                 }
             }
-            out.push_with(&self.text[from..end], format);
-            start = end;
+            push_text(out, &self.text[from..end], format, tab);
+            start = run_end;
         }
     }
 
@@ -734,7 +897,7 @@ impl Blocks {
         for index in 0..self.blocks.len() {
             let kind: BlockKind = self.blocks[index].kind;
             if let Some(before) = previous {
-                let is_tight: bool = matches!((before, kind), (BlockKind::ListItem { .. }, BlockKind::ListItem { .. }) | (BlockKind::Line, BlockKind::Line));
+                let is_tight: bool = matches!((before, kind), (BlockKind::ListItem { .. }, BlockKind::ListItem { .. }) | (BlockKind::Line, BlockKind::Line) | (BlockKind::TableRow { .. }, BlockKind::TableRow { is_head: false }));
                 out.push(if is_tight { "\n" } else { "\n\n" });
             }
             previous = Some(kind);
@@ -761,10 +924,13 @@ impl Blocks {
                     }
                 }
                 BlockKind::Rule => out.push("———"),
-                BlockKind::Paragraph | BlockKind::Heading(_) | BlockKind::Code | BlockKind::Line | BlockKind::Picture => {}
+                BlockKind::Paragraph | BlockKind::Heading(_) | BlockKind::Code | BlockKind::Line | BlockKind::Picture | BlockKind::TableRow { .. } => {}
             }
             let mut next: Nexts = Nexts { next_box: &mut next_box, next_picture: &mut next_picture, next_link: &mut next_link };
-            self.push_words(index, out, &mut next, pictures);
+            // A Label lays its text out as one: a row's cells on one line,
+            // apart.
+            let tab: Option<&str> = matches!(kind, BlockKind::TableRow { .. }).then_some(TABLE_CELL_GAP);
+            self.push_words(index, (self.blocks[index].text_start as usize, usize::MAX), out, &mut next, pictures, tab);
         }
         for &(link, start, len) in &self.links {
             out.set_link_url(link, &self.urls[start as usize..(start + len) as usize]);
