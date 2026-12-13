@@ -1,6 +1,6 @@
-# `leave_and_come_back` at commit 760c2329b8601196975d3c3095b1b33a5e10b602: instructions by function, 99272 in all.
+# `leave_and_come_back` at commit 42825b362f981168cc549b46517f86bb43bd5811: instructions by function, 99073 in all.
 # A function's own code only: what it calls is counted at the called function.
-10309 _int_free_merge_chunk
+10348 _int_free_merge_chunk
 7814 free
 6498 <gogo_ui::runtime::Runtime>::tick
 5057 <turbodot::program::Program<storvald_perf::AppState>>::frame
@@ -12,11 +12,11 @@
 2488 <turbodot::pages::PageUi>::frame
 2326 __memcpy_avx_unaligned_erms
 2227 _int_free_chunk
-2114 __memcmp_avx2_movbe
 2086 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
+1986 __memcmp_avx2_movbe
 1968 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
-1921 unlink_chunk.isra.0
 1855 <gogo_ui::runtime::Runtime>::root_pose
+1805 unlink_chunk.isra.0
 1689 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::dealloc
 1512 <gogo_ui::input::Input>::tick
 1329 core::ptr::drop_glue::<gogo_ui::layout::Tables>
@@ -40,7 +40,7 @@
 617 <alloc::vec::Vec<gogo_ui::anim::Player> as core::ops::drop::Drop>::drop
 573 <gogo_ui::runtime::Resolved>::follow
 560 roundf
-546 <gogo_ui::layout::LayoutCache>::patch
+552 <gogo_ui::layout::LayoutCache>::patch
 520 <turbodot::pages::PageUi>::root_pose
 501 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 439 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>

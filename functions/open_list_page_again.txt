@@ -1,4 +1,4 @@
-# `open_list_page_again` at commit 760c2329b8601196975d3c3095b1b33a5e10b602: instructions by function, 1741893 in all.
+# `open_list_page_again` at commit 42825b362f981168cc549b46517f86bb43bd5811: instructions by function, 1741874 in all.
 # A function's own code only: what it calls is counted at the called function.
 251258 _int_malloc
 159222 <gogo_ui::runtime::Watchers>::extend
@@ -14,7 +14,7 @@
 41300 alloc::fmt::format::format_inner
 33600 core::fmt::write
 33026 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
-32959 __memcmp_avx2_movbe
+32940 __memcmp_avx2_movbe
 31900 <gogo_ui::runtime::Runtime>::bind_slot
 27623 <core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<bool, <alloc::vec::Vec<bool>>::extend_trusted<core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>::{closure#0}>::{closure#0}>
 27000 <alloc::string::String as core::fmt::Write>::write_str
