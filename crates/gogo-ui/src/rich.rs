@@ -246,14 +246,6 @@ impl TaskMark {
     /// Needed by every renderer, so the box looks the same on the first
     /// frame (drawn on the CPU) and every frame after.
     pub const LINE_SHARE: f32 = 0.1;
-
-    /// A check mark's three points, as shares of its box's width and
-    /// height: a short stroke down to the middle one, then a long one up.
-    pub const CHECK_POINTS: [[f32; 2]; 3] = [[0.22, 0.52], [0.42, 0.72], [0.78, 0.30]];
-
-    /// A check mark's line, as a share of its box's side: a little
-    /// heavier than the box's, so it reads at a glance.
-    pub const CHECK_LINE_SHARE: f32 = 0.13;
 }
 
 /// The size a picture's box takes in a line at most `max_width` wide: its

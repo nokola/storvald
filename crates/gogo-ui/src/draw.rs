@@ -59,6 +59,10 @@ pub enum Draw {
     /// dash/gap pairs is one Arc per pair, all over the same period.
     Arc { rect: RectEpx, color: Color_Straight_Srgb_4xU8_RGBA, from: f32, sweep: f32, thickness: Epx, dash: (f32, f32, f32) },
     Circle { rect: RectEpx, color: Color_Straight_Srgb_4xU8_RGBA, border: Epx, border_color: Color_Straight_Srgb_4xU8_RGBA },
+    /// A check mark across `rect` in `color`, its strokes `thickness`
+    /// wide: two strokes through `CHECK_MARK_POINTS`. A checked `Check`
+    /// draws one in its box.
+    CheckMark { rect: RectEpx, color: Color_Straight_Srgb_4xU8_RGBA, thickness: Epx },
     /// `image` is the build-wide image id (`source=`); the renderer
     /// indexes its texture slots by it. `window` is the texture rectangle
     /// shown (`window=`, texture pixels; `None` = all of it) — the fit
@@ -168,6 +172,7 @@ impl Draw {
             Draw::QuadCorners { rect, color, corners, border, border_color } => Draw::QuadCorners { rect: mv(rect), color: fade(color), corners: *corners, border: *border, border_color: fade(border_color) },
             Draw::Arc { rect, color, from, sweep, thickness, dash } => Draw::Arc { rect: mv(rect), color: fade(color), from: *from, sweep: *sweep, thickness: *thickness, dash: *dash },
             Draw::Circle { rect, color, border, border_color } => Draw::Circle { rect: mv(rect), color: fade(color), border: *border, border_color: fade(border_color) },
+            Draw::CheckMark { rect, color, thickness } => Draw::CheckMark { rect: mv(rect), color: fade(color), thickness: *thickness },
             Draw::Image { rect, image, tint, fit, window, sampling } => Draw::Image { rect: mv(rect), image: *image, tint: fade(tint), fit: *fit, window: *window, sampling: *sampling },
             Draw::Gradient { rect, kind, angle, corner, period, stops } => Draw::Gradient { rect: mv(rect), kind: *kind, angle: *angle, corner: *corner, period: *period, stops: *stops },
             Draw::GradientStop { pos, color } => Draw::GradientStop { pos: *pos, color: fade(color) },
@@ -205,7 +210,7 @@ impl Draw {
         let clear = |c: &Color_Straight_Srgb_4xU8_RGBA| c.0[3] == 0;
         match self {
             Draw::Quad { color, border, border_color, .. } | Draw::QuadCorners { color, border, border_color, .. } | Draw::Circle { color, border, border_color, .. } => clear(color) && (*border <= Epx(0.0) || clear(border_color)),
-            Draw::Arc { color, .. } | Draw::Text { color, .. } | Draw::RichText { color, .. } | Draw::TextStretch { color, .. } => clear(color),
+            Draw::Arc { color, .. } | Draw::CheckMark { color, .. } | Draw::Text { color, .. } | Draw::RichText { color, .. } | Draw::TextStretch { color, .. } => clear(color),
             Draw::Image { tint, .. } => clear(tint),
             _ => false,
         }
@@ -235,8 +240,18 @@ pub const DEFAULT_BUTTON_BACKGROUND: Color_Straight_Srgb_4xU8_RGBA = Color_Strai
 pub const MARK_BORDER_EPX: Epx = Epx(1.5);
 /// The Radio's inner dot when selected.
 pub const RADIO_DOT_EPX: Epx = Epx(10.0);
-/// The Check's inner square when selected.
-pub const CHECK_DOT_EPX: Epx = Epx(10.0);
+
+/// A check mark's three points (`Draw::CheckMark`), as shares of its
+/// box's width and height: a short stroke down to the middle one, then a
+/// long one up.
+///
+/// Needed by every renderer, so a check mark looks the same on the first
+/// frame (drawn on the CPU) and every frame after.
+pub const CHECK_MARK_POINTS: [[f32; 2]; 3] = [[0.22, 0.52], [0.42, 0.72], [0.78, 0.30]];
+
+/// A check mark's strokes, as a share of its box's side: a 20 box's
+/// mark is 2.6 wide.
+pub const CHECK_MARK_LINE_SHARE: f32 = 0.13;
 /// The Toggle's knob, inset 2 in the pill.
 pub const TOGGLE_KNOB_EPX: Epx = Epx(18.0);
 /// The Toggle pill when off (`gray`); on = `accent`.
@@ -861,14 +876,24 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                 // accent = purple }` while every other use of the word
                 // followed.
                 let accent = mul_alpha(res.color(page, id, PropKey::Color).or_else(|| palette_color("accent")).unwrap_or(DEFAULT_TEXT_COLOR), opacity);
-                let (mw, mh): (Epx, Epx) = if node.kind == Kind::Toggle { (TOGGLE_PILL.w, TOGGLE_PILL.h) } else { (CHECK_BOX_EPX, CHECK_BOX_EPX) };
+                // A Check smaller than its box draws a smaller box: a
+                // task's Check in a line of text is the line's size.
+                let check_side: Epx = CHECK_BOX_EPX.min(text_rect.w).min(text_rect.h).max(Epx::ZERO);
+                let (mw, mh): (Epx, Epx) = match node.kind {
+                    Kind::Toggle => (TOGGLE_PILL.w, TOGGLE_PILL.h),
+                    Kind::Check => (check_side, check_side),
+                    _ => (CHECK_BOX_EPX, CHECK_BOX_EPX),
+                };
                 let mark = RectEpx { x: text_rect.x, y: text_rect.y + (text_rect.h - mh) / 2.0, w: mw, h: mh };
                 match node.kind {
                     Kind::Check => {
-                        push_shown(out, Draw::Quad { rect: mark, color: if selected { accent } else { Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT }, corner: Epx(2.0), border: MARK_BORDER_EPX, border_color: white });
+                        // The box's edge in the Check's text color, so it
+                        // shows on a light plate as on a dark one; checked,
+                        // all accent with a white check mark in it.
+                        let edge: Color_Straight_Srgb_4xU8_RGBA = if selected { accent } else { text_color() };
+                        push_shown(out, Draw::Quad { rect: mark, color: if selected { accent } else { Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT }, corner: Epx(2.0), border: MARK_BORDER_EPX, border_color: edge });
                         if selected {
-                            let inset = (CHECK_BOX_EPX - CHECK_DOT_EPX) / 2.0;
-                            push_shown(out, Draw::Quad { rect: mark.inset(EdgesEpx { left: inset, top: inset, right: inset, bottom: inset }), color: white, corner: Epx(1.0), border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
+                            push_shown(out, Draw::CheckMark { rect: mark, color: white, thickness: Epx(mark.w.0 * CHECK_MARK_LINE_SHARE) });
                         }
                     }
                     Kind::Radio => {

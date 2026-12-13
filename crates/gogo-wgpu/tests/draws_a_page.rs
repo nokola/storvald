@@ -1086,6 +1086,55 @@ fn a_rich_label_draws_each_run_in_its_format() {
     assert!(longest_white_row * 10 > (right - left) * 7, "an underline across the run: {longest_white_row} of {} pixels", right - left);
 }
 
+/// Two native Checks on a light plate: a checked one, 40 epx with no
+/// text, and an unchecked one beside it.
+const PAGE_CHECKS: &str = r#"
+theme {
+    accent = #2060FF
+}
+View card {
+    Panel plate width=160, height=100, background=#F0F0F0, halign=left, valign=top {
+        Row row spacing=20, halign=left, valign=top {
+            Check hello 40x40, selected=true
+            Check off 40x40, font_color=#202020
+        }
+    }
+}
+"#;
+
+/// A native Check draws on a light plate: checked, an accent box with a
+/// white check mark through its lower middle; unchecked, a box edged in
+/// its dark text color with the plate inside.
+///
+/// Red when the renderer leaves a check mark out, or an unchecked box is
+/// edged in white (it vanishes on the plate).
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn a_native_check_draws_a_check_mark_and_shows_on_a_light_plate() {
+    const PLATE: [u8; 4] = [0xF0, 0xF0, 0xF0, 0xFF];
+    const ACCENT: [u8; 4] = [0x20, 0x60, 0xFF, 0xFF];
+    const WHITE: [u8; 4] = [0xFF, 0xFF, 0xFF, 0xFF];
+    let (device, queue) = device();
+    let text: RefCell<TextEngine> = engine();
+    let mut ui: UiRenderer = UiRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm, None);
+    let (pixels, on) = drawn_tile(PAGE_CHECKS, &mut ui, &device, &queue, &text);
+    let at = |x: f32, y: f32| -> [u8; 4] {
+        let i: usize = ((y as u32 * TILE.w + x as u32) * 4) as usize;
+        [pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]]
+    };
+    // The 20 box sits at the Check's left, in the middle of its height.
+    let (left, top): (f32, f32) = (on.x.0, on.y.0 + 10.0);
+    let [[_, _], [x, y], [_, _]] = gogo_ui::draw::CHECK_MARK_POINTS;
+    assert_eq!(at(left + x * 20.0, top + y * 20.0), WHITE, "a white check mark where its strokes meet");
+    assert_eq!(at(left + 10.0, top + 4.0), ACCENT, "accent around the check mark");
+    // The unchecked Check, 20 to the right: its box's left edge is dark,
+    // its middle is the plate.
+    let off_left: f32 = left + 60.0;
+    let edge: [u8; 4] = at(off_left + 0.5, top + 10.0);
+    assert!(edge[0] < 0x90 && edge[1] < 0x90 && edge[2] < 0x90, "a dark edge on the light plate: {edge:?}");
+    assert_eq!(at(off_left + 10.0, top + 10.0), PLATE, "the plate inside an unchecked box");
+}
+
 /// A task's box in a line (Markdown's `- [ ]`, `- [x]`) is drawn in its
 /// letter's color: a square's outline with the plate showing inside, and
 /// for a task done a check mark through the square's lower middle.
@@ -1132,7 +1181,7 @@ fn a_tasks_box_is_drawn_with_its_check_mark_once_done() {
     };
     // The check mark's lowest point, where its two strokes meet.
     let corner_of_check = |[left, top, right, bottom]: [u32; 4]| -> (u32, u32) {
-        let [[_, _], [x, y], [_, _]] = TaskMark::CHECK_POINTS;
+        let [[_, _], [x, y], [_, _]] = gogo_ui::draw::CHECK_MARK_POINTS;
         (left + (x * (right - left) as f32).round() as u32, top + (y * (bottom - top) as f32).round() as u32)
     };
     let to_do: [u32; 4] = edges(RED);

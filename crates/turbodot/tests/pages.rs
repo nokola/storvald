@@ -639,7 +639,7 @@ fn the_cpu_draws_a_tasks_box_with_its_check_mark_once_done() {
     };
     // The check mark's lowest point, where its two strokes meet.
     let corner_of_check = |[left, top, right, bottom]: [u32; 4]| -> (u32, u32) {
-        let [[_, _], [x, y], [_, _]] = gogo_ui::TaskMark::CHECK_POINTS;
+        let [[_, _], [x, y], [_, _]] = gogo_ui::draw::CHECK_MARK_POINTS;
         (left + (x * (right - left) as f32).round() as u32, top + (y * (bottom - top) as f32).round() as u32)
     };
     let to_do: [u32; 4] = edges(RED);
@@ -651,6 +651,38 @@ fn the_cpu_draws_a_tasks_box_with_its_check_mark_once_done() {
     let (x, y) = corner_of_check(done);
     assert_eq!(at(x, y), GREEN, "a check mark in a task done");
     assert_eq!(at((done[0] + done[2]) / 2, done[1] + (done[3] - done[1]) / 5), PLATE, "the plate around a check mark, not a filled box");
+}
+
+/// The CPU draws a native Check as the GPU does: checked, an accent box
+/// with a white check mark through its lower middle.
+///
+/// Red when the CPU leaves out a Check's check mark
+/// (`Draw::CheckMark`).
+#[cfg(all(feature = "gpu", target_os = "windows"))]
+#[test]
+fn the_cpu_draws_a_checked_checks_check_mark() {
+    const ACCENT: [u8; 3] = [0x20, 0x60, 0xFF];
+    const WHITE: [u8; 3] = [0xFF, 0xFF, 0xFF];
+    let assets: UiAssets = assets();
+    let mut stack: PageStack = PageStack::new();
+    stack.add(PageUi::new(page(r#"
+theme {
+    accent = #2060FF
+}
+View page background=#F0F0F0 {
+    Layers all width=fill, height=fill {
+        Check done 40x40, selected=true, halign=left, valign=top
+    }
+}
+"#)));
+    stack.frame(0.0, SIZE, EPX, &platform(), &assets);
+    let lists: Vec<(&[gogo_ui::Draw], &Page)> = stack.draws().into_iter().map(|(draws, page, _)| (draws, page)).collect();
+    let picture: turbodot::Picture = turbodot::debug_cpu_picture_of_lists(&lists, &mut assets.text.borrow_mut(), None, EPX, SIZE);
+    let at = |x: f32, y: f32| -> [u8; 3] { let pixel: [u8; 4] = picture.at(x as u32, y as u32); [pixel[0], pixel[1], pixel[2]] };
+    // The 20 box sits at the Check's left, in the middle of its height.
+    let [[_, _], [x, y], [_, _]] = gogo_ui::draw::CHECK_MARK_POINTS;
+    assert_eq!(at(x * 20.0, 10.0 + y * 20.0), WHITE, "a white check mark where its strokes meet");
+    assert_eq!(at(10.0, 14.0), ACCENT, "accent around the check mark");
 }
 
 /// The CPU draws a line through struck words (`~~words~~`), as the GPU

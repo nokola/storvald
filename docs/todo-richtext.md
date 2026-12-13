@@ -3647,6 +3647,17 @@ For goal 5, PROPOSED by Claude, not agreed:
   - Step 1 DONE 2026-12-13 (Claude): the `task` line takes `size` alone;
     `task color=` builds with G6009 (`a_tasks_box_takes_its_text_themes_
     look`).
+  - Step 2 DONE 2026-12-13 (Claude): `Draw::CheckMark { rect, color,
+    thickness }`, its shape in `draw::CHECK_MARK_POINTS` and
+    `CHECK_MARK_LINE_SHARE` (moved from `TaskMark`), drawn by gogo-wgpu's
+    check kind and TurboDot's CPU frame. The native Check edges its box
+    in its text color, fills it with accent and draws a white check mark
+    when checked, and draws its box no bigger than itself. Checks, each
+    red with its part broken: `check_look.rs`,
+    `a_native_check_draws_a_check_mark_and_shows_on_a_light_plate`
+    (gogo-wgpu, GPU), `the_cpu_draws_a_checked_checks_check_mark`
+    (TurboDot). The spec's "Default look" and gogo-design updated. A
+    native Radio keeps its white ring: FanRust's SV160.
 
 - P1 · <span style='color:lightgreen'>DONE</span> · **RT23: A picture the build holds never shows in a TurboDot text.**
   A picture the build holds (`res://…`) is decoded and sent to the GPU in

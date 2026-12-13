@@ -235,8 +235,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     if (kind == 9.0) {
         // A check mark: two strokes of `thickness` through three points
         // at shares of the quad, down to the middle one, then up. The
-        // points are gogo-ui's `TaskMark::CHECK_POINTS`: keep the two the
-        // same.
+        // points are gogo-ui's `draw::CHECK_MARK_POINTS`: keep the two
+        // the same.
         let a = vec2<f32>(0.22, 0.52) * in.size;
         let b = vec2<f32>(0.42, 0.72) * in.size;
         let c = vec2<f32>(0.78, 0.30) * in.size;

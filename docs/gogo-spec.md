@@ -2055,8 +2055,11 @@ Sizes are epx. `accent` and `gray` are the palette's words.
   Button holding its own content spells its own padding. The default is
   decided once, at build, so layout and draw inset by the same number
   (decided 2026-08-30).
-- **Check** — a 20 box, 1.5 white outline; selected fills `accent` and
-  draws a white 10 square inside. Mark, then 8 of air, then the text.
+- **Check** — a 20 box (smaller in a smaller Check), edged 1.5 in the
+  Check's text color, so it shows on a light plate as on a dark one;
+  selected, the box is all `accent` with a white check mark in it
+  (`Draw::CheckMark`; decided 2026-12-13, docs/todo-richtext.md RT25).
+  Mark, then 8 of air, then the text.
 - **Radio** — a 20 ring, same outline; selected draws an `accent` 10
   dot. Same mark-then-text run.
 - **Toggle** — a 44×22 pill, `gray` off / `accent` on, with a white 18

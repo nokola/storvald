@@ -520,8 +520,8 @@ const KIND_ARC: f32 = 7.0;
 /// the radii are sent in the uv slot (unused for untextured quads).
 const KIND_RECT4: f32 = 8.0;
 const KIND_IMAGE: f32 = 5.0;
-/// A check mark across its quad (a task done in Markdown), its stroke's
-/// thickness in `params[0]`.
+/// A check mark across its quad (`Draw::CheckMark`, a task done in
+/// Markdown), its strokes' thickness in `params[0]`.
 const KIND_CHECK: f32 = 9.0;
 const NO_UV: [f32; 4] = [0.0; 4];
 
@@ -1473,6 +1473,9 @@ impl UiRenderer {
                 Draw::Circle { rect, color, border, border_color } => {
                     self.push_quad(current, Quad { rect: px(rect), color: color.to_f32(), border_color: border_color.to_f32(), params: [0.0, to_px(*border), KIND_CIRCLE, 0.0], uv: NO_UV, rot, wedge, swing, eye });
                 }
+                Draw::CheckMark { rect, color, thickness } => {
+                    self.push_quad(current, Quad { rect: px_box(rect), color: color.to_f32(), border_color: [0.0; 4], params: [to_px(*thickness), 0.0, KIND_CHECK, 0.0], uv: NO_UV, rot, wedge, swing, eye });
+                }
                 Draw::Gradient { rect, kind, angle, corner, period, stops } => {
                     let count: usize = *stops as usize;
                     let list: &[Draw] = &draws[i..(i + count).min(draws.len())];
@@ -1623,7 +1626,7 @@ impl UiRenderer {
                             let line: f32 = (run_rect.w.0 * TaskMark::LINE_SHARE).max(1.0);
                             self.push_quad(current, Quad { rect: box_rect, color: [0.0; 4], border_color: ink, params: [to_px(line_box.corner) * *scale, line, KIND_RECT, 0.0], uv: NO_UV, rot, wedge, swing, eye });
                             if mark == TaskMark::Done {
-                                self.push_quad(current, Quad { rect: box_rect, color: ink, border_color: [0.0; 4], params: [(run_rect.w.0 * TaskMark::CHECK_LINE_SHARE).max(1.0), 0.0, KIND_CHECK, 0.0], uv: NO_UV, rot, wedge, swing, eye });
+                                self.push_quad(current, Quad { rect: box_rect, color: ink, border_color: [0.0; 4], params: [(run_rect.w.0 * gogo_ui::draw::CHECK_MARK_LINE_SHARE).max(1.0), 0.0, KIND_CHECK, 0.0], uv: NO_UV, rot, wedge, swing, eye });
                             }
                         }
                     }

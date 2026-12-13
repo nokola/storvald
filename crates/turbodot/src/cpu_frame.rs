@@ -350,7 +350,7 @@ impl CpuRenderer {
                             let line: f32 = (run_rect.w.0 * TaskMark::LINE_SHARE).max(1.0);
                             self.fill_box(box_rect, [line_box.corner.0 * scale * *format_scale; 4], [0; 4], line, ink, text);
                             if mark == TaskMark::Done {
-                                self.draw_check(box_rect, ink);
+                                self.draw_check(box_rect, ink, (box_rect[2] * gogo_ui::draw::CHECK_MARK_LINE_SHARE).max(1.0));
                             }
                         }
                     }
@@ -366,6 +366,11 @@ impl CpuRenderer {
                     self.run_rects = run_rects;
                 }
                 Draw::Image { .. } => self.facts.not_drawn.pictures += 1,
+                Draw::CheckMark { rect, color, thickness } => {
+                    let r: [f32; 4] = px(rect, scale);
+                    self.before_box(r, text);
+                    self.draw_check(r, color.0, thickness.0 * scale);
+                }
                 Draw::Arc { .. } => self.facts.not_drawn.arcs += 1,
                 Draw::TextStretch { .. } => self.facts.not_drawn.stretched_texts += 1,
                 Draw::Caret { .. } | Draw::Selection { .. } | Draw::SelHandles { .. } => self.facts.not_drawn.carets_and_selections += 1,
@@ -448,19 +453,19 @@ impl CpuRenderer {
         }
     }
 
-    /// A check mark across `r` in `color` (a task done, in Markdown), as
-    /// the GPU's renderer draws it: two strokes through
-    /// `TaskMark::CHECK_POINTS`.
+    /// A check mark across `r` in `color`, its strokes `thickness` wide
+    /// (`Draw::CheckMark`, a task done in Markdown), as the GPU's renderer
+    /// draws it: two strokes through `CHECK_MARK_POINTS`.
     #[cold]
     #[inline(never)]
-    fn draw_check(&mut self, r: [f32; 4], color: [u8; 4]) {
+    fn draw_check(&mut self, r: [f32; 4], color: [u8; 4], thickness: f32) {
         let mut path: BezPath = BezPath::new();
-        for (index, [x, y]) in TaskMark::CHECK_POINTS.into_iter().enumerate() {
+        for (index, [x, y]) in gogo_ui::draw::CHECK_MARK_POINTS.into_iter().enumerate() {
             let point = ((r[0] + x * r[2]) as f64, (r[1] + y * r[3]) as f64);
             if index == 0 { path.move_to(point) } else { path.line_to(point) }
         }
         self.ctx().set_paint(vello_color(color));
-        self.ctx().set_stroke(Stroke::new((r[2] * TaskMark::CHECK_LINE_SHARE).max(1.0) as f64));
+        self.ctx().set_stroke(Stroke::new(thickness as f64));
         self.ctx().stroke_path(&path);
     }
 

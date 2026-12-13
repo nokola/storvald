@@ -244,8 +244,9 @@ pub fn draw(page: &Page, f: Frame<'_>) -> Vec<Draw>   // a Frame = one frame's l
 - Default look (2026-08-30): the native kinds draw the same numbers on
   every engine, so a bare `Button text="OK"` is one picture everywhere
   (`draw.rs` consts, spec "Default look"): Button plate gray 0.1 at 0.6,
-  no plate under a native mark; Check = 20-epx box, 1.5 white outline,
-  accent fill + white 10-epx square when selected; Radio = 20-epx ring,
+  no plate under a native mark; Check = 20-epx box, a 1.5 outline in its
+  text color, accent fill + a white check mark when selected (2026-12-13,
+  RT25); Radio = 20-epx ring,
   accent 10-epx dot; Toggle = 44×22 pill, `gray` off / `accent` on, white
   18-epx knob; mark then 8 epx then the text; Slider = 4-epx `#5A5A5A`
   track, white 0.6 fill, white 16-epx knob; a colorless Rectangle is
