@@ -1,4 +1,4 @@
-# `scroll_step` at commit 42825b362f981168cc549b46517f86bb43bd5811: instructions by function, 3322333 in all.
+# `scroll_step` at commit 907479dad8fe342f421ecdc110fed4c16f7efd00: instructions by function, 3322229 in all.
 # A function's own code only: what it calls is counted at the called function.
 695494 gogo_ui::draw::walk'2
 636741 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -7,7 +7,7 @@
 383793 <gogo_ui::runtime::Resolved>::prop_by_id
 97355 <gogo_ui::runtime::Resolved>::written_from
 77770 <gogo_ui::layout::LookCopy>::diff
-63814 __memcpy_avx_unaligned_erms
+63712 __memcpy_avx_unaligned_erms
 42491 gogo_ui::runtime::resolve_into
 29381 <gogo_ui::layout::Lay>::show_under
 25326 gogo_ui::runtime::resolve_into::{closure#45}
@@ -37,7 +37,7 @@
 5829 gogo_ui::runtime::push_tail
 4140 roundf
 4098 <gogo_ui::layout::LookCopy>::follow
-3846 gogo_ui::input::scroll_range
+3848 gogo_ui::input::scroll_range
 3267 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 1679 gogo_ui::draw::walk
 1608 <(gogo_ui::page::NodeId, gogo_ui::page::Prop) as core::slice::cmp::SlicePartialEq<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>>::equal_same_length
@@ -55,7 +55,7 @@
 167 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 151 <gogo_ui::draw::DrawCache>::remember
 144 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
-140 <gogo_ui::runtime::Runtime>::frame_retained
+141 <gogo_ui::runtime::Runtime>::frame_retained
 136 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 125 <gogo_ui::layout::LayoutCache>::run
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
@@ -67,10 +67,10 @@
 95 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 93 <gogo_ui::runtime::Runtime>::root_pose
 86 __memset_avx2_unaligned_erms
-85 __memcmp_avx2_movbe
 83 <gogo_ui::input::Input>::touch
-83 gogo_ui::runtime::compose_anim
+82 gogo_ui::runtime::compose_anim
 78 gogo_ui::layout::scroll_axes_of
+77 __memcmp_avx2_movbe
 75 <turbodot::program::Program<storvald_perf::AppState>>::pointer
 75 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 74 <gogo_ui::draw::DrawCache>::run
@@ -97,8 +97,8 @@
 40 core::ptr::drop_glue::<gogo_ui::layout::Tables>
 40 core::slice::sort::stable::driftsort_main::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt, alloc::vec::Vec<gogo_ui::page::NodeId>>
 31 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
+29 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 28 core::slice::sort::stable::quicksort::quicksort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
-25 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 24 gogo_ui::layout::sym_diff_nodes
 22 <turbodot::pages::PageStack>::get
 22 <turbodot::pages::PageStack>::get_mut

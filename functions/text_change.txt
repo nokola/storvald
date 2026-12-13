@@ -1,4 +1,4 @@
-# `text_change` at commit 42825b362f981168cc549b46517f86bb43bd5811: instructions by function, 67475 in all.
+# `text_change` at commit 907479dad8fe342f421ecdc110fed4c16f7efd00: instructions by function, 67481 in all.
 # A function's own code only: what it calls is counted at the called function.
 14961 gogo_ui::draw::walk'2
 8150 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -36,7 +36,7 @@
 160 <gogo_ui::runtime::Resolved>::color_by_id
 150 gogo_ui::draw::shows_a_part
 144 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
-140 <gogo_ui::runtime::Runtime>::frame_retained
+141 <gogo_ui::runtime::Runtime>::frame_retained
 140 roundf
 136 <gogo_text::TextEngine>::measured_keyed
 126 gogo_ui::runtime::resolve_into::{closure#45}
@@ -51,8 +51,8 @@
 95 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 93 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::layout::Memo)>>::extend_trusted::<core::iter::adapters::map::Map<alloc::vec::drain::Drain<gogo_ui::layout::Memo>, <gogo_ui::layout::LayoutCache>::patch::{closure#3}>>
 93 <gogo_ui::runtime::Runtime>::root_pose
-89 <gogo_ui::runtime::Runtime>::set_text
-83 gogo_ui::runtime::compose_anim
+91 <gogo_ui::runtime::Runtime>::set_text
+82 gogo_ui::runtime::compose_anim
 76 __memset_avx2_unaligned_erms
 75 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 74 <gogo_ui::draw::DrawCache>::run
@@ -93,9 +93,9 @@
 33 <turbodot::pages::PageStack>::get_mut
 31 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 30 <gogo_ui::runtime::Resolved>::font_size
+29 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 29 gogo_ui::runtime::push_tail
 28 floorf
-25 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 24 gogo_ui::layout::sym_diff_nodes
 24 storvald_perf::counts::counted::<storvald_perf::scenarios::text_change::{closure#0}>::{closure#0}
 20 <gogo_ui::runtime::Runtime>::build_sentences
