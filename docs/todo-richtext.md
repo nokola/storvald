@@ -84,17 +84,17 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT11: Order of building | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): steps 2 to 5 in order, built overnight 2026-12-12; was TODO | DESIGN | — |
 | RT12: Storvald as a viewer and an editor of code and rich text | P2 | <span style='color:red'>TODO</span> the user 2026-12-11: "Not sure when exactly"; kept in view for every point | DESIGN | Storvald's window cannot show a source file to read, select and copy from |
 | RT13: Pictures and previews inside code | P3 | <span style='color:red'>TODO</span> the user 2026-12-11: an idea, its spelling "likely not final"; kept in view for every point | DESIGN | a comment that names a picture shows as its letters |
-| RT14: Bold and italic are drawn, not laid out | P3 | <span style='color:red'>TODO</span> the user 2026-12-12: "ok for now", look into it if needed; the user 2026-12-13: to be talked over after RT18 and RT20 are built (a real bold face from the system's fonts or a bundled one), with RT19 | DESIGN | bold words sit a little tighter than a font's own bold face would set them |
+| RT14: Bold and italic are drawn, not laid out | P3 | <span style='color:red'>TODO</span> the user 2026-12-13, on `font_family`: "is there some ergonomic/consolidation thing to do? I feel like we added a bunch new keywords" (Claude answers, not agreed yet); the user 2026-12-12: "ok for now", look into it if needed; the user 2026-12-13: to be talked over after RT18 and RT20 are built (a real bold face from the system's fonts or a bundled one), with RT19 | DESIGN | bold words sit a little tighter than a font's own bold face would set them |
 | RT15: A value's isolate marks in the text code reads | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the ideal way, isolation in the layout; built 2026-12-12 (`TextFormat::is_isolated`), GitHub's run green (`1c57e09`); was TODO | DESIGN | `text_of` returns two invisible letters around a sentence's value; a test that compares words fails |
 | RT16: A Label's first Markdown shows a frame late | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13; <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build the fix; found 2026-12-13 while checking pictures; was TODO | BUG | for one frame after code first shows Markdown on a Label, the Label keeps its old words and size |
 | RT17: A Row is as tall as its wrapping Label measured with no width | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13; <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build the fix; found 2026-12-13 while checking pictures; GitHub's run of `42825b3`: tests passed, perf red (a page's first frame 3 to 7 % dearer), cause in todo-perf.md PF17; was TODO | BUG | a Label with a picture in a Row stands as tall as the whole picture, with empty room under the smaller picture it shows |
 | RT18: Drawn bold smears small letters | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13; <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): the outline bold, FanRust's text tool included; found 2026-12-13 in Storvald's skills page; was TODO | BUG | at 14 px a bold word's letters are a pixel taller and wider all round, the holes in "e" and "a" filled in |
-| RT19: A word that turns bold keeps its width | P2 | <span style='color:red'>TODO</span> the user 2026-12-13: an idea, to be talked over after RT18 and RT20 are built, with RT14 | DESIGN | with a real bold face, a tab whose words turn bold when picked grows, and pushes or overlaps the tab beside it |
+| RT19: A word that turns bold keeps its width | P2 | <span style='color:red'>TODO</span> the user 2026-12-13: "what's best ergo wise? rust-y performant and maintainable?" (Claude answers, not agreed yet); the user 2026-12-13: an idea, to be talked over after RT18 and RT20 are built, with RT14 | DESIGN | with a real bold face, a tab whose words turn bold when picked grows, and pushes or overlaps the tab beside it |
 | RT20: Rich text has no recipe, no example to run and no card | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13; <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build the tour's Text page, the recipes and the cards; a web picture left out of the sample (tests use no network); was TODO | DOC | a reader learns rich text, Markdown, text themes and the Document only from REFERENCE.md; nothing shows them running |
 | RT21: Code in Markdown is not in a monospace font | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-13; Roboto Mono is under the SIL Open Font License 1.1, not Apache 2.0 (<span style='color:deepskyblue'>DECIDED</span> by Claude 2026-12-13, for the user's review); <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build as proposed; was TODO PROPOSED by Claude 2026-12-13 | DESIGN | in Storvald's skills page, columns lined up with spaces inside a code block do not line up |
 | RT22: A task's box in Markdown is a letter most fonts lack | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13; its size and its bullet <span style='color:deepskyblue'>DECIDED</span> by Claude 2026-12-13, for the user's review; <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build as proposed, gogo draws the box itself; found 2026-12-13 by Claude in the tour's Text page; was TODO | DESIGN | `- [ ] a task` shows an empty box where its box should be, in any program whose fonts have no ☐ (Roboto has none) |
 | RT23: A picture the build holds never shows in a TurboDot text | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-13; found 2026-12-13 by Claude in the tour's Text page; was TODO | BUG | `![Hills](res://ui/pictures/hills.png)` in Markdown, or in a `rich"…"` text, shows empty room where the picture should be |
-| RT24: The storvald crate's license names no font license | P3 | <span style='color:red'>TODO</span> found 2026-12-13 by Claude | DESIGN | crates.io shows "MIT OR Apache-2.0" for `storvald`, whose package holds Roboto Mono under the SIL Open Font License 1.1 |
+| RT24: The storvald crate's license names no font license | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-13 (Claude): `storvald`'s own `license = "(MIT OR Apache-2.0) AND OFL-1.1"`; DECIDED 2026-12-13 (the user): "RT24 - fix"; found 2026-12-13 by Claude | DESIGN | crates.io shows "MIT OR Apache-2.0" for `storvald`, whose package holds Roboto Mono under the SIL Open Font License 1.1 |
 | RT25: A task's box is no Check | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13 (Claude): a Markdown task is a `Check`; `on:task_toggle=` hears its tap (`TaskToggle`); the user DECIDED 2026-12-13: drop `task color=` and `corner_radius=`, build the Check path; found 2026-12-13 by Claude | DESIGN | a Markdown task's box can't be restyled as the app's checkboxes are, ticked with a tap, or hit easily with a finger (a 12 px square) |
 
 ## The points
@@ -3231,6 +3231,29 @@ For goal 5, PROPOSED by Claude, not agreed:
     text whose bold is a real face is laid out again when a word turns
     bold (a hover); drawn bold stays paint only. Later, the same block
     can name more weights (`medium`, `light`) for a `font_weight=`.
+  - The user, 2026-12-13, on the `font_family` block: "is there some
+    ergonomic/consolidation thing to do? I feel like we added a bunch
+    new keywords".
+  - PROPOSED by Claude 2026-12-13, not agreed, in place of the
+    `font_family` block: no new keyword. A font key names a family, not
+    one file, and each face's file says its own weight and slant (its
+    OS/2 table), so nobody maps files to roles by hand.
+    1. A variable font file is a whole family: `font="res://Inter.ttf"`
+       gives a real bold with nothing more written.
+    2. A folder is a family: `font="res://fonts/Roboto/"` takes every
+       face in it. Two faces of one weight and slant, or faces of two
+       family names, are a build error.
+    3. In code, `add_face` under a key that has a face adds a member (a
+       system family brings its members already).
+    `bold=true`, Markdown's `**` and `key.styled(true, false)` take the
+    family's bold face when it has one, laid out in it; else the drawn
+    bold (RT18). Weighed and not proposed: words beside `font=`
+    (`font_bold=`), which cascade apart (a `code font=` inside would
+    keep the outer family's bold); a `font(regular=…, bold=…)` value in
+    a `$name`; the block (a keyword and a namespace for what the files
+    say themselves). Cost: every face in the folder is built into the
+    program; what a reader of the `.gogo` file does not see is which
+    faces the folder holds.
 
 - P3 · <span style='color:lightgreen'>DONE</span> · **RT15: A value's isolate marks in the text code reads.**
   Today a sentence's `{$name}` is kept apart from the words around it
@@ -3427,6 +3450,19 @@ For goal 5, PROPOSED by Claude, not agreed:
     changes a width.
   - The user, 2026-12-13: "then let's revisit the bold room discussion
     again", after RT21, RT22, SV157 and SV158 are built.
+  - The user, 2026-12-13: "what's best ergo wise? rust-y performant and
+    maintainable?"
+  - PROPOSED by Claude 2026-12-13, not agreed, in place of
+    `bold_room=true`: no word. A text that a `when` can turn bold or
+    italic (`when selected bold=true`, on the node or in its style) is
+    always as wide as the widest of those faces. The build sees the
+    `when`s and marks the node, so a text with no such `when` pays
+    nothing. A flip then shapes that text's words again inside a box
+    that does not change: the page is not laid out, where a box that
+    grows lays out its row. With `wrap=true` the lines break as the
+    widest face breaks them. Bold that code writes, or that is in the
+    text itself (`**`), changes the width as any change of text does. A
+    word to opt out only when someone needs the box to grow.
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **RT20: Rich text has no recipe, no example to run and no card.**
   REFERENCE.md describes every rich-text feature, and the docs test
@@ -3554,7 +3590,7 @@ For goal 5, PROPOSED by Claude, not agreed:
     numbered task keeps its number. The box sits where the item's words
     start, not in the bullet's room.
 
-- P3 · <span style='color:red'>TODO</span> · **RT24: The storvald crate's license names no font license.**
+- P3 · <span style='color:lightgreen'>DONE</span> · **RT24: The storvald crate's license names no font license.**
   The workspace's `license = "MIT OR Apache-2.0"` is every crate's
   (`Cargo.toml`), `storvald`'s too. Since RT21 the `storvald` package
   holds Roboto Mono, under the SIL Open Font License 1.1, with its
@@ -3568,6 +3604,16 @@ For goal 5, PROPOSED by Claude, not agreed:
   repository's `assets/Fonts/` copy is in no package.
   Check: `cargo publish --dry-run -p storvald` reads the field.
   DESIGN, confidence medium: the user's call, before the next publish.
+  - DECIDED 2026-12-13 (the user): "RT24 - fix".
+  - DONE 2026-12-13 (Claude): `crates/storvald/Cargo.toml` has its own
+    `license = "(MIT OR Apache-2.0) AND OFL-1.1"`; every other crate
+    keeps the workspace's. Checked: `cargo package -p storvald` writes
+    that line into the package's `Cargo.toml`, with `assets/OFL.txt` in
+    the package. `cargo publish --dry-run -p storvald` packages; its
+    build of the package fails for another reason: it builds against
+    crates.io's `turbodot` 0.6.0, older than this repository's (it knows
+    no `text_theme`), and `storvald` 0.6.0 is on crates.io already. A
+    publish needs the next version of every crate, in order: the user's.
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **RT25: A task's box is no Check.**
   RT22 draws a task's box in the renderer: a square and a check mark,
