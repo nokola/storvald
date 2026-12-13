@@ -1,4 +1,4 @@
-# `text_change` at commit 6c774b0b5734f512416471a35cbff9e6036a27e6: instructions by function, 67432 in all.
+# `text_change` at commit 760c2329b8601196975d3c3095b1b33a5e10b602: instructions by function, 67466 in all.
 # A function's own code only: what it calls is counted at the called function.
 14961 gogo_ui::draw::walk'2
 8150 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -32,13 +32,13 @@
 188 <turbodot::pages::PageUi>::frame
 187 <gogo_ui::draw::DrawCache>::emit
 174 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
-161 <turbodot::pages::PageUi>::relayout
+164 <turbodot::pages::PageUi>::relayout
 160 <gogo_ui::runtime::Resolved>::color_by_id
 150 gogo_ui::draw::shows_a_part
 144 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
+140 <gogo_ui::runtime::Runtime>::frame_retained
 140 roundf
 136 <gogo_text::TextEngine>::measured_keyed
-135 <gogo_ui::runtime::Runtime>::frame_retained
 126 gogo_ui::runtime::resolve_into::{closure#45}
 125 <gogo_ui::layout::LayoutCache>::run
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
@@ -98,6 +98,7 @@
 25 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 24 gogo_ui::layout::sym_diff_nodes
 24 storvald_perf::counts::counted::<storvald_perf::scenarios::text_change::{closure#0}>::{closure#0}
+20 <gogo_ui::runtime::Runtime>::build_sentences
 19 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter::Filter<core::iter::adapters::copied::Copied<core::slice::iter::Iter<gogo_ui::page::NodeId>>, <gogo_ui::layout::LayoutCache>::patch::{closure#0}>>
 15 alloc_perturb
 12 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop
@@ -107,7 +108,10 @@
 9 __rustc::__rust_alloc
 8 <(gogo_ui::page::NodeId, gogo_ui::page::Prop) as core::slice::cmp::SlicePartialEq<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>>::equal_same_length
 5 <turbodot::pages::PageUi>::set_text
+3 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::pictures_serial
 3 __rustc::__rust_no_alloc_shim_is_unstable_v2
 2 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::needs_frames
+2 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::measure
 1 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::frame
+1 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::identity
 1 storvald_perf_measured
