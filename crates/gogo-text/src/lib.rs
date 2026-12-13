@@ -66,7 +66,7 @@ use std::time::Instant;
 
 use gogo_ui::layout::{RectEpx, ShownRich, TextMeasure};
 use gogo_ui::TextAlign;
-use gogo_ui::{Epx, FontKey, FormatId, ImageKey, Px, PxPerEpx, RichStr, SizeEpx, SizePx, TextFormat, WholeSizePx};
+use gogo_ui::{Epx, FontKey, FormatId, ImageKey, PointEpx, Px, PxPerEpx, RichStr, SizeEpx, SizePx, TextFormat, WholeSizePx};
 
 mod parley_parts;
 use parley_parts::{face_in, face_of, layout_key, rich_keys, Face, KeptCut, KeptLayout, Lines, TakenText, TextPlaces};
@@ -1757,25 +1757,46 @@ impl EpxMeasure<'_> {
     /// shaping kept, and the engine's scratch lists keep their room.
     fn shape_shown(&self, shown: ShownRich<'_>, read: impl FnOnce(&[RunRect])) {
         let mut e = self.engine.borrow_mut();
-        let in_label: RichInLabel<'_> = RichInLabel { rich: shown.rich, size: TextPx::from_epx(shown.font_size, self.px_per_epx), font: shown.font.or(self.font.as_deref()), px_per_epx: self.px_per_epx, scale: 1.0 };
+        let drawn: DrawnRich<'_> = self.drawn(&mut e, shown);
+        let mut glyphs: Vec<GlyphQuad> = std::mem::take(&mut e.place_glyphs);
+        let mut rects: Vec<RunRect> = std::mem::take(&mut e.place_rects);
+        glyphs.clear();
+        rects.clear();
+        e.shape_rich_into(drawn.rich, drawn.max_w, drawn.x, drawn.top, drawn.box_w, drawn.halign, &mut glyphs, &mut rects);
+        read(&rects);
+        e.place_glyphs = glyphs;
+        e.place_rects = rects;
+    }
+
+    /// How a renderer draws `shown` (`text_shape_box`), in device pixels.
+    ///
+    /// Needed so a hit's places, a layout's boxes and a selection's letters
+    /// all read the text where it is drawn.
+    fn drawn<'s>(&'s self, e: &mut TextEngine, shown: ShownRich<'s>) -> DrawnRich<'s> {
+        let rich: RichInLabel<'s> = RichInLabel { rich: shown.rich, size: TextPx::from_epx(shown.font_size, self.px_per_epx), font: shown.font.or(self.font.as_deref()), px_per_epx: self.px_per_epx, scale: 1.0 };
         let scale: f32 = self.px_per_epx.0;
         let (x, y, w, h): (f32, f32, f32, f32) = (shown.rect.x.0 * scale, shown.rect.y.0 * scale, shown.rect.w.0 * scale, shown.rect.h.0 * scale);
         let (max_w, box_w, halign): (Option<Px>, Px, u8) = text_shape_box(Px(w), shown.is_wrapped, shown.halign);
-        let text_h: f32 = e.measure_rich(in_label, max_w).h.0;
+        let text_h: f32 = e.measure_rich(rich, max_w).h.0;
         let top: f32 = match shown.valign {
             TextAlign::Start => y,
             TextAlign::Center => y + (h - text_h) / 2.0,
             TextAlign::End => y + h - text_h,
         };
-        let mut glyphs: Vec<GlyphQuad> = std::mem::take(&mut e.place_glyphs);
-        let mut rects: Vec<RunRect> = std::mem::take(&mut e.place_rects);
-        glyphs.clear();
-        rects.clear();
-        e.shape_rich_into(in_label, max_w, Px(x), Px(top), box_w, halign, &mut glyphs, &mut rects);
-        read(&rects);
-        e.place_glyphs = glyphs;
-        e.place_rects = rects;
+        DrawnRich { rich, max_w, box_w, halign, x: Px(x), top: Px(top) }
     }
+}
+
+/// How a renderer draws a rich text (`EpxMeasure::drawn`), in device
+/// pixels: the width its lines break at, the box they align in, and the
+/// top left of its first line.
+struct DrawnRich<'s> {
+    rich: RichInLabel<'s>,
+    max_w: Option<Px>,
+    box_w: Px,
+    halign: u8,
+    x: Px,
+    top: Px,
 }
 
 impl TextMeasure for EpxMeasure<'_> {
@@ -1830,6 +1851,32 @@ impl TextMeasure for EpxMeasure<'_> {
                 }
             }
         });
+    }
+
+    /// Asks the engine where `at` is in the text as a renderer draws it
+    /// (`drawn`).
+    fn rich_index_at(&self, shown: ShownRich<'_>, at: PointEpx) -> usize {
+        let mut e = self.engine.borrow_mut();
+        let drawn: DrawnRich<'_> = self.drawn(&mut e, shown);
+        let scale: f32 = self.px_per_epx.0;
+        e.rich_index_at(drawn.rich, drawn.max_w, drawn.box_w, drawn.halign, Px(at.x.0 * scale - drawn.x.0), Px(at.y.0 * scale - drawn.top.0))
+    }
+
+    /// As `rich_index_at`, for the word at `at`.
+    fn rich_word_at(&self, shown: ShownRich<'_>, at: PointEpx) -> std::ops::Range<usize> {
+        let mut e = self.engine.borrow_mut();
+        let drawn: DrawnRich<'_> = self.drawn(&mut e, shown);
+        let scale: f32 = self.px_per_epx.0;
+        e.rich_word_at(drawn.rich, drawn.max_w, drawn.box_w, drawn.halign, Px(at.x.0 * scale - drawn.x.0), Px(at.y.0 * scale - drawn.top.0))
+    }
+
+    /// As `rich_index_at`, for the rectangles of `bytes`.
+    fn rich_range_rects(&self, shown: ShownRich<'_>, bytes: std::ops::Range<usize>, rects: &mut Vec<RectEpx>) {
+        let mut e = self.engine.borrow_mut();
+        let drawn: DrawnRich<'_> = self.drawn(&mut e, shown);
+        let scale: f32 = self.px_per_epx.0;
+        let (left, top): (f32, f32) = (drawn.x.0, drawn.top.0);
+        e.rich_range_rects(drawn.rich, drawn.max_w, drawn.box_w, drawn.halign, bytes, |x, y, w, h| rects.push(RectEpx::new((left + x.0) / scale, (top + y.0) / scale, w.0 / scale, h.0 / scale)));
     }
 
     fn narrowest_wrap_rich(&self, rich: RichStr<'_>, font_size: Epx, font: Option<&str>) -> Epx {

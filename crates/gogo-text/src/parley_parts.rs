@@ -24,6 +24,8 @@ use std::time::Instant;
 use parley::fontique::{Blob, Collection, CollectionOptions, FamilyId, FamilyInfo, FontInfo, FontInfoOverride, FontStyle, FontWeight, FontWidth, Language, SourceCache};
 use icu_properties::props::BidiClass;
 use icu_properties::CodePointMapData;
+use parley::editing::{Cursor, Selection};
+use parley::layout::Affinity;
 use parley::{Alignment, AlignmentOptions, BaseDirection, Brush, BreakReason, FontContext, FontData, FontFamily, FontFamilyName, Glyph, InlineBox, Layout, LayoutContext, Line, LineHeight, OverflowWrap, PositionedLayoutItem, Run, StyleProperty, TextStyle, VerticalAlign};
 use swash::scale::image::{Content, Image};
 use swash::scale::{Render, ScaleContext, Source, StrikeWith};
@@ -793,6 +795,31 @@ fn laid_out_at(rich: RichStr<'_>, at: usize) -> usize {
     at + shift
 }
 
+/// Which byte of `rich`'s letters byte `at` of the letters it is laid out
+/// from (`laid_out_letters`) stands for: `laid_out_at` read backward. A
+/// byte inside an isolated run's mark stands for the run's edge.
+///
+/// Needed so a press on a laid-out letter names the page's letter: the
+/// marks are the lay-out's alone.
+fn text_at(rich: RichStr<'_>, at: usize) -> usize {
+    let mut shift: usize = 0;
+    for (bytes, format) in rich.spans() {
+        if !rich.format(format).is_isolated {
+            continue;
+        }
+        let (start, end): (usize, usize) = (bytes.start + shift, bytes.end + shift + ISOLATE_MARKS_BYTES);
+        if at < start {
+            break;
+        }
+        if at < end {
+            let inside: usize = at.saturating_sub(start + ISOLATE_MARKS_BYTES / 2);
+            return (bytes.start + inside).min(bytes.end);
+        }
+        shift += ISOLATE_MARKS_BYTES;
+    }
+    at - shift
+}
+
 /// The reading direction `parley` gives `text` laid out whole: that of
 /// its first letter that has one, the letters inside an isolate (U+2066
 /// to U+2069) skipped; left to right when no letter has one. The rule
@@ -1456,6 +1483,29 @@ fn line_width<B: Brush>(line: &Line<'_, B>) -> f32 {
         BreakReason::Regular | BreakReason::Emergency => metrics.advance - metrics.hanging_advance,
         BreakReason::None | BreakReason::Explicit => metrics.advance,
     }
+}
+
+/// How far right a draw puts `line` in a box `box_w` wide with `halign`
+/// (`make_rich_line`): 0 start, 1 center, 2 end.
+fn line_shift<B: Brush>(line: &Line<'_, B>, box_w: Px, halign: u8) -> f32 {
+    let width: f32 = line_width(line);
+    match halign {
+        1 => ((box_w.0 - width) / 2.0).max(0.0),
+        2 => (box_w.0 - width).max(0.0),
+        _ => 0.0,
+    }
+}
+
+/// A point of a drawn rich text, in pixels from the text's top left, in
+/// `layout`'s coordinates: the line it is on moved back by its `halign`
+/// shift (`line_shift`) and to its start (`line_start`), and down by the
+/// half line gap a draw moves every line up by (`make_rich_line`).
+fn to_layout(layout: &Layout<RunFormat>, size: TextPx, box_w: Px, halign: u8, x: Px, y: Px) -> (f32, f32) {
+    let layout_y: f32 = y.0 + size.line_gap.0 / 2.0;
+    let is_rtl: bool = layout.is_rtl();
+    let line: Option<Line<'_, RunFormat>> = layout.lines().find(|line| layout_y < line.metrics().block_max_coord).or_else(|| layout.lines().last());
+    let left: f32 = line.map_or(0.0, |line| line_shift(&line, box_w, halign) - line_start(&line, is_rtl));
+    (x.0 - left, layout_y)
 }
 
 /// Where the first letter of `line` starts, in the layout's coordinates;
@@ -2263,6 +2313,67 @@ impl TextEngine {
     pub fn narrowest_wrap_rich(&mut self, rich: RichInLabel<'_>) -> Px {
         let (text_key, _): (u64, u64) = rich_keys(&rich);
         self.narrowest_keyed(text_key, rich.rich.text(), rich.size, face_of(rich.font), Some(&rich))
+    }
+
+    /// Lays a rich text out again in `self.parley.rich_layout`, as a draw
+    /// lays it out at `max_width` (`short_text`), for a question about
+    /// where its letters are (`rich_index_at`, `rich_word_at`,
+    /// `rich_range_rects`).
+    ///
+    /// Needed because a draw keeps glyph quads, not `parley`'s lay-out. A
+    /// press or a drag on a Document's words asks about one paragraph, and
+    /// a lay-out of one paragraph costs well under a millisecond.
+    fn lay_out_to_ask(&mut self, rich: &RichInLabel<'_>, max_width: Option<Px>) {
+        self.parley.lay_out_rich(rich, &self.faces, &self.default_face, max_width.map(|width| width.0), max_width.is_some());
+    }
+
+    /// The byte of a rich text's letters that a caret at (`x`, `y`) stands
+    /// before, the text drawn as `shape_rich_into` draws it at `max_width`
+    /// in a box `box_w` wide with `halign`: on a letter, the nearer side of
+    /// it; past a line's end, the line's end. (`x`, `y`) are pixels from
+    /// the text's top left.
+    ///
+    /// Needed to select words with a finger or the mouse
+    /// (`gogo_ui::layout::TextMeasure::rich_index_at`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn rich_index_at(&mut self, rich: RichInLabel<'_>, max_width: Option<Px>, box_w: Px, halign: u8, x: Px, y: Px) -> usize {
+        self.lay_out_to_ask(&rich, max_width);
+        let (layout_x, layout_y): (f32, f32) = to_layout(&self.parley.rich_layout, rich.size, box_w, halign, x, y);
+        text_at(rich.rich, Cursor::from_point(&self.parley.rich_layout, layout_x, layout_y).index())
+    }
+
+    /// The bytes of the word of a rich text at (`x`, `y`), the text drawn
+    /// as `rich_index_at` reads it: what a double click selects.
+    #[allow(clippy::too_many_arguments)]
+    pub fn rich_word_at(&mut self, rich: RichInLabel<'_>, max_width: Option<Px>, box_w: Px, halign: u8, x: Px, y: Px) -> Range<usize> {
+        self.lay_out_to_ask(&rich, max_width);
+        let (layout_x, layout_y): (f32, f32) = to_layout(&self.parley.rich_layout, rich.size, box_w, halign, x, y);
+        let word: Range<usize> = Selection::word_from_point(&self.parley.rich_layout, layout_x, layout_y).text_range();
+        text_at(rich.rich, word.start)..text_at(rich.rich, word.end)
+    }
+
+    /// Calls `each` with the rectangles the bytes `bytes` of a rich text
+    /// cover, one for each line they are on, the text drawn as
+    /// `rich_index_at` reads it: x, y, width and height in pixels from the
+    /// text's top left.
+    ///
+    /// Needed to draw a selection's highlight under its words.
+    #[allow(clippy::too_many_arguments)]
+    pub fn rich_range_rects(&mut self, rich: RichInLabel<'_>, max_width: Option<Px>, box_w: Px, halign: u8, bytes: Range<usize>, mut each: impl FnMut(Px, Px, Px, Px)) {
+        if bytes.is_empty() {
+            return;
+        }
+        self.lay_out_to_ask(&rich, max_width);
+        let layout: &Layout<RunFormat> = &self.parley.rich_layout;
+        let (start, end): (usize, usize) = (laid_out_at(rich.rich, bytes.start), laid_out_at(rich.rich, bytes.end));
+        let selection: Selection = Selection::new(Cursor::from_byte_index(layout, start, Affinity::Downstream), Cursor::from_byte_index(layout, end, Affinity::Upstream));
+        let is_rtl: bool = layout.is_rtl();
+        let half_gap: f32 = rich.size.line_gap.0 / 2.0;
+        selection.geometry_with(layout, |rect, line_index| {
+            let Some(line) = layout.get(line_index) else { return };
+            let left: f32 = line_shift(&line, box_w, halign) - line_start(&line, is_rtl);
+            each(Px(rect.x0 as f32 + left), Px(rect.y0 as f32 - half_gap), Px((rect.x1 - rect.x0) as f32), Px((rect.y1 - rect.y0) as f32));
+        });
     }
 
     /// Makes the quads of those lines `lines` of `taken` that `kept`

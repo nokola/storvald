@@ -575,3 +575,50 @@ fn an_isolated_run_keeps_its_direction_apart_with_no_mark_in_its_letters() {
     assert_eq!(isolated_places, places(&mut e, &marked), "laid out as the letters with their marks");
     assert_ne!(isolated_places, places(&mut e, &plain), "isolation keeps the \"!\" after the name");
 }
+
+/// A point on a drawn letter of a rich text finds that letter, a point in
+/// a word finds the word, and each letter's rectangle holds the glyph a
+/// draw puts there: on one line, wrapped, centered, with a value kept
+/// apart from the words around it (`TextFormat::is_isolated`).
+///
+/// Red when the engine answers in `parley`'s own places and not the drawn
+/// ones (a centered line's shift), or counts an isolated run's marks as
+/// letters of the text.
+#[test]
+fn a_point_on_a_drawn_rich_text_finds_its_letter() {
+    let isolated: TextFormat = TextFormat { is_isolated: true, ..TextFormat::PLAIN };
+    let mut rich: RichText = RichText::new();
+    rich.push("Saved ");
+    rich.push_with("notes", &isolated);
+    rich.push(" today and tomorrow");
+    let text: &str = rich.text();
+    for (max_width, box_w, halign) in [(None, Px(0.0), 0u8), (Some(Px(120.0)), Px(120.0), 0), (Some(Px(400.0)), Px(400.0), 1)] {
+        let (mut e, _) = engine();
+        let label: RichInLabel<'_> = in_label(rich.as_rich_str());
+        let (mut glyphs, mut rects): (Vec<GlyphQuad>, Vec<RunRect>) = (Vec::new(), Vec::new());
+        e.shape_rich_into(label, max_width, Px(0.0), Px(0.0), box_w, halign, &mut glyphs, &mut rects);
+        let mut letters: Vec<(usize, [f32; 4])> = Vec::new();
+        for (at, letter) in text.char_indices() {
+            let mut found: Vec<[f32; 4]> = Vec::new();
+            e.rich_range_rects(label, max_width, box_w, halign, at..at + letter.len_utf8(), |x, y, w, h| found.push([x.0, y.0, w.0, h.0]));
+            assert_eq!(found.len(), 1, "letter {at} `{letter}` at {max_width:?}");
+            let [x, y, w, h]: [f32; 4] = found[0];
+            if letter != ' ' {
+                assert_eq!(e.rich_index_at(label, max_width, box_w, halign, Px(x + 1.0), Px(y + h / 2.0)), at, "the left of `{letter}` at {max_width:?}");
+                assert_eq!(e.rich_index_at(label, max_width, box_w, halign, Px(x + w - 1.0), Px(y + h / 2.0)), at + 1, "the right of `{letter}` at {max_width:?}");
+            }
+            letters.push((at, found[0]));
+        }
+        // Each glyph drawn sits in its letter's rectangle.
+        let drawn: Vec<&(usize, [f32; 4])> = letters.iter().filter(|(at, _)| !text[*at..].starts_with(' ')).collect();
+        assert_eq!(glyphs.len(), drawn.len(), "a glyph a letter at {max_width:?}");
+        for quad in &glyphs {
+            let (cx, cy): (f32, f32) = (quad.x.0 + quad.w.0 / 2.0, quad.y.0 + quad.h.0 / 2.0);
+            assert!(drawn.iter().any(|(_, [x, y, w, h])| cx >= *x && cx <= x + w && cy >= *y && cy <= y + h), "a glyph at ({cx}, {cy}) in no letter at {max_width:?} {halign}");
+        }
+        let [x, y, w, h]: [f32; 4] = letters[text.find("today").unwrap() + 2].1;
+        assert_eq!(e.rich_word_at(label, max_width, box_w, halign, Px(x + w / 2.0), Px(y + h / 2.0)), 12..17, "today at {max_width:?}");
+        let [x, y, w, h]: [f32; 4] = letters[text.find("notes").unwrap() + 1].1;
+        assert_eq!(e.rich_word_at(label, max_width, box_w, halign, Px(x + w / 2.0), Px(y + h / 2.0)), 6..11, "notes at {max_width:?}");
+    }
+}

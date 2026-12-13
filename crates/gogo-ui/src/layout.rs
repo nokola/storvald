@@ -115,6 +115,36 @@ pub trait TextMeasure {
     /// measure that lays text out answers.
     fn rich_boxes(&self, _shown: ShownRich<'_>, _boxes: &mut Vec<(NodeId, RectEpx)>) {}
 
+    /// The byte of a rich text's letters, as `shown` draws them, that a
+    /// caret at `at` stands before: on a letter, the nearer side of it;
+    /// past a line's end, the line's end. `at` is in the space
+    /// `shown.rect` is in.
+    ///
+    /// Needed to select a Document's words with a finger or the mouse: a
+    /// press says where a selection starts, a drag where it ends.
+    ///
+    /// This default answers 0. A measure that lays text out answers.
+    fn rich_index_at(&self, _shown: ShownRich<'_>, _at: PointEpx) -> usize {
+        0
+    }
+
+    /// The bytes of the word of a rich text, as `shown` draws it, that
+    /// `at` is on: what a double click selects.
+    ///
+    /// This default answers the empty range at `rich_index_at`.
+    fn rich_word_at(&self, shown: ShownRich<'_>, at: PointEpx) -> std::ops::Range<usize> {
+        let index: usize = self.rich_index_at(shown, at);
+        index..index
+    }
+
+    /// The rectangles the bytes `bytes` of a rich text cover as `shown`
+    /// draws it, one for each line they are on, pushed to `rects`.
+    ///
+    /// Needed to draw a selection's highlight under its words.
+    ///
+    /// This default pushes nothing. A measure that lays text out answers.
+    fn rich_range_rects(&self, _shown: ShownRich<'_>, _bytes: std::ops::Range<usize>, _rects: &mut Vec<RectEpx>) {}
+
     fn narrowest_wrap_rich(&self, rich: RichStr<'_>, font_size: Epx, font: Option<&str>) -> Epx {
         self.narrowest_wrap(rich.text(), font_size, font)
     }
@@ -188,6 +218,35 @@ pub struct ShownRich<'a> {
 pub struct FixedAdvance;
 
 impl FixedAdvance {
+    /// Where each letter of `shown`'s text sits, as `rich_places` lays it
+    /// out: its line and its column, a letter per column.
+    fn letter_places(shown: ShownRich<'_>) -> Vec<(u32, u32)> {
+        let advance: Epx = shown.font_size * 0.55;
+        let text: &str = shown.rich.text();
+        let mut at: Vec<(u32, u32)> = Vec::with_capacity(text.len());
+        let (mut line, mut column): (u32, u32) = (0, 0);
+        for (index, word) in text.split(' ').enumerate() {
+            let letters: u32 = word.chars().count() as u32;
+            let with_space: u32 = if column > 0 { column + 1 + letters } else { letters };
+            if shown.is_wrapped && column > 0 && with_space as f32 * advance > shown.rect.w {
+                line += 1;
+                column = 0;
+            }
+            if index > 0 && column > 0 {
+                at.push((line, column));
+                column += 1;
+            } else if index > 0 {
+                // A space at the start of a line takes no room.
+                at.push((line, column));
+            }
+            for _ in word.chars() {
+                at.push((line, column));
+                column += 1;
+            }
+        }
+        at
+    }
+
     /// A rich text with boxes laid out as `measure` lays words out: a box
     /// is a word as wide as it (`LineBox::size`), and a line as tall as
     /// its tallest box, which sits at the line's bottom, or in its middle
@@ -288,28 +347,7 @@ impl TextMeasure for FixedAdvance {
         let advance: Epx = shown.font_size * 0.55;
         let line_h: Epx = shown.font_size * 1.25;
         let text: &str = shown.rich.text();
-        // Where each letter sits: its line and its column.
-        let mut at: Vec<(u32, u32)> = Vec::with_capacity(text.len());
-        let (mut line, mut column): (u32, u32) = (0, 0);
-        for (index, word) in text.split(' ').enumerate() {
-            let letters: u32 = word.chars().count() as u32;
-            let with_space: u32 = if column > 0 { column + 1 + letters } else { letters };
-            if shown.is_wrapped && column > 0 && with_space as f32 * advance > shown.rect.w {
-                line += 1;
-                column = 0;
-            }
-            if index > 0 && column > 0 {
-                at.push((line, column));
-                column += 1;
-            } else if index > 0 {
-                // A space at the start of a line takes no room.
-                at.push((line, column));
-            }
-            for _ in word.chars() {
-                at.push((line, column));
-                column += 1;
-            }
-        }
+        let at: Vec<(u32, u32)> = FixedAdvance::letter_places(shown);
         let mut letter: usize = 0;
         for (bytes, format) in shown.rich.spans() {
             let count: usize = text[bytes].chars().count();
@@ -323,6 +361,71 @@ impl TextMeasure for FixedAdvance {
                 first = last + 1;
             }
             letter += count;
+        }
+    }
+
+    /// The letter whose middle is past `at` on `at`'s line, as
+    /// `rich_places` lays the letters out; the line's end past its last.
+    fn rich_index_at(&self, shown: ShownRich<'_>, at: PointEpx) -> usize {
+        let advance: Epx = shown.font_size * 0.55;
+        let line_h: Epx = shown.font_size * 1.25;
+        let text: &str = shown.rich.text();
+        let places: Vec<(u32, u32)> = FixedAdvance::letter_places(shown);
+        let Some(last_line) = places.last().map(|(line, _)| *line) else { return 0 };
+        let line: u32 = (((at.y - shown.rect.y) / line_h).floor().max(0.0) as u32).min(last_line);
+        let column: f32 = (at.x - shown.rect.x) / advance;
+        let mut end: usize = 0;
+        for ((byte, letter), (on_line, on_column)) in text.char_indices().zip(places) {
+            if on_line < line {
+                continue;
+            }
+            if on_line > line {
+                return byte;
+            }
+            if column < on_column as f32 + 0.5 {
+                return byte;
+            }
+            end = byte + letter.len_utf8();
+        }
+        end
+    }
+
+    /// The letters and digits around `rich_index_at`, as a word ends at a
+    /// space or a comma; on any other letter, that letter.
+    fn rich_word_at(&self, shown: ShownRich<'_>, at: PointEpx) -> std::ops::Range<usize> {
+        let text: &str = shown.rich.text();
+        let index: usize = self.rich_index_at(shown, at).min(text.len());
+        let is_word = |letter: char| letter.is_alphanumeric();
+        let start: usize = text[..index].char_indices().rev().take_while(|(_, letter)| is_word(*letter)).last().map_or(index, |(at, _)| at);
+        let end: usize = text[index..].char_indices().find(|(_, letter)| !is_word(*letter)).map_or(text.len(), |(at, _)| index + at);
+        if start == end {
+            return index..text[index..].chars().next().map_or(index, |letter| index + letter.len_utf8());
+        }
+        start..end
+    }
+
+    /// Each line's letters of `bytes`, as `rich_places` lays them out.
+    fn rich_range_rects(&self, shown: ShownRich<'_>, bytes: std::ops::Range<usize>, rects: &mut Vec<RectEpx>) {
+        let advance: Epx = shown.font_size * 0.55;
+        let line_h: Epx = shown.font_size * 1.25;
+        let text: &str = shown.rich.text();
+        let mut run: Option<(u32, u32, u32)> = None;
+        let mut push = |line: u32, from: u32, to: u32| rects.push(RectEpx::new(shown.rect.x.0 + (from as f32 * advance).0, shown.rect.y.0 + (line as f32 * line_h).0, ((to - from) as f32 * advance).0, line_h.0));
+        for ((byte, _), (line, column)) in text.char_indices().zip(FixedAdvance::letter_places(shown)) {
+            if !bytes.contains(&byte) {
+                continue;
+            }
+            run = match run {
+                Some((on_line, from, _)) if on_line == line => Some((line, from, column + 1)),
+                Some((on_line, from, to)) => {
+                    push(on_line, from, to);
+                    Some((line, column, column + 1))
+                }
+                None => Some((line, column, column + 1)),
+            };
+        }
+        if let Some((line, from, to)) = run {
+            push(line, from, to);
         }
     }
 
