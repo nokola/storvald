@@ -21,7 +21,7 @@ use gogo_ui::locale::Keys;
 use gogo_ui::markdown::{MarkdownFormats, read_markdown};
 use gogo_ui::reload::{Reloader, Sources};
 use gogo_ui::runtime::{Item, ItemKey, ItemValue};
-use gogo_ui::{ArrangementId, Behavior, BehaviorSpec, Blocks, Claim, Color_Straight_Srgb_4xU8_RGBA, CommandSurface, Compiled, CompileOptions, Cx, Draw, EdgesEpx, Epx, Event, EventKind, EventList, Finish, ImageKey, Input, KEYS_ARROWS, KeptFrame, KeyAction, KeyId, Locale, NO_KEY, NO_STR, NodeId, Orientation, Page, Payload, Phase, PictureSurface, PointEpx, PointerSample, RectEpx, RichText, Runtime, ScreenClass, StrId, SurfaceCommands, TextAlign, TextFormat, Touch, Value, compile, compile_with, has_errors};
+use gogo_ui::{ArrangementId, Behavior, BehaviorSpec, Blocks, Claim, Color_Straight_Srgb_4xU8_RGBA, CommandSurface, Compiled, CompileOptions, Cx, Draw, EdgesEpx, Epx, Event, EventKind, EventList, Finish, ImageKey, Input, KEYS_ARROWS, KeptFrame, Key, KeyAction, KeyId, Locale, Mods, NO_KEY, NO_STR, NodeId, Orientation, Page, Payload, Phase, PictureSurface, PointEpx, PointerSample, RectEpx, RichText, Runtime, ScreenClass, SourceByte, StrId, SurfaceCommands, TextAlign, TextFormat, Touch, Value, compile, compile_with, has_errors};
 
 /// Compiles a page from text and prints what the compiler says.
 ///
@@ -296,6 +296,17 @@ fn document_tour(host: &mut Hosted) {
     host.frame(0.0);
     let shows = |host: &Hosted, words: &str| host.draws.iter().any(|draw| matches!(draw, Draw::RichText { rich, .. } if host.page.rich(*rich).text() == words));
     assert!(shows(host, "A long text, a block at a time. More words."));
+    // The reader selects: a tap gives the Document the keyboard, and
+    // Ctrl+A selects its whole text. Code reads where the selection
+    // starts and ends in the text it wrote, that text as written, and
+    // the words as they show (what a copy puts on the clipboard).
+    host.tap(readme, 1.0);
+    host.input.key(&mut host.page, &mut host.rt, host.kept.frame(), Key::Char('a'), Mods::CTRL);
+    host.frame(0.0);
+    let places: std::ops::Range<SourceByte> = host.rt.selected_places(readme).expect("the whole text");
+    assert_eq!(places, SourceByte(0)..SourceByte(54));
+    assert_eq!(host.rt.selected_source(readme), Some("# Read me\n\nA long text, a block at a time. More words."));
+    assert_eq!(host.rt.selected_words(&host.page, readme).as_deref(), Some("Read me\n\nA long text, a block at a time. More words."));
     // Plain text, a log or a file of code: a block a line.
     host.rt.set_text(&mut host.page, readme, "line one\nline two");
     host.frame(0.0);

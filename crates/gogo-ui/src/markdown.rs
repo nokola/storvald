@@ -17,7 +17,7 @@
 
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
-use crate::blocks::{BlockKind, Blocks};
+use crate::blocks::{BlockKind, Blocks, SourceMap};
 use crate::page::Color_Straight_Srgb_4xU8_RGBA;
 use crate::rich::{LinkId, Tap, TextFormat};
 use crate::sentence::{BOXES_COUNTED, SentenceError, is_name};
@@ -88,7 +88,18 @@ const LISTS_KEPT: usize = 16;
 /// `out` keeps its room: read again, it allocates no letter, run or block
 /// once it has had its most (the reader's own work allocates a little).
 pub fn read_markdown(source: &str, formats: &MarkdownFormats, out: &mut Blocks) {
-    let _ = read(source, formats, None, out);
+    let _ = read(source, formats, None, out, None);
+}
+
+/// `read_markdown`, with where each piece of the words came from in
+/// `source` noted in `sources`, emptied first.
+///
+/// Needed by a Document: its selection is two places in the text code
+/// wrote (`SourceByte`).
+pub(crate) fn read_markdown_mapped(source: &str, formats: &MarkdownFormats, out: &mut Blocks, sources: &mut SourceMap) {
+    sources.clear();
+    let _ = read(source, formats, None, out, Some(&mut *sources));
+    sources.end(out.letters().len(), source.len());
 }
 
 /// What the names of a text a `.gogo` file writes stand for
@@ -123,13 +134,13 @@ pub(crate) trait FileNames {
 /// Returns the first thing that does not read, with the blocks read
 /// around it.
 pub(crate) fn read_markdown_in_file(source: &str, formats: &MarkdownFormats, names: &mut dyn FileNames, out: &mut Blocks) -> Result<(), SentenceError> {
-    read(source, formats, Some(names), out)
+    read(source, formats, Some(names), out, None)
 }
 
 /// What `read_markdown` and `read_markdown_in_file` do.
-fn read<'a>(source: &'a str, formats: &'a MarkdownFormats, names: Option<&'a mut dyn FileNames>, out: &'a mut Blocks) -> Result<(), SentenceError> {
+fn read<'a>(source: &'a str, formats: &'a MarkdownFormats, names: Option<&'a mut dyn FileNames>, out: &'a mut Blocks, sources: Option<&'a mut SourceMap>) -> Result<(), SentenceError> {
     out.clear();
-    let mut reader: Reader<'a> = Reader { out, formats, source, names, error: None, base: Base::Plain, quote_depth: 0, lists: [None; LISTS_KEPT], list_depth: 0, is_item_open: false, strong: 0, emphasis: 0, links: 0, link: None, run_link: None, link_count: 0, written: [""; BOXES_COUNTED], box_count: 0, is_in_code_block: false, is_newline_owed: false, skips_to_table_end: false };
+    let mut reader: Reader<'a> = Reader { out, formats, source, names, sources, at: 0, is_exact: false, error: None, base: Base::Plain, quote_depth: 0, lists: [None; LISTS_KEPT], list_depth: 0, is_item_open: false, strong: 0, emphasis: 0, links: 0, link: None, run_link: None, link_count: 0, written: [""; BOXES_COUNTED], box_count: 0, is_in_code_block: false, is_newline_owed: false, skips_to_table_end: false };
     let options: Options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
     for (event, bytes) in Parser::new_ext(source, options).into_offset_iter() {
         reader.read(event, bytes);
@@ -158,6 +169,14 @@ struct Reader<'a> {
     /// A `.gogo` file's names, for a text the file writes; `None` for text
     /// that arrives at run time.
     names: Option<&'a mut dyn FileNames>,
+    /// Where each piece of the words came from (`read_markdown_mapped`);
+    /// `None` when nobody asked.
+    sources: Option<&'a mut SourceMap>,
+    /// Where the next words come from in the source: the event's own
+    /// letters, or its start.
+    at: usize,
+    /// The next words are the source's own letters at `at`.
+    is_exact: bool,
     /// The first thing of a file's text that does not read.
     error: Option<SentenceError>,
     base: Base,
@@ -198,6 +217,9 @@ impl<'a> Reader<'a> {
             }
             return;
         }
+        if self.sources.is_some() {
+            self.note_event(&event, &bytes);
+        }
         match event {
             Event::Start(tag) => self.start(tag, bytes),
             Event::End(tag) => self.end(tag),
@@ -212,7 +234,7 @@ impl<'a> Reader<'a> {
                 let mut format: TextFormat = self.format();
                 overlay(&mut format, &self.formats.code);
                 self.open_block_if_none();
-                self.out.push_with(&text, &format);
+                self.push_words(&text, &format);
             }
             Event::Html(text) | Event::InlineHtml(text) => self.words(text.trim_end_matches('\n')),
             Event::FootnoteReference(name) => {
@@ -283,7 +305,11 @@ impl<'a> Reader<'a> {
                 self.is_item_open = false;
                 self.out.push_block(BlockKind::Paragraph);
                 self.base = Base::Plain;
-                self.out.push(self.source[bytes].trim_end_matches('\n'));
+                // A table shows its source: its own letters.
+                let source: &'a str = self.source;
+                self.at = bytes.start;
+                self.is_exact = true;
+                self.push_words(source[bytes].trim_end_matches('\n'), &TextFormat::PLAIN);
                 self.skips_to_table_end = true;
             }
             Tag::Emphasis => self.emphasis += 1,
@@ -343,13 +369,44 @@ impl<'a> Reader<'a> {
         let format: TextFormat = self.format();
         if self.is_in_code_block {
             if self.is_newline_owed {
+                // The line end of the line before: it carries on that
+                // line's piece of the source.
                 self.out.push_with("\n", &format);
             }
             self.is_newline_owed = text.ends_with('\n');
-            self.out.push_with(text.strip_suffix('\n').unwrap_or(text), &format);
+            self.push_words(text.strip_suffix('\n').unwrap_or(text), &format);
         } else {
-            self.out.push_with(text, &format);
+            self.push_words(text, &format);
         }
+    }
+
+    /// Adds `text` to the last block in `format`, noting where its letters
+    /// came from (`sources`, `at`).
+    fn push_words(&mut self, text: &str, format: &TextFormat) {
+        if let Some(sources) = &mut self.sources {
+            sources.note(self.out.letters().len(), self.at, self.is_exact);
+        }
+        self.out.push_with(text, format);
+        if self.is_exact {
+            self.at += text.len();
+        }
+    }
+
+    /// Notes where the words `event` adds come from (`at`, `is_exact`):
+    /// a text's own letters where they are the source's, else the place
+    /// of what they stand for.
+    ///
+    /// Needed only when someone asked where the words came from
+    /// (`sources`): a Label's text is read with none.
+    fn note_event(&mut self, event: &Event<'_>, bytes: &std::ops::Range<usize>) {
+        let text: Option<&str> = match event {
+            Event::Text(text) | Event::Code(text) | Event::InlineMath(text) | Event::DisplayMath(text) | Event::Html(text) | Event::InlineHtml(text) => Some(text),
+            _ => None,
+        };
+        (self.at, self.is_exact) = match text.and_then(|text| place_in(self.source, text)) {
+            Some(at) => (at, true),
+            None => (bytes.start, false),
+        };
     }
 
     /// Adds `text`, letters of a file's text at byte `start` of the
@@ -488,6 +545,18 @@ impl<'a> Reader<'a> {
         format.is_italic |= self.emphasis > 0;
         format
     }
+}
+
+/// Where `text` sits in `source`, when it is a piece of it.
+///
+/// Needed to tell a text's own letters from letters made for it in one
+/// step: `pulldown-cmark` hands out a text's own letters as a piece of
+/// the source (code's letters inside its backticks too), and letters it
+/// made (an entity's `&`, a line end read as a space) as a string of
+/// their own, which is never inside the source.
+fn place_in(source: &str, text: &str) -> Option<usize> {
+    let offset: usize = (text.as_ptr() as usize).wrapping_sub(source.as_ptr() as usize);
+    (offset <= source.len() && text.len() <= source.len() - offset).then_some(offset)
 }
 
 /// Puts `over`'s own words on `format`: each field `over` has, and its

@@ -4194,17 +4194,53 @@ host.frame(0.0);
 - **A link is pressed as on a Label**: the Document's `on:run_activate=`
   hears the press first, then TurboDot opens the link's address;
   `Runtime::link_url(&page, readme, LinkId(0))` reads it.
+- **The reader selects its words with the mouse**: a press and a drag.
+  A double click selects a word, a triple click its block, a shift click
+  moves the selection's end there. A drag past the Document's top or
+  bottom scrolls it, and the selection follows. The mouse's drag
+  selects; the wheel and the bar scroll.
+- **With a finger, a drag scrolls.** A finger held still on a word for
+  half a second selects it, shows a handle under each end of the
+  selection, and raises the edit bar with Copy and All. Drag a handle to
+  move its end. A tap on the text drops the selection.
+- **A pressed Document has the keyboard**: Ctrl+A selects its whole
+  text, Ctrl+C copies it, and Escape (the back key on a phone) drops the
+  selection before it goes back. A copy gives the words as they show: no
+  stars and no bullets, a line break between two items of a list or two
+  lines of plain text, an empty line between other blocks.
+- **`selection_color=`** paints the highlight; unwritten, the text's
+  color at a quarter, which shows on a light page and on a dark one.
+
+Code reads the selection (in TurboDot, `host.ui.selected_source(NAMES.readme)`):
+
+```rust
+host.tap(readme, 1.0);
+host.input.key(&mut host.page, &mut host.rt, host.kept.frame(), Key::Char('a'), Mods::CTRL);
+host.frame(0.0);
+let places: std::ops::Range<SourceByte> = host.rt.selected_places(readme).expect("the whole text");
+assert_eq!(places, SourceByte(0)..SourceByte(54));
+assert_eq!(host.rt.selected_source(readme), Some("# Read me\n\nA long text, a block at a time. More words."));
+assert_eq!(host.rt.selected_words(&host.page, readme).as_deref(), Some("Read me\n\nA long text, a block at a time. More words."));
+```
+
+- **`selected_places`** gives where the selection starts and ends in the
+  text code wrote: each end a `SourceByte`, a byte of that text. A
+  selected **bold** word starts after its stars and ends before them.
+- **`selected_source`** gives that text as written, marks and all: what
+  code quotes or hands on. **`selected_words`** gives the words as they
+  show: what a copy puts on the clipboard.
+- **The places stay while a reply grows** (`append_markdown`); a new
+  text (`set_markdown`, `set_text`) drops the selection.
 - **Errors**: a `Run` named other than a part is G2028; `text=` is G2002
   (code writes a Document's text; a short text a file writes is a
   Label's); `on:hover=`, `on:wheel=` and `on:pointer=` are G0072, as on a
   Scroll.
-- **Not built yet**: selecting and copying its text, pictures in it, a
-  text its file writes, and a file of gigabytes (docs/todo-richtext.md,
-  RT7).
+- **Not built yet**: pictures in it, a text its file writes, editing,
+  and a file of gigabytes (docs/todo-richtext.md, RT7).
 
 You can now show a Markdown file of megabytes, a log that grows, or an
 AI's reply word by word, with the first lines on screen at the next
-frame.
+frame, and let the reader select and copy what they read.
 
 ## Host API (the `gogo-ui` crate)
 

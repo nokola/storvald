@@ -9,6 +9,8 @@ use crate::prop::PropValue;
 use std::sync::Arc;
 
 use crate::anim::{Channel, Easing, Finish, Motion, Player, Tween, get_pval, lerp_value, prop_lane};
+use crate::blocks::SourceByte;
+use crate::document::{SelectAsk, Selection};
 use crate::choice::{Choice, PickName};
 use crate::draw::{Draw, DrawCache, DrawStats};
 use crate::layout::{LayoutCache, LayoutStats, RectEpx, ShownRich, TextMeasure};
@@ -3408,6 +3410,65 @@ impl Runtime {
         self.dirty = true;
     }
 
+    /// Where the selection of the Document `node` starts and ends in the
+    /// text code wrote on it (`set_markdown`, `set_text`,
+    /// `append_markdown`): `None` when nothing is selected, or `node` is
+    /// no Document.
+    ///
+    /// Needed by code that acts on what the reader selected: quotes it,
+    /// looks it up, asks about it. The places stay right while a reply
+    /// grows; a new text drops the selection.
+    pub fn selected_places(&self, node: impl NodeName) -> Option<std::ops::Range<SourceByte>> {
+        let node: NodeId = node.node();
+        let kept: &DocumentSource = self.document_sources.iter().find(|kept| kept.node == node)?;
+        let (start, end): (SourceByte, SourceByte) = kept.selection?.range();
+        let len: usize = kept.source.len();
+        let (start, end): (SourceByte, SourceByte) = (SourceByte(start.0.min(len)), SourceByte(end.0.min(len)));
+        (start < end).then_some(start..end)
+    }
+
+    /// The text code wrote on the Document `node` between its selection's
+    /// places (`selected_places`), as written: a Markdown text's marks and
+    /// all. `None` when nothing is selected.
+    pub fn selected_source(&self, node: impl NodeName) -> Option<&str> {
+        let node: NodeId = node.node();
+        let places: std::ops::Range<SourceByte> = self.selected_places(node)?;
+        let kept: &DocumentSource = self.document_sources.iter().find(|kept| kept.node == node)?;
+        kept.source.get(places.start.0..places.end.0)
+    }
+
+    /// The selected words of the Document `node`, as they show: what a
+    /// copy puts on the clipboard (`Input::selected_text`). No bullet, no
+    /// number and no mark; a line break between two items of a list or
+    /// two lines of plain text, an empty line between other blocks.
+    /// `None` when nothing is selected.
+    pub fn selected_words(&self, page: &Page, node: impl NodeName) -> Option<String> {
+        let node: NodeId = node.node();
+        let places: std::ops::Range<SourceByte> = self.selected_places(node)?;
+        let view: &crate::document::DocumentView = page.documents.iter().find(|view| view.node == node)?;
+        let words: String = view.selected_words(view.sources.words_at(places.start), view.sources.words_at(places.end));
+        (!words.is_empty()).then_some(words)
+    }
+
+    /// Keeps what a press, a drag or a key asked of the selection of the
+    /// Document `node`, for the next frame's lay-out to carry out
+    /// (`DocumentView::resolve`). A drag asked after a drag replaces it.
+    /// A Document with no text keeps nothing.
+    pub(crate) fn ask_select(&mut self, node: NodeId, ask: SelectAsk) {
+        let Some(kept) = self.document_sources.iter_mut().find(|kept| kept.node == node) else { return };
+        if matches!((kept.asks.last(), ask), (Some(SelectAsk::Drag { .. }), SelectAsk::Drag { .. })) {
+            kept.asks.pop();
+        }
+        kept.asks.push(ask);
+        self.dirty = true;
+    }
+
+    /// Whether the Document `node` has a selection, or a press asked for
+    /// one: what a tap on it or the back key drops.
+    pub(crate) fn has_document_selection(&self, node: NodeId) -> bool {
+        self.document_sources.iter().any(|kept| kept.node == node && (kept.selection.is_some_and(|selection| selection.range().0 < selection.range().1) || !kept.asks.is_empty()))
+    }
+
     /// Keeps `source` as the text the Document `node` shows, Markdown or
     /// plain, for the next frame to read (`read_documents`). The same text
     /// written again changes nothing.
@@ -3419,6 +3480,9 @@ impl Runtime {
                 kept.source.push_str(source);
                 kept.is_markdown = is_markdown;
                 kept.is_owed = true;
+                // Its places were places of the text before.
+                kept.selection = None;
+                kept.asks.clear();
             }
             None => self.document_sources.push(DocumentSource {
                 node,
@@ -3427,6 +3491,8 @@ impl Runtime {
                 is_owed: true,
                 #[cfg(feature = "markdown")]
                 formats: None,
+                selection: None,
+                asks: Vec::new(),
             }),
         }
         self.dirty = true;
@@ -3465,21 +3531,21 @@ impl Runtime {
                 }
             };
             let view: &mut crate::document::DocumentView = &mut page.documents[at];
-            let blocks: &mut crate::blocks::Blocks = view.start_read();
+            let (blocks, sources): (&mut crate::blocks::Blocks, &mut crate::blocks::SourceMap) = view.start_read();
             #[cfg(feature = "markdown")]
             let code_plate: Option<Color_Straight_Srgb_4xU8_RGBA> = match kept.formats.as_ref().filter(|_| kept.is_markdown) {
                 Some(formats) => {
-                    crate::markdown::read_markdown(&kept.source, formats, blocks);
+                    crate::markdown::read_markdown_mapped(&kept.source, formats, blocks, sources);
                     formats.code.background
                 }
                 None => {
-                    crate::document::read_plain(&kept.source, blocks);
+                    crate::document::read_plain(&kept.source, blocks, sources);
                     None
                 }
             };
             #[cfg(not(feature = "markdown"))]
             let code_plate: Option<Color_Straight_Srgb_4xU8_RGBA> = {
-                crate::document::read_plain(&kept.source, blocks);
+                crate::document::read_plain(&kept.source, blocks, sources);
                 None
             };
             view.end_read(code_plate);
@@ -3540,11 +3606,34 @@ impl Runtime {
             };
             let laid: crate::document::LaidOut = view.lay_out(&at, text, &mut page.rich_texts, &mut scratch, &mut found);
             view.text_origin = PointEpx { x: inner.x - rect.x, y: inner.y - rect.y + text_top };
+            let mut is_changed: bool = laid.is_changed;
+            // The selection: what presses asked since the last frame, in
+            // the blocks shown now, then the marks of its words.
+            if let Some(kept) = self.document_sources.iter_mut().find(|kept| kept.node == node)
+                && (kept.selection.is_some() || !kept.asks.is_empty() || view.marked_for.is_some())
+            {
+                let was: Option<Selection> = kept.selection;
+                if !kept.asks.is_empty() {
+                    view.resolve(&kept.asks, &mut kept.selection, &at, &page.rich_texts, text);
+                    kept.asks.clear();
+                }
+                let selected: Option<(usize, usize)> = kept.selection.map(|selection| selection.range()).map(|(start, end)| (view.sources.words_at(start), view.sources.words_at(end))).filter(|(from, to)| from < to);
+                if selected != view.marked_for || laid.is_changed || was != kept.selection {
+                    let has_handles: bool = kept.selection.is_some_and(|selection| selection.has_handles);
+                    view.mark(selected, has_handles, &at, &page.rich_texts, text);
+                    is_changed = true;
+                }
+            }
             if laid.scroll != scroll {
                 self.scroll[node].y = laid.scroll;
-                self.scroll_shifts.push((node, laid.scroll - scroll));
+                // One sum a Document: a drag or a glide that hears of the
+                // moves late hears all of them, and the list stays short.
+                match self.scroll_shifts.iter_mut().find(|(shifted, _)| *shifted == node) {
+                    Some((_, shift)) => *shift += laid.scroll - scroll,
+                    None => self.scroll_shifts.push((node, laid.scroll - scroll)),
+                }
             }
-            if laid.is_changed {
+            if is_changed {
                 self.resolve_changes.rewritten.push(node);
             }
         }
@@ -6029,6 +6118,11 @@ struct DocumentSource {
     /// The formats of its parts it was last read in: others read it again.
     #[cfg(feature = "markdown")]
     formats: Option<crate::markdown::MarkdownFormats>,
+    /// What the reader selected: places in `source`.
+    selection: Option<Selection>,
+    /// What presses, drags and keys asked of the selection since the last
+    /// frame (`Runtime::ask_select`).
+    asks: Vec<SelectAsk>,
 }
 
 /// What a sentence (`Page::sentences`) was last built for

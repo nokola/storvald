@@ -1057,8 +1057,9 @@ pub enum PropKey {
     Font,
     /// Text color (`font_color=`), the text half of `background=`.
     FontColor,
-    /// `selection_color=` — an Input's selection highlight (and its
-    /// drag handles, drawn opaque). Unset = white at 25%.
+    /// `selection_color=` — an Input's or a Document's selection
+    /// highlight (and its drag handles, drawn opaque). Unset: on an Input
+    /// white at 25%, on a Document its text's color at 25%.
     SelectionColor,
     /// `color.a` — a Rectangle/Circle fill's alpha alone (whens/anims).
     ColorA,
@@ -1643,7 +1644,7 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         Kind::List => &[BOX, PLATE, PADDING, &[PropKey::Select, PropKey::Spacing, PropKey::Bars]],
         // Its words' size and color, and the room between its blocks; its
         // font is a box's word.
-        Kind::Document => &[BOX, PLATE, PADDING, &[PropKey::FontSize, PropKey::FontColor, PropKey::Spacing, PropKey::Bars]],
+        Kind::Document => &[BOX, PLATE, PADDING, &[PropKey::FontSize, PropKey::FontColor, PropKey::Spacing, PropKey::Bars, PropKey::SelectionColor]],
         Kind::ListItem => &[BOX, PLATE, PADDING, PRESS, &[PropKey::SelectedProp]],
         Kind::Slot => &[BOX, PLATE, PADDING, &[PropKey::Automatic]],
         Kind::Seat | Kind::GridRow => &[BOX],

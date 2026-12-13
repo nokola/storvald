@@ -104,6 +104,24 @@ impl PageUi {
         self.runtime.append_markdown(&self.page, node, more);
     }
 
+    /// As `Runtime::selected_places`: where the selection of the Document
+    /// `node` starts and ends in the text code wrote on it.
+    pub fn selected_places(&self, node: impl NodeName) -> Option<std::ops::Range<gogo_ui::SourceByte>> {
+        self.runtime.selected_places(node)
+    }
+
+    /// As `Runtime::selected_source`: the text code wrote on the Document
+    /// `node` between its selection's places, as written.
+    pub fn selected_source(&self, node: impl NodeName) -> Option<&str> {
+        self.runtime.selected_source(node)
+    }
+
+    /// As `Runtime::selected_words`: the selected words of the Document
+    /// `node`, as they show.
+    pub fn selected_words(&self, node: impl NodeName) -> Option<String> {
+        self.runtime.selected_words(&self.page, node)
+    }
+
     /// Adds `text` to the last run of the rich text `node` shows, in that
     /// run's format: for words that arrive one by one.
     #[inline]

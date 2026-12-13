@@ -2848,6 +2848,11 @@ impl<A: App> Program<A> {
     /// it. Phone then puts program in background, PC does nothing.
     pub fn back(&mut self) -> bool {
         self.facts.last_input_secs = self.facts.now_secs;
+        // A Document's selection goes first, as on a phone: the back key
+        // drops it, and the page stays.
+        if self.stack.drop_selection() {
+            return true;
+        }
         let was_used: bool = self.back_once();
         self.carry_out_requests();
         was_used

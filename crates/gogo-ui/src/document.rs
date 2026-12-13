@@ -11,9 +11,15 @@
 //! Surface's commands are: the draw and a press read it there. The running
 //! program reads a new text before the layout (`Runtime::read_documents`)
 //! and lays out the blocks in view after it (`Runtime::lay_out_documents`).
+//!
+//! Its selection is two places in the text code wrote (`SourceByte`). A
+//! press or a drag asks for one (`SelectAsk`); the next frame's lay-out
+//! finds the letter under it in the blocks it shows (`DocumentView::
+//! resolve`) and marks the selected words (`DocumentView::mark`).
 
-use crate::blocks::{BlockKind, Blocks, number_text};
+use crate::blocks::{BlockKind, Blocks, SourceByte, SourceMap, number_text};
 use crate::draw::{Draw, TextAlign};
+use crate::input::SEL_HANDLE_EPX;
 use crate::layout::{ShownRich, TextMeasure};
 use crate::page::{Color_Straight_Srgb_4xU8_RGBA, NO_STR, NodeId, RichId, StrId};
 use crate::rich::{FormatId, NO_RICH, RichText};
@@ -78,6 +84,61 @@ const LINE_SHARE: u32 = 77;
 /// (`MarkdownFormats::new`), for a guessed height.
 const HEADING_RATIOS: [f32; 6] = [2.0, 1.5, 1.17, 1.0, 0.83, 0.67];
 
+/// A shown block's marks when it has none (`ShownBlock::marked`).
+const NOT_MARKED: (u32, u32) = (u32::MAX, u32::MAX);
+
+/// How much a press selects: a letter's place (a click), a word (a double
+/// click, a long press) or a block (a triple click).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SelectUnit {
+    Letter,
+    Word,
+    Block,
+}
+
+/// What a press, a drag or a key asked of a Document's selection, kept
+/// until the next frame's lay-out finds the letters (`DocumentView::
+/// resolve`). A place is in the Document's own space: from its top-left.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum SelectAsk {
+    /// A press at `at`: selects what `unit` selects there, or, when
+    /// `is_extending` (a shift click), moves the selection's end there.
+    /// `has_handles`: a finger's selection, with two handles to drag.
+    Press { at: PointEpx, unit: SelectUnit, is_extending: bool, has_handles: bool },
+    /// A drag to `at`: the selection's end follows it, by its unit.
+    Drag { at: PointEpx },
+    /// A handle taken: its end moves with the drags that follow, a letter
+    /// at a time; `is_end` the selection's end, else its start.
+    Grab { is_end: bool },
+    /// The whole text (Ctrl+A, the edit bar's All).
+    All,
+    /// Nothing selected (a tap on the text, the back key).
+    Drop,
+}
+
+/// A Document's selection: places in the text code wrote.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Selection {
+    /// What the press that started it selected: a word's or a block's ends
+    /// for a double or a triple click; for a click, a letter's place as a
+    /// start and as an end, which differ where marks sit between two
+    /// pieces of words (`SourceMap::source_at`).
+    anchor: (SourceByte, SourceByte),
+    /// What the drag selects where it is now, in the same unit.
+    focus: (SourceByte, SourceByte),
+    unit: SelectUnit,
+    /// A finger made it: two handles show at its ends.
+    pub(crate) has_handles: bool,
+}
+
+impl Selection {
+    /// Its start and its end: from the anchor to as far as the focus
+    /// reaches, either way.
+    pub(crate) fn range(&self) -> (SourceByte, SourceByte) {
+        if self.focus.0 >= self.anchor.0 { (self.anchor.0, self.anchor.1.max(self.focus.1)) } else { (self.focus.0, self.anchor.1) }
+    }
+}
+
 /// What a Document's blocks' heights depend on, besides their words:
 /// another width, font, size or room between blocks lays every block out
 /// again.
@@ -137,6 +198,12 @@ pub(crate) struct ShownBlock {
     /// The whole block: a block of code's plate, the height of a quote's
     /// bars, a rule.
     pub(crate) plate: RectEpx,
+    /// Its selected words' rectangles, from its words' top-left: these of
+    /// `DocumentView::marks`.
+    marks: (u32, u32),
+    /// The bytes of its words the marks were made for; `NOT_MARKED` when
+    /// none were.
+    marked: (u32, u32),
 }
 
 /// What a Document shows, and where, kept between frames on its page.
@@ -192,6 +259,23 @@ pub(crate) struct DocumentView {
     /// The height of the content: the statics, the room after them, the
     /// text.
     pub(crate) content_height: Epx,
+    /// Where each piece of the blocks' words came from in the text code
+    /// wrote.
+    pub(crate) sources: SourceMap,
+    /// The rectangles of the shown blocks' selected words
+    /// (`ShownBlock::marks`).
+    marks: Vec<RectEpx>,
+    /// `marks` of the frame before, kept so a block that stays in view
+    /// keeps its marks without asking the text engine again.
+    marks_before: Vec<RectEpx>,
+    /// The bytes of the blocks' letters the marks were made for.
+    pub(crate) marked_for: Option<(usize, usize)>,
+    /// The marks were made for another width or font: each is made again.
+    are_marks_stale: bool,
+    /// Where the selection's handles hang from, from the text's top-left:
+    /// the bottom of its first letter and of its last; `None` for an end
+    /// not in view, or when the selection has no handles.
+    handles: [Option<PointEpx>; 2],
 }
 
 impl DocumentView {
@@ -217,15 +301,22 @@ impl DocumentView {
             scroll: Epx::ZERO,
             scroll_range: Epx::ZERO,
             content_height: Epx::ZERO,
+            sources: SourceMap::default(),
+            marks: Vec::new(),
+            marks_before: Vec::new(),
+            marked_for: None,
+            are_marks_stale: false,
+            handles: [None, None],
         }
     }
 
-    /// The blocks to read a new text into, emptied: the old ones are kept
-    /// for `end_read` to compare.
-    pub(crate) fn start_read(&mut self) -> &mut Blocks {
+    /// The blocks to read a new text into, emptied, and the map of where
+    /// their words come from: the old blocks are kept for `end_read` to
+    /// compare.
+    pub(crate) fn start_read(&mut self) -> (&mut Blocks, &mut SourceMap) {
         std::mem::swap(&mut self.blocks, &mut self.before);
         self.blocks.clear();
-        &mut self.blocks
+        (&mut self.blocks, &mut self.sources)
     }
 
     /// After a read: each block equal to the one at its place before keeps
@@ -267,6 +358,7 @@ impl DocumentView {
             self.is_laid_out.iter_mut().for_each(|is_laid_out| *is_laid_out = false);
             self.measure = at.measure;
             self.is_guess_owed = true;
+            self.are_marks_stale = true;
             is_changed = true;
         }
         if self.is_guess_owed {
@@ -398,7 +490,7 @@ impl DocumentView {
                         _ => NO_RICH,
                     };
                     is_changed = true;
-                    ShownBlock { index: index as u32, kind, rich, marker, words, plate }
+                    ShownBlock { index: index as u32, kind, rich, marker, words, plate, marks: (0, 0), marked: NOT_MARKED }
                 }
             };
             self.shown.push(block);
@@ -545,6 +637,193 @@ impl DocumentView {
     pub(crate) fn link_url(&self, link: crate::rich::LinkId) -> Option<&str> {
         self.blocks.link_url(link)
     }
+
+    /// Carries out what presses, drags and keys asked of `selection` since
+    /// the last frame, in their order, against the blocks shown now.
+    ///
+    /// Needed after the lay-out, which places the blocks the press saw:
+    /// a drag past the view's edge scrolls, and its place is found in the
+    /// blocks scrolled into view.
+    pub(crate) fn resolve(&self, asks: &[SelectAsk], selection: &mut Option<Selection>, at: &ViewPlace<'_>, rich_texts: &[RichText], text: &dyn TextMeasure) {
+        for ask in asks {
+            match *ask {
+                SelectAsk::Press { at: point, unit, is_extending, has_handles } => {
+                    let Some(found) = self.unit_at(self.text_point(point), unit, at, rich_texts, text) else { continue };
+                    let places: (SourceByte, SourceByte) = (self.sources.source_at(found.0, false), self.sources.source_at(found.1, true));
+                    match selection {
+                        Some(kept) if is_extending => {
+                            kept.focus = places;
+                            kept.unit = unit;
+                        }
+                        _ => *selection = Some(Selection { anchor: places, focus: places, unit, has_handles }),
+                    }
+                }
+                SelectAsk::Drag { at: point } => {
+                    let Some(kept) = selection.as_mut() else { continue };
+                    if let Some(found) = self.unit_at(self.text_point(point), kept.unit, at, rich_texts, text) {
+                        kept.focus = (self.sources.source_at(found.0, false), self.sources.source_at(found.1, true));
+                    }
+                }
+                SelectAsk::Grab { is_end } => {
+                    let Some(kept) = selection.as_mut() else { continue };
+                    let (start, end): (SourceByte, SourceByte) = kept.range();
+                    // The other end stays: as a start, or as an end.
+                    kept.anchor = if is_end { (start, start) } else { (end, end) };
+                    kept.focus = if is_end { (end, end) } else { (start, start) };
+                    kept.unit = SelectUnit::Letter;
+                }
+                SelectAsk::All => {
+                    let (start, end): (SourceByte, SourceByte) = (SourceByte(0), SourceByte(self.sources.source_len()));
+                    let has_handles: bool = selection.is_some_and(|kept| kept.has_handles);
+                    *selection = Some(Selection { anchor: (start, start), focus: (end, end), unit: SelectUnit::Letter, has_handles });
+                }
+                SelectAsk::Drop => *selection = None,
+            }
+        }
+    }
+
+    /// `point`, in the Document's own space, from the text's top-left.
+    fn text_point(&self, point: PointEpx) -> PointEpx {
+        PointEpx { x: point.x - self.text_origin.x, y: point.y - self.text_origin.y + self.scroll }
+    }
+
+    /// The bytes of the blocks' letters that `unit` selects at `point`,
+    /// from the text's top-left, in the blocks shown: a point above or
+    /// below them is in the nearest one. `None` when no block shows.
+    fn unit_at(&self, point: PointEpx, unit: SelectUnit, at: &ViewPlace<'_>, rich_texts: &[RichText], text: &dyn TextMeasure) -> Option<(usize, usize)> {
+        let after: usize = self.shown.partition_point(|shown| shown.plate.y <= point.y);
+        let shown: &ShownBlock = self.shown.get(after.saturating_sub(1))?;
+        let index: usize = shown.index as usize;
+        let (start, end): (usize, usize) = (self.blocks.letters_start(index), self.blocks.letters_end(index));
+        if unit == SelectUnit::Block {
+            return Some((start, end));
+        }
+        if start == end {
+            return Some((start, start));
+        }
+        let rich: ShownRich<'_> = ShownRich { rich: rich_texts[shown.rich.index()].as_rich_str(), font_size: at.measure.font_size, rect: shown.words, halign: TextAlign::Start, valign: TextAlign::Start, is_wrapped: true, font: at.font };
+        // Above the first block shown, the start of its first line.
+        let point: PointEpx = if point.y < shown.words.y { PointEpx { x: shown.words.x, y: shown.words.y } } else { point };
+        if unit == SelectUnit::Word {
+            let word: std::ops::Range<usize> = text.rich_word_at(rich, point);
+            return Some((start + word.start.min(end - start), start + word.end.min(end - start)));
+        }
+        let letter: usize = start + text.rich_index_at(rich, point).min(end - start);
+        Some((letter, letter))
+    }
+
+    /// Makes the rectangles of the selected words of the shown blocks
+    /// (`marks`), `selected` bytes of the blocks' letters, and the places
+    /// of the selection's handles when it has them.
+    ///
+    /// Needed after each lay-out that changed the shown blocks or the
+    /// selection: a block that stays in view keeps its marks, so a scroll
+    /// asks the text engine nothing.
+    pub(crate) fn mark(&mut self, selected: Option<(usize, usize)>, has_handles: bool, at: &ViewPlace<'_>, rich_texts: &[RichText], text: &dyn TextMeasure) {
+        std::mem::swap(&mut self.marks, &mut self.marks_before);
+        self.marks.clear();
+        self.handles = [None, None];
+        for place in 0..self.shown.len() {
+            let shown: ShownBlock = self.shown[place];
+            let (start, end): (usize, usize) = (self.blocks.letters_start(shown.index as usize), self.blocks.letters_end(shown.index as usize));
+            let wanted: (u32, u32) = match selected {
+                Some((from, to)) if from < end && to > start => ((from.max(start) - start) as u32, (to.min(end) - start) as u32),
+                _ => NOT_MARKED,
+            };
+            let first: usize = self.marks.len();
+            if wanted != NOT_MARKED {
+                if shown.marked == wanted && !self.are_marks_stale {
+                    self.marks.extend_from_slice(&self.marks_before[shown.marks.0 as usize..shown.marks.1 as usize]);
+                } else {
+                    let rich: ShownRich<'_> = ShownRich { rich: rich_texts[shown.rich.index()].as_rich_str(), font_size: at.measure.font_size, rect: RectEpx { x: Epx::ZERO, y: Epx::ZERO, ..shown.words }, halign: TextAlign::Start, valign: TextAlign::Start, is_wrapped: true, font: at.font };
+                    text.rich_range_rects(rich, wanted.0 as usize..wanted.1 as usize, &mut self.marks);
+                }
+            }
+            let marks: &[RectEpx] = &self.marks[first..];
+            if has_handles && let Some((from, to)) = selected {
+                let origin: PointEpx = PointEpx { x: shown.words.x, y: shown.words.y };
+                if (start..end).contains(&from)
+                    && let Some(first_mark) = marks.first()
+                {
+                    self.handles[0] = Some(PointEpx { x: origin.x + first_mark.x, y: origin.y + first_mark.bottom() });
+                }
+                if to > start
+                    && to <= end
+                    && let Some(last_mark) = marks.last()
+                {
+                    self.handles[1] = Some(PointEpx { x: origin.x + last_mark.right(), y: origin.y + last_mark.bottom() });
+                }
+            }
+            self.shown[place].marks = (first as u32, self.marks.len() as u32);
+            self.shown[place].marked = wanted;
+        }
+        self.are_marks_stale = false;
+        self.marked_for = selected;
+    }
+
+    /// Where the selection's handles hang from, in the Document's own
+    /// space: the bottom of its first letter and of its last, each `None`
+    /// when its end is not in view or the selection has none.
+    pub(crate) fn handle_points(&self) -> [Option<PointEpx>; 2] {
+        self.handles.map(|handle| handle.map(|point| PointEpx { x: point.x + self.text_origin.x, y: point.y + self.text_origin.y - self.scroll }))
+    }
+
+    /// The words of the blocks' letters `from` to `to`, as a copy hands
+    /// them on: as shown, with no bullet, no number and no mark; a line
+    /// break between two lines of plain text or two items of a list, an
+    /// empty line between other blocks. A rule gives nothing.
+    pub(crate) fn selected_words(&self, from: usize, to: usize) -> String {
+        let mut out: String = String::new();
+        if from >= to || self.blocks.is_empty() {
+            return out;
+        }
+        let letters: &str = self.blocks.letters();
+        let mut before: Option<BlockKind> = None;
+        for index in self.blocks.block_of_letter(from)..self.blocks.len() {
+            let (start, end): (usize, usize) = (self.blocks.letters_start(index), self.blocks.letters_end(index));
+            if start >= to && before.is_some() {
+                break;
+            }
+            let kind: BlockKind = self.blocks.kind(index);
+            if kind == BlockKind::Rule {
+                continue;
+            }
+            if let Some(before) = before {
+                let is_tight: bool = matches!((before, kind), (BlockKind::Line, BlockKind::Line) | (BlockKind::ListItem { .. }, BlockKind::ListItem { .. }));
+                out.push_str(if is_tight { "\n" } else { "\n\n" });
+            }
+            out.push_str(&letters[from.max(start)..to.min(end).max(from.max(start))]);
+            before = Some(kind);
+        }
+        out
+    }
+}
+
+impl crate::page::Page {
+    /// Where the selected words of the Document `node` show, in the
+    /// page's space: the box around their marks in view, inside the
+    /// Document's rectangle (`rects`, the page's last layout). `None`
+    /// when no selected word shows.
+    ///
+    /// Needed by a host that docks its edit bar (copy, all) at a
+    /// selection: a Document can be taller than the window.
+    pub fn selection_box(&self, node: NodeId, rects: &[RectEpx]) -> Option<RectEpx> {
+        let view: &DocumentView = self.documents.iter().find(|view| view.node == node)?;
+        let rect: RectEpx = *rects.get(node.index())?;
+        let origin: PointEpx = PointEpx { x: rect.x + view.text_origin.x, y: rect.y + view.text_origin.y - view.scroll };
+        let (mut left, mut top, mut right, mut bottom): (Epx, Epx, Epx, Epx) = (Epx(f32::MAX), Epx(f32::MAX), Epx(f32::MIN), Epx(f32::MIN));
+        for shown in &view.shown {
+            for mark in &view.marks[shown.marks.0 as usize..shown.marks.1 as usize] {
+                let (x, y): (Epx, Epx) = (origin.x + shown.words.x + mark.x, origin.y + shown.words.y + mark.y);
+                left = left.min(x);
+                top = top.min(y);
+                right = right.max(x + mark.w);
+                bottom = bottom.max(y + mark.h);
+            }
+        }
+        let (left, top, right, bottom): (Epx, Epx, Epx, Epx) = (left.max(rect.x), top.max(rect.y), right.min(rect.right()), bottom.min(rect.bottom()));
+        (left < right && top < bottom).then_some(RectEpx { x: left, y: top, w: right - left, h: bottom - top })
+    }
 }
 
 /// The room above a block of `kind` that follows one of `before`: none
@@ -574,13 +853,18 @@ fn write_marker(number: Option<u64>, out: &mut RichText) {
 
 /// Reads `source`, plain text, into `out`, emptied first: a block a line
 /// (`BlockKind::Line`), its letters as written, a `\r` before a line's end
-/// dropped.
-pub(crate) fn read_plain(source: &str, out: &mut Blocks) {
+/// dropped. Where each line came from goes into `sources`, emptied first.
+pub(crate) fn read_plain(source: &str, out: &mut Blocks, sources: &mut SourceMap) {
     out.clear();
+    sources.clear();
+    let mut at: usize = 0;
     for line in source.split('\n') {
         out.push_block(BlockKind::Line);
+        sources.note(out.letters().len(), at, true);
         out.push(line.strip_suffix('\r').unwrap_or(line));
+        at += line.len() + 1;
     }
+    sources.end(out.letters().len(), source.len());
 }
 
 /// How a Document draws its blocks: its own text's words, and the colors
@@ -592,6 +876,8 @@ pub(crate) struct DocumentLook {
     pub(crate) color: Color_Straight_Srgb_4xU8_RGBA,
     /// The node's opacity, for a block of code's plate.
     pub(crate) opacity: f32,
+    /// The highlight under selected words (`selection_color=`).
+    pub(crate) selection: Color_Straight_Srgb_4xU8_RGBA,
 }
 
 /// Pushes the draws of `view`'s shown blocks onto `out`, the text's
@@ -629,6 +915,17 @@ pub(crate) fn push_draws(view: &DocumentView, origin: PointEpx, look: &DocumentL
             }
             BlockKind::Paragraph | BlockKind::Heading(_) | BlockKind::Line => {}
         }
+        for mark in &view.marks[shown.marks.0 as usize..shown.marks.1 as usize] {
+            crate::draw::push_shown(out, Draw::Quad { rect: RectEpx { x: words.x + mark.x, y: words.y + mark.y, ..*mark }, color: look.selection, corner: Epx::ZERO, border: Epx::ZERO, border_color: no_border });
+        }
         crate::draw::push_shown(out, Draw::RichText { rect: words, rich: shown.rich, font_size: look.font_size, scale: 1.0, color: look.color, halign: TextAlign::Start, valign: TextAlign::Start, wrap: true, font: look.font });
+    }
+    // A finger's selection: a handle hangs under each end, in the
+    // highlight's color made solid, as an Input's.
+    let mut handle_color: Color_Straight_Srgb_4xU8_RGBA = look.selection;
+    handle_color.0[3] = (255.0 * look.opacity).round() as u8;
+    for point in view.handles.iter().flatten() {
+        let circle: RectEpx = crate::input::sel_handle_rect(point.y + origin.y, point.x + origin.x, SEL_HANDLE_EPX);
+        crate::draw::push_shown(out, Draw::Circle { rect: circle, color: handle_color, border: Epx::ZERO, border_color: no_border });
     }
 }

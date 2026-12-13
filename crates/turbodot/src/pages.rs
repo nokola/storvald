@@ -439,6 +439,18 @@ impl gogo_ui::layout::TextMeasure for PageMeasure<'_> {
         self.text.rich_boxes(shown, boxes);
     }
 
+    fn rich_index_at(&self, shown: gogo_ui::layout::ShownRich<'_>, at: gogo_ui::PointEpx) -> usize {
+        self.text.rich_index_at(shown, at)
+    }
+
+    fn rich_word_at(&self, shown: gogo_ui::layout::ShownRich<'_>, at: gogo_ui::PointEpx) -> std::ops::Range<usize> {
+        self.text.rich_word_at(shown, at)
+    }
+
+    fn rich_range_rects(&self, shown: gogo_ui::layout::ShownRich<'_>, bytes: std::ops::Range<usize>, rects: &mut Vec<RectEpx>) {
+        self.text.rich_range_rects(shown, bytes, rects);
+    }
+
     #[inline]
     fn image_size(&self, key: ImageKey) -> Option<SizePx> {
         self.text.image_size(key)
@@ -1636,6 +1648,17 @@ impl PageStack {
         let id: PageId = self.focused()?;
         let page: &mut PageUi = self.get_mut(id);
         Some((id, page.input.paste(&mut page.page, &mut page.runtime, text)))
+    }
+
+    /// Drops the selection of the Document that has the keyboard, on the
+    /// page that has it: the back key takes a selection away before it
+    /// goes back.
+    ///
+    /// Returns whether there was one to drop.
+    pub fn drop_selection(&mut self) -> bool {
+        let Some(id) = self.focused() else { return false };
+        let page: &mut PageUi = self.get_mut(id);
+        page.input.drop_selection(&page.page, &mut page.runtime)
     }
 
     /// Selects all the text of the field that has the keyboard.

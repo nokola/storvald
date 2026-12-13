@@ -8,7 +8,7 @@ use gogo_ui::layout::{FixedAdvance, RectEpx, ShownRich, TextMeasure};
 use gogo_ui::page::Action;
 use gogo_ui::rich::{FormatId, LinkId, RichStr};
 use gogo_ui::runtime::Runtime;
-use gogo_ui::{Draw, Epx, EventKind, EventList, Input, KeptFrame, NodeId, Page, Phase, PointEpx, SizeEpx, Touch, compile, has_errors};
+use gogo_ui::{Buttons, Draw, Epx, EventKind, EventList, Input, KeptFrame, Key, Mods, NodeId, Page, Phase, PointEpx, SizeEpx, SourceByte, Touch, compile, has_errors};
 
 const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
 
@@ -33,6 +33,8 @@ View v {
 /// every block it lays out: a test then sees the guesses corrected.
 struct Counting {
     rich_measures: Cell<u32>,
+    /// The times a selection's rectangles were asked for.
+    range_asks: Cell<u32>,
 }
 
 const TALLER: Epx = Epx(7.0);
@@ -49,6 +51,16 @@ impl TextMeasure for Counting {
     }
     fn rich_places(&self, shown: ShownRich<'_>, places: &mut Vec<(FormatId, RectEpx)>) {
         FixedAdvance.rich_places(shown, places);
+    }
+    fn rich_index_at(&self, shown: ShownRich<'_>, at: PointEpx) -> usize {
+        FixedAdvance.rich_index_at(shown, at)
+    }
+    fn rich_word_at(&self, shown: ShownRich<'_>, at: PointEpx) -> std::ops::Range<usize> {
+        FixedAdvance.rich_word_at(shown, at)
+    }
+    fn rich_range_rects(&self, shown: ShownRich<'_>, bytes: std::ops::Range<usize>, rects: &mut Vec<RectEpx>) {
+        self.range_asks.set(self.range_asks.get() + 1);
+        FixedAdvance.rich_range_rects(shown, bytes, rects);
     }
 }
 
@@ -67,7 +79,7 @@ impl Fx {
         let c = compile(src, &|_| None);
         assert!(!has_errors(&c.diags), "{:#?}", c.diags);
         let rt = Runtime::new(&c.page);
-        let mut fx = Fx { page: c.page, rt, input: Input::new(), kept: KeptFrame::default(), draws: Vec::new(), text: Counting { rich_measures: Cell::new(0) }, now: 0.0 };
+        let mut fx = Fx { page: c.page, rt, input: Input::new(), kept: KeptFrame::default(), draws: Vec::new(), text: Counting { rich_measures: Cell::new(0), range_asks: Cell::new(0) }, now: 0.0 };
         fx.frame();
         fx
     }
@@ -123,6 +135,57 @@ impl Fx {
         let events: EventList = self.input.touch(&self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, Touch { t: self.now, ..touch });
         self.frame();
         events
+    }
+
+    /// The mouse's left button, `after` seconds after the sample before,
+    /// with `mods` held; a frame after it.
+    fn mouse(&mut self, phase: Phase, at: PointEpx, after: f64, mods: Mods) {
+        self.now += after;
+        self.input.touch(&self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, Touch { mods, ..Touch::mouse(phase, at, self.now, Buttons::PRIMARY) });
+        self.frame();
+    }
+
+    /// A click: the mouse's button down and up at `at`, `after` seconds
+    /// after the click before.
+    fn click(&mut self, at: PointEpx, after: f64, mods: Mods) {
+        self.mouse(Phase::Down, at, after, mods);
+        self.mouse(Phase::Up, at, 0.01, mods);
+    }
+
+    /// Where letter `letter` of the shown block whose words start with
+    /// `start` sits: its left half, on its first line. `FixedAdvance`
+    /// gives each letter 8.25 epx in 15 epx text.
+    fn letter(&self, start: &str, letter: usize) -> PointEpx {
+        let words: RectEpx = self.rect_of(start).unwrap_or_else(|| panic!("`{start}` shows"));
+        PointEpx { x: words.x + Epx(8.25 * letter as f32 + 2.0), y: words.y + Epx(5.0) }
+    }
+
+    /// The text code wrote between the Document's selection's places.
+    fn selected(&self) -> Option<String> {
+        self.rt.selected_source(self.id("doc")).map(str::to_string)
+    }
+
+    /// The highlights drawn under selected words: the quads in the
+    /// default selection color, the text's color at a quarter.
+    fn highlights(&self) -> Vec<RectEpx> {
+        self.draws
+            .iter()
+            .filter_map(|draw| match draw {
+                Draw::Quad { rect, color, .. } if color.0[3] > 0 && color.0[3] < 128 => Some(*rect),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The selection's handles drawn.
+    fn handles(&self) -> Vec<RectEpx> {
+        self.draws
+            .iter()
+            .filter_map(|draw| match draw {
+                Draw::Circle { rect, .. } => Some(*rect),
+                _ => None,
+            })
+            .collect()
     }
 }
 
@@ -443,4 +506,259 @@ fn a_document_builds_with_its_words_and_refuses_the_rest() {
     assert_eq!(codes("View v { Scroll s { Document d } }"), vec!["G9015"]);
     assert_eq!(codes("View v { Document d height=hug }"), vec!["G9015"]);
     assert_eq!(codes("View v { Column c valign=center { Document d height=300 } }"), Vec::<String>::new());
+    assert_eq!(codes("View v { Document d selection_color=#3366FF55 }"), Vec::<String>::new());
+}
+
+/// A press of the mouse on a Document's words and a drag to a later line
+/// select the words between: code reads the places in its text and the
+/// text between them, a copy gets the words a line each, and a highlight
+/// shows under them. The drag scrolls nothing.
+///
+/// Red when a mouse's drag on a Document scrolls it instead, a drag moves
+/// no end, or the selected words are not marked.
+#[test]
+fn a_mouse_drag_selects_words_on_a_document() {
+    let mut fx: Fx = Fx::new(PAGE);
+    let doc: NodeId = fx.id("doc");
+    fx.rt.set_text(&mut fx.page, doc, "alpha beta gamma\nsecond line here\nthird");
+    fx.frame();
+    let from: PointEpx = fx.letter("alpha", 6);
+    let to: PointEpx = fx.letter("second", 6);
+    fx.mouse(Phase::Down, from, 1.0, Mods::NONE);
+    fx.mouse(Phase::Move, PointEpx { x: from.x + Epx(30.0), ..from }, 0.02, Mods::NONE);
+    fx.mouse(Phase::Move, to, 0.02, Mods::NONE);
+    fx.mouse(Phase::Up, to, 0.02, Mods::NONE);
+    assert_eq!(fx.rt.selected_places(doc), Some(SourceByte(6)..SourceByte(23)));
+    assert_eq!(fx.selected().as_deref(), Some("beta gamma\nsecond"));
+    assert_eq!(fx.rt.selected_words(&fx.page, doc).as_deref(), Some("beta gamma\nsecond"));
+    assert_eq!(fx.input.selected_text(&fx.page, &fx.rt).as_deref(), Some("beta gamma\nsecond"), "a pressed Document has the keyboard: a copy reads it");
+    assert_eq!(fx.rt.scroll_of(doc).y, Epx::ZERO, "the mouse selected, it scrolled nothing");
+    let line: RectEpx = fx.rect_of("alpha").unwrap();
+    let marks: Vec<RectEpx> = fx.highlights();
+    assert_eq!(marks.len(), 2, "one highlight a line: {marks:?}");
+    assert!((marks[0].x - line.x - Epx(8.25 * 6.0)).0.abs() < 0.01 && (marks[0].w - Epx(8.25 * 10.0)).0.abs() < 0.01, "under `beta gamma`: {:?}", marks[0]);
+    // A click selects nothing.
+    fx.click(from, 1.0, Mods::NONE);
+    assert_eq!(fx.rt.selected_places(doc), None);
+    assert!(fx.highlights().is_empty());
+}
+
+/// A double click selects a word, a triple click its block, and a shift
+/// click moves the selection's end; the places stand in Markdown's text,
+/// a selected bold word without its stars, code without its backticks.
+///
+/// Red when a click's count is not kept, a place falls on the wrong side
+/// of Markdown's marks, or a shift click starts a new selection.
+#[test]
+fn double_and_triple_clicks_select_a_word_and_a_block() {
+    let mut fx: Fx = Fx::new(PAGE);
+    let doc: NodeId = fx.id("doc");
+    fx.rt.set_markdown(&fx.page, doc, "Some **bold** words here.\n\nNext `code` block.");
+    fx.frame();
+    let bold: PointEpx = fx.letter("Some bold", 6);
+    fx.click(bold, 1.0, Mods::NONE);
+    fx.click(bold, 0.1, Mods::NONE);
+    assert_eq!(fx.selected().as_deref(), Some("bold"));
+    assert_eq!(fx.rt.selected_words(&fx.page, doc).as_deref(), Some("bold"));
+    fx.click(bold, 0.1, Mods::NONE);
+    assert_eq!(fx.selected().as_deref(), Some("Some **bold** words here."));
+    assert_eq!(fx.rt.selected_words(&fx.page, doc).as_deref(), Some("Some bold words here."));
+    // Again a word, then a shift click after `Next`.
+    fx.click(bold, 1.0, Mods::NONE);
+    fx.click(bold, 0.1, Mods::NONE);
+    fx.click(fx.letter("Next", 4), 1.0, Mods::SHIFT);
+    assert_eq!(fx.selected().as_deref(), Some("bold** words here.\n\nNext"));
+    assert_eq!(fx.rt.selected_words(&fx.page, doc).as_deref(), Some("bold words here.\n\nNext"));
+    // Code's letters inside their backticks.
+    let code: PointEpx = fx.letter("Next", 6);
+    fx.click(code, 1.0, Mods::NONE);
+    fx.click(code, 0.1, Mods::NONE);
+    assert_eq!(fx.selected().as_deref(), Some("code"));
+}
+
+/// Ctrl+A on a Document selects its whole text; a copy of it has no
+/// bullet, a line break between two items and an empty line before the
+/// paragraph; an entity copies as its letter.
+///
+/// Red when a copy keeps a list's bullets, puts the wrong room between
+/// blocks, or gives an entity's source.
+#[test]
+fn ctrl_a_selects_a_document_and_a_copy_has_its_words() {
+    let mut fx: Fx = Fx::new(PAGE);
+    let doc: NodeId = fx.id("doc");
+    let source: &str = "- one\n- two\n\nFish &amp; chips.";
+    fx.rt.set_markdown(&fx.page, doc, source);
+    fx.frame();
+    fx.click(fx.letter("one", 1), 1.0, Mods::NONE);
+    fx.input.key(&mut fx.page, &mut fx.rt, fx.kept.frame(), Key::Char('a'), Mods::CTRL);
+    fx.frame();
+    assert_eq!(fx.selected().as_deref(), Some(source));
+    assert_eq!(fx.input.selected_text(&fx.page, &fx.rt).as_deref(), Some("one\ntwo\n\nFish & chips."));
+    // A word after the entity: its own letters.
+    let chips: PointEpx = fx.letter("Fish", 8);
+    fx.click(chips, 1.0, Mods::NONE);
+    fx.click(chips, 0.1, Mods::NONE);
+    assert_eq!(fx.selected().as_deref(), Some("chips"));
+}
+
+/// A selection keeps its places while a reply grows at its end; a new
+/// text drops it.
+///
+/// Red when a reply's growth moves or drops the selection, or a new text
+/// keeps places of the old one.
+#[test]
+fn a_selection_stays_while_a_reply_grows() {
+    let mut fx: Fx = Fx::new(PAGE);
+    let doc: NodeId = fx.id("doc");
+    fx.rt.set_markdown(&fx.page, doc, "Hello there, reader.");
+    fx.frame();
+    let there: PointEpx = fx.letter("Hello", 7);
+    fx.click(there, 1.0, Mods::NONE);
+    fx.click(there, 0.1, Mods::NONE);
+    assert_eq!(fx.selected().as_deref(), Some("there"));
+    fx.rt.append_markdown(&fx.page, doc, " More words.\n\nAnd more.");
+    fx.frame();
+    assert_eq!(fx.selected().as_deref(), Some("there"));
+    assert_eq!(fx.highlights().len(), 1, "still marked");
+    fx.rt.set_markdown(&fx.page, doc, "Another text.");
+    fx.frame();
+    assert_eq!(fx.selected(), None);
+    assert!(fx.highlights().is_empty());
+}
+
+/// A finger held still on a Document's word selects it, shows two handles
+/// and raises the edit bar; that finger's drag moves the end by words; a
+/// handle dragged moves its end; a tap on the text drops the selection.
+///
+/// Red when a long press selects nothing, shows no handle, its finger's
+/// drag moves nothing, a handle takes no drag, or a tap leaves the
+/// selection.
+#[test]
+fn a_long_press_selects_a_word_with_handles_to_drag() {
+    let mut fx: Fx = Fx::new(PAGE);
+    let doc: NodeId = fx.id("doc");
+    fx.rt.set_text(&mut fx.page, doc, "alpha beta gamma delta");
+    fx.frame();
+    let beta: PointEpx = fx.letter("alpha", 7);
+    fx.touch(Touch { phase: Phase::Down, at: beta, id: 1, ..Touch::PLAIN });
+    for _ in 0..6 {
+        fx.frame_after(0.1);
+    }
+    assert_eq!(fx.selected().as_deref(), Some("beta"));
+    assert_eq!(fx.rt.edit_bar, Some(doc));
+    let handles: Vec<RectEpx> = fx.handles();
+    assert_eq!(handles.len(), 2, "a handle at each end");
+    // The finger, not lifted, drags the end on by words.
+    fx.touch(Touch { phase: Phase::Move, at: fx.letter("alpha", 12), id: 1, ..Touch::PLAIN });
+    fx.touch(Touch { phase: Phase::Up, at: fx.letter("alpha", 12), id: 1, ..Touch::PLAIN });
+    assert_eq!(fx.selected().as_deref(), Some("beta gamma"));
+    let handles: Vec<RectEpx> = fx.handles();
+    let end: RectEpx = if handles[0].x > handles[1].x { handles[0] } else { handles[1] };
+    let grab: PointEpx = PointEpx { x: end.x + end.w / 2.0, y: end.y + end.h / 2.0 };
+    fx.touch(Touch { phase: Phase::Down, at: grab, id: 2, ..Touch::PLAIN });
+    fx.touch(Touch { phase: Phase::Move, at: fx.letter("alpha", 22), id: 2, ..Touch::PLAIN });
+    fx.touch(Touch { phase: Phase::Up, at: fx.letter("alpha", 22), id: 2, ..Touch::PLAIN });
+    assert_eq!(fx.selected().as_deref(), Some("beta gamma delta"));
+    assert_eq!(fx.rt.scroll_of(doc).y, Epx::ZERO, "the handle's drag scrolled nothing");
+    let tap: PointEpx = fx.letter("alpha", 1);
+    fx.touch(Touch { phase: Phase::Down, at: tap, id: 3, ..Touch::PLAIN });
+    fx.touch(Touch { phase: Phase::Up, at: tap, id: 3, ..Touch::PLAIN });
+    assert_eq!(fx.selected(), None);
+    assert!(fx.handles().is_empty());
+}
+
+/// A mouse's drag past a Document's bottom scrolls it while the mouse
+/// stays there, and the selection's end follows into the words scrolled
+/// into view.
+///
+/// Red when a drag past the edge scrolls nothing, or the end stays where
+/// it was.
+#[test]
+fn a_drag_past_the_bottom_scrolls_and_selects_on() {
+    let mut fx: Fx = Fx::new(PAGE);
+    let doc: NodeId = fx.id("doc");
+    fx.rt.set_markdown(&fx.page, doc, &paragraphs(50));
+    fx.frame();
+    let view: RectEpx = fx.kept.rects()[doc.index()];
+    fx.mouse(Phase::Down, fx.letter("Paragraph 0 ", 0), 1.0, Mods::NONE);
+    let below: PointEpx = PointEpx { x: view.x + Epx(100.0), y: view.bottom() + Epx(40.0) };
+    fx.mouse(Phase::Move, below, 0.02, Mods::NONE);
+    let first: usize = fx.rt.selected_places(doc).expect("a selection").end.0;
+    for _ in 0..10 {
+        fx.frame_after(0.05);
+    }
+    assert!(fx.rt.scroll_of(doc).y > Epx(100.0), "scrolled: {:?}", fx.rt.scroll_of(doc));
+    let now: usize = fx.rt.selected_places(doc).expect("a selection").end.0;
+    assert!(now > first + 200, "the end followed: {first} to {now}");
+    fx.mouse(Phase::Up, below, 0.02, Mods::NONE);
+}
+
+/// The back key (Escape on a PC) drops a Document's selection first; with
+/// none, it goes back.
+///
+/// Red when the back key leaves the selection, or keeps going back to
+/// drop one that is not there.
+#[test]
+fn the_back_key_drops_a_documents_selection() {
+    let mut fx: Fx = Fx::new(PAGE);
+    let doc: NodeId = fx.id("doc");
+    fx.rt.set_text(&mut fx.page, doc, "alpha beta");
+    fx.frame();
+    let alpha: PointEpx = fx.letter("alpha", 1);
+    fx.click(alpha, 1.0, Mods::NONE);
+    fx.click(alpha, 0.1, Mods::NONE);
+    assert_eq!(fx.selected().as_deref(), Some("alpha"));
+    assert!(fx.input.drop_selection(&fx.page, &mut fx.rt));
+    fx.frame();
+    assert_eq!(fx.selected(), None);
+    assert!(!fx.input.drop_selection(&fx.page, &mut fx.rt), "nothing to drop: the key goes back");
+}
+
+/// A selection that stands while a Document scrolls marks each block once:
+/// a block that stays in view keeps its marks.
+///
+/// Red when every frame of a scroll asks the text engine for the marks of
+/// every selected block again.
+#[test]
+fn a_selection_marks_a_block_once_while_it_scrolls() {
+    let mut fx: Fx = Fx::new(PAGE);
+    let doc: NodeId = fx.id("doc");
+    fx.rt.set_markdown(&fx.page, doc, &paragraphs(50));
+    fx.frame();
+    fx.click(fx.letter("Paragraph 0 ", 1), 1.0, Mods::NONE);
+    fx.input.key(&mut fx.page, &mut fx.rt, fx.kept.frame(), Key::Char('a'), Mods::CTRL);
+    fx.frame();
+    assert!(!fx.highlights().is_empty(), "marked");
+    fx.text.range_asks.set(0);
+    for step in 1..=10 {
+        fx.scroll_to(step as f32);
+        fx.frame();
+    }
+    assert!(fx.text.range_asks.get() <= 2, "the blocks that came into view alone: {}", fx.text.range_asks.get());
+}
+
+/// A finger's sideways drag on a Document, which scrolls nothing that
+/// way, leaves the selection as it was: only a long press, a handle or
+/// the mouse selects.
+///
+/// Red when a finger's drag that no scroll takes moves the selection's
+/// end.
+#[test]
+fn a_finger_drag_sideways_selects_nothing() {
+    let mut fx: Fx = Fx::new(PAGE);
+    let doc: NodeId = fx.id("doc");
+    fx.rt.set_text(&mut fx.page, doc, "alpha beta gamma delta");
+    fx.frame();
+    let beta: PointEpx = fx.letter("alpha", 7);
+    fx.touch(Touch { phase: Phase::Down, at: beta, id: 1, ..Touch::PLAIN });
+    for _ in 0..6 {
+        fx.frame_after(0.1);
+    }
+    fx.touch(Touch { phase: Phase::Up, at: beta, id: 1, ..Touch::PLAIN });
+    assert_eq!(fx.selected().as_deref(), Some("beta"));
+    fx.touch(Touch { phase: Phase::Down, at: fx.letter("alpha", 1), id: 2, ..Touch::PLAIN });
+    fx.touch(Touch { phase: Phase::Move, at: fx.letter("alpha", 9), id: 2, ..Touch::PLAIN });
+    fx.touch(Touch { phase: Phase::Move, at: fx.letter("alpha", 16), id: 2, ..Touch::PLAIN });
+    fx.touch(Touch { phase: Phase::Up, at: fx.letter("alpha", 16), id: 2, ..Touch::PLAIN });
+    assert_eq!(fx.selected().as_deref(), Some("beta"), "a drag is no tap: the selection stays");
 }

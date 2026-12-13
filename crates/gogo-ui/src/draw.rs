@@ -1155,7 +1155,12 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
         Kind::Document => {
             if let Some(view) = page.documents.iter().find(|view| view.node == id) {
                 let origin: PointEpx = PointEpx { x: rect.x + view.text_origin.x, y: rect.y + view.text_origin.y - view.scroll };
-                let look: crate::document::DocumentLook = crate::document::DocumentLook { font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), font: res.font(page, id).unwrap_or(NO_STR), color: text_color(), opacity };
+                let color: Color_Straight_Srgb_4xU8_RGBA = text_color();
+                // `selection_color=`; unwritten, the text's color at a
+                // quarter, which shows on a light page and a dark one.
+                let [red, green, blue, alpha]: [u8; 4] = color.0;
+                let selection: Color_Straight_Srgb_4xU8_RGBA = tinted(page, res, id, PropKey::SelectionColor, opacity).unwrap_or(Color_Straight_Srgb_4xU8_RGBA([red, green, blue, ((u32::from(alpha) * 64 + 127) / 255) as u8]));
+                let look: crate::document::DocumentLook = crate::document::DocumentLook { font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), font: res.font(page, id).unwrap_or(NO_STR), color, opacity, selection };
                 crate::document::push_draws(view, origin, &look, out);
             }
         }

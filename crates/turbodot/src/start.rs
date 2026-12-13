@@ -572,15 +572,20 @@ impl<A: App> Ui<A> {
             b.relayout(size, px_per_epx, self.program.assets());
             return;
         };
-        let (has_sel, has_text, field_rect) = {
-            let has_sel = p.runtime.selection.is_some_and(|(n, _, _)| n == field);
-            let has_text = matches!(p.kept.look().prop(&p.page, field, PropKey::Text), Some(Value::VText { text, key }) if !(p.page.str(text).is_empty() && key == gogo_ui::page::NO_KEY));
-            (has_sel, has_text, p.kept.rects()[field.index()])
+        // A Document's text is read only: Copy and All, no Cut and no
+        // Paste, the bar docked at the selection, not at the whole text.
+        let (has_sel, has_text, field_rect, is_document) = {
+            let is_document: bool = p.page.nodes[field].kind == gogo_ui::page::Kind::Document;
+            let has_sel = if is_document { p.runtime.selected_places(field).is_some() } else { p.runtime.selection.is_some_and(|(n, _, _)| n == field) };
+            let has_text = is_document || matches!(p.kept.look().prop(&p.page, field, PropKey::Text), Some(Value::VText { text, key }) if !(p.page.str(text).is_empty() && key == gogo_ui::page::NO_KEY));
+            let field_rect: RectEpx = if is_document { p.page.selection_box(field, p.kept.rects()).unwrap_or(p.kept.rects()[field.index()]) } else { p.kept.rects()[field.index()] };
+            (has_sel, has_text, field_rect, is_document)
         };
         let b = self.stack.get_mut(bi);
         b.runtime.set_visible(&mut b.page, gogo_ui::NodeId::new(0), true);
-        b.runtime.set_visible(&mut b.page, names.cut, has_sel);
+        b.runtime.set_visible(&mut b.page, names.cut, has_sel && !is_document);
         b.runtime.set_visible(&mut b.page, names.copy, has_sel);
+        b.runtime.set_visible(&mut b.page, names.paste, !is_document);
         b.runtime.set_visible(&mut b.page, names.all, has_text);
         b.relayout(size, px_per_epx, self.program.assets());
         let bar = b.kept.rects()[names.bar.index()];

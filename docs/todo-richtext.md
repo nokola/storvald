@@ -77,7 +77,7 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT4: A picture or a widget inside a line | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; built 2026-12-12 overnight (step 4); a box written more than once and a box in a rich text code writes built 2026-12-12; GitHub's runs of `48e6a0c` and `0b76f48` read (a compile's rise fixed in `1654d05`, the list page's open in `5d3bf10`); was TODO | DESIGN | "Press ✓ to save" with the app's own picture cannot be written |
 | RT5: Rich text from Rust | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): with RT2, looks in each rich text; built 2026-12-12 overnight (step 2): `set_rich`, `append_rich`, `rich_of`; a look by a style's name built overnight (step 3): `style_look`; GitHub's run of it red for `set_screen`, fixed in step 4; GitHub's run after the fix green (`2480e57`); `TextLook` renamed `TextFormat` (the user's idea) and a format that names its style (`TextFormat::of_style`) built 2026-12-12, GitHub's run green (`1c57e09`); was TODO | DESIGN | a reply or a file read at run time shows as plain text |
 | RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); built 2026-12-11: a short label laid out once for its measures and its draw, a lay-out that answers every width that breaks its lines the same, `#bold` and `#italic` out of a lay-out's key; the user 2026-12-11 picked groups of paragraphs of a few KB (open point 12), built 2026-12-11; PENDING - how long kept lay-outs live: measured 2026-12-11 (today's rule makes a scroll of a long text wait 229 ms); the user 2026-12-12: build the proposed rule (drop by use), built 2026-12-12; GitHub's run of `6f3c2fc` green; was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
-| RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the list of blocks, built with RT9 overnight (step 5); the user 2026-12-09: gigabytes are left room for, megabytes are built; the user 2026-12-13: a `Document` kind "sounds good", the other shapes asked for, then "yes per your proposal, build"; the read-only `Document` built 2026-12-13 (step 1); PENDING - selecting and copying, pictures (RT9, C) and other blocks, editing (RT8); was TODO | DESIGN | a big file is laid out whole before its first line shows |
+| RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the list of blocks, built with RT9 overnight (step 5); the user 2026-12-09: gigabytes are left room for, megabytes are built; the user 2026-12-13: a `Document` kind "sounds good", the other shapes asked for, then "yes per your proposal, build"; the read-only `Document` built 2026-12-13 (step 1); selecting and copying built 2026-12-13 (step 2); PENDING - pictures (RT9, C) and other blocks, editing (RT8); was TODO | DESIGN | a big file is laid out whole before its first line shows |
 | RT8: Editing | P3 | <span style='color:orange'>LATER</span> | DESIGN | an Input is one line of plain text |
 | RT9: Markdown and other text made at run time | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, `pulldown-cmark`; the reader in gogo, its feature on by default; the formats' defaults in gogo; the reader built 2026-12-12 (`read_markdown`, `Blocks`, `write_rich`); a Label that shows Markdown (`markdown=true`, `set_markdown`) built 2026-12-12 (`7278c91`); a press on a link built 2026-12-12 (`7bb5932`); GitHub's run of `fa57a44`: tests passed, perf red, causes in todo-perf.md PF17; the view of the blocks in view built 2026-12-13 (the `Document`, RT7); PENDING - a theme word for code's font, one mark language for a file and code built 2026-12-12 (the user's yes), GitHub's run green (`cad5f43`); the user's review 2026-12-13: `Run h2` stays (the user: A), a style that holds it PROPOSED; a picture as a part of the text DECIDED (the user: "build c"), PENDING - built with the `Document`; was TODO | DESIGN | a Markdown file and an AI's reply show their stars |
 | RT10: A tap on a part of a text | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; the user 2026-12-09: a `Run` takes `url=` for a hyperlink; built 2026-12-12 overnight (step 4); GitHub's runs read, the list page's open accepted (the user 2026-12-12); `url=` with `on:activate=` and `event.prevent_default()` built 2026-12-12, GitHub's run green (`1c57e09`); links code writes and `on:run_activate=` built 2026-12-12 (`7bb5932`); GitHub's run of `5176b98`: tests passed, perf red, cause in todo-perf.md PF17; PENDING - Tab and Enter on a `Run`, a look for code's links, a link and its address in one call built 2026-12-12 (`7188476`); was TODO | DESIGN | a link in a sentence is a Button between two Labels |
@@ -1808,6 +1808,107 @@ For goal 5, PROPOSED by Claude, not agreed:
         - A pressed Document takes the keyboard: Ctrl+A selects all,
           Escape drops the selection. The highlight is
           `selection_color=`, as an Input's.
+      - Built 2026-12-13 by Claude, step 2 of the build order.
+        - The text engine answers three questions of a rich text as it is
+          drawn: the letter a point is on (`TextMeasure::rich_index_at`),
+          the word (`rich_word_at`), and the rectangles a range of letters
+          covers (`rich_range_rects`). gogo-text lays the paragraph out
+          once more and asks `parley`'s selection (`parley::editing`),
+          moved as the draw moves each line (its centering, half a line
+          gap up) and with an isolated run's marks left out.
+        - Each piece of a Document's words keeps where it came from in the
+          text code wrote (`SourceMap`, inside the crate); a selection is
+          two places in that text (`SourceByte`). A press asks for a place
+          (`SelectAsk`), and the next frame's lay-out finds the letter in
+          the blocks it shows; the selected words of each shown block are
+          marked once and kept while the block stays in view.
+        - Mouse: a press and a drag select; a double click a word, a
+          triple click a block, and a drag after them goes on by words or
+          by blocks; a shift click moves the end; a drag past the top or
+          the bottom scrolls, and the end follows. Finger: a drag scrolls;
+          a press held still half a second selects the word, shows two
+          handles and raises the edit bar (Copy, All); a handle drags its
+          end; a tap on the text drops the selection.
+        - A pressed Document has the keyboard: Ctrl+A, a copy
+          (`Input::selected_text`), the back key or Escape.
+        - Code reads `Runtime::selected_places`, `selected_source` (the
+          text as written) and `selected_words` (as shown, what a copy
+          gives); TurboDot's `PageUi` has the three.
+        - DECIDED by Claude while building, for the user's review:
+          1. **A selection's end falls before the marks that close its
+             words, its start after the marks that open them**: a
+             selected **bold** word reads back as `bold`, not `bold**`;
+             a click is that pair, so a drag either way starts right.
+          2. **The mouse's press on a link opens the link** and selects
+             nothing, as a browser's; a drag that starts on a link
+             selects nothing.
+          3. **A selection stays when the keyboard leaves the Document**:
+             a press on a Button beside it keeps it, so that Button's
+             code reads it. A click or a tap on the text, Escape and the
+             back key drop it. The back key drops it before it goes back,
+             as on a phone.
+          4. **The edit bar on a Document shows Copy and All**, docked at
+             the selected words, not at the whole text: a Document can be
+             taller than the window.
+          5. **Ctrl+X on a Document copies** and deletes nothing: the host
+             reads one selected text for a copy and a cut, and a
+             Document's text is code's. Visible: a cut leaves the words.
+          6. **`selection_color=` unwritten is the text's color at a
+             quarter** (an Input's is white at a quarter, on its dark
+             plate): it shows on a light page and a dark one.
+          7. **A drag past the edge scrolls 10 epx a second for each epx
+             past it**, at most 2,400 epx a second.
+          8. **A Document takes the keyboard, so Tab stops on it.** Arrow
+             keys move the keyboard on, as from a Scroll; they do not
+             scroll the text (not built).
+          9. **A copy drops the room an item moves in**: a list's items
+             copy as lines, a nested item as a line too.
+          10. **The offsets a Document's lay-out moves are summed, a sum a
+              Document**, and a glide follows them in its own step, not at
+              every tick: a still frame asks nothing more (the cost
+              GitHub's run of `46c75c2` found, [todo-perf.md](todo-perf.md)
+              PF17).
+        - Names: `SourceByte`, `Runtime::selected_places`,
+          `Runtime::selected_source`, `Runtime::selected_words`, the same
+          three on `PageUi`, `Page::selection_box`, `Input::drop_selection`,
+          `PageStack::drop_selection`, `TextMeasure::rich_index_at`,
+          `TextMeasure::rich_word_at`, `TextMeasure::rich_range_rects`,
+          `TextEngine::rich_index_at`, `TextEngine::rich_word_at`,
+          `TextEngine::rich_range_rects`; inside the crates `SourceMap`,
+          `SelectAsk`, `SelectUnit`, `Selection`,
+          `markdown::read_markdown_mapped`, `Runtime::ask_select`,
+          `DocumentView::resolve`, `DocumentView::mark`,
+          `Input::press_document`, `Input::tick_document_press`,
+          `Input::tick_flings`, `EDGE_SCROLL_PER_SEC`,
+          `EDGE_SCROLL_MAX_EPX_PER_SEC`.
+        - Breaks: `TextMeasure` has three more methods (each with an answer
+          of its own: a measure that lays text out answers them);
+          `Input::selected_text` and `Input::select_all` answer for a
+          Document; `Program::back` drops a Document's selection first; a
+          Document takes the keyboard (Tab stops on it); the edit bar
+          hides Cut and Paste on a Document; `selection_color=` is a
+          Document's word.
+        - Limits: only the blocks in view show their highlight and handles;
+          a copy of a selection of 10 MB makes one string of its words; a
+          word is `parley`'s (Unicode's rules), so the test measure's
+          (letters and digits) is not the drawn one.
+        - Tests: `documents.rs` (+9: a mouse's drag, double, triple and
+          shift clicks, Ctrl+A and a copy, a selection while a reply grows,
+          a long press with its finger's drag and its handles, a finger's
+          sideways drag, a drag past the bottom, the back key, marks made
+          once while scrolling; and `selection_color=` builds); gogo-text's
+          `rich_text.rs` (+1: a point on a drawn rich text, on one line,
+          wrapped, centered, with an isolated run).
+        - Found by the red check: a finger's sideways drag on a Document
+          with a selection, which no scroll takes, moved the selection's
+          end (a press that selected was told by its having no scroll). A
+          press that selects is now marked as such (`Input::selecting`):
+          the mouse's, a long press's, a handle's.
+        - Perf: a Document's read of 10 MB with the map of its pieces,
+          steady frames 107.5 to 107.9 ms before and 107.9 to 108.1 ms
+          after (a release build on the PC); a compare of each text's
+          letters made it 118 ms, so a text's own letters are told by
+          their address in the source.
 
 - P3 · <span style='color:orange'>LATER</span> · **RT8: Editing.**
   Today an Input is one line of plain text; a key in it allocates 3 to

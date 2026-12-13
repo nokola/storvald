@@ -35,6 +35,131 @@ pub enum BlockKind {
     Line,
 }
 
+/// A byte of the text code wrote on a Document (`Runtime::set_markdown`,
+/// `Runtime::set_text`): where its selection starts or ends
+/// (`Runtime::selected_places`).
+///
+/// Needed apart from a byte of the words shown: a Markdown text's stars
+/// and pound signs are not shown, so its words' bytes are not its own,
+/// and code finds a place in the text it wrote, not in the words.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SourceByte(pub usize);
+
+/// Where each piece of a `Blocks`' words came from in the text they were
+/// read from (`markdown::read_markdown_mapped`, `document::read_plain`).
+///
+/// Needed so a selection is two places in the text code wrote: it
+/// stays right when a reply grows, and code reads the text between them
+/// as written.
+///
+/// A piece's words are the text's own letters there (`is_exact`), or
+/// stand for other letters: an entity (`&amp;` is `&`), a line end read
+/// as a space. A place inside such a piece maps to the piece's start.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SourceMap {
+    /// The pieces in the order of the words, and so of the text.
+    pieces: Vec<SourcePiece>,
+    /// The words' length when the map was ended (`end`).
+    words_len: usize,
+    /// The text's length when the map was ended.
+    source_len: usize,
+}
+
+/// One piece of a `SourceMap`: it ends where the next one starts.
+#[derive(Clone, Copy, Debug)]
+struct SourcePiece {
+    /// Where its words start, a byte of the blocks' letters.
+    words_at: u32,
+    /// Where its letters start in the text.
+    source_at: u32,
+    /// Its words are the text's own letters there.
+    is_exact: bool,
+}
+
+impl SourceMap {
+    pub(crate) fn clear(&mut self) {
+        self.pieces.clear();
+        self.words_len = 0;
+        self.source_len = 0;
+    }
+
+    /// Notes that the words added from `words_at` on come from `source_at`
+    /// of the text, as its own letters (`is_exact`) or not. Words that
+    /// carry on the piece before are no new piece.
+    ///
+    /// WARNING: stops the program past 4 GB of words or of text.
+    pub(crate) fn note(&mut self, words_at: usize, source_at: usize, is_exact: bool) {
+        let words_at: u32 = u32::try_from(words_at).expect("words of 4 GB or less");
+        let source_at: u32 = u32::try_from(source_at).expect("a text of 4 GB or less");
+        if let Some(last) = self.pieces.last_mut() {
+            // A piece that got no words is this one.
+            if last.words_at == words_at {
+                *last = SourcePiece { words_at, source_at, is_exact };
+                return;
+            }
+            if last.is_exact && is_exact && words_at - last.words_at == source_at.wrapping_sub(last.source_at) {
+                return;
+            }
+        }
+        self.pieces.push(SourcePiece { words_at, source_at, is_exact });
+    }
+
+    /// Ends the map: the words are `words_len` bytes long, the text
+    /// `source_len`.
+    pub(crate) fn end(&mut self, words_len: usize, source_len: usize) {
+        self.words_len = words_len;
+        self.source_len = source_len;
+    }
+
+    /// The place in the text that byte `words_at` of the words stands
+    /// for, as a selection's start (`is_end` false) or its end: inside a
+    /// piece of the text's own letters, the same letter; inside any other
+    /// piece, its start, or for an end, its end.
+    ///
+    /// At the place where two pieces meet, a start is the next piece's
+    /// start and an end the end of the piece before: a selected **bold**
+    /// word ends before its closing stars, and the next word starts after
+    /// them.
+    pub(crate) fn source_at(&self, words_at: usize, is_end: bool) -> SourceByte {
+        let index: usize = if is_end { self.pieces.partition_point(|piece| (piece.words_at as usize) < words_at) } else { self.pieces.partition_point(|piece| piece.words_at as usize <= words_at) };
+        let Some(at) = index.checked_sub(1) else {
+            return SourceByte(self.pieces.first().map_or(words_at.min(self.source_len), |first| first.source_at as usize));
+        };
+        let piece: SourcePiece = self.pieces[at];
+        if piece.is_exact {
+            SourceByte((piece.source_at as usize + (words_at - piece.words_at as usize)).min(self.source_len))
+        } else if is_end && words_at > piece.words_at as usize {
+            SourceByte(self.pieces.get(at + 1).map_or(self.source_len, |next| next.source_at as usize))
+        } else {
+            SourceByte(piece.source_at as usize)
+        }
+    }
+
+    /// The byte of the words that `place` in the text stands at: inside a
+    /// piece of the text's own letters, the same letter; at a piece's
+    /// start, its words' start; anywhere else (a mark, an entity's later
+    /// letters), the end of the words before.
+    pub(crate) fn words_at(&self, place: SourceByte) -> usize {
+        let index: usize = self.pieces.partition_point(|piece| piece.source_at as usize <= place.0);
+        let Some(piece) = index.checked_sub(1).map(|index| self.pieces[index]) else { return 0 };
+        let next: usize = self.pieces.get(index).map_or(self.words_len, |next| next.words_at as usize);
+        let into: usize = place.0 - piece.source_at as usize;
+        if piece.is_exact && into <= next - piece.words_at as usize {
+            piece.words_at as usize + into
+        } else if into == 0 {
+            piece.words_at as usize
+        } else {
+            next
+        }
+    }
+
+    /// The text's length when the map was ended: the place after its
+    /// last letter.
+    pub(crate) fn source_len(&self) -> usize {
+        self.source_len
+    }
+}
+
 /// Where one block starts in the shared letters and runs: it ends where
 /// the next one starts.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -259,6 +384,31 @@ impl Blocks {
     /// WARNING: stops the program for an index past the last block.
     pub fn kind(&self, index: usize) -> BlockKind {
         self.blocks[index].kind
+    }
+
+    /// Every block's letters, one after the other, with nothing between
+    /// two blocks: where the letters of block `index` start is
+    /// `letters_start(index)`.
+    pub(crate) fn letters(&self) -> &str {
+        &self.text
+    }
+
+    /// Where block `index`'s letters start in `letters`.
+    ///
+    /// WARNING: stops the program for an index past the last block.
+    pub(crate) fn letters_start(&self, index: usize) -> usize {
+        self.blocks[index].text_start as usize
+    }
+
+    /// Where block `index`'s letters end in `letters`.
+    pub(crate) fn letters_end(&self, index: usize) -> usize {
+        self.ends(index).0
+    }
+
+    /// The block whose letters hold byte `at` of `letters`: the last one
+    /// that starts at or before it; 0 when there is none.
+    pub(crate) fn block_of_letter(&self, at: usize) -> usize {
+        self.blocks.partition_point(|block| block.text_start as usize <= at).saturating_sub(1)
     }
 
     /// Whether block `index` shows as block `other_index` of `other`

@@ -28,6 +28,7 @@ use crate::draw::hit;
 use crate::frame::Frame;
 use crate::layout::{DEFAULT_FONT_SIZE, RectEpx, SLIDER_KNOB_EPX, TOGGLE_PILL, TextMeasure};
 use crate::draw::TOGGLE_KNOB_EPX;
+use crate::document::{SelectAsk, SelectUnit};
 use crate::rich::LinkId;
 use crate::page::*;
 // The baked row shares the trait's name: inside this file the ROW is
@@ -391,6 +392,13 @@ const DOUBLE_CLICK_S: f64 = 0.35;
 /// word-select + the edit bar (the touch door to copy/paste — a phone
 /// has no Ctrl).
 const LONG_PRESS_S: f32 = 0.5;
+
+/// How fast a drag that selects a Document's words scrolls it once past
+/// its top or its bottom: epx a second for each epx past the edge.
+const EDGE_SCROLL_PER_SEC: f32 = 10.0;
+
+/// The fastest a drag past a Document's edge scrolls it, epx a second.
+const EDGE_SCROLL_MAX_EPX_PER_SEC: f32 = 2400.0;
 
 /// Air between the edit bar and its field, epx.
 pub const EDIT_BAR_GAP_EPX: Epx = Epx(4.0);
@@ -1097,9 +1105,46 @@ pub struct Input {
     /// The live selection was born of touch (long-press, double-tap,
     /// the bar's All) — published as `Runtime::sel_handles`.
     touch_sel: bool,
+    /// How many presses in a row landed on one Document, each within
+    /// `DOUBLE_CLICK_S` of the one before: 1 selects a letter's place, 2
+    /// a word, 3 a block.
+    clicks: u8,
+    /// The pointer whose press on a Document selects its words: the
+    /// mouse's, a finger's after its long press, a handle's. `None`
+    /// between such presses.
+    ///
+    /// Needed apart from the press's scroll: a finger's sideways drag on
+    /// a Document scrolls nothing either, and must select nothing.
+    selecting: Option<u64>,
     /// The text at focus (or the last commit): `change` fires once per
     /// genuine transition — the shipped changed-means-CHANGED law.
     committed: String,
+}
+
+/// The Document whose selection handle is under `at`, and which end it
+/// hangs from (`true` the end): a handle's circle and the room around it
+/// to grab it. Both ends in reach: the nearer one.
+///
+/// Needed before a press finds what is under it: a handle hangs below
+/// the words, over whatever is there.
+fn document_handle_at(page: &Page, rects: &[RectEpx], at: PointEpx) -> Option<(NodeId, bool)> {
+    for view in &page.documents {
+        let Some(rect) = rects.get(view.node.index()) else { continue };
+        let [start, end]: [Option<PointEpx>; 2] = view.handle_points();
+        let reach = |point: Option<PointEpx>| -> Option<Epx> {
+            let point: PointEpx = point?;
+            let circle: RectEpx = sel_handle_rect(rect.y + point.y, rect.x + point.x, SEL_HANDLE_EPX);
+            let grab: RectEpx = RectEpx { x: circle.x - SEL_HANDLE_GRAB_EPX, y: circle.y - SEL_HANDLE_GRAB_EPX, w: circle.w + SEL_HANDLE_GRAB_EPX * 2.0, h: circle.h + SEL_HANDLE_GRAB_EPX * 2.0 };
+            grab.contains(at).then(|| (at.x - (rect.x + point.x)).abs())
+        };
+        match (reach(start), reach(end)) {
+            (Some(to_start), Some(to_end)) => return Some((view.node, to_end <= to_start)),
+            (None, Some(_)) => return Some((view.node, true)),
+            (Some(_), None) => return Some((view.node, false)),
+            (None, None) => {}
+        }
+    }
+    None
 }
 
 /// Action of `node`'s pointer wire, and whether that wire takes every
@@ -2229,6 +2274,15 @@ impl Input {
             }
             _ => {}
         }
+        // Ctrl+A on a Document: its whole text.
+        if focus_kind == Some(Kind::Document)
+            && let Some(f) = self.focus
+            && mods.ctrl
+            && matches!(k, Key::Char('a' | 'A'))
+        {
+            rt.ask_select(f, SelectAsk::All);
+            return events;
+        }
         let Some(f) = self.focus.filter(|f| in_field && hears_keys(page, rt, *f)) else { return events };
         let mut text: Vec<char> = input_text(page, rt, f).chars().collect();
         self.caret = self.caret.min(text.len());
@@ -2604,9 +2658,29 @@ impl Input {
     /// The focused field's selected text — the shell's copy door reads
     /// it (gogo never touches a clipboard itself).
     pub fn selected_text(&self, page: &Page, rt: &Runtime) -> Option<String> {
-        let f = self.focus.filter(|f| page.nodes[*f].kind == Kind::Input)?;
-        let (lo, hi) = self.selection()?;
-        Some(input_text(page, rt, f).chars().skip(lo).take(hi - lo).collect())
+        let f = self.focus?;
+        match page.nodes[f].kind {
+            Kind::Input => {
+                let (lo, hi) = self.selection()?;
+                Some(input_text(page, rt, f).chars().skip(lo).take(hi - lo).collect())
+            }
+            // A Document's words as they show (`Runtime::selected_words`).
+            Kind::Document => rt.selected_words(page, f),
+            _ => None,
+        }
+    }
+
+    /// Drops the selection of the Document that has the keyboard: the
+    /// back key, or Escape, takes it away before it goes back.
+    ///
+    /// Returns whether there was one to drop.
+    pub fn drop_selection(&mut self, page: &Page, rt: &mut Runtime) -> bool {
+        let Some(f) = self.focus.filter(|f| page.nodes[*f].kind == Kind::Document && rt.has_document_selection(*f)) else { return false };
+        rt.ask_select(f, SelectAsk::Drop);
+        if rt.edit_bar == Some(f) {
+            rt.edit_bar = None;
+        }
+        true
     }
 
     /// Pastes `text` into the focused field — a standing selection is
@@ -2913,6 +2987,10 @@ impl Input {
     /// edit bar's All (the shell answers that tap), same result as
     /// Ctrl+A. Returns false when no field holds focus.
     pub fn select_all(&mut self, page: &Page, rt: &mut Runtime) -> bool {
+        if let Some(f) = self.focus.filter(|f| page.nodes[*f].kind == Kind::Document) {
+            rt.ask_select(f, SelectAsk::All);
+            return true;
+        }
         let Some(f) = self.focus.filter(|f| page.nodes[*f].kind == Kind::Input) else { return false };
         let len = input_text(page, rt, f).chars().count();
         self.anchor = (len > 0).then_some(0);
@@ -2961,6 +3039,21 @@ impl Input {
         let mut events: EventList = EventList::new();
         match t.phase {
             Phase::Down => {
+                // A Document's selection handle, as a field's below: the
+                // grab comes first, and the drags after it move that end.
+                if t.id != MOUSE_ID
+                    && !page.documents.is_empty()
+                    && let Some((document, is_end)) = document_handle_at(page, rects, t.at)
+                {
+                    if self.is_held(document) {
+                        return events;
+                    }
+                    self.drag_handle = Some(is_end);
+                    self.selecting = Some(t.id);
+                    rt.ask_select(document, SelectAsk::Grab { is_end });
+                    *press = Some(Press { node: document, kind: Kind::Document, id: t.id, start: t.at, scroll: None, panning: false, last: t.at, last_px: t.window_px, last_t: t.t, samples: Samples::EMPTY, caught_fling: false, accum: [Epx(0.0); 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw: None, started_on_descendant: false, link: None });
+                    return events;
+                }
                 // A selection handle grab comes FIRST: the circles hang
                 // BELOW the field, over whatever sits there — the press
                 // adjusts that end and never reaches the page (the bar
@@ -3152,6 +3245,14 @@ impl Input {
                 // A hit on a Label or a Document is a press on a link of its
                 // text: the press keeps which one.
                 let link: Option<LinkId> = if matches!(kind, Kind::Label | Kind::Document) && !caught { crate::draw::link_at(page, f, node, t.at, reach) } else { None };
+                // A press on a Document's words: the mouse selects, its
+                // drag moving the selection's end; a finger scrolls, and
+                // selects a word when held still (`tick_document_press`).
+                let is_selecting: bool = kind == Kind::Document && t.id == MOUSE_ID && link.is_none() && !caught;
+                if kind == Kind::Document && !caught {
+                    self.press_document(rt, rects, node, &t, is_selecting);
+                }
+                let scroll: Option<NodeId> = if is_selecting { None } else { scroll };
                 if pressed {
                     rt.set_state(node, HELD, true);
                     if let Some(action) = event_action(page, node, "press") {
@@ -3332,6 +3433,10 @@ impl Input {
                     }
                     self.publish(rt, p.node);
                     rt.dirty = true;
+                } else if p.kind == Kind::Document && !p.panning && self.selecting == Some(p.id) {
+                    // The mouse's drag, a finger's after its long press,
+                    // or a handle's: the selection's end follows.
+                    rt.ask_select(p.node, SelectAsk::Drag { at: t.at - rects[p.node].origin() });
                 } else if p.panning && let Some(scroll) = p.scroll {
                     let axes = scroll_axes(page, res, scroll);
                     let range = scroll_range(page, res, rects, scroll);
@@ -3369,7 +3474,7 @@ impl Input {
                 // selection (and the bar) stand. A lift that is not the
                 // field's own leaves a handle drag alone, for as long as
                 // some pointer still presses the field.
-                if press.is_some_and(|p| p.kind == Kind::Input) || !self.presses.iter().any(|p| p.kind == Kind::Input) {
+                if press.is_some_and(|p| matches!(p.kind, Kind::Input | Kind::Document)) || !self.presses.iter().any(|p| matches!(p.kind, Kind::Input | Kind::Document)) {
                     self.drag_handle = None;
                 }
                 // The hover capture bracket closes here: a mouse that
@@ -3383,6 +3488,8 @@ impl Input {
                     self.apply_hover(page, rt, hit(page, f, t.at, false), rects, &t, &mut events);
                 }
                 let Some(mut p) = press.take() else { return events };
+                // Before the returns below: a lift ends a press that selects.
+                let was_selecting: bool = self.selecting.take_if(|id| *id == p.id).is_some();
                 if let Some(action) = p.raw {
                     self.push_event(page, rt, &mut events, p.node, EventKind::Pointer(t.phase, PointerSample::of_press(&t, self.px_per_epx, rects[p.node], &p)), Some(action));
                     return events;
@@ -3532,6 +3639,13 @@ impl Input {
                     // A lift on the link the press took, a finger's reach
                     // around its words, as a `Run`'s.
                     Kind::Label | Kind::Document => {
+                        // A finger's tap on a Document drops its selection,
+                        // as a mouse's click does (`press_document`): a
+                        // finger that stayed put and selected nothing.
+                        let is_tap: bool = !was_selecting && (p.last - p.start).length() <= rt.dead_zone(DeadZone::Pan, t.tool);
+                        if p.kind == Kind::Document && p.id != MOUSE_ID && is_tap && rt.has_document_selection(p.node) {
+                            rt.ask_select(p.node, SelectAsk::Drop);
+                        }
                         if let Some(link) = p.link && crate::draw::link_at(page, f, p.node, t.at, crate::draw::TAP_REACH_EPX) == Some(link) && !(rt.disabled(page, p.node) || is_out_of_sight(page, res, p.node)) {
                             self.push_event(page, rt, &mut events, p.node, EventKind::RunActivate(link), event_action(page, p.node, "run_activate"));
                         }
@@ -3632,8 +3746,15 @@ impl Input {
         // and Ctrl): a field press held still for LONG_PRESS_S selects
         // the word it landed on and raises the edit bar.
         // One pointer per node, so at most one press is on the field.
-        let on_field: Option<Press> = self.presses.iter().find(|p| p.kind == Kind::Input && self.focus == Some(p.node)).copied();
-        if let Some(p) = on_field && p.id != MOUSE_ID && !p.panning && (p.last - p.start).length() <= rt.dead_zone(DeadZone::Pan, Tool::Finger) {
+        // One look through the presses for both: a field's and a
+        // Document's (`tick_document_press`).
+        let on_field: Option<Press> = self.presses.iter().find(|p| (p.kind == Kind::Input && self.focus == Some(p.node)) || p.kind == Kind::Document).copied();
+        let mut is_moving: bool = false;
+        if let Some(p) = on_field
+            && p.kind == Kind::Document
+        {
+            is_moving = self.tick_document_press(page, rt, res, rects, p, dt);
+        } else if let Some(p) = on_field && p.id != MOUSE_ID && !p.panning && (p.last - p.start).length() <= rt.dead_zone(DeadZone::Pan, Tool::Finger) {
             let before = self.hold;
             self.hold += dt;
             if before < LONG_PRESS_S && self.hold >= LONG_PRESS_S {
@@ -3656,9 +3777,6 @@ impl Input {
             self.focus_visible = false;
             self.anchor = None;
             self.committed.clear();
-        }
-        if !rt.scroll_shifts.is_empty() {
-            self.follow_scroll_shifts(rt);
         }
         // Code-set offsets (`Runtime::set_scroll`) clamp to the content
         // range here, once the node is idle: a pan or glide on it owns
@@ -3686,6 +3804,21 @@ impl Input {
                 }
             }
         }
+        if self.flings.first.is_some() || !self.flings.more.is_empty() {
+            is_moving |= self.tick_flings(page, rt, res, rects, dt);
+        }
+        is_moving || is_repeating
+    }
+
+    /// Advances each glide by `dt` seconds, after the moves a Document's
+    /// lay-out made to its offset (`follow_scroll_shifts`).
+    ///
+    /// Returns whether one still moves.
+    fn tick_flings(&mut self, page: &Page, rt: &mut Runtime, res: &Resolved, rects: &[RectEpx], dt: f32) -> bool {
+        // Asked here, not at every tick: a still frame has no glide.
+        if !rt.scroll_shifts.is_empty() {
+            self.follow_scroll_shifts(rt);
+        }
         // Each glide by itself. `first` is stepped in place and the list
         // by index: nothing is allocated for a glide that goes on.
         let mut is_moving: bool = false;
@@ -3708,7 +3841,85 @@ impl Input {
                 self.flings.more.swap_remove(i);
             }
         }
-        is_moving || is_repeating
+        is_moving
+    }
+
+    /// A press on the Document `node`: the mouse's (`is_selecting`) asks
+    /// for a letter's place, a word or a block by how many presses came
+    /// in a row, and a shift click moves the selection's end; a finger's
+    /// starts the count to a long press (`tick_document_press`).
+    fn press_document(&mut self, rt: &mut Runtime, rects: &[RectEpx], node: NodeId, t: &Touch, is_selecting: bool) {
+        self.hold = 0.0;
+        // A press this pointer started before and lost (a cancel that
+        // took no lift) selects no more.
+        if self.selecting == Some(t.id) {
+            self.selecting = None;
+        }
+        if !is_selecting {
+            return;
+        }
+        self.selecting = Some(t.id);
+        let is_again: bool = self.last_field_press.is_some_and(|(at, pressed)| pressed == node && t.t - at < DOUBLE_CLICK_S);
+        self.clicks = if is_again { self.clicks.saturating_add(1) } else { 1 };
+        self.last_field_press = Some((t.t, node));
+        let unit: SelectUnit = match self.clicks {
+            1 => SelectUnit::Letter,
+            2 => SelectUnit::Word,
+            _ => SelectUnit::Block,
+        };
+        rt.ask_select(node, SelectAsk::Press { at: t.at - rects[node].origin(), unit, is_extending: t.mods.shift && self.clicks == 1, has_handles: false });
+    }
+
+    /// A press on a Document as time goes by: a finger held still for
+    /// `LONG_PRESS_S` selects the word under it, with two handles, and
+    /// raises the edit bar; a drag that selects, past the Document's top
+    /// or bottom, scrolls it, and the selection's end follows.
+    ///
+    /// Returns whether it scrolled: the host keeps the frames coming.
+    #[cold]
+    #[inline(never)]
+    fn tick_document_press(&mut self, page: &Page, rt: &mut Runtime, res: &Resolved, rects: &[RectEpx], p: Press, dt: f32) -> bool {
+        let node: NodeId = p.node;
+        if self.selecting != Some(p.id) {
+            // A finger that has not selected yet: held still, it selects
+            // a word.
+            if p.id == MOUSE_ID || p.panning || (p.last - p.start).length() > rt.dead_zone(DeadZone::Pan, Tool::Finger) {
+                return false;
+            }
+            let before: f32 = self.hold;
+            self.hold += dt;
+            if before < LONG_PRESS_S && self.hold >= LONG_PRESS_S {
+                rt.ask_select(node, SelectAsk::Press { at: p.start - rects[node].origin(), unit: SelectUnit::Word, is_extending: false, has_handles: true });
+                rt.edit_bar = Some(node);
+                // The finger now selects: its drag moves the selection's
+                // end, and its lift opens no link.
+                if let Some(held) = self.presses.iter_mut().find(|held| held.id == p.id) {
+                    held.scroll = None;
+                    held.link = None;
+                }
+                self.selecting = Some(p.id);
+            }
+            return false;
+        }
+        let rect: RectEpx = rects[node];
+        let past: Epx = if p.last.y < rect.y {
+            p.last.y - rect.y
+        } else if p.last.y > rect.bottom() {
+            p.last.y - rect.bottom()
+        } else {
+            return false;
+        };
+        let speed: f32 = (past.0 * EDGE_SCROLL_PER_SEC).clamp(-EDGE_SCROLL_MAX_EPX_PER_SEC, EDGE_SCROLL_MAX_EPX_PER_SEC);
+        let range: Epx = scroll_range(page, res, rects, node)[1];
+        let was: Epx = rt.scroll[node].y;
+        let now: Epx = (was + Epx(speed * dt)).clamp(Epx::ZERO, range);
+        if now == was {
+            return false;
+        }
+        rt.scroll[node].y = now;
+        rt.dirty = true;
+        rt.ask_select(node, SelectAsk::Drag { at: p.last - rect.origin() });
+        true
     }
 
     /// Advances one glide by `dt` seconds.
