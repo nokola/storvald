@@ -2044,6 +2044,23 @@ impl<A: App> Program<A> {
         self.touch(Phase::Up, at, t + 0.05);
     }
 
+    /// Press and lift at the middle of the Check of task `index` of the
+    /// Markdown on `text`, a Label or a Document (`- [ ]`), 0.05 s apart.
+    ///
+    /// Needed so a test says "tick the second task", not where its Check
+    /// happens to sit.
+    ///
+    /// WARNING: stops the program when the task shows no Check: no such
+    /// task, or a Document's task out of view.
+    pub fn tap_task(&mut self, text: impl NodeName, index: u32, t: f64) {
+        let ui: &PageUi = self.ui();
+        let layout = ui.layout().expect("`Program::tap_task` needs a frame first: the page on screen was never laid out");
+        let check: NodeId = ui.runtime.task_check(text, index).expect("`Program::tap_task` needs a task whose Check shows: scroll a Document's task into view first");
+        let at: PointEpx = layout.rect(check).center();
+        self.touch(Phase::Down, at, t);
+        self.touch(Phase::Up, at, t + 0.05);
+    }
+
     /// Mouse moved with no button held: node under it shows its `when
     /// hovered` look.
     ///

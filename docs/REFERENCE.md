@@ -425,7 +425,7 @@ and a file's `rich"…"` text in Reader's looks.
 | `list` | an item of a list | `indent` (a Document's), `bullet` |
 | `picture` | a picture (`![words](address)`) | `max_width`, `max_height`, `corner_radius`, `halign` (a Document's: where a picture alone in its paragraph sits) |
 | `table` | a table (a Document's) | `border_color` (its lines), `header_background` (behind its head row), `padding` (around a cell's words) |
-| `task` | a task's box (`- [ ]`, `- [x]`) | `size` (its side; gogo's: 0.8 of the text's size) |
+| `task` | a task's `Check` (`- [ ]`, `- [x]`) | a style for `Check` (`task .TaskCheck`: the tasks' Checks wear it over the page's `theme { Check … }`), `size` (its side; gogo's: 0.8 of the text's size) |
 | the `text_theme` line | the room between blocks (a Document's) | `extends`, `spacing` |
 
 **A text theme is never named like a theme variant.** `theme dark {
@@ -3567,7 +3567,8 @@ View settings {
 | `pointer_multi` | the same, for every finger that touches the box: each finger has a press of its own, from its touch to its lift. Once two fingers are down on the box or on nodes inside it, both are the box's: a Button or Slider inside lets go of its finger, as when a Scroll takes a drag (an `on:pointer=` box gets `Cancel`, a Button no `activate`), and the box gets that finger from then on. A node beside the box keeps its finger. For a box whose code tells one finger from two (a drag from a pinch). A node writes `pointer` or `pointer_multi`, never both (G0086) | the same sample; its finger's id says which finger it is, and `started_on_descendant` is true for a finger that started on a node inside the box |
 | `hover` | a pointer over such a box with nothing pressed (a mouse with no button down, a pen above the screen), and once more when it is gone from the box. Needs `interactive=true` (G0073) | the same sample, and whether the pointer is over the box or left it (`Over`, `Left`) |
 | `wheel` | the mouse wheel turned over such a box. Needs `interactive=true` (G0073). The box takes the turn before a Scroll around it | the place inside the box, the notches (above 0: away from the user), the keys held |
-| `run_activate` | a press lifted on the words of a link code wrote in a Label's rich text (`RichText::push_link`), on the Label (G0072 on another kind). Pressed as a `Run` is: a finger's reach around the words, a lift on other words takes nothing. After the page's handlers TurboDot opens the link's address, if it has one, unless a handler called `event.prevent_default()` | the link's id (`LinkId`): the handler is `Handler::Retry(LinkId)` |
+| `run_activate` | a press lifted on the words of a link in the text of a Label or a Document (`RichText::push_link`, a Markdown link), on the Label or the Document (G0072 on another kind). Pressed as a `Run` is: a finger's reach around the words, a lift on other words takes nothing. After the page's handlers TurboDot opens the link's address, if it has one, unless a handler called `event.prevent_default()` | the link's id (`LinkId`): the handler is `Handler::Retry(LinkId)` |
+| `task_toggle` | a tap or a key flipped the `Check` of a task in the Markdown on a Label or a Document (`- [ ] buy milk`), on the Label or the Document (G0072 on another kind). The Check flips at once and sends no `change` of its own. With no `on:task_toggle=` on the Label or the Document, a task's Check takes no tap | the task (`TaskToggle`): its place among the text's tasks (`index`), its new side (`is_done`), the byte of its `[` in the Markdown (`at`); `write_into` writes the new side into the text. The handler is `Handler::Ticked(TaskToggle)` |
 | `arrangement_settled` | a flip of an arrangement has landed: every box that moved for it is at rest. On the root line of a widget's body it is that widget's own arrangement, on a page's root line the page's (a page's flip has landed when nothing on the page moves); on any other line it is G0087. gogo raises it in the frame the flip lands, and what the code writes then is laid out in that frame. A flip with no motion lands in the frame it was asked. A flip to the arrangement already in force is no flip. An instance flipped again before it landed is told once, where it ended | the arrangement landed in, as the enum of the handler's level (`<Widget>Arrangement`, a page's `Arrangement`); a signal raised from it (`emit`) carries nothing |
 
 Per kind: **Slider** — `edit` streams while dragging (`held`),
@@ -4223,13 +4224,19 @@ host.rt.set_rich(&mut host.page, title, text.as_rich_str());
   (below).
 - **`~~words~~` draws a line through its words**, in their color
   (`TextFormat::is_struck_through`).
-- **A task's box is drawn by gogo** (`- [ ] to do`, `- [x] done`): a
-  square, with a check mark in it once done, in the words' color, so it
-  shows in any font (`TaskMark`, `RichText::push_task`). An item of a
-  list of bullets that is a task shows its box with no bullet; a
-  numbered one keeps its number. The blocks keep its letter, "☐" or
-  "☑", which a copy gives. A text theme's `task` line sizes it; it is
-  drawn in its words' color.
+- **A task is a `Check`** (`- [ ] to do`, `- [x] done`) in its line,
+  checked once the task is done. An item of a list of bullets that is a
+  task shows its Check with no bullet; a numbered one keeps its number.
+  The blocks keep its letter, "☐" or "☑", which a copy gives. A text
+  theme's `task` line sizes it and may name its style (`task .TaskCheck
+  size=14`); the page's `theme { Check … }` reaches it as it reaches
+  every Check. With no `on:task_toggle=` on the Label or the Document it
+  takes no tap. With one, a tap ticks it and the handler hears the task
+  (`TaskToggle`, COOKBOOK "How do I let the reader tick a task?"). A
+  Document has Checks for its first 1,024 tasks; a task past them, and
+  a task in a rich text code builds (`RichText::push_task`, `TaskMark`),
+  shows a box gogo draws: a square in its words' color, with a check
+  mark once done.
 - Raw HTML and math show their source. A long file shows on a
   `Document` (below), which lays out only the blocks in its view.
 - Behind the `markdown` feature, on by default: a program with

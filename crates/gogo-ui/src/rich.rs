@@ -221,6 +221,39 @@ impl LineBox {
     }
 }
 
+/// A tap on a task's Check in a Label's or a Document's Markdown
+/// (`on:task_toggle=`): which task, its new side, and where its mark is in
+/// the Markdown code wrote.
+///
+/// Needed so code ticks the task in its own text: gogo shows Markdown
+/// and edits none of it (docs/todo-richtext.md RT25).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TaskToggle {
+    /// The task's place among the text's tasks, from 0.
+    pub index: u32,
+    /// Whether the task is done now: the Check's new side.
+    pub is_done: bool,
+    /// The byte of the task's `[` in the Markdown code wrote
+    /// (`Runtime::set_markdown`, `Runtime::append_markdown`).
+    pub at: u32,
+}
+
+impl TaskToggle {
+    /// Writes the task's new side into `markdown`, the text code wrote:
+    /// `[ ]` becomes `[x]`, or back.
+    ///
+    /// Returns whether it wrote: false when `markdown` holds no task's
+    /// mark at `at`, a text other than the one the tap was on.
+    pub fn write_into(&self, markdown: &mut String) -> bool {
+        let at: usize = self.at as usize;
+        if !matches!(markdown.get(at..at + 3), Some("[ ]" | "[x]" | "[X]")) {
+            return false;
+        }
+        markdown.replace_range(at + 1..at + 2, if self.is_done { "x" } else { " " });
+        true
+    }
+}
+
 /// A task's box in a line (Markdown's `- [ ]` and `- [x]`): a square in
 /// its words' color, a check mark in it once done. The renderer draws it,
 /// so it needs no letter of any font.

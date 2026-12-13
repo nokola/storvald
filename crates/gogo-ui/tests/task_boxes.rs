@@ -7,7 +7,8 @@ use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::markdown::{MarkdownFormats, read_markdown};
 use gogo_ui::rich::{RichStr, RichText};
 use gogo_ui::runtime::Runtime;
-use gogo_ui::{Blocks, Color_Straight_Srgb_4xU8_RGBA, Draw, Epx, Input, KeptFrame, Key, LineBox, Mods, NodeId, Page, PointEpx, SizeEpx, TaskMark, Touch, compile, has_errors};
+use gogo_ui::{Blocks, Color_Straight_Srgb_4xU8_RGBA, Draw, Epx, EventKind, EventList, Input, KeptFrame, Key, LineBox, Mods, NodeId, Page, Phase, PointEpx, SizeEpx, TaskMark, TaskToggle, Touch, compile, has_errors};
+use gogo_ui::emit::emit_rust;
 
 const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
 
@@ -403,4 +404,212 @@ View v {
     assert!(!after.iter().any(|(_, check, _)| *check == first_check), "the first task scrolled out");
     let drawn_first: bool = fx.draws.iter().any(|draw| matches!(draw, Draw::Quad { rect, .. } if *rect == fx.kept.frame().rects()[first_check.index()]));
     assert!(!drawn_first, "the first task's Check no longer shows");
+}
+
+impl LabelFx {
+    /// A tap at the middle of `rect`, a frame after it.
+    fn tap(&mut self, rect: RectEpx, id: u64) -> EventList {
+        let at: PointEpx = PointEpx { x: rect.x + rect.w * 0.5, y: rect.y + rect.h * 0.5 };
+        let mut events: EventList = self.input.touch(&self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, Touch { phase: Phase::Down, at, id, t: id as f64, ..Touch::PLAIN });
+        self.frame();
+        events.extend(self.input.touch(&self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, Touch { phase: Phase::Up, at, id, t: id as f64 + 0.1, ..Touch::PLAIN }));
+        self.frame();
+        events
+    }
+}
+
+/// The `task_toggle`s among `events`, with the node each was on.
+fn task_toggles(events: &EventList) -> Vec<(NodeId, TaskToggle)> {
+    events
+        .iter()
+        .filter_map(|event| match event.kind {
+            EventKind::TaskToggle(toggle) => Some((event.node, toggle)),
+            _ => None,
+        })
+        .collect()
+}
+
+const TICKED_PAGE: &str = r#"
+theme {
+    accent = #2060FF
+}
+View v {
+    Column col valign=top, halign=left {
+        Label notes width=300, font_size=20, on:task_toggle=ticked
+    }
+}
+"#;
+
+/// A tap on a task's Check flips it and sends the Label's
+/// `on:task_toggle=` handler the task: its place among the text's tasks,
+/// its new side, and the byte of its mark in the Markdown; the Check
+/// sends no `change` or `activate` of its own.
+///
+/// Red when a tap on a task's Check reaches no handler, names another
+/// task or mark, or the Check speaks for itself.
+#[test]
+fn a_tap_on_a_tasks_check_reaches_its_texts_task_toggle() {
+    let mut fx: LabelFx = LabelFx::new(TICKED_PAGE);
+    let notes: NodeId = fx.page.find("notes").expect("the Label");
+    let markdown: &str = "Today:\n\n- [x] done\n- [ ] to do";
+    fx.rt.set_markdown(&mut fx.page, notes, markdown);
+    fx.frame();
+    let checks: Vec<NodeId> = fx.task_nodes("notes");
+    let rect: RectEpx = fx.kept.frame().rects()[checks[1].index()];
+    let events: EventList = fx.tap(rect, 1);
+    let at: u32 = markdown.find("[ ]").expect("the second task's mark") as u32;
+    assert_eq!(task_toggles(&events), vec![(notes, TaskToggle { index: 1, is_done: true, at })]);
+    let ticked: bool = events.iter().any(|event| matches!(event.kind, EventKind::TaskToggle(_)) && matches!(event.action, Some(gogo_ui::page::Action::Named(id)) if fx.page.str(id) == "ticked"));
+    assert!(ticked, "the Label's handler hears it");
+    assert!(!events.iter().any(|event| event.node == checks[1]), "the Check sends nothing of its own: {events:?}");
+    assert_eq!(fx.marks().len(), 2, "the tapped Check shows checked");
+    // Code writes the tick into its text: the Checks follow it.
+    let mut text: String = markdown.to_string();
+    let toggle: TaskToggle = task_toggles(&events)[0].1;
+    assert!(toggle.write_into(&mut text));
+    assert_eq!(text, "Today:\n\n- [x] done\n- [x] to do");
+    fx.rt.set_markdown(&mut fx.page, notes, &text);
+    fx.frame();
+    let events: EventList = fx.tap(fx.kept.frame().rects()[checks[0].index()], 2);
+    assert_eq!(task_toggles(&events), vec![(notes, TaskToggle { index: 0, is_done: false, at: markdown.find("[x]").expect("the first task's mark") as u32 })]);
+}
+
+/// A task's Check of a text whose Label or Document hears no
+/// `on:task_toggle=` takes no tap: the tap reaches the words under it,
+/// and the Check keeps its task's side.
+///
+/// Red when a read-only text's Check flips, or sends an event.
+#[test]
+fn a_tasks_check_takes_no_tap_with_no_task_toggle() {
+    let mut fx: LabelFx = LabelFx::new(LABEL_PAGE);
+    let notes: NodeId = fx.page.find("notes").expect("the Label");
+    fx.rt.set_markdown(&mut fx.page, notes, "- [ ] to do");
+    fx.frame();
+    let check: NodeId = fx.task_nodes("notes")[0];
+    let events: EventList = fx.tap(fx.kept.frame().rects()[check.index()], 1);
+    assert!(task_toggles(&events).is_empty() && !events.iter().any(|event| event.node == check), "{events:?}");
+    assert!(fx.marks().is_empty(), "the Check stays unchecked");
+}
+
+/// A tap on a Document's task's Check, after a scroll, reaches the
+/// Document's `on:task_toggle=` with the task's place in the whole text.
+///
+/// Red when a Document's task Check takes no tap, or names the task's
+/// place among the blocks in view.
+#[test]
+fn a_documents_task_check_is_tapped_where_it_shows() {
+    let mut fx: LabelFx = LabelFx::new(
+        r#"
+View v {
+    Column col valign=top, halign=left {
+        Document doc width=300, height=200, font_size=20, on:task_toggle=ticked
+    }
+}
+"#,
+    );
+    let doc: NodeId = fx.page.find("doc").expect("the Document");
+    let markdown: String = (0..40).map(|at| format!("- [ ] task {at}")).collect::<Vec<String>>().join("\n");
+    fx.rt.set_markdown(&mut fx.page, doc, &markdown);
+    fx.frame();
+    fx.rt.set_scroll(doc, PointEpx { x: Epx::ZERO, y: Epx(300.0) });
+    fx.frame();
+    let (_, check, rect): (RectEpx, NodeId, RectEpx) = drawn_task_checks(&fx)[0];
+    let toggles: Vec<(NodeId, TaskToggle)> = task_toggles(&fx.tap(rect, 1));
+    assert_eq!(toggles.len(), 1, "one tap, one task");
+    let (on, toggle): (NodeId, TaskToggle) = toggles[0];
+    assert_eq!(on, doc);
+    assert!(toggle.index > 5, "a task scrolled into view: {toggle:?}");
+    assert!(toggle.is_done);
+    assert_eq!(&markdown[toggle.at as usize..], &markdown[markdown.find(&format!("[ ] task {}", toggle.index)).expect("its line")..]);
+    assert!(fx.rt.has(check, gogo_ui::runtime::SELECTED), "the tapped Check shows checked");
+}
+
+/// `TaskToggle::write_into` ticks or unticks the task's mark, and
+/// writes nothing into a text with no mark at its byte.
+///
+/// Red when it writes past a mark, or into a text the tap was not on.
+#[test]
+fn a_task_toggle_writes_its_side_into_its_text() {
+    let mut text: String = "- [ ] a\n- [X] b".to_string();
+    assert!(TaskToggle { index: 0, is_done: true, at: 2 }.write_into(&mut text));
+    assert!(TaskToggle { index: 1, is_done: false, at: 10 }.write_into(&mut text));
+    assert_eq!(text, "- [x] a\n- [ ] b");
+    assert!(!TaskToggle { index: 0, is_done: true, at: 0 }.write_into(&mut text), "no mark at byte 0");
+    assert!(!TaskToggle { index: 0, is_done: true, at: 40 }.write_into(&mut text), "past the text");
+    assert_eq!(text, "- [x] a\n- [ ] b", "unchanged");
+}
+
+/// `on:task_toggle=` is a Label's and a Document's word, and a build's
+/// named handler carries the task tapped (`TaskToggle`).
+///
+/// Red when another kind takes the line, or the build's handler drops
+/// the task.
+#[test]
+fn task_toggle_is_a_texts_and_its_handler_carries_the_task() {
+    let button = compile("View v { Button b text=\"x\", on:task_toggle=ticked }", &|_| None);
+    assert!(button.diags.iter().any(|diag| diag.code == "G0072"), "{:#?}", button.diags);
+    let label = compile(TICKED_PAGE, &|_| None);
+    let rust: String = emit_rust(&label.page, "notes_page").expect("emits");
+    assert!(rust.contains("Ticked(gogo_ui::TaskToggle)"), "{rust}");
+    assert!(rust.contains("gogo_ui::EventKind::TaskToggle(v) => Some(Handler::Ticked(*v))"), "{rust}");
+}
+
+impl LabelFx {
+    /// A frame `dt_sec` after the last.
+    fn frame_after(&mut self, dt_sec: f32) {
+        self.input.tick(&self.page, &mut self.rt, self.kept.frame(), dt_sec);
+        self.rt.tick(&mut self.page, dt_sec);
+        self.kept.frame_retained(&mut self.rt, &mut self.page, VIEW, &FixedAdvance, &mut self.draws, None);
+    }
+
+    /// Where the Check of the first task of `host`'s text sits from the
+    /// host's corner.
+    fn first_check_from(&self, host: NodeId) -> (Epx, Epx) {
+        let rects: &[RectEpx] = self.kept.frame().rects();
+        let check: NodeId = self.rt.task_check(host, 0).expect("the first task's Check shows");
+        (rects[check.index()].x - rects[host.index()].x, rects[check.index()].y - rects[host.index()].y)
+    }
+}
+
+/// A task's Check stays in its line while its Label or its Document
+/// glides: a flip of a widget's arrangement moves the text, and its
+/// Checks move with it in every frame of the glide.
+///
+/// Red when a Check jumps to where its text will land while the text is
+/// still on its way.
+#[test]
+fn a_tasks_check_glides_with_its_text() {
+    let mut fx: LabelFx = LabelFx::new(
+        r#"
+widget Notes {
+    arrangement moved
+    transition any -> moved duration=1
+    when moved { box.margin_left = 100 }
+    Column box halign=left, valign=top {
+        Label notes width=300, font_size=20
+        Document doc width=300, height=200, font_size=20
+    }
+}
+View v {
+    Notes n
+}
+"#,
+    );
+    let notes: NodeId = fx.page.find("n/notes").expect("the Label");
+    let doc: NodeId = fx.page.find("n/doc").expect("the Document");
+    fx.rt.set_markdown(&mut fx.page, notes, "- [ ] one\n- [x] two");
+    fx.rt.set_markdown(&mut fx.page, doc, "- [ ] three\n- [x] four");
+    fx.frame();
+    let (label_at, doc_at) = (fx.first_check_from(notes), fx.first_check_from(doc));
+    let label_x: Epx = fx.kept.frame().rects()[notes.index()].x;
+    let moved = fx.page.widget_arrangement(fx.page.find("n").expect("the widget"), "moved").expect("its arrangement");
+    fx.rt.go_in_id(fx.page.find("n").expect("the widget"), moved);
+    for _ in 0..30 {
+        fx.frame_after(1.0 / 60.0);
+        let near = |(x, y): (Epx, Epx), (to_x, to_y): (Epx, Epx)| (x.0 - to_x.0).abs() < 0.01 && (y.0 - to_y.0).abs() < 0.01;
+        assert!(near(fx.first_check_from(notes), label_at), "the Label's Check, in its line: {:?}, was {label_at:?}", fx.first_check_from(notes));
+        assert!(near(fx.first_check_from(doc), doc_at), "the Document's Check, in its line: {:?}, was {doc_at:?}", fx.first_check_from(doc));
+    }
+    let half_way: Epx = fx.kept.frame().rects()[notes.index()].x;
+    assert!(half_way > label_x + Epx(10.0) && half_way < label_x + Epx(90.0), "the Label is on its way: {label_x:?} to {half_way:?}");
 }

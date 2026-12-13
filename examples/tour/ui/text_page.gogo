@@ -1,6 +1,7 @@
 // Recipes about text: a sentence with a link, Markdown on a Label and on
 // a Document, a text theme with a dark look of its own, a reply that
-// arrives a word at a time, and the reader's selection.
+// arrives a word at a time, the reader's selection, and tasks the reader
+// ticks.
 uses "look.gogo"
 
 // `surface`, `text` and `border` are gogo's colors that turn with the
@@ -65,6 +66,7 @@ View textPage background=surface, padding=16 {
             text="Select words in the text, then quote them."
         // A long text that scrolls itself. Code writes its Markdown.
         Document sample width=fill, height=fill, padding=12,
-            font_color=text, on:run_activate=linkPressed
+            font_color=text, on:run_activate=linkPressed,
+            on:task_toggle=taskTicked
     }
 }

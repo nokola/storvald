@@ -95,7 +95,7 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT22: A task's box in Markdown is a letter most fonts lack | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13; its size and its bullet <span style='color:deepskyblue'>DECIDED</span> by Claude 2026-12-13, for the user's review; <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build as proposed, gogo draws the box itself; found 2026-12-13 by Claude in the tour's Text page; was TODO | DESIGN | `- [ ] a task` shows an empty box where its box should be, in any program whose fonts have no ☐ (Roboto has none) |
 | RT23: A picture the build holds never shows in a TurboDot text | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-13; found 2026-12-13 by Claude in the tour's Text page; was TODO | BUG | `![Hills](res://ui/pictures/hills.png)` in Markdown, or in a `rich"…"` text, shows empty room where the picture should be |
 | RT24: The storvald crate's license names no font license | P3 | <span style='color:red'>TODO</span> found 2026-12-13 by Claude | DESIGN | crates.io shows "MIT OR Apache-2.0" for `storvald`, whose package holds Roboto Mono under the SIL Open Font License 1.1 |
-| RT25: A task's box is no Check | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): drop `task color=` and `corner_radius=`, build the Check path; found 2026-12-13 by Claude | DESIGN | a Markdown task's box can't be restyled as the app's checkboxes are, ticked with a tap, or hit easily with a finger (a 12 px square) |
+| RT25: A task's box is no Check | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13 (Claude): a Markdown task is a `Check`; `on:task_toggle=` hears its tap (`TaskToggle`); the user DECIDED 2026-12-13: drop `task color=` and `corner_radius=`, build the Check path; found 2026-12-13 by Claude | DESIGN | a Markdown task's box can't be restyled as the app's checkboxes are, ticked with a tap, or hit easily with a finger (a 12 px square) |
 
 ## The points
 
@@ -3569,7 +3569,7 @@ For goal 5, PROPOSED by Claude, not agreed:
   Check: `cargo publish --dry-run -p storvald` reads the field.
   DESIGN, confidence medium: the user's call, before the next publish.
 
-- P2 · <span style='color:red'>TODO</span> · **RT25: A task's box is no Check.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **RT25: A task's box is no Check.**
   RT22 draws a task's box in the renderer: a square and a check mark,
   sized and colored by a text theme's `task` line. It is no control.
   USER SEES: a notes app that restyles its checkboxes (`style` on
@@ -3720,6 +3720,51 @@ For goal 5, PROPOSED by Claude, not agreed:
     Document's Checks do not follow the Document while it glides (an
     anim that moves it): they are placed after the layout, the glide
     after them.
+  - Glide limit DONE 2026-12-13 (Claude), wider than written above: a
+    Label's Checks jumped too. Each moved box glides on its own, and a
+    flip of a widget's arrangement glides only that widget's nodes, so a
+    task's Check (a clone, in no widget's list) jumped to where its text
+    would land. Now a node a text places never glides on its own; it
+    moves by as much as its host's glide moves the host, in the same
+    frame (`move_text_placed_with_hosts`, after the glides in
+    `glide_in_place`). An anim that moves the text (`translate`) already
+    carried them: they sit in the host's paint chain, whose motion
+    children inherit. Check: `a_tasks_check_glides_with_its_text` (a
+    Label and a Document in a widget; red without the fix: the Label's
+    Check 98 epx ahead of its line one frame into the glide).
+  - Steps 5 and 6 DONE 2026-12-13 (Claude): `EventKind::TaskToggle(
+    TaskToggle)` with `TaskToggle { index, is_done, at }` and
+    `TaskToggle::write_into` (rich.rs). A tap or a key on a task's Check
+    flips it and sends the event on its Label or Document
+    (`push_check_flip` in input.rs, both of a Check's flips), not the
+    Check's own `change`/`activate`. A task's Check is made with
+    `interactive=false` unless its host has `on:task_toggle=`. The
+    build: `task_toggle` among the events, G0072 on a kind other than a
+    Label or a Document, `HandlerValue::ValueTask` (`Handler::Ticked(
+    TaskToggle)`). `Runtime::task_check(host, index)` finds the Check
+    that shows a task; TurboDot's `Program::tap_task(text, index, t)`
+    taps it in a test. Checks, each red with its part taken out:
+    `a_tap_on_a_tasks_check_reaches_its_texts_task_toggle`,
+    `a_tasks_check_takes_no_tap_with_no_task_toggle`,
+    `a_documents_task_check_is_tapped_where_it_shows`,
+    `a_task_toggle_writes_its_side_into_its_text`,
+    `task_toggle_is_a_texts_and_its_handler_carries_the_task`.
+  - Step 7 DONE 2026-12-13 (Claude): the tour's Text page has
+    `on:task_toggle=taskTicked`, whose code writes the tick into the
+    text (`a_tapped_task_on_the_text_page_is_ticked_in_its_text`, red
+    without the write). The GPU picture (`text_page.png`, light and
+    dark) shows the done task's Check filled in the accent with a white
+    check mark and the one to do edged in the text color. Docs: COOKBOOK
+    "How do I let the reader tick a task?" and its text-theme bullet;
+    REFERENCE's `task` row, the task bullet, the `task_toggle` event
+    row; gogo-spec's `task` line, the event list and row; the Check,
+    Document and events cards; G0072 in gogo-errors.md. The
+    `run_activate` rows now name the Document too, as G0072 does.
+  - Found in the round 2026-12-13 (Claude): step 4 made the placed
+    tree's table of text-placed nodes on every page, task or not: 1 to 2
+    more allocations a page's start (`expected_counts`). Now the table
+    stays empty until a text places a node; the counts are as before,
+    with no new count file.
 
 - P1 · <span style='color:lightgreen'>DONE</span> · **RT23: A picture the build holds never shows in a TurboDot text.**
   A picture the build holds (`res://…`) is decoded and sent to the GPU in

@@ -1578,7 +1578,9 @@ impl Runtime {
                 // A flip of the page's arrangement: every box that moved.
                 Some((duration, easing)) => {
                     for i in 0..rects.len() {
-                        if self.last_rects[i] != rects[i] {
+                        // A node its host's text places glides with its
+                        // host (`move_text_placed_with_hosts`).
+                        if self.last_rects[i] != rects[i] && !self.resolved.tree.is_text_placed(NodeId::from_index(i)) {
                             let node: NodeId = NodeId::from_index(i);
                             // The node's own pose-pair rule times its
                             // share, duration 0 snaps (GPAR72); a node of
@@ -1612,6 +1614,9 @@ impl Runtime {
             let t = easing.apply((*elapsed / *duration).min(1.0));
             rects[*node] = RectEpx { x: from.x.lerp(to.x, t), y: from.y.lerp(to.y, t), w: from.w.lerp(to.w, t), h: from.h.lerp(to.h, t) };
         }
+        if !self.text_placed.is_empty() && !self.rect_tweens.is_empty() {
+            self.move_text_placed_with_hosts(rects);
+        }
         self.glide_late = 0.0;
         self.rect_tweens.retain(|t| t.3 < t.4);
         self.last_rects.clone_from(rects);
@@ -1621,6 +1626,25 @@ impl Runtime {
         for p in &mut self.players {
             if p.resolve_pending_percent(&self.last_rects, &mut self.motion) {
                 self.dirty = true;
+            }
+        }
+    }
+
+    /// Moves each shown node a host's text places (a task's Check) by as
+    /// much as its host's glide moves the host this frame.
+    ///
+    /// Needed so a task's Check stays in its line while its Label or its
+    /// Document glides: the Check is placed where the layout puts its
+    /// host, and is in no widget's list of boxes that glide.
+    fn move_text_placed_with_hosts(&self, rects: &mut [RectEpx]) {
+        for group in &self.text_placed {
+            let Some(&(_, _, laid, ..)) = self.rect_tweens.iter().find(|tween| tween.0 == group.host) else { continue };
+            let (dx, dy): (Epx, Epx) = (rects[group.host.index()].x - laid.x, rects[group.host.index()].y - laid.y);
+            let shown: &[NodeId] = group.nodes.get(group.shown.0 as usize..group.shown.1 as usize).unwrap_or(&[]);
+            for node in shown {
+                let rect: &mut RectEpx = &mut rects[node.index()];
+                rect.x += dx;
+                rect.y += dy;
             }
         }
     }
@@ -4031,15 +4055,51 @@ impl Runtime {
         }
     }
 
-    /// A Check cloned from `template` for a task of `host`'s text: under
-    /// `host`, and taking no tap.
+    /// A Check cloned from `template` for a task of `host`'s text, under
+    /// `host`; it takes a tap only when `host` hears `on:task_toggle=`.
     #[cfg(feature = "markdown")]
     fn clone_task_check(&mut self, page: &mut Page, template: NodeId, host: NodeId) -> NodeId {
         let check: NodeId = page.clone_subtree(template).root;
         page.nodes[check].parent = host; // declared on purpose: the host its text places it in, in no node's children
         self.grow(page);
-        self.write_prop_by_id(check, PropKey::Interactive, Value::VBool(false));
+        // A text whose host hears no tap on a task stays read-only: its
+        // Checks take no tap, and the host's words take it.
+        if crate::input::event_action(page, host, "task_toggle").is_none() {
+            self.write_prop_by_id(check, PropKey::Interactive, Value::VBool(false));
+        }
         check
+    }
+
+    /// The task a tap flipped, when `check` is a task's Check: its host
+    /// and the event its `on:task_toggle=` hears.
+    ///
+    /// Returns `None` for any other Check.
+    pub(crate) fn task_toggle(&self, check: NodeId, is_done: bool) -> Option<(NodeId, crate::rich::TaskToggle)> {
+        #[cfg(feature = "markdown")]
+        {
+            let (host, index): (NodeId, usize) = self.text_placed.iter().find_map(|group| group.nodes.iter().position(|node| *node == check).map(|index| (group.host, index)))?;
+            let at: u32 = self.task_spots.iter().find(|(of, _)| *of == host).and_then(|(_, spots)| spots.get(index)).map(|spot| spot.at)?;
+            Some((host, crate::rich::TaskToggle { index: index as u32, is_done, at }))
+        }
+        #[cfg(not(feature = "markdown"))]
+        {
+            let _ = (check, is_done);
+            None
+        }
+    }
+
+    /// The Check that shows task `index` of `host`'s Markdown (`- [ ]`),
+    /// from 0 among its text's tasks.
+    ///
+    /// Needed so a test taps a task, and code finds where one shows: a
+    /// task's Check is no node of the file, with no name to find it by.
+    ///
+    /// Returns `None` when the task shows no Check now: no such task, a
+    /// Document's task out of view or past its first 1,024.
+    pub fn task_check(&self, host: impl NodeName, index: u32) -> Option<NodeId> {
+        let host: NodeId = host.node();
+        let group: &TextPlaced = self.text_placed.iter().find(|group| group.host == host && (group.shown.0..group.shown.1).contains(&index))?;
+        group.nodes.get(index as usize).copied()
     }
 
     /// The template `host`'s tasks' Checks are cloned from: its text

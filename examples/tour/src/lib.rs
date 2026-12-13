@@ -420,9 +420,9 @@ pub mod help {
 
 /// Recipes "How do I show Markdown on a Label", "How do I give Markdown
 /// my app's look", "How do I show a long text or a file", "How do I show
-/// a reply as it arrives", "How do I let the reader select and quote" and
-/// "How do I handle a link in Markdown myself": the text page
-/// (`ui/text_page.gogo`).
+/// a reply as it arrives", "How do I let the reader select and quote",
+/// "How do I handle a link in Markdown myself" and "How do I let the
+/// reader tick a task": the text page (`ui/text_page.gogo`).
 pub mod text {
     use turbodot::prelude::*;
 
@@ -506,6 +506,14 @@ pub mod text {
                     if host.ui.link_url(NAMES.sample, link) == Some("tour:settings") {
                         event.prevent_default();
                         host.nav.go(SettingsPage);
+                    }
+                }
+                // A tap on a task's Check: the text code wrote gets the
+                // task's new side, so it says what the reader sees.
+                Handler::TaskTicked(task) => {
+                    let mut text: String = host.ui.source_of(NAMES.sample).unwrap_or_default().to_string();
+                    if task.write_into(&mut text) {
+                        host.ui.set_markdown(NAMES.sample, &text);
                     }
                 }
             }
@@ -1579,6 +1587,24 @@ mod tests {
         const SUN: [u8; 4] = [255, 236, 180, 255];
         let is_sun_shown: bool = (0..640).any(|y| (0..960).any(|x| picture.at(x, y) == SUN));
         assert!(is_sun_shown, "the sample's picture is drawn");
+    }
+
+    /// A tap on a task's Check on the text page ticks the task in the
+    /// text the Document shows, and its Check stays checked.
+    ///
+    /// Red when the page's handler does not hear the tap, or writes the
+    /// tick into no text.
+    #[test]
+    fn a_tapped_task_on_the_text_page_is_ticked_in_its_text() {
+        let mut program: Program<AppState> = on_the_text_page();
+        program.tap_task(TEXT.sample, 1, 2.0);
+        frame(&mut program, 0.016);
+        assert!(program.with_page::<TextPage>(|_, host| {
+            let text: &str = host.ui.source_of(TEXT.sample).expect("the sample");
+            assert!(text.contains("- [x] a task done\n- [x] a task to do\n"), "{text}");
+            let check: NodeId = host.ui.runtime.task_check(TEXT.sample, 1).expect("the task's Check shows");
+            assert!(host.ui.is_checked(check), "the Check shows checked");
+        }));
     }
 
     /// A press on the text's link to the settings opens the settings

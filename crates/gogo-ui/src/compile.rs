@@ -93,7 +93,7 @@ pub struct CompileOptions<'a> {
 /// a widget with a `keys` line claimed. `arrangement_settled` is a flip
 /// of an arrangement that has landed: on the root of a widget's body the
 /// widget's own, on the page's root the page's (G0087).
-const EVENTS: &[&str] = &["activate", "press", "release", "change", "edit", "show", "hide", "uncover", "pointer", "pointer_multi", "hover", "wheel", "key", "arrangement_settled", "autorepeat", "run_activate"];
+const EVENTS: &[&str] = &["activate", "press", "release", "change", "edit", "show", "hide", "uncover", "pointer", "pointer_multi", "hover", "wheel", "key", "arrangement_settled", "autorepeat", "run_activate", "task_toggle"];
 
 /// Is `word` an event of a node (`on:<word>=`)? Not a widget's signal:
 /// a signal never takes an event's name.
@@ -7601,6 +7601,11 @@ impl<'a> Compiler<'a> {
                     if action == "run_activate" && matches!(p.value, AstValue::Ident { .. }) && matches!(h.action, Action::Named(_)) {
                         h.value = HandlerValue::ValueLink;
                     }
+                    // ... and the task a tap flipped
+                    // (`Handler::TaskTicked(TaskToggle)`).
+                    if action == "task_toggle" && matches!(p.value, AstValue::Ident { .. }) && matches!(h.action, Action::Named(_)) {
+                        h.value = HandlerValue::ValueTask;
+                    }
                     // A handler the node's own `on:change=` or `on:edit=`
                     // names carries the value the event gives: a Toggle's
                     // or a Check's new side (`Handler::DarkChanged(bool)`),
@@ -8979,6 +8984,9 @@ impl<'a> Compiler<'a> {
             }
             "run_activate" if !matches!(kind, Kind::Label | Kind::Document) => {
                 self.error("G0072", line, format!("`on:run_activate` fires only on a Label or a Document: a press on the words of a link of its text (`RichText::push_link`, a Markdown link) — a {kind:?} never emits it"));
+            }
+            "task_toggle" if !matches!(kind, Kind::Label | Kind::Document) => {
+                self.error("G0072", line, format!("`on:task_toggle` fires only on a Label or a Document: a tap on a task's Check in its Markdown (`- [ ]`) — a {kind:?} never emits it"));
             }
             "autorepeat" if kind != Kind::Button => {
                 self.error("G0072", line, format!("`on:autorepeat` fires only on a Button that repeats while held (`autorepeat_after_sec=`, `autorepeat_per_sec=`) — a {kind:?} never emits it"));

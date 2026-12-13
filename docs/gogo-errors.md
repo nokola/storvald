@@ -509,8 +509,10 @@ Slider takes `on:press`/`on:release` (they bracket its drag) but not
 `change` on a Radio belongs on the `choice` line. `on:pointer` goes on a
 passive box — on a Button or a Slider it would fight the node's own
 gestures. So do `on:hover` and `on:wheel`: a Button has its own answer to
-the mouse. `on:run_activate` lives on a Label: a press on the words of a
-link code wrote in its rich text (`RichText::push_link`).
+the mouse. `on:run_activate` lives on a Label or a Document: a press on
+the words of a link of its text (`RichText::push_link`, a Markdown link).
+`on:task_toggle` lives there too: a tap on the Check of a task in its
+Markdown (`- [ ] buy milk`).
 
 ## G0073 — `on:pointer`, `on:pointer_multi`, `on:hover` and `on:wheel` need `interactive=true`
 

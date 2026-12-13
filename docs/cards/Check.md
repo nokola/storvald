@@ -7,3 +7,7 @@ Its text takes `wrap=true`, in the width the box leaves.
 Check gridToggle text="Show grid", selected=true, on:change=gridChanged
 // `on:change=gridChanged` gives `Handler::GridChanged(bool)`: the new side
 ```
+
+With no body of its own a Check is drawn by gogo: a box edged in its text color, filled with the theme's accent and a white check mark once on.
+
+A task in Markdown on a Label or a Document (`- [ ] buy milk`) is a Check too, in its line. The page's `theme { Check … }` styles it as every Check, and a text theme's `task .TaskCheck` gives its tasks a style of their own. Its tap reaches the Label's or the Document's `on:task_toggle=`, not its own `change`.

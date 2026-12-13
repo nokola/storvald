@@ -3514,9 +3514,11 @@ View textPage background=surface {
 
 - **A part it writes nothing for keeps gogo's look**, made from the
   text's own size and color: a heading 1 twice the size and bold.
-- **A task's box** (`- [ ] to do`, `- [x] done`) is drawn by gogo, in
-  any font: a square in its words' color, 0.8 of the text's size unless
-  `task size=14` says otherwise. A copy gives "☐" or "☑".
+- **A task is a `Check`** in its line (`- [ ] to do`, `- [x] done`), 0.8
+  of the text's size unless `task size=14` says otherwise. It wears the
+  page's `theme { Check … }` look, as every Check does; `task
+  .TaskCheck` gives a text theme's tasks a style of their own. A copy
+  gives "☐" or "☑".
 - **`code font=` names a font whose letters are all one width**, so a
   table or a drawing in a block of code lines up. The build puts the
   file into the program. The tour uses Roboto Mono (SIL Open Font
@@ -3741,6 +3743,46 @@ Handler::LinkPressed(link) => {
 - `event.prevent_default()` keeps TurboDot from opening the address.
   Without it the address opens after the handler.
 - The same works on a Label that shows Markdown.
+
+---
+
+## How do I let the reader tick a task?
+
+A task in Markdown (`- [ ] buy milk`) shows as a `Check`. With no
+handler it only shows what the text says: a tap on it does nothing.
+Give the Label or the Document an `on:task_toggle=` handler, and a tap
+ticks the task:
+
+```kdl
+View textPage {
+    Document sample width=fill, height=fill, on:task_toggle=taskTicked
+}
+```
+
+```rust
+// A tap on a task's Check: the text code wrote gets the
+// task's new side, so it says what the reader sees.
+Handler::TaskTicked(task) => {
+    let mut text: String = host.ui.source_of(NAMES.sample).unwrap_or_default().to_string();
+    if task.write_into(&mut text) {
+        host.ui.set_markdown(NAMES.sample, &text);
+    }
+}
+```
+
+- **The tap flips the Check at once.** The handler hears a
+  `TaskToggle`: `index`, the task's place among the text's tasks, from
+  0; `is_done`, its new side; and `at`, the byte of its `[` in the
+  Markdown code wrote.
+- **`write_into` writes `[x]` or `[ ]` at that byte.** It writes nothing
+  and returns false when the text holds no task's mark there: a text
+  other than the one the reader tapped.
+- **gogo never edits the text code wrote.** Code writes it again, so a
+  copy and the next `set_markdown` say what the reader sees. An app that
+  keeps its tasks elsewhere ticks them there instead, by `index`.
+- The tap is the text's: the Check sends no `change` of its own.
+- A test taps a task with `program.tap_task(NAMES.sample, 1, t)`;
+  `task_check` finds the Check that shows a task.
 
 ---
 

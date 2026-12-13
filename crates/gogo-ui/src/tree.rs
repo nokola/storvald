@@ -60,7 +60,8 @@ pub struct PlacedTree {
     /// that draw, hit and lay out.
     off: Vec<bool>,
     /// Whether a node is one its host's text places (`TextPlaced`): the
-    /// tail of its host's paint chain, in no layout chain.
+    /// tail of its host's paint chain, in no layout chain. Empty while no
+    /// text places a node, so a page with no task makes no table.
     is_text_placed: Vec<bool>,
     /// Every shown node in paint order, parents before children: the
     /// walk `paint_subtree` of the root gives, written down once per
@@ -170,7 +171,9 @@ impl PlacedTree {
         // A node its host's text places joins no layout chain: kept out of
         // pass 4 now, shown or not after it.
         self.is_text_placed.clear();
-        self.is_text_placed.resize(n, false);
+        if !text_placed.is_empty() {
+            self.is_text_placed.resize(n, false);
+        }
         for group in text_placed {
             for node in group.nodes.iter().filter(|node| node.index() < n) {
                 self.is_text_placed[node.index()] = true;
@@ -244,9 +247,19 @@ impl PlacedTree {
         self.write_paint_order();
     }
 
+    /// Whether `node` is one its host's text places (a task's Check).
+    #[inline]
+    pub(crate) fn is_text_placed(&self, node: NodeId) -> bool {
+        self.is_text_placed.get(node.index()).copied().unwrap_or(false)
+    }
+
     /// `relink_text_placed` without the paint order.
     fn link_text_placed(&mut self, host: NodeId, text_placed: &[TextPlaced]) {
         let n: usize = self.len();
+        // The table is made when a text first places a node.
+        if self.is_text_placed.len() < n {
+            self.is_text_placed.resize(n, false);
+        }
         // The ones linked before are the chain's tail: cut it there.
         let mut tail: NodeId = NO_NODE;
         let mut at: NodeId = self.paint_first[host.index()];

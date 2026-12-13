@@ -496,6 +496,10 @@ pub enum EventKind {
     /// text (`RichText::push_link`), with the id code gave the link
     /// (`on:run_activate=`). On the Label: the link's words are no node.
     RunActivate(LinkId),
+    /// A tap or a key flipped a task's Check in a Label's or a Document's
+    /// Markdown (`on:task_toggle=`), on the Label or the Document: which
+    /// task, its new side, and where its mark is in the Markdown.
+    TaskToggle(crate::rich::TaskToggle),
 }
 
 /// What happened, on which node, and the `on:` action the file names for
@@ -532,6 +536,7 @@ impl Event {
             EventKind::Key { .. } => event_action(page, node, "key"),
             EventKind::ArrangementSettled(_) => event_action(page, node, "arrangement_settled"),
             EventKind::RunActivate(_) => event_action(page, node, "run_activate"),
+            EventKind::TaskToggle(_) => event_action(page, node, "task_toggle"),
         };
         Event { node, kind, action }
     }
@@ -2019,6 +2024,22 @@ impl Input {
     /// arrangement (written in a widget's body, the arrangement of the
     /// instance `node` is in), `play(x)` starts the anim. `emit(X)` and
     /// a handler name are the host's to answer, from the event.
+    /// Reports a Check flipped to `on` by a tap or a key: its `change`
+    /// and its `activate`; for a task's Check in Markdown
+    /// (docs/todo-richtext.md RT25), its Label's or Document's
+    /// `task_toggle` alone.
+    ///
+    /// Needed so a task's Check speaks for its task: it is no node of the
+    /// file, and code names the text, not the Check.
+    fn push_check_flip(&self, page: &Page, rt: &mut Runtime, events: &mut EventList, check: NodeId, on: bool) {
+        if let Some((host, toggle)) = rt.task_toggle(check, on) {
+            self.push_event(page, rt, events, host, EventKind::TaskToggle(toggle), event_action(page, host, "task_toggle"));
+            return;
+        }
+        self.push_event(page, rt, events, check, EventKind::Change(Value::VBool(on)), event_action(page, check, "change"));
+        self.push_event(page, rt, events, check, EventKind::Activate, event_action(page, check, "activate"));
+    }
+
     fn push_event(&self, page: &Page, rt: &mut Runtime, events: &mut EventList, node: NodeId, kind: EventKind, action: Option<Action>) {
         if let Some(action) = action {
             rt.carry_out(page, node, action);
@@ -2556,8 +2577,7 @@ impl Input {
             Kind::Check => {
                 let on = !rt.has(f, SELECTED);
                 rt.set_state(f, SELECTED, on);
-                self.push_event(page, rt, events, f, EventKind::Change(Value::VBool(on)), event_action(page, f, "change"));
-                self.push_event(page, rt, events, f, EventKind::Activate, event_action(page, f, "activate"));
+                self.push_check_flip(page, rt, events, f, on);
             }
             Kind::Toggle => {
                 let was = toggle_on(rt, res, page, f);
@@ -3595,8 +3615,7 @@ impl Input {
                     Kind::Check if inside => {
                         let on = !rt.has(p.node, SELECTED);
                         rt.set_state(p.node, SELECTED, on);
-                        self.push_event(page, rt, &mut events, p.node, EventKind::Change(Value::VBool(on)), event_action(page, p.node, "change"));
-                        self.push_event(page, rt, &mut events, p.node, EventKind::Activate, event_action(page, p.node, "activate"));
+                        self.push_check_flip(page, rt, &mut events, p.node, on);
                     }
                     // A release ALWAYS settles a Toggle (the shipped
                     // input_ended takes no rect test, GPAR8): slide off in

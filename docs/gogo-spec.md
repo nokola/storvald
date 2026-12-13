@@ -338,7 +338,12 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
   a file: one line a part, from a closed list (`h1` to `h6`, `code`,
   `link`, `quote`, `code_block`, `quote_bar`, `rule`, `list`,
   `picture`, `table`, `task`), each
-  taking its own closed words (G6009; REFERENCE "Text themes"). Picked
+  taking its own closed words (G6009; REFERENCE "Text themes"). The
+  `task` line also names one style for `Check` (`task .TaskCheck
+  size=14`, decided 2026-12-13): a task is a `Check`, and the text
+  theme's tasks wear that style over the page's `theme { Check … }` (a
+  second style is G6009, an unknown one G5002, one for another kind
+  G3006). Picked
   with `text_theme = <Name>` in a `theme { }` block (every Label and
   Document; a variant's block picks for that variant), a subtree's
   `theme text_theme=<Name>` line, or a Label's or a Document's own
@@ -530,7 +535,7 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
 - **`on:<event>=HandlerName`** — wiring property. The events are a closed
   set of bare stems (D181): `activate`, `press`, `release`, `autorepeat`, `change`,
   `edit`, `show`, `hide`, `uncover`, `pointer`, `hover`, `wheel`,
-  `run_activate` (see Input vocabulary); any
+  `run_activate`, `task_toggle` (see Input vocabulary); any
   other word after `on:` is refused (G0049). Also takes `play(animName)`,
   `go(name)`, `toggle(name)`, and inside a widget `emit(<signal>)` (on
   a page `emit` is refused, G5014: write the handler's name);
@@ -1361,7 +1366,8 @@ pair already conformed):
 | `pointer_multi` | the same, for every finger that touches the box: each finger has a press of its own, from its touch to its lift. Once two fingers are down on the box or on nodes inside it, both are the box's: a Button or Slider inside lets go of its finger, as when a Scroll takes a drag (an `on:pointer=` box gets `Cancel`, a Button no `activate`), and the box gets that finger from then on. A node beside the box keeps its finger. For a box whose code tells one finger from two (a drag from a pinch). A node writes `pointer` or `pointer_multi`, never both (G0086) | the same sample; its finger's id says which finger it is, and `started_on_descendant` is true for a finger that started on a node inside the box |
 | `hover` | a pointer over such a box with nothing pressed (a mouse with no button down, a pen above the screen), and once more when it is gone from the box. Needs `interactive=true` (G0073) | the same sample, and whether the pointer is over the box or left it (`Over`, `Left`) |
 | `wheel` | the mouse wheel turned over such a box. Needs `interactive=true` (G0073). The box takes the turn before a Scroll around it | the place inside the box, the notches (above 0: away from the user), the keys held |
-| `run_activate` | a press lifted on the words of a link code wrote in a Label's rich text (`RichText::push_link`), on the Label (G0072 on another kind). Pressed as a `Run` is: a finger's reach around the words, a lift on other words takes nothing. After the page's handlers TurboDot opens the link's address, if it has one, unless a handler called `event.prevent_default()` | the link's id (`LinkId`): the handler is `Handler::Retry(LinkId)` |
+| `run_activate` | a press lifted on the words of a link in the text of a Label or a Document (`RichText::push_link`, a Markdown link), on the Label or the Document (G0072 on another kind). Pressed as a `Run` is: a finger's reach around the words, a lift on other words takes nothing. After the page's handlers TurboDot opens the link's address, if it has one, unless a handler called `event.prevent_default()` | the link's id (`LinkId`): the handler is `Handler::Retry(LinkId)` |
+| `task_toggle` | a tap or a key flipped the `Check` of a task in the Markdown on a Label or a Document (`- [ ] buy milk`), on the Label or the Document (G0072 on another kind). The Check flips at once and sends no `change` of its own. With no `on:task_toggle=` on the Label or the Document, a task's Check takes no tap | the task (`TaskToggle`): its place among the text's tasks (`index`), its new side (`is_done`), the byte of its `[` in the Markdown (`at`); `write_into` writes the new side into the text. The handler is `Handler::Ticked(TaskToggle)` |
 | `arrangement_settled` | a flip of an arrangement has landed: every box that moved for it is at rest. On the root line of a widget's body it is that widget's own arrangement, on a page's root line the page's (a page's flip has landed when nothing on the page moves); on any other line it is G0087. gogo raises it in the frame the flip lands, and what the code writes then is laid out in that frame. A flip with no motion lands in the frame it was asked. A flip to the arrangement already in force is no flip. An instance flipped again before it landed is told once, where it ended | the arrangement landed in, as the enum of the handler's level (`<Widget>Arrangement`, a page's `Arrangement`); a signal raised from it (`emit`) carries nothing |
 
 Per kind: **Slider** brackets its drag with `press`/`release`

@@ -2207,6 +2207,8 @@ pub enum HandlerValue {
     /// The link code wrote that an `on:run_activate=` press took
     /// (`LinkId`).
     ValueLink,
+    /// The task an `on:task_toggle=` tap flipped (`TaskToggle`).
+    ValueTask,
 }
 
 impl HandlerValue {
@@ -2219,6 +2221,7 @@ impl HandlerValue {
             HandlerValue::ValueF32 => Some("f32"),
             HandlerValue::ValueBool => Some("bool"),
             HandlerValue::ValueLink => Some("gogo_ui::LinkId"),
+            HandlerValue::ValueTask => Some("gogo_ui::TaskToggle"),
         }
     }
 
