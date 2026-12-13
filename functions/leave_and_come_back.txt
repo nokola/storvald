@@ -1,27 +1,27 @@
-# `leave_and_come_back` at commit cad5f439df4715f4287fed4b70b0dbcf1dae0575: instructions by function, 99251 in all.
+# `leave_and_come_back` at commit 46c75c2b4bd1ddec645ac3bd9b484589b2cb28f4: instructions by function, 99538 in all.
 # A function's own code only: what it calls is counted at the called function.
-10294 _int_free_merge_chunk
-7814 free
+10416 _int_free_merge_chunk
+7817 free
 6498 <gogo_ui::runtime::Runtime>::tick
 5057 <turbodot::program::Program<storvald_perf::AppState>>::frame
 4909 <gogo_ui::runtime::Runtime>::is_hook_playing_by_id
 4531 gogo_ui::runtime::resolve_into
 3673 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
-3144 _int_free_maybe_trim
+3168 _int_free_maybe_trim
 3128 <gogo_ui::anim::Player>::apply_at
 2488 <turbodot::pages::PageUi>::frame
-2330 __memcpy_avx_unaligned_erms
-2227 _int_free_chunk
+2328 __memcpy_avx_unaligned_erms
+2244 _int_free_chunk
 2086 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
-2002 unlink_chunk.isra.0
+1990 unlink_chunk.isra.0
 1986 __memcmp_avx2_movbe
 1968 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 1855 <gogo_ui::runtime::Runtime>::root_pose
-1736 <gogo_ui::input::Input>::tick
+1820 <gogo_ui::input::Input>::tick
 1689 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::dealloc
 1329 core::ptr::drop_glue::<gogo_ui::layout::Tables>
 1224 <turbodot::pages::PageUi>::relayout
-1199 <gogo_ui::anim::Player>::new
+1179 <gogo_ui::anim::Player>::new
 1033 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 1001 <gogo_ui::anim::Easing>::apply
 968 gogo_ui::runtime::settle_seats
@@ -32,7 +32,7 @@
 861 core::ptr::drop_glue::<gogo_ui::runtime::Retained>
 857 <turbodot::pages::PageStack>::next_settled_arrangements
 810 <gogo_ui::runtime::Runtime>::take_settled_arrangements
-750 core::ptr::drop_glue::<gogo_ui::page::Page>
+757 core::ptr::drop_glue::<gogo_ui::page::Page>
 744 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
 726 <turbodot::pages::PageStack>::one_and_other_slots
 644 <gogo_ui::runtime::Runtime>::set_screen
@@ -40,17 +40,17 @@
 617 <alloc::vec::Vec<gogo_ui::anim::Player> as core::ops::drop::Drop>::drop
 573 <gogo_ui::runtime::Resolved>::follow
 560 roundf
-552 <gogo_ui::layout::LayoutCache>::patch
+546 <gogo_ui::layout::LayoutCache>::patch
 520 <turbodot::pages::PageUi>::root_pose
 501 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 439 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 422 <gogo_ui::runtime::Runtime>::play_hook_on_drawn_nodes
 418 <turbodot::pages::PageStack>::get
+399 <gogo_ui::runtime::Runtime>::frame_retained
 375 <gogo_ui::layout::LayoutCache>::run
-369 <gogo_ui::runtime::Runtime>::frame_retained
 363 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 348 <gogo_ui::layout::LookCopy>::diff
-335 core::ptr::drop_glue::<gogo_ui::runtime::Runtime>
+346 core::ptr::drop_glue::<gogo_ui::runtime::Runtime>
 327 <gogo_ui::runtime::Runtime>::play_action
 324 <gogo_ui::layout::LookCopy>::follow
 297 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -83,7 +83,8 @@
 98 <turbodot::program::Program<storvald_perf::AppState>>::free
 90 <gogo_ui::page::Page>::prop_by_id
 88 <turbodot::pages::PageStack>::get_mut
-87 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
+76 core::ptr::drop_glue::<gogo_ui::rich::RichText>
+75 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 72 gogo_ui::layout::sym_diff_nodes
 70 core::ptr::drop_glue::<gogo_ui::layout::LayoutCache>
 66 core::ptr::drop_glue::<gogo_ui::layout::LookCopy>
@@ -93,8 +94,7 @@
 51 <turbodot::program::Program<storvald_perf::AppState>>::start_leave
 49 <turbodot::pages::PageStack>::remove
 48 core::ptr::drop_glue::<turbodot::pages::PageUi>
-41 core::ptr::drop_glue::<gogo_ui::blocks::Blocks>
-38 core::ptr::drop_glue::<gogo_ui::rich::RichText>
+44 core::ptr::drop_glue::<gogo_ui::blocks::Blocks>
 32 core::ptr::drop_glue::<gogo_ui::input::Input>
 29 <turbodot::program::Program<storvald_perf::AppState>>::drop_focus_with_children
 29 <turbodot::program::Program<storvald_perf::AppState>>::end_leave
