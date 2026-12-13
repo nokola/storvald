@@ -1,4 +1,4 @@
-# `first_frame_of_list_page_again` at commit b53d81b44dde3dc2e591825c1b112c9e315b5eda: instructions by function, 8652589 in all.
+# `first_frame_of_list_page_again` at commit 1fc477a2978a22909b9d1979b57efc0c3ac42a65: instructions by function, 8652586 in all.
 # A function's own code only: what it calls is counted at the called function.
 1606900 <gogo_ui::page::Page>::kind_default::{closure#0}
 1318799 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -6,7 +6,7 @@
 931937 <gogo_ui::runtime::Resolved>::prop_by_id
 695496 gogo_ui::draw::walk'2
 272673 <gogo_ui::runtime::Resolved>::written_from
-245923 __memcpy_avx_unaligned_erms
+245925 __memcpy_avx_unaligned_erms
 187832 gogo_ui::runtime::resolve_into
 176866 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 175855 <gogo_ui::layout::Lay>::size_at_flag'2
@@ -126,10 +126,10 @@
 119 <gogo_ui::anim::Player>::apply_at
 116 <gogo_ui::layout::LookCopy>::diff
 115 <gogo_ui::draw::DrawCache>::run
-111 __memcmp_avx2_movbe
 108 <gogo_ui::layout::LookCopy>::follow
 107 <gogo_ui::frame::KeptFrame>::frame_retained
 106 gogo_ui::draw::walk::{closure#1}
+104 __memcmp_avx2_movbe
 102 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::anim::Channel, f32)>>::retain::<gogo_ui::runtime::resolve_into::{closure#0}>
 88 <turbodot::pages::PageStack>::one_and_other_slots
 84 gogo_ui::runtime::copy_repeat_rows
@@ -138,9 +138,9 @@
 73 <gogo_ui::runtime::Runtime>::end_state_anims
 69 <turbodot::pages::PageStack>::next_autorepeats
 67 gogo_ui::runtime::find_rule
+64 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 63 gogo_ui::layout::diff_pairs::<f32>
 62 <turbodot::pages::PageStack>::next_settled_arrangements
-62 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 62 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
 58 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut

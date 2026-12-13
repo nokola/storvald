@@ -1,4 +1,4 @@
-# `first_frame_of_list_page` at commit b53d81b44dde3dc2e591825c1b112c9e315b5eda: instructions by function, 17424277 in all.
+# `first_frame_of_list_page` at commit 1fc477a2978a22909b9d1979b57efc0c3ac42a65: instructions by function, 17424288 in all.
 # A function's own code only: what it calls is counted at the called function.
 1606801 <gogo_ui::page::Page>::kind_default::{closure#0}
 1318756 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -115,7 +115,7 @@
 19796 <parley::resolve::ResolveContext>::resolve_property::<()>
 19392 <fontique::family_name::FamilyNameMap>::get
 18988 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
-18501 __memcmp_avx2_movbe
+18510 __memcmp_avx2_movbe
 18180 <fontique::collection::query::QueryState>::clear
 17574 <parley::layout::line_break::BreakLines<u16>>::reset_line
 17170 <parley::context::LayoutContext<()>>::ranged_builder
@@ -334,9 +334,9 @@
 69 <turbodot::pages::PageStack>::next_autorepeats
 68 systrim.constprop.0
 67 gogo_ui::runtime::find_rule
+64 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 63 gogo_ui::layout::diff_pairs::<f32>
 62 <turbodot::pages::PageStack>::next_settled_arrangements
-62 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 62 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
 58 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut

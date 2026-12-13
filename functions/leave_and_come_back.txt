@@ -1,4 +1,4 @@
-# `leave_and_come_back` at commit b53d81b44dde3dc2e591825c1b112c9e315b5eda: instructions by function, 99516 in all.
+# `leave_and_come_back` at commit 1fc477a2978a22909b9d1979b57efc0c3ac42a65: instructions by function, 99316 in all.
 # A function's own code only: what it calls is counted at the called function.
 10394 _int_free_merge_chunk
 7817 free
@@ -12,8 +12,8 @@
 2488 <turbodot::pages::PageUi>::frame
 2330 __memcpy_avx_unaligned_erms
 2244 _int_free_chunk
-2219 __memcmp_avx2_movbe
 2086 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
+1986 __memcmp_avx2_movbe
 1968 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 1905 unlink_chunk.isra.0
 1855 <gogo_ui::runtime::Runtime>::root_pose
@@ -22,7 +22,7 @@
 1329 core::ptr::drop_glue::<gogo_ui::layout::Tables>
 1233 <turbodot::pages::PageUi>::relayout
 1179 <gogo_ui::anim::Player>::new
-1033 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
+1065 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 1001 <gogo_ui::anim::Easing>::apply
 968 gogo_ui::runtime::settle_seats
 952 <turbodot::pages::PageStack>::next_autorepeats
@@ -57,7 +57,7 @@
 289 gogo_ui::runtime::compose_anim
 285 <gogo_ui::runtime::Runtime>::resolve_retained
 279 <turbodot::program::Program<storvald_perf::AppState>>::call_with_children
-253 <turbodot::program::Program<storvald_perf::AppState>>::order_drawn_pages
+254 <turbodot::program::Program<storvald_perf::AppState>>::order_drawn_pages
 238 <gogo_ui::anim::Easing>::parse
 222 <gogo_ui::draw::DrawCache>::run
 213 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>

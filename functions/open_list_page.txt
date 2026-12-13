@@ -1,4 +1,4 @@
-# `open_list_page` at commit b53d81b44dde3dc2e591825c1b112c9e315b5eda: instructions by function, 1733642 in all.
+# `open_list_page` at commit 1fc477a2978a22909b9d1979b57efc0c3ac42a65: instructions by function, 1733196 in all.
 # A function's own code only: what it calls is counted at the called function.
 247164 _int_malloc
 159222 <gogo_ui::runtime::Watchers>::extend
@@ -14,7 +14,7 @@
 41300 alloc::fmt::format::format_inner
 33600 core::fmt::write
 33082 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
-32956 __memcmp_avx2_movbe
+32127 __memcmp_avx2_movbe
 31900 <gogo_ui::runtime::Runtime>::bind_slot
 27623 <core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<bool, <alloc::vec::Vec<bool>>::extend_trusted<core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>::{closure#0}>::{closure#0}>
 27000 <alloc::string::String as core::fmt::Write>::write_str
@@ -24,7 +24,7 @@
 22711 <[u64]>::sort_unstable_by::<<gogo_ui::runtime::Runtime>::set_items_by_id::{closure#5}>::{closure#0}
 18658 <alloc::raw_vec::RawVecInner>::finish_grow
 18144 _int_free_maybe_trim
-16800 <gogo_ui::runtime::Runtime>::set_text
+17200 <gogo_ui::runtime::Runtime>::set_text
 16378 unlink_chunk.isra.0
 15300 <core::fmt::Formatter>::pad_integral
 14700 <alloc::vec::Vec<(alloc::string::String, gogo_ui::runtime::ItemValue)> as core::clone::Clone>::clone
@@ -91,9 +91,9 @@
 338 gogo_ui::draw::moved_rects
 336 <alloc::raw_vec::RawVec<gogo_ui::page::When>>::grow_one
 292 gogo_ui::draw::clips
-266 <turbodot::program::Program<storvald_perf::AppState>>::make
+270 <turbodot::program::Program<storvald_perf::AppState>>::make
 265 <gogo_ui::runtime::Runtime>::write_state
-215 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
+219 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 208 <gogo_ui::runtime::Runtime>::play_id
 202 gogo_ui::draw::hit_reaching
 189 <turbodot::program::Program<storvald_perf::AppState>>::order_drawn_pages
@@ -101,7 +101,7 @@
 183 <turbodot::pages::PageStack>::pointer_to
 174 0x0000000005030680
 173 <gogo_ui::runtime::Runtime>::is_hook_playing_by_id
-172 <turbodot::pages::PageUi>::new
+173 <turbodot::pages::PageUi>::new
 165 <core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::page::NodeId>::from_index> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::traits::iterator::Iterator::find::check<gogo_ui::page::NodeId, &mut <gogo_ui::runtime::Runtime>::new::{closure#5}>::{closure#0}, core::ops::control_flow::ControlFlow<gogo_ui::page::NodeId>>
 161 <gogo_ui::runtime::Runtime>::play_action
 158 <turbodot::program::Program<storvald_perf::AppState>>::pointer
@@ -133,7 +133,6 @@
 72 <alloc::raw_vec::RawVec<(u32, usize, usize)>>::grow_one
 70 core::slice::sort::shared::pivot::median3_rec::<u64, <[u64]>::sort_unstable_by<<gogo_ui::runtime::Runtime>::set_items_by_id::{closure#5}>::{closure#0}>
 67 <turbodot::program::Program<storvald_perf::AppState>>::page_that_takes
-66 core::slice::memchr::memchr_aligned
 63 <gogo_ui::runtime::Runtime>::disabled::<gogo_ui::page::NodeId>
 62 <alloc::vec::Vec<gogo_ui::runtime::Item> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::runtime::Item, core::iter::adapters::map::Map<core::ops::range::Range<usize>, <storvald_perf::pages::ListPage as turbodot::page::Page<storvald_perf::AppState>>::show::{closure#0}>>>::from_iter
 62 __libc_calloc2
@@ -147,6 +146,7 @@
 48 __cxa_thread_atexit_impl
 46 <gogo_ui::runtime::Runtime>::show_empties
 40 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::ops::range::Range<u32>, <gogo_ui::page::NodeId>::new>, gogo_ui::runtime::new_pool::{closure#0}>>>::from_iter
+40 core::slice::memchr::memchr_aligned
 38 pthread_mutex_lock@@GLIBC_2.2.5
 37 <turbodot::page::Nav<storvald_perf::AppState>>::go::<storvald_perf::pages::ListPage, turbodot::page::AsPage>
 37 <turbodot::pages::PagePlatform>::apply
