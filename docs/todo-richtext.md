@@ -92,6 +92,7 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT19: A word that turns bold keeps its width | P2 | <span style='color:red'>TODO</span> the user 2026-12-13: an idea, to be talked over after RT18 and RT20 are built, with RT14 | DESIGN | with a real bold face, a tab whose words turn bold when picked grows, and pushes or overlaps the tab beside it |
 | RT20: Rich text has no recipe, no example to run and no card | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build the tour's Text page, the recipes and the cards | DOC | a reader learns rich text, Markdown, text themes and the Document only from REFERENCE.md; nothing shows them running |
 | RT21: Code in Markdown is not in a monospace font | P3 | <span style='color:red'>TODO</span> PROPOSED by Claude 2026-12-13, not agreed | DESIGN | in Storvald's skills page, columns lined up with spaces inside a code block do not line up |
+| RT22: A task's box in Markdown is a letter most fonts lack | P2 | <span style='color:red'>TODO</span> found 2026-12-13 by Claude in the tour's Text page; PROPOSED by Claude, not agreed: gogo draws the box itself | DESIGN | `- [ ] a task` shows an empty box where its box should be, in any program whose fonts have no ☐ (Roboto has none) |
 
 ## The points
 
@@ -3444,6 +3445,26 @@ For goal 5, PROPOSED by Claude, not agreed:
   (Apache 2.0, one more font file) in Storvald and add
   `code font=` to its text theme.
   Check: a picture test of a code block whose columns line up.
+  DESIGN, confidence high.
+
+- P2 · <span style='color:red'>TODO</span> · **RT22: A task's box in Markdown is a letter most fonts lack.**
+  gogo's Markdown reader writes a task's box as a letter, "☐ " or "☑ "
+  (RT9, `read_markdown`). Roboto has neither. Storvald finds them in the
+  operating system's symbol font (`add_fallback_font_file`); the tour
+  loads none.
+  USER SEES: in the tour's Text page (`examples/tour/ui/text_sample.md`),
+  "– ▯ a task done": an empty box, the same for a task done and one to
+  do. The same in any app whose fonts lack the two letters, and on a
+  phone or a PC with no such system font.
+  Check: a picture test of a task done and one to do, with Roboto alone:
+  a square, and a square with a check mark, in the text's color.
+  PROPOSED by Claude 2026-12-13, not agreed: gogo draws the box itself,
+  as it draws a quote's bar: a square a little smaller than the line's
+  small letters, a check mark in it for a task done, in the text's color;
+  a text theme's `task` line for its size, color and corners. A copy
+  still gives "☐ " and "☑ ". For the tour until then: load the symbol
+  font in its window as Storvald does, or a TurboDot call both use
+  (`Program::add_system_symbol_font`).
   DESIGN, confidence high.
 
 ## What is out there
