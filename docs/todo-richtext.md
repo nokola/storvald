@@ -1952,7 +1952,7 @@ For goal 5, PROPOSED by Claude, not agreed:
       `text=`, which a Markdown write changes a frame later.
     - **`docs_examples` builds with the `markdown` feature only**: its host
       program shows Markdown, and `cargo check --no-default-features
-      --all-targets` did not build since 2026-12-12 (`57d5d27`). The
+      --all-targets` did not build since 2026-12-12 (`78e296d`, the Markdown reader). The
       `Runtime`'s Markdown fields exist only with the feature (they were
       warnings without it).
     - Names: `is_markdown_text`, `read_markdown_in_file`, `FileNames`,
