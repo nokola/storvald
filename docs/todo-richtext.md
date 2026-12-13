@@ -1783,6 +1783,31 @@ For goal 5, PROPOSED by Claude, not agreed:
           part's `Run` (`set_prop(h1, FONT_SIZE, …)`): the heading keeps
           its old size. Checked 2026-12-13. A Document reads its parts'
           formats every frame and has no such gap. TODO.
+      - Step 2, selecting and copying: DECIDED by Claude 2026-12-13, the
+        details of what the user agreed to ("Selection: two places in the
+        SOURCE text …"), for the user's review; being built.
+        - A place is a byte of the text code wrote (a newtype); a block
+          keeps where each piece of its words came from in that text, so
+          a place maps to the words shown and back, exactly where the
+          words are the text's own, at the start of a piece where they
+          are not (an escape, an entity, a line end read as a space).
+        - The text engine answers two new questions of a block's words:
+          which letter a point is on, and the rectangles a range of them
+          covers on its lines. Only the blocks in view are asked;
+          selecting all of 10 MB and copying it lays nothing out.
+        - Mouse: a press and a drag select (the wheel scrolls); a double
+          click selects a word, a triple click a block, a shift click
+          moves the selection's end; a drag past the view's edge scrolls.
+          Touch: a drag scrolls; a long press selects a word and shows two
+          handles to drag, as an Input's does.
+        - Copy (the host's copy door, `Input::selected_text`): the words
+          as shown, no stars and no bullets, a line break between two
+          items of a list or two lines, an empty line between other
+          blocks. Code reads the selection's places and the text between
+          them as written.
+        - A pressed Document takes the keyboard: Ctrl+A selects all,
+          Escape drops the selection. The highlight is
+          `selection_color=`, as an Input's.
 
 - P3 · <span style='color:orange'>LATER</span> · **RT8: Editing.**
   Today an Input is one line of plain text; a key in it allocates 3 to
