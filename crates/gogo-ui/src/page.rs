@@ -2685,6 +2685,8 @@ pub struct StaticPage {
     pub style_format_words: &'static [(PropKey, Value)],
     /// See `Page::text_themes`.
     pub text_themes: &'static [TextThemeDef],
+    /// See `Page::task_templates`.
+    pub task_templates: &'static [NodeId],
     /// The build's atlas slices (`SLICES`, one table every page points
     /// at), so a slice id set by code draws on any page.
     pub slices: &'static [ImageSlice],
@@ -2825,6 +2827,11 @@ pub struct Page {
     /// with its `extends=` parent's words merged in. Borrowed from the
     /// build's page.
     pub text_themes: std::borrow::Cow<'static, [TextThemeDef]>,
+    /// The hidden Checks a text's tasks are cloned from: gogo's first,
+    /// then one for each style a text theme's `task` line names
+    /// (`TextThemeDef::task_template`). Nodes of the page in no node's
+    /// children: they never show. Empty in a build with no Markdown.
+    pub task_templates: Vec<NodeId>,
 }
 
 /// A part of a rich text that a text theme gives a look: the words of a
@@ -2925,6 +2932,10 @@ pub struct TextThemeDef {
     /// Each part's words, in the order of `TextPart::ALL`:
     /// `Page::style_format_words[first..first + count]`.
     pub parts: [(u32, u32); TextPart::COUNT],
+    /// The Check its tasks' Checks are cloned from (`Page::
+    /// task_templates`): the one its `task` line's style gives, else
+    /// gogo's. `NO_NODE` in a build with no Markdown.
+    pub task_template: NodeId,
 }
 
 impl TextThemeDef {
@@ -3103,6 +3114,7 @@ impl Page {
             style_formats: std::borrow::Cow::Borrowed(s.style_formats),
             style_format_words: std::borrow::Cow::Borrowed(s.style_format_words),
             text_themes: std::borrow::Cow::Borrowed(s.text_themes),
+            task_templates: s.task_templates.to_vec(),
         }
     }
 

@@ -6899,8 +6899,9 @@ impl Resolved {
 
     /// What `gone` does, by the id of the node.
     fn gone_by_id(&self, page: &Page, node: NodeId) -> bool {
-        // A keyed repeat's template never shows — only its clones do.
-        if page.repeats.iter().any(|r| r.template == node) {
+        // A keyed repeat's template never shows — only its clones do; nor
+        // does a task's Check template.
+        if page.repeats.iter().any(|r| r.template == node) || page.task_templates.contains(&node) {
             return true;
         }
         // An ad's box takes no room while program shows no ads.
@@ -8609,6 +8610,7 @@ fn own_word(page: &Page, rt: &Runtime, r: &Resolved, id: NodeId) -> bool {
         return rt.static_look.own_visible[i];
     }
     !page.repeats.iter().any(|rp| rp.template == id)
+        && !page.task_templates.contains(&id)
         && match page.nodes[i].auto {
             Auto::Presence(baked) => r.presence.iter().find(|(n, _)| *n == id).map(|(_, b)| *b).unwrap_or(baked),
             _ => true,

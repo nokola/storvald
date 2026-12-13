@@ -3658,6 +3658,19 @@ For goal 5, PROPOSED by Claude, not agreed:
     (gogo-wgpu, GPU), `the_cpu_draws_a_checked_checks_check_mark`
     (TurboDot). The spec's "Default look" and gogo-design updated. A
     native Radio keeps its white ring: FanRust's SV160.
+  - Step 3 DONE 2026-12-13 (Claude): a text theme's `task` line takes
+    one style (`task .TaskCheck size=14`; two are G6009, an unknown one
+    G5002, one for another kind G3006, each at the `task` line). The
+    build makes a hidden Check per page, gogo's, and one per style a
+    `task` line names (a theme takes its parent's through `extends=`):
+    `Page::task_templates`, `TextThemeDef::task_template`, made right
+    after the root and before `finish`, under the root in none of its
+    children, gone in the run. A page's `theme { Check … }` reaches them.
+    Every page has one node more: the count file moved (2 to 3
+    allocations a page's start, `nodes_placed` + 1, the node count;
+    written again). Checks: `a_text_themes_task_style_makes_the_checks_
+    template`, `a_task_lines_style_is_one_the_file_declares_for_a_check`;
+    3 compile unit tests now name the template.
 
 - P1 · <span style='color:lightgreen'>DONE</span> · **RT23: A picture the build holds never shows in a TurboDot text.**
   A picture the build holds (`res://…`) is decoded and sent to the GPU in

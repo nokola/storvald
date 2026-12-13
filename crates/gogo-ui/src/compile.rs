@@ -156,6 +156,9 @@ struct TextThemeAst {
     /// Each part's words as written, in order; the words on the block's
     /// own line (`spacing=`) are `TextPart::Text`'s.
     words: Vec<(TextPart, AstProp)>,
+    /// The style its `task` line names (`task .TaskCheck`), and the
+    /// line's line: the look of its tasks' Checks.
+    task_style: Option<(String, u32)>,
     line: u32,
     /// The file the block is written in (`Compiler::origin`).
     origin: u16,
@@ -1180,6 +1183,10 @@ pub struct Compiler<'a> {
     theme_entry_kinds: Vec<(String, StrId)>,
     /// The file's `text_theme` blocks, as written (`place_text_themes`).
     text_themes: Vec<TextThemeAst>,
+    /// Each text theme's Check template, by the theme's name
+    /// (`make_task_templates`): the one its `task` line's style gives,
+    /// its parent's through `extends=`, else gogo's.
+    task_template_of: Vec<(String, NodeId)>,
     /// The names of the `theme <variant> { }` blocks read, each with its
     /// line: a text theme may not take one (G6007).
     theme_variants: Vec<(String, u32)>,
@@ -1420,6 +1427,7 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         declared_here: Vec::new(),
         theme_entry_kinds: Vec::new(),
         text_themes: Vec::new(),
+        task_template_of: Vec::new(),
         theme_variants: Vec::new(),
         text_theme_picks: Vec::new(),
         entry_styles: HashMap::new(),
@@ -2322,8 +2330,72 @@ impl<'a> Compiler<'a> {
                 // The backdrop page's signals come on the root.
                 tmp.handlers.append(&mut self.backdrop_wires);
                 self.flatten(tmp);
+                if cfg!(feature = "markdown") {
+                    self.make_task_templates();
+                }
             }
         }
+    }
+
+    /// Builds the hidden Checks a text's tasks (`- [ ]`, `- [x]`) are
+    /// cloned from (`Page::task_templates`): gogo's, first, then one for
+    /// each style a text theme's `task` line names, its parent's through
+    /// `extends=`. Each is a Check as a line of the file would make it,
+    /// so a page's `theme { Check .AppCheck }` restyles it too.
+    ///
+    /// Needed once the root is placed and before `finish`: a template is
+    /// a node of the page, after every node the file writes and in no
+    /// node's children, so it never shows, and `finish`'s passes treat
+    /// it as any Check.
+    fn make_task_templates(&mut self) {
+        let root: NodeId = NodeId::new(0);
+        let gogo: NodeId = self.task_template(None, root);
+        // Each theme's style: its own, else the nearest parent's.
+        let mut of_theme: Vec<(String, NodeId)> = Vec::with_capacity(self.text_themes.len());
+        let mut made: Vec<(String, NodeId)> = Vec::new();
+        for index in 0..self.text_themes.len() {
+            let mut at: Option<usize> = Some(index);
+            let mut steps: usize = 0;
+            let mut style: Option<(String, u32, u16)> = None;
+            while let Some(block) = at.filter(|_| steps < self.text_themes.len()) {
+                let theme: &TextThemeAst = &self.text_themes[block];
+                if let Some((name, line)) = &theme.task_style {
+                    style = Some((name.clone(), *line, theme.origin));
+                    break;
+                }
+                at = theme.extends.as_ref().and_then(|(parent, _)| self.text_themes.iter().position(|other| other.name == *parent));
+                steps += 1;
+            }
+            let template: NodeId = match style {
+                None => gogo,
+                Some((name, line, origin)) => match made.iter().find(|(had, _)| *had == name) {
+                    Some((_, template)) => *template,
+                    None => {
+                        let outer: u16 = self.enter_origin(origin);
+                        let template: NodeId = self.task_template(Some((&name, line)), root);
+                        self.origin = outer;
+                        made.push((name, template));
+                        template
+                    }
+                },
+            };
+            of_theme.push((self.text_themes[index].name.clone(), template));
+        }
+        self.task_template_of = of_theme;
+    }
+
+    /// One Check template (`make_task_templates`) wearing `style` (its
+    /// name and the `task` line that names it), under `root` and in none
+    /// of its children.
+    ///
+    /// Returns the template's node.
+    fn task_template(&mut self, style: Option<(&str, u32)>, root: NodeId) -> NodeId {
+        let ast: AstNode = AstNode { type_word: "Check".to_string(), styles: style.iter().map(|(name, _)| name.to_string()).collect(), line: style.map_or(0, |(_, line)| line), ..AstNode::default() };
+        let tmp: TmpNode = self.node(&ast, Some(self.page.nodes[root].kind), None);
+        let id: NodeId = self.push_slot(tmp.node, tmp.props, tmp.handlers, tmp.whens, tmp.transitions, tmp.custom_states, tmp.arrangements, tmp.anims, tmp.key_claim, tmp.wearing, tmp.driver, tmp.follows, root);
+        self.place_children(id, tmp.children);
+        self.page.task_templates.push(id);
+        id
     }
 
     /// Reads a file's `page { backdrop  View root { … } }` block: notes
@@ -3003,6 +3075,7 @@ impl<'a> Compiler<'a> {
         }
         let mut extends: Option<(String, u32)> = None;
         let mut words: Vec<(TextPart, AstProp)> = Vec::new();
+        let mut task_style: Option<(String, u32)> = None;
         for p in &n.props {
             if p.key == "extends" {
                 match &p.value {
@@ -3029,7 +3102,17 @@ impl<'a> Compiler<'a> {
                         continue;
                     }
                     parts_seen.push(part);
-                    if line.name.is_some() || !line.args.is_empty() || !line.styles.is_empty() || !line.children.is_empty() || !line.flags.is_empty() {
+                    // A task's box is a Check: its line names the Check's
+                    // style, as a node's line does (`task .TaskCheck`).
+                    let takes_style: bool = part == TextPart::Task && line.styles.len() == 1;
+                    if takes_style {
+                        task_style = Some((line.styles[0].clone(), line.line));
+                    }
+                    if line.name.is_some() || !line.args.is_empty() || (!line.styles.is_empty() && !takes_style) || !line.children.is_empty() || !line.flags.is_empty() {
+                        if part == TextPart::Task && line.styles.len() > 1 {
+                            self.error("G6009", line.line, "a text theme's `task` line names one style, the look of its tasks' Checks: `task .TaskCheck size=14`");
+                            continue;
+                        }
                         self.error("G6009", line.line, format!("a text theme's `{0}` line is its words and nothing else: `{0} {1}=…`", part.word(), part.words()[0].word()));
                         continue;
                     }
@@ -3042,7 +3125,7 @@ impl<'a> Compiler<'a> {
                 }
             }
         }
-        self.text_themes.push(TextThemeAst { name, extends, words, line: n.line, origin: self.origin });
+        self.text_themes.push(TextThemeAst { name, extends, words, task_style, line: n.line, origin: self.origin });
     }
 
     /// Keeps one word of a text theme's line if `part` takes it, once.
@@ -6034,7 +6117,8 @@ impl<'a> Compiler<'a> {
                 parts[part as usize] = (first, self.page.style_format_words.len() as u32 - first);
             }
             let name: StrId = self.intern(&themes[index].name);
-            self.page.text_themes.to_mut().push(TextThemeDef { name, parts });
+            let task_template: NodeId = self.task_template_of.iter().find(|(of, _)| *of == themes[index].name).map_or(NO_NODE, |(_, template)| *template);
+            self.page.text_themes.to_mut().push(TextThemeDef { name, parts, task_template });
         }
         for (name, line, origin) in picks {
             if self.page.text_themes.iter().any(|theme| theme.name == name) {
@@ -10731,7 +10815,12 @@ mod tests {
     fn arena_is_preorder_with_contiguous_children() {
         let p = ok("View root {\n Column col spacing=8 {\n  Label a text=\"A\"\n  Row r { Label b text=\"B\"; Label c text=\"C\" }\n  Label d text=\"D\"\n }\n Rectangle bg color=red\n}\n");
         let names: Vec<&str> = p.nodes.iter().map(|n| p.str(n.name)).collect();
-        assert_eq!(names, vec!["root", "col", "bg", "a", "r", "d", "b", "c"]);
+        // Last, gogo's hidden Check a Markdown task is cloned from: a node
+        // of the root's in none of its children, so it never shows.
+        assert_eq!(names, vec!["root", "col", "bg", "a", "r", "d", "b", "c", ""]);
+        assert_eq!(p.task_templates, vec![NodeId::new(8)]);
+        assert_eq!((p.nodes[8].kind, p.nodes[8].parent), (Kind::Check, NodeId::new(0)));
+        assert!(!p.children(NodeId::new(0)).any(|child| child == NodeId::new(8)));
         let col = p.find("col").unwrap();
         assert_eq!(p.nodes[col].children, (3, 3));
         let r = p.find("r").unwrap();
@@ -10753,7 +10842,8 @@ mod tests {
         // Node prop wins over style base on lookup (later in the range).
         assert_eq!(p.prop(b, PropKey::Background), Some(Value::VColor(Color_Straight_Srgb_4xU8_RGBA([0x11, 0x22, 0x33, 0xFF]))));
         assert_eq!(p.nodes[b].placement.min_height, Epx(36.0));
-        let whens: Vec<State> = p.whens[p.nodes[b].whens.0 as usize..].iter().map(|w| w.state).collect();
+        let (first, count) = p.nodes[b].whens;
+        let whens: Vec<State> = p.whens[first as usize..(first + count) as usize].iter().map(|w| w.state).collect();
         // Stored in the order they win, lowest rank first. The Focused is
         // the injected default focus ring (D129, GP26 step 2) — every
         // Button without an authored `when focused` carries it.
@@ -10770,7 +10860,8 @@ mod tests {
     fn widgets_expand_with_params_and_instance_name() {
         let p = ok("widget LabeledSlider $label=\"\", $min=0, $max=100 {\n Column spacing=4 {\n  Label text=$label\n  Slider min=$min, max=$max\n }\n}\nView v {\n LabeledSlider size label=\"Size\", min=1, valign=top\n}\n");
         let names: Vec<&str> = p.nodes.iter().map(|n| p.str(n.name)).collect();
-        assert_eq!(names, vec!["v", "size", "", ""]);
+        // The last is gogo's hidden Check for Markdown's tasks.
+        assert_eq!(names, vec!["v", "size", "", "", ""]);
         assert_eq!(p.nodes[1].kind, Kind::Column);
         assert_eq!(p.nodes[1].placement.valign, Align::Start);
         let label = p.prop(NodeId::new(2), PropKey::Text).unwrap();

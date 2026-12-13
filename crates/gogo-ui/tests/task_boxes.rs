@@ -117,3 +117,60 @@ fn a_labels_tasks_show_with_no_bullet() {
     assert_eq!(rich.text(), "\u{FFFC} a task done\n• a note");
     assert_eq!(rich.boxes().iter().map(|line_box| line_box.task).collect::<Vec<_>>(), vec![Some(TaskMark::Done)]);
 }
+
+/// A text theme's `task` line names the style of its tasks' Checks: the
+/// build makes one hidden Check for each style named, which a theme that
+/// `extends=` it shares, and gogo's for a theme with none. Each template
+/// is a node of the page that never shows.
+///
+/// Red when the `task` line's style is dropped, a theme does not take its
+/// parent's, or a template shows.
+#[test]
+fn a_text_themes_task_style_makes_the_checks_template() {
+    let c = compile(
+        r#"
+style TaskCheck for=Check, background=#FF0000
+text_theme Reader {
+    task .TaskCheck size=14
+}
+text_theme Night extends=Reader {
+    h1 bold=false
+}
+text_theme Plain {
+    h1 bold=false
+}
+View v {
+    Document doc height=100
+}
+"#,
+        &|_| None,
+    );
+    assert!(!has_errors(&c.diags), "{:#?}", c.diags);
+    let page: Page = c.page;
+    assert_eq!(page.task_templates.len(), 2, "gogo's and Reader's");
+    let template_of = |name: &str| page.text_themes.iter().find(|theme| page.str(theme.name) == name).expect("the text theme").task_template;
+    assert_eq!((template_of("Reader"), template_of("Night"), template_of("Plain")), (page.task_templates[1], page.task_templates[1], page.task_templates[0]));
+    let reader: NodeId = page.task_templates[1];
+    assert_eq!(page.nodes[reader].kind, gogo_ui::Kind::Check);
+    assert_eq!(page.prop(reader, gogo_ui::PropKey::Background), Some(gogo_ui::Value::VColor(Color_Straight_Srgb_4xU8_RGBA::opaque(0xFF0000))), "the template wears the style");
+    let runtime: Runtime = Runtime::new(&page);
+    let kept: KeptFrame = KeptFrame::fresh(&page, gogo_ui::runtime::resolve(&page, &runtime), VIEW, &FixedAdvance);
+    let draws: Vec<Draw> = gogo_ui::draw::draw(&page, kept.frame());
+    assert!(!draws.iter().any(|draw| matches!(draw, Draw::Quad { color, .. } if *color == Color_Straight_Srgb_4xU8_RGBA::opaque(0xFF0000))), "a template never shows");
+}
+
+/// A `task` line names one style, one the file declares, for a Check:
+/// each refusal points at the `task` line.
+///
+/// Red when a second style, an unknown one or one for another kind
+/// builds, or its error points elsewhere.
+#[test]
+fn a_task_lines_style_is_one_the_file_declares_for_a_check() {
+    let codes = |src: &str| -> Vec<(String, u32)> { compile(src, &|_| None).diags.iter().filter(|diag| diag.code.starts_with('G')).map(|diag| (diag.code.to_string(), diag.line)).collect() };
+    let page = |task: &str| format!("style A for=Check, background=#FF0000\nstyle B for=Check, background=#00FF00\nstyle S for=Slider, background=#0000FF\ntext_theme Reader {{\n    {task}\n}}\nView v {{\n    Document doc\n}}\n");
+    let at_task_line = |code: &str| vec![(code.to_string(), 5)];
+    assert_eq!(codes(&page("task .A .B")), at_task_line("G6009"));
+    assert_eq!(codes(&page("task .Nope")), at_task_line("G5002"));
+    assert_eq!(codes(&page("task .S")), at_task_line("G3006"));
+    assert!(codes(&page("task .A size=14")).is_empty());
+}
