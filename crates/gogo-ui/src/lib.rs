@@ -64,7 +64,7 @@ pub use runtime::{Resolved, Runtime, resolve, resolve_animated};
 pub use popup::{PopupAlign, PopupSide};
 pub use repeat::{RepeatName, RepeatNames, RowNames};
 pub use blocks::{BlockKind, Blocks};
-pub use rich::{FormatId, LineBox, RichStr, RichText, TextFormat, TextRun};
+pub use rich::{FormatId, LineBox, LinkId, RichStr, RichText, Tap, TextFormat, TextRun};
 pub use surface::{CommandSurface, GpuSurface, PictureSurface, SurfaceAsk, SurfaceCommands, SurfaceDraw};
 pub use units::{Dp, EdgesEpx, EdgesPx, Epx, EpxPerDp, FINGER_MPX_PER_DP, Mpx, MpxPerPx, PointEpx, PointPx, Px, PxPerDp, PxPerEpx, RectEpx, RectPx, SizeDp, SizeEpx, SizePx, WholeSizePx};
 pub use widget::{Rows, Signals, Widget, WidgetCx, WidgetEvent, WidgetSet, WidgetShape};

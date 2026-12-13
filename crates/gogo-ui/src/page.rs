@@ -2168,6 +2168,9 @@ pub enum HandlerValue {
     /// `signal` line gives: kept on an instance's root, where its
     /// placement wires a signal of a widget with code.
     OfSignal,
+    /// The link code wrote that an `on:run_activate=` press took
+    /// (`LinkId`).
+    ValueLink,
 }
 
 impl HandlerValue {
@@ -2179,6 +2182,7 @@ impl HandlerValue {
             HandlerValue::ValueF64 => Some("f64"),
             HandlerValue::ValueF32 => Some("f32"),
             HandlerValue::ValueBool => Some("bool"),
+            HandlerValue::ValueLink => Some("gogo_ui::LinkId"),
         }
     }
 

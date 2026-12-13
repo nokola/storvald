@@ -89,7 +89,7 @@ pub struct CompileOptions<'a> {
 /// a widget with a `keys` line claimed. `arrangement_settled` is a flip
 /// of an arrangement that has landed: on the root of a widget's body the
 /// widget's own, on the page's root the page's (G0087).
-const EVENTS: &[&str] = &["activate", "press", "release", "change", "edit", "show", "hide", "uncover", "pointer", "pointer_multi", "hover", "wheel", "key", "arrangement_settled", "autorepeat"];
+const EVENTS: &[&str] = &["activate", "press", "release", "change", "edit", "show", "hide", "uncover", "pointer", "pointer_multi", "hover", "wheel", "key", "arrangement_settled", "autorepeat", "run_activate"];
 
 /// Is `word` an event of a node (`on:<word>=`)? Not a widget's signal:
 /// a signal never takes an event's name.
@@ -7126,6 +7126,11 @@ impl<'a> Compiler<'a> {
                     if action == "arrangement_settled" && matches!(p.value, AstValue::Ident { .. }) && matches!(h.action, Action::Named(_)) {
                         h.value = HandlerValue::ValueArrangement;
                     }
+                    // A handler the line names itself carries the link
+                    // pressed (`Handler::Retry(LinkId)`).
+                    if action == "run_activate" && matches!(p.value, AstValue::Ident { .. }) && matches!(h.action, Action::Named(_)) {
+                        h.value = HandlerValue::ValueLink;
+                    }
                     tmp.handlers.push(h);
                 }
                 continue;
@@ -8488,6 +8493,9 @@ impl<'a> Compiler<'a> {
             }
             "pointer" | "pointer_multi" if kind.is_press_surface() || matches!(kind, Kind::Scroll | Kind::Slider | Kind::Input) => {
                 self.error("G0072", line, format!("`on:{event}` takes the raw finger, so a {kind:?}'s own gestures would never fire — put the pointer surface on a passive box (Layers, Panel)"));
+            }
+            "run_activate" if kind != Kind::Label => {
+                self.error("G0072", line, format!("`on:run_activate` fires only on a Label: a press on the words of a link code wrote in its rich text (`RichText::push_link`) — a {kind:?} never emits it"));
             }
             "autorepeat" if kind != Kind::Button => {
                 self.error("G0072", line, format!("`on:autorepeat` fires only on a Button that repeats while held (`autorepeat_after_sec=`, `autorepeat_per_sec=`) — a {kind:?} never emits it"));

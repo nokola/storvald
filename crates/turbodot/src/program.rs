@@ -1949,12 +1949,32 @@ impl<A: App> Program<A> {
         let ui: &PageUi = self.ui();
         let layout = ui.layout().expect("`Program::tap` needs a frame first: the page on screen was never laid out");
         let at: PointEpx = if ui.page.nodes[node.index()].kind == gogo_ui::Kind::Run {
-            let place = ui.kept.frame().look().tap_places.iter().find(|place| place.run == node).expect("`Program::tap` on a `Run` needs one with `on:activate=` or `url=`");
+            let place = ui.kept.frame().look().tap_places.iter().find(|place| place.tap == Some(gogo_ui::Tap::Run(node))).expect("`Program::tap` on a `Run` needs one with `on:activate=` or `url=`");
             let label: RectEpx = layout.rect(place.label);
             PointEpx { x: label.x + place.rect.x + place.rect.w / 2.0, y: label.y + place.rect.y + place.rect.h / 2.0 }
         } else {
             layout.rect(node).center()
         };
+        self.touch(Phase::Down, at, t);
+        self.touch(Phase::Up, at, t + 0.05);
+    }
+
+    /// Press and lift at the middle of the first line of the words of the
+    /// link `link` code wrote on the Label `label` (`RichText::push_link`),
+    /// 0.05 s apart.
+    ///
+    /// Needed so a test says "tap the retry link", not where its words
+    /// happen to sit.
+    ///
+    /// WARNING: stops the program when the Label's frame holds no words
+    /// of that link.
+    pub fn tap_link(&mut self, label: impl NodeName, link: gogo_ui::LinkId, t: f64) {
+        let label: NodeId = label.node();
+        let ui: &PageUi = self.ui();
+        let layout = ui.layout().expect("`Program::tap_link` needs a frame first: the page on screen was never laid out");
+        let place = ui.kept.frame().look().tap_places.iter().find(|place| place.label == label && place.tap == Some(gogo_ui::Tap::Link(link))).expect("`Program::tap_link` needs a link the Label's rich text holds (`RichText::push_link`)");
+        let rect: RectEpx = layout.rect(label);
+        let at: PointEpx = PointEpx { x: rect.x + place.rect.x + place.rect.w / 2.0, y: rect.y + place.rect.y + place.rect.h / 2.0 };
         self.touch(Phase::Down, at, t);
         self.touch(Phase::Up, at, t + 0.05);
     }

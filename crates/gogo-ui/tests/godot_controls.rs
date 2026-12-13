@@ -146,6 +146,7 @@ fn trace(events: &[Event]) -> Vec<String> {
             EventKind::Wheel { notches, .. } => format!("wheel:{notches}"),
             EventKind::Key { key, .. } => format!("key:{key:?}"),
             EventKind::ArrangementSettled(arrangement) => format!("arrangement_settled:{arrangement:?}"),
+            EventKind::RunActivate(link) => format!("run_activate:{}", link.0),
         })
         .collect()
 }

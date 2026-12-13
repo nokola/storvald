@@ -3,7 +3,7 @@
 #![cfg(feature = "markdown")]
 
 use gogo_ui::markdown::{MarkdownFormats, read_markdown};
-use gogo_ui::rich::{RichText, TextFormat};
+use gogo_ui::rich::{LinkId, RichText, Tap, TextFormat};
 use gogo_ui::{BlockKind, Blocks, Color_Straight_Srgb_4xU8_RGBA, Epx};
 
 fn ink() -> Color_Straight_Srgb_4xU8_RGBA {
@@ -51,7 +51,7 @@ fn markdown_reads_into_blocks_with_their_formats() {
         BlockKind::Rule,
     ]);
     assert_eq!(blocks[0].1, vec![words("Notes", &f.headings[0])]);
-    assert_eq!(blocks[1].1, vec![words("Saved ", &plain), words("notes.md", &bold), words(" with ", &plain), words("cargo", &f.code), words(", see ", &plain), words("the guide", &f.link), words(".", &plain)]);
+    assert_eq!(blocks[1].1, vec![words("Saved ", &plain), words("notes.md", &bold), words(" with ", &plain), words("cargo", &f.code), words(", see ", &plain), words("the guide", &TextFormat { tap: Some(Tap::Link(LinkId(0))), ..f.link.clone() }), words(".", &plain)]);
     assert_eq!(blocks[2].1, vec![words("one", &plain)]);
     assert_eq!(blocks[5].1, vec![words("second", &plain)]);
     assert_eq!(blocks[6].1, vec![words("quoted ", &f.quote), words("words", &TextFormat { is_italic: true, ..f.quote.clone() })]);
@@ -138,4 +138,30 @@ fn an_item_of_a_list_with_empty_lines_is_one_block() {
     let kinds: Vec<BlockKind> = blocks.iter().map(|(kind, _)| *kind).collect();
     assert_eq!(kinds, vec![BlockKind::ListItem { depth: 1, number: None }, BlockKind::ListItem { depth: 1, number: None }]);
     assert_eq!(blocks[0].1, vec![words("one", &TextFormat::PLAIN)]);
+}
+
+/// Each link gets an id, its place among the links from 0, and keeps its
+/// address; a bold word inside a link is the same link. Written on a
+/// Label, the links keep their ids and addresses.
+///
+/// Red when a link's words press nothing, two links share an id, or
+/// `write_rich` drops the addresses.
+#[test]
+fn a_markdown_link_has_an_id_and_its_address() {
+    let mut blocks: Blocks = Blocks::new();
+    read_markdown("Read [the **guide**](https://example.com/guide) or [why](https://example.com/why).", &formats(), &mut blocks);
+    let (_, rich) = blocks.block(0);
+    let taps: Vec<(&str, Option<Tap>)> = rich.spans().map(|(bytes, format)| (&rich.text()[bytes], rich.format(format).tap)).collect();
+    let link = |id: u32| Some(Tap::Link(LinkId(id)));
+    assert_eq!(taps, vec![("Read ", None), ("the ", link(0)), ("guide", link(0)), (" or ", None), ("why", link(1)), (".", None)]);
+    assert_eq!(blocks.link_url(LinkId(0)), Some("https://example.com/guide"));
+    assert_eq!(blocks.link_url(LinkId(1)), Some("https://example.com/why"));
+    assert_eq!(blocks.link_url(LinkId(2)), None);
+    let mut out: RichText = RichText::new();
+    blocks.write_rich(&mut out);
+    assert_eq!(out.as_rich_str().link_url(LinkId(1)), Some("https://example.com/why"));
+    // Read again: the ids start from 0 again, the old addresses are gone.
+    read_markdown("[only](https://example.com/only)", &formats(), &mut blocks);
+    assert_eq!(blocks.link_url(LinkId(0)), Some("https://example.com/only"));
+    assert_eq!(blocks.link_url(LinkId(1)), None);
 }

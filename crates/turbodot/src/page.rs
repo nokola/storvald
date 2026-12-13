@@ -1397,19 +1397,25 @@ impl<H: HandlerName> HandlerTable<H> {
     }
 }
 
-/// Opens the address of a `Run` with `url=` that `event` pressed, with
-/// what the device opens it with (`Platform::open_url`), after the
-/// handlers it reached, unless one of them called
-/// `PageEvent::prevent_default`.
+/// Opens the address of the link `event` pressed, with what the device
+/// opens it with (`Platform::open_url`), after the handlers it reached,
+/// unless one of them called `PageEvent::prevent_default`: a `Run`'s
+/// `url=`, or a link code wrote with an address
+/// (`RichText::set_link_url`).
 ///
-/// Needed so a link in a sentence opens with no handler in code (a
-/// press on a `[words](name)` whose `Run` has `url=`), and a handler of
-/// the same `Run` can keep it closed.
+/// Needed so a link opens with no handler in code (a press on a
+/// `[words](name)` whose `Run` has `url=`, a link in Markdown), and a
+/// handler of the same press can keep it closed.
 fn open_run_url<A>(host: &mut Host<'_, A>, event: &Event, prevented: &Cell<bool>) {
-    if prevented.get() || event.kind != EventKind::Activate || host.ui.page.nodes[event.node.index()].kind != Kind::Run {
+    if prevented.get() {
         return;
     }
-    let Some(url) = host.ui.runtime.url_of(&host.ui.page, event.node) else { return };
+    let url: Option<&str> = match event.kind {
+        EventKind::Activate if host.ui.page.nodes[event.node.index()].kind == Kind::Run => host.ui.runtime.url_of(&host.ui.page, event.node),
+        EventKind::RunActivate(link) => host.ui.runtime.link_url(&host.ui.page, event.node, link),
+        _ => return,
+    };
+    let Some(url) = url else { return };
     host.platform.open_url(url);
 }
 

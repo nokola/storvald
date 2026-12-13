@@ -13,7 +13,7 @@ use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
 use crate::blocks::{BlockKind, Blocks};
 use crate::page::Color_Straight_Srgb_4xU8_RGBA;
-use crate::rich::TextFormat;
+use crate::rich::{LinkId, Tap, TextFormat};
 use crate::units::Epx;
 
 /// How each part of Markdown is formatted (`read_markdown`): a format a
@@ -71,7 +71,9 @@ const LISTS_KEPT: usize = 16;
 /// Reads `source`, Markdown (CommonMark, with tables, task lists and
 /// strikethrough), into `out`, emptied first: one block for each heading,
 /// paragraph, item of a list, quote's paragraph, block of code and rule,
-/// its words in `formats`.
+/// its words in `formats`. Each link gets an id, its place among the
+/// links from 0 (`LinkId`), and its address (`Blocks::link_url`): on a
+/// Label it opens when pressed.
 ///
 /// Needed so Markdown shows as it reads: a Label shows a short text whole
 /// (`Blocks::write_rich`), a view a long one a few blocks at a time.
@@ -80,7 +82,7 @@ const LISTS_KEPT: usize = 16;
 /// once it has had its most (the reader's own work allocates a little).
 pub fn read_markdown(source: &str, formats: &MarkdownFormats, out: &mut Blocks) {
     out.clear();
-    let mut reader: Reader<'_> = Reader { out, formats, source, base: Base::Plain, quote_depth: 0, lists: [None; LISTS_KEPT], list_depth: 0, is_item_open: false, strong: 0, emphasis: 0, links: 0, is_in_code_block: false, is_newline_owed: false, skips_to_table_end: false };
+    let mut reader: Reader<'_> = Reader { out, formats, source, base: Base::Plain, quote_depth: 0, lists: [None; LISTS_KEPT], list_depth: 0, is_item_open: false, strong: 0, emphasis: 0, links: 0, link: None, link_count: 0, is_in_code_block: false, is_newline_owed: false, skips_to_table_end: false };
     let options: Options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
     for (event, bytes) in Parser::new_ext(source, options).into_offset_iter() {
         reader.read(event, bytes);
@@ -113,6 +115,10 @@ struct Reader<'a> {
     strong: u32,
     emphasis: u32,
     links: u32,
+    /// The link whose words are being read: the outermost one open.
+    link: Option<LinkId>,
+    /// How many links were read: the next link's id.
+    link_count: u32,
     is_in_code_block: bool,
     /// A block of code's last line end, held back: written before its
     /// next line, dropped at its end.
@@ -213,7 +219,15 @@ impl Reader<'_> {
             }
             Tag::Emphasis => self.emphasis += 1,
             Tag::Strong => self.strong += 1,
-            Tag::Link { .. } => self.links += 1,
+            Tag::Link { dest_url, .. } => {
+                if self.links == 0 {
+                    let link: LinkId = LinkId(self.link_count);
+                    self.link_count += 1;
+                    self.out.set_link_url(link, &dest_url);
+                    self.link = Some(link);
+                }
+                self.links += 1;
+            }
             // A strikethrough, a picture's words and the rest show their
             // words as they are.
             _ => {}
@@ -233,7 +247,12 @@ impl Reader<'_> {
             TagEnd::Item => self.is_item_open = false,
             TagEnd::Emphasis => self.emphasis = self.emphasis.saturating_sub(1),
             TagEnd::Strong => self.strong = self.strong.saturating_sub(1),
-            TagEnd::Link => self.links = self.links.saturating_sub(1),
+            TagEnd::Link => {
+                self.links = self.links.saturating_sub(1);
+                if self.links == 0 {
+                    self.link = None;
+                }
+            }
             _ => {}
         }
     }
@@ -273,6 +292,7 @@ impl Reader<'_> {
         };
         if self.links > 0 {
             overlay(&mut format, &self.formats.link);
+            format.tap = self.link.map(Tap::Link);
         }
         format.is_bold |= self.strong > 0;
         format.is_italic |= self.emphasis > 0;

@@ -8,6 +8,7 @@ use crate::frame::Frame;
 use crate::layout::{CHECK_BOX_EPX, DEFAULT_FONT_SIZE, LookCopy, MARK_TEXT_GAP, RectEpx, SCROLL_BAR_EPX, TOGGLE_PILL};
 use crate::page::*;
 use crate::prop::{Bars, GradientRepeat, Halign, PropValue, TextFit, TextFlip, Valign};
+use crate::rich::{LinkId, Tap};
 use crate::runtime::{DISABLED, ResolveChanges, Resolved, SELECTED};
 use crate::tree::PlacedTree;
 use crate::units::*;
@@ -1685,7 +1686,7 @@ pub(crate) fn drawn_contains(page: &Page, f: Frame<'_>, node: NodeId, at: PointE
     // one it is written in: a `Run` takes no seat.
     if page.nodes[node].kind == Kind::Run {
         let label: NodeId = page.declared_parent(node);
-        return tap_at(res, label, drawn_rect(page, res, rects, label), at, TAP_REACH_EPX) == Some(node);
+        return tap_at(res, label, drawn_rect(page, res, rects, label), at, TAP_REACH_EPX) == Some(Tap::Run(node));
     }
     let mut turner: NodeId = node;
     while turner != NO_NODE && res.motion.get(turner.index()).is_none_or(|m| m.rotate == 0.0) {
@@ -1752,8 +1753,17 @@ fn hit_walk<const HAS_TAPS: bool>(page: &Page, res: &Resolved, rects: &[RectEpx]
         let turned_back: PointEpx = pts.and_then(|p| p.get(i).copied()).unwrap_or(at);
         // A Label's `Run` that can be pressed answers for the Label, read
         // before the Label's own rectangle: a finger's grown place may
-        // stand out of it.
-        let run: Option<NodeId> = if HAS_TAPS && page.nodes[i].kind == Kind::Label { tap_at(res, id, rects[i], turned_back, reach) } else { None };
+        // stand out of it. A link code wrote is no node: the Label takes
+        // the press (`link_at` says which link).
+        let run: Option<NodeId> = if HAS_TAPS && page.nodes[i].kind == Kind::Label {
+            match tap_at(res, id, rects[i], turned_back, reach) {
+                Some(Tap::Run(run)) => Some(run),
+                Some(Tap::Link(_)) => Some(id),
+                None => None,
+            }
+        } else {
+            None
+        };
         if run.is_none() {
             if !rects[i].contains(turned_back) {
                 continue;
@@ -1813,28 +1823,45 @@ fn hit_walk<const HAS_TAPS: bool>(page: &Page, res: &Resolved, rects: &[RectEpx]
     None
 }
 
-/// The `Run` of `label` (drawn at `label_rect`) under `at`: the one whose
-/// letters hold it, else the one whose letters are nearest, its place
-/// grown toward `reach` high on its line where no other words are.
+/// What a press on `label` (drawn at `label_rect`) at `at` presses: the
+/// link whose letters hold it, else the one whose letters are nearest, its
+/// place grown toward `reach` high on its line where no other words are.
 /// `None` on words that are no link, and off every run.
 ///
 /// Needed so a finger on a link one line tall still finds it, the nearer
 /// of two links on lines next to each other wins, and a finger on other
 /// words takes no link.
-fn tap_at(res: &Resolved, label: NodeId, label_rect: RectEpx, at: PointEpx, reach: Epx) -> Option<NodeId> {
+fn tap_at(res: &Resolved, label: NodeId, label_rect: RectEpx, at: PointEpx, reach: Epx) -> Option<Tap> {
     let local: PointEpx = PointEpx { x: at.x - label_rect.x, y: at.y - label_rect.y };
-    let mut best: Option<(Epx, NodeId)> = None;
+    let mut best: Option<(Epx, Option<Tap>)> = None;
     for place in res.tap_places.iter().filter(|place| place.label == label) {
-        let Some(distance) = tap_distance(place.rect, local, if place.run == NO_NODE { Epx::ZERO } else { reach }) else { continue };
+        let Some(distance) = tap_distance(place.rect, local, if place.tap.is_none() { Epx::ZERO } else { reach }) else { continue };
         // On letters: those words, a link or not.
         if distance == Epx::ZERO {
-            return Some(place.run).filter(|run| *run != NO_NODE);
+            return place.tap;
         }
         if best.is_none_or(|(nearest, _)| distance < nearest) {
-            best = Some((distance, place.run));
+            best = Some((distance, place.tap));
         }
     }
-    best.map(|(_, run)| run)
+    best.and_then(|(_, tap)| tap)
+}
+
+/// The link code wrote on `label` (`RichText::push_link`) a press at `at`
+/// presses, as drawn on the frame `f`, a finger's reach (`reach`) around
+/// its words; `None` off every such link.
+///
+/// Needed by a press on a Label: its hit names the Label, and the press
+/// keeps which link it took, to fire only when it lifts on the same one.
+pub(crate) fn link_at(page: &Page, f: Frame<'_>, label: NodeId, at: PointEpx, reach: Epx) -> Option<LinkId> {
+    let (res, rects): (&Resolved, &[RectEpx]) = (f.look(), f.rects());
+    if res.tap_places.is_empty() || label.index() >= rects.len() {
+        return None;
+    }
+    match tap_at(res, label, drawn_rect(page, res, rects, label), at, reach) {
+        Some(Tap::Link(link)) => Some(link),
+        _ => None,
+    }
 }
 
 /// How far above or below the letters `rect` the point `local` is, when

@@ -456,7 +456,7 @@ fn a_text_with_a_link_hands_out_the_places_of_its_runs() {
     let line: Epx = measure.measure("Read", size, None, None).h;
     let mut rich: RichText = RichText::new();
     rich.push("Read the ");
-    rich.push_with("terms of use", &TextFormat { tap: Some(NodeId::from_index(5)), is_underlined: true, ..TextFormat::PLAIN });
+    rich.push_with("terms of use", &TextFormat { tap: Some(gogo_ui::Tap::Run(NodeId::from_index(5))), is_underlined: true, ..TextFormat::PLAIN });
     rich.push(" now.");
     let shown = |rich: RichStr<'static>| ShownRich { rich, font_size: size, rect: RectEpx { x: Epx(10.0), y: Epx(5.0), w: (short + long) / 2.0, h: Epx(300.0) }, halign: TextAlign::Start, valign: TextAlign::Start, is_wrapped: true, font: None };
     let rich: RichStr<'static> = Box::leak(Box::new(rich)).as_rich_str();

@@ -325,6 +325,7 @@ fn value_from_event(ty: &str) -> Option<(&'static str, &'static str)> {
         "f64" => Some(("gogo_ui::EventKind::Change(gogo_ui::page::Value::VNum(v)) | gogo_ui::EventKind::Edit(gogo_ui::page::Value::VNum(v))", "*v as f64")),
         "f32" => Some(("gogo_ui::EventKind::Change(gogo_ui::page::Value::VNum(v)) | gogo_ui::EventKind::Edit(gogo_ui::page::Value::VNum(v))", "*v")),
         "bool" => Some(("gogo_ui::EventKind::Change(gogo_ui::page::Value::VBool(v)) | gogo_ui::EventKind::Edit(gogo_ui::page::Value::VBool(v))", "*v")),
+        "gogo_ui::LinkId" => Some(("gogo_ui::EventKind::RunActivate(v)", "*v")),
         _ => None,
     }
 }

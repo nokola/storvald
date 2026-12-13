@@ -51,12 +51,13 @@ pub struct TextFormat {
     /// and a screen reader read the letters alone. A run in an isolated
     /// format never grows into the run before it.
     pub is_isolated: bool,
-    /// The `Run` a press on these letters presses: a sentence's
-    /// `[words](name)` whose `Run` has `on:activate=` or `url=`.
+    /// What a press on these letters presses: a sentence's `Run`
+    /// (`[words](name)` whose `Run` has `on:activate=` or `url=`), or a
+    /// link code wrote (`RichText::push_link`).
     ///
     /// Needed in the format so two links of the same color are two places:
     /// each has a format of its own. It neither lays out nor paints.
-    pub tap: Option<NodeId>,
+    pub tap: Option<Tap>,
     /// The style of the page's file this format follows (`of_style`): its
     /// words are the style's, read when the rich text is written on a
     /// Label and again when the theme changes.
@@ -106,6 +107,40 @@ impl TextFormat {
 fn faded(own: Color_Straight_Srgb_4xU8_RGBA, label: Color_Straight_Srgb_4xU8_RGBA) -> Color_Straight_Srgb_4xU8_RGBA {
     let alpha: u32 = (u32::from(own.0[3]) * u32::from(label.0[3]) + 127) / 255;
     Color_Straight_Srgb_4xU8_RGBA([own.0[0], own.0[1], own.0[2], alpha as u8])
+}
+
+/// What a press on the letters of a format presses (`TextFormat::tap`).
+///
+/// One field for both, so a format cannot be a `Run`'s and a code
+/// link's at once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Tap {
+    /// A sentence's `Run` with `on:activate=` or `url=`: the press is the
+    /// `Run`'s, with its states and its events.
+    Run(NodeId),
+    /// A link code wrote (`RichText::push_link`): a press on its words
+    /// sends the Label's `on:run_activate=` handler its id, and opens its
+    /// address when it has one (`RichText::set_link_url`).
+    Link(LinkId),
+}
+
+/// The id code gives the words of a link it writes in a rich text
+/// (`RichText::push_link`): a press on them hands it to the Label's
+/// `on:run_activate=` handler (`EventKind::RunActivate`).
+///
+/// Needed because code's words are no node: the id says which link was
+/// pressed, and code reads it as it likes (a row's number, a place in a
+/// list of addresses). Two links with one id report the same id.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct LinkId(pub u32);
+
+/// The address a link opens (`RichText::set_link_url`): its bytes in
+/// the rich text's `urls`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LinkUrl {
+    link: LinkId,
+    start: u32,
+    len: u32,
 }
 
 /// A format's place in its rich text's table of formats (`RichStr::formats`).
@@ -172,6 +207,8 @@ pub(crate) fn is_written_as(kept: RichStr<'_>, written: RichStr<'_>) -> bool {
     kept.text == written.text
         && kept.runs == written.runs
         && kept.boxes == written.boxes
+        && kept.links == written.links
+        && kept.urls == written.urls
         && kept.formats.len() == written.formats.len()
         && kept.formats.iter().zip(written.formats).all(|(kept, written)| match written.style {
             Some(style) => kept.style == Some(style) && kept.tap == written.tap,
@@ -191,6 +228,8 @@ pub struct RichStr<'a> {
     runs: &'a [TextRun],
     formats: &'a [TextFormat],
     boxes: &'a [LineBox],
+    links: &'a [LinkUrl],
+    urls: &'a str,
 }
 
 impl<'a> RichStr<'a> {
@@ -214,7 +253,7 @@ impl<'a> RichStr<'a> {
                 return None;
             }
         }
-        (end == text.len()).then_some(RichStr { text, runs, formats, boxes: &[] })
+        (end == text.len()).then_some(RichStr { text, runs, formats, boxes: &[], links: &[], urls: "" })
     }
 
     /// This rich text with `boxes` in its lines: the same boxes, sizes
@@ -236,7 +275,7 @@ impl<'a> RichStr<'a> {
     /// (`Blocks::block`): checked in a debug build alone.
     pub(crate) fn from_parts(text: &'a str, runs: &'a [TextRun], formats: &'a [TextFormat]) -> RichStr<'a> {
         debug_assert!(RichStr::new(text, runs, formats).is_some(), "runs that cover the text, each naming a format it has");
-        RichStr { text, runs, formats, boxes: &[] }
+        RichStr { text, runs, formats, boxes: &[], links: &[], urls: "" }
     }
 
     /// The letters, with no format: what a screen reader reads and a copy
@@ -256,6 +295,13 @@ impl<'a> RichStr<'a> {
     /// The boxes in its lines, in the order of their letters.
     pub fn boxes(self) -> &'a [LineBox] {
         self.boxes
+    }
+
+    /// The address the link `link` opens (`RichText::set_link_url`); `None`
+    /// for a link with none.
+    pub fn link_url(self, link: LinkId) -> Option<&'a str> {
+        let url: &LinkUrl = self.links.iter().rev().find(|url| url.link == link)?;
+        Some(&self.urls[url.start as usize..(url.start + url.len) as usize])
     }
 
     /// The format `id` names.
@@ -302,6 +348,8 @@ pub struct RichText {
     runs: Vec<TextRun>,
     formats: Vec<TextFormat>,
     boxes: Vec<LineBox>,
+    links: Vec<LinkUrl>,
+    urls: String,
 }
 
 impl RichText {
@@ -315,6 +363,8 @@ impl RichText {
         self.runs.clear();
         self.formats.clear();
         self.boxes.clear();
+        self.links.clear();
+        self.urls.clear();
     }
 
     /// Adds `text` in the label's own format (`TextFormat::PLAIN`).
@@ -332,6 +382,52 @@ impl RichText {
         }
         let id: FormatId = self.format_id(format);
         self.push_run(text, id, !format.is_isolated);
+    }
+
+    /// Adds `text` as words of the link `link`, in `format`: a press on
+    /// them sends the Label's `on:run_activate=` handler `link`
+    /// (`EventKind::RunActivate`), and opens the link's address when it
+    /// has one (`set_link_url`).
+    ///
+    /// Needed for a link in a text code writes: "Not sent. Try again" with
+    /// "Try again" pressed. A link made of words in two formats (a bold
+    /// word inside) is two pushes with one id.
+    ///
+    /// ```
+    /// use gogo_ui::rich::{LinkId, RichText, Tap, TextFormat};
+    /// let link: TextFormat = TextFormat { is_underlined: true, ..TextFormat::PLAIN };
+    /// let mut text: RichText = RichText::new();
+    /// text.push("Not sent. ");
+    /// text.push_link("Try again", LinkId(1), &link);
+    /// let rich = text.as_rich_str();
+    /// assert_eq!(rich.format(rich.runs()[1].format).tap, Some(Tap::Link(LinkId(1))));
+    /// ```
+    pub fn push_link(&mut self, text: &str, link: LinkId, format: &TextFormat) {
+        self.push_with(text, &TextFormat { tap: Some(Tap::Link(link)), ..format.clone() });
+    }
+
+    /// Gives the link `link` an address: after the page's handlers of a
+    /// press on its words, TurboDot opens it, unless a handler called
+    /// `PageEvent::prevent_default` (what a `Run`'s `url=` does).
+    ///
+    /// Needed so a link opens with no handler in code: a Markdown link
+    /// (`markdown::read_markdown`) opens its address by itself. Set again,
+    /// the last address counts.
+    ///
+    /// ```
+    /// use gogo_ui::rich::{LinkId, RichText, TextFormat};
+    /// let mut text: RichText = RichText::new();
+    /// text.push_link("the guide", LinkId(0), &TextFormat::PLAIN);
+    /// text.set_link_url(LinkId(0), "https://example.com/guide");
+    /// assert_eq!(text.as_rich_str().link_url(LinkId(0)), Some("https://example.com/guide"));
+    /// ```
+    ///
+    /// WARNING: stops the program past 4 GB of addresses.
+    pub fn set_link_url(&mut self, link: LinkId, url: &str) {
+        let start: u32 = u32::try_from(self.urls.len()).expect("addresses of 4 GB or less");
+        let len: u32 = u32::try_from(url.len()).expect("an address of 4 GB or less");
+        self.urls.push_str(url);
+        self.links.push(LinkUrl { link, start, len });
     }
 
     /// Its boxes, to fill in the room the layout gave each
@@ -407,10 +503,14 @@ impl RichText {
         self.formats.extend(from.formats.iter().cloned());
         self.boxes.clear();
         self.boxes.extend_from_slice(from.boxes);
+        self.links.clear();
+        self.links.extend_from_slice(from.links);
+        self.urls.clear();
+        self.urls.push_str(from.urls);
     }
 
     pub fn as_rich_str(&self) -> RichStr<'_> {
-        RichStr { text: &self.text, runs: &self.runs, formats: &self.formats, boxes: &self.boxes }
+        RichStr { text: &self.text, runs: &self.runs, formats: &self.formats, boxes: &self.boxes, links: &self.links, urls: &self.urls }
     }
 
     /// The letters, with no format.
@@ -513,6 +613,30 @@ mod tests {
         text.append(" two");
         assert_eq!(text.as_rich_str().runs(), &[TextRun { len: 7, format: FormatId(0) }, TextRun { len: 7, format: FormatId(1) }]);
         assert_eq!(text.text(), "Reply: one two");
+    }
+
+    /// A link's words take a format of their own, the same id twice is one
+    /// format, and an address set again replaces the first; a copy keeps
+    /// the addresses.
+    #[test]
+    fn a_link_is_a_format_of_its_own_and_keeps_its_last_address() {
+        let link: TextFormat = TextFormat { is_underlined: true, ..TextFormat::PLAIN };
+        let mut text: RichText = RichText::new();
+        text.push_link("a", LinkId(1), &link);
+        text.push_link("b", LinkId(2), &link);
+        text.push_link("c", LinkId(1), &link);
+        text.set_link_url(LinkId(1), "first");
+        text.set_link_url(LinkId(1), "second");
+        let rich: RichStr<'_> = text.as_rich_str();
+        assert_eq!(rich.formats().len(), 2);
+        assert_eq!(rich.formats()[0].tap, Some(Tap::Link(LinkId(1))));
+        assert_eq!(rich.formats()[1].tap, Some(Tap::Link(LinkId(2))));
+        assert_eq!(rich.runs().iter().map(|run| run.format.index()).collect::<Vec<usize>>(), vec![0, 1, 0]);
+        assert_eq!(rich.link_url(LinkId(1)), Some("second"));
+        assert_eq!(rich.link_url(LinkId(2)), None);
+        let copy: RichText = RichText::from(rich);
+        assert_eq!(copy.as_rich_str().link_url(LinkId(1)), Some("second"));
+        assert!(is_written_as(copy.as_rich_str(), rich));
     }
 
     /// A rich text filled again with as much allocates nothing: `clear`

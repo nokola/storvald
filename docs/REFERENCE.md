@@ -3453,6 +3453,7 @@ View settings {
 | `pointer_multi` | the same, for every finger that touches the box: each finger has a press of its own, from its touch to its lift. Once two fingers are down on the box or on nodes inside it, both are the box's: a Button or Slider inside lets go of its finger, as when a Scroll takes a drag (an `on:pointer=` box gets `Cancel`, a Button no `activate`), and the box gets that finger from then on. A node beside the box keeps its finger. For a box whose code tells one finger from two (a drag from a pinch). A node writes `pointer` or `pointer_multi`, never both (G0086) | the same sample; its finger's id says which finger it is, and `started_on_descendant` is true for a finger that started on a node inside the box |
 | `hover` | a pointer over such a box with nothing pressed (a mouse with no button down, a pen above the screen), and once more when it is gone from the box. Needs `interactive=true` (G0073) | the same sample, and whether the pointer is over the box or left it (`Over`, `Left`) |
 | `wheel` | the mouse wheel turned over such a box. Needs `interactive=true` (G0073). The box takes the turn before a Scroll around it | the place inside the box, the notches (above 0: away from the user), the keys held |
+| `run_activate` | a press lifted on the words of a link code wrote in a Label's rich text (`RichText::push_link`), on the Label (G0072 on another kind). Pressed as a `Run` is: a finger's reach around the words, a lift on other words takes nothing. After the page's handlers TurboDot opens the link's address, if it has one, unless a handler called `event.prevent_default()` | the link's id (`LinkId`): the handler is `Handler::Retry(LinkId)` |
 | `arrangement_settled` | a flip of an arrangement has landed: every box that moved for it is at rest. On the root line of a widget's body it is that widget's own arrangement, on a page's root line the page's (a page's flip has landed when nothing on the page moves); on any other line it is G0087. gogo raises it in the frame the flip lands, and what the code writes then is laid out in that frame. A flip with no motion lands in the frame it was asked. A flip to the arrangement already in force is no flip. An instance flipped again before it landed is told once, where it ended | the arrangement landed in, as the enum of the handler's level (`<Widget>Arrangement`, a page's `Arrangement`); a signal raised from it (`emit`) carries nothing |
 
 Per kind: **Slider** — `edit` streams while dragging (`held`),
@@ -3856,8 +3857,9 @@ host.rt.set_rich(&mut host.page, title, text.as_rich_str());
   `is_italic`, `color`, `is_underlined` and `background`. `None` and
   `false` are the label's own: a format with no color draws in the label's
   `font_color`. `TextFormat::PLAIN` is the label's format itself, and
-  `push` adds text in it. Its `tap` is the `Run` a press on the words
-  presses: a sentence fills it, and code leaves it `None`. With
+  `push` adds text in it. Its `tap` is what a press on the words
+  presses: `Tap::Run(node)`, a sentence's `Run`, which a sentence fills,
+  or `Tap::Link(id)`, which `push_link` fills (below). With
   `is_isolated` the run keeps its reading direction apart from the words
   around it (a user's name in a chat line), with no mark in the letters.
 - **The rich text carries its formats.** `push_with` finds an equal format in
@@ -3906,6 +3908,41 @@ host.rt.set_rich(&mut host.page, title, text.as_rich_str());
 - **A child has one place.** `set_rich` stops the program for a box that
   holds no child of the Label, holds a `Run`, or holds a child another
   box holds: give each place its own child.
+
+**A link in the words.** `push_link` makes words a link, with an id code
+picks: a press on them sends the Label's `on:run_activate=` handler that
+id. `set_link_url` gives a link an address: TurboDot opens it after the
+page's handlers, unless one of them calls `event.prevent_default()`, as
+for a `Run`'s `url=`:
+
+```rust
+let mut text: RichText = RichText::new();
+text.push("Help: read the ");
+text.push_link("notes", LinkId(0), &TextFormat::of_style(ui::help_page::TextStyle::Link));
+text.set_link_url(LinkId(0), "https://example.com/notes");
+host.ui.set_rich(HELP.help_title, text.as_rich_str());
+```
+
+A Label hears the press with `on:run_activate=`; the build makes
+`Handler::Retry(LinkId)`, with the id of the link pressed:
+
+```gogo
+View statusPage {
+    Label status text="Not sent.", on:run_activate=retry
+}
+```
+
+- **Pressed as a `Run` is**: a finger's reach around the words (44 epx
+  high where the lines leave room), the mouse on the letters; a press
+  lifted on other words, or on another link, takes nothing.
+- **The id is code's own**: a row's number, a place in a list of
+  addresses. Two pushes with one id are one link (a bold word inside a
+  link). With no `on:run_activate=` line, a link with an address still
+  opens it.
+- **No look of its own yet**: a `Run` has `hovered` and `held`, but code's
+  words are no node, so a mouse over them changes nothing on screen.
+- A host of its own reads `rt.link_url(&page, label, link)` and opens the
+  address. A `set_text` after the rich text leaves no link to press.
 
 **A format from a style.** A format code writes itself is the same in every
 theme. `TextFormat::of_style` names a style of the page's file instead:
@@ -3963,10 +4000,15 @@ host.rt.set_rich(&mut host.page, title, text.as_rich_str());
   item, "▍ " before a quote's words, "———" for a rule.
 - **A reply that arrives word by word**: `blocks.append("word")` grows the
   last block, in its last run's format.
+- **A link opens its address when pressed.** Each link gets an id, its
+  place among the links from 0 (`LinkId(0)`), and keeps its address
+  (`blocks.link_url(LinkId(0))`). `write_rich` hands both on, so on a
+  Label TurboDot opens the address with no code. The Label's
+  `on:run_activate=` handler hears the press first and can keep it closed
+  (`event.prevent_default()`).
 - A table, raw HTML and math show their source; a picture its words; a
   task's box "☐ " or "☑ ". Not built yet: a view that lays out only the
-  blocks in view, for a long file; a press on a Markdown link; a `.gogo`
-  spelling.
+  blocks in view, for a long file; a `.gogo` spelling.
 - Behind the `markdown` feature, on by default: a program with
   `default-features = false` builds no `pulldown-cmark`, gogo-ui's one
   dependency.

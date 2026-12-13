@@ -10,7 +10,7 @@
 //! block: a file of megabytes is thousands of blocks, and one allocation
 //! a block would be thousands. The blocks share one table of formats.
 
-use crate::rich::{FormatId, RichStr, RichText, TextFormat, TextRun};
+use crate::rich::{FormatId, LinkId, RichStr, RichText, Tap, TextFormat, TextRun};
 
 /// What a block is: how a view lays it out, and what it draws beside its
 /// words (a bullet, a number, a quote's bar).
@@ -61,6 +61,9 @@ pub struct Blocks {
     runs: Vec<TextRun>,
     formats: Vec<TextFormat>,
     blocks: Vec<Block>,
+    /// Each link's address (`set_link_url`), its bytes in `urls`.
+    links: Vec<(LinkId, u32, u32)>,
+    urls: String,
 }
 
 impl Blocks {
@@ -74,6 +77,8 @@ impl Blocks {
         self.runs.clear();
         self.formats.clear();
         self.blocks.clear();
+        self.links.clear();
+        self.urls.clear();
     }
 
     pub fn len(&self) -> usize {
@@ -110,6 +115,33 @@ impl Blocks {
         }
         let id: FormatId = self.format_id(format);
         self.push_run(text, id, !format.is_isolated);
+    }
+
+    /// Adds `text` to the last block as words of the link `link`, in
+    /// `format`, as `RichText::push_link` adds them.
+    ///
+    /// WARNING: stops the program when no block was started.
+    pub fn push_link(&mut self, text: &str, link: LinkId, format: &TextFormat) {
+        self.push_with(text, &TextFormat { tap: Some(Tap::Link(link)), ..format.clone() });
+    }
+
+    /// Gives the link `link` an address, as `RichText::set_link_url` does:
+    /// `write_rich` hands it on, and a view of blocks reads it with
+    /// `link_url`. Set again, the last address counts.
+    ///
+    /// WARNING: stops the program past 4 GB of addresses.
+    pub fn set_link_url(&mut self, link: LinkId, url: &str) {
+        let start: u32 = u32::try_from(self.urls.len()).expect("addresses of 4 GB or less");
+        let len: u32 = u32::try_from(url.len()).expect("an address of 4 GB or less");
+        self.urls.push_str(url);
+        self.links.push((link, start, len));
+    }
+
+    /// The address of the link `link` (`set_link_url`); `None` for a link
+    /// with none.
+    pub fn link_url(&self, link: LinkId) -> Option<&str> {
+        let &(_, start, len) = self.links.iter().rev().find(|(kept, _, _)| *kept == link)?;
+        Some(&self.urls[start as usize..(start + len) as usize])
     }
 
     /// Adds `text` to the last run of the last block, in its format: a
@@ -153,6 +185,9 @@ impl Blocks {
     ///
     /// Needed for a short text, a reply of a few paragraphs, which a Label
     /// shows whole: a long one is a view's, a few blocks at a time.
+    ///
+    /// The links keep their ids and their addresses: a Markdown link on a
+    /// Label opens its address when pressed.
     pub fn write_rich(&self, out: &mut RichText) {
         out.clear();
         let mut previous: Option<BlockKind> = None;
@@ -187,6 +222,9 @@ impl Blocks {
             for (bytes, format) in rich.spans() {
                 out.push_with(&rich.text()[bytes], rich.format(format));
             }
+        }
+        for &(link, start, len) in &self.links {
+            out.set_link_url(link, &self.urls[start as usize..(start + len) as usize]);
         }
     }
 

@@ -1274,6 +1274,29 @@ mod tests {
         assert_eq!(words, vec![("Read the ".to_string(), TextFormat::PLAIN), ("guide".to_string(), link)]);
     }
 
+    /// A tap on the words of a link code wrote with an address opens it,
+    /// with no handler in code.
+    ///
+    /// Red when TurboDot opens no address for a link code wrote, or a tap
+    /// finds no place for its words.
+    #[test]
+    fn a_link_code_wrote_opens_its_address() {
+        const HELP: ui::help_page::Names = ui::help_page::NAMES;
+        let mut program: Program<AppState> = started();
+        program.go(HelpPage);
+        let_the_slides_end(&mut program);
+        assert!(program.with_page::<HelpPage>(|_, host| {
+            let mut text: RichText = RichText::new();
+            text.push("Help: read the ");
+            text.push_link("notes", LinkId(0), &TextFormat::of_style(ui::help_page::TextStyle::Link));
+            text.set_link_url(LinkId(0), "https://example.com/notes");
+            host.ui.set_rich(HELP.help_title, text.as_rich_str());
+        }));
+        frame(&mut program, 0.016);
+        program.tap_link(HELP.help_title, LinkId(0), 2.0);
+        assert_eq!(program.take_platform_ask(), Some(PlatformAsk::OpenUrl { url: "https://example.com/notes".to_string() }));
+    }
+
     /// A tap on the splash's button, and the frame in which the home page
     /// hears its signal.
     fn press_start(program: &mut Program<AppState>) {

@@ -28,6 +28,7 @@ use crate::draw::hit;
 use crate::frame::Frame;
 use crate::layout::{DEFAULT_FONT_SIZE, RectEpx, SLIDER_KNOB_EPX, TOGGLE_PILL, TextMeasure};
 use crate::draw::TOGGLE_KNOB_EPX;
+use crate::rich::LinkId;
 use crate::page::*;
 // The baked row shares the trait's name: inside this file the ROW is
 // `Behavior_` (the trait is the one a host implements and imports).
@@ -483,6 +484,10 @@ pub enum EventKind {
     /// No finger and no key makes it: `Runtime::take_settled_arrangements`
     /// hands it out.
     ArrangementSettled(ArrangementId),
+    /// A press lifted on the words of a link code wrote in a Label's rich
+    /// text (`RichText::push_link`), with the id code gave the link
+    /// (`on:run_activate=`). On the Label: the link's words are no node.
+    RunActivate(LinkId),
 }
 
 /// What happened, on which node, and the `on:` action the file names for
@@ -518,6 +523,7 @@ impl Event {
             EventKind::Wheel { .. } => event_action(page, node, "wheel"),
             EventKind::Key { .. } => event_action(page, node, "key"),
             EventKind::ArrangementSettled(_) => event_action(page, node, "arrangement_settled"),
+            EventKind::RunActivate(_) => event_action(page, node, "run_activate"),
         };
         Event { node, kind, action }
     }
@@ -819,6 +825,10 @@ struct Press {
     /// The finger's touch started on a node inside `node`, and `node`
     /// got it by the two-finger rule of `on:pointer_multi=`.
     started_on_descendant: bool,
+    /// The link code wrote that the press landed on, on the Label `node`
+    /// (`draw::link_at`): a lift on the same link sends its
+    /// `run_activate`.
+    link: Option<LinkId>,
 }
 
 /// A Button held down that repeats while held: when its next repeat is
@@ -1895,7 +1905,7 @@ impl Input {
                 self.release(page, rt, events, &mut p);
             }
             self.push_event(page, rt, events, multi_box, EventKind::Pointer(Phase::Down, PointerSample { started_on_descendant: true, ..PointerSample::of(&at, self.px_per_epx, rects[multi_box], PointEpx::ZERO) }), Some(action));
-            self.presses.put(Press { node: multi_box, kind: page.nodes[multi_box].kind, id: p.id, start: p.last, scroll: None, panning: false, last: p.last, last_px: p.last_px, last_t: now, samples: Samples::EMPTY, caught_fling: false, accum: [Epx(0.0); 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw: Some(action), started_on_descendant: true });
+            self.presses.put(Press { node: multi_box, kind: page.nodes[multi_box].kind, id: p.id, start: p.last, scroll: None, panning: false, last: p.last, last_px: p.last_px, last_t: now, samples: Samples::EMPTY, caught_fling: false, accum: [Epx(0.0); 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw: Some(action), started_on_descendant: true, link: None });
         }
     }
 
@@ -2966,7 +2976,7 @@ impl Input {
                         return events;
                     }
                     self.drag_handle = Some(hi_end);
-                    *press = Some(Press { node: f, kind: Kind::Input, id: t.id, start: t.at, scroll: None, panning: false, last: t.at, last_px: t.window_px, last_t: t.t, samples: Samples::EMPTY, caught_fling: false, accum: [Epx(0.0); 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw: None, started_on_descendant: false });
+                    *press = Some(Press { node: f, kind: Kind::Input, id: t.id, start: t.at, scroll: None, panning: false, last: t.at, last_px: t.window_px, last_t: t.t, samples: Samples::EMPTY, caught_fling: false, accum: [Epx(0.0); 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw: None, started_on_descendant: false, link: None });
                     return events;
                 }
                 // A glide is stopped only by a touch that lands ON the
@@ -3123,11 +3133,14 @@ impl Input {
                 }
                 if let Some(action) = raw {
                     self.push_event(page, rt, &mut events, node, EventKind::Pointer(Phase::Down, PointerSample { started_on_descendant, ..PointerSample::of(&t, self.px_per_epx, rects[node], PointEpx::ZERO) }), Some(action));
-                    *press = Some(Press { node, kind, id: t.id, start: t.at, scroll: None, panning: false, last: t.at, last_px: t.window_px, last_t: t.t, samples: Samples::EMPTY, caught_fling: caught, accum: [Epx(0.0); 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw, started_on_descendant });
+                    *press = Some(Press { node, kind, id: t.id, start: t.at, scroll: None, panning: false, last: t.at, last_px: t.window_px, last_t: t.t, samples: Samples::EMPTY, caught_fling: caught, accum: [Epx(0.0); 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw, started_on_descendant, link: None });
                     return events;
                 }
                 let scroll = if matches!(kind, Kind::Scroll | Kind::List) { Some(node) } else { scroll_ancestor(page, res, node) };
                 let pressed = (kind.is_press_surface() || kind == Kind::Slider || behavior.is_some()) && !caught;
+                // A hit on a Label is a press on a link code wrote there:
+                // the press keeps which one.
+                let link: Option<LinkId> = if kind == Kind::Label && !caught { crate::draw::link_at(page, f, node, t.at, reach) } else { None };
                 if pressed {
                     rt.set_state(node, HELD, true);
                     if let Some(action) = event_action(page, node, "press") {
@@ -3166,7 +3179,7 @@ impl Input {
                     (Some(s), _) => rt.scroll[s].to_array(),
                     (None, _) => [Epx::ZERO; 2],
                 };
-                *press = Some(Press { node, kind, id: t.id, start: t.at, scroll, panning: false, last: t.at, last_px: t.window_px, last_t: t.t, samples: Samples::EMPTY, caught_fling: caught, accum, caught_raw: caught_accum, value_from, behavior, registered, toggle_moved: false, release_owed: pressed, raw: None, started_on_descendant: false });
+                *press = Some(Press { node, kind, id: t.id, start: t.at, scroll, panning: false, last: t.at, last_px: t.window_px, last_t: t.t, samples: Samples::EMPTY, caught_fling: caught, accum, caught_raw: caught_accum, value_from, behavior, registered, toggle_moved: false, release_owed: pressed, raw: None, started_on_descendant: false, link });
             }
             Phase::Move => {
                 let Some(mut p) = *press else { return events };
@@ -3504,6 +3517,13 @@ impl Input {
                             self.push_event(page, rt, &mut events, p.node, EventKind::Change(Value::VPick(page.nodes[p.node].choice_place)), change_action);
                         }
                         self.push_event(page, rt, &mut events, p.node, EventKind::Activate, event_action(page, p.node, "activate"));
+                    }
+                    // A lift on the link the press took, a finger's reach
+                    // around its words, as a `Run`'s.
+                    Kind::Label => {
+                        if let Some(link) = p.link && crate::draw::link_at(page, f, p.node, t.at, crate::draw::TAP_REACH_EPX) == Some(link) && !(rt.disabled(page, p.node) || is_out_of_sight(page, res, p.node)) {
+                            self.push_event(page, rt, &mut events, p.node, EventKind::RunActivate(link), event_action(page, p.node, "run_activate"));
+                        }
                     }
                     _ => {}
                 }

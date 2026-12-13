@@ -17,7 +17,7 @@ use crate::font_style::FontKey;
 use crate::page::*;
 use crate::reload::{ShapeChange, Why, first_changed_node};
 use crate::repeat::RepeatName;
-use crate::rich::{FormatId, NO_RICH, RichStr, RichText, TextFormat};
+use crate::rich::{FormatId, LinkId, NO_RICH, RichStr, RichText, Tap, TextFormat};
 use crate::tree::{Children, PlacedTree};
 use crate::units::*;
 
@@ -954,6 +954,16 @@ pub struct Runtime {
     /// Needed so a frame that moves no letter of a link asks the text
     /// engine nothing.
     tap_key: Option<u64>,
+    /// Each Label whose rich text code wrote holds a link
+    /// (`RichText::push_link`), for `place_taps` to place its words.
+    ///
+    /// Needed as a list so a page whose code writes no link pays one
+    /// check a frame.
+    link_labels: Vec<NodeId>,
+    /// Counts code's writes of rich texts (`set_rich`, `append_rich`, a
+    /// theme's styles read again): part of `tap_key`, so the words of a
+    /// link code wrote again are placed again.
+    rich_writes: u64,
     /// The current look (B36-DES stage 2): what the last
     /// `resolve_retained` left, kept between frames and patched in
     /// place by the next one — so a flip re-resolves the nodes it
@@ -1111,6 +1121,8 @@ impl Runtime {
             run_fonts: Vec::new(),
             tap_scratch: Vec::new(),
             tap_key: None,
+            link_labels: Vec::new(),
+            rich_writes: 0,
             resolved: Resolved::default(),
             retained: Retained::new(page),
             static_node: static_nodes(page, 0),
@@ -1205,6 +1217,8 @@ impl Runtime {
             run_fonts: _,
             tap_scratch: _,
             tap_key: _,
+            link_labels: _,
+            rich_writes: _,
             dirty: _,
             last_seat: _,
             resolved: _,
@@ -3277,6 +3291,32 @@ impl Runtime {
         };
         self.read_styles(page, id);
         self.set_prop_raw(node, PropKey::Text, Value::VRich(id));
+        self.rich_writes += 1;
+        self.list_link_label(node, rich);
+    }
+
+    /// Lists `label` in `link_labels` when `rich` holds a link code wrote,
+    /// and takes it off when it holds none.
+    ///
+    /// WARNING: stops the program for a rich text that presses a `Run`
+    /// (`Tap::Run`): a `Run`'s words are its sentence's alone.
+    fn list_link_label(&mut self, label: NodeId, rich: RichStr<'_>) {
+        let mut has_links: bool = false;
+        for format in rich.formats() {
+            match format.tap {
+                Some(Tap::Link(_)) => has_links = true,
+                Some(Tap::Run(run)) => panic!("a rich text code writes presses links (`RichText::push_link`), not a `Run` ({run:?}): a `Run`'s words are its sentence's"),
+                None => {}
+            }
+        }
+        let at: Option<usize> = self.link_labels.iter().position(|kept| *kept == label);
+        match (has_links, at) {
+            (true, None) => self.link_labels.push(label),
+            (false, Some(at)) => {
+                self.link_labels.swap_remove(at);
+            }
+            _ => {}
+        }
     }
 
     /// Stops the program for a box of `rich` that the Label `label` cannot
@@ -3309,7 +3349,7 @@ impl Runtime {
         for index in 0..page.rich_texts[id].as_rich_str().formats().len() {
             let format: &TextFormat = &page.rich_texts[id].as_rich_str().formats()[index];
             let Some(style) = format.style else { continue };
-            let tap: Option<NodeId> = format.tap;
+            let tap: Option<Tap> = format.tap;
             let mut read: TextFormat = self.style_format_by_name(page, style);
             read.style = Some(style);
             read.tap = tap;
@@ -3333,6 +3373,7 @@ impl Runtime {
             let id: RichId = self.owned_rich[node];
             if id != NO_RICH && self.read_styles(page, id) {
                 self.dirty = true;
+                self.rich_writes += 1;
                 self.pending_rewrites.push(NodeId::new(node as u32));
             }
         }
@@ -3362,6 +3403,7 @@ impl Runtime {
         if !text.is_empty() {
             page.rich_texts[owned].append(text);
             self.dirty = true;
+            self.rich_writes += 1;
             self.pending_rewrites.push(node);
         }
         self.set_prop_raw(node, PropKey::Text, Value::VRich(owned));
@@ -4081,7 +4123,7 @@ impl Runtime {
             let (color, background) = (color_of(PropKey::FontColor), color_of(PropKey::Background));
             // A `Run` with `url=` or `on:activate=` is pressed where its
             // words are drawn.
-            let tap: Option<NodeId> = (self.resolved.prop(page, run, PropKey::Url).is_some() || crate::input::event_action(page, run, "activate").is_some()).then_some(run);
+            let tap: Option<Tap> = (self.resolved.prop(page, run, PropKey::Url).is_some() || crate::input::event_action(page, run, "activate").is_some()).then_some(Tap::Run(run));
             (font, font_size.map(|size| size.0.to_bits()), is_bold, is_italic, is_underlined, color.map(|c| c.0), background.map(|c| c.0), tap).hash(&mut hasher);
             let font: Option<FontKey> = font.map(|font| self.run_font(page, font));
             self.run_formats.push((name, TextFormat { font, font_size, is_bold, is_italic, color, is_underlined, background, is_isolated: false, tap, style: None }));
@@ -4139,6 +4181,21 @@ impl Runtime {
         }
     }
 
+    /// The address the link `link` of the rich text code wrote on `label`
+    /// opens (`RichText::set_link_url`): `None` for a link with none, and
+    /// for a Label that shows no rich text code wrote.
+    ///
+    /// Needed by a host that opens a link a press on code's words reaches
+    /// (`EventKind::RunActivate`); TurboDot opens it by itself.
+    pub fn link_url<'a>(&self, page: &'a Page, label: impl NodeName, link: LinkId) -> Option<&'a str> {
+        let label: NodeId = label.node();
+        let owned: RichId = self.owned_rich.get(label.index()).copied().unwrap_or(NO_RICH);
+        if owned == NO_RICH || self.resolved.prop(page, label, PropKey::Text) != Some(Value::VRich(owned)) {
+            return None;
+        }
+        page.rich(owned).link_url(link)
+    }
+
     /// Writes into each sentence's rich text the room each box in its
     /// lines took at the last layout (`LayoutCache::box_room`).
     ///
@@ -4181,20 +4238,28 @@ impl Runtime {
     /// Needed because only the text engine knows where a run's words
     /// fall: a hit asks the frame instead.
     ///
-    /// A page with no such `Run` reads each sentence's formats and asks
-    /// nothing; a frame that changed none of the things the places come
-    /// from (`tap_key`) asks nothing either.
+    /// A page with no such `Run` and no link code wrote reads each
+    /// sentence's formats and asks nothing; a frame that changed none of
+    /// the things the places come from (`tap_key`) asks nothing either.
     fn place_taps(&mut self, page: &Page, text: &dyn TextMeasure, rects: &[RectEpx]) {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         let mut has_taps: bool = false;
         for (index, sentence) in page.sentences.iter().enumerate() {
-            let Some(shown) = self.tap_shown(page, sentence, rects) else { continue };
+            let Some(shown) = self.tap_shown(page, sentence.label, sentence.rich, rects) else { continue };
             has_taps = true;
             let built: SentenceBuilt = self.sentences_built.get(index).copied().unwrap_or(SentenceBuilt::NEVER);
             (index, built.words, built.formats).hash(&mut hasher);
-            [shown.font_size.0, shown.rect.x.0, shown.rect.y.0, shown.rect.w.0, shown.rect.h.0].map(f32::to_bits).hash(&mut hasher);
-            (shown.halign as u8, shown.valign as u8, shown.is_wrapped, shown.font).hash(&mut hasher);
+            hash_shown(&shown, &mut hasher);
+        }
+        for &label in &self.link_labels {
+            let Some(shown) = self.code_tap_shown(page, label, rects) else { continue };
+            has_taps = true;
+            label.hash(&mut hasher);
+            hash_shown(&shown, &mut hasher);
+        }
+        if !self.link_labels.is_empty() {
+            self.rich_writes.hash(&mut hasher);
         }
         if !has_taps {
             self.resolved.tap_places.clear();
@@ -4210,32 +4275,33 @@ impl Runtime {
         let mut places: Vec<TapPlace> = std::mem::take(&mut self.resolved.tap_places);
         places.clear();
         let mut found: Vec<(FormatId, RectEpx)> = std::mem::take(&mut self.tap_scratch);
-        for sentence in &page.sentences {
-            let Some(shown) = self.tap_shown(page, sentence, rects) else { continue };
+        let shown_labels = page.sentences.iter().map(|sentence| (sentence.label, self.tap_shown(page, sentence.label, sentence.rich, rects)));
+        let code_labels = self.link_labels.iter().map(|&label| (label, self.code_tap_shown(page, label, rects)));
+        for (label, shown) in shown_labels.chain(code_labels) {
+            let Some(shown) = shown else { continue };
             let rich: RichStr<'_> = shown.rich;
             found.clear();
             text.rich_places(shown, &mut found);
             for &(format, place) in &found {
-                places.push(TapPlace { run: rich.format(format).tap.unwrap_or(NO_NODE), label: sentence.label, rect: place });
+                places.push(TapPlace { tap: rich.format(format).tap, label, rect: place });
             }
         }
         self.tap_scratch = found;
         self.resolved.tap_places = places;
     }
 
-    /// How `sentence`'s Label shows its text, as a draw places it: inside
+    /// How `label` shows the rich text `rich`, as a draw places it: inside
     /// its padding and border, in its Label's own space.
     ///
     /// Needed by `place_taps` twice: once for its key, once to ask the
     /// text engine.
     ///
-    /// Returns `None` for a sentence with no `Run` that can be pressed.
-    fn tap_shown<'p>(&'p self, page: &'p Page, sentence: &Sentence, rects: &[RectEpx]) -> Option<ShownRich<'p>> {
-        let rich: RichStr<'p> = page.rich(sentence.rich);
+    /// Returns `None` for a rich text with nothing that can be pressed.
+    fn tap_shown<'p>(&'p self, page: &'p Page, label: NodeId, rich: RichId, rects: &[RectEpx]) -> Option<ShownRich<'p>> {
+        let rich: RichStr<'p> = page.rich(rich);
         if !rich.formats().iter().any(|format| format.tap.is_some()) {
             return None;
         }
-        let label: NodeId = sentence.label;
         let rect: RectEpx = *rects.get(label.index())?;
         let res: &Resolved = &self.resolved;
         let border: Epx = res.length(page, label, PropKey::BorderThickness).unwrap_or(Epx::ZERO);
@@ -4250,6 +4316,16 @@ impl Runtime {
             is_wrapped: res.bool(page, label, PropKey::Wrap).unwrap_or(false),
             font: res.font(page, label).map(|font| page.str(font)),
         })
+    }
+
+    /// `tap_shown` for a Label in `link_labels`: `None` when it shows
+    /// another text than the rich text code wrote (a `set_text` after it).
+    fn code_tap_shown<'p>(&'p self, page: &'p Page, label: NodeId, rects: &[RectEpx]) -> Option<ShownRich<'p>> {
+        let owned: RichId = self.owned_rich.get(label.index()).copied().unwrap_or(NO_RICH);
+        if owned == NO_RICH || self.resolved.prop(page, label, PropKey::Text) != Some(Value::VRich(owned)) {
+            return None;
+        }
+        self.tap_shown(page, label, owned, rects)
     }
 
     /// The face key of a `Run`'s `font=`, made on its first use and kept.
@@ -4679,7 +4755,7 @@ impl Runtime {
         if !page.popups.is_empty() {
             crate::popup::seat_popups(page, &self.resolved, viewport, rects);
         }
-        if has_sentences {
+        if has_sentences || !self.link_labels.is_empty() {
             self.place_taps(page, text, rects);
         }
         self.compose_motion();
@@ -5423,18 +5499,26 @@ pub struct Resolved {
     pub tap_places: Vec<TapPlace>,
 }
 
-/// One rectangle of the words of a run of a sentence that has a `Run`
-/// that can be pressed (`on:activate=` or `url=`): its letters on one
-/// line, from the line's top to its bottom, in its Label's own space (the
-/// Label's top left at 0, 0).
+/// Adds to `hasher` how `shown` is laid out: its size, its box, its
+/// alignment, its wrap and its font (`Runtime::place_taps`'s key).
+fn hash_shown(shown: &ShownRich<'_>, hasher: &mut impl std::hash::Hasher) {
+    use std::hash::Hash;
+    [shown.font_size.0, shown.rect.x.0, shown.rect.y.0, shown.rect.w.0, shown.rect.h.0].map(f32::to_bits).hash(hasher);
+    (shown.halign as u8, shown.valign as u8, shown.is_wrapped, shown.font).hash(hasher);
+}
+
+/// One rectangle of the words of a run of a rich text that has words
+/// that can be pressed (a `Run` with `on:activate=` or `url=`, a link code
+/// wrote): its letters on one line, from the line's top to its bottom,
+/// in its Label's own space (the Label's top left at 0, 0).
 ///
 /// Needed so a hit finds a part of a text with no text engine at hand:
 /// the frame keeps where its runs sat.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TapPlace {
-    /// The `Run` a press here presses; `NO_NODE` on words that are no
-    /// link, which keep a finger's reach off theirs.
-    pub run: NodeId,
+    /// What a press here presses; `None` on words that are no link, which
+    /// keep a finger's reach off theirs.
+    pub tap: Option<Tap>,
     pub label: NodeId,
     pub rect: RectEpx,
 }
