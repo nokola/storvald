@@ -21,7 +21,8 @@ impl SkillsPage {
         app.skills.get(self.picked)
     }
 
-    /// Writes picked skill into right side, scrolls its text back to top.
+    /// Writes picked skill into right side, its text as Markdown, and
+    /// scrolls its text back to top.
     fn show_picked(&self, host: &mut Host<AppState>) {
         let (name, about, text): (&str, &str, &str) = match self.picked(host.app) {
             Some(skill) => (&skill.name, &skill.description, &skill.text),
@@ -29,8 +30,8 @@ impl SkillsPage {
         };
         host.ui.set_text(NAMES.skill_name, name);
         host.ui.set_text(NAMES.skill_about, about);
-        host.ui.set_text(NAMES.skill_text, text);
-        host.ui.set_scroll(NAMES.skill_scroll, PointEpx::new(0.0, 0.0));
+        host.ui.set_markdown(NAMES.skill_text, text);
+        host.ui.set_scroll(NAMES.skill_text, PointEpx::new(0.0, 0.0));
     }
 }
 

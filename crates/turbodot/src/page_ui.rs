@@ -112,6 +112,12 @@ impl PageUi {
         self.runtime.append_markdown(&mut self.page, node, more);
     }
 
+    /// As `Runtime::source_of`: the text code wrote on a Document, or the
+    /// Markdown code wrote on a Label, as written.
+    pub fn source_of(&self, node: impl NodeName) -> Option<&str> {
+        self.runtime.source_of(node)
+    }
+
     /// As `Runtime::selected_places`: where the selection of the Document
     /// `node` starts and ends in the text code wrote on it.
     pub fn selected_places(&self, node: impl NodeName) -> Option<std::ops::Range<gogo_ui::SourceByte>> {
@@ -595,18 +601,19 @@ impl PageUi {
     /// Mouse wheel turned by `notches` at `at`. Positive count: turn
     /// away from user.
     ///
-    /// Needed because gogo pans a `Scroll` and a `List` by touch only, and
-    /// on a PC a list that does not follow the wheel reads as broken.
+    /// Needed because gogo pans a `Scroll`, a `List` and a `Document` by
+    /// touch only, and on a PC a list that does not follow the wheel reads
+    /// as broken.
     ///
     /// `Slider` or `Toggle` under mouse takes the wheel first, as gogo's
-    /// `Input::wheel` has it. Otherwise nearest `Scroll` or `List` around
-    /// the node under mouse moves up or down. gogo holds the far end on
-    /// next frame.
+    /// `Input::wheel` has it. Otherwise nearest `Scroll`, `List` or
+    /// `Document` around the node under mouse moves up or down. gogo holds
+    /// the far end on next frame.
     ///
     /// Returns events of a control that took the wheel: none when a
-    /// `Scroll` or a `List` moved, or when mouse is over a node that
-    /// takes input and has nothing to turn. `None`: page has nothing
-    /// for the wheel there, and nothing moved.
+    /// `Scroll`, a `List` or a `Document` moved, or when mouse is over a
+    /// node that takes input and has nothing to turn. `None`: page has
+    /// nothing for the wheel there, and nothing moved.
     pub fn wheel(&mut self, at: PointEpx, notches: f32, mods: Mods) -> Option<EventList> {
         if !self.kept.is_laid_out() || notches == 0.0 {
             return None;

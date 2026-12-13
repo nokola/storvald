@@ -4355,6 +4355,9 @@ host.frame(0.0);
   to the end: only the blocks the new words changed are laid out again.
   The text is read before the next frame's layout, and read again when a
   part's look changes (a theme turned dark, another text theme picked).
+  `rt.source_of(readme)` (in TurboDot, `host.ui.source_of(NAMES.readme)`)
+  gives back the text code wrote, as written: `text_of` does not see a
+  Document's text.
 - **What is laid out**: the blocks in view, and half a view above and
   below it. A block not laid out has a guessed height: half an em a
   letter, 1.25 ems a line. A guess above the view that is corrected moves

@@ -3462,6 +3462,23 @@ impl Runtime {
         self.dirty = true;
     }
 
+    /// The text code wrote on the Document `node` (`set_markdown`,
+    /// `set_text`, `append_markdown`), or the Markdown code wrote on the
+    /// Label `node` (`set_markdown`), as written: marks and all.
+    ///
+    /// Needed to read back what a Document shows: its text is kept apart
+    /// from the page's texts, so `text_of` does not see it.
+    ///
+    /// Returns `None` when code wrote neither, and for a Label whose
+    /// Markdown a later `set_text` or `set_rich` replaced.
+    pub fn source_of(&self, node: impl NodeName) -> Option<&str> {
+        let node: NodeId = node.node();
+        if let Some(kept) = self.document_sources.iter().find(|kept| kept.node == node) {
+            return Some(&kept.source);
+        }
+        self.markdown_sources.iter().find(|kept| kept.label == node).map(|kept| kept.source.as_str())
+    }
+
     /// Where the selection of the Document `node` starts and ends in the
     /// text code wrote on it (`set_markdown`, `set_text`,
     /// `append_markdown`): `None` when nothing is selected, or `node` is

@@ -425,6 +425,29 @@ fn plain_text_on_a_document_shows_a_line_a_block() {
     assert_eq!(four.y, two.y + two.h * 2.0, "an empty line is one line tall");
 }
 
+/// `source_of` gives the text code wrote on a Document as written, marks
+/// and all, with what `append_markdown` added; and a Label's Markdown until
+/// a `set_text` replaces it.
+///
+/// Red when a Document's text cannot be read back, or a Label's replaced
+/// Markdown still reads.
+#[test]
+fn source_of_gives_the_text_code_wrote() {
+    let mut fx: Fx = Fx::new(PAGE);
+    let (doc, title): (NodeId, NodeId) = (fx.id("doc"), fx.id("title"));
+    assert_eq!((fx.rt.source_of(doc), fx.rt.source_of(title)), (None, None), "nothing written yet");
+    fx.rt.set_markdown(&mut fx.page, doc, "# Notes\n\nSee **this**.");
+    fx.rt.append_markdown(&mut fx.page, doc, " And more.");
+    assert_eq!(fx.rt.source_of(doc), Some("# Notes\n\nSee **this**. And more."));
+    fx.rt.set_text(&mut fx.page, doc, "a log *line*");
+    assert_eq!(fx.rt.source_of(doc), Some("a log *line*"));
+    fx.rt.set_markdown(&mut fx.page, title, "**Title**");
+    fx.frame();
+    assert_eq!(fx.rt.source_of(title), Some("**Title**"));
+    fx.rt.set_text(&mut fx.page, title, "Title");
+    assert_eq!(fx.rt.source_of(title), None, "the Markdown is dropped");
+}
+
 /// Markdown added to a Document's end lays out the block it changed, not
 /// the blocks before it.
 ///

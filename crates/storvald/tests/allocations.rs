@@ -50,13 +50,16 @@ fn still_pages_a_mouse_move_and_a_slide_allocate_nothing() {
         program.hover(PointEpx { x: list.x + Epx(24.0), y: list.y + Epx(22.0) });
     }), 0, "a move of the mouse inside one row");
     assert_eq!(allocations_of(|| frame(&mut program)), 0, "a frame after that move");
-    // Move onto another row changes which row looks hovered. First such
-    // move makes gogo's list of state changes long enough, once.
-    program.hover(PointEpx { x: list.x + Epx(20.0), y: list.y + Epx(60.0) });
-    frame(&mut program);
-    frame(&mut program);
+    // Move onto another row changes which row looks hovered. The first
+    // such moves make gogo's lists long enough, once: its list of state
+    // changes, and the two lists of draws that frames take turns to fill.
+    for y in [60.0, 100.0] {
+        program.hover(PointEpx { x: list.x + Epx(20.0), y: list.y + Epx(y) });
+        frame(&mut program);
+        frame(&mut program);
+    }
     let onto_another_row: u64 = allocations_of(|| {
-        program.hover(PointEpx { x: list.x + Epx(20.0), y: list.y + Epx(100.0) });
+        program.hover(PointEpx { x: list.x + Epx(20.0), y: list.y + Epx(140.0) });
     });
     let frame_after: u64 = allocations_of(|| frame(&mut program));
     assert_eq!((onto_another_row, frame_after), (0, 0), "a move of the mouse onto another row, and the frame after it");

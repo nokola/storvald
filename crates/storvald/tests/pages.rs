@@ -9,7 +9,7 @@ use storvald::{AppState, WINDOW_SIZE_EPX};
 use turbodot::gogo::runtime::ItemKey;
 use turbodot::gogo::{NodeId, RectEpx};
 use turbodot::{EditBarPage, Gpu, Picture, Program};
-use turbodot::gogo::{Epx, PointEpx};
+use turbodot::gogo::{Epx, Mods, PointEpx};
 
 /// Nodes of skills page.
 const SKILLS: skills_page::Names = skills_page::NAMES;
@@ -61,7 +61,7 @@ fn the_program_opens_on_the_first_skill() {
     assert_eq!(program.ui().selected_keys(SKILLS.skill_list), [ItemKey::Str(first.name.clone())]);
     assert_eq!(program.ui().text_of(SKILLS.skill_name), Some(first.name.as_str()));
     assert_eq!(program.ui().text_of(SKILLS.skill_about), Some(first.description.as_str()));
-    assert_eq!(program.ui().text_of(SKILLS.skill_text), Some(first.text.as_str()));
+    assert_eq!(program.ui().source_of(SKILLS.skill_text), Some(first.text.as_str()));
     assert_eq!(program.ui().text_of(SKILLS.carried), Some(format!("storvald {} carries {} skills", env!("CARGO_PKG_VERSION"), all.len()).as_str()));
 }
 
@@ -72,38 +72,55 @@ fn a_click_on_a_row_shows_that_skill() {
     let all: Vec<Skill> = skills::bundled();
     let last: &Skill = all.last().expect("a skill");
     // The text is scrolled down first, to see that a pick starts at the top.
-    program.ui_mut().set_scroll(SKILLS.skill_scroll, PointEpx::new(0.0, 300.0));
+    program.ui_mut().set_scroll(SKILLS.skill_text, PointEpx::new(0.0, 300.0));
     frame(&mut program, 0.0);
-    assert_eq!(program.ui().scroll_of(SKILLS.skill_scroll), PointEpx::new(0.0, 300.0), "the first skill's text is long enough to scroll");
+    assert_eq!(program.ui().scroll_of(SKILLS.skill_text), PointEpx::new(0.0, 300.0), "the first skill's text is long enough to scroll");
 
     program.tap(row(&program, &last.name), 1.0);
     frame(&mut program, 0.0);
 
     assert_eq!(picked(&program), Some(last));
     assert_eq!(program.ui().text_of(SKILLS.skill_name), Some(last.name.as_str()));
-    assert_eq!(program.ui().text_of(SKILLS.skill_text), Some(last.text.as_str()));
-    assert_eq!(program.ui().scroll_of(SKILLS.skill_scroll), PointEpx::new(0.0, 0.0));
+    assert_eq!(program.ui().source_of(SKILLS.skill_text), Some(last.text.as_str()));
+    assert_eq!(program.ui().scroll_of(SKILLS.skill_text), PointEpx::new(0.0, 0.0));
 }
 
-/// Every skill can be picked, one after the other and back to the first:
-/// each shows its own text, and the frame after the pick lays it out.
+/// Every skill can be picked, one after the other and back to the first,
+/// and read to its end: each shows its own text, and the frames that
+/// scroll it down lay out each of its blocks.
 ///
-/// Needed because a text is measured when the frame after a pick lays it
-/// out, and a text can stop the program there: the window closed on a click
-/// on `explain-comments`, the second row, while a test that clicked only
-/// the last row passed.
+/// Needed because a text is measured when a frame lays it out, and a text
+/// can stop the program there: the window closed on a click on
+/// `explain-comments`, the second row, while a test that clicked only the
+/// last row passed. A Document lays out only the blocks near its view, so
+/// a block far down is measured only when the reader scrolls to it.
 #[test]
-fn every_skill_can_be_picked() {
+fn every_skill_can_be_picked_and_read_to_its_end() {
     let mut program: Program<AppState> = shown();
     let all: Vec<Skill> = skills::bundled();
+    let text: RectEpx = program.ui().layout().expect("laid out").rect(SKILLS.skill_text);
+    let over_text: PointEpx = PointEpx { x: text.x + Epx(40.0), y: text.y + Epx(40.0) };
     let mut t: f64 = 1.0;
     for skill in all.iter().chain(all.first()) {
         program.tap(row(&program, &skill.name), t);
         frame(&mut program, 0.016);
         t += 1.0;
         assert_eq!(picked(&program), Some(skill));
-        assert_eq!(program.ui().text_of(SKILLS.skill_text), Some(skill.text.as_str()));
-        assert!(program.ui().layout().expect("laid out").rect(SKILLS.skill_text).h > Epx(100.0), "`{}` has a text of many lines", skill.name);
+        assert_eq!(program.ui().source_of(SKILLS.skill_text), Some(skill.text.as_str()));
+        // Five notches at a time, less than a view: every block comes
+        // near the view on the way down.
+        let mut steps: u32 = 0;
+        loop {
+            let before: PointEpx = program.ui().scroll_of(SKILLS.skill_text);
+            program.wheel(over_text, -5.0, Mods::NONE);
+            frame(&mut program, 0.016);
+            if program.ui().scroll_of(SKILLS.skill_text) == before {
+                break;
+            }
+            steps += 1;
+            assert!(steps < 500, "`{}` has an end", skill.name);
+        }
+        assert!(steps > 0, "`{}` is longer than its view", skill.name);
     }
 }
 
@@ -126,7 +143,7 @@ fn the_list_is_on_the_left_and_the_skill_fills_the_rest() {
 #[test]
 fn the_wheel_scrolls_the_text_under_the_mouse() {
     let mut program: Program<AppState> = shown();
-    let scroll: NodeId = SKILLS.skill_scroll;
+    let scroll: NodeId = SKILLS.skill_text;
     let text: RectEpx = program.ui().layout().expect("laid out").rect(scroll);
     program.wheel(PointEpx { x: text.x + Epx(40.0), y: text.y + Epx(40.0) }, -2.0, turbodot::gogo::Mods::NONE);
     frame(&mut program, 0.0);
@@ -134,13 +151,17 @@ fn the_wheel_scrolls_the_text_under_the_mouse() {
     program.wheel(PointEpx { x: text.x + Epx(40.0), y: text.y + Epx(40.0) }, 5.0, turbodot::gogo::Mods::NONE);
     frame(&mut program, 0.0);
     assert_eq!(program.ui().scroll_of(scroll), PointEpx::new(0.0, 0.0), "the top holds");
-    // Far past the end: the text stops with its last line at the bottom
-    // of the box.
+    // Far past the end: the text stops at its end, and another turn
+    // there moves nothing.
     program.wheel(PointEpx { x: text.x + Epx(40.0), y: text.y + Epx(40.0) }, -1000.0, turbodot::gogo::Mods::NONE);
     frame(&mut program, 0.0);
     frame(&mut program, 0.0);
-    let whole: RectEpx = program.ui().layout().expect("laid out").rect(SKILLS.skill_text);
-    assert_eq!(program.ui().scroll_of(scroll), PointEpx { x: Epx(0.0), y: whole.h - text.h }, "the end holds: the text is {} tall in a box of {}", whole.h, text.h);
+    let end: PointEpx = program.ui().scroll_of(scroll);
+    assert!(end.y > text.h, "the first skill's text is more than a view long: {end:?}");
+    program.wheel(PointEpx { x: text.x + Epx(40.0), y: text.y + Epx(40.0) }, -1000.0, turbodot::gogo::Mods::NONE);
+    frame(&mut program, 0.0);
+    frame(&mut program, 0.0);
+    assert_eq!(program.ui().scroll_of(scroll), end, "the end holds");
     program.wheel(PointEpx { x: text.x + Epx(40.0), y: text.y + Epx(40.0) }, 1000.0, turbodot::gogo::Mods::NONE);
     frame(&mut program, 0.0);
     let side: RectEpx = program.ui().layout().expect("laid out").rect(SKILLS.side);
@@ -158,7 +179,7 @@ fn about_opens_over_the_skills_and_back_returns_to_them_as_they_were_left() {
     let last: &Skill = all.last().expect("a skill");
     program.tap(row(&program, &last.name), 1.0);
     frame(&mut program, 0.016);
-    program.ui_mut().set_scroll(SKILLS.skill_scroll, PointEpx::new(0.0, 120.0));
+    program.ui_mut().set_scroll(SKILLS.skill_text, PointEpx::new(0.0, 120.0));
     frame(&mut program, 0.016);
 
     program.tap(SKILLS.about_button, 2.0);
@@ -176,8 +197,8 @@ fn about_opens_over_the_skills_and_back_returns_to_them_as_they_were_left() {
     let_the_slides_end(&mut program);
     assert_eq!(program.drawn_page_count(), 1, "the about page is gone");
     assert_eq!(picked(&program), Some(last));
-    assert_eq!(program.ui().scroll_of(SKILLS.skill_scroll), PointEpx::new(0.0, 120.0));
-    assert_eq!(program.ui().text_of(SKILLS.skill_text), Some(last.text.as_str()));
+    assert_eq!(program.ui().scroll_of(SKILLS.skill_text), PointEpx::new(0.0, 120.0));
+    assert_eq!(program.ui().source_of(SKILLS.skill_text), Some(last.text.as_str()));
 }
 
 /// Back request on first page is not used: nothing is before it.
