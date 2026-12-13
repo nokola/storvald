@@ -192,6 +192,7 @@ What is NOT the cost, by the same measures: a page's start is about
 | PF15: The loop turns without rest while the GPU starts | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-10: the GPU's thread wakes the loop; 17 turns where there were 14,000, the GPU's first frame 9 ms sooner; was TODO found 2026-12-10; PROPOSED, the user's to rule | DESIGN | one CPU core is busy for the 350 ms of each start on a PC |
 | PF14: The CPU does not draw pictures, gradients, arcs, carets, or anything turned | P2 | <span style='color:orange'>LATER</span> 2026-12-10 (the user: "can stay open for now - good enough at this time, but may need attention later"); was TODO | DESIGN | a page with any of them shows them only with the GPU's first frame, 370 ms after the rest |
 | PF12: The first frames on Windows' software adapter, the graphics card's after | P1 | <span style='color:gray'>CUT</span> the user 2026-12-10, after trying it: "software adapter drag is super slow, stick to card"; was TODO the user's idea 2026-12-09; tried 2026-12-10: the page at 206 ms on the software adapter, 483 on the card; the switch is not built | DESIGN | no page until the card's driver has made its device, 240 ms and more |
+| PF17: Small rises in GitHub's perf counts, kept for the end of a round | P3 | <span style='color:red'>TODO</span> found 2026-12-12; kept for one pass at the end of a round (the user 2026-12-12: "add the item to tracker to review later and continue with next features") | MEASURE | nothing a user sees: a still frame 18 instructions slower, a page's open 267 |
 
 ## The pasted ideas, each checked against TurboDot
 
@@ -1207,6 +1208,57 @@ ideas, and what the code says:
     it runs; in the design above it would draw only until the card is
     ready, about a third of a second. Told to the user; the ruling
     stands unless the user says otherwise.
+
+- P3 · <span style='color:red'>TODO</span> · **PF17: Small rises in GitHub's perf counts, kept for the end of a round.**
+  GitHub's perf job fails a push when a count rises more than 0.2 %.
+  The user, 2026-12-12, while Claude chased one such rise through three
+  rejected fixes: "If concerns about preliminary opt add the item to
+  tracker to review later and continue with next features. Faster and
+  more efficient to review and fix at end." So a red perf job gets its
+  cause named from the per-function lists on the `perf-data` branch
+  (`functions/<scenario>.txt`), and lands here with its numbers; one
+  pass over them all at the end of a round.
+  USER SEES: nothing; each rise is well under a microsecond.
+  Check: GitHub's perf job green on the pass's commit, or each rise
+  accepted by the user.
+  MEASURE, confidence high for the numbers, medium for the causes.
+  - GitHub's run of `5176b98` (2026-12-12: `set_items` finds each
+    item's key once, links code writes), against `0b76f48`:
+    - Leaving a page and coming back +0.27 % (98,762 to 99,027
+      instructions): glibc's freeing of memory +148 (`_int_free_*`,
+      `unlink_chunk`), `memcmp` +105, gogo's own code +12
+      (`frame_retained` +9, dropping the `Runtime` +3). Not found
+      further; the `Runtime` holds one list more (`link_labels`, the
+      Labels whose rich text holds a link).
+    - Opening the list page −5.74 % (1,836,722 to 1,731,230) and its
+      second open −5.60 %: the `set_items` fix ([todo-richtext.md](todo-richtext.md) RT4).
+  - GitHub's run of `fa57a44` (2026-12-12: a Label that shows Markdown,
+    clippy's tidy of the files the links touched), against `5176b98`:
+    - A still frame +1.10 % (1,643 to 1,661) and a slid frame +0.79 %
+      (2,286 to 2,304): TurboDot's `Program::frame_pages` alone, +18 of
+      its own code. The tidy (`4d9ca62`) wrote its loop over child pages
+      as `for &id in child_order.iter()` where it was an index loop; the
+      perf app has no child page, so either that loop's empty case costs
+      more or the compiler inlines something else there now. Not
+      proven. If it is the loop: the index loop back, with
+      `#[allow(clippy::needless_range_loop)]` and why.
+    - Leaving a page and coming back +0.57 % (99,027 to 99,588):
+      `frame_pages` +262 (the same +18 in each frame of the scenario),
+      glibc's freeing of memory +204, dropping the `Runtime`'s kept
+      Markdown parts (`Blocks` +38, `RichText` +38, the `Runtime` +10),
+      `frame_retained` +9.
+    - Opening the controls page +0.21 % (129,227 to 129,494): `memcpy`
+      +244 and `Runtime::new` +43. The `Runtime` has four fields more
+      for Markdown Labels (their sources, the theme's words they were
+      written with, a `Blocks` and a `RichText` kept so a write
+      allocates nothing), and a page's making copies the `Runtime`. To
+      try at the pass: the four in one boxed struct made at the first
+      `set_markdown`, so a page with no Markdown Label carries one
+      pointer.
+    - Compiling the controls page +0.12 % (2,976,501 to 2,979,995):
+      under the line, not looked at.
+  - Windows' and the packages' test jobs passed in both runs; the test
+    job on Linux and macOS red as before (SV119).
 
 ## What is out there
 
