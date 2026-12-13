@@ -1,0 +1,68 @@
+// Recipes about text: a sentence with a link, Markdown on a Label and on
+// a Document, a text theme with a dark look of its own, a reply that
+// arrives a word at a time, and the reader's selection.
+uses "look.gogo"
+
+// `surface`, `text` and `border` are gogo's colors that turn with the
+// `dark` variant; these two are the page's own.
+$accent = #2060FF
+$tint = #EEF0F4
+
+// Every part of a Markdown text, in the page's colors.
+text_theme Reader spacing=12 {
+    h1 font_size=28, font_color=$accent
+    h2 font_size=20
+    link font_color=$accent, underline=false
+    quote italic=true
+    code_block background=$tint, corner_radius=6, padding=10
+    quote_bar color=$accent, width=4
+    rule color=border, height=2
+    list indent=28, bullet="–"
+    picture max_width=320, corner_radius=8, halign=center
+    table border_color=border, header_background=$tint, padding=6
+}
+
+// The dark look's own: warm headings, quotes upright.
+text_theme Night extends=Reader {
+    h1 font_color=#FFD27A
+    h2 font_color=#FFD27A
+    quote italic=false
+}
+
+theme {
+    text_theme = Reader
+}
+
+theme dark {
+    $accent = #8AB4F8
+    $tint = #2C2F38
+    text_theme = Night
+}
+
+style Link font_color=$accent, underline=true
+
+View textPage background=surface, padding=16 {
+    Column spacing=10, width=fill, height=fill {
+        // A sentence: `**…**` is bold, and the `Run` gives "cookbook"
+        // its look and its address.
+        Label intro wrap=true, width=fill, font_color=text, text=rich"""
+                Select words below with the mouse: **Ctrl+C** copies them.
+                Each part has a recipe in the [cookbook](cookbook).
+            """ {
+            Run cookbook .Link, url="https://github.com/nokola/storvald/blob/main/docs/COOKBOOK.md"
+        }
+        Row spacing=8 {
+            Button showSample .Plain text="Sample"
+            Button streamReply .Plain text="Stream a reply"
+            Button quoteSelection .Plain text="Quote the selection"
+            Toggle darkLook
+            Label text="Dark", font_color=text, valign=center
+        }
+        // Markdown code writes on a Label: the quote of a selection.
+        Label quoted wrap=true, width=fill, font_color=text,
+            text="Select words in the text, then quote them."
+        // A long text that scrolls itself. Code writes its Markdown.
+        Document sample width=fill, height=fill, padding=12,
+            font_color=text, on:run_activate=linkPressed
+    }
+}

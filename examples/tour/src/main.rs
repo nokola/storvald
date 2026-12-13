@@ -22,6 +22,7 @@ use turbodot_example_tour::home::HomePage;
 use turbodot_example_tour::screen_size::ScreenPage;
 use turbodot_example_tour::settings::SettingsPage;
 use turbodot_example_tour::shop::ShopPage;
+use turbodot_example_tour::text::TextPage;
 use turbodot_example_tour::ui::tour_list_page::{Handler, PAGE};
 use turbodot_example_tour::world::WorldPage;
 
@@ -34,7 +35,7 @@ impl Page<AppState> for TourListPage {
 
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
         match event.handler {
-            Handler::Home => host.nav.go(HomePage::default()),
+            Handler::Home => host.nav.go(HomePage),
             Handler::Edit => host.nav.go(EditPage::new(host.app.notes.len())),
             Handler::Settings => host.nav.go(SettingsPage),
             Handler::Help => host.nav.go(HelpPage),
@@ -47,6 +48,7 @@ impl Page<AppState> for TourListPage {
             Handler::World => host.nav.go(WorldPage::default()),
             Handler::Drawer => host.nav.go(DrawerPage::default()),
             Handler::Counter => host.nav.go(CounterPage::default()),
+            Handler::Text => host.nav.go(TextPage::default()),
         }
     }
 
@@ -128,6 +130,7 @@ mod tests {
         assert_opens::<WorldPage>(&mut program, LIST.world, 11.0);
         assert_opens::<DrawerPage>(&mut program, LIST.drawer, 12.0);
         assert_opens::<CounterPage>(&mut program, LIST.counter, 13.0);
+        assert_opens::<TextPage>(&mut program, LIST.text, 14.0);
     }
 
     #[test]

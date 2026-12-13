@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 #[cfg(feature = "gpu")]
 use gogo_ui::page::{PropKey, Value};
-use gogo_ui::rich::{RichStr, TextFormat};
+use gogo_ui::rich::{LinkId, RichStr, TextFormat};
 use gogo_ui::runtime::{Item, ItemKey, Resolved};
 use gogo_ui::{CommandSurface, EventList, FontKey, Mods, NO_NODE, NO_STR, NodeId, NodeName, PictureSurface, RectEpx, RepeatName, TextStyleName, ThemeName, Visibility};
 
@@ -118,6 +118,15 @@ impl PageUi {
         self.runtime.source_of(node)
     }
 
+    /// As `Runtime::link_url`: the address of the link `link` on a Label or
+    /// a Document, `None` for a link with none.
+    ///
+    /// Needed by an `on:run_activate=` handler that opens some addresses
+    /// itself (a page of the program) and leaves the rest to TurboDot.
+    pub fn link_url(&self, node: impl NodeName, link: LinkId) -> Option<&str> {
+        self.runtime.link_url(&self.page, node, link)
+    }
+
     /// As `Runtime::selected_places`: where the selection of the Document
     /// `node` starts and ends in the text code wrote on it.
     pub fn selected_places(&self, node: impl NodeName) -> Option<std::ops::Range<gogo_ui::SourceByte>> {
@@ -164,6 +173,16 @@ impl PageUi {
     #[inline]
     pub fn set_theme_text(&mut self, name: impl ThemeName, text: &str) {
         self.runtime.set_theme_text(&mut self.page, name, text);
+    }
+
+    /// Picks the page's theme variant: `"dark"` shows what the file's
+    /// `theme dark { … }` writes (its colors, its text theme), `""` the
+    /// file's defaults. Shows from the next frame. Each page has its own.
+    ///
+    /// Needed for a page the user turns dark, or one that follows the
+    /// device's dark mode.
+    pub fn set_theme_variant(&mut self, variant: &str) {
+        self.runtime.set_theme_variant(&self.page, variant);
     }
 
     /// Shows a picture made in code in `surface`, a `Surface

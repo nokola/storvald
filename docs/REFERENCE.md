@@ -392,7 +392,9 @@ and a file's `rich"…"` text in Reader's looks.
   everything under it. A Label's or a Document's own `text_theme=Plain`
   picks one for itself.
 - **A theme variant picks its own**: `theme dark { text_theme = Night }`.
-  Turned dark, every text is built again in Night's looks. A `$token` in
+  Turned dark (`rt.set_theme_variant(&page, "dark")`; in TurboDot,
+  `host.ui.set_theme_variant("dark")`, for one page), every text is built
+  again in Night's looks. A `$token` in
   a word (`font_color=$accent`) follows the variant too.
 - **Each word replaces gogo's look for its part**; a word not written
   keeps gogo's (`MarkdownFormats`, under Markdown).
@@ -4119,7 +4121,8 @@ View statusPage {
 - **No look of its own yet**: a `Run` has `hovered` and `held`, but code's
   words are no node, so a mouse over them changes nothing on screen.
 - A host of its own reads `rt.link_url(&page, label, link)` and opens the
-  address. A `set_text` after the rich text leaves no link to press.
+  address. A TurboDot handler reads it with `host.ui.link_url(label,
+  link)`. A `set_text` after the rich text leaves no link to press.
 
 **A format from a style.** A format code writes itself is the same in every
 theme. `TextFormat::of_style` names a style of the page's file instead:
@@ -4390,7 +4393,8 @@ host.frame(0.0);
   picture in a cell is made smaller to its column.
 - **A link is pressed as on a Label**: the Document's `on:run_activate=`
   hears the press first, then TurboDot opens the link's address;
-  `Runtime::link_url(&page, readme, LinkId(0))` reads it.
+  `Runtime::link_url(&page, readme, LinkId(0))` reads it (in TurboDot,
+  `host.ui.link_url(NAMES.readme, link)`).
 - **The reader selects its words with the mouse**: a press and a drag.
   A double click selects a word, a triple click its block (in a table,
   its cell), a shift click moves the selection's end there. A drag past the Document's top or
@@ -4442,6 +4446,12 @@ assert_eq!(host.rt.selected_words(&host.page, readme).as_deref(), Some("Read me\
   Scroll.
 - **Not built yet**: a text its file writes, editing, and a file of
   gigabytes (docs/todo-richtext.md, RT7).
+
+The tour's text page (`examples/tour/ui/text_page.gogo`, opened from the
+list of `cargo run -p turbodot-example-tour`) shows all of this at work:
+a sample with every part, a text theme with a dark look of its own, a
+reply that arrives a word at a time, and a quote of the selection.
+COOKBOOK.md has a recipe for each.
 
 You can now show a Markdown file of megabytes, a log that grows, or an
 AI's reply word by word, with the first lines on screen at the next

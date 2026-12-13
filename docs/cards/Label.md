@@ -9,3 +9,11 @@ behind the text, as on any box.
 Label title text="Brush size", font_size=18, font_color=text
 Label row text="Round brush", font_size=15, padding=8
 ```
+
+A Label shows rich text too. `text=rich"…"` reads Markdown's marks: `**bold**`, `*italic*`, and `[words](name)` with a `Run` child that gives the words a look, a press or an address. Code writes Markdown on any Label with `set_markdown`, each part in the Label's `text_theme`. A long text belongs on a `Document`, which lays out only what is in view and lets the reader select and copy.
+
+```
+Label saved wrap=true, width=fill, text=rich"Saved to **notes.md**. [Open it](open)" {
+    Run open font_color=#2060FF, underline=true, on:activate=openNotes
+}
+```

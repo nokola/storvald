@@ -1,0 +1,9 @@
+A long text that code writes, shown a block at a time: a Markdown file, a log, an AI's reply that grows a few words at a time. Only the blocks near its view are laid out, so a file of megabytes shows its first lines at the next frame. Code writes its text with `set_markdown`, `set_text` (a block a line) or `append_markdown` (words added to the end); its text theme gives each part its look.
+
+```
+Document notes width=fill, height=fill, padding=12, on:run_activate=linkPressed {
+    Label title text="Changes", font_size=24
+}
+```
+
+It scrolls itself, as a List does: never put it in a `Scroll`. Nodes written inside it stack above its text and scroll with it. The reader selects its words with the mouse (a drag, a double or triple click) or a held finger, and copies them with Ctrl+C; code reads the selection with `selected_source` (as written) and `selected_words` (as copied). A press on a link reaches `on:run_activate=` first, then TurboDot opens its address. `selection_color=` paints the highlight; `bars=` takes a Scroll's words.

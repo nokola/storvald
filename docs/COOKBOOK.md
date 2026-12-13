@@ -3385,6 +3385,343 @@ The text shows in the new font in the frame of the tap.
 
 ---
 
+## How do I put a bold word or a link in a sentence?
+
+Write the Label's text as a **sentence**: `rich` before its string. The
+words wrap as one text, and Markdown's marks give words their looks:
+
+```kdl
+style Link font_color=#8AB4F8, underline=true
+
+View helpPage {
+    Label helpBody wrap=true, width=fill, text=rich"""
+            Add a note with the **first button**.
+            Pick a language in the [settings](settings).
+            Read the [guide](guide) on the web.
+        """ {
+        Run settings .Link, on:activate=openSettings
+        Run guide .Link, url="https://example.com/guide", on:activate=openGuide
+    }
+}
+```
+
+- `**words**` is bold, `*words*` italic.
+- `[words](settings)` gives the words the look of the Label's `Run`
+  named `settings`. A `Run` takes no room: it holds a look, the
+  `hovered` and `held` states, a press and an address.
+- `on:activate=openSettings` runs a handler when the words are tapped
+  or clicked:
+
+```rust
+// A tap on the words "settings" in the sentence.
+Handler::OpenSettings => host.nav.go(SettingsPage),
+```
+
+- `url="https://…"` opens the address in the system's browser, with no
+  code. A handler on the same `Run` runs first, and can keep it closed
+  with `event.prevent_default()`.
+- The sentence is translated as one text, marks and all, so a language
+  with another word order keeps the link on the right words.
+
+The help page of the tour (`examples/tour/ui/help_page.gogo`) is this
+recipe. REFERENCE.md, "Rich text in a `.gogo` file", has every mark,
+pictures between the words, and values (`{$file_name}`).
+
+---
+
+## How do I show Markdown on a Label?
+
+A text your code has at run time (a note, a short reply, a quote) is
+Markdown: `set_markdown` shows it on any Label, its stars and hashes
+read as marks.
+
+```kdl
+View textPage {
+    Label quoted wrap=true, width=fill,
+        text="Select words in the text, then quote them."
+}
+```
+
+The tour's text page quotes what the reader selected:
+
+```rust
+host.ui.set_markdown(NAMES.quoted, &self.quote);
+```
+
+- The file's `text=` shows until code writes.
+- **Each part takes the Label's text theme's look** (next recipe), or
+  gogo's, made from the Label's own size and color.
+- **Markdown code writes runs nothing.** Its links open their addresses;
+  `[words](name)` never reaches a `Run`, and `{$name}` shows as written.
+  A reply from a server cannot press your buttons.
+- `set_text` after it shows plain text again.
+- A long text belongs on a `Document` (below): a Label lays its whole
+  text out at once.
+
+---
+
+## How do I give Markdown my app's look?
+
+A **text theme** gives each part of a rich text its look, once for the
+whole page: headings, code, links, quotes, and on a Document its blocks
+of code, rules, lists, pictures and tables. The dark variant of the
+theme can pick its own:
+
+```kdl
+$accent = #2060FF
+$tint = #EEF0F4
+
+// Every part of a Markdown text, in the page's colors.
+text_theme Reader spacing=12 {
+    h1 font_size=28, font_color=$accent
+    h2 font_size=20
+    link font_color=$accent, underline=false
+    quote italic=true
+    code_block background=$tint, corner_radius=6, padding=10
+    quote_bar color=$accent, width=4
+    rule color=border, height=2
+    list indent=28, bullet="–"
+    picture max_width=320, corner_radius=8, halign=center
+    table border_color=border, header_background=$tint, padding=6
+}
+
+// The dark look's own: warm headings, quotes upright.
+text_theme Night extends=Reader {
+    h1 font_color=#FFD27A
+    h2 font_color=#FFD27A
+    quote italic=false
+}
+
+theme {
+    text_theme = Reader
+}
+
+theme dark {
+    $accent = #8AB4F8
+    $tint = #2C2F38
+    text_theme = Night
+}
+
+View textPage background=surface {
+    Column width=fill, height=fill {
+        Toggle darkLook
+        Document sample width=fill, height=fill, font_color=text
+    }
+}
+```
+
+- **A part it writes nothing for keeps gogo's look**, made from the
+  text's own size and color: a heading 1 twice the size and bold.
+- **`extends=Reader`** starts from Reader's words; the nearer block's
+  word wins.
+- **The nearest pick wins**: the page's `theme { text_theme = … }`, a
+  box's `theme text_theme=…` line, a Label's or a Document's own
+  `text_theme=`.
+- `surface`, `text` and `border` are gogo's colors that turn with the
+  `dark` variant; `$accent` turns because `theme dark` writes it again.
+
+The page turns dark when the user flips its switch, a `Toggle
+darkLook` beside its buttons:
+
+```rust
+// The switch says its new side in its change; the page's
+// colors and its text theme turn with it.
+Handler::DarkLook => {
+    if let EventKind::Change(Value::VBool(is_dark)) = event.kind {
+        host.ui.set_theme_variant(if is_dark { "dark" } else { "" });
+    }
+}
+```
+
+Every text is built again in Night's looks at the next frame. Each page
+has its own variant: a program that turns dark turns each page.
+
+---
+
+## How do I show a long text or a file?
+
+A **Document** shows a long text your code writes: a Markdown file, a
+log, a help text of many pages. It lays out only the blocks near its
+view, so a file of megabytes shows its first lines at the next frame.
+
+```kdl
+View textPage {
+    Document sample width=fill, height=fill, padding=12
+}
+```
+
+The tour's text page shows a Markdown file it builds in:
+
+```rust
+/// A Markdown file with every part a text shows (`ui/text_sample.md`).
+pub const SAMPLE: &str = include_str!("../ui/text_sample.md");
+```
+
+```rust
+// The text shows from the page's first frame.
+fn loaded(&mut self, host: &mut Host<AppState>) {
+    host.ui.set_markdown(NAMES.sample, SAMPLE);
+}
+```
+
+- **It scrolls itself**, with the wheel, a finger and its bar. Never put
+  it in a `Scroll`.
+- `set_text` shows plain text, a block a line: a log, a file of code.
+- **A file with pictures beside it**: `set_markdown_in(NAMES.sample,
+  &text, folder)` reads `![Our lake](lake.jpg)` from that folder.
+- Nodes written inside the Document (a title) stack above its text and
+  scroll with it.
+- `host.ui.source_of(NAMES.sample)` gives back the text code wrote.
+
+---
+
+## How do I show a reply as it arrives?
+
+An AI's reply comes a few words at a time. `append_markdown` adds the
+new words to the end of a Document: only the last block is laid out
+again, however long the text above it.
+
+The tour's text page plays a reply a word at a time. The button starts
+it with an empty text:
+
+```rust
+// The reply starts empty and grows in `frame`.
+Handler::StreamReply => {
+    host.ui.set_markdown(NAMES.sample, "");
+    self.reply_left = REPLY;
+}
+```
+
+Each frame adds the next piece:
+
+```rust
+// Once a frame while the page is drawn: adds the reply's next
+// piece, up to the next space, every `PIECE_SEC`.
+fn frame(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
+    if self.reply_left.is_empty() {
+        return;
+    }
+    self.until_piece_sec -= dt_sec;
+    if self.until_piece_sec > 0.0 {
+        return;
+    }
+    self.until_piece_sec = PIECE_SEC;
+    let end: usize = self.reply_left.find(' ').map_or(self.reply_left.len(), |space| space + 1);
+    let (piece, rest) = self.reply_left.split_at(end);
+    host.ui.append_markdown(NAMES.sample, piece);
+    self.reply_left = rest;
+}
+```
+
+- **The reader's selection stays** while the reply grows.
+- `needs_frames` keeps frames coming while the reply arrives; the page
+  asks for none once it is whole.
+
+---
+
+## How do I let the reader select, copy and quote?
+
+A Document lets the reader select its words, with nothing to write:
+
+- **With the mouse**: a press and a drag. A double click selects a word,
+  a triple click its block, a shift click moves the selection's end.
+- **With a finger**: hold a word for half a second. Handles show at the
+  ends of the selection, and the edit bar offers Copy and All.
+- **On the keyboard**: Ctrl+A selects the whole text, Ctrl+C copies it.
+  A copy gives the words as they show: no stars, no bullets, a tab
+  between a table's cells.
+
+Code reads the selection. `selected_source` gives it as written, marks
+and all; `selected_words` gives the words a copy gives. The tour's text
+page quotes it on a Label:
+
+```rust
+/// Shows the reader's selection on the quote Label as a Markdown
+/// quote, with its marks: a bold word stays bold.
+fn quote_selection(&mut self, host: &mut Host<AppState>) {
+    let Some(source) = host.ui.selected_source(NAMES.sample) else {
+        host.ui.set_text(NAMES.quoted, "Select words in the text first.");
+        return;
+    };
+    self.quote.clear();
+    for line in source.lines() {
+        self.quote.push_str("> ");
+        self.quote.push_str(line);
+        self.quote.push('\n');
+    }
+    host.ui.set_markdown(NAMES.quoted, &self.quote);
+}
+```
+
+- `selection_color=` on the Document paints the highlight.
+- A Label's words cannot be selected yet: a text to select belongs on a
+  Document.
+
+---
+
+## How do I show pictures and tables in Markdown?
+
+Write them as Markdown writes them. The tour's sample
+(`examples/tour/ui/text_sample.md`) ends with both:
+
+```markdown
+| Part | Its line in a text theme | Shown on |
+|:---|:---:|---:|
+| a heading | `h1` to `h6` | a Label, a Document |
+| a block of code | `code_block` | a Document |
+
+![Hills at dawn](res://ui/pictures/hills.png)
+```
+
+- **`res://…` is built into the program**: every `.md` file under the
+  crate's folder puts the pictures it names into the build, so they
+  show in the text's first frame.
+- **A file's picture** (`lake.jpg`) is read from the folder
+  `set_markdown_in` names. **A web picture** (`https://…`) is fetched by
+  TurboDot on a thread (its `web_pictures` feature, on by default). Its
+  words show until it lands; then the text shows the picture, and what
+  the reader looks at stays still.
+- A picture is never made bigger than its file; the text theme's
+  `picture max_width=` and `max_height=` make it smaller.
+- **A table on a Document is a grid**: `:---:` centers a column, `---:`
+  puts it at the right. Its head row is bold. A copy gives a tab between
+  cells, so a spreadsheet takes it pasted.
+- `~~words~~` draws a line through the words.
+
+---
+
+## How do I handle a link in Markdown myself?
+
+A link in Markdown opens its address in the browser, with no code. A
+link that should open a page of your program gets an address of your
+own, `[settings](tour:settings)`, and the Document's `on:run_activate=`
+handler opens it:
+
+```kdl
+View textPage {
+    Document sample width=fill, height=fill, on:run_activate=linkPressed
+}
+```
+
+```rust
+// A link whose address names a page of the program opens
+// it here. Any other address opens in the browser.
+Handler::LinkPressed(link) => {
+    if host.ui.link_url(NAMES.sample, link) == Some("tour:settings") {
+        event.prevent_default();
+        host.nav.go(SettingsPage);
+    }
+}
+```
+
+- The handler hears the link's id: its place among the text's links,
+  from `LinkId(0)`. `link_url` reads its address.
+- `event.prevent_default()` keeps TurboDot from opening the address.
+  Without it the address opens after the handler.
+- The same works on a Label that shows Markdown.
+
+---
+
 ## How do I pin something to a screen corner or edge?
 
 Say *where* with `halign`/`valign`, push off the edge with margins — on a

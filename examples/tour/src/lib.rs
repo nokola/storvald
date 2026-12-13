@@ -418,6 +418,120 @@ pub mod help {
     }
 }
 
+/// Recipes "How do I show Markdown on a Label", "How do I give Markdown
+/// my app's look", "How do I show a long text or a file", "How do I show
+/// a reply as it arrives", "How do I let the reader select and quote" and
+/// "How do I handle a link in Markdown myself": the text page
+/// (`ui/text_page.gogo`).
+pub mod text {
+    use turbodot::gogo::Value;
+    use turbodot::prelude::*;
+
+    use crate::AppState;
+    use crate::settings::SettingsPage;
+    use crate::ui::text_page::{Handler, NAMES, PAGE};
+
+    /// A Markdown file with every part a text shows (`ui/text_sample.md`).
+    pub const SAMPLE: &str = include_str!("../ui/text_sample.md");
+
+    /// A reply as an AI writes it, a few words at a time.
+    pub const REPLY: &str = "## A reply\n\nIt arrives **a few words** at a time. Each piece goes on the end, and only the last block is laid out again.\n\n- a first point\n- a second point\n";
+
+    /// Time between two pieces of a reply.
+    pub const PIECE_SEC: f32 = 0.05;
+
+    #[derive(Default)]
+    pub struct TextPage {
+        /// Part of `REPLY` not shown yet; empty while no reply arrives.
+        reply_left: &'static str,
+        /// Time until the reply's next piece.
+        until_piece_sec: f32,
+        /// What the quote Label shows: kept, so a quote fills the room the
+        /// last one had.
+        quote: String,
+    }
+
+    impl TextPage {
+        /// Shows the reader's selection on the quote Label as a Markdown
+        /// quote, with its marks: a bold word stays bold.
+        fn quote_selection(&mut self, host: &mut Host<AppState>) {
+            let Some(source) = host.ui.selected_source(NAMES.sample) else {
+                host.ui.set_text(NAMES.quoted, "Select words in the text first.");
+                return;
+            };
+            self.quote.clear();
+            for line in source.lines() {
+                self.quote.push_str("> ");
+                self.quote.push_str(line);
+                self.quote.push('\n');
+            }
+            host.ui.set_markdown(NAMES.quoted, &self.quote);
+        }
+    }
+
+    impl Page<AppState> for TextPage {
+        const PAGE: &'static BuiltPage = &PAGE;
+        type Handler = Handler;
+
+        // The text shows from the page's first frame.
+        fn loaded(&mut self, host: &mut Host<AppState>) {
+            host.ui.set_markdown(NAMES.sample, SAMPLE);
+        }
+
+        fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
+            match event.handler {
+                Handler::ShowSample => {
+                    self.reply_left = "";
+                    host.ui.set_markdown(NAMES.sample, SAMPLE);
+                }
+                // The reply starts empty and grows in `frame`.
+                Handler::StreamReply => {
+                    host.ui.set_markdown(NAMES.sample, "");
+                    self.reply_left = REPLY;
+                }
+                Handler::QuoteSelection => self.quote_selection(host),
+                // The switch says its new side in its change; the page's
+                // colors and its text theme turn with it.
+                Handler::DarkLook => {
+                    if let EventKind::Change(Value::VBool(is_dark)) = event.kind {
+                        host.ui.set_theme_variant(if is_dark { "dark" } else { "" });
+                    }
+                }
+                // A link whose address names a page of the program opens
+                // it here. Any other address opens in the browser.
+                Handler::LinkPressed(link) => {
+                    if host.ui.link_url(NAMES.sample, link) == Some("tour:settings") {
+                        event.prevent_default();
+                        host.nav.go(SettingsPage);
+                    }
+                }
+            }
+        }
+
+        // Once a frame while the page is drawn: adds the reply's next
+        // piece, up to the next space, every `PIECE_SEC`.
+        fn frame(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
+            if self.reply_left.is_empty() {
+                return;
+            }
+            self.until_piece_sec -= dt_sec;
+            if self.until_piece_sec > 0.0 {
+                return;
+            }
+            self.until_piece_sec = PIECE_SEC;
+            let end: usize = self.reply_left.find(' ').map_or(self.reply_left.len(), |space| space + 1);
+            let (piece, rest) = self.reply_left.split_at(end);
+            host.ui.append_markdown(NAMES.sample, piece);
+            self.reply_left = rest;
+        }
+
+        // Frames keep coming while a reply arrives.
+        fn needs_frames(&self, _app: &AppState) -> bool {
+            !self.reply_left.is_empty()
+        }
+    }
+}
+
 /// Recipe "Where does work go that is the whole program's" (what each
 /// page does itself at a pause): a board of photos
 /// (`ui/collage_page.gogo`).
@@ -1109,7 +1223,7 @@ pub mod built_names {
 mod tests {
     use std::sync::Arc;
 
-    use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA, EventList, Mods, RectEpx, Touch};
+    use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA, EventList, Key, Mods, RectEpx, Touch};
     use turbodot::prelude::*;
     use turbodot::screen::{EdgesEpx, Screen, SizeEpx};
     use turbodot::{FixedDeviceFacts, PlatformAsk, Program, SavedPages};
@@ -1126,6 +1240,7 @@ mod tests {
     use crate::gallery::GalleryPage;
     use crate::help::HelpPage;
     use crate::shop::ShopPage;
+    use crate::text::{REPLY, SAMPLE, TextPage};
     use crate::toast::ToastPage;
     use crate::welcome::WelcomePage;
     use crate::ui::{LampAnim, LampNames, OptionSwitchArrangement, OptionSwitchNames};
@@ -1268,6 +1383,162 @@ mod tests {
         // The page holds the style's words beside the style it follows.
         let link: TextFormat = TextFormat { color: Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0x8AB4F8)), is_underlined: true, ..TextFormat::of_style(ui::help_page::TextStyle::Link) };
         assert_eq!(words, vec![("Read the ".to_string(), TextFormat::PLAIN), ("guide".to_string(), link)]);
+    }
+
+    const TEXT: ui::text_page::Names = ui::text_page::NAMES;
+
+    /// The text page open, its first frames drawn.
+    fn on_the_text_page() -> Program<AppState> {
+        let mut program: Program<AppState> = started();
+        program.go(TextPage::default());
+        let_the_slides_end(&mut program);
+        program
+    }
+
+    /// Ctrl+A on the text page's Document: its whole text selected.
+    fn select_the_whole_text(program: &mut Program<AppState>) {
+        program.tap(TEXT.sample, 2.0);
+        program.key(Key::Char('a'), Mods::CTRL);
+        frame(program, 0.016);
+    }
+
+    /// The text page shows its sample at its first frame: the Document
+    /// holds the Markdown as written, and the reader's copy is its words,
+    /// with no marks.
+    ///
+    /// Red when the page's `loaded` writes no text, or the Document shows
+    /// its marks.
+    #[test]
+    fn the_text_page_shows_its_sample() {
+        let mut program: Program<AppState> = on_the_text_page();
+        select_the_whole_text(&mut program);
+        assert!(program.with_page::<TextPage>(|_, host| {
+            assert_eq!(host.ui.source_of(TEXT.sample), Some(SAMPLE));
+            let words: String = host.ui.selected_words(TEXT.sample).expect("Ctrl+A selects the whole text");
+            assert!(words.starts_with("Text in Markdown\n\nA bold word, an italic one, a line through, and code in a line."), "{words}");
+            assert!(!words.contains("**") && !words.contains("~~"), "a copy has no marks: {words}");
+        }));
+    }
+
+    /// A reply arrives on the text page a word at a time, then stops
+    /// asking for frames.
+    ///
+    /// Red when `append_markdown` loses a piece, or the page asks for
+    /// frames after the reply is whole.
+    #[test]
+    fn a_reply_arrives_on_the_text_page_a_word_at_a_time() {
+        let mut program: Program<AppState> = on_the_text_page();
+        program.tap(TEXT.stream_reply, 2.0);
+        let mut frames: u32 = 0;
+        let mut shown: String = String::new();
+        while frames < 1000 {
+            frame(&mut program, 0.016);
+            frames += 1;
+            assert!(program.with_page::<TextPage>(|_, host| shown = host.ui.source_of(TEXT.sample).unwrap_or("").to_string()));
+            assert!(REPLY.starts_with(&shown), "each frame shows the reply's start: {shown:?}");
+            if shown == REPLY {
+                break;
+            }
+        }
+        assert_eq!(shown, REPLY, "the whole reply arrives");
+        assert!(frames > 20, "a piece at a time, not whole: {frames} frames");
+        assert!(!frame(&mut program, 0.016), "no more frames asked once the reply is whole");
+    }
+
+    /// "Quote the selection" shows the reader's selection on a Label as a
+    /// Markdown quote, its marks kept.
+    ///
+    /// Red when `selected_source` loses the marks, or a Label shows no
+    /// Markdown code writes.
+    #[test]
+    fn the_text_page_quotes_the_selection_with_its_marks() {
+        let mut program: Program<AppState> = on_the_text_page();
+        select_the_whole_text(&mut program);
+        program.tap(TEXT.quote_selection, 3.0);
+        frame(&mut program, 0.016);
+        let quote: String = SAMPLE.lines().map(|line| format!("> {line}\n")).collect();
+        assert!(program.with_page::<TextPage>(|_, host| {
+            assert_eq!(host.ui.source_of(TEXT.quoted), Some(quote.as_str()));
+            let shown: &str = host.ui.text_of(TEXT.quoted).expect("the quote shows");
+            assert!(shown.contains("Text in Markdown") && !shown.contains("**"), "the quote reads as Markdown: {shown}");
+        }));
+    }
+
+    /// The dark switch turns the text page dark, and the dark variant's
+    /// text theme (`Night`) gives a quote its upright look.
+    ///
+    /// Red when a page's theme variant picks no text theme of its own.
+    #[test]
+    fn the_dark_switch_picks_the_dark_text_theme() {
+        let mut program: Program<AppState> = on_the_text_page();
+        let quote_is_italic = |program: &mut Program<AppState>| {
+            let mut is_italic: Option<bool> = None;
+            assert!(program.with_page::<TextPage>(|_, host| {
+                let shown: RichStr<'_> = host.ui.rich_of(TEXT.quoted).expect("a rich text");
+                is_italic = shown.spans().find(|(bytes, _)| shown.text()[bytes.clone()].contains("words")).map(|(_, format)| shown.format(format).is_italic);
+            }));
+            is_italic.expect("the quote's words show")
+        };
+        assert!(program.with_page::<TextPage>(|_, host| host.ui.set_markdown(TEXT.quoted, "> quoted words")));
+        frame(&mut program, 0.016);
+        assert!(quote_is_italic(&mut program), "Reader's quote is italic");
+        program.tap(TEXT.dark_look, 2.0);
+        let_the_slides_end(&mut program);
+        frame(&mut program, 0.5);
+        assert!(!quote_is_italic(&mut program), "Night's quote is upright");
+    }
+
+    /// The text page drawn light and dark, its plate in gogo's `surface`
+    /// color of each. Leaves pictures at `target/pictures/text_page.png`,
+    /// `text_page_dark.png` and `text_page_end.png` (its table and its
+    /// picture), for a look by eye.
+    ///
+    /// Red when the dark variant leaves the page's plate light, the page
+    /// draws nothing, or a picture the build holds that only a text names
+    /// is never uploaded.
+    #[test]
+    #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+    fn the_text_page_is_drawn_light_and_dark() {
+        const WINDOW_EPX: SizeEpx = SizeEpx::new(960.0, 640.0);
+        let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
+        let pictures: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures");
+        std::fs::create_dir_all(pictures).expect("a folder for the pictures");
+        let mut program: Program<AppState> = on_the_text_page();
+        for (file, plate) in [("text_page.png", [0xFB, 0xFA, 0xF7, 255]), ("text_page_dark.png", [0x1E, 0x1F, 0x22, 255])] {
+            program.frame(WINDOW_EPX, 0.016);
+            let picture: turbodot::Picture = gpu.draw_program(&mut program).expect("the pages are drawn");
+            picture.save_png(&std::path::Path::new(pictures).join(file)).expect("the picture is saved");
+            assert_eq!(picture.at(4, 4), plate, "{file}: the page's plate");
+            program.tap(TEXT.dark_look, 2.0);
+            let_the_slides_end(&mut program);
+            program.frame(WINDOW_EPX, 0.5);
+        }
+        // The sample's end, light again: its table and its picture.
+        assert!(program.with_page::<TextPage>(|_, host| host.ui.set_scroll(TEXT.sample, PointEpx::new(0.0, 100_000.0))));
+        for _ in 0..3 {
+            program.frame(WINDOW_EPX, 0.016);
+        }
+        let picture: turbodot::Picture = gpu.draw_program(&mut program).expect("the pages are drawn");
+        picture.save_png(&std::path::Path::new(pictures).join("text_page_end.png")).expect("the picture is saved");
+        // The picture the build holds shows: its sun's pale yellow is in
+        // no other part of the page.
+        const SUN: [u8; 4] = [255, 236, 180, 255];
+        let is_sun_shown: bool = (0..640).any(|y| (0..960).any(|x| picture.at(x, y) == SUN));
+        assert!(is_sun_shown, "the sample's picture is drawn");
+    }
+
+    /// A press on the text's link to the settings opens the settings
+    /// page in code, and asks the device to open no address.
+    ///
+    /// Red when a Document's `on:run_activate=` handler is not run, or
+    /// `prevent_default` leaves the address to open.
+    #[test]
+    fn a_link_in_the_text_opens_a_page_of_the_program() {
+        let mut program: Program<AppState> = on_the_text_page();
+        program.tap_link(TEXT.sample, LinkId(0), 2.0);
+        let_the_slides_end(&mut program);
+        assert!(program.is_drawn::<crate::settings::SettingsPage>());
+        assert_eq!(program.take_platform_ask(), None, "the handler kept the address closed");
     }
 
     /// A tap on the words of a link code wrote with an address opens it,

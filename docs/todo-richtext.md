@@ -90,9 +90,10 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT17: A Row is as tall as its wrapping Label measured with no width | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13; <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build the fix; found 2026-12-13 while checking pictures; GitHub's run of `42825b3`: tests passed, perf red (a page's first frame 3 to 7 % dearer), cause in todo-perf.md PF17; was TODO | BUG | a Label with a picture in a Row stands as tall as the whole picture, with empty room under the smaller picture it shows |
 | RT18: Drawn bold smears small letters | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13; <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): the outline bold, FanRust's text tool included; found 2026-12-13 in Storvald's skills page; was TODO | BUG | at 14 px a bold word's letters are a pixel taller and wider all round, the holes in "e" and "a" filled in |
 | RT19: A word that turns bold keeps its width | P2 | <span style='color:red'>TODO</span> the user 2026-12-13: an idea, to be talked over after RT18 and RT20 are built, with RT14 | DESIGN | with a real bold face, a tab whose words turn bold when picked grows, and pushes or overlaps the tab beside it |
-| RT20: Rich text has no recipe, no example to run and no card | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build the tour's Text page, the recipes and the cards | DOC | a reader learns rich text, Markdown, text themes and the Document only from REFERENCE.md; nothing shows them running |
+| RT20: Rich text has no recipe, no example to run and no card | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13; <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build the tour's Text page, the recipes and the cards; a web picture left out of the sample (tests use no network); was TODO | DOC | a reader learns rich text, Markdown, text themes and the Document only from REFERENCE.md; nothing shows them running |
 | RT21: Code in Markdown is not in a monospace font | P3 | <span style='color:red'>TODO</span> PROPOSED by Claude 2026-12-13, not agreed | DESIGN | in Storvald's skills page, columns lined up with spaces inside a code block do not line up |
 | RT22: A task's box in Markdown is a letter most fonts lack | P2 | <span style='color:red'>TODO</span> found 2026-12-13 by Claude in the tour's Text page; PROPOSED by Claude, not agreed: gogo draws the box itself | DESIGN | `- [ ] a task` shows an empty box where its box should be, in any program whose fonts have no ☐ (Roboto has none) |
+| RT23: A picture the build holds never shows in a TurboDot text | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-13; found 2026-12-13 by Claude in the tour's Text page; was TODO | BUG | `![Hills](res://ui/pictures/hills.png)` in Markdown, or in a `rich"…"` text, shows empty room where the picture should be |
 
 ## The points
 
@@ -3404,7 +3405,7 @@ For goal 5, PROPOSED by Claude, not agreed:
   it was.
   DESIGN, confidence medium.
 
-- P2 · <span style='color:red'>TODO</span> · **RT20: Rich text has no recipe, no example to run and no card.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **RT20: Rich text has no recipe, no example to run and no card.**
   REFERENCE.md describes every rich-text feature, and the docs test
   builds its examples. COOKBOOK.md has no recipe for any of them; the
   tour (`examples/tour`) shows only the help page's sentence with two
@@ -3433,6 +3434,30 @@ For goal 5, PROPOSED by Claude, not agreed:
   DOC, confidence high.
   - DECIDED 2026-12-13 (the user): "build all thr tour, cookbook,
     cards".
+  - DONE 2026-12-13 (Claude): the tour's Text page
+    (`examples/tour/ui/text_page.gogo`, `ui/text_sample.md`, a picture
+    `ui/pictures/hills.png` made for it; its button "Text" on the
+    window's list). Its sample has every part but a web picture: the
+    tests use no network, and the recipe tells of web pictures in words.
+    The dark switch is a `Toggle` on the page; `host.ui.set_theme_variant`
+    and `host.ui.link_url` are new in TurboDot for it. Eight COOKBOOK
+    recipes, their Rust cut from the tour: a sentence with a link,
+    Markdown on a Label, a text theme with a dark look, a long text, a
+    reply as it arrives, select and quote, pictures and tables, a link
+    handled in code. Cards: `Document.md`, `Run.md`,
+    `keyword/text_theme.md`, and rich text in `Label.md`; REFERENCE
+    points to the page. Checks: 5 tour tests (the sample, a reply, a
+    quote, the dark text theme, a link to a page), each red with its
+    mechanism broken (3 tried), and the GPU test
+    `the_text_page_is_drawn_light_and_dark`, which leaves its pictures in
+    `target/pictures`. Found while building: RT22 (a task's box) and RT23
+    (a built picture in a text never shown), and in FanRust's
+    docs/todo-storvald.md SV157 (dark for a whole program) and SV158 (a
+    Toggle's handler takes no value). Storvald's full run 2,236 passed,
+    its packages run 1,905 and FanRust's 2,896; the count file unchanged;
+    clippy clean on changed lines, and 5 older warnings in TurboDot's
+    `pages.rs` and the tour's `main.rs` fixed; the GPU tests of the tour
+    and of Storvald passed on this PC (Vulkan).
 
 - P3 · <span style='color:red'>TODO</span> · **RT21: Code in Markdown is not in a monospace font.**
   A text theme's `code font=` names the font for code (RT9). Storvald
@@ -3466,6 +3491,26 @@ For goal 5, PROPOSED by Claude, not agreed:
   font in its window as Storvald does, or a TurboDot call both use
   (`Program::add_system_symbol_font`).
   DESIGN, confidence high.
+
+- P1 · <span style='color:lightgreen'>DONE</span> · **RT23: A picture the build holds never shows in a TurboDot text.**
+  A picture the build holds (`res://…`) is decoded and sent to the GPU in
+  the first frame whose draws name it (`PictureLoader::upload_for_draws`,
+  `crates/turbodot/src/pictures.rs`). The draws a frame names were read
+  from `Draw::Image` alone (`PageStack::wanted_images`, `pages.rs`). A
+  picture in a text (Markdown's `![words](res://…)` on a Label or a
+  Document) is a box in a `Draw::RichText`'s line, so it was never sent.
+  REFERENCE says such a picture "shows in the text's first frame".
+  USER SEES: empty room the picture's size where the picture should be,
+  on every frame.
+  Check: `the_text_page_is_drawn_light_and_dark` (the tour, a GPU test)
+  finds the sample picture's sun in the page's picture.
+  BUG, confidence high.
+  - DONE 2026-12-13 (Claude): a page's wanted pictures are read from
+    picture nodes and from texts' lines alike (`add_drawn_pictures`,
+    `pages.rs`). The walk runs only while some picture the build holds
+    waits for its upload. The check is red without the fix. A sentence's
+    `{name}` picture was never hit: it is a node, drawn as a picture
+    node is.
 
 ## What is out there
 

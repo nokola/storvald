@@ -33,6 +33,7 @@ View tourListPage background=$back, padding=16 {
             }
             row {
                 Button counter .Plain text="Counter: a widget with code"
+                Button text .Plain text="Text: Markdown, a reply, a selection"
             }
         }
     }
