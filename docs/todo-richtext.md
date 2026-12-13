@@ -91,8 +91,8 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT18: Drawn bold smears small letters | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13; <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): the outline bold, FanRust's text tool included; found 2026-12-13 in Storvald's skills page; was TODO | BUG | at 14 px a bold word's letters are a pixel taller and wider all round, the holes in "e" and "a" filled in |
 | RT19: A word that turns bold keeps its width | P2 | <span style='color:red'>TODO</span> the user 2026-12-13: an idea, to be talked over after RT18 and RT20 are built, with RT14 | DESIGN | with a real bold face, a tab whose words turn bold when picked grows, and pushes or overlaps the tab beside it |
 | RT20: Rich text has no recipe, no example to run and no card | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13; <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build the tour's Text page, the recipes and the cards; a web picture left out of the sample (tests use no network); was TODO | DOC | a reader learns rich text, Markdown, text themes and the Document only from REFERENCE.md; nothing shows them running |
-| RT21: Code in Markdown is not in a monospace font | P3 | <span style='color:red'>TODO</span> PROPOSED by Claude 2026-12-13, not agreed | DESIGN | in Storvald's skills page, columns lined up with spaces inside a code block do not line up |
-| RT22: A task's box in Markdown is a letter most fonts lack | P2 | <span style='color:red'>TODO</span> found 2026-12-13 by Claude in the tour's Text page; PROPOSED by Claude, not agreed: gogo draws the box itself | DESIGN | `- [ ] a task` shows an empty box where its box should be, in any program whose fonts have no ☐ (Roboto has none) |
+| RT21: Code in Markdown is not in a monospace font | P3 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build as proposed; was TODO PROPOSED by Claude 2026-12-13 | DESIGN | in Storvald's skills page, columns lined up with spaces inside a code block do not line up |
+| RT22: A task's box in Markdown is a letter most fonts lack | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build as proposed, gogo draws the box itself; found 2026-12-13 by Claude in the tour's Text page; was TODO | DESIGN | `- [ ] a task` shows an empty box where its box should be, in any program whose fonts have no ☐ (Roboto has none) |
 | RT23: A picture the build holds never shows in a TurboDot text | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-13; found 2026-12-13 by Claude in the tour's Text page; was TODO | BUG | `![Hills](res://ui/pictures/hills.png)` in Markdown, or in a `rich"…"` text, shows empty room where the picture should be |
 
 ## The points
@@ -3423,6 +3423,8 @@ For goal 5, PROPOSED by Claude, not agreed:
     bold=true }`. Cost: one more measure of such a Label, kept with its
     lay-out. Not needed while bold is drawn (RT18): drawn bold never
     changes a width.
+  - The user, 2026-12-13: "then let's revisit the bold room discussion
+    again", after RT21, RT22, SV157 and SV158 are built.
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **RT20: Rich text has no recipe, no example to run and no card.**
   REFERENCE.md describes every rich-text feature, and the docs test
@@ -3490,6 +3492,8 @@ For goal 5, PROPOSED by Claude, not agreed:
   `code font=` to its text theme.
   Check: a picture test of a code block whose columns line up.
   DESIGN, confidence high.
+  - DECIDED 2026-12-13 (the user): "Do rt22 21 sv157 sv158, then let's
+    revisit the bold room discussion again".
 
 - P2 · <span style='color:red'>TODO</span> · **RT22: A task's box in Markdown is a letter most fonts lack.**
   gogo's Markdown reader writes a task's box as a letter, "☐ " or "☑ "
@@ -3510,6 +3514,9 @@ For goal 5, PROPOSED by Claude, not agreed:
   font in its window as Storvald does, or a TurboDot call both use
   (`Program::add_system_symbol_font`).
   DESIGN, confidence high.
+  - DECIDED 2026-12-13 (the user): "Do rt22 21 sv157 sv158, then let's
+    revisit the bold room discussion again". Order: SV158, SV157, RT21,
+    RT22; then RT19's talk again.
 
 - P1 · <span style='color:lightgreen'>DONE</span> · **RT23: A picture the build holds never shows in a TurboDot text.**
   A picture the build holds (`res://…`) is decoded and sent to the GPU in
