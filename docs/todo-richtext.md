@@ -2416,6 +2416,12 @@ For goal 5, PROPOSED by Claude, not agreed:
         `theme dark { text_theme = … }`. Claude's order: `prose`, then
         `text_theme` with that guard. PENDING - the user's word; not
         built.
+      - DECIDED 2026-12-13 (the user): "Go with text_theme and the
+        guard." `text_theme Reader { … }` declares a set; `theme {
+        text_theme = Reader }` (and a variant's block) picks it for the
+        page; `text_theme=Plain` on a node picks another; the build
+        refuses a text theme named as a theme variant. Being built,
+        before step 3 of the Document (pictures), whose looks go in it.
     - "Why a picture ![]() no longer build? Am I missing something?"
       It never built in a file: before `c61253e`, `![logo](logo.png)` was
       refused ("`(logo.png)` after `[…]` names no `Run`"). What changed
