@@ -79,8 +79,8 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); built 2026-12-11: a short label laid out once for its measures and its draw, a lay-out that answers every width that breaks its lines the same, `#bold` and `#italic` out of a lay-out's key; the user 2026-12-11 picked groups of paragraphs of a few KB (open point 12), built 2026-12-11; PENDING - how long kept lay-outs live: measured 2026-12-11 (today's rule makes a scroll of a long text wait 229 ms); the user 2026-12-12: build the proposed rule (drop by use), built 2026-12-12; GitHub's run of `6f3c2fc` green; was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
 | RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the list of blocks, built with RT9 overnight (step 5); the user 2026-12-09: gigabytes are left room for, megabytes are built; was TODO | DESIGN | a big file is laid out whole before its first line shows |
 | RT8: Editing | P3 | <span style='color:orange'>LATER</span> | DESIGN | an Input is one line of plain text |
-| RT9: Markdown and other text made at run time | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, `pulldown-cmark`; the reader in gogo, its feature on by default; the formats' defaults in gogo; the reader built 2026-12-12 (`read_markdown`, `Blocks`, `write_rich`); a Label that shows Markdown (`markdown=true`, `set_markdown`) built 2026-12-12 (`7278c91`); a press on a link built 2026-12-12 (`7bb5932`); GitHub's run of `fa57a44`: tests passed, perf red, causes in todo-perf.md PF17; PENDING - the view of the blocks in view, a theme word for code's font, one mark language for a file and code (DECIDED 2026-12-12 by the user, building); was TODO | DESIGN | a Markdown file and an AI's reply show their stars |
-| RT10: A tap on a part of a text | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; the user 2026-12-09: a `Run` takes `url=` for a hyperlink; built 2026-12-12 overnight (step 4); GitHub's runs read, the list page's open accepted (the user 2026-12-12); `url=` with `on:activate=` and `event.prevent_default()` built 2026-12-12, GitHub's run green (`1c57e09`); links code writes and `on:run_activate=` built 2026-12-12 (`7bb5932`); GitHub's run of `5176b98`: tests passed, perf red, cause in todo-perf.md PF17; PENDING - Tab and Enter on a `Run`, a look for code's links, a link and its address in one call (DECIDED 2026-12-12 by the user, building); was TODO | DESIGN | a link in a sentence is a Button between two Labels |
+| RT9: Markdown and other text made at run time | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, `pulldown-cmark`; the reader in gogo, its feature on by default; the formats' defaults in gogo; the reader built 2026-12-12 (`read_markdown`, `Blocks`, `write_rich`); a Label that shows Markdown (`markdown=true`, `set_markdown`) built 2026-12-12 (`7278c91`); a press on a link built 2026-12-12 (`7bb5932`); GitHub's run of `fa57a44`: tests passed, perf red, causes in todo-perf.md PF17; PENDING - the view of the blocks in view, a theme word for code's font, one mark language for a file and code built 2026-12-12 (the user's yes); PENDING - GitHub's run; was TODO | DESIGN | a Markdown file and an AI's reply show their stars |
+| RT10: A tap on a part of a text | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; the user 2026-12-09: a `Run` takes `url=` for a hyperlink; built 2026-12-12 overnight (step 4); GitHub's runs read, the list page's open accepted (the user 2026-12-12); `url=` with `on:activate=` and `event.prevent_default()` built 2026-12-12, GitHub's run green (`1c57e09`); links code writes and `on:run_activate=` built 2026-12-12 (`7bb5932`); GitHub's run of `5176b98`: tests passed, perf red, cause in todo-perf.md PF17; PENDING - Tab and Enter on a `Run`, a look for code's links, a link and its address in one call built 2026-12-12 (`7188476`); was TODO | DESIGN | a link in a sentence is a Button between two Labels |
 | RT11: Order of building | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): steps 2 to 5 in order, built overnight 2026-12-12; was TODO | DESIGN | — |
 | RT12: Storvald as a viewer and an editor of code and rich text | P2 | <span style='color:red'>TODO</span> the user 2026-12-11: "Not sure when exactly"; kept in view for every point | DESIGN | Storvald's window cannot show a source file to read, select and copy from |
 | RT13: Pictures and previews inside code | P3 | <span style='color:red'>TODO</span> the user 2026-12-11: an idea, its spelling "likely not final"; kept in view for every point | DESIGN | a comment that names a picture shows as its letters |
@@ -1891,6 +1891,88 @@ For goal 5, PROPOSED by Claude, not agreed:
       at every word.
       - DECIDED 2026-12-12 (the user): "yes to all three, build them. 4 - ok to keep as it was": `set_markdown`
         stays, with the doc comment.
+  - Built 2026-12-12 by Claude (`c61253e`), as decided above: one mark language.
+    - The lexer keeps a rich string's lines (`keep_lines`): the indent its
+      lines share taken off, a deeper indent kept. A plain string folds
+      its lines as before.
+    - The build picks a reader for each `rich"…"`
+      (`sentence::is_markdown_text`): a text with a block (a heading, an
+      item of a list, a quote, a fence of code, a rule, an empty line) or
+      a mark gogo's sentence reader does not read (`` `code` ``,
+      `_italic_`, `~~struck~~`, a tag, an entity, a picture, a line that
+      ends in `\`) is read by Markdown's reader with the file's names
+      (`markdown::read_markdown_in_file`, the `FileNames` the build and
+      the frame each fill in); every other text is a sentence, its line
+      ends spaces, read by gogo's reader, which allocates nothing.
+      `Sentence::is_markdown` keeps the choice; a translation is read the
+      same way as its English text.
+    - A file's Markdown text is checked as a sentence is: a `Run`, a child
+      or a value it names must be there (G2027, G2029, G2030), and a mark
+      letter Markdown left as a letter does not read (G2026).
+    - The sentence reader reads `[words](https://…)` as a link to an
+      address (any target that is no bare name), each link an id from 0
+      in the order the sentence writes them; it escapes any ASCII
+      punctuation, as Markdown does; a star beside a space marks nothing
+      and does not read (G2026), as Markdown leaves it a letter.
+    - `markdown=` is gone: any Label takes `set_markdown`, and a `Run`
+      named `h1` to `h6`, `code`, `link` or `quote` formats those parts on
+      any Label, in a file's text and in code's Markdown. G2037 keeps only
+      such a `Run` with `url=`, `on:activate=` or a `when`. A part's
+      `Run` is listed with the sentence's `Run`s, so code that changes it
+      builds the text again.
+    - G2038: a text with Markdown's blocks in a program built without the
+      `markdown` feature.
+    - `Blocks::push_box_with`: a box in a block, which `write_rich` hands
+      on, for `{name}` in a heading or an item of a list.
+    - `set_markdown`'s doc comment says when it is read, and what
+      `text_of` and `rich_of` return until then (the user's point 4).
+  - DECIDED by Claude 2026-12-12 while building, for the user's review:
+    - **An empty line in a `rich"""…"""` starts a paragraph**, shown
+      after an empty line (`\n\n`), as Markdown's paragraphs are; it was
+      one line break (`\n`). A plain `"""…"""` string is as it was.
+      Visible difference: a rich text with an empty line shows one more
+      empty line. No `.gogo` file of Storvald or FanRust had one.
+    - **`` `code` ``, `_italic_`, `~~struck~~`, a tag and an entity in a
+      file's text are Markdown's marks**, where they were letters.
+      `snake_case` stays letters, as in Markdown.
+    - **A star beside a space does not build** in a sentence (`* a *`
+      made " a " italic): Markdown shows it as letters, and a file's text
+      refuses a mark that marks nothing.
+    - **A picture in a file's Markdown text does not build** (G2026): a
+      picture in a line is `{name}`. In code's Markdown a picture shows
+      its words, as before.
+    - **A sentence may name a part's `Run`** (`[words](code)`): its words
+      take that `Run`'s format.
+    - **A link to an address takes the link part's format**: underlined,
+      each word `Run link` writes in place of that, in a sentence as in
+      Markdown.
+    - **`Runtime::link_url` reads what the Label shows** (`rich_of`): a
+      link Markdown wrote this frame has its address before the next
+      frame's resolve. Found by this build's test: it asked the resolved
+      `text=`, which a Markdown write changes a frame later.
+    - **`docs_examples` builds with the `markdown` feature only**: its host
+      program shows Markdown, and `cargo check --no-default-features
+      --all-targets` did not build since 2026-12-12 (`57d5d27`). The
+      `Runtime`'s Markdown fields exist only with the feature (they were
+      warnings without it).
+    - Names: `is_markdown_text`, `read_markdown_in_file`, `FileNames`,
+      `markdown_names`, `Sentence::is_markdown`, `SentenceMarks::url`,
+      `Blocks::push_box_with`, `keep_lines`, `check_part_runs`,
+      `part_link_format`, `SentenceNames`, G2038.
+    - Breaks: `markdown=` is no word (G2001); `SentenceMarks` has `url`;
+      `Sentence` has `is_markdown`; a `Run` named after a part with a press
+      or a state does not build on any Label; `Runtime::link_url` answers
+      for any rich text a Label shows.
+    - Tests: `markdown_labels.rs` (10: a file's text with blocks and the
+      file's names, a sentence's link to an address, a sentence over
+      several lines, a file's Markdown text checked, code's Markdown with
+      no names, a part's `Run` changed by code, a part's `Run` on any
+      Label); sentence.rs's `a_sentence_reads_the_same_with_markdowns_reader`
+      (the two readers on one table of sentences: letters, formats, boxes,
+      links), `a_block_or_a_markdown_mark_needs_markdowns_reader`,
+      `an_address_links_and_any_punctuation_escapes`,
+      `a_link_to_an_address_gets_an_id_and_its_address`. 18 rules broken one at a time, each red.
+    - Storvald's full run 2,150 passed, its packages run 1,829 and FanRust's 2,820, all passed; the perf suite's allocation counts passed; clippy has nothing on the changed lines (it found `markdown_names` returning three lists as one tuple, now a struct of them). Tidied in the files touched: two doc comments that sat on the item above their own (`build_sentence`'s, `hash_shown`'s). PENDING - GitHub's run.
 
 - P2 · <span style='color:red'>TODO</span> · **RT10: A tap on a part of a text.**
   USER SEES: a link in a sentence is a Button between two Labels today.
@@ -2158,6 +2240,10 @@ For goal 5, PROPOSED by Claude, not agreed:
       `LinkId`s handed out by the text (a handler matches a link by an
       id code chose).
       - DECIDED 2026-12-12 (the user): "yes to all three, build them. 4 - ok to keep as it was". Building.
+  - Built 2026-12-12 by Claude (`7188476`): `RichText::push_link_to` and
+    `Blocks::push_link_to`, `push_link` then `set_link_url`. The tour's
+    test and REFERENCE.md's example write a link with it; REFERENCE.md
+    says when `push_link` and `set_link_url` are the calls instead.
 
 - P2 · <span style='color:red'>TODO</span> · **RT11: Order of building.**
   PROPOSED by Claude, not agreed. Each is one unit with its own tests:
