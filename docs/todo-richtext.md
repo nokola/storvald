@@ -2516,7 +2516,12 @@ For goal 5, PROPOSED by Claude, not agreed:
           letters, which G8002 never asks a key of; both tests made to
           see them).
           Docs: REFERENCE "Text themes", gogo-errors, gogo-spec,
-          gogo-design's kind words, the host tour.
+          gogo-design's kind words, the host tour. Pushed as `6c774b0`;
+          GitHub's run: Windows' and the packages' tests passed, Linux
+          and macOS red as before (SV119); perf red on compiling the
+          controls page, +0.21 %, the check every property passes for
+          `text_theme=` ([todo-perf.md](todo-perf.md) PF17, to fix with
+          the next code commit).
         - DECIDED by Claude 2026-12-13 while building, for the user's
           review:
           - A Document's own `spacing=` is now the room under its statics
