@@ -2350,6 +2350,27 @@ For goal 5, PROPOSED by Claude, not agreed:
         `markdown Notes extends=Reader { h2 font_size=20 }`), Claude
         leans to dropping; (3) block looks in the same block (Claude's
         pick) or a second keyword. Not built.
+      - The user, 2026-12-13: "1. What about text_style? 2. Drop it 3. Go
+        with your recommendation".
+        - DECIDED 2026-12-13 (the user), fork 2: a part's `Run` (`h1` to
+          `h6`, `code`, `link`, `quote`) on a Label and on a Document goes
+          once the keyword is built; a one-off is a block that extends
+          another. A `Run` a file's text names (`[words](name)`) stays:
+          it is no part of Markdown.
+        - DECIDED 2026-12-13 (the user), fork 3: block looks (a block of
+          code's plate, a quote's bar, a list's bullet and room, a rule,
+          the room between blocks, pictures later) go in the same block.
+        - Fork 1, the user's question: `text_style`? Claude's answer: keep
+          `markdown`. The code already says "text style" for something
+          else: `enum TextStyle` names a file's style that gives text a
+          format (`TextFormat::of_style(TextStyle::Link)`), one look for
+          one run. This block is the looks of every part of Markdown and
+          of its blocks, so `text_style Reader { h2 … }` would name two
+          things one way, and reads as one look (a caption, a title, as
+          Flutter's `TextStyle` is). `markdown Reader` says what it is
+          for: the marks a file's `rich"…"` and code's Markdown share
+          (D300 in FanRust's decisions). PENDING - the user's word on the
+          name; not built.
     - "Why a picture ![]() no longer build? Am I missing something?"
       It never built in a file: before `c61253e`, `![logo](logo.png)` was
       refused ("`(logo.png)` after `[…]` names no `Run`"). What changed
