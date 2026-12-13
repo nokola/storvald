@@ -105,7 +105,7 @@ fn german_texts() -> Locale {
 ///
 /// Returns why the pages could not show.
 pub fn program(saved_pick: Option<String>) -> Result<Program<AppState>, String> {
-    let mut program: Program<AppState> = Program::new(&ui::BUILT, AppState::default(), HomePage::default())?;
+    let mut program: Program<AppState> = Program::new(&ui::BUILT, AppState::default(), HomePage)?;
     // The layer that says a line above every page. Added here, once: a
     // page's `loaded` runs again for each page made.
     program.add_layer(ToastPage::default());
@@ -836,17 +836,12 @@ pub mod drawer {
         }
     }
 
+    #[derive(Default)]
     pub struct DrawerPage {
         /// The page's widgets with code, made by the build.
         widgets: Widgets,
         /// How often the page heard its drawer close.
         pub closes_heard: u32,
-    }
-
-    impl Default for DrawerPage {
-        fn default() -> DrawerPage {
-            DrawerPage { widgets: Widgets::new(), closes_heard: 0 }
-        }
     }
 
     impl Page<AppState> for DrawerPage {
@@ -926,17 +921,12 @@ pub mod counter {
     use crate::AppState;
     use crate::ui::counter_page::{Handler, PAGE, Widgets};
 
+    #[derive(Default)]
     pub struct CounterPage {
         /// The page's widgets with code, made by the build.
         widgets: Widgets,
         /// Each number the page heard from its stepper, in order.
         pub counts_heard: Vec<i32>,
-    }
-
-    impl Default for CounterPage {
-        fn default() -> CounterPage {
-            CounterPage { widgets: Widgets::new(), counts_heard: Vec::new() }
-        }
     }
 
     impl Page<AppState> for CounterPage {
@@ -1071,6 +1061,9 @@ pub mod built_names {
     /// Recipe "How do I define theme colors and use them?": the color
     /// the chart's code draws its line in (`ui/chart_page.gogo`), as the
     /// theme that is on says it.
+    // `&page` as a host that owns its `Page` writes it: COOKBOOK.md cuts
+    // this line.
+    #[allow(clippy::needless_borrow)]
     pub fn chart_line_color(page: &Page, rt: &Runtime) -> Color_Straight_Srgb_4xU8_RGBA {
         use ui::chart_page::Theme;
 
@@ -1098,6 +1091,9 @@ pub mod built_names {
     /// The reference's "Playing", an anim of a widget: code dims the hall
     /// lamp of `ui/lamps_page.gogo`, and stops the desk lamp's copy of
     /// the anim when that one plays.
+    // `&page` as a host that owns its `Page` writes it: REFERENCE.md cuts
+    // these lines.
+    #[allow(clippy::needless_borrow)]
     pub fn dim_hall_lamp(page: &Page, rt: &mut Runtime) {
         use ui::LampAnim;
         use ui::lamps_page::NAMES;

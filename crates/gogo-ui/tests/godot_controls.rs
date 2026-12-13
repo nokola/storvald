@@ -112,7 +112,7 @@ impl Fx {
     }
     fn touch(&mut self, phase: Phase, x: Epx, y: Epx, t: f64) -> EventList {
         let f = self.lay();
-        self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase, at: PointEpx { x, y: y }, t, id: 1, ..Touch::PLAIN })
+        self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase, at: PointEpx { x, y }, t, id: 1, ..Touch::PLAIN })
     }
     fn tap(&mut self, x: Epx, y: Epx, t: f64) -> EventList {
         let mut ev = self.touch(Phase::Down, x, y, t);
@@ -332,7 +332,7 @@ fn render_autowire_by_name_and_code_writes_stay_silent() {
 
 /// `_render_tests` 4227-4318, `_toggle_tests` 4721-4726 — the `render=`
 /// error family (backend-gate refusals). CUT with the word itself (E12
-/// + user 2026-09-02): FanRust has ONE renderer (docs/DECISIONS.md D1),
+/// and the user 2026-09-02): FanRust has ONE renderer (docs/DECISIONS.md D1),
 /// so the renderer word is gone — not aliased, not excused; it refuses
 /// as an unknown property like any stray word.
 #[test]
@@ -1009,10 +1009,12 @@ fn diag_source_and_registry_match_both_ways() {
     let mut published: Vec<String> = Vec::new();
     for line in text.lines() {
         let t = line.trim_start();
-        if let Some(rest) = t.strip_prefix("\"G") {
-            if rest.len() >= 5 && rest.as_bytes()[..4].iter().all(u8::is_ascii_digit) && rest.as_bytes()[4] == b'"' {
-                published.push(format!("G{}", &rest[..4]));
-            }
+        if let Some(rest) = t.strip_prefix("\"G")
+            && rest.len() >= 5
+            && rest.as_bytes()[..4].iter().all(u8::is_ascii_digit)
+            && rest.as_bytes()[4] == b'"'
+        {
+            published.push(format!("G{}", &rest[..4]));
         }
     }
     assert!(published.len() >= 50, "the addon registry parse broke: {} codes", published.len());

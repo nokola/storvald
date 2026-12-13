@@ -17,6 +17,10 @@ use crate::units::*;
 /// Reads a `uses "path"` file relative to the current one; `None` = not found.
 pub type Loader<'a> = &'a dyn Fn(&str) -> Option<String>;
 
+/// Reads a file of the build's resources by its path, for an atlas
+/// (`CompileOptions::assets`): its bytes, or why it cannot.
+pub type ReadAsset<'a> = dyn Fn(&str) -> Result<Vec<u8>, String> + 'a;
+
 /// What the host program tells the compiler about its own world. gogo
 /// itself knows no host.
 #[derive(Clone, Copy, Default)]
@@ -47,7 +51,7 @@ pub struct CompileOptions<'a> {
     /// picture's real size, and `from=` reads the packer's JSON.
     /// `build_pages` passes one over its resource root; `None` (a
     /// standalone compile) makes an atlas that needs a file an error.
-    pub assets: Option<&'a dyn Fn(&str) -> Result<Vec<u8>, String>>,
+    pub assets: Option<&'a ReadAsset<'a>>,
     /// Every displayed string needs a translation key (G8002): a build
     /// that ships in several languages turns this on so no English-only
     /// text slips out. Off by default — most gogo users never translate.
@@ -10405,7 +10409,7 @@ mod tests {
         assert!(codes("View v { Label a text=\"x\"/k; Label b text=\"y\"/k }").contains(&"G8001".to_string()));
         assert!(codes("View v { Label a font_color=$nothing }").contains(&"G6001".to_string()));
         assert!(codes("View v { Column c { Label a margin_top=3 } }").contains(&"G1014".to_string()));
-        assert!(codes("View v { Label a when held color=red }").is_empty() == false);
+        assert!(!codes("View v { Label a when held color=red }").is_empty());
     }
 
     #[test]
@@ -10445,7 +10449,9 @@ mod anim_tests {
         let ok = p.find("ok").unwrap();
         let w = p.whens[p.nodes[face].whens.0 as usize];
         assert_eq!((w.state, w.of), (State::Held, ok));
-        let tracks: Vec<(&str, &str, Option<f32>, f32, f32, f32)> = p.anims.iter().map(|t| (p.str(p.nodes[t.node].name), p.str(t.channel), t.from.and_then(Value::as_num), t.to.as_num().unwrap_or(f32::NAN), t.start, t.duration)).collect();
+        // A track's node, channel, from, to, start and duration.
+        type Track<'a> = (&'a str, &'a str, Option<f32>, f32, f32, f32);
+        let tracks: Vec<Track<'_>> = p.anims.iter().map(|t| (p.str(p.nodes[t.node].name), p.str(t.channel), t.from.and_then(Value::as_num), t.to.as_num().unwrap_or(f32::NAN), t.start, t.duration)).collect();
         assert_eq!(tracks[0], ("a", "translate.x", Some(-60.0), 0.0, 0.0, 0.5));
         assert_eq!(tracks[1], ("b", "opacity", Some(0.0), 1.0, 0.0, 0.5));
         assert_eq!(tracks[2], ("b", "scale", None, 1.05, 0.5, 0.25));

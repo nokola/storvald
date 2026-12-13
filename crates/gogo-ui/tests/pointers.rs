@@ -44,15 +44,15 @@ impl Fx {
         self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, t)
     }
     fn finger(&mut self, phase: Phase, x: Epx, y: Epx, t: f64, id: u64) -> EventList {
-        self.sample(Touch { phase, at: PointEpx { x, y: y }, t, id, ..Touch::PLAIN })
+        self.sample(Touch { phase, at: PointEpx { x, y }, t, id, ..Touch::PLAIN })
     }
     fn mouse(&mut self, phase: Phase, x: Epx, y: Epx, t: f64, buttons: Buttons) -> EventList {
-        self.sample(Touch::mouse(phase, PointEpx { x, y: y }, t, buttons))
+        self.sample(Touch::mouse(phase, PointEpx { x, y }, t, buttons))
     }
     /// Mouse moves to (`x`, `y`) with no button down.
     fn hover(&mut self, x: Epx, y: Epx) -> EventList {
         let f = self.lay();
-        self.input.hover(&self.page, &mut self.rt, f.frame(), PointEpx { x, y: y })
+        self.input.hover(&self.page, &mut self.rt, f.frame(), PointEpx { x, y })
     }
     /// Mouse leaves the window.
     fn unhover(&mut self) -> EventList {

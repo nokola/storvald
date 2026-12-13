@@ -3794,7 +3794,7 @@ mod tests {
         }
         fn touch_id(&mut self, phase: Phase, x: Epx, y: Epx, t: f64, id: u64) -> EventList {
             let f = self.lay();
-            self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase, at: PointEpx { x, y: y }, t, id, ..Touch::PLAIN })
+            self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase, at: PointEpx { x, y }, t, id, ..Touch::PLAIN })
         }
         fn tick(&mut self, dt: f32) -> bool {
             let f = self.lay();
@@ -3881,7 +3881,7 @@ mod tests {
         fx.rt.tick(&mut fx.page, 0.04);
         let res = resolve(&fx.page, &fx.rt);
         assert!(res.motion[c].swing > 0.0, "c swings");
-        let drawn = crate::draw::moved_rects(&fx.page, &res, &rects).expect("something moves");
+        let drawn = crate::draw::moved_rects(&fx.page, &res, rects).expect("something moves");
         assert_eq!(drawn[d], rects[d], "d is not under c");
         assert_ne!(drawn[c], rects[c]);
         assert_eq!((drawn[c].x, drawn[c].h), (rects[c].x, rects[c].h), "the hinge edge and the near height stand; the far edge came in");
@@ -4088,7 +4088,7 @@ mod tests {
         {
             let f = fx.lay();
             let (res, _) = (f.look(), f.rects());
-            let v = value_of(&fx.rt, &res, &fx.page, s);
+            let v = value_of(&fx.rt, res, &fx.page, s);
             assert!(v > 20.0 && v < 30.0, "the down jumped the value: {v}");
         }
         fx.touch(Phase::Move, Epx(102.0), Epx(-10.0), 1.1);
@@ -4097,7 +4097,7 @@ mod tests {
         {
             let f = fx.lay();
             let (res, _) = (f.look(), f.rects());
-            assert_eq!(value_of(&fx.rt, &res, &fx.page, s), changed, "the slider is back where the finger found it");
+            assert_eq!(value_of(&fx.rt, res, &fx.page, s), changed, "the slider is back where the finger found it");
         }
         let ev = fx.touch(Phase::Up, Epx(104.0), Epx(-50.0), 1.3);
         assert!(!ev.iter().any(|e| matches!(e.kind, EventKind::Change(_))), "no slider change from a scroll: {ev:?}");
@@ -4175,14 +4175,14 @@ mod tests {
         {
             let f = fx.lay();
             let (res, _) = (f.look(), f.rects());
-            assert_eq!(value_of(&fx.rt, &res, &fx.page, s), 35.0, "the declared value sits on a step");
+            assert_eq!(value_of(&fx.rt, res, &fx.page, s), 35.0, "the declared value sits on a step");
             assert_eq!(res.slider_value(&fx.page, s), 35.0, "and the knob draws there");
         }
         fx.rt.set_prop(s, prop::VALUE, 47.9);
         {
             let f = fx.lay();
             let (res, _) = (f.look(), f.rects());
-            assert_eq!(value_of(&fx.rt, &res, &fx.page, s), 50.0, "a code write too");
+            assert_eq!(value_of(&fx.rt, res, &fx.page, s), 50.0, "a code write too");
             assert_eq!(res.slider_value(&fx.page, s), 50.0);
         }
 

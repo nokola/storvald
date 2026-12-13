@@ -7839,12 +7839,21 @@ pub(crate) fn keys_read_by(f: impl FnOnce()) -> Vec<PropKey> {
 #[cfg(test)]
 fn note_key_read(key: PropKey) {
     KEYS_READ.with(|k| {
-        if let Some(list) = k.borrow_mut().as_mut() {
-            if !list.contains(&key) {
-                list.push(key);
-            }
+        if let Some(list) = k.borrow_mut().as_mut()
+            && !list.contains(&key)
+        {
+            list.push(key);
         }
     });
+}
+
+/// `s` (a string of `old_page`) as an id in `new_page`'s pool — a hot
+/// reload's carry (`Runtime::carried_to`). `NO_STR` stays `NO_STR`.
+fn reintern(old_page: &Page, new_page: &mut Page, s: StrId) -> StrId {
+    if s == NO_STR {
+        return NO_STR;
+    }
+    new_page.intern(old_page.str(s))
 }
 
 #[cfg(test)]
@@ -7933,13 +7942,4 @@ mod tests {
         assert_eq!(rt.motion[bar].translate.x, Epx(0.0));
         assert!(rt.players.is_empty());
     }
-}
-
-/// `s` (a string of `old_page`) as an id in `new_page`'s pool — a hot
-/// reload's carry (`Runtime::carried_to`). `NO_STR` stays `NO_STR`.
-fn reintern(old_page: &Page, new_page: &mut Page, s: StrId) -> StrId {
-    if s == NO_STR {
-        return NO_STR;
-    }
-    new_page.intern(old_page.str(s))
 }

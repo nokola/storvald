@@ -228,9 +228,9 @@ fn page_handlers(page: &Page, code: &WidgetCode<'_>, pages: &[(String, Vec<Signa
     let mut list: Vec<HandlerVariant> = Vec::new();
     // The signals of the page's child pages, as their `ChildPage` lines
     // wire them: each carries what the child page's `signal` line says.
-    let child_wires: Vec<(NodeId, String, Vec<(SignalDecl, String)>)> = child_page_wires(page, pages);
-    for (_, _, wires) in &child_wires {
-        for (decl, handler) in wires {
+    let child_wires: Vec<ChildPageWire> = child_page_wires(page, pages);
+    for wire in &child_wires {
+        for (decl, handler) in &wire.signals {
             add_variant(&mut list, HandlerVariant { name: handler.clone(), ty: decl.ty.clone(), from_event: false, in_row: false, is_pick: false, arrangement_trait: None }, "the page")?;
         }
     }
@@ -248,7 +248,7 @@ fn page_handlers(page: &Page, code: &WidgetCode<'_>, pages: &[(String, Vec<Signa
                 continue;
             }
             // A child page's signal: listed above, with its value's type.
-            if child_wires.iter().any(|(box_node, _, wires)| *box_node == NodeId::from_index(index) && wires.iter().any(|(decl, _)| decl.name == page.str(h.event))) {
+            if child_wires.iter().any(|wire| wire.node == NodeId::from_index(index) && wire.signals.iter().any(|(decl, _)| decl.name == page.str(h.event))) {
                 continue;
             }
             // The backdrop page's signal, on the root: listed above too.
@@ -626,8 +626,8 @@ fn page_signal_enum(signals: &[SignalDecl]) -> String {
 /// The wiring of a `ChildPage` box's signals, on a page: per box that
 /// names its page's file and wires a signal of it, the box, that page's
 /// module, and (signal, handler) for each wired signal.
-fn child_page_wires(page: &Page, pages: &[(String, Vec<SignalDecl>)]) -> Vec<(NodeId, String, Vec<(SignalDecl, String)>)> {
-    let mut out: Vec<(NodeId, String, Vec<(SignalDecl, String)>)> = Vec::new();
+fn child_page_wires(page: &Page, pages: &[(String, Vec<SignalDecl>)]) -> Vec<ChildPageWire> {
+    let mut out: Vec<ChildPageWire> = Vec::new();
     for index in 0..page.nodes.len() {
         let id: NodeId = NodeId::from_index(index);
         let Some(module) = child_page_module(page, id) else { continue };
@@ -640,10 +640,21 @@ fn child_page_wires(page: &Page, pages: &[(String, Vec<SignalDecl>)]) -> Vec<(No
             }
         }
         if !wires.is_empty() {
-            out.push((id, module, wires));
+            out.push(ChildPageWire { node: id, module, signals: wires });
         }
     }
     out
+}
+
+/// How a `ChildPage` line wires the signals of its page's file
+/// (`child_page_wires`).
+struct ChildPageWire {
+    /// The `ChildPage` box.
+    node: NodeId,
+    /// That page's module.
+    module: String,
+    /// Each signal the line wires, with the handler it names.
+    signals: Vec<(SignalDecl, String)>,
 }
 
 /// The wiring of the backdrop page's signals, on a page whose `backdrop`
@@ -685,9 +696,9 @@ fn from_backdrop_signal_fn(module: &str, wires: &[(SignalDecl, String)]) -> Stri
 
 /// The Rust source of `HandlerName::from_child_page_signal` for a page
 /// whose `ChildPage` lines wire `wires`.
-fn from_child_page_signal_fn(wires: &[(NodeId, String, Vec<(SignalDecl, String)>)]) -> String {
+fn from_child_page_signal_fn(wires: &[ChildPageWire]) -> String {
     let mut s = String::from("\n        const HEARS_CHILD_PAGES: bool = true;\n\n        fn from_child_page_signal(node: gogo_ui::NodeId, signal: &dyn core::any::Any) -> Option<Handler> {\n");
-    for (node, module, signals) in wires {
+    for ChildPageWire { node, module, signals } in wires {
         s.push_str(&format!("            if node == gogo_ui::{node:?} {{\n                return match signal.downcast_ref::<super::{module}::Signal>()? {{\n"));
         for (decl, handler) in signals {
             let variant: String = pascal_case(handler);
@@ -1481,7 +1492,7 @@ pub fn emit_rust_among(page: &Page, module: &str, code: &WidgetCode<'_>, pages: 
 
     // Handler enum.
     let handlers: Vec<HandlerVariant> = page_handlers(page, code, pages).map_err(|e| format!("{module}: {e}"))?;
-    let child_wires: Vec<(NodeId, String, Vec<(SignalDecl, String)>)> = child_page_wires(page, pages);
+    let child_wires: Vec<ChildPageWire> = child_page_wires(page, pages);
     out.push_str("    /// The file's handler names; the app matches on these. A handler a widget's signal is wired to carries the signal's value; in a repeat's row, the row's place first.\n");
     if handlers.iter().all(|h| h.ty.is_none() && !h.in_row) {
         out.push_str("    #[derive(Clone, Copy, Debug, PartialEq, Eq)]\n    pub enum Handler {\n");
@@ -1825,12 +1836,12 @@ fn inside_code(page: &Page, code: &WidgetCode<'_>) -> Vec<bool> {
     if !code.has_any_code() {
         return inside;
     }
-    for index in 0..page.nodes.len() {
+    for (index, is_inside) in inside.iter_mut().enumerate() {
         let mut at: NodeId = NodeId::from_index(index);
         loop {
             let here: &Node = &page.nodes[at.index()];
             if here.widget != NO_STR && code.path(page.str(here.widget)).is_some() {
-                inside[index] = true;
+                *is_inside = true;
                 break;
             }
             if here.parent == NO_NODE {
@@ -1877,6 +1888,15 @@ fn check_code_reached(page: &Page, entries: &[(String, NameEntry)], code: &Widge
     Ok(())
 }
 
+/// What `signal_arms` writes for a signal a widget raises: its handler's
+/// name, whether the line raises a signal of its own (`emit`), and the
+/// value it carries; `None` writes no arm.
+type SignalCall<'a> = dyn Fn(&str, bool, Option<&str>) -> Option<String> + 'a;
+
+/// A widget's body as its first instance shows it: the page, the
+/// instance's root and the names inside it.
+type WidgetBody<'p> = (&'p Page, NodeId, Vec<(String, NameEntry)>);
+
 /// The arms of the `match signal` a level writes for `slot`: each of the
 /// slot widget's signals goes where its placement wires it. `to` makes
 /// the call from a target: `Named(n)` / `Emit(n)` with the value or
@@ -1888,7 +1908,7 @@ fn check_code_reached(page: &Page, entries: &[(String, NameEntry)], code: &Widge
 /// (`slot_route_arm`).
 ///
 /// Returns the arms, and whether one keeps a signal for its action.
-fn signal_arms(page: &Page, slot: &CodeSlot, code: &WidgetCode<'_>, to: &dyn Fn(&str, bool, Option<&str>) -> Option<String>, enums: &str, indent: &str) -> (String, bool) {
+fn signal_arms(page: &Page, slot: &CodeSlot, code: &WidgetCode<'_>, to: &SignalCall<'_>, enums: &str, indent: &str) -> (String, bool) {
     let signals: &[SignalDecl] = code.signals_of(&slot.widget);
     if signals.is_empty() {
         return ("match signal {}".to_string(), false);
@@ -2334,7 +2354,7 @@ pub fn emit_widget_code(pages: &[(&str, &Page)], code: &WidgetCode<'_>) -> Resul
         let widget: &str = &info.name;
         out.push_str(&widget_signal_enum(widget, &info.signals));
         // The widget's body, read from its first instance.
-        let mut found: Option<(&Page, NodeId, Vec<(String, NameEntry)>)> = None;
+        let mut found: Option<WidgetBody<'_>> = None;
         for (module, page) in pages {
             let entries = name_entries(page, "").map_err(|e| format!("{module}: {e}"))?;
             if let Some((root, body)) = find_body(&entries, widget) {
@@ -2555,7 +2575,7 @@ mod tests {
     }
 
     /// A page's anims are a typed handle too: `enum Anim { Appear = <str id> }`
-    /// + `AnimName`, so `rt.play(page, Anim::Appear, …)` cannot misspell;
+    /// and `AnimName`, so `rt.play(page, Anim::Appear, …)` cannot misspell;
     /// a widget's own anims (`inst/x`) stay out.
     #[test]
     fn anims_emit_a_typed_enum() {

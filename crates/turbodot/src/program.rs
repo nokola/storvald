@@ -499,7 +499,7 @@ impl<A: App> Program<A> {
         if self.languages.carried_out.as_ref() == Some(&tag) {
             return;
         }
-        let texts: Option<Locale> = tag.as_deref().and_then(|tag| translations(tag));
+        let texts: Option<Locale> = tag.as_deref().and_then(translations);
         match (texts, tag.as_deref()) {
             (Some(texts), Some(tag)) => {
                 #[cfg(feature = "gpu")]
@@ -1360,7 +1360,7 @@ impl<A: App> Program<A> {
         }
         if let Some(old) = self.captured {
             if !self.mouse_buttons.is_none() && self.stack.contains(old.page) {
-                self.to_captured(CapturedMouse::Press(Phase::Cancel), 0.0, Mods::NONE);
+                self.hand_to_captured(CapturedMouse::Press(Phase::Cancel), 0.0, Mods::NONE);
             }
             self.captured = None;
         }
@@ -1377,7 +1377,7 @@ impl<A: App> Program<A> {
     }
 
     /// Hands the Surface that has the mouse what the mouse did.
-    fn to_captured(&mut self, what: CapturedMouse, t: f64, mods: Mods) {
+    fn hand_to_captured(&mut self, what: CapturedMouse, t: f64, mods: Mods) {
         self.facts.last_input_secs = self.facts.now_secs;
         let Some(by) = self.captured else { return };
         let buttons: Buttons = self.mouse_buttons;
@@ -1412,7 +1412,7 @@ impl<A: App> Program<A> {
         if self.captured.is_none() {
             return false;
         }
-        self.to_captured(CapturedMouse::Move { dx, dy }, t, mods);
+        self.hand_to_captured(CapturedMouse::Move { dx, dy }, t, mods);
         true
     }
 
@@ -1666,7 +1666,7 @@ impl<A: App> Program<A> {
         self.facts.is_mouse_held = !self.mouse_buttons.is_none();
         let Some(phase) = Phase::of_mouse_buttons(before, self.mouse_buttons) else { return false };
         if self.captured.is_some() {
-            self.to_captured(CapturedMouse::Press(phase), t, mods);
+            self.hand_to_captured(CapturedMouse::Press(phase), t, mods);
             return true;
         }
         self.mouse_at = at;
@@ -1708,8 +1708,7 @@ impl<A: App> Program<A> {
         }
         let Program { stack, assets, platform, parent_of, child_order, px_per_epx, size, .. } = self;
         let window: RectEpx = RectEpx { x: Epx(0.0), y: Epx(0.0), w: size.w, h: size.h };
-        for i in 0..child_order.len() {
-            let id: PageId = child_order[i];
+        for &id in child_order.iter() {
             let Some((parent, node)) = parent_of[id.index()] else { continue };
             let parent_ui: &PageUi = stack.get(parent);
             let rect: RectEpx = if parent_ui.kept.is_laid_out() { crate::pages::whole_px(parent_ui.rect_at_last_layout(node), *px_per_epx) } else { RectEpx::new(0.0, 0.0, 0.0, 0.0) };
@@ -2056,7 +2055,7 @@ impl<A: App> Program<A> {
     pub fn wheel(&mut self, at: PointEpx, notches: f32, mods: Mods) -> bool {
         self.facts.last_input_secs = self.facts.now_secs;
         if self.captured.is_some() {
-            self.to_captured(CapturedMouse::Wheel { notches }, 0.0, mods);
+            self.hand_to_captured(CapturedMouse::Wheel { notches }, 0.0, mods);
             return true;
         }
         for i in (0..self.stack.order.len()).rev() {
@@ -2497,8 +2496,8 @@ impl<A: App> Program<A> {
                 host_pages.wanted_images(wanted);
             }
         });
-        for i in 0..self.code_pictures_to_release.len() {
-            renderer.release_image(&gpu.device, self.code_pictures_to_release[i]);
+        for &key in &self.code_pictures_to_release {
+            renderer.release_image(&gpu.device, key);
         }
         self.code_pictures_to_release.clear();
         // Pixels pages made in code since last GPU frame.
@@ -2517,8 +2516,8 @@ impl<A: App> Program<A> {
                 }
             }
         }
-        for i in 0..self.pictures_to_release.len() {
-            let external: gogo_wgpu::ExternalImage = renderer.external_image(self.pictures_to_release[i]);
+        for &key in &self.pictures_to_release {
+            let external: gogo_wgpu::ExternalImage = renderer.external_image(key);
             renderer.release_external_image(&gpu.device, external);
         }
         self.pictures_to_release.clear();
