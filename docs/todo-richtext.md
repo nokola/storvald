@@ -79,7 +79,7 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); built 2026-12-11: a short label laid out once for its measures and its draw, a lay-out that answers every width that breaks its lines the same, `#bold` and `#italic` out of a lay-out's key; the user 2026-12-11 picked groups of paragraphs of a few KB (open point 12), built 2026-12-11; PENDING - how long kept lay-outs live: measured 2026-12-11 (today's rule makes a scroll of a long text wait 229 ms); the user 2026-12-12: build the proposed rule (drop by use), built 2026-12-12; GitHub's run of `6f3c2fc` green; was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
 | RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the list of blocks, built with RT9 overnight (step 5); the user 2026-12-09: gigabytes are left room for, megabytes are built; was TODO | DESIGN | a big file is laid out whole before its first line shows |
 | RT8: Editing | P3 | <span style='color:orange'>LATER</span> | DESIGN | an Input is one line of plain text |
-| RT9: Markdown and other text made at run time | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, `pulldown-cmark`; the reader in gogo, its feature on by default; the formats' defaults in gogo; the reader built 2026-12-12 (`read_markdown`, `Blocks`, `write_rich`); a press on a link built 2026-12-12 (`7bb5932`); PENDING - the view of the blocks in view, the `.gogo` spelling, GitHub's run; was TODO | DESIGN | a Markdown file and an AI's reply show their stars |
+| RT9: Markdown and other text made at run time | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, `pulldown-cmark`; the reader in gogo, its feature on by default; the formats' defaults in gogo; the reader built 2026-12-12 (`read_markdown`, `Blocks`, `write_rich`); a Label that shows Markdown (`markdown=true`, `set_markdown`) built 2026-12-12 (`7278c91`); a press on a link built 2026-12-12 (`7bb5932`); PENDING - the view of the blocks in view, a theme word for code's font, GitHub's run; was TODO | DESIGN | a Markdown file and an AI's reply show their stars |
 | RT10: A tap on a part of a text | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; the user 2026-12-09: a `Run` takes `url=` for a hyperlink; built 2026-12-12 overnight (step 4); GitHub's runs read, the list page's open accepted (the user 2026-12-12); `url=` with `on:activate=` and `event.prevent_default()` built 2026-12-12, GitHub's run green (`1c57e09`); links code writes and `on:run_activate=` built 2026-12-12 (`7bb5932`); PENDING - Tab and Enter on a `Run`, a look for code's links, GitHub's run; was TODO | DESIGN | a link in a sentence is a Button between two Labels |
 | RT11: Order of building | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): steps 2 to 5 in order, built overnight 2026-12-12; was TODO | DESIGN | — |
 | RT12: Storvald as a viewer and an editor of code and rich text | P2 | <span style='color:red'>TODO</span> the user 2026-12-11: "Not sure when exactly"; kept in view for every point | DESIGN | Storvald's window cannot show a source file to read, select and copy from |
@@ -1755,6 +1755,34 @@ For goal 5, PROPOSED by Claude, not agreed:
     - gogo's defaults follow the Label's own size and color at the write.
     - Not in this build: a theme word for a code font (`Run code font=…`
       in a style file does it meanwhile); a picture in Markdown.
+  - Built 2026-12-12 by Claude (`7278c91`), as decided above.
+    - `markdown=true` is a Label's word (new last in the table of
+      words). `Runtime::set_markdown(&page, node, source)` and TurboDot's
+      `host.ui.set_markdown(NAMES.notes, &text)` keep the Markdown; the
+      frame reads it between the resolve and the layout, with the parts'
+      `Run`s as that frame resolved them, and lays it out in the same
+      frame. A new theme variant, language or page value reads every
+      Markdown Label again. `set_text`, `set_rich`, `append_rich` or
+      `set_key` after it drops the Markdown.
+    - G2037 (new): a child that is no part's `Run`, a part's `Run` with
+      `url=`, `on:activate=` or a `when`, `text=rich"…"` beside
+      `markdown=true`. A part's `Run` is not G2028.
+    - Found while building: no first write of an empty text is needed to
+      lay the Label out in the frame that reads the Markdown; the check
+      that would have caught a frame late stayed green without it, so it
+      was left out, and `set_markdown` takes the page to read only.
+    - Docs: REFERENCE.md "Markdown" (a Label that shows Markdown);
+      gogo-errors.md G2037; gogo-design.md's kind words. The host tour
+      shows Markdown on a Label (`docs/examples/host_tour.rs`).
+    - Tests: `markdown_labels.rs` (4). 6 rules broken one at a time, each
+      red. Storvald's full run 2,139 passed, its packages run
+      1,818 and FanRust's 2,809, all passed, with the clippy cleanup of the
+      files the links touched (`4d9ca62`: a struct for a child page's
+      wiring, named types, items above the test modules; the workspace's
+      warnings 304 to 263, gogo-ui's library 15 to 8). Kept: three
+      functions of the input with 8 or 9 arguments, which a struct of a
+      frame's parts would fix in every function of the input at once.
+    - PENDING - GitHub's run.
     - GitHub's run of `57d5d27` (2026-12-12): the perf job red. A slid
       frame +0.31 % (2,286 to 2,293 instructions) and leaving a page and
       coming back +0.20 % (98,838 to 99,036), both in glibc's `memcmp`
