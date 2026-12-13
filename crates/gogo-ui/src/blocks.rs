@@ -10,7 +10,8 @@
 //! block: a file of megabytes is thousands of blocks, and one allocation
 //! a block would be thousands. The blocks share one table of formats.
 
-use crate::rich::{FormatId, LinkId, RichStr, RichText, Tap, TextFormat, TextRun};
+use crate::page::{NodeId, NodeName};
+use crate::rich::{FormatId, LINE_BOX_LETTER, LinkId, RichStr, RichText, Tap, TextFormat, TextRun};
 
 /// What a block is: how a view lays it out, and what it draws beside its
 /// words (a bullet, a number, a quote's bar).
@@ -64,6 +65,9 @@ pub struct Blocks {
     /// Each link's address (`set_link_url`), its bytes in `urls`.
     links: Vec<(LinkId, u32, u32)>,
     urls: String,
+    /// Each box (`push_box_with`): the byte its letter sits at in `text`,
+    /// and its node, in the order of the text.
+    boxes: Vec<(u32, NodeId)>,
 }
 
 impl Blocks {
@@ -79,6 +83,7 @@ impl Blocks {
         self.blocks.clear();
         self.links.clear();
         self.urls.clear();
+        self.boxes.clear();
     }
 
     pub fn len(&self) -> usize {
@@ -148,6 +153,22 @@ impl Blocks {
         self.links.push((link, start, len));
     }
 
+    /// Adds a box for `node` to the last block, in `format`, as
+    /// `RichText::push_box_with` adds one: one letter in the line, as wide
+    /// and as tall as the layout measures `node`.
+    ///
+    /// Needed for a picture between the words of a text a `.gogo` file
+    /// writes with Markdown's blocks (`{name}` in a heading or a list):
+    /// `write_rich` hands it on as a box. A block read alone (`block`)
+    /// shows its letter, not the box.
+    ///
+    /// WARNING: stops the program when no block was started.
+    pub fn push_box_with(&mut self, node: impl NodeName, format: &TextFormat) {
+        let at: u32 = u32::try_from(self.text.len()).expect("blocks of 4 GB of letters or less");
+        self.push_with(LINE_BOX_LETTER, format);
+        self.boxes.push((at, node.node()));
+    }
+
     /// The address of the link `link` (`set_link_url`); `None` for a link
     /// with none.
     pub fn link_url(&self, link: LinkId) -> Option<&str> {
@@ -202,7 +223,11 @@ impl Blocks {
     pub fn write_rich(&self, out: &mut RichText) {
         out.clear();
         let mut previous: Option<BlockKind> = None;
-        for (kind, rich) in self.iter() {
+        // The next box to hand on, by its place in `boxes`.
+        let mut next_box: usize = 0;
+        for index in 0..self.blocks.len() {
+            let (kind, rich): (BlockKind, RichStr<'_>) = self.block(index);
+            let text_start: usize = self.blocks[index].text_start as usize;
             if let Some(before) = previous {
                 let is_list: bool = matches!(before, BlockKind::ListItem { .. }) && matches!(kind, BlockKind::ListItem { .. });
                 out.push(if is_list { "\n" } else { "\n\n" });
@@ -231,7 +256,16 @@ impl Blocks {
                 BlockKind::Paragraph | BlockKind::Heading(_) | BlockKind::Code => {}
             }
             for (bytes, format) in rich.spans() {
-                out.push_with(&rich.text()[bytes], rich.format(format));
+                let format: &TextFormat = rich.format(format);
+                let end: usize = text_start + bytes.end;
+                let mut from: usize = text_start + bytes.start;
+                while let Some(&(at, node)) = self.boxes.get(next_box).filter(|(at, _)| (*at as usize) < end) {
+                    out.push_with(&self.text[from..at as usize], format);
+                    out.push_box_with(node, format);
+                    from = at as usize + LINE_BOX_LETTER.len();
+                    next_box += 1;
+                }
+                out.push_with(&self.text[from..end], format);
             }
         }
         for &(link, start, len) in &self.links {

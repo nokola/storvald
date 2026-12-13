@@ -135,6 +135,10 @@ Label terms wrap=true, text="""
   of a line are dropped.
 - A string of one quote ends on its line (`G0003`). More quotes in a row
   than opened a string is `G0089`: open and close it with one more.
+- A rich string (`rich"""…"""`) keeps its lines, the indent they share
+  taken off, so it can hold Markdown's headings and lists: see Rich text
+  in a `.gogo` file. One with no heading, list or empty line reads as
+  above, each line end a space.
 
 ## Directives
 
@@ -3733,7 +3737,10 @@ widget's own parameter, a list (`stops=`, `dash=`, `border_dash=`,
 A file name in bold, or a link in the middle of a sentence, used to take
 several Labels in a Row, which do not wrap as one text. `rich` before a
 Label's string makes it a **sentence**: its words wrap as one text, and
-marks in it give words their formats.
+marks in it give words their formats. The marks are Markdown's, and mean
+what they mean in Markdown code writes (`set_markdown`, under Markdown);
+a text of several lines may hold Markdown's headings and lists too
+(below).
 
 ```kdl
 $file_name = "notes.md"
@@ -3748,6 +3755,13 @@ View saved {
 ```
 
 - `**words**` is bold, `*words*` italic, `***words***` both.
+- `[words](https://example.com/terms)` links the words to an address:
+  underlined, and TurboDot opens the address when they are pressed. The
+  Label's `on:run_activate=` hears the press first, with the link's id
+  (`LinkId(0)` for the sentence's first link), and can keep it closed
+  (`event.prevent_default()`). A `Run link` gives every link of the Label
+  its format (below). A target that is a bare name (letters, digits and
+  `_`) is a `Run`'s:
 - `[words](name)` gives the words the format of the Label's `Run` named
   `name`. A `Run` takes `font=`, `font_size=`, `font_color=`,
   `background=`, `bold=`, `italic=` and `underline=`; it takes no room
@@ -3816,8 +3830,10 @@ View saved {
   write lays the page out whole, as a new language does; a text that
   changes every frame is `set_text` or `set_rich`.
 - **Every mark letter is a mark.** A star meant as a star is `\*`, and
-  so are `\[`, `\]`, `\{` and `\}`. A mark with no end does not build
-  (`G2026`).
+  so are `\[`, `\]`, `\{` and `\}`; any punctuation may be escaped
+  (`\_`, `\#`), as in Markdown. A mark with no end does not build, nor
+  does a star beside a space (`2 * 3`): Markdown starts a mark right
+  before a word and ends it right after one (`G2026`).
 - **One sentence, one translation.** `/savedTo` keys the whole sentence:
   the key's English is the sentence as written, marks and names in it. A
   translation keeps the names, in any order:
@@ -3831,12 +3847,56 @@ View saved {
   `rt.rich_of(&page, node)` its runs and formats.
 - Not built yet: a sentence in a row of a `repeat` (`G2031`; code
   writes a row's rich text with `set_rich`).
+
+**Markdown's blocks, in a text of several lines.** A help text with a
+heading and a list is written as Markdown writes it:
+
+```kdl
+$file_name = "notes.md"
+
+View help {
+    Label helpText wrap=true, width=fill, text=rich"""
+            ## Saving {save}
+            Press **Save** to keep **{$file_name}**.
+
+            - Read [the guide](https://example.com/guide)
+            - or open the [settings](settings)
+        """/helpSaving {
+        Image save source="res://icons/save.png", size=16, valign=center
+        Run settings font_color=#2060FF, underline=true, on:activate=openSettings
+        Run h2 font_size=22
+    }
+}
+```
+
+- **A rich string of three or more quotes keeps its lines**, the indent
+  they share taken off. A line that starts with `#` is a heading, `- ` or
+  `1. ` an item of a list, `> ` a quote, ` ``` ` a block of code; an empty
+  line starts a paragraph, shown after an empty line. A text with none of
+  these is one sentence, each line end a space.
+- `` `words` `` shows words in code's format and `_words_` is italic, as
+  in Markdown.
+- **A `Run` named after a part formats every such part**, on any Label:
+  `h1` to `h6`, `code`, `link` and `quote` (`Run h2 font_size=22`). Each
+  word it writes replaces gogo's format, made from the Label's own size
+  and color (`MarkdownFormats`, under Markdown). It takes no press and
+  no state (`G2037`).
+- **The file's names** (`{name}`, `{$name}`, `[words](name)`) work as in
+  a sentence, and the build checks them; Markdown code writes reads none.
+- Gogo reads such a text with Markdown's reader, behind the `markdown`
+  feature (on by default); a program that turned the feature off does not
+  build one (`G2038`). A sentence is read by gogo's own reader, which
+  allocates nothing.
+- A translation of the text is read the same way. A translator gets the
+  whole text as one key: a long help text belongs in a `.md` file per
+  language, which code shows with `set_markdown`.
 - Errors: `G2025` (`rich"…"` anywhere but a Label's own `text=`),
   `G2027` (no `Run` for a `[…](name)`), `G2028` (a `Run` with no name,
   outside a Label, or naming no words), `G2029` (a `{name}` that names no
   child), `G2030` (a value with no text), `G2033` to `G2036` (a box with `fill`, with
   `valign=top` or `bottom`, one that can be pressed written twice, or a child the sentence does not
-  name).
+  name), `G2037` (a part's `Run` with a press or a state), `G2038` (a text
+  with Markdown's blocks, with no `markdown` feature).
 
 ## Rich text from code (`RichText`)
 
@@ -4004,9 +4064,8 @@ host.rt.set_rich(&mut host.page, title, text.as_rich_str());
   item, "▍ " before a quote's words, "———" for a rule.
 - **A reply that arrives word by word**: `blocks.append("word")` grows the
   last block, in its last run's format.
-- **A Label that shows Markdown.** A Label whose line says
-  `markdown=true` takes Markdown from code, and its `Run`s format the
-  parts (shown below).
+- **Any Label shows Markdown code writes** (`set_markdown`, below), each
+  part in the format of the Label's `Run` named after it.
 - **A link opens its address when pressed.** Each link gets an id, its
   place among the links from 0 (`LinkId(0)`), and keeps its address
   (`blocks.link_url(LinkId(0))`). `write_rich` hands both on, so on a
@@ -4020,13 +4079,12 @@ host.rt.set_rich(&mut host.page, title, text.as_rich_str());
   `default-features = false` builds no `pulldown-cmark`, gogo-ui's one
   dependency.
 
-**A Label that shows Markdown.** `markdown=true` on a Label says that code
-writes Markdown on it. Its `Run`s, named after the parts, give each part a
-format:
+**Markdown on a Label.** Code writes Markdown on any Label. The Label's
+`Run`s named after the parts give each part a format:
 
 ```gogo
 View notesPage {
-    Label notes markdown=true, wrap=true, width=fill {
+    Label notes wrap=true, width=fill {
         Run h1 font_size=28
         Run link font_color=#2060FF, underline=false
     }
@@ -4045,16 +4103,22 @@ host.rt.set_markdown(&host.page, notes, "## Notes\n\nSee [the guide](https://exa
   part's `Run` writes replaces gogo's: `Run h1 bold=false` makes a heading
   plain. A part with no `Run` takes gogo's format, made from the Label's
   own size and color.
-- **Read in the next frame**, and again when the theme variant changes,
-  so a part's `font_color=$accent` follows the theme.
+- **Read before the next frame's layout**, so the text shows in that
+  frame; `text_of` and `rich_of` return the old text until then. A reply
+  written again at each word is read once a frame. Read again when the
+  theme variant changes, so a part's `font_color=$accent` follows the
+  theme.
+- **Markdown code writes reads no names**: `{name}` and `{$name}` show as
+  written, and a link's target is always an address. The text's writer (a
+  file the user opens, an AI's reply) does not know the page, and must not
+  run its handlers or show its values. The marks are the ones a file's
+  `rich"…"` writes.
 - A link opens its address when pressed; the Label's `on:run_activate=`
   hears the press first.
 - `set_text`, `set_rich` or `set_key` after it shows that text instead,
   and the Markdown is dropped. A `text=` in the file shows as written
   until code writes.
-- G2037 refuses what the file cannot give a Markdown Label: a child that
-  is no part's `Run`, a part's `Run` with `url=`, `on:activate=` or a
-  `when`, and `text=rich"…"` beside `markdown=true`.
+- G2037 refuses a part's `Run` with `url=`, `on:activate=` or a `when`.
 
 ## Host API (the `gogo-ui` crate)
 

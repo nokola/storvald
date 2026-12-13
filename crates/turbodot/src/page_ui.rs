@@ -89,8 +89,10 @@ impl PageUi {
         self.runtime.set_rich(&mut self.page, node, rich);
     }
 
-    /// As `Runtime::set_markdown`: shows Markdown on a Label whose
-    /// `.gogo` line says `markdown=true`, each part in its `Run`'s format.
+    /// As `Runtime::set_markdown`: shows Markdown on a Label, each part in
+    /// the format of the Label's `Run` of that part (`Run h1`). Read before
+    /// the next frame's layout: the text shows in that frame, and
+    /// `text_of` returns the old text until then.
     pub fn set_markdown(&mut self, node: impl NodeName, source: &str) {
         self.runtime.set_markdown(&self.page, node, source);
     }

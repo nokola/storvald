@@ -970,10 +970,13 @@ pub struct Runtime {
     markdown_sources: Vec<MarkdownSource>,
     /// `sentence_words` when the Markdown was last read: another count
     /// reads every Markdown Label again.
+    #[cfg(feature = "markdown")]
     markdown_words: u64,
     /// The blocks and the rich text a Markdown read fills, kept for their
     /// room.
+    #[cfg(feature = "markdown")]
     markdown_blocks: crate::blocks::Blocks,
+    #[cfg(feature = "markdown")]
     markdown_rich: RichText,
     /// The current look (B36-DES stage 2): what the last
     /// `resolve_retained` left, kept between frames and patched in
@@ -1135,8 +1138,11 @@ impl Runtime {
             link_labels: Vec::new(),
             rich_writes: 0,
             markdown_sources: Vec::new(),
+            #[cfg(feature = "markdown")]
             markdown_words: 0,
+            #[cfg(feature = "markdown")]
             markdown_blocks: crate::blocks::Blocks::new(),
+            #[cfg(feature = "markdown")]
             markdown_rich: RichText::new(),
             resolved: Resolved::default(),
             retained: Retained::new(page),
@@ -1235,8 +1241,11 @@ impl Runtime {
             link_labels: _,
             rich_writes: _,
             markdown_sources: _,
+            #[cfg(feature = "markdown")]
             markdown_words: _,
+            #[cfg(feature = "markdown")]
             markdown_blocks: _,
+            #[cfg(feature = "markdown")]
             markdown_rich: _,
             dirty: _,
             last_seat: _,
@@ -3293,12 +3302,18 @@ impl Runtime {
     /// quotes, code and links in formats (`markdown::read_markdown`). Each
     /// part takes the format the Label's `Run` of that part gives
     /// (`Run h1 font_size=28`), over gogo's, which follow the Label's own
-    /// size and color. Read in the next frame, and again when the theme
-    /// variant changes.
+    /// size and color.
     ///
     /// Needed for text made at run time, a Markdown file or an AI's reply,
-    /// shown as it reads and not with its stars: the Label's `.gogo` line
-    /// says `markdown=true` and names its parts' formats.
+    /// shown as it reads and not with its stars. Its marks are a file's
+    /// `rich"…"` marks, but not the file's names: `{name}`, `{$name}` show
+    /// as written and a link's target is always an address, because the
+    /// text's writer does not know the page.
+    ///
+    /// Read before the next frame's layout, so the new text shows in that
+    /// frame; `text_of` and `rich_of` return the old text until then. A
+    /// reply that grows word by word, written at every word, is read once a
+    /// frame. Read again when the theme variant changes.
     ///
     /// The same text written again changes nothing. `set_text` or
     /// `set_rich` after it shows that text, and the Markdown is dropped.
@@ -3398,9 +3413,22 @@ impl Runtime {
         formats
     }
 
+    /// The format of a link's words in a Label's file text
+    /// (`[words](https://…)`): underlined, each word the Label's `Run link`
+    /// writes in place of gogo's, as Markdown's links are
+    /// (`markdown::MarkdownFormats::link`).
+    fn part_link_format(&mut self, page: &Page, label: NodeId) -> TextFormat {
+        let mut format: TextFormat = TextFormat { is_underlined: true, ..TextFormat::PLAIN };
+        if label != NO_NODE
+            && let Some(run) = page.children(label).find(|child| page.nodes[*child].kind == Kind::Run && page.str(page.nodes[*child].name) == "link")
+        {
+            self.write_run_words(page, run, &mut format);
+        }
+        format
+    }
+
     /// Writes into `format` each word the `Run` `run` has, as this frame
     /// resolved it, in place of the format's own.
-    #[cfg(feature = "markdown")]
     fn write_run_words(&mut self, page: &Page, run: NodeId, format: &mut TextFormat) {
         let prop = |key: PropKey| self.resolved.prop(page, run, key);
         if let Some(Value::VText { text, .. } | Value::VIdent(text)) = prop(PropKey::Font) {
@@ -4236,6 +4264,11 @@ impl Runtime {
             if !has_new_words && built.formats == formats {
                 continue;
             }
+            let link: TextFormat = self.part_link_format(page, sentence.label);
+            #[cfg(feature = "markdown")]
+            let parts: Option<crate::markdown::MarkdownFormats> = sentence.is_markdown.then(|| self.markdown_formats(page, sentence.label));
+            #[cfg(feature = "markdown")]
+            let mut blocks: crate::blocks::Blocks = std::mem::take(&mut self.markdown_blocks);
             let mut rich: RichText = std::mem::take(&mut page.rich_texts[sentence.rich.index()]);
             let is_translated: bool = {
                 let page: &Page = page;
@@ -4253,17 +4286,34 @@ impl Runtime {
                 // is no `Run` (the build checked there is one).
                 let child = |name: &str, place: usize| page.children(sentence.label).find(|child| page.nodes[*child].kind != Kind::Run && crate::sentence::is_box_place(page.str(page.nodes[*child].name), name, place));
                 let shown: &str = if is_translated { translation.unwrap_or(english) } else { english };
-                let read: Result<(), crate::sentence::SentenceError> = crate::sentence::build_sentence(&mut rich, shown, run_format, value, child);
+                // A text with more of Markdown than a sentence goes
+                // through Markdown's reader, with the file's names.
+                #[cfg_attr(not(feature = "markdown"), allow(unused_mut))]
+                let mut build = |rich: &mut RichText, text: &str| -> Result<(), crate::sentence::SentenceError> {
+                    #[cfg(feature = "markdown")]
+                    if let Some(parts) = &parts {
+                        let mut names: SentenceNames<'_> = SentenceNames { runtime: self, page, sentence: &sentence };
+                        let read: Result<(), crate::sentence::SentenceError> = crate::markdown::read_markdown_in_file(text, parts, &mut names, &mut blocks);
+                        blocks.write_rich(rich);
+                        return read;
+                    }
+                    crate::sentence::build_sentence(rich, text, run_format, value, child, &link)
+                };
+                let read: Result<(), crate::sentence::SentenceError> = build(&mut rich, shown);
                 // The build checked the English sentence: only a
                 // translation can fail to read here, and it shows the
                 // English one.
                 if read.is_err() && is_translated {
-                    let _ = crate::sentence::build_sentence(&mut rich, english, run_format, value, child);
+                    let _ = build(&mut rich, english);
                     false
                 } else {
                     is_translated
                 }
             };
+            #[cfg(feature = "markdown")]
+            {
+                self.markdown_blocks = blocks;
+            }
             page.rich_texts[sentence.rich.index()] = rich;
             self.sentences_built[index] = SentenceBuilt { words: self.sentence_words, formats, is_translated };
             self.resolve_changes.rewritten.push(sentence.label);
@@ -4352,19 +4402,18 @@ impl Runtime {
         }
     }
 
-    /// The address the link `link` of the rich text code wrote on `label`
-    /// opens (`RichText::set_link_url`): `None` for a link with none, and
-    /// for a Label that shows no rich text code wrote.
+    /// The address the link `link` of the rich text `label` shows opens:
+    /// one code wrote (`RichText::set_link_url`), one Markdown wrote
+    /// (`set_markdown`), or one the Label's file text writes
+    /// (`[words](https://…)`). `None` for a link with none, and for a Label
+    /// that shows no rich text.
     ///
-    /// Needed by a host that opens a link a press on code's words reaches
-    /// (`EventKind::RunActivate`); TurboDot opens it by itself.
+    /// Needed by a host that opens a link a press on a Label's words reaches
+    /// (`EventKind::RunActivate`); TurboDot opens it by itself. Read off
+    /// what the Label shows (`rich_of`), so a link Markdown wrote this
+    /// frame has its address before the next frame's resolve.
     pub fn link_url<'a>(&self, page: &'a Page, label: impl NodeName, link: LinkId) -> Option<&'a str> {
-        let label: NodeId = label.node();
-        let owned: RichId = self.owned_rich.get(label.index()).copied().unwrap_or(NO_RICH);
-        if owned == NO_RICH || self.resolved.prop(page, label, PropKey::Text) != Some(Value::VRich(owned)) {
-            return None;
-        }
-        page.rich(owned).link_url(link)
+        self.rich_of(page, label)?.link_url(link)
     }
 
     /// Writes into each sentence's rich text the room each box in its
@@ -5674,6 +5723,37 @@ pub struct Resolved {
     pub tap_places: Vec<TapPlace>,
 }
 
+/// What a file's names stand for in a sentence Markdown's reader reads
+/// (`Runtime::build_sentences`): its `Run`s' formats as the last resolve
+/// left them, its values in the shown variant and language, its boxes.
+#[cfg(feature = "markdown")]
+struct SentenceNames<'p> {
+    runtime: &'p Runtime,
+    page: &'p Page,
+    sentence: &'p Sentence,
+}
+
+#[cfg(feature = "markdown")]
+impl crate::markdown::FileNames for SentenceNames<'_> {
+    fn run_format(&mut self, name: &str) -> TextFormat {
+        let page: &Page = self.page;
+        self.runtime.run_formats.iter().find(|(run, _)| page.str(*run) == name).map_or(TextFormat::PLAIN, |(_, format)| format.clone())
+    }
+
+    fn push_value(&mut self, name: &str, format: &TextFormat, out: &mut crate::blocks::Blocks) {
+        out.push_with(self.runtime.sentence_value(self.page, self.sentence, name), format);
+    }
+
+    fn push_child(&mut self, name: &str, place: usize, format: &TextFormat, out: &mut crate::blocks::Blocks) {
+        let page: &Page = self.page;
+        // The Label's child of that name that is no `Run` (the build
+        // checked there is one).
+        if let Some(node) = page.children(self.sentence.label).find(|child| page.nodes[*child].kind != Kind::Run && crate::sentence::is_box_place(page.str(page.nodes[*child].name), name, place)) {
+            out.push_box_with(node, format);
+        }
+    }
+}
+
 /// Adds to `hasher` how `shown` is laid out: its size, its box, its
 /// alignment, its wrap and its font (`Runtime::place_taps`'s key).
 fn hash_shown(shown: &ShownRich<'_>, hasher: &mut impl std::hash::Hasher) {
@@ -5702,8 +5782,10 @@ pub struct TapPlace {
 #[derive(Clone, Debug)]
 struct MarkdownSource {
     label: NodeId,
+    #[cfg(feature = "markdown")]
     source: String,
     /// Written since the last frame: the frame reads it.
+    #[cfg(feature = "markdown")]
     is_owed: bool,
 }
 

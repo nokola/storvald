@@ -47,6 +47,10 @@
 //! because it shows code only a build generates or a part an app writes
 //! itself; nothing checks it, so the text beside it says so.
 
+// Built with gogo's default features only: the docs teach them, and the
+// host program shows Markdown (`markdown`).
+#![cfg(feature = "markdown")]
+
 use gogo_ui::{Diagnostic, Severity, compile};
 use std::fs;
 use std::path::{Path, PathBuf};

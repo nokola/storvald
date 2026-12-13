@@ -8,12 +8,19 @@
 //!
 //! A table, a picture's file and raw HTML show their source as words: a
 //! table and a picture are rows between the paragraphs of a view, later.
+//!
+//! A text a `.gogo` file writes (`rich"…"`) is read here too when it has
+//! more of Markdown than a sentence (`sentence::is_markdown_text`), with
+//! the file's names (`read_markdown_in_file`). Text that arrives at run
+//! time has none: a reply or a file the user opens does not know the
+//! page, and must not run its handlers or show its values.
 
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
 use crate::blocks::{BlockKind, Blocks};
 use crate::page::Color_Straight_Srgb_4xU8_RGBA;
 use crate::rich::{LinkId, Tap, TextFormat};
+use crate::sentence::{BOXES_COUNTED, SentenceError, is_name};
 use crate::units::Epx;
 
 /// How each part of Markdown is formatted (`read_markdown`): a format a
@@ -81,11 +88,55 @@ const LISTS_KEPT: usize = 16;
 /// `out` keeps its room: read again, it allocates no letter, run or block
 /// once it has had its most (the reader's own work allocates a little).
 pub fn read_markdown(source: &str, formats: &MarkdownFormats, out: &mut Blocks) {
+    let _ = read(source, formats, None, out);
+}
+
+/// What the names of a text a `.gogo` file writes stand for
+/// (`read_markdown_in_file`): `[words](name)`, `{$name}` and `{name}`.
+///
+/// Needed apart from the reader: the build only collects the names to
+/// check them, and the running program fills in the formats, the values'
+/// text and the boxes.
+pub(crate) trait FileNames {
+    /// The format of the words `[words](name)` marks: the Label's `Run`
+    /// `name`'s.
+    fn run_format(&mut self, name: &str) -> TextFormat;
+    /// Adds the text of the value `name` (`{$name}`) to `out`'s last
+    /// block, in `format`.
+    fn push_value(&mut self, name: &str, format: &TextFormat, out: &mut Blocks);
+    /// Adds a box for the Label's child `name` (`{name}`) to `out`'s last
+    /// block, in `format`: the `place`-th time the text writes it.
+    fn push_child(&mut self, name: &str, place: usize, format: &TextFormat, out: &mut Blocks);
+}
+
+/// Reads `source`, a text a `.gogo` file writes, as `read_markdown` does,
+/// with the file's names: `[words](name)` gives words the format of the
+/// Label's `Run` `name` (a link when its target is no name), `{$name}`
+/// shows a value's text, `{name}` a box. Every mark letter is a mark, as
+/// in a sentence: a `*`, `[`, `]`, `` ` ``, `{` or `}` that marks nothing
+/// does not read, and `\n` and `\t` are a line break and a tab.
+///
+/// Needed so one text means the same whoever reads it: a sentence's
+/// reader (`sentence::read_sentence`) and this one read the marks they
+/// share alike.
+///
+/// Returns the first thing that does not read, with the blocks read
+/// around it.
+pub(crate) fn read_markdown_in_file(source: &str, formats: &MarkdownFormats, names: &mut dyn FileNames, out: &mut Blocks) -> Result<(), SentenceError> {
+    read(source, formats, Some(names), out)
+}
+
+/// What `read_markdown` and `read_markdown_in_file` do.
+fn read<'a>(source: &'a str, formats: &'a MarkdownFormats, names: Option<&'a mut dyn FileNames>, out: &'a mut Blocks) -> Result<(), SentenceError> {
     out.clear();
-    let mut reader: Reader<'_> = Reader { out, formats, source, base: Base::Plain, quote_depth: 0, lists: [None; LISTS_KEPT], list_depth: 0, is_item_open: false, strong: 0, emphasis: 0, links: 0, link: None, link_count: 0, is_in_code_block: false, is_newline_owed: false, skips_to_table_end: false };
+    let mut reader: Reader<'a> = Reader { out, formats, source, names, error: None, base: Base::Plain, quote_depth: 0, lists: [None; LISTS_KEPT], list_depth: 0, is_item_open: false, strong: 0, emphasis: 0, links: 0, link: None, run_link: None, link_count: 0, written: [""; BOXES_COUNTED], box_count: 0, is_in_code_block: false, is_newline_owed: false, skips_to_table_end: false };
     let options: Options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
     for (event, bytes) in Parser::new_ext(source, options).into_offset_iter() {
         reader.read(event, bytes);
+    }
+    match reader.error {
+        Some(error) => Err(error),
+        None => Ok(()),
     }
 }
 
@@ -104,6 +155,11 @@ struct Reader<'a> {
     out: &'a mut Blocks,
     formats: &'a MarkdownFormats,
     source: &'a str,
+    /// A `.gogo` file's names, for a text the file writes; `None` for text
+    /// that arrives at run time.
+    names: Option<&'a mut dyn FileNames>,
+    /// The first thing of a file's text that does not read.
+    error: Option<SentenceError>,
     base: Base,
     quote_depth: u8,
     /// Each open list's next number, `None` for a list of bullets.
@@ -117,8 +173,15 @@ struct Reader<'a> {
     links: u32,
     /// The link whose words are being read: the outermost one open.
     link: Option<LinkId>,
+    /// The format of the `Run` whose words are being read, in a file's
+    /// text (`[words](name)`): the outermost link open names it.
+    run_link: Option<TextFormat>,
     /// How many links were read: the next link's id.
     link_count: u32,
+    /// The boxes a file's text wrote so far, to count each one's place:
+    /// the third `{save}` is `save#3`.
+    written: [&'a str; BOXES_COUNTED],
+    box_count: usize,
     is_in_code_block: bool,
     /// A block of code's last line end, held back: written before its
     /// next line, dropped at its end.
@@ -127,8 +190,8 @@ struct Reader<'a> {
     skips_to_table_end: bool,
 }
 
-impl Reader<'_> {
-    fn read(&mut self, event: Event<'_>, bytes: std::ops::Range<usize>) {
+impl<'a> Reader<'a> {
+    fn read(&mut self, event: Event<'a>, bytes: std::ops::Range<usize>) {
         if self.skips_to_table_end {
             if matches!(event, Event::End(TagEnd::Table)) {
                 self.skips_to_table_end = false;
@@ -138,6 +201,12 @@ impl Reader<'_> {
         match event {
             Event::Start(tag) => self.start(tag, bytes),
             Event::End(tag) => self.end(tag),
+            // A file's text is read for its names where its letters are
+            // the source's own: an entity read into a letter holds none.
+            Event::Text(text) if self.names.is_some() && !self.is_in_code_block => match self.source.get(bytes.clone()) {
+                Some(written) if written == &*text => self.file_words(written, bytes.start),
+                _ => self.words(&text),
+            },
             Event::Text(text) => self.words(&text),
             Event::Code(text) | Event::InlineMath(text) | Event::DisplayMath(text) => {
                 let mut format: TextFormat = self.format();
@@ -221,13 +290,22 @@ impl Reader<'_> {
             Tag::Strong => self.strong += 1,
             Tag::Link { dest_url, .. } => {
                 if self.links == 0 {
-                    let link: LinkId = LinkId(self.link_count);
-                    self.link_count += 1;
-                    self.out.set_link_url(link, &dest_url);
-                    self.link = Some(link);
+                    // In a file's text a name is a `Run`'s; at run time
+                    // every target is an address.
+                    if let Some(names) = &mut self.names
+                        && is_name(&dest_url)
+                    {
+                        self.run_link = Some(names.run_format(&dest_url));
+                    } else {
+                        let link: LinkId = LinkId(self.link_count);
+                        self.link_count += 1;
+                        self.out.set_link_url(link, &dest_url);
+                        self.link = Some(link);
+                    }
                 }
                 self.links += 1;
             }
+            Tag::Image { .. } if self.names.is_some() => self.fail(bytes.start, "a picture in Markdown is not read in a file — a picture in a line is `{name}`, the Label's child `Image name source=…`".to_string()),
             // A strikethrough, a picture's words and the rest show their
             // words as they are.
             _ => {}
@@ -251,6 +329,7 @@ impl Reader<'_> {
                 self.links = self.links.saturating_sub(1);
                 if self.links == 0 {
                     self.link = None;
+                    self.run_link = None;
                 }
             }
             _ => {}
@@ -273,6 +352,109 @@ impl Reader<'_> {
         }
     }
 
+    /// Adds `text`, letters of a file's text at byte `start` of the
+    /// source, reading its names (`{$name}`, `{name}`) and the escapes a
+    /// `.gogo` string has that Markdown has not (`\n`, `\t`). A mark
+    /// letter left here marked nothing (Markdown leaves it as a letter),
+    /// and does not read.
+    fn file_words(&mut self, text: &'a str, start: usize) {
+        let bytes: &[u8] = text.as_bytes();
+        let mut from: usize = 0;
+        let mut at: usize = 0;
+        while at < bytes.len() {
+            let byte: u8 = bytes[at];
+            if !matches!(byte, b'{' | b'}' | b'*' | b'[' | b']' | b'`' | b'\\') {
+                at += 1;
+                continue;
+            }
+            // `pulldown-cmark` starts an escaped letter's text right after
+            // its `\`: that letter is a letter.
+            if at == 0 && start > 0 && self.source.as_bytes()[start - 1] == b'\\' {
+                at += 1;
+                continue;
+            }
+            self.words(&text[from..at]);
+            let problem: Option<String> = match byte {
+                b'{' => match text[at..].find('}') {
+                    None => Some("a `{` with no `}` — write `\\{` for a brace".to_string()),
+                    Some(close) => {
+                        let inner: &'a str = &text[at + 1..at + close];
+                        match inner.strip_prefix('$') {
+                            Some(name) if is_name(name) => {
+                                self.value(name);
+                                at += close + 1;
+                                None
+                            }
+                            None if is_name(inner) => {
+                                self.child(inner);
+                                at += close + 1;
+                                None
+                            }
+                            _ => Some(format!("`{{{inner}}}` is no place — `{{$name}}` shows a value, `{{name}}` a child of the Label; write `\\{{` for a brace")),
+                        }
+                    }
+                },
+                b'\\' => match bytes.get(at + 1) {
+                    Some(b'n') => {
+                        self.words("\n");
+                        at += 2;
+                        None
+                    }
+                    Some(b't') => {
+                        self.words("\t");
+                        at += 2;
+                        None
+                    }
+                    Some(_) => Some(format!("unknown escape `{}`", &text[at..text[at..].char_indices().nth(2).map_or(text.len(), |(end, _)| at + end)])),
+                    None => Some("a `\\` at the end escapes nothing — write `\\\\` for a backslash".to_string()),
+                },
+                b'}' => Some("a `}` with no `{` — write `\\}` for a brace".to_string()),
+                b'*' => Some("a `*` that marks nothing — Markdown's marks start right before a word and end right after one; write `\\*` for a star".to_string()),
+                b'`' => Some("a `` ` `` with no end — write ``\\` `` for a backtick".to_string()),
+                _ => Some(format!("a `{}` that marks nothing — `[words](name)` gives words a `Run`'s format, `[words](https://…)` links them; write `\\{}` for a bracket", byte as char, byte as char)),
+            };
+            if let Some(message) = problem {
+                self.fail(start + at, message);
+                self.words(&text[at..]);
+                return;
+            }
+            from = at;
+        }
+        self.words(&text[from..]);
+    }
+
+    /// Adds the text of the value `name` of a file's text, in a run kept
+    /// apart from the words around it (`TextFormat::is_isolated`).
+    fn value(&mut self, name: &str) {
+        let mut format: TextFormat = self.format();
+        format.is_isolated = true;
+        self.open_block_if_none();
+        if let Some(names) = &mut self.names {
+            names.push_value(name, &format, self.out);
+        }
+    }
+
+    /// Adds a box for the Label's child `name`, which a file's text writes.
+    fn child(&mut self, name: &'a str) {
+        let place: usize = 1 + self.written[..self.box_count.min(BOXES_COUNTED)].iter().filter(|before| **before == name).count();
+        if self.box_count < BOXES_COUNTED {
+            self.written[self.box_count] = name;
+        }
+        self.box_count += 1;
+        let format: TextFormat = self.format();
+        self.open_block_if_none();
+        if let Some(names) = &mut self.names {
+            names.push_child(name, place, &format, self.out);
+        }
+    }
+
+    /// Keeps the first thing of a file's text that does not read.
+    fn fail(&mut self, at: usize, message: String) {
+        if self.error.is_none() {
+            self.error = Some(SentenceError { at, message });
+        }
+    }
+
     /// Starts a paragraph for words that come before any block: text
     /// `pulldown-cmark` hands out with no paragraph around it.
     fn open_block_if_none(&mut self) {
@@ -291,8 +473,16 @@ impl Reader<'_> {
             Base::Code => self.formats.code.clone(),
         };
         if self.links > 0 {
-            overlay(&mut format, &self.formats.link);
-            format.tap = self.link.map(Tap::Link);
+            match &self.run_link {
+                Some(run) => {
+                    overlay(&mut format, run);
+                    format.tap = run.tap;
+                }
+                None => {
+                    overlay(&mut format, &self.formats.link);
+                    format.tap = self.link.map(Tap::Link);
+                }
+            }
         }
         format.is_bold |= self.strong > 0;
         format.is_italic |= self.emphasis > 0;

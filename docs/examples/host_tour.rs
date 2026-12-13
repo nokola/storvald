@@ -116,7 +116,7 @@ View menuPage {
         Button startButton text="Start"/start, min_width=160, min_height=44
         Button quitButton text="Quit"/quit, min_width=160, min_height=44, on:activate=QuitPressed
         Slider sizeSlider min=1, max=300, value=80, width=160
-        Label notes markdown=true, wrap=true, width=160, font_color=$ink {
+        Label notes wrap=true, width=160, font_color=$ink {
             Run link font_color=#2060FF, underline=false
         }
     }
@@ -275,8 +275,8 @@ fn markdown_tour(host: &mut Hosted) {
     assert_eq!(host.rt.text_of(&host.page, title), Some("Saved notes.md.\n\n• one\n• two"));
     host.rt.set_text(&mut host.page, title, "Paint");
     host.frame(0.0);
-    // A Label whose line says `markdown=true`: code writes Markdown, and
-    // the Label's `Run`s format its parts.
+    // Code writes Markdown on any Label, and the Label's `Run`s named
+    // after the parts format them.
     let notes: NodeId = host.page.find("notes").expect("notes");
     host.rt.set_markdown(&host.page, notes, "## Notes\n\nSee [the guide](https://example.com/guide).");
     host.frame(0.0);

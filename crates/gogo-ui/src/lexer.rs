@@ -72,6 +72,46 @@ pub fn lex(source: &str, diags: &mut Vec<Diagnostic>) -> Vec<Token> {
     lx.tokens
 }
 
+/// A rich string (`rich"""…"""`) of three or more quotes that goes over
+/// several lines, as Markdown reads it: its lines kept, the indent its
+/// lines share taken off, a line's deeper indent kept.
+///
+/// Needed because Markdown's blocks are lines: a heading or an item of a
+/// list starts a line, and an item one list deeper is indented more. The
+/// build makes one line of a text that has no block (`Compiler::sentence`),
+/// as `fold_lines` does.
+///
+/// A line end right after the opening quotes is dropped, and so is the
+/// last one, with its indent, before the closing quotes. Spaces at the
+/// end of a line are dropped. A string on one line is as written.
+fn keep_lines(raw: String) -> String {
+    if !raw.contains('\n') {
+        return raw;
+    }
+    let mut lines: Vec<&str> = raw.split('\n').collect();
+    let has_opening_line_end: bool = lines[0].trim().is_empty();
+    if has_opening_line_end {
+        lines.remove(0);
+    }
+    let has_closing_line_end: bool = lines.len() > 1 && lines[lines.len() - 1].trim().is_empty();
+    if has_closing_line_end {
+        lines.pop();
+    }
+    // The words on the opening line keep what follows the quotes; the
+    // lines under it share an indent, which is no part of the text.
+    let first_indented: usize = if has_opening_line_end { 0 } else { 1 };
+    let indent: usize = lines.iter().skip(first_indented).filter(|line| !line.trim().is_empty()).map(|line| line.len() - line.trim_start().len()).min().unwrap_or(0);
+    let mut text: String = String::with_capacity(raw.len());
+    for (index, line) in lines.iter().enumerate() {
+        if index > 0 {
+            text.push('\n');
+        }
+        let line: &str = if index < first_indented || line.trim().is_empty() { line } else { line.get(indent..).unwrap_or_else(|| line.trim_start()) };
+        text.push_str(line.trim_end());
+    }
+    text
+}
+
 /// The letters of a string of three or more quotes that goes over
 /// several lines, as one text: a line end with the next line's indent is
 /// one space, and an empty line is a line break (`\n`).
@@ -492,7 +532,12 @@ impl<'a> Lexer<'a> {
         } else {
             self.pos += quotes;
             let (raw, is_escaped): (String, bool) = self.string_body(quotes);
-            (if quotes >= 3 { fold_lines(raw) } else { raw }, is_escaped)
+            let text: String = match (quotes >= 3, is_rich) {
+                (true, true) => keep_lines(raw),
+                (true, false) => fold_lines(raw),
+                (false, _) => raw,
+            };
+            (text, is_escaped)
         };
         // A rich string's escapes are its reader's: `\*` must stay told
         // apart from `*`.

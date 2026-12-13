@@ -1324,10 +1324,13 @@ View page {
 ## G2026 — a sentence that does not read
 
 Every mark letter in a rich string is a mark: `**` and `*` open and end
-bold and italic, `[` and `]` hold words a `Run` gives a format, `{` and `}`
-hold a place. A mark with no end, or a letter that marks nothing (a star
-in "2 * 3"), does not read. A letter meant as itself is escaped: `\*`,
-`\[`, `\]`, `\{`, `\}`.
+bold and italic, `[` and `]` hold words a `Run` gives a format or a link
+gives an address, `{` and `}` hold a place, and in a text with Markdown's
+blocks `` ` `` holds code. A mark with no end, or a letter that marks
+nothing (a star beside a space, in "2 * 3"), does not read: Markdown
+opens a mark right before a word and ends it right after one. A letter
+meant as itself is escaped: `\*`, `\[`, `\]`, `\{`, `\}`, or any other
+punctuation, as in Markdown.
 
 Wrong:
 
@@ -1590,38 +1593,50 @@ View page {
 }
 ```
 
-## G2037 — a Markdown Label's child, `Run` or text that its file cannot give it
+## G2037 — a `Run` that formats a part of Markdown, with a press or a state
 
-A Label with `markdown=true` shows Markdown code writes (`set_markdown`).
-Its file gives it formats, nothing else: a `Run` for each part it changes,
-named `h1` to `h6`, `code`, `link` or `quote`.
+A Label's `Run` named `h1` to `h6`, `code`, `link` or `quote` formats
+every such part of the Label's text: every heading 1, every link. Those
+words are no node of their own, so the `Run` takes no `url=`, no
+`on:activate=` and no `when`. A press on a link is the Label's
+`on:run_activate=`, and its address is the one the text writes.
 
 Wrong:
 
 ```kdl error=G2037
 View page {
-    Label notes markdown=true {
-        Run title font_size=30
+    Label help text=rich"Read [the guide](link)." {
+        Run link url="https://example.com/guide"
     }
 }
 ```
 
-Fix:
+Fix: link the words to the address, or give the `Run` a name of its own:
 
 ```kdl
 View page {
-    Label notes markdown=true {
-        Run h1 font_size=30
+    Label help text=rich"Read [the guide](https://example.com/guide)." {
+        Run link font_color=#2060FF
     }
 }
 ```
 
-Also refused: a child that is no `Run` (a picture in Markdown is not
-built yet); a part's `Run` with `url=` or `on:activate=` (a press on a
-Markdown link is the Label's `on:run_activate=`, and the address is the
-one the Markdown writes); a part's `Run` with a `when` (a part's words
-are no node and have no states); `text=rich"…"` beside `markdown=true`
-(a text the file writes with marks goes on a Label of its own).
+Also refused: a part's `Run` with a `when` (the words it formats have no
+states: its format is the same in every state).
+
+## G2038 — a text with more of Markdown than a sentence, in a program with no `markdown` feature
+
+A rich string with Markdown's blocks (a heading, a list, a quote, code,
+two paragraphs) is read by Markdown's reader, behind gogo's `markdown`
+feature. A program that turned the feature off
+(`default-features = false`) does not build such a text:
+
+```text
+error[G2038]: this text has more of Markdown than a sentence (a heading, a list, two paragraphs, `` `code` ``) — gogo reads it with its `markdown` feature, which this program turned off; turn the feature on, or write a sentence
+```
+
+Fix: turn the feature on (`features = ["markdown"]`), or write the text
+as sentences, one Label each.
 
 ## G3002 — an automatic slot property assigned
 
