@@ -36,9 +36,11 @@ pub(crate) struct TextPlaced {
     /// The template they were cloned from (`Page::task_templates`).
     pub(crate) template: NodeId,
     /// Every node cloned for the host from the template, kept for reuse:
-    /// node `i` holds the text's task `i`. The first `shown` show.
+    /// node `i` holds the text's task `i`.
     pub(crate) nodes: Vec<NodeId>,
-    pub(crate) shown: u32,
+    /// The nodes that show, `start..end` of `nodes`: a Label's tasks all,
+    /// a Document's in its shown blocks.
+    pub(crate) shown: (u32, u32),
 }
 
 /// See the module doc.
@@ -272,7 +274,7 @@ impl PlacedTree {
         }
         for group in text_placed.iter().filter(|group| group.host == host) {
             for (place, node) in group.nodes.iter().enumerate().filter(|(_, node)| node.index() < n) {
-                let is_shown: bool = (place as u32) < group.shown;
+                let is_shown: bool = (group.shown.0..group.shown.1).contains(&(place as u32));
                 let i: usize = node.index();
                 self.is_text_placed[i] = true;
                 self.off[i] = !is_shown;

@@ -253,6 +253,10 @@ const NO_COLUMNS: (u32, u32) = (u32::MAX, u32::MAX);
 /// (`DocumentView::lay_out`).
 pub(crate) struct ViewPlace<'a> {
     pub(crate) measure: Measure,
+    /// The Checks of the text's tasks: the box of task `i` holds Check
+    /// `i` (docs/todo-richtext.md RT25). Empty: each task shows the box
+    /// gogo draws.
+    pub(crate) task_checks: &'a [NodeId],
     /// The Document's font, by its key, for a run whose format has none.
     pub(crate) font: Option<&'a str>,
     /// The letters before an item of a list with no number
@@ -349,6 +353,14 @@ pub(crate) struct DocumentView {
     /// top-left, and what a press there presses: a link's words, and the
     /// other words that keep a finger's reach off them.
     pub(crate) taps: Vec<TapPlace>,
+    /// Where the shown blocks' tasks' Checks sit, in the space a shown
+    /// block's words are in (`place_tasks`).
+    pub(crate) task_places: Vec<(NodeId, RectEpx)>,
+    /// Which of the text's tasks those are, `start..end`.
+    pub(crate) task_range: (u32, u32),
+    /// The Checks the blocks were written with (`ViewPlace::task_checks`):
+    /// the first and how many. Others write every shown block again.
+    task_checks_key: (NodeId, usize),
     /// Counts the times `taps` was made again: part of the key of the
     /// page's press places (`Runtime::place_taps`).
     pub(crate) taps_serial: u64,
@@ -418,6 +430,9 @@ impl DocumentView {
             shown_before: Vec::new(),
             free: Vec::new(),
             taps: Vec::new(),
+            task_places: Vec::new(),
+            task_range: (0, 0),
+            task_checks_key: (crate::page::NO_NODE, 0),
             taps_serial: 0,
             text_origin: PointEpx::ZERO,
             scroll: Epx::ZERO,
@@ -649,11 +664,17 @@ impl DocumentView {
         self.scroll_range = self.range_for(at);
         is_changed |= scroll != self.scroll;
         self.scroll = scroll;
+        let task_checks_key: (NodeId, usize) = (at.task_checks.first().copied().unwrap_or(crate::page::NO_NODE), at.task_checks.len());
+        if task_checks_key != self.task_checks_key {
+            self.task_checks_key = task_checks_key;
+            self.is_read = true;
+        }
         let is_read: bool = self.is_read;
         self.is_read = false;
         if self.show(top, at, text, rich_texts, is_read) {
             is_changed = true;
             self.place_taps(at, rich_texts, text, found);
+            self.place_tasks(at, rich_texts, text);
         }
         LaidOut { scroll, is_changed }
     }
@@ -807,6 +828,34 @@ impl DocumentView {
         }
     }
 
+    /// Lists where the shown blocks' tasks' Checks sit (`task_places`),
+    /// and which of the text's tasks they are (`task_range`).
+    ///
+    /// Needed after the shown blocks change: the running program places
+    /// each Check at its place every frame, moved by the offset.
+    fn place_tasks(&mut self, at: &ViewPlace<'_>, rich_texts: &[RichText], text: &dyn TextMeasure) {
+        self.task_places.clear();
+        self.task_range = (0, 0);
+        if at.task_checks.is_empty() {
+            return;
+        }
+        let mut range: Option<(u32, u32)> = None;
+        for shown in &self.shown {
+            if shown.rich == NO_RICH {
+                continue;
+            }
+            let rich: RichStr<'_> = rich_texts[shown.rich.index()].as_rich_str();
+            let count: u32 = rich.boxes().iter().filter(|line_box| line_box.task.is_some() && line_box.is_node()).count() as u32;
+            if count == 0 {
+                continue;
+            }
+            text.rich_boxes(ShownRich { rich, font_size: at.measure.font_size, rect: shown.words, halign: shown.halign, valign: TextAlign::Start, is_wrapped: true, font: at.font }, &mut self.task_places);
+            let first: u32 = self.blocks.first_task_of(shown.index as usize);
+            range = Some(range.map_or((first, first + count), |(start, end)| (start.min(first), end.max(first + count))));
+        }
+        self.task_range = range.unwrap_or((0, 0));
+    }
+
     /// The index of the block at `y` below the text's top: the last one
     /// that starts at or above it.
     fn block_at(&self, y: Epx) -> usize {
@@ -903,6 +952,15 @@ impl DocumentView {
                 self.looks.picture.picture_box(found)
             };
             self.blocks.write_block_with(index, out, &pictures);
+        }
+        // A task's box holds its Check (`ViewPlace::task_checks`).
+        if !at.task_checks.is_empty() && out.as_rich_str().boxes().iter().any(|line_box| line_box.task.is_some()) {
+            let first: usize = self.blocks.first_task_of(index) as usize;
+            for (place, line_box) in out.boxes_mut().iter_mut().filter(|line_box| line_box.task.is_some()).enumerate() {
+                if let Some(&check) = at.task_checks.get(first + place) {
+                    line_box.node = check;
+                }
+            }
         }
         if self.blocks.kind(index) == BlockKind::Code {
             for format in out.formats_mut() {
@@ -1537,6 +1595,7 @@ mod tests {
         crate::markdown::read_markdown_mapped(&text, &formats, blocks, sources);
         view.end_read();
         let at: ViewPlace<'_> = ViewPlace {
+            task_checks: &[],
             measure: Measure { width: Epx(400.0), font_size: Epx(20.0), font: NO_STR, spacing: Epx(15.0), code_pad: CODE_PAD, rule_height: RULE_HEIGHT, list_indent: Epx(32.0), table_pad: Epx(7.0) },
             font: None,
             bullet: BULLET,
@@ -1578,6 +1637,7 @@ mod tests {
 
         fn at(&self) -> ViewPlace<'static> {
             ViewPlace {
+                task_checks: &[],
                 measure: Measure { width: Epx(self.width), font_size: Epx(20.0), font: NO_STR, spacing: Epx(15.0), code_pad: CODE_PAD, rule_height: RULE_HEIGHT, list_indent: Epx(32.0), table_pad: Epx(7.0) },
                 font: None,
                 bullet: BULLET,

@@ -3706,6 +3706,20 @@ For goal 5, PROPOSED by Claude, not agreed:
     `a_labels_checks_follow_its_markdown`,
     `a_tasks_check_wears_its_text_themes_style` (a variant's text
     theme's Checks in the frame it turns).
+  - Step 4, the Document's half, DONE 2026-12-13 (Claude): each task in
+    the blocks knows its place among the text's tasks (`BlockTask::
+    index`, `Blocks::first_task_of`); a Document writes a shown block's
+    task boxes with their Checks (`ViewPlace::task_checks`), lists where
+    they sit when its shown blocks change (`place_tasks`, the text
+    engine's `rich_boxes`), and the run writes each shown Check's rect
+    every frame, moved by the offset (`lay_out_documents`). A group's
+    shown Checks are a range now (a Document's are its shown blocks').
+    A Document's Checks sit in its paint chain alone. Check:
+    `a_documents_tasks_are_checks_that_scroll_with_its_text` (in the
+    frame of the scroll; red without the rects written). Known limit: a
+    Document's Checks do not follow the Document while it glides (an
+    anim that moves it): they are placed after the layout, the glide
+    after them.
 
 - P1 · <span style='color:lightgreen'>DONE</span> · **RT23: A picture the build holds never shows in a TurboDot text.**
   A picture the build holds (`res://…`) is decoded and sent to the GPU in

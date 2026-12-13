@@ -160,6 +160,9 @@ pub(crate) struct BlockTask {
     mark: TaskMark,
     side: Epx,
     corner: Epx,
+    /// Its place among the text's tasks: the Check that shows it
+    /// (docs/todo-richtext.md RT25).
+    index: u32,
 }
 
 /// How big a text shows a task's box (`- [ ]`, `- [x]`): its text
@@ -606,7 +609,19 @@ impl Blocks {
         let start: u32 = u32::try_from(self.text.len()).expect("blocks of 4 GB of letters or less");
         self.push_with(mark.letter(), format);
         let end: u32 = u32::try_from(self.text.len()).expect("blocks of 4 GB of letters or less");
-        self.pictures.push(BlockPicture { start, end, address: (0, 0), task: Some(BlockTask { mark, side: look.side, corner: look.corner }) });
+        let index: u32 = self.pictures.iter().rev().find_map(|picture| picture.task).map_or(0, |task| task.index + 1);
+        self.pictures.push(BlockPicture { start, end, address: (0, 0), task: Some(BlockTask { mark, side: look.side, corner: look.corner, index }) });
+    }
+
+    /// The place among the text's tasks of block `index`'s first task, or
+    /// of the next block's when it has none.
+    ///
+    /// Needed by a Document: it writes a few blocks at a time, and the
+    /// box of task `i` holds the Document's Check `i`.
+    pub(crate) fn first_task_of(&self, index: usize) -> u32 {
+        let start: u32 = self.blocks[index].text_start;
+        let at: usize = self.pictures.partition_point(|picture| picture.start < start);
+        self.pictures[at..].iter().find_map(|picture| picture.task).map_or_else(|| self.pictures.iter().rev().find_map(|picture| picture.task).map_or(0, |task| task.index + 1), |task| task.index)
     }
 
     /// Makes the last block a picture's (`BlockKind::Picture`) when its

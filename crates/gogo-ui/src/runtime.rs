@@ -3778,7 +3778,7 @@ impl Runtime {
     /// Needed in the frame road after the layout, which gives a Document
     /// its size and places its statics, and before the draw, which draws
     /// the blocks this lists.
-    fn lay_out_documents(&mut self, page: &mut Page, text: &dyn TextMeasure, rects: &[RectEpx]) {
+    fn lay_out_documents(&mut self, page: &mut Page, text: &dyn TextMeasure, rects: &mut [RectEpx]) {
         let mut views: Vec<crate::document::DocumentView> = std::mem::take(&mut page.documents);
         let mut scratch: RichText = std::mem::take(&mut self.document_scratch);
         let mut found: Vec<(FormatId, RectEpx)> = std::mem::take(&mut self.tap_scratch);
@@ -3824,6 +3824,10 @@ impl Runtime {
             // Moved out while the view lays out, and back after: the view
             // reads it, and the selection below writes its source.
             let folder: Option<PathBuf> = sources.iter_mut().find(|kept| kept.node == node).and_then(|kept| kept.folder.take());
+            // The Checks of its tasks, by its text theme's template: Check
+            // `i` for task `i`.
+            let template: NodeId = self.task_template_of(page, node);
+            let task_checks: &[NodeId] = self.text_placed.iter().find(|group| group.host == node && group.template == template).map_or(&[], |group| group.nodes.as_slice());
             let at: crate::document::ViewPlace<'_> = crate::document::ViewPlace {
                 measure: crate::document::Measure {
                     width: inner.w,
@@ -3841,9 +3845,19 @@ impl Runtime {
                 view_height: inner.h,
                 scroll,
                 text_top,
+                task_checks,
             };
             let laid: crate::document::LaidOut = view.lay_out(&at, text, &mut page.rich_texts, &mut scratch, &mut found);
             view.text_origin = PointEpx { x: inner.x - rect.x, y: inner.y - rect.y + text_top };
+            // Each shown task's Check where its box is, as the Document's
+            // blocks are drawn: from the text's top-left, moved up by the
+            // offset its blocks were placed for.
+            for &(check, place) in &view.task_places {
+                if let Some(at) = rects.get_mut(check.index()) {
+                    *at = RectEpx { x: rect.x + view.text_origin.x + place.x, y: rect.y + view.text_origin.y - laid.scroll + place.y, w: place.w, h: place.h };
+                }
+            }
+
             let mut is_changed: bool = laid.is_changed;
             // The selection: what presses asked since the last frame, in
             // the blocks shown now, then the marks of its words.
@@ -3876,6 +3890,9 @@ impl Runtime {
             }
             if let Some(kept) = sources.iter_mut().find(|kept| kept.node == node) {
                 kept.folder = folder;
+            }
+            if self.text_placed.iter().any(|group| group.host == node) {
+                self.show_text_placed(node, template, view.task_range);
             }
         }
         page.documents = views;
@@ -3993,7 +4010,7 @@ impl Runtime {
                 Some(group) => group,
                 None if count == 0 => continue,
                 None => {
-                    self.text_placed.push(TextPlaced { host, is_laid_out: page.nodes[host].kind == Kind::Label, template, nodes: Vec::new(), shown: 0 });
+                    self.text_placed.push(TextPlaced { host, is_laid_out: page.nodes[host].kind == Kind::Label, template, nodes: Vec::new(), shown: (0, 0) });
                     self.text_placed.len() - 1
                 }
             };
@@ -4006,8 +4023,9 @@ impl Runtime {
                 self.write_state(check, SELECTED, spot.mark == crate::rich::TaskMark::Done, false);
             }
             // Fewer tasks than before: the Checks past them hide.
-            if self.text_placed[group].shown as usize > count {
-                self.text_placed[group].shown = count as u32;
+            let (start, end): (u32, u32) = self.text_placed[group].shown;
+            if end as usize > count {
+                self.text_placed[group].shown = (start.min(count as u32), count as u32);
                 self.is_text_placed_moved = true;
             }
         }
@@ -4053,15 +4071,16 @@ impl Runtime {
                 shown += 1;
             }
         }
-        self.show_text_placed(label, template, shown);
+        self.show_text_placed(label, template, (0, shown));
     }
 
-    /// Shows the first `shown` Checks of `host`'s group for `template`
-    /// and hides its other groups', in this frame's placed tree too.
-    fn show_text_placed(&mut self, host: NodeId, template: NodeId, shown: u32) {
+    /// Shows the Checks `shown.0..shown.1` of `host`'s group for
+    /// `template` and hides its other groups', in this frame's placed
+    /// tree too.
+    fn show_text_placed(&mut self, host: NodeId, template: NodeId, shown: (u32, u32)) {
         let mut is_moved: bool = false;
         for group in self.text_placed.iter_mut().filter(|group| group.host == host) {
-            let now: u32 = if group.template == template { shown } else { 0 };
+            let now: (u32, u32) = if group.template == template { shown } else { (0, 0) };
             if group.shown != now {
                 group.shown = now;
                 is_moved = true;
@@ -5681,7 +5700,7 @@ impl Runtime {
         rects.clear();
         rects.extend_from_slice(self.layout_retained(page, viewport, text));
         if !page.documents.is_empty() {
-            self.lay_out_documents(page, text, rects);
+            self.lay_out_documents(page, text, rects.as_mut_slice());
         }
         // A page with no sentence has no box in a line and no link: one
         // check a frame.

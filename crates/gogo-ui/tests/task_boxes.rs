@@ -339,3 +339,68 @@ View v {
     assert_eq!(fx.plates_in(0x00FF00).len(), 2, "Night's Checks, in the frame the variant turns");
     assert!(fx.plates_in(0xFF0000).is_empty(), "Reader's Checks hide");
 }
+
+/// Each drawn block whose words hold a task's Check, with its rect, and
+/// the rect of that Check: (block's words, Check's node, Check's rect).
+fn drawn_task_checks(fx: &LabelFx) -> Vec<(RectEpx, NodeId, RectEpx)> {
+    let rects: &[RectEpx] = fx.kept.frame().rects();
+    fx.draws
+        .iter()
+        .filter_map(|draw| match draw {
+            Draw::RichText { rich, rect, .. } => {
+                let line_box = fx.page.rich(*rich).boxes().iter().find(|line_box| line_box.task.is_some()).copied()?;
+                (line_box.node != gogo_ui::NO_NODE).then(|| (*rect, line_box.node, rects[line_box.node.index()]))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// A Document's tasks are Checks too: each shown block's task box holds
+/// one, placed where its box is, and the Checks follow the text as it
+/// scrolls; a block scrolled out of view takes its Check with it.
+///
+/// Red when a Document's task shows no Check, a Check stays where the
+/// text was before a scroll, or a Check of a block out of view still
+/// shows.
+#[test]
+fn a_documents_tasks_are_checks_that_scroll_with_its_text() {
+    let mut fx: LabelFx = LabelFx::new(
+        r#"
+theme {
+    accent = #2060FF
+}
+View v {
+    Column col valign=top, halign=left {
+        Document doc width=300, height=200, font_size=20
+    }
+}
+"#,
+    );
+    let doc: NodeId = fx.page.find("doc").expect("the Document");
+    let markdown: String = (0..40).map(|at| format!("- [{}] task {at}", if at % 2 == 0 { "x" } else { " " })).collect::<Vec<String>>().join("\n");
+    fx.rt.set_markdown(&mut fx.page, doc, &markdown);
+    fx.frame();
+    let before: Vec<(RectEpx, NodeId, RectEpx)> = drawn_task_checks(&fx);
+    assert!(before.len() >= 6, "a Check for each task in view: {before:?}");
+    for (words, check, at) in &before {
+        assert_eq!(fx.page.nodes[check.index()].kind, gogo_ui::Kind::Check);
+        assert_eq!((at.x, at.w, at.h), (words.x, Epx(16.0), Epx(16.0)), "at its box, the box's size");
+        assert!(at.y >= words.y && at.bottom() <= words.bottom(), "in its line: {at:?} in {words:?}");
+    }
+    let document: RectEpx = fx.kept.frame().rects()[doc.index()];
+    let marks: usize = fx.draws.iter().filter(|draw| matches!(draw, Draw::CheckMark { rect, .. } if rect.bottom() > document.y && rect.y < document.bottom())).count();
+    assert!(marks >= 3, "the done tasks in view are checked: {marks}");
+    fx.rt.set_scroll(doc, PointEpx { x: Epx::ZERO, y: Epx(300.0) });
+    fx.frame();
+    let after: Vec<(RectEpx, NodeId, RectEpx)> = drawn_task_checks(&fx);
+    assert!(!after.is_empty());
+    for (words, _, at) in &after {
+        assert_eq!(at.x, words.x);
+        assert!(at.y >= words.y && at.bottom() <= words.bottom(), "the Check moved with its line: {at:?} in {words:?}");
+    }
+    let first_check: NodeId = before[0].1;
+    assert!(!after.iter().any(|(_, check, _)| *check == first_check), "the first task scrolled out");
+    let drawn_first: bool = fx.draws.iter().any(|draw| matches!(draw, Draw::Quad { rect, .. } if *rect == fx.kept.frame().rects()[first_check.index()]));
+    assert!(!drawn_first, "the first task's Check no longer shows");
+}
