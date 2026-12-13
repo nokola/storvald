@@ -118,7 +118,7 @@ fn strip_elisions(example: &str) -> String {
 
 /// Top-level words that declare something and are never a file's root
 /// (the same list `compile` skips when it looks for the root).
-const DECLARATIONS: &[&str] = &["uses", "allow", "theme", "style", "widget", "control", "anim", "arrangement", "atlas", "transition", "when"];
+const DECLARATIONS: &[&str] = &["uses", "allow", "theme", "style", "text_theme", "widget", "control", "anim", "arrangement", "atlas", "transition", "when"];
 
 fn first_word(statement: &str) -> &str {
     let t: &str = statement.trim_start();

@@ -1,13 +1,13 @@
 //! Markdown on a Label: code's (`Runtime::set_markdown`) and a file's
-//! (`text=rich"""…"""` with a heading or a list), each part in the
-//! format of the Label's `Run` of that part, over gogo's; a file's names
-//! read in a file's text only (docs/todo-richtext.md, RT9).
+//! (`text=rich"""…"""` with a heading or a list), each part in the looks
+//! of the Label's text theme, over gogo's; a file's names read in a
+//! file's text only (docs/todo-richtext.md, RT9).
 #![cfg(feature = "markdown")]
 
 use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::rich::{LinkId, RichStr, Tap, TextFormat};
 use gogo_ui::runtime::Runtime;
-use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, Draw, Epx, KeptFrame, NodeId, Page, compile, has_errors};
+use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, Draw, Epx, KeptFrame, NodeId, Page, PropKey, Value, compile, has_errors};
 
 const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
 
@@ -18,11 +18,12 @@ $accent = #FF0000
 theme dark {
     $accent = #0000FF
 }
+text_theme Notes {
+    h1 font_size=40
+    link font_color=$accent, underline=false
+}
 View v {
-    Label notes font_size=20, font_color=#202020 {
-        Run h1 font_size=40
-        Run link font_color=$accent, underline=false
-    }
+    Label notes font_size=20, font_color=#202020, text_theme=Notes
 }
 "#;
 
@@ -70,14 +71,14 @@ fn red() -> Color_Straight_Srgb_4xU8_RGBA {
 }
 
 /// Markdown written on a Label shows at the next frame: a heading in its
-/// `Run`'s size and gogo's bold, a link in its `Run`'s color and no
-/// underline, pressed as a link with its address, a heading with no `Run`
-/// in gogo's size for the Label's.
+/// text theme's size and gogo's bold, a link in its text theme's color and
+/// no underline, pressed as a link with its address, a heading its text
+/// theme writes nothing for in gogo's size for the Label's.
 ///
-/// Red when the frame reads no Markdown, a part's `Run` gives no words, or
-/// gogo's defaults do not follow the Label's size.
+/// Red when the frame reads no Markdown, a text theme's part gives no
+/// words its looks, or gogo's defaults do not follow the Label's size.
 #[test]
-fn markdown_on_a_label_shows_each_part_in_its_runs_format() {
+fn markdown_on_a_label_shows_each_part_in_its_text_themes_looks() {
     let mut fx: Fx = Fx::new();
     let notes: NodeId = fx.notes();
     fx.rt.set_markdown(&fx.page, notes, NOTES);
@@ -88,12 +89,12 @@ fn markdown_on_a_label_shows_each_part_in_its_runs_format() {
     fx.frame();
     assert!(height > Epx(0.0) && fx.kept.rects()[notes.index()].h == height, "laid out in the frame that read it: {height:?}");
     let heading: TextFormat = fx.format_of("Notes");
-    assert_eq!((heading.font_size, heading.is_bold), (Some(Epx(40.0)), true), "the Run's size, gogo's bold");
+    assert_eq!((heading.font_size, heading.is_bold), (Some(Epx(40.0)), true), "the text theme's size, gogo's bold");
     let link: TextFormat = fx.format_of("why");
     assert_eq!((link.color, link.is_underlined, link.tap), (Some(red()), false, Some(Tap::Link(LinkId(0)))));
     assert_eq!(fx.rt.link_url(&fx.page, notes, LinkId(0)), Some("https://example.com/why"));
     let more: TextFormat = fx.format_of("More");
-    assert_eq!(more.font_size, Some(Epx(30.0)), "a heading 2 with no Run: 1.5 times the Label's 20 epx");
+    assert_eq!(more.font_size, Some(Epx(30.0)), "a heading 2 the text theme writes nothing for: 1.5 times the Label's 20 epx");
 }
 
 /// A theme change reads the Markdown again: the link takes the dark
@@ -133,22 +134,25 @@ fn codes(src: &str) -> Vec<String> {
     compile(src, &|_| None).diags.iter().filter(|diag| diag.code.starts_with('G')).map(|diag| diag.code.to_string()).collect()
 }
 
-/// A part's `Run` builds on any Label, and takes no press and no state
-/// (G2037); `markdown=` is no word.
+/// A `Run` formats only the words its Label's text marks: one named for a
+/// part (`Run h1`) that the text does not mark is refused, with the text
+/// theme that gives every heading its look (G2028); one the text marks
+/// builds, whatever its name; `markdown=` is no word.
 ///
-/// Red when a part's `Run` that no sentence names is refused, a pressable
-/// part or a part with states builds, or `markdown=` still builds.
+/// Red when a part-named `Run` no text marks builds and formats nothing,
+/// its refusal does not point to a text theme, a marked `Run` named like
+/// a part is refused, or `markdown=` still builds.
 #[test]
-fn a_parts_run_builds_on_any_label_and_takes_no_press() {
-    assert_eq!(codes("View v { Label l { Run code font_size=12; Run quote italic=true } }"), Vec::<String>::new());
-    assert_eq!(codes("View v { Label l text=rich\"see [x](docs)\" { Run docs underline=true; Run h1 font_size=30 } }"), Vec::<String>::new());
+fn a_run_named_for_a_part_formats_only_the_words_its_text_marks() {
     for src in [
-        "View v { Label l { Run link url=\"https://example.com\" } }",
-        "View v { Label l { Run link on:activate=open } }",
-        "View v { Label l { Run link { when hovered { font_color=#FF0000 } } } }",
+        "View v { Label l { Run code font_size=12 } }",
+        "View v { Label l text=rich\"see [x](docs)\" { Run docs underline=true; Run h1 font_size=30 } }",
     ] {
-        assert!(codes(src).contains(&"G2037".to_string()), "{src}: {:?}", codes(src));
+        let c = compile(src, &|_| None);
+        let refusal = c.diags.iter().find(|diag| diag.code == "G2028").unwrap_or_else(|| panic!("{src}: {:?}", codes(src)));
+        assert!(refusal.message.contains("text_theme"), "{src}: {}", refusal.message);
     }
+    assert_eq!(codes("View v { Label l text=rich\"see [x](h2)\" { Run h2 underline=true } }"), Vec::<String>::new());
     assert!(codes("View v { Label l { Run title font_size=30 } }").contains(&"G2028".to_string()), "a `Run` of another name formats words a sentence names");
     assert!(codes("View v { Label l markdown=true }").contains(&"G2001".to_string()), "`markdown=` is no word");
 }
@@ -168,7 +172,7 @@ fn format_starting(page: &Page, rt: &Runtime, label: NodeId, start: &str) -> Tex
 /// A file's text with a heading and a list is read as Markdown with the
 /// file's names: a box in the heading, a value in bold, a link to an
 /// address with its id, words in a `Run`'s format pressed as the `Run`,
-/// the heading in its part's `Run`'s size.
+/// the heading in its text theme's size.
 ///
 /// Red when the lexer folds the text's lines, the build reads it as a
 /// sentence, the frame builds it with no names, or a link to an address
@@ -177,8 +181,11 @@ fn format_starting(page: &Page, rt: &Runtime, label: NodeId, start: &str) -> Tex
 fn a_file_text_with_blocks_shows_as_markdown_with_the_files_names() {
     let src: &str = r#"
 $file = "notes.md"
+text_theme Help {
+    h2 font_size=26
+}
 View v {
-    Label help wrap=true, width=fill, font_size=20, text=rich"""
+    Label help wrap=true, width=fill, font_size=20, text_theme=Help, text=rich"""
             ## Saving {save}
             Press **{$file}** to keep it.
 
@@ -187,7 +194,6 @@ View v {
         """ {
         Rectangle save 12x12
         Run settings font_color=#FF0000, on:activate=openSettings
-        Run h2 font_size=26
     }
 }
 "#;
@@ -214,21 +220,25 @@ View v {
     assert_eq!((settings.color, settings.tap), (Some(red()), Some(Tap::Run(page.find("settings").expect("settings")))));
 }
 
-/// Code changes a part's `Run` (`Run h2`): the file's Markdown text is
+/// Code picks another text theme for a Label: the file's Markdown text is
 /// built again, its headings in the new size.
 ///
-/// Red when a part's format is no part of what tells a text's formats
+/// Red when the text theme is no part of what tells a text's formats
 /// changed, and the text keeps the old size.
 #[test]
-fn a_parts_run_code_changes_builds_the_text_again() {
+fn another_text_theme_code_picks_builds_the_text_again() {
     let src: &str = r#"
+text_theme Small {
+    h2 font_size=26
+}
+text_theme Large {
+    h2 font_size=32
+}
 View v {
-    Label help text=rich"""
+    Label help text_theme=Small, text=rich"""
             ## Saving
             Press the button.
-        """ {
-        Run h2 font_size=26
-    }
+        """
 }
 "#;
     let c = compile(src, &|_| None);
@@ -241,21 +251,22 @@ View v {
     kept.frame_retained(&mut rt, &mut page, VIEW, &FixedAdvance, &mut draws, None);
     let help: NodeId = page.find("help").expect("help");
     assert_eq!(format_starting(&page, &rt, help, "Saving").font_size, Some(Epx(26.0)));
-    rt.set_prop(page.find("h2").expect("h2"), gogo_ui::prop::FONT_SIZE, Epx(32.0));
+    let large: Value = Value::VIdent(page.intern_lookup("Large"));
+    rt.set_prop_raw(help, PropKey::TextTheme, large);
     rt.tick(&mut page, 0.0);
     kept.frame_retained(&mut rt, &mut page, VIEW, &FixedAdvance, &mut draws, None);
     assert_eq!(format_starting(&page, &rt, help, "Saving").font_size, Some(Epx(32.0)));
 }
 
 /// A file's sentence links to an address: the words are a link with an
-/// id and its address, underlined, in the color the Label's `Run link`
-/// gives.
+/// id and its address, underlined, in the color the Label's text theme's
+/// `link` gives.
 ///
 /// Red when `[words](https://…)` is refused, has no id, or takes no format
-/// from `Run link`.
+/// from the text theme.
 #[test]
 fn a_files_sentence_links_to_an_address() {
-    let src: &str = r#"View v { Label l text=rich"Read [the guide](https://example.com/g)." { Run link font_color=#FF0000 } }"#;
+    let src: &str = "text_theme Links { link font_color=#FF0000 }\nView v { Label l text_theme=Links, text=rich\"Read [the guide](https://example.com/g).\" }";
     let c = compile(src, &|_| None);
     assert!(!has_errors(&c.diags), "{:#?}", c.diags);
     assert!(!c.page.sentences[0].is_markdown, "one sentence: the sentence reader");

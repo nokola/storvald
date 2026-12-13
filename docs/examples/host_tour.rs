@@ -104,6 +104,13 @@ $ink = #202020
 theme dark {
     $ink = #FFFFFF
 }
+text_theme Reader {
+    h1 font_size=20
+    link font_color=#2060FF, underline=false
+}
+theme {
+    text_theme = Reader
+}
 arrangement expanded
 anim appear {
     menu.opacity from=0, to=1, duration=0.3
@@ -116,12 +123,8 @@ View menuPage {
         Button startButton text="Start"/start, min_width=160, min_height=44
         Button quitButton text="Quit"/quit, min_width=160, min_height=44, on:activate=QuitPressed
         Slider sizeSlider min=1, max=300, value=80, width=160
-        Label notes wrap=true, width=160, font_color=$ink {
-            Run link font_color=#2060FF, underline=false
-        }
-        Document readme width=160, height=120, font_color=$ink {
-            Run h1 font_size=20
-        }
+        Label notes wrap=true, width=160, font_color=$ink
+        Document readme width=160, height=120, font_color=$ink
     }
     when expanded {
         menu.spacing = 24

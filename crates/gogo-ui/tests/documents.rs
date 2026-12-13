@@ -15,11 +15,13 @@ const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
 /// A Document 300 epx tall in 15 epx text, its headings 1 in 40 epx, with
 /// a title above its text.
 const PAGE: &str = r#"
+text_theme Big {
+    h1 font_size=40
+}
 View v {
     Column col valign=top {
-        Document doc height=300, on:run_activate=opened {
+        Document doc height=300, text_theme=Big, on:run_activate=opened {
             Label title text="Title", height=40
-            Run h1 font_size=40
         }
     }
 }
@@ -463,11 +465,11 @@ fn a_reply_that_grows_at_the_end_keeps_its_end_in_view() {
     assert!(newest.y + newest.h <= view.y + view.h + Epx(0.5), "in the view: {newest:?} {view:?}");
 }
 
-/// A Document's `Run h1` gives its headings their format.
+/// A Document's text theme gives its headings their format.
 ///
-/// Red when a Document's part takes gogo's format over its `Run`'s.
+/// Red when a Document's part takes gogo's format over its text theme's.
 #[test]
-fn a_documents_run_formats_its_headings() {
+fn a_documents_text_theme_formats_its_headings() {
     let mut fx: Fx = Fx::new(PAGE);
     let doc: NodeId = fx.id("doc");
     fx.rt.set_markdown(&fx.page, doc, "# Big\n\nWords.");
@@ -488,16 +490,18 @@ fn codes(src: &str) -> Vec<String> {
     compile(src, &|_| None).diags.iter().filter(|diag| diag.code.starts_with('G')).map(|diag| diag.code.to_string()).collect()
 }
 
-/// A Document takes a part's `Run`, statics and `on:run_activate=`; it
-/// refuses a `Run` of another name (G2028), `on:hover=` (G0072: it
-/// scrolls under the mouse, as a Scroll does) and `text=` (code
-/// writes its text, G2002); it warns when its text has no room (G9015).
+/// A Document takes statics, a text theme and `on:run_activate=`; it
+/// refuses a `Run` (G2028: its parts' looks are its text theme's),
+/// `on:hover=` (G0072: it scrolls under the mouse, as a Scroll does) and
+/// `text=` (code writes its text, G2002); it warns when its text has no
+/// room (G9015).
 ///
 /// Red when a Document refuses what it takes, or builds what it refuses.
 #[test]
 fn a_document_builds_with_its_words_and_refuses_the_rest() {
-    assert_eq!(codes("View v { Document d on:run_activate=x { Run h2 font_size=20; Label t text=\"Hi\" } }"), Vec::<String>::new());
+    assert_eq!(codes("text_theme T { h2 font_size=20 }\nView v { Document d text_theme=T, on:run_activate=x { Label t text=\"Hi\" } }"), Vec::<String>::new());
     assert_eq!(codes("View v { Document d { Run note bold=true } }"), vec!["G2028"]);
+    assert_eq!(codes("View v { Document d { Run h2 font_size=20 } }"), vec!["G2028"]);
     // As a Scroll's: and with no `interactive=true`, a dead wire (G0073).
     assert_eq!(codes("View v { Document d on:hover=x }"), vec!["G0072", "G0073"]);
     assert_eq!(codes("View v { Document d text=\"words\" }"), vec!["G2002"]);

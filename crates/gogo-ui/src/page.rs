@@ -577,9 +577,9 @@ pub enum Kind {
     Run,
     /// `Document`: a long text code writes (`Runtime::set_markdown`,
     /// `Runtime::set_text`), laid out a few blocks at a time and scrolled
-    /// by itself, as a List is (`crate::document`). Its `Run h1` …
-    /// children format the parts of its Markdown; its other children
-    /// stack above the text and scroll with it.
+    /// by itself, as a List is (`crate::document`). Its children stack
+    /// above the text and scroll with it; the looks of its text's parts
+    /// are its text theme's (`TextThemeDef`).
     Document,
 }
 
@@ -1211,6 +1211,17 @@ pub enum PropKey {
     /// address in the system's browser (a host's `activate` of the
     /// `Run`).
     Url,
+    /// `text_theme=Reader` on a Label or a Document, and `theme {
+    /// text_theme = Reader }` for every one: the text theme its rich
+    /// text's parts take their looks from (`TextThemeDef`). Flows down
+    /// the tree, as `font=` does.
+    TextTheme,
+    /// `indent=24` in a text theme's `list` line: how far an item of a
+    /// list moves in for each list it is in, in epx.
+    Indent,
+    /// `bullet="–"` in a text theme's `list` line: the letters before an
+    /// item of a list with no number.
+    Bullet,
     Other(StrId),
 }
 
@@ -1336,6 +1347,9 @@ pub const WORDS: &[(&str, PropKey)] = &[
     // and a word put before others makes each of theirs compare once
     // more.
     ("url", PropKey::Url),
+    ("text_theme", PropKey::TextTheme),
+    ("indent", PropKey::Indent),
+    ("bullet", PropKey::Bullet),
 ];
 
 impl PropKey {
@@ -1437,6 +1451,7 @@ impl PropKey {
             self,
             PropKey::FontSize
                 | PropKey::Spacing
+                | PropKey::Indent
                 | PropKey::CornerRadius
                 | PropKey::BorderThickness
                 | PropKey::Opacity
@@ -1472,6 +1487,7 @@ impl PropKey {
             self,
             PropKey::FontSize
                 | PropKey::Spacing
+                | PropKey::Indent
                 | PropKey::CornerRadius
                 | PropKey::CornerRadiusTopLeft
                 | PropKey::CornerRadiusTopRight
@@ -1618,7 +1634,7 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         Kind::Tiles => &[BOX, PLATE, PADDING, &[PropKey::Cols, PropKey::Cells, PropKey::Spacing]],
         // `text_fit`/`text_flip`: a Label alone stretches a glyph over
         // its box (a Button's text stays text).
-        Kind::Label => &[BOX, PLATE, PADDING, TEXT, &[PropKey::TextFit, PropKey::TextFlip]],
+        Kind::Label => &[BOX, PLATE, PADDING, TEXT, &[PropKey::TextFit, PropKey::TextFlip, PropKey::TextTheme]],
         // A Run has no box: it formats some of the sentence's words.
         Kind::Run => &[&[PropKey::Font, PropKey::FontSize, PropKey::FontColor, PropKey::Background, PropKey::Bold, PropKey::Italic, PropKey::Underline, PropKey::Url]],
         Kind::Button => &[BOX, PLATE, PADDING, TEXT, PRESS, &[PropKey::ToggleMode, PropKey::SelectedProp, PropKey::AutorepeatAfterSec, PropKey::AutorepeatPerSec, PropKey::AutorepeatSpeedUpSec]],
@@ -1644,7 +1660,7 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         Kind::List => &[BOX, PLATE, PADDING, &[PropKey::Select, PropKey::Spacing, PropKey::Bars]],
         // Its words' size and color, and the room between its blocks; its
         // font is a box's word.
-        Kind::Document => &[BOX, PLATE, PADDING, &[PropKey::FontSize, PropKey::FontColor, PropKey::Spacing, PropKey::Bars, PropKey::SelectionColor]],
+        Kind::Document => &[BOX, PLATE, PADDING, &[PropKey::FontSize, PropKey::FontColor, PropKey::Spacing, PropKey::Bars, PropKey::SelectionColor, PropKey::TextTheme]],
         Kind::ListItem => &[BOX, PLATE, PADDING, PRESS, &[PropKey::SelectedProp]],
         Kind::Slot => &[BOX, PLATE, PADDING, &[PropKey::Automatic]],
         Kind::Seat | Kind::GridRow => &[BOX],
@@ -2663,6 +2679,8 @@ pub struct StaticPage {
     pub style_formats: &'static [StyleFormat],
     /// See `Page::style_format_words`.
     pub style_format_words: &'static [(PropKey, Value)],
+    /// See `Page::text_themes`.
+    pub text_themes: &'static [TextThemeDef],
     /// The build's atlas slices (`SLICES`, one table every page points
     /// at), so a slice id set by code draws on any page.
     pub slices: &'static [ImageSlice],
@@ -2796,8 +2814,112 @@ pub struct Page {
     /// `Runtime::style_format`. Borrowed from the build's page: opening a
     /// page copies nothing.
     pub style_formats: std::borrow::Cow<'static, [StyleFormat]>,
-    /// The text words of `style_formats` (`StyleFormat::words`).
+    /// The text words of `style_formats` (`StyleFormat::words`), and the
+    /// words of each part of `text_themes` (`TextThemeDef::parts`).
     pub style_format_words: std::borrow::Cow<'static, [(PropKey, Value)]>,
+    /// The file's text themes (`text_theme Reader { … }`), by name, each
+    /// with its `extends=` parent's words merged in. Borrowed from the
+    /// build's page.
+    pub text_themes: std::borrow::Cow<'static, [TextThemeDef]>,
+}
+
+/// A part of a rich text that a text theme gives a look: the words of a
+/// heading, of code, of a link, of a quote; a block of code's plate, a
+/// quote's bar, a rule, a list; and the text itself, the words on the
+/// text theme's own line (`spacing=`).
+///
+/// Needed as one list: the build checks a text theme's lines against it,
+/// and the running program reads each part's words by its place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextPart {
+    H1,
+    H2,
+    H3,
+    H4,
+    H5,
+    H6,
+    Code,
+    Link,
+    Quote,
+    CodeBlock,
+    QuoteBar,
+    Rule,
+    List,
+    Text,
+}
+
+impl TextPart {
+    /// Every part, in the order of `TextThemeDef::parts`.
+    pub const ALL: [TextPart; 14] = [TextPart::H1, TextPart::H2, TextPart::H3, TextPart::H4, TextPart::H5, TextPart::H6, TextPart::Code, TextPart::Link, TextPart::Quote, TextPart::CodeBlock, TextPart::QuoteBar, TextPart::Rule, TextPart::List, TextPart::Text];
+
+    /// How many parts there are.
+    pub const COUNT: usize = TextPart::ALL.len();
+
+    /// The six headings, by level.
+    pub const HEADINGS: [TextPart; 6] = [TextPart::H1, TextPart::H2, TextPart::H3, TextPart::H4, TextPart::H5, TextPart::H6];
+
+    /// The word a text theme's line starts with (`h2`, `code_block`); the
+    /// text itself has no line of its own.
+    pub fn word(self) -> &'static str {
+        match self {
+            TextPart::H1 => "h1",
+            TextPart::H2 => "h2",
+            TextPart::H3 => "h3",
+            TextPart::H4 => "h4",
+            TextPart::H5 => "h5",
+            TextPart::H6 => "h6",
+            TextPart::Code => "code",
+            TextPart::Link => "link",
+            TextPart::Quote => "quote",
+            TextPart::CodeBlock => "code_block",
+            TextPart::QuoteBar => "quote_bar",
+            TextPart::Rule => "rule",
+            TextPart::List => "list",
+            TextPart::Text => "",
+        }
+    }
+
+    /// The part a text theme's line names; `None` for a word that names
+    /// none.
+    pub fn from_word(word: &str) -> Option<TextPart> {
+        TextPart::ALL.into_iter().find(|part| *part != TextPart::Text && part.word() == word)
+    }
+
+    /// The words the part takes. A heading's, code's, a link's and a
+    /// quote's are a `Run`'s text words.
+    pub fn words(self) -> &'static [PropKey] {
+        match self {
+            TextPart::H1 | TextPart::H2 | TextPart::H3 | TextPart::H4 | TextPart::H5 | TextPart::H6 | TextPart::Code | TextPart::Link | TextPart::Quote => &[PropKey::Font, PropKey::FontSize, PropKey::FontColor, PropKey::Background, PropKey::Bold, PropKey::Italic, PropKey::Underline],
+            TextPart::CodeBlock => &[PropKey::Background, PropKey::CornerRadius, PropKey::Padding],
+            TextPart::QuoteBar => &[PropKey::Color, PropKey::Width],
+            TextPart::Rule => &[PropKey::Color, PropKey::Height],
+            TextPart::List => &[PropKey::Indent, PropKey::Bullet],
+            TextPart::Text => &[PropKey::Spacing],
+        }
+    }
+}
+
+/// A text theme of the page's file (`text_theme Reader { h2 font_size=22
+/// }`): the looks it gives each part of a rich text, its `extends=`
+/// parent's words merged in by the build.
+///
+/// Needed so the looks of Markdown's parts, and of the same parts in a
+/// file's `rich"…"` text, are written once for an app: `theme {
+/// text_theme = Reader }` gives them to every Label and Document.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TextThemeDef {
+    pub name: StrId,
+    /// Each part's words, in the order of `TextPart::ALL`:
+    /// `Page::style_format_words[first..first + count]`.
+    pub parts: [(u32, u32); TextPart::COUNT],
+}
+
+impl TextThemeDef {
+    /// The words of `part`, as the build wrote them, `$tokens` and all.
+    pub fn words<'a>(&self, page: &'a Page, part: TextPart) -> &'a [(PropKey, Value)] {
+        let (first, count): (u32, u32) = self.parts[part as usize];
+        &page.style_format_words[first as usize..(first + count) as usize]
+    }
 }
 
 /// A style's text words (`font`, `font_size`, `font_color`,
@@ -2967,6 +3089,7 @@ impl Page {
             sentence_values: s.sentence_values.to_vec(),
             style_formats: std::borrow::Cow::Borrowed(s.style_formats),
             style_format_words: std::borrow::Cow::Borrowed(s.style_format_words),
+            text_themes: std::borrow::Cow::Borrowed(s.text_themes),
         }
     }
 
@@ -3325,12 +3448,14 @@ mod tests {
             if !read && !excused {
                 unread.push(word);
             }
-            if !KIND_WORDS.iter().any(|(_, k)| legal(*k, *key)) && !legal(Kind::Custom, *key) {
+            // A text theme's line is a home too: `list indent=24`.
+            let is_text_theme_word: bool = TextPart::ALL.iter().any(|part| part.words().contains(key));
+            if !KIND_WORDS.iter().any(|(_, k)| legal(*k, *key)) && !legal(Kind::Custom, *key) && !is_text_theme_word {
                 homeless.push(word);
             }
         }
         assert!(unread.is_empty(), "prop keys nobody reads — read them or list them in UNREAD_BY_DESIGN: {unread:?}");
-        assert!(homeless.is_empty(), "prop keys no kind takes — give them a row in `kind_row`: {homeless:?}");
+        assert!(homeless.is_empty(), "prop keys no kind and no text theme's line takes — give them a row in `kind_row`, or a part in `TextPart::words`: {homeless:?}");
     }
 }
 

@@ -164,7 +164,7 @@ painting) is in REFERENCE.md, "Host API".
 | Kind   | Syntax                  | Notes |
 |--------|-------------------------|-------|
 | string | `"Paint"`, `"new stroke"/newStroke`, `"""Say "hi" now"""` | Opened with one quote, or with three or more, and ended at as many; `""` is the empty string. Three or more may go over several lines: a line end with the next line's indent is one space, an empty line is a line break, the line ends after the opening and before the closing quotes are dropped. Escapes: `\"` `\\` `\n` `\t` `\{` `\}` `\*` `\[` `\]`. No interpolation in a plain string. Optional `/key` suffix = translation term (see below). |
-| rich text | `rich"Saved to **{$file}** in [docs](docs)."/savedTo` | A Label's own `text=` only (G2025): a sentence whose marks, Markdown's, give words formats — `**bold**`, `*italic*`, `[words](https://…)` (a link to an address, opened when pressed after the Label's `on:run_activate=`), `[words](run)` (the format of the Label's `Run` named `run`; a `Run` with `on:activate=` or `url=` is pressed on its words; with both, the handler runs, then the address opens unless it calls `event.prevent_default()`), `{$value}` (a page value's or a widget parameter's text, kept apart from the words around it in its reading direction), `{name}` (the Label's child `name` laid into the line, on the baseline or with `valign=center` in the middle of the letters; G2029, G2033 to G2036). Every mark letter is a mark (`\*` for a star, G2026). A rich string of three or more quotes keeps its lines and may hold Markdown's blocks: headings, lists, quotes, code, paragraphs (read with the `markdown` feature, G2038); a `Run` named `h1` to `h6`, `code`, `link` or `quote` formats every such part, with no press and no state (G2037). The key's English is the sentence as written; a translation keeps its names in any order (`check_translation`). Built by the frame road in the shown language. |
+| rich text | `rich"Saved to **{$file}** in [docs](docs)."/savedTo` | A Label's own `text=` only (G2025): a sentence whose marks, Markdown's, give words formats — `**bold**`, `*italic*`, `[words](https://…)` (a link to an address, opened when pressed after the Label's `on:run_activate=`), `[words](run)` (the format of the Label's `Run` named `run`; a `Run` with `on:activate=` or `url=` is pressed on its words; with both, the handler runs, then the address opens unless it calls `event.prevent_default()`), `{$value}` (a page value's or a widget parameter's text, kept apart from the words around it in its reading direction), `{name}` (the Label's child `name` laid into the line, on the baseline or with `valign=center` in the middle of the letters; G2029, G2033 to G2036). Every mark letter is a mark (`\*` for a star, G2026). A rich string of three or more quotes keeps its lines and may hold Markdown's blocks: headings, lists, quotes, code, paragraphs (read with the `markdown` feature, G2038); its headings, code, links, quotes and lists take their looks from the Label's text theme (`text_theme=`, below), and a `Run` named for a part that the text does not mark is refused (G2028). The key's English is the sentence as written; a translation keeps its names in any order (`check_translation`). Built by the frame road in the shown language. |
 | path   | `"res://icons/undo.png"` | A string on a resource property (`source=`, `font=`), scheme always written (G0071 — a bare word could be a label or a path). `res://` is an asset under the build's resource root, checked and embedded at build time. An `Image`'s `source=` names such a file and nothing else (G2023): a picture the program's code makes goes in a `Surface draw=picture`. `""` = no picture. Never translated — `/key` on a path is an error. |
 | slice  | `animals[12]`, `toolbar.play`, `bubble` | An **atlas slice** on `source=` (and in a theme value or widget param that feeds one): a grid cell by number, a named slice, or a whole-picture atlas — see Atlases. A bare word on `source=` always names an atlas (a path is quoted); `[n]` touches the name, no space. |
 | number | `36`, `0.5`, `-4`       | A number on a *length* property is **epx** (effective pixels, density-independent); the suffix `epx` may be written. There is no device-pixel unit: `px` is refused (G0038). `%` is legal only where a rule names it (an anim's `from=`/`to=`, `key_unit=`). On a scalar property (e.g. `Slider.value`) `px` and `%` are refused the same way; `epx` there is accepted and means nothing. |
@@ -243,7 +243,7 @@ property    = PROP-IDENT , "=" , value ;   (* PROP-IDENT may contain "_", "." an
 param-decl  = "$" IDENT , "=" , value ;    (* meaningful only on widget declaration lines *)
 arg         = value ;                      (* positional, e.g. uses "path" *)
 block       = "{" , { node | theme-value | assignment } , "}" ;  (* "{" must be on the node's logical line *)
-assignment  = IDENT , "=" , value , terminator ;  (* `node.prop = value` in a `when` block, `red = #E51400` in a `theme` block *)
+assignment  = IDENT , "=" , value , terminator ;  (* `node.prop = value` in a `when` block, `red = #E51400` or `text_theme = Reader` in a `theme` block *)
 terminator  = NEWLINE | ";" | EOF | (peek "}") ;
 value       = ... | list | index ;
 list        = "[" , [ value , { "," , value } , [","] ] , "]" ;  (* newlines free inside *)
@@ -333,6 +333,20 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
   block is refused too — variants live at the top of the file.
   **Built-in default: `font_size = 15`** (D88): a document that declares no
   font_size behaves exactly as if it declared 15 epx.
+- **`text_theme <Name> [extends=<Name>] [spacing=<len>] { <part> <words> … }`**
+  (decided 2026-12-13) — the looks of a rich text's parts, at the top of
+  a file: one line a part, from a closed list (`h1` to `h6`, `code`,
+  `link`, `quote`, `code_block`, `quote_bar`, `rule`, `list`), each
+  taking its own closed words (G6009; REFERENCE "Text themes"). Picked
+  with `text_theme = <Name>` in a `theme { }` block (every Label and
+  Document; a variant's block picks for that variant), a subtree's
+  `theme text_theme=<Name>` line, or a Label's or a Document's own
+  `text_theme=<Name>`; the nearest pick wins. `extends=` merges the
+  parent's words under the block's own (G6010). Read when a text is
+  built, so a `when` does not pick one (G6008). A text theme is never
+  named like a theme variant (G6007): `theme dark { text_theme = … }`
+  must read one way. A Label's or a Document's part `Run`s (`Run h1`)
+  are gone: a part's look is its text theme's.
 - **`repeat <name> [as $binding] by <key-path> { empty { ... } <template> }`** —
   N children from a code-set collection (`Runtime::set_items`),
   reconciled by KEY on each assignment: kept keys keep their rows, changed data

@@ -27,8 +27,9 @@ use crate::runtime::TapPlace;
 use crate::units::{Epx, PointEpx, RectEpx};
 
 /// How far an item of a list moves in for each list it is in, in ems of
-/// the Document's font size: its bullet or its number sits in that room.
-const LIST_INDENT_EM: f32 = 1.6;
+/// the Document's font size, when its text theme writes no `indent=`: its
+/// bullet or its number sits in that room.
+pub(crate) const LIST_INDENT_EM: f32 = 1.6;
 
 /// The room between an item's bullet or number and its words, in ems.
 const MARKER_GAP_EM: f32 = 0.4;
@@ -36,20 +37,27 @@ const MARKER_GAP_EM: f32 = 0.4;
 /// How far a quote's words move in for each quote they are in, in ems.
 const QUOTE_INDENT_EM: f32 = 1.0;
 
-/// The width of a quote's bar.
+/// The width of a quote's bar, when its text theme writes none.
 const QUOTE_BAR: Epx = Epx(3.0);
 
-/// The room around a block of code's lines, inside its plate.
+/// The room around a block of code's lines, inside its plate, when its
+/// text theme writes none.
 const CODE_PAD: Epx = Epx(8.0);
 
-/// The corners of a block of code's plate.
+/// The corners of a block of code's plate, when its text theme writes
+/// none.
 const CODE_CORNER: Epx = Epx(4.0);
 
-/// The height of a rule.
+/// The height of a rule, when its text theme writes none.
 const RULE_HEIGHT: Epx = Epx(1.0);
 
-/// The room between two blocks when the file writes no `spacing=`, in ems.
+/// The room between two blocks when the text theme writes no `spacing=`,
+/// and between a Document's statics and its text when the Document
+/// writes none, in ems.
 pub(crate) const SPACING_EM: f32 = 0.75;
+
+/// An item's bullet when its text theme writes no `bullet=`.
+pub(crate) const BULLET: &str = "•";
 
 /// A letter's width, in ems, for the height of a block not laid out yet,
 /// guessed from its letters.
@@ -140,8 +148,8 @@ impl Selection {
 }
 
 /// What a Document's blocks' heights depend on, besides their words:
-/// another width, font, size or room between blocks lays every block out
-/// again.
+/// another width, font, size, room between blocks, room in a block of
+/// code, rule or room for a list's bullets lays every block out again.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Measure {
     /// The width of the text: the Document's inside, less a scroll bar's
@@ -149,12 +157,56 @@ pub(crate) struct Measure {
     pub(crate) width: Epx,
     pub(crate) font_size: Epx,
     pub(crate) font: StrId,
+    /// The room between two blocks.
     pub(crate) spacing: Epx,
+    /// The room around a block of code's lines, inside its plate.
+    pub(crate) code_pad: Epx,
+    pub(crate) rule_height: Epx,
+    /// How far an item of a list moves in for each list it is in.
+    pub(crate) list_indent: Epx,
 }
 
 impl Measure {
     /// Before the first frame: no height was laid out for it.
-    const NONE: Measure = Measure { width: Epx(-1.0), font_size: Epx(0.0), font: NO_STR, spacing: Epx(0.0) };
+    const NONE: Measure = Measure { width: Epx(-1.0), font_size: Epx(0.0), font: NO_STR, spacing: Epx(0.0), code_pad: Epx(0.0), rule_height: Epx(0.0), list_indent: Epx(0.0) };
+}
+
+/// The looks of a Document's blocks besides their words' formats: its
+/// text theme's (`text_theme Reader { code_block background=#222 }`),
+/// else gogo's.
+///
+/// Needed apart from the words' formats: a block of code's plate, a
+/// quote's bar, a rule and a list's bullet are drawn beside the words, and
+/// some of them change the blocks' heights (`Measure`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct BlockLooks {
+    /// The room between two blocks; `None` for `SPACING_EM` of the font
+    /// size.
+    pub(crate) spacing: Option<Epx>,
+    /// A block of code's plate: `code_block background=`, else the
+    /// background of code's words (`MarkdownFormats::code`); `None` for
+    /// no plate.
+    pub(crate) code_plate: Option<Color_Straight_Srgb_4xU8_RGBA>,
+    pub(crate) code_corner: Epx,
+    /// The room around a block of code's lines, inside its plate.
+    pub(crate) code_pad: Epx,
+    /// `None` for the text's color, dimmer (`LINE_SHARE`).
+    pub(crate) quote_bar: Option<Color_Straight_Srgb_4xU8_RGBA>,
+    pub(crate) quote_bar_width: Epx,
+    /// `None` for the text's color, dimmer (`LINE_SHARE`).
+    pub(crate) rule: Option<Color_Straight_Srgb_4xU8_RGBA>,
+    pub(crate) rule_height: Epx,
+    /// How far an item of a list moves in for each list it is in; `None`
+    /// for `LIST_INDENT_EM` of the font size.
+    pub(crate) list_indent: Option<Epx>,
+    /// The letters before an item of a list with no number; `NO_STR` for
+    /// `BULLET`.
+    pub(crate) bullet: StrId,
+}
+
+impl BlockLooks {
+    /// gogo's looks, for a Document whose text theme writes none.
+    pub(crate) const GOGO: BlockLooks = BlockLooks { spacing: None, code_plate: None, code_corner: CODE_CORNER, code_pad: CODE_PAD, quote_bar: None, quote_bar_width: QUOTE_BAR, rule: None, rule_height: RULE_HEIGHT, list_indent: None, bullet: NO_STR };
 }
 
 /// Where a Document stands this frame, for its blocks' lay-out
@@ -163,6 +215,9 @@ pub(crate) struct ViewPlace<'a> {
     pub(crate) measure: Measure,
     /// The Document's font, by its key, for a run whose format has none.
     pub(crate) font: Option<&'a str>,
+    /// The letters before an item of a list with no number
+    /// (`BlockLooks::bullet`).
+    pub(crate) bullet: &'a str,
     /// The height of the Document's inside: how much of the text shows.
     pub(crate) view_height: Epx,
     /// How far the Document's content moved up.
@@ -232,9 +287,8 @@ pub(crate) struct DocumentView {
     /// The blocks were read again since the last lay-out: every shown
     /// block's words are written again.
     is_read: bool,
-    /// The color of a block of code's plate: the background code's format
-    /// gives (`MarkdownFormats::code`), drawn in place of each run's.
-    pub(crate) code_plate: Option<Color_Straight_Srgb_4xU8_RGBA>,
+    /// The looks of its blocks this frame (`Runtime::read_documents`).
+    pub(crate) looks: BlockLooks,
     pub(crate) shown: Vec<ShownBlock>,
     /// `shown` of the frame before, kept so a frame allocates nothing.
     shown_before: Vec<ShownBlock>,
@@ -291,7 +345,7 @@ impl DocumentView {
             measure: Measure::NONE,
             is_guess_owed: true,
             is_read: true,
-            code_plate: None,
+            looks: BlockLooks::GOGO,
             shown: Vec::new(),
             shown_before: Vec::new(),
             free: Vec::new(),
@@ -321,7 +375,7 @@ impl DocumentView {
 
     /// After a read: each block equal to the one at its place before keeps
     /// its laid-out height; every other one is owed a guess.
-    pub(crate) fn end_read(&mut self, code_plate: Option<Color_Straight_Srgb_4xU8_RGBA>) {
+    pub(crate) fn end_read(&mut self) {
         let n: usize = self.blocks.len();
         self.is_laid_out.resize(n, false);
         self.heights.resize(n, Epx::ZERO);
@@ -335,9 +389,28 @@ impl DocumentView {
         }
         self.tops.resize(n + 1, Epx::ZERO);
         self.tops_from = self.tops_from.min(first_new);
-        self.code_plate = code_plate;
         self.is_guess_owed = true;
         self.is_read = true;
+    }
+
+    /// Takes `looks` for its blocks.
+    ///
+    /// Needed every frame, before the lay-out: a theme that turns dark or
+    /// picks another text theme gives the blocks other looks with the same
+    /// words.
+    ///
+    /// Returns whether they changed, and so the Document is drawn again.
+    /// Another bullet writes each shown item's bullet again at the next
+    /// lay-out; the looks that change heights reach it through `Measure`.
+    pub(crate) fn set_looks(&mut self, looks: BlockLooks) -> bool {
+        if looks == self.looks {
+            return false;
+        }
+        if looks.bullet != self.looks.bullet {
+            self.is_read = true;
+        }
+        self.looks = looks;
+        true
     }
 
     /// Lays out the blocks in view, and around it, that are not laid out
@@ -484,7 +557,7 @@ impl DocumentView {
                     let marker: RichId = match kind {
                         BlockKind::ListItem { number, .. } => {
                             let marker: RichId = self.take_rich(rich_texts);
-                            write_marker(number, &mut rich_texts[marker.index()]);
+                            write_marker(number, at.bullet, &mut rich_texts[marker.index()]);
                             marker
                         }
                         _ => NO_RICH,
@@ -571,8 +644,8 @@ impl DocumentView {
         let per_line: usize = (self.words_width(kind) / (size * GUESS_LETTER_EM)).floor().max(1.0) as usize;
         let lines_of = |letters: usize| letters.div_ceil(per_line).max(1);
         match kind {
-            BlockKind::Rule => RULE_HEIGHT,
-            BlockKind::Code => line * rich.text().split('\n').map(|row| lines_of(row.len())).sum::<usize>() as f32 + CODE_PAD * 2.0,
+            BlockKind::Rule => self.measure.rule_height,
+            BlockKind::Code => line * rich.text().split('\n').map(|row| lines_of(row.len())).sum::<usize>() as f32 + self.measure.code_pad * 2.0,
             _ => line * lines_of(rich.text().len()) as f32,
         }
     }
@@ -582,7 +655,7 @@ impl DocumentView {
     fn measure_block(&self, index: usize, at: &ViewPlace<'_>, text: &dyn TextMeasure, scratch: &mut RichText) -> Epx {
         let kind: BlockKind = self.blocks.kind(index);
         if kind == BlockKind::Rule {
-            return RULE_HEIGHT;
+            return self.measure.rule_height;
         }
         self.write_words(index, scratch);
         let height: Epx = if scratch.text().is_empty() {
@@ -591,7 +664,7 @@ impl DocumentView {
         } else {
             text.measure_rich(scratch.as_rich_str(), at.measure.font_size, Some(self.words_width(kind)), at.font).h
         };
-        if kind == BlockKind::Code { height + CODE_PAD * 2.0 } else { height }
+        if kind == BlockKind::Code { height + self.measure.code_pad * 2.0 } else { height }
     }
 
     /// Writes block `index`'s words into `out`, as drawn: a block of code's
@@ -609,16 +682,16 @@ impl DocumentView {
     fn indent(&self, kind: BlockKind) -> Epx {
         let em: Epx = self.measure.font_size;
         match kind {
-            BlockKind::ListItem { depth, .. } => em * LIST_INDENT_EM * f32::from(depth.max(1)),
+            BlockKind::ListItem { depth, .. } => self.measure.list_indent * f32::from(depth.max(1)),
             BlockKind::Quote(depth) => em * QUOTE_INDENT_EM * f32::from(depth.max(1)),
-            BlockKind::Code => CODE_PAD,
+            BlockKind::Code => self.measure.code_pad,
             BlockKind::Paragraph | BlockKind::Heading(_) | BlockKind::Rule | BlockKind::Line => Epx::ZERO,
         }
     }
 
     /// The width a block of `kind`'s words take.
     fn words_width(&self, kind: BlockKind) -> Epx {
-        let right: Epx = if kind == BlockKind::Code { CODE_PAD } else { Epx::ZERO };
+        let right: Epx = if kind == BlockKind::Code { self.measure.code_pad } else { Epx::ZERO };
         (self.measure.width - self.indent(kind) - right).max(Epx(1.0))
     }
 
@@ -627,7 +700,7 @@ impl DocumentView {
         let kind: BlockKind = self.blocks.kind(index);
         let (top, height): (Epx, Epx) = (self.tops[index], self.heights[index]);
         let plate: RectEpx = RectEpx { x: Epx::ZERO, y: top, w: self.measure.width, h: height };
-        let pad: Epx = if kind == BlockKind::Code { CODE_PAD } else { Epx::ZERO };
+        let pad: Epx = if kind == BlockKind::Code { self.measure.code_pad } else { Epx::ZERO };
         let words: RectEpx = RectEpx { x: self.indent(kind), y: top + pad, w: self.words_width(kind), h: (height - pad * 2.0).max(Epx::ZERO) };
         (words, plate)
     }
@@ -839,7 +912,7 @@ fn gap_between(before: BlockKind, kind: BlockKind, spacing: Epx) -> Epx {
 }
 
 /// Writes an item's bullet, or its number and a dot, into `out`.
-fn write_marker(number: Option<u64>, out: &mut RichText) {
+fn write_marker(number: Option<u64>, bullet: &str, out: &mut RichText) {
     out.clear();
     match number {
         Some(number) => {
@@ -847,7 +920,7 @@ fn write_marker(number: Option<u64>, out: &mut RichText) {
             out.push(number_text(number, &mut digits));
             out.push(".");
         }
-        None => out.push("•"),
+        None => out.push(bullet),
     }
 }
 
@@ -887,30 +960,34 @@ pub(crate) fn push_draws(view: &DocumentView, origin: PointEpx, look: &DocumentL
     let moved = |rect: RectEpx| RectEpx { x: rect.x + origin.x, y: rect.y + origin.y, ..rect };
     let [red, green, blue, alpha]: [u8; 4] = look.color.0;
     let line: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([red, green, blue, ((u32::from(alpha) * LINE_SHARE + 127) / 255) as u8]);
+    let looks: &BlockLooks = &view.looks;
+    let quote_bar: Color_Straight_Srgb_4xU8_RGBA = looks.quote_bar.map_or(line, |color| crate::draw::mul_alpha(color, look.opacity));
+    let rule: Color_Straight_Srgb_4xU8_RGBA = looks.rule.map_or(line, |color| crate::draw::mul_alpha(color, look.opacity));
     let no_border: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT;
     let em: Epx = look.font_size;
+    let list_indent: Epx = view.measure.list_indent;
     for shown in &view.shown {
         let plate: RectEpx = moved(shown.plate);
         let words: RectEpx = moved(shown.words);
         match shown.kind {
             BlockKind::Code => {
-                if let Some(color) = view.code_plate {
-                    crate::draw::push_shown(out, Draw::Quad { rect: plate, color: crate::draw::mul_alpha(color, look.opacity), corner: CODE_CORNER, border: Epx::ZERO, border_color: no_border });
+                if let Some(color) = looks.code_plate {
+                    crate::draw::push_shown(out, Draw::Quad { rect: plate, color: crate::draw::mul_alpha(color, look.opacity), corner: looks.code_corner, border: Epx::ZERO, border_color: no_border });
                 }
             }
             BlockKind::Quote(depth) => {
                 for level in 0..depth.max(1) {
-                    let bar: RectEpx = RectEpx { x: plate.x + em * QUOTE_INDENT_EM * f32::from(level), y: plate.y, w: QUOTE_BAR, h: plate.h };
-                    crate::draw::push_shown(out, Draw::Quad { rect: bar, color: line, corner: Epx::ZERO, border: Epx::ZERO, border_color: no_border });
+                    let bar: RectEpx = RectEpx { x: plate.x + em * QUOTE_INDENT_EM * f32::from(level), y: plate.y, w: looks.quote_bar_width, h: plate.h };
+                    crate::draw::push_shown(out, Draw::Quad { rect: bar, color: quote_bar, corner: Epx::ZERO, border: Epx::ZERO, border_color: no_border });
                 }
             }
             BlockKind::Rule => {
-                crate::draw::push_shown(out, Draw::Quad { rect: plate, color: line, corner: Epx::ZERO, border: Epx::ZERO, border_color: no_border });
+                crate::draw::push_shown(out, Draw::Quad { rect: plate, color: rule, corner: Epx::ZERO, border: Epx::ZERO, border_color: no_border });
                 continue;
             }
             BlockKind::ListItem { .. } => {
-                let room: Epx = em * (LIST_INDENT_EM - MARKER_GAP_EM);
-                let marker: RectEpx = RectEpx { x: words.x - em * LIST_INDENT_EM, y: words.y, w: room, h: words.h };
+                let room: Epx = (list_indent - em * MARKER_GAP_EM).max(Epx::ZERO);
+                let marker: RectEpx = RectEpx { x: words.x - list_indent, y: words.y, w: room, h: words.h };
                 crate::draw::push_shown(out, Draw::RichText { rect: marker, rich: shown.marker, font_size: look.font_size, scale: 1.0, color: look.color, halign: TextAlign::End, valign: TextAlign::Start, wrap: false, font: look.font });
             }
             BlockKind::Paragraph | BlockKind::Heading(_) | BlockKind::Line => {}

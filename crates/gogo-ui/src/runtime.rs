@@ -3323,10 +3323,10 @@ impl Runtime {
 
     /// Shows `source`, Markdown, on the Label or the Document `node`: its
     /// headings, lists, quotes, code and links in formats
-    /// (`markdown::read_markdown`). Each part takes the format the node's
-    /// `Run` of that part gives (`Run h1 font_size=28`), over gogo's, which
-    /// follow the node's own size and color. A Label lays the whole text
-    /// out; a Document the blocks in its view.
+    /// (`markdown::read_markdown`). Each part takes the looks the node's
+    /// text theme gives it (`text_theme Reader { h1 font_size=28 }`), over
+    /// gogo's, which follow the node's own size and color. A Label lays the
+    /// whole text out; a Document the blocks in its view.
     ///
     /// Needed for text made at run time, a Markdown file or an AI's reply,
     /// shown as it reads and not with its stars. Its marks are a file's
@@ -3363,7 +3363,7 @@ impl Runtime {
                 kept.source.push_str(source);
                 kept.is_owed = true;
             }
-            None => self.markdown_sources.push(MarkdownSource { label: node, source: source.to_string(), is_owed: true }),
+            None => self.markdown_sources.push(MarkdownSource { label: node, source: source.to_string(), is_owed: true, theme: NO_STR }),
         }
         self.dirty = true;
     }
@@ -3500,8 +3500,8 @@ impl Runtime {
 
     /// Reads the text code wrote on each Document since the last frame
     /// into its view (`Page::documents`), and again a Markdown text whose
-    /// parts' formats changed: a theme turned dark, code changed its
-    /// `Run h1`.
+    /// parts' formats changed (a theme turned dark, picked another text
+    /// theme), and gives each view its blocks' looks.
     ///
     /// Needed in the frame road between the resolve and the layout: the
     /// formats are the ones this frame resolved, and the blocks are laid
@@ -3509,20 +3509,21 @@ impl Runtime {
     fn read_documents(&mut self, page: &mut Page) {
         let mut sources: Vec<DocumentSource> = std::mem::take(&mut self.document_sources);
         for kept in sources.iter_mut() {
+            let theme: Option<TextThemeDef> = self.text_theme_of(page, kept.node).copied();
+            #[cfg_attr(not(feature = "markdown"), allow(unused_mut))]
+            let mut code_background: Option<Color_Straight_Srgb_4xU8_RGBA> = None;
             #[cfg(feature = "markdown")]
             {
                 if kept.is_markdown {
-                    let formats: crate::markdown::MarkdownFormats = self.markdown_formats(page, kept.node);
+                    let formats: crate::markdown::MarkdownFormats = self.markdown_formats(page, kept.node, theme.as_ref());
+                    code_background = formats.code.background;
                     if kept.formats.as_ref() != Some(&formats) {
                         kept.formats = Some(formats);
                         kept.is_owed = true;
                     }
                 }
             }
-            if !kept.is_owed {
-                continue;
-            }
-            kept.is_owed = false;
+            let looks: crate::document::BlockLooks = self.block_looks(page, theme.as_ref(), code_background);
             let at: usize = match page.documents.iter().position(|view| view.node == kept.node) {
                 Some(at) => at,
                 None => {
@@ -3531,27 +3532,90 @@ impl Runtime {
                 }
             };
             let view: &mut crate::document::DocumentView = &mut page.documents[at];
+            if view.set_looks(looks) {
+                self.resolve_changes.rewritten.push(kept.node);
+            }
+            if !kept.is_owed {
+                continue;
+            }
+            kept.is_owed = false;
             let (blocks, sources): (&mut crate::blocks::Blocks, &mut crate::blocks::SourceMap) = view.start_read();
             #[cfg(feature = "markdown")]
-            let code_plate: Option<Color_Straight_Srgb_4xU8_RGBA> = match kept.formats.as_ref().filter(|_| kept.is_markdown) {
-                Some(formats) => {
-                    crate::markdown::read_markdown_mapped(&kept.source, formats, blocks, sources);
-                    formats.code.background
-                }
-                None => {
-                    crate::document::read_plain(&kept.source, blocks, sources);
-                    None
-                }
-            };
+            match kept.formats.as_ref().filter(|_| kept.is_markdown) {
+                Some(formats) => crate::markdown::read_markdown_mapped(&kept.source, formats, blocks, sources),
+                None => crate::document::read_plain(&kept.source, blocks, sources),
+            }
             #[cfg(not(feature = "markdown"))]
-            let code_plate: Option<Color_Straight_Srgb_4xU8_RGBA> = {
-                crate::document::read_plain(&kept.source, blocks, sources);
-                None
-            };
-            view.end_read(code_plate);
+            crate::document::read_plain(&kept.source, blocks, sources);
+            view.end_read();
             self.resolve_changes.rewritten.push(kept.node);
         }
         self.document_sources = sources;
+    }
+
+    /// The text theme `node`'s rich text takes its parts' looks from: its
+    /// own `text_theme=`, one a box above it picks for everything under it
+    /// (`theme text_theme=…`), or the page's (`theme { text_theme = … }`),
+    /// in the shown variant. `None` for gogo's looks.
+    ///
+    /// Needed each time a Label's or a Document's text is built: the
+    /// variant picks among a page's text themes.
+    fn text_theme_of<'a>(&self, page: &'a Page, node: NodeId) -> Option<&'a TextThemeDef> {
+        // A page with no text theme walks no tree.
+        if page.text_themes.is_empty() {
+            return None;
+        }
+        match self.resolved.inherited(page, node, PropKey::TextTheme)? {
+            Value::VIdent(name) => page.text_themes.iter().find(|theme| theme.name == name),
+            _ => None,
+        }
+    }
+
+    /// The looks of a Document's blocks from `theme`, in the shown
+    /// variant: gogo's for each word it does not write.
+    /// `code_background`: the background of code's words, a block of
+    /// code's plate when `theme` writes no `code_block background=`.
+    fn block_looks(&self, page: &Page, theme: Option<&TextThemeDef>, code_background: Option<Color_Straight_Srgb_4xU8_RGBA>) -> crate::document::BlockLooks {
+        let mut looks: crate::document::BlockLooks = crate::document::BlockLooks { code_plate: code_background, ..crate::document::BlockLooks::GOGO };
+        let Some(theme) = theme else { return looks };
+        for part in [TextPart::CodeBlock, TextPart::QuoteBar, TextPart::Rule, TextPart::List, TextPart::Text] {
+            for &(key, value) in theme.words(page, part) {
+                let value: Value = shown_for_key(page, self.variant, value, key);
+                let color: Option<Color_Straight_Srgb_4xU8_RGBA> = match value {
+                    Value::VColor(color) => Some(color),
+                    _ => None,
+                };
+                match (part, key) {
+                    (TextPart::CodeBlock, PropKey::Background) => looks.code_plate = color.or(looks.code_plate),
+                    (TextPart::CodeBlock, PropKey::CornerRadius) => looks.code_corner = value.as_len().unwrap_or(looks.code_corner),
+                    (TextPart::CodeBlock, PropKey::Padding) => looks.code_pad = value.as_len().unwrap_or(looks.code_pad),
+                    (TextPart::QuoteBar, PropKey::Color) => looks.quote_bar = color,
+                    (TextPart::QuoteBar, PropKey::Width) => looks.quote_bar_width = value.as_len().unwrap_or(looks.quote_bar_width),
+                    (TextPart::Rule, PropKey::Color) => looks.rule = color,
+                    (TextPart::Rule, PropKey::Height) => looks.rule_height = value.as_len().unwrap_or(looks.rule_height),
+                    (TextPart::List, PropKey::Indent) => looks.list_indent = value.as_len(),
+                    (TextPart::List, PropKey::Bullet) => {
+                        if let Value::VText { text, .. } = value {
+                            looks.bullet = text;
+                        }
+                    }
+                    (TextPart::Text, PropKey::Spacing) => looks.spacing = value.as_len(),
+                    _ => {}
+                }
+            }
+        }
+        looks
+    }
+
+    /// The letters before an item of a list with no number: `theme`'s
+    /// `list bullet=`, in the shown variant, else gogo's.
+    #[cfg(feature = "markdown")]
+    fn bullet_of<'a>(&self, page: &'a Page, theme: Option<&TextThemeDef>) -> &'a str {
+        let written: Option<Value> = theme.and_then(|theme| theme.words(page, TextPart::List).iter().find(|(key, _)| *key == PropKey::Bullet)).map(|&(key, value)| shown_for_key(page, self.variant, value, key));
+        match written {
+            Some(Value::VText { text, .. }) => page.str(text),
+            _ => crate::document::BULLET,
+        }
     }
 
     /// Lays out the blocks in view of each Document that shows
@@ -3582,7 +3646,11 @@ impl Runtime {
                 h: (rect.h - pad[1] - pad[3] - border * 2.0).max(Epx::ZERO),
             };
             let font_size: Epx = res.font_size(page, node).unwrap_or(crate::layout::DEFAULT_FONT_SIZE);
+            // The Document's `spacing=` is the room under its statics, as a
+            // Column's is between its children; the room between blocks is
+            // its text theme's.
             let spacing: Epx = res.length(page, node, PropKey::Spacing).unwrap_or(font_size * crate::document::SPACING_EM);
+            let looks: crate::document::BlockLooks = view.looks;
             // The statics' bottom, from the top of the content: the layout
             // placed them moved up by the offset the resolve took.
             let placed_at: Epx = res.scroll.get(node.index()).map_or(Epx::ZERO, |offset| offset.y);
@@ -3598,8 +3666,17 @@ impl Runtime {
             let font: StrId = res.font(page, node).unwrap_or(NO_STR);
             let scroll: Epx = self.scroll.get(node.index()).map_or(Epx::ZERO, |offset| offset.y);
             let at: crate::document::ViewPlace<'_> = crate::document::ViewPlace {
-                measure: crate::document::Measure { width: inner.w, font_size, font, spacing },
+                measure: crate::document::Measure {
+                    width: inner.w,
+                    font_size,
+                    font,
+                    spacing: looks.spacing.unwrap_or(font_size * crate::document::SPACING_EM),
+                    code_pad: looks.code_pad,
+                    rule_height: looks.rule_height,
+                    list_indent: looks.list_indent.unwrap_or(font_size * crate::document::LIST_INDENT_EM),
+                },
                 font: (font != NO_STR).then(|| &*page.strings[font]),
+                bullet: if looks.bullet == NO_STR { crate::document::BULLET } else { &page.strings[looks.bullet] },
                 view_height: inner.h,
                 scroll,
                 text_top,
@@ -3653,6 +3730,16 @@ impl Runtime {
     #[cfg(feature = "markdown")]
     fn write_markdowns(&mut self, page: &mut Page) {
         let has_new_words: bool = self.markdown_words != self.sentence_words;
+        // A text theme code picked since the last read: the text is read
+        // again in it.
+        if !page.text_themes.is_empty() {
+            let mut sources: Vec<MarkdownSource> = std::mem::take(&mut self.markdown_sources);
+            for kept in sources.iter_mut() {
+                let theme: StrId = self.text_theme_of(page, kept.label).map_or(NO_STR, |theme| theme.name);
+                kept.is_owed |= theme != kept.theme;
+            }
+            self.markdown_sources = sources;
+        }
         if !has_new_words && !self.markdown_sources.iter().any(|kept| kept.is_owed) {
             return;
         }
@@ -3662,9 +3749,11 @@ impl Runtime {
         let mut rich: RichText = std::mem::take(&mut self.markdown_rich);
         for kept in sources.iter_mut().filter(|kept| kept.is_owed || has_new_words) {
             kept.is_owed = false;
-            let formats: crate::markdown::MarkdownFormats = self.markdown_formats(page, kept.label);
+            let theme: Option<TextThemeDef> = self.text_theme_of(page, kept.label).copied();
+            kept.theme = theme.map_or(NO_STR, |theme| theme.name);
+            let formats: crate::markdown::MarkdownFormats = self.markdown_formats(page, kept.label, theme.as_ref());
             crate::markdown::read_markdown(&kept.source, &formats, &mut blocks);
-            blocks.write_rich(&mut rich);
+            blocks.write_rich_with_bullet(&mut rich, self.bullet_of(page, theme.as_ref()));
             self.set_rich_by_id(page, kept.label, rich.as_rich_str());
         }
         self.markdown_sources = sources;
@@ -3675,74 +3764,54 @@ impl Runtime {
         self.resolve_changes.rewritten.append(&mut self.pending_rewrites);
     }
 
-    /// The formats of Markdown on `label`: gogo's for the Label's size and
-    /// color, each word of a part's `Run` (`Run h1 bold=false`) in place of
-    /// gogo's.
+    /// The formats of Markdown on `node`, a Label or a Document: gogo's
+    /// for its size and color, each word of its text theme's parts
+    /// (`text_theme Reader { h1 bold=false }`) in place of gogo's.
     #[cfg(feature = "markdown")]
-    fn markdown_formats(&mut self, page: &Page, label: NodeId) -> crate::markdown::MarkdownFormats {
-        let font_size: Epx = self.resolved.font_size(page, label).unwrap_or(crate::layout::DEFAULT_FONT_SIZE);
-        let color: Color_Straight_Srgb_4xU8_RGBA = self.resolved.font_color(page, label).unwrap_or(crate::draw::DEFAULT_TEXT_COLOR);
+    fn markdown_formats(&mut self, page: &Page, node: NodeId, theme: Option<&TextThemeDef>) -> crate::markdown::MarkdownFormats {
+        let font_size: Epx = self.resolved.font_size(page, node).unwrap_or(crate::layout::DEFAULT_FONT_SIZE);
+        let color: Color_Straight_Srgb_4xU8_RGBA = self.resolved.font_color(page, node).unwrap_or(crate::draw::DEFAULT_TEXT_COLOR);
         let mut formats: crate::markdown::MarkdownFormats = crate::markdown::MarkdownFormats::new(font_size, color);
-        for run in page.children(label) {
-            if page.nodes[run].kind != Kind::Run {
-                continue;
-            }
-            let part: &mut TextFormat = match page.str(page.nodes[run].name) {
-                "h1" => &mut formats.headings[0],
-                "h2" => &mut formats.headings[1],
-                "h3" => &mut formats.headings[2],
-                "h4" => &mut formats.headings[3],
-                "h5" => &mut formats.headings[4],
-                "h6" => &mut formats.headings[5],
-                "code" => &mut formats.code,
-                "link" => &mut formats.link,
-                "quote" => &mut formats.quote,
-                _ => continue,
-            };
-            self.write_run_words(page, run, part);
+        let Some(theme) = theme else { return formats };
+        for (level, part) in TextPart::HEADINGS.into_iter().enumerate() {
+            self.write_text_words(page, theme.words(page, part), &mut formats.headings[level]);
         }
+        self.write_text_words(page, theme.words(page, TextPart::Code), &mut formats.code);
+        self.write_text_words(page, theme.words(page, TextPart::Link), &mut formats.link);
+        self.write_text_words(page, theme.words(page, TextPart::Quote), &mut formats.quote);
         formats
     }
 
     /// The format of a link's words in a Label's file text
-    /// (`[words](https://…)`): underlined, each word the Label's `Run link`
-    /// writes in place of gogo's, as Markdown's links are
+    /// (`[words](https://…)`): underlined, each word of its text theme's
+    /// `link` in place of gogo's, as Markdown's links are
     /// (`markdown::MarkdownFormats::link`).
-    fn part_link_format(&mut self, page: &Page, label: NodeId) -> TextFormat {
+    fn link_format(&mut self, page: &Page, theme: Option<&TextThemeDef>) -> TextFormat {
         let mut format: TextFormat = TextFormat { is_underlined: true, ..TextFormat::PLAIN };
-        if label != NO_NODE
-            && let Some(run) = page.children(label).find(|child| page.nodes[*child].kind == Kind::Run && page.str(page.nodes[*child].name) == "link")
-        {
-            self.write_run_words(page, run, &mut format);
+        if let Some(theme) = theme {
+            self.write_text_words(page, theme.words(page, TextPart::Link), &mut format);
         }
         format
     }
 
-    /// Writes into `format` each word the `Run` `run` has, as this frame
-    /// resolved it, in place of the format's own.
-    fn write_run_words(&mut self, page: &Page, run: NodeId, format: &mut TextFormat) {
-        let prop = |key: PropKey| self.resolved.prop(page, run, key);
-        if let Some(Value::VText { text, .. } | Value::VIdent(text)) = prop(PropKey::Font) {
-            format.font = Some(self.run_font(page, text));
-        }
-        let prop = |key: PropKey| self.resolved.prop(page, run, key);
-        if let Some(size) = prop(PropKey::FontSize).and_then(|value| value.as_len()) {
-            format.font_size = Some(size);
-        }
-        if let Some(Value::VColor(color)) = prop(PropKey::FontColor) {
-            format.color = Some(color);
-        }
-        if let Some(Value::VColor(color)) = prop(PropKey::Background) {
-            format.background = Some(color);
-        }
-        if let Some(Value::VBool(is_on)) = prop(PropKey::Bold) {
-            format.is_bold = is_on;
-        }
-        if let Some(Value::VBool(is_on)) = prop(PropKey::Italic) {
-            format.is_italic = is_on;
-        }
-        if let Some(Value::VBool(is_on)) = prop(PropKey::Underline) {
-            format.is_underlined = is_on;
+    /// Writes into `format` each text word of `words` (`font`,
+    /// `font_size`, `font_color`, `background`, `bold`, `italic`,
+    /// `underline`), in the shown variant, in place of the format's own.
+    ///
+    /// Needed by a style's format (`style_format`) and by a text theme's
+    /// parts alike: both keep their words as written, `$tokens` and all.
+    fn write_text_words(&mut self, page: &Page, words: &[(PropKey, Value)], format: &mut TextFormat) {
+        for &(key, value) in words {
+            match (key, shown_for_key(page, self.variant, value, key)) {
+                (PropKey::Font, Value::VText { text, .. } | Value::VIdent(text)) => format.font = Some(self.run_font(page, text)),
+                (PropKey::FontSize, value) => format.font_size = value.as_len().or(format.font_size),
+                (PropKey::FontColor, Value::VColor(color)) => format.color = Some(color),
+                (PropKey::Background, Value::VColor(color)) => format.background = Some(color),
+                (PropKey::Bold, Value::VBool(is_on)) => format.is_bold = is_on,
+                (PropKey::Italic, Value::VBool(is_on)) => format.is_italic = is_on,
+                (PropKey::Underline, Value::VBool(is_on)) => format.is_underlined = is_on,
+                _ => {}
+            }
         }
     }
 
@@ -4549,15 +4618,16 @@ impl Runtime {
         self.sentences_checked = serial;
         for index in 0..page.sentences.len() {
             let sentence: Sentence = page.sentences[index];
-            let formats: u64 = self.fill_run_formats(page, &sentence);
+            let theme: Option<TextThemeDef> = self.text_theme_of(page, sentence.label).copied();
+            let formats: u64 = self.fill_run_formats(page, &sentence, theme.map_or(NO_STR, |theme| theme.name));
             let built: SentenceBuilt = self.sentences_built[index];
             let has_new_words: bool = built.words != self.sentence_words;
             if !has_new_words && built.formats == formats {
                 continue;
             }
-            let link: TextFormat = self.part_link_format(page, sentence.label);
+            let link: TextFormat = self.link_format(page, theme.as_ref());
             #[cfg(feature = "markdown")]
-            let parts: Option<crate::markdown::MarkdownFormats> = sentence.is_markdown.then(|| self.markdown_formats(page, sentence.label));
+            let parts: Option<crate::markdown::MarkdownFormats> = sentence.is_markdown.then(|| self.markdown_formats(page, sentence.label, theme.as_ref()));
             #[cfg(feature = "markdown")]
             let mut blocks: crate::blocks::Blocks = std::mem::take(&mut self.markdown_blocks);
             let mut rich: RichText = std::mem::take(&mut page.rich_texts[sentence.rich.index()]);
@@ -4577,6 +4647,8 @@ impl Runtime {
                 // is no `Run` (the build checked there is one).
                 let child = |name: &str, place: usize| page.children(sentence.label).find(|child| page.nodes[*child].kind != Kind::Run && crate::sentence::is_box_place(page.str(page.nodes[*child].name), name, place));
                 let shown: &str = if is_translated { translation.unwrap_or(english) } else { english };
+                #[cfg(feature = "markdown")]
+                let bullet: &str = self.bullet_of(page, theme.as_ref());
                 // A text with more of Markdown than a sentence goes
                 // through Markdown's reader, with the file's names.
                 #[cfg_attr(not(feature = "markdown"), allow(unused_mut))]
@@ -4585,7 +4657,7 @@ impl Runtime {
                     if let Some(parts) = &parts {
                         let mut names: SentenceNames<'_> = SentenceNames { runtime: self, page, sentence: &sentence };
                         let read: Result<(), crate::sentence::SentenceError> = crate::markdown::read_markdown_in_file(text, parts, &mut names, &mut blocks);
-                        blocks.write_rich(rich);
+                        blocks.write_rich_with_bullet(rich, bullet);
                         return read;
                     }
                     crate::sentence::build_sentence(rich, text, run_format, value, child, &link)
@@ -4614,10 +4686,12 @@ impl Runtime {
     /// Fills `run_formats` with the format of each `Run` `sentence` names, as
     /// the last resolve left it.
     ///
-    /// Returns a key of those formats: two equal keys, the same formats.
-    fn fill_run_formats(&mut self, page: &Page, sentence: &Sentence) -> u64 {
+    /// Returns a key of those formats and of the text theme `theme` the
+    /// sentence's Label takes: two equal keys, the same formats.
+    fn fill_run_formats(&mut self, page: &Page, sentence: &Sentence, theme: StrId) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        theme.hash(&mut hasher);
         self.run_formats.clear();
         let (first, count): (u32, u32) = sentence.runs;
         for &(name, run) in &page.sentence_runs[first as usize..(first + count) as usize] {
@@ -4665,19 +4739,7 @@ impl Runtime {
             panic!("`style_format` reads a style of this page, `{}` is none of them", page.str(name));
         };
         let mut format: TextFormat = TextFormat::PLAIN;
-        for &(key, value) in &page.style_format_words[first as usize..(first + count) as usize] {
-            let value: Value = deref(page, self.variant, value);
-            match (key, value) {
-                (PropKey::Font, Value::VText { text, .. } | Value::VIdent(text)) => format.font = Some(self.run_font(page, text)),
-                (PropKey::FontSize, value) => format.font_size = value.as_len(),
-                (PropKey::FontColor, Value::VColor(color)) => format.color = Some(color),
-                (PropKey::Background, Value::VColor(color)) => format.background = Some(color),
-                (PropKey::Bold, Value::VBool(is_on)) => format.is_bold = is_on,
-                (PropKey::Italic, Value::VBool(is_on)) => format.is_italic = is_on,
-                (PropKey::Underline, Value::VBool(is_on)) => format.is_underlined = is_on,
-                _ => {}
-            }
-        }
+        self.write_text_words(page, &page.style_format_words[first as usize..(first + count) as usize], &mut format);
         format
     }
 
@@ -6103,6 +6165,10 @@ struct MarkdownSource {
     /// Written since the last frame: the frame reads it.
     #[cfg(feature = "markdown")]
     is_owed: bool,
+    /// The name of the text theme it was last read in; `NO_STR` for
+    /// none.
+    #[cfg(feature = "markdown")]
+    theme: StrId,
 }
 
 /// The text code wrote on a Document (`Runtime::set_markdown`,

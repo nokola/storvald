@@ -128,7 +128,7 @@ fn a_size_call_goes_on_a_size() {
 
 /// The words the editor grammar colors as keywords, by rule.
 const KEYWORDS: &[&str] = &[
-    "when", "transition", "anim", "repeat", "uses", "widget", "style", "theme", "slot", "seat", "atlas", "slice", "arrangement", "key", "keys", "allow", "layout", "script", "control", "signal", "signals", "state", "state_builtin", "behavior", "gap", "row", "skip", "choice", "empty", "as", "by", "in", "and", "then", "play", "each", "group", "delay", "held", "hovered", "focused", "focus_within", "disabled", "selected", "base", "any", "true", "false", "interactive",
+    "when", "transition", "anim", "repeat", "uses", "widget", "style", "theme", "text_theme", "slot", "seat", "atlas", "slice", "arrangement", "key", "keys", "allow", "layout", "script", "control", "signal", "signals", "state", "state_builtin", "behavior", "gap", "row", "skip", "choice", "empty", "as", "by", "in", "and", "then", "play", "each", "group", "delay", "held", "hovered", "focused", "focus_within", "disabled", "selected", "base", "any", "true", "false", "interactive",
     "fill", "hug", "go", "toggle", "emit", "screen",
 ];
 

@@ -521,6 +521,15 @@ impl Blocks {
     /// The links keep their ids and their addresses: a Markdown link on a
     /// Label opens its address when pressed.
     pub fn write_rich(&self, out: &mut RichText) {
+        self.write_rich_with_bullet(out, crate::document::BULLET);
+    }
+
+    /// `write_rich`, with `bullet` before an item of a list with no number
+    /// in place of gogo's `•`.
+    ///
+    /// Needed by a Label whose text theme writes one (`text_theme Reader {
+    /// list bullet="–" }`), so its lists look as a Document's do.
+    pub fn write_rich_with_bullet(&self, out: &mut RichText, bullet: &str) {
         out.clear();
         let mut previous: Option<BlockKind> = None;
         // The next box and the next link's run to hand on, by their places
@@ -545,7 +554,10 @@ impl Blocks {
                             out.push(number_text(number, &mut digits));
                             out.push(". ");
                         }
-                        None => out.push("• "),
+                        None => {
+                            out.push(bullet);
+                            out.push(" ");
+                        }
                     }
                 }
                 BlockKind::Quote(depth) => {

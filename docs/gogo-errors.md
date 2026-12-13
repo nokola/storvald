@@ -1372,7 +1372,7 @@ View page {
 }
 ```
 
-## G2028 — a `Run` with no name, outside a Label, holding a child, or naming no words
+## G2028 — a `Run` with no name, outside a Label, in a Document, holding a child, or naming no words
 
 A `Run` is a format on a sentence's words: `font=`, `font_size=`,
 `font_color=`, `background=`, `bold=`, `italic=` and `underline=`. It
@@ -1397,6 +1397,40 @@ View page {
     Label saved text=rich"Saved in [your docs](docs)" {
         Run docs font_color=#2060FF
     }
+}
+```
+
+A `Run` named for a part of a text (`Run h2`, `Run link`) is refused
+the same way when the text marks no words for it: the look of every
+heading, piece of code, link and quote is the text theme's. A Document
+takes no `Run` at all: code writes its text, which marks no words for
+one.
+
+Wrong:
+
+```kdl error=G2028
+View page {
+    Label help text=rich"""
+            ## Saving
+            Press **Save**.
+        """ {
+        Run h2 font_size=22
+    }
+}
+```
+
+Fix (a text theme gives every `h2` its look):
+
+```kdl
+text_theme Help {
+    h2 font_size=22
+}
+
+View page {
+    Label help text_theme=Help, text=rich"""
+            ## Saving
+            Press **Save**.
+        """
 }
 ```
 
@@ -1592,37 +1626,6 @@ View page {
     }
 }
 ```
-
-## G2037 — a `Run` that formats a part of Markdown, with a press or a state
-
-A Label's `Run` named `h1` to `h6`, `code`, `link` or `quote` formats
-every such part of the Label's text: every heading 1, every link. Those
-words are no node of their own, so the `Run` takes no `url=`, no
-`on:activate=` and no `when`. A press on a link is the Label's
-`on:run_activate=`, and its address is the one the text writes.
-
-Wrong:
-
-```kdl error=G2037
-View page {
-    Label help text=rich"Read [the guide](link)." {
-        Run link url="https://example.com/guide"
-    }
-}
-```
-
-Fix: link the words to the address, or give the `Run` a name of its own:
-
-```kdl
-View page {
-    Label help text=rich"Read [the guide](https://example.com/guide)." {
-        Run link font_color=#2060FF
-    }
-}
-```
-
-Also refused: a part's `Run` with a `when` (the words it formats have no
-states: its format is the same in every state).
 
 ## G2038 — a text with more of Markdown than a sentence, in a program with no `markdown` feature
 
@@ -2290,6 +2293,188 @@ link: `red = green` moves `red` AND its aliases), but never a theme
 Only `dark` has a second color column (`theme dark { surface = … }`
 beats the dark half). A variant-scoped color is a `$value` — those are
 already variant-gated.
+
+## G6007 — a text theme named like a theme variant
+
+A variant's block picks a text theme by name: `theme dark { text_theme =
+Night }`. A text theme called `dark`, or called like any `theme <name> {
+}` block of the build, would make that line read as the variant or as
+the text theme. Name a text theme for its look.
+
+Wrong:
+
+```kdl error=G6007
+text_theme dark {
+    h1 font_color=#E0E0E0
+}
+
+View page {
+    Label notes
+}
+```
+
+Fix:
+
+```kdl
+text_theme Night {
+    h1 font_color=#E0E0E0
+}
+
+theme dark {
+    text_theme = Night
+}
+
+View page {
+    Label notes
+}
+```
+
+## G6008 — a `text_theme=` that picks nothing
+
+`text_theme=` names a text theme the build has: a `text_theme <Name> {
+… }` block of the file, or of a file it `uses`. A name with no block, a
+value that is no name (`text_theme="Reader"`), or a pick in a `when`
+gives the text gogo's looks with no word of why. A `when` cannot pick
+one: the looks are read when the text is built, and a state does not
+build it again.
+
+Wrong:
+
+```kdl error=G6008
+text_theme Reader {
+    h1 font_size=28
+}
+
+View page {
+    Label notes text_theme=Raeder
+}
+```
+
+Fix:
+
+```kdl
+text_theme Reader {
+    h1 font_size=28
+}
+
+View page {
+    Label notes text_theme=Reader
+}
+```
+
+## G6009 — a text theme's line out of shape
+
+A text theme's lines name the parts of a text: `h1` to `h6`, `code`,
+`link`, `quote`, `code_block`, `quote_bar`, `rule` and `list`. Each
+takes its own words: a heading's, code's, a link's and a quote's are a
+`Run`'s (`font`, `font_size`, `font_color`, `background`, `bold`,
+`italic`, `underline`); `code_block` takes `background`,
+`corner_radius` and `padding`; `quote_bar` and `rule` take `color`, and
+`width` or `height`; `list` takes `indent` and `bullet`. The
+`text_theme` line itself takes `extends=` and `spacing=`. A part that
+does not exist, a word its part does not read, a part or a word written
+twice, a style, or a value its part cannot read (`padding=8x4`, a
+`bullet=` that is no text) is refused: it would give no text a look. A
+bullet with a translation key is refused too: a bullet is a mark, shown
+as written in every language.
+
+Wrong (a heading's letters are `font_color=`; `color=` is a shape's fill):
+
+```kdl error=G6009
+text_theme Reader {
+    h2 color=#2060FF
+}
+
+View page {
+    Label notes text_theme=Reader
+}
+```
+
+Fix:
+
+```kdl
+text_theme Reader {
+    h2 font_color=#2060FF
+}
+
+View page {
+    Label notes text_theme=Reader
+}
+```
+
+## G6010 — a text theme's `extends=` names no text theme, or comes back to it
+
+`extends=Base` starts a text theme from another's words. The parent is
+a text theme of the build, written above or below; a chain that comes
+back to the block it started from (`A extends=B`, `B extends=A`) has no
+words to start from. A chain is reported once.
+
+Wrong:
+
+```kdl error=G6010
+text_theme Reader {
+    h1 font_size=28
+}
+
+text_theme Night extends=Raeder {
+    h1 font_color=#E0E0E0
+}
+
+View page {
+    Label notes text_theme=Night
+}
+```
+
+Fix:
+
+```kdl
+text_theme Reader {
+    h1 font_size=28
+}
+
+text_theme Night extends=Reader {
+    h1 font_color=#E0E0E0
+}
+
+View page {
+    Label notes text_theme=Night
+}
+```
+
+## G6011 — a text theme with no name, or declared twice
+
+A Label or a Document picks a text theme by its name, so a block has
+one, and one block holds a name. A second look that starts from it is a
+block of its own: `text_theme Night extends=Reader { … }`.
+
+Wrong:
+
+```kdl error=G6011
+text_theme Reader {
+    h1 font_size=28
+}
+
+text_theme Reader {
+    h2 font_size=22
+}
+
+View page {
+    Label notes text_theme=Reader
+}
+```
+
+Fix:
+
+```kdl
+text_theme Reader {
+    h1 font_size=28
+    h2 font_size=22
+}
+
+View page {
+    Label notes text_theme=Reader
+}
+```
 
 ## G7003 — a file has one root
 

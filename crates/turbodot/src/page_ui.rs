@@ -90,9 +90,10 @@ impl PageUi {
     }
 
     /// As `Runtime::set_markdown`: shows Markdown on a Label or a
-    /// Document, each part in the format of the node's `Run` of that part
-    /// (`Run h1`). Read before the next frame's layout: the text shows in
-    /// that frame, and `text_of` returns the old text until then.
+    /// Document, each part in the looks of the node's text theme
+    /// (`text_theme Reader { h1 font_size=28 }`). Read before the next
+    /// frame's layout: the text shows in that frame, and `text_of` returns
+    /// the old text until then.
     pub fn set_markdown(&mut self, node: impl NodeName, source: &str) {
         self.runtime.set_markdown(&self.page, node, source);
     }

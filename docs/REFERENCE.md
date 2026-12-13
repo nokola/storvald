@@ -347,6 +347,105 @@ Fader vol .ThinFader value=50
   widget draws the D2 advisory to add `for=`; landing on two distinct
   types reads as deliberately generic and the advisory stands down.
 
+### Text themes
+
+A rich text has **parts**: its headings, its code, its links, its
+quotes, and on a Document its blocks of code, its quotes' bars, its
+rules and its lists. Without a text theme each part takes gogo's look,
+made from the text's own size and color: a heading 1 twice the text's
+size and bold, a link underlined.
+
+An app with forty help texts wants every `h2` 22 epx in its accent
+color. A **text theme** writes those looks once, at the top of a file,
+and the page picks it once:
+
+```kdl
+$accent = #2060FF
+
+text_theme Reader spacing=12 {
+    h1 font_size=28
+    h2 font_size=22, font_color=$accent
+    link font_color=$accent, underline=false
+    quote italic=true
+    code_block background=#F2F2F2, corner_radius=6, padding=10
+    quote_bar color=$accent, width=4
+    rule color=#CCCCCC, height=2
+    list indent=28, bullet="–"
+}
+
+theme {
+    text_theme = Reader
+}
+
+View notesPage {
+    Label notes wrap=true, width=fill
+}
+```
+
+Every Label and Document of the page now shows Markdown (`set_markdown`)
+and a file's `rich"…"` text in Reader's looks.
+
+- **The nearest pick wins.** `theme { text_theme = Reader }` picks one
+  for the page. A box's `theme text_theme=Plain` line picks one for
+  everything under it. A Label's or a Document's own `text_theme=Plain`
+  picks one for itself.
+- **A theme variant picks its own**: `theme dark { text_theme = Night }`.
+  Turned dark, every text is built again in Night's looks. A `$token` in
+  a word (`font_color=$accent`) follows the variant too.
+- **Each word replaces gogo's look for its part**; a word not written
+  keeps gogo's (`MarkdownFormats`, under Markdown).
+- **`extends=Reader`** starts a text theme from Reader's words:
+  `text_theme Night extends=Reader { h2 font_color=#80B0FF }`. The nearer
+  block's word wins. The parent may be written below, or in a file the
+  page `uses`.
+- **A bullet is a mark**, as gogo's own `•` is: shown as written in every
+  language, with no translation key (`bullet="o"/ring` does not build).
+- **A Label shows its text whole**, as one rich text: its headings, code,
+  links and quotes take the text theme's words, and its lists the
+  `bullet=`. The blocks' own looks (`code_block`, `quote_bar`, `rule`,
+  `indent=`, `spacing=`) are a Document's, which draws each block apart.
+
+| line | gives a look to | its words |
+|---|---|---|
+| `h1` to `h6` | headings | `font`, `font_size`, `font_color`, `background`, `bold`, `italic`, `underline` |
+| `code` | code, in a line and in a block | the same |
+| `link` | a link's words | the same |
+| `quote` | a quote's words | the same |
+| `code_block` | a block of code's plate (a Document's) | `background`, `corner_radius`, `padding` |
+| `quote_bar` | a quote's bar (a Document's) | `color`, `width` |
+| `rule` | a rule (a Document's) | `color`, `height` |
+| `list` | an item of a list | `indent` (a Document's), `bullet` |
+| the `text_theme` line | the room between blocks (a Document's) | `extends`, `spacing` |
+
+**A text theme is never named like a theme variant.** `theme dark {
+text_theme = … }` picks a text theme for the dark variant; a text theme
+called `dark` would make the line read either way:
+
+```kdl error=G6007
+text_theme dark {
+    h1 font_color=#E0E0E0
+}
+
+View page {
+    Label notes
+}
+```
+
+```text
+error[G6007]: text theme `dark` takes the name of a theme variant — `theme dark { text_theme = … }` picks a text theme for the variant, and a text theme called `dark` would read as the variant there; name it for its look (`text_theme Reader`) and pick it in the variant: `theme dark { text_theme = Reader }`
+```
+
+- Errors: `G6007` (named like a theme variant), `G6008` (a
+  `text_theme=` that names no text theme, is no name, or sits in a
+  `when`: a state does not build a text again), `G6009` (a part that
+  does not exist, a word its part does not read, a part or a word twice,
+  a value its part cannot read), `G6010` (an `extends=` that names no
+  text theme, or comes back to its block), `G6011` (no name, or a name
+  declared twice).
+
+You can now restyle every heading, link and code block of an app from
+one block, and give the dark theme its own.
+
 ### Widgets
 
 ```kdl partial
@@ -3759,9 +3858,9 @@ View saved {
   underlined, and TurboDot opens the address when they are pressed. The
   Label's `on:run_activate=` hears the press first, with the link's id
   (`LinkId(0)` for the sentence's first link), and can keep it closed
-  (`event.prevent_default()`). A `Run link` gives every link of the Label
-  its format (below). A target that is a bare name (letters, digits and
-  `_`) is a `Run`'s:
+  (`event.prevent_default()`). The Label's text theme gives every link
+  its look (`link font_color=…`, see Text themes). A target that is a
+  bare name (letters, digits and `_`) is a `Run`'s:
 - `[words](name)` gives the words the format of the Label's `Run` named
   `name`. A `Run` takes `font=`, `font_size=`, `font_color=`,
   `background=`, `bold=`, `italic=` and `underline=`; it takes no room
@@ -3854,8 +3953,12 @@ heading and a list is written as Markdown writes it:
 ```kdl
 $file_name = "notes.md"
 
+text_theme Help {
+    h2 font_size=22
+}
+
 View help {
-    Label helpText wrap=true, width=fill, text=rich"""
+    Label helpText wrap=true, width=fill, text_theme=Help, text=rich"""
             ## Saving {save}
             Press **Save** to keep **{$file_name}**.
 
@@ -3864,7 +3967,6 @@ View help {
         """/helpSaving {
         Image save source="res://icons/save.png", size=16, valign=center
         Run settings font_color=#2060FF, underline=true, on:activate=openSettings
-        Run h2 font_size=22
     }
 }
 ```
@@ -3876,11 +3978,10 @@ View help {
   these is one sentence, each line end a space.
 - `` `words` `` shows words in code's format and `_words_` is italic, as
   in Markdown.
-- **A `Run` named after a part formats every such part**, on any Label:
-  `h1` to `h6`, `code`, `link` and `quote` (`Run h2 font_size=22`). Each
-  word it writes replaces gogo's format, made from the Label's own size
-  and color (`MarkdownFormats`, under Markdown). It takes no press and
-  no state (`G2037`).
+- **Its parts take their looks from the Label's text theme**
+  (`text_theme=Help`, see Text themes): every `h2` in Help's size. A part
+  the text theme writes nothing for takes gogo's look, made from the
+  Label's own size and color (`MarkdownFormats`, under Markdown).
 - **The file's names** (`{name}`, `{$name}`, `[words](name)`) work as in
   a sentence, and the build checks them; Markdown code writes reads none.
 - Gogo reads such a text with Markdown's reader, behind the `markdown`
@@ -3892,11 +3993,12 @@ View help {
   language, which code shows with `set_markdown`.
 - Errors: `G2025` (`rich"…"` anywhere but a Label's own `text=`),
   `G2027` (no `Run` for a `[…](name)`), `G2028` (a `Run` with no name,
-  outside a Label, or naming no words), `G2029` (a `{name}` that names no
-  child), `G2030` (a value with no text), `G2033` to `G2036` (a box with `fill`, with
-  `valign=top` or `bottom`, one that can be pressed written twice, or a child the sentence does not
-  name), `G2037` (a part's `Run` with a press or a state), `G2038` (a text
-  with Markdown's blocks, with no `markdown` feature).
+  outside a Label, or naming no words: a `Run h2` the text does not mark
+  points to a text theme), `G2029` (a `{name}` that names no child),
+  `G2030` (a value with no text), `G2033` to `G2036` (a box with `fill`,
+  with `valign=top` or `bottom`, one that can be pressed written twice,
+  or a child the sentence does not name), `G2038` (a text with
+  Markdown's blocks, with no `markdown` feature).
 
 ## Rich text from code (`RichText`)
 
@@ -4062,10 +4164,11 @@ host.rt.set_rich(&mut host.page, title, text.as_rich_str());
 - **`Blocks::write_rich`** writes one rich text: an empty line between
   blocks, a line break between items of a list, "• " or "1. " before an
   item, "▍ " before a quote's words, "———" for a rule.
+  `write_rich_with_bullet(&mut text, "–")` writes another bullet.
 - **A reply that arrives word by word**: `blocks.append("word")` grows the
   last block, in its last run's format.
 - **Any Label shows Markdown code writes** (`set_markdown`, below), each
-  part in the format of the Label's `Run` named after it.
+  part in the looks of the Label's text theme.
 - **A link opens its address when pressed.** Each link gets an id, its
   place among the links from 0 (`LinkId(0)`), and keeps its address
   (`blocks.link_url(LinkId(0))`). `write_rich` hands both on, so on a
@@ -4084,14 +4187,16 @@ host.rt.set_rich(&mut host.page, title, text.as_rich_str());
   dependency.
 
 **Markdown on a Label.** Code writes Markdown on any Label. The Label's
-`Run`s named after the parts give each part a format:
+text theme gives each part its look:
 
 ```gogo
+text_theme Notes {
+    h1 font_size=28
+    link font_color=#2060FF, underline=false
+}
+
 View notesPage {
-    Label notes wrap=true, width=fill {
-        Run h1 font_size=28
-        Run link font_color=#2060FF, underline=false
-    }
+    Label notes wrap=true, width=fill, text_theme=Notes
 }
 ```
 
@@ -4103,15 +4208,16 @@ let notes: NodeId = host.page.find("notes").expect("notes");
 host.rt.set_markdown(&host.page, notes, "## Notes\n\nSee [the guide](https://example.com/guide).");
 ```
 
-- **The parts** are `h1` to `h6`, `code`, `link` and `quote`. Each word a
-  part's `Run` writes replaces gogo's: `Run h1 bold=false` makes a heading
-  plain. A part with no `Run` takes gogo's format, made from the Label's
-  own size and color.
+- **The parts** are `h1` to `h6`, `code`, `link` and `quote`, and a
+  list's bullet (see Text themes). Each word the text theme writes
+  replaces gogo's: `h1 bold=false` makes a heading plain. A part it
+  writes nothing for takes gogo's look, made from the Label's own size
+  and color.
 - **Read before the next frame's layout**, so the text shows in that
   frame; `text_of` and `rich_of` return the old text until then. A reply
   written again at each word is read once a frame. Read again when the
   theme variant changes, so a part's `font_color=$accent` follows the
-  theme.
+  theme, and a variant's own text theme shows.
 - **Markdown code writes reads no names**: `{name}` and `{$name}` show as
   written, and a link's target is always an address. The text's writer (a
   file the user opens, an AI's reply) does not know the page, and must not
@@ -4122,7 +4228,6 @@ host.rt.set_markdown(&host.page, notes, "## Notes\n\nSee [the guide](https://exa
 - `set_text`, `set_rich` or `set_key` after it shows that text instead,
   and the Markdown is dropped. A `text=` in the file shows as written
   until code writes.
-- G2037 refuses a part's `Run` with `url=`, `on:activate=` or a `when`.
 
 ## A long text: `Document`
 
@@ -4133,7 +4238,8 @@ an AI's reply that grows a few words at a time. It is made of:
   list, a quote, a block of code, a rule; plain text is a block a line;
 - its **statics**, the nodes its file writes inside it (a title above the
   text), which scroll with the text;
-- its parts' `Run`s (`Run h1 font_size=28`), as a Label's;
+- its **text theme**, which gives its parts and its blocks their looks
+  (see Text themes);
 - its scroll bar.
 
 **A long text on a Label freezes the page.** Someone opens a changelog of
@@ -4145,11 +4251,15 @@ into view. The line you look at stays where it is when a guess above it
 turns out wrong.
 
 ```gogo
+text_theme Reader {
+    h1 font_size=28
+    link font_color=#2060FF, underline=false
+    code_block background=#F2F2F2
+}
+
 View readerPage {
-    Document readme width=fill, height=fill, padding=12 {
+    Document readme width=fill, height=fill, padding=12, text_theme=Reader {
         Label title text="Changes", font_size=24
-        Run h1 font_size=28
-        Run link font_color=#2060FF, underline=false
     }
 }
 ```
@@ -4166,12 +4276,12 @@ host.frame(0.0);
 ```
 
 - **Three calls write its text.** `set_markdown` reads Markdown, each part
-  in its `Run`'s format over gogo's (see "Markdown on a Label" above).
-  `set_text` shows plain text, a block a line, its stars and hashes as
-  letters: a log, a file of code. `append_markdown` adds words to the end:
-  only the blocks the new words changed are laid out again. The text is
-  read before the next frame's layout, and read again when a part's
-  format changes (a theme turned dark, code wrote a `Run h1` word).
+  in its text theme's looks over gogo's (see "Markdown on a Label"
+  above). `set_text` shows plain text, a block a line, its stars and
+  hashes as letters: a log, a file of code. `append_markdown` adds words
+  to the end: only the blocks the new words changed are laid out again.
+  The text is read before the next frame's layout, and read again when a
+  part's look changes (a theme turned dark, another text theme picked).
 - **What is laid out**: the blocks in view, and half a view above and
   below it. A block not laid out has a guessed height: half an em a
   letter, 1.25 ems a line. A guess above the view that is corrected moves
@@ -4184,13 +4294,16 @@ host.frame(0.0);
   reply that grows past the view is not laid out again at another width
   when its bar shows.
 - **Its statics** stack at the top, in the order the file writes them,
-  with `spacing=` between the last one and the text.
-- **Its looks**: `font=`, `font_size=`, `font_color=`, and `spacing=`, the
-  room between two blocks (0.75 em unwritten): a third of it between two
-  items of a list, half as much again above a heading, none between two
-  lines of plain text. A block of code sits on a plate of code's tint, a
-  quote has a bar for each quote it is in, an item of a list has its
-  bullet or its number in the room it moves in by, and a rule is a line.
+  with the Document's `spacing=` between the last one and the text (0.75
+  em unwritten), as a Column's `spacing=` is between its children.
+- **Its looks**: `font=`, `font_size=` and `font_color=` are its text's.
+  The room between two blocks is its text theme's `spacing=` (0.75 em
+  unwritten): a third of it between two items of a list, half as much
+  again above a heading, none between two lines of plain text. A block of
+  code sits on a plate (code's tint unwritten), a quote has a bar for
+  each quote it is in, an item of a list has its bullet or its number in
+  the room it moves in by (1.6 em unwritten), and a rule is a line: each
+  in its text theme's looks.
 - **A link is pressed as on a Label**: the Document's `on:run_activate=`
   hears the press first, then TurboDot opens the link's address;
   `Runtime::link_url(&page, readme, LinkId(0))` reads it.
@@ -4231,7 +4344,7 @@ assert_eq!(host.rt.selected_words(&host.page, readme).as_deref(), Some("Read me\
   show: what a copy puts on the clipboard.
 - **The places stay while a reply grows** (`append_markdown`); a new
   text (`set_markdown`, `set_text`) drops the selection.
-- **Errors**: a `Run` named other than a part is G2028; `text=` is G2002
+- **Errors**: a `Run` is G2028 (its parts' looks are its text theme's); `text=` is G2002
   (code writes a Document's text; a short text a file writes is a
   Label's); `on:hover=`, `on:wheel=` and `on:pointer=` are G0072, as on a
   Scroll.
@@ -4545,8 +4658,8 @@ the compiler share one list of them:
 
 - lines that are not nodes: `when`, `transition`, `anim`, `repeat`,
   `uses`, `widget`, `control` (refused, G5006: write `widget`), `style`,
-  `theme`, `atlas`, `slice`, `arrangement`, `allow`, `layout`, `choice`,
-  `empty`, `key`;
+  `theme`, `text_theme`, `atlas`, `slice`, `arrangement`, `allow`,
+  `layout`, `choice`, `empty`, `key`, `page`, `backdrop`;
 - lines of a widget body: `slot`, `seat`, `gap`, `row`, `skip`,
   `script`, `behavior`, `keys`, `signal`, `state`, `state_builtin`,
   `code`;

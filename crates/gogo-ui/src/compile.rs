@@ -93,12 +93,6 @@ pub struct CompileOptions<'a> {
 /// a widget with a `keys` line claimed. `arrangement_settled` is a flip
 /// of an arrangement that has landed: on the root of a widget's body the
 /// widget's own, on the page's root the page's (G0087).
-/// The parts of Markdown a Label's `Run` of that name gives a format,
-/// in the Label's file text or in Markdown code writes (`set_markdown`):
-/// headings 1 to 6, code, a link and a quote. Such a `Run` takes no press
-/// and no state (G2037).
-pub const MARKDOWN_PARTS: &[&str] = &["h1", "h2", "h3", "h4", "h5", "h6", "code", "link", "quote"];
-
 const EVENTS: &[&str] = &["activate", "press", "release", "change", "edit", "show", "hide", "uncover", "pointer", "pointer_multi", "hover", "wheel", "key", "arrangement_settled", "autorepeat", "run_activate"];
 
 /// Is `word` an event of a node (`on:<word>=`)? Not a widget's signal:
@@ -146,6 +140,25 @@ struct StyleDef {
     /// approved 2026-09-02).
     slot_props: Vec<(String, AstProp)>,
     line: u32,
+}
+
+/// A `text_theme Reader extends=Base, spacing=12 { h2 font_size=22 }`
+/// block as written, kept until `finish` (`place_text_themes`).
+///
+/// Needed apart from the page's tables: a block may extend one written
+/// below it or in another file, so its words are merged only once every
+/// block is known.
+#[derive(Clone)]
+struct TextThemeAst {
+    name: String,
+    /// `extends=Base`: the parent's name, and the line that names it.
+    extends: Option<(String, u32)>,
+    /// Each part's words as written, in order; the words on the block's
+    /// own line (`spacing=`) are `TextPart::Text`'s.
+    words: Vec<(TextPart, AstProp)>,
+    line: u32,
+    /// The file the block is written in (`Compiler::origin`).
+    origin: u16,
 }
 
 #[derive(Clone)]
@@ -762,6 +775,24 @@ fn pascal_handler(signal: &str) -> String {
 /// "did you mean 'X'? (or: …)" over ranked candidates, or an
 /// "options:" list when nothing is close — gogo-design §7 promises
 /// every unknown word a suggestion (GPAR87, the shipped ranking).
+/// A text part's words in a message, and a word of its line to show:
+/// ("links", "font_color=#2060FF").
+fn part_in_words(part: TextPart) -> (&'static str, &'static str) {
+    match part {
+        TextPart::H1 => ("`h1` headings", "font_size=28"),
+        TextPart::H2 => ("`h2` headings", "font_size=22"),
+        TextPart::H3 | TextPart::H4 | TextPart::H5 | TextPart::H6 => ("headings of that level", "font_size=18"),
+        TextPart::Code => ("pieces of code", "font_color=#C04000"),
+        TextPart::Link => ("links", "font_color=#2060FF"),
+        TextPart::Quote => ("quotes", "italic=true"),
+        TextPart::CodeBlock => ("blocks of code", "background=#EEEEEE"),
+        TextPart::QuoteBar => ("quotes' bars", "width=4"),
+        TextPart::Rule => ("rules", "height=2"),
+        TextPart::List => ("lists", "bullet=\"–\""),
+        TextPart::Text => ("blocks", "spacing=12"),
+    }
+}
+
 fn suggest(word: &str, candidates: &[String]) -> String {
     let mut ranked: Vec<(usize, &String)> = Vec::new();
     for c in candidates {
@@ -924,6 +955,8 @@ fn wrong_kind(key: PropKey, kind: Kind) -> String {
         PropKey::Select => format!("`select=` is a List word — a {name} selects nothing"),
         PropKey::Automatic => format!("`automatic=` is a slot word — a {name} is not a slot"),
         PropKey::DisabledOpacity => "`disabled_opacity=` is page-wide — write it in the top `theme { }` block".to_string(),
+        PropKey::Indent | PropKey::Bullet => format!("`{word}=` is a text theme's word, on its `list` line (`text_theme Reader {{ list {word}=… }}`) — a {name}'s lists take it from the text theme it picks"),
+        PropKey::TextTheme => format!("`text_theme=` picks the looks of a Label's or a Document's rich text — a {name} shows none; a box picks one for everything under it with a `theme text_theme=…` line in its body"),
         _ => {
             let own = kind_own_words(kind);
             if own.is_empty() {
@@ -1142,6 +1175,14 @@ pub struct Compiler<'a> {
     /// Theme entry kinds seen per variant — a second `theme { Slider … }`
     /// prototype for one kind is a silent first-wins without this.
     theme_entry_kinds: Vec<(String, StrId)>,
+    /// The file's `text_theme` blocks, as written (`place_text_themes`).
+    text_themes: Vec<TextThemeAst>,
+    /// The names of the `theme <variant> { }` blocks read, each with its
+    /// line: a text theme may not take one (G6007).
+    theme_variants: Vec<(String, u32)>,
+    /// Every `text_theme=` that picks a text theme, with its line and its
+    /// file: checked at `finish`, once every block is known (G6008).
+    text_theme_picks: Vec<(StrId, u32, u16)>,
     /// A DEFAULT-variant theme entry's `.Style` names per kind word
     /// (`theme {{ Fader .Chunky }}`), worn FIRST — weakest — at every
     /// node build of that kind, plus the entry line's own prop keys
@@ -1375,6 +1416,9 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         in_when: 0,
         declared_here: Vec::new(),
         theme_entry_kinds: Vec::new(),
+        text_themes: Vec::new(),
+        theme_variants: Vec::new(),
+        text_theme_picks: Vec::new(),
         entry_styles: HashMap::new(),
         palette_links: std::collections::HashMap::new(),
         pending_repeats: Vec::new(),
@@ -1490,7 +1534,9 @@ fn untranslated_in_item(item: &AstItem, found: &mut Vec<(u32, String)>) {
                 untranslated_in_value(a, found);
             }
             for p in n.props.iter().chain(&n.params) {
-                if !matches!(p.key.as_str(), "source" | "font" | "areas" | "page") {
+                // A bullet is a mark, as gogo's own `•` is: no word to
+                // translate.
+                if !matches!(p.key.as_str(), "source" | "font" | "areas" | "page" | "bullet") {
                     untranslated_in_value(&p.value, found);
                 }
             }
@@ -2223,6 +2269,7 @@ impl<'a> Compiler<'a> {
                     "allow" => self.allow(n),
                     "theme" => self.theme(n),
                     "style" => self.style(n),
+                    "text_theme" => self.text_theme(n),
                     "widget" | "control" => self.widget(n),
                     "arrangement" | "atlas" | "anim" => {}
                     "transition" if is_property_transition(n) => self.deferred_prop_transitions.push(n.clone()),
@@ -2257,7 +2304,7 @@ impl<'a> Compiler<'a> {
         // Pass 2: the root.
         for item in &doc.items {
             if let AstItem::Node(n) = item {
-                if matches!(n.type_word.as_str(), "uses" | "allow" | "theme" | "style" | "widget" | "control" | "anim" | "arrangement" | "atlas" | "transition" | "when") {
+                if matches!(n.type_word.as_str(), "uses" | "allow" | "theme" | "style" | "text_theme" | "widget" | "control" | "anim" | "arrangement" | "atlas" | "transition" | "when") {
                     continue;
                 }
                 if self.root_seen {
@@ -2629,6 +2676,9 @@ impl<'a> Compiler<'a> {
             Some(v) => self.intern(v),
             None => NO_STR,
         };
+        if let Some(v) = &n.name {
+            self.theme_variants.push((v.clone(), n.line));
+        }
         // `theme font=…` written as a top-level LINE: the node-body
         // override form, misplaced — dropped silently before (GPAR88).
         if n.name.is_none() && !n.props.is_empty() && n.children.is_empty() {
@@ -2672,6 +2722,19 @@ impl<'a> Compiler<'a> {
                         // read by nothing.
                         if pk == PropKey::Color {
                             self.error("G3006", *line, "`color` in a `theme` block is not the text color — the page's text color is `font_color = …` (`color` is a shape's fill)");
+                            continue;
+                        }
+                        // The text theme of every Label and Document: one
+                        // row per kind and variant, as `font` keeps.
+                        if pk == PropKey::TextTheme {
+                            let Some(name) = self.text_theme_pick(value, *line) else { continue };
+                            for kind in [Kind::Label, Kind::Document] {
+                                let Page { props, kind_defaults, .. } = &mut self.page;
+                                kind_defaults.retain(|d| !(d.kind == kind && d.variant == variant && d.props.1 == 1 && props[d.props.0 as usize].key == pk));
+                                let first = self.page.props.len() as u32;
+                                self.page.props.push(Prop { key: pk, value: Value::VIdent(name) });
+                                self.page.kind_defaults.push(KindDefault { kind, props: (first, 1), variant });
+                            }
                             continue;
                         }
                         if matches!(pk, PropKey::Font | PropKey::FontSize | PropKey::FontColor) {
@@ -2910,6 +2973,113 @@ impl<'a> Compiler<'a> {
         };
         let def = self.style_def(&name, n);
         self.styles.insert(name, def);
+    }
+
+    /// Reads a `text_theme Reader extends=Base, spacing=12 { h2
+    /// font_size=22 }` block: checks each line inside names a part of a
+    /// text and each word is one its part takes, and keeps the block for
+    /// `place_text_themes`.
+    ///
+    /// Needed at the block's lines: a part that does not exist, or a word
+    /// its part does not read, would give no text a look, with a clean
+    /// build.
+    fn text_theme(&mut self, n: &AstNode) {
+        let Some(name) = n.name.clone() else {
+            self.error("G6011", n.line, "`text_theme` needs a name: `text_theme Reader { h2 font_size=22 }` — a Label or a Document picks it by its name (`text_theme=Reader`)");
+            return;
+        };
+        if self.text_themes.iter().any(|theme| theme.name == name) {
+            self.error("G6011", n.line, format!("text theme `{name}` is declared twice — one block a name; a look that starts from it is a block of its own: `text_theme Other extends={name} {{ … }}`"));
+            return;
+        }
+        if let Some(style) = n.styles.first() {
+            self.error("G6009", n.line, format!("`.{style}` on a `text_theme` line — a text theme wears no style; its parts' looks are its lines (`h2 font_size=22`)"));
+        }
+        if let Some(arg) = n.args.first() {
+            self.error("G6009", n.line, format!("`{}` on a `text_theme` line — the line takes a name, `extends=` and `spacing=`", spell(arg)));
+        }
+        let mut extends: Option<(String, u32)> = None;
+        let mut words: Vec<(TextPart, AstProp)> = Vec::new();
+        for p in &n.props {
+            if p.key == "extends" {
+                match &p.value {
+                    AstValue::Ident { word, opacity: None, pos: None } => extends = Some((word.clone(), p.line)),
+                    other => self.error("G6010", p.line, format!("`extends=` takes a text theme's name: `extends=Reader`, not `{}`", spell(other))),
+                }
+                continue;
+            }
+            self.text_theme_word(TextPart::Text, p, &mut words);
+        }
+        let mut parts_seen: Vec<TextPart> = Vec::new();
+        for item in &n.children {
+            match item {
+                AstItem::Node(line) => {
+                    let Some(part) = TextPart::from_word(&line.type_word) else {
+                        let pool: Vec<String> = TextPart::ALL.iter().map(|part| part.word().to_string()).collect();
+                        let hint: String = suggest(&line.type_word, &pool);
+                        let tail: String = if hint.is_empty() { String::new() } else { format!(" — {hint}") };
+                        self.error("G6009", line.line, format!("`{}` is no part of a text — a text theme's lines are `h1` to `h6`, `code`, `link`, `quote`, `code_block`, `quote_bar`, `rule` and `list`{tail}", line.type_word));
+                        continue;
+                    };
+                    if parts_seen.contains(&part) {
+                        self.error("G6009", line.line, format!("`{}` is written twice in this text theme — one line a part: fold its words into the first", part.word()));
+                        continue;
+                    }
+                    parts_seen.push(part);
+                    if line.name.is_some() || !line.args.is_empty() || !line.styles.is_empty() || !line.children.is_empty() || !line.flags.is_empty() {
+                        self.error("G6009", line.line, format!("a text theme's `{0}` line is its words and nothing else: `{0} {1}=…`", part.word(), part.words()[0].word()));
+                        continue;
+                    }
+                    for p in &line.props {
+                        self.text_theme_word(part, p, &mut words);
+                    }
+                }
+                AstItem::Assign { key, line, .. } => {
+                    self.error("G6009", *line, format!("`{key} = …` in a text theme — a part's looks go on the part's line: `h2 font_size=22`; the text's own words on the `text_theme` line: `text_theme Reader spacing=12 {{ … }}`"));
+                }
+            }
+        }
+        self.text_themes.push(TextThemeAst { name, extends, words, line: n.line, origin: self.origin });
+    }
+
+    /// Keeps one word of a text theme's line if `part` takes it, once.
+    ///
+    /// Needed so a word its part never reads (`color=` on a heading, whose
+    /// letters are `font_color=`) is refused where it is written.
+    fn text_theme_word(&mut self, part: TextPart, p: &AstProp, words: &mut Vec<(TextPart, AstProp)>) {
+        let takes: &[PropKey] = part.words();
+        if !PropKey::from_word(&p.key).is_some_and(|key| takes.contains(&key)) {
+            let list: Vec<String> = takes.iter().map(|key| format!("`{}`", key.word())).collect();
+            let message: String = match part {
+                TextPart::Text => format!("`{}=` on a `text_theme` line — the line takes `extends=` and {}; a part's look goes on the part's own line inside: `h2 font_size=22`", p.key, list.join(", ")),
+                _ => format!("`{}=` is no word of a text theme's `{}` — it takes {}", p.key, part.word(), list.join(", ")),
+            };
+            self.error("G6009", p.line, message);
+            return;
+        }
+        if words.iter().any(|(had, word)| *had == part && word.key == p.key) {
+            self.error("G6009", p.line, format!("`{}=` is written twice on this line", p.key));
+            return;
+        }
+        words.push((part, p.clone()));
+    }
+
+    /// The text theme a `text_theme=Reader` picks, noted for the check
+    /// that a block of that name is written (`place_text_themes`).
+    ///
+    /// Needed in one place for the three spellings: a node's line, a
+    /// subtree's `theme text_theme=…` and the `theme { }` block.
+    ///
+    /// Returns the name, or None (reported) for a value that is no name.
+    fn text_theme_pick(&mut self, value: &AstValue, line: u32) -> Option<StrId> {
+        let AstValue::Ident { word, opacity: None, pos: None } = value else {
+            self.error("G6008", line, format!("`text_theme=` takes a text theme's name: `text_theme=Reader`, not `{}`", spell(value)));
+            return None;
+        };
+        let name: StrId = self.intern(word);
+        let origin: u16 = self.origin;
+        self.text_theme_picks.push((name, line, origin));
+        Some(name)
     }
 
     /// One style block's definition (`for=`/`extends=` pulled, `when`/
@@ -5692,12 +5862,6 @@ impl<'a> Compiler<'a> {
         Value::VRich(RichId::from_index(index))
     }
 
-    /// Ties each sentence read at its line (`pending_sentences`) to its
-    /// Label and to the `Run`s it names, now that the arena's ids exist,
-    /// and checks every `Run` is named by its Label's sentence.
-    ///
-    /// Needed after the arena is laid: a Run's id is known only then, and
-    /// a sentence may name a Run written below the line it is on.
     /// Keeps each plain style's text words in the page
     /// (`Page::style_formats`).
     ///
@@ -5772,29 +5936,149 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    /// Refuses a `Run` that formats a part of Markdown (`Run h1`,
-    /// `Run link`, `MARKDOWN_PARTS`) and can be pressed or has states
-    /// (G2037).
+    /// Keeps each `text_theme` block in the page (`Page::text_themes`),
+    /// its `extends=` parents' words merged in, and checks every
+    /// `text_theme=` names one.
     ///
-    /// Needed because such a `Run` formats every heading or every link of
-    /// its Label's text, words that are no node of their own: a press or a
-    /// state on it would do nothing, with a clean build.
-    fn check_part_runs(&mut self) {
-        for index in 0..self.page.nodes.len() {
-            let run: NodeId = NodeId::from_index(index);
-            let node: &Node = &self.page.nodes[run];
-            if node.kind != Kind::Run || !MARKDOWN_PARTS.contains(&self.page.str(node.name)) {
+    /// Needed at `finish`: a block may extend one written below it or in
+    /// another file, and a node may pick one declared after it.
+    ///
+    /// Refuses a text theme named like a theme variant (G6007): `theme
+    /// dark { text_theme = Reader }` picks a text theme for the dark
+    /// variant, and a text theme called `dark` would read as the variant
+    /// on that line.
+    fn place_text_themes(&mut self) {
+        let themes: Vec<TextThemeAst> = std::mem::take(&mut self.text_themes);
+        let picks: Vec<(StrId, u32, u16)> = std::mem::take(&mut self.text_theme_picks);
+        if themes.is_empty() && picks.is_empty() {
+            return;
+        }
+        for theme in &themes {
+            if theme.name == "dark" || self.theme_variants.iter().any(|(variant, _)| *variant == theme.name) {
+                let outer: u16 = self.enter_origin(theme.origin);
+                let name: &str = &theme.name;
+                self.error("G6007", theme.line, format!("text theme `{name}` takes the name of a theme variant — `theme {name} {{ text_theme = … }}` picks a text theme for the variant, and a text theme called `{name}` would read as the variant there; name it for its look (`text_theme Reader`) and pick it in the variant: `theme {name} {{ text_theme = Reader }}`"));
+                self.origin = outer;
+            }
+        }
+        // Each block's own words compiled once, so a word that does not
+        // compile is reported once, however many blocks extend its block.
+        let mut compiled: Vec<Vec<(TextPart, Prop)>> = Vec::with_capacity(themes.len());
+        for theme in &themes {
+            let mut own: Vec<(TextPart, Prop)> = Vec::with_capacity(theme.words.len());
+            for (part, word) in &theme.words {
+                if let Some(prop) = self.text_theme_value(word) {
+                    own.push((*part, prop));
+                }
+            }
+            compiled.push(own);
+        }
+        let parent_of: Vec<Option<usize>> = themes.iter().map(|theme| theme.extends.as_ref().and_then(|(parent, _)| themes.iter().position(|other| other.name == *parent))).collect();
+        for (index, theme) in themes.iter().enumerate() {
+            let Some((parent, line)) = &theme.extends else { continue };
+            let outer: u16 = self.enter_origin(theme.origin);
+            if parent_of[index].is_none() {
+                let pool: Vec<String> = themes.iter().map(|other| other.name.clone()).collect();
+                let hint: String = suggest(parent, &pool);
+                let tail: String = if hint.is_empty() { String::new() } else { format!(" — {hint}") };
+                self.error("G6010", *line, format!("`extends={parent}` names no text theme{tail}"));
+            } else {
+                // A chain that comes back to this block: reported once, at
+                // the first of its blocks by name.
+                let mut chain: Vec<usize> = vec![index];
+                let mut at: Option<usize> = parent_of[index];
+                while let Some(next) = at.filter(|next| !chain.contains(next)) {
+                    chain.push(next);
+                    at = parent_of[next];
+                }
+                let is_first: bool = chain.iter().all(|other| themes[*other].name >= theme.name);
+                if at == Some(index) && is_first {
+                    let mut names: Vec<&str> = chain.iter().map(|other| themes[*other].name.as_str()).collect();
+                    names.push(&theme.name);
+                    self.error("G6010", *line, format!("`extends=` comes back to `{}`: {} — a text theme cannot start from itself", theme.name, names.join(" → ")));
+                }
+            }
+            self.origin = outer;
+        }
+        // By name, so a build emits the same page twice.
+        let mut order: Vec<usize> = (0..themes.len()).collect();
+        order.sort_by(|a, b| themes[*a].name.cmp(&themes[*b].name));
+        for index in order {
+            // The block first, then its parents: a word already taken is
+            // the nearer block's, as with styles.
+            let mut words: Vec<(TextPart, Prop)> = Vec::new();
+            let mut at: Option<usize> = Some(index);
+            let mut steps: usize = 0;
+            while let Some(block) = at.filter(|_| steps < themes.len()) {
+                for (part, prop) in &compiled[block] {
+                    if !words.iter().any(|(had, word)| had == part && word.key == prop.key) {
+                        words.push((*part, *prop));
+                    }
+                }
+                steps += 1;
+                at = parent_of[block];
+            }
+            let mut parts: [(u32, u32); TextPart::COUNT] = [(0, 0); TextPart::COUNT];
+            for part in TextPart::ALL {
+                let first: u32 = self.page.style_format_words.len() as u32;
+                for (_, prop) in words.iter().filter(|(had, _)| *had == part) {
+                    self.page.style_format_words.to_mut().push((prop.key, prop.value));
+                }
+                parts[part as usize] = (first, self.page.style_format_words.len() as u32 - first);
+            }
+            let name: StrId = self.intern(&themes[index].name);
+            self.page.text_themes.to_mut().push(TextThemeDef { name, parts });
+        }
+        for (name, line, origin) in picks {
+            if self.page.text_themes.iter().any(|theme| theme.name == name) {
                 continue;
             }
-            let (line, name, has_whens) = (node.line, self.page.str(node.name).to_string(), node.whens.1 != 0);
-            if self.page.prop(run, PropKey::Url).is_some() || crate::input::event_action(&self.page, run, "activate").is_some() {
-                self.error("G2037", line, format!("`Run {name}` formats Markdown's {name} and takes no press — a press on a link is the Label's `on:run_activate=`, and its address is the one the text writes (`[words](https://…)`); a `Run` of your own that opens an address takes another name (`Run guide url=…`)"));
-            } else if has_whens {
-                self.error("G2037", line, format!("`Run {name}` has a `when` — the words it formats are no node and have no states: its format is the same in every state"));
-            }
+            let word: String = self.page.str(name).to_string();
+            let pool: Vec<String> = themes.iter().map(|theme| theme.name.clone()).collect();
+            let hint: String = suggest(&word, &pool);
+            let tail: String = if hint.is_empty() { String::new() } else { format!(" — {hint}") };
+            let outer: u16 = self.enter_origin(origin);
+            self.error("G6008", line, format!("`text_theme={word}` names no text theme{tail}; a text theme is a block at the top of a file: `text_theme {word} {{ h2 font_size=22 }}`"));
+            self.origin = outer;
         }
     }
 
+    /// One word of a text theme compiled as on a node's line, and checked
+    /// for the value its part reads: one length, a bullet's letters.
+    ///
+    /// Needed because a part reads one shape of value: `padding=8x4` or
+    /// `width=fill` would give a code block or a quote's bar no look.
+    ///
+    /// Returns the word, or None (reported) for one that does not compile.
+    fn text_theme_value(&mut self, word: &AstProp) -> Option<Prop> {
+        let prop: Prop = self.prop_checked(word, None)?;
+        let is_ref: bool = matches!(prop.value, Value::VRef { .. });
+        let outer: u16 = self.enter_origin(word.origin);
+        let mut is_kept: bool = true;
+        if prop.key == PropKey::Bullet && !is_ref && !matches!(prop.value, Value::VText { .. }) {
+            self.error("G6009", word.line, format!("`bullet=` takes the letters before an item of a list: `bullet=\"–\"`, not `{}`", spell(&word.value)));
+            is_kept = false;
+        } else if let (PropKey::Bullet, AstValue::Str { key: Some(term), .. }) = (prop.key, &word.value)
+            && term != "_"
+        {
+            // A bullet is a mark, as gogo's own `•` is: shown as written
+            // in every language, so a key would translate nothing.
+            self.error("G6009", word.line, format!("`bullet=\"…\"/{term}` — a bullet is a mark, shown as written in every language; it takes no translation key"));
+            is_kept = false;
+        } else if prop.key.is_length() && !is_ref && !matches!(prop.value, Value::VLen(_)) {
+            self.error("G6009", word.line, format!("`{0}=` in a text theme takes one length: `{0}=12`, not `{1}`", word.key, spell(&word.value)));
+            is_kept = false;
+        }
+        self.origin = outer;
+        is_kept.then_some(prop)
+    }
+
+    /// Ties each sentence read at its line (`pending_sentences`) to its
+    /// Label and to the `Run`s it names, now that the arena's ids exist,
+    /// and checks every `Run` is named by its Label's sentence.
+    ///
+    /// Needed after the arena is laid: a Run's id is known only then, and
+    /// a sentence may name a Run written below the line it is on.
     fn place_sentences(&mut self) {
         let pending: Vec<PendingSentence> = std::mem::take(&mut self.pending_sentences);
         let has_runs: bool = self.page.nodes.iter().any(|node| node.kind == Kind::Run);
@@ -5833,15 +6117,6 @@ impl<'a> Compiler<'a> {
                     None => self.error("G2027", sentence.line, format!("`[…]({name})` names no `Run` of this Label — write `Run {name}` inside it, with the format its words take (`font_color=`, `underline=true`)")),
                 }
             }
-            // The Label's parts' `Run`s too: a part's format that code
-            // changes builds the text again, as a named `Run`'s does.
-            if label != NO_NODE {
-                let parts: Vec<NodeId> = self.page.children(label).filter(|child| self.page.nodes[*child].kind == Kind::Run && MARKDOWN_PARTS.contains(&self.page.str(self.page.nodes[*child].name)) && !sentence.runs.iter().any(|name| name == self.page.str(self.page.nodes[*child].name))).collect();
-                for part in parts {
-                    let name: StrId = self.page.nodes[part].name;
-                    self.page.sentence_runs.push((name, part));
-                }
-            }
             self.check_line_boxes(label, &sentence.children, sentence.line);
             let first_value: u32 = self.page.sentence_values.len() as u32;
             for &(name, value) in &sentence.values {
@@ -5870,17 +6145,20 @@ impl<'a> Compiler<'a> {
                 continue;
             }
             let parent: NodeId = self.page.nodes[id].parent;
-            // A part's `Run` formats its Label's headings, code, links or
-            // quotes, whoever writes them: G2037 checks it.
-            if MARKDOWN_PARTS.contains(&self.page.str(self.page.nodes[id].name)) {
-                continue;
-            }
             let is_named: bool = self.page.sentences.iter().any(|sentence| sentence.label == parent && self.page.sentence_runs[sentence.runs.0 as usize..(sentence.runs.0 + sentence.runs.1) as usize].iter().any(|(_, run)| *run == id));
             // A Run outside a Label, or with no name, was refused where
             // it is written.
             if !is_named && self.page.nodes[id].name != NO_STR && parent != NO_NODE && self.page.nodes[parent].kind == Kind::Label {
                 let name: String = self.page.str(self.page.nodes[id].name).to_string();
-                self.error("G2028", self.page.nodes[id].line, format!("`Run {name}` gives no words a format — its Label's `text=rich\"…\"` writes `[words]({name})` for the words it marks"));
+                // A `Run h2` gave every heading its look before text themes.
+                let hint: String = match TextPart::from_word(&name) {
+                    Some(part) if part.words().contains(&PropKey::Font) => {
+                        let (words, example): (&str, &str) = part_in_words(part);
+                        format!("; a text's {words} take their look from its text theme: `text_theme Reader {{ {name} {example} }}`, picked with `text_theme=Reader`")
+                    }
+                    _ => String::new(),
+                };
+                self.error("G2028", self.page.nodes[id].line, format!("`Run {name}` gives no words a format — its Label's `text=rich\"…\"` writes `[words]({name})` for the words it marks{hint}"));
             }
         }
         self.page.rich_texts = self.page.sentences.iter().map(|_| crate::rich::RichText::new()).collect();
@@ -6015,6 +6293,16 @@ impl<'a> Compiler<'a> {
         let key = self.prop_key(&p.key);
         if let Some(kind) = kind && !self.check_prop_kind(&p.key, key, kind, p.line, self.in_when > 0) {
             return None;
+        }
+        // A text theme is read when the text is built: a `when` changing
+        // it would leave the shown text in the old one.
+        if key == PropKey::TextTheme {
+            if self.in_when > 0 {
+                self.error("G6008", p.line, "`text_theme=` in a `when` — the text's looks are read when it is built, and a state does not build it again; pick the text theme on the node's own line");
+                return None;
+            }
+            let name: StrId = self.text_theme_pick(&p.value, p.line)?;
+            return Some(Prop { key, value: Value::VIdent(name) });
         }
         // `rich"…"`: a Label's sentence, written on the Label's line.
         // Needed apart: a `when` or a style that swapped it would swap
@@ -6796,14 +7084,10 @@ impl<'a> Compiler<'a> {
             if n.name.is_none() {
                 self.error("G2028", n.line, "a `Run` needs a name: `Run docs .Link` — its Label's sentence gives words its format with `[words](docs)`");
             }
-            // In a Document a `Run` formats a part of its Markdown: no
-            // sentence of the file names it.
+            // A Document's text marks no words for a `Run`: the looks of
+            // its parts are its text theme's.
             if parent_kind == Some(Kind::Document) {
-                if let Some(name) = &n.name
-                    && !MARKDOWN_PARTS.contains(&name.as_str())
-                {
-                    self.error("G2028", n.line, format!("`Run {name}` in a Document formats no words — a Document's `Run` formats a part of its Markdown: `h1` to `h6`, `code`, `link` or `quote`"));
-                }
+                self.error("G2028", n.line, "a Document takes no `Run` — the looks of its headings, code, links and quotes are its text theme's: `text_theme Reader { h2 font_size=22 }`, picked with `text_theme=Reader` (every text's: `theme { text_theme = Reader }`)");
             } else if parent_kind != Some(Kind::Label) {
                 self.error("G2028", n.line, format!("a `Run` sits inside the Label whose `text=rich\"…\"` names it, or in a Document — here it sits in a {}", parent_name(parent_kind)));
             }
@@ -7040,8 +7324,8 @@ impl<'a> Compiler<'a> {
                 // the kind that shows text.
                 for p in &t.props {
                     let key = PropKey::from_word(&p.key);
-                    if !matches!(key, Some(PropKey::Font | PropKey::FontSize | PropKey::FontColor)) {
-                        self.error("G3006", p.line, format!("`theme {}=` inside a block sets a text default for everything under it — the words are `font`, `font_size`, `font_color`", p.key));
+                    if !matches!(key, Some(PropKey::Font | PropKey::FontSize | PropKey::FontColor | PropKey::TextTheme)) {
+                        self.error("G3006", p.line, format!("`theme {}=` inside a block sets a text default for everything under it — the words are `font`, `font_size`, `font_color`, `text_theme`", p.key));
                         continue;
                     }
                     if let Some(prop) = self.prop(p, Kind::Label) {
@@ -10036,9 +10320,9 @@ impl<'a> Compiler<'a> {
             }
         }
         self.place_sentences();
-        self.check_part_runs();
         self.check_boxes_for_code();
         self.place_style_formats();
+        self.place_text_themes();
         for (node, key, root, step) in std::mem::take(&mut self.pending_follows) {
             if let Some(rid) = self.page.find(&root) {
                 // A widget's root reading its own value has nothing to

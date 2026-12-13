@@ -79,7 +79,7 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); built 2026-12-11: a short label laid out once for its measures and its draw, a lay-out that answers every width that breaks its lines the same, `#bold` and `#italic` out of a lay-out's key; the user 2026-12-11 picked groups of paragraphs of a few KB (open point 12), built 2026-12-11; PENDING - how long kept lay-outs live: measured 2026-12-11 (today's rule makes a scroll of a long text wait 229 ms); the user 2026-12-12: build the proposed rule (drop by use), built 2026-12-12; GitHub's run of `6f3c2fc` green; was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
 | RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the list of blocks, built with RT9 overnight (step 5); the user 2026-12-09: gigabytes are left room for, megabytes are built; the user 2026-12-13: a `Document` kind "sounds good", the other shapes asked for, then "yes per your proposal, build"; the read-only `Document` built 2026-12-13 (step 1); selecting and copying built 2026-12-13 (step 2); PENDING - pictures (RT9, C) and other blocks, editing (RT8); was TODO | DESIGN | a big file is laid out whole before its first line shows |
 | RT8: Editing | P3 | <span style='color:orange'>LATER</span> | DESIGN | an Input is one line of plain text |
-| RT9: Markdown and other text made at run time | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, `pulldown-cmark`; the reader in gogo, its feature on by default; the formats' defaults in gogo; the reader built 2026-12-12 (`read_markdown`, `Blocks`, `write_rich`); a Label that shows Markdown (`markdown=true`, `set_markdown`) built 2026-12-12 (`7278c91`); a press on a link built 2026-12-12 (`7bb5932`); GitHub's run of `fa57a44`: tests passed, perf red, causes in todo-perf.md PF17; the view of the blocks in view built 2026-12-13 (the `Document`, RT7); PENDING - a theme word for code's font, one mark language for a file and code built 2026-12-12 (the user's yes), GitHub's run green (`cad5f43`); the user's review 2026-12-13: `Run h2` stays (the user: A), a style that holds it PROPOSED; a picture as a part of the text DECIDED (the user: "build c"), PENDING - built with the `Document`; was TODO | DESIGN | a Markdown file and an AI's reply show their stars |
+| RT9: Markdown and other text made at run time | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, `pulldown-cmark`; the reader in gogo, its feature on by default; the formats' defaults in gogo; the reader built 2026-12-12 (`read_markdown`, `Blocks`, `write_rich`); a Label that shows Markdown (`markdown=true`, `set_markdown`) built 2026-12-12 (`7278c91`); a press on a link built 2026-12-12 (`7bb5932`); GitHub's run of `fa57a44`: tests passed, perf red, causes in todo-perf.md PF17; the view of the blocks in view built 2026-12-13 (the `Document`, RT7); PENDING - a theme word for code's font, one mark language for a file and code built 2026-12-12 (the user's yes), GitHub's run green (`cad5f43`); the user's review 2026-12-13: `Run h2` stays (the user: A), a style that holds it PROPOSED; a picture as a part of the text DECIDED (the user: "build c"), PENDING - built with the `Document`; the looks' keyword `text_theme` DECIDED 2026-12-13 (the user) and built 2026-12-13, part `Run`s gone (the user: "Drop it"), code's font is a text theme's `code font=`; was TODO | DESIGN | a Markdown file and an AI's reply show their stars |
 | RT10: A tap on a part of a text | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; the user 2026-12-09: a `Run` takes `url=` for a hyperlink; built 2026-12-12 overnight (step 4); GitHub's runs read, the list page's open accepted (the user 2026-12-12); `url=` with `on:activate=` and `event.prevent_default()` built 2026-12-12, GitHub's run green (`1c57e09`); links code writes and `on:run_activate=` built 2026-12-12 (`7bb5932`); GitHub's run of `5176b98`: tests passed, perf red, cause in todo-perf.md PF17; PENDING - Tab and Enter on a `Run`, a look for code's links, a link and its address in one call built 2026-12-12 (`7188476`); was TODO | DESIGN | a link in a sentence is a Button between two Labels |
 | RT11: Order of building | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): steps 2 to 5 in order, built overnight 2026-12-12; was TODO | DESIGN | — |
 | RT12: Storvald as a viewer and an editor of code and rich text | P2 | <span style='color:red'>TODO</span> the user 2026-12-11: "Not sure when exactly"; kept in view for every point | DESIGN | Storvald's window cannot show a source file to read, select and copy from |
@@ -2430,6 +2430,63 @@ For goal 5, PROPOSED by Claude, not agreed:
         page; `text_theme=Plain` on a node picks another; the build
         refuses a text theme named as a theme variant. Being built,
         before step 3 of the Document (pictures), whose looks go in it.
+        - Built 2026-12-13 by Claude: `text_theme Reader extends=Base,
+          spacing=12 { h2 font_size=22 … }`. Its lines: `h1` to `h6`,
+          `code`, `link`, `quote` (a `Run`'s text words: `font`,
+          `font_size`, `font_color`, `background`, `bold`, `italic`,
+          `underline`); `code_block` (`background`, `corner_radius`,
+          `padding`); `quote_bar` (`color`, `width`); `rule` (`color`,
+          `height`); `list` (`indent`, `bullet`); `spacing=` on the
+          block's own line. Picked by `theme { text_theme = … }` (a
+          variant's block for that variant), a box's `theme
+          text_theme=…` line for everything under it, and a Label's or a
+          Document's own `text_theme=`; the nearest pick wins. New errors:
+          G6007 (the guard: `dark` and every `theme <name> { }` of the
+          build), G6008 (a pick that names nothing, is no name, or sits in
+          a `when`), G6009 (a line out of shape), G6010 (`extends=` names
+          nothing or comes back), G6011 (no name, or a name twice). G2037
+          retired: a part's `Run` is G2028, its message pointing to a text
+          theme. Checks: tests/text_themes.rs (17 tests);
+          markdown_labels.rs and documents.rs moved onto text themes; 41
+          rules broken one at a time, each red (the first run found two
+          green: a test whose variant also changed the bullet, so it never
+          saw a look that lays nothing out drawn alone; a bullet of no
+          letters, which G8002 never asks a key of; both tests made to
+          see them).
+          Docs: REFERENCE "Text themes", gogo-errors, gogo-spec,
+          gogo-design's kind words, the host tour.
+        - DECIDED by Claude 2026-12-13 while building, for the user's
+          review:
+          - A Document's own `spacing=` is now the room under its statics
+            only, as a Column's is between its children; the room between
+            its blocks is its text theme's `spacing=` (0.75 em unwritten,
+            as before). VISIBLE: a Document that wrote `spacing=` gets
+            gogo's room between its blocks.
+          - A Label takes a text theme's part words and its `bullet=`. The
+            block looks (`code_block`, `quote_bar`, `rule`, `indent=`,
+            `spacing=`) are a Document's: a Label writes its text as one
+            rich text, its quotes and rules as letters ("▍ ", "———").
+          - A `when` does not pick a text theme (G6008): the looks are read
+            when a text is built. Code may (`set_prop_raw(node,
+            PropKey::TextTheme, …)`); the text is built again.
+          - A name declared twice is refused across `uses` files too
+            (G6011): a variation is a block with `extends=`.
+          - `bullet=` is a mark, as gogo's own `•` is: shown as written in
+            every language. G8002 asks no key of it, letters and all, and
+            a key on it is refused (G6009): nothing would show it.
+          - A block of code's plate falls back to code's `background=`
+            when `code_block` writes none, as before.
+          - The theme word for code's font (asked above, under RT7's
+            proposal): `text_theme Reader { code font=$mono }`; no word
+            of its own.
+          - Names: `text_theme`; the part words `code_block`, `quote_bar`,
+            `rule`, `list`; the words `indent=` and `bullet=`. Rust:
+            `TextPart`, `TextThemeDef`, `Page::text_themes`,
+            `PropKey::TextTheme`, `PropKey::Indent`, `PropKey::Bullet`,
+            `Blocks::write_rich_with_bullet`.
+          - API breaks: `StaticPage` has a new field, `text_themes` (an
+            emitted page carries it; a page written by hand adds `&[]`);
+            `compile::MARKDOWN_PARTS` is gone.
     - "Why a picture ![]() no longer build? Am I missing something?"
       It never built in a file: before `c61253e`, `![logo](logo.png)` was
       refused ("`(logo.png)` after `[…]` names no `Run`"). What changed

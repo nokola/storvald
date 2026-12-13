@@ -70,6 +70,7 @@ pub mod loop_test_page {
             sentence_values: &[],
             style_formats: &[],
             style_format_words: &[],
+            text_themes: &[],
             slices: &super::super::SLICES,
         };
     }
@@ -188,6 +189,7 @@ pub mod gogo_edit_bar {
             sentence_values: &[],
             style_formats: &[StyleFormat { name: StrId::new(18), words: (0, 3) }],
             style_format_words: &[(FontSize, VLen(Epx(14.0))), (FontColor, VColor(Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 255]))), (Background, VColor(Color_Straight_Srgb_4xU8_RGBA([51, 51, 51, 245])))],
+            text_themes: &[],
             slices: &super::super::SLICES,
         };
     }

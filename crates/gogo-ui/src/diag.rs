@@ -195,7 +195,7 @@ pub const REGISTRY: &[(&str, &str)] = &[
     ("G2025", "`rich\"…\"` anywhere but a Label's own `text=`"),
     ("G2026", "a sentence that does not read: a mark with no end, a mark letter that marks nothing"),
     ("G2027", "`[…](name)` names no `Run` of the Label"),
-    ("G2028", "a `Run` with no name, outside a Label, holding a child, or naming no words"),
+    ("G2028", "a `Run` with no name, outside a Label, in a Document, holding a child, or naming no words"),
     ("G2029", "a sentence's `{name}` names no child of its Label"),
     ("G2030", "`{$name}` in a sentence names a value that holds no text"),
     ("G2031", "a sentence in a row of a `repeat`, not built yet"),
@@ -203,7 +203,6 @@ pub const REGISTRY: &[(&str, &str)] = &[
     ("G2034", "a box in a Label's line with `valign=top` or `bottom`"),
     ("G2035", "a box a sentence writes more than once that can be pressed, focused or changed by itself"),
     ("G2036", "a child of a sentence's Label that the sentence does not name"),
-    ("G2037", "a `Run` that formats a part of Markdown, with a press or a state"),
     ("G2038", "a text with more of Markdown than a sentence, in a program with no `markdown` feature"),
     ("G3002", "an automatic (value-driven) slot property assigned — the control drives it"),
     ("G3005", "one target posed from both screen vocabularies — a class and an orientation can hold at once; compose or pick one"),
@@ -235,6 +234,11 @@ pub const REGISTRY: &[(&str, &str)] = &[
     ("G6004", "a palette override needs a color"),
     ("G6005", "a circular palette override chain"),
     ("G6006", "a palette override under a variant other than `dark`"),
+    ("G6007", "a text theme named like a theme variant"),
+    ("G6008", "a `text_theme=` that picks nothing — no text theme of that name, no name, or written in a `when`"),
+    ("G6009", "a text theme's line out of shape — a part that does not exist, a word its part does not take, a part or a word twice"),
+    ("G6010", "a text theme's `extends=` names no text theme, or comes back to it"),
+    ("G6011", "a text theme with no name, or declared twice"),
     ("G7003", "a file has one root — `View` or `Panel`"),
     ("G7011", "unknown node type"),
     ("G7012", "`View` is the screen root only"),
@@ -294,5 +298,7 @@ pub const SHARED_WITH_ADDON: &[&str] = &[
 /// box") went with code controls: a box the program's code draws is a
 /// `Surface`. G5013 ("a `$value` that nothing moves") lived only while
 /// the widget redesign was being built (2026-11-28) and is cited in its
-/// notes with that meaning.
-pub const RETIRED: &[&str] = &["G0010", "G0042", "G0043", "G0053", "G0080", "G1007", "G1008", "G1012", "G2032", "G5013", "G5104", "G7013"];
+/// notes with that meaning. G2037 ("a `Run` that formats a part of
+/// Markdown, with a press or a state") went with part `Run`s: a text
+/// theme gives the parts their looks.
+pub const RETIRED: &[&str] = &["G0010", "G0042", "G0043", "G0053", "G0080", "G1007", "G1008", "G1012", "G2032", "G2037", "G5013", "G5104", "G7013"];
