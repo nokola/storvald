@@ -1,4 +1,4 @@
-# `mouse_move` at commit 5176b98bb3ae917042c47c87def0900c8d76c87f: instructions by function, 112873 in all.
+# `mouse_move` at commit fa57a446ac9932521131c888938e149e7b4cf52b: instructions by function, 112894 in all.
 # A function's own code only: what it calls is counted at the called function.
 16364 gogo_ui::draw::walk'2
 16188 gogo_ui::runtime::resolve_into
@@ -44,11 +44,11 @@
 156 core::ptr::drop_glue::<alloc::vec::drain::Drain<gogo_ui::runtime::StateAnim>>
 150 <alloc::vec::Vec<&gogo_ui::page::Transition> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<&gogo_ui::page::Transition, core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::page::Transition>, gogo_ui::runtime::find_rule::{closure#3}>>>::from_iter
 144 <turbodot::pages::PageUi>::relayout
-126 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
+144 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 125 <gogo_ui::layout::LayoutCache>::run
 124 <gogo_ui::input::Input>::tick
+124 <gogo_ui::runtime::Runtime>::frame_retained
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
-121 <gogo_ui::runtime::Runtime>::frame_retained
 116 <gogo_ui::layout::LookCopy>::diff
 111 gogo_ui::input::event_action
 110 <gogo_ui::runtime::Resolved>::kind_default_of
