@@ -413,7 +413,8 @@ pub(crate) struct GlyphPlace {
 
 /// `GlyphPlace::font` of a box in a line, not a glyph (`gogo_ui::LineBox`):
 /// its `id` is the box's number in its rich text's boxes, its `y` its
-/// top from the baseline.
+/// top from the baseline, its `cluster_start` the bits of its width as
+/// placed (a picture's box is made smaller to the line's width).
 ///
 /// Needed so a line's boxes come with its glyphs, in their order, with
 /// no list of their own.
@@ -1387,11 +1388,14 @@ impl ParleyParts {
             builder.push_style_run(self.format_styles[format.index()], bytes.start + shift..bytes.end + shift + marks);
             shift += marks;
         }
-        // A box in a line: one letter as big as its node, never broken.
+        // A box in a line: one letter as big as its node, or as its
+        // picture made smaller to the width, never broken.
         let box_scale: f32 = rich.scale * rich.px_per_epx.0;
+        let max_box_width: Option<gogo_ui::Epx> = max_width.map(|width| gogo_ui::Epx(width / box_scale));
         for (index, line_box) in rich.rich.boxes().iter().enumerate() {
             let vertical_align: VerticalAlign = if line_box.is_centered { VerticalAlign::MIDDLE } else { VerticalAlign::BASELINE };
-            builder.push_inline_box(InlineBox { id: index as u64, index: laid_out_at(rich.rich, line_box.at as usize), width: line_box.size.w.0 * box_scale, height: line_box.size.h.0 * box_scale, baseline: None, vertical_align });
+            let size: gogo_ui::SizeEpx = gogo_ui::picture_box_size(line_box, max_box_width);
+            builder.push_inline_box(InlineBox { id: index as u64, index: laid_out_at(rich.rich, line_box.at as usize), width: size.w.0 * box_scale, height: size.h.0 * box_scale, baseline: None, vertical_align });
         }
         builder.build_into(&mut self.rich_layout, text);
         self.isolated_letters = letters;
@@ -1640,7 +1644,7 @@ fn place_line<B: RunBrush>(line: &Line<'_, B>, is_rtl: bool, fonts: &mut RunFont
 #[cold]
 #[inline(never)]
 fn push_line_box(glyphs: &mut Vec<GlyphPlace>, placed: &parley::PositionedInlineBox, start: f32, baseline: f32) {
-    glyphs.push(GlyphPlace { x: placed.x - start, y: placed.y - baseline, cluster_start: 0, cluster_len: 0, id: placed.id as u16, font: BOX_FONT, format: 0 });
+    glyphs.push(GlyphPlace { x: placed.x - start, y: placed.y - baseline, cluster_start: placed.width.to_bits(), cluster_len: 0, id: placed.id as u16, font: BOX_FONT, format: 0 });
 }
 
 /// The places of every line of `layout`, whose lines were broken at
@@ -2539,10 +2543,13 @@ impl TextEngine {
         let box_scale: f32 = rich.scale * rich.px_per_epx.0;
         for glyph in glyphs {
             if glyph.is_box() {
-                // Where its node is placed: read by a layout
-                // (`TextMeasure::rich_boxes`), never drawn.
+                // Where its node is placed (`TextMeasure::rich_boxes`), or
+                // where a renderer draws its picture: as wide as placed,
+                // its shape kept.
                 let size = rich.rich.boxes()[glyph.id as usize].size;
-                kept.rects.push(RunRect { x: Px(shift.round() + glyph.x), y: Px(baseline_y.round() + glyph.y), w: Px(size.w.0 * box_scale), h: Px(size.h.0 * box_scale), format: FormatId::FIRST, kind: RunRectKind::LineBox(glyph.id), line: line_index });
+                let (full_w, w): (f32, f32) = (size.w.0 * box_scale, f32::from_bits(glyph.cluster_start));
+                let h: f32 = if full_w > 0.0 { size.h.0 * box_scale * (w / full_w) } else { size.h.0 * box_scale };
+                kept.rects.push(RunRect { x: Px(shift.round() + glyph.x), y: Px(baseline_y.round() + glyph.y), w: Px(w), h: Px(h), format: FormatId::FIRST, kind: RunRectKind::LineBox(glyph.id), line: line_index });
                 continue;
             }
             let format: &gogo_ui::TextFormat = rich.rich.format(FormatId::new(glyph.format));
@@ -2592,8 +2599,12 @@ impl TextEngine {
         let mut start: usize = 0;
         while start < glyphs.len() {
             // A box in a line belongs to the run of glyphs before it: a
-            // run that holds one covers it.
+            // run that holds one covers it. A picture that starts a run
+            // is pressed by its own format: a picture inside a link.
             if glyphs[start].is_box() {
+                if has_taps && rich.rich.boxes()[glyphs[start].id as usize].is_picture() {
+                    self.push_picture_place(line, glyphs, start, line_index, baseline_y, shift, rich, kept);
+                }
                 start += 1;
                 continue;
             }
@@ -2603,10 +2614,12 @@ impl TextEngine {
             let (from, to): (f32, f32) = (glyphs[start].x, glyphs.get(end).map_or(line.width, |next| next.x));
             // Where a press on the words counts, their whole line high:
             // every run of a text with a run that can be pressed, so a
-            // hit knows which words are no link.
+            // hit knows which words are no link. A box in the run taller
+            // than the letters (a picture) is pressed whole.
             if has_taps && to > from {
                 let (x, w): (Px, Px) = (Px((shift.round() + from).round()), Px((to - from).round().max(1.0)));
-                let top: f32 = (baseline_y - line.ascent).round();
+                let box_top: f32 = glyphs[start..end].iter().filter(|glyph| glyph.is_box()).map(|glyph| glyph.y).fold(-line.ascent, f32::min);
+                let top: f32 = (baseline_y + box_top).round();
                 kept.rects.push(RunRect { x, y: Px(top), w, h: Px((baseline_y + line.descent).round() - top), format: FormatId::new(format_id), kind: RunRectKind::Place, line: line_index });
             }
             let run_font: &RunFont = &self.parley.run_fonts.fonts[glyphs[start].font as usize];
@@ -2629,6 +2642,30 @@ impl TextEngine {
             }
             start = end;
         }
+    }
+
+    /// Adds where a press on the picture `glyphs[at]` counts
+    /// (`RunRectKind::Place`), in its own letter's format, its line
+    /// high: from the picture to the next glyph.
+    ///
+    /// Needed apart from `make_run_rects`' runs of glyphs: a picture that
+    /// starts a run has no glyph before it, and its line is pressed for
+    /// its link.
+    #[cold]
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn push_picture_place(&self, line: LinePlace, glyphs: &[GlyphPlace], at: usize, line_index: u32, baseline_y: f32, shift: f32, rich: &RichInLabel<'_>, kept: &mut KeptShape) {
+        let byte: usize = rich.rich.boxes()[glyphs[at].id as usize].at as usize;
+        let format: FormatId = rich.rich.spans().find(|(bytes, _)| bytes.contains(&byte)).map_or(FormatId::FIRST, |(_, format)| format);
+        let (from, to): (f32, f32) = (glyphs[at].x, glyphs.get(at + 1).map_or(line.width, |next| next.x));
+        if to <= from {
+            return;
+        }
+        let (x, w): (Px, Px) = (Px((shift.round() + from).round()), Px((to - from).round().max(1.0)));
+        // Its whole height, from its top: it can be taller than the
+        // letters.
+        let top: f32 = (baseline_y + glyphs[at].y.min(-line.ascent)).round();
+        kept.rects.push(RunRect { x, y: Px(top), w, h: Px((baseline_y + line.descent).round() - top), format, kind: RunRectKind::Place, line: line_index });
     }
 
     /// The slot of one glyph of the font numbered `font` in

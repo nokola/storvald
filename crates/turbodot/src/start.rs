@@ -957,6 +957,10 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         self.ui.program.on_page_file_saved(move || {
             let _ = proxy.send_event(());
         });
+        let proxy = event_loop.create_proxy();
+        self.ui.program.on_text_picture_landed(move || {
+            let _ = proxy.send_event(());
+        });
         event_loop.run_app(&mut self).expect("event loop");
     }
 

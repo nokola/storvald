@@ -155,6 +155,30 @@ pub trait TextMeasure {
     fn image_size(&self, _key: ImageKey) -> Option<SizePx> {
         None
     }
+    /// The picture at `address`, an address a text names
+    /// (`![words](address)`): `res://` for one the build holds, a path of
+    /// a file, or a web address. A relative path is read against
+    /// `folder`, the folder code gave the text (`Runtime::set_markdown_in`);
+    /// with none it is `Missing`.
+    ///
+    /// Needed so a text shows its pictures in its first frame when they
+    /// are known: the build's pictures have their sizes from the start.
+    /// A picture still loading shows its words, and the text is written
+    /// again once `pictures_serial` changes.
+    ///
+    /// This default finds none, so every picture shows its words. A host
+    /// that loads pictures answers.
+    fn find_picture(&self, _address: &str, _folder: Option<&std::path::Path>) -> FoundPicture {
+        FoundPicture::Missing
+    }
+    /// A number that changes each time a picture `find_picture` answered
+    /// `Loading` for lands or fails.
+    ///
+    /// Needed so a text whose pictures were loading asks again, once a
+    /// frame at most, and only when one of them may have changed.
+    fn pictures_serial(&self) -> u64 {
+        0
+    }
     /// Size of the ad banner an `AdBanner` box
     /// holds when the box's content is `width` wide; `None` asks for the
     /// standard banner, the one a box that hugs takes. Answers `None`
@@ -195,6 +219,21 @@ pub fn ad_banner_rect(page: &Page, res: &Resolved, node: NodeId, rect: RectEpx) 
         inset[edge] += border;
     }
     rect.inset(EdgesEpx::from_array(inset))
+}
+
+/// What a host knows of a picture a text names (`TextMeasure::
+/// find_picture`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FoundPicture {
+    /// It shows: its key, as `Draw::Image` names a picture, and its own
+    /// size in pixels, one pixel per layout unit.
+    Ready { image: ImageKey, size: WholeSizePx },
+    /// It is on its way: its words show until it lands.
+    Loading,
+    /// There is none to show: no such file, a file that is no picture, a
+    /// relative path with no folder, web pictures turned off. Its words
+    /// show.
+    Missing,
 }
 
 /// A rich text as a Label draws it (`Draw::RichText`), for
@@ -271,7 +310,7 @@ impl FixedAdvance {
                 match found {
                     Some(index) => {
                         word_boxes.push((index, w));
-                        w += line_boxes[index].size.w;
+                        w += crate::rich::picture_box_size(&line_boxes[index], max_width).w;
                     }
                     None => w += advance,
                 }
@@ -284,7 +323,7 @@ impl FixedAdvance {
                 left = Epx::ZERO;
             }
             for (index, x) in word_boxes {
-                heights[line] = heights[line].max(line_boxes[index].size.h);
+                heights[line] = heights[line].max(crate::rich::picture_box_size(&line_boxes[index], max_width).h);
                 placed.push((index, line, left + x));
             }
             line_w = left + w;
@@ -294,6 +333,10 @@ impl FixedAdvance {
         if let Some(boxes) = boxes {
             for (index, on_line, x) in placed {
                 let line_box: LineBox = line_boxes[index];
+                // A picture's box holds no node to place.
+                if line_box.is_picture() {
+                    continue;
+                }
                 let top: Epx = heights[..on_line].iter().fold(Epx::ZERO, |sum, h| sum + *h);
                 let room: Epx = heights[on_line] - line_box.size.h;
                 let y: Epx = top + if line_box.is_centered { room / 2.0 } else { room };
@@ -651,7 +694,7 @@ pub(crate) struct BoxRoom {
 const LINE_BOXES_ON_STACK: usize = 8;
 
 /// A box with no node: what the stack's room holds before it is filled.
-const NO_LINE_BOX: LineBox = LineBox { at: 0, node: NO_NODE, size: SizeEpx::ZERO, is_centered: false };
+const NO_LINE_BOX: LineBox = LineBox { at: 0, node: NO_NODE, size: SizeEpx::ZERO, is_centered: false, image: NO_IMAGE, corner: Epx::ZERO };
 
 /// The tables a layout pass fills (`Lay`) and its caller keeps between
 /// passes, so a second pass allocates nothing.
@@ -1303,11 +1346,12 @@ impl<'a> Lay<'a> {
 
     /// `rich`'s boxes with the room their nodes take in the line: each
     /// node measured at its own size, its margins in, none for a `gone`
-    /// one; in `room` when they fit, else in `spill`.
+    /// one; in `room` when they fit, else in `spill`. A picture's box
+    /// keeps its picture's size.
     ///
     /// Needed before the text engine lays a sentence's lines out: a box
     /// is as big as the node it holds.
-    fn fill_line_boxes<'b>(&self, rich: RichStr<'_>, room: &'b mut [LineBox; LINE_BOXES_ON_STACK], spill: &'b mut Vec<LineBox>) -> &'b [LineBox] {
+    fn fill_line_boxes<'b>(&self, rich: RichStr<'_>, room: &'b mut [LineBox; LINE_BOXES_ON_STACK], spill: &'b mut Vec<LineBox>) -> &'b mut [LineBox] {
         let boxes: &[LineBox] = rich.boxes();
         let filled: &mut [LineBox] = if boxes.len() <= LINE_BOXES_ON_STACK {
             room[..boxes.len()].copy_from_slice(boxes);
@@ -1317,7 +1361,7 @@ impl<'a> Lay<'a> {
             spill.extend_from_slice(boxes);
             spill.as_mut_slice()
         };
-        for line_box in filled.iter_mut() {
+        for line_box in filled.iter_mut().filter(|line_box| !line_box.is_picture()) {
             line_box.is_centered = self.placement(line_box.node).valign == Align::Center;
             line_box.size = if self.gone(line_box.node) {
                 SizeEpx::ZERO
@@ -1343,13 +1387,24 @@ impl<'a> Lay<'a> {
     }
 
     /// `narrowest_wrap` of `id`'s rich text, as `measure_rich` measures
-    /// it.
+    /// it, each picture 0 wide.
+    ///
+    /// Needed because a picture is made smaller to any width
+    /// (`picture_box_size`): a wrapping Label that fills a Row as wide as
+    /// its children folds to its longest word, its pictures made smaller
+    /// to that, and never runs past the view at a picture's whole width.
     #[inline(never)]
     fn narrowest_wrap_rich(&self, id: NodeId, rich: RichStr<'_>) -> Epx {
         if rich.boxes().is_empty() {
             return self.text.narrowest_wrap_rich(rich, self.font_size(id), self.font_key(id));
         }
-        self.with_line_boxes(rich, |rich| self.text.narrowest_wrap_rich(rich, self.font_size(id), self.font_key(id)))
+        let mut room: [LineBox; LINE_BOXES_ON_STACK] = [NO_LINE_BOX; LINE_BOXES_ON_STACK];
+        let mut spill: Vec<LineBox> = Vec::new();
+        let filled: &mut [LineBox] = self.fill_line_boxes(rich, &mut room, &mut spill);
+        for line_box in filled.iter_mut().filter(|line_box| line_box.is_picture()) {
+            line_box.size.w = Epx::ZERO;
+        }
+        self.text.narrowest_wrap_rich(rich.with_boxes(filled), self.font_size(id), self.font_key(id))
     }
 
     /// `ask` of `rich` with its boxes filled in (`fill_line_boxes`).
@@ -1393,7 +1448,7 @@ impl<'a> Lay<'a> {
             self.box_room.clear();
             self.box_room.resize(self.page.nodes.len(), BoxRoom::default());
         }
-        for line_box in filled {
+        for line_box in filled.iter().filter(|line_box| !line_box.is_picture()) {
             self.box_room[line_box.node] = BoxRoom { size: line_box.size, is_centered: line_box.is_centered };
         }
         for &(node, room) in &places {

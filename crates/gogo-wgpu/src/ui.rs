@@ -1576,6 +1576,32 @@ impl UiRenderer {
                             self.push_quad(current, Quad { rect: [run_rect.x.0, run_rect.y.0, run_rect.w.0, run_rect.h.0], color: fill.to_f32(), border_color: [0.0; 4], params: [0.0, 0.0, KIND_RECT, 0.0], uv: NO_UV, rot, wedge, swing, eye });
                         }
                     }
+                    // A picture in a line (Markdown's `![words](address)`):
+                    // under the letters, where the text engine placed its
+                    // box.
+                    if rich.boxes().iter().any(|line_box| line_box.is_picture()) {
+                        for run_rect in run_rects.iter() {
+                            let RunRectKind::LineBox(index) = run_rect.kind else { continue };
+                            let Some(line_box) = rich.boxes().get(index as usize).filter(|line_box| line_box.is_picture()) else { continue };
+                            let Some(tex) = self.slot(line_box.image) else {
+                                self.skipped += 1;
+                                continue;
+                            };
+                            let picture_rect: [f32; 4] = [run_rect.x.0, run_rect.y.0, run_rect.w.0, run_rect.h.0];
+                            if self.cull && Self::quad_is_outside(&picture_rect, &rot, &swing, current, screen) {
+                                self.culled += 1;
+                                continue;
+                            }
+                            if current_tex != tex || current_pixel {
+                                self.close_batch(&mut batch_first, current, current_tex, current_pixel);
+                                current_tex = tex;
+                                current_pixel = false;
+                            }
+                            // As an emoji's: the text color's alpha, so
+                            // the picture fades with its words.
+                            self.quads.push(Quad { rect: picture_rect, color: [1.0, 1.0, 1.0, color.to_f32()[3]], border_color: [0.0; 4], params: [to_px(line_box.corner) * *scale, 0.0, KIND_IMAGE, 0.0], uv: [0.0, 0.0, 1.0, 1.0], rot, wedge, swing, eye });
+                        }
+                    }
                     // As a plain text's letters, each tinted by its format.
                     for g in &glyphs {
                         let glyph_rect: [f32; 4] = [g.x.0, g.y.0, g.w.0, g.h.0];

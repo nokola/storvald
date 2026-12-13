@@ -336,7 +336,8 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
 - **`text_theme <Name> [extends=<Name>] [spacing=<len>] { <part> <words> … }`**
   (decided 2026-12-13) — the looks of a rich text's parts, at the top of
   a file: one line a part, from a closed list (`h1` to `h6`, `code`,
-  `link`, `quote`, `code_block`, `quote_bar`, `rule`, `list`), each
+  `link`, `quote`, `code_block`, `quote_bar`, `rule`, `list`,
+  `picture`), each
   taking its own closed words (G6009; REFERENCE "Text themes"). Picked
   with `text_theme = <Name>` in a `theme { }` block (every Label and
   Document; a variant's block picks for that variant), a subtree's

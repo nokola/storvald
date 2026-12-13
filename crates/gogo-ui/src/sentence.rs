@@ -402,6 +402,8 @@ pub(crate) struct FileNamesFound<'a> {
     pub(crate) runs: Vec<&'a str>,
     pub(crate) values: Vec<&'a str>,
     pub(crate) children: Vec<&'a str>,
+    /// The build's pictures it shows (`![words](res://…)`), each time.
+    pub(crate) pictures: Vec<&'a str>,
 }
 
 /// The names a text Markdown's reader reads uses, for the build to check
@@ -444,6 +446,9 @@ fn read_file_markdown<'a>(text: &'a str, found: &mut FileNamesFound<'a>) -> Resu
         }
         fn push_child(&mut self, name: &str, _: usize, _: &TextFormat, _: &mut crate::blocks::Blocks) {
             self.found.children.push(Collect::in_text(self.text, name));
+        }
+        fn picture(&mut self, address: &str) {
+            self.found.pictures.push(Collect::in_text(self.text, address));
         }
     }
     let formats: crate::markdown::MarkdownFormats = crate::markdown::MarkdownFormats::new(crate::units::Epx(16.0), crate::page::Color_Straight_Srgb_4xU8_RGBA([0, 0, 0, 255]));
@@ -702,6 +707,7 @@ mod tests {
                     out.push_box_with(node, format);
                 }
             }
+            fn picture(&mut self, _: &str) {}
         }
         let parts: crate::markdown::MarkdownFormats = crate::markdown::MarkdownFormats::new(crate::units::Epx(16.0), crate::page::Color_Straight_Srgb_4xU8_RGBA([0, 0, 0, 255]));
         for sentence in [

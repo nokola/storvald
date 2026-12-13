@@ -143,7 +143,11 @@
 //! `ads` gives an `AdBanner` box of a page the banner of the app's ad
 //! service (`AdService`), and on Android the ads part (`android::Ads`);
 //! `billing` the billing part (`android::Billing`), whose answers
-//! (`PurchaseEvent`) are built without it too.
+//! (`PurchaseEvent`) are built without it too. `web_pictures` (on by
+//! default) loads the web pictures a page's Markdown names
+//! (`![words](https://…)`) with a web client of its own certificates,
+//! its key exchange post-quantum (`aws-lc-rs`, a C library built with
+//! the program); without it they show their words.
 //! A build script takes `turbodot` with `default-features = false`, which
 //! builds gogo's language and nothing else. With `hot-reload`, the pages
 //! of a debug build follow their `.gogo` files while the program runs.
@@ -208,6 +212,8 @@ pub mod screen;
 pub mod script_fonts;
 #[cfg(feature = "window")]
 mod start;
+#[cfg(feature = "ui")]
+mod text_pictures;
 #[cfg(feature = "window")]
 pub mod start_options;
 #[cfg(feature = "window")]

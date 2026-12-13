@@ -17,12 +17,15 @@
 //! finds the letter under it in the blocks it shows (`DocumentView::
 //! resolve`) and marks the selected words (`DocumentView::mark`).
 
-use crate::blocks::{BlockKind, Blocks, SourceByte, SourceMap, number_text};
+use std::cell::Cell;
+use std::path::Path;
+
+use crate::blocks::{BlockKind, Blocks, PictureLooks, SourceByte, SourceMap, number_text};
 use crate::draw::{Draw, TextAlign};
 use crate::input::SEL_HANDLE_EPX;
-use crate::layout::{ShownRich, TextMeasure};
+use crate::layout::{FoundPicture, ShownRich, TextMeasure};
 use crate::page::{Color_Straight_Srgb_4xU8_RGBA, NO_STR, NodeId, RichId, StrId};
-use crate::rich::{FormatId, NO_RICH, RichText};
+use crate::rich::{FormatId, LINE_BOX_LETTER, NO_RICH, RichText};
 use crate::runtime::TapPlace;
 use crate::units::{Epx, PointEpx, RectEpx};
 
@@ -202,11 +205,14 @@ pub(crate) struct BlockLooks {
     /// The letters before an item of a list with no number; `NO_STR` for
     /// `BULLET`.
     pub(crate) bullet: StrId,
+    /// How its pictures show: their size, corners, and where one alone in
+    /// its paragraph sits.
+    pub(crate) picture: PictureLooks,
 }
 
 impl BlockLooks {
     /// gogo's looks, for a Document whose text theme writes none.
-    pub(crate) const GOGO: BlockLooks = BlockLooks { spacing: None, code_plate: None, code_corner: CODE_CORNER, code_pad: CODE_PAD, quote_bar: None, quote_bar_width: QUOTE_BAR, rule: None, rule_height: RULE_HEIGHT, list_indent: None, bullet: NO_STR };
+    pub(crate) const GOGO: BlockLooks = BlockLooks { spacing: None, code_plate: None, code_corner: CODE_CORNER, code_pad: CODE_PAD, quote_bar: None, quote_bar_width: QUOTE_BAR, rule: None, rule_height: RULE_HEIGHT, list_indent: None, bullet: NO_STR, picture: PictureLooks::GOGO };
 }
 
 /// Where a Document stands this frame, for its blocks' lay-out
@@ -218,6 +224,9 @@ pub(crate) struct ViewPlace<'a> {
     /// The letters before an item of a list with no number
     /// (`BlockLooks::bullet`).
     pub(crate) bullet: &'a str,
+    /// The folder its pictures' relative paths are read against
+    /// (`Runtime::set_markdown_in`).
+    pub(crate) folder: Option<&'a Path>,
     /// The height of the Document's inside: how much of the text shows.
     pub(crate) view_height: Epx,
     /// How far the Document's content moved up.
@@ -326,6 +335,10 @@ pub(crate) struct DocumentView {
     pub(crate) marked_for: Option<(usize, usize)>,
     /// The marks were made for another width or font: each is made again.
     are_marks_stale: bool,
+    /// A block written since the last `pictures_landed` had a picture
+    /// still loading. A `Cell`: blocks are written through a shared
+    /// reference.
+    saw_loading: Cell<bool>,
     /// Where the selection's handles hang from, from the text's top-left:
     /// the bottom of its first letter and of its last; `None` for an end
     /// not in view, or when the selection has no handles.
@@ -360,6 +373,7 @@ impl DocumentView {
             marks_before: Vec::new(),
             marked_for: None,
             are_marks_stale: false,
+            saw_loading: Cell::new(false),
             handles: [None, None],
         }
     }
@@ -409,8 +423,37 @@ impl DocumentView {
         if looks.bullet != self.looks.bullet {
             self.is_read = true;
         }
+        if looks.picture != self.looks.picture {
+            // Other sizes of pictures: every block is laid out again.
+            self.is_read = true;
+            self.is_laid_out.iter_mut().for_each(|is_laid_out| *is_laid_out = false);
+            self.is_guess_owed = true;
+        }
         self.looks = looks;
         true
+    }
+
+    /// Whether a block written since the last `pictures_landed` had a
+    /// picture still loading.
+    pub(crate) fn is_picture_loading(&self) -> bool {
+        self.saw_loading.get()
+    }
+
+    /// After a picture a block was loading may have landed: each block
+    /// with a picture is laid out and written again, the view kept still
+    /// (`lay_out`), and the next `lay_out` says the Document changed, so
+    /// it is drawn again. A Document with no picture loading keeps all.
+    pub(crate) fn pictures_landed(&mut self) {
+        if !self.saw_loading.replace(false) {
+            return;
+        }
+        for index in 0..self.blocks.len() {
+            if !self.blocks.pictures_of(index).is_empty() {
+                self.is_laid_out[index] = false;
+            }
+        }
+        self.is_guess_owed = true;
+        self.is_read = true;
     }
 
     /// Lays out the blocks in view, and around it, that are not laid out
@@ -435,7 +478,7 @@ impl DocumentView {
             is_changed = true;
         }
         if self.is_guess_owed {
-            self.guess_heights();
+            self.guess_heights(at, text);
             self.is_guess_owed = false;
             self.tops_from = 0;
         }
@@ -497,7 +540,7 @@ impl DocumentView {
         self.scroll = scroll;
         let is_read: bool = self.is_read;
         self.is_read = false;
-        if self.show(top, at, rich_texts, is_read) {
+        if self.show(top, at, text, rich_texts, is_read) {
             is_changed = true;
             self.place_taps(at, rich_texts, text, found);
         }
@@ -515,7 +558,7 @@ impl DocumentView {
     /// one this Document no longer uses or a new one of the page's.
     ///
     /// Returns whether the list changed.
-    fn show(&mut self, top: Epx, at: &ViewPlace<'_>, rich_texts: &mut Vec<RichText>, is_read: bool) -> bool {
+    fn show(&mut self, top: Epx, at: &ViewPlace<'_>, text: &dyn TextMeasure, rich_texts: &mut Vec<RichText>, is_read: bool) -> bool {
         std::mem::swap(&mut self.shown, &mut self.shown_before);
         self.shown.clear();
         let n: usize = self.blocks.len();
@@ -553,7 +596,7 @@ impl DocumentView {
                 None => {
                     let kind: BlockKind = self.blocks.kind(index);
                     let rich: RichId = self.take_rich(rich_texts);
-                    self.write_words(index, &mut rich_texts[rich.index()]);
+                    self.write_words(index, at, text, &mut rich_texts[rich.index()]);
                     let marker: RichId = match kind {
                         BlockKind::ListItem { number, .. } => {
                             let marker: RichId = self.take_rich(rich_texts);
@@ -594,7 +637,7 @@ impl DocumentView {
                 continue;
             }
             found.clear();
-            text.rich_places(ShownRich { rich, font_size: at.measure.font_size, rect: shown.words, halign: TextAlign::Start, valign: TextAlign::Start, is_wrapped: true, font: at.font }, found);
+            text.rich_places(ShownRich { rich, font_size: at.measure.font_size, rect: shown.words, halign: self.halign_of(shown.kind), valign: TextAlign::Start, is_wrapped: true, font: at.font }, found);
             for &(format, place) in found.iter() {
                 self.taps.push(TapPlace { tap: rich.format(format).tap, label: self.node, rect: place });
             }
@@ -623,19 +666,28 @@ impl DocumentView {
     }
 
     /// Guesses the height of each block not laid out, from its letters,
-    /// its kind and the width.
-    fn guess_heights(&mut self) {
+    /// its kind and the width; a picture's from its size, once known.
+    fn guess_heights(&mut self, at: &ViewPlace<'_>, text: &dyn TextMeasure) {
         for index in 0..self.blocks.len() {
             if !self.is_laid_out[index] {
-                self.heights[index] = self.guess(index);
+                self.heights[index] = self.guess(index, at, text);
             }
         }
     }
 
     /// Block `index`'s height guessed from its letters: as many lines as
-    /// its letters fill at half an em each, a line 1.25 ems tall.
-    fn guess(&self, index: usize) -> Epx {
+    /// its letters fill at half an em each, a line 1.25 ems tall. A
+    /// picture alone in its paragraph is as tall as its picture shows,
+    /// when its size is known.
+    fn guess(&self, index: usize, at: &ViewPlace<'_>, text: &dyn TextMeasure) -> Epx {
         let (kind, rich) = self.blocks.block(index);
+        if kind == BlockKind::Picture
+            && let Some(picture) = self.blocks.pictures_of(index).first()
+            && let Some(shown) = self.looks.picture.picture_box(text.find_picture(self.blocks.picture_address(picture), at.folder))
+        {
+            let line_box: crate::rich::LineBox = crate::rich::LineBox { at: 0, node: crate::page::NO_NODE, size: shown.size, is_centered: false, image: shown.image, corner: shown.corner };
+            return crate::rich::picture_box_size(&line_box, Some(self.words_width(kind))).h;
+        }
         let size: Epx = match kind {
             BlockKind::Heading(level) => self.measure.font_size * HEADING_RATIOS[(level.clamp(1, 6) - 1) as usize],
             _ => self.measure.font_size,
@@ -657,7 +709,7 @@ impl DocumentView {
         if kind == BlockKind::Rule {
             return self.measure.rule_height;
         }
-        self.write_words(index, scratch);
+        self.write_words(index, at, text, scratch);
         let height: Epx = if scratch.text().is_empty() {
             // An empty line is one line tall.
             text.measure(" ", at.measure.font_size, None, at.font).h
@@ -668,9 +720,21 @@ impl DocumentView {
     }
 
     /// Writes block `index`'s words into `out`, as drawn: a block of code's
-    /// runs with no background of their own, its plate shows behind them.
-    fn write_words(&self, index: usize, out: &mut RichText) {
-        self.blocks.write_block(index, out);
+    /// runs with no background of their own, its plate shows behind them;
+    /// each picture whose size is known in its words' place.
+    fn write_words(&self, index: usize, at: &ViewPlace<'_>, text: &dyn TextMeasure, out: &mut RichText) {
+        if self.blocks.pictures_of(index).is_empty() {
+            self.blocks.write_block(index, out);
+        } else {
+            let pictures = |address: &str| {
+                let found: FoundPicture = text.find_picture(address, at.folder);
+                if found == FoundPicture::Loading {
+                    self.saw_loading.set(true);
+                }
+                self.looks.picture.picture_box(found)
+            };
+            self.blocks.write_block_with(index, out, &pictures);
+        }
         if self.blocks.kind(index) == BlockKind::Code {
             for format in out.formats_mut() {
                 format.background = None;
@@ -685,8 +749,72 @@ impl DocumentView {
             BlockKind::ListItem { depth, .. } => self.measure.list_indent * f32::from(depth.max(1)),
             BlockKind::Quote(depth) => em * QUOTE_INDENT_EM * f32::from(depth.max(1)),
             BlockKind::Code => self.measure.code_pad,
-            BlockKind::Paragraph | BlockKind::Heading(_) | BlockKind::Rule | BlockKind::Line => Epx::ZERO,
+            BlockKind::Paragraph | BlockKind::Heading(_) | BlockKind::Rule | BlockKind::Line | BlockKind::Picture => Epx::ZERO,
         }
+    }
+
+    /// Where a block of `kind`'s words sit across their width: a picture
+    /// alone in its paragraph where its text theme puts it, every other
+    /// block at the left.
+    fn halign_of(&self, kind: BlockKind) -> TextAlign {
+        if kind == BlockKind::Picture { self.looks.picture.halign } else { TextAlign::Start }
+    }
+
+    /// Where byte `letter` of block `index`'s letters, from the block's
+    /// start, sits in its words as written into `rich`: a picture shown
+    /// in its words' place is one letter (U+FFFC), so a byte after it
+    /// moves. A byte inside a shown picture's words is its letter's end;
+    /// at their start, its letter's start.
+    ///
+    /// Needed by a selection: its places are bytes of the blocks' letters,
+    /// and the text engine knows the words as written.
+    fn written_at(&self, index: usize, letter: usize, rich: &RichText) -> usize {
+        let start: usize = self.blocks.letters_start(index);
+        let mut shift: isize = 0;
+        for picture in self.blocks.pictures_of(index) {
+            let (from, to): (usize, usize) = (picture.start as usize - start, picture.end as usize - start);
+            if letter < from {
+                break;
+            }
+            let written: usize = (from as isize + shift) as usize;
+            if !is_picture_shown(rich, written) {
+                continue;
+            }
+            if letter == from {
+                return written;
+            }
+            if letter <= to {
+                return written + LINE_BOX_LETTER.len();
+            }
+            shift += LINE_BOX_LETTER.len() as isize - (to - from) as isize;
+        }
+        (letter as isize + shift).max(0) as usize
+    }
+
+    /// `written_at` the other way: the byte of block `index`'s letters,
+    /// from the block's start, of byte `written` of its words as written
+    /// into `rich`. A shown picture's letter's end is its words' end.
+    fn letter_at(&self, index: usize, written: usize, rich: &RichText) -> usize {
+        let start: usize = self.blocks.letters_start(index);
+        let mut shift: isize = 0;
+        for picture in self.blocks.pictures_of(index) {
+            let (from, to): (usize, usize) = (picture.start as usize - start, picture.end as usize - start);
+            let at: usize = (from as isize + shift) as usize;
+            if written < at {
+                break;
+            }
+            if !is_picture_shown(rich, at) {
+                continue;
+            }
+            if written == at {
+                return from;
+            }
+            if written <= at + LINE_BOX_LETTER.len() {
+                return to;
+            }
+            shift += LINE_BOX_LETTER.len() as isize - (to - from) as isize;
+        }
+        (written as isize - shift).max(0) as usize
     }
 
     /// The width a block of `kind`'s words take.
@@ -774,14 +902,16 @@ impl DocumentView {
         if start == end {
             return Some((start, start));
         }
-        let rich: ShownRich<'_> = ShownRich { rich: rich_texts[shown.rich.index()].as_rich_str(), font_size: at.measure.font_size, rect: shown.words, halign: TextAlign::Start, valign: TextAlign::Start, is_wrapped: true, font: at.font };
+        let written: &RichText = &rich_texts[shown.rich.index()];
+        let rich: ShownRich<'_> = ShownRich { rich: written.as_rich_str(), font_size: at.measure.font_size, rect: shown.words, halign: self.halign_of(shown.kind), valign: TextAlign::Start, is_wrapped: true, font: at.font };
         // Above the first block shown, the start of its first line.
         let point: PointEpx = if point.y < shown.words.y { PointEpx { x: shown.words.x, y: shown.words.y } } else { point };
         if unit == SelectUnit::Word {
             let word: std::ops::Range<usize> = text.rich_word_at(rich, point);
-            return Some((start + word.start.min(end - start), start + word.end.min(end - start)));
+            let (from, to): (usize, usize) = (self.letter_at(index, word.start, written), self.letter_at(index, word.end, written));
+            return Some((start + from.min(end - start), start + to.min(end - start)));
         }
-        let letter: usize = start + text.rich_index_at(rich, point).min(end - start);
+        let letter: usize = start + self.letter_at(index, text.rich_index_at(rich, point), written).min(end - start);
         Some((letter, letter))
     }
 
@@ -808,8 +938,11 @@ impl DocumentView {
                 if shown.marked == wanted && !self.are_marks_stale {
                     self.marks.extend_from_slice(&self.marks_before[shown.marks.0 as usize..shown.marks.1 as usize]);
                 } else {
-                    let rich: ShownRich<'_> = ShownRich { rich: rich_texts[shown.rich.index()].as_rich_str(), font_size: at.measure.font_size, rect: RectEpx { x: Epx::ZERO, y: Epx::ZERO, ..shown.words }, halign: TextAlign::Start, valign: TextAlign::Start, is_wrapped: true, font: at.font };
-                    text.rich_range_rects(rich, wanted.0 as usize..wanted.1 as usize, &mut self.marks);
+                    let written: &RichText = &rich_texts[shown.rich.index()];
+                    let rich: ShownRich<'_> = ShownRich { rich: written.as_rich_str(), font_size: at.measure.font_size, rect: RectEpx { x: Epx::ZERO, y: Epx::ZERO, ..shown.words }, halign: self.halign_of(shown.kind), valign: TextAlign::Start, is_wrapped: true, font: at.font };
+                    let index: usize = shown.index as usize;
+                    let bytes: std::ops::Range<usize> = self.written_at(index, wanted.0 as usize, written)..self.written_at(index, wanted.1 as usize, written);
+                    text.rich_range_rects(rich, bytes, &mut self.marks);
                 }
             }
             let marks: &[RectEpx] = &self.marks[first..];
@@ -897,6 +1030,12 @@ impl crate::page::Page {
         let (left, top, right, bottom): (Epx, Epx, Epx, Epx) = (left.max(rect.x), top.max(rect.y), right.min(rect.right()), bottom.min(rect.bottom()));
         (left < right && top < bottom).then_some(RectEpx { x: left, y: top, w: right - left, h: bottom - top })
     }
+}
+
+/// Whether `rich`, a block's words as written, shows a picture at byte
+/// `at`: a picture's box sits there.
+fn is_picture_shown(rich: &RichText, at: usize) -> bool {
+    rich.as_rich_str().boxes().iter().any(|line_box| line_box.at as usize == at && line_box.is_picture())
 }
 
 /// The room above a block of `kind` that follows one of `before`: none
@@ -990,12 +1129,12 @@ pub(crate) fn push_draws(view: &DocumentView, origin: PointEpx, look: &DocumentL
                 let marker: RectEpx = RectEpx { x: words.x - list_indent, y: words.y, w: room, h: words.h };
                 crate::draw::push_shown(out, Draw::RichText { rect: marker, rich: shown.marker, font_size: look.font_size, scale: 1.0, color: look.color, halign: TextAlign::End, valign: TextAlign::Start, wrap: false, font: look.font });
             }
-            BlockKind::Paragraph | BlockKind::Heading(_) | BlockKind::Line => {}
+            BlockKind::Paragraph | BlockKind::Heading(_) | BlockKind::Line | BlockKind::Picture => {}
         }
         for mark in &view.marks[shown.marks.0 as usize..shown.marks.1 as usize] {
             crate::draw::push_shown(out, Draw::Quad { rect: RectEpx { x: words.x + mark.x, y: words.y + mark.y, ..*mark }, color: look.selection, corner: Epx::ZERO, border: Epx::ZERO, border_color: no_border });
         }
-        crate::draw::push_shown(out, Draw::RichText { rect: words, rich: shown.rich, font_size: look.font_size, scale: 1.0, color: look.color, halign: TextAlign::Start, valign: TextAlign::Start, wrap: true, font: look.font });
+        crate::draw::push_shown(out, Draw::RichText { rect: words, rich: shown.rich, font_size: look.font_size, scale: 1.0, color: look.color, halign: view.halign_of(shown.kind), valign: TextAlign::Start, wrap: true, font: look.font });
     }
     // A finger's selection: a handle hangs under each end, in the
     // highlight's color made solid, as an Input's.
@@ -1004,5 +1143,61 @@ pub(crate) fn push_draws(view: &DocumentView, origin: PointEpx, look: &DocumentL
     for point in view.handles.iter().flatten() {
         let circle: RectEpx = crate::input::sel_handle_rect(point.y + origin.y, point.x + origin.x, SEL_HANDLE_EPX);
         crate::draw::push_shown(out, Draw::Circle { rect: circle, color: handle_color, border: Epx::ZERO, border_color: no_border });
+    }
+}
+
+#[cfg(all(test, feature = "markdown"))]
+mod tests {
+    use super::*;
+    use crate::page::ImageKey;
+    use crate::units::{SizeEpx, WholeSizePx};
+
+    /// `FixedAdvance` that finds every picture 100 by 300 pixels.
+    struct TallPictures;
+
+    impl TextMeasure for TallPictures {
+        fn measure(&self, text: &str, font_size: Epx, max_width: Option<Epx>, font: Option<&str>) -> SizeEpx {
+            crate::layout::FixedAdvance.measure(text, font_size, max_width, font)
+        }
+        fn measure_rich(&self, rich: crate::rich::RichStr<'_>, font_size: Epx, max_width: Option<Epx>, font: Option<&str>) -> SizeEpx {
+            crate::layout::FixedAdvance.measure_rich(rich, font_size, max_width, font)
+        }
+        fn find_picture(&self, _address: &str, _folder: Option<&Path>) -> FoundPicture {
+            FoundPicture::Ready { image: ImageKey::new(1), size: WholeSizePx::new(100, 300) }
+        }
+    }
+
+    /// A picture alone in its paragraph far below the view is not laid
+    /// out, and its height is guessed from its size, not from its words:
+    /// the scroll bar and a jump to the end count it as tall as it shows.
+    ///
+    /// Red when a picture's block is guessed a line high.
+    #[test]
+    fn a_picture_blocks_height_is_guessed_from_its_size() {
+        let mut view: DocumentView = DocumentView::new(NodeId::from_index(0));
+        let mut text: String = String::new();
+        for index in 0..60 {
+            text.push_str(&format!("Paragraph {index} of the text.\n\n"));
+        }
+        text.push_str("![Tall](tall.png)\n\nAfter.");
+        let formats: crate::markdown::MarkdownFormats = crate::markdown::MarkdownFormats::new(Epx(20.0), Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020));
+        let (blocks, sources): (&mut Blocks, &mut SourceMap) = view.start_read();
+        crate::markdown::read_markdown_mapped(&text, &formats, blocks, sources);
+        view.end_read();
+        let at: ViewPlace<'_> = ViewPlace {
+            measure: Measure { width: Epx(400.0), font_size: Epx(20.0), font: NO_STR, spacing: Epx(15.0), code_pad: CODE_PAD, rule_height: RULE_HEIGHT, list_indent: Epx(32.0) },
+            font: None,
+            bullet: BULLET,
+            folder: None,
+            view_height: Epx(300.0),
+            scroll: Epx::ZERO,
+            text_top: Epx::ZERO,
+        };
+        let (mut rich_texts, mut scratch, mut found): (Vec<RichText>, RichText, Vec<(FormatId, RectEpx)>) = (Vec::new(), RichText::new(), Vec::new());
+        view.lay_out(&at, &TallPictures, &mut rich_texts, &mut scratch, &mut found);
+        let picture: usize = view.blocks.len() - 2;
+        assert_eq!(view.blocks.kind(picture), BlockKind::Picture);
+        assert!(!view.is_laid_out[picture], "far below the view");
+        assert_eq!(view.heights[picture], Epx(300.0), "100 by 300 in a text 400 wide");
     }
 }

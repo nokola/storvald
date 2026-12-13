@@ -350,8 +350,8 @@ Fader vol .ThinFader value=50
 ### Text themes
 
 A rich text has **parts**: its headings, its code, its links, its
-quotes, and on a Document its blocks of code, its quotes' bars, its
-rules and its lists. Without a text theme each part takes gogo's look,
+quotes, its pictures, and on a Document its blocks of code, its quotes'
+bars, its rules and its lists. Without a text theme each part takes gogo's look,
 made from the text's own size and color: a heading 1 twice the text's
 size and bold, a link underlined.
 
@@ -371,6 +371,7 @@ text_theme Reader spacing=12 {
     quote_bar color=$accent, width=4
     rule color=#CCCCCC, height=2
     list indent=28, bullet="–"
+    picture max_width=480, corner_radius=6, halign=center
 }
 
 theme {
@@ -401,9 +402,10 @@ and a file's `rich"…"` text in Reader's looks.
 - **A bullet is a mark**, as gogo's own `•` is: shown as written in every
   language, with no translation key (`bullet="o"/ring` does not build).
 - **A Label shows its text whole**, as one rich text: its headings, code,
-  links and quotes take the text theme's words, and its lists the
-  `bullet=`. The blocks' own looks (`code_block`, `quote_bar`, `rule`,
-  `indent=`, `spacing=`) are a Document's, which draws each block apart.
+  links and quotes take the text theme's words, its lists the `bullet=`,
+  and its pictures their size and corners. The blocks' own looks
+  (`code_block`, `quote_bar`, `rule`, `indent=`, `spacing=`, a picture's
+  `halign=`) are a Document's, which draws each block apart.
 
 | line | gives a look to | its words |
 |---|---|---|
@@ -415,6 +417,7 @@ and a file's `rich"…"` text in Reader's looks.
 | `quote_bar` | a quote's bar (a Document's) | `color`, `width` |
 | `rule` | a rule (a Document's) | `color`, `height` |
 | `list` | an item of a list | `indent` (a Document's), `bullet` |
+| `picture` | a picture (`![words](address)`) | `max_width`, `max_height`, `corner_radius`, `halign` (a Document's: where a picture alone in its paragraph sits) |
 | the `text_theme` line | the room between blocks (a Document's) | `extends`, `spacing` |
 
 **A text theme is never named like a theme variant.** `theme dark {
@@ -3991,6 +3994,10 @@ View help {
 - A translation of the text is read the same way. A translator gets the
   whole text as one key: a long help text belongs in a `.md` file per
   language, which code shows with `set_markdown`.
+- **A picture is one the build holds**: `![The map](res://assets/map.png)`
+  puts the file into the program, and the Label shows the picture in
+  place of its words. A file's or the web's picture does not build
+  (`G2026`): code shows it, with `set_markdown_in` (see Markdown).
 - Errors: `G2025` (`rich"…"` anywhere but a Label's own `text=`),
   `G2027` (no `Run` for a `[…](name)`), `G2028` (a `Run` with no name,
   outside a Label, or naming no words: a `Run h2` the text does not mark
@@ -4164,7 +4171,7 @@ host.rt.set_rich(&mut host.page, title, text.as_rich_str());
 - **`Blocks::write_rich`** writes one rich text: an empty line between
   blocks, a line break between items of a list, "• " or "1. " before an
   item, "▍ " before a quote's words, "———" for a rule.
-  `write_rich_with_bullet(&mut text, "–")` writes another bullet.
+  `write_rich_with(&mut text, "–", &|_| None)` writes another bullet.
 - **A reply that arrives word by word**: `blocks.append("word")` grows the
   last block, in its last run's format.
 - **Any Label shows Markdown code writes** (`set_markdown`, below), each
@@ -4179,9 +4186,19 @@ host.rt.set_rich(&mut host.page, title, text.as_rich_str());
   text of its own, its links in it. `Blocks::block(index)` gives a block's
   words and formats without its links: a link is kept beside its words,
   not in a format of its own, so a text of many links keeps a few formats.
-- A table, raw HTML and math show their source; a picture its words; a
-  task's box "☐ " or "☑ ". A long file shows on a `Document` (below),
-  which lays out only the blocks in its view.
+- **A picture keeps its words**: `![The map](maps/north.png)` is the
+  words "The map" in its block, its address kept beside them; with no
+  words, its file's name ("north.png"). A picture alone in its paragraph
+  is a block of its own (`BlockKind::Picture`). A writer that knows the
+  picture shows it in place of its words, as one letter that is the
+  picture: `write_rich_with(&mut text, "•", &|address| …)` and
+  `write_block_with(index, &mut text, &|address| …)` ask for each
+  picture by its address, and take a `PictureBox` (its key, its size,
+  its corners) or `None`, which keeps the words. On a Label and a
+  Document gogo asks the host (below).
+- A table, raw HTML and math show their source; a task's box "☐ " or
+  "☑ ". A long file shows on a `Document` (below), which lays out only
+  the blocks in its view.
 - Behind the `markdown` feature, on by default: a program with
   `default-features = false` builds no `pulldown-cmark`, gogo-ui's one
   dependency.
@@ -4228,6 +4245,49 @@ host.rt.set_markdown(&host.page, notes, "## Notes\n\nSee [the guide](https://exa
 - `set_text`, `set_rich` or `set_key` after it shows that text instead,
   and the Markdown is dropped. A `text=` in the file shows as written
   until code writes.
+
+**Pictures in Markdown.** A help text shows a map with
+`![The map](res://assets/map.png)`; a note the user opened shows the
+photo beside it with `![Our lake](lake.jpg)`. Code shows such a note
+with the folder its pictures sit in: `set_markdown_in(&page, notes,
+&text, folder)` (in TurboDot, `host.ui.set_markdown_in(NAMES.notes,
+&text, folder)`).
+
+- **Where a picture is read from.** `res://…` is the build's: a page's
+  `rich"…"` text and every `.md` file under the resource folder put
+  theirs into the program, so they show in the text's first frame. A
+  path is a file's: an absolute one as written, a relative one against
+  the folder `set_markdown_in` gave (with `set_markdown`, none: it shows
+  its words). `https://…` is the web's, in TurboDot with its feature
+  `web_pictures` (on by default: `ureq` on `rustls` with `aws-lc-rs`,
+  its key exchange post-quantum, its own certificates). Any other
+  address shows its words.
+- **Its words show until it lands**: a file or a web picture loads on a
+  thread, and no frame waits for it. Once it lands, the text is written
+  again with the picture, in that frame.
+- **Its size**: one picture pixel per layout unit, made smaller to the
+  text's width, and to the text theme's `picture max_width=` and
+  `max_height=`, its shape kept; never bigger. `corner_radius=` rounds
+  it. It sits on the line's baseline, as a word. It adds nothing to the
+  narrowest width a wrapping text folds to: a wrapping Label that fills
+  a Row as wide as its children is as wide as its longest word. For
+  now a Row stands as tall as such a Label's whole picture, though the
+  Label shows it smaller (the Row measures its children with no width).
+- **A copy gives its words**, and a picture inside a link is pressed as
+  the link: `[![Logo](logo.png)](https://example.com)`.
+- **The host finds it.** gogo asks its `TextMeasure`:
+  `find_picture(address, folder)` answers `FoundPicture::Ready { image,
+  size }`, `Loading` or `Missing`, and `pictures_serial()` changes each
+  time one that was loading lands or fails. TurboDot answers both. A
+  measure of your own answers `Missing` unless it writes them, and every
+  picture shows its words.
+- **TurboDot's limits**: a file or a download of 32 MB at most; a picture
+  of more than 100 million pixels is not decoded, and one of more than 8
+  million, or wider or taller than 4,096, is made smaller to fit. The
+  pictures of texts hold 64 MB of the GPU at most: past it, the one drawn
+  longest ago that the frame does not draw lets its pixels go, and is
+  decoded again from its kept file when it shows. Its size stays, so
+  nothing moves.
 
 ## A long text: `Document`
 
@@ -4323,6 +4383,12 @@ host.frame(0.0);
   lines of plain text, an empty line between other blocks.
 - **`selection_color=`** paints the highlight; unwritten, the text's
   color at a quarter, which shows on a light page and on a dark one.
+- **A picture alone in its paragraph is a block**, as wide as the text at
+  most, where its text theme's `picture halign=` puts it (left
+  unwritten). Its height is guessed from its size once known. One that
+  loads shows its words; when it lands its block is laid out again, and
+  what you look at stays still. A picture among words sits in its line
+  (see Pictures in Markdown).
 
 Code reads the selection (in TurboDot, `host.ui.selected_source(NAMES.readme)`):
 
@@ -4348,8 +4414,8 @@ assert_eq!(host.rt.selected_words(&host.page, readme).as_deref(), Some("Read me\
   (code writes a Document's text; a short text a file writes is a
   Label's); `on:hover=`, `on:wheel=` and `on:pointer=` are G0072, as on a
   Scroll.
-- **Not built yet**: pictures in it, a text its file writes, editing,
-  and a file of gigabytes (docs/todo-richtext.md, RT7).
+- **Not built yet**: a text its file writes, editing, and a file of
+  gigabytes (docs/todo-richtext.md, RT7).
 
 You can now show a Markdown file of megabytes, a log that grows, or an
 AI's reply word by word, with the first lines on screen at the next
@@ -4622,7 +4688,9 @@ narrowest it folds to, which is the width of its longest word
 is no written number). The second
 has a default that measures every word alone, so a measure of your own
 needs only `measure`; `gogo-text`'s measure answers both from its line
-breaker.
+breaker. A measure also finds the pictures a text names
+(`find_picture`, `pictures_serial`; see Pictures in Markdown): by
+default it finds none, and each shows its words.
 
 ## Errors (reading a diagnostic)
 

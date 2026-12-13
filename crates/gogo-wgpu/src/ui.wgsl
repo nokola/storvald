@@ -150,9 +150,13 @@ fn fs_plain(in: VsOut) -> @location(0) vec4<f32> {
     let half = in.size * 0.5;
     let corner = min(in.params.x, min(half.x, half.y));
     let d = rounded_rect_sdf(in.local - half, half, corner);
-    let rect_pm = vec4<f32>(in.color.rgb * in.color.a, in.color.a) * clamp(0.5 - d, 0.0, 1.0);
+    let cover = clamp(0.5 - d, 0.0, 1.0);
+    let rect_pm = vec4<f32>(in.color.rgb * in.color.a, in.color.a) * cover;
+    // A picture with rounded corners (a picture in a text) is cut by
+    // them; one with none is drawn whole, its edge pixels too.
+    let image_cut = image_pm * select(1.0, cover, in.params.x > 0.0);
     let kind = in.params.z;
-    return select(select(rect_pm, glyph_pm, kind == 4.0), image_pm, kind == 5.0);
+    return select(select(rect_pm, glyph_pm, kind == 4.0), image_cut, kind == 5.0);
 }
 
 @fragment
@@ -183,7 +187,14 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     }
     if (kind == 5.0) {
         let t = textureSample(tex, samp, in.uv) * in.color;
-        return vec4<f32>(t.rgb * t.a, t.a);
+        // Cut by its rounded corners when it has some, as `fs_plain`.
+        var cut = 1.0;
+        if (in.params.x > 0.0) {
+            let image_half = in.size * 0.5;
+            let image_corner = min(in.params.x, min(image_half.x, image_half.y));
+            cut = clamp(0.5 - rounded_rect_sdf(in.local - image_half, image_half, image_corner), 0.0, 1.0);
+        }
+        return vec4<f32>(t.rgb * t.a, t.a) * cut;
     }
     let half = in.size * 0.5;
     let p = in.local - half;

@@ -6,8 +6,10 @@
 //! with their stars. Behind the `markdown` feature, on by default: a
 //! program that turns it off builds no `pulldown-cmark`.
 //!
-//! A table, a picture's file and raw HTML show their source as words: a
-//! table and a picture are rows between the paragraphs of a view, later.
+//! A picture (`![words](address)`) keeps its words in the blocks, with
+//! its address beside them (`Blocks::push_picture`): a writer shows the
+//! picture in their place once its size is known. A table and raw HTML
+//! show their source as words.
 //!
 //! A text a `.gogo` file writes (`rich"…"`) is read here too when it has
 //! more of Markdown than a sentence (`sentence::is_markdown_text`), with
@@ -15,7 +17,7 @@
 //! time has none: a reply or a file the user opens does not know the
 //! page, and must not run its handlers or show its values.
 
-use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{CowStr, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
 use crate::blocks::{BlockKind, Blocks, SourceMap};
 use crate::page::Color_Straight_Srgb_4xU8_RGBA;
@@ -118,6 +120,12 @@ pub(crate) trait FileNames {
     /// Adds a box for the Label's child `name` (`{name}`) to `out`'s last
     /// block, in `format`: the `place`-th time the text writes it.
     fn push_child(&mut self, name: &str, place: usize, format: &TextFormat, out: &mut Blocks);
+    /// Notes the picture `address` (`![words](res://…)`), one the build
+    /// holds.
+    ///
+    /// Needed by the build, which puts the picture into the program; the
+    /// running program finds it by its address.
+    fn picture(&mut self, address: &str);
 }
 
 /// Reads `source`, a text a `.gogo` file writes, as `read_markdown` does,
@@ -140,7 +148,7 @@ pub(crate) fn read_markdown_in_file(source: &str, formats: &MarkdownFormats, nam
 /// What `read_markdown` and `read_markdown_in_file` do.
 fn read<'a>(source: &'a str, formats: &'a MarkdownFormats, names: Option<&'a mut dyn FileNames>, out: &'a mut Blocks, sources: Option<&'a mut SourceMap>) -> Result<(), SentenceError> {
     out.clear();
-    let mut reader: Reader<'a> = Reader { out, formats, source, names, sources, at: 0, is_exact: false, error: None, base: Base::Plain, quote_depth: 0, lists: [None; LISTS_KEPT], list_depth: 0, is_item_open: false, strong: 0, emphasis: 0, links: 0, link: None, run_link: None, link_count: 0, written: [""; BOXES_COUNTED], box_count: 0, is_in_code_block: false, is_newline_owed: false, skips_to_table_end: false };
+    let mut reader: Reader<'a> = Reader { out, formats, source, names, sources, at: 0, is_exact: false, error: None, base: Base::Plain, quote_depth: 0, lists: [None; LISTS_KEPT], list_depth: 0, is_item_open: false, strong: 0, emphasis: 0, links: 0, link: None, run_link: None, link_count: 0, written: [""; BOXES_COUNTED], box_count: 0, is_in_code_block: false, is_newline_owed: false, skips_to_table_end: false, picture: None, picture_depth: 0, picture_words: String::new() };
     let options: Options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
     for (event, bytes) in Parser::new_ext(source, options).into_offset_iter() {
         reader.read(event, bytes);
@@ -207,6 +215,14 @@ struct Reader<'a> {
     is_newline_owed: bool,
     /// Inside a table, shown as its source: its events are skipped.
     skips_to_table_end: bool,
+    /// The picture whose words are being read (`![words](address)`): its
+    /// address, and where it starts and ends in the source.
+    picture: Option<(CowStr<'a>, std::ops::Range<usize>)>,
+    /// How many pictures are open: a picture inside a picture's words
+    /// gives its words to the outer one.
+    picture_depth: u32,
+    /// The open picture's words, read so far.
+    picture_words: String,
 }
 
 impl<'a> Reader<'a> {
@@ -219,6 +235,9 @@ impl<'a> Reader<'a> {
         }
         if self.sources.is_some() {
             self.note_event(&event, &bytes);
+        }
+        if self.picture_depth > 0 {
+            return self.read_picture_words(event);
         }
         match event {
             Event::Start(tag) => self.start(tag, bytes),
@@ -249,7 +268,7 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn start(&mut self, tag: Tag<'_>, bytes: std::ops::Range<usize>) {
+    fn start(&mut self, tag: Tag<'a>, bytes: std::ops::Range<usize>) {
         match tag {
             Tag::Paragraph => {
                 if self.is_item_open {
@@ -331,16 +350,32 @@ impl<'a> Reader<'a> {
                 }
                 self.links += 1;
             }
-            Tag::Image { .. } if self.names.is_some() => self.fail(bytes.start, "a picture in Markdown is not read in a file — a picture in a line is `{name}`, the Label's child `Image name source=…`".to_string()),
-            // A strikethrough, a picture's words and the rest show their
-            // words as they are.
+            Tag::Image { dest_url, .. } => {
+                // A file's text shows the build's pictures alone: the
+                // build puts them into the program.
+                if let Some(names) = &mut self.names {
+                    if dest_url.starts_with("res://") {
+                        names.picture(&dest_url);
+                    } else {
+                        self.fail(bytes.start, format!("`{dest_url}` — a picture in a file's text is one the build holds, `res://…`; a picture from a file or the web is shown from code (`set_markdown_in`)"));
+                    }
+                }
+                self.picture = Some((dest_url, bytes));
+                self.picture_depth = 1;
+                self.picture_words.clear();
+            }
+            // A strikethrough and the rest show their words as they are.
             _ => {}
         }
     }
 
     fn end(&mut self, tag: TagEnd) {
         match tag {
-            TagEnd::Paragraph | TagEnd::Heading(_) | TagEnd::HtmlBlock => self.base = if self.quote_depth > 0 { Base::Quote } else { Base::Plain },
+            TagEnd::Paragraph => {
+                self.out.mark_picture_block();
+                self.base = if self.quote_depth > 0 { Base::Quote } else { Base::Plain };
+            }
+            TagEnd::Heading(_) | TagEnd::HtmlBlock => self.base = if self.quote_depth > 0 { Base::Quote } else { Base::Plain },
             TagEnd::BlockQuote(_) => self.quote_depth = self.quote_depth.saturating_sub(1),
             TagEnd::CodeBlock => {
                 self.is_in_code_block = false;
@@ -359,6 +394,50 @@ impl<'a> Reader<'a> {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Reads `event`, inside a picture's words: its letters join the
+    /// words, its marks are dropped, and the picture's end adds it to the
+    /// block (`push_picture`).
+    ///
+    /// Needed apart from `read`: a picture's words are what shows while
+    /// it loads and what a copy takes, one piece of plain words.
+    #[cold]
+    #[inline(never)]
+    fn read_picture_words(&mut self, event: Event<'a>) {
+        match event {
+            Event::Start(Tag::Image { .. }) => self.picture_depth += 1,
+            Event::End(TagEnd::Image) => {
+                self.picture_depth -= 1;
+                if self.picture_depth == 0 {
+                    self.push_picture();
+                }
+            }
+            Event::Text(text) | Event::Code(text) | Event::InlineMath(text) | Event::DisplayMath(text) | Event::Html(text) | Event::InlineHtml(text) => self.picture_words.push_str(&text),
+            Event::SoftBreak | Event::HardBreak => self.picture_words.push(' '),
+            _ => {}
+        }
+    }
+
+    /// Adds the picture whose words were read to the block being read: its
+    /// words, or with none its address's file name, in the format of the
+    /// words around it (a link's, when a link holds it).
+    fn push_picture(&mut self) {
+        let Some((address, bytes)) = self.picture.take() else { return };
+        self.open_block_if_none();
+        let format: TextFormat = self.format();
+        if self.picture_words.trim().is_empty() {
+            self.picture_words.clear();
+            self.picture_words.push_str(file_name(&address));
+        }
+        if let Some(sources) = &mut self.sources {
+            sources.note(self.out.letters().len(), bytes.start, false);
+        }
+        self.out.push_picture(&self.picture_words, &address, &format);
+        // A selection that ends at its words' end ends at its `)`.
+        if let Some(sources) = &mut self.sources {
+            sources.note(self.out.letters().len(), bytes.end, false);
         }
     }
 
@@ -545,6 +624,16 @@ impl<'a> Reader<'a> {
         format.is_italic |= self.emphasis > 0;
         format
     }
+}
+
+/// The file name at the end of `address`, with no `?` or `#` part:
+/// `cat.png` of `https://example.com/pets/cat.png?size=2`.
+///
+/// Needed for a picture written with no words: its file name shows while
+/// it loads, and a copy takes it.
+fn file_name(address: &str) -> &str {
+    let path: &str = address.split(['?', '#']).next().unwrap_or(address);
+    path.rsplit(['/', '\\']).find(|part| !part.is_empty()).unwrap_or(path)
 }
 
 /// Where `text` sits in `source`, when it is a piece of it.

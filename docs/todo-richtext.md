@@ -77,15 +77,17 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT4: A picture or a widget inside a line | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; built 2026-12-12 overnight (step 4); a box written more than once and a box in a rich text code writes built 2026-12-12; GitHub's runs of `48e6a0c` and `0b76f48` read (a compile's rise fixed in `1654d05`, the list page's open in `5d3bf10`); was TODO | DESIGN | "Press ✓ to save" with the app's own picture cannot be written |
 | RT5: Rich text from Rust | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): with RT2, looks in each rich text; built 2026-12-12 overnight (step 2): `set_rich`, `append_rich`, `rich_of`; a look by a style's name built overnight (step 3): `style_look`; GitHub's run of it red for `set_screen`, fixed in step 4; GitHub's run after the fix green (`2480e57`); `TextLook` renamed `TextFormat` (the user's idea) and a format that names its style (`TextFormat::of_style`) built 2026-12-12, GitHub's run green (`1c57e09`); was TODO | DESIGN | a reply or a file read at run time shows as plain text |
 | RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); built 2026-12-11: a short label laid out once for its measures and its draw, a lay-out that answers every width that breaks its lines the same, `#bold` and `#italic` out of a lay-out's key; the user 2026-12-11 picked groups of paragraphs of a few KB (open point 12), built 2026-12-11; PENDING - how long kept lay-outs live: measured 2026-12-11 (today's rule makes a scroll of a long text wait 229 ms); the user 2026-12-12: build the proposed rule (drop by use), built 2026-12-12; GitHub's run of `6f3c2fc` green; was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
-| RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the list of blocks, built with RT9 overnight (step 5); the user 2026-12-09: gigabytes are left room for, megabytes are built; the user 2026-12-13: a `Document` kind "sounds good", the other shapes asked for, then "yes per your proposal, build"; the read-only `Document` built 2026-12-13 (step 1); selecting and copying built 2026-12-13 (step 2); PENDING - pictures (RT9, C) and other blocks, editing (RT8); was TODO | DESIGN | a big file is laid out whole before its first line shows |
+| RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the list of blocks, built with RT9 overnight (step 5); the user 2026-12-09: gigabytes are left room for, megabytes are built; the user 2026-12-13: a `Document` kind "sounds good", the other shapes asked for, then "yes per your proposal, build"; the read-only `Document` built 2026-12-13 (step 1); selecting and copying built 2026-12-13 (step 2); pictures built 2026-12-13 (step 3, P1 to P7); PENDING - other blocks (P8), editing (RT8); was TODO | DESIGN | a big file is laid out whole before its first line shows |
 | RT8: Editing | P3 | <span style='color:orange'>LATER</span> | DESIGN | an Input is one line of plain text |
-| RT9: Markdown and other text made at run time | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, `pulldown-cmark`; the reader in gogo, its feature on by default; the formats' defaults in gogo; the reader built 2026-12-12 (`read_markdown`, `Blocks`, `write_rich`); a Label that shows Markdown (`markdown=true`, `set_markdown`) built 2026-12-12 (`7278c91`); a press on a link built 2026-12-12 (`7bb5932`); GitHub's run of `fa57a44`: tests passed, perf red, causes in todo-perf.md PF17; the view of the blocks in view built 2026-12-13 (the `Document`, RT7); PENDING - a theme word for code's font, one mark language for a file and code built 2026-12-12 (the user's yes), GitHub's run green (`cad5f43`); the user's review 2026-12-13: `Run h2` stays (the user: A), a style that holds it PROPOSED; a picture as a part of the text DECIDED (the user: "build c"), PENDING - built with the `Document`; the looks' keyword `text_theme` DECIDED 2026-12-13 (the user) and built 2026-12-13, part `Run`s gone (the user: "Drop it"), code's font is a text theme's `code font=`; was TODO | DESIGN | a Markdown file and an AI's reply show their stars |
+| RT9: Markdown and other text made at run time | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, `pulldown-cmark`; the reader in gogo, its feature on by default; the formats' defaults in gogo; the reader built 2026-12-12 (`read_markdown`, `Blocks`, `write_rich`); a Label that shows Markdown (`markdown=true`, `set_markdown`) built 2026-12-12 (`7278c91`); a press on a link built 2026-12-12 (`7bb5932`); GitHub's run of `fa57a44`: tests passed, perf red, causes in todo-perf.md PF17; the view of the blocks in view built 2026-12-13 (the `Document`, RT7); PENDING - a theme word for code's font, one mark language for a file and code built 2026-12-12 (the user's yes), GitHub's run green (`cad5f43`); the user's review 2026-12-13: `Run h2` stays (the user: A), a style that holds it PROPOSED; a picture as a part of the text DECIDED (the user: "build c"), built 2026-12-13 with the `Document` (RT7 step 3), the web client `ureq` with `aws-lc-rs` (the user); the looks' keyword `text_theme` DECIDED 2026-12-13 (the user) and built 2026-12-13, part `Run`s gone (the user: "Drop it"), code's font is a text theme's `code font=`; was TODO | DESIGN | a Markdown file and an AI's reply show their stars |
 | RT10: A tap on a part of a text | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; the user 2026-12-09: a `Run` takes `url=` for a hyperlink; built 2026-12-12 overnight (step 4); GitHub's runs read, the list page's open accepted (the user 2026-12-12); `url=` with `on:activate=` and `event.prevent_default()` built 2026-12-12, GitHub's run green (`1c57e09`); links code writes and `on:run_activate=` built 2026-12-12 (`7bb5932`); GitHub's run of `5176b98`: tests passed, perf red, cause in todo-perf.md PF17; PENDING - Tab and Enter on a `Run`, a look for code's links, a link and its address in one call built 2026-12-12 (`7188476`); was TODO | DESIGN | a link in a sentence is a Button between two Labels |
 | RT11: Order of building | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): steps 2 to 5 in order, built overnight 2026-12-12; was TODO | DESIGN | — |
 | RT12: Storvald as a viewer and an editor of code and rich text | P2 | <span style='color:red'>TODO</span> the user 2026-12-11: "Not sure when exactly"; kept in view for every point | DESIGN | Storvald's window cannot show a source file to read, select and copy from |
 | RT13: Pictures and previews inside code | P3 | <span style='color:red'>TODO</span> the user 2026-12-11: an idea, its spelling "likely not final"; kept in view for every point | DESIGN | a comment that names a picture shows as its letters |
 | RT14: Bold and italic are drawn, not laid out | P3 | <span style='color:red'>TODO</span> the user 2026-12-12: "ok for now", look into it if needed | DESIGN | bold words sit a little tighter than a font's own bold face would set them |
 | RT15: A value's isolate marks in the text code reads | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the ideal way, isolation in the layout; built 2026-12-12 (`TextFormat::is_isolated`), GitHub's run green (`1c57e09`); was TODO | DESIGN | `text_of` returns two invisible letters around a sentence's value; a test that compares words fails |
+| RT16: A Label's first Markdown shows a frame late | P2 | <span style='color:red'>TODO</span> found 2026-12-13 while checking pictures; a fix PROPOSED by Claude | BUG | for one frame after code first shows Markdown on a Label, the Label keeps its old words and size |
+| RT17: A Row is as tall as its wrapping Label measured with no width | P2 | <span style='color:red'>TODO</span> found 2026-12-13 while checking pictures; a fix PROPOSED by Claude | BUG | a Label with a picture in a Row stands as tall as the whole picture, with empty room under the smaller picture it shows |
 
 ## The points
 
@@ -2014,6 +2016,120 @@ For goal 5, PROPOSED by Claude, not agreed:
             shows only when its server allows it (CORS), else its words.
             So a download function a target, the browser's when TurboDot
             builds for wasm.
+        - Built 2026-12-13 by Claude: pictures, P1 to P7. PENDING - P8
+          (tables, strikethrough), its own commit; RT17, a picture's Label
+          in a Row as tall as its whole picture.
+          - Markdown's reader keeps a picture's words and its address
+            (`Blocks::push_picture`); one alone in its paragraph is a
+            `BlockKind::Picture`; one with no words shows its file's name.
+            `Blocks::write_rich_with(out, bullet, pictures)` and
+            `write_block_with(index, out, pictures)` show each picture
+            whose size is known in its words' place, as one letter
+            (U+FFFC) whose `LineBox` holds the picture (`image`,
+            `corner`).
+          - gogo asks the host through the layout's measure:
+            `TextMeasure::find_picture(address, folder)` answers
+            `FoundPicture::Ready { image, size }`, `Loading` or `Missing`;
+            `pictures_serial()` changes when a loading one lands, and each
+            text that waited is written again in that frame. A `res://`
+            picture is known at start, so it shows in the text's first
+            frame. `set_markdown_in(&page, node, &text, folder)` gives a
+            relative path's folder (Runtime and TurboDot's `PageUi`).
+          - The text theme's `picture` line: `max_width=`, `max_height=`,
+            `corner_radius=`, `halign=`.
+          - A Document's picture block: its height guessed from its size,
+            laid out again when it lands with the view kept still; a
+            selection maps a block's letters to its written words and back
+            (a shown picture is one letter); a copy gives its words, its
+            source ends at its `)`.
+          - The text engine makes a picture smaller to the line's width
+            (`picture_box_size`, one rule for every engine and draw); the
+            renderer draws it inside the rich text, its corners rounded in
+            both shaders.
+          - A file's `rich"""…"""` text: `res://` pictures go into the
+            build; another address is G2026. The build also reads every
+            `.md` file under the resource folder for `res://` pictures.
+          - TurboDot (`text_pictures.rs`): files and, with the feature
+            `web_pictures` (on by default), web pictures read and decoded
+            on one thread; the loop is woken when one lands; uploaded as
+            they land; past the GPU budget, the one drawn longest ago that
+            the frame does not draw lets its pixels go, decoded again from
+            its kept file when it shows.
+          - Found and fixed while checking, each a difference a user can
+            see: a selection that ends at a picture, or an entity
+            (`&amp;`), that ends its paragraph took the blank lines after
+            it into `selected_source` (`SourceMap::note` dropped a piece
+            with no words; it keeps it now). A wrapping Label that fills a
+            Row as wide as its children was as wide as its picture's whole
+            size, past the view: a picture counts 0 wide in the narrowest
+            width now. A try at that Row's height (each wrapping Label's
+            height taken at the width it folds to) made FanRust's settings
+            rows and Storvald's list taller, and was taken back: RT17.
+          - PF17's fix folded in: `text_theme=`'s check out of the build's
+            hot path (`text_theme_prop`, cold).
+          - Checked: 11 tests in `tests/pictures_in_text.rs`, 1 in
+            `document.rs`, 1 in gogo-text's `tests/rich_text.rs`, 5 in
+            TurboDot (`text_pictures.rs` 4, `pages.rs` 1). 69 rules broken
+            one at a time, each red (4 runs; the first found 8 green: 6
+            tests made to see them, 1 rule was not the real guard, 1 redraw
+            was done twice and went). Storvald's full run 2,209 passed,
+            its packages run 1,886, FanRust's 2,874; clippy clean on
+            changed lines.
+          - Not checked by a test: the shaders' rounded corners and the GPU
+            budget letting pixels go (both need a GPU frame); a page drawn
+            again when a picture lands (`Program::take_landed_pictures`);
+            a download from the web (needs the network); the 32 MB cap on
+            a file; a Document with no picture loading keeping its blocks
+            when another text's picture lands (a cost, nothing shown).
+        - DECIDED by Claude 2026-12-13 while building, for the user's
+          review:
+          - A picture alone in its paragraph is drawn as its block's one
+            letter, inside the rich text, not as a picture draw of its
+            own: a Label and a Document share one road (the text engine
+            sizes it, the renderer draws it). Nothing shows differently.
+          - A picture sits on its line's baseline, as a word: its line
+            keeps the letters' room below it (a few epx under a picture
+            alone in its paragraph, as a browser shows a picture in a
+            line).
+          - `picture halign=` places a picture alone in its paragraph on a
+            Document only. On a Label the picture follows the Label's own
+            alignment: a Label lays its text out as one.
+          - A picture fades with its words: drawn at its text color's
+            alpha, as an emoji is.
+          - Caps: a file or a download of 32 MB at most; a picture of more
+            than 100 million pixels is not decoded; one of more than 8
+            million, or wider or taller than 4,096, is made smaller to
+            fit; the pictures of texts hold 64 MB of the GPU at most. P5's
+            "far from the view" is built as "past the budget, drawn
+            longest ago": a picture scrolled away and back soon keeps its
+            pixels.
+          - The web client (the user's pick above): `ureq` 3.6.0 on
+            `rustls` with `aws-lc-rs`, its own certificates
+            (`webpki-roots`), 30 seconds a picture, ureq's own user agent.
+            A program that sets `rustls`'s process-wide provider gets that
+            one instead. Built and checked for Windows and for Android
+            (arm64, armv7) with the NDK's compiler alone.
+          - FanRust takes TurboDot with `default-features = false`: it
+            builds no web client (it shows no Markdown pictures).
+          - The build's read of `.md` files skips `target` folders,
+            folders whose name starts with a dot, and folders fenced by
+            `.ignore`; a picture a `.md` file names with no file stops the
+            build, naming the `.md` file.
+          - `file://` addresses read as paths; `data:` and any other
+            scheme show their words.
+          - A picture inside a link is pressed over its whole height (a
+            run's press place reaches the top of its tallest box).
+          - A picture's narrowest width is 0, as a web page's picture with
+            `max-width: 100%` adds nothing to its text's narrowest width.
+        - Breaks: `Blocks::write_rich_with_bullet` is
+          `write_rich_with(out, bullet, pictures)`; `LineBox` gains
+          `image` and `corner` (a literal of it must write them);
+          `TextPart` gains `Picture` (`TextPart::ALL` has 15);
+          TurboDot's default features add `web_pictures`. New:
+          `FoundPicture`, `PictureBox`, `picture_box_size`,
+          `TextMeasure::find_picture` and `pictures_serial` (with
+          defaults), `Runtime::set_markdown_in`, `is_picture_loading`,
+          `PageUi::set_markdown_in`, `Program::on_text_picture_landed`.
 
 - P3 · <span style='color:orange'>LATER</span> · **RT8: Editing.**
   Today an Input is one line of plain text; a key in it allocates 3 to
@@ -3077,6 +3193,46 @@ For goal 5, PROPOSED by Claude, not agreed:
     tests' letters with no mark. 4 rules broken one at a time, each red.
     Breaks: `TextFormat` has a new field; `text_of` and `rich_of` of a
     sentence with a value return no marks.
+
+- P2 · <span style='color:red'>TODO</span> · **RT16: A Label's first Markdown shows a frame late.**
+  `Runtime::write_markdowns` writes a Label's Markdown in the frame,
+  after that frame's resolve. The first write makes the Label's own
+  rich text (`set_rich_by_id`, a new `RichId`) and sets its `text=` for
+  the next resolve, so that frame's layout lays the old text out. A
+  later write changes the rich text in place, which the same frame's
+  layout reads (`pending_rewrites`). `set_text` shows in its own frame.
+  USER SEES: for one frame after code first shows Markdown on a Label,
+  the Label keeps its old words at their old size; what sits after it
+  moves a frame late.
+  Found 2026-12-13 by a probe while checking pictures: `Label notes
+  text="Hi"` in a column, then `set_markdown(…, "Hello **there**
+  friend")`: 22 epx wide in that frame, 198 the next; `set_text` 198 at
+  once.
+  Check: a Label's size in the frame of its first `set_markdown`.
+  PROPOSED by Claude 2026-12-13: the first write reaches that frame's
+  layout as a later write does. PENDING - the user's word.
+  BUG, confidence high.
+
+- P2 · <span style='color:red'>TODO</span> · **RT17: A Row is as tall as its wrapping Label measured with no width.**
+  A Row asks each child its size with no width (`stack_min`,
+  `layout.rs`), and a wrapping Label that fills it answers its longest
+  word's width and its height on one line, words and pictures at their
+  whole size (`text_extent`). With words alone the Row is one line tall
+  and a Label that folds to more lines sticks out below it. With a
+  picture the Row is as tall as the whole picture, though the Label
+  shows it smaller.
+  USER SEES: `Row width=400 { Rectangle 20x20; Label wrap=true,
+  width=fill }` with a 1000 by 500 picture in its words: the Label is
+  380 wide and 500 tall, its picture drawn 380 by 190, empty room
+  under it (probe 2026-12-13).
+  Tried 2026-12-13: the height taken at the longest word's width made
+  FanRust's settings rows (`the_toggles_seed_from_fan_…`) and
+  Storvald's list (`the_list_is_on_the_left_…`) taller; taken back.
+  Check: that Row's height with a picture, and with words that fold.
+  PROPOSED by Claude 2026-12-13: a Row measures a wrapping child's
+  height at the width it gives it, after it shares its width out.
+  FanRust's rows change where a Label folds. PENDING - the user's word.
+  BUG, confidence high.
 
 ## What is out there
 

@@ -789,6 +789,7 @@ fn part_in_words(part: TextPart) -> (&'static str, &'static str) {
         TextPart::QuoteBar => ("quotes' bars", "width=4"),
         TextPart::Rule => ("rules", "height=2"),
         TextPart::List => ("lists", "bullet=\"–\""),
+        TextPart::Picture => ("pictures", "max_width=480"),
         TextPart::Text => ("blocks", "spacing=12"),
     }
 }
@@ -5822,6 +5823,10 @@ impl<'a> Compiler<'a> {
                     runs = found.runs.iter().map(|name| name.to_string()).collect();
                     values = found.values.iter().map(|name| name.to_string()).collect();
                     children = found.children.iter().map(|name| name.to_string()).collect();
+                    // The build puts each picture into the program.
+                    for address in &found.pictures {
+                        self.image_key(address, line);
+                    }
                 }
                 Err(e) => self.error("G2026", line, format!("this text does not read: {}", e.message)),
             }
@@ -6259,6 +6264,23 @@ impl<'a> Compiler<'a> {
         prop
     }
 
+    /// `text_theme=Reader` on a node's line: the text theme it picks.
+    ///
+    /// Needed apart from `prop_checked_inner`: a text theme is read when
+    /// the text is built, so a `when` changing it would leave the shown
+    /// text in the old one. Out of line because few lines write it, and
+    /// every line of every file passes `prop_checked_inner`.
+    #[cold]
+    #[inline(never)]
+    fn text_theme_prop(&mut self, p: &AstProp) -> Option<Prop> {
+        if self.in_when > 0 {
+            self.error("G6008", p.line, "`text_theme=` in a `when` — the text's looks are read when it is built, and a state does not build it again; pick the text theme on the node's own line");
+            return None;
+        }
+        let name: StrId = self.text_theme_pick(&p.value, p.line)?;
+        Some(Prop { key: PropKey::TextTheme, value: Value::VIdent(name) })
+    }
+
     fn prop_checked_inner(&mut self, p: &AstProp, kind: Option<Kind>) -> Option<Prop> {
         // GP40 step 4: `stop_<n>_color`/`_offset` are the LIVE half of a
         // Gradient's stops (a `when` response or a code write) — the
@@ -6294,15 +6316,8 @@ impl<'a> Compiler<'a> {
         if let Some(kind) = kind && !self.check_prop_kind(&p.key, key, kind, p.line, self.in_when > 0) {
             return None;
         }
-        // A text theme is read when the text is built: a `when` changing
-        // it would leave the shown text in the old one.
-        if key == PropKey::TextTheme {
-            if self.in_when > 0 {
-                self.error("G6008", p.line, "`text_theme=` in a `when` — the text's looks are read when it is built, and a state does not build it again; pick the text theme on the node's own line");
-                return None;
-            }
-            let name: StrId = self.text_theme_pick(&p.value, p.line)?;
-            return Some(Prop { key, value: Value::VIdent(name) });
+        if matches!(key, PropKey::TextTheme) {
+            return self.text_theme_prop(p);
         }
         // `rich"…"`: a Label's sentence, written on the Label's line.
         // Needed apart: a `when` or a style that swapped it would swap

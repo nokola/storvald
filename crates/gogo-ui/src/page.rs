@@ -2825,8 +2825,8 @@ pub struct Page {
 
 /// A part of a rich text that a text theme gives a look: the words of a
 /// heading, of code, of a link, of a quote; a block of code's plate, a
-/// quote's bar, a rule, a list; and the text itself, the words on the
-/// text theme's own line (`spacing=`).
+/// quote's bar, a rule, a list, a picture; and the text itself, the words
+/// on the text theme's own line (`spacing=`).
 ///
 /// Needed as one list: the build checks a text theme's lines against it,
 /// and the running program reads each part's words by its place.
@@ -2845,12 +2845,13 @@ pub enum TextPart {
     QuoteBar,
     Rule,
     List,
+    Picture,
     Text,
 }
 
 impl TextPart {
     /// Every part, in the order of `TextThemeDef::parts`.
-    pub const ALL: [TextPart; 14] = [TextPart::H1, TextPart::H2, TextPart::H3, TextPart::H4, TextPart::H5, TextPart::H6, TextPart::Code, TextPart::Link, TextPart::Quote, TextPart::CodeBlock, TextPart::QuoteBar, TextPart::Rule, TextPart::List, TextPart::Text];
+    pub const ALL: [TextPart; 15] = [TextPart::H1, TextPart::H2, TextPart::H3, TextPart::H4, TextPart::H5, TextPart::H6, TextPart::Code, TextPart::Link, TextPart::Quote, TextPart::CodeBlock, TextPart::QuoteBar, TextPart::Rule, TextPart::List, TextPart::Picture, TextPart::Text];
 
     /// How many parts there are.
     pub const COUNT: usize = TextPart::ALL.len();
@@ -2875,6 +2876,7 @@ impl TextPart {
             TextPart::QuoteBar => "quote_bar",
             TextPart::Rule => "rule",
             TextPart::List => "list",
+            TextPart::Picture => "picture",
             TextPart::Text => "",
         }
     }
@@ -2894,6 +2896,7 @@ impl TextPart {
             TextPart::QuoteBar => &[PropKey::Color, PropKey::Width],
             TextPart::Rule => &[PropKey::Color, PropKey::Height],
             TextPart::List => &[PropKey::Indent, PropKey::Bullet],
+            TextPart::Picture => &[PropKey::MaxWidth, PropKey::MaxHeight, PropKey::CornerRadius, PropKey::Halign],
             TextPart::Text => &[PropKey::Spacing],
         }
     }

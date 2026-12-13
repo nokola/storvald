@@ -10,8 +10,11 @@
 //! block: a file of megabytes is thousands of blocks, and one allocation
 //! a block would be thousands. The blocks share one table of formats.
 
-use crate::page::{NodeId, NodeName};
+use crate::draw::TextAlign;
+use crate::layout::FoundPicture;
+use crate::page::{ImageKey, NodeId, NodeName};
 use crate::rich::{FormatId, LINE_BOX_LETTER, LinkId, RichStr, RichText, Tap, TextFormat, TextRun};
+use crate::units::{Epx, SizeEpx};
 
 /// What a block is: how a view lays it out, and what it draws beside its
 /// words (a bullet, a number, a quote's bar).
@@ -33,6 +36,85 @@ pub enum BlockKind {
     /// A line of plain text, as written: a Document shows plain text
     /// (`Runtime::set_text`) a block a line, with no room between lines.
     Line,
+    /// A picture alone in its paragraph (`![words](address)`): its words
+    /// until the picture's size is known, then the picture, as wide as
+    /// the text at most.
+    Picture,
+}
+
+/// A picture as a text shows it in place of its words: its key, its own
+/// size (a text theme's `picture max_width=` and `max_height=` already
+/// taken), its rounded corners.
+///
+/// Needed by the writers of a text (`Blocks::write_block_with`,
+/// `Blocks::write_rich_with`), which ask for each picture's by its
+/// address: a picture whose size is not known yet shows its words.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PictureBox {
+    pub image: ImageKey,
+    pub size: SizeEpx,
+    pub corner: Epx,
+}
+
+/// How a text shows its pictures: its text theme's `picture` line
+/// (`text_theme Reader { picture max_width=480 corner_radius=8 }`), else
+/// gogo's.
+///
+/// Needed apart from the words' formats: a picture's size and corners
+/// come from it, and a Document places a picture alone in its paragraph
+/// by it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct PictureLooks {
+    /// The widest a picture shows, its shape kept; `None` for as wide as
+    /// its own pixels.
+    pub(crate) max_width: Option<Epx>,
+    /// The tallest a picture shows, its shape kept.
+    pub(crate) max_height: Option<Epx>,
+    pub(crate) corner: Epx,
+    /// Where a picture alone in its paragraph sits across a Document.
+    pub(crate) halign: TextAlign,
+}
+
+impl PictureLooks {
+    /// gogo's: a picture as big as its pixels, one pixel a layout unit,
+    /// square corners, at the left.
+    pub(crate) const GOGO: PictureLooks = PictureLooks { max_width: None, max_height: None, corner: Epx::ZERO, halign: TextAlign::Start };
+
+    /// The box a picture `found` shows in, made smaller to `max_width`
+    /// and `max_height` with its shape kept; `None` while it shows its
+    /// words (`Loading`, `Missing`).
+    ///
+    /// Needed by every writer of a text with pictures: a Label's, a
+    /// sentence's and a Document's block.
+    pub(crate) fn picture_box(&self, found: FoundPicture) -> Option<PictureBox> {
+        let FoundPicture::Ready { image, size } = found else { return None };
+        let (w, h): (Epx, Epx) = (Epx(size.w as f32), Epx(size.h as f32));
+        let mut scale: f32 = 1.0;
+        if let Some(max) = self.max_width
+            && w > max
+            && w > Epx::ZERO
+        {
+            scale = scale.min(max.max(Epx::ZERO) / w);
+        }
+        if let Some(max) = self.max_height
+            && h > max
+            && h > Epx::ZERO
+        {
+            scale = scale.min(max.max(Epx::ZERO) / h);
+        }
+        Some(PictureBox { image, size: SizeEpx { w: w * scale, h: h * scale }, corner: self.corner })
+    }
+}
+
+/// A picture's words in a text's letters, and its address (`Blocks::
+/// push_picture`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct BlockPicture {
+    /// Where its words start and end in the letters.
+    pub(crate) start: u32,
+    pub(crate) end: u32,
+    /// Its address's bytes in `Blocks::urls`.
+    address: (u32, u32),
 }
 
 /// A byte of the text code wrote on a Document (`Runtime::set_markdown`,
@@ -85,21 +167,21 @@ impl SourceMap {
 
     /// Notes that the words added from `words_at` on come from `source_at`
     /// of the text, as its own letters (`is_exact`) or not. Words that
-    /// carry on the piece before are no new piece.
+    /// carry on the piece before are no new piece. A piece that gets no
+    /// words stays: it marks where the piece before ends in the text, for
+    /// a selection that ends there (a picture's `)`, not the blank lines
+    /// after it).
     ///
     /// WARNING: stops the program past 4 GB of words or of text.
     pub(crate) fn note(&mut self, words_at: usize, source_at: usize, is_exact: bool) {
         let words_at: u32 = u32::try_from(words_at).expect("words of 4 GB or less");
         let source_at: u32 = u32::try_from(source_at).expect("a text of 4 GB or less");
-        if let Some(last) = self.pieces.last_mut() {
-            // A piece that got no words is this one.
-            if last.words_at == words_at {
-                *last = SourcePiece { words_at, source_at, is_exact };
-                return;
-            }
-            if last.is_exact && is_exact && words_at - last.words_at == source_at.wrapping_sub(last.source_at) {
-                return;
-            }
+        if let Some(last) = self.pieces.last()
+            && last.is_exact
+            && is_exact
+            && words_at - last.words_at == source_at.wrapping_sub(last.source_at)
+        {
+            return;
         }
         self.pieces.push(SourcePiece { words_at, source_at, is_exact });
     }
@@ -160,6 +242,14 @@ impl SourceMap {
     }
 }
 
+/// Where a writer reads `Blocks::boxes`, `pictures` and `link_runs` from
+/// (`Blocks::push_words`).
+struct Nexts<'a> {
+    next_box: &'a mut usize,
+    next_picture: &'a mut usize,
+    next_link: &'a mut usize,
+}
+
 /// Where one block starts in the shared letters and runs: it ends where
 /// the next one starts.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -196,6 +286,9 @@ pub struct Blocks {
     /// Each box (`push_box_with`): the byte its letter sits at in `text`,
     /// and its node, in the order of the text.
     boxes: Vec<(u32, NodeId)>,
+    /// Each picture's words and address (`push_picture`), in the order of
+    /// the text.
+    pictures: Vec<BlockPicture>,
     /// Each run that is a link's words (`push_link`): its place in `runs`,
     /// and the link, in the order of the runs.
     ///
@@ -226,6 +319,7 @@ impl Blocks {
         self.links.clear();
         self.urls.clear();
         self.boxes.clear();
+        self.pictures.clear();
         self.link_runs.clear();
         self.are_links_out_of_id_order = false;
     }
@@ -340,6 +434,61 @@ impl Blocks {
         self.boxes.push((at, node.node()));
     }
 
+    /// Adds a picture to the last block, in `format`: its `words`, shown
+    /// until its size is known, and its `address`, kept beside them. A
+    /// writer that knows the picture shows it in their place
+    /// (`write_block_with`).
+    ///
+    /// Needed for Markdown's `![words](address)`: the words are what a
+    /// copy takes and what shows while the picture loads, or when it does
+    /// not.
+    ///
+    /// WARNING: stops the program when no block was started, and past
+    /// 4 GB of letters or of addresses.
+    pub fn push_picture(&mut self, words: &str, address: &str, format: &TextFormat) {
+        let start: u32 = u32::try_from(self.text.len()).expect("blocks of 4 GB of letters or less");
+        self.push_with(words, format);
+        let end: u32 = u32::try_from(self.text.len()).expect("blocks of 4 GB of letters or less");
+        let address_start: u32 = u32::try_from(self.urls.len()).expect("addresses of 4 GB or less");
+        self.urls.push_str(address);
+        self.pictures.push(BlockPicture { start, end, address: (address_start, address.len() as u32) });
+    }
+
+    /// Makes the last block a picture's (`BlockKind::Picture`) when its
+    /// words are one picture's and nothing else.
+    ///
+    /// Needed at a paragraph's end, by Markdown's reader: a picture alone
+    /// in its paragraph is a block of its own.
+    #[cfg(feature = "markdown")]
+    pub(crate) fn mark_picture_block(&mut self) {
+        let Some(block) = self.blocks.last() else { return };
+        if block.kind != BlockKind::Paragraph {
+            return;
+        }
+        let (start, end): (u32, u32) = (block.text_start, self.text.len() as u32);
+        if let Some(picture) = self.pictures.last()
+            && picture.start == start
+            && picture.end == end
+            && end > start
+            && let Some(block) = self.blocks.last_mut()
+        {
+            block.kind = BlockKind::Picture;
+        }
+    }
+
+    /// The address of `picture`.
+    pub(crate) fn picture_address(&self, picture: &BlockPicture) -> &str {
+        &self.urls[picture.address.0 as usize..(picture.address.0 + picture.address.1) as usize]
+    }
+
+    /// The pictures of block `index`, in the order of its words.
+    pub(crate) fn pictures_of(&self, index: usize) -> &[BlockPicture] {
+        let (start, end): (usize, usize) = (self.letters_start(index), self.letters_end(index));
+        let first: usize = self.pictures.partition_point(|picture| (picture.start as usize) < start);
+        let last: usize = self.pictures.partition_point(|picture| (picture.start as usize) < end);
+        &self.pictures[first..last.max(first)]
+    }
+
     /// The address of the link `link` (`set_link_url`); `None` for a link
     /// with none.
     ///
@@ -412,7 +561,8 @@ impl Blocks {
     }
 
     /// Whether block `index` shows as block `other_index` of `other`
-    /// does: the same kind, letters and runs, each run in an equal format.
+    /// does: the same kind, letters and runs, each run in an equal format,
+    /// the same pictures in the same places.
     ///
     /// Needed so a text read again keeps the laid-out height of each block
     /// it left as it was (`Document`): a reply that grows changes its
@@ -424,11 +574,23 @@ impl Blocks {
             && rich.text() == other_rich.text()
             && rich.runs().len() == other_rich.runs().len()
             && rich.runs().iter().zip(other_rich.runs()).all(|(run, other_run)| run.len == other_run.len && rich.format(run.format) == other_rich.format(other_run.format))
+            && self.are_same_pictures(index, other, other_index)
+    }
+
+    /// Whether block `index`'s pictures are block `other_index`'s of
+    /// `other`: the same addresses, their words at the same places in
+    /// their blocks.
+    fn are_same_pictures(&self, index: usize, other: &Blocks, other_index: usize) -> bool {
+        let (pictures, other_pictures): (&[BlockPicture], &[BlockPicture]) = (self.pictures_of(index), other.pictures_of(other_index));
+        let (start, other_start): (u32, u32) = (self.blocks[index].text_start, other.blocks[other_index].text_start);
+        pictures.len() == other_pictures.len()
+            && pictures.iter().zip(other_pictures).all(|(picture, other_picture)| picture.start - start == other_picture.start - other_start && picture.end - start == other_picture.end - other_start && self.picture_address(picture) == other.picture_address(other_picture))
     }
 
     /// Writes block `index` into `out`, emptied first, as a rich text of
     /// its own: its words, each link's words pressing their link, with
-    /// the link's address, and its boxes.
+    /// the link's address, and its boxes. A picture shows its words
+    /// (`write_block_with` shows a picture whose size is known).
     ///
     /// Needed by a view that lays out and draws a long text a block at a
     /// time (`Document`): the block's formats are its own, and a press on
@@ -436,12 +598,20 @@ impl Blocks {
     ///
     /// WARNING: stops the program for an index past the last block.
     pub fn write_block(&self, index: usize, out: &mut RichText) {
+        self.write_block_with(index, out, &|_| None);
+    }
+
+    /// `write_block`, each picture `pictures` knows by its address shown
+    /// in its words' place (`PictureBox`); one it does not, by its words.
+    pub fn write_block_with(&self, index: usize, out: &mut RichText, pictures: &dyn Fn(&str) -> Option<PictureBox>) {
         out.clear();
         let block: Block = self.blocks[index];
         let mut next_box: usize = self.boxes.partition_point(|(at, _)| *at < block.text_start);
+        let mut next_picture: usize = self.pictures.partition_point(|picture| picture.start < block.text_start);
         let first_link: usize = self.link_runs.partition_point(|(run, _)| *run < block.runs_start);
         let mut next_link: usize = first_link;
-        self.push_words(index, out, &mut next_box, &mut next_link);
+        let mut next: Nexts = Nexts { next_box: &mut next_box, next_picture: &mut next_picture, next_link: &mut next_link };
+        self.push_words(index, out, &mut next, pictures);
         let mut set: Option<LinkId> = None;
         for &(_, link) in &self.link_runs[first_link..next_link] {
             if set != Some(link)
@@ -463,23 +633,23 @@ impl Blocks {
     }
 
     /// Adds block `index`'s words to `out`: each run in its format, a
-    /// link's words pressing their link (`Tap::Link`), a box at its letter.
-    /// `next_box` and `next_link` are where `boxes` and `link_runs` are
-    /// read from, at or before the block's first; each is left past the
-    /// block's last.
-    fn push_words(&self, index: usize, out: &mut RichText, next_box: &mut usize, next_link: &mut usize) {
+    /// link's words pressing their link (`Tap::Link`), a box at its letter,
+    /// a picture `pictures` knows in its words' place. `next` holds where
+    /// `boxes`, `pictures` and `link_runs` are read from, at or before the
+    /// block's first; each is left past the block's last.
+    fn push_words(&self, index: usize, out: &mut RichText, next: &mut Nexts<'_>, pictures: &dyn Fn(&str) -> Option<PictureBox>) {
         let block: Block = self.blocks[index];
         let (_, runs_end): (usize, usize) = self.ends(index);
         let mut start: usize = block.text_start as usize;
         for run_index in block.runs_start as usize..runs_end {
             let run: TextRun = self.runs[run_index];
             let end: usize = start + run.len as usize;
-            while self.link_runs.get(*next_link).is_some_and(|(run, _)| (*run as usize) < run_index) {
-                *next_link += 1;
+            while self.link_runs.get(*next.next_link).is_some_and(|(run, _)| (*run as usize) < run_index) {
+                *next.next_link += 1;
             }
-            let link: Option<LinkId> = match self.link_runs.get(*next_link) {
+            let link: Option<LinkId> = match self.link_runs.get(*next.next_link) {
                 Some(&(run, link)) if run as usize == run_index => {
-                    *next_link += 1;
+                    *next.next_link += 1;
                     Some(link)
                 }
                 _ => None,
@@ -494,11 +664,32 @@ impl Blocks {
                 None => plain,
             };
             let mut from: usize = start;
-            while let Some(&(at, node)) = self.boxes.get(*next_box).filter(|(at, _)| (*at as usize) < end) {
-                out.push_with(&self.text[from..at as usize], format);
-                out.push_box_with(node, format);
-                from = at as usize + LINE_BOX_LETTER.len();
-                *next_box += 1;
+            loop {
+                let next_box: Option<(u32, NodeId)> = self.boxes.get(*next.next_box).copied().filter(|(at, _)| (*at as usize) < end);
+                let next_picture: Option<BlockPicture> = self.pictures.get(*next.next_picture).copied().filter(|picture| (picture.start as usize) < end);
+                match (next_box, next_picture) {
+                    (Some((at, node)), picture) if picture.is_none_or(|picture| at < picture.start) => {
+                        out.push_with(&self.text[from..at as usize], format);
+                        out.push_box_with(node, format);
+                        from = at as usize + LINE_BOX_LETTER.len();
+                        *next.next_box += 1;
+                    }
+                    (_, Some(picture)) => {
+                        *next.next_picture += 1;
+                        // Words in two runs (a reader of this crate writes
+                        // a picture's words in one) show as words.
+                        if picture.end as usize > end {
+                            continue;
+                        }
+                        out.push_with(&self.text[from..picture.start as usize], format);
+                        match pictures(self.picture_address(&picture)) {
+                            Some(shown) => out.push_picture(shown.image, shown.size, shown.corner, format),
+                            None => out.push_with(&self.text[picture.start as usize..picture.end as usize], format),
+                        }
+                        from = picture.end as usize;
+                    }
+                    _ => break,
+                }
             }
             out.push_with(&self.text[from..end], format);
             start = end;
@@ -513,7 +704,8 @@ impl Blocks {
     /// Writes the blocks into `out`, emptied first, as one rich text a
     /// Label shows: a line break between two items of a list and between
     /// two lines, an empty line between other blocks; a bullet or a number before an item, a
-    /// bar before a quote's words, a line of dashes for a rule.
+    /// bar before a quote's words, a line of dashes for a rule; a picture's
+    /// words.
     ///
     /// Needed for a short text, a reply of a few paragraphs, which a Label
     /// shows whole: a long one is a view's, a few blocks at a time.
@@ -521,20 +713,23 @@ impl Blocks {
     /// The links keep their ids and their addresses: a Markdown link on a
     /// Label opens its address when pressed.
     pub fn write_rich(&self, out: &mut RichText) {
-        self.write_rich_with_bullet(out, crate::document::BULLET);
+        self.write_rich_with(out, crate::document::BULLET, &|_| None);
     }
 
     /// `write_rich`, with `bullet` before an item of a list with no number
-    /// in place of gogo's `•`.
+    /// in place of gogo's `•`, and each picture `pictures` knows by its
+    /// address shown in its words' place.
     ///
-    /// Needed by a Label whose text theme writes one (`text_theme Reader {
-    /// list bullet="–" }`), so its lists look as a Document's do.
-    pub fn write_rich_with_bullet(&self, out: &mut RichText, bullet: &str) {
+    /// Needed by a Label whose text theme writes a bullet (`text_theme
+    /// Reader { list bullet="–" }`), so its lists look as a Document's do,
+    /// and whose text holds pictures.
+    pub fn write_rich_with(&self, out: &mut RichText, bullet: &str, pictures: &dyn Fn(&str) -> Option<PictureBox>) {
         out.clear();
         let mut previous: Option<BlockKind> = None;
-        // The next box and the next link's run to hand on, by their places
-        // in `boxes` and `link_runs`.
+        // The next box, picture and link's run to hand on, by their places
+        // in `boxes`, `pictures` and `link_runs`.
         let mut next_box: usize = 0;
+        let mut next_picture: usize = 0;
         let mut next_link: usize = 0;
         for index in 0..self.blocks.len() {
             let kind: BlockKind = self.blocks[index].kind;
@@ -566,9 +761,10 @@ impl Blocks {
                     }
                 }
                 BlockKind::Rule => out.push("———"),
-                BlockKind::Paragraph | BlockKind::Heading(_) | BlockKind::Code | BlockKind::Line => {}
+                BlockKind::Paragraph | BlockKind::Heading(_) | BlockKind::Code | BlockKind::Line | BlockKind::Picture => {}
             }
-            self.push_words(index, out, &mut next_box, &mut next_link);
+            let mut next: Nexts = Nexts { next_box: &mut next_box, next_picture: &mut next_picture, next_link: &mut next_link };
+            self.push_words(index, out, &mut next, pictures);
         }
         for &(link, start, len) in &self.links {
             out.set_link_url(link, &self.urls[start as usize..(start + len) as usize]);

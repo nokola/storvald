@@ -98,6 +98,13 @@ impl PageUi {
         self.runtime.set_markdown(&self.page, node, source);
     }
 
+    /// As `Runtime::set_markdown_in`: `set_markdown`, with the folder a
+    /// picture's relative path is read against (a Markdown file the user
+    /// opened, its pictures beside it).
+    pub fn set_markdown_in(&mut self, node: impl NodeName, source: &str, folder: &std::path::Path) {
+        self.runtime.set_markdown_in(&self.page, node, source, folder);
+    }
+
     /// As `Runtime::append_markdown`: adds Markdown to the end of the text
     /// a Document or a Label shows, for a reply that arrives a few words at
     /// a time.

@@ -14,7 +14,7 @@
 use std::ops::Range;
 
 use crate::font_style::FontKey;
-use crate::page::{Color_Straight_Srgb_4xU8_RGBA, NodeId, NodeName, RichId, StrId};
+use crate::page::{Color_Straight_Srgb_4xU8_RGBA, ImageKey, NO_IMAGE, NO_NODE, NodeId, NodeName, RichId, StrId};
 use crate::runtime::TextStyleName;
 use crate::units::{Epx, SizeEpx};
 
@@ -170,9 +170,10 @@ pub struct TextRun {
     pub format: FormatId,
 }
 
-/// A box in a line: a node laid into a rich text's line as one letter
-/// that never breaks, U+FFFC in the text. A sentence's `{name}` makes
-/// one for the Label's child `name` (docs/todo-richtext.md, RT4).
+/// A box in a line: a node or a picture laid into a rich text's line as
+/// one letter that never breaks, U+FFFC in the text. A sentence's
+/// `{name}` makes one for the Label's child `name` (docs/todo-richtext.md,
+/// RT4); Markdown's `![words](address)` one for a picture (RT7).
 ///
 /// Needed in the rich text so the text engine lays the box out with the
 /// words around it, and a translation moves it with them.
@@ -180,15 +181,49 @@ pub struct TextRun {
 pub struct LineBox {
     /// The byte its U+FFFC sits at in the text.
     pub at: u32,
-    /// The node drawn in the box: a child of the Label.
+    /// The node drawn in the box: a child of the Label. `NO_NODE` for a
+    /// picture's box.
     pub node: NodeId,
-    /// Its room in the line, its margins in it. A page's rich text keeps
-    /// zero here: the layout fills a copy in before it measures
-    /// (`RichStr::with_boxes`).
+    /// Its room in the line, its margins in it. A node's box in a page's
+    /// rich text keeps zero here: the layout fills a copy in before it
+    /// measures (`RichStr::with_boxes`). A picture's box keeps the
+    /// picture's own size, which the text engine makes smaller to fit the
+    /// line's width (`picture_box_size`).
     pub size: SizeEpx,
     /// Its middle at the middle of the small letters (`valign=center`);
     /// else its bottom on the line's baseline.
     pub is_centered: bool,
+    /// The picture drawn in the box (`push_picture`); `NO_IMAGE` for a
+    /// node's box.
+    pub image: ImageKey,
+    /// The picture's rounded corners (a text theme's `picture
+    /// corner_radius=`).
+    pub corner: Epx,
+}
+
+impl LineBox {
+    /// Whether the box holds a picture, not a node.
+    pub fn is_picture(&self) -> bool {
+        self.image != NO_IMAGE
+    }
+}
+
+/// The size a picture's box takes in a line at most `max_width` wide: its
+/// own size, made smaller to the width with its shape kept, never bigger.
+/// A node's box keeps its size.
+///
+/// Needed as one rule for every text engine and every draw of the same
+/// text: a measure and a renderer that sized a picture apart would break
+/// its lines in two places.
+pub fn picture_box_size(line_box: &LineBox, max_width: Option<Epx>) -> SizeEpx {
+    let size: SizeEpx = line_box.size;
+    match max_width {
+        Some(width) if line_box.is_picture() && size.w > width && size.w > Epx::ZERO => {
+            let width: Epx = width.max(Epx::ZERO);
+            SizeEpx { w: width, h: size.h * (width / size.w) }
+        }
+        _ => size,
+    }
 }
 
 /// The letter a box stands for in a rich text's letters.
@@ -493,7 +528,19 @@ impl RichText {
     pub fn push_box_with(&mut self, node: impl NodeName, format: &TextFormat) {
         let at: u32 = u32::try_from(self.text.len()).expect("a text of 4 GB or less");
         self.push_with(LINE_BOX_LETTER, format);
-        self.boxes.push(LineBox { at, node: node.node(), size: SizeEpx::ZERO, is_centered: false });
+        self.boxes.push(LineBox { at, node: node.node(), size: SizeEpx::ZERO, is_centered: false, image: NO_IMAGE, corner: Epx::ZERO });
+    }
+
+    /// Adds the picture `image`, `size` big, in `format`: one letter in
+    /// the line, as big as the picture or as wide as the line, its shape
+    /// kept (`picture_box_size`), its corners rounded by `corner`.
+    ///
+    /// Needed for a picture among words: Markdown's `![words](address)`
+    /// once the picture's size is known.
+    pub fn push_picture(&mut self, image: ImageKey, size: SizeEpx, corner: Epx, format: &TextFormat) {
+        let at: u32 = u32::try_from(self.text.len()).expect("a text of 4 GB or less");
+        self.push_with(LINE_BOX_LETTER, format);
+        self.boxes.push(LineBox { at, node: NO_NODE, size, is_centered: false, image, corner });
     }
 
     /// Adds `text` to the last run, in its format; to an empty rich text, in

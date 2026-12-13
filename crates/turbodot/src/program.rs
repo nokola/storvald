@@ -262,6 +262,10 @@ pub struct Program<A = ()> {
     /// Decodes and uploads pictures the drawn pages name.
     #[cfg(feature = "gpu")]
     pictures: crate::pictures::PictureLoader,
+    /// The pictures of texts a GPU frame draws (`TextPictures::
+    /// frame_gpu`), kept for its memory.
+    #[cfg(feature = "gpu")]
+    text_pictures_drawn: Vec<ImageKey>,
     /// By page's id in `stack`: how far warming of a page marked
     /// `Page::HINT_PRELOAD` got (`warm_piece`).
     #[cfg(feature = "gpu")]
@@ -382,6 +386,8 @@ impl<A: App> Program<A> {
             child_order: Vec::new(),
             #[cfg(feature = "gpu")]
             pictures: crate::pictures::PictureLoader::default(),
+            #[cfg(feature = "gpu")]
+            text_pictures_drawn: Vec::new(),
             #[cfg(feature = "gpu")]
             warming: Vec::new(),
             has_freed_a_page: false,
@@ -879,6 +885,17 @@ impl<A: App> Program<A> {
         self.reload.on_change(wake);
     }
 
+    /// Calls `wake`, from another thread, each time a picture a text
+    /// named by address lands (Markdown's `![words](address)`).
+    ///
+    /// Needed by a loop that sleeps while nothing moves: the picture
+    /// shows when it lands, not at the next touch. With none, the loop
+    /// keeps drawing while one is loading (`is_loading_pictures`).
+    #[cfg(feature = "gpu")]
+    pub fn on_text_picture_landed(&mut self, wake: impl Fn() + Send + 'static) {
+        self.assets.text_pictures.set_wake(Box::new(wake));
+    }
+
     /// One frame, `dt` seconds after last: program's state first
     /// (`App::frame`), then pages: moves page animations, lays out
     /// every changed page for `view`, ends the way of each
@@ -1015,6 +1032,9 @@ impl<A: App> Program<A> {
         }
         self.carry_out_requests();
         self.place_code_pictures();
+        if self.assets.text_pictures.is_loading() {
+            self.take_landed_pictures();
+        }
         #[cfg(feature = "ads")]
         self.tell_ad_boxes_whether_loaded();
         let size_px: WholeSizePx = (self.size * self.px_per_epx).to_whole().at_least_one();
@@ -1060,6 +1080,25 @@ impl<A: App> Program<A> {
         #[cfg(debug_assertions)]
         self.check_page_kinds();
         is_moving
+    }
+
+    /// Takes the pictures of texts that landed since the last frame, and
+    /// marks each page that waits for one to be laid out again: its text
+    /// is written with the picture in this frame.
+    ///
+    /// Needed out of line: a frame asks only while a picture is out on
+    /// the thread.
+    #[cold]
+    #[inline(never)]
+    fn take_landed_pictures(&mut self) {
+        #[cfg(feature = "gpu")]
+        if self.assets.text_pictures.take_landed(&mut self.assets.images) {
+            for (_, page_ui) in self.stack.iter_mut() {
+                if page_ui.runtime.is_picture_loading(&page_ui.page) {
+                    page_ui.runtime.dirty = true;
+                }
+            }
+        }
     }
 
     /// What layouts left this frame to do (`UiAssets::take_layout_news`):
@@ -2438,7 +2477,7 @@ impl<A: App> Program<A> {
     /// keeps drawing until they show, or they show only at next touch.
     #[cfg(feature = "gpu")]
     pub fn is_loading_pictures(&self) -> bool {
-        self.pictures.is_loading()
+        self.pictures.is_loading() || self.assets.text_pictures.is_loading_unwoken()
     }
 
     /// Marks every picture as not on the GPU: ones from files, ones
@@ -2449,6 +2488,7 @@ impl<A: App> Program<A> {
     #[cfg(feature = "gpu")]
     pub(crate) fn forget_uploads(&mut self) {
         self.assets.images.forget_uploads();
+        self.assets.text_pictures.forget_uploads();
         for (_, page_ui) in self.stack.iter_mut() {
             for picture in page_ui.code_pictures.iter_mut() {
                 picture.is_uploaded = false;
@@ -2496,6 +2536,20 @@ impl<A: App> Program<A> {
                 host_pages.wanted_images(wanted);
             }
         });
+        // Pictures of texts: uploaded as they land, decoded again when
+        // they show after their pixels went (`TextPictures::frame_gpu`).
+        if self.assets.text_pictures.has_landed() {
+            let mut drawn: Vec<ImageKey> = std::mem::take(&mut self.text_pictures_drawn);
+            drawn.clear();
+            for id in &self.stack.order {
+                self.stack.text_pictures_of(*id, &mut drawn);
+            }
+            for kept in &self.kept_off_screen {
+                self.stack.text_pictures_of(kept.page, &mut drawn);
+            }
+            self.assets.text_pictures.frame_gpu(&mut self.assets.images, renderer, &gpu.device, &gpu.queue, &drawn);
+            self.text_pictures_drawn = drawn;
+        }
         for &key in &self.code_pictures_to_release {
             renderer.release_image(&gpu.device, key);
         }

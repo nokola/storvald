@@ -55,7 +55,7 @@ pub use draw::{Draw, DrawnShift, Fit, GradientKind, Sampling, TextAlign, draw, d
 pub use font_style::FontKey;
 pub use frame::{Frame, KeptFrame};
 pub use input::{Behavior, Buttons, CapturedMouse, Claim, Cx, DeadZone, Event, EventKind, EventList, EventListIntoIter, HoverPhase, Input, Key, KeyAction, MOUSE_ID, Mods, Phase, PointerSample, Tool, Touch};
-pub use layout::{FixedAdvance, LayoutBuffers, TextMeasure, layout, layout_into};
+pub use layout::{FixedAdvance, FoundPicture, LayoutBuffers, TextMeasure, layout, layout_into};
 pub use locale::{KeyName, Keys, Locale};
 pub use runtime::{AnimName, ArrangementName, WidgetAnimName, WidgetArrangementName, HandlerName, HasAnims, HasArrangements, Hook, TextStyleName, ThemeName};
 pub use page::{ArrangementId, BASE, BEHAVIOR_SLOTS, ChildPageBox, ChildPageName, WidgetArrangements, BUILTIN_BEHAVIORS, BehaviorSpec, ImageKey, ImageSlice, Images, Kind, KeyId, KEYS_ARROWS, KEYS_ENTER, KEYS_HOME_END, KEYS_SPACE, NO_IMAGE, NO_KEY, NO_NODE, NO_STR, NodeId, NodeName, Orientation, Page, Payload, PropKey, Color_Straight_Srgb_4xU8_RGBA, RichId, ScreenClass, Sentence, StaticPage, StyleFormat, StrId, TextPart, TextThemeDef, Value, Visibility};
@@ -64,8 +64,8 @@ pub use anim::{Easing, Finish, Motion};
 pub use runtime::{Resolved, Runtime, resolve, resolve_animated};
 pub use popup::{PopupAlign, PopupSide};
 pub use repeat::{RepeatName, RepeatNames, RowNames};
-pub use blocks::{BlockKind, Blocks, SourceByte};
-pub use rich::{FormatId, LineBox, LinkId, RichStr, RichText, Tap, TextFormat, TextRun};
+pub use blocks::{BlockKind, Blocks, PictureBox, SourceByte};
+pub use rich::{FormatId, LineBox, LinkId, RichStr, RichText, Tap, TextFormat, TextRun, picture_box_size};
 pub use surface::{CommandSurface, GpuSurface, PictureSurface, SurfaceAsk, SurfaceCommands, SurfaceDraw};
 pub use units::{Dp, EdgesEpx, EdgesPx, Epx, EpxPerDp, FINGER_MPX_PER_DP, Mpx, MpxPerPx, PointEpx, PointPx, Px, PxPerDp, PxPerEpx, RectEpx, RectPx, SizeDp, SizeEpx, SizePx, WholeSizePx};
 pub use widget::{Rows, Signals, Widget, WidgetCx, WidgetEvent, WidgetSet, WidgetShape};
@@ -430,6 +430,20 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
         let key = images.intern(path);
         images.release_lines.push((key, false)); // a code site never says `release=unused`
     }
+    // The build's pictures a Markdown file under the resource root names
+    // (`![words](res://…)`) join the table too: code shows the file
+    // (`set_markdown`), and its pictures show in the file's first frame.
+    #[cfg(feature = "markdown")]
+    for (path, file) in markdown_pictures(res_root, options.ignore_marker) {
+        let rel: &str = path.strip_prefix("res://").unwrap_or(&path);
+        if !res_root.join(rel).is_file() {
+            errors.push_str(&format!("{} shows the picture `{path}`, and there is no file at {}\n", file.display(), res_root.join(rel).display()));
+            continue;
+        }
+        let mut images = options.compile.images.expect("set above").borrow_mut();
+        let key = images.intern(&path);
+        images.release_lines.push((key, false)); // a Markdown file never says `release=unused`
+    }
     // The image table, dense by `ImageKey`: every path a `source=` named,
     // with the file's bytes for a `res://` asset and `None` for a picture
     // the host shows at runtime (`preview://brush`).
@@ -475,6 +489,50 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
         return Err(errors);
     }
     std::fs::write(out, source).map_err(|e| format!("{}: {e}", out.display()))
+}
+
+/// Every `res://` picture a Markdown file (`.md`) under `root` names
+/// (`![words](res://…)`), with the first file that names it, sorted by
+/// path. A folder fenced by `marker`, a folder whose name starts with a
+/// dot and a `target` folder are not read.
+///
+/// Needed so a Markdown file code shows finds its pictures in the build
+/// (`BuildOptions::res_root`). The skipped folders hold no file a
+/// program ships, and a build's `target` folder holds gigabytes.
+#[cfg(feature = "markdown")]
+fn markdown_pictures(root: &Path, marker: Option<&str>) -> Vec<(String, PathBuf)> {
+    let mut found: Vec<(String, PathBuf)> = Vec::new();
+    let mut folders: Vec<PathBuf> = vec![root.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        if marker.is_some_and(|marker| folder.join(marker).is_file()) {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(&folder) else { continue };
+        for entry in entries.flatten() {
+            let path: PathBuf = entry.path();
+            let name: String = entry.file_name().to_string_lossy().into_owned();
+            if path.is_dir() {
+                if !name.starts_with('.') && name != "target" {
+                    folders.push(path);
+                }
+                continue;
+            }
+            if !path.extension().is_some_and(|extension| extension == "md") {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(&path) else { continue };
+            for event in pulldown_cmark::Parser::new_ext(&text, pulldown_cmark::Options::ENABLE_TABLES) {
+                if let pulldown_cmark::Event::Start(pulldown_cmark::Tag::Image { dest_url, .. }) = event
+                    && dest_url.starts_with("res://")
+                    && !found.iter().any(|(picture, _)| *picture == *dest_url)
+                {
+                    found.push((dest_url.to_string(), path.clone()));
+                }
+            }
+        }
+    }
+    found.sort();
+    found
 }
 
 /// The nearest `marker` file in `file`'s folder or its parents, stopping

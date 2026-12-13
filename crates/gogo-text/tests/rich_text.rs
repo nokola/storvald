@@ -506,7 +506,7 @@ fn a_box_in_a_line_takes_its_room_and_sits_on_the_baseline() {
     static RUNS: [TextRun; 1] = [TextRun { len: 13, format: FormatId::FIRST }];
     static LOOKS: [TextFormat; 1] = [TextFormat::PLAIN];
     let rich: RichStr<'static> = RichStr::new(text, &RUNS, &LOOKS).expect("a rich text");
-    let with = |w: f32, h: f32, is_centered: bool| -> &'static [LineBox] { Box::leak(Box::new([LineBox { at: 6, node: NodeId::from_index(3), size: SizeEpx::new(w, h), is_centered }])) };
+    let with = |w: f32, h: f32, is_centered: bool| -> &'static [LineBox] { Box::leak(Box::new([LineBox { at: 6, node: NodeId::from_index(3), size: SizeEpx::new(w, h), is_centered, image: gogo_ui::NO_IMAGE, corner: gogo_ui::Epx::ZERO }])) };
     let shown = |boxes: &'static [LineBox], width: f32, is_wrapped: bool| ShownRich { rich: rich.with_boxes(boxes), font_size: size, rect: RectEpx::new(0.0, 0.0, width, 300.0), halign: TextAlign::Start, valign: TextAlign::Start, is_wrapped, font: None };
     let line: Epx = measure.measure("Press now", size, None, None).h;
     // On the baseline: its bottom where "P" ends.
@@ -540,6 +540,53 @@ fn a_box_in_a_line_takes_its_room_and_sits_on_the_baseline() {
     boxes.clear();
     measure.rich_boxes(shown(with(40.0, 12.0, false), (press + Epx(20.0)).0, true), &mut boxes);
     assert!(boxes[0].1.x <= Epx(0.5) && boxes[0].1.y > Epx(12.0), "on the second line's start: {:?}", boxes[0].1);
+}
+
+/// A picture in a line (Markdown's `![words](address)`) is made smaller
+/// to the line's width with its shape kept, and drawn where it is placed
+/// at that size; it holds no node for a layout to place; inside a link it
+/// is pressed as the link, though no word comes before it on its line.
+///
+/// Red when a picture runs past its line, is drawn at its own size where
+/// it was laid out smaller, is handed out as a node's box, or a link's
+/// picture cannot be pressed over its whole height.
+#[test]
+fn a_picture_in_a_line_is_made_smaller_to_the_width_and_pressed_as_its_link() {
+    let (e, _) = engine();
+    let engine: RefCell<TextEngine> = RefCell::new(e);
+    let measure: EpxMeasure<'_> = EpxMeasure { engine: &engine, px_per_epx: PxPerEpx(2.0), font: None, images: &[] };
+    let size: Epx = Epx(20.0);
+    let line: Epx = measure.measure("after", size, None, None).h;
+    let link: TextFormat = TextFormat { tap: Some(gogo_ui::Tap::Link(gogo_ui::LinkId(0))), ..TextFormat::PLAIN };
+    let mut rich: RichText = RichText::new();
+    rich.push_picture(gogo_ui::ImageKey::new(4), SizeEpx::new(400.0, 200.0), Epx(6.0), &link);
+    rich.push(" after");
+    let rich: RichStr<'static> = Box::leak(Box::new(rich)).as_rich_str();
+    let shown: ShownRich<'static> = ShownRich { rich, font_size: size, rect: RectEpx::new(0.0, 0.0, 100.0, 500.0), halign: TextAlign::Start, valign: TextAlign::Start, is_wrapped: true, font: None };
+    let measured: SizeEpx = measure.measure_rich(rich, size, Some(Epx(100.0)), None);
+    // On the baseline: its line keeps the letters' room below it.
+    assert!(measured.w <= Epx(100.5) && measured.h >= Epx(50.0) + line - Epx(1.0) && measured.h <= Epx(50.0) + line + size * 0.5, "the picture 100 by 50, `after` on the next line: {measured:?}");
+    let mut boxes: Vec<(NodeId, RectEpx)> = Vec::new();
+    measure.rich_boxes(shown, &mut boxes);
+    assert!(boxes.is_empty(), "a picture holds no node: {boxes:?}");
+    let in_label: RichInLabel<'_> = RichInLabel { rich, size: TextPx::from_epx(size, PxPerEpx(2.0)), font: None, px_per_epx: PxPerEpx(2.0), scale: 1.0 };
+    let (_, rects): (Vec<GlyphQuad>, Vec<RunRect>) = draw_rich(&mut engine.borrow_mut(), in_label, Some(Px(200.0)), Px(200.0));
+    let picture: &RunRect = rects.iter().find(|rect| rect.kind == RunRectKind::LineBox(0)).expect("the picture's place");
+    assert!((picture.w.0 - 200.0).abs() <= 0.5 && (picture.h.0 - 100.0).abs() <= 0.5, "200 by 100 pixels at 2 a unit: {picture:?}");
+    let mut places: Vec<(FormatId, RectEpx)> = Vec::new();
+    measure.rich_places(shown, &mut places);
+    let pressed: Vec<RectEpx> = places.iter().filter(|(format, _)| rich.format(*format).tap.is_some()).map(|(_, place)| *place).collect();
+    assert!(pressed.iter().any(|place| place.w >= Epx(99.0) && place.h >= Epx(49.0)), "the picture is pressed as its link: {places:?}");
+    // Words of a link, then its picture taller than them: the link is
+    // pressed up to the picture's top.
+    let mut tall: RichText = RichText::new();
+    tall.push_with("go ", &link);
+    tall.push_picture(gogo_ui::ImageKey::new(5), SizeEpx::new(40.0, 50.0), Epx::ZERO, &link);
+    let tall: RichStr<'static> = Box::leak(Box::new(tall)).as_rich_str();
+    places.clear();
+    measure.rich_places(ShownRich { rich: tall, ..shown }, &mut places);
+    let pressed: Vec<RectEpx> = places.iter().filter(|(format, _)| tall.format(*format).tap.is_some()).map(|(_, place)| *place).collect();
+    assert!(pressed.iter().any(|place| place.h >= Epx(49.0)), "words and a picture of one link, pressed up to the picture's top: {places:?}");
 }
 
 /// A run whose format is isolated lays out as its letters between U+2068

@@ -26,7 +26,6 @@ use gogo_ui::page::StaticPage;
 use gogo_ui::reload::{Refused, Reloader};
 use gogo_ui::{ArrangementId, Buttons, Color_Straight_Srgb_4xU8_RGBA, Draw, Event, EventList, ImageKey, Images, Input, KeptFrame, Key, Kind, Locale, MOUSE_ID, Mods, NodeId, NodeName, Orientation, Page, Phase, PropKey, RectEpx, Resolved, Runtime, ScreenClass, Touch, Value, hit, resolve};
 use gogo_ui::{EdgesEpx, Epx, EpxPerDp, PointEpx, Px, PxPerEpx, WholeSizePx};
-#[cfg(feature = "ads")]
 use gogo_ui::{SizeEpx, SizePx};
 
 /// Every picture an app's pages name or its code shows, with what the host
@@ -293,6 +292,9 @@ pub struct UiAssets {
     pub text: RefCell<TextEngine>,
     /// Every picture the pages name or code shows.
     pub images: ImageTable,
+    /// The pictures texts name by address (Markdown's `![words](address)`):
+    /// found for layout, loaded on a thread.
+    pub(crate) text_pictures: crate::text_pictures::TextPictures,
     /// The language every page shows: one table, shared by every page's
     /// runtime and handed to the renderer. `None` = the texts as the
     /// files have them.
@@ -334,6 +336,7 @@ impl UiAssets {
         UiAssets {
             text: RefCell::new(text),
             images,
+            text_pictures: crate::text_pictures::TextPictures::default(),
             locale: None,
             layout_news: std::cell::Cell::new(0),
             #[cfg(feature = "ads")]
@@ -385,30 +388,31 @@ impl UiAssets {
         EpxMeasure { engine: &self.text, px_per_epx, font: None, images: self.images.sizes() }
     }
 
-    /// What a page of these assets is laid out with: `measure`, and with
-    /// the cargo feature `ads` the ad service's banner sizes.
-    #[cfg(not(feature = "ads"))]
-    pub(crate) fn page_measure(&self, px_per_epx: PxPerEpx) -> EpxMeasure<'_> {
-        self.measure(px_per_epx)
-    }
-
-    /// What a page of these assets is laid out with: `measure`, and the
-    /// ad service's banner sizes.
-    #[cfg(feature = "ads")]
+    /// What a page of these assets is laid out with: `measure`, the
+    /// pictures its texts name by address, and with the cargo feature
+    /// `ads` the ad service's banner sizes.
     pub(crate) fn page_measure(&self, px_per_epx: PxPerEpx) -> PageMeasure<'_> {
-        PageMeasure { text: self.measure(px_per_epx), ads: &self.ads }
+        PageMeasure {
+            text: self.measure(px_per_epx),
+            images: &self.images,
+            text_pictures: &self.text_pictures,
+            #[cfg(feature = "ads")]
+            ads: &self.ads,
+        }
     }
 }
 
-/// `EpxMeasure` that also answers an `AdBanner` box's size, from the
-/// program's ad service.
-#[cfg(feature = "ads")]
+/// `EpxMeasure` that also finds the pictures a page's texts name by
+/// address, and answers an `AdBanner` box's size from the program's ad
+/// service.
 pub(crate) struct PageMeasure<'a> {
     text: EpxMeasure<'a>,
+    images: &'a ImageTable,
+    text_pictures: &'a crate::text_pictures::TextPictures,
+    #[cfg(feature = "ads")]
     ads: &'a crate::ads::Ads,
 }
 
-#[cfg(feature = "ads")]
 impl gogo_ui::layout::TextMeasure for PageMeasure<'_> {
     #[inline]
     fn measure(&self, text: &str, font_size: Epx, max_width: Option<Epx>, font: Option<&str>) -> SizeEpx {
@@ -456,15 +460,32 @@ impl gogo_ui::layout::TextMeasure for PageMeasure<'_> {
         self.text.image_size(key)
     }
 
+    fn find_picture(&self, address: &str, folder: Option<&std::path::Path>) -> gogo_ui::FoundPicture {
+        self.text_pictures.find(address, folder, self.images)
+    }
+
+    #[inline]
+    fn pictures_serial(&self) -> u64 {
+        self.text_pictures.serial()
+    }
+
+    #[cfg(feature = "ads")]
     fn ad_banner_size(&self, width: Option<Epx>) -> Option<SizeEpx> {
         self.ads.banner_size(width, self.text.px_per_epx)
     }
 
     /// Changes too when another ad service answers: its banners may be
     /// another size.
+    #[cfg(feature = "ads")]
     #[inline]
     fn identity(&self) -> u64 {
         self.text.identity() ^ self.ads.generation().wrapping_mul(0x9E37_79B9_7F4A_7C15)
+    }
+
+    #[cfg(not(feature = "ads"))]
+    #[inline]
+    fn identity(&self) -> u64 {
+        self.text.identity()
     }
 }
 
@@ -1266,6 +1287,26 @@ impl PageStack {
         }
     }
 
+    /// Adds to `out` the key of every picture of a text page `id` shows
+    /// this frame (Markdown's `![words](address)`), each once.
+    ///
+    /// Needed apart from `wanted_images_of`: those pictures come from
+    /// the texts' own store (`TextPictures::frame_gpu`), and only a page
+    /// with a rich text's picture pays for the walk.
+    #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
+    pub(crate) fn text_pictures_of(&self, id: PageId, out: &mut Vec<ImageKey>) {
+        let Some(page) = self.pages[id.0].as_ref() else { return };
+        for draw in &page.draws {
+            if let Draw::RichText { rich, .. } = draw {
+                for line_box in page.page.rich(*rich).boxes() {
+                    if line_box.is_picture() && !out.contains(&line_box.image) {
+                        out.push(line_box.image);
+                    }
+                }
+            }
+        }
+    }
+
     /// Two pages at once.
     ///
     /// WARNING: panics when `a` and `b` are the same page.
@@ -1752,5 +1793,57 @@ mod tests {
         }
         page.relayout(WholeSizePx::new(200, 100), PxPerEpx(1.0), &assets);
         assert_eq!(assets.take_layout_news() & PICTURE_LET_GO, 0, "a layout for a new size with nothing written lets nothing go");
+    }
+
+    /// A Label's Markdown shows the build's picture at the page's first
+    /// layout, found by its address through the page's measure; a file's
+    /// picture shows its words until it lands, then itself once the page
+    /// is laid out again.
+    ///
+    /// Red when a page's layout does not ask the program's pictures, or a
+    /// picture that landed never shows.
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn a_pages_markdown_finds_its_pictures_through_the_program() {
+        let keys: Images = Images::from_names(["res://map.png"]);
+        let map: ImageKey = ImageKey::from_index(0);
+        let mut assets: UiAssets = UiAssets::new(TextEngine::without_fonts(), ImageTable::new(keys, vec![None], vec![false], vec![Some(WholeSizePx::new(30, 20))]));
+        let compiled = gogo_ui::compile("View root {\n    Label notes wrap=true\n}\n", &|_| None);
+        assert!(!gogo_ui::has_errors(&compiled.diags), "{:?}", compiled.diags);
+        let mut page: PageUi = PageUi::new(compiled.page);
+        let notes: NodeId = page.page.find("notes").expect("notes");
+        let boxes = |page: &PageUi| -> (String, Vec<(ImageKey, gogo_ui::SizeEpx)>) {
+            let rich: gogo_ui::RichStr<'_> = page.runtime.rich_of(&page.page, notes).expect("a rich text");
+            (rich.text().to_string(), rich.boxes().iter().map(|line_box| (line_box.image, line_box.size)).collect())
+        };
+        page.set_markdown(notes, "A ![map](res://map.png).");
+        page.relayout(WholeSizePx::new(400, 300), PxPerEpx(1.0), &assets);
+        assert_eq!(boxes(&page), ("A \u{FFFC}.".to_string(), vec![(map, gogo_ui::SizeEpx::new(30.0, 20.0))]));
+
+        let folder: std::path::PathBuf = std::env::temp_dir().join(format!("turbodot_page_pictures_{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a scratch folder");
+        let mut png: Vec<u8> = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut png, 4, 2);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            encoder.write_header().expect("a png header").write_image_data(&[0; 32]).expect("the pixels");
+        }
+        std::fs::write(folder.join("lake.png"), png).expect("the picture's file");
+        page.set_markdown_in(notes, "Our ![lake](lake.png).", &folder);
+        page.relayout(WholeSizePx::new(400, 300), PxPerEpx(1.0), &assets);
+        assert_eq!(boxes(&page).0, "Our lake.", "its words while it loads");
+        let deadline: std::time::Instant = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !assets.text_pictures.take_landed(&mut assets.images) {
+            assert!(std::time::Instant::now() < deadline, "the picture never landed");
+            std::thread::yield_now();
+        }
+        assert!(page.runtime.is_picture_loading(&page.page), "the program lays this page out again");
+        page.runtime.dirty = true;
+        page.relayout(WholeSizePx::new(400, 300), PxPerEpx(1.0), &assets);
+        let (words, pictures) = boxes(&page);
+        assert_eq!((words.as_str(), pictures.len()), ("Our \u{FFFC}.", 1));
+        assert_eq!(pictures[0].1, gogo_ui::SizeEpx::new(4.0, 2.0));
+        let _ = std::fs::remove_dir_all(&folder);
     }
 }

@@ -6,6 +6,7 @@
 use crate::prop;
 use crate::prop::PropValue;
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::anim::{Channel, Easing, Finish, Motion, Player, Tween, get_pval, lerp_value, prop_lane};
@@ -988,6 +989,9 @@ pub struct Runtime {
     /// The rich text a Document's block is measured in when it is laid out
     /// but not shown, kept for its room.
     document_scratch: RichText,
+    /// `TextMeasure::pictures_serial` at the last frame: another number
+    /// writes again each text whose pictures were loading.
+    pictures_serial: u64,
     /// Each move a Document made of its offset to keep what it shows
     /// still (`lay_out_documents`), for the input's next tick to move a
     /// drag or a glide on it by as much.
@@ -1160,6 +1164,7 @@ impl Runtime {
             markdown_rich: RichText::new(),
             document_sources: Vec::new(),
             document_scratch: RichText::new(),
+            pictures_serial: 0,
             scroll_shifts: Vec::new(),
             resolved: Resolved::default(),
             retained: Retained::new(page),
@@ -1266,6 +1271,7 @@ impl Runtime {
             markdown_rich: _,
             document_sources: _,
             document_scratch: _,
+            pictures_serial: _,
             scroll_shifts: _,
             dirty: _,
             last_seat: _,
@@ -3240,7 +3246,7 @@ impl Runtime {
     /// place. A same-text write changes nothing.
     pub fn set_text(&mut self, page: &mut Page, node: NodeId, text: &str) {
         if page.nodes[node].kind == Kind::Document {
-            return self.set_document_source(node, text, false);
+            return self.set_document_source(node, text, false, None);
         }
         if !self.markdown_sources.is_empty() {
             self.forget_markdown(node);
@@ -3346,26 +3352,54 @@ impl Runtime {
     /// Document.
     #[cfg(feature = "markdown")]
     pub fn set_markdown(&mut self, page: &Page, node: impl NodeName, source: &str) {
-        self.set_markdown_by_id(page, node.node(), source)
+        self.set_markdown_by_id(page, node.node(), source, None)
     }
 
-    /// What `set_markdown` does, by the id of the node.
+    /// `set_markdown`, with the folder a picture's relative path is read
+    /// against: `![map](maps/north.png)` in a file of `C:/notes` shows
+    /// `C:/notes/maps/north.png`.
+    ///
+    /// Needed for a Markdown file the user opens: its pictures sit beside
+    /// it. With `set_markdown` a relative path shows the picture's words.
     #[cfg(feature = "markdown")]
-    fn set_markdown_by_id(&mut self, page: &Page, node: NodeId, source: &str) {
+    pub fn set_markdown_in(&mut self, page: &Page, node: impl NodeName, source: &str, folder: &Path) {
+        self.set_markdown_by_id(page, node.node(), source, Some(folder))
+    }
+
+    /// What `set_markdown` and `set_markdown_in` do, by the id of the
+    /// node.
+    #[cfg(feature = "markdown")]
+    fn set_markdown_by_id(&mut self, page: &Page, node: NodeId, source: &str, folder: Option<&Path>) {
         if page.nodes[node].kind == Kind::Document {
-            return self.set_document_source(node, source, true);
+            return self.set_document_source(node, source, true, folder);
         }
         assert!(page.nodes[node].kind == Kind::Label, "`set_markdown` shows Markdown on a Label or a Document, and node {node:?} is a {:?}", page.nodes[node].kind);
         match self.markdown_sources.iter_mut().find(|kept| kept.label == node) {
-            Some(kept) if kept.source == source => return,
+            Some(kept) if kept.source == source && kept.folder.as_deref() == folder => return,
             Some(kept) => {
                 kept.source.clear();
                 kept.source.push_str(source);
+                if kept.folder.as_deref() != folder {
+                    kept.folder = folder.map(Path::to_path_buf);
+                }
                 kept.is_owed = true;
             }
-            None => self.markdown_sources.push(MarkdownSource { label: node, source: source.to_string(), is_owed: true, theme: NO_STR }),
+            None => self.markdown_sources.push(MarkdownSource { label: node, source: source.to_string(), folder: folder.map(Path::to_path_buf), is_owed: true, theme: NO_STR, is_loading: false }),
         }
         self.dirty = true;
+    }
+
+    /// Whether a text of `page` waits for a picture that was loading when
+    /// it was written (`TextMeasure::find_picture` said `Loading`).
+    ///
+    /// Needed by a host whose picture landed: it lays out again only the
+    /// pages that wait for one.
+    pub fn is_picture_loading(&self, page: &Page) -> bool {
+        #[cfg(feature = "markdown")]
+        if self.markdown_sources.iter().any(|kept| kept.is_loading) {
+            return true;
+        }
+        page.documents.iter().any(|view| view.is_picture_loading())
     }
 
     /// Drops the Markdown code wrote on `label` (`set_markdown`): another
@@ -3398,12 +3432,12 @@ impl Runtime {
             return;
         }
         if page.nodes[node].kind == Kind::Document {
-            let Some(kept) = self.document_sources.iter_mut().find(|kept| kept.node == node) else { return self.set_document_source(node, more, true) };
+            let Some(kept) = self.document_sources.iter_mut().find(|kept| kept.node == node) else { return self.set_document_source(node, more, true, None) };
             kept.source.push_str(more);
             kept.is_markdown = true;
             kept.is_owed = true;
         } else {
-            let Some(kept) = self.markdown_sources.iter_mut().find(|kept| kept.label == node) else { return self.set_markdown_by_id(page, node, more) };
+            let Some(kept) = self.markdown_sources.iter_mut().find(|kept| kept.label == node) else { return self.set_markdown_by_id(page, node, more, None) };
             kept.source.push_str(more);
             kept.is_owed = true;
         }
@@ -3472,13 +3506,16 @@ impl Runtime {
     /// Keeps `source` as the text the Document `node` shows, Markdown or
     /// plain, for the next frame to read (`read_documents`). The same text
     /// written again changes nothing.
-    fn set_document_source(&mut self, node: NodeId, source: &str, is_markdown: bool) {
+    fn set_document_source(&mut self, node: NodeId, source: &str, is_markdown: bool, folder: Option<&Path>) {
         match self.document_sources.iter_mut().find(|kept| kept.node == node) {
-            Some(kept) if kept.source == source && kept.is_markdown == is_markdown => return,
+            Some(kept) if kept.source == source && kept.is_markdown == is_markdown && kept.folder.as_deref() == folder => return,
             Some(kept) => {
                 kept.source.clear();
                 kept.source.push_str(source);
                 kept.is_markdown = is_markdown;
+                if kept.folder.as_deref() != folder {
+                    kept.folder = folder.map(Path::to_path_buf);
+                }
                 kept.is_owed = true;
                 // Its places were places of the text before.
                 kept.selection = None;
@@ -3487,6 +3524,7 @@ impl Runtime {
             None => self.document_sources.push(DocumentSource {
                 node,
                 source: source.to_string(),
+                folder: folder.map(Path::to_path_buf),
                 is_markdown,
                 is_owed: true,
                 #[cfg(feature = "markdown")]
@@ -3578,6 +3616,7 @@ impl Runtime {
     fn block_looks(&self, page: &Page, theme: Option<&TextThemeDef>, code_background: Option<Color_Straight_Srgb_4xU8_RGBA>) -> crate::document::BlockLooks {
         let mut looks: crate::document::BlockLooks = crate::document::BlockLooks { code_plate: code_background, ..crate::document::BlockLooks::GOGO };
         let Some(theme) = theme else { return looks };
+        looks.picture = self.picture_looks(page, Some(theme));
         for part in [TextPart::CodeBlock, TextPart::QuoteBar, TextPart::Rule, TextPart::List, TextPart::Text] {
             for &(key, value) in theme.words(page, part) {
                 let value: Value = shown_for_key(page, self.variant, value, key);
@@ -3607,6 +3646,49 @@ impl Runtime {
         looks
     }
 
+    /// How a text in `theme` shows its pictures: its `picture` line's
+    /// words, in the shown variant, else gogo's.
+    fn picture_looks(&self, page: &Page, theme: Option<&TextThemeDef>) -> crate::blocks::PictureLooks {
+        let mut looks: crate::blocks::PictureLooks = crate::blocks::PictureLooks::GOGO;
+        let Some(theme) = theme else { return looks };
+        for &(key, value) in theme.words(page, TextPart::Picture) {
+            let value: Value = shown_for_key(page, self.variant, value, key);
+            match key {
+                PropKey::MaxWidth => looks.max_width = value.as_len(),
+                PropKey::MaxHeight => looks.max_height = value.as_len(),
+                PropKey::CornerRadius => looks.corner = value.as_len().unwrap_or(Epx::ZERO),
+                PropKey::Halign => {
+                    looks.halign = match value.word(page, key) {
+                        Some("center") => crate::draw::TextAlign::Center,
+                        Some("right") => crate::draw::TextAlign::End,
+                        _ => crate::draw::TextAlign::Start,
+                    }
+                }
+                _ => {}
+            }
+        }
+        looks
+    }
+
+    /// Notes that a picture a text was loading may have landed
+    /// (`TextMeasure::pictures_serial` changed): each Label whose Markdown
+    /// had one loading is read again, and each Document lays its blocks
+    /// with pictures out again, its view kept still.
+    ///
+    /// Needed so a picture shows as soon as it lands, not at the next
+    /// change of the text.
+    #[cold]
+    #[inline(never)]
+    fn pictures_landed(&mut self, page: &mut Page) {
+        #[cfg(feature = "markdown")]
+        for kept in self.markdown_sources.iter_mut().filter(|kept| kept.is_loading) {
+            kept.is_owed = true;
+        }
+        for view in page.documents.iter_mut() {
+            view.pictures_landed();
+        }
+    }
+
     /// The letters before an item of a list with no number: `theme`'s
     /// `list bullet=`, in the shown variant, else gogo's.
     #[cfg(feature = "markdown")]
@@ -3629,6 +3711,9 @@ impl Runtime {
         let mut views: Vec<crate::document::DocumentView> = std::mem::take(&mut page.documents);
         let mut scratch: RichText = std::mem::take(&mut self.document_scratch);
         let mut found: Vec<(FormatId, RectEpx)> = std::mem::take(&mut self.tap_scratch);
+        // Out of `self` while the views lay out: a view reads its text's
+        // folder, and its selection is written.
+        let mut sources: Vec<DocumentSource> = std::mem::take(&mut self.document_sources);
         for view in views.iter_mut() {
             let node: NodeId = view.node;
             let Some(&rect) = rects.get(node.index()) else { continue };
@@ -3665,6 +3750,9 @@ impl Runtime {
             let text_top: Epx = statics_bottom.map_or(Epx::ZERO, |bottom| bottom + spacing);
             let font: StrId = res.font(page, node).unwrap_or(NO_STR);
             let scroll: Epx = self.scroll.get(node.index()).map_or(Epx::ZERO, |offset| offset.y);
+            // Moved out while the view lays out, and back after: the view
+            // reads it, and the selection below writes its source.
+            let folder: Option<PathBuf> = sources.iter_mut().find(|kept| kept.node == node).and_then(|kept| kept.folder.take());
             let at: crate::document::ViewPlace<'_> = crate::document::ViewPlace {
                 measure: crate::document::Measure {
                     width: inner.w,
@@ -3677,6 +3765,7 @@ impl Runtime {
                 },
                 font: (font != NO_STR).then(|| &*page.strings[font]),
                 bullet: if looks.bullet == NO_STR { crate::document::BULLET } else { &page.strings[looks.bullet] },
+                folder: folder.as_deref(),
                 view_height: inner.h,
                 scroll,
                 text_top,
@@ -3686,7 +3775,7 @@ impl Runtime {
             let mut is_changed: bool = laid.is_changed;
             // The selection: what presses asked since the last frame, in
             // the blocks shown now, then the marks of its words.
-            if let Some(kept) = self.document_sources.iter_mut().find(|kept| kept.node == node)
+            if let Some(kept) = sources.iter_mut().find(|kept| kept.node == node)
                 && (kept.selection.is_some() || !kept.asks.is_empty() || view.marked_for.is_some())
             {
                 let was: Option<Selection> = kept.selection;
@@ -3713,8 +3802,12 @@ impl Runtime {
             if is_changed {
                 self.resolve_changes.rewritten.push(node);
             }
+            if let Some(kept) = sources.iter_mut().find(|kept| kept.node == node) {
+                kept.folder = folder;
+            }
         }
         page.documents = views;
+        self.document_sources = sources;
         self.document_scratch = scratch;
         self.tap_scratch = found;
     }
@@ -3728,7 +3821,7 @@ impl Runtime {
     /// parts' formats are the `Run`s' as this frame resolved them, and the
     /// layout measures the new letters in the same frame.
     #[cfg(feature = "markdown")]
-    fn write_markdowns(&mut self, page: &mut Page) {
+    fn write_markdowns(&mut self, page: &mut Page, text: &dyn TextMeasure) {
         let has_new_words: bool = self.markdown_words != self.sentence_words;
         // A text theme code picked since the last read: the text is read
         // again in it.
@@ -3753,7 +3846,16 @@ impl Runtime {
             kept.theme = theme.map_or(NO_STR, |theme| theme.name);
             let formats: crate::markdown::MarkdownFormats = self.markdown_formats(page, kept.label, theme.as_ref());
             crate::markdown::read_markdown(&kept.source, &formats, &mut blocks);
-            blocks.write_rich_with_bullet(&mut rich, self.bullet_of(page, theme.as_ref()));
+            let looks: crate::blocks::PictureLooks = self.picture_looks(page, theme.as_ref());
+            let folder: Option<&Path> = kept.folder.as_deref();
+            let is_loading: std::cell::Cell<bool> = std::cell::Cell::new(false);
+            let pictures = |address: &str| {
+                let found: crate::layout::FoundPicture = text.find_picture(address, folder);
+                is_loading.set(is_loading.get() | (found == crate::layout::FoundPicture::Loading));
+                looks.picture_box(found)
+            };
+            blocks.write_rich_with(&mut rich, self.bullet_of(page, theme.as_ref()), &pictures);
+            kept.is_loading = is_loading.get();
             self.set_rich_by_id(page, kept.label, rich.as_rich_str());
         }
         self.markdown_sources = sources;
@@ -3873,7 +3975,7 @@ impl Runtime {
 
     /// Stops the program for a box of `rich` that the Label `label` cannot
     /// show: one that holds no child of `label`, holds a `Run`, or holds a
-    /// child another box holds.
+    /// child another box holds. A picture's box holds no node.
     ///
     /// Needed at the write, where the mistake is: a node from elsewhere
     /// on the page would be placed in two places, and a child in two
@@ -3881,7 +3983,7 @@ impl Runtime {
     #[cold]
     #[inline(never)]
     fn check_code_boxes(page: &Page, label: NodeId, rich: RichStr<'_>) {
-        for (index, line_box) in rich.boxes().iter().enumerate() {
+        for (index, line_box) in rich.boxes().iter().enumerate().filter(|(_, line_box)| !line_box.is_picture()) {
             let node: NodeId = line_box.node;
             assert!(node.index() < page.nodes.len() && page.declared_parent(node) == label && page.nodes[node].kind != Kind::Run, "a box in a rich text holds a child of its Label that is no `Run`, and node {node:?} is not one of Label {label:?}");
             assert!(!rich.boxes()[..index].iter().any(|before| before.node == node), "a rich text places node {node:?} in two boxes: give each place a child of its own");
@@ -4601,7 +4703,10 @@ impl Runtime {
     ///
     /// Allocates nothing once each sentence has been built at its
     /// longest, but for the check of a new language's translations.
-    fn build_sentences(&mut self, page: &mut Page) {
+    // `text` finds the pictures of a Markdown text: with no `markdown`
+    // feature a sentence has none.
+    #[cfg_attr(not(feature = "markdown"), allow(unused_variables))]
+    fn build_sentences(&mut self, page: &mut Page, text: &dyn TextMeasure) {
         if page.sentences.is_empty() {
             return;
         }
@@ -4620,6 +4725,11 @@ impl Runtime {
             let sentence: Sentence = page.sentences[index];
             let theme: Option<TextThemeDef> = self.text_theme_of(page, sentence.label).copied();
             let formats: u64 = self.fill_run_formats(page, &sentence, theme.map_or(NO_STR, |theme| theme.name));
+            #[cfg(feature = "markdown")]
+            let looks: crate::blocks::PictureLooks = self.picture_looks(page, theme.as_ref());
+            // Another picture look builds a text with pictures again.
+            #[cfg(feature = "markdown")]
+            let formats: u64 = if sentence.is_markdown { formats ^ looks_key(&looks) } else { formats };
             let built: SentenceBuilt = self.sentences_built[index];
             let has_new_words: bool = built.words != self.sentence_words;
             if !has_new_words && built.formats == formats {
@@ -4652,15 +4762,16 @@ impl Runtime {
                 // A text with more of Markdown than a sentence goes
                 // through Markdown's reader, with the file's names.
                 #[cfg_attr(not(feature = "markdown"), allow(unused_mut))]
-                let mut build = |rich: &mut RichText, text: &str| -> Result<(), crate::sentence::SentenceError> {
+                let mut build = |rich: &mut RichText, words: &str| -> Result<(), crate::sentence::SentenceError> {
                     #[cfg(feature = "markdown")]
                     if let Some(parts) = &parts {
                         let mut names: SentenceNames<'_> = SentenceNames { runtime: self, page, sentence: &sentence };
-                        let read: Result<(), crate::sentence::SentenceError> = crate::markdown::read_markdown_in_file(text, parts, &mut names, &mut blocks);
-                        blocks.write_rich_with_bullet(rich, bullet);
+                        let read: Result<(), crate::sentence::SentenceError> = crate::markdown::read_markdown_in_file(words, parts, &mut names, &mut blocks);
+                        // A file's text shows the build's pictures alone.
+                        blocks.write_rich_with(rich, bullet, &|address: &str| looks.picture_box(text.find_picture(address, None)));
                         return read;
                     }
-                    crate::sentence::build_sentence(rich, text, run_format, value, child, &link)
+                    crate::sentence::build_sentence(rich, words, run_format, value, child, &link)
                 };
                 let read: Result<(), crate::sentence::SentenceError> = build(&mut rich, shown);
                 // The build checked the English sentence: only a
@@ -4795,12 +4906,17 @@ impl Runtime {
         }
     }
 
-    /// Writes into the page's rich text `rich` the room each of its boxes
-    /// took at the last layout (`size_line_boxes`).
+    /// Writes into the page's rich text `rich` the room each of its nodes'
+    /// boxes took at the last layout (`size_line_boxes`). A picture's box
+    /// keeps its picture's size.
     fn size_boxes(&self, page: &mut Page, rich: usize) {
         let count: usize = page.rich_texts.get(rich).map_or(0, |text| text.as_rich_str().boxes().len());
         for at in 0..count {
-            let node: NodeId = page.rich_texts[rich].as_rich_str().boxes()[at].node;
+            let line_box: crate::rich::LineBox = page.rich_texts[rich].as_rich_str().boxes()[at];
+            if line_box.is_picture() {
+                continue;
+            }
+            let node: NodeId = line_box.node;
             // A `gone` box takes no room. Its Label may have no box
             // left to place, which would keep the room it had.
             let room: crate::layout::BoxRoom = if self.resolved.gone(page, node) { crate::layout::BoxRoom::default() } else { self.retained_layout.box_room(node) };
@@ -5333,10 +5449,15 @@ impl Runtime {
             self.read_styles_again(page);
         }
         self.resolve_retained(page);
-        self.build_sentences(page);
+        let pictures_serial: u64 = text.pictures_serial();
+        if pictures_serial != self.pictures_serial {
+            self.pictures_serial = pictures_serial;
+            self.pictures_landed(page);
+        }
+        self.build_sentences(page, text);
         #[cfg(feature = "markdown")]
         if !self.markdown_sources.is_empty() {
-            self.write_markdowns(page);
+            self.write_markdowns(page, text);
         }
         if !self.document_sources.is_empty() {
             self.read_documents(page);
@@ -6130,6 +6251,9 @@ impl crate::markdown::FileNames for SentenceNames<'_> {
             out.push_box_with(node, format);
         }
     }
+
+    // The running program finds the build's pictures by their addresses.
+    fn picture(&mut self, _: &str) {}
 }
 
 /// Adds to `hasher` how `shown` is laid out: its size, its box, its
@@ -6162,6 +6286,14 @@ struct MarkdownSource {
     label: NodeId,
     #[cfg(feature = "markdown")]
     source: String,
+    /// The folder a picture's relative path is read against
+    /// (`Runtime::set_markdown_in`).
+    #[cfg(feature = "markdown")]
+    folder: Option<PathBuf>,
+    /// A picture of it was loading when it was last written: it is
+    /// written again when one lands (`Runtime::pictures_landed`).
+    #[cfg(feature = "markdown")]
+    is_loading: bool,
     /// Written since the last frame: the frame reads it.
     #[cfg(feature = "markdown")]
     is_owed: bool,
@@ -6177,6 +6309,9 @@ struct MarkdownSource {
 struct DocumentSource {
     node: NodeId,
     source: String,
+    /// The folder a picture's relative path is read against
+    /// (`Runtime::set_markdown_in`).
+    folder: Option<PathBuf>,
     /// Markdown (`set_markdown`), else plain text (`set_text`).
     is_markdown: bool,
     /// Written since the last frame: the frame reads it.
@@ -6189,6 +6324,16 @@ struct DocumentSource {
     /// What presses, drags and keys asked of the selection since the last
     /// frame (`Runtime::ask_select`).
     asks: Vec<SelectAsk>,
+}
+
+/// A key of `looks`, mixed into a text's key of its formats: another
+/// picture look builds a sentence with pictures again.
+#[cfg(feature = "markdown")]
+fn looks_key(looks: &crate::blocks::PictureLooks) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher: std::collections::hash_map::DefaultHasher = std::collections::hash_map::DefaultHasher::new();
+    [looks.max_width.map_or(-1.0, |w| w.0), looks.max_height.map_or(-1.0, |h| h.0), looks.corner.0].map(f32::to_bits).hash(&mut hasher);
+    hasher.finish()
 }
 
 /// What a sentence (`Page::sentences`) was last built for

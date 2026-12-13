@@ -16,7 +16,7 @@ license.workspace = true
 repository.workspace = true
 
 [features]
-default = ["window"]
+default = ["window", "web_pictures"]
 # Pages that run with no window and no GPU: `Program`, `Page`.
 ui = ["dep:gogo-text", "dep:serde", "dep:serde_json"]
 # A GPU device with no window (`Gpu`), and pages drawn to a `Picture`.
@@ -26,6 +26,11 @@ gpu = ["ui", "dep:gogo-wgpu", "dep:image", "dep:log", "dep:png", "dep:pollster",
 # engine's Android side (`android`, `panic`) and `start_on_android`.
 # Takes `gpu` with it.
 window = ["gpu", "dep:winit", "dep:jni", "dep:jiff", "dep:arboard", "dep:android_logger", "dep:windows-sys", "dep:windows"]
+# A text's pictures from the web (Markdown's `![words](https://…)`) load:
+# a web client (`ureq` on `rustls` with `aws-lc-rs`, its key exchange
+# post-quantum) with its own certificates. Without it a web
+# picture shows its words. Takes `gpu` with it.
+web_pictures = ["gpu", "dep:ureq"]
 # Pages may name `.webp` pictures. png and jpeg need no feature.
 webp = ["dep:image", "image/webp"]
 # Pages may name `.bmp` pictures.
@@ -65,6 +70,7 @@ pollster = { version = "1.0.1", optional = true }
 # (`Restorable`), written as JSON a person can read (`SavedPages`).
 serde = { version = "1.0.230", features = ["derive"], optional = true }
 serde_json = { version = "1.0.154", optional = true }
+ureq = { version = "3.6.0", default-features = false, features = ["rustls", "gzip"], optional = true }
 # The engine is the one that picks wgpu's backends: the default set here.
 # turbodot-wgpu is wgpu 31.0.1 with changes to its GL backend (fewer GPU
 # jobs a frame, two crashes fixed) and one to its Direct3D 12 backend (a
