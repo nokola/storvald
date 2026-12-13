@@ -174,3 +174,168 @@ fn a_task_lines_style_is_one_the_file_declares_for_a_check() {
     assert_eq!(codes(&page("task .S")), at_task_line("G3006"));
     assert!(codes(&page("task .A size=14")).is_empty());
 }
+
+/// A Label and the frame it is drawn in, for a test of its Markdown's
+/// tasks.
+struct LabelFx {
+    page: Page,
+    rt: Runtime,
+    input: Input,
+    kept: KeptFrame,
+    draws: Vec<Draw>,
+}
+
+impl LabelFx {
+    fn new(src: &str) -> LabelFx {
+        let c = compile(src, &|_| None);
+        assert!(!has_errors(&c.diags), "{:#?}", c.diags);
+        let rt: Runtime = Runtime::new(&c.page);
+        let mut fx: LabelFx = LabelFx { page: c.page, rt, input: Input::new(), kept: KeptFrame::default(), draws: Vec::new() };
+        fx.frame();
+        fx
+    }
+
+    fn frame(&mut self) {
+        self.input.tick(&self.page, &mut self.rt, self.kept.frame(), 0.0);
+        self.rt.tick(&mut self.page, 0.0);
+        self.kept.frame_retained(&mut self.rt, &mut self.page, VIEW, &FixedAdvance, &mut self.draws, None);
+    }
+
+    /// The nodes the task boxes of `name`'s text hold, in order.
+    fn task_nodes(&self, name: &str) -> Vec<NodeId> {
+        let rich: RichStr<'_> = self.rt.rich_of(&self.page, self.page.find(name).expect("the Label")).expect("a rich text");
+        rich.boxes().iter().filter(|line_box| line_box.task.is_some()).map(|line_box| line_box.node).collect()
+    }
+}
+
+const LABEL_PAGE: &str = r#"
+theme {
+    accent = #2060FF
+}
+View v {
+    Column col valign=top, halign=left {
+        Label notes width=300, font_size=20, font_color=#202020
+    }
+}
+"#;
+
+/// A Label's Markdown tasks are Checks: each task's box in the line
+/// holds a Check the box's size (0.8 of the text's), checked as its task
+/// is done, drawn with the native look: a checked one's check mark, an
+/// unchecked one's box edged in the text's color.
+///
+/// Red when a task's box holds no Check, a Check is not where its box
+/// is, or a Check's side is not its task's.
+#[test]
+fn a_labels_tasks_are_checks_in_their_lines() {
+    let mut fx: LabelFx = LabelFx::new(LABEL_PAGE);
+    let notes: NodeId = fx.page.find("notes").expect("the Label");
+    fx.rt.set_markdown(&mut fx.page, notes, "- [x] done\n- [ ] to do");
+    fx.frame();
+    let checks: Vec<NodeId> = fx.task_nodes("notes");
+    assert_eq!(checks.len(), 2, "a Check for each task");
+    assert!(checks.iter().all(|check| fx.page.nodes[*check].kind == gogo_ui::Kind::Check));
+    let rects: &[RectEpx] = fx.kept.frame().rects();
+    let label: RectEpx = rects[notes.index()];
+    for check in &checks {
+        let at: RectEpx = rects[check.index()];
+        assert_eq!((at.w, at.h), (Epx(16.0), Epx(16.0)), "the box's size");
+        assert!(at.x >= label.x && at.right() <= label.right() && at.y >= label.y && at.bottom() <= label.bottom(), "in the Label: {at:?} in {label:?}");
+    }
+    let marks: Vec<RectEpx> = fx.draws.iter().filter_map(|draw| match draw {
+        Draw::CheckMark { rect, .. } => Some(*rect),
+        _ => None,
+    }).collect();
+    assert_eq!(marks, vec![rects[checks[0].index()]], "the done task's Check alone is checked");
+    let edged: bool = fx.draws.iter().any(|draw| matches!(draw, Draw::Quad { rect, border_color, .. } if *rect == rects[checks[1].index()] && *border_color == Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020)));
+    assert!(edged, "the task to do: a box edged in the text's color");
+}
+
+impl LabelFx {
+    /// The rects of the check marks drawn.
+    fn marks(&self) -> Vec<RectEpx> {
+        self.draws.iter().filter_map(|draw| match draw {
+            Draw::CheckMark { rect, .. } => Some(*rect),
+            _ => None,
+        }).collect()
+    }
+
+    /// The plates drawn in `color`.
+    fn plates_in(&self, color: u32) -> Vec<RectEpx> {
+        self.draws.iter().filter_map(|draw| match draw {
+            Draw::Quad { rect, color: drawn, .. } if *drawn == Color_Straight_Srgb_4xU8_RGBA::opaque(color) => Some(*rect),
+            _ => None,
+        }).collect()
+    }
+}
+
+/// A Label's Checks follow its Markdown as code writes it again: a task
+/// ticked in the text shows checked in the next frame, a text with fewer
+/// tasks hides the Checks past them, and plain text hides them all.
+///
+/// Red when a Check keeps an old task's side, or a Check past the text's
+/// tasks still shows.
+#[test]
+fn a_labels_checks_follow_its_markdown() {
+    let mut fx: LabelFx = LabelFx::new(LABEL_PAGE);
+    let notes: NodeId = fx.page.find("notes").expect("the Label");
+    fx.rt.set_markdown(&mut fx.page, notes, "- [x] done\n- [ ] to do");
+    fx.frame();
+    let checks: Vec<NodeId> = fx.task_nodes("notes");
+    fx.rt.set_markdown(&mut fx.page, notes, "- [ ] done\n- [x] to do");
+    fx.frame();
+    assert_eq!(fx.task_nodes("notes"), checks, "the same Checks, task by task");
+    assert_eq!(fx.marks(), vec![fx.kept.frame().rects()[checks[1].index()]], "the second task is ticked now");
+    fx.rt.set_markdown(&mut fx.page, notes, "- [x] alone");
+    fx.frame();
+    assert_eq!(fx.task_nodes("notes"), vec![checks[0]]);
+    assert_eq!(fx.marks().len(), 1, "one Check shows");
+    assert!(fx.plates_in(0x2060FF).len() == 1, "one accent box: the second Check hides");
+    fx.rt.set_text(&mut fx.page, notes, "plain");
+    fx.frame();
+    assert!(fx.marks().is_empty() && fx.plates_in(0x2060FF).is_empty(), "plain text shows no Check");
+}
+
+/// A text theme's `task` line restyles its tasks' Checks, and a page's
+/// `theme { Check … }` reaches them as it reaches every Check; a theme
+/// variant that picks another text theme shows that one's Checks in the
+/// frame it turns.
+///
+/// Red when a task's Check does not wear its text theme's style, or a
+/// variant shows the other theme's Checks a frame late.
+#[test]
+fn a_tasks_check_wears_its_text_themes_style() {
+    let mut fx: LabelFx = LabelFx::new(
+        r#"
+style RedCheck for=Check, background=#FF0000
+style GreenCheck for=Check, background=#00FF00
+text_theme Reader {
+    task .RedCheck
+}
+text_theme Night {
+    task .GreenCheck
+}
+theme {
+    text_theme = Reader
+}
+theme dark {
+    text_theme = Night
+}
+View v {
+    Column col valign=top, halign=left {
+        Label notes width=300, font_size=20
+    }
+}
+"#,
+    );
+    let notes: NodeId = fx.page.find("notes").expect("the Label");
+    fx.rt.set_markdown(&mut fx.page, notes, "- [ ] one\n- [x] two");
+    fx.frame();
+    let red: Vec<RectEpx> = fx.plates_in(0xFF0000);
+    assert_eq!(red.len(), 2, "both tasks' Checks wear Reader's style: {red:?}");
+    assert!(fx.plates_in(0x00FF00).is_empty());
+    fx.rt.set_theme_variant(&fx.page, "dark");
+    fx.frame();
+    assert_eq!(fx.plates_in(0x00FF00).len(), 2, "Night's Checks, in the frame the variant turns");
+    assert!(fx.plates_in(0xFF0000).is_empty(), "Reader's Checks hide");
+}

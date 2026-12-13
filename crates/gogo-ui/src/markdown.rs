@@ -148,12 +148,48 @@ pub(crate) fn read_markdown_in_file(source: &str, formats: &MarkdownFormats, nam
     read(source, formats, Some(names), out, None)
 }
 
+/// The parts of Markdown past CommonMark that gogo reads: tables, a line
+/// through words (`~~words~~`) and tasks (`- [ ]`). One set, so
+/// `task_spots` finds the tasks the reader reads.
+const READ_OPTIONS: Options = Options::ENABLE_TABLES.union(Options::ENABLE_STRIKETHROUGH).union(Options::ENABLE_TASKLISTS);
+
+/// A task in Markdown (`- [ ]`, `- [x]`): whether it is done, and the
+/// byte of its `[` in the text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct TaskSpot {
+    pub(crate) mark: TaskMark,
+    pub(crate) at: u32,
+}
+
+/// The tasks of `source` into `out`, emptied first, in the order the
+/// reader reads them (`read_markdown`): task `i` is the text's `i`th
+/// task box.
+///
+/// Needed before a frame's resolve: a task's Check is made and set
+/// checked or not then, and the text itself is read after the resolve
+/// (docs/todo-richtext.md RT25).
+///
+/// WARNING: parses the whole text; call it once for each text code
+/// writes, never each frame.
+pub(crate) fn task_spots(source: &str, out: &mut Vec<TaskSpot>) {
+    out.clear();
+    // A text with no `[` holds no task: no parse.
+    if !source.contains('[') {
+        return;
+    }
+    for (event, bytes) in Parser::new_ext(source, READ_OPTIONS).into_offset_iter() {
+        if let Event::TaskListMarker(is_done) = event {
+            let at: u32 = u32::try_from(bytes.start).unwrap_or(u32::MAX);
+            out.push(TaskSpot { mark: if is_done { TaskMark::Done } else { TaskMark::ToDo }, at });
+        }
+    }
+}
+
 /// What `read_markdown` and `read_markdown_in_file` do.
 fn read<'a>(source: &'a str, formats: &'a MarkdownFormats, names: Option<&'a mut dyn FileNames>, out: &'a mut Blocks, sources: Option<&'a mut SourceMap>) -> Result<(), SentenceError> {
     out.clear();
     let mut reader: Reader<'a> = Reader { out, formats, source, names, sources, at: 0, is_exact: false, error: None, base: Base::Plain, quote_depth: 0, lists: [None; LISTS_KEPT], list_depth: 0, is_item_open: false, strong: 0, emphasis: 0, strikes: 0, links: 0, link: None, run_link: None, link_count: 0, written: [""; BOXES_COUNTED], box_count: 0, is_in_code_block: false, is_newline_owed: false, table_cells: 0, is_table_head: false, picture: None, picture_depth: 0, picture_words: String::new() };
-    let options: Options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
-    for (event, bytes) in Parser::new_ext(source, options).into_offset_iter() {
+    for (event, bytes) in Parser::new_ext(source, READ_OPTIONS).into_offset_iter() {
         reader.read(event, bytes);
     }
     match reader.error {

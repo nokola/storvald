@@ -19,6 +19,28 @@
 
 use crate::page::{NO_NODE, NodeId, Page};
 
+/// Nodes a host's text places itself, not its layout: the Checks of a
+/// Markdown text's tasks on a Label or a Document (docs/todo-richtext.md
+/// RT25), cloned from one template.
+///
+/// Needed apart from a repeat's rows: they sit last in their host's
+/// paint chain, so they are drawn and hit under it, clipped with it and
+/// over its words. A Label's sit in its layout chain too, where it places
+/// them in its lines; a Document's in none, so it never stacks them as
+/// its statics: it places them after its blocks' lay-out.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct TextPlaced {
+    pub(crate) host: NodeId,
+    /// Whether they sit in the host's layout chain too (a Label's).
+    pub(crate) is_laid_out: bool,
+    /// The template they were cloned from (`Page::task_templates`).
+    pub(crate) template: NodeId,
+    /// Every node cloned for the host from the template, kept for reuse:
+    /// node `i` holds the text's task `i`. The first `shown` show.
+    pub(crate) nodes: Vec<NodeId>,
+    pub(crate) shown: u32,
+}
+
 /// See the module doc.
 #[derive(Debug, Default)]
 pub struct PlacedTree {
@@ -35,6 +57,9 @@ pub struct PlacedTree {
     /// with the rest of a re-measured subtree), skipped by the walks
     /// that draw, hit and lay out.
     off: Vec<bool>,
+    /// Whether a node is one its host's text places (`TextPlaced`): the
+    /// tail of its host's paint chain, in no layout chain.
+    is_text_placed: Vec<bool>,
     /// Every shown node in paint order, parents before children: the
     /// walk `paint_subtree` of the root gives, written down once per
     /// `build`. A hit test reads it from the back at every move of the
@@ -70,6 +95,7 @@ impl Clone for PlacedTree {
         self.paint_first.clone_from(&from.paint_first);
         self.paint_next.clone_from(&from.paint_next);
         self.off.clone_from(&from.off);
+        self.is_text_placed.clone_from(&from.is_text_placed);
         self.paint_order.clone_from(&from.paint_order);
     }
 }
@@ -92,7 +118,9 @@ impl PlacedTree {
     /// away, then the nodes seated under it (a `Seat`), then a repeat's
     /// live rows in display order, then the repeat's other slots marked
     /// `off` — the order `Resolved::children` gave before the tables.
-    pub fn build(&mut self, page: &Page, seat: &[NodeId], repeat_rows: &[(NodeId, Vec<NodeId>)], raised: &[(NodeId, i32)]) {
+    /// The nodes a host's text places (`text_placed`) join its paint
+    /// chain last, and no layout chain.
+    pub(crate) fn build(&mut self, page: &Page, seat: &[NodeId], repeat_rows: &[(NodeId, Vec<NodeId>)], text_placed: &[TextPlaced], raised: &[(NodeId, i32)]) {
         let n: usize = page.nodes.len();
         for t in [&mut self.parent, &mut self.first, &mut self.next, &mut self.last] {
             t.clear();
@@ -135,6 +163,16 @@ impl PlacedTree {
                 if r.index() < n && self.off[r.index()] {
                     self.link(*repeat, *r);
                 }
+            }
+        }
+        // A node its host's text places joins no layout chain: kept out of
+        // pass 4 now, shown or not after it.
+        self.is_text_placed.clear();
+        self.is_text_placed.resize(n, false);
+        for group in text_placed {
+            for node in group.nodes.iter().filter(|node| node.index() < n) {
+                self.is_text_placed[node.index()] = true;
+                self.off[node.index()] = false;
             }
         }
         // Pass 4: everything still unlinked — a repeat's slots not shown
@@ -180,10 +218,90 @@ impl PlacedTree {
                 self.paint_next[prev.index()] = NO_NODE;
             }
         }
-        // The paint order, from the finished chains.
+        // Last, each host's text-placed nodes.
+        for (at, group) in text_placed.iter().enumerate() {
+            if !text_placed[..at].iter().any(|earlier| earlier.host == group.host) {
+                self.link_text_placed(group.host, text_placed);
+            }
+        }
+        self.write_paint_order();
+    }
+
+    /// Links the nodes `host`'s text places (`text_placed`'s groups for
+    /// `host`) as the tail of its paint chain, in place of the ones it
+    /// had, and writes the paint order again.
+    ///
+    /// Needed after the resolve: a Markdown text is read after it, and
+    /// only then does its host know which of its tasks' Checks show. The
+    /// layout's chains are not touched.
+    pub(crate) fn relink_text_placed(&mut self, host: NodeId, text_placed: &[TextPlaced]) {
+        if host.index() >= self.len() {
+            return;
+        }
+        self.link_text_placed(host, text_placed);
+        self.write_paint_order();
+    }
+
+    /// `relink_text_placed` without the paint order.
+    fn link_text_placed(&mut self, host: NodeId, text_placed: &[TextPlaced]) {
+        let n: usize = self.len();
+        // The ones linked before are the chain's tail: cut it there.
+        let mut tail: NodeId = NO_NODE;
+        let mut at: NodeId = self.paint_first[host.index()];
+        while at != NO_NODE && !self.is_text_placed[at.index()] {
+            tail = at;
+            at = self.paint_next[at.index()];
+        }
+        match tail {
+            NO_NODE => self.paint_first[host.index()] = NO_NODE,
+            _ => self.paint_next[tail.index()] = NO_NODE,
+        }
+        // A Label's: its layout chain's tail too.
+        let is_laid_out: bool = text_placed.iter().any(|group| group.host == host && group.is_laid_out);
+        let mut layout_tail: NodeId = NO_NODE;
+        if is_laid_out {
+            let mut at: NodeId = self.first[host.index()];
+            while at != NO_NODE && !self.is_text_placed[at.index()] {
+                layout_tail = at;
+                at = self.next[at.index()];
+            }
+            match layout_tail {
+                NO_NODE => self.first[host.index()] = NO_NODE,
+                _ => self.next[layout_tail.index()] = NO_NODE,
+            }
+        }
+        for group in text_placed.iter().filter(|group| group.host == host) {
+            for (place, node) in group.nodes.iter().enumerate().filter(|(_, node)| node.index() < n) {
+                let is_shown: bool = (place as u32) < group.shown;
+                let i: usize = node.index();
+                self.is_text_placed[i] = true;
+                self.off[i] = !is_shown;
+                self.parent[i] = host;
+                self.paint_next[i] = NO_NODE;
+                self.next[i] = NO_NODE;
+                if is_shown {
+                    match tail {
+                        NO_NODE => self.paint_first[host.index()] = *node,
+                        _ => self.paint_next[tail.index()] = *node,
+                    }
+                    tail = *node;
+                    if group.is_laid_out {
+                        match layout_tail {
+                            NO_NODE => self.first[host.index()] = *node,
+                            _ => self.next[layout_tail.index()] = *node,
+                        }
+                        layout_tail = *node;
+                    }
+                }
+            }
+        }
+    }
+
+    /// The paint order, from the finished chains.
+    fn write_paint_order(&mut self) {
         let mut order: Vec<NodeId> = std::mem::take(&mut self.paint_order);
         order.clear();
-        if n > 0 {
+        if !self.parent.is_empty() {
             order.extend(self.paint_subtree(NodeId::new(0)));
         }
         self.paint_order = order;

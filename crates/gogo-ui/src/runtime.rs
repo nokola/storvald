@@ -21,7 +21,7 @@ use crate::page::*;
 use crate::reload::{ShapeChange, Why, first_changed_node};
 use crate::repeat::RepeatName;
 use crate::rich::{FormatId, LinkId, NO_RICH, RichStr, RichText, Tap, TextFormat};
-use crate::tree::{Children, PlacedTree};
+use crate::tree::{Children, PlacedTree, TextPlaced};
 use crate::units::*;
 
 /// What the last resolve tells the retained layout, the retained draw
@@ -971,6 +971,19 @@ pub struct Runtime {
     /// frame reads it in the shown theme, and again when the theme
     /// changes. Empty on a page whose code writes none.
     markdown_sources: Vec<MarkdownSource>,
+    /// The Checks of each Label's and Document's Markdown tasks: a group
+    /// for each host and template (docs/todo-richtext.md RT25).
+    pub(crate) text_placed: Vec<TextPlaced>,
+    /// Each host's tasks, as its text was last scanned (`task_spots`).
+    #[cfg(feature = "markdown")]
+    task_spots: Vec<(NodeId, Vec<crate::markdown::TaskSpot>)>,
+    /// The hosts whose text changed since its tasks were scanned: scanned
+    /// before the next resolve (`prepare_task_checks`).
+    #[cfg(feature = "markdown")]
+    tasks_owed: Vec<NodeId>,
+    /// A host's Checks show or hide since the placed tree was built: the
+    /// next resolve builds it again.
+    is_text_placed_moved: bool,
     /// `sentence_words` when the Markdown was last read: another count
     /// reads every Markdown Label again.
     #[cfg(feature = "markdown")]
@@ -1156,6 +1169,12 @@ impl Runtime {
             link_labels: Vec::new(),
             rich_writes: 0,
             markdown_sources: Vec::new(),
+            text_placed: Vec::new(),
+            #[cfg(feature = "markdown")]
+            task_spots: Vec::new(),
+            #[cfg(feature = "markdown")]
+            tasks_owed: Vec::new(),
+            is_text_placed_moved: false,
             #[cfg(feature = "markdown")]
             markdown_words: 0,
             #[cfg(feature = "markdown")]
@@ -1263,6 +1282,14 @@ impl Runtime {
             link_labels: _,
             rich_writes: _,
             markdown_sources: _,
+            // The new page holds none of the old one's Checks: a text
+            // code writes again makes its own.
+            text_placed: _,
+            #[cfg(feature = "markdown")]
+            task_spots: _,
+            #[cfg(feature = "markdown")]
+            tasks_owed: _,
+            is_text_placed_moved: _,
             #[cfg(feature = "markdown")]
             markdown_words: _,
             #[cfg(feature = "markdown")]
@@ -3387,6 +3414,7 @@ impl Runtime {
             }
             None => self.markdown_sources.push(MarkdownSource { label: node, source: source.to_string(), folder: folder.map(Path::to_path_buf), is_owed: true, theme: NO_STR, is_loading: false }),
         }
+        self.owe_tasks(node);
         self.show_own_rich(page, node);
         self.dirty = true;
     }
@@ -3429,6 +3457,8 @@ impl Runtime {
     #[inline(never)]
     fn forget_markdown(&mut self, label: NodeId) {
         self.markdown_sources.retain(|kept| kept.label != label);
+        #[cfg(feature = "markdown")]
+        self.owe_tasks(label);
     }
 
     /// Adds `more`, Markdown, to the end of the text the Document or the
@@ -3459,6 +3489,7 @@ impl Runtime {
             kept.source.push_str(more);
             kept.is_owed = true;
         }
+        self.owe_tasks(node);
         self.dirty = true;
     }
 
@@ -3568,6 +3599,8 @@ impl Runtime {
                 asks: Vec::new(),
             }),
         }
+        #[cfg(feature = "markdown")]
+        self.owe_tasks(node);
         self.dirty = true;
     }
 
@@ -3896,6 +3929,7 @@ impl Runtime {
             blocks.write_rich_with(&mut rich, self.bullet_of(page, theme.as_ref()), &pictures);
             kept.is_loading = is_loading.get();
             self.set_rich_by_id(page, kept.label, rich.as_rich_str());
+            self.attach_label_tasks(page, kept.label);
         }
         self.markdown_sources = sources;
         self.markdown_blocks = blocks;
@@ -3903,6 +3937,140 @@ impl Runtime {
         // This frame's resolve has taken its rewrites: the layout reads
         // these from the frame's list.
         self.resolve_changes.rewritten.append(&mut self.pending_rewrites);
+    }
+
+    /// Notes that `host`'s text changed: its tasks are scanned again
+    /// before the next resolve (`prepare_task_checks`).
+    #[cfg(feature = "markdown")]
+    fn owe_tasks(&mut self, host: NodeId) {
+        if !self.tasks_owed.contains(&host) {
+            self.tasks_owed.push(host);
+        }
+    }
+
+    /// Scans each text that changed for its tasks (`task_spots`), and
+    /// makes and sets their Checks (`reserve_task_checks`).
+    ///
+    /// Needed before the resolve: a Check made after it would miss that
+    /// resolve's tables, and its `when selected` look would show a frame
+    /// late (docs/todo-richtext.md RT25).
+    #[cfg(feature = "markdown")]
+    fn prepare_task_checks(&mut self, page: &mut Page) {
+        let mut owed: Vec<NodeId> = std::mem::take(&mut self.tasks_owed);
+        for &host in &owed {
+            let at: Option<usize> = self.task_spots.iter().position(|(of, _)| *of == host);
+            let mut spots: Vec<crate::markdown::TaskSpot> = at.map(|at| std::mem::take(&mut self.task_spots[at].1)).unwrap_or_default();
+            let source: Option<&str> = self.markdown_sources.iter().find(|kept| kept.label == host).map(|kept| kept.source.as_str()).or_else(|| self.document_sources.iter().find(|kept| kept.node == host && kept.is_markdown).map(|kept| kept.source.as_str()));
+            match source {
+                Some(text) => crate::markdown::task_spots(text, &mut spots),
+                None => spots.clear(),
+            }
+            let cap: usize = if page.nodes[host].kind == Kind::Document { DOCUMENT_TASK_CHECKS } else { usize::MAX };
+            self.reserve_task_checks(page, host, &spots, cap);
+            match at {
+                Some(at) => self.task_spots[at].1 = spots,
+                None => self.task_spots.push((host, spots)),
+            }
+        }
+        owed.clear();
+        self.tasks_owed = owed;
+    }
+
+    /// Makes sure `host` has, for each template of the page, a Check for
+    /// each of its first `cap` tasks, and sets Check `i` checked as task
+    /// `i` is done.
+    ///
+    /// Needed for every template, not only the one the host's text theme
+    /// picks now: a theme variant may pick another, and the Checks of a
+    /// template are made and set before the resolve that first shows
+    /// them. Past `cap`, a task shows the drawn box.
+    #[cfg(feature = "markdown")]
+    fn reserve_task_checks(&mut self, page: &mut Page, host: NodeId, spots: &[crate::markdown::TaskSpot], cap: usize) {
+        let count: usize = spots.len().min(cap);
+        for at in 0..page.task_templates.len() {
+            let template: NodeId = page.task_templates[at];
+            let group: usize = match self.text_placed.iter().position(|group| group.host == host && group.template == template) {
+                Some(group) => group,
+                None if count == 0 => continue,
+                None => {
+                    self.text_placed.push(TextPlaced { host, is_laid_out: page.nodes[host].kind == Kind::Label, template, nodes: Vec::new(), shown: 0 });
+                    self.text_placed.len() - 1
+                }
+            };
+            while self.text_placed[group].nodes.len() < count {
+                let check: NodeId = self.clone_task_check(page, template, host);
+                self.text_placed[group].nodes.push(check);
+            }
+            for (place, spot) in spots.iter().take(count).enumerate() {
+                let check: NodeId = self.text_placed[group].nodes[place];
+                self.write_state(check, SELECTED, spot.mark == crate::rich::TaskMark::Done, false);
+            }
+            // Fewer tasks than before: the Checks past them hide.
+            if self.text_placed[group].shown as usize > count {
+                self.text_placed[group].shown = count as u32;
+                self.is_text_placed_moved = true;
+            }
+        }
+    }
+
+    /// A Check cloned from `template` for a task of `host`'s text: under
+    /// `host`, and taking no tap.
+    #[cfg(feature = "markdown")]
+    fn clone_task_check(&mut self, page: &mut Page, template: NodeId, host: NodeId) -> NodeId {
+        let check: NodeId = page.clone_subtree(template).root;
+        page.nodes[check].parent = host; // declared on purpose: the host its text places it in, in no node's children
+        self.grow(page);
+        self.write_prop_by_id(check, PropKey::Interactive, Value::VBool(false));
+        check
+    }
+
+    /// The template `host`'s tasks' Checks are cloned from: its text
+    /// theme's, else gogo's.
+    fn task_template_of(&self, page: &Page, host: NodeId) -> NodeId {
+        self.text_theme_of(page, host).map(|theme| theme.task_template).filter(|template| *template != NO_NODE).or_else(|| page.task_templates.first().copied()).unwrap_or(NO_NODE)
+    }
+
+    /// Hands the task boxes of `label`'s rich text their Checks: the box
+    /// of task `i` holds Check `i` of the group of the Label's template
+    /// now, and only those show.
+    ///
+    /// Needed after the Markdown is written: the boxes are made then, and
+    /// a theme variant may have picked another template since the Checks
+    /// were made.
+    fn attach_label_tasks(&mut self, page: &mut Page, label: NodeId) {
+        if !self.text_placed.iter().any(|group| group.host == label) {
+            return;
+        }
+        let template: NodeId = self.task_template_of(page, label);
+        let owned: RichId = self.owned_rich.get(label.index()).copied().unwrap_or(NO_RICH);
+        let mut shown: u32 = 0;
+        if owned != NO_RICH
+            && let Some(group) = self.text_placed.iter().find(|group| group.host == label && group.template == template)
+        {
+            for line_box in page.rich_texts[owned.index()].boxes_mut().iter_mut().filter(|line_box| line_box.task.is_some()) {
+                let Some(&check) = group.nodes.get(shown as usize) else { break };
+                line_box.node = check;
+                shown += 1;
+            }
+        }
+        self.show_text_placed(label, template, shown);
+    }
+
+    /// Shows the first `shown` Checks of `host`'s group for `template`
+    /// and hides its other groups', in this frame's placed tree too.
+    fn show_text_placed(&mut self, host: NodeId, template: NodeId, shown: u32) {
+        let mut is_moved: bool = false;
+        for group in self.text_placed.iter_mut().filter(|group| group.host == host) {
+            let now: u32 = if group.template == template { shown } else { 0 };
+            if group.shown != now {
+                group.shown = now;
+                is_moved = true;
+            }
+        }
+        if is_moved {
+            self.resolved.tree.relink_text_placed(host, &self.text_placed);
+            self.resolve_changes.has_rebuilt_tree = true;
+        }
     }
 
     /// The formats of Markdown on `node`, a Label or a Document: gogo's
@@ -5492,6 +5660,10 @@ impl Runtime {
         if self.styled_variant != self.variant {
             self.read_styles_again(page);
         }
+        #[cfg(feature = "markdown")]
+        if !self.tasks_owed.is_empty() {
+            self.prepare_task_checks(page);
+        }
         self.resolve_retained(page);
         let pictures_serial: u64 = text.pictures_serial();
         if pictures_serial != self.pictures_serial {
@@ -7059,9 +7231,19 @@ pub fn resolve(page: &Page, rt: &Runtime) -> Resolved {
     let mut r = resolve_ladder(page, rt);
     let mut touched: Vec<NodeId> = Vec::new();
     compose_anim(page, rt, &mut r, &mut touched);
-    r.tree.build(page, &r.seat, &r.repeat_rows, &r.raised);
+    r.tree.build(page, &r.seat, &r.repeat_rows, &rt.text_placed, &r.raised);
     r
 }
+
+/// The most tasks of a Document's text that get a Check
+/// (docs/todo-richtext.md RT25): a task past them shows the box gogo
+/// draws.
+///
+/// Needed as a bound: a Document's Checks are made before the resolve,
+/// one for each task, whether its block shows or not. 1024 Checks are a
+/// few hundred KB.
+#[cfg(feature = "markdown")]
+pub(crate) const DOCUMENT_TASK_CHECKS: usize = 1024;
 
 /// One property, one writer (decided 2026-08-30): an anim that owns a
 /// channel — playing, or a finished one whose end pose still stands — is
@@ -8344,9 +8526,10 @@ fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
     // The placed tree the walks read (`Resolved::tree`): rebuilt only when
     // something that shapes it moved — a seat, a repeat's rows, a raise,
     // the node count — else last resolve's tables stand.
-    let has_rebuilt_tree: bool = full || raised_changed || rows_changed || rt.retained.seat_moved || r.tree.len() != n;
+    let has_rebuilt_tree: bool = full || raised_changed || rows_changed || rt.retained.seat_moved || rt.is_text_placed_moved || r.tree.len() != n;
     if has_rebuilt_tree {
-        r.tree.build(page, &r.seat, &r.repeat_rows, &r.raised);
+        r.tree.build(page, &r.seat, &r.repeat_rows, &rt.text_placed, &r.raised);
+        rt.is_text_placed_moved = false;
     }
     // What shows now, per node — the live value a new play starts from.
     // Re-read for the nodes this resolve moved: the reached ones and

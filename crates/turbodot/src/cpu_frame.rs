@@ -344,7 +344,7 @@ impl CpuRenderer {
                         for run_rect in run_rects.iter() {
                             let RunRectKind::LineBox(index) = run_rect.kind else { continue };
                             let Some(line_box) = rich.boxes().get(index as usize) else { continue };
-                            let Some(mark) = line_box.task else { continue };
+                            let Some(mark) = line_box.task.filter(|_| !line_box.is_node()) else { continue };
                             let ink: [u8; 4] = rich.format(rich.format_at(line_box.at as usize)).color_in(*color).0;
                             let box_rect: [f32; 4] = [run_rect.x.0, run_rect.y.0, run_rect.w.0, run_rect.h.0];
                             let line: f32 = (run_rect.w.0 * TaskMark::LINE_SHARE).max(1.0);

@@ -3671,6 +3671,41 @@ For goal 5, PROPOSED by Claude, not agreed:
     written again). Checks: `a_text_themes_task_style_makes_the_checks_
     template`, `a_task_lines_style_is_one_the_file_declares_for_a_check`;
     3 compile unit tests now name the template.
+  - Step 4's shape, found while reading (Claude, 2026-12-13): a text's
+    Markdown is read after the frame's resolve (`write_markdowns`,
+    `lay_out_documents`), so a Check cloned there would miss that
+    resolve's tables, one frame late. So the Checks are made BEFORE:
+    `set_markdown` and `append_markdown` scan the text for task markers
+    (an upper bound: a marker in a block of code counts too) and clone
+    that many from the host's template (a Document at most
+    `DOCUMENT_TASK_CHECKS`, the most a view shows; past it a task shows
+    the drawn box). A theme variant that picks another template clones
+    again, before the resolve (`read_styles_again`). After the resolve
+    the run only hands Checks to tasks: the box's node, the Check's
+    `selected` written into this frame's look too, its place, and its
+    link into its host's PAINT chain (`PlacedTree`): draw and hit see it
+    under its host, clipped with it and over its text; the layout's
+    chains never hold it, so a Document never stacks it as a static. A
+    Label's task boxes keep their own size and middle (`fill_line_boxes`,
+    `place_line_boxes`); a Document writes its tasks' rects after its
+    blocks' lay-out. The renderers draw the drawn box only for a task box
+    with no node.
+  - Step 4, the Label's half, DONE 2026-12-13 (Claude): `task_spots`
+    (markdown.rs, the reader's own parser options) lists a text's tasks;
+    `prepare_task_checks` runs before the resolve for each text code
+    changed (`set_markdown`, `append_markdown`, `set_text`), and
+    `reserve_task_checks` makes Check `i` for task `i` in a group for
+    each template, setting it checked. `attach_label_tasks` hands a
+    Label's task boxes their Checks after the Markdown is written;
+    `PlacedTree::relink_text_placed` links the shown ones last in the
+    host's paint chain, and a Label's in its layout chain too (it places
+    them only when it has children there). A task's Check fills its box
+    (`fill_line_boxes`, `place_line_boxes`). Found: the declared-parent
+    lint wants the clone's parent write noted. Checks:
+    `a_labels_tasks_are_checks_in_their_lines`,
+    `a_labels_checks_follow_its_markdown`,
+    `a_tasks_check_wears_its_text_themes_style` (a variant's text
+    theme's Checks in the frame it turns).
 
 - P1 · <span style='color:lightgreen'>DONE</span> · **RT23: A picture the build holds never shows in a TurboDot text.**
   A picture the build holds (`res://…`) is decoded and sent to the GPU in

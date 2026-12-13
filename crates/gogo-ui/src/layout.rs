@@ -1363,7 +1363,9 @@ impl<'a> Lay<'a> {
             spill.extend_from_slice(boxes);
             spill.as_mut_slice()
         };
-        for line_box in filled.iter_mut().filter(|line_box| line_box.is_node()) {
+        // A task's Check keeps its box's own size and middle
+        // (`RichText::push_task`): the text theme's, not the Check's.
+        for line_box in filled.iter_mut().filter(|line_box| line_box.is_node() && line_box.task.is_none()) {
             line_box.is_centered = self.placement(line_box.node).valign == Align::Center;
             line_box.size = if self.gone(line_box.node) {
                 SizeEpx::ZERO
@@ -1455,6 +1457,13 @@ impl<'a> Lay<'a> {
         }
         for &(node, room) in &places {
             if only.is_some_and(|child| child != node) || self.gone(node) {
+                continue;
+            }
+            // A task's Check fills its box (`fill_line_boxes`).
+            if filled.iter().any(|line_box| line_box.node == node && line_box.task.is_some()) {
+                let rect: RectEpx = self.put_fitted(node, room);
+                self.written[node] = [true, true];
+                self.place_children(node, rect);
                 continue;
             }
             let m = self.margins(node);
