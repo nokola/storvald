@@ -1979,6 +1979,14 @@ For goal 5, PROPOSED by Claude, not agreed:
           HTML and math keep showing their source.
         - Claude's picks: all of P1 to P8, pictures first and tables
           after, each its own commit. PENDING - the user's word.
+        - DECIDED 2026-12-13 (the user): "3 allow by default / All the
+          rest lg. Go". P3 changed: a web picture loads with no word from
+          the program. Claude's note, decided with it for the user's
+          review: TurboDot has no web client, so it gains one (`ureq`, its
+          own certificates) behind a cargo feature on by default, which a
+          program turns off to load none; a download and a picture are
+          capped (bytes, pixels) so a picture from the web cannot take
+          the program's memory. P1, P2, P4 to P8 as proposed.
 
 - P3 · <span style='color:orange'>LATER</span> · **RT8: Editing.**
   Today an Input is one line of plain text; a key in it allocates 3 to
