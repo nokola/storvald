@@ -86,8 +86,8 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT13: Pictures and previews inside code | P3 | <span style='color:red'>TODO</span> the user 2026-12-11: an idea, its spelling "likely not final"; kept in view for every point | DESIGN | a comment that names a picture shows as its letters |
 | RT14: Bold and italic are drawn, not laid out | P3 | <span style='color:red'>TODO</span> the user 2026-12-12: "ok for now", look into it if needed | DESIGN | bold words sit a little tighter than a font's own bold face would set them |
 | RT15: A value's isolate marks in the text code reads | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the ideal way, isolation in the layout; built 2026-12-12 (`TextFormat::is_isolated`), GitHub's run green (`1c57e09`); was TODO | DESIGN | `text_of` returns two invisible letters around a sentence's value; a test that compares words fails |
-| RT16: A Label's first Markdown shows a frame late | P2 | <span style='color:red'>TODO</span> found 2026-12-13 while checking pictures; a fix PROPOSED by Claude | BUG | for one frame after code first shows Markdown on a Label, the Label keeps its old words and size |
-| RT17: A Row is as tall as its wrapping Label measured with no width | P2 | <span style='color:red'>TODO</span> found 2026-12-13 while checking pictures; a fix PROPOSED by Claude | BUG | a Label with a picture in a Row stands as tall as the whole picture, with empty room under the smaller picture it shows |
+| RT16: A Label's first Markdown shows a frame late | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build the fix; found 2026-12-13 while checking pictures; was TODO | BUG | for one frame after code first shows Markdown on a Label, the Label keeps its old words and size |
+| RT17: A Row is as tall as its wrapping Label measured with no width | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build the fix; found 2026-12-13 while checking pictures; was TODO | BUG | a Label with a picture in a Row stands as tall as the whole picture, with empty room under the smaller picture it shows |
 
 ## The points
 
@@ -2019,6 +2019,8 @@ For goal 5, PROPOSED by Claude, not agreed:
         - Built 2026-12-13 by Claude: pictures, P1 to P7. PENDING - P8
           (tables, strikethrough), its own commit; RT17, a picture's Label
           in a Row as tall as its whole picture.
+          - DECIDED 2026-12-13 (the user): RT16's and RT17's fixes first,
+            then P8 ("Build the fixes, then p8").
           - Markdown's reader keeps a picture's words and its address
             (`Blocks::push_picture`); one alone in its paragraph is a
             `BlockKind::Picture`; one with no words shows its file's name.
@@ -3212,6 +3214,7 @@ For goal 5, PROPOSED by Claude, not agreed:
   PROPOSED by Claude 2026-12-13: the first write reaches that frame's
   layout as a later write does. PENDING - the user's word.
   BUG, confidence high.
+  - DECIDED 2026-12-13 (the user): "Build the fixes, then p8".
 
 - P2 · <span style='color:red'>TODO</span> · **RT17: A Row is as tall as its wrapping Label measured with no width.**
   A Row asks each child its size with no width (`stack_min`,
@@ -3233,6 +3236,7 @@ For goal 5, PROPOSED by Claude, not agreed:
   height at the width it gives it, after it shares its width out.
   FanRust's rows change where a Label folds. PENDING - the user's word.
   BUG, confidence high.
+  - DECIDED 2026-12-13 (the user): "Build the fixes, then p8".
 
 ## What is out there
 
