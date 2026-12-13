@@ -1578,6 +1578,39 @@ For goal 5, PROPOSED by Claude, not agreed:
     together): the long text is a type of its own, asked by range; the
     list of blocks is built now, for the Markdown view and a reply; the
     tree and the mapped file wait for a program that needs them.
+  - PROPOSED by Claude 2026-12-12, for the user, not built: how a view
+    lays out only the blocks in view. Not decided while the user was
+    away: it is a new kind of node, days of work, and RT12's viewer
+    grows out of it.
+    - **A. A kind of its own, `Document`** (name not settled):
+      `Document notes markdown=true, width=fill, height=fill { Run h1
+      font_size=28 }` scrolls itself, and code writes
+      `host.ui.set_markdown(NAMES.notes, &file)` as for a Label. The engine
+      keeps each block's height (laid out, or guessed from its letters
+      and the width), lays out and draws the blocks in view only, keeps
+      what is in view still when a guess above it is corrected, and lays
+      out the rest while the program waits. A link in it is pressed as on
+      a Label.
+      - For: one line in the file and the call a Label takes; the engine
+        sees every block, so the scroll bar, the still view and a press
+        are right; RT12's selection, caret and code view grow from it.
+      - Against: the layout, the draw, the hit and the scroll learn a node
+        that holds many texts: the biggest change since the List.
+    - **B. A Scroll that gogo fills with a few Labels**: a space above,
+      some Labels, a space below; at each scroll the runtime gives the
+      Labels the blocks in view and sizes the spaces from the heights.
+      - For: a Label already lays out, draws and presses a link; less new
+        engine code.
+      - Against: a Label changes its text while the reader scrolls (a
+        layout of it in that frame); a corrected guess moves the content
+        unless the scroll is set back by hand; nodes the file never
+        wrote; RT12's selection across blocks would cross Labels.
+    - Claude's pick: A, the long-term way.
+    - Also for the user: the theme word for code's font (in the proposal
+      the user agreed to): gogo would read a page value of a fixed name
+      that the file never declares as gogo's. `Run code font=$mono`
+      already does it where the reader sees it. Proposed: no theme word;
+      a Markdown Label's `Run code` gives code its font.
 
 - P3 · <span style='color:orange'>LATER</span> · **RT8: Editing.**
   Today an Input is one line of plain text; a key in it allocates 3 to
