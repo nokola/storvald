@@ -79,8 +79,8 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); built 2026-12-11: a short label laid out once for its measures and its draw, a lay-out that answers every width that breaks its lines the same, `#bold` and `#italic` out of a lay-out's key; the user 2026-12-11 picked groups of paragraphs of a few KB (open point 12), built 2026-12-11; PENDING - how long kept lay-outs live: measured 2026-12-11 (today's rule makes a scroll of a long text wait 229 ms); the user 2026-12-12: build the proposed rule (drop by use), built 2026-12-12; GitHub's run of `6f3c2fc` green; was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
 | RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the list of blocks, built with RT9 overnight (step 5); the user 2026-12-09: gigabytes are left room for, megabytes are built; was TODO | DESIGN | a big file is laid out whole before its first line shows |
 | RT8: Editing | P3 | <span style='color:orange'>LATER</span> | DESIGN | an Input is one line of plain text |
-| RT9: Markdown and other text made at run time | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, `pulldown-cmark`; the reader in gogo, its feature on by default; the formats' defaults in gogo; the reader built 2026-12-12 (`read_markdown`, `Blocks`, `write_rich`); a Label that shows Markdown (`markdown=true`, `set_markdown`) built 2026-12-12 (`7278c91`); a press on a link built 2026-12-12 (`7bb5932`); GitHub's run of `fa57a44`: tests passed, perf red, causes in todo-perf.md PF17; PENDING - the view of the blocks in view, a theme word for code's font, one mark language for a file and code (PROPOSED 2026-12-12); was TODO | DESIGN | a Markdown file and an AI's reply show their stars |
-| RT10: A tap on a part of a text | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; the user 2026-12-09: a `Run` takes `url=` for a hyperlink; built 2026-12-12 overnight (step 4); GitHub's runs read, the list page's open accepted (the user 2026-12-12); `url=` with `on:activate=` and `event.prevent_default()` built 2026-12-12, GitHub's run green (`1c57e09`); links code writes and `on:run_activate=` built 2026-12-12 (`7bb5932`); GitHub's run of `5176b98`: tests passed, perf red, cause in todo-perf.md PF17; PENDING - Tab and Enter on a `Run`, a look for code's links, a link and its address in one call (PROPOSED 2026-12-12); was TODO | DESIGN | a link in a sentence is a Button between two Labels |
+| RT9: Markdown and other text made at run time | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, `pulldown-cmark`; the reader in gogo, its feature on by default; the formats' defaults in gogo; the reader built 2026-12-12 (`read_markdown`, `Blocks`, `write_rich`); a Label that shows Markdown (`markdown=true`, `set_markdown`) built 2026-12-12 (`7278c91`); a press on a link built 2026-12-12 (`7bb5932`); GitHub's run of `fa57a44`: tests passed, perf red, causes in todo-perf.md PF17; PENDING - the view of the blocks in view, a theme word for code's font, one mark language for a file and code (DECIDED 2026-12-12 by the user, building); was TODO | DESIGN | a Markdown file and an AI's reply show their stars |
+| RT10: A tap on a part of a text | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; the user 2026-12-09: a `Run` takes `url=` for a hyperlink; built 2026-12-12 overnight (step 4); GitHub's runs read, the list page's open accepted (the user 2026-12-12); `url=` with `on:activate=` and `event.prevent_default()` built 2026-12-12, GitHub's run green (`1c57e09`); links code writes and `on:run_activate=` built 2026-12-12 (`7bb5932`); GitHub's run of `5176b98`: tests passed, perf red, cause in todo-perf.md PF17; PENDING - Tab and Enter on a `Run`, a look for code's links, a link and its address in one call (DECIDED 2026-12-12 by the user, building); was TODO | DESIGN | a link in a sentence is a Button between two Labels |
 | RT11: Order of building | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): steps 2 to 5 in order, built overnight 2026-12-12; was TODO | DESIGN | — |
 | RT12: Storvald as a viewer and an editor of code and rich text | P2 | <span style='color:red'>TODO</span> the user 2026-12-11: "Not sure when exactly"; kept in view for every point | DESIGN | Storvald's window cannot show a source file to read, select and copy from |
 | RT13: Pictures and previews inside code | P3 | <span style='color:red'>TODO</span> the user 2026-12-11: an idea, its spelling "likely not final"; kept in view for every point | DESIGN | a comment that names a picture shows as its letters |
@@ -1877,6 +1877,7 @@ For goal 5, PROPOSED by Claude, not agreed:
       - Against: a text with blocks is one translation key, so a
         translator gets the whole text; a long help text belongs in a
         `.md` file per language, which code reads.
+      - DECIDED 2026-12-12 (the user): "yes to all three, build them. 4 - ok to keep as it was". Building.
     - PROPOSED by Claude 2026-12-12, not agreed: **keep the name
       `set_markdown`**, with a doc comment that says when it is read and
       what `text_of` and `rich_of` return until then. Against
@@ -1888,6 +1889,8 @@ For goal 5, PROPOSED by Claude, not agreed:
       on one call would say the others are immediate. It waits for the
       frame so a reply that grows word by word is read once a frame, not
       at every word.
+      - DECIDED 2026-12-12 (the user): "yes to all three, build them. 4 - ok to keep as it was": `set_markdown`
+        stays, with the doc comment.
 
 - P2 · <span style='color:red'>TODO</span> · **RT10: A tap on a part of a text.**
   USER SEES: a link in a sentence is a Button between two Labels today.
@@ -2154,6 +2157,7 @@ For goal 5, PROPOSED by Claude, not agreed:
       would hold a string, and formats are compared at every push);
       `LinkId`s handed out by the text (a handler matches a link by an
       id code chose).
+      - DECIDED 2026-12-12 (the user): "yes to all three, build them. 4 - ok to keep as it was". Building.
 
 - P2 · <span style='color:red'>TODO</span> · **RT11: Order of building.**
   PROPOSED by Claude, not agreed. Each is one unit with its own tests:
