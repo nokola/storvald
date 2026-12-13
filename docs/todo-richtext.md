@@ -84,10 +84,14 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT11: Order of building | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): steps 2 to 5 in order, built overnight 2026-12-12; was TODO | DESIGN | — |
 | RT12: Storvald as a viewer and an editor of code and rich text | P2 | <span style='color:red'>TODO</span> the user 2026-12-11: "Not sure when exactly"; kept in view for every point | DESIGN | Storvald's window cannot show a source file to read, select and copy from |
 | RT13: Pictures and previews inside code | P3 | <span style='color:red'>TODO</span> the user 2026-12-11: an idea, its spelling "likely not final"; kept in view for every point | DESIGN | a comment that names a picture shows as its letters |
-| RT14: Bold and italic are drawn, not laid out | P3 | <span style='color:red'>TODO</span> the user 2026-12-12: "ok for now", look into it if needed | DESIGN | bold words sit a little tighter than a font's own bold face would set them |
+| RT14: Bold and italic are drawn, not laid out | P3 | <span style='color:red'>TODO</span> the user 2026-12-12: "ok for now", look into it if needed; the user 2026-12-13: to be talked over after RT18 and RT20 are built (a real bold face from the system's fonts or a bundled one), with RT19 | DESIGN | bold words sit a little tighter than a font's own bold face would set them |
 | RT15: A value's isolate marks in the text code reads | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the ideal way, isolation in the layout; built 2026-12-12 (`TextFormat::is_isolated`), GitHub's run green (`1c57e09`); was TODO | DESIGN | `text_of` returns two invisible letters around a sentence's value; a test that compares words fails |
 | RT16: A Label's first Markdown shows a frame late | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13; <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build the fix; found 2026-12-13 while checking pictures; was TODO | BUG | for one frame after code first shows Markdown on a Label, the Label keeps its old words and size |
 | RT17: A Row is as tall as its wrapping Label measured with no width | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13; <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build the fix; found 2026-12-13 while checking pictures; GitHub's run of `42825b3`: tests passed, perf red (a page's first frame 3 to 7 % dearer), cause in todo-perf.md PF17; was TODO | BUG | a Label with a picture in a Row stands as tall as the whole picture, with empty room under the smaller picture it shows |
+| RT18: Drawn bold smears small letters | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): the outline bold, FanRust's text tool included; found 2026-12-13 in Storvald's skills page | BUG | at 14 px a bold word's letters are a pixel taller and wider all round, the holes in "e" and "a" filled in |
+| RT19: A word that turns bold keeps its width | P2 | <span style='color:red'>TODO</span> the user 2026-12-13: an idea, to be talked over after RT18 and RT20 are built, with RT14 | DESIGN | with a real bold face, a tab whose words turn bold when picked grows, and pushes or overlaps the tab beside it |
+| RT20: Rich text has no recipe, no example to run and no card | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build the tour's Text page, the recipes and the cards | DOC | a reader learns rich text, Markdown, text themes and the Document only from REFERENCE.md; nothing shows them running |
+| RT21: Code in Markdown is not in a monospace font | P3 | <span style='color:red'>TODO</span> PROPOSED by Claude 2026-12-13, not agreed | DESIGN | in Storvald's skills page, columns lined up with spaces inside a code block do not line up |
 
 ## The points
 
@@ -3207,6 +3211,10 @@ For goal 5, PROPOSED by Claude, not agreed:
   - The user, 2026-12-12: "ok for now, add it to tracker as P3 to
     investigate later if needed" (the overnight decision: color,
     underline, background, bold and italic only paint).
+  - The user, 2026-12-13: "Afterwards let's discuss having real bold,
+    if selected (e.g. from system fonts or bundled font)". Afterwards
+    means after RT18 (the outline bold) and RT20 (the tour's Text page)
+    are built. Talked over together with RT19 (room kept for bold).
 
 - P3 · <span style='color:lightgreen'>DONE</span> · **RT15: A value's isolate marks in the text code reads.**
   Today a sentence's `{$name}` is kept apart from the words around it
@@ -3338,6 +3346,91 @@ For goal 5, PROPOSED by Claude, not agreed:
     finds its answer kept). Storvald's full run 2,212 (the count gate passed once its count was written again: the controls page's first frame measures 253 nodes, 229 before, as a Row asks each child at the width it gives it; its allocations stay 386) passed, its
     packages run 1,889, FanRust's 2,877; clippy clean on changed
     lines.
+
+- P2 · <span style='color:red'>TODO</span> · **RT18: Drawn bold smears small letters.**
+  Today a bold word is the regular letters' pixels spread out by
+  `round(size × BOLD_GROW_PER_PX)` pixels, at least 1, on every side
+  (`embolden` in `crates/gogo-text/src/lib.rs`, called from
+  `parley_parts.rs`): at 14 px that is 1 pixel all round, up and down
+  too. swash, the library that draws the letters, can thicken a
+  letter's outline before it draws it (`Render::embolden`, FreeType's
+  way, which browsers use for a font with no bold face).
+  USER SEES: in Storvald's skills page (14 px) bold words look
+  smeared: letters a pixel taller and wider, the holes in "e" and "a"
+  filled in. FanRust's text tool draws its bold the same way.
+  Tried 2026-12-13: the outline bold at the same strength; the picture
+  of the skills page is clean (both pictures sent to the user). In
+  gogo-text only `a_run_is_drawn_bold_or_in_its_own_face` went red: it
+  checks the bold's size in pixels.
+  Check: a test that draws a bold word at 14 px and finds its letters
+  no taller than the regular ones.
+  BUG, confidence high.
+  - DECIDED 2026-12-13 (the user): "Yes, do outline bold, fanrust
+    change is ok too".
+
+- P2 · <span style='color:red'>TODO</span> · **RT19: A word that turns bold keeps its width.**
+  The user, 2026-12-13: "a 'reserve space for bold' that can ensure
+  when text switches from normal to bold it's length doesn't change
+  (will change by default). Can be useful for tabbed and other uis
+  where clicking on a tab to select it might change text to bold and
+  if no reserved space cause overlap."
+  Today a drawn bold never changes a word's width: bold only paints
+  (RT14), so nothing moves. It matters once a real bold face is laid
+  out (RT14), whose letters are wider: the words then take more room
+  when bold.
+  USER SEES, with a real bold face and no room kept: a row of tabs
+  where the picked tab's words turn bold; a click makes that tab wider,
+  and the tabs after it jump right, or the words run into the next tab.
+  Ways, to be weighed when talked over: a word on a Label that keeps
+  the room its words take in bold whether they are bold or not; or a
+  style that measures with the bold face and draws with either. Web
+  pages do it with a hidden bold copy of the words.
+  Check: a Row of two tabs; picking the first keeps the second where
+  it was.
+  DESIGN, confidence medium.
+
+- P2 · <span style='color:red'>TODO</span> · **RT20: Rich text has no recipe, no example to run and no card.**
+  REFERENCE.md describes every rich-text feature, and the docs test
+  builds its examples. COOKBOOK.md has no recipe for any of them; the
+  tour (`examples/tour`) shows only the help page's sentence with two
+  `Run` links; `docs/cards` has no card for `Document`, `Run` or
+  `text_theme`, and `Label.md` does not say a Label shows rich text or
+  Markdown.
+  USER SEES: someone who wants a link in a sentence, an AI's reply
+  shown as it arrives, or Markdown in the app's own colors finds no
+  "How do I" recipe and nothing to run and look at.
+  Plan, agreed 2026-12-13:
+  - one Text page in the tour (`cargo run -p turbodot-example-tour`):
+    a Document with a sample Markdown that uses every part (headings,
+    bold, italic, a line through, code, links, a quote, nested,
+    numbered and task lists, a code block, a rule, an aligned table, a
+    bundled picture and a web picture); a text theme for every part,
+    and a dark look with its own text theme behind a switch; a button
+    that streams a reply a few words at a time; a button that quotes
+    what the reader selected; a Label that shows Markdown; a sentence
+    with `Run` links;
+  - COOKBOOK recipes, their Rust cut from the tour, each with a tour
+    test;
+  - cards: `Document.md`, `Run.md`, `keyword/text_theme.md`, and rich
+    text and Markdown in `Label.md`.
+  Check: the tour's tests pass on the Text page; the docs test builds
+  every new example.
+  DOC, confidence high.
+  - DECIDED 2026-12-13 (the user): "build all thr tour, cookbook,
+    cards".
+
+- P3 · <span style='color:red'>TODO</span> · **RT21: Code in Markdown is not in a monospace font.**
+  A text theme's `code font=` names the font for code (RT9). Storvald
+  bundles only Roboto Regular, whose letters differ in width, and sets
+  no `code font=`.
+  USER SEES: in Storvald's skills page, text lined up in columns with
+  spaces inside a code block (make-todo's table shapes) does not line
+  up.
+  PROPOSED by Claude 2026-12-13, not agreed: bundle Roboto Mono
+  (Apache 2.0, one more font file) in Storvald and add
+  `code font=` to its text theme.
+  Check: a picture test of a code block whose columns line up.
+  DESIGN, confidence high.
 
 ## What is out there
 

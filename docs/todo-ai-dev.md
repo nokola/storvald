@@ -720,7 +720,13 @@ All rows PROPOSED.
   a user of the window meets.
   - A skill's text shows as written, with its `#` and `**`: nothing draws
     Markdown.
+    - Built 2026-12-13, not committed yet: a skill's text is a
+      `Document` that shows Markdown (`ui/skills_page.gogo`). Check:
+      `every_skill_can_be_picked_and_read_to_its_end`.
   - Text cannot be selected or copied.
+    - Built 2026-12-13 with the Markdown above, not committed yet: a
+      skill's text selects with the mouse and copies with Ctrl+C. The
+      list of skills' names still cannot.
   - The mouse wheel moves a `Scroll` and a `List` through TurboDot
     (`Ui::wheel`), because gogo pans them by touch only. gogo's own wheel
     round has not happened.
