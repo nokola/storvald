@@ -830,6 +830,33 @@ For goal 5, PROPOSED by Claude, not agreed:
       is kept on purpose (`Lay::inner_inset`): a zip of its arrays was
       not inlined where every node is measured, and cost a first frame
       0.14 %.
+    - GitHub's run of `0b76f48` (2026-12-12): compiling the controls page
+      −0.15 %, the rest within 0.1 %, and the perf job red for opening the
+      list page +0.59 % and opening it again +0.48 %: glibc's `memcmp`
+      alone (+10,775), gogo's own code −47. The third time today that
+      `memcmp` moved a count past the line on a push that did not touch
+      the code that calls it. A counter of call sites on this PC (a scratch
+      debugger tool) found the calls: opening the list page made 3,636,
+      of 3 bytes on average, nearly all from `set_items` matching field
+      names. Its key check searched each item's record for the key field
+      by name on every compare of its sort, and `item_refusal` searched
+      each bound field twice. Fixed in `5d3bf10`: each item's key field
+      is found once and kept with the item's index in the list the sort
+      already used (`Pool::by_key`), and a bound field is searched once.
+      On this PC opening the list page makes 1,664 `memcmp` calls and
+      4.8 % fewer of gogo's own instructions (1,198,907 to 1,141,008);
+      compiling and the first frames as they were; the perf suite's
+      allocation counts the same. Tried and dropped: a list of key places
+      of its own (one more allocation at each open, which the perf
+      suite's test refused), and field names compared without the C
+      library (more instructions on Windows, where `memcmp` is cheap).
+      - The user, 2026-12-12, while this was chased: "be careful of
+        preliminary optimization. If concerns about preliminary opt add
+        the item to tracker to review later and continue with next
+        features. Faster and more efficient to review and fix at end."
+        From now on a red perf job gets its cause named and goes into the
+        tracker with its numbers; one pass over them at the end of a
+        round. This fix was finished when the note came, so it stays.
   - Built 2026-12-12 by Claude (overnight, step 4): a box in a line, as
     decided above.
     - A sentence's `{name}` lays the Label's child `name` into its line
@@ -1899,6 +1926,30 @@ For goal 5, PROPOSED by Claude, not agreed:
     (FanRust's four tests that wrote it field by field call it now).
     Not built: a widget's own code cannot keep the address closed (it
     gets no page event); a page's handler of the widget's signal can.
+  - DECIDED by Claude 2026-12-12 (the user away), for the user's review,
+    found before building `on:run_activate=` for a run code writes:
+    - **Code gives the words of a link an id**:
+      `text.push_link("try again", LinkId(1), &link_format)`. A press on
+      those words sends the Label's `on:run_activate=` handler the id:
+      `Label status on:run_activate=retry` makes `Handler::Retry(LinkId)`.
+      The id is code's own, so code reads it as it likes (a row's
+      number, a place in a list of addresses).
+    - **An address can go with the id**:
+      `text.push_link_to("guide", LinkId(2), "https://…", &link_format)`.
+      After the page's handlers TurboDot opens the address, unless one of
+      them called `event.prevent_default()`: what a `Run`'s `url=` does.
+      Needed so a link in Markdown opens with no code at all: the reader
+      gives each link an id and keeps its address with the words.
+    - **One field says what a press on words presses**:
+      `TextFormat::tap` is `Option<Tap>`, `Tap::Run(node)` for a
+      sentence's `Run` and `Tap::Link(id)` for code's words, so a format
+      cannot be both.
+    - **A finger's 44 epx and "words that are no link keep a finger off"
+      hold for code's links as they do for a `Run`.**
+    - **Code's links have no `hovered` or `held` look yet**: a look
+      follows a node's states, and code's words are no node. A mouse over
+      them changes nothing on screen. A difference flagged for the user;
+      a later item, with Tab and Enter.
 
 - P2 · <span style='color:red'>TODO</span> · **RT11: Order of building.**
   PROPOSED by Claude, not agreed. Each is one unit with its own tests:
