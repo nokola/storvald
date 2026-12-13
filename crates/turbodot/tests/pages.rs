@@ -604,6 +604,55 @@ fn the_cpu_draws_each_run_of_a_rich_label_in_its_format() {
     assert!(count([0x00, 0x00, 0xFF]) > 300, "a run's blue background");
 }
 
+/// The CPU draws a task's box (Markdown's `- [ ]`, `- [x]`) as the GPU
+/// does: a square's outline in its letter's color with the plate inside,
+/// and for a task done a check mark through its lower middle.
+///
+/// Red when the CPU leaves a task's box out, fills it, or draws no check
+/// mark in a task done.
+#[cfg(all(feature = "gpu", target_os = "windows"))]
+#[test]
+fn the_cpu_draws_a_tasks_box_with_its_check_mark_once_done() {
+    const RED: [u8; 3] = [0xFF, 0x00, 0x00];
+    const GREEN: [u8; 3] = [0x00, 0xFF, 0x00];
+    const PLATE: [u8; 3] = [0x10, 0x10, 0x10];
+    let assets: UiAssets = assets();
+    let mut stack: PageStack = PageStack::new();
+    let id: PageId = stack.add(PageUi::new(page(RICH_LABEL)));
+    let mut rich: gogo_ui::RichText = gogo_ui::RichText::new();
+    rich.push_task(gogo_ui::TaskMark::ToDo, Epx(32.0), Epx::ZERO, &gogo_ui::TextFormat { color: Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0xFF0000)), ..gogo_ui::TextFormat::PLAIN });
+    rich.push(" to do ");
+    rich.push_task(gogo_ui::TaskMark::Done, Epx(32.0), Epx::ZERO, &gogo_ui::TextFormat { color: Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0x00FF00)), ..gogo_ui::TextFormat::PLAIN });
+    let words: NodeId = node(&stack, id, "words");
+    let page_ui: &mut PageUi = stack.get_mut(id);
+    page_ui.runtime.set_rich(&mut page_ui.page, words, rich.as_rich_str());
+    stack.frame(0.0, SIZE, EPX, &platform(), &assets);
+    let lists: Vec<(&[gogo_ui::Draw], &Page)> = stack.draws().into_iter().map(|(draws, page, _)| (draws, page)).collect();
+    let picture: turbodot::Picture = turbodot::debug_cpu_picture_of_lists(&lists, &mut assets.text.borrow_mut(), None, EPX, SIZE);
+    let at = |x: u32, y: u32| -> [u8; 3] { let pixel: [u8; 4] = picture.at(x, y); [pixel[0], pixel[1], pixel[2]] };
+    // Each box's edges, from the pixels in its color: left, top, right,
+    // bottom.
+    let edges = |color: [u8; 3]| -> [u32; 4] {
+        let shown: Vec<(u32, u32)> = (0..100).flat_map(|y| (0..380).map(move |x| (x, y))).filter(|&(x, y)| at(x, y) == color).collect();
+        assert!(shown.len() > 40, "a box in {color:?}: {} pixels", shown.len());
+        [shown.iter().map(|p| p.0).min().unwrap_or(0), shown.iter().map(|p| p.1).min().unwrap_or(0), shown.iter().map(|p| p.0).max().unwrap_or(0), shown.iter().map(|p| p.1).max().unwrap_or(0)]
+    };
+    // The check mark's lowest point, where its two strokes meet.
+    let corner_of_check = |[left, top, right, bottom]: [u32; 4]| -> (u32, u32) {
+        let [[_, _], [x, y], [_, _]] = gogo_ui::TaskMark::CHECK_POINTS;
+        (left + (x * (right - left) as f32).round() as u32, top + (y * (bottom - top) as f32).round() as u32)
+    };
+    let to_do: [u32; 4] = edges(RED);
+    assert!((30..=34).contains(&(to_do[2] - to_do[0] + 1)), "a square 32 pixels wide: {to_do:?}");
+    assert_eq!(at((to_do[0] + to_do[2]) / 2, (to_do[1] + to_do[3]) / 2), PLATE, "the plate inside a task's box");
+    let (x, y) = corner_of_check(to_do);
+    assert_eq!(at(x, y), PLATE, "no check mark in a task to do");
+    let done: [u32; 4] = edges(GREEN);
+    let (x, y) = corner_of_check(done);
+    assert_eq!(at(x, y), GREEN, "a check mark in a task done");
+    assert_eq!(at((done[0] + done[2]) / 2, done[1] + (done[3] - done[1]) / 5), PLATE, "the plate around a check mark, not a filled box");
+}
+
 /// The CPU draws a line through struck words (`~~words~~`), as the GPU
 /// does: a row of their red across most of the word, between its letters'
 /// top and bottom.

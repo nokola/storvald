@@ -19,9 +19,9 @@
 
 use pulldown_cmark::{CowStr, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
-use crate::blocks::{BlockKind, Blocks, SourceMap};
+use crate::blocks::{BlockKind, Blocks, SourceMap, TaskLook};
 use crate::page::Color_Straight_Srgb_4xU8_RGBA;
-use crate::rich::{LinkId, Tap, TextFormat};
+use crate::rich::{LinkId, Tap, TaskMark, TextFormat};
 use crate::sentence::{BOXES_COUNTED, SentenceError, is_name};
 use crate::units::Epx;
 
@@ -42,6 +42,8 @@ pub struct MarkdownFormats {
     pub link: TextFormat,
     /// A quote's words.
     pub quote: TextFormat,
+    /// A task's box (`- [ ]`, `- [x]`).
+    pub task: TaskLook,
 }
 
 impl MarkdownFormats {
@@ -49,7 +51,7 @@ impl MarkdownFormats {
     /// `color`: headings bold and bigger by a browser's ratios (2, 1.5,
     /// 1.17, 1, 0.83 and 0.67 of the text's size), code on a tint of the
     /// text's color, a link underlined in the text's color, a quote in
-    /// the text's color, dimmer.
+    /// the text's color, dimmer, a task's box 0.8 of the text's size.
     ///
     /// Needed from the text's own size and color, so the parts look right
     /// in a light theme and a dark one, in any size.
@@ -62,6 +64,7 @@ impl MarkdownFormats {
             code: TextFormat { background: Some(faded(CODE_TINT_SHARE)), ..TextFormat::PLAIN },
             link: TextFormat { is_underlined: true, ..TextFormat::PLAIN },
             quote: TextFormat { color: Some(faded(QUOTE_SHARE)), ..TextFormat::PLAIN },
+            task: TaskLook::new(font_size),
         }
     }
 }
@@ -262,7 +265,7 @@ impl<'a> Reader<'a> {
             Event::SoftBreak => self.words(" "),
             Event::HardBreak => self.words("\n"),
             Event::Rule => self.out.push_block(BlockKind::Rule),
-            Event::TaskListMarker(is_done) => self.words(if is_done { "☑ " } else { "☐ " }),
+            Event::TaskListMarker(is_done) => self.task(if is_done { TaskMark::Done } else { TaskMark::ToDo }),
         }
     }
 
@@ -617,6 +620,19 @@ impl<'a> Reader<'a> {
         if self.error.is_none() {
             self.error = Some(SentenceError { at, message });
         }
+    }
+
+    /// Adds a task's box (`- [ ]`, `- [x]`) and a space: its letter, "☐"
+    /// or "☑", which a writer shows as a box gogo draws, in the text
+    /// theme's `task` look.
+    fn task(&mut self, mark: TaskMark) {
+        self.open_block_if_none();
+        let format: TextFormat = self.format();
+        if let Some(sources) = &mut self.sources {
+            sources.note(self.out.letters().len(), self.at, self.is_exact);
+        }
+        self.out.push_task(mark, &self.formats.task, &format);
+        self.words(" ");
     }
 
     /// Starts a paragraph for words that come before any block: text

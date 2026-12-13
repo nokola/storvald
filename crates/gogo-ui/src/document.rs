@@ -708,8 +708,10 @@ impl DocumentView {
                 None => {
                     let rich: RichId = self.take_rich(rich_texts);
                     self.write_words(index, at, text, &mut rich_texts[rich.index()]);
+                    // A task in a list of bullets shows its box alone
+                    // (`Blocks::is_task`).
                     let marker: RichId = match kind {
-                        BlockKind::ListItem { number, .. } => {
+                        BlockKind::ListItem { number, .. } if number.is_some() || !self.blocks.is_task(index) => {
                             let marker: RichId = self.take_rich(rich_texts);
                             write_marker(number, at.bullet, &mut rich_texts[marker.index()]);
                             marker
@@ -846,7 +848,7 @@ impl DocumentView {
             && let Some(picture) = self.blocks.pictures_of(index).first()
             && let Some(shown) = self.looks.picture.picture_box(text.find_picture(self.blocks.picture_address(picture), at.folder))
         {
-            let line_box: crate::rich::LineBox = crate::rich::LineBox { at: 0, node: crate::page::NO_NODE, size: shown.size, is_centered: false, image: shown.image, corner: shown.corner };
+            let line_box: crate::rich::LineBox = crate::rich::LineBox { at: 0, node: crate::page::NO_NODE, size: shown.size, is_centered: false, image: shown.image, corner: shown.corner, task: None };
             return crate::rich::picture_box_size(&line_box, Some(self.words_width(kind))).h;
         }
         if let BlockKind::TableRow { .. } = kind {
@@ -1455,7 +1457,7 @@ pub(crate) fn push_draws(view: &DocumentView, origin: PointEpx, look: &DocumentL
                 crate::draw::push_shown(out, Draw::Quad { rect: plate, color: rule, corner: Epx::ZERO, border: Epx::ZERO, border_color: no_border });
                 continue;
             }
-            BlockKind::ListItem { .. } => {
+            BlockKind::ListItem { .. } if shown.marker != NO_RICH => {
                 let room: Epx = (list_indent - em * MARKER_GAP_EM).max(Epx::ZERO);
                 let marker: RectEpx = RectEpx { x: words.x - list_indent, y: words.y, w: room, h: words.h };
                 crate::draw::push_shown(out, Draw::RichText { rect: marker, rich: shown.marker, font_size: look.font_size, scale: 1.0, color: look.color, halign: TextAlign::End, valign: TextAlign::Start, wrap: false, font: look.font });
@@ -1477,7 +1479,8 @@ pub(crate) fn push_draws(view: &DocumentView, origin: PointEpx, look: &DocumentL
                 }
                 crate::draw::push_shown(out, thin(RectEpx { x: words.right() + view.measure.table_pad, w: TABLE_BORDER, ..plate }));
             }
-            BlockKind::Paragraph | BlockKind::Heading(_) | BlockKind::Line | BlockKind::Picture => {}
+            // A task's item, with no bullet: its box is in its words.
+            BlockKind::ListItem { .. } | BlockKind::Paragraph | BlockKind::Heading(_) | BlockKind::Line | BlockKind::Picture => {}
         }
         for mark in &view.marks[shown.marks.0 as usize..shown.marks.1 as usize] {
             crate::draw::push_shown(out, Draw::Quad { rect: RectEpx { x: words.x + mark.x, y: words.y + mark.y, ..*mark }, color: look.selection, corner: Epx::ZERO, border: Epx::ZERO, border_color: no_border });

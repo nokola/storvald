@@ -4,6 +4,13 @@
 Inc. Licensed under the Apache License, Version 2.0: see `LICENSE-APACHE`
 beside this crate's `Cargo.toml`.
 
-It is the same file as `assets/Fonts/Roboto Regular.ttf` at the top of the
-repository. The copy is here because `storvald` carries its font inside
-the program, and a crates.io package holds this crate's folder alone.
+`Roboto Mono Regular.ttf` is Google's Roboto Mono 3.001, unchanged.
+Copyright 2015 The Roboto Mono Project Authors. Licensed under the SIL
+Open Font License, Version 1.1: see `OFL.txt` beside it. Its letters are
+all one width: a skill's code shows in it, so text lined up in columns
+stays lined up.
+
+They are the same files as `assets/Fonts/Roboto Regular.ttf` and
+`assets/Fonts/Roboto Mono Regular.ttf` at the top of the repository.
+The copies are here because `storvald` carries its fonts inside the
+program, and a crates.io package holds this crate's folder alone.

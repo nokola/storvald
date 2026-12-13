@@ -1,4 +1,4 @@
-The looks of a rich text's parts, written once: its headings (`h1` to `h6`), `code`, `link`, `quote` and list bullets, and on a Document its blocks of code (`code_block`), quote bars, rules, list indents, pictures and tables. A part it writes nothing for keeps gogo's look, made from the text's own size and color. A page picks one with `theme { text_theme = Reader }`, a box with `theme text_theme=Reader`, a Label or a Document with `text_theme=Reader`; the nearest pick wins.
+The looks of a rich text's parts, written once: its headings (`h1` to `h6`), `code`, `link`, `quote`, list bullets and tasks' boxes (`task`), and on a Document its blocks of code (`code_block`), quote bars, rules, list indents, pictures and tables. A part it writes nothing for keeps gogo's look, made from the text's own size and color. A page picks one with `theme { text_theme = Reader }`, a box with `theme text_theme=Reader`, a Label or a Document with `text_theme=Reader`; the nearest pick wins.
 
 ```
 text_theme Reader spacing=12 {

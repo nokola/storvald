@@ -333,8 +333,8 @@ impl FixedAdvance {
         if let Some(boxes) = boxes {
             for (index, on_line, x) in placed {
                 let line_box: LineBox = line_boxes[index];
-                // A picture's box holds no node to place.
-                if line_box.is_picture() {
+                // A picture's box and a task's hold no node to place.
+                if !line_box.is_node() {
                     continue;
                 }
                 let top: Epx = heights[..on_line].iter().fold(Epx::ZERO, |sum, h| sum + *h);
@@ -696,7 +696,7 @@ pub(crate) struct BoxRoom {
 const LINE_BOXES_ON_STACK: usize = 8;
 
 /// A box with no node: what the stack's room holds before it is filled.
-const NO_LINE_BOX: LineBox = LineBox { at: 0, node: NO_NODE, size: SizeEpx::ZERO, is_centered: false, image: NO_IMAGE, corner: Epx::ZERO };
+const NO_LINE_BOX: LineBox = LineBox { at: 0, node: NO_NODE, size: SizeEpx::ZERO, is_centered: false, image: NO_IMAGE, corner: Epx::ZERO, task: None };
 
 /// The tables a layout pass fills (`Lay`) and its caller keeps between
 /// passes, so a second pass allocates nothing.
@@ -1363,7 +1363,7 @@ impl<'a> Lay<'a> {
             spill.extend_from_slice(boxes);
             spill.as_mut_slice()
         };
-        for line_box in filled.iter_mut().filter(|line_box| !line_box.is_picture()) {
+        for line_box in filled.iter_mut().filter(|line_box| line_box.is_node()) {
             line_box.is_centered = self.placement(line_box.node).valign == Align::Center;
             line_box.size = if self.gone(line_box.node) {
                 SizeEpx::ZERO
@@ -1450,7 +1450,7 @@ impl<'a> Lay<'a> {
             self.box_room.clear();
             self.box_room.resize(self.page.nodes.len(), BoxRoom::default());
         }
-        for line_box in filled.iter().filter(|line_box| !line_box.is_picture()) {
+        for line_box in filled.iter().filter(|line_box| line_box.is_node()) {
             self.box_room[line_box.node] = BoxRoom { size: line_box.size, is_centered: line_box.is_centered };
         }
         for &(node, room) in &places {

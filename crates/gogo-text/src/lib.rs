@@ -1829,7 +1829,7 @@ impl TextMeasure for EpxMeasure<'_> {
             for rect in rects {
                 if let RunRectKind::LineBox(index) = rect.kind
                     && let Some(line_box) = shown.rich.boxes().get(index as usize)
-                    && !line_box.is_picture()
+                    && line_box.is_node()
                 {
                     boxes.push((line_box.node, RectEpx::new(rect.x.0 / scale, rect.y.0 / scale, rect.w.0 / scale, rect.h.0 / scale)));
                 }

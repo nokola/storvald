@@ -337,7 +337,7 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
   (decided 2026-12-13) — the looks of a rich text's parts, at the top of
   a file: one line a part, from a closed list (`h1` to `h6`, `code`,
   `link`, `quote`, `code_block`, `quote_bar`, `rule`, `list`,
-  `picture`, `table`), each
+  `picture`, `table`, `task`), each
   taking its own closed words (G6009; REFERENCE "Text themes"). Picked
   with `text_theme = <Name>` in a `theme { }` block (every Label and
   Document; a variant's block picks for that variant), a subtree's
@@ -890,6 +890,11 @@ no `on:change`; every named `choice` with no `on:change`; and every name
 a placement wires a widget's signal to (`Toolbar tools on:saved=Save`
 gives `Handler::Save`). The variant of a signal with a value carries it
 (`on:value_changed=VolumeChanged` gives `Handler::VolumeChanged(f64)`);
+so does the variant a node's own `on:change=` or `on:edit=` names: a
+Check's, a Toggle's or a toggle Button's new side
+(`Toggle mute on:change=MuteChanged` gives `Handler::MuteChanged(bool)`),
+a Slider's or a slider behavior's number (`Handler::SizeChanged(f32)`),
+while a node's own name carries nothing;
 a handler written in a `repeat`'s row carries the row's place first, a
 node's line and a wired signal alike (`Handler::CellPicked(2)`,
 `Handler::AmountChanged(2, 19)`; `Runtime::row_of` gives the place from a

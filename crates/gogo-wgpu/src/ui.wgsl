@@ -4,7 +4,8 @@
 // 3 radial gradient, 4 glyph (atlas coverage × color), 5 image (texture ×
 // tint), 6 conic gradient (sweep about the center), 7 arc stroke
 // (params: thickness, from radians, kind, sweep radians), 8 rect with
-// per-corner radii (sent in the uv slot: tl, tr, br, bl).
+// per-corner radii (sent in the uv slot: tl, tr, br, bl), 9 check mark
+// (params: thickness; two strokes across the quad).
 // Anti-aliased by a signed distance in the fragment stage.
 
 struct Screen {
@@ -159,6 +160,14 @@ fn fs_plain(in: VsOut) -> @location(0) vec4<f32> {
     return select(select(rect_pm, glyph_pm, kind == 4.0), image_cut, kind == 5.0);
 }
 
+// How far `p` is from the segment `a` to `b`.
+fn segment_distance(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
+    let pa = p - a;
+    let ba = b - a;
+    let h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+    return length(pa - ba * h);
+}
+
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     // Arc-wedge mask: only fragments whose angle about the wedge center
@@ -222,6 +231,18 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         }
         let pm = vec4<f32>(in.color.rgb * in.color.a, in.color.a);
         return pm * clamp(0.5 - ring, 0.0, 1.0) * dash_cov;
+    }
+    if (kind == 9.0) {
+        // A check mark: two strokes of `thickness` through three points
+        // at shares of the quad, down to the middle one, then up. The
+        // points are gogo-ui's `TaskMark::CHECK_POINTS`: keep the two the
+        // same.
+        let a = vec2<f32>(0.22, 0.52) * in.size;
+        let b = vec2<f32>(0.42, 0.72) * in.size;
+        let c = vec2<f32>(0.78, 0.30) * in.size;
+        let stroke = min(segment_distance(in.local, a, b), segment_distance(in.local, b, c)) - in.params.x * 0.5;
+        let pm = vec4<f32>(in.color.rgb * in.color.a, in.color.a);
+        return pm * clamp(0.5 - stroke, 0.0, 1.0);
     }
     var corner = in.params.x;
     if (kind == 1.0) {

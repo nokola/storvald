@@ -2,6 +2,12 @@
 // the left, the one that is picked on the right.
 uses "look.gogo"
 
+// A skill's code in letters all one width, so text lined up in columns
+// with spaces stays lined up.
+text_theme Skill {
+    code font="res://assets/Roboto Mono Regular.ttf"
+}
+
 style SkillRow padding=10, corner_radius=6 {
     when hovered background=$hover
     when selected background=$pick
@@ -39,7 +45,8 @@ View skillsPage background=$back, on:uncover=play(skillsBack) {
                 // A skill's text is Markdown. A Document shows its headings,
                 // lists and code as they read, and lets the reader select
                 // and copy. It scrolls itself.
-                Document skillText width=fill, height=fill, font_size=14, font_color=$ink
+                Document skillText width=fill, height=fill, font_size=14, font_color=$ink,
+                    text_theme=Skill
             }
         }
     }

@@ -3474,6 +3474,8 @@ $tint = #EEF0F4
 // Every part of a Markdown text, in the page's colors.
 text_theme Reader spacing=12 {
     h1 font_size=28, font_color=$accent
+    // Letters all one width: code's columns line up.
+    code font="res://assets/Roboto Mono Regular.ttf"
     h2 font_size=20
     link font_color=$accent, underline=false
     quote italic=true
@@ -3504,7 +3506,7 @@ theme dark {
 
 View textPage background=surface {
     Column width=fill, height=fill {
-        Toggle darkLook
+        Toggle darkLook on:change=darkChanged
         Document sample width=fill, height=fill, font_color=text
     }
 }
@@ -3512,6 +3514,13 @@ View textPage background=surface {
 
 - **A part it writes nothing for keeps gogo's look**, made from the
   text's own size and color: a heading 1 twice the size and bold.
+- **A task's box** (`- [ ] to do`, `- [x] done`) is drawn by gogo, in
+  any font: a square in its words' color, 0.8 of the text's size unless
+  `task size=14` says otherwise. A copy gives "☐" or "☑".
+- **`code font=` names a font whose letters are all one width**, so a
+  table or a drawing in a block of code lines up. The build puts the
+  file into the program. The tour uses Roboto Mono (SIL Open Font
+  License 1.1: ship its `OFL.txt` with it).
 - **`extends=Reader`** starts from Reader's words; the nearer block's
   word wins.
 - **The nearest pick wins**: the page's `theme { text_theme = … }`, a
@@ -3520,21 +3529,34 @@ View textPage background=surface {
 - `surface`, `text` and `border` are gogo's colors that turn with the
   `dark` variant; `$accent` turns because `theme dark` writes it again.
 
-The page turns dark when the user flips its switch, a `Toggle
-darkLook` beside its buttons:
+The whole program turns dark when the user flips the switch. Its
+`on:change=darkChanged` hands the new side to `Handler::DarkChanged`:
 
 ```rust
-// The switch says its new side in its change; the page's
-// colors and its text theme turn with it.
-Handler::DarkLook => {
-    if let EventKind::Change(Value::VBool(is_dark)) = event.kind {
-        host.ui.set_theme_variant(if is_dark { "dark" } else { "" });
-    }
+// The switch's new side turns the whole program: every
+// page's colors and text theme, and the pages opened later.
+Handler::DarkChanged(is_dark) => host.nav.set_theme_variant(if is_dark { "dark" } else { "" }),
+```
+
+- **Every page turns at the next frame**, the ones alive and the ones
+  opened later: its colors, and every text built again in Night's looks.
+  `program.set_theme_variant("dark")` does the same at start, for a
+  dark mode the app saved with its settings.
+- **A page shows the program's variant** on a control of its own with
+  `host.nav.theme_variant()`; the tour's page sets its switch in `show`,
+  which runs at each open and when a page above it leaves:
+
+```rust
+// At each open, and when a page above it leaves: the switch shows
+// the program's theme variant, which another page may have turned.
+fn show(&mut self, host: &mut Host<AppState>) {
+    host.ui.set_value(NAMES.dark_look, if host.nav.theme_variant() == "dark" { 1.0 } else { 0.0 });
 }
 ```
 
-Every text is built again in Night's looks at the next frame. Each page
-has its own variant: a program that turns dark turns each page.
+- **A page that differs** (a dark photo viewer in a light app) picks its
+  own with `host.ui.set_theme_variant("dark")`, and keeps it when the
+  program's changes.
 
 ---
 
@@ -4555,8 +4577,9 @@ One number is the truth: `value` runs 0..1, the thumb follows it, and
 (state is presentation). Taps
 glide to the other end; drags settle on the side they land — `change(bool)`
 fires on settle, and only when the settled side differs from where the
-gesture began (wiggling across the middle is zero changes). The `Change`
-event carries the new side as a bool.
+gesture began (wiggling across the middle is zero changes). The handler
+`on:change=OnMuteChange` names carries the new side:
+`Handler::OnMuteChange(bool)`.
 
 The knob takes 0.12 s to the other end. A `transition` line in the
 Toggle's block sets another time, and `duration=0` makes it jump:

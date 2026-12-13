@@ -5,7 +5,7 @@
 
 use std::fmt::Write as _;
 
-use turbodot::gogo::{EventKind, Page, Runtime, Value, Widget, WidgetCx, WidgetEvent};
+use turbodot::gogo::{Page, Runtime, Widget, WidgetCx, WidgetEvent};
 
 use crate::ui::{FaderHandler, FaderNames, FaderSignal};
 
@@ -51,10 +51,9 @@ impl Widget for Fader {
     /// code shows it and tells the page.
     fn handle(&mut self, cx: &mut WidgetCx<'_, FaderSignal>, event: WidgetEvent<FaderHandler>) {
         match event.handler {
-            FaderHandler::Moved => {
+            FaderHandler::Moved(value) => {
                 // The end repeats the last sample's value, and says
                 // nothing new.
-                let (EventKind::Edit(Value::VNum(value)) | EventKind::Change(Value::VNum(value))) = event.kind else { return };
                 if value == self.value {
                     return;
                 }

@@ -424,7 +424,6 @@ pub mod help {
 /// "How do I handle a link in Markdown myself": the text page
 /// (`ui/text_page.gogo`).
 pub mod text {
-    use turbodot::gogo::Value;
     use turbodot::prelude::*;
 
     use crate::AppState;
@@ -478,6 +477,12 @@ pub mod text {
             host.ui.set_markdown(NAMES.sample, SAMPLE);
         }
 
+        // At each open, and when a page above it leaves: the switch shows
+        // the program's theme variant, which another page may have turned.
+        fn show(&mut self, host: &mut Host<AppState>) {
+            host.ui.set_value(NAMES.dark_look, if host.nav.theme_variant() == "dark" { 1.0 } else { 0.0 });
+        }
+
         fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
             match event.handler {
                 Handler::ShowSample => {
@@ -490,13 +495,11 @@ pub mod text {
                     self.reply_left = REPLY;
                 }
                 Handler::QuoteSelection => self.quote_selection(host),
-                // The switch says its new side in its change; the page's
-                // colors and its text theme turn with it.
-                Handler::DarkLook => {
-                    if let EventKind::Change(Value::VBool(is_dark)) = event.kind {
-                        host.ui.set_theme_variant(if is_dark { "dark" } else { "" });
-                    }
-                }
+                // The switch's new side turns the whole program: every
+                // page's colors and text theme, and the pages opened later.
+                Handler::DarkChanged(is_dark) => host.nav.set_theme_variant(if is_dark { "dark" } else { "" }),
+                // A tap on the switch: its new side comes with `DarkChanged`.
+                Handler::DarkLook => {}
                 // A link whose address names a page of the program opens
                 // it here. Any other address opens in the browser.
                 Handler::LinkPressed(link) => {
@@ -1464,6 +1467,20 @@ mod tests {
         }));
     }
 
+    /// Whether the text page's quote shows italic: Reader's quote is,
+    /// Night's (the dark variant's text theme) is not. Writes a quote
+    /// first and draws a frame.
+    fn quote_is_italic(program: &mut Program<AppState>) -> bool {
+        assert!(program.with_page::<TextPage>(|_, host| host.ui.set_markdown(TEXT.quoted, "> quoted words")));
+        frame(program, 0.016);
+        let mut is_italic: Option<bool> = None;
+        assert!(program.with_page::<TextPage>(|_, host| {
+            let shown: RichStr<'_> = host.ui.rich_of(TEXT.quoted).expect("a rich text");
+            is_italic = shown.spans().find(|(bytes, _)| shown.text()[bytes.clone()].contains("words")).map(|(_, format)| shown.format(format).is_italic);
+        }));
+        is_italic.expect("the quote's words show")
+    }
+
     /// The dark switch turns the text page dark, and the dark variant's
     /// text theme (`Night`) gives a quote its upright look.
     ///
@@ -1471,21 +1488,58 @@ mod tests {
     #[test]
     fn the_dark_switch_picks_the_dark_text_theme() {
         let mut program: Program<AppState> = on_the_text_page();
-        let quote_is_italic = |program: &mut Program<AppState>| {
-            let mut is_italic: Option<bool> = None;
-            assert!(program.with_page::<TextPage>(|_, host| {
-                let shown: RichStr<'_> = host.ui.rich_of(TEXT.quoted).expect("a rich text");
-                is_italic = shown.spans().find(|(bytes, _)| shown.text()[bytes.clone()].contains("words")).map(|(_, format)| shown.format(format).is_italic);
-            }));
-            is_italic.expect("the quote's words show")
-        };
-        assert!(program.with_page::<TextPage>(|_, host| host.ui.set_markdown(TEXT.quoted, "> quoted words")));
-        frame(&mut program, 0.016);
         assert!(quote_is_italic(&mut program), "Reader's quote is italic");
         program.tap(TEXT.dark_look, 2.0);
         let_the_slides_end(&mut program);
         frame(&mut program, 0.5);
         assert!(!quote_is_italic(&mut program), "Night's quote is upright");
+    }
+
+    /// The dark switch turns the whole program: a text page opened after
+    /// it starts dark, its switch on; the program's variant written from
+    /// outside turns a page that did not ask; a page that picked its own
+    /// keeps it.
+    ///
+    /// Red when a page's ask reaches no other page, a page made later
+    /// starts in the files' defaults, or the program's variant passes
+    /// over a page's own.
+    #[test]
+    fn the_dark_switch_turns_the_whole_program_dark() {
+        let mut program: Program<AppState> = on_the_text_page();
+        program.tap(TEXT.dark_look, 2.0);
+        let_the_slides_end(&mut program);
+        assert_eq!(program.theme_variant(), "dark");
+        assert!(program.back());
+        let_the_slides_end(&mut program);
+        program.go(TextPage::default());
+        let_the_slides_end(&mut program);
+        assert!(!quote_is_italic(&mut program), "a page made later starts dark");
+        assert!(program.with_page::<TextPage>(|_, host| assert!(host.ui.is_checked(TEXT.dark_look), "its switch shows the program's variant")));
+        program.set_theme_variant("");
+        assert!(quote_is_italic(&mut program), "a live page follows the program");
+        assert!(program.with_page::<TextPage>(|_, host| host.ui.set_theme_variant("dark")));
+        program.set_theme_variant("");
+        program.set_theme_variant("dark");
+        program.set_theme_variant("");
+        assert!(!quote_is_italic(&mut program), "a page's own variant stays");
+    }
+
+    /// Code on the text page shows in Roboto Mono, the text theme's
+    /// `code font=`, whose letters are all one width.
+    ///
+    /// Red when the text theme's code font is not read, or the page's
+    /// file names another.
+    #[test]
+    fn code_on_the_text_page_shows_in_a_font_of_one_width() {
+        let mut program: Program<AppState> = on_the_text_page();
+        assert!(program.with_page::<TextPage>(|_, host| host.ui.set_markdown(TEXT.quoted, "Run `cargo test` now.")));
+        frame(&mut program, 0.016);
+        let mut font: Option<String> = None;
+        assert!(program.with_page::<TextPage>(|_, host| {
+            let shown: RichStr<'_> = host.ui.rich_of(TEXT.quoted).expect("a rich text");
+            font = shown.spans().find(|(bytes, _)| &shown.text()[bytes.clone()] == "cargo test").and_then(|(_, format)| shown.format(format).font.as_ref().map(|font| font.as_str().to_string()));
+        }));
+        assert_eq!(font.as_deref(), Some("res://../../assets/Fonts/Roboto Mono Regular.ttf"));
     }
 
     /// The text page drawn light and dark, its plate in gogo's `surface`

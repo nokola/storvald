@@ -2389,15 +2389,15 @@ View page {
 ## G6009 — a text theme's line out of shape
 
 A text theme's lines name the parts of a text: `h1` to `h6`, `code`,
-`link`, `quote`, `code_block`, `quote_bar`, `rule`, `list`, `picture`
-and `table`. Each takes its own words: a heading's, code's, a link's and
+`link`, `quote`, `code_block`, `quote_bar`, `rule`, `list`, `picture`,
+`table` and `task`. Each takes its own words: a heading's, code's, a link's and
 a quote's are a `Run`'s (`font`, `font_size`, `font_color`,
 `background`, `bold`, `italic`, `underline`); `code_block` takes
 `background`, `corner_radius` and `padding`; `quote_bar` and `rule` take
 `color`, and `width` or `height`; `list` takes `indent` and `bullet`;
 `picture` takes `max_width`, `max_height`, `corner_radius` and
 `halign`; `table` takes `border_color`, `header_background` and
-`padding`. The
+`padding`; `task` takes `size`. The
 `text_theme` line itself takes `extends=` and `spacing=`. A part that
 does not exist, a word its part does not read, a part or a word written
 twice, a style, or a value its part cannot read (`padding=8x4`, a

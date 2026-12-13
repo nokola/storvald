@@ -3920,6 +3920,11 @@ impl Runtime {
         self.write_text_words(page, theme.words(page, TextPart::Code), &mut formats.code);
         self.write_text_words(page, theme.words(page, TextPart::Link), &mut formats.link);
         self.write_text_words(page, theme.words(page, TextPart::Quote), &mut formats.quote);
+        for &(key, value) in theme.words(page, TextPart::Task) {
+            if let (PropKey::Size, Value::VLen(side) | Value::VSize(Some(side), _)) = (key, shown_for_key(page, self.variant, value, key)) {
+                formats.task = crate::blocks::TaskLook::of_side(side);
+            }
+        }
         formats
     }
 
@@ -4022,7 +4027,7 @@ impl Runtime {
     #[cold]
     #[inline(never)]
     fn check_code_boxes(page: &Page, label: NodeId, rich: RichStr<'_>) {
-        for (index, line_box) in rich.boxes().iter().enumerate().filter(|(_, line_box)| !line_box.is_picture()) {
+        for (index, line_box) in rich.boxes().iter().enumerate().filter(|(_, line_box)| line_box.is_node()) {
             let node: NodeId = line_box.node;
             assert!(node.index() < page.nodes.len() && page.declared_parent(node) == label && page.nodes[node].kind != Kind::Run, "a box in a rich text holds a child of its Label that is no `Run`, and node {node:?} is not one of Label {label:?}");
             assert!(!rich.boxes()[..index].iter().any(|before| before.node == node), "a rich text places node {node:?} in two boxes: give each place a child of its own");
@@ -4952,7 +4957,7 @@ impl Runtime {
         let count: usize = page.rich_texts.get(rich).map_or(0, |text| text.as_rich_str().boxes().len());
         for at in 0..count {
             let line_box: crate::rich::LineBox = page.rich_texts[rich].as_rich_str().boxes()[at];
-            if line_box.is_picture() {
+            if !line_box.is_node() {
                 continue;
             }
             let node: NodeId = line_box.node;

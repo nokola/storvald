@@ -539,7 +539,7 @@ fn a_box_in_a_line_takes_its_room_and_sits_on_the_baseline() {
     static RUNS: [TextRun; 1] = [TextRun { len: 13, format: FormatId::FIRST }];
     static LOOKS: [TextFormat; 1] = [TextFormat::PLAIN];
     let rich: RichStr<'static> = RichStr::new(text, &RUNS, &LOOKS).expect("a rich text");
-    let with = |w: f32, h: f32, is_centered: bool| -> &'static [LineBox] { Box::leak(Box::new([LineBox { at: 6, node: NodeId::from_index(3), size: SizeEpx::new(w, h), is_centered, image: gogo_ui::NO_IMAGE, corner: gogo_ui::Epx::ZERO }])) };
+    let with = |w: f32, h: f32, is_centered: bool| -> &'static [LineBox] { Box::leak(Box::new([LineBox { at: 6, node: NodeId::from_index(3), size: SizeEpx::new(w, h), is_centered, image: gogo_ui::NO_IMAGE, corner: gogo_ui::Epx::ZERO, task: None }])) };
     let shown = |boxes: &'static [LineBox], width: f32, is_wrapped: bool| ShownRich { rich: rich.with_boxes(boxes), font_size: size, rect: RectEpx::new(0.0, 0.0, width, 300.0), halign: TextAlign::Start, valign: TextAlign::Start, is_wrapped, font: None };
     let line: Epx = measure.measure("Press now", size, None, None).h;
     // On the baseline: its bottom where "P" ends.

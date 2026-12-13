@@ -1916,6 +1916,8 @@ pub(crate) enum Request<A> {
     /// Ads on or off for the whole program.
     #[cfg(feature = "ads")]
     AdsEnabled(bool),
+    /// Theme variant for every page (`Nav::set_theme_variant`).
+    ThemeVariant(String),
 }
 
 /// Opens another page, asks for back.
@@ -1932,6 +1934,9 @@ pub struct Nav<A = ()> {
     /// True while a signal of a page waits for the page that gets it
     /// (`Host::emit`).
     pub(crate) has_signals_to_hear: bool,
+    /// Theme variant every page shows (`Program::set_theme_variant`),
+    /// `""` for the files' defaults.
+    pub(crate) theme_variant: String,
 }
 
 impl<A: 'static> Nav<A> {
@@ -1943,7 +1948,7 @@ impl<A: 'static> Nav<A> {
     }
 
     pub(crate) fn new() -> Nav<A> {
-        Nav { requests: Vec::new(), is_page_cache_enabled: true, caller: None, next_off_screen_page: 0, did_page_call_another: false, has_signals_to_hear: false }
+        Nav { requests: Vec::new(), is_page_cache_enabled: true, caller: None, next_off_screen_page: 0, did_page_call_another: false, has_signals_to_hear: false, theme_variant: String::new() }
     }
 
     /// Opens `page` over page on screen. Back returns to page that asked.
@@ -2096,6 +2101,27 @@ impl<A: 'static> Nav<A> {
     /// its Popups first.
     pub fn back(&mut self) {
         self.requests.push(Request::Back);
+    }
+
+    /// Shows every page in the theme variant `variant`, as
+    /// `Program::set_theme_variant` does, once the running function
+    /// returns: `"dark"` shows what each file's `theme dark { … }` writes,
+    /// `""` the files' defaults. Every page made later starts in it.
+    ///
+    /// Needed for an app's dark mode: one call from a settings page turns
+    /// the pages alive and the ones opened later. A page that picked its
+    /// own (`PageUi::set_theme_variant`) keeps it.
+    pub fn set_theme_variant(&mut self, variant: &str) {
+        self.requests.push(Request::ThemeVariant(variant.to_string()));
+    }
+
+    /// Theme variant every page shows, `""` for the files' defaults: the
+    /// last one carried out, not one asked for in the running function.
+    ///
+    /// Needed by a page made later that shows the program's variant on a
+    /// control of its own (a dark switch's side).
+    pub fn theme_variant(&self) -> &str {
+        &self.theme_variant
     }
 
     /// Turns ads on or off for the whole program, as

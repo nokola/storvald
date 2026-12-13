@@ -373,6 +373,7 @@ text_theme Reader spacing=12 {
     list indent=28, bullet="–"
     picture max_width=480, corner_radius=6, halign=center
     table border_color=#CCCCCC, header_background=#F2F2F2, padding=6
+    task size=14
 }
 
 theme {
@@ -393,8 +394,9 @@ and a file's `rich"…"` text in Reader's looks.
   picks one for itself.
 - **A theme variant picks its own**: `theme dark { text_theme = Night }`.
   Turned dark (`rt.set_theme_variant(&page, "dark")`; in TurboDot,
-  `host.ui.set_theme_variant("dark")`, for one page), every text is built
-  again in Night's looks. A `$token` in
+  `host.nav.set_theme_variant("dark")` for every page, alive and opened
+  later, or `host.ui.set_theme_variant("dark")` for one page that
+  differs), every text is built again in Night's looks. A `$token` in
   a word (`font_color=$accent`) follows the variant too.
 - **Each word replaces gogo's look for its part**; a word not written
   keeps gogo's (`MarkdownFormats`, under Markdown).
@@ -423,6 +425,7 @@ and a file's `rich"…"` text in Reader's looks.
 | `list` | an item of a list | `indent` (a Document's), `bullet` |
 | `picture` | a picture (`![words](address)`) | `max_width`, `max_height`, `corner_radius`, `halign` (a Document's: where a picture alone in its paragraph sits) |
 | `table` | a table (a Document's) | `border_color` (its lines), `header_background` (behind its head row), `padding` (around a cell's words) |
+| `task` | a task's box (`- [ ]`, `- [x]`) | `size` (its side; gogo's: 0.8 of the text's size) |
 | the `text_theme` line | the room between blocks (a Document's) | `extends`, `spacing` |
 
 **A text theme is never named like a theme variant.** `theme dark {
@@ -3586,6 +3589,14 @@ What `on:` takes:
   off the event (`page.handler_name(&ev)`); a build also generates an `enum Handler` per page with
   one variant per name (`Handler::HandleOk`), so code naming a handler
   the file no longer has does not compile.
+- **A change handler carries the value.** The variant a node's own
+  `on:change=` or `on:edit=` names holds what the event gives: a Check's,
+  a Toggle's or a toggle Button's new side
+  (`Toggle mute on:change=MuteChanged` gives `Handler::MuteChanged(bool)`),
+  a Slider's or a slider behavior's number, as gogo keeps it
+  (`Slider size on:change=SizeChanged` gives `Handler::SizeChanged(f32)`).
+  A text box's change carries none: code reads its text. On a page and in
+  a widget with code alike; in a `repeat`'s row, after the row's place.
 - **Nothing**: on a page, with no `on:` line for an event, the handler
   it names is the node's own name (`saveButton`). One name serves all of
   a node's events; the event's kind says which one happened. `press`,
@@ -4212,9 +4223,15 @@ host.rt.set_rich(&mut host.page, title, text.as_rich_str());
   (below).
 - **`~~words~~` draws a line through its words**, in their color
   (`TextFormat::is_struck_through`).
-- Raw HTML and math show their source; a task's box "☐ " or "☑ ". A long
-  file shows on a `Document` (below), which lays out only the blocks in
-  its view.
+- **A task's box is drawn by gogo** (`- [ ] to do`, `- [x] done`): a
+  square, with a check mark in it once done, in the words' color, so it
+  shows in any font (`TaskMark`, `RichText::push_task`). An item of a
+  list of bullets that is a task shows its box with no bullet; a
+  numbered one keeps its number. The blocks keep its letter, "☐" or
+  "☑", which a copy gives. A text theme's `task` line sizes it; it is
+  drawn in its words' color.
+- Raw HTML and math show their source. A long file shows on a
+  `Document` (below), which lays out only the blocks in its view.
 - Behind the `markdown` feature, on by default: a program with
   `default-features = false` builds no `pulldown-cmark`, gogo-ui's one
   dependency.

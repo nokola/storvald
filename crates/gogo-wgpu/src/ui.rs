@@ -21,7 +21,7 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 use gogo_ui::draw::{Draw, Fit, GradientKind, Sampling, TextAlign};
-use gogo_ui::{Epx, PointEpx, Px, PxPerEpx, RectEpx, RectPx, WholeSizePx};
+use gogo_ui::{Epx, PointEpx, Px, PxPerEpx, RectEpx, RectPx, TaskMark, WholeSizePx};
 use gogo_ui::locale::Locale;
 use gogo_ui::page::{NO_STR, NodeId, Page};
 use gogo_ui::ImageKey;
@@ -520,6 +520,9 @@ const KIND_ARC: f32 = 7.0;
 /// the radii are sent in the uv slot (unused for untextured quads).
 const KIND_RECT4: f32 = 8.0;
 const KIND_IMAGE: f32 = 5.0;
+/// A check mark across its quad (a task done in Markdown), its stroke's
+/// thickness in `params[0]`.
+const KIND_CHECK: f32 = 9.0;
 const NO_UV: [f32; 4] = [0.0; 4];
 
 /// One triangle over all of the viewport, at depth 1.0, the far end. The
@@ -1604,6 +1607,24 @@ impl UiRenderer {
                             // As an emoji's: the text color's alpha, so
                             // the picture fades with its words.
                             self.quads.push(Quad { rect: picture_rect, color: [1.0, 1.0, 1.0, color.to_f32()[3]], border_color: [0.0; 4], params: [to_px(line_box.corner) * *scale, 0.0, KIND_IMAGE, 0.0], uv: [0.0, 0.0, 1.0, 1.0], rot, wedge, swing, eye });
+                        }
+                    }
+                    // A task's box in a line (Markdown's `- [ ]`): a square's
+                    // outline in its letter's color, a check mark in it
+                    // once done.
+                    // Plain quads, with no texture.
+                    if rich.boxes().iter().any(|line_box| line_box.task.is_some()) {
+                        for run_rect in run_rects.iter() {
+                            let RunRectKind::LineBox(index) = run_rect.kind else { continue };
+                            let Some(line_box) = rich.boxes().get(index as usize) else { continue };
+                            let Some(mark) = line_box.task else { continue };
+                            let ink: [f32; 4] = rich.format(rich.format_at(line_box.at as usize)).color_in(*color).to_f32();
+                            let box_rect: [f32; 4] = [run_rect.x.0, run_rect.y.0, run_rect.w.0, run_rect.h.0];
+                            let line: f32 = (run_rect.w.0 * TaskMark::LINE_SHARE).max(1.0);
+                            self.push_quad(current, Quad { rect: box_rect, color: [0.0; 4], border_color: ink, params: [to_px(line_box.corner) * *scale, line, KIND_RECT, 0.0], uv: NO_UV, rot, wedge, swing, eye });
+                            if mark == TaskMark::Done {
+                                self.push_quad(current, Quad { rect: box_rect, color: ink, border_color: [0.0; 4], params: [(run_rect.w.0 * TaskMark::CHECK_LINE_SHARE).max(1.0), 0.0, KIND_CHECK, 0.0], uv: NO_UV, rot, wedge, swing, eye });
+                            }
                         }
                     }
                     // As a plain text's letters, each tinted by its format.

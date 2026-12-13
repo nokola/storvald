@@ -12,8 +12,8 @@ glides the knob to the other end in 0.12 s; a
 drag settles on the side it lands. `change(bool)` fires on settle, and
 only if the value differs from before the gesture — wiggling across the
 middle is zero changes; state is live presentation, `change` is
-commitment. The `Change` event carries the new side as a bool; code
-writes the value with `Runtime::set_value`.
+commitment. `on:change=OnMuteChange` gives `Handler::OnMuteChange(bool)`,
+the new side; code writes the value with `Runtime::set_value`.
 
 ```
 style DimWhenOff for=Toggle {

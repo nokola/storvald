@@ -8,7 +8,8 @@ when you need the gesture itself.
 
 ```
 style Scrubby { when held scale=1.02 }
-Slider sizeSlider .Scrubby min=1, max=300, value=80, width=fill
-// a Change event carries the committed value (handler: `sizeSlider`);
-// Edit events are the live stream, only when you need it
+Slider sizeSlider .Scrubby min=1, max=300, value=80, width=fill,
+    on:change=sizeChanged
+// `on:change=sizeChanged` gives `Handler::SizeChanged(f32)`, the committed
+// value; `on:edit=` is the live stream, only when you need it
 ```

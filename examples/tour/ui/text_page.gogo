@@ -11,6 +11,8 @@ $tint = #EEF0F4
 // Every part of a Markdown text, in the page's colors.
 text_theme Reader spacing=12 {
     h1 font_size=28, font_color=$accent
+    // Letters all one width: code's columns line up.
+    code font="res://../../assets/Fonts/Roboto Mono Regular.ttf"
     h2 font_size=20
     link font_color=$accent, underline=false
     quote italic=true
@@ -55,7 +57,7 @@ View textPage background=surface, padding=16 {
             Button showSample .Plain text="Sample"
             Button streamReply .Plain text="Stream a reply"
             Button quoteSelection .Plain text="Quote the selection"
-            Toggle darkLook
+            Toggle darkLook on:change=darkChanged
             Label text="Dark", font_color=text, valign=center
         }
         // Markdown code writes on a Label: the quote of a selection.

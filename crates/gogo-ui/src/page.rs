@@ -2851,12 +2851,13 @@ pub enum TextPart {
     List,
     Picture,
     Table,
+    Task,
     Text,
 }
 
 impl TextPart {
     /// Every part, in the order of `TextThemeDef::parts`.
-    pub const ALL: [TextPart; 16] = [TextPart::H1, TextPart::H2, TextPart::H3, TextPart::H4, TextPart::H5, TextPart::H6, TextPart::Code, TextPart::Link, TextPart::Quote, TextPart::CodeBlock, TextPart::QuoteBar, TextPart::Rule, TextPart::List, TextPart::Picture, TextPart::Table, TextPart::Text];
+    pub const ALL: [TextPart; 17] = [TextPart::H1, TextPart::H2, TextPart::H3, TextPart::H4, TextPart::H5, TextPart::H6, TextPart::Code, TextPart::Link, TextPart::Quote, TextPart::CodeBlock, TextPart::QuoteBar, TextPart::Rule, TextPart::List, TextPart::Picture, TextPart::Table, TextPart::Task, TextPart::Text];
 
     /// How many parts there are.
     pub const COUNT: usize = TextPart::ALL.len();
@@ -2883,6 +2884,7 @@ impl TextPart {
             TextPart::List => "list",
             TextPart::Picture => "picture",
             TextPart::Table => "table",
+            TextPart::Task => "task",
             TextPart::Text => "",
         }
     }
@@ -2904,6 +2906,7 @@ impl TextPart {
             TextPart::List => &[PropKey::Indent, PropKey::Bullet],
             TextPart::Picture => &[PropKey::MaxWidth, PropKey::MaxHeight, PropKey::CornerRadius, PropKey::Halign],
             TextPart::Table => &[PropKey::BorderColor, PropKey::HeaderBackground, PropKey::Padding],
+            TextPart::Task => &[PropKey::Size],
             TextPart::Text => &[PropKey::Spacing],
         }
     }

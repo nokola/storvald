@@ -13,7 +13,7 @@
 use crate::draw::TextAlign;
 use crate::layout::FoundPicture;
 use crate::page::{ImageKey, NodeId, NodeName};
-use crate::rich::{FormatId, LINE_BOX_LETTER, LinkId, RichStr, RichText, Tap, TextFormat, TextRun};
+use crate::rich::{FormatId, LINE_BOX_LETTER, LinkId, RichStr, RichText, Tap, TaskMark, TextFormat, TextRun};
 use crate::units::{Epx, SizeEpx};
 
 /// What a block is: how a view lays it out, and what it draws beside its
@@ -141,15 +141,56 @@ impl PictureLooks {
 }
 
 /// A picture's words in a text's letters, and its address (`Blocks::
-/// push_picture`).
+/// push_picture`); or a task's letter and its box (`Blocks::push_task`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct BlockPicture {
     /// Where its words start and end in the letters.
     pub(crate) start: u32,
     pub(crate) end: u32,
-    /// Its address's bytes in `Blocks::urls`.
+    /// Its address's bytes in `Blocks::urls`; none for a task.
     address: (u32, u32),
+    /// The task's box shown in the letter's place, by any writer: it needs
+    /// no host to find it.
+    pub(crate) task: Option<BlockTask>,
 }
+
+/// A task's box as a writer shows it (`RichText::push_task`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct BlockTask {
+    mark: TaskMark,
+    side: Epx,
+    corner: Epx,
+}
+
+/// How big a text shows a task's box (`- [ ]`, `- [x]`): its text
+/// theme's `task` line (`text_theme Reader { task size=14 }`), else
+/// gogo's, made from the text's size.
+///
+/// Needed apart from the words' formats: the box's room in its line is
+/// no letter's. It is drawn in its letter's color.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TaskLook {
+    /// The square's side.
+    pub side: Epx,
+    /// Its rounded corners: a fifth of its side.
+    pub corner: Epx,
+}
+
+impl TaskLook {
+    /// gogo's look for a text of `font_size`: a square 0.8 of the size.
+    pub fn new(font_size: Epx) -> TaskLook {
+        TaskLook::of_side(Epx(font_size.0 * TASK_SIDE_EM))
+    }
+
+    /// A square `side` wide, its corners rounded by a fifth of it.
+    pub fn of_side(side: Epx) -> TaskLook {
+        TaskLook { side, corner: Epx(side.0 * 0.2) }
+    }
+}
+
+/// A task's box's side, in ems of its text: about a capital letter's
+/// height, so it reads at a glance beside the words.
+const TASK_SIDE_EM: f32 = 0.8;
 
 /// A byte of the text code wrote on a Document (`Runtime::set_markdown`,
 /// `Runtime::set_text`): where its selection starts or ends
@@ -549,7 +590,23 @@ impl Blocks {
         let end: u32 = u32::try_from(self.text.len()).expect("blocks of 4 GB of letters or less");
         let address_start: u32 = u32::try_from(self.urls.len()).expect("addresses of 4 GB or less");
         self.urls.push_str(address);
-        self.pictures.push(BlockPicture { start, end, address: (address_start, address.len() as u32) });
+        self.pictures.push(BlockPicture { start, end, address: (address_start, address.len() as u32), task: None });
+    }
+
+    /// Adds a task's box to the last block, in `format`: its letter, "☐"
+    /// or "☑", which every writer shows as a box gogo draws, `look` big
+    /// (`RichText::push_task`).
+    ///
+    /// Needed for Markdown's `- [ ]` and `- [x]`: the letter is what a
+    /// copy takes, and the box shows in any font.
+    ///
+    /// WARNING: stops the program when no block was started, and past
+    /// 4 GB of letters.
+    pub fn push_task(&mut self, mark: TaskMark, look: &TaskLook, format: &TextFormat) {
+        let start: u32 = u32::try_from(self.text.len()).expect("blocks of 4 GB of letters or less");
+        self.push_with(mark.letter(), format);
+        let end: u32 = u32::try_from(self.text.len()).expect("blocks of 4 GB of letters or less");
+        self.pictures.push(BlockPicture { start, end, address: (0, 0), task: Some(BlockTask { mark, side: look.side, corner: look.corner }) });
     }
 
     /// Makes the last block a picture's (`BlockKind::Picture`) when its
@@ -565,6 +622,7 @@ impl Blocks {
         }
         let (start, end): (u32, u32) = (block.text_start, self.text.len() as u32);
         if let Some(picture) = self.pictures.last()
+            && picture.task.is_none()
             && picture.start == start
             && picture.end == end
             && end > start
@@ -653,6 +711,19 @@ impl Blocks {
         self.blocks[index].text_start as usize
     }
 
+    /// Whether block `index` starts with a task's box (`- [ ] a task`).
+    ///
+    /// Needed so an item of a list of bullets that is a task shows its
+    /// box alone: the box marks the item, and a bullet before it says the
+    /// same thing twice.
+    ///
+    /// WARNING: stops the program for an index past the last block.
+    pub(crate) fn is_task(&self, index: usize) -> bool {
+        let start: u32 = self.blocks[index].text_start;
+        let at: usize = self.pictures.partition_point(|picture| picture.start < start);
+        self.pictures.get(at).is_some_and(|picture| picture.start == start && picture.task.is_some())
+    }
+
     /// Where block `index`'s letters end in `letters`.
     pub(crate) fn letters_end(&self, index: usize) -> usize {
         self.ends(index).0
@@ -709,7 +780,7 @@ impl Blocks {
         let (pictures, other_pictures): (&[BlockPicture], &[BlockPicture]) = (self.pictures_of(index), other.pictures_of(other_index));
         let (start, other_start): (u32, u32) = (self.blocks[index].text_start, other.blocks[other_index].text_start);
         pictures.len() == other_pictures.len()
-            && pictures.iter().zip(other_pictures).all(|(picture, other_picture)| picture.start - start == other_picture.start - other_start && picture.end - start == other_picture.end - other_start && self.picture_address(picture) == other.picture_address(other_picture))
+            && pictures.iter().zip(other_pictures).all(|(picture, other_picture)| picture.start - start == other_picture.start - other_start && picture.end - start == other_picture.end - other_start && picture.task == other_picture.task && self.picture_address(picture) == other.picture_address(other_picture))
     }
 
     /// Writes block `index` into `out`, emptied first, as a rich text of
@@ -845,9 +916,12 @@ impl Blocks {
                             continue;
                         }
                         out.push_with(&self.text[from..picture.start as usize], format);
-                        match pictures(self.picture_address(&picture)) {
-                            Some(shown) => out.push_picture(shown.image, shown.size, shown.corner, format),
-                            None => out.push_with(&self.text[picture.start as usize..picture.end as usize], format),
+                        match picture.task {
+                            Some(task) => out.push_task(task.mark, task.side, task.corner, format),
+                            None => match pictures(self.picture_address(&picture)) {
+                                Some(shown) => out.push_picture(shown.image, shown.size, shown.corner, format),
+                                None => out.push_with(&self.text[picture.start as usize..picture.end as usize], format),
+                            },
                         }
                         from = picture.end as usize;
                     }
@@ -866,8 +940,8 @@ impl Blocks {
 
     /// Writes the blocks into `out`, emptied first, as one rich text a
     /// Label shows: a line break between two items of a list and between
-    /// two lines, an empty line between other blocks; a bullet or a number before an item, a
-    /// bar before a quote's words, a line of dashes for a rule; a picture's
+    /// two lines, an empty line between other blocks; a bullet or a number before an item (a
+    /// task's box in place of a bullet), a bar before a quote's words, a line of dashes for a rule; a picture's
     /// words.
     ///
     /// Needed for a short text, a reply of a few paragraphs, which a Label
@@ -912,6 +986,7 @@ impl Blocks {
                             out.push(number_text(number, &mut digits));
                             out.push(". ");
                         }
+                        None if self.is_task(index) => {}
                         None => {
                             out.push(bullet);
                             out.push(" ");

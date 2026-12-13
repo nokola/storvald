@@ -471,6 +471,33 @@ impl<A: App> Program<A> {
         self.carry_out_requests();
     }
 
+    /// Shows every page in the theme variant `variant`, now: `"dark"`
+    /// shows what each file's `theme dark { … }` writes (its colors, its
+    /// text theme), `""` the files' defaults. Every page made later starts
+    /// in it. As `Nav::set_theme_variant`, from outside a page.
+    ///
+    /// Needed at start for an app that saved its dark mode with its
+    /// settings, or follows the device's. A page that picked its own
+    /// (`PageUi::set_theme_variant`) keeps it.
+    pub fn set_theme_variant(&mut self, variant: &str) {
+        if self.nav.theme_variant == variant {
+            return;
+        }
+        self.nav.theme_variant.clear();
+        self.nav.theme_variant.push_str(variant);
+        for (_, page_ui) in self.stack.iter_mut() {
+            if !page_ui.has_own_theme_variant {
+                page_ui.runtime.set_theme_variant(&page_ui.page, variant);
+            }
+        }
+    }
+
+    /// Theme variant every page shows (`set_theme_variant`), `""` for the
+    /// files' defaults.
+    pub fn theme_variant(&self) -> &str {
+        &self.nav.theme_variant
+    }
+
     /// Language last asked for (`Language::set`, `set_language`).
     /// `None`: none, pages follow the device's language.
     pub fn language(&self) -> Option<&str> {
@@ -3066,6 +3093,7 @@ impl<A: App> Program<A> {
                     Request::Backdrop(page) => self.set_backdrop_object(page),
                     #[cfg(feature = "ads")]
                     Request::AdsEnabled(is_enabled) => self.set_ads_enabled(is_enabled),
+                    Request::ThemeVariant(variant) => self.set_theme_variant(&variant),
                     Request::SetChildPage { parent, node, page } => self.set_child_page(parent, node, page),
                     Request::RemoveChildPage { parent, node } => self.remove_child_page(parent, node),
                     Request::KeepOffScreen { keeper, handle, page, size } => self.keep_off_screen(keeper, handle, page, size),
@@ -3150,6 +3178,11 @@ impl<A: App> Program<A> {
         // Screen's facts and language, before page's `loaded`: what
         // page's code writes there is in that language.
         self.platform.apply(&page_ui.page, &mut page_ui.runtime);
+        // The program's theme variant, before page's `loaded` too: a
+        // style's format code reads there is in its colors.
+        if !self.nav.theme_variant.is_empty() {
+            page_ui.runtime.set_theme_variant(&page_ui.page, &self.nav.theme_variant);
+        }
         let id: PageId = self.stack.add(page_ui);
         if self.objects.len() <= id.index() {
             self.objects.resize_with(id.index() + 1, || None);

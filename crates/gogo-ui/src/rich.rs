@@ -173,10 +173,11 @@ pub struct TextRun {
     pub format: FormatId,
 }
 
-/// A box in a line: a node or a picture laid into a rich text's line as
-/// one letter that never breaks, U+FFFC in the text. A sentence's
-/// `{name}` makes one for the Label's child `name` (docs/todo-richtext.md,
-/// RT4); Markdown's `![words](address)` one for a picture (RT7).
+/// A box in a line: a node, a picture or a task's box laid into a rich
+/// text's line as one letter that never breaks, U+FFFC in the text. A
+/// sentence's `{name}` makes one for the Label's child `name`
+/// (docs/todo-richtext.md, RT4); Markdown's `![words](address)` one for a
+/// picture (RT7), its `- [ ]` one for a task (RT22).
 ///
 /// Needed in the rich text so the text engine lays the box out with the
 /// words around it, and a translation moves it with them.
@@ -200,8 +201,11 @@ pub struct LineBox {
     /// node's box.
     pub image: ImageKey,
     /// The picture's rounded corners (a text theme's `picture
-    /// corner_radius=`).
+    /// corner_radius=`), or a task's box's.
     pub corner: Epx,
+    /// The task whose box this is (`push_task`); `None` for a node's box
+    /// and a picture's.
+    pub task: Option<TaskMark>,
 }
 
 impl LineBox {
@@ -209,6 +213,47 @@ impl LineBox {
     pub fn is_picture(&self) -> bool {
         self.image != NO_IMAGE
     }
+
+    /// Whether the box holds a node of the page, which the layout places
+    /// in it: not a picture, not a task's box.
+    pub fn is_node(&self) -> bool {
+        self.node != NO_NODE
+    }
+}
+
+/// A task's box in a line (Markdown's `- [ ]` and `- [x]`): a square in
+/// its words' color, a check mark in it once done. The renderer draws it,
+/// so it needs no letter of any font.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TaskMark {
+    /// A task to do: the square alone.
+    ToDo,
+    /// A task done: the square with a check mark.
+    Done,
+}
+
+impl TaskMark {
+    /// The letter a copy gives for the box: "☐" or "☑".
+    pub fn letter(self) -> &'static str {
+        match self {
+            TaskMark::ToDo => "☐",
+            TaskMark::Done => "☑",
+        }
+    }
+
+    /// A task's box's line, as a share of its side.
+    ///
+    /// Needed by every renderer, so the box looks the same on the first
+    /// frame (drawn on the CPU) and every frame after.
+    pub const LINE_SHARE: f32 = 0.1;
+
+    /// A check mark's three points, as shares of its box's width and
+    /// height: a short stroke down to the middle one, then a long one up.
+    pub const CHECK_POINTS: [[f32; 2]; 3] = [[0.22, 0.52], [0.42, 0.72], [0.78, 0.30]];
+
+    /// A check mark's line, as a share of its box's side: a little
+    /// heavier than the box's, so it reads at a glance.
+    pub const CHECK_LINE_SHARE: f32 = 0.13;
 }
 
 /// The size a picture's box takes in a line at most `max_width` wide: its
@@ -348,6 +393,15 @@ impl<'a> RichStr<'a> {
     /// past this one's formats.
     pub fn format(self, id: FormatId) -> &'a TextFormat {
         &self.formats[id.index()]
+    }
+
+    /// The format of the letter at byte `at`; the first format past the
+    /// text's end.
+    ///
+    /// Needed for a box in a line: the text engine hands out its place
+    /// alone, and a renderer draws a task's box in its letter's color.
+    pub fn format_at(self, at: usize) -> FormatId {
+        self.spans().find(|(bytes, _)| bytes.contains(&at)).map_or(FormatId::FIRST, |(_, format)| format)
     }
 
     /// Each run's bytes in the text, with its format, in order.
@@ -531,7 +585,7 @@ impl RichText {
     pub fn push_box_with(&mut self, node: impl NodeName, format: &TextFormat) {
         let at: u32 = u32::try_from(self.text.len()).expect("a text of 4 GB or less");
         self.push_with(LINE_BOX_LETTER, format);
-        self.boxes.push(LineBox { at, node: node.node(), size: SizeEpx::ZERO, is_centered: false, image: NO_IMAGE, corner: Epx::ZERO });
+        self.boxes.push(LineBox { at, node: node.node(), size: SizeEpx::ZERO, is_centered: false, image: NO_IMAGE, corner: Epx::ZERO, task: None });
     }
 
     /// Adds the picture `image`, `size` big, in `format`: one letter in
@@ -543,7 +597,20 @@ impl RichText {
     pub fn push_picture(&mut self, image: ImageKey, size: SizeEpx, corner: Epx, format: &TextFormat) {
         let at: u32 = u32::try_from(self.text.len()).expect("a text of 4 GB or less");
         self.push_with(LINE_BOX_LETTER, format);
-        self.boxes.push(LineBox { at, node: NO_NODE, size, is_centered: false, image, corner });
+        self.boxes.push(LineBox { at, node: NO_NODE, size, is_centered: false, image, corner, task: None });
+    }
+
+    /// Adds a task's box, a square `side` wide with its corners rounded
+    /// by `corner`, in `format`: one letter in the line, its middle at the
+    /// middle of the small letters. The renderer draws it in the format's
+    /// color, a check mark in it for `TaskMark::Done`.
+    ///
+    /// Needed for Markdown's `- [ ]` and `- [x]`: the letters "☐" and "☑"
+    /// are in few fonts, and show as an empty box in the rest.
+    pub fn push_task(&mut self, mark: TaskMark, side: Epx, corner: Epx, format: &TextFormat) {
+        let at: u32 = u32::try_from(self.text.len()).expect("a text of 4 GB or less");
+        self.push_with(LINE_BOX_LETTER, format);
+        self.boxes.push(LineBox { at, node: NO_NODE, size: SizeEpx::new(side.0, side.0), is_centered: true, image: NO_IMAGE, corner, task: Some(mark) });
     }
 
     /// Adds `text` to the last run, in its format; to an empty rich text, in

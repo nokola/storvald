@@ -198,6 +198,75 @@ View v {
     assert_eq!(fx.drawn_block("Title").0.font_size, Some(Epx(20.0)));
 }
 
+/// A text theme's `code font=` shows code in that font: a Document's
+/// block of code, and code in a line on a Label.
+///
+/// Red when the `code` line's font is not read: code shows in the text's
+/// own font, and columns written with spaces do not line up.
+#[test]
+fn code_shows_in_the_text_themes_code_font() {
+    let mut fx: Fx = Fx::new(
+        r#"
+text_theme Reader {
+    code font="res://fonts/mono.ttf"
+}
+theme {
+    text_theme = Reader
+}
+View v {
+    Column c valign=top {
+        Label notes wrap=true, width=fill
+        Document doc height=400
+    }
+}
+"#,
+    );
+    fx.show("notes", "Run `cargo test` now.");
+    fx.show("doc", "Before.\n\n```\nlet a = 1;\n```");
+    let font_of = |format: TextFormat| format.font.as_ref().map(|font| font.as_str().to_string());
+    assert_eq!(font_of(fx.label_format("notes", "cargo test")).as_deref(), Some("res://fonts/mono.ttf"));
+    assert_eq!(font_of(fx.drawn_block("let a = 1;").0).as_deref(), Some("res://fonts/mono.ttf"));
+    assert_eq!(font_of(fx.drawn_block("Before.").0), None, "words keep the text's own font");
+}
+
+/// A text theme's `task` line gives a task's box its size (`- [ ]`,
+/// `- [x]`); with no `task` line the box is 0.8 of the text's size. Its
+/// look is no word of the line: `color=` is refused.
+///
+/// Red when the `task` line's `size=` is read by nothing, or the line
+/// takes a word of the box's look.
+#[test]
+fn a_tasks_box_takes_its_text_themes_look() {
+    let mut fx: Fx = Fx::new(
+        r#"
+text_theme Reader {
+    task size=14
+}
+View v {
+    Column c valign=top {
+        Document plain height=200, font_size=20
+        Document doc height=200, text_theme=Reader
+    }
+}
+"#,
+    );
+    fx.show("plain", "- [ ] a task to do");
+    fx.show("doc", "- [x] a task done");
+    let task_of = |words: &str| -> (gogo_ui::LineBox, TextFormat) {
+        let rich: RichStr<'_> = fx.draws.iter().find_map(|draw| match draw {
+            Draw::RichText { rich, .. } if fx.page.rich(*rich).text().ends_with(words) => Some(fx.page.rich(*rich)),
+            _ => None,
+        }).unwrap_or_else(|| panic!("no block {words:?} drawn"));
+        let line_box: gogo_ui::LineBox = rich.boxes()[0];
+        (line_box, rich.format(rich.format_at(line_box.at as usize)).clone())
+    };
+    let (plain, plain_format) = task_of("a task to do");
+    assert_eq!((plain.task, plain.size, plain.corner, plain_format.color), (Some(gogo_ui::TaskMark::ToDo), gogo_ui::SizeEpx::new(16.0, 16.0), Epx(3.2), None));
+    let (done, done_format) = task_of("a task done");
+    assert_eq!((done.task, done.size, done.corner, done_format.color), (Some(gogo_ui::TaskMark::Done), gogo_ui::SizeEpx::new(14.0, 14.0), Epx(2.8), None));
+    assert_eq!(codes("text_theme Reader {\n    task color=#C00000\n}\nView v {\n    Document doc\n}\n"), vec!["G6009"]);
+}
+
 /// A Document's blocks take their text theme's looks: a block of code's
 /// plate, corners and room; a quote's bar; a rule; a list's room and
 /// bullet; the room between blocks.

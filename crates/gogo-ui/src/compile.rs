@@ -791,6 +791,7 @@ fn part_in_words(part: TextPart) -> (&'static str, &'static str) {
         TextPart::List => ("lists", "bullet=\"–\""),
         TextPart::Picture => ("pictures", "max_width=480"),
         TextPart::Table => ("tables", "border_color=#CCCCCC"),
+        TextPart::Task => ("tasks' boxes", "size=14"),
         TextPart::Text => ("blocks", "spacing=12"),
     }
 }
@@ -3020,7 +3021,7 @@ impl<'a> Compiler<'a> {
                         let pool: Vec<String> = TextPart::ALL.iter().map(|part| part.word().to_string()).collect();
                         let hint: String = suggest(&line.type_word, &pool);
                         let tail: String = if hint.is_empty() { String::new() } else { format!(" — {hint}") };
-                        self.error("G6009", line.line, format!("`{}` is no part of a text — a text theme's lines are `h1` to `h6`, `code`, `link`, `quote`, `code_block`, `quote_bar`, `rule` and `list`{tail}", line.type_word));
+                        self.error("G6009", line.line, format!("`{}` is no part of a text — a text theme's lines are `h1` to `h6`, `code`, `link`, `quote`, `code_block`, `quote_bar`, `rule`, `list`, `picture`, `table` and `task`{tail}", line.type_word));
                         continue;
                     };
                     if parts_seen.contains(&part) {
@@ -7515,6 +7516,18 @@ impl<'a> Compiler<'a> {
                     // pressed (`Handler::Retry(LinkId)`).
                     if action == "run_activate" && matches!(p.value, AstValue::Ident { .. }) && matches!(h.action, Action::Named(_)) {
                         h.value = HandlerValue::ValueLink;
+                    }
+                    // A handler the node's own `on:change=` or `on:edit=`
+                    // names carries the value the event gives: a Toggle's
+                    // or a Check's new side (`Handler::DarkChanged(bool)`),
+                    // a Slider's number (`Handler::SizeChanged(f32)`, the
+                    // type gogo keeps a number in).
+                    if is_own && matches!(p.value, AstValue::Ident { .. }) && matches!(h.action, Action::Named(_)) {
+                        match event_carries(action, kind, behavior_payload) {
+                            EventCarries::OnOff => h.value = HandlerValue::ValueBool,
+                            EventCarries::Number => h.value = HandlerValue::ValueF32,
+                            EventCarries::Nothing | EventCarries::Other => {}
+                        }
                     }
                     tmp.handlers.push(h);
                 }

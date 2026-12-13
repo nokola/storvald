@@ -22,10 +22,10 @@ use gogo_text::{Atlas, GlyphQuad, RichInLabel, RunRect, RunRectKind, TextEngine,
 use gogo_ui::draw::{Draw, TextAlign};
 use gogo_ui::locale::Locale;
 use gogo_ui::page::{NO_STR, Page};
-use gogo_ui::{Epx, Px, PxPerEpx, RectEpx, WholeSizePx};
+use gogo_ui::{Epx, Px, PxPerEpx, RectEpx, TaskMark, WholeSizePx};
 use gogo_wgpu::DrawLists;
 use vello_cpu::color::{AlphaColor, Srgb};
-use vello_cpu::kurbo::{Circle, Rect, RoundedRect, RoundedRectRadii, Shape, Stroke};
+use vello_cpu::kurbo::{BezPath, Circle, Rect, RoundedRect, RoundedRectRadii, Shape, Stroke};
 use vello_cpu::{Level, Pixmap, RasterizerSettings, RenderContext, RenderSettings, Resources, TargetInit};
 
 use crate::app::App;
@@ -338,6 +338,22 @@ impl CpuRenderer {
                             }
                         }
                     }
+                    // A task's box in a line (Markdown's `- [ ]`), as the
+                    // GPU's renderer draws it.
+                    if rich.boxes().iter().any(|line_box| line_box.task.is_some()) {
+                        for run_rect in run_rects.iter() {
+                            let RunRectKind::LineBox(index) = run_rect.kind else { continue };
+                            let Some(line_box) = rich.boxes().get(index as usize) else { continue };
+                            let Some(mark) = line_box.task else { continue };
+                            let ink: [u8; 4] = rich.format(rich.format_at(line_box.at as usize)).color_in(*color).0;
+                            let box_rect: [f32; 4] = [run_rect.x.0, run_rect.y.0, run_rect.w.0, run_rect.h.0];
+                            let line: f32 = (run_rect.w.0 * TaskMark::LINE_SHARE).max(1.0);
+                            self.fill_box(box_rect, [line_box.corner.0 * scale * *format_scale; 4], [0; 4], line, ink, text);
+                            if mark == TaskMark::Done {
+                                self.draw_check(box_rect, ink);
+                            }
+                        }
+                    }
                     self.waiting_boxes.push([i32::MAX, i32::MAX, i32::MIN, i32::MIN]);
                     for quad in &quads {
                         if quad.big_glyph.is_some() {
@@ -430,6 +446,22 @@ impl CpuRenderer {
             self.ctx().set_stroke(Stroke::new(border as f64));
             self.ctx().stroke_path(&rounded(r, radii, border / 2.0).to_path(0.1));
         }
+    }
+
+    /// A check mark across `r` in `color` (a task done, in Markdown), as
+    /// the GPU's renderer draws it: two strokes through
+    /// `TaskMark::CHECK_POINTS`.
+    #[cold]
+    #[inline(never)]
+    fn draw_check(&mut self, r: [f32; 4], color: [u8; 4]) {
+        let mut path: BezPath = BezPath::new();
+        for (index, [x, y]) in TaskMark::CHECK_POINTS.into_iter().enumerate() {
+            let point = ((r[0] + x * r[2]) as f64, (r[1] + y * r[3]) as f64);
+            if index == 0 { path.move_to(point) } else { path.line_to(point) }
+        }
+        self.ctx().set_paint(vello_color(color));
+        self.ctx().set_stroke(Stroke::new((r[2] * TaskMark::CHECK_LINE_SHARE).max(1.0) as f64));
+        self.ctx().stroke_path(&path);
     }
 
     /// A letter of the text whose box was pushed last.

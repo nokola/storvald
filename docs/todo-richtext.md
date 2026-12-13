@@ -91,9 +91,11 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT18: Drawn bold smears small letters | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13; <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): the outline bold, FanRust's text tool included; found 2026-12-13 in Storvald's skills page; was TODO | BUG | at 14 px a bold word's letters are a pixel taller and wider all round, the holes in "e" and "a" filled in |
 | RT19: A word that turns bold keeps its width | P2 | <span style='color:red'>TODO</span> the user 2026-12-13: an idea, to be talked over after RT18 and RT20 are built, with RT14 | DESIGN | with a real bold face, a tab whose words turn bold when picked grows, and pushes or overlaps the tab beside it |
 | RT20: Rich text has no recipe, no example to run and no card | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13; <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build the tour's Text page, the recipes and the cards; a web picture left out of the sample (tests use no network); was TODO | DOC | a reader learns rich text, Markdown, text themes and the Document only from REFERENCE.md; nothing shows them running |
-| RT21: Code in Markdown is not in a monospace font | P3 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build as proposed; was TODO PROPOSED by Claude 2026-12-13 | DESIGN | in Storvald's skills page, columns lined up with spaces inside a code block do not line up |
-| RT22: A task's box in Markdown is a letter most fonts lack | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build as proposed, gogo draws the box itself; found 2026-12-13 by Claude in the tour's Text page; was TODO | DESIGN | `- [ ] a task` shows an empty box where its box should be, in any program whose fonts have no ☐ (Roboto has none) |
+| RT21: Code in Markdown is not in a monospace font | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-13; Roboto Mono is under the SIL Open Font License 1.1, not Apache 2.0 (<span style='color:deepskyblue'>DECIDED</span> by Claude 2026-12-13, for the user's review); <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build as proposed; was TODO PROPOSED by Claude 2026-12-13 | DESIGN | in Storvald's skills page, columns lined up with spaces inside a code block do not line up |
+| RT22: A task's box in Markdown is a letter most fonts lack | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13; its size and its bullet <span style='color:deepskyblue'>DECIDED</span> by Claude 2026-12-13, for the user's review; <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build as proposed, gogo draws the box itself; found 2026-12-13 by Claude in the tour's Text page; was TODO | DESIGN | `- [ ] a task` shows an empty box where its box should be, in any program whose fonts have no ☐ (Roboto has none) |
 | RT23: A picture the build holds never shows in a TurboDot text | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-13; found 2026-12-13 by Claude in the tour's Text page; was TODO | BUG | `![Hills](res://ui/pictures/hills.png)` in Markdown, or in a `rich"…"` text, shows empty room where the picture should be |
+| RT24: The storvald crate's license names no font license | P3 | <span style='color:red'>TODO</span> found 2026-12-13 by Claude | DESIGN | crates.io shows "MIT OR Apache-2.0" for `storvald`, whose package holds Roboto Mono under the SIL Open Font License 1.1 |
+| RT25: A task's box is no Check | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): drop `task color=` and `corner_radius=`, build the Check path; found 2026-12-13 by Claude | DESIGN | a Markdown task's box can't be restyled as the app's checkboxes are, ticked with a tap, or hit easily with a finger (a 12 px square) |
 
 ## The points
 
@@ -3480,7 +3482,7 @@ For goal 5, PROPOSED by Claude, not agreed:
     `pages.rs` and the tour's `main.rs` fixed; the GPU tests of the tour
     and of Storvald passed on this PC (Vulkan).
 
-- P3 · <span style='color:red'>TODO</span> · **RT21: Code in Markdown is not in a monospace font.**
+- P3 · <span style='color:lightgreen'>DONE</span> · **RT21: Code in Markdown is not in a monospace font.**
   A text theme's `code font=` names the font for code (RT9). Storvald
   bundles only Roboto Regular, whose letters differ in width, and sets
   no `code font=`.
@@ -3494,8 +3496,22 @@ For goal 5, PROPOSED by Claude, not agreed:
   DESIGN, confidence high.
   - DECIDED 2026-12-13 (the user): "Do rt22 21 sv157 sv158, then let's
     revisit the bold room discussion again".
+  - DONE 2026-12-13 (Claude): Roboto Mono 3.001 (`RobotoMono-Regular.ttf`
+    of github.com/googlefonts/RobotoMono, unchanged) is in
+    `crates/storvald/assets/` and `assets/Fonts/`, each with its
+    license's `OFL.txt` and a README line. Storvald's skills page and the
+    tour's Text page write `code font=` in their text themes; COOKBOOK's
+    text theme recipe shows it. Checks: `code_shows_in_the_text_themes_
+    code_font` (gogo-ui) and `code_on_the_text_page_shows_in_a_font_of_
+    one_width` (the tour). Storvald's program grew by the font's 126 KB.
+    A line that holds code is a little taller: Roboto Mono's lines are.
+  - DECIDED by Claude 2026-12-13, for the user's review: Roboto Mono is
+    under the SIL Open Font License 1.1, not Apache 2.0 as proposed;
+    Google publishes it under no other license. The license lets a
+    program carry the font with its `OFL.txt` beside it, which both
+    folders do. The crate's license field is RT24.
 
-- P2 · <span style='color:red'>TODO</span> · **RT22: A task's box in Markdown is a letter most fonts lack.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **RT22: A task's box in Markdown is a letter most fonts lack.**
   gogo's Markdown reader writes a task's box as a letter, "☐ " or "☑ "
   (RT9, `read_markdown`). Roboto has neither. Storvald finds them in the
   operating system's symbol font (`add_fallback_font_file`); the tour
@@ -3517,6 +3533,120 @@ For goal 5, PROPOSED by Claude, not agreed:
   - DECIDED 2026-12-13 (the user): "Do rt22 21 sv157 sv158, then let's
     revisit the bold room discussion again". Order: SV158, SV157, RT21,
     RT22; then RT19's talk again.
+  - DONE 2026-12-13 (Claude): the Markdown reader keeps a task's letter,
+    "☐" or "☑", in the blocks (a copy gives it), and every writer shows
+    a box in its place (`TaskMark`, `RichText::push_task`,
+    `Blocks::push_task`). The GPU draws the square's outline and a check
+    mark (a new kind in `ui.wgsl`); TurboDot's first frame, drawn on the
+    CPU, draws the same, in its words' color. A text theme's `task`
+    line takes `size` (`color` and `corner_radius` were built, then
+    dropped for RT25 before the push). Checks, each red without its part:
+    `task_boxes.rs` (3 tests: the box in a line, a Document's tasks and
+    their copy, a Label's), `a_tasks_box_takes_its_text_themes_look`,
+    `a_tasks_box_is_drawn_with_its_check_mark_once_done` (gogo-wgpu, a
+    GPU test) and `the_cpu_draws_a_tasks_box_with_its_check_mark_once_done`
+    (TurboDot).
+  - DECIDED by Claude 2026-12-13, for the user's review: (1) the box is
+    0.8 of the text's size, about a capital letter's height, not "a
+    little smaller than the line's small letters" as proposed: that is
+    about 7 px in 15 px text. (2) A task in a list of bullets shows its
+    box with no bullet before it, as GitHub and VS Code's preview do; a
+    numbered task keeps its number. The box sits where the item's words
+    start, not in the bullet's room.
+
+- P3 · <span style='color:red'>TODO</span> · **RT24: The storvald crate's license names no font license.**
+  The workspace's `license = "MIT OR Apache-2.0"` is every crate's
+  (`Cargo.toml`), `storvald`'s too. Since RT21 the `storvald` package
+  holds Roboto Mono, under the SIL Open Font License 1.1, with its
+  `OFL.txt` beside it.
+  USER SEES: crates.io's page for `storvald` says "MIT OR Apache-2.0";
+  a tool that checks the licenses of a program's crates (cargo-deny)
+  never hears of the OFL.
+  PROPOSED by Claude 2026-12-13, not agreed: `storvald`'s own
+  `license = "(MIT OR Apache-2.0) AND OFL-1.1"`, an expression
+  crates.io takes. Only `storvald` carries the font in its package; the
+  repository's `assets/Fonts/` copy is in no package.
+  Check: `cargo publish --dry-run -p storvald` reads the field.
+  DESIGN, confidence medium: the user's call, before the next publish.
+
+- P2 · <span style='color:red'>TODO</span> · **RT25: A task's box is no Check.**
+  RT22 draws a task's box in the renderer: a square and a check mark,
+  sized and colored by a text theme's `task` line. It is no control.
+  USER SEES: a notes app that restyles its checkboxes (`style` on
+  `Check`) still shows Markdown's tasks in gogo's drawn square; a tap on
+  a task does nothing; on a phone the 12 px square is hard to hit.
+  PROPOSED by Claude 2026-12-13, for the user's question "is it better
+  to draw in-engine or as a .gogo control that can be restyled?": the
+  ideal is a real `Check` in the line. A Document or a Label makes
+  `Check` nodes for the tasks it shows and reuses them, as a `repeat`
+  reuses its rows; the line's box holds the node. A text theme's line
+  names the style: `task style=TaskCheck`. A tap is sent to code,
+  `on:task_toggle=`, with the task's place in the Markdown; code
+  rewrites `[ ]` to `[x]` in its own text (gogo edits no text until
+  RT8). `task color=` and `corner_radius=` say what a `Check` style
+  says: dropped before anyone writes them; `size=` stays (the line's
+  room). The drawn box stays where no node can be: a rich text code
+  writes itself (`RichText::push_task`), and it looks like gogo's own
+  `Check`. A "drawn-only control" template, with no node, was ruled
+  out: a third kind of thing beside nodes and draws.
+  Check: a test that a Markdown task shows a `Check` in its line,
+  restyled by the text theme's style, and that a tap reaches
+  `on:task_toggle=` with the task's place; a long Document makes
+  `Check` nodes only for its shown tasks.
+  DESIGN, confidence medium.
+  - DECIDED 2026-12-13 (the user): "drop them and build teh long term
+    with Check path".
+  - DECIDED 2026-12-13 (the user), asked by Claude: (1) the native
+    `Check` (one with no body of its own) draws its box's border in its
+    text color, so it shows on a light plate as on a dark one, and a
+    checked one an accent-filled box with a white check mark, not a dot.
+    Every native `Check` of every program changes; FanRust's all have
+    bodies of their own. (2) With no `on:task_toggle=` on the Label or
+    the Document, a task's `Check` shows and takes no tap: a read-only
+    text stays read-only.
+  - DECIDED by Claude 2026-12-13, for the user's review: the line names
+    a style as a node's line does, `task .TaskCheck size=14`, not
+    `style=TaskCheck`: `style=` is no property in gogo (G2001). A
+    page's `theme { Check .AppCheck }` restyles a task's `Check` with
+    every other one. Found while building: the native `Check`'s mark is
+    20 epx whatever its size; a task's `Check` is the line's size, so
+    the mark must fit a smaller `Check`. A Document lays its blocks out
+    after the page's layout, so it places its tasks' `Check`s in that
+    step, the same frame. Larger than "medium": a hidden `Check`
+    template per page, a pool per Label and Document, the tap carried to
+    code, the native `Check`'s look.
+  - Build plan (Claude, 2026-12-13), in order; each step with its
+    tests and docs:
+    1. Drop `task color=` and `corner_radius=`: the words, their read
+       (`markdown_formats`), `TaskLook::color`, the tour's line, the
+       docs; `size=` stays.
+    2. The native `Check`: its box's border in its text color; checked,
+       an accent fill and a white check mark (a new `Draw::CheckMark`,
+       drawn by gogo-wgpu's check kind and TurboDot's CPU frame); its
+       mark no bigger than the `Check`.
+    3. The build: `task .TaskCheck size=14` (the `task` line takes `size`
+       and a style); a hidden `Check` template per page, gogo's and one
+       per text theme with a `task` line, under the root and outside its
+       children (as a repeat's template), so it is never shown.
+    4. The run: a pool of `Check`s per Label and Document, cloned from
+       its text theme's template, parented to the host, linked under it
+       in the placed tree as a repeat's rows are (`repeat_rows`), each
+       kept on its task while shown; its `selected` from the task's mark.
+       A Label's tasks are node boxes in its line (the `{name}` road); a
+       Document places its tasks' `Check`s after its blocks' lay-out
+       (`lay_out_documents`, the text engine's `rich_boxes`), the same
+       frame.
+    5. The tap: with `on:task_toggle=` on the host, a tap flips the
+       `Check` and sends `EventKind::TaskToggle(TaskToggle)` on the host:
+       the task's place among the text's tasks, its new side, and the
+       byte of its mark in the Markdown (`TaskToggle::write_into`
+       rewrites `[ ]` and `[x]`). With none, the `Check` takes no tap.
+    6. Code: `HandlerValue` for it, `Handler::TaskToggled(TaskToggle)`.
+    7. The tour's Text page ticks its tasks; a COOKBOOK recipe;
+       REFERENCE, the `Check` and `Document` cards, gogo-spec.
+  - Step 1 DONE 2026-12-13 (Claude): the `task` line takes `size` alone;
+    `task color=` builds with G6009 (`a_tasks_box_takes_its_text_themes_
+    look`).
 
 - P1 · <span style='color:lightgreen'>DONE</span> · **RT23: A picture the build holds never shows in a TurboDot text.**
   A picture the build holds (`res://…`) is decoded and sent to the GPU in

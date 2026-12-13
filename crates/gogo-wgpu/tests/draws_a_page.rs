@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 use gogo_text::{ATLAS_PAGES_KEPT, AtlasSent, BIG_GLYPH_KEPT_BYTES, BigGlyph, EpxMeasure, GlyphQuad, TextEngine, TextPx, TextWork};
 use gogo_ui::layout::RectEpx;
 use gogo_ui::runtime::{Runtime, resolve};
-use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, Compiled, Draw, ImageKey, KeptFrame, Page, RichText, TextFormat, compile, draw, has_errors};
+use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, Compiled, Draw, ImageKey, KeptFrame, Page, RichText, TaskMark, TextFormat, compile, draw, has_errors};
 use gogo_wgpu::{PrepareStage, PrepareTimings, Tex_Tile_Premul_Srgb_4xU8_RGBA, UiRenderer, Warmed};
 use gogo_ui::{Epx, PointEpx, Px, PxPerEpx, WholeSizePx};
 
@@ -1084,6 +1084,67 @@ fn a_rich_label_draws_each_run_in_its_format() {
         .max()
         .unwrap_or(0);
     assert!(longest_white_row * 10 > (right - left) * 7, "an underline across the run: {longest_white_row} of {} pixels", right - left);
+}
+
+/// A task's box in a line (Markdown's `- [ ]`, `- [x]`) is drawn in its
+/// letter's color: a square's outline with the plate showing inside, and
+/// for a task done a check mark through the square's lower middle.
+///
+/// Red when the renderer leaves a task's box out, fills it, or draws no
+/// check mark in a task done.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn a_tasks_box_is_drawn_with_its_check_mark_once_done() {
+    const RICH_TILE: WholeSizePx = WholeSizePx::new(320, 80);
+    const RED: [u8; 4] = [0xFF, 0x00, 0x00, 0xFF];
+    const GREEN: [u8; 4] = [0x00, 0xFF, 0x00, 0xFF];
+    const PLATE: [u8; 4] = [0x00, 0x00, 0x00, 0xFF];
+    let compiled: Compiled = compile(PAGE_RICH, &|_| None);
+    assert!(!has_errors(&compiled.diags), "{:?}", compiled.diags);
+    let mut page: Page = compiled.page;
+    let text: RefCell<TextEngine> = engine();
+    let mut runtime: Runtime = Runtime::new(&page);
+    let hello = page.find("hello").expect("the label");
+    let mut rich: RichText = RichText::new();
+    rich.push_task(TaskMark::ToDo, Epx(24.0), Epx::ZERO, &TextFormat { color: Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0xFF0000)), ..TextFormat::PLAIN });
+    rich.push(" to do ");
+    rich.push_task(TaskMark::Done, Epx(24.0), Epx::ZERO, &TextFormat { color: Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0x00FF00)), ..TextFormat::PLAIN });
+    rich.push(" done");
+    runtime.set_rich(&mut page, hello, rich.as_rich_str());
+    let screen: RectEpx = RectEpx::new(0.0, 0.0, RICH_TILE.w as f32, RICH_TILE.h as f32);
+    let measure = EpxMeasure { engine: &text, px_per_epx: PxPerEpx(1.0), font: None, images: &[] };
+    let kept: KeptFrame = KeptFrame::fresh(&page, resolve(&page, &runtime), screen, &measure);
+    let draws: Vec<Draw> = draw(&page, kept.frame());
+    let (device, queue) = device();
+    let mut ui: UiRenderer = UiRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm, None);
+    let tile: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_to_texture(&device, &queue, &draws, &page, &mut text.borrow_mut(), None, PxPerEpx(1.0), PointEpx::ZERO, RICH_TILE);
+    let pixels: Vec<u8> = read_back(&device, &queue, &tile);
+    let at = |x: u32, y: u32| -> [u8; 4] {
+        let i: usize = ((y * RICH_TILE.w + x) * 4) as usize;
+        [pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]]
+    };
+    // Each box's edges, from the pixels in its color: left, top, right,
+    // bottom.
+    let edges = |color: [u8; 4]| -> [u32; 4] {
+        let shown: Vec<(u32, u32)> = (0..RICH_TILE.h).flat_map(|y| (0..RICH_TILE.w).map(move |x| (x, y))).filter(|&(x, y)| at(x, y) == color).collect();
+        assert!(shown.len() > 40, "a box in {color:?}: {} pixels", shown.len());
+        [shown.iter().map(|p| p.0).min().unwrap_or(0), shown.iter().map(|p| p.1).min().unwrap_or(0), shown.iter().map(|p| p.0).max().unwrap_or(0), shown.iter().map(|p| p.1).max().unwrap_or(0)]
+    };
+    // The check mark's lowest point, where its two strokes meet.
+    let corner_of_check = |[left, top, right, bottom]: [u32; 4]| -> (u32, u32) {
+        let [[_, _], [x, y], [_, _]] = TaskMark::CHECK_POINTS;
+        (left + (x * (right - left) as f32).round() as u32, top + (y * (bottom - top) as f32).round() as u32)
+    };
+    let to_do: [u32; 4] = edges(RED);
+    assert!((22..=26).contains(&(to_do[2] - to_do[0] + 1)) && (22..=26).contains(&(to_do[3] - to_do[1] + 1)), "a square 24 pixels wide: {to_do:?}");
+    assert_eq!(at((to_do[0] + to_do[2]) / 2, (to_do[1] + to_do[3]) / 2), PLATE, "the plate inside a task's box");
+    let (x, y) = corner_of_check(to_do);
+    assert_eq!(at(x, y), PLATE, "no check mark in a task to do");
+    let done: [u32; 4] = edges(GREEN);
+    assert!((22..=26).contains(&(done[2] - done[0] + 1)), "a square 24 pixels wide: {done:?}");
+    let (x, y) = corner_of_check(done);
+    assert_eq!(at(x, y), GREEN, "a check mark in a task done");
+    assert_eq!(at((done[0] + done[2]) / 2, done[1] + (done[3] - done[1]) / 5), PLATE, "the plate around a check mark, not a filled box");
 }
 
 /// A run struck through (`~~words~~`) draws a line through its letters in

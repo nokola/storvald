@@ -175,13 +175,18 @@ impl PageUi {
         self.runtime.set_theme_text(&mut self.page, name, text);
     }
 
-    /// Picks the page's theme variant: `"dark"` shows what the file's
-    /// `theme dark { … }` writes (its colors, its text theme), `""` the
-    /// file's defaults. Shows from the next frame. Each page has its own.
+    /// Picks this page's own theme variant: `"dark"` shows what the
+    /// file's `theme dark { … }` writes (its colors, its text theme), `""`
+    /// the file's defaults. Shows from the next frame.
     ///
-    /// Needed for a page the user turns dark, or one that follows the
-    /// device's dark mode.
+    /// Needed for a page that differs from the rest of the program (a
+    /// dark photo viewer in a light app). The whole program turns with
+    /// `Nav::set_theme_variant`.
+    ///
+    /// WARNING: from then on the page keeps its own: the program's
+    /// variant passes it by.
     pub fn set_theme_variant(&mut self, variant: &str) {
+        self.has_own_theme_variant = true;
         self.runtime.set_theme_variant(&self.page, variant);
     }
 

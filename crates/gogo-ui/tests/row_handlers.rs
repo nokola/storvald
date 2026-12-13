@@ -51,13 +51,13 @@ View page {
 #[test]
 fn a_handler_written_in_a_row_carries_the_row_first() {
     let rust: String = page_code(&compiled(ROWS_PAGE));
-    for variant in ["        Close,\n", "        CellPicked(usize),\n", "        AmountMoved(usize),\n", "        TagTapped(usize),\n", "        Dimmed(usize, bool),\n"] {
+    for variant in ["        Close,\n", "        CellPicked(usize),\n", "        AmountMoved(usize, f32),\n", "        TagTapped(usize),\n", "        Dimmed(usize, bool),\n"] {
         assert!(rust.contains(variant), "`{}`: {rust}", variant.trim());
     }
     let from_name: &str = &rust[rust.find("pub fn from_name").unwrap()..rust.find("pub fn from_event").unwrap()];
     assert!(from_name.contains("\"Close\" => Some(Handler::Close),") && !from_name.contains("CellPicked"), "{from_name}");
     assert!(rust.contains("\"CellPicked\" => Some(Handler::CellPicked(row)),"), "{rust}");
-    assert!(rust.contains("\"AmountMoved\" => Some(Handler::AmountMoved(row)),"), "a page's Slider: its value is the event's: {rust}");
+    assert!(rust.contains("\"AmountMoved\" => match kind {\n                    gogo_ui::EventKind::Change(gogo_ui::page::Value::VNum(v)) | gogo_ui::EventKind::Edit(gogo_ui::page::Value::VNum(v)) => Some(Handler::AmountMoved(row, *v)),"), "a page's Slider: its number, after the row: {rust}");
     assert!(rust.contains("\"TagTapped\" => Some(Handler::TagTapped(row)),"), "a signal of a widget with no code, wired in a row: {rust}");
     assert!(rust.contains("\"Dimmed\" => match kind {\n                    gogo_ui::EventKind::Change(gogo_ui::page::Value::VBool(v)) | gogo_ui::EventKind::Edit(gogo_ui::page::Value::VBool(v)) => Some(Handler::Dimmed(row, *v)),"), "a signal with a value, raised in a row: {rust}");
     assert!(rust.contains("        const TAKES_ROW: &'static [&'static str] = &[\"CellPicked\", \"AmountMoved\", \"TagTapped\", \"Dimmed\"];"), "{rust}");
