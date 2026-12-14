@@ -1,17 +1,17 @@
-# `mouse_move` at commit 19848a791384dc369329be6cc1eebcee7b82074d: instructions by function, 112082 in all.
+# `mouse_move` at commit 0ab0a2884a50db687eb446098c64fe32a3e4a0cd: instructions by function, 112098 in all.
 # A function's own code only: what it calls is counted at the called function.
-16192 gogo_ui::runtime::resolve_into
+16194 gogo_ui::runtime::resolve_into
 15358 gogo_ui::draw::walk'2
 14458 <gogo_ui::page::Page>::kind_default::{closure#0}
 10220 <gogo_ui::runtime::Resolved>::prop_by_id
 9180 <gogo_ui::page::Page>::prop_by_id
 8729 <gogo_ui::runtime::Resolved>::override_of_by_id
 5352 gogo_ui::draw::moved_rects
-4466 gogo_ui::draw::hit_walk::<false>
+4466 gogo_ui::draw::hit_walk::<false, false>
 3879 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
 2906 __memcpy_avx_unaligned_erms
 1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
-1728 gogo_ui::draw::hit_reaching
+1742 gogo_ui::draw::hit_reaching
 1686 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
 1074 <gogo_ui::draw::DrawCache>::patch
 924 <gogo_ui::runtime::Resolved>::gone_by_id
