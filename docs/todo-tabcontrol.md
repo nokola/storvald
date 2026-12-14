@@ -1,0 +1,384 @@
+# Tab control for gogo — what exists, three designs, a first step (2026-12-14)
+
+**Why this file exists.** Storvald is to show each open project as a tab
+on top of its window, with a "Home" tab leftmost (the user, 2026-12-14:
+"We'll need a tab control in gogo. Design it with pros/cons with goals of
+ergonomics, ease of use, rust-y, performant"). gogo has no tab control.
+This file says what gogo has today that tabs can be built from, weighs
+three designs against gogo's goals (CLAUDE.md: easy to read and write,
+every construct announced by a keyword, one keyword per concept, hidden
+meaning made visible; no lost speed), and names a first step.
+
+**How it was produced.** Read on 2026-12-14 by Claude, from Storvald at
+`00e81d8` plus the unpushed SV159 change: `docs/REFERENCE.md` (choice,
+Repeat, List, ChildPage, Scroll), `docs/COOKBOOK.md` (child pages),
+`crates/turbodot/src/page.rs`, `program.rs` and `hooks.rs`,
+`crates/gogo-ui/src/input.rs` and `runtime.rs`. NOT run: no example in
+this file was compiled, no page was built, nothing was timed. A line
+marked "not checked" was read from the docs or the code and not tried.
+
+**Every point is PROPOSED by Claude, not agreed.** The user decides.
+
+Sources: [REFERENCE.md](REFERENCE.md), [COOKBOOK.md](COOKBOOK.md),
+[todo-richtext.md](todo-richtext.md) (RT19, RT26: a word that turns
+bold keeps its room), FanRust's `docs/todo-storvald.md` (SV159: a
+control's name is called once a tap).
+
+Statuses: <span style='color:red'>TODO</span> /
+<span style='color:lightgreen'>DONE</span> /
+<span style='color:deepskyblue'>DECIDED</span> /
+<span style='color:orange'>LATER</span> (deliberate future work) /
+<span style='color:gray'>CUT</span> (decided against).
+Flip TODO→DONE keeping the original text; the resolution goes in an indented
+sub-line.
+
+## Overview
+
+| Title | Pri | Status | Class | If left as-is (what the user hits) |
+|---|---|---|---|---|
+| TB1: Which design a tab strip is built by | P1 | <span style='color:red'>TODO</span> PROPOSED: the recipe now, a shipped widget when a second program copies it, no `Tabs` kind | DESIGN | Storvald has no tabs; each program that wants tabs invents its own |
+| TB2: The first step: Storvald's strip from a `List`, its content a child page | P1 | <span style='color:red'>TODO</span> PROPOSED | DESIGN | an open project has no tab to come back to |
+| TB3: How a tab's content is kept while another tab shows | P1 | <span style='color:red'>TODO</span> PROPOSED: dropped and made again, its view state kept in the program's state | DESIGN | a tab that comes back has lost its scroll place, or every hidden tab costs memory |
+| TB4: A hidden child page's `frame` runs every frame | P2 | <span style='color:red'>TODO</span> PROPOSED | GAP | ten hidden tabs kept alive are ten pages laid out a frame; a hidden Home page's starfield keeps the program drawing |
+| TB5: A List's change handler carries no pick | P2 | <span style='color:red'>TODO</span> PROPOSED | GAP | the handler of a picked tab asks the List which row it was, with a call that allocates |
+| TB6: The mouse wheel does not pan a strip | P2 | <span style='color:red'>TODO</span> PROPOSED | GAP | with more tabs than fit, a mouse reaches the last ones only by dragging the strip |
+| TB7: Tabs that do not fit: scroll, shrink, or a menu | P2 | <span style='color:red'>TODO</span> the user's call | DESIGN | the strip's last tabs are off screen with no sign they exist |
+| TB8: Ctrl+Tab and Ctrl+W reach no page while a field has the keyboard | P2 | <span style='color:red'>TODO</span> PROPOSED | GAP | the tab keys work until the user clicks into a text, then stop |
+| TB9: A middle click on a tab closes it | P3 | <span style='color:red'>TODO</span> not checked | UNCHECKED | the mouse habit of every browser does nothing |
+| TB10: Drag a tab to reorder | P3 | <span style='color:orange'>LATER</span> PROPOSED | DESIGN | tabs stay in the order they were opened |
+| TB11: A picked tab's bold title keeps its room | P3 | <span style='color:red'>TODO</span> not checked | UNCHECKED | the tabs after the picked one move a pixel or two at each pick |
+| TB12: A recipe for tabs known when the file is written | DOC | <span style='color:red'>TODO</span> PROPOSED | DOC | a settings page with three sections has no recipe to copy |
+
+## What gogo has today
+
+| The part | What it gives a tab strip | What is missing for tabs |
+|---|---|---|
+| `choice` + `Radio` | one of N across a layout; a Radio with a body is its whole look; `when selected`; the build writes an enum with one variant a Radio (`Handler::Size(Size::Large)`), `rt.pick(NAMES.size, Size::Large)` from code; a re-tap of the pick reports nothing | every Radio is written in the file: no tab made at run time. Around a `repeat` the rows share one Radio name, and the handler carries the row first |
+| `List select=one` with `layout Row` | a strip that owns the selection: the picked `ListItem` holds `selected`, a tap on the picked row never unpicks it, `set_selected` and `selected_keys` from code, the selection follows a row's key through a re-sort, a `Button` inside a row takes its own presses (a close button), the strip pans sideways under a finger or a dragged mouse and follows the keyboard's cursor | TB5, TB6, TB7. Left and right arrows are said to move the cursor (REFERENCE, "List"); one ported test of it is still marked ignored (`godot_repeat_list.rs:692`): not checked |
+| `repeat … as … by …` + `set_items` | a tab a row, made and freed at run time, matched by key: a kept key keeps its row, with its hover, press and focus | a `ChildPage` in a row takes no `page=` and no `on:` signal (G7023) |
+| `ChildPage` + `Nav::set_child_page` | a tab's content as a page of its own: own file, own struct, own handlers; made when code sets it, freed by `remove_child_page` or when another page is set in the same box; a box that is gone or hidden draws no child page and that page takes no touch | TB4 |
+| `Scroll` | pans by touch, flings | the mouse wheel does not pan it (TB6); a List already scrolls itself, so a strip needs no Scroll |
+| arrangements (`go(...)`) | a fixed set of looks of one page: a way to swap two or three contents written in one file | every content is made with the page, shown or not; no run-time tabs |
+| `when selected`, `when hovered`, `when held` | the picked, hovered and pressed looks of a tab, in a style | a `when selected` on a node inside a row never fires (G9014): the row's look goes on the `ListItem` |
+| `MouseCursor` | the hand over a link | nothing for a tab: a tab keeps the arrow, as a Button does |
+| `Hooks::key` (TurboDot) | the program's shortcuts: Ctrl+Tab, Ctrl+W, in code | TB8 |
+
+## TB1: the three designs
+
+- P1 · <span style='color:red'>TODO</span> · **TB1: Which design a tab strip is built by.**
+  USER SEES: nothing yet; this picks what a page's writer writes.
+  Check: Storvald's window with a Home tab and a project tab, built the
+  chosen way.
+  DESIGN, confidence medium.
+
+### Design A — a recipe: no new kind
+
+The strip is a `List`, a tab is a row, the content is a child page. Every
+word below exists today.
+
+```kdl
+View shell {
+    Column width=fill, height=fill {
+        List tabStrip select=one, width=fill, height=36, bars=never,
+            on:change=TabPicked {
+            empty { }
+            layout Row spacing=2 {
+                repeat tabs as $tab by $tab.id {
+                    ListItem .Tab {
+                        Row spacing=6 {
+                            Label title text=$tab.title, font_size=13
+                            Button close .TabClose text="x",
+                                visibility=$tab.close, on:activate=TabClosed
+                        }
+                    }
+                }
+            }
+        }
+        ChildPage content width=fill, height=fill
+    }
+}
+```
+
+```rust
+// One tab a record; Home is the first and has no close button. The
+// `close` field is a word of `visibility=`, handed as text (not checked).
+fn tab(id: i64, title: &str, closes: bool) -> Item {
+    Item::Record(vec![("id".to_string(), ItemValue::Int(id)), ("title".to_string(), ItemValue::Str(title.to_string())),
+        ("close".to_string(), ItemValue::Str(if closes { "visible" } else { "gone" }.to_string()))])
+}
+// In `handle`:
+Handler::TabPicked => self.show_picked_tab(host),   // reads `selected_keys`, sets the child page
+Handler::TabClosed(row) => self.close_tab(host, row),
+```
+
+- For: nothing new to learn or to build; the page's file shows the whole
+  strip, so its look is restyled as any row is; what happens to a hidden
+  tab's content is a line of the page's own code, in sight.
+- For: no new cost. A still frame allocates nothing, as any List.
+- Against: about 15 lines of `.gogo` and 30 of Rust, copied by every
+  program that wants tabs, and each copy must get the gaps right by
+  itself (TB5 to TB9).
+- Against: nothing in the file says "these are tabs": a reader sees a
+  List.
+
+### Design B — a new kind, `Tabs`
+
+gogo draws the strip and owns it all: overflow, keys, the close button,
+the middle click, reorder. NEW words are marked.
+
+```kdl
+Tabs projects on:change=TabPicked, on:close=TabClosed {      // NEW kind, NEW event `close`
+    tab home text="Home", closes=false {                     // NEW word `tab`, NEW `closes=`
+        ChildPage homeBox page="home_page.gogo"
+    }
+    repeat open as $project by $project.id {
+        tab text=$project.name {
+            ChildPage                                        // today refused in a row with `page=` (G7023)
+        }
+    }
+}
+```
+
+```rust
+Handler::TabPicked(tab) => …,     // NEW: what `tab` is, when some tabs are the file's and some are rows
+Handler::TabClosed(tab) => …,
+```
+
+- For: one line says "tabs"; every program's tabs behave alike; the keys
+  and the overflow are built once.
+- Against: a third owner of "one of N", beside `choice` and `List`: two
+  keywords already cover the concept.
+- Against: hidden meaning. Whether a hidden tab's body exists, is laid
+  out, or runs is a rule inside the kind that no line of the file shows.
+- Against: a drawn strip takes restyle badly. A native Toggle's pill and
+  knob take no restyle today (G3002), and REFERENCE says "No WPF-style
+  ControlTemplates (by design)".
+- Against: the pick has two shapes at once: an enum for the file's tabs,
+  a key for a repeat's.
+- Against: the biggest to build, and every page pays for its code paths
+  in the compiler and the layout.
+
+### Design C — a widget gogo ships, `TabStrip`
+
+The strip of Design A, written once as a widget with code and shipped
+with TurboDot. The content stays the page's (a child page).
+
+```kdl
+uses "turbodot:tab_strip.gogo"          // NEW: a file a crate ships
+View shell {
+    Column width=fill, height=fill {
+        TabStrip tabs on:picked=TabPicked, on:closed=TabClosed
+        ChildPage content width=fill, height=fill
+    }
+}
+```
+
+```rust
+// The widget's own calls and signals (`signal picked(i64)`, `signal closed(i64)`):
+self.widgets.tabs.set_tabs(host, &[Tab { id: 0, title: "Home", closes: false }]);
+Handler::TabPicked(id) => …,
+Handler::TabClosed(id) => …,
+```
+
+- For: no new language concept: a widget, its signals, its style. One
+  place gets the gaps right; a program restyles it as any widget.
+- For: the handlers carry the tab's id, typed, with no call back into
+  the List.
+- Against: gogo has no way today for a `.gogo` file to use a widget
+  another crate ships (`uses` takes a path from the file that writes
+  it). That
+  road is new work of its own, and it is the road every later shipped
+  widget (a Splitter, a Tree) would take.
+- Against: a widget with code runs on TurboDot only. A host of its own
+  over `gogo-ui` gets nothing.
+- Against: a second copy does not exist yet. Written before it does, the
+  widget's calls are guessed.
+
+### Recommendation
+
+Design A now, for Storvald, and close in gogo the gaps that every strip
+shares (TB4 to TB8). Design C when a second program copies the recipe:
+by then the calls are known, and the road for shipped widgets is worth
+building for the Splitter and the Tree too. Not Design B: it adds a
+keyword for a concept two keywords already cover and hides what a
+hidden tab costs.
+
+Breaks: none for Design A. TB5 changes one handler's shape (below).
+
+## The other points
+
+- P1 · <span style='color:red'>TODO</span> · **TB2: The first step: Storvald's strip from a `List`, its content a child page.**
+  Storvald opens on one page (`ui/skills_page.gogo`, `SkillsPage`) with
+  no tabs.
+  USER SEES: an open project has no tab to come back to.
+  PROPOSED: a new first page, the shell: the strip of Design A over one
+  box. Home is the tab with id 0 and no close button, always first in
+  the list code hands the strip. A project is one tab, its id the
+  project's place in the program's state. The box holds the picked
+  tab's page: the Home page, or a project page made for that project.
+  Ctrl+Tab and Ctrl+W through `Hooks::key` until TB8.
+  Check: a test opens two projects, picks each tab, closes one: the box
+  holds the right page each time, Home's tab has no close button and
+  stays first, and closing the picked tab picks the tab left of it.
+  DESIGN, confidence medium.
+
+- P1 · <span style='color:red'>TODO</span> · **TB3: How a tab's content is kept while another tab shows.**
+  Three ways, each possible today:
+  1. One box, the page swapped: `set_child_page` into the same box frees
+     the page that was there (its `left` runs first). A hidden tab costs
+     nothing. A tab that comes back is made again: its scroll place, its
+     selection and its caret are gone unless its code kept them.
+  2. A box a tab, all alive: a `repeat` of boxes in a `Layers`, the
+     picked one shown, the others `visibility=gone`. A tab that comes
+     back is as it was, at once. Each hidden tab keeps its nodes, its
+     laid-out text and its pictures, and its `frame` runs (TB4).
+  3. `CachedPage`: a page kept between opens by the engine. Not checked
+     whether a child page can be one.
+  USER SEES: with 1, a file list scrolled far down is back at its top
+  after a look at another tab; with 2, memory grows with every open
+  project.
+  PROPOSED: way 1 now. What a tab must show again (the picked file, the
+  scroll place) is written into the program's state in the page's
+  `left` and read in its `loaded`: the same state a restart needs. A
+  page's open is small: 131,561 instructions for the perf app's
+  controls page and 4,284,027 for its first frame (GitHub's counts of
+  `54a3826`; about a millisecond or two, worked out from the counts,
+  not timed). Way 2 for the tabs that cannot be dropped, when they
+  come: a project running live in its tab (the user's point 10).
+  Check: a project tab left and picked again shows the same file and
+  the same scroll place.
+  DESIGN, confidence medium.
+
+- P2 · <span style='color:red'>TODO</span> · **TB4: A hidden child page's `frame` runs every frame.**
+  `Program::frame_pages` (`crates/turbodot/src/program.rs`) calls
+  `frame` on every child page in `child_order`, with no look at its
+  box. Drawing does look: `list_page_with_children` skips a child page
+  whose box is gone or hidden. `needs_frames` is asked of each page
+  whose `frame` runs, so a hidden page that moves keeps the program
+  drawing.
+  USER SEES: nothing with one or two tabs; with many kept alive (TB3,
+  way 2), a frame's time grows with the tabs nobody looks at, and a
+  hidden Home page whose stars fly keeps the fan on.
+  PROPOSED: a child page whose box is not drawn gets no `frame` and is
+  not asked `needs_frames`; it is told when it hides and shows
+  (`covered`, `show`), as a page under a fullscreen page is.
+  Check: a test with a child page in a gone box counts its `frame`
+  calls over ten frames: none; the program asks for no frame.
+  GAP, confidence high for the code read, medium for the fix.
+
+- P2 · <span style='color:red'>TODO</span> · **TB5: A List's change handler carries no pick.**
+  `List picker on:change=TabPicked` gives `Handler::TabPicked` with no
+  value (REFERENCE, "List"); the event's value is the row's name. Code
+  calls `selected_keys`, which returns a new `Vec` each call. A
+  `choice` hands its pick to its handler; a row's Button hands its row
+  (`Handler::TabClosed(row)`).
+  USER SEES (an app's writer): one more call, and an allocation at each
+  pick.
+  PROPOSED: under `select=one`, a List's change handler carries the
+  picked row's place, as a row's handler does:
+  `Handler::TabPicked(row)`. Under `many` it stays as it is. Breaks:
+  each match on a `select=one` List's change handler.
+  Check: `List strip select=one, on:change=Picked` builds
+  `Handler::Picked(usize)`, and a tap on the third row hands it 2.
+  GAP, confidence medium.
+
+- P2 · <span style='color:red'>TODO</span> · **TB6: The mouse wheel does not pan a strip.**
+  REFERENCE, "Scroll": "The mouse wheel does not pan a Scroll yet (it
+  steps a Slider or Toggle under the pointer)". A List scrolls by the
+  same code.
+  USER SEES: with more tabs than fit, a mouse reaches the last ones by
+  pressing on the strip and dragging it sideways.
+  PROPOSED: the wheel pans the Scroll or List under the pointer along
+  its axis; over a sideways strip a plain wheel turn pans sideways.
+  Check: a wheel turn over a strip wider than its box moves its offset.
+  GAP, confidence high.
+
+- P2 · <span style='color:red'>TODO</span> · **TB7: Tabs that do not fit: scroll, shrink, or a menu.**
+  A `layout Row` List gives each row its own width and pans.
+  USER SEES: the strip's last tabs are off screen with no sign they
+  exist.
+  Ways: (1) scroll, with a fade at the cut edge; (2) every tab narrower,
+  its title cut with "…", down to a smallest width, then scroll (what
+  browsers do); (3) a "more" button at the strip's end that lists every
+  tab. Way 2 needs a row that shrinks and a title that cuts; whether
+  `text_fit=` does the cut was not checked.
+  The user's call. PROPOSED: way 1 with TB6 first; way 3 when projects
+  are many.
+  DESIGN, confidence low.
+
+- P2 · <span style='color:red'>TODO</span> · **TB8: Ctrl+Tab and Ctrl+W reach no page while a field has the keyboard.**
+  TurboDot hands a key to `Hooks::key` "while no field has focus"
+  (`crates/turbodot/src/hooks.rs`); a node's `on:key=` is heard on the
+  node that has the keyboard alone.
+  USER SEES: the tab keys work until the user clicks into a text, then
+  stop.
+  PROPOSED, to design with the user: keys a page names in its file,
+  heard wherever the keyboard is, before the field
+  (`shortcut ctrl+tab = NextTab` in the `page` block: NEW). Until then
+  the two keys in `Hooks::key`.
+  Check: a test types Ctrl+Tab with an Input focused: the next tab is
+  picked and the Input gets no letter.
+  GAP, confidence medium.
+
+- P3 · <span style='color:red'>TODO</span> · **TB9: A middle click on a tab closes it.**
+  A touch carries its buttons (`Touch::buttons`). Whether a press
+  surface's `activate` comes for the middle button, and whether a
+  `ListItem` takes `on:pointer=`, was not checked.
+  USER SEES: a middle click on a tab does nothing, or picks it.
+  Check: a middle press and lift on a tab's row reaches code as that
+  row's close.
+  UNCHECKED.
+
+- P3 · <span style='color:orange'>LATER</span> · **TB10: Drag a tab to reorder.**
+  `set_items` in a new order moves the rows and keeps each row's state.
+  Missing: the drag itself (a row that follows the pointer, the others
+  making room). The same work serves a list reordered by hand.
+  USER SEES: tabs stay in the order they were opened.
+  DESIGN, confidence low.
+
+- P3 · <span style='color:red'>TODO</span> · **TB11: A picked tab's bold title keeps its room.**
+  RT19 keeps the room of a box whose own `when` turns it bold. A tab's
+  title is a Label inside a `ListItem`, and the List turns `selected`
+  on the row, not on the Label, so the bold is written from the row
+  (`when selected title.bold=true`). Whether the room is kept for a
+  Label a `when` of the box around it turns bold was not checked.
+  USER SEES: the tabs after the picked one move a pixel or two at each
+  pick, in a font file with a bold of its own.
+  Check: the tour's `a_picked_choice_turns_bold_and_moves_no_choice`,
+  written for a List's row.
+  UNCHECKED.
+
+- DOC · <span style='color:red'>TODO</span> · **TB12: A recipe for tabs known when the file is written.**
+  For a fixed set (a settings page's three sections) `choice` reads
+  best: `choice section value=general { Row { Radio general …; Radio
+  keys … } }` gives the enum `Section`, `Handler::Section(Section::Keys)`
+  and a `match` that stops the build when a tab is added. The content
+  is a child page a tab, or an arrangement a tab when all are small.
+  USER SEES: no recipe to copy.
+  PROPOSED: a COOKBOOK recipe, "How do I make tabs?", with both forms:
+  this one, and Design A for tabs made at run time.
+  DOC.
+
+## Open questions for the user
+
+1. Which design (TB1): the recipe now and a shipped widget later, as
+   proposed, or a `Tabs` kind?
+2. A hidden project tab (TB3): dropped and made again (no cost, view
+   state saved by code), or kept alive (instant, costs memory)?
+3. Tabs that do not fit (TB7): scroll, shrink, or a "more" menu?
+4. Home: fixed leftmost and never closed, as written here. May projects
+   be reordered by drag in the first version (TB10)?
+5. Will a project's tab hold tabs of its own later (one a file, as in
+   VS Code)? Two levels of tabs is the second copy that makes the
+   shipped widget (Design C) worth building at once.
+6. Should the strip sit in the window's title bar, as in VS Code? That
+   is window work in TurboDot (a title bar the program draws), not in
+   this file.
+
+## Verified clean
+
+Read and found to do what tabs need, with no change: a `Button` inside
+a List's row takes its own presses; `set_items` keeps a kept key's row
+and its selection; `remove_child_page` and a second `set_child_page`
+into one box free the page that was there, after its `left`; a child
+page in a gone or hidden box is not drawn and takes no touch.

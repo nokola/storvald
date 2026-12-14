@@ -1,0 +1,409 @@
+# Storvald master plan — what the Storvald program is to become, and in what order (2026-12-14)
+
+This file exists because the user asked for one place that holds the
+whole plan for the Storvald program (`crates/storvald`, the `storvald`
+command): "put all of the above in todo-storvald-masterplan.md" (point
+15 of the list below). It serves the rule that a design point goes into
+a tracker the turn it is said.
+
+How it was produced: from the user's list of 2026-12-14, kept word for
+word below, and from a read of what exists today: `crates/storvald`
+(its two pages, its four `.gogo` files), [TODO-main.md](TODO-main.md)
+(the user's earlier notes on what Storvald holds),
+[todo-ai-dev.md](todo-ai-dev.md) (rows AD1 to AD35), the Surface card,
+TurboDot's `Program::following_page_files`. Nothing was run for it.
+Every design here is PROPOSED by Claude and not agreed, unless a line
+says the user decided it.
+
+Sources of truth it sums up: the three control designs
+([todo-tabcontrol.md](todo-tabcontrol.md),
+[todo-splitter.md](todo-splitter.md), [todo-tree.md](todo-tree.md)),
+[todo-perf.md](todo-perf.md) for the start's times,
+[todo-richtext.md](todo-richtext.md) for the text a preview shows.
+
+Statuses: <span style='color:red'>TODO</span> /
+<span style='color:lightgreen'>DONE</span> /
+<span style='color:deepskyblue'>DECIDED</span> /
+<span style='color:orange'>LATER</span> (deliberate future work) /
+<span style='color:gray'>CUT</span> (decided against).
+Flip TODO→DONE keeping the original text; the resolution goes in an indented
+sub-line.
+
+## The user's list, as written (2026-12-14)
+
+> Meanwhile update Starvald/Turbodot/Gogo as follows
+> 1. Buttons - I'd like them to have hover/press/default state so they look responsive when clicked
+> 2. Storvald. I want it to look like a game, and cool staggered button animation (cookbook has one afaik). main page (aka "Home" tab) has these parts:
+> 2.1: on the left, this menu
+>
+> <Icon>Storvald  // title
+> [New Game]
+> [New App]
+> [System Skills]
+> Music on/off toggle, similar to FanRust's toggles for "paint brush/paint effect" in effects page
+> Background is a starfield travelling in 3d with stars coming towards the camera. Maybe pixel shader or something else that is new part of turbodot?  Design it with pros/cons with goals of ergonomics, ease of use, rust-y, performant.
+>
+> 2.2: on the right, "Recent projects" which lists everything opened with "Open Existing" button.
+>
+> New Game, New App both do the same - browse and create a folder. Open Existing opens a folder
+>
+> 3. When project is open, it shows as tab on top. "Home" tab is leftmost. We'll need a tab control in gogo. Design it with pros/cons with goals of ergonomics, ease of use, rust-y, performant. put it in todo-tabcontrol.md
+>
+> Show folder list of files - flat list for now, clicking on a file opens preview to the right for supported files (md, rs, other text. images render)
+>
+> 4. Design new Splitter control todo-splitter.md. Design it with pros/cons with goals of ergonomics, ease of use, rust-y, performant.
+>
+> 5. Design tree view conrtol ("Tree") todo-tree.md. Design it with pros/cons with goals of ergonomics, ease of use, rust-y, performant.
+>
+> 6. interface will kind of feel like VS code, but under each .md file in the list/tree we'll show
+>
+> 7. I'd like to have ability to edit a couple .gogo files and test hot reload storvald.exe to update it and play with design. explain how and which file is the starting one.
+>
+> 8. I want Storvald to be single.exe, but also to eventually update it's system skills, and maybe contribute the online later. Also it will need to save settings/skills in multiple levels:
+> 	a) storvald - top level shared for all project aka "system skills"
+> 	b) per project. each project will have a list of Rules/facts/invariants updated in 2 sections - by human and AI.
+> 	c) per AI session. Each project will have one or more claude AI session. Each session will have associated "Key rules and facts" or something like that - editable by AI and by human, 2 sections.
+>
+> 9. check unclear things with me.
+>
+> 10. Ideally we'll have each project run live either in new window or embedded window. We already have gogo hot reload, but we'll also have Rust hot reload through new rust interpreter called Rinko, which I'm working on in another session.
+>
+> 11. I'd like to have WASM "Gogo by example" eventually, similar to svelte.dev's repl. Maybe it will have the cookbook and ability to test out each example.
+>
+> 12. Storvald's goal is instant start, everything instant, polish and pleasant. "wow" effect.
+>
+> 13. There will be "tools" for development e.g. map maker for 2d games and maybe others. Potentially extensible through wasm/wasi modules or something like that.
+>
+> 14. Storvald.exe will need signing at some point so windows will not reject it.
+>
+> 15. put all of the above in todo-storvald-masterplan.md
+>
+> 16. design is undetermined. ability to execute quickly would be important and ability for me to iterate quickly on gogo files and rust code by hand or with AI to test out storvald. This will also work for apps.
+
+## What exists today
+
+The Storvald program is one window with two pages:
+
+- The skills page (`ui/skills_page.gogo`, `src/skills_page.rs`), the
+  first page: the system skills the program carries, in a List on the
+  left; the picked skill's Markdown in a Document on the right; an
+  "About" Button.
+- The about page (`ui/about_page.gogo`): what this version is. It
+  slides in (`ui/sliding_page.gogo`).
+- `ui/look.gogo`: the font, the seven colors, and one Button style
+  (`QuietButton`, with a hovered and a held background).
+
+A debug build run from the repository follows the `.gogo` files in
+`crates/storvald/ui/` (TurboDot's `hot-reload` feature,
+`Program::following_page_files`). The program has no project, no tab,
+no folder dialog, no sound, no setting it saves.
+
+## Words
+
+- **Home**: the first tab, the page with the menu and the recent
+  projects. It cannot be closed.
+- **Project**: a folder the user opened or made with Storvald.
+- **Project tab**: the tab of one open project.
+- **System skills**: the skills every project shares; today the four
+  the program carries (`crates/storvald/skills/`).
+- **Session**: one Claude session of a project.
+
+## Overview
+
+| id | scope | status |
+|---|---|---|
+| MP1 | Buttons show a default, a hovered and a pressed look | <span style='color:red'>TODO</span> for Storvald's own Buttons in MP2; gogo's own default look is an open question (Q1) |
+| MP2 | Home: a game's look, a menu at the left whose buttons come in one after another, recent projects at the right | <span style='color:red'>TODO</span> |
+| MP3 | Home's backdrop: stars flying at the camera | <span style='color:red'>TODO</span> three ways weighed; PROPOSED: `Surface draw=commands` first |
+| MP4 | A music switch, and sound in TurboDot | <span style='color:red'>TODO</span> the switch is gogo; TurboDot plays no sound today (Q3) |
+| MP5 | "New Game", "New App" make a folder; "Open Existing" opens one | <span style='color:red'>TODO</span> TurboDot has no folder dialog (Q4) |
+| MP6 | Recent projects are kept between runs | <span style='color:red'>TODO</span> |
+| MP7 | An open project is a tab at the top; Home is the leftmost tab | <span style='color:red'>TODO</span> design in [todo-tabcontrol.md](todo-tabcontrol.md); PROPOSED there: a recipe from a `List` and a child page first, no new kind |
+| MP8 | A project tab lists the folder's files; a click previews one at the right | <span style='color:red'>TODO</span> |
+| MP9 | A bar between the list and the preview that the mouse drags | <span style='color:red'>TODO</span> design in [todo-splitter.md](todo-splitter.md); PROPOSED there: a `Splitter` bar between two children of a Row or a Column |
+| MP10 | A tree of folders and files, with rows under each `.md` file | <span style='color:red'>TODO</span> design in [todo-tree.md](todo-tree.md); PROPOSED there: a plain `List` now, new kinds `Tree` and `TreeItem` after; what the rows under a `.md` file show is not said yet (Q6) |
+| MP11 | The user edits Storvald's `.gogo` files and sees the running window change | <span style='color:red'>TODO</span> works today for looks and places; a node added or removed needs a new build |
+| MP12 | One file to run; system skills that update; skills shared online | <span style='color:red'>TODO</span> one file is so today; the rest not designed |
+| MP13 | Rules and facts kept at three levels, each with a part by the person and a part by the AI | <span style='color:red'>TODO</span> |
+| MP14 | A project runs live, in a window of its own or inside Storvald; Rust reloads through Rinko | <span style='color:orange'>LATER</span> waits for Rinko (the user's other session) |
+| MP15 | "Gogo by example" in a browser | <span style='color:orange'>LATER</span> |
+| MP16 | Instant start, everything instant, polish | <span style='color:red'>TODO</span> a standing goal: each point above is measured against it |
+| MP17 | Tools (a map maker for 2D games), maybe as wasm modules | <span style='color:orange'>LATER</span> |
+| MP18 | `storvald.exe` is signed | <span style='color:orange'>LATER</span> the user's (a certificate is bought in a person's or a company's name) |
+| MP19 | A short loop for trying a design, by hand or by an AI | <span style='color:red'>TODO</span> |
+
+## The points
+
+- <span style='color:red'>TODO</span> **MP1: Buttons show a default, a hovered and a pressed look.**
+  The user: "Buttons - I'd like them to have hover/press/default state
+  so they look responsive when clicked". Today a gogo Button draws its
+  text and the `background=` its line or style writes; a look for the
+  mouse over it (`when hovered`) and for a press (`when held`) is the
+  style's to write. Storvald's one style (`QuietButton`) writes both.
+  A Check, a Radio and a Toggle have a look gogo draws; a Button has
+  none.
+  PROPOSED for Storvald (built with MP2): each Button style of
+  Storvald writes the three looks, with a short `transition`.
+  Open (Q1): should a gogo Button with no look of its own get one from
+  gogo (a plate, lighter under the mouse, darker when pressed)? It
+  would change every app's Buttons that write no `background=`:
+  FanRust has many, each an icon on a clear plate.
+
+- <span style='color:red'>TODO</span> **MP2: Home looks like a game: a menu at the left, recent projects at the right.**
+  The user's parts: at the left an icon and the title "Storvald", the
+  buttons "New Game", "New App", "System Skills", and a music switch;
+  at the right "Recent projects", which "lists everything opened with
+  'Open Existing' button".
+  PROPOSED: a new first page, `ui/home_page.gogo`. The menu's buttons
+  come in one after another with the cookbook's recipe ("How do I
+  stagger buttons into a menu?": `each .MenuButton stagger_by=0.1`).
+  "System Skills" opens today's skills page. "Open Existing" is a
+  fourth button: the list names it and the menu does not show it (Q2:
+  in the menu, or over the recent projects?).
+  - What comes first, and waits for nothing: the page, its looks, its
+    animation, the switch, an empty list at the right, "System
+    Skills". The three folder buttons wait for MP5.
+
+- <span style='color:red'>TODO</span> **MP3: Home's backdrop is a field of stars flying at the camera.**
+  The user: "Maybe pixel shader or something else that is new part of
+  turbodot? Design it with pros/cons with goals of ergonomics, ease of
+  use, rust-y, performant."
+  gogo has the box for it today: a `Surface`, which the page's code
+  draws. Three ways, measured against the four goals:
+
+  | Way | What the writer writes | For | Against |
+  |---|---|---|---|
+  | A. `Surface stars draw=commands`: the page's code keeps a few hundred stars (x, y, depth), moves them each frame and writes one circle a star | one line in the file; about 40 lines of Rust in the page (`draw_surface`) | exists today; drawn by the CPU's first frame too, so it is there at the window's first picture; no shader to compile at a start; easy to read and change | a frame's work grows with the stars (some hundreds are cheap, tens of thousands are not); round dots only, no glow or streak without more commands |
+  | B. `Surface stars draw=gpu`: the page's code owns a wgpu pipeline and a shader | one line in the file; a shader file and about 150 lines of wgpu code | exists today; any number of stars, glow, streaks, color, all in one draw call | wgpu code in the app, the least Rust-like to read; nothing shows until the GPU is up (the CPU's first frames show no stars); one more shader compiled at each start on Direct3D 12 ([todo-perf.md](todo-perf.md) PF6), which works against "instant" |
+  | C. NEW in gogo: a node that runs a pixel shader the file names, such as `Shader stars source="res://shaders/stars.wgsl", time=true` | one line in the file and a shader file; no Rust | the least to write; every app gets backdrops and effects; a hot reload of the shader file is possible | new: a kind, a shader's inputs (time, size, the mouse, values of the page), errors of a shader shown as gogo's own; the same late first picture and start cost as B; a shader language in a UI file's world is a second language to learn |
+
+  PROPOSED: A now, for Home. It is there at the first picture and
+  costs a start nothing. C is the right long-term piece for games and
+  for "wow", as its own design point after the controls (it needs its
+  own file of pros and cons: which inputs, which language, how errors
+  read). B stays what it is: the door for an app's own 3D.
+  A page with stars asks for a frame all the time while it shows.
+  PROPOSED: the stars stop when the window is not the one in front,
+  and Home under a project tab draws none.
+  Check for A: a test draws Home twice, a second apart, and the stars
+  moved; a still frame of a project tab asks for no frame.
+
+- <span style='color:red'>TODO</span> **MP4: A music switch, and sound in TurboDot.**
+  The user: "Music on/off toggle, similar to FanRust's toggles for
+  'paint brush/paint effect' in effects page". That FanRust control is
+  a widget of FanRust's (`horizontal_switch.gogo`): two captions side
+  by side and an accent plate that slides under the picked one.
+  PROPOSED: a Storvald widget of the same shape, two sides ("on",
+  "off"), on gogo's `behavior toggle`. Its side is saved (MP6's file).
+  TurboDot plays no sound today. Open (Q3): which music, and from
+  where (a file the program carries makes the one file bigger); and
+  which crate plays it (a new dependency of TurboDot, behind a cargo
+  feature as `ads` is).
+  Until then the switch keeps its side and plays nothing.
+
+- <span style='color:red'>TODO</span> **MP5: "New Game" and "New App" make a folder; "Open Existing" opens one.**
+  The user: "New Game, New App both do the same - browse and create a
+  folder. Open Existing opens a folder".
+  TurboDot asks the device for a picture (a `PlatformAsk`, answered
+  in `Page::image_picked`) and has no call for a folder.
+  PROPOSED: the same shape for a folder: a call that asks, an answer
+  that comes to the page later (`folder_picked`), so the window never
+  waits on a dialog. On Windows the system's own folder dialog. Open
+  (Q4): through the `rfd` crate (one dependency, Windows, macOS and
+  Linux at once) or through Windows' own calls written here (no
+  dependency, Windows first).
+  What a new project's folder gets (a template: `Cargo.toml`, a first
+  page, the agent's instructions) is [todo-ai-dev.md](todo-ai-dev.md)
+  AD13, not designed. Until it is, "New Game" and "New App" make an
+  empty folder and open it (Q5: is an empty folder right for now?).
+
+- <span style='color:red'>TODO</span> **MP6: Recent projects are kept between runs.**
+  PROPOSED: one file of Storvald's own settings in the user's folder
+  for program data (on Windows `%APPDATA%\Storvald\settings.toml`):
+  the recent projects, newest first, and the music switch's side. A
+  project whose folder is gone shows dimmed and can be taken off the
+  list. Read after the first frame, so a slow disk never holds the
+  window back (MP16).
+
+- <span style='color:red'>TODO</span> **MP7: An open project is a tab at the top; Home is the leftmost tab.**
+  The user: "When project is open, it shows as tab on top. 'Home' tab
+  is leftmost. We'll need a tab control in gogo."
+  The control's design, with its ways weighed, is
+  [todo-tabcontrol.md](todo-tabcontrol.md). Found there, and a must
+  before Home sits under a project tab: a hidden child page's `frame`
+  still runs every frame (TB4), so Home's stars would keep the
+  program drawing.
+
+- <span style='color:red'>TODO</span> **MP8: A project tab lists the folder's files; a click on one previews it at the right.**
+  The user: "Show folder list of files - flat list for now, clicking
+  on a file opens preview to the right for supported files (md, rs,
+  other text. images render)".
+  What gogo has for it today: a `List` for the files; a `Document` for
+  Markdown and for a long text a few blocks at a time
+  ([todo-richtext.md](todo-richtext.md) RT7); an `Image` for a
+  picture.
+  PROPOSED: `.md` in a Document as Markdown; `.rs` and other text in a
+  Document in the monospace font, with no coloring of the code at
+  first (coloring is [todo-richtext.md](todo-richtext.md) RT12); a
+  picture in an Image, fitted. A file that is neither says what it is
+  and how big. To check before building: how an Image shows a file
+  the build did not hold, and what a Document does with a file of
+  many megabytes.
+  "Flat list": the files of the folder itself, or every file under it
+  with its path (Q7)?
+
+- <span style='color:red'>TODO</span> **MP9: A bar between the list and the preview that the mouse drags.**
+  The control's design is [todo-splitter.md](todo-splitter.md).
+
+- <span style='color:red'>TODO</span> **MP10: A tree of folders and files, with rows under each `.md` file.**
+  The control's design is [todo-tree.md](todo-tree.md). Found there:
+  a `List` makes and measures a row for every item (TR1), which a
+  folder of thousands of files will show.
+  The user's point 6 ends in the middle: "under each .md file in the
+  list/tree we'll show". What shows there is not said (Q6). A guess,
+  not built on: the file's headings, or its todo items.
+
+- <span style='color:red'>TODO</span> **MP11: The user edits Storvald's `.gogo` files and sees the running window change.**
+  The user: "I'd like to have ability to edit a couple .gogo files and
+  test hot reload storvald.exe to update it and play with design.
+  explain how and which file is the starting one."
+  How, today: from `D:\repos\GitHub\storvald` run `cargo run -p
+  storvald` (a debug build). Its window follows the files in
+  `crates/storvald/ui/`: a save shows at once. The starting file is
+  the first page's, `ui/skills_page.gogo` today and
+  `ui/home_page.gogo` once MP2 is built; `ui/look.gogo` holds the
+  colors and the Button style every page shares.
+  The limit: a save can change how a node looks and where it is. A
+  node added or taken away, or a new handler, needs the program built
+  again (stop it, `cargo run -p storvald` again). A file with an
+  error is refused and the window keeps the page it has.
+  PROPOSED, to make "play with design" whole: a reload that takes a
+  node added or removed, for a node code does not name. And one
+  command that builds again by itself when a reload cannot take a
+  save (MP19).
+  The release `storvald.exe` reads no file: it carries its pages.
+
+- <span style='color:red'>TODO</span> **MP12: One file to run; system skills that update; skills shared online.**
+  The user: "I want Storvald to be single.exe, but also to eventually
+  update it's system skills, and maybe contribute the online later."
+  One file is so today: the skills are read into the program when it
+  is built ([todo-ai-dev.md](todo-ai-dev.md) AD22). Updating them is
+  AD26, not designed.
+  PROPOSED order of reading a skill: the user's own copy in the
+  program-data folder if there is one, else the one the program
+  carries. So an update is a file written there, the program file is
+  never rewritten while it runs, and "give my copy back to the
+  carried one" is deleting a file. Where updates come from, and how a
+  person offers a skill to others, is open (Q8).
+
+- <span style='color:red'>TODO</span> **MP13: Rules and facts at three levels, each with a part by the person and a part by the AI.**
+  The user's three levels: (a) Storvald, shared by every project, the
+  "system skills"; (b) a project: "a list of Rules/facts/invariants
+  updated in 2 sections - by human and AI"; (c) an AI session: "Key
+  rules and facts", again in two parts. The user's earlier notes say
+  the same of memory ([TODO-main.md](TODO-main.md): "project memory",
+  "key info per session", "ability to extract to project-level").
+  PROPOSED: plain Markdown files a person can read and edit with any
+  editor, and Git can keep:
+  - system: the program-data folder (MP12);
+  - project: `<project>/.storvald/rules.md`;
+  - session: `<project>/.storvald/sessions/<session>/rules.md`.
+  Each file has two headings, one for the person's part and one for
+  the AI's. Storvald shows the two parts side by side or one over the
+  other, and the AI writes only under its own heading.
+  Open (Q9): are a project's files checked into the project's Git, or
+  kept out of it? How do they reach the Claude session (its
+  `CLAUDE.md`, its memory folder, or a prompt Storvald adds)?
+
+- <span style='color:orange'>LATER</span> **MP14: A project runs live; Rust reloads through Rinko.**
+  The user: "Ideally we'll have each project run live either in new
+  window or embedded window. We already have gogo hot reload, but
+  we'll also have Rust hot reload through new rust interpreter called
+  Rinko, which I'm working on in another session."
+  Waits for Rinko. A window of its own is the project's own program
+  started by Storvald. Inside Storvald it is one of: the project's
+  pages run by Storvald's own TurboDot (needs the project's Rust in
+  Storvald: Rinko), or the project's window placed inside Storvald's
+  (a matter of the operating system, Windows first).
+
+- <span style='color:orange'>LATER</span> **MP15: "Gogo by example" in a browser.**
+  The user: "WASM 'Gogo by example' eventually, similar to
+  svelte.dev's repl. Maybe it will have the cookbook and ability to
+  test out each example."
+  What it needs: gogo's compiler in the browser (`gogo-ui` is plain
+  Rust with one dependency, so it should build for wasm: not tried);
+  a renderer there (wgpu draws in a browser; `gogo-wgpu` there: not
+  tried); the cookbook's examples as data. The docs' examples are
+  already cut from files that build
+  (`examples/tour`, `docs/examples`), so each can run.
+
+- <span style='color:red'>TODO</span> **MP16: Instant start, everything instant, polish, "wow".**
+  A standing goal, checked at every point: nothing above may add to
+  the time to the window's first picture ([todo-perf.md](todo-perf.md)
+  has the numbers and the script that times a start). What follows
+  from it here: stars the CPU's first frame can draw (MP3), settings
+  read after the first frame (MP6), a folder dialog that never blocks
+  the window (MP5), no file read at a start that a project tab does
+  not need yet.
+
+- <span style='color:orange'>LATER</span> **MP17: Tools, such as a map maker for 2D games; maybe wasm modules.**
+  The user: "Potentially extensible through wasm/wasi modules or
+  something like that." Not designed. A first tool written inside
+  Storvald shows what a tool needs before a module format is chosen.
+
+- <span style='color:orange'>LATER</span> **MP18: `storvald.exe` is signed.**
+  The user: "Storvald.exe will need signing at some point so windows
+  will not reject it." The user's: a certificate is issued to a person
+  or a company. It also ends the trouble Smart App Control makes for
+  unsigned builds on this PC.
+
+- <span style='color:red'>TODO</span> **MP19: A short loop for trying a design, by hand or by an AI.**
+  The user: "design is undetermined. ability to execute quickly would
+  be important and ability for me to iterate quickly on gogo files and
+  rust code by hand or with AI to test out storvald. This will also
+  work for apps."
+  What there is: the reload of `.gogo` files (MP11); a page drawn to a
+  picture with no window (`turbodot::Gpu`), which an AI reads to see
+  its own change; tests that tap and read a page.
+  PROPOSED: one command, `storvald dev` in a project's folder (and in
+  this repository for Storvald itself): it runs the program, follows
+  the `.gogo` files, and builds and starts again when the Rust
+  changed or a reload could not take a save, with the window back
+  where it was. Rust without a build is Rinko's (MP14).
+
+## Questions for the user
+
+- Q1 (MP1): should a gogo Button with no look of its own get a default
+  look with a hovered and a pressed state, for every app? Or is the
+  wish for Storvald's own Buttons?
+- Q2 (MP2): where is "Open Existing": a fourth button in the menu, or
+  a button over the recent projects?
+- Q3 (MP4): which music, carried inside the one file or beside it?
+  May TurboDot take a crate that plays sound?
+- Q4 (MP5): the folder dialog through the `rfd` crate, or through
+  Windows' own calls with no new dependency?
+- Q5 (MP5): do "New Game" and "New App" make an empty folder for now?
+  They "both do the same" today: will they differ later (a template
+  each)?
+- Q6 (MP10): point 6 ends at "under each .md file in the list/tree
+  we'll show". Show what?
+- Q7 (MP8): "flat list": only the files of the project's own folder,
+  or every file under it?
+- Q8 (MP12): where do skill updates come from: a GitHub repository,
+  storvald.dev, something else?
+- Q9 (MP13): are a project's rules files part of the project's Git?
+  How should a Claude session get them?
+- Q10 (MP7): can a project open twice (two tabs), and do open tabs
+  come back at the next start?
+
+## Order proposed
+
+1. MP2 with MP1 and MP3's way A: Home, so there is a page to play
+   with (MP11, MP19 as it is today).
+2. MP5 and MP6: folders and recent projects.
+3. The tab control (MP7), then the file list and preview (MP8) with a
+   fixed split.
+4. The splitter (MP9), then the tree (MP10).
+5. MP13, MP12: rules files and skills that update.
+6. The rest as their own designs: a shader node (MP3's way C), sound
+   (MP4), MP14, MP15, MP17.

@@ -1,0 +1,387 @@
+# A tree control for gogo ("Tree") — design options, none agreed (2026-12-14)
+
+Why this file exists: the user asked on 2026-12-14 for a design of a
+tree view control, "with pros/cons with goals of ergonomics, ease of
+use, rust-y, performant" (point 5 of the paste that starts "Meanwhile
+update Starvald/Turbodot/Gogo as follows"). Its first use is Storvald: a
+project's folders and files, "flat list for now". Design changes go to
+the user before they are built, so every point here is PROPOSED by
+Claude and waits for the user's word.
+
+How it was produced: by reading gogo's code and docs on 2026-12-14
+(`crates/gogo-ui/src/runtime.rs`, `layout.rs`, `input.rs`, `page.rs`,
+`document.rs`, `docs/REFERENCE.md`, `perf/expected_counts.txt`). NOT
+run: no example below was compiled, and nothing was measured for this
+file. Each word in an example that exists today was checked by reading
+`page::legal`'s rows and the reference; each new word is marked NEW.
+
+Sources of truth: [REFERENCE.md](REFERENCE.md) "Repeat (lists from
+data)" and "List (selection over items)"; the master plan
+[todo-storvald-masterplan.md](todo-storvald-masterplan.md); the perf
+tracker [todo-perf.md](todo-perf.md).
+
+Statuses: <span style='color:red'>TODO</span> /
+<span style='color:lightgreen'>DONE</span> /
+<span style='color:deepskyblue'>DECIDED</span> /
+<span style='color:orange'>LATER</span> (deliberate future work) /
+<span style='color:gray'>CUT</span> (decided against).
+Flip TODO→DONE keeping the original text; the resolution goes in an indented
+sub-line.
+
+## Overview
+
+| Title | Pri | Status | Class | If left as-is (what the user hits) |
+|---|---|---|---|---|
+| TR1: A List makes, measures and places a row for every item | P1 | <span style='color:red'>TODO</span> | MEASURE | a folder of 10,000 files opens slowly and scrolls slowly, as a List and as any tree built on it |
+| TR2: Which shape the tree takes in a `.gogo` file | P1 | <span style='color:red'>TODO</span> | DESIGN | no tree: every app writes its own from a List |
+| TR3: Who keeps which rows are open | P2 | <span style='color:red'>TODO</span> | DESIGN | open folders close at a re-sort or a hot reload, or every app keeps the set by hand |
+| TR4: A row's key is its path | P2 | <span style='color:red'>TODO</span> | DESIGN | two files named `mod.rs` in two folders are refused as one key (G9103) |
+| TR5: Selecting many rows with Shift and Ctrl | P3 | <span style='color:red'>TODO</span> | DESIGN | `select=many` flips one row a tap; no range |
+| TR6: Rows of different looks in one tree | P2 | <span style='color:red'>TODO</span> | DESIGN | a folder, a file and a heading under a file all look the same |
+| TR7: A row's children are read when it first opens | P2 | <span style='color:red'>TODO</span> | DESIGN | opening a project reads every folder under it before the first row shows |
+| TR8: Keys: left closes, right opens, letters find a row | P2 | <span style='color:red'>TODO</span> | DESIGN | the tree works with a mouse only |
+| TR9: Files change on disk under an open tree | P3 | <span style='color:red'>TODO</span> | DESIGN | a new file shows only after the folder is closed and opened |
+| TR10: Renaming a row in place | P3 | <span style='color:orange'>LATER</span> | DESIGN | a file is renamed outside Storvald |
+| TR11: Dragging a row to another folder | P3 | <span style='color:orange'>LATER</span> | DESIGN | a file is moved outside Storvald |
+| TR12: What is built first: a flat list of one folder | P1 | <span style='color:red'>TODO</span> | DESIGN | Storvald shows no files |
+| TR13: What shows under a `.md` file | P2 | <span style='color:red'>TODO</span> | DESIGN | open: the user's sentence ends before it says |
+
+## What gogo has today
+
+| Piece | What it gives a tree | What is missing |
+|---|---|---|
+| `repeat rows as $row by $row.id` with `Runtime::set_items` | rows from data, matched by key: a kept key keeps its row with its pressed, selected and focused look; rows are reused from a pool (`Pool`, `grow_pool`, `bind_slot`); a field feeds any property, a length too (`padding_left=$row.indent` with `ItemValue::Len`) | an item is a flat record; a `repeat` inside a `repeat`'s row is build error G9018, so rows cannot nest in the file |
+| `List` with `select=one\|many\|off` | selection by key, kept across a re-sort and a hot reload; its own scroll; the cursor follows a tap; Enter and Space press a row | it makes a row for EVERY item: `set_items` binds one row an item, the layout measures them all (`Lay::stack_min`) and places them all (`place_list`, `place_stack`). No row has a depth, none opens |
+| `ListItem` | the row's box, with looks for `selected`, `focused`, `held` out of the box; a `Button` inside a row takes its own press, and its handler carries the row (`Handler::ArrowPressed(row)`) | that `row` is the row's place in the pool, not the item's place in the list: code must ask `Runtime::item_key(event.node)` |
+| `Scroll` | pan, fling, bars, `Runtime::scroll_into_view` | nothing a List does not already have inside it |
+| `Check` whose `when selected` shows a child (`when selected moreMenu.visibility = visible`) | a row that opens and closes, written by hand: a tree whose rows are all in the file (a settings tree) works today with Checks inside Columns | rows from data: none |
+| `Document` | the way to show a long thing: it lays out only the blocks near its view and guesses the height of the others (`document.rs`, `Runtime::lay_out_documents`) | it is for text; the same way is not in a List |
+| Keys on a List | arrows move the focus to the nearest box in that direction (`Input::arrow_target`) | Left and Right look for a box to the side; Home, End, Page Up and Page Down do nothing on a List; no letter finds a row |
+
+One row costs today, on the perf app's list page (100 rows,
+`perf/expected_counts.txt`): opening the page allocates 2,561 times
+(about 25 a row), and its first frame places 413 nodes and measures 910.
+GitHub's count for that first frame is about 17.4 million instructions.
+By the same numbers 10,000 rows would take about 1.7 billion
+instructions, more than half a second (calculated, not measured).
+
+## The designs
+
+### A. No new kind: a flat List, the tree kept in code
+
+Code keeps the tree, makes the list of rows that show (a folder's rows
+only while it is open), and gives each row its indent.
+
+```kdl
+List files select=one, on:activate=RowPressed {
+    empty { Label text="Empty folder", font_color=$dim }
+    repeat rows as $row by $row.path {
+        ListItem padding_left=$row.indent {
+            Row spacing=6 {
+                Button arrow text=$row.arrow, width=16, on:activate=ArrowPressed
+                Label text=$row.name
+            }
+        }
+    }
+}
+```
+
+```rust
+struct FileRow { path: String, name: String, depth: u16, is_folder: bool, is_open: bool }
+
+fn item(row: &FileRow) -> Item {
+    let arrow: &str = if !row.is_folder { "" } else if row.is_open { "v" } else { ">" };
+    Item::Record(vec![
+        ("path".to_string(), ItemValue::Str(row.path.clone())),
+        ("name".to_string(), ItemValue::Str(row.name.clone())),
+        ("indent".to_string(), ItemValue::Len(Epx(8.0 + 16.0 * f32::from(row.depth)))),
+        ("arrow".to_string(), ItemValue::Str(arrow.to_string())),
+    ])
+}
+
+// Handler::ArrowPressed(_row): `_row` is the pool's place, so the key is asked.
+Handler::ArrowPressed(_row) => {
+    let path: String = key_text(host.ui.item_key(event.node));
+    self.flip_open(&path);                    // reads the folder at its first open
+    host.ui.set_items(NAMES.rows, &self.shown_rows()).expect("each path once");
+}
+```
+
+- For: nothing to build in gogo; every word exists; the app decides
+  everything (what a row is, when a folder is read).
+- Against, ergonomics: every app writes the same 100 lines: the open
+  set, the list of shown rows, the arrow, the indent. The `row` number
+  in the handler is a trap.
+- Against, keys: Left and Right cannot close and open, and no letter
+  finds a row: the List has no place to say so.
+- Against, speed: each open or close builds every shown row's `Item`
+  again (two `String`s and a `Vec` a row) and hands the whole list
+  over; and TR1 applies in full.
+
+### B. A new kind `Tree`, fed a flat list of rows
+
+Code still hands ONE flat list, in the order the rows show when
+everything is open. Each row says how deep it is and whether it can
+open. The Tree keeps which rows are open, hides the rows under a closed
+one, draws the arrow, moves the row in by its depth, and owns the keys.
+It tells code when a row opens, so code can read that folder.
+
+```kdl
+Tree files select=one, indent=16, on:open=FolderOpened, on:activate=FilePressed {  // NEW: Tree, indent=, on:open=
+    empty { Label text="Empty folder", font_color=$dim }
+    repeat rows as $row by $row.path {
+        TreeItem depth=$row.depth, expands=$row.is_folder {      // NEW: TreeItem, depth=, expands=
+            Label text=$row.name
+        }
+    }
+}
+```
+
+```rust
+fn item(path: &str, name: &str, depth: i64, is_folder: bool) -> Item {
+    Item::Record(vec![
+        ("path".to_string(), ItemValue::Str(path.to_string())),
+        ("name".to_string(), ItemValue::Str(name.to_string())),
+        ("depth".to_string(), ItemValue::Int(depth)),
+        ("is_folder".to_string(), ItemValue::Bool(is_folder)),
+    ])
+}
+
+// `on:open=` carries the row's new side, as a Check's change does.
+Handler::FolderOpened(is_open) => {
+    let path: String = key_text(host.ui.item_key(event.node));
+    if is_open && self.read_folder_once(&path) {       // its files go in after its row
+        host.ui.set_items(NAMES.rows, &self.items).expect("each path once");
+    }
+}
+Handler::FilePressed => self.preview(host, &key_text(host.ui.item_key(event.node))),
+```
+
+- For, ergonomics: the file says `Tree` and shows the two facts the
+  control reads (`depth=`, `expands=`) on the row's line; nothing is
+  read from a field by a hidden name. The Rust side is what a List's
+  is: one `repeat`, `set_items`, keys.
+- For, ease: arrows, indent, keys, and the open set come with the
+  control, and the open set follows keys through a re-sort and a hot
+  reload, as a List's selection does today.
+- For, speed: a Tree is a List underneath, so one fix of TR1 serves
+  both; a closed folder's rows cost nothing to lay out.
+- Against: two new kinds and three new words. The open set is state the
+  file does not show; code reads and writes it (`open_keys`,
+  `set_open`, new) to keep folders open between runs.
+- Against: the arrow is drawn by gogo, as a Check's box is; a writer
+  who wants another arrow needs a way to restyle it (a `slot`, as a
+  Slider's parts).
+- A variant, B2: no new kinds, the new words on the List
+  (`ListItem depth=…, expands=…`, `List on:open=`). One word fewer to
+  learn, but a List would then mean two things, against "one keyword
+  per concept".
+
+### C. Rows that nest in the file
+
+The file writes a row once and says where its children go; code hands
+nested data.
+
+```kdl
+Tree files select=one {                                   // NEW: Tree
+    empty { Label text="Empty folder", font_color=$dim }
+    repeat rows as $row by $row.name {
+        TreeItem { Label text=$row.name }                 // NEW: TreeItem
+        children $row.children                            // NEW: the same template again, one level in
+    }
+}
+```
+
+```rust
+// NEW: an item holds items. Today an item is a flat record.
+Item::Record(vec![
+    ("name".to_string(), ItemValue::Str("src".to_string())),
+    ("children".to_string(), ItemValue::Items(vec![/* its files */])),   // NEW variant
+])
+```
+
+- For: the file reads like the thing it shows, and code's data has the
+  tree's own shape.
+- Against, rules: it undoes two written rules: "an item is a flat
+  record" and "a repeat inside a repeat is refused" (G9018: code fills
+  a repeat by its one name).
+- Against, speed: nested lists are an allocation a folder at every
+  `set_items`; rows are matched by key level by level; and to show
+  only the rows on screen the control must flatten the data anyway, so
+  the flat list of B exists inside C too.
+- Against, lazy folders: a folder not read yet needs a stand-in in the
+  data ("children: not known").
+- Against, risk: a template that holds itself is the kind of construct
+  that has overflowed the compiler's stack before.
+
+### How they compare
+
+| Goal | A: flat List | B: `Tree`, flat rows | C: nested rows |
+|---|---|---|---|
+| Ergonomics | 100 lines an app | 6 lines of file, a List's Rust | shortest file, new data shape |
+| Ease of use | the `row` trap; no keys | keys and open set built in | lazy folders awkward |
+| Rust-like | nothing hidden, nothing announced | `Tree` announced, its two facts written | hidden recursion |
+| Speed | whole list remade a click | hidden rows free; one TR1 fix | allocates a folder a set |
+| Work in gogo | none | one kind over List | data model, compiler, runtime |
+
+## The points
+
+- P1 · <span style='color:red'>TODO</span> · **TR1: A List makes, measures and places a row for every item.**
+  `Runtime::set_items` binds a row for each item (`bind_slot`, and
+  `grow_pool` clones the template when the pool is short); the layout
+  measures every row (`Lay::stack_min`) and places every row
+  (`place_list`). The numbers are under "What gogo has today".
+  USER SEES: a folder of 10,000 files takes a visible moment to open
+  and to scroll, in a List and in any tree built on one.
+  Check: a List of 10,000 rows in a box 600 epx tall: `nodes_placed`
+  and `nodes_measured` of its first frame stay near the rows in view; a
+  scroll step allocates nothing.
+  PROPOSED by Claude, not agreed, two parts to weigh:
+  1. Rows of one height (`row_height=` on the List, a word a Grid has
+     today, NEW on a List): which rows are in view is one division, as
+     VS Code's file tree does it. Rows of mixed heights would need
+     guessed heights, the way a Document guesses its blocks'.
+  2. Where the items live: `set_items(&[Item])` keeps its shape and
+     binds only the rows in view (the items are still all made: two
+     `String`s a row), or code hands a source the List asks for row
+     `i` (new API). Measure the first before designing the second.
+  MEASURE, confidence high for today's numbers, medium for the plan.
+
+- P1 · <span style='color:red'>TODO</span> · **TR2: Which shape the tree takes in a `.gogo` file.**
+  The three designs above.
+  USER SEES: with none, every app builds its tree from a List.
+  Check: the tour gets a page with a tree of this repository's own
+  folders; a test opens and closes a folder by tap and by key.
+  PROPOSED by Claude, not agreed: B. Reasons: it keeps the data model
+  code already knows (one flat list, keys); what the control does is
+  announced by its own keyword and its inputs are written on the row's
+  line; a closed folder costs nothing; and it shares TR1's fix with
+  every List. A stays possible for an app that wants its own tree. C is
+  set aside: it breaks two rules and gains only a shorter file.
+  Breaks: none (new kinds and words only).
+  DESIGN, confidence medium.
+
+- P2 · <span style='color:red'>TODO</span> · **TR3: Who keeps which rows are open.**
+  USER SEES: folders that close by themselves when files are sorted
+  again, or an app that keeps the set by hand.
+  PROPOSED: the Tree keeps it, by key, as a List keeps its selection
+  (`list_sel`): it follows a re-sort, and a hot reload carries it
+  (`Runtime::carried_to` names the new field). Code reads it and writes
+  it (`open_keys`, `set_open`, NEW) to store it with a project. A write
+  from code raises no event, as `set_selected` raises none.
+  Check: open a folder, hand the rows over in another order: it is
+  still open. DESIGN, confidence medium.
+
+- P2 · <span style='color:red'>TODO</span> · **TR4: A row's key is its path.**
+  A `repeat` refuses two rows with one key (G9103), and two folders can
+  each hold a `mod.rs`.
+  PROPOSED: the key is the row's path from the project's folder
+  (`src/ui/mod.rs`); a row under a file (TR13) adds its own part
+  (`docs/plan.md#Goals`). A rename is then a new key: the row's open
+  and selected sides are carried over by the code that renamed it.
+  Check: two `mod.rs` rows in one tree. DESIGN, confidence high.
+
+- P3 · <span style='color:red'>TODO</span> · **TR5: Selecting many rows with Shift and Ctrl.**
+  `select=many` flips the tapped row; there is no range.
+  PROPOSED: under `select=many` with a mouse, a plain click picks one
+  row, Ctrl+click flips one, Shift+click picks from the last picked row
+  to this one; a finger's tap keeps today's flip. The same for a List.
+  Not needed for the first Tree. DESIGN, confidence medium.
+
+- P2 · <span style='color:red'>TODO</span> · **TR6: Rows of different looks in one tree.**
+  A folder, a file and a heading under a file want different looks,
+  and a `repeat` has one template.
+  PROPOSED: one template whose parts follow the row's fields, which
+  works today: `Image source=$row.icon`, `font_color=$row.color`,
+  `visibility=$row.badge_vis`. A second template for a row kind
+  (`TreeItem for=heading`) only if that proves too little.
+  Check: a folder row and a file row show different pictures from one
+  template. DESIGN, confidence medium.
+
+- P2 · <span style='color:red'>TODO</span> · **TR7: A row's children are read when it first opens.**
+  PROPOSED: a row with `expands=true` and no deeper row after it has
+  its arrow and no children. Opening it raises `on:open=`; code reads
+  the folder and hands the list over with the new rows after it. Until
+  then the Tree shows nothing under it; code that reads slowly (a
+  network folder) hands a row that says "Loading…" first. A local
+  folder is read in the handler: no thread.
+  Check: `on:open=` comes once an open, with the row's node; the rows
+  handed in show under the row in the same frame.
+  DESIGN, confidence medium.
+
+- P2 · <span style='color:red'>TODO</span> · **TR8: Keys: left closes, right opens, letters find a row.**
+  PROPOSED, as VS Code and Windows do: Up and Down move the cursor;
+  Right opens a closed row, and on an open one goes to its first child;
+  Left closes an open row, and on a closed one or a file goes to its
+  parent; Enter presses; Home and End go to the first and last row;
+  Page Up and Page Down move a view's height; typed letters go to the
+  next row whose text starts with them. Home, End, the page keys and
+  the letters for a List too.
+  Check: one test a key. DESIGN, confidence high.
+
+- P3 · <span style='color:red'>TODO</span> · **TR9: Files change on disk under an open tree.**
+  PROPOSED: the control needs nothing new: code hands the rows again,
+  and keys keep each row's open, selected and focused sides; a row
+  whose file is gone leaves, and its key stays in the selection unseen,
+  as a List's does. The watcher is Storvald's (TurboDot's hot reload
+  already watches page files). Check: hand the rows over with one file
+  less while a row below it is selected: the selection stays on its
+  file. DESIGN, confidence medium.
+
+- P3 · <span style='color:orange'>LATER</span> · **TR10: Renaming a row in place.**
+  An `Input` in the row, shown by a field (`visibility=$row.edit_vis`),
+  works with today's words; the key change is TR4's.
+
+- P3 · <span style='color:orange'>LATER</span> · **TR11: Dragging a row to another folder.**
+  gogo has no drag of a row onto a row. Its own design, after the tree.
+
+- P1 · <span style='color:red'>TODO</span> · **TR12: What is built first: a flat list of one folder.**
+  The user: "Show folder list of files - flat list for now".
+  PROPOSED order:
+  1. Now, with what exists: Storvald's file list is a plain `List`
+     with one `repeat`, keyed by file name, one tap opens the preview
+     (`on:activate=`). Good to a few hundred files.
+  2. TR1 for the List: only the rows in view.
+  3. `Tree` and `TreeItem` (TR2, TR3, TR4, TR7) with Up, Down, Left,
+     Right; Storvald's list becomes a Tree by changing two words and
+     adding `depth` to its items.
+  4. The other keys (TR8), then TR5 and TR6 as Storvald needs them.
+  A flat list stays a `List`: a Tree whose rows are all at depth 0
+  would work, but would say "tree" where there is none.
+  DESIGN, confidence medium.
+
+- P2 · <span style='color:red'>TODO</span> · **TR13: What shows under a `.md` file.**
+  The user's point 6 reads: "interface will kind of feel like VS code,
+  but under each .md file in the list/tree we'll show" and ends there.
+  A likely reading, NOT built on: rows under the file for things found
+  in it, such as its headings or its todo items. gogo's Markdown reader
+  (`read_markdown`, `Blocks`) already finds a text's headings and
+  tasks. With B such rows are ordinary rows one level deeper (TR4,
+  TR6). Waits for the user's sentence. DESIGN.
+
+## Checks that go red without the Tree (design B)
+
+- A tap on a closed folder's arrow shows its rows and raises `on:open=`
+  once with `true`; a second tap hides them and raises it with `false`.
+- Rows under a closed row take no room, no draw and no press.
+- A row at `depth=2` starts two `indent=` further in than one at 0.
+- Left, Right, Up and Down as TR8 says.
+- The open set and the selection follow keys through `set_items` in
+  another order, and through a hot reload.
+- A `TreeItem` outside a `Tree`, a `ListItem` inside one, and a
+  `depth=` that is no whole number are build errors with their own
+  codes and a `## Gxxxx` entry each.
+- 10,000 rows: TR1's check, on a Tree.
+
+## Open questions for the user
+
+1. Point 6's sentence: what shows under each `.md` file (TR13)?
+2. Is design B the one, built after a plain `List` for the flat list
+   (TR12)?
+3. May the first Tree have rows of one height (TR1)? It is the simple
+   and fast way, and what VS Code's tree does.
+4. Does the first Tree need many rows selected at once (TR5), or one?
+5. Should Storvald remember each project's open folders between runs
+   (TR3)?
+6. File pictures beside the names: wanted in the first version, and
+   from where (TR6)?
