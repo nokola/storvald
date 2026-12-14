@@ -1530,6 +1530,10 @@ ideas, and what the code says:
       place of the field `host.sound`, made from the reference `Host`
       already holds for `host.platform`. Six instructions a frame
       against a field's shorter word.
+      - DECIDED 2026-12-14 (user, "Likely ok with host.sound."): the
+        field `host.sound` stays, and a frame keeps its six
+        instructions. "Likely" is the user's word: the answer can be
+        asked again when PF17 gets its pass.
     - The test jobs: Windows and the packages green (the packages job
       built `kira` and `rfd` on Ubuntu, with `libasound2-dev`); Linux
       and macOS red at the test step, as since SV119.
