@@ -1383,6 +1383,45 @@ ideas, and what the code says:
       feature's work at build time.
     - Windows' and the packages' test jobs passed; the test job on Linux
       and macOS red as before (SV119).
+  - GitHub's run of `1b7f47a` (2026-12-13: the hidden Checks out of a
+    page's nodes, the DONE above), against `931c8bf`: red.
+    - A slider's drag step +0.94 % (61,250 to 61,827) and a change of
+      text +1.02 % (66,832 to 67,515), the job's red. Cause, read from
+      the counts: the two are back where they were before `0cd4137`,
+      whose run showed them 1.01 % and 0.96 % lower with the hidden node
+      in the page. Taking the node out put them back. Against `1fc477a`
+      they did not rise.
+    - Every other count fell or stayed: opening the controls page
+      -0.97 % and 70 to 68 allocations, a slid frame 2,304 to 2,290, a
+      program's start -0.43 % and 250 to 248 allocations.
+  - GitHub's run of `c4a2e5a` (2026-12-13: a variable font file's own
+    bold, `bold=` on a box that shows text, the room kept for a bold a
+    `when` turns on; [todo-richtext.md](todo-richtext.md) RT14, RT19),
+    against `2471723`: red.
+    - Opening the controls page +1.12 % (130,076 to 131,535), the job's
+      red; leaving a page and coming back +0.30 %; the controls page's
+      first frame +0.28 % (4,272,966 to 4,284,906); a change of text
+      +0.20 %; a list page's first frame +0.20 %; a program's start
+      +0.18 %. No allocation more in any running page. A still frame
+      (1,647) and a slid frame (2,290) the same.
+    - Building the controls page +0.68 % and 3,267 to 3,290
+      allocations: the build makes each font key's three styled keys
+      (`Page::note_file_fonts`). The build's own work.
+    - Cause, read from the change, not profiled: work every page now
+      does whether it writes `bold=` or not. A page has three texts more
+      for each font key it names (`Page::font_styles`), and opening a
+      page walks its texts. `Resolved::font` reads the box's mark
+      (`Node::text_styles`) and one flag at every call. The layout's
+      `text_extent` reads the box's mark once a text. The text engine
+      reads each run's font for what the lay-out asked of it that it has
+      not (`RunFonts::number_of`), and hashes each format's own style
+      into a rich text's key (`rich_keys`).
+    - For the pass: profile opening the controls page first, the one
+      count over 1 %. To weigh: the styled keys made only for a page
+      that writes `bold=` or `italic=` on a box, and when code first
+      writes one.
+    - Windows' and the packages' test jobs passed; the test job on Linux
+      and macOS red as before (SV119).
 
 ## What is out there
 
