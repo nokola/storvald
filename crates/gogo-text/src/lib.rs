@@ -44,17 +44,22 @@
 //! A rich text (`RichInLabel`) is laid out with each run in its format's
 //! font and size; a line is as tall as its runs need. Its quads name
 //! their run's format (`GlyphQuad::format`), and its underlines and
-//! backgrounds come beside them (`RunRect`). Colors, underlines,
-//! backgrounds, bold and italic only paint: no lay-out is keyed by them.
+//! backgrounds come beside them (`RunRect`). Colors, underlines and
+//! backgrounds only paint: no lay-out is keyed by them. Nor by a drawn
+//! bold or italic; a face's own bold or italic is laid out (below).
 //!
 //! Faces arrive two ways: the page fonts at construction, and later by
 //! key. A later face is a file's bytes (`add_face`: the file is parsed
 //! when it is added, so a host adds it when the key is first needed and
 //! still starts fast) or an OS family after the one system scan
 //! (`load_system_fonts` + `add_system_face`). A font key may end in a
-//! style suffix (`styled_key`): `#bold` thickens the letters' outlines
-//! and `#italic` skews them. Both are faux styles, for a face that has no bold
-//! or italic member of its own.
+//! style suffix (`styled_key`): `#bold` and `#italic`. A variable font
+//! file added as a face has a bold of its own when its weight axis
+//! reaches one, and an italic when it has a slant or an italic axis: a
+//! text is then laid out in the file's own letters, which are wider. Any
+//! other face has neither, and the engine draws them: `#bold` thickens
+//! the regular letters' outlines and `#italic` skews them, and the text
+//! takes the room its regular letters take.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -69,7 +74,7 @@ use gogo_ui::TextAlign;
 use gogo_ui::{Epx, FontKey, FormatId, ImageKey, PointEpx, Px, PxPerEpx, RichStr, SizeEpx, SizePx, TextFormat, WholeSizePx};
 
 mod parley_parts;
-use parley_parts::{face_in, face_of, layout_key, rich_keys, Face, KeptCut, KeptLayout, Lines, TakenText, TextPlaces};
+use parley_parts::{face_in, face_of, laid_key, layout_key, rich_keys, Face, KeptCut, KeptLayout, Lines, TakenText, TextPlaces};
 
 /// The gap between two lines of a label, in epx: none above the first
 /// line, none below the last.
@@ -201,8 +206,8 @@ const SHORT_TEXT_GLYPHS_AT_START: usize = 4096;
 /// two files of 160 KB side by side hold about 13 MB while they show.
 pub const LAYOUT_TEXT_BYTES_KEPT: usize = 256 * 1024;
 
-/// Faux bold: how far each side of a letter's stroke grows, in pixels
-/// per pixel of font size. 0.6 px at a 24 px face, so its strokes are
+/// Drawn bold, for a face with no bold of its own: how far each side of
+/// a letter's stroke grows, in pixels per pixel of font size. 0.6 px at a 24 px face, so its strokes are
 /// 1.2 px thicker.
 ///
 /// Needed as a share of the size so that `#bold` looks equally heavy at
@@ -1271,6 +1276,30 @@ impl TextEngine {
         self.faces.contains_key(split_style(key).0)
     }
 
+    /// Whether the face `key` names (style suffix ignored) has a bold of
+    /// its own: a variable font file whose weight axis reaches one.
+    ///
+    /// Needed by a host that must know whether a text gets wider when
+    /// it turns bold. A bold text in such a face is laid out in the
+    /// file's own bold letters, which are wider than its regular ones.
+    /// In any other face the engine draws bold (the regular letters,
+    /// thicker), and the text keeps its width.
+    ///
+    /// Returns false for a key no face is under.
+    pub fn has_own_bold(&self, key: &str) -> bool {
+        self.faces.get(split_style(key).0).is_some_and(Face::has_own_bold)
+    }
+
+    /// Whether the face `key` names (style suffix ignored) slants its
+    /// own letters: a variable font file with an italic axis, or a
+    /// slant axis that leans to the right. In any other face the engine
+    /// draws italic (the upright letters, skewed).
+    ///
+    /// Returns false for a key no face is under.
+    pub fn has_own_italic(&self, key: &str) -> bool {
+        self.faces.get(split_style(key).0).is_some_and(Face::has_own_italic)
+    }
+
     /// The key of the face `key` names, a style ending kept: for a
     /// face a page's file names (`font="res://.."`), or one added
     /// before.
@@ -1400,7 +1429,7 @@ impl TextEngine {
 
     /// The face `font` names (its style suffix ignored), else the default.
     fn face(&self, font: Option<&str>) -> Option<&Face> {
-        face_in(&self.faces, &self.default_face, face_of(font))
+        face_in(&self.faces, &self.default_face, font)
     }
 
     /// (bold, italic) as the key's suffix spells them.
@@ -1477,6 +1506,9 @@ impl TextEngine {
             let (face_key, is_bold, is_italic) = split_style(font);
             (Some(face_key), is_bold, is_italic)
         });
+        // What the lay-out is kept by: the face, and a style the face
+        // has of its own.
+        let face_key: Option<&str> = if is_bold || is_italic { laid_key(&self.faces, &self.default_face, font) } else { face_key };
         let text_key: u64 = layout_key(text, size, face_key);
         let drawn_as: u64 = u64::from(box_w.0.to_bits()) | u64::from(halign) << 32 | u64::from(is_bold) << 40 | u64::from(is_italic) << 41;
         let key: u64 = key_with(key_with(text_key, width_bits(max_width)), drawn_as);
@@ -1554,7 +1586,7 @@ impl TextEngine {
     #[allow(clippy::too_many_arguments)]
     pub fn shape_rich_into(&mut self, rich: RichInLabel<'_>, max_width: Option<Px>, x: Px, y: Px, box_w: Px, halign: u8, glyphs: &mut Vec<GlyphQuad>, rects: &mut Vec<RunRect>) {
         let (dx, dy) = (x.round(), y.round());
-        let (text_key, paint_key): (u64, u64) = rich_keys(&rich);
+        let (text_key, paint_key): (u64, u64) = rich_keys(&rich, &self.faces, &self.default_face);
         let face_key: Option<&str> = face_of(rich.font);
         let text: &str = rich.rich.text();
         let drawn_as: u64 = key_with(paint_key, u64::from(box_w.0.to_bits()) | u64::from(halign) << 32);

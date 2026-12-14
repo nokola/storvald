@@ -34,6 +34,8 @@ use swash::FontRef;
 
 use gogo_ui::{FontKey, FormatId, Px, RichStr, SizePx};
 
+use gogo_ui::font_style::BOLD_SUFFIX;
+
 use super::{page_bit, split_style, straight_from_premultiplied, Atlas, FaceMetrics, GlyphQuad, HashKeyed, KeptMeasure, KeptShape, Slot, TextEngine, TextPx, TextWork, ATLAS_GLYPH_MAX_PX, ATLAS_PAGE_SIDE, BOLD_GROW_PER_PX, CACHE_CAP, COLOR_ATLAS_PAGE_SIDE, CUT_TEXTS_KEPT, GROUPS_FROM_BYTES, LAYOUTS_KEPT, LAYOUT_KEPT_FROM_BYTES, LAYOUT_TEXT_BYTES_KEPT, NARROWEST_WRAP_KEY, SHORT_TEXT_GLYPHS_AT_START, SHORT_TEXT_GLYPHS_KEPT};
 use super::{key_with, width_bits, RichInLabel, RunRect, RunRectKind};
 
@@ -166,7 +168,106 @@ pub(crate) struct Face {
     id: FaceId,
     family: String,
     weight: f32,
+    /// The weight a bold text in this face is laid out at: the file's
+    /// own bold (`own_bold_weight`). `None`: the file has none, and a
+    /// bold text's letters are the regular ones, drawn thicker.
+    bold_weight: Option<f32>,
+    /// Whether the file slants its own letters (`has_own_italic`).
+    /// False: an italic text's letters are the upright ones, skewed.
+    has_own_italic: bool,
     pub(crate) metrics: FaceMetrics,
+}
+
+impl Face {
+    /// Which of a bold and an italic asked of a text in this face the
+    /// face's file has of its own: (bold, italic).
+    ///
+    /// Needed because such a style moves letters: a file's own bold is
+    /// wider than its regular, so a text in it is laid out in it and
+    /// kept by it (`laid_key`). A drawn style moves none.
+    fn own_style(&self, is_bold: bool, is_italic: bool) -> (bool, bool) {
+        (is_bold && self.bold_weight.is_some(), is_italic && self.has_own_italic)
+    }
+
+    /// Whether the face's file has a bold of its own (`bold_weight`).
+    pub(crate) fn has_own_bold(&self) -> bool {
+        self.bold_weight.is_some()
+    }
+
+    /// Whether the face's file slants its own letters.
+    pub(crate) fn has_own_italic(&self) -> bool {
+        self.has_own_italic
+    }
+
+    /// The weight a text in this face is laid out at.
+    fn weight_for(&self, is_own_bold: bool) -> f32 {
+        if is_own_bold { self.bold_weight.unwrap_or(self.weight) } else { self.weight }
+    }
+}
+
+/// A face, and which of the styles a text asks of it are the file's own
+/// (`Face::own_style`): what one lay-out is made in.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LaidFace<'f> {
+    face: Option<&'f Face>,
+    is_own_bold: bool,
+    is_own_italic: bool,
+}
+
+impl<'f> LaidFace<'f> {
+    /// `face` with no style asked of it.
+    #[cfg(test)]
+    fn plain(face: Option<&'f Face>) -> LaidFace<'f> {
+        LaidFace { face, is_own_bold: false, is_own_italic: false }
+    }
+
+    /// The face the laid key `laid_key` names (`laid_key`) in `faces`,
+    /// else `default`, with the styles the key keeps.
+    fn of(faces: &'f HashMap<String, Face>, default: &'f Option<Face>, laid_key: Option<&str>) -> LaidFace<'f> {
+        let (face_key, is_bold, is_italic): (Option<&str>, bool, bool) = laid_key.map_or((None, false, false), |key| {
+            let (face_key, is_bold, is_italic) = split_style(key);
+            (Some(face_key), is_bold, is_italic)
+        });
+        let face: Option<&Face> = face_key.and_then(|key| faces.get(key)).or(default.as_ref());
+        let (is_own_bold, is_own_italic): (bool, bool) = face.map_or((false, false), |face| face.own_style(is_bold, is_italic));
+        LaidFace { face, is_own_bold, is_own_italic }
+    }
+}
+
+/// How the letters of a text, or of one format of a rich text, get
+/// their bold and their italic when they are drawn.
+///
+/// Needed because a style is one of two things. Drawn: the engine
+/// thickens or skews every letter. The face's own: the lay-out asked
+/// the file for it, and only a letter that came from another font, one
+/// with no bold or italic of its own, is thickened or skewed
+/// (`RunFont::is_emboldened`).
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct LetterStyle {
+    is_bold_drawn: bool,
+    is_italic_drawn: bool,
+    is_bold_own: bool,
+    is_italic_own: bool,
+}
+
+impl LetterStyle {
+    /// The style of letters asked to be bold and italic in `face`.
+    fn of(face: Option<&Face>, is_bold: bool, is_italic: bool) -> LetterStyle {
+        let (is_bold_own, is_italic_own): (bool, bool) = face.map_or((false, false), |face| face.own_style(is_bold, is_italic));
+        LetterStyle { is_bold_drawn: is_bold && !is_bold_own, is_italic_drawn: is_italic && !is_italic_own, is_bold_own, is_italic_own }
+    }
+
+    /// Whether a glyph of `font` is thickened when drawn.
+    #[inline]
+    fn thickens(self, font: &RunFont) -> bool {
+        self.is_bold_drawn | (self.is_bold_own & font.is_emboldened)
+    }
+
+    /// Whether a glyph of `font` is skewed when drawn.
+    #[inline]
+    fn skews(self, font: &RunFont) -> bool {
+        self.is_italic_drawn | (self.is_italic_own & font.is_skewed)
+    }
 }
 
 /// Names one raster of a glyph: the same glyph at another size, quarter
@@ -310,6 +411,12 @@ pub(crate) struct RunFont {
     coords: Vec<i16>,
     /// A hash of `coords` (`GlyphKey::coords`); 0 for a font with none.
     coords_hash: u64,
+    /// The lay-out asked for a weight this font has no letters of: a
+    /// bold text's letter that came from a font with no bold. Read only
+    /// for a text whose bold is its face's own (`LetterStyle`).
+    is_emboldened: bool,
+    /// As `is_emboldened`, for an italic the font has no letters of.
+    is_skewed: bool,
     /// `None` for bytes that are no font.
     swash: Option<SwashFace>,
 }
@@ -332,7 +439,8 @@ pub(crate) struct RunFonts {
 
 impl RunFonts {
     /// The number of `run`'s font: a new one the first time the font,
-    /// with its coordinates, is seen.
+    /// with its coordinates and what the lay-out asked of it that it
+    /// has not (`RunFont::is_emboldened`), is seen.
     fn number_of<B: Brush>(&mut self, run: &Run<'_, B>) -> u32 {
         let face: FaceId = FaceId::of(run.font());
         let coords_hash: u64 = if run.normalized_coords().is_empty() {
@@ -344,7 +452,9 @@ impl RunFonts {
             }
             h.finish()
         };
-        let is_it = |font: &RunFont| font.face == face && font.coords_hash == coords_hash;
+        let synthesis = run.synthesis();
+        let (is_emboldened, is_skewed): (bool, bool) = (synthesis.embolden(), synthesis.skew().is_some());
+        let is_it = |font: &RunFont| font.face == face && font.coords_hash == coords_hash && font.is_emboldened == is_emboldened && font.is_skewed == is_skewed;
         if let Some(last) = self.last.filter(|last| is_it(&self.fonts[*last as usize])) {
             return last;
         }
@@ -354,7 +464,7 @@ impl RunFonts {
                 let swash: Option<SwashFace> = self.swash_face(run.font());
                 // A glyph names its font in 16 bits (`GlyphPlace::font`).
                 assert!(self.fonts.len() < u16::MAX as usize, "the engine draws with at most 65,535 fonts");
-                self.fonts.push(RunFont { font: run.font().clone(), face, coords: run.normalized_coords().iter().map(|coord| coord.to_bits()).collect(), coords_hash, swash });
+                self.fonts.push(RunFont { font: run.font().clone(), face, coords: run.normalized_coords().iter().map(|coord| coord.to_bits()).collect(), coords_hash, is_emboldened, is_skewed, swash });
                 (self.fonts.len() - 1) as u32
             }
         };
@@ -626,16 +736,39 @@ impl Lines {
 
 /// The face part of a font key: its style suffix left out
 /// (`split_style`).
-///
-/// Needed in the keys of what sits where a text's glyphs sit (its
-/// lay-out, its measure): `#bold` and `#italic` change how a letter is
-/// drawn, not where, so a label that turns bold is not laid out again.
 pub(crate) fn face_of(font: Option<&str>) -> Option<&str> {
     font.map(|font| split_style(font).0)
 }
 
+/// The part of a font key a text's lay-out is kept by: its face, and of
+/// its style suffix what the face's file has of its own
+/// (`Face::own_style`).
+///
+/// Needed in the keys of what sits where a text's glyphs sit (its
+/// lay-out, its measure). A drawn `#bold` or `#italic` changes how a
+/// letter is drawn, not where, so a label that turns bold in a face
+/// with no bold of its own is not laid out again. A file's own bold has
+/// wider letters, so the text is laid out in it.
+///
+/// A key that asks for bold and italic of a face with an italic of its
+/// own and no bold is kept whole: no part of it says italic alone.
+pub(crate) fn laid_key<'k>(faces: &HashMap<String, Face>, default: &Option<Face>, font: Option<&'k str>) -> Option<&'k str> {
+    let font: &'k str = font?;
+    let (face_key, is_bold, is_italic): (&'k str, bool, bool) = split_style(font);
+    if !(is_bold || is_italic) {
+        return Some(face_key);
+    }
+    let Some(face) = faces.get(face_key).or(default.as_ref()) else { return Some(face_key) };
+    Some(match face.own_style(is_bold, is_italic) {
+        (false, false) => face_key,
+        // `#bold-italic` cut before `-italic`.
+        (true, false) if is_italic => &font[..face_key.len() + BOLD_SUFFIX.len()],
+        _ => font,
+    })
+}
+
 /// The key of a text's kept lay-out: a hash over the text, its size and
-/// its face (`face_of`), no allocation. A text's other keys are made of
+/// its face with the face's own style (`laid_key`), no allocation. A text's other keys are made of
 /// it (`key_with`).
 pub(crate) fn layout_key(text: &str, size: TextPx, font: Option<&str>) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -654,9 +787,10 @@ pub(crate) fn layout_key(text: &str, size: TextPx, font: Option<&str>) -> u64 {
 /// allocation.
 ///
 /// Needed in two because a format that only paints changes no lay-out: a
-/// link turned bold is drawn anew, not laid out again. Colors are in
+/// link turned bold in a face with no bold of its own is drawn anew, not
+/// laid out again. Colors are in
 /// neither: a renderer tints the quads by their format.
-pub(crate) fn rich_keys(rich: &RichInLabel<'_>) -> (u64, u64) {
+pub(crate) fn rich_keys(rich: &RichInLabel<'_>, faces: &HashMap<String, Face>, default: &Option<Face>) -> (u64, u64) {
     let mut laid: std::collections::hash_map::DefaultHasher = std::collections::hash_map::DefaultHasher::new();
     let mut painted: std::collections::hash_map::DefaultHasher = std::collections::hash_map::DefaultHasher::new();
     // Never a plain text's key (`layout_key`): a rich text's lay-out
@@ -671,20 +805,27 @@ pub(crate) fn rich_keys(rich: &RichInLabel<'_>) -> (u64, u64) {
         (line_box.at, line_box.size.w.0.to_bits(), line_box.size.h.0.to_bits(), line_box.is_centered).hash(&mut laid);
     }
     for format in rich.rich.formats() {
-        rich.face_of(format).unwrap_or("").hash(&mut laid);
+        let face_key: Option<&str> = rich.face_of(format);
+        face_key.unwrap_or("").hash(&mut laid);
         rich.size_of(format).font_size.0.to_bits().hash(&mut laid);
         format.is_isolated.hash(&mut laid);
-        (rich.style_of(format), format.is_underlined, format.is_struck_through, format.background.is_some(), format.tap.is_some()).hash(&mut painted);
+        let style: (bool, bool) = rich.style_of(format);
+        // A bold or an italic the format's face has of its own is laid
+        // out; a drawn one only paints, and leaves this key as it was.
+        let own_style: (bool, bool) = if style == (false, false) { style } else { face_in(faces, default, face_key).map_or((false, false), |face| face.own_style(style.0, style.1)) };
+        own_style.hash(&mut laid);
+        (style, format.is_underlined, format.is_struck_through, format.background.is_some(), format.tap.is_some()).hash(&mut painted);
     }
     (laid.finish(), painted.finish())
 }
 
-/// The face `face_key` names (`face_of`) in `faces`, else `default`.
+/// The face `face_key` names in `faces`, else `default`. A style suffix
+/// on the key is left out: a laid key may carry one (`laid_key`).
 ///
 /// Needed apart from `TextEngine::face` by the engine's calls that read
 /// a face while they write `TextEngine::parley`.
 pub(crate) fn face_in<'f>(faces: &'f HashMap<String, Face>, default: &'f Option<Face>, face_key: Option<&str>) -> Option<&'f Face> {
-    face_key.and_then(|key| faces.get(key)).or(default.as_ref())
+    face_key.and_then(|key| faces.get(split_style(key).0)).or(default.as_ref())
 }
 
 /// A group of a long text ends no sooner than this many bytes from its
@@ -910,6 +1051,10 @@ pub(crate) struct ParleyParts {
     /// `build_rich`'s list: each format's style in the lay-out's table, kept
     /// so a rich lay-out allocates no list once it has grown.
     format_styles: Vec<u16>,
+    /// `TextEngine::make_rich_lines`' list: how each format's letters
+    /// get their bold and italic, kept so a draw allocates no list once
+    /// it has grown.
+    pub(crate) format_letter_styles: Vec<LetterStyle>,
     /// The letters of a rich text with an isolated run, as it is laid out
     /// (`laid_out_letters`), kept so a lay-out allocates them once.
     isolated_letters: String,
@@ -938,6 +1083,7 @@ impl ParleyParts {
             device_families: Vec::new(),
             device_family_of: HashMap::new(),
             format_styles: Vec::new(),
+            format_letter_styles: Vec::new(),
             isolated_letters: String::new(),
         }
     }
@@ -964,15 +1110,16 @@ impl ParleyParts {
         let registered: Vec<(FamilyId, Vec<FontInfo>)> = self.fonts.collection.register_fonts(blob.clone(), Some(FontInfoOverride { family_name: Some(&family), ..Default::default() }));
         // The file's first font, for a collection.
         let info: &FontInfo = registered.iter().flat_map(|(_, fonts)| fonts.iter()).min_by_key(|font| font.index())?;
-        Some(Face { id: FaceId { blob: blob.id(), index: info.index() }, family, weight: info.weight().value(), metrics: face_metrics(blob.data(), info.index()) })
+        Some(Face { id: FaceId { blob: blob.id(), index: info.index() }, family, weight: info.weight().value(), bold_weight: own_bold_weight(info), has_own_italic: has_own_italic(info), metrics: face_metrics(blob.data(), info.index()) })
     }
 
-    /// The face of the OS family `family` nearest to regular.
+    /// The face of the OS family `family` nearest to regular. Its bold
+    /// and italic are drawn: a family's other members are not asked for.
     fn system_face(&mut self, family: &str) -> Option<Face> {
         let found: FamilyInfo = self.fonts.collection.family_by_name(family)?;
         let info: &FontInfo = found.match_font(FontWidth::NORMAL, FontStyle::Normal, FontWeight::NORMAL, false)?;
         let blob: Blob<u8> = info.load(Some(&mut self.fonts.source_cache))?;
-        Some(Face { id: FaceId { blob: blob.id(), index: info.index() }, family: found.name().to_string(), weight: info.weight().value(), metrics: face_metrics(blob.data(), info.index()) })
+        Some(Face { id: FaceId { blob: blob.id(), index: info.index() }, family: found.name().to_string(), weight: info.weight().value(), bold_weight: None, has_own_italic: false, metrics: face_metrics(blob.data(), info.index()) })
     }
 
     /// Reads the OS's fonts, and keeps their families as
@@ -1127,9 +1274,9 @@ impl ParleyParts {
     ///
     /// Returns its places, with no narrowest width.
     #[allow(clippy::too_many_arguments)]
-    fn lay_out_places(&mut self, text: &str, font_size: f32, line_height: f32, at: Option<Px>, face: Option<&Face>, breaks_inside_words: bool) -> TextPlaces {
+    fn lay_out_places(&mut self, text: &str, font_size: f32, line_height: f32, at: Option<Px>, face: LaidFace<'_>, breaks_inside_words: bool) -> TextPlaces {
         let max_width: Option<f32> = at.map(|at| at.0);
-        let faces: &[FaceId] = face.map_or(&[], |face| std::slice::from_ref(&face.id));
+        let faces: &[FaceId] = face.face.map_or(&[], |face| std::slice::from_ref(&face.id));
         self.build(text, font_size, line_height, max_width, face, breaks_inside_words, BaseDirection::Auto, &[]);
         let (lines_before, glyphs_before): (usize, usize) = (self.short_lines.len(), self.short_glyphs.len());
         let (mut places, is_glyph_missing): (TextPlaces, bool) = self.places(at, faces, false);
@@ -1198,9 +1345,9 @@ impl ParleyParts {
     ///
     /// Returns whether the text is settled (`is_settled`).
     #[allow(clippy::too_many_arguments)]
-    fn lay_out(&mut self, text: &str, font_size: f32, line_height: f32, max_width: Option<f32>, face: Option<&Face>, breaks_inside_words: bool, direction: BaseDirection) -> bool {
+    fn lay_out(&mut self, text: &str, font_size: f32, line_height: f32, max_width: Option<f32>, face: LaidFace<'_>, breaks_inside_words: bool, direction: BaseDirection) -> bool {
         self.build(text, font_size, line_height, max_width, face, breaks_inside_words, direction, &[]);
-        let (is_settled, is_glyph_missing): (bool, bool) = self.is_settled(face.map_or(&[], |face| std::slice::from_ref(&face.id)), false);
+        let (is_settled, is_glyph_missing): (bool, bool) = self.is_settled(face.face.map_or(&[], |face| std::slice::from_ref(&face.id)), false);
         if is_glyph_missing && !self.device_families.is_empty() {
             let families: Vec<u32> = self.families_of_missing_letters(text, false);
             if !families.is_empty() {
@@ -1212,7 +1359,10 @@ impl ParleyParts {
 
     /// One `parley` layout of `text` into `self.layout`, naming `face`,
     /// the default face, the fallback files' families, and the device
-    /// families `device_families` names by index.
+    /// families `device_families` names by index. A bold or an italic
+    /// that is `face`'s own (`LaidFace`) is asked of every font named: a
+    /// letter from one that has none is thickened or skewed when drawn
+    /// (`LetterStyle`).
     ///
     /// A tab is laid out as one space: `parley` has no tab stops, and
     /// draws a tab as the box of a missing letter.
@@ -1222,7 +1372,9 @@ impl ParleyParts {
     /// width is broken too, at this width and at any the layout's lines
     /// are broken at later. `direction`: as `lay_out` takes it.
     #[allow(clippy::too_many_arguments)]
-    fn build(&mut self, text: &str, font_size: f32, line_height: f32, max_width: Option<f32>, face: Option<&Face>, breaks_inside_words: bool, direction: BaseDirection, device_families: &[u32]) {
+    fn build(&mut self, text: &str, font_size: f32, line_height: f32, max_width: Option<f32>, face: LaidFace<'_>, breaks_inside_words: bool, direction: BaseDirection, device_families: &[u32]) {
+        let (is_own_bold, is_own_italic): (bool, bool) = (face.is_own_bold, face.is_own_italic);
+        let face: Option<&Face> = face.face;
         let without_tabs: String;
         let text: &str = if text.contains('\t') {
             without_tabs = text.replace('\t', " ");
@@ -1247,8 +1399,12 @@ impl ParleyParts {
         builder.push_default(StyleProperty::FontSize(font_size));
         builder.push_default(StyleProperty::LineHeight(LineHeight::Absolute(line_height)));
         if let Some(face) = face {
-            // The face's own weight, so no bold is made up for it.
-            builder.push_default(StyleProperty::FontWeight(FontWeight::new(face.weight)));
+            // The face's own weight, so no bold is made up for it; its
+            // own bold's for a bold text in a face that has one.
+            builder.push_default(StyleProperty::FontWeight(FontWeight::new(face.weight_for(is_own_bold))));
+            if is_own_italic {
+                builder.push_default(StyleProperty::FontStyle(FontStyle::Italic));
+            }
         }
         builder.push_default(StyleProperty::Locale(self.language));
         // `BreakWord`, not `Anywhere`: both break inside a word wider
@@ -1323,11 +1479,12 @@ impl ParleyParts {
     fn build_rich(&mut self, rich: &RichInLabel<'_>, faces: &HashMap<String, Face>, default: &Option<Face>, max_width: Option<f32>, breaks_inside_words: bool, direction: BaseDirection, device_families: &[u32]) {
         let mut letters: String = std::mem::take(&mut self.isolated_letters);
         let text: &str = laid_out_letters(rich.rich, &mut letters);
-        let label_face: Option<&Face> = face_in(faces, default, face_of(rich.font));
+        let label: LaidFace<'_> = LaidFace::of(faces, default, rich.font);
+        let label_face: Option<&Face> = label.face;
         let label_line_height: f32 = label_face.map_or(FaceMetrics::FALLBACK, |face| face.metrics).line_height(rich.size).0;
         let (default_family, fallback, device): (Option<&str>, &[String], &[String]) = (self.default_family.as_deref(), &self.fallback_families, &self.device_families);
         let formats: &[gogo_ui::TextFormat] = rich.rich.formats();
-        let format_faces: Vec<Option<&Face>> = formats.iter().map(|format| format.font.as_ref().map(|font| face_in(faces, default, Some(split_style(font.as_str()).0)))).map(Option::flatten).collect();
+        let format_faces: Vec<Option<&Face>> = formats.iter().map(|format| format.font.as_ref().map(|font| face_in(faces, default, Some(font.as_str())))).map(Option::flatten).collect();
         let format_families: Vec<Option<FontFamily<'_>>> = formats.iter().zip(&format_faces).map(|(format, face)| format.font.as_ref().map(|_| family_list(*face, default_family, fallback, device, device_families))).collect();
         // Every field written out: `parley`'s default style is of
         // `'static` families, and the families here borrow the faces.
@@ -1336,9 +1493,10 @@ impl ParleyParts {
             font_family: family_list(label_face, default_family, fallback, device, device_families),
             font_size: rich.size.font_size.0,
             font_width: base.font_width,
-            font_style: base.font_style,
-            // The face's own weight, so no bold is made up for it.
-            font_weight: label_face.map_or(base.font_weight, |face| FontWeight::new(face.weight)),
+            font_style: if label.is_own_italic { FontStyle::Italic } else { base.font_style },
+            // The face's own weight, so no bold is made up for it; its
+            // own bold's for a bold label in a face that has one.
+            font_weight: label_face.map_or(base.font_weight, |face| FontWeight::new(face.weight_for(label.is_own_bold))),
             font_variations: base.font_variations,
             font_features: base.font_features,
             locale: self.language,
@@ -1373,10 +1531,15 @@ impl ParleyParts {
             let size: TextPx = rich.size_of(format);
             let line_height: f32 = face.map_or(FaceMetrics::FALLBACK, |face| face.metrics).line_height(size).0;
             let is_laid_out: bool = format.is_laid_out();
+            // A bold or an italic the format's face has of its own is
+            // asked of the file; a drawn one changes no style here.
+            let (is_bold, is_italic): (bool, bool) = rich.style_of(format);
+            let (is_own_bold, is_own_italic): (bool, bool) = face.map_or((false, false), |face| face.own_style(is_bold, is_italic));
             let properties = [
                 Some(StyleProperty::Brush(index as RunFormat)),
                 format_families[index].clone().map(StyleProperty::FontFamily),
-                face.filter(|_| format.font.is_some()).map(|face| StyleProperty::FontWeight(FontWeight::new(face.weight))),
+                face.filter(|_| format.font.is_some() || is_own_bold != label.is_own_bold).map(|face| StyleProperty::FontWeight(FontWeight::new(face.weight_for(is_own_bold)))),
+                (is_own_italic != label.is_own_italic).then_some(StyleProperty::FontStyle(if is_own_italic { FontStyle::Italic } else { FontStyle::Normal })),
                 is_laid_out.then_some(StyleProperty::FontSize(size.font_size.0)),
                 is_laid_out.then_some(StyleProperty::LineHeight(LineHeight::Absolute(line_height))),
             ];
@@ -1416,6 +1579,30 @@ impl ParleyParts {
     fn is_settled(&self, faces: &[FaceId], is_rich: bool) -> (bool, bool) {
         if is_rich { settled_in(&self.rich_layout, faces) } else { settled_in(&self.layout, faces) }
     }
+}
+
+/// The weight a bold text in `info`'s font is laid out at, when the
+/// file has a bold of its own: a variable font whose weight axis
+/// reaches 600 or more, past the font's regular weight. 700, or 900 for
+/// a font whose regular is 600 or more, or the axis's end when it is
+/// lower.
+///
+/// Returns `None` for a font with no such axis: its bold is drawn.
+fn own_bold_weight(info: &FontInfo) -> Option<f32> {
+    let axis = info.axes().iter().find(|axis| axis.tag.to_be_bytes() == *b"wght")?;
+    let regular: f32 = info.weight().value();
+    let bold: f32 = if regular < 600.0 { 700.0_f32 } else { 900.0_f32 }.min(axis.max);
+    (bold >= 600.0 && bold > regular).then_some(bold)
+}
+
+/// Whether `info`'s font slants its own letters: a variable font with
+/// an italic axis, or a slant axis that leans to the right.
+fn has_own_italic(info: &FontInfo) -> bool {
+    info.axes().iter().any(|axis| match &axis.tag.to_be_bytes() {
+        b"ital" => axis.max >= 1.0,
+        b"slnt" => axis.min <= -1.0,
+        _ => false,
+    })
 }
 
 /// `ParleyParts::is_settled` of the text in `layout`.
@@ -1458,7 +1645,7 @@ fn rich_faces(rich: &RichInLabel<'_>, faces: &HashMap<String, Face>, default: &O
     let Some(label_face) = face_in(faces, default, face_of(rich.font)) else { return Vec::new() };
     let mut ids: Vec<FaceId> = vec![label_face.id];
     for format in rich.rich.formats() {
-        if let Some(face) = format.font.as_ref().and_then(|font| face_in(faces, default, Some(split_style(font.as_str()).0))) {
+        if let Some(face) = format.font.as_ref().and_then(|font| face_in(faces, default, Some(font.as_str()))) {
             ids.push(face.id);
         }
     }
@@ -1877,7 +2064,7 @@ impl TextEngine {
 
     /// Lays a long text, or one of its groups, out into
     /// `self.parley.layout`, its lines broken at `max_width`
-    /// (`ParleyParts::build`), in the face `face_key` names (`face_of`),
+    /// (`ParleyParts::build`), in the face `face_key` names (`laid_key`),
     /// reading in `direction`.
     ///
     /// Breaks inside a word wider than a width too: a kept lay-out's
@@ -1890,8 +2077,8 @@ impl TextEngine {
         }
         // Not `self.face`: the face is read while `self.parley` is
         // written.
-        let face: Option<&Face> = face_in(&self.faces, &self.default_face, face_key);
-        let line_height: Px = face.map_or(FaceMetrics::FALLBACK, |face| face.metrics).line_height(size);
+        let face: LaidFace<'_> = LaidFace::of(&self.faces, &self.default_face, face_key);
+        let line_height: Px = face.face.map_or(FaceMetrics::FALLBACK, |face| face.metrics).line_height(size);
         // `parley` takes plain numbers: device pixels here.
         self.parley.lay_out(text, size.font_size.0, line_height.0, max_width.map(|width| width.0), face, true, direction)
     }
@@ -1911,7 +2098,7 @@ impl TextEngine {
     ///
     /// The caller hands it back with `give_back`.
     ///
-    /// `key`: the text's `layout_key`; `face_key`: its face (`face_of`);
+    /// `key`: the text's `layout_key`; `face_key`: its face (`laid_key`);
     /// `rich`: the rich text `text` is the letters of, whose key `key` is
     /// (`rich_keys`).
     #[allow(clippy::too_many_arguments)]
@@ -1955,8 +2142,8 @@ impl TextEngine {
         let started: Instant = Instant::now();
         // Not `self.face`: the face is read while `self.parley` is
         // written.
-        let face: Option<&Face> = face_in(&self.faces, &self.default_face, face_key);
-        let line_height: Px = face.map_or(FaceMetrics::FALLBACK, |face| face.metrics).line_height(size);
+        let face: LaidFace<'_> = LaidFace::of(&self.faces, &self.default_face, face_key);
+        let line_height: Px = face.face.map_or(FaceMetrics::FALLBACK, |face| face.metrics).line_height(size);
         let mut places: TextPlaces = match rich {
             Some(rich) => self.parley.lay_out_places_rich(rich, &self.faces, &self.default_face, width, width.is_some()),
             None => self.parley.lay_out_places(text, size.font_size.0, line_height.0, width, face, width.is_some()),
@@ -2221,11 +2408,11 @@ impl TextEngine {
     /// The kept measure of `text` at `max_width`: its size and its line
     /// count. Measures the text when none is kept.
     pub(crate) fn measured(&mut self, text: &str, size: TextPx, max_width: Option<Px>, font: Option<&str>) -> KeptMeasure {
-        let face_key: Option<&str> = face_of(font);
+        let face_key: Option<&str> = laid_key(&self.faces, &self.default_face, font);
         self.measured_keyed(layout_key(text, size, face_key), text, size, max_width, face_key, None)
     }
 
-    /// `measured`, with the text's `layout_key` and its face (`face_of`)
+    /// `measured`, with the text's `layout_key` and its face (`laid_key`)
     /// known: a caller that has them hashes the text once. `rich`: as
     /// `take_text` takes it.
     pub(crate) fn measured_keyed(&mut self, text_key: u64, text: &str, size: TextPx, max_width: Option<Px>, face_key: Option<&str>, rich: Option<&RichInLabel<'_>>) -> KeptMeasure {
@@ -2267,7 +2454,7 @@ impl TextEngine {
     pub fn narrowest_wrap(&mut self, text: &str, size: TextPx, font: Option<&str>) -> Px {
         // The answer shares the measure cache under a key of its own: a
         // text alignment no `measure` asks with (it asks with 0).
-        let face_key: Option<&str> = face_of(font);
+        let face_key: Option<&str> = laid_key(&self.faces, &self.default_face, font);
         let text_key: u64 = layout_key(text, size, face_key);
         let key: u64 = key_with(text_key, NARROWEST_WRAP_KEY);
         if let Some(kept) = self.measure_cache.get(&key) {
@@ -2310,13 +2497,13 @@ impl TextEngine {
     /// run in its format's font and size (`RichInLabel`). A line is as tall
     /// as its runs need.
     pub fn measure_rich(&mut self, rich: RichInLabel<'_>, max_width: Option<Px>) -> SizePx {
-        let (text_key, _): (u64, u64) = rich_keys(&rich);
+        let (text_key, _): (u64, u64) = rich_keys(&rich, &self.faces, &self.default_face);
         self.measured_keyed(text_key, rich.rich.text(), rich.size, max_width, face_of(rich.font), Some(&rich)).size
     }
 
     /// `narrowest_wrap` for a rich text.
     pub fn narrowest_wrap_rich(&mut self, rich: RichInLabel<'_>) -> Px {
-        let (text_key, _): (u64, u64) = rich_keys(&rich);
+        let (text_key, _): (u64, u64) = rich_keys(&rich, &self.faces, &self.default_face);
         self.narrowest_keyed(text_key, rich.rich.text(), rich.size, face_of(rich.font), Some(&rich))
     }
 
@@ -2390,10 +2577,12 @@ impl TextEngine {
     /// `lines` ends at the text's last line or before.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn make_lines(&mut self, taken: &TakenText, text: &str, size: TextPx, font: Option<&str>, box_w: Px, halign: u8, lines: Range<u32>, kept: &mut KeptShape) {
-        let (bold, is_italic) = Self::style(font);
+        let (is_bold, is_italic) = Self::style(font);
+        let face: Option<&Face> = face_in(&self.faces, &self.default_face, font);
+        let style: LetterStyle = LetterStyle::of(face, is_bold, is_italic);
         // Plain numbers from here to the quads: `parley` places glyphs in
         // numbers with no unit, device pixels all of them.
-        let line_height: f32 = self.metrics(font).line_height(size).0;
+        let line_height: f32 = face.map_or(FaceMetrics::FALLBACK, |face| face.metrics).line_height(size).0;
         let first_new_quad: usize = kept.quads.len();
         // Out of the engine while its quads are made, which write the
         // engine: the short texts' glyphs, and a long text's line placed
@@ -2428,7 +2617,7 @@ impl TextEngine {
                     (place, &line_glyphs[..], &text[group.bytes.clone()])
                 }
             };
-            self.make_line(line, glyphs, line_index, glyphs_text, size, (bold, is_italic), line_height, box_w.0, halign, kept);
+            self.make_line(line, glyphs, line_index, glyphs_text, size, style, line_height, box_w.0, halign, kept);
         }
         self.parley.short_glyphs = short_glyphs;
         self.parley.line_glyphs = line_glyphs;
@@ -2448,6 +2637,14 @@ impl TextEngine {
         let mut letters: String = std::mem::take(&mut self.parley.isolated_letters);
         let text: &str = laid_out_letters(rich.rich, &mut letters);
         let first_new_quad: usize = kept.quads.len();
+        // Each format's style, read once: a glyph names its format.
+        let mut styles: Vec<LetterStyle> = std::mem::take(&mut self.parley.format_letter_styles);
+        styles.clear();
+        for format in rich.rich.formats() {
+            let (is_bold, is_italic): (bool, bool) = rich.style_of(format);
+            let face: Option<&Face> = if is_bold || is_italic { face_in(&self.faces, &self.default_face, rich.face_of(format)) } else { None };
+            styles.push(LetterStyle::of(face, is_bold, is_italic));
+        }
         // As `make_lines`' buffers.
         let short_glyphs: Vec<GlyphPlace> = std::mem::take(&mut self.parley.short_glyphs);
         let mut line_glyphs: Vec<GlyphPlace> = std::mem::take(&mut self.parley.line_glyphs);
@@ -2464,8 +2661,9 @@ impl TextEngine {
                     (place, &line_glyphs[..])
                 }
             };
-            self.make_rich_line(line, glyphs, line_index, text, rich, box_w.0, halign, kept);
+            self.make_rich_line(line, glyphs, line_index, text, rich, &styles, box_w.0, halign, kept);
         }
+        self.parley.format_letter_styles = styles;
         self.parley.isolated_letters = letters;
         self.parley.short_glyphs = short_glyphs;
         self.parley.line_glyphs = line_glyphs;
@@ -2474,11 +2672,10 @@ impl TextEngine {
 
     /// Makes the quads of the line `line_index` of a text: `line`, whose
     /// glyphs are `glyphs` (`make_lines`). `text`: the text their
-    /// clusters are in, a long text's group. `style`: (faux bold, faux
-    /// italic).
+    /// clusters are in, a long text's group. `style`: how its letters
+    /// get their bold and italic.
     #[allow(clippy::too_many_arguments)]
-    fn make_line(&mut self, line: LinePlace, glyphs: &[GlyphPlace], line_index: u32, text: &str, size: TextPx, style: (bool, bool), line_height: f32, box_w: f32, halign: u8, kept: &mut KeptShape) {
-        let (bold, is_italic): (bool, bool) = style;
+    fn make_line(&mut self, line: LinePlace, glyphs: &[GlyphPlace], line_index: u32, text: &str, size: TextPx, style: LetterStyle, line_height: f32, box_w: f32, halign: u8, kept: &mut KeptShape) {
         let first_quad: usize = kept.quads.len();
         let shift: f32 = match halign {
             1 => ((box_w - line.width) / 2.0).max(0.0),
@@ -2494,7 +2691,8 @@ impl TextEngine {
             let (glyph_x, x_quarter): (i32, u8) = quarter_pixel(glyph.x);
             let glyph_y: i32 = glyph.y as i32;
             let run_font: &RunFont = &self.parley.run_fonts.fonts[glyph.font as usize];
-            let key: GlyphKey = GlyphKey { face: run_font.face, glyph: glyph.id, font_size_bits: size.font_size.0.to_bits(), x_quarter, is_italic, coords: run_font.coords_hash };
+            let bold: bool = style.thickens(run_font);
+            let key: GlyphKey = GlyphKey { face: run_font.face, glyph: glyph.id, font_size_bits: size.font_size.0.to_bits(), x_quarter, is_italic: style.skews(run_font), coords: run_font.coords_hash };
             let Some(slot) = self.slot(key, bold, u32::from(glyph.font), &text[glyph.cluster()]) else { continue };
             if slot.width == 0 || slot.height == 0 {
                 continue;
@@ -2524,14 +2722,15 @@ impl TextEngine {
     }
 
     /// `make_line` for a line of a rich text: each glyph in its run's
-    /// format (its size, bold, italic), the line placed where `parley` put
+    /// format (its size, and its bold and italic as `styles` has them
+    /// for each format), the line placed where `parley` put
     /// its baseline, and the formats' underlines and backgrounds made too
     /// (`make_run_rects`).
     ///
     /// Needed apart from `make_line`: one loop for both made a plain
     /// label's draw 10 % slower (137 labels, 174 to 192 us on a PC).
     #[allow(clippy::too_many_arguments)]
-    fn make_rich_line(&mut self, line: LinePlace, glyphs: &[GlyphPlace], line_index: u32, text: &str, rich: &RichInLabel<'_>, box_w: f32, halign: u8, kept: &mut KeptShape) {
+    fn make_rich_line(&mut self, line: LinePlace, glyphs: &[GlyphPlace], line_index: u32, text: &str, rich: &RichInLabel<'_>, styles: &[LetterStyle], box_w: f32, halign: u8, kept: &mut KeptShape) {
         let first_quad: usize = kept.quads.len();
         let shift: f32 = match halign {
             1 => ((box_w - line.width) / 2.0).max(0.0),
@@ -2554,11 +2753,12 @@ impl TextEngine {
                 continue;
             }
             let format: &gogo_ui::TextFormat = rich.rich.format(FormatId::new(glyph.format));
-            let (bold, is_italic): (bool, bool) = rich.style_of(format);
+            let style: LetterStyle = styles[glyph.format as usize];
             let (glyph_x, x_quarter): (i32, u8) = quarter_pixel(glyph.x);
             let glyph_y: i32 = glyph.y as i32;
             let run_font: &RunFont = &self.parley.run_fonts.fonts[glyph.font as usize];
-            let key: GlyphKey = GlyphKey { face: run_font.face, glyph: glyph.id, font_size_bits: rich.size_of(format).font_size.0.to_bits(), x_quarter, is_italic, coords: run_font.coords_hash };
+            let bold: bool = style.thickens(run_font);
+            let key: GlyphKey = GlyphKey { face: run_font.face, glyph: glyph.id, font_size_bits: rich.size_of(format).font_size.0.to_bits(), x_quarter, is_italic: style.skews(run_font), coords: run_font.coords_hash };
             let Some(slot) = self.slot(key, bold, u32::from(glyph.font), &text[glyph.cluster()]) else { continue };
             if slot.width == 0 || slot.height == 0 {
                 continue;
@@ -2917,27 +3117,27 @@ mod tests {
         let face: Option<Face> = e.default_face.clone();
         let arabic: &str = "\u{639}\u{631}\u{628}\u{64a}";
 
-        e.parley.lay_out(arabic, 24.0, 30.0, None, face.as_ref(), false, BaseDirection::Auto);
+        e.parley.lay_out(arabic, 24.0, 30.0, None, LaidFace::plain(face.as_ref()), false, BaseDirection::Auto);
         assert!(e.parley.is_settled(face.as_ref().map_or(&[], |face| std::slice::from_ref(&face.id)), false).1, "Roboto has no Arabic letter: boxes");
 
         e.parley.scan_folders(&["C:/Windows/Fonts"]);
         assert!(e.parley.device_families.len() > 10, "{} families", e.parley.device_families.len());
         let first_scan: Vec<String> = e.parley.device_families.clone();
 
-        assert!(!e.parley.lay_out(arabic, 24.0, 30.0, None, face.as_ref(), false, BaseDirection::Auto), "another font's glyphs: not settled");
+        assert!(!e.parley.lay_out(arabic, 24.0, 30.0, None, LaidFace::plain(face.as_ref()), false, BaseDirection::Auto), "another font's glyphs: not settled");
         assert!(!e.parley.is_settled(face.as_ref().map_or(&[], |face| std::slice::from_ref(&face.id)), false).1, "a letter is still a box");
         assert_eq!(e.parley.device_family_of.len(), 4, "each missing letter was looked up once");
 
         // A short text's places: the boxes' places are dropped, the
         // scanned family's are kept.
         let (lines_before, glyphs_before): (usize, usize) = (e.parley.short_lines.len(), e.parley.short_glyphs.len());
-        let places: TextPlaces = e.parley.lay_out_places(arabic, 24.0, 30.0, None, face.as_ref(), false);
+        let places: TextPlaces = e.parley.lay_out_places(arabic, 24.0, 30.0, None, LaidFace::plain(face.as_ref()), false);
         assert!(!places.is_settled, "another font's glyphs: not settled");
         assert_eq!(places.first_line as usize, lines_before, "no line of the boxes is kept");
         let placed: &[GlyphPlace] = &e.parley.short_glyphs[glyphs_before..];
         assert!(!placed.is_empty() && placed.iter().all(|glyph| glyph.id != 0), "no box is kept: {placed:?}");
 
-        assert!(e.parley.lay_out("Latin", 24.0, 30.0, None, face.as_ref(), false, BaseDirection::Auto), "Roboto draws it whole");
+        assert!(e.parley.lay_out("Latin", 24.0, 30.0, None, LaidFace::plain(face.as_ref()), false, BaseDirection::Auto), "Roboto draws it whole");
         assert_eq!(e.parley.device_family_of.len(), 4, "no letter of it was looked up");
 
         // The families come in one order, whatever order `fontique` lists
@@ -2961,7 +3161,7 @@ mod tests {
         let default: Face = e.default_face.clone().expect("the default face");
         let icon_face: Option<Face> = e.faces.get("icons").cloned();
 
-        let places: TextPlaces = e.parley.lay_out_places("Clock", 24.0, 30.0, None, icon_face.as_ref(), false);
+        let places: TextPlaces = e.parley.lay_out_places("Clock", 24.0, 30.0, None, LaidFace::plain(icon_face.as_ref()), false);
         assert!(!places.is_settled, "another face's glyphs: not settled");
         let drawn_by: Vec<FaceId> = e.parley.short_glyphs.iter().map(|glyph| e.parley.run_fonts.fonts[glyph.font as usize].face).collect();
         assert_eq!(drawn_by, vec![default.id; 5], "each letter of Clock, by the default face");

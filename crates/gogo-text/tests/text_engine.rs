@@ -1914,3 +1914,103 @@ fn a_text_measured_before_a_frame_starts_keeps_its_lay_outs_through_it() {
     assert!(work.lines_broken_again > 0, "the precondition: the text is measured at a new width");
     assert_eq!(work.texts_laid_out, 0, "the measure breaks the kept groups' lines again");
 }
+
+/// Roboto Regular, the default face, which is no variable font; Sora, a
+/// variable font with a weight axis, under "Sora"; Geologica, a variable
+/// font with a weight axis and a slant axis, under "Geologica".
+fn engine_with_variable_fonts() -> TextEngine {
+    let mut e: TextEngine = engine();
+    for (key, file) in [("Sora", "Sora Variable.ttf"), ("Geologica", "Geologica Variable.ttf")] {
+        let bytes: Vec<u8> = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/Fonts").join(file)).expect("font");
+        e.add_face(key, bytes).expect("the file holds a face");
+    }
+    e
+}
+
+/// A bold text in a variable font is laid out in the file's own bold:
+/// its letters are wider, so the text is, and a capital stays as tall as
+/// the regular one. In a font that is no variable font bold is drawn:
+/// the text keeps its width, and a letter grows by its thicker outline.
+///
+/// Red when a variable font's bold is drawn like any other face's: the
+/// two widths are equal, and the capital is two rows taller.
+#[test]
+fn a_variable_fonts_bold_is_its_own_and_is_laid_out() {
+    let mut e: TextEngine = engine_with_variable_fonts();
+    assert!(e.has_own_bold("Sora") && e.has_own_bold("Sora#bold") && !e.has_own_italic("Sora"), "Sora has a weight axis and no slant");
+    assert!(!e.has_own_bold("assets/Fonts/Roboto Regular.ttf") && !e.has_own_bold("no such key"), "a font with no axis has no bold of its own");
+    let words: &str = "The quick brown fox";
+    let plain: SizePx = e.measure(words, px(24.0), None, Some("Sora"));
+    let bold: SizePx = e.measure(words, px(24.0), None, Some("Sora#bold"));
+    assert!(bold.w > plain.w + Px(4.0), "Sora's own bold is wider, 7 px in 245: {bold:?} vs {plain:?}");
+    assert_eq!(bold.h, plain.h, "and as tall: one file, one line height");
+    assert_eq!(e.measure(words, px(24.0), None, Some("Sora#bold-italic")), bold, "Sora has no slant: italic is drawn, and moves no letter");
+    assert_eq!(e.measure(words, px(24.0), None, Some("Sora#italic")), plain, "a drawn italic alone keeps the regular letters' room");
+    assert!(e.narrowest_wrap(words, px(24.0), Some("Sora#bold")) > e.narrowest_wrap(words, px(24.0), Some("Sora")), "its longest word is wider in the bold too");
+    let plain_h: GlyphQuad = e.glyph("H", Px(48.0), Some("Sora")).unwrap();
+    let bold_h: GlyphQuad = e.glyph("H", Px(48.0), Some("Sora#bold")).unwrap();
+    assert!(bold_h.w > plain_h.w, "thicker stems: {bold_h:?} vs {plain_h:?}");
+    assert!(bold_h.h <= plain_h.h + Px(1.0), "the file's own bold capital is as tall as the regular one: {bold_h:?} vs {plain_h:?}");
+    let roboto: &str = "assets/Fonts/Roboto Regular.ttf";
+    let drawn_plain: GlyphQuad = e.glyph("H", Px(48.0), Some(roboto)).unwrap();
+    let drawn_bold: GlyphQuad = e.glyph("H", Px(48.0), Some(&styled_key(roboto, true, false))).unwrap();
+    assert!(drawn_bold.h >= drawn_plain.h + Px(2.0), "a drawn bold grows with its outline: {drawn_bold:?} vs {drawn_plain:?}");
+}
+
+/// The quads of a bold text in a variable font sit where its own bold
+/// letters do: the last letter starts further right than in the regular
+/// text, and the two draws keep quads of their own.
+///
+/// Red when a draw reads the regular text's lay-out for the bold one:
+/// bold letters at the regular letters' places, each cut by the next.
+#[test]
+fn a_variable_fonts_bold_text_is_drawn_where_it_is_measured() {
+    let mut e: TextEngine = engine_with_variable_fonts();
+    let last_x = |e: &mut TextEngine, font: &str| e.shape("mmmmmmmm", px(24.0), None, Some(font), Px(0.0), Px(0.0), Px(1000.0), 0).last().unwrap().x;
+    let (plain, bold): (Px, Px) = (last_x(&mut e, "Sora"), last_x(&mut e, "Sora#bold"));
+    assert!(bold > plain + Px(1.0), "seven wider letters before the last: {bold} vs {plain}");
+    assert_eq!(last_x(&mut e, "Sora"), plain, "the regular text's quads are still its own");
+    let roboto: &str = "assets/Fonts/Roboto Regular.ttf";
+    assert_eq!(last_x(&mut e, roboto), last_x(&mut e, &styled_key(roboto, true, false)), "a drawn bold moves no letter");
+}
+
+/// A variable font with a slant axis slants its own letters for italic:
+/// they lean as far as the axis goes, 12 degrees in Geologica. A font
+/// with no such axis is skewed by the engine, 14 degrees.
+///
+/// Red when the engine skews a font that has a slant of its own (the
+/// letter leans 14 degrees), or skews it on top of its own slant.
+#[test]
+fn a_variable_fonts_slant_is_its_own() {
+    let mut e: TextEngine = engine_with_variable_fonts();
+    assert!(e.has_own_italic("Geologica") && e.has_own_bold("Geologica"), "Geologica has a slant axis and a weight axis");
+    // How far a capital I leans to the right, as a share of its height.
+    let lean = |e: &mut TextEngine, key: &str| {
+        let upright: GlyphQuad = e.glyph("I", Px(100.0), Some(key)).unwrap();
+        let italic: GlyphQuad = e.glyph("I", Px(100.0), Some(&styled_key(key, false, true))).unwrap();
+        (italic.w.0 - upright.w.0) / upright.h.0
+    };
+    let (own, drawn): (f32, f32) = (lean(&mut e, "Geologica"), lean(&mut e, "assets/Fonts/Roboto Regular.ttf"));
+    assert!((0.17..0.235).contains(&own), "12 degrees lean 0.21 of the height: {own}");
+    assert!((0.235..0.30).contains(&drawn), "14 degrees lean 0.25 of the height: {drawn}");
+    let words: &str = "The quick brown fox";
+    let both: SizePx = e.measure(words, px(24.0), None, Some("Geologica#bold-italic"));
+    assert!(both.w > e.measure(words, px(24.0), None, Some("Geologica#italic")).w + Px(8.0), "its bold is its own too, and wider: {both:?}");
+}
+
+/// A letter a variable font lacks comes from another font. In a bold
+/// text, where the other font has no bold, the engine draws that letter
+/// bold: thicker, as in a face with no bold of its own.
+///
+/// Red when only the variable font's letters are bold: a Cyrillic word
+/// in a bold Sora heading stays regular beside bold Latin letters.
+#[test]
+fn a_letter_from_a_font_with_no_bold_is_drawn_bold_in_a_bold_text() {
+    let mut e: TextEngine = engine_with_variable_fonts();
+    // Sora has no Cyrillic: the second letter is Roboto's.
+    let quads = |e: &mut TextEngine, font: &str| e.shape("a\u{416}", px(24.0), None, Some(font), Px(0.0), Px(0.0), Px(1000.0), 0);
+    let (plain, bold): (Vec<GlyphQuad>, Vec<GlyphQuad>) = (quads(&mut e, "Sora"), quads(&mut e, "Sora#bold"));
+    assert_eq!((plain.len(), bold.len()), (2, 2));
+    assert_eq!(bold[1].h, plain[1].h + Px(2.0), "Roboto's letter is thickened, 1.2 px at 24 px: {:?} vs {:?}", bold[1], plain[1]);
+    assert!(bold[0].h <= plain[0].h + Px(1.0), "Sora's letter is its own bold, not thickened: {:?} vs {:?}", bold[0], plain[0]);
+}

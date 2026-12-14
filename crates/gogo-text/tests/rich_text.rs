@@ -702,3 +702,45 @@ fn a_point_on_a_drawn_rich_text_finds_its_letter() {
         assert_eq!(e.rich_word_at(label, max_width, box_w, halign, Px(x + w / 2.0), Px(y + h / 2.0)), 6..11, "notes at {max_width:?}");
     }
 }
+
+/// A bold run in a variable font is laid out in the file's own bold: its
+/// letters are wider, so the sentence is. The run is bold by its format,
+/// by its label's font key or by a font key of its own, and each lays it
+/// out the same.
+///
+/// Red when a rich text's bold is drawn in every face: a variable font's
+/// bold run keeps the regular letters' room, and its letters, thicker,
+/// run into each other.
+#[test]
+fn a_bold_run_in_a_variable_font_is_laid_out_in_its_own_bold() {
+    let (mut e, _) = engine();
+    let bytes: Vec<u8> = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/Fonts/Sora Variable.ttf")).expect("font");
+    let sora: FontKey = e.add_face("Sora", bytes).expect("the file holds a face");
+    fn in_font<'a>(rich: RichStr<'a>, font: &'a str) -> RichInLabel<'a> {
+        RichInLabel { rich, size: px(20.0), font: Some(font), px_per_epx: PxPerEpx::ONE, scale: 1.0 }
+    }
+    let sentence = |format: &TextFormat| {
+        let mut rich: RichText = RichText::new();
+        rich.push("Saved to ");
+        rich.push_with("mmmmmmmm", format);
+        rich
+    };
+    let (plain, bold): (RichText, RichText) = (sentence(&TextFormat::PLAIN), sentence(&TextFormat { is_bold: true, ..TextFormat::PLAIN }));
+    let plain_w: Px = e.measure_rich(in_font(plain.as_rich_str(), "Sora"), None).w;
+    let bold_w: Px = e.measure_rich(in_font(bold.as_rich_str(), "Sora"), None).w;
+    assert!(bold_w > plain_w + Px(1.0), "the run's own bold letters are wider: {bold_w} vs {plain_w}");
+    let all_bold_w: Px = e.measure_rich(in_font(plain.as_rich_str(), "Sora#bold"), None).w;
+    assert!(all_bold_w > bold_w, "a bold label's other words are bold too: {all_bold_w} vs {bold_w}");
+    assert_eq!(e.measure_rich(in_font(bold.as_rich_str(), "Sora#bold"), None).w, all_bold_w, "a bold run in a bold label is bold once");
+    // In a Roboto label, a run in Sora: bold by its format, or by its key.
+    let own = |is_bold: bool, key: FontKey| sentence(&TextFormat { font: Some(key), is_bold, ..TextFormat::PLAIN });
+    let own_plain_w: Px = e.measure_rich(in_label(own(false, sora.clone()).as_rich_str()), None).w;
+    let own_bold_w: Px = e.measure_rich(in_label(own(true, sora.clone()).as_rich_str()), None).w;
+    assert!(own_bold_w > own_plain_w + Px(1.0), "a run in a font of its own: {own_bold_w} vs {own_plain_w}");
+    assert_eq!(e.measure_rich(in_label(own(false, sora.styled(true, false)).as_rich_str()), None).w, own_bold_w, "bold by its key is the same bold");
+    // Its last letter is drawn where the wider letters put it.
+    let last_x = |e: &mut TextEngine, rich: &RichText| draw_rich(e, in_font(rich.as_rich_str(), "Sora"), None, Px(1000.0)).0.last().unwrap().x;
+    assert!(last_x(&mut e, &bold) > last_x(&mut e, &plain), "drawn where it is measured");
+    // A face with no bold of its own: the run keeps its room.
+    assert_eq!(e.measure_rich(in_label(bold.as_rich_str()), None), e.measure_rich(in_label(plain.as_rich_str()), None), "Roboto's bold is drawn");
+}

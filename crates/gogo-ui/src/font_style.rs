@@ -2,9 +2,10 @@
 //! callout's bold/italic reach the renderer through the same `font=`
 //! word every label already has — the app spells the key, the text
 //! engine reads the suffix (`text::TextEngine`), and neither depends on
-//! the other for it. Faux styles by design: no shipped face carries real
-//! bold or italic (shipped FontLoader.MakeStyled emboldened and skewed
-//! any TTF the same way).
+//! the other for it. A text engine decides what the style is made of:
+//! `gogo-text` takes a variable font file's own bold and italic, and
+//! draws them for any other face, the regular letters thickened and
+//! skewed.
 
 use std::sync::Arc;
 
@@ -12,7 +13,7 @@ pub const BOLD_SUFFIX: &str = "#bold";
 pub const ITALIC_SUFFIX: &str = "#italic";
 pub const BOLD_ITALIC_SUFFIX: &str = "#bold-italic";
 
-/// A font key with its faux style spelled on the end; the bare key when
+/// A font key with its style spelled on the end; the bare key when
 /// neither is asked for.
 pub fn styled_key(key: &str, bold: bool, italic: bool) -> String {
     match (bold, italic) {
@@ -25,6 +26,11 @@ pub fn styled_key(key: &str, bold: bool, italic: bool) -> String {
 
 /// `styled_key` undone: the face key, bold, italic.
 pub fn split_style(key: &str) -> (&str, bool, bool) {
+    // Every style ending ends in `d` or `c`. A key that ends in another
+    // letter, as a file's `.ttf` does, has none: told by one letter.
+    if !matches!(key.as_bytes().last(), Some(b'd' | b'c')) {
+        return (key, false, false);
+    }
     if let Some(k) = key.strip_suffix(BOLD_ITALIC_SUFFIX) {
         (k, true, true)
     } else if let Some(k) = key.strip_suffix(BOLD_SUFFIX) {
@@ -67,9 +73,10 @@ impl FontKey {
         &self.0
     }
 
-    /// This face drawn bold, italic, both or plain: faux styles, the
-    /// engine thickens and skews the face's own letters. A style this
-    /// key already carries is replaced.
+    /// This face bold, italic, both or plain. A text engine takes the
+    /// face's own bold and italic where its file has them, and draws
+    /// them where it has not (the regular letters thickened and
+    /// skewed). A style this key already carries is replaced.
     ///
     /// Returns this key when it carries that style already (no
     /// allocation), else a new key.
