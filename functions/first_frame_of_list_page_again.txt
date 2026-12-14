@@ -1,4 +1,4 @@
-# `first_frame_of_list_page_again` at commit 14648548756f3eca50aca08eef7d75c6a0fd0042: instructions by function, 8643218 in all.
+# `first_frame_of_list_page_again` at commit db0db9a88b2aa9b6f3651f1a4a7203e5843dc341: instructions by function, 8643237 in all.
 # A function's own code only: what it calls is counted at the called function.
 1606900 <gogo_ui::page::Page>::kind_default::{closure#0}
 1318799 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -94,13 +94,13 @@
 384 <alloc::raw_vec::RawVec<(u32, u32)>>::grow_one
 384 <alloc::raw_vec::RawVec<gogo_ui::anim::Motion>>::grow_one
 384 <alloc::raw_vec::RawVec<gogo_ui::page::Placement>>::grow_one
-346 <turbodot::program::Program<storvald_perf::AppState>>::frame
+352 <turbodot::program::Program<storvald_perf::AppState>>::frame
 344 <gogo_ui::runtime::Runtime>::tick
 336 <alloc::raw_vec::RawVec<bool>>::grow_one
 332 <gogo_ui::runtime::Resolved as core::clone::Clone>::clone_from
 288 <gogo_ui::draw::DrawCache>::patch
 242 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
-200 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
+204 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 196 gogo_ui::runtime::compose_anim
 194 <gogo_ui::runtime::Runtime>::resolve_retained
 191 <gogo_ui::runtime::Resolved>::follow
@@ -128,10 +128,10 @@
 119 <gogo_ui::anim::Player>::apply_at
 116 <gogo_ui::layout::LookCopy>::diff
 115 <gogo_ui::draw::DrawCache>::run
+111 __memcmp_avx2_movbe
 108 <gogo_ui::layout::LookCopy>::follow
 107 <gogo_ui::frame::KeptFrame>::frame_retained
 106 gogo_ui::draw::walk::{closure#1}
-104 __memcmp_avx2_movbe
 102 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::anim::Channel, f32)>>::retain::<gogo_ui::runtime::resolve_into::{closure#0}>
 88 <turbodot::pages::PageStack>::one_and_other_slots
 84 gogo_ui::runtime::copy_repeat_rows
@@ -141,7 +141,7 @@
 69 <turbodot::pages::PageStack>::next_autorepeats
 68 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 67 gogo_ui::runtime::find_rule
-64 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
+66 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 63 gogo_ui::layout::diff_pairs::<f32>
 62 <turbodot::pages::PageStack>::next_settled_arrangements
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements

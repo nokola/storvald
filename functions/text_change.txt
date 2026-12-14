@@ -1,4 +1,4 @@
-# `text_change` at commit 14648548756f3eca50aca08eef7d75c6a0fd0042: instructions by function, 66621 in all.
+# `text_change` at commit db0db9a88b2aa9b6f3651f1a4a7203e5843dc341: instructions by function, 66635 in all.
 # A function's own code only: what it calls is counted at the called function.
 13937 gogo_ui::draw::walk'2
 8150 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -23,8 +23,8 @@
 296 <gogo_ui::layout::Lay>::content_min
 283 <gogo_ui::layout::Lay>::size_at_flag
 268 <gogo_ui::runtime::Resolved>::follow
+265 <turbodot::program::Program<storvald_perf::AppState>>::frame
 264 <gogo_ui::runtime::Resolved>::gone_by_id
-261 <turbodot::program::Program<storvald_perf::AppState>>::frame
 260 <gogo_ui::layout::Lay>::text_extent
 256 gogo_text::parley_parts::layout_key
 252 <gogo_ui::runtime::Runtime>::tick
@@ -48,7 +48,7 @@
 120 gogo_ui::runtime::deref
 118 gogo_ui::runtime::shown_for_key
 108 <gogo_ui::input::Input>::tick
-100 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
+102 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 97 <gogo_ui::runtime::Runtime>::resolve_retained
 95 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 93 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::layout::Memo)>>::extend_trusted::<core::iter::adapters::map::Map<alloc::vec::drain::Drain<gogo_ui::layout::Memo>, <gogo_ui::layout::LayoutCache>::patch::{closure#3}>>
@@ -61,7 +61,7 @@
 74 gogo_text::parley_parts::laid_key
 74 gogo_ui::runtime::compose_anim::{closure#0}
 73 gogo_ui::draw::clips
-70 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
+72 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 69 <gogo_ui::page::Value as core::cmp::PartialEq>::eq
 69 <turbodot::pages::PageStack>::next_autorepeats
 69 __libc_malloc2
@@ -73,9 +73,9 @@
 58 <gogo_ui::runtime::Resolved>::push_override
 58 <gogo_ui::runtime::Runtime>::write_prop_by_id
 57 <gogo_ui::frame::KeptFrame>::frame_retained
+57 __memcmp_avx2_movbe
 52 <gogo_ui::layout::LayoutCache>::remember_part
 52 <gogo_ui::runtime::Runtime>::glide_in_place
-51 __memcmp_avx2_movbe
 51 gogo_ui::draw::walk::{closure#2}
 50 <turbodot::pages::PageUi>::root_pose
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures

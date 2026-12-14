@@ -1,4 +1,4 @@
-# `mouse_move` at commit 14648548756f3eca50aca08eef7d75c6a0fd0042: instructions by function, 112074 in all.
+# `mouse_move` at commit db0db9a88b2aa9b6f3651f1a4a7203e5843dc341: instructions by function, 112082 in all.
 # A function's own code only: what it calls is counted at the called function.
 16192 gogo_ui::runtime::resolve_into
 15358 gogo_ui::draw::walk'2
@@ -29,8 +29,8 @@
 288 <gogo_ui::runtime::Resolved>::color_by_id
 277 gogo_ui::runtime::kind_visual_default
 272 gogo_ui::draw::own_opacity
+265 <turbodot::program::Program<storvald_perf::AppState>>::frame
 264 <alloc::vec::drain::Drain<gogo_ui::runtime::StateAnim> as core::iter::traits::iterator::Iterator>::partition::<alloc::vec::Vec<gogo_ui::runtime::StateAnim>, <gogo_ui::runtime::Runtime>::end_state_anims::{closure#0}>
-261 <turbodot::program::Program<storvald_perf::AppState>>::frame
 255 <gogo_ui::runtime::Runtime>::tick
 245 <gogo_ui::runtime::Resolved>::follow
 240 roundf
@@ -54,7 +54,7 @@
 110 <gogo_ui::runtime::Resolved>::kind_default_of
 108 <gogo_ui::input::Input>::tick
 108 <gogo_ui::layout::LookCopy>::follow
-100 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
+102 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 97 <gogo_ui::runtime::Runtime>::resolve_retained
 95 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 94 <turbodot::pages::PageStack>::hover
@@ -65,7 +65,7 @@
 75 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 74 <gogo_ui::draw::DrawCache>::run
 74 gogo_ui::runtime::compose_anim::{closure#0}
-70 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
+72 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 69 <turbodot::pages::PageStack>::next_autorepeats
 67 <turbodot::program::Program<storvald_perf::AppState>>::page_that_takes
 66 <gogo_ui::runtime::Runtime>::compose_motion

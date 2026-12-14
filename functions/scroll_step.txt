@@ -1,4 +1,4 @@
-# `scroll_step` at commit 14648548756f3eca50aca08eef7d75c6a0fd0042: instructions by function, 3325784 in all.
+# `scroll_step` at commit db0db9a88b2aa9b6f3651f1a4a7203e5843dc341: instructions by function, 3325842 in all.
 # A function's own code only: what it calls is counted at the called function.
 695994 gogo_ui::draw::walk'2
 636741 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -7,7 +7,7 @@
 383793 <gogo_ui::runtime::Resolved>::prop_by_id
 97355 <gogo_ui::runtime::Resolved>::written_from
 77368 <gogo_ui::layout::LookCopy>::diff
-63714 __memcpy_avx_unaligned_erms
+63762 __memcpy_avx_unaligned_erms
 42495 gogo_ui::runtime::resolve_into
 29381 <gogo_ui::layout::Lay>::show_under
 25326 gogo_ui::runtime::resolve_into::{closure#45}
@@ -48,20 +48,20 @@
 600 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::StrId, <gogo_ui::page::StrId as core::cmp::PartialOrd>::lt>
 431 <gogo_ui::layout::LayoutCache>::patch
 281 <gogo_ui::input::Input>::touch_press
-261 <turbodot::program::Program<storvald_perf::AppState>>::frame
+265 <turbodot::program::Program<storvald_perf::AppState>>::frame
 252 <gogo_ui::runtime::Runtime>::tick
 216 <gogo_ui::draw::DrawCache>::emit
 188 <turbodot::pages::PageUi>::frame
 167 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 151 <gogo_ui::draw::DrawCache>::remember
+144 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 144 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 141 <gogo_ui::runtime::Runtime>::frame_retained
-140 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 125 <gogo_ui::layout::LayoutCache>::run
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 117 gogo_ui::layout::list_is_row
 115 <gogo_ui::input::Input>::tick
-100 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
+102 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 100 gogo_ui::draw::walk::{closure#1}
 97 <gogo_ui::runtime::Runtime>::resolve_retained
 95 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left

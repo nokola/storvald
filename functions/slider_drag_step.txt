@@ -1,4 +1,4 @@
-# `slider_drag_step` at commit 14648548756f3eca50aca08eef7d75c6a0fd0042: instructions by function, 60935 in all.
+# `slider_drag_step` at commit db0db9a88b2aa9b6f3651f1a4a7203e5843dc341: instructions by function, 60912 in all.
 # A function's own code only: what it calls is counted at the called function.
 13972 gogo_ui::draw::walk'2
 5988 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -19,9 +19,9 @@
 335 <gogo_ui::runtime::Runtime>::tick
 311 <gogo_ui::input::Input>::touch_press
 308 <gogo_ui::runtime::Resolved>::gone_by_id
-291 __memcmp_avx2_movbe
 268 <gogo_ui::runtime::Resolved>::follow
-261 <turbodot::program::Program<storvald_perf::AppState>>::frame
+265 <turbodot::program::Program<storvald_perf::AppState>>::frame
+256 __memcmp_avx2_movbe
 240 <gogo_ui::runtime::Resolved>::snap_slider
 204 gogo_ui::draw::own_opacity
 200 roundf
@@ -35,19 +35,19 @@
 167 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 164 <turbodot::pages::PageUi>::relayout
 158 gogo_ui::runtime::shown_for_key
+144 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 144 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 141 <gogo_ui::runtime::Runtime>::frame_retained
-140 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 125 <gogo_ui::layout::LayoutCache>::run
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 115 <gogo_ui::input::Input>::tick
-110 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
+112 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 110 gogo_ui::layout::mark_differing
 108 gogo_ui::draw::push_shown
 105 <gogo_ui::page::Value as core::cmp::PartialEq>::eq
 104 gogo_ui::runtime::ladder_motion_and_seat
 102 <gogo_ui::runtime::Runtime>::write_prop_by_id
-100 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
+102 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 97 <gogo_ui::runtime::Runtime>::resolve_retained
 95 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 93 <gogo_ui::runtime::Runtime>::root_pose

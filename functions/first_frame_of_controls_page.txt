@@ -1,4 +1,4 @@
-# `first_frame_of_controls_page` at commit 14648548756f3eca50aca08eef7d75c6a0fd0042: instructions by function, 4284771 in all.
+# `first_frame_of_controls_page` at commit db0db9a88b2aa9b6f3651f1a4a7203e5843dc341: instructions by function, 4284694 in all.
 # A function's own code only: what it calls is counted at the called function.
 423232 <gogo_ui::page::Page>::kind_default::{closure#0}
 329481 <gogo_ui::page::Page>::prop_by_id
@@ -113,8 +113,8 @@
 6200 <fontique::collection::Inner>::fallback_families::<fontique::fallback::FallbackKey>
 6076 <parley::resolve::ResolveContext>::resolve_property::<()>
 5952 <fontique::family_name::FamilyNameMap>::get
-5842 __memcmp_avx2_movbe
 5828 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
+5753 __memcmp_avx2_movbe
 5750 <gogo_ui::layout::Lay>::reveal
 5580 <fontique::collection::query::QueryState>::clear
 5394 <parley::layout::line_break::BreakLines<u16>>::reset_line
@@ -265,7 +265,7 @@
 496 <parley::resolve::ResolveContext>::variations
 387 harfrust::ot::apply::match_input::<core::iter::adapters::map::Map<core::slice::iter::Iter<[u8; 2]>, harfrust::ot::lookup::be_value<2>>, harfrust::ot::apply::match_glyph>
 372 harfrust::plan::features_equivalent
-346 <turbodot::program::Program<storvald_perf::AppState>>::frame
+352 <turbodot::program::Program<storvald_perf::AppState>>::frame
 344 <gogo_ui::runtime::Runtime>::tick
 341 <read_fonts::model::font::SharedFont>::kind
 322 __rustc::__rust_no_alloc_shim_is_unstable_v2
@@ -289,7 +289,7 @@
 240 <alloc::raw_vec::RawVec<bool>>::grow_one
 224 <gogo_ui::runtime::Runtime>::state_active_by_id
 222 <turbodot::pages::PageUi>::relayout
-200 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
+204 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 194 <gogo_ui::runtime::Runtime>::resolve_retained
 191 <gogo_ui::runtime::Resolved>::follow
 186 <gogo_ui::draw::DrawCache>::remember
@@ -331,7 +331,7 @@
 68 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 67 <gogo_ui::layout::LookCopy>::take
 67 gogo_ui::runtime::find_rule
-64 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
+66 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 63 gogo_ui::layout::diff_pairs::<f32>
 62 <turbodot::pages::PageStack>::next_settled_arrangements
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
