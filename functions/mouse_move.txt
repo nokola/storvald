@@ -1,4 +1,4 @@
-# `mouse_move` at commit a2d1c08e4231dba2c8b02430b25633ff37ed2ad0: instructions by function, 112074 in all.
+# `mouse_move` at commit ce8913f1bfb1367158377c46894b4a28e1c692a9: instructions by function, 112074 in all.
 # A function's own code only: what it calls is counted at the called function.
 16192 gogo_ui::runtime::resolve_into
 15358 gogo_ui::draw::walk'2
