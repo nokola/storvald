@@ -53,7 +53,10 @@ call — `play(anim)`, `go(pose)`, `toggle(pose)`, and inside a widget
 `emit(<signal>)`; `on:show`, `on:hide` and `on:uncover` take
 `play(anim)` only (G0084). On a page, a named node needs no `on:` line
 to be heard: the handler an event names is then the node's own name
-(`saveButton`, `brushSize`). Inside a widget, only a node's `on:` line
+(`saveButton`, `brushSize`). A Button's name hears its press, a
+Check's or a Toggle's its change with its new side (`Toggle mute`
+gives `Handler::Mute(bool)`), a Slider's its `change` and its `edit`:
+one tap calls a name once. Inside a widget, only a node's `on:` line
 is heard. Any word after `on:` that is not one of the events above is
 build error G0049; on the line that places a widget, `on:` names one of
 the widget's signals instead (G5005).

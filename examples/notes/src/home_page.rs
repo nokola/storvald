@@ -54,7 +54,7 @@ impl Page<AppState> for HomePage {
             Handler::ClearNotes => host.nav.go(ClearPage),
             Handler::OpenPaper => host.nav.go(PaperPage::default()),
             // The file shows the menu while this Check is checked.
-            Handler::More => {}
+            Handler::More(_) => {}
             // The menu's one line: says what this is, and closes the
             // menu by unchecking the Check that shows it.
             Handler::AboutNotes => {

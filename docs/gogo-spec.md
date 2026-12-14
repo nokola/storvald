@@ -884,16 +884,24 @@ wear the accent.
 An event names a handler. With `on:<event>=Name` the handler is `Name`;
 on a page, with no `on:` line for the event, it is the node's own name
 (`saveButton`), so a named node of the page is heard with no wiring at
-all. One name serves all of a node's events: the event's kind
-(`Activate`, `Change`, `Edit`, ...) says which one happened.
+all. A name is the handler of what its control reports: a Button's, a
+Radio's or a ListItem's press; a Check's or a Toggle's change, with its
+new side (`Toggle mute` gives `Handler::Mute(bool)`); a Slider's or an
+Input's `change` and `edit`, where the event's kind says which one
+happened. So one tap calls a name once. A tap on a Check or a Toggle
+raises its change and then its press: the press is heard only with
+`on:activate=` written. A tap on a Button with `toggle=true` or on a
+Radio raises a change too: it is heard only with `on:change=` written
+(a Radio's on its `choice`).
 
 A build generates one `enum Handler` per page, with a variant per handler
 name (`saveButton` becomes `Handler::SaveButton`, `HandleOk` stays
 `Handler::HandleOk`) and `Handler::from_name`. Code that matches on a
 handler the file no longer has stops compiling, so a renamed node can
 never silently lose its handler. The names that get a variant: every name
-an `on:` line of the page writes; every named Button, Check, Toggle or
-Radio of the page with no `on:activate`; every named Slider or Input with
+an `on:` line of the page writes; every named Button or Radio of the
+page with no `on:activate`; every named Check or Toggle with neither
+`on:change` nor `on:activate`; every named Slider or Input with
 no `on:change`; every named `choice` with no `on:change`; and every name
 a placement wires a widget's signal to (`Toolbar tools on:saved=Save`
 gives `Handler::Save`). The variant of a signal with a value carries it
@@ -901,8 +909,10 @@ gives `Handler::Save`). The variant of a signal with a value carries it
 so does the variant a node's own `on:change=` or `on:edit=` names: a
 Check's, a Toggle's or a toggle Button's new side
 (`Toggle mute on:change=MuteChanged` gives `Handler::MuteChanged(bool)`),
-a Slider's or a slider behavior's number (`Handler::SizeChanged(f32)`),
-while a node's own name carries nothing;
+a Slider's or a slider behavior's number (`Handler::SizeChanged(f32)`).
+A Check's or a Toggle's own name carries its new side the same way
+(`Toggle mute` gives `Handler::Mute(bool)`); any other node's own name
+carries nothing;
 a handler written in a `repeat`'s row carries the row's place first, a
 node's line and a wired signal alike (`Handler::CellPicked(2)`,
 `Handler::AmountChanged(2, 19)`; `Runtime::row_of` gives the place from a

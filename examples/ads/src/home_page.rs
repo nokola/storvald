@@ -22,7 +22,7 @@ impl Page<AppState> for HomePage {
             Handler::More => host.nav.go(MorePage),
             Handler::Help => host.nav.go(HelpPage),
             // The file does it all: `when selected` on the Check.
-            Handler::Pause => {}
+            Handler::Pause(_) => {}
         }
     }
 }

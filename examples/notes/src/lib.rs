@@ -447,7 +447,7 @@ mod tests {
                 host.ui.set_checked(HOME.more, true);
             }
             fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<home_page::Handler>) {
-                if matches!(event.handler, home_page::Handler::More) {
+                if matches!(event.handler, home_page::Handler::More(false)) {
                     host.app.page_log.push("part: its Check changed");
                 }
             }
@@ -493,6 +493,38 @@ mod tests {
 
         assert!(program.back(), "the next one is asked of page on screen, which stays");
         assert_eq!(program.app().page_log, ["part: its Check changed", "outer told", "outer asked"]);
+    }
+
+    /// A named Check with no `on:` line calls the handler of its name
+    /// once a change, with its new side: a tap that checks it, a back
+    /// request that unchecks it.
+    ///
+    /// Red when the name hears a tap's change and its press too: two
+    /// calls a tap, and code that flips a bool in the handler flips it
+    /// back.
+    #[test]
+    fn a_named_checks_handler_is_called_once_a_change_with_its_side() {
+        /// `home_page.gogo`, writing down each call of its Check's name.
+        struct CheckPage;
+        impl Page<AppState> for CheckPage {
+            const PAGE: &'static BuiltPage = &home_page::PAGE;
+            type Handler = home_page::Handler;
+            fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<home_page::Handler>) {
+                match event.handler {
+                    home_page::Handler::More(true) => host.app.page_log.push("more: checked"),
+                    home_page::Handler::More(false) => host.app.page_log.push("more: unchecked"),
+                    _ => {}
+                }
+            }
+        }
+        let mut program: Program<AppState> = Program::new(&crate::ui::BUILT, AppState::default(), CheckPage).expect("the pages can be shown");
+        frame(&mut program, 0.0);
+        frame(&mut program, 0.016);
+        program.tap(HOME.more, 1.0);
+        assert_eq!(program.app().page_log, ["more: checked"], "one tap, one call");
+        frame(&mut program, 0.016);
+        assert!(program.back(), "the menu the Check shows takes the back request");
+        assert_eq!(program.app().page_log, ["more: checked", "more: unchecked"]);
     }
 
     /// A tap on the menu's line reaches the page's code, which closes the

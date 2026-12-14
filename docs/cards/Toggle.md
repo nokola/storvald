@@ -15,6 +15,8 @@ middle is zero changes; state is live presentation, `change` is
 commitment. `on:change=OnMuteChange` gives `Handler::OnMuteChange(bool)`,
 the new side; code writes the value with `Runtime::set_value`.
 
+A named Toggle on a page needs no `on:` line: `Toggle mute` gives `Handler::Mute(bool)`, called once a change with the new side. With `on:change=` or `on:activate=` written, its name is no handler.
+
 ```
 style DimWhenOff for=Toggle {
     when selected opacity=1

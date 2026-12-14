@@ -67,13 +67,15 @@ pub fn pascal_case(name: &str) -> String {
 }
 
 /// Handler names of a page: every `Action::Named` and `Action::Emit` on
-/// a node outside the instances of widgets with code, plus every named
-/// Button/Check/Toggle/Radio without an `on:activate` and every named
-/// Slider/Input without an `on:change` (the auto-wiring convention: the
-/// node's own name is its handler, for `activate` and for `change`/`edit`
-/// alike). A widget's root and the nodes inside a widget are never
-/// auto-wired: a page hears a widget through its signals, by the lines
-/// that place it.
+/// a node outside the instances of widgets with code, plus the names of
+/// the controls with no `on:` line for what they report (the auto-wiring
+/// convention: the node's own name is its handler). A named Button or
+/// Radio without an `on:activate` reports its press. A named Check or
+/// Toggle with neither an `on:change` nor an `on:activate` reports its
+/// change, with its new side (`Handler::Mute(bool)`). A named Slider or
+/// Input without an `on:change` reports its `change` and its `edit`. A
+/// widget's root and the nodes inside a widget are never auto-wired: a
+/// page hears a widget through its signals, by the lines that place it.
 pub fn handler_names(page: &Page) -> Vec<String> {
     page_handlers(page, &WidgetCode::default(), &[]).map(|list| list.into_iter().map(|h| h.name).collect()).unwrap_or_default()
 }
@@ -282,15 +284,26 @@ fn page_handlers(page: &Page, code: &WidgetCode<'_>, pages: &[(String, Vec<Signa
             continue;
         }
         let value_control = matches!(node.kind, Kind::Slider | Kind::Input);
+        // A Check's and a Toggle's name is the handler of its change and
+        // carries its new side. Needed because a tap raises the change
+        // and then the press: a name that heard both was called twice a
+        // tap, and code that flipped a bool in it flipped it back.
+        let is_two_sided: bool = matches!(node.kind, Kind::Check | Kind::Toggle);
         // A `Run`'s name is the name its sentence's `[words](name)` gives
         // its words, not a call: it is pressed only with `on:activate=`
         // or `url=` written on it.
         let is_named_press: bool = node.kind.is_press_surface() && node.kind != Kind::Run;
         if (is_named_press || value_control) && node.name != NO_STR && !page.str(node.name).contains('/') {
-            let wired = if value_control { change } else { activate };
-            let has_line = page.handlers[node.handlers.0 as usize..(node.handlers.0 + node.handlers.1) as usize].iter().any(|h| h.event == wired);
+            let lines = &page.handlers[node.handlers.0 as usize..(node.handlers.0 + node.handlers.1) as usize];
+            let has_line: bool = if is_two_sided {
+                lines.iter().any(|h| h.event == change || h.event == activate)
+            } else {
+                let wired = if value_control { change } else { activate };
+                lines.iter().any(|h| h.event == wired)
+            };
             if !has_line {
-                add_variant(&mut list, HandlerVariant { name: page.str(node.name).to_string(), ty: None, from_event: true, in_row: false, is_pick: false, arrangement_trait: None }, "the page")?;
+                let ty: Option<String> = is_two_sided.then(|| "bool".to_string());
+                add_variant(&mut list, HandlerVariant { name: page.str(node.name).to_string(), ty, from_event: true, in_row: false, is_pick: false, arrangement_trait: None }, "the page")?;
             }
         }
     }

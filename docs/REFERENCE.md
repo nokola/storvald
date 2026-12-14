@@ -3600,10 +3600,22 @@ What `on:` takes:
   A text box's change carries none: code reads its text. On a page and in
   a widget with code alike; in a `repeat`'s row, after the row's place.
 - **Nothing**: on a page, with no `on:` line for an event, the handler
-  it names is the node's own name (`saveButton`). One name serves all of
-  a node's events; the event's kind says which one happened. `press`,
-  `release`, `pointer`, `pointer_multi`, `hover` and `wheel` are the
-  exception: gogo reports them only on a node whose line has that `on:`.
+  it names is the node's own name (`saveButton`). A name is the handler
+  of what its control reports, so one tap calls it once:
+  - a Button's, a Radio's or a ListItem's name hears its press
+    (`Button saveButton` gives `Handler::SaveButton`). The change a tap
+    also raises on a Button with `toggle=true` or on a Radio is heard
+    only with `on:change=` written (a Radio's on its `choice`).
+  - a Check's or a Toggle's name hears its change and carries its new
+    side (`Toggle mute` gives `Handler::Mute(bool)`). Its press is
+    heard only with `on:activate=` written. With `on:change=` or
+    `on:activate=` written, its name is no handler.
+  - a Slider's or an Input's name hears its `change` and its `edit`;
+    the event's kind says which one happened.
+
+  `press`, `release`, `pointer`, `pointer_multi`, `hover` and `wheel`
+  are never heard by a name: gogo reports them only on a node whose
+  line has that `on:`.
   A node inside a widget is heard only through its own `on:` line: the
   page knows the widget's signals, not the nodes inside it (G5009 warns
   of one that sends nothing).

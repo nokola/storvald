@@ -2,7 +2,7 @@
 //!
 //! Needed here, beside the walk: every host calls this one function, so
 //! its rules are checked where they are written.
-use gogo_ui::page::StrId;
+use gogo_ui::page::{StrId, Value};
 use gogo_ui::{Compiled, Event, EventKind, NodeId, Page, compile, has_errors};
 
 const FILE: &str = "widget Prompt {
@@ -80,4 +80,41 @@ fn the_id_forms_give_the_same_name() {
         let by_table: Option<StrId> = page.handler_name_id_with(&event, |id| inside[id.index()]);
         assert_eq!(by_table.map(|id| page.str(id)), by_text, "`{name}`");
     }
+}
+
+/// A page of controls a tap changes, none with an `on:` line.
+const CHANGING: &str = "View root {
+    Column {
+        Button pin text=\"Pin\", toggle=true
+        Check agree text=\"Agree\"
+        Toggle mute
+        Slider volume min=0, max=10
+        choice {
+            Radio small text=\"Small\"
+            Radio large text=\"Large\"
+        }
+    }
+}
+";
+
+/// A Button's and a Radio's name is the handler of its press: the change
+/// the same tap raises names no handler. A Check's, a Toggle's and a
+/// Slider's name hears its change.
+///
+/// Red when every event with no `on:` line names the node: one tap on
+/// `Button pin toggle=true` calls `Handler::Pin` twice.
+#[test]
+fn a_buttons_and_a_radios_change_names_no_handler() {
+    let compiled: Compiled = compile(CHANGING, &|_| None);
+    assert!(!has_errors(&compiled.diags), "{:?}", compiled.diags);
+    let page: Page = compiled.page;
+    let on = |name: &str, kind: EventKind| -> Event { Event::on(&page, page.find(name).unwrap_or_else(|| panic!("no node `{name}`")), kind) };
+    let small_place: u16 = page.nodes[page.find("small").expect("the Radio")].choice_place;
+    assert_eq!(page.handler_name(&on("pin", EventKind::Change(Value::VBool(true)))), None, "a toggle Button's new side");
+    assert_eq!(page.handler_name(&on("pin", EventKind::Activate)), Some("pin"), "its press");
+    assert_eq!(page.handler_name(&on("small", EventKind::Change(Value::VPick(small_place)))), None, "a Radio's pick, its choice with no handler");
+    assert_eq!(page.handler_name(&on("small", EventKind::Activate)), Some("small"), "its press");
+    assert_eq!(page.handler_name(&on("agree", EventKind::Change(Value::VBool(true)))), Some("agree"));
+    assert_eq!(page.handler_name(&on("mute", EventKind::Change(Value::VBool(true)))), Some("mute"));
+    assert_eq!(page.handler_name(&on("volume", EventKind::Change(Value::VNum(3.0)))), Some("volume"));
 }

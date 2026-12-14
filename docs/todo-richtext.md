@@ -3982,6 +3982,7 @@ For goal 5, PROPOSED by Claude, not agreed:
   Check: a Label with a `Run` whose `when hovered` writes `bold=`, in a
   text engine whose bold is wider: the Label is as wide hovered as not.
   DESIGN, confidence medium.
+  - DECIDED 2026-12-14 (the user): "fix SV159, then RT26". After SV159.
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **RT27: A task's Check sits off its line of words.**
   RT25 makes a Markdown task a `Check` put where the task's mark is in

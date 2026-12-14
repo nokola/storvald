@@ -588,7 +588,8 @@ impl Page {
     /// of arrangement, an anim), for an event with no named node above
     /// it, and for one with no action inside a widget: a page hears a
     /// widget only through signals the line that places it wires
-    /// (`on:<signal>=Name`).
+    /// (`on:<signal>=Name`). Also `None` for the change of a Button or
+    /// of a Radio with no `on:change=` line (`names_no_handler`).
     #[inline]
     pub fn handler_name(&self, event: &Event) -> Option<&str> {
         self.handler_name_id(event).map(|id| self.str(id))
@@ -614,6 +615,9 @@ impl Page {
             Some(Action::Named(id)) | Some(Action::Emit(id)) => Some(id),
             Some(Action::Go(_)) | Some(Action::ToggleArrangement(_)) | Some(Action::GoInWidget(_)) | Some(Action::ToggleInWidget(_)) | Some(Action::Play(_)) => None,
             None => {
+                if self.names_no_handler(event) {
+                    return None;
+                }
                 let mut at: NodeId = event.node;
                 loop {
                     let node = &self.nodes[at];
@@ -631,6 +635,25 @@ impl Page {
                     at = node.parent;
                 }
             }
+        }
+    }
+}
+
+impl Page {
+    /// Whether `event`, one with no `on:` line, is a change a name does
+    /// not hear: a Button's (`toggle=true`) new side, a Radio's pick.
+    ///
+    /// Needed because a tap that changes one raises its change and then
+    /// its press, and a Button's or a Radio's name is the handler of its
+    /// press: with both heard, `Handler::Pin` ran twice for one tap. A
+    /// Check's and a Toggle's name hears its change, a Slider's and an
+    /// Input's too.
+    #[inline]
+    fn names_no_handler(&self, event: &Event) -> bool {
+        match event.kind {
+            EventKind::Change(Value::VBool(_)) => self.nodes[event.node].kind == Kind::Button,
+            EventKind::Change(Value::VPick(_)) => self.nodes[event.node].kind == Kind::Radio,
+            _ => false,
         }
     }
 }

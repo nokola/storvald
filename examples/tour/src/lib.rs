@@ -178,7 +178,7 @@ pub mod home {
                 // The splash's signal: the home page takes it away.
                 Handler::StartPressed => host.nav.remove_child_page(NAMES.welcome),
                 // The file shows the menu while this Check is checked.
-                Handler::More => {}
+                Handler::More(_) => {}
                 Handler::About => {
                     host.ui.set_checked(NAMES.more, false);
                     host.with_page::<ToastPage>(|toast, host| toast.say(host, "Notes, a TurboDot example"));
@@ -498,8 +498,6 @@ pub mod text {
                 // The switch's new side turns the whole program: every
                 // page's colors and text theme, and the pages opened later.
                 Handler::DarkChanged(is_dark) => host.nav.set_theme_variant(if is_dark { "dark" } else { "" }),
-                // A tap on the switch: its new side comes with `DarkChanged`.
-                Handler::DarkLook => {}
                 // A link whose address names a page of the program opens
                 // it here. Any other address opens in the browser.
                 Handler::LinkPressed(link) => {

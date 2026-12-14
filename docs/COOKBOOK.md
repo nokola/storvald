@@ -39,6 +39,9 @@ event names no handler:
   (`okButton`). A node inside a widget names nothing: the page hears a
   widget through the signals the line that places it wires
   (`on:saved=Save`, below).
+- A tap on a Button with `toggle=true` or on a Radio raises a `Change`
+  and then an `Activate`. With no `on:change=` line that `Change` names
+  no handler: the button's own name hears its press, once a tap.
 - `go(...)` and `play(...)` actions are carried out by gogo itself and name
   no handler.
 

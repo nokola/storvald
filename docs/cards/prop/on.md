@@ -19,6 +19,8 @@ of the widget's signals.
 
 On a page, a named node needs no `on:` line to be heard: with none, the
 handler an event names is the node's own name (`okButton`, `brushSize`).
+A Check's or a Toggle's name hears its change and carries its new side
+(`Toggle mute` gives `Handler::Mute(bool)`).
 So `on:` is for another name and for the declarative calls. Inside a
 widget, a node is heard only through its `on:` line: the page knows the
 widget's signals, not the nodes inside it (G5009).
