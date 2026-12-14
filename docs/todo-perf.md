@@ -1222,6 +1222,46 @@ ideas, and what the code says:
   Check: GitHub's perf job green on the pass's commit, or each rise
   accepted by the user.
   MEASURE, confidence high for the numbers, medium for the causes.
+  - For the pass, try `#[inline]` first. The user, 2026-12-14:
+    "document to try #[inline] on the other PF17 rises". It took away
+    the rise of the run of `7bd5b7c` below, and with it the rise of
+    `1b7f47a` and the back and forth of `282c043`: three attributes on
+    the walk over a node's children (`54a3826`).
+    - Where it fits: a short function a frame or a lay-out calls once a
+      node or once a text, whose own count moved in a run that did not
+      change its code, or which a run added to every call. From the
+      runs below:
+      - `fa57a44`: the short functions `Program::frame_pages` calls in
+        its loop over child pages (+18 a frame, cause not proven).
+      - `c4a2e5a`: `Resolved::font` and the read of a box's mark
+        (`Node::text_styles`) it makes at every call, the same read in
+        the layout's `text_extent`, `RunFonts::number_of`.
+      - `46c75c2`: the two checks for Documents in `frame_retained`
+        (+30).
+      - The walks beside the fixed one, not in a run yet:
+        `Subtree::next` and `first_child_of` in `tree.rs`,
+        `layout::VisibleChildren::next` (64,133 of its own in a list
+        page's second first frame).
+    - Where it does not fit, so a rise needs its own fix:
+      - glibc's freeing of memory and `memcpy` (`5176b98`, `fa57a44`,
+        `46c75c2`, `907479d`): a `Runtime` with more fields.
+      - `memcmp` (`907479d`): a longer compare, not a call.
+      - `Compiler::prop_checked` (`6c774b0`) and a Row's height
+        (`42825b3`): more work done, each with its fix written below.
+    - How: the attributes in one push, then the counts of that push
+      against the push before (`history.csv` on `perf-data`) and each
+      touched function's own count (`functions/<scenario>.txt`). An
+      attribute that lowers no count comes out again. The counts come
+      from GitHub's Linux job alone; `perf/expected_counts.txt` does
+      not show them.
+    - PROPOSED by Claude, not agreed: the same try on the four
+      functions with the most code of their own in a first frame, the
+      readers of a property (`Page::kind_default`'s closure 1,606,900,
+      `Resolved::override_of_by_id` 1,318,799, `Page::prop_by_id`
+      1,084,333, `Resolved::prop_by_id` 931,937 of the 8,644,134 of a
+      list page's second first frame). More to gain there than in any
+      rise kept here, and more to check: they are long, and a long
+      function inlined into many callers can cost more than its call.
   - GitHub's run of `5176b98` (2026-12-12: `set_items` finds each
     item's key once, links code writes), against `0b76f48`:
     - Leaving a page and coming back +0.27 % (98,762 to 99,027
