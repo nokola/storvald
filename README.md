@@ -9,15 +9,15 @@ What gogo and TurboDot cost in the measured program (`perf/` on `main`), counted
 
 ## Last run
 
-2026-12-14T20:31:57Z, commit [59b3298](https://github.com/nokola/storvald/commit/59b3298560fd1c2059c35fe5019e920d97b5a102), rustc 1.100.1, machine `github-ubuntu26`. 245 runs so far.
+2026-12-14T20:41:32Z, commit [a6da8fe](https://github.com/nokola/storvald/commit/a6da8fe13c6a45ab56076faea50d95c408a7390a), rustc 1.100.1, machine `github-ubuntu26`. 246 runs so far.
 
 | Scenario | What is counted | Instructions | Against run before | Allocations | Nodes placed | Nodes measured |
 |---|---|---:|---:|---:|---:|---:|
-| `compile_controls_page` | gogo compiles the controls page's file | 3,008,082 | -0.0 % | 3,290 | 0 | 0 |
+| `compile_controls_page` | gogo compiles the controls page's file | 3,008,146 | +0.0 % | 3,290 | 0 | 0 |
 | `start_program` | program is made and runs its first frame | 715,441 | +0.0 % | 248 | 6 | 8 |
 | `open_controls_page` | tap that opens the controls page: page is made | 131,595 | +0.0 % | 68 | 0 | 0 |
 | `first_frame_of_controls_page` | first frame of the controls page: its first layout | 4,284,694 | +0.0 % | 386 | 115 | 253 |
-| `open_list_page` | tap that opens the list page: page and its 100 rows are made | 1,734,177 | -0.0 % | 2,561 | 0 | 0 |
+| `open_list_page` | tap that opens the list page: page and its 100 rows are made | 1,734,177 | +0.0 % | 2,561 | 0 | 0 |
 | `first_frame_of_list_page` | first frame of the list page: its first layout | 17,445,659 | +0.0 % | 1,009 | 413 | 910 |
 | `open_list_page_again` | same tap, at page's second open | 1,741,279 | +0.0 % | 2,556 | 0 | 0 |
 | `first_frame_of_list_page_again` | first frame of the list page at its second open | 8,643,237 | +0.0 % | 599 | 413 | 910 |
