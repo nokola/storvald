@@ -105,7 +105,7 @@ fn background(program: &Program<AppState>, node: NodeId) -> Option<Color_Straigh
 }
 
 /// The program opens on Home: its title, its four buttons one under the
-/// other at the left, the music on, and no recent project.
+/// other at the left, the music off, and no recent project.
 #[test]
 fn the_program_opens_on_home_with_its_menu() {
     let program: Program<AppState> = shown();
@@ -122,8 +122,8 @@ fn the_program_opens_on_home_with_its_menu() {
     assert!(menu.x + menu.w <= recent.x, "the recent projects are right of the menu: {menu:?}, {recent:?}");
     assert_eq!(program.ui().rows(HOME.projects).len(), 0);
     assert!(rect(&program, HOME.no_recent).w.0 > 0.0, "an empty list says so");
-    assert!(home(&program).is_music_on, "a first start plays the music");
-    assert_eq!(program.music(), Some(MUSIC));
+    assert!(!home(&program).is_music_on, "a first start plays no music");
+    assert_eq!(program.music(), None);
 }
 
 /// The menu's buttons come in one after the other: a little after the
@@ -288,43 +288,46 @@ fn a_recent_project_s_row_opens_it_again_and_a_gone_folder_says_so() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
-/// The music plays at a first start, the switch stops it and starts it
+/// A first start plays no music, the switch starts it and stops it
 /// again, and the switch keeps its side for the next start.
 ///
-/// Red when Home's start asks for no music, when a flip asks for
-/// nothing, when the side is not written, and when Home's start does not
-/// move the switch to it.
+/// Red when a first start asks for music, when a flip asks for nothing,
+/// when the side is not written, and when Home's start with the switch
+/// left on asks for no music or does not move the switch to that side.
 #[test]
 fn the_music_switch_stops_and_starts_the_music_and_keeps_its_side() {
     let folder: PathBuf = test_folder("music");
     let settings_file: PathBuf = folder.join("settings.json");
     let mut program: Program<AppState> = shown_with(Some(settings_file.clone()));
-    assert_eq!(program.take_sound_ask(), Some(SoundAsk::PlayMusic(MUSIC)), "the music starts with the program");
+    assert_eq!(program.take_sound_ask(), None, "a first start plays nothing");
+    assert_eq!(program.music(), None);
     run(&mut program, 1.0);
-    let on_at: RectEpx = rect(&program, HOME.music.thumb);
+    let off_at: RectEpx = rect(&program, HOME.music.thumb);
 
     program.tap(HOME.music.root, 6.0);
     run(&mut program, 0.5);
-    assert!(!home(&program).is_music_on, "a tap turns the switch off");
-    assert_eq!(program.take_sound_ask(), Some(SoundAsk::StopMusic));
-    assert_eq!(program.music(), None);
-    assert!(!Settings::read(&settings_file).is_music_on);
-    let off_at: RectEpx = rect(&program, HOME.music.thumb);
-    assert!(off_at.x < on_at.x, "the plate slid to the first side: {on_at:?}, {off_at:?}");
+    assert!(home(&program).is_music_on, "a tap turns the switch on");
+    assert_eq!(program.take_sound_ask(), Some(SoundAsk::PlayMusic(MUSIC)));
+    assert_eq!(program.take_sound_ask(), None, "one ask a flip");
+    assert_eq!(program.music(), Some(MUSIC));
+    assert_eq!(program.ui().text_of(HOME.note), Some(""));
+    assert!(Settings::read(&settings_file).is_music_on);
+    let on_at: RectEpx = rect(&program, HOME.music.thumb);
+    assert!(off_at.x < on_at.x, "the plate slid to the second side: {off_at:?}, {on_at:?}");
 
     let mut next_start: Program<AppState> = shown_with(Some(settings_file.clone()));
-    assert!(!home(&next_start).is_music_on);
-    assert_eq!(next_start.take_sound_ask(), None, "a switch left off plays nothing at the next start");
-    assert_eq!(rect(&next_start, HOME.music.thumb), off_at);
+    assert!(home(&next_start).is_music_on);
+    assert_eq!(next_start.take_sound_ask(), Some(SoundAsk::PlayMusic(MUSIC)), "a switch left on plays at the next start");
+    // A switch left on slides to its side as the page opens.
     run(&mut next_start, 1.0);
+    assert_eq!(rect(&next_start, HOME.music.thumb), on_at);
     next_start.tap(HOME.music.root, 8.0);
     run(&mut next_start, 0.5);
-    assert!(home(&next_start).is_music_on, "a tap turns it on");
-    assert_eq!(next_start.take_sound_ask(), Some(SoundAsk::PlayMusic(MUSIC)));
-    assert_eq!(next_start.take_sound_ask(), None, "one ask a flip");
-    assert_eq!(next_start.ui().text_of(HOME.note), Some(""));
-    assert!(Settings::read(&settings_file).is_music_on);
-    assert_eq!(rect(&next_start, HOME.music.thumb), on_at);
+    assert!(!home(&next_start).is_music_on, "a tap turns it off");
+    assert_eq!(next_start.take_sound_ask(), Some(SoundAsk::StopMusic));
+    assert_eq!(next_start.music(), None);
+    assert!(!Settings::read(&settings_file).is_music_on);
+    assert_eq!(rect(&next_start, HOME.music.thumb), off_at);
     let _ = std::fs::remove_dir_all(&folder);
 }
 

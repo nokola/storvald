@@ -279,6 +279,11 @@ no folder dialog, no sound, no setting it saves.
     (`tests/home.rs`):
     `the_music_switch_stops_and_starts_the_music_and_keeps_its_side`,
     `storvalds_music_is_a_file_turbodot_plays`.
+    - DECIDED 2026-12-14 (user, "Music off by default."): a first
+      start has the switch OFF and plays nothing; the music starts
+      when the user turns the switch on, and a switch left on plays
+      at the next start. Built the same day: `Settings::default`, and
+      a `settings.json` with no music line reads as off too.
   - FOUND while building: kira's `wav` feature reads the file's
     wrapping only; the samples inside need its `pcm` feature too. The
     check with a wav of silence went red until it was on.

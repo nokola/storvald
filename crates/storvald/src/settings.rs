@@ -26,10 +26,10 @@ pub struct Settings {
     pub is_music_on: bool,
 }
 
-/// A first start's settings: no recent project, and the music on.
+/// A first start's settings: no recent project, and the music off.
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { recent_projects: Vec::new(), is_music_on: true }
+        Settings { recent_projects: Vec::new(), is_music_on: false }
     }
 }
 
@@ -93,7 +93,7 @@ mod tests {
     fn settings_written_are_the_settings_read() {
         let folder: PathBuf = test_folder("round");
         let file: PathBuf = folder.join("deeper").join("settings.json");
-        let settings: Settings = Settings { recent_projects: vec![PathBuf::from("C:/games/Moon Lander"), PathBuf::from("D:/apps/notes")], is_music_on: false };
+        let settings: Settings = Settings { recent_projects: vec![PathBuf::from("C:/games/Moon Lander"), PathBuf::from("D:/apps/notes")], is_music_on: true };
         settings.write(&file).expect("the folder is made and the file written");
         assert_eq!(Settings::read(&file), settings);
         assert!(!file.with_extension("json.new").exists(), "the file beside it took the file's place");
@@ -109,7 +109,7 @@ mod tests {
         std::fs::write(&broken, "{ \"recent_projects\": [").unwrap();
         assert_eq!(Settings::read(&broken), Settings::default());
         // A file of an older Storvald, with no music switch yet: the
-        // switch is on, as at a first start.
+        // switch is off, as at a first start.
         let older: PathBuf = folder.join("older.json");
         std::fs::write(&older, "{ \"recent_projects\": [\"a\"] }").unwrap();
         assert_eq!(Settings::read(&older), Settings { recent_projects: vec![PathBuf::from("a")], ..Settings::default() });

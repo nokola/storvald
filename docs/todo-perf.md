@@ -1534,6 +1534,8 @@ ideas, and what the code says:
         field `host.sound` stays, and a frame keeps its six
         instructions. "Likely" is the user's word: the answer can be
         asked again when PF17 gets its pass.
+      - DECIDED 2026-12-14 (user, "Ok with host.sound"): said again
+        without "likely". Settled: not to be asked again.
     - The test jobs: Windows and the packages green (the packages job
       built `kira` and `rfd` on Ubuntu, with `libasound2-dev`); Linux
       and macOS red at the test step, as since SV119.
