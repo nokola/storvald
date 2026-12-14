@@ -4057,6 +4057,8 @@ For goal 5, PROPOSED by Claude, not agreed:
        (`"Title#lines-bold#italic"`): no call between the layout, a
        renderer and a text engine changed, and a text with no such
        ending pays nothing.
+  - DECIDED 2026-12-14 (the user, "ok with all 4"): the four points
+    above stand as built.
   - Known limits, all for a font file with a bold of its own alone (a
     drawn bold moves no letter):
     1. A word is measured alone: what a pair of letters across its
