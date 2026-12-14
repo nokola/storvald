@@ -403,6 +403,7 @@ impl PlacedTree {
         Subtree { tree: self, root: id, cur: if id.index() < self.len() { id } else { NO_NODE }, paint: false, all: true }
     }
 
+    #[inline]
     fn sibling_after(&self, id: NodeId, paint: bool) -> NodeId {
         if paint { self.paint_next[id.index()] } else { self.next[id.index()] }
     }
@@ -412,6 +413,7 @@ impl PlacedTree {
     }
 
     /// From `c` along the sibling chain to the first node the walk shows.
+    #[inline]
     fn shown_from(&self, mut c: NodeId, paint: bool, all: bool) -> NodeId {
         while c != NO_NODE && !all && self.off[c.index()] {
             c = self.sibling_after(c, paint);
@@ -431,6 +433,12 @@ pub struct Children<'a> {
 impl Iterator for Children<'_> {
     type Item = NodeId;
 
+    // Inlined, with the two functions it calls, so a walk is compiled
+    // where it is written, with its `paint` and `all` known. Needed
+    // because a layout and a draw step once for each node of a page:
+    // as a call of one shared copy the step's cost changed by half
+    // between two builds that did not touch this file.
+    #[inline]
     fn next(&mut self) -> Option<NodeId> {
         let c = self.tree.shown_from(self.cur, self.paint, self.all);
         if c == NO_NODE {
