@@ -9,11 +9,11 @@ What gogo and TurboDot cost in the measured program (`perf/` on `main`), counted
 
 ## Last run
 
-2026-12-14T22:38:27Z, commit [ef2a652](https://github.com/nokola/storvald/commit/ef2a652e9d0f9598baff1ecba794ccc8ba8d9974), rustc 1.100.1, machine `github-ubuntu26`. 250 runs so far.
+2026-12-14T22:45:08Z, commit [19848a7](https://github.com/nokola/storvald/commit/19848a791384dc369329be6cc1eebcee7b82074d), rustc 1.100.1, machine `github-ubuntu26`. 251 runs so far.
 
 | Scenario | What is counted | Instructions | Against run before | Allocations | Nodes placed | Nodes measured |
 |---|---|---:|---:|---:|---:|---:|
-| `compile_controls_page` | gogo compiles the controls page's file | 3,009,580 | -0.0 % | 3,290 | 0 | 0 |
+| `compile_controls_page` | gogo compiles the controls page's file | 3,009,569 | -0.0 % | 3,290 | 0 | 0 |
 | `start_program` | program is made and runs its first frame | 715,447 | +0.0 % | 248 | 6 | 8 |
 | `open_controls_page` | tap that opens the controls page: page is made | 131,597 | +0.0 % | 68 | 0 | 0 |
 | `first_frame_of_controls_page` | first frame of the controls page: its first layout | 4,285,190 | +0.0 % | 386 | 115 | 253 |
