@@ -9,22 +9,22 @@ What gogo and TurboDot cost in the measured program (`perf/` on `main`), counted
 
 ## Last run
 
-2026-12-14T09:02:56Z, commit [668bbb4](https://github.com/nokola/storvald/commit/668bbb475bb5c7edcdd7b71e090ea69abcafa315), rustc 1.100.1, machine `github-ubuntu26`. 240 runs so far.
+2026-12-14T09:20:21Z, commit [1464854](https://github.com/nokola/storvald/commit/14648548756f3eca50aca08eef7d75c6a0fd0042), rustc 1.100.1, machine `github-ubuntu26`. 241 runs so far.
 
 | Scenario | What is counted | Instructions | Against run before | Allocations | Nodes placed | Nodes measured |
 |---|---|---:|---:|---:|---:|---:|
-| `compile_controls_page` | gogo compiles the controls page's file | 3,009,972 | +0.0 % | 3,290 | 0 | 0 |
-| `start_program` | program is made and runs its first frame | 715,294 | +0.0 % | 248 | 6 | 8 |
+| `compile_controls_page` | gogo compiles the controls page's file | 3,009,998 | +0.0 % | 3,290 | 0 | 0 |
+| `start_program` | program is made and runs its first frame | 715,328 | +0.0 % | 248 | 6 | 8 |
 | `open_controls_page` | tap that opens the controls page: page is made | 131,562 | +0.0 % | 68 | 0 | 0 |
-| `first_frame_of_controls_page` | first frame of the controls page: its first layout | 4,284,027 | +0.0 % | 386 | 115 | 253 |
-| `open_list_page` | tap that opens the list page: page and its 100 rows are made | 1,734,101 | +0.0 % | 2,561 | 0 | 0 |
+| `first_frame_of_controls_page` | first frame of the controls page: its first layout | 4,284,771 | +0.0 % | 386 | 115 | 253 |
+| `open_list_page` | tap that opens the list page: page and its 100 rows are made | 1,734,149 | +0.0 % | 2,561 | 0 | 0 |
 | `first_frame_of_list_page` | first frame of the list page: its first layout | 17,444,016 | +0.0 % | 1,009 | 413 | 910 |
 | `open_list_page_again` | same tap, at page's second open | 1,741,215 | +0.0 % | 2,556 | 0 | 0 |
 | `first_frame_of_list_page_again` | first frame of the list page at its second open | 8,643,218 | +0.0 % | 599 | 413 | 910 |
 | `draw_list_of_list_page` | draw list of the list page, walked whole | 2,688,033 | +0.0 % | 7 | 0 | 0 |
 | `still_frame` | frame of the controls page while nothing changes | 1,647 | +0.0 % | 0 | 0 | 0 |
 | `mouse_move` | mouse moves onto another row of the controls page, and the frame after | 112,074 | +0.0 % | 0 | 0 | 0 |
-| `scroll_step` | finger pans the list one step, and the frame after | 3,325,832 | +0.0 % | 0 | 0 | 0 |
+| `scroll_step` | finger pans the list one step, and the frame after | 3,325,784 | -0.0 % | 0 | 0 | 0 |
 | `slider_drag_step` | finger drags a slider one step, and the frame after | 60,935 | +0.0 % | 0 | 0 | 0 |
 | `text_change` | code writes a new text to one label, and the frame after | 66,621 | +0.0 % | 3 | 0 | 2 |
 | `slide_frame` | frame while the controls page slides in | 2,290 | +0.0 % | 0 | 0 | 0 |
