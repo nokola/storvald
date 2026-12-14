@@ -1,4 +1,4 @@
-# `text_change` at commit 00e81d81977456b60441938f7138239a33e14a7e: instructions by function, 66627 in all.
+# `text_change` at commit a2d1c08e4231dba2c8b02430b25633ff37ed2ad0: instructions by function, 66621 in all.
 # A function's own code only: what it calls is counted at the called function.
 13937 gogo_ui::draw::walk'2
 8150 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -73,9 +73,9 @@
 58 <gogo_ui::runtime::Resolved>::push_override
 58 <gogo_ui::runtime::Runtime>::write_prop_by_id
 57 <gogo_ui::frame::KeptFrame>::frame_retained
-57 __memcmp_avx2_movbe
 52 <gogo_ui::layout::LayoutCache>::remember_part
 52 <gogo_ui::runtime::Runtime>::glide_in_place
+51 __memcmp_avx2_movbe
 51 gogo_ui::draw::walk::{closure#2}
 50 <turbodot::pages::PageUi>::root_pose
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures

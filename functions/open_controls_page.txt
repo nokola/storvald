@@ -1,4 +1,4 @@
-# `open_controls_page` at commit 00e81d81977456b60441938f7138239a33e14a7e: instructions by function, 131561 in all.
+# `open_controls_page` at commit a2d1c08e4231dba2c8b02430b25633ff37ed2ad0: instructions by function, 131562 in all.
 # A function's own code only: what it calls is counted at the called function.
 28772 __memcpy_avx_unaligned_erms
 10360 <gogo_ui::tree::PlacedTree>::build
@@ -25,7 +25,7 @@
 1297 malloc
 1287 <core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::page::NodeId>::from_index> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::traits::iterator::Iterator::find::check<gogo_ui::page::NodeId, &mut <gogo_ui::runtime::Runtime>::new::{closure#5}>::{closure#0}, core::ops::control_flow::ControlFlow<gogo_ui::page::NodeId>>
 882 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
-826 __memcmp_avx2_movbe
+825 __memcmp_avx2_movbe
 612 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
 602 gogo_ui::draw::hit_walk::<false>
 594 <gogo_ui::anim::Player>::new
@@ -72,7 +72,7 @@
 94 <gogo_ui::anim::Channel>::parse
 88 <turbodot::pages::PageStack>::one_and_other_slots
 87 <turbodot::program::Program<storvald_perf::AppState>>::tap::<gogo_ui::page::NodeId>
-77 <turbodot::page::Plain<storvald_perf::pages::FirstPage, storvald_perf::ui::first_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::handle
+79 <turbodot::page::Plain<storvald_perf::pages::FirstPage, storvald_perf::ui::first_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::handle
 74 <gogo_ui::input::Input>::push_event
 73 <turbodot::program::Program<storvald_perf::AppState>>::open
 72 _int_free_maybe_trim

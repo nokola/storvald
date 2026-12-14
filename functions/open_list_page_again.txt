@@ -1,4 +1,4 @@
-# `open_list_page_again` at commit 00e81d81977456b60441938f7138239a33e14a7e: instructions by function, 1741259 in all.
+# `open_list_page_again` at commit a2d1c08e4231dba2c8b02430b25633ff37ed2ad0: instructions by function, 1741215 in all.
 # A function's own code only: what it calls is counted at the called function.
 250848 _int_malloc
 159222 <gogo_ui::runtime::Watchers>::extend
@@ -14,8 +14,8 @@
 41300 alloc::fmt::format::format_inner
 33600 core::fmt::write
 33026 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
-32632 __memcmp_avx2_movbe
 32630 <gogo_ui::runtime::Runtime>::grow_pool
+32586 __memcmp_avx2_movbe
 31900 <gogo_ui::runtime::Runtime>::bind_slot
 27623 <core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<bool, <alloc::vec::Vec<bool>>::extend_trusted<core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>::{closure#0}>::{closure#0}>
 27000 <alloc::string::String as core::fmt::Write>::write_str
@@ -130,7 +130,7 @@
 88 <turbodot::pages::PageStack>::one_and_other_slots
 87 <turbodot::program::Program<storvald_perf::AppState>>::tap::<gogo_ui::page::NodeId>
 79 <gogo_ui::runtime::Runtime>::state_active_by_id
-77 <turbodot::page::Plain<storvald_perf::pages::FirstPage, storvald_perf::ui::first_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::handle
+79 <turbodot::page::Plain<storvald_perf::pages::FirstPage, storvald_perf::ui::first_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::handle
 72 <alloc::raw_vec::RawVec<(u32, usize, usize)>>::grow_one
 72 <turbodot::program::Program<storvald_perf::AppState>>::open
 70 core::slice::sort::shared::pivot::median3_rec::<u64, <[u64]>::sort_unstable_by<<gogo_ui::runtime::Runtime>::set_items_by_id::{closure#5}>::{closure#0}>
