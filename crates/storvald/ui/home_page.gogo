@@ -17,9 +17,9 @@ style RecentRow padding=10, corner_radius=6 {
 // What a button of the menu shows: a see-through plate over the stars
 // with the button's words on it. The plate is 52 tall in a box of 66
 // (`MenuButton` in `look.gogo`), and changes with the mouse wherever in
-// that box the mouse is.
+// that box the mouse is. It changes at once, with no blend: a mouse
+// that runs down the menu lights each button the frame it reaches it.
 widget MenuButtonLook for=Button, $text="" {
-    transition duration=0.08
     when hovered plate.color=#FFFFFF2B
     when held plate.color=$accent
     Layers width=fill, height=fill {

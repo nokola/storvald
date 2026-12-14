@@ -155,10 +155,15 @@ fn the_menus_buttons_come_in_one_after_the_other() {
 }
 
 /// A menu button has three looks: as it lies, under the mouse, and
-/// pressed. Its plate blends from one to the next.
+/// pressed. Each is whole in the frame after the mouse came, pressed
+/// or left: no blend from one to the next.
 ///
-/// Red when its look (`MenuButtonLook`) loses `when hovered`, `when
-/// held` or its `transition`.
+/// Needed because a mouse that runs down the menu is over a button
+/// for a few frames: a look that blends in is never whole, and the
+/// menu reads as slow.
+///
+/// Red when its look (`MenuButtonLook`) loses `when hovered` or `when
+/// held`, or gets a `transition`.
 #[test]
 fn a_menu_button_looks_hovered_under_the_mouse_and_pressed_under_a_press() {
     let mut program: Program<AppState> = shown();
@@ -168,19 +173,28 @@ fn a_menu_button_looks_hovered_under_the_mouse_and_pressed_under_a_press() {
     let middle: PointEpx = PointEpx { x: at.x + at.w * 0.5, y: at.y + at.h * 0.5 };
     let lying: Option<Color_Straight_Srgb_4xU8_RGBA> = plate_color(&program, plate);
 
+    let one_frame: f32 = 1.0 / 60.0;
     program.hover(middle);
-    run(&mut program, 0.04);
-    let blending: Option<Color_Straight_Srgb_4xU8_RGBA> = plate_color(&program, plate);
-    run(&mut program, 0.5);
+    run(&mut program, one_frame);
     let hovered: Option<Color_Straight_Srgb_4xU8_RGBA> = plate_color(&program, plate);
-    assert_ne!(hovered, lying, "under the mouse");
-    assert!(blending != lying && blending != hovered, "half way there after half the time: {blending:?}");
+    assert_ne!(hovered, lying, "under the mouse, one frame after it came");
+    run(&mut program, 0.5);
+    assert_eq!(plate_color(&program, plate), hovered, "that frame's look was the whole look");
 
     program.touch(Phase::Down, middle, 2.0);
-    run(&mut program, 0.5);
+    run(&mut program, one_frame);
     let pressed: Option<Color_Straight_Srgb_4xU8_RGBA> = plate_color(&program, plate);
-    assert_ne!(pressed, hovered, "pressed");
+    assert_ne!(pressed, hovered, "pressed, one frame after the press");
     assert_ne!(pressed, lying);
+    run(&mut program, 0.5);
+    assert_eq!(plate_color(&program, plate), pressed, "that frame's look was the whole look");
+
+    // The mouse lets go and moves off the menu: the plate lies as it
+    // did, in one frame.
+    program.touch(Phase::Up, middle, 3.0);
+    program.hover(PointEpx { x: at.x + at.w + turbodot::gogo::Epx(200.0), y: middle.y });
+    run(&mut program, one_frame);
+    assert_eq!(plate_color(&program, plate), lying, "as it lay, one frame after the mouse left");
 }
 
 /// The menu's buttons lie against each other, so a mouse that crosses

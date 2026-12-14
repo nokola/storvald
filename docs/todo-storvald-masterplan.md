@@ -202,6 +202,16 @@ no folder dialog, no sound, no setting it saves.
       (red with the old 14 between the boxes),
       `a_menu_button_looks_hovered_under_the_mouse_and_pressed_under_a_press`
       (now also red without the blend).
+    - ASKED 2026-12-14 (the user): "I think the hover is not instant
+      but tweened in. I want it instant." It was: the look blended
+      over 0.08 s (`transition duration=0.08`). Built the same day: a
+      menu button's look has no `transition`; the frame after the
+      mouse comes over it, leaves it or presses it shows the whole
+      look. Check: `a_menu_button_looks_hovered_under_the_mouse_and_pressed_under_a_press`
+      reads the look one frame after each (red with the `transition`
+      back). Not changed, not asked: the recent projects' rows and the
+      small buttons (`RecentRow`, `QuietButton`) still blend over
+      0.08 s.
     - DECIDED by Claude 2026-12-14, for the user's review: no room
       at a button's left and right. The mouse that crosses the menu
       moves up and down; room at the sides would light a button from
