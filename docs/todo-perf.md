@@ -1453,6 +1453,21 @@ ideas, and what the code says:
       functions it calls (`shown_from`, `sibling_after`), then read the
       counts.
     - DECIDED 2026-12-13 (the user): "try the #[inline] fix now".
+    - DONE 2026-12-13 (Claude), this run's rise: `#[inline]` on
+      `Children::next`, `shown_from` and `sibling_after` (`54a3826`).
+      GitHub's perf job of `54a3826` is green. Against `7bd5b7c`: a
+      list page's second first frame -0.41 % (8,678,649 to 8,643,218,
+      under `b22f283`'s 8,644,134), its first frame -0.22 %, the
+      controls page's first frame -0.19 % (4,284,027, under
+      `b22f283`'s 4,284,906). Three counts fell that this run had not
+      raised: a slider's drag step -1.66 % (61,938 to 60,912), a
+      change of text -1.52 % (67,658 to 66,627), a move of the mouse
+      -0.89 % (113,079 to 112,074). The first two are now under what
+      they were before the run of `1b7f47a` above (61,250 and 66,832),
+      so that run's rise is taken away too. No count rose by more
+      than 0.01 %; a still frame (1,647) and a slid frame (2,290) the
+      same; no allocation count moved. Round `inl1`: Storvald's full
+      run 2,282, packages 1,937, FanRust's 2,938, all passed.
     - The test jobs were still running when this was written.
 
 ## What is out there
