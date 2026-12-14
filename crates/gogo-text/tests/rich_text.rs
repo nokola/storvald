@@ -774,3 +774,94 @@ fn a_tasks_box_stands_at_the_middle_of_the_capital_letters_on_whole_pixels() {
         assert!((-1.0..=2.0).contains(&under), "scale {scale}: the box ends {under} pixels under \"P\"");
     }
 }
+
+/// How many glyphs each line of `quads` holds, top line first: a text
+/// read left to right, so a glyph left of the one before it starts a
+/// line.
+fn glyphs_a_line(quads: &[GlyphQuad]) -> Vec<usize> {
+    let mut lines: Vec<usize> = Vec::new();
+    for (index, quad) in quads.iter().enumerate() {
+        if index == 0 || quad.x < quads[index - 1].x {
+            lines.push(0);
+        }
+        *lines.last_mut().expect("a line was pushed") += 1;
+    }
+    lines
+}
+
+/// A link whose format says a `when` can turn it bold
+/// (`TextFormat::can_turn_bold`) keeps each of its words the room of
+/// its bold letters, in a font file with a bold of its own: the words
+/// after it are drawn at the same places bold or not, to the pixel a
+/// glyph is rounded to, on one line and on every line of a wrapped
+/// sentence, and the sentence is as wide in both (docs/todo-richtext.md,
+/// RT26). A link with no such word pushes the words after it when it
+/// turns bold.
+///
+/// Red when the link's regular words take their own room alone: the
+/// words after it move right when it turns bold, and at some widths a
+/// word goes to the next line.
+#[test]
+fn a_link_that_can_turn_bold_moves_no_word_when_it_does() {
+    let (mut e, _) = engine();
+    let bytes: Vec<u8> = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/Fonts/Sora Variable.ttf")).expect("font");
+    e.add_face("Sora", bytes).expect("the file holds a face");
+    fn in_sora(rich: RichStr<'_>) -> RichInLabel<'_> {
+        RichInLabel { rich, size: px(20.0), font: Some("Sora"), px_per_epx: PxPerEpx::ONE, scale: 1.0 }
+    }
+    const TAIL: &str = ", then come back here for more of it.";
+    let sentence = |link: &TextFormat, tail: &str| {
+        let mut rich: RichText = RichText::new();
+        rich.push("Read the ");
+        rich.push_with("user guide", link);
+        rich.push(tail);
+        rich
+    };
+    let kept = |is_bold: bool| TextFormat { is_bold, can_turn_bold: true, is_underlined: true, ..TextFormat::PLAIN };
+    let free = |is_bold: bool| TextFormat { is_bold, is_underlined: true, ..TextFormat::PLAIN };
+    // The places of the words after the link: the tail's glyphs, a
+    // glyph a letter that is no space, without the comma. The comma
+    // stays against the link's last word, and moves as that word grows
+    // into its room.
+    let tail_glyphs: usize = TAIL.chars().filter(|letter| !letter.is_whitespace()).count() - 1;
+    let tail_xs = |e: &mut TextEngine, rich: &RichText, max_width: Option<Px>| {
+        let quads: Vec<GlyphQuad> = draw_rich(e, in_sora(rich.as_rich_str()), max_width, Px(2000.0)).0;
+        quads[quads.len() - tail_glyphs..].iter().map(|quad| quad.x.0).collect::<Vec<f32>>()
+    };
+    let furthest = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+
+    let (rest, hot): (RichText, RichText) = (sentence(&kept(false), TAIL), sentence(&kept(true), TAIL));
+    let moved: f32 = furthest(&tail_xs(&mut e, &rest, None), &tail_xs(&mut e, &hot, None));
+    assert!(moved <= 1.0, "the words after the link stay: the furthest moved {moved} px");
+    let (free_rest, free_hot): (RichText, RichText) = (sentence(&free(false), TAIL), sentence(&free(true), TAIL));
+    let pushed: f32 = furthest(&tail_xs(&mut e, &free_rest, None), &tail_xs(&mut e, &free_hot, None));
+    assert!(pushed > 2.0, "a link that keeps no room pushes them: {pushed} px");
+    assert_eq!(e.measure_rich(in_sora(rest.as_rich_str()), None), e.measure_rich(in_sora(hot.as_rich_str()), None), "the sentence is as wide in both looks");
+    // The regular link's own letters stand as they do with no room: the
+    // room is after its words.
+    let first_link_glyph: usize = "Readthe".len();
+    let xs = |e: &mut TextEngine, rich: &RichText| draw_rich(e, in_sora(rich.as_rich_str()), None, Px(2000.0)).0.iter().map(|quad| quad.x.0).collect::<Vec<f32>>();
+    let (with_room, without): (Vec<f32>, Vec<f32>) = (xs(&mut e, &rest), xs(&mut e, &free_rest));
+    assert!(furthest(&with_room[..first_link_glyph + 4], &without[..first_link_glyph + 4]) <= 1.0, "`user` stands where it would: {with_room:?} vs {without:?}");
+
+    // Wrapped: each line holds the same letters in both looks, at
+    // every width; a link that keeps no room folds apart at some.
+    let lines = |e: &mut TextEngine, rich: &RichText, width: f32| glyphs_a_line(&draw_rich(e, in_sora(rich.as_rich_str()), Some(Px(width)), Px(width)).0);
+    let mut is_free_folded_apart: bool = false;
+    for width in (120..520).step_by(4) {
+        let width: f32 = width as f32;
+        assert_eq!(lines(&mut e, &rest, width), lines(&mut e, &hot, width), "at {width}");
+        let moved: f32 = furthest(&tail_xs(&mut e, &rest, Some(Px(width))), &tail_xs(&mut e, &hot, Some(Px(width))));
+        assert!(moved <= 1.0, "at {width}: the furthest word moved {moved} px");
+        assert_eq!(e.measure_rich(in_sora(rest.as_rich_str()), Some(Px(width))), e.measure_rich(in_sora(hot.as_rich_str()), Some(Px(width))), "at {width}");
+        is_free_folded_apart |= lines(&mut e, &free_rest, width) != lines(&mut e, &free_hot, width);
+    }
+    assert!(is_free_folded_apart, "the two looks of a link that keeps no room fold apart at some width");
+
+    // A link at the sentence's end, a full stop against it: the
+    // sentence is as wide as with the link bold.
+    let (end_rest, end_hot): (RichText, RichText) = (sentence(&kept(false), "."), sentence(&kept(true), "."));
+    assert_eq!(e.measure_rich(in_sora(end_rest.as_rich_str()), None), e.measure_rich(in_sora(end_hot.as_rich_str()), None));
+    // A face whose bold is drawn: no room, the text as it was.
+    assert_eq!(e.measure_rich(in_label(rest.as_rich_str()), None), e.measure_rich(in_label(free_rest.as_rich_str()), None));
+}

@@ -89,14 +89,14 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT16: A Label's first Markdown shows a frame late | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13; <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build the fix; found 2026-12-13 while checking pictures; was TODO | BUG | for one frame after code first shows Markdown on a Label, the Label keeps its old words and size |
 | RT17: A Row is as tall as its wrapping Label measured with no width | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13; <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build the fix; found 2026-12-13 while checking pictures; GitHub's run of `42825b3`: tests passed, perf red (a page's first frame 3 to 7 % dearer), cause in todo-perf.md PF17; was TODO | BUG | a Label with a picture in a Row stands as tall as the whole picture, with empty room under the smaller picture it shows |
 | RT18: Drawn bold smears small letters | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13; <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): the outline bold, FanRust's text tool included; found 2026-12-13 in Storvald's skills page; was TODO | BUG | at 14 px a bold word's letters are a pixel taller and wider all round, the holes in "e" and "a" filled in |
-| RT19: A word that turns bold keeps its width | P2 | <span style='color:orange'>PENDING</span> - a `Run` a `when` turns bold, and a wrapped text's lines (RT26); a box a `when` turns bold keeps its room, built 2026-12-13 (Claude), the user: "yes, build it - variable fonts first, auto room"; the user 2026-12-13: "what's best ergo wise? rust-y performant and maintainable?" (Claude answers, not agreed yet); the user 2026-12-13: an idea, to be talked over after RT18 and RT20 are built, with RT14 | DESIGN | with a real bold face, a tab whose words turn bold when picked grows, and pushes or overlaps the tab beside it |
+| RT19: A word that turns bold keeps its width | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-14 (Claude) with RT26; was PENDING - a `Run` a `when` turns bold, and a wrapped text's lines (RT26); a box a `when` turns bold keeps its room, built 2026-12-13 (Claude), the user: "yes, build it - variable fonts first, auto room"; the user 2026-12-13: "what's best ergo wise? rust-y performant and maintainable?" (Claude answers, not agreed yet); the user 2026-12-13: an idea, to be talked over after RT18 and RT20 are built, with RT14 | DESIGN | with a real bold face, a tab whose words turn bold when picked grows, and pushes or overlaps the tab beside it |
 | RT20: Rich text has no recipe, no example to run and no card | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13; <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build the tour's Text page, the recipes and the cards; a web picture left out of the sample (tests use no network); was TODO | DOC | a reader learns rich text, Markdown, text themes and the Document only from REFERENCE.md; nothing shows them running |
 | RT21: Code in Markdown is not in a monospace font | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-13; Roboto Mono is under the SIL Open Font License 1.1, not Apache 2.0 (<span style='color:deepskyblue'>DECIDED</span> by Claude 2026-12-13, for the user's review); <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build as proposed; was TODO PROPOSED by Claude 2026-12-13 | DESIGN | in Storvald's skills page, columns lined up with spaces inside a code block do not line up |
 | RT22: A task's box in Markdown is a letter most fonts lack | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13; its size and its bullet <span style='color:deepskyblue'>DECIDED</span> by Claude 2026-12-13, for the user's review; <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build as proposed, gogo draws the box itself; found 2026-12-13 by Claude in the tour's Text page; was TODO | DESIGN | `- [ ] a task` shows an empty box where its box should be, in any program whose fonts have no ☐ (Roboto has none) |
 | RT23: A picture the build holds never shows in a TurboDot text | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-13; found 2026-12-13 by Claude in the tour's Text page; was TODO | BUG | `![Hills](res://ui/pictures/hills.png)` in Markdown, or in a `rich"…"` text, shows empty room where the picture should be |
 | RT24: The storvald crate's license names no font license | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-13 (Claude): `storvald`'s own `license = "(MIT OR Apache-2.0) AND OFL-1.1"`; DECIDED 2026-12-13 (the user): "RT24 - fix"; found 2026-12-13 by Claude | DESIGN | crates.io shows "MIT OR Apache-2.0" for `storvald`, whose package holds Roboto Mono under the SIL Open Font License 1.1 |
 | RT25: A task's box is no Check | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13 (Claude): a Markdown task is a `Check`; `on:task_toggle=` hears its tap (`TaskToggle`); the user DECIDED 2026-12-13: drop `task color=` and `corner_radius=`, build the Check path; found 2026-12-13 by Claude | DESIGN | a Markdown task's box can't be restyled as the app's checkboxes are, ticked with a tap, or hit easily with a finger (a 12 px square) |
-| RT26: Words still move inside a kept room in two cases | P3 | <span style='color:red'>TODO</span> found 2026-12-13 while RT19 was built | DESIGN | a link in a sentence whose `when hovered` turns it bold pushes the words after it; a wrapped Label a `when` turns bold may move a word to the next line, inside a box that does not change |
+| RT26: Words still move inside a kept room in two cases | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-14 (Claude): a `Run` keeps each word's bold room, a wrapped text takes its bold look's lines; the user DECIDED 2026-12-14: "case 1 go with B, case 2 go with proposed rule"; was TODO, found 2026-12-13 while RT19 was built | DESIGN | a link in a sentence whose `when hovered` turns it bold pushes the words after it; a wrapped Label a `when` turns bold may move a word to the next line, inside a box that does not change |
 | RT27: A task's Check sits off its line of words | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13 (Claude): the box's middle at the middle of the capital letters, and placed from where its line's letters are rounded to; was TODO; the user 2026-12-13, on the tour's Text page: "The rectangles for the control don't seem baseline aligned and alignment may be off based on line"; "fix all" | BUG | in a Markdown task list, a task's box sits a little lower or higher beside its words, and not by the same amount on each line |
 | RT28: A tap on a task's words does not tick it | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13 (Claude): a tap on a task's words ticks it (`Tap::Task`); was TODO; the user 2026-12-13: "Clicking 'a task done' should check/uncheck its task. Right now only clicking the small checkbox does it"; "fix all" | DESIGN | in a Markdown task list, only a tap on the small box ticks a task; a tap on the task's words does nothing |
 | RT29: The mouse shows no hand over a link, and the tour's Markdown links have no underline | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13 (Claude): the hand over a link's words (`MouseCursor`), the tour's links underlined; the cursor in a real window is for the user's eyes; was TODO; the user 2026-12-13: "undeline hyperlinks, change mouse cursor to 'hand' (appropriate for the OS)"; "fix all" | DESIGN | over a link the mouse stays an arrow; in the tour's Text page the Document's links are colored and not underlined |
@@ -3487,7 +3487,7 @@ For goal 5, PROPOSED by Claude, not agreed:
     2,896, all passed; the count file unchanged; clippy clean on changed
     lines, and 2 older warnings in `tests/text_engine.rs` fixed.
 
-- P2 · <span style='color:orange'>PENDING</span> - a `Run` a `when` turns bold, and a wrapped text's lines (RT26) · **RT19: A word that turns bold keeps its width.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **RT19: A word that turns bold keeps its width.**
   The user, 2026-12-13: "a 'reserve space for bold' that can ensure
   when text switches from normal to bold it's length doesn't change
   (will change by default). Can be useful for tabbed and other uis
@@ -3585,6 +3585,9 @@ For goal 5, PROPOSED by Claude, not agreed:
        answer said the lines break as the widest font breaks them
        (RT26).
     3. A `Run` a `when` turns bold gets no room (RT26).
+  - DONE 2026-12-14 (Claude): differences 2 and 3 are closed by RT26,
+    which was what kept this PENDING: a wrapped text takes its bold
+    look's lines, and a `Run` keeps each word's bold room.
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **RT20: Rich text has no recipe, no example to run and no card.**
   REFERENCE.md describes every rich-text feature, and the docs test
@@ -3960,7 +3963,7 @@ For goal 5, PROPOSED by Claude, not agreed:
     `{name}` picture was never hit: it is a node, drawn as a picture
     node is.
 
-- P3 · <span style='color:red'>TODO</span> · **RT26: Words still move inside a kept room in two cases.**
+- P3 · <span style='color:lightgreen'>DONE</span> · **RT26: Words still move inside a kept room in two cases.**
   RT19 keeps a box's room when a `when` turns its words bold
   (`crates/gogo-ui/src/layout.rs`, `style_room`): the box is as wide
   and as tall as its text in each font. Two things it does not hold.
@@ -4009,6 +4012,88 @@ For goal 5, PROPOSED by Claude, not agreed:
     a text "with its lines ended as font F ends them", through
     `TextMeasure` and `Draw::Text`.
     Asked of the user 2026-12-14; not built.
+  - DECIDED 2026-12-14 (the user): "RT26 - case 1 go with B, case 2 go
+    with proposed rule". A `Run` takes the room of its widest look,
+    its regular words followed by the room its bold words would fill;
+    a wrapped text ends its lines at the same letters in every look,
+    those of its widest look.
+  - SHIPPED (2026-12-14, Claude), a wrapped text: a box with
+    `wrap=true` that a `when` can turn bold is drawn and measured in a
+    font key with a lines ending (`font_style::lines_key`,
+    `"Title#lines-bold"`): its own letters, each line ended where the
+    bold text ends it. `Resolved::font` hands the key out, so a
+    measure, a draw and a press read one lay-out. gogo-text lays such
+    a text out in the bold look, counts each line's letters, lays it
+    out as it shows and ends each line at the same count
+    (`build_with_lines_of`). Its measure is the bold text's in every
+    look.
+  - SHIPPED (2026-12-14, Claude), a `Run`: a `Run` whose `when` writes
+    `bold=` or `italic=` says so in its format
+    (`TextFormat::can_turn_bold`, `can_turn_italic`). gogo-text
+    measures each of its words in the two looks and puts what the word
+    lacks after the space that follows it (`fill_room_gaps`), and
+    takes the sentence's lines from the look with every such `Run`
+    bold (`build_rich_with_rooms`). The sentence's measure is that
+    look's.
+  - DECIDED by Claude 2026-12-14 while building, for the user's
+    review:
+    1. Way B per word. The user's pick was shown on a link of one
+       word. A link of several words keeps each word's own room, a
+       little after each, not all of it after the last: with one room
+       at the link's end, a link that wraps would push the words after
+       it on its last line by what its first line's words grew.
+    2. The room is after the space that follows the word, so a comma
+       or a full stop against a link stays against it, and moves with
+       its last letter when the link turns bold (about 2 px at 20 px
+       in Sora). The other way leaves a gap between a regular link and
+       its comma.
+    3. Which look is "the widest" is a rule, not a measure: bold when
+       a `when` can turn the text bold, and upright when a `when` can
+       turn it italic (`Page::lines_look`). An italic is the narrower
+       in most font files. In a file whose italic is the wider, an
+       italic line may reach a little past the box's edge.
+    4. The look whose lines a text takes rides its font key, as bold
+       and italic do, before the style ending
+       (`"Title#lines-bold#italic"`): no call between the layout, a
+       renderer and a text engine changed, and a text with no such
+       ending pays nothing.
+  - Known limits, all for a font file with a bold of its own alone (a
+    drawn bold moves no letter):
+    1. A word is measured alone: what a pair of letters across its
+       ends adds or takes (kerning with the letter before or after) is
+       not counted. The checks hold to the pixel a letter is rounded
+       to.
+    2. A link's last word with no space after it on its line (the
+       sentence ends there) keeps no room; the sentence's measure
+       still does, so its box does not change.
+    3. A text written without spaces (Chinese, Japanese) is one word
+       to this: its room is after the first space that follows.
+    4. A text that takes a look's lines is laid out twice, when it
+       changes or its width does: its kept lay-out's lines are not
+       broken again at a new width, it is laid out again.
+  - Checks: gogo-text `a_text_takes_its_line_ends_from_its_bold_look`
+    (short and long texts, a second width, one line, a drawn bold, an
+    italic look), `a_link_that_can_turn_bold_moves_no_word_when_it_does`
+    (one line, a hundred wrap widths, the measure, a link at the
+    sentence's end, a drawn bold); gogo-ui
+    `a_wrapped_label_a_when_turns_bold_takes_its_bold_looks_lines`,
+    `a_run_a_when_can_turn_bold_keeps_that_looks_room`,
+    `a_lines_ending_sits_before_the_style_and_comes_off_the_face`.
+  - Breaks: `TextFormat` has two fields more (`can_turn_bold`,
+    `can_turn_italic`), so a format written out field by field names
+    them; `page::FontStyles` has `lines`.
+  - Round (2026-12-14, Claude), Windows: Storvald's workspace 2312
+    tests passed, its packages 1962, FanRust 2945, none failed; clippy
+    has nothing on a changed line. `perf/expected_counts.txt` did not
+    change: a page where no `when` turns a text bold or italic builds
+    with the allocations it had (the first build of this work added 13
+    to the controls page's 3290, five keys a font made again; such a
+    page now takes the keys it holds). A page with such a `when` holds
+    five keys more a font, made once at its build.
+  - Not checked by anyone: a real page with such a link, in a font
+    file with a bold of its own, under the user's eyes. No page of
+    Storvald or of the tour has one. GitHub's counts on Linux are read
+    after the push.
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **RT27: A task's Check sits off its line of words.**
   RT25 makes a Markdown task a `Check` put where the task's mark is in

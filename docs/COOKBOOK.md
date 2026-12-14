@@ -3517,6 +3517,11 @@ The picked tab's words turn bold, and no tab moves.
   picked and push the tabs after it. So a box whose `when` writes
   `bold=` or `italic=` is always as wide as its words in bold, picked
   or not. You write no word for it.
+- **No word changes line, and a link pushes no word.** The same rule
+  holds inside a text. A wrapped Label that turns bold ends each line
+  where its bold words end it, in both looks. A link in a sentence
+  (`Run docs { when hovered { bold=true } }`) keeps each word the room
+  of its bold letters, so the words after it stay put under the mouse.
 - **Where the bold comes from.** `font=` names one file. A variable
   font file (Sora, Inter, Roboto Flex) holds every weight, so its bold
   is its own: the letters a type designer drew. Any other file has one

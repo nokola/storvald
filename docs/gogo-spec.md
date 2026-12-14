@@ -546,7 +546,10 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
 - **Look properties**: `opacity` (the whole node's alpha),
   `font_size` (epx), `font_color`, `bold` and `italic` (the box's own
   text; a box a `when` turns bold or italic keeps the room of its text
-  in every font the `when`s can show it in, so the flip moves no box) (a
+  in every font the `when`s can show it in, so the flip moves no box;
+  its wrapped text ends its lines where its bold text ends them, and a
+  `Run` such a `when` turns keeps each word's bold room in its
+  sentence, so the flip moves no word either) (a
   Button has no `icon=` word: a Button with a picture holds an
   `Image`),
   `background`/`corner_radius`/`border_*`/`padding` (any box: the plate

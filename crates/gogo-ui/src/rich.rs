@@ -37,6 +37,19 @@ pub struct TextFormat {
     pub font_size: Option<Epx>,
     pub is_bold: bool,
     pub is_italic: bool,
+    /// The words may turn bold while they stay in place: a `when` of a
+    /// sentence's `Run` writes `bold=` (`Run docs { when hovered
+    /// bold=true }`). A text engine then keeps each of these words the
+    /// room it takes in bold, bold or not: a regular word is followed
+    /// by what its bold letters would fill, and the words after it stay
+    /// where they are when it turns bold.
+    ///
+    /// Needed because a font file's own bold is wider: a link that
+    /// turned bold under the mouse would push the rest of its line.
+    pub can_turn_bold: bool,
+    /// As `can_turn_bold`, for `italic=`: each word keeps the room of
+    /// its upright letters, the wider in most font files.
+    pub can_turn_italic: bool,
     pub color: Option<Color_Straight_Srgb_4xU8_RGBA>,
     pub is_underlined: bool,
     /// A line through the letters, in their color: Markdown's
@@ -72,7 +85,7 @@ pub struct TextFormat {
 
 impl TextFormat {
     /// The label's own format: nothing of its own.
-    pub const PLAIN: TextFormat = TextFormat { font: None, font_size: None, is_bold: false, is_italic: false, color: None, is_underlined: false, is_struck_through: false, background: None, is_isolated: false, tap: None, style: None };
+    pub const PLAIN: TextFormat = TextFormat { font: None, font_size: None, is_bold: false, is_italic: false, can_turn_bold: false, can_turn_italic: false, color: None, is_underlined: false, is_struck_through: false, background: None, is_isolated: false, tap: None, style: None };
 
     /// The format the style `style` of a page's file gives text, in the
     /// theme shown at each frame: `TextFormat::of_style(TextStyle::Link)`.
@@ -88,6 +101,16 @@ impl TextFormat {
     /// Whether the format moves letters: a font or a size of its own.
     pub fn is_laid_out(&self) -> bool {
         self.font.is_some() || self.font_size.is_some()
+    }
+
+    /// The look, (bold, italic), whose room these words keep when
+    /// `shown` is the look they show in: `None` when they show in it,
+    /// and for words no `when` turns (`can_turn_bold`,
+    /// `can_turn_italic`). The rule a box's wrapped text takes its lines
+    /// by (`Page::lines_look`).
+    pub fn room_look(&self, shown: (bool, bool)) -> Option<(bool, bool)> {
+        let rooms: u8 = if self.can_turn_bold { crate::page::Node::BOLD_ROOM } else { 0 } | if self.can_turn_italic { crate::page::Node::ITALIC_ROOM } else { 0 };
+        if rooms == 0 { None } else { crate::page::Page::lines_look(shown, rooms) }
     }
 
     /// The color the format paints its letters and its underline in, in a

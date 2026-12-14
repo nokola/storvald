@@ -42,6 +42,45 @@ pub fn split_style(key: &str) -> (&str, bool, bool) {
     }
 }
 
+/// The endings that say whose line ends a text takes (`lines_key`): a
+/// bold look's, a bold and italic look's, a look's with neither.
+pub const LINES_SUFFIXES: [(&str, bool, bool); 3] = [("#lines-bold", true, false), ("#lines-bold-italic", true, true), ("#lines-unstyled", false, false)];
+
+/// A font key for a text drawn in the face `key` with the style `shown`
+/// (bold, italic), its lines ended where they end in the same face with
+/// the style `lines`. `"Title#lines-bold"`: regular letters, each line
+/// ended where the bold text ends it.
+///
+/// Needed so a wrapped text that a `when` turns bold keeps every word on
+/// its line: a font file's own bold is wider, and the bold text folds
+/// sooner. The look rides the key, as a style does, so a measure and a
+/// draw of the same node cannot break its lines two ways.
+///
+/// The lines ending sits before the style ending
+/// (`"Title#lines-bold#italic"`): `split_style` reads the style off the
+/// end as it does of any key, and what it hands back as the face is the
+/// face with its lines ending. So a key with no lines ending pays
+/// nothing for this, and what a text engine keeps by face it keeps by
+/// lines too. `split_lines` takes the ending off.
+pub fn lines_key(key: &str, shown: (bool, bool), lines: (bool, bool)) -> String {
+    let ending: &str = LINES_SUFFIXES.iter().find(|(_, is_bold, is_italic)| (*is_bold, *is_italic) == lines).map_or("", |(ending, ..)| ending);
+    styled_key(&format!("{key}{ending}"), shown.0, shown.1)
+}
+
+/// The face key `key`, which `split_style` took the style off, without
+/// its lines ending (`lines_key`), and the (bold, italic) look whose
+/// line ends the text takes; `None` for a key with no such ending.
+#[cold]
+#[inline(never)]
+pub fn split_lines(key: &str) -> (&str, Option<(bool, bool)>) {
+    for (ending, is_bold, is_italic) in LINES_SUFFIXES {
+        if let Some(face) = key.strip_suffix(ending) {
+            return (face, Some((is_bold, is_italic)));
+        }
+    }
+    (key, None)
+}
+
 /// A font's key that a text engine holds a face under: what code
 /// writes a node's font with (`Runtime::set_font`).
 ///
@@ -112,5 +151,21 @@ mod tests {
         for (b, i) in [(false, false), (true, false), (false, true), (true, true)] {
             assert_eq!(split_style(&styled_key("res://x.ttf", b, i)), ("res://x.ttf", b, i));
         }
+    }
+
+    #[test]
+    fn a_lines_ending_sits_before_the_style_and_comes_off_the_face() {
+        assert_eq!(lines_key("A", (false, false), (true, false)), "A#lines-bold");
+        assert_eq!(lines_key("A", (false, true), (true, true)), "A#lines-bold-italic#italic");
+        assert_eq!(lines_key("A", (true, true), (true, false)), "A#lines-bold#bold-italic");
+        assert_eq!(lines_key("A", (false, true), (false, false)), "A#lines-unstyled#italic");
+        // The style comes off as off any key; the face keeps its lines
+        // ending until `split_lines` takes it.
+        assert_eq!(split_style("res://x.ttf#lines-bold"), ("res://x.ttf#lines-bold", false, false));
+        assert_eq!(split_style("res://x.ttf#lines-bold-italic#italic"), ("res://x.ttf#lines-bold-italic", false, true));
+        assert_eq!(split_style("A#lines-bold#bold-italic"), ("A#lines-bold", true, true));
+        assert_eq!(split_lines("res://x.ttf#lines-bold"), ("res://x.ttf", Some((true, false))));
+        assert_eq!(split_lines("A#lines-unstyled"), ("A", Some((false, false))));
+        assert_eq!(split_lines("A"), ("A", None));
     }
 }

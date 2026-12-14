@@ -1379,11 +1379,16 @@ impl<'a> Lay<'a> {
     ///
     /// A text in a font with no bold of its own is as wide in bold: the
     /// second measure answers from what the text engine kept.
+    ///
+    /// A wrapped text is measured in each font with its lines ended as
+    /// one look ends them (`Page::lines_look`), as `Resolved::font`
+    /// hands it to a draw: no word changes line when the look does.
     #[cold]
     #[inline(never)]
     fn style_room(&self, id: NodeId, text: ShownText<'_>, bound: Option<Epx>, is_folded_to_a_word: bool, rooms: u8, now: (Epx, Epx)) -> (Epx, Epx) {
         let (plain, is_bold, is_italic): (Option<StrId>, bool, bool) = self.res.font_and_style(self.page, id);
         let font_size: Epx = self.font_size(id);
+        let is_wrapped: bool = self.res.bool(self.page, id, PropKey::Wrap).unwrap_or(false);
         let (mut w, mut h): (Epx, Epx) = now;
         for (bold, italic) in [(false, false), (true, false), (false, true), (true, true)] {
             let is_shown_now: bool = (bold, italic) == (is_bold, is_italic);
@@ -1391,7 +1396,12 @@ impl<'a> Lay<'a> {
             if is_shown_now || !is_reached {
                 continue;
             }
-            let font: Option<&str> = if bold || italic { self.page.styled_font(plain.unwrap_or(NO_STR), bold, italic).map(|font| self.page.str(font)) } else { plain.map(|font| self.page.str(font)) };
+            let lines: Option<StrId> = if is_wrapped { Page::lines_look((bold, italic), rooms).and_then(|lines| self.page.lines_font(plain.unwrap_or(NO_STR), (bold, italic), lines)) } else { None };
+            let font: Option<&str> = match lines {
+                Some(lines) => Some(self.page.str(lines)),
+                None if bold || italic => self.page.styled_font(plain.unwrap_or(NO_STR), bold, italic).map(|font| self.page.str(font)),
+                None => plain.map(|font| self.page.str(font)),
+            };
             let size: SizeEpx = match text {
                 ShownText::Plain(text) => self.text.measure(text, font_size, bound, font),
                 ShownText::Rich(rich) => self.measure_rich(id, rich, bound, font),

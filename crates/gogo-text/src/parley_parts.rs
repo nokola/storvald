@@ -212,13 +212,17 @@ pub(crate) struct LaidFace<'f> {
     face: Option<&'f Face>,
     is_own_bold: bool,
     is_own_italic: bool,
+    /// The look whose line ends the text takes (`lines_key`), as the
+    /// file's own (bold, italic); `None` for a text that ends its own
+    /// lines, and for a look the file lays out as it does this one.
+    lines: Option<(bool, bool)>,
 }
 
 impl<'f> LaidFace<'f> {
     /// `face` with no style asked of it.
     #[cfg(test)]
     fn plain(face: Option<&'f Face>) -> LaidFace<'f> {
-        LaidFace { face, is_own_bold: false, is_own_italic: false }
+        LaidFace { face, is_own_bold: false, is_own_italic: false, lines: None }
     }
 
     /// The face the laid key `laid_key` names (`laid_key`) in `faces`,
@@ -228,10 +232,73 @@ impl<'f> LaidFace<'f> {
             let (face_key, is_bold, is_italic) = split_style(key);
             (Some(face_key), is_bold, is_italic)
         });
-        let face: Option<&Face> = face_key.and_then(|key| faces.get(key)).or(default.as_ref());
+        let (face, lines): (Option<&Face>, Option<(bool, bool)>) = face_and_lines(faces, default, face_key);
         let (is_own_bold, is_own_italic): (bool, bool) = face.map_or((false, false), |face| face.own_style(is_bold, is_italic));
-        LaidFace { face, is_own_bold, is_own_italic }
+        // The look as the file lays it out; none when that is how it
+        // lays this one out (a drawn bold moves no letter).
+        let lines: Option<(bool, bool)> = lines.and_then(|(is_bold, is_italic)| {
+            let lines: (bool, bool) = face?.own_style(is_bold, is_italic);
+            (lines != (is_own_bold, is_own_italic)).then_some(lines)
+        });
+        LaidFace { face, is_own_bold, is_own_italic, lines }
     }
+}
+
+/// Which look of a rich text one lay-out is made in
+/// (`ParleyParts::build_rich`).
+#[derive(Clone, Copy)]
+enum RichRooms<'a> {
+    /// As it shows; laid out twice when some of its words keep another
+    /// look's room (`build_rich_with_rooms`).
+    Ask,
+    /// Every part in the look whose room it keeps: the look the text's
+    /// lines are taken from.
+    LinesLook,
+    /// As it shows, each of these rooms after its letter.
+    Gaps(&'a [RoomGap]),
+}
+
+/// The room a word keeps past its own letters, put after the space that
+/// follows it (`ParleyParts::fill_room_gaps`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RoomGap {
+    /// The byte of that space in the rich text's letters.
+    at: usize,
+    /// How many bytes the space is.
+    letter_bytes: usize,
+    /// The room, in device pixels: what the word is wider by in the
+    /// look whose room it keeps. Less than 0 for a word that is
+    /// narrower there.
+    room: f32,
+}
+
+/// A lines ending is no shorter than this (`LINES_SUFFIXES`): a face key
+/// shorter than it has none, and is not searched for one.
+const LINES_ENDING_BYTES_AT_LEAST: usize = 11;
+
+/// The face `face_key` names in `faces`, else `default`, and the look
+/// whose line ends a text in it takes (`lines_key`), as the key spells
+/// it. `face_key`: a font key with its style off (`split_style`).
+///
+/// Needed as the one place a face is looked up by key: a key with a
+/// lines ending names no face until the ending is off. A key that names
+/// a face is looked up once, as before.
+fn face_and_lines<'f>(faces: &'f HashMap<String, Face>, default: &'f Option<Face>, face_key: Option<&str>) -> (Option<&'f Face>, Option<(bool, bool)>) {
+    let Some(key) = face_key else { return (default.as_ref(), None) };
+    match faces.get(key) {
+        Some(face) => (Some(face), None),
+        None if key.len() >= LINES_ENDING_BYTES_AT_LEAST => face_past_lines(faces, default, key),
+        None => (default.as_ref(), None),
+    }
+}
+
+/// `face_and_lines` for a key that names no face as it is: the face it
+/// names with its lines ending off.
+#[cold]
+#[inline(never)]
+fn face_past_lines<'f>(faces: &'f HashMap<String, Face>, default: &'f Option<Face>, key: &str) -> (Option<&'f Face>, Option<(bool, bool)>) {
+    let (face_key, lines): (&str, Option<(bool, bool)>) = gogo_ui::font_style::split_lines(key);
+    (faces.get(face_key).or(default.as_ref()), lines)
 }
 
 /// How the letters of a text, or of one format of a rich text, get
@@ -758,7 +825,8 @@ pub(crate) fn laid_key<'k>(faces: &HashMap<String, Face>, default: &Option<Face>
     if !(is_bold || is_italic) {
         return Some(face_key);
     }
-    let Some(face) = faces.get(face_key).or(default.as_ref()) else { return Some(face_key) };
+    // A lines ending stays on `face_key` (`lines_key`).
+    let Some(face) = face_and_lines(faces, default, Some(face_key)).0 else { return Some(face_key) };
     Some(match face.own_style(is_bold, is_italic) {
         (false, false) => face_key,
         // `#bold-italic` cut before `-italic`.
@@ -790,6 +858,47 @@ pub(crate) fn layout_key(text: &str, size: TextPx, font: Option<&str>) -> u64 {
 /// link turned bold in a face with no bold of its own is drawn anew, not
 /// laid out again. Colors are in
 /// neither: a renderer tints the quads by their format.
+/// Whether a text in the face `face_key` names takes its line ends from
+/// another look: its key has a lines ending (`lines_key`), or a format
+/// of the rich text `rich` keeps a look's room
+/// (`TextFormat::can_turn_bold`).
+///
+/// Asked where a kept lay-out's lines are to be broken at a new width,
+/// never in a frame that keeps its width.
+#[cold]
+#[inline(never)]
+fn takes_lines_of_a_look(face_key: Option<&str>, rich: Option<&RichInLabel<'_>>) -> bool {
+    face_key.is_some_and(|key| gogo_ui::font_style::split_lines(split_style(key).0).1.is_some()) || rich.is_some_and(|rich| rich.rich.formats().iter().any(|format| format.can_turn_bold || format.can_turn_italic))
+}
+
+/// Fills `letters` with how many letters each line of `layout` holds:
+/// `text` is the text it was built from. A box in a line is its one
+/// letter.
+///
+/// Returns the widest line, as a label counts it (`line_width`).
+fn line_letters_of<B: Brush>(layout: &Layout<B>, text: &str, letters: &mut Vec<u32>) -> f32 {
+    letters.clear();
+    let mut widest: f32 = 0.0;
+    for line in layout.lines() {
+        letters.push(text.get(line.text_range()).map_or(0, |line| line.chars().count() as u32));
+        widest = widest.max(line_width(&line));
+    }
+    widest
+}
+
+/// Ends the lines of `layout` after the counts of letters `letters`, one
+/// count a line, wherever a width would end them; what `letters` does
+/// not reach is one line more.
+fn break_at_letters<B: Brush>(layout: &mut Layout<B>, letters: &[u32]) {
+    let mut breaker = layout.break_lines();
+    for count in letters {
+        if breaker.break_next_with_length(*count).is_none() {
+            break;
+        }
+    }
+    if breaker.is_done() { breaker.finish() } else { breaker.break_remaining(f32::MAX) }
+}
+
 pub(crate) fn rich_keys(rich: &RichInLabel<'_>, faces: &HashMap<String, Face>, default: &Option<Face>) -> (u64, u64) {
     let mut laid: std::collections::hash_map::DefaultHasher = std::collections::hash_map::DefaultHasher::new();
     let mut painted: std::collections::hash_map::DefaultHasher = std::collections::hash_map::DefaultHasher::new();
@@ -808,7 +917,8 @@ pub(crate) fn rich_keys(rich: &RichInLabel<'_>, faces: &HashMap<String, Face>, d
         let face_key: Option<&str> = rich.face_of(format);
         face_key.unwrap_or("").hash(&mut laid);
         rich.size_of(format).font_size.0.to_bits().hash(&mut laid);
-        format.is_isolated.hash(&mut laid);
+        // One byte, as before: the rooms the format keeps ride with it.
+        (u8::from(format.is_isolated) | u8::from(format.can_turn_bold) << 1 | u8::from(format.can_turn_italic) << 2).hash(&mut laid);
         let style: (bool, bool) = rich.style_of(format);
         // A bold or an italic the format's face has of its own is laid
         // out; a drawn one only paints, and leaves this key as it was.
@@ -825,7 +935,7 @@ pub(crate) fn rich_keys(rich: &RichInLabel<'_>, faces: &HashMap<String, Face>, d
 /// Needed apart from `TextEngine::face` by the engine's calls that read
 /// a face while they write `TextEngine::parley`.
 pub(crate) fn face_in<'f>(faces: &'f HashMap<String, Face>, default: &'f Option<Face>, face_key: Option<&str>) -> Option<&'f Face> {
-    face_key.and_then(|key| faces.get(split_style(key).0)).or(default.as_ref())
+    face_and_lines(faces, default, face_key.map(|key| split_style(key).0)).0
 }
 
 /// A group of a long text ends no sooner than this many bytes from its
@@ -1058,6 +1168,17 @@ pub(crate) struct ParleyParts {
     /// The letters of a rich text with an isolated run, as it is laid out
     /// (`laid_out_letters`), kept so a lay-out allocates them once.
     isolated_letters: String,
+    /// `build_rich_with_rooms`' list, kept so such a lay-out allocates
+    /// no list once it has grown.
+    room_gaps: Vec<RoomGap>,
+    /// How many letters each line of the look a text takes its lines
+    /// from holds (`build_with_lines_of`), kept so such a lay-out
+    /// allocates no list once it has grown.
+    line_letters: Vec<u32>,
+    /// The widest line of the look the last lay-out took its lines
+    /// from; 0 after a lay-out that ended its own lines. Taken by the
+    /// caller that keeps the lay-out's breaks (`widen_to_lines_look`).
+    lines_look_widest: f32,
 }
 
 impl ParleyParts {
@@ -1085,6 +1206,9 @@ impl ParleyParts {
             format_styles: Vec::new(),
             format_letter_styles: Vec::new(),
             isolated_letters: String::new(),
+            room_gaps: Vec::new(),
+            line_letters: Vec::new(),
+            lines_look_widest: 0.0,
         }
     }
 
@@ -1371,8 +1495,16 @@ impl ParleyParts {
     /// line per paragraph. `breaks_inside_words`: a word wider than the
     /// width is broken too, at this width and at any the layout's lines
     /// are broken at later. `direction`: as `lay_out` takes it.
+    ///
+    /// A text that takes another look's lines (`LaidFace::lines`) is
+    /// laid out in that look first (`build_with_lines_of`).
     #[allow(clippy::too_many_arguments)]
     fn build(&mut self, text: &str, font_size: f32, line_height: f32, max_width: Option<f32>, face: LaidFace<'_>, breaks_inside_words: bool, direction: BaseDirection, device_families: &[u32]) {
+        if let Some(lines) = face.lines
+            && max_width.is_some()
+        {
+            return self.build_with_lines_of(text, font_size, line_height, max_width, face, lines, breaks_inside_words, direction, device_families);
+        }
         let (is_own_bold, is_own_italic): (bool, bool) = (face.is_own_bold, face.is_own_italic);
         let face: Option<&Face> = face.face;
         let without_tabs: String;
@@ -1425,6 +1557,48 @@ impl ParleyParts {
         self.layout.break_all_lines(max_width);
     }
 
+    /// `build` for a text whose lines end where another look of its face
+    /// ends them: `lines`, the file's own (bold, italic) of that look.
+    /// Lays the text out in that look at `max_width`, counts each line's
+    /// letters, lays it out in `face` and ends each line at the same
+    /// count.
+    ///
+    /// Needed so a wrapped text that a `when` turns bold keeps every
+    /// word on its line: a font file's own bold is wider, and the bold
+    /// text alone would fold sooner than the regular one.
+    ///
+    /// A line of `face` may be wider than `max_width` where `face` is
+    /// the wider look there. Two lay-outs, of a text that is laid out
+    /// when it changes or its width does.
+    #[cold]
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn build_with_lines_of(&mut self, text: &str, font_size: f32, line_height: f32, max_width: Option<f32>, face: LaidFace<'_>, lines: (bool, bool), breaks_inside_words: bool, direction: BaseDirection, device_families: &[u32]) {
+        let lines_face: LaidFace<'_> = LaidFace { is_own_bold: lines.0, is_own_italic: lines.1, lines: None, ..face };
+        self.build(text, font_size, line_height, max_width, lines_face, breaks_inside_words, direction, device_families);
+        let widest: f32 = line_letters_of(&self.layout, text, &mut self.line_letters);
+        self.build(text, font_size, line_height, None, LaidFace { lines: None, ..face }, breaks_inside_words, direction, device_families);
+        break_at_letters(&mut self.layout, &self.line_letters);
+        self.lines_look_widest = widest;
+    }
+
+    /// Gives `breaks`, those of the lay-out just built, the widest line
+    /// of the look it took its lines from, when it took some.
+    ///
+    /// Needed after such a lay-out for two reasons. The two looks break
+    /// their lines together, so these breaks hold for the widths that
+    /// look's hold for (`Breaks::answers`), not for the ones this
+    /// text's own widest line would say. And the text's measure is that
+    /// look's in every look: its box does not change when the look
+    /// does.
+    #[inline]
+    fn widen_to_lines_look(&mut self, breaks: &mut Breaks) {
+        if self.lines_look_widest != 0.0 {
+            breaks.widest = self.lines_look_widest;
+            self.lines_look_widest = 0.0;
+        }
+    }
+
     /// `lay_out_places` for a rich text: lays it out with each run in its
     /// format's face and size (`build_rich`), and adds the places of its
     /// glyphs to the short texts' buffers.
@@ -1434,7 +1608,7 @@ impl ParleyParts {
     fn lay_out_places_rich(&mut self, rich: &RichInLabel<'_>, faces: &HashMap<String, Face>, default: &Option<Face>, at: Option<Px>, breaks_inside_words: bool) -> TextPlaces {
         let max_width: Option<f32> = at.map(|at| at.0);
         let own_faces: Vec<FaceId> = rich_faces(rich, faces, default);
-        self.build_rich(rich, faces, default, max_width, breaks_inside_words, BaseDirection::Auto, &[]);
+        self.build_rich(rich, faces, default, max_width, breaks_inside_words, BaseDirection::Auto, &[], RichRooms::Ask);
         let (lines_before, glyphs_before): (usize, usize) = (self.short_lines.len(), self.short_glyphs.len());
         let (mut places, is_glyph_missing): (TextPlaces, bool) = self.places(at, &own_faces, true);
         if is_glyph_missing && !self.device_families.is_empty() {
@@ -1442,7 +1616,7 @@ impl ParleyParts {
             if !families.is_empty() {
                 self.short_lines.truncate(lines_before);
                 self.short_glyphs.truncate(glyphs_before);
-                self.build_rich(rich, faces, default, max_width, breaks_inside_words, BaseDirection::Auto, &families);
+                self.build_rich(rich, faces, default, max_width, breaks_inside_words, BaseDirection::Auto, &families, RichRooms::Ask);
                 places = self.places(at, &own_faces, true).0;
                 places.is_settled = false;
             }
@@ -1455,12 +1629,12 @@ impl ParleyParts {
     /// Returns whether the text is settled: every glyph of it is a glyph
     /// of the label's face or of a format's.
     fn lay_out_rich(&mut self, rich: &RichInLabel<'_>, faces: &HashMap<String, Face>, default: &Option<Face>, max_width: Option<f32>, breaks_inside_words: bool) -> bool {
-        self.build_rich(rich, faces, default, max_width, breaks_inside_words, BaseDirection::Auto, &[]);
+        self.build_rich(rich, faces, default, max_width, breaks_inside_words, BaseDirection::Auto, &[], RichRooms::Ask);
         let (is_settled, is_glyph_missing): (bool, bool) = self.is_settled(&rich_faces(rich, faces, default), true);
         if is_glyph_missing && !self.device_families.is_empty() {
             let families: Vec<u32> = self.families_of_missing_letters(rich.rich.text(), true);
             if !families.is_empty() {
-                self.build_rich(rich, faces, default, max_width, breaks_inside_words, BaseDirection::Auto, &families);
+                self.build_rich(rich, faces, default, max_width, breaks_inside_words, BaseDirection::Auto, &families, RichRooms::Ask);
             }
         }
         is_settled
@@ -1475,11 +1649,32 @@ impl ParleyParts {
     /// whose format has a size of its own gets that size's line height, so
     /// its lines are as tall as it needs. The root style keeps every line
     /// at least the label's own line height.
+    ///
+    /// `rooms`: `Ask` from every caller. A text that takes another
+    /// look's lines (`LaidFace::lines`), or with a format whose words
+    /// keep a look's room (`TextFormat::can_turn_bold`), is then laid
+    /// out twice (`build_rich_with_rooms`), which calls back here with
+    /// the look to lay out.
     #[allow(clippy::too_many_arguments)]
-    fn build_rich(&mut self, rich: &RichInLabel<'_>, faces: &HashMap<String, Face>, default: &Option<Face>, max_width: Option<f32>, breaks_inside_words: bool, direction: BaseDirection, device_families: &[u32]) {
+    fn build_rich(&mut self, rich: &RichInLabel<'_>, faces: &HashMap<String, Face>, default: &Option<Face>, max_width: Option<f32>, breaks_inside_words: bool, direction: BaseDirection, device_families: &[u32], rooms: RichRooms<'_>) {
+        let mut label: LaidFace<'_> = LaidFace::of(faces, default, rich.font);
+        let is_lines_look: bool = match rooms {
+            RichRooms::Ask => {
+                if (label.lines.is_some() && max_width.is_some()) || rich.rich.formats().iter().any(|format| format.can_turn_bold || format.can_turn_italic) {
+                    return self.build_rich_with_rooms(rich, faces, default, max_width, breaks_inside_words, direction, device_families);
+                }
+                false
+            }
+            RichRooms::LinesLook => {
+                if let Some((is_own_bold, is_own_italic)) = label.lines {
+                    label = LaidFace { is_own_bold, is_own_italic, ..label };
+                }
+                true
+            }
+            RichRooms::Gaps(_) => false,
+        };
         let mut letters: String = std::mem::take(&mut self.isolated_letters);
         let text: &str = laid_out_letters(rich.rich, &mut letters);
-        let label: LaidFace<'_> = LaidFace::of(faces, default, rich.font);
         let label_face: Option<&Face> = label.face;
         let label_line_height: f32 = label_face.map_or(FaceMetrics::FALLBACK, |face| face.metrics).line_height(rich.size).0;
         let (default_family, fallback, device): (Option<&str>, &[String], &[String]) = (self.default_family.as_deref(), &self.fallback_families, &self.device_families);
@@ -1534,6 +1729,7 @@ impl ParleyParts {
             // A bold or an italic the format's face has of its own is
             // asked of the file; a drawn one changes no style here.
             let (is_bold, is_italic): (bool, bool) = rich.style_of(format);
+            let (is_bold, is_italic): (bool, bool) = if is_lines_look { format.room_look((is_bold, is_italic)).unwrap_or((is_bold, is_italic)) } else { (is_bold, is_italic) };
             let (is_own_bold, is_own_italic): (bool, bool) = face.map_or((false, false), |face| face.own_style(is_bold, is_italic));
             let properties = [
                 Some(StyleProperty::Brush(index as RunFormat)),
@@ -1545,11 +1741,31 @@ impl ParleyParts {
             ];
             self.format_styles.push(builder.push_modified_style(root_style, None, properties.into_iter().flatten()));
         }
+        // A letter followed by a word's room (`room_gaps`): a style of
+        // its own, its format's with the room after the letter.
+        let gaps: &[RoomGap] = if let RichRooms::Gaps(gaps) = rooms { gaps } else { &[] };
+        let first_gap_style: usize = self.format_styles.len();
+        for gap in gaps {
+            self.format_styles.push(builder.push_modified_style(self.format_styles[rich.rich.format_at(gap.at).index()], None, [StyleProperty::LetterSpacing(gap.room)]));
+        }
+        let mut next_gap: usize = 0;
         // An isolated run takes its two marks into its style's bytes.
         let mut shift: usize = 0;
         for (bytes, format) in rich.rich.spans() {
-            let marks: usize = if formats[format.index()].is_isolated { ISOLATE_MARKS_BYTES } else { 0 };
-            builder.push_style_run(self.format_styles[format.index()], bytes.start + shift..bytes.end + shift + marks);
+            let is_isolated: bool = formats[format.index()].is_isolated;
+            let marks: usize = if is_isolated { ISOLATE_MARKS_BYTES } else { 0 };
+            let mut start: usize = bytes.start;
+            // No room is kept after a letter of an isolated run: its
+            // marks sit between its bytes and the lay-out's.
+            while let Some(gap) = gaps.get(next_gap).filter(|gap| gap.at < bytes.end) {
+                if !is_isolated {
+                    builder.push_style_run(self.format_styles[format.index()], start + shift..gap.at + shift);
+                    builder.push_style_run(self.format_styles[first_gap_style + next_gap], gap.at + shift..gap.at + gap.letter_bytes + shift);
+                    start = gap.at + gap.letter_bytes;
+                }
+                next_gap += 1;
+            }
+            builder.push_style_run(self.format_styles[format.index()], start + shift..bytes.end + shift + marks);
             shift += marks;
         }
         // A box in a line: one letter as big as its node, or as its
@@ -1575,6 +1791,95 @@ impl ParleyParts {
         // As `build`'s: every line starts at the box's left edge.
         self.rich_layout.set_alignment(Alignment::Left, AlignmentOptions::default());
         self.rich_layout.break_all_lines(max_width);
+    }
+
+    /// `build_rich` for a rich text some of whose words keep the room of
+    /// another look: a text that takes a look's lines
+    /// (`LaidFace::lines`), and a format a `when` can turn bold or
+    /// italic (`TextFormat::can_turn_bold`).
+    ///
+    /// Lays the text out with every such part in the look whose room it
+    /// keeps, counts each line's letters, then lays it out as it shows:
+    /// each word of such a format followed by the room it lacks
+    /// (`room_gaps`), each line ended at the same count.
+    ///
+    /// Needed so a link that turns bold under the mouse moves no word:
+    /// a font file's own bold is wider, and the words after a link that
+    /// grew would jump right, or to the next line.
+    ///
+    /// Two lay-outs and a measure of each such word, of a text that is
+    /// laid out when it changes or its width does.
+    #[cold]
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn build_rich_with_rooms(&mut self, rich: &RichInLabel<'_>, faces: &HashMap<String, Face>, default: &Option<Face>, max_width: Option<f32>, breaks_inside_words: bool, direction: BaseDirection, device_families: &[u32]) {
+        let mut gaps: Vec<RoomGap> = std::mem::take(&mut self.room_gaps);
+        self.fill_room_gaps(rich, faces, default, &mut gaps);
+        self.build_rich(rich, faces, default, max_width, breaks_inside_words, direction, device_families, RichRooms::LinesLook);
+        let mut letters: String = std::mem::take(&mut self.isolated_letters);
+        let widest: f32 = line_letters_of(&self.rich_layout, laid_out_letters(rich.rich, &mut letters), &mut self.line_letters);
+        self.isolated_letters = letters;
+        self.build_rich(rich, faces, default, max_width, breaks_inside_words, direction, device_families, RichRooms::Gaps(&gaps));
+        if max_width.is_some() {
+            break_at_letters(&mut self.rich_layout, &self.line_letters);
+        }
+        self.lines_look_widest = widest;
+        self.room_gaps = gaps;
+    }
+
+    /// Fills `gaps` with the room each word of `rich` lacks to be as
+    /// wide as it is in the look whose room its format keeps
+    /// (`TextFormat::room_look`), each put after the first space that
+    /// follows the word. In text order.
+    ///
+    /// After the space, not the word: a word's full stop or bracket
+    /// stays against it. A word no space follows before its line's end
+    /// gets none: nothing stands after it to move.
+    ///
+    /// Each word is measured alone, in the two looks: what a letter
+    /// next to it would add or take (a pair's kerning across the word's
+    /// ends) is not counted.
+    fn fill_room_gaps(&mut self, rich: &RichInLabel<'_>, faces: &HashMap<String, Face>, default: &Option<Face>, gaps: &mut Vec<RoomGap>) {
+        gaps.clear();
+        let text: &str = rich.rich.text();
+        let label: LaidFace<'_> = LaidFace::of(faces, default, rich.font);
+        for (bytes, format) in rich.rich.spans() {
+            let format: &gogo_ui::TextFormat = rich.rich.format(format);
+            let shown: (bool, bool) = rich.style_of(format);
+            let Some(room_look) = format.room_look(shown) else { continue };
+            let face: Option<&Face> = if format.font.is_some() { face_in(faces, default, rich.face_of(format)) } else { label.face };
+            let (own, room_own): ((bool, bool), (bool, bool)) = face.map_or(((false, false), (false, false)), |face| (face.own_style(shown.0, shown.1), face.own_style(room_look.0, room_look.1)));
+            // A look the file draws moves no letter.
+            if own == room_own {
+                continue;
+            }
+            let font_size: f32 = rich.size_of(format).font_size.0;
+            let mut at: usize = bytes.start;
+            for word in text[bytes.clone()].split(char::is_whitespace) {
+                let (word_start, word_end): (usize, usize) = (at, at + word.len());
+                // The split took one space after the word.
+                at = word_end + text[word_end..bytes.end].chars().next().map_or(0, char::len_utf8);
+                if word.is_empty() {
+                    continue;
+                }
+                let Some((space_at, space)) = text[word_end..].char_indices().find(|(_, letter)| letter.is_whitespace()).map(|(offset, letter)| (word_end + offset, letter)) else { continue };
+                if space == '\n' {
+                    continue;
+                }
+                let word: &str = &text[word_start..word_end];
+                let room: f32 = self.word_width(word, font_size, LaidFace { face, is_own_bold: room_own.0, is_own_italic: room_own.1, lines: None }) - self.word_width(word, font_size, LaidFace { face, is_own_bold: own.0, is_own_italic: own.1, lines: None });
+                match gaps.last_mut() {
+                    Some(gap) if gap.at == space_at => gap.room += room,
+                    _ => gaps.push(RoomGap { at: space_at, letter_bytes: space.len_utf8(), room }),
+                }
+            }
+        }
+    }
+
+    /// How wide `word` is on a line of its own in `face` at `font_size`.
+    fn word_width(&mut self, word: &str, font_size: f32, face: LaidFace<'_>) -> f32 {
+        self.build(word, font_size, font_size, None, face, false, BaseDirection::Auto, &[]);
+        self.layout.lines().next().map_or(0.0, |line| line_width(&line))
     }
 
     /// Whether the text in `self.layout` is settled: every glyph of it
@@ -2172,6 +2477,7 @@ impl TextEngine {
             Some(rich) => self.parley.lay_out_places_rich(rich, &self.faces, &self.default_face, width, width.is_some()),
             None => self.parley.lay_out_places(text, size.font_size.0, line_height.0, width, face, width.is_some()),
         };
+        self.parley.widen_to_lines_look(&mut places.breaks);
         // A wrapping text's narrowest width costs about 1 % of its
         // lay-out, and a wrapping label that fills its row asks for it
         // right after its measure.
@@ -2236,14 +2542,24 @@ impl TextEngine {
                 if let Lines::At(width) = lines
                     && !kept.breaks.answers(width)
                 {
-                    let started: Instant = Instant::now();
-                    kept.layout.break_all_lines(width.map(|width| width.0));
-                    kept.breaks = kept.layout.breaks(width);
-                    self.layouts_changes += 1;
-                    self.work.lines_broken_again += 1;
-                    self.work.seconds_breaking_lines += started.elapsed().as_secs_f32();
+                    if takes_lines_of_a_look(face_key, rich) {
+                        let direction: BaseDirection = match groups {
+                            Groups::One(_) => BaseDirection::Auto,
+                            Groups::Many(_) => *direction.get_or_insert_with(|| text_direction(text)),
+                        };
+                        self.lay_out_group_again(group_key, &text[groups.as_slice()[index].bytes.clone()], size, width, face_key, direction, rich)
+                    } else {
+                        let started: Instant = Instant::now();
+                        kept.layout.break_all_lines(width.map(|width| width.0));
+                        kept.breaks = kept.layout.breaks(width);
+                        self.layouts_changes += 1;
+                        self.work.lines_broken_again += 1;
+                        self.work.seconds_breaking_lines += started.elapsed().as_secs_f32();
+                        (kept.layout.len() as u32, kept.breaks, kept.is_settled)
+                    }
+                } else {
+                    (kept.layout.len() as u32, kept.breaks, kept.is_settled)
                 }
-                (kept.layout.len() as u32, kept.breaks, kept.is_settled)
             } else {
                 if !is_room_made {
                     self.make_room_for(groups.as_slice(), index);
@@ -2259,7 +2575,8 @@ impl TextEngine {
                 // A copy the size of the text: the engine's own layout keeps
                 // its buffers for the next text.
                 let layout: KeptParley = if rich.is_some() { KeptParley::Rich(self.parley.rich_layout.clone()) } else { KeptParley::Plain(self.parley.layout.clone()) };
-                let group_breaks: Breaks = layout.breaks(width);
+                let mut group_breaks: Breaks = layout.breaks(width);
+                self.parley.widen_to_lines_look(&mut group_breaks);
                 let answer: (u32, Breaks, bool) = (layout.len() as u32, group_breaks, is_group_settled);
                 self.layout_text_bytes += bytes.len();
                 self.layouts.insert(group_key, KeptLayout { layout, breaks: group_breaks, is_settled: is_group_settled, text_bytes: bytes.len(), used_in_frame: self.frame });
@@ -2274,6 +2591,33 @@ impl TextEngine {
             is_settled &= is_group_settled;
         }
         LongText { key, groups, line_count, breaks, do_breaks_hold: matches!(lines, Lines::At(_)), is_settled }
+    }
+
+    /// Lays a kept group of a long text out again at `width`, in place of
+    /// the lay-out kept under `group_key`: `text` is the group's.
+    ///
+    /// Needed for a text that takes another look's lines
+    /// (`takes_lines_of_a_look`): its kept lay-out cannot break its own
+    /// lines at a new width, because that look's lines are not kept
+    /// with it.
+    ///
+    /// Returns the group's line count, its breaks and whether it is
+    /// settled, as `take_long` reads them of a kept group.
+    #[cold]
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn lay_out_group_again(&mut self, group_key: u64, text: &str, size: TextPx, width: Option<Px>, face_key: Option<&str>, direction: BaseDirection, rich: Option<&RichInLabel<'_>>) -> (u32, Breaks, bool) {
+        let started: Instant = Instant::now();
+        let is_settled: bool = self.lay_out(text, size, width, face_key, direction, rich);
+        let layout: KeptParley = if rich.is_some() { KeptParley::Rich(self.parley.rich_layout.clone()) } else { KeptParley::Plain(self.parley.layout.clone()) };
+        let mut breaks: Breaks = layout.breaks(width);
+        self.parley.widen_to_lines_look(&mut breaks);
+        let answer: (u32, Breaks, bool) = (layout.len() as u32, breaks, is_settled);
+        self.layouts.insert(group_key, KeptLayout { layout, breaks, is_settled, text_bytes: text.len(), used_in_frame: self.frame });
+        self.layouts_changes += 1;
+        self.work.texts_laid_out += 1;
+        self.work.seconds_laying_out += started.elapsed().as_secs_f32();
+        answer
     }
 
     /// Drops kept lay-outs before the groups of a long text that are not

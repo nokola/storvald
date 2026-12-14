@@ -2458,7 +2458,8 @@ pub struct Node {
     /// What the file writes of `bold=` and `italic=` on this box that
     /// shows text, baked at compile: `Node::TEXT_STYLED`,
     /// `Node::BOLD_ROOM`, `Node::ITALIC_ROOM`. 0 on a box that writes
-    /// neither. A repeat's row copies it with the node.
+    /// neither. A `Run` keeps the two room marks alone. A repeat's row
+    /// copies it with the node.
     ///
     /// Needed so a box that writes neither pays nothing for them: its
     /// font is read with no look at the two words.
@@ -2488,7 +2489,17 @@ pub struct FontStyles {
     pub font: StrId,
     /// Bold, italic, bold and italic.
     pub styled: [StrId; 3],
+    /// The keys of the font in a look, with another look's line ends
+    /// (`font_style::lines_key`), in the order of `LINES_LOOKS`. On a
+    /// page where no `when` writes `bold=` or `italic=` each is the
+    /// styled key alone: no box there takes another look's lines.
+    pub lines: [StrId; 5],
 }
+
+/// A look a text is drawn in, and the look whose line ends it takes: each
+/// (bold, italic). The five pairs `Page::lines_look` can answer, in the
+/// order `FontStyles::lines` keeps their keys.
+pub const LINES_LOOKS: [((bool, bool), (bool, bool)); 5] = [((false, false), (true, false)), ((false, true), (true, true)), ((false, true), (false, false)), ((true, true), (true, false)), ((false, true), (true, false))];
 
 pub const NO_CHOICE: u16 = u16::MAX;
 
@@ -3231,6 +3242,38 @@ impl Page {
         self.font_styles.iter().find(|styles| styles.font == font).map(|styles| styles.styled[place])
     }
 
+    /// The look whose line ends a wrapped text takes, of the looks a
+    /// box's `when`s can turn it to (`rooms`: `Node::BOLD_ROOM`,
+    /// `Node::ITALIC_ROOM`): bold when a `when` can turn it bold, and
+    /// not italic when a `when` can turn it italic. `shown`: the (bold,
+    /// italic) the text shows in now.
+    ///
+    /// Needed as one rule for the layout and every draw: a text's lines
+    /// end at the same letters in every look only when every look takes
+    /// them from the same one. Bold, because a font file's own bold is
+    /// the wider; not italic, because an italic is the narrower in most
+    /// font files.
+    ///
+    /// Returns `None` when that look is `shown`: the text ends its own
+    /// lines.
+    pub fn lines_look(shown: (bool, bool), rooms: u8) -> Option<(bool, bool)> {
+        let lines: (bool, bool) = (shown.0 || rooms & Node::BOLD_ROOM != 0, shown.1 && rooms & Node::ITALIC_ROOM == 0);
+        (lines != shown).then_some(lines)
+    }
+
+    /// The key of the plain key `font` shown in the look `shown`, its
+    /// lines ended as the look `lines` ends them
+    /// (`font_style::lines_key`), as a text of the page.
+    ///
+    /// Returns `None` for a key the page does not know as a font, and
+    /// for a pair `lines_look` never answers.
+    #[cold]
+    #[inline(never)]
+    pub fn lines_font(&self, font: StrId, shown: (bool, bool), lines: (bool, bool)) -> Option<StrId> {
+        let place: usize = LINES_LOOKS.iter().position(|pair| *pair == (shown, lines))?;
+        self.font_styles.iter().find(|styles| styles.font == font).map(|styles| styles.lines[place])
+    }
+
     /// Makes `font` a font key the page knows: its three styled keys
     /// join the page's texts (`font_styles`). A key it knows already
     /// costs a search of the few it has.
@@ -3247,9 +3290,25 @@ impl Page {
             let (base, was_bold, was_italic) = crate::font_style::split_style(self.str(font));
             (base.to_string(), was_bold, was_italic)
         };
+        // A page where no `when` turns a box bold or italic takes no
+        // look's lines: its texts hold no key for them.
+        let has_rooms: bool = self.nodes.iter().any(|node| node.text_styles & (Node::BOLD_ROOM | Node::ITALIC_ROOM) != 0);
         let mut styled = |is_bold: bool, is_italic: bool| self.intern(&crate::font_style::styled_key(&base, was_bold || is_bold, was_italic || is_italic));
         let styled: [StrId; 3] = [styled(true, false), styled(false, true), styled(true, true)];
-        self.font_styles.to_mut().push(FontStyles { font, styled });
+        // Without a room each look ends its own lines: its key is the
+        // styled key the page holds already, so nothing is allocated.
+        let mut lines: [StrId; 5] = LINES_LOOKS.map(|(shown, _)| match shown {
+            (false, false) => font,
+            (true, false) => styled[0],
+            (false, true) => styled[1],
+            (true, true) => styled[2],
+        });
+        if has_rooms {
+            for (place, (shown, of)) in LINES_LOOKS.into_iter().enumerate() {
+                lines[place] = self.intern(&crate::font_style::lines_key(&base, (was_bold || shown.0, was_italic || shown.1), (was_bold || of.0, was_italic || of.1)));
+            }
+        }
+        self.font_styles.to_mut().push(FontStyles { font, styled, lines });
     }
 
     /// `note_font` for every font key the file writes: each `font=`
@@ -3305,9 +3364,11 @@ impl Page {
                     is_counted[place] = true;
                     if is_text_box {
                         marks[index] |= Node::TEXT_STYLED;
-                        if is_when {
-                            marks[index] |= if key == PropKey::Bold { Node::BOLD_ROOM } else { Node::ITALIC_ROOM };
-                        }
+                    }
+                    // A `Run` too: its words keep the look's room in
+                    // their sentence (`TextFormat::can_turn_bold`).
+                    if is_when {
+                        marks[index] |= if key == PropKey::Bold { Node::BOLD_ROOM } else { Node::ITALIC_ROOM };
                     }
                 }
             };

@@ -9,4 +9,4 @@ Label tip wrap=true, width=fill, text=rich"Read the [guide](guide) first." {
 }
 ```
 
-A press counts on the words' letters, on every line they wrap to; a finger also counts a little above and below them. A recolor on hover lays nothing out.
+A press counts on the words' letters, on every line they wrap to; a finger also counts a little above and below them. A recolor on hover lays nothing out. A `when` that turns the words bold (`when hovered { bold=true }`) moves no word after them: each of the Run's words keeps the room of its bold letters, bold or not.

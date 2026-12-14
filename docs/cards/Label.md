@@ -10,7 +10,7 @@ Label title text="Brush size", font_size=18, font_color=text
 Label row text="Round brush", font_size=15, padding=8
 ```
 
-`bold=true` and `italic=true` turn the Label's whole text. A variable font file brings its own bold, with wider letters; any other font is drawn bold in the room its regular letters take. A Label a `when` turns bold keeps the room of its bold text, so the flip moves nothing.
+`bold=true` and `italic=true` turn the Label's whole text. A variable font file brings its own bold, with wider letters; any other font is drawn bold in the room its regular letters take. A Label a `when` turns bold keeps the room of its bold text, so the flip moves nothing; with `wrap=true` its lines end where the bold text ends them in both looks, so no word changes line.
 
 ```
 Label picked text="Files", bold=true

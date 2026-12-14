@@ -73,7 +73,7 @@ pub mod loop_test_page {
             text_themes: &[],
             task_templates: &[],
             task_tail: StaticTaskTail { first: 6, nodes: &[Node { kind: Check, type_name: StrId::new(15), name: StrId::new(0), widget: StrId::new(0), parent: NodeId::new(0), children: (7, 0), subtree_end: SubtreeEnd::new(7), placement: Placement { halign: AlignUnset, valign: AlignUnset, width: Unset, height: Unset, min_width: Epx(0.0), min_height: Epx(0.0), max_width: None, max_height: None, max_width_fill: false, max_height_fill: false, margin: [None, None, None, None], padding: [Epx(0.0), Epx(0.0), Epx(0.0), Epx(0.0)], padding_safe: [false, false, false, false], margin_safe: [false, false, false, false] }, props: (11, 0), whens: (1, 1), handlers: (0, 0), gap: 0.0, gap_fill: false, auto: NoAuto, initial_states: 0, choice: 65535, choice_place: 0, focusable: true, text_styles: 0, line: 0 }], templates: &[NodeId::new(6)], transitions: &[], prop_transitions: &[] },
-            font_styles: &[FontStyles { font: StrId::new(0), styled: [StrId::new(16), StrId::new(17), StrId::new(18)] }, FontStyles { font: StrId::new(3), styled: [StrId::new(19), StrId::new(20), StrId::new(21)] }],
+            font_styles: &[FontStyles { font: StrId::new(0), styled: [StrId::new(16), StrId::new(17), StrId::new(18)], lines: [StrId::new(0), StrId::new(17), StrId::new(17), StrId::new(18), StrId::new(17)] }, FontStyles { font: StrId::new(3), styled: [StrId::new(19), StrId::new(20), StrId::new(21)], lines: [StrId::new(3), StrId::new(20), StrId::new(20), StrId::new(21), StrId::new(20)] }],
             slices: &super::super::SLICES,
         };
     }
@@ -195,7 +195,7 @@ pub mod gogo_edit_bar {
             text_themes: &[],
             task_templates: &[],
             task_tail: StaticTaskTail { first: 6, nodes: &[Node { kind: Check, type_name: StrId::new(18), name: StrId::new(0), widget: StrId::new(0), parent: NodeId::new(0), children: (7, 0), subtree_end: SubtreeEnd::new(7), placement: Placement { halign: AlignUnset, valign: AlignUnset, width: Unset, height: Unset, min_width: Epx(0.0), min_height: Epx(0.0), max_width: None, max_height: None, max_width_fill: false, max_height_fill: false, margin: [None, None, None, None], padding: [Epx(0.0), Epx(0.0), Epx(0.0), Epx(0.0)], padding_safe: [false, false, false, false], margin_safe: [false, false, false, false] }, props: (34, 0), whens: (12, 1), handlers: (0, 0), gap: 0.0, gap_fill: false, auto: NoAuto, initial_states: 0, choice: 65535, choice_place: 0, focusable: true, text_styles: 0, line: 0 }], templates: &[NodeId::new(6)], transitions: &[], prop_transitions: &[] },
-            font_styles: &[FontStyles { font: StrId::new(0), styled: [StrId::new(20), StrId::new(21), StrId::new(22)] }],
+            font_styles: &[FontStyles { font: StrId::new(0), styled: [StrId::new(20), StrId::new(21), StrId::new(22)], lines: [StrId::new(0), StrId::new(21), StrId::new(21), StrId::new(22), StrId::new(21)] }],
             slices: &super::super::SLICES,
         };
     }

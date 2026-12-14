@@ -2055,3 +2055,63 @@ fn a_documents_task_check_is_whole_pixels_from_its_blocks_letters() {
     assert_eq!(steps.len(), 3, "each task's block is drawn: {steps:?}");
     assert!(steps.iter().all(|step| *step == steps[0]), "each Check's corner from its block's, and its size, in pixels: {steps:?}");
 }
+
+/// How many glyphs each line of `quads` holds, top line first: a text
+/// read left to right, so a glyph left of the one before it starts a
+/// line.
+fn glyphs_a_line(quads: &[GlyphQuad]) -> Vec<usize> {
+    let mut lines: Vec<usize> = Vec::new();
+    for (index, quad) in quads.iter().enumerate() {
+        if index == 0 || quad.x < quads[index - 1].x {
+            lines.push(0);
+        }
+        *lines.last_mut().expect("a line was pushed") += 1;
+    }
+    lines
+}
+
+/// A wrapped text whose key ends its lines as its bold look does
+/// (`gogo_ui::font_style::lines_key`) is drawn in its regular letters,
+/// each line ended where the bold text ends it: a text short enough to
+/// keep its places alone, and one long enough to keep its lay-out.
+/// Its measure is as wide as the bold text's, at the first width and at
+/// a second one. A face with no bold of its own ends its own lines.
+///
+/// Red when the regular text ends its own lines (a word more fits on a
+/// line than in bold, so the word changes line when the text turns
+/// bold), and when a second width breaks the kept lay-out's own lines.
+#[test]
+fn a_text_takes_its_line_ends_from_its_bold_look() {
+    let mut e: TextEngine = engine_with_variable_fonts();
+    let lines: String = gogo_ui::font_style::lines_key("Sora", (false, false), (true, false));
+    for words in ["The quick brown fox jumps over the lazy dog", "The quick brown fox jumps over the lazy dog and runs on, far past the hill, to where the next line ends"] {
+        // A width at which the bold text ends a line one word sooner
+        // than the regular text.
+        let width: Px = (200..700).map(|width| Px(width as f32)).find(|width| glyphs_a_line(&e.shape(words, px(24.0), Some(*width), Some("Sora"), Px(0.0), Px(0.0), *width, 0)) != glyphs_a_line(&e.shape(words, px(24.0), Some(*width), Some("Sora#bold"), Px(0.0), Px(0.0), *width, 0))).expect("some width folds the two apart");
+        let shape = |e: &mut TextEngine, font: &str, width: Px| e.shape(words, px(24.0), Some(width), Some(font), Px(0.0), Px(0.0), width, 0);
+        let (regular, bold, taken): (Vec<GlyphQuad>, Vec<GlyphQuad>, Vec<GlyphQuad>) = (shape(&mut e, "Sora", width), shape(&mut e, "Sora#bold", width), shape(&mut e, &lines, width));
+        assert_ne!(glyphs_a_line(&regular), glyphs_a_line(&bold), "{words:?} at {width}");
+        assert_eq!(glyphs_a_line(&taken), glyphs_a_line(&bold), "each line holds the letters the bold line holds: {words:?} at {width}");
+        // A letter's quad is a pixel wider or narrower by where it
+        // stands between two pixels: the sums tell the two looks apart.
+        let ink = |quads: &[GlyphQuad]| quads.iter().map(|quad| quad.w.0).sum::<f32>();
+        assert!((ink(&taken) - ink(&regular)).abs() < (ink(&bold) - ink(&regular)) / 4.0, "in the regular letters: {} regular, {} bold, {} taken", ink(&regular), ink(&bold), ink(&taken));
+        assert_eq!(e.measure(words, px(24.0), Some(width), Some(&lines)), e.measure(words, px(24.0), Some(width), Some("Sora#bold")), "the room of the look whose lines it takes");
+        // Another width: the lines are the bold text's there too.
+        let narrower: Px = width - Px(60.0);
+        assert_eq!(glyphs_a_line(&shape(&mut e, &lines, narrower)), glyphs_a_line(&shape(&mut e, "Sora#bold", narrower)), "{words:?} at {narrower}");
+        assert_eq!(e.measure(words, px(24.0), Some(narrower), Some(&lines)).h, e.measure(words, px(24.0), Some(narrower), Some("Sora#bold")).h);
+        // One line: nothing to take.
+        assert_eq!(e.measure(words, px(24.0), None, Some(&lines)), e.measure(words, px(24.0), None, Some("Sora")));
+    }
+    // Roboto's bold is drawn and moves no letter: its own lines.
+    let roboto: &str = "assets/Fonts/Roboto Regular.ttf";
+    let words: &str = "The quick brown fox jumps over the lazy dog";
+    let roboto_lines: String = gogo_ui::font_style::lines_key(roboto, (false, false), (true, false));
+    let places = |quads: Vec<GlyphQuad>| quads.iter().map(|quad| (quad.x, quad.y)).collect::<Vec<(Px, Px)>>();
+    assert_eq!(places(e.shape(words, px(24.0), Some(Px(200.0)), Some(&roboto_lines), Px(0.0), Px(0.0), Px(200.0), 0)), places(e.shape(words, px(24.0), Some(Px(200.0)), Some(roboto), Px(0.0), Px(0.0), Px(200.0), 0)));
+    // The italic look with the bold look's lines: the style still reads
+    // off the key's end.
+    let italic_lines: String = gogo_ui::font_style::lines_key("Sora", (false, true), (true, false));
+    assert_eq!(glyphs_a_line(&e.shape(words, px(24.0), Some(Px(300.0)), Some(&italic_lines), Px(0.0), Px(0.0), Px(300.0), 0)), glyphs_a_line(&e.shape(words, px(24.0), Some(Px(300.0)), Some("Sora#bold"), Px(0.0), Px(0.0), Px(300.0), 0)));
+}

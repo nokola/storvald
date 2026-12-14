@@ -175,3 +175,45 @@ fn a_box_with_no_text_takes_no_bold() {
     let said: String = format!("{:?}", compiled.diags);
     assert!(has_errors(&compiled.diags) && said.contains("a word of a box that shows text"), "{said}");
 }
+
+/// A wrapped Label whose `when` turns its words bold is drawn in a key
+/// that ends its lines as its bold look does
+/// (`gogo_ui::font_style::lines_key`) while its words are regular, and
+/// in the bold key once picked: a text engine then ends both looks'
+/// lines at the same letters (docs/todo-richtext.md, RT26). Its box is
+/// the same in both. A Label of one line has no line to end, and keeps
+/// its plain key.
+///
+/// Red when a wrapped Label is drawn in its plain key: its regular
+/// words end their own lines, and a word changes line when the Label
+/// turns bold.
+#[test]
+fn a_wrapped_label_a_when_turns_bold_takes_its_bold_looks_lines() {
+    let mut shown: Shown = Shown::of(
+        r#"
+theme {
+    font = "res://a.ttf"
+}
+style Note {
+    when selected bold=true
+}
+View v {
+    Column c width=95, valign=top, halign=left {
+        Label folded .Note text="aaaa bbbb cccc", font_size=20, wrap=true, width=fill
+        Label line .Note text="aaaa bbbb", font_size=20
+    }
+}
+"#,
+    );
+    assert_eq!(shown.font_of("aaaa bbbb cccc"), "res://a.ttf#lines-bold", "regular letters, the bold look's lines");
+    assert_eq!(shown.font_of("aaaa bbbb"), "res://a.ttf", "one line: nothing to take");
+    let at_rest: (RectEpx, RectEpx) = (shown.rect("folded"), shown.rect("line"));
+    for name in ["folded", "line"] {
+        let node = shown.page.find(name).unwrap();
+        shown.runtime.set_state(node, SELECTED, true);
+    }
+    shown.frame();
+    assert_eq!(shown.font_of("aaaa bbbb cccc"), "res://a.ttf#bold", "the look its lines are taken from: its own lines");
+    assert_eq!(shown.font_of("aaaa bbbb"), "res://a.ttf#bold");
+    assert_eq!((shown.rect("folded"), shown.rect("line")), at_rest, "no box moved or grew");
+}

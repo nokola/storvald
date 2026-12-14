@@ -255,3 +255,46 @@ fn a_hot_reload_carries_a_page_value() {
     assert_eq!(rt.text_of(&new_page, id(&new_page, "plain")), Some("draft.md"));
     assert_eq!(rt.text_of(&new_page, id(&new_page, "saved")), Some("Saved to draft.md in your docs."));
 }
+
+/// A `Run` a `when` can turn bold or italic says so in its format,
+/// bold or not (`TextFormat::can_turn_bold`): a text engine keeps its
+/// words the room of that look (docs/todo-richtext.md, RT26). A `Run`
+/// whose bold is written outright keeps none.
+///
+/// Red when a `Run`'s `when` reaches no format: its words take the room
+/// of the look they show in, and a link that turns bold under the mouse
+/// pushes the words after it.
+#[test]
+fn a_run_a_when_can_turn_bold_keeps_that_looks_room() {
+    let mut page: Page = built(
+        r#"
+style Link {
+    when selected bold=true
+}
+View v {
+    Label saved text=rich"see [the docs](docs), [the notes](notes) and [more](more)" {
+        Run docs .Link
+        Run notes bold=true
+        Run more {
+            when selected italic=true
+        }
+    }
+}
+"#,
+    );
+    let mut rt: Runtime = Runtime::new(&page);
+    let mut kept: KeptFrame = KeptFrame::default();
+    let _ = frame(&mut kept, &mut rt, &mut page);
+    let formats = |rt: &Runtime, page: &Page| words(rt.rich_of(page, id(page, "saved")).expect("a rich text")).into_iter().map(|(_, format)| format).collect::<Vec<TextFormat>>();
+    let at_rest: Vec<TextFormat> = formats(&rt, &page);
+    assert_eq!(at_rest[1], TextFormat { can_turn_bold: true, ..TextFormat::PLAIN }, "the docs: regular, its bold room kept");
+    assert_eq!(at_rest[3], TextFormat { is_bold: true, ..TextFormat::PLAIN }, "the notes: bold outright, no room to keep");
+    assert_eq!(at_rest[5], TextFormat { can_turn_italic: true, ..TextFormat::PLAIN }, "more");
+    assert_eq!(at_rest[5].room_look((false, false)), None, "upright is the look whose room an italic `when` keeps");
+    assert_eq!(at_rest[1].room_look((false, false)), Some((true, false)));
+    rt.set_state(id(&page, "docs"), gogo_ui::runtime::SELECTED, true);
+    let _ = frame(&mut kept, &mut rt, &mut page);
+    let picked: TextFormat = formats(&rt, &page)[1].clone();
+    assert_eq!(picked, TextFormat { is_bold: true, can_turn_bold: true, ..TextFormat::PLAIN }, "picked: bold, in the look whose room it keeps");
+    assert_eq!(picked.room_look((true, false)), None);
+}

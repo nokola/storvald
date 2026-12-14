@@ -5132,9 +5132,13 @@ impl Runtime {
             // A `Run` with `url=` or `on:activate=` is pressed where its
             // words are drawn.
             let tap: Option<Tap> = (self.resolved.prop(page, run, PropKey::Url).is_some() || crate::input::event_action(page, run, "activate").is_some()).then_some(Tap::Run(run));
-            (font, font_size.map(|size| size.0.to_bits()), is_bold, is_italic, is_underlined, color.map(|c| c.0), background.map(|c| c.0), tap).hash(&mut hasher);
+            // A `when` of the `Run` can turn its words bold or italic:
+            // they keep that look's room (`TextFormat::can_turn_bold`).
+            let rooms: u8 = page.nodes[run].text_styles;
+            let (can_turn_bold, can_turn_italic): (bool, bool) = (rooms & Node::BOLD_ROOM != 0, rooms & Node::ITALIC_ROOM != 0);
+            (font, font_size.map(|size| size.0.to_bits()), is_bold, is_italic, is_underlined, color.map(|c| c.0), background.map(|c| c.0), tap, rooms).hash(&mut hasher);
             let font: Option<FontKey> = font.map(|font| self.run_font(page, font));
-            self.run_formats.push((name, TextFormat { font, font_size, is_bold, is_italic, color, is_underlined, is_struck_through: false, background, is_isolated: false, tap, style: None }));
+            self.run_formats.push((name, TextFormat { font, font_size, is_bold, is_italic, can_turn_bold, can_turn_italic, color, is_underlined, is_struck_through: false, background, is_isolated: false, tap, style: None }));
         }
         hasher.finish()
     }
@@ -7102,10 +7106,35 @@ impl Resolved {
             return font;
         }
         let (font, is_bold, is_italic): (Option<StrId>, bool, bool) = self.styled_font(page, node, font);
+        let rooms: u8 = page.nodes[node].text_styles & (Node::BOLD_ROOM | Node::ITALIC_ROOM);
+        if rooms != 0
+            && let Some(lines) = self.lines_font(page, node, font, (is_bold, is_italic), rooms)
+        {
+            return Some(lines);
+        }
         if !(is_bold || is_italic) {
             return font;
         }
         page.styled_font(font.unwrap_or(NO_STR), is_bold, is_italic).or(font)
+    }
+
+    /// The key a wrapped text of `node` is drawn in when its lines end
+    /// as another look's do (`Page::lines_look`): `font`, the node's
+    /// plain key, in the look `shown`, with that look's lines ending.
+    ///
+    /// Needed so a wrapped text that a `when` turns bold keeps every
+    /// word on its line: each look ends its lines where the widest one
+    /// does.
+    ///
+    /// Returns `None` for a text with `wrap` off, which has no line to
+    /// end, and for a text shown in the look its lines are taken from.
+    #[cold]
+    #[inline(never)]
+    fn lines_font(&self, page: &Page, node: NodeId, font: Option<StrId>, shown: (bool, bool), rooms: u8) -> Option<StrId> {
+        if self.bool_by_id(page, node, PropKey::Wrap) != Some(true) {
+            return None;
+        }
+        page.lines_font(font.unwrap_or(NO_STR), shown, Page::lines_look(shown, rooms)?)
     }
 
     /// `font` with no style from the node's `bold=` and `italic=`.
