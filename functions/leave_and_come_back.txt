@@ -1,4 +1,4 @@
-# `leave_and_come_back` at commit b22f28332c8c6a8d52b4e70e4449926bba264ec5: instructions by function, 100264 in all.
+# `leave_and_come_back` at commit 7bd5b7ccd6dcf87825abc480f0231e813a9cffbe: instructions by function, 100285 in all.
 # A function's own code only: what it calls is counted at the called function.
 10719 _int_free_merge_chunk
 7832 free
@@ -40,12 +40,12 @@
 617 <alloc::vec::Vec<gogo_ui::anim::Player> as core::ops::drop::Drop>::drop
 573 <gogo_ui::runtime::Resolved>::follow
 560 roundf
-546 <gogo_ui::layout::LayoutCache>::patch
+552 <gogo_ui::layout::LayoutCache>::patch
 520 <turbodot::pages::PageUi>::root_pose
 501 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 439 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
+423 <gogo_ui::runtime::Runtime>::frame_retained
 422 <gogo_ui::runtime::Runtime>::play_hook_on_drawn_nodes
-420 <gogo_ui::runtime::Runtime>::frame_retained
 418 <turbodot::pages::PageStack>::get
 375 <gogo_ui::layout::LayoutCache>::run
 363 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
@@ -83,8 +83,8 @@
 98 <turbodot::program::Program<storvald_perf::AppState>>::free
 90 <gogo_ui::page::Page>::prop_by_id
 88 <turbodot::pages::PageStack>::get_mut
+87 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 76 core::ptr::drop_glue::<gogo_ui::rich::RichText>
-75 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 72 gogo_ui::layout::sym_diff_nodes
 70 core::ptr::drop_glue::<gogo_ui::layout::LayoutCache>
 66 core::ptr::drop_glue::<gogo_ui::layout::LookCopy>
