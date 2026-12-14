@@ -1,10 +1,10 @@
-# `first_frame_of_controls_page` at commit 7bd5b7ccd6dcf87825abc480f0231e813a9cffbe: instructions by function, 4292161 in all.
+# `first_frame_of_controls_page` at commit 08e1ad465d5e628d53d2a7ac9dcedb915c7c6dab: instructions by function, 4291369 in all.
 # A function's own code only: what it calls is counted at the called function.
 423232 <gogo_ui::page::Page>::kind_default::{closure#0}
 329481 <gogo_ui::page::Page>::prop_by_id
 288100 <gogo_ui::runtime::Resolved>::override_of_by_id
 241390 <gogo_ui::runtime::Resolved>::prop_by_id
-134043 __memcpy_avx_unaligned_erms
+133347 __memcpy_avx_unaligned_erms
 129964 <parley_engine::shape::shaper::Shaper>::shape_text::<core::iter::sources::from_fn::FromFn<parley::shape::shape_text<()>::{closure#1}>, parley::shape::FontSelector<()>>
 120346 parley_engine::analysis::analyze_text
 85047 gogo_ui::draw::walk'2
@@ -113,9 +113,9 @@
 6200 <fontique::collection::Inner>::fallback_families::<fontique::fallback::FallbackKey>
 6076 <parley::resolve::ResolveContext>::resolve_property::<()>
 5952 <fontique::family_name::FamilyNameMap>::get
-5842 __memcmp_avx2_movbe
 5828 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
 5750 <gogo_ui::layout::Lay>::reveal
+5746 __memcmp_avx2_movbe
 5580 <fontique::collection::query::QueryState>::clear
 5394 <parley::layout::line_break::BreakLines<u16>>::reset_line
 5276 gogo_ui::draw::push_shown

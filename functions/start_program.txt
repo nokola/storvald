@@ -1,8 +1,8 @@
-# `start_program` at commit 7bd5b7ccd6dcf87825abc480f0231e813a9cffbe: instructions by function, 715606 in all.
+# `start_program` at commit 08e1ad465d5e628d53d2a7ac9dcedb915c7c6dab: instructions by function, 715642 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
 28058 _int_malloc
-23334 __memcpy_avx_unaligned_erms
+23370 __memcpy_avx_unaligned_erms
 23082 <parley_engine::shape::shaper::Shaper>::shape_text::<core::iter::sources::from_fn::FromFn<parley::shape::shape_text<()>::{closure#1}>, parley::shape::FontSelector<()>>
 22457 parley_engine::analysis::analyze_text
 19947 <gogo_ui::page::Page>::kind_default::{closure#0}
