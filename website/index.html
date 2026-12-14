@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Storvald — free, open source AI-native 2D engine</title>
+<meta name="description" content="Storvald is a free, open source AI-native 2D engine for Android and Windows. Build games and apps without giving up the craft.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20100%20100%22%3E%3Crect%20width%3D%22100%22%20height%3D%22100%22%20rx%3D%2222%22%20fill%3D%22%230A0D18%22/%3E%3Cg%20transform%3D%22translate%2810%208%29%20scale%280.8%29%22%3E%3Cpath%20fill%3D%22%23FFFFFF%22%20fill-rule%3D%22evenodd%22%20d%3D%22M49%205%20L57.79%2025.75%20Q61.5%2034.5%2070.25%2038.21%20L91%2047%20L70.25%2055.79%20Q61.5%2059.5%2057.79%2068.25%20L49%2089%20L40.21%2068.25%20Q36.5%2059.5%2027.75%2055.79%20L7%2047%20L27.75%2038.21%20Q36.5%2034.5%2040.21%2025.75%20Z%20M49%2033.4%20Q45.5%2043.5%2036.1%2047%20Q45.5%2050.5%2049%2060.6%20Q52.5%2050.5%2061.9%2047%20Q52.5%2043.5%2049%2033.4%20Z%22/%3E%3Cpath%20fill%3D%22%23FFFFFF%22%20d%3D%22M33%2062.6%20C39.5%2066.5%2035.5%2080.5%2020.4%2092.8%20Q24.85%2076.93%2033%2062.6%20Z%22/%3E%3C/g%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&amp;family=JetBrains+Mono:wght@400;500;700&amp;family=Inter:wght@600;700&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#3FD0FF}a:hover{color:#9BE7FF}
+button,input{font:inherit}
+button{cursor:pointer}
+@keyframes sv-blink{50%{opacity:0}}
+.sv-caret{animation:sv-blink 1.1s steps(1) infinite}
+@media (prefers-reduced-motion: reduce){.sv-caret{animation:none}}
+</style>
+</head>
+<body>
+<div style="box-sizing: border-box; background: #0A0D18; color: #E6EAF5; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 16px">
+
+<header style="border-bottom: 2px solid #222B48; background: #0C1020">
+<div style="max-width: 1424px; margin: 0 auto; box-sizing: border-box; padding: 12px 32px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 32px">
+<a href="#top" style="display: flex; align-items: center; gap: 10px; color: #F4F6FB; text-decoration: none; min-height: 44px">
+<svg width="36" height="36" viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="sv-streak-h" gradientUnits="userSpaceOnUse" x1="65.4" y1="28.4" x2="81.2" y2="5.5"><stop offset="0" style="stop-color: #FFFFFF; stop-opacity: 0.55"></stop><stop offset="1" style="stop-color: #FFFFFF; stop-opacity: 0"></stop></linearGradient></defs><path fill="#FFFFFF" style="fill-rule: evenodd" d="M49 5 L57.79 25.75 Q61.5 34.5 70.25 38.21 L91 47 L70.25 55.79 Q61.5 59.5 57.79 68.25 L49 89 L40.21 68.25 Q36.5 59.5 27.75 55.79 L7 47 L27.75 38.21 Q36.5 34.5 40.21 25.75 Z M49 33.4 Q45.5 43.5 36.1 47 Q45.5 50.5 49 60.6 Q52.5 50.5 61.9 47 Q52.5 43.5 49 33.4 Z"></path><path fill="#FFFFFF" d="M33 62.6 C39.5 66.5 35.5 80.5 20.4 92.8 Q24.85 76.93 33 62.6 Z"></path><path fill="url(#sv-streak-h)" d="M63.75 27.26 Q64.04 30.38 67.05 29.54 L81.69 5.84 L80.71 5.16 Z"></path></svg>
+<span style="font-family: 'Inter', system-ui, sans-serif; font-weight: 700; font-size: 24px; letter-spacing: -0.01em">Storvald</span>
+</a>
+<nav aria-label="Main" style="display: flex; flex-wrap: wrap; gap: 4px 24px; font-family: 'Silkscreen', monospace; font-size: 13px">
+<a href="#why" style="display: flex; align-items: center; min-height: 44px; color: #8C96B8; text-decoration: none">WHY</a>
+<a href="#details" style="display: flex; align-items: center; min-height: 44px; color: #8C96B8; text-decoration: none">DETAILS</a>
+<a href="#decisions" style="display: flex; align-items: center; min-height: 44px; color: #8C96B8; text-decoration: none">DECISIONS</a>
+<a href="#inside" style="display: flex; align-items: center; min-height: 44px; color: #8C96B8; text-decoration: none">WHAT YOU GET</a>
+</nav>
+<a href="#download" style="margin-left: auto; display: flex; align-items: center; min-height: 44px; padding: 0 18px; background: #FF5FAE; color: #0A0D18; text-decoration: none; border-radius: 3px; font-family: 'Silkscreen', monospace; font-size: 13px; font-weight: 700">DOWNLOAD</a>
+</div>
+</header>
+
+<section id="top" aria-label="Intro" style="max-width: 1424px; margin: 0 auto; box-sizing: border-box; padding: 88px 32px 96px; display: flex; flex-direction: column; gap: 44px">
+<div style="display: flex; flex-direction: column; gap: 22px">
+<p style="margin: 0; font-family: 'Silkscreen', monospace; font-weight: 700; font-size: 76px; line-height: 1.02; letter-spacing: 0.01em">PLAYER <span style="color: #3FD0FF">TWO</span> HAS JOINED</p>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 56px">
+<div style="flex: 1 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 28px; padding-top: 8px">
+<div style="display: flex; flex-direction: column; gap: 6px; max-width: 640px">
+<h1 style="margin: 0; font-size: 22px; line-height: 1.5; font-weight: 500; color: #F4F6FB">Storvald is a free, open source AI-native 2D engine for Android and Windows.</h1>
+<p style="margin: 0; font-size: 20px; line-height: 1.6; color: #C3CAE0">Build games and apps without giving up the craft.</p>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+<a href="#download" style="display: flex; align-items: center; min-height: 52px; padding: 0 22px; background: #FF5FAE; color: #0A0D18; text-decoration: none; border-radius: 3px; font-family: 'Silkscreen', monospace; font-size: 15px; font-weight: 700">DOWNLOAD FOR WINDOWS</a>
+<a href="#download" style="display: flex; align-items: center; min-height: 52px; padding: 0 22px; border: 2px solid #FF5FAE; box-sizing: border-box; color: #FF5FAE; text-decoration: none; border-radius: 3px; font-family: 'Silkscreen', monospace; font-size: 15px">MACOS</a>
+</div></div>
+
+<div aria-label="Example conversation between the operator and the computer" role="group" style="flex: 1 1 440px; min-width: 0; background: #0C1020; border: 2px solid #222B48; border-radius: 6px; padding: 26px 28px; display: flex; flex-direction: column; gap: 18px; box-shadow: 0 40px 80px -40px rgba(63, 208, 255, 0.35)">
+<div style="display: flex; flex-direction: column; gap: 4px"><span style="font-family: 'Silkscreen', monospace; font-size: 12px; letter-spacing: 0.04em; color: #FF5FAE">OPERATOR</span><span style="font-size: 20px; line-height: 1.45; color: #E6EAF5">I have an idea.</span></div>
+<div style="display: flex; flex-direction: column; gap: 4px"><span style="font-family: 'Silkscreen', monospace; font-size: 12px; letter-spacing: 0.04em; color: #9BE7FF">COMPUTER</span><span style="font-size: 20px; line-height: 1.45; color: #C9F1FF">I have a few.</span></div>
+<div style="display: flex; flex-direction: column; gap: 4px"><span style="font-family: 'Silkscreen', monospace; font-size: 12px; letter-spacing: 0.04em; color: #FF5FAE">OPERATOR</span><span style="font-size: 20px; line-height: 1.45; color: #E6EAF5">My name goes on the result.</span></div>
+<div style="display: flex; flex-direction: column; gap: 4px"><span style="font-family: 'Silkscreen', monospace; font-size: 12px; letter-spacing: 0.04em; color: #9BE7FF">COMPUTER</span><span style="font-size: 20px; line-height: 1.45; color: #C9F1FF">Then let's make it good. <span aria-hidden="true" class="sv-caret" style="display: inline-block; width: 11px; height: 22px; vertical-align: -3px; margin-left: 4px; background: #3FD0FF"></span></span></div>
+</div>
+</div>
+</section>
+
+<section id="why" aria-label="Why Storvald" style="background: #0C1020; border-top: 2px solid #222B48; border-bottom: 2px solid #222B48">
+<div style="max-width: 1424px; margin: 0 auto; box-sizing: border-box; padding: 80px 32px; display: flex; flex-wrap: wrap; gap: 20px">
+<div style="flex: 1 1 100%; box-sizing: border-box; margin-bottom: 60px; border: 2px solid #3FD0FF; border-radius: 6px; padding: 48px; background: rgba(63, 208, 255, 0.05); display: flex; flex-wrap: wrap; align-items: center; gap: 32px 64px">
+<div style="flex: 1 1 360px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+<h2 style="margin: 0; font-family: 'Silkscreen', monospace; font-weight: 700; font-size: 48px; line-height: 1.05">AI-NATIVE ENGINE</h2>
+</div>
+<dl style="flex: 1 1 520px; min-width: 0; margin: 0; display: flex; flex-direction: column; gap: 22px">
+<div style="display: flex; flex-direction: column; gap: 6px; padding-left: 18px; border-left: 3px solid #3FD0FF">
+<dt style="display: flex; align-items: center; gap: 10px; font-family: 'Silkscreen', monospace; font-size: 13px; letter-spacing: 0.04em; color: #3FD0FF">AI-NATIVE ENGINE</dt>
+<dd style="margin: 0; font-size: 17px; line-height: 1.6; color: #E6EAF5">An environment designed around expressing intent, maintaining context, delegating implementation, inspecting results, and refining the outcome.</dd>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding-left: 18px; border-left: 3px solid #2A3456">
+<dt style="font-family: 'Silkscreen', monospace; font-size: 13px; letter-spacing: 0.04em; color: #8C96B8">AI-ASSISTED ENGINE</dt>
+<dd style="margin: 0; font-size: 17px; line-height: 1.6; color: #8C96B8">A traditional development environment where AI helps you manipulate its UI, scripts, scenes, and resources.</dd>
+</div>
+</dl>
+</div>
+<div style="flex: 1 1 360px; box-sizing: border-box; padding: 28px; background: #0F1322; border: 2px solid #222B48; border-top: 4px solid #FF5FAE; border-radius: 6px; display: flex; flex-direction: column; gap: 14px">
+<span style="font-family: 'Silkscreen', monospace; font-size: 14px; color: #FF5FAE">01</span>
+<h2 style="margin: 0; font-family: 'Silkscreen', monospace; font-weight: 700; font-size: 30px; line-height: 1.15">BUILD QUALITY SOFTWARE</h2>
+<p style="margin: 0; font-size: 17px; line-height: 1.6; color: #C3CAE0">Ship code that holds up to review. Catch slop before it lands.</p>
+</div>
+<div style="flex: 1 1 360px; box-sizing: border-box; padding: 28px; background: #0F1322; border: 2px solid #222B48; border-top: 4px solid #3FD0FF; border-radius: 6px; display: flex; flex-direction: column; gap: 14px">
+<span style="font-family: 'Silkscreen', monospace; font-size: 14px; color: #9BE7FF">02</span>
+<h2 style="margin: 0; font-family: 'Silkscreen', monospace; font-weight: 700; font-size: 30px; line-height: 1.15">PRIDE IN CRAFTSMANSHIP</h2>
+<p style="margin: 0; font-size: 17px; line-height: 1.6; color: #C3CAE0">Together, you and AI create what neither could alone.</p>
+</div>
+<div style="flex: 1 1 360px; box-sizing: border-box; padding: 28px; background: #0F1322; border: 2px solid #222B48; border-top: 4px solid #FF5FAE; border-radius: 6px; display: flex; flex-direction: column; gap: 14px">
+<span style="font-family: 'Silkscreen', monospace; font-size: 14px; color: #FF5FAE">03</span>
+<h2 style="margin: 0; font-family: 'Silkscreen', monospace; font-weight: 700; font-size: 30px; line-height: 1.15">PERFORMANCE, UNDERSTANDING, JOY</h2>
+<p style="margin: 0; font-size: 17px; line-height: 1.6; color: #C3CAE0">Build fast software you understand, and enjoy making it.</p>
+</div>
+</div>
+</section>
+
+<section id="not" aria-label="What Storvald is not" style="max-width: 1424px; margin: 0 auto; box-sizing: border-box; padding: 104px 32px 0">
+<div style="border: 2px solid #FF5FAE; border-radius: 6px; padding: 48px; background: rgba(255, 95, 174, 0.05); display: flex; flex-wrap: wrap; align-items: center; gap: 32px 64px">
+<div style="flex: 1 1 440px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+<div style="font-family: 'Silkscreen', monospace; font-size: 13px; letter-spacing: 0.06em; color: #FF5FAE">WHAT STORVALD IS NOT</div>
+<h2 style="margin: 0; font-family: 'Silkscreen', monospace; font-weight: 700; font-size: 48px; line-height: 1.05">NOT A VIBE-CODING TOOL</h2>
+</div>
+<div style="flex: 1 1 440px; min-width: 0; display: flex; flex-direction: column; gap: 18px">
+<p style="margin: 0; font-size: 18px; line-height: 1.6; color: #C3CAE0">You have to stay with the AI and co-design the project, craft and improve the whole way. AI can help. You still have to put in the time for quality.</p>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; padding-top: 18px; border-top: 1px solid rgba(255, 95, 174, 0.35)">
+<span style="font-family: 'Silkscreen', monospace; font-weight: 700; font-size: 24px; line-height: 1.2; color: #FF5FAE">QUALITY TAKES TIME.</span>
+<a href="#download" style="display: flex; align-items: center; min-height: 44px; padding: 0 16px; background: #FF5FAE; color: #0A0D18; text-decoration: none; border-radius: 3px; font-family: 'Silkscreen', monospace; font-size: 13px; font-weight: 700">GET STORVALD ▸</a>
+</div>
+</div>
+</div>
+</section>
+
+<section id="details" aria-label="Details matter" style="max-width: 1424px; margin: 0 auto; box-sizing: border-box; padding: 112px 32px; display: flex; flex-wrap: wrap; align-items: center; gap: 56px">
+<div style="flex: 1 1 480px; min-width: 0; display: flex; flex-direction: column; gap: 22px">
+<h2 style="margin: 0; font-family: 'Silkscreen', monospace; font-weight: 700; font-size: 52px; line-height: 1.05">DETAILS MATTER</h2>
+<p style="margin: 0; max-width: 540px; font-size: 18px; line-height: 1.6; color: #C3CAE0">Say a rule once and every agent follows it, every session.</p>
+<div style="display: flex; flex-wrap: wrap; gap: 8px 20px; font-family: 'Silkscreen', monospace; font-size: 12px; color: #8C96B8">
+<span style="display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 10px; height: 10px; background: #FF5FAE"></span>YOU WROTE</span>
+<span style="display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 10px; height: 10px; background: #3FD0FF"></span>AN AGENT LEARNED</span>
+</div>
+</div>
+<div style="flex: 1 1 480px; min-width: 0; background: #0F1322; border: 2px solid #222B48; border-radius: 6px; padding: 24px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; justify-content: space-between; gap: 12px; font-family: 'Silkscreen', monospace; font-size: 12px; letter-spacing: 0.06em; color: #8C96B8"><span>SKARNHOLLOW SIEGE</span><span>PROJECT MEMORY</span></div>
+<div style="display: flex; align-items: flex-start; gap: 12px; line-height: 1.5"><span style="flex: 0 0 52px; margin-top: 3px; text-align: center; font-family: 'Silkscreen', monospace; font-size: 10px; line-height: 1; padding: 3px 0; background: #FF5FAE; color: #0A0D18">YOU</span><span>Phone first: no hidden gestures, no modes.</span></div>
+<div style="display: flex; align-items: flex-start; gap: 12px; line-height: 1.5"><span style="flex: 0 0 52px; margin-top: 3px; text-align: center; font-family: 'Silkscreen', monospace; font-size: 10px; line-height: 1; padding: 3px 0; background: #FF5FAE; color: #0A0D18">YOU</span><span>Boss fights stay under three minutes.</span></div>
+<div style="display: flex; align-items: flex-start; gap: 12px; line-height: 1.5"><span style="flex: 0 0 52px; margin-top: 3px; text-align: center; font-family: 'Silkscreen', monospace; font-size: 10px; line-height: 1; padding: 3px 0; background: #3FD0FF; color: #0A0D18">AGENT</span><span style="color: #9BE7FF">Hit-flash only on landing hits, never on other events.</span></div>
+<div style="display: flex; align-items: flex-start; gap: 12px; line-height: 1.5"><span style="flex: 0 0 52px; margin-top: 3px; text-align: center; font-family: 'Silkscreen', monospace; font-size: 10px; line-height: 1; padding: 3px 0; background: #3FD0FF; color: #0A0D18">AGENT</span><span style="color: #9BE7FF">Every boss attack winds up for 0.4 s before it lands.</span></div>
+<div style="margin-top: 6px; padding-top: 14px; border-top: 1px solid #222B48; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 14px; color: #8C96B8"><span style="font-family: 'Silkscreen', monospace; font-size: 11px; color: #FF5FAE">YOU PINNED</span><span>Boss fights must feel fair on a 6-inch screen.</span></div>
+</div>
+</section>
+
+<section id="decisions" aria-label="Get guided through decisions" style="background: #0C1020; border-top: 2px solid #222B48; border-bottom: 2px solid #222B48">
+<div style="max-width: 1424px; margin: 0 auto; box-sizing: border-box; padding: 112px 32px; display: flex; flex-direction: column; gap: 44px">
+<div style="display: flex; flex-direction: column; gap: 20px; max-width: 820px">
+<h2 style="margin: 0; font-family: 'Silkscreen', monospace; font-weight: 700; font-size: 52px; line-height: 1.05">GET GUIDED THROUGH DECISIONS</h2>
+<p style="margin: 0; font-size: 18px; line-height: 1.6; color: #C3CAE0">Storvald asks the right questions before work starts, and brings you each decision, with recommendation, while it runs.</p>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 20px">
+
+<div aria-label="Example conversation: the computer asks before it builds" role="group" style="flex: 1 1 420px; min-width: 0; background: #0F1322; border: 2px solid #222B48; border-radius: 6px; padding: 26px 28px; display: flex; flex-direction: column; gap: 18px">
+<div style="display: flex; flex-direction: column; gap: 4px"><span style="font-family: 'Silkscreen', monospace; font-size: 12px; letter-spacing: 0.04em; color: #FF5FAE">OPERATOR</span><span style="font-size: 20px; line-height: 1.45; color: #E6EAF5">Make the boss harder.</span></div>
+<div style="display: flex; flex-direction: column; gap: 4px"><span style="font-family: 'Silkscreen', monospace; font-size: 12px; letter-spacing: 0.04em; color: #9BE7FF">COMPUTER</span><span style="font-size: 20px; line-height: 1.45; color: #C9F1FF">How much harder?</span></div>
+<div style="display: flex; flex-direction: column; gap: 4px"><span style="font-family: 'Silkscreen', monospace; font-size: 12px; letter-spacing: 0.04em; color: #FF5FAE">OPERATOR</span><span style="font-size: 20px; line-height: 1.45; color: #E6EAF5">I want players to remember it.</span></div>
+<div style="display: flex; flex-direction: column; gap: 4px"><span style="font-family: 'Silkscreen', monospace; font-size: 12px; letter-spacing: 0.04em; color: #9BE7FF">COMPUTER</span><span style="font-size: 20px; line-height: 1.45; color: #C9F1FF">With fondness or trauma?</span></div>
+</div>
+
+<div style="flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
+<div aria-label="Example conversation: the computer pushes back" role="group" style="background: #0F1322; border: 2px solid #222B48; border-radius: 6px; padding: 26px 28px; display: flex; flex-direction: column; gap: 18px">
+<div style="display: flex; flex-direction: column; gap: 4px"><span style="font-family: 'Silkscreen', monospace; font-size: 12px; letter-spacing: 0.04em; color: #FF5FAE">OPERATOR</span><span style="font-size: 20px; line-height: 1.45; color: #E6EAF5">Ship it.</span></div>
+<div style="display: flex; flex-direction: column; gap: 4px"><span style="font-family: 'Silkscreen', monospace; font-size: 12px; letter-spacing: 0.04em; color: #9BE7FF">COMPUTER</span><span style="font-size: 20px; line-height: 1.45; color: #C9F1FF">Not yet. Phase 3 breaks on small phones.</span></div>
+</div>
+<div style="background: #0F1322; border: 2px solid #222B48; border-radius: 6px; padding: 24px; display: flex; flex-direction: column; gap: 12px">
+<div style="font-family: 'Silkscreen', monospace; font-size: 12px; letter-spacing: 0.06em; color: #8C96B8">DECISION LOG</div>
+<div style="display: flex; align-items: flex-start; gap: 12px; line-height: 1.5; font-size: 15px"><span style="flex: 0 0 52px; margin-top: 3px; text-align: center; font-family: 'Silkscreen', monospace; font-size: 10px; line-height: 1; padding: 3px 0; background: #FF5FAE; color: #0A0D18">YOU</span><span>Layer tracks over the marker and loop variants.</span></div>
+<div style="display: flex; align-items: flex-start; gap: 12px; line-height: 1.5; font-size: 15px"><span style="flex: 0 0 52px; margin-top: 3px; text-align: center; font-family: 'Silkscreen', monospace; font-size: 10px; line-height: 1; padding: 3px 0; background: #3FD0FF; color: #0A0D18">AGENT</span><span>One file per boss phase, so boss.rs stays readable.</span></div>
+</div>
+</div>
+
+</div>
+</div>
+</section>
+
+<section id="believe" aria-label="People will not believe AI made this" style="max-width: 1424px; margin: 0 auto; box-sizing: border-box; padding: 112px 32px 56px; display: flex; flex-direction: column; gap: 44px">
+<div style="display: flex; flex-direction: column; gap: 20px; max-width: 900px">
+<h2 style="margin: 0; font-family: 'Silkscreen', monospace; font-weight: 700; font-size: 52px; line-height: 1.05">PEOPLE WILL NOT BELIEVE <span style="color: #3FD0FF">AI</span> MADE THIS</h2>
+<p style="margin: 0; max-width: 760px; font-size: 18px; line-height: 1.6; color: #C3CAE0">Every change explains itself, so you keep only what's good. Results feel crafted, because they are.</p>
+</div>
+
+<div style="background: #0F1322; border: 2px solid #222B48; border-radius: 6px; padding: 28px; display: flex; flex-wrap: wrap; gap: 32px">
+<div style="flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; color: #8C96B8; font-size: 14px"><span style="font-family: 'Silkscreen', monospace; font-size: 12px; color: #9BE7FF">WHAT DID THE AGENT DO?</span></div>
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 14px; color: #8C96B8; font-size: 14px"><span style="color: #E6EAF5; font-weight: 700; font-size: 20px">Red Zone boss — telegraph phases</span><span>Skarnhollow Siege · 6 files · tests 130/130</span></div>
+<div style="font-family: 'Silkscreen', monospace; font-size: 12px; letter-spacing: 0.06em; color: #8C96B8">BENEFITS</div>
+<div style="display: flex; gap: 14px"><span aria-hidden="true" style="font-family: 'Silkscreen', monospace; font-size: 18px; color: #3FD0FF">+</span><div><div style="font-size: 18px; font-weight: 700">Makes every boss attack readable</div><div style="color: #8C96B8; font-size: 15px; line-height: 1.5">A 0.4 s wind-up pose before each hit lands.</div></div></div>
+<div style="display: flex; gap: 14px"><span aria-hidden="true" style="font-family: 'Silkscreen', monospace; font-size: 18px; color: #3FD0FF">+</span><div><div style="font-size: 18px; font-weight: 700">Speeds up the boss fight's frame</div><div style="color: #8C96B8; font-size: 15px; line-height: 1.5">Pooled particle bursts: 0.8 ms less per frame on device.</div></div></div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+<div role="img" aria-label="Screenshot placeholder, before" style="aspect-ratio: 16 / 9; background: #070912; border: 2px dashed #2A3456; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-family: 'Silkscreen', monospace; font-size: 11px; color: #8C96B8">BEFORE</div>
+<div role="img" aria-label="Screenshot placeholder, after" style="aspect-ratio: 16 / 9; background: #070912; border: 2px dashed #3FD0FF; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-family: 'Silkscreen', monospace; font-size: 11px; color: #9BE7FF">AFTER</div>
+</div>
+</div>
+<div style="flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+<div style="font-family: 'Silkscreen', monospace; font-size: 12px; letter-spacing: 0.06em; color: #8C96B8">RISKS</div>
+<div style="display: flex; gap: 12px; align-items: flex-start; line-height: 1.5; font-size: 15px"><span style="flex: 0 0 auto; margin-top: 3px; font-family: 'Silkscreen', monospace; font-size: 10px; line-height: 1; padding: 3px 4px; border: 1px solid #E6EAF5">MED</span><span>Phase 3 shortens the safe windows. Playtest on the phone.</span></div>
+<div style="font-family: 'Silkscreen', monospace; font-size: 12px; letter-spacing: 0.06em; color: #8C96B8; margin-top: 8px">DECISIONS</div>
+<div style="display: flex; gap: 12px; align-items: flex-start; line-height: 1.5; font-size: 15px"><span style="flex: 0 0 52px; margin-top: 3px; text-align: center; font-family: 'Silkscreen', monospace; font-size: 10px; line-height: 1; padding: 3px 0; background: #3FD0FF; color: #0A0D18">AGENT</span><div><div>Wind-up pose, not a flash.</div><div style="color: #8C96B8; font-size: 13px">Followed project memory.</div></div></div>
+<div style="margin-top: auto; display: flex; flex-wrap: wrap; gap: 8px">
+<button type="button" style="min-height: 44px; padding: 0 14px; border: 2px solid #FF5FAE; border-radius: 3px; background: transparent; color: #FF5FAE; font-family: 'Silkscreen', monospace; font-size: 12px">SEND BACK</button>
+<button type="button" style="min-height: 44px; padding: 0 16px; border: 2px solid #FF5FAE; border-radius: 3px; background: #FF5FAE; color: #0A0D18; font-family: 'Silkscreen', monospace; font-size: 12px; font-weight: 700">KEEP CHANGE</button>
+</div>
+</div>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; padding: 22px 26px; border: 2px dashed #2A3456; border-radius: 6px">
+<span style="font-family: 'Silkscreen', monospace; font-weight: 700; font-size: 20px">STORVALD IS BUILT IN STORVALD.</span>
+</div>
+<div style="display: flex; justify-content: center; margin-top: 12px">
+<a href="#download" style="display: flex; align-items: center; min-height: 52px; padding: 0 24px; background: #FF5FAE; color: #0A0D18; text-decoration: none; border-radius: 3px; font-family: 'Silkscreen', monospace; font-size: 15px; font-weight: 700">GET STORVALD ▸</a>
+</div>
+</section>
+
+<section id="inside" aria-label="What you get" style="background: #0C1020; border-top: 2px solid #222B48; border-bottom: 2px solid #222B48">
+<div style="max-width: 1424px; margin: 0 auto; box-sizing: border-box; padding: 104px 32px; display: flex; flex-direction: column; gap: 36px">
+<h2 style="margin: 0; font-family: 'Silkscreen', monospace; font-weight: 700; font-size: 40px; line-height: 1.1">WHAT YOU GET</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 14px">
+<div style="flex: 1 1 290px; box-sizing: border-box; background: #0F1322; border: 2px solid #222B48; border-radius: 6px; padding: 20px; display: flex; flex-direction: column; gap: 8px"><h3 style="margin: 0; font-size: 17px">See all your work at once</h3><p style="margin: 0; color: #8C96B8; line-height: 1.55; font-size: 15px">Open projects side by side, even across folders.</p></div>
+<div style="flex: 1 1 290px; box-sizing: border-box; background: #0F1322; border: 2px solid #222B48; border-radius: 6px; padding: 20px; display: flex; flex-direction: column; gap: 8px"><h3 style="margin: 0; font-size: 17px">Never lose a good insight</h3><p style="margin: 0; color: #8C96B8; line-height: 1.55; font-size: 15px">Pin any session note to the project and edit it in place.</p></div>
+<div style="flex: 1 1 290px; box-sizing: border-box; background: #0F1322; border: 2px solid #222B48; border-radius: 6px; padding: 20px; display: flex; flex-direction: column; gap: 8px"><h3 style="margin: 0; font-size: 17px">Work in the order that matters</h3><p style="margin: 0; color: #8C96B8; line-height: 1.55; font-size: 15px">Drag sessions into priority order.</p></div>
+<div style="flex: 1 1 290px; box-sizing: border-box; background: #0F1322; border: 2px solid #222B48; border-radius: 6px; padding: 20px; display: flex; flex-direction: column; gap: 8px"><h3 style="margin: 0; font-size: 17px">Keep your own system</h3><p style="margin: 0; color: #8C96B8; line-height: 1.55; font-size: 15px">Todos and decisions stay in your markdown, sub-areas and all.</p></div>
+<div style="flex: 1 1 290px; box-sizing: border-box; background: #0F1322; border: 2px solid #222B48; border-radius: 6px; padding: 20px; display: flex; flex-direction: column; gap: 8px"><h3 style="margin: 0; font-size: 17px">Know what's happening right now</h3><p style="margin: 0; color: #8C96B8; line-height: 1.55; font-size: 15px">See every running agent, across all projects.</p></div>
+<div style="flex: 1 1 290px; box-sizing: border-box; background: #0F1322; border: 2px solid #222B48; border-radius: 6px; padding: 20px; display: flex; flex-direction: column; gap: 8px"><h3 style="margin: 0; font-size: 17px">Speak with one voice</h3><p style="margin: 0; color: #8C96B8; line-height: 1.55; font-size: 15px">Language guides set the tone for comments and replies.</p></div>
+<div style="flex: 1 1 290px; box-sizing: border-box; background: #0F1322; border: 2px solid #222B48; border-radius: 6px; padding: 20px; display: flex; flex-direction: column; gap: 8px"><h3 style="margin: 0; font-size: 17px">Bring the tools you already use</h3><p style="margin: 0; color: #8C96B8; line-height: 1.55; font-size: 15px">Storvald works with Claude Code and common MCPs.</p></div>
+<div style="flex: 1 1 290px; box-sizing: border-box; background: #0F1322; border: 2px solid #222B48; border-radius: 6px; padding: 20px; display: flex; flex-direction: column; gap: 8px"><h3 style="margin: 0; font-size: 17px">Always up to date</h3><p style="margin: 0; color: #8C96B8; line-height: 1.55; font-size: 15px">The app and its skills update themselves.</p></div>
+</div>
+</div>
+</section>
+
+<section id="download" aria-label="Download">
+<div style="max-width: 1424px; margin: 0 auto; box-sizing: border-box; padding: 112px 32px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 26px">
+<svg width="104" height="104" viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="sv-streak-c" gradientUnits="userSpaceOnUse" x1="65.4" y1="28.4" x2="81.2" y2="5.5"><stop offset="0" style="stop-color: #FFFFFF; stop-opacity: 0.55"></stop><stop offset="1" style="stop-color: #FFFFFF; stop-opacity: 0"></stop></linearGradient></defs><path fill="#FFFFFF" style="fill-rule: evenodd" d="M49 5 L57.79 25.75 Q61.5 34.5 70.25 38.21 L91 47 L70.25 55.79 Q61.5 59.5 57.79 68.25 L49 89 L40.21 68.25 Q36.5 59.5 27.75 55.79 L7 47 L27.75 38.21 Q36.5 34.5 40.21 25.75 Z M49 33.4 Q45.5 43.5 36.1 47 Q45.5 50.5 49 60.6 Q52.5 50.5 61.9 47 Q52.5 43.5 49 33.4 Z"></path><path fill="#FFFFFF" d="M33 62.6 C39.5 66.5 35.5 80.5 20.4 92.8 Q24.85 76.93 33 62.6 Z"></path><path fill="url(#sv-streak-c)" d="M63.75 27.26 Q64.04 30.38 67.05 29.54 L81.69 5.84 L80.71 5.16 Z"></path></svg>
+<h2 style="margin: 0; font-family: 'Silkscreen', monospace; font-weight: 700; font-size: 64px; line-height: 1">GET STORVALD</h2>
+<p style="margin: 0; font-size: 18px; color: #C3CAE0">Free and open source. One portable file for Windows and macOS.</p>
+<div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 12px">
+<a href="#download" style="display: flex; align-items: center; min-height: 52px; padding: 0 22px; background: #FF5FAE; color: #0A0D18; text-decoration: none; border-radius: 3px; font-family: 'Silkscreen', monospace; font-size: 15px; font-weight: 700">DOWNLOAD FOR WINDOWS</a>
+<a href="#download" style="display: flex; align-items: center; min-height: 52px; padding: 0 22px; border: 2px solid #FF5FAE; box-sizing: border-box; color: #FF5FAE; text-decoration: none; border-radius: 3px; font-family: 'Silkscreen', monospace; font-size: 15px">MACOS</a>
+</div>
+</div>
+</section>
+
+<footer style="border-top: 2px solid #222B48">
+<div style="max-width: 1424px; margin: 0 auto; box-sizing: border-box; padding: 24px 32px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; font-family: 'Silkscreen', monospace; font-size: 12px; color: #8C96B8">
+<span style="display: flex; align-items: center; gap: 8px; font-family: 'Inter', system-ui, sans-serif; font-weight: 700; font-size: 16px; color: #E6EAF5"><svg width="22" height="22" viewBox="0 0 100 100" aria-hidden="true"><path fill="#FFFFFF" style="fill-rule: evenodd" d="M49 5 L57.79 25.75 Q61.5 34.5 70.25 38.21 L91 47 L70.25 55.79 Q61.5 59.5 57.79 68.25 L49 89 L40.21 68.25 Q36.5 59.5 27.75 55.79 L7 47 L27.75 38.21 Q36.5 34.5 40.21 25.75 Z M49 33.4 Q45.5 43.5 36.1 47 Q45.5 50.5 49 60.6 Q52.5 50.5 61.9 47 Q52.5 43.5 49 33.4 Z"></path><path fill="#FFFFFF" d="M33 62.6 C39.5 66.5 35.5 80.5 20.4 92.8 Q24.85 76.93 33 62.6 Z"></path></svg>Storvald</span>
+<span>storvald.dev</span>
+</div>
+</footer>
+
+</div>
+</body>
+</html>
