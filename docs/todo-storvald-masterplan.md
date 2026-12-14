@@ -292,6 +292,18 @@ no folder dialog, no sound, no setting it saves.
       code's licenses and the fonts' only; with nothing said, a
       reader takes the music as MIT or Apache too, free to put in a
       game of their own.
+    - NOTED 2026-12-14 (user, "music - ok to put in their own game,
+      with attribution to "Storvald" somehow"): what the user means
+      to allow, once a license is written: others put the music in a
+      game of their own and say it is Storvald's. This line grants
+      nothing; it records the intent.
+    - DECIDED 2026-12-14 (user, "don't put license yet for public for
+      mp3"): no license is written for the music yet. The repository
+      says only that the music is the user's own
+      (`crates/storvald/assets/README.md`). Open until the user says:
+      which license, and where it is written (it must be settled
+      before the crate is published, since the crate's license line
+      does not name the music).
   - FOUND while building: kira's `wav` feature reads the file's
     wrapping only; the samples inside need its `pcm` feature too. The
     check with a wav of silence went red until it was on.
