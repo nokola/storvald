@@ -744,3 +744,33 @@ fn a_bold_run_in_a_variable_font_is_laid_out_in_its_own_bold() {
     // A face with no bold of its own: the run keeps its room.
     assert_eq!(e.measure_rich(in_label(bold.as_rich_str()), None), e.measure_rich(in_label(plain.as_rich_str()), None), "Roboto's bold is drawn");
 }
+
+/// A task's box stands on its line as a capital letter does, on a screen
+/// of 1, 1.25 and 1.5 pixels an epx: its middle at the middle of "P", its
+/// bottom at most two pixels under the line, and each of its sides on a
+/// whole pixel.
+///
+/// Red when the box's middle is at the middle of the small letters (a
+/// box as tall as a capital then hangs under its line), or the box keeps
+/// a part of a pixel: a renderer rounds it apart from its line's letters.
+#[test]
+fn a_tasks_box_stands_at_the_middle_of_the_capital_letters_on_whole_pixels() {
+    for scale in [1.0_f32, 1.25, 1.5] {
+        let (mut e, _) = engine();
+        let mut rich: RichText = RichText::new();
+        rich.push_task(gogo_ui::TaskMark::ToDo, Epx(11.2), Epx(2.0), &TextFormat::PLAIN);
+        rich.push(" Pay");
+        let in_label: RichInLabel<'_> = RichInLabel { rich: rich.as_rich_str(), size: TextPx::from_epx(Epx(14.0), PxPerEpx(scale)), font: None, px_per_epx: PxPerEpx(scale), scale: 1.0 };
+        let (glyphs, rects): (Vec<GlyphQuad>, Vec<RunRect>) = draw_rich(&mut e, in_label, None, Px(800.0));
+        let task: &RunRect = rects.iter().find(|rect| matches!(rect.kind, RunRectKind::LineBox(_))).expect("the task's box");
+        for side in [task.x, task.y, task.w, task.h] {
+            assert_eq!(side.0.fract(), 0.0, "scale {scale}: a whole pixel, {task:?}");
+        }
+        // "P" is the first letter drawn: the box and the space have none.
+        let p: &GlyphQuad = &glyphs[0];
+        let (p_middle, box_middle): (f32, f32) = ((p.y + p.h / 2.0).0, (task.y + task.h / 2.0).0);
+        assert!((box_middle - p_middle).abs() <= 1.0, "scale {scale}: the box's middle {box_middle}, \"P\"'s {p_middle}");
+        let under: f32 = (task.y + task.h).0 - (p.y + p.h).0;
+        assert!((-1.0..=2.0).contains(&under), "scale {scale}: the box ends {under} pixels under \"P\"");
+    }
+}

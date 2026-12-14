@@ -279,3 +279,29 @@ fn a_run_takes_an_address_and_a_handler_and_url_is_a_runs_word() {
     let label = compile("View v { Label l text=\"x\", url=\"https://example.com\" }", &|_| None);
     assert!(label.diags.iter().any(|diag| diag.code == "G2002"), "{:#?}", label.diags);
 }
+
+/// The mouse shows the hand over the words of a `Run` that takes a press
+/// (`on:activate=` on the first two lines, `url=` on the third), and the
+/// arrow over the sentence's other words and once it leaves the page.
+///
+/// Red when the mouse keeps the arrow over a link, or keeps the hand
+/// after it moved off one.
+#[test]
+fn the_mouse_shows_a_hand_over_a_runs_words() {
+    let mut fx: Fx = Fx::new(PAGE);
+    let hover = |fx: &mut Fx, at: PointEpx| -> gogo_ui::MouseCursor {
+        fx.input.hover(&fx.page, &mut fx.rt, fx.kept.frame(), at);
+        fx.frame();
+        fx.input.mouse_cursor()
+    };
+    assert_eq!(fx.input.mouse_cursor(), gogo_ui::MouseCursor::Arrow, "before the mouse came");
+    // "terms" on the first line, "privacy" on the third.
+    let (terms, privacy): (PointEpx, PointEpx) = (fx.at(10.0, 0.0, 0.0), fx.at(2.0, 2.0, 0.0));
+    assert_eq!(hover(&mut fx, terms), gogo_ui::MouseCursor::Hand, "over `terms`");
+    // "Read" is no link's.
+    let read: PointEpx = fx.at(1.0, 0.0, 0.0);
+    assert_eq!(hover(&mut fx, read), gogo_ui::MouseCursor::Arrow, "over \"Read\"");
+    assert_eq!(hover(&mut fx, privacy), gogo_ui::MouseCursor::Hand, "over `privacy`");
+    fx.input.unhover(&fx.page, &mut fx.rt);
+    assert_eq!(fx.input.mouse_cursor(), gogo_ui::MouseCursor::Arrow, "the mouse left");
+}

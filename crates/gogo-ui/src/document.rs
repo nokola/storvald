@@ -353,9 +353,16 @@ pub(crate) struct DocumentView {
     /// top-left, and what a press there presses: a link's words, and the
     /// other words that keep a finger's reach off them.
     pub(crate) taps: Vec<TapPlace>,
-    /// Where the shown blocks' tasks' Checks sit, in the space a shown
-    /// block's words are in (`place_tasks`).
+    /// Where the shown blocks' tasks' Checks sit, each from the top left
+    /// of its block's words (`place_tasks`).
     pub(crate) task_places: Vec<(NodeId, RectEpx)>,
+    /// The top left of the words of each of `task_places`' blocks, in
+    /// the space a shown block's words are in.
+    ///
+    /// Needed apart from the place: a renderer rounds a block's corner
+    /// to a whole pixel, and the Check is placed from that rounded
+    /// corner (`TextMeasure::on_pixel`), as the block's letters are.
+    pub(crate) task_blocks: Vec<PointEpx>,
     /// Which of the text's tasks those are, `start..end`.
     pub(crate) task_range: (u32, u32),
     /// The Checks the blocks were written with (`ViewPlace::task_checks`):
@@ -431,6 +438,7 @@ impl DocumentView {
             free: Vec::new(),
             taps: Vec::new(),
             task_places: Vec::new(),
+            task_blocks: Vec::new(),
             task_range: (0, 0),
             task_checks_key: (crate::page::NO_NODE, 0),
             taps_serial: 0,
@@ -835,6 +843,7 @@ impl DocumentView {
     /// each Check at its place every frame, moved by the offset.
     fn place_tasks(&mut self, at: &ViewPlace<'_>, rich_texts: &[RichText], text: &dyn TextMeasure) {
         self.task_places.clear();
+        self.task_blocks.clear();
         self.task_range = (0, 0);
         if at.task_checks.is_empty() {
             return;
@@ -849,7 +858,8 @@ impl DocumentView {
             if count == 0 {
                 continue;
             }
-            text.rich_boxes(ShownRich { rich, font_size: at.measure.font_size, rect: shown.words, halign: shown.halign, valign: TextAlign::Start, is_wrapped: true, font: at.font }, &mut self.task_places);
+            text.rich_boxes(ShownRich { rich, font_size: at.measure.font_size, rect: RectEpx { x: Epx::ZERO, y: Epx::ZERO, ..shown.words }, halign: shown.halign, valign: TextAlign::Start, is_wrapped: true, font: at.font }, &mut self.task_places);
+            self.task_blocks.resize(self.task_places.len(), PointEpx { x: shown.words.x, y: shown.words.y });
             let first: u32 = self.blocks.first_task_of(shown.index as usize);
             range = Some(range.map_or((first, first + count), |(start, end)| (start.min(first), end.max(first + count))));
         }

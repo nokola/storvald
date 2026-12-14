@@ -15,7 +15,7 @@ text_theme Reader spacing=12 {
     // Letters all one width: code's columns line up.
     code font="res://../../assets/Fonts/Roboto Mono Regular.ttf"
     h2 font_size=20
-    link font_color=$accent, underline=false
+    link font_color=$accent
     quote italic=true
     code_block background=$tint, corner_radius=6, padding=10
     quote_bar color=$accent, width=4

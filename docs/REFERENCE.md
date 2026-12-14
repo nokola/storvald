@@ -3569,7 +3569,7 @@ View settings {
 | `hover` | a pointer over such a box with nothing pressed (a mouse with no button down, a pen above the screen), and once more when it is gone from the box. Needs `interactive=true` (G0073) | the same sample, and whether the pointer is over the box or left it (`Over`, `Left`) |
 | `wheel` | the mouse wheel turned over such a box. Needs `interactive=true` (G0073). The box takes the turn before a Scroll around it | the place inside the box, the notches (above 0: away from the user), the keys held |
 | `run_activate` | a press lifted on the words of a link in the text of a Label or a Document (`RichText::push_link`, a Markdown link), on the Label or the Document (G0072 on another kind). Pressed as a `Run` is: a finger's reach around the words, a lift on other words takes nothing. After the page's handlers TurboDot opens the link's address, if it has one, unless a handler called `event.prevent_default()` | the link's id (`LinkId`): the handler is `Handler::Retry(LinkId)` |
-| `task_toggle` | a tap or a key flipped the `Check` of a task in the Markdown on a Label or a Document (`- [ ] buy milk`), on the Label or the Document (G0072 on another kind). The Check flips at once and sends no `change` of its own. With no `on:task_toggle=` on the Label or the Document, a task's Check takes no tap | the task (`TaskToggle`): its place among the text's tasks (`index`), its new side (`is_done`), the byte of its `[` in the Markdown (`at`); `write_into` writes the new side into the text. The handler is `Handler::Ticked(TaskToggle)` |
+| `task_toggle` | a tap or a key flipped the `Check` of a task in the Markdown on a Label or a Document (`- [ ] buy milk`), on the Label or the Document (G0072 on another kind). A tap on the task's words flips it too, as on a checkbox with its words beside it; a link among them keeps its own press, and a drag over them selects and flips nothing. The Check flips at once and sends no `change` of its own. With no `on:task_toggle=` on the Label or the Document, a task's Check and its words take no tap | the task (`TaskToggle`): its place among the text's tasks (`index`), its new side (`is_done`), the byte of its `[` in the Markdown (`at`); `write_into` writes the new side into the text. The handler is `Handler::Ticked(TaskToggle)` |
 | `arrangement_settled` | a flip of an arrangement has landed: every box that moved for it is at rest. On the root line of a widget's body it is that widget's own arrangement, on a page's root line the page's (a page's flip has landed when nothing on the page moves); on any other line it is G0087. gogo raises it in the frame the flip lands, and what the code writes then is laid out in that frame. A flip with no motion lands in the frame it was asked. A flip to the arrangement already in force is no flip. An instance flipped again before it landed is told once, where it ended | the arrangement landed in, as the enum of the handler's level (`<Widget>Arrangement`, a page's `Arrangement`); a signal raised from it (`emit`) carries nothing |
 
 Per kind: **Slider** — `edit` streams while dragging (`held`),
@@ -3914,8 +3914,12 @@ View saved {
   line; a finger on the sentence's other words takes nothing. `hovered`
   and `held` are the `Run`'s states, so
   `when hovered { font_color=#FF0000 }` recolors its words, and a
-  recolor lays nothing out. Not built yet: Tab and Enter on a `Run`,
-  and a press on a run code makes.
+  recolor lays nothing out. Over the words of a `Run` that can be
+  pressed, of a Markdown link and of a link code wrote, the mouse shows
+  the system's hand: TurboDot's window does it, and a host with a window
+  of its own reads `Program::mouse_cursor()` (`MouseCursor::Hand` or
+  `Arrow`; with no TurboDot, `input.mouse_cursor()`). Not built yet: Tab
+  and Enter on a `Run`, and a press on a run code makes.
 - `{name}` lays the Label's child `name` into the line: a picture, a
   Button or a widget between the words, as one letter that never
   breaks. It keeps its own size (`12x12`, or it hugs what it holds;
@@ -4235,9 +4239,12 @@ host.rt.set_rich(&mut host.page, title, text.as_rich_str());
   The blocks keep its letter, "☐" or "☑", which a copy gives. A text
   theme's `task` line sizes it and may name its style (`task .TaskCheck
   size=14`); the page's `theme { Check … }` reaches it as it reaches
-  every Check. With no `on:task_toggle=` on the Label or the Document it
-  takes no tap. With one, a tap ticks it and the handler hears the task
-  (`TaskToggle`, COOKBOOK "How do I let the reader tick a task?"). A
+  every Check. It stands on its line as a capital letter does: its
+  middle at the middle of the capital letters. With no
+  `on:task_toggle=` on the Label or the Document it takes no tap. With
+  one, a tap on it or on the task's words ticks it and the handler hears
+  the task (`TaskToggle`, COOKBOOK "How do I let the reader tick a
+  task?"); a link among the words keeps its own press. A
   Document has Checks for its first 1,024 tasks; a task past them, and
   a task in a rich text code builds (`RichText::push_task`, `TaskMark`),
   shows a box gogo draws: a square in its words' color, with a check

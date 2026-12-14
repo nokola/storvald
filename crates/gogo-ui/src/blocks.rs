@@ -872,13 +872,17 @@ impl Blocks {
 
     /// Adds block `index`'s words from byte `range.0` to `range.1` of
     /// `letters` (past its end: to the block's end) to `out`: each run in
-    /// its format, a link's words pressing their link (`Tap::Link`), a box
+    /// its format, a link's words pressing their link (`Tap::Link`), a
+    /// task's words ticking their task (`Tap::Task`), a box
     /// at its letter, a picture `pictures` knows in its words' place, and
     /// each tab as `tab` when given (a Label's table row). `next` holds
     /// where `boxes`, `pictures` and `link_runs` are read from, at or
     /// before the range's first; each is left past its last.
     fn push_words(&self, index: usize, range: (usize, usize), out: &mut RichText, next: &mut Nexts<'_>, pictures: &dyn Fn(&str) -> Option<PictureBox>, tab: Option<&str>) {
         let block: Block = self.blocks[index];
+        // A task's words tick it (`Tap::Task`); a link among them keeps
+        // its own press.
+        let task: Option<Tap> = self.is_task(index).then(|| Tap::Task(self.first_task_of(index)));
         let (_, runs_end): (usize, usize) = self.ends(index);
         let (lo, hi): (usize, usize) = range;
         let mut start: usize = block.text_start as usize;
@@ -905,9 +909,9 @@ impl Blocks {
             };
             let plain: &TextFormat = &self.formats[run.format.index()];
             let pressed: TextFormat;
-            let format: &TextFormat = match link {
-                Some(link) => {
-                    pressed = TextFormat { tap: Some(Tap::Link(link)), ..plain.clone() };
+            let format: &TextFormat = match link.map(Tap::Link).or(task) {
+                Some(tap) => {
+                    pressed = TextFormat { tap: Some(tap), ..plain.clone() };
                     &pressed
                 }
                 None => plain,

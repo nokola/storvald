@@ -2090,6 +2090,16 @@ impl<A: App> Program<A> {
         under_mouse.is_some()
     }
 
+    /// The cursor the mouse shows where it is: the system's hand over a
+    /// link's words, else its arrow. It follows `mouse_moved`, `hover`
+    /// and `unhover`.
+    ///
+    /// Needed by a host with a window of its own: it shows the system's
+    /// cursor of this shape. `start`'s window does.
+    pub fn mouse_cursor(&self) -> gogo_ui::MouseCursor {
+        self.stack.mouse_cursor()
+    }
+
     /// Mouse left the window: nothing is hovered. A box with `on:hover=`
     /// it was over hears that it left.
     pub fn unhover(&mut self) {

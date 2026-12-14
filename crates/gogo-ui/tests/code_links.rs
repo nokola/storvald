@@ -196,3 +196,18 @@ fn run_activate_is_a_labels_and_its_handler_carries_the_link() {
     assert!(rust.contains("Retry(gogo_ui::LinkId)"), "{rust}");
     assert!(rust.contains("gogo_ui::EventKind::RunActivate(v) => Some(Handler::Retry(*v))"), "{rust}");
 }
+
+/// The mouse shows the hand over the words of a link code wrote, and the
+/// arrow over the Label's other words.
+///
+/// Red when the mouse keeps the arrow over a code link's words.
+#[test]
+fn the_mouse_shows_a_hand_over_a_code_links_words() {
+    let mut fx: Fx = Fx::new();
+    // "Try again" is columns 10 to 18; "Not sent." before it is no link.
+    let (link, plain): (PointEpx, PointEpx) = (fx.at(12.0), fx.at(2.0));
+    fx.input.hover(&fx.page, &mut fx.rt, fx.kept.frame(), link);
+    assert_eq!(fx.input.mouse_cursor(), gogo_ui::MouseCursor::Hand, "over \"Try again\"");
+    fx.input.hover(&fx.page, &mut fx.rt, fx.kept.frame(), plain);
+    assert_eq!(fx.input.mouse_cursor(), gogo_ui::MouseCursor::Arrow, "over \"Not sent.\"");
+}

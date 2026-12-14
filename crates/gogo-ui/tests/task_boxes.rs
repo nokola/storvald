@@ -17,8 +17,8 @@ fn formats() -> MarkdownFormats {
 }
 
 /// A task keeps its letter in the blocks, "☑" or "☐", and any writer
-/// shows a box in its place: a square 0.8 of the text's size, its middle
-/// at the middle of the small letters, with the task's mark.
+/// shows a box in its place: a square 0.8 of the text's size, marked to
+/// stand at the middle of its line's letters, with the task's mark.
 ///
 /// Red when a task's box is written as its letter (a font with no ☐ shows
 /// an empty box), loses its mark, or the blocks lose its letter.
@@ -667,4 +667,147 @@ View v {
     assert!(fx.page.task_templates.iter().all(|template| template.index() >= with_rows), "after the rows");
     assert_eq!(fx.plates_in(0xFF0000).len(), 1, "the task to do wears the style");
     assert_eq!(fx.plates_in(0x00FF00).len(), 1, "the done task wears the style's `when selected`");
+}
+
+impl LabelFx {
+    /// Where the words that press `tap` are drawn in the text of `host`:
+    /// the first of their places.
+    fn words_of(&self, host: NodeId, tap: gogo_ui::Tap) -> RectEpx {
+        let place = self.kept.frame().look().tap_places.iter().find(|place| place.label == host && place.tap == Some(tap)).unwrap_or_else(|| panic!("no words press {tap:?}"));
+        let origin: RectEpx = self.kept.frame().rects()[host.index()];
+        RectEpx { x: origin.x + place.rect.x, y: origin.y + place.rect.y, ..place.rect }
+    }
+}
+
+/// A tap on a task's words ticks the task as a tap on its Check does:
+/// the Check flips and the Label's `on:task_toggle=` hears the task. A
+/// tap on a link among those words opens the link and ticks nothing; a
+/// tap on words of no task does nothing.
+///
+/// Red when only the Check takes a tap, a link in a task's words ticks
+/// the task, or other words tick one.
+#[test]
+fn a_tap_on_a_tasks_words_ticks_it() {
+    let mut fx: LabelFx = LabelFx::new(TICKED_PAGE);
+    let notes: NodeId = fx.page.find("notes").expect("the Label");
+    let markdown: &str = "Today:\n\n- [x] done\n- [ ] read the [guide](https://example.com) now";
+    fx.rt.set_markdown(&mut fx.page, notes, markdown);
+    fx.frame();
+    let checks: Vec<NodeId> = fx.task_nodes("notes");
+    let events: EventList = fx.tap(fx.words_of(notes, gogo_ui::Tap::Task(1)), 1);
+    let at: u32 = markdown.find("[ ]").expect("the second task's mark") as u32;
+    assert_eq!(task_toggles(&events), vec![(notes, TaskToggle { index: 1, is_done: true, at })]);
+    assert!(fx.rt.has(checks[1], gogo_ui::runtime::SELECTED), "the task's Check shows checked");
+    assert!(!events.iter().any(|event| matches!(event.kind, EventKind::RunActivate(_))), "no link opens: {events:?}");
+    // The first task's words untick it.
+    let events: EventList = fx.tap(fx.words_of(notes, gogo_ui::Tap::Task(0)), 2);
+    assert_eq!(task_toggles(&events), vec![(notes, TaskToggle { index: 0, is_done: false, at: markdown.find("[x]").expect("the first task's mark") as u32 })]);
+    // The link in the second task's words: its own press.
+    let link = fx.kept.frame().look().tap_places.iter().find_map(|place| if let Some(gogo_ui::Tap::Link(link)) = place.tap { Some(link) } else { None }).expect("the link's words");
+    let events: EventList = fx.tap(fx.words_of(notes, gogo_ui::Tap::Link(link)), 3);
+    assert!(task_toggles(&events).is_empty(), "a link ticks no task: {events:?}");
+    assert!(events.iter().any(|event| event.kind == EventKind::RunActivate(link)), "the link is pressed: {events:?}");
+    // The mouse over a task's words keeps the arrow; over the link in
+    // them it shows the hand.
+    let over = |fx: &mut LabelFx, words: RectEpx| -> gogo_ui::MouseCursor {
+        fx.input.hover(&fx.page, &mut fx.rt, fx.kept.frame(), PointEpx { x: words.x + words.w * 0.5, y: words.y + words.h * 0.5 });
+        fx.input.mouse_cursor()
+    };
+    let (task_words, link_words): (RectEpx, RectEpx) = (fx.words_of(notes, gogo_ui::Tap::Task(1)), fx.words_of(notes, gogo_ui::Tap::Link(link)));
+    assert_eq!(over(&mut fx, task_words), gogo_ui::MouseCursor::Arrow, "over a task's words");
+    assert_eq!(over(&mut fx, link_words), gogo_ui::MouseCursor::Hand, "over a link in a task's words");
+    fx.input.unhover(&fx.page, &mut fx.rt);
+    // "Today:" is no task's.
+    let label: RectEpx = fx.kept.frame().rects()[notes.index()];
+    let events: EventList = fx.tap(RectEpx { x: label.x + Epx(4.0), y: label.y + Epx(4.0), w: Epx(8.0), h: Epx(8.0) }, 4);
+    assert!(events.is_empty(), "words of no task tick none: {events:?}");
+}
+
+/// A mouse that goes down on a Document's task's words and is dragged
+/// along them selects the words and ticks nothing.
+///
+/// Red when a lift on the words the press took ticks the task however
+/// far the mouse went: selecting a task's words would tick it.
+#[test]
+fn a_drag_along_a_tasks_words_ticks_nothing() {
+    let mut fx: LabelFx = LabelFx::new(
+        r#"
+View v {
+    Column col valign=top, halign=left {
+        Document doc width=600, height=200, font_size=20, on:task_toggle=ticked
+    }
+}
+"#,
+    );
+    let doc: NodeId = fx.page.find("doc").expect("the Document");
+    fx.rt.set_markdown(&mut fx.page, doc, "- [ ] a task with many words in its line");
+    fx.frame();
+    fx.frame();
+    let words: RectEpx = fx.words_of(doc, gogo_ui::Tap::Task(0));
+    // Past the task's Check, which starts the words' place.
+    let from: PointEpx = PointEpx { x: words.x + Epx(60.0), y: words.y + words.h * 0.5 };
+    let to: PointEpx = PointEpx { x: from.x + Epx(60.0), y: from.y };
+    let mut events: EventList = fx.input.touch(&fx.page, &mut fx.rt, fx.kept.frame(), &FixedAdvance, Touch::mouse(Phase::Down, from, 1.0, gogo_ui::Buttons::PRIMARY));
+    fx.frame();
+    events.extend(fx.input.touch(&fx.page, &mut fx.rt, fx.kept.frame(), &FixedAdvance, Touch::mouse(Phase::Move, to, 1.05, gogo_ui::Buttons::PRIMARY)));
+    fx.frame();
+    events.extend(fx.input.touch(&fx.page, &mut fx.rt, fx.kept.frame(), &FixedAdvance, Touch::mouse(Phase::Up, to, 1.1, gogo_ui::Buttons::NONE)));
+    fx.frame();
+    assert!(task_toggles(&events).is_empty(), "a drag ticks no task: {events:?}");
+    let check: NodeId = fx.rt.task_check(doc, 0).expect("the task's Check shows");
+    assert!(!fx.rt.has(check, gogo_ui::runtime::SELECTED), "the Check stays unchecked");
+    // A click on the same words, with no drag, ticks it.
+    let mut events: EventList = fx.input.touch(&fx.page, &mut fx.rt, fx.kept.frame(), &FixedAdvance, Touch::mouse(Phase::Down, from, 2.0, gogo_ui::Buttons::PRIMARY));
+    fx.frame();
+    events.extend(fx.input.touch(&fx.page, &mut fx.rt, fx.kept.frame(), &FixedAdvance, Touch::mouse(Phase::Up, from, 2.1, gogo_ui::Buttons::NONE)));
+    fx.frame();
+    assert_eq!(task_toggles(&events).len(), 1, "a click ticks the task: {events:?}");
+}
+
+/// The words of a task of a text that hears no `on:task_toggle=` take no
+/// tap: the text is read only.
+///
+/// Red when a read-only text's task flips at a tap on its words.
+#[test]
+fn a_tasks_words_take_no_tap_with_no_task_toggle() {
+    let mut fx: LabelFx = LabelFx::new(LABEL_PAGE);
+    let notes: NodeId = fx.page.find("notes").expect("the Label");
+    fx.rt.set_markdown(&mut fx.page, notes, "- [ ] to do");
+    fx.frame();
+    let events: EventList = fx.tap(fx.words_of(notes, gogo_ui::Tap::Task(0)), 1);
+    assert!(events.is_empty(), "a read-only text sends nothing: {events:?}");
+    assert!(!fx.rt.has(fx.task_nodes("notes")[0], gogo_ui::runtime::SELECTED), "the Check stays unchecked");
+}
+
+/// A tap on the words of a Document's task, after a scroll, ticks that
+/// task: the Document's `on:task_toggle=` hears its place in the whole
+/// text.
+///
+/// Red when a Document's task's words take no tap, or tick the task of
+/// another block.
+#[test]
+fn a_tap_on_a_documents_tasks_words_ticks_it() {
+    let mut fx: LabelFx = LabelFx::new(
+        r#"
+View v {
+    Column col valign=top, halign=left {
+        Document doc width=300, height=200, font_size=20, on:task_toggle=ticked
+    }
+}
+"#,
+    );
+    let doc: NodeId = fx.page.find("doc").expect("the Document");
+    let markdown: String = (0..40).map(|at| format!("- [ ] task {at}")).collect::<Vec<String>>().join("\n");
+    fx.rt.set_markdown(&mut fx.page, doc, &markdown);
+    fx.frame();
+    fx.rt.set_scroll(doc, PointEpx { x: Epx::ZERO, y: Epx(300.0) });
+    fx.frame();
+    fx.frame();
+    let shown: u32 = fx.kept.frame().look().tap_places.iter().find_map(|place| if let Some(gogo_ui::Tap::Task(index)) = place.tap { Some(index) } else { None }).expect("a task's words in view");
+    assert!(shown > 5, "a task scrolled into view: {shown}");
+    let toggles: Vec<(NodeId, TaskToggle)> = task_toggles(&fx.tap(fx.words_of(doc, gogo_ui::Tap::Task(shown + 1)), 1));
+    assert_eq!(toggles.len(), 1, "one tap, one task");
+    assert_eq!((toggles[0].0, toggles[0].1.index, toggles[0].1.is_done), (doc, shown + 1, true));
+    let check: NodeId = fx.rt.task_check(doc, shown + 1).expect("the task's Check shows");
+    assert!(fx.rt.has(check, gogo_ui::runtime::SELECTED), "the task's Check shows checked");
 }

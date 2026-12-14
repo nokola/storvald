@@ -802,7 +802,7 @@ pub(crate) fn rich_keys(rich: &RichInLabel<'_>, faces: &HashMap<String, Face>, d
     face_of(rich.font).unwrap_or("").hash(&mut laid);
     rich.rich.runs().hash(&mut laid);
     for line_box in rich.rich.boxes() {
-        (line_box.at, line_box.size.w.0.to_bits(), line_box.size.h.0.to_bits(), line_box.is_centered).hash(&mut laid);
+        (line_box.at, line_box.size.w.0.to_bits(), line_box.size.h.0.to_bits(), line_box.is_centered, line_box.task.is_some()).hash(&mut laid);
     }
     for format in rich.rich.formats() {
         let face_key: Option<&str> = rich.face_of(format);
@@ -1557,9 +1557,18 @@ impl ParleyParts {
         let box_scale: f32 = rich.scale * rich.px_per_epx.0;
         let max_box_width: Option<gogo_ui::Epx> = max_width.map(|width| gogo_ui::Epx(width / box_scale));
         for (index, line_box) in rich.rich.boxes().iter().enumerate() {
-            let vertical_align: VerticalAlign = if line_box.is_centered { VerticalAlign::MIDDLE } else { VerticalAlign::BASELINE };
             let size: gogo_ui::SizeEpx = gogo_ui::picture_box_size(line_box, max_box_width);
-            builder.push_inline_box(InlineBox { id: index as u64, index: laid_out_at(rich.rich, line_box.at as usize), width: size.w.0 * box_scale, height: size.h.0 * box_scale, baseline: None, vertical_align });
+            let height: f32 = size.h.0 * box_scale;
+            // A task's box: its middle at the middle of the capital
+            // letters, so it stands on its line as a capital does.
+            // `parley`'s own middle is the small letters', and a box
+            // as tall as a capital hangs under the line there.
+            let (vertical_align, baseline): (VerticalAlign, Option<f32>) = match (line_box.task, line_box.is_centered) {
+                (Some(_), _) => (VerticalAlign::BASELINE, Some((height + cap_height_at(rich, label_face, line_box.at as usize)) / 2.0)),
+                (None, true) => (VerticalAlign::MIDDLE, None),
+                (None, false) => (VerticalAlign::BASELINE, None),
+            };
+            builder.push_inline_box(InlineBox { id: index as u64, index: laid_out_at(rich.rich, line_box.at as usize), width: size.w.0 * box_scale, height, baseline, vertical_align });
         }
         builder.build_into(&mut self.rich_layout, text);
         self.isolated_letters = letters;
@@ -1652,6 +1661,20 @@ fn rich_faces(rich: &RichInLabel<'_>, faces: &HashMap<String, Face>, default: &O
     ids
 }
 
+/// How tall a capital letter is, in px, in the words around byte `at`
+/// of `rich`: in the label's face `face`, at the size of the format
+/// that holds the byte.
+///
+/// Needed by a task's box, which stands beside those words
+/// (`ParleyParts::build_rich`).
+#[cold]
+#[inline(never)]
+fn cap_height_at(rich: &RichInLabel<'_>, face: Option<&Face>, at: usize) -> f32 {
+    let metrics: FaceMetrics = face.map_or(FaceMetrics::FALLBACK, |face| face.metrics);
+    let size: TextPx = rich.rich.spans().find(|(bytes, _)| bytes.contains(&at)).map_or(rich.size, |(_, format)| rich.size_of(rich.rich.format(format)));
+    metrics.cap_height / metrics.units_per_em * size.font_size.0
+}
+
 /// A font's vertical metrics as its file carries them, or
 /// `FaceMetrics::FALLBACK` when the file has none.
 ///
@@ -1661,7 +1684,8 @@ fn face_metrics(data: &[u8], index: u32) -> FaceMetrics {
     FontRef::from_index(data, index as usize)
         .map(|font| {
             let m = font.metrics(&[]);
-            FaceMetrics { ascent: m.ascent, descent: m.descent, units_per_em: m.units_per_em as f32 }
+            let units_per_em: f32 = m.units_per_em as f32;
+            FaceMetrics { ascent: m.ascent, descent: m.descent, units_per_em, cap_height: if m.cap_height > 0.0 { m.cap_height } else { units_per_em * 0.7 } }
         })
         .filter(|m| m.units_per_em > 0.0 && m.ascent > 0.0)
         .unwrap_or(FaceMetrics::FALLBACK)
@@ -2749,7 +2773,14 @@ impl TextEngine {
                 let size = rich.rich.boxes()[glyph.id as usize].size;
                 let (full_w, w): (f32, f32) = (size.w.0 * box_scale, f32::from_bits(glyph.cluster_start));
                 let h: f32 = if full_w > 0.0 { size.h.0 * box_scale * (w / full_w) } else { size.h.0 * box_scale };
-                kept.rects.push(RunRect { x: Px(shift.round() + glyph.x), y: Px(baseline_y.round() + glyph.y), w: Px(w), h: Px(h), format: FormatId::FIRST, kind: RunRectKind::LineBox(glyph.id), line: line_index });
+                // A node's box and a task's: whole pixels from the
+                // line's baseline, which is on a whole pixel itself.
+                // Needed so the box sits the same count of pixels from
+                // its line's letters on every line: left with its
+                // fraction, a renderer rounds it apart from them. A
+                // picture keeps its shape.
+                let (x, y, w, h): (f32, f32, f32, f32) = if rich.rich.boxes()[glyph.id as usize].is_picture() { (glyph.x, glyph.y, w, h) } else { (glyph.x.round(), glyph.y.round(), w.round(), h.round()) };
+                kept.rects.push(RunRect { x: Px(shift.round() + x), y: Px(baseline_y.round() + y), w: Px(w), h: Px(h), format: FormatId::FIRST, kind: RunRectKind::LineBox(glyph.id), line: line_index });
                 continue;
             }
             let format: &gogo_ui::TextFormat = rich.rich.format(FormatId::new(glyph.format));

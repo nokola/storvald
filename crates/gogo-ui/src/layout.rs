@@ -115,6 +115,19 @@ pub trait TextMeasure {
     /// measure that lays text out answers.
     fn rich_boxes(&self, _shown: ShownRich<'_>, _boxes: &mut Vec<(NodeId, RectEpx)>) {}
 
+    /// `at` moved to the nearest whole pixel of the screen: where a
+    /// renderer puts the corner of a text laid out at `at`.
+    ///
+    /// Needed by a box placed a count of pixels from a text's corner (a
+    /// task's Check in a Document's block): placed from the corner as
+    /// laid out, a renderer rounds the box apart from the letters, and
+    /// it sits a pixel higher on one line than on the next.
+    ///
+    /// This default answers `at`: a measure with no screen has no pixels.
+    fn on_pixel(&self, at: Epx) -> Epx {
+        at
+    }
+
     /// The byte of a rich text's letters, as `shown` draws them, that a
     /// caret at `at` stands before: on a letter, the nearer side of it;
     /// past a line's end, the line's end. `at` is in the space

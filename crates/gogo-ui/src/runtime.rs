@@ -3889,11 +3889,12 @@ impl Runtime {
             let laid: crate::document::LaidOut = view.lay_out(&at, text, &mut page.rich_texts, &mut scratch, &mut found);
             view.text_origin = PointEpx { x: inner.x - rect.x, y: inner.y - rect.y + text_top };
             // Each shown task's Check where its box is, as the Document's
-            // blocks are drawn: from the text's top-left, moved up by the
-            // offset its blocks were placed for.
-            for &(check, place) in &view.task_places {
+            // blocks are drawn (`document::push_draws`): from its block's
+            // top left, which a renderer rounds to a whole pixel.
+            let origin: PointEpx = PointEpx { x: rect.x + view.text_origin.x, y: rect.y + view.text_origin.y - laid.scroll };
+            for (&(check, place), block) in view.task_places.iter().zip(&view.task_blocks) {
                 if let Some(at) = rects.get_mut(check.index()) {
-                    *at = RectEpx { x: rect.x + view.text_origin.x + place.x, y: rect.y + view.text_origin.y - laid.scroll + place.y, w: place.w, h: place.h };
+                    *at = RectEpx { x: text.on_pixel(block.x + origin.x) + place.x, y: text.on_pixel(block.y + origin.y) + place.y, w: place.w, h: place.h };
                 }
             }
 
@@ -4259,8 +4260,8 @@ impl Runtime {
         self.list_link_label(node, rich);
     }
 
-    /// Lists `label` in `link_labels` when `rich` holds a link code wrote,
-    /// and takes it off when it holds none.
+    /// Lists `label` in `link_labels` when `rich` holds a link code wrote
+    /// or a task's words, and takes it off when it holds none.
     ///
     /// WARNING: stops the program for a rich text that presses a `Run`
     /// (`Tap::Run`): a `Run`'s words are its sentence's alone.
@@ -4268,7 +4269,7 @@ impl Runtime {
         let mut has_links: bool = false;
         for format in rich.formats() {
             match format.tap {
-                Some(Tap::Link(_)) => has_links = true,
+                Some(Tap::Link(_) | Tap::Task(_)) => has_links = true,
                 Some(Tap::Run(run)) => panic!("a rich text code writes presses links (`RichText::push_link`), not a `Run` ({run:?}): a `Run`'s words are its sentence's"),
                 None => {}
             }

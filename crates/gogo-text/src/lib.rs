@@ -282,6 +282,12 @@ pub struct FaceMetrics {
     pub ascent: f32,
     pub descent: f32,
     pub units_per_em: f32,
+    /// How tall a capital letter is, from the baseline. A file that
+    /// carries none gets 0.7 of its em.
+    ///
+    /// Needed to put a task's box beside its words: its middle at the
+    /// middle of the capital letters.
+    pub cap_height: f32,
 }
 
 impl FaceMetrics {
@@ -290,7 +296,7 @@ impl FaceMetrics {
     ///
     /// Needed so that text in such a face still gets a line height. The
     /// engine answers with it too while no face is loaded.
-    pub const FALLBACK: FaceMetrics = FaceMetrics { ascent: 1900.0, descent: 500.0, units_per_em: 2048.0 };
+    pub const FALLBACK: FaceMetrics = FaceMetrics { ascent: 1900.0, descent: 500.0, units_per_em: 2048.0, cap_height: 1456.0 };
 
     /// One line's own height in px at `font_size` px (no spacing): a
     /// single-line label's box. The scaled ascent and the scaled descent
@@ -1867,6 +1873,10 @@ impl TextMeasure for EpxMeasure<'_> {
                 }
             }
         });
+    }
+
+    fn on_pixel(&self, at: Epx) -> Epx {
+        Epx((at * self.px_per_epx).0.round() / self.px_per_epx.0)
     }
 
     /// Asks the engine where `at` is in the text as a renderer draws it

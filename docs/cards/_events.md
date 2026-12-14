@@ -34,7 +34,7 @@ Priority when several hold (higher wins per property): arrangements <
 | `hover` | a pointer over such a box with nothing pressed, and once more when it is gone (needs `interactive=true`) | the same sample, and whether the pointer is over the box or left it |
 | `wheel` | the mouse wheel turned over such a box (needs `interactive=true`) | place inside the box, notches, keys held |
 | `run_activate` | a press lifted on the words of a link in the text of a Label or a Document (`RichText::push_link`, a Markdown link), on the Label or the Document | the link's id (`LinkId`) |
-| `task_toggle` | a tap ticked the `Check` of a task in the Markdown on a Label or a Document (`- [ ] buy milk`), on the Label or the Document | the task (`TaskToggle`): its place among the text's tasks, its new side, the byte of its mark; `write_into` writes the new side into the text |
+| `task_toggle` | a tap ticked the `Check` of a task in the Markdown on a Label or a Document (`- [ ] buy milk`), or the task's words, on the Label or the Document | the task (`TaskToggle`): its place among the text's tasks, its new side, the byte of its mark; `write_into` writes the new side into the text |
 | `arrangement_settled` | a flip of an arrangement has landed: every box that moved for it is at rest. On the root line of a widget's body it is the widget's own arrangement, on a page's root line the page's. Comes in the frame the flip lands | the arrangement landed in, as the widget's or the page's enum |
 
 **Value-bearing kinds**

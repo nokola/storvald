@@ -97,6 +97,10 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT24: The storvald crate's license names no font license | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-13 (Claude): `storvald`'s own `license = "(MIT OR Apache-2.0) AND OFL-1.1"`; DECIDED 2026-12-13 (the user): "RT24 - fix"; found 2026-12-13 by Claude | DESIGN | crates.io shows "MIT OR Apache-2.0" for `storvald`, whose package holds Roboto Mono under the SIL Open Font License 1.1 |
 | RT25: A task's box is no Check | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13 (Claude): a Markdown task is a `Check`; `on:task_toggle=` hears its tap (`TaskToggle`); the user DECIDED 2026-12-13: drop `task color=` and `corner_radius=`, build the Check path; found 2026-12-13 by Claude | DESIGN | a Markdown task's box can't be restyled as the app's checkboxes are, ticked with a tap, or hit easily with a finger (a 12 px square) |
 | RT26: Words still move inside a kept room in two cases | P3 | <span style='color:red'>TODO</span> found 2026-12-13 while RT19 was built | DESIGN | a link in a sentence whose `when hovered` turns it bold pushes the words after it; a wrapped Label a `when` turns bold may move a word to the next line, inside a box that does not change |
+| RT27: A task's Check sits off its line of words | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13 (Claude): the box's middle at the middle of the capital letters, and placed from where its line's letters are rounded to; was TODO; the user 2026-12-13, on the tour's Text page: "The rectangles for the control don't seem baseline aligned and alignment may be off based on line"; "fix all" | BUG | in a Markdown task list, a task's box sits a little lower or higher beside its words, and not by the same amount on each line |
+| RT28: A tap on a task's words does not tick it | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13 (Claude): a tap on a task's words ticks it (`Tap::Task`); was TODO; the user 2026-12-13: "Clicking 'a task done' should check/uncheck its task. Right now only clicking the small checkbox does it"; "fix all" | DESIGN | in a Markdown task list, only a tap on the small box ticks a task; a tap on the task's words does nothing |
+| RT29: The mouse shows no hand over a link, and the tour's Markdown links have no underline | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13 (Claude): the hand over a link's words (`MouseCursor`), the tour's links underlined; the cursor in a real window is for the user's eyes; was TODO; the user 2026-12-13: "undeline hyperlinks, change mouse cursor to 'hand' (appropriate for the OS)"; "fix all" | DESIGN | over a link the mouse stays an arrow; in the tour's Text page the Document's links are colored and not underlined |
+| RT30: A page cannot say which cursor the mouse shows over a box, and the mouse shows no text cursor over words it can select | P3 | <span style='color:red'>TODO</span> PROPOSED by Claude 2026-12-13, not agreed: a `cursor=` word (`cursor=hand`, `text`, `arrow`), and the text cursor by itself over an Input and a Document's words | DESIGN | over a field or a text the reader can select the mouse stays an arrow; a page cannot give a custom button the hand |
 
 ## The points
 
@@ -3975,6 +3979,141 @@ For goal 5, PROPOSED by Claude, not agreed:
   text, the bold text's line ends handed to the regular text's lay-out.
   Check: a Label with a `Run` whose `when hovered` writes `bold=`, in a
   text engine whose bold is wider: the Label is as wide hovered as not.
+  DESIGN, confidence medium.
+
+- P2 · <span style='color:lightgreen'>DONE</span> · **RT27: A task's Check sits off its line of words.**
+  RT25 makes a Markdown task a `Check` put where the task's mark is in
+  its line of text. The user, 2026-12-13, with a picture of the tour's
+  Text page ("a task done", "a task to do"): "The rectangles for the
+  control don't seem baseline aligned and alignment may be off based on
+  line (similar issue to Radio?)". "fix all. if issues lmk".
+  USER SEES: a task's box sits a little lower or higher beside its
+  words, and not by the same amount on each line.
+  Check: a task's Check on each of two lines is drawn the same number
+  of whole pixels above its line's baseline, at a scale of 1, 1.25 and
+  1.5.
+  BUG, confidence medium (cause not read yet).
+  - FOUND 2026-12-13 (Claude), two causes. (1) The box's middle was at
+    the middle of the small letters (`parley`'s `VerticalAlign::MIDDLE`,
+    CSS's `vertical-align: middle`): a box as tall as a capital hangs
+    under its line, 3 pixels at 1.25 pixels an epx. (2) A Document's
+    Check was placed from its block's corner as laid out, and the
+    renderer rounded the Check apart from the block's letters: with
+    blocks that start between pixels (10 epx apart at 1.25 is 12.5
+    pixels) one task's Check sat a pixel lower than the next one's. The
+    tour's own sample does not show (2): its theme's 12 epx is 15
+    whole pixels.
+  - DECIDED by Claude 2026-12-13, for the user's review: a task's box
+    has its middle at the middle of the CAPITAL letters (the face's cap
+    height, 0.7 em when its file has none), so it stands on its line as
+    a capital does: its bottom 0 to 2 pixels under the line. A
+    sentence's `{name}` box with `valign=center` keeps the small
+    letters' middle: not listed, not changed.
+  - SHIPPED 2026-12-13 (Claude): gogo-text lays a task's box out on the
+    baseline with its own baseline at half its height plus half the cap
+    height (`build_rich`, `cap_height_at`, `FaceMetrics::cap_height`),
+    and hands a node's box and a task's out on whole pixels from the
+    line's baseline (`make_rich_line`). A Document keeps each task's
+    place from its block's corner (`task_places`, `task_blocks`) and
+    places the Check from where a renderer rounds that corner to
+    (`TextMeasure::on_pixel`, new, answers its argument by default).
+    Checks, each red without its part:
+    `a_tasks_box_stands_at_the_middle_of_the_capital_letters_on_whole_pixels`
+    (gogo-text `rich_text.rs`),
+    `a_documents_task_check_is_whole_pixels_from_its_blocks_letters`
+    (gogo-text `text_engine.rs`; the old road gave 3, 3, 4 pixels), and
+    on a GPU `a_tasks_box_stands_on_its_line_the_same_on_each_line`
+    (the tour; the old road hung 3 pixels under the line at 1.25).
+  - Differences a user sees: a task's box sits 1 to 2 pixels higher
+    than before; a node in a sentence (`{name}`) moves by up to half a
+    pixel, onto whole pixels.
+
+- P2 · <span style='color:lightgreen'>DONE</span> · **RT28: A tap on a task's words does not tick it.**
+  RT25: a tap on a task's `Check` flips it and sends `on:task_toggle=`.
+  The Check is the size of the line (a 14 px text: about 17 px). The
+  user, 2026-12-13: "Clicking 'a task done' should check/uncheck its
+  task. Right now only clicking the small checkbox does it". "fix all".
+  USER SEES: only a tap on the small box ticks a task; a tap on the
+  task's words does nothing.
+  Check: a tap on a word of a task's line flips the task's Check and
+  sends `TaskToggle`; a tap on a link in that line opens the link and
+  flips nothing; a drag over the words selects them and flips nothing.
+  DESIGN, confidence high.
+  - DECIDED by Claude 2026-12-13, for the user's review: the words are
+    the letters of the task's own item (its first paragraph, each line
+    it folds to), not the empty room beside them and not a list inside
+    the item; a finger counts a little off them, as on a link; a link
+    among them keeps its own press; a pointer that moved past the pan
+    dead zone ticks nothing; a text with no `on:task_toggle=` takes no
+    tap on them. The mouse keeps its arrow over them.
+  - SHIPPED 2026-12-13 (Claude): `Tap::Task(u32)` (gogo-ui `rich.rs`),
+    the task's place among the text's tasks; `Blocks::push_words` gives
+    it to each run of a task's item that is no link, so a Label's and a
+    Document's words are found as a link's are
+    (`Resolved::tap_places`); the press keeps it (`Press::tap`,
+    `draw::words_tap_at`) and a lift on the same task's words flips its
+    Check and sends `TaskToggle`. Checks (gogo-ui `task_boxes.rs`):
+    `a_tap_on_a_tasks_words_ticks_it`,
+    `a_tap_on_a_documents_tasks_words_ticks_it`,
+    `a_drag_along_a_tasks_words_ticks_nothing` (red without the dead
+    zone), `a_tasks_words_take_no_tap_with_no_task_toggle` (red without
+    the handler's check).
+  - API: `Tap` has a third variant; a `match` on it with no `_` arm
+    stops building.
+
+- P2 · <span style='color:lightgreen'>DONE</span> · **RT29: The mouse shows no hand over a link, and the tour's Markdown links have no underline.**
+  A link (a `Run` with `url=`, a Markdown `[words](address)`) takes a
+  tap, and the mouse over it stays the system's arrow: TurboDot sets no
+  mouse cursor but hidden or shown (`crates/turbodot/src/start.rs`,
+  `hold_or_free_the_cursor`). gogo's own Markdown link is underlined
+  (`crates/gogo-ui/src/markdown.rs`, `link: TextFormat { is_underlined:
+  true, .. }`); the tour's Text page turns that off (`examples/tour/ui/
+  text_page.gogo`, `link font_color=$accent, underline=false`). The
+  user, 2026-12-13: "undeline hyperlinks, change mouse cursor to 'hand'
+  (appropriate for the OS)". "fix all".
+  USER SEES: over a link the mouse stays an arrow; in the tour's Text
+  page the Document's links are colored and not underlined.
+  Check: with the mouse over a link's words the page asks for the hand;
+  off them, for the arrow; the tour's Document draws a line under a
+  link's words.
+  DESIGN, confidence high.
+  - DECIDED by Claude 2026-12-13, for the user's review: the hand shows
+    over a link only (a `Run` with `url=` or `on:activate=`, a Markdown
+    link, a link code wrote), on its letters; a Button, a Check and a
+    task's words keep the arrow, as on a desktop. No word was added to
+    the language (RT30 holds a `cursor=` word as a proposal).
+  - SHIPPED 2026-12-13 (Claude): `gogo_ui::MouseCursor` (`Arrow`,
+    `Hand`) and `Input::mouse_cursor()`, set by `hover_sample`,
+    `unhover` and a press's lift; `Program::mouse_cursor()` and
+    `PageStack::mouse_cursor()` in TurboDot, whose window shows winit's
+    `CursorIcon::Pointer` or `Default` after each move of the mouse and
+    each frame (`start.rs`, `show_the_mouse_cursor`). The tour's text
+    theme no longer writes `underline=false` on `link`; the cookbook's
+    copy of that theme follows. Checks:
+    `the_mouse_shows_a_hand_over_a_runs_words` (gogo-ui `run_taps.rs`),
+    `the_mouse_shows_a_hand_over_a_code_links_words` (`code_links.rs`),
+    `the_text_pages_links_are_underlined_and_show_the_hand` (the tour;
+    red with `underline=false` back).
+  - NOT CHECKED by a test: the cursor a real window shows. That is
+    winit's call, for the user's eyes in the tour's window.
+  - Known limit, as the `hovered` look has: what is under the mouse is
+    read when the mouse moves. A text that scrolls under a still mouse
+    keeps the cursor it had until the mouse moves.
+
+- P3 · <span style='color:red'>TODO</span> · **RT30: A page cannot say which cursor the mouse shows over a box, and the mouse shows no text cursor over words it can select.**
+  RT29 gives the mouse the system's hand over a link, by itself
+  (`gogo_ui::MouseCursor`: `Arrow`, `Hand`). Nothing else changes the
+  cursor: over an Input and over a Document's words, which a drag
+  selects, a desktop program shows the text cursor (the I-beam).
+  USER SEES: over a field or a text the reader can select the mouse
+  stays an arrow; a page cannot give a custom button the hand.
+  PROPOSED by Claude 2026-12-13, not agreed: (1) the text cursor by
+  itself over an Input and over a Document's words; (2) a word
+  `cursor=` on a box (`cursor=hand`, `cursor=text`, `cursor=arrow`),
+  inherited by what is in the box, so a page says it once on a custom
+  control. `MouseCursor` grows one variant for each.
+  Check: the mouse over an Input asks for the text cursor; over a box
+  with `cursor=hand`, for the hand.
   DESIGN, confidence medium.
 
 ## What is out there

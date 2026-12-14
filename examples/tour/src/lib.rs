@@ -1592,6 +1592,61 @@ mod tests {
         assert!(is_sun_shown, "the sample's picture is drawn");
     }
 
+    /// A task's box stands on its line of words the same way on each
+    /// line, on a screen of 1, 1.25 and 1.5 pixels an epx: its bottom the
+    /// same count of pixels under the letters' feet, two at most, and its
+    /// top the same count above them.
+    ///
+    /// Red when the box hangs at the middle of the small letters (three
+    /// pixels under the line at 1.25 pixels an epx), or when a renderer
+    /// rounds the box apart from its line's letters: it then sits a pixel
+    /// lower on one line than on the next.
+    #[test]
+    #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+    fn a_tasks_box_stands_on_its_line_the_same_on_each_line() {
+        const WINDOW_EPX: SizeEpx = SizeEpx::new(960.0, 640.0);
+        const PLATE: [u8; 4] = [0xFB, 0xFA, 0xF7, 255];
+        let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
+        // The Document scrolled by parts of a pixel too: its blocks then
+        // start between pixels.
+        for (scale, scroll) in [(1.0_f32, 0.0_f32), (1.25, 0.0), (1.5, 0.0), (1.0, 3.3), (1.25, 3.3), (1.25, 7.7), (1.5, 7.7)] {
+            let mut program: Program<AppState> = on_the_text_page();
+            program.set_px_per_epx(PxPerEpx(scale));
+            program.frame(WINDOW_EPX, 0.016);
+            assert!(program.with_page::<TextPage>(|_, host| host.ui.set_scroll(TEXT.sample, PointEpx::new(0.0, scroll))));
+            for _ in 0..3 {
+                program.frame(WINDOW_EPX, 0.016);
+            }
+            let picture: turbodot::Picture = gpu.draw_program(&mut program).expect("the pages are drawn");
+            let mut boxes: Vec<RectEpx> = Vec::new();
+            assert!(program.with_page::<TextPage>(|_, host| {
+                for task in 0..2 {
+                    let check: NodeId = host.ui.runtime.task_check(TEXT.sample, task).expect("the task's Check shows");
+                    boxes.push(host.ui.layout().expect("laid out").rect(check));
+                }
+            }));
+            let is_ink = |x: u32, y: u32| -> bool { picture.at(x, y).iter().zip(&PLATE).any(|(here, plate)| here.abs_diff(*plate) > 96) };
+            // The first and the last row with ink in it, between two
+            // columns and two rows, all in epx.
+            let ink_rows = |left: Epx, right: Epx, top: Epx, bottom: Epx| -> (i64, i64) {
+                let (left, right, top, bottom): (u32, u32, u32, u32) = ((left.0 * scale) as u32, (right.0 * scale) as u32, (top.0 * scale) as u32, (bottom.0 * scale) as u32);
+                let rows: Vec<u32> = (top..bottom).filter(|&y| (left..right).any(|x| is_ink(x, y))).collect();
+                (i64::from(*rows.first().expect("ink")), i64::from(*rows.last().expect("ink")))
+            };
+            let mut stands: Vec<(i64, i64)> = Vec::new();
+            for rect in &boxes {
+                let (top, bottom): (Epx, Epx) = (rect.y - Epx(3.0), rect.bottom() + Epx(3.0));
+                let (box_top, box_bottom): (i64, i64) = ink_rows(rect.x - Epx(1.0), rect.right() + Epx(1.0), top, bottom);
+                // The words after the box: none of their letters goes
+                // under the line.
+                let (_, feet): (i64, i64) = ink_rows(rect.right() + Epx(4.0), rect.right() + Epx(60.0), top, bottom);
+                stands.push((box_bottom - feet, feet - box_top));
+            }
+            assert_eq!(stands[0], stands[1], "scale {scale}, scrolled {scroll}: each box's bottom under its letters' feet and its top above them, in pixels");
+            assert!((0..=2).contains(&stands[0].0), "scale {scale}, scrolled {scroll}: the box's bottom is {} pixels under the letters' feet", stands[0].0);
+        }
+    }
+
     /// A tap on a task's Check on the text page ticks the task in the
     /// text the Document shows, and its Check stays checked.
     ///
@@ -1651,6 +1706,42 @@ mod tests {
         let_the_slides_end(&mut program);
         assert!(program.is_drawn::<crate::settings::SettingsPage>());
         assert_eq!(program.take_platform_ask(), None, "the handler kept the address closed");
+    }
+
+    /// Each link of the text page has a line under its words, and the
+    /// mouse shows the system's hand over a link and its arrow off it.
+    ///
+    /// Red when the page's text theme takes the links' underline away, or
+    /// the mouse keeps the arrow over a link's words.
+    #[test]
+    fn the_text_pages_links_are_underlined_and_show_the_hand() {
+        use turbodot::gogo::{Draw, MouseCursor, Tap};
+        let mut program: Program<AppState> = on_the_text_page();
+        let mut over_a_link: Option<PointEpx> = None;
+        assert!(program.with_page::<TextPage>(|_, host| {
+            let mut links: usize = 0;
+            for draw in &host.ui.draws {
+                let Draw::RichText { rich, .. } = draw else { continue };
+                for format in host.ui.page.rich(*rich).formats().iter().filter(|format| matches!(format.tap, Some(Tap::Link(_) | Tap::Run(_)))) {
+                    links += 1;
+                    assert!(format.is_underlined, "a link's words are underlined: {format:?}");
+                }
+            }
+            assert!(links >= 3, "the cookbook's link and the sample's two: {links}");
+            let place = host.ui.kept.frame().look().tap_places.iter().find(|place| matches!(place.tap, Some(Tap::Link(_)))).expect("a link's words in the sample");
+            let text: RectEpx = host.ui.layout().expect("laid out").rect(place.label);
+            over_a_link = Some(PointEpx::new((text.x + place.rect.x + place.rect.w / 2.0).0, (text.y + place.rect.y + place.rect.h / 2.0).0));
+        }));
+        let over_a_link: PointEpx = over_a_link.expect("the page is there");
+        assert_eq!(program.mouse_cursor(), MouseCursor::Arrow, "before the mouse came");
+        program.hover(over_a_link);
+        assert_eq!(program.mouse_cursor(), MouseCursor::Hand, "over a link's words");
+        // The page's edge, where no words are.
+        program.hover(PointEpx::new(4.0, 4.0));
+        assert_eq!(program.mouse_cursor(), MouseCursor::Arrow, "off the link");
+        program.hover(over_a_link);
+        program.unhover();
+        assert_eq!(program.mouse_cursor(), MouseCursor::Arrow, "the mouse left the window");
     }
 
     /// A tap on the words of a link code wrote with an address opens it,

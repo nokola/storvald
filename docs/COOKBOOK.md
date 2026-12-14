@@ -3331,6 +3331,11 @@ Three things to know:
 - **One Surface of a page at a time.** When two say true, the first in
   the file has the mouse.
 
+A host with its own window also shows the cursor's shape: it reads
+`Program::mouse_cursor()` after each move of the mouse and each frame,
+and shows the system's hand for `MouseCursor::Hand` (the mouse is over a
+link's words) and its arrow for `MouseCursor::Arrow`.
+
 A host with its own window reads `Program::is_mouse_captured()` after
 each frame: on true it hides and holds the cursor and hands the device's
 own moves to `Program::captured_mouse_moved`; it tells the program when
@@ -3518,7 +3523,7 @@ text_theme Reader spacing=12 {
     // Letters all one width: code's columns line up.
     code font="res://assets/Roboto Mono Regular.ttf"
     h2 font_size=20
-    link font_color=$accent, underline=false
+    link font_color=$accent
     quote italic=true
     code_block background=$tint, corner_radius=6, padding=10
     quote_bar color=$accent, width=4
@@ -3792,7 +3797,7 @@ Handler::LinkPressed(link) => {
 A task in Markdown (`- [ ] buy milk`) shows as a `Check`. With no
 handler it only shows what the text says: a tap on it does nothing.
 Give the Label or the Document an `on:task_toggle=` handler, and a tap
-ticks the task:
+on the Check or on the task's words ticks the task:
 
 ```kdl
 View textPage {

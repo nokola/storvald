@@ -29,7 +29,7 @@ use crate::frame::Frame;
 use crate::layout::{DEFAULT_FONT_SIZE, RectEpx, SLIDER_KNOB_EPX, TOGGLE_PILL, TextMeasure};
 use crate::draw::TOGGLE_KNOB_EPX;
 use crate::document::{SelectAsk, SelectUnit};
-use crate::rich::LinkId;
+use crate::rich::{LinkId, Tap};
 use crate::page::*;
 // The baked row shares the trait's name: inside this file the ROW is
 // `Behavior_` (the trait is the one a host implements and imports).
@@ -93,6 +93,38 @@ impl Phase {
             (true, true) => None,
         }
     }
+}
+
+/// The shape of the mouse's cursor over a page (`Input::mouse_cursor`).
+///
+/// Needed so a reader sees which words open something before a click:
+/// a host with a window shows the system's own cursor of that shape.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MouseCursor {
+    /// The system's arrow: over everything but a link.
+    #[default]
+    Arrow,
+    /// The system's hand: over a link's words (a `Run` with `url=` or
+    /// `on:activate=`, a link code wrote, a Markdown link).
+    Hand,
+}
+
+/// The cursor the mouse shows over `node` at `at`, as drawn on the frame
+/// `f`: the hand on the words of a link a click there would open, else
+/// the arrow.
+///
+/// A `Run` the hit names is one that takes a press (`draw::hit`); a link
+/// code wrote is found on its Label or its Document, on its letters
+/// alone, with no finger's reach around them. A task's words and a
+/// disabled text keep the arrow.
+fn cursor_over(page: &Page, rt: &Runtime, f: Frame<'_>, node: Option<NodeId>, at: PointEpx) -> MouseCursor {
+    let Some(node) = node else { return MouseCursor::Arrow };
+    let is_link: bool = match page.nodes[node].kind {
+        Kind::Run => true,
+        Kind::Label | Kind::Document => matches!(crate::draw::words_tap_at(page, f, node, at, Epx::ZERO), Some(Tap::Link(_))),
+        _ => false,
+    };
+    if is_link && !rt.disabled(page, node) { MouseCursor::Hand } else { MouseCursor::Arrow }
 }
 
 /// What `on:hover=` tells its box.
@@ -838,10 +870,11 @@ struct Press {
     /// The finger's touch started on a node inside `node`, and `node`
     /// got it by the two-finger rule of `on:pointer_multi=`.
     started_on_descendant: bool,
-    /// The link code wrote that the press landed on, on the Label `node`
-    /// (`draw::link_at`): a lift on the same link sends its
-    /// `run_activate`.
-    link: Option<LinkId>,
+    /// The link code wrote, or the task's words, that the press landed
+    /// on, on the Label or the Document `node` (`draw::words_tap_at`): a
+    /// lift on the same link sends its `run_activate`, one on the same
+    /// task's words ticks the task.
+    tap: Option<Tap>,
 }
 
 /// A Button held down that repeats while held: when its next repeat is
@@ -1087,6 +1120,8 @@ pub struct Input {
     hover_action: Option<Action>,
     /// Where pointer was at its last hover sample, page's space.
     hover_last: PointEpx,
+    /// The cursor the mouse shows where it hovers (`mouse_cursor`).
+    mouse_cursor: MouseCursor,
     /// Device pixels per epx (`set_px_per_epx`).
     px_per_epx: PxPerEpx,
     /// The caret, in CHARS into the field's text.
@@ -1963,7 +1998,7 @@ impl Input {
                 self.release(page, rt, events, &mut p);
             }
             self.push_event(page, rt, events, multi_box, EventKind::Pointer(Phase::Down, PointerSample { started_on_descendant: true, ..PointerSample::of(&at, self.px_per_epx, rects[multi_box], PointEpx::ZERO) }), Some(action));
-            self.presses.put(Press { node: multi_box, kind: page.nodes[multi_box].kind, id: p.id, start: p.last, scroll: None, panning: false, last: p.last, last_px: p.last_px, last_t: now, samples: Samples::EMPTY, caught_fling: false, accum: [Epx(0.0); 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw: Some(action), started_on_descendant: true, link: None });
+            self.presses.put(Press { node: multi_box, kind: page.nodes[multi_box].kind, id: p.id, start: p.last, scroll: None, panning: false, last: p.last, last_px: p.last_px, last_t: now, samples: Samples::EMPTY, caught_fling: false, accum: [Epx(0.0); 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw: Some(action), started_on_descendant: true, tap: None });
         }
     }
 
@@ -2895,6 +2930,7 @@ impl Input {
         let new: Option<NodeId> = hit(page, f, t.at, false);
         let is_same_box: bool = self.hover == new;
         self.apply_hover(page, rt, new, rects, &t, &mut events);
+        self.mouse_cursor = cursor_over(page, rt, f, new, t.at);
         if let (Some(node), Some(action)) = (new, self.hover_action) {
             let step: PointEpx = if is_same_box { t.at - self.hover_last } else { PointEpx::ZERO };
             self.push_event(page, rt, &mut events, node, EventKind::Hover(HoverPhase::Over, PointerSample::of(&t, self.px_per_epx, rects[node], step)), Some(action));
@@ -2911,7 +2947,18 @@ impl Input {
         let mut events: EventList = EventList::new();
         let gone: Touch = Touch::mouse(Phase::Move, self.hover_last, 0.0, Buttons::NONE);
         self.apply_hover(page, rt, None, &[], &gone, &mut events);
+        self.mouse_cursor = MouseCursor::Arrow;
         events
+    }
+
+    /// The cursor the mouse shows where it hovers on this page: the hand
+    /// over a link's words, else the arrow. It follows `hover_sample`
+    /// and `unhover`; a page the mouse is not over answers the arrow.
+    ///
+    /// Needed by a host with a window: it shows the system's cursor of
+    /// this shape (TurboDot's `start` does).
+    pub fn mouse_cursor(&self) -> MouseCursor {
+        self.mouse_cursor
     }
 
     /// Moves `hovered` to `new`, and tells the box it leaves.
@@ -3071,7 +3118,7 @@ impl Input {
                     self.drag_handle = Some(is_end);
                     self.selecting = Some(t.id);
                     rt.ask_select(document, SelectAsk::Grab { is_end });
-                    *press = Some(Press { node: document, kind: Kind::Document, id: t.id, start: t.at, scroll: None, panning: false, last: t.at, last_px: t.window_px, last_t: t.t, samples: Samples::EMPTY, caught_fling: false, accum: [Epx(0.0); 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw: None, started_on_descendant: false, link: None });
+                    *press = Some(Press { node: document, kind: Kind::Document, id: t.id, start: t.at, scroll: None, panning: false, last: t.at, last_px: t.window_px, last_t: t.t, samples: Samples::EMPTY, caught_fling: false, accum: [Epx(0.0); 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw: None, started_on_descendant: false, tap: None });
                     return events;
                 }
                 // A selection handle grab comes FIRST: the circles hang
@@ -3100,7 +3147,7 @@ impl Input {
                         return events;
                     }
                     self.drag_handle = Some(hi_end);
-                    *press = Some(Press { node: f, kind: Kind::Input, id: t.id, start: t.at, scroll: None, panning: false, last: t.at, last_px: t.window_px, last_t: t.t, samples: Samples::EMPTY, caught_fling: false, accum: [Epx(0.0); 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw: None, started_on_descendant: false, link: None });
+                    *press = Some(Press { node: f, kind: Kind::Input, id: t.id, start: t.at, scroll: None, panning: false, last: t.at, last_px: t.window_px, last_t: t.t, samples: Samples::EMPTY, caught_fling: false, accum: [Epx(0.0); 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw: None, started_on_descendant: false, tap: None });
                     return events;
                 }
                 // A glide is stopped only by a touch that lands ON the
@@ -3257,14 +3304,16 @@ impl Input {
                 }
                 if let Some(action) = raw {
                     self.push_event(page, rt, &mut events, node, EventKind::Pointer(Phase::Down, PointerSample { started_on_descendant, ..PointerSample::of(&t, self.px_per_epx, rects[node], PointEpx::ZERO) }), Some(action));
-                    *press = Some(Press { node, kind, id: t.id, start: t.at, scroll: None, panning: false, last: t.at, last_px: t.window_px, last_t: t.t, samples: Samples::EMPTY, caught_fling: caught, accum: [Epx(0.0); 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw, started_on_descendant, link: None });
+                    *press = Some(Press { node, kind, id: t.id, start: t.at, scroll: None, panning: false, last: t.at, last_px: t.window_px, last_t: t.t, samples: Samples::EMPTY, caught_fling: caught, accum: [Epx(0.0); 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw, started_on_descendant, tap: None });
                     return events;
                 }
                 let scroll = if kind.is_scroller() { Some(node) } else { scroll_ancestor(page, res, node) };
                 let pressed = (kind.is_press_surface() || kind == Kind::Slider || behavior.is_some()) && !caught;
                 // A hit on a Label or a Document is a press on a link of its
-                // text: the press keeps which one.
-                let link: Option<LinkId> = if matches!(kind, Kind::Label | Kind::Document) && !caught { crate::draw::link_at(page, f, node, t.at, reach) } else { None };
+                // text or on a task's words: the press keeps which. A task
+                // of a text that hears no `on:task_toggle=` takes none.
+                let tap: Option<Tap> = if matches!(kind, Kind::Label | Kind::Document) && !caught { crate::draw::words_tap_at(page, f, node, t.at, reach).filter(|tap| !matches!(tap, Tap::Task(_)) || event_action(page, node, "task_toggle").is_some()) } else { None };
+                let link: Option<LinkId> = if let Some(Tap::Link(link)) = tap { Some(link) } else { None };
                 // A press on a Document's words: the mouse selects, its
                 // drag moving the selection's end; a finger scrolls, and
                 // selects a word when held still (`tick_document_press`).
@@ -3311,7 +3360,7 @@ impl Input {
                     (Some(s), _) => rt.scroll[s].to_array(),
                     (None, _) => [Epx::ZERO; 2],
                 };
-                *press = Some(Press { node, kind, id: t.id, start: t.at, scroll, panning: false, last: t.at, last_px: t.window_px, last_t: t.t, samples: Samples::EMPTY, caught_fling: caught, accum, caught_raw: caught_accum, value_from, behavior, registered, toggle_moved: false, release_owed: pressed, raw: None, started_on_descendant: false, link });
+                *press = Some(Press { node, kind, id: t.id, start: t.at, scroll, panning: false, last: t.at, last_px: t.window_px, last_t: t.t, samples: Samples::EMPTY, caught_fling: caught, accum, caught_raw: caught_accum, value_from, behavior, registered, toggle_moved: false, release_owed: pressed, raw: None, started_on_descendant: false, tap });
             }
             Phase::Move => {
                 let Some(mut p) = *press else { return events };
@@ -3505,7 +3554,9 @@ impl Input {
                 // A finger that lifts while the mouse hovers elsewhere
                 // moves no hover either: it is not the pointer that hovers.
                 if self.hover.is_some() && press.is_some() && (t.tool != Tool::Finger || t.id == MOUSE_ID) {
-                    self.apply_hover(page, rt, hit(page, f, t.at, false), rects, &t, &mut events);
+                    let under: Option<NodeId> = hit(page, f, t.at, false);
+                    self.apply_hover(page, rt, under, rects, &t, &mut events);
+                    self.mouse_cursor = cursor_over(page, rt, f, under, t.at);
                 }
                 let Some(mut p) = press.take() else { return events };
                 // Before the returns below: a lift ends a press that selects.
@@ -3665,8 +3716,21 @@ impl Input {
                         if p.kind == Kind::Document && p.id != MOUSE_ID && is_tap && rt.has_document_selection(p.node) {
                             rt.ask_select(p.node, SelectAsk::Drop);
                         }
-                        if let Some(link) = p.link && crate::draw::link_at(page, f, p.node, t.at, crate::draw::TAP_REACH_EPX) == Some(link) && !(rt.disabled(page, p.node) || is_out_of_sight(page, res, p.node)) {
-                            self.push_event(page, rt, &mut events, p.node, EventKind::RunActivate(link), event_action(page, p.node, "run_activate"));
+                        if let Some(tap) = p.tap && crate::draw::words_tap_at(page, f, p.node, t.at, crate::draw::TAP_REACH_EPX) == Some(tap) && !(rt.disabled(page, p.node) || is_out_of_sight(page, res, p.node)) {
+                            match tap {
+                                Tap::Link(link) => self.push_event(page, rt, &mut events, p.node, EventKind::RunActivate(link), event_action(page, p.node, "run_activate")),
+                                // A tap on a task's words ticks it, as one
+                                // on its Check: a pointer that moved away
+                                // and back selected words, and ticks none.
+                                Tap::Task(index) if (p.last - p.start).length() <= rt.dead_zone(DeadZone::Pan, t.tool) => {
+                                    if let Some(check) = rt.task_check(p.node, index) {
+                                        let on: bool = !rt.has(check, SELECTED);
+                                        rt.set_state(check, SELECTED, on);
+                                        self.push_check_flip(page, rt, &mut events, check, on);
+                                    }
+                                }
+                                Tap::Task(_) | Tap::Run(_) => {}
+                            }
                         }
                     }
                     _ => {}
@@ -3914,7 +3978,7 @@ impl Input {
                 // end, and its lift opens no link.
                 if let Some(held) = self.presses.iter_mut().find(|held| held.id == p.id) {
                     held.scroll = None;
-                    held.link = None;
+                    held.tap = None;
                 }
                 self.selecting = Some(p.id);
             }

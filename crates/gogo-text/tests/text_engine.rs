@@ -2014,3 +2014,44 @@ fn a_letter_from_a_font_with_no_bold_is_drawn_bold_in_a_bold_text() {
     assert_eq!(bold[1].h, plain[1].h + Px(2.0), "Roboto's letter is thickened, 1.2 px at 24 px: {:?} vs {:?}", bold[1], plain[1]);
     assert!(bold[0].h <= plain[0].h + Px(1.0), "Sora's letter is its own bold, not thickened: {:?} vs {:?}", bold[0], plain[0]);
 }
+
+/// A task's Check in a Document sits the same count of pixels from its
+/// block's letters on every block, on a screen of 1.25 pixels an epx
+/// where the blocks start between pixels (10 epx apart is 12.5 pixels).
+///
+/// Red when a Check is placed from its block's corner as laid out: a
+/// renderer rounds the Check apart from the block's letters, and it sits
+/// a pixel lower beside one task than beside the next.
+#[test]
+fn a_documents_task_check_is_whole_pixels_from_its_blocks_letters() {
+    const SCALE: f32 = 1.25;
+    let compiled = gogo_ui::compile("text_theme Wide spacing=10 {\n h2 font_size=20\n}\ntheme {\n text_theme = Wide\n}\nView v {\n Document doc width=fill, height=fill, margin_top=4.1, padding=3, font_size=14\n}", &|_| None);
+    assert!(!gogo_ui::has_errors(&compiled.diags), "{:#?}", compiled.diags);
+    let mut page: gogo_ui::Page = compiled.page;
+    let mut runtime: gogo_ui::runtime::Runtime = gogo_ui::runtime::Runtime::new(&page);
+    let doc: gogo_ui::NodeId = page.find("doc").expect("the Document");
+    runtime.set_markdown(&mut page, doc, "- [ ] one\n\ntext\n\n- [x] two\n\ntext\n\nmore\n\n- [ ] three");
+    let engine: RefCell<TextEngine> = RefCell::new(engine());
+    let measure: EpxMeasure<'_> = EpxMeasure { engine: &engine, px_per_epx: PxPerEpx(SCALE), font: None, images: &[] };
+    let mut input: gogo_ui::Input = gogo_ui::Input::new();
+    let mut kept: gogo_ui::KeptFrame = gogo_ui::KeptFrame::default();
+    let mut draws: Vec<gogo_ui::Draw> = Vec::new();
+    for _ in 0..2 {
+        input.tick(&page, &mut runtime, kept.frame(), 0.0);
+        runtime.tick(&mut page, 0.0);
+        kept.frame_retained(&mut runtime, &mut page, gogo_ui::RectEpx::new(0.0, 0.0, 400.0, 600.0), &measure, &mut draws, None);
+    }
+    // As a renderer rounds a text's corner and a box's.
+    let on_screen = |at: Epx| -> f32 { (at.0 * SCALE).round() };
+    let rects: &[gogo_ui::RectEpx] = kept.frame().rects();
+    let mut steps: Vec<(f32, f32, f32, f32)> = Vec::new();
+    for draw in &draws {
+        let gogo_ui::Draw::RichText { rich, rect, .. } = draw else { continue };
+        let Some(line_box) = page.rich(*rich).boxes().iter().find(|line_box| line_box.task.is_some()) else { continue };
+        assert!(line_box.is_node(), "the task's box holds its Check");
+        let check: gogo_ui::RectEpx = rects[line_box.node.index()];
+        steps.push((on_screen(check.x) - on_screen(rect.x), on_screen(check.y) - on_screen(rect.y), on_screen(check.x + check.w) - on_screen(check.x), on_screen(check.y + check.h) - on_screen(check.y)));
+    }
+    assert_eq!(steps.len(), 3, "each task's block is drawn: {steps:?}");
+    assert!(steps.iter().all(|step| *step == steps[0]), "each Check's corner from its block's, and its size, in pixels: {steps:?}");
+}

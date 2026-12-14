@@ -114,8 +114,8 @@ fn faded(own: Color_Straight_Srgb_4xU8_RGBA, label: Color_Straight_Srgb_4xU8_RGB
 
 /// What a press on the letters of a format presses (`TextFormat::tap`).
 ///
-/// One field for both, so a format cannot be a `Run`'s and a code
-/// link's at once.
+/// One field for all of them, so a format cannot be a `Run`'s, a code
+/// link's and a task's at once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Tap {
     /// A sentence's `Run` with `on:activate=` or `url=`: the press is the
@@ -125,6 +125,14 @@ pub enum Tap {
     /// sends the Label's `on:run_activate=` handler its id, and opens its
     /// address when it has one (`RichText::set_link_url`).
     Link(LinkId),
+    /// The words of a task (Markdown's `- [ ] words`), the task's place
+    /// among the text's tasks from 0: a tap on them ticks the task as a
+    /// tap on its Check does, when the Label or the Document hears
+    /// `on:task_toggle=`. A link among them keeps its own press.
+    ///
+    /// Needed because a task's Check is as small as a letter: a reader
+    /// taps the words, as on a checkbox with its words beside it.
+    Task(u32),
 }
 
 /// The id code gives the words of a link it writes in a rich text
@@ -195,7 +203,9 @@ pub struct LineBox {
     /// line's width (`picture_box_size`).
     pub size: SizeEpx,
     /// Its middle at the middle of the small letters (`valign=center`);
-    /// else its bottom on the line's baseline.
+    /// else its bottom on the line's baseline. A task's box: its middle
+    /// at the middle of the capital letters, so it stands on its line
+    /// as a capital does.
     pub is_centered: bool,
     /// The picture drawn in the box (`push_picture`); `NO_IMAGE` for a
     /// node's box.
@@ -627,7 +637,7 @@ impl RichText {
 
     /// Adds a task's box, a square `side` wide with its corners rounded
     /// by `corner`, in `format`: one letter in the line, its middle at the
-    /// middle of the small letters. The renderer draws it in the format's
+    /// middle of the capital letters. The renderer draws it in the format's
     /// color, a check mark in it for `TaskMark::Done`.
     ///
     /// Needed for Markdown's `- [ ]` and `- [x]`: the letters "☐" and "☑"

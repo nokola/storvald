@@ -667,6 +667,12 @@ impl<A: App> Ui<A> {
         }
     }
 
+    /// The cursor the mouse shows where it is: the hand over a link's
+    /// words on a page of the loop's own or of the program's.
+    fn mouse_cursor(&self) -> gogo_ui::MouseCursor {
+        if self.stack.mouse_cursor() == gogo_ui::MouseCursor::Hand { gogo_ui::MouseCursor::Hand } else { self.program.mouse_cursor() }
+    }
+
     /// The mouse left the window: nothing hovers anywhere.
     fn unhover(&mut self) {
         let mut heard: Vec<(PageId, Event)> = Vec::new();
@@ -758,6 +764,8 @@ pub struct Loop<A: App, H: Hooks<A>> {
     /// The cursor is held for a Surface that has the mouse
     /// (`hold_or_free_the_cursor`).
     is_cursor_held: bool,
+    /// The cursor the window shows now (`show_the_mouse_cursor`).
+    cursor_shown: gogo_ui::MouseCursor,
     /// Whether the soft keyboard is up, as last asked or as the OS
     /// reported (`ImeVisibility` keeps it honest after a Back dismiss).
     keyboard_shown: bool,
@@ -892,6 +900,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             mouse_buttons: Buttons::NONE,
             mods: Mods::NONE,
             is_cursor_held: false,
+            cursor_shown: gogo_ui::MouseCursor::Arrow,
             keyboard_shown: false,
             screen_service,
             last_readings: None,
@@ -1905,6 +1914,24 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             return;
         }
         self.touch_from_winit(phase, window_px, MOUSE_ID);
+    }
+
+    /// Shows the system's cursor of the shape the pages ask for where
+    /// the mouse is: its hand over a link's words, else its arrow.
+    ///
+    /// Needed after each move of the mouse, and after each frame: a
+    /// click's lift reads again what is under the mouse.
+    fn show_the_mouse_cursor(&mut self) {
+        let wanted: gogo_ui::MouseCursor = self.ui.mouse_cursor();
+        if wanted == self.cursor_shown {
+            return;
+        }
+        let Some(window) = self.window.as_ref() else { return };
+        window.set_cursor(match wanted {
+            gogo_ui::MouseCursor::Arrow => winit::window::CursorIcon::Default,
+            gogo_ui::MouseCursor::Hand => winit::window::CursorIcon::Pointer,
+        });
+        self.cursor_shown = wanted;
     }
 
     /// Holds the cursor or frees it, as the program says after a frame:
@@ -3133,6 +3160,7 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
             WindowEvent::RedrawRequested => {
                 self.redraw();
                 self.hold_or_free_the_cursor();
+                self.show_the_mouse_cursor();
                 if self.exit_requested {
                     event_loop.exit();
                 }
@@ -3174,9 +3202,11 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
                     let t: f64 = self.touch_clock.elapsed().as_secs_f64();
                     self.ui.hover(self.cursor / px_per_epx, t, self.mods);
                 }
+                self.show_the_mouse_cursor();
             }
             WindowEvent::CursorLeft { .. } => {
                 self.ui.unhover();
+                self.show_the_mouse_cursor();
             }
             WindowEvent::MouseWheel { delta, .. } if !consumed => {
                 let px_per_epx = self.px_per_epx();
