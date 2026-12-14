@@ -1,4 +1,4 @@
-# `still_frame` at commit de832aab0c83111d6535b58d580a2155613842f4: instructions by function, 1653 in all.
+# `still_frame` at commit 3d88b41c2f6c634c1f79ca36614521b9808767d1: instructions by function, 1653 in all.
 # A function's own code only: what it calls is counted at the called function.
 260 <turbodot::program::Program<storvald_perf::AppState>>::frame
 252 <gogo_ui::runtime::Runtime>::tick
