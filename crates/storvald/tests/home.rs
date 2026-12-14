@@ -1,12 +1,17 @@
 //! Storvald's first page, Home, run with no window: its menu, its
-//! buttons' looks, its stars, and the way to the skills page and back.
+//! buttons' looks, its stars, its folder buttons and recent projects,
+//! and the way to the skills page and back.
 
-use storvald::home_page::{FOLDERS_NOTE, HomePage, MUSIC_NOTE, STAR_COUNT};
+use std::path::{Path, PathBuf};
+
+use storvald::home_page::{GONE_NOTE, HomePage, MUSIC, NEW_APP_TITLE, NEW_GAME_TITLE, OPEN_EXISTING_TITLE, OPENED_NOTE, STAR_COUNT};
+use storvald::settings::Settings;
 use storvald::skills_page::SkillsPage;
 use storvald::ui::{home_page, skills_page};
-use storvald::{AppState, WINDOW_SIZE_EPX};
+use storvald::{AppState, Start, WINDOW_SIZE_EPX};
 use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA, NodeId, Phase, PointEpx, RectEpx, prop};
-use turbodot::{Gpu, Picture, Program};
+use turbodot::prelude::ItemKey;
+use turbodot::{Gpu, Picture, PlatformAsk, Program, SoundAsk};
 
 /// Nodes of Home.
 const HOME: home_page::Names = home_page::NAMES;
@@ -23,11 +28,53 @@ fn frame(program: &mut Program<AppState>, dt: f32) -> bool {
     program.frame(WINDOW_SIZE_EPX, dt)
 }
 
-/// Program after its first frame, on Home.
+/// Program after its first frame, on Home, with a first start's
+/// settings, kept nowhere.
 fn shown() -> Program<AppState> {
-    let mut program: Program<AppState> = storvald::program(false).expect("the pages can be shown");
+    shown_with(None)
+}
+
+/// As `shown`, with its settings read from `settings_file` and kept
+/// there.
+fn shown_with(settings_file: Option<PathBuf>) -> Program<AppState> {
+    let mut program: Program<AppState> = storvald::program(Start { settings_file, ..Start::default() }).expect("the pages can be shown");
     frame(&mut program, 0.0);
     program
+}
+
+/// A folder of one test's own in the system's temporary folder, empty.
+fn test_folder(name: &str) -> PathBuf {
+    let folder: PathBuf = std::env::temp_dir().join(format!("storvald_home_{name}_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).expect("the temporary folder can be written");
+    folder
+}
+
+/// A folder named `name` made inside `parent`: a project's.
+fn project_in(parent: &Path, name: &str) -> PathBuf {
+    let folder: PathBuf = parent.join(name);
+    std::fs::create_dir_all(&folder).expect("the project's folder can be made");
+    folder
+}
+
+/// Paths of the recent projects' rows, top to bottom.
+fn recent_rows(program: &Program<AppState>) -> Vec<String> {
+    let rows: Vec<NodeId> = program.ui().rows(HOME.projects);
+    rows.into_iter()
+        .map(|row| match program.ui().row_key(row) {
+            Some(ItemKey::Str(path)) => path.clone(),
+            other => panic!("a row's key is its path: {other:?}"),
+        })
+        .collect()
+}
+
+/// Presses `button` and answers the folder dialog it asks for with
+/// `folder`, as the device would.
+fn pick(program: &mut Program<AppState>, button: NodeId, folder: Option<&Path>, t: f64) {
+    program.tap(button, t);
+    assert!(matches!(program.take_platform_ask(), Some(PlatformAsk::PickFolder { .. })), "the button asks for a folder");
+    assert!(program.folder_picked(folder.map(Path::to_path_buf)), "Home waits for the folder");
+    frame(program, 1.0 / 60.0);
 }
 
 /// Frames for `seconds`, 60 a second.
@@ -58,7 +105,7 @@ fn background(program: &Program<AppState>, node: NodeId) -> Option<Color_Straigh
 }
 
 /// The program opens on Home: its title, its four buttons one under the
-/// other at the left, the switch off, and no recent project.
+/// other at the left, the music on, and no recent project.
 #[test]
 fn the_program_opens_on_home_with_its_menu() {
     let program: Program<AppState> = shown();
@@ -74,8 +121,9 @@ fn the_program_opens_on_home_with_its_menu() {
     let recent: RectEpx = rect(&program, HOME.recent);
     assert!(menu.x + menu.w <= recent.x, "the recent projects are right of the menu: {menu:?}, {recent:?}");
     assert_eq!(program.ui().rows(HOME.projects).len(), 0);
-    assert!(!program.ui().kept.look().gone(&program.ui().page, HOME.no_recent), "an empty list says so");
-    assert!(!home(&program).is_music_on);
+    assert!(rect(&program, HOME.no_recent).w.0 > 0.0, "an empty list says so");
+    assert!(home(&program).is_music_on, "a first start plays the music");
+    assert_eq!(program.music(), Some(MUSIC));
 }
 
 /// The menu's buttons come in one after the other: a little after the
@@ -167,27 +215,127 @@ fn the_stars_fly_in_view_and_stand_still_under_another_page() {
     assert_eq!(places_under(&mut program), covered, "the stars stand still");
 }
 
-/// The three folder buttons say that Storvald cannot make or open a
-/// folder yet; the music switch keeps its side and says there is no
-/// music yet.
+/// Each folder button asks the device for a folder, with a title that
+/// says what the folder is for. Nothing else happens until the answer.
+///
+/// Red when a button's handler asks for nothing.
 #[test]
-fn the_folder_buttons_and_the_music_switch_say_what_is_not_there_yet() {
+fn each_folder_button_asks_the_device_for_a_folder() {
     let mut program: Program<AppState> = shown();
     run(&mut program, 1.0);
-    assert_eq!(program.ui().text_of(HOME.note), Some(""));
-    for (at, button) in [HOME.new_game, HOME.new_app, HOME.open_existing].into_iter().enumerate() {
-        program.ui_mut().set_text(HOME.note, "");
+    for (at, (button, title)) in [(HOME.new_game, NEW_GAME_TITLE), (HOME.new_app, NEW_APP_TITLE), (HOME.open_existing, OPEN_EXISTING_TITLE)].into_iter().enumerate() {
         program.tap(button, 2.0 + at as f64);
-        assert_eq!(program.ui().text_of(HOME.note), Some(FOLDERS_NOTE));
+        assert_eq!(program.take_platform_ask(), Some(PlatformAsk::PickFolder { title: title.to_string() }));
+        assert_eq!(program.take_platform_ask(), None, "one ask a press");
+        assert!(program.is_waiting_for_path(), "Home waits for the answer");
+        assert!(program.folder_picked(None), "the dialog closed with no folder");
+        assert_eq!(recent_rows(&program), Vec::<String>::new(), "nothing changes");
+        assert_eq!(program.ui().text_of(HOME.note), Some(""));
     }
+}
+
+/// A folder picked is first among the recent projects, each project
+/// once, and the list is there at the next start.
+///
+/// Red when `folder_picked` opens nothing, when the list is not written
+/// into its file, and when Home does not read it at its start.
+#[test]
+fn a_picked_folder_is_first_among_the_recent_projects_at_this_start_and_the_next() {
+    let folder: PathBuf = test_folder("recent");
+    let settings_file: PathBuf = folder.join("settings.json");
+    let (lander, notes): (PathBuf, PathBuf) = (project_in(&folder, "Moon Lander"), project_in(&folder, "notes"));
+    let mut program: Program<AppState> = shown_with(Some(settings_file.clone()));
+    run(&mut program, 1.0);
+
+    pick(&mut program, HOME.new_game, Some(&lander), 2.0);
+    assert_eq!(recent_rows(&program), [lander.display().to_string()]);
+    assert_eq!(rect(&program, HOME.no_recent).w.0, 0.0, "the list no longer says it is empty");
+    assert_eq!(program.ui().text_of(HOME.note), Some(format!("Moon Lander {OPENED_NOTE}").as_str()));
+    pick(&mut program, HOME.open_existing, Some(&notes), 3.0);
+    assert_eq!(recent_rows(&program), [notes.display().to_string(), lander.display().to_string()], "the last one opened is first");
+    pick(&mut program, HOME.new_app, Some(&lander), 4.0);
+    assert_eq!(recent_rows(&program), [lander.display().to_string(), notes.display().to_string()], "each project once");
+    assert_eq!(Settings::read(&settings_file).recent_projects, [lander.clone(), notes.clone()]);
+
+    let next_start: Program<AppState> = shown_with(Some(settings_file));
+    assert_eq!(recent_rows(&next_start), [lander.display().to_string(), notes.display().to_string()], "there in the first frame of the next start");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// A press on a recent project's row opens it again: it moves to the
+/// top. A row whose folder is gone says so, and the list stays.
+#[test]
+fn a_recent_project_s_row_opens_it_again_and_a_gone_folder_says_so() {
+    let folder: PathBuf = test_folder("rows");
+    let (lander, notes): (PathBuf, PathBuf) = (project_in(&folder, "Moon Lander"), project_in(&folder, "notes"));
+    let mut program: Program<AppState> = shown();
+    run(&mut program, 1.0);
+    pick(&mut program, HOME.open_existing, Some(&lander), 2.0);
+    pick(&mut program, HOME.open_existing, Some(&notes), 3.0);
+
+    let rows: Vec<NodeId> = program.ui().rows(HOME.projects);
+    program.tap(rows[1], 4.0);
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(recent_rows(&program), [lander.display().to_string(), notes.display().to_string()], "the pressed row is first");
+    assert_eq!(program.ui().text_of(HOME.note), Some(format!("Moon Lander {OPENED_NOTE}").as_str()));
+
+    std::fs::remove_dir_all(&notes).expect("the project's folder can be deleted");
+    let rows: Vec<NodeId> = program.ui().rows(HOME.projects);
+    program.tap(rows[1], 5.0);
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(recent_rows(&program), [lander.display().to_string(), notes.display().to_string()], "the list stays");
+    assert_eq!(program.ui().text_of(HOME.note), Some(format!("{} {GONE_NOTE}", notes.display()).as_str()));
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// The music plays at a first start, the switch stops it and starts it
+/// again, and the switch keeps its side for the next start.
+///
+/// Red when Home's start asks for no music, when a flip asks for
+/// nothing, when the side is not written, and when Home's start does not
+/// move the switch to it.
+#[test]
+fn the_music_switch_stops_and_starts_the_music_and_keeps_its_side() {
+    let folder: PathBuf = test_folder("music");
+    let settings_file: PathBuf = folder.join("settings.json");
+    let mut program: Program<AppState> = shown_with(Some(settings_file.clone()));
+    assert_eq!(program.take_sound_ask(), Some(SoundAsk::PlayMusic(MUSIC)), "the music starts with the program");
+    run(&mut program, 1.0);
+    let on_at: RectEpx = rect(&program, HOME.music.thumb);
+
     program.tap(HOME.music.root, 6.0);
     run(&mut program, 0.5);
-    assert!(home(&program).is_music_on, "a tap turns the switch on");
-    assert_eq!(program.ui().text_of(HOME.note), Some(MUSIC_NOTE));
-    program.tap(HOME.music.root, 8.0);
-    run(&mut program, 0.5);
-    assert!(!home(&program).is_music_on, "and the next one off");
-    assert_eq!(program.ui().text_of(HOME.note), Some(""));
+    assert!(!home(&program).is_music_on, "a tap turns the switch off");
+    assert_eq!(program.take_sound_ask(), Some(SoundAsk::StopMusic));
+    assert_eq!(program.music(), None);
+    assert!(!Settings::read(&settings_file).is_music_on);
+    let off_at: RectEpx = rect(&program, HOME.music.thumb);
+    assert!(off_at.x < on_at.x, "the plate slid to the first side: {on_at:?}, {off_at:?}");
+
+    let mut next_start: Program<AppState> = shown_with(Some(settings_file.clone()));
+    assert!(!home(&next_start).is_music_on);
+    assert_eq!(next_start.take_sound_ask(), None, "a switch left off plays nothing at the next start");
+    assert_eq!(rect(&next_start, HOME.music.thumb), off_at);
+    run(&mut next_start, 1.0);
+    next_start.tap(HOME.music.root, 8.0);
+    run(&mut next_start, 0.5);
+    assert!(home(&next_start).is_music_on, "a tap turns it on");
+    assert_eq!(next_start.take_sound_ask(), Some(SoundAsk::PlayMusic(MUSIC)));
+    assert_eq!(next_start.take_sound_ask(), None, "one ask a flip");
+    assert_eq!(next_start.ui().text_of(HOME.note), Some(""));
+    assert!(Settings::read(&settings_file).is_music_on);
+    assert_eq!(rect(&next_start, HOME.music.thumb), on_at);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// Storvald's music is a file this build of TurboDot plays.
+///
+/// Red when the file is replaced by one of a format TurboDot's `sound`
+/// feature does not read: the switch would then play nothing.
+#[test]
+fn storvalds_music_is_a_file_turbodot_plays() {
+    assert_eq!(MUSIC.check_playable(), Ok(()));
+    assert!(MUSIC.volume > 0.0 && MUSIC.volume <= 1.0);
 }
 
 /// Home drawn on a real GPU: dark, with stars in it and the menu's

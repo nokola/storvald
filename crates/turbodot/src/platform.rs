@@ -1,8 +1,10 @@
 //! What a page asks of the device it runs on: a photo from the gallery or
-//! the camera, a picture saved or shared, a mail, a link, the store page,
-//! the app sent to the background, the screen's turning. The host carries
-//! an ask out (`Program::take_platform_ask`) and hands an answer back
-//! (`Program::image_picked`, `Program::image_saved`) to the page that
+//! the camera, a folder or a file from the device's dialog, a picture
+//! saved or shared, a mail, a link, the store page, the app sent to the
+//! background, the screen's turning. The host carries an ask out
+//! (`Program::take_platform_ask`) and hands an answer back
+//! (`Program::image_picked`, `Program::image_saved`,
+//! `Program::folder_picked`, `Program::file_picked`) to the page that
 //! asked.
 //!
 //! Needed so the page that asks is the page that gets the answer, with
@@ -25,6 +27,21 @@ pub enum PlatformAsk {
     /// Open the device's camera: the user takes one photo, or none.
     /// Answered by `Program::image_picked`.
     CaptureCamera,
+    /// Open the device's dialog for a folder: the user picks one, or
+    /// none. Answered by `Program::folder_picked`.
+    PickFolder {
+        /// The dialog's title.
+        title: String,
+    },
+    /// Open the device's dialog for a file: the user picks one, or none.
+    /// Answered by `Program::file_picked`.
+    PickFile {
+        /// The dialog's title.
+        title: String,
+        /// The extensions of the files the dialog shows, with no dot
+        /// (`md`, `png`). Empty: every file.
+        extensions: Vec<String>,
+    },
     /// Save a picture's file. Answered by `Program::image_saved`.
     SaveImage {
         /// The file's name with its extension (`FP_2026-12-04-3.jpg`):
@@ -162,8 +179,9 @@ pub fn mime_type_of(file_name: &str) -> &'static str {
 /// The page that asks for a photo or a save gets the answer in
 /// `Page::image_picked` or `Page::image_saved`, also when the OS ended
 /// the program while the gallery, the camera or the device's picker was
-/// open and the page came back (`Program::restore_pages`). The other asks
-/// have no answer.
+/// open and the page came back (`Program::restore_pages`). The page that
+/// asks for a folder or a file gets the answer in `Page::folder_picked`
+/// or `Page::file_picked`. The other asks have no answer.
 pub struct Platform<'a> {
     pub(crate) asks: &'a mut PlatformAsks,
     /// Page whose function is running: the page that asks.
@@ -190,6 +208,39 @@ impl Platform<'_> {
     pub fn capture_camera(&mut self) {
         self.asks.ask(PlatformAsk::CaptureCamera);
         self.asks.waiting_photo = Some(self.caller);
+    }
+
+    /// Opens the device's dialog for a folder, titled `title`. The user
+    /// picks one, or none: the page hears it in `Page::folder_picked`.
+    /// The dialog lets the user make a new folder and pick it.
+    ///
+    /// Needed by a page that opens or makes a project. The window goes
+    /// on drawing while the dialog is open: the page hears the answer in
+    /// a later frame.
+    ///
+    /// Gotcha: a device with no such dialog answers none at once: a
+    /// build without the cargo feature `dialogs`, and Android. The ask
+    /// is not kept when the OS ends the program meanwhile.
+    ///
+    /// WARNING: a debug build stops when the page has no
+    /// `Page::folder_picked`.
+    pub fn pick_folder(&mut self, title: &str) {
+        self.asks.ask(PlatformAsk::PickFolder { title: title.to_string() });
+        self.asks.waiting_folder = Some(self.caller);
+    }
+
+    /// Opens the device's dialog for a file, titled `title`, showing
+    /// the files whose extension is one of `extensions` (`["md",
+    /// "txt"]`, no dot; empty: every file). The user picks one, or
+    /// none: the page hears it in `Page::file_picked`.
+    ///
+    /// Gotcha: as `pick_folder`.
+    ///
+    /// WARNING: a debug build stops when the page has no
+    /// `Page::file_picked`.
+    pub fn pick_file(&mut self, title: &str, extensions: &[&str]) {
+        self.asks.ask(PlatformAsk::PickFile { title: title.to_string(), extensions: extensions.iter().map(|extension| extension.to_string()).collect() });
+        self.asks.waiting_file = Some(self.caller);
     }
 
     /// Saves a picture's file (`bytes`, encoded) as `file_name` in
@@ -268,6 +319,11 @@ pub(crate) struct PlatformAsks {
     /// Page that waits for a save's answer. A second save takes the place
     /// of the first.
     pub(crate) waiting_save: Option<PageId>,
+    /// Page that waits for a folder. A second ask takes the place of the
+    /// first: the device shows one dialog at a time.
+    pub(crate) waiting_folder: Option<PageId>,
+    /// Page that waits for a file. As `waiting_folder`.
+    pub(crate) waiting_file: Option<PageId>,
     /// True from an ask until the program checked that the asking page
     /// can hear its answer (`Program::check_asking_page`).
     pub(crate) is_unchecked: bool,
@@ -287,6 +343,12 @@ impl PlatformAsks {
         }
         if self.waiting_save == Some(page) {
             self.waiting_save = None;
+        }
+        if self.waiting_folder == Some(page) {
+            self.waiting_folder = None;
+        }
+        if self.waiting_file == Some(page) {
+            self.waiting_file = None;
         }
     }
 }

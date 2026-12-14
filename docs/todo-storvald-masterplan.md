@@ -115,9 +115,9 @@ no folder dialog, no sound, no setting it saves.
 | MP1 | Buttons show a default, a hovered and a pressed look | <span style='color:orange'>PENDING</span> - gogo's own default look, an open question (Q1); Storvald's own Buttons built 2026-12-14 (Claude) |
 | MP2 | Home: a game's look, a menu at the left whose buttons come in one after another, recent projects at the right | <span style='color:orange'>PENDING</span> - the three folder buttons do nothing but say so (MP5), the list has no row (MP6), the icon is a stand-in (Q11); the page built 2026-12-14 (Claude) |
 | MP3 | Home's backdrop: stars flying at the camera | <span style='color:orange'>PENDING</span> - a shader node as its own design, and stars that stop when the window is not in front; way A (`Surface draw=commands`) built 2026-12-14 (Claude) |
-| MP4 | A music switch, and sound in TurboDot | <span style='color:orange'>PENDING</span> - sound: TurboDot plays none (Q3), and the switch's side is not saved (MP6); the switch built 2026-12-14 (Claude) |
-| MP5 | "New Game", "New App" make a folder; "Open Existing" opens one | <span style='color:red'>TODO</span> TurboDot has no folder dialog (Q4) |
-| MP6 | Recent projects are kept between runs | <span style='color:red'>TODO</span> |
+| MP4 | A music switch, and sound in TurboDot | <span style='color:orange'>PENDING</span> - the user's ears on the real music; sounds that play once (a click) are not built; no sound on Android. Music built 2026-12-14: TurboDot's `host.sound` and its cargo feature `sound`, Storvald's switch plays and stops it |
+| MP5 | "New Game", "New App" make a folder; "Open Existing" opens one | <span style='color:orange'>PENDING</span> - the user's eyes on the real dialog; a new project's folder gets nothing yet ([todo-ai-dev.md](todo-ai-dev.md) AD13); a project opened is listed and not shown (MP7). Built 2026-12-14: TurboDot's `host.platform.pick_folder` and `pick_file`, its cargo feature `dialogs`, Home's three buttons |
+| MP6 | Recent projects are kept between runs | <span style='color:orange'>PENDING</span> - a row cannot be taken off the list, and a folder that is gone is not dimmed (it says so when pressed). Built 2026-12-14: `settings.json`, read before the first frame |
 | MP7 | An open project is a tab at the top; Home is the leftmost tab | <span style='color:red'>TODO</span> design in [todo-tabcontrol.md](todo-tabcontrol.md); PROPOSED there: a recipe from a `List` and a child page first, no new kind |
 | MP8 | A project tab lists the folder's files; a click previews one at the right | <span style='color:red'>TODO</span> |
 | MP9 | A bar between the list and the preview that the mouse drags | <span style='color:red'>TODO</span> design in [todo-splitter.md](todo-splitter.md); PROPOSED there: a `Splitter` bar between two children of a Row or a Column |
@@ -234,6 +234,61 @@ no folder dialog, no sound, no setting it saves.
     a drag settles on the nearer side, Enter and Space flip it. While
     it is on, Home says "Storvald has no music yet. The switch keeps
     its side."
+  - DECIDED 2026-12-14 (the user): the music is
+    `assets/music/Storvald - System Active GOOD.mp3`; "yes, sound
+    crate ok - again as enabled feature flag. something good for
+    games and apps and wasm ideally".
+  - DECIDED by Claude 2026-12-14, for the user's review: the crate is
+    `kira` 0.12.6. Weighed against the user's three wishes:
+
+    | Crate | Games | Apps | wasm | Other |
+    |---|---|---|---|---|
+    | `kira` 0.12 | made for games: fades of any length, sounds started on a beat (clocks), mixer tracks with effects (a music track and an effects track, each with its volume), sound placed in a room | plays a file from memory a piece at a time, so a long file starts at once | runs, with limits its README states: no file read a piece at a time (a whole file is decoded first) | mp3, ogg Vorbis, wav, flac through `symphonia`; one maker; Android through `cpal`, not tried here |
+    | `rodio` 0.23 | plays, fades and places sounds; no clocks, no mixer tracks | the simplest to call | runs (through `cpal`), a file decoded as it plays | the most used; fewer parts to grow into |
+    | `firewheel` 0.15 | a graph of sound nodes, the engine Bevy is moving to | more to set up for one music file | its own Web Audio backend | young: its calls still change from version to version |
+    | `cpal` alone | a mixer written here | the same | runs | the most work: decoding, mixing and fading are all ours |
+
+    `kira`, because music, fades and a mixer are what a game asks
+    first, and an app uses the same calls. Its weak point is wasm: a
+    long music file there is decoded whole before it plays. That is
+    met when the browser build is (MP15).
+  - SHIPPED (2026-12-14, Claude), TurboDot: a page plays music with
+    `host.sound.play_music(MUSIC)` and stops it with
+    `host.sound.stop_music()`; music is a `static` with the file's
+    bytes (`Music::new("Menu", include_bytes!(..))`, with
+    `.with_volume(0.5)`). It plays again and again, fades in and out
+    over half a second, and plays on a thread of its own, opened at
+    the first ask: no start and no frame waits for the sound output.
+    The cargo feature `sound`, on by default; without it, and on
+    Android, the same code plays nothing. A test reads what plays
+    with no sound output (`Program::music`, `Program::take_sound_ask`,
+    `Music::check_playable`). Cookbook: "How do I play music?".
+    Checks: `crates/turbodot/src/sound.rs` and `sound_player.rs`
+    (one plays a second of silence on a real sound output and reads
+    that it moves on: passed on the PC it was built on, ignored where
+    there is none); the tour's `a_switch_plays_the_music_and_stops_it`.
+  - SHIPPED (2026-12-14, Claude), Storvald: the music plays from the
+    start while the switch is on, on every page, at half the file's
+    amplitude; the switch stops and starts it and keeps its side
+    (MP6). A first start has it ON (DECIDED by Claude, for the user's
+    review: a program that looks like a game plays its music; the
+    other way is one word in `Settings::default`). The file is copied
+    to `crates/storvald/assets/music/`, as the fonts are: a crates.io
+    package holds the crate's folder alone. Its license is not
+    written down: the user's, before the crate is published. Checks
+    (`tests/home.rs`):
+    `the_music_switch_stops_and_starts_the_music_and_keeps_its_side`,
+    `storvalds_music_is_a_file_turbodot_plays`.
+  - FOUND while building: kira's `wav` feature reads the file's
+    wrapping only; the samples inside need its `pcm` feature too. The
+    check with a wav of silence went red until it was on.
+  - On Linux, a build with `sound` needs ALSA's headers
+    (`libasound2-dev`): the two GitHub jobs that build on Ubuntu
+    install it (`.github/workflows/test.yml`).
+  - Not built: sounds that play once (a button's click, a game's
+    jump), volumes the user sets, music that goes quiet when the
+    window is not in front, sound on Android. Not heard by anyone
+    yet: the user's ears.
 
 - <span style='color:red'>TODO</span> **MP5: "New Game" and "New App" make a folder; "Open Existing" opens one.**
   The user: "New Game, New App both do the same - browse and create a
@@ -250,6 +305,39 @@ no folder dialog, no sound, no setting it saves.
   page, the agent's instructions) is [todo-ai-dev.md](todo-ai-dev.md)
   AD13, not designed. Until it is, "New Game" and "New App" make an
   empty folder and open it (Q5: is an empty folder right for now?).
+  - DECIDED 2026-12-14 (the user): "something that works
+    cross-platform. turbodot will have ability to browse folder/file
+    on any platform. new crate OK. enabled by default for now."
+  - SHIPPED (2026-12-14, Claude), TurboDot: a page asks with
+    `host.platform.pick_folder("title")` or
+    `host.platform.pick_file("title", &["md", "txt"])` and hears the
+    answer in `Page::folder_picked` or `Page::file_picked`, in a
+    later frame. On Windows, macOS and Linux the OS's own dialog
+    opens over the program's window (the `rfd` crate 0.18, cargo
+    feature `dialogs`, on by default), on a thread of its own: the
+    window goes on drawing, and the dialog's end wakes a sleeping
+    loop. Without the feature, and on Android, the page hears "none"
+    at once. A test answers the ask itself (`Program::folder_picked`).
+    Cookbook: "How does a page ask for a folder or a file?". Checks:
+    `crates/turbodot/src/device_asks.rs` (three), the tour's
+    `a_page_gets_the_folder_it_asked_the_device_for`.
+  - SHIPPED (2026-12-14, Claude), Storvald: "New Game", "New App" and
+    "Open Existing" each open the folder dialog, with a title of its
+    own. The folder picked is opened: it goes to the top of the
+    recent projects (MP6), and a line under the menu says so and
+    that Storvald cannot show a project yet. Checks
+    (`tests/home.rs`): `each_folder_button_asks_the_device_for_a_folder`,
+    `a_picked_folder_is_first_among_the_recent_projects_at_this_start_and_the_next`.
+  - DECIDED by Claude 2026-12-14, for the user's review:
+    1. "New Game" and "New App" open the same folder dialog as "Open
+       Existing": the OS's dialog has a button that makes a new
+       folder. A page of Storvald's own that asks for a name and a
+       place is the better long-term step, with the template (AD13).
+    2. Q5: nothing is put into the folder yet.
+  - Not checked by anyone: the real dialog over the real window (the
+    user's eyes). The checks answer the ask with no dialog.
+  - Not built: the dialog on Android; a dialog that picks a place to
+    save a file; a folder the dialog starts in.
 
 - <span style='color:red'>TODO</span> **MP6: Recent projects are kept between runs.**
   PROPOSED: one file of Storvald's own settings in the user's folder
@@ -258,6 +346,38 @@ no folder dialog, no sound, no setting it saves.
   project whose folder is gone shows dimmed and can be taken off the
   list. Read after the first frame, so a slow disk never holds the
   window back (MP16).
+  - SHIPPED (2026-12-14, Claude): `settings.json` in the folder
+    TurboDot keeps the program's files in (`%LOCALAPPDATA%\Storvald`
+    on Windows; `turbodot::app_data_dir`, now public): the recent
+    projects, the last one opened first, each once, at most 20; and
+    the music switch's side. Written at each change, whole or not at
+    all (a file beside it takes its place). A press on a recent
+    project's row opens it again; a row whose folder is gone says so
+    under the menu, and stays. Checks: `src/settings.rs` (three),
+    `tests/home.rs`
+    (`a_recent_project_s_row_opens_it_again_and_a_gone_folder_says_so`).
+  - DECIDED by Claude 2026-12-14, for the user's review, each against
+    what was PROPOSED above:
+    1. JSON, not TOML: TurboDot's build already holds `serde_json`,
+       so no crate is added.
+    2. Read BEFORE the first page is made, not after the first
+       frame: the list is there in the first frame, where a later
+       read would make it pop in. Not measured: the read's time on a
+       slow disk.
+    3. `%LOCALAPPDATA%\Storvald`, not `%APPDATA%`: the folder
+       TurboDot's `start` already keeps this program's files in.
+  - Not built: taking a row off the list; a dimmed look for a folder
+    that is gone.
+  - FOUND while building, two things of gogo's, each written up as
+    its own point in FanRust's `docs/todo-storvald.md`, PROPOSED by
+    Claude, not agreed, nothing changed in gogo:
+    1. SV163: the number a row's handler carries
+       (`Handler::OpenRecent(usize)`) is the row's place in the order
+       the rows were made, not its place in the list. After a project
+       moved to the top it names another project. Home reads the
+       row's key instead (`host.ui.row_key(event.node)`).
+    2. SV164: a value code writes before a page's first frame glides
+       in. A switch left on slides to that side as the window opens.
 
 - <span style='color:red'>TODO</span> **MP7: An open project is a tab at the top; Home is the leftmost tab.**
   The user: "When project is open, it shows as tab on top. 'Home' tab
@@ -296,6 +416,13 @@ no folder dialog, no sound, no setting it saves.
   The user's point 6 ends in the middle: "under each .md file in the
   list/tree we'll show". What shows there is not said (Q6). A guess,
   not built on: the file's headings, or its todo items.
+  - DECIDED 2026-12-14 (the user): under each `.md` file "a small
+    control that tracks TODO/DONE/LATER/etc values in the markdown
+    with % complete. Thus each .md file is immediately usable/visible
+    as tracker in the ui". Not designed yet: which words count (this
+    repository's trackers write TODO, DONE, DECIDED, LATER, CUT,
+    PENDING as colored words, and tasks as `- [ ]`), and what
+    "complete" is counted from.
 
 - <span style='color:red'>TODO</span> **MP11: The user edits Storvald's `.gogo` files and sees the running window change.**
   The user: "I'd like to have ability to edit a couple .gogo files and
@@ -411,17 +538,40 @@ no folder dialog, no sound, no setting it saves.
 - Q1 (MP1): should a gogo Button with no look of its own get a default
   look with a hovered and a pressed state, for every app? Or is the
   wish for Storvald's own Buttons?
+  - ANSWERED 2026-12-14 (the user), still open: "not sure yet. I
+    assume default gogo button, but I don't want to change FanRust
+    apart from having hover/press e.g. new behaviors. existing
+    behaviors I'd like to stay". So: a default look may ADD a
+    hovered and a pressed look to a Button that writes none, and may
+    change nothing a Button shows at rest or already writes. Not
+    built; the look itself is not designed.
 - Q2 (MP2): where is "Open Existing": a fourth button in the menu, or
   a button over the recent projects?
 - Q3 (MP4): which music, carried inside the one file or beside it?
   May TurboDot take a crate that plays sound?
+  - ANSWERED 2026-12-14 (the user): the music is
+    `assets/music/Storvald - System Active GOOD.mp3` of this
+    repository (5.7 MB, not in Git yet). "yes, sound crate ok -
+    again as enabled feature flag. something good for games and apps
+    and wasm ideally".
 - Q4 (MP5): the folder dialog through the `rfd` crate, or through
   Windows' own calls with no new dependency?
+  - ANSWERED 2026-12-14 (the user): "something that works
+    cross-platform. turbodot will have ability to browse folder/file
+    on any platform. new crate OK. enabled by default for now.
+    curious - should we start with minimal build and disabled by
+    default, or enabled by default?" So: a crate, behind a cargo
+    feature of TurboDot that is on by default, for a folder and for
+    a file.
 - Q5 (MP5): do "New Game" and "New App" make an empty folder for now?
   They "both do the same" today: will they differ later (a template
   each)?
 - Q6 (MP10): point 6 ends at "under each .md file in the list/tree
   we'll show". Show what?
+  - ANSWERED 2026-12-14 (the user): "we'll show a small control that
+    tracks TODO/DONE/LATER/etc values in the markdown with %
+    complete. Thus each .md file is immediately usable/visible as
+    tracker in the ui".
 - Q7 (MP8): "flat list": only the files of the project's own folder,
   or every file under it?
 - Q8 (MP12): where do skill updates come from: a GitHub repository,

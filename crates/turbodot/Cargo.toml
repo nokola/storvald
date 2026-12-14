@@ -16,7 +16,7 @@ license.workspace = true
 repository.workspace = true
 
 [features]
-default = ["window", "web_pictures"]
+default = ["window", "web_pictures", "dialogs", "sound"]
 # Pages that run with no window and no GPU: `Program`, `Page`.
 ui = ["dep:gogo-text", "dep:serde", "dep:serde_json"]
 # A GPU device with no window (`Gpu`), and pages drawn to a `Picture`.
@@ -47,6 +47,15 @@ billing = []
 # A program you ship leaves the feature off; the same code then reloads
 # nothing.
 hot-reload = ["gogo-ui/hot-reload"]
+# A page's ask for a folder or a file (`Platform::pick_folder`,
+# `Platform::pick_file`) opens the OS's own dialog on Windows, macOS
+# and Linux (the `rfd` crate). Without it such an ask is answered
+# "none" at once. Takes `window` with it.
+dialogs = ["window", "dep:rfd"]
+# What a page asks to hear (`host.sound`: music) is played on Windows,
+# macOS and Linux (the `kira` crate, which reads mp3, ogg Vorbis and
+# wav). Without it the same asks play nothing. Takes `window` with it.
+sound = ["window", "dep:kira"]
 # With `default-features = false` only gogo's language is built: that is
 # what a build script takes for `turbodot::build::pages`, so it compiles
 # no text engine, no window and no GPU crate (`tests/manifest.rs` holds
@@ -84,6 +93,10 @@ winit = { version = "0.30.13", optional = true }
 # the calls into TurboDot's Java.
 [target.'cfg(not(target_os = "android"))'.dependencies]
 arboard = { version = "3.7.0", optional = true }
+# Plays what pages ask to hear (`sound_player`).
+kira = { version = "0.12.6", default-features = false, features = ["cpal", "mp3", "ogg", "pcm", "vorbis", "wav"], optional = true }
+# The OS's dialog for a folder or a file (`device::DesktopDevice`).
+rfd = { version = "0.18.0", optional = true }
 
 # On Android: the calls into TurboDot's Java (`android`), and winit's
 # window over Android's GameActivity, which `android/` extends.

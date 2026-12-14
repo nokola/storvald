@@ -37,7 +37,7 @@ fn main() {
     eprintln!("START_LINES main");
     log::set_logger(&StartLines).expect("no logger set before this one");
     log::set_max_level(log::LevelFilter::Info);
-    let program: Program<AppState> = storvald::program(false).expect("Storvald's pages");
+    let program: Program<AppState> = storvald::program(storvald::Start::default()).expect("Storvald's pages");
     // `--draw-with gpu` or `--draw-with cpu-then-gpu`: a start timed each
     // way with one program.
     let args: Vec<String> = std::env::args().collect();

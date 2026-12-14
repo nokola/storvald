@@ -36,7 +36,7 @@ fn let_the_slides_end(program: &mut Program<AppState>) {
 
 /// Program open on the skills page, once that page has slid in.
 fn shown() -> Program<AppState> {
-    let mut program: Program<AppState> = storvald::program_on(SkillsPage::default(), false).expect("the pages can be shown");
+    let mut program: Program<AppState> = storvald::program_on(SkillsPage::default(), storvald::Start::default()).expect("the pages can be shown");
     frame(&mut program, 0.0);
     let_the_slides_end(&mut program);
     program

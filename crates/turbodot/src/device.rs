@@ -1,7 +1,8 @@
 //! The OS calls the loop makes (`Device`): the touch log, the OS's
 //! events, the keyboard and its text, the clipboard, the screen's
 //! readings, emoji, the park's waits, and what pages ask of the device
-//! (`turbodot::PlatformAsk`: a photo, a save, a share, a link). Android's
+//! (`turbodot::PlatformAsk`: a photo, a folder, a save, a share, a link).
+//! Android's
 //! are TurboDot's `Android`; the PC has a stand-in (`DesktopDevice`).
 //!
 //! Needed so the loop reaches the OS through the engine's calls alone,
@@ -12,7 +13,7 @@
 //! folders); the loop converts.
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use gogo_ui::{Phase, PointPx, Px, PxPerDp, Tool};
@@ -35,6 +36,36 @@ const ACTION_DOWN: i32 = 0;
 const ACTION_UP: i32 = 1;
 const ACTION_MOVE: i32 = 2;
 const ACTION_CANCEL: i32 = 3;
+
+/// What a dialog of the device takes from the loop that opens it
+/// (`Device::pick_folder`, `Device::pick_file`).
+///
+/// Needed so the dialog belongs to the program's window, and so its
+/// answer reaches a loop that sleeps until the user acts.
+#[derive(Clone, Copy)]
+pub struct DialogHost<'a> {
+    /// The program's window: the dialog stays over it, and the window
+    /// takes no input until the dialog closes. `None`: a loop with no
+    /// window yet, a test.
+    pub window: Option<&'a winit::window::Window>,
+    /// Wakes the loop: the device calls it once the answer is among
+    /// its events (`Device::drain_events`). `None`: a loop that keeps
+    /// turning while a page waits (`Program::is_waiting_for_path`).
+    pub wake: Option<&'a winit::event_loop::EventLoopProxy<()>>,
+}
+
+impl DialogHost<'_> {
+    /// No window and no waker: a test's, a loop's before its window.
+    pub const NONE: DialogHost<'static> = DialogHost { window: None, wake: None };
+}
+
+/// Which of the device's two dialogs is open (`DesktopDevice`).
+#[cfg_attr(not(feature = "dialogs"), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PathDialog {
+    Folder,
+    File,
+}
 
 /// Device the loop runs on: facts a page reads too (`DeviceFacts`,
 /// `host.device`) and the OS's calls, which only the loop makes.
@@ -104,6 +135,28 @@ pub trait Device: DeviceFacts {
     /// Asks the user for `permission`, by its OS name. The answer comes as
     /// `PlatformEvent::PermissionResult`.
     fn request_permission(&self, _permission: &str) {}
+
+    /// Opens the device's dialog for a folder, titled `title`. The
+    /// answer comes as `PlatformEvent::FolderPicked`, from any thread,
+    /// and `dialog.wake` is called after it.
+    ///
+    /// WARNING: never waits for the user: the loop goes on drawing while
+    /// the dialog is open.
+    ///
+    /// Returns false when the device opens no dialog for it: the page
+    /// that asked is then answered "none" at once, by the caller.
+    fn pick_folder(&self, _title: &str, _dialog: &DialogHost<'_>) -> bool {
+        false
+    }
+
+    /// Opens the device's dialog for a file whose extension is one of
+    /// `extensions` (no dot; empty: every file). The answer comes as
+    /// `PlatformEvent::FilePicked`. As `pick_folder`.
+    ///
+    /// Returns false when the device opens no dialog for it.
+    fn pick_file(&self, _title: &str, _extensions: &[String], _dialog: &DialogHost<'_>) -> bool {
+        false
+    }
 
     /// Saves `bytes` as `file_name` in the gallery's album `album`. The
     /// answer comes as `PlatformEvent::SaveImageCompleted`.
@@ -294,7 +347,8 @@ pub fn local_date_now() -> LocalDate {
 }
 
 /// The PC's stand-in: the clipboard through the OS, links through the OS,
-/// saves as files under its folder, and a touch log that only
+/// a folder and a file through the OS's own dialog (cargo feature
+/// `dialogs`), saves as files under its folder, and a touch log that only
 /// `debug_dispatch_touch` writes. winit is the PC's source of touch
 /// (`has_touch_log` is false), so the loop never reads that log; a
 /// fixture does.
@@ -306,8 +360,12 @@ pub struct DesktopDevice {
     data_dir: PathBuf,
     /// Samples `debug_dispatch_touch` logged, until `take_touch_samples`.
     touch_samples: Mutex<Vec<PlatformTouch>>,
-    /// Answers the stand-in made, until `drain_events`.
-    events: Mutex<Vec<PlatformEvent>>,
+    /// Answers the stand-in made, until `drain_events`. Shared with a
+    /// dialog's thread, which adds its answer.
+    events: Arc<Mutex<Vec<PlatformEvent>>>,
+    /// The dialog that is open now, until its thread has its answer.
+    #[cfg_attr(not(feature = "dialogs"), allow(dead_code))]
+    open_dialog: Arc<Mutex<Option<PathDialog>>>,
     /// What `was_recreated` says (`as_recreated`).
     is_recreated: bool,
     start: Instant,
@@ -317,7 +375,7 @@ impl DesktopDevice {
     /// A stand-in whose files live in `data_dir`, which its maker makes:
     /// the engine's, and the saves (`Pictures/<album>`, `SaveAs`).
     pub fn new(data_dir: PathBuf) -> DesktopDevice {
-        DesktopDevice { data_dir, touch_samples: Mutex::new(Vec::new()), events: Mutex::new(Vec::new()), is_recreated: false, start: Instant::now() }
+        DesktopDevice { data_dir, touch_samples: Mutex::new(Vec::new()), events: Arc::new(Mutex::new(Vec::new())), open_dialog: Arc::new(Mutex::new(None)), is_recreated: false, start: Instant::now() }
     }
 
     /// The stand-in, as Android's device after the OS ended the app in
@@ -331,6 +389,55 @@ impl DesktopDevice {
 
     fn emit(&self, event: PlatformEvent) {
         self.events.lock().unwrap().push(event);
+    }
+
+    /// Opens `asked` as the OS's dialog for a folder or a file, on a
+    /// thread of its own, which adds the answer to `events` and wakes
+    /// the loop.
+    ///
+    /// Needed on a thread because the dialog stays open as long as the
+    /// user likes, and the loop must draw meanwhile.
+    ///
+    /// Gotcha: one dialog at a time. A second ask of the same kind opens
+    /// none: the open dialog's answer is its answer. A second ask of the
+    /// other kind is refused.
+    ///
+    /// Returns false when no dialog is or will be open for the ask.
+    #[cfg(all(feature = "dialogs", not(target_os = "android")))]
+    fn open_path_dialog(&self, kind: PathDialog, mut asked: rfd::AsyncFileDialog, dialog: &DialogHost<'_>) -> bool {
+        {
+            let mut open = self.open_dialog.lock().unwrap();
+            if let Some(open_kind) = *open {
+                return open_kind == kind;
+            }
+            *open = Some(kind);
+        }
+        if let Some(window) = dialog.window {
+            asked = asked.set_parent(window);
+        }
+        // Made here, on the loop's thread: macOS opens a dialog from its
+        // main thread only. The thread below waits for it alone.
+        let answer: std::pin::Pin<Box<dyn Future<Output = Option<rfd::FileHandle>> + Send>> = match kind {
+            PathDialog::Folder => Box::pin(asked.pick_folder()),
+            PathDialog::File => Box::pin(asked.pick_file()),
+        };
+        let (events, open, wake) = (self.events.clone(), self.open_dialog.clone(), dialog.wake.cloned());
+        let spawned = std::thread::Builder::new().name("turbodot-dialog".to_string()).spawn(move || {
+            let path: Option<PathBuf> = pollster::block_on(answer).map(|picked| picked.path().to_path_buf());
+            *open.lock().unwrap() = None;
+            events.lock().unwrap().push(match kind {
+                PathDialog::Folder => PlatformEvent::FolderPicked { path },
+                PathDialog::File => PlatformEvent::FilePicked { path },
+            });
+            if let Some(wake) = wake {
+                let _ = wake.send_event(());
+            }
+        });
+        if let Err(e) = &spawned {
+            log::warn!("TURBODOT_PLATFORM dialog thread: {e}");
+            *self.open_dialog.lock().unwrap() = None;
+        }
+        spawned.is_ok()
     }
 
     /// Writes `bytes` as `folder/file_name`, keeps the answer as Android's
@@ -473,6 +580,20 @@ impl Device for DesktopDevice {
     fn capture_camera(&self) {
         log::info!("TURBODOT_PLATFORM capture_camera: no camera on a PC, answering none taken");
         self.emit(PlatformEvent::CaptureCameraCompleted { path: String::new(), exif_degrees: 0 });
+    }
+
+    #[cfg(all(feature = "dialogs", not(target_os = "android")))]
+    fn pick_folder(&self, title: &str, dialog: &DialogHost<'_>) -> bool {
+        self.open_path_dialog(PathDialog::Folder, rfd::AsyncFileDialog::new().set_title(title), dialog)
+    }
+
+    #[cfg(all(feature = "dialogs", not(target_os = "android")))]
+    fn pick_file(&self, title: &str, extensions: &[String], dialog: &DialogHost<'_>) -> bool {
+        let mut asked: rfd::AsyncFileDialog = rfd::AsyncFileDialog::new().set_title(title);
+        if !extensions.is_empty() {
+            asked = asked.add_filter(extensions.join(", "), extensions);
+        }
+        self.open_path_dialog(PathDialog::File, asked, dialog)
     }
 
     fn save_image_to_gallery(&self, file_name: &str, _mime_type: &str, album: &str, bytes: &[u8]) {

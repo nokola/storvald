@@ -1,0 +1,9 @@
+// A switch that plays the tour's music and stops it.
+uses "look.gogo"
+
+View musicPage background=$back, padding=16 {
+    Row spacing=10 {
+        Toggle music
+        Label musicWord text="Music"/_, font_color=$ink, valign=center
+    }
+}

@@ -98,6 +98,12 @@ pub enum PlatformEvent {
     SelectImageCompleted { path: String, exif_degrees: u32 },
     /// The camera shot's twin: same fields.
     CaptureCameraCompleted { path: String, exif_degrees: u32 },
+    /// The device's dialog for a folder closed (`Device::pick_folder`):
+    /// the folder picked, `None` when the user picked none.
+    FolderPicked { path: Option<std::path::PathBuf> },
+    /// The device's dialog for a file closed (`Device::pick_file`): as
+    /// `FolderPicked`.
+    FilePicked { path: Option<std::path::PathBuf> },
     /// The OS answered a `request_permission` (Android
     /// onRequestPermissionsResult): the permission's full name and
     /// whether the user granted it.

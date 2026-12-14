@@ -1,0 +1,9 @@
+// A folder the reader picks in the device's own dialog, and its path.
+uses "look.gogo"
+
+View exportPage background=$back, padding=16 {
+    Column spacing=10 {
+        Button pickFolder .Plain text="Pick a folder"/_
+        Label folderPath text="", font_color=$ink
+    }
+}

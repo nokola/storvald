@@ -14,3 +14,9 @@ They are the same files as `assets/Fonts/Roboto Regular.ttf` and
 `assets/Fonts/Roboto Mono Regular.ttf` at the top of the repository.
 The copies are here because `storvald` carries its fonts inside the
 program, and a crates.io package holds this crate's folder alone.
+
+`music/Storvald - System Active GOOD.mp3` is Storvald's music, which
+plays while the music switch on Home is on. It is the same file as
+`assets/music/Storvald - System Active GOOD.mp3` at the top of the
+repository, here for the same reason as the fonts. Its license is not
+written down yet.

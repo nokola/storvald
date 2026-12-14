@@ -378,6 +378,65 @@ pub mod settings {
     }
 }
 
+/// Recipe "How does a page ask for a folder or a file?": a button that
+/// opens the device's folder dialog (`ui/export_page.gogo`).
+pub mod export {
+    use std::path::PathBuf;
+
+    use turbodot::prelude::*;
+
+    use crate::AppState;
+    use crate::ui::export_page::{Handler, NAMES, PAGE};
+
+    #[derive(Default)]
+    pub struct ExportPage {
+        pub folder: Option<PathBuf>,
+    }
+
+    impl Page<AppState> for ExportPage {
+        const PAGE: &'static BuiltPage = &PAGE;
+        type Handler = Handler;
+
+        fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
+            match event.handler {
+                Handler::PickFolder => host.platform.pick_folder("Export the notes into"),
+            }
+        }
+
+        fn folder_picked(&mut self, host: &mut Host<AppState>, folder: Option<PathBuf>) {
+            let Some(folder) = folder else { return }; // the dialog was closed with no folder
+            host.ui.set_text(NAMES.folder_path, &folder.display().to_string());
+            self.folder = Some(folder);
+        }
+    }
+}
+
+/// Recipe "How do I play music?": a switch that plays the tour's music
+/// and stops it (`ui/music_page.gogo`).
+pub mod music {
+    use turbodot::prelude::*;
+
+    use crate::AppState;
+    use crate::ui::music_page::{Handler, PAGE};
+
+    /// The tour's music: a second of silence, so the tour makes no noise.
+    pub static MENU_MUSIC: Music = Music::new("Menu", include_bytes!("../sounds/menu.wav"));
+
+    pub struct MusicPage;
+
+    impl Page<AppState> for MusicPage {
+        const PAGE: &'static BuiltPage = &PAGE;
+        type Handler = Handler;
+
+        fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
+            match event.handler {
+                Handler::Music(true) => host.sound.play_music(MENU_MUSIC),
+                Handler::Music(false) => host.sound.stop_music(),
+            }
+        }
+    }
+}
+
 /// Recipe "How do I open a page with no slow first frame?": a cached
 /// page the home page makes ahead (`ui/help_page.gogo`).
 pub mod help {
@@ -1851,6 +1910,35 @@ mod tests {
         program.image_picked(Some(PickedImage { path: "pick.jpg".into(), rotation_degrees: 0 }));
         assert_eq!(program.page::<EditPage>().expect("on screen").photo.as_deref(), Some(std::path::Path::new("pick.jpg")));
         assert_eq!(program.ui().text_of(EDIT.photo_path), Some("pick.jpg"));
+    }
+
+    #[test]
+    fn a_page_gets_the_folder_it_asked_the_device_for() {
+        const EXPORT: ui::export_page::Names = ui::export_page::NAMES;
+        let mut program: Program<AppState> = started();
+        program.go(crate::export::ExportPage::default());
+        let_the_slides_end(&mut program);
+        program.tap(EXPORT.pick_folder, 2.0);
+        assert_eq!(program.take_platform_ask(), Some(PlatformAsk::PickFolder { title: "Export the notes into".to_string() }));
+        program.folder_picked(Some("exports".into()));
+        assert_eq!(program.ui().text_of(EXPORT.folder_path), Some("exports"));
+        assert_eq!(program.page::<crate::export::ExportPage>().expect("on screen").folder.as_deref(), Some(std::path::Path::new("exports")));
+    }
+
+    #[test]
+    fn a_switch_plays_the_music_and_stops_it() {
+        use crate::music::{MENU_MUSIC, MusicPage};
+        const MUSIC: ui::music_page::Names = ui::music_page::NAMES;
+        let mut program: Program<AppState> = started();
+        program.go(MusicPage);
+        let_the_slides_end(&mut program);
+        program.tap(MUSIC.music, 2.0);
+        assert_eq!(program.music(), Some(MENU_MUSIC));
+        program.tap(MUSIC.music, 3.0);
+        assert_eq!(program.music(), None);
+        assert_eq!(program.take_sound_ask(), Some(turbodot::SoundAsk::PlayMusic(MENU_MUSIC)));
+        assert_eq!(program.take_sound_ask(), Some(turbodot::SoundAsk::StopMusic));
+        assert_eq!(MENU_MUSIC.check_playable(), Ok(()), "a file this build plays");
     }
 
     #[test]

@@ -6,6 +6,7 @@
 
 use std::process::ExitCode;
 
+use storvald::Start;
 use storvald::call::Call;
 use turbodot::StartOptions;
 
@@ -16,7 +17,8 @@ const NOTE: &str = concat!("storvald ", env!("CARGO_PKG_VERSION"), ": in develop
 ///
 /// Returns why pages or window could not show.
 fn window() -> Result<(), String> {
-    turbodot::start(StartOptions::window("Storvald", storvald::WINDOW_SIZE_EPX), storvald::program(true)?)
+    let start: Start = Start { does_follow_page_files: true, settings_file: Some(storvald::settings::settings_file()) };
+    turbodot::start(StartOptions::window(storvald::TITLE, storvald::WINDOW_SIZE_EPX), storvald::program(start)?)
 }
 
 fn main() -> ExitCode {

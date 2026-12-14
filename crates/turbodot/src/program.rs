@@ -5,7 +5,7 @@ use gogo_ui::prop;
 
 use std::any::TypeId;
 use std::cell::RefCell;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gogo_text::TextEngine;
@@ -26,6 +26,7 @@ use crate::platform::{PickedImage, Platform, PlatformAsk, PlatformAsks, SaveFail
 use crate::restore::{Restorable, Restorer, SaveHost, SavedFile, SavedPage, SavedPages, WaitingAsk};
 use crate::screen::{EdgesEpx, Screen, SizeEpx};
 use crate::script_fonts::ScriptFont;
+use crate::sound::{Music, Sound, SoundAsk, SoundAsks};
 use gogo_ui::{Epx, EpxPerDp, PointEpx, PxPerEpx, WholeSizePx};
 
 /// Root of a page: first node of its file.
@@ -301,6 +302,9 @@ pub struct Program<A = ()> {
     /// Pages' asks of the device, and the page that waits for a photo
     /// (`Host::platform`).
     platform_asks: PlatformAsks,
+    /// What pages asked to hear and the host has not taken yet, and the
+    /// music that plays (`Host::sound`).
+    sound_asks: SoundAsks,
     /// Device, screen and clock, as every call into a page and into
     /// state reads them (`host.device`: `DeviceRef::screen`,
     /// `DeviceRef::now_secs`).
@@ -398,6 +402,7 @@ impl<A: App> Program<A> {
             signals_to_hear: Vec::new(),
             restorers: Vec::new(),
             platform_asks: PlatformAsks::default(),
+            sound_asks: SoundAsks::default(),
             facts: ProgramFacts::new(),
             is_clock_from_host: false,
             is_screen_measured: false,
@@ -2291,6 +2296,29 @@ impl<A: App> Program<A> {
         Some(self.platform_asks.to_take.remove(0))
     }
 
+    /// The oldest thing a page asked to hear that the host has not
+    /// taken yet (`Host::sound`). `None`: no ask is left.
+    ///
+    /// Needed by the host that runs the program: a page reaches no
+    /// sound device. A test reads the asks in the same way.
+    pub fn take_sound_ask(&mut self) -> Option<SoundAsk> {
+        if self.sound_asks.to_take.is_empty() {
+            return None;
+        }
+        Some(self.sound_asks.to_take.remove(0))
+    }
+
+    /// The music that plays: the last one a page asked for
+    /// (`Sound::play_music`) and none stopped.
+    ///
+    /// Needed by a test: what plays is known with no sound device, the
+    /// same every run.
+    ///
+    /// Returns `None` when no music plays.
+    pub fn music(&self) -> Option<Music> {
+        self.sound_asks.music
+    }
+
     /// Queues `ask` for the device, as a page's ask through
     /// `Host::platform` is queued.
     ///
@@ -2337,6 +2365,49 @@ impl<A: App> Program<A> {
         self.call(id, |page, host| page.image_saved(host, saved));
         self.carry_out_requests();
         true
+    }
+
+    /// Hands the page that asked for a folder (`Platform::pick_folder`)
+    /// the user's answer: its `Page::folder_picked`. `None`: the user
+    /// picked none, or the device has no dialog for it.
+    ///
+    /// Needed by the host that runs the program, and by a test, which
+    /// answers the ask with no dialog.
+    ///
+    /// Returns false when no page waits for a folder: none asked, or
+    /// the page that asked is gone. The answer is then dropped.
+    pub fn folder_picked(&mut self, folder: Option<PathBuf>) -> bool {
+        let Some(id) = self.platform_asks.waiting_folder.take() else { return false };
+        if self.objects.get(id.index()).is_none_or(|object| object.is_none()) {
+            return false;
+        }
+        self.call(id, |page, host| page.folder_picked(host, folder));
+        self.carry_out_requests();
+        true
+    }
+
+    /// Hands the page that asked for a file (`Platform::pick_file`) the
+    /// user's answer: its `Page::file_picked`. As `folder_picked`.
+    ///
+    /// Returns false when no page waits for a file.
+    pub fn file_picked(&mut self, file: Option<PathBuf>) -> bool {
+        let Some(id) = self.platform_asks.waiting_file.take() else { return false };
+        if self.objects.get(id.index()).is_none_or(|object| object.is_none()) {
+            return false;
+        }
+        self.call(id, |page, host| page.file_picked(host, file));
+        self.carry_out_requests();
+        true
+    }
+
+    /// True while a page waits for a folder or a file
+    /// (`Platform::pick_folder`, `Platform::pick_file`): the device's
+    /// dialog is open.
+    ///
+    /// Needed by a host that sleeps until the user acts and has no way
+    /// to be woken when the dialog closes: it must keep checking.
+    pub fn is_waiting_for_path(&self) -> bool {
+        self.platform_asks.waiting_folder.is_some() || self.platform_asks.waiting_file.is_some()
     }
 
     /// True while a page waits for a photo (`Host::platform`): the
@@ -2640,7 +2711,7 @@ impl<A: App> Program<A> {
                 // No other page to call into: the pages are lent to
                 // `page_gpu`, which draws them.
                 let no_others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut [], before: &mut [], after: &mut [], split_at: id.index(), own: id, parent_of: &self.parent_of, back_stack: &self.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: None, backdrop_hearer: None };
-                let mut host: Host<'_, A> = Host { app: &mut self.app, ui: page_ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, device: DeviceRef { facts: &self.facts }, language: Language { pick: &mut self.languages.pick }, others: no_others };
+                let mut host: Host<'_, A> = Host { app: &mut self.app, ui: page_ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, sound: Sound { asks: &mut self.sound_asks }, device: DeviceRef { facts: &self.facts }, language: Language { pick: &mut self.languages.pick }, others: no_others };
                 let mut page_gpu: PageGpu<'_> = PageGpu { device: &gpu.device, queue: &gpu.queue, renderer: &mut *renderer, assets: &self.assets, others, kept: &self.kept_off_screen };
                 object.before_draw(&mut host, &mut page_gpu);
             }
@@ -2942,6 +3013,7 @@ impl<A: App> Program<A> {
             nav: &mut self.nav,
             fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts },
             platform: AppPlatform { asks: &mut self.platform_asks },
+            sound: Sound { asks: &mut self.sound_asks },
             device: DeviceRef { facts: &self.facts },
             language: Language { pick: &mut self.languages.pick },
             others,
@@ -2977,7 +3049,7 @@ impl<A: App> Program<A> {
         self.nav.caller = Some(id);
         let (ui, before, after) = self.stack.one_and_other_slots(id);
         let others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut self.objects, before, after, split_at: id.index(), own: id, parent_of: &self.parent_of, back_stack: &self.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: self.backdrop, backdrop_hearer: self.backdrop_hearer };
-        let mut host: Host<'_, A> = Host { app: &mut self.app, ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, device: DeviceRef { facts: &self.facts }, language: Language { pick: &mut self.languages.pick }, others };
+        let mut host: Host<'_, A> = Host { app: &mut self.app, ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, sound: Sound { asks: &mut self.sound_asks }, device: DeviceRef { facts: &self.facts }, language: Language { pick: &mut self.languages.pick }, others };
         let result: R = f(object.as_mut(), &mut host);
         self.nav.caller = None;
         self.objects[id.index()] = Some(object);

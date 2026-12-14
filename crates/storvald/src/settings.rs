@@ -1,0 +1,133 @@
+//! What Storvald keeps between runs (`Settings`): the projects opened,
+//! the last one first, and the side of the music switch. One JSON file a
+//! person can read, in the user's folder for app data (`settings_file`).
+//!
+//! Needed so the recent projects are there at the next start.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+/// How many recent projects are kept: opening one more forgets the one
+/// opened longest ago.
+pub const RECENT_PROJECT_LIMIT: usize = 20;
+
+/// The file's name in Storvald's folder for app data.
+const FILE_NAME: &str = "settings.json";
+
+/// What Storvald keeps between runs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// Folders of the projects opened, the last one opened first, each
+    /// once.
+    pub recent_projects: Vec<PathBuf>,
+    /// Side of the music switch.
+    pub is_music_on: bool,
+}
+
+/// A first start's settings: no recent project, and the music on.
+impl Default for Settings {
+    fn default() -> Settings {
+        Settings { recent_projects: Vec::new(), is_music_on: true }
+    }
+}
+
+impl Settings {
+    /// Reads `file`.
+    ///
+    /// Gotcha: a file that is not there, cannot be read or is not
+    /// settings reads as a first start. The next `write` replaces it.
+    ///
+    /// Returns what the file holds, a first start's settings otherwise.
+    pub fn read(file: &Path) -> Settings {
+        std::fs::read_to_string(file).ok().and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default()
+    }
+
+    /// Writes the settings into `file`, making its folder when there is
+    /// none.
+    ///
+    /// Needed whole or not at all: the settings go into a file beside
+    /// `file` first, which then takes its place, so a run that ends in
+    /// the middle leaves the earlier settings.
+    ///
+    /// Returns why the file could not be written, in the OS's words.
+    pub fn write(&self, file: &Path) -> Result<(), String> {
+        let json: String = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
+        if let Some(folder) = file.parent() {
+            std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+        }
+        let beside: PathBuf = file.with_extension("json.new");
+        std::fs::write(&beside, json).map_err(|e| format!("{}: {e}", beside.display()))?;
+        std::fs::rename(&beside, file).map_err(|e| format!("{}: {e}", file.display()))
+    }
+
+    /// Puts `folder` first among the recent projects, once, and forgets
+    /// the ones past `RECENT_PROJECT_LIMIT`.
+    pub fn note_opened(&mut self, folder: PathBuf) {
+        self.recent_projects.retain(|recent| *recent != folder);
+        self.recent_projects.insert(0, folder);
+        self.recent_projects.truncate(RECENT_PROJECT_LIMIT);
+    }
+}
+
+/// The file Storvald's settings are kept in: `settings.json` in the
+/// folder TurboDot keeps this program's files in
+/// (`turbodot::app_data_dir`: `%LOCALAPPDATA%\Storvald` on Windows).
+pub fn settings_file() -> PathBuf {
+    turbodot::app_data_dir(crate::TITLE).join(FILE_NAME)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A folder of this test's own in the system's temporary folder.
+    fn test_folder(name: &str) -> PathBuf {
+        let folder: PathBuf = std::env::temp_dir().join(format!("storvald_settings_{name}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        folder
+    }
+
+    #[test]
+    fn settings_written_are_the_settings_read() {
+        let folder: PathBuf = test_folder("round");
+        let file: PathBuf = folder.join("deeper").join("settings.json");
+        let settings: Settings = Settings { recent_projects: vec![PathBuf::from("C:/games/Moon Lander"), PathBuf::from("D:/apps/notes")], is_music_on: false };
+        settings.write(&file).expect("the folder is made and the file written");
+        assert_eq!(Settings::read(&file), settings);
+        assert!(!file.with_extension("json.new").exists(), "the file beside it took the file's place");
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn a_missing_or_broken_file_reads_as_a_first_start() {
+        let folder: PathBuf = test_folder("broken");
+        std::fs::create_dir_all(&folder).unwrap();
+        assert_eq!(Settings::read(&folder.join("none.json")), Settings::default());
+        let broken: PathBuf = folder.join("broken.json");
+        std::fs::write(&broken, "{ \"recent_projects\": [").unwrap();
+        assert_eq!(Settings::read(&broken), Settings::default());
+        // A file of an older Storvald, with no music switch yet: the
+        // switch is on, as at a first start.
+        let older: PathBuf = folder.join("older.json");
+        std::fs::write(&older, "{ \"recent_projects\": [\"a\"] }").unwrap();
+        assert_eq!(Settings::read(&older), Settings { recent_projects: vec![PathBuf::from("a")], ..Settings::default() });
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn an_opened_project_is_first_once_and_the_oldest_is_forgotten() {
+        let mut settings: Settings = Settings::default();
+        settings.note_opened(PathBuf::from("a"));
+        settings.note_opened(PathBuf::from("b"));
+        settings.note_opened(PathBuf::from("a"));
+        assert_eq!(settings.recent_projects, [PathBuf::from("a"), PathBuf::from("b")]);
+        for at in 0..RECENT_PROJECT_LIMIT {
+            settings.note_opened(PathBuf::from(format!("project {at}")));
+        }
+        assert_eq!(settings.recent_projects.len(), RECENT_PROJECT_LIMIT);
+        assert_eq!(settings.recent_projects[0], PathBuf::from(format!("project {}", RECENT_PROJECT_LIMIT - 1)));
+        assert!(!settings.recent_projects.contains(&PathBuf::from("a")), "the oldest is forgotten");
+    }
+}

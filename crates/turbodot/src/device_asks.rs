@@ -11,7 +11,7 @@ use crate::app::App;
 use crate::{mime_type_of, PickedImage, PlatformAsk, SaveFailure, SavePlace, SavedImage};
 
 use crate::android::{PlatformEvent, SaveResult};
-use crate::device::Device;
+use crate::device::{Device, DialogHost};
 use crate::Program;
 
 /// An answer the device kept on disk until the app takes it
@@ -114,14 +114,28 @@ impl DeviceAsks {
     }
 
     /// Carries out every ask the program's pages made since the last
-    /// call, oldest first.
-    pub(crate) fn carry_out<A: App>(&mut self, device: &dyn Device, program: &mut Program<A>) {
+    /// call, oldest first. `dialog`: the loop's window and waker, for a
+    /// dialog the device opens. An ask for a folder or a file that the
+    /// device opens no dialog for is answered "none" here, at once.
+    pub(crate) fn carry_out<A: App>(&mut self, device: &dyn Device, program: &mut Program<A>, dialog: &DialogHost<'_>) {
         while let Some(ask) = program.take_platform_ask() {
             if matches!(ask, PlatformAsk::SelectImage | PlatformAsk::CaptureCamera | PlatformAsk::SaveImage { .. }) {
                 self.kept_twin = None;
             }
             match ask {
                 PlatformAsk::SelectImage => device.select_image(),
+                PlatformAsk::PickFolder { title } => {
+                    if !device.pick_folder(&title, dialog) {
+                        log::info!("TURBODOT_PLATFORM pick_folder: no dialog on this device, answering none picked");
+                        program.folder_picked(None);
+                    }
+                }
+                PlatformAsk::PickFile { title, extensions } => {
+                    if !device.pick_file(&title, &extensions, dialog) {
+                        log::info!("TURBODOT_PLATFORM pick_file: no dialog on this device, answering none picked");
+                        program.file_picked(None);
+                    }
+                }
                 PlatformAsk::CaptureCamera => device.capture_camera(),
                 PlatformAsk::SaveImage { file_name, bytes, place: SavePlace::Gallery { album } } => match device.save_permission() {
                     Some(permission) => {
@@ -154,6 +168,15 @@ impl DeviceAsks {
                     } else if !program.image_saved(Err(SaveFailure::NoPermission)) {
                         log::info!("TURBODOT_PLATFORM save not allowed, and no page waits for it");
                     }
+                }
+                continue;
+            }
+            // A dialog's answer is never kept by the device: it goes
+            // straight to the page.
+            if let PlatformEvent::FolderPicked { path } | PlatformEvent::FilePicked { path } = event {
+                let is_heard: bool = if matches!(event, PlatformEvent::FolderPicked { .. }) { program.folder_picked(path.clone()) } else { program.file_picked(path.clone()) };
+                if !is_heard {
+                    log::info!("TURBODOT_PLATFORM answer with no page waiting for it, dropped: {event:?}");
                 }
                 continue;
             }
@@ -200,6 +223,8 @@ mod tests {
         calls: Mutex<Vec<String>>,
         kept: Mutex<String>,
         save_permission: Option<&'static str>,
+        /// Whether it opens a dialog for a folder or a file.
+        has_dialogs: bool,
     }
 
     impl NotingDevice {
@@ -233,6 +258,14 @@ mod tests {
         }
         fn save_permission(&self) -> Option<&'static str> {
             self.save_permission
+        }
+        fn pick_folder(&self, title: &str, _dialog: &DialogHost<'_>) -> bool {
+            self.note(format!("pick_folder {title}"));
+            self.has_dialogs
+        }
+        fn pick_file(&self, title: &str, extensions: &[String], _dialog: &DialogHost<'_>) -> bool {
+            self.note(format!("pick_file {title} {extensions:?}"));
+            self.has_dialogs
         }
         fn request_permission(&self, permission: &str) {
             self.note(format!("request_permission {permission}"));
@@ -287,11 +320,13 @@ mod tests {
     /// type from the file's name.
     #[test]
     fn every_ask_reaches_the_device() {
-        let device: NotingDevice = NotingDevice::default();
+        let device: NotingDevice = NotingDevice { has_dialogs: true, ..NotingDevice::default() };
         let mut program: Program<()> = program();
         let mut asks: DeviceAsks = DeviceAsks::default();
         ask(&mut program, |platform| {
             platform.select_image();
+            platform.pick_folder("Open a project");
+            platform.pick_file("Open a note", &["md", "txt"]);
             platform.capture_camera();
             platform.save_image("a.jpg", vec![1], SavePlace::Gallery { album: "Album".to_string() });
             platform.save_image("b.png", vec![2], SavePlace::UserChooses);
@@ -303,9 +338,11 @@ mod tests {
             platform.lock_orientation(true);
             platform.set_rotation_crossfade(true);
         });
-        asks.carry_out(&device, &mut program);
+        asks.carry_out(&device, &mut program, &DialogHost::NONE);
         assert_eq!(device.calls(), [
             "select_image",
+            "pick_folder Open a project",
+            "pick_file Open a note [\"md\", \"txt\"]",
             "capture_camera",
             "save_image_to_gallery a.jpg image/jpeg Album [1]",
             "save_image_to_chosen_place b.png image/png [2]",
@@ -320,6 +357,46 @@ mod tests {
         assert_eq!(program.take_platform_ask(), None, "each ask taken once");
     }
 
+    /// A dialog's answer reaches the page that waits for it, a folder's
+    /// and a file's each to its own; with no page waiting it is dropped.
+    #[test]
+    fn a_dialog_s_answer_reaches_the_page_that_asked() {
+        let device: NotingDevice = NotingDevice { has_dialogs: true, ..NotingDevice::default() };
+        let mut program: Program<()> = program();
+        let mut asks: DeviceAsks = DeviceAsks::default();
+        ask(&mut program, |platform| platform.pick_folder("Open a project"));
+        asks.carry_out(&device, &mut program, &DialogHost::NONE);
+        assert!(program.is_waiting_for_path(), "the dialog is open");
+        asks.hand_answers(&device, &mut program, &[PlatformEvent::FilePicked { path: Some(PathBuf::from("a.md")) }]);
+        assert!(program.is_waiting_for_path(), "a file's answer is not the folder's");
+        asks.hand_answers(&device, &mut program, &[PlatformEvent::FolderPicked { path: Some(PathBuf::from("projects/game")) }]);
+        assert!(!program.is_waiting_for_path(), "the page heard its folder");
+
+        ask(&mut program, |platform| platform.pick_file("Open a note", &[]));
+        asks.carry_out(&device, &mut program, &DialogHost::NONE);
+        assert!(program.is_waiting_for_path());
+        asks.hand_answers(&device, &mut program, &[PlatformEvent::FilePicked { path: None }]);
+        assert!(!program.is_waiting_for_path(), "the page heard that none was picked");
+        assert!(!program.file_picked(None), "no page waits: the answer is dropped");
+    }
+
+    /// A device with no dialog answers a folder's and a file's ask with
+    /// none at once: no page waits for a dialog that never opens.
+    #[test]
+    fn an_ask_for_a_folder_on_a_device_with_no_dialog_is_answered_none_at_once() {
+        let device: NotingDevice = NotingDevice::default();
+        let mut program: Program<()> = program();
+        let mut asks: DeviceAsks = DeviceAsks::default();
+        ask(&mut program, |platform| {
+            platform.pick_folder("Open a project");
+            platform.pick_file("Open a note", &[]);
+        });
+        assert!(program.is_waiting_for_path());
+        asks.carry_out(&device, &mut program, &DialogHost::NONE);
+        assert_eq!(device.calls(), ["pick_folder Open a project", "pick_file Open a note []"]);
+        assert!(!program.is_waiting_for_path(), "both answered");
+    }
+
     /// A gallery save that needs the user's yes asks for it, and saves
     /// only after a yes; a no answers the page at once.
     #[test]
@@ -328,7 +405,7 @@ mod tests {
         let mut program: Program<()> = program();
         let mut asks: DeviceAsks = DeviceAsks::default();
         ask(&mut program, |platform| platform.save_image("a.jpg", vec![7], SavePlace::Gallery { album: "Album".to_string() }));
-        asks.carry_out(&device, &mut program);
+        asks.carry_out(&device, &mut program, &DialogHost::NONE);
         assert_eq!(device.calls(), ["request_permission WRITE"], "no save before the yes");
         asks.hand_answers(&device, &mut program, &[PlatformEvent::PermissionResult { permission: "OTHER".to_string(), granted: true }]);
         assert_eq!(device.calls(), Vec::<String>::new(), "another permission's answer is not the save's");
@@ -336,7 +413,7 @@ mod tests {
         assert_eq!(device.calls(), ["save_image_to_gallery a.jpg image/jpeg Album [7]"]);
 
         ask(&mut program, |platform| platform.save_image("b.jpg", vec![8], SavePlace::Gallery { album: "Album".to_string() }));
-        asks.carry_out(&device, &mut program);
+        asks.carry_out(&device, &mut program, &DialogHost::NONE);
         let _ = device.calls();
         assert!(program.is_waiting_for_answer());
         asks.hand_answers(&device, &mut program, &[PlatformEvent::PermissionResult { permission: "WRITE".to_string(), granted: false }]);
@@ -396,7 +473,7 @@ mod tests {
                 assert!(!program.is_waiting_for_answer(), "a second same answer is heard");
             } else {
                 ask(&mut program, |platform| platform.save_image("a.png", vec![1], SavePlace::UserChooses));
-                asks.carry_out(&device, &mut program);
+                asks.carry_out(&device, &mut program, &DialogHost::NONE);
                 asks.hand_answers(&device, &mut program, std::slice::from_ref(&save));
                 assert!(!program.is_waiting_for_answer(), "the answer to the new ask is heard");
             }

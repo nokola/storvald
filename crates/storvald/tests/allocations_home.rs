@@ -32,7 +32,7 @@ fn frame(program: &mut Program<AppState>) {
 /// in its frame repeats 60 times a second.
 #[test]
 fn a_frame_of_home_with_its_stars_allocates_nothing() {
-    let mut program: Program<AppState> = storvald::program(false).expect("the pages can be shown");
+    let mut program: Program<AppState> = storvald::program(storvald::Start::default()).expect("the pages can be shown");
     // The menu comes in, and every star has started again far off at
     // least once, so each list is as long as it gets.
     for _ in 0..600 {

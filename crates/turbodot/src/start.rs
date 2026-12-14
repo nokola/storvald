@@ -33,7 +33,7 @@ use crate::pages::{PageUi, PageId, PageStack, UiAssets};
 use crate::{EditBarPage, Program, SavedPages};
 use crate::alloc_count;
 use crate::android::{self, InsetsReading, PlatformEvent, PlatformTouch};
-use crate::device::Device;
+use crate::device::{Device, DialogHost};
 use crate::device_asks::DeviceAsks;
 use crate::four_finger;
 use crate::gpu_start::{self, GpuDriver};
@@ -837,6 +837,9 @@ pub struct Loop<A: App, H: Hooks<A>> {
     /// The pages' asks on their way to the device, and its answers on
     /// their way back.
     device_asks: DeviceAsks,
+    /// Plays what the pages ask to hear.
+    #[cfg(all(feature = "sound", not(target_os = "android")))]
+    sound_player: crate::sound_player::SoundPlayer,
     /// Until the second frame is drawn: an answer an earlier run left and
     /// a shared photo wait for it (`StartOptions::hears_earlier_runs`).
     ///
@@ -923,6 +926,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             wake: None,
             four_finger: four_finger::FourFingerTap::default(),
             device_asks: DeviceAsks::default(),
+            #[cfg(all(feature = "sound", not(target_os = "android")))]
+            sound_player: crate::sound_player::SoundPlayer::default(),
             is_earlier_run_pending: hears_earlier_runs,
             awake: Awake::default(),
         };
@@ -1717,9 +1722,19 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     }
 
     /// Carries out what the program's pages asked of the device
-    /// (`turbodot::PlatformAsk`) since the last call.
+    /// (`turbodot::PlatformAsk`) and asked to hear (`turbodot::SoundAsk`)
+    /// since the last call. A loop with no sound player (a build without
+    /// the cargo feature `sound`, Android) takes the sound asks and
+    /// plays nothing.
     fn carry_out_asks(&mut self) {
-        self.device_asks.carry_out(&*self.device, &mut self.ui.program);
+        while let Some(ask) = self.ui.program.take_sound_ask() {
+            #[cfg(all(feature = "sound", not(target_os = "android")))]
+            self.sound_player.carry_out(ask);
+            #[cfg(not(all(feature = "sound", not(target_os = "android"))))]
+            log::info!("TURBODOT_SOUND {ask:?}: this build plays no sound");
+        }
+        let dialog: DialogHost<'_> = DialogHost { window: self.window.as_deref(), wake: self.wake.as_ref() };
+        self.device_asks.carry_out(&*self.device, &mut self.ui.program, &dialog);
     }
 
     /// Hands a photo another app shared into this one to the program's
@@ -2642,7 +2657,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         // answers inside the ask, and no OS event comes to wake a waiting
         // loop for it. Android's answer wakes the park itself
         // (`IdleWait.noteSignalQueued`).
-        let is_answer_due: bool = !cfg!(target_os = "android") && self.ui.program.is_waiting_for_answer();
+        // A dialog's answer wakes the loop itself (`DialogHost::wake`),
+        // where the loop has a waker.
+        let is_answer_due: bool = !cfg!(target_os = "android") && (self.ui.program.is_waiting_for_answer() || (self.wake.is_none() && self.ui.program.is_waiting_for_path()));
         // A GPU that is still starting keeps the loop awake where
         // nothing wakes a waiting loop when its thread is done: a
         // scripted run, a loop with no waker (`gpu_thread_wakes_loop`).
@@ -2703,7 +2720,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// the loop's next turn brings.
     fn cpu_frame_due_at(&self) -> Option<Instant> {
         let is_gpu_end_unheard: bool = self.gfx_rx.is_some() && !self.is_woken_by_gpu_thread();
-        let is_answer_due: bool = !cfg!(target_os = "android") && self.ui.program.is_waiting_for_answer();
+        let is_answer_due: bool = !cfg!(target_os = "android") && (self.ui.program.is_waiting_for_answer() || (self.wake.is_none() && self.ui.program.is_waiting_for_path()));
         if self.gfx.is_some() || !self.draws_on_cpu() || self.idle_wait || is_gpu_end_unheard || is_answer_due {
             return None;
         }

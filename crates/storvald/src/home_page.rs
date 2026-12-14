@@ -2,6 +2,8 @@
 //! at the right, and stars flying at the reader behind both. Picture:
 //! `ui/home_page.gogo`.
 
+use std::path::{Path, PathBuf};
+
 use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA, Draw};
 use turbodot::prelude::*;
 
@@ -19,14 +21,29 @@ const APPROACH_PER_SEC: f32 = 0.16;
 /// Depth at which a star has passed the reader and starts again far off.
 const NEAREST_DEPTH: f32 = 0.05;
 
-/// What the page says under its menu when a folder button is pressed.
-///
-/// Needed because the three buttons are in the menu before Storvald can
-/// make or open a folder: a button that did nothing would look broken.
-pub const FOLDERS_NOTE: &str = "Storvald cannot make or open a project's folder yet. That is its next step.";
+/// Title of the folder dialog "New Game" opens.
+pub const NEW_GAME_TITLE: &str = "New game: pick its folder, or make one";
 
-/// What the page says under its menu while the music switch is on.
-pub const MUSIC_NOTE: &str = "Storvald has no music yet. The switch keeps its side.";
+/// Title of the folder dialog "New App" opens.
+pub const NEW_APP_TITLE: &str = "New app: pick its folder, or make one";
+
+/// Title of the folder dialog "Open Existing" opens.
+pub const OPEN_EXISTING_TITLE: &str = "Open a project's folder";
+
+/// What the page says under its menu after a project was opened, after
+/// the project's name.
+///
+/// Needed because Storvald lists a project before it can show one: a
+/// folder picked with nothing said would look as if nothing happened.
+pub const OPENED_NOTE: &str = "is first among the recent projects. Storvald cannot show a project yet: that is its next step.";
+
+/// What the page says, after the folder's path, when a recent project's
+/// folder is not there.
+pub const GONE_NOTE: &str = "cannot be found: the folder was moved or deleted, or its drive is not connected.";
+
+/// Storvald's music, carried inside the program: it plays, again and
+/// again, while the music switch is on, on every page.
+pub static MUSIC: Music = Music::new("System Active", include_bytes!("../assets/music/Storvald - System Active GOOD.mp3")).with_volume(0.5);
 
 /// One star. `x` and `y`: its place across and down, -1 to 1 from the
 /// middle of a screen that is far away. `depth`: 1 far away, near 0 at
@@ -89,15 +106,68 @@ impl HomePage {
         }
     }
 
+    /// Writes the recent projects into the list at the right, the last
+    /// one opened first: each with its folder's name and its path.
+    fn show_recent_projects(&self, host: &mut Host<AppState>) {
+        let rows: Vec<Item> = host
+            .app
+            .settings
+            .recent_projects
+            .iter()
+            .map(|folder| Item::Record(vec![("name".to_string(), ItemValue::Str(project_name(folder))), ("path".to_string(), ItemValue::Str(folder.display().to_string()))]))
+            .collect();
+        host.ui.set_items(NAMES.projects, &rows).expect("each recent project has a path of its own");
+    }
+
+    /// Opens the project in `folder`: puts it first among the recent
+    /// projects, keeps that, and says so under the menu. A folder that
+    /// is not there is said to be gone, and the list stays.
+    fn open_project(&mut self, host: &mut Host<AppState>, folder: PathBuf) {
+        if !folder.is_dir() {
+            host.ui.set_text(NAMES.note, &format!("{} {GONE_NOTE}", folder.display()));
+            return;
+        }
+        let name: String = project_name(&folder);
+        let kept: Result<(), String> = host.app.open_project(folder);
+        self.show_recent_projects(host);
+        let note: String = match kept {
+            Ok(()) => format!("{name} {OPENED_NOTE}"),
+            Err(why) => format!("{name} {OPENED_NOTE} The list could not be kept for the next start: {why}"),
+        };
+        host.ui.set_text(NAMES.note, &note);
+    }
+
     /// Where the stars are: across, down and depth of each. For a test.
     pub fn star_places(&self) -> Vec<(f32, f32, f32)> {
         self.stars.iter().map(|star| (star.x, star.y, star.depth)).collect()
     }
 }
 
+/// A project's name: its folder's own name, the whole path for a
+/// folder with none (a drive).
+fn project_name(folder: &Path) -> String {
+    folder.file_name().map_or_else(|| folder.display().to_string(), |name| name.to_string_lossy().into_owned())
+}
+
 impl Page<AppState> for HomePage {
     const PAGE: &'static BuiltPage = &PAGE;
     type Handler = Handler;
+
+    /// Writes what the settings keep, once: the recent projects, and
+    /// the music switch on the side it was left on. Starts the music
+    /// when that side is on.
+    ///
+    /// Gotcha: a switch left on slides to that side as the page opens:
+    /// gogo glides a value code writes, also before the first frame.
+    fn loaded(&mut self, host: &mut Host<AppState>) {
+        self.show_recent_projects(host);
+        self.is_music_on = host.app.settings.is_music_on;
+        host.ui.set_value(NAMES.music.root, if self.is_music_on { 1.0 } else { 0.0 });
+        host.ui.set_checked(NAMES.music.root, self.is_music_on);
+        if self.is_music_on {
+            host.sound.play_music(MUSIC);
+        }
+    }
 
     fn show(&mut self, host: &mut Host<AppState>) {
         host.ui.set_text(NAMES.note, "");
@@ -105,14 +175,45 @@ impl Page<AppState> for HomePage {
 
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
         match event.handler {
-            Handler::NewGame | Handler::NewApp | Handler::OpenExisting => host.ui.set_text(NAMES.note, FOLDERS_NOTE),
+            // The answer comes to `folder_picked`, in a later frame.
+            Handler::NewGame => host.platform.pick_folder(NEW_GAME_TITLE),
+            Handler::NewApp => host.platform.pick_folder(NEW_APP_TITLE),
+            Handler::OpenExisting => host.platform.pick_folder(OPEN_EXISTING_TITLE),
             Handler::SystemSkills => host.nav.go(SkillsPage::default()),
             Handler::MusicChanged(is_on) => {
                 self.is_music_on = is_on;
-                host.ui.set_text(NAMES.note, if is_on { MUSIC_NOTE } else { "" });
+                if is_on {
+                    host.sound.play_music(MUSIC);
+                } else {
+                    host.sound.stop_music();
+                }
+                let note: String = match host.app.set_music_on(is_on) {
+                    Ok(()) => String::new(),
+                    Err(why) => format!("The switch's side could not be kept for the next start: {why}"),
+                };
+                host.ui.set_text(NAMES.note, &note);
             }
-            // No project can be opened yet, so the list has no row.
-            Handler::OpenRecent(_) => {}
+            // A row's key is its project's path. The number the handler
+            // carries is the row's place in the order the rows were
+            // made, which is not its place in the list once a project
+            // has moved to the top.
+            Handler::OpenRecent(_) => {
+                if let Some(ItemKey::Str(path)) = host.ui.row_key(event.node).cloned() {
+                    self.open_project(host, PathBuf::from(path));
+                }
+            }
+        }
+    }
+
+    /// The folder a folder button's dialog was closed with: a project to
+    /// open. `None`: the dialog was closed with no folder, and nothing
+    /// changes.
+    ///
+    /// Gotcha: the three buttons do the same with the folder. "New Game"
+    /// and "New App" put nothing into it yet.
+    fn folder_picked(&mut self, host: &mut Host<AppState>, folder: Option<PathBuf>) {
+        if let Some(folder) = folder {
+            self.open_project(host, folder);
         }
     }
 

@@ -121,13 +121,19 @@
 //!   and makes them again at a start after the OS ended it; a host with
 //!   a loop of its own calls [`Program::save_pages`] and
 //!   [`Program::restore_pages`].
-//! - A page asks the device for a photo, to save or share a picture, to
-//!   open a link, and so on, with `host.platform` ([`Platform`]); it hears
-//!   a photo in `Page::image_picked` and a save's answer in
-//!   `Page::image_saved`, also after the OS ended the program meanwhile.
+//! - A page asks the device for a photo, for a folder or a file, to save
+//!   or share a picture, to open a link, and so on, with `host.platform`
+//!   ([`Platform`]); it hears a photo in `Page::image_picked` and a save's
+//!   answer in `Page::image_saved`, also after the OS ended the program
+//!   meanwhile, and a folder or a file in `Page::folder_picked` or
+//!   `Page::file_picked` (the OS's own dialog on a PC, cargo feature
+//!   `dialogs`).
 //!   The host carries the ask out ([`Program::take_platform_ask`]) and
 //!   hands the answer back ([`Program::image_picked`],
 //!   [`Program::image_saved`]).
+//! - A page asks to hear music with `host.sound` ([`Sound`]): the loop
+//!   plays it on a thread of its own (cargo feature `sound`), and a test
+//!   reads what plays with no sound device ([`Program::music`]).
 //! - [`android`] is the engine's side of an Android phone: the calls into
 //!   TurboDot's Java (`android/` beside this crate's `src/`), what the
 //!   Java sends back, the touch log's reader and the key table.
@@ -204,6 +210,10 @@ mod plain_start;
 #[cfg(feature = "ui")]
 mod platform;
 #[cfg(feature = "ui")]
+mod sound;
+#[cfg(all(feature = "sound", not(target_os = "android")))]
+mod sound_player;
+#[cfg(feature = "ui")]
 mod program;
 #[cfg(feature = "ui")]
 mod restore;
@@ -268,11 +278,15 @@ pub use page_ui::Layout;
 #[cfg(feature = "ui")]
 pub use platform::{mime_type_of, PickedImage, Platform, PlatformAsk, SaveFailure, SavePlace, SavedImage, SharedImage};
 #[cfg(feature = "ui")]
+pub use sound::{Music, Sound, SoundAsk};
+#[cfg(feature = "ui")]
 pub use program::{Built, EditBarPage, Program};
 #[cfg(feature = "ui")]
 pub use restore::{Restorable, SaveHost, SavedPages};
 #[cfg(feature = "window")]
 pub use plain_start::{start, NoHooks};
+#[cfg(all(feature = "window", not(target_os = "android")))]
+pub use plain_start::app_data_dir;
 #[cfg(all(feature = "window", target_os = "android"))]
 pub use plain_start::start_on_android;
 #[cfg(feature = "window")]
@@ -285,7 +299,7 @@ pub use start_options::{DrawWith, StartOptions};
 pub mod prelude {
     pub use crate::pages::{PageUi, TexturePlacement};
     pub use crate::Layout;
-    pub use crate::{Back, BuiltPage, CachedPage, DeviceFacts, Fonts, Host, Language, LocalDate, OffScreenPage, Os, Page, PageEvent, PageGpu, PageKind, PickedImage, Restorable, SaveFailure, SaveHost, SavePlace, SavedImage};
+    pub use crate::{Back, BuiltPage, CachedPage, DeviceFacts, Fonts, Host, Language, LocalDate, Music, OffScreenPage, Os, Page, PageEvent, PageGpu, PageKind, PickedImage, Restorable, SaveFailure, SaveHost, SavePlace, SavedImage};
     pub use gogo_ui::rich::{LinkId, RichStr, RichText, TextFormat};
     pub use gogo_ui::runtime::{Item, ItemKey, ItemValue};
     pub use gogo_ui::{Buttons, CommandSurface, DeadZone, EventKind, FontKey, GpuSurface, HoverPhase, Mods, MouseCursor, NodeId, Phase, PictureSurface, PointerSample, SurfaceCommands, Tool};

@@ -1976,6 +1976,105 @@ where the user left it, with the photo they were picking.
 
 ---
 
+## How does a page ask for a folder or a file?
+
+The page asks with a title for the dialog, and the same page hears the
+answer:
+
+```rust
+fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
+    match event.handler {
+        Handler::PickFolder => host.platform.pick_folder("Export the notes into"),
+    }
+}
+
+fn folder_picked(&mut self, host: &mut Host<AppState>, folder: Option<PathBuf>) {
+    let Some(folder) = folder else { return }; // the dialog was closed with no folder
+    host.ui.set_text(NAMES.folder_path, &folder.display().to_string());
+    self.folder = Some(folder);
+}
+```
+
+On Windows, macOS and Linux the OS's own dialog opens over your window.
+The user can make a new folder in it and pick that one. Your window
+goes on drawing while the dialog is open: `handle` returns at once, and
+`folder_picked` is called in a later frame.
+
+A file works the same way: `host.platform.pick_file("Open a note",
+&["md", "txt"])` shows the files with those extensions (an empty list
+shows every file), and the page hears the answer in `file_picked`.
+
+The dialogs come with TurboDot's cargo feature `dialogs`, which is on by
+default. A build without it answers `None` at once, and so does Android,
+which has no such dialog yet.
+
+A test answers the ask itself, with no dialog:
+
+```rust
+program.tap(EXPORT.pick_folder, 2.0);
+assert_eq!(program.take_platform_ask(), Some(PlatformAsk::PickFolder { title: "Export the notes into".to_string() }));
+program.folder_picked(Some("exports".into()));
+assert_eq!(program.ui().text_of(EXPORT.folder_path), Some("exports"));
+```
+
+---
+
+## How do I play music?
+
+Put the music's file into the program, give it a name, and ask for it
+from a page:
+
+```rust
+pub static MENU_MUSIC: Music = Music::new("Menu", include_bytes!("../sounds/menu.wav"));
+```
+
+```rust
+fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
+    match event.handler {
+        Handler::Music(true) => host.sound.play_music(MENU_MUSIC),
+        Handler::Music(false) => host.sound.stop_music(),
+    }
+}
+```
+
+Here the page's file has a `Toggle music`, so its handler carries the
+switch's new side.
+
+- **The file is inside the program**: `include_bytes!` reads it when
+  the program is built, so a program that is one file needs nothing
+  beside it. mp3, ogg (Vorbis) and wav play.
+- **Write it as a `static`**, which is in the program once.
+- **Music plays again and again** until `stop_music`, on every page.
+  It fades in and out over half a second. Asking for another music
+  fades from one to the other.
+- **Asking again for the music that plays does nothing**, so a page may
+  ask each time it shows.
+- **How loud**: `MENU_MUSIC.with_volume(0.5)` is half the file's
+  amplitude.
+- **No frame waits for sound.** TurboDot opens the sound output on a
+  thread of its own at the first ask, and reads the file a piece at a
+  time.
+
+Sound comes with TurboDot's cargo feature `sound`, which is on by
+default (the `kira` crate). A build without it, and Android today,
+plays nothing: the same code runs and nothing is heard. On Linux,
+building with `sound` needs ALSA's headers (`libasound2-dev` on Debian
+and Ubuntu).
+
+A test needs no sound output: it reads what plays.
+
+```rust
+program.tap(MUSIC.music, 2.0);
+assert_eq!(program.music(), Some(MENU_MUSIC));
+program.tap(MUSIC.music, 3.0);
+assert_eq!(program.music(), None);
+```
+
+`MENU_MUSIC.check_playable()` says in a test whether the file is one
+this build plays.
+
+---
+
 ## How does a page read today's date, or the device's language?
 
 From its host, where it uses the fact:

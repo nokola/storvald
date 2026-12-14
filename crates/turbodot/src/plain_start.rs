@@ -122,11 +122,12 @@ impl GpuStartHooks for NoHooks {
 /// the OS names none.
 ///
 /// Needed so two programs started with `start` keep their files apart, in
-/// the place the OS keeps app data.
+/// the place the OS keeps app data. A program keeps files of its own
+/// there too (its settings): it asks with the title it starts with.
 ///
 /// Returns the folder; the caller makes it.
 #[cfg(not(target_os = "android"))]
-fn app_data_dir(title: &str) -> PathBuf {
+pub fn app_data_dir(title: &str) -> PathBuf {
     // A title may hold letters a file name cannot ("Notes: today").
     let name: String = title.chars().map(|c| if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') { '_' } else { c }).collect();
     let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
