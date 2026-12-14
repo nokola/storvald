@@ -71,6 +71,13 @@ pub fn as_built(page: &Page, slices: &'static [ImageSlice]) -> &'static StaticPa
         style_format_words: leak(&page.style_format_words),
         text_themes: leak(&page.text_themes),
         task_templates: leak(&page.task_templates),
+        task_tail: gogo_ui::page::StaticTaskTail {
+            first: page.task_tail.first,
+            nodes: leak(&page.task_tail.nodes),
+            templates: leak(&page.task_tail.templates),
+            transitions: leak(&page.task_tail.transitions),
+            prop_transitions: leak(&page.task_tail.prop_transitions),
+        },
         slices,
     }))
 }

@@ -4028,6 +4028,10 @@ impl Runtime {
     #[cfg(feature = "markdown")]
     fn reserve_task_checks(&mut self, page: &mut Page, host: NodeId, spots: &[crate::markdown::TaskSpot], cap: usize) {
         let count: usize = spots.len().min(cap);
+        // The page's first task: the hidden Checks join its nodes.
+        if count != 0 && page.attach_task_tail() {
+            self.grow(page);
+        }
         for at in 0..page.task_templates.len() {
             let template: NodeId = page.task_templates[at];
             let group: usize = match self.text_placed.iter().position(|group| group.host == host && group.template == template) {
@@ -4105,7 +4109,7 @@ impl Runtime {
     /// The template `host`'s tasks' Checks are cloned from: its text
     /// theme's, else gogo's.
     fn task_template_of(&self, page: &Page, host: NodeId) -> NodeId {
-        self.text_theme_of(page, host).map(|theme| theme.task_template).filter(|template| *template != NO_NODE).or_else(|| page.task_templates.first().copied()).unwrap_or(NO_NODE)
+        self.text_theme_of(page, host).and_then(|theme| page.task_templates.get(theme.task_template as usize).copied()).or_else(|| page.task_templates.first().copied()).unwrap_or(NO_NODE)
     }
 
     /// Hands the task boxes of `label`'s rich text their Checks: the box

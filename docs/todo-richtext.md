@@ -3254,6 +3254,10 @@ For goal 5, PROPOSED by Claude, not agreed:
     say themselves). Cost: every face in the folder is built into the
     program; what a reader of the `.gogo` file does not see is which
     faces the folder holds.
+  - The user, 2026-12-13: "I like the file idea, but the folder is 'one
+    thing to do 2 things' - not rusty. hmm". The variable file stays
+    liked; the folder is not agreed: `font=` would then name a file in
+    one place and a set of files in another.
 
 - P3 · <span style='color:lightgreen'>DONE</span> · **RT15: A value's isolate marks in the text code reads.**
   Today a sentence's `{$name}` is kept apart from the words around it
@@ -3463,6 +3467,8 @@ For goal 5, PROPOSED by Claude, not agreed:
     widest face breaks them. Bold that code writes, or that is in the
     text itself (`**`), changes the width as any change of text does. A
     word to opt out only when someone needs the box to grow.
+  - The user, 2026-12-13: "is it unexpected action as you propose? or
+    good to have default? I'm thinking". Not agreed.
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **RT20: Rich text has no recipe, no example to run and no card.**
   REFERENCE.md describes every rich-text feature, and the docs test
@@ -3811,6 +3817,12 @@ For goal 5, PROPOSED by Claude, not agreed:
     more allocations a page's start (`expected_counts`). Now the table
     stays empty until a text places a node; the counts are as before,
     with no new count file.
+  - The hidden Checks left the page's nodes 2026-12-13 (Claude; the
+    user: "PF17 - fix", [todo-perf.md](todo-perf.md) PF17): step 3's one
+    more node a page cost every page every frame. They wait in
+    `Page::task_tail` and join the nodes at the page's first task.
+    `TextThemeDef::task_template` is a place in `Page::task_templates`
+    now, not a node.
 
 - P1 · <span style='color:lightgreen'>DONE</span> · **RT23: A picture the build holds never shows in a TurboDot text.**
   A picture the build holds (`res://…`) is decoded and sent to the GPU in

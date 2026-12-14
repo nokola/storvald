@@ -147,10 +147,16 @@ View v {
         &|_| None,
     );
     assert!(!has_errors(&c.diags), "{:#?}", c.diags);
-    let page: Page = c.page;
-    assert_eq!(page.task_templates.len(), 2, "gogo's and Reader's");
+    let mut page: Page = c.page;
+    // Out of the page's nodes until a text holds a task: the View and
+    // its Document are all a frame walks.
+    assert!(page.task_templates.is_empty());
+    assert_eq!((page.nodes.len(), page.task_tail.nodes.len()), (2, 2), "gogo's and Reader's wait beside the page");
     let template_of = |name: &str| page.text_themes.iter().find(|theme| page.str(theme.name) == name).expect("the text theme").task_template;
-    assert_eq!((template_of("Reader"), template_of("Night"), template_of("Plain")), (page.task_templates[1], page.task_templates[1], page.task_templates[0]));
+    assert_eq!((template_of("Reader"), template_of("Night"), template_of("Plain")), (1, 1, 0));
+    assert!(page.attach_task_tail(), "the first task brings them in");
+    assert!(!page.attach_task_tail(), "once");
+    assert_eq!((page.nodes.len(), page.task_templates.len()), (4, 2));
     let reader: NodeId = page.task_templates[1];
     assert_eq!(page.nodes[reader].kind, gogo_ui::Kind::Check);
     assert_eq!(page.prop(reader, gogo_ui::PropKey::Background), Some(gogo_ui::Value::VColor(Color_Straight_Srgb_4xU8_RGBA::opaque(0xFF0000))), "the template wears the style");
@@ -612,4 +618,53 @@ View v {
     }
     let half_way: Epx = fx.kept.frame().rects()[notes.index()].x;
     assert!(half_way > label_x + Epx(10.0) && half_way < label_x + Epx(90.0), "the Label is on its way: {label_x:?} to {half_way:?}");
+}
+
+/// The hidden Checks join a page's nodes at its first task, after the
+/// rows a repeat has added since the build, and work from there: a
+/// task's Check wears its text theme's style, its `when selected` look
+/// and all.
+///
+/// Red when a page with no task holds a hidden Check among its nodes,
+/// or a Check made after a repeat's rows loses its style's `when`.
+#[test]
+fn the_hidden_checks_join_a_page_at_its_first_task() {
+    use gogo_ui::runtime::{Item, ItemValue};
+    let mut fx: LabelFx = LabelFx::new(
+        r#"
+style TaskCheck for=Check, background=#FF0000 {
+    transition duration=0
+    when selected background=#00FF00
+}
+text_theme Reader {
+    task .TaskCheck
+}
+theme {
+    text_theme = Reader
+}
+View v {
+    Column col valign=top, halign=left {
+        Label notes width=300, font_size=20
+        repeat rows by $item.key {
+            Label row text=$item.title
+        }
+    }
+}
+"#,
+    );
+    let built: usize = fx.page.nodes.len();
+    assert!(fx.page.task_templates.is_empty(), "no task yet: no hidden Check among the nodes");
+    let rows: NodeId = fx.page.find("rows").expect("the repeat");
+    let row = |key: i64| Item::Record(vec![("key".to_string(), ItemValue::Int(key)), ("title".to_string(), ItemValue::Str(format!("row {key}")))]);
+    fx.rt.set_items(&mut fx.page, rows, &[row(1), row(2), row(3)]).expect("three rows");
+    fx.frame();
+    let with_rows: usize = fx.page.nodes.len();
+    assert!(with_rows > built && fx.page.task_templates.is_empty(), "rows, and still no hidden Check");
+    let notes: NodeId = fx.page.find("notes").expect("the Label");
+    fx.rt.set_markdown(&mut fx.page, notes, "- [ ] one\n- [x] two");
+    fx.frame();
+    assert_eq!(fx.page.task_templates.len(), 2, "gogo's and Reader's, in the page now");
+    assert!(fx.page.task_templates.iter().all(|template| template.index() >= with_rows), "after the rows");
+    assert_eq!(fx.plates_in(0xFF0000).len(), 1, "the task to do wears the style");
+    assert_eq!(fx.plates_in(0x00FF00).len(), 1, "the done task wears the style's `when selected`");
 }

@@ -1479,6 +1479,8 @@ pub fn emit_rust_among(page: &Page, module: &str, code: &WidgetCode<'_>, pages: 
     out.push_str(&format!("            style_format_words: {},\n", slice(&page.style_format_words)));
     out.push_str(&format!("            text_themes: {},\n", slice(&page.text_themes)));
     out.push_str(&format!("            task_templates: {},\n", slice(&page.task_templates)));
+    let tail: &crate::page::TaskTail = &page.task_tail;
+    out.push_str(&format!("            task_tail: StaticTaskTail {{ first: {}, nodes: {}, templates: {}, transitions: {}, prop_transitions: {} }},\n", tail.first, slice(&tail.nodes), slice(&tail.templates), slice_with_states(&tail.transitions), slice_with_states(&tail.prop_transitions)));
     // The build's one slice table (`build_pages` emits it beside
     // `IMAGES`): every page points at it, so a slice id code sets draws
     // on any page and no page copies it.

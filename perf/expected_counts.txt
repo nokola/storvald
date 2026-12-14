@@ -2,29 +2,29 @@
 # `cargo test -p storvald-perf` fails when one differs.
 # A change that moves a count on purpose writes this file again:
 #     cargo run -p storvald-perf -- write-expected
-compile_controls_page allocations 3266
+compile_controls_page allocations 3267
 compile_controls_page nodes_placed 0
 compile_controls_page nodes_measured 0
-start_program allocations 250
-start_program nodes_placed 7
+start_program allocations 248
+start_program nodes_placed 6
 start_program nodes_measured 8
-open_controls_page allocations 70
+open_controls_page allocations 68
 open_controls_page nodes_placed 0
 open_controls_page nodes_measured 0
 first_frame_of_controls_page allocations 386
-first_frame_of_controls_page nodes_placed 116
+first_frame_of_controls_page nodes_placed 115
 first_frame_of_controls_page nodes_measured 253
-open_list_page allocations 2563
+open_list_page allocations 2561
 open_list_page nodes_placed 0
 open_list_page nodes_measured 0
 first_frame_of_list_page allocations 1009
-first_frame_of_list_page nodes_placed 414
+first_frame_of_list_page nodes_placed 413
 first_frame_of_list_page nodes_measured 910
-open_list_page_again allocations 2558
+open_list_page_again allocations 2556
 open_list_page_again nodes_placed 0
 open_list_page_again nodes_measured 0
 first_frame_of_list_page_again allocations 599
-first_frame_of_list_page_again nodes_placed 414
+first_frame_of_list_page_again nodes_placed 413
 first_frame_of_list_page_again nodes_measured 910
 draw_list_of_list_page allocations 7
 draw_list_of_list_page nodes_placed 0

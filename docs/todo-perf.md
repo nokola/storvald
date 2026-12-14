@@ -1355,12 +1355,32 @@ ideas, and what the code says:
       250 allocations; building the controls page +0.31 %.
     - A still frame the same (1,647). A slider's drag step -1.01 %, a
       change of text -0.96 %.
+    - DECIDED 2026-12-13 (the user): "PF17 - fix", read as this run's
+      rise (the hidden `Check`); the earlier runs' rises above stay for
+      the pass.
     - For the pass: make the hidden `Check` only for a page that can
       show a task. The build cannot tell today: code writes Markdown on
       any Label (`set_markdown`). Ways to weigh: make it at run time
       when a text first holds a task (the page's `Check` look must then
       be read at run time), or keep it out of the placed tree until
       then.
+    - DONE 2026-12-13 (Claude), this run's rise: the build still makes
+      the hidden Checks as nodes (the theme and their styles reach them
+      as any Check), then moves them out of the page's nodes into
+      `Page::task_tail` (`detach_task_tail`, the build's last step). The
+      run puts them back after every node the page has when a text
+      first holds a task (`attach_task_tail`, in
+      `reserve_task_checks`). Hidden Checks that a table this does not
+      move names (a Check with a body of its own) stay in the nodes, as
+      before. Check: `perf/expected_counts.txt` is its `1fc477a` self
+      again but for one line: building the controls page allocates
+      3,267 times, was 3,263 (the build makes the hidden Check; no
+      count of the running program moved). Tests:
+      `the_hidden_checks_join_a_page_at_its_first_task` (after a
+      repeat's rows; red without the detach),
+      `a_text_themes_task_style_makes_the_checks_template`. Left: the
+      build's own instructions for a page, +0.31 % in this run, the
+      feature's work at build time.
     - Windows' and the packages' test jobs passed; the test job on Linux
       and macOS red as before (SV119).
 

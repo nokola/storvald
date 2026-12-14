@@ -2690,6 +2690,8 @@ pub struct StaticPage {
     pub text_themes: &'static [TextThemeDef],
     /// See `Page::task_templates`.
     pub task_templates: &'static [NodeId],
+    /// See `Page::task_tail`.
+    pub task_tail: StaticTaskTail,
     /// The build's atlas slices (`SLICES`, one table every page points
     /// at), so a slice id set by code draws on any page.
     pub slices: &'static [ImageSlice],
@@ -2833,8 +2835,50 @@ pub struct Page {
     /// The hidden Checks a text's tasks are cloned from: gogo's first,
     /// then one for each style a text theme's `task` line names
     /// (`TextThemeDef::task_template`). Nodes of the page in no node's
-    /// children: they never show. Empty in a build with no Markdown.
+    /// children: they never show. Empty until a text first holds a task
+    /// (`attach_task_tail`), and in a build with no Markdown.
     pub task_templates: Vec<NodeId>,
+    /// The hidden Checks as the build made them, out of `nodes` until a
+    /// text first holds a task.
+    pub task_tail: TaskTail,
+}
+
+/// The hidden Checks a text's tasks (`- [ ]`) are cloned from, as the
+/// build made them, kept out of `Page::nodes`.
+///
+/// Needed so a page that never shows a task pays nothing for them: a
+/// node in `Page::nodes` is walked every frame, shown or not. The run
+/// puts them into the page when a text first holds a task
+/// (`Page::attach_task_tail`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TaskTail {
+    /// The id the first of `nodes` had in the build: the count of the
+    /// page's other nodes.
+    pub first: u32,
+    /// The Checks, with the ids of the build in them.
+    pub nodes: std::borrow::Cow<'static, [Node]>,
+    /// The templates among `nodes`, by their ids in the build, in the
+    /// order of `Page::task_templates`.
+    pub templates: std::borrow::Cow<'static, [NodeId]>,
+    /// The `transition` lines of their styles (`Page::transitions`).
+    pub transitions: std::borrow::Cow<'static, [Transition]>,
+    /// See `Page::prop_transitions`.
+    pub prop_transitions: std::borrow::Cow<'static, [PropTransition]>,
+}
+
+/// `TaskTail` in a built page.
+#[derive(Clone, Copy, Debug)]
+pub struct StaticTaskTail {
+    pub first: u32,
+    pub nodes: &'static [Node],
+    pub templates: &'static [NodeId],
+    pub transitions: &'static [Transition],
+    pub prop_transitions: &'static [PropTransition],
+}
+
+impl StaticTaskTail {
+    /// No hidden Check: a build with no Markdown.
+    pub const NONE: StaticTaskTail = StaticTaskTail { first: 0, nodes: &[], templates: &[], transitions: &[], prop_transitions: &[] };
 }
 
 /// A part of a rich text that a text theme gives a look: the words of a
@@ -2935,10 +2979,10 @@ pub struct TextThemeDef {
     /// Each part's words, in the order of `TextPart::ALL`:
     /// `Page::style_format_words[first..first + count]`.
     pub parts: [(u32, u32); TextPart::COUNT],
-    /// The Check its tasks' Checks are cloned from (`Page::
-    /// task_templates`): the one its `task` line's style gives, else
-    /// gogo's. `NO_NODE` in a build with no Markdown.
-    pub task_template: NodeId,
+    /// The Check its tasks' Checks are cloned from, as its place in
+    /// `Page::task_templates`: the one its `task` line's style gives,
+    /// else gogo's (0). `u32::MAX` in a build with no Markdown.
+    pub task_template: u32,
 }
 
 impl TextThemeDef {
@@ -3118,7 +3162,98 @@ impl Page {
             style_format_words: std::borrow::Cow::Borrowed(s.style_format_words),
             text_themes: std::borrow::Cow::Borrowed(s.text_themes),
             task_templates: s.task_templates.to_vec(),
+            task_tail: TaskTail {
+                first: s.task_tail.first,
+                nodes: std::borrow::Cow::Borrowed(s.task_tail.nodes),
+                templates: std::borrow::Cow::Borrowed(s.task_tail.templates),
+                transitions: std::borrow::Cow::Borrowed(s.task_tail.transitions),
+                prop_transitions: std::borrow::Cow::Borrowed(s.task_tail.prop_transitions),
+            },
         }
+    }
+
+    /// Moves the hidden Checks the build made (`task_templates`) out of
+    /// `nodes`, into `task_tail`.
+    ///
+    /// Needed at the end of a build: the Checks are built as nodes, so
+    /// the theme and their styles reach them as any Check, and a page
+    /// that never shows a task must not walk them every frame.
+    ///
+    /// Leaves them in `nodes` when they are not the page's last nodes, or
+    /// a table this does not move names one (a Check with a body of its
+    /// own): they work from there, as a repeat's template does.
+    pub(crate) fn detach_task_tail(&mut self) {
+        let Some(&first) = self.task_templates.first() else { return };
+        let is_named_elsewhere: bool = self.custom_states.iter().any(|(node, _)| *node >= first)
+            || self.key_claims.iter().any(|(node, _)| *node >= first)
+            || self.widget_arrangements.iter().any(|entry| entry.root >= first)
+            || self.widget_anims.iter().any(|entry| entry.root >= first)
+            || self.popups.iter().any(|node| *node >= first)
+            || self.box_labels.iter().any(|node| *node >= first)
+            || self.behaviors.iter().any(|behavior| behavior.root >= first)
+            || self.drivers.iter().any(|driver| driver.node >= first)
+            || self.value_follows.iter().any(|follow| follow.node >= first);
+        let is_last: bool = self.task_templates.iter().all(|template| *template >= first) && self.nodes[first.index()..].iter().all(|node| node.parent == NodeId::new(0) || node.parent >= first);
+        if is_named_elsewhere || !is_last {
+            return;
+        }
+        let is_of_tail = |node: NodeId| node != NO_NODE && node >= first;
+        let mut tail: TaskTail = TaskTail { first: first.0, nodes: std::borrow::Cow::Owned(self.nodes.split_off(first.index())), templates: std::borrow::Cow::Owned(std::mem::take(&mut self.task_templates)), ..TaskTail::default() };
+        tail.transitions = std::borrow::Cow::Owned(self.transitions.iter().filter(|rule| is_of_tail(rule.node)).copied().collect());
+        self.transitions.retain(|rule| !is_of_tail(rule.node));
+        tail.prop_transitions = std::borrow::Cow::Owned(self.prop_transitions.iter().filter(|rule| is_of_tail(rule.node)).copied().collect());
+        self.prop_transitions.retain(|rule| !is_of_tail(rule.node));
+        // The root's subtree ends where the page's nodes end now.
+        for node in &mut self.nodes {
+            if node.subtree_end.0 > first.0 {
+                node.subtree_end = SubtreeEnd(first.0);
+            }
+        }
+        self.task_tail = tail;
+    }
+
+    /// Puts the hidden Checks of `task_tail` into `nodes`, after every
+    /// node the page has now (a repeat's rows may have come since the
+    /// build), and lists them in `task_templates`.
+    ///
+    /// Needed when a text first holds a task: its Checks are cloned from
+    /// these.
+    ///
+    /// Returns whether it added nodes: the caller then grows its own
+    /// tables (`Runtime::grow`).
+    #[cold]
+    #[inline(never)]
+    pub fn attach_task_tail(&mut self) -> bool {
+        if self.task_tail.nodes.is_empty() {
+            return false;
+        }
+        let tail: TaskTail = std::mem::take(&mut self.task_tail);
+        let first: NodeId = NodeId(tail.first);
+        let delta: u32 = self.nodes.len() as u32 - tail.first;
+        let shift = |node: NodeId| if node != NO_NODE && node >= first { NodeId(node.0 + delta) } else { node };
+        for built in tail.nodes.iter() {
+            let mut node: Node = *built;
+            node.parent = shift(node.parent);
+            node.children.0 += delta;
+            node.subtree_end = SubtreeEnd(node.subtree_end.0 + delta);
+            // A `when` that names a node of the tail names it where it is
+            // now.
+            if delta != 0 {
+                let (from, count) = node.whens;
+                let now: u32 = self.whens.len() as u32;
+                for at in from..from + count {
+                    let mut when: When = self.whens[at as usize];
+                    when.of = shift(when.of);
+                    self.whens.push(when);
+                }
+                node.whens = (now, count);
+            }
+            self.nodes.push(node);
+        }
+        self.transitions.extend(tail.transitions.iter().map(|rule| Transition { node: shift(rule.node), ..*rule }));
+        self.prop_transitions.extend(tail.prop_transitions.iter().map(|rule| PropTransition { node: shift(rule.node), ..*rule }));
+        self.task_templates = tail.templates.iter().map(|template| shift(*template)).collect();
+        true
     }
 
     /// How many of `nodes` the page's file declared; the rows a running

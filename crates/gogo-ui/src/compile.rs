@@ -1485,6 +1485,8 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         None => c.local_images.slices.clone(),
     };
     c.page.slices = std::borrow::Cow::Owned(slices);
+    // Last, once every pass has seen them as nodes.
+    c.page.detach_task_tail();
     c.page.file_nodes = c.page.nodes.len() as u32;
     let mut widgets: Vec<WidgetInfo> = c.widgets.iter().map(|(name, def)| WidgetInfo { name: name.clone(), code: def.code.clone(), signals: def.signals.clone() }).collect();
     widgets.sort_by(|a, b| a.name.cmp(&b.name));
@@ -6117,7 +6119,7 @@ impl<'a> Compiler<'a> {
                 parts[part as usize] = (first, self.page.style_format_words.len() as u32 - first);
             }
             let name: StrId = self.intern(&themes[index].name);
-            let task_template: NodeId = self.task_template_of.iter().find(|(of, _)| *of == themes[index].name).map_or(NO_NODE, |(_, template)| *template);
+            let task_template: u32 = self.task_template_of.iter().find(|(of, _)| *of == themes[index].name).and_then(|(_, template)| self.page.task_templates.iter().position(|had| had == template)).map_or(u32::MAX, |place| place as u32);
             self.page.text_themes.to_mut().push(TextThemeDef { name, parts, task_template });
         }
         for (name, line, origin) in picks {
@@ -10823,12 +10825,14 @@ mod tests {
     fn arena_is_preorder_with_contiguous_children() {
         let p = ok("View root {\n Column col spacing=8 {\n  Label a text=\"A\"\n  Row r { Label b text=\"B\"; Label c text=\"C\" }\n  Label d text=\"D\"\n }\n Rectangle bg color=red\n}\n");
         let names: Vec<&str> = p.nodes.iter().map(|n| p.str(n.name)).collect();
-        // Last, gogo's hidden Check a Markdown task is cloned from: a node
-        // of the root's in none of its children, so it never shows.
-        assert_eq!(names, vec!["root", "col", "bg", "a", "r", "d", "b", "c", ""]);
-        assert_eq!(p.task_templates, vec![NodeId::new(8)]);
-        assert_eq!((p.nodes[8].kind, p.nodes[8].parent), (Kind::Check, NodeId::new(0)));
-        assert!(!p.children(NodeId::new(0)).any(|child| child == NodeId::new(8)));
+        assert_eq!(names, vec!["root", "col", "bg", "a", "r", "d", "b", "c"]);
+        // gogo's hidden Check a Markdown task is cloned from waits beside
+        // the page's nodes: built as node 8 under the root, in none of
+        // its children.
+        assert!(p.task_templates.is_empty());
+        assert_eq!((p.task_tail.first, p.task_tail.templates.to_vec()), (8, vec![NodeId::new(8)]));
+        assert_eq!((p.task_tail.nodes[0].kind, p.task_tail.nodes[0].parent), (Kind::Check, NodeId::new(0)));
+        assert_eq!(p.nodes[0].subtree_end, SubtreeEnd::new(8), "the root's nodes end where the page's do");
         let col = p.find("col").unwrap();
         assert_eq!(p.nodes[col].children, (3, 3));
         let r = p.find("r").unwrap();
@@ -10868,8 +10872,7 @@ mod tests {
     fn widgets_expand_with_params_and_instance_name() {
         let p = ok("widget LabeledSlider $label=\"\", $min=0, $max=100 {\n Column spacing=4 {\n  Label text=$label\n  Slider min=$min, max=$max\n }\n}\nView v {\n LabeledSlider size label=\"Size\", min=1, valign=top\n}\n");
         let names: Vec<&str> = p.nodes.iter().map(|n| p.str(n.name)).collect();
-        // The last is gogo's hidden Check for Markdown's tasks.
-        assert_eq!(names, vec!["v", "size", "", "", ""]);
+        assert_eq!(names, vec!["v", "size", "", ""]);
         assert_eq!(p.nodes[1].kind, Kind::Column);
         assert_eq!(p.nodes[1].placement.valign, Align::Start);
         let label = p.prop(NodeId::new(2), PropKey::Text).unwrap();
