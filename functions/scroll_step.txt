@@ -1,4 +1,4 @@
-# `scroll_step` at commit 2471723801ed1a89c41e346fde2e0ed86765da4b: instructions by function, 3324898 in all.
+# `scroll_step` at commit c4a2e5a9c1f6a0b7cafb155e5869c15ced94a1aa: instructions by function, 3326936 in all.
 # A function's own code only: what it calls is counted at the called function.
 696910 gogo_ui::draw::walk'2
 636741 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -7,8 +7,8 @@
 383793 <gogo_ui::runtime::Resolved>::prop_by_id
 97355 <gogo_ui::runtime::Resolved>::written_from
 77368 <gogo_ui::layout::LookCopy>::diff
-63734 __memcpy_avx_unaligned_erms
-42493 gogo_ui::runtime::resolve_into
+63750 __memcpy_avx_unaligned_erms
+42495 gogo_ui::runtime::resolve_into
 29381 <gogo_ui::layout::Lay>::show_under
 25326 gogo_ui::runtime::resolve_into::{closure#45}
 23079 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
@@ -27,10 +27,10 @@
 10632 core::slice::sort::stable::drift::sort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 10302 gogo_ui::draw::walk::{closure#2}
 10267 core::slice::sort::unstable::quicksort::quicksort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
+10100 <gogo_ui::runtime::Resolved>::font
 9781 gogo_ui::runtime::shown_for_key
 9760 <gogo_ui::runtime::Resolved>::color_by_id
 9240 <gogo_ui::page::Value as core::cmp::PartialEq>::eq
-8080 <gogo_ui::runtime::Resolved>::font
 8080 gogo_ui::draw::text_align
 7070 gogo_ui::draw::push_shown
 6060 <gogo_ui::runtime::Resolved>::font_size
