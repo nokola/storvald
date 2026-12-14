@@ -912,7 +912,8 @@ fn wrong_kind(key: PropKey, kind: Kind) -> String {
         // Label's text, laid out whole.
         PropKey::Text | PropKey::Wrap | PropKey::ClipText | PropKey::TextHalign | PropKey::TextValign if kind == Kind::Document => format!("`{word}=` on a Document — code writes a Document's text (`set_markdown`, `set_text`), and its lines wrap at its width; a short text a file writes is a Label's"),
         PropKey::Url => format!("`url=` is a Run's word: the address a press on the words a Label's `text=rich\"…\"` marks with `[words](name)` opens — a {name} opens an address from code, with its `on:activate=`"),
-        PropKey::Bold | PropKey::Italic | PropKey::Underline => format!("`{word}=` is a Run's word, for the words a Label's `text=rich\"…\"` marks with `[words](name)` — a sentence's own `**bold**` and `*italic*` need no Run"),
+        PropKey::Bold | PropKey::Italic => format!("`{word}=` is a word of a box that shows text (a Label, a Button, an Input, a Check, a Radio, a Toggle) and of a Run — a {name} shows none; write it on the box whose words it turns"),
+        PropKey::Underline => format!("`{word}=` is a Run's word, for the words a Label's `text=rich\"…\"` marks with `[words](name)`"),
         PropKey::ClipText if matches!(kind, Kind::Button | Kind::Check | Kind::Radio | Kind::Toggle) => format!("`clip_text=` cuts a Label's text — a {name} folds its own text with `wrap=true`; to cut it, give the {name} a Label (`{name} {{ Label text=\"…\", clip_text=true }}`)"),
         PropKey::Wrap | PropKey::ClipText if kind == Kind::Input => format!("`{word}=` is a Label's word — an Input shows one line of text"),
         PropKey::TextHalign | PropKey::TextValign if kind == Kind::Input => format!("`{word}=` places a Label's text in its box — an Input's text starts at its left edge, centered top to bottom"),
@@ -1485,6 +1486,8 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         None => c.local_images.slices.clone(),
     };
     c.page.slices = std::borrow::Cow::Owned(slices);
+    c.page.mark_text_styles();
+    c.page.note_file_fonts();
     // Last, once every pass has seen them as nodes.
     c.page.detach_task_tail();
     c.page.file_nodes = c.page.nodes.len() as u32;

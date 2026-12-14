@@ -84,18 +84,19 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT11: Order of building | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): steps 2 to 5 in order, built overnight 2026-12-12; was TODO | DESIGN | — |
 | RT12: Storvald as a viewer and an editor of code and rich text | P2 | <span style='color:red'>TODO</span> the user 2026-12-11: "Not sure when exactly"; kept in view for every point | DESIGN | Storvald's window cannot show a source file to read, select and copy from |
 | RT13: Pictures and previews inside code | P3 | <span style='color:red'>TODO</span> the user 2026-12-11: an idea, its spelling "likely not final"; kept in view for every point | DESIGN | a comment that names a picture shows as its letters |
-| RT14: Bold and italic are drawn, not laid out | P3 | <span style='color:red'>TODO</span> the user 2026-12-13, on `font_family`: "is there some ergonomic/consolidation thing to do? I feel like we added a bunch new keywords" (Claude answers, not agreed yet); the user 2026-12-12: "ok for now", look into it if needed; the user 2026-12-13: to be talked over after RT18 and RT20 are built (a real bold face from the system's fonts or a bundled one), with RT19 | DESIGN | bold words sit a little tighter than a font's own bold face would set them |
+| RT14: Bold and italic are drawn, not laid out | P3 | <span style='color:orange'>PENDING</span> - a family of separate files under one key, and a system family's own bold; a variable font file's own bold and italic built 2026-12-13 (Claude), the user: "yes, build it - variable fonts first, auto room"; the user 2026-12-13, on `font_family`: "is there some ergonomic/consolidation thing to do? I feel like we added a bunch new keywords" (Claude answers, not agreed yet); the user 2026-12-12: "ok for now", look into it if needed; the user 2026-12-13: to be talked over after RT18 and RT20 are built (a real bold face from the system's fonts or a bundled one), with RT19 | DESIGN | bold words sit a little tighter than a font's own bold face would set them |
 | RT15: A value's isolate marks in the text code reads | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the ideal way, isolation in the layout; built 2026-12-12 (`TextFormat::is_isolated`), GitHub's run green (`1c57e09`); was TODO | DESIGN | `text_of` returns two invisible letters around a sentence's value; a test that compares words fails |
 | RT16: A Label's first Markdown shows a frame late | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13; <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build the fix; found 2026-12-13 while checking pictures; was TODO | BUG | for one frame after code first shows Markdown on a Label, the Label keeps its old words and size |
 | RT17: A Row is as tall as its wrapping Label measured with no width | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13; <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build the fix; found 2026-12-13 while checking pictures; GitHub's run of `42825b3`: tests passed, perf red (a page's first frame 3 to 7 % dearer), cause in todo-perf.md PF17; was TODO | BUG | a Label with a picture in a Row stands as tall as the whole picture, with empty room under the smaller picture it shows |
 | RT18: Drawn bold smears small letters | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13; <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): the outline bold, FanRust's text tool included; found 2026-12-13 in Storvald's skills page; was TODO | BUG | at 14 px a bold word's letters are a pixel taller and wider all round, the holes in "e" and "a" filled in |
-| RT19: A word that turns bold keeps its width | P2 | <span style='color:red'>TODO</span> the user 2026-12-13: "what's best ergo wise? rust-y performant and maintainable?" (Claude answers, not agreed yet); the user 2026-12-13: an idea, to be talked over after RT18 and RT20 are built, with RT14 | DESIGN | with a real bold face, a tab whose words turn bold when picked grows, and pushes or overlaps the tab beside it |
+| RT19: A word that turns bold keeps its width | P2 | <span style='color:orange'>PENDING</span> - a `Run` a `when` turns bold, and a wrapped text's lines (RT26); a box a `when` turns bold keeps its room, built 2026-12-13 (Claude), the user: "yes, build it - variable fonts first, auto room"; the user 2026-12-13: "what's best ergo wise? rust-y performant and maintainable?" (Claude answers, not agreed yet); the user 2026-12-13: an idea, to be talked over after RT18 and RT20 are built, with RT14 | DESIGN | with a real bold face, a tab whose words turn bold when picked grows, and pushes or overlaps the tab beside it |
 | RT20: Rich text has no recipe, no example to run and no card | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13; <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build the tour's Text page, the recipes and the cards; a web picture left out of the sample (tests use no network); was TODO | DOC | a reader learns rich text, Markdown, text themes and the Document only from REFERENCE.md; nothing shows them running |
 | RT21: Code in Markdown is not in a monospace font | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-13; Roboto Mono is under the SIL Open Font License 1.1, not Apache 2.0 (<span style='color:deepskyblue'>DECIDED</span> by Claude 2026-12-13, for the user's review); <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build as proposed; was TODO PROPOSED by Claude 2026-12-13 | DESIGN | in Storvald's skills page, columns lined up with spaces inside a code block do not line up |
 | RT22: A task's box in Markdown is a letter most fonts lack | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13; its size and its bullet <span style='color:deepskyblue'>DECIDED</span> by Claude 2026-12-13, for the user's review; <span style='color:deepskyblue'>DECIDED</span> 2026-12-13 (the user): build as proposed, gogo draws the box itself; found 2026-12-13 by Claude in the tour's Text page; was TODO | DESIGN | `- [ ] a task` shows an empty box where its box should be, in any program whose fonts have no ☐ (Roboto has none) |
 | RT23: A picture the build holds never shows in a TurboDot text | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-13; found 2026-12-13 by Claude in the tour's Text page; was TODO | BUG | `![Hills](res://ui/pictures/hills.png)` in Markdown, or in a `rich"…"` text, shows empty room where the picture should be |
 | RT24: The storvald crate's license names no font license | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-13 (Claude): `storvald`'s own `license = "(MIT OR Apache-2.0) AND OFL-1.1"`; DECIDED 2026-12-13 (the user): "RT24 - fix"; found 2026-12-13 by Claude | DESIGN | crates.io shows "MIT OR Apache-2.0" for `storvald`, whose package holds Roboto Mono under the SIL Open Font License 1.1 |
 | RT25: A task's box is no Check | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13 (Claude): a Markdown task is a `Check`; `on:task_toggle=` hears its tap (`TaskToggle`); the user DECIDED 2026-12-13: drop `task color=` and `corner_radius=`, build the Check path; found 2026-12-13 by Claude | DESIGN | a Markdown task's box can't be restyled as the app's checkboxes are, ticked with a tap, or hit easily with a finger (a 12 px square) |
+| RT26: Words still move inside a kept room in two cases | P3 | <span style='color:red'>TODO</span> found 2026-12-13 while RT19 was built | DESIGN | a link in a sentence whose `when hovered` turns it bold pushes the words after it; a wrapped Label a `when` turns bold may move a word to the next line, inside a box that does not change |
 
 ## The points
 
@@ -3200,7 +3201,7 @@ For goal 5, PROPOSED by Claude, not agreed:
     the text, so a copy gives the comment's letters.
   DESIGN.
 
-- P3 · <span style='color:red'>TODO</span> · **RT14: Bold and italic are drawn, not laid out.**
+- P3 · <span style='color:orange'>PENDING</span> - a family of separate files under one key, and a system family's own bold · **RT14: Bold and italic are drawn, not laid out.**
   Today `bold=true` and `italic=true` draw the font's regular letters
   thicker or slanted (RT6, RT2): the words take the room the regular
   letters take, and a hover that turns words bold lays nothing out.
@@ -3270,6 +3271,51 @@ For goal 5, PROPOSED by Claude, not agreed:
     = "…", bold = "…" }`, then `font = Reader`), the word `font` again
     and no new keyword. To check before building: that gogo-text's
     glyph cache draws a variable font at a weight.
+  - AGREED by the user 2026-12-13: "yes, build it - variable fonts
+    first, auto room". Work list:
+    1. gogo-text draws a variable font file at a weight: `bold=true`,
+       Markdown's `**` and `key.styled(true, false)` take the file's own
+       bold (its `wght` axis at 700) and are laid out in it; a file with
+       a slant or italic axis gives a real italic the same way.
+    2. A font file with no such axis keeps the drawn bold and the drawn
+       slant (RT18), as today.
+    3. RT19's room: a text a `when` can turn bold or italic is as wide
+       as its widest face, with no word written.
+    4. A picture test, the tour, the docs.
+    Not in this round (`font=` still names one file): a family of
+    separate files added by code under one key, and a system family's
+    own bold member.
+  - SHIPPED (2026-12-13, Claude): work list 1 to 4.
+    The engine: a face added from a file records the file's own bold
+    weight (a `wght` axis that reaches 600 or more past the regular
+    weight: 700, or 900 for a regular of 600 or more, or the axis's end)
+    and whether it slants its own letters (an `ital` axis, or a `slnt`
+    axis that leans right). A text's lay-out is kept by its face and the
+    styles the face has of its own (`laid_key`), so a drawn bold still
+    lays nothing out again. A rich text asks each format's own weight
+    and slant. A letter that comes from another font, one with no bold,
+    is thickened in a text whose bold is its face's own
+    (`RunFont::is_emboldened`). New calls: `TextEngine::has_own_bold`,
+    `has_own_italic`. A face from a system family keeps the drawn bold
+    (PENDING above).
+    Test fonts added to `assets/Fonts`: `Sora Variable.ttf` (111 KB, a
+    weight axis) and `Geologica Variable.ttf` (349 KB, a weight and a
+    slant axis), both under the SIL Open Font License.
+    Checks, each red with the file's own style switched off:
+    `a_variable_fonts_bold_is_its_own_and_is_laid_out`,
+    `a_variable_fonts_bold_text_is_drawn_where_it_is_measured`,
+    `a_variable_fonts_slant_is_its_own`,
+    `a_letter_from_a_font_with_no_bold_is_drawn_bold_in_a_bold_text`
+    (`tests/text_engine.rs`),
+    `a_bold_run_in_a_variable_font_is_laid_out_in_its_own_bold`
+    (`tests/rich_text.rs`). Measured: Sora's bold is 7 px wider in 245
+    at 24 px, about 3 in 100 (the 5 in 100 said before was a guess).
+    The tour's Text page shows a picked choice in Sora's own bold
+    (`target/pictures/text_page.png`, looked at by Claude).
+  - Seen by a user of an app already built: nothing changes unless the
+    app adds a variable font file with a weight axis and asks for bold
+    (`**`, a `Run`'s `bold=`, a text theme's `bold`, `key.styled`). Such
+    a text is then in the file's own bold, and wider.
 
 - P3 · <span style='color:lightgreen'>DONE</span> · **RT15: A value's isolate marks in the text code reads.**
   Today a sentence's `{$name}` is kept apart from the words around it
@@ -3437,7 +3483,7 @@ For goal 5, PROPOSED by Claude, not agreed:
     2,896, all passed; the count file unchanged; clippy clean on changed
     lines, and 2 older warnings in `tests/text_engine.rs` fixed.
 
-- P2 · <span style='color:red'>TODO</span> · **RT19: A word that turns bold keeps its width.**
+- P2 · <span style='color:orange'>PENDING</span> - a `Run` a `when` turns bold, and a wrapped text's lines (RT26) · **RT19: A word that turns bold keeps its width.**
   The user, 2026-12-13: "a 'reserve space for bold' that can ensure
   when text switches from normal to bold it's length doesn't change
   (will change by default). Can be useful for tabbed and other uis
@@ -3491,6 +3537,48 @@ For goal 5, PROPOSED by Claude, not agreed:
     than its plain words (about 5 in 100), which shows only where a
     plate hugs words that sit at its left; centered words, a Button's,
     look as before. It lands with RT14 (no width differs until then).
+  - AGREED by the user 2026-12-13: "yes, build it - variable fonts
+    first, auto room". The room is kept with no word written: a text a
+    `when` can turn bold or italic is as wide as its widest face. Built
+    with RT14's variable-font bold.
+  - FOUND by Claude 2026-12-13, while building: no box took `bold=`.
+    The word was a `Run`'s and a text theme part's alone, so the file
+    the answer above shows (`when selected bold=true` on a tab) did not
+    build, and "it is what happens today" was wrong for a file: only
+    code could turn a Label bold (`key.styled`).
+  - DECIDED by Claude 2026-12-13, for the user's review: `bold=` and
+    `italic=` are words of every box that shows text (Label, Button,
+    Input, Check, Radio, Toggle), beside `font_size=`. No new word. Not
+    handed down: a Label inside a bold Button writes its own. A box with
+    no text refuses them and names the boxes that take them.
+  - SHIPPED (2026-12-13, Claude): a box whose `when` writes `bold=` or
+    `italic=` (on the box or in its style) is measured in each font its
+    `when`s can show it in and takes the widest and the tallest
+    (`Node::BOLD_ROOM`, `ITALIC_ROOM`, marked at the build;
+    `style_room` in the layout). A box with no such `when` pays nothing.
+    A bold code writes (`prop::BOLD`) keeps no room: the box grows.
+    The words reach the text engine as a style ending on the box's font
+    key (`Resolved::font`); the styled keys are texts of the page
+    (`Page::font_styles`, `note_font`).
+    Checks (`tests/text_styles.rs`): `a_tab_a_when_turns_bold_keeps_its_room`
+    (red with the room off), `a_bold_label_is_drawn_and_measured_in_its_bold_key`,
+    `code_turns_a_box_bold_and_it_grows` (red when only marked boxes are
+    read), `a_box_with_no_text_takes_no_bold`; the tour's
+    `a_picked_choice_turns_bold_and_moves_no_choice`, with Sora (red
+    with the room off: the picked Radio grew 1 epx and the next moved).
+    Round `bold1`, RT14 and RT19 together: Storvald's full run 2,273,
+    packages 1,931, FanRust's 2,929, all passed; clippy clean on changed
+    lines. The count file differs in one line, of the build: compiling
+    the controls page takes 3,290 allocations, was 3,267 (the styled
+    font keys); every count of a running page is as before.
+  - Differences from the answer above, for the user's review:
+    1. A flip of a kept box runs the kept layout for that box, which
+       finds its size unchanged. The answer said the page is not laid
+       out.
+    2. A wrapped text breaks its lines in the font it shows in. The
+       answer said the lines break as the widest font breaks them
+       (RT26).
+    3. A `Run` a `when` turns bold gets no room (RT26).
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **RT20: Rich text has no recipe, no example to run and no card.**
   REFERENCE.md describes every rich-text feature, and the docs test
@@ -3865,6 +3953,29 @@ For goal 5, PROPOSED by Claude, not agreed:
     waits for its upload. The check is red without the fix. A sentence's
     `{name}` picture was never hit: it is a node, drawn as a picture
     node is.
+
+- P3 · <span style='color:red'>TODO</span> · **RT26: Words still move inside a kept room in two cases.**
+  RT19 keeps a box's room when a `when` turns its words bold
+  (`crates/gogo-ui/src/layout.rs`, `style_room`): the box is as wide
+  and as tall as its text in each font. Two things it does not hold.
+  1. A `Run`: `Run docs { when hovered bold=true }` changes the format
+     of some words of a sentence. The Label is then measured with that
+     run bold (`fill_run_formats` in `runtime.rs` reads the `Run`'s
+     words as they are now), and in a variable font file the bold words
+     are wider.
+  2. A wrapped text: `Label wrap=true { when selected bold=true }` is
+     measured in both fonts and takes the taller, but each font breaks
+     its own lines.
+  USER SEES: a link in a sentence that turns bold under the mouse
+  pushes the words after it right, and a line may fold; a wrapped Label
+  that turns bold keeps its box, and a word at a line's end may jump to
+  the next line.
+  Ways: a sentence measured with each such `Run` in both fonts, the
+  widest kept (one more build of the sentence's rich text); for wrapped
+  text, the bold text's line ends handed to the regular text's lay-out.
+  Check: a Label with a `Run` whose `when hovered` writes `bold=`, in a
+  text engine whose bold is wider: the Label is as wide hovered as not.
+  DESIGN, confidence medium.
 
 ## What is out there
 

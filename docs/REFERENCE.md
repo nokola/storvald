@@ -1176,6 +1176,7 @@ another kind G2002. The words:
 | `reveal_y=0..1` / `reveal_x=0..1` | The node's LAYOUT SPACE as a fraction — the smooth-slide primitive. `0` conceals (the node earns no room on that axis and its own box shrinks toward the edge it is aligned to: the left or top edge with no alignment, the right with `halign=right`, the middle with `halign=center`. What is INSIDE the box is cut at the part that shows: its text and children draw there only and take no touch outside it. The content keeps its size and travels with the box — it is laid out from the corner where the shown part starts, so a sheet with `valign=bottom` slides out through the bottom), `1` grants it all. The factor applies to the extent the node would otherwise have — natural size when hugged, the **stretched extent when filled** (a `width=fill` label in a 100-wide column at `reveal_x=0.5` gets a 50-wide box; a label with no width word gets half of its own text's width). It's a float, so poses flip it, `transition` rules tween it, anims drive it — and the whole document reflows smoothly. A concealed node is still **alive** (anims run, conditions poll) — `visibility=gone` stays the instant switch and zeroes the space. Any parent: in a container the siblings close up as the box shrinks; under `Layers` the box shows its fraction from the edge its alignment names. The channel exists only where DECLARED: a `when`/anim driving `x.reveal_y` without `reveal_y=` on `x`'s line is a build error. See the COOKBOOK smooth-slide recipe. |
 | `font_size=N` | Font size (epx) of the node's own text and of the Labels inside it that write none of their own — see the font note below the table. |
 | `font_color=#...` | Text color of the node's own text and of the Labels inside it that write none of their own — the text half of `background=` (what WPF calls `Foreground` and CSS calls `color`). Pairs with `font_size`. |
+| `bold=true` / `italic=true` | The node's own text in bold or in italic: a Label's, a Button's, an Input's, a Check's, a Radio's, a Toggle's. Not handed down: a Label inside a bold Button writes its own. A `Run` takes the two words for its words in a sentence (see Rich text). **Where the bold comes from**: a variable font file whose weight axis reaches bold has a bold of its own, and the text is laid out in those letters, which are wider. Any other font file is drawn bold: its regular letters, thicker, in the room the regular text takes. Italic is the same: the file's own from a slant or an italic axis, else the upright letters skewed. **A box a `when` turns bold keeps its room**: with `when selected bold=true` on a box or in its style, the box is as wide and as tall as its text in bold, picked or not, so picking a tab moves no tab. A bold code writes (`rt.set_prop(node, prop::BOLD, true)`) keeps no room: the box grows, as it does when its text changes. |
 | `min` `max` | A Slider's lower and upper bound. |
 | `toggle` | `toggle=true` makes a Button latch: it holds `selected` while on. |
 | `autorepeat_after_sec=0.5` | A Button that repeats while held: seconds from the finger's landing to the first `autorepeat` event. Written with `autorepeat_per_sec=` and heard by `on:autorepeat=` (G2024). |
@@ -4060,8 +4061,12 @@ host.rt.set_rich(&mut host.page, title, text.as_rich_str());
   adds them to the last run, in its format.
 - **A size or a font of its own is laid out; the rest only paints.** A
   run in a bigger size makes its line taller. A run turned to another
-  color, underlined, given a background, or made bold or italic lays out
-  nothing again: a hover that recolors a link costs a draw.
+  color, underlined or given a background lays out nothing again: a
+  hover that recolors a link costs a draw. So does a run made bold or
+  italic in a font file with no bold or italic of its own, which is
+  drawn (the regular letters, thicker or skewed). In a variable font
+  file with a weight axis, a bold run is laid out in the file's own
+  bold letters, which are wider.
 - **A Label alone shows a rich text.** `set_rich` on another kind stops
   the program. `set_text` after it shows the plain text again, and
   `rt.rich_of(&page, node)` reads the rich text a node shows.
@@ -4590,7 +4595,7 @@ glide freezes mid-flight until the next input.
 | `rt.set_theme_text(&mut page, Theme::name, "…")` | Writes a page value's text: every sentence's `{$name}` and every `text=$name` shows it from the next frame (see "Rich text in a `.gogo` file"). |
 | `rt.set_prop` / `set_prop_instant` / `clear_prop` | Write a property from code through its typed key (`prop::WIDTH`): sliding by its `transition`, at once, and taking the write back. See "Properties from code". |
 | `rt.set_prop_raw` / `set_prop_raw_instant` | The same two writes for a property with no typed key, given as gogo stores it (`PropKey`, `Value`). |
-| `rt.set_font(page, node, &key)` / `clear_font(node)` | Write a node's font from code, and take the write back. `key` is a `FontKey`: a text engine hands one out for a face it holds (`gogo-text`'s `add_face`, `add_system_face`, `face_key`), so a text no face is under cannot be written this way. `key.styled(is_bold, is_italic)` is the same face drawn bold or italic. |
+| `rt.set_font(page, node, &key)` / `clear_font(node)` | Write a node's font from code, and take the write back. `key` is a `FontKey`: a text engine hands one out for a face it holds (`gogo-text`'s `add_face`, `add_system_face`, `face_key`), so a text no face is under cannot be written this way. `key.styled(is_bold, is_italic)` is the same face in bold or italic: a variable font file's own where it has them, else drawn (the regular letters thickened, or skewed). |
 | `rt.set_visibility` | Write one of the three `visibility=` words: `Visibility::Visible`, `SpaceOnly` (the room kept, nothing drawn), `Gone`. |
 | `rt.set_visible`, `rt.show` | Show or hide a node. Both play its `on:show`/`on:hide` anims: `show` at once, `set_visible` on the next frame. |
 | `rt.set_state(node, DISABLED, on)`, `rt.has(node, SELECTED)` | Flip or read a state bit. |

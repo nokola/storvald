@@ -1200,9 +1200,11 @@ pub enum PropKey {
     /// while every other such box keeps the right and the middle button
     /// out of code that knows only the primary one.
     MouseButtons,
-    /// `bold=true` on a `Run`: its words drawn bold.
+    /// `bold=true` on a box that shows text, or on a `Run`: its words
+    /// in bold.
     Bold,
-    /// `italic=true` on a `Run`: its words drawn italic.
+    /// `italic=true` on a box that shows text, or on a `Run`: its words
+    /// in italic.
     Italic,
     /// `underline=true` on a `Run`: a line under its words, in their
     /// color.
@@ -1614,7 +1616,7 @@ const PLATE: &[PropKey] = &[PropKey::Background, PropKey::CornerRadius, PropKey:
 /// Air inside the box around its children or text.
 const PADDING: &[PropKey] = &[PropKey::Padding, PropKey::PaddingLeft, PropKey::PaddingTop, PropKey::PaddingRight, PropKey::PaddingBottom];
 /// The words of a box that shows text of its own.
-const TEXT: &[PropKey] = &[PropKey::Text, PropKey::FontSize, PropKey::FontColor, PropKey::Wrap, PropKey::ClipText, PropKey::TextHalign, PropKey::TextValign];
+const TEXT: &[PropKey] = &[PropKey::Text, PropKey::FontSize, PropKey::FontColor, PropKey::Bold, PropKey::Italic, PropKey::Wrap, PropKey::ClipText, PropKey::TextHalign, PropKey::TextValign];
 /// A press surface's words (`disabled=` is every box's: it cascades down
 /// a subtree, so a Panel can switch off everything in it).
 const PRESS: &[PropKey] = &[PropKey::TapPulse];
@@ -2453,7 +2455,39 @@ pub struct Node {
     /// `state_builtin focused`; `keyboard_target=off` opts out.
     /// Disabled/hidden are runtime facts, checked at traversal.
     pub focusable: bool,
+    /// What the file writes of `bold=` and `italic=` on this box that
+    /// shows text, baked at compile: `Node::TEXT_STYLED`,
+    /// `Node::BOLD_ROOM`, `Node::ITALIC_ROOM`. 0 on a box that writes
+    /// neither. A repeat's row copies it with the node.
+    ///
+    /// Needed so a box that writes neither pays nothing for them: its
+    /// font is read with no look at the two words.
+    pub text_styles: u8,
     pub line: u32,
+}
+
+impl Node {
+    /// The file writes `bold=` or `italic=` on the box, or may: its font
+    /// key is read with the two words (`Resolved::font`).
+    pub const TEXT_STYLED: u8 = 1;
+    /// A `when` of the box writes `bold=`: the box keeps the room of
+    /// its text in bold and not in bold, whichever shows.
+    pub const BOLD_ROOM: u8 = 2;
+    /// As `BOLD_ROOM`, for `italic=`.
+    pub const ITALIC_ROOM: u8 = 4;
+}
+
+/// A font key of a page with its three styled keys (`styled_key`):
+/// bold, italic, both. All four are texts of the page.
+///
+/// Needed because a draw names a font by a text of the page, and a box
+/// turns bold while the page cannot be written (`Resolved::font`): the
+/// styled keys are there before any frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FontStyles {
+    pub font: StrId,
+    /// Bold, italic, bold and italic.
+    pub styled: [StrId; 3],
 }
 
 pub const NO_CHOICE: u16 = u16::MAX;
@@ -2556,6 +2590,7 @@ impl Node {
         choice: NO_CHOICE,
         choice_place: 0,
         focusable: false,
+        text_styles: 0,
         line: 0,
     };
 }
@@ -2692,6 +2727,8 @@ pub struct StaticPage {
     pub task_templates: &'static [NodeId],
     /// See `Page::task_tail`.
     pub task_tail: StaticTaskTail,
+    /// See `Page::font_styles`.
+    pub font_styles: &'static [FontStyles],
     /// The build's atlas slices (`SLICES`, one table every page points
     /// at), so a slice id set by code draws on any page.
     pub slices: &'static [ImageSlice],
@@ -2841,6 +2878,11 @@ pub struct Page {
     /// The hidden Checks as the build made them, out of `nodes` until a
     /// text first holds a task.
     pub task_tail: TaskTail,
+    /// Each font key the page names, with its styled keys
+    /// (`FontStyles`): the keys its file writes, the empty key (the text
+    /// engine's first font), and each key code writes (`note_font`).
+    /// Borrowed from the build's page until code writes a new key.
+    pub font_styles: std::borrow::Cow<'static, [FontStyles]>,
 }
 
 /// The hidden Checks a text's tasks (`- [ ]`) are cloned from, as the
@@ -3169,6 +3211,118 @@ impl Page {
                 transitions: std::borrow::Cow::Borrowed(s.task_tail.transitions),
                 prop_transitions: std::borrow::Cow::Borrowed(s.task_tail.prop_transitions),
             },
+            font_styles: std::borrow::Cow::Borrowed(s.font_styles),
+        }
+    }
+
+    /// The key of `font` in bold, italic or both (`styled_key`), as a
+    /// text of the page. `font` may carry a style already: a bold added
+    /// to an italic key is the key of both.
+    ///
+    /// Returns `font` for neither, and `None` for a key the page does
+    /// not know as a font (`note_font`).
+    pub fn styled_font(&self, font: StrId, is_bold: bool, is_italic: bool) -> Option<StrId> {
+        let place: usize = match (is_bold, is_italic) {
+            (false, false) => return Some(font),
+            (true, false) => 0,
+            (false, true) => 1,
+            (true, true) => 2,
+        };
+        self.font_styles.iter().find(|styles| styles.font == font).map(|styles| styles.styled[place])
+    }
+
+    /// Makes `font` a font key the page knows: its three styled keys
+    /// join the page's texts (`font_styles`). A key it knows already
+    /// costs a search of the few it has.
+    ///
+    /// Needed wherever a font key enters a page: the file's, at the
+    /// build, and code's (`Runtime::set_font`).
+    ///
+    /// WARNING: allocates the first time the page meets the key.
+    pub fn note_font(&mut self, font: StrId) {
+        if self.font_styles.iter().any(|styles| styles.font == font) {
+            return;
+        }
+        let (base, was_bold, was_italic): (String, bool, bool) = {
+            let (base, was_bold, was_italic) = crate::font_style::split_style(self.str(font));
+            (base.to_string(), was_bold, was_italic)
+        };
+        let mut styled = |is_bold: bool, is_italic: bool| self.intern(&crate::font_style::styled_key(&base, was_bold || is_bold, was_italic || is_italic));
+        let styled: [StrId; 3] = [styled(true, false), styled(false, true), styled(true, true)];
+        self.font_styles.to_mut().push(FontStyles { font, styled });
+    }
+
+    /// `note_font` for every font key the file writes: each `font=`
+    /// word, the theme values such a word names, and the empty key.
+    /// Called once, by the build.
+    pub(crate) fn note_file_fonts(&mut self) {
+        self.intern("");
+        let mut fonts: Vec<StrId> = vec![NO_STR];
+        let mut values: Vec<Value> = self.props.iter().filter(|prop| prop.key == PropKey::Font).map(|prop| prop.value).collect();
+        // A `$name` is every theme entry of that name, in any variant;
+        // an entry may name another.
+        let mut depth: u32 = 0;
+        while !values.is_empty() && depth < 8 {
+            let mut named: Vec<Value> = Vec::new();
+            for value in values {
+                match value {
+                    Value::VText { text, .. } | Value::VIdent(text) => fonts.push(text),
+                    Value::VRef { name, .. } => named.extend(self.theme.iter().filter(|entry| entry.name == name).map(|entry| entry.value)),
+                    _ => {}
+                }
+            }
+            values = named;
+            depth += 1;
+        }
+        for font in fonts {
+            self.note_font(font);
+        }
+    }
+
+    /// Fills each node's `text_styles` from what the file writes of
+    /// `bold=` and `italic=`. Called once, by the build, when every
+    /// node, `when` and word is in the page.
+    ///
+    /// A word on the box itself, in one of its `when`s, or in its
+    /// kind's theme defaults marks that box. A word that reaches a box
+    /// another way (an arrangement's) marks every box that shows text:
+    /// more boxes read the two words than need to, and none misses one.
+    pub(crate) fn mark_text_styles(&mut self) {
+        let is_style = |key: PropKey| matches!(key, PropKey::Bold | PropKey::Italic);
+        if !self.props.iter().any(|prop| is_style(prop.key)) {
+            return;
+        }
+        let mut is_counted: Vec<bool> = vec![false; self.props.len()];
+        let mut marks: Vec<u8> = vec![0; self.nodes.len()];
+        for (index, node) in self.nodes.iter().enumerate() {
+            let is_text_box: bool = node.kind != Kind::Run;
+            let mut note = |props: (u32, u32), is_when: bool, is_counted: &mut Vec<bool>| {
+                for place in props.0 as usize..(props.0 + props.1) as usize {
+                    let key: PropKey = self.props[place].key;
+                    if !is_style(key) {
+                        continue;
+                    }
+                    is_counted[place] = true;
+                    if is_text_box {
+                        marks[index] |= Node::TEXT_STYLED;
+                        if is_when {
+                            marks[index] |= if key == PropKey::Bold { Node::BOLD_ROOM } else { Node::ITALIC_ROOM };
+                        }
+                    }
+                }
+            };
+            note(node.props, false, &mut is_counted);
+            for when in &self.whens[node.whens.0 as usize..(node.whens.0 + node.whens.1) as usize] {
+                note(when.props, true, &mut is_counted);
+            }
+            for default in self.kind_defaults.iter().filter(|default| default.kind == node.kind) {
+                note(default.props, false, &mut is_counted);
+            }
+        }
+        let is_any_uncounted: bool = self.props.iter().zip(&is_counted).any(|(prop, is_counted)| is_style(prop.key) && !is_counted);
+        for (node, mark) in self.nodes.iter_mut().zip(marks) {
+            let is_text_box: bool = node.kind != Kind::Run && legal(node.kind, PropKey::Bold);
+            node.text_styles = if is_any_uncounted && is_text_box { mark | Node::TEXT_STYLED } else { mark };
         }
     }
 

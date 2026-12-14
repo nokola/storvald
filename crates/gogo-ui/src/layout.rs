@@ -770,6 +770,8 @@ pub(crate) fn layout_reads(key: PropKey) -> bool {
                 | PropKey::ClipText
                 | PropKey::FontSize
                 | PropKey::Font
+                | PropKey::Bold
+                | PropKey::Italic
                 | PropKey::Spacing
                 | PropKey::BorderThickness
                 | PropKey::RevealX
@@ -1327,22 +1329,68 @@ impl<'a> Lay<'a> {
         // that fits exactly folds to two lines (D112, the
         // "Red Eyes Fix" chip).
         let bound = bound.map(|b| b + WRAP_SLACK_EPX);
+        let font: Option<&str> = self.font_key(id);
         let SizeEpx { w, h } = match text {
-            ShownText::Plain(text) => self.text.measure(text, self.font_size(id), bound, self.font_key(id)),
-            ShownText::Rich(rich) => self.measure_rich(id, rich, bound),
+            ShownText::Plain(text) => self.text.measure(text, self.font_size(id), bound, font),
+            ShownText::Rich(rich) => self.measure_rich(id, rich, bound, font),
         };
         // A wrapping text that FILLS its width bends to the box but
         // never below Godot's autowrap minimum, the longest word
         // (GPAR77): a hug Row's leftover then shows a sliver, not
         // nothing.
-        let w = if wrap && matches!(p.width, Len::Fill(_)) {
+        let is_folded_to_a_word: bool = wrap && matches!(p.width, Len::Fill(_));
+        let w = if is_folded_to_a_word {
             match text {
-                ShownText::Plain(text) => self.text.narrowest_wrap(text, self.font_size(id), self.font_key(id)),
-                ShownText::Rich(rich) => self.narrowest_wrap_rich(id, rich),
+                ShownText::Plain(text) => self.text.narrowest_wrap(text, self.font_size(id), font),
+                ShownText::Rich(rich) => self.narrowest_wrap_rich(id, rich, font),
             }
         } else {
             w
         };
+        let rooms: u8 = self.page.nodes[id].text_styles & (Node::BOLD_ROOM | Node::ITALIC_ROOM);
+        if rooms != 0 {
+            return self.style_room(id, text, bound, is_folded_to_a_word, rooms, (w, h));
+        }
+        (w, h)
+    }
+
+    /// `now`, the room of `id`'s text in the font it shows in, made as
+    /// wide and as tall as the text is in each font a `when` of the
+    /// box can turn it to: bold or not for `Node::BOLD_ROOM`, italic or
+    /// not for `Node::ITALIC_ROOM`. `bound` and `is_folded_to_a_word`:
+    /// as `text_extent` measured `now`.
+    ///
+    /// Needed so a `when` that turns a box's words bold moves no box: a
+    /// font file's own bold is wider than its regular letters, and a
+    /// picked tab that grew would push the tabs after it.
+    ///
+    /// A text in a font with no bold of its own is as wide in bold: the
+    /// second measure answers from what the text engine kept.
+    #[cold]
+    #[inline(never)]
+    fn style_room(&self, id: NodeId, text: ShownText<'_>, bound: Option<Epx>, is_folded_to_a_word: bool, rooms: u8, now: (Epx, Epx)) -> (Epx, Epx) {
+        let (plain, is_bold, is_italic): (Option<StrId>, bool, bool) = self.res.font_and_style(self.page, id);
+        let font_size: Epx = self.font_size(id);
+        let (mut w, mut h): (Epx, Epx) = now;
+        for (bold, italic) in [(false, false), (true, false), (false, true), (true, true)] {
+            let is_shown_now: bool = (bold, italic) == (is_bold, is_italic);
+            let is_reached: bool = (bold == is_bold || rooms & Node::BOLD_ROOM != 0) && (italic == is_italic || rooms & Node::ITALIC_ROOM != 0);
+            if is_shown_now || !is_reached {
+                continue;
+            }
+            let font: Option<&str> = if bold || italic { self.page.styled_font(plain.unwrap_or(NO_STR), bold, italic).map(|font| self.page.str(font)) } else { plain.map(|font| self.page.str(font)) };
+            let size: SizeEpx = match text {
+                ShownText::Plain(text) => self.text.measure(text, font_size, bound, font),
+                ShownText::Rich(rich) => self.measure_rich(id, rich, bound, font),
+            };
+            let width: Epx = match (is_folded_to_a_word, text) {
+                (false, _) => size.w,
+                (true, ShownText::Plain(text)) => self.text.narrowest_wrap(text, font_size, font),
+                (true, ShownText::Rich(rich)) => self.narrowest_wrap_rich(id, rich, font),
+            };
+            w = w.max(width);
+            h = h.max(size.h);
+        }
         (w, h)
     }
 
@@ -1377,30 +1425,30 @@ impl<'a> Lay<'a> {
         filled
     }
 
-    /// `id`'s rich text measured, its boxes filled in when it has some
-    /// (`fill_line_boxes`), at `bound`.
+    /// `id`'s rich text measured in the font `font`, its boxes filled in
+    /// when it has some (`fill_line_boxes`), at `bound`.
     ///
     /// Kept out of `text_extent` so a plain Label's measure does not
     /// carry the rich text's code.
     #[inline(never)]
-    fn measure_rich(&self, id: NodeId, rich: RichStr<'_>, bound: Option<Epx>) -> SizeEpx {
+    fn measure_rich(&self, id: NodeId, rich: RichStr<'_>, bound: Option<Epx>, font: Option<&str>) -> SizeEpx {
         if rich.boxes().is_empty() {
-            return self.text.measure_rich(rich, self.font_size(id), bound, self.font_key(id));
+            return self.text.measure_rich(rich, self.font_size(id), bound, font);
         }
-        self.with_line_boxes(rich, |rich| self.text.measure_rich(rich, self.font_size(id), bound, self.font_key(id)))
+        self.with_line_boxes(rich, |rich| self.text.measure_rich(rich, self.font_size(id), bound, font))
     }
 
-    /// `narrowest_wrap` of `id`'s rich text, as `measure_rich` measures
-    /// it, each picture 0 wide.
+    /// `narrowest_wrap` of `id`'s rich text in the font `font`, as
+    /// `measure_rich` measures it, each picture 0 wide.
     ///
     /// Needed because a picture is made smaller to any width
     /// (`picture_box_size`): a wrapping Label that fills a Row as wide as
     /// its children folds to its longest word, its pictures made smaller
     /// to that, and never runs past the view at a picture's whole width.
     #[inline(never)]
-    fn narrowest_wrap_rich(&self, id: NodeId, rich: RichStr<'_>) -> Epx {
+    fn narrowest_wrap_rich(&self, id: NodeId, rich: RichStr<'_>, font: Option<&str>) -> Epx {
         if rich.boxes().is_empty() {
-            return self.text.narrowest_wrap_rich(rich, self.font_size(id), self.font_key(id));
+            return self.text.narrowest_wrap_rich(rich, self.font_size(id), font);
         }
         let mut room: [LineBox; LINE_BOXES_ON_STACK] = [NO_LINE_BOX; LINE_BOXES_ON_STACK];
         let mut spill: Vec<LineBox> = Vec::new();
@@ -1408,7 +1456,7 @@ impl<'a> Lay<'a> {
         for line_box in filled.iter_mut().filter(|line_box| line_box.is_picture()) {
             line_box.size.w = Epx::ZERO;
         }
-        self.text.narrowest_wrap_rich(rich.with_boxes(filled), self.font_size(id), self.font_key(id))
+        self.text.narrowest_wrap_rich(rich.with_boxes(filled), self.font_size(id), font)
     }
 
     /// `ask` of `rich` with its boxes filled in (`fill_line_boxes`).

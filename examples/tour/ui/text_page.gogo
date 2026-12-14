@@ -1,7 +1,7 @@
 // Recipes about text: a sentence with a link, Markdown on a Label and on
 // a Document, a text theme with a dark look of its own, a reply that
-// arrives a word at a time, the reader's selection, and tasks the reader
-// ticks.
+// arrives a word at a time, the reader's selection, tasks the reader
+// ticks, and words that turn bold when picked.
 uses "look.gogo"
 
 // `surface`, `text` and `border` are gogo's colors that turn with the
@@ -44,6 +44,13 @@ theme dark {
 
 style Link font_color=$accent, underline=true
 
+// The picked choice's words are bold. Sora is a variable font file, so
+// the bold is the file's own, with wider letters. Each Radio keeps the
+// room of its words in bold, so picking one moves none.
+style Pick font="res://../../assets/Fonts/Sora Variable.ttf", font_color=text {
+    when selected bold=true
+}
+
 View textPage background=surface, padding=16 {
     Column spacing=10, width=fill, height=fill {
         // A sentence: `**…**` is bold, and the `Run` gives "cookbook"
@@ -60,6 +67,13 @@ View textPage background=surface, padding=16 {
             Button quoteSelection .Plain text="Quote the selection"
             Toggle darkLook on:change=darkChanged
             Label text="Dark", font_color=text, valign=center
+        }
+        Row spacing=16 {
+            choice spacing value=cozy {
+                Radio compact .Pick text="Compact"
+                Radio cozy .Pick text="Cozy"
+                Radio roomy .Pick text="Roomy"
+            }
         }
         // Markdown code writes on a Label: the quote of a selection.
         Label quoted wrap=true, width=fill, font_color=text,

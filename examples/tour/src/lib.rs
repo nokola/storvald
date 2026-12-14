@@ -516,6 +516,9 @@ pub mod text {
                         host.ui.set_markdown(NAMES.sample, &text);
                     }
                 }
+                // A pick of a spacing: the page's file turns the picked
+                // Radio's words bold, with no code.
+                Handler::Spacing(_) | Handler::Compact | Handler::Cozy | Handler::Roomy => {}
             }
         }
 
@@ -1605,6 +1608,35 @@ mod tests {
             let check: NodeId = host.ui.runtime.task_check(TEXT.sample, 1).expect("the task's Check shows");
             assert!(host.ui.is_checked(check), "the Check shows checked");
         }));
+    }
+
+    /// A picked Radio's words turn bold, in the bold of Sora's own file,
+    /// and no Radio moves or grows: each keeps the room of its words in
+    /// bold while they are regular.
+    ///
+    /// Red when a Radio is as wide as the words it shows now: the picked
+    /// one grows by its wider bold letters and pushes the next one right.
+    #[test]
+    fn a_picked_choice_turns_bold_and_moves_no_choice() {
+        let mut program: Program<AppState> = on_the_text_page();
+        let fonts_and_rects = |program: &mut Program<AppState>| {
+            let mut seen: Vec<(String, RectEpx)> = Vec::new();
+            assert!(program.with_page::<TextPage>(|_, host| {
+                for radio in [TEXT.compact, TEXT.cozy, TEXT.roomy] {
+                    let font: String = host.ui.runtime.resolved().font(&host.ui.page, radio).map(|font| host.ui.page.str(font).to_string()).unwrap_or_default();
+                    seen.push((font, host.ui.layout().expect("laid out").rect(radio)));
+                }
+            }));
+            seen
+        };
+        const SORA: &str = "res://../../assets/Fonts/Sora Variable.ttf";
+        let before: Vec<(String, RectEpx)> = fonts_and_rects(&mut program);
+        assert_eq!(before.iter().map(|(font, _)| font.as_str()).collect::<Vec<_>>(), [SORA, "res://../../assets/Fonts/Sora Variable.ttf#bold", SORA], "the file picks the middle one");
+        program.tap(TEXT.compact, 2.0);
+        frame(&mut program, 0.016);
+        let after: Vec<(String, RectEpx)> = fonts_and_rects(&mut program);
+        assert_eq!(after.iter().map(|(font, _)| font.as_str()).collect::<Vec<_>>(), ["res://../../assets/Fonts/Sora Variable.ttf#bold", SORA, SORA], "the tapped one is the bold one");
+        assert_eq!(after.iter().map(|(_, rect)| *rect).collect::<Vec<_>>(), before.iter().map(|(_, rect)| *rect).collect::<Vec<_>>(), "no Radio moved or grew");
     }
 
     /// A press on the text's link to the settings opens the settings

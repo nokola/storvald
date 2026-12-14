@@ -544,8 +544,11 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
   Animations). On the line that places a widget, `on:<signal>=` wires one
   of the widget's signals instead (G5005).
 - **Look properties**: `opacity` (the whole node's alpha),
-  `font_size` (epx), `font_color` (a Button has no `icon=` word: a
-  Button with a picture holds an `Image`),
+  `font_size` (epx), `font_color`, `bold` and `italic` (the box's own
+  text; a box a `when` turns bold or italic keeps the room of its text
+  in every font the `when`s can show it in, so the flip moves no box) (a
+  Button has no `icon=` word: a Button with a picture holds an
+  `Image`),
   `background`/`corner_radius`/`border_*`/`padding` (any box: the plate
   draws behind the content and covers the padding; a Button starts with
   its default plate, which `background=` recolors. On a `Circle`,

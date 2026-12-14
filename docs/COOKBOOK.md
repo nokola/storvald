@@ -3374,14 +3374,55 @@ The text shows in the new font in the frame of the tap.
   hands one out, and only for a face it has, so a mistyped key does
   not reach a node: `add_face` and `face_key` answer `None`, and your
   code says what happens then.
-- **Bold and italic:** `key.styled(true, false)` is the same face drawn
-  bold; `(false, true)` italic. The engine thickens and skews the
-  letters, so any font takes it.
+- **Bold and italic:** `key.styled(true, false)` is the same face in
+  bold; `(false, true)` italic. A variable font file brings its own
+  bold, and the text is laid out in it. For any other file the engine
+  thickens and skews the regular letters, so any font takes it.
 - **Back to the file's font:** `host.ui.clear_font(node)`.
 - **A row's font from its item** (`Label text=$item.name, font=$item.font`
   in a `repeat`): hand the field `ItemValue::Font(Some(key))`, or
   `ItemValue::Font(None)` for the font the row's file says. Text in a
   `font=` field is refused by `set_items`.
+
+---
+
+## How do I make a tab's words bold when it is picked?
+
+Write `bold=true` under a `when` of the tab, or of its style:
+
+```
+style Tab font="res://assets/Sora.ttf", padding=8 {
+    when selected bold=true
+}
+
+View tabsPage {
+    Row tabs valign=top, halign=left, spacing=4 {
+        Button files .Tab text="Files", toggle=true
+        Button notes .Tab text="Notes", toggle=true
+    }
+}
+```
+
+The picked tab's words turn bold, and no tab moves.
+
+- **Each tab keeps the room of its bold words.** A bold font has wider
+  letters. A tab sized by the words it shows now would grow when
+  picked and push the tabs after it. So a box whose `when` writes
+  `bold=` or `italic=` is always as wide as its words in bold, picked
+  or not. You write no word for it.
+- **Where the bold comes from.** `font=` names one file. A variable
+  font file (Sora, Inter, Roboto Flex) holds every weight, so its bold
+  is its own: the letters a type designer drew. Any other file has one
+  weight, and gogo draws its bold: the regular letters, thicker. Drawn
+  bold takes the room of the regular words, so nothing is kept.
+- **Any box that shows text takes `bold=` and `italic=`**: a Label, a
+  Button, an Input, a Check, a Radio, a Toggle. The words are the box's
+  own: a Label inside a bold Button writes its own.
+- **From code**: `host.ui.runtime.set_prop(NAMES.files, prop::BOLD, true)`. No
+  room is kept for a bold code writes: the box grows, as it does when
+  its text changes.
+- **A bold word inside a sentence** is `**word**` in a rich text: the
+  next recipe.
 
 ---
 

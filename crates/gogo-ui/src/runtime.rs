@@ -724,6 +724,11 @@ pub struct Runtime {
     pub(crate) shows_ads: bool,
     /// Props written from code (`set_prop`); win over everything.
     pub writes: Vec<(NodeId, Prop)>,
+    /// Code wrote `bold=` or `italic=` on a node, at any time. From then
+    /// on every box's font key is read with the two words
+    /// (`Resolved::font`), not only the boxes whose file writes them
+    /// (`Node::text_styles`).
+    is_text_styled_by_code: bool,
     /// State changes since the last `resolve_animated`: (node or NO_NODE
     /// for the view, from, to) — what `transition` rules match against.
     pub changes: Vec<(NodeId, Option<State>, Option<State>)>,
@@ -1124,6 +1129,7 @@ impl Runtime {
             epx_per_dp: crate::units::EpxPerDp::ONE,
             shows_ads: false,
             writes: Vec::new(),
+            is_text_styled_by_code: false,
             changes: Vec::new(),
             pending_change_dt: 0.0,
             glide_late: 0.0,
@@ -1254,6 +1260,8 @@ impl Runtime {
             shows_ads,
             is_root_posed_by_host,
             writes,
+            // Reset: a carried write of `bold=` or `italic=` sets it again.
+            is_text_styled_by_code: _,
             customs,
             widget_poses,
             pools,
@@ -1430,6 +1438,10 @@ impl Runtime {
                 Value::VList(..) | Value::VCall { .. } => continue,
                 other => other,
             };
+            // A font key code wrote is a font key of the new page too.
+            if let (PropKey::Font, Value::VText { text, .. } | Value::VIdent(text)) = (prop.key, value) {
+                new_page.note_font(text);
+            }
             rt.set_prop_raw_instant(*node, prop.key, value);
         }
         rt.list_sel = list_sel.clone();
@@ -2560,6 +2572,7 @@ impl Runtime {
                 ItemValue::Color(c) => self.set_prop_raw(node, key, Value::VColor(*c)),
                 ItemValue::Font(Some(font)) => {
                     let text: StrId = page.intern(font.as_str());
+                    page.note_font(text);
                     self.set_prop_raw(node, key, Value::VText { text, key: NO_KEY });
                 }
                 // A row is reused: the font an item before wrote is taken
@@ -3121,6 +3134,7 @@ impl Runtime {
         match key {
             PropKey::Disabled => return self.set_state(node, DISABLED, value == Value::VBool(true)),
             PropKey::SelectedProp => return self.set_state(node, SELECTED, value == Value::VBool(true)),
+            PropKey::Bold | PropKey::Italic => self.is_text_styled_by_code = true,
             _ => {}
         }
         // GP37: `selected` DERIVES from a Toggle's value — a code write
@@ -3271,8 +3285,8 @@ impl Runtime {
     /// the engine's first font with no error. This one takes only a
     /// key a text engine handed out.
     ///
-    /// Allocates the first time `page` meets this key (its text goes
-    /// into the page's string table).
+    /// Allocates the first time `page` meets this key (its text and
+    /// its three styled keys go into the page's string table).
     #[inline]
     pub fn set_font(&mut self, page: &mut Page, node: impl NodeName, key: &FontKey) {
         self.set_font_by_id(page, node.node(), key)
@@ -3281,6 +3295,7 @@ impl Runtime {
     /// What `set_font` does, by the id of the node.
     fn set_font_by_id(&mut self, page: &mut Page, node: NodeId, key: &FontKey) {
         let text: StrId = page.intern(key.as_str());
+        page.note_font(text);
         self.set_prop_raw(node, PropKey::Font, Value::VText { text, key: NO_KEY });
     }
 
@@ -6454,6 +6469,8 @@ pub struct Resolved {
     /// ladder in no node order; they win, so a lookup reads them first.
     pub override_span: Vec<(u32, u32)>,
     pub override_tail: u32,
+    /// `Runtime::is_text_styled_by_code`, copied at each resolve.
+    pub is_text_styled_by_code: bool,
     /// Per node: where the newest entry it has in the tail sits, counted
     /// from `override_tail`; `NO_TAIL_ENTRY` when it has none.
     ///
@@ -7072,14 +7089,48 @@ impl Resolved {
         }
     }
 
-    /// The font key for `node`: its own `font=`, else the nearest ancestor's,
-    /// else the kind default (`theme { font = … }`).
+    /// The font key `node`'s text is drawn in: its own `font=`, else the
+    /// nearest ancestor's, else the kind default (`theme { font = … }`),
+    /// with the node's own `bold=` and `italic=` as a style ending on
+    /// the key (`Page::styled_font`).
     pub fn font(&self, page: &Page, node: NodeId) -> Option<StrId> {
+        let font: Option<StrId> = self.plain_font(page, node);
+        // A box whose file writes neither word, on a page code wrote
+        // neither on: no look at the two words.
+        if page.nodes[node].text_styles == 0 && !self.is_text_styled_by_code {
+            return font;
+        }
+        let (font, is_bold, is_italic): (Option<StrId>, bool, bool) = self.styled_font(page, node, font);
+        if !(is_bold || is_italic) {
+            return font;
+        }
+        page.styled_font(font.unwrap_or(NO_STR), is_bold, is_italic).or(font)
+    }
+
+    /// `font` with no style from the node's `bold=` and `italic=`.
+    fn plain_font(&self, page: &Page, node: NodeId) -> Option<StrId> {
         match self.inherited(page, node, PropKey::Font) {
             Some(Value::VText { text, .. }) => Some(text),
             Some(Value::VIdent(id)) => Some(id),
             _ => None,
         }
+    }
+
+    /// `font` with what `node`'s own `bold=` and `italic=` say now:
+    /// (the font, bold, italic).
+    #[inline(never)]
+    fn styled_font(&self, page: &Page, node: NodeId, font: Option<StrId>) -> (Option<StrId>, bool, bool) {
+        (font, self.bool_by_id(page, node, PropKey::Bold) == Some(true), self.bool_by_id(page, node, PropKey::Italic) == Some(true))
+    }
+
+    /// The font key of `node` with no style from its own words
+    /// (`plain_font`), and what its `bold=` and `italic=` say now.
+    ///
+    /// Needed by the layout, which measures a box that a `when` can
+    /// turn bold in each of the fonts it can show
+    /// (`Node::BOLD_ROOM`).
+    pub(crate) fn font_and_style(&self, page: &Page, node: NodeId) -> (Option<StrId>, bool, bool) {
+        self.styled_font(page, node, self.plain_font(page, node))
     }
 
     /// A text default that flows down the tree: the node's own value,
@@ -7458,7 +7509,7 @@ impl Resolved {
 }
 
 fn resolve_ladder(page: &Page, rt: &Runtime) -> Resolved {
-    let mut r = Resolved { anim_owned: vec![0; page.nodes.len()], anim_owned_props: Vec::new(), placement: Vec::with_capacity(page.nodes.len()), overrides: Vec::new(), override_span: Vec::with_capacity(page.nodes.len()), override_tail: 0, tail_newest: Vec::new(), tail_older: Vec::new(), variant: rt.variant, scroll: rt.scroll.clone(), safe: rt.safe, shows_ads: rt.shows_ads, motion: vec![Motion::IDENTITY; page.nodes.len()], seat: vec![NO_NODE; page.nodes.len()], states: rt.states.clone(), raised: rt.raised.clone(), locale: rt.locale.clone(), repeat_rows: rt.pools.iter().map(|p| (p.repeat, p.live.iter().map(|s| p.slots[*s as usize]).collect())).collect(), tree: PlacedTree::default(), hiding: rt.players.iter().filter(|p| !p.stopped).filter_map(|p| match p.finish { Finish::HideWhen(n) => Some(n), _ => None }).collect(), auto: Vec::new(), presence: Vec::new(), knob: Vec::new(), caret: rt.caret, selection: rt.selection, sel_handles: rt.sel_handles, tap_places: Vec::new() };
+    let mut r = Resolved { anim_owned: vec![0; page.nodes.len()], anim_owned_props: Vec::new(), placement: Vec::with_capacity(page.nodes.len()), overrides: Vec::new(), override_span: Vec::with_capacity(page.nodes.len()), override_tail: 0, is_text_styled_by_code: rt.is_text_styled_by_code, tail_newest: Vec::new(), tail_older: Vec::new(), variant: rt.variant, scroll: rt.scroll.clone(), safe: rt.safe, shows_ads: rt.shows_ads, motion: vec![Motion::IDENTITY; page.nodes.len()], seat: vec![NO_NODE; page.nodes.len()], states: rt.states.clone(), raised: rt.raised.clone(), locale: rt.locale.clone(), repeat_rows: rt.pools.iter().map(|p| (p.repeat, p.live.iter().map(|s| p.slots[*s as usize]).collect())).collect(), tree: PlacedTree::default(), hiding: rt.players.iter().filter(|p| !p.stopped).filter_map(|p| match p.finish { Finish::HideWhen(n) => Some(n), _ => None }).collect(), auto: Vec::new(), presence: Vec::new(), knob: Vec::new(), caret: rt.caret, selection: rt.selection, sel_handles: rt.sel_handles, tap_places: Vec::new() };
     for i in 0..page.nodes.len() {
         let id = NodeId::from_index(i);
         let span_start: u32 = r.overrides.len() as u32;
@@ -8194,6 +8245,7 @@ fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
     // The per-resolve copies. `states` AFTER `gather_reach`, which diffs
     // the copy the last resolve took against the runtime's.
     r.variant = rt.variant;
+    r.is_text_styled_by_code = rt.is_text_styled_by_code;
     if full || r.scroll.len() != rt.scroll.len() {
         r.scroll.clone_from(&rt.scroll);
     } else {

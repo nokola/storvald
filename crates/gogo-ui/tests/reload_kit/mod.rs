@@ -78,6 +78,7 @@ pub fn as_built(page: &Page, slices: &'static [ImageSlice]) -> &'static StaticPa
             transitions: leak(&page.task_tail.transitions),
             prop_transitions: leak(&page.task_tail.prop_transitions),
         },
+        font_styles: leak(&page.font_styles),
         slices,
     }))
 }
