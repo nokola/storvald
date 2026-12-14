@@ -14,6 +14,20 @@ style RecentRow padding=10, corner_radius=6 {
     when held background=$pick
 }
 
+// What a button of the menu shows: a see-through plate over the stars
+// with the button's words on it. The plate is 52 tall in a box of 66
+// (`MenuButton` in `look.gogo`), and changes with the mouse wherever in
+// that box the mouse is.
+widget MenuButtonLook for=Button, $text="" {
+    transition duration=0.08
+    when hovered plate.color=#FFFFFF2B
+    when held plate.color=$accent
+    Layers width=fill, height=fill {
+        Rectangle plate color=#FFFFFF14, corner_radius=10, width=fill, height=52, valign=center
+        Label words text=$text, font_size=18, font_color=$ink, halign=center, valign=center
+    }
+}
+
 // The menu's buttons come in from the left, one after the other, each a
 // little past its place and back.
 anim menuIn duration_each=0.3 {
@@ -36,12 +50,17 @@ View homePage background=$space, on:show=play(menuIn), on:uncover=play(menuIn) {
                     }
                     Label title text="Storvald", font_size=40, font_color=$ink, valign=center
                 }
-                gap 18
-                Button newGame .MenuButton text="New Game"
-                Button newApp .MenuButton text="New App"
-                Button openExisting .MenuButton text="Open Existing"
-                Button systemSkills .MenuButton text="System Skills"
-                gap 18
+                // Each gap is 7 less than the 18 between the title and
+                // the first plate: a button's box is 7 taller than its
+                // plate there.
+                gap 11
+                Column menuButtons {
+                    Button newGame .MenuButton { MenuButtonLook newGameLook text="New Game" }
+                    Button newApp .MenuButton { MenuButtonLook newAppLook text="New App" }
+                    Button openExisting .MenuButton { MenuButtonLook openExistingLook text="Open Existing" }
+                    Button systemSkills .MenuButton { MenuButtonLook systemSkillsLook text="System Skills" }
+                }
+                gap 11
                 Row spacing=12 {
                     Label musicWord text="Music", font_size=14, font_color=$dim, valign=center
                     SideSwitch music on:changed=MusicChanged

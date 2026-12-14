@@ -182,6 +182,36 @@ no folder dialog, no sound, no setting it saves.
   - FOUND while building: a staggered anim's last button ends at an
     opacity of 0.9999999, not 1 (read through `look().get`). Nothing a
     user sees; not looked into.
+  - ASKED 2026-12-14 (the user): "I want extra touch/hover space
+    around each button e.g. new game new app etc, so that they end up
+    exactly next to each other in the menu, this will make them feel
+    responsive as I move the mouse quickly over". Each menu
+    button takes the mouse over half the gap above it and half the
+    gap below it, so the mouse is always over one of them between the
+    first's top and the last's bottom; the plates stay where they are.
+    - SHIPPED (2026-12-14, Claude): a menu Button's box is 66 tall
+      (`MenuButton` in `ui/look.gogo`) and shows a plate 52 tall in
+      its middle (`widget MenuButtonLook for=Button` in
+      `ui/home_page.gogo`); the four lie against each other in a
+      `Column` of their own. Nothing a reader sees at rest moved:
+      plates, words, title, switch and note are where they were. What
+      changes: the 14 between two plates lights the nearer button,
+      and a press there presses it; 7 above the first plate and 7
+      under the last do too. Checks (`tests/home.rs`):
+      `the_mouse_is_over_a_menu_button_all_the_way_down_the_menu`
+      (red with the old 14 between the boxes),
+      `a_menu_button_looks_hovered_under_the_mouse_and_pressed_under_a_press`
+      (now also red without the blend).
+    - DECIDED by Claude 2026-12-14, for the user's review: no room
+      at a button's left and right. The mouse that crosses the menu
+      moves up and down; room at the sides would light a button from
+      the window's edge and from the stars right of it.
+    - FOUND while building: gogo has no word for "this box takes the
+      mouse past what it draws"; the look had to move into a child and
+      the gaps around the buttons changed. PROPOSED, not agreed, in
+      FanRust's `docs/todo-storvald.md` (SV165). The recent projects'
+      rows have the same room between them, 2 high (`List recentList
+      spacing=2`); not changed, it was not asked.
 
 - <span style='color:red'>TODO</span> **MP3: Home's backdrop is a field of stars flying at the camera.**
   The user: "Maybe pixel shader or something else that is new part of

@@ -21,6 +21,9 @@ const SKILLS: skills_page::Names = skills_page::NAMES;
 /// The menu's four buttons, top to bottom.
 const BUTTONS: [NodeId; 4] = [HOME.new_game, HOME.new_app, HOME.open_existing, HOME.system_skills];
 
+/// The plate each of `BUTTONS` shows, in the same order.
+const PLATES: [NodeId; 4] = [HOME.new_game_look.plate, HOME.new_app_look.plate, HOME.open_existing_look.plate, HOME.system_skills_look.plate];
+
 /// One frame at size window opens at, `dt` seconds after last.
 ///
 /// Returns whether the program asks for another frame.
@@ -100,8 +103,9 @@ fn rect(program: &Program<AppState>, node: NodeId) -> RectEpx {
     program.ui().layout().expect("laid out").rect(node)
 }
 
-fn background(program: &Program<AppState>, node: NodeId) -> Option<Color_Straight_Srgb_4xU8_RGBA> {
-    program.ui().kept.look().get(&program.ui().page, node, prop::BACKGROUND)
+/// Color the plate `plate` of a menu button is drawn in now.
+fn plate_color(program: &Program<AppState>, plate: NodeId) -> Option<Color_Straight_Srgb_4xU8_RGBA> {
+    program.ui().kept.look().get(&program.ui().page, plate, prop::COLOR)
 }
 
 /// The program opens on Home: its title, its four buttons one under the
@@ -151,28 +155,79 @@ fn the_menus_buttons_come_in_one_after_the_other() {
 }
 
 /// A menu button has three looks: as it lies, under the mouse, and
-/// pressed.
+/// pressed. Its plate blends from one to the next.
 ///
-/// Red when its style loses `when hovered` or `when held`.
+/// Red when its look (`MenuButtonLook`) loses `when hovered`, `when
+/// held` or its `transition`.
 #[test]
 fn a_menu_button_looks_hovered_under_the_mouse_and_pressed_under_a_press() {
     let mut program: Program<AppState> = shown();
     run(&mut program, 1.0);
-    let button: NodeId = HOME.new_app;
-    let at: RectEpx = rect(&program, button);
+    let plate: NodeId = HOME.new_app_look.plate;
+    let at: RectEpx = rect(&program, HOME.new_app);
     let middle: PointEpx = PointEpx { x: at.x + at.w * 0.5, y: at.y + at.h * 0.5 };
-    let lying: Option<Color_Straight_Srgb_4xU8_RGBA> = background(&program, button);
+    let lying: Option<Color_Straight_Srgb_4xU8_RGBA> = plate_color(&program, plate);
 
     program.hover(middle);
+    run(&mut program, 0.04);
+    let blending: Option<Color_Straight_Srgb_4xU8_RGBA> = plate_color(&program, plate);
     run(&mut program, 0.5);
-    let hovered: Option<Color_Straight_Srgb_4xU8_RGBA> = background(&program, button);
+    let hovered: Option<Color_Straight_Srgb_4xU8_RGBA> = plate_color(&program, plate);
     assert_ne!(hovered, lying, "under the mouse");
+    assert!(blending != lying && blending != hovered, "half way there after half the time: {blending:?}");
 
     program.touch(Phase::Down, middle, 2.0);
     run(&mut program, 0.5);
-    let pressed: Option<Color_Straight_Srgb_4xU8_RGBA> = background(&program, button);
+    let pressed: Option<Color_Straight_Srgb_4xU8_RGBA> = plate_color(&program, plate);
     assert_ne!(pressed, hovered, "pressed");
     assert_ne!(pressed, lying);
+}
+
+/// The menu's buttons lie against each other, so a mouse that crosses
+/// the menu is over one of them all the way: from the first button's
+/// top to the last one's bottom, at every height, one plate shows its
+/// hovered look. The plates themselves are 14 apart, where they were
+/// before the buttons took the room between them.
+///
+/// Needed because a mouse that moves fast over buttons with room between
+/// them lights none up while it is over that room, and the menu reads
+/// as slow.
+///
+/// Red when a button's box is as tall as its plate (`MenuButton`'s
+/// `height=` at 52), or when the buttons get a `spacing=`.
+#[test]
+fn the_mouse_is_over_a_menu_button_all_the_way_down_the_menu() {
+    let mut program: Program<AppState> = shown();
+    run(&mut program, 1.0);
+    let boxes: Vec<RectEpx> = BUTTONS.iter().map(|button| rect(&program, *button)).collect();
+    let plates: Vec<RectEpx> = PLATES.iter().map(|plate| rect(&program, *plate)).collect();
+    for pair in boxes.windows(2) {
+        assert_eq!(pair[1].y, pair[0].y + pair[0].h, "each button starts where the one above ends: {boxes:?}");
+    }
+    assert_eq!(plates.iter().map(|plate| (plate.x.0, plate.y.0, plate.w.0, plate.h.0)).collect::<Vec<_>>(), [(48.0, 142.0, 264.0, 52.0), (48.0, 208.0, 264.0, 52.0), (48.0, 274.0, 264.0, 52.0), (48.0, 340.0, 264.0, 52.0)], "the plates are where they were");
+
+    let lying: Option<Color_Straight_Srgb_4xU8_RGBA> = plate_color(&program, PLATES[0]);
+    let (top, bottom): (f32, f32) = (boxes[0].y.0, boxes[3].y.0 + boxes[3].h.0);
+    let mut y: f32 = top + 0.5;
+    while y < bottom {
+        program.hover(PointEpx { x: boxes[0].x + boxes[0].w * 0.5, y: turbodot::gogo::Epx(y) });
+        run(&mut program, 0.2);
+        let lit: Vec<usize> = (0..4).filter(|at| plate_color(&program, PLATES[*at]) != lying).collect();
+        let under: usize = boxes.iter().position(|a_box| y < a_box.y.0 + a_box.h.0).expect("y is above the last button's bottom");
+        assert_eq!(lit, [under], "at y {y}: the one button the mouse is over is lit");
+        y += 1.0;
+    }
+
+    // In the room between two plates, half of it is the upper
+    // button's and half the lower one's; a press there presses it.
+    let between: PointEpx = PointEpx { x: boxes[0].x + boxes[0].w * 0.5, y: plates[0].y + plates[0].h + turbodot::gogo::Epx(3.0) };
+    program.hover(between);
+    run(&mut program, 0.2);
+    let hovered: Option<Color_Straight_Srgb_4xU8_RGBA> = plate_color(&program, PLATES[0]);
+    program.touch(Phase::Down, between, 9.0);
+    run(&mut program, 0.2);
+    assert!(plate_color(&program, PLATES[0]) != hovered && plate_color(&program, PLATES[0]) != lying, "pressed 3 under the first plate: the first button is held");
+    assert_eq!(plate_color(&program, PLATES[1]), lying);
 }
 
 /// "System Skills" opens the skills page over Home; its Back button
