@@ -18,5 +18,8 @@ program, and a crates.io package holds this crate's folder alone.
 `music/Storvald - System Active GOOD.mp3` is Storvald's music, which
 plays while the music switch on Home is on. It is the same file as
 `assets/music/Storvald - System Active GOOD.mp3` at the top of the
-repository, here for the same reason as the fonts. Its license is not
-written down yet.
+repository, here for the same reason as the fonts. The music is
+Nokola's own (the holder of this repository's copyright, as
+`LICENSE-MIT` names). Not written down yet: what others may do with
+the file, since the crate's license line names the code's licenses
+and the fonts' only.

@@ -284,6 +284,14 @@ no folder dialog, no sound, no setting it saves.
       when the user turns the switch on, and a switch left on plays
       at the next start. Built the same day: `Settings::default`, and
       a `settings.json` with no music line reads as off too.
+    - ANSWERED 2026-12-14 (user, "Mp3 - I own it"): the music is the
+      user's own, so Storvald may hold it and play it. Written into
+      `crates/storvald/assets/README.md`. Still open, before the crate
+      is published: what OTHERS may do with the file. The crate's
+      license line, `(MIT OR Apache-2.0) AND OFL-1.1`, names the
+      code's licenses and the fonts' only; with nothing said, a
+      reader takes the music as MIT or Apache too, free to put in a
+      game of their own.
   - FOUND while building: kira's `wav` feature reads the file's
     wrapping only; the samples inside need its `pcm` feature too. The
     check with a wav of silence went red until it was on.
