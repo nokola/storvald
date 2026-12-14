@@ -212,6 +212,33 @@ no folder dialog, no sound, no setting it saves.
       back). Not changed, not asked: the recent projects' rows and the
       small buttons (`RecentRow`, `QuietButton`) still blend over
       0.08 s.
+    - ASKED 2026-12-14 (the user): "I want all hovers to be instant,
+      helps with perceived performance. revert the button change for
+      extra reach, curious how it would feel now with instant hover".
+      (1) No look of Storvald blends under the mouse or a
+      press: `RecentRow` and `QuietButton` lose their `transition`
+      too (the music switch's plate still slides: that is a move, not
+      a hover); (2) the menu's buttons are four plain Buttons 52 tall
+      and 14 apart again, with no room between them that takes the
+      mouse, and the check for that room is taken out. The room can
+      come back by this entry's SHIPPED line above, or by a word of
+      gogo's own (SV165, proposed, not agreed).
+      - SHIPPED (2026-12-14, Claude): both. `ui/look.gogo` and
+        `ui/home_page.gogo` hold no `transition` beside a `when
+        hovered` or a `when held`; `MenuButton` is the style it was,
+        without its `transition`, and `MenuButtonLook` is gone.
+        Checks (`tests/home.rs`):
+        `a_menu_button_looks_hovered_under_the_mouse_and_pressed_under_a_press`
+        and `no_look_blends_under_the_mouse_or_a_press` (a recent
+        project's row, the skills page's "About"): each look is read
+        one frame after the mouse came, pressed and left. Red with a
+        `transition` back in `MenuButton`, `RecentRow` or
+        `QuietButton`, each tried.
+        `the_mouse_is_over_a_menu_button_all_the_way_down_the_menu`
+        is taken out with the room it checked.
+      - The user 2026-12-14, of the word proposed in SV165: "I like
+        the reach idea, not sure of the word". The idea is liked; its
+        word is open.
     - DECIDED by Claude 2026-12-14, for the user's review: no room
       at a button's left and right. The mouse that crosses the menu
       moves up and down; room at the sides would light a button from
