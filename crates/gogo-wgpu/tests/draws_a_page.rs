@@ -1247,3 +1247,68 @@ fn a_struck_run_draws_a_line_through_its_letters() {
         .unwrap_or(0);
     assert!(longest_red_row * 10 > (right - left) * 7, "a line through the run: {longest_red_row} of {} pixels", right - left);
 }
+
+const RADIOS: &str = r#"
+View card background=#FFFFFF {
+    Row halign=left, valign=top, spacing=3.3, padding=1.3 {
+        choice first value=a { Radio a text="A" }
+        choice second value=b { Radio b text="B" }
+        choice third value=c { Radio c text="C" }
+    }
+}
+"#;
+
+/// A picked Radio's dot is drawn at the middle of its ring on a screen
+/// of 1.25 and of 1.5 pixels an epx, wherever the Radio sits: the
+/// picture of its mark is the same read from the left and from the
+/// right, and from the top and from the bottom.
+///
+/// Red when the dot is a circle placed by its own corner: that corner
+/// rounds to a whole pixel apart from the ring's, and the dot lands up to
+/// three quarters of a pixel right of and below the ring's middle.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn a_picked_radios_dot_is_at_its_rings_middle_on_a_scaled_screen() {
+    const TILE_EPX: (u32, u32) = (160, 40);
+    let compiled: Compiled = compile(RADIOS, &|_| None);
+    assert!(!has_errors(&compiled.diags), "{:?}", compiled.diags);
+    let page: Page = compiled.page;
+    let (device, queue) = device();
+    for scale in [1.25_f32, 1.5] {
+        let text: RefCell<TextEngine> = engine();
+        let runtime: Runtime = Runtime::new(&page);
+        let screen: RectEpx = RectEpx::new(0.0, 0.0, TILE_EPX.0 as f32, TILE_EPX.1 as f32);
+        let measure = EpxMeasure { engine: &text, px_per_epx: PxPerEpx(scale), font: None, images: &[] };
+        let kept: KeptFrame = KeptFrame::fresh(&page, resolve(&page, &runtime), screen, &measure);
+        let draws: Vec<Draw> = draw(&page, kept.frame());
+        // A Radio's ring: a circle with an edge that shows.
+        let rings: Vec<RectEpx> = draws.iter().filter_map(|d| if let Draw::Circle { rect, border, border_color, .. } = d { (*border > Epx::ZERO && border_color.0[3] != 0).then_some(*rect) } else { None }).collect();
+        assert_eq!(rings.len(), 3, "each Radio draws its ring: {draws:#?}");
+        let tile_px: WholeSizePx = WholeSizePx::new((TILE_EPX.0 as f32 * scale) as u32, (TILE_EPX.1 as f32 * scale) as u32);
+        let mut ui: UiRenderer = UiRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm, None);
+        let tile: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_to_texture(&device, &queue, &draws, &page, &mut text.borrow_mut(), None, PxPerEpx(scale), PointEpx::ZERO, tile_px);
+        let pixels: Vec<u8> = read_back(&device, &queue, &tile);
+        let at = |x: u32, y: u32| -> [u8; 4] {
+            let i: usize = ((y * tile_px.w + x) * 4) as usize;
+            [pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]]
+        };
+        let is_near = |a: [u8; 4], b: [u8; 4]| -> bool { a.iter().zip(&b).all(|(a, b)| a.abs_diff(*b) <= 24) };
+        for ring in rings {
+            // Where the renderer puts the ring: its corner on a whole
+            // pixel, its size kept.
+            let (left, top): (u32, u32) = ((ring.x.0 * scale).round() as u32, (ring.y.0 * scale).round() as u32);
+            let side: u32 = (ring.w.0 * scale) as u32;
+            let mut dot: u32 = 0;
+            for row in 0..side {
+                for column in 0..side {
+                    let here: [u8; 4] = at(left + column, top + row);
+                    assert!(is_near(here, at(left + side - 1 - column, top + row)), "scale {scale}, the ring at {ring:?}: the pixel {column}, {row} of its mark and the one across differ");
+                    assert!(is_near(here, at(left + column, top + side - 1 - row)), "scale {scale}, the ring at {ring:?}: the pixel {column}, {row} of its mark and the one below differ");
+                    // The dot's blue on the white plate.
+                    dot += u32::from(here[2] > 200 && here[0] < 160);
+                }
+            }
+            assert!(dot > 40, "scale {scale}: the dot is drawn, {dot} pixels of it");
+        }
+    }
+}

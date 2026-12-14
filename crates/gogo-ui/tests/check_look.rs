@@ -26,12 +26,14 @@ View v {
 }
 "#;
 
-/// The circles drawn inside `rect`: fill, edge color, width.
+/// The circles drawn inside `rect`: fill, edge color, and how wide the
+/// circle shows. A circle with a clear edge shows its fill alone, as
+/// wide as the room inside the edge (a picked Radio's dot).
 fn circles_in(draws: &[Draw], rect: RectEpx) -> Vec<(Color_Straight_Srgb_4xU8_RGBA, Color_Straight_Srgb_4xU8_RGBA, Epx)> {
     draws
         .iter()
         .filter_map(|draw| match draw {
-            Draw::Circle { rect: at, color, border_color, .. } if at.x >= rect.x && at.y >= rect.y && at.right() <= rect.right() && at.bottom() <= rect.bottom() => Some((*color, *border_color, at.w)),
+            Draw::Circle { rect: at, color, border, border_color } if at.x >= rect.x && at.y >= rect.y && at.right() <= rect.right() && at.bottom() <= rect.bottom() => Some((*color, *border_color, if border_color.0[3] == 0 { at.w - *border * 2.0 } else { at.w })),
             _ => None,
         })
         .collect()

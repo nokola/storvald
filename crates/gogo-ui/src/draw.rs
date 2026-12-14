@@ -8,7 +8,7 @@ use crate::frame::Frame;
 use crate::layout::{CHECK_BOX_EPX, DEFAULT_FONT_SIZE, LookCopy, MARK_TEXT_GAP, RectEpx, SCROLL_BAR_EPX, TOGGLE_PILL};
 use crate::page::*;
 use crate::prop::{Bars, GradientRepeat, Halign, PropValue, TextFit, TextFlip, Valign};
-use crate::rich::{LinkId, Tap};
+use crate::rich::Tap;
 use crate::runtime::{DISABLED, ResolveChanges, Resolved, SELECTED};
 use crate::tree::PlacedTree;
 use crate::units::*;
@@ -58,6 +58,9 @@ pub enum Draw {
     /// however many dashes (period 0 = solid). A pattern with several
     /// dash/gap pairs is one Arc per pair, all over the same period.
     Arc { rect: RectEpx, color: Color_Straight_Srgb_4xU8_RGBA, from: f32, sweep: f32, thickness: Epx, dash: (f32, f32, f32) },
+    /// A disc that fills `rect`, edged `border` wide inside it. The fill
+    /// ends where the edge starts: an edge of a clear color leaves a
+    /// smaller disc with the same middle (a picked Radio's dot).
     Circle { rect: RectEpx, color: Color_Straight_Srgb_4xU8_RGBA, border: Epx, border_color: Color_Straight_Srgb_4xU8_RGBA },
     /// A check mark across `rect` in `color`, its strokes `thickness`
     /// wide: two strokes through `CHECK_MARK_POINTS`. A checked `Check`
@@ -903,8 +906,15 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                         let edge: Color_Straight_Srgb_4xU8_RGBA = if selected { accent } else { text_color() };
                         push_shown(out, Draw::Circle { rect: mark, color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT, border: MARK_BORDER_EPX, border_color: edge });
                         if selected {
+                            // The dot is a circle of the ring's own rect,
+                            // its clear edge as wide as the room around
+                            // the dot. Needed because a renderer rounds
+                            // each circle's corner to a whole pixel by
+                            // itself: a circle of the dot's own rect lands
+                            // up to a pixel off the ring's middle on a
+                            // screen of 1.25 or 1.5 pixels an epx.
                             let inset = (CHECK_BOX_EPX - RADIO_DOT_EPX) / 2.0;
-                            push_shown(out, Draw::Circle { rect: mark.inset(EdgesEpx { left: inset, top: inset, right: inset, bottom: inset }), color: accent, border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
+                            push_shown(out, Draw::Circle { rect: mark, color: accent, border: inset, border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
                         }
                     }
                     _ => {
@@ -1810,7 +1820,7 @@ fn hit_walk<const HAS_TAPS: bool>(page: &Page, res: &Resolved, rects: &[RectEpx]
         let run: Option<NodeId> = if HAS_TAPS && page.nodes[i].kind == Kind::Label {
             match tap_at(res, id, rects[i], turned_back, reach) {
                 Some(Tap::Run(run)) => Some(run),
-                Some(Tap::Link(_)) => Some(id),
+                Some(Tap::Link(_) | Tap::Task(_)) => Some(id),
                 None => None,
             }
         } else {
@@ -1899,21 +1909,20 @@ fn tap_at(res: &Resolved, label: NodeId, label_rect: RectEpx, at: PointEpx, reac
     best.and_then(|(_, tap)| tap)
 }
 
-/// The link code wrote on `label` (`RichText::push_link`) a press at `at`
-/// presses, as drawn on the frame `f`, a finger's reach (`reach`) around
-/// its words; `None` off every such link.
+/// What a press at `at` on the words of `label`'s text presses, as drawn
+/// on the frame `f`, a finger's reach (`reach`) around the words: a link
+/// code wrote (`RichText::push_link`) or a task's words (`Tap::Task`);
+/// `None` off both.
 ///
-/// Needed by a press on a Label: its hit names the Label, and the press
-/// keeps which link it took, to fire only when it lifts on the same one.
-pub(crate) fn link_at(page: &Page, f: Frame<'_>, label: NodeId, at: PointEpx, reach: Epx) -> Option<LinkId> {
+/// Needed by a press on a Label or a Document: its hit names the text's
+/// node, and the press keeps what it took, to fire only when it lifts on
+/// the same words. A `Run` is a node, and takes its press itself.
+pub(crate) fn words_tap_at(page: &Page, f: Frame<'_>, label: NodeId, at: PointEpx, reach: Epx) -> Option<Tap> {
     let (res, rects): (&Resolved, &[RectEpx]) = (f.look(), f.rects());
     if res.tap_places.is_empty() || label.index() >= rects.len() {
         return None;
     }
-    match tap_at(res, label, drawn_rect(page, res, rects, label), at, reach) {
-        Some(Tap::Link(link)) => Some(link),
-        _ => None,
-    }
+    tap_at(res, label, drawn_rect(page, res, rects, label), at, reach).filter(|tap| !matches!(tap, Tap::Run(_)))
 }
 
 /// How far above or below the letters `rect` the point `local` is, when

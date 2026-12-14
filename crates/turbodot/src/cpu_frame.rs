@@ -243,11 +243,17 @@ impl CpuRenderer {
                     self.before_box(r, text);
                     let radius: f32 = r[2].min(r[3]) / 2.0;
                     let center: (f64, f64) = ((r[0] + r[2] / 2.0) as f64, (r[1] + r[3] / 2.0) as f64);
-                    if color.0[3] > 0 {
-                        self.ctx().set_paint(vello_color(color.0));
-                        self.ctx().fill_path(&Circle::new(center, radius as f64).to_path(0.1));
-                    }
                     let border: f32 = border.0 * scale;
+                    if color.0[3] > 0 {
+                        // Under an edge that shows, the fill goes to the
+                        // circle's rim: no seam between the two. An edge
+                        // of a clear color leaves the fill inside it, as
+                        // the GPU's renderer draws it (a picked Radio's
+                        // dot).
+                        let fill_radius: f32 = if border_color.0[3] == 0 { (radius - border.max(0.0)).max(0.0) } else { radius };
+                        self.ctx().set_paint(vello_color(color.0));
+                        self.ctx().fill_path(&Circle::new(center, fill_radius as f64).to_path(0.1));
+                    }
                     if border > 0.0 && border_color.0[3] > 0 {
                         self.ctx().set_paint(vello_color(border_color.0));
                         self.ctx().set_stroke(Stroke::new(border as f64));
