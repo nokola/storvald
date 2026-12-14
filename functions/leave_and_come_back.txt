@@ -1,38 +1,38 @@
-# `leave_and_come_back` at commit 931c8bf8990e50a55081289e839127eb7c4b07e7: instructions by function, 100265 in all.
+# `leave_and_come_back` at commit 1b7f47a9d4ab046c68caba051c98ff59d81b0be7: instructions by function, 99969 in all.
 # A function's own code only: what it calls is counted at the called function.
-10712 _int_free_merge_chunk
-7895 free
+10716 _int_free_merge_chunk
+7826 free
 6498 <gogo_ui::runtime::Runtime>::tick
 5057 <turbodot::program::Program<storvald_perf::AppState>>::frame
 4909 <gogo_ui::runtime::Runtime>::is_hook_playing_by_id
-4573 gogo_ui::runtime::resolve_into
-3690 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
-3264 _int_free_maybe_trim
+4537 gogo_ui::runtime::resolve_into
+3673 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
+3240 _int_free_maybe_trim
 3128 <gogo_ui::anim::Player>::apply_at
 2488 <turbodot::pages::PageUi>::frame
-2361 __memcpy_avx_unaligned_erms
-2312 _int_free_chunk
-2091 __memcmp_avx2_movbe
+2330 __memcpy_avx_unaligned_erms
+2295 _int_free_chunk
+2114 __memcmp_avx2_movbe
 2086 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
-1975 unlink_chunk.isra.0
-1967 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
+1968 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
+1937 unlink_chunk.isra.0
 1855 <gogo_ui::runtime::Runtime>::root_pose
-1703 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::dealloc
+1689 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::dealloc
 1512 <gogo_ui::input::Input>::tick
-1335 core::ptr::drop_glue::<gogo_ui::layout::Tables>
+1329 core::ptr::drop_glue::<gogo_ui::layout::Tables>
 1233 <turbodot::pages::PageUi>::relayout
 1179 <gogo_ui::anim::Player>::new
 1065 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 1001 <gogo_ui::anim::Easing>::apply
-986 gogo_ui::runtime::settle_seats
+968 gogo_ui::runtime::settle_seats
 952 <turbodot::pages::PageStack>::next_autorepeats
-948 __rustc::__rust_dealloc
+940 __rustc::__rust_dealloc
 888 <gogo_ui::draw::DrawCache>::patch
 884 gogo_ui::anim::ease_in
-872 core::ptr::drop_glue::<gogo_ui::runtime::Retained>
+861 core::ptr::drop_glue::<gogo_ui::runtime::Retained>
 857 <turbodot::pages::PageStack>::next_settled_arrangements
 810 <gogo_ui::runtime::Runtime>::take_settled_arrangements
-766 core::ptr::drop_glue::<gogo_ui::page::Page>
+765 core::ptr::drop_glue::<gogo_ui::page::Page>
 744 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
 726 <turbodot::pages::PageStack>::one_and_other_slots
 644 <gogo_ui::runtime::Runtime>::set_screen
@@ -40,11 +40,11 @@
 617 <alloc::vec::Vec<gogo_ui::anim::Player> as core::ops::drop::Drop>::drop
 573 <gogo_ui::runtime::Resolved>::follow
 560 roundf
-552 <gogo_ui::layout::LayoutCache>::patch
+546 <gogo_ui::layout::LayoutCache>::patch
 520 <turbodot::pages::PageUi>::root_pose
 501 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
-439 <gogo_ui::runtime::Runtime>::play_hook_on_drawn_nodes
 439 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
+422 <gogo_ui::runtime::Runtime>::play_hook_on_drawn_nodes
 420 <gogo_ui::runtime::Runtime>::frame_retained
 418 <turbodot::pages::PageStack>::get
 375 <gogo_ui::layout::LayoutCache>::run
@@ -65,7 +65,7 @@
 201 <gogo_ui::runtime::Runtime>::compose_motion
 200 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 198 <turbodot::program::Program<storvald_perf::AppState>>::back_once
-198 gogo_ui::layout::diff_pairs::<f32>
+189 gogo_ui::layout::diff_pairs::<f32>
 188 <gogo_ui::anim::Channel>::parse
 186 <gogo_ui::runtime::Runtime>::glide_in_place
 171 <gogo_ui::frame::KeptFrame>::frame_retained
@@ -74,8 +74,8 @@
 156 <gogo_ui::layout::LayoutCache>::remember_part
 148 gogo_ui::runtime::compose_anim::{closure#0}
 142 storvald_perf::scenarios::close
-132 gogo_ui::layout::diff_pairs::<bool>
 129 <gogo_ui::runtime::Resolved>::override_of_by_id
+126 gogo_ui::layout::diff_pairs::<bool>
 120 <turbodot::pages::PageStack>::order_top
 112 <gogo_ui::runtime::Resolved>::prop_by_id
 107 <alloc::vec::Vec<gogo_ui::layout::StackLists> as core::ops::drop::Drop>::drop
@@ -83,8 +83,8 @@
 98 <turbodot::program::Program<storvald_perf::AppState>>::free
 90 <gogo_ui::page::Page>::prop_by_id
 88 <turbodot::pages::PageStack>::get_mut
-87 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 76 core::ptr::drop_glue::<gogo_ui::rich::RichText>
+75 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 72 gogo_ui::layout::sym_diff_nodes
 70 core::ptr::drop_glue::<gogo_ui::layout::LayoutCache>
 66 core::ptr::drop_glue::<gogo_ui::layout::LookCopy>
@@ -103,6 +103,7 @@
 23 <turbodot::pages::PageStack>::drop_selection
 19 core::ptr::drop_glue::<gogo_ui::runtime::ResolveChanges>
 18 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::drop_slow
+16 core::ptr::drop_glue::<gogo_ui::page::TaskTail>
 14 <alloc::vec::Vec<alloc::boxed::Box<dyn gogo_ui::input::Behavior>> as core::ops::drop::Drop>::drop
 14 <turbodot::page::Plain<storvald_perf::pages::FirstPage, storvald_perf::ui::first_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::frame
 13 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::frame
