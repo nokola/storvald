@@ -32,7 +32,9 @@ two things an author adds.
   read.
 - **No reduce-motion switch** and no speed setting for animations.
 - **No lint for small touch targets.** `touch_target=off` is accepted and
-  nothing warns.
+  nothing warns. A small control gets a finger's room with
+  `touch_margin=`: `Button close 20x20, touch_margin=12` draws 20 wide
+  and takes a finger 44 wide.
 
 ## What you add
 
@@ -92,4 +94,4 @@ Column spacing=2 {
 ```
 
 See also: the `focused` and `focus_within` cards (the visible-focus rules
-in full), `keyboard_target` and `touch_target`.
+in full), `keyboard_target`, `touch_target` and `touch_margin`.

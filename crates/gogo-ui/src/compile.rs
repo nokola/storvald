@@ -1487,6 +1487,7 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
     };
     c.page.slices = std::borrow::Cow::Owned(slices);
     c.page.mark_text_styles();
+    c.page.mark_touch_margins();
     c.page.note_file_fonts();
     // Last, once every pass has seen them as nodes.
     c.page.detach_task_tail();
@@ -6535,6 +6536,12 @@ impl<'a> Compiler<'a> {
             self.error("G0078", p.line, format!("`{}=` is true or false — got `{}`", p.key, spell(&p.value)));
             return None;
         }
+        // A touch margin grows the place a box takes a pointer. Under
+        // zero it reads as none: the line would build and do nothing.
+        if key.is_touch_margin() && value.as_len().is_some_and(|margin| margin.0 < 0.0) {
+            self.error("G0090", p.line, format!("`{}=` under zero — a touch margin grows the place a box takes the mouse and a finger, and 0 is no margin; a box that takes them in a smaller place is a smaller box", p.key));
+            return None;
+        }
         if matches!(key, PropKey::RevealX | PropKey::RevealY) {
             match value {
                 Value::VNum(v) if (0.0..=1.0).contains(&v) => {}
@@ -9737,6 +9744,20 @@ impl<'a> Compiler<'a> {
             if !has_pointer_wire {
                 let line: u32 = node.line;
                 self.error_at(i, "G0088", line, "`mouse_buttons=` with no `on:pointer=` on the node — the word lets a mouse's other buttons into a box's `on:pointer=` (or `on:pointer_multi=`) code; a control takes the primary button alone".to_string());
+            }
+        }
+        // A touch margin grows the place a box takes a pointer. On a
+        // box that takes none the word would do nothing, and read as if
+        // it worked. A line that writes `interactive=` itself is let
+        // through: a `when` may turn it on.
+        for i in 0..self.page.nodes.len() {
+            let id: NodeId = NodeId::from_index(i);
+            let Some(written) = [PropKey::TouchMargin, PropKey::TouchMarginLeft, PropKey::TouchMarginTop, PropKey::TouchMarginRight, PropKey::TouchMarginBottom].into_iter().find(|key| self.page.prop(id, *key).is_some()) else { continue };
+            let node = &self.page.nodes[i];
+            let takes_input: bool = node.kind.is_press_surface() || node.kind.is_scroller() || matches!(node.kind, Kind::Slider | Kind::Input) || self.page.behaviors.iter().any(|behavior| behavior.root == id);
+            if !takes_input && self.page.prop(id, PropKey::Interactive).is_none() {
+                let line: u32 = node.line;
+                self.error_at(i, "G0090", line, format!("`{}=` on a box that takes no input — a touch margin grows the place a box takes the mouse and a finger; write it on the control, or give this box `interactive=true`", written.word()));
             }
         }
         // A Radio outside any `choice` has nothing to be exclusive with:

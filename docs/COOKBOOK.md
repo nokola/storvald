@@ -92,6 +92,45 @@ writes `Handler::KeepChanges` and `Handler::DropChanges`:
 
 ---
 
+## How do I leave no dead room between buttons? (a menu that lights up as the mouse runs over it)
+
+A menu's buttons have room between them. A mouse that runs down the menu
+is over that room for a few frames, and no button is lit: the menu reads
+as slow. A finger that lands in the room presses nothing.
+
+`touch_margin=` grows the place a button takes the mouse and a finger,
+past its rectangle. With half the room between two buttons, the buttons
+meet:
+
+```kdl
+style MenuButton width=264, height=52, touch_margin=7 {
+    when hovered background=#FFFFFF2B
+    when held background=#5B8CFF
+}
+
+Column menu spacing=14 {
+    Button newGame .MenuButton text="New Game"
+    Button newApp .MenuButton text="New App"
+    Button openExisting .MenuButton text="Open Existing"
+}
+```
+
+The buttons are still 52 tall and 14 apart, and nothing moves. From 7
+above the first button to 7 under the last, the mouse is always over
+one of them: the upper half of each gap is the upper button's, the lower
+half the lower one's. A press there presses that button.
+
+- One side alone: `touch_margin_top=`, `touch_margin_bottom=`,
+  `touch_margin_left=`, `touch_margin_right=`. A side's word wins over
+  `touch_margin=`.
+- Margins that overlap do no harm: the button whose rectangle is nearer
+  takes the place. A margin never takes a place another button draws on.
+- A small icon gets a finger's room the same way: `Button close 20x20,
+  touch_margin=12` draws 20 wide and takes a finger 44 wide.
+- The word goes on a box that takes input, and is 0 or more (G0090).
+
+---
+
 ## How do I make a button repeat while it's held? (undo, a stepper, a scroll arrow)
 
 Hold an undo button down and you expect it to keep undoing: one step at

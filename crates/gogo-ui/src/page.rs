@@ -1227,6 +1227,20 @@ pub enum PropKey {
     /// `header_background=#EEEEEE` in a text theme's `table` line: behind
     /// the cells of a table's head row.
     HeaderBackground,
+    /// `touch_margin=7` on a box that takes input: how far past its
+    /// rectangle, on every side, the box still takes the mouse and a
+    /// finger. What the box draws and its place in the layout stay as
+    /// they are (`draw::hit`).
+    TouchMargin,
+    /// `touch_margin_left=7`: `touch_margin=` for the left side alone.
+    /// A side's own word wins over `touch_margin=`.
+    TouchMarginLeft,
+    /// As `TouchMarginLeft`, for the top.
+    TouchMarginTop,
+    /// As `TouchMarginLeft`, for the right.
+    TouchMarginRight,
+    /// As `TouchMarginLeft`, for the bottom.
+    TouchMarginBottom,
     Other(StrId),
 }
 
@@ -1356,6 +1370,11 @@ pub const WORDS: &[(&str, PropKey)] = &[
     ("indent", PropKey::Indent),
     ("bullet", PropKey::Bullet),
     ("header_background", PropKey::HeaderBackground),
+    ("touch_margin", PropKey::TouchMargin),
+    ("touch_margin_left", PropKey::TouchMarginLeft),
+    ("touch_margin_top", PropKey::TouchMarginTop),
+    ("touch_margin_right", PropKey::TouchMarginRight),
+    ("touch_margin_bottom", PropKey::TouchMarginBottom),
 ];
 
 impl PropKey {
@@ -1477,6 +1496,11 @@ impl PropKey {
                 | PropKey::Rotate
                 | PropKey::ColorA
                 | PropKey::StopOffset(_)
+                | PropKey::TouchMargin
+                | PropKey::TouchMarginLeft
+                | PropKey::TouchMarginTop
+                | PropKey::TouchMarginRight
+                | PropKey::TouchMarginBottom
         )
     }
 
@@ -1522,7 +1546,18 @@ impl PropKey {
                 | PropKey::Padding
                 | PropKey::Size
                 | PropKey::MinSize
+                | PropKey::TouchMargin
+                | PropKey::TouchMarginLeft
+                | PropKey::TouchMarginTop
+                | PropKey::TouchMarginRight
+                | PropKey::TouchMarginBottom
         )
+    }
+
+    /// The five words of a touch margin: `touch_margin=` and one a
+    /// side.
+    pub fn is_touch_margin(self) -> bool {
+        matches!(self, PropKey::TouchMargin | PropKey::TouchMarginLeft | PropKey::TouchMarginTop | PropKey::TouchMarginRight | PropKey::TouchMarginBottom)
     }
 
     /// Keys whose `220x110` is two lengths (`Value::VSize`). One number
@@ -1608,6 +1643,11 @@ const BOX: &[PropKey] = &[
     PropKey::AccessibilityName,
     PropKey::KeyboardTarget,
     PropKey::MouseButtons,
+    PropKey::TouchMargin,
+    PropKey::TouchMarginLeft,
+    PropKey::TouchMarginTop,
+    PropKey::TouchMarginRight,
+    PropKey::TouchMarginBottom,
 ];
 /// The plate behind a box's content. Any box has one (E8): a Label with
 /// `background=` gets a plate under its text, padding included, the same
@@ -2464,6 +2504,13 @@ pub struct Node {
     /// Needed so a box that writes neither pays nothing for them: its
     /// font is read with no look at the two words.
     pub text_styles: u8,
+    /// Whether the file writes a touch margin for this box
+    /// (`touch_margin=` or a side's word): on its line, in its style,
+    /// in one of its `when`s. Baked at compile (`mark_touch_margins`).
+    ///
+    /// Needed so the walk that finds the box under a pointer reads the
+    /// five words of the few boxes that write one, not of every box.
+    pub has_touch_margin: bool,
     pub line: u32,
 }
 
@@ -2602,6 +2649,7 @@ impl Node {
         choice_place: 0,
         focusable: false,
         text_styles: 0,
+        has_touch_margin: false,
         line: 0,
     };
 }
@@ -2740,6 +2788,8 @@ pub struct StaticPage {
     pub task_tail: StaticTaskTail,
     /// See `Page::font_styles`.
     pub font_styles: &'static [FontStyles],
+    /// See `Page::has_touch_margin`.
+    pub has_touch_margin: bool,
     /// The build's atlas slices (`SLICES`, one table every page points
     /// at), so a slice id set by code draws on any page.
     pub slices: &'static [ImageSlice],
@@ -2894,6 +2944,12 @@ pub struct Page {
     /// engine's first font), and each key code writes (`note_font`).
     /// Borrowed from the build's page until code writes a new key.
     pub font_styles: std::borrow::Cow<'static, [FontStyles]>,
+    /// Whether the file writes a touch margin anywhere
+    /// (`Node::has_touch_margin` on some box). Baked at compile.
+    ///
+    /// Needed so a page with none finds the box under a pointer by the
+    /// walk it always had: one test of this, and no word read.
+    pub has_touch_margin: bool,
 }
 
 /// The hidden Checks a text's tasks (`- [ ]`) are cloned from, as the
@@ -3223,6 +3279,7 @@ impl Page {
                 prop_transitions: std::borrow::Cow::Borrowed(s.task_tail.prop_transitions),
             },
             font_styles: std::borrow::Cow::Borrowed(s.font_styles),
+            has_touch_margin: s.has_touch_margin,
         }
     }
 
@@ -3384,6 +3441,45 @@ impl Page {
         for (node, mark) in self.nodes.iter_mut().zip(marks) {
             let is_text_box: bool = node.kind != Kind::Run && legal(node.kind, PropKey::Bold);
             node.text_styles = if is_any_uncounted && is_text_box { mark | Node::TEXT_STYLED } else { mark };
+        }
+    }
+
+    /// Fills each node's `has_touch_margin`, and the page's, from what
+    /// the file writes of `touch_margin=` and its four sides. Called
+    /// once, by the build, when every node, `when` and word is in the
+    /// page.
+    ///
+    /// A word on the box itself, in one of its `when`s, or in its
+    /// kind's theme defaults marks that box. A word that reaches a box
+    /// another way (an arrangement's, another box's `when`) marks every
+    /// box: more boxes are read than need to be, and none is missed.
+    pub(crate) fn mark_touch_margins(&mut self) {
+        if !self.props.iter().any(|prop| prop.key.is_touch_margin()) {
+            return;
+        }
+        self.has_touch_margin = true;
+        let mut is_counted: Vec<bool> = vec![false; self.props.len()];
+        let mut marks: Vec<bool> = vec![false; self.nodes.len()];
+        for (index, node) in self.nodes.iter().enumerate() {
+            let mut note = |props: (u32, u32), is_counted: &mut Vec<bool>| {
+                for place in props.0 as usize..(props.0 + props.1) as usize {
+                    if self.props[place].key.is_touch_margin() {
+                        is_counted[place] = true;
+                        marks[index] = true;
+                    }
+                }
+            };
+            note(node.props, &mut is_counted);
+            for when in &self.whens[node.whens.0 as usize..(node.whens.0 + node.whens.1) as usize] {
+                note(when.props, &mut is_counted);
+            }
+            for default in self.kind_defaults.iter().filter(|default| default.kind == node.kind) {
+                note(default.props, &mut is_counted);
+            }
+        }
+        let is_any_uncounted: bool = self.props.iter().zip(&is_counted).any(|(prop, is_counted)| prop.key.is_touch_margin() && !is_counted);
+        for (node, mark) in self.nodes.iter_mut().zip(marks) {
+            node.has_touch_margin = mark || is_any_uncounted;
         }
     }
 

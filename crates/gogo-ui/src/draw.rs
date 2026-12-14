@@ -1764,7 +1764,50 @@ pub(crate) fn drawn_contains(page: &Page, f: Frame<'_>, node: NodeId, at: PointE
         let (dx, dy): (Epx, Epx) = (at.x - cx, at.y - cy);
         PointEpx { x: cx + dx * c - dy * s, y: cy + dx * s + dy * c }
     };
-    drawn_rect(page, res, rects, node).contains(turned_back)
+    let drawn: RectEpx = drawn_rect(page, res, rects, node);
+    // A press that began in the box's touch margin ends there too.
+    drawn.contains(turned_back) || (has_touch_margins(page, res) && touch_margin_distance(page, res, node, drawn, turned_back).is_some())
+}
+
+/// Whether some box of the page may have a touch margin
+/// (`touch_margin=` or a side's word): the file writes one, or code
+/// did.
+///
+/// Needed so a page with none finds the box under a pointer by the walk
+/// it always had, with no word read.
+#[inline]
+fn has_touch_margins(page: &Page, res: &Resolved) -> bool {
+    page.has_touch_margin || res.is_touch_margin_written_by_code
+}
+
+/// How far `at` is from `drawn`, the rectangle `node` is drawn in, when
+/// `at` is outside it and inside `node`'s touch margin (`touch_margin=`
+/// and its four sides, as the frame's looks hold them; a side under zero
+/// reads as zero). The distance is squared, in epx.
+///
+/// Needed by the walk that finds the box under a pointer: of two boxes
+/// whose margins hold the pointer, the nearer one takes it.
+///
+/// Returns `None` when `node` has no touch margin, and when `at` is not
+/// in it.
+#[inline(never)]
+fn touch_margin_distance(page: &Page, res: &Resolved, node: NodeId, drawn: RectEpx, at: PointEpx) -> Option<f32> {
+    if !page.nodes[node].has_touch_margin && !res.is_touch_margin_written_by_code {
+        return None;
+    }
+    let all: Epx = res.length(page, node, PropKey::TouchMargin).unwrap_or(Epx::ZERO);
+    let side = |key: PropKey| -> f32 { res.length(page, node, key).unwrap_or(all).0.max(0.0) };
+    let (left, top, right, bottom): (f32, f32, f32, f32) = (side(PropKey::TouchMarginLeft), side(PropKey::TouchMarginTop), side(PropKey::TouchMarginRight), side(PropKey::TouchMarginBottom));
+    // The rectangle grown by the margin holds its left and top edges
+    // alone, as every rectangle does: two boxes whose margins meet
+    // never both hold one place.
+    let grown: RectEpx = RectEpx { x: drawn.x - Epx(left), y: drawn.y - Epx(top), w: drawn.w + Epx(left + right), h: drawn.h + Epx(top + bottom) };
+    if !grown.contains(at) || drawn.contains(at) {
+        return None;
+    }
+    let out_x: f32 = (drawn.x - at.x).0.max((at.x - drawn.right()).0).max(0.0);
+    let out_y: f32 = (drawn.y - at.y).0.max((at.y - drawn.bottom()).0).max(0.0);
+    Some(out_x * out_x + out_y * out_y)
 }
 
 thread_local! {
@@ -1788,31 +1831,53 @@ thread_local! {
 fn hit_laid_at(page: &Page, res: &Resolved, rects: &[RectEpx], at: PointEpx, any: bool, reach: Epx, pts: Option<&[PointEpx]>) -> Option<NodeId> {
     // A page with no `Run` that can be pressed walks its nodes without
     // asking each one for a link: a mouse move hits every frame it moves.
+    // A page with a touch margin walks with them. A walk that counts
+    // the boxes that take no input (`any`) asks what is drawn at a
+    // place: a margin draws nothing.
+    if !any && has_touch_margins(page, res) {
+        return hit_walk::<true, true>(page, res, rects, at, any, reach, pts);
+    }
     if res.tap_places.is_empty() {
-        hit_walk::<false>(page, res, rects, at, any, reach, pts)
+        hit_walk::<false, false>(page, res, rects, at, any, reach, pts)
     } else {
-        hit_walk::<true>(page, res, rects, at, any, reach, pts)
+        hit_walk::<true, false>(page, res, rects, at, any, reach, pts)
     }
 }
 
 /// `hit_laid_at`'s walk; `HAS_TAPS`: the page keeps places of `Run`s
-/// that can be pressed (`Resolved::tap_places`).
+/// that can be pressed (`Resolved::tap_places`). `HAS_MARGINS`: some
+/// box may have a touch margin (`has_touch_margins`).
 ///
-/// Kept out of its caller so each of the two walks is compiled on its
-/// own: the one with no link is the walk a page with no link always
+/// With touch margins, a box also takes a place outside its rectangle
+/// and inside its margin, by three rules. A box whose rectangle holds
+/// the place and that is drawn over the margin's box takes it, as it
+/// would with no margin. Of two margins that hold the place, the one
+/// whose rectangle is nearer takes it, and the box drawn later when
+/// both are as near. A box whose rectangle holds the place and that is
+/// drawn UNDER the margin's box takes it when the two rectangles do
+/// not overlap (a button beside it in a row), and gives it to the
+/// margin when they do (the list a row sits in, the surface a button
+/// floats on).
+///
+/// Kept out of its caller so each walk is compiled on its own: the one
+/// with no link and no margin is the walk a page with neither always
 /// had.
 #[allow(clippy::too_many_arguments)]
 #[inline(never)]
-fn hit_walk<const HAS_TAPS: bool>(page: &Page, res: &Resolved, rects: &[RectEpx], at: PointEpx, any: bool, reach: Epx, pts: Option<&[PointEpx]>) -> Option<NodeId> {
+fn hit_walk<const HAS_TAPS: bool, const HAS_MARGINS: bool>(page: &Page, res: &Resolved, rects: &[RectEpx], at: PointEpx, any: bool, reach: Epx, pts: Option<&[PointEpx]>) -> Option<NodeId> {
     if page.nodes.is_empty() {
         return None;
     }
     // The paint order backwards, so the touch lands on what the eye
     // sees on top. The placed tree keeps that order: nothing is walked
     // or listed here.
+    // The nearest box seen so far that holds the place in its touch
+    // margin alone, with its distance (`touch_margin_distance`).
+    let mut in_margin_of: Option<(f32, NodeId)> = None;
     for &id in res.tree.paint_order().iter().rev() {
         let i = id.index();
         let turned_back: PointEpx = pts.and_then(|p| p.get(i).copied()).unwrap_or(at);
+        let mut margin_distance: Option<f32> = None;
         // A Label's `Run` that can be pressed answers for the Label, read
         // before the Label's own rectangle: a finger's grown place may
         // stand out of it. A link code wrote is no node: the Label takes
@@ -1828,7 +1893,13 @@ fn hit_walk<const HAS_TAPS: bool>(page: &Page, res: &Resolved, rects: &[RectEpx]
         };
         if run.is_none() {
             if !rects[i].contains(turned_back) {
-                continue;
+                if !HAS_MARGINS {
+                    continue;
+                }
+                margin_distance = touch_margin_distance(page, res, id, rects[i], turned_back);
+                if margin_distance.is_none() {
+                    continue;
+                }
             }
             // Read past the rectangle: the walk passes most nodes by.
             let node = &page.nodes[i];
@@ -1879,10 +1950,29 @@ fn hit_walk<const HAS_TAPS: bool>(page: &Page, res: &Resolved, rects: &[RectEpx]
             a = parent;
         }
         if ok {
+            if HAS_MARGINS {
+                if let Some(distance) = margin_distance {
+                    if in_margin_of.is_none_or(|(nearest, _)| distance < nearest) {
+                        in_margin_of = Some((distance, id));
+                    }
+                    continue;
+                }
+                if let Some((_, with_margin)) = in_margin_of
+                    && overlap(rects[with_margin], rects[i])
+                {
+                    return Some(with_margin);
+                }
+            }
             return Some(run.unwrap_or(id));
         }
     }
-    None
+    if HAS_MARGINS { in_margin_of.map(|(_, with_margin)| with_margin) } else { None }
+}
+
+/// Whether two rectangles share some room: an edge they share alone is
+/// none.
+fn overlap(a: RectEpx, b: RectEpx) -> bool {
+    a.x < b.right() && b.x < a.right() && a.y < b.bottom() && b.y < a.bottom()
 }
 
 /// What a press on `label` (drawn at `label_rect`) at `at` presses: the

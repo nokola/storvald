@@ -153,6 +153,7 @@ pub const REGISTRY: &[(&str, &str)] = &[
     ("G0087", "`on:arrangement_settled=` off a root line, or where no arrangement is declared"),
     ("G0088", "`mouse_buttons=` on a node with no `on:pointer=` or `on:pointer_multi=`"),
     ("G0089", "more quotes in a row inside a string than opened it"),
+    ("G0090", "a touch margin under zero, or on a box that takes no input"),
     ("G1002", "grid track bookkeeping — arity, spans and the skip they owe"),
     ("G1003", "areas-form rules — rectangles, one name per child, tracks per line"),
     ("G1004", "`wrap=true` with no width to wrap at (lint)"),

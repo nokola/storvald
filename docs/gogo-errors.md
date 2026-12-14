@@ -812,6 +812,41 @@ View page {
 Four quotes in a row inside the text, away from its end, take a string
 opened and closed with five.
 
+## G0090 — a touch margin under zero, or on a box that takes no input
+
+`touch_margin=7` grows the place a box takes the mouse and a finger, 7
+past its rectangle on every side. Two lines would build and do nothing.
+
+A margin under zero reads as no margin. A control that takes the mouse
+in a smaller place is a smaller box, with what it shows drawn past it.
+
+Wrong:
+
+```kdl error=G0090
+View page {
+    Button save text="Save", touch_margin=-4
+}
+```
+
+A margin on a box that takes no input has no place to grow.
+
+Wrong:
+
+```kdl error=G0090
+View page {
+    Label title text="Save", touch_margin=7
+}
+```
+
+Fix (the word on the control, or on a box that says it takes input):
+
+```kdl
+View page {
+    Button save text="Save", touch_margin=7
+    Panel ground width=200, height=200, interactive=true, touch_margin=7
+}
+```
+
 ## G1002 — grid track bookkeeping
 
 The row form must square with `cols=`: a `row { }` covers no more

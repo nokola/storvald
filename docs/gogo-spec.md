@@ -587,6 +587,24 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
   on an already-passive node does nothing, and the compiler says nothing. Bare `interactive`
   (no `=`) is a build error redirecting to `interactive=true` — it never
   silently becomes a node name.
+- **Touch margin** — a box takes the mouse and a finger where its
+  rectangle is. **`touch_margin=7`** on a box that takes input grows that
+  place 7 past the rectangle on every side (`touch_margin_left=`,
+  `touch_margin_top=`, `touch_margin_right=`, `touch_margin_bottom=` for
+  one side, each winning over `touch_margin=`). It changes where a
+  hover, a press and a press's lift count as on the box, and nothing
+  else: not what the box draws, not its size, not its place in the
+  layout. Three rules say who takes a place. (1) A control whose
+  rectangle holds the place and that is drawn over the margin's box
+  takes it, as with no margin. (2) Of two margins that hold it, the box
+  whose rectangle is nearer takes it; as near as each other, the one
+  drawn later. (3) A control whose rectangle holds the place and that is
+  drawn under the margin's box keeps it when the two rectangles do not
+  overlap (a button beside it), and gives it to the margin when they do
+  (the List a row sits in, a surface a Button floats over). A clipping
+  parent cuts a margin where it cuts the picture. A value like any
+  other: a style, a `when` and code write it. Under zero, or on a box
+  that takes no input, it is a build error (G0090).
 - **Placement** (one vocabulary under every parent):
   - **Default: a child takes the space its parent gives it.** An axis with
     no placement key takes the parent's extent — container slots (cross axis

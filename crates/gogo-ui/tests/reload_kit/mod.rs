@@ -79,6 +79,7 @@ pub fn as_built(page: &Page, slices: &'static [ImageSlice]) -> &'static StaticPa
             prop_transitions: leak(&page.task_tail.prop_transitions),
         },
         font_styles: leak(&page.font_styles),
+        has_touch_margin: page.has_touch_margin,
         slices,
     }))
 }

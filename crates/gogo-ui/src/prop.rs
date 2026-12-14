@@ -521,6 +521,11 @@ keys! {
     PADDING_RIGHT: Epx = PaddingRight;
     PADDING_BOTTOM: Epx = PaddingBottom;
     PADDING: Epx = Padding;
+    TOUCH_MARGIN: Epx = TouchMargin;
+    TOUCH_MARGIN_LEFT: Epx = TouchMarginLeft;
+    TOUCH_MARGIN_TOP: Epx = TouchMarginTop;
+    TOUCH_MARGIN_RIGHT: Epx = TouchMarginRight;
+    TOUCH_MARGIN_BOTTOM: Epx = TouchMarginBottom;
     // Sizes.
     WIDTH: Sizing = Width;
     HEIGHT: Sizing = Height;

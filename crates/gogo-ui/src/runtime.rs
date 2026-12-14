@@ -729,6 +729,11 @@ pub struct Runtime {
     /// (`Resolved::font`), not only the boxes whose file writes them
     /// (`Node::text_styles`).
     is_text_styled_by_code: bool,
+    /// Code wrote a touch margin (`touch_margin=` or a side's word) on
+    /// a node, at any time. From then on the walk that finds the box
+    /// under a pointer reads those words of every box, not only of the
+    /// boxes whose file writes one (`Node::has_touch_margin`).
+    is_touch_margin_written_by_code: bool,
     /// State changes since the last `resolve_animated`: (node or NO_NODE
     /// for the view, from, to) — what `transition` rules match against.
     pub changes: Vec<(NodeId, Option<State>, Option<State>)>,
@@ -1130,6 +1135,7 @@ impl Runtime {
             shows_ads: false,
             writes: Vec::new(),
             is_text_styled_by_code: false,
+            is_touch_margin_written_by_code: false,
             changes: Vec::new(),
             pending_change_dt: 0.0,
             glide_late: 0.0,
@@ -1262,6 +1268,8 @@ impl Runtime {
             writes,
             // Reset: a carried write of `bold=` or `italic=` sets it again.
             is_text_styled_by_code: _,
+            // Reset as well: a carried write of a touch margin sets it again.
+            is_touch_margin_written_by_code: _,
             customs,
             widget_poses,
             pools,
@@ -3135,6 +3143,7 @@ impl Runtime {
             PropKey::Disabled => return self.set_state(node, DISABLED, value == Value::VBool(true)),
             PropKey::SelectedProp => return self.set_state(node, SELECTED, value == Value::VBool(true)),
             PropKey::Bold | PropKey::Italic => self.is_text_styled_by_code = true,
+            key if key.is_touch_margin() => self.is_touch_margin_written_by_code = true,
             _ => {}
         }
         // GP37: `selected` DERIVES from a Toggle's value — a code write
@@ -6476,6 +6485,9 @@ pub struct Resolved {
     pub override_tail: u32,
     /// `Runtime::is_text_styled_by_code`, copied at each resolve.
     pub is_text_styled_by_code: bool,
+    /// `Runtime::is_touch_margin_written_by_code`, copied at each
+    /// resolve.
+    pub is_touch_margin_written_by_code: bool,
     /// Per node: where the newest entry it has in the tail sits, counted
     /// from `override_tail`; `NO_TAIL_ENTRY` when it has none.
     ///
@@ -7539,7 +7551,7 @@ impl Resolved {
 }
 
 fn resolve_ladder(page: &Page, rt: &Runtime) -> Resolved {
-    let mut r = Resolved { anim_owned: vec![0; page.nodes.len()], anim_owned_props: Vec::new(), placement: Vec::with_capacity(page.nodes.len()), overrides: Vec::new(), override_span: Vec::with_capacity(page.nodes.len()), override_tail: 0, is_text_styled_by_code: rt.is_text_styled_by_code, tail_newest: Vec::new(), tail_older: Vec::new(), variant: rt.variant, scroll: rt.scroll.clone(), safe: rt.safe, shows_ads: rt.shows_ads, motion: vec![Motion::IDENTITY; page.nodes.len()], seat: vec![NO_NODE; page.nodes.len()], states: rt.states.clone(), raised: rt.raised.clone(), locale: rt.locale.clone(), repeat_rows: rt.pools.iter().map(|p| (p.repeat, p.live.iter().map(|s| p.slots[*s as usize]).collect())).collect(), tree: PlacedTree::default(), hiding: rt.players.iter().filter(|p| !p.stopped).filter_map(|p| match p.finish { Finish::HideWhen(n) => Some(n), _ => None }).collect(), auto: Vec::new(), presence: Vec::new(), knob: Vec::new(), caret: rt.caret, selection: rt.selection, sel_handles: rt.sel_handles, tap_places: Vec::new() };
+    let mut r = Resolved { anim_owned: vec![0; page.nodes.len()], anim_owned_props: Vec::new(), placement: Vec::with_capacity(page.nodes.len()), overrides: Vec::new(), override_span: Vec::with_capacity(page.nodes.len()), override_tail: 0, is_text_styled_by_code: rt.is_text_styled_by_code, is_touch_margin_written_by_code: rt.is_touch_margin_written_by_code, tail_newest: Vec::new(), tail_older: Vec::new(), variant: rt.variant, scroll: rt.scroll.clone(), safe: rt.safe, shows_ads: rt.shows_ads, motion: vec![Motion::IDENTITY; page.nodes.len()], seat: vec![NO_NODE; page.nodes.len()], states: rt.states.clone(), raised: rt.raised.clone(), locale: rt.locale.clone(), repeat_rows: rt.pools.iter().map(|p| (p.repeat, p.live.iter().map(|s| p.slots[*s as usize]).collect())).collect(), tree: PlacedTree::default(), hiding: rt.players.iter().filter(|p| !p.stopped).filter_map(|p| match p.finish { Finish::HideWhen(n) => Some(n), _ => None }).collect(), auto: Vec::new(), presence: Vec::new(), knob: Vec::new(), caret: rt.caret, selection: rt.selection, sel_handles: rt.sel_handles, tap_places: Vec::new() };
     for i in 0..page.nodes.len() {
         let id = NodeId::from_index(i);
         let span_start: u32 = r.overrides.len() as u32;
@@ -8276,6 +8288,7 @@ fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
     // the copy the last resolve took against the runtime's.
     r.variant = rt.variant;
     r.is_text_styled_by_code = rt.is_text_styled_by_code;
+    r.is_touch_margin_written_by_code = rt.is_touch_margin_written_by_code;
     if full || r.scroll.len() != rt.scroll.len() {
         r.scroll.clone_from(&rt.scroll);
     } else {
