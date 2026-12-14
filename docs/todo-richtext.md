@@ -3555,6 +3555,8 @@ For goal 5, PROPOSED by Claude, not agreed:
     Input, Check, Radio, Toggle), beside `font_size=`. No new word. Not
     handed down: a Label inside a bold Button writes its own. A box with
     no text refuses them and names the boxes that take them.
+    - DECIDED 2026-12-13 (the user): "bold= italic= stay". The two
+      words stay words of every box that shows text.
   - SHIPPED (2026-12-13, Claude): a box whose `when` writes `bold=` or
     `italic=` (on the box or in its style) is measured in each font its
     `when`s can show it in and takes the widest and the tallest

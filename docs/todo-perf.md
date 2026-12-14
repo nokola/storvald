@@ -1422,6 +1422,36 @@ ideas, and what the code says:
       writes one.
     - Windows' and the packages' test jobs passed; the test job on Linux
       and macOS red as before (SV119).
+    - The user, 2026-12-13: "is the perf fix worth it?" ANSWERED by
+      Claude, not decided: not as a job of its own. The rise is 1,459
+      instructions at a page's open and 11,940 in its first frame,
+      nothing in a later frame, no allocation in a running page. The
+      fix would make the styled keys when code first writes a bold
+      (code can turn any box bold), the shape of the hidden `Check`
+      fix above, which lowered its count and raised two others by
+      1 %. In the pass: profile opening the controls page, and fix
+      only what one short change takes away.
+  - GitHub's run of `7bd5b7c` (2026-12-13: a picked Radio's dot in its
+    ring's rect, a task's box on its line, a tap on a task's words, the
+    hand over a link; [todo-richtext.md](todo-richtext.md) RT27 to
+    RT29), against `b22f283`: red.
+    - A list page's second first frame +0.40 % (8,644,134 to
+      8,678,649), the job's red; a list page's first frame +0.20 %
+      (17,447,356 to 17,481,847); the controls page's first frame
+      +0.17 % (4,284,906 to 4,292,161). Every other count moved by
+      0.06 % or less; a still frame and a slid frame the same.
+    - Cause, read from the per-function lists: one function alone,
+      `tree::Children::next` (the walk over a node's children). Its own
+      code is 76,740 to 111,303 instructions in the list page's second
+      first frame (+34,563 of the +34,515) and 19,308 to 28,728 in the
+      controls page's. The push did not touch `tree.rs` and added no
+      call of `children`, and no caller's count moved by more than
+      900. So the compiler made the same function about 1.47 times as
+      long a call; why is not found (its assembly was not read).
+    - For the pass: `#[inline]` on `Children::next` and on the two
+      functions it calls (`shown_from`, `sibling_after`), then read the
+      counts.
+    - The test jobs were still running when this was written.
 
 ## What is out there
 
