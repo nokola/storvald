@@ -1,4 +1,4 @@
-# `scroll_step` at commit a6da8fe13c6a45ab56076faea50d95c408a7390a: instructions by function, 3325842 in all.
+# `scroll_step` at commit de832aab0c83111d6535b58d580a2155613842f4: instructions by function, 3327054 in all.
 # A function's own code only: what it calls is counted at the called function.
 695994 gogo_ui::draw::walk'2
 636741 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -23,11 +23,11 @@
 12180 gogo_ui::draw::shows_a_part
 11658 <gogo_ui::runtime::Resolved>::push_override
 11443 core::slice::sort::shared::smallsort::small_sort_network::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
+11312 <gogo_ui::runtime::Resolved>::font
 10680 core::slice::sort::unstable::quicksort::quicksort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>'2
 10632 core::slice::sort::stable::drift::sort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 10302 gogo_ui::draw::walk::{closure#2}
 10267 core::slice::sort::unstable::quicksort::quicksort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
-10100 <gogo_ui::runtime::Resolved>::font
 9781 gogo_ui::runtime::shown_for_key
 9760 <gogo_ui::runtime::Resolved>::color_by_id
 9240 <gogo_ui::page::Value as core::cmp::PartialEq>::eq

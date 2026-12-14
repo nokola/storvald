@@ -1,4 +1,4 @@
-# `draw_list_of_list_page` at commit a6da8fe13c6a45ab56076faea50d95c408a7390a: instructions by function, 2688033 in all.
+# `draw_list_of_list_page` at commit de832aab0c83111d6535b58d580a2155613842f4: instructions by function, 2689245 in all.
 # A function's own code only: what it calls is counted at the called function.
 669506 gogo_ui::draw::walk'2
 557058 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -12,8 +12,8 @@
 13838 gogo_ui::draw::own_opacity
 12745 gogo_ui::runtime::deref
 12180 gogo_ui::draw::shows_a_part
+11312 <gogo_ui::runtime::Resolved>::font
 10302 gogo_ui::draw::walk::{closure#2}
-10100 <gogo_ui::runtime::Resolved>::font
 9781 gogo_ui::runtime::shown_for_key
 9760 <gogo_ui::runtime::Resolved>::color_by_id
 8080 gogo_ui::draw::text_align

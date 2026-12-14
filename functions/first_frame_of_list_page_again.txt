@@ -1,4 +1,4 @@
-# `first_frame_of_list_page_again` at commit a6da8fe13c6a45ab56076faea50d95c408a7390a: instructions by function, 8643237 in all.
+# `first_frame_of_list_page_again` at commit de832aab0c83111d6535b58d580a2155613842f4: instructions by function, 8646873 in all.
 # A function's own code only: what it calls is counted at the called function.
 1606900 <gogo_ui::page::Page>::kind_default::{closure#0}
 1318799 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -28,10 +28,10 @@
 50643 <gogo_ui::layout::Lay>::main_min
 39675 gogo_ui::runtime::ladder_node
 38662 <gogo_ui::tree::PlacedTree>::build
+33936 <gogo_ui::runtime::Resolved>::font
 33532 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
 33286 gogo_ui::runtime::ladder_motion_and_seat
 32642 <gogo_ui::layout::Lay>::content_min
-30300 <gogo_ui::runtime::Resolved>::font
 28624 <gogo_text::TextEngine>::measured_keyed
 25480 <gogo_ui::layout::Lay>::seat
 24770 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
@@ -114,7 +114,7 @@
 168 <alloc::raw_vec::RawVec<gogo_ui::page::When>>::grow_one
 166 <gogo_ui::layout::LayoutCache>::run
 166 gogo_ui::runtime::kind_visual_default
-158 0x000000000503c680
+158 0x0000000005042680
 157 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 150 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 149 <gogo_ui::runtime::Runtime>::compose_motion

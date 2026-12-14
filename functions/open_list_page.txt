@@ -1,4 +1,4 @@
-# `open_list_page` at commit a6da8fe13c6a45ab56076faea50d95c408a7390a: instructions by function, 1734177 in all.
+# `open_list_page` at commit de832aab0c83111d6535b58d580a2155613842f4: instructions by function, 1734555 in all.
 # A function's own code only: what it calls is counted at the called function.
 247116 _int_malloc
 159222 <gogo_ui::runtime::Watchers>::extend
@@ -13,8 +13,8 @@
 42199 free
 41300 alloc::fmt::format::format_inner
 33600 core::fmt::write
+33391 __memcmp_avx2_movbe
 33082 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
-33013 __memcmp_avx2_movbe
 32630 <gogo_ui::runtime::Runtime>::grow_pool
 31900 <gogo_ui::runtime::Runtime>::bind_slot
 27623 <core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<bool, <alloc::vec::Vec<bool>>::extend_trusted<core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>::{closure#0}>::{closure#0}>
@@ -104,7 +104,7 @@
 183 <turbodot::pages::PageStack>::pointer_to
 176 <turbodot::pages::PageUi>::new
 173 <gogo_ui::runtime::Runtime>::is_hook_playing_by_id
-172 0x000000000503c680
+172 0x0000000005042680
 165 <core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::page::NodeId>::from_index> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::traits::iterator::Iterator::find::check<gogo_ui::page::NodeId, &mut <gogo_ui::runtime::Runtime>::new::{closure#5}>::{closure#0}, core::ops::control_flow::ControlFlow<gogo_ui::page::NodeId>>
 161 <gogo_ui::runtime::Runtime>::play_action
 158 <turbodot::program::Program<storvald_perf::AppState>>::pointer
@@ -195,8 +195,8 @@
 3 <<turbodot::program::Program<storvald_perf::AppState>>::open::{closure#5} as core::ops::function::FnOnce<(&mut dyn turbodot::page::PageObject<storvald_perf::AppState>, &mut turbodot::page::Host<storvald_perf::AppState>)>>::call_once
 3 <<turbodot::program::Program<storvald_perf::AppState>>::open_over_top::{closure#0} as core::ops::function::FnOnce<(&mut dyn turbodot::page::PageObject<storvald_perf::AppState>, &mut turbodot::page::Host<storvald_perf::AppState>)>>::call_once
 3 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::new_signals_to_hear
-2 0x000000000503c430
-2 0x000000000503c4c0
+2 0x0000000005042430
+2 0x00000000050424c0
 2 <gogo_ui::runtime::Runtime>::play_entrances
 2 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::built
 2 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::hints_preload
