@@ -1,5 +1,7 @@
-//! Storvald's pages, run with no window: the pages, the bundled skills and
-//! the pages' code together.
+//! Storvald's skills page and about page, run with no window: the pages,
+//! the bundled skills and the pages' code together. The program is
+//! started on the skills page, with Home not under it (`program_on`);
+//! Home has its own tests (`home.rs`).
 
 use storvald::about_page::AboutPage;
 use storvald::skills::{self, Skill};
@@ -32,10 +34,11 @@ fn let_the_slides_end(program: &mut Program<AppState>) {
     panic!("a page is still on its way after a second");
 }
 
-/// Program after its first frame.
+/// Program open on the skills page, once that page has slid in.
 fn shown() -> Program<AppState> {
-    let mut program: Program<AppState> = storvald::program(false).expect("the pages can be shown");
+    let mut program: Program<AppState> = storvald::program_on(SkillsPage::default(), false).expect("the pages can be shown");
     frame(&mut program, 0.0);
+    let_the_slides_end(&mut program);
     program
 }
 

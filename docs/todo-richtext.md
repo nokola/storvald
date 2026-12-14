@@ -3983,6 +3983,32 @@ For goal 5, PROPOSED by Claude, not agreed:
   text engine whose bold is wider: the Label is as wide hovered as not.
   DESIGN, confidence medium.
   - DECIDED 2026-12-14 (the user): "fix SV159, then RT26". After SV159.
+  - FOUND by Claude 2026-12-14, before building: the first Way above
+    does not give what USER SEES asks. "The widest kept" keeps the
+    Label's box, and the words after the bold link still move inside
+    it. Three ways for a `Run`, each possible with the text engine
+    (parley 0.14 was read, nothing built: room added after letters by
+    `StyleProperty::LetterSpacing` over a range; a line ended at a
+    count of letters by `break_next_with_length`):
+    - A. The Label takes the room of its widest look. Its box never
+      changes, so nothing outside it moves; the words after the link
+      still jump when the mouse comes over it.
+    - B. The `Run` takes the room of its widest look: its regular
+      words are followed by the room its bold words would fill, a gap
+      of about 6 % of the link's width in a variable font. No word
+      moves. It is RT19's rule for a box, said of a `Run`.
+    - C. The `Run`'s regular letters stand where its bold letters
+      would: a little more room between its letters, no gap after
+      it. No word moves; the link reads looser than the words
+      around it.
+    PROPOSED by Claude, not agreed: B.
+    For a wrapped text (case 2), one way: the text is laid out in its
+    widest look first, and every other look ends its lines at the
+    same letters. No word changes line; the narrower look's lines end
+    a little before the box's edge. It needs a measure and a draw of
+    a text "with its lines ended as font F ends them", through
+    `TextMeasure` and `Draw::Text`.
+    Asked of the user 2026-12-14; not built.
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **RT27: A task's Check sits off its line of words.**
   RT25 makes a Markdown task a `Check` put where the task's mark is in

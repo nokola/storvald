@@ -1,9 +1,12 @@
 //! Storvald: an AI-first creative environment for games and apps.
 //!
 //! Storvald is in development (<https://github.com/nokola/storvald>). This
-//! version is one program, the `storvald` command, with two pages: the
-//! system skills it carries inside it, and what this version is.
+//! version is one program, the `storvald` command, with three pages:
+//! Home, the system skills it carries inside it, and what this version
+//! is.
 //!
+//! - [`home_page`]: the first page, a menu over stars
+//!   (`ui/home_page.gogo`).
 //! - [`skills`]: the skills, read from the `SKILL.md` files under
 //!   `skills/` when the program is built.
 //! - [`skills_page`]: the page that lists them (`ui/skills_page.gogo`).
@@ -16,17 +19,18 @@
 
 use std::path::PathBuf;
 
-use turbodot::Program;
+use turbodot::{IntoPage, Program};
 
 pub mod about_page;
 pub mod call;
+pub mod home_page;
 pub mod skills;
 pub mod skills_page;
 
 turbodot::built_pages!();
 
+use home_page::HomePage;
 use skills::Skill;
-use skills_page::SkillsPage;
 use turbodot::gogo::SizeEpx;
 
 /// Size window opens at, in epx.
@@ -49,7 +53,7 @@ impl AppState {
     }
 }
 
-/// Makes Storvald's pages, open on skills page, with no window.
+/// Makes Storvald's pages, open on Home, with no window.
 ///
 /// `does_follow_page_files`: true = debug build with its source folder
 /// follows the `.gogo` files, a save shows in running window. Test
@@ -57,8 +61,16 @@ impl AppState {
 ///
 /// Returns why pages cannot show.
 pub fn program(does_follow_page_files: bool) -> Result<Program<AppState>, String> {
+    program_on(HomePage::default(), does_follow_page_files)
+}
+
+/// As `program`, open on `first` in place of Home.
+///
+/// Needed by a test of one page: it starts on that page, with no page
+/// under it and no slide to wait out.
+pub fn program_on<P: IntoPage<AppState, Kind>, Kind>(first: P, does_follow_page_files: bool) -> Result<Program<AppState>, String> {
     let app: AppState = AppState { skills: skills::bundled() };
-    let mut program: Program<AppState> = if does_follow_page_files { Program::following_page_files(&ui::BUILT, app, SkillsPage::default())? } else { Program::new(&ui::BUILT, app, SkillsPage::default())? };
+    let mut program: Program<AppState> = if does_follow_page_files { Program::following_page_files(&ui::BUILT, app, first)? } else { Program::new(&ui::BUILT, app, first)? };
     for file in symbol_font_files() {
         if program.add_fallback_font_file(&file) {
             break;

@@ -112,10 +112,10 @@ no folder dialog, no sound, no setting it saves.
 
 | id | scope | status |
 |---|---|---|
-| MP1 | Buttons show a default, a hovered and a pressed look | <span style='color:red'>TODO</span> for Storvald's own Buttons in MP2; gogo's own default look is an open question (Q1) |
-| MP2 | Home: a game's look, a menu at the left whose buttons come in one after another, recent projects at the right | <span style='color:red'>TODO</span> |
-| MP3 | Home's backdrop: stars flying at the camera | <span style='color:red'>TODO</span> three ways weighed; PROPOSED: `Surface draw=commands` first |
-| MP4 | A music switch, and sound in TurboDot | <span style='color:red'>TODO</span> the switch is gogo; TurboDot plays no sound today (Q3) |
+| MP1 | Buttons show a default, a hovered and a pressed look | <span style='color:orange'>PENDING</span> - gogo's own default look, an open question (Q1); Storvald's own Buttons built 2026-12-14 (Claude) |
+| MP2 | Home: a game's look, a menu at the left whose buttons come in one after another, recent projects at the right | <span style='color:orange'>PENDING</span> - the three folder buttons do nothing but say so (MP5), the list has no row (MP6), the icon is a stand-in (Q11); the page built 2026-12-14 (Claude) |
+| MP3 | Home's backdrop: stars flying at the camera | <span style='color:orange'>PENDING</span> - a shader node as its own design, and stars that stop when the window is not in front; way A (`Surface draw=commands`) built 2026-12-14 (Claude) |
+| MP4 | A music switch, and sound in TurboDot | <span style='color:orange'>PENDING</span> - sound: TurboDot plays none (Q3), and the switch's side is not saved (MP6); the switch built 2026-12-14 (Claude) |
 | MP5 | "New Game", "New App" make a folder; "Open Existing" opens one | <span style='color:red'>TODO</span> TurboDot has no folder dialog (Q4) |
 | MP6 | Recent projects are kept between runs | <span style='color:red'>TODO</span> |
 | MP7 | An open project is a tab at the top; Home is the leftmost tab | <span style='color:red'>TODO</span> design in [todo-tabcontrol.md](todo-tabcontrol.md); PROPOSED there: a recipe from a `List` and a child page first, no new kind |
@@ -148,6 +148,11 @@ no folder dialog, no sound, no setting it saves.
   gogo (a plate, lighter under the mouse, darker when pressed)? It
   would change every app's Buttons that write no `background=`:
   FanRust has many, each an icon on a clear plate.
+  - SHIPPED (2026-12-14, Claude), Storvald's own: `QuietButton` and the
+    new `MenuButton` (`ui/look.gogo`) each write a hovered and a held
+    look and a `transition` of 0.08 s between them. Check:
+    `a_menu_button_looks_hovered_under_the_mouse_and_pressed_under_a_press`
+    (`crates/storvald/tests/home.rs`).
 
 - <span style='color:red'>TODO</span> **MP2: Home looks like a game: a menu at the left, recent projects at the right.**
   The user's parts: at the left an icon and the title "Storvald", the
@@ -163,6 +168,20 @@ no folder dialog, no sound, no setting it saves.
   - What comes first, and waits for nothing: the page, its looks, its
     animation, the switch, an empty list at the right, "System
     Skills". The three folder buttons wait for MP5.
+  - SHIPPED (2026-12-14, Claude): `ui/home_page.gogo` and
+    `src/home_page.rs`, the program's first page. "Open Existing" is
+    the third of four menu buttons (DECIDED by Claude, for the user's
+    review: Q2). "System Skills" opens the skills page, which slides
+    in and has a Back button. The three folder buttons write one line
+    under the menu: "Storvald cannot make or open a project's folder
+    yet. That is its next step." The icon is two circles, a stand-in
+    (Q11). Checks (`tests/home.rs`): the page opens with its menu;
+    the buttons come in one after the other; "System Skills" and
+    Back; the folder buttons' line; a picture test on a GPU
+    (`target/pictures/home_page.png`).
+  - FOUND while building: a staggered anim's last button ends at an
+    opacity of 0.9999999, not 1 (read through `look().get`). Nothing a
+    user sees; not looked into.
 
 - <span style='color:red'>TODO</span> **MP3: Home's backdrop is a field of stars flying at the camera.**
   The user: "Maybe pixel shader or something else that is new part of
@@ -187,6 +206,16 @@ no folder dialog, no sound, no setting it saves.
   and Home under a project tab draws none.
   Check for A: a test draws Home twice, a second apart, and the stars
   moved; a still frame of a project tab asks for no frame.
+  - SHIPPED (2026-12-14, Claude), way A: 520 stars, each a dot the
+    page's code writes (`HomePage::draw_surface`), the same at every
+    start. They fly while Home is drawn and stand still under the
+    skills page, which then asks for no frame (TurboDot runs no
+    `frame` of a covered page). A frame of Home
+    allocates nothing (`tests/allocations_home.rs`). Checks:
+    `the_stars_fly_in_view_and_stand_still_under_another_page`, the
+    picture test. Not built: stopping when the window is not in
+    front. Not measured: what the stars add to the time of the first
+    frame.
 
 - <span style='color:red'>TODO</span> **MP4: A music switch, and sound in TurboDot.**
   The user: "Music on/off toggle, similar to FanRust's toggles for
@@ -200,6 +229,11 @@ no folder dialog, no sound, no setting it saves.
   which crate plays it (a new dependency of TurboDot, behind a cargo
   feature as `ads` is).
   Until then the switch keeps its side and plays nothing.
+  - SHIPPED (2026-12-14, Claude): `widget SideSwitch`
+    (`ui/side_switch.gogo`), with no code of its own: a tap flips it,
+    a drag settles on the nearer side, Enter and Space flip it. While
+    it is on, Home says "Storvald has no music yet. The switch keeps
+    its side."
 
 - <span style='color:red'>TODO</span> **MP5: "New Game" and "New App" make a folder; "Open Existing" opens one.**
   The user: "New Game, New App both do the same - browse and create a
@@ -270,9 +304,10 @@ no folder dialog, no sound, no setting it saves.
   How, today: from `D:\repos\GitHub\storvald` run `cargo run -p
   storvald` (a debug build). Its window follows the files in
   `crates/storvald/ui/`: a save shows at once. The starting file is
-  the first page's, `ui/skills_page.gogo` today and
-  `ui/home_page.gogo` once MP2 is built; `ui/look.gogo` holds the
-  colors and the Button style every page shares.
+  the first page's, `ui/home_page.gogo` (since MP2 was built;
+  `ui/skills_page.gogo` before); `ui/look.gogo` holds the colors and
+  the Button styles every page shares, `ui/side_switch.gogo` the
+  music switch.
   The limit: a save can change how a node looks and where it is. A
   node added or taken away, or a new handler, needs the program built
   again (stop it, `cargo run -p storvald` again). A file with an
@@ -395,6 +430,8 @@ no folder dialog, no sound, no setting it saves.
   How should a Claude session get them?
 - Q10 (MP7): can a project open twice (two tabs), and do open tabs
   come back at the next start?
+- Q11 (MP2): which picture is Storvald's icon? Home shows two circles
+  in its place.
 
 ## Order proposed
 

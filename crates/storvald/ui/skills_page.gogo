@@ -1,6 +1,8 @@
-// The first page of Storvald: the system skills this program carries on
-// the left, the one that is picked on the right.
+// The system skills this program carries on the left, the one that is
+// picked on the right. Opened from Home's menu; Back and Esc return
+// there.
 uses "look.gogo"
+uses "sliding_page.gogo"
 
 // A skill's code in letters all one width, so text lined up in columns
 // with spaces stays lined up.
@@ -13,14 +15,7 @@ style SkillRow padding=10, corner_radius=6 {
     when selected background=$pick
 }
 
-// First page comes in over nothing, so it has no `on:show`. It comes
-// back from the left when the about page over it leaves.
-anim skillsBack {
-    skillsPage.translate.x from=-30, to=0, duration=0.2, easing=cubic_out
-    and skillsPage.opacity from=0, to=1, duration=0.16
-}
-
-View skillsPage background=$back, on:uncover=play(skillsBack) {
+View skillsPage .SlidingPage background=$back {
     Row width=fill, height=fill {
         Panel side width=260, height=fill, background=$side, padding=12 {
             Column spacing=10, width=fill, height=fill {
@@ -34,7 +29,10 @@ View skillsPage background=$back, on:uncover=play(skillsBack) {
                     }
                 }
                 Label carried text="", font_size=12, font_color=$dim
-                Button aboutButton .QuietButton text="About", on:activate=OpenAbout
+                Row spacing=8 {
+                    Button backButton .QuietButton text="Back", on:activate=GoBack
+                    Button aboutButton .QuietButton text="About", on:activate=OpenAbout
+                }
             }
         }
         Panel main width=fill, height=fill, padding=24 {

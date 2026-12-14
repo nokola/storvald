@@ -1,8 +1,8 @@
 //! The `storvald` command.
 //!
 //! Storvald is in development (<https://github.com/nokola/storvald>). A
-//! bare `storvald` opens its window on the system skills this program
-//! carries. It has no other command yet.
+//! bare `storvald` opens its window on Home, its menu. It has no other
+//! command yet.
 
 use std::process::ExitCode;
 
@@ -10,9 +10,9 @@ use storvald::call::Call;
 use turbodot::StartOptions;
 
 /// What the command says when asked for help or for its version.
-const NOTE: &str = concat!("storvald ", env!("CARGO_PKG_VERSION"), ": in development. A bare `storvald` opens a window that lists the system skills it carries.\nhttps://github.com/nokola/storvald");
+const NOTE: &str = concat!("storvald ", env!("CARGO_PKG_VERSION"), ": in development. A bare `storvald` opens a window with its Home menu and the system skills it carries.\nhttps://github.com/nokola/storvald");
 
-/// Opens window on skills page, stays until window is closed.
+/// Opens window on Home, stays until window is closed.
 ///
 /// Returns why pages or window could not show.
 fn window() -> Result<(), String> {

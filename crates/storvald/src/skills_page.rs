@@ -1,5 +1,5 @@
-//! First page: system skills on left, picked one on right. Picture:
-//! `ui/skills_page.gogo`.
+//! Skills page: system skills on left, picked one on right. Opened from
+//! Home. Picture: `ui/skills_page.gogo`.
 
 use turbodot::prelude::*;
 
@@ -64,6 +64,7 @@ impl Page<AppState> for SkillsPage {
                 }
             }
             Handler::OpenAbout => host.nav.go(AboutPage),
+            Handler::GoBack => host.nav.back(),
         }
     }
 }
