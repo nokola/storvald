@@ -3258,6 +3258,18 @@ For goal 5, PROPOSED by Claude, not agreed:
     thing to do 2 things' - not rusty. hmm". The variable file stays
     liked; the folder is not agreed: `font=` would then name a file in
     one place and a set of files in another.
+  - PROPOSED by Claude 2026-12-13, not agreed, the folder withdrawn:
+    `font=` names one file, always, and the language gets nothing new.
+    A real bold comes from (1) a variable font file, whose bold is
+    inside it; (2) code, where `add_face` under a key that has a face
+    adds a member, each file saying its own weight and slant; (3) a
+    system family, which brings its members. A font with one plain
+    face keeps the drawn bold. Left for the day a program needs a
+    family of separate files written in a `.gogo` file: a declared font
+    in the shape `text_theme` and `atlas` have (`font Reader { regular
+    = "…", bold = "…" }`, then `font = Reader`), the word `font` again
+    and no new keyword. To check before building: that gogo-text's
+    glyph cache draws a variable font at a weight.
 
 - P3 · <span style='color:lightgreen'>DONE</span> · **RT15: A value's isolate marks in the text code reads.**
   Today a sentence's `{$name}` is kept apart from the words around it
@@ -3469,6 +3481,16 @@ For goal 5, PROPOSED by Claude, not agreed:
     word to opt out only when someone needs the box to grow.
   - The user, 2026-12-13: "is it unexpected action as you propose? or
     good to have default? I'm thinking". Not agreed.
+  - Claude's answer 2026-12-13, not agreed: a good default, because it
+    is what happens today. Bold is drawn now, so a `when` that turns
+    words bold moves no box in any program; with a real face and no
+    room kept, those same files would start to jump. The rule in one
+    line: bold and italic are looks, as a color is, and a look never
+    moves a box; `font_size` is a size, and does. What a user can see
+    of it: a text a `when` can turn bold is a few pixels wider at rest
+    than its plain words (about 5 in 100), which shows only where a
+    plate hugs words that sit at its left; centered words, a Button's,
+    look as before. It lands with RT14 (no width differs until then).
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **RT20: Rich text has no recipe, no example to run and no card.**
   REFERENCE.md describes every rich-text feature, and the docs test
