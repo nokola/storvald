@@ -1539,6 +1539,35 @@ ideas, and what the code says:
     - The test jobs: Windows and the packages green (the packages job
       built `kira` and `rfd` on Ubuntu, with `libasound2-dev`); Linux
       and macOS red at the test step, as since SV119.
+  - RED 2026-12-14, push `de832aa` (a link's room and a wrapped
+    text's lines when a `when` turns them bold, RT26 in
+    `todo-richtext.md`): `leave_and_come_back` 100,362 to 100,572
+    instructions, +210, +0.21 % against the 0.2 % line. Every other
+    scenario is under the line; `still_frame` (1,653), `slide_frame`
+    (2,305) and `mouse_move` did not move, and no allocation count
+    moved.
+    - Cause as far as it is known: all 210 are in `memcmp`
+      (`__memcmp_avx2_movbe`, 2,091 to 2,301;
+      `storvald-perf functions-moved` names no other function). No
+      caller's count moved, so the same compares read more bytes, or
+      differ later. Which value is compared is NOT found: GitHub's
+      counts are by function, with no caller. What that push made
+      longer: `page::FontStyles` (4 text ids to 9), `TextFormat` (two
+      bools more), the text engine's `LaidFace` (a look more). A
+      derived `==` over one of them, turned into one `memcmp` by the
+      compiler, would read as this does.
+    - To find it at PF17's pass: the scenario under Valgrind with
+      callers (`--dump-instr=no --collect-jumps=no`, callgrind's
+      caller view) on a Linux machine, before and after.
+    - The other rises of that push, all under the line:
+      `first_frame_of_list_page_again` +3,636 (+0.04 %),
+      `first_frame_of_list_page` +2,424 (+0.01 %),
+      `compile_controls_page` +1,633 (+0.05 %), `scroll_step` and
+      `draw_list_of_list_page` +1,212 each (+0.04 %, +0.05 %).
+    - The test jobs of that push: Windows and the packages green;
+      Linux red at the test step, as since SV119; macOS cancelled.
+    - The push after it, `3d88b41` (Storvald's menu buttons): the
+      perf job is green.
 
 ## What is out there
 
