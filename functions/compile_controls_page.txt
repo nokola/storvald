@@ -1,12 +1,12 @@
-# `compile_controls_page` at commit 08e1ad465d5e628d53d2a7ac9dcedb915c7c6dab: instructions by function, 3009379 in all.
+# `compile_controls_page` at commit 54a3826fe40f13294e715ceca78d6b7e86e24a0d: instructions by function, 3008673 in all.
 # A function's own code only: what it calls is counted at the called function.
 274629 _int_malloc
-232030 __memcpy_avx_unaligned_erms
+232034 __memcpy_avx_unaligned_erms
 206504 <gogo_ui::page::PropKey>::from_word
 181618 gogo_ui::lexer::lex
 164945 <gogo_ui::compile::Compiler>::node_inner'2
-153983 _int_free_merge_chunk
-136729 __memcmp_avx2_movbe
+154001 _int_free_merge_chunk
+136135 __memcmp_avx2_movbe
 111463 <gogo_ui::parser::Parser>::items'2
 109455 free
 81919 <gogo_ui::page::Page>::intern
@@ -84,14 +84,14 @@
 2819 <gogo_ui::page::PropKey>::closed_words
 2644 <gogo_ui::compile::Compiler>::node_inner
 2422 core::ptr::drop_glue::<gogo_ui::lexer::Tok>
-2238 gogo_ui::compile::compile_keeping_numbers
+2234 gogo_ui::compile::compile_keeping_numbers
 2216 <alloc::vec::Vec<core::option::Option<gogo_ui::compile::WhenTmp>> as core::ops::drop::Drop>::drop
 1860 gogo_ui::runtime::deref
 1788 <gogo_ui::page::Page>::mark_text_styles
 1740 <gogo_ui::surface::SurfaceDraw>::of_by_id
-1677 <hashbrown::map::HashMap<alloc::string::String, gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA, std::hash::random::RandomState>>::insert
 1634 <hashbrown::raw::RawTable<(alloc::string::String, f32)>>::reserve_rehash::<hashbrown::map::make_hasher<alloc::string::String, f32, std::hash::random::RandomState>::{closure#0}>
 1616 core::ptr::drop_glue::<gogo_ui::compile::Compiled>
+1610 <hashbrown::map::HashMap<alloc::string::String, gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA, std::hash::random::RandomState>>::insert
 1569 <alloc::vec::Vec<alloc::string::String> as core::clone::Clone>::clone
 1479 <alloc::vec::Vec<alloc::vec::Vec<gogo_ui::page::NodeId>> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<alloc::vec::Vec<gogo_ui::page::NodeId>, core::iter::adapters::map::Map<core::slice::iter::Iter<alloc::vec::Vec<gogo_ui::compile::WhenTmp>>, <gogo_ui::compile::Compiler>::finish::{closure#17}>>>::from_iter
 1446 <alloc::vec::Vec<gogo_ui::page::Value> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::Value, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::page::Prop>, <gogo_ui::page::Page>::note_file_fonts::{closure#0}>, <gogo_ui::page::Page>::note_file_fonts::{closure#1}>>>::from_iter
@@ -109,7 +109,7 @@
 792 <alloc::raw_vec::RawVec<gogo_ui::atlas::Json>>::grow_one
 792 <alloc::raw_vec::RawVec<gogo_ui::compile::TmpNode>>::grow_one
 757 gogo_ui::page::palette_color
-713 <hashbrown::map::HashMap<alloc::string::String, (), std::hash::random::RandomState>>::insert
+698 <hashbrown::map::HashMap<alloc::string::String, (), std::hash::random::RandomState>>::insert
 690 <alloc::vec::Vec<gogo_ui::ast::AstItem> as core::clone::Clone>::clone'2
 673 <gogo_ui::compile::Compiler>::style_def
 672 <alloc::vec::Vec<gogo_ui::ast::AstValue> as core::clone::Clone>::clone
@@ -132,10 +132,10 @@
 410 <alloc::vec::Vec<gogo_ui::page::KindDefault>>::retain::<<gogo_ui::compile::Compiler>::theme::{closure#2}>
 396 <core::fmt::Formatter>::pad
 390 core::ptr::drop_glue::<gogo_ui::ast::AstValue>'2
-386 <gogo_ui::compile::Compiler>::palette_lookup
 380 <alloc::vec::Vec<gogo_ui::ast::AstItem> as core::ops::drop::Drop>::drop
 356 <gogo_ui::anim::Easing>::parse
 338 <gogo_ui::ast::AstNode>::stamp_origin
+330 <gogo_ui::compile::Compiler>::palette_lookup
 324 <gogo_ui::parser::Parser>::call
 318 <alloc::vec::Vec<gogo_ui::ast::AstNode> as core::clone::Clone>::clone
 315 <gogo_ui::compile::Compiler>::anim_ref
@@ -242,6 +242,7 @@
 12 __rustc::__rust_alloc_zeroed
 10 __glibc_morecore
 9 brk
+8 <<std::hash::random::RandomState>::new::KEYS::{K#0}::{closure#1} as core::ops::function::FnOnce<(core::option::Option<&mut core::option::Option<core::cell::Cell<(u64, u64)>>>,)>>::call_once
 8 <gogo_ui::compile::Compiler>::stop_value
 8 gogo_ui::placement::is_word
 6 munmap
