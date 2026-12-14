@@ -1509,6 +1509,30 @@ ideas, and what the code says:
       same; no allocation count moved. Round `inl1`: Storvald's full
       run 2,282, packages 1,937, FanRust's 2,938, all passed.
     - The test jobs were still running when this was written.
+  - GitHub's run of `db0db9a` (2026-12-14: a page asks for a folder or a
+    file, `host.sound` plays music;
+    [todo-storvald-masterplan.md](todo-storvald-masterplan.md) MP4 to
+    MP6), against `1464854`: red.
+    - A slid frame +0.66 % (2,290 to 2,305), a still frame +0.36 %
+      (1,647 to 1,653), leaving a page and coming back +0.23 %
+      (100,127 to 100,362). Every other count moved by 0.06 % or less.
+    - Cause, read from the per-function lists: the own code of
+      `Program::frame` (+4 a still frame, +6 a slid one) and of
+      `Program::carry_out_requests` (+2 a frame). The push gave what a
+      page gets with every call (`Host`) one more part, `sound`, a
+      reference written each time a `Host` is made, and made `Program`
+      bigger by the sound asks. The perf program builds TurboDot with
+      neither new feature, so no dialog's and no player's code is in
+      it. Not found: why `memcmp` is 7 instructions longer in a slid
+      frame and 105 in the leave and return (no compare was added).
+    - A way to take the frame's rise away, PROPOSED by Claude, not
+      agreed, since it changes what a page writes: `host.sound()` in
+      place of the field `host.sound`, made from the reference `Host`
+      already holds for `host.platform`. Six instructions a frame
+      against a field's shorter word.
+    - The test jobs: Windows and the packages green (the packages job
+      built `kira` and `rfd` on Ubuntu, with `libasound2-dev`); Linux
+      and macOS red at the test step, as since SV119.
 
 ## What is out there
 
