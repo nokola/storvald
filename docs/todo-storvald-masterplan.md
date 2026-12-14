@@ -239,6 +239,19 @@ no folder dialog, no sound, no setting it saves.
       - The user 2026-12-14, of the word proposed in SV165: "I like
         the reach idea, not sure of the word". The idea is liked; its
         word is open.
+    - DECIDED 2026-12-14 (the user): "go with touch_margin, build
+      it". gogo got the word `touch_margin=` (FanRust's
+      `docs/todo-storvald.md`, SV165), and Storvald's menu takes it:
+      `MenuButton` writes `touch_margin=7`, half the 14 between two
+      buttons. The buttons are the four plain Buttons they were,
+      where they were; the mouse is over one of them from 7 above the
+      first to 7 under the last, and a press between two presses the
+      nearer. The 7 is on every side, so a button also lights 7 left
+      and 7 right of its plate (this takes the place of the line
+      below, "no room at a button's left and right"). Check
+      (`tests/home.rs`):
+      `the_mouse_is_over_a_menu_button_all_the_way_down_the_menu`,
+      red with the word taken out of `MenuButton`.
     - DECIDED by Claude 2026-12-14, for the user's review: no room
       at a button's left and right. The mouse that crosses the menu
       moves up and down; room at the sides would light a button from

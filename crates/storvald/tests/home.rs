@@ -206,6 +206,54 @@ fn a_menu_button_looks_hovered_under_the_mouse_and_pressed_under_a_press() {
     assert_ne!(pressed, lying);
 }
 
+/// The menu's buttons take the mouse 7 past their plates, half the 14
+/// between two of them, so a mouse that crosses the menu is over one
+/// button all the way: from 7 above the first plate to 7 under the last,
+/// at every height, the one button whose plate is nearer is lit. No
+/// button moved or grew for it.
+///
+/// Needed because a mouse that moves fast over buttons with room between
+/// them lights none up while it is over that room, and the menu reads
+/// as slow.
+///
+/// Red when `MenuButton` loses its `touch_margin=7`.
+#[test]
+fn the_mouse_is_over_a_menu_button_all_the_way_down_the_menu() {
+    let mut program: Program<AppState> = shown();
+    run(&mut program, 1.0);
+    let plates: Vec<RectEpx> = BUTTONS.iter().map(|button| rect(&program, *button)).collect();
+    assert_eq!(plates.iter().map(|plate| (plate.x.0, plate.y.0, plate.w.0, plate.h.0)).collect::<Vec<_>>(), [(48.0, 142.0, 264.0, 52.0), (48.0, 208.0, 264.0, 52.0), (48.0, 274.0, 264.0, 52.0), (48.0, 340.0, 264.0, 52.0)], "the plates are where they are with no margin");
+
+    let lying: Option<Color_Straight_Srgb_4xU8_RGBA> = background(&program, BUTTONS[0]);
+    let x: turbodot::gogo::Epx = plates[0].x + plates[0].w * 0.5;
+    let lit_at = |program: &mut Program<AppState>, y: f32| -> Vec<usize> {
+        program.hover(PointEpx { x, y: turbodot::gogo::Epx(y) });
+        run(program, 1.0 / 60.0);
+        (0..4).filter(|at| background(program, BUTTONS[*at]) != lying).collect()
+    };
+    let (top, bottom): (f32, f32) = (plates[0].y.0 - 7.0, plates[3].y.0 + plates[3].h.0 + 7.0);
+    let mut y: f32 = top + 0.5;
+    while y < bottom {
+        // The button whose plate ends nearest above or starts nearest
+        // below: each takes 7 of the 14 between two plates.
+        let nearer: usize = plates.iter().position(|plate| y < plate.y.0 + plate.h.0 + 7.0).expect("y is above the last margin's end");
+        assert_eq!(lit_at(&mut program, y), [nearer], "at y {y}: the one button the mouse is over is lit");
+        y += 1.0;
+    }
+    assert_eq!(lit_at(&mut program, top - 1.0), [] as [usize; 0], "8 above the first plate");
+    assert_eq!(lit_at(&mut program, bottom + 1.0), [] as [usize; 0], "8 under the last plate");
+
+    // A press in the room between two plates presses the nearer button.
+    let between: PointEpx = PointEpx { x, y: plates[0].y + plates[0].h + turbodot::gogo::Epx(3.0) };
+    program.hover(between);
+    run(&mut program, 1.0 / 60.0);
+    let hovered: Option<Color_Straight_Srgb_4xU8_RGBA> = background(&program, BUTTONS[0]);
+    program.touch(Phase::Down, between, 9.0);
+    run(&mut program, 1.0 / 60.0);
+    assert!(background(&program, BUTTONS[0]) != hovered && background(&program, BUTTONS[0]) != lying, "pressed 3 under the first plate: the first button is held");
+    assert_eq!(background(&program, BUTTONS[1]), lying);
+}
+
 /// No look of Storvald blends under the mouse or under a press: a row
 /// of the recent projects and a small button (the skills page's
 /// "About") show the whole look one frame after, as a menu button

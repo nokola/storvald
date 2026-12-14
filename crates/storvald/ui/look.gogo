@@ -23,8 +23,10 @@ style QuietButton background=$rule, font_color=$ink, font_size=13, padding=8, co
     when held background=$pick
 }
 
-// A button of Home's menu: a see-through plate over the stars.
-style MenuButton width=264, height=52, background=#FFFFFF14, font_color=$ink, font_size=18, corner_radius=10 {
+// A button of Home's menu: a see-through plate over the stars. It takes
+// the mouse 7 past its plate, half the 14 between two of them: a mouse
+// that runs down the menu is over one button all the way.
+style MenuButton width=264, height=52, background=#FFFFFF14, font_color=$ink, font_size=18, corner_radius=10, touch_margin=7 {
     when hovered background=#FFFFFF2B
     when held background=$accent
 }
