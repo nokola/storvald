@@ -456,6 +456,25 @@ word_enum! {
 }
 
 word_enum! {
+    /// How a List lays out its rows (`picker.layout = Column` in a
+    /// `when`): the words a `layout` block takes.
+    Layout: Row = "Row", Column = "Column", Flow = "Flow", Tiles = "Tiles"
+}
+
+impl Layout {
+    /// The kind of box that lays out as this word says.
+    #[inline]
+    pub(crate) const fn kind(self) -> crate::page::Kind {
+        match self {
+            Layout::Row => crate::page::Kind::Row,
+            Layout::Column => crate::page::Kind::Column,
+            Layout::Flow => crate::page::Kind::Flow,
+            Layout::Tiles => crate::page::Kind::Tiles,
+        }
+    }
+}
+
+word_enum! {
     /// What a gradient does past its last stop (`repeat=`).
     GradientRepeat:
         /// `none`.
@@ -597,6 +616,7 @@ keys! {
     CELLS: Cells = Cells;
     ORIENTATION: Axis = Orientation;
     SELECT: Select = Select;
+    LAYOUT: Layout = Layout;
     FILL: GradientKind = GradientFill;
     REPEAT: GradientRepeat = GradientRepeat;
     LOADING: Loading = Loading;
@@ -640,7 +660,7 @@ mod tests {
     /// enum's own order must be that set's for each key it is written to.
     #[test]
     fn every_word_enum_has_its_keys_words_in_order() {
-        let cases: [(PropKey, &[&str]); 18] = [
+        let cases: [(PropKey, &[&str]); 19] = [
             (PropKey::Halign, Halign::WORDS),
             (PropKey::TextHalign, Halign::WORDS),
             (PropKey::Valign, Valign::WORDS),
@@ -654,6 +674,7 @@ mod tests {
             (PropKey::Cells, Cells::WORDS),
             (PropKey::Orientation, Axis::WORDS),
             (PropKey::Select, Select::WORDS),
+            (PropKey::Layout, Layout::WORDS),
             (PropKey::GradientFill, GradientKind::WORDS),
             (PropKey::GradientRepeat, GradientRepeat::WORDS),
             (PropKey::Loading, Loading::WORDS),

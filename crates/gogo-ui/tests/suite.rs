@@ -71,6 +71,7 @@ mod layout_rules;
 mod length_values;
 mod lexer_letters;
 mod line_boxes;
+mod list_layout;
 mod lists_and_items;
 mod locale;
 mod markdown;

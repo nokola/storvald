@@ -1129,6 +1129,13 @@ pub struct Compiler<'a> {
     /// Set by `automatic()` for the slot being compiled; `node()` moves it
     /// onto the TmpNode (GP33).
     pending_driver: Option<(String, f32, f32, String)>,
+    /// A List by its line and name, and whether its own line and style
+    /// left `width=` and `height=` unwritten: read before the List takes
+    /// the room of its scroll axis by default.
+    ///
+    /// Needed by the check of a `when` that turns a List's `layout` onto
+    /// its other axis: that axis' size must be written somewhere.
+    list_sizes_unwritten: Vec<(u32, StrId, bool, bool)>,
     /// (node, root path, min, max, state) rows awaiting arena lookups.
     pending_drivers: Vec<(NodeId, String, f32, f32, String)>,
     /// GP52 `behavior slider` rows awaiting arena ids.
@@ -1411,6 +1418,7 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         unnamed_instances: 0,
         widget_stack: Vec::new(),
         pending_driver: None,
+        list_sizes_unwritten: Vec::new(),
         pending_drivers: Vec::new(),
         pending_behaviors: Vec::new(),
         pending_follows: Vec::new(),
@@ -5853,6 +5861,10 @@ impl<'a> Compiler<'a> {
             self.error("G0054", line, "`selected=` in a `when` — a `when` answers a state, it sets none; `selected` changes by a tap, a key or code (`Runtime::set_state`), and `selected=true` on the node's own line is where it starts");
             return false;
         }
+        if !in_when && key == PropKey::Layout && kind == Kind::List {
+            self.error("G9017", line, "`layout=` on a List's line — a List says how its rows lie with a block that holds them: `layout Row { repeat … }`; a `when` or code changes it later (`picker.layout = Column`)");
+            return false;
+        }
         if in_when && key == PropKey::Draw && kind == Kind::Surface {
             self.error("G7015", line, "`draw=` in a `when` — how the program's code fills a Surface is fixed when the page is built (its name in the code has a type by it); write it on the Surface's own line");
             return false;
@@ -7713,6 +7725,7 @@ impl<'a> Compiler<'a> {
             // scroll axis' `max_*` cap (D124) bounds only that hug (on any
             // other size the cap would fight the viewport: refused whole).
             let horizontal = n.children.iter().any(|c| matches!(c, AstItem::Node(k) if k.type_word == "layout" && k.name.as_deref() == Some("Row")));
+            self.list_sizes_unwritten.push((n.line, tmp.node.name, tmp.node.placement.width == Len::Unset, tmp.node.placement.height == Len::Unset));
             let p = &mut tmp.node.placement;
             if horizontal {
                 if p.width == Len::Unset {
@@ -9325,6 +9338,50 @@ impl<'a> Compiler<'a> {
         }
     }
 
+    /// Checks each `when` that writes `list`'s `layout` word
+    /// (`picker.layout = Column`).
+    ///
+    /// Needed because two mistakes would build and show nothing: a
+    /// List with no `layout` block has no box to lay out another way,
+    /// and a List turned onto its other axis with no size written there
+    /// gets no room for a single row (a List takes the room of its
+    /// scroll axis by default for the layout its block writes, and for
+    /// that one alone).
+    fn check_layout_writes(&mut self, list: NodeId) {
+        let node: &Node = &self.page.nodes[list];
+        let (first, count): (u32, u32) = node.whens;
+        let (line, name): (u32, StrId) = (node.line, node.name);
+        let rows: Option<NodeId> = crate::layout::rows_box(&self.page, list);
+        let is_strip: bool = rows.is_some_and(|rows| self.page.nodes[rows].kind == Kind::Row);
+        let (is_width_unwritten, is_height_unwritten): (bool, bool) = self.list_sizes_unwritten.iter().find(|(l, n, _, _)| *l == line && *n == name).map_or((false, false), |(_, _, w, h)| (*w, *h));
+        let mut errors: Vec<(u32, String)> = Vec::new();
+        let whens: &[When] = &self.page.whens[first as usize..(first + count) as usize];
+        for w in whens {
+            let props: &[Prop] = &self.page.props[w.props.0 as usize..(w.props.0 + w.props.1) as usize];
+            let Some(to) = props.iter().find(|p| p.key == PropKey::Layout).and_then(|p| p.value.word(&self.page, PropKey::Layout)) else { continue };
+            if rows.is_none() {
+                errors.push((w.line, format!("`layout = {to}` on a List with no `layout` block — write the block, it says how the rows lie at the start and holds them: `layout Column {{ repeat … }}`")));
+                continue;
+            }
+            let to_strip: bool = to == "Row";
+            if to_strip == is_strip {
+                continue;
+            }
+            // The size along the axis the List scrolls on after the
+            // write: on the List's line or in its style, or in a `when`
+            // of the same state.
+            let (key, word, is_unwritten): (PropKey, &str, bool) = if to_strip { (PropKey::Width, "width", is_width_unwritten) } else { (PropKey::Height, "height", is_height_unwritten) };
+            let is_written_beside: bool = whens.iter().filter(|other| other.state == w.state && other.of == w.of).any(|other| self.page.props[other.props.0 as usize..(other.props.0 + other.props.1) as usize].iter().any(|p| p.key == key));
+            if is_unwritten && !is_written_beside {
+                let (was, now): (&str, &str) = if to_strip { ("down", "sideways") } else { ("sideways", "down") };
+                errors.push((w.line, format!("`layout = {to}` turns the List from scrolling {was} to scrolling {now}, and no `{word}` is written for it — write `{word} = fill` (or a size) beside it; a List takes the room of its scroll axis by itself only for the layout its `layout` block writes")));
+            }
+        }
+        for (line, message) in errors {
+            self.error_at(list.index(), "G9017", line, message);
+        }
+    }
+
     fn when(&mut self, w: &AstNode, kind: Kind) -> Option<WhenTmp> {
         let outer: u16 = self.enter_origin(w.origin);
         let tw: Option<WhenTmp> = self.when_inner(w, kind);
@@ -10270,6 +10327,7 @@ impl<'a> Compiler<'a> {
                 1 => {}
                 _ => self.error_at(i, "G9010", line, "a List holds exactly one `repeat` — its selection and rows are one roster"),
             }
+            self.check_layout_writes(list);
             for r in &repeats {
                 let mut roots = 0u32;
                 let mut root: Option<NodeId> = None;

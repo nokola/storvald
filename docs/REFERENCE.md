@@ -2656,6 +2656,49 @@ List picker select=many, spacing=4 {
   never warn themselves, conservative by design). A content-sized
   DEFAULT was rejected: it would un-scroll any list taller than its
   screen.
+- **`layout` changes while the page runs.** The block says how the rows
+  lie at the start. A `when` writes another layout on the List by its
+  name, and code writes one with `rt.set_prop(picker, prop::LAYOUT,
+  prop::Layout::Column)`; `clear_prop` takes the write back. The words
+  are the block's: `Row`, `Column`, `Flow`, `Tiles`.
+
+  ```kdl
+  arrangement side
+
+  View v {
+      List picker width=fill, height=36 {
+          empty { }
+          layout Row spacing=2 {
+              repeat tabs by $item.id {
+                  ListItem { Label text=$item.title }
+              }
+          }
+      }
+  }
+
+  when side {
+      picker.layout = Column
+      picker.width = 220
+      picker.height = fill
+  }
+  ```
+
+  The rows stay the nodes they are: the selection, the row that has the
+  keyboard and each row's key are kept, and only the places change. The
+  List scrolls on the new layout's axis; its offset on the other axis is
+  kept for the turn back. Three rules, each a build error (G9017):
+  - A List whose `layout` is written needs the block: a List with no
+    block has no box to lay out another way.
+  - `layout=` is never written on the List's own line: the block is
+    where a List says it.
+  - A write that turns the List onto its other axis (a strip into a
+    column, or back) needs a size for that axis: on the List's line, or
+    beside the write (`picker.height = fill`). A List takes the room of
+    its scroll axis by itself only for the layout its block writes.
+
+  The words on the block's line (`layout Tiles cols=3`) are the block's
+  kind's own: a List turned into another kind lays out with that kind's
+  defaults, and `spacing=` holds for each.
 - **`ListItem` is the row root, always** (G9011; anywhere else: G9013).
   It is the unit selection (`selected`), the focus cursor and taps attach
   to, and a drawn box like `Panel` (`background=`/`padding=`/`corner_radius=`
@@ -3826,7 +3869,7 @@ A key knows what its property holds.
 | `Color_Straight_Srgb_4xU8_RGBA` | `BACKGROUND`, `COLOR`, `BORDER_COLOR`, `FONT_COLOR`, `SELECTION_COLOR`, `stop_color(n)` | a color |
 | `ImageKey` | `SOURCE` | a picture's key, an atlas slice (`atlas::ANIMALS[3]`) |
 | `(f32, f32)` | `PIVOT`, `FROM`, `TO` | `(0.5, 0.5)`, a point of the box |
-| a word | `HALIGN` and `HORIZONTAL_ALIGNMENT` (`Halign`), `VALIGN` and `VERTICAL_ALIGNMENT` (`Valign`), `VISIBILITY` (`Visibility`), `FIT` (`Fit`), `TEXT_FIT` (`TextFit`), `TEXT_FLIP` (`TextFlip`), `ALLOW` (`Allow`), `BARS` (`Bars`), `CELLS` (`Cells`), `ORIENTATION` (`Axis`), `SELECT` (`Select`), `FILL` (`GradientKind`), `REPEAT` (`GradientRepeat`), `LOADING` (`Loading`), `SAMPLING` (`Sampling`), `MOUSE_BUTTONS` (`MouseButtons`) | `Halign::Right` |
+| a word | `HALIGN` and `HORIZONTAL_ALIGNMENT` (`Halign`), `VALIGN` and `VERTICAL_ALIGNMENT` (`Valign`), `VISIBILITY` (`Visibility`), `FIT` (`Fit`), `TEXT_FIT` (`TextFit`), `TEXT_FLIP` (`TextFlip`), `ALLOW` (`Allow`), `BARS` (`Bars`), `CELLS` (`Cells`), `ORIENTATION` (`Axis`), `SELECT` (`Select`), `LAYOUT` (`Layout`), `FILL` (`GradientKind`), `REPEAT` (`GradientRepeat`), `LOADING` (`Loading`), `SAMPLING` (`Sampling`), `MOUSE_BUTTONS` (`MouseButtons`) | `Halign::Right` |
 
 - A word's enum is in `prop` too, and its cases are the file's words:
   `visibility=space_only` is `Visibility::SpaceOnly`. The file's word

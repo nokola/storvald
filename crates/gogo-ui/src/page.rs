@@ -1241,6 +1241,11 @@ pub enum PropKey {
     TouchMarginRight,
     /// As `TouchMarginLeft`, for the bottom.
     TouchMarginBottom,
+    /// `picker.layout = Column` in a `when`, and from code: how a List
+    /// lays out its rows now, in place of the kind its `layout` block
+    /// writes (`layout Row { … }`). Never written on a List's own line:
+    /// the block is where a List says it.
+    Layout,
     Other(StrId),
 }
 
@@ -1375,6 +1380,7 @@ pub const WORDS: &[(&str, PropKey)] = &[
     ("touch_margin_top", PropKey::TouchMarginTop),
     ("touch_margin_right", PropKey::TouchMarginRight),
     ("touch_margin_bottom", PropKey::TouchMarginBottom),
+    ("layout", PropKey::Layout),
 ];
 
 impl PropKey {
@@ -1433,6 +1439,7 @@ impl PropKey {
             PropKey::Cells => Some(&["lattice", "natural"]),
             PropKey::Orientation => Some(&["horizontal", "vertical"]),
             PropKey::Select => Some(&["one", "many", "off"]),
+            PropKey::Layout => Some(&["Row", "Column", "Flow", "Tiles"]),
             PropKey::TouchTarget | PropKey::KeyboardTarget => Some(&["off"]),
             PropKey::GradientFill => Some(&["linear", "radial", "conic"]),
             PropKey::GradientRepeat => Some(&["none", "repeat", "mirror"]),
@@ -1703,7 +1710,7 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         Kind::Check | Kind::Radio => &[BOX, PLATE, PADDING, TEXT, PRESS, &[PropKey::SelectedProp]],
         Kind::Toggle => &[BOX, PLATE, PADDING, TEXT, PRESS, &[PropKey::SelectedProp, PropKey::Value]],
         Kind::Choice => &[BOX, &[PropKey::Value, PropKey::Spacing]],
-        Kind::List => &[BOX, PLATE, PADDING, &[PropKey::Select, PropKey::Spacing, PropKey::Bars]],
+        Kind::List => &[BOX, PLATE, PADDING, &[PropKey::Select, PropKey::Spacing, PropKey::Bars, PropKey::Layout]],
         // Its words' size and color, and the room between its blocks; its
         // font is a box's word.
         Kind::Document => &[BOX, PLATE, PADDING, &[PropKey::FontSize, PropKey::FontColor, PropKey::Spacing, PropKey::Bars, PropKey::SelectionColor, PropKey::TextTheme]],

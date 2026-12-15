@@ -44,7 +44,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::locale::Locale;
 use crate::page::*;
-use crate::prop::{self, Allow, Bars, Cells, PropValue};
+use crate::prop::{self, Allow, Bars, Cells, Layout, PropValue};
 use crate::frame::Frame;
 use crate::draw::TextAlign;
 use crate::rich::{FormatId, LineBox, RichStr};
@@ -805,8 +805,14 @@ pub(crate) fn layout_reads(key: PropKey) -> bool {
                 | PropKey::RowSpan
                 | PropKey::RowHeight
                 | PropKey::SeatOf
+                | PropKey::Layout
         )
 }
+
+/// What `Lay::grid_measure` gives: a Grid's column tracks, each column's
+/// least width, its rows, each row's written height, each row's least
+/// height, and its cells.
+type GridMeasure = (Vec<Len>, Vec<Epx>, Vec<NodeId>, Vec<Len>, Vec<Epx>, Vec<GridCell>);
 
 /// Which axis a stack runs on.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1028,6 +1034,12 @@ impl<'a> Lay<'a> {
 
     fn node(&self, id: NodeId) -> &Node {
         &self.page.nodes[id]
+    }
+
+    /// `laying_kind` of `id` in this pass.
+    #[inline]
+    fn laying_kind(&self, id: NodeId) -> Kind {
+        laying_kind(self.page, self.res, id)
     }
 
     fn placement(&self, id: NodeId) -> &Placement {
@@ -1552,7 +1564,7 @@ impl<'a> Lay<'a> {
         let node = self.node(id);
         let inset = self.inner_inset(id);
         let inner_w = avail_w.map(|w| (w - inset[0] - inset[2]).max(Epx(0.0)));
-        let (cw, ch) = match node.kind {
+        let (cw, ch) = match self.laying_kind(id) {
             Kind::Label => {
                 let (w, h) = self.text_extent(id, self.shown_text(id), avail_w, inset[0] + inset[2]);
                 // A `clip_text=true` label demands no width — it cuts
@@ -1614,7 +1626,7 @@ impl<'a> Lay<'a> {
             Kind::List => {
                 let full = self.stack_min(id, Axis::Y, inner_w);
                 let p = self.placement(id);
-                let horizontal = list_is_row(self.page, id);
+                let horizontal = list_is_row(self.page, self.res, id);
                 let scroll_hug = if horizontal { matches!(p.width, Len::Hug(_)) } else { matches!(p.height, Len::Hug(_)) };
                 if scroll_hug {
                     // `height=hug` (D123): the box IS the content — chosen
@@ -1998,7 +2010,7 @@ impl<'a> Lay<'a> {
     fn placing_parent_kind(&self, id: NodeId) -> Option<Kind> {
         let mut parent = self.node(id).parent;
         while parent != NO_NODE && parent.index() < self.page.nodes.len() {
-            let kind = self.node(parent).kind;
+            let kind = self.laying_kind(parent);
             if !matches!(kind, Kind::GridRow | Kind::Repeat) {
                 return Some(kind);
             }
@@ -2128,7 +2140,7 @@ impl<'a> Lay<'a> {
         // Only a box that holds something asks where its content starts.
         let rect: RectEpx = if self.res.children(self.page, id).next().is_some() { self.content_frame(id, rect) } else { rect };
         let inner = self.inner_of(id, rect);
-        let kind = self.node(id).kind;
+        let kind = self.laying_kind(id);
         if places_each_child_alone(kind) {
             let mut children = self.visible_children(id);
             let Some(first) = children.next() else { return };
@@ -2217,7 +2229,7 @@ impl<'a> Lay<'a> {
                 continue;
             }
             let mut p = *self.placement(*c);
-            image_center_default(self.node(id).kind, node.kind, &mut p);
+            image_center_default(self.laying_kind(id), node.kind, &mut p);
             // The cross axis is a free axis; the main axis is the slot. The
             // cross measure is taken at the width the child got.
             // `hug(n)` (GP34): the slot shares the leftover, the BOX
@@ -2477,7 +2489,10 @@ impl<'a> Lay<'a> {
     /// where it stands at offset 0, like what a Scroll holds
     /// (`Lay::panned`).
     fn place_list(&mut self, id: NodeId, inner: RectEpx) {
-        let horizontal = list_is_row(self.page, id);
+        // A file's `when` that writes `layout` on such a List does not
+        // build (G9017); a code write is found here.
+        debug_assert!(rows_box(self.page, id).is_some() || Layout::read(self.res, self.page, id, PropKey::Layout).is_none(), "code wrote `layout` on a List with no `layout` block: the List has no box to lay out another way, so the write shows nothing. Write the block in the file: `layout Column {{ repeat … }}`");
+        let horizontal = list_is_row(self.page, self.res, id);
         // bars= (D138): the words a Scroll takes; an overflowing axis
         // reserves the bar's lane unless `never` (the AUTO mode).
         let held: bool = match lane_of(Bars::read(self.res, self.page, id, PropKey::Bars)) {
@@ -2525,7 +2540,7 @@ impl<'a> Lay<'a> {
             if n.kind == Kind::ListItem {
                 continue;
             }
-            if n.kind == Kind::Row && self.res.children(self.page, c).any(|g| self.node(g).kind == Kind::Repeat) {
+            if self.laying_kind(c) == Kind::Row && self.res.children(self.page, c).any(|g| self.node(g).kind == Kind::Repeat) {
                 continue;
             }
             let (cw, ch) = self.child_extent(c, inner_w);
@@ -2611,7 +2626,7 @@ impl<'a> Lay<'a> {
     /// equally over the hug tracks/rows it covers (fill next; an
     /// all-fixed span clips — fixed is fixed; the shipped GogoGrid
     /// `_base_sizes`).
-    fn grid_measure(&self, id: NodeId, inner_w: Option<Epx>) -> (Vec<Len>, Vec<Epx>, Vec<NodeId>, Vec<Len>, Vec<Epx>, Vec<GridCell>) {
+    fn grid_measure(&self, id: NodeId, inner_w: Option<Epx>) -> GridMeasure {
         let spacing = self.spacing(id);
         let tracks = self.grid_tracks(id);
         let rows: Vec<NodeId> = self.visible_children(id).collect();
@@ -2896,7 +2911,7 @@ pub fn scroll_axes_of(page: &Page, res: &Resolved, id: NodeId) -> (bool, bool) {
             // A List self-scrolls on its layout's axis (D121/D128): a
             // `layout Row` strip pans sideways, everything else scrolls
             // down; statics pan with the rows either way.
-            return if list_is_row(page, id) { (true, false) } else { (false, true) };
+            return if list_is_row(page, res, id) { (true, false) } else { (false, true) };
         }
         if let Some(allow) = Allow::read(res, page, id, PropKey::Allow) {
             return match allow {
@@ -3824,6 +3839,155 @@ impl LayoutCache {
     }
 }
 
+/// Visible nodes laid out WHOLLY outside `viewport` that the file did not
+/// park there on purpose — the topmost such node of each subtree, so the
+/// list stays short. Needed because a layout rule that grows a box can
+/// shove its bottom- or right-anchored children past the screen edge while
+/// a pixel diff of a dark page barely moves (the toolbar vanished and the
+/// parity mean read 0.26 %, user-caught 2026-08-30): the parity run counts
+/// these per page and a count that grew is a failure. "On purpose" = the
+/// node left through a side it hangs past by a NEGATIVE margin (the
+/// fullscreen tile parked at `margin_right=-80`); its subtree is parked
+/// with it. Gone/hidden subtrees and a Scroll's content (meant to run past
+/// the viewport) never count.
+/// A List whose rows sit in a `layout Row` strip — the one form that
+/// pans sideways (D128). The strip is the Row child holding the repeat.
+/// Whether a scrolling box holds its bar's lane, as far as its `bars=`
+/// word alone says: `never` holds none; `always` and `reserve` hold it on
+/// every axis the box scrolls, with nothing overflowing too (GP36).
+///
+/// Needed so a Scroll and a List read the word the same way, and so the
+/// content keeps its width when a bar comes or goes under `reserve`.
+///
+/// Returns `None` for no word or `auto`: the lane is held while the
+/// content overflows, which the caller measures.
+fn lane_of(mode: Option<Bars>) -> Option<bool> {
+    match mode {
+        Some(Bars::Never) => Some(false),
+        Some(Bars::Always | Bars::Reserve) => Some(true),
+        Some(Bars::Auto) | None => None,
+    }
+}
+
+fn list_is_row(page: &Page, res: &Resolved, id: NodeId) -> bool {
+    rows_box(page, id).is_some_and(|rows| laying_kind(page, res, rows) == Kind::Row)
+}
+
+/// The box a List's `layout` block makes (`layout Row { repeat … }`): the
+/// List's child that holds its `repeat`.
+///
+/// Returns `None` for a List with no `layout` block: its `repeat` is its
+/// own child, and its rows stack down.
+pub(crate) fn rows_box(page: &Page, list: NodeId) -> Option<NodeId> {
+    page.children(list).find(|c| matches!(page.nodes[*c].kind, Kind::Row | Kind::Column | Kind::Flow | Kind::Tiles) && page.children(*c).any(|g| page.nodes[g].kind == Kind::Repeat))
+}
+
+/// The kind a box lays out what it holds as: its own, for every box but
+/// one. The box a List's `layout` block makes lays out as the List's
+/// `layout` word says now, when a `when` or code wrote one
+/// (`picker.layout = Column`).
+///
+/// Needed so a List turns from a strip into a column with its rows kept:
+/// the rows' box stays the node it is, and only how it places them
+/// changes.
+///
+/// Costs a box that is no Row, Column, Flow or Tiles one compare, and one
+/// of those outside a List two.
+#[inline]
+pub(crate) fn laying_kind(page: &Page, res: &Resolved, id: NodeId) -> Kind {
+    let node: &Node = &page.nodes[id];
+    if !matches!(node.kind, Kind::Row | Kind::Column | Kind::Flow | Kind::Tiles) || node.parent == NO_NODE || page.nodes[node.parent].kind != Kind::List {
+        return node.kind;
+    }
+    written_rows_kind(page, res, node.parent, id)
+}
+
+/// `laying_kind` of a Row, Column, Flow or Tiles that is a List's child.
+#[inline(never)]
+fn written_rows_kind(page: &Page, res: &Resolved, list: NodeId, id: NodeId) -> Kind {
+    if !page.children(id).any(|g| page.nodes[g].kind == Kind::Repeat) {
+        return page.nodes[id].kind;
+    }
+    Layout::read(res, page, list, PropKey::Layout).map_or(page.nodes[id].kind, Layout::kind)
+}
+
+/// The D123 no-height nudge (the addon's runtime `starved` flag): the
+/// viewport Lists whose rows got less than one row's room — usually a
+/// hug ancestor starved one (a hug parent asks for minimums, and a
+/// viewport's minimum is its fixed content only). The fix is the
+/// author's: `height=` (a sized box) or `height=hug` (the content
+/// shape) — hug lists are content-sized on purpose and never starve.
+pub fn starved(page: &Page, f: Frame<'_>, rt: &crate::runtime::Runtime) -> Vec<NodeId> {
+    let (res, rects): (&Resolved, &[RectEpx]) = (f.look(), f.rects());
+    let mut out = Vec::new();
+    for i in 0..page.nodes.len() {
+        let id = NodeId::from_index(i);
+        if page.nodes[i].kind != Kind::List || res.gone(page, id) || res.hidden(page, id) {
+            continue;
+        }
+        let hugged = if list_is_row(page, res, id) { matches!(res.placement[i].width, Len::Hug(_)) } else { matches!(res.placement[i].height, Len::Hug(_)) };
+        if hugged {
+            continue;
+        }
+        // Statics' laid heights come off the box; a row's rect keeps its
+        // natural stacked height (the content frame never squeezes it),
+        // so the first row IS one row's ask.
+        let rows = rt.list_rows(page, id);
+        let mut fixed: Epx = Epx::ZERO;
+        for c in res.children(page, id) {
+            let n = &page.nodes[c];
+            if matches!(n.kind, Kind::Repeat | Kind::ListItem) || res.gone(page, c) {
+                continue;
+            }
+            fixed += rects[c].h;
+        }
+        let room = rects[i].h - fixed;
+        let ask = rows.first().map(|r| rects[*r].h).unwrap_or(Epx(1.0)).max(Epx(1.0));
+        if room + Epx(0.01) < ask {
+            out.push(id);
+        }
+    }
+    out
+}
+
+/// The nodes laid out fully outside `viewport` on frame `f` (a debug walk).
+pub fn offscreen(page: &Page, f: Frame<'_>, viewport: RectEpx) -> Vec<NodeId> {
+    let mut out: Vec<NodeId> = Vec::new();
+    if !page.nodes.is_empty() {
+        offscreen_walk(page, f.look(), f.rects(), viewport, NodeId::new(0), &mut out);
+    }
+    out
+}
+
+fn offscreen_walk(page: &Page, res: &Resolved, rects: &[RectEpx], vp: RectEpx, id: NodeId, out: &mut Vec<NodeId>) {
+    if res.gone(page, id) || res.hidden(page, id) {
+        return;
+    }
+    let r = rects[id];
+    if r.w > Epx(0.0) && r.h > Epx(0.0) {
+        let m = res.placement[id].margin;
+        let neg = |m: Option<Epx>| m.is_some_and(|v| v < Epx::ZERO);
+        let left = r.x + r.w <= vp.x;
+        let right = r.x >= vp.x + vp.w;
+        let top = r.y + r.h <= vp.y;
+        let bottom = r.y >= vp.y + vp.h;
+        if left || right || top || bottom {
+            let parked = (left && neg(m[0])) || (right && neg(m[2])) || (top && neg(m[1])) || (bottom && neg(m[3]));
+            if !parked {
+                out.push(id);
+            }
+            // The subtree follows its topmost box either way.
+            return;
+        }
+    }
+    if page.nodes[id].kind == Kind::Scroll {
+        return;
+    }
+    for c in page.children(id) {
+        offscreen_walk(page, res, rects, vp, c as NodeId, out);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4081,116 +4245,5 @@ mod tests {
         let res = resolve(&c.page, &rt);
         let r = layout(&c.page, &res, RectEpx::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance);
         assert_eq!(rect(&c.page, &r, "bar").w, Epx(100.0));
-    }
-}
-
-/// Visible nodes laid out WHOLLY outside `viewport` that the file did not
-/// park there on purpose — the topmost such node of each subtree, so the
-/// list stays short. Needed because a layout rule that grows a box can
-/// shove its bottom- or right-anchored children past the screen edge while
-/// a pixel diff of a dark page barely moves (the toolbar vanished and the
-/// parity mean read 0.26 %, user-caught 2026-08-30): the parity run counts
-/// these per page and a count that grew is a failure. "On purpose" = the
-/// node left through a side it hangs past by a NEGATIVE margin (the
-/// fullscreen tile parked at `margin_right=-80`); its subtree is parked
-/// with it. Gone/hidden subtrees and a Scroll's content (meant to run past
-/// the viewport) never count.
-/// A List whose rows sit in a `layout Row` strip — the one form that
-/// pans sideways (D128). The strip is the Row child holding the repeat.
-/// Whether a scrolling box holds its bar's lane, as far as its `bars=`
-/// word alone says: `never` holds none; `always` and `reserve` hold it on
-/// every axis the box scrolls, with nothing overflowing too (GP36).
-///
-/// Needed so a Scroll and a List read the word the same way, and so the
-/// content keeps its width when a bar comes or goes under `reserve`.
-///
-/// Returns `None` for no word or `auto`: the lane is held while the
-/// content overflows, which the caller measures.
-fn lane_of(mode: Option<Bars>) -> Option<bool> {
-    match mode {
-        Some(Bars::Never) => Some(false),
-        Some(Bars::Always | Bars::Reserve) => Some(true),
-        Some(Bars::Auto) | None => None,
-    }
-}
-
-fn list_is_row(page: &Page, id: NodeId) -> bool {
-    page.children(id).any(|c| page.nodes[c].kind == Kind::Row && page.children(c).any(|g| page.nodes[g].kind == Kind::Repeat))
-}
-
-/// The D123 no-height nudge (the addon's runtime `starved` flag): the
-/// viewport Lists whose rows got less than one row's room — usually a
-/// hug ancestor starved one (a hug parent asks for minimums, and a
-/// viewport's minimum is its fixed content only). The fix is the
-/// author's: `height=` (a sized box) or `height=hug` (the content
-/// shape) — hug lists are content-sized on purpose and never starve.
-pub fn starved(page: &Page, f: Frame<'_>, rt: &crate::runtime::Runtime) -> Vec<NodeId> {
-    let (res, rects): (&Resolved, &[RectEpx]) = (f.look(), f.rects());
-    let mut out = Vec::new();
-    for i in 0..page.nodes.len() {
-        let id = NodeId::from_index(i);
-        if page.nodes[i].kind != Kind::List || res.gone(page, id) || res.hidden(page, id) {
-            continue;
-        }
-        let hugged = if list_is_row(page, id) { matches!(res.placement[i].width, Len::Hug(_)) } else { matches!(res.placement[i].height, Len::Hug(_)) };
-        if hugged {
-            continue;
-        }
-        // Statics' laid heights come off the box; a row's rect keeps its
-        // natural stacked height (the content frame never squeezes it),
-        // so the first row IS one row's ask.
-        let rows = rt.list_rows(page, id);
-        let mut fixed: Epx = Epx::ZERO;
-        for c in res.children(page, id) {
-            let n = &page.nodes[c];
-            if matches!(n.kind, Kind::Repeat | Kind::ListItem) || res.gone(page, c) {
-                continue;
-            }
-            fixed += rects[c].h;
-        }
-        let room = rects[i].h - fixed;
-        let ask = rows.first().map(|r| rects[*r].h).unwrap_or(Epx(1.0)).max(Epx(1.0));
-        if room + Epx(0.01) < ask {
-            out.push(id);
-        }
-    }
-    out
-}
-
-/// The nodes laid out fully outside `viewport` on frame `f` (a debug walk).
-pub fn offscreen(page: &Page, f: Frame<'_>, viewport: RectEpx) -> Vec<NodeId> {
-    let mut out: Vec<NodeId> = Vec::new();
-    if !page.nodes.is_empty() {
-        offscreen_walk(page, f.look(), f.rects(), viewport, NodeId::new(0), &mut out);
-    }
-    out
-}
-
-fn offscreen_walk(page: &Page, res: &Resolved, rects: &[RectEpx], vp: RectEpx, id: NodeId, out: &mut Vec<NodeId>) {
-    if res.gone(page, id) || res.hidden(page, id) {
-        return;
-    }
-    let r = rects[id];
-    if r.w > Epx(0.0) && r.h > Epx(0.0) {
-        let m = res.placement[id].margin;
-        let neg = |m: Option<Epx>| m.is_some_and(|v| v < Epx::ZERO);
-        let left = r.x + r.w <= vp.x;
-        let right = r.x >= vp.x + vp.w;
-        let top = r.y + r.h <= vp.y;
-        let bottom = r.y >= vp.y + vp.h;
-        if left || right || top || bottom {
-            let parked = (left && neg(m[0])) || (right && neg(m[2])) || (top && neg(m[1])) || (bottom && neg(m[3]));
-            if !parked {
-                out.push(id);
-            }
-            // The subtree follows its topmost box either way.
-            return;
-        }
-    }
-    if page.nodes[id].kind == Kind::Scroll {
-        return;
-    }
-    for c in page.children(id) {
-        offscreen_walk(page, res, rects, vp, c as NodeId, out);
     }
 }

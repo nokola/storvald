@@ -3242,6 +3242,33 @@ Wrong:
 Column { layout Flow { Label a text="x" } }
 ```
 
+The same code covers a List's `layout` written after the page is built
+(`picker.layout = Column` in a `when`): the List must have a `layout`
+block, the word is never written on the List's own line, and a write
+that turns a strip into a column (or a column into a strip) needs a size
+for the axis the List then scrolls on.
+
+Wrong: the List scrolls down after the write, and no `height` is
+written for it.
+
+```kdl error=G9017
+arrangement side
+
+View v {
+    List picker {
+        empty { }
+        layout Row {
+            repeat tabs by $item.id { ListItem { Label text=$item.title } }
+        }
+    }
+}
+
+when side { picker.layout = Column }
+```
+
+Right: `picker.height = fill` beside the write, or `height=` on the
+List's line.
+
 ## G9018 — a `repeat` inside another repeat's row
 
 Code fills a repeat by its name, once for the page. Inside another
