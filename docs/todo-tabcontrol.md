@@ -1199,6 +1199,13 @@ that one failure, twice (workspace run and packages run).
        box opens its tabs again from the program's state); a page
        under a fullscreen page still runs its layout step each frame
        (`frame_pages`' first loop), as before.
+    7. FOUND building it (TB15's rule was wrong): TB15 stopped a
+       Tabs' key "under a page that takes every touch", and a child
+       page is such a page, so Ctrl+W never reached the `Tabs` once the
+       tab's page sat in a box under the strip. The rule moved from
+       `Pages::key` to `Program::tabs_key`, which knows child pages:
+       pages are asked topmost first, and the asking stops under a
+       page of the BACK STACK that takes every touch.
 
 - P1 · <span style='color:red'>TODO</span> · **TB17: Storvald's window shows Home and each open project as a tab.**
   Master plan MP7. A `Tabs` on top of Storvald's window, Home's tab
