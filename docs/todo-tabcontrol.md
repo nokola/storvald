@@ -70,6 +70,19 @@ sub-line.
   Check: Storvald's window with a Home tab and a project tab, built the
   chosen way.
   DESIGN, confidence medium.
+  - The user 2026-12-14: "for tabs view - what is the ideal long-term
+    ergonomic/performant/easy to read write restyle way?". Claude's
+    answer, PROPOSED, not agreed: the end state is Design C (a
+    `TabStrip` widget written in gogo, shipped by TurboDot, restyled by
+    its styles as any widget; the content a `ChildPage`; no `Tabs`
+    kind). The first step changes from the recommendation below: write
+    the strip as a `widget` with code in a file of Storvald's own from
+    day one (`uses` by a path works today), so the page's file says
+    `TabStrip` at once and the later move into TurboDot is a move of
+    that file plus the road for a crate to ship a `.gogo` file. Fixed
+    tabs keep `choice` and `Radio`, with the strip's `Tab` style. Not
+    compiled; whether a widget's code can feed a `repeat` in its body
+    was not checked.
 
 ### Design A — a recipe: no new kind
 
@@ -248,6 +261,16 @@ Breaks: none for Design A. TB5 changes one handler's shape (below).
   Check: a project tab left and picked again shows the same file and
   the same scroll place.
   DESIGN, confidence medium.
+  - PROPOSED 2026-12-14 (Claude, in the same answer; not agreed): the
+    end state is a fourth way, a hidden tab's page ASLEEP: one box keeps
+    its pages by key and shows one (NEW, a call such as
+    `nav.show_child_page(box, key, make)`); a page not shown keeps its
+    nodes, scroll place and caret, gets no `frame`, is not asked
+    `needs_frames` (TB4), and the engine frees it when memory is low, as
+    it frees cached pages; a freed tab is made again from the program's
+    state. Way 1 stays the step that works today. Against: memory a
+    hidden tab until it is freed; the engine work is new. Whether a
+    child page can be a `CachedPage` today is still not checked.
 
 - P2 · <span style='color:red'>TODO</span> · **TB4: A hidden child page's `frame` runs every frame.**
   `Program::frame_pages` (`crates/turbodot/src/program.rs`) calls
