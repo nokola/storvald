@@ -1,13 +1,13 @@
-# `draw_list_of_list_page` at commit d30a14e76155ba175ee433977993bf76dd436e85: instructions by function, 2689663 in all.
+# `draw_list_of_list_page` at commit fca352b8650b05f69fbd006b671d22a869c101c8: instructions by function, 2690818 in all.
 # A function's own code only: what it calls is counted at the called function.
-669912 gogo_ui::draw::walk'2
+670426 gogo_ui::draw::walk'2
 557058 <gogo_ui::page::Page>::kind_default::{closure#0}
 478099 <gogo_ui::runtime::Resolved>::override_of_by_id
 373618 <gogo_ui::page::Page>::prop_by_id
 338601 <gogo_ui::runtime::Resolved>::prop_by_id
 97355 <gogo_ui::runtime::Resolved>::written_from
 22998 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
-21646 <gogo_ui::runtime::Resolved>::gone_by_id
+22055 <gogo_ui::runtime::Resolved>::gone_by_id
 21559 <gogo_ui::runtime::Resolved>::kind_default_of
 13838 gogo_ui::draw::own_opacity
 12745 gogo_ui::runtime::deref
@@ -17,29 +17,31 @@
 9781 gogo_ui::runtime::shown_for_key
 9760 <gogo_ui::runtime::Resolved>::color_by_id
 8080 gogo_ui::draw::text_align
-7100 gogo_ui::draw::push_shown
+7095 gogo_ui::draw::push_shown
 6060 <gogo_ui::runtime::Resolved>::font_size
 4100 roundf
-1619 gogo_ui::draw::walk
+1620 gogo_ui::draw::walk
 438 realloc
-324 _int_realloc
+336 _int_realloc
 280 <alloc::raw_vec::RawVecInner>::finish_grow
+200 _int_malloc
 168 <alloc::raw_vec::RawVec<gogo_ui::draw::Draw>>::grow_one
 162 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
-122 _int_malloc
-109 gogo_ui::draw::walk::{closure#1}
-54 _int_free_merge_chunk
+130 _int_free_merge_chunk
+106 gogo_ui::draw::walk::{closure#1}
+58 _int_free_maybe_trim
 54 storvald_perf::counts::counted::<storvald_perf::scenarios::draw_list_of_list_page::{closure#0}>::{closure#0}
-34 _int_free_maybe_trim
+34 _int_free_chunk
 33 gogo_ui::draw::draw
+30 __memcpy_avx_unaligned_erms
 30 __rustc::__rust_realloc
 23 __libc_malloc2
 22 <turbodot::pages::PageStack>::get
 22 malloc
 20 free
-17 _int_free_chunk
 14 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 9 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::dealloc
 3 __rustc::__rust_alloc
+2 0x0000000005082680
 1 __rustc::__rust_no_alloc_shim_is_unstable_v2
 1 storvald_perf_measured
