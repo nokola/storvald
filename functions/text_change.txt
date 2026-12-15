@@ -1,4 +1,4 @@
-# `text_change` at commit 64edeb61e4bd4680facd1412e11d4196d569d6ae: instructions by function, 66717 in all.
+# `text_change` at commit ccb4a93e3ca2dee9818646ed52a196b9e30c2dee: instructions by function, 66723 in all.
 # A function's own code only: what it calls is counted at the called function.
 13947 gogo_ui::draw::walk'2
 8150 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -23,7 +23,7 @@
 312 <gogo_ui::layout::Lay>::content_min
 283 <gogo_ui::layout::Lay>::size_at_flag
 268 <gogo_ui::runtime::Resolved>::follow
-265 <turbodot::program::Program<storvald_perf::AppState>>::frame
+267 <turbodot::program::Program<storvald_perf::AppState>>::frame
 264 <gogo_ui::runtime::Resolved>::gone_by_id
 260 <gogo_ui::layout::Lay>::text_extent
 256 gogo_text::parley_parts::layout_key
@@ -38,9 +38,9 @@
 160 <gogo_ui::runtime::Resolved>::color_by_id
 150 gogo_ui::draw::shows_a_part
 149 <gogo_ui::runtime::Runtime>::frame_retained
-144 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 140 roundf
 136 <gogo_text::TextEngine>::measured_keyed
+132 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 126 gogo_ui::runtime::resolve_into::{closure#45}
 125 <gogo_ui::layout::LayoutCache>::run
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
@@ -48,20 +48,20 @@
 120 gogo_ui::runtime::deref
 118 gogo_ui::runtime::shown_for_key
 108 <gogo_ui::input::Input>::tick
-102 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
+104 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 97 <gogo_ui::runtime::Runtime>::resolve_retained
 95 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 93 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::layout::Memo)>>::extend_trusted::<core::iter::adapters::map::Map<alloc::vec::drain::Drain<gogo_ui::layout::Memo>, <gogo_ui::layout::LayoutCache>::patch::{closure#3}>>
 93 <gogo_ui::runtime::Runtime>::root_pose
 91 <gogo_ui::runtime::Runtime>::set_text
 82 gogo_ui::runtime::compose_anim
+80 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 77 gogo_ui::draw::clips
 76 __memset_avx2_unaligned_erms
 75 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 74 <gogo_ui::draw::DrawCache>::run
 74 gogo_text::parley_parts::laid_key
 74 gogo_ui::runtime::compose_anim::{closure#0}
-72 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 69 <gogo_ui::page::Value as core::cmp::PartialEq>::eq
 69 <turbodot::pages::PageStack>::next_autorepeats
 69 __libc_malloc2
@@ -73,9 +73,9 @@
 58 <gogo_ui::runtime::Resolved>::push_override
 58 <gogo_ui::runtime::Runtime>::write_prop_by_id
 57 <gogo_ui::frame::KeptFrame>::frame_retained
+57 __memcmp_avx2_movbe
 52 <gogo_ui::layout::LayoutCache>::remember_part
 52 <gogo_ui::runtime::Runtime>::glide_in_place
-51 __memcmp_avx2_movbe
 51 gogo_ui::draw::walk::{closure#2}
 50 <turbodot::pages::PageUi>::root_pose
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures

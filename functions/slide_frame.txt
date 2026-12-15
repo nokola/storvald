@@ -1,17 +1,17 @@
-# `slide_frame` at commit 64edeb61e4bd4680facd1412e11d4196d569d6ae: instructions by function, 2305 in all.
+# `slide_frame` at commit ccb4a93e3ca2dee9818646ed52a196b9e30c2dee: instructions by function, 2299 in all.
 # A function's own code only: what it calls is counted at the called function.
-346 <turbodot::program::Program<storvald_perf::AppState>>::frame
+351 <turbodot::program::Program<storvald_perf::AppState>>::frame
 341 <gogo_ui::runtime::Runtime>::tick
 182 <turbodot::pages::PageUi>::frame
 173 <gogo_ui::runtime::Runtime>::is_hook_playing_by_id
-144 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
+132 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 119 <gogo_ui::anim::Player>::apply_at
 108 <gogo_ui::input::Input>::tick
 96 <gogo_ui::runtime::Runtime>::root_pose
-92 __memcmp_avx2_movbe
+85 __memcmp_avx2_movbe
+74 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 72 <turbodot::pages::PageUi>::relayout
 69 <turbodot::pages::PageStack>::next_autorepeats
-66 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 62 <turbodot::pages::PageStack>::next_settled_arrangements
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
