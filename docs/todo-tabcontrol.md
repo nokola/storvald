@@ -1020,6 +1020,11 @@ that one failure, twice (workspace run and packages run).
     2981 passed, 0 failed; clippy exit 0; perf counts unchanged.
 
 - P1 · <span style='color:lightgreen'>DONE</span> · **TB15: The `Tabs` and `Tab` kinds.**
+  - FOUND 2026-12-15, building the Tree: one more BREAK of this step,
+    not listed then. `close` became an event word, so a widget's or a
+    page's `signal close` no longer builds (G0077 says to name what
+    happened: `closed`). The Tree's `on:open=` does the same to
+    `signal open`.
   Design E rules 1, 2, 7, 8, 9, 10. Written `Tab` rows and one repeat
   may mix; a required `layout` block; the picked `Tab` drawn over the
   others; the keys, the wheel and the middle click of rule 8; the

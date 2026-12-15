@@ -528,6 +528,10 @@ no folder dialog, no sound, no setting it saves.
   The control's design is [todo-splitter.md](todo-splitter.md).
 
 - <span style='color:red'>TODO</span> **MP10: A tree of folders and files, with rows under each `.md` file.**
+  - 2026-12-15: the control is built (gogo's `Tree` and `TreeItem`,
+    [todo-tree.md](todo-tree.md) "The build"; the tour has a page with
+    one). Storvald's own tree of a project's files is not: it waits on
+    what shows under a `.md` file (Q6) and on the splitter (MP9).
   The control's design is [todo-tree.md](todo-tree.md). Found there:
   a `List` makes and measures a row for every item (TR1), which a
   folder of thousands of files will show.

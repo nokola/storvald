@@ -33,13 +33,13 @@ sub-line.
 | Title | Pri | Status | Class | If left as-is (what the user hits) |
 |---|---|---|---|---|
 | TR1: A List makes, measures and places a row for every item | P1 | <span style='color:red'>TODO</span> | MEASURE | a folder of 10,000 files opens slowly and scrolls slowly, as a List and as any tree built on it |
-| TR2: Which shape the tree takes in a `.gogo` file | P1 | <span style='color:red'>TODO</span> | DESIGN | no tree: every app writes its own from a List |
-| TR3: Who keeps which rows are open | P2 | <span style='color:red'>TODO</span> | DESIGN | open folders close at a re-sort or a hot reload, or every app keeps the set by hand |
-| TR4: A row's key is its path | P2 | <span style='color:red'>TODO</span> | DESIGN | two files named `mod.rs` in two folders are refused as one key (G9103) |
+| TR2: Which shape the tree takes in a `.gogo` file | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-15, design B, DECIDED by Claude for the user's review | DESIGN | no tree: every app writes its own from a List |
+| TR3: Who keeps which rows are open | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15: the Tree, by key | DESIGN | open folders close at a re-sort or a hot reload, or every app keeps the set by hand |
+| TR4: A row's key is its path | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15: the key is what `by` names; `by` is required | DESIGN | two files named `mod.rs` in two folders are refused as one key (G9103) |
 | TR5: Selecting many rows with Shift and Ctrl | P3 | <span style='color:red'>TODO</span> | DESIGN | `select=many` flips one row a tap; no range |
-| TR6: Rows of different looks in one tree | P2 | <span style='color:red'>TODO</span> | DESIGN | a folder, a file and a heading under a file all look the same |
-| TR7: A row's children are read when it first opens | P2 | <span style='color:red'>TODO</span> | DESIGN | opening a project reads every folder under it before the first row shows |
-| TR8: Keys: left closes, right opens, letters find a row | P2 | <span style='color:red'>TODO</span> | DESIGN | the tree works with a mouse only |
+| TR6: Rows of different looks in one tree | P2 | <span style='color:red'>PENDING - a second template a row kind; built: `when opened`, `when leaf`, and one template whose parts follow the row's fields</span> | DESIGN | a folder, a file and a heading under a file all look the same |
+| TR7: A row's children are read when it first opens | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15 | DESIGN | opening a project reads every folder under it before the first row shows |
+| TR8: Keys: left closes, right opens, letters find a row | P2 | <span style='color:red'>PENDING - Home, End, the page keys and typed letters; built: Up, Down, Left, Right, Enter, Space</span> | DESIGN | the tree works with a mouse only |
 | TR9: Files change on disk under an open tree | P3 | <span style='color:red'>TODO</span> | DESIGN | a new file shows only after the folder is closed and opened |
 | TR10: Renaming a row in place | P3 | <span style='color:orange'>LATER</span> | DESIGN | a file is renamed outside Storvald |
 | TR11: Dragging a row to another folder | P3 | <span style='color:orange'>LATER</span> | DESIGN | a file is moved outside Storvald |
@@ -247,7 +247,7 @@ Item::Record(vec![
      `i` (new API). Measure the first before designing the second.
   MEASURE, confidence high for today's numbers, medium for the plan.
 
-- P1 · <span style='color:red'>TODO</span> · **TR2: Which shape the tree takes in a `.gogo` file.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **TR2: Which shape the tree takes in a `.gogo` file.**
   The three designs above.
   USER SEES: with none, every app builds its tree from a List.
   Check: the tour gets a page with a tree of this repository's own
@@ -272,8 +272,19 @@ Item::Record(vec![
     had gogo draw it; and a Tree whose rows are all written in the file
     (a settings tree) shares one body through `template TreeItem …`,
     the word proposed for Tabs.
+  - DECIDED by Claude 2026-12-15 for the user's review (the user, away
+    for the night: "once you finish the tab, do the tree as well … any
+    design choices lmk at the end with explanation"): design B, as "The
+    build" below writes it, with the words `level=`, `leaf=`, `indent=`,
+    `when opened`, `when leaf`, `on:open=`.
+  - BUILT 2026-12-15 (Storvald, `Add Tree and TreeItem kinds`): kinds `Tree` and `TreeItem`. Checks:
+    `crates/gogo-ui/tests/tree.rs` (16) and the tour's tree page with
+    three tests (a tap, a folder read when first opened, the keyboard).
+    Not built, each named in REFERENCE "Tree": `TreeItem` lines written
+    out beside the `repeat` (the settings tree above), a widget with
+    `code` in a row, a Tree in a widget's body or a repeat's row.
 
-- P2 · <span style='color:red'>TODO</span> · **TR3: Who keeps which rows are open.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **TR3: Who keeps which rows are open.**
   USER SEES: folders that close by themselves when files are sorted
   again, or an app that keeps the set by hand.
   PROPOSED: the Tree keeps it, by key, as a List keeps its selection
@@ -283,8 +294,12 @@ Item::Record(vec![
   from code raises no event, as `set_selected` raises none.
   Check: open a folder, hand the rows over in another order: it is
   still open. DESIGN, confidence medium.
+  - BUILT 2026-12-15 (Storvald, `Add Tree and TreeItem kinds`): as proposed, with the words `opened_keys`,
+    `is_opened`, `set_opened`, `set_opened_keys` (the "open" family, see
+    "The build"). Checks: `open_rows_follow_their_keys_through_new_items`,
+    `a_hot_reload_keeps_the_open_rows`, `code_opens_rows_by_key`.
 
-- P2 · <span style='color:red'>TODO</span> · **TR4: A row's key is its path.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **TR4: A row's key is its path.**
   A `repeat` refuses two rows with one key (G9103), and two folders can
   each hold a `mod.rs`.
   PROPOSED: the key is the row's path from the project's folder
@@ -292,6 +307,10 @@ Item::Record(vec![
   (`docs/plan.md#Goals`). A rename is then a new key: the row's open
   and selected sides are carried over by the code that renamed it.
   Check: two `mod.rs` rows in one tree. DESIGN, confidence high.
+  - BUILT 2026-12-15 (Storvald, `Add Tree and TreeItem kinds`): the key is whatever the `repeat`'s `by` names,
+    and a Tree's `repeat` must have one (G9021). The tests' and the
+    tour's rows use the path (`src/ui/home.gogo`); every handler of a
+    row carries that key. A rename is the code's, as proposed.
 
 - P3 · <span style='color:red'>TODO</span> · **TR5: Selecting many rows with Shift and Ctrl.**
   `select=many` flips the tapped row; there is no range.
@@ -300,7 +319,7 @@ Item::Record(vec![
   to this one; a finger's tap keeps today's flip. The same for a List.
   Not needed for the first Tree. DESIGN, confidence medium.
 
-- P2 · <span style='color:red'>TODO</span> · **TR6: Rows of different looks in one tree.**
+- P2 · <span style='color:red'>PENDING - a second template a row kind</span> · **TR6: Rows of different looks in one tree.**
   A folder, a file and a heading under a file want different looks,
   and a `repeat` has one template.
   PROPOSED: one template whose parts follow the row's fields, which
@@ -309,8 +328,14 @@ Item::Record(vec![
   (`TreeItem for=heading`) only if that proves too little.
   Check: a folder row and a file row show different pictures from one
   template. DESIGN, confidence medium.
+  - BUILT 2026-12-15 (Storvald, `Add Tree and TreeItem kinds`): two states of the row a `when` answers,
+    `opened` and `leaf`, so a folder turns its arrow and a file hides
+    it from ONE template (check: `a_leaf_hides_its_arrow`). FOUND: a
+    value an item writes is over every `when`, so a part a state must
+    change is written in the file, not handed by the item. A second
+    template a row kind is not built.
 
-- P2 · <span style='color:red'>TODO</span> · **TR7: A row's children are read when it first opens.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **TR7: A row's children are read when it first opens.**
   PROPOSED: a row with `expands=true` and no deeper row after it has
   its arrow and no children. Opening it raises `on:open=`; code reads
   the folder and hands the list over with the new rows after it. Until
@@ -320,8 +345,13 @@ Item::Record(vec![
   Check: `on:open=` comes once an open, with the row's node; the rows
   handed in show under the row in the same frame.
   DESIGN, confidence medium.
+  - BUILT 2026-12-15 (Storvald, `Add Tree and TreeItem kinds`): as proposed, but the row is one with no
+    `leaf=true` (there is no `expands=`), and the handler gets the
+    row's KEY and its new side (`Handler::FolderOpened(ItemKey, bool)`).
+    Checks: `a_folder_with_no_rows_yet_opens_and_shows_the_rows_handed_after`,
+    the tour's `a_folder_is_read_when_it_is_first_opened`.
 
-- P2 · <span style='color:red'>TODO</span> · **TR8: Keys: left closes, right opens, letters find a row.**
+- P2 · <span style='color:red'>PENDING - Home, End, the page keys, typed letters</span> · **TR8: Keys: left closes, right opens, letters find a row.**
   PROPOSED, as VS Code and Windows do: Up and Down move the cursor;
   Right opens a closed row, and on an open one goes to its first child;
   Left closes an open row, and on a closed one or a file goes to its
@@ -330,6 +360,11 @@ Item::Record(vec![
   next row whose text starts with them. Home, End, the page keys and
   the letters for a List too.
   Check: one test a key. DESIGN, confidence high.
+  - BUILT 2026-12-15 (Storvald, `Add Tree and TreeItem kinds`): Up, Down, Left, Right, Enter and Space, as
+    proposed (check: `the_arrows_open_close_and_walk_the_rows_that_show`,
+    the tour's `the_keyboard_opens_and_closes_a_folder`). Home, End,
+    Page Up, Page Down and typed letters are not built, for a Tree or
+    a List.
 
 - P3 · <span style='color:red'>TODO</span> · **TR9: Files change on disk under an open tree.**
   PROPOSED: the control needs nothing new: code hands the rows again,
@@ -371,6 +406,36 @@ Item::Record(vec![
   tasks. With B such rows are ordinary rows one level deeper (TR4,
   TR6). Waits for the user's sentence. DESIGN.
 
+- P3 · <span style='color:deepskyblue'>DECIDED</span> · **TR14: A tap anywhere on a folder's row opens it.**
+  DECIDED by Claude 2026-12-15 for the user's review: a tap on a row
+  that is no leaf picks it, flips it and presses it, wherever on the
+  row it lands (VS Code's way). Windows Explorer's way (only the arrow
+  flips; the row's own tap picks) needs a press surface of the arrow's
+  own, which a row's body can write today as a `Button` with its own
+  `on:activate=` and `set_opened` in the handler, but then the row's
+  tap still flips.
+  USER SEES: one tap on a folder's name opens it and selects it.
+  Check: `rows_under_a_closed_row_take_no_room_and_a_tap_opens_one`.
+  DESIGN, confidence medium.
+
+- P4 · <span style='color:red'>TODO</span> · **TR15: A row closed from code while the keyboard's cursor is under it.**
+  `Runtime::set_opened(.., false)` and `set_opened_keys` fold rows away
+  with no look at the keyboard's cursor (`Input` keeps it, the runtime
+  cannot reach it). A tap and the Left key never leave it there: a tap
+  takes the cursor, and Left closes the row the cursor is on.
+  USER SEES: after code closes the folder the cursor is in, no row
+  shows the cursor until an arrow key or Tab moves it.
+  Check: none yet. SUSPECT (read, not run), confidence medium.
+
+- P3 · <span style='color:orange'>LATER</span> · **TR16: A widget with `code` in a Tree's row.**
+  The build refuses it (`emit::code_rows`): its signals would carry the
+  row's number, where every other handler of a Tree's row carries the
+  row's key.
+  USER SEES: a build error that says so, with the two ways out (a
+  widget with no `code` line, or the widget beside the Tree).
+  Check: none (read). DESIGN.
+
+## The build (2026-12-15)
 ## The build (2026-12-15)
 
 The user 2026-12-15, late, away for the night (todo-tabcontrol.md has
@@ -514,6 +579,7 @@ the plan above or a fork it left open, for the user's review):
   pins, then the status flips below.
 - A name inside a Tree's row is no handler, as in any repeat's row (its
   name holds the repeat's): a row's press is heard by `on:activate=`.
+- ROUND `tree` 2026-12-15: Storvald's workspace 62 programs, 2397 passed and 1 failed (the known Home test, `the_menus_buttons_come_in_one_after_the_other`, red since the user's `b4ef309`); the packages run 1901 passed and the same 1 failed; 18 tests are new and none is gone against round `tb17`; clippy exit 0, nothing in a touched file; `perf/expected_counts.txt` unchanged. FanRust 80 programs, 3007 passed, 0 failed (no FanRust code changed; the u16 state bits break none of it).
 - Tests so far: `crates/gogo-ui/tests/tree.rs`, 13 green (fold, tap,
   indent, keys by key through `set_items`, a folder not read yet,
   arrows, code, empty, hot reload, the build's refusals).
@@ -537,6 +603,20 @@ the plan above or a fork it left open, for the user's review):
 - 10,000 rows: TR1's check, on a Tree.
 
 ## Open questions for the user
+
+For the Tree as built (2026-12-15), each DECIDED by Claude and the
+user's to change:
+
+- The words: `level=`, `leaf=`, `indent=`, `when opened`, `when leaf`,
+  `on:open=` ("The build", the notes on the word family and on `leaf`).
+- A row opens unless it says `leaf=true`. The other way round (a row
+  opens only when it says so) reads `opens=$item.is_folder`, but then
+  the state a `when` answers has another name than the word.
+- A tap anywhere on a folder's row opens it (TR14).
+- A Tree's handlers carry the row's key; a List's still carry the row's
+  number (todo-tabcontrol.md, TB5).
+
+The older questions:
 
 1. Point 6's sentence: what shows under each `.md` file (TR13)?
 2. Is design B the one, built after a plain `List` for the flat list
