@@ -939,6 +939,37 @@ that one failure, twice (workspace run and packages run).
        build error. A template's `when selected` (and `focused`,
        `held`) takes the place of the row's default look for that
        state, as a `when` on the row does.
+  - BUILT 2026-12-15 as planned above, not pushed yet (round `tb14`).
+    `template` is a reserved word now (BREAKS: a widget or a node named
+    `template` no longer builds; none in Storvald or FanRust). New
+    error code G9019 (`docs/gogo-errors.md`). Files:
+    `crates/gogo-ui/src/compile.rs` (`with_row_templates`,
+    `row_template`, `give_rows_templates`, `show_template_by_layout`,
+    `host_answered`), `runtime.rs` (`follow_layouts`, `layout_now`,
+    `LayoutFollow`), `parser.rs`, `diag.rs`; `tests/row_templates.rs`
+    (8 tests); `docs/REFERENCE.md` (List: `template`),
+    `vscode/syntaxes/gogo.tmLanguage.json` (the word is colored; the
+    extension's publish is the user's).
+  - DECIDED by Claude 2026-12-15 while building, for the user's review:
+    5. A `template` line takes `for_layout=` and `$params` and nothing
+       else: a look goes on the node inside (one place to look).
+    6. When a row leans on a template, every layout the List can have
+       needs one: the layout its block writes, and each layout a `when`
+       writes (G9019). A code write of a layout with no template shows
+       rows with no body; not checked.
+    7. The node of a template a layout takes no `visibility=` (G9019):
+       the List writes that word on it to show and hide the body.
+    8. The List's layout states are raised when the page's `Runtime` is
+       made too, so the first look shows the right body on every road.
+  - Checks run: `tests/row_templates.rs`, 8 green (a row takes the
+    template with its words; a template's `when selected` answers the
+    row and the default fill steps aside; two templates follow a `when`
+    and a code write in the frame of the change; a handler in a
+    template is the page's and carries the row; the template with no
+    layout serves the rest and a row with a body keeps it; eleven build
+    errors; what a build writes; the first look). RED check: with the
+    call of `follow_layouts` taken out, three of them fail. gogo-ui's
+    whole suite green (1636 in `suite`).
 
 - P1 · <span style='color:red'>TODO</span> · **TB15: The `Tabs` and `Tab` kinds.**
   Design E rules 1, 2, 7, 8, 9, 10. Written `Tab` rows and one repeat
