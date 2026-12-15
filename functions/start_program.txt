@@ -1,4 +1,4 @@
-# `start_program` at commit ccf72ade87f839ef70d2f7f8b8c4f05d29d08261: instructions by function, 715450 in all.
+# `start_program` at commit dea90d02301cc2c8c7a7dcdaecc0538f895422e3: instructions by function, 715450 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
 28058 _int_malloc
