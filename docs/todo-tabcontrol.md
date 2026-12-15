@@ -1260,6 +1260,52 @@ that one failure, twice (workspace run and packages run).
   opened from Home gets a tab, and Home is a click away.
   Check: a test that opens two projects, picks each tab and closes
   one. How it looks is the user's eyes.
+  - BUILT 2026-12-15, DECIDED by Claude where the plan was silent, for
+    the user's review (in the clone's tree, round `tb17` next):
+    1. A new first page, the window's (`crates/storvald/ui/shell_page.gogo`,
+       `src/shell_page.rs`, `ShellPage`): a `Tabs` on top (`Tab home`
+       written out, with no close button; a `repeat` of `Tab project`,
+       each with its folder's name and a close button, in the order the
+       projects were opened), and one `ChildPage content` box under it
+       that keeps a page a tab (TB16). `storvald::program` opens on it;
+       `program_on(HomePage::default(), …)` is Home alone, as the tests
+       of Home have it.
+    2. A project's page (`ui/project_page.gogo`, `ProjectPage`): its
+       name, its folder's path, and one line that its files come next
+       (master plan MP8). Nothing more yet.
+    3. The open projects are in the program's state
+       (`AppState::open_projects`, `open_project`, `close_project`).
+       Home opens a project as before and then tells the window's page
+       (`host.with_page::<ShellPage>(…show_project…)`), which picks the
+       project's tab; Home says nothing under its menu then. Home alone
+       still says "<name> is first among the recent projects."
+       (`OPENED_NOTE`, reworded: its old second sentence, "Storvald
+       cannot show a project yet", is no longer true).
+    4. Master plan Q10, decided the small way for now: a project has
+       ONE tab (opening an open project picks its tab; a tab's key is
+       its folder's path), and open tabs do NOT come back at the next
+       start (the recent projects do). Both are the user's to change.
+    5. A picked tab has the color of the page under it: Home's sky
+       under Home's tab, a project page's dark under a project's tab.
+       No look blends (Storvald's rule in `look.gogo`).
+    6. Home asleep under a project's tab: its stars stand still and the
+       program asks for no frame (the "must" MP7 names).
+    Checks: `crates/storvald/tests/shell.rs`:
+    `the_window_opens_on_homes_tab_with_home_under_the_strip`,
+    `an_opened_project_has_a_tab_and_each_tab_shows_its_page` (two
+    projects, each tab picked, a project opened twice, the close
+    button, Ctrl+W, Home never closes),
+    `home_sleeps_under_a_projects_tab_and_is_as_it_was_when_picked_again`,
+    and `the_window_is_drawn_with_its_tabs` (ignored unless asked: it
+    needs a GPU; run once here on Vulkan, green; Claude looked at its
+    two pictures, `target/pictures/shell_project.png` and
+    `shell_home.png`: the strip, the tabs' names and close signs, the
+    picked tab's color, Home's stars under the strip).
+    `tests/allocations_home.rs` now runs the window as it opens: a
+    frame of Home under the strip allocates nothing. RED check: with a
+    project's tab made to show Home, two of the three tests fail.
+    NOT CHECKED: the real window by hand (the user's eyes): the mouse
+    over a tab, the strip with many projects, the looks.
 
 ## Open questions for the user
 
