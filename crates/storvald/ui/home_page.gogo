@@ -22,7 +22,7 @@ anim menuIn duration_each=0.3 {
     }
 }
 
-View homePage background=$space, on:show=play(menuIn), on:uncover=play(menuIn) {
+View homePage background=$space { // , on:show=play(menuIn), on:uncover=play(menuIn) {
     Layers width=fill, height=fill {
         // The page's code draws the stars (`src/home_page.rs`).
         Surface stars draw=commands, width=fill, height=fill
