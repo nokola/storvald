@@ -748,7 +748,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
     // end. Without the second half, `when held scale=0.9` on a captioned
     // button keeps full-size text poking out of a 90 % plate.
     let scaled_from = if motion.scale != [1.0, 1.0] { Some(out.len()) } else { None };
-    let state: u8 = res.states.get(id.index()).copied().unwrap_or(0);
+    let state: u16 = res.states.get(id.index()).copied().unwrap_or(0);
     // One value per node: the ladder's `opacity` (declared, `when`, code)
     // with the built-in disabled dim as its bottom rung — an authored
     // `when disabled opacity=` replaces the dim, a plain `opacity=` does
@@ -837,7 +837,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
     // a plain box costs no quad. The kinds listed paint their own plate
     // (a Button's default chrome, a Slider's track, an Input's dark box)
     // or ARE their fill (Rectangle, Circle, Gradient).
-    let paints_own_plate = matches!(node.kind, Kind::View | Kind::Panel | Kind::ListItem | Kind::Tab | Kind::Slot | Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio | Kind::Rectangle | Kind::Circle | Kind::Gradient | Kind::Slider | Kind::Input);
+    let paints_own_plate = matches!(node.kind, Kind::View | Kind::Panel | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Slot | Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio | Kind::Rectangle | Kind::Circle | Kind::Gradient | Kind::Slider | Kind::Input);
     if !paints_own_plate {
         if let Some(bg) = tinted(page, res, id, PropKey::Background, opacity) {
             plate_quad(out, rect, bg, border, border_color);
@@ -847,7 +847,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
     }
 
     match node.kind {
-        Kind::View | Kind::Panel | Kind::ListItem | Kind::Tab | Kind::Slot => {
+        Kind::View | Kind::Panel | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Slot => {
             // The plate: View/Panel start on the blank slate — transparent
             // unless the file speaks `background=`.
             if let Some(bg) = tinted(page, res, id, PropKey::Background, opacity) {
@@ -1438,7 +1438,7 @@ fn pivot_frac(page: &Page, res: &Resolved, id: NodeId) -> (f32, f32) {
 /// Node's own opacity, 0 to 1: what the draw walk multiplies down the
 /// tree. One rule for the walk and for `drawn_shift`.
 fn own_opacity(page: &Page, res: &Resolved, id: NodeId) -> f32 {
-    let state: u8 = res.states.get(id.index()).copied().unwrap_or(0);
+    let state: u16 = res.states.get(id.index()).copied().unwrap_or(0);
     let own: f32 = if res.anim_owns(id, crate::anim::Channel::Opacity) {
         res.num(page, id, PropKey::Opacity).unwrap_or(1.0)
     } else if state & DISABLED != 0 && !authored_disabled_opacity(page, id) {
@@ -2087,7 +2087,7 @@ pub struct DrawCache {
     // What the next run compares against.
     rects: Vec<RectEpx>,
     motion: Vec<Motion>,
-    states: Vec<u8>,
+    states: Vec<u16>,
     anim_owned: Vec<u16>,
     anim_owned_props: Vec<(NodeId, PropKey)>,
     hiding: Vec<NodeId>,

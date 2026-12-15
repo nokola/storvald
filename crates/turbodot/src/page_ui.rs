@@ -564,6 +564,42 @@ impl PageUi {
         self.runtime.picked_tab(&self.page, tabs)
     }
 
+    /// Keys of the rows of a Tree that are open, in the order they
+    /// opened. A key whose row is not among the rows now is kept: its
+    /// row is open when it comes back.
+    ///
+    /// Needed to save which folders are open
+    /// (`host.ui.opened_keys(NAMES.files).to_vec()`), and to hand them
+    /// back with `set_opened_keys` at the next start.
+    pub fn opened_keys(&self, tree: impl NodeName) -> &[ItemKey] {
+        self.runtime.opened_keys(tree)
+    }
+
+    /// Whether the row of `tree` with key `key` is open.
+    pub fn is_opened(&self, tree: impl NodeName, key: &ItemKey) -> bool {
+        self.runtime.is_opened(tree, key)
+    }
+
+    /// Opens (`on`) or closes the row of `tree` with key `key`. Raises
+    /// no event: `on:open=` is a tap's and a key's.
+    ///
+    /// A key with no row yet is kept, and its row is open when
+    /// `set_items` brings it.
+    ///
+    /// Returns true when anything changed.
+    pub fn set_opened(&mut self, tree: impl NodeName, key: &ItemKey, on: bool) -> bool {
+        self.runtime.set_opened(&self.page, tree, key, on)
+    }
+
+    /// Makes `keys` the open rows of `tree`, and closes every other
+    /// row. Raises no event.
+    ///
+    /// Needed to put a tree back as it was saved, in one call, before
+    /// or after its rows are handed.
+    pub fn set_opened_keys(&mut self, tree: impl NodeName, keys: &[ItemKey]) {
+        self.runtime.set_opened_keys(&self.page, tree, keys);
+    }
+
     /// Writes how far content of a Scroll or List has moved: `x` left,
     /// `y` up. gogo holds the far end on next frame.
     pub fn set_scroll(&mut self, scroll: NodeId, offset: PointEpx) {

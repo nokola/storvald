@@ -96,7 +96,7 @@ fn first_serial() -> u64 {
     NEXT_BLOCK.fetch_add(1, std::sync::atomic::Ordering::Relaxed) << 32
 }
 
-pub const HELD: u8 = 1;
+pub const HELD: u16 = 1;
 
 /// How far a `tap_pulse` turnstile swings (degrees about the left edge).
 /// 25°: cos = 0.906, about the shipped scale pulse's 0.9 in lost width, so
@@ -131,11 +131,18 @@ impl Pulse {
         }
     }
 }
-pub const HOVERED: u8 = 2;
-pub const FOCUSED: u8 = 4;
-pub const FOCUS_WITHIN: u8 = 8;
-pub const SELECTED: u8 = 16;
-pub const DISABLED: u8 = 32;
+pub const HOVERED: u16 = 2;
+pub const FOCUSED: u16 = 4;
+pub const FOCUS_WITHIN: u16 = 8;
+pub const SELECTED: u16 = 16;
+pub const DISABLED: u16 = 32;
+/// A Tree's row that is open (`when opened`).
+pub const OPENED: u16 = 64;
+/// A Tree's row under a row that is not open: it takes no room
+/// (`State::Folded`). Its Tree writes it; no file and no code does.
+pub const FOLDED: u16 = 128;
+/// A Tree's row that does not open (`leaf=true`, `when leaf`).
+pub const LEAF: u16 = 256;
 /// State of an `AdBanner` box while an ad is loaded in it: the word a
 /// `when ad_loaded` line in the box's block names
 /// (`Runtime::set_ad_loaded`).
@@ -327,6 +334,28 @@ pub trait HandlerName: Clone {
         None
     }
 
+    /// The handler names of a `Tree` (`on:change=`, `on:open=`,
+    /// `on:activate=`) and of every `on:` line inside a `TreeItem`: their
+    /// variant carries the row's key first
+    /// (`Handler::FilePressed(ItemKey)`), so `from_name`, `from_event`
+    /// and `from_row_event` make none of them, `from_key_event` does.
+    ///
+    /// Needed so an engine that keeps the variants by name knows which
+    /// ones to make at each event, with the key of the row the event's
+    /// node is in (`Runtime::item_key`).
+    const TAKES_KEY: &'static [&'static str] = &[];
+
+    /// Variant for a handler name of a `Tree` or written inside a
+    /// `TreeItem`, with the row's key first and the value `kind` carries
+    /// when the variant takes one.
+    ///
+    /// Returns `None` for no such name, and for an event that carries no
+    /// value of the variant's type.
+    fn from_key_event(name: &str, kind: &crate::input::EventKind, key: ItemKey) -> Option<Self> {
+        let _ = (name, kind, key);
+        None
+    }
+
     /// The handler names of a `Tabs` (`on:change=`, `on:close=`) and of
     /// every `on:` line inside a `Tab`: their variant carries the tab
     /// first (`Handler::TabClosed(Tab)`), so `from_name`, `from_event`
@@ -475,6 +504,30 @@ struct Pool {
     /// The repeat's `empty { }` children (found once — the per-call scan
     /// would allocate).
     empties: Vec<NodeId>,
+}
+
+/// A `level=` value as a level: a whole number from 0.
+fn level_of(value: Option<Value>) -> u16 {
+    match value {
+        Some(Value::VNum(v)) => v.max(0.0).round() as u16,
+        _ => 0,
+    }
+}
+
+/// The Tree that WROTE `node` (a row, or its `repeat`), by the file's
+/// nesting.
+pub(crate) fn tree_above(page: &Page, node: NodeId) -> Option<NodeId> {
+    let mut at: NodeId = page.declared_parent(node);
+    while at != NO_NODE {
+        if page.nodes[at].kind == Kind::Tree {
+            return Some(at);
+        }
+        if page.nodes[at].kind.holds_rows() {
+            return None;
+        }
+        at = page.declared_parent(at);
+    }
+    None
 }
 
 /// A repeat's pool, created on first touch.
@@ -705,7 +758,7 @@ pub struct Runtime {
     /// word up in the page's strings.
     screen_asked: Option<(Orientation, ScreenClass)>,
     /// Per node: the state bits above.
-    pub states: Vec<u8>,
+    pub states: Vec<u16>,
     /// Per node: scroll offset (Scroll nodes). Code writes it through
     /// `set_scroll`; a raw write never dirties or clamps (B31).
     pub scroll: Vec<PointEpx>,
@@ -855,6 +908,17 @@ pub struct Runtime {
     /// item is INERT — it renders nothing and reads back until
     /// reassigned or the item arrives (select-then-load).
     list_sel: Vec<(NodeId, Vec<ItemKey>)>,
+    /// Each Tree's open rows, by key, in the order they opened. Kept BY
+    /// KEY, as a List's selection is: rows handed again in another order
+    /// stay open, and a key with no row now is kept for when its row
+    /// comes back.
+    tree_open: Vec<(NodeId, Vec<ItemKey>)>,
+    /// A row's `level=` or `leaf=` was written since the Trees' rows
+    /// were last folded: `tick` folds them again.
+    is_tree_stale: bool,
+    /// Scratch of `read_tree_levels`, by node: a Tree's row's level.
+    /// Kept for its room.
+    tree_levels: Vec<u16>,
     /// Per node: the drawn/not-drawn state the visibility triggers last
     /// answered (GP19). Needed so `on:show`/`on:hide` fire on a real flip
     /// only — the first resolve baselines silently (initial visibility is
@@ -1214,6 +1278,9 @@ impl Runtime {
             arrangement_count: page.arrangements.len(),
             customs: Vec::new(),
             list_sel: Vec::new(),
+            tree_open: Vec::new(),
+            is_tree_stale: false,
+            tree_levels: Vec::new(),
             vis_seen: Vec::new(),
             caret: None,
             selection: None,
@@ -1344,6 +1411,10 @@ impl Runtime {
             widget_poses,
             pools,
             list_sel,
+            tree_open,
+            // Reset: the rows are folded again below.
+            is_tree_stale: _,
+            tree_levels: _,
             // Reset — rebuilt from the new page by `new`.
             arrangement_count: _,
             radio_choice: _,
@@ -1528,6 +1599,10 @@ impl Runtime {
             rt.set_prop_raw_instant(*node, prop.key, value);
         }
         rt.list_sel = list_sel.clone();
+        // A Tree keeps its open rows; the next `tick` folds the rows by
+        // them (the states above hold each row's side already).
+        rt.tree_open = tree_open.clone();
+        rt.is_tree_stale = true;
         // A Tabs keeps its pick, and the picked tab its place on top:
         // rows keep their numbers, and the states above hold the pick.
         rt.tab_picks = tab_picks.clone();
@@ -2286,6 +2361,9 @@ impl Runtime {
         // index (`Pool::by_key`): the checks and the sort below read each
         // key many times over, and a search by name compares strings.
         let pi = self.pool_of(page, repeat);
+        // The rows written below mark every Tree stale; this call folds
+        // its own Tree at its end, so the mark is put back as it was.
+        let was_tree_stale: bool = self.is_tree_stale;
         let by_name: &str = page.str(info.by);
         let mut order: Vec<u64> = std::mem::take(&mut self.pools[pi].by_key);
         order.clear();
@@ -2447,9 +2525,16 @@ impl Runtime {
         // on purpose: the List that WROTE the repeat owns its selection.
         let mut a = page.declared_parent(repeat);
         while a != NO_NODE {
-            if page.nodes[a].kind == Kind::List {
+            if page.nodes[a].kind.selects_rows() {
                 if self.list_sel.iter().any(|(n, _)| *n == a) {
                     self.apply_selected(page, a);
+                }
+                // A Tree keeps its open rows BY KEY as well: each fresh
+                // row is open or not by its key, and folded by the rows
+                // above it.
+                if page.nodes[a].kind == Kind::Tree {
+                    self.fold_tree(page, a, true);
+                    self.is_tree_stale = was_tree_stale;
                 }
                 break;
             }
@@ -2462,6 +2547,211 @@ impl Runtime {
         }
         self.dirty = true;
         Ok(())
+    }
+
+    /// The pool of the `repeat` a Tree's rows come from.
+    fn tree_pool(&self, page: &Page, tree: NodeId) -> Option<usize> {
+        self.pools.iter().position(|p| p.repeat != tree && page.is_under(p.repeat, tree)) // declared on purpose: a repeat belongs to the Tree that wrote it
+    }
+
+    /// Reads the `level=` of every row of pool `pi` into `tree_levels`,
+    /// by the row's node: what the file writes on the row's line, then
+    /// what an item or code wrote over it.
+    ///
+    /// Needed so a pass over a Tree's rows reads each row's level in one
+    /// step: read one row at a time, each read walks every write of the
+    /// page.
+    fn read_tree_levels(&mut self, page: &Page, pi: usize) {
+        // Every row is a copy of one line, so one row's file word is
+        // every row's.
+        let written: u16 = self.pools[pi].slots.first().map_or(0, |row| level_of(page.prop(*row, PropKey::Level)));
+        self.tree_levels.clear();
+        self.tree_levels.resize(page.nodes.len(), written);
+        for (node, prop) in &self.writes {
+            if prop.key == PropKey::Level && let Some(level) = self.tree_levels.get_mut(node.index()) {
+                *level = level_of(Some(prop.value));
+            }
+        }
+    }
+
+    /// Brings every row of `tree` in line with the rows that are open:
+    /// a row is `opened` when it is no leaf and is open, and folded
+    /// away (`FOLDED`, no room) when a row above it that it belongs to
+    /// is not open. A row belongs to the nearest row before it of a
+    /// smaller `level=`.
+    ///
+    /// `from_keys`: each row is open when its key is among the Tree's
+    /// open keys (after `set_items`, after code wrote the keys). Without
+    /// it a row is open when its state says so (after a tap flipped
+    /// one), and no key is compared.
+    ///
+    /// Needed in one place so every road that changes what is open (a
+    /// tap, a key, code, fresh rows) shows the same rows.
+    ///
+    /// Allocates nothing once `tree_levels` has its room.
+    fn fold_tree(&mut self, page: &Page, tree: NodeId, from_keys: bool) {
+        let Some(pi) = self.tree_pool(page, tree) else { return };
+        self.read_tree_levels(page, pi);
+        let at: Option<usize> = self.tree_open.iter().position(|(n, _)| *n == tree);
+        let open: Vec<ItemKey> = at.map(|at| std::mem::take(&mut self.tree_open[at].1)).unwrap_or_default();
+        // The level of the nearest row above that is shown and not open:
+        // every deeper row after it is folded away.
+        let mut closed_level: Option<u16> = None;
+        for place in 0..self.pools[pi].live.len() {
+            let slot: usize = self.pools[pi].live[place] as usize;
+            let row: NodeId = self.pools[pi].slots[slot];
+            let level: u16 = self.tree_levels[row.index()];
+            let opens: bool = !self.has(row, LEAF);
+            let is_folded: bool = closed_level.is_some_and(|closed| level > closed);
+            if !is_folded {
+                closed_level = None;
+            }
+            let is_open: bool = opens && if from_keys { self.pools[pi].keyed[slot].as_ref().is_some_and(|(key, _)| open.contains(key)) } else { self.has(row, OPENED) };
+            self.write_state(row, OPENED, is_open, false);
+            self.write_state(row, FOLDED, is_folded, false);
+            if !is_folded && opens && !is_open {
+                closed_level = Some(level);
+            }
+        }
+        if let Some(at) = at {
+            self.tree_open[at].1 = open;
+        }
+    }
+
+    /// `fold_tree` for every Tree of the page that has rows.
+    fn fold_trees(&mut self, page: &Page) {
+        for pi in 0..self.pools.len() {
+            if let Some(tree) = tree_above(page, self.pools[pi].repeat) {
+                self.fold_tree(page, tree, true);
+            }
+        }
+    }
+
+    /// The keys of the rows of `tree` that are open, in the order they
+    /// opened. A key whose row is not among the rows now is kept: its
+    /// row is open when it comes back.
+    ///
+    /// Needed by code that saves which folders are open, and hands them
+    /// back with `set_opened_keys` at the next start.
+    pub fn opened_keys(&self, tree: impl NodeName) -> &[ItemKey] {
+        let tree: NodeId = tree.node();
+        self.tree_open.iter().find(|(n, _)| *n == tree).map_or(&[], |(_, keys)| keys.as_slice())
+    }
+
+    /// Whether the row of `tree` with key `key` is open.
+    pub fn is_opened(&self, tree: impl NodeName, key: &ItemKey) -> bool {
+        self.opened_keys(tree).contains(key)
+    }
+
+    /// Opens (`on`) or closes the row of `tree` with key `key`, from
+    /// code. Raises no event: `on:open=` is a tap's and a key's.
+    ///
+    /// A key with no row now is kept, and its row is open when it comes
+    /// (open a folder, then hand its rows).
+    ///
+    /// Returns whether anything changed.
+    pub fn set_opened(&mut self, page: &Page, tree: impl NodeName, key: &ItemKey, on: bool) -> bool {
+        let tree: NodeId = tree.node();
+        let at: usize = match self.tree_open.iter().position(|(n, _)| *n == tree) {
+            Some(at) => at,
+            None => {
+                self.tree_open.push((tree, Vec::new()));
+                self.tree_open.len() - 1
+            }
+        };
+        let keys: &mut Vec<ItemKey> = &mut self.tree_open[at].1;
+        let was: bool = keys.contains(key);
+        if was == on {
+            return false;
+        }
+        if on {
+            keys.push(key.clone());
+        } else {
+            keys.retain(|k| k != key);
+        }
+        self.fold_tree(page, tree, true);
+        true
+    }
+
+    /// Makes `keys` the open rows of `tree`, and closes every other row.
+    /// Raises no event.
+    ///
+    /// Needed to put a tree back as it was saved (`opened_keys`) in
+    /// one call, before or after its rows are handed.
+    pub fn set_opened_keys(&mut self, page: &Page, tree: impl NodeName, keys: &[ItemKey]) {
+        let tree: NodeId = tree.node();
+        match self.tree_open.iter_mut().find(|(n, _)| *n == tree) {
+            Some((_, open)) => {
+                open.clear();
+                open.extend_from_slice(keys);
+            }
+            None => self.tree_open.push((tree, keys.to_vec())),
+        }
+        self.fold_tree(page, tree, true);
+    }
+
+    /// What a tap or Enter does to the open side of `row`, a Tree's row:
+    /// a row that is no leaf flips, and the rows under it show or fold
+    /// away.
+    ///
+    /// Returns the row's new side, or `None` for a leaf (nothing
+    /// changed).
+    pub(crate) fn flip_opened(&mut self, page: &Page, row: NodeId) -> Option<bool> {
+        let on: bool = !self.has(row, OPENED);
+        self.write_opened(page, row, on).then_some(on)
+    }
+
+    /// Opens or closes `row` as a tap or a key does. Returns whether the
+    /// row changed: `false` for a leaf, a row with no key, and a row on
+    /// that side already.
+    pub(crate) fn write_opened(&mut self, page: &Page, row: NodeId, on: bool) -> bool {
+        let Some(tree) = tree_above(page, row) else { return false };
+        if self.has(row, LEAF) || self.has(row, OPENED) == on {
+            return false;
+        }
+        let Some(key) = self.item_key_by_id(page, row).cloned() else { return false };
+        let at: usize = match self.tree_open.iter().position(|(n, _)| *n == tree) {
+            Some(at) => at,
+            None => {
+                self.tree_open.push((tree, Vec::new()));
+                self.tree_open.len() - 1
+            }
+        };
+        let keys: &mut Vec<ItemKey> = &mut self.tree_open[at].1;
+        if on {
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        } else {
+            keys.retain(|k| k != &key);
+        }
+        self.write_state(row, OPENED, on, false);
+        // The rows' own states say what is open: no key is compared.
+        self.fold_tree(page, tree, false);
+        true
+    }
+
+    /// The row a Tree's row belongs to (the nearest row before it of a
+    /// smaller level), or the first row that belongs to it (`inside`:
+    /// the next row, when it is deeper).
+    ///
+    /// Needed by the Left and Right keys: Left on a closed row goes to
+    /// the row it belongs to, Right on an open one to its first row.
+    ///
+    /// Returns `None` for a row of the Tree's first level (no row it
+    /// belongs to), and for a row with no row inside.
+    pub(crate) fn tree_row_beside(&mut self, page: &Page, row: NodeId, inside: bool) -> Option<NodeId> {
+        let tree: NodeId = tree_above(page, row)?;
+        let pi: usize = self.tree_pool(page, tree)?;
+        self.read_tree_levels(page, pi);
+        let pool: &Pool = &self.pools[pi];
+        let place: usize = pool.live.iter().position(|slot| pool.slots[*slot as usize] == row)?;
+        let level: u16 = self.tree_levels[row.index()];
+        if inside {
+            let next: NodeId = pool.slots[*pool.live.get(place + 1)? as usize];
+            return (self.tree_levels[next.index()] > level).then_some(next);
+        }
+        pool.live[..place].iter().rev().map(|slot| pool.slots[*slot as usize]).find(|above| self.tree_levels[above.index()] < level)
     }
 
     /// The tabs of `tabs` as they lie, first to last: each `Tab` its
@@ -3227,6 +3517,12 @@ impl Runtime {
             }
             self.select_follow = lists;
         }
+        // A row's `level=` or `leaf=` was written since the last
+        // tick: the Trees' rows are folded by the new words.
+        if self.is_tree_stale {
+            self.is_tree_stale = false;
+            self.fold_trees(page);
+        }
         if !self.changes.is_empty() {
             // A flip already recorded but not yet resolved: this frame's
             // time belongs to its tweens-to-be.
@@ -3410,7 +3706,12 @@ impl Runtime {
         match key {
             PropKey::Disabled => return self.set_state(node, DISABLED, value == Value::VBool(true)),
             PropKey::SelectedProp => return self.set_state(node, SELECTED, value == Value::VBool(true)),
+            PropKey::LeafProp => {
+                self.is_tree_stale = true;
+                return self.set_state(node, LEAF, value == Value::VBool(true));
+            }
             PropKey::Bold | PropKey::Italic => self.is_text_styled_by_code = true,
+            PropKey::Level => self.is_tree_stale = true,
             key if key.is_touch_margin() => self.is_touch_margin_written_by_code = true,
             _ => {}
         }
@@ -3546,6 +3847,10 @@ impl Runtime {
         self.writes.retain(|(n, p)| !(*n == node && p.key == key));
         if self.writes.len() != before {
             self.dirty = true;
+            // A row's level is back to its line's: the Trees fold again.
+            if key == PropKey::Level {
+                self.is_tree_stale = true;
+            }
             // The last write gone = the node is back to its declared look.
             if let Some(w) = self.written.get_mut(node.index()) {
                 *w = self.writes.iter().any(|(n, _)| *n == node);
@@ -4935,7 +5240,7 @@ impl Runtime {
     }
 
     #[inline]
-    pub fn set_state(&mut self, node: impl NodeName, bit: u8, on: bool) {
+    pub fn set_state(&mut self, node: impl NodeName, bit: u16, on: bool) {
         self.set_state_by_id(node.node(), bit, on)
     }
 
@@ -4959,14 +5264,14 @@ impl Runtime {
     }
 
     /// What `set_state` does, by the id of the node.
-    fn set_state_by_id(&mut self, node: NodeId, bit: u8, on: bool) {
+    fn set_state_by_id(&mut self, node: NodeId, bit: u16, on: bool) {
         self.write_state(node, bit, on, true);
     }
 
     /// Writes state `bit` of `node`. `clears_group`: a Radio turned on
     /// turns off every other Radio of its choice (what `set_state` does);
     /// `pick` turns off the choice's radios itself.
-    fn write_state(&mut self, node: NodeId, bit: u8, on: bool, clears_group: bool) {
+    fn write_state(&mut self, node: NodeId, bit: u16, on: bool, clears_group: bool) {
         let s = &mut self.states[node];
         let before = *s;
         if on {
@@ -5007,6 +5312,9 @@ impl Runtime {
                 FOCUSED => State::Focused,
                 FOCUS_WITHIN => State::FocusWithin,
                 SELECTED => State::Selected,
+                OPENED => State::Opened,
+                FOLDED => State::Folded,
+                LEAF => State::Leaf,
                 _ => State::StateDisabled,
             };
             self.changes.push(if on { (node, None, Some(state)) } else { (node, Some(state), None) });
@@ -5014,12 +5322,12 @@ impl Runtime {
     }
 
     #[inline]
-    pub fn has(&self, node: impl NodeName, bit: u8) -> bool {
+    pub fn has(&self, node: impl NodeName, bit: u16) -> bool {
         self.has_by_id(node.node(), bit)
     }
 
     /// What `has` does, by the id of the node.
-    fn has_by_id(&self, node: NodeId, bit: u8) -> bool {
+    fn has_by_id(&self, node: NodeId, bit: u16) -> bool {
         self.states[node] & bit != 0
     }
 
@@ -6426,6 +6734,9 @@ impl Runtime {
             State::Focused => self.has(node, FOCUSED),
             State::FocusWithin => self.has(node, FOCUS_WITHIN),
             State::Selected => self.has(node, SELECTED),
+            State::Opened => self.has(node, OPENED),
+            State::Leaf => self.has(node, LEAF),
+            State::Folded => self.has(node, FOLDED),
             State::StateDisabled => self.disabled(page, node),
             State::Arrangement(i) => self.arrangement == i,
             // Raised on the control root; a `when <name>` anywhere in
@@ -6609,7 +6920,7 @@ impl Watchers {
             for w in &page.whens[node.whens.0 as usize..(node.whens.0 + node.whens.1) as usize] {
                 let owner: NodeId = if w.of == NO_NODE { id } else { w.of };
                 match w.state {
-                    State::Held | State::Hovered | State::Focused | State::FocusWithin | State::Selected => self.by_owner[owner].push(id),
+                    State::Held | State::Hovered | State::Focused | State::FocusWithin | State::Selected | State::Opened | State::Leaf | State::Folded => self.by_owner[owner].push(id),
                     State::StateDisabled => self.disabled.push(id),
                     State::Arrangement(_) | State::ArrangementScreen(..) | State::ScreenOrientation(_) | State::ScreenClass(_) | State::ScreenPair(..) => self.view.push(id),
                     // A flip of the instance's arrangement lands on its
@@ -6923,7 +7234,7 @@ pub struct Resolved {
     pub seat: Vec<NodeId>,
     /// Per node: the state bits (`SELECTED`, `DISABLED` …) — the native
     /// looks draw the mark from them.
-    pub states: Vec<u8>,
+    pub states: Vec<u16>,
     /// Paint-order bumps (`Runtime::set_raise`), copied for draw and hit.
     pub raised: Vec<(NodeId, i32)>,
     /// Keyed repeats' live row roots, in shown order (copied from the
@@ -8488,7 +8799,7 @@ fn when_writes_key(page: &Page, node: NodeId, key: PropKey, who: NodeId) -> bool
     page.whens[n.whens.0 as usize..(n.whens.0 + n.whens.1) as usize].iter().any(|w| {
         let owner = if w.of == NO_NODE { node } else { w.of };
         // A control's arrangement flips on its root, as a state does.
-        let node_state = matches!(w.state, State::Held | State::Hovered | State::Focused | State::FocusWithin | State::Selected | State::StateDisabled) || w.state.is_widget_arrangement();
+        let node_state = matches!(w.state, State::Held | State::Hovered | State::Focused | State::FocusWithin | State::Selected | State::Opened | State::Leaf | State::Folded | State::StateDisabled) || w.state.is_widget_arrangement();
         let flipped = if who == NO_NODE { !node_state } else { node_state && owner == who };
         flipped && page.props[w.props.0 as usize..(w.props.0 + w.props.1) as usize].iter().any(|p| p.key == key)
     })
@@ -8513,7 +8824,7 @@ fn when_writes(page: &Page, node: NodeId, channel: Channel, who: NodeId) -> bool
     page.whens[n.whens.0 as usize..(n.whens.0 + n.whens.1) as usize].iter().any(|w| {
         let owner = if w.of == NO_NODE { node } else { w.of };
         // A control's arrangement flips on its root, as a state does.
-        let node_state = matches!(w.state, State::Held | State::Hovered | State::Focused | State::FocusWithin | State::Selected | State::StateDisabled) || w.state.is_widget_arrangement();
+        let node_state = matches!(w.state, State::Held | State::Hovered | State::Focused | State::FocusWithin | State::Selected | State::Opened | State::Leaf | State::Folded | State::StateDisabled) || w.state.is_widget_arrangement();
         let flipped = if who == NO_NODE { !node_state } else { node_state && owner == who };
         flipped && page.props[w.props.0 as usize..(w.props.0 + w.props.1) as usize].iter().any(|p| Channel::of_key(p.key).contains(&channel))
     })
@@ -9227,7 +9538,7 @@ impl Runtime {
         // and that compare reads many nodes at a time.
         if self.states != r.states {
             for (i, (now, seen)) in self.states.iter().zip(&r.states).enumerate() {
-                let flipped: u8 = now ^ seen;
+                let flipped: u16 = now ^ seen;
                 if flipped == 0 {
                     continue;
                 }

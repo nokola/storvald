@@ -26,7 +26,7 @@ use gogo_ui::draw::DrawStats;
 use gogo_ui::KeptFrame;
 use gogo_ui::layout::LayoutStats;
 use gogo_ui::page::State;
-use gogo_ui::runtime::{DISABLED, FOCUSED, FOCUS_WITHIN, HELD, HOVERED, Item, ItemValue, Resolved, Runtime, SELECTED, resolve_animated};
+use gogo_ui::runtime::{DISABLED, FOCUSED, FOCUS_WITHIN, FOLDED, HELD, HOVERED, Item, ItemValue, LEAF, OPENED, Resolved, Runtime, SELECTED, resolve_animated};
 use gogo_ui::{ArrangementId, BASE, CompileOptions, Draw, Finish, FixedAdvance, Kind, NO_NODE, NO_STR, NodeId, Page, PropKey, RectEpx, compile, compile_file_with, draw, has_errors, layout};
 use std::path::{Path, PathBuf};
 use gogo_ui::PointEpx;
@@ -475,6 +475,9 @@ fn flip(page: &Page, rt: &mut Runtime, owner: NodeId, state: State, on: bool) {
         State::FocusWithin => rt.set_state(owner, FOCUS_WITHIN, on),
         State::Selected => rt.set_state(owner, SELECTED, on),
         State::StateDisabled => rt.set_state(owner, DISABLED, on),
+        State::Opened => rt.set_state(owner, OPENED, on),
+        State::Folded => rt.set_state(owner, FOLDED, on),
+        State::Leaf => rt.set_state(owner, LEAF, on),
         State::Custom(s) => {
             let mut a = owner;
             while a != NO_NODE {

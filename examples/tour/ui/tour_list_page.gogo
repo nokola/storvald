@@ -37,6 +37,7 @@ View tourListPage background=$back, padding=16 {
             }
             row {
                 Button tabs .Plain text="Tabs: a strip on top, tabs at the side"
+                Button tree .Plain text="Tree: folders that open and close"
             }
         }
     }

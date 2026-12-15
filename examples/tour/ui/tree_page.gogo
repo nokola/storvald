@@ -1,0 +1,27 @@
+// Tree: folders that open and close, each row moved in by its level, and
+// a folder whose files are read when it is first opened. `src/lib.rs`
+// (module `tree`) hands the rows and hears the taps.
+uses "look.gogo"
+
+View treePage background=$back {
+    Column width=fill, height=fill, padding=16, spacing=12 {
+        Tree files width=fill, height=fill, indent=18, on:activate=FilePressed, on:open=FolderOpened {
+            // What a `TreeItem` line with no body of its own shows.
+            template TreeItem $title="" {
+                Row spacing=6, padding=6 {
+                    Label arrow text=">", font_color=$ink, width=14
+                    Label title text=$title, font_color=$ink
+                }
+                // An open folder turns its arrow; a file shows none.
+                when opened arrow.text="v"
+                when leaf arrow.visibility=space_only
+                when selected background=$plate
+            }
+            empty { Label none text="No files", font_color=$ink }
+            repeat rows by $item.path {
+                TreeItem level=$item.level, leaf=$item.is_file, title=$item.title
+            }
+        }
+        Label picked text="Tap a file", font_color=$ink
+    }
+}

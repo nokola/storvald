@@ -1024,7 +1024,8 @@ Button dangerRow .GalleryItem { when held background=#B00020 }  // node override
   same state on the node: `when held opacity=1` (node beats style at equal
   rank). Opting out is written, never implied by an unrelated `opacity=1`.
 - Priority when several states hold: arrangements < focus_within <
-  focused < hovered < selected < held < disabled. Re-entry cancels the
+  focused < hovered < selected < held < disabled (a Tree's row adds
+  `leaf` and `opened` between hovered and selected). Re-entry cancels the
   opposite tween and starts from current values.
 - `focused` is VISIBLE-FOCUS (D129, semantics unchanged by the D181
   respelling) — focused AND an indicator is warranted: focus arrived by
@@ -2149,8 +2150,8 @@ flag (refused, G5010), and `base`,
 `any`, `true`, `false` are never names. The other words gogo reads for
 itself — `arrangement`, `atlas`, `slice`, the anim words `each`, `group`,
 `play`, `and`, `then`, `delay`, `key`, the state words `held`,
-`hovered`, `focused`, `focus_within`, `disabled`, `selected`, and the
-rest of the list in REFERENCE "Reserved words" — are refused as a
+`hovered`, `focused`, `focus_within`, `disabled`, `selected`, `opened`,
+`leaf`, and the rest of the list in REFERENCE "Reserved words" — are refused as a
 widget's name the same way (G5001). The retired state words
 `pressed`, `hover`, `focus`, `checked` error after `when`, naming their
 replacement (G0035; respelled in D181 — see Input vocabulary). The older

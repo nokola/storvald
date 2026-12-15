@@ -111,6 +111,7 @@ mod strings;
 mod style_formats;
 mod surface;
 mod tabs;
+mod tree;
 mod task_boxes;
 mod text_stretch_swing;
 mod text_styles;

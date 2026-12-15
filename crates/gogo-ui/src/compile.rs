@@ -9,7 +9,7 @@ use crate::ast::{AstItem, AstNode, AstProp, AstValue, Document};
 use crate::diag::Diagnostic;
 use crate::locale::Keys;
 use crate::page::*;
-use crate::runtime::{DISABLED, SELECTED};
+use crate::runtime::{DISABLED, LEAF, SELECTED};
 use crate::parser::parse;
 use crate::placement::PlacementSlip;
 use crate::units::*;
@@ -93,7 +93,7 @@ pub struct CompileOptions<'a> {
 /// a widget with a `keys` line claimed. `arrangement_settled` is a flip
 /// of an arrangement that has landed: on the root of a widget's body the
 /// widget's own, on the page's root the page's (G0087).
-const EVENTS: &[&str] = &["activate", "press", "release", "change", "edit", "show", "hide", "uncover", "pointer", "pointer_multi", "hover", "wheel", "key", "arrangement_settled", "autorepeat", "run_activate", "task_toggle", "close"];
+const EVENTS: &[&str] = &["activate", "press", "release", "change", "edit", "show", "hide", "uncover", "pointer", "pointer_multi", "hover", "wheel", "key", "arrangement_settled", "autorepeat", "run_activate", "task_toggle", "close", "open"];
 
 /// Is `word` an event of a node (`on:<word>=`)? Not a widget's signal:
 /// a signal never takes an event's name.
@@ -624,6 +624,10 @@ enum EventCarries {
 /// What `event` gives on a node of kind `kind`; `behavior`: the payload
 /// of the behavior whose root the node is, if it is one.
 fn event_carries(event: &str, kind: Kind, behavior: Option<Payload>) -> EventCarries {
+    // A Tree's row that opened or closed: its new side.
+    if event == "open" {
+        return EventCarries::OnOff;
+    }
     if !matches!(event, "change" | "edit") {
         return EventCarries::Nothing;
     }
@@ -764,7 +768,7 @@ fn collect_posed_sizes(items: &[AstItem], owner: Option<&str>, out: &mut std::co
 /// a margin there would be taken and do nothing. A Scroll is not one: it
 /// holds one body that pans, and a margin on that body insets it.
 fn places_its_children(kind: Kind) -> bool {
-    matches!(kind, Kind::Column | Kind::Row | Kind::Choice | Kind::List | Kind::Tabs | Kind::Flow | Kind::Grid | Kind::GridRow | Kind::Tiles)
+    matches!(kind, Kind::Column | Kind::Row | Kind::Choice | Kind::List | Kind::Tabs | Kind::Tree | Kind::Flow | Kind::Grid | Kind::GridRow | Kind::Tiles)
 }
 
 /// The signals a page's file declares in its `page` block, read with no
@@ -957,7 +961,7 @@ fn wrong_kind(key: PropKey, kind: Kind) -> String {
     // A kind with words of its own and neither a fill nor a plate: a
     // seat, a Grid's `row`, a choice.
     let draws_nothing = !legal(kind, PropKey::Background) && !legal(kind, PropKey::Color) && kind != Kind::Gradient && !kind_words(kind).is_empty();
-    let is_press = matches!(kind, Kind::Button | Kind::Check | Kind::Radio | Kind::Toggle | Kind::ListItem | Kind::Tab);
+    let is_press = matches!(kind, Kind::Button | Kind::Check | Kind::Radio | Kind::Toggle | Kind::ListItem | Kind::Tab | Kind::TreeItem);
     match key {
         _ if kind == Kind::Run => format!("`{word}=` on a Run — a Run is a format on its Label's words, and takes `font=`, `font_size=`, `font_color=`, `background=`, `bold=`, `italic=`, `underline=` and `url=`; the Label takes the box's words"),
         // Its text is code's, as long as a file: `text=` would be a
@@ -971,6 +975,7 @@ fn wrong_kind(key: PropKey, kind: Kind) -> String {
         PropKey::TextHalign | PropKey::TextValign if kind == Kind::Input => format!("`{word}=` places a Label's text in its box — an Input's text starts at its left edge, centered top to bottom"),
         PropKey::Value if kind == Kind::Input => "`value=` on an Input — the field's text is `text=`".to_string(),
         PropKey::Valign | PropKey::Aspect | PropKey::Overlay if kind == Kind::Tab => format!("`{word}=` on a Tab moves nothing — a Tabs places its tabs itself; a tab takes `halign=`, `width=`, `max_width=` and `max_height=`"),
+        PropKey::Valign | PropKey::Aspect | PropKey::Overlay if kind == Kind::TreeItem => format!("`{word}=` on a TreeItem moves nothing — a Tree places its rows itself; a row takes `halign=`, `width=`, `max_width=` and `max_height=`"),
         PropKey::Select if kind == Kind::Tabs => "`select=` on a Tabs — one tab is always picked; a list that picks many rows, or none, is a `List`".to_string(),
         PropKey::Valign | PropKey::Aspect | PropKey::Overlay if kind == Kind::ListItem => format!("`{word}=` on a ListItem moves nothing — a List places its rows itself; a row takes `halign=`, `width=`, `max_width=` and `max_height=`"),
         PropKey::Source | PropKey::Loading | PropKey::Release if kind == Kind::Surface => format!("`{word}=` is for a picture file, an Image's — a Surface's picture comes from the program's code (`Runtime::set_picture`)"),
@@ -990,6 +995,8 @@ fn wrong_kind(key: PropKey, kind: Kind) -> String {
         PropKey::CornerRadius | PropKey::BorderThickness | PropKey::BorderColor | PropKey::ClipContents if kind == Kind::Circle => format!("`{word}=` on a Circle — a Circle is not a box; it has a `color=` and a ring (`border_thickness=`, `border_color=`)"),
         PropKey::CornerRadius | PropKey::BorderThickness | PropKey::BorderColor | PropKey::ClipContents => format!("`{word}=` shapes a box's plate — a {name} has none; wrap it in a Panel"),
         PropKey::Padding | PropKey::PaddingLeft | PropKey::PaddingTop | PropKey::PaddingRight | PropKey::PaddingBottom if leaf => format!("`{word}=` is air inside a box around its children or text — a {name} has neither; outer air is `margin=`"),
+        PropKey::Allow if kind == Kind::Tree => "a Tree pans down, always: its rows lie top to bottom — it takes no `allow=`".to_string(),
+        PropKey::Layout if kind == Kind::Tree => "a Tree's rows lie top to bottom, each moved in by its `level=` — it takes no `layout`; rows that lie another way are a `List`'s".to_string(),
         PropKey::Allow if kind == Kind::List => "a List picks its pan axis with `layout`, not `allow=` — `layout Row` pans sideways, anything else pans down".to_string(),
         PropKey::Allow if kind == Kind::Tabs => "a Tabs picks its pan axis with `layout`, not `allow=` — `layout Row` pans sideways, anything else pans down".to_string(),
         PropKey::Allow | PropKey::Bars => format!("`{word}=` picks a Scroll's pan axes — a {name} does not scroll"),
@@ -1017,6 +1024,9 @@ fn wrong_kind(key: PropKey, kind: Kind) -> String {
         PropKey::Select => format!("`select=` is a List word — a {name} selects nothing"),
         PropKey::Automatic => format!("`automatic=` is a slot word — a {name} is not a slot"),
         PropKey::DisabledOpacity => "`disabled_opacity=` is page-wide — write it in the top `theme { }` block".to_string(),
+        PropKey::Indent if kind == Kind::TreeItem => "`indent=` is the Tree's word — every level moves a row's content in by it: write it once, on the `Tree` line".to_string(),
+        PropKey::Indent if kind.holds_rows() || kind.is_row() => format!("`indent=` is how far a `Tree` moves a row's content in for each `level=` — a {name} has no levels"),
+        PropKey::Level | PropKey::LeafProp => format!("`{word}=` is a `TreeItem`'s word, a row of a `Tree` (how deep it sits, and that it does not open) — a {name} is no such row"),
         PropKey::Indent | PropKey::Bullet => format!("`{word}=` is a text theme's word, on its `list` line (`text_theme Reader {{ list {word}=… }}`) — a {name}'s lists take it from the text theme it picks"),
         PropKey::TextTheme => format!("`text_theme=` picks the looks of a Label's or a Document's rich text — a {name} shows none; a box picks one for everything under it with a `theme text_theme=…` line in its body"),
         _ => {
@@ -4201,6 +4211,14 @@ impl<'a> Compiler<'a> {
                     for word in b.args.iter().filter_map(|a| a.as_ident()) {
                         // The other-dialect spellings of a built-in, with
                         // the word that builds.
+                        if word == "opened" {
+                            self.error("G0077", b.line, "`state opened` — `opened` is a `TreeItem`'s own state (its row is open); name the widget's state another word (`open`, `shown`)");
+                            continue;
+                        }
+                        if word == "leaf" {
+                            self.error("G0077", b.line, "`state leaf` — `leaf` is a `TreeItem`'s own state (its row does not open); name the widget's state another word");
+                            continue;
+                        }
                         let builtin: Option<&str> = match word {
                             "held" | "hovered" | "focused" | "focus_within" | "selected" | "disabled" => Some(word),
                             "pressed" => Some("held"),
@@ -5169,7 +5187,7 @@ impl<'a> Compiler<'a> {
         }
         // A state word as an arrangement name would make `when held`
         // two things (GPAR93, the addon's fence).
-        if matches!(name.as_str(), "held" | "hovered" | "focused" | "focus_within" | "selected" | "disabled" | "pressed" | "hover" | "focus" | "checked" | "dragging") {
+        if matches!(name.as_str(), "held" | "hovered" | "focused" | "focus_within" | "selected" | "disabled" | "opened" | "leaf" | "pressed" | "hover" | "focus" | "checked" | "dragging") {
             self.error("G0032", n.line, format!("`{name}` is a state word — an arrangement cannot wear it (`when {name}` must mean one thing)"));
             return None;
         }
@@ -5419,6 +5437,8 @@ impl<'a> Compiler<'a> {
             "focus_within" => State::FocusWithin,
             "selected" => State::Selected,
             "disabled" => State::StateDisabled,
+            "opened" => State::Opened,
+            "leaf" => State::Leaf,
             // An arrangement of the widget whose body this line is in.
             // It comes before the page's: a name the widget declares
             // means the widget's in its own body, whatever the page
@@ -5939,7 +5959,11 @@ impl<'a> Compiler<'a> {
             self.error("G0054", line, "`selected=` in a `when` — a `when` answers a state, it sets none; `selected` changes by a tap, a key or code (`Runtime::set_state`), and `selected=true` on the node's own line is where it starts");
             return false;
         }
-        if !in_when && key == PropKey::Layout && kind.holds_rows() {
+        if in_when && key == PropKey::LeafProp && legal(kind, key) {
+            self.error("G0054", line, "`leaf=` in a `when` — a `when` answers a state, it sets none; a row is a leaf by its own line (`leaf=$item.is_file`), or by code");
+            return false;
+        }
+        if !in_when && key == PropKey::Layout && kind.holds_rows() && kind != Kind::Tree {
             self.error("G9017", line, format!("`layout=` on a {}'s line — it says how its rows lie with a block that holds them: `layout Row {{ … }}`; a `when` or code changes it later (`picker.layout = Column`)", kind.word()));
             return false;
         }
@@ -7224,8 +7248,21 @@ impl<'a> Compiler<'a> {
         // A List's `template` lines: each is made into a widget of its
         // own, and each row with no body places them. The List's node is
         // then built from the rewritten lines.
-        if matches!(n.type_word.as_str(), "List" | "Tabs") && n.children.iter().any(|c| matches!(c, AstItem::Node(k) if k.type_word == "template")) {
-            let (row_word, row_kind): (&str, Kind) = if n.type_word == "Tabs" { ("Tab", Kind::Tab) } else { ("ListItem", Kind::ListItem) };
+        if matches!(n.type_word.as_str(), "List" | "Tabs" | "Tree") && n.children.iter().any(|c| matches!(c, AstItem::Node(k) if k.type_word == "template")) {
+            let (row_word, row_kind): (&str, Kind) = match n.type_word.as_str() {
+                "Tabs" => ("Tab", Kind::Tab),
+                "Tree" => ("TreeItem", Kind::TreeItem),
+                _ => ("ListItem", Kind::ListItem),
+            };
+            // A Tree's rows lie one way: a body for a layout has none to
+            // be for.
+            if n.type_word == "Tree" {
+                for t in n.children.iter().filter_map(|c| if let AstItem::Node(k) = c { Some(k) } else { None }).filter(|k| k.type_word == "template") {
+                    if let Some(p) = t.props.iter().find(|p| p.key == "for_layout") {
+                        self.error("G9021", p.line, "`for_layout=` on a Tree's template — a Tree's rows lie top to bottom, always: write one `template TreeItem`, and let its parts follow the row's own words (`when opened`, a `$param`)");
+                    }
+                }
+            }
             let (rewritten, states, cover): (AstNode, Vec<String>, TemplateCover) = self.with_row_templates(n, row_word, row_kind);
             self.list_templates.insert((n.line, n.name.clone()), cover);
             let mut t: TmpNode = self.node_inner(&rewritten, parent_kind, instance);
@@ -7244,6 +7281,9 @@ impl<'a> Compiler<'a> {
         // inside a List only, a closed kind set, and it holds the rows —
         // statics stay on the List body.
         if n.type_word == "layout" {
+            if parent_kind == Some(Kind::Tree) {
+                self.error("G9021", n.line, "a Tree takes no `layout` block — its rows lie top to bottom, each moved in by its `level=`; write the `repeat` in the Tree's own body");
+            }
             if !parent_kind.is_some_and(Kind::holds_rows) {
                 self.error("G9017", n.line, "a `layout` block picks a List's rows' container — it lives inside a `List` body (or a `Tabs`')");
             }
@@ -7422,7 +7462,7 @@ impl<'a> Compiler<'a> {
             }
             // The zero-items view of a repeat or of a List: anywhere else
             // nothing ever hides it.
-            if !matches!(parent_kind, Some(Kind::Repeat) | Some(Kind::List)) {
+            if !matches!(parent_kind, Some(Kind::Repeat) | Some(Kind::List) | Some(Kind::Tree)) {
                 self.error("G9007", n.line, "`empty { }` is the zero-items view of a `repeat` (written first in it) or of a List — here nothing would ever hide it; a plain box shows the same");
             }
         }
@@ -7531,7 +7571,7 @@ impl<'a> Compiler<'a> {
                                         }
                                     }
                                     None => {
-                                        if !control_word && !view_word {
+                                        if !control_word && !view_word && !(matches!(word.as_str(), "opened" | "leaf") && type_word == "TreeItem") {
                                             self.error_in(w.origin, "G0036", w.line, format!("'{word}' isn't available on `{type_word}` — a built-in raises `held`, `hovered`, `focused`, `focus_within`, `selected`, `disabled` (worn via style `{s}`)"));
                                         }
                                     }
@@ -8030,6 +8070,7 @@ impl<'a> Compiler<'a> {
                 // fraction is birth truth — no phantom change event.
                 (PropKey::Value, Value::VNum(v)) if tmp.node.kind == Kind::Toggle && v >= 0.5 => tmp.node.initial_states |= SELECTED,
                 (PropKey::Disabled, Value::VBool(true)) => tmp.node.initial_states |= DISABLED,
+                (PropKey::LeafProp, Value::VBool(true)) => tmp.node.initial_states |= LEAF,
                 _ => {}
             }
         }
@@ -8601,7 +8642,7 @@ impl<'a> Compiler<'a> {
     /// Layers) or scrolls past it. (A margin there is G1014, checked once
     /// the tree is built: `places_its_children`.)
     fn container_child_guard(&mut self, n: &AstNode, p: &Placement, parent_kind: Option<Kind>, kind: Kind) {
-        let container = matches!(parent_kind, Some(k) if matches!(k, Kind::Column | Kind::Row | Kind::Flow | Kind::Grid | Kind::GridRow | Kind::Tiles | Kind::List | Kind::Tabs | Kind::Scroll | Kind::Document));
+        let container = matches!(parent_kind, Some(k) if matches!(k, Kind::Column | Kind::Row | Kind::Flow | Kind::Grid | Kind::GridRow | Kind::Tiles | Kind::List | Kind::Tabs | Kind::Tree | Kind::Scroll | Kind::Document));
         if !container || kind == Kind::Gap {
             return;
         }
@@ -8623,11 +8664,11 @@ impl<'a> Compiler<'a> {
         // or any cap on a `fill` slot) is circular — cap the stack
         // itself. A Scroll scrolls past its cap and a List hugs then
         // scrolls (their own doctrines).
-        if parent_kind == Some(Kind::Scroll) || matches!(kind, Kind::Scroll | Kind::List | Kind::Tabs) {
+        if parent_kind == Some(Kind::Scroll) || matches!(kind, Kind::Scroll | Kind::List | Kind::Tabs | Kind::Tree) {
             return;
         }
         let main: Option<usize> = match parent_kind {
-            Some(Kind::Column) | Some(Kind::List) | Some(Kind::Tabs) | Some(Kind::Document) => Some(1),
+            Some(Kind::Column) | Some(Kind::List) | Some(Kind::Tabs) | Some(Kind::Tree) | Some(Kind::Document) => Some(1),
             Some(Kind::Row) => Some(0),
             _ => None,
         };
@@ -8943,7 +8984,7 @@ impl<'a> Compiler<'a> {
         // so (above); `keyboard_target=off` is the deliberate opt-out
         // (the addon's focus_mode=none + lint pair). A Document takes
         // it for Ctrl+A and a copy of its selection.
-        node.focusable = (node.focusable || matches!(node.kind, Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio | Kind::ListItem | Kind::Tab | Kind::Slider | Kind::Input | Kind::Document))
+        node.focusable = (node.focusable || matches!(node.kind, Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Slider | Kind::Input | Kind::Document))
             && !props.iter().any(|p| p.key == PropKey::KeyboardTarget && p.value.word(&self.page, PropKey::KeyboardTarget) == Some("off"));
         let id = NodeId::from_index(self.page.nodes.len());
         if let Some((root, min, max, state)) = driver {
@@ -9135,6 +9176,9 @@ impl<'a> Compiler<'a> {
             }
             "close" if !matches!(kind, Kind::Tabs | Kind::Tab) => {
                 self.error("G0072", line, format!("`on:close` is a tab's: a `Tabs` raises it when the user asks to close a tab (Ctrl+W, the mouse's middle button) — a {kind:?} never emits it"));
+            }
+            "open" if !matches!(kind, Kind::Tree | Kind::TreeItem) => {
+                self.error("G0072", line, format!("`on:open` is a Tree's: a row that is no `leaf` raises it when it opens or closes, with its new side — a {kind:?} never emits it"));
             }
             "activate" if !kind.is_press_surface() && !kind.holds_rows() => {
                 self.error("G0072", line, format!("`on:{event}` fires only on a press surface (Button, Check, Toggle, Radio, ListItem) or the List that owns them — a {kind:?} never emits it"));
@@ -9827,7 +9871,7 @@ impl<'a> Compiler<'a> {
         // `when screen.*` (GP1's poses). An input or control state
         // styles LOOKS: a held box re-anchoring mid-press would fight
         // the finger (GPAR97, the addon's control-scope refusal).
-        if matches!(state, State::Held | State::Hovered | State::Focused | State::FocusWithin | State::Selected | State::StateDisabled | State::Custom(_)) {
+        if matches!(state, State::Held | State::Hovered | State::Focused | State::FocusWithin | State::Selected | State::Opened | State::Leaf | State::Folded | State::StateDisabled | State::Custom(_)) {
             for pr in &props {
                 if pr.key.is_placement() {
                     self.error("G1014", w.line, format!("`{:?}` under `when {}` — placement answers the view's conditions (`when <arrangement>`, `when screen.*`); a state styles looks (background, opacity, translate…)", pr.key, state_word(&self.page, state)));
@@ -10065,7 +10109,7 @@ impl<'a> Compiler<'a> {
                 }
                 // A built-in raises the universal states natively.
                 None => {
-                    if !control_word && !view_word {
+                    if !control_word && !view_word && !(matches!(word.as_str(), "opened" | "leaf") && target == "TreeItem") {
                         self.error("G0036", line, format!("'{word}' isn't available on `{target}` — a built-in raises `held`, `hovered`, `focused`, `focus_within`, `selected`, `disabled` (style `{sname}`)"));
                     }
                 }
@@ -10663,13 +10707,27 @@ impl<'a> Compiler<'a> {
         for i in 0..self.page.nodes.len() {
             let node = &self.page.nodes[i];
             let line = node.line;
-            if node.kind == Kind::ListItem {
+            // `when opened` and `when leaf` answer a Tree's row, and no
+            // other node is ever one.
+            let (w0, wc) = node.whens;
+            let watches_no_row: Option<(State, Kind)> = self.page.whens[w0 as usize..(w0 + wc) as usize].iter().filter(|w| matches!(w.state, State::Opened | State::Leaf)).map(|w| (w.state, self.page.nodes[if w.of == NO_NODE { NodeId::from_index(i) } else { w.of }].kind)).find(|(_, k)| *k != Kind::TreeItem);
+            if let Some((state, watched)) = watches_no_row {
+                let (word, is): (&str, &str) = if state == State::Leaf { ("leaf", "the row does not open") } else { ("opened", "the row is open") };
+                self.error_at(i, "G9021", line, format!("`when {word}` answers a `TreeItem`: {is} — a {} never is; write it on the row's line, or in the row's `template` beside the node it changes (`when {word} arrow.opacity = 0.5`)", kind_name(watched)));
+                continue;
+            }
+            let node = &self.page.nodes[i];
+            if matches!(node.kind, Kind::ListItem | Kind::TreeItem) {
+                let is_tree_row: bool = node.kind == Kind::TreeItem;
+                let holder_kind: Kind = if is_tree_row { Kind::Tree } else { Kind::List };
+                // A level a file writes out is a whole number from 0.
+                let is_level_off: bool = is_tree_row && matches!(self.page.prop(NodeId::from_index(i), PropKey::Level), Some(Value::VNum(v)) if v < 0.0 || v.fract() != 0.0 || v > f32::from(u16::MAX));
                 let parent = node.parent;
                 let ok = parent != NO_NODE && self.page.nodes[parent].kind == Kind::Repeat && {
                     let mut a = self.page.nodes[parent].parent;
                     let mut in_list = false;
                     while a != NO_NODE {
-                        if self.page.nodes[a].kind == Kind::List {
+                        if self.page.nodes[a].kind == holder_kind {
                             in_list = true;
                             break;
                         }
@@ -10680,7 +10738,12 @@ impl<'a> Compiler<'a> {
                     }
                     in_list
                 };
-                if !ok {
+                if is_level_off {
+                    self.error_at(i, "G9021", line, "`level=` is a whole number from 0: how deep the row sits (0 is a row of the Tree itself, 1 a row inside one of those)");
+                }
+                if !ok && is_tree_row {
+                    self.error_at(i, "G9013", line, "`TreeItem` is a Tree row's root — it belongs at the root of the `repeat` inside a `Tree`; anywhere else, a `Panel` is the box you want");
+                } else if !ok {
                     self.error_at(i, "G9013", line, "`ListItem` is a List row's root — it belongs at the root of the `repeat` inside a `List`; anywhere else, a `Panel` is the box you want");
                 }
                 continue;
@@ -10729,9 +10792,13 @@ impl<'a> Compiler<'a> {
                 }
                 continue;
             }
-            if node.kind != Kind::List {
+            if !node.kind.selects_rows() {
                 continue;
             }
+            // A Tree is a List here: one `repeat`, one `empty { }`, one
+            // root a row. Each message names the box it is about.
+            let is_tree: bool = node.kind == Kind::Tree;
+            let (word, row_word, row_kind): (&str, &str, Kind) = if is_tree { ("Tree", "TreeItem", Kind::TreeItem) } else { ("List", "ListItem", Kind::ListItem) };
             let list = NodeId::from_index(i);
             let mut empties = 0u32;
             let mut repeats: Vec<NodeId> = Vec::new();
@@ -10739,9 +10806,9 @@ impl<'a> Compiler<'a> {
                 match self.page.nodes[c].kind {
                     Kind::Empty => empties += 1,
                     Kind::Repeat => repeats.push(c),
-                    Kind::Slot => self.error_at(c.index(), "G9013", self.page.nodes[c].line, "a List has no slots — its rows come from the `repeat`, its statics sit in the body"),
+                    Kind::Slot => self.error_at(c.index(), "G9013", self.page.nodes[c].line, format!("a {word} has no slots — its rows come from the `repeat`, its statics sit in the body")),
                     // the `layout` panel: rows one level down
-                    Kind::Row | Kind::Flow | Kind::Tiles | Kind::Column => {
+                    Kind::Row | Kind::Flow | Kind::Tiles | Kind::Column if !is_tree => {
                         for g in self.page.children(c) {
                             if self.page.nodes[g].kind == Kind::Repeat {
                                 repeats.push(g);
@@ -10752,22 +10819,45 @@ impl<'a> Compiler<'a> {
                 }
             }
             match empties {
-                0 => self.error_at(i, "G9016", line, "a List declares its zero-items view: one `empty { }` in the List body (bare is fine — `empty { }`)"),
+                0 => self.error_at(i, "G9016", line, format!("a {word} declares its zero-items view: one `empty {{ }}` in the {word} body (bare is fine — `empty {{ }}`)")),
                 1 => {}
-                _ => self.error_at(i, "G9016", line, "one `empty { }` per List — the zero-items view is a single seat"),
+                _ => self.error_at(i, "G9016", line, format!("one `empty {{ }}` per {word} — the zero-items view is a single seat")),
             }
             match repeats.len() {
-                0 => self.error_at(i, "G9010", line, "a List holds exactly one `repeat` — none here; statics alone are a `Column`'s job"),
+                0 => self.error_at(i, "G9010", line, format!("a {word} holds exactly one `repeat` — none here; statics alone are a `Column`'s job")),
                 1 => {}
-                _ => self.error_at(i, "G9010", line, "a List holds exactly one `repeat` — its selection and rows are one roster"),
+                _ => self.error_at(i, "G9010", line, format!("a {word} holds exactly one `repeat` — its selection and rows are one roster")),
             }
-            self.check_layout_writes(list);
+            if is_tree {
+                // A row is known by its key: the rows that are open are
+                // kept by it, and a handler carries it.
+                for r in &repeats {
+                    if !self.page.repeats.iter().any(|info| info.node == *r && info.keyed) {
+                        self.error_at(r.index(), "G9021", self.page.nodes[*r].line, "the `repeat` of a Tree needs `by` — a row is known by its key (the rows that are open are kept by it, and a handler carries it): `repeat rows by $item.path { TreeItem level=$item.level, leaf=$item.is_file }`");
+                    }
+                }
+                // A Tree in a repeat's row, or in a widget's body: which
+                // rows are open would be one set per row, or per widget.
+                let mut a: NodeId = self.page.nodes[list].parent;
+                while a != NO_NODE {
+                    if self.page.repeats.iter().any(|r| r.template == a) {
+                        self.error_at(i, "G9021", line, "a `Tree` in a repeat's row is not built yet — write it outside the `repeat`");
+                        break;
+                    }
+                    a = self.page.nodes[a].parent;
+                }
+                if self.page.str(self.page.nodes[list].name).contains('/') {
+                    self.error_at(i, "G9021", line, "a `Tree` in a widget's body is not built yet — write it on the page, and give the widget a `slot` for it");
+                }
+            } else {
+                self.check_layout_writes(list);
+            }
             for r in &repeats {
                 let mut roots = 0u32;
                 let mut root: Option<NodeId> = None;
                 for c in self.page.children(*r).collect::<Vec<NodeId>>() {
                     match self.page.nodes[c].kind {
-                        Kind::Empty => self.error_at(c.index(), "G9016", self.page.nodes[c].line, "in a List the zero-items view lives at the LIST level — move `empty { }` beside the repeat, not inside it"),
+                        Kind::Empty => self.error_at(c.index(), "G9016", self.page.nodes[c].line, format!("in a {word} the zero-items view lives at the {} level — move `empty {{ }}` beside the repeat, not inside it", word.to_uppercase())),
                         _ => {
                             roots += 1;
                             root = Some(c);
@@ -10775,17 +10865,26 @@ impl<'a> Compiler<'a> {
                     }
                 }
                 if roots > 1 {
-                    self.error_at(r.index(), "G9011", self.page.nodes[*r].line, "a List row has ONE root — wrap the parts in a single `ListItem { … }`");
+                    self.error_at(r.index(), "G9011", self.page.nodes[*r].line, format!("a {word} row has ONE root — wrap the parts in a single `{row_word} {{ … }}`"));
                 } else if let Some(root) = root {
-                    if self.page.nodes[root].kind != Kind::ListItem {
-                        self.error_at(root.index(), "G9011", self.page.nodes[root].line, "a List row's root is a `ListItem` — the one tap-and-select surface per row; wrap this in one (`ListItem { … }`)");
+                    if self.page.nodes[root].kind != row_kind {
+                        self.error_at(root.index(), "G9011", self.page.nodes[root].line, format!("a {word} row's root is a `{row_word}` — the one tap-and-select surface per row; wrap this in one (`{row_word} {{ … }}`)"));
                     } else {
                         // G9014 (advisory): the List flips SELECTED on the
                         // ROW root — a `when selected` below it never fires.
-                        let scan: Vec<NodeId> = self.page.descendants(root).collect();
+                        let scan: Vec<NodeId> = std::iter::once(root).chain(self.page.descendants(root)).collect();
                         for d in scan {
                             let (w0, wc) = self.page.nodes[d].whens;
                             for w in &self.page.whens[w0 as usize..(w0 + wc) as usize] {
+                                // A row's open side is `opened`. An
+                                // arrangement of a near name, answered in
+                                // a Tree's row, is likely that word
+                                // written wrong: it builds, and follows
+                                // the page's arrangement, not the row.
+                                if is_tree && let State::Arrangement(a) = w.state && let Some(near) = self.page.arrangements.get(a.index()).map(|s| self.page.str(*s).to_string()).filter(|s| matches!(s.as_str(), "open" | "expanded")) {
+                                    self.warning_at(d.index(), "G9021", self.page.nodes[d.index()].line, format!("`when {near}` in a Tree's row answers the page's arrangement `{near}`, not the row — a row that is open is `when opened`"));
+                                    break;
+                                }
                                 if w.state != State::Selected {
                                     continue;
                                 }
@@ -10797,7 +10896,7 @@ impl<'a> Compiler<'a> {
                                 if watched == root || self.page.nodes[watched].kind.is_press_surface() {
                                     continue;
                                 }
-                                self.warning_at(d.index(), "G9014", self.page.nodes[d.index()].line, "`when selected` below the row's root never fires — the List checks the ListItem; style the root (or watch it: the row's own state)");
+                                self.warning_at(d.index(), "G9014", self.page.nodes[d.index()].line, format!("`when selected` below the row's root never fires — the {word} checks the {row_word}; style the root (or watch it: the row's own state)"));
                                 break;
                             }
                         }
@@ -10818,11 +10917,11 @@ impl<'a> Compiler<'a> {
                         break;
                     }
                     if an.kind == Kind::Scroll {
-                        self.warning_at(i, "G9015", line, "a viewport List inside a Scroll gets its minimum — near zero — and starves; give the List a `height=` (or `height=hug` if the page should scroll as one)");
+                        self.warning_at(i, "G9015", line, format!("a viewport {word} inside a Scroll gets its minimum — near zero — and starves; give the {word} a `height=` (or `height=hug` if the page should scroll as one)"));
                         break;
                     }
                     if an.kind.is_stack() && (an.placement.valign != Align::AlignUnset || matches!(an.placement.height, Len::Hug(_))) {
-                        self.warning_at(i, "G9015", line, "an anchored or hug ancestor asks this List for its minimum — near zero — and starves it; write `height=` on the List (or `height=hug` for a content-sized menu)");
+                        self.warning_at(i, "G9015", line, format!("an anchored or hug ancestor asks this {word} for its minimum — near zero — and starves it; write `height=` on the {word} (or `height=hug` for a content-sized menu)"));
                         break;
                     }
                     if an.parent == NO_NODE {
@@ -10904,7 +11003,11 @@ impl<'a> Compiler<'a> {
             if !styled(State::Held) {
                 add.push((State::Held, LIST_HELD_FILL));
             }
-            if add.is_empty() {
+            // A Tree's row under a row that is not open takes no room:
+            // its Tree raises `Folded` on it, and this is the rule that
+            // answers.
+            let folds: bool = self.page.nodes[i].kind == Kind::TreeItem;
+            if add.is_empty() && !folds {
                 continue;
             }
             // Whens are one contiguous range per node: move the node's to
@@ -10919,6 +11022,11 @@ impl<'a> Compiler<'a> {
                 let p0 = self.page.props.len() as u32;
                 self.page.props.push(Prop { key: PropKey::Background, value: Value::VColor(color) });
                 self.page.whens.push(When { state, props: (p0, 1), of: NO_NODE, line });
+            }
+            if folds {
+                let p0 = self.page.props.len() as u32;
+                self.page.props.push(Prop { key: PropKey::Visibility, value: crate::prop::PropValue::into_value(crate::prop::Visibility::Gone) });
+                self.page.whens.push(When { state: State::Folded, props: (p0, 1), of: NO_NODE, line });
             }
             let count = self.page.whens.len() as u32 - n0;
             self.page.nodes[i].whens = (n0, count);
@@ -11071,7 +11179,7 @@ impl<'a> Compiler<'a> {
                     let owner = if w.of == NO_NODE { lane.node } else { w.of };
                     // A control's arrangement flips on its root, as a
                     // state does: a rule of the page is no part of it.
-                    let node_state = matches!(w.state, State::Held | State::Hovered | State::Focused | State::FocusWithin | State::Selected | State::StateDisabled | State::Custom(_)) || w.state.is_widget_arrangement();
+                    let node_state = matches!(w.state, State::Held | State::Hovered | State::Focused | State::FocusWithin | State::Selected | State::Opened | State::Leaf | State::Folded | State::StateDisabled | State::Custom(_)) || w.state.is_widget_arrangement();
                     let same_scope = if t.node == NO_NODE { !node_state } else { node_state && owner == t.node };
                     if !same_scope {
                         continue;
@@ -11229,7 +11337,7 @@ impl<'a> Compiler<'a> {
     }
 
     fn transition_scope_guard(&mut self) {
-        let is_state = |st: &State| matches!(st, State::Held | State::Hovered | State::Focused | State::FocusWithin | State::Selected | State::StateDisabled | State::Custom(_));
+        let is_state = |st: &State| matches!(st, State::Held | State::Hovered | State::Focused | State::FocusWithin | State::Selected | State::Opened | State::Leaf | State::Folded | State::StateDisabled | State::Custom(_));
         // `base` (Arrangement(u32::MAX)) is exempt from the one-sided
         // fence: it doubles as the rest end of a built-in state flip
         // (GPAR9 — `transition base -> held` on a node is a decided Rust
@@ -11304,6 +11412,9 @@ fn state_word(page: &Page, state: State) -> String {
         State::FocusWithin => "focus_within".to_string(),
         State::Selected => "selected".to_string(),
         State::StateDisabled => "disabled".to_string(),
+        State::Opened => "opened".to_string(),
+        State::Leaf => "leaf".to_string(),
+        State::Folded => "folded".to_string(),
         State::Arrangement(i) => page.arrangements.get(i.index()).map(|a| page.str(*a).to_string()).unwrap_or_else(|| "base".to_string()),
         State::ScreenOrientation(w) | State::ScreenClass(w) => format!("screen.{}", page.str(w)),
         State::ArrangementScreen(i, w) => format!("{} screen.{}", page.arrangements.get(i.index()).map(|a| page.str(*a)).unwrap_or("base"), page.str(w)),

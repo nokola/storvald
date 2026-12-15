@@ -588,6 +588,16 @@ pub enum Kind {
     Tabs,
     /// `Tab`: a row of a `Tabs`, as a `ListItem` is a List's.
     Tab,
+    /// `Tree`: a List whose rows sit at levels, and open and close. Of a
+    /// List's family, and a List in all a List does (`select=`, its own
+    /// scroll, statics, one `repeat`, one `empty { }`); its rows are
+    /// `TreeItem`s, top to bottom, in the order they show with every row
+    /// open.
+    Tree,
+    /// `TreeItem`: a row of a `Tree`, as a `ListItem` is a List's. Its
+    /// `level=` says how deep it sits; a row that does not open is a
+    /// `leaf=true`.
+    TreeItem,
 }
 
 /// `automatic=` on a slot line, solved at compile time (no code-behind
@@ -822,6 +832,8 @@ pub const KIND_WORDS: &[(&str, Kind)] = &[
     ("ListItem", Kind::ListItem),
     ("Tabs", Kind::Tabs),
     ("Tab", Kind::Tab),
+    ("Tree", Kind::Tree),
+    ("TreeItem", Kind::TreeItem),
     ("repeat", Kind::Repeat),
     ("gap", Kind::Gap),
     ("row", Kind::GridRow),
@@ -849,44 +861,57 @@ impl Kind {
 
     /// Children place freely (halign/valign + margins).
     pub fn is_free(self) -> bool {
-        matches!(self, Kind::View | Kind::Layers | Kind::Panel | Kind::Button | Kind::ListItem | Kind::Tab | Kind::Slot | Kind::Seat | Kind::Empty | Kind::Popup | Kind::AdBanner)
+        matches!(self, Kind::View | Kind::Layers | Kind::Panel | Kind::Button | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Slot | Kind::Seat | Kind::Empty | Kind::Popup | Kind::AdBanner)
     }
 
     /// A box that scrolls what it holds: a Scroll, a List, a Tabs, a
-    /// Document.
+    /// Tree, a Document.
     pub fn is_scroller(self) -> bool {
-        matches!(self, Kind::Scroll | Kind::List | Kind::Tabs | Kind::Document)
+        matches!(self, Kind::Scroll | Kind::List | Kind::Tabs | Kind::Tree | Kind::Document)
     }
 
     /// A press surface: `held` / `activate` live here.
     pub fn is_press_surface(self) -> bool {
-        matches!(self, Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio | Kind::ListItem | Kind::Tab | Kind::Run)
+        matches!(self, Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Run)
     }
 
     /// A box of a List's family: it scrolls itself along its layout,
     /// owns its rows' pick and the keys that move among them. A List, a
-    /// Tabs.
+    /// Tabs, a Tree.
     ///
     /// Needed as one question for the code the family shares (the
     /// scroll, the layout, a row's handler found on its box).
     pub fn holds_rows(self) -> bool {
-        matches!(self, Kind::List | Kind::Tabs)
+        matches!(self, Kind::List | Kind::Tabs | Kind::Tree)
     }
 
-    /// A row of such a box: a List's `ListItem`, a Tabs' `Tab`. The
-    /// surface a tap, the pick and the keyboard's cursor attach to.
+    /// A row of such a box: a List's `ListItem`, a Tabs' `Tab`, a Tree's
+    /// `TreeItem`. The surface a tap, the pick and the keyboard's cursor
+    /// attach to.
     pub fn is_row(self) -> bool {
-        matches!(self, Kind::ListItem | Kind::Tab)
+        matches!(self, Kind::ListItem | Kind::Tab | Kind::TreeItem)
     }
 
     /// The kind of row a box of a List's family holds: `ListItem` in a
-    /// List, `Tab` in a Tabs. `None` for any other box.
+    /// List, `Tab` in a Tabs, `TreeItem` in a Tree. `None` for any other
+    /// box.
     pub fn row_kind(self) -> Option<Kind> {
         match self {
             Kind::List => Some(Kind::ListItem),
             Kind::Tabs => Some(Kind::Tab),
+            Kind::Tree => Some(Kind::TreeItem),
             _ => None,
         }
+    }
+
+    /// A List or a Tree: a box whose rows all come from ONE `repeat`,
+    /// with a `select=` mode and one `empty { }` for no rows.
+    ///
+    /// Needed apart from `holds_rows`: a Tabs has neither (its tabs are
+    /// written out too, one is always picked, and with no tab it shows
+    /// nothing).
+    pub fn selects_rows(self) -> bool {
+        matches!(self, Kind::List | Kind::Tree)
     }
 }
 
@@ -1282,6 +1307,17 @@ pub enum PropKey {
     /// writes (`layout Row { … }`). Never written on a List's own line:
     /// the block is where a List says it.
     Layout,
+    /// `level=2` on a `TreeItem`: how deep the row sits, a whole number
+    /// from 0. Its content moves in by that many of its Tree's `indent=`,
+    /// and the row belongs to the nearest row above it of a smaller
+    /// level.
+    Level,
+    /// `leaf=true` on a `TreeItem`: the row does not open (a file among
+    /// folders). A row that is no leaf opens and closes, and the rows
+    /// that belong to it take no room while it is not open. A state as
+    /// well, as `selected=` is: `when leaf` answers it. Named apart from
+    /// `State::Leaf`: the codegen glob-imports both enums.
+    LeafProp,
     Other(StrId),
 }
 
@@ -1417,6 +1453,8 @@ pub const WORDS: &[(&str, PropKey)] = &[
     ("touch_margin_right", PropKey::TouchMarginRight),
     ("touch_margin_bottom", PropKey::TouchMarginBottom),
     ("layout", PropKey::Layout),
+    ("level", PropKey::Level),
+    ("leaf", PropKey::LeafProp),
 ];
 
 impl PropKey {
@@ -1450,7 +1488,7 @@ impl PropKey {
     /// Keys that are true or false: `overlay=maybe` is refused (G0078)
     /// where it would read as "not an overlay" with a clean build.
     pub fn is_bool(self) -> bool {
-        matches!(self, PropKey::Overlay | PropKey::Interactive | PropKey::Wrap | PropKey::ClipText | PropKey::ClipContents | PropKey::Disabled | PropKey::SelectedProp | PropKey::FullRow | PropKey::ToggleMode | PropKey::CaptureMouse | PropKey::Bold | PropKey::Italic | PropKey::Underline)
+        matches!(self, PropKey::Overlay | PropKey::Interactive | PropKey::Wrap | PropKey::ClipText | PropKey::ClipContents | PropKey::Disabled | PropKey::SelectedProp | PropKey::FullRow | PropKey::ToggleMode | PropKey::CaptureMouse | PropKey::Bold | PropKey::Italic | PropKey::Underline | PropKey::LeafProp)
     }
 
     /// The words a word key takes, when the set is closed (`halign=`,
@@ -1528,6 +1566,7 @@ impl PropKey {
                 | PropKey::Step
                 | PropKey::ColSpan
                 | PropKey::RowSpan
+                | PropKey::Level
                 | PropKey::Angle
                 | PropKey::DisabledOpacity
                 | PropKey::Span
@@ -1754,6 +1793,10 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         // One tab is always picked: a Tabs takes no `select=`.
         Kind::Tabs => &[BOX, PLATE, PADDING, &[PropKey::Spacing, PropKey::Bars, PropKey::Layout]],
         Kind::Tab => &[BOX, PLATE, PADDING, PRESS, &[PropKey::SelectedProp]],
+        // A List's words, and how far a level moves a row's content in.
+        // Its rows lie top to bottom: no `layout`.
+        Kind::Tree => &[BOX, PLATE, PADDING, &[PropKey::Select, PropKey::Spacing, PropKey::Bars, PropKey::Indent]],
+        Kind::TreeItem => &[BOX, PLATE, PADDING, PRESS, &[PropKey::SelectedProp, PropKey::Level, PropKey::LeafProp]],
         Kind::Slot => &[BOX, PLATE, PADDING, &[PropKey::Automatic]],
         Kind::Seat | Kind::GridRow => &[BOX],
         // A Popup has no look of its own: what it holds has. Its size
@@ -1782,8 +1825,8 @@ fn left_out(kind: Kind, key: PropKey) -> bool {
         Kind::Button | Kind::Check | Kind::Radio | Kind::Toggle => key == PropKey::ClipText,
         // An Input shows one line of text that starts at its left edge.
         Kind::Input => matches!(key, PropKey::Wrap | PropKey::ClipText | PropKey::TextHalign | PropKey::TextValign),
-        // A List places its rows itself, and so does a Tabs.
-        Kind::ListItem | Kind::Tab => matches!(key, PropKey::Valign | PropKey::Aspect | PropKey::Overlay),
+        // A List places its rows itself, and so do a Tabs and a Tree.
+        Kind::ListItem | Kind::Tab | Kind::TreeItem => matches!(key, PropKey::Valign | PropKey::Aspect | PropKey::Overlay),
         _ => false,
     }
 }
@@ -2033,6 +2076,16 @@ pub enum State {
     FocusWithin,
     Selected,
     StateDisabled,
+    /// `when opened` on a `TreeItem`: the row is open (its Tree shows
+    /// the rows that belong to it).
+    Opened,
+    /// `when leaf` on a `TreeItem`: the row does not open (`leaf=true`).
+    Leaf,
+    /// A `TreeItem` under a row that is not open: its Tree gives it no
+    /// room. No file writes it: the build gives every `TreeItem` one
+    /// `when` of it that writes `visibility=gone`, so a row is shown and
+    /// taken away by the road every state's look goes.
+    Folded,
     Arrangement(ArrangementId),
     /// `screen.<orientation>` — `portrait` or `landscape` (the word).
     ScreenOrientation(StrId),
@@ -2196,7 +2249,8 @@ impl State {
     /// own two the later line in the file (CSS-style). The compiler stores
     /// each node's `when`s in that order. Above the poses the
     /// built-in input states stack: focus_within < focused < hovered <
-    /// selected < held < disabled.
+    /// leaf < opened < selected < held < disabled. `Folded` is over them all:
+    /// a row its Tree folded away shows whatever else it is.
     pub fn priority(self) -> u8 {
         match self {
             State::ScreenOrientation(_) | State::ScreenClass(_) | State::Arrangement(_) | State::WidgetArrangement(_) => 0,
@@ -2204,14 +2258,17 @@ impl State {
             State::FocusWithin => 2,
             State::Focused => 3,
             State::Hovered => 4,
-            State::Selected => 5,
-            State::Held => 6,
+            State::Leaf => 5,
+            State::Opened => 6,
+            State::Selected => 7,
+            State::Held => 8,
             // A control's own state implies held-plus-meaning, so it
             // beats `held` — but `disabled` beats everything, always: a
             // behavior can't out-rank the input blocker (the addon's
             // §5.3 law; declared states carry prio 100+, disabled 1000).
-            State::Custom(_) => 7,
-            State::StateDisabled => 8,
+            State::Custom(_) => 9,
+            State::StateDisabled => 10,
+            State::Folded => 11,
         }
     }
 }
@@ -2524,7 +2581,7 @@ pub struct Node {
     /// State bits the file switches on at build (`selected=true`,
     /// `disabled=true`, a `choice`'s `value=`): `runtime::SELECTED` /
     /// `runtime::DISABLED`. The Runtime starts every node from these.
-    pub initial_states: u8,
+    pub initial_states: u16,
     /// A Radio's `choice` group (index into `Page::choices`); `NO_CHOICE` = none.
     /// Two bytes, beside `choice_place`: a node is as big as before a
     /// Radio had a place.

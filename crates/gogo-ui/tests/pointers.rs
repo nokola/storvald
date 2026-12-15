@@ -82,6 +82,7 @@ fn kinds(events: &EventList) -> Vec<String> {
             EventKind::RunActivate(link) => format!("run_activate:{}", link.0),
             EventKind::TaskToggle(toggle) => format!("task_toggle:{}", toggle.index),
             EventKind::Close => "close".to_string(),
+            EventKind::Open(on) => format!("open({on})"),
         })
         .collect()
 }

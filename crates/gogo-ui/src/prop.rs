@@ -516,6 +516,7 @@ keys! {
     // Lengths.
     FONT_SIZE: Epx = FontSize;
     SPACING: Epx = Spacing;
+    INDENT: Epx = Indent;
     CORNER_RADIUS: Epx = CornerRadius;
     CORNER_RADIUS_TOP_LEFT: Epx = CornerRadiusTopLeft;
     CORNER_RADIUS_TOP_RIGHT: Epx = CornerRadiusTopRight;
@@ -573,10 +574,12 @@ keys! {
     COL_SPAN: u32 = ColSpan;
     ROW_SPAN: u32 = RowSpan;
     SPAN: u32 = Span;
+    LEVEL: u32 = Level;
     MAX_LENGTH: u32 = MaxLength;
     // True or false.
     DISABLED: bool = Disabled;
     SELECTED: bool = SelectedProp;
+    LEAF: bool = LeafProp;
     TOGGLE: bool = ToggleMode;
     OVERLAY: bool = Overlay;
     INTERACTIVE: bool = Interactive;

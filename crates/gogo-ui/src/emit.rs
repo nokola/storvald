@@ -107,6 +107,11 @@ struct HandlerVariant {
     /// a line inside a `Tab`: it carries the tab first, as this enum
     /// (`Handler::TabClosed(Tab)`), in place of a row's number.
     tab: Option<String>,
+    /// The variant is a `Tree`'s (`on:change=`, `on:open=`,
+    /// `on:activate=`) or comes from a line inside a `TreeItem`: it
+    /// carries the row's key first (`Handler::FilePressed(ItemKey)`), in
+    /// place of a row's number.
+    takes_key: bool,
 }
 
 impl HandlerVariant {
@@ -120,6 +125,12 @@ impl HandlerVariant {
             return match &self.ty {
                 None => format!("{}({tab})", self.variant()),
                 Some(ty) => format!("{}({tab}, {ty})", self.variant()),
+            };
+        }
+        if self.takes_key {
+            return match &self.ty {
+                None => format!("{}(gogo_ui::ItemKey)", self.variant()),
+                Some(ty) => format!("{}(gogo_ui::ItemKey, {ty})", self.variant()),
             };
         }
         match (self.in_row, &self.ty) {
@@ -138,7 +149,7 @@ fn add_variant(list: &mut Vec<HandlerVariant>, h: HandlerVariant, level: &str) -
             list.push(h);
             Ok(())
         }
-        Some(have) if have.ty == h.ty && have.in_row == h.in_row && have.arrangement_trait == h.arrangement_trait && have.tab == h.tab => {
+        Some(have) if have.ty == h.ty && have.in_row == h.in_row && have.arrangement_trait == h.arrangement_trait && have.tab == h.tab && have.takes_key == h.takes_key => {
             have.from_event |= h.from_event;
             Ok(())
         }
@@ -147,6 +158,7 @@ fn add_variant(list: &mut Vec<HandlerVariant>, h: HandlerVariant, level: &str) -
                 let ty: String = v.ty.clone().map_or("no value".to_string(), |t| format!("`{t}`"));
                 match &v.tab {
                     Some(tab) => format!("{ty} with a tab (`{tab}`)"),
+                    None if v.takes_key => format!("{ty} with a Tree's row's key"),
                     None if v.in_row => format!("{ty} with a row"),
                     None => ty,
                 }
@@ -166,7 +178,7 @@ fn node_variant(page: &Page, h: &OnHandler, in_row: bool, arrangements: (&str, &
     let is_arrangement: bool = h.value == HandlerValue::ValueArrangement;
     let ty: Option<String> = if is_arrangement { Some(arrangements.0.to_string()) } else { h.value.rust_type().map(str::to_string) };
     match h.action {
-        Action::Named(id) | Action::Emit(id) => Some(HandlerVariant { name: page.str(id).to_string(), ty, from_event: true, in_row, is_pick: false, arrangement_trait: is_arrangement.then_some(arrangements.1), tab: None }),
+        Action::Named(id) | Action::Emit(id) => Some(HandlerVariant { name: page.str(id).to_string(), ty, from_event: true, in_row, is_pick: false, arrangement_trait: is_arrangement.then_some(arrangements.1), tab: None, takes_key: false }),
         _ => None,
     }
 }
@@ -256,6 +268,41 @@ fn with_tab(page: &Page, mut variant: HandlerVariant, tabs: Option<NodeId>) -> H
     variant
 }
 
+/// Whether a handler on `node` under `event` carries the key of a
+/// Tree's row: the `Tree` itself for `on:change=`, `on:open=` and
+/// `on:activate=` (each is reported on a row), and any node that is a
+/// `TreeItem` or sits in one.
+///
+/// Needed so every handler of a Tree's row says WHICH row, by the key
+/// the row's item gave it (`Handler::FilePressed(ItemKey)`): a row's
+/// number changes when a folder above it opens, its key does not.
+fn takes_row_key(page: &Page, node: NodeId, event: &str) -> bool {
+    if page.nodes[node].kind == Kind::Tree {
+        return matches!(event, "change" | "open" | "activate");
+    }
+    let mut at: NodeId = node;
+    while at != NO_NODE {
+        match page.nodes[at].kind {
+            Kind::TreeItem => return true,
+            // A node of the Tree's own body, beside its rows.
+            Kind::Tree => return false,
+            _ => at = page.declared_parent(at),
+        }
+    }
+    false
+}
+
+/// `variant` with the row's key first, in place of a row's number, when
+/// `takes` (`takes_row_key`). An `on:arrangement_settled=` handler stays
+/// as it is: a flip is the page's, no row's.
+fn with_key(mut variant: HandlerVariant, takes: bool) -> HandlerVariant {
+    if takes && variant.arrangement_trait.is_none() {
+        variant.takes_key = true;
+        variant.in_row = false;
+    }
+    variant
+}
+
 /// The variant a widget with code's signal makes on the level that
 /// places it: `wire` is a handler on the instance's root under the
 /// signal's name (`compile::code_signal_wire`).
@@ -268,7 +315,7 @@ fn wired_variant(page: &Page, wire: &OnHandler, signal: &SignalDecl, in_row: boo
         HandlerValue::OfSignal => (signal.ty.clone(), false),
         other => (other.rust_type().map(str::to_string), true),
     };
-    Some(HandlerVariant { name, ty, from_event: from_event && !in_row, in_row, is_pick: false, arrangement_trait: None, tab: None })
+    Some(HandlerVariant { name, ty, from_event: from_event && !in_row, in_row, is_pick: false, arrangement_trait: None, tab: None, takes_key: false })
 }
 
 /// Every handler on `node`: its own lines, and on a widget's root the
@@ -311,13 +358,13 @@ fn page_handlers(page: &Page, code: &WidgetCode<'_>, pages: &[(String, Vec<Signa
     let child_wires: Vec<ChildPageWire> = child_page_wires(page, pages);
     for wire in &child_wires {
         for (decl, handler) in &wire.signals {
-            add_variant(&mut list, HandlerVariant { name: handler.clone(), ty: decl.ty.clone(), from_event: false, in_row: false, is_pick: false, arrangement_trait: None, tab: None }, "the page")?;
+            add_variant(&mut list, HandlerVariant { name: handler.clone(), ty: decl.ty.clone(), from_event: false, in_row: false, is_pick: false, arrangement_trait: None, tab: None, takes_key: false }, "the page")?;
         }
     }
     // The signals of the backdrop page, as the `backdrop` line wires them.
     let backdrop: Option<(String, Vec<(SignalDecl, String)>)> = backdrop_wires(page, pages);
     for (decl, handler) in backdrop.iter().flat_map(|(_, wires)| wires) {
-        add_variant(&mut list, HandlerVariant { name: handler.clone(), ty: decl.ty.clone(), from_event: false, in_row: false, is_pick: false, arrangement_trait: None, tab: None }, "the page")?;
+        add_variant(&mut list, HandlerVariant { name: handler.clone(), ty: decl.ty.clone(), from_event: false, in_row: false, is_pick: false, arrangement_trait: None, tab: None, takes_key: false }, "the page")?;
     }
     for (index, node) in page.nodes.iter().enumerate() {
         if inside[index] {
@@ -337,7 +384,8 @@ fn page_handlers(page: &Page, code: &WidgetCode<'_>, pages: &[(String, Vec<Signa
             }
             if let Some(v) = node_variant(page, h, in_repeat_row(page, NodeId::from_index(index), NO_NODE), PAGE_ARRANGEMENTS) {
                 let tabs: Option<NodeId> = tabs_of_handler(page, NodeId::from_index(index), page.str(h.event));
-                add_variant(&mut list, with_tab(page, v, tabs), "the page")?;
+                let takes_key: bool = takes_row_key(page, NodeId::from_index(index), page.str(h.event));
+                add_variant(&mut list, with_key(with_tab(page, v, tabs), takes_key), "the page")?;
             }
         }
     }
@@ -354,8 +402,9 @@ fn page_handlers(page: &Page, code: &WidgetCode<'_>, pages: &[(String, Vec<Signa
         let pick: Option<String> = if c.reports_pick { pick_type(page, index) } else { None };
         if let Some(Action::Named(id) | Action::Emit(id)) = c.action {
             let tabs: Option<NodeId> = choice_radio(page, index).and_then(|radio| tabs_of_handler(page, radio, "change"));
-            let variant = HandlerVariant { name: page.str(id).to_string(), is_pick: pick.is_some(), ty: pick, from_event: true, in_row, arrangement_trait: None, tab: None };
-            add_variant(&mut list, with_tab(page, variant, tabs), "the page")?;
+            let variant = HandlerVariant { name: page.str(id).to_string(), is_pick: pick.is_some(), ty: pick, from_event: true, in_row, arrangement_trait: None, tab: None, takes_key: false };
+            let takes_key: bool = choice_radio(page, index).is_some_and(|radio| takes_row_key(page, radio, "change"));
+            add_variant(&mut list, with_key(with_tab(page, variant, tabs), takes_key), "the page")?;
         }
     }
     let activate = page.intern_lookup("activate");
@@ -386,7 +435,7 @@ fn page_handlers(page: &Page, code: &WidgetCode<'_>, pages: &[(String, Vec<Signa
             };
             if !has_line {
                 let ty: Option<String> = is_two_sided.then(|| "bool".to_string());
-                add_variant(&mut list, HandlerVariant { name: page.str(node.name).to_string(), ty, from_event: true, in_row: false, is_pick: false, arrangement_trait: None, tab: None }, "the page")?;
+                add_variant(&mut list, HandlerVariant { name: page.str(node.name).to_string(), ty, from_event: true, in_row: false, is_pick: false, arrangement_trait: None, tab: None, takes_key: false }, "the page")?;
             }
         }
     }
@@ -435,7 +484,7 @@ const PICK_PATTERN: &str = "gogo_ui::EventKind::Change(gogo_ui::page::Value::VPi
 /// number, a bool, a choice's pick, or the arrangement a flip landed in
 /// (`TAKES_VALUE`).
 fn takes_value(h: &HandlerVariant) -> bool {
-    h.from_event && !h.in_row && h.tab.is_none() && (h.is_pick || h.arrangement_trait.is_some() || h.ty.as_deref().is_some_and(|t| value_from_event(t).is_some()))
+    h.from_event && !h.in_row && h.tab.is_none() && !h.takes_key && (h.is_pick || h.arrangement_trait.is_some() || h.ty.as_deref().is_some_and(|t| value_from_event(t).is_some()))
 }
 
 /// The Rust pattern of a flip that has landed, binding the arrangement's
@@ -446,7 +495,7 @@ const ARRANGEMENT_PATTERN: &str = "gogo_ui::EventKind::ArrangementSettled(id)";
 /// value an event gives: `"name" => match kind { … }`.
 fn from_event_arms(list: &[HandlerVariant], enum_name: &str, indent: &str) -> String {
     let mut s = String::new();
-    for h in list.iter().filter(|h| h.from_event && !h.in_row && h.tab.is_none()) {
+    for h in list.iter().filter(|h| h.from_event && !h.in_row && h.tab.is_none() && !h.takes_key) {
         let Some(ty) = &h.ty else { continue };
         if h.is_pick {
             s.push_str(&format!("{indent}{:?} => match kind {{\n{indent}    {PICK_PATTERN} => <{ty} as gogo_ui::PickName>::from_place(*place).map({enum_name}::{}),\n{indent}    _ => None,\n{indent}}},\n", h.name, h.variant()));
@@ -506,6 +555,35 @@ fn from_tab_event_arms(list: &[HandlerVariant], enum_name: &str, indent: &str) -
         }
     }
     s
+}
+
+/// The arms of `from_key_event` for the variants of `list` that carry a
+/// Tree's row's key: `"name" => Some(E::V(key))`, or with the value the
+/// event carries after the key.
+fn from_key_event_arms(list: &[HandlerVariant], enum_name: &str, indent: &str) -> String {
+    let mut s = String::new();
+    for h in list.iter().filter(|h| h.from_event && h.takes_key) {
+        match &h.ty {
+            None => s.push_str(&format!("{indent}{:?} => Some({enum_name}::{}(key)),\n", h.name, h.variant())),
+            Some(ty) if h.is_pick => {
+                s.push_str(&format!("{indent}{:?} => match kind {{\n{indent}    {PICK_PATTERN} => <{ty} as gogo_ui::PickName>::from_place(*place).map(|pick| {enum_name}::{}(key, pick)),\n{indent}    _ => None,\n{indent}}},\n", h.name, h.variant()));
+            }
+            Some(ty) => {
+                let Some((pattern, made)) = value_from_event(ty) else { continue };
+                // A row's `on:open=` carries its new side, as a Check's
+                // change in the row carries its own.
+                let opened: &str = if ty == "bool" { " | gogo_ui::EventKind::Open(v)" } else { "" };
+                s.push_str(&format!("{indent}{:?} => match kind {{\n{indent}    {pattern}{opened} => Some({enum_name}::{}(key, {made})),\n{indent}    _ => None,\n{indent}}},\n", h.name, h.variant()));
+            }
+        }
+    }
+    s
+}
+
+/// The handler names of `list` that carry a Tree's row's key, as a Rust
+/// slice (`TAKES_KEY`).
+fn key_names(list: &[HandlerVariant]) -> Vec<String> {
+    list.iter().filter(|h| h.from_event && h.takes_key).map(|h| format!("{:?}", h.name)).collect()
 }
 
 /// The handler names of `list` that carry a tab, as a Rust slice
@@ -1711,7 +1789,7 @@ pub fn emit_rust_among(page: &Page, module: &str, code: &WidgetCode<'_>, pages: 
     let handlers: Vec<HandlerVariant> = page_handlers(page, code, pages).map_err(|e| format!("{module}: {e}"))?;
     let child_wires: Vec<ChildPageWire> = child_page_wires(page, pages);
     out.push_str("    /// The file's handler names; the app matches on these. A handler a widget's signal is wired to carries the signal's value; in a repeat's row, the row's place first; a `Tabs`' handler and one written in a `Tab`, the tab first.\n");
-    if handlers.iter().all(|h| h.ty.is_none() && !h.in_row && h.tab.is_none()) {
+    if handlers.iter().all(|h| h.ty.is_none() && !h.in_row && h.tab.is_none() && !h.takes_key) {
         out.push_str("    #[derive(Clone, Copy, Debug, PartialEq, Eq)]\n    pub enum Handler {\n");
     } else {
         out.push_str("    #[derive(Clone, Debug, PartialEq)]\n    pub enum Handler {\n");
@@ -1720,7 +1798,7 @@ pub fn emit_rust_among(page: &Page, module: &str, code: &WidgetCode<'_>, pages: 
         out.push_str(&format!("        {},\n", h.declaration()));
     }
     out.push_str("    }\n\n    impl Handler {\n        /// The variant named `name` that carries no value.\n        pub fn from_name(name: &str) -> Option<Handler> {\n            match name {\n");
-    for h in handlers.iter().filter(|h| h.ty.is_none() && !h.in_row && h.tab.is_none()) {
+    for h in handlers.iter().filter(|h| h.ty.is_none() && !h.in_row && h.tab.is_none() && !h.takes_key) {
         out.push_str(&format!("                {:?} => Some(Handler::{}),\n", h.name, h.variant()));
     }
     out.push_str("                _ => None,\n            }\n        }\n\n");
@@ -1737,6 +1815,10 @@ pub fn emit_rust_among(page: &Page, module: &str, code: &WidgetCode<'_>, pages: 
     let tab_arms: String = from_tab_event_arms(&handlers, "Handler", "                ");
     if !tab_arms.is_empty() {
         out.push_str(&format!("\n        /// The variant named `name`, a `Tabs`' or written in a `Tab`: the tab first (its place among the `Tab` lines, its row's key), then the value `kind` carries when it carries one.\n        #[allow(unused_variables)]\n        pub fn from_tab_event(name: &str, kind: &gogo_ui::EventKind, tab_place: u16, tab_key: Option<gogo_ui::ItemKey>) -> Option<Handler> {{\n            match name {{\n{tab_arms}                _ => None,\n            }}\n        }}\n"));
+    }
+    let key_arms: String = from_key_event_arms(&handlers, "Handler", "                ");
+    if !key_arms.is_empty() {
+        out.push_str(&format!("\n        /// The variant named `name`, a `Tree`'s or written in a `TreeItem`: the row's key first, then the value `kind` carries when it carries one.\n        #[allow(unused_variables)]\n        pub fn from_key_event(name: &str, kind: &gogo_ui::EventKind, key: gogo_ui::ItemKey) -> Option<Handler> {{\n            match name {{\n{key_arms}                _ => None,\n            }}\n        }}\n"));
     }
     out.push_str("    }\n\n");
     out.push_str("    impl gogo_ui::HandlerName for Handler {\n");
@@ -1755,12 +1837,19 @@ pub fn emit_rust_among(page: &Page, module: &str, code: &WidgetCode<'_>, pages: 
     if !in_tab.is_empty() {
         out.push_str(&format!("        const TAKES_TAB: &'static [&'static str] = &[{}];\n\n", in_tab.join(", ")));
     }
+    let with_key: Vec<String> = key_names(&handlers);
+    if !with_key.is_empty() {
+        out.push_str(&format!("        const TAKES_KEY: &'static [&'static str] = &[{}];\n\n", with_key.join(", ")));
+    }
     out.push_str("        fn from_name(name: &str) -> Option<Handler> {\n            Handler::from_name(name)\n        }\n\n        fn from_event(name: &str, kind: &gogo_ui::EventKind) -> Option<Handler> {\n            Handler::from_event(name, kind)\n        }\n");
     if !in_row.is_empty() {
         out.push_str("\n        fn from_row_event(name: &str, kind: &gogo_ui::EventKind, row: usize) -> Option<Handler> {\n            Handler::from_row_event(name, kind, row)\n        }\n");
     }
     if !in_tab.is_empty() {
         out.push_str("\n        fn from_tab_event(name: &str, kind: &gogo_ui::EventKind, tab_place: u16, tab_key: Option<gogo_ui::ItemKey>) -> Option<Handler> {\n            Handler::from_tab_event(name, kind, tab_place, tab_key)\n        }\n");
+    }
+    if !with_key.is_empty() {
+        out.push_str("\n        fn from_key_event(name: &str, kind: &gogo_ui::EventKind, key: gogo_ui::ItemKey) -> Option<Handler> {\n            Handler::from_key_event(name, kind, key)\n        }\n");
     }
     if !child_wires.is_empty() {
         out.push_str(&from_child_page_signal_fn(&child_wires));
@@ -2395,6 +2484,11 @@ fn code_rows(page: &Page, code: &WidgetCode<'_>) -> Result<Vec<CodeRows>, String
             continue;
         }
         let name: String = page.str(page.nodes[repeat].name).to_string();
+        // Its signals would carry the row's number, where every other
+        // handler of a Tree's row carries the row's key.
+        if crate::runtime::tree_above(page, repeat).is_some() {
+            return Err(format!("`repeat {name}`: a widget with code in a Tree's row is not built yet — give the row a widget with no `code` line, or put the widget beside the Tree\n"));
+        }
         let joined: String = name.replace('/', "_");
         let pascal: String = pascal_case(&joined);
         let root_suffix: String = if matches!(node_entry(page, template), NameEntry::Surface(..)) { ".node()".to_string() } else { String::new() };
@@ -2540,7 +2634,7 @@ fn widget_handlers(page: &Page, root: NodeId, slots: &[CodeSlot], code: &WidgetC
         let is_own: bool = page.is_under(radio, root) && !inner_roots.iter().any(|inner| page.is_under(radio, *inner));
         if let (true, Some(Action::Named(id))) = (is_own, c.action) {
             let pick: Option<String> = if c.reports_pick { pick_type(page, index).map(|t| plain_type(&t)) } else { None };
-            add_variant(&mut list, HandlerVariant { name: page.str(id).to_string(), is_pick: pick.is_some(), ty: pick, from_event: true, in_row: in_repeat_row(page, radio, root), arrangement_trait: None, tab: None }, &level)?;
+            add_variant(&mut list, HandlerVariant { name: page.str(id).to_string(), is_pick: pick.is_some(), ty: pick, from_event: true, in_row: in_repeat_row(page, radio, root), arrangement_trait: None, tab: None, takes_key: false }, &level)?;
         }
     }
     Ok(list)

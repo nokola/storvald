@@ -1806,8 +1806,8 @@ with **no input tuning**:
   feels the same in a desktop window and on a 3-px/epx phone.
 - The mouse wheel: gogo's own `Input::wheel` steps a Slider or Toggle
   under the pointer and pans nothing. A TurboDot program pans the
-  nearest `Scroll`, `List`, `Tabs` or `Document` under the mouse along
-  the way it pans: up and down, and sideways for a strip (a `List` or a
+  nearest `Scroll`, `List`, `Tabs`, `Tree` or `Document` under the
+  mouse along the way it pans: up and down, and sideways for a strip (a `List` or a
   `Tabs` laid as a row, a `Scroll allow=horizontal`). A box that pans
   both ways moves sideways with Shift held.
 - **Content takes the viewport** (D94): an unkeyed axis on the Scroll's child
@@ -2984,6 +2984,114 @@ The page's code, on TurboDot (`examples/tour/src/lib.rs`, module `tabs`):
   (G9020), tabs that shrink to fit or a menu of the ones out of view,
   and drag to reorder.
 
+## Tree (rows that open and close)
+
+A `Tree` is a List whose rows sit at levels: a row that is open shows
+the rows that belong to it, and a row that is not folds them away. A
+`TreeItem` is its row, as a `ListItem` is a List's.
+
+```kdl
+Tree files width=fill, height=fill, indent=18, on:activate=FilePressed, on:open=FolderOpened {
+    template TreeItem $title="" {
+        Row spacing=6, padding=6 {
+            Label arrow text=">", width=14
+            Label title text=$title
+        }
+        when opened arrow.text="v"
+        when leaf arrow.visibility=space_only
+    }
+    empty { Label text="No files" }
+    repeat rows by $item.path {
+        TreeItem level=$item.level, leaf=$item.is_file, title=$item.title
+    }
+}
+```
+
+The page's code hands the rows as ONE list, in the order they show
+with every folder open, and hears each tap with the row's key:
+
+```rust
+            match event.handler {
+                // A folder opened that the page has not read: its files
+                // go among the rows, after it. The folder is open
+                // already, so they show at once.
+                Handler::FolderOpened(ItemKey::Str(path), true) if path == "assets" && !self.is_assets_read => {
+                    self.is_assets_read = true;
+                    self.show_files(host);
+                }
+                // Any other folder, and a folder closed: the Tree has
+                // shown or folded away its rows already.
+                Handler::FolderOpened(..) => {}
+                // A tap or Enter on any row, with the row's key.
+                Handler::FilePressed(ItemKey::Str(path)) => {
+                    host.ui.set_text(NAMES.picked, &path);
+                    self.pressed = Some(path);
+                }
+                Handler::FilePressed(_) => {}
+            }
+```
+
+- **A Tree is a List** in all a List does: `select=`, its own scroll
+  (never put it in a `Scroll`), statics in its body, ONE `repeat`, one
+  `empty { }` for no rows, `template TreeItem` for the rows' body, a
+  ListItem's default looks for `selected`, `focused` and `held`. Its
+  rows lie top to bottom: it takes no `layout` block (G9021).
+- **`level=`** on a row is how deep it sits, a whole number from 0. A
+  row belongs to the nearest row before it of a smaller level, so the
+  rows are handed flat: a folder, then what it holds, each one level
+  deeper.
+- **`indent=`** on the Tree is how far a level moves a row's content
+  in, in epx (16 when not written). Only the content moves: the row's
+  own box keeps the Tree's width, so `when selected background=` lights
+  the row edge to edge.
+- **A row opens, unless it says `leaf=true`.** `leaf` is a state as
+  well, as `selected` is: `when leaf` answers a row that does not open
+  (a file among folders), and `when opened` a row that is open. Both
+  are a `TreeItem`'s only (G9021 on another node), written on the row's
+  line or in its `template` beside the node they change.
+- **The arrow is the file's own.** gogo draws none: any node of the
+  row's body, turned by `when opened` and hidden by `when leaf`. Write
+  its text in the file, not from the item: a value an item or code
+  writes is over every `when`, so `when opened` could not turn it.
+- **A tap** on a row picks it (as its Tree's `select=` says), opens or
+  closes it when it is no leaf, and presses it. Enter and Space on the
+  keyboard's cursor do the same. Three events, in that order, each on
+  the row: `change` when the selection changed, `open` with the row's
+  new side, `activate`. A row with no `on:` line of its own answers
+  with its Tree's, so each is written once, on the Tree's line.
+- **Handlers carry the row's key**, the value its `repeat`'s `by`
+  names: `on:activate=FilePressed` is `Handler::FilePressed(ItemKey)`,
+  `on:open=FolderOpened` is `Handler::FolderOpened(ItemKey, bool)`, and
+  every `on:` line written inside a `TreeItem` carries the key first,
+  then the value its event has. A row's number changes when a folder
+  above it opens; its key does not. The `repeat` needs `by` (G9021).
+- **The rows that are open are kept by key.** Rows handed again in
+  another order stay open, a row under a closed row that was open is
+  open again when it shows, and a key with no row is kept for when its
+  row comes back.
+- **A folder not read yet** is a row with no `leaf=true` and no deeper
+  row after it. Opening it raises `on:open=` with `true`; the handler
+  reads the folder and hands the rows again, the folder's own after it.
+  They show at once: the folder is open already.
+- **Keys.** Up and Down move the keyboard's cursor among the rows that
+  show. Right opens a closed row, and on an open one goes to its first
+  row inside. Left closes an open row, and on a closed one or a leaf
+  goes to the row it belongs to.
+- **From code**: `rt.set_opened(&page, NAMES.files, &key, true)` opens
+  a row and `false` closes it, `rt.opened_keys(NAMES.files)` reads the
+  open rows' keys in the order they opened, and
+  `rt.set_opened_keys(&page, NAMES.files, &keys)` puts a saved set back
+  in one call; on TurboDot `host.ui.set_opened(NAMES.files, &key,
+  true)`, `host.ui.opened_keys(NAMES.files)` and
+  `host.ui.set_opened_keys(NAMES.files, &keys)`. A write from code
+  raises no event.
+- **Not built yet**: every row the code hands is made, also the ones
+  out of view (a tree of many thousand rows costs their layout); Home,
+  End, the page keys and typed letters; a range picked with Shift;
+  `TreeItem` lines written out beside the `repeat`; a widget with a
+  `code` line in a row; a `Tree` in a widget's body or in a repeat's
+  row (G9021).
+
 ## States
 
 **The UI is a function of its states.** While a state holds, its
@@ -2997,6 +3105,7 @@ scope, and dotted names descend from that scope*:
 | app | `when screen.landscapeSmall` class | `Runtime::set_screen` (when the screen changes size) | props + placement — closed five-class set, composes with arrangements (equal rank: the later line wins) |
 | view | `arrangement expanded` | `Runtime::go` / `go()` / `toggle()` | props + placement — **exclusive**, one active |
 | node | built-in `held` `hovered` `focused` `focus_within` `selected` `disabled` | input | props — they **stack** |
+| a Tree's row | `opened` `leaf` | a tap or a key, the row's `leaf=` | props — they stack with the ones above |
 
 Timing is a separate concern: [`transition` rules](#transitions). A press
 highlight sits on top of whatever arrangement the screen is in.
@@ -3071,8 +3180,8 @@ Button dangerRow .GalleryItem { when held background=#B00020 }  // node-level ov
   style's response
   off; opt a node out by writing the same state on it (`when held opacity=1`
   over a style's `when held opacity=0.5`). Priority when several states hold:
-  arrangements < focus_within < focused < hovered < selected < held <
-  disabled.
+  arrangements < focus_within < focused < hovered < leaf < opened <
+  selected < held < disabled.
 - Friendly response props: `opacity`, `background`, `font_color`; a node's
   own look words (a `Rectangle`'s or `Circle`'s `color`, a `Gradient`'s
   `stop_1_color`) work too. Floats and colors tween; bools/enums apply
@@ -3826,6 +3935,7 @@ View settings {
 | `change` | the committed value is now different — once per commit, genuine transitions only | Check/Toggle a bool, Slider a number, Input the text, `choice` the picked Radio's name; for a List read the keys with `Runtime::selected_keys` |
 | `edit` | a live, UNCOMMITTED value moved — Slider per drag tick, Input per keystroke that changes the text; a Button, Check or Toggle has no edit | the live value |
 | `close` | a tab was asked to close: Ctrl+W for the picked tab of a `Tabs`, a press of the mouse's middle button for the tab under it. On a `Tabs` or a `Tab` (G0072 on another kind). Nothing closes by itself | the tab, as the Tabs' enum: the handler is `Handler::TabClosed(Tab)` |
+| `open` | a Tree's row opened or closed: a tap or Enter on a row that is no leaf, Right on a closed row, Left on an open one. On a `Tree` or a `TreeItem` (G0072 on another kind). The rows under it are shown or folded away already | the row's key, then its new side: the handler is `Handler::FolderOpened(ItemKey, bool)` |
 | `autorepeat` | a Button held down that repeats while held (`autorepeat_after_sec=`, `autorepeat_per_sec=`; for a pace that speeds up, `autorepeat_speed_up_sec=`): one event for each repeat that fell due since the frame before. Each wait counts from the time the repeat before it was due, so a frame that comes late sends every repeat it missed, and the count a second is the written one at any frame rate. None comes after the press's `release`, nor once the Button turns disabled, gone or hidden under the finger (by its own line or by a box around it, a toolbar that hides), even a finger held still. Only a Button raises it (G0072); the words are read when the finger lands, so a `when` cannot change them (G2024) | — |
 | `show` / `hide` | the node was shown or hidden — takes `play(anim)` | — |
 | `pointer` | a press on a box the program's code handles itself, every sample from landing to lift (the node needs `interactive=true`, G0073). The pointer stays with the box until it lifts, wherever it moves. One finger at a time: a second finger on the box does nothing. The mouse's primary button alone, unless the box says `mouse_buttons=any` | the sample: its phase, the place inside the box (epx), the place in the window (epx, `window`; device pixels, `window_px`), the move since the last sample, the finger's id, the tool (finger, mouse, pen, eraser), the buttons down, the pressure, a pen's lean, the time, the keys held |
@@ -3844,7 +3954,9 @@ differs from the pre-gesture side. **choice** — `change` on the GROUP
 (the value is the picked Radio's name; items refuse it). **List** —
 `change` on the List when the selection changed, then `activate` on the
 row. **Tabs** — `change` when another tab is picked, then `activate` on
-the tab; both carry the tab.
+the tab; both carry the tab. **Tree** — `change` when the selection
+changed, `open` when the row opened or closed, then `activate`: all on
+the row, each with the row's key.
 
 Events come from input. A write from code (`Runtime::set_value`,
 `set_prop`, `set_selected`) reports nothing: the code that wrote already
@@ -5087,8 +5199,8 @@ the compiler share one list of them:
 - clause and step words: `as`, `by`, `in`, `and`, `then`, `play`,
   `each`, `group`, `delay`;
 - states, and the words that stand for one: `held`, `hovered`,
-  `focused`, `focus_within`, `disabled`, `selected`, `base`, `any`,
-  `screen`;
+  `focused`, `focus_within`, `disabled`, `selected`, `opened`, `leaf`,
+  `base`, `any`, `screen`;
 - values and flags: `true`, `false`, `fill`, `hug`, `signals` (refused,
   G5010), `interactive`;
 - actions: `go`, `toggle`, `emit`.

@@ -34,7 +34,7 @@ use crate::page::*;
 // The baked row shares the trait's name: inside this file the ROW is
 // `Behavior_` (the trait is the one a host implements and imports).
 use crate::page::Behavior as Behavior_;
-use crate::runtime::{FOCUS_WITHIN, FOCUSED, HELD, HOVERED, Resolved, Runtime, SELECTED};
+use crate::runtime::{FOCUS_WITHIN, FOCUSED, HELD, HOVERED, OPENED, Resolved, Runtime, SELECTED};
 use crate::units::*;
 
 /// Release-velocity amplifier (spec `fling_boost=2`).
@@ -536,6 +536,12 @@ pub enum EventKind {
     /// for the picked one, the mouse's middle button on any. Nothing is
     /// closed by it: the page's code takes the tab's item away.
     Close,
+    /// A Tree's row opened (`true`) or closed (`on:open=`), on the
+    /// `TreeItem`: a tap or Enter on a row that is no leaf, Right on a
+    /// closed one, Left on an open one. The rows under it are shown or
+    /// folded away already; a write from code
+    /// (`Runtime::set_opened`) raises none.
+    Open(bool),
 }
 
 /// What happened, on which node, and the `on:` action the file names for
@@ -570,6 +576,7 @@ impl Event {
             EventKind::Hover(..) => event_action(page, node, "hover"),
             EventKind::Wheel { .. } => event_action(page, node, "wheel"),
             EventKind::Close => event_action(page, node, "close"),
+            EventKind::Open(_) => event_action(page, node, "open"),
             EventKind::Key { .. } => event_action(page, node, "key"),
             EventKind::ArrangementSettled(_) => event_action(page, node, "arrangement_settled"),
             EventKind::RunActivate(_) => event_action(page, node, "run_activate"),
@@ -660,12 +667,18 @@ impl Page {
     /// `on:activate=`, its pick by its `Tabs`' `on:change=`, its close
     /// request by `on:close=`. A close request is heard only by an
     /// `on:close=`, whatever names lie above its tab.
+    ///
+    /// A `TreeItem`'s name hears its press, as a `ListItem`'s does. The
+    /// two events a tap raises on it before the press (its Tree's
+    /// selection changed, the row opened or closed) are heard only by
+    /// `on:change=` and `on:open=`.
     #[inline]
     fn names_no_handler(&self, event: &Event) -> bool {
         match event.kind {
             EventKind::Change(Value::VBool(_)) => self.nodes[event.node].kind == Kind::Button,
             EventKind::Change(Value::VPick(_)) => matches!(self.nodes[event.node].kind, Kind::Radio | Kind::Tab),
-            EventKind::Close => true,
+            EventKind::Change(Value::VIdent(_)) => self.nodes[event.node].kind == Kind::TreeItem,
+            EventKind::Close | EventKind::Open(_) => true,
             _ => self.nodes[event.node].kind == Kind::Tab,
         }
     }
@@ -1355,7 +1368,7 @@ fn hears_keys(page: &Page, rt: &Runtime, node: NodeId) -> bool {
 /// chain climbs the drawn tree, so a seat host lights for its seated
 /// child (B25); it reads the Runtime's seat copy because `reset` and
 /// `unhover` hold no `Resolved`.
-fn set_chain(page: &Page, rt: &mut Runtime, node: NodeId, bit: u8, on: bool) {
+fn set_chain(page: &Page, rt: &mut Runtime, node: NodeId, bit: u16, on: bool) {
     let mut n = node;
     loop {
         rt.set_state(n, bit, on);
@@ -2366,6 +2379,30 @@ impl Input {
                 }
                 return events;
             }
+            // A Tree's row claims the two side arrows: Right opens a
+            // closed row, and on an open one goes to its first row
+            // inside; Left closes an open row, and on a closed one or a
+            // leaf goes to the row it belongs to.
+            Key::Left | Key::Right if focus_kind == Some(Kind::TreeItem) => {
+                let f = self.focus.unwrap();
+                if !hears_keys(page, rt, f) {
+                    return events;
+                }
+                let is_right: bool = k == Key::Right;
+                let is_open: bool = rt.has(f, OPENED);
+                let target: Option<NodeId> = if is_right != is_open {
+                    if rt.write_opened(page, f, is_right) {
+                        self.push_event(page, rt, &mut events, f, EventKind::Open(is_right), event_action(page, f, "open"));
+                    }
+                    None
+                } else {
+                    rt.tree_row_beside(page, f, is_right)
+                };
+                // No row that way keeps focus put — the ring still
+                // upgrades in place, as an arrow's does.
+                self.grant(page, rt, res, rects, target.or(self.focus), true, &mut events);
+                return events;
+            }
             Key::Up | Key::Down | Key::Left | Key::Right if !(in_field && matches!(k, Key::Left | Key::Right)) => {
                 if self.focus.is_none() {
                     return events;
@@ -2658,12 +2695,7 @@ impl Input {
                 }
                 self.push_event(page, rt, events, f, EventKind::Activate, event_action(page, f, "activate"));
             }
-            Kind::ListItem => {
-                if let Some(list) = list_ancestor(page, f) && rt.tap_select(page, list, f) {
-                    self.push_event(page, rt, events, list, EventKind::Change(Value::VIdent(page.nodes[f].name)), event_action(page, list, "change"));
-                }
-                self.push_event(page, rt, events, f, EventKind::Activate, event_action(page, f, "activate"));
-            }
+            Kind::ListItem | Kind::TreeItem => self.press_row(page, rt, f, events),
             Kind::Tab => self.pick_tab(page, rt, f, events),
             Kind::Check => {
                 let on = !rt.has(f, SELECTED);
@@ -2694,6 +2726,31 @@ impl Input {
             }
             _ => {}
         }
+    }
+
+    /// A finished tap, or Enter, on a List's or a Tree's row.
+    ///
+    /// Selection is the mode's side effect (spec §5, the List owns it):
+    /// `one` selects — never deselects by tap — `many` toggles, `off`
+    /// nothing. `change` first, then the row's `activate` (the
+    /// toggling-surface order). A List raises its `change` on itself.
+    ///
+    /// A Tree's row that is no leaf also opens or closes, between the
+    /// two: `open` with its new side. A Tree raises all three on the
+    /// ROW, so each one's handler carries the row's key; a row with no
+    /// `on:` line of its own answers with its Tree's.
+    ///
+    /// Needed in one place so a tap and a key accept are one law.
+    fn press_row(&mut self, page: &Page, rt: &mut Runtime, row: NodeId, events: &mut EventList) {
+        let is_tree_row: bool = page.nodes[row].kind == Kind::TreeItem;
+        if let Some(list) = list_ancestor(page, row) && rt.tap_select(page, list, row) {
+            let on: NodeId = if is_tree_row { row } else { list };
+            self.push_event(page, rt, events, on, EventKind::Change(Value::VIdent(page.nodes[row].name)), event_action(page, on, "change"));
+        }
+        if is_tree_row && let Some(side) = rt.flip_opened(page, row) {
+            self.push_event(page, rt, events, row, EventKind::Open(side), event_action(page, row, "open"));
+        }
+        self.push_event(page, rt, events, row, EventKind::Activate, event_action(page, row, "activate"));
     }
 
     /// Picks the tab `tab` as a tap or Enter does: `change` when the
@@ -3789,17 +3846,7 @@ impl Input {
                         }
                         self.push_event(page, rt, &mut events, p.node, EventKind::Activate, event_action(page, p.node, "activate"));
                     }
-                    Kind::ListItem if inside => {
-                        // Selection is the mode's side effect (spec §5, the
-                        // List owns it): `one` selects — never deselects by
-                        // tap — `many` toggles, `off` nothing. `change` on
-                        // the LIST first, then the row's `activate` (the
-                        // toggling-surface order above).
-                        if let Some(list) = list_ancestor(page, p.node) && rt.tap_select(page, list, p.node) {
-                            self.push_event(page, rt, &mut events, list, EventKind::Change(Value::VIdent(page.nodes[p.node].name)), event_action(page, list, "change"));
-                        }
-                        self.push_event(page, rt, &mut events, p.node, EventKind::Activate, event_action(page, p.node, "activate"));
-                    }
+                    Kind::ListItem | Kind::TreeItem if inside => self.press_row(page, rt, p.node, &mut events),
                     Kind::Tab if inside => self.pick_tab(page, rt, p.node, &mut events),
                     Kind::Check if inside => {
                         let on = !rt.has(p.node, SELECTED);

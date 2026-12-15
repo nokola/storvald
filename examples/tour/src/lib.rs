@@ -965,6 +965,103 @@ pub mod tabs {
     }
 }
 
+/// Recipe "How do I show a tree?" (`ui/tree_page.gogo`).
+pub mod tree {
+    use turbodot::prelude::*;
+
+    use crate::AppState;
+    use crate::ui::tree_page::{Handler, NAMES, PAGE};
+
+    /// A small project's files, in the order they show with every folder
+    /// open: each one's path, and whether it is a folder. A file's level
+    /// is how many folders its path names.
+    const FILES: &[(&str, bool)] = &[
+        ("src", true),
+        ("src/main.rs", false),
+        ("src/ui", true),
+        ("src/ui/home.gogo", false),
+        ("src/ui/list.gogo", false),
+        ("docs", true),
+        ("docs/readme.md", false),
+        ("assets", true),
+        ("Cargo.toml", false),
+    ];
+
+    /// What the folder `assets` holds. The page reads it when the folder
+    /// is first opened, as a program reads a folder of a disk.
+    const ASSETS: &[&str] = &["assets/icon.png", "assets/theme.mp3"];
+
+    /// One row of the tree: a file or a folder.
+    fn row(path: &str, is_folder: bool) -> Item {
+        let title: &str = path.rsplit('/').next().unwrap_or(path);
+        Item::Record(vec![
+            ("path".to_string(), ItemValue::Str(path.to_string())),
+            ("title".to_string(), ItemValue::Str(title.to_string())),
+            ("level".to_string(), ItemValue::Int(path.matches('/').count() as i64)),
+            // A file is a leaf: it does not open, and shows no arrow.
+            ("is_file".to_string(), ItemValue::Bool(!is_folder)),
+        ])
+    }
+
+    /// A tree of files.
+    #[derive(Default)]
+    pub struct TreePage {
+        /// The files of `assets` are among the rows: the folder was
+        /// opened once.
+        pub is_assets_read: bool,
+        /// The file pressed last.
+        pub pressed: Option<String>,
+    }
+
+    impl TreePage {
+        /// Hands the Tree its rows: every file, each folder's own right
+        /// after it. The rows that are open stay open: the Tree keeps
+        /// them by key.
+        fn show_files(&self, host: &mut Host<AppState>) {
+            let mut items: Vec<Item> = Vec::new();
+            for (path, is_folder) in FILES {
+                items.push(row(path, *is_folder));
+                if *path == "assets" && self.is_assets_read {
+                    items.extend(ASSETS.iter().map(|file| row(file, false)));
+                }
+            }
+            host.ui.set_items(NAMES.rows, &items).expect("a path, a title, a level and a leaf mark a row");
+        }
+    }
+
+    impl Page<AppState> for TreePage {
+        const PAGE: &'static BuiltPage = &PAGE;
+        type Handler = Handler;
+
+        fn loaded(&mut self, host: &mut Host<AppState>) {
+            self.show_files(host);
+            // The tree starts with `src` open.
+            host.ui.set_opened(NAMES.files, &ItemKey::from("src"), true);
+        }
+
+        fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
+            match event.handler {
+                // A folder opened that the page has not read: its files
+                // go among the rows, after it. The folder is open
+                // already, so they show at once.
+                Handler::FolderOpened(ItemKey::Str(path), true) if path == "assets" && !self.is_assets_read => {
+                    self.is_assets_read = true;
+                    self.show_files(host);
+                }
+                // Any other folder, and a folder closed: the Tree has
+                // shown or folded away its rows already.
+                Handler::FolderOpened(..) => {}
+                // A tap or Enter on any row, with the row's key.
+                Handler::FilePressed(ItemKey::Str(path)) => {
+                    host.ui.set_text(NAMES.picked, &path);
+                    self.pressed = Some(path);
+                }
+                Handler::FilePressed(_) => {}
+            }
+        }
+    }
+}
+
 /// One triangle over all of clip space, in one color: what the tour's
 /// pages draw with GPU calls of their own.
 const TRIANGLE_SHADER: &str = "
@@ -1461,6 +1558,7 @@ mod tests {
     use crate::help::HelpPage;
     use crate::shop::ShopPage;
     use crate::tabs::TabsPage;
+    use crate::tree::TreePage;
     use crate::text::{REPLY, SAMPLE, TextPage};
     use crate::toast::ToastPage;
     use crate::welcome::WelcomePage;
@@ -1484,6 +1582,7 @@ mod tests {
     const LAMPS: ui::lamps_page::Names = ui::lamps_page::NAMES;
     const TABS: ui::tabs_page::Names = ui::tabs_page::NAMES;
     const NOTE: ui::note_page::Names = ui::note_page::NAMES;
+    const TREE: ui::tree_page::Names = ui::tree_page::NAMES;
 
     /// Size the tests lay pages out for, in epx.
     const SIZE_EPX: SizeEpx = SizeEpx::new(480.0, 640.0);
@@ -2770,5 +2869,115 @@ mod tests {
         let_the_slides_end(&mut program);
         let picture: turbodot::Picture = gpu.draw_program(&mut program).expect("the pages are drawn");
         assert_eq!(picture.at(20, (SIZE_EPX.h / 2.0).0 as u32), TRIANGLE, "the world, under the page's nodes");
+    }
+
+    /// The tour's program on its tree page.
+    fn on_the_tree_page() -> Program<AppState> {
+        let mut program: Program<AppState> = started();
+        program.go(TreePage::default());
+        let_the_slides_end(&mut program);
+        program
+    }
+
+    /// The paths of the tree page's rows that show, top to bottom: a
+    /// row folded away has no height.
+    fn shown_files(program: &mut Program<AppState>) -> Vec<String> {
+        let mut shown: Vec<(f32, String)> = Vec::new();
+        assert!(program.with_page::<TreePage>(|_, host| {
+            for row in host.ui.rows(TREE.rows) {
+                let rect: RectEpx = host.ui.layout().expect("a frame").rect(row);
+                if let (true, Some(ItemKey::Str(path))) = (rect.h > Epx(0.0), host.ui.row_key(row)) {
+                    shown.push((rect.y.0, path.clone()));
+                }
+            }
+        }));
+        shown.sort_by(|a, b| a.0.total_cmp(&b.0));
+        shown.into_iter().map(|(_, path)| path).collect()
+    }
+
+    /// Press and lift at the right end of the tree page's row for
+    /// `path`.
+    fn tap_file(program: &mut Program<AppState>, path: &str, t: f64) {
+        let mut at: Option<PointEpx> = None;
+        assert!(program.with_page::<TreePage>(|_, host| {
+            let row: Option<NodeId> = host.ui.rows(TREE.rows).into_iter().find(|row| host.ui.row_key(*row) == Some(&ItemKey::from(path)));
+            let rect: RectEpx = host.ui.layout().expect("a frame").rect(row.expect("a row for the path"));
+            at = Some(PointEpx { x: rect.x + rect.w - Epx(10.0), y: rect.y + rect.h / 2.0 });
+        }));
+        let at: PointEpx = at.expect("the row's place");
+        program.touch(Phase::Down, at, t);
+        program.touch(Phase::Up, at, t + 0.05);
+        frame(program, 0.016);
+    }
+
+    /// A tap on a folder opens it and a second one closes it; the page's
+    /// handlers get WHICH row by its key, and a file's press its path.
+    ///
+    /// Red when a build's `Handler` carries no key for a Tree's row, when
+    /// the engine makes no handler for one, or when a tap opens nothing.
+    #[test]
+    fn a_tap_opens_a_folder_and_tells_the_page_which_row() {
+        let mut program: Program<AppState> = on_the_tree_page();
+        assert_eq!(shown_files(&mut program), ["src", "src/main.rs", "src/ui", "docs", "assets", "Cargo.toml"], "`src` starts open, `src/ui` closed");
+        tap_file(&mut program, "src/ui", 1.0);
+        assert_eq!(shown_files(&mut program), ["src", "src/main.rs", "src/ui", "src/ui/home.gogo", "src/ui/list.gogo", "docs", "assets", "Cargo.toml"]);
+        tap_file(&mut program, "src/ui/home.gogo", 2.0);
+        let mut pressed: Option<String> = None;
+        let mut shown: String = String::new();
+        assert!(program.with_page::<TreePage>(|page, host| {
+            pressed = page.pressed.clone();
+            shown = host.ui.text_of(TREE.picked).unwrap_or("").to_string();
+        }));
+        assert_eq!(pressed.as_deref(), Some("src/ui/home.gogo"), "the press came with the row's key");
+        assert_eq!(shown, "src/ui/home.gogo");
+        // Closing `src` folds away every row under it, `src/ui`'s too.
+        tap_file(&mut program, "src", 3.0);
+        assert_eq!(shown_files(&mut program), ["src", "docs", "assets", "Cargo.toml"]);
+        let mut open: Vec<ItemKey> = Vec::new();
+        assert!(program.with_page::<TreePage>(|_, host| open = host.ui.opened_keys(TREE.files).to_vec()));
+        assert_eq!(open, [ItemKey::from("src/ui")], "`src/ui` is still open, for when `src` opens again");
+    }
+
+    /// A folder the page has not read shows its files the first time it
+    /// is opened: the page hears `on:open=` and hands the rows again.
+    ///
+    /// Red when opening a row with no rows under it raises no event, or
+    /// when the rows handed after do not show under the open folder.
+    #[test]
+    fn a_folder_is_read_when_it_is_first_opened() {
+        let mut program: Program<AppState> = on_the_tree_page();
+        assert!(!shown_files(&mut program).iter().any(|path| path.starts_with("assets/")));
+        tap_file(&mut program, "assets", 1.0);
+        frame(&mut program, 0.016);
+        let shown: Vec<String> = shown_files(&mut program);
+        assert!(shown.ends_with(&["assets".to_string(), "assets/icon.png".to_string(), "assets/theme.mp3".to_string(), "Cargo.toml".to_string()]), "{shown:?}");
+        let mut is_read: bool = false;
+        assert!(program.with_page::<TreePage>(|page, _| is_read = page.is_assets_read));
+        assert!(is_read);
+    }
+
+    /// The keyboard walks the tree: Tab lands on the first row, Left
+    /// closes it, Right opens it and then goes inside, Enter presses.
+    ///
+    /// Red when a Tree's row does not take the side arrows, or when a
+    /// key's open raises no `on:open=`.
+    #[test]
+    fn the_keyboard_opens_and_closes_a_folder() {
+        let mut program: Program<AppState> = on_the_tree_page();
+        program.key(Key::Tab, Mods::NONE);
+        frame(&mut program, 0.016);
+        program.key(Key::Left, Mods::NONE);
+        frame(&mut program, 0.016);
+        assert_eq!(shown_files(&mut program), ["src", "docs", "assets", "Cargo.toml"], "Left closed `src`");
+        program.key(Key::Right, Mods::NONE);
+        frame(&mut program, 0.016);
+        assert_eq!(shown_files(&mut program).len(), 6, "Right opened it again");
+        program.key(Key::Right, Mods::NONE);
+        frame(&mut program, 0.016);
+        program.key(Key::Enter, Mods::NONE);
+        frame(&mut program, 0.016);
+        let mut pressed: Option<String> = None;
+        assert!(program.with_page::<TreePage>(|page, _| pressed = page.pressed.clone()));
+        assert_eq!(pressed.as_deref(), Some("src/main.rs"), "Right on the open folder went to its first row, and Enter pressed it");
     }
 }

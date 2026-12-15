@@ -512,6 +512,9 @@ impl TextMeasure for FixedAdvance {
 }
 
 pub const DEFAULT_FONT_SIZE: Epx = Epx(15.0);
+/// How far a Tree moves a row's content in for each level, when its line
+/// writes no `indent=`.
+pub const DEFAULT_TREE_INDENT: Epx = Epx(16.0);
 /// Air a wrapping label's bound gets past the width it is granted — float
 /// noise, not a visible size (see the Label measure).
 const WRAP_SLACK_EPX: Epx = Epx(0.01);
@@ -548,7 +551,7 @@ pub const SCROLL_BAR_EPX: Epx = Epx(4.0);
 /// boxes — a cell's parent is the Grid, a repeat's items take the host's
 /// slots — see `placing_parent_kind`.
 pub fn is_container(kind: Kind) -> bool {
-    matches!(kind, Kind::Row | Kind::Column | Kind::Choice | Kind::Panel | Kind::ListItem | Kind::Tab | Kind::Grid | Kind::Scroll | Kind::Flow | Kind::Tiles | Kind::List | Kind::Tabs | Kind::Document)
+    matches!(kind, Kind::Row | Kind::Column | Kind::Choice | Kind::Panel | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Grid | Kind::Scroll | Kind::Flow | Kind::Tiles | Kind::List | Kind::Tabs | Kind::Tree | Kind::Document)
 }
 
 /// An Image sized on both axes with no alignment written is an exact
@@ -806,6 +809,8 @@ pub(crate) fn layout_reads(key: PropKey) -> bool {
                 | PropKey::RowHeight
                 | PropKey::SeatOf
                 | PropKey::Layout
+                | PropKey::Level
+                | PropKey::Indent
         )
 }
 
@@ -1099,6 +1104,11 @@ impl<'a> Lay<'a> {
         // disagree by the border on ListItem/Slot (GPAR41; any box draws
         // a plate since E8).
         let border: Epx = self.res.length(self.page, id, PropKey::BorderThickness).unwrap_or(Epx::ZERO);
+        // A Tree's row moves what it holds in by its level. Its own box
+        // keeps the Tree's width, so a picked row is lit edge to edge.
+        if self.page.nodes[id].kind == Kind::TreeItem {
+            pad[0] += tree_row_indent(self.page, self.res, id);
+        }
         [pad[0] + border, pad[1] + border, pad[2] + border, pad[3] + border]
     }
 
@@ -1623,7 +1633,7 @@ impl<'a> Lay<'a> {
                 (w + beside, h.max(mark_h))
             }
             Kind::Column | Kind::Choice => self.stack_min(id, Axis::Y, inner_w),
-            Kind::List | Kind::Tabs => {
+            Kind::List | Kind::Tabs | Kind::Tree => {
                 let full = self.stack_min(id, Axis::Y, inner_w);
                 let p = self.placement(id);
                 let horizontal = list_is_row(self.page, self.res, id);
@@ -1665,7 +1675,7 @@ impl<'a> Lay<'a> {
             Kind::Row => self.stack_min(id, Axis::X, inner_w),
             Kind::Flow => self.flow_min(id, inner_w),
             Kind::Tiles => self.tiles_min(id, inner_w),
-            Kind::View | Kind::Layers | Kind::Panel | Kind::ListItem | Kind::Tab | Kind::Repeat | Kind::Custom | Kind::Slot | Kind::Empty | Kind::Popup | Kind::ChildPage => {
+            Kind::View | Kind::Layers | Kind::Panel | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Repeat | Kind::Custom | Kind::Slot | Kind::Empty | Kind::Popup | Kind::ChildPage => {
                 let (mut w, mut h) = (Epx::ZERO, Epx::ZERO);
                 for c in self.sizing_children(id) {
                     let (cw, ch) = self.child_extent(c, inner_w);
@@ -2158,7 +2168,7 @@ impl<'a> Lay<'a> {
         }
         match kind {
             Kind::Column | Kind::Choice => self.place_stack(id, inner, Axis::Y),
-            Kind::List | Kind::Tabs => self.place_list(id, inner),
+            Kind::List | Kind::Tabs | Kind::Tree => self.place_list(id, inner),
             Kind::Document => self.place_document(id, inner),
             Kind::Row => self.place_stack(id, inner, Axis::X),
             Kind::Flow => self.place_flow(id, inner),
@@ -2955,7 +2965,7 @@ pub fn scroll_axes_of(page: &Page, res: &Resolved, id: NodeId) -> (bool, bool) {
 /// all of them. `place_children` branches on it, so the retained road
 /// can trust it: under such a box a change re-places its own child only.
 fn places_each_child_alone(kind: Kind) -> bool {
-    !matches!(kind, Kind::Column | Kind::Choice | Kind::List | Kind::Tabs | Kind::Row | Kind::Flow | Kind::Tiles | Kind::Grid | Kind::Scroll | Kind::Document)
+    !matches!(kind, Kind::Column | Kind::Choice | Kind::List | Kind::Tabs | Kind::Tree | Kind::Row | Kind::Flow | Kind::Tiles | Kind::Grid | Kind::Scroll | Kind::Document)
 }
 
 /// The width a Document keeps on its right for its scroll bar: none with
@@ -3869,6 +3879,27 @@ fn lane_of(mode: Option<Bars>) -> Option<bool> {
     }
 }
 
+/// How far a Tree's row moves its content in: its `level=` times its
+/// Tree's `indent=` (`DEFAULT_TREE_INDENT` when the Tree writes none).
+///
+/// Needed apart from `Lay::inner_inset`, which every node's measure and
+/// placement calls: out of line, a node that is no Tree's row pays one
+/// compare for it.
+#[inline(never)]
+fn tree_row_indent(page: &Page, res: &Resolved, row: NodeId) -> Epx {
+    let level: f32 = res.num(page, row, PropKey::Level).unwrap_or(0.0).max(0.0).round();
+    if level == 0.0 {
+        return Epx::ZERO;
+    }
+    // The Tree that WROTE the row, by the file's nesting.
+    let mut tree: NodeId = page.declared_parent(row);
+    while tree != NO_NODE && page.nodes[tree].kind != Kind::Tree {
+        tree = page.declared_parent(tree);
+    }
+    let indent: Epx = if tree == NO_NODE { DEFAULT_TREE_INDENT } else { res.length(page, tree, PropKey::Indent).unwrap_or(DEFAULT_TREE_INDENT) };
+    indent * level
+}
+
 fn list_is_row(page: &Page, res: &Resolved, id: NodeId) -> bool {
     rows_box(page, id).is_some_and(|rows| laying_kind(page, res, rows) == Kind::Row)
 }
@@ -3940,7 +3971,7 @@ pub fn starved(page: &Page, f: Frame<'_>, rt: &crate::runtime::Runtime) -> Vec<N
         let mut fixed: Epx = Epx::ZERO;
         for c in res.children(page, id) {
             let n = &page.nodes[c];
-            if matches!(n.kind, Kind::Repeat | Kind::ListItem | Kind::Tab) || res.gone(page, c) {
+            if matches!(n.kind, Kind::Repeat | Kind::ListItem | Kind::Tab | Kind::TreeItem) || res.gone(page, c) {
                 continue;
             }
             fixed += rects[c].h;

@@ -3269,6 +3269,43 @@ when side { picker.layout = Column }
 Right: `picker.height = fill` beside the write, or `height=` on the
 List's line.
 
+## G9021 — `Tree` rules
+
+A `Tree` is a List whose rows sit at levels, and its own rules are
+these. Its rows lie top to bottom, so it takes no `layout` block, and a
+`template TreeItem` takes no `for_layout=`. Its `repeat` needs `by`: a
+row is known by its key (the rows that are open are kept by it, and a
+handler carries it). A `level=` a file writes out is a whole number
+from 0. `when opened` and `when leaf` answer a `TreeItem` and no other
+node. A `Tree` in a widget's body or in a repeat's row is not built
+yet. (A Tree's other rules are a List's, under the List's codes: one
+`repeat`, G9010; one root a row, G9011; one `empty { }`, G9016.)
+
+As a warning: `when open` or `when expanded` in a Tree's row, in a file
+that has an arrangement of that name. It builds, and follows the
+arrangement; a row that is open is `when opened`.
+
+Wrong: the `repeat` names no key, so the Tree cannot tell which row is
+open after the rows are handed again.
+
+```kdl error=G9021
+Tree files width=fill, height=fill {
+    empty { }
+    repeat rows { TreeItem { Label text="a file" } }
+}
+```
+
+Right:
+
+```kdl
+Tree files width=fill, height=fill {
+    empty { }
+    repeat rows by $item.path {
+        TreeItem level=$item.level, leaf=$item.is_file { Label text=$item.path }
+    }
+}
+```
+
 ## G9020 — `Tabs` rules
 
 A `Tabs` holds its `template` lines and one `layout` block, and the

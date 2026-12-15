@@ -1001,6 +1001,109 @@ box": each frees every page the box keeps.
 
 ---
 
+## How do I show a tree?
+
+Write a `Tree`: a List whose rows sit at levels. Each row says how deep
+it sits with `level=`, and a row that does not open says `leaf=true`.
+A tap on a folder shows the rows that belong to it, and a second one
+folds them away.
+
+```kdl
+Tree files width=fill, height=fill, indent=18, on:activate=FilePressed, on:open=FolderOpened {
+    template TreeItem $title="" {
+        Row spacing=6, padding=6 {
+            Label arrow text=">", width=14
+            Label title text=$title
+        }
+        when opened arrow.text="v"
+        when leaf arrow.visibility=space_only
+        when selected background=#2C2F38
+    }
+    empty { Label text="No files" }
+    repeat rows by $item.path {
+        TreeItem level=$item.level, leaf=$item.is_file, title=$item.title
+    }
+}
+```
+
+`template TreeItem` is the body of every row. The arrow is a Label of
+its own: `when opened` turns it for a row that is open, and `when leaf`
+hides it for a row that does not open, keeping its room so a file's
+title starts where a folder's does. `indent=18` moves a row's content
+in 18 epx for each level; the row's own box stays as wide as the Tree.
+
+The page hands the rows as ONE list, in the order they show with every
+folder open: a folder, then what it holds. The Tree shows the ones
+whose folders are open:
+
+```rust
+    fn row(path: &str, is_folder: bool) -> Item {
+        let title: &str = path.rsplit('/').next().unwrap_or(path);
+        Item::Record(vec![
+            ("path".to_string(), ItemValue::Str(path.to_string())),
+            ("title".to_string(), ItemValue::Str(title.to_string())),
+            ("level".to_string(), ItemValue::Int(path.matches('/').count() as i64)),
+            // A file is a leaf: it does not open, and shows no arrow.
+            ("is_file".to_string(), ItemValue::Bool(!is_folder)),
+        ])
+    }
+```
+
+```rust
+        fn show_files(&self, host: &mut Host<AppState>) {
+            let mut items: Vec<Item> = Vec::new();
+            for (path, is_folder) in FILES {
+                items.push(row(path, *is_folder));
+                if *path == "assets" && self.is_assets_read {
+                    items.extend(ASSETS.iter().map(|file| row(file, false)));
+                }
+            }
+            host.ui.set_items(NAMES.rows, &items).expect("a path, a title, a level and a leaf mark a row");
+        }
+```
+
+Every handler of the Tree gets the row's key first, the value `by`
+names (here the file's path), so the page never asks which row a
+number is:
+
+```rust
+            match event.handler {
+                // A folder opened that the page has not read: its files
+                // go among the rows, after it. The folder is open
+                // already, so they show at once.
+                Handler::FolderOpened(ItemKey::Str(path), true) if path == "assets" && !self.is_assets_read => {
+                    self.is_assets_read = true;
+                    self.show_files(host);
+                }
+                // Any other folder, and a folder closed: the Tree has
+                // shown or folded away its rows already.
+                Handler::FolderOpened(..) => {}
+                // A tap or Enter on any row, with the row's key.
+                Handler::FilePressed(ItemKey::Str(path)) => {
+                    host.ui.set_text(NAMES.picked, &path);
+                    self.pressed = Some(path);
+                }
+                Handler::FilePressed(_) => {}
+            }
+```
+
+- **A folder read when it is first opened** is a row with no rows after
+  it yet. Opening it raises `on:open=` with `true`; the page reads the
+  folder and hands the rows again. The folder is open already, and the
+  rows that were open stay open: the Tree keeps them by key.
+- **Open a row from code** with `host.ui.set_opened(NAMES.files,
+  &ItemKey::from("src"), true)`. It raises no event.
+- **Keep the open folders for the next start**: save
+  `host.ui.opened_keys(NAMES.files).to_vec()`, and hand it back with
+  `host.ui.set_opened_keys(NAMES.files, &keys)`.
+- **The keyboard**: Up and Down walk the rows that show, Right opens a
+  folder and then goes inside, Left closes it and then goes to the
+  folder it is in, Enter presses.
+- The tour's page is `examples/tour/ui/tree_page.gogo`, its code the
+  module `tree` of `examples/tour/src/lib.rs`.
+
+---
+
 ## How do I build a slider or a knob of my own?
 
 When input must become a VALUE, give a widget a `behavior` line: the
