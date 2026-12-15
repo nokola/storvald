@@ -131,6 +131,7 @@ no folder dialog, no sound, no setting it saves.
 | MP17 | Tools (a map maker for 2D games), maybe as wasm modules | <span style='color:orange'>LATER</span> |
 | MP18 | `storvald.exe` is signed | <span style='color:orange'>LATER</span> the user's (a certificate is bought in a person's or a company's name) |
 | MP19 | A short loop for trying a design, by hand or by an AI | <span style='color:red'>TODO</span> |
+| MP20 | Idea: Storvald improves itself from feedback given inside it; a tool for capturing, building and expressing intent | <span style='color:orange'>LATER</span> an idea of the user's (2026-12-15), not designed |
 
 ## The points
 
@@ -668,6 +669,13 @@ no folder dialog, no sound, no setting it saves.
   the `.gogo` files, and builds and starts again when the Rust
   changed or a reload could not take a save, with the window back
   where it was. Rust without a build is Rinko's (MP14).
+
+- <span style='color:orange'>LATER</span> **MP20: Idea: Storvald improves itself from feedback given inside it; a tool for capturing, building and expressing intent.**
+  The user, 2026-12-15: "idea: self-improvement based on in-app
+  feedback; tool for capturing, building, and expressing intent". Two
+  ideas in one line, kept as written. Not designed: what the feedback
+  is given on, who acts on it (the person, the AI session), and what
+  the intent tool holds are the user's to say.
 
 ## Questions for the user
 
