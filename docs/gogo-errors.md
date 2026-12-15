@@ -3269,6 +3269,31 @@ when side { picker.layout = Column }
 Right: `picker.height = fill` beside the write, or `height=` on the
 List's line.
 
+## G9019 — `template` rules
+
+A `template ListItem` line holds the body a List's rows with none take.
+It is written in the List's body; it names the kind of the List's rows;
+its line takes `for_layout=` (first, one of Row, Column, Flow, Tiles)
+and `$params`, and nothing else; it holds one node, with `when` lines
+beside it. A List has one template a layout, and at most one with no
+`for_layout=`, which serves the layouts the others leave. When a row
+leans on a template, each layout the List can have needs one: the layout
+its block writes, and each one a `when` writes. A `$param` is not named
+as a word the row takes itself, and the node of a template a layout
+takes no `visibility=` (the List shows and hides it).
+
+Wrong: the List starts as a column, and its one template is for a strip.
+
+```kdl error=G9019
+List picker {
+    template ListItem for_layout=Row, $title="" { Label text=$title }
+    empty { }
+    repeat tasks by $item.id { ListItem title=$item.title }
+}
+```
+
+Right: `for_layout=Column`, or no `for_layout=` at all.
+
 ## G9018 — a `repeat` inside another repeat's row
 
 Code fills a repeat by its name, once for the page. Inside another

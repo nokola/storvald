@@ -217,7 +217,59 @@ struct WidgetDef {
     /// The widget declares `$value`: a value that lives while the page
     /// runs, moved by its behavior, its code or the page's code.
     holds_value: bool,
+    /// Set for the widget a List's `template` line makes: when its body
+    /// shows. `None` for a widget a file declares.
+    template: Option<TemplateShow>,
     line: u32,
+}
+
+/// When the body of a row's `template` shows, by the layout its List has
+/// now.
+///
+/// Needed because a row of a List with a template a layout holds every
+/// template's body: one shows, the others are gone.
+#[derive(Clone, Default)]
+struct TemplateShow {
+    /// `for_layout=Row`: the body shows while the List lays out as this
+    /// word says, and is gone otherwise.
+    shown_for: Option<String>,
+    /// A template with no `for_layout=`, beside templates that have one:
+    /// the layouts those cover, for which this body is gone.
+    hidden_for: Vec<String>,
+}
+
+/// One `template` of a List, as its rows are rewritten by.
+struct RowTemplate {
+    /// The name of the widget the template was made into.
+    widget: String,
+    for_layout: Option<String>,
+    /// The `$params` it declares.
+    params: Vec<String>,
+}
+
+/// Which layouts the templates of a List cover, kept for the check of a
+/// `when` that writes the List's `layout`.
+struct TemplateCover {
+    /// Every layout is covered: a template has no `for_layout=`, or no
+    /// row leans on a template (each writes its body).
+    all: bool,
+    layouts: Vec<String>,
+}
+
+/// The name of the state a List raises while it lays out as `layout`
+/// says (`layout Row`). No file can write it: a state's name is one
+/// word.
+fn layout_state_name(layout: &str) -> String {
+    format!("layout {layout}")
+}
+
+/// The words a `layout` block takes, and a `for_layout=`.
+const LAYOUT_WORDS: [&str; 4] = ["Row", "Column", "Flow", "Tiles"];
+
+/// Does a row's line write a body: a node that is no `when`,
+/// `transition` or `theme` line?
+fn row_has_body(row: &AstNode) -> bool {
+    row.children.iter().any(|c| matches!(c, AstItem::Node(k) if !matches!(k.type_word.as_str(), "when" | "transition" | "theme")))
 }
 
 impl WidgetDef {
@@ -1136,6 +1188,23 @@ pub struct Compiler<'a> {
     /// Needed by the check of a `when` that turns a List's `layout` onto
     /// its other axis: that axis' size must be written somewhere.
     list_sizes_unwritten: Vec<(u32, StrId, bool, bool)>,
+    /// The row kind whose `template` is being made into a widget
+    /// (`widget`), `None` at every other time: a template's host is its
+    /// row, which no widget a file declares may name.
+    template_host: Option<Kind>,
+    /// (host, state) of each `when` a host widget or a row's `template`
+    /// answers its host by, as the whens are stored.
+    ///
+    /// Needed so a row's default look for a state steps aside when its
+    /// template answers that state.
+    host_answered: Vec<(NodeId, State)>,
+    /// A List by its line and name as written, and what its templates
+    /// cover: from where the templates are read to where the List's node
+    /// is made.
+    list_templates: HashMap<(u32, Option<String>), TemplateCover>,
+    /// A List by its line and name, and what its templates cover: for
+    /// the check of a `when` that writes its `layout`.
+    list_covers: Vec<(u32, StrId, TemplateCover)>,
     /// (node, root path, min, max, state) rows awaiting arena lookups.
     pending_drivers: Vec<(NodeId, String, f32, f32, String)>,
     /// GP52 `behavior slider` rows awaiting arena ids.
@@ -1419,6 +1488,10 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         widget_stack: Vec::new(),
         pending_driver: None,
         list_sizes_unwritten: Vec::new(),
+        template_host: None,
+        host_answered: Vec::new(),
+        list_templates: HashMap::new(),
+        list_covers: Vec::new(),
         pending_drivers: Vec::new(),
         pending_behaviors: Vec::new(),
         pending_follows: Vec::new(),
@@ -4183,6 +4256,8 @@ impl<'a> Compiler<'a> {
             let fp = props.remove(i);
             match fp.value.as_ident().and_then(Kind::from_word) {
                 Some(k @ (Kind::Button | Kind::Radio | Kind::Check)) => host = Some(k),
+                // A row's `template`: its host is the row.
+                Some(k) if self.template_host == Some(k) => host = Some(k),
                 _ => self.error("G5001", fp.line, "widget for= takes the stateful host type the body fills: Button, Radio, Check"),
             }
         }
@@ -4255,7 +4330,7 @@ impl<'a> Compiler<'a> {
             self.error("G0082", n.line, format!("the `{}` behavior already owns {} — drop them from `keys`", spec.name, key_group_words(keys_mask & spec.keys)));
             keys_mask &= !spec.keys;
         }
-        self.widgets.insert(name, WidgetDef { params: n.params.clone(), body: bodies[0].clone(), anims, host, props, whens, transitions, styles, states, state_builtins, arrangements, signals, code, takes_input, holds_value, keys: keys_mask, behavior, line: n.line });
+        self.widgets.insert(name, WidgetDef { params: n.params.clone(), body: bodies[0].clone(), anims, host, props, whens, transitions, styles, states, state_builtins, arrangements, signals, code, takes_input, holds_value, keys: keys_mask, behavior, template: None, line: n.line });
     }
 
     /// `easing=name` plus its parameter words on the same line
@@ -6924,7 +6999,11 @@ impl<'a> Compiler<'a> {
             }
             let animated: (u32, u32) = self.widget_anim_run(&n.type_word, &def.anims);
             // What the placement wires, for `emit(<signal>)` in the body.
-            self.wirings.push(Wiring { widget: n.type_word.clone(), signals: def.signals.clone(), has_code: def.code.is_some(), wired: wired.clone() });
+            // A row's template is part of its page: a handler it names is
+            // the page's, so it opens no level of its own.
+            if def.template.is_none() {
+                self.wirings.push(Wiring { widget: n.type_word.clone(), signals: def.signals.clone(), has_code: def.code.is_some(), wired: wired.clone() });
+            }
             // Widget-line props bake onto the body root, under its own
             // (`widget X for=Radio, min_height=44` — dropping them would
             // lose the 44 silently).
@@ -6940,6 +7019,9 @@ impl<'a> Compiler<'a> {
                 &body_baked
             };
             let mut t = self.node(body, parent_kind, Some(n));
+            if let Some(show) = &def.template {
+                self.show_template_by_layout(&mut t, show, n.line);
+            }
             if let Some(root) = value_from {
                 t.follows.push((PropKey::Value, root, 0.0));
             }
@@ -6950,7 +7032,9 @@ impl<'a> Compiler<'a> {
             for w in &mut t.whens {
                 w.styled = true;
             }
-            self.wirings.pop();
+            if def.template.is_none() {
+                self.wirings.pop();
+            }
             self.style_scopes.pop();
             self.widget_stack.pop();
             self.slot_writes.pop();
@@ -7121,7 +7205,11 @@ impl<'a> Compiler<'a> {
             }
             // The root remembers its widget: the page build emits one
             // `<Widget>Names` struct per widget from these roots.
-            t.node.widget = self.intern(&n.type_word);
+            // A row's template has no name a file or code could say: the
+            // build writes no names for it.
+            if def.template.is_none() {
+                t.node.widget = self.intern(&n.type_word);
+            }
             self.prefix.pop();
             self.fills.pop();
             self.scopes.pop();
@@ -7130,6 +7218,23 @@ impl<'a> Compiler<'a> {
             return t;
         }
 
+        // A List's `template` lines: each is made into a widget of its
+        // own, and each row with no body places them. The List's node is
+        // then built from the rewritten lines.
+        if n.type_word == "List" && n.children.iter().any(|c| matches!(c, AstItem::Node(k) if k.type_word == "template")) {
+            let (rewritten, states, cover): (AstNode, Vec<String>, TemplateCover) = self.with_row_templates(n, "ListItem", Kind::ListItem);
+            self.list_templates.insert((n.line, n.name.clone()), cover);
+            let mut t: TmpNode = self.node_inner(&rewritten, parent_kind, instance);
+            for layout in states {
+                let state: StrId = self.intern(&layout_state_name(&layout));
+                t.custom_states.push(state);
+            }
+            return t;
+        }
+        if n.type_word == "template" {
+            self.error("G9019", n.line, "a `template` is written in the body of a `List`, beside its rows: it is the body each row with none takes — `List picker { template ListItem $title=\"\" { Label text=$title }  empty { }  repeat rows by $item.id { ListItem title=$item.title } }`");
+            return TmpNode { node: Node::fresh(Kind::Layers, n.line), props: Vec::new(), handlers: Vec::new(), whens: Vec::new(), transitions: Vec::new(), children: Vec::new(), custom_states: Vec::new(), arrangements: (0, 0, BASE), anims: (0, 0), key_claim: 0, wearing: Vec::new(), driver: None, follows: Vec::new(), origin: self.origin };
+        }
         // `layout Flow { … }` inside a List: the items' container, spelled
         // by the word after `layout`. Its rules (G9017, the addon's):
         // inside a List only, a closed kind set, and it holds the rows —
@@ -7726,6 +7831,9 @@ impl<'a> Compiler<'a> {
             // other size the cap would fight the viewport: refused whole).
             let horizontal = n.children.iter().any(|c| matches!(c, AstItem::Node(k) if k.type_word == "layout" && k.name.as_deref() == Some("Row")));
             self.list_sizes_unwritten.push((n.line, tmp.node.name, tmp.node.placement.width == Len::Unset, tmp.node.placement.height == Len::Unset));
+            if let Some(cover) = self.list_templates.remove(&(n.line, n.name.clone())) {
+                self.list_covers.push((n.line, tmp.node.name, cover));
+            }
             let p = &mut tmp.node.placement;
             if horizontal {
                 if p.width == Len::Unset {
@@ -9355,6 +9463,8 @@ impl<'a> Compiler<'a> {
         let is_strip: bool = rows.is_some_and(|rows| self.page.nodes[rows].kind == Kind::Row);
         let (is_width_unwritten, is_height_unwritten): (bool, bool) = self.list_sizes_unwritten.iter().find(|(l, n, _, _)| *l == line && *n == name).map_or((false, false), |(_, _, w, h)| (*w, *h));
         let mut errors: Vec<(u32, String)> = Vec::new();
+        let mut uncovered: Vec<(u32, String)> = Vec::new();
+        let cover: Option<&TemplateCover> = self.list_covers.iter().find(|(l, n, _)| *l == line && *n == name).map(|(_, _, cover)| cover);
         let whens: &[When] = &self.page.whens[first as usize..(first + count) as usize];
         for w in whens {
             let props: &[Prop] = &self.page.props[w.props.0 as usize..(w.props.0 + w.props.1) as usize];
@@ -9362,6 +9472,9 @@ impl<'a> Compiler<'a> {
             if rows.is_none() {
                 errors.push((w.line, format!("`layout = {to}` on a List with no `layout` block — write the block, it says how the rows lie at the start and holds them: `layout Column {{ repeat … }}`")));
                 continue;
+            }
+            if let Some(cover) = cover && !cover.all && !cover.layouts.iter().any(|l| l == to) {
+                uncovered.push((w.line, format!("`layout = {to}`: a row of this List takes its body from a `template`, and no template is for `{to}` — write `template ListItem for_layout={to} … {{ … }}`, or one with no `for_layout=` for every layout the others leave")));
             }
             let to_strip: bool = to == "Row";
             if to_strip == is_strip {
@@ -9379,6 +9492,169 @@ impl<'a> Compiler<'a> {
         }
         for (line, message) in errors {
             self.error_at(list.index(), "G9017", line, message);
+        }
+        for (line, message) in uncovered {
+            self.error_at(list.index(), "G9019", line, message);
+        }
+    }
+
+    /// Makes each `template` line of the List `n` into a widget whose host
+    /// is the row, and gives each row with no body an instance of every
+    /// one, with the row's words the template declares.
+    ///
+    /// Needed so a row is one short line (`ListItem title=$item.title`)
+    /// and its look is written once, beside the List's other lines. A
+    /// template is built by what builds a widget (`$params`, one root, a
+    /// `when` beside the root that answers the row's states).
+    ///
+    /// Returns the List's lines to build in place of `n`, the layouts
+    /// the List raises a state for (one a `for_layout=`), and what the
+    /// templates cover.
+    fn with_row_templates(&mut self, n: &AstNode, row_word: &str, row_kind: Kind) -> (AstNode, Vec<String>, TemplateCover) {
+        let mut made: Vec<RowTemplate> = Vec::new();
+        let mut place: usize = 0;
+        for t in n.children.iter().filter_map(|c| if let AstItem::Node(k) = c { Some(k) } else { None }).filter(|k| k.type_word == "template") {
+            place += 1;
+            let outer: u16 = self.enter_origin(t.origin);
+            let template: Option<RowTemplate> = self.row_template(t, row_word, row_kind, place, &made);
+            self.origin = outer;
+            let Some(template) = template else { continue };
+            made.push(template);
+        }
+        // When each body shows.
+        let layouts: Vec<String> = made.iter().filter_map(|m| m.for_layout.clone()).collect();
+        for m in &made {
+            let show = TemplateShow { shown_for: m.for_layout.clone(), hidden_for: if m.for_layout.is_none() { layouts.clone() } else { Vec::new() } };
+            if let Some(def) = self.widgets.get_mut(&m.widget) {
+                def.template = Some(show);
+            }
+        }
+        let mut out: AstNode = n.clone();
+        out.children.retain(|c| !matches!(c, AstItem::Node(k) if k.type_word == "template"));
+        let mut has_row_without_body: bool = false;
+        Self::give_rows_templates(&mut out.children, row_word, &made, &mut has_row_without_body);
+        let has_fallback: bool = made.iter().any(|m| m.for_layout.is_none());
+        // The layout the List starts in must have a template, when a row
+        // leans on one.
+        let base: &str = n.children.iter().find_map(|c| match c {
+            AstItem::Node(k) if k.type_word == "layout" => k.name.as_deref(),
+            _ => None,
+        }).unwrap_or("Column");
+        if has_row_without_body && !made.is_empty() && !has_fallback && !layouts.iter().any(|l| l == base) {
+            self.error("G9019", n.line, format!("this List's rows lie as `{base}`, and none of its templates is for it ({}) — write `template {row_word} for_layout={base} … {{ … }}`, or one with no `for_layout=`", layouts.iter().map(|l| format!("`for_layout={l}`")).collect::<Vec<_>>().join(", ")));
+        }
+        (out, layouts.clone(), TemplateCover { all: has_fallback || !has_row_without_body, layouts })
+    }
+
+    /// Reads one `template` line and makes its widget.
+    ///
+    /// Returns `None` for a line that was refused (its error is out).
+    fn row_template(&mut self, t: &AstNode, row_word: &str, row_kind: Kind, place: usize, made: &[RowTemplate]) -> Option<RowTemplate> {
+        if t.name.as_deref() != Some(row_word) {
+            let shown: &str = t.name.as_deref().unwrap_or("");
+            self.error("G9019", t.line, format!("`template {shown}` — a template names the kind of row it is the body of, and this List's rows are `{row_word}`s: `template {row_word} $title=\"\" {{ … }}`"));
+            return None;
+        }
+        let mut for_layout: Option<String> = None;
+        for (at, p) in t.props.iter().enumerate() {
+            if p.key != "for_layout" {
+                self.error("G9019", p.line, format!("`{}=` on a `template` line — the line names the row's kind, the layout it is for (`for_layout=`) and its `$params`; a look goes on the node inside", p.key));
+                return None;
+            }
+            if at != 0 {
+                self.error("G9019", p.line, "`for_layout=` comes first on a `template` line — the reader knows the layout before the `$params`");
+            }
+            match p.value.as_ident().filter(|w| LAYOUT_WORDS.contains(w)) {
+                Some(word) => for_layout = Some(word.to_string()),
+                None => {
+                    self.error("G9019", p.line, "`for_layout=` takes a word a `layout` block takes: Row, Column, Flow or Tiles");
+                    return None;
+                }
+            }
+        }
+        if let Some(style) = t.styles.first() {
+            self.error("G9019", t.line, format!("`.{style}` on a `template` line is worn by nothing — put it on the node inside"));
+            return None;
+        }
+        if made.iter().any(|m| m.for_layout == for_layout) {
+            match &for_layout {
+                Some(layout) => self.error("G9019", t.line, format!("a second `template {row_word} for_layout={layout}` — one template a layout")),
+                None => self.error("G9019", t.line, format!("a second `template {row_word}` with no `for_layout=` — one template serves every layout the others leave; say which layout this one is for (`for_layout=Row`)")),
+            }
+            return None;
+        }
+        let roots: usize = t.children.iter().filter(|c| matches!(c, AstItem::Node(k) if !matches!(k.type_word.as_str(), "when" | "transition" | "anim" | "style"))).count();
+        if roots != 1 {
+            self.error("G9019", t.line, format!("a `template` holds one node, the row's body, and this one holds {roots} — wrap the parts in a `Row` or a `Column`; `when` lines go beside it"));
+            return None;
+        }
+        // A `$param` and a word of the row itself would be one word with
+        // two meanings on the row's line.
+        for p in &t.params {
+            if PropKey::from_word(&p.key).is_some_and(|key| !matches!(key, PropKey::Other(_)) && legal(row_kind, key)) {
+                self.error("G9019", p.line, format!("`${}` is named as a word a `{row_word}` takes itself — on a row's line `{}=` would mean two things; give the parameter a name of its own", p.key, p.key));
+                return None;
+            }
+        }
+        let widget: String = format!("template {row_word} {}:{}:{place}", self.origin, t.line);
+        let host = AstProp { key: "for".to_string(), value: AstValue::Ident { word: row_word.to_string(), opacity: None, pos: None }, line: t.line, origin: t.origin };
+        let declared = AstNode { type_word: "widget".to_string(), name: Some(widget.clone()), props: vec![host], params: t.params.clone(), children: t.children.clone(), line: t.line, origin: t.origin, ..AstNode::default() };
+        self.template_host = Some(row_kind);
+        self.widget(&declared);
+        self.template_host = None;
+        if !self.widgets.contains_key(&widget) {
+            return None;
+        }
+        Some(RowTemplate { widget, for_layout, params: t.params.iter().map(|p| p.key.clone()).collect() })
+    }
+
+    /// Gives each row under `items` that writes no body an instance of
+    /// every template, and moves the row's words a template declares
+    /// onto the instances. Rows are looked for in a `layout` block and in
+    /// a `repeat`, where a List's rows are.
+    fn give_rows_templates(items: &mut [AstItem], row_word: &str, made: &[RowTemplate], has_row_without_body: &mut bool) {
+        for item in items {
+            let AstItem::Node(k) = item else { continue };
+            if matches!(k.type_word.as_str(), "layout" | "repeat") {
+                Self::give_rows_templates(&mut k.children, row_word, made, has_row_without_body);
+                continue;
+            }
+            if k.type_word != row_word || row_has_body(k) {
+                continue;
+            }
+            *has_row_without_body = true;
+            let (given, own): (Vec<AstProp>, Vec<AstProp>) = std::mem::take(&mut k.props).into_iter().partition(|p| made.iter().any(|m| m.params.contains(&p.key)));
+            k.props = own;
+            for m in made {
+                let props: Vec<AstProp> = given.iter().filter(|p| m.params.contains(&p.key)).cloned().collect();
+                k.children.push(AstItem::Node(AstNode { type_word: m.widget.clone(), props, line: k.line, origin: k.origin, ..AstNode::default() }));
+            }
+        }
+    }
+
+    /// Makes the root `t` of a template's body show by its List's layout:
+    /// gone unless the List's state for its layout is on
+    /// (`TemplateShow::shown_for`), or gone while one of the other
+    /// templates' is (`hidden_for`). The List raises the state
+    /// (`Runtime::follow_layouts`).
+    fn show_template_by_layout(&mut self, t: &mut TmpNode, show: &TemplateShow, line: u32) {
+        if show.shown_for.is_none() && show.hidden_for.is_empty() {
+            return;
+        }
+        let writes_visibility = |props: &[Prop]| props.iter().any(|p| p.key == PropKey::Visibility);
+        if writes_visibility(&t.props) || t.whens.iter().any(|w| writes_visibility(&w.props)) {
+            self.error("G9019", line, "the node of a `template` takes no `visibility=` in a List with a template a layout: the List shows the template of its layout and hides the others — put `visibility=` on a node inside");
+            return;
+        }
+        let word = |visibility: Visibility| Prop { key: PropKey::Visibility, value: Value::VWord(visibility as u8) };
+        if let Some(layout) = &show.shown_for {
+            t.props.push(word(Visibility::Gone));
+            let state: StrId = self.intern(&layout_state_name(layout));
+            t.whens.push(WhenTmp { state: State::Custom(state), line, props: vec![word(Visibility::Visible)], descendants: Vec::new(), host: false, styled: true });
+        }
+        for layout in &show.hidden_for {
+            let state: StrId = self.intern(&layout_state_name(layout));
+            t.whens.push(WhenTmp { state: State::Custom(state), line, props: vec![word(Visibility::Gone)], descendants: Vec::new(), host: false, styled: true });
         }
     }
 
@@ -10187,6 +10463,9 @@ impl<'a> Compiler<'a> {
                 if w.host && authored.contains(&(of[i][j], w.state)) {
                     continue;
                 }
+                if w.host {
+                    self.host_answered.push((of[i][j], w.state));
+                }
                 let pf = self.page.props.len() as u32;
                 self.page.props.extend(w.props);
                 let pc = self.page.props.len() as u32 - pf;
@@ -10453,7 +10732,11 @@ impl<'a> Compiler<'a> {
                 a = self.page.nodes[a].parent;
             }
             let (w0, wc) = self.page.nodes[i].whens;
-            let styled = |st: State| self.page.whens[w0 as usize..(w0 + wc) as usize].iter().any(|w| w.state == st);
+            // A state the row's `template` answers (`when selected
+            // title.bold = true` beside its node) is the row's look for
+            // it, as a `when` on the row's own line is.
+            let row: NodeId = NodeId::from_index(i);
+            let styled = |st: State| self.page.whens[w0 as usize..(w0 + wc) as usize].iter().any(|w| w.state == st) || self.host_answered.contains(&(row, st));
             let mut add: Vec<(State, Color_Straight_Srgb_4xU8_RGBA)> = Vec::new();
             // Priority comes from `State::priority` (focused < selected <
             // held), so the injection order carries no weight.

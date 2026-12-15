@@ -785,6 +785,10 @@ pub struct Runtime {
     /// found through one: the selection waits for `tick`, as a value's
     /// readers do.
     pub select_follow: Vec<NodeId>,
+    /// The Lists that raise a state for their layout
+    /// (`follow_layouts`): the ones with a `template` a layout. Empty on
+    /// a page with none.
+    layout_follow: Vec<LayoutFollow>,
     /// The string a following label's number is written into before it
     /// is copied to the label. Kept so a value written on every finger
     /// move of a drag allocates nothing.
@@ -1099,7 +1103,7 @@ impl Runtime {
     }
 
     pub fn new(page: &Page) -> Runtime {
-        Runtime {
+        let mut rt = Runtime {
             arrangement: BASE,
             variant: NO_STR,
             screen: Vec::new(),
@@ -1147,6 +1151,7 @@ impl Runtime {
             held_props: Vec::new(),
             value_follow: Vec::new(),
             select_follow: Vec::new(),
+            layout_follow: LayoutFollow::of_page(page),
             follow_text: String::new(),
             shown: vec![Motion::IDENTITY; page.nodes.len()],
             players: Vec::new(),
@@ -1219,7 +1224,16 @@ impl Runtime {
             last_rects: Vec::new(),
             raised: Vec::new(),
             pulses: Vec::new(),
+        };
+        // A List with a template a layout shows the template of the
+        // layout its block writes from the first look, on every road
+        // (`resolve` reads the states as they stand). That state is where
+        // the page starts: no flip, so nothing is left in `changes`.
+        if !rt.layout_follow.is_empty() {
+            rt.follow_layouts(page);
+            rt.changes.clear();
         }
+        rt
     }
 
     /// A runtime for `new_page` — a fresh compile of this page's source
@@ -1351,6 +1365,8 @@ impl Runtime {
             held_props: _,
             value_follow: _,
             select_follow: _,
+            // Reset — made from the new page by `new`.
+            layout_follow: _,
             follow_text: _,
             state_anims: _,
             finished: _,
@@ -4521,6 +4537,77 @@ impl Runtime {
         Ok(())
     }
 
+    /// Raises, on each List with a `template` a layout, the state of the
+    /// layout the List has now, and lets the state of another layout go.
+    ///
+    /// Needed because each such row holds every template's body, and the
+    /// bodies show by that state (`when` lines the build writes on their
+    /// roots): the state must follow a `when` or a code write of the
+    /// List's `layout` before the frame that shows it is resolved, or the
+    /// rows would show the old body for a frame.
+    ///
+    /// Costs one length check on a page with no such List.
+    pub(crate) fn follow_layouts(&mut self, page: &Page) {
+        if self.layout_follow.is_empty() {
+            return;
+        }
+        for at in 0..self.layout_follow.len() {
+            let follow: LayoutFollow = self.layout_follow[at];
+            let now: Option<crate::prop::Layout> = self.layout_now(page, follow.list);
+            for (place, state) in follow.states.iter().enumerate() {
+                if *state == NO_STR {
+                    continue;
+                }
+                let on: bool = now.is_some_and(|layout| layout as usize == place);
+                let entry: (NodeId, StrId) = (follow.list, *state);
+                if self.customs.contains(&entry) == on {
+                    continue;
+                }
+                if on {
+                    self.customs.push(entry);
+                } else {
+                    self.customs.retain(|e| *e != entry);
+                }
+                self.changes.push(if on { (follow.list, None, Some(State::Custom(*state))) } else { (follow.list, Some(State::Custom(*state)), None) });
+                self.dirty = true;
+            }
+        }
+    }
+
+    /// How `list` lays out its rows now: what code wrote
+    /// (`prop::LAYOUT`), else what the last of its `when`s that holds
+    /// writes, else the kind its `layout` block writes.
+    ///
+    /// Needed before a resolve, where the look that would answer is not
+    /// made yet.
+    ///
+    /// Returns `None` for a List with no `layout` block.
+    fn layout_now(&self, page: &Page, list: NodeId) -> Option<crate::prop::Layout> {
+        use crate::prop::{Layout, PropValue};
+        let mut written: Option<Value> = self.writes.iter().rev().find(|(n, p)| *n == list && p.key == PropKey::Layout).map(|(_, p)| p.value);
+        if written.is_none() {
+            let node: &Node = &page.nodes[list];
+            for w in &page.whens[node.whens.0 as usize..(node.whens.0 + node.whens.1) as usize] {
+                if !self.state_active_by_id(page, if w.of == NO_NODE { list } else { w.of }, w.state) {
+                    continue;
+                }
+                if let Some(p) = page.props[w.props.0 as usize..(w.props.0 + w.props.1) as usize].iter().find(|p| p.key == PropKey::Layout) {
+                    written = Some(p.value);
+                }
+            }
+        }
+        if let Some(layout) = written.and_then(|value| Layout::from_value(value, page, PropKey::Layout)) {
+            return Some(layout);
+        }
+        match page.nodes[crate::layout::rows_box(page, list)?].kind {
+            Kind::Row => Some(Layout::Row),
+            Kind::Column => Some(Layout::Column),
+            Kind::Flow => Some(Layout::Flow),
+            Kind::Tiles => Some(Layout::Tiles),
+            _ => None,
+        }
+    }
+
     /// Reads a declared custom state back (`set_custom` is the write).
     pub fn custom(&self, page: &Page, root: NodeId, state: &str) -> bool {
         let sid = page.intern_lookup(state);
@@ -6460,6 +6547,36 @@ fn placed_under_in(seat: &[NodeId], page: &Page, node: NodeId, root: NodeId) -> 
     false
 }
 
+/// A List that raises a state for its layout, and the states: one a
+/// word of `prop::Layout`, in its order, `NO_STR` where the List declares
+/// none (no template is for that layout).
+#[derive(Clone, Copy)]
+struct LayoutFollow {
+    list: NodeId,
+    states: [StrId; 4],
+}
+
+impl LayoutFollow {
+    /// Every such List of `page`, from the states the build declared on
+    /// it (`layout Row`: a name no file can write).
+    fn of_page(page: &Page) -> Vec<LayoutFollow> {
+        let mut out: Vec<LayoutFollow> = Vec::new();
+        for (node, state) in &page.custom_states {
+            let Some(word) = page.str(*state).strip_prefix("layout ") else { continue };
+            let Some(place) = crate::prop::Layout::WORDS.iter().position(|w| *w == word) else { continue };
+            let at: usize = match out.iter().position(|f| f.list == *node) {
+                Some(at) => at,
+                None => {
+                    out.push(LayoutFollow { list: *node, states: [NO_STR; 4] });
+                    out.len() - 1
+                }
+            };
+            out[at].states[place] = *state;
+        }
+        out
+    }
+}
+
 /// The current values: base placement with active poses applied, and the
 /// prop overrides the active states contribute.
 #[derive(Debug, Default, PartialEq)]
@@ -8168,6 +8285,9 @@ fn full_rebuild_needed(rt: &Runtime, r: &Resolved, n: usize) -> bool {
 /// 8. the tail's second half — the in-flight tweens and the anim layer;
 /// 9. `shown`, re-read for the reached and tail-touched nodes.
 fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
+    // Before the changes are taken: a List's layout that changed flips a
+    // state, and that flip is one of this resolve's changes.
+    rt.follow_layouts(page);
     // The declared looks the static nodes' skipped loops read (B36-DES
     // stage 1) follow the theme variant and the row count.
     rt.refresh_static_look(page);

@@ -128,7 +128,7 @@ fn a_size_call_goes_on_a_size() {
 
 /// The words the editor grammar colors as keywords, by rule.
 const KEYWORDS: &[&str] = &[
-    "when", "transition", "anim", "repeat", "uses", "widget", "style", "theme", "text_theme", "slot", "seat", "atlas", "slice", "arrangement", "key", "keys", "allow", "layout", "script", "control", "signal", "signals", "state", "state_builtin", "behavior", "gap", "row", "skip", "choice", "empty", "as", "by", "in", "and", "then", "play", "each", "group", "delay", "held", "hovered", "focused", "focus_within", "disabled", "selected", "base", "any", "true", "false", "interactive",
+    "when", "transition", "anim", "repeat", "uses", "widget", "style", "theme", "text_theme", "slot", "seat", "atlas", "slice", "arrangement", "key", "keys", "allow", "layout", "template", "script", "control", "signal", "signals", "state", "state_builtin", "behavior", "gap", "row", "skip", "choice", "empty", "as", "by", "in", "and", "then", "play", "each", "group", "delay", "held", "hovered", "focused", "focus_within", "disabled", "selected", "base", "any", "true", "false", "interactive",
     "fill", "hug", "go", "toggle", "emit", "screen",
 ];
 
@@ -249,8 +249,8 @@ impl Field {
         let f = KeptFrame::fresh(&page, resolve(&page, &rt), VIEW, &FixedAdvance);
         let r = f.rects()[field.index()];
         let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
-        input.touch(&page, &mut rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Down, at: PointEpx { x, y: y }, t: 0.0, id: 1, ..Touch::PLAIN });
-        input.touch(&page, &mut rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Up, at: PointEpx { x, y: y }, t: 0.1, id: 1, ..Touch::PLAIN });
+        input.touch(&page, &mut rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Down, at: PointEpx { x, y }, t: 0.0, id: 1, ..Touch::PLAIN });
+        input.touch(&page, &mut rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Up, at: PointEpx { x, y }, t: 0.1, id: 1, ..Touch::PLAIN });
         Field { page, rt, input, field }
     }
 

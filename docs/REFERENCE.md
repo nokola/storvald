@@ -2699,6 +2699,88 @@ List picker select=many, spacing=4 {
   The words on the block's line (`layout Tiles cols=3`) are the block's
   kind's own: a List turned into another kind lays out with that kind's
   defaults, and `spacing=` holds for each.
+- **`template` writes a row's body once.** A `template ListItem` line
+  in the List's body holds the body every row with none takes. Its
+  `$params` are the words such a row writes:
+
+  ```kdl
+  List picker {
+      template ListItem $title="", $note="" {
+          Column {
+              Label title text=$title
+              Label text=$note, font_size=12
+          }
+          when selected title.bold=true
+      }
+      empty { }
+      repeat tasks by $item.id {
+          ListItem title=$item.title, note=$item.note
+      }
+  }
+  ```
+
+  - **One node** inside, the row's body, with `when` lines beside it. A
+    `when selected` (or `focused`, `held`) there answers the ROW's
+    state, and names the nodes inside by their names. It takes the
+    place of the row's default look for that state, as a `when` on the
+    row's own line does.
+  - **A row's words**: the ones the template declares (`title=`) go to
+    the template; a word a `ListItem` takes itself (`padding=`,
+    `background=`) stays on the row. A word that is neither is an
+    unknown property (G2001). A `$param` cannot be named as a word the
+    row takes itself (G9019).
+  - **A row that writes its body keeps it**: a template is for the rows
+    with none.
+  - **A handler's name inside a template is the page's**, as on any
+    line of the page, and it carries the row first: `Button close
+    on:activate=Closed` gives `Handler::Closed(row)`.
+  - **Names inside a template are the template's own.** Its `when`
+    lines use them; the build writes no name for them. Code reaches a
+    row's parts through the row's words.
+  - **One template a layout**, with `for_layout=` first on the line: a
+    row shows the body of the template that is for the layout its List
+    has now, and changes body in the frame the layout changes.
+
+    ```kdl
+    arrangement side
+
+    View v {
+        List picker width=fill, height=36 {
+            template ListItem for_layout=Row, $title="" {
+                Label text=$title
+            }
+            template ListItem for_layout=Column, $title="", $note="" {
+                Column {
+                    Label text=$title
+                    Label text=$note, font_size=12
+                }
+            }
+            empty { }
+            layout Row spacing=2 {
+                repeat tasks by $item.id {
+                    ListItem title=$item.title, note=$item.note
+                }
+            }
+        }
+    }
+
+    when side {
+        picker.layout = Column
+        picker.width = 220
+        picker.height = fill
+    }
+    ```
+
+    A template with no `for_layout=` serves every layout the others
+    leave. Each layout the List can have must have one, when a row
+    leans on a template: the layout its block writes, and each layout a
+    `when` writes (G9019). A row gives each template the words that
+    template declares: `note=` above reaches the Column template alone.
+  - **What it costs**: a row of a List with a template a layout holds
+    every template's body, and the ones not in use are gone (no room,
+    not drawn, no touch). A change of layout allocates nothing, and
+    what a body holds (a text half typed) is there when its layout
+    comes back. A List with one template pays nothing for it.
 - **`ListItem` is the row root, always** (G9011; anywhere else: G9013).
   It is the unit selection (`selected`), the focus cursor and taps attach
   to, and a drawn box like `Panel` (`background=`/`padding=`/`corner_radius=`
@@ -4859,7 +4941,7 @@ the compiler share one list of them:
 - lines that are not nodes: `when`, `transition`, `anim`, `repeat`,
   `uses`, `widget`, `control` (refused, G5006: write `widget`), `style`,
   `theme`, `text_theme`, `atlas`, `slice`, `arrangement`, `allow`,
-  `layout`, `choice`, `empty`, `key`, `page`, `backdrop`;
+  `layout`, `choice`, `empty`, `key`, `page`, `backdrop`, `template`;
 - lines of a widget body: `slot`, `seat`, `gap`, `row`, `skip`,
   `script`, `behavior`, `keys`, `signal`, `state`, `state_builtin`,
   `code`;
