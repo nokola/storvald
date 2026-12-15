@@ -83,6 +83,41 @@ sub-line.
     tabs keep `choice` and `Radio`, with the strip's `Tab` style. Not
     compiled; whether a widget's code can feed a `repeat` in its body
     was not checked.
+  - The user 2026-12-14, after that answer: "how would we restyle a
+    Tab? in a way that's easy/obvious and not hidden with the above
+    proposal? compare with having dedicated keywords/controls e.g. tab
+    or Tab or tab_style or tab_item in the language. rust-y. also
+    vertical tabs, tabs with overflow, scrollable tabs", and "also
+    consider \"behavior only controls\" idea/paradigm that are styled
+    (kind of like `choice`)". Claude's answer, PROPOSED, not agreed,
+    and it takes back the shipped widget as the end state:
+    - A shipped `TabStrip` restyles through a door only: a style
+      replaced by its name (the link is a name inside another file), or
+      slot words the widget's writer thought of. Vertical and overflow
+      would be params that cannot change a widget's layout.
+    - A `Tabs` box kind with `tab_style=` or `side=`, `overflow=` words
+      is a closed list that grows a word a layout, and `tab_style=`
+      names a look for a row the file never shows (gogo writes rows
+      out: `ListItem`).
+    - Design D, behavior only: the behavior is "one of N", which gogo
+      has as `choice`. A tab is a `Radio` with a body the page writes
+      (its whole look, `when selected` on it, or a host widget
+      `widget TabLook for=Radio`), a run-time tab a `Radio` in a
+      `repeat` inside the same `choice`. The layout is the page's:
+      `Row` for a top strip, `Column` for side tabs, a `Scroll` around
+      it to pan, `Flow` to wrap, a Button and a Popup with a second
+      `repeat` for a list of every tab. No tab keyword; the recipe and
+      a `Tab` style carry the name.
+    - What Design D needs, each a general gap and none a tab's own:
+      the pick of a `choice` around a `repeat` as an enum whose
+      variant carries the row's key (NEW shape, with SV163); a pick
+      from code for such a row and "next, previous" picks; shortcuts
+      (TB8); the wheel (TB6); a Scroll that brings the picked item into
+      view; a row that shrinks with its title cut; drag to reorder a
+      repeat's rows (TB10); a middle click (TB9).
+    - Not checked: whether a `choice` may hold fixed Radios and a
+      `repeat` of Radios at once today, what its handler carries then,
+      and whether `rt.pick` reaches a Radio in a row. Nothing compiled.
 
 ### Design A — a recipe: no new kind
 
