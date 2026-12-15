@@ -203,6 +203,45 @@ sub-line.
     - Open: a template whose look must differ by direction (a pose
       cannot reach into a template's copies by name today); whether a
       List's `layout` becomes writable the same way. Nothing compiled.
+  - DECIDED 2026-12-15 (the user: "yes, require the block, layout
+    writable for Tabs and List"): a `Tabs` must write its `layout`
+    block; the block's kind is a property a `when` and code may write,
+    on a `Tabs` and on a `List`.
+  - The user, the same message: "also let's design the template
+    different per direction (likely a new template altogether rather
+    than modifying existing one) now. I think it will be used quite a
+    bit." Claude's design, PROPOSED, not agreed:
+    - A template line may say which layout it is for, with the word a
+      `when` writes: `template Tab layout=Column, $title="", $icon=""
+      { … }`. The line is shaped as a host widget's
+      (`widget RadioLook for=Radio, $label=""`): what it is tied to
+      first, then its params.
+    - Which one a row takes: the template whose `layout=` is the
+      container's layout now; if none says that layout, the one
+      template with no `layout=`. A row with a body of its own keeps it
+      in every layout.
+    - Build errors: two templates of one kind for one layout, or two
+      with none; a `when` that writes a layout no template covers while
+      a row has no body; a word on a row that no template of the block
+      declares and that is no property of the row.
+    - A row's words go to whichever template is in use; a template
+      takes the ones it declares (`icon=` is read by the side template
+      alone).
+    - At a switch the rows stay (their pick, their keys, their focus);
+      each row's body is made anew from the other template, and what
+      was only inside the old body is gone (a hover, a text being
+      typed). Bodies of the layout not in use do not exist. A still
+      frame allocates nothing; the switch allocates once.
+    - The same in a `List`: `template ListItem layout=Tiles, … { … }`,
+      and a `ListItem` in the repeat that writes no body. A list of
+      files that turns into a grid of pictures is this. A `ListItem`
+      with its body in the repeat stays legal: no file breaks.
+    - Left for the Tree's design (todo-tree.md TR6), with room kept in
+      the line: templates with a name, picked a row (`a folder`, `a
+      file`), and a template picked by something other than the layout
+      (a small screen's). Small differences inside one template by a
+      `when`: not designed, the user leans to a whole second template.
+    - Not compiled; every word of it is new.
 
 ### Design A — a recipe: no new kind
 
