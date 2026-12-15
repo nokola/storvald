@@ -844,11 +844,13 @@ pub trait Page<A = ()>: Sized + 'static {
     }
 
     /// Called when program goes to background (a phone), on every live
-    /// page, after program's state (`App::paused`).
+    /// page, BEFORE program's state (`App::paused`).
     ///
     /// Needed for what must not wait for a lift: no lift comes for a
     /// finger that is down now, and one still counted turns next
-    /// finger's drag into a pinch.
+    /// finger's drag into a pinch. What page ends here (a stroke under
+    /// that finger) or hands to state (`host.app`) is in state when
+    /// state saves, right after.
     ///
     /// WARNING: OS may end program after this call, with no other.
     fn paused(&mut self, host: &mut Host<'_, A>) {
@@ -860,8 +862,8 @@ pub trait Page<A = ()>: Sized + 'static {
         let _ = host;
     }
 
-    /// Called when window is closing (a PC), on every live page: last
-    /// call page gets.
+    /// Called when window is closing (a PC), on every live page, before
+    /// program's state (`App::quitting`): last call page gets.
     fn quitting(&mut self, host: &mut Host<'_, A>) {
         let _ = host;
     }

@@ -2936,10 +2936,14 @@ impl<A: App> Program<A> {
         self.tell_app_and_pages(A::screen_changed, |page, host| page.screen_changed(host));
     }
 
-    /// Tells program's state, then every live page, that program goes
-    /// to background (`App::paused`, `Page::paused`).
+    /// Tells every live page, then program's state, that program goes
+    /// to background (`Page::paused`, `App::paused`).
+    ///
+    /// Needed in that order because state saves in this call: each
+    /// page first ends what a finger is doing on it, so the save holds
+    /// it.
     pub fn paused(&mut self) {
-        self.tell_app_and_pages(A::paused, |page, host| page.paused(host));
+        self.tell_pages_and_app(|page, host| page.paused(host), A::paused);
     }
 
     /// Tells program's state, then every live page, that program is in
@@ -2948,10 +2952,11 @@ impl<A: App> Program<A> {
         self.tell_app_and_pages(A::resumed, |page, host| page.resumed(host));
     }
 
-    /// Tells program's state, then every live page, that window is
-    /// closing (`App::quitting`, `Page::quitting`).
+    /// Tells every live page, then program's state, that window is
+    /// closing (`Page::quitting`, `App::quitting`): pages first, as at
+    /// `paused`, so state's last save holds what each page ended.
     pub fn quitting(&mut self) {
-        self.tell_app_and_pages(A::quitting, |page, host| page.quitting(host));
+        self.tell_pages_and_app(|page, host| page.quitting(host), A::quitting);
     }
 
     /// Tells program's state, then every live page, that window lost
@@ -2990,6 +2995,26 @@ impl<A: App> Program<A> {
     /// asked of `Nav`.
     fn tell_app_and_pages(&mut self, tell_app: fn(&mut AppHost<'_, A>), tell_page: fn(&mut dyn PageObject<A>, &mut Host<'_, A>)) {
         self.call_app(tell_app);
+        self.tell_live_pages(tell_page);
+        self.carry_out_requests();
+    }
+
+    /// Calls `tell_page` with every live page, also one that is not
+    /// drawn, then `tell_app` with program's state; then does what they
+    /// asked of `Nav`.
+    ///
+    /// Needed for calls that say program goes away (`paused`,
+    /// `quitting`): state hears last, so it saves what pages just
+    /// ended.
+    fn tell_pages_and_app(&mut self, tell_page: fn(&mut dyn PageObject<A>, &mut Host<'_, A>), tell_app: fn(&mut AppHost<'_, A>)) {
+        self.tell_live_pages(tell_page);
+        self.call_app(tell_app);
+        self.carry_out_requests();
+    }
+
+    /// Calls `tell_page` with every live page, also one that is not
+    /// drawn.
+    fn tell_live_pages(&mut self, tell_page: fn(&mut dyn PageObject<A>, &mut Host<'_, A>)) {
         for index in 0..self.objects.len() {
             let id: PageId = PageId::from_index(index);
             if self.objects[index].is_none() || !self.stack.contains(id) {
@@ -2997,7 +3022,6 @@ impl<A: App> Program<A> {
             }
             self.call(id, tell_page);
         }
-        self.carry_out_requests();
     }
 
     /// Calls a function of program's state (`App`) with what it gets.

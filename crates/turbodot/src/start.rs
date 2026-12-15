@@ -3075,7 +3075,7 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
 
     fn suspended(&mut self, event_loop: &ActiveEventLoop) {
         // What must survive is saved before the OS may end the process:
-        // by the program's state and pages, then the pages themselves.
+        // by the program's pages and state, then the pages themselves.
         self.stamp_clock();
         self.ui.program.paused();
         self.save_pages();

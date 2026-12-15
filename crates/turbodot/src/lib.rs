@@ -45,9 +45,10 @@
 //!   `image_shared_in`, `idle_work`), and reaches the pages from there
 //!   ([`AppHost`]). A state with none of it writes
 //!   `impl turbodot::App for AppState {}`. Every live page hears what
-//!   happens to the program too, right after its state: `Page::paused`,
-//!   `resumed`, `screen_changed`, `memory_low`, `quitting`,
-//!   `focus_lost`.
+//!   happens to the program too: `Page::paused` and `quitting` before
+//!   its state, so the state saves what the pages just ended;
+//!   `resumed`, `screen_changed`, `memory_low` and `focus_lost` right
+//!   after it.
 //! - A page reads the screen it is laid out against and the program's
 //!   clock through its host's device: `host.device.screen()` (size in
 //!   device pixels, device pixels per epx, which way a phone is held),

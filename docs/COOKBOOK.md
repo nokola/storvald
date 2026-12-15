@@ -1883,7 +1883,9 @@ The calls, each with a default that does nothing:
   safe edges. *For:* what the state sized by the screen.
 - `paused(host)` and `resumed(host)`: the program goes to the
   background and comes back. *For:* saving what the user would lose.
-- `quitting(host)`: a PC's window closes. *For:* the same save.
+  `paused` comes after every page's `paused`.
+- `quitting(host)`: a PC's window closes. *For:* the same save. It
+  comes after every page's `quitting`.
 - `focus_lost(host)`: a PC's window lost the keyboard.
 - `memory_low(host)`: the phone is short of memory. *For:* freeing
   what can be made again. The engine frees the cached pages itself.
@@ -1894,10 +1896,14 @@ The calls, each with a default that does nothing:
   stutter, such as compressing an undo history.
 
 Every live page hears the six in the middle too (`screen_changed`,
-`paused`, `resumed`, `quitting`, `focus_lost`, `memory_low`), right
-after the state, also a cached page that is not drawn. Each page does
-its own part there, so the state never names a page for it. A collage
-page, in its `impl Page`:
+`paused`, `resumed`, `quitting`, `focus_lost`, `memory_low`), also a
+cached page that is not drawn. Four of them reach the state first and
+the pages right after. `paused` and `quitting` go the other way: the
+pages first, the state last. The state saves in those two, and by then
+each page has ended what a finger was doing on it (a line half drawn is
+in the drawing the state saves). Each page does its own part there, so
+the state never names a page for it. A collage page, in its
+`impl Page`:
 
 ```rust
 // No lift comes for a finger that is down when the program is sent

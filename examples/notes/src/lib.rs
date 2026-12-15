@@ -373,7 +373,7 @@ mod tests {
         assert_eq!((work.texts_laid_out, work.shapes_to_draw, work.letters_drawn), (0, 0, 0), "{work:?}");
         assert_eq!(program.assets().images.pending_count(), to_decode, "no picture is decoded in the frame");
         assert_eq!(renderer.debug_atlas_texels_written(), texels_sent, "no letter goes to the GPU");
-        assert!(program.ui().draws.len() > 0 && renderer.quad_count() > 0);
+        assert!(!program.ui().draws.is_empty() && renderer.quad_count() > 0);
     }
 
     /// Page made ahead of its first open plays its nodes' `on:show` at
@@ -1771,7 +1771,7 @@ mod tests {
             };
             assert_eq!(at((Epx(4.0) * px_per_epx).0 as u32, tile.height() / 2), PLATE, "{which}: the plate, left of the text");
             assert_eq!(at(0, 0), [0, 0, 0, 0], "{which}: nothing outside the round corner");
-            assert!(pixels.chunks_exact(4).any(|pixel| pixel[0] > 0xC0 && pixel[3] == 0xFF), "{which}: the text's ink");
+            assert!(pixels.as_chunks::<4>().0.iter().any(|pixel| pixel[0] > 0xC0 && pixel[3] == 0xFF), "{which}: the text's ink");
         }
 
         let mut program: Program<AppState> = Program::new(&crate::ui::BUILT, AppState::default(), DrawingPage::default()).expect("the pages can be shown");
@@ -1792,7 +1792,7 @@ mod tests {
         // A picture from a file that only a kept page shows is uploaded
         // for it.
         let icon_tile: &Tex_Tile_Premul_Srgb_4xU8_RGBA = page.icon_tile.as_ref().expect("drawn");
-        assert!(icon_tile.width() > 0 && pixels_of(&gpu, &icon_tile.RGBA).chunks_exact(4).any(|pixel| pixel[3] == 0xFF), "the note icon's pixels");
+        assert!(icon_tile.width() > 0 && pixels_of(&gpu, &icon_tile.RGBA).as_chunks::<4>().0.iter().any(|pixel| pixel[3] == 0xFF), "the note icon's pixels");
     }
 
     /// Child page is drawn where an anim has its box now,
@@ -4284,10 +4284,13 @@ mod tests {
     }
 
     /// What happens to the whole program goes to its state first, then
-    /// to every live page, also a cached one that is not drawn. Low
-    /// memory frees the cached pages once they heard of it.
+    /// to every live page, also a cached one that is not drawn. A pause
+    /// and a quit go the other way, pages first: the state saves there,
+    /// and finds what each page ended or handed it in that same call
+    /// (here, the pages' lines in its log). Low memory frees the cached
+    /// pages once they heard of it.
     #[test]
-    fn the_programs_state_hears_what_happens_to_the_program_then_every_live_page_does() {
+    fn what_happens_to_the_program_reaches_its_state_then_every_live_page_a_pause_and_a_quit_the_pages_first() {
         let mut program: Program<Heard> = hearing_program();
         program.go(HearingCachedPage);
         let_the_hearing_slides_end(&mut program);
@@ -4301,13 +4304,13 @@ mod tests {
             program.app().log.clone()
         };
         assert_eq!(heard(&mut program, Program::screen_changed), ["state screen_changed", "page screen_changed", "cached page screen_changed"]);
-        assert_eq!(heard(&mut program, Program::paused), ["state paused", "page paused", "cached page paused"]);
+        assert_eq!(heard(&mut program, Program::paused), ["page paused", "cached page paused", "state paused"], "the state saves last");
         assert_eq!(heard(&mut program, Program::resumed), ["state resumed", "page resumed", "cached page resumed"]);
         assert_eq!(heard(&mut program, Program::focus_lost), ["state focus_lost", "page focus_lost", "cached page focus_lost"]);
-        assert_eq!(heard(&mut program, Program::quitting), ["state quitting", "page quitting", "cached page quitting"]);
+        assert_eq!(heard(&mut program, Program::quitting), ["page quitting", "cached page quitting", "state quitting"], "the state saves last");
         assert_eq!(heard(&mut program, Program::memory_low), ["state memory_low", "page memory_low", "cached page memory_low"]);
         assert_eq!(program.cached_page_count(), 0, "low memory freed the cached page, after it heard");
-        assert_eq!(heard(&mut program, Program::paused), ["state paused", "page paused"], "a freed page hears nothing");
+        assert_eq!(heard(&mut program, Program::paused), ["page paused", "state paused"], "a freed page hears nothing");
     }
 
     /// State's frame runs before every page's, and a program whose

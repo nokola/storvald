@@ -25,9 +25,11 @@ use crate::sound::Sound;
 /// it. A call here reaches pages too (`AppHost::with_page`), and each
 /// page reaches state from there.
 ///
-/// After `screen_changed`, `paused`, `resumed`, `quitting`,
-/// `focus_lost` and `memory_low`, every live page hears the same
-/// (`Page::paused`, …): state first, then pages.
+/// Every live page hears `screen_changed`, `paused`, `resumed`,
+/// `quitting`, `focus_lost` and `memory_low` too (`Page::paused`, …):
+/// state first, then pages. `paused` and `quitting` go the other way,
+/// pages first, then state: state saves there, and by then each page
+/// has ended what a finger was doing on it.
 pub trait App: Sized + 'static {
     /// GPU that pages are drawn with is there. Called once, before
     /// GPU's first frame, and before pages come back after OS ended
@@ -81,7 +83,9 @@ pub trait App: Sized + 'static {
         let _ = host;
     }
 
-    /// Program goes to background (a phone).
+    /// Program goes to background (a phone). Called after every live
+    /// page's `Page::paused`: what a page ended or handed to state
+    /// there is in state now.
     ///
     /// Needed to save what user would lose: OS may end program after
     /// this call, with no other.
@@ -94,7 +98,8 @@ pub trait App: Sized + 'static {
         let _ = host;
     }
 
-    /// Window is closing (a PC): last call state gets.
+    /// Window is closing (a PC): last call state gets, after every
+    /// live page's `Page::quitting`.
     fn quitting(host: &mut AppHost<'_, Self>) {
         let _ = host;
     }
