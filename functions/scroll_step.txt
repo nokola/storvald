@@ -1,4 +1,4 @@
-# `scroll_step` at commit adea2e6389b7763d7b47bbce90d073c36e98c533: instructions by function, 3327130 in all.
+# `scroll_step` at commit ce385a44459e5e84fdeeb348161db06f548ff2b0: instructions by function, 3327134 in all.
 # A function's own code only: what it calls is counted at the called function.
 695994 gogo_ui::draw::walk'2
 636741 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -7,8 +7,8 @@
 383793 <gogo_ui::runtime::Resolved>::prop_by_id
 97355 <gogo_ui::runtime::Resolved>::written_from
 77368 <gogo_ui::layout::LookCopy>::diff
-63782 __memcpy_avx_unaligned_erms
-42497 gogo_ui::runtime::resolve_into
+63762 __memcpy_avx_unaligned_erms
+42502 gogo_ui::runtime::resolve_into
 29381 <gogo_ui::layout::Lay>::show_under
 25326 gogo_ui::runtime::resolve_into::{closure#45}
 22998 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
@@ -44,8 +44,8 @@
 1413 gogo_ui::runtime::settle_seats
 1412 core::slice::sort::unstable::ipnsort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 1164 <turbodot::pages::PageUi>::relayout
-1020 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::StrId, <gogo_ui::page::StrId as core::cmp::PartialOrd>::lt>'2
-600 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::StrId, <gogo_ui::page::StrId as core::cmp::PartialOrd>::lt>
+1020 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>'2
+600 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 431 <gogo_ui::layout::LayoutCache>::patch
 281 <gogo_ui::input::Input>::touch_press
 265 <turbodot::program::Program<storvald_perf::AppState>>::frame
@@ -104,6 +104,7 @@
 22 <turbodot::pages::PageStack>::get_mut
 21 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 20 <gogo_ui::runtime::Runtime>::build_sentences
+19 <gogo_ui::runtime::Runtime>::follow_layouts
 18 <gogo_ui::runtime::Resolved>::hidden_by_id
 17 core::slice::sort::shared::smallsort::small_sort_general_with_scratch::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 15 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop

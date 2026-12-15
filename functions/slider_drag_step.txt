@@ -1,4 +1,4 @@
-# `slider_drag_step` at commit adea2e6389b7763d7b47bbce90d073c36e98c533: instructions by function, 60859 in all.
+# `slider_drag_step` at commit ce385a44459e5e84fdeeb348161db06f548ff2b0: instructions by function, 60883 in all.
 # A function's own code only: what it calls is counted at the called function.
 13972 gogo_ui::draw::walk'2
 5988 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -7,7 +7,7 @@
 4513 <gogo_ui::page::Page>::prop_by_id
 3993 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
 3219 __memcpy_avx_unaligned_erms
-2271 gogo_ui::runtime::resolve_into
+2276 gogo_ui::runtime::resolve_into
 1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1557 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
 1078 <gogo_ui::layout::LookCopy>::diff
@@ -98,6 +98,7 @@
 21 <gogo_ui::runtime::Runtime>::follow_value_with
 20 <gogo_ui::runtime::Runtime>::build_sentences
 19 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter::Filter<core::iter::adapters::copied::Copied<core::slice::iter::Iter<gogo_ui::page::NodeId>>, <gogo_ui::layout::LayoutCache>::patch::{closure#0}>>
+19 <gogo_ui::runtime::Runtime>::follow_layouts
 18 <gogo_ui::runtime::Resolved>::hidden_by_id
 16 core::iter::traits::iterator::Iterator::any::check::<&(gogo_ui::page::NodeId, gogo_ui::page::Prop), gogo_ui::layout::keys_differ<gogo_ui::layout::inherits>::{closure#1}>::{closure#0}
 13 <turbodot::pages::PageStack>::touched_by
