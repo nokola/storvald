@@ -503,6 +503,17 @@ the plan above or a fork it left open, for the user's review):
 - The tour has a tree page (`examples/tour/ui/tree_page.gogo`, module
   `tree` of its `src/lib.rs`), with three tests (tap, a folder read
   when first opened, the keyboard).
+- STATE 2026-12-15, before the round: all of the plan is built and
+  green on this PC. gogo-ui's suite 1660 passed (15 of them
+  `tests/tree.rs`), the tour 49 passed (3 on its tree page), docs
+  tests green (REFERENCE "Tree", COOKBOOK "How do I show a tree?",
+  `## G9021`, the kind-words block, the VS Code grammar). Red checks
+  run: with the fold rule and the indent off 7 tree tests fail; with
+  TurboDot's key route off the tour's 3 fail. Owed: the round (all
+  tests, clippy, perf counts, FanRust's tests), the push, FanRust's
+  pins, then the status flips below.
+- A name inside a Tree's row is no handler, as in any repeat's row (its
+  name holds the repeat's): a row's press is heard by `on:activate=`.
 - Tests so far: `crates/gogo-ui/tests/tree.rs`, 13 green (fold, tap,
   indent, keys by key through `set_items`, a folder not read yet,
   arrows, code, empty, hot reload, the build's refusals).
