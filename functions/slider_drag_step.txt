@@ -1,4 +1,4 @@
-# `slider_drag_step` at commit fca352b8650b05f69fbd006b671d22a869c101c8: instructions by function, 61678 in all.
+# `slider_drag_step` at commit a54bfe2db77d12579c6ca65a7b8da0614114d545: instructions by function, 61666 in all.
 # A function's own code only: what it calls is counted at the called function.
 13995 gogo_ui::draw::walk'2
 5988 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -6,8 +6,8 @@
 5068 <gogo_ui::runtime::Resolved>::override_of_by_id
 4513 <gogo_ui::page::Page>::prop_by_id
 3993 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
-3277 __memcpy_avx_unaligned_erms
-2279 gogo_ui::runtime::resolve_into
+3241 __memcpy_avx_unaligned_erms
+2283 gogo_ui::runtime::resolve_into
 1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1557 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
 1062 <gogo_ui::layout::LookCopy>::diff
@@ -20,7 +20,7 @@
 322 <gogo_ui::input::Input>::touch_press
 308 <gogo_ui::runtime::Resolved>::gone_by_id
 288 <gogo_ui::runtime::Resolved>::follow
-267 <turbodot::program::Program<storvald_perf::AppState>>::frame
+272 <turbodot::program::Program<storvald_perf::AppState>>::frame
 267 __memcmp_avx2_movbe
 264 <gogo_ui::input::Input>::tell_kept
 240 <gogo_ui::runtime::Resolved>::snap_slider
@@ -36,16 +36,16 @@
 176 <gogo_ui::runtime::Runtime>::frame_retained
 167 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 164 <turbodot::pages::PageUi>::relayout
-160 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
+164 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 158 gogo_ui::runtime::shown_for_key
 153 <gogo_ui::layout::LayoutCache>::run
 137 <gogo_ui::input::Input>::tick
 132 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
+122 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
-114 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 108 gogo_ui::draw::push_shown
+107 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 105 <gogo_ui::page::Value as core::cmp::PartialEq>::eq
-104 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 104 gogo_ui::runtime::ladder_motion_and_seat
 102 <gogo_ui::runtime::Runtime>::write_prop_by_id
 101 <gogo_ui::runtime::Runtime>::resolve_retained
