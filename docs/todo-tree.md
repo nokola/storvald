@@ -473,6 +473,36 @@ the plan above or a fork it left open, for the user's review):
     event word there, so a widget's or a page's `signal close` no
     longer builds (G0077). Not listed among TB15's breaks then; listed
     for the user at the end.
+- `leaf=`, NOT `opens=` (found while writing the tour's page; it
+  replaces `opens=` everywhere above): a row that does not open is
+  written `leaf=true` (`TreeItem level=$item.level,
+  leaf=$item.is_file`), and `leaf` is a STATE too, as `selected=` is a
+  word and a state: `when leaf arrow.visibility=space_only`. A row with
+  no `leaf=` opens.
+  Why: a file's row must hide the arrow a folder's shows, and the only
+  road from a row's own fact to a look is a state. The first try had
+  the item hand the arrow's text (`mark=$item.mark`), and `when opened`
+  could not turn it: a value an item or code writes is over every
+  `when` (the engine's law, for every control). So the arrow is the
+  file's own text, `when opened` turns it and `when leaf` hides it.
+  - It needed a ninth state bit: a node's state bits are a `u16` now
+    (`Runtime::states`, `Node::initial_states`, `set_state`, `has`,
+    the constants `HELD` … `LEAF`). BREAK for code that writes the
+    type `u8` for them; the constants' names are as they were.
+  - `State::Leaf`, `PropKey::Leaf`, `LEAF`, `prop::LEAF`; `leaf` is a
+    reserved word like `opened` (no widget, arrangement or widget
+    `state` of that name); `leaf=` in a `when` is refused (G0054), as
+    `selected=` is; `when leaf` on a node that is no TreeItem is G9021.
+- Engine handlers that carry the key: built. `HandlerName::TAKES_KEY`,
+  `from_key_event(name, kind, key)`; TurboDot `NameUse::TakesKey`;
+  `PageUi::opened_keys`, `is_opened`, `set_opened`, `set_opened_keys`.
+  A TreeItem's own name is a handler only when its Tree writes no
+  `on:activate=`. NOT built: a widget with `code` in a Tree's row (the
+  build refuses it with a message; its signals would carry the row's
+  number).
+- The tour has a tree page (`examples/tour/ui/tree_page.gogo`, module
+  `tree` of its `src/lib.rs`), with three tests (tap, a folder read
+  when first opened, the keyboard).
 - Tests so far: `crates/gogo-ui/tests/tree.rs`, 13 green (fold, tap,
   indent, keys by key through `set_items`, a folder not read yet,
   arrows, code, empty, hot reload, the build's refusals).
