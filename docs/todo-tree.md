@@ -45,6 +45,11 @@ sub-line.
 | TR11: Dragging a row to another folder | P3 | <span style='color:orange'>LATER</span> | DESIGN | a file is moved outside Storvald |
 | TR12: What is built first: a flat list of one folder | P1 | <span style='color:red'>TODO</span> | DESIGN | Storvald shows no files |
 | TR13: What shows under a `.md` file | P2 | <span style='color:red'>TODO</span> | DESIGN | open: the user's sentence ends before it says |
+| TR14: A tap anywhere on a folder's row opens it | P3 | <span style='color:deepskyblue'>DECIDED</span> | DESIGN | one tap on a folder's name opens it and selects it |
+| TR15: A row closed from code while the keyboard's cursor is under it | P4 | <span style='color:red'>TODO</span> | SUSPECT | no row shows the cursor until a key moves it |
+| TR16: A widget with `code` in a Tree's row | P3 | <span style='color:red'>TODO</span> the user 2026-12-15: add | DESIGN | a build error that says so |
+| TR17: `TreeItem` lines written out in the file | P2 | <span style='color:red'>TODO</span> the user 2026-12-15: add | DESIGN | a settings tree needs code to hand its rows |
+| TR18: A `Tree` in a widget's body | P2 | <span style='color:red'>TODO</span> the user 2026-12-15: add | DESIGN | a build error that says so (G9021) |
 
 ## What gogo has today
 
@@ -405,6 +410,9 @@ Item::Record(vec![
   (`read_markdown`, `Blocks`) already finds a text's headings and
   tasks. With B such rows are ordinary rows one level deeper (TR4,
   TR6). Waits for the user's sentence. DESIGN.
+  - The user 2026-12-15: "md files appear as--is for now": a `.md`
+    file is a row like any file. The small tracker control the user
+    named on 2026-12-14 (master plan, MP10) stays to design.
 
 - P3 · <span style='color:deepskyblue'>DECIDED</span> · **TR14: A tap anywhere on a folder's row opens it.**
   DECIDED by Claude 2026-12-15 for the user's review: a tap on a row
@@ -435,7 +443,24 @@ Item::Record(vec![
   widget with no `code` line, or the widget beside the Tree).
   Check: none (read). DESIGN.
 
-## The build (2026-12-15)
+- P2 · <span style='color:red'>TODO</span> · **TR17: `TreeItem` lines written out in the file.**
+  A Tree's rows come from its one `repeat` only: a tree whose rows
+  are all known when the file is written (a settings tree) needs
+  code that hands them.
+  USER SEES: a settings tree is ten lines of Rust that say what the
+  file could.
+  The user 2026-12-15: add. The fork is in "The second build".
+  Check: a Tree of written rows opens and closes by tap and by key
+  with no code. DESIGN.
+
+- P2 · <span style='color:red'>TODO</span> · **TR18: A `Tree` in a widget's body.**
+  The build refuses it (G9021).
+  USER SEES: a build error; a file tree cannot be one widget used on
+  two pages.
+  The user 2026-12-15: add.
+  Check: two instances of a widget with a Tree keep their own open
+  rows. DESIGN.
+
 ## The build (2026-12-15)
 
 The user 2026-12-15, late, away for the night (todo-tabcontrol.md has
@@ -587,6 +612,108 @@ the plan above or a fork it left open, for the user's review):
   `scratchpad/tree/t1_page.py`, `t2_compile.py`). Next: layout (indent),
   runtime (open set by key, the fold pass), input (tap, Left/Right),
   emit + TurboDot (handlers that carry the key), tests, tour, docs.
+
+## The second build (2026-12-15, the user back)
+
+The user 2026-12-15, after the report of the first build: "I like the
+changes so far. […] do the storvald's own file tree, md files appear
+as--is for now. let's design the virtualization support to avoid layout
+of thousands of rows, add home/end/page keys, shift ranges, treeitem
+lines, widgets with code and tree inside widget."
+
+Read by Claude as: BUILD Storvald's own tree (TR12, master plan MP10;
+TR13 answered for now: a `.md` file is a row like any file); DESIGN the
+rows in view with the user before any of it is built (TR1, below);
+BUILD the keys (TR8), the ranges (TR5), written `TreeItem` lines
+(TR17), a widget with `code` in a row (TR16) and a Tree in a widget's
+body (TR18), each fork DECIDED by Claude and listed for the user.
+
+### Rows in view only (TR1): the design, PROPOSED by Claude, not agreed
+
+Nothing of this is built. Six points, each the user's to change.
+
+1. **The switch is a written line: `row_height=` on the List or the
+   Tree.** `Tree files row_height=24 { … }`: every row is 24 epx tall,
+   so which rows are in view is one division, and the scroll bar is
+   exact from the first frame. A List or a Tree with no `row_height=`
+   works as today: every row made, any heights. (`row_height=` is a
+   Grid's word already, with the same meaning.) First for rows that lie
+   top to bottom (a List with no `layout` block or `layout Column`, and
+   every Tree); `layout Tiles` next (its cells are one size already);
+   not for `layout Row` and `layout Flow` (rows of their own sizes).
+   Not proposed: guessed heights, the way a Document guesses its
+   blocks'. It serves rows of mixed heights (a chat), but the scroll
+   bar moves as rows are measured, and it is the bigger build. It can
+   come later under the same rules with no change to a file that
+   writes `row_height=`.
+2. **The code hands every item, as today: `set_items(&[Item])`.** The
+   List keeps the items and makes a row only for the ones in view (and
+   a few past each edge). No new API, and a page's code does not
+   change. Cost that stays: making the items in the page's code (about
+   three allocations a row: 10,000 rows, about a millisecond) and the
+   List's check of the keys (a sort). The other way, code that answers
+   "give me row i" when the List asks, is the way for a hundred
+   thousand rows and more (a log viewer); it needs the List to call
+   into the page's data, which a page owns. PROPOSED: build the first,
+   measure 10,000 and 100,000 rows, and add the second only if the
+   numbers ask for it, as a second call beside `set_items`.
+3. **The rule a writer must know: a row out of view is not kept.**
+   What a row shows comes from its item. Kept without a row, by key, as
+   today: which rows are selected, which are open. Kept as a row while
+   out of view: the row with the keyboard's cursor and a row under a
+   press. NOT kept: what a control inside the row holds by itself (a
+   `Check` the user flipped, an `Input`'s text) unless the page's code
+   writes it into its items when it hears the change. So the build
+   warns when a row of a `row_height=` List holds such a control whose
+   value no item field feeds.
+4. **A Tree's rows under a closed row are not made at all.** Today
+   they are rows with `visibility=gone`. With `row_height=` the Tree
+   reads each item's `level=` and `leaf=` from the items, and the rows
+   that show are a list of numbers. Opening a folder of 5,000 files
+   makes about 30 rows.
+5. **A row is asked for by key, not by node.** Code that has a row's
+   node today (`rt.items(..)`, `scroll_into_view(row)`) gets
+   `row_of(key) -> Option<NodeId>` (none when the row is out of view)
+   and `scroll_to(list, key)`. The keys of the keyboard move by the
+   order of the items, not by the nearest box, so Down at the last row
+   in view goes on to the next item.
+6. **A List's handlers carry the row's key, as a Tree's do**
+   (todo-tabcontrol.md, TB5). Today they carry the row's place in the
+   pool, a number with no meaning once rows are reused while the List
+   scrolls. BREAK: every `Handler::X(row)` of a List's row becomes
+   `Handler::X(key)`, for every List, in one step with this build.
+
+What a check must show (TR1's own): a Tree of 10,000 rows in a box
+600 epx tall: its first frame places and measures the rows in view
+and no more; a scroll step allocates nothing; a row scrolled out and
+back shows its selection and its open side.
+
+### The forks of what is built now, DECIDED by Claude for the user's review
+
+- **Keys (TR8)**: Home and End go to the first and the last row that
+  shows; Page Down goes to the last row in view, and from there one
+  view's height on; Page Up the same upward. For a List, a Tree and a
+  Tabs (Home and End only), when the keyboard's cursor is on a row.
+  New keys `Key::PageUp` and `Key::PageDown`. Typed letters: not built.
+- **Ranges (TR5)**, as TR5 proposed, for `select=many` on a List and a
+  Tree: with a MOUSE a plain click picks that row alone (a visible
+  DIFFERENCE: today it flips the row), Ctrl+click flips one row,
+  Shift+click picks from the row picked last to this one, Ctrl+Shift
+  adds that range; a FINGER's tap flips, as today. On the keyboard
+  Shift with Up, Down, Home, End and the page keys picks from the row
+  picked last to the cursor; Ctrl+A picks every row that shows. A
+  click with Ctrl or Shift picks only: it opens no folder and raises
+  no `activate`. `select=one` takes no notice of either key.
+- **Written rows (TR17)**: `TreeItem` lines in the Tree's body, flat,
+  each with its `level=`, as a `repeat`'s rows are; the body they share
+  comes from `template TreeItem`. A written row's key is its NAME
+  (`TreeItem fonts level=1, leaf=true` is `ItemKey::Str("fonts")`), so
+  handlers, `opened_keys` and `selected_keys` are what they are for a
+  `repeat`'s rows.
+- **A widget with `code` in a row (TR16)**: its signals' handlers
+  carry the row's key first, as every handler of a Tree's row.
+- **A Tree in a widget's body (TR18)**: allowed; which rows are open
+  is kept for each instance of the widget.
 
 ## Checks that go red without the Tree (design B)
 
