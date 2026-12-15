@@ -1886,7 +1886,8 @@ The calls, each with a default that does nothing:
   `paused` comes after every page's `paused`.
 - `quitting(host)`: a PC's window closes. *For:* the same save. It
   comes after every page's `quitting`.
-- `focus_lost(host)`: a PC's window lost the keyboard.
+- `focus_lost(host)`: a PC's window lost the keyboard. It comes after
+  every page's `focus_lost`.
 - `memory_low(host)`: the phone is short of memory. *For:* freeing
   what can be made again. The engine frees the cached pages itself.
 - `image_shared_in(host, image)`: another app shared a photo into this
@@ -1897,9 +1898,11 @@ The calls, each with a default that does nothing:
 
 Every live page hears the six in the middle too (`screen_changed`,
 `paused`, `resumed`, `quitting`, `focus_lost`, `memory_low`), also a
-cached page that is not drawn. Four of them reach the state first and
-the pages right after. `paused` and `quitting` go the other way: the
-pages first, the state last. The state saves in those two, and by then
+cached page that is not drawn. Three of them say something came back
+or changed (`screen_changed`, `resumed`, `memory_low`): they reach the
+state first and the pages right after. The other three say the user
+left (`paused`, `quitting`, `focus_lost`) and go the other way: the
+pages first, the state last. The state saves in those, and by then
 each page has ended what a finger was doing on it (a line half drawn is
 in the drawing the state saves). Each page does its own part there, so
 the state never names a page for it. A collage page, in its

@@ -869,7 +869,7 @@ pub trait Page<A = ()>: Sized + 'static {
     }
 
     /// Called when window lost keyboard's focus (a PC), on every live
-    /// page.
+    /// page, before program's state (`App::focus_lost`).
     ///
     /// Needed for what a key held down keeps going: its release goes
     /// to another window.

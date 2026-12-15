@@ -26,10 +26,12 @@ use crate::sound::Sound;
 /// page reaches state from there.
 ///
 /// Every live page hears `screen_changed`, `paused`, `resumed`,
-/// `quitting`, `focus_lost` and `memory_low` too (`Page::paused`, …):
-/// state first, then pages. `paused` and `quitting` go the other way,
-/// pages first, then state: state saves there, and by then each page
-/// has ended what a finger was doing on it.
+/// `quitting`, `focus_lost` and `memory_low` too (`Page::paused`, …).
+/// When something came back or changed (`screen_changed`, `resumed`,
+/// `memory_low`): state first, then pages. When user left (`paused`,
+/// `quitting`, `focus_lost`): pages first, then state. State saves
+/// there, and by then each page has ended what a finger was doing on
+/// it.
 pub trait App: Sized + 'static {
     /// GPU that pages are drawn with is there. Called once, before
     /// GPU's first frame, and before pages come back after OS ended
@@ -104,7 +106,9 @@ pub trait App: Sized + 'static {
         let _ = host;
     }
 
-    /// Window lost keyboard's focus (a PC).
+    /// Window lost keyboard's focus (a PC). Called after every live
+    /// page's `Page::focus_lost`, as `paused` is: a save made here
+    /// holds what a page ended there.
     fn focus_lost(host: &mut AppHost<'_, Self>) {
         let _ = host;
     }

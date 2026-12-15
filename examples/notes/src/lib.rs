@@ -4284,13 +4284,14 @@ mod tests {
     }
 
     /// What happens to the whole program goes to its state first, then
-    /// to every live page, also a cached one that is not drawn. A pause
-    /// and a quit go the other way, pages first: the state saves there,
-    /// and finds what each page ended or handed it in that same call
-    /// (here, the pages' lines in its log). Low memory frees the cached
-    /// pages once they heard of it.
+    /// to every live page, also a cached one that is not drawn. When the
+    /// user left (a pause, a quit, a window that lost the keyboard) it
+    /// goes the other way, pages first: the state saves there, and
+    /// finds what each page ended or handed it in that same call (here,
+    /// the pages' lines in its log). Low memory frees the cached pages
+    /// once they heard of it.
     #[test]
-    fn what_happens_to_the_program_reaches_its_state_then_every_live_page_a_pause_and_a_quit_the_pages_first() {
+    fn what_happens_to_the_program_reaches_its_state_then_every_live_page_and_the_pages_first_when_the_user_left() {
         let mut program: Program<Heard> = hearing_program();
         program.go(HearingCachedPage);
         let_the_hearing_slides_end(&mut program);
@@ -4306,7 +4307,7 @@ mod tests {
         assert_eq!(heard(&mut program, Program::screen_changed), ["state screen_changed", "page screen_changed", "cached page screen_changed"]);
         assert_eq!(heard(&mut program, Program::paused), ["page paused", "cached page paused", "state paused"], "the state saves last");
         assert_eq!(heard(&mut program, Program::resumed), ["state resumed", "page resumed", "cached page resumed"]);
-        assert_eq!(heard(&mut program, Program::focus_lost), ["state focus_lost", "page focus_lost", "cached page focus_lost"]);
+        assert_eq!(heard(&mut program, Program::focus_lost), ["page focus_lost", "cached page focus_lost", "state focus_lost"], "the state saves last");
         assert_eq!(heard(&mut program, Program::quitting), ["page quitting", "cached page quitting", "state quitting"], "the state saves last");
         assert_eq!(heard(&mut program, Program::memory_low), ["state memory_low", "page memory_low", "cached page memory_low"]);
         assert_eq!(program.cached_page_count(), 0, "low memory freed the cached page, after it heard");

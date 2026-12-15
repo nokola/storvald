@@ -2959,11 +2959,13 @@ impl<A: App> Program<A> {
         self.tell_pages_and_app(|page, host| page.quitting(host), A::quitting);
     }
 
-    /// Tells program's state, then every live page, that window lost
-    /// keyboard's focus (`App::focus_lost`, `Page::focus_lost`). A
-    /// captured mouse is freed by `set_window_focused`.
+    /// Tells every live page, then program's state, that window lost
+    /// keyboard's focus (`Page::focus_lost`, `App::focus_lost`): pages
+    /// first, as at `paused`, a PC's nearest call to it, so a save
+    /// state makes here holds what each page ended. A captured mouse
+    /// is freed by `set_window_focused`.
     pub fn focus_lost(&mut self) {
-        self.tell_app_and_pages(A::focus_lost, |page, host| page.focus_lost(host));
+        self.tell_pages_and_app(|page, host| page.focus_lost(host), A::focus_lost);
     }
 
     /// Tells program's state, then every live page, that OS says memory
@@ -3003,9 +3005,9 @@ impl<A: App> Program<A> {
     /// drawn, then `tell_app` with program's state; then does what they
     /// asked of `Nav`.
     ///
-    /// Needed for calls that say program goes away (`paused`,
-    /// `quitting`): state hears last, so it saves what pages just
-    /// ended.
+    /// Needed for calls that say user left program (`paused`,
+    /// `quitting`, `focus_lost`): state hears last, so it saves what
+    /// pages just ended.
     fn tell_pages_and_app(&mut self, tell_page: fn(&mut dyn PageObject<A>, &mut Host<'_, A>), tell_app: fn(&mut AppHost<'_, A>)) {
         self.tell_live_pages(tell_page);
         self.call_app(tell_app);
