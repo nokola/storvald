@@ -118,6 +118,37 @@ sub-line.
     - Not checked: whether a `choice` may hold fixed Radios and a
       `repeat` of Radios at once today, what its handler carries then,
       and whether `rt.pick` reaches a Radio in a row. Nothing compiled.
+  - The user 2026-12-14, on Design D: "behavior only though - things
+    like scroll, keyboard interaction, middle mouse button etc. feels
+    to me like `tabs` keyword would suite it better", with a sketch
+    (`tabs { tab_item { // template widget for each tab } Tab1 Tab2
+    repeat ... { } }`) and "might be better. because then folks won't
+    have to write in behaviors". Claude agrees, PROPOSED, not agreed in
+    its details (Design E): Design D left eight behaviors for each
+    strip's writer to put together; `List` is gogo's own example of a
+    kind that owns scroll, keys and selection while its rows stay
+    written.
+    - `Tabs` (NEW kind, a box that scrolls itself as a `List` does) and
+      `Tab` (NEW row kind, named when written out: `Tab home`). Rows
+      written out and rows from one `repeat` may mix.
+    - A look block inside `Tabs` (the user's `tab_item`; Claude's name
+      `look`, NEW) with `$params`: the body of every `Tab` that writes
+      none. Defined sugar for a host widget placed in each Tab; a Tab
+      with a body of its own keeps its own.
+    - `layout Row|Column|Flow` as a List's: top strip, side tabs, wrap.
+    - Given with no page code: pan by finger, drag and wheel; the
+      picked tab brought into view; arrows; Ctrl+Tab and
+      Ctrl+Shift+Tab, also while a field has the keyboard; a middle
+      click and Ctrl+W raise `on:close=`; never none picked. Later
+      words: `overflow=`, drag to reorder.
+    - The pick: an enum, a written-out Tab a plain variant, the repeat's
+      a variant with the row's key (`Tab::Home`, `Tab::Project(key)`).
+    - The content stays outside (a `ChildPage` beside it).
+    - Open: which `Tabs` takes Ctrl+Tab when a page holds two (a
+      project's files inside a project's tab); whether the look block
+      serves `choice` too. Against: a third owner of "one of N" beside
+      `choice` and `List` (which one when is to be written down), and
+      the most to build. Nothing compiled.
 
 ### Design A — a recipe: no new kind
 
