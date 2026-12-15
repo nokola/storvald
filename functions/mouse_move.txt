@@ -1,7 +1,7 @@
-# `mouse_move` at commit 42d09d882af7c7f741b0643a113817b18a32a92f: instructions by function, 112122 in all.
+# `mouse_move` at commit 64edeb61e4bd4680facd1412e11d4196d569d6ae: instructions by function, 112181 in all.
 # A function's own code only: what it calls is counted at the called function.
 16199 gogo_ui::runtime::resolve_into
-15358 gogo_ui::draw::walk'2
+15370 gogo_ui::draw::walk'2
 14458 <gogo_ui::page::Page>::kind_default::{closure#0}
 10220 <gogo_ui::runtime::Resolved>::prop_by_id
 9180 <gogo_ui::page::Page>::prop_by_id
@@ -16,10 +16,10 @@
 1074 <gogo_ui::draw::DrawCache>::patch
 924 <gogo_ui::runtime::Resolved>::gone_by_id
 920 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
+813 gogo_ui::draw::clips
 792 <gogo_ui::runtime::Runtime>::write_state
 792 gogo_ui::runtime::when_writes
-781 gogo_ui::draw::clips
-663 gogo_ui::draw::walk
+667 gogo_ui::draw::walk
 480 gogo_ui::draw::shows_a_part
 438 <gogo_ui::runtime::Runtime>::end_state_anims
 438 gogo_ui::runtime::settle_seats
@@ -44,13 +44,13 @@
 160 <gogo_ui::runtime::Resolved>::snap_slider
 156 core::ptr::drop_glue::<alloc::vec::drain::Drain<gogo_ui::runtime::StateAnim>>
 150 <alloc::vec::Vec<&gogo_ui::page::Transition> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<&gogo_ui::page::Transition, core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::page::Transition>, gogo_ui::runtime::find_rule::{closure#3}>>>::from_iter
+149 <gogo_ui::runtime::Runtime>::frame_retained
 147 <turbodot::pages::PageUi>::relayout
 144 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
-141 <gogo_ui::runtime::Runtime>::frame_retained
 125 <gogo_ui::layout::LayoutCache>::run
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 116 <gogo_ui::layout::LookCopy>::diff
-111 gogo_ui::input::event_action
+114 gogo_ui::input::event_action
 110 <gogo_ui::runtime::Resolved>::kind_default_of
 108 <gogo_ui::input::Input>::tick
 108 <gogo_ui::layout::LookCopy>::follow
