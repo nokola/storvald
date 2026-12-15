@@ -1568,6 +1568,25 @@ ideas, and what the code says:
       Linux red at the test step, as since SV119; macOS cancelled.
     - The push after it, `3d88b41` (Storvald's menu buttons): the
       perf job is green.
+  - GitHub's run of `b08fa6c` (2026-12-14: an app's icons drawn from
+    one picture and a color, a Windows program's name and version;
+    SV168 in FanRust's `docs/todo-storvald.md`), against `bfd58a4`:
+    red.
+    - A slid frame +0.31 % (2,298 to 2,305), the job's red: `memcmp`
+      +7 alone (`__memcmp_avx2_movbe` 85 to 92); no function of gogo or
+      TurboDot moved its own count. The four first frames and a
+      slider's drag step +7 each, under the line, read the same.
+    - Not a rise against the runs before: a slid frame was 2,305 from
+      `db0db9a` through `19848a7`, and 2,298 at `0ab0a28` and `bfd58a4`
+      alone. It is the 7 of `memcmp` that `907479d` and `db0db9a`
+      showed, come and gone with no compare added. Nothing to do
+      beyond the pass's search for that compare (callgrind's callers,
+      above).
+    - Every other count under the line: building the controls page
+      +0.07 % (3,054,294 to 3,056,529), not looked at; leaving a page
+      and coming back -0.11 %. No allocation count moved.
+    - Windows' and the packages' test jobs passed; the test job on
+      Linux and macOS red as before (SV119).
 
 ## What is out there
 
