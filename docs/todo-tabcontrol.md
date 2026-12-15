@@ -1071,6 +1071,43 @@ that one failure, twice (workspace run and packages run).
     its plain handler (`Handler::X`): only `on:` lines carry the tab.
     A widget with code in a repeat's `Tab` still carries the row's
     number (as in a `ListItem`): not changed in this step.
+  - BUILT 2026-12-15 (in the clone's tree, round `tb15` next): all of
+    the plan above. Added on the way:
+    - `Tabs … height=hug` on a strip is as tall as its tallest tab
+      (the tour's page uses it; no number to keep in step with a tab).
+    - The reveal of a picked tab pans along the way the tabs lie only.
+      Found by the tour's wheel test: a tab taller than its strip moved
+      the strip 6 epx down, and nothing moved it back.
+    - `Pages::key` (TurboDot) asks pages topmost first at a Tabs' key,
+      and stops under a page that takes every touch (a dialog): pages
+      under a dialog get no Ctrl+Tab.
+    - Shift+wheel pans sideways a box that pans both ways.
+    - The arrows walk a tab, its close button, the next tab (a List's
+      rule: the nearest box that takes the keyboard).
+    - `PageUi::pick_tab`, `PageUi::picked_tab` (TurboDot);
+      `gogo_ui::ItemKey` at the crate's root, with `Eq` and `Hash`.
+    - The tour got a tabs page (`examples/tour/ui/tabs_page.gogo`,
+      module `tabs`, a button on the window's list): a strip with a
+      written tab and a tab a note, and side tabs.
+    Checks: `crates/gogo-ui/tests/tabs.rs` 11 tests (errors, start
+    pick, tap, keys, middle button, the pick by key, reveal in the same
+    frame, overlap, a template a layout, the generated Rust, hot
+    reload, arrows); the tour 3 tests (a tap tells the page which tab,
+    the keys reach the handlers, the wheel pans the strip). RED checks:
+    with no `TakesTab` in TurboDot's handler table 2 tour tests fail;
+    with the second layout of the reveal frame taken out the reveal
+    test fails; the tab-name-is-no-handler rule and the reveal's axis
+    were seen red before their fixes.
+    Docs: REFERENCE "Tabs", the events table (`close`), the Scroll
+    note on the wheel; gogo-errors G9020; COOKBOOK "How do I show
+    tabs?"; the kind-words block; the VS Code grammar (`Tabs`, `Tab`).
+    BREAKS: `EventKind` got `Close` (a `match` with no `_` arm stops
+    compiling); `Kind` got `Tabs` and `Tab`; `NameEntry` got `Tabs`;
+    the mouse wheel over a sideways strip pans it (before: nothing
+    moved, the turn was taken); Ctrl+Tab and Ctrl+W go to a `Tabs`
+    first on a page that has one.
+    NOT CHECKED: how the tour's tabs page looks (the user's eyes); the
+    keys with a child page that has the keyboard (TB17's test).
 
 - P1 · <span style='color:red'>TODO</span> · **TB16: A `ChildPage` box keeps several pages, one shown, the others asleep.**
   TB3 as decided, with TB4. `Nav::show_child_page(box, key, make)` and
