@@ -1,5 +1,5 @@
-//! `cargo turbodot`: builds a TurboDot app for Android, and installs it
-//! on a device.
+//! `cargo turbodot`: builds a TurboDot app for Android, installs it on a
+//! device, and draws an app's icons.
 //!
 //! Reads the app's facts in its `Cargo.toml`
 //! (`[package.metadata.turbodot.android]`), writes the Android project
@@ -15,36 +15,50 @@
 //! cargo turbodot android bundle --variant store [options] [-- <cargo build args>]
 //! cargo turbodot android project [options]
 //! cargo turbodot android install --variant dev [--apk <file>] [--serial <id>] [--no-start]
+//! cargo turbodot icons [-p <package>] [--manifest-path <path>]
 //! ```
+//!
+//! `icons` draws the app's icon (`[package.metadata.turbodot.icon]`, see
+//! `icons.rs`) into the files an app checks in: the Windows program's
+//! `.ico` and, with a `web` folder, a homepage's pictures.
 
 mod facts;
+mod icons;
 mod project;
 mod steps;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use facts::App;
+use facts::{App, AppIcon};
 
 const USAGE: &str = "\
-cargo turbodot: builds a TurboDot app for Android, and installs it
+cargo turbodot: builds a TurboDot app for Android, installs it, and draws
+its icons
 
 Usage:
   cargo turbodot android apk --variant <name>... [options] [-- <cargo build args>]
   cargo turbodot android bundle --variant <name>... [options] [-- <cargo build args>]
   cargo turbodot android project [options]
   cargo turbodot android install --variant <name> [install options]
+  cargo turbodot icons [-p <name>] [--manifest-path <path>]
 
   apk       builds an APK per variant: target/turbodot/<package>/out/<variant>.apk
   bundle    builds an app bundle per variant (for the store): out/<variant>.aab
   project   writes the Android project only: target/turbodot/<package>/
   install   installs one variant's APK on the connected device and starts
             it; builds nothing (`apk` first)
+  icons     draws the app's icon ([package.metadata.turbodot.icon]) into
+            the Windows .ico beside its picture, and into a homepage's
+            pictures when the icon names a `web` folder; Android's
+            pictures are drawn at every Android build
 
 Options:
   --variant <name>         a variant of the app's facts (repeat for more)
   -p, --package <name>     the app's package (default: the one with
-                           [package.metadata.turbodot.android])
+                           [package.metadata.turbodot.android], for
+                           `icons` the one with
+                           [package.metadata.turbodot.icon])
   --manifest-path <path>   the Cargo.toml of the app's workspace
   -t, --target <abi>       arm64-v8a (default), armeabi-v7a, x86_64, x86;
                            repeat for more
@@ -103,6 +117,9 @@ struct Options {
 #[derive(Debug, PartialEq)]
 enum Parsed {
     Run(Options),
+    /// `icons`: the app's package when named, and the workspace's
+    /// Cargo.toml when not the one in this folder.
+    Icons { package: Option<String>, manifest_path: Option<PathBuf> },
     Help,
 }
 
@@ -131,7 +148,8 @@ fn parse_args(args: &[String]) -> Result<Parsed, String> {
     let mut words = ours.iter();
     match words.next().map(String::as_str) {
         Some("android") => {}
-        Some(other) => return Err(format!("unknown platform `{other}`: TurboDot builds `android`")),
+        Some("icons") => return parse_icons(words, cargo_args),
+        Some(other) => return Err(format!("unknown platform `{other}`: TurboDot builds `android`, and draws `icons`")),
         None => return Err("no platform: `cargo turbodot android ...`".to_string()),
     }
     let command: Command = match words.next().map(String::as_str) {
@@ -202,10 +220,31 @@ fn parse_args(args: &[String]) -> Result<Parsed, String> {
     Ok(Parsed::Run(options))
 }
 
+/// Reads `icons`' options: the words after `icons`.
+///
+/// Returns the work, or a message naming what is wrong.
+fn parse_icons<'a>(mut words: impl Iterator<Item = &'a String>, cargo_args: &[String]) -> Result<Parsed, String> {
+    if !cargo_args.is_empty() {
+        return Err("`icons` builds nothing: no cargo arguments after `--`".to_string());
+    }
+    let mut package: Option<String> = None;
+    let mut manifest_path: Option<PathBuf> = None;
+    while let Some(word) = words.next() {
+        let mut value = |name: &str| words.next().cloned().ok_or_else(|| format!("`{name}` needs a value"));
+        match word.as_str() {
+            "-p" | "--package" => package = Some(value("--package")?),
+            "--manifest-path" => manifest_path = Some(PathBuf::from(value("--manifest-path")?)),
+            other => return Err(format!("unknown option `{other}`: `icons` takes -p and --manifest-path")),
+        }
+    }
+    Ok(Parsed::Icons { package, manifest_path })
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let options: Options = match parse_args(&args) {
         Ok(Parsed::Run(options)) => options,
+        Ok(Parsed::Icons { package, manifest_path }) => return finish(draw_icons(package.as_deref(), manifest_path.as_deref())),
         Ok(Parsed::Help) => {
             print!("{USAGE}");
             return ExitCode::SUCCESS;
@@ -215,13 +254,29 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    match run(&options) {
+    finish(run(&options))
+}
+
+/// The tool's exit code for a run's result, after printing its error.
+fn finish(result: Result<(), String>) -> ExitCode {
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("cargo-turbodot: error: {message}");
             ExitCode::FAILURE
         }
     }
+}
+
+/// Draws the app's icon into the files an app checks in, and prints each
+/// one: `== TURBODOT ICON <path>`.
+fn draw_icons(package: Option<&str>, manifest_path: Option<&std::path::Path>) -> Result<(), String> {
+    let metadata: serde_json::Value = steps::workspace_metadata(manifest_path)?;
+    let (name, icon) = AppIcon::from_metadata(&metadata, package)?;
+    for path in icons::write(&icon).map_err(|why| format!("`{name}`'s icon: {why}"))? {
+        println!("== TURBODOT ICON {}", path.display());
+    }
+    Ok(())
 }
 
 /// Makes what `options` asks for: the project, then, unless `project` was
@@ -332,6 +387,18 @@ mod tests {
         assert!(parse_args(&args("android install --variant dev -t arm64-v8a")).unwrap_err().contains("builds nothing"));
         assert!(parse_args(&args("android install --variant dev -- --release")).unwrap_err().contains("builds nothing"));
         assert!(parse_args(&args("android apk --variant dev --serial abc123")).unwrap_err().contains("option of `install`"));
+    }
+
+    #[test]
+    fn icons_takes_the_package_and_nothing_to_build() {
+        assert_eq!(parse_args(&args("turbodot icons")).unwrap(), Parsed::Icons { package: None, manifest_path: None });
+        assert_eq!(
+            parse_args(&args("icons -p storvald --manifest-path ws/Cargo.toml")).unwrap(),
+            Parsed::Icons { package: Some("storvald".to_string()), manifest_path: Some(PathBuf::from("ws/Cargo.toml")) }
+        );
+        assert!(parse_args(&args("icons --variant dev")).unwrap_err().contains("`--variant`"));
+        assert!(parse_args(&args("icons -- --release")).unwrap_err().contains("builds nothing"));
+        assert!(parse_args(&args("icons -p")).unwrap_err().contains("needs a value"));
     }
 
     #[test]

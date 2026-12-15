@@ -2,6 +2,8 @@
 
 Builds a TurboDot app for Android. You write a few facts about the app in its `Cargo.toml`: its launcher activity's name, its icon, its ids. The tool writes the Android project from them, builds the Rust with cargo-ndk, then runs Gradle. The app's repository holds no Android project and no Java.
 
+It also draws the app's icons from one picture and one color: Android's at every build, a Windows program's `.ico` and a homepage's pictures with `cargo turbodot icons` (see [The app's icon](#the-apps-icon)).
+
 ## Install it at your TurboDot's version
 
 ```text
@@ -19,13 +21,12 @@ Put the facts in the `Cargo.toml` of the crate that builds the app's native libr
 [lib]
 crate-type = ["cdylib"]
 
+[package.metadata.turbodot.icon]
+picture = "icon/notes.svg"
+background = "#1E2A44"
+
 [package.metadata.turbodot.android]
 activity = "com.example.notes.MainActivity"
-
-[package.metadata.turbodot.android.icon]
-legacy = "icon/ic_launcher.png"
-background = "icon/ic_launcher_background.png"
-foreground = "icon/ic_launcher_foreground.png"
 
 [package.metadata.turbodot.android.variants.dev]
 id = "com.example.notes.dev"
@@ -72,6 +73,7 @@ cargo-turbodot: error: .../notes/Cargo.toml: [package.metadata.turbodot.android]
 - `cargo turbodot android bundle --variant <name>...` builds an app bundle per variant, for the store: `out/<variant>.aab`.
 - `cargo turbodot android project` writes the Android project only, to look at.
 - `cargo turbodot android install --variant <name>` installs the variant's APK on the connected device and starts it. It builds nothing: run `apk` first.
+- `cargo turbodot icons` draws the app's icon into the files an app checks in: the Windows `.ico` beside the picture, and a homepage's pictures when the icon names a `web` folder. It takes `-p` and `--manifest-path`, and needs neither the Android SDK nor Android facts.
 
 The build commands' options:
 
@@ -102,7 +104,7 @@ In `[package.metadata.turbodot.android]`:
 - `share_in`: the file types other apps can share, open or edit in the app, e.g. `"image/png"`.
 - `backup_files`: the files in the app's folder that Android's backup keeps, e.g. `"settings.json"`. With none, the app has no backup.
 
-The table `icon`: `legacy` (Android 7 and older), `background` and `foreground` (the adaptive icon), and `monochrome` if the app has one. Each is a PNG path from the crate's folder.
+The table `icon`, for an app with Android pictures of its own: `legacy` (Android 7 and older), `background` and `foreground` (the adaptive icon), and `monochrome` if the app has one. Each is a PNG path from the crate's folder. They win over a drawn icon; an app with neither table is refused.
 
 The table `ads`, needed exactly when the app turns TurboDot's feature `ads` on: `app_id`, `banner` and `full_screen`, the ids the ad service gave the app.
 
@@ -113,6 +115,20 @@ A table per variant under `variants`, e.g. `variants.dev`:
 - `signing` (needed): `"debug"`, or a store key held in environment variables:
   `{ keystore_env = "NOTES_KEYSTORE", password_env = "NOTES_PASSWORD", alias_env = "NOTES_KEY_ALIAS" }`. The key's password is the keystore's unless `key_password_env` names another.
 - `ads`: the variant's own ad ids, when they differ from the app's.
+
+## The app's icon
+
+In `[package.metadata.turbodot.icon]`:
+
+- `picture` (needed): an SVG drawn on nothing, a path from the crate's folder, e.g. `"icon/notes.svg"`. Its box is its `viewBox`.
+- `background` (needed): the color behind it, `"#RRGGBB"`.
+- `web`: a folder, from the crate's folder, for a homepage's pictures.
+
+Every icon is the picture on a plate of the color with rounded corners, the picture in the plate's middle 80 %:
+
+- Android: each build draws the whole icon (Android 7), an adaptive icon's two layers (the color, and the picture inside the part every launcher shows) and a themed icon's one-color layer. Nothing to check in.
+- Windows: `cargo turbodot icons` writes the `.ico` beside the picture (`icon/notes.ico`), sizes 16 to 256. Check it in, and run the command again after a change to the picture or the color. The app's build script puts it into the program with TurboDot's `turbodot::build::windows_program`, and the window shows it with no code: see "Your app's icon" in TurboDot's docs.
+- A homepage, with `web`: `icon.svg` (a browser tab), `favicon.ico` (what reads no SVG), `apple-touch-icon.png` (an iPhone's home screen) and `og.png` (the picture beside a shared link).
 
 ## What every app gets without a fact
 

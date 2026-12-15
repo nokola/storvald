@@ -1,22 +1,23 @@
-//! Compiles the pages in `ui/`, and puts `storvald.manifest` and Storvald's
-//! icon (`icon/storvald.ico`) into the Windows program.
+//! Compiles the pages in `ui/`, and puts `storvald.manifest`, Storvald's
+//! icon (`icon/storvald.ico`), its name and its version into the Windows
+//! program.
 //!
-//! Needed because Windows reads a program's manifest and its icon from
-//! inside the program file, and Storvald is one file with nothing beside
-//! it. What the manifest says, and why, is in the manifest; the icon is
-//! drawn from `assets/icon/storvald.svg` at the top of the repository by
-//! `tools/icons`.
+//! Needed because Windows reads all of them from inside the program file,
+//! and Storvald is one file with nothing beside it. What the manifest
+//! says, and why, is in the manifest. The icon is drawn from
+//! `icon/storvald.svg` and the color in this crate's Cargo.toml
+//! (`[package.metadata.turbodot.icon]`, which says how).
 //!
-//! Only Microsoft's linker is told. A build for another system has no
-//! manifest and no icon, and a Windows build with the GNU linker keeps the
-//! console window and has no icon: nothing here teaches that linker to
+//! Only Microsoft's linker is told. A build for another system has none of
+//! them, and a Windows build with the GNU linker keeps the console window
+//! and has no icon, name or version: nothing here teaches that linker to
 //! take the files.
 
 use std::path::PathBuf;
 
 fn main() {
     turbodot::build::pages("ui");
-    turbodot::build::windows_icon("icon/storvald.ico");
+    turbodot::build::windows_program(turbodot::build::WindowsProgram { name: "Storvald", icon: "icon/storvald.ico" });
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=storvald.manifest");
     let target_os: String = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();

@@ -1,17 +1,17 @@
 //! The app's facts: what `cargo metadata` says about the app's package,
-//! and its `[package.metadata.turbodot.android]` table.
+//! its `[package.metadata.turbodot.android]` table and its
+//! `[package.metadata.turbodot.icon]` table.
 //!
 //! ```toml
+//! [package.metadata.turbodot.icon]
+//! picture = "icon/notes.svg"
+//! background = "#1E2A44"
+//!
 //! [package.metadata.turbodot.android]
 //! activity = "com.example.notes.MainActivity"
 //! category = "productivity"
 //! share_in = ["image/png"]
 //! backup_files = ["settings.json"]
-//!
-//! [package.metadata.turbodot.android.icon]
-//! legacy = "icon/ic_launcher.png"
-//! background = "icon/ic_launcher_background.png"
-//! foreground = "icon/ic_launcher_foreground.png"
 //!
 //! [package.metadata.turbodot.android.variants.dev]
 //! id = "com.example.notes.dev"
@@ -83,13 +83,43 @@ pub struct Android {
     /// The files of the app's own folder that Android backs up and moves
     /// to a new phone; nothing else is. No files: no backup.
     pub backup_files: Vec<String>,
-    pub icon: Icon,
+    pub icon: AndroidIcon,
     /// The app's variants, by name: each one is an app of its own on the
     /// phone (its id, its name under the icon, its key).
     pub variants: Vec<Variant>,
 }
 
-/// The launcher icon's pictures, read from the package's folder.
+/// Where the launcher icon's pictures come from.
+#[derive(Debug)]
+pub enum AndroidIcon {
+    /// Android's own pictures, which the app made
+    /// (`[package.metadata.turbodot.android.icon]`). They win over a drawn
+    /// icon when the app has both.
+    Pictures(Icon),
+    /// Drawn at every build from the app's icon
+    /// (`[package.metadata.turbodot.icon]`, `icons::Icons::android`).
+    Drawn(AppIcon),
+}
+
+/// The facts of `[package.metadata.turbodot.icon]`: the app's icon as one
+/// picture and one color, which every icon is drawn from (`icons`).
+///
+/// Needed so an app makes its icon once: Android's pictures, the Windows
+/// program's `.ico` and a homepage's pictures all come from these.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AppIcon {
+    /// An SVG drawn on nothing, from the package's folder.
+    pub picture: PathBuf,
+    /// The color behind it, as red, green, blue: the plate of a whole
+    /// icon, and Android's back layer.
+    pub background: [u8; 3],
+    /// The folder `cargo turbodot icons` writes a homepage's pictures to,
+    /// from the package's folder; none: no homepage pictures.
+    pub web: Option<PathBuf>,
+}
+
+/// Android's own pictures of the launcher icon, read from the package's
+/// folder.
 #[derive(Debug)]
 pub struct Icon {
     /// The whole icon, for Android 7 (API 24 and 25).
@@ -225,22 +255,7 @@ impl App {
     /// and its file.
     pub fn from_metadata(metadata: &Value, package: Option<&str>, turbodot_features: impl FnOnce(&str) -> Result<Vec<String>, String>) -> Result<App, String> {
         let packages: &Vec<Value> = metadata["packages"].as_array().ok_or("cargo metadata printed no packages")?;
-        let members: Vec<&str> = metadata["workspace_members"].as_array().map(|ids| ids.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
-        let in_workspace: Vec<&Value> = packages.iter().filter(|p| p["id"].as_str().is_some_and(|id| members.contains(&id))).collect();
-        let chosen: &Value = match package {
-            Some(name) => *in_workspace.iter().find(|p| p["name"] == name).ok_or_else(|| format!("the workspace has no package `{name}`"))?,
-            None => {
-                let with_facts: Vec<&&Value> = in_workspace.iter().filter(|p| p["metadata"]["turbodot"]["android"].is_object()).collect();
-                match with_facts.as_slice() {
-                    [one] => one,
-                    [] => return Err("no package of the workspace has [package.metadata.turbodot.android]".to_string()),
-                    many => {
-                        let names: Vec<&str> = many.iter().filter_map(|p| p["name"].as_str()).collect();
-                        return Err(format!("several packages have [package.metadata.turbodot.android] ({}): pick one with `-p`", names.join(", ")));
-                    }
-                }
-            }
-        };
+        let chosen: &Value = workspace_package(metadata, package, "android")?;
         let name: String = chosen["name"].as_str().unwrap_or_default().to_string();
         let manifest_path = PathBuf::from(chosen["manifest_path"].as_str().ok_or("cargo metadata printed a package with no manifest_path")?);
         let file: String = manifest_path.display().to_string();
@@ -267,10 +282,11 @@ impl App {
 
         let turbodot_table = Table::at(&chosen["metadata"]["turbodot"], "[package.metadata.turbodot]", &file)?
             .ok_or_else(|| format!("{file}: `{name}` has no [package.metadata.turbodot.android]"))?;
-        turbodot_table.only_keys(&["android"])?;
+        turbodot_table.only_keys(&TURBODOT_TABLES)?;
         let android_table: Table = turbodot_table.table("android")?.ok_or_else(|| format!("{file}: `{name}` has no [package.metadata.turbodot.android]"))?;
         let package_dir: &Path = manifest_path.parent().unwrap_or(Path::new("."));
-        let android: Android = Android::read(&android_table, package_dir, has_ads)?;
+        let app_icon: Option<AppIcon> = turbodot_table.table("icon")?.map(|table| AppIcon::read(&table, package_dir)).transpose()?;
+        let android: Android = Android::read(&android_table, package_dir, has_ads, app_icon)?;
         Ok(App { package: name, manifest_path, lib_name, version, target_dir, turbodot_dir, turbodot_version, has_ads, has_billing, android })
     }
 
@@ -281,8 +297,104 @@ impl App {
     }
 }
 
+/// The tables of `[package.metadata.turbodot]`.
+const TURBODOT_TABLES: [&str; 2] = ["android", "icon"];
+
+/// Returns the workspace package `package` when given, else the one with
+/// `[package.metadata.turbodot.<table>]`.
+///
+/// Returns a message when the workspace has no such package, or several
+/// with that table and none was named.
+fn workspace_package<'a>(metadata: &'a Value, package: Option<&str>, table: &str) -> Result<&'a Value, String> {
+    let packages: &Vec<Value> = metadata["packages"].as_array().ok_or("cargo metadata printed no packages")?;
+    let members: Vec<&str> = metadata["workspace_members"].as_array().map(|ids| ids.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+    let in_workspace: Vec<&Value> = packages.iter().filter(|p| p["id"].as_str().is_some_and(|id| members.contains(&id))).collect();
+    if let Some(name) = package {
+        return in_workspace.into_iter().find(|p| p["name"] == name).ok_or_else(|| format!("the workspace has no package `{name}`"));
+    }
+    let with_table: Vec<&Value> = in_workspace.into_iter().filter(|p| p["metadata"]["turbodot"][table].is_object()).collect();
+    match with_table.as_slice() {
+        [one] => Ok(*one),
+        [] => Err(format!("no package of the workspace has [package.metadata.turbodot.{table}]")),
+        many => {
+            let names: Vec<&str> = many.iter().filter_map(|p| p["name"].as_str()).collect();
+            Err(format!("several packages have [package.metadata.turbodot.{table}] ({}): pick one with `-p`", names.join(", ")))
+        }
+    }
+}
+
+impl AppIcon {
+    /// Reads the app's icon from what `cargo metadata --no-deps` printed:
+    /// of `package` when given, else of the one workspace package with
+    /// `[package.metadata.turbodot.icon]`. Needs nothing else of the app:
+    /// a program for Windows alone has no Android facts.
+    ///
+    /// Returns the package's name and its icon, or a message naming the
+    /// missing or wrong fact and its file.
+    pub fn from_metadata(metadata: &Value, package: Option<&str>) -> Result<(String, AppIcon), String> {
+        let chosen: &Value = workspace_package(metadata, package, "icon")?;
+        let name: String = chosen["name"].as_str().unwrap_or_default().to_string();
+        let manifest_path = PathBuf::from(chosen["manifest_path"].as_str().ok_or("cargo metadata printed a package with no manifest_path")?);
+        let file: String = manifest_path.display().to_string();
+        let missing = || format!("{file}: `{name}` has no [package.metadata.turbodot.icon]");
+        let turbodot_table: Table = Table::at(&chosen["metadata"]["turbodot"], "[package.metadata.turbodot]", &file)?.ok_or_else(missing)?;
+        turbodot_table.only_keys(&TURBODOT_TABLES)?;
+        let icon_table: Table = turbodot_table.table("icon")?.ok_or_else(missing)?;
+        let icon: AppIcon = AppIcon::read(&icon_table, manifest_path.parent().unwrap_or(Path::new(".")))?;
+        Ok((name, icon))
+    }
+
+    fn read(table: &Table, package_dir: &Path) -> Result<AppIcon, String> {
+        table.only_keys(&["picture", "background", "web"])?;
+        let picture: String = table.required_str("picture", "an SVG path from the package's folder, e.g. \"icon/app.svg\"")?;
+        if !picture.to_ascii_lowercase().ends_with(".svg") {
+            return Err(table.error("picture", &format!("`{picture}` must be an SVG, e.g. \"icon/app.svg\"")));
+        }
+        let color: String = table.required_str("background", "the color behind the picture, \"#RRGGBB\"")?;
+        let hex: &str = color.strip_prefix('#').unwrap_or("");
+        let channel = |at: usize| hex.get(at..at + 2).and_then(|pair| u8::from_str_radix(pair, 16).ok());
+        let background: [u8; 3] = match (hex.len(), channel(0), channel(2), channel(4)) {
+            (6, Some(r), Some(g), Some(b)) => [r, g, b],
+            _ => return Err(table.error("background", &format!("`{color}` must be \"#RRGGBB\""))),
+        };
+        let web: Option<PathBuf> = table.str("web")?.map(|folder| in_package(package_dir, &folder));
+        Ok(AppIcon { picture: in_package(package_dir, &picture), background, web })
+    }
+}
+
+/// Returns `path` from the package's folder, each `..` taking the folder
+/// before it away and every separator the system's own.
+///
+/// Needed so a path the tool prints reads plainly: `website/icon.svg`,
+/// not `crates/app\../../website\icon.svg`.
+fn in_package(package_dir: &Path, path: &str) -> PathBuf {
+    let mut out: PathBuf = PathBuf::new();
+    for part in package_dir.join(path).components() {
+        match part {
+            std::path::Component::ParentDir if out.file_name().is_some() => {
+                out.pop();
+            }
+            std::path::Component::CurDir => {}
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+impl Icon {
+    fn read(table: &Table, package_dir: &Path) -> Result<Icon, String> {
+        table.only_keys(&["legacy", "background", "foreground", "monochrome"])?;
+        let picture = |key: &str| -> Result<Option<PathBuf>, String> { Ok(table.str(key)?.map(|path| package_dir.join(path))) };
+        let needed = |key: &str| -> Result<PathBuf, String> { picture(key)?.ok_or_else(|| table.error(key, "is missing: a PNG path from the package's folder")) };
+        Ok(Icon { legacy: needed("legacy")?, background: needed("background")?, foreground: needed("foreground")?, monochrome: picture("monochrome")? })
+    }
+}
+
 impl Android {
-    fn read(table: &Table, package_dir: &Path, has_ads: bool) -> Result<Android, String> {
+    /// Reads `[package.metadata.turbodot.android]`; `app_icon` is the
+    /// app's drawn icon, which Android draws its pictures from when the
+    /// table names none of its own.
+    fn read(table: &Table, package_dir: &Path, has_ads: bool, app_icon: Option<AppIcon>) -> Result<Android, String> {
         table.only_keys(&["activity", "category", "orientation", "window_background", "optional_features", "permissions", "share_in", "backup_files", "icon", "ads", "variants"])?;
         let activity: String = table.required_str("activity", "the launcher activity's class, e.g. \"com.example.notes.MainActivity\"")?;
         if !is_java_name(&activity) || !activity.contains('.') {
@@ -318,11 +430,16 @@ impl Android {
         if let Some(bad) = backup_files.iter().find(|f| f.is_empty() || f.starts_with('/') || f.contains('\\') || f.split('/').any(|part| part == "..")) {
             return Err(table.error("backup_files", &format!("`{bad}` is not a path inside the app's folder, e.g. \"settings.json\"")));
         }
-        let icon_table: Table = table.table("icon")?.ok_or_else(|| table.error("icon", "is missing: the launcher icon's pictures (legacy, background, foreground)"))?;
-        icon_table.only_keys(&["legacy", "background", "foreground", "monochrome"])?;
-        let picture = |key: &str| -> Result<Option<PathBuf>, String> { Ok(icon_table.str(key)?.map(|path| package_dir.join(path))) };
-        let needed = |key: &str| -> Result<PathBuf, String> { picture(key)?.ok_or_else(|| icon_table.error(key, "is missing: a PNG path from the package's folder")) };
-        let icon = Icon { legacy: needed("legacy")?, background: needed("background")?, foreground: needed("foreground")?, monochrome: picture("monochrome")? };
+        let icon: AndroidIcon = match (table.table("icon")?, app_icon) {
+            (Some(icon_table), _) => AndroidIcon::Pictures(Icon::read(&icon_table, package_dir)?),
+            (None, Some(drawn)) => AndroidIcon::Drawn(drawn),
+            (None, None) => {
+                return Err(table.error(
+                    "icon",
+                    "is missing: the app's icon as a picture and a color ([package.metadata.turbodot.icon]: picture, background), or as Android's own pictures ([package.metadata.turbodot.android.icon]: legacy, background, foreground)",
+                ));
+            }
+        };
 
         let app_ads: Option<AdIds> = table.table("ads")?.map(|ads| AdIds::read(&ads)).transpose()?;
         let variants_table: Table = table.table("variants")?.ok_or_else(|| table.error("variants", "is missing: at least one, e.g. [package.metadata.turbodot.android.variants.dev]"))?;
@@ -551,8 +668,9 @@ pub(crate) mod tests {
         let android: &Android = &app.android;
         assert_eq!(android.orientation, "fullUser", "turns with the phone when not given");
         assert_eq!(android.window_background, "#FF000000");
-        assert_eq!(android.icon.legacy, PathBuf::from("/work/notes/icon/legacy.png"));
-        assert_eq!(android.icon.monochrome, None);
+        let AndroidIcon::Pictures(icon) = &android.icon else { panic!("the app's own pictures: {:?}", android.icon) };
+        assert_eq!(icon.legacy, PathBuf::from("/work/notes/icon/legacy.png"));
+        assert_eq!(icon.monochrome, None);
         let names: Vec<&str> = android.variants.iter().map(|v| v.name.as_str()).collect();
         assert_eq!(names, ["dev", "store"]);
         assert_eq!(android.variants[0].ads.as_ref().unwrap().app_id, "ca-app-pub-1~2", "the app's ids when a variant has none");
@@ -642,6 +760,60 @@ pub(crate) mod tests {
         .unwrap();
         assert!(!app.has_ads && !app.has_billing, "the workspace's `ads` is not the app's");
         assert_eq!(asked, ["notes"], "asked once, for the app's package");
+    }
+
+    /// What `cargo metadata` prints for the notes app with `icon` as its
+    /// `[package.metadata.turbodot.icon]`, and its Android facts without
+    /// their own icon pictures.
+    fn metadata_with_icon(icon: Value) -> Value {
+        let mut facts: Value = notes_facts();
+        facts.as_object_mut().unwrap().remove("icon");
+        let mut meta: Value = metadata(facts);
+        meta["packages"][0]["metadata"]["turbodot"]["icon"] = icon;
+        meta
+    }
+
+    #[test]
+    fn android_draws_the_app_s_icon_unless_it_has_its_own_pictures() {
+        let icon: Value = json!({ "picture": "icon/notes.svg", "background": "#1E2A44", "web": "../site" });
+        let app: App = read(&metadata_with_icon(icon.clone()), None, &["ads"]).unwrap();
+        let drawn = AppIcon { picture: PathBuf::from("/work/notes/icon/notes.svg"), background: [0x1E, 0x2A, 0x44], web: Some(PathBuf::from("/work/site")) };
+        let AndroidIcon::Drawn(read_icon) = &app.android.icon else { panic!("drawn: {:?}", app.android.icon) };
+        assert_eq!(read_icon, &drawn);
+
+        let mut both: Value = metadata(notes_facts());
+        both["packages"][0]["metadata"]["turbodot"]["icon"] = icon;
+        let app: App = read(&both, None, &["ads"]).unwrap();
+        assert!(matches!(app.android.icon, AndroidIcon::Pictures(_)), "Android's own pictures win");
+
+        let mut neither: Value = notes_facts();
+        neither.as_object_mut().unwrap().remove("icon");
+        let error: String = error_of(neither, &["ads"]);
+        assert!(error.contains("[package.metadata.turbodot.icon]") && error.contains("[package.metadata.turbodot.android.icon]"), "both ways are named: {error}");
+    }
+
+    #[test]
+    fn the_icon_reads_alone_for_a_program_with_no_android_facts() {
+        let mut meta: Value = metadata(Value::Null);
+        meta["packages"][0]["metadata"]["turbodot"] = json!({ "icon": { "picture": "icon/notes.svg", "background": "#0a0d18" } });
+        let (name, icon) = AppIcon::from_metadata(&meta, None).unwrap();
+        assert_eq!(name, "notes");
+        assert_eq!(icon, AppIcon { picture: PathBuf::from("/work/notes/icon/notes.svg"), background: [0x0A, 0x0D, 0x18], web: None });
+        assert!(AppIcon::from_metadata(&metadata(notes_facts()), None).unwrap_err().contains("no package of the workspace has [package.metadata.turbodot.icon]"));
+    }
+
+    #[test]
+    fn a_wrong_icon_fact_says_what_it_should_be() {
+        let error = |icon: Value| AppIcon::from_metadata(&metadata_with_icon(icon), None).unwrap_err();
+        assert!(error(json!({ "picture": "icon/notes.png", "background": "#1E2A44" })).contains("must be an SVG"));
+        assert!(error(json!({ "picture": "icon/notes.svg", "background": "#1E2A4" })).contains("must be \"#RRGGBB\""));
+        assert!(error(json!({ "picture": "icon/notes.svg", "background": "#1E2A4G" })).contains("must be \"#RRGGBB\""));
+        assert!(error(json!({ "picture": "icon/notes.svg" })).contains("`background` is missing"));
+        let misspelled: String = error(json!({ "picture": "icon/notes.svg", "background": "#1E2A44", "bgcolor": "#000000" }));
+        assert!(misspelled.contains("[package.metadata.turbodot.icon]") && misspelled.contains("`bgcolor`"), "{misspelled}");
+        let mut meta: Value = metadata_with_icon(json!({ "picture": "icon/notes.svg", "background": "#1E2A44" }));
+        meta["packages"][0]["metadata"]["turbodot"]["windows"] = json!({});
+        assert!(AppIcon::from_metadata(&meta, None).unwrap_err().contains("no fact `windows`"));
     }
 
     #[test]

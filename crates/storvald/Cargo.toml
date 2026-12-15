@@ -33,3 +33,13 @@ turbodot = { path = "../turbodot", version = "0.6.0", default-features = false }
 # `scripts/start-times.ps1`. Version: the one TurboDot uses.
 [dev-dependencies]
 log = "0.4.34"
+
+# Storvald's icon: its mark on a plate of the homepage's background. Draw
+# it after a change to the picture or the color, from the repository's
+# root: `cargo run -p cargo-turbodot -- icons -p storvald`. That writes
+# `icon/storvald.ico`, which `build.rs` puts into the program, and the
+# homepage's pictures in `web`.
+[package.metadata.turbodot.icon]
+picture = "icon/storvald.svg"
+background = "#0A0D18"
+web = "../../website"

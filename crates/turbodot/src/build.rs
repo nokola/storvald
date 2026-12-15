@@ -83,46 +83,70 @@ fn write_built(crate_dir: &Path, folder: &str, out: &Path, embed_paths: EmbedPat
     std::fs::write(out, source).map_err(|e| format!("{}: {e}", out.display()))
 }
 
-/// File `windows_icon` writes into build's output folder: the program's
-/// icon as a Windows resource file.
-const ICON_RESOURCE_FILE: &str = "turbodot_icon.res";
+/// File `windows_program` writes into build's output folder: the
+/// program's icon and its name and version, as a Windows resource file.
+const PROGRAM_RESOURCE_FILE: &str = "turbodot_program.res";
 
-/// Resource types a Windows program's icon is made of: one resource per
-/// picture, and one group that lists them.
+/// Resource types `windows_program` writes: one per picture of the icon,
+/// one group that lists them, and the version (Microsoft's `RT_ICON`,
+/// `RT_GROUP_ICON`, `RT_VERSION`).
 const RESOURCE_ICON: u16 = 3;
 const RESOURCE_ICON_GROUP: u16 = 14;
+const RESOURCE_VERSION: u16 = 16;
 
-/// Number of the icon group `windows_icon` writes. TurboDot loads the
+/// Number of the icon group `windows_program` writes. TurboDot loads the
 /// window's icon by it, and Explorer shows the lowest one.
 pub const ICON_GROUP: u16 = 1;
 
-/// Puts an `.ico` file (path from the crate's folder) into a Windows
-/// program as its icon. One line in `build.rs`, beside `pages`:
+/// Sizes Windows shows a program's icon at on common screens: 16 (a list,
+/// a title bar), 20 and 24 (the same at 125 % and 150 %), 32 (the
+/// taskbar), 48 (Explorer's icons) and 256 (Explorer's largest).
+///
+/// Needed so a build warns about a size an `.ico` lacks: Windows shrinks a
+/// larger picture for it, which blurs.
+const WINDOWS_ICON_SIZES: [u32; 6] = [16, 20, 24, 32, 48, 256];
+
+/// What `windows_program` puts into a Windows program beside its code.
+pub struct WindowsProgram {
+    /// The program's name as people read it, e.g. "Storvald": Task Manager
+    /// shows it, and the Details of the file's Properties.
+    pub name: &'static str,
+    /// The program's `.ico`, a path from the crate's folder.
+    /// `cargo turbodot icons` draws one from the app's icon
+    /// (`[package.metadata.turbodot.icon]`).
+    pub icon: &'static str,
+}
+
+/// Puts a Windows program's icon, name and version into its file. One
+/// call in `build.rs`, beside `pages`:
 ///
 /// ```text
 /// fn main() {
 ///     turbodot::build::pages("ui");
-///     turbodot::build::windows_icon("icon/app.ico");
+///     turbodot::build::windows_program(turbodot::build::WindowsProgram { name: "Notes", icon: "icon/notes.ico" });
 /// }
 /// ```
 ///
-/// Needed because Explorer, Start, a shortcut and a pinned taskbar button
-/// read a program's icon from inside its file. TurboDot shows the same icon
-/// on the program's window: its title bar and Alt+Tab.
+/// Needed because Windows reads all three from inside a program's file:
+/// Explorer, Start, a shortcut and a pinned taskbar button its icon, Task
+/// Manager its name (the file's name, "notes", without one), the file's
+/// Properties its version. TurboDot shows the same icon on the program's
+/// window: its title bar and Alt+Tab. The version is the crate's, from
+/// its Cargo.toml.
 ///
 /// Only Microsoft's linker (a `windows-msvc` target) is told; for every
-/// other target this does nothing. Each program of the crate gets the
-/// icon, its tests and examples do not.
+/// other target this does nothing. Each program of the crate gets them,
+/// its tests and examples do not.
 ///
-/// Mechanism: writes a resource file of the `.ico`'s pictures and hands it
-/// to the linker, which takes one as it is. `rc.exe` would write the same
-/// file from a one-line `.rc`; this way needs no Windows SDK tool and no
-/// crate.
+/// Mechanism: writes a resource file and hands it to the linker, which
+/// takes one as it is. `rc.exe` would write the same file from an `.rc`;
+/// this way needs no Windows SDK tool and no crate.
 ///
-/// WARNING: stops build script with exit code 1 when the file cannot be
-/// read or is not an `.ico`.
-pub fn windows_icon(path: &str) {
-    if let Err(why) = write_windows_icon(path) {
+/// WARNING: stops build script with exit code 1 when the icon cannot be
+/// read or is not an `.ico`. An `.ico` that lacks a size of
+/// `WINDOWS_ICON_SIZES` builds, with a warning that names the sizes.
+pub fn windows_program(program: WindowsProgram) {
+    if let Err(why) = write_windows_program(&program) {
         eprintln!("{why}");
         std::process::exit(1);
     }
@@ -133,26 +157,65 @@ pub fn windows_icon(path: &str) {
 ///
 /// Returns a message naming the file when it cannot be read, is not an
 /// `.ico`, or the resource file cannot be written.
-fn write_windows_icon(path: &str) -> Result<(), String> {
+fn write_windows_program(program: &WindowsProgram) -> Result<(), String> {
     let target_os: String = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let target_env: String = std::env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
     if target_os != "windows" || target_env != "msvc" {
         return Ok(());
     }
-    let crate_dir: PathBuf = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").map_err(|_| "`turbodot::build::windows_icon` is called from a build script: cargo names no crate folder here")?);
-    let out: PathBuf = PathBuf::from(std::env::var("OUT_DIR").map_err(|_| "`turbodot::build::windows_icon` is called from a build script: cargo names no output folder here")?).join(ICON_RESOURCE_FILE);
-    let ico_path: PathBuf = crate_dir.join(path);
+    let cargo = |name: &str| std::env::var(name).map_err(|_| format!("`turbodot::build::windows_program` is called from a build script: cargo sets no {name} here"));
+    let crate_dir: PathBuf = PathBuf::from(cargo("CARGO_MANIFEST_DIR")?);
+    let out: PathBuf = PathBuf::from(cargo("OUT_DIR")?).join(PROGRAM_RESOURCE_FILE);
+    let ico_path: PathBuf = crate_dir.join(program.icon);
     println!("cargo:rerun-if-changed={}", ico_path.display());
     let ico: Vec<u8> = std::fs::read(&ico_path).map_err(|e| format!("{}: {e}", ico_path.display()))?;
-    let resources: Vec<u8> = icon_resources(&ico).map_err(|why| format!("{}: {why}", ico_path.display()))?;
+    let number = |name: &str| -> Result<u16, String> { cargo(name)?.parse::<u16>().map_err(|_| format!("{name}: a Windows version number is 0 to 65535")) };
+    let version = Version { text: cargo("CARGO_PKG_VERSION")?, numbers: [number("CARGO_PKG_VERSION_MAJOR")?, number("CARGO_PKG_VERSION_MINOR")?, number("CARGO_PKG_VERSION_PATCH")?] };
+    let info: Vec<u8> = version_info(program.name, &cargo("CARGO_PKG_NAME")?, &version);
+    let (resources, sizes) = program_resources(&ico, &info).map_err(|why| format!("{}: {why}", ico_path.display()))?;
+    if let Some(warning) = missing_sizes_warning(program.icon, &sizes) {
+        println!("cargo:warning={warning}");
+    }
     std::fs::write(&out, resources).map_err(|e| format!("{}: {e}", out.display()))?;
     println!("cargo:rustc-link-arg-bins={}", out.display());
     Ok(())
 }
 
-/// Returns a Windows resource file with the pictures of an `.ico` file:
-/// each picture as an icon resource numbered from 1, and icon group
-/// `ICON_GROUP` that lists them.
+/// Returns the build's warning for an `.ico` that lacks sizes of
+/// `WINDOWS_ICON_SIZES`, given the sides of its pictures; none when it
+/// has them all.
+fn missing_sizes_warning(icon: &str, sizes: &[u32]) -> Option<String> {
+    let missing: Vec<String> = WINDOWS_ICON_SIZES.iter().filter(|size| !sizes.contains(size)).map(u32::to_string).collect();
+    if missing.is_empty() {
+        return None;
+    }
+    Some(format!("{icon}: no {} px picture; Windows shrinks a larger one for that size, which blurs", missing.join(", ")))
+}
+
+/// A crate's version: as its Cargo.toml writes it ("0.6.0"), and as three
+/// numbers.
+struct Version {
+    text: String,
+    numbers: [u16; 3],
+}
+
+/// Returns a Windows resource file with the pictures of an `.ico` file and
+/// a version resource (`version_info`), and the side of each picture.
+///
+/// Returns a message when the bytes are not an `.ico`, or one holds no
+/// picture.
+fn program_resources(ico: &[u8], version_info: &[u8]) -> Result<(Vec<u8>, Vec<u32>), String> {
+    let mut out: Vec<u8> = Vec::with_capacity(ico.len() + version_info.len() + 512);
+    // A resource file starts with an empty resource.
+    push_resource(&mut out, 0, 0, 0, &[]);
+    let sizes: Vec<u32> = push_icon(&mut out, ico)?;
+    // Flags as `rc.exe` writes them; Windows reads none of them.
+    push_resource(&mut out, RESOURCE_VERSION, 1, 0x0030, version_info);
+    Ok((out, sizes))
+}
+
+/// Appends the pictures of an `.ico` file: each one as an icon resource
+/// numbered from 1, and icon group `ICON_GROUP` that lists them.
 ///
 /// Needed because a program keeps an icon differently from an `.ico`: an
 /// `.ico`'s list says where each picture's bytes start in the file, a
@@ -161,9 +224,9 @@ fn write_windows_icon(path: &str) -> Result<(), String> {
 /// first 12 bytes of each line, the picture's size and kind, are the same
 /// in both.
 ///
-/// Returns a message when the bytes are not an `.ico`, or one holds no
-/// picture.
-fn icon_resources(ico: &[u8]) -> Result<Vec<u8>, String> {
+/// Returns each picture's side, or a message when the bytes are not an
+/// `.ico`, or one holds no picture.
+fn push_icon(out: &mut Vec<u8>, ico: &[u8]) -> Result<Vec<u32>, String> {
     const NOT_ICO: &str = "not an .ico file";
     let u16_at = |at: usize| ico.get(at..at + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
     let u32_at = |at: usize| ico.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
@@ -175,9 +238,7 @@ fn icon_resources(ico: &[u8]) -> Result<Vec<u8>, String> {
     if count == 0 {
         return Err("an .ico file with no picture".into());
     }
-    let mut out: Vec<u8> = Vec::with_capacity(ico.len() + 64 * count as usize);
-    // A resource file starts with an empty resource.
-    push_resource(&mut out, 0, 0, 0, &[]);
+    let mut sizes: Vec<u32> = Vec::with_capacity(count as usize);
     let mut group: Vec<u8> = Vec::with_capacity(6 + 14 * count as usize);
     group.extend_from_slice(&ico[..6]);
     for i in 0..count as usize {
@@ -186,13 +247,14 @@ fn icon_resources(ico: &[u8]) -> Result<Vec<u8>, String> {
         let start: usize = u32_at(line + 12).ok_or(NOT_ICO)? as usize;
         let picture: &[u8] = start.checked_add(size).and_then(|end| ico.get(start..end)).ok_or("an .ico file whose picture runs past its end")?;
         let number: u16 = i as u16 + 1;
-        // Flags as `rc.exe` writes them; Windows reads none of them.
-        push_resource(&mut out, RESOURCE_ICON, number, 0x1010, picture);
+        push_resource(out, RESOURCE_ICON, number, 0x1010, picture);
         group.extend_from_slice(&ico[line..line + 12]);
         group.extend_from_slice(&number.to_le_bytes());
+        // 0 stands for 256: the field is one byte.
+        sizes.push(if ico[line] == 0 { 256 } else { ico[line] as u32 });
     }
-    push_resource(&mut out, RESOURCE_ICON_GROUP, ICON_GROUP, 0x1030, &group);
-    Ok(out)
+    push_resource(out, RESOURCE_ICON_GROUP, ICON_GROUP, 0x1030, &group);
+    Ok(sizes)
 }
 
 /// Appends one resource to a resource file: a 32-byte header that names
@@ -217,6 +279,103 @@ fn push_resource(out: &mut Vec<u8>, kind: u16, number: u16, flags: u16, bytes: &
     out.extend_from_slice(&0u32.to_le_bytes());
     out.extend_from_slice(bytes);
     out.resize(out.len().next_multiple_of(4), 0);
+}
+
+/// Returns a program's version resource: its numbers for Windows, and its
+/// texts in US English (Microsoft's `VS_VERSIONINFO`).
+///
+/// Needed because Task Manager names a program by its `FileDescription`,
+/// and the file's Properties show its texts and version.
+///
+/// Mechanism: blocks inside blocks, each with its length, its value's
+/// length, its kind, its key as UTF-16 text and its value
+/// (`version_block`). The numbers come first (`VS_FIXEDFILEINFO`), then
+/// the texts under the language "040904B0" (US English, UTF-16), then the
+/// list of languages the texts come in.
+fn version_info(name: &str, package: &str, version: &Version) -> Vec<u8> {
+    let [major, minor, patch] = version.numbers.map(u32::from);
+    let mut fixed: Vec<u8> = Vec::with_capacity(52);
+    for word in [
+        // Signature, layout version.
+        0xFEEF_04BD,
+        0x0001_0000,
+        // The file's version and the product's, high and low halves.
+        (major << 16) | minor,
+        patch << 16,
+        (major << 16) | minor,
+        patch << 16,
+        // Flags' mask, flags: none set.
+        0x3F,
+        0,
+        // For Windows NT, an app, no subtype, no date.
+        0x0004_0004,
+        1,
+        0,
+        0,
+        0,
+    ] {
+        fixed.extend_from_slice(&u32::to_le_bytes(word));
+    }
+    let texts: Vec<Vec<u8>> = [("FileDescription", name), ("FileVersion", version.text.as_str()), ("InternalName", package), ("ProductName", name), ("ProductVersion", version.text.as_str())]
+        .into_iter()
+        .map(|(key, value)| version_block(key, BlockValue::Text(value), &[]))
+        .collect();
+    let table: Vec<u8> = version_block("040904B0", BlockValue::None, &texts);
+    let string_info: Vec<u8> = version_block("StringFileInfo", BlockValue::None, &[table]);
+    // US English (0x0409), UTF-16 (1200, 0x04B0).
+    let languages: Vec<u8> = version_block("Translation", BlockValue::Bytes(&[0x09, 0x04, 0xB0, 0x04]), &[]);
+    let var_info: Vec<u8> = version_block("VarFileInfo", BlockValue::None, &[languages]);
+    version_block("VS_VERSION_INFO", BlockValue::Bytes(&fixed), &[string_info, var_info])
+}
+
+/// A version block's value.
+enum BlockValue<'a> {
+    /// Bytes; the block's value length counts bytes.
+    Bytes(&'a [u8]),
+    /// UTF-16 text with its ending 0; the value length counts its 16-bit
+    /// units.
+    Text(&'a str),
+    /// No value: a block that only holds blocks.
+    None,
+}
+
+/// Returns one block of a version resource: its length, its value's
+/// length, its kind (0 bytes, 1 text), its key as UTF-16 text ending in 0,
+/// then its value and each child, each started at a multiple of 4 bytes
+/// from the block's start.
+///
+/// Needed in that shape because Windows walks the blocks by their lengths
+/// and that alignment; a length that is off hides every block after it.
+fn version_block(key: &str, value: BlockValue, children: &[Vec<u8>]) -> Vec<u8> {
+    let utf16 = |out: &mut Vec<u8>, text: &str| -> u16 {
+        let mut units: u16 = 0;
+        for unit in text.encode_utf16().chain([0]) {
+            out.extend_from_slice(&unit.to_le_bytes());
+            units += 1;
+        }
+        units
+    };
+    // Length, value length and kind, written once they are known.
+    let mut out: Vec<u8> = vec![0; 6];
+    utf16(&mut out, key);
+    out.resize(out.len().next_multiple_of(4), 0);
+    let (value_length, kind): (u16, u16) = match value {
+        BlockValue::Bytes(bytes) => {
+            out.extend_from_slice(bytes);
+            (bytes.len() as u16, 0)
+        }
+        BlockValue::Text(text) => (utf16(&mut out, text), 1),
+        BlockValue::None => (0, 1),
+    };
+    for child in children {
+        out.resize(out.len().next_multiple_of(4), 0);
+        out.extend_from_slice(child);
+    }
+    let length: u16 = out.len() as u16;
+    out[0..2].copy_from_slice(&length.to_le_bytes());
+    out[2..4].copy_from_slice(&value_length.to_le_bytes());
+    out[4..6].copy_from_slice(&kind.to_le_bytes());
+    out
 }
 
 /// Declares module `ui` with pages built by `turbodot::build::pages`. One
@@ -272,9 +431,10 @@ mod tests {
 
     #[test]
     fn an_ico_becomes_a_resource_per_picture_and_a_group_that_names_them() {
-        let file: Vec<u8> = icon_resources(&two_picture_ico()).expect("an .ico");
+        let (file, sizes) = program_resources(&two_picture_ico(), &[7, 7, 7, 7]).expect("an .ico");
+        assert_eq!(sizes, [16, 256], "0 in the file is 256");
         let found = resources(&file);
-        assert_eq!(found.len(), 4, "the empty one, two pictures, the group");
+        assert_eq!(found.len(), 5, "the empty one, two pictures, the group, the version");
         assert_eq!(found[0], (0, 0, Vec::new()));
         assert_eq!(found[1], (RESOURCE_ICON, 1, vec![1, 2, 3]));
         assert_eq!(found[2], (RESOURCE_ICON, 2, vec![4, 5, 6, 7, 8]));
@@ -282,17 +442,89 @@ mod tests {
         group.extend_from_slice(&[16, 16, 0, 0, 1, 0, 32, 0, 3, 0, 0, 0, 1, 0]);
         group.extend_from_slice(&[0, 0, 0, 0, 1, 0, 32, 0, 5, 0, 0, 0, 2, 0]);
         assert_eq!(found[3], (RESOURCE_ICON_GROUP, ICON_GROUP, group));
+        assert_eq!(found[4], (RESOURCE_VERSION, 1, vec![7, 7, 7, 7]));
+    }
+
+    #[test]
+    fn an_ico_without_a_size_windows_shows_warns_with_the_sizes() {
+        assert_eq!(missing_sizes_warning("icon/a.ico", &[16, 20, 24, 32, 40, 48, 64, 256]), None);
+        assert_eq!(
+            missing_sizes_warning("icon/a.ico", &[16, 32, 256]),
+            Some("icon/a.ico: no 20, 24, 48 px picture; Windows shrinks a larger one for that size, which blurs".to_string())
+        );
     }
 
     #[test]
     fn a_file_that_is_no_ico_is_named_so() {
+        let is_refused = |ico: &[u8]| program_resources(ico, &[]).is_err();
         let mut pointer: Vec<u8> = two_picture_ico();
         pointer[2] = 2;
-        assert!(icon_resources(&pointer).is_err(), "a mouse pointer's file");
+        assert!(is_refused(&pointer), "a mouse pointer's file");
         let mut short: Vec<u8> = two_picture_ico();
         short.truncate(40);
-        assert!(icon_resources(&short).is_err(), "a picture past the end");
-        assert!(icon_resources(&[0, 0, 1, 0, 0, 0]).is_err(), "no picture");
-        assert!(icon_resources(&[]).is_err(), "no bytes");
+        assert!(is_refused(&short), "a picture past the end");
+        assert!(is_refused(&[0, 0, 1, 0, 0, 0]), "no picture");
+        assert!(is_refused(&[]), "no bytes");
+    }
+
+    /// A version block read back as Windows walks it.
+    struct Block {
+        key: String,
+        kind: u16,
+        value: Vec<u8>,
+        children: Vec<Block>,
+    }
+
+    /// Reads the block at the start of `data`, its children by their
+    /// lengths, each from the next multiple of 4.
+    fn read_block(data: &[u8]) -> Block {
+        let word = |at: usize| u16::from_le_bytes([data[at], data[at + 1]]);
+        let length: usize = word(0) as usize;
+        let kind: u16 = word(4);
+        let mut at: usize = 6;
+        let mut key: Vec<u16> = Vec::new();
+        while word(at) != 0 {
+            key.push(word(at));
+            at += 2;
+        }
+        at = (at + 2).next_multiple_of(4);
+        let value_bytes: usize = if kind == 1 { word(2) as usize * 2 } else { word(2) as usize };
+        let value: Vec<u8> = data[at..at + value_bytes].to_vec();
+        at += value_bytes;
+        let mut children: Vec<Block> = Vec::new();
+        while at.next_multiple_of(4) < length {
+            at = at.next_multiple_of(4);
+            let child_length: usize = word(at) as usize;
+            children.push(read_block(&data[at..at + child_length]));
+            at += child_length;
+        }
+        assert_eq!(at, length, "a block ends where its length says");
+        Block { key: String::from_utf16(&key).unwrap(), kind, value, children }
+    }
+
+    #[test]
+    fn the_version_resource_names_the_program_as_windows_reads_it() {
+        let info: Vec<u8> = version_info("Storvald", "storvald", &Version { text: "0.6.0".to_string(), numbers: [0, 6, 0] });
+        let root: Block = read_block(&info);
+        assert_eq!((root.key.as_str(), root.kind), ("VS_VERSION_INFO", 0));
+        assert_eq!(root.value[0..4], 0xFEEF_04BDu32.to_le_bytes());
+        // Major 0 in the high half, minor 6 in the low.
+        assert_eq!(root.value[8..12], 6u32.to_le_bytes(), "the file's version, 0.6");
+        let strings: &Block = &root.children[0];
+        let table: &Block = &strings.children[0];
+        assert_eq!((strings.key.as_str(), table.key.as_str()), ("StringFileInfo", "040904B0"));
+        let text = |key: &str| -> String {
+            let block: &Block = table.children.iter().find(|b| b.key == key).unwrap_or_else(|| panic!("no {key}"));
+            let units: Vec<u16> = block.value.as_chunks::<2>().0.iter().map(|pair| u16::from_le_bytes(*pair)).collect();
+            assert_eq!(units.last(), Some(&0), "{key} ends in 0");
+            String::from_utf16(&units[..units.len() - 1]).unwrap()
+        };
+        assert_eq!(text("FileDescription"), "Storvald", "the name Task Manager shows");
+        assert_eq!(text("ProductName"), "Storvald");
+        assert_eq!(text("ProductVersion"), "0.6.0");
+        assert_eq!(text("InternalName"), "storvald");
+        let languages: &Block = &root.children[1];
+        assert_eq!((languages.key.as_str(), languages.children[0].key.as_str()), ("VarFileInfo", "Translation"));
+        assert_eq!(languages.children[0].value, [0x09, 0x04, 0xB0, 0x04], "US English, UTF-16");
     }
 }

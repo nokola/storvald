@@ -34,6 +34,24 @@ fn cargo() -> Command {
     Command::new(std::env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo")))
 }
 
+/// What `cargo metadata --no-deps` prints for the workspace: its own
+/// packages and their facts, no dependency resolved.
+///
+/// Needed for `cargo turbodot icons`, which reads the icon's facts alone:
+/// with nothing to resolve, it needs no network and answers at once.
+pub fn workspace_metadata(manifest_path: Option<&Path>) -> Result<serde_json::Value, String> {
+    let mut command: Command = cargo();
+    command.args(["metadata", "--format-version", "1", "--no-deps"]);
+    if let Some(path) = manifest_path {
+        command.arg("--manifest-path").arg(path);
+    }
+    let output = command.output().map_err(|e| format!("running cargo metadata: {e}"))?;
+    if !output.status.success() {
+        return Err(format!("cargo metadata failed:\n{}", String::from_utf8_lossy(&output.stderr)));
+    }
+    serde_json::from_slice(&output.stdout).map_err(|e| format!("reading cargo metadata's answer: {e}"))
+}
+
 /// What `cargo metadata` prints for the workspace, its dependencies
 /// resolved for `triple`.
 pub fn cargo_metadata(manifest_path: Option<&Path>, triple: &str) -> Result<serde_json::Value, String> {

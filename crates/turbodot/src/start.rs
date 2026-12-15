@@ -2977,21 +2977,24 @@ fn save_frame(device: &wgpu::Device, staging: &wgpu::Buffer, width: u32, height:
 }
 
 /// Gives a PC's window the icon inside its program (as
-/// `turbodot::build::windows_icon` puts it there): a small picture for the
-/// title bar, a big one for Alt+Tab, each at the window's screen scale.
+/// `turbodot::build::windows_program` puts it there): a small picture for
+/// the title bar, a big one for Alt+Tab, each at `scale`, the window's
+/// screen scale. Called when the window is made, and again when it moves
+/// to a screen of another scale.
 ///
 /// Needed because winit's window class has no icon, so a window shows
-/// Windows' blank program icon even when its program has one.
+/// Windows' blank program icon even when its program has one; and
+/// because Windows stretches a picture loaded for another scale, which
+/// blurs.
 ///
 /// A program with no icon: each load fails and the window keeps the blank
-/// one. The sizes are the screen's the window opens on; on a screen of
-/// another scale Windows shrinks or grows them.
+/// one.
 #[cfg(target_os = "windows")]
-fn set_icon_from_program(window: &Window) {
+fn set_icon_from_program(window: &Window, scale: f64) {
     use winit::platform::windows::{IconExtWindows, WindowExtWindows};
     use winit::window::Icon;
     // Windows' own sizes at 100 %: 16 for a small icon, 32 for a big one.
-    let side = |at_100: f64| -> u32 { (at_100 * window.scale_factor()).round() as u32 };
+    let side = |at_100: f64| -> u32 { (at_100 * scale).round() as u32 };
     let load = |at_100: f64| Icon::from_resource(crate::build::ICON_GROUP, Some(PhysicalSize::new(side(at_100), side(at_100))));
     if let Ok(small) = load(16.0) {
         window.set_window_icon(Some(small));
@@ -3017,7 +3020,7 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
             }
             let window = Arc::new(event_loop.create_window(attrs).expect("window"));
             #[cfg(target_os = "windows")]
-            set_icon_from_program(&window);
+            set_icon_from_program(&window, window.scale_factor());
             // Before the window is shown: Windows erases it as it shows it.
             window_color::fill(&window, self.color_with_no_frame());
             self.window = Some(window.clone());
@@ -3185,6 +3188,12 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
                 }
                 if draws_inside_resize_step(cfg!(target_os = "windows"), self.frames_drawn) {
                     self.redraw();
+                }
+            }
+            #[cfg(target_os = "windows")]
+            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                if let Some(window) = &self.window {
+                    set_icon_from_program(window, scale_factor);
                 }
             }
             WindowEvent::RedrawRequested => {

@@ -157,6 +157,47 @@
 //! A build script takes `turbodot` with `default-features = false`, which
 //! builds gogo's language and nothing else. With `hot-reload`, the pages
 //! of a debug build follow their `.gogo` files while the program runs.
+//!
+//! # Your app's icon
+//!
+//! An app gives its icon once, as a picture and a color, in its
+//! Cargo.toml:
+//!
+//! ```toml
+//! [package.metadata.turbodot.icon]
+//! picture = "icon/notes.svg"   # an SVG, drawn on nothing
+//! background = "#1E2A44"       # the color behind it
+//! web = "../website"           # a homepage's pictures go here; optional
+//! ```
+//!
+//! Every icon is drawn from these: the picture on a plate of the color,
+//! with rounded corners.
+//! - Android: `cargo turbodot android ...` draws the launcher's pictures
+//!   at every build. Nothing to check in. An app with Android pictures of
+//!   its own names them in `[package.metadata.turbodot.android.icon]`,
+//!   and they win.
+//! - Windows: `cargo turbodot icons` writes `icon/notes.ico` beside the
+//!   picture, to check in; run it again after a change to the picture or
+//!   the color. The build script puts it into the program, with the
+//!   program's name and its version from Cargo.toml
+//!   ([`build::windows_program`]):
+//!
+//!   ```text
+//!   fn main() {
+//!       turbodot::build::pages("ui");
+//!       turbodot::build::windows_program(turbodot::build::WindowsProgram { name: "Notes", icon: "icon/notes.ico" });
+//!   }
+//!   ```
+//!
+//!   Explorer, Start and the taskbar show the icon, and Task Manager the
+//!   name. The window shows the icon on its title bar and in Alt+Tab with
+//!   no code: `start` loads it from the program, again on a screen of
+//!   another scale.
+//! - A homepage: with `web`, `cargo turbodot icons` writes `icon.svg`,
+//!   `favicon.ico`, `apple-touch-icon.png` and `og.png` (the picture
+//!   beside a shared link) into that folder.
+//!
+//! macOS, Linux, and Windows with the GNU linker get no icon yet.
 
 // This crate under its own name, as a client names it.
 //

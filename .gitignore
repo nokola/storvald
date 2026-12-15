@@ -6,6 +6,3 @@
 .vscode/
 .idea/
 *.swp
-
-# The icon tool (`tools/icons`) builds outside the workspace.
-/tools/icons/target/

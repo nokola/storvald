@@ -9,7 +9,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::facts::{AdIds, App, Signing, Variant};
+use crate::facts::{AdIds, AndroidIcon, App, Signing, Variant};
+use crate::icons::{AndroidPictures, Icons};
 
 /// Where cargo-ndk puts the app's native libraries, in the project.
 pub const JNI_LIBS: &str = "app/src/main/jniLibs";
@@ -79,7 +80,8 @@ fn libraries(app: &App) -> Vec<(&'static str, &'static str)> {
 
 /// Every file of the app's project.
 ///
-/// Returns the files, or a message when an icon's picture cannot be read.
+/// Returns the files, or a message when an icon's picture cannot be read
+/// or drawn.
 pub fn files(app: &App, settings: &Settings) -> Result<Vec<File>, String> {
     let mut files: Vec<File> = vec![
         text("settings.gradle", settings_gradle(app)),
@@ -92,13 +94,24 @@ pub fn files(app: &App, settings: &Settings) -> Result<Vec<File>, String> {
         text("app/src/main/res/values/turbodot_theme.xml", theme(app)),
         text("app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml", adaptive_icon(app)),
     ];
-    let icon = &app.android.icon;
-    let mut pictures: Vec<(&str, &PathBuf)> = vec![("ic_launcher", &icon.legacy), ("ic_launcher_background", &icon.background), ("ic_launcher_foreground", &icon.foreground)];
-    if let Some(monochrome) = &icon.monochrome {
-        pictures.push(("ic_launcher_monochrome", monochrome));
-    }
-    for (name, path) in pictures {
-        let bytes: Vec<u8> = fs::read(path).map_err(|e| format!("{}: the icon's picture {}: {e}", app.manifest_path.display(), path.display()))?;
+    let pictures: Vec<(&str, Vec<u8>)> = match &app.android.icon {
+        AndroidIcon::Pictures(icon) => {
+            let mut paths: Vec<(&str, &PathBuf)> = vec![("ic_launcher", &icon.legacy), ("ic_launcher_background", &icon.background), ("ic_launcher_foreground", &icon.foreground)];
+            if let Some(monochrome) = &icon.monochrome {
+                paths.push(("ic_launcher_monochrome", monochrome));
+            }
+            let mut read: Vec<(&str, Vec<u8>)> = Vec::with_capacity(paths.len());
+            for (name, path) in paths {
+                read.push((name, fs::read(path).map_err(|e| format!("{}: the icon's picture {}: {e}", app.manifest_path.display(), path.display()))?));
+            }
+            read
+        }
+        AndroidIcon::Drawn(icon) => {
+            let drawn: AndroidPictures = Icons::read(icon)?.android()?;
+            vec![("ic_launcher", drawn.legacy), ("ic_launcher_background", drawn.background), ("ic_launcher_foreground", drawn.foreground), ("ic_launcher_monochrome", drawn.monochrome)]
+        }
+    };
+    for (name, bytes) in pictures {
         files.push(File { path: format!("app/src/main/res/mipmap-xxxhdpi/{name}.png"), bytes, is_executable: false });
     }
     if !app.android.backup_files.is_empty() {
@@ -411,7 +424,11 @@ fn theme(app: &App) -> String {
 }
 
 fn adaptive_icon(app: &App) -> String {
-    let monochrome: &str = if app.android.icon.monochrome.is_some() { "    <monochrome android:drawable=\"@mipmap/ic_launcher_monochrome\" />\n" } else { "" };
+    let has_monochrome: bool = match &app.android.icon {
+        AndroidIcon::Pictures(icon) => icon.monochrome.is_some(),
+        AndroidIcon::Drawn(_) => true,
+    };
+    let monochrome: &str = if has_monochrome { "    <monochrome android:drawable=\"@mipmap/ic_launcher_monochrome\" />\n" } else { "" };
     format!(
         "{}<adaptive-icon xmlns:android=\"http://schemas.android.com/apk/res/android\">\n    <background android:drawable=\"@mipmap/ic_launcher_background\" />\n    <foreground android:drawable=\"@mipmap/ic_launcher_foreground\" />\n{monochrome}</adaptive-icon>\n",
         xml_header(app)
@@ -501,6 +518,22 @@ mod tests {
         assert!(file(&files, "app/src/main/java/com/example/notes/MainActivity.java").contains("public class MainActivity extends TurboDotActivity"));
         assert!(file(&files, "app/src/main/java/com/example/notes/MainActivity.java").contains("System.loadLibrary(\"notes_app\")"));
         assert!(!file(&files, "app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml").contains("monochrome"), "no monochrome layer when the facts name none");
+    }
+
+    #[test]
+    fn an_app_with_a_drawn_icon_gets_its_four_pictures_drawn() {
+        let dir: PathBuf = std::env::temp_dir().join("cargo-turbodot-tests").join("drawn_icon");
+        fs::create_dir_all(&dir).unwrap();
+        let picture: PathBuf = dir.join("notes.svg");
+        fs::write(&picture, "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><circle cx=\"5\" cy=\"5\" r=\"5\" fill=\"#FFFFFF\"/></svg>").unwrap();
+        let mut app: App = app_with(notes_facts(), &["ads"], "drawn_icon_app");
+        app.android.icon = AndroidIcon::Drawn(crate::facts::AppIcon { picture, background: [0x1E, 0x2A, 0x44], web: None });
+        let files: Vec<File> = files(&app, &SETTINGS).unwrap();
+        for name in ["ic_launcher", "ic_launcher_background", "ic_launcher_foreground", "ic_launcher_monochrome"] {
+            let file: &File = files.iter().find(|f| f.path == format!("app/src/main/res/mipmap-xxxhdpi/{name}.png")).unwrap_or_else(|| panic!("no {name}"));
+            assert_eq!(&file.bytes[1..4], b"PNG", "{name}");
+        }
+        assert!(file(&files, "app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml").contains("@mipmap/ic_launcher_monochrome"), "a drawn icon has its one-color layer");
     }
 
     #[test]

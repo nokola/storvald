@@ -1,6 +1,6 @@
 [package]
 name = "cargo-turbodot"
-description = "Builds a TurboDot app for Android: makes its Android project from the facts in its Cargo.toml, builds its Rust with cargo-ndk, then runs Gradle."
+description = "Builds a TurboDot app for Android: makes its Android project from the facts in its Cargo.toml, builds its Rust with cargo-ndk, then runs Gradle. Draws an app's icons from one picture and one color."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -14,3 +14,10 @@ exclude = ["tests/turbodot_library.rs"]
 # the TurboDot crate it builds and that crate's features.
 [dependencies]
 serde_json = "1.0.154"
+# Draws an app's icon (`icons.rs`) from its SVG. No text, no pictures
+# inside the SVG, no fonts of the PC: an icon is shapes, and is drawn the
+# same on every PC.
+resvg = { version = "0.51.0", default-features = false }
+# Reads the icon's SVG to nest it in the SVG the icons are drawn from. The
+# version resvg reads SVG with, so nothing more is built.
+roxmltree = "0.21.3"
