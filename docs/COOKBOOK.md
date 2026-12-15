@@ -766,17 +766,18 @@ List picker select=many, spacing=2 {
 }
 ```
 
-The data is handed over exactly as before (`set_items`). Then, with
-`Page::handler_name` from "How do I hear a button in my code?":
+The data is handed over exactly as before (`set_items`). In a page of
+TurboDot, `List picker on:activate=Open` gives `Handler::Open(key)`, the
+key of the row's item. A host that reads gogo's events itself asks the
+row for it:
 
 ```rust
-    // A tap on a row: `Change` on the List when the selection changed,
-    // then `Activate` on the row. The row's key says which item it was.
+    // A tap on a row: `Change` when the selection changed, then
+    // `Activate`, both on the row. Its key says which item it was.
     let first_row: NodeId = host.rt.items(&host.page, tasks)[0];
     for ev in host.tap(first_row, 1.0) {
         match ev.kind {
-            EventKind::Change(_) => assert_eq!(host.page.handler_name(&ev), Some("picker")),
-            EventKind::Activate => assert_eq!(host.rt.item_key(&host.page, ev.node), Some(&ItemKey::Int(1))),
+            EventKind::Change(_) | EventKind::Activate => assert_eq!(host.rt.item_key(&host.page, ev.node), Some(&ItemKey::Int(1))),
             _ => {}
         }
     }
@@ -1018,19 +1019,19 @@ Tree files width=fill, height=fill, indent=18, on:activate=FilePressed, on:open=
         }
         when opened arrow.text="v"
         when leaf arrow.visibility=space_only
+        when selected background=#2C2F38
     }
     empty { Label text="No files" }
     repeat rows by $item.path {
-        TreeItem level=$item.level, leaf=$item.is_file, title=$item.title {
-            when selected background=#2C2F38
-        }
+        TreeItem level=$item.level, leaf=$item.is_file, title=$item.title
     }
 }
 ```
 
-`template TreeItem` is the body of every row, and it starts after the
-row's indent. A look for the whole row, edge to edge, is written on the
-row's own line, as `when selected` is here. The arrow is a Label of
+`template TreeItem` is the body of every row. A `when` in it answers the
+row's state: a word with a name (`arrow.text`) is that part's, and a
+word with none (`background=`) is the whole row's, from the Tree's left
+edge to its right one. The arrow is a Label of
 its own: `when opened` turns it for a row that is open, and `when leaf`
 hides it for a row that does not open, keeping its room so a file's
 title starts where a folder's does. `indent=18` moves a row's content

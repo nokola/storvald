@@ -341,7 +341,7 @@ fn key_focus_scrolls_into_view() {
 }
 
 /// The List keyboard cursor (GP28's tail): rows are reachable, arrows
-/// walk them, Enter selects (`change` on the LIST, then the row's
+/// walk them, Enter selects (`change` on the row, then the row's
 /// `activate`) — one law with the tap.
 #[test]
 fn list_rows_walk_and_activate_by_keyboard() {
@@ -356,7 +356,7 @@ fn list_rows_walk_and_activate_by_keyboard() {
     assert_eq!(fx.input.focused(), Some(rows[1]), "arrows walk the rows");
     let ev = fx.key(Key::Enter);
     assert!(fx.rt.has(rows[1], SELECTED), "Enter selects in select=one");
-    assert!(ev.iter().any(|e| e.node == fx.id("picker") && matches!(e.kind, EventKind::Change(_))), "change on the LIST: {ev:#?}");
+    assert!(ev.iter().any(|e| e.node == rows[1] && matches!(e.kind, EventKind::Change(_))), "change on the row: {ev:#?}");
     assert!(ev.iter().any(|e| e.node == rows[1] && matches!(e.kind, EventKind::Activate)), "then the row activates: {ev:#?}");
 }
 

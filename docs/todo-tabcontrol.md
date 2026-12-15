@@ -40,7 +40,7 @@ sub-line.
 | TB2: The first step: Storvald's strip from a `List`, its content a child page | P1 | <span style='color:gray'>CUT</span> 2026-12-15: Storvald's strip is a `Tabs` (TB17); was TODO to write anew for Design E, was PROPOSED | DESIGN | an open project has no tab to come back to |
 | TB3: How a tab's content is kept while another tab shows | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-15, Storvald `72a6439` (TB16); DECIDED 2026-12-15 (the user): a hidden tab's page is kept asleep, its work in the program's state; built as TB16 | DESIGN | a tab that comes back has lost its scroll place, or every hidden tab costs memory |
 | TB4: A hidden child page's `frame` runs every frame | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15, Storvald `72a6439` (TB16); was TODO PROPOSED | GAP | ten hidden tabs kept alive are ten pages laid out a frame; a hidden Home page's starfield keeps the program drawing |
-| TB5: A List's change handler carries no pick | P2 | <span style='color:red'>TODO</span> PROPOSED | GAP | the handler of a picked tab asks the List which row it was, with a call that allocates |
+| TB5: A List's change handler carries no pick | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15: the row's key | GAP | the handler of a picked tab asks the List which row it was, with a call that allocates |
 | TB6: The mouse wheel does not pan a strip | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15, Storvald `8a08209`; was TODO PROPOSED | GAP | with more tabs than fit, a mouse reaches the last ones only by dragging the strip |
 | TB7: Tabs that do not fit: scroll, shrink, or a menu | P2 | <span style='color:red'>TODO</span> the user's call | DESIGN | the strip's last tabs are off screen with no sign they exist |
 | TB8: Ctrl+Tab and Ctrl+W reach no page while a field has the keyboard | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15, Storvald `8a08209` and `72a6439`; was TODO PROPOSED | GAP | the tab keys work until the user clicks into a text, then stop |
@@ -747,7 +747,7 @@ Breaks: none for Design A. TB5 changes one handler's shape (below).
     a dialog made ahead in a hidden box shows at once (FanRust's brush
     dialog).
 
-- P2 · <span style='color:red'>TODO</span> · **TB5: A List's change handler carries no pick.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **TB5: A List's change handler carries no pick.**
   `List picker on:change=TabPicked` gives `Handler::TabPicked` with no
   value (REFERENCE, "List"); the event's value is the row's name. Code
   calls `selected_keys`, which returns a new `Vec` each call. A
@@ -762,6 +762,16 @@ Breaks: none for Design A. TB5 changes one handler's shape (below).
   Check: `List strip select=one, on:change=Picked` builds
   `Handler::Picked(usize)`, and a tap on the third row hands it 2.
   GAP, confidence medium.
+  - BUILT 2026-12-15 (the user: yes to "a List's handlers carry the
+    key"; todo-tree.md, "The third build"): the key, not the place, and
+    under `many` too. Every handler of a List whose `repeat` has `by`
+    carries the row's key first: its own `on:change=` and
+    `on:activate=`, and each line in a row. `change` is raised on the
+    row now, as a Tree's is. BREAKS: `Handler::X(row)` of a List's row
+    and `Handler::X` of a List's own line are `Handler::X(ItemKey)`; a
+    List's name no longer hears its `change`. A List with no `by` keeps
+    the row's number. Changed for it: Storvald's `OpenRecent` and
+    `PickSkill`.
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **TB6: The mouse wheel does not pan a strip.**
   REFERENCE, "Scroll": "The mouse wheel does not pan a Scroll yet (it

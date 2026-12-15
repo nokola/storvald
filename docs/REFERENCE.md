@@ -2562,7 +2562,9 @@ fn task(id: i64, title: &str, done: bool) -> Item {
   `Handler::CellPicked(row)`; a signal with a value raised there gives
   `Handler::Dimmed(row, on)`. `Runtime::row_of(&page, node)` gives the
   place from a node. A name written in a row and outside one is refused
-  where the build writes the page's code (one name, one variant).
+  where the build writes the page's code (one name, one variant). In a
+  `List`'s or a `Tree`'s row it carries the row's key in place of the
+  number ("List", "Tree").
 - **A repeat's name knows its rows.** The build writes `NAMES.tasks` as a
   `RepeatNames` that holds the names of one row: a row that is a widget
   gives that widget's names (`RepeatNames<TaskRowNames>`), any other row
@@ -2606,13 +2608,12 @@ List picker select=many, spacing=4 {
 ```
 
 ```rust
-    // A tap on a row: `Change` on the List when the selection changed,
-    // then `Activate` on the row. The row's key says which item it was.
+    // A tap on a row: `Change` when the selection changed, then
+    // `Activate`, both on the row. Its key says which item it was.
     let first_row: NodeId = host.rt.items(&host.page, tasks)[0];
     for ev in host.tap(first_row, 1.0) {
         match ev.kind {
-            EventKind::Change(_) => assert_eq!(host.page.handler_name(&ev), Some("picker")),
-            EventKind::Activate => assert_eq!(host.rt.item_key(&host.page, ev.node), Some(&ItemKey::Int(1))),
+            EventKind::Change(_) | EventKind::Activate => assert_eq!(host.rt.item_key(&host.page, ev.node), Some(&ItemKey::Int(1))),
             _ => {}
         }
     }
@@ -2729,12 +2730,14 @@ List picker select=many, spacing=4 {
 
   - **One node** inside, the row's body, with `when` lines beside it. A
     `when selected` (or `focused`, `held`) there answers the ROW's
-    state, and names the nodes inside by their names. A word with no
-    name before it (`when selected background=#2C2F38`) is written on
-    that one node, not on the row: a look for the row's whole box goes
-    on the row's own line (`ListItem title=$item.title { when selected
-    background=#2C2F38 }`). Either takes the place of the row's default
-    look for that state.
+    state. A word with no name before it is the row's (`when selected
+    background=#2C2F38` colors the row from edge to edge); a word with
+    a name is that node's (`title.bold=true`), the body's own name too.
+    Either takes the place of the row's default look for that state. A
+    `when` on the row's own line wins where both write one property.
+    In a List with a template a layout, a word with no name is refused
+    (G9019): the row is one box for every layout, so its looks go on the
+    row's line.
   - **A row's words**: the ones the template declares (`title=`) go to
     the template; a word a `ListItem` takes itself (`padding=`,
     `background=`) stays on the row. A word that is neither is an
@@ -2743,8 +2746,8 @@ List picker select=many, spacing=4 {
   - **A row that writes its body keeps it**: a template is for the rows
     with none.
   - **A handler's name inside a template is the page's**, as on any
-    line of the page, and it carries the row first: `Button close
-    on:activate=Closed` gives `Handler::Closed(row)`.
+    line of the page, and it carries the row's key first: `Button close
+    on:activate=Closed` gives `Handler::Closed(key)`.
   - **Names inside a template are the template's own.** Its `when`
     lines use them; the build writes no name for them. Code reaches a
     row's parts through the row's words.
@@ -2823,15 +2826,22 @@ List picker select=many, spacing=4 {
   (`rt.set_prop(list, prop::SELECT, Select::Many)`): the next tap follows it at
   once, and at the next `tick` the selection does too: `off` lets every
   row go, `one` keeps the first selected row in the List's order.
-- **One handler on the List**: `List picker on:activate=pick` — a row
-  that names no `on:activate=` of its own reports `pick`, and the event
-  still carries the row (`item_key` gives its key).
+- **One handler on the List**: `List picker on:activate=Open,
+  on:change=Picked` — a row that names no `on:` line of its own answers
+  with its List's.
+- **Handlers carry the row's key**, the value its `repeat`'s `by` names:
+  `on:activate=Open` is `Handler::Open(ItemKey)`, `on:change=Picked` is
+  `Handler::Picked(ItemKey)` (the row whose press changed the selection),
+  and every `on:` line written inside a `ListItem` carries the key
+  first, then the value its event has. A List whose `repeat` has no `by`
+  has no keys: what is written in its rows carries the row's number, as
+  in any `repeat`, and the List's own lines carry nothing.
 - **Gestures** (user call, 2026-07-15): tap or Enter/Space on an item
   ALWAYS fires `activate` on the row; selection is the mode's side effect
   — `one` selects it (tapping the selected item never deselects — radio
   doctrine; clearing comes from code), `many` toggles it, `off` nothing.
-  `change` fires on the List only when the selection actually changed
-  (changed means CHANGED). A write from code fires no event:
+  `change` fires, on the row too, only when the selection actually
+  changed (changed means CHANGED). A write from code fires no event:
   `set_selected` answers whether the selection changed. The
   cursor follows the tap; an arrow moves it to the nearest box that takes
   the keyboard in that direction: the next row, or a `Button` among the
@@ -3094,11 +3104,11 @@ with every folder open, and hears each tap with the row's key:
 - **`indent=`** on the Tree is how far a level moves a row's content
   in, in epx (16 when not written). Only the content moves: the row's
   own box keeps the Tree's width.
-- **A row lit edge to edge** has its `when` lines on the `TreeItem`
-  line, which may have them and a template both: `TreeItem
-  level=$item.level, title=$item.title { when selected
-  background=#2C2F38 }`. A `when` inside the `template` writes the
-  template's body, and that starts after the indent.
+- **A row is lit edge to edge** by a word with no name before it in a
+  `when` of the `template`, or of the `TreeItem` line: `when selected
+  background=#2C2F38` is the row's, and the row's box starts at the
+  Tree's left edge. The template's own node starts after the indent: to
+  color that alone, name it (`when selected card.background=#2C2F38`).
 - **A row opens, unless it says `leaf=true`.** `leaf` is a state as
   well, as `selected` is: `when leaf` answers a row that does not open
   (a file among folders), and `when opened` a row that is open. Both

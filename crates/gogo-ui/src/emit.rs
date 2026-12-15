@@ -107,10 +107,10 @@ struct HandlerVariant {
     /// a line inside a `Tab`: it carries the tab first, as this enum
     /// (`Handler::TabClosed(Tab)`), in place of a row's number.
     tab: Option<String>,
-    /// The variant is a `Tree`'s (`on:change=`, `on:open=`,
-    /// `on:activate=`) or comes from a line inside a `TreeItem`: it
-    /// carries the row's key first (`Handler::FilePressed(ItemKey)`), in
-    /// place of a row's number.
+    /// The variant is a `List`'s or a `Tree`'s (`on:change=`,
+    /// `on:open=`, `on:activate=`) or comes from a line inside one of
+    /// its rows: it carries the row's key first
+    /// (`Handler::FilePressed(ItemKey)`), in place of a row's number.
     takes_key: bool,
 }
 
@@ -158,7 +158,7 @@ fn add_variant(list: &mut Vec<HandlerVariant>, h: HandlerVariant, level: &str) -
                 let ty: String = v.ty.clone().map_or("no value".to_string(), |t| format!("`{t}`"));
                 match &v.tab {
                     Some(tab) => format!("{ty} with a tab (`{tab}`)"),
-                    None if v.takes_key => format!("{ty} with a Tree's row's key"),
+                    None if v.takes_key => format!("{ty} with a row's key"),
                     None if v.in_row => format!("{ty} with a row"),
                     None => ty,
                 }
@@ -268,28 +268,41 @@ fn with_tab(page: &Page, mut variant: HandlerVariant, tabs: Option<NodeId>) -> H
     variant
 }
 
-/// Whether a handler on `node` under `event` carries the key of a
-/// Tree's row: the `Tree` itself for `on:change=`, `on:open=` and
-/// `on:activate=` (each is reported on a row), and any node that is a
-/// `TreeItem` or sits in one.
+/// Whether a handler on `node` under `event` carries the key of a List's
+/// or a Tree's row: the `List` or the `Tree` itself for `on:change=`,
+/// `on:open=` and `on:activate=` (each is reported on a row), and any
+/// node that is a `ListItem` or a `TreeItem`, or sits in one.
 ///
-/// Needed so every handler of a Tree's row says WHICH row, by the key
-/// the row's item gave it (`Handler::FilePressed(ItemKey)`): a row's
-/// number changes when a folder above it opens, its key does not.
+/// Needed so every handler of a row says WHICH item, by the key the item
+/// gave it (`Handler::FilePressed(ItemKey)`): a row is given another item
+/// when the items change or the List scrolls, and its number then says
+/// nothing about the item.
+///
+/// A List whose `repeat` has no `by` has no keys: its rows' handlers
+/// carry the row's number, as any `repeat`'s do.
 fn takes_row_key(page: &Page, node: NodeId, event: &str) -> bool {
-    if page.nodes[node].kind == Kind::Tree {
-        return matches!(event, "change" | "open" | "activate");
+    match page.nodes[node].kind {
+        Kind::Tree => return matches!(event, "change" | "open" | "activate"),
+        Kind::List => return matches!(event, "change" | "activate") && page.repeats.iter().any(|r| rows_have_keys(page, r.node) && crate::runtime::row_holder_above(page, r.node) == Some(node)),
+        _ => {}
     }
     let mut at: NodeId = node;
     while at != NO_NODE {
         match page.nodes[at].kind {
             Kind::TreeItem => return true,
-            // A node of the Tree's own body, beside its rows.
-            Kind::Tree => return false,
+            Kind::ListItem => return rows_have_keys(page, page.declared_parent(at)),
+            // A node of the List's own body, beside its rows.
+            Kind::Tree | Kind::List => return false,
             _ => at = page.declared_parent(at),
         }
     }
     false
+}
+
+/// Whether the rows of `repeat` are a List's or a Tree's, known by their
+/// items' keys.
+fn rows_have_keys(page: &Page, repeat: NodeId) -> bool {
+    page.repeats.iter().any(|r| r.node == repeat && r.keyed) && crate::runtime::row_holder_above(page, repeat).is_some_and(|holder| page.nodes[holder].kind.selects_rows())
 }
 
 /// `variant` with the row's key first, in place of a row's number, when
@@ -458,7 +471,7 @@ fn page_handlers(page: &Page, code: &WidgetCode<'_>, pages: &[(String, Vec<Signa
         for slot in &rows.slots {
             for (decl, wire) in wiring_of(page, slot.root, code) {
                 if let Some(v) = wired_variant(page, wire, &decl, true) {
-                    add_variant(&mut list, with_key(v, rows.is_tree_row), "the page")?;
+                    add_variant(&mut list, with_key(v, rows.takes_key), "the page")?;
                 }
             }
         }
@@ -561,7 +574,7 @@ fn from_tab_event_arms(list: &[HandlerVariant], enum_name: &str, indent: &str) -
 }
 
 /// The arms of `from_key_event` for the variants of `list` that carry a
-/// Tree's row's key: `"name" => Some(E::V(key))`, or with the value the
+/// row's key: `"name" => Some(E::V(key))`, or with the value the
 /// event carries after the key.
 fn from_key_event_arms(list: &[HandlerVariant], enum_name: &str, indent: &str) -> String {
     let mut s = String::new();
@@ -583,7 +596,7 @@ fn from_key_event_arms(list: &[HandlerVariant], enum_name: &str, indent: &str) -
     s
 }
 
-/// The handler names of `list` that carry a Tree's row's key, as a Rust
+/// The handler names of `list` that carry a row's key, as a Rust
 /// slice (`TAKES_KEY`).
 fn key_names(list: &[HandlerVariant]) -> Vec<String> {
     list.iter().filter(|h| h.from_event && h.takes_key).map(|h| format!("{:?}", h.name)).collect()
@@ -1821,7 +1834,7 @@ pub fn emit_rust_among(page: &Page, module: &str, code: &WidgetCode<'_>, pages: 
     }
     let key_arms: String = from_key_event_arms(&handlers, "Handler", "                ");
     if !key_arms.is_empty() {
-        out.push_str(&format!("\n        /// The variant named `name`, a `Tree`'s or written in a `TreeItem`: the row's key first, then the value `kind` carries when it carries one.\n        #[allow(unused_variables)]\n        pub fn from_key_event(name: &str, kind: &gogo_ui::EventKind, key: gogo_ui::ItemKey) -> Option<Handler> {{\n            match name {{\n{key_arms}                _ => None,\n            }}\n        }}\n"));
+        out.push_str(&format!("\n        /// The variant named `name`, a `List`'s or a `Tree`'s or written in a row of one: the row's key first, then the value `kind` carries when it carries one.\n        #[allow(unused_variables)]\n        pub fn from_key_event(name: &str, kind: &gogo_ui::EventKind, key: gogo_ui::ItemKey) -> Option<Handler> {{\n            match name {{\n{key_arms}                _ => None,\n            }}\n        }}\n"));
     }
     out.push_str("    }\n\n");
     out.push_str("    impl gogo_ui::HandlerName for Handler {\n");
@@ -2457,9 +2470,9 @@ struct CodeRows {
     /// The instances with code of one row, below the row's names; their
     /// roots are the template's.
     slots: Vec<CodeSlot>,
-    /// The repeat is a Tree's: a signal of a row reaches the page with
+    /// The repeat is a List's or a Tree's: a signal of a row reaches the page with
     /// the row's key first, where another repeat's has the row's place.
-    is_tree_row: bool,
+    takes_key: bool,
 }
 
 /// The names of one row of `repeat` below the row's root (`prefix` is
@@ -2490,12 +2503,12 @@ fn code_rows(page: &Page, code: &WidgetCode<'_>) -> Result<Vec<CodeRows>, String
             continue;
         }
         let name: String = page.str(page.nodes[repeat].name).to_string();
-        let is_tree_row: bool = crate::runtime::tree_above(page, repeat).is_some();
+        let takes_key: bool = rows_have_keys(page, repeat);
         let joined: String = name.replace('/', "_");
         let pascal: String = pascal_case(&joined);
         let root_suffix: String = if matches!(node_entry(page, template), NameEntry::Surface(..)) { ".node()".to_string() } else { String::new() };
         let slot_struct: String = row_type(&row_shape(page, repeat)?);
-        out.push(CodeRows { field: snake_case(&joined), repeat_names: name.split('/').map(field_name).collect::<Vec<String>>().join("."), slot_struct, row_struct: format!("{pascal}Widgets"), root_suffix, repeat_name: name, slots, is_tree_row });
+        out.push(CodeRows { field: snake_case(&joined), repeat_names: name.split('/').map(field_name).collect::<Vec<String>>().join("."), slot_struct, row_struct: format!("{pascal}Widgets"), root_suffix, repeat_name: name, slots, takes_key });
     }
     Ok(out)
 }
@@ -2506,30 +2519,30 @@ fn code_rows(page: &Page, code: &WidgetCode<'_>) -> Result<Vec<CodeRows>, String
 fn emit_row_widgets(page: &Page, row: &CodeRows, code: &WidgetCode<'_>) -> String {
     let mut s = String::new();
     s.push_str(&format!("\n    /// The widgets with code in one row of `repeat {}`, the row's names and its place among the rows.\n    pub struct {} {{\n        pub names: {},\n        /// The row's place among the rows `repeat {}` made.\n        pub row: usize,\n", row.repeat_name, row.row_struct, row.slot_struct, row.repeat_name));
-    // A Tree's row tells the page its key. Kept on the row so a signal
+    // A List's or a Tree's row tells the page its key. Kept on the row so a signal
     // costs one copy of it: the row's item is asked for its key at each
     // event, and the key is copied here only when it is another one.
-    if row.is_tree_row {
+    if row.takes_key {
         s.push_str("        /// The key of the item the row showed at its last event.\n        pub key: gogo_ui::ItemKey,\n");
     }
     for slot in &row.slots {
         s.push_str(&format!("        pub {}: {},\n", slot.field, slot.path));
     }
     s.push_str(&format!("    }}\n\n    impl {} {{\n        /// Every instance of the row `names` names, the `row`-th the repeat made.\n        pub fn new(row: usize, names: &{}) -> {} {{\n            {} {{\n                names: *names,\n                row,\n", row.row_struct, row.slot_struct, row.row_struct, row.row_struct));
-    if row.is_tree_row {
+    if row.takes_key {
         s.push_str("                key: gogo_ui::ItemKey::Int(0),\n");
     }
     for slot in &row.slots {
         s.push_str(&format!("                {}: <{} as gogo_ui::Widget>::new(&names.{}),\n", slot.field, slot.path, slot.names));
     }
     s.push_str("            }\n        }\n    }\n\n");
-    let carried: &str = if row.is_tree_row { "key.clone()" } else { "row" };
+    let carried: &str = if row.takes_key { "key.clone()" } else { "row" };
     let arms = |slot: &CodeSlot| signal_arms(page, slot, code, &|name, _is_emit, value| Some(page_call(name, value, Some(carried))), "super::", "                    ");
     let stop: String = format!("self.names.root{}", row.root_suffix);
     let body: String = route_body(&row.slots, "self.names", Some(&stop), &arms, "            ");
     // The row's place goes only into what reaches the page: with no signal
     // that does, `heard` and the place stay unused (see `emit_page_widgets`).
-    if body.contains("heard") && row.is_tree_row {
+    if body.contains("heard") && row.takes_key {
         s.push_str(&format!("    impl gogo_ui::WidgetSet<Handler> for {} {{\n        fn route(&mut self, page: &mut gogo_ui::Page, rt: &mut gogo_ui::Runtime, event: &gogo_ui::Event, heard: &mut dyn FnMut(Handler)) -> bool {{\n            match rt.item_key(page, self.names.root{}) {{\n                Some(now) if *now != self.key => self.key = now.clone(),\n                Some(_) => {{}}\n                None => return false,\n            }}\n            let key: &gogo_ui::ItemKey = &self.key;\n", row.row_struct, row.root_suffix));
     } else if body.contains("heard") {
         s.push_str(&format!("    impl gogo_ui::WidgetSet<Handler> for {} {{\n        fn route(&mut self, page: &mut gogo_ui::Page, rt: &mut gogo_ui::Runtime, event: &gogo_ui::Event, heard: &mut dyn FnMut(Handler)) -> bool {{\n            let row: usize = self.row;\n", row.row_struct));
@@ -2753,7 +2766,7 @@ pub fn emit_widget_code(pages: &[(&str, &Page)], code: &WidgetCode<'_>) -> Resul
         }
         let key_arms: String = from_key_event_arms(&handlers, &handler_enum, "            ");
         if !key_arms.is_empty() {
-            out.push_str(&format!("\n    /// The variant named `name`, of the widget's own `Tree` or written in a `TreeItem` of it: the row's key first, then the value `kind` carries when it carries one.\n    #[allow(unused_variables)]\n    pub fn from_key_event(name: &str, kind: &gogo_ui::EventKind, key: gogo_ui::ItemKey) -> Option<{handler_enum}> {{\n        match name {{\n{key_arms}            _ => None,\n        }}\n    }}\n"));
+            out.push_str(&format!("\n    /// The variant named `name`, of the widget's own `List` or `Tree` or written in a row of it: the row's key first, then the value `kind` carries when it carries one.\n    #[allow(unused_variables)]\n    pub fn from_key_event(name: &str, kind: &gogo_ui::EventKind, key: gogo_ui::ItemKey) -> Option<{handler_enum}> {{\n        match name {{\n{key_arms}            _ => None,\n        }}\n    }}\n"));
         }
         out.push_str("}\n\n");
         // The signals its own nodes raise straight out (`emit(<signal>)`).

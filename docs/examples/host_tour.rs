@@ -370,13 +370,12 @@ fn list_tour() {
     assert!(refused.is_err());
     assert_eq!(host.rt.items(&host.page, tasks).len(), 2);
 
-    // A tap on a row: `Change` on the List when the selection changed,
-    // then `Activate` on the row. The row's key says which item it was.
+    // A tap on a row: `Change` when the selection changed, then
+    // `Activate`, both on the row. Its key says which item it was.
     let first_row: NodeId = host.rt.items(&host.page, tasks)[0];
     for ev in host.tap(first_row, 1.0) {
         match ev.kind {
-            EventKind::Change(_) => assert_eq!(host.page.handler_name(&ev), Some("picker")),
-            EventKind::Activate => assert_eq!(host.rt.item_key(&host.page, ev.node), Some(&ItemKey::Int(1))),
+            EventKind::Change(_) | EventKind::Activate => assert_eq!(host.rt.item_key(&host.page, ev.node), Some(&ItemKey::Int(1))),
             _ => {}
         }
     }

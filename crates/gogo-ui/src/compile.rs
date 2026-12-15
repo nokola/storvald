@@ -324,6 +324,14 @@ struct WhenTmp {
     /// Carried in by a style — a node's own block overriding it per
     /// state is the normal pattern, never a duplicate (GPAR94).
     styled: bool,
+    /// Written in a row's `template`. The row's own `when` of the same
+    /// state wins where both write one property, and takes nothing else
+    /// of the template's away.
+    template: bool,
+    /// A template's bare words (`when selected background=$pick`): the
+    /// row's, so the block moves from the template's body to the row
+    /// once the row's children are built.
+    to_row: bool,
 }
 
 /// A node before it has an arena slot.
@@ -7147,8 +7155,15 @@ impl<'a> Compiler<'a> {
                     if !poses_own_body {
                         // A `for=` widget's scope responses answer the
                         // hosting control.
-                        if let Some(mut tw) = self.when(w, t.node.kind) {
+                        // In a row's template a bare word is the row's,
+                        // so it is read as a word of the row's kind.
+                        let kind: Kind = def.host.filter(|_| def.template.is_some()).unwrap_or(t.node.kind);
+                        if let Some(mut tw) = self.when(w, kind) {
                             tw.host = def.host.is_some();
+                            tw.template = def.template.is_some();
+                            if let Some(show) = &def.template {
+                                self.lift_row_words(&mut t, &mut tw, show);
+                            }
                             t.whens.push(tw);
                         }
                         continue;
@@ -8280,7 +8295,13 @@ impl<'a> Compiler<'a> {
                     tmp.children.push(child);
                 }
                 AstItem::Node(c) => {
-                    let child = self.node(c, Some(kind), None);
+                    let mut child = self.node(c, Some(kind), None);
+                    // What a template's `when` writes on the row itself.
+                    if kind.is_row() && child.whens.iter().any(|w| w.to_row) {
+                        let (to_row, own): (Vec<WhenTmp>, Vec<WhenTmp>) = std::mem::take(&mut child.whens).into_iter().partition(|w| w.to_row);
+                        child.whens = own;
+                        tmp.whens.extend(to_row);
+                    }
                     tmp.children.push(child);
                     // A box the Label's sentence writes more than once: a
                     // copy for each place after the first (`save#2`, …),
@@ -9787,6 +9808,33 @@ impl<'a> Compiler<'a> {
         }
     }
 
+    /// Takes the bare words of `when`, a block of a row's `template`,
+    /// out of it and leaves them on `body` as a block for the row
+    /// (`WhenTmp::to_row`). The words that name a node inside
+    /// (`title.bold=true`) stay.
+    ///
+    /// Needed because the row is the box a reader means by `when
+    /// selected background=$pick`: the template's body can be smaller (a
+    /// `TreeItem`'s starts after its indent).
+    ///
+    /// Refuses bare words in a template for one layout: the row is the
+    /// same box in every layout, so the look would show in each.
+    fn lift_row_words(&mut self, body: &mut TmpNode, when: &mut WhenTmp, show: &TemplateShow) {
+        if when.props.is_empty() {
+            return;
+        }
+        let line: u32 = when.line;
+        if show.shown_for.is_some() || !show.hidden_for.is_empty() {
+            self.error("G9019", line, "a word with no name before it in a template's `when` is the ROW's, and the row is one box for every layout of this List — write the `when` on the row's own line for every layout, or name the node it changes for this layout alone (`when selected card.background = …`)");
+            return;
+        }
+        let covers: bool = when.props.iter().any(|p| p.key == PropKey::Background) && body.props.iter().any(|p| p.key == PropKey::Background);
+        if covers {
+            self.warning("G9019", line, "`background=` here is the row's, and the template's node has a `background=` of its own that is drawn over it — name the node (`when selected card.background = …`), or take its own background off");
+        }
+        body.whens.push(WhenTmp { state: when.state, line, props: std::mem::take(&mut when.props), descendants: Vec::new(), host: false, styled: true, template: true, to_row: true });
+    }
+
     /// Makes the root `t` of a template's body show by its List's layout:
     /// gone unless the List's state for its layout is on
     /// (`TemplateShow::shown_for`), or gone while one of the other
@@ -9805,11 +9853,11 @@ impl<'a> Compiler<'a> {
         if let Some(layout) = &show.shown_for {
             t.props.push(word(Visibility::Gone));
             let state: StrId = self.intern(&layout_state_name(layout));
-            t.whens.push(WhenTmp { state: State::Custom(state), line, props: vec![word(Visibility::Visible)], descendants: Vec::new(), host: false, styled: true });
+            t.whens.push(WhenTmp { state: State::Custom(state), line, props: vec![word(Visibility::Visible)], descendants: Vec::new(), host: false, styled: true, template: false, to_row: false });
         }
         for layout in &show.hidden_for {
             let state: StrId = self.intern(&layout_state_name(layout));
-            t.whens.push(WhenTmp { state: State::Custom(state), line, props: vec![word(Visibility::Gone)], descendants: Vec::new(), host: false, styled: true });
+            t.whens.push(WhenTmp { state: State::Custom(state), line, props: vec![word(Visibility::Gone)], descendants: Vec::new(), host: false, styled: true, template: false, to_row: false });
         }
     }
 
@@ -9879,7 +9927,7 @@ impl<'a> Compiler<'a> {
                 }
             }
         }
-        Some(WhenTmp { state, line: w.line, props, descendants, host: false, styled: false })
+        Some(WhenTmp { state, line: w.line, props, descendants, host: false, styled: false, template: false, to_row: false })
     }
 
     // ----- placement ------------------------------------------------------
@@ -10315,7 +10363,7 @@ impl<'a> Compiler<'a> {
                     // each keep their own line for the later-line tie-break.
                     match self.node_whens[id].iter_mut().find(|w| w.state == state && w.line == line) {
                         Some(w) => w.props.push(prop),
-                        None => self.node_whens[id].push(WhenTmp { state, line, props: vec![prop], descendants: Vec::new(), host: false, styled: default_pose }),
+                        None => self.node_whens[id].push(WhenTmp { state, line, props: vec![prop], descendants: Vec::new(), host: false, styled: default_pose, template: false, to_row: false }),
                     }
                 }
             }
@@ -10444,14 +10492,19 @@ impl<'a> Compiler<'a> {
                     // checkbox lit the first one's mark, todo-bugs.md #7).
                     let owner_id: NodeId = NodeId::from_index(owner);
                     let target = (owner + 1..self.page.nodes.len()).find(|i| self.page.is_under(NodeId::from_index(*i), owner_id) && named(i))
-                        .or_else(|| (0..self.page.nodes.len()).find(|i| *i != owner && named(i)));
+                        .or_else(|| (0..self.page.nodes.len()).find(|i| *i != owner && named(i)))
+                        // The node itself, named in a `when` that answers
+                        // the control around it (`when selected
+                        // card.opacity=0.5` beside `Row card` in a row's
+                        // template).
+                        .or_else(|| (w.host && named(&owner)).then_some(owner));
                     match target {
                         // The word check a node line gets, now that the
                         // target's kind is known. Needed so a misspelled
                         // response is a build error, not a silently dead
                         // line (docs/todo-gogo-parity.md GPAR82).
                         Some(t) if !self.check_prop_kind(&word, prop.key, self.page.nodes[t].kind, line, true) => {}
-                        Some(t) => moved.push((t, owner, WhenTmp { state: w.state, line: w.line, props: vec![prop], descendants: Vec::new(), host: w.host, styled: w.styled })),
+                        Some(t) => moved.push((t, owner, WhenTmp { state: w.state, line: w.line, props: vec![prop], descendants: Vec::new(), host: w.host, styled: w.styled, template: w.template, to_row: false })),
                         None => {
                             let line = self.page.nodes[owner].line;
                             self.error("G0060", line, format!("`when … {name}.…`: no node named `{name}`"));
@@ -10568,7 +10621,7 @@ impl<'a> Compiler<'a> {
         let mut authored: Vec<(NodeId, State)> = Vec::new();
         for (i, list) in whens.iter().enumerate() {
             for (j, w) in list.iter().enumerate() {
-                if !w.host {
+                if !w.host && !w.template {
                     let owner = if of[i][j] == NO_NODE { NodeId::from_index(i) } else { of[i][j] };
                     authored.push((owner, w.state));
                 }
@@ -10609,13 +10662,13 @@ impl<'a> Compiler<'a> {
             let mut order: Vec<usize> = (0..list.len()).collect();
             order.sort_by_key(|j| {
                 let w: &WhenTmp = &list[*j];
-                let origin: u8 = if w.styled && w.line == 0 { 0 } else if w.styled { 1 } else { 2 };
+                let origin: u8 = if w.template || (w.styled && w.line == 0) { 0 } else if w.styled { 1 } else { 2 };
                 (w.state.priority(), origin, if origin == 2 { w.line } else { 0 })
             });
             let mut list: Vec<Option<WhenTmp>> = list.into_iter().map(Some).collect();
             for j in order {
                 let Some(w) = list[j].take() else { continue };
-                if w.host && authored.contains(&(of[i][j], w.state)) {
+                if w.host && !w.template && authored.contains(&(of[i][j], w.state)) {
                     continue;
                 }
                 if w.host {

@@ -205,15 +205,9 @@ impl Page<AppState> for HomePage {
                 };
                 host.ui.set_text(NAMES.note, &note);
             }
-            // A row's key is its project's path. The number the handler
-            // carries is the row's place in the order the rows were
-            // made, which is not its place in the list once a project
-            // has moved to the top.
-            Handler::OpenRecent(_) => {
-                if let Some(ItemKey::Str(path)) = host.ui.row_key(event.node).cloned() {
-                    self.open_project(host, PathBuf::from(path));
-                }
-            }
+            // A row's key is its project's path.
+            Handler::OpenRecent(ItemKey::Str(path)) => self.open_project(host, PathBuf::from(path)),
+            Handler::OpenRecent(ItemKey::Int(_)) => {}
         }
     }
 

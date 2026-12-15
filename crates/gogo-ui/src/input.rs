@@ -678,6 +678,8 @@ impl Page {
             EventKind::Change(Value::VBool(_)) => self.nodes[event.node].kind == Kind::Button,
             EventKind::Change(Value::VPick(_)) => matches!(self.nodes[event.node].kind, Kind::Radio | Kind::Tab),
             EventKind::Close | EventKind::Open(_) => true,
+            // A List's new selection, told on the row that changed it.
+            EventKind::Change(Value::VIdent(_)) if self.nodes[event.node].kind == Kind::ListItem => true,
             _ => matches!(self.nodes[event.node].kind, Kind::Tab | Kind::TreeItem),
         }
     }
@@ -2454,7 +2456,7 @@ impl Input {
             Key::Char('a' | 'A') if mods.ctrl && matches!(focus_kind, Some(Kind::ListItem | Kind::TreeItem)) => {
                 let f = self.focus.unwrap();
                 if hears_keys(page, rt, f) && let Some(list) = list_ancestor(page, f) && rt.selects_many(page, list) && rt.pick_all(page, list) {
-                    self.push_row_change(page, rt, list, f, &mut events);
+                    self.push_row_change(page, rt, f, &mut events);
                 }
                 return events;
             }
@@ -2792,12 +2794,12 @@ impl Input {
     /// Selection is the mode's side effect (spec §5, the List owns it):
     /// `one` selects — never deselects by tap — `many` toggles, `off`
     /// nothing. `change` first, then the row's `activate` (the
-    /// toggling-surface order). A List raises its `change` on itself.
+    /// toggling-surface order).
     ///
     /// A Tree's row that is no leaf also opens or closes, between the
-    /// two: `open` with its new side. A Tree raises all three on the
-    /// ROW, so each one's handler carries the row's key; a row with no
-    /// `on:` line of its own answers with its Tree's.
+    /// two: `open` with its new side. All three are raised on the ROW,
+    /// so each one's handler carries the row's key; a row with no `on:`
+    /// line of its own answers with its List's or its Tree's.
     ///
     /// Under `select=many` a MOUSE picks as a file list's does (`how`):
     /// a plain click picks the row alone, Ctrl flips it, Shift picks
@@ -2825,7 +2827,7 @@ impl Input {
                 _ => rt.item_key(page, row).cloned().map(|key| (list, key)),
             };
             if is_changed {
-                self.push_row_change(page, rt, list, row, events);
+                self.push_row_change(page, rt, row, events);
             }
         }
         if matches!(how, RowPick::FlipOnly | RowPick::Range { .. }) {
@@ -2838,11 +2840,10 @@ impl Input {
     }
 
     /// Raises the `change` of a selection that changed with the row
-    /// `row`: on the List for a List's row, on the row for a Tree's, so
-    /// its handler carries the row's key.
-    fn push_row_change(&mut self, page: &Page, rt: &mut Runtime, list: NodeId, row: NodeId, events: &mut EventList) {
-        let on: NodeId = if page.nodes[row].kind == Kind::TreeItem { row } else { list };
-        self.push_event(page, rt, events, on, EventKind::Change(Value::VIdent(page.nodes[row].name)), event_action(page, on, "change"));
+    /// `row`, on the row, so its handler carries the row's key. A row
+    /// with no `on:change=` of its own answers with its List's.
+    fn push_row_change(&mut self, page: &Page, rt: &mut Runtime, row: NodeId, events: &mut EventList) {
+        self.push_event(page, rt, events, row, EventKind::Change(Value::VIdent(page.nodes[row].name)), event_action(page, row, "change"));
     }
 
     /// After a key with Shift moved the keyboard's cursor from `from`
@@ -2862,7 +2863,7 @@ impl Input {
         let is_changed: bool = rt.pick_range(page, list, &anchor, to, false);
         self.range_anchor = Some((list, anchor));
         if is_changed {
-            self.push_row_change(page, rt, list, to, events);
+            self.push_row_change(page, rt, to, events);
         }
     }
 

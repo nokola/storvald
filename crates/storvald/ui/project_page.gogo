@@ -24,20 +24,17 @@ View projectPage background=$back {
                     }
                     when opened arrow.text="v"
                     when leaf arrow.visibility=space_only
+                    // The row's own looks, from edge to edge. A press
+                    // looks picked at once.
+                    when hovered background=$hover
+                    when selected background=$pick
+                    when held background=$pick
                 }
                 empty {
                     Column padding=10 { Label noFiles text="This folder is empty.", font_size=13, font_color=$dim }
                 }
                 repeat rows by $item.path {
-                    // Written on the row, not in the template: the
-                    // template's body starts after the row's indent, the
-                    // row at the tree's left edge. A press looks picked
-                    // at once.
-                    TreeItem level=$item.level, leaf=$item.is_file, title=$item.name {
-                        when hovered background=$hover
-                        when selected background=$pick
-                        when held background=$pick
-                    }
+                    TreeItem level=$item.level, leaf=$item.is_file, title=$item.name
                 }
             }
         }

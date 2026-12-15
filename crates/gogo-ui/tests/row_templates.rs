@@ -8,7 +8,7 @@ use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{Kind, NodeId, Page, PropKey, Value};
 use gogo_ui::prop;
 use gogo_ui::runtime::{Item, ItemKey, ItemValue, Runtime};
-use gogo_ui::{ArrangementId, BASE, KeptFrame, PointEpx};
+use gogo_ui::{ArrangementId, BASE, Color_Straight_Srgb_4xU8_RGBA, KeptFrame, PointEpx};
 
 const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
 
@@ -139,6 +139,46 @@ fn a_templates_when_answers_the_rows_state() {
     assert!(bold(&fx, 1), "the picked row's title is bold");
     assert!(!bold(&fx, 0) && !bold(&fx, 2));
     assert_eq!(fx.kept.look().prop(&fx.page, fx.rows[1], PropKey::Background), None, "no default fill: the template says how a picked row looks");
+}
+
+/// A word with no name before it in a template's `when` is the row's; a
+/// name is a node inside. The row's own `when` for the same state wins
+/// where both write one property, and the template's other words stand.
+///
+/// Red when the bare word lands on the template's node, and when a
+/// `when` on the row's line takes the template's `title.bold` away.
+#[test]
+fn a_templates_bare_word_is_the_rows() {
+    let page = |row: &str| -> String {
+        format!(
+            "View v {{
+    List picker width=fill, height=fill {{
+        template ListItem $title=\"\" {{
+            Row card {{ Label title text=$title }}
+            when selected background=#112233FF, title.bold=true, card.opacity=0.5
+        }}
+        empty {{ }}
+        repeat rows by $item.id {{
+            ListItem title=$item.title {{ {row} }}
+        }}
+    }}
+}}
+"
+        )
+    };
+    for (row, background) in [("", [0x11, 0x22, 0x33, 0xFF]), ("when selected background=#445566FF", [0x44, 0x55, 0x66, 0xFF])] {
+        let mut fx = Fx::new(&page(row), 3);
+        fx.rt.set_selected(&fx.page, fx.picker, &[ItemKey::Int(2)]).unwrap();
+        fx.frame();
+        let look = fx.kept.look();
+        let card: NodeId = fx.bodies(fx.rows[1])[0];
+        let title: NodeId = fx.first(fx.rows[1], Kind::Label);
+        assert_eq!(look.prop(&fx.page, fx.rows[1], PropKey::Background), Some(Value::VColor(Color_Straight_Srgb_4xU8_RGBA(background))), "`{row}`: the row has the color");
+        assert_eq!(look.prop(&fx.page, card, PropKey::Background), None, "`{row}`: the template's node has none");
+        assert_eq!(look.prop(&fx.page, card, PropKey::Opacity), Some(Value::VNum(0.5)), "`{row}`: the template's own node goes by its name");
+        assert_eq!(look.prop(&fx.page, title, PropKey::Bold), Some(Value::VBool(true)), "`{row}`: the title is bold");
+        assert_eq!(look.prop(&fx.page, fx.rows[0], PropKey::Background), None, "a row not picked has no color");
+    }
 }
 
 /// Two templates, one a layout: a row shows the body of the layout its
@@ -284,6 +324,10 @@ fn the_build_refuses_a_wrong_template() {
     refused(list("template ListItem for_layout=Row { Label text=\"a\" }", "ListItem", "Row") + "when side { picker.layout = Flow }\n", "no template is for `Flow`");
     // The node of a template a layout takes no `visibility=`.
     refused(list("template ListItem for_layout=Row { Label text=\"a\", visibility=space_only }", "ListItem", "Row"), "takes no `visibility=`");
+    // A bare word is the row's, and the row is one box for both layouts.
+    refused(list("template ListItem for_layout=Row { Label text=\"a\"\nwhen selected background=#112233FF }\ntemplate ListItem { Label text=\"b\" }", "ListItem", "Row"), "one box for every layout");
+    // The row's color would be drawn over by the template's node.
+    refused(list("template ListItem { Panel background=#000000FF { Label text=\"a\" }\nwhen selected background=#112233FF }", "ListItem", "Row"), "drawn over it");
 
     // A word on a row that no template declares is no word of the row.
     let unknown: String = messages(&list("template ListItem $title=\"\" { Label text=$title }", "ListItem subtitle=\"x\"", "Column"));
@@ -293,14 +337,19 @@ fn the_build_refuses_a_wrong_template() {
 }
 
 /// What a build writes for a page with templates: a handler named in a
-/// template is a variant of the page's `Handler` that carries the row,
+/// template is a variant of the page's `Handler` that carries the row's key,
 /// and a template gets no names struct of its own.
 #[test]
 fn a_build_writes_a_templates_handlers_and_no_names_for_it() {
     let c = compile(TWO, &|_| None);
     assert!(c.diags.is_empty(), "{:#?}", c.diags);
     let code: String = gogo_ui::emit::emit_rust_with(&c.page, "m", &gogo_ui::emit::WidgetCode { widgets: &c.widgets }).expect("the page's code");
-    assert!(code.contains("Closed(usize)"), "the button in the template reports its row:\n{code}");
+    assert!(code.contains("Closed(gogo_ui::ItemKey)"), "the button in the template reports its row's key:\n{code}");
+    assert!(code.contains("Picked(gogo_ui::ItemKey)"), "the List's own line too:\n{code}");
+    let counted: String = TWO.replace("repeat rows by $item.id", "repeat rows capacity=4").replace("title=$item.title", "");
+    let c = compile(&counted, &|_| None);
+    let code: String = gogo_ui::emit::emit_rust_with(&c.page, "m", &gogo_ui::emit::WidgetCode { widgets: &c.widgets }).expect("the page's code");
+    assert!(code.contains("Closed(usize)") && code.contains("Picked,"), "rows with no `by` have no key, so a row's button carries its number:\n{code}");
     assert!(!code.contains("Template") && !code.contains("pub struct Template"), "no names struct for a template");
     let names: &str = code.split("pub struct Names").nth(1).expect("the page's names");
     let names: &str = names.split('}').next().unwrap();

@@ -3353,7 +3353,10 @@ beside it. A List has one template a layout, and at most one with no
 leans on a template, each layout the List can have needs one: the layout
 its block writes, and each one a `when` writes. A `$param` is not named
 as a word the row takes itself, and the node of a template a layout
-takes no `visibility=` (the List shows and hides it).
+takes no `visibility=` (the List shows and hides it). A template a
+layout has no word without a name in its `when` lines: such a word is
+the row's, and the row is one box for every layout, so it goes on the
+row's own line.
 
 Wrong: the List starts as a column, and its one template is for a strip.
 

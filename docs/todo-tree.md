@@ -51,7 +51,7 @@ sub-line.
 | TR17: `TreeItem` lines written out in the file | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15 | DESIGN | a settings tree needs code to hand its rows |
 | TR18: A `Tree` in a widget's body | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15 | DESIGN | a build error that says so (G9021) |
 | TR19: Storvald's tree lit a row from its indent on, and pressed it in two colors | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-15 | FOUND by the user | hover and pick covered the name's part of the row; a press showed a grey strip at its left; the tree's left edge took no mouse |
-| TR20: A bare word in a `template`'s `when` is written on the body, not on the row | P2 | <span style='color:red'>TODO</span> the user's call | DESIGN | a writer lights a Tree's row and gets TR19 |
+| TR20: A bare word in a `template`'s `when` is written on the body, not on the row | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15: the row's | DESIGN | a writer lights a Tree's row and gets TR19 |
 
 ## What gogo has today
 
@@ -729,7 +729,7 @@ the plan above or a fork it left open, for the user's review):
   `a_row_is_lit_from_edge_to_edge` (reads the pixels, needs a GPU), red
   without the press's look.
 
-- P2 · <span style='color:red'>TODO</span> · **TR20: A bare word in a `template`'s `when` is written on the body, not on the row.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **TR20: A bare word in a `template`'s `when` is written on the body, not on the row.**
   `template TreeItem { Row { … }  when selected background=$pick }`
   reads as the row's background. It is the `Row`'s (REFERENCE, "template
   writes a row's body once"). In a List the two boxes are mostly one
@@ -743,6 +743,19 @@ the plan above or a fork it left open, for the user's review):
   the tour's use such a `when`, with no background on the body.
   Check: a Tree's template with `when selected background=`: the color
   is on the `TreeItem`. DESIGN, confidence medium.
+  - DECIDED by the user 2026-12-15: yes ("The third build").
+  - BUILT 2026-12-15: as proposed, for a List, a Tree and a Tabs. The
+    template's own node is named like any other (`when selected
+    card.opacity=0.5` beside `Row card`). Found with it and fixed: a
+    `when selected` on the row's line took the template's whole `when
+    selected` away (its `title.bold` too); now it wins only where both
+    write one property. Refused (G9019): a bare word in a template of a
+    List with a template a layout, as the row is one box for every
+    layout. Warned: a row's `background=` under a template's node with
+    a `background=` of its own. Checks:
+    `a_templates_bare_word_is_the_rows`, `the_build_refuses_a_wrong_template`,
+    and Storvald's `a_row_is_lit_from_edge_to_edge`, its looks now in
+    the template.
 
 ## The second build (2026-12-15, the user back)
 
@@ -866,6 +879,15 @@ are Z. then better flexibility". And on point 6: "explain with example".
   `Handler::OpenRecent(_)` (`crates/storvald/src/home_page.rs`), which
   throws the number away and asks `row_key(event.node)`. Waits for the
   user.
+
+### The third build (2026-12-15): rows in view, row types, keys in a List's handlers
+
+The user 2026-12-15, on the three questions (the row types with
+`for_type=`, `type=` and a `row_height=` a template; a List's handlers
+carry the key; a bare word in a template's `when` is the row's, TR20):
+"yes to all three, build rows in view". So all of the section above is
+DECIDED, and is being built in this order: TR20, the List's handlers
+(todo-tabcontrol.md, TB5), the row types (TR6), the rows in view (TR1).
 
 ### The forks of what is built now, DECIDED by Claude for the user's review
 

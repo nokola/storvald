@@ -553,6 +553,19 @@ pub(crate) fn tree_above(page: &Page, node: NodeId) -> Option<NodeId> {
     None
 }
 
+/// The List, Tree or Tabs that WROTE `node` (a row, or the `repeat` of its
+/// rows), by the file's nesting.
+pub(crate) fn row_holder_above(page: &Page, node: NodeId) -> Option<NodeId> {
+    let mut at: NodeId = page.declared_parent(node);
+    while at != NO_NODE {
+        if page.nodes[at].kind.holds_rows() {
+            return Some(at);
+        }
+        at = page.declared_parent(at);
+    }
+    None
+}
+
 /// A repeat's pool, created on first touch.
 fn new_pool(page: &Page, repeat: NodeId) -> Pool {
     let mut empties: Vec<NodeId> = page.children(repeat).filter(|c| page.nodes[*c].kind == Kind::Empty).collect();

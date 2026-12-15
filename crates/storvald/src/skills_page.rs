@@ -56,8 +56,8 @@ impl Page<AppState> for SkillsPage {
 
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
         match event.handler {
-            Handler::PickSkill => {
-                let Some(ItemKey::Str(name)) = host.ui.selected_keys(NAMES.skill_list).into_iter().next() else { return };
+            Handler::PickSkill(key) => {
+                let ItemKey::Str(name) = key else { return };
                 if let Some(i) = host.app.skills.iter().position(|skill| skill.name == name) {
                     self.picked = i;
                     self.show_picked(host);
