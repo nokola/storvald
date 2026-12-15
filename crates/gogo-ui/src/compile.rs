@@ -93,7 +93,7 @@ pub struct CompileOptions<'a> {
 /// a widget with a `keys` line claimed. `arrangement_settled` is a flip
 /// of an arrangement that has landed: on the root of a widget's body the
 /// widget's own, on the page's root the page's (G0087).
-const EVENTS: &[&str] = &["activate", "press", "release", "change", "edit", "show", "hide", "uncover", "pointer", "pointer_multi", "hover", "wheel", "key", "arrangement_settled", "autorepeat", "run_activate", "task_toggle"];
+const EVENTS: &[&str] = &["activate", "press", "release", "change", "edit", "show", "hide", "uncover", "pointer", "pointer_multi", "hover", "wheel", "key", "arrangement_settled", "autorepeat", "run_activate", "task_toggle", "close"];
 
 /// Is `word` an event of a node (`on:<word>=`)? Not a widget's signal:
 /// a signal never takes an event's name.
@@ -764,7 +764,7 @@ fn collect_posed_sizes(items: &[AstItem], owner: Option<&str>, out: &mut std::co
 /// a margin there would be taken and do nothing. A Scroll is not one: it
 /// holds one body that pans, and a margin on that body insets it.
 fn places_its_children(kind: Kind) -> bool {
-    matches!(kind, Kind::Column | Kind::Row | Kind::Choice | Kind::List | Kind::Flow | Kind::Grid | Kind::GridRow | Kind::Tiles)
+    matches!(kind, Kind::Column | Kind::Row | Kind::Choice | Kind::List | Kind::Tabs | Kind::Flow | Kind::Grid | Kind::GridRow | Kind::Tiles)
 }
 
 /// The signals a page's file declares in its `page` block, read with no
@@ -957,7 +957,7 @@ fn wrong_kind(key: PropKey, kind: Kind) -> String {
     // A kind with words of its own and neither a fill nor a plate: a
     // seat, a Grid's `row`, a choice.
     let draws_nothing = !legal(kind, PropKey::Background) && !legal(kind, PropKey::Color) && kind != Kind::Gradient && !kind_words(kind).is_empty();
-    let is_press = matches!(kind, Kind::Button | Kind::Check | Kind::Radio | Kind::Toggle | Kind::ListItem);
+    let is_press = matches!(kind, Kind::Button | Kind::Check | Kind::Radio | Kind::Toggle | Kind::ListItem | Kind::Tab);
     match key {
         _ if kind == Kind::Run => format!("`{word}=` on a Run — a Run is a format on its Label's words, and takes `font=`, `font_size=`, `font_color=`, `background=`, `bold=`, `italic=`, `underline=` and `url=`; the Label takes the box's words"),
         // Its text is code's, as long as a file: `text=` would be a
@@ -970,6 +970,8 @@ fn wrong_kind(key: PropKey, kind: Kind) -> String {
         PropKey::Wrap | PropKey::ClipText if kind == Kind::Input => format!("`{word}=` is a Label's word — an Input shows one line of text"),
         PropKey::TextHalign | PropKey::TextValign if kind == Kind::Input => format!("`{word}=` places a Label's text in its box — an Input's text starts at its left edge, centered top to bottom"),
         PropKey::Value if kind == Kind::Input => "`value=` on an Input — the field's text is `text=`".to_string(),
+        PropKey::Valign | PropKey::Aspect | PropKey::Overlay if kind == Kind::Tab => format!("`{word}=` on a Tab moves nothing — a Tabs places its tabs itself; a tab takes `halign=`, `width=`, `max_width=` and `max_height=`"),
+        PropKey::Select if kind == Kind::Tabs => "`select=` on a Tabs — one tab is always picked; a list that picks many rows, or none, is a `List`".to_string(),
         PropKey::Valign | PropKey::Aspect | PropKey::Overlay if kind == Kind::ListItem => format!("`{word}=` on a ListItem moves nothing — a List places its rows itself; a row takes `halign=`, `width=`, `max_width=` and `max_height=`"),
         PropKey::Source | PropKey::Loading | PropKey::Release if kind == Kind::Surface => format!("`{word}=` is for a picture file, an Image's — a Surface's picture comes from the program's code (`Runtime::set_picture`)"),
         PropKey::Background | PropKey::Color | PropKey::ColorA | PropKey::CornerRadius | PropKey::BorderThickness | PropKey::BorderColor if kind == Kind::Surface => format!("`{word}=` on a Surface — gogo draws nothing of a Surface, the program's code does; a plate is a Rectangle or a Panel under it in a `Layers`"),
@@ -989,6 +991,7 @@ fn wrong_kind(key: PropKey, kind: Kind) -> String {
         PropKey::CornerRadius | PropKey::BorderThickness | PropKey::BorderColor | PropKey::ClipContents => format!("`{word}=` shapes a box's plate — a {name} has none; wrap it in a Panel"),
         PropKey::Padding | PropKey::PaddingLeft | PropKey::PaddingTop | PropKey::PaddingRight | PropKey::PaddingBottom if leaf => format!("`{word}=` is air inside a box around its children or text — a {name} has neither; outer air is `margin=`"),
         PropKey::Allow if kind == Kind::List => "a List picks its pan axis with `layout`, not `allow=` — `layout Row` pans sideways, anything else pans down".to_string(),
+        PropKey::Allow if kind == Kind::Tabs => "a Tabs picks its pan axis with `layout`, not `allow=` — `layout Row` pans sideways, anything else pans down".to_string(),
         PropKey::Allow | PropKey::Bars => format!("`{word}=` picks a Scroll's pan axes — a {name} does not scroll"),
         PropKey::Cols | PropKey::RowHeight => format!("`{word}=` lays out a Grid or Tiles — a {name} has no tracks"),
         PropKey::Spacing => format!("`spacing=` separates a stack's children (Column, Row, Flow, Grid, Tiles, List) — a {name} stacks nothing"),
@@ -5936,8 +5939,8 @@ impl<'a> Compiler<'a> {
             self.error("G0054", line, "`selected=` in a `when` — a `when` answers a state, it sets none; `selected` changes by a tap, a key or code (`Runtime::set_state`), and `selected=true` on the node's own line is where it starts");
             return false;
         }
-        if !in_when && key == PropKey::Layout && kind == Kind::List {
-            self.error("G9017", line, "`layout=` on a List's line — a List says how its rows lie with a block that holds them: `layout Row { repeat … }`; a `when` or code changes it later (`picker.layout = Column`)");
+        if !in_when && key == PropKey::Layout && kind.holds_rows() {
+            self.error("G9017", line, format!("`layout=` on a {}'s line — it says how its rows lie with a block that holds them: `layout Row {{ … }}`; a `when` or code changes it later (`picker.layout = Column`)", kind.word()));
             return false;
         }
         if in_when && key == PropKey::Draw && kind == Kind::Surface {
@@ -7221,8 +7224,9 @@ impl<'a> Compiler<'a> {
         // A List's `template` lines: each is made into a widget of its
         // own, and each row with no body places them. The List's node is
         // then built from the rewritten lines.
-        if n.type_word == "List" && n.children.iter().any(|c| matches!(c, AstItem::Node(k) if k.type_word == "template")) {
-            let (rewritten, states, cover): (AstNode, Vec<String>, TemplateCover) = self.with_row_templates(n, "ListItem", Kind::ListItem);
+        if matches!(n.type_word.as_str(), "List" | "Tabs") && n.children.iter().any(|c| matches!(c, AstItem::Node(k) if k.type_word == "template")) {
+            let (row_word, row_kind): (&str, Kind) = if n.type_word == "Tabs" { ("Tab", Kind::Tab) } else { ("ListItem", Kind::ListItem) };
+            let (rewritten, states, cover): (AstNode, Vec<String>, TemplateCover) = self.with_row_templates(n, row_word, row_kind);
             self.list_templates.insert((n.line, n.name.clone()), cover);
             let mut t: TmpNode = self.node_inner(&rewritten, parent_kind, instance);
             for layout in states {
@@ -7232,7 +7236,7 @@ impl<'a> Compiler<'a> {
             return t;
         }
         if n.type_word == "template" {
-            self.error("G9019", n.line, "a `template` is written in the body of a `List`, beside its rows: it is the body each row with none takes — `List picker { template ListItem $title=\"\" { Label text=$title }  empty { }  repeat rows by $item.id { ListItem title=$item.title } }`");
+            self.error("G9019", n.line, "a `template` is written in the body of a `List` or of a `Tabs`, beside its rows: it is the body each row with none takes — `List picker { template ListItem $title=\"\" { Label text=$title }  empty { }  repeat rows by $item.id { ListItem title=$item.title } }`");
             return TmpNode { node: Node::fresh(Kind::Layers, n.line), props: Vec::new(), handlers: Vec::new(), whens: Vec::new(), transitions: Vec::new(), children: Vec::new(), custom_states: Vec::new(), arrangements: (0, 0, BASE), anims: (0, 0), key_claim: 0, wearing: Vec::new(), driver: None, follows: Vec::new(), origin: self.origin };
         }
         // `layout Flow { … }` inside a List: the items' container, spelled
@@ -7240,8 +7244,8 @@ impl<'a> Compiler<'a> {
         // inside a List only, a closed kind set, and it holds the rows —
         // statics stay on the List body.
         if n.type_word == "layout" {
-            if parent_kind != Some(Kind::List) {
-                self.error("G9017", n.line, "a `layout` block picks a List's rows' container — it lives inside a `List` body");
+            if !parent_kind.is_some_and(Kind::holds_rows) {
+                self.error("G9017", n.line, "a `layout` block picks a List's rows' container — it lives inside a `List` body (or a `Tabs`')");
             }
             match n.name.as_deref() {
                 Some("Row" | "Flow" | "Tiles" | "Column") => {}
@@ -7249,11 +7253,25 @@ impl<'a> Compiler<'a> {
                 None => self.error("G9017", n.line, "`layout` names its container kind: `layout Row {{ … }}`"),
             }
             let inner: Vec<&AstNode> = n.children.iter().filter_map(|i| if let AstItem::Node(k) = i { Some(k) } else { None }).collect();
-            if inner.iter().any(|k| !matches!(k.type_word.as_str(), "repeat" | "when" | "transition" | "theme")) {
-                self.error("G9017", n.line, "a `layout` block holds the rows (`repeat`) — statics stay on the List body, above or below it");
-            }
-            if !inner.iter().any(|k| k.type_word == "repeat") {
-                self.error("G9017", n.line, "an empty `layout` block seats nothing — the rows' `repeat` goes inside it");
+            if parent_kind == Some(Kind::Tabs) {
+                // A Tabs' block holds its tabs: `Tab` lines written out,
+                // and at most one `repeat` of them.
+                if let Some(k) = inner.iter().find(|k| !matches!(k.type_word.as_str(), "Tab" | "repeat" | "when" | "transition" | "theme")) {
+                    self.error("G9020", k.line, format!("`{}` in a Tabs' `layout` block — the block holds the tabs: `Tab` lines, and one `repeat` of them; a box beside the tabs is written beside the `Tabs`", k.type_word));
+                }
+                if inner.iter().filter(|k| k.type_word == "repeat").count() > 1 {
+                    self.error("G9020", n.line, "a Tabs holds at most one `repeat` — the tabs made from data are one list; write the others out as `Tab` lines");
+                }
+                if !inner.iter().any(|k| matches!(k.type_word.as_str(), "Tab" | "repeat")) {
+                    self.error("G9020", n.line, "an empty `layout` block holds no tab — write `Tab` lines in it, or a `repeat` of them");
+                }
+            } else {
+                if inner.iter().any(|k| !matches!(k.type_word.as_str(), "repeat" | "when" | "transition" | "theme")) {
+                    self.error("G9017", n.line, "a `layout` block holds the rows (`repeat`) — statics stay on the List body, above or below it");
+                }
+                if !inner.iter().any(|k| k.type_word == "repeat") {
+                    self.error("G9017", n.line, "an empty `layout` block seats nothing — the rows' `repeat` goes inside it");
+                }
             }
         }
         let type_word: String = if n.type_word == "layout" { n.name.clone().unwrap_or_default() } else { n.type_word.clone() };
@@ -7821,7 +7839,10 @@ impl<'a> Compiler<'a> {
         if kind == Kind::Scroll {
             self.scroll_guard(n, &tmp.node.placement);
         }
-        if kind == Kind::List {
+        if kind == Kind::Tabs {
+            self.check_tabs_body(n);
+        }
+        if kind.holds_rows() {
             // The List self-scrolls on its layout's axis (D121/D128): a
             // `layout Row` strip pans sideways, everything else scrolls
             // down. Viewport doctrine (D121): an unplaced List EXPANDS on
@@ -8237,6 +8258,9 @@ impl<'a> Compiler<'a> {
                 }
             }
         }
+        if parent_kind == Some(Kind::Tabs) && matches!(kind, Kind::Row | Kind::Column | Kind::Flow | Kind::Tiles) {
+            self.place_tabs(&mut tmp.children, n.line);
+        }
         // A written box of 1 epx or less is an anchor, not a container: it
         // clips its content like any written size, so a child hanging off
         // it vanishes unless the file says the child is a satellite.
@@ -8577,7 +8601,7 @@ impl<'a> Compiler<'a> {
     /// Layers) or scrolls past it. (A margin there is G1014, checked once
     /// the tree is built: `places_its_children`.)
     fn container_child_guard(&mut self, n: &AstNode, p: &Placement, parent_kind: Option<Kind>, kind: Kind) {
-        let container = matches!(parent_kind, Some(k) if matches!(k, Kind::Column | Kind::Row | Kind::Flow | Kind::Grid | Kind::GridRow | Kind::Tiles | Kind::List | Kind::Scroll | Kind::Document));
+        let container = matches!(parent_kind, Some(k) if matches!(k, Kind::Column | Kind::Row | Kind::Flow | Kind::Grid | Kind::GridRow | Kind::Tiles | Kind::List | Kind::Tabs | Kind::Scroll | Kind::Document));
         if !container || kind == Kind::Gap {
             return;
         }
@@ -8599,11 +8623,11 @@ impl<'a> Compiler<'a> {
         // or any cap on a `fill` slot) is circular — cap the stack
         // itself. A Scroll scrolls past its cap and a List hugs then
         // scrolls (their own doctrines).
-        if parent_kind == Some(Kind::Scroll) || matches!(kind, Kind::Scroll | Kind::List) {
+        if parent_kind == Some(Kind::Scroll) || matches!(kind, Kind::Scroll | Kind::List | Kind::Tabs) {
             return;
         }
         let main: Option<usize> = match parent_kind {
-            Some(Kind::Column) | Some(Kind::List) | Some(Kind::Document) => Some(1),
+            Some(Kind::Column) | Some(Kind::List) | Some(Kind::Tabs) | Some(Kind::Document) => Some(1),
             Some(Kind::Row) => Some(0),
             _ => None,
         };
@@ -8919,7 +8943,7 @@ impl<'a> Compiler<'a> {
         // so (above); `keyboard_target=off` is the deliberate opt-out
         // (the addon's focus_mode=none + lint pair). A Document takes
         // it for Ctrl+A and a copy of its selection.
-        node.focusable = (node.focusable || matches!(node.kind, Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio | Kind::ListItem | Kind::Slider | Kind::Input | Kind::Document))
+        node.focusable = (node.focusable || matches!(node.kind, Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio | Kind::ListItem | Kind::Tab | Kind::Slider | Kind::Input | Kind::Document))
             && !props.iter().any(|p| p.key == PropKey::KeyboardTarget && p.value.word(&self.page, PropKey::KeyboardTarget) == Some("off"));
         let id = NodeId::from_index(self.page.nodes.len());
         if let Some((root, min, max, state)) = driver {
@@ -9109,7 +9133,10 @@ impl<'a> Compiler<'a> {
             "change" if kind == Kind::Radio => {
                 self.error("G0072", line, "`change` lives on the `choice` group — the value is \"which one\"; wire `on:change=` on the choice line (a Radio exposes `when selected`)");
             }
-            "activate" if !kind.is_press_surface() && kind != Kind::List => {
+            "close" if !matches!(kind, Kind::Tabs | Kind::Tab) => {
+                self.error("G0072", line, format!("`on:close` is a tab's: a `Tabs` raises it when the user asks to close a tab (Ctrl+W, the mouse's middle button) — a {kind:?} never emits it"));
+            }
+            "activate" if !kind.is_press_surface() && !kind.holds_rows() => {
                 self.error("G0072", line, format!("`on:{event}` fires only on a press surface (Button, Check, Toggle, Radio, ListItem) or the List that owns them — a {kind:?} never emits it"));
             }
             "pointer" | "pointer_multi" if kind.is_press_surface() || matches!(kind, Kind::Scroll | Kind::Document | Kind::Slider | Kind::Input) => {
@@ -9443,6 +9470,90 @@ impl<'a> Compiler<'a> {
         }
         for c in &mut t.children {
             Self::join_choice(c, index, start, radios, found);
+        }
+    }
+
+    /// Checks what a `Tabs` line holds: its `template` lines (taken out
+    /// before this runs), one `layout` block, and nothing else.
+    ///
+    /// Needed because a Tabs with no block would lie some way nobody
+    /// wrote: the block is where a reader sees a strip or side tabs.
+    fn check_tabs_body(&mut self, n: &AstNode) {
+        let inner: Vec<&AstNode> = n.children.iter().filter_map(|i| if let AstItem::Node(k) = i { Some(k) } else { None }).collect();
+        let blocks: usize = inner.iter().filter(|k| k.type_word == "layout").count();
+        let shown: &str = n.name.as_deref().unwrap_or("tabs");
+        if blocks == 0 {
+            self.error("G9020", n.line, format!("a `Tabs` says how its tabs lie, in a `layout` block that holds them — a strip: `Tabs {shown} {{ layout Row {{ Tab home …  Tab files … }} }}`; tabs down a side: `layout Column {{ … }}`"));
+        } else if blocks > 1 {
+            self.error("G9020", n.line, "a `Tabs` has one `layout` block — it holds every tab; a `when` turns it another way (`tabs.layout = Column`)");
+        }
+        if let Some(k) = inner.iter().find(|k| !matches!(k.type_word.as_str(), "layout" | "template" | "when" | "transition" | "theme")) {
+            let hint: &str = match k.type_word.as_str() {
+                "Tab" | "repeat" => "its tabs go inside its `layout` block",
+                "empty" => "a Tabs has no `empty { }`: with no tab it shows nothing",
+                _ => "a box beside the tabs is written beside the `Tabs`, and a tab's content in a `ChildPage` the page sets",
+            };
+            self.error("G9020", k.line, format!("`{}` in a Tabs' body — a `Tabs` holds its `template` lines and its `layout` block; {hint}", k.type_word));
+        }
+        if n.name.is_none() {
+            self.error("G9020", n.line, "a `Tabs` needs a name: its tabs' enum is named from it (`Tabs tabs` gives `Tab`, `Tabs side` gives `SideTab`)");
+        }
+    }
+
+    /// Gives each `Tab` under a Tabs' `layout` block its place: a `Tab`
+    /// line written out takes the next place, and every row of the
+    /// `repeat` shares the place of the repeat's one `Tab` line. Picks
+    /// the tab the page starts on: the written `Tab` that says
+    /// `selected=true`, else the first written one.
+    ///
+    /// Needed because the place IS the variant of the tabs' enum a pick
+    /// reports (`Node::choice_place`, copied to each row the repeat
+    /// makes), and because one tab is always picked.
+    fn place_tabs(&mut self, children: &mut [TmpNode], line: u32) {
+        let mut place: u32 = 0;
+        let mut picked: Option<usize> = None;
+        let mut first_written: Option<usize> = None;
+        let mut errors: Vec<(u32, String)> = Vec::new();
+        for (at, child) in children.iter_mut().enumerate() {
+            match child.node.kind {
+                Kind::Tab => {
+                    if child.node.name == NO_STR {
+                        errors.push((child.node.line, "a `Tab` needs a name: it is the tab's variant in the page's handlers (`Tab home` gives `Tab::Home`)".to_string()));
+                    }
+                    child.node.choice_place = u16::try_from(place).unwrap_or(u16::MAX);
+                    place += 1;
+                    first_written.get_or_insert(at);
+                    if child.node.initial_states & SELECTED != 0 {
+                        if picked.is_some() {
+                            errors.push((child.node.line, "a second `Tab` with `selected=true` — one tab is picked at the start".to_string()));
+                        }
+                        picked = Some(at);
+                    }
+                }
+                Kind::Repeat => {
+                    for row in child.children.iter_mut().filter(|row| row.node.kind == Kind::Tab) {
+                        if row.node.name == NO_STR {
+                            errors.push((row.node.line, "the `Tab` of a `repeat` needs a name: it is those tabs' variant in the page's handlers (`Tab open` gives `Tab::Open(key)`)".to_string()));
+                        }
+                        if row.node.initial_states & SELECTED != 0 {
+                            errors.push((row.node.line, "`selected=true` on the `Tab` of a `repeat` would pick every row — code picks one by its key (`rt.pick_tab`)".to_string()));
+                            row.node.initial_states &= !SELECTED;
+                        }
+                        row.node.choice_place = u16::try_from(place).unwrap_or(u16::MAX);
+                    }
+                    place += 1;
+                }
+                _ => {}
+            }
+        }
+        if picked.is_none() && let Some(at) = first_written {
+            children[at].node.initial_states |= SELECTED;
+        }
+        if place > u32::from(u16::MAX) {
+            errors.push((line, format!("a Tabs holds {place} `Tab` lines — at most {}, the places a pick can carry", u16::MAX)));
+        }
+        for (line, message) in errors {
+            self.error("G9020", line, message);
         }
     }
 
@@ -10574,6 +10685,50 @@ impl<'a> Compiler<'a> {
                 }
                 continue;
             }
+            if node.kind == Kind::Tab {
+                // A Tab sits in its Tabs' `layout` block, or is the row
+                // of the `repeat` there.
+                let above = |from: NodeId| -> NodeId { if from == NO_NODE { NO_NODE } else { self.page.nodes[from].parent } };
+                let holder: NodeId = if node.parent != NO_NODE && self.page.nodes[node.parent].kind == Kind::Repeat { above(node.parent) } else { node.parent };
+                let ok: bool = holder != NO_NODE && matches!(self.page.nodes[holder].kind, Kind::Row | Kind::Column | Kind::Flow | Kind::Tiles) && above(holder) != NO_NODE && self.page.nodes[above(holder)].kind == Kind::Tabs;
+                if !ok {
+                    self.error_at(i, "G9020", line, "`Tab` is a tab of a `Tabs` — it is written in the Tabs' `layout` block, or as the row of the `repeat` there: `Tabs tabs { layout Row { Tab home … } }`; anywhere else, a `Button` or a `Panel` is the box you want");
+                }
+                continue;
+            }
+            if node.kind == Kind::Tabs {
+                let tabs = NodeId::from_index(i);
+                let above: NodeId = node.parent;
+                self.check_layout_writes(tabs);
+                if let Some(rows) = crate::layout::rows_box(&self.page, tabs) {
+                    for r in self.page.children(rows).filter(|c| self.page.nodes[*c].kind == Kind::Repeat).collect::<Vec<NodeId>>() {
+                        let roots: Vec<NodeId> = self.page.children(r).filter(|c| self.page.nodes[*c].kind != Kind::Empty).collect();
+                        if roots.len() != 1 || self.page.nodes[roots[0]].kind != Kind::Tab {
+                            self.error_at(r.index(), "G9020", self.page.nodes[r].line, "the `repeat` of a Tabs makes tabs — its row is one `Tab` line: `repeat projects by $item.id { Tab open title=$item.name }`");
+                        }
+                        if self.page.children(r).any(|c| self.page.nodes[c].kind == Kind::Empty) {
+                            self.error_at(r.index(), "G9020", self.page.nodes[r].line, "a Tabs has no `empty { }` — with no tab it shows nothing; say so beside it if the page needs to");
+                        }
+                        if !self.page.repeats.iter().any(|info| info.node == r && info.keyed) {
+                            self.error_at(r.index(), "G9020", self.page.nodes[r].line, "the `repeat` of a Tabs needs `by` — a tab is known by its row's key (`Tab::Open(key)` in the page's handlers): `repeat projects by $item.id { Tab open title=$item.name }`");
+                        }
+                    }
+                }
+                // A Tabs in a repeat's row, or in a widget's body: its
+                // tabs' enum would be one per row, or per widget.
+                let mut a: NodeId = above;
+                while a != NO_NODE {
+                    if self.page.repeats.iter().any(|r| r.template == a) {
+                        self.error_at(i, "G9020", line, "a `Tabs` in a repeat's row is not built yet — write it outside the `repeat`");
+                        break;
+                    }
+                    a = self.page.nodes[a].parent;
+                }
+                if self.page.str(self.page.nodes[tabs].name).contains('/') {
+                    self.error_at(i, "G9020", line, "a `Tabs` in a widget's body is not built yet — write it on the page, and give the widget a `slot` for it");
+                }
+                continue;
+            }
             if node.kind != Kind::List {
                 continue;
             }
@@ -10719,13 +10874,13 @@ impl<'a> Compiler<'a> {
         // replaces only the selected default). `select=off` rows carry
         // the focus and held defaults but never the selected one.
         for i in 0..self.page.nodes.len() {
-            if self.page.nodes[i].kind != Kind::ListItem {
+            if !self.page.nodes[i].kind.is_row() {
                 continue;
             }
             let mut off = false;
             let mut a = self.page.nodes[i].parent;
             while a != NO_NODE {
-                if self.page.nodes[a].kind == Kind::List {
+                if self.page.nodes[a].kind.holds_rows() {
                     off = self.page.prop(a, PropKey::Select).and_then(|v| v.word(&self.page, PropKey::Select)) == Some("off");
                     break;
                 }

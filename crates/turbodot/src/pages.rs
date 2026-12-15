@@ -1617,12 +1617,37 @@ impl PageStack {
     /// it, Tab goes to the topmost page with a node that can take it, and
     /// any other key goes nowhere.
     ///
+    /// A `Tabs`' keys (Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+W) go first to the
+    /// topmost page that has a `Tabs`, whichever page has the keyboard.
+    /// Needed because a page shown in a tab has the keyboard, and the
+    /// `Tabs` is on the page that holds it: with the key handed to the
+    /// page with the keyboard alone, Ctrl+Tab did nothing while a field
+    /// of a tab's page was typed in. Pages under a page that takes every
+    /// touch (a dialog) are not asked.
+    ///
     /// Allocates nothing of its own: the events come as the page's
     /// input made them.
     ///
     /// Returns the page that took the key and its events, or `None` when
     /// no page took it.
     pub fn key(&mut self, key: Key, mods: Mods) -> Option<(PageId, EventList)> {
+        if gogo_ui::Input::is_tabs_key(key, mods) {
+            // Topmost first: a child page is drawn over the page that
+            // holds it, so an inner `Tabs` is asked before an outer one.
+            for place in (0..self.order.len()).rev() {
+                let id: PageId = self.order[place];
+                let page: &mut PageUi = self.get_mut(id);
+                if !page.kept.is_laid_out() {
+                    continue;
+                }
+                if let Some(events) = page.input.tabs_key(&page.page, &mut page.runtime, key, mods) {
+                    return Some((id, events));
+                }
+                if page.is_modal {
+                    break;
+                }
+            }
+        }
         if let Some(id) = self.focused() {
             return Some((id, self.key_to(id, key, mods)));
         }

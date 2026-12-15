@@ -814,6 +814,97 @@ The data is handed over exactly as before (`set_items`). Then, with
 
 ---
 
+## How do I show tabs?
+
+Write a `Tabs`, with its tabs in a `layout` block: `Tab` lines for the
+tabs that are always there, and a `repeat` for the ones that come from
+data. One tab is always picked; a tap, the arrows with Enter, and
+Ctrl+Tab pick another, and the strip pans when the tabs do not fit.
+
+```kdl
+Tabs tabs width=fill, height=hug, on:change=TabPicked, on:close=TabClosed {
+    template Tab $title="" {
+        Row spacing=8, padding=8 {
+            Label title text=$title
+            Button close text="x", on:activate=TabClosed
+        }
+        when selected background=#2C2F38
+    }
+    layout Row spacing=2 {
+        Tab all padding=8 {
+            Label text="All notes"
+            when selected background=#2C2F38
+        }
+        repeat notes by $item.id {
+            Tab note title=$item.title
+        }
+    }
+}
+```
+
+`template Tab` is the body of every `Tab` line that writes none: here
+the notes' tabs, each with its title and a close button. "All notes"
+writes its own body, with no button. `when selected` says how the
+picked tab looks.
+
+The build writes an enum of the tabs, named from the Tabs' name (`Tabs
+tabs` gives `Tab`): `Tab::All` for the tab written out, and
+`Tab::Note(key)` for a note's, with the key its `repeat` gives the row
+(`by $item.id`). Every handler of the Tabs, and of a line inside a tab,
+gets the tab first:
+
+```rust
+            match event.handler {
+                // A tap on a tab, Ctrl+Tab: the tab is picked already,
+                // the page shows what belongs to it.
+                Handler::TabPicked(_) => self.show_tabs(host),
+                // A tab's own button, Ctrl+W, the mouse's middle button.
+                // No tab closes by itself: the page takes the note out
+                // of its list, and the tab before it is picked.
+                Handler::TabClosed(Tab::Note(ItemKey::Int(id))) => {
+                    self.open.retain(|(open, _)| *open != id);
+                    self.show_tabs(host);
+                }
+                // "All notes" stays.
+                Handler::TabClosed(_) => {}
+                Handler::SidePicked(side) => self.side = side,
+            }
+```
+
+No tab closes by itself. `TabClosed` is a request, from the tab's own
+button, from Ctrl+W, or from the mouse's middle button; the page takes
+the note out of its list and hands the strip its tabs again. The tab
+before the closed one is picked then, with no event, so the page reads
+the picked tab when it shows what belongs to it:
+
+```rust
+        fn show_tabs(&self, host: &mut Host<AppState>) {
+            let items: Vec<Item> = self.open.iter().map(|(id, title)| Item::Record(vec![("id".to_string(), ItemValue::Int(*id)), ("title".to_string(), ItemValue::Str(title.clone()))])).collect();
+            host.ui.set_items(NAMES.notes, &items).expect("an id and a title a note");
+            let body: String = match host.ui.picked_tab(NAMES.tabs) {
+                Some(Tab::Note(ItemKey::Int(id))) => self.open.iter().find(|(open, _)| *open == id).map_or(String::new(), |(_, title)| format!("Note: {title}")),
+                _ => format!("{} notes are open.", self.open.len()),
+            };
+            host.ui.set_text(NAMES.body, &body);
+        }
+```
+
+- **Tabs down a side** are `layout Column`. The tour's page has both
+  (`examples/tour/ui/tabs_page.gogo`); its side tabs are `Tabs side`,
+  whose enum is `SideTab`.
+- **What a tab shows under the strip** is the page's own: a `Label`
+  here. A whole page a tab is a `ChildPage` box beside the `Tabs` (see
+  "How do I show a page inside another page").
+- **Pick a tab from code** with `host.ui.pick_tab(NAMES.tabs,
+  &Tab::All)`. It raises no event.
+- **Tabs that overlap**, as a browser's do: `layout Row spacing=-10`.
+  The picked tab lies over its neighbours.
+- **A strip that turns into side tabs** on a wide window: a `when` that
+  writes `tabs.layout = Column`, and a `template Tab for_layout=Column`
+  for how a side tab looks (see "List", `template`, in the reference).
+
+---
+
 ## How do I build a slider or a knob of my own?
 
 When input must become a VALUE, give a widget a `behavior` line: the
@@ -3542,6 +3633,9 @@ The text shows in the new font in the frame of the tap.
 ---
 
 ## How do I make a tab's words bold when it is picked?
+
+(Two buttons stand for tabs here. A real strip of tabs is a `Tabs`:
+"How do I show tabs?". The rule below holds for a `Tab` too.)
 
 Write `bold=true` under a `when` of the tab, or of its style:
 

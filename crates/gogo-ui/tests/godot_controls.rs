@@ -148,6 +148,7 @@ fn trace(events: &[Event]) -> Vec<String> {
             EventKind::ArrangementSettled(arrangement) => format!("arrangement_settled:{arrangement:?}"),
             EventKind::RunActivate(link) => format!("run_activate:{}", link.0),
             EventKind::TaskToggle(toggle) => format!("task_toggle:{}", toggle.index),
+            EventKind::Close => "close".to_string(),
         })
         .collect()
 }

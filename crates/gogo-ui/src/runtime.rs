@@ -327,6 +327,28 @@ pub trait HandlerName: Clone {
         None
     }
 
+    /// The handler names of a `Tabs` (`on:change=`, `on:close=`) and of
+    /// every `on:` line inside a `Tab`: their variant carries the tab
+    /// first (`Handler::TabClosed(Tab)`), so `from_name`, `from_event`
+    /// and `from_row_event` make none of them, `from_tab_event` does.
+    ///
+    /// Needed so an engine that keeps the variants by name knows which
+    /// ones to make at each event, with the tab the event's node is in
+    /// (`Runtime::tab_of`).
+    const TAKES_TAB: &'static [&'static str] = &[];
+
+    /// Variant for a handler name of a `Tabs` or written inside a `Tab`,
+    /// with the tab first and the value `kind` carries when the variant
+    /// takes one. `tab_place` and `tab_key`: the tab's place among its
+    /// `Tabs`' `Tab` lines and its row's key (`Runtime::tab_of`).
+    ///
+    /// Returns `None` for no such name, and for an event that carries no
+    /// value of the variant's type.
+    fn from_tab_event(name: &str, kind: &crate::input::EventKind, tab_place: u16, tab_key: Option<ItemKey>) -> Option<Self> {
+        let _ = (name, kind, tab_place, tab_key);
+        None
+    }
+
     /// True when the page's file wires a signal of a child page to a
     /// handler (`ChildPage welcome page="welcome.gogo",
     /// on:start_pressed=StartPressed`).
@@ -397,7 +419,7 @@ pub enum Item {
 /// A row's identity across `set_items` calls — a string or a whole
 /// number, never a float (float equality is no identity; the shipped
 /// path refuses float keys too).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum ItemKey {
     Str(String),
     Int(i64),
@@ -446,7 +468,7 @@ fn new_pool(page: &Page, repeat: NodeId) -> Pool {
     // the List that WROTE the repeat owns it, wherever a seat moves it.
     let mut a = page.declared_parent(repeat);
     while a != NO_NODE {
-        if page.nodes[a].kind == Kind::List {
+        if page.nodes[a].kind.holds_rows() {
             empties.extend(page.children(a).filter(|c| page.nodes[*c].kind == Kind::Empty));
             break;
         }
@@ -785,6 +807,13 @@ pub struct Runtime {
     /// found through one: the selection waits for `tick`, as a value's
     /// readers do.
     pub select_follow: Vec<NodeId>,
+    /// The pick of each Tabs whose pick was made or kept by this
+    /// runtime (a tap, a key, code, a `set_items`). A Tabs with no entry
+    /// shows the tab its file starts on.
+    tab_picks: Vec<TabPick>,
+    /// Tabs whose picked tab is to be brought into view in the next
+    /// frame, once it is laid out (`reveal_picked_tabs`).
+    tab_reveal: Vec<NodeId>,
     /// The Lists that raise a state for their layout
     /// (`follow_layouts`): the ones with a `template` a layout. Empty on
     /// a page with none.
@@ -1151,6 +1180,8 @@ impl Runtime {
             held_props: Vec::new(),
             value_follow: Vec::new(),
             select_follow: Vec::new(),
+            tab_picks: Vec::new(),
+            tab_reveal: Vec::new(),
             layout_follow: LayoutFollow::of_page(page),
             follow_text: String::new(),
             shown: vec![Motion::IDENTITY; page.nodes.len()],
@@ -1232,6 +1263,13 @@ impl Runtime {
         if !rt.layout_follow.is_empty() {
             rt.follow_layouts(page);
             rt.changes.clear();
+        }
+        // The tab a Tabs starts on is drawn over its neighbours from the
+        // first frame, as a picked tab is.
+        for (index, node) in page.nodes.iter().enumerate() {
+            if node.kind == Kind::Tab && node.initial_states & SELECTED != 0 {
+                rt.raised.push((NodeId::from_index(index), 1));
+            }
         }
         rt
     }
@@ -1365,6 +1403,9 @@ impl Runtime {
             held_props: _,
             value_follow: _,
             select_follow: _,
+            tab_picks,
+            // Reset: the carried picks are shown where they were.
+            tab_reveal: _,
             // Reset — made from the new page by `new`.
             layout_follow: _,
             follow_text: _,
@@ -1469,6 +1510,15 @@ impl Runtime {
             rt.set_prop_raw_instant(*node, prop.key, value);
         }
         rt.list_sel = list_sel.clone();
+        // A Tabs keeps its pick, and the picked tab its place on top:
+        // rows keep their numbers, and the states above hold the pick.
+        rt.tab_picks = tab_picks.clone();
+        rt.raised.retain(|(node, _)| new_page.nodes[*node].kind != Kind::Tab);
+        for pick in &rt.tab_picks {
+            if pick.row != NO_NODE && pick.row.index() < new_page.nodes.len() {
+                rt.raised.push((pick.row, 1));
+            }
+        }
         rt.dirty = true;
         Ok(rt)
     }
@@ -2385,10 +2435,194 @@ impl Runtime {
                 }
                 break;
             }
+            // A Tabs keeps its pick by key, and always has one.
+            if page.nodes[a].kind == Kind::Tabs {
+                self.settle_tab_pick(page, a);
+                break;
+            }
             a = page.declared_parent(a);
         }
         self.dirty = true;
         Ok(())
+    }
+
+    /// The tabs of `tabs` as they lie, first to last: each `Tab` its
+    /// file writes out, and the rows of its `repeat` where the `repeat`
+    /// is written.
+    ///
+    /// Allocates the list: for a pick, a key, a test; never each frame.
+    pub fn tab_rows(&self, page: &Page, tabs: impl NodeName) -> Vec<NodeId> {
+        let mut out: Vec<NodeId> = Vec::new();
+        let Some(rows) = crate::layout::rows_box(page, tabs.node()) else { return out };
+        for c in page.children(rows) {
+            match page.nodes[c].kind {
+                Kind::Tab => out.push(c),
+                Kind::Repeat => {
+                    if let Some(pool) = self.pools.iter().find(|p| p.repeat == c) {
+                        out.extend(pool.live.iter().map(|s| pool.slots[*s as usize]));
+                    }
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// Which tab `node` is, or sits in: its place among the `Tab` lines of
+    /// its `Tabs`, and its row's key when its `repeat` made it.
+    ///
+    /// Needed to make the handler of an event on a tab or on a node
+    /// inside one, which carries the tab first (`Handler::TabClosed(Tab)`,
+    /// `HandlerName::from_tab_event`).
+    ///
+    /// Returns `None` for a node in no tab.
+    pub fn tab_of(&self, page: &Page, node: NodeId) -> Option<(u16, Option<ItemKey>)> {
+        let tab: NodeId = crate::input::tab_above(page, node)?;
+        Some((page.nodes[tab].choice_place, self.item_key_by_id(page, tab).cloned()))
+    }
+
+    /// The picked tab of `tabs`: its `Tab` node.
+    ///
+    /// Returns `None` for a Tabs with no tab.
+    pub fn picked_tab_row(&self, page: &Page, tabs: impl NodeName) -> Option<NodeId> {
+        let tabs: NodeId = tabs.node();
+        if let Some(pick) = self.tab_picks.iter().find(|p| p.tabs == tabs) && pick.row != NO_NODE {
+            return Some(pick.row);
+        }
+        self.tab_rows(page, tabs).into_iter().find(|row| self.has(*row, SELECTED))
+    }
+
+    /// The picked tab of `tabs`, as the enum the build wrote for it.
+    ///
+    /// Returns `None` for a Tabs with no tab.
+    pub fn picked_tab<T: crate::tabs::TabName>(&self, page: &Page, tabs: crate::tabs::TabsName<T>) -> Option<T> {
+        let row: NodeId = self.picked_tab_row(page, tabs)?;
+        T::from_tab(page.nodes[row].choice_place, self.item_key(page, row).cloned())
+    }
+
+    /// Picks `tab` of `tabs` from code: `rt.pick_tab(&page, NAMES.tabs,
+    /// &Tab::Open(key))`. The tab is drawn over its neighbours and
+    /// brought into view in the next frame.
+    ///
+    /// A tab of the `repeat` whose row is not there yet (code picks a
+    /// project, then hands the list its items) is kept in mind: it is
+    /// picked when its row arrives (`set_items`), and the tab picked
+    /// now stays until then.
+    ///
+    /// Raises no event: a write from code never does.
+    ///
+    /// Returns true when the picked tab changed now.
+    pub fn pick_tab<T: crate::tabs::TabName>(&mut self, page: &Page, tabs: crate::tabs::TabsName<T>, tab: &T) -> bool {
+        let tabs: NodeId = tabs.node();
+        let (place, key): (u16, Option<&ItemKey>) = (tab.place(), tab.key());
+        let row: Option<NodeId> = self.tab_rows(page, tabs).into_iter().find(|row| page.nodes[*row].choice_place == place && self.item_key(page, *row) == key);
+        match row {
+            Some(row) => self.pick_tab_row(page, tabs, row),
+            None => {
+                let order: usize = self.tab_picks.iter().find(|p| p.tabs == tabs).map_or(0, |p| p.order);
+                self.tab_picks.retain(|p| p.tabs != tabs);
+                self.tab_picks.push(TabPick { tabs, row: NO_NODE, place, key: key.cloned(), order });
+                false
+            }
+        }
+    }
+
+    /// Picks the tab `row` of `tabs`: it holds `selected`, the tab
+    /// picked before lets go of it, `row` is drawn over its neighbours
+    /// and is brought into view in the next frame. A tap, a key and code
+    /// pick through here.
+    ///
+    /// Returns false when `row` was the picked tab already.
+    pub(crate) fn pick_tab_row(&mut self, page: &Page, tabs: NodeId, row: NodeId) -> bool {
+        let rows: Vec<NodeId> = self.tab_rows(page, tabs);
+        let was: Option<NodeId> = rows.iter().copied().find(|r| self.has(*r, SELECTED));
+        let is_kept: bool = self.tab_picks.iter().any(|p| p.tabs == tabs && p.row == row);
+        if was == Some(row) && is_kept {
+            return false;
+        }
+        self.show_tab_pick(page, tabs, &rows, Some(row));
+        was != Some(row)
+    }
+
+    /// Brings a Tabs' pick in line with its tabs after its `repeat` got
+    /// its rows (`set_items`): the tab picked by key is picked on the row
+    /// that holds the key now; when that item is gone, the tab before
+    /// it is picked (the first, when it was the first); a Tabs with no
+    /// pick gets its first tab.
+    ///
+    /// Needed because a row is reused for another item, so `selected`
+    /// stays with a row's node and not with its key, and because one
+    /// tab is always picked.
+    fn settle_tab_pick(&mut self, page: &Page, tabs: NodeId) {
+        let rows: Vec<NodeId> = self.tab_rows(page, tabs);
+        let kept: Option<TabPick> = self.tab_picks.iter().find(|p| p.tabs == tabs).cloned();
+        let row: Option<NodeId> = match &kept {
+            Some(pick) => {
+                let found: Option<NodeId> = rows.iter().copied().find(|r| page.nodes[*r].choice_place == pick.place && self.item_key(page, *r) == pick.key.as_ref());
+                match found {
+                    Some(row) => Some(row),
+                    // A pick whose row never came stays in mind; what is
+                    // shown now is kept.
+                    None if pick.row == NO_NODE => {
+                        let shown: Option<NodeId> = rows.iter().copied().find(|r| self.has(*r, SELECTED) && self.item_key(page, *r).is_none()).or(rows.first().copied());
+                        self.show_tab_rows(tabs, &rows, shown);
+                        return;
+                    }
+                    None if rows.is_empty() => None,
+                    None => Some(rows[pick.order.saturating_sub(1).min(rows.len() - 1)]),
+                }
+            }
+            // No pick made yet: the written tab the file starts on, else
+            // the first tab.
+            None => rows.iter().copied().find(|r| self.has(*r, SELECTED) && self.item_key(page, *r).is_none()).or(rows.first().copied()),
+        };
+        self.show_tab_pick(page, tabs, &rows, row);
+    }
+
+    /// Makes `row` the picked tab of `tabs` and keeps it: by its place
+    /// and key, and by where it lies among `rows`.
+    fn show_tab_pick(&mut self, page: &Page, tabs: NodeId, rows: &[NodeId], row: Option<NodeId>) {
+        self.show_tab_rows(tabs, rows, row);
+        self.tab_picks.retain(|p| p.tabs != tabs);
+        let Some(row) = row else { return };
+        let order: usize = rows.iter().position(|r| *r == row).unwrap_or(0);
+        self.tab_picks.push(TabPick { tabs, row, place: page.nodes[row].choice_place, key: self.item_key(page, row).cloned(), order });
+    }
+
+    /// Shows `row` as the picked tab among `rows`: it alone holds
+    /// `selected` and is drawn over the others, and it is brought into
+    /// view in the next frame.
+    fn show_tab_rows(&mut self, tabs: NodeId, rows: &[NodeId], row: Option<NodeId>) {
+        for r in rows {
+            let on: bool = Some(*r) == row;
+            self.set_state_by_id(*r, SELECTED, on);
+            self.set_raise_by_id(*r, if on { 1 } else { 0 });
+        }
+        if row.is_some() && !self.tab_reveal.contains(&tabs) {
+            self.tab_reveal.push(tabs);
+        }
+    }
+
+    /// Brings the picked tab of each Tabs whose pick changed into view,
+    /// with the rectangles of the frame being made.
+    ///
+    /// Needed in the frame the pick changed, after its layout: a tab
+    /// opened this frame has no rectangle before.
+    ///
+    /// Returns true when a Tabs was panned: the frame is resolved and
+    /// laid out once more before it is drawn.
+    fn reveal_picked_tabs(&mut self, page: &Page, rects: &[RectEpx]) -> bool {
+        let mut is_panned: bool = false;
+        let mut owed: Vec<NodeId> = std::mem::take(&mut self.tab_reveal);
+        for tabs in owed.drain(..) {
+            if let Some(row) = self.picked_tab_row(page, tabs) {
+                // Along the way the tabs lie only: sideways for a strip.
+                let pans: (bool, bool) = crate::layout::scroll_axes_of(page, self.resolved(), tabs);
+                is_panned |= self.scroll_into_view_along(tabs, row, rects, Epx::ZERO, pans);
+            }
+        }
+        self.tab_reveal = owed;
+        is_panned
     }
 
     /// The rows a List owns right now, display order: every live row of
@@ -4880,6 +5114,16 @@ impl Runtime {
 
     /// What `scroll_into_view` does, by the id of the node.
     fn scroll_into_view_by_id(&mut self, scroll: NodeId, item: NodeId, rects: &[RectEpx], margin: Epx) -> bool {
+        self.scroll_into_view_along(scroll, item, rects, margin, (true, true))
+    }
+
+    /// `scroll_into_view` along the ways `pans` names only: sideways,
+    /// down.
+    ///
+    /// Needed for a strip of tabs: a tab taller than its strip moved the
+    /// strip down by what did not fit, on a box that pans sideways only,
+    /// and nothing moved it back.
+    fn scroll_into_view_along(&mut self, scroll: NodeId, item: NodeId, rects: &[RectEpx], margin: Epx, pans: (bool, bool)) -> bool {
         let (Some(v), Some(r)) = (rects.get(scroll.index()).copied(), rects.get(item.index()).copied()) else { return false };
         if v.w <= Epx(0.0) || v.h <= Epx(0.0) || r.w <= Epx(0.0) || r.h <= Epx(0.0) {
             return false; // no box yet (hidden, not laid out)
@@ -4893,7 +5137,7 @@ impl Runtime {
                 Epx::ZERO
             }
         };
-        let step: PointEpx = PointEpx { x: overshoot(v.x, v.x + v.w, r.x, r.x + r.w), y: overshoot(v.y, v.y + v.h, r.y, r.y + r.h) };
+        let step: PointEpx = PointEpx { x: if pans.0 { overshoot(v.x, v.x + v.w, r.x, r.x + r.w) } else { Epx::ZERO }, y: if pans.1 { overshoot(v.y, v.y + v.h, r.y, r.y + r.h) } else { Epx::ZERO } };
         if step == PointEpx::ZERO {
             return false;
         }
@@ -5879,6 +6123,16 @@ impl Runtime {
         }
         rects.clear();
         rects.extend_from_slice(self.layout_retained(page, viewport, text));
+        // A Tabs whose pick changed pans to its picked tab in this frame:
+        // the pan is a change of the look, so the frame is resolved and
+        // laid out once more, and drawn whole (the draw that follows the
+        // changes of one resolve would miss the first one's).
+        if !self.tab_reveal.is_empty() && self.reveal_picked_tabs(page, rects) {
+            self.resolve_retained(page);
+            rects.clear();
+            rects.extend_from_slice(self.layout_retained(page, viewport, text));
+            self.retained_draw.forget();
+        }
         if !page.documents.is_empty() {
             self.lay_out_documents(page, text, rects.as_mut_slice());
         }
@@ -6545,6 +6799,22 @@ fn placed_under_in(seat: &[NodeId], page: &Page, node: NodeId, root: NodeId) -> 
         n = placed_parent_in(seat, page, n);
     }
     false
+}
+
+/// The picked tab of a Tabs, as the runtime keeps it.
+#[derive(Clone, Debug)]
+struct TabPick {
+    tabs: NodeId,
+    /// The picked `Tab` node; `NO_NODE` for a pick code made of a row
+    /// that has not come yet.
+    row: NodeId,
+    /// The tab's place among its Tabs' `Tab` lines (`Node::choice_place`).
+    place: u16,
+    /// The row's key, for a tab the `repeat` made.
+    key: Option<ItemKey>,
+    /// Where the picked tab lay among its Tabs' tabs, from 0: the tab
+    /// before it is picked when its item goes away.
+    order: usize,
 }
 
 /// A List that raises a state for its layout, and the states: one a

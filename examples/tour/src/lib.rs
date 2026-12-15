@@ -816,6 +816,69 @@ pub mod gallery {
     }
 }
 
+/// Recipe "How do I show tabs?" (`ui/tabs_page.gogo`).
+pub mod tabs {
+    use turbodot::prelude::*;
+
+    use crate::AppState;
+    use crate::ui::tabs_page::{Handler, NAMES, PAGE, SideTab, Tab};
+
+    /// A strip with a tab for each note the user has open.
+    pub struct TabsPage {
+        /// The open notes, in the order of their tabs: each note's id
+        /// and its title.
+        pub open: Vec<(i64, String)>,
+        /// The side tab picked last.
+        pub side: SideTab,
+    }
+
+    impl TabsPage {
+        /// The page with a tab for each of `titles`.
+        pub fn new(titles: &[&str]) -> TabsPage {
+            TabsPage { open: titles.iter().enumerate().map(|(id, title)| (id as i64, title.to_string())).collect(), side: SideTab::Text }
+        }
+
+        /// Hands the strip a tab a note, and writes what the tab picked
+        /// now shows under the strip.
+        fn show_tabs(&self, host: &mut Host<AppState>) {
+            let items: Vec<Item> = self.open.iter().map(|(id, title)| Item::Record(vec![("id".to_string(), ItemValue::Int(*id)), ("title".to_string(), ItemValue::Str(title.clone()))])).collect();
+            host.ui.set_items(NAMES.notes, &items).expect("an id and a title a note");
+            let body: String = match host.ui.picked_tab(NAMES.tabs) {
+                Some(Tab::Note(ItemKey::Int(id))) => self.open.iter().find(|(open, _)| *open == id).map_or(String::new(), |(_, title)| format!("Note: {title}")),
+                _ => format!("{} notes are open.", self.open.len()),
+            };
+            host.ui.set_text(NAMES.body, &body);
+        }
+    }
+
+    impl Page<AppState> for TabsPage {
+        const PAGE: &'static BuiltPage = &PAGE;
+        type Handler = Handler;
+
+        fn loaded(&mut self, host: &mut Host<AppState>) {
+            self.show_tabs(host);
+        }
+
+        fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
+            match event.handler {
+                // A tap on a tab, Ctrl+Tab: the tab is picked already,
+                // the page shows what belongs to it.
+                Handler::TabPicked(_) => self.show_tabs(host),
+                // A tab's own button, Ctrl+W, the mouse's middle button.
+                // No tab closes by itself: the page takes the note out
+                // of its list, and the tab before it is picked.
+                Handler::TabClosed(Tab::Note(ItemKey::Int(id))) => {
+                    self.open.retain(|(open, _)| *open != id);
+                    self.show_tabs(host);
+                }
+                // "All notes" stays.
+                Handler::TabClosed(_) => {}
+                Handler::SidePicked(side) => self.side = side,
+            }
+        }
+    }
+}
+
 /// One triangle over all of clip space, in one color: what the tour's
 /// pages draw with GPU calls of their own.
 const TRIANGLE_SHADER: &str = "
@@ -1311,6 +1374,7 @@ mod tests {
     use crate::gallery::GalleryPage;
     use crate::help::HelpPage;
     use crate::shop::ShopPage;
+    use crate::tabs::TabsPage;
     use crate::text::{REPLY, SAMPLE, TextPage};
     use crate::toast::ToastPage;
     use crate::welcome::WelcomePage;
@@ -1332,6 +1396,7 @@ mod tests {
     const CHANGES: ui::changes_page::Names = ui::changes_page::NAMES;
     const SWITCHES: ui::switches_page::Names = ui::switches_page::NAMES;
     const LAMPS: ui::lamps_page::Names = ui::lamps_page::NAMES;
+    const TABS: ui::tabs_page::Names = ui::tabs_page::NAMES;
 
     /// Size the tests lay pages out for, in epx.
     const SIZE_EPX: SizeEpx = SizeEpx::new(480.0, 640.0);
@@ -1357,6 +1422,146 @@ mod tests {
         let mut program: Program<AppState> = program(None).expect("the pages can be shown");
         frame(&mut program, 0.0);
         program
+    }
+
+    /// The tour's program on its tabs page, with a tab for each of
+    /// three notes.
+    fn on_the_tabs_page() -> Program<AppState> {
+        let mut program: Program<AppState> = started();
+        program.go(TabsPage::new(&["Shopping", "Ideas", "Trip"]));
+        let_the_slides_end(&mut program);
+        program
+    }
+
+    /// What the tabs page shows under its strip.
+    fn tabs_body(program: &mut Program<AppState>) -> String {
+        let mut text: String = String::new();
+        assert!(program.with_page::<TabsPage>(|_, host| text = host.ui.text_of(TABS.body).unwrap_or("").to_string()));
+        text
+    }
+
+    /// The tab picked on the tabs page's strip.
+    fn picked_tab(program: &mut Program<AppState>) -> Option<ui::tabs_page::Tab> {
+        let mut picked: Option<ui::tabs_page::Tab> = None;
+        assert!(program.with_page::<TabsPage>(|_, host| picked = host.ui.picked_tab(TABS.tabs)));
+        picked
+    }
+
+    /// Press and lift near the left end of the tab at `place` of the
+    /// strip's notes, clear of the tab's close button.
+    fn tap_note_tab(program: &mut Program<AppState>, place: usize, t: f64) {
+        let mut at: PointEpx = PointEpx::ZERO;
+        assert!(program.with_page::<TabsPage>(|_, host| {
+            let row: NodeId = host.ui.rows(TABS.notes)[place];
+            let rect: RectEpx = host.ui.layout().expect("a frame").rect(row);
+            at = PointEpx { x: rect.x + Epx(10.0), y: rect.y + rect.h / 2.0 };
+        }));
+        program.touch(Phase::Down, at, t);
+        program.touch(Phase::Up, at, t + 0.05);
+        frame(program, 0.016);
+    }
+
+    /// A tap on a tab picks it, and the page's handler gets WHICH tab:
+    /// the written one as its own variant, a note's with the note's id.
+    ///
+    /// Red when a build's `Handler` carries no tab, when the engine makes
+    /// no handler for a `Tabs`' change, or when a tap picks no tab.
+    #[test]
+    fn a_tap_on_a_tab_tells_the_page_which_tab() {
+        use ui::tabs_page::Tab;
+        let mut program: Program<AppState> = on_the_tabs_page();
+        assert_eq!(picked_tab(&mut program), Some(Tab::All), "the first written tab at the start");
+        assert_eq!(tabs_body(&mut program), "3 notes are open.");
+        tap_note_tab(&mut program, 1, 1.0);
+        assert_eq!(picked_tab(&mut program), Some(Tab::Note(ItemKey::Int(1))));
+        assert_eq!(tabs_body(&mut program), "Note: Ideas");
+        program.tap(TABS.all, 2.0);
+        frame(&mut program, 0.016);
+        assert_eq!(tabs_body(&mut program), "3 notes are open.");
+        // The side tabs have an enum of their own, with no key to hold.
+        program.tap(TABS.photos, 3.0);
+        let mut side: Option<ui::tabs_page::SideTab> = None;
+        assert!(program.with_page::<TabsPage>(|page, _| side = Some(page.side)));
+        assert_eq!(side, Some(ui::tabs_page::SideTab::Photos));
+    }
+
+    /// Ctrl+Tab picks the next tab and Ctrl+W asks the page to close the
+    /// picked one; the page takes the note out, and the tab before it is
+    /// picked. The tab's own button asks the same handler.
+    ///
+    /// Red when the engine hands a `Tabs` no key, when a close request
+    /// reaches no handler, or when the pick does not move off a tab
+    /// whose item is gone.
+    #[test]
+    fn the_keys_of_a_tabs_reach_the_pages_handlers() {
+        use ui::tabs_page::Tab;
+        let mut program: Program<AppState> = on_the_tabs_page();
+        program.key(Key::Tab, Mods::CTRL);
+        program.key(Key::Tab, Mods::CTRL);
+        frame(&mut program, 0.016);
+        assert_eq!(tabs_body(&mut program), "Note: Ideas");
+        program.key(Key::Char('w'), Mods::CTRL);
+        frame(&mut program, 0.016);
+        assert_eq!(picked_tab(&mut program), Some(Tab::Note(ItemKey::Int(0))), "the tab before the closed one");
+        assert_eq!(tabs_body(&mut program), "Note: Shopping");
+        let mut open: Vec<i64> = Vec::new();
+        assert!(program.with_page::<TabsPage>(|page, _| open = page.open.iter().map(|(id, _)| *id).collect()));
+        assert_eq!(open, vec![0, 2]);
+        // Ctrl+W on the written tab: the page keeps it.
+        program.key(Key::Tab, Mods { shift: true, ctrl: true, alt: false });
+        frame(&mut program, 0.016);
+        assert_eq!(picked_tab(&mut program), Some(Tab::All));
+        program.key(Key::Char('w'), Mods::CTRL);
+        frame(&mut program, 0.016);
+        assert_eq!(picked_tab(&mut program), Some(Tab::All));
+        // The close button of the last note's tab: a tab that is not
+        // picked closes, and the pick stays.
+        let mut close: Option<NodeId> = None;
+        assert!(program.with_page::<TabsPage>(|_, host| {
+            let row: NodeId = host.ui.rows(TABS.notes)[1];
+            close = host.ui.page.descendants(row).find(|node| host.ui.page.nodes[node.index()].kind == turbodot::gogo::Kind::Button);
+        }));
+        program.tap(close.expect("a close button in the tab"), 5.0);
+        frame(&mut program, 0.016);
+        assert!(program.with_page::<TabsPage>(|page, _| open = page.open.iter().map(|(id, _)| *id).collect()));
+        assert_eq!(open, vec![0]);
+        assert_eq!(picked_tab(&mut program), Some(Tab::All));
+        assert_eq!(tabs_body(&mut program), "1 notes are open.");
+    }
+
+    /// The mouse wheel over a strip with more tabs than fit pans the
+    /// strip sideways; over the body beside it, nothing of the strip
+    /// moves.
+    ///
+    /// Red when the wheel pans every box up and down only: the last tabs
+    /// of a strip were reached by dragging the strip alone.
+    #[test]
+    fn the_wheel_pans_a_strip_of_tabs_sideways() {
+        let mut program: Program<AppState> = started();
+        let titles: Vec<String> = (0..40).map(|n| format!("Note number {n}")).collect();
+        program.go(TabsPage::new(&titles.iter().map(String::as_str).collect::<Vec<&str>>()));
+        let_the_slides_end(&mut program);
+        let strip_offset = |program: &mut Program<AppState>| -> PointEpx {
+            let mut offset: PointEpx = PointEpx::ZERO;
+            assert!(program.with_page::<TabsPage>(|_, host| offset = host.ui.scroll_of(TABS.tabs.node())));
+            offset
+        };
+        let mut strip: RectEpx = RectEpx::default();
+        assert!(program.with_page::<TabsPage>(|_, host| strip = host.ui.layout().expect("a frame").rect(TABS.tabs.node())));
+        let over_strip: PointEpx = PointEpx { x: strip.x + Epx(200.0), y: strip.y + strip.h / 2.0 };
+        assert_eq!(strip_offset(&mut program), PointEpx::ZERO);
+        assert!(program.wheel(over_strip, -2.0, Mods::NONE), "the strip takes the turn");
+        frame(&mut program, 0.016);
+        let panned: PointEpx = strip_offset(&mut program);
+        assert!(panned.x > Epx(0.0) && panned.y == Epx(0.0), "sideways, toward the last tabs: {panned:?}");
+        // Back past the start: the strip stops at its first tab.
+        program.wheel(over_strip, 50.0, Mods::NONE);
+        frame(&mut program, 0.016);
+        assert_eq!(strip_offset(&mut program), PointEpx::ZERO);
+        // A turn over the body: no tab moves.
+        program.wheel(PointEpx { x: strip.x + Epx(300.0), y: strip.y + strip.h + Epx(200.0) }, -2.0, Mods::NONE);
+        frame(&mut program, 0.016);
+        assert_eq!(strip_offset(&mut program), PointEpx::ZERO);
     }
 
     /// The help page is made by the home page's `loaded`, ahead of its

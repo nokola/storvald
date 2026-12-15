@@ -3269,6 +3269,41 @@ when side { picker.layout = Column }
 Right: `picker.height = fill` beside the write, or `height=` on the
 List's line.
 
+## G9020 — `Tabs` rules
+
+A `Tabs` holds its `template` lines and one `layout` block, and the
+block holds the tabs: `Tab` lines written out, each with a name, and at
+most one `repeat … by` whose row is one named `Tab`. The `layout` block
+is required: it says whether the tabs are a strip (`layout Row`) or lie
+down a side (`layout Column`). A `Tabs` needs a name, and so does each
+`Tab`: the build names the enum of the tabs from them (`Tabs tabs` with
+`Tab home` gives `Tab::Home`). One tab is picked at the start, so at
+most one says `selected=true`, and the `repeat`'s `Tab` never does. A
+`Tabs` has no `empty { }`. A `Tab` is written nowhere but in a Tabs'
+`layout` block. A `Tabs` in a widget's body or in a repeat's row is not
+built yet.
+
+Wrong: the tabs are written in the Tabs' body, so nothing says how they
+lie.
+
+```kdl error=G9020
+Tabs tabs {
+    Tab home { Label text="Home" }
+    Tab files { Label text="Files" }
+}
+```
+
+Right:
+
+```kdl
+Tabs tabs width=fill, height=hug {
+    layout Row spacing=2 {
+        Tab home { Label text="Home" }
+        Tab files { Label text="Files" }
+    }
+}
+```
+
 ## G9019 — `template` rules
 
 A `template ListItem` line holds the body a List's rows with none take.

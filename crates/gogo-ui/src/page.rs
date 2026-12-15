@@ -581,6 +581,13 @@ pub enum Kind {
     /// above the text and scroll with it; the looks of its text's parts
     /// are its text theme's (`TextThemeDef`).
     Document,
+    /// `Tabs`: a strip (or a column) of tabs, one of them picked. Of a
+    /// List's family: it scrolls itself, owns the pick and the keys, and
+    /// its rows lie as its `layout` block says. Its rows are `Tab`s,
+    /// written out or made by one `repeat`.
+    Tabs,
+    /// `Tab`: a row of a `Tabs`, as a `ListItem` is a List's.
+    Tab,
 }
 
 /// `automatic=` on a slot line, solved at compile time (no code-behind
@@ -813,6 +820,8 @@ pub const KIND_WORDS: &[(&str, Kind)] = &[
     ("choice", Kind::Choice),
     ("List", Kind::List),
     ("ListItem", Kind::ListItem),
+    ("Tabs", Kind::Tabs),
+    ("Tab", Kind::Tab),
     ("repeat", Kind::Repeat),
     ("gap", Kind::Gap),
     ("row", Kind::GridRow),
@@ -840,17 +849,44 @@ impl Kind {
 
     /// Children place freely (halign/valign + margins).
     pub fn is_free(self) -> bool {
-        matches!(self, Kind::View | Kind::Layers | Kind::Panel | Kind::Button | Kind::ListItem | Kind::Slot | Kind::Seat | Kind::Empty | Kind::Popup | Kind::AdBanner)
+        matches!(self, Kind::View | Kind::Layers | Kind::Panel | Kind::Button | Kind::ListItem | Kind::Tab | Kind::Slot | Kind::Seat | Kind::Empty | Kind::Popup | Kind::AdBanner)
     }
 
-    /// A box that scrolls what it holds: a Scroll, a List, a Document.
+    /// A box that scrolls what it holds: a Scroll, a List, a Tabs, a
+    /// Document.
     pub fn is_scroller(self) -> bool {
-        matches!(self, Kind::Scroll | Kind::List | Kind::Document)
+        matches!(self, Kind::Scroll | Kind::List | Kind::Tabs | Kind::Document)
     }
 
     /// A press surface: `held` / `activate` live here.
     pub fn is_press_surface(self) -> bool {
-        matches!(self, Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio | Kind::ListItem | Kind::Run)
+        matches!(self, Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio | Kind::ListItem | Kind::Tab | Kind::Run)
+    }
+
+    /// A box of a List's family: it scrolls itself along its layout,
+    /// owns its rows' pick and the keys that move among them. A List, a
+    /// Tabs.
+    ///
+    /// Needed as one question for the code the family shares (the
+    /// scroll, the layout, a row's handler found on its box).
+    pub fn holds_rows(self) -> bool {
+        matches!(self, Kind::List | Kind::Tabs)
+    }
+
+    /// A row of such a box: a List's `ListItem`, a Tabs' `Tab`. The
+    /// surface a tap, the pick and the keyboard's cursor attach to.
+    pub fn is_row(self) -> bool {
+        matches!(self, Kind::ListItem | Kind::Tab)
+    }
+
+    /// The kind of row a box of a List's family holds: `ListItem` in a
+    /// List, `Tab` in a Tabs. `None` for any other box.
+    pub fn row_kind(self) -> Option<Kind> {
+        match self {
+            Kind::List => Some(Kind::ListItem),
+            Kind::Tabs => Some(Kind::Tab),
+            _ => None,
+        }
     }
 }
 
@@ -1715,6 +1751,9 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         // font is a box's word.
         Kind::Document => &[BOX, PLATE, PADDING, &[PropKey::FontSize, PropKey::FontColor, PropKey::Spacing, PropKey::Bars, PropKey::SelectionColor, PropKey::TextTheme]],
         Kind::ListItem => &[BOX, PLATE, PADDING, PRESS, &[PropKey::SelectedProp]],
+        // One tab is always picked: a Tabs takes no `select=`.
+        Kind::Tabs => &[BOX, PLATE, PADDING, &[PropKey::Spacing, PropKey::Bars, PropKey::Layout]],
+        Kind::Tab => &[BOX, PLATE, PADDING, PRESS, &[PropKey::SelectedProp]],
         Kind::Slot => &[BOX, PLATE, PADDING, &[PropKey::Automatic]],
         Kind::Seat | Kind::GridRow => &[BOX],
         // A Popup has no look of its own: what it holds has. Its size
@@ -1743,8 +1782,8 @@ fn left_out(kind: Kind, key: PropKey) -> bool {
         Kind::Button | Kind::Check | Kind::Radio | Kind::Toggle => key == PropKey::ClipText,
         // An Input shows one line of text that starts at its left edge.
         Kind::Input => matches!(key, PropKey::Wrap | PropKey::ClipText | PropKey::TextHalign | PropKey::TextValign),
-        // A List places its rows itself.
-        Kind::ListItem => matches!(key, PropKey::Valign | PropKey::Aspect | PropKey::Overlay),
+        // A List places its rows itself, and so does a Tabs.
+        Kind::ListItem | Kind::Tab => matches!(key, PropKey::Valign | PropKey::Aspect | PropKey::Overlay),
         _ => false,
     }
 }

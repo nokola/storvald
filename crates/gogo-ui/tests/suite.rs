@@ -110,6 +110,7 @@ mod states_themes_styles;
 mod strings;
 mod style_formats;
 mod surface;
+mod tabs;
 mod task_boxes;
 mod text_stretch_swing;
 mod text_styles;

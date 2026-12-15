@@ -532,6 +532,10 @@ pub enum EventKind {
     /// Markdown (`on:task_toggle=`), on the Label or the Document: which
     /// task, its new side, and where its mark is in the Markdown.
     TaskToggle(crate::rich::TaskToggle),
+    /// The user asked to close a tab (`on:close=`), on the `Tab`: Ctrl+W
+    /// for the picked one, the mouse's middle button on any. Nothing is
+    /// closed by it: the page's code takes the tab's item away.
+    Close,
 }
 
 /// What happened, on which node, and the `on:` action the file names for
@@ -565,6 +569,7 @@ impl Event {
             EventKind::Pointer(..) => event_action(page, node, "pointer").or_else(|| event_action(page, node, "pointer_multi")),
             EventKind::Hover(..) => event_action(page, node, "hover"),
             EventKind::Wheel { .. } => event_action(page, node, "wheel"),
+            EventKind::Close => event_action(page, node, "close"),
             EventKind::Key { .. } => event_action(page, node, "key"),
             EventKind::ArrangementSettled(_) => event_action(page, node, "arrangement_settled"),
             EventKind::RunActivate(_) => event_action(page, node, "run_activate"),
@@ -640,20 +645,28 @@ impl Page {
 }
 
 impl Page {
-    /// Whether `event`, one with no `on:` line, is a change a name does
-    /// not hear: a Button's (`toggle=true`) new side, a Radio's pick.
+    /// Whether `event`, one with no `on:` line, is one a name does not
+    /// hear: a Button's (`toggle=true`) new side, a Radio's pick, and
+    /// every event of a `Tab`.
     ///
     /// Needed because a tap that changes one raises its change and then
     /// its press, and a Button's or a Radio's name is the handler of its
     /// press: with both heard, `Handler::Pin` ran twice for one tap. A
     /// Check's and a Toggle's name hears its change, a Slider's and an
     /// Input's too.
+    ///
+    /// A `Tab`'s name says WHICH tab it is (`Tab home` is `Tab::Home` in
+    /// Rust), so it is no handler: a tab's press is heard by an
+    /// `on:activate=`, its pick by its `Tabs`' `on:change=`, its close
+    /// request by `on:close=`. A close request is heard only by an
+    /// `on:close=`, whatever names lie above its tab.
     #[inline]
     fn names_no_handler(&self, event: &Event) -> bool {
         match event.kind {
             EventKind::Change(Value::VBool(_)) => self.nodes[event.node].kind == Kind::Button,
-            EventKind::Change(Value::VPick(_)) => self.nodes[event.node].kind == Kind::Radio,
-            _ => false,
+            EventKind::Change(Value::VPick(_)) => matches!(self.nodes[event.node].kind, Kind::Radio | Kind::Tab),
+            EventKind::Close => true,
+            _ => self.nodes[event.node].kind == Kind::Tab,
         }
     }
 }
@@ -1275,13 +1288,13 @@ pub(crate) fn event_action(page: &Page, node: NodeId, event: &str) -> Option<Act
         page.handlers[first as usize..(first + count) as usize].iter().find(|h| h.event == id).map(|h| h.action)
     };
     let own: Option<Action> = wired(node);
-    if own.is_some() || page.nodes[node].kind != Kind::ListItem {
+    if own.is_some() || !page.nodes[node].kind.is_row() {
         return own;
     }
     // The List that WROTE the row, by the file's nesting.
     let mut a: NodeId = page.declared_parent(node);
     while a != NO_NODE {
-        if page.nodes[a].kind == Kind::List {
+        if page.nodes[a].kind.holds_rows() {
             return wired(a);
         }
         a = page.declared_parent(a);
@@ -1367,13 +1380,26 @@ fn scroll_ancestor(page: &Page, res: &Resolved, node: NodeId) -> Option<NodeId> 
     None
 }
 
+/// The `Tab` that `node` is, or is in: the tab a press on `node` is on.
+pub(crate) fn tab_above(page: &Page, node: NodeId) -> Option<NodeId> {
+    let mut at: NodeId = node;
+    while at != NO_NODE {
+        match page.nodes[at].kind {
+            Kind::Tab => return Some(at),
+            Kind::Tabs => return None,
+            _ => at = page.declared_parent(at),
+        }
+    }
+    None
+}
+
 /// The List a row belongs to — the selection owner a tap reports to.
 /// Declared on purpose: the List that WROTE the row owns its selection,
 /// wherever a seat moves the row.
 fn list_ancestor(page: &Page, node: NodeId) -> Option<NodeId> {
     let mut n = page.declared_parent(node);
     while n != NO_NODE {
-        if page.nodes[n].kind == Kind::List {
+        if page.nodes[n].kind.holds_rows() {
             return Some(n);
         }
         n = page.declared_parent(n);
@@ -2037,6 +2063,7 @@ impl Input {
     /// `$value` readers follow at the tick), `selected` derived
     /// when the contract declares it, and an `edit` when asked and the
     /// value moved. Returns the value shown now.
+    #[allow(clippy::too_many_arguments)]
     fn land_behavior_write(&self, page: &Page, rt: &mut Runtime, events: &mut EventList, b: &Behavior_, shown: f32, cx: &Cx, edit: bool) -> f32 {
         let Some(v) = cx.out else { return shown };
         if v == shown {
@@ -2056,6 +2083,7 @@ impl Input {
     /// answers (`true`), a changed write commits `change` directly —
     /// no `edit` (a step and a programmatic write are one thing at the
     /// seam); one landing on the current value says nothing.
+    #[allow(clippy::too_many_arguments)]
     fn run_key_action(&mut self, page: &Page, rt: &mut Runtime, res: &Resolved, rects: &[RectEpx], b: &Behavior_, mi: u16, action: KeyAction, events: &mut EventList) -> bool {
         let was = b_value_of(rt, res, page, b);
         let mut cx = Cx::new(rects, b, was, rt.dead_zone(DeadZone::Drag, Tool::Finger));
@@ -2268,6 +2296,9 @@ impl Input {
             rt.set_state(f, FOCUSED, true);
             set_chain(page, rt, f, FOCUS_WITHIN, true);
             rt.dirty = true;
+        }
+        if let Some(tab_events) = self.tabs_key(page, rt, k, mods) {
+            return tab_events;
         }
         let focus_kind = self.focus.map(|f| page.nodes[f].kind);
         let in_field = focus_kind == Some(Kind::Input);
@@ -2500,6 +2531,7 @@ impl Input {
     /// by the D129 visible-focus rule: a key grant always shows the
     /// ring, a tap shows it only on caret controls — a tapped Button
     /// parks focus with no ring residue.
+    #[allow(clippy::too_many_arguments)]
     fn grant(&mut self, page: &Page, rt: &mut Runtime, res: &Resolved, rects: &[RectEpx], node: Option<NodeId>, by_key: bool, events: &mut EventList) {
         let moved = self.focus != node;
         if moved {
@@ -2632,6 +2664,7 @@ impl Input {
                 }
                 self.push_event(page, rt, events, f, EventKind::Activate, event_action(page, f, "activate"));
             }
+            Kind::Tab => self.pick_tab(page, rt, f, events),
             Kind::Check => {
                 let on = !rt.has(f, SELECTED);
                 rt.set_state(f, SELECTED, on);
@@ -2661,6 +2694,82 @@ impl Input {
             }
             _ => {}
         }
+    }
+
+    /// Picks the tab `tab` as a tap or Enter does: `change` when the
+    /// pick changed, carrying the tab's place, then `activate`, both on
+    /// the `Tab`. The `Tabs`' own `on:change=` and `on:activate=` answer
+    /// for a tab that names none.
+    fn pick_tab(&mut self, page: &Page, rt: &mut Runtime, tab: NodeId, events: &mut EventList) {
+        if let Some(tabs) = list_ancestor(page, tab) && rt.pick_tab_row(page, tabs, tab) {
+            self.push_event(page, rt, events, tab, EventKind::Change(Value::VPick(page.nodes[tab].choice_place)), event_action(page, tab, "change"));
+        }
+        self.push_event(page, rt, events, tab, EventKind::Activate, event_action(page, tab, "activate"));
+    }
+
+    /// The keys a Tabs takes whoever has the keyboard, a text field
+    /// too: Ctrl+Tab picks the next tab and Ctrl+Shift+Tab the one
+    /// before (each wraps), Ctrl+W asks to close the picked tab
+    /// (`on:close=`).
+    ///
+    /// The Tabs that takes the key: the innermost one around the node
+    /// that has the keyboard, else the first one of the page that
+    /// shows.
+    ///
+    /// Needed apart from `key` so a host that stacks pages (a page in a
+    /// tab of another page's Tabs) asks each page from the inside out,
+    /// and hands the key on only when no page took it.
+    ///
+    /// Returns `None` when `k` is no such key, or this page has no Tabs
+    /// to take it; the events otherwise (none when one tab is all there
+    /// is).
+    pub fn tabs_key(&mut self, page: &Page, rt: &mut Runtime, k: Key, mods: Mods) -> Option<EventList> {
+        if !Input::is_tabs_key(k, mods) {
+            return None;
+        }
+        let is_close: bool = matches!(k, Key::Char(_));
+        let step: isize = match k {
+            Key::Tab if !mods.shift => 1,
+            _ => -1,
+        };
+        let tabs: NodeId = self.tabs_for_keys(page, rt)?;
+        let mut events: EventList = EventList::new();
+        let rows: Vec<NodeId> = rt.tab_rows(page, tabs);
+        let Some(picked) = rt.picked_tab_row(page, tabs) else { return Some(events) };
+        if is_close {
+            self.push_event(page, rt, &mut events, picked, EventKind::Close, event_action(page, picked, "close"));
+            return Some(events);
+        }
+        let live: Vec<NodeId> = rows.into_iter().filter(|row| !rt.disabled(page, *row)).collect();
+        let Some(at) = live.iter().position(|row| *row == picked) else { return Some(events) };
+        let next: NodeId = live[(at as isize + step).rem_euclid(live.len() as isize) as usize];
+        if next != picked && rt.pick_tab_row(page, tabs, next) {
+            self.push_event(page, rt, &mut events, next, EventKind::Change(Value::VPick(page.nodes[next].choice_place)), event_action(page, next, "change"));
+        }
+        Some(events)
+    }
+
+    /// Whether `k` with `mods` held is a key a Tabs takes (`tabs_key`):
+    /// Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+W.
+    ///
+    /// Needed so a host that stacks pages asks them for a Tabs only at
+    /// such a key, not at every key typed.
+    #[inline]
+    pub fn is_tabs_key(k: Key, mods: Mods) -> bool {
+        mods.ctrl && !mods.alt && (matches!(k, Key::Tab | Key::TabBack) || (matches!(k, Key::Char('w' | 'W')) && !mods.shift))
+    }
+
+    /// The Tabs the tab keys go to (`tabs_key`).
+    fn tabs_for_keys(&self, page: &Page, rt: &Runtime) -> Option<NodeId> {
+        let mut at: NodeId = self.focus.unwrap_or(NO_NODE);
+        while at != NO_NODE {
+            if page.nodes[at].kind == Kind::Tabs {
+                return Some(at);
+            }
+            at = page.declared_parent(at);
+        }
+        let res: &Resolved = rt.resolved();
+        (0..page.nodes.len()).map(NodeId::from_index).find(|node| page.nodes[*node].kind == Kind::Tabs && !rt.disabled(page, *node) && (res.placement.len() != page.nodes.len() || !is_out_of_sight(page, res, *node)))
     }
 
     /// A wheel tick rides the same logical pair the arrows use (spec
@@ -3272,6 +3381,11 @@ impl Input {
                 let raw: Option<Action> = pointer_wire(page, node).map(|(action, _)| action);
                 let takes_any_button: bool = raw.is_some() && res.ident(page, node, PropKey::MouseButtons) == Some("any");
                 if !t.buttons.has(Buttons::PRIMARY) && !takes_any_button {
+                    // The middle button on a tab asks to close it, as in
+                    // every browser.
+                    if t.buttons.has(Buttons::MIDDLE) && let Some(tab) = tab_above(page, node) {
+                        self.push_event(page, rt, &mut events, tab, EventKind::Close, event_action(page, tab, "close"));
+                    }
                     return events;
                 }
                 let mut registered: u16 = 0;
@@ -3686,6 +3800,7 @@ impl Input {
                         }
                         self.push_event(page, rt, &mut events, p.node, EventKind::Activate, event_action(page, p.node, "activate"));
                     }
+                    Kind::Tab if inside => self.pick_tab(page, rt, p.node, &mut events),
                     Kind::Check if inside => {
                         let on = !rt.has(p.node, SELECTED);
                         rt.set_state(p.node, SELECTED, on);

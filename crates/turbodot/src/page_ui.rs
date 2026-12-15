@@ -8,7 +8,7 @@ use std::sync::Arc;
 use gogo_ui::page::{PropKey, Value};
 use gogo_ui::rich::{LinkId, RichStr, TextFormat};
 use gogo_ui::runtime::{Item, ItemKey, Resolved};
-use gogo_ui::{CommandSurface, EventList, FontKey, Mods, NO_NODE, NO_STR, NodeId, NodeName, PictureSurface, RectEpx, RepeatName, TextStyleName, ThemeName, Visibility};
+use gogo_ui::{CommandSurface, EventList, FontKey, Mods, NO_NODE, NO_STR, NodeId, NodeName, PictureSurface, RectEpx, RepeatName, TabName, TabsName, TextStyleName, ThemeName, Visibility};
 
 use crate::pages::{CodePicture, PageUi};
 use gogo_ui::{Epx, PointEpx, WholeSizePx};
@@ -541,6 +541,29 @@ impl PageUi {
         self.runtime.selected_keys(&self.page, list)
     }
 
+    /// Picks `tab` of `tabs`, as a tap on it would:
+    /// `host.ui.pick_tab(NAMES.tabs, &Tab::Home)`. The tab is drawn over
+    /// its neighbours and brought into view in the next frame. Raises no
+    /// event.
+    ///
+    /// A tab of the `repeat` whose row is not there yet is picked when
+    /// `set_items` brings its row.
+    ///
+    /// Returns true when the picked tab changed now.
+    pub fn pick_tab<T: TabName>(&mut self, tabs: TabsName<T>, tab: &T) -> bool {
+        self.runtime.pick_tab(&self.page, tabs, tab)
+    }
+
+    /// The picked tab of `tabs`, as the enum the build wrote for it.
+    ///
+    /// Needed after a `set_items` that took the picked tab's item away:
+    /// the tab before it is picked then, with no event.
+    ///
+    /// Returns `None` for a `Tabs` with no tab.
+    pub fn picked_tab<T: TabName>(&self, tabs: TabsName<T>) -> Option<T> {
+        self.runtime.picked_tab(&self.page, tabs)
+    }
+
     /// Writes how far content of a Scroll or List has moved: `x` left,
     /// `y` up. gogo holds the far end on next frame.
     pub fn set_scroll(&mut self, scroll: NodeId, offset: PointEpx) {
@@ -630,9 +653,12 @@ impl PageUi {
     /// as broken.
     ///
     /// `Slider` or `Toggle` under mouse takes the wheel first, as gogo's
-    /// `Input::wheel` has it. Otherwise nearest `Scroll`, `List` or
-    /// `Document` around the node under mouse moves up or down. gogo holds
-    /// the far end on next frame.
+    /// `Input::wheel` has it. Otherwise nearest `Scroll`, `List`, `Tabs`
+    /// or `Document` around the node under mouse moves along the way it
+    /// pans: up or down, and sideways for a strip (a `List` or a `Tabs`
+    /// laid as a row, a `Scroll allow=horizontal`). A box that pans both
+    /// ways moves sideways with Shift held. gogo holds the far end on
+    /// next frame.
     ///
     /// Returns events of a control that took the wheel: none when a
     /// `Scroll`, a `List` or a `Document` moved, or when mouse is over a
@@ -651,7 +677,14 @@ impl PageUi {
         while node != NO_NODE {
             if self.page.nodes[node.index()].kind.is_scroller() {
                 let offset: PointEpx = self.runtime.scroll_of(node);
-                self.runtime.set_scroll(node, PointEpx { x: offset.x, y: (offset.y - notches * WHEEL_NOTCH_EPX).max(Epx::ZERO) });
+                let (pans_sideways, pans_down): (bool, bool) = gogo_ui::layout::scroll_axes_of(&self.page, look, node);
+                // A strip (a `List` or a `Tabs` laid as a row, a `Scroll
+                // allow=horizontal`) pans sideways under a plain turn; a
+                // box that pans both ways does with Shift held.
+                let is_sideways: bool = pans_sideways && (!pans_down || mods.shift);
+                let step: Epx = notches * WHEEL_NOTCH_EPX;
+                let to: PointEpx = if is_sideways { PointEpx { x: (offset.x - step).max(Epx::ZERO), y: offset.y } } else { PointEpx { x: offset.x, y: (offset.y - step).max(Epx::ZERO) } };
+                self.runtime.set_scroll(node, to);
                 return Some(events);
             }
             node = look.placed_parent(&self.page, node);

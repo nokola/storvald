@@ -1804,8 +1804,12 @@ with **no input tuning**:
   them (`fling_boost=`, `spring_stiffness=` and their kin are not gogo
   words). Gesture thresholds are epx (design units, D95), so one flick
   feels the same in a desktop window and on a 3-px/epx phone.
-- The mouse wheel does not pan a Scroll yet (it steps a Slider or Toggle
-  under the pointer).
+- The mouse wheel: gogo's own `Input::wheel` steps a Slider or Toggle
+  under the pointer and pans nothing. A TurboDot program pans the
+  nearest `Scroll`, `List`, `Tabs` or `Document` under the mouse along
+  the way it pans: up and down, and sideways for a strip (a `List` or a
+  `Tabs` laid as a row, a `Scroll allow=horizontal`). A box that pans
+  both ways moves sideways with Shift held.
 - **Content takes the viewport** (D94): an unkeyed axis on the Scroll's child
   sizes to the viewport and scrolls past it when its minimum is larger — the
   WPF ScrollViewer reading, and the one CONTAINER case of the free-fill
@@ -2847,6 +2851,129 @@ List picker select=many, spacing=4 {
   leaves the selection inert. Hot reload carries it: a List's selection and a
   repeat's rows are on the reloaded page (`Runtime::carried_to`).
 
+## Tabs (one tab picked, always)
+
+A `Tabs` is a strip of tabs, or tabs down a side, with one of them
+picked. It is the List's sibling: a `Tab` is its row as a `ListItem` is
+a List's, a `template Tab` line gives the tabs their body, and a
+`layout` block says how they lie. Three things differ from a List: one
+tab is ALWAYS picked, tabs written out and tabs made from data sit in
+one strip, and the page's code gets each tab as a variant of an enum.
+
+```kdl
+Tabs tabs width=fill, height=hug, on:change=TabPicked, on:close=TabClosed {
+    template Tab $title="" {
+        Row spacing=8, padding=8 {
+            Label title text=$title
+            Button close text="x", on:activate=TabClosed
+        }
+        when selected background=#2C2F38
+    }
+    layout Row spacing=2 {
+        Tab all padding=8 {
+            Label text="All notes"
+            when selected background=#2C2F38
+        }
+        repeat notes by $item.id {
+            Tab note title=$item.title
+        }
+    }
+}
+```
+
+The page's code, on TurboDot (`examples/tour/src/lib.rs`, module `tabs`):
+
+```rust
+            match event.handler {
+                // A tap on a tab, Ctrl+Tab: the tab is picked already,
+                // the page shows what belongs to it.
+                Handler::TabPicked(_) => self.show_tabs(host),
+                // A tab's own button, Ctrl+W, the mouse's middle button.
+                // No tab closes by itself: the page takes the note out
+                // of its list, and the tab before it is picked.
+                Handler::TabClosed(Tab::Note(ItemKey::Int(id))) => {
+                    self.open.retain(|(open, _)| *open != id);
+                    self.show_tabs(host);
+                }
+                // "All notes" stays.
+                Handler::TabClosed(_) => {}
+                Handler::SidePicked(side) => self.side = side,
+            }
+```
+
+- **The body** holds the Tabs' `template` lines and ONE `layout` block,
+  and nothing else (G9020). A box beside the tabs (a "new tab" button,
+  the tab's content) is written beside the `Tabs`, in the `Row` or
+  `Column` around it.
+- **`layout` is required** and holds the tabs: `layout Row` is a strip,
+  `layout Column` tabs down a side, `layout Flow` and `layout Tiles`
+  wrap. The block's words style it (`layout Row spacing=2`). A `when` or
+  code turns the tabs another way (`tabs.layout = Column`), and
+  `template Tab for_layout=Column` gives that way its own body: both as
+  on a List. The Tabs scrolls itself along the way its tabs lie, as a
+  List does; `height=hug` on a strip makes it as tall as its tallest tab.
+- **The tabs** are `Tab` lines written out, each with a name, and at
+  most one `repeat … by` whose row is one named `Tab`. They lie in the
+  order the file writes them: a tab written before the `repeat` stays
+  first. The `repeat` needs `by`: a tab is known by its row's key. A
+  Tabs has no `empty { }` and no `select=`.
+- **One tab is picked**: at the start the first tab written out, or the
+  one that says `selected=true`. The picked `Tab` holds `selected`; a
+  tap picks, so do Enter and Space on the keyboard's cursor; a tap on
+  the picked tab changes nothing. A Tabs whose tabs all come from its
+  `repeat` picks the first row it gets.
+- **The picked tab lies over its neighbours.** Tabs that overlap
+  (`layout Row spacing=-10`) show the picked one whole, and a press
+  where two overlap is the picked tab's. A tab picked out of view is
+  brought into view in the frame that picks it.
+- **The pick stays with its key.** `set_items` in another order keeps
+  the same item picked. When the picked tab's item is gone, the tab
+  before it is picked, with no event: the code that took the item away
+  reads `picked_tab`. Hot reload carries the pick.
+- **The enum of the tabs.** A build writes one a Tabs, named from the
+  Tabs' name with `Tab` at its end: `Tabs side` gives `SideTab`; a name
+  that ends in `tabs` loses its `s` (`Tabs tabs` gives `Tab`, `Tabs
+  fileTabs` gives `FileTab`). A tab written out is a plain variant
+  (`Tab all` is `Tab::All`); the `repeat`'s tab holds its row's key
+  (`Tab note` is `Tab::Note(ItemKey)`). A Tabs with no `repeat` gets a
+  `Copy` enum. In the page's names the Tabs is typed by it
+  (`NAMES.tabs` is a `gogo_ui::TabsName<Tab>`), so a tab of another
+  Tabs does not compile.
+- **Handlers carry the tab.** `on:change=TabPicked` on the Tabs' line is
+  `Handler::TabPicked(Tab)`, `on:close=TabClosed` is
+  `Handler::TabClosed(Tab)`. Every `on:` line written inside a `Tab`
+  (its body, its template) carries the tab first, then the value its
+  event has (`Handler::Sized(Tab, f64)`): a tab's close button and the
+  Tabs' `on:close=` name ONE handler. A `Tab`'s name says which tab it
+  is, so it is no handler's name; `on:activate=` on a `Tab` or on the
+  Tabs hears a press on a tab, the picked one too.
+- **No tab closes by itself.** `on:close=` is a request: Ctrl+W asks for
+  the picked tab, a press of the mouse's middle button for the tab under
+  it. The page's handler takes the item out of its data and hands the
+  `repeat` its items again.
+- **Keys.** Arrows move the keyboard's cursor among the tabs and the
+  buttons inside them (a tab, its close button, the next tab), as in a
+  List. Ctrl+Tab picks the next tab and Ctrl+Shift+Tab the one before,
+  each around the ends, also while a text field has the keyboard. The
+  Tabs that takes them: the innermost one around the node that has the
+  keyboard, else the first Tabs of the page. TurboDot asks its pages
+  from the topmost down, so the Tabs of the page that holds a child page
+  takes the keys while a field of the child page is typed in.
+- **The mouse wheel**, in a TurboDot program, pans a strip sideways.
+- **From code**: `rt.pick_tab(&page, NAMES.tabs, &Tab::All)` picks,
+  `rt.picked_tab(&page, NAMES.tabs)` reads; on TurboDot
+  `host.ui.pick_tab(NAMES.tabs, &Tab::All)` and
+  `host.ui.picked_tab(NAMES.tabs)`. A write from code raises no event.
+  A tab of the `repeat` picked before its row is there is picked when
+  `set_items` brings the row.
+- **Looks.** A `Tab` is a drawn box as a `ListItem` is
+  (`background=`, `padding=`, `corner_radius=`, `border_*=`), with a
+  ListItem's default looks for `selected`, `focused` and `held`; a
+  `when selected` the file writes replaces that state's default.
+- **Not built yet**: a `Tabs` in a widget's body or in a repeat's row
+  (G9020), tabs that shrink to fit or a menu of the ones out of view,
+  and drag to reorder.
+
 ## States
 
 **The UI is a function of its states.** While a state holds, its
@@ -3688,6 +3815,7 @@ View settings {
 | `press` / `release` | a finger landed on a press surface, a Slider or the root of a widget with a `behavior` line, and that gesture ended — `release` fires exactly once per `press`, as its last event (after the press's `change` and `activate`), however the gesture ends (lift inside or out, cancel, a Scroll taking it, a second finger giving it to a box with `on:pointer_multi=` around it, the node disabling under the finger) | — |
 | `change` | the committed value is now different — once per commit, genuine transitions only | Check/Toggle a bool, Slider a number, Input the text, `choice` the picked Radio's name; for a List read the keys with `Runtime::selected_keys` |
 | `edit` | a live, UNCOMMITTED value moved — Slider per drag tick, Input per keystroke that changes the text; a Button, Check or Toggle has no edit | the live value |
+| `close` | a tab was asked to close: Ctrl+W for the picked tab of a `Tabs`, a press of the mouse's middle button for the tab under it. On a `Tabs` or a `Tab` (G0072 on another kind). Nothing closes by itself | the tab, as the Tabs' enum: the handler is `Handler::TabClosed(Tab)` |
 | `autorepeat` | a Button held down that repeats while held (`autorepeat_after_sec=`, `autorepeat_per_sec=`; for a pace that speeds up, `autorepeat_speed_up_sec=`): one event for each repeat that fell due since the frame before. Each wait counts from the time the repeat before it was due, so a frame that comes late sends every repeat it missed, and the count a second is the written one at any frame rate. None comes after the press's `release`, nor once the Button turns disabled, gone or hidden under the finger (by its own line or by a box around it, a toolbar that hides), even a finger held still. Only a Button raises it (G0072); the words are read when the finger lands, so a `when` cannot change them (G2024) | — |
 | `show` / `hide` | the node was shown or hidden — takes `play(anim)` | — |
 | `pointer` | a press on a box the program's code handles itself, every sample from landing to lift (the node needs `interactive=true`, G0073). The pointer stays with the box until it lifts, wherever it moves. One finger at a time: a second finger on the box does nothing. The mouse's primary button alone, unless the box says `mouse_buttons=any` | the sample: its phase, the place inside the box (epx), the place in the window (epx, `window`; device pixels, `window_px`), the move since the last sample, the finger's id, the tool (finger, mouse, pen, eraser), the buttons down, the pressure, a pen's lean, the time, the keys held |
@@ -3705,7 +3833,8 @@ focus loss. **Toggle** — `change` on settle, only if the settled side
 differs from the pre-gesture side. **choice** — `change` on the GROUP
 (the value is the picked Radio's name; items refuse it). **List** —
 `change` on the List when the selection changed, then `activate` on the
-row.
+row. **Tabs** — `change` when another tab is picked, then `activate` on
+the tab; both carry the tab.
 
 Events come from input. A write from code (`Runtime::set_value`,
 `set_prop`, `set_selected`) reports nothing: the code that wrote already

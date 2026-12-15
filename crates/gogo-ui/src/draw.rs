@@ -837,7 +837,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
     // a plain box costs no quad. The kinds listed paint their own plate
     // (a Button's default chrome, a Slider's track, an Input's dark box)
     // or ARE their fill (Rectangle, Circle, Gradient).
-    let paints_own_plate = matches!(node.kind, Kind::View | Kind::Panel | Kind::ListItem | Kind::Slot | Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio | Kind::Rectangle | Kind::Circle | Kind::Gradient | Kind::Slider | Kind::Input);
+    let paints_own_plate = matches!(node.kind, Kind::View | Kind::Panel | Kind::ListItem | Kind::Tab | Kind::Slot | Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio | Kind::Rectangle | Kind::Circle | Kind::Gradient | Kind::Slider | Kind::Input);
     if !paints_own_plate {
         if let Some(bg) = tinted(page, res, id, PropKey::Background, opacity) {
             plate_quad(out, rect, bg, border, border_color);
@@ -847,7 +847,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
     }
 
     match node.kind {
-        Kind::View | Kind::Panel | Kind::ListItem | Kind::Slot => {
+        Kind::View | Kind::Panel | Kind::ListItem | Kind::Tab | Kind::Slot => {
             // The plate: View/Panel start on the blank slate — transparent
             // unless the file speaks `background=`.
             if let Some(bg) = tinted(page, res, id, PropKey::Background, opacity) {

@@ -548,7 +548,7 @@ pub const SCROLL_BAR_EPX: Epx = Epx(4.0);
 /// boxes — a cell's parent is the Grid, a repeat's items take the host's
 /// slots — see `placing_parent_kind`.
 pub fn is_container(kind: Kind) -> bool {
-    matches!(kind, Kind::Row | Kind::Column | Kind::Choice | Kind::Panel | Kind::ListItem | Kind::Grid | Kind::Scroll | Kind::Flow | Kind::Tiles | Kind::List | Kind::Document)
+    matches!(kind, Kind::Row | Kind::Column | Kind::Choice | Kind::Panel | Kind::ListItem | Kind::Tab | Kind::Grid | Kind::Scroll | Kind::Flow | Kind::Tiles | Kind::List | Kind::Tabs | Kind::Document)
 }
 
 /// An Image sized on both axes with no alignment written is an exact
@@ -1623,7 +1623,7 @@ impl<'a> Lay<'a> {
                 (w + beside, h.max(mark_h))
             }
             Kind::Column | Kind::Choice => self.stack_min(id, Axis::Y, inner_w),
-            Kind::List => {
+            Kind::List | Kind::Tabs => {
                 let full = self.stack_min(id, Axis::Y, inner_w);
                 let p = self.placement(id);
                 let horizontal = list_is_row(self.page, self.res, id);
@@ -1665,7 +1665,7 @@ impl<'a> Lay<'a> {
             Kind::Row => self.stack_min(id, Axis::X, inner_w),
             Kind::Flow => self.flow_min(id, inner_w),
             Kind::Tiles => self.tiles_min(id, inner_w),
-            Kind::View | Kind::Layers | Kind::Panel | Kind::ListItem | Kind::Repeat | Kind::Custom | Kind::Slot | Kind::Empty | Kind::Popup | Kind::ChildPage => {
+            Kind::View | Kind::Layers | Kind::Panel | Kind::ListItem | Kind::Tab | Kind::Repeat | Kind::Custom | Kind::Slot | Kind::Empty | Kind::Popup | Kind::ChildPage => {
                 let (mut w, mut h) = (Epx::ZERO, Epx::ZERO);
                 for c in self.sizing_children(id) {
                     let (cw, ch) = self.child_extent(c, inner_w);
@@ -2158,7 +2158,7 @@ impl<'a> Lay<'a> {
         }
         match kind {
             Kind::Column | Kind::Choice => self.place_stack(id, inner, Axis::Y),
-            Kind::List => self.place_list(id, inner),
+            Kind::List | Kind::Tabs => self.place_list(id, inner),
             Kind::Document => self.place_document(id, inner),
             Kind::Row => self.place_stack(id, inner, Axis::X),
             Kind::Flow => self.place_flow(id, inner),
@@ -2537,10 +2537,10 @@ impl<'a> Lay<'a> {
         let (mut w, mut h, mut count) = (Epx::ZERO, Epx::ZERO, 0u32);
         for c in self.sizing_children(id) {
             let n = self.node(c);
-            if n.kind == Kind::ListItem {
+            if n.kind.is_row() {
                 continue;
             }
-            if self.laying_kind(c) == Kind::Row && self.res.children(self.page, c).any(|g| self.node(g).kind == Kind::Repeat) {
+            if self.laying_kind(c) == Kind::Row && rows_box(self.page, id) == Some(c) {
                 continue;
             }
             let (cw, ch) = self.child_extent(c, inner_w);
@@ -2907,7 +2907,7 @@ pub fn scroll_axes_of(page: &Page, res: &Resolved, id: NodeId) -> (bool, bool) {
         if page.nodes[id].kind == Kind::Document {
             return (false, true);
         }
-        if page.nodes[id].kind == Kind::List {
+        if page.nodes[id].kind.holds_rows() {
             // A List self-scrolls on its layout's axis (D121/D128): a
             // `layout Row` strip pans sideways, everything else scrolls
             // down; statics pan with the rows either way.
@@ -2955,7 +2955,7 @@ pub fn scroll_axes_of(page: &Page, res: &Resolved, id: NodeId) -> (bool, bool) {
 /// all of them. `place_children` branches on it, so the retained road
 /// can trust it: under such a box a change re-places its own child only.
 fn places_each_child_alone(kind: Kind) -> bool {
-    !matches!(kind, Kind::Column | Kind::Choice | Kind::List | Kind::Row | Kind::Flow | Kind::Tiles | Kind::Grid | Kind::Scroll | Kind::Document)
+    !matches!(kind, Kind::Column | Kind::Choice | Kind::List | Kind::Tabs | Kind::Row | Kind::Flow | Kind::Tiles | Kind::Grid | Kind::Scroll | Kind::Document)
 }
 
 /// The width a Document keeps on its right for its scroll bar: none with
@@ -3876,10 +3876,14 @@ fn list_is_row(page: &Page, res: &Resolved, id: NodeId) -> bool {
 /// The box a List's `layout` block makes (`layout Row { repeat … }`): the
 /// List's child that holds its `repeat`.
 ///
+/// A Tabs' block holds its `Tab`s, written out or in a `repeat`, and is
+/// the Tabs' one child of such a kind.
+///
 /// Returns `None` for a List with no `layout` block: its `repeat` is its
 /// own child, and its rows stack down.
 pub(crate) fn rows_box(page: &Page, list: NodeId) -> Option<NodeId> {
-    page.children(list).find(|c| matches!(page.nodes[*c].kind, Kind::Row | Kind::Column | Kind::Flow | Kind::Tiles) && page.children(*c).any(|g| page.nodes[g].kind == Kind::Repeat))
+    let is_tabs: bool = page.nodes[list].kind == Kind::Tabs;
+    page.children(list).find(|c| matches!(page.nodes[*c].kind, Kind::Row | Kind::Column | Kind::Flow | Kind::Tiles) && (is_tabs || page.children(*c).any(|g| page.nodes[g].kind == Kind::Repeat)))
 }
 
 /// The kind a box lays out what it holds as: its own, for every box but
@@ -3896,7 +3900,7 @@ pub(crate) fn rows_box(page: &Page, list: NodeId) -> Option<NodeId> {
 #[inline]
 pub(crate) fn laying_kind(page: &Page, res: &Resolved, id: NodeId) -> Kind {
     let node: &Node = &page.nodes[id];
-    if !matches!(node.kind, Kind::Row | Kind::Column | Kind::Flow | Kind::Tiles) || node.parent == NO_NODE || page.nodes[node.parent].kind != Kind::List {
+    if !matches!(node.kind, Kind::Row | Kind::Column | Kind::Flow | Kind::Tiles) || node.parent == NO_NODE || !page.nodes[node.parent].kind.holds_rows() {
         return node.kind;
     }
     written_rows_kind(page, res, node.parent, id)
@@ -3905,7 +3909,7 @@ pub(crate) fn laying_kind(page: &Page, res: &Resolved, id: NodeId) -> Kind {
 /// `laying_kind` of a Row, Column, Flow or Tiles that is a List's child.
 #[inline(never)]
 fn written_rows_kind(page: &Page, res: &Resolved, list: NodeId, id: NodeId) -> Kind {
-    if !page.children(id).any(|g| page.nodes[g].kind == Kind::Repeat) {
+    if rows_box(page, list) != Some(id) {
         return page.nodes[id].kind;
     }
     Layout::read(res, page, list, PropKey::Layout).map_or(page.nodes[id].kind, Layout::kind)
@@ -3922,7 +3926,7 @@ pub fn starved(page: &Page, f: Frame<'_>, rt: &crate::runtime::Runtime) -> Vec<N
     let mut out = Vec::new();
     for i in 0..page.nodes.len() {
         let id = NodeId::from_index(i);
-        if page.nodes[i].kind != Kind::List || res.gone(page, id) || res.hidden(page, id) {
+        if !page.nodes[i].kind.holds_rows() || res.gone(page, id) || res.hidden(page, id) {
             continue;
         }
         let hugged = if list_is_row(page, res, id) { matches!(res.placement[i].width, Len::Hug(_)) } else { matches!(res.placement[i].height, Len::Hug(_)) };
@@ -3936,7 +3940,7 @@ pub fn starved(page: &Page, f: Frame<'_>, rt: &crate::runtime::Runtime) -> Vec<N
         let mut fixed: Epx = Epx::ZERO;
         for c in res.children(page, id) {
             let n = &page.nodes[c];
-            if matches!(n.kind, Kind::Repeat | Kind::ListItem) || res.gone(page, c) {
+            if matches!(n.kind, Kind::Repeat | Kind::ListItem | Kind::Tab) || res.gone(page, c) {
                 continue;
             }
             fixed += rects[c].h;

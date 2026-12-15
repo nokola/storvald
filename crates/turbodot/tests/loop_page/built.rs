@@ -81,7 +81,7 @@ pub mod loop_test_page {
 
     pub use built::PAGE;
 
-    /// The file's handler names; the app matches on these. A handler a widget's signal is wired to carries the signal's value; in a repeat's row, the row's place first.
+    /// The file's handler names; the app matches on these. A handler a widget's signal is wired to carries the signal's value; in a repeat's row, the row's place first; a `Tabs`' handler and one written in a `Tab`, the tab first.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum Handler {
         Field,
@@ -204,7 +204,7 @@ pub mod gogo_edit_bar {
 
     pub use built::PAGE;
 
-    /// The file's handler names; the app matches on these. A handler a widget's signal is wired to carries the signal's value; in a repeat's row, the row's place first.
+    /// The file's handler names; the app matches on these. A handler a widget's signal is wired to carries the signal's value; in a repeat's row, the row's place first; a `Tabs`' handler and one written in a `Tab`, the tab first.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum Handler {
         Cut,
