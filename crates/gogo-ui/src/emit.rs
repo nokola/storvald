@@ -458,7 +458,7 @@ fn page_handlers(page: &Page, code: &WidgetCode<'_>, pages: &[(String, Vec<Signa
         for slot in &rows.slots {
             for (decl, wire) in wiring_of(page, slot.root, code) {
                 if let Some(v) = wired_variant(page, wire, &decl, true) {
-                    add_variant(&mut list, v, "the page")?;
+                    add_variant(&mut list, with_key(v, rows.is_tree_row), "the page")?;
                 }
             }
         }
@@ -2457,6 +2457,9 @@ struct CodeRows {
     /// The instances with code of one row, below the row's names; their
     /// roots are the template's.
     slots: Vec<CodeSlot>,
+    /// The repeat is a Tree's: a signal of a row reaches the page with
+    /// the row's key first, where another repeat's has the row's place.
+    is_tree_row: bool,
 }
 
 /// The names of one row of `repeat` below the row's root (`prefix` is
@@ -2487,16 +2490,12 @@ fn code_rows(page: &Page, code: &WidgetCode<'_>) -> Result<Vec<CodeRows>, String
             continue;
         }
         let name: String = page.str(page.nodes[repeat].name).to_string();
-        // Its signals would carry the row's number, where every other
-        // handler of a Tree's row carries the row's key.
-        if crate::runtime::tree_above(page, repeat).is_some() {
-            return Err(format!("`repeat {name}`: a widget with code in a Tree's row is not built yet — give the row a widget with no `code` line, or put the widget beside the Tree\n"));
-        }
+        let is_tree_row: bool = crate::runtime::tree_above(page, repeat).is_some();
         let joined: String = name.replace('/', "_");
         let pascal: String = pascal_case(&joined);
         let root_suffix: String = if matches!(node_entry(page, template), NameEntry::Surface(..)) { ".node()".to_string() } else { String::new() };
         let slot_struct: String = row_type(&row_shape(page, repeat)?);
-        out.push(CodeRows { field: snake_case(&joined), repeat_names: name.split('/').map(field_name).collect::<Vec<String>>().join("."), slot_struct, row_struct: format!("{pascal}Widgets"), root_suffix, repeat_name: name, slots });
+        out.push(CodeRows { field: snake_case(&joined), repeat_names: name.split('/').map(field_name).collect::<Vec<String>>().join("."), slot_struct, row_struct: format!("{pascal}Widgets"), root_suffix, repeat_name: name, slots, is_tree_row });
     }
     Ok(out)
 }
@@ -2507,20 +2506,32 @@ fn code_rows(page: &Page, code: &WidgetCode<'_>) -> Result<Vec<CodeRows>, String
 fn emit_row_widgets(page: &Page, row: &CodeRows, code: &WidgetCode<'_>) -> String {
     let mut s = String::new();
     s.push_str(&format!("\n    /// The widgets with code in one row of `repeat {}`, the row's names and its place among the rows.\n    pub struct {} {{\n        pub names: {},\n        /// The row's place among the rows `repeat {}` made.\n        pub row: usize,\n", row.repeat_name, row.row_struct, row.slot_struct, row.repeat_name));
+    // A Tree's row tells the page its key. Kept on the row so a signal
+    // costs one copy of it: the row's item is asked for its key at each
+    // event, and the key is copied here only when it is another one.
+    if row.is_tree_row {
+        s.push_str("        /// The key of the item the row showed at its last event.\n        pub key: gogo_ui::ItemKey,\n");
+    }
     for slot in &row.slots {
         s.push_str(&format!("        pub {}: {},\n", slot.field, slot.path));
     }
     s.push_str(&format!("    }}\n\n    impl {} {{\n        /// Every instance of the row `names` names, the `row`-th the repeat made.\n        pub fn new(row: usize, names: &{}) -> {} {{\n            {} {{\n                names: *names,\n                row,\n", row.row_struct, row.slot_struct, row.row_struct, row.row_struct));
+    if row.is_tree_row {
+        s.push_str("                key: gogo_ui::ItemKey::Int(0),\n");
+    }
     for slot in &row.slots {
         s.push_str(&format!("                {}: <{} as gogo_ui::Widget>::new(&names.{}),\n", slot.field, slot.path, slot.names));
     }
     s.push_str("            }\n        }\n    }\n\n");
-    let arms = |slot: &CodeSlot| signal_arms(page, slot, code, &|name, _is_emit, value| Some(page_call(name, value, Some("row"))), "super::", "                    ");
+    let carried: &str = if row.is_tree_row { "key.clone()" } else { "row" };
+    let arms = |slot: &CodeSlot| signal_arms(page, slot, code, &|name, _is_emit, value| Some(page_call(name, value, Some(carried))), "super::", "                    ");
     let stop: String = format!("self.names.root{}", row.root_suffix);
     let body: String = route_body(&row.slots, "self.names", Some(&stop), &arms, "            ");
     // The row's place goes only into what reaches the page: with no signal
     // that does, `heard` and the place stay unused (see `emit_page_widgets`).
-    if body.contains("heard") {
+    if body.contains("heard") && row.is_tree_row {
+        s.push_str(&format!("    impl gogo_ui::WidgetSet<Handler> for {} {{\n        fn route(&mut self, page: &mut gogo_ui::Page, rt: &mut gogo_ui::Runtime, event: &gogo_ui::Event, heard: &mut dyn FnMut(Handler)) -> bool {{\n            match rt.item_key(page, self.names.root{}) {{\n                Some(now) if *now != self.key => self.key = now.clone(),\n                Some(_) => {{}}\n                None => return false,\n            }}\n            let key: &gogo_ui::ItemKey = &self.key;\n", row.row_struct, row.root_suffix));
+    } else if body.contains("heard") {
         s.push_str(&format!("    impl gogo_ui::WidgetSet<Handler> for {} {{\n        fn route(&mut self, page: &mut gogo_ui::Page, rt: &mut gogo_ui::Runtime, event: &gogo_ui::Event, heard: &mut dyn FnMut(Handler)) -> bool {{\n            let row: usize = self.row;\n", row.row_struct));
     } else {
         s.push_str(&format!("    impl gogo_ui::WidgetSet<Handler> for {} {{\n        fn route(&mut self, page: &mut gogo_ui::Page, rt: &mut gogo_ui::Runtime, event: &gogo_ui::Event, _heard: &mut dyn FnMut(Handler)) -> bool {{\n", row.row_struct));
@@ -2619,7 +2630,9 @@ fn widget_handlers(page: &Page, root: NodeId, slots: &[CodeSlot], code: &WidgetC
                 continue;
             }
             if let (Action::Named(_), Some(v)) = (h.action, node_variant(page, h, in_repeat_row(page, id, root), (&widget_arrangement_enum(widget), "gogo_ui::WidgetArrangementName"))) {
-                add_variant(&mut list, v, &level)?;
+                // A Tree in the widget's body: a handler of its row
+                // carries the row's key, as on a page.
+                add_variant(&mut list, with_key(v, takes_row_key(page, id, page.str(h.event))), &level)?;
             }
         }
     }
@@ -2729,7 +2742,7 @@ pub fn emit_widget_code(pages: &[(&str, &Page)], code: &WidgetCode<'_>) -> Resul
         out.push_str("}\n\n");
         // Made from an event's handler name.
         out.push_str(&format!("impl {handler_enum} {{\n    /// The variant named `name`, with the value `kind` carries when it carries one; `None` for a name the file does not give.\n    #[allow(unused_variables)]\n    pub fn from_event(name: &str, kind: &gogo_ui::EventKind) -> Option<{handler_enum}> {{\n        match name {{\n"));
-        for h in handlers.iter().filter(|h| h.ty.is_none() && !h.in_row) {
+        for h in handlers.iter().filter(|h| h.ty.is_none() && !h.in_row && !h.takes_key) {
             out.push_str(&format!("            {:?} => Some({handler_enum}::{}),\n", h.name, h.variant()));
         }
         out.push_str(&from_event_arms(&handlers, &handler_enum, "            "));
@@ -2737,6 +2750,10 @@ pub fn emit_widget_code(pages: &[(&str, &Page)], code: &WidgetCode<'_>) -> Resul
         let row_arms: String = from_row_event_arms(&handlers, &handler_enum, "            ");
         if !row_arms.is_empty() {
             out.push_str(&format!("\n    /// The variant named `name`, written in a row of the widget's own repeat: `row` first, then the value `kind` carries when it carries one.\n    #[allow(unused_variables)]\n    pub fn from_row_event(name: &str, kind: &gogo_ui::EventKind, row: usize) -> Option<{handler_enum}> {{\n        match name {{\n{row_arms}            _ => None,\n        }}\n    }}\n"));
+        }
+        let key_arms: String = from_key_event_arms(&handlers, &handler_enum, "            ");
+        if !key_arms.is_empty() {
+            out.push_str(&format!("\n    /// The variant named `name`, of the widget's own `Tree` or written in a `TreeItem` of it: the row's key first, then the value `kind` carries when it carries one.\n    #[allow(unused_variables)]\n    pub fn from_key_event(name: &str, kind: &gogo_ui::EventKind, key: gogo_ui::ItemKey) -> Option<{handler_enum}> {{\n        match name {{\n{key_arms}            _ => None,\n        }}\n    }}\n"));
         }
         out.push_str("}\n\n");
         // The signals its own nodes raise straight out (`emit(<signal>)`).
@@ -2792,11 +2809,14 @@ pub fn emit_widget_code(pages: &[(&str, &Page)], code: &WidgetCode<'_>) -> Resul
         }
         out.push_str(&format!("impl gogo_ui::WidgetShape for {path} {{\n    type Names = {names_struct};\n    type Signal = {signal_enum};\n    type Handler = {handler_enum};\n\n"));
         out.push_str(&inside_route);
-        if row_names(&handlers).is_empty() {
-            out.push_str(&format!("    fn handler_of(page: &gogo_ui::Page, _rt: &gogo_ui::Runtime, event: &gogo_ui::Event) -> Option<{handler_enum}> {{\n        match event.action {{\n            Some(gogo_ui::page::Action::Named(id)) => {handler_enum}::from_event(page.str(id), &event.kind),\n            _ => None,\n        }}\n    }}\n\n"));
-        } else {
-            out.push_str(&format!("    fn handler_of(page: &gogo_ui::Page, rt: &gogo_ui::Runtime, event: &gogo_ui::Event) -> Option<{handler_enum}> {{\n        match event.action {{\n            Some(gogo_ui::page::Action::Named(id)) => {handler_enum}::from_event(page.str(id), &event.kind).or_else(|| rt.row_of(page, event.node).and_then(|row| {handler_enum}::from_row_event(page.str(id), &event.kind, row))),\n            _ => None,\n        }}\n    }}\n\n"));
-        }
+        // A handler of a row is made with the row: its place for a
+        // repeat's, its key for a Tree's. Asked only for a name that is
+        // no plain handler.
+        let by_row: &str = if row_names(&handlers).is_empty() { "" } else { ".or_else(|| rt.row_of(page, event.node).and_then(|row| HANDLER::from_row_event(page.str(id), &event.kind, row)))" };
+        let by_key: &str = if key_names(&handlers).is_empty() { "" } else { ".or_else(|| rt.item_key(page, event.node).cloned().and_then(|key| HANDLER::from_key_event(page.str(id), &event.kind, key)))" };
+        let rt_name: &str = if by_row.is_empty() && by_key.is_empty() { "_rt" } else { "rt" };
+        let asks: String = format!("{by_row}{by_key}").replace("HANDLER", &handler_enum);
+        out.push_str(&format!("    fn handler_of(page: &gogo_ui::Page, {rt_name}: &gogo_ui::Runtime, event: &gogo_ui::Event) -> Option<{handler_enum}> {{\n        match event.action {{\n            Some(gogo_ui::page::Action::Named(id)) => {handler_enum}::from_event(page.str(id), &event.kind){asks},\n            _ => None,\n        }}\n    }}\n\n"));
         out.push_str(&format!("    fn signal_of(page: &gogo_ui::Page, event: &gogo_ui::Event) -> Option<{signal_enum}> {{\n        match event.action {{\n            Some(gogo_ui::page::Action::Emit(id)) => {}_signal_of(page.str(id), &event.kind),\n            _ => None,\n        }}\n    }}\n\n", snake_case(widget)));
         out.push_str(&inside_rest);
         out.push_str("}\n\n");

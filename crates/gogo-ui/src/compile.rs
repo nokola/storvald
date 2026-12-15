@@ -10848,8 +10848,9 @@ impl<'a> Compiler<'a> {
                         self.error_at(r.index(), "G9021", self.page.nodes[*r].line, "the `repeat` of a Tree needs `by` — a row is known by its key (the rows that are open are kept by it, and a handler carries it): `repeat rows by $item.path { TreeItem level=$item.level, leaf=$item.is_file }`");
                     }
                 }
-                // A Tree in a repeat's row, or in a widget's body: which
-                // rows are open would be one set per row, or per widget.
+                // A Tree in a repeat's row: which rows are open would be
+                // one set per row. (In a widget's body each instance is a
+                // Tree of its own, with its own open rows.)
                 let mut a: NodeId = self.page.nodes[list].parent;
                 while a != NO_NODE {
                     if self.page.repeats.iter().any(|r| r.template == a) {
@@ -10857,9 +10858,6 @@ impl<'a> Compiler<'a> {
                         break;
                     }
                     a = self.page.nodes[a].parent;
-                }
-                if self.page.str(self.page.nodes[list].name).contains('/') {
-                    self.error_at(i, "G9021", line, "a `Tree` in a widget's body is not built yet — write it on the page, and give the widget a `slot` for it");
                 }
             } else {
                 self.check_layout_writes(list);

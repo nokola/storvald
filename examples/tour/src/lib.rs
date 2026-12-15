@@ -1062,6 +1062,67 @@ pub mod tree {
     }
 }
 
+/// A widget with code in a Tree's rows (`ui/tree_counts_page.gogo`):
+/// each row holds a `CustomStepperWithInt32` of its own, and the page
+/// hears each step with the row's key.
+pub mod tree_counts {
+    use turbodot::prelude::*;
+
+    use crate::AppState;
+    use crate::ui::tree_counts_page::{Handler, NAMES, PAGE, Widgets};
+
+    /// The rows: each one's path, and whether it is a folder.
+    const FILES: &[(&str, bool)] = &[("docs", true), ("docs/plan.md", false), ("docs/art.md", false), ("readme.md", false)];
+
+    /// A tree of files, a number to step on each row.
+    #[derive(Default)]
+    pub struct TreeCountsPage {
+        /// The page's widgets with code, made by the build: one stepper
+        /// a row.
+        widgets: Widgets,
+        /// Each step the page heard, in order: the row's key, and the
+        /// row's new number.
+        pub steps_heard: Vec<(String, i32)>,
+    }
+
+    impl Page<AppState> for TreeCountsPage {
+        const PAGE: &'static BuiltPage = &PAGE;
+        type Handler = Handler;
+
+        fn widgets(&mut self) -> Option<&mut dyn WidgetSet<Handler>> {
+            Some(&mut self.widgets)
+        }
+
+        fn loaded(&mut self, host: &mut Host<AppState>) {
+            let items: Vec<Item> = FILES
+                .iter()
+                .map(|(path, is_folder)| {
+                    Item::Record(vec![
+                        ("path".to_string(), ItemValue::Str(path.to_string())),
+                        ("title".to_string(), ItemValue::Str(path.rsplit('/').next().unwrap_or(path).to_string())),
+                        ("level".to_string(), ItemValue::Int(path.matches('/').count() as i64)),
+                        ("is_file".to_string(), ItemValue::Bool(!is_folder)),
+                    ])
+                })
+                .collect();
+            host.ui.set_items(NAMES.rows, &items).expect("a path, a title, a level and a leaf mark a row");
+        }
+
+        fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
+            match event.handler {
+                // A stepper of a row stepped: the row's key first, as
+                // every handler of a Tree's row has it, then the number
+                // the stepper's signal carries.
+                Handler::CopiesChanged(ItemKey::Str(path), copies) => {
+                    host.ui.set_text(NAMES.heard, &format!("{path}: {copies}"));
+                    self.steps_heard.push((path, copies));
+                }
+                Handler::CopiesChanged(..) => {}
+            }
+        }
+    }
+}
+
 /// One triangle over all of clip space, in one color: what the tour's
 /// pages draw with GPU calls of their own.
 const TRIANGLE_SHADER: &str = "
@@ -1559,6 +1620,7 @@ mod tests {
     use crate::shop::ShopPage;
     use crate::tabs::TabsPage;
     use crate::tree::TreePage;
+    use crate::tree_counts::TreeCountsPage;
     use crate::text::{REPLY, SAMPLE, TextPage};
     use crate::toast::ToastPage;
     use crate::welcome::WelcomePage;
@@ -1583,6 +1645,7 @@ mod tests {
     const TABS: ui::tabs_page::Names = ui::tabs_page::NAMES;
     const NOTE: ui::note_page::Names = ui::note_page::NAMES;
     const TREE: ui::tree_page::Names = ui::tree_page::NAMES;
+    const COUNTS: ui::tree_counts_page::Names = ui::tree_counts_page::NAMES;
 
     /// Size the tests lay pages out for, in epx.
     const SIZE_EPX: SizeEpx = SizeEpx::new(480.0, 640.0);
@@ -2979,5 +3042,61 @@ mod tests {
         let mut pressed: Option<String> = None;
         assert!(program.with_page::<TreePage>(|page, _| pressed = page.pressed.clone()));
         assert_eq!(pressed.as_deref(), Some("src/main.rs"), "Right on the open folder went to its first row, and Enter pressed it");
+    }
+
+    /// Press and lift on the plus button of the stepper in the row of
+    /// the tree-with-steppers page that has key `path`.
+    fn step_up(program: &mut Program<AppState>, path: &str, t: f64) {
+        let mut at: Option<PointEpx> = None;
+        assert!(program.with_page::<TreeCountsPage>(|_, host| {
+            let row: NodeId = host.ui.rows(COUNTS.rows).into_iter().find(|row| host.ui.row_key(*row) == Some(&ItemKey::from(path))).expect("a row for the path");
+            at = Some(host.ui.layout().expect("a frame").rect(COUNTS.rows.at(row).copies.plus).center());
+        }));
+        let at: PointEpx = at.expect("the button's place");
+        program.touch(Phase::Down, at, t);
+        program.touch(Phase::Up, at, t + 0.05);
+        frame(program, 0.016);
+    }
+
+    /// A widget with code in a Tree's row tells the page WHICH row: its
+    /// signal's handler carries the row's key first, then the signal's
+    /// value. Each row's stepper keeps a number of its own, and a row
+    /// keeps its number when a folder above it closes and opens.
+    ///
+    /// Red when the build refuses a widget with code in a Tree's row,
+    /// when its handler carries the row's place or no row at all, or
+    /// when a press in the row opens the folder instead.
+    #[test]
+    fn a_stepper_in_a_trees_row_tells_the_page_the_rows_key() {
+        let mut program: Program<AppState> = started();
+        program.go(TreeCountsPage::default());
+        let_the_slides_end(&mut program);
+        step_up(&mut program, "readme.md", 1.0);
+        step_up(&mut program, "readme.md", 2.0);
+        // `docs` is closed: its tap opens it, and its own stepper's
+        // button steps without closing it.
+        let mut at: Option<PointEpx> = None;
+        assert!(program.with_page::<TreeCountsPage>(|_, host| {
+            let row: NodeId = host.ui.rows(COUNTS.rows).into_iter().find(|row| host.ui.row_key(*row) == Some(&ItemKey::from("docs"))).expect("the folder's row");
+            let rect: RectEpx = host.ui.layout().expect("a frame").rect(row);
+            at = Some(PointEpx { x: rect.x + rect.w - Epx(10.0), y: rect.y + rect.h / 2.0 });
+        }));
+        let at: PointEpx = at.expect("the row's place");
+        program.touch(Phase::Down, at, 3.0);
+        program.touch(Phase::Up, at, 3.05);
+        frame(&mut program, 0.016);
+        step_up(&mut program, "docs/art.md", 4.0);
+        step_up(&mut program, "docs", 5.0);
+        let mut heard: Vec<(String, i32)> = Vec::new();
+        let mut shown: String = String::new();
+        let mut open: Vec<ItemKey> = Vec::new();
+        assert!(program.with_page::<TreeCountsPage>(|page, host| {
+            heard = page.steps_heard.clone();
+            shown = host.ui.text_of(COUNTS.heard).unwrap_or("").to_string();
+            open = host.ui.opened_keys(COUNTS.files).to_vec();
+        }));
+        assert_eq!(heard, [("readme.md".to_string(), 1), ("readme.md".to_string(), 2), ("docs/art.md".to_string(), 1), ("docs".to_string(), 1)]);
+        assert_eq!(shown, "docs: 1");
+        assert_eq!(open, [ItemKey::from("docs")], "a press on the stepper's button is the button's, not the row's");
     }
 }

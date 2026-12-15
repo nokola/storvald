@@ -560,6 +560,35 @@ fn rows_with_widgets_with_code_get_a_struct_each_and_their_place() {
     assert!(rust.contains("                if at == self.names.root {\n                    break;\n                }"), "a row's walk stops at its root: {rust}");
 }
 
+/// A Tree's row that holds a widget with code: the row's KEY first in
+/// the handler (`Handler::AmountChanged(key, value)`), where another
+/// repeat's row gives its place. The row's struct keeps the key, so a
+/// signal copies it once.
+#[test]
+fn a_trees_rows_with_widgets_with_code_tell_the_rows_key() {
+    let c = compiled(&format!("{CODE_STEPPER}View page {{\n    Tree files width=fill, height=fill {{\n        empty {{ }}\n        repeat lines by $item.path {{\n            TreeItem level=$item.level {{\n                Row line {{\n                    Label text=$item.path\n                    Stepper amount on:value_changed=AmountChanged\n                }}\n            }}\n        }}\n    }}\n}}\n"));
+    let rust: String = page_code(&c);
+    assert!(rust.contains("    pub enum Handler {\n        AmountChanged(gogo_ui::ItemKey, f64),\n    }"), "{rust}");
+    assert!(rust.contains("        /// The key of the item the row showed at its last event.\n        pub key: gogo_ui::ItemKey,\n        pub amount: crate::Stepper,\n    }"), "{rust}");
+    assert!(rust.contains("            match rt.item_key(page, self.names.root) {\n                Some(now) if *now != self.key => self.key = now.clone(),\n                Some(_) => {}\n                None => return false,\n            }\n            let key: &gogo_ui::ItemKey = &self.key;\n"), "{rust}");
+    assert!(rust.contains("super::StepperSignal::ValueChanged(value) => heard(Handler::AmountChanged(key.clone(), value)),"), "{rust}");
+    assert!(!rust.contains("TAKES_KEY: &'static [&'static str] = &[\"AmountChanged\"]"), "the row's own struct hands the key: the page's loop does not ask for it again: {rust}");
+}
+
+/// A Tree in the body of a widget with code: the handlers of the
+/// widget's code carry the row's key, as a page's do, and the widget
+/// makes them with the key of the row an event is on.
+#[test]
+fn a_tree_in_a_widget_with_code_hands_the_code_the_rows_key() {
+    let c = compiled("widget Files {\n    code crate::Files\n    Tree files width=fill, height=fill, on:activate=RowPressed, on:open=RowOpened {\n        empty { }\n        repeat rows by $item.path {\n            TreeItem level=$item.level {\n                Row {\n                    Label text=$item.path\n                    Button more text=\"...\", on:activate=MorePressed\n                }\n            }\n        }\n        Button refresh text=\"Refresh\", on:activate=Refresh\n    }\n}\nView page { Files tree }\n");
+    let shape: String = widget_code(&c);
+    assert!(shape.contains("pub enum FilesHandler {\n    RowPressed(gogo_ui::ItemKey),\n    RowOpened(gogo_ui::ItemKey, bool),\n    Refresh,\n    MorePressed(gogo_ui::ItemKey),\n}"), "{shape}");
+    assert!(shape.contains("    pub fn from_key_event(name: &str, kind: &gogo_ui::EventKind, key: gogo_ui::ItemKey) -> Option<FilesHandler> {"), "{shape}");
+    assert!(shape.contains("            \"RowPressed\" => Some(FilesHandler::RowPressed(key)),"), "{shape}");
+    assert!(shape.contains("Some(gogo_ui::page::Action::Named(id)) => FilesHandler::from_event(page.str(id), &event.kind).or_else(|| rt.item_key(page, event.node).cloned().and_then(|key| FilesHandler::from_key_event(page.str(id), &event.kind, key))),"), "{shape}");
+    assert!(shape.contains("            \"Refresh\" => Some(FilesHandler::Refresh),") && !shape.contains("\"RowPressed\" => Some(FilesHandler::RowPressed),"), "a handler beside the rows is plain; a row's is made with its key only: {shape}");
+}
+
 /// A widget with code in a repeat's row with no node around it: a row's
 /// names start below its root, so no routing reaches it.
 #[test]

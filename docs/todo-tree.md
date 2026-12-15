@@ -47,9 +47,9 @@ sub-line.
 | TR13: What shows under a `.md` file | P2 | <span style='color:red'>TODO</span> | DESIGN | open: the user's sentence ends before it says |
 | TR14: A tap anywhere on a folder's row opens it | P3 | <span style='color:deepskyblue'>DECIDED</span> | DESIGN | one tap on a folder's name opens it and selects it |
 | TR15: A row closed from code while the keyboard's cursor is under it | P4 | <span style='color:red'>TODO</span> | SUSPECT | no row shows the cursor until a key moves it |
-| TR16: A widget with `code` in a Tree's row | P3 | <span style='color:red'>TODO</span> the user 2026-12-15: add | DESIGN | a build error that says so |
+| TR16: A widget with `code` in a Tree's row | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-15 | DESIGN | a build error that says so |
 | TR17: `TreeItem` lines written out in the file | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15 | DESIGN | a settings tree needs code to hand its rows |
-| TR18: A `Tree` in a widget's body | P2 | <span style='color:red'>TODO</span> the user 2026-12-15: add | DESIGN | a build error that says so (G9021) |
+| TR18: A `Tree` in a widget's body | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15 | DESIGN | a build error that says so (G9021) |
 
 ## What gogo has today
 
@@ -472,13 +472,25 @@ Item::Record(vec![
   shows the cursor until an arrow key or Tab moves it.
   Check: none yet. SUSPECT (read, not run), confidence medium.
 
-- P3 · <span style='color:orange'>LATER</span> · **TR16: A widget with `code` in a Tree's row.**
+- P3 · <span style='color:lightgreen'>DONE</span> · **TR16: A widget with `code` in a Tree's row.**
   The build refuses it (`emit::code_rows`): its signals would carry the
   row's number, where every other handler of a Tree's row carries the
   row's key.
   USER SEES: a build error that says so, with the two ways out (a
   widget with no `code` line, or the widget beside the Tree).
   Check: none (read). DESIGN.
+  - BUILT 2026-12-15 (the user: "add […] widgets with code"; Storvald,
+    `Add Tree in a widget, widget with code in a Tree's row`): the
+    handler a row's widget's signal is wired to carries the row's key
+    first, then the signal's value
+    (`Handler::CopiesChanged(ItemKey, i32)`). The row's struct the
+    build writes keeps the key, and copies it again only when the row
+    shows another item, so a signal costs one copy of the key. Checks:
+    the tour's page `examples/tour/ui/tree_counts_page.gogo` (a stepper
+    a row) with `a_stepper_in_a_trees_row_tells_the_page_the_rows_key`,
+    which builds and runs the Rust the build wrote; and
+    `a_trees_rows_with_widgets_with_code_tell_the_rows_key` (the text
+    of it).
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **TR17: `TreeItem` lines written out in the file.**
   A Tree's rows come from its one `repeat` only: a tree whose rows
@@ -519,13 +531,29 @@ Item::Record(vec![
     asks every row for its key (`apply_selected`, a range) costs rows
     times rows. Not changed here.
 
-- P2 · <span style='color:red'>TODO</span> · **TR18: A `Tree` in a widget's body.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **TR18: A `Tree` in a widget's body.**
   The build refuses it (G9021).
   USER SEES: a build error; a file tree cannot be one widget used on
   two pages.
   The user 2026-12-15: add.
   Check: two instances of a widget with a Tree keep their own open
   rows. DESIGN.
+  - BUILT 2026-12-15 (Storvald, `Add Tree in a widget, widget with
+    code in a Tree's row`): the refusal is gone. Each instance is a
+    Tree of its own (the open rows were kept by the Tree's node
+    already). With no `code` line, the rows' events leave as the
+    widget's signals and the page's handler gets the key first
+    (`on:open=emit(folder_opened)` with `signal folder_opened(bool)`
+    is `Handler::FolderOpened(ItemKey, bool)`). With a `code` line the
+    Tree's `on:` lines name the code's handlers, which carry the key
+    (`FilesHandler::RowPressed(ItemKey)`, made by the widget's
+    `handler_of` through `from_key_event`). Checks:
+    `a_tree_in_a_widget_keeps_its_own_open_rows_and_tells_the_page_the_key`
+    (run), `a_tree_in_a_widget_with_code_hands_the_code_the_rows_key`
+    (the text the build writes). The Rust of the `code` case was built
+    and run once, in a page put into the tour for the check and taken
+    out again: no test that stays builds it.
+    A `Tree` in a repeat's row is still refused (G9021).
 
 ## The build (2026-12-15)
 

@@ -80,15 +80,22 @@ struct Fx {
 
 impl Fx {
     fn new(src: &str, items: &[Item]) -> Fx {
+        let mut fx = Fx::named(src, "files", "rows");
+        fx.set(items);
+        fx
+    }
+
+    /// A page whose Tree is named `tree` and whose repeat `rows`, with
+    /// no items yet.
+    fn named(src: &str, tree: &str, rows: &str) -> Fx {
         let c = compile(src, &|_| None);
         assert!(c.diags.is_empty(), "{src}\n{:#?}", c.diags);
         let page: Page = c.page;
         let rt = Runtime::new(&page);
-        let files: NodeId = page.find("files").expect("a Tree named files");
-        let rows: NodeId = page.find("rows").expect("a repeat named rows");
+        let files: NodeId = page.find(tree).unwrap_or_else(|| panic!("a Tree named {tree}"));
+        let rows: NodeId = page.find(rows).unwrap_or_else(|| panic!("a repeat named {rows}"));
         let mut fx = Fx { page, rt, kept: KeptFrame::default(), input: Input::default(), files, rows };
         fx.frame();
-        fx.set(items);
         fx
     }
 
@@ -896,4 +903,53 @@ fn the_build_takes_written_rows_and_their_names_are_keys() {
     // A row's own `on:` line carries its key, as a `repeat`'s row's.
     let own: String = emit_rust_with(&compile(&tree("        TreeItem a leaf=true, on:activate=APressed { Label text=\"a\" }"), &|_| None).page, "m", &WidgetCode { widgets: &[] }).unwrap();
     assert!(own.contains("        APressed(gogo_ui::ItemKey),\n"), "{own}");
+}
+
+/// A widget whose body is a Tree, placed twice.
+const TWO_TREES: &str = "widget FileTree {
+    signal file_pressed, folder_opened(bool)
+    Tree files width=fill, height=fill, on:activate=emit(file_pressed), on:open=emit(folder_opened) {
+        empty { }
+        repeat rows by $item.path {
+            TreeItem level=$item.level, leaf=$item.is_file { Label text=$item.title }
+        }
+    }
+}
+View v {
+    Row width=fill, height=fill {
+        FileTree left width=200, height=fill, on:file_pressed=LeftPressed, on:folder_opened=LeftOpened
+        FileTree right width=200, height=fill, on:file_pressed=RightPressed, on:folder_opened=RightOpened
+    }
+}
+";
+
+/// A Tree in a widget's body: each instance of the widget is a Tree of
+/// its own, with its own rows and its own open rows, and its signals
+/// reach the page's handlers with the row's key.
+///
+/// Red when the build refuses a Tree in a widget, when two instances
+/// share which rows are open, or when a signal raised by a Tree's row
+/// comes to the page with no key.
+#[test]
+fn a_tree_in_a_widget_keeps_its_own_open_rows_and_tells_the_page_the_key() {
+    let c = compile(TWO_TREES, &|_| None);
+    assert!(c.diags.is_empty(), "{:#?}", c.diags);
+    let mut left = Fx::named(TWO_TREES, "left", "left/rows");
+    let right_tree: NodeId = left.page.find("right").expect("the second instance's Tree");
+    let right_rows: NodeId = left.page.find("right/rows").expect("the second instance's repeat");
+    left.set(&project());
+    left.rt.set_items(&mut left.page, right_rows, &project()).unwrap();
+    left.frame();
+    let events: EventList = left.tap("src");
+    assert_eq!(left.shown().len(), 6, "`src` is open in the left tree");
+    assert_eq!(left.rt.opened_keys(left.files), [key("src")]);
+    assert!(left.rt.opened_keys(right_tree).is_empty(), "the right tree's rows are its own");
+    assert_eq!(left.rt.list_rows(&left.page, right_tree).into_iter().filter(|row| !left.kept.frame().look().gone(&left.page, *row)).count(), 3);
+    assert_eq!(left.heard(&events).into_iter().map(|h| (h.0, h.1, h.2)).collect::<Vec<_>>(), vec![("LeftOpened".to_string(), EventKind::Open(true), Some(key("src"))), ("LeftPressed".to_string(), EventKind::Activate, Some(key("src")))]);
+
+    use gogo_ui::emit::{WidgetCode, emit_rust_with};
+    let rust: String = emit_rust_with(&c.page, "m", &WidgetCode { widgets: &[] }).unwrap();
+    for variant in ["LeftPressed(gogo_ui::ItemKey),", "LeftOpened(gogo_ui::ItemKey, bool),", "RightPressed(gogo_ui::ItemKey),", "RightOpened(gogo_ui::ItemKey, bool),"] {
+        assert!(rust.contains(&format!("        {variant}\n")), "`{variant}`: {rust}");
+    }
 }

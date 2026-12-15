@@ -3140,11 +3140,40 @@ with every folder open, and hears each tap with the row's key:
   true)`, `host.ui.opened_keys(NAMES.files)` and
   `host.ui.set_opened_keys(NAMES.files, &keys)`. A write from code
   raises no event.
+- **A Tree in a widget** is a Tree of each line that places the
+  widget: its own rows, its own open rows. Its rows' events leave as
+  the widget's signals, and the page's handler gets the row's key
+  first, as from a Tree of its own:
+
+  ```kdl
+  widget FileTree {
+      signal file_pressed, folder_opened(bool)
+      Tree files width=fill, height=fill, on:activate=emit(file_pressed), on:open=emit(folder_opened) {
+          empty { Label text="No files" }
+          repeat rows by $item.path {
+              TreeItem level=$item.level, leaf=$item.is_file { Label text=$item.title }
+          }
+      }
+  }
+  View page {
+      FileTree project on:file_pressed=FilePressed, on:folder_opened=FolderOpened
+  }
+  ```
+
+  Here `Handler::FilePressed(ItemKey)` and
+  `Handler::FolderOpened(ItemKey, bool)`; the page hands the rows with
+  `set_items(NAMES.project.rows, …)`. In a widget with a `code` line the
+  Tree's `on:` lines name handlers of that code, and they carry the key
+  the same way (`FileTreeHandler::RowPressed(ItemKey)`).
+- **A widget with code in a row** tells the page which row: the handler
+  its signal is wired to carries the row's key first, then the signal's
+  value. `CustomStepperWithInt32 copies on:changed=CopiesChanged` in a
+  `TreeItem` is `Handler::CopiesChanged(ItemKey, i32)`. Each row has a
+  widget of its own. The tour's page is
+  `examples/tour/ui/tree_counts_page.gogo`.
 - **Not built yet**: every row the code hands is made, also the ones
   out of view (a tree of many thousand rows costs their layout); typed
-  letters that find a row; a widget with a
-  `code` line in a row; a `Tree` in a widget's body or in a repeat's
-  row (G9021).
+  letters that find a row; a `Tree` in a repeat's row (G9021).
 
 ## States
 
