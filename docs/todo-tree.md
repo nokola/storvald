@@ -260,6 +260,18 @@ Item::Record(vec![
   set aside: it breaks two rules and gains only a shorter file.
   Breaks: none (new kinds and words only).
   DESIGN, confidence medium.
+  - The user 2026-12-15, designing tabs (todo-tabcontrol.md, TB1,
+    Design E): "also think about Tree which will come shortly. would be
+    good to consider it in the design so gogo feels cohesive".
+    PROPOSED by Claude, not agreed: B stays, read as one family with
+    `List`/`ListItem` and `Tabs`/`Tab` (the container owns scroll, keys
+    and pick; the row is a written line; one `repeat … by` a key;
+    handlers carry the key). Two changes to B for it: the arrow is a
+    part the row's body writes, answering a state of the `TreeItem`
+    (NEW, `expanded`), so it is restyled as a tab's title is, where B
+    had gogo draw it; and a Tree whose rows are all written in the file
+    (a settings tree) shares one body through `template TreeItem …`,
+    the word proposed for Tabs.
 
 - P2 · <span style='color:red'>TODO</span> · **TR3: Who keeps which rows are open.**
   USER SEES: folders that close by themselves when files are sorted

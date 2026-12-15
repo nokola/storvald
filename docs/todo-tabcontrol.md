@@ -149,6 +149,34 @@ sub-line.
       serves `choice` too. Against: a third owner of "one of N" beside
       `choice` and `List` (which one when is to be written down), and
       the most to build. Nothing compiled.
+  - The user 2026-12-15: "E so far so good with some tweaks: `look`
+    keyword - I don't like it. reads like a verb to me. imagine user
+    comes to gogo without any outside knowledge. they won't read teh
+    source either. not sure what's better keyword - ideas?", "write
+    examples for vertical tabs", "also think about Tree which will come
+    shortly. would be good to consider it in the design so gogo feels
+    cohesive". Claude's answer, PROPOSED, not agreed:
+    - The word: `template Tab $title="" { … }`, a line shaped as a
+      `widget` line. gogo's docs already call a repeat's row its
+      template. Others weighed: `default Tab` (reads as "the tab picked
+      at the start"), `every Tab` (says no Tab differs, and one with
+      its own body does), `body`, `item` and `tab_item` (read as a
+      row; a word a kind would not serve a Tree). `each` is taken (an
+      anim's step word).
+    - One word for the family: `template TreeItem …` in a Tree whose
+      rows are written out, `template Radio …` in a `choice`. Defined
+      shorthand: an item of that kind in the block that writes no body
+      gets the template as its body, the item's words as its params.
+    - Vertical tabs: `layout Column { Tab … }`, a List's own block; up
+      and down arrows move, the strip scrolls up and down. With no
+      `layout` block a Tabs is a Row (a List is a Column).
+    - The family, so gogo reads as one: `List`/`ListItem`,
+      `Tree`/`TreeItem`, `Tabs`/`Tab`. Each container owns its scroll,
+      keys and pick; each row is a line the file writes; rows from data
+      come from one `repeat … by` a key and handlers carry the key;
+      `selected`, `focused`, `held` on the row; `layout`, `empty`,
+      `bars=`, `on:change=` mean the same in each. `Tab`, not
+      `TabItem`: a tab has a word of its own, a list's row has none.
 
 ### Design A — a recipe: no new kind
 
