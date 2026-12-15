@@ -1,0 +1,14 @@
+// A note's page: what the tabs page shows under its strip while the
+// note's tab is picked (`src/lib.rs`, module `tabs`).
+uses "look.gogo"
+
+View notePage padding=16 {
+    Column spacing=10, width=fill, height=fill {
+        Label heading text="", font_size=20, font_color=$ink
+        Input draft .Plain placeholder_text="Write the note here", width=fill
+        // The note's paper, longer than the window: it scrolls.
+        Scroll paper width=fill, height=fill {
+            Rectangle sheet color=$plate, width=fill, height=1200
+        }
+    }
+}

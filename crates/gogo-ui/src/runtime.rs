@@ -425,6 +425,24 @@ pub enum ItemKey {
     Int(i64),
 }
 
+impl From<i64> for ItemKey {
+    fn from(key: i64) -> ItemKey {
+        ItemKey::Int(key)
+    }
+}
+
+impl From<&str> for ItemKey {
+    fn from(key: &str) -> ItemKey {
+        ItemKey::Str(key.to_string())
+    }
+}
+
+impl From<String> for ItemKey {
+    fn from(key: String) -> ItemKey {
+        ItemKey::Str(key)
+    }
+}
+
 /// One repeat's live rows: slots cloned from the template (slot index
 /// = stable identity; a slot's nodes are named `<repeat>/<index>/…`),
 /// the display order, and — keyed form — each slot's key with a frozen

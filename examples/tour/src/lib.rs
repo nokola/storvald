@@ -110,6 +110,9 @@ pub fn program(saved_pick: Option<String>) -> Result<Program<AppState>, String> 
     // page's `loaded` runs again for each page made.
     program.add_layer(ToastPage::default());
     program.restorable::<EditPage, _>();
+    // A note's page that the program freed while its tab was hidden
+    // comes back with what was typed in it.
+    program.restorable::<tabs::NotePage, _>();
     program.set_translations("en", |tag| match tag {
         "de" | "de-DE" | "de-AT" => Some(german_texts()),
         _ => None, // no texts for it: pages show their files' own
@@ -816,12 +819,77 @@ pub mod gallery {
     }
 }
 
-/// Recipe "How do I show tabs?" (`ui/tabs_page.gogo`).
+/// Recipes "How do I show tabs?" and "How do I show a page a tab, and
+/// keep each as it was left?" (`ui/tabs_page.gogo`, `ui/note_page.gogo`,
+/// `ui/overview_page.gogo`).
 pub mod tabs {
+    use serde::{Deserialize, Serialize};
     use turbodot::prelude::*;
 
     use crate::AppState;
     use crate::ui::tabs_page::{Handler, NAMES, PAGE, SideTab, Tab};
+
+    const NOTE: crate::ui::note_page::Names = crate::ui::note_page::NAMES;
+
+    /// What shows under the strip while "All notes" is picked.
+    pub struct OverviewPage;
+
+    impl Page<AppState> for OverviewPage {
+        const PAGE: &'static BuiltPage = &crate::ui::overview_page::PAGE;
+        type Handler = crate::ui::overview_page::Handler;
+
+        fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<Self::Handler>) {}
+    }
+
+    /// A note's page: what shows under the strip while its tab is picked.
+    pub struct NotePage {
+        title: String,
+        /// What the field held, from the page's `restore` until its
+        /// `loaded` writes it into the field.
+        draft_at_restore: Option<String>,
+    }
+
+    impl NotePage {
+        pub fn new(title: String) -> NotePage {
+            NotePage { title, draft_at_restore: None }
+        }
+    }
+
+    impl Page<AppState> for NotePage {
+        const PAGE: &'static BuiltPage = &crate::ui::note_page::PAGE;
+        type Handler = crate::ui::note_page::Handler;
+
+        fn loaded(&mut self, host: &mut Host<AppState>) {
+            host.ui.set_text(NOTE.heading, &self.title);
+            if let Some(draft) = self.draft_at_restore.take() {
+                host.ui.set_text(NOTE.draft, &draft);
+            }
+        }
+
+        // Typing: the field keeps the text, also while the page's tab is
+        // hidden.
+        fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<Self::Handler>) {}
+    }
+
+    /// What a note's page keeps when the program frees it while its tab
+    /// is hidden (memory is short): the page made again shows it.
+    #[derive(Serialize, Deserialize)]
+    pub struct NoteSaved {
+        title: String,
+        draft: String,
+    }
+
+    impl Restorable<AppState> for NotePage {
+        type Saved = NoteSaved;
+
+        fn save(&self, host: &SaveHost<AppState>) -> NoteSaved {
+            NoteSaved { title: self.title.clone(), draft: host.ui.text_of(NOTE.draft).unwrap_or("").to_string() }
+        }
+
+        fn restore(saved: NoteSaved, _app: &mut AppState) -> Option<NotePage> {
+            Some(NotePage { title: saved.title, draft_at_restore: Some(saved.draft) })
+        }
+    }
 
     /// A strip with a tab for each note the user has open.
     pub struct TabsPage {
@@ -840,7 +908,7 @@ pub mod tabs {
 
         /// Hands the strip a tab a note, and writes what the tab picked
         /// now shows under the strip.
-        fn show_tabs(&self, host: &mut Host<AppState>) {
+        pub fn show_tabs(&self, host: &mut Host<AppState>) {
             let items: Vec<Item> = self.open.iter().map(|(id, title)| Item::Record(vec![("id".to_string(), ItemValue::Int(*id)), ("title".to_string(), ItemValue::Str(title.clone()))])).collect();
             host.ui.set_items(NAMES.notes, &items).expect("an id and a title a note");
             let body: String = match host.ui.picked_tab(NAMES.tabs) {
@@ -848,6 +916,22 @@ pub mod tabs {
                 _ => format!("{} notes are open.", self.open.len()),
             };
             host.ui.set_text(NAMES.body, &body);
+            self.show_picked_tabs_page(host);
+        }
+
+        /// Shows the picked tab's page in the box under the strip. The
+        /// box keeps a page a tab: the page of a tab picked before is
+        /// there as it was left, and one never picked is made now.
+        fn show_picked_tabs_page(&self, host: &mut Host<AppState>) {
+            match host.ui.picked_tab(NAMES.tabs) {
+                Some(Tab::Note(key)) => {
+                    let title: String = self.open.iter().find(|(id, _)| ItemKey::Int(*id) == key).map_or(String::new(), |(_, title)| title.clone());
+                    // The closure runs only when the box keeps no page
+                    // under this key yet.
+                    host.nav.show_child_page(NAMES.content, key, move || NotePage::new(title));
+                }
+                _ => host.nav.show_child_page(NAMES.content, "all", || OverviewPage),
+            }
         }
     }
 
@@ -869,6 +953,8 @@ pub mod tabs {
                 // of its list, and the tab before it is picked.
                 Handler::TabClosed(Tab::Note(ItemKey::Int(id))) => {
                     self.open.retain(|(open, _)| *open != id);
+                    // The tab's page goes with it: its `left`, then freed.
+                    host.nav.close_child_page(NAMES.content, id);
                     self.show_tabs(host);
                 }
                 // "All notes" stays.
@@ -1397,6 +1483,7 @@ mod tests {
     const SWITCHES: ui::switches_page::Names = ui::switches_page::NAMES;
     const LAMPS: ui::lamps_page::Names = ui::lamps_page::NAMES;
     const TABS: ui::tabs_page::Names = ui::tabs_page::NAMES;
+    const NOTE: ui::note_page::Names = ui::note_page::NAMES;
 
     /// Size the tests lay pages out for, in epx.
     const SIZE_EPX: SizeEpx = SizeEpx::new(480.0, 640.0);
@@ -1527,6 +1614,258 @@ mod tests {
         assert_eq!(open, vec![0]);
         assert_eq!(picked_tab(&mut program), Some(Tab::All));
         assert_eq!(tabs_body(&mut program), "1 notes are open.");
+    }
+
+    /// The page shown in the tabs page's box, by its heading, and what
+    /// its field holds. `None` while the box shows no note's page.
+    fn shown_note(program: &Program<AppState>) -> Option<(String, String)> {
+        let ui: &PageUi = program.child_page_ui(TABS.content)?;
+        program.child_page::<crate::tabs::NotePage>(TABS.content)?;
+        Some((ui.text_of(NOTE.heading).unwrap_or("").to_string(), ui.text_of(NOTE.draft).unwrap_or("").to_string()))
+    }
+
+    /// Press and lift at the middle of `node` of the page shown in the
+    /// tabs page's box.
+    fn tap_in_tabs_content(program: &mut Program<AppState>, node: NodeId, t: f64) {
+        let at: PointEpx = program.child_page_ui(TABS.content).expect("a page in the box").layout().expect("a frame").rect(node).center();
+        program.touch(Phase::Down, at, t);
+        program.touch(Phase::Up, at, t + 0.05);
+        frame(program, 0.016);
+    }
+
+    /// A tab's page is kept while another tab shows: what was typed in
+    /// its field and where its paper was scrolled to are there when the
+    /// tab is picked again; a closed tab's page is gone.
+    ///
+    /// Red when a box makes its page again at each pick, or when a
+    /// closed tab's page is found again under its key.
+    #[test]
+    fn a_tabs_page_is_as_it_was_left_when_its_tab_is_picked_again() {
+        let mut program: Program<AppState> = on_the_tabs_page();
+        assert!(program.child_page::<crate::tabs::OverviewPage>(TABS.content).is_some(), "the first tab's page");
+        tap_note_tab(&mut program, 1, 1.0);
+        assert_eq!(shown_note(&program), Some(("Ideas".to_string(), String::new())));
+        tap_in_tabs_content(&mut program, NOTE.draft, 2.0);
+        program.paste("a kite with two lines");
+        assert!(program.with_child_page::<crate::tabs::NotePage>(TABS.content, |_, host| host.ui.set_scroll(NOTE.paper, PointEpx { x: Epx(0.0), y: Epx(300.0) })));
+        frame(&mut program, 0.016);
+        // Another note's tab, then back.
+        tap_note_tab(&mut program, 2, 3.0);
+        assert_eq!(shown_note(&program), Some(("Trip".to_string(), String::new())));
+        tap_note_tab(&mut program, 1, 4.0);
+        assert_eq!(shown_note(&program), Some(("Ideas".to_string(), "a kite with two lines".to_string())), "what was typed is there");
+        assert_eq!(program.child_page_ui(TABS.content).unwrap().scroll_of(NOTE.paper).y, Epx(300.0), "and the paper is where it was left");
+        // The written tab's page is of another type, in the same box.
+        program.tap(TABS.all, 5.0);
+        frame(&mut program, 0.016);
+        assert!(program.child_page::<crate::tabs::OverviewPage>(TABS.content).is_some());
+        assert_eq!(shown_note(&program), None);
+        // Close the tab of "Ideas" (Ctrl+W on it): its page is freed, and
+        // a note opened under the same id later starts empty.
+        tap_note_tab(&mut program, 1, 6.0);
+        program.key(Key::Char('w'), Mods::CTRL);
+        frame(&mut program, 0.016);
+        assert_eq!(shown_note(&program), Some(("Shopping".to_string(), String::new())), "the tab before the closed one, with its own page");
+        assert!(program.with_page::<TabsPage>(|page, host| {
+            page.open.push((1, "Ideas again".to_string()));
+            host.ui.pick_tab(TABS.tabs, &ui::tabs_page::Tab::Note(ItemKey::Int(1)));
+            page.show_tabs(host);
+        }));
+        frame(&mut program, 0.016);
+        assert_eq!(shown_note(&program), Some(("Ideas again".to_string(), String::new())));
+    }
+
+    /// Ctrl+Tab and Ctrl+W reach the strip while a field of the picked
+    /// tab's page has the keyboard: the next tab is picked, the tab
+    /// closes, and the field gets no letter.
+    ///
+    /// Red when a key goes to the page with the keyboard alone: the tab
+    /// keys worked until the user clicked into a text, then stopped.
+    #[test]
+    fn the_tab_keys_work_while_a_field_of_a_tabs_page_has_the_keyboard() {
+        use ui::tabs_page::Tab;
+        let mut program: Program<AppState> = on_the_tabs_page();
+        tap_note_tab(&mut program, 0, 1.0);
+        tap_in_tabs_content(&mut program, NOTE.draft, 2.0);
+        program.paste("milk");
+        program.key(Key::Tab, Mods::CTRL);
+        frame(&mut program, 0.016);
+        assert_eq!(picked_tab(&mut program), Some(Tab::Note(ItemKey::Int(1))), "the next tab, with the caret in the first tab's field");
+        // Back to the first note: its field kept the text, and let go
+        // of the caret when its page went asleep.
+        program.key(Key::Tab, Mods { shift: true, ctrl: true, alt: false });
+        frame(&mut program, 0.016);
+        assert_eq!(shown_note(&program), Some(("Shopping".to_string(), "milk".to_string())));
+        tap_in_tabs_content(&mut program, NOTE.draft, 3.0);
+        program.key(Key::Char('w'), Mods::CTRL);
+        frame(&mut program, 0.016);
+        let mut open: Vec<i64> = Vec::new();
+        assert!(program.with_page::<TabsPage>(|page, _| open = page.open.iter().map(|(id, _)| *id).collect()));
+        assert_eq!(open, vec![1, 2], "the tab closed, and no `w` was typed");
+        assert_eq!(picked_tab(&mut program), Some(Tab::All));
+    }
+
+    /// When memory is short the program frees the pages of the tabs
+    /// that do not show; a note's page comes back with what was typed
+    /// in it, through its `Restorable`.
+    ///
+    /// Red when a page asleep is kept when memory is short, or comes
+    /// back empty.
+    #[test]
+    fn a_page_asleep_freed_when_memory_is_short_comes_back_as_saved() {
+        let mut program: Program<AppState> = on_the_tabs_page();
+        tap_note_tab(&mut program, 1, 1.0);
+        tap_in_tabs_content(&mut program, NOTE.draft, 2.0);
+        program.paste("a kite with two lines");
+        tap_note_tab(&mut program, 2, 3.0);
+        let live_before: usize = program.live_page_count();
+        program.memory_low();
+        frame(&mut program, 0.016);
+        assert_eq!(program.live_page_count(), live_before - 3, "the overview's page and the page of Ideas are freed, with the help page made ahead (a cached page); the one that shows stays");
+        assert_eq!(shown_note(&program), Some(("Trip".to_string(), String::new())));
+        tap_note_tab(&mut program, 1, 4.0);
+        assert_eq!(shown_note(&program), Some(("Ideas".to_string(), "a kite with two lines".to_string())), "made again from what it saved");
+        // The overview's page is not listed (`Program::restorable`): its
+        // closure makes it again.
+        program.tap(TABS.all, 5.0);
+        frame(&mut program, 0.016);
+        assert!(program.child_page::<crate::tabs::OverviewPage>(TABS.content).is_some());
+    }
+
+    thread_local! {
+        /// The calls a `Probe` page got on this test's thread, in order.
+        static PROBE_CALLS: std::cell::RefCell<Vec<&'static str>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// The calls a `Probe` got since the last ask.
+    fn take_probe_calls() -> Vec<&'static str> {
+        PROBE_CALLS.with(|calls| std::mem::take(&mut *calls.borrow_mut()))
+    }
+
+    /// A page that writes down its calls, and says it needs frames all
+    /// the time (as a page with a starfield does).
+    struct Probe;
+
+    impl Probe {
+        fn note(call: &'static str) {
+            PROBE_CALLS.with(|calls| calls.borrow_mut().push(call));
+        }
+    }
+
+    impl Page<AppState> for Probe {
+        const PAGE: &'static BuiltPage = &ui::overview_page::PAGE;
+        type Handler = ui::overview_page::Handler;
+
+        fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<Self::Handler>) {}
+
+        fn show(&mut self, _host: &mut Host<AppState>) {
+            Probe::note("show");
+        }
+
+        fn covered(&mut self, _host: &mut Host<AppState>) {
+            Probe::note("covered");
+        }
+
+        fn left(&mut self, _host: &mut Host<AppState>) {
+            Probe::note("left");
+        }
+
+        fn paused(&mut self, _host: &mut Host<AppState>) {
+            Probe::note("paused");
+        }
+
+        fn frame(&mut self, _host: &mut Host<AppState>, _dt_sec: f32) {
+            Probe::note("frame");
+        }
+
+        fn needs_frames(&self, _app: &AppState) -> bool {
+            true
+        }
+    }
+
+    /// The tour's program on its tabs page with a `Probe` in the box
+    /// under the strip, kept under the key "probe", after a few frames.
+    fn with_a_probe_in_the_tabs_box() -> Program<AppState> {
+        let mut program: Program<AppState> = on_the_tabs_page();
+        assert!(program.with_page::<TabsPage>(|_, host| host.nav.show_child_page(TABS.content, "probe", || Probe)));
+        for _ in 0..3 {
+            frame(&mut program, 0.016);
+        }
+        program
+    }
+
+    /// A page its box keeps asleep gets no `frame` and keeps no frames
+    /// coming; it hears `covered` as it goes asleep, `show` as it wakes,
+    /// what every live page hears in between, and `left` when its tab
+    /// closes.
+    ///
+    /// Red when a hidden tab's page runs each frame: ten hidden tabs
+    /// were ten pages laid out a frame, and one with a starfield kept
+    /// the program drawing.
+    #[test]
+    fn a_page_asleep_gets_no_frame_and_asks_for_none() {
+        let mut program: Program<AppState> = with_a_probe_in_the_tabs_box();
+        let awake: Vec<&'static str> = take_probe_calls();
+        assert_eq!(awake.first(), Some(&"show"));
+        assert!(awake.contains(&"frame"), "a shown page runs each frame: {awake:?}");
+        assert!(frame(&mut program, 0.016), "and it asks for the next frame");
+        take_probe_calls();
+        // Another page in the box: the probe goes asleep.
+        assert!(program.with_page::<TabsPage>(|_, host| host.nav.show_child_page(TABS.content, "all", || crate::tabs::OverviewPage)));
+        assert_eq!(take_probe_calls(), vec!["covered"]);
+        let mut asks_for_frames: bool = false;
+        for _ in 0..10 {
+            asks_for_frames = frame(&mut program, 0.016);
+        }
+        assert_eq!(take_probe_calls(), Vec::<&str>::new(), "no call in ten frames");
+        assert!(!asks_for_frames, "and the program asks for no frame");
+        // It is still a live page.
+        program.paused();
+        assert_eq!(take_probe_calls(), vec!["paused"]);
+        // Picked again: `show`, and its frames are back.
+        assert!(program.with_page::<TabsPage>(|_, host| host.nav.show_child_page(TABS.content, "probe", || Probe)));
+        frame(&mut program, 0.016);
+        frame(&mut program, 0.016);
+        let woken: Vec<&'static str> = take_probe_calls();
+        assert_eq!(woken.first(), Some(&"show"), "the same page wakes: {woken:?}");
+        assert!(woken.contains(&"frame"));
+        assert!(program.child_page::<Probe>(TABS.content).is_some());
+        // Closed while asleep: `left`, with no `show` before it.
+        assert!(program.with_page::<TabsPage>(|_, host| host.nav.show_child_page(TABS.content, "all", || crate::tabs::OverviewPage)));
+        take_probe_calls();
+        assert!(program.with_page::<TabsPage>(|_, host| host.nav.close_child_page(TABS.content, "probe")));
+        assert_eq!(take_probe_calls(), vec!["left"]);
+    }
+
+    /// A child page whose box the file hides gets no `frame` and keeps
+    /// no frames coming; it hears `covered` when the box stops being
+    /// drawn and `show` when it is drawn again.
+    ///
+    /// Red when `frame` runs for every child page with no look at its
+    /// box: a dialog made ahead in a hidden box kept the program
+    /// drawing.
+    #[test]
+    fn a_child_page_in_a_hidden_box_gets_no_frame() {
+        let mut program: Program<AppState> = with_a_probe_in_the_tabs_box();
+        take_probe_calls();
+        assert!(program.with_page::<TabsPage>(|_, host| host.ui.set_visible(TABS.content, false)));
+        // The frame the box hides in: the page is told there.
+        frame(&mut program, 0.016);
+        let at_hide: Vec<&'static str> = take_probe_calls();
+        assert_eq!(at_hide.last(), Some(&"covered"), "{at_hide:?}");
+        let mut asks_for_frames: bool = true;
+        for _ in 0..10 {
+            asks_for_frames = frame(&mut program, 0.016);
+        }
+        assert_eq!(take_probe_calls(), Vec::<&str>::new(), "no call in ten frames");
+        assert!(!asks_for_frames, "and the program asks for no frame");
+        assert!(program.child_page::<Probe>(TABS.content).is_some(), "it is still the box's page");
+        assert!(program.with_page::<TabsPage>(|_, host| host.ui.set_visible(TABS.content, true)));
+        frame(&mut program, 0.016);
+        frame(&mut program, 0.016);
+        let shown: Vec<&'static str> = take_probe_calls();
+        assert_eq!(shown.first(), Some(&"show"), "{shown:?}");
+        assert!(shown.contains(&"frame"));
     }
 
     /// The mouse wheel over a strip with more tabs than fit pans the

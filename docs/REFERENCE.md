@@ -2166,7 +2166,11 @@ View home {
   a line with no `page=`, or one wired to an action: G7024.
 - On TurboDot the page's code sets and removes the child page
   (`Nav::set_child_page`, `Nav::remove_child_page`): see COOKBOOK, "How
-  do I show a page inside another page (a child page)?".
+  do I show a page inside another page (a child page)?". A box keeps
+  several pages, each under a key, and shows one of them
+  (`Nav::show_child_page`, `Nav::close_child_page`): a page a tab, the
+  others asleep. See COOKBOOK, "How do I show a page a tab, and keep
+  each as it was left?".
 
 ### Surface
 
@@ -2893,6 +2897,8 @@ The page's code, on TurboDot (`examples/tour/src/lib.rs`, module `tabs`):
                 // of its list, and the tab before it is picked.
                 Handler::TabClosed(Tab::Note(ItemKey::Int(id))) => {
                     self.open.retain(|(open, _)| *open != id);
+                    // The tab's page goes with it: its `left`, then freed.
+                    host.nav.close_child_page(NAMES.content, id);
                     self.show_tabs(host);
                 }
                 // "All notes" stays.
@@ -2912,6 +2918,10 @@ The page's code, on TurboDot (`examples/tour/src/lib.rs`, module `tabs`):
   `template Tab for_layout=Column` gives that way its own body: both as
   on a List. The Tabs scrolls itself along the way its tabs lie, as a
   List does; `height=hug` on a strip makes it as tall as its tallest tab.
+- **A page a tab**: one `ChildPage` box beside the `Tabs`, and
+  `Nav::show_child_page` in the handler of `on:change=`. The box keeps
+  each tab's page, the hidden ones asleep: COOKBOOK, "How do I show a
+  page a tab, and keep each as it was left?".
 - **The tabs** are `Tab` lines written out, each with a name, and at
   most one `repeat … by` whose row is one named `Tab`. They lie in the
   order the file writes them: a tab written before the `repeat` stays

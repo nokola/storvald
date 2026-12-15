@@ -20,14 +20,14 @@ use crate::device_facts::{DeviceFacts, DeviceRef, NO_DEVICE, ProgramFacts};
 use crate::language::{Language, Languages};
 #[cfg(feature = "gpu")]
 use crate::page::PageGpu;
-use crate::page::{Back, Fonts, Host, IntoPage, KeptOffScreen, Nav, OffScreenPage, OtherLivePages, PageKind, PageObject, Request, SignalsToHear};
+use crate::page::{Back, Fonts, Host, IntoPage, KeptOffScreen, MakePage, Nav, OffScreenPage, OtherLivePages, PageKind, PageObject, Request, SignalsToHear};
 use crate::pages::{PageUi, PageId, PagePlatform, PagePose, PageStack, UiAssets, is_same_locale};
 use crate::platform::{PickedImage, Platform, PlatformAsk, PlatformAsks, SaveFailure, SavedImage, SharedImage};
 use crate::restore::{Restorable, Restorer, SaveHost, SavedFile, SavedPage, SavedPages, WaitingAsk};
 use crate::screen::{EdgesEpx, Screen, SizeEpx};
 use crate::script_fonts::ScriptFont;
 use crate::sound::{Music, Sound, SoundAsk, SoundAsks};
-use gogo_ui::{Epx, EpxPerDp, PointEpx, PxPerEpx, WholeSizePx};
+use gogo_ui::{Epx, EpxPerDp, ItemKey, PointEpx, PxPerEpx, WholeSizePx};
 
 /// Root of a page: first node of its file.
 const ROOT: NodeId = NodeId::new(0);
@@ -130,6 +130,39 @@ enum Arrival {
     /// (`Program::restore_pages`). The user left the program with it on
     /// screen.
     InPlace,
+}
+
+/// Whether `list`, a list by page's id, says true for page `id`. A list
+/// shorter than the id says false.
+///
+/// Needed because such a list is made as long as the highest page that
+/// ever needed it, and no longer: a program with no page asleep
+/// allocates none of them.
+#[inline]
+fn is_set(list: &[bool], id: PageId) -> bool {
+    list.get(id.index()).copied().unwrap_or(false)
+}
+
+/// The place of page `id` in `list`, a list by page's id, made long
+/// enough for it.
+fn slot_of<T: Clone + Default>(list: &mut Vec<T>, id: PageId) -> &mut T {
+    if list.len() <= id.index() {
+        list.resize(id.index() + 1, T::default());
+    }
+    &mut list[id.index()]
+}
+
+/// What the program saved of a page asleep that it freed when memory
+/// was short (`Program::free_pages_asleep`).
+struct SavedAsleep {
+    /// The page whose box kept it, the box, and the key it was under.
+    parent: PageId,
+    node: NodeId,
+    key: ItemKey,
+    /// The page's type, which names its `Restorable::restore`.
+    page_type: TypeId,
+    /// What the page kept (`Restorable::save`).
+    saved: serde_json::Value,
 }
 
 /// What focus `Program::drop_focus_with_children` takes from a page.
@@ -256,6 +289,27 @@ pub struct Program<A = ()> {
     /// Child pages in the order set: child page of a child
     /// page comes after it.
     child_order: Vec<PageId>,
+    /// By page's id: the key its box keeps it under
+    /// (`Nav::show_child_page`). `None`, or a list shorter than the id:
+    /// no such page. This list and the two after it are as long as the
+    /// highest page that ever needed them (`slot_of`, `is_set`): a
+    /// program that keeps no page allocates none.
+    kept_key: Vec<Option<ItemKey>>,
+    /// By page's id: true for a page its box keeps asleep: the box
+    /// shows another page. Out of draw order with its child pages, and
+    /// not laid out.
+    pub(crate) is_asleep: Vec<bool>,
+    /// By page's id: true for a child page whose box was not drawn at
+    /// its parent page's last frame (gone, hidden, or under such a box).
+    /// It stays laid out, and gets no `frame` call.
+    is_box_hidden: Vec<bool>,
+    /// How many pages are asleep or in a box that is not drawn.
+    ///
+    /// Needed so a program with none pays one compare a frame for them.
+    sleeper_count: u32,
+    /// What the program saved of pages asleep that it freed when memory
+    /// was short (`free_pages_asleep`), until their box shows them again.
+    saved_asleep: Vec<SavedAsleep>,
     /// Keys of freed pages' code-made pictures: renderer lets go of
     /// their textures at next GPU frame.
     #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
@@ -388,6 +442,11 @@ impl<A: App> Program<A> {
             is_backdrop_shown: false,
             parent_of: Vec::new(),
             child_order: Vec::new(),
+            kept_key: Vec::new(),
+            is_asleep: Vec::new(),
+            is_box_hidden: Vec::new(),
+            sleeper_count: 0,
+            saved_asleep: Vec::new(),
             #[cfg(feature = "gpu")]
             pictures: crate::pictures::PictureLoader::default(),
             #[cfg(feature = "gpu")]
@@ -998,12 +1057,15 @@ impl<A: App> Program<A> {
 
     /// `Page::needs_frames` of each drawn page, and of each page kept
     /// off screen whose keeping page is drawn: the pages `frame` runs
-    /// for.
+    /// for. Not of a child page whose box is not drawn.
     ///
     /// Returns true at first page that needs frames.
     fn pages_need_frames(&mut self) -> bool {
         for i in 0..self.stack.order.len() {
             let id: PageId = self.stack.order[i];
+            if self.sleeper_count != 0 && self.is_in_hidden_box(id) {
+                continue;
+            }
             if self.objects[id.index()].as_mut().is_some_and(|object| object.needs_frames(&self.app)) {
                 return true;
             }
@@ -1056,6 +1118,9 @@ impl<A: App> Program<A> {
         // there is carried out before pages are laid out.
         for i in 0..self.stack.order.len() {
             let id: PageId = self.stack.order[i];
+            if self.sleeper_count != 0 && self.is_in_hidden_box(id) {
+                continue;
+            }
             self.call(id, |page, host| page.frame(host, dt));
         }
         let mut is_moving: bool = false;
@@ -1402,7 +1467,7 @@ impl<A: App> Program<A> {
         for i in 0..self.child_order.len() {
             let id: PageId = self.child_order[i];
             let Some((in_page, node)) = self.parent_of[id.index()] else { continue };
-            if in_page != parent {
+            if in_page != parent || is_set(&self.is_asleep, id) {
                 continue;
             }
             let parent_ui: &PageUi = self.stack.get(parent);
@@ -1763,6 +1828,11 @@ impl<A: App> Program<A> {
     /// this frame, with what is left of the safe insets there, and is
     /// drawn where an anim has that node now, as see-through as it.
     ///
+    /// A page its box keeps asleep is not laid out, nor are its child
+    /// pages. A child page whose box is not drawn is laid out (it shows
+    /// at once when its box does) and told that it hides or shows
+    /// (`tell_box_shown`).
+    ///
     /// Returns true while something still moves.
     fn frame_pages(&mut self, dt: f32, size_px: WholeSizePx) -> bool {
         let mut is_moving: bool = false;
@@ -1777,19 +1847,86 @@ impl<A: App> Program<A> {
                 }
             }
         }
-        let Program { stack, assets, platform, parent_of, child_order, px_per_epx, size, .. } = self;
-        let window: RectEpx = RectEpx { x: Epx(0.0), y: Epx(0.0), w: size.w, h: size.h };
-        for &id in child_order.iter() {
-            let Some((parent, node)) = parent_of[id.index()] else { continue };
-            let parent_ui: &PageUi = stack.get(parent);
-            let rect: RectEpx = if parent_ui.kept.is_laid_out() { crate::pages::whole_px(parent_ui.rect_at_last_layout(node), *px_per_epx) } else { RectEpx::new(0.0, 0.0, 0.0, 0.0) };
+        let window: RectEpx = RectEpx { x: Epx(0.0), y: Epx(0.0), w: self.size.w, h: self.size.h };
+        // By place, not by a copy of the list: a page told that its box
+        // shows or hides (`tell_box_shown`) may ask for a child page,
+        // which is set after this loop.
+        for i in 0..self.child_order.len() {
+            let id: PageId = self.child_order[i];
+            let Some((parent, node)) = self.parent_of[id.index()] else { continue };
+            if self.sleeper_count != 0 && self.is_asleep_or_under_one(id) {
+                continue;
+            }
+            let parent_ui: &PageUi = self.stack.get(parent);
+            let is_parent_laid_out: bool = parent_ui.kept.is_laid_out();
+            let rect: RectEpx = if is_parent_laid_out { crate::pages::whole_px(parent_ui.rect_at_last_layout(node), self.px_per_epx) } else { RectEpx::new(0.0, 0.0, 0.0, 0.0) };
             let node_pose: Option<PagePose> = parent_ui.drawn_pose(node);
-            let page: &mut PageUi = stack.get_mut(id);
+            // Whether the box is drawn, by the test drawing uses
+            // (`list_page_with_children`). Known only for a box of a page
+            // that is drawn itself; else it is as it was.
+            let was_box_hidden: bool = is_set(&self.is_box_hidden, id);
+            let is_box_hidden: bool = if node != NO_NODE && is_parent_laid_out && self.stack.is_ordered(parent) { parent_ui.runtime.draw_run(&parent_ui.page, node).is_none() } else { was_box_hidden };
+            if is_box_hidden != was_box_hidden {
+                self.tell_box_shown(id, !is_box_hidden);
+            }
+            let page: &mut PageUi = self.stack.get_mut(id);
             page.viewport = Some(rect);
-            is_moving |= page.frame(dt, size_px, *px_per_epx, &platform.residual(window, rect), assets);
+            let moves: bool = page.frame(dt, size_px, self.px_per_epx, &self.platform.residual(window, rect), &self.assets);
             page.pose = PagePose::both(node_pose, page.root_pose());
+            // What moves where nobody sees it asks for no frame.
+            is_moving |= moves && !is_box_hidden;
         }
         is_moving
+    }
+
+    /// True for a page its box keeps asleep, and for a child page of
+    /// one, however deep.
+    fn is_asleep_or_under_one(&self, id: PageId) -> bool {
+        let mut page: PageId = id;
+        loop {
+            if is_set(&self.is_asleep, page) {
+                return true;
+            }
+            match self.parent_of[page.index()] {
+                Some((parent, _)) => page = parent,
+                None => return false,
+            }
+        }
+    }
+
+    /// True for a child page whose box is not drawn, and for a child
+    /// page of one, however deep: nobody sees it.
+    fn is_in_hidden_box(&self, id: PageId) -> bool {
+        let mut page: PageId = id;
+        loop {
+            if is_set(&self.is_box_hidden, page) {
+                return true;
+            }
+            match self.parent_of[page.index()] {
+                Some((parent, _)) => page = parent,
+                None => return false,
+            }
+        }
+    }
+
+    /// The box of child page `id` is drawn again (`is_shown`), or is
+    /// not drawn any more: the page hears `show`, or lets go of the
+    /// caret and hears `covered`, each with its child pages, as a page
+    /// that a fullscreen page uncovers or covers.
+    ///
+    /// Needed so a page nobody sees gets no `frame` call and keeps no
+    /// frames coming (a starfield in a hidden box kept the program
+    /// drawing), and knows when it is back.
+    fn tell_box_shown(&mut self, id: PageId, is_shown: bool) {
+        *slot_of(&mut self.is_box_hidden, id) = !is_shown;
+        if is_shown {
+            self.sleeper_count -= 1;
+            self.call_with_children(id, |page, host| page.show(host));
+        } else {
+            self.sleeper_count += 1;
+            self.drop_focus_with_children(id, FocusToDrop::Caret);
+            self.call_with_children(id, |page, host| page.covered(host));
+        }
     }
 
     /// One frame of every live page that is no child page, while a page
@@ -1867,7 +2004,7 @@ impl<A: App> Program<A> {
         *at += 1;
         for i in 0..self.child_order.len() {
             let child: PageId = self.child_order[i];
-            if self.parent_of[child.index()].is_some_and(|(parent, _)| parent == id) {
+            if self.parent_of[child.index()].is_some_and(|(parent, _)| parent == id) && !is_set(&self.is_asleep, child) {
                 self.order_at_with_children(child, at);
             }
         }
@@ -1913,9 +2050,11 @@ impl<A: App> Program<A> {
         self.call(id, |page, host| page.show(host));
     }
 
-    /// Takes the child page out of box `node` of page `parent` and frees
-    /// it, with its own child pages. Each hears `left` first, after its
-    /// field's commit, as a leaving page does (`start_leave`).
+    /// Takes every child page out of box `node` of page `parent`, the
+    /// one shown and the ones asleep (`show_child_page`), and frees
+    /// them, with their own child pages. Each hears `left` first, after
+    /// its field's commit, as a leaving page does (`start_leave`). What
+    /// the program saved of the box's pages is dropped.
     ///
     /// Needed with the `left` call: it is a page's last call with
     /// `host`, where it gives back what it took in program's state.
@@ -1923,10 +2062,129 @@ impl<A: App> Program<A> {
         if !self.stack.contains(parent) {
             return; // asking page was freed before its request's turn
         }
-        let Some(child) = self.child_at(parent, node) else { return };
+        while let Some(child) = self.child_order.iter().copied().find(|id| self.parent_of[id.index()] == Some((parent, node))) {
+            self.end_child_page(child);
+        }
+        self.saved_asleep.retain(|saved| (saved.parent, saved.node) != (parent, node));
+    }
+
+    /// Frees child page `child` with its own child pages, after its
+    /// field's commit and each one's `left`.
+    fn end_child_page(&mut self, child: PageId) {
         self.drop_focus_with_children(child, FocusToDrop::Any);
-        self.call_with_children(child, |page, host| page.left(host));
+        self.call_with_every_child(child, |page, host| page.left(host));
         self.free(child);
+    }
+
+    /// The page box `node` of page `parent` keeps under `key`, shown or
+    /// asleep.
+    fn kept_child(&self, parent: PageId, node: NodeId, key: &ItemKey) -> Option<PageId> {
+        self.child_order.iter().copied().find(|id| self.parent_of[id.index()] == Some((parent, node)) && self.kept_key.get(id.index()).and_then(Option::as_ref) == Some(key))
+    }
+
+    /// Shows in box `node` of page `parent` the page it keeps under
+    /// `key` (`Nav::show_child_page`): one asleep wakes and hears
+    /// `show`; one the program freed when memory was short is made
+    /// again from what it saved (`Restorable::restore`); else `make`
+    /// makes it. The page the box showed goes asleep (`put_asleep`); one
+    /// that `set_child_page` put there is freed.
+    fn show_child_page(&mut self, parent: PageId, node: NodeId, key: ItemKey, make: MakePage<A>) {
+        if !self.stack.contains(parent) {
+            return; // asking page was freed before its request's turn
+        }
+        if let Some(shown) = self.child_at(parent, node) {
+            match self.kept_key.get(shown.index()).and_then(Option::as_ref) {
+                Some(shown_key) if *shown_key == key => return,
+                Some(_) => self.put_asleep(shown),
+                None => self.end_child_page(shown),
+            }
+        }
+        if let Some(kept) = self.kept_child(parent, node, &key) {
+            *slot_of(&mut self.is_asleep, kept) = false;
+            self.sleeper_count -= 1;
+            if self.stack.is_ordered(parent) {
+                self.order_drawn_pages();
+            }
+            self.call_with_children(kept, |page, host| page.show(host));
+            return;
+        }
+        let saved: Option<SavedAsleep> = self.saved_asleep.iter().position(|saved| (saved.parent, saved.node) == (parent, node) && saved.key == key).map(|at| self.saved_asleep.swap_remove(at));
+        let restored: Option<Box<dyn PageObject<A>>> = saved.and_then(|saved| {
+            let restore = self.restorers.iter().find(|restorer| restorer.page_type == saved.page_type)?.restore;
+            restore(saved.saved, &mut self.app)
+        });
+        let page: Box<dyn PageObject<A>> = restored.unwrap_or_else(make);
+        let id: PageId = self.make(page, true, Some((parent, node)));
+        *slot_of(&mut self.kept_key, id) = Some(key);
+        self.child_order.push(id);
+        if self.stack.is_ordered(parent) {
+            self.order_drawn_pages();
+        } else {
+            self.stack.order_remove(id);
+        }
+        self.call(id, |page, host| page.show(host));
+    }
+
+    /// Puts child page `id` asleep: its field lets go of the caret (the
+    /// field commits, and the page hears the `change`), it hears
+    /// `covered` with its child pages, and all of them leave draw order.
+    ///
+    /// Needed in that order, a covered page's: the page's last calls
+    /// come while it is still a drawn page.
+    fn put_asleep(&mut self, id: PageId) {
+        if is_set(&self.is_box_hidden, id) {
+            // Its box was not drawn: it heard `covered` then, and hears
+            // one `show` when it wakes.
+            *slot_of(&mut self.is_box_hidden, id) = false;
+            self.sleeper_count -= 1;
+        } else {
+            self.drop_focus_with_children(id, FocusToDrop::Caret);
+            self.call_with_children(id, |page, host| page.covered(host));
+        }
+        self.order_remove_with_children(id);
+        *slot_of(&mut self.is_asleep, id) = true;
+        self.sleeper_count += 1;
+    }
+
+    /// Frees the page box `node` of page `parent` keeps under `key`,
+    /// shown or asleep (`Nav::close_child_page`), and what the program
+    /// saved of it.
+    fn close_child_page(&mut self, parent: PageId, node: NodeId, key: ItemKey) {
+        if !self.stack.contains(parent) {
+            return; // asking page was freed before its request's turn
+        }
+        if let Some(kept) = self.kept_child(parent, node, &key) {
+            self.end_child_page(kept);
+        }
+        self.saved_asleep.retain(|saved| !((saved.parent, saved.node) == (parent, node) && saved.key == key));
+    }
+
+    /// Frees every page asleep, with its child pages: each is saved
+    /// first when its type is listed (`Program::restorable`,
+    /// `Restorable::save`), then hears `left`.
+    ///
+    /// Needed when the OS says memory is short: a page nobody sees is
+    /// the first thing to give back. Its box makes it again at its next
+    /// `show_child_page`, from what was saved, or with that call's
+    /// closure.
+    fn free_pages_asleep(&mut self) {
+        if self.sleeper_count == 0 {
+            return;
+        }
+        while let Some(id) = self.child_order.iter().copied().find(|id| is_set(&self.is_asleep, *id)) {
+            let (parent, node): (PageId, NodeId) = self.parent_of[id.index()].expect("a page asleep is a child page");
+            let key: ItemKey = self.kept_key.get(id.index()).cloned().flatten().expect("a page asleep is kept under a key");
+            let saved: Option<SavedAsleep> = self.objects[id.index()].as_ref().and_then(|object| {
+                let page_type: TypeId = object.page_type();
+                let restorer: &Restorer<A> = self.restorers.iter().find(|restorer| restorer.page_type == page_type)?;
+                let host: SaveHost<'_, A> = SaveHost { app: &self.app, ui: self.stack.get(id), device: DeviceRef { facts: &self.facts } };
+                Some(SavedAsleep { parent, node, key: key.clone(), page_type, saved: (restorer.save)(object.page(), &host)? })
+            });
+            self.saved_asleep.retain(|saved| !((saved.parent, saved.node) == (parent, node) && saved.key == key));
+            self.saved_asleep.extend(saved);
+            self.call_with_every_child(id, |page, host| page.left(host));
+            self.free(id);
+        }
     }
 
     /// True when a press at `at` cannot reach child page `id`: a
@@ -1956,18 +2214,19 @@ impl<A: App> Program<A> {
         false
     }
 
-    /// Child page in box `node` of page `parent`.
+    /// Child page shown in box `node` of page `parent`: not one the box
+    /// keeps asleep.
     fn child_at(&self, parent: PageId, node: NodeId) -> Option<PageId> {
-        self.child_order.iter().copied().find(|id| self.parent_of[id.index()] == Some((parent, node)))
+        self.child_order.iter().copied().find(|id| self.parent_of[id.index()] == Some((parent, node)) && !is_set(&self.is_asleep, *id))
     }
 
     /// Puts `id` on top of draw order, then its child pages, in the
-    /// order set.
+    /// order set. Not a page its box keeps asleep.
     fn order_top_with_children(&mut self, id: PageId) {
         self.stack.order_top(id);
         for i in 0..self.child_order.len() {
             let child: PageId = self.child_order[i];
-            if self.parent_of[child.index()].is_some_and(|(parent, _)| parent == id) {
+            if self.parent_of[child.index()].is_some_and(|(parent, _)| parent == id) && !is_set(&self.is_asleep, child) {
                 self.order_top_with_children(child);
             }
         }
@@ -1984,13 +2243,29 @@ impl<A: App> Program<A> {
         }
     }
 
-    /// Calls `f` with page `id`, then with its child pages.
+    /// Calls `f` with page `id`, then with its child pages. Not with a
+    /// page its box keeps asleep: it heard `covered` as it went asleep,
+    /// and hears `show` when its box shows it again.
     fn call_with_children(&mut self, id: PageId, f: fn(&mut dyn PageObject<A>, &mut Host<'_, A>)) {
         self.call(id, f);
         for i in 0..self.child_order.len() {
             let child: PageId = self.child_order[i];
-            if self.parent_of[child.index()].is_some_and(|(parent, _)| parent == id) {
+            if self.parent_of[child.index()].is_some_and(|(parent, _)| parent == id) && !is_set(&self.is_asleep, child) {
                 self.call_with_children(child, f);
+            }
+        }
+    }
+
+    /// Calls `f` with page `id`, then with every child page of it, the
+    /// ones asleep too.
+    ///
+    /// Needed for `left`: it is each page's last call with `host`.
+    fn call_with_every_child(&mut self, id: PageId, f: fn(&mut dyn PageObject<A>, &mut Host<'_, A>)) {
+        self.call(id, f);
+        for i in 0..self.child_order.len() {
+            let child: PageId = self.child_order[i];
+            if self.parent_of[child.index()].is_some_and(|(parent, _)| parent == id) {
+                self.call_with_every_child(child, f);
             }
         }
     }
@@ -2129,12 +2404,44 @@ impl<A: App> Program<A> {
         if !self.stack.get(top).kept.is_laid_out() {
             return;
         }
-        let Some((id, events)) = self.stack.key(key, mods) else { return };
+        let taken: Option<(PageId, EventList)> = if gogo_ui::Input::is_tabs_key(key, mods) { self.tabs_key(key, mods) } else { None };
+        let Some((id, events)) = taken.or_else(|| self.stack.key(key, mods)) else { return };
         // One at a time: what a page asked for at an event is carried
         // out before it hears the next.
         for event in &events {
             self.hand_events(id, std::slice::from_ref(event));
         }
+    }
+
+    /// Hands a `Tabs`' key (Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+W:
+    /// `Input::is_tabs_key`) to the topmost drawn page that has a
+    /// `Tabs`, whichever page has the keyboard.
+    ///
+    /// Needed because a page shown in a tab has the keyboard, and the
+    /// `Tabs` is on the page that holds it: handed to the page with the
+    /// keyboard alone, Ctrl+Tab did nothing while a field of a tab's
+    /// page was typed in.
+    ///
+    /// A child page is drawn over the page that holds it, so an inner
+    /// `Tabs` is asked before an outer one. Pages under a page of the
+    /// back stack that takes every touch (a dialog, a fullscreen page)
+    /// are not asked.
+    ///
+    /// Returns the page that took the key and its events, or `None`
+    /// when no page asked has a `Tabs`.
+    fn tabs_key(&mut self, key: Key, mods: Mods) -> Option<(PageId, EventList)> {
+        for place in (0..self.stack.order.len()).rev() {
+            let id: PageId = self.stack.order[place];
+            let is_on_back_stack: bool = self.parent_of[id.index()].is_none() && !self.layers.contains(&id);
+            let page: &mut PageUi = self.stack.get_mut(id);
+            if page.kept.is_laid_out() && let Some(events) = page.input.tabs_key(&page.page, &mut page.runtime, key, mods) {
+                return Some((id, events));
+            }
+            if is_on_back_stack && page.is_modal {
+                return None;
+            }
+        }
+        None
     }
 
     /// Mouse wheel turned by `notches` at `at`. Positive count:
@@ -2710,7 +3017,7 @@ impl<A: App> Program<A> {
                 page_ui.depth_format = renderer.depth_format();
                 // No other page to call into: the pages are lent to
                 // `page_gpu`, which draws them.
-                let no_others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut [], before: &mut [], after: &mut [], split_at: id.index(), own: id, parent_of: &self.parent_of, back_stack: &self.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: None, backdrop_hearer: None };
+                let no_others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut [], before: &mut [], after: &mut [], split_at: id.index(), own: id, parent_of: &self.parent_of, is_asleep: &self.is_asleep, back_stack: &self.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: None, backdrop_hearer: None };
                 let mut host: Host<'_, A> = Host { app: &mut self.app, ui: page_ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, sound: Sound { asks: &mut self.sound_asks }, device: DeviceRef { facts: &self.facts }, language: Language { pick: &mut self.languages.pick }, others: no_others };
                 let mut page_gpu: PageGpu<'_> = PageGpu { device: &gpu.device, queue: &gpu.queue, renderer: &mut *renderer, assets: &self.assets, others, kept: &self.kept_off_screen };
                 object.before_draw(&mut host, &mut page_gpu);
@@ -2970,10 +3277,13 @@ impl<A: App> Program<A> {
 
     /// Tells program's state, then every live page, that OS says memory
     /// is short (`App::memory_low`, `Page::memory_low`), then frees
-    /// every cached page (`free_cached_pages`).
+    /// every cached page (`free_cached_pages`) and every page a box
+    /// keeps asleep (`free_pages_asleep`).
     pub fn memory_low(&mut self) {
         self.tell_app_and_pages(A::memory_low, |page, host| page.memory_low(host));
         self.free_cached_pages();
+        self.free_pages_asleep();
+        self.carry_out_requests();
     }
 
     /// Hands program's state a photo another app shared into this one
@@ -3033,7 +3343,7 @@ impl<A: App> Program<A> {
     fn call_app<R>(&mut self, f: impl FnOnce(&mut AppHost<'_, A>) -> R) -> R {
         let slots: &mut [Option<PageUi>] = self.stack.slots_mut();
         let split_at: usize = slots.len();
-        let others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut self.objects, before: slots, after: &mut [], split_at, own: PageId::NONE, parent_of: &self.parent_of, back_stack: &self.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: self.backdrop, backdrop_hearer: self.backdrop_hearer };
+        let others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut self.objects, before: slots, after: &mut [], split_at, own: PageId::NONE, parent_of: &self.parent_of, is_asleep: &self.is_asleep, back_stack: &self.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: self.backdrop, backdrop_hearer: self.backdrop_hearer };
         let mut host: AppHost<'_, A> = AppHost {
             app: &mut self.app,
             nav: &mut self.nav,
@@ -3074,7 +3384,7 @@ impl<A: App> Program<A> {
         let mut object: Box<dyn PageObject<A>> = self.objects[id.index()].take().expect("a live page has its struct");
         self.nav.caller = Some(id);
         let (ui, before, after) = self.stack.one_and_other_slots(id);
-        let others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut self.objects, before, after, split_at: id.index(), own: id, parent_of: &self.parent_of, back_stack: &self.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: self.backdrop, backdrop_hearer: self.backdrop_hearer };
+        let others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut self.objects, before, after, split_at: id.index(), own: id, parent_of: &self.parent_of, is_asleep: &self.is_asleep, back_stack: &self.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: self.backdrop, backdrop_hearer: self.backdrop_hearer };
         let mut host: Host<'_, A> = Host { app: &mut self.app, ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, sound: Sound { asks: &mut self.sound_asks }, device: DeviceRef { facts: &self.facts }, language: Language { pick: &mut self.languages.pick }, others };
         let result: R = f(object.as_mut(), &mut host);
         self.nav.caller = None;
@@ -3221,6 +3531,8 @@ impl<A: App> Program<A> {
                     Request::ThemeVariant(variant) => self.set_theme_variant(&variant),
                     Request::SetChildPage { parent, node, page } => self.set_child_page(parent, node, page),
                     Request::RemoveChildPage { parent, node } => self.remove_child_page(parent, node),
+                    Request::ShowChildPage { parent, node, key, make } => self.show_child_page(parent, node, key, make),
+                    Request::CloseChildPage { parent, node, key } => self.close_child_page(parent, node, key),
                     Request::KeepOffScreen { keeper, handle, page, size } => self.keep_off_screen(keeper, handle, page, size),
                 }
             }
@@ -3345,6 +3657,18 @@ impl<A: App> Program<A> {
         }
         self.child_order.retain(|other| *other != id);
         self.parent_of[id.index()] = None;
+        // Each list is as long as the highest page that ever needed it.
+        if let Some(key) = self.kept_key.get_mut(id.index()) {
+            *key = None;
+        }
+        for list in [&mut self.is_asleep, &mut self.is_box_hidden] {
+            if let Some(is_set) = list.get_mut(id.index()) {
+                self.sleeper_count -= u32::from(*is_set);
+                *is_set = false;
+            }
+        }
+        // What was saved of the pages its boxes kept goes with it.
+        self.saved_asleep.retain(|saved| saved.parent != id);
         // Pages it keeps off screen go with it too.
         while let Some(kept) = self.kept_off_screen.iter().find(|kept| kept.keeper == id).map(|kept| kept.page) {
             self.free(kept);
@@ -3454,7 +3778,7 @@ impl<A: App> Program<A> {
     /// that says it stays (`CachedPage::stays_cached`) is cached, any
     /// other page freed.
     fn end_leave(&mut self, id: PageId) {
-        self.call_with_children(id, |page, host| page.left(host));
+        self.call_with_every_child(id, |page, host| page.left(host));
         let stays_cached: bool = self.nav.is_page_cache_enabled && self.objects[id.index()].as_ref().is_some_and(|object| object.is_cached_page() && object.stays_cached(&self.app));
         if stays_cached {
             self.order_remove_with_children(id);
@@ -3577,7 +3901,7 @@ impl<A: App> Program<A> {
                 top
             } else {
                 let child: PageId = self.child_order[at];
-                if !self.parent_of[child.index()].is_some_and(|(parent, _)| parent == top) {
+                if !self.parent_of[child.index()].is_some_and(|(parent, _)| parent == top) || is_set(&self.is_asleep, child) {
                     continue;
                 }
                 child
@@ -3868,7 +4192,7 @@ impl<A> Program<A> {
                 .enumerate()
                 .filter_map(|(set_at, child)| {
                     let (parent, node): (PageId, NodeId) = self.parent_of[child.index()]?;
-                    if parent != id || node == NO_NODE {
+                    if parent != id || node == NO_NODE || is_set(&self.is_asleep, *child) {
                         return None;
                     }
                     let box_end: usize = page.runtime.draw_run(&page.page, node)?.end.min(page.draws.len());

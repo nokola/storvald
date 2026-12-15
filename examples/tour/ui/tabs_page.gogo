@@ -1,5 +1,6 @@
-// Tabs: a strip on top with a tab written out and a tab a note, and side
-// tabs beside the body. `src/lib.rs` (module `tabs`) hears the picks.
+// Tabs: a strip on top with a tab written out and a tab a note, side
+// tabs beside the body, and the picked tab's page in a box under the
+// strip. `src/lib.rs` (module `tabs`) hears the picks.
 uses "look.gogo"
 
 View tabsPage background=$back {
@@ -34,7 +35,12 @@ View tabsPage background=$back {
                     Tab photos title="Photos"
                 }
             }
-            Label body text="", font_color=$ink, padding=16
+            Column width=fill, height=fill {
+                Label body text="", font_color=$ink, padding=16
+                // The picked tab's page. The box keeps a page a tab, and
+                // shows one (`Nav::show_child_page`).
+                ChildPage content width=fill, height=fill
+            }
         }
     }
 }

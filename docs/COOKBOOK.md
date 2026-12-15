@@ -863,6 +863,8 @@ gets the tab first:
                 // of its list, and the tab before it is picked.
                 Handler::TabClosed(Tab::Note(ItemKey::Int(id))) => {
                     self.open.retain(|(open, _)| *open != id);
+                    // The tab's page goes with it: its `left`, then freed.
+                    host.nav.close_child_page(NAMES.content, id);
                     self.show_tabs(host);
                 }
                 // "All notes" stays.
@@ -878,7 +880,7 @@ before the closed one is picked then, with no event, so the page reads
 the picked tab when it shows what belongs to it:
 
 ```rust
-        fn show_tabs(&self, host: &mut Host<AppState>) {
+        pub fn show_tabs(&self, host: &mut Host<AppState>) {
             let items: Vec<Item> = self.open.iter().map(|(id, title)| Item::Record(vec![("id".to_string(), ItemValue::Int(*id)), ("title".to_string(), ItemValue::Str(title.clone()))])).collect();
             host.ui.set_items(NAMES.notes, &items).expect("an id and a title a note");
             let body: String = match host.ui.picked_tab(NAMES.tabs) {
@@ -886,6 +888,7 @@ the picked tab when it shows what belongs to it:
                 _ => format!("{} notes are open.", self.open.len()),
             };
             host.ui.set_text(NAMES.body, &body);
+            self.show_picked_tabs_page(host);
         }
 ```
 
@@ -893,8 +896,7 @@ the picked tab when it shows what belongs to it:
   (`examples/tour/ui/tabs_page.gogo`); its side tabs are `Tabs side`,
   whose enum is `SideTab`.
 - **What a tab shows under the strip** is the page's own: a `Label`
-  here. A whole page a tab is a `ChildPage` box beside the `Tabs` (see
-  "How do I show a page inside another page").
+  here, and a whole page a tab in a box under it: the next recipe.
 - **Pick a tab from code** with `host.ui.pick_tab(NAMES.tabs,
   &Tab::All)`. It raises no event.
 - **Tabs that overlap**, as a browser's do: `layout Row spacing=-10`.
@@ -902,6 +904,100 @@ the picked tab when it shows what belongs to it:
 - **A strip that turns into side tabs** on a wide window: a `when` that
   writes `tabs.layout = Column`, and a `template Tab for_layout=Column`
   for how a side tab looks (see "List", `template`, in the reference).
+
+---
+
+## How do I show a page a tab, and keep each as it was left?
+
+A tab's content is often a page of its own: its own `.gogo` file, its
+own struct, its own handlers. Set into one box with `set_child_page`,
+each pick would free the page that showed and make the next from its
+start: the note half typed in the tab the user just left is gone.
+
+Write ONE `ChildPage` box beside the `Tabs`, with no `page=`, and show
+the picked tab's page in it with `show_child_page`. The box keeps a
+page a tab, each under a key, and shows one:
+
+```kdl
+Column width=fill, height=fill {
+    Tabs tabs width=fill, height=hug, on:change=TabPicked, on:close=TabClosed {
+        layout Row spacing=2 {
+            Tab all padding=8 { Label text="All notes" }
+            repeat notes by $item.id {
+                Tab note padding=8 { Label text=$item.title }
+            }
+        }
+    }
+    // The picked tab's page.
+    ChildPage content width=fill, height=fill
+}
+```
+
+```rust
+        fn show_picked_tabs_page(&self, host: &mut Host<AppState>) {
+            match host.ui.picked_tab(NAMES.tabs) {
+                Some(Tab::Note(key)) => {
+                    let title: String = self.open.iter().find(|(id, _)| ItemKey::Int(*id) == key).map_or(String::new(), |(_, title)| title.clone());
+                    // The closure runs only when the box keeps no page
+                    // under this key yet.
+                    host.nav.show_child_page(NAMES.content, key, move || NotePage::new(title));
+                }
+                _ => host.nav.show_child_page(NAMES.content, "all", || OverviewPage),
+            }
+        }
+```
+
+The key is the tab's own: a note's tab hands the key of its row, the
+tab written out a word of the page's choice. `show_child_page` shows
+the page the box keeps under that key. The closure makes the page, and
+runs only when the box keeps none under the key yet.
+
+The page of the tab that showed before stays kept, **asleep**:
+
+- It is as it was left when its tab is picked again: what was typed
+  in its field, where its `Scroll` was, its own child pages.
+- It costs no frame: it is not laid out and not drawn, and gets no
+  `frame`, no `needs_frames`, no `after_layout`, no touch and no key.
+- It hears `covered` as it goes asleep, and `show` when it is picked
+  again. `show` is where it writes what the program's state got while
+  it slept. A field of it lets go of the caret first (the field keeps
+  its text): no page out of sight is typed into.
+- It still hears what every live page hears: `paused`, `quitting`,
+  `focus_lost`, `memory_low`, `language_changed`.
+- **Work that goes on while a tab is hidden** (a download, a session
+  with a tool that answers later) belongs in the program's state
+  (`App::frame`), not in the tab's page: the page asleep gets no call,
+  and writes what the state holds when it shows again.
+
+When a tab closes, its page goes with it (its `left`, then freed):
+`host.nav.close_child_page(NAMES.content, id)`, in the handler of
+`on:close=` above.
+
+**When memory is short** (`Program::memory_low`, which a phone's OS
+raises) TurboDot frees every page asleep, after its `left`. Its tab
+stays, and the next pick makes the page again with the closure. A page
+that should come back as it was writes `Restorable`, as a page that
+comes back after the phone ended the program does, and the program
+lists it once at its start (`program.restorable::<NotePage, _>()`).
+TurboDot then saves the page before it frees it and makes it again
+from that:
+
+```rust
+    impl Restorable<AppState> for NotePage {
+        type Saved = NoteSaved;
+
+        fn save(&self, host: &SaveHost<AppState>) -> NoteSaved {
+            NoteSaved { title: self.title.clone(), draft: host.ui.text_of(NOTE.draft).unwrap_or("").to_string() }
+        }
+
+        fn restore(saved: NoteSaved, _app: &mut AppState) -> Option<NotePage> {
+            Some(NotePage { title: saved.title, draft_at_restore: Some(saved.draft) })
+        }
+    }
+```
+
+`set_child_page` and `remove_child_page` still mean "one page in the
+box": each frees every page the box keeps.
 
 ---
 
@@ -2885,7 +2981,10 @@ What TurboDot does:
   them is the child page's.
 - The child page shows and hides with its box, and moves and fades with
   it. A box that is gone or hidden draws no child page, and that page
-  takes no touch.
+  takes no touch, gets no `frame` and is not asked `needs_frames`. It
+  hears `covered` when its box stops being drawn and `show` when it is
+  drawn again, and it stays laid out: a dialog made ahead in a hidden
+  box shows at once.
 - `remove_child_page` calls the child page's `left`, then frees it. A
   field of the child page commits first, as on a page that leaves. A
   page set in a box that holds one takes its place the same way. A child
@@ -2913,6 +3012,9 @@ The two pages talk three ways:
 file into it does not build. A `ChildPage` with no `page=` takes any
 page, and so does any other node (`Panel splashBox`); such a box wires
 no signal.
+
+A box that shows one of several pages, a page a tab, keeps the others
+asleep: "How do I show a page a tab, and keep each as it was left?".
 
 Two boxes with nothing drawn between them have one place in the paint
 order: the child page set first is under the one set later.

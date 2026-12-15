@@ -18,7 +18,7 @@ use crate::platform::{PickedImage, Platform, PlatformAsks, SaveFailure, SavedIma
 use crate::sound::{Sound, SoundAsks};
 #[cfg(feature = "gpu")]
 use crate::pages::{OtherPages, TexturePlacement, UiAssets};
-use gogo_ui::{SizeEpx, WholeSizePx};
+use gogo_ui::{ItemKey, SizeEpx, WholeSizePx};
 
 /// Page as build compiled it from its `.gogo` file: `PAGE` of page's
 /// module in `ui`.
@@ -172,6 +172,10 @@ pub(crate) struct OtherLivePages<'a, A> {
     pub(crate) own: PageId,
     /// By page's id: page it is a child page of, and that page's box.
     pub(crate) parent_of: &'a [Option<(PageId, NodeId)>],
+    /// By page's id: true for a page its box keeps asleep
+    /// (`Nav::show_child_page`): the box shows another page. May be
+    /// shorter than the pages' count: a page past its end is not asleep.
+    pub(crate) is_asleep: &'a [bool],
     /// Pages user went through, oldest first.
     pub(crate) back_stack: &'a [PageId],
     /// By page's id: signals of other pages, kept until page hears
@@ -202,9 +206,10 @@ impl<A> OtherLivePages<'_, A> {
         self.back_stack.iter().rev().copied().find(|id| is_that_type(id.index())).or_else(|| (0..self.objects.len()).find(|index| is_that_type(*index)).map(PageId::from_index))
     }
 
-    /// Child page in box `node` of page `parent`.
+    /// Child page shown in box `node` of page `parent`: not one the
+    /// box keeps asleep.
     fn child_at(&self, parent: PageId, node: NodeId) -> Option<PageId> {
-        self.parent_of.iter().position(|slot| *slot == Some((parent, node))).map(PageId::from_index)
+        self.parent_of.iter().enumerate().position(|(index, slot)| *slot == Some((parent, node)) && !self.is_asleep.get(index).copied().unwrap_or(false)).map(PageId::from_index)
     }
 }
 
@@ -388,6 +393,7 @@ pub(crate) fn call_live_page<A: 'static, P: 'static>(
                     split_at: others.split_at,
                     own: id,
                     parent_of: others.parent_of,
+                    is_asleep: others.is_asleep,
                     back_stack: others.back_stack,
                     signals_to_hear: &mut *others.signals_to_hear,
                     backdrop: others.backdrop,
@@ -1965,6 +1971,10 @@ impl<A: 'static> PageObject<A> for FileOnlyPage {
     fn hear_signals(&mut self, _host: &mut Host<'_, A>, _kept: &mut dyn Any) {}
 }
 
+/// Makes the page a box shows under a key that it keeps no page for
+/// (`Nav::show_child_page`).
+pub(crate) type MakePage<A> = Box<dyn FnOnce() -> Box<dyn PageObject<A>>>;
+
 /// What a page asked for during a call. Program carries it out when call
 /// returns.
 pub(crate) enum Request<A> {
@@ -1982,6 +1992,11 @@ pub(crate) enum Request<A> {
     SetChildPage { parent: PageId, node: NodeId, page: Box<dyn PageObject<A>> },
     /// Child page to take out of box `node` of page `parent`.
     RemoveChildPage { parent: PageId, node: NodeId },
+    /// Page to show in box `node` of page `parent`: the one the box
+    /// keeps under `key`, else one `make` makes.
+    ShowChildPage { parent: PageId, node: NodeId, key: ItemKey, make: MakePage<A> },
+    /// Page to free that box `node` of page `parent` keeps under `key`.
+    CloseChildPage { parent: PageId, node: NodeId, key: ItemKey },
     /// Page for page `keeper` to keep off screen, laid out for `size`.
     KeepOffScreen { keeper: PageId, handle: OffScreenPage, page: Box<dyn PageObject<A>>, size: SizeEpx },
     /// Ads on or off for the whole program.
@@ -2098,7 +2113,10 @@ impl<A: 'static> Nav<A> {
     /// Child page lives until its parent page is freed, until another
     /// page is set in same box, or until `remove_child_page`. It shows and
     /// hides with its parent page and with its box: a box that is gone
-    /// or hidden draws no child page, and that page takes no touch. It
+    /// or hidden draws no child page, and that page takes no touch, gets
+    /// no `frame` and is not asked `needs_frames`; it hears `covered`
+    /// when its box stops being drawn and `show` when it is drawn again,
+    /// and stays laid out, so it shows at once. It
     /// moves and fades with its box. A box above its box that clips or
     /// turns what it holds clips and turns child page too; its own box's
     /// clip and turn do not reach it.
@@ -2117,7 +2135,8 @@ impl<A: 'static> Nav<A> {
 
     /// Takes the child page out of box `node` of the page that asks, and
     /// frees it, with its own child pages. Child page's `left` is called
-    /// first. Does nothing when the box holds no child page.
+    /// first. Does nothing when the box holds no child page. A box that
+    /// keeps several pages (`show_child_page`) lets go of them all.
     ///
     /// Needed for a part a page shows once and never again: a splash of
     /// the first run costs nothing after its tap, and nothing at a run
@@ -2128,6 +2147,67 @@ impl<A: 'static> Nav<A> {
     pub fn remove_child_page(&mut self, node: impl gogo_ui::NodeName) {
         let parent: PageId = self.caller.expect("`Nav::remove_child_page` is for a page's own function (`loaded`, `show`, `handle`): no page is running now");
         self.requests.push(Request::RemoveChildPage { parent, node: node.node() });
+    }
+
+    /// Shows, in box `node` of the page that asks, the page the box
+    /// keeps under `key`; when it keeps none, `make` makes it. The page
+    /// the box showed before stays kept, asleep: a box holds a page a
+    /// key and shows one of them. For tabs: one box beside the `Tabs`,
+    /// a page a tab.
+    ///
+    /// ```text
+    /// Handler::TabPicked(Tab::Home) => host.nav.show_child_page(NAMES.content, "home", HomePage::default),
+    /// Handler::TabPicked(Tab::Open(key)) => {
+    ///     let project: ProjectId = self.project_of(&key);
+    ///     host.nav.show_child_page(NAMES.content, key, move || ProjectPage::new(project));
+    /// }
+    /// ```
+    ///
+    /// Needed so a tab picked again is as it was left: its scroll place,
+    /// a text half typed, its own child pages. Made again each pick
+    /// (`set_child_page`), a page shows from its start.
+    ///
+    /// A page asleep costs no frame: it is not laid out, not drawn, and
+    /// gets no `frame`, no `needs_frames`, no `after_layout`, no touch
+    /// and no key. It still hears what every live page hears (`paused`,
+    /// `quitting`, `focus_lost`, `memory_low`, `language_changed`). It
+    /// hears `covered` as it goes asleep, after its field let go of the
+    /// caret, and `show` when it is picked again: `show` is where it
+    /// writes what the program's state got meanwhile. Work that must go
+    /// on while its tab is hidden belongs in the program's state
+    /// (`App::frame`), not in the page.
+    ///
+    /// When the OS says memory is short the program frees every page
+    /// asleep, after its `left`. A page whose type is listed
+    /// (`Program::restorable`) is saved first (`Restorable::save`) and
+    /// made again from that at its next pick (`Restorable::restore`);
+    /// any other is made again by `make`.
+    ///
+    /// `make` runs once this function has returned, and only when the
+    /// box keeps no page under `key`. A page `set_child_page` put into
+    /// the box is freed first.
+    ///
+    /// WARNING: panics when no page's function is running: only a page
+    /// has child pages.
+    pub fn show_child_page<P: IntoPage<A, Kind>, Kind>(&mut self, node: impl ChildPageName<P::Handler>, key: impl Into<ItemKey>, make: impl FnOnce() -> P + 'static) {
+        let parent: PageId = self.caller.expect("`Nav::show_child_page` is for a page's own function (`loaded`, `show`, `handle`): no page is running now");
+        self.requests.push(Request::ShowChildPage { parent, node: node.child_page_box(), key: key.into(), make: Box::new(move || make().into_page_object().0) });
+    }
+
+    /// Frees the page that box `node` of the page that asks keeps under
+    /// `key`, shown or asleep, with its own child pages. The page's
+    /// `left` is called first. Does nothing when the box keeps no page
+    /// under `key`.
+    ///
+    /// Needed when a tab closes: its page, and what the program saved of
+    /// it when memory was short, are gone. A box whose shown page was
+    /// closed shows nothing until the next `show_child_page`.
+    ///
+    /// WARNING: panics when no page's function is running: only a page
+    /// has child pages.
+    pub fn close_child_page(&mut self, node: impl gogo_ui::NodeName, key: impl Into<ItemKey>) {
+        let parent: PageId = self.caller.expect("`Nav::close_child_page` is for a page's own function (`loaded`, `show`, `handle`): no page is running now");
+        self.requests.push(Request::CloseChildPage { parent, node: node.node(), key: key.into() });
     }
 
     /// Keeps `page` off screen for the page that asks. `page` is a page

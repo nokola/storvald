@@ -1,0 +1,6 @@
+// What the tabs page shows under its strip while "All notes" is picked.
+uses "look.gogo"
+
+View overviewPage padding=16 {
+    Label hint text="Pick a note's tab to write in it.", font_color=$ink
+}
