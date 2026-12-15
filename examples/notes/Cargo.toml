@@ -12,6 +12,12 @@ repository.workspace = true
 [lib]
 crate-type = ["lib", "cdylib"]
 
+# The PC's program, under a name of its own: with the package's name, its
+# `.pdb` and the native library's would be one file.
+[[bin]]
+name = "notes"
+path = "src/main.rs"
+
 # The one line a client writes. `hot-reload`: a debug build follows the
 # pages' files in `ui/` while its window is open.
 [dependencies]
