@@ -18,5 +18,13 @@ repository = "https://github.com/nokola/storvald"
 # shaping, shader compiling and letter drawing are all outside crates, and
 # unoptimized they made the first show of a long text take 0.2 s, four
 # times what it takes this way. Costs one longer first build.
+#
+# They carry no debug info either: optimized code steps badly in a
+# debugger anyway, and their debug info was most of what the linker
+# read for each test program (a build of every test after a change in
+# gogo-ui took 40 s with it and 23 s without). A panic inside one still
+# names its function; for its lines too, build once with
+# `--config "profile.dev.package.'*'.debug=true"`.
 [profile.dev.package."*"]
 opt-level = 3
+debug = false
