@@ -48,8 +48,8 @@ sub-line.
 | TB10: Drag a tab to reorder | P3 | <span style='color:orange'>LATER</span> PROPOSED | DESIGN | tabs stay in the order they were opened |
 | TB11: A picked tab's bold title keeps its room | P3 | <span style='color:red'>TODO</span> not checked | UNCHECKED | the tabs after the picked one move a pixel or two at each pick |
 | TB12: A recipe for tabs known when the file is written | DOC | <span style='color:red'>TODO</span> PROPOSED | DOC | a settings page with three sections has no recipe to copy |
-| TB13: A List's `layout` is written by a `when` and by code | P1 | <span style='color:red'>TODO</span> agreed 2026-12-15, build step 1 | BUILD | a list cannot turn from a strip into a column when the window narrows |
-| TB14: `template ListItem` with `for_layout=` in a `List` | P1 | <span style='color:red'>TODO</span> agreed 2026-12-15, build step 2 | BUILD | every row of a list writes its whole body, and a second direction has no second look |
+| TB13: A List's `layout` is written by a `when` and by code | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-15, Storvald `adea2e6`; was TODO agreed 2026-12-15, build step 1 | BUILD | a list cannot turn from a strip into a column when the window narrows |
+| TB14: `template ListItem` with `for_layout=` in a `List` | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-15, Storvald `ce385a4`; was TODO agreed 2026-12-15, build step 2 | BUILD | every row of a list writes its whole body, and a second direction has no second look |
 | TB15: The `Tabs` and `Tab` kinds | P1 | <span style='color:red'>TODO</span> agreed 2026-12-15, build step 3 | BUILD | gogo has no tab control |
 | TB16: A `ChildPage` box keeps several pages, one shown, the others asleep | P1 | <span style='color:red'>TODO</span> agreed 2026-12-15, build step 4 | BUILD | a tab that comes back has lost its scroll place and a text half typed |
 | TB17: Storvald's window shows Home and each open project as a tab | P1 | <span style='color:red'>TODO</span> agreed 2026-12-15, build step 5 (master plan MP7) | BUILD | Storvald shows one page; an open project has no tab |
@@ -849,7 +849,7 @@ the Home page's root: the test's own text says it is red without it.
 Left as it is (the page is the user's); every round of this work counts
 that one failure, twice (workspace run and packages run).
 
-- P1 · <span style='color:red'>TODO</span> · **TB13: A List's `layout` is written by a `when` and by code.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **TB13: A List's `layout` is written by a `when` and by code.**
   Design E rule 3. `list.layout = Column` in a `when`, and
   `rt.set_prop(NAMES.list, prop::LAYOUT, …)` from code; the `layout`
   block states the base. The rows stay (keys, pick, focus).
@@ -896,8 +896,14 @@ that one failure, twice (workspace run and packages run).
     whole suite green (1628 in `suite`). A piece that marked the rows'
     box for the kept layout was deleted: the tests passed without it
     (the kept layout already measures a changed box's whole subtree).
+  - SHIPPED 2026-12-15: Storvald `adea2e6`, pushed; FanRust's pins on
+    it, the pin check passed. Round `tb13`: Storvald 2349 passed and 1
+    failed (the known Home test), FanRust 2973 passed, 0 failed; clippy
+    exit 0; perf counts unchanged. Two old clippy warnings of
+    `layout.rs` fixed on the way (the test module moved to the file's
+    end; a type alias for `grid_measure`).
 
-- P1 · <span style='color:red'>TODO</span> · **TB14: `template ListItem` with `for_layout=` in a `List`.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **TB14: `template ListItem` with `for_layout=` in a `List`.**
   Design E rules 4, 5, 6 and 11. A `ListItem` in the repeat that writes
   no body takes the template of the List's layout now; at a switch
   each row's body is made anew from the other template.
@@ -970,6 +976,9 @@ that one failure, twice (workspace run and packages run).
     errors; what a build writes; the first look). RED check: with the
     call of `follow_layouts` taken out, three of them fail. gogo-ui's
     whole suite green (1636 in `suite`).
+  - SHIPPED 2026-12-15: Storvald `ce385a4`, pushed. Round `tb14`:
+    Storvald 2357 passed and 1 failed (the known Home test), FanRust
+    2981 passed, 0 failed; clippy exit 0; perf counts unchanged.
 
 - P1 · <span style='color:red'>TODO</span> · **TB15: The `Tabs` and `Tab` kinds.**
   Design E rules 1, 2, 7, 8, 9, 10. Written `Tab` rows and one repeat
@@ -981,6 +990,55 @@ that one failure, twice (workspace run and packages run).
   its scroll and its keys.
   Check: tests a rule, and a page of the perf app or the tour that
   shows a strip and side tabs.
+  - PLAN and DECIDED by Claude 2026-12-15, for the user's review (being
+    written):
+    1. Two new kinds, `Tabs` and `Tab`, beside `List` and `ListItem`.
+       What the family shares asks `Kind::holds_rows()` (a List, a
+       Tabs; a Tree later) and `Kind::is_row()` (a ListItem, a Tab).
+    2. A `Tabs`' body holds its `template` lines and one `layout` block
+       (required; new error code G9020, whose text shows a strip and
+       side tabs), and nothing else: a box beside the tabs is written
+       beside the `Tabs`. The block holds `Tab` lines written out, each
+       with a name, and at most one `repeat … by` whose row is a `Tab`.
+       No `empty` and no `select=`: one tab is always picked.
+    3. The pick: the first written `Tab` at the start, or the one that
+       writes `selected=true`. It is kept by the written tab's node or
+       by the repeat row's KEY. When the picked row's item is gone
+       (`set_items`), the tab before it is picked; a write from code
+       fires no event, the page reads `rt.picked_tab`.
+    4. The pick's enum, one a `Tabs`: named from the `Tabs`' name with
+       `Tab` at its end (`Tabs side` gives `SideTab`); a name that ends
+       in `tabs` loses its `s` (`Tabs tabs` gives `Tab`, `Tabs
+       fileTabs` gives `FileTab`). A written `Tab home` is `Tab::Home`,
+       the repeat's `Tab open` is `Tab::Open(gogo_ui::ItemKey)`.
+    5. Handlers: `on:change=TabPicked` and `on:close=TabClosed` on the
+       `Tabs` line give `Handler::TabPicked(Tab)` and
+       `Handler::TabClosed(Tab)`. ANY handler written inside a `Tab`
+       (its body, its template) carries the tab first, in place of a
+       row's number: so a template's close button and the `Tabs`'
+       `on:close=` name ONE handler (`Button close
+       on:activate=TabClosed`). Nothing closes by itself: the page's
+       handler takes the item away.
+    6. From code: `rt.pick_tab(&page, NAMES.tabs, &Tab::Open(key))`,
+       `rt.picked_tab(&page, NAMES.tabs)`; `NAMES.tabs` is typed by the
+       `Tabs`' own enum, so another `Tabs`' tab does not compile.
+    7. The picked `Tab` is drawn over the others and takes the touch
+       first, through the paint-order bump gogo has (`set_raise`).
+    8. With no page code: the wheel pans the strip (fixed for a `List`
+       strip too: TB6), the picked tab is brought into view, arrows
+       move the keyboard's cursor among the tabs and Enter or Space
+       picks (a List's rule, one for the family), Ctrl+Tab and
+       Ctrl+Shift+Tab pick the next and the one before (wrapping), also
+       while a field has the keyboard; Ctrl+W, and a press of the
+       mouse's middle button on a tab, raise `on:close=`. The `Tabs`
+       that takes those keys: the innermost one holding the keyboard,
+       else the first one of the page, else one of the page that holds
+       this page (TurboDot asks pages from the inside out).
+    9. `template Tab …` is `template ListItem …` (step 2's code, with
+       the row's word).
+    10. Not in this step: a `Tabs` in a widget's body or in a repeat's
+        row (a build error for now), `overflow=` (TB7), drag to
+        reorder (TB10).
 
 - P1 · <span style='color:red'>TODO</span> · **TB16: A `ChildPage` box keeps several pages, one shown, the others asleep.**
   TB3 as decided, with TB4. `Nav::show_child_page(box, key, make)` and
