@@ -38,7 +38,7 @@ sub-line.
 |---|---|---|---|---|
 | TB1: Which design a tab strip is built by | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-15 (the user): Design E, a `Tabs` kind with written `Tab` rows and `template` bodies ("Design E as agreed", below); not built. Was: TODO PROPOSED: the recipe now, a shipped widget when a second program copies it, no `Tabs` kind | DESIGN | Storvald has no tabs; each program that wants tabs invents its own |
 | TB2: The first step: Storvald's strip from a `List`, its content a child page | P1 | <span style='color:red'>TODO</span> to write anew for Design E (Storvald's strip is a `Tabs`); was PROPOSED | DESIGN | an open project has no tab to come back to |
-| TB3: How a tab's content is kept while another tab shows | P1 | <span style='color:red'>TODO</span> PROPOSED: dropped and made again, its view state kept in the program's state | DESIGN | a tab that comes back has lost its scroll place, or every hidden tab costs memory |
+| TB3: How a tab's content is kept while another tab shows | P1 | <span style='color:red'>TODO</span> DECIDED 2026-12-15 (the user): a hidden tab's page is kept; how it is kept is PROPOSED, to discuss before building | DESIGN | a tab that comes back has lost its scroll place, or every hidden tab costs memory |
 | TB4: A hidden child page's `frame` runs every frame | P2 | <span style='color:red'>TODO</span> PROPOSED | GAP | ten hidden tabs kept alive are ten pages laid out a frame; a hidden Home page's starfield keeps the program drawing |
 | TB5: A List's change handler carries no pick | P2 | <span style='color:red'>TODO</span> PROPOSED | GAP | the handler of a picked tab asks the List which row it was, with a call that allocates |
 | TB6: The mouse wheel does not pan a strip | P2 | <span style='color:red'>TODO</span> PROPOSED | GAP | with more tabs than fit, a mouse reaches the last ones only by dragging the strip |
@@ -182,8 +182,13 @@ Handler::TabClosed(tab) => …,
 - TB3: a hidden tab's page asleep (kept, no frames, freed when memory
   is low; new engine work) or dropped and made again (works today).
   Asked 2026-12-14, not answered.
+  - DECIDED 2026-12-15 (the user): kept. "hidden tabs - yes. likely
+    there will be tabs working on background, for example claude code
+    sessions. let's discuss before building". How it is kept: PROPOSED
+    under TB3 below, not agreed, not built.
 - Which `Tabs` takes Ctrl+Tab when a page holds two (Claude: the
   innermost one holding the keyboard, else the outermost).
+  - DECIDED 2026-12-15 (the user): "ok for innermost".
 - Whether `template Radio …` serves a `choice` too.
 - Templates with a name, picked a row (a folder, a file: todo-tree.md
   TR6), and a template picked by something other than the layout
@@ -198,6 +203,8 @@ Handler::TabClosed(tab) => …,
   (4) Storvald's window with a Home tab and a tab a project (master
   plan MP7). The first two try the two new mechanisms on a kind that
   exists.
+  - DECIDED 2026-12-15 (the user): "build order - ok". Not started:
+    the hidden tabs talk (TB3) comes first.
 
 **To check in the code before building** (read, not assumed).
 - Whether a stack's `spacing=` may be negative.
@@ -645,6 +652,55 @@ Breaks: none for Design A. TB5 changes one handler's shape (below).
     state. Way 1 stays the step that works today. Against: memory a
     hidden tab until it is freed; the engine work is new. Whether a
     child page can be a `CachedPage` today is still not checked.
+  - DECIDED 2026-12-15 (the user): a hidden tab's page is kept. "hidden
+    tabs - yes. likely there will be tabs working on background, for
+    example claude code sessions. let's discuss before building".
+  - PROPOSED 2026-12-15 (Claude, in the answer to that; not agreed,
+    not built):
+    1. The work and the page are two things. A session's work (its
+       process, the text it sends) is held by the program's state
+       (`App`), never by the tab's page: a thread reads the session,
+       `Waker::wake` asks for a frame from that thread, `App::frame`
+       takes what came (both exist; the pair was not tried for a
+       stream). Reasons: a hidden tab's row shows "waiting for you"
+       from state; Home lists every session and what it does; a page
+       freed when memory is low, or a tab closed, must not end a
+       session; a restart makes pages from state.
+    2. A page asleep keeps its struct, its nodes, its scroll place, its
+       caret, a text half typed, its laid-out text and its own child
+       pages. It gets no `frame`, no `needs_frames`, no `after_layout`,
+       no layout, no draw, no touch and no key. It still hears what
+       every live page hears (`paused`, `quitting`, `focus_lost`,
+       `memory_low`, `language_changed`). It hears `covered` when
+       its tab hides and `show` when its tab is picked again: both
+       calls exist, and `show` ("Writes program's data into page") is
+       where it writes what state got while it slept.
+    3. One `ChildPage` box keeps several pages, each under a key, and
+       shows one (NEW, names Claude's):
+       `host.nav.show_child_page(NAMES.content, key, || ProjectPage::new(id))`
+       shows the page kept under `key`, or makes it with the closure
+       when none is kept; `host.nav.close_child_page(NAMES.content, key)`
+       frees one (its `left` first). `set_child_page` stays as it is: a
+       box with one page.
+    4. When memory is low the engine frees every page asleep, after its
+       `left`; its tab stays, and a pick makes the page again from
+       state. `Program::memory_low` is called from one place
+       (`start.rs`), which a phone's OS reaches; whether Windows ever
+       raises it was not checked. No count limit on a PC in the first
+       version.
+    5. TB4 is part of this: a child page that is not drawn gets no
+       `frame`.
+    Against: memory a hidden tab; the engine's `child_at(parent, node)`
+    holds one page a box today and must hold several. Compared with a
+    box a tab (way 2): no `repeat` of boxes in the file, no child page
+    set into a repeat's row.
+    Asked of the user: (a) does closing a tab end its session, or does
+    the session go on and show in Home's list; (b) is there a page
+    that must run while hidden (a game shown live in a tab, MP14), or
+    is "the work is in state" the one rule; (c) what must never be
+    lost when a page asleep is freed (a text half typed): written to
+    state in `left`, or saved by the engine through the page's
+    `Restorable::save`.
 
 - P2 · <span style='color:red'>TODO</span> · **TB4: A hidden child page's `frame` runs every frame.**
   `Program::frame_pages` (`crates/turbodot/src/program.rs`) calls
