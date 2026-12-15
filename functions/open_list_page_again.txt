@@ -1,4 +1,4 @@
-# `open_list_page_again` at commit b4ef3090883da36d1c9a9d492f692f7744ababd4: instructions by function, 1741325 in all.
+# `open_list_page_again` at commit adea2e6389b7763d7b47bbce90d073c36e98c533: instructions by function, 1742433 in all.
 # A function's own code only: what it calls is counted at the called function.
 251441 _int_malloc
 159222 <gogo_ui::runtime::Watchers>::extend
@@ -12,9 +12,9 @@
 42211 free
 41300 alloc::fmt::format::format_inner
 41262 __libc_malloc2
+33992 __memcmp_avx2_movbe
 33600 core::fmt::write
 33026 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
-32884 __memcmp_avx2_movbe
 32630 <gogo_ui::runtime::Runtime>::grow_pool
 31900 <gogo_ui::runtime::Runtime>::bind_slot
 27623 <core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<bool, <alloc::vec::Vec<bool>>::extend_trusted<core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>::{closure#0}>::{closure#0}>
@@ -103,7 +103,7 @@
 189 <turbodot::program::Program<storvald_perf::AppState>>::order_drawn_pages
 175 <turbodot::pages::PageUi>::new
 173 <gogo_ui::runtime::Runtime>::is_hook_playing_by_id
-172 0x0000000005043680
+172 0x0000000005046680
 169 <turbodot::pages::PageStack>::pointer_to
 165 <core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::page::NodeId>::from_index> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::traits::iterator::Iterator::find::check<gogo_ui::page::NodeId, &mut <gogo_ui::runtime::Runtime>::new::{closure#5}>::{closure#0}, core::ops::control_flow::ControlFlow<gogo_ui::page::NodeId>>
 161 <gogo_ui::runtime::Runtime>::play_action

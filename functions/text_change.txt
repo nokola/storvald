@@ -1,4 +1,4 @@
-# `text_change` at commit b4ef3090883da36d1c9a9d492f692f7744ababd4: instructions by function, 66649 in all.
+# `text_change` at commit adea2e6389b7763d7b47bbce90d073c36e98c533: instructions by function, 66665 in all.
 # A function's own code only: what it calls is counted at the called function.
 13937 gogo_ui::draw::walk'2
 8150 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -20,7 +20,7 @@
 438 gogo_ui::runtime::settle_seats
 360 _int_malloc
 321 <gogo_ui::runtime::Resolved>::kind_default_of
-296 <gogo_ui::layout::Lay>::content_min
+312 <gogo_ui::layout::Lay>::content_min
 283 <gogo_ui::layout::Lay>::size_at_flag
 268 <gogo_ui::runtime::Resolved>::follow
 265 <turbodot::program::Program<storvald_perf::AppState>>::frame
