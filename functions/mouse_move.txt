@@ -1,4 +1,4 @@
-# `mouse_move` at commit 37a38370785beafa9a4b657933f472e6d968f8a5: instructions by function, 112164 in all.
+# `mouse_move` at commit ecfa9942b1daa32e0fc741ecedf1489b915879ab: instructions by function, 112124 in all.
 # A function's own code only: what it calls is counted at the called function.
 16210 gogo_ui::runtime::resolve_into
 15370 gogo_ui::draw::walk'2
@@ -9,7 +9,7 @@
 5352 gogo_ui::draw::moved_rects
 4466 gogo_ui::draw::hit_walk::<false, false>
 3879 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
-2904 __memcpy_avx_unaligned_erms
+2906 __memcpy_avx_unaligned_erms
 1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1742 gogo_ui::draw::hit_reaching
 1686 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
@@ -31,19 +31,19 @@
 272 gogo_ui::draw::own_opacity
 267 <turbodot::program::Program<storvald_perf::AppState>>::frame
 264 <alloc::vec::drain::Drain<gogo_ui::runtime::StateAnim> as core::iter::traits::iterator::Iterator>::partition::<alloc::vec::Vec<gogo_ui::runtime::StateAnim>, <gogo_ui::runtime::Runtime>::end_state_anims::{closure#0}>
-263 <gogo_ui::runtime::Runtime>::tick
+259 <gogo_ui::runtime::Runtime>::tick
 245 <gogo_ui::runtime::Resolved>::follow
 240 roundf
 216 gogo_ui::draw::push_shown
 210 gogo_ui::runtime::shown_for_key
 188 <turbodot::pages::PageUi>::frame
-187 <gogo_ui::draw::DrawCache>::emit
 183 <gogo_ui::layout::LayoutCache>::patch
 167 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 165 gogo_ui::runtime::deref
 160 <gogo_ui::runtime::Resolved>::snap_slider
 156 core::ptr::drop_glue::<alloc::vec::drain::Drain<gogo_ui::runtime::StateAnim>>
 150 <alloc::vec::Vec<&gogo_ui::page::Transition> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<&gogo_ui::page::Transition, core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::page::Transition>, gogo_ui::runtime::find_rule::{closure#3}>>>::from_iter
+149 <gogo_ui::draw::DrawCache>::emit
 149 <gogo_ui::runtime::Runtime>::frame_retained
 147 <turbodot::pages::PageUi>::relayout
 132 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
