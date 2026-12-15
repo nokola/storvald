@@ -1039,6 +1039,20 @@ that one failure, twice (workspace run and packages run).
     10. Not in this step: a `Tabs` in a widget's body or in a repeat's
         row (a build error for now), `overflow=` (TB7), drag to
         reorder (TB10).
+    11. A `Tab`'s name says which tab it is (`Tab home` is
+        `Tab::Home`), so it is no handler name: a tap on a tab with no
+        `on:activate=` reports its `Tabs`' change and nothing else. A
+        close request is heard only by an `on:close=`.
+  - PROGRESS 2026-12-15 (not committed yet, in the clone's tree): the
+    kinds, the compile rules (G9020), the pick in `runtime.rs`
+    (`TabPick`, `pick_tab`, `picked_tab`, `settle_tab_pick`), the keys
+    and the middle button in `input.rs`, `src/tabs.rs` (`TabName`,
+    `TabsName<T>`), and 3 green tests in `tests/tabs.rs` (start pick and
+    tap; the pick follows its key; keys and middle button). LEFT: a
+    Tabs' repeat must have `by`; emit (the enum, `NAMES`, handlers that
+    carry the tab, `from_tab_event`); TurboDot (`NameUse::TakesTab`,
+    keys asked from the inside page out, the wheel's axis); the picked
+    tab brought into view (test); docs; round; ship.
 
 - P1 · <span style='color:red'>TODO</span> · **TB16: A `ChildPage` box keeps several pages, one shown, the others asleep.**
   TB3 as decided, with TB4. `Nav::show_child_page(box, key, make)` and
