@@ -668,18 +668,17 @@ impl Page {
     /// request by `on:close=`. A close request is heard only by an
     /// `on:close=`, whatever names lie above its tab.
     ///
-    /// A `TreeItem`'s name hears its press, as a `ListItem`'s does. The
-    /// two events a tap raises on it before the press (its Tree's
-    /// selection changed, the row opened or closed) are heard only by
-    /// `on:change=` and `on:open=`.
+    /// A `TreeItem`'s name is its row's key when its file writes the
+    /// row out (`TreeItem fonts` is `ItemKey::Str("fonts")`), so it is
+    /// no handler either: each event of a Tree's row is heard by an
+    /// `on:` line, the row's own or its Tree's.
     #[inline]
     fn names_no_handler(&self, event: &Event) -> bool {
         match event.kind {
             EventKind::Change(Value::VBool(_)) => self.nodes[event.node].kind == Kind::Button,
             EventKind::Change(Value::VPick(_)) => matches!(self.nodes[event.node].kind, Kind::Radio | Kind::Tab),
-            EventKind::Change(Value::VIdent(_)) => self.nodes[event.node].kind == Kind::TreeItem,
             EventKind::Close | EventKind::Open(_) => true,
-            _ => self.nodes[event.node].kind == Kind::Tab,
+            _ => matches!(self.nodes[event.node].kind, Kind::Tab | Kind::TreeItem),
         }
     }
 }

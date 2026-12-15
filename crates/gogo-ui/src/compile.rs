@@ -10723,7 +10723,12 @@ impl<'a> Compiler<'a> {
                 // A level a file writes out is a whole number from 0.
                 let is_level_off: bool = is_tree_row && matches!(self.page.prop(NodeId::from_index(i), PropKey::Level), Some(Value::VNum(v)) if v < 0.0 || v.fract() != 0.0 || v > f32::from(u16::MAX));
                 let parent = node.parent;
-                let ok = parent != NO_NODE && self.page.nodes[parent].kind == Kind::Repeat && {
+                // A Tree's row is also a line written out in its body.
+                let is_written: bool = is_tree_row && parent != NO_NODE && self.page.nodes[parent].kind == Kind::Tree;
+                if is_written && node.name == NO_STR {
+                    self.error_at(i, "G9021", line, "a `TreeItem` line written out needs a name — its name is its key (the rows that are open are kept by it, and a handler carries it): `TreeItem fonts level=1, leaf=true`");
+                }
+                let ok = is_written || parent != NO_NODE && self.page.nodes[parent].kind == Kind::Repeat && {
                     let mut a = self.page.nodes[parent].parent;
                     let mut in_list = false;
                     while a != NO_NODE {
@@ -10742,7 +10747,7 @@ impl<'a> Compiler<'a> {
                     self.error_at(i, "G9021", line, "`level=` is a whole number from 0: how deep the row sits (0 is a row of the Tree itself, 1 a row inside one of those)");
                 }
                 if !ok && is_tree_row {
-                    self.error_at(i, "G9013", line, "`TreeItem` is a Tree row's root — it belongs at the root of the `repeat` inside a `Tree`; anywhere else, a `Panel` is the box you want");
+                    self.error_at(i, "G9013", line, "`TreeItem` is a Tree's row — it is written in the `Tree`'s own body, or at the root of the `repeat` there; anywhere else, a `Panel` is the box you want");
                 } else if !ok {
                     self.error_at(i, "G9013", line, "`ListItem` is a List row's root — it belongs at the root of the `repeat` inside a `List`; anywhere else, a `Panel` is the box you want");
                 }
@@ -10818,12 +10823,19 @@ impl<'a> Compiler<'a> {
                     _ => {}
                 }
             }
+            // A Tree's rows may all be written out: it has no `repeat`
+            // then, and no view for no items.
+            let is_written_out: bool = is_tree && repeats.is_empty() && self.page.children(list).any(|c| self.page.nodes[c].kind == Kind::TreeItem);
             match empties {
+                0 if is_written_out => {}
                 0 => self.error_at(i, "G9016", line, format!("a {word} declares its zero-items view: one `empty {{ }}` in the {word} body (bare is fine — `empty {{ }}`)")),
+                _ if is_written_out => self.error_at(i, "G9016", line, "a Tree with no `repeat` has no zero-items view — its rows are the `TreeItem` lines written out; take the `empty { }` out"),
                 1 => {}
                 _ => self.error_at(i, "G9016", line, format!("one `empty {{ }}` per {word} — the zero-items view is a single seat")),
             }
             match repeats.len() {
+                0 if is_written_out => {}
+                0 if is_tree => self.error_at(i, "G9010", line, "a Tree holds its rows: one `repeat`, or `TreeItem` lines written out in its body — neither here; statics alone are a `Column`'s job"),
                 0 => self.error_at(i, "G9010", line, format!("a {word} holds exactly one `repeat` — none here; statics alone are a `Column`'s job")),
                 1 => {}
                 _ => self.error_at(i, "G9010", line, format!("a {word} holds exactly one `repeat` — its selection and rows are one roster")),

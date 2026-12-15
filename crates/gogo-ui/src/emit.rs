@@ -424,7 +424,10 @@ fn page_handlers(page: &Page, code: &WidgetCode<'_>, pages: &[(String, Vec<Signa
         // or `url=` written on it.
         // A `Tab`'s name says which tab it is (`Tab::Home`): its press is
         // heard by an `on:activate=`, its pick by its `Tabs`' `on:change=`.
-        let is_named_press: bool = node.kind.is_press_surface() && !matches!(node.kind, Kind::Run | Kind::Tab);
+        // A `TreeItem`'s name is its row's key, when its file writes the
+        // row out: its press is heard by an `on:activate=`, the row's own
+        // or its Tree's.
+        let is_named_press: bool = node.kind.is_press_surface() && !matches!(node.kind, Kind::Run | Kind::Tab | Kind::TreeItem);
         if (is_named_press || value_control) && node.name != NO_STR && !page.str(node.name).contains('/') {
             let lines = &page.handlers[node.handlers.0 as usize..(node.handlers.0 + node.handlers.1) as usize];
             let has_line: bool = if is_two_sided {

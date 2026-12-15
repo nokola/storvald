@@ -48,7 +48,7 @@ sub-line.
 | TR14: A tap anywhere on a folder's row opens it | P3 | <span style='color:deepskyblue'>DECIDED</span> | DESIGN | one tap on a folder's name opens it and selects it |
 | TR15: A row closed from code while the keyboard's cursor is under it | P4 | <span style='color:red'>TODO</span> | SUSPECT | no row shows the cursor until a key moves it |
 | TR16: A widget with `code` in a Tree's row | P3 | <span style='color:red'>TODO</span> the user 2026-12-15: add | DESIGN | a build error that says so |
-| TR17: `TreeItem` lines written out in the file | P2 | <span style='color:red'>TODO</span> the user 2026-12-15: add | DESIGN | a settings tree needs code to hand its rows |
+| TR17: `TreeItem` lines written out in the file | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15 | DESIGN | a settings tree needs code to hand its rows |
 | TR18: A `Tree` in a widget's body | P2 | <span style='color:red'>TODO</span> the user 2026-12-15: add | DESIGN | a build error that says so (G9021) |
 
 ## What gogo has today
@@ -480,7 +480,7 @@ Item::Record(vec![
   widget with no `code` line, or the widget beside the Tree).
   Check: none (read). DESIGN.
 
-- P2 · <span style='color:red'>TODO</span> · **TR17: `TreeItem` lines written out in the file.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **TR17: `TreeItem` lines written out in the file.**
   A Tree's rows come from its one `repeat` only: a tree whose rows
   are all known when the file is written (a settings tree) needs
   code that hands them.
@@ -489,6 +489,35 @@ Item::Record(vec![
   The user 2026-12-15: add. The fork is in "The second build".
   Check: a Tree of written rows opens and closes by tap and by key
   with no code. DESIGN.
+  - BUILT 2026-12-15 (Storvald, `Add TreeItem lines written out`):
+    `TreeItem` lines in the Tree's own body, flat, each with its
+    `level=`; the body they share from `template TreeItem`, or a body
+    of their own. DECIDED by Claude for the user's review:
+    1. A written row needs a name, and its name is its key
+       (`ItemKey::Str("fonts")`): handlers, `opened_keys` and
+       `selected_keys` are what they are for a `repeat`'s rows. So a
+       `TreeItem`'s name is no handler's name, as a `Tab`'s is none.
+    2. Flat with `level=`, not rows nested in the file: a `TreeItem`'s
+       `{ }` is its body already, and one rule (a row belongs to the
+       nearest row before it of a smaller level) serves written rows
+       and a `repeat`'s.
+    3. Written rows and a `repeat` go together, each row where the
+       file writes it; an item with a written row's name for its key
+       is refused (G9103); `empty { }` shows while the `repeat` has no
+       item.
+    4. A Tree with no `repeat` takes no `empty { }` (G9016): it has no
+       items to have none of.
+    5. The rows are folded when the runtime is made, so the first
+       frame shows the first level only.
+    Checks, in `crates/gogo-ui/tests/tree.rs`:
+    `a_tree_of_written_rows_opens_and_closes_with_no_code`,
+    `written_rows_lie_among_a_repeats_rows`,
+    `the_build_takes_written_rows_and_their_names_are_keys`; red with
+    the first fold, and with the name-is-no-handler rule, turned off.
+    FOUND while building (for TR1): `Runtime::item_key` walks every
+    row of every `repeat` to find one row's key, so each pass that
+    asks every row for its key (`apply_selected`, a range) costs rows
+    times rows. Not changed here.
 
 - P2 · <span style='color:red'>TODO</span> · **TR18: A `Tree` in a widget's body.**
   The build refuses it (G9021).

@@ -1100,6 +1100,10 @@ number is:
 - **The keyboard**: Up and Down walk the rows that show, Right opens a
   folder and then goes inside, Left closes it and then goes to the
   folder it is in, Enter presses.
+- **A tree the file knows** (a settings tree) needs no code: write its
+  rows out as `TreeItem` lines in the Tree's body, each with a name
+  and its `level=` (`TreeItem fonts level=1, leaf=true,
+  title="Fonts"`). A row's name is its key.
 - The tour's page is `examples/tour/ui/tree_page.gogo`, its code the
   module `tree` of `examples/tour/src/lib.rs`.
 

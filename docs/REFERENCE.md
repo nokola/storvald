@@ -3053,6 +3053,37 @@ with every folder open, and hears each tap with the row's key:
   `empty { }` for no rows, `template TreeItem` for the rows' body, a
   ListItem's default looks for `selected`, `focused` and `held`. Its
   rows lie top to bottom: it takes no `layout` block (G9021).
+- **Rows the file knows are written out**: `TreeItem` lines in the
+  Tree's own body, flat, each with its `level=`, as a `repeat`'s rows
+  are. Such a Tree needs no `repeat`, no `empty { }` and no code:
+
+  ```kdl
+  Tree settings width=fill, height=fill, on:activate=RowPressed {
+      template TreeItem $title="" {
+          Row spacing=6 {
+              Label arrow text=">", width=14
+              Label title text=$title
+          }
+          when opened arrow.text="v"
+          when leaf arrow.visibility=space_only
+      }
+      TreeItem general title="General"
+      TreeItem fonts level=1, leaf=true, title="Fonts"
+      TreeItem colors level=1, leaf=true, title="Colors"
+      TreeItem about leaf=true, title="About"
+  }
+  ```
+
+  A written row needs a name (G9021): **its name is its key**. The
+  handler above gets `ItemKey::Str("fonts")` for the second row, and
+  `opened_keys` and `selected_keys` hold the same. So a written row's
+  name is no handler's name, as a `Tab`'s is none: its press is heard
+  by `on:activate=`, on its own line or on its Tree's. Written rows
+  and a `repeat` go together: each row lies where the file writes it,
+  so the rows a `repeat` makes sit under a written row before them
+  when their `level=` is deeper. An item may not have a written row's
+  name for its key (G9103), and the `empty { }` shows while the
+  `repeat` has no item.
 - **`level=`** on a row is how deep it sits, a whole number from 0. A
   row belongs to the nearest row before it of a smaller level, so the
   rows are handed flat: a folder, then what it holds, each one level
@@ -3111,8 +3142,7 @@ with every folder open, and hears each tap with the row's key:
   raises no event.
 - **Not built yet**: every row the code hands is made, also the ones
   out of view (a tree of many thousand rows costs their layout); typed
-  letters that find a row;
-  `TreeItem` lines written out beside the `repeat`; a widget with a
+  letters that find a row; a widget with a
   `code` line in a row; a `Tree` in a widget's body or in a repeat's
   row (G9021).
 

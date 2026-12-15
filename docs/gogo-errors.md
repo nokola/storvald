@@ -3275,11 +3275,13 @@ A `Tree` is a List whose rows sit at levels, and its own rules are
 these. Its rows lie top to bottom, so it takes no `layout` block, and a
 `template TreeItem` takes no `for_layout=`. Its `repeat` needs `by`: a
 row is known by its key (the rows that are open are kept by it, and a
-handler carries it). A `level=` a file writes out is a whole number
-from 0. `when opened` and `when leaf` answer a `TreeItem` and no other
-node. A `Tree` in a widget's body or in a repeat's row is not built
+handler carries it). For the same reason a `TreeItem` line written out
+in the Tree's body needs a name: its name is its key. A `level=` a file
+writes out is a whole number from 0. `when opened` and `when leaf`
+answer a `TreeItem` and no other node. A `Tree` in a widget's body or in a repeat's row is not built
 yet. (A Tree's other rules are a List's, under the List's codes: one
-`repeat`, G9010; one root a row, G9011; one `empty { }`, G9016.)
+`repeat` or rows written out, G9010; one root a row, G9011; one
+`empty { }` beside a `repeat` and none without one, G9016.)
 
 As a warning: `when open` or `when expanded` in a Tree's row, in a file
 that has an arrangement of that name. It builds, and follows the

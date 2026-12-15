@@ -506,6 +506,29 @@ struct Pool {
     empties: Vec<NodeId>,
 }
 
+/// One row of a Tree, in the order the rows lie (`Runtime::tree_rows`):
+/// its node, and where its key is kept.
+#[derive(Clone, Copy, Debug)]
+struct TreeRow {
+    node: NodeId,
+    /// The pool of the `repeat` that made the row; `WRITTEN_ROW` for a
+    /// row the file writes out.
+    pool: u32,
+    /// The row's slot in its pool; a written row's place in
+    /// `Runtime::tree_written`.
+    at: u32,
+}
+
+/// `TreeRow::pool` of a row the file writes out: no `repeat` made it.
+const WRITTEN_ROW: u32 = u32::MAX;
+
+/// The key of a `TreeItem` line a file writes out: its name, as
+/// written (a name inside a widget's body comes with the instance's
+/// name before a `/`, which is no part of the key).
+fn written_row_key(name: &str) -> ItemKey {
+    ItemKey::Str(name.rsplit('/').next().unwrap_or(name).to_string())
+}
+
 /// A `level=` value as a level: a whole number from 0.
 fn level_of(value: Option<Value>) -> u16 {
     match value {
@@ -916,9 +939,16 @@ pub struct Runtime {
     /// A row's `level=` or `leaf=` was written since the Trees' rows
     /// were last folded: `tick` folds them again.
     is_tree_stale: bool,
-    /// Scratch of `read_tree_levels`, by node: a Tree's row's level.
+    /// Scratch of `read_tree_rows`, by node: a Tree's row's level.
     /// Kept for its room.
     tree_levels: Vec<u16>,
+    /// Scratch of `read_tree_rows`: one Tree's rows in the order they
+    /// lie. Kept for its room.
+    tree_rows: Vec<TreeRow>,
+    /// Every `TreeItem` line a file writes out in a Tree's body: the
+    /// row, its Tree, and its key, which is its name. Made once, with
+    /// the runtime: such a row is a node of the page from the start.
+    tree_written: Vec<(NodeId, NodeId, ItemKey)>,
     /// Per node: the drawn/not-drawn state the visibility triggers last
     /// answered (GP19). Needed so `on:show`/`on:hide` fire on a real flip
     /// only — the first resolve baselines silently (initial visibility is
@@ -1281,6 +1311,15 @@ impl Runtime {
             tree_open: Vec::new(),
             is_tree_stale: false,
             tree_levels: Vec::new(),
+            tree_rows: Vec::new(),
+            tree_written: page
+                .node_ids()
+                .filter(|row| page.nodes[*row].kind == Kind::TreeItem && page.nodes[*row].name != NO_STR)
+                .filter_map(|row| {
+                    let tree: NodeId = page.declared_parent(row);
+                    (tree != NO_NODE && page.nodes[tree].kind == Kind::Tree).then(|| (row, tree, written_row_key(page.str(page.nodes[row].name))))
+                })
+                .collect(),
             vis_seen: Vec::new(),
             caret: None,
             selection: None,
@@ -1356,6 +1395,13 @@ impl Runtime {
                 rt.raised.push((NodeId::from_index(index), 1));
             }
         }
+        // The rows a Tree's file writes out are folded from the first
+        // look: no row is open yet, so the rows of the first level show
+        // and no other. That is where the page starts: no flip.
+        if !rt.tree_written.is_empty() {
+            rt.fold_trees(page);
+            rt.changes.clear();
+        }
         rt
     }
 
@@ -1415,6 +1461,8 @@ impl Runtime {
             // Reset: the rows are folded again below.
             is_tree_stale: _,
             tree_levels: _,
+            tree_rows: _,
+            tree_written: _,
             // Reset — rebuilt from the new page by `new`.
             arrangement_count: _,
             radio_choice: _,
@@ -2284,7 +2332,8 @@ impl Runtime {
                 }
             }
         }
-        None
+        // A row a Tree's file writes out: its name is its key.
+        self.tree_written.iter().find(|(row, ..)| page.is_under(node, *row)).map(|(.., key)| key) // declared on purpose: as above
     }
 
     /// Sizes every per-node table to the arena — the arena grows when
@@ -2435,6 +2484,16 @@ impl Runtime {
         if let Some((_, why)) = stop {
             return Err(why);
         }
+        // A Tree's written rows are keyed by their names: an item with
+        // one of those keys would be a second row of that key.
+        if !self.tree_written.is_empty() && let Some(tree) = tree_above(page, repeat) {
+            for (i, item) in items.iter().enumerate() {
+                let lv: &ItemValue = key_leaf(page, info.by, item);
+                if self.tree_written.iter().any(|(_, of, key)| *of == tree && key_matches(key, lv)) {
+                    return Err(format!("G9103: repeat `{}` refused items — item {i}'s key {lv:?} is the name of a `TreeItem` line of the same Tree; every row keys uniquely", page.str(page.nodes[repeat].name)));
+                }
+            }
+        }
         // Every bound field must resolve on every item, with the type its
         // property takes: one failed item refuses the assignment whole.
         for (i, item) in items.iter().enumerate() {
@@ -2554,24 +2613,50 @@ impl Runtime {
         self.pools.iter().position(|p| p.repeat != tree && page.is_under(p.repeat, tree)) // declared on purpose: a repeat belongs to the Tree that wrote it
     }
 
-    /// Reads the `level=` of every row of pool `pi` into `tree_levels`,
-    /// by the row's node: what the file writes on the row's line, then
-    /// what an item or code wrote over it.
+    /// Reads the rows of `tree` into `tree_rows`, in the order they lie
+    /// (each `TreeItem` line the file writes out, and the rows of its
+    /// `repeat` where the `repeat` is written), and the `level=` of each
+    /// into `tree_levels`, by the row's node: what the file writes on
+    /// the row's line, then what an item or code wrote over it.
     ///
     /// Needed so a pass over a Tree's rows reads each row's level in one
     /// step: read one row at a time, each read walks every write of the
     /// page.
-    fn read_tree_levels(&mut self, page: &Page, pi: usize) {
-        // Every row is a copy of one line, so one row's file word is
-        // every row's.
-        let written: u16 = self.pools[pi].slots.first().map_or(0, |row| level_of(page.prop(*row, PropKey::Level)));
+    ///
+    /// Allocates nothing once the two lists have their room.
+    fn read_tree_rows(&mut self, page: &Page, tree: NodeId) {
+        let mut rows: Vec<TreeRow> = std::mem::take(&mut self.tree_rows);
+        rows.clear();
+        for child in page.children(tree) {
+            match page.nodes[child].kind {
+                Kind::TreeItem => {
+                    if let Some(at) = self.tree_written.iter().position(|(row, ..)| *row == child) {
+                        rows.push(TreeRow { node: child, pool: WRITTEN_ROW, at: at as u32 });
+                    }
+                }
+                Kind::Repeat => {
+                    if let Some(pi) = self.pools.iter().position(|p| p.repeat == child) {
+                        let pool: &Pool = &self.pools[pi];
+                        rows.extend(pool.live.iter().map(|slot| TreeRow { node: pool.slots[*slot as usize], pool: pi as u32, at: *slot }));
+                    }
+                }
+                _ => {}
+            }
+        }
         self.tree_levels.clear();
-        self.tree_levels.resize(page.nodes.len(), written);
+        self.tree_levels.resize(page.nodes.len(), 0);
+        // Every row of a `repeat` is a copy of one line, so one row's
+        // file word is every row's.
+        let mut of_repeat: Option<u16> = None;
+        for row in &rows {
+            self.tree_levels[row.node.index()] = if row.pool == WRITTEN_ROW { level_of(page.prop(row.node, PropKey::Level)) } else { *of_repeat.get_or_insert_with(|| level_of(page.prop(row.node, PropKey::Level))) };
+        }
         for (node, prop) in &self.writes {
             if prop.key == PropKey::Level && let Some(level) = self.tree_levels.get_mut(node.index()) {
                 *level = level_of(Some(prop.value));
             }
         }
+        self.tree_rows = rows;
     }
 
     /// Brings every row of `tree` in line with the rows that are open:
@@ -2588,25 +2673,33 @@ impl Runtime {
     /// Needed in one place so every road that changes what is open (a
     /// tap, a key, code, fresh rows) shows the same rows.
     ///
-    /// Allocates nothing once `tree_levels` has its room.
+    /// Allocates nothing once `tree_rows` and `tree_levels` have their
+    /// room.
     fn fold_tree(&mut self, page: &Page, tree: NodeId, from_keys: bool) {
-        let Some(pi) = self.tree_pool(page, tree) else { return };
-        self.read_tree_levels(page, pi);
+        self.read_tree_rows(page, tree);
+        if self.tree_rows.is_empty() {
+            return;
+        }
         let at: Option<usize> = self.tree_open.iter().position(|(n, _)| *n == tree);
         let open: Vec<ItemKey> = at.map(|at| std::mem::take(&mut self.tree_open[at].1)).unwrap_or_default();
         // The level of the nearest row above that is shown and not open:
         // every deeper row after it is folded away.
         let mut closed_level: Option<u16> = None;
-        for place in 0..self.pools[pi].live.len() {
-            let slot: usize = self.pools[pi].live[place] as usize;
-            let row: NodeId = self.pools[pi].slots[slot];
+        for place in 0..self.tree_rows.len() {
+            let TreeRow { node: row, pool, at: kept } = self.tree_rows[place];
             let level: u16 = self.tree_levels[row.index()];
             let opens: bool = !self.has(row, LEAF);
             let is_folded: bool = closed_level.is_some_and(|closed| level > closed);
             if !is_folded {
                 closed_level = None;
             }
-            let is_open: bool = opens && if from_keys { self.pools[pi].keyed[slot].as_ref().is_some_and(|(key, _)| open.contains(key)) } else { self.has(row, OPENED) };
+            let is_open: bool = opens
+                && if from_keys {
+                    let key: Option<&ItemKey> = if pool == WRITTEN_ROW { Some(&self.tree_written[kept as usize].2) } else { self.pools[pool as usize].keyed[kept as usize].as_ref().map(|(key, _)| key) };
+                    key.is_some_and(|key| open.contains(key))
+                } else {
+                    self.has(row, OPENED)
+                };
             self.write_state(row, OPENED, is_open, false);
             self.write_state(row, FOLDED, is_folded, false);
             if !is_folded && opens && !is_open {
@@ -2618,10 +2711,21 @@ impl Runtime {
         }
     }
 
-    /// `fold_tree` for every Tree of the page that has rows.
+    /// `fold_tree` for every Tree of the page that has rows: each Tree
+    /// with a `repeat` that has been handed items, and each Tree with a
+    /// row its file writes out.
     fn fold_trees(&mut self, page: &Page) {
         for pi in 0..self.pools.len() {
             if let Some(tree) = tree_above(page, self.pools[pi].repeat) {
+                self.fold_tree(page, tree, true);
+            }
+        }
+        for at in 0..self.tree_written.len() {
+            let tree: NodeId = self.tree_written[at].1;
+            // Once a Tree: its written rows lie one after the other. A
+            // Tree whose `repeat` has a pool was folded above.
+            let is_first: bool = at == 0 || self.tree_written[at - 1].1 != tree;
+            if is_first && self.tree_pool(page, tree).is_none() {
                 self.fold_tree(page, tree, true);
             }
         }
@@ -2742,16 +2846,14 @@ impl Runtime {
     /// belongs to), and for a row with no row inside.
     pub(crate) fn tree_row_beside(&mut self, page: &Page, row: NodeId, inside: bool) -> Option<NodeId> {
         let tree: NodeId = tree_above(page, row)?;
-        let pi: usize = self.tree_pool(page, tree)?;
-        self.read_tree_levels(page, pi);
-        let pool: &Pool = &self.pools[pi];
-        let place: usize = pool.live.iter().position(|slot| pool.slots[*slot as usize] == row)?;
+        self.read_tree_rows(page, tree);
+        let place: usize = self.tree_rows.iter().position(|other| other.node == row)?;
         let level: u16 = self.tree_levels[row.index()];
         if inside {
-            let next: NodeId = pool.slots[*pool.live.get(place + 1)? as usize];
+            let next: NodeId = self.tree_rows.get(place + 1)?.node;
             return (self.tree_levels[next.index()] > level).then_some(next);
         }
-        pool.live[..place].iter().rev().map(|slot| pool.slots[*slot as usize]).find(|above| self.tree_levels[above.index()] < level)
+        self.tree_rows[..place].iter().rev().map(|other| other.node).find(|above| self.tree_levels[above.index()] < level)
     }
 
     /// The tabs of `tabs` as they lie, first to last: each `Tab` its
@@ -2934,9 +3036,25 @@ impl Runtime {
     }
 
     /// The rows a List owns right now, display order: every live row of
-    /// every repeat under it (statics are never rows).
+    /// every repeat under it (statics are never rows). A Tree's: each
+    /// `TreeItem` line its file writes out too, where it lies among
+    /// them.
     pub fn list_rows(&self, page: &Page, list: NodeId) -> Vec<NodeId> {
         let mut out = Vec::new();
+        if page.nodes[list].kind == Kind::Tree {
+            for child in page.children(list) {
+                match page.nodes[child].kind {
+                    Kind::TreeItem => out.push(child),
+                    Kind::Repeat => {
+                        if let Some(pool) = self.pools.iter().find(|p| p.repeat == child) {
+                            out.extend(pool.live.iter().map(|s| pool.slots[*s as usize]));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            return out;
+        }
         for p in &self.pools {
             if p.repeat != list && page.is_under(p.repeat, list) { // declared on purpose: a repeat belongs to the List that wrote it
                 out.extend(p.live.iter().map(|s| p.slots[*s as usize]));

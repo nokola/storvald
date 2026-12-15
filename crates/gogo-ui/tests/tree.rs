@@ -436,7 +436,7 @@ fn the_build_names_what_a_tree_needs() {
     assert!(half.contains("G9021") && half.contains("whole number from 0"), "{half}");
 
     let stray: String = messages("View v {\n    Column {\n        TreeItem { Label text=\"a\" }\n    }\n}\n");
-    assert!(stray.contains("G9013") && stray.contains("`TreeItem` is a Tree row's root"), "{stray}");
+    assert!(stray.contains("G9013") && stray.contains("`TreeItem` is a Tree's row"), "{stray}");
 
     let on_list: String = messages("View v {\n    List picker width=fill, height=fill {\n        empty { }\n        repeat rows by $item.id {\n            ListItem {\n                Label title text=$item.id\n                when opened background=#223344\n            }\n        }\n    }\n}\n");
     assert!(on_list.contains("G9021") && on_list.contains("a ListItem never is"), "{on_list}");
@@ -741,4 +741,159 @@ fn a_range_in_a_tree_opens_no_row_and_skips_the_rows_folded_away() {
     let events: EventList = fx.tap_with("Cargo.toml", gogo_ui::Tool::Mouse, Mods::SHIFT);
     assert_eq!(fx.selected(), paths(&["src", "docs", "Cargo.toml"]));
     assert_eq!(fx.heard(&events).iter().map(|h| (h.0.as_str(), h.2.clone())).collect::<Vec<_>>(), vec![("FilePicked", Some(key("Cargo.toml")))], "one `change`, on the row under the mouse");
+}
+
+/// A tree of settings, every row written out in the file: no `repeat`,
+/// no item, no code.
+const SETTINGS: &str = "View v {
+    Tree files width=fill, height=fill, on:change=RowPicked, on:open=RowOpened, on:activate=RowPressed {
+        template TreeItem $title=\"\" {
+            Row spacing=6 {
+                Label arrow text=\">\"
+                Label title text=$title
+            }
+            when opened arrow.text=\"v\"
+            when leaf arrow.visibility=space_only
+        }
+        TreeItem general title=\"General\"
+        TreeItem fonts level=1, leaf=true, title=\"Fonts\"
+        TreeItem colors level=1, title=\"Colors\"
+        TreeItem dark level=2, leaf=true, title=\"Dark\"
+        TreeItem about leaf=true, title=\"About\"
+    }
+}
+";
+
+/// Rows written out around a `repeat`'s: a row the files sit under, and
+/// one after them.
+const MIXED: &str = "View v {
+    Tree files width=fill, height=fill, on:activate=RowPressed {
+        template TreeItem $title=\"\" { Label title text=$title }
+        empty { Label none text=\"No files\" }
+        TreeItem project title=\"Project\"
+        repeat rows by $item.path {
+            TreeItem level=$item.level, leaf=$item.is_file, title=$item.title
+        }
+        TreeItem trash leaf=true, title=\"Trash\"
+    }
+}
+";
+
+impl Fx {
+    /// A page whose Tree, named `files`, has no `repeat`: every row is
+    /// written out.
+    fn written(src: &str) -> Fx {
+        let c = compile(src, &|_| None);
+        assert!(c.diags.is_empty(), "{src}\n{:#?}", c.diags);
+        let page: Page = c.page;
+        let rt = Runtime::new(&page);
+        let files: NodeId = page.find("files").expect("a Tree named files");
+        let mut fx = Fx { page, rt, kept: KeptFrame::default(), input: Input::default(), files, rows: files };
+        fx.frame();
+        fx
+    }
+}
+
+/// A Tree whose rows are all written out in the file opens and closes
+/// by a tap and by the keys with no code: a row's key is its name, a
+/// row belongs to the nearest row before it of a smaller `level=`, and
+/// only the first level's rows show at the start.
+///
+/// Red when a written row is no row of its Tree (it does not fold, has
+/// no key, takes no tap), or when the rows show unfolded in the first
+/// frame.
+#[test]
+fn a_tree_of_written_rows_opens_and_closes_with_no_code() {
+    let mut fx = Fx::written(SETTINGS);
+    assert_eq!(fx.shown(), paths(&["general", "about"]), "from the first frame");
+    assert_eq!(fx.shown_text("general", "arrow"), ">");
+    let events: EventList = fx.tap("general");
+    assert_eq!(fx.shown(), paths(&["general", "fonts", "colors", "about"]));
+    assert_eq!(fx.shown_text("general", "arrow"), "v");
+    assert_eq!(
+        fx.heard(&events).into_iter().map(|h| (h.0, h.2)).collect::<Vec<_>>(),
+        vec![("RowPicked".to_string(), Some(key("general"))), ("RowOpened".to_string(), Some(key("general"))), ("RowPressed".to_string(), Some(key("general")))],
+        "each handler with the row's name for its key"
+    );
+    fx.tap("colors");
+    assert_eq!(fx.shown(), paths(&["general", "fonts", "colors", "dark", "about"]));
+    assert_eq!(fx.rt.opened_keys(fx.files), [key("general"), key("colors")]);
+    assert_eq!(fx.selected(), paths(&["colors"]));
+    // A row's content moves in by its level, as a `repeat`'s row's does.
+    assert_eq!(fx.rect(fx.part("dark", "title")).x.0 - fx.rect(fx.part("about", "title")).x.0, 2.0 * 16.0);
+    // The keys: Left on a leaf goes to the row it belongs to, Left on
+    // that row closes it, End and Home walk the rows that show.
+    fx.tap("dark");
+    fx.key(Key::Left);
+    assert_eq!(fx.focused_path().as_deref(), Some("colors"));
+    fx.key(Key::Left);
+    assert_eq!(fx.shown(), paths(&["general", "fonts", "colors", "about"]));
+    fx.key(Key::End);
+    assert_eq!(fx.focused_path().as_deref(), Some("about"));
+    fx.key(Key::Home);
+    assert_eq!(fx.focused_path().as_deref(), Some("general"));
+    // Code writes the open rows by the same keys.
+    assert!(fx.rt.set_opened(&fx.page, fx.files, &key("general"), false));
+    fx.frame();
+    assert_eq!(fx.shown(), paths(&["general", "about"]));
+    fx.rt.set_opened_keys(&fx.page, fx.files, &[key("general"), key("colors")]);
+    fx.frame();
+    assert_eq!(fx.shown(), paths(&["general", "fonts", "colors", "dark", "about"]));
+}
+
+/// Rows written out lie among a `repeat`'s rows where the file writes
+/// them: the rows the code hands sit under the written row before them,
+/// and an item may not take a written row's name for its key.
+#[test]
+fn written_rows_lie_among_a_repeats_rows() {
+    let mut fx = Fx::new(MIXED, &[item("src", 1, true), item("src/main.rs", 2, false), item("readme.md", 1, false)]);
+    assert_eq!(fx.shown(), paths(&["project", "trash"]));
+    fx.tap("project");
+    assert_eq!(fx.shown(), paths(&["project", "src", "readme.md", "trash"]));
+    fx.tap("src");
+    assert_eq!(fx.shown(), paths(&["project", "src", "src/main.rs", "readme.md", "trash"]));
+    fx.key(Key::End);
+    assert_eq!(fx.focused_path().as_deref(), Some("trash"));
+    // The rows handed again, one more: the open rows stay open.
+    fx.set(&[item("src", 1, true), item("src/main.rs", 2, false), item("src/lib.rs", 2, false), item("readme.md", 1, false)]);
+    assert_eq!(fx.shown(), paths(&["project", "src", "src/main.rs", "src/lib.rs", "readme.md", "trash"]));
+    let refused: String = fx.rt.set_items(&mut fx.page, fx.rows, &[item("trash", 1, false)]).unwrap_err();
+    assert!(refused.contains("G9103") && refused.contains("the name of a `TreeItem` line"), "{refused}");
+    // With no item the `repeat`'s view for none shows, between the
+    // written rows.
+    fx.set(&[]);
+    let none: NodeId = fx.page.find("none").expect("the empty's Label");
+    assert!(!fx.kept.frame().look().gone(&fx.page, none));
+    assert_eq!(fx.shown(), paths(&["project", "trash"]));
+}
+
+/// What the build asks of rows written out, and the Rust it writes for
+/// them: a row's name is its key, so it is no handler's name.
+#[test]
+fn the_build_takes_written_rows_and_their_names_are_keys() {
+    let tree = |body: &str| format!("View v {{\n    Tree files width=fill, height=fill {{\n{body}\n    }}\n}}\n");
+    let no_name: String = messages(&tree("        TreeItem leaf=true { Label text=\"a\" }"));
+    assert!(no_name.contains("G9021") && no_name.contains("needs a name"), "{no_name}");
+    let with_empty: String = messages(&tree("        empty { }\n        TreeItem a leaf=true { Label text=\"a\" }"));
+    assert!(with_empty.contains("G9016") && with_empty.contains("a Tree with no `repeat` has no zero-items view"), "{with_empty}");
+    let no_rows: String = messages(&tree("        Label text=\"a\""));
+    assert!(no_rows.contains("G9010") && no_rows.contains("`TreeItem` lines written out"), "{no_rows}");
+    let half: String = messages(&tree("        TreeItem a level=0.5 { Label text=\"a\" }"));
+    assert!(half.contains("G9021") && half.contains("whole number from 0"), "{half}");
+    assert_eq!(messages(&tree("        TreeItem a { Label text=\"a\" }\n        TreeItem b level=1, leaf=true { Label text=\"b\" }")), "", "a body of its own, no template");
+
+    use gogo_ui::emit::{WidgetCode, emit_rust_with};
+    let rust: String = emit_rust_with(&compile(SETTINGS, &|_| None).page, "m", &WidgetCode { widgets: &[] }).unwrap();
+    for variant in ["RowPicked(gogo_ui::ItemKey),", "RowOpened(gogo_ui::ItemKey, bool),", "RowPressed(gogo_ui::ItemKey),"] {
+        assert!(rust.contains(&format!("        {variant}\n")), "`{variant}`: {rust}");
+    }
+    for name in ["General", "Fonts", "About"] {
+        assert!(!rust.contains(&format!("        {name},\n")), "a written row's name is no handler: {rust}");
+    }
+    // With no `on:activate=` on the Tree either, and a body of its own.
+    let bare: String = emit_rust_with(&compile(&tree("        TreeItem a { Label text=\"a\" }"), &|_| None).page, "m", &WidgetCode { widgets: &[] }).unwrap();
+    assert!(!bare.contains("        A,\n"), "{bare}");
+    // A row's own `on:` line carries its key, as a `repeat`'s row's.
+    let own: String = emit_rust_with(&compile(&tree("        TreeItem a leaf=true, on:activate=APressed { Label text=\"a\" }"), &|_| None).page, "m", &WidgetCode { widgets: &[] }).unwrap();
+    assert!(own.contains("        APressed(gogo_ui::ItemKey),\n"), "{own}");
 }
