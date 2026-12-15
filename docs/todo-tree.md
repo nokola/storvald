@@ -40,7 +40,7 @@ sub-line.
 | TR6: Rows of different looks in one tree | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15: `for_type=` and `type=` | DESIGN | a folder, a file and a heading under a file all look the same |
 | TR7: A row's children are read when it first opens | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15 | DESIGN | opening a project reads every folder under it before the first row shows |
 | TR8: Keys: left closes, right opens, letters find a row | P2 | <span style='color:red'>PENDING - typed letters; built: Up, Down, Left, Right, Enter, Space, Home, End, Page Up, Page Down</span> | DESIGN | the tree works with a mouse only |
-| TR9: Files change on disk under an open tree | P3 | <span style='color:red'>TODO</span> | DESIGN | a new file shows only after the folder is closed and opened |
+| TR9: Files change on disk under an open tree | P3 | <span style='color:lightgreen'>DONE</span> | DESIGN | a new file shows only after the folder is closed and opened |
 | TR10: Renaming a row in place | P3 | <span style='color:orange'>LATER</span> | DESIGN | a file is renamed outside Storvald |
 | TR11: Dragging a row to another folder | P3 | <span style='color:orange'>LATER</span> | DESIGN | a file is moved outside Storvald |
 | TR12: What is built first: a flat list of one folder | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-15: Storvald's project page has a Tree | DESIGN | Storvald shows no files |
@@ -54,6 +54,9 @@ sub-line.
 | TR20: A bare word in a `template`'s `when` is written on the body, not on the row | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15: the row's | DESIGN | a writer lights a Tree's row and gets TR19 |
 | TR21: A widget with `code` in a row of a List with `row_height=` | P3 | <span style='color:orange'>LATER</span> | DESIGN | a build error that says so (G9022) |
 | TR22: The row with the keyboard's cursor is taken out of the items | P4 | <span style='color:orange'>LATER</span> | DESIGN | no row has the cursor until Tab puts it on the first one |
+| TR23: A widget's `value=$item.…` shows nothing | P1 | <span style='color:lightgreen'>DONE</span> | FOUND | a progress bar in a row stays empty |
+| TR24: One item of a `repeat` is handed anew with all the others | P2 | <span style='color:lightgreen'>DONE</span> | DESIGN | one changed file in 10,000 makes the page build and compare 10,000 items |
+| TR25: A `.md` file's row says how much of it is done | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | a tracker must be opened and counted by eye |
 
 ## What gogo has today
 
@@ -416,7 +419,7 @@ Item::Record(vec![
     red with the keys' target turned off. Typed letters: not built
     (the user's list of 2026-12-15 left them out).
 
-- P3 · <span style='color:red'>TODO</span> · **TR9: Files change on disk under an open tree.**
+- P3 · <span style='color:lightgreen'>DONE</span> · **TR9: Files change on disk under an open tree.**
   PROPOSED: the control needs nothing new: code hands the rows again,
   and keys keep each row's open, selected and focused sides; a row
   whose file is gone leaves, and its key stays in the selection unseen,
@@ -424,6 +427,18 @@ Item::Record(vec![
   already watches page files). Check: hand the rows over with one file
   less while a row below it is selected: the selection stays on its
   file. DESIGN, confidence medium.
+  - BUILT 2026-12-15 (Storvald, `Show how much of a tracker is done in
+    file tree`), with the watcher in TurboDot, not in Storvald (the
+    user: "that's the reusable engine"): `host.files.watch(folder)` and
+    `stop_watching`, heard in `Page::files_changed(host, changed)`;
+    cargo feature `file_watch` (crate `notify`), on by default, nothing
+    on Android. A list comes 50 ms after the last write, 250 ms after
+    the first at most. The limit: a save in the instant between a
+    page's read and the start of the watch is heard with the next save.
+    Checks: `a_folder_on_the_disk_says_what_changed_in_it` (a real
+    folder), `the_loop_tells_a_page_which_files_changed_on_the_disk`,
+    `the_tree_follows_the_disk` (made, renamed, deleted; the open
+    folders and the picked file stay), each red with its piece out.
 
 - P3 · <span style='color:orange'>LATER</span> · **TR10: Renaming a row in place.**
   An `Input` in the row, shown by a field (`visibility=$row.edit_vis`),
@@ -985,6 +1000,67 @@ FOUND while the two Lists were compared, in every List, and fixed:
   the cursor on the first row.
   Check: an item with the cursor taken out; the cursor is on the next
   one. DESIGN, confidence medium.
+
+### The `.md` rows (2026-12-15): how much of a tracker is done
+
+The user: "each markdown will show %complete and other info, updated
+realtime as the file changes. Would that need widgets with code? Or
+another way better?" Answered: no code in the row. The numbers are facts
+about the file, so the page's own Rust counts them and hands them as the
+item's fields; a template `for_type=markdown` shows them; a watcher says
+when a file changed. The user agreed ("Go"), and DECIDED:
+
+- "Track everything- later, cut, decided, moved, done, todo, pending.
+  Counting towards completed: cut, decided, moved, done." So the percent
+  is (CUT + DECIDED + MOVED + DONE) of all seven, LATER, TODO and PENDING
+  being the rest.
+- The file watcher is TurboDot's, "the reusable engine".
+
+- P1 · <span style='color:lightgreen'>DONE</span> · **TR23: A widget's `value=$item.…` shows nothing.**
+  `ProgressBar value=$item.percent` in a row builds, and its
+  `automatic=length by $value` part stays 0 long: the compiler puts the
+  item's field in the widget's scope, where no bind site is made for the
+  widget's own `value`, so the runtime's `PropKey::Value` is never
+  written. The same for `min=` and `max=`.
+  USER SEES: an empty bar, with no error.
+  Check: a bar in a row is as long as its item says, in the first frame,
+  after the item changes, and in a row used again for another item,
+  where it does not slide from the other item's length. FOUND by a
+  probe, confidence high.
+  - BUILT 2026-12-15: `value=`, `min=` and `max=` of a widget take the
+    item's field, numbers only (text there is refused, G9101). What
+    reads `$value` follows in the same frame. Check:
+    `a_widgets_value_comes_from_the_item`, red with the fix out.
+
+- P2 · <span style='color:lightgreen'>DONE</span> · **TR24: One item of a `repeat` is handed anew with all the others.**
+  `set_items` takes the whole list. PROPOSED, agreed by the user ("add
+  one item set"): `set_item(repeat, item)`, the item that has the same
+  key is replaced, in its place. The key is in the item already (the
+  field `by` names), so it is not asked twice.
+  Check: one item set among 10,000 writes its own row and no other.
+  DESIGN, confidence high.
+  - BUILT 2026-12-15 as proposed: `Runtime::set_item`, `host.ui.set_item`.
+    `Ok(false)` when no item has the key. Checks:
+    `one_item_is_handed_anew` (2,000 items; the same item again places
+    no node), `one_item_of_a_tree_changes_its_place_in_it`.
+
+- P1 · <span style='color:lightgreen'>DONE</span> · **TR25: A `.md` file's row says how much of it is done.**
+  In Storvald: the count, the row with its bar, and the page that hears
+  the watcher (`docs/todo-storvald-masterplan.md` MP10; TR9 is the
+  watcher's entry for files that come and go).
+  Check: a file changed on the disk changes its row's bar with nothing
+  pressed. DESIGN, confidence high.
+  - BUILT 2026-12-15 (`crates/storvald/src/tracker.rs`,
+    `ui/progress_bar.gogo`, `ui/project_page.gogo`). Claude's choices,
+    for the user's review: the row is 48 high with the name, the
+    percent, "15 of 26" and what is left (TODO, PENDING, LATER), and
+    the bar; a press shows every status's count at the right; a file
+    with no status stays a plain row; `- [ ]` is a TODO and `- [x]` a
+    DONE; an item written in a table and again below counts once, as
+    the table says; the percent rounds down, so 100% is all of them;
+    a big folder is counted over several frames, 4 ms in each.
+    Checks: `a_tracker_shows_how_much_is_done_as_it_is_saved`,
+    `many_trackers_are_counted_over_frames`, five in `tracker.rs`.
 
 ### The forks of what is built now, DECIDED by Claude for the user's review
 

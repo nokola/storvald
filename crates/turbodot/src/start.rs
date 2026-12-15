@@ -846,6 +846,9 @@ pub struct Loop<A: App, H: Hooks<A>> {
     /// Plays what the pages ask to hear.
     #[cfg(all(feature = "sound", not(target_os = "android")))]
     sound_player: crate::sound_player::SoundPlayer,
+    /// Watches the folders the pages asked for.
+    #[cfg(all(feature = "file_watch", not(target_os = "android")))]
+    file_watcher: crate::file_watcher::FileWatcher,
     /// Until the second frame is drawn: an answer an earlier run left and
     /// a shared photo wait for it (`StartOptions::hears_earlier_runs`).
     ///
@@ -934,6 +937,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             device_asks: DeviceAsks::default(),
             #[cfg(all(feature = "sound", not(target_os = "android")))]
             sound_player: crate::sound_player::SoundPlayer::default(),
+            #[cfg(all(feature = "file_watch", not(target_os = "android")))]
+            file_watcher: crate::file_watcher::FileWatcher::default(),
             is_earlier_run_pending: hears_earlier_runs,
             awake: Awake::default(),
         };
@@ -981,6 +986,13 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         self.ui.program.on_text_picture_landed(move || {
             let _ = proxy.send_event(());
         });
+        #[cfg(all(feature = "file_watch", not(target_os = "android")))]
+        {
+            let proxy = event_loop.create_proxy();
+            self.file_watcher.wake_with(move || {
+                let _ = proxy.send_event(());
+            });
+        }
         event_loop.run_app(&mut self).expect("event loop");
     }
 
@@ -1719,15 +1731,23 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
 
     /// Carries out what the program's pages asked of the device
     /// (`turbodot::PlatformAsk`) and asked to hear (`turbodot::SoundAsk`)
-    /// since the last call. A loop with no sound player (a build without
-    /// the cargo feature `sound`, Android) takes the sound asks and
-    /// plays nothing.
+    /// since the last call, and the folders they asked to hear of
+    /// (`turbodot::FilesAsk`). A loop with no sound player (a build
+    /// without the cargo feature `sound`, Android) takes the sound asks
+    /// and plays nothing; one with no file watcher (`file_watch`) takes
+    /// those asks and watches nothing.
     fn carry_out_asks(&mut self) {
         while let Some(ask) = self.ui.program.take_sound_ask() {
             #[cfg(all(feature = "sound", not(target_os = "android")))]
             self.sound_player.carry_out(ask);
             #[cfg(not(all(feature = "sound", not(target_os = "android"))))]
             log::info!("TURBODOT_SOUND {ask:?}: this build plays no sound");
+        }
+        while let Some(ask) = self.ui.program.take_files_ask() {
+            #[cfg(all(feature = "file_watch", not(target_os = "android")))]
+            self.file_watcher.carry_out(ask);
+            #[cfg(not(all(feature = "file_watch", not(target_os = "android"))))]
+            log::info!("TURBODOT_FILES {ask:?}: this build watches no folder");
         }
         let dialog: DialogHost<'_> = DialogHost { window: self.window.as_deref(), wake: self.wake.as_ref() };
         self.device_asks.carry_out(&*self.device, &mut self.ui.program, &dialog);
@@ -2497,6 +2517,14 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             #[cfg(feature = "billing")]
             if let Some(event) = crate::PurchaseEvent::parse(name, args) {
                 self.with_hooks(|h, cx| h.purchase_event(cx, &event));
+            }
+        }
+        // What changed on the disk, to the pages that asked.
+        #[cfg(all(feature = "file_watch", not(target_os = "android")))]
+        {
+            let changed: Vec<std::path::PathBuf> = self.file_watcher.take_changed();
+            if !changed.is_empty() && self.ui.program.files_changed(&changed) {
+                self.carry_out_asks();
             }
         }
         // The device's answers to the pages that asked.
@@ -4412,6 +4440,51 @@ pub(crate) mod tests {
         let mut none: Loop<(), NoHooks> = a_loop(true, true);
         none.restore_pages();
         assert_eq!(none.ui.program.depth(), 1);
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// A page that asks to hear of a folder as it loads, and keeps what
+    /// it hears.
+    #[cfg(feature = "file_watch")]
+    struct HearsOfFiles {
+        folder: std::path::PathBuf,
+        heard: Vec<std::path::PathBuf>,
+    }
+
+    #[cfg(feature = "file_watch")]
+    impl crate::Page<()> for HearsOfFiles {
+        const PAGE: &'static crate::BuiltPage = &ui::loop_test_page::PAGE;
+        type Handler = ui::loop_test_page::Handler;
+
+        fn loaded(&mut self, host: &mut crate::Host<'_, ()>) {
+            host.files.watch(&self.folder);
+        }
+
+        fn files_changed(&mut self, _host: &mut crate::Host<'_, ()>, changed: &[std::path::PathBuf]) {
+            self.heard.extend_from_slice(changed);
+        }
+
+        fn handle(&mut self, _host: &mut crate::Host<'_, ()>, _event: crate::PageEvent<ui::loop_test_page::Handler>) {}
+    }
+
+    /// The loop watches the folder a page asks for, the program's first
+    /// page too, which asks before the loop runs, and a frame tells the
+    /// page what another program wrote there.
+    #[cfg(feature = "file_watch")]
+    #[test]
+    fn the_loop_tells_a_page_which_files_changed_on_the_disk() {
+        let folder: std::path::PathBuf = std::env::temp_dir().join(format!("turbodot_loop_files_test_{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a folder for the test");
+        let program: Program<()> = Program::new(&ui::BUILT, (), HearsOfFiles { folder: folder.clone(), heard: Vec::new() }).expect("the test page can be shown");
+        let mut app: Loop<(), NoHooks> = Loop::new(Arc::new(KeepsPages { folder: folder.clone(), was_recreated: false }), StartOptions::default(), program, NoHooks);
+        let plan: std::path::PathBuf = folder.join("plan.md");
+        std::fs::write(&plan, "# Plan").expect("the file is written");
+        let started: std::time::Instant = std::time::Instant::now();
+        while !app.ui.program.page::<HearsOfFiles>().expect("the first page").heard.contains(&plan) {
+            assert!(started.elapsed() < std::time::Duration::from_secs(20), "the page heard nothing of the file");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            app.debug_redraw();
+        }
         let _ = std::fs::remove_dir_all(&folder);
     }
 }

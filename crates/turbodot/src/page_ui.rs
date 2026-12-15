@@ -509,6 +509,18 @@ impl PageUi {
         self.runtime.set_items(&mut self.page, repeat, items)
     }
 
+    /// Hands a `repeat` one item anew: the one with the same key is
+    /// replaced, in its place, and its row alone is written.
+    ///
+    /// Needed by a page that hears of one change at a time, a file that
+    /// was saved. An item that comes, goes or moves is `set_items`'.
+    ///
+    /// Returns whether an item has that key, or gogo's refusal when item
+    /// does not fit the row.
+    pub fn set_item(&mut self, repeat: impl RepeatName, item: &Item) -> Result<bool, String> {
+        self.runtime.set_item(&mut self.page, repeat, item)
+    }
+
     /// Rows of a `repeat`, in the order they show.
     pub fn rows(&self, repeat: impl RepeatName) -> Vec<NodeId> {
         self.runtime.items(&self.page, repeat)

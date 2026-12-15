@@ -35,6 +35,7 @@ pub mod settings;
 pub mod shell_page;
 pub mod skills;
 pub mod skills_page;
+pub mod tracker;
 
 turbodot::built_pages!();
 

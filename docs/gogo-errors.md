@@ -3450,7 +3450,8 @@ The repeat is not keyed, or one item cannot fill the row: a field the
 row reads is missing, or holds another type than its property takes (a
 whole number in `text=`, text in `color=`, a word the property does not
 have) — the assignment is refused WHOLE and the last good rows stand.
-The message names the item, the field and the property.
+The message names the item, the field and the property. `set_item`
+refuses its one item for the same reasons.
 
 ## G9102 — item key shape (runtime)
 

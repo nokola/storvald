@@ -17,7 +17,7 @@ license.workspace = true
 repository.workspace = true
 
 [features]
-default = ["window", "web_pictures", "dialogs", "sound"]
+default = ["window", "web_pictures", "dialogs", "sound", "file_watch"]
 # Pages that run with no window and no GPU: `Program`, `Page`.
 ui = ["dep:gogo-text", "dep:serde", "dep:serde_json"]
 # A GPU device with no window (`Gpu`), and pages drawn to a `Picture`.
@@ -57,6 +57,10 @@ dialogs = ["window", "dep:rfd"]
 # macOS and Linux (the `kira` crate, which reads mp3, ogg Vorbis and
 # wav). Without it the same asks play nothing. Takes `window` with it.
 sound = ["window", "dep:kira"]
+# What a page asks to hear of a folder (`host.files.watch`) is watched
+# on Windows, macOS and Linux (the `notify` crate). Without it the same
+# asks say nothing. Takes `window` with it.
+file_watch = ["window", "dep:notify"]
 # With `default-features = false` only gogo's language is built: that is
 # what a build script takes for `turbodot::build::pages`, so it compiles
 # no text engine, no window and no GPU crate (`tests/manifest.rs` holds
@@ -147,6 +151,8 @@ winit = { version = "0.30.13", optional = true }
 arboard = { version = "3.7.0", optional = true }
 # Plays what pages ask to hear (`sound_player`).
 kira = { version = "0.12.6", default-features = false, features = ["cpal", "mp3", "ogg", "pcm", "vorbis", "wav"], optional = true }
+# Says what changes in the folders pages ask for (`file_watcher`).
+notify = { version = "9.0.0", optional = true }
 # The OS's dialog for a folder or a file (`device::DesktopDevice`).
 rfd = { version = "0.18.0", optional = true }
 

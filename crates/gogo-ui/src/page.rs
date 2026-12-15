@@ -1556,7 +1556,7 @@ impl PropKey {
     /// Keys that take a number: `opacity=red` or `scale=big` is refused
     /// (G0058) instead of reading as "no value" — a bare word here is a
     /// typo that would otherwise do nothing on screen. `value=` stays open
-    /// (a Slider's number, an Input's text).
+    /// (a Slider's number, the name of a `choice`'s Radio).
     pub fn is_number(self) -> bool {
         matches!(
             self,

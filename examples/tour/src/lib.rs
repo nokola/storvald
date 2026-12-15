@@ -414,6 +414,87 @@ pub mod export {
     }
 }
 
+/// Recipe "How does a page hear that a file changed?": a plan's text,
+/// read again each time another program saves it (`ui/plan_page.gogo`).
+pub mod plan {
+    use std::path::PathBuf;
+
+    use turbodot::prelude::*;
+
+    use crate::AppState;
+    use crate::ui::plan_page::{Handler, NAMES, PAGE};
+
+    pub struct PlanPage {
+        /// The folder `plan.md` is in.
+        pub folder: PathBuf,
+    }
+
+    impl PlanPage {
+        fn show_plan(&self, host: &mut Host<AppState>) {
+            let text: String = std::fs::read_to_string(self.folder.join("plan.md")).unwrap_or_default();
+            host.ui.set_text(NAMES.plan, &text);
+        }
+    }
+
+    impl Page<AppState> for PlanPage {
+        const PAGE: &'static BuiltPage = &PAGE;
+        type Handler = Handler;
+
+        fn loaded(&mut self, host: &mut Host<AppState>) {
+            host.files.watch(&self.folder);
+            self.show_plan(host);
+        }
+
+        fn files_changed(&mut self, host: &mut Host<AppState>, changed: &[PathBuf]) {
+            // The folder itself in the list: look at everything again.
+            if changed.contains(&self.folder.join("plan.md")) || changed.contains(&self.folder) {
+                self.show_plan(host);
+            }
+        }
+
+        fn handle(&mut self, _host: &mut Host<AppState>, event: PageEvent<Handler>) {
+            match event.handler {}
+        }
+    }
+}
+
+/// Recipe "How do I show a progress bar in each row?": downloads, one of
+/// which moves on (`ui/downloads_page.gogo`).
+pub mod downloads {
+    use turbodot::prelude::*;
+
+    use crate::AppState;
+    use crate::ui::downloads_page::{Handler, NAMES, PAGE};
+
+    /// One row: a file, and how much of it is here.
+    fn download(file: &str, percent: i64) -> Item {
+        Item::Record(vec![("file".to_string(), ItemValue::Str(file.to_string())), ("percent".to_string(), ItemValue::Int(percent))])
+    }
+
+    #[derive(Default)]
+    pub struct DownloadsPage {
+        song_percent: i64,
+    }
+
+    impl Page<AppState> for DownloadsPage {
+        const PAGE: &'static BuiltPage = &PAGE;
+        type Handler = Handler;
+
+        fn loaded(&mut self, host: &mut Host<AppState>) {
+            host.ui.set_items(NAMES.rows, &[download("song.mp3", 0), download("film.mp4", 80)]).expect("a file and a percent a row");
+        }
+
+        fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
+            match event.handler {
+                Handler::More => {
+                    self.song_percent = (self.song_percent + 25).min(100);
+                    host.ui.set_item(NAMES.rows, &download("song.mp3", self.song_percent)).expect("a file and a percent");
+                }
+            }
+        }
+    }
+}
+
 /// Recipe "How do I play music?": a switch that plays the tour's music
 /// and stops it (`ui/music_page.gogo`).
 pub mod music {
@@ -2629,6 +2710,65 @@ mod tests {
         program.folder_picked(Some("exports".into()));
         assert_eq!(program.ui().text_of(EXPORT.folder_path), Some("exports"));
         assert_eq!(program.page::<crate::export::ExportPage>().expect("on screen").folder.as_deref(), Some(std::path::Path::new("exports")));
+    }
+
+    /// A page that asked to hear of a folder shows a file's new words
+    /// when the host says the file changed, and nothing for another file.
+    #[test]
+    fn a_page_hears_that_a_file_changed() {
+        use crate::plan::PlanPage;
+        use turbodot::FilesAsk;
+        const PLAN: ui::plan_page::Names = ui::plan_page::NAMES;
+        let folder: std::path::PathBuf = std::env::temp_dir().join(format!("turbodot_tour_plan_{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a folder for the test");
+        std::fs::write(folder.join("plan.md"), "Build a boat").expect("the plan is written");
+        let mut program: Program<AppState> = started();
+        program.go(PlanPage { folder: folder.clone() });
+        let_the_slides_end(&mut program);
+        assert_eq!(program.take_files_ask(), Some(FilesAsk::Watch(folder.clone())));
+        assert_eq!(program.ui().text_of(PLAN.plan), Some("Build a boat"));
+
+        std::fs::write(folder.join("plan.md"), "Build a ship").expect("the plan is saved");
+        program.files_changed(&[folder.join("other.md")]);
+        assert_eq!(program.ui().text_of(PLAN.plan), Some("Build a boat"), "another file changed");
+        program.files_changed(&[folder.join("plan.md")]);
+        assert_eq!(program.ui().text_of(PLAN.plan), Some("Build a ship"));
+
+        // The page is gone: so is its ask.
+        program.back();
+        let_the_slides_end(&mut program);
+        assert_eq!(program.take_files_ask(), Some(FilesAsk::StopWatching(folder.clone())));
+        assert!(!program.files_changed(&[folder.join("plan.md")]), "no page hears it");
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// Each row's bar is as long as its item says, and one item handed
+    /// again moves its own bar there.
+    #[test]
+    fn a_row_shows_its_own_progress() {
+        use crate::downloads::DownloadsPage;
+        const DOWNLOADS: ui::downloads_page::Names = ui::downloads_page::NAMES;
+        /// How much of each row's track is full, in percent.
+        fn full(program: &mut Program<AppState>) -> Vec<f32> {
+            let mut out: Vec<f32> = Vec::new();
+            assert!(program.with_page::<DownloadsPage>(|_, host| {
+                for row in host.ui.rows(DOWNLOADS.rows) {
+                    let layout = host.ui.layout().expect("a frame");
+                    let (track, done): (RectEpx, RectEpx) = (layout.rect(DOWNLOADS.rows.at(row).bar.track), layout.rect(DOWNLOADS.rows.at(row).bar.done));
+                    out.push((done.w.0 / track.w.0 * 100.0).round());
+                }
+            }));
+            out
+        }
+        let mut program: Program<AppState> = started();
+        program.go(DownloadsPage::default());
+        let_the_slides_end(&mut program);
+        assert_eq!(full(&mut program), [0.0, 80.0]);
+        program.tap(DOWNLOADS.more, 2.0);
+        for _ in 0..40 {
+            frame(&mut program, 0.016);
+        }
+        assert_eq!(full(&mut program), [25.0, 80.0]);
     }
 
     #[test]

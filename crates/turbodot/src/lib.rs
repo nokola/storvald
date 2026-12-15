@@ -135,6 +135,11 @@
 //! - A page asks to hear music with `host.sound` ([`Sound`]): the loop
 //!   plays it on a thread of its own (cargo feature `sound`), and a test
 //!   reads what plays with no sound device ([`Program::music`]).
+//! - A page asks to hear when something in a folder changes with
+//!   `host.files` ([`Files`]), and hears it in `Page::files_changed`: the
+//!   loop watches on a thread of its own (cargo feature `file_watch`),
+//!   and a test says what changed with no disk
+//!   ([`Program::files_changed`]).
 //! - [`android`] is the engine's side of an Android phone: the calls into
 //!   TurboDot's Java (`android/` beside this crate's `src/`), what the
 //!   Java sends back, the touch log's reader and the key table.
@@ -252,6 +257,10 @@ mod plain_start;
 #[cfg(feature = "ui")]
 mod platform;
 #[cfg(feature = "ui")]
+mod files;
+#[cfg(all(feature = "file_watch", not(target_os = "android")))]
+mod file_watcher;
+#[cfg(feature = "ui")]
 mod sound;
 #[cfg(all(feature = "sound", not(target_os = "android")))]
 mod sound_player;
@@ -319,6 +328,8 @@ pub use pages::TexturePlacement;
 pub use page_ui::Layout;
 #[cfg(feature = "ui")]
 pub use platform::{mime_type_of, PickedImage, Platform, PlatformAsk, SaveFailure, SavePlace, SavedImage, SharedImage};
+#[cfg(feature = "ui")]
+pub use files::{Files, FilesAsk};
 #[cfg(feature = "ui")]
 pub use sound::{Music, Sound, SoundAsk};
 #[cfg(feature = "ui")]

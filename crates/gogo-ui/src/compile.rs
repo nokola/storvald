@@ -5696,6 +5696,26 @@ impl<'a> Compiler<'a> {
         }
     }
 
+    /// The field of a row's item that `v` stands for, read through the
+    /// `$params` it passes on its way (`value=$percent` in a template
+    /// whose row writes `percent=$item.percent`).
+    ///
+    /// Returns `None` for any other value.
+    fn item_field_read_by(&mut self, v: &AstValue) -> Option<StrId> {
+        let mut v: AstValue = v.clone();
+        let mut top: usize = self.scopes.len();
+        loop {
+            let AstValue::Ref { name, .. } = &v else { return None };
+            if let Some(b) = &self.repeat_binding && (name == b || (name.starts_with(b.as_str()) && name.as_bytes().get(b.len()) == Some(&b'.'))) {
+                let field: String = name.get(b.len() + 1..).unwrap_or("").to_string();
+                return Some(self.intern(&field));
+            }
+            let depth: usize = self.scopes[..top].iter().rposition(|s| s.contains_key(name.as_str()))?;
+            v = self.scopes[depth][name.as_str()].clone();
+            top = depth;
+        }
+    }
+
     fn value(&mut self, v: &AstValue, line: u32, key: Option<PropKey>) -> Value {
         match v {
             AstValue::Bool(b) => Value::VBool(*b),
@@ -6971,6 +6991,23 @@ impl<'a> Compiler<'a> {
             // before this instance's scope goes on, where the instance
             // line was written.
             let value_from: Option<String> = if def.has_contract() { n.props.iter().find(|p| p.key == "value").and_then(|p| self.widget_value_read_by(&p.value)) } else { None };
+            // The item of a row gives the control its value or its range:
+            // the control's root takes the field, as a row's other nodes
+            // take theirs, and code's writes go there too.
+            let mut of_item: Vec<Prop> = Vec::new();
+            if def.has_contract() {
+                for (word, key) in [("value", PropKey::Value), ("min", PropKey::Min), ("max", PropKey::Max)] {
+                    let Some(written) = n.props.iter().find(|p| p.key == word) else { continue };
+                    let Some(field) = self.item_field_read_by(&written.value) else { continue };
+                    of_item.push(Prop { key, value: Value::VItem(field) });
+                    // What reads `$value` in the body follows the root, so
+                    // it starts from the widget's own number and is bound
+                    // to no field itself.
+                    if key == PropKey::Value && let Some(own) = def.params.iter().find(|p| p.key == word) {
+                        scope.insert(word.to_string(), own.value.clone());
+                    }
+                }
+            }
             self.scopes.push(scope);
             // Filled in below for a control, once its path is known.
             self.scope_roots.push(None);
@@ -7093,6 +7130,8 @@ impl<'a> Compiler<'a> {
             if let Some(root) = value_from {
                 t.follows.push((PropKey::Value, root, 0.0));
             }
+            t.props.retain(|p| !of_item.iter().any(|of| of.key == p.key));
+            t.props.extend(of_item);
             // The body's own responses are the definition's DEFAULTS
             // relative to this instance: an instance-site `when`
             // overriding one per state is the normal pattern, not a

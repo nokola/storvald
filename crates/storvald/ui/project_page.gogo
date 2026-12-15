@@ -3,6 +3,7 @@
 // a folder's read when it opens; at the right the file that was pressed
 // (its preview comes with Storvald's next step).
 uses "look.gogo"
+uses "progress_bar.gogo"
 
 View projectPage background=$back {
     Row width=fill, height=fill {
@@ -19,6 +20,24 @@ View projectPage background=$back {
             // `row_height=`: rows are made for the files in view only, so a
             // folder of thousands opens as fast as a small one.
             Tree files width=fill, height=fill, row_height=25, indent=14, select=one, on:activate=FilePressed, on:open=FolderOpened {
+                // A `.md` file with items that have a status (TODO, DONE, …):
+                // how much of them is completed, and what is left. The
+                // page counts again as the file is saved.
+                template TreeItem for_type=tracker, row_height=48, $title="", $left="", $percent=0, $percent_text="" {
+                    // 26: where a file's name starts beside its arrow's
+                    // room.
+                    Column padding=4, padding_left=26, padding_right=10, spacing=2 {
+                        Row width=fill {
+                            Label trackerTitle text=$title, width=fill, clip_text=true, font_size=13, font_color=$ink
+                            Label percentText text=$percent_text, font_size=12, font_color=$ink
+                        }
+                        Label left text=$left, width=fill, clip_text=true, font_size=11, font_color=$dim
+                        ProgressBar bar value=$percent, width=fill
+                    }
+                    when hovered background=$hover
+                    when selected background=$pick
+                    when held background=$pick
+                }
                 template TreeItem $title="" {
                     Row spacing=4, padding=4, padding_left=10 {
                         Label arrow text=">", width=12, font_size=12, font_color=$dim
@@ -36,12 +55,14 @@ View projectPage background=$back {
                     Column padding=10 { Label noFiles text="This folder is empty.", font_size=13, font_color=$dim }
                 }
                 repeat rows by $item.path {
-                    TreeItem level=$item.level, leaf=$item.is_file, title=$item.name
+                    TreeItem type=$item.type, level=$item.level, leaf=$item.is_file, title=$item.name, left=$item.left, percent=$item.percent, percent_text=$item.percent_text
                 }
             }
         }
         Column width=fill, height=fill, padding=32, spacing=10 {
             Label pickedFile text="", font_size=20, font_color=$ink
+            // What a tracker's items say, every status of them.
+            Label pickedItems text="", width=fill, wrap=true, font_size=14, font_color=$ink
             Label projectNote text="Storvald cannot show a file yet: that is its next step.", wrap=true, width=fill, font_size=14, font_color=$dim
         }
     }

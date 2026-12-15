@@ -746,3 +746,130 @@ fn the_cursor_goes_to_no_row_without_an_item() {
         assert_eq!(fx.focused(), Some(ItemKey::Int(4)));
     }
 }
+
+/// A List of files, each with a bar as long as the item says, the widget
+/// of the bar with a `transition` of its own. `words` go on the List's
+/// line.
+fn bar_page(words: &str) -> String {
+    format!(
+        "widget ProgressBar $value=0, $min=0, $max=100 {{
+    transition duration=0.2
+    Layers height=4 {{
+        slot track width=fill, height=4 {{ slot progress automatic=length by $value in $min..$max {{ Rectangle fill color=#5A9BFF }} }}
+        Label says text=$value
+    }}
+}}
+View v {{
+    List list width=200, height=fill{words} {{
+        template ListItem $percent=0, $most=100 {{ ProgressBar bar value=$percent, max=$most, width=fill }}
+        empty {{ }}
+        repeat rows by $item.path {{ ListItem percent=$item.percent, most=$item.most }}
+    }}
+}}"
+    )
+}
+
+/// An item with a bar. Its percent is a whole number in every other
+/// item: both kinds of number must move the bar alike.
+fn bar(path: i64, percent: f32, most: i64) -> Item {
+    let is_whole: bool = path % 2 == 1 && percent.fract() == 0.0;
+    let value: ItemValue = if is_whole { ItemValue::Int(percent as i64) } else { ItemValue::Num(percent) };
+    Item::Record(vec![("path".to_string(), ItemValue::Int(path)), ("percent".to_string(), value), ("most".to_string(), ItemValue::Int(most))])
+}
+
+/// How long the bar of `key` is drawn, and the number beside it.
+fn bar_of(fx: &Fx, key: i64) -> (f32, String) {
+    let row: NodeId = fx.rt.row_for_key(&fx.page, fx.list, &ItemKey::Int(key)).expect("a row in view");
+    let of = |kind: Kind| fx.page.descendants(row).find(|node| fx.page.nodes[*node].kind == kind).unwrap();
+    let words: String = fx.rt.text_of(&fx.page, of(Kind::Label)).unwrap_or("").to_string();
+    (fx.rect(of(Kind::Rectangle)).w.0, words)
+}
+
+/// A widget's `value=`, `min=` and `max=` from a row's item: its bar and
+/// its number say what the item says in the first frame. An item that
+/// changes lets the bar glide as the widget's `transition` says; a row
+/// that gets ANOTHER item shows that one's bar at once.
+///
+/// Red when the item's field does not reach the widget's `$value`, and
+/// when a row's bar slides from the length another item had.
+#[test]
+fn a_widgets_value_comes_from_the_item() {
+    for words in ["", ", row_height=30"] {
+        let items: Vec<Item> = (0..200).map(|path| bar(path, 10.0 + (path % 5) as f32 * 10.0, 100)).collect();
+        let mut fx = Fx::with(&bar_page(words), &items);
+        assert_eq!((bar_of(&fx, 0), bar_of(&fx, 3)), ((19.6, "10".to_string()), (78.4, "40".to_string())), "`{words}`, the first frame, beside the scroll bar");
+        assert!(fx.rt.set_item(&mut fx.page, fx.rows, &bar(0, 50.0, 100)).unwrap());
+        fx.frame();
+        assert_eq!(bar_of(&fx, 0).1, "50", "`{words}`");
+        fx.frame();
+        let on_its_way: f32 = bar_of(&fx, 0).0;
+        assert!(on_its_way > 19.6 && on_its_way < 98.0, "`{words}`: the bar glides: {on_its_way}");
+        for _ in 0..20 {
+            fx.frame();
+        }
+        assert_eq!(bar_of(&fx, 0).0, 98.0, "`{words}`");
+        // The range is the item's too.
+        assert!(fx.rt.set_item(&mut fx.page, fx.rows, &bar(1, 20.0, 40)).unwrap());
+        for _ in 0..20 {
+            fx.frame();
+        }
+        assert_eq!(bar_of(&fx, 1).0, 98.0, "`{words}`: 20 of 40");
+        // Other items in the same rows.
+        let others: Vec<Item> = (1000..1200).map(|path| bar(path, 100.0, 100)).collect();
+        fx.rt.set_items(&mut fx.page, fx.rows, &others).unwrap();
+        fx.frame();
+        assert_eq!(bar_of(&fx, 1002), (196.0, "100".to_string()), "`{words}`: at once");
+    }
+    let mut fx = Fx::with(&bar_page(", row_height=30"), &(0..200).map(|path| bar(path, (path / 2) as f32, 100)).collect::<Vec<_>>());
+    fx.rt.set_scroll(fx.list, PointEpx::new(0.0, 30.0 * 100.0));
+    fx.frame();
+    assert_eq!(bar_of(&fx, 100), (98.0, "50".to_string()), "a row that scrolls in shows its item's bar at once");
+}
+
+/// `set_item` writes the one row of its item, says whether there is such
+/// an item, and refuses one that does not fit.
+#[test]
+fn one_item_is_handed_anew() {
+    for words in ["", ", row_height=30"] {
+        let items: Vec<Item> = (0..2000).map(|path| bar(path, 10.0, 100)).collect();
+        let count: usize = if words.is_empty() { 60 } else { 2000 };
+        let mut fx = Fx::with(&bar_page(words), &items[..count]);
+        assert_eq!(fx.rt.set_item(&mut fx.page, fx.rows, &bar(5000, 1.0, 100)), Ok(false), "no such item");
+        assert_eq!(fx.rt.set_item(&mut fx.page, fx.rows, &bar(2, 10.0, 100)), Ok(true));
+        fx.frame();
+        assert_eq!(fx.rt.debug_layout_stats().placed, 0, "the same item again changes nothing");
+        let wrong: String = fx.rt.set_item(&mut fx.page, fx.rows, &Item::Record(vec![("path".to_string(), ItemValue::Int(2)), ("percent".to_string(), text("half")), ("most".to_string(), ItemValue::Int(1))])).unwrap_err();
+        assert!(wrong.contains("G9101") && wrong.contains("`percent`"), "{wrong}");
+        let wrong: String = fx.rt.set_item(&mut fx.page, fx.rows, &Item::Record(vec![("name".to_string(), ItemValue::Int(2))])).unwrap_err();
+        assert!(wrong.contains("G9102") && wrong.contains("`path`"), "{wrong}");
+        assert_eq!(bar_of(&fx, 2).1, "10");
+        // One out of view: its row says it when it comes in.
+        let last: i64 = count as i64 - 1;
+        assert_eq!(fx.rt.set_item(&mut fx.page, fx.rows, &bar(last, 70.0, 100)), Ok(true));
+        fx.scroll_to(1.0e6);
+        assert_eq!(bar_of(&fx, last).1, "70", "`{words}`");
+    }
+}
+
+/// `set_item` in a Tree: an item that becomes a folder, sits at another
+/// level or gets another type of row folds and places the rows after it
+/// as `set_items` does.
+#[test]
+fn one_item_of_a_tree_changes_its_place_in_it() {
+    for heights in [true, false] {
+        let mut items: Vec<Item> = files(60);
+        let mut by_one: Fx = Fx::with(&tree_page(heights), &items);
+        let mut by_all: Fx = Fx::with(&tree_page(heights), &items);
+        for (at, level, kind) in [(1usize, 1i64, "folder"), (2, 2, "code"), (0, 0, "note"), (8, 0, "folder"), (8, 0, "note"), (1, 0, "code")] {
+            items[at] = file(at as i64, level, kind);
+            assert_eq!(by_one.rt.set_item(&mut by_one.page, by_one.rows, &items[at]), Ok(true));
+            by_all.rt.set_items(&mut by_all.page, by_all.rows, &items).unwrap();
+            for fx in [&mut by_one, &mut by_all] {
+                let key: ItemKey = ItemKey::from("p00000");
+                fx.rt.set_opened(&fx.page, fx.list, &key, true);
+                fx.frame();
+            }
+            assert_eq!(by_one.shown(), by_all.shown(), "{heights}, item {at} is a {kind} at {level}");
+        }
+    }
+}

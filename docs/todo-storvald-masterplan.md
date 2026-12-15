@@ -121,7 +121,7 @@ no folder dialog, no sound, no setting it saves.
 | MP7 | An open project is a tab at the top; Home is the leftmost tab | <span style='color:orange'>PENDING</span> - the user's eyes on the real window; Q10 answered the small way by Claude (one tab a project, tabs do not come back at the next start), for the user to confirm. Built 2026-12-15, Storvald `ba70d1b` ([todo-tabcontrol.md](todo-tabcontrol.md) TB13 to TB17): gogo's `Tabs` kind, a box that keeps a page a tab, Storvald's window page. Was TODO, design there |
 | MP8 | A project tab lists the folder's files; a click previews one at the right | <span style='color:red'>TODO</span> |
 | MP9 | A bar between the list and the preview that the mouse drags | <span style='color:red'>TODO</span> design in [todo-splitter.md](todo-splitter.md); PROPOSED there: a `Splitter` bar between two children of a Row or a Column |
-| MP10 | A tree of folders and files, with rows under each `.md` file | <span style='color:orange'>PENDING</span> - the small tracker control under a `.md` file (the user 2026-12-14; not designed), and the user's eyes on the real window. Built 2026-12-15: a project's page shows its folders and files as a tree, a `.md` file a row like any file (the user: "md files appear as--is for now"). Was TODO, design in [todo-tree.md](todo-tree.md) |
+| MP10 | A tree of folders and files, with rows under each `.md` file | <span style='color:orange'>PENDING</span> - the user's eyes on the real window. The tracker control is built 2026-12-15, as the `.md` file's own row (todo-tree.md TR25). Built 2026-12-15: a project's page shows its folders and files as a tree, a `.md` file a row like any file (the user: "md files appear as--is for now"). Was TODO, design in [todo-tree.md](todo-tree.md) |
 | MP11 | The user edits Storvald's `.gogo` files and sees the running window change | <span style='color:red'>TODO</span> works today for looks and places; a node added or removed needs a new build |
 | MP12 | One file to run; system skills that update; skills shared online | <span style='color:red'>TODO</span> one file is so today; the rest not designed |
 | MP13 | Rules and facts kept at three levels, each with a part by the person and a part by the AI | <span style='color:red'>TODO</span> |
@@ -560,6 +560,13 @@ no folder dialog, no sound, no setting it saves.
     repository's trackers write TODO, DONE, DECIDED, LATER, CUT,
     PENDING as colored words, and tasks as `- [ ]`), and what
     "complete" is counted from.
+  - DECIDED 2026-12-15 (the user): "Track everything- later, cut,
+    decided, moved, done, todo, pending. Counting towards completed:
+    cut, decided, moved, done."
+  - BUILT 2026-12-15: the `.md` file's own row is the control, with no
+    row under it: name, percent, what is left, a bar, counted again as
+    the file is saved ([todo-tree.md](todo-tree.md) TR25). PENDING - the
+    user's eyes on the real window.
 
 - <span style='color:red'>TODO</span> **MP11: The user edits Storvald's `.gogo` files and sees the running window change.**
   The user: "I'd like to have ability to edit a couple .gogo files and

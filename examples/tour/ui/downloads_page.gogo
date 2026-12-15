@@ -1,0 +1,31 @@
+// A list of downloads, each with a bar that says how far it is.
+// `src/lib.rs` (module `downloads`) hands the rows, and one row again
+// when its download moves on.
+uses "look.gogo"
+
+// A bar that is full to its value: `ProgressBar value=40` to 40 of 100.
+widget ProgressBar $value=0, $min=0, $max=100 {
+    transition duration=0.3, easing=cubic_out
+    Layers height=4 {
+        slot track width=fill, height=4, background=$plate, corner_radius=2 {
+            slot done automatic=length by $value in $min..$max { Rectangle color=$ink, corner_radius=2 }
+        }
+    }
+}
+
+View downloadsPage background=$back {
+    Column width=fill, height=fill, padding=16, spacing=12 {
+        List downloads width=fill, height=fill, select=off {
+            empty { Label none text="No downloads", font_color=$ink }
+            repeat rows by $item.file {
+                ListItem {
+                    Column padding=6, spacing=6 {
+                        Label title text=$item.file, font_color=$ink
+                        ProgressBar bar value=$item.percent, width=fill
+                    }
+                }
+            }
+        }
+        Button more .Plain text="More of song.mp3"/_
+    }
+}

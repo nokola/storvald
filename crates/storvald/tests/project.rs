@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use storvald::project_page::{FileRow, ProjectPage, project_rows};
 use storvald::ui::{home_page, project_page, shell_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
-use turbodot::gogo::{Buttons, Key, Mods, NodeId, Phase, PointEpx, RectEpx};
+use turbodot::gogo::{Buttons, Key, Kind, Mods, NodeId, Phase, PointEpx, RectEpx};
 use turbodot::prelude::{Epx, ItemKey, PageUi};
-use turbodot::{Gpu, Picture, PlatformAsk, Program};
+use turbodot::{FilesAsk, Gpu, Picture, PlatformAsk, Program};
 
 /// Nodes of the window's page.
 const SHELL: shell_page::Names = shell_page::NAMES;
@@ -219,6 +219,136 @@ fn a_folder_of_many_files_makes_the_rows_in_view() {
         shown_files(&program).pop().expect("a last row")
     };
     assert_eq!(at_end, "readme.md");
+}
+
+/// Writes `text` into `file` of the project in `folder` and tells the
+/// program, as the loop does when the OS says it, then draws until the
+/// bars rest.
+fn save(program: &mut Program<AppState>, folder: &Path, file: &str, text: &str) {
+    let path: PathBuf = folder.join(file);
+    std::fs::write(&path, text).expect("the file can be written");
+    assert!(program.files_changed(&[path]), "the project's page asked to hear of its folder");
+    rest(program);
+}
+
+/// Frames until a bar that moves has come to rest.
+fn rest(program: &mut Program<AppState>) {
+    for _ in 0..30 {
+        frame(program, 1.0 / 60.0);
+    }
+}
+
+/// The words in the row of `path` that show, left to right and down, and
+/// how long its bar is of the bar's room, in percent (`None`: no bar).
+fn row_says(program: &Program<AppState>, path: &str) -> (Vec<String>, Option<u32>) {
+    let ui: &PageUi = content(program);
+    let (row, _) = row_of(program, path);
+    let page = &ui.page;
+    let mut words: Vec<(f32, f32, String)> = Vec::new();
+    let mut bar: Vec<f32> = Vec::new();
+    for node in page.descendants(row) {
+        let rect: RectEpx = ui.layout().expect("laid out").rect(node);
+        if rect.h <= Epx(0.0) {
+            continue;
+        }
+        match page.nodes[node.index()].kind {
+            Kind::Label => words.push((rect.y.0, rect.x.0, ui.text_of(node).unwrap_or("").to_string())),
+            _ if rect.h == Epx(3.0) => bar.push(rect.w.0),
+            _ => {}
+        }
+    }
+    words.sort_by(|a, b| a.partial_cmp(b).expect("numbers"));
+    bar.sort_by(f32::total_cmp);
+    let percent: Option<u32> = bar.last().map(|room| (bar[0] * 100.0 / room).round() as u32);
+    (words.into_iter().map(|(_, _, word)| word).filter(|word| word != ">").collect(), percent)
+}
+
+/// A `.md` file with items that have a status shows how much of them is
+/// completed and what is left, on a taller row with a bar; one with none
+/// is a row like any file. Saving the file shows its new counts, with
+/// nothing pressed, and pressing it lists every status at the right.
+///
+/// Red when the page counts once, at its start, or asks to hear of no
+/// folder.
+#[test]
+fn a_tracker_shows_how_much_is_done_as_it_is_saved() {
+    let folder: PathBuf = project("tracker");
+    std::fs::write(folder.join("plan.md"), "- DONE the base\n- TODO the roof\n- LATER a garden\n- CUT a tower\n").expect("the file can be written");
+    let mut program: Program<AppState> = opened(&folder);
+    assert_eq!(program.take_files_ask(), Some(FilesAsk::Watch(folder.clone())));
+    rest(&mut program);
+    assert_eq!(row_says(&program, "plan.md"), (vec!["plan.md".to_string(), "50%".to_string(), "2 of 4 · 1 todo · 1 later".to_string()], Some(50)));
+    assert_eq!(row_says(&program, "readme.md"), (vec!["readme.md".to_string()], None), "a file that tracks nothing");
+    assert_eq!((row_of(&program, "plan.md").1.h, row_of(&program, "readme.md").1.h), (Epx(48.0), Epx(25.0)));
+
+    tap_file(&mut program, "plan.md", 2.0);
+    assert_eq!(content(&program).text_of(PROJECT.picked_items), Some("50%: 2 of 4 · 1 todo · 1 later · 1 done · 1 cut"));
+    save(&mut program, &folder, "plan.md", "- DONE the base\n- DONE the roof\n- LATER a garden\n- CUT a tower\n");
+    assert_eq!(row_says(&program, "plan.md"), (vec!["plan.md".to_string(), "75%".to_string(), "3 of 4 · 1 later".to_string()], Some(75)));
+    assert_eq!(content(&program).text_of(PROJECT.picked_items), Some("75%: 3 of 4 · 1 later · 2 done · 1 cut"));
+    assert_eq!(content(&program).selected_keys(PROJECT.files), [ItemKey::from("plan.md")], "the picked file stays picked");
+
+    // A page that tracked nothing becomes a tracker, and back.
+    save(&mut program, &folder, "readme.md", "# Moon Lander\n- [x] lands\n- [ ] flies back\n");
+    assert_eq!(row_says(&program, "readme.md").1, Some(50));
+    save(&mut program, &folder, "readme.md", "# Moon Lander\n");
+    assert_eq!((row_says(&program, "readme.md").1, row_of(&program, "readme.md").1.h), (None, Epx(25.0)));
+}
+
+/// A file made, renamed or deleted comes and goes in the tree, where its
+/// folder is open; the open folders and the picked file stay. What
+/// changes in a closed folder is read when it opens.
+#[test]
+fn the_tree_follows_the_disk() {
+    let folder: PathBuf = project("follows");
+    let mut program: Program<AppState> = opened(&folder);
+    tap_file(&mut program, "docs", 2.0);
+    tap_file(&mut program, "docs/plan.md", 3.0);
+    let tell = |program: &mut Program<AppState>, files: &[&str]| {
+        program.files_changed(&files.iter().map(|file| folder.join(file)).collect::<Vec<_>>());
+        rest(program);
+    };
+    std::fs::write(folder.join("docs/new.md"), "- TODO it\n").expect("the file can be written");
+    std::fs::remove_file(folder.join("Cargo.toml")).expect("the file can be deleted");
+    std::fs::write(folder.join("src/unseen.rs"), "").expect("the file can be written");
+    tell(&mut program, &["docs", "docs/new.md", "Cargo.toml", "src/unseen.rs", ".git/index"]);
+    assert_eq!(shown_files(&program), ["docs", "docs/Art.md", "docs/new.md", "docs/plan.md", "src", "readme.md"]);
+    assert_eq!(row_says(&program, "docs/new.md").1, Some(0));
+    assert_eq!(content(&program).selected_keys(PROJECT.files), [ItemKey::from("docs/plan.md")]);
+    std::fs::rename(folder.join("docs/new.md"), folder.join("docs/old.md")).expect("the file can be renamed");
+    tell(&mut program, &["docs/new.md", "docs/old.md"]);
+    assert_eq!(shown_files(&program), ["docs", "docs/Art.md", "docs/old.md", "docs/plan.md", "src", "readme.md"]);
+    tap_file(&mut program, "src", 4.0);
+    assert!(shown_files(&program).contains(&"src/unseen.rs".to_string()));
+    // The OS lost count: everything is looked at again.
+    std::fs::write(folder.join("docs/old.md"), "- DONE it\n").expect("the file can be written");
+    std::fs::write(folder.join("last.txt"), "").expect("the file can be written");
+    tell(&mut program, &[""]);
+    assert!(shown_files(&program).contains(&"last.txt".to_string()));
+    assert_eq!(row_says(&program, "docs/old.md").1, Some(100));
+}
+
+/// A folder of many large trackers opens at once: its rows show in that
+/// frame, and the counts come in the next ones, with no touch.
+#[test]
+fn many_trackers_are_counted_over_frames() {
+    let folder: PathBuf = project("many_trackers");
+    for number in 0..60 {
+        std::fs::write(folder.join(format!("docs/{number:02}.md")), "- DONE one\n- TODO two\n".repeat(20_000)).expect("the file can be written");
+    }
+    let mut program: Program<AppState> = opened(&folder);
+    tap_file(&mut program, "docs", 2.0);
+    assert_eq!(program.child_page::<ProjectPage>(SHELL.content).expect("the project's page").rows().len(), 66);
+    let counted = |program: &Program<AppState>| (0..60).filter(|number| program.child_page::<ProjectPage>(SHELL.content).expect("the project's page").progress(&format!("docs/{number:02}.md")).is_some()).count();
+    assert!(counted(&program) < 60, "not all in one frame");
+    let mut frames: u32 = 0;
+    while counted(&program) < 60 {
+        frame(&mut program, 1.0 / 60.0);
+        frames += 1;
+        assert!(frames < 2000, "the counting ends");
+    }
+    rest(&mut program);
+    assert_eq!(row_says(&program, "docs/00.md").0[1], "50%");
 }
 
 /// A row is lit on all of its width, the room before its name too:

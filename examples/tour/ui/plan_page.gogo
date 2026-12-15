@@ -1,0 +1,9 @@
+// A text file's words, shown again each time another program saves the
+// file. `src/lib.rs` (module `plan`) asks to hear of its folder.
+uses "look.gogo"
+
+View planPage background=$back, padding=16 {
+    Column width=fill, spacing=10 {
+        Label plan text="", width=fill, wrap=true, font_color=$ink
+    }
+}

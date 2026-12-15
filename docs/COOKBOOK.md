@@ -1159,11 +1159,61 @@ Tree files width=fill, height=fill, row_height=24, on:activate=FilePressed {
 - **Keep what a person changes in the item.** A row that leaves the view
   is used for another item, so a `Check` takes its side from a field
   (`selected=$item.is_done`), and the handler of its `on:change=` writes
-  the field and hands the items again. A control with no such field is a
+  the field and hands that item again (`set_item`, in the next recipe). A control with no such field is a
   build warning.
 - **Some hundred rows need none of this.** A List with no `row_height=`
   makes them all, takes rows of any height, and keeps what is typed into
   them.
+
+---
+
+## How do I show a progress bar in each row?
+
+Make the bar a widget with a `$value`, and give it the item's number:
+
+```kdl
+widget ProgressBar $value=0, $min=0, $max=100 {
+    transition duration=0.3, easing=cubic_out
+    Layers height=4 {
+        slot track width=fill, height=4, background=#2C2F38, corner_radius=2 {
+            slot done automatic=length by $value in $min..$max { Rectangle color=#E8E8EC, corner_radius=2 }
+        }
+    }
+}
+
+View downloadsPage {
+    List downloads width=fill, height=fill, select=off {
+        empty { Label none text="No downloads" }
+        repeat rows by $item.file {
+            ListItem {
+                Column padding=6, spacing=6 {
+                    Label title text=$item.file
+                    ProgressBar bar value=$item.percent, width=fill
+                }
+            }
+        }
+    }
+}
+```
+
+The page hands the rows once. When one download moves on, it hands that
+ONE item again:
+
+```rust
+                Handler::More => {
+                    self.song_percent = (self.song_percent + 25).min(100);
+                    host.ui.set_item(NAMES.rows, &download("song.mp3", self.song_percent)).expect("a file and a percent");
+                }
+```
+
+- **`set_item` finds the row by the item's key**, the field `by` names
+  (`file` here), and writes that row alone. It returns `Ok(false)` when
+  no item has that key: new items and deleted ones take `set_items`.
+- **The bar glides to a new value of its own item**, as its `transition`
+  says. A row that is used for another item shows that item's bar at
+  once.
+- The tour's page is `examples/tour/ui/downloads_page.gogo`, its code
+  the module `downloads` of `examples/tour/src/lib.rs`.
 
 ---
 
@@ -2416,6 +2466,56 @@ program.tap(EXPORT.pick_folder, 2.0);
 assert_eq!(program.take_platform_ask(), Some(PlatformAsk::PickFolder { title: "Export the notes into".to_string() }));
 program.folder_picked(Some("exports".into()));
 assert_eq!(program.ui().text_of(EXPORT.folder_path), Some("exports"));
+```
+
+---
+
+## How does a page hear that a file changed?
+
+Your page shows a file, and the user saves that file in an editor. Ask
+for the folder it is in, and the page is told:
+
+```rust
+        fn loaded(&mut self, host: &mut Host<AppState>) {
+            host.files.watch(&self.folder);
+            self.show_plan(host);
+        }
+
+        fn files_changed(&mut self, host: &mut Host<AppState>, changed: &[PathBuf]) {
+            // The folder itself in the list: look at everything again.
+            if changed.contains(&self.folder.join("plan.md")) || changed.contains(&self.folder) {
+                self.show_plan(host);
+            }
+        }
+```
+
+- **What it tells**: every file and folder in `folder`, and in the
+  folders under it, that was written, made, renamed (both names) or
+  deleted. The list says what to look at again, not what was done to it:
+  a file in it may be gone by now.
+- **When**: 50 milliseconds after the last write, and at most a quarter
+  of a second after the first. A file saved in three pieces is in the
+  list once, and a build that writes a thousand files makes a few calls.
+- **The folder itself in the list** means that Windows, macOS or Linux
+  lost count, which it may when thousands of files change at once. Look
+  at everything again.
+- **It starts right after the call that asked returns.** A save in that
+  instant, some milliseconds, is heard with the file's next save.
+- **It ends with the page.** A page that stays and wants no more calls
+  `host.files.stop_watching(&folder)`.
+- **No frame waits for the disk.** TurboDot watches on a thread of its
+  own, started at the first ask, and a window that draws nothing wakes
+  for a change.
+
+Watching comes with TurboDot's cargo feature `file_watch`, which is on
+by default (the `notify` crate). A build without it, and Android, hear
+of no change: the same code runs.
+
+A test says what changed itself:
+
+```rust
+        program.files_changed(&[folder.join("plan.md")]);
+        assert_eq!(program.ui().text_of(PLAN.plan), Some("Build a ship"));
 ```
 
 ---

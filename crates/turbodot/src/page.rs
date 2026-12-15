@@ -15,6 +15,7 @@ use crate::script_fonts::{ScriptFont, ScriptFonts};
 use std::path::PathBuf;
 
 use crate::platform::{PickedImage, Platform, PlatformAsks, SaveFailure, SavedImage};
+use crate::files::{Files, FilesAsks};
 use crate::sound::{Sound, SoundAsks};
 #[cfg(feature = "gpu")]
 use crate::pages::{OtherPages, TexturePlacement, UiAssets};
@@ -134,6 +135,9 @@ pub struct Host<'a, A = ()> {
     pub platform: Platform<'a>,
     /// Plays music, and stops it.
     pub sound: Sound<'a>,
+    /// Asks to hear when something in a folder changes
+    /// (`Page::files_changed`).
+    pub files: Files<'a>,
     /// Facts of the device: today's date, its language, its memory, its
     /// OS, whether its screen takes fingers. Read where used; each call
     /// asks the device. Program's screen and clock are read through it
@@ -340,7 +344,7 @@ impl<'a, A: 'static> Host<'a, A> {
     /// Returns false when `call` did not run.
     fn call_other_page<P: 'static>(&mut self, id: PageId, call: impl FnOnce(&mut P, &mut Host<'_, A>)) -> bool {
         let own: PageId = self.others.own;
-        call_live_page(&mut *self.app, &mut *self.nav, &mut self.fonts, &mut *self.platform.asks, &mut *self.sound.asks, self.device, &mut self.language, &mut self.others, id, Some(own), call)
+        call_live_page(&mut *self.app, &mut *self.nav, &mut self.fonts, &mut *self.platform.asks, &mut *self.sound.asks, &mut *self.files.asks, self.device, &mut self.language, &mut self.others, id, Some(own), call)
     }
 }
 
@@ -362,6 +366,7 @@ pub(crate) fn call_live_page<A: 'static, P: 'static>(
     fonts: &mut Fonts<'_>,
     asks: &mut PlatformAsks,
     sound_asks: &mut SoundAsks,
+    files_asks: &mut FilesAsks,
     device: DeviceRef<'_>,
     language: &mut Language<'_>,
     others: &mut OtherLivePages<'_, A>,
@@ -384,6 +389,7 @@ pub(crate) fn call_live_page<A: 'static, P: 'static>(
                 fonts: Fonts { text: fonts.text, scripts: &mut *fonts.scripts },
                 platform: Platform { asks: &mut *asks, caller: id },
                 sound: Sound { asks: &mut *sound_asks },
+                files: Files { asks: &mut *files_asks, caller: id },
                 device,
                 language: Language { pick: &mut *language.pick },
                 others: OtherLivePages {
@@ -955,6 +961,26 @@ pub trait Page<A = ()>: Sized + 'static {
         debug_assert!(false, "page `{}` asked to save a picture (`host.platform`) and has no `Page::image_saved`: the answer is lost", std::any::type_name::<Self>());
     }
 
+    /// Something changed in a folder this page asked to hear of
+    /// (`host.files.watch(..)`). `changed`: each file and folder that was
+    /// written, made, renamed (both its names) or deleted, once, in the
+    /// order of their names, by the watched folder's path as the page
+    /// gave it.
+    ///
+    /// The list names what to look at again on the disk, not what was
+    /// done to it: a file in it may be gone by now. The watched folder
+    /// itself in the list stands for all it holds: the OS lost count,
+    /// which it may when thousands of files change at once.
+    ///
+    /// Called on every live page that asked, shown or not.
+    ///
+    /// WARNING: a page that asks and leaves this out stops a debug build
+    /// when something changes.
+    fn files_changed(&mut self, host: &mut Host<'_, A>, changed: &[PathBuf]) {
+        let _ = (host, changed);
+        debug_assert!(false, "page `{}` asked to hear of a folder (`host.files`) and has no `Page::files_changed`", std::any::type_name::<Self>());
+    }
+
     /// The folder the user picked in the device's dialog, after this
     /// page asked (`host.platform.pick_folder(..)`). `None`: the user
     /// closed the dialog without picking, or the device has no such
@@ -1223,6 +1249,12 @@ pub trait CachedPage<A = ()>: Sized + 'static {
         debug_assert!(false, "page `{}` asked to save a picture (`host.platform`) and has no `CachedPage::image_saved`: the answer is lost", std::any::type_name::<Self>());
     }
 
+    /// As `Page::files_changed`.
+    fn files_changed(&mut self, host: &mut Host<'_, A>, changed: &[PathBuf]) {
+        let _ = (host, changed);
+        debug_assert!(false, "page `{}` asked to hear of a folder (`host.files`) and has no `CachedPage::files_changed`", std::any::type_name::<Self>());
+    }
+
     /// As `Page::folder_picked`.
     fn folder_picked(&mut self, host: &mut Host<'_, A>, folder: Option<PathBuf>) {
         let _ = (host, folder);
@@ -1314,6 +1346,7 @@ pub(crate) trait PageObject<A> {
     fn back_closed_popup(&mut self, host: &mut Host<'_, A>);
     fn image_picked(&mut self, host: &mut Host<'_, A>, image: Option<PickedImage>);
     fn image_saved(&mut self, host: &mut Host<'_, A>, saved: Result<SavedImage, SaveFailure>);
+    fn files_changed(&mut self, host: &mut Host<'_, A>, changed: &[PathBuf]);
     fn folder_picked(&mut self, host: &mut Host<'_, A>, folder: Option<PathBuf>);
     fn file_picked(&mut self, host: &mut Host<'_, A>, file: Option<PathBuf>);
     /// `CachedPage::reopened` with `fresh`: struct of this page's own
@@ -1609,6 +1642,9 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
     fn image_saved(&mut self, host: &mut Host<'_, A>, saved: Result<SavedImage, SaveFailure>) {
         self.0.image_saved(host, saved);
     }
+    fn files_changed(&mut self, host: &mut Host<'_, A>, changed: &[PathBuf]) {
+        self.0.files_changed(host, changed);
+    }
     fn folder_picked(&mut self, host: &mut Host<'_, A>, folder: Option<PathBuf>) {
         self.0.folder_picked(host, folder);
     }
@@ -1753,6 +1789,9 @@ impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
     }
     fn image_saved(&mut self, host: &mut Host<'_, A>, saved: Result<SavedImage, SaveFailure>) {
         self.0.image_saved(host, saved);
+    }
+    fn files_changed(&mut self, host: &mut Host<'_, A>, changed: &[PathBuf]) {
+        self.0.files_changed(host, changed);
     }
     fn folder_picked(&mut self, host: &mut Host<'_, A>, folder: Option<PathBuf>) {
         self.0.folder_picked(host, folder);
@@ -1960,6 +1999,7 @@ impl<A: 'static> PageObject<A> for FileOnlyPage {
     fn back_closed_popup(&mut self, _host: &mut Host<'_, A>) {}
     fn image_picked(&mut self, _host: &mut Host<'_, A>, _image: Option<PickedImage>) {}
     fn image_saved(&mut self, _host: &mut Host<'_, A>, _saved: Result<SavedImage, SaveFailure>) {}
+    fn files_changed(&mut self, _host: &mut Host<'_, A>, _changed: &[PathBuf]) {}
     fn folder_picked(&mut self, _host: &mut Host<'_, A>, _folder: Option<PathBuf>) {}
     fn file_picked(&mut self, _host: &mut Host<'_, A>, _file: Option<PathBuf>) {}
     fn reopened(&mut self, _fresh: Box<dyn Any>) {}

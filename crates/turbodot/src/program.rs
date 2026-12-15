@@ -26,6 +26,7 @@ use crate::platform::{PickedImage, Platform, PlatformAsk, PlatformAsks, SaveFail
 use crate::restore::{Restorable, Restorer, SaveHost, SavedFile, SavedPage, SavedPages, WaitingAsk};
 use crate::screen::{EdgesEpx, Screen, SizeEpx};
 use crate::script_fonts::ScriptFont;
+use crate::files::{Files, FilesAsk, FilesAsks};
 use crate::sound::{Music, Sound, SoundAsk, SoundAsks};
 use gogo_ui::{Epx, EpxPerDp, ItemKey, PointEpx, PxPerEpx, WholeSizePx};
 
@@ -359,6 +360,8 @@ pub struct Program<A = ()> {
     /// What pages asked to hear and the host has not taken yet, and the
     /// music that plays (`Host::sound`).
     sound_asks: SoundAsks,
+    /// What pages asked about the disk (`Host::files`).
+    files_asks: FilesAsks,
     /// Device, screen and clock, as every call into a page and into
     /// state reads them (`host.device`: `DeviceRef::screen`,
     /// `DeviceRef::now_secs`).
@@ -462,6 +465,7 @@ impl<A: App> Program<A> {
             restorers: Vec::new(),
             platform_asks: PlatformAsks::default(),
             sound_asks: SoundAsks::default(),
+            files_asks: FilesAsks::default(),
             facts: ProgramFacts::new(),
             is_clock_from_host: false,
             is_screen_measured: false,
@@ -2615,6 +2619,39 @@ impl<A: App> Program<A> {
         Some(self.sound_asks.to_take.remove(0))
     }
 
+    /// The oldest thing a page asked about the disk that the host has not
+    /// taken yet (`Host::files`). `None`: no ask is left.
+    ///
+    /// Needed by the host that runs the program: a page reaches no
+    /// watcher of the OS. A test reads the asks in the same way.
+    pub fn take_files_ask(&mut self) -> Option<FilesAsk> {
+        if self.files_asks.to_take.is_empty() {
+            return None;
+        }
+        Some(self.files_asks.to_take.remove(0))
+    }
+
+    /// Tells each page that asked to hear of a folder
+    /// (`Files::watch`) which of `changed` lie in it: its
+    /// `Page::files_changed`.
+    ///
+    /// Needed by the host that watches the folders, and by a test, which
+    /// says what changed with no watcher.
+    ///
+    /// Returns false when no page asked for a folder one of them lies
+    /// in.
+    pub fn files_changed(&mut self, changed: &[PathBuf]) -> bool {
+        let hearers: Vec<(PageId, Vec<PathBuf>)> = self.files_asks.hearers(changed);
+        for (id, of_page) in &hearers {
+            // A page told before may have freed this one.
+            if self.objects.get(id.index()).is_some_and(|object| object.is_some()) {
+                self.call(*id, |page, host| page.files_changed(host, of_page));
+                self.carry_out_requests();
+            }
+        }
+        !hearers.is_empty()
+    }
+
     /// The music that plays: the last one a page asked for
     /// (`Sound::play_music`) and none stopped.
     ///
@@ -3018,7 +3055,7 @@ impl<A: App> Program<A> {
                 // No other page to call into: the pages are lent to
                 // `page_gpu`, which draws them.
                 let no_others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut [], before: &mut [], after: &mut [], split_at: id.index(), own: id, parent_of: &self.parent_of, is_asleep: &self.is_asleep, back_stack: &self.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: None, backdrop_hearer: None };
-                let mut host: Host<'_, A> = Host { app: &mut self.app, ui: page_ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, sound: Sound { asks: &mut self.sound_asks }, device: DeviceRef { facts: &self.facts }, language: Language { pick: &mut self.languages.pick }, others: no_others };
+                let mut host: Host<'_, A> = Host { app: &mut self.app, ui: page_ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, sound: Sound { asks: &mut self.sound_asks }, files: Files { asks: &mut self.files_asks, caller: id }, device: DeviceRef { facts: &self.facts }, language: Language { pick: &mut self.languages.pick }, others: no_others };
                 let mut page_gpu: PageGpu<'_> = PageGpu { device: &gpu.device, queue: &gpu.queue, renderer: &mut *renderer, assets: &self.assets, others, kept: &self.kept_off_screen };
                 object.before_draw(&mut host, &mut page_gpu);
             }
@@ -3350,6 +3387,7 @@ impl<A: App> Program<A> {
             fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts },
             platform: AppPlatform { asks: &mut self.platform_asks },
             sound: Sound { asks: &mut self.sound_asks },
+            files: &mut self.files_asks,
             device: DeviceRef { facts: &self.facts },
             language: Language { pick: &mut self.languages.pick },
             others,
@@ -3385,7 +3423,7 @@ impl<A: App> Program<A> {
         self.nav.caller = Some(id);
         let (ui, before, after) = self.stack.one_and_other_slots(id);
         let others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut self.objects, before, after, split_at: id.index(), own: id, parent_of: &self.parent_of, is_asleep: &self.is_asleep, back_stack: &self.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: self.backdrop, backdrop_hearer: self.backdrop_hearer };
-        let mut host: Host<'_, A> = Host { app: &mut self.app, ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, sound: Sound { asks: &mut self.sound_asks }, device: DeviceRef { facts: &self.facts }, language: Language { pick: &mut self.languages.pick }, others };
+        let mut host: Host<'_, A> = Host { app: &mut self.app, ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, sound: Sound { asks: &mut self.sound_asks }, files: Files { asks: &mut self.files_asks, caller: id }, device: DeviceRef { facts: &self.facts }, language: Language { pick: &mut self.languages.pick }, others };
         let result: R = f(object.as_mut(), &mut host);
         self.nav.caller = None;
         self.objects[id.index()] = Some(object);
@@ -3689,6 +3727,7 @@ impl<A: App> Program<A> {
         // A page made later may take its id: an answer for this page
         // must not reach that one.
         self.platform_asks.forget(id);
+        self.files_asks.forget(id);
         if let Some(slot) = self.signals_to_hear.get_mut(id.index()) {
             *slot = None;
         }

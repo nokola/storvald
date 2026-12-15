@@ -564,6 +564,13 @@ struct RowFacts {
     disabled: (Option<StrId>, bool),
 }
 
+/// How tall a row of the type `of_type` is, in a List with `row_height=`:
+/// what the type's template says, else the List's.
+fn row_height_of(page: &Page, info: &RepeatInfo, of_type: u32) -> Epx {
+    let types: &[crate::page::RowTypeInfo] = &page.row_types[info.types.0 as usize..(info.types.0 + info.types.1) as usize];
+    types.get(of_type as usize).map(|of| of.height).filter(|height| *height > Epx::ZERO).unwrap_or(info.row_height)
+}
+
 impl RowFacts {
     fn of(page: &Page, info: &RepeatInfo) -> RowFacts {
         let root: &Node = &page.nodes[info.template];
@@ -714,6 +721,15 @@ fn key_leaf<'a>(page: &'a Page, by: StrId, item: &'a Item) -> &'a ItemValue {
     }
 }
 
+/// The value an item is known by (`by $item.<field>`, or the item
+/// itself); `None` when the item has no such field.
+fn item_key_field<'a>(page: &Page, by: StrId, item: &'a Item) -> Option<&'a ItemValue> {
+    match item {
+        Item::Value(v) => (by == NO_STR).then_some(v),
+        Item::Record(_) => (by != NO_STR).then(|| field_of(page, item, by))?,
+    }
+}
+
 /// An order over row keys: whole numbers before strings, each by its own
 /// value. Any total order would do; it lets `set_items` find a key's row
 /// by a search and not by reading every row.
@@ -764,17 +780,18 @@ fn assign_item(dst: &mut Item, src: &Item) {
     }
 }
 
-/// Whether an item's field can feed the property `key`: text for a text
-/// word, a number for a number, true or false for a switch, a color for
-/// a color, one of its words for a word key.
+/// Whether an item's field can feed the property `key` of a `kind`: text
+/// for a text word, a number for a number, true or false for a switch, a
+/// color for a color, one of its words for a word key.
 ///
 /// Needed because a field of another type shows nothing (a whole number
 /// in `text=`, text in `color=`), with no word about it; `set_items`
-/// refuses the whole call instead. A property with no fixed type
-/// (`value=`) takes any field.
+/// refuses the whole call instead. A property with no fixed type takes
+/// any field (the `value=` of a `choice`, which is a Radio's name; any
+/// other control's is a number).
 ///
 /// Returns what is wrong, naming the field and the property.
-fn item_fits(key: PropKey, field: &str, v: &ItemValue) -> Result<(), String> {
+fn item_fits(kind: Kind, key: PropKey, field: &str, v: &ItemValue) -> Result<(), String> {
     let is: &str = match v {
         ItemValue::Str(_) => "text",
         ItemValue::Int(_) => "a whole number",
@@ -799,7 +816,7 @@ fn item_fits(key: PropKey, field: &str, v: &ItemValue) -> Result<(), String> {
         ("a length (`ItemValue::Len`) or a size word", matches!(v, ItemValue::Len(_) | ItemValue::Str(_)))
     } else if key.is_length() {
         ("a length (`ItemValue::Len`)", matches!(v, ItemValue::Len(_)))
-    } else if key.is_number() {
+    } else if key.is_number() || (key == PropKey::Value && kind != Kind::Choice) {
         ("a number", number)
     } else if key == PropKey::Font {
         ("a font (`ItemValue::Font`)", matches!(v, ItemValue::Font(_)))
@@ -845,7 +862,7 @@ fn item_refusal(page: &Page, info: &RepeatInfo, item: &Item) -> Option<String> {
         // items arrive, because the build cannot know an item's types.
         let node: NodeId = info.template.offset(site.node_off);
         let key: PropKey = page.props[(page.nodes[node].props.0 + site.prop_off) as usize].key;
-        if let Err(why) = item_fits(key, fname, value) {
+        if let Err(why) = item_fits(page.nodes[node].kind, key, fname, value) {
             return Some(why);
         }
     }
@@ -1018,6 +1035,13 @@ pub struct Runtime {
     /// `set_prop_instant` writes since the last resolve: the value their
     /// property rule's slide starts from instead of the shown one.
     instant_props: Vec<(NodeId, PropKey, Value)>,
+    /// The rows that got another item since the last resolve, as the
+    /// nodes of each (first, end): the value-driven parts in them
+    /// (`automatic=`, a Toggle's knob) are at their new place at once.
+    ///
+    /// Needed because such a part glides when its value changes, and a
+    /// row's bar would slide from what the item before it said.
+    instant_rows: Vec<(u32, u32)>,
     pub players: Vec<Player>,
     /// The ANIM LAYER: per node, what players wrote. Only the channels a
     /// player owns (or `held` keeps) reach the picture — `resolve`
@@ -1464,6 +1488,7 @@ impl Runtime {
             tweens: Vec::new(),
             prop_standing: Vec::new(),
             instant_props: Vec::new(),
+            instant_rows: Vec::new(),
             held: Vec::new(),
             prop_anim: Vec::new(),
             held_props: Vec::new(),
@@ -1726,6 +1751,7 @@ impl Runtime {
             glide_late: _,
             tweens: _,
             instant_props: _,
+            instant_rows: _,
             players: _,
             motion: _,
             held: _,
@@ -2642,6 +2668,100 @@ impl Runtime {
         self.set_items_by_id(page, repeat.repeat_node(), items)
     }
 
+    /// Hands one item of a keyed repeat anew: the item with the same key
+    /// is replaced, in its place, and its row alone is written.
+    ///
+    /// Needed by a page that hears of one change at a time, a file that
+    /// was saved: handing every item again for it costs the building and
+    /// the comparing of all of them.
+    ///
+    /// Nothing moves: an item that changes its place, comes or goes is
+    /// handed with `set_items`. In a Tree an item with another `level=`
+    /// or `leaf=` folds its rows anew.
+    ///
+    /// Returns whether an item has that key, or `Err` with the message
+    /// `set_items` gives when the item does not fit the row.
+    #[inline]
+    pub fn set_item(&mut self, page: &mut Page, repeat: impl RepeatName, item: &Item) -> Result<bool, String> {
+        self.set_item_by_id(page, repeat.repeat_node(), item)
+    }
+
+    /// What `set_item` does, by the id of the repeat.
+    fn set_item_by_id(&mut self, page: &mut Page, repeat: NodeId, item: &Item) -> Result<bool, String> {
+        let name = || page.str(page.nodes[repeat].name).to_string();
+        let Some(info) = page.repeats.iter().find(|r| r.node == repeat).copied() else {
+            return Err(format!("G9101: `{}` is not a repeat with a template", name()));
+        };
+        if !info.keyed {
+            return Err(format!("G9101: `{}` is not a keyed repeat — its rows are written by their place (`set_count`)", name()));
+        }
+        let key: ItemKey = match item_key_field(page, info.by, item) {
+            Some(leaf @ (ItemValue::Str(_) | ItemValue::Int(_))) => key_of_leaf(leaf),
+            _ => return Err(format!("G9102: repeat `{}` refused the item — it has no `{}` that is a string or a whole number", name(), page.str(info.by))),
+        };
+        if let Some(why) = item_refusal(page, &info, item) {
+            return Err(format!("G9101: repeat `{}` refused the item — the item template failed: {why}", name()));
+        }
+        let pi: usize = self.pool_of(page, repeat);
+        if info.is_windowed {
+            return Ok(self.set_window_item(page, pi, &info, &key, item));
+        }
+        let Some(slot) = self.pools[pi].live.iter().copied().find(|slot| self.pools[pi].keyed[*slot as usize].as_ref().is_some_and(|(of, _)| *of == key)) else { return Ok(false) };
+        let Some((_, shown)) = &self.pools[pi].keyed[slot as usize] else { return Ok(false) };
+        if shown == item {
+            return Ok(true);
+        }
+        let facts: RowFacts = RowFacts::of(page, &info);
+        let is_fold_changed: bool = facts.read(page, shown) != facts.read(page, item);
+        let was_tree_stale: bool = self.is_tree_stale;
+        self.bind_slot(page, pi, slot, &info, item);
+        if is_fold_changed && let Some(tree) = tree_above(page, repeat) {
+            self.fold_tree(page, tree, true);
+        }
+        self.is_tree_stale = was_tree_stale;
+        self.dirty = true;
+        Ok(true)
+    }
+
+    /// `set_item` in a List that makes rows only for the items in view.
+    fn set_window_item(&mut self, page: &Page, pi: usize, info: &RepeatInfo, key: &ItemKey, item: &Item) -> bool {
+        let Some(window) = &mut self.pools[pi].window else { return false };
+        let Some(at) = window.find(key) else { return false };
+        if window.items[at as usize].item == *item {
+            return true;
+        }
+        let facts: RowFacts = RowFacts::of(page, info);
+        let of_type: u32 = type_of_item(page, info, item).expect("checked by the caller");
+        let (level, states): (u16, u16) = facts.read(page, item);
+        let height: Epx = row_height_of(page, info, of_type);
+        let kept: &mut WindowItem = &mut window.items[at as usize];
+        // What the List keeps by key stays: picked, open.
+        let states: u16 = states | (kept.states & (SELECTED | OPENED));
+        let is_shape_changed: bool = (kept.level, kept.height, kept.states) != (level, height, states);
+        assign_item(&mut kept.item, item);
+        (kept.level, kept.height, kept.states) = (level, height, states);
+        for row in &mut window.rows {
+            if row.item == at {
+                row.is_stale = true;
+            }
+        }
+        if is_shape_changed {
+            // Every row after it lies elsewhere.
+            let holder: NodeId = row_holder_above(page, info.node).expect("a windowed repeat is a List's or a Tree's");
+            if page.nodes[holder].kind == Kind::Tree {
+                self.fold_tree(page, holder, true);
+            } else if let Some(window) = &mut self.pools[pi].window {
+                window.start_shown();
+                for at in 0..window.items.len() as u32 {
+                    window.show(at, true);
+                }
+            }
+            self.note_rows_changed(holder);
+        }
+        self.dirty = true;
+        true
+    }
+
     /// What `set_items` does, by the id of the repeat.
     ///
     /// The keyboard's cursor and a press are on an item: when that item is
@@ -2850,6 +2970,7 @@ impl Runtime {
                 };
                 taken[s as usize] = true;
                 next[i] = s;
+                self.note_another_item(page, self.pools[pi].slots[s as usize]);
                 s
             };
             self.bind_slot(page, pi, s, &info, &items[i]);
@@ -2914,8 +3035,7 @@ impl Runtime {
         // A row that was given an item and not written yet is known by
         // the item alone: its key is kept before the items change.
         let asked: Vec<(usize, ItemKey)> = window.rows.iter().enumerate().filter(|(_, row)| row.is_stale && row.item != NONE).map(|(row, shows)| (row, window.items[shows.item as usize].key.clone())).collect();
-        let types: &[crate::page::RowTypeInfo] = &page.row_types[info.types.0 as usize..(info.types.0 + info.types.1) as usize];
-        let height_of = |of_type: u32| -> Epx { types.get(of_type as usize).map(|of| of.height).filter(|height| *height > Epx::ZERO).unwrap_or(info.row_height) };
+        let height_of = |of_type: u32| -> Epx { row_height_of(page, info, of_type) };
         window.least_height = (0..info.types.1.max(1)).map(height_of).fold(Epx(f32::MAX), Epx::min);
         let facts: RowFacts = RowFacts::of(page, info);
         window.items.truncate(items.len());
@@ -3082,6 +3202,7 @@ impl Runtime {
                 // it slides in from the item the row showed before.
                 self.changes.truncate(changes);
                 let root: NodeId = self.pools[pi].slots[row];
+                self.note_another_item(page, root);
                 self.states[root] |= item.states;
                 if !page.prop_transitions.is_empty() {
                     let nodes: std::ops::Range<usize> = row_nodes(page, root);
@@ -3093,6 +3214,28 @@ impl Runtime {
         }
         self.is_tree_stale = was_tree_stale;
         is_changed
+    }
+
+    /// Notes that the row rooted at `root` shows another item now
+    /// (`Runtime::instant_rows`). Nothing on a page with no part that
+    /// follows a value.
+    fn note_another_item(&mut self, page: &Page, root: NodeId) {
+        if page.drivers.is_empty() && self.knobs.is_empty() {
+            return;
+        }
+        let nodes: std::ops::Range<usize> = row_nodes(page, root);
+        self.instant_rows.push((nodes.start as u32, nodes.end as u32));
+    }
+
+    /// Whether `node` is in a row that got another item since the last
+    /// resolve.
+    ///
+    /// WARNING: `instant_rows` must be sorted: a list of thousands of
+    /// rows asks this for each bar in them.
+    fn is_in_another_item(&self, node: NodeId) -> bool {
+        let at: u32 = node.index() as u32;
+        let after: usize = self.instant_rows.partition_point(|(first, _)| *first <= at);
+        after > 0 && at < self.instant_rows[after - 1].1
     }
 
     /// Starts the row rooted at `root` again, for another item: every
@@ -4323,6 +4466,10 @@ impl Runtime {
                         self.set_prop_raw(node, key, value);
                     }
                 }
+                // What reads a control's `$value` is written with it, so
+                // the row's words and its bar change in one frame.
+                ItemValue::Int(v) if key == PropKey::Value => self.set_value(page, node, *v as f32),
+                ItemValue::Num(v) if key == PropKey::Value => self.set_value(page, node, *v),
                 ItemValue::Int(v) => self.set_prop_raw(node, key, Value::VNum(*v as f32)),
                 ItemValue::Num(v) => self.set_prop_raw(node, key, Value::VNum(*v)),
                 ItemValue::Len(length) => self.set_prop_raw(node, key, Value::VLen(*length)),
@@ -10627,6 +10774,7 @@ fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
         rt.tweens.push(Tween { node: id, key: pt.key, from, to: target, elapsed: 0.0, duration: pt.duration, easing });
     }
     rt.instant_props.clear();
+    rt.instant_rows.sort_unstable();
     // GP33: a driver target that moved re-arms the fraction glide by the
     // control's default feel (the endpoint-less `transition` on the
     // instance root); no rule or duration 0 snaps. A glide already
@@ -10644,7 +10792,8 @@ fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
         // rule: "mid-drag writes land directly, discrete changes
         // glide"). Without this the effect page's switch, feel 0.3 s,
         // trailed the finger by a glide per sample.
-        let held: bool = rt.has(d.root, HELD);
+        // The same in a row that got another item.
+        let held: bool = rt.has(d.root, HELD) || rt.is_in_another_item(d.node);
         let shows: Option<f32> = steer_glide(rt, d.node, target, held, baked_frac(page, d.node), || bare_rule(page, d.root));
         // Under a finger the slot is at its target; on the frame a glide
         // starts it still shows its rest — the glide owns the travel
@@ -10663,9 +10812,10 @@ fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
         let t: NodeId = rt.knobs[k];
         let target: f32 = r.num(page, t, PropKey::Value).map(|v| v.clamp(0.0, 1.0)).unwrap_or(if rt.has(t, SELECTED) { 1.0 } else { 0.0 });
         let shows: bool = rt.vis_seen.get(t.index()).copied().unwrap_or(false);
-        let held: bool = rt.has(t, HELD);
+        let held: bool = rt.has(t, HELD) || rt.is_in_another_item(t);
         steer_glide(rt, t, target, held, target, || if shows { bare_rule(page, t).or(Some((TOGGLE_GLIDE_SEC, Easing::CUBIC_OUT))) } else { None });
     }
+    rt.instant_rows.clear();
     knobs_in_flight(rt, &mut r.knob);
     // The tail, second half. In-flight tweens overlay (they retarget
     // from live values by construction); a motion tween lands in the

@@ -12,6 +12,7 @@ use crate::language::Language;
 use crate::page::{Fonts, Host, Nav, OtherLivePages, call_live_page};
 use crate::pages::PageId;
 use crate::platform::{PlatformAsk, PlatformAsks, SharedImage};
+use crate::files::FilesAsks;
 use crate::sound::Sound;
 
 /// Calls a program's state gets from the engine. State that needs none
@@ -173,6 +174,8 @@ pub struct AppHost<'a, A = ()> {
     pub platform: AppPlatform<'a>,
     /// Plays music, and stops it.
     pub sound: Sound<'a>,
+    /// What the pages asked of the disk, for a call into one.
+    pub(crate) files: &'a mut FilesAsks,
     /// Facts of the device: today's date, its language, its memory.
     /// Program's screen and clock are read through it too (`screen`,
     /// `safe`, `now_secs`, `last_input_secs`, `rest_secs`).
@@ -205,7 +208,7 @@ impl<'a, A: 'static> AppHost<'a, A> {
     }
 
     fn call_page<P: 'static>(&mut self, id: PageId, call: impl FnOnce(&mut P, &mut Host<'_, A>)) -> bool {
-        call_live_page(&mut *self.app, &mut *self.nav, &mut self.fonts, &mut *self.platform.asks, &mut *self.sound.asks, self.device, &mut self.language, &mut self.others, id, None, call)
+        call_live_page(&mut *self.app, &mut *self.nav, &mut self.fonts, &mut *self.platform.asks, &mut *self.sound.asks, &mut *self.files, self.device, &mut self.language, &mut self.others, id, None, call)
     }
 }
 

@@ -2532,13 +2532,24 @@ fn task(id: i64, title: &str, done: bool) -> Item {
   feed any property: text, a number, true or false, a color, a word
   (`visibility=$item.vis`) or a size (`width=$item.w`), also through a
   widget's parameter (`TaskRow done=$item.done`). The field must hold
-  what the property takes; structures don't bind whole.
+  what the property takes; structures don't bind whole. A widget with a
+  `$value` takes its `value=`, `min=` and `max=` from the item too
+  (`ProgressBar value=$item.percent`), numbers all three: the bar glides
+  when its item changes, and is at its place at once in a row that is
+  used for another item.
 - **Reconcile by key** on every `set_items`: a kept key with equal data
   keeps its row untouched (focus, states, anim positions survive), changed
   data re-binds its row in place, an absent key frees its row for reuse,
   order follows the collection. A row follows its KEY: after a re-sort
   or an edit, a row's pressed, selected or focused look stays with its
   item.
+- **One item again**: `Runtime::set_item(&mut page, repeat, &item)` puts
+  `item` in the place of the one with the same key and writes its row
+  alone, with every other row untouched. It returns `Ok(false)` when no
+  item has that key (a new item takes `set_items`), and the errors
+  `set_items` gives for an item that does not fit. In a Tree the item may
+  have another `level=` or `leaf=`, and with `row_height=` another
+  `type`.
 - **Refusals, never halts**: a duplicate key, a missing `by` field, a key
   that is neither text nor a whole number, mixed key types, and data the
   template cannot take (a missing field, or a field of another type
@@ -5197,7 +5208,7 @@ glide freezes mid-flight until the next input.
 | `rt.set_visible`, `rt.show` | Show or hide a node. Both play its `on:show`/`on:hide` anims: `show` at once, `set_visible` on the next frame. |
 | `rt.set_state(node, DISABLED, on)`, `rt.has(node, SELECTED)` | Flip or read a state bit. |
 | `rt.set_value(&mut page, root, v)`, `rt.set_custom` / `custom` | A widget's value (its `$value`); a widget's own declared states (`state`). |
-| `rt.set_items` / `items` / `item_key` / `row_of`, `rt.set_selected` / `selected_keys` | A repeat's rows, the row a node is in, and a List's selection (see Repeat, List). |
+| `rt.set_items` / `set_item` / `items` / `item_key` / `row_of`, `rt.set_selected` / `selected_keys` | A repeat's rows (all, or the one with an item's key), the row a node is in, and a List's selection (see Repeat, List). |
 | `rt.set_scroll` / `scroll_of` / `scroll_into_view` | A Scroll's position. |
 | `rt.play_entrances(&page)` | Plays each visible node's `on:show` once, when the page first shows. |
 | `rt.play_uncovers(&page)` | Plays each visible node's `on:uncover`: the host calls it when the page that covered this one leaves. |
