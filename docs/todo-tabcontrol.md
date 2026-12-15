@@ -1241,6 +1241,16 @@ that one failure, twice (workspace run and packages run).
     `Program::memory_low` with tabs asleep); FanRust's brush dialog by
     hand (its tests run in the round); Windows never raises
     `memory_low` as far as read.
+  - Round `tb16` (2026-12-15): Storvald's workspace 2376 passed, 1
+    failed (the known Home test); FanRust 2992 passed, 0 failed; clippy
+    exit 0. FOUND by the round: `start_program` allocated 251 times in
+    place of 248 (`perf/expected_counts.txt`): the three new lists by
+    page's id were made at the first page. FIXED before the commit:
+    each list is made when a page first needs it (`slot_of`, `is_set`),
+    and the count is 248 again. That last change ran TurboDot's, the
+    tour's, the notes', the backdrop's, Storvald's and the perf app's
+    tests, not FanRust's: round `tb17` runs them with step 5, and both
+    steps are pushed after it.
 
 - P1 · <span style='color:red'>TODO</span> · **TB17: Storvald's window shows Home and each open project as a tab.**
   Master plan MP7. A `Tabs` on top of Storvald's window, Home's tab
