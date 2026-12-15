@@ -121,7 +121,7 @@ no folder dialog, no sound, no setting it saves.
 | MP7 | An open project is a tab at the top; Home is the leftmost tab | <span style='color:orange'>PENDING</span> - the user's eyes on the real window; Q10 answered the small way by Claude (one tab a project, tabs do not come back at the next start), for the user to confirm. Built 2026-12-15, Storvald `ba70d1b` ([todo-tabcontrol.md](todo-tabcontrol.md) TB13 to TB17): gogo's `Tabs` kind, a box that keeps a page a tab, Storvald's window page. Was TODO, design there |
 | MP8 | A project tab lists the folder's files; a click previews one at the right | <span style='color:red'>TODO</span> |
 | MP9 | A bar between the list and the preview that the mouse drags | <span style='color:red'>TODO</span> design in [todo-splitter.md](todo-splitter.md); PROPOSED there: a `Splitter` bar between two children of a Row or a Column |
-| MP10 | A tree of folders and files, with rows under each `.md` file | <span style='color:red'>TODO</span> design in [todo-tree.md](todo-tree.md); PROPOSED there: a plain `List` now, new kinds `Tree` and `TreeItem` after; what the rows under a `.md` file show is not said yet (Q6) |
+| MP10 | A tree of folders and files, with rows under each `.md` file | <span style='color:orange'>PENDING</span> - the small tracker control under a `.md` file (the user 2026-12-14; not designed), and the user's eyes on the real window. Built 2026-12-15: a project's page shows its folders and files as a tree, a `.md` file a row like any file (the user: "md files appear as--is for now"). Was TODO, design in [todo-tree.md](todo-tree.md) |
 | MP11 | The user edits Storvald's `.gogo` files and sees the running window change | <span style='color:red'>TODO</span> works today for looks and places; a node added or removed needs a new build |
 | MP12 | One file to run; system skills that update; skills shared online | <span style='color:red'>TODO</span> one file is so today; the rest not designed |
 | MP13 | Rules and facts kept at three levels, each with a part by the person and a part by the AI | <span style='color:red'>TODO</span> |
@@ -523,15 +523,29 @@ no folder dialog, no sound, no setting it saves.
   many megabytes.
   "Flat list": the files of the folder itself, or every file under it
   with its path (Q7)?
+  - 2026-12-15: the list is the tree of MP10, built; a press on a
+    file names it at the right of the page. The preview is not built.
 
 - <span style='color:red'>TODO</span> **MP9: A bar between the list and the preview that the mouse drags.**
   The control's design is [todo-splitter.md](todo-splitter.md).
 
-- <span style='color:red'>TODO</span> **MP10: A tree of folders and files, with rows under each `.md` file.**
+- <span style='color:orange'>PENDING</span> **MP10: A tree of folders and files, with rows under each `.md` file.**
   - 2026-12-15: the control is built (gogo's `Tree` and `TreeItem`,
     [todo-tree.md](todo-tree.md) "The build"; the tour has a page with
     one). Storvald's own tree of a project's files is not: it waits on
     what shows under a `.md` file (Q6) and on the splitter (MP9).
+  - BUILT 2026-12-15 (the user: "do the storvald's own file tree, md
+    files appear as--is for now"): a project's page shows the
+    project's folders and files as a tree at its left
+    (`crates/storvald/ui/project_page.gogo`, `src/project_page.rs`;
+    checks `crates/storvald/tests/project.rs`). A folder is read from
+    the disk when it opens. A `.md` file is a row like any file. A
+    pressed file is named at the right, where its preview will show
+    (MP8, not built). Claude's choices, for the user's review, are in
+    [todo-tree.md](todo-tree.md) TR12.
+    PENDING - the small tracker control under a `.md` file (below; not
+    designed), the bar that sizes the tree (MP9), and the user's eyes
+    on the real window.
   The control's design is [todo-tree.md](todo-tree.md). Found there:
   a `List` makes and measures a row for every item (TR1), which a
   folder of thousands of files will show.

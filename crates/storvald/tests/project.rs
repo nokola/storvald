@@ -1,0 +1,182 @@
+//! A project's page, run with no window: the tree of the project's
+//! folders and files at its left.
+
+use std::path::{Path, PathBuf};
+
+use storvald::project_page::{FileRow, ProjectPage, project_rows};
+use storvald::ui::{home_page, project_page, shell_page};
+use storvald::{AppState, Start, WINDOW_SIZE_EPX};
+use turbodot::gogo::{Key, Mods, NodeId, Phase, PointEpx, RectEpx};
+use turbodot::prelude::{Epx, ItemKey, PageUi};
+use turbodot::{PlatformAsk, Program};
+
+/// Nodes of the window's page.
+const SHELL: shell_page::Names = shell_page::NAMES;
+/// Nodes of Home.
+const HOME: home_page::Names = home_page::NAMES;
+/// Nodes of a project's page.
+const PROJECT: project_page::Names = project_page::NAMES;
+
+/// One frame at size window opens at, `dt` seconds after last.
+fn frame(program: &mut Program<AppState>, dt: f32) -> bool {
+    program.frame(WINDOW_SIZE_EPX, dt)
+}
+
+/// A folder of one test's own in the system's temporary folder, with a
+/// project in it: folders `src` (one file), `docs` (two) and `.git`
+/// (one), and two files beside them.
+fn project(name: &str) -> PathBuf {
+    let folder: PathBuf = std::env::temp_dir().join(format!("storvald_project_{name}_{}", std::process::id())).join("Moon Lander");
+    let _ = std::fs::remove_dir_all(&folder);
+    for (file, text) in [("src/main.rs", "fn main() {}"), ("docs/plan.md", "# Plan"), ("docs/Art.md", "# Art"), (".git/config", ""), ("readme.md", "# Moon Lander"), ("Cargo.toml", "[package]")] {
+        let path: PathBuf = folder.join(file);
+        std::fs::create_dir_all(path.parent().expect("a file lies in a folder")).expect("the folder can be made");
+        std::fs::write(&path, text).expect("the file can be written");
+    }
+    folder
+}
+
+/// The page under the strip of tabs.
+fn content(program: &Program<AppState>) -> &PageUi {
+    program.child_page_ui(SHELL.content).expect("a page under the tabs")
+}
+
+/// Press and lift at `at`, then a frame.
+fn tap_at(program: &mut Program<AppState>, at: PointEpx, t: f64) {
+    program.touch(Phase::Down, at, t);
+    program.touch(Phase::Up, at, t + 0.05);
+    frame(program, 1.0 / 60.0);
+}
+
+/// The program with the project in `folder` open, its page under the
+/// tabs: Home's "Open Existing" button, and the folder dialog answered
+/// as the device would.
+fn opened(folder: &Path) -> Program<AppState> {
+    let mut program: Program<AppState> = storvald::program(Start::default()).expect("the pages can be shown");
+    frame(&mut program, 0.0);
+    for _ in 0..60 {
+        frame(&mut program, 1.0 / 60.0);
+    }
+    let at: PointEpx = content(&program).layout().expect("laid out").rect(HOME.open_existing).center();
+    tap_at(&mut program, at, 1.0);
+    assert!(matches!(program.take_platform_ask(), Some(PlatformAsk::PickFolder { .. })), "the button asks for a folder");
+    assert!(program.folder_picked(Some(folder.to_path_buf())), "Home waits for the folder");
+    frame(&mut program, 1.0 / 60.0);
+    frame(&mut program, 1.0 / 60.0);
+    assert!(program.child_page::<ProjectPage>(SHELL.content).is_some(), "the project's page shows under the tabs");
+    program
+}
+
+/// The row of the tree for `path` and its place in the window.
+fn row_of(program: &Program<AppState>, path: &str) -> (NodeId, RectEpx) {
+    let ui: &PageUi = content(program);
+    let row: NodeId = ui.rows(PROJECT.rows).into_iter().find(|row| ui.row_key(*row) == Some(&ItemKey::from(path))).unwrap_or_else(|| panic!("no row for `{path}`"));
+    (row, ui.layout().expect("laid out").rect(row))
+}
+
+/// The paths of the tree's rows that show, top to bottom: a row folded
+/// away has no height.
+fn shown_files(program: &Program<AppState>) -> Vec<String> {
+    let ui: &PageUi = content(program);
+    let mut shown: Vec<(f32, String)> = Vec::new();
+    for row in ui.rows(PROJECT.rows) {
+        let rect: RectEpx = ui.layout().expect("laid out").rect(row);
+        if let (true, Some(ItemKey::Str(path))) = (rect.h > Epx(0.0), ui.row_key(row)) {
+            shown.push((rect.y.0, path.clone()));
+        }
+    }
+    shown.sort_by(|a, b| a.0.total_cmp(&b.0));
+    shown.into_iter().map(|(_, path)| path).collect()
+}
+
+/// Press and lift near the right end of the tree's row for `path`.
+fn tap_file(program: &mut Program<AppState>, path: &str, t: f64) {
+    let rect: RectEpx = row_of(program, path).1;
+    tap_at(program, PointEpx { x: rect.x + rect.w - Epx(10.0), y: rect.y + rect.h / 2.0 }, t);
+}
+
+/// A project's page lists what lies in the project's folder: folders
+/// first, each list by name with no notice of capitals, and git's own
+/// folder left out. No folder is open, so no file inside one is read.
+///
+/// Red when the page hands its tree no rows, in another order, or the
+/// rows of a folder nobody opened.
+#[test]
+fn a_project_lists_its_folders_then_its_files() {
+    let folder: PathBuf = project("lists");
+    let program: Program<AppState> = opened(&folder);
+    assert_eq!(shown_files(&program), ["docs", "src", "Cargo.toml", "readme.md"]);
+    let rows: Vec<FileRow> = program.child_page::<ProjectPage>(SHELL.content).expect("the project's page").rows().to_vec();
+    assert_eq!(rows.len(), 4, "a closed folder's files are not read: {rows:?}");
+    assert!(rows.iter().all(|row| row.level == 0));
+    assert_eq!(rows.iter().filter(|row| row.is_file).count(), 2);
+}
+
+/// A tap on a folder opens it and shows what lies in it under it, one
+/// level in; a second tap folds those rows away. What lies in a folder
+/// is read when it opens: a file written after the page was shown is
+/// there.
+///
+/// Red when a folder's files are read once at the page's start, when an
+/// opened folder shows nothing, or when its rows are not moved in.
+#[test]
+fn a_folder_is_read_from_the_disk_when_it_opens() {
+    let folder: PathBuf = project("opens");
+    let mut program: Program<AppState> = opened(&folder);
+    std::fs::write(folder.join("docs/later.md"), "# Later").expect("the file can be written");
+    tap_file(&mut program, "docs", 2.0);
+    assert_eq!(shown_files(&program), ["docs", "docs/Art.md", "docs/later.md", "docs/plan.md", "src", "Cargo.toml", "readme.md"]);
+    let rows: Vec<FileRow> = program.child_page::<ProjectPage>(SHELL.content).expect("the project's page").rows().to_vec();
+    assert_eq!(rows.iter().find(|row| row.path == "docs/plan.md").map(|row| (row.level, row.is_file, row.name.as_str())), Some((1, true, "plan.md")), "a folder's file sits one level in");
+    tap_file(&mut program, "docs", 3.0);
+    assert_eq!(shown_files(&program), ["docs", "src", "Cargo.toml", "readme.md"]);
+    // Opened again, with a folder in it open too: both are read.
+    std::fs::create_dir_all(folder.join("docs/old")).expect("the folder can be made");
+    std::fs::write(folder.join("docs/old/first.md"), "# First").expect("the file can be written");
+    tap_file(&mut program, "docs", 4.0);
+    tap_file(&mut program, "docs/old", 5.0);
+    assert_eq!(shown_files(&program), ["docs", "docs/old", "docs/old/first.md", "docs/Art.md", "docs/later.md", "docs/plan.md", "src", "Cargo.toml", "readme.md"]);
+    assert_eq!(project_rows(&folder, &|path: &str| path == "docs").len(), 8, "the same rows, read with no page: `docs/old` closed");
+}
+
+/// A press on a file names it at the right of the page, where its
+/// preview will show, and selects its row; a press on a folder names
+/// nothing.
+///
+/// Red when a file's press does not reach the page with its path.
+#[test]
+fn a_press_on_a_file_names_it_at_the_right() {
+    let folder: PathBuf = project("press");
+    let mut program: Program<AppState> = opened(&folder);
+    assert_eq!(content(&program).text_of(PROJECT.picked_file), Some(""));
+    tap_file(&mut program, "src", 2.0);
+    assert_eq!(content(&program).text_of(PROJECT.picked_file), Some(""), "a folder is no file");
+    tap_file(&mut program, "src/main.rs", 3.0);
+    assert_eq!(content(&program).text_of(PROJECT.picked_file), Some("src/main.rs"));
+    assert_eq!(content(&program).selected_keys(PROJECT.files), [ItemKey::from("src/main.rs")]);
+}
+
+/// The keyboard walks the tree: Right opens the folder under the
+/// cursor, which reads it, Down goes to its first file, and Enter
+/// presses that file.
+///
+/// Red when a folder opened by a key is not read, or a key's press
+/// does not reach the page.
+#[test]
+fn the_keyboard_opens_a_folder_and_presses_a_file() {
+    let folder: PathBuf = project("keys");
+    let mut program: Program<AppState> = opened(&folder);
+    // A tap puts the keyboard's cursor on `src` (and opens it); Left
+    // closes it again.
+    tap_file(&mut program, "src", 2.0);
+    program.key(Key::Left, Mods::NONE);
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(shown_files(&program), ["docs", "src", "Cargo.toml", "readme.md"]);
+    program.key(Key::Right, Mods::NONE);
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(shown_files(&program), ["docs", "src", "src/main.rs", "Cargo.toml", "readme.md"]);
+    program.key(Key::Down, Mods::NONE);
+    program.key(Key::Enter, Mods::NONE);
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(content(&program).text_of(PROJECT.picked_file), Some("src/main.rs"));
+}

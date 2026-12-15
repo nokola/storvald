@@ -43,7 +43,7 @@ sub-line.
 | TR9: Files change on disk under an open tree | P3 | <span style='color:red'>TODO</span> | DESIGN | a new file shows only after the folder is closed and opened |
 | TR10: Renaming a row in place | P3 | <span style='color:orange'>LATER</span> | DESIGN | a file is renamed outside Storvald |
 | TR11: Dragging a row to another folder | P3 | <span style='color:orange'>LATER</span> | DESIGN | a file is moved outside Storvald |
-| TR12: What is built first: a flat list of one folder | P1 | <span style='color:red'>TODO</span> | DESIGN | Storvald shows no files |
+| TR12: What is built first: a flat list of one folder | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-15: Storvald's project page has a Tree | DESIGN | Storvald shows no files |
 | TR13: What shows under a `.md` file | P2 | <span style='color:red'>TODO</span> | DESIGN | open: the user's sentence ends before it says |
 | TR14: A tap anywhere on a folder's row opens it | P3 | <span style='color:deepskyblue'>DECIDED</span> | DESIGN | one tap on a folder's name opens it and selects it |
 | TR15: A row closed from code while the keyboard's cursor is under it | P4 | <span style='color:red'>TODO</span> | SUSPECT | no row shows the cursor until a key moves it |
@@ -387,7 +387,7 @@ Item::Record(vec![
 - P3 · <span style='color:orange'>LATER</span> · **TR11: Dragging a row to another folder.**
   gogo has no drag of a row onto a row. Its own design, after the tree.
 
-- P1 · <span style='color:red'>TODO</span> · **TR12: What is built first: a flat list of one folder.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **TR12: What is built first: a flat list of one folder.**
   The user: "Show folder list of files - flat list for now".
   PROPOSED order:
   1. Now, with what exists: Storvald's file list is a plain `List`
@@ -401,6 +401,20 @@ Item::Record(vec![
   A flat list stays a `List`: a Tree whose rows are all at depth 0
   would work, but would say "tree" where there is none.
   DESIGN, confidence medium.
+  - BUILT 2026-12-15 (the user: "do the storvald's own file tree, md
+    files appear as--is for now"): the Tree came before the plain List,
+    so Storvald's project page went straight to it
+    (`crates/storvald/ui/project_page.gogo`, `src/project_page.rs`):
+    the project's folders and files at the left, a folder read from
+    the disk when it opens (and every open folder read again then, so
+    a file made since shows), a pressed file named at the right.
+    Checks: `crates/storvald/tests/project.rs` (4); with the read at a
+    folder's open taken out, 3 of them fail. DECIDED by Claude for the
+    user's review: folders first, then files, each by name with no
+    notice of capitals; `.git` is left out and nothing else; the tree
+    is 300 epx wide (no splitter yet); which folders are open is not
+    kept between runs; no pictures beside the names. Steps 2 and 4 of
+    the order above are TR1 and "The second build".
 
 - P2 · <span style='color:red'>TODO</span> · **TR13: What shows under a `.md` file.**
   The user's point 6 reads: "interface will kind of feel like VS code,
