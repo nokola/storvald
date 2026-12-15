@@ -242,6 +242,45 @@ sub-line.
       (a small screen's). Small differences inside one template by a
       `when`: not designed, the user leans to a whole second template.
     - Not compiled; every word of it is new.
+  - The user 2026-12-15: "I like the idea with layout=Row. pros/cons
+    of `for_layout=Row`?", and, with a picture of an old editor's
+    bottom tabs (slanted sides, the picked tab bold and over its two
+    neighbours, the line under the text broken where the picked tab
+    meets it): "the current one overlaps the others, much like a
+    physical tab. how would that fit in the design?". Claude's answer,
+    PROPOSED, not agreed:
+    - `for_layout=Row` over `layout=Row` on a template line.
+      `template Tab layout=Row` can be read as "this template lays its
+      own parts in a Row"; `for_layout=` cannot, and it sits beside
+      `for=` (`widget … for=Radio`, `style … for=Slider`): the words
+      that say what a thing is tied to start with `for`. It leaves a
+      spelling for a later pick by something else (`for_screen=`).
+      Against: longer, and not letter for letter the word a `when`
+      writes (`tabs.layout = Column`), though a search for `layout`
+      finds both.
+    - Tabs at the bottom: no word. The page writes the `Tabs` under its
+      content, and the template draws a tab that hangs down.
+    - Tabs that overlap, three parts:
+      1. The rows overlap: a negative `spacing=` on the `layout` block
+         (`layout Row spacing=-10`). Whether a stack takes a negative
+         spacing today was not checked; a child's negative margin is
+         legal (REFERENCE, "Placement").
+      2. The picked Tab is drawn over the others and takes the touch
+         where they overlap: a rule of `Tabs` (NEW), with no effect
+         while rows do not overlap, so it needs no word. The others
+         keep the order they are written in. gogo has no word for draw
+         order today.
+      3. The slanted shape is the template's: today a picture cut in
+         nine (`atlas`, `slice`, `edge=`), one for the picked look and
+         one for the rest. gogo has no slanted or free shape (no
+         `Path`): a gap for a shape that stays sharp and takes a
+         theme's color, LATER.
+    - Where the picked tab meets the content (the line that breaks):
+      the template's too. Under `when selected` the tab sticks out 1
+      epx toward the content by a negative margin and takes the
+      content's background.
+    - A touch lands by a row's box, not by its slant: in the overlap
+      the picked tab wins, then the earlier row.
 
 ### Design A — a recipe: no new kind
 
