@@ -38,7 +38,7 @@ sub-line.
 |---|---|---|---|---|
 | TB1: Which design a tab strip is built by | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-15 (the user): Design E, a `Tabs` kind with written `Tab` rows and `template` bodies ("Design E as agreed", below); not built. Was: TODO PROPOSED: the recipe now, a shipped widget when a second program copies it, no `Tabs` kind | DESIGN | Storvald has no tabs; each program that wants tabs invents its own |
 | TB2: The first step: Storvald's strip from a `List`, its content a child page | P1 | <span style='color:red'>TODO</span> to write anew for Design E (Storvald's strip is a `Tabs`); was PROPOSED | DESIGN | an open project has no tab to come back to |
-| TB3: How a tab's content is kept while another tab shows | P1 | <span style='color:red'>TODO</span> DECIDED 2026-12-15 (the user): a hidden tab's page is kept; how it is kept is PROPOSED, to discuss before building | DESIGN | a tab that comes back has lost its scroll place, or every hidden tab costs memory |
+| TB3: How a tab's content is kept while another tab shows | P1 | <span style='color:red'>TODO</span> DECIDED 2026-12-15 (the user): a hidden tab's page is kept asleep, its work in the program's state; built as TB16 | DESIGN | a tab that comes back has lost its scroll place, or every hidden tab costs memory |
 | TB4: A hidden child page's `frame` runs every frame | P2 | <span style='color:red'>TODO</span> PROPOSED | GAP | ten hidden tabs kept alive are ten pages laid out a frame; a hidden Home page's starfield keeps the program drawing |
 | TB5: A List's change handler carries no pick | P2 | <span style='color:red'>TODO</span> PROPOSED | GAP | the handler of a picked tab asks the List which row it was, with a call that allocates |
 | TB6: The mouse wheel does not pan a strip | P2 | <span style='color:red'>TODO</span> PROPOSED | GAP | with more tabs than fit, a mouse reaches the last ones only by dragging the strip |
@@ -48,6 +48,11 @@ sub-line.
 | TB10: Drag a tab to reorder | P3 | <span style='color:orange'>LATER</span> PROPOSED | DESIGN | tabs stay in the order they were opened |
 | TB11: A picked tab's bold title keeps its room | P3 | <span style='color:red'>TODO</span> not checked | UNCHECKED | the tabs after the picked one move a pixel or two at each pick |
 | TB12: A recipe for tabs known when the file is written | DOC | <span style='color:red'>TODO</span> PROPOSED | DOC | a settings page with three sections has no recipe to copy |
+| TB13: A List's `layout` is written by a `when` and by code | P1 | <span style='color:red'>TODO</span> agreed 2026-12-15, build step 1 | BUILD | a list cannot turn from a strip into a column when the window narrows |
+| TB14: `template ListItem` with `for_layout=` in a `List` | P1 | <span style='color:red'>TODO</span> agreed 2026-12-15, build step 2 | BUILD | every row of a list writes its whole body, and a second direction has no second look |
+| TB15: The `Tabs` and `Tab` kinds | P1 | <span style='color:red'>TODO</span> agreed 2026-12-15, build step 3 | BUILD | gogo has no tab control |
+| TB16: A `ChildPage` box keeps several pages, one shown, the others asleep | P1 | <span style='color:red'>TODO</span> agreed 2026-12-15, build step 4 | BUILD | a tab that comes back has lost its scroll place and a text half typed |
+| TB17: Storvald's window shows Home and each open project as a tab | P1 | <span style='color:red'>TODO</span> agreed 2026-12-15, build step 5 (master plan MP7) | BUILD | Storvald shows one page; an open project has no tab |
 
 ## Design E as agreed (2026-12-15): read this before building
 
@@ -701,6 +706,17 @@ Breaks: none for Design A. TB5 changes one handler's shape (below).
     lost when a page asleep is freed (a text half typed): written to
     state in `left`, or saved by the engine through the page's
     `Restorable::save`.
+  - DECIDED 2026-12-15 (the user), to those three: "1 yes / 2 go with
+    your suggestion / 3. second", then "build". So: (a) the work lives
+    in the program's state and a page asleep gets nothing, the one
+    rule (a page that runs while hidden waits for MP14); (b) closing a
+    tab does not end its session: the session goes on and shows in
+    Home's list with a stop button of its own (Storvald's design, for
+    the sessions' build, not for TB17's first tabs); (c) what a page
+    asleep shows is saved by the engine through the page's
+    `Restorable::save` when the engine frees it, and the page made
+    again gets it through `Restorable::restore`. Points 2 to 5 of the
+    proposal stand as written. Built as TB16.
 
 - P2 · <span style='color:red'>TODO</span> · **TB4: A hidden child page's `frame` runs every frame.**
   `Program::frame_pages` (`crates/turbodot/src/program.rs`) calls
@@ -811,6 +827,59 @@ Breaks: none for Design A. TB5 changes one handler's shape (below).
   PROPOSED: a COOKBOOK recipe, "How do I make tabs?", with both forms:
   this one, and Design A for tabs made at run time.
   DOC.
+
+## The build (agreed 2026-12-15: "build order - ok", then "build")
+
+One step, one checked push. A step's own forks are raised when found.
+
+- P1 · <span style='color:red'>TODO</span> · **TB13: A List's `layout` is written by a `when` and by code.**
+  Design E rule 3. `list.layout = Column` in a `when`, and
+  `rt.set_prop(NAMES.list, prop::LAYOUT, …)` from code; the `layout`
+  block states the base. The rows stay (keys, pick, focus).
+  USER SEES: a strip of rows that turns into a column when its page
+  asks, with the picked row still picked.
+  Check: a test that switches a List's layout by a `when` and by code,
+  and reads each row's rectangle and the pick before and after.
+
+- P1 · <span style='color:red'>TODO</span> · **TB14: `template ListItem` with `for_layout=` in a `List`.**
+  Design E rules 4, 5, 6 and 11. A `ListItem` in the repeat that writes
+  no body takes the template of the List's layout now; at a switch
+  each row's body is made anew from the other template.
+  USER SEES: a list whose rows are one short line each in the file, and
+  whose rows look different as a strip and as a column.
+  Check: tests of the selection rule (the template of the layout, else
+  the one with no `for_layout=`), of each build error of rule 5, and
+  of a switch (the bodies change, the pick stays).
+
+- P1 · <span style='color:red'>TODO</span> · **TB15: The `Tabs` and `Tab` kinds.**
+  Design E rules 1, 2, 7, 8, 9, 10. Written `Tab` rows and one repeat
+  may mix; a required `layout` block; the picked `Tab` drawn over the
+  others; the keys, the wheel and the middle click of rule 8; the
+  innermost `Tabs` that holds the keyboard takes Ctrl+Tab; the pick as
+  an enum in the handler.
+  USER SEES: a tab strip written in a few lines, with no page code for
+  its scroll and its keys.
+  Check: tests a rule, and a page of the perf app or the tour that
+  shows a strip and side tabs.
+
+- P1 · <span style='color:red'>TODO</span> · **TB16: A `ChildPage` box keeps several pages, one shown, the others asleep.**
+  TB3 as decided, with TB4. `Nav::show_child_page(box, key, make)` and
+  `Nav::close_child_page(box, key)`; a page asleep hears `covered` and
+  `show`; freed when memory is low, saved through `Restorable::save`.
+  USER SEES: a tab picked again is as it was left: its scroll place,
+  its caret, a text half typed.
+  Check: tests that a page asleep gets no `frame`, keeps a field's
+  text and a scroll place, hears `covered` and `show`, and comes back
+  with its saved text after the engine freed it.
+
+- P1 · <span style='color:red'>TODO</span> · **TB17: Storvald's window shows Home and each open project as a tab.**
+  Master plan MP7. A `Tabs` on top of Storvald's window, Home's tab
+  first and never closed, a tab an open project, the content in one
+  `ChildPage` box (TB16).
+  USER SEES: Storvald's window with a tab strip on top; a project
+  opened from Home gets a tab, and Home is a click away.
+  Check: a test that opens two projects, picks each tab and closes
+  one. How it looks is the user's eyes.
 
 ## Open questions for the user
 
